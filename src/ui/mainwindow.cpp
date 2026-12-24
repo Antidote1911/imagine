@@ -1293,8 +1293,9 @@ void MainWindow::createDocks()
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
         if (index < 0) return;
+        QWidget* front = area_->frontTab();
         tabs_->setCurrentIndex(index); // le menu porte sur l'onglet cliqué
-        execContextMenu(tabContextItems(), tabs_->tabBar()->mapToGlobal(pos));
+        execContextMenu(tabContextItems(front), tabs_->tabBar()->mapToGlobal(pos));
     });
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
@@ -17172,7 +17173,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
 }
 
 // Menu du clic droit sur l'onglet d'un document (Photoshop)
-std::vector<MainWindow::ContextItem> MainWindow::tabContextItems()
+std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
 {
     updateActions();
     std::vector<ContextItem> v;
@@ -17182,7 +17183,12 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems()
     cmd("file.closeOthers");
     v.push_back({});
     cmd("window.arrange.floatInWindow", tr("Déplacer vers une nouvelle fenêtre"));
-    v.push_back({QStringLiteral("window.arrange.consolidateAllToTabs"), QString(), {}, tabs_->count() > 1});
+    const QString consolidate = QStringLiteral("window.arrange.consolidateAllToTabs");
+    if (!front) front = area_->frontTab();
+    v.push_back({consolidate, QString(), [this, consolidate, front = QPointer<QWidget>(front)] {
+                     if (front) tabs_->setCurrentIndex(area_->indexOf(front));
+                     commands_[consolidate]->trigger();
+                 }, tabs_->count() > 1});
     v.push_back({});
     cmd("file.new", tr("Nouveau document"));
     cmd("file.open", tr("Ouvrir un document"));

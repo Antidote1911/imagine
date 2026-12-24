@@ -31,6 +31,8 @@ public:
     void addDocument(QWidget* view, const QWidget* after = nullptr, bool floating = false);
     void removeDocument(int index);  // l'onglet et sa vue (supprimée plus tard)
     QWidget* documentAt(int index) const;
+    // Le document que la barre d'onglets montre, même quand une fenêtre flottante est active ; nul avec plusieurs cadres
+    QWidget* frontTab() const;
     int indexOf(const QWidget* view) const;
     int count() const;
     void setTitle(QWidget* view, const QString& title, const QString& toolTip);

@@ -24285,6 +24285,8 @@ private slots:
             {1, 1, "fourUp", {{1, 5, 6}, {3}, {2}, {4}}},
             {4, 4, "twoUpHorizontal", {{4, 2, 3, 5, 6}, {1}}},
             {1, 4, "threeUpVertical", {{4, 3, 5, 6}, {1}, {2}}},
+            {1, 4, "threeUpHorizontal", {{4, 3, 5, 6}, {1}, {2}}}, // PhotoCraft #28394
+            {1, 4, "threeUpStacked", {{4, 3, 5, 6}, {1}, {2}}},
         };
         for (const auto& [built, then, layout, expected] : more) {
             tiled(built, then);
@@ -24338,6 +24340,38 @@ private slots:
         act(4);
         run("threeUpVertical");
         QCOMPARE(panes(), (QList<QList<int>>{{3, 1, 5, 6}, {4}, {2}}));
+        // 3 vues horizontales garde les cadres comme 3 vues verticales (PhotoCraft #28394)
+        tiled(1, 1);
+        run("twoUpHorizontal");
+        run("threeUpHorizontal");
+        QCOMPARE(panes(), (QList<QList<int>>{{1, 3, 4, 5}, {2}, {6}}));
+        consolidate();
+        act(1);
+        run("twoUpVertical");
+        run("threeUpHorizontal");
+        QCOMPARE(panes(), (QList<QList<int>>{{1, 2, 3, 4}, {6}, {5}}));
+        // Tout regrouper du menu d'un onglet : l'onglet de devant le reste, les fenêtres flottantes se rangent à la suite, de
+        // l'arrière vers l'avant (PhotoCraft #27781)
+        const auto gather = [&] {
+            const auto items = w.tabContextItems();
+            const auto it = std::ranges::find(items, QStringLiteral("window.arrange.consolidateAllToTabs"), &MainWindow::ContextItem::id);
+            QVERIFY(it != items.end() && it->enabled && it->run);
+            it->run();
+            QApplication::processEvents();
+        };
+        for (const auto& [last, expected] : {std::pair{3, QList<int>{1, 2, 5, 6, 4, 3}}, {4, QList<int>{1, 2, 5, 6, 3, 4}}}) {
+            consolidate();
+            for (const int n : {3, 4}) {
+                act(n);
+                run("floatInWindow");
+            }
+            act(2);
+            act(last); // le document actif est dans la fenêtre de devant
+            QCOMPARE(area->frontTab(), docs[1]);
+            gather();
+            QCOMPARE(strip(), expected);
+            QCOMPARE(w.currentCanvas(), docs[1]);
+        }
         // Une fenêtre flottante est un cadre d'un onglet, après les cadres de la barre
         consolidate();
         act(1);

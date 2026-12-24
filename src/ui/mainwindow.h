@@ -216,7 +216,8 @@ public:
     std::vector<ContextItem> textContextItems(CanvasWidget* canvas, QPointF docPos); // pendant la saisie d'un texte
     std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
-    std::vector<ContextItem> tabContextItems();
+    // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
+    std::vector<ContextItem> tabContextItems(QWidget* front = nullptr);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
     // Lignes propres au panneau id dans son menu (aussi pour les tests, panneau rangé dans la colonne d'icônes)
     void panelMenuRows(const QString& id, QMenu& menu) { if (const auto f = panelRows_.value(id)) f(menu); }

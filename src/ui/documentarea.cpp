@@ -923,22 +923,30 @@ void DocumentArea::resizeEvent(QResizeEvent* event)
     if (putAway_) putAwayFrames();
 }
 
-void DocumentArea::showBehindFloat()
+QWidget* DocumentArea::frontTab() const
 {
     const int current = tabs_->currentIndex();
     QWidget* view = documentAt(current);
-    if (!view || rebuilding_ || !panes_.empty()) return;
-    if (!isFloating(view)) {
-        behind_ = view;
-        return;
-    }
+    if (!view || !panes_.empty()) return nullptr;
+    if (!isFloating(view)) return view;
     int shown = behind_ && !isFloating(behind_) ? indexOf(behind_) : -1;
     for (int d = 1; shown < 0 && d < tabs_->count(); ++d) // sinon le plus proche
         for (const int i : {current - d, current + d})
             if (shown < 0 && documentAt(i) && !isFloating(documentAt(i))) shown = i;
+    return shown < 0 ? nullptr : documentAt(shown);
+}
+
+void DocumentArea::showBehindFloat()
+{
+    if (rebuilding_ || !panes_.empty()) return;
+    QWidget* front = frontTab();
+    if (front && front == documentAt(tabs_->currentIndex())) {
+        behind_ = front;
+        return;
+    }
     // La pile seule : l'onglet courant reste celui du document actif
     auto* pages = tabs_->findChild<QStackedWidget*>(QString(), Qt::FindDirectChildrenOnly);
-    if (shown >= 0 && pages) pages->setCurrentWidget(tabs_->widget(shown));
+    if (front && pages) pages->setCurrentWidget(tabs_->widget(indexOf(front)));
 }
 
 void DocumentArea::activate(QWidget* view)
@@ -950,8 +958,8 @@ void DocumentArea::activate(QWidget* view)
 
 void DocumentArea::arrange(Layout layout)
 {
-    // 2 vues, 3 vues verticales, 4 et 6 vues depuis des documents déjà répartis (plusieurs cadres ou fenêtres
-    // flottantes) : les cadres existants sont gardés (PhotoCraft #19780). Les autres dispositions repartent de la
+    // 2, 3, 4 et 6 vues depuis des documents déjà répartis (plusieurs cadres ou fenêtres
+    // flottantes) : les cadres existants sont gardés (PhotoCraft #19780, #28394). Les autres dispositions repartent de la
     // barre d'onglets, ou des documents ancrés puis flottants.
     // Tout regrouper dans des onglets les réunit dans l'ordre des cadres, celui du document actif d'abord, et la barre
     // d'onglets prend cet ordre. Hors de ces cas (plusieurs cadres à côté de plusieurs fenêtres flottantes, une
@@ -973,8 +981,7 @@ void DocumentArea::arrange(Layout layout)
     const bool inPaneOrder = preset.size() > 1 && !mixed && !grouped && !twice && std::ranges::any_of(preset, [active](const Group& g) {
         return std::ranges::find(g.docs, active) != g.docs.end();
     });
-    const bool keep = layout == Layout::TwoUpHorizontal || layout == Layout::TwoUpVertical || layout == Layout::ThreeUpVertical
-                      || layout == Layout::FourUp || layout == Layout::SixUp;
+    const bool keep = frames(layout) > 1;
     if (inPaneOrder && layout == Layout::Tabs) {
         std::vector<Group> joined = regroup(std::move(preset), 1, active);
         int to = 0;
