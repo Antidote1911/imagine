@@ -830,6 +830,7 @@ bool canBakePath(const Path& path)
 Path bakePath(const Path& path, double tolerance)
 {
     if (auto result = pathOutline(path, false)) return std::move(*result);
+    if (auto result = cutCurves(path)) return std::move(*result);
     constexpr double k = 4;
     const auto b = path.controlBounds();
     if (!b) return {};

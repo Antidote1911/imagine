@@ -72,6 +72,7 @@
 #include "core/swatchfile.h"
 #include <chrono>
 #include <mutex>
+#include <numeric>
 #include <random>
 #include <set>
 #include <filesystem>
@@ -83,6 +84,7 @@
 #endif
 #include "core/lutexport.h"
 #include "core/pathexport.h"
+#include "core/pathoutline.h"
 #include "core/stack.h"
 #include "core/renderart.h"
 #include "core/stylepresets.h"
@@ -16829,7 +16831,7 @@ static void testBakePath()
         for (float v : pathCoverage(p, {0, 0, 100, 100})) sum += v;
         return sum;
     };
-    // Deux cercles qui se coupent : le contour ajusté (comme dans PhotoCraft) reste près du résultat exact, sommets compris
+    // Deux cercles qui se coupent : les arcs d'origine, coupés aux deux intersections, qui restent des pointes nettes
     const double r = 30, gap = 25, half = std::sqrt(r * r - gap * gap / 4), pi = std::numbers::pi;
     const double lens = 2 * r * r * std::acos(gap / (2 * r)) - gap * half, disc = pi * r * r;
     const std::pair<PathOp, double> merges[] = {{PathOp::Combine, 2 * disc - lens}, {PathOp::Subtract, disc - lens}, {PathOp::Intersect, lens}, {PathOp::Exclude, 2 * (disc - lens)}};
@@ -16838,14 +16840,26 @@ static void testBakePath()
         two.subpaths = {ellipseShape(5, 20, 2 * r, 2 * r).subpaths[0], ellipseShape(5 + gap, 20, 2 * r, 2 * r).subpaths[0]};
         two.subpaths[1].op = op;
         const Path merged = bakePath(two);
-        CHECK(std::abs(area(two) - exact) < 5 && std::abs(area(merged) - area(two)) < 3); // le lissage des bords seul en perd déjà quatre
+        CHECK(std::abs(area(two) - exact) < 5 && std::abs(area(merged) - area(two)) < 2); // l'aplatissement des courbes seul en perd déjà quatre
         double far = 0, corners[2] = {1e9, 1e9};
         for (const Subpath& sub : merged.subpaths)
             for (const PathPoint& q : flatten(sub, 0.01)) {
                 far = std::max(far, std::min(std::abs(std::hypot(q.x - 35, q.y - 50) - r), std::abs(std::hypot(q.x - 35 - gap, q.y - 50) - r)));
                 for (int k = 0; k < 2; ++k) corners[k] = std::min(corners[k], std::hypot(q.x - 35 - gap / 2, q.y - 50 - (k ? half : -half)));
             }
-        CHECK(far < 0.15 && corners[0] < 0.35 && corners[1] < 0.35);
+        CHECK(far < 0.02); // l'écart d'un cercle à ses quatre courbes de Bézier
+        CHECK(corners[0] < 0.02 && corners[1] < 0.02);
+        size_t points = 0, sharp = 0, kept = 0;
+        for (const Subpath& sub : merged.subpaths)
+            for (const Knot& k : sub.knots) {
+                ++points;
+                bool own = false;
+                for (const Subpath& from : two.subpaths)
+                    for (const Knot& o : from.knots) own = own || (o.anchor == k.anchor && o.smooth == k.smooth);
+                kept += own;
+                sharp += !own && !k.smooth;
+            }
+        CHECK(points == kept + sharp && sharp == (op == PathOp::Exclude ? 4u : 2u) && points == (op == PathOp::Exclude ? 12u : op == PathOp::Combine ? 8u : op == PathOp::Subtract ? 6u : 4u));
     }
     // 40 × 40 moins un carré de 20 × 20 qui déborde de moitié : 1600 − 200 = 1400 px (règle de PhotoCraft)
     Path p;
@@ -16856,6 +16870,144 @@ static void testBakePath()
     for (const Subpath& sp : baked.subpaths) CHECK(sp.closed);
     CHECK(std::abs(area(baked) - 1400) < 4);
     CHECK(bakePath(Path{}).empty());
+}
+
+// Découpage exact des courbes : des centaines de tracés tirés d'une graine fixe, comparés à la combinaison des couvertures
+static void testCutCurves()
+{
+    std::mt19937 dice;
+    const auto real = [&](double a, double b) { return a + (b - a) * (dice() / 4294967296.0); };
+    const auto pick = [&](int a, int b) { return a + static_cast<int>(dice() % static_cast<uint32_t>(b - a + 1)); };
+    const auto reverse = [](Subpath& s) {
+        std::reverse(s.knots.begin(), s.knots.end());
+        for (Knot& k : s.knots) std::swap(k.in, k.out);
+    };
+    // 0 ellipses, 1 gouttes, 2 courbes en boucles, 3 cercles tangents et confondus, 4 points et tangentes sur une grille,
+    // 5 copies (points ajoutés, renversées, décalées d'un rien), 6 droites et courbes, 7 rectangles et ellipses alignés, 8 arrondi des PSD
+    const auto shape = [&](int family, const Path& before) {
+        Subpath s;
+        s.closed = true;
+        const auto blob = [&] {
+            const int n = pick(3, 8);
+            const double cx = real(25, 75), cy = real(25, 75);
+            for (int i = 0; i < n; ++i) {
+                const double a = 2 * std::numbers::pi * i / n, r = real(10, 25), h = real(0.1, 0.8) * r;
+                const PathPoint p{cx + r * std::cos(a), cy + r * std::sin(a)}, d{-std::sin(a) * h, std::cos(a) * h};
+                s.knots.push_back({p, {p.x - d.x, p.y - d.y}, {p.x + d.x, p.y + d.y}, true});
+            }
+        };
+        const auto cell = [&] { return pick(1, 7) * 12.5; };
+        switch (family) {
+        case 0: return ellipseShape(real(0, 60), real(0, 60), real(5, 40), real(5, 40)).subpaths[0];
+        case 2:
+            for (int n = pick(1, 5); n-- > 0;)
+                s.knots.push_back({{real(20, 80), real(20, 80)}, {real(0, 100), real(0, 100)}, {real(0, 100), real(0, 100)}, false});
+            return s;
+        case 3: {
+            const double d = pick(1, 3) * 12.5;
+            return ellipseShape(pick(0, 4) * 12.5, pick(0, 4) * 12.5, d, d).subpaths[0];
+        }
+        case 4:
+            for (int n = pick(2, 5); n-- > 0;) {
+                Knot k = Knot::corner(cell(), cell());
+                if (pick(0, 1)) k.in = {cell(), cell()};
+                if (pick(0, 1)) k.out = {cell(), cell()};
+                s.knots.push_back(k);
+            }
+            return s;
+        case 5:
+            if (before.subpaths.empty()) break;
+            s = before.subpaths.back();
+            for (int n = pick(0, 3); n-- > 0;) insertKnot(s, static_cast<size_t>(pick(0, static_cast<int>(s.knots.size()) - 1)), real(0.05, 0.95));
+            if (pick(0, 1)) reverse(s);
+            if (pick(0, 2) == 0) moveSubpath(s, std::pow(10, real(-7, 0)), 0);
+            if (pick(0, 2) == 0) s.knots[0].anchor.x += real(-10, 10);
+            return s;
+        case 6:
+            for (int n = pick(3, 7); n-- > 0;) s.knots.push_back(Knot::corner(real(0, 100), real(0, 100)));
+            if (pick(0, 1)) s.knots[0].out = {real(0, 100), real(0, 100)};
+            return s;
+        case 7: {
+            const double x = pick(0, 3) * 12.5, y = pick(0, 3) * 12.5, w = pick(1, 4) * 12.5, h = pick(1, 4) * 12.5;
+            return (pick(0, 1) ? rectShape(x, y, w, h) : ellipseShape(x, y, w, h)).subpaths[0];
+        }
+        case 8:
+            blob();
+            if (!before.subpaths.empty() && pick(0, 1)) {
+                s = before.subpaths.back();
+                insertKnot(s, 0, 0.4);
+            }
+            for (Knot& k : s.knots)
+                for (PathPoint* p : {&k.anchor, &k.in, &k.out}) *p = {std::round(p->x * 65536) / 65536, std::round(p->y * 65536) / 65536};
+            return s;
+        default: break;
+        }
+        blob();
+        return s;
+    };
+    constexpr double zoom = 5;
+    const Rect r{0, 0, 500, 500};
+    const auto cover = [&](Path p, double unit) {
+        mapPath(p, [&](double x, double y) { return std::pair{x * zoom / unit, y * zoom / unit}; });
+        return pathCoverage(p, r);
+    };
+    for (int family = 0; family < 9; ++family) {
+        double worst = 0;
+        int refused = 0;
+        for (int n = 0; n < 60; ++n) {
+            dice.seed(static_cast<uint32_t>(family * 1000 + n));
+            Path p;
+            p.rule = pick(0, 2) ? FillRule::NonZero : FillRule::EvenOdd;
+            for (int count = pick(2, 4); count-- > 0;) {
+                Subpath s = shape(family, p);
+                s.op = p.subpaths.empty() ? PathOp::Combine : static_cast<PathOp>(pick(0, 4));
+                p.subpaths.push_back(std::move(s));
+            }
+            // Très petites et très grandes formes aussi
+            const double unit = n % 3 == 0 ? 1 : n % 3 == 1 ? 0.01 : 1000;
+            mapPath(p, [&](double x, double y) { return std::pair{x * unit, y * unit}; });
+            const auto cut = cutCurves(p);
+            if (!cut) {
+                ++refused;
+                continue;
+            }
+            const auto wanted = cover(p, unit), got = cover(*cut, unit);
+            for (size_t i = 0; i < wanted.size(); ++i) worst = std::max(worst, static_cast<double>(std::abs(wanted[i] - got[i])));
+            CHECK(canBakePath(*cut) && cut->rule == FillRule::NonZero);
+        }
+        CHECK(worst < 0.15); // deux aplatissements à 0,05 px près
+        CHECK(refused == 0);
+    }
+    // Des contours séparés restent tels quels, dans leur sens et avec leurs points lisses
+    Path apart = ellipseShape(5, 5, 20, 30);
+    apart.subpaths.push_back(ellipseShape(60, 40, 30, 20).subpaths[0]);
+    reverse(apart.subpaths[1]);
+    const auto same = cutCurves(apart);
+    CHECK(same && *same == apart);
+    // Un trou, une copie retranchée, un tracé dont la forme commune n'a pas d'aire
+    Path hole = ellipseShape(0, 0, 90, 90);
+    hole.subpaths.push_back(ellipseShape(20, 20, 30, 30).subpaths[0]);
+    hole.subpaths[1].op = PathOp::Subtract;
+    CHECK(cutCurves(hole) == hole);
+    hole.subpaths[1] = hole.subpaths[0];
+    hole.subpaths[1].op = PathOp::Subtract;
+    CHECK(cutCurves(hole) && cutCurves(hole)->subpaths.empty() && bakePath(hole).empty());
+    hole.subpaths[1].op = PathOp::Intersect;
+    CHECK(cutCurves(hole) && cutCurves(hole)->subpaths.size() == 1 && cutCurves(hole)->subpaths[0].knots == hole.subpaths[0].knots);
+    // Un tracé qui se recoupe : deux contours qui se touchent au croisement
+    Path eight;
+    eight.subpaths.push_back({true, {{{20, 50}, {20, 50}, {110, 110}, false}, {{80, 50}, {-10, 110}, {80, 50}, false}}, PathOp::Combine});
+    for (FillRule rule : {FillRule::NonZero, FillRule::EvenOdd}) {
+        eight.rule = rule;
+        const auto loops = cutCurves(eight);
+        CHECK(loops && loops->subpaths.size() == 2 && loops->subpaths[1].op == PathOp::Combine);
+    }
+    // Pas sûr : sous-tracé ouvert, valeur infinie ; bakePath rend alors le contour ajusté, ou le tracé
+    Path open = apart;
+    open.subpaths[1].closed = false;
+    CHECK(!cutCurves(open) && !bakePath(open).empty());
+    apart.subpaths[0].knots[0].out.x = std::numeric_limits<double>::infinity();
+    CHECK(!cutCurves(apart) && !cutCurves(Path{}));
 }
 
 static void testProjectedLayer()
@@ -40809,6 +40961,7 @@ static void testFrequencySeparation()
     X(testVideoHistoryAndFile) \
     X(testHistoryVisibility) \
     X(testBakePath) \
+    X(testCutCurves) \
     X(testRenderArt) \
     X(testPatternStampOptions) \
     X(testRetouchVisible) \

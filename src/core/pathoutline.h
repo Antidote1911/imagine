@@ -29,6 +29,10 @@ inline bool pathInterior(const Path& path, const std::vector<int>& winding)
 // distinct d'un calcul hors limites, pour lequel l'appelant garde son rendu usuel.
 std::optional<Path> pathOutline(const Path& path, bool forStroke);
 
+// Fusion exacte des composants, courbes comprises (pathcurves.cpp) : les morceaux gardés sont ceux du tracé, et ses points
+// restent hors des intersections. Rien si le découpage n'est pas sûr, si un sous-tracé est ouvert ou au-delà de 20 000 segments.
+std::optional<Path> cutCurves(const Path& path);
+
 // Le contour et le masque d'un calque utilisent la même grille de couverture.
 // Les polygones du contour sont orientés dans le même sens et se réunissent.
 std::vector<PathPoint> flattenMask8(const Subpath& sub);
