@@ -33,6 +33,9 @@ private:
 // ownerOnly : lisible par l'utilisateur seul, dès sa création
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly = false);
 
+// Un fichier existant, lu et modifié sur place (core/copyfile.h) ; faux s'il ne s'ouvre pas. Rien n'y change avant use
+bool edit(const QString& path, QString& error, const std::function<bool(const img::FileSource&, const img::FileSink&, const std::function<bool()>& sync)>& use);
+
 // Un puits qui remplit un tampon de Qt
 img::FileSink memorySink(QByteArray& to);
 

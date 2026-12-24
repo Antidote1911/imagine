@@ -3,6 +3,7 @@
 // dossier à part, hors du fil de l'interface ; au lancement suivant, les copies d'un programme disparu se rouvrent.
 #pragma once
 
+#include "core/copyfile.h"
 #include "core/document.h"
 
 #include <QObject>
@@ -22,8 +23,9 @@ class MainWindow;
 class Session;
 struct Preferences;
 
-// Le dossier des copies. Chacune a trois fichiers : <clé>.imagine, <clé>.json (d'où vient le document) et <clé>.lock, tenu par
-// le programme qui la garde ; le système le lâche avec lui, même tué. Une copie que personne ne tient est donc à reprendre.
+// Le dossier des copies. Chacune a deux fichiers : <clé>.imagine (core/copyfile.h, avec d'où vient le document) et <clé>.lock,
+// tenu par le programme qui la garde ; le système le lâche avec lui, même tué. Une copie que personne ne tient est donc à
+// reprendre. Les premières versions écrivaient à chaque fois un fichier Imagine entier, et sa provenance dans <clé>.json : relus aussi.
 // Un seul fil à la fois.
 class RecoveryStore {
 public:
@@ -35,6 +37,9 @@ public:
         qint64 size = -1, modified = 0; // le fichier path tel que le document l'a lu ou écrit ; size -1 : inconnu
         qint64 saved = 0;               // date de la copie (ms)
         bool upright = false;           // Session::upright
+        // Les contenus d'objets dynamiques de ce document ouverts à part et modifiés : la clé de leur copie, et le rang du
+        // premier calque qui montre ce contenu (l'identifiant d'un contenu change à chaque lecture)
+        QList<std::pair<QString, int>> contents;
     };
     struct Entry {
         QString key;
@@ -45,8 +50,8 @@ public:
     ~RecoveryStore();
 
     QString newKey();
-    // La copie d'avant reste entière en cas d'échec
-    bool write(const QString& key, const img::Document& doc, const Info& info, QString& error);
+    // N'écrit que ce qui a changé depuis la copie d'avant, qui reste entière en cas d'échec
+    bool write(const QString& key, const img::Document& doc, const Info& info, QString& error, img::CopyStats* stats = nullptr);
     std::vector<Entry> claim(); // les copies que personne ne tient, la plus récente d'abord ; elles sont alors à ce programme
     bool read(const QString& key, img::Document& doc, QString& error) const;
     // Avant de relire une copie : faux si le programme a disparu deux fois de suite juste après l'avoir reprise. Elle est alors
@@ -62,10 +67,12 @@ private:
     QString file(const QString& key, const char* suffix) const;
     Lock* held(const QString& key) const;
     bool hold(const QString& key, QString& error);
+    Info infoOf(const QString& key) const;
     void sweep();
 
     const QString dir_, session_;
     int count_ = 0;
+    QStringList unsure_; // le disque n'a pas confirmé leur dernière écriture : la suivante refait tout le fichier
     std::vector<std::pair<QString, std::unique_ptr<Lock>>> locks_;
 };
 
@@ -88,6 +95,7 @@ private:
         QString key;
         uint64_t saved = 0, writing = 0; // révisions ; 0 : aucune
         bool exact = false;              // l'état du document même, pas celui d'avant un aperçu
+        QStringList contents;            // Info::contents de la dernière copie
         std::shared_ptr<std::atomic<bool>> cancel;
     };
     struct Loaded {
@@ -99,7 +107,9 @@ private:
     std::vector<Session*> sessions() const;
     Track* find(const Session* s);
     bool quiet(const Session* s) const;
-    void save(Session* s, Track* t, bool exact);
+    QStringList contentsOf(const Session* s) const; // les clés de ses contenus ouverts à part et modifiés
+    void save(Track& t, bool exact);
+    void link();
     void finished(const QString& key, const QString& error);
     void admit(const Loaded& l);
     void reportUnreadable();
@@ -108,6 +118,12 @@ private:
     RecoveryStore store_; // dans le fil de pool_ seulement, sauf newKey
     std::vector<Track> tracks_;
     std::deque<Loaded> loaded_; // lus, en attente d'un moment calme pour paraître
+    struct Link {
+        QPointer<Session> parent;
+        QString child;
+        uint64_t contentsId;
+    };
+    std::vector<Link> links_; // d'après les copies relues ; un contenu peut revenir avant ou après son parent
     QStringList unreadable_;
     QStringList fresh_; // repris depuis trop peu de temps pour être sûr qu'ils ne font pas planter
     QTimer timer_, retry_;

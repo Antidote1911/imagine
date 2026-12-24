@@ -46,6 +46,7 @@
 #include <tuple>
 
 #include "actionrecorder.h"
+#include "core/copyfile.h"
 #include "core/fileformat.h"
 #include "core/layermask.h"
 
@@ -117,7 +118,16 @@ bool Session::readNative(const QString& path, img::Document& doc, QString& error
     filebands::Input input(path);
     if (!input.open(error)) return false;
     std::string why;
-    if (img::decodeDocument(input.source(), doc, why)) return true;
+    img::FileSource source = input.source();
+    if (img::isCopyFile(source)) { // une copie de secours
+        img::FileSource last;
+        if (!img::openCopy(source, last)) {
+            error = tr("Cette copie de secours est endommagée.");
+            return false;
+        }
+        source = last;
+    }
+    if (img::decodeDocument(source, doc, why)) return true;
     error = input.failure().isEmpty() ? QString::fromStdString(why) : input.failure();
     return false;
 }

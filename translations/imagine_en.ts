@@ -27641,6 +27641,10 @@ Do you want to continue?</translation>
         <source>Modification de la sélection</source>
         <translation>Selection Change</translation>
     </message>
+    <message>
+        <source>Cette copie de secours est endommagée.</source>
+        <translation>This recovery copy is damaged.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

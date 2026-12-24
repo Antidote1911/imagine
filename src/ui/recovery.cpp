@@ -2,7 +2,6 @@
 
 #include "actionspanel.h"
 #include "canvaswidget.h"
-#include "core/fileformat.h"
 #include "core/parallel.h"
 #include "documentarea.h"
 #include "filebands.h"
@@ -13,10 +12,12 @@
 #include "session.h"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
@@ -48,6 +49,23 @@ constexpr int kMaxSidecar = 1 << 20;
 constexpr int kAttempts = 2;
 constexpr int kSurvivedMs = 10000;
 constexpr qint64 kOrphanMs = 24LL * 60 * 60 * 1000; // bien plus long qu'aucune écriture
+
+img::PieceHash blake2(std::span<const uint8_t> bytes)
+{
+    img::PieceHash h{};
+    const QByteArray got = QCryptographicHash::hash(QByteArrayView(bytes.data(), static_cast<qsizetype>(bytes.size())), QCryptographicHash::Blake2b_256);
+    std::copy(got.begin(), got.end(), h.begin());
+    return h;
+}
+
+// Une copie à mettre à jour sur place ; sinon un ancien fichier, ou rien
+bool readable(const QString& path)
+{
+    QString error;
+    filebands::Input copy(path);
+    img::FileSource last;
+    return QFileInfo(path).isFile() && copy.open(error) && img::openCopy(copy.source(), last);
+}
 } // namespace
 
 // ---------------------------------------------------------------- dossier des copies
@@ -153,7 +171,7 @@ bool RecoveryStore::hold(const QString& key, QString& error)
     return true;
 }
 
-bool RecoveryStore::write(const QString& key, const img::Document& doc, const Info& info, QString& error)
+bool RecoveryStore::write(const QString& key, const img::Document& doc, const Info& info, QString& error, img::CopyStats* stats)
 {
     // Le dossier a pu disparaître depuis la dernière copie
     if (!QDir().mkpath(dir_)) {
@@ -165,19 +183,31 @@ bool RecoveryStore::write(const QString& key, const img::Document& doc, const In
     // Un lien posé là par un autre ne détourne pas l'écriture
     for (const char* suffix : {"imagine", "json"})
         if (const QString path = file(key, suffix); QFileInfo(path).isSymLink()) QFile::remove(path);
-    // Sans vignette : la composer coûterait plus que tout le reste, et personne ne la montre
-    if (!filebands::save(file(key, "imagine"), error, [&](const img::FileSink& sink) { return img::encodeDocument(doc, sink); }, true)) return false;
-    const QByteArray json = QJsonDocument(QJsonObject{{QStringLiteral("name"), info.name},
-                                                      {QStringLiteral("path"), info.path},
-                                                      {QStringLiteral("size"), info.size},
-                                                      {QStringLiteral("modified"), info.modified},
-                                                      {QStringLiteral("saved"), info.saved},
-                                                      {QStringLiteral("upright"), info.upright}})
-                                .toJson();
-    if (!filebands::save(file(key, "json"), error, [&](const img::FileSink& sink) {
-            return sink.write(0, {reinterpret_cast<const uint8_t*>(json.constData()), static_cast<size_t>(json.size())});
-        }, true))
+    QJsonArray contents;
+    for (const auto& [child, layer] : info.contents) contents << QJsonObject{{QStringLiteral("key"), child}, {QStringLiteral("layer"), layer}};
+    QJsonObject about{{QStringLiteral("name"), info.name},
+                      {QStringLiteral("path"), info.path},
+                      {QStringLiteral("size"), info.size},
+                      {QStringLiteral("modified"), info.modified},
+                      {QStringLiteral("saved"), info.saved},
+                      {QStringLiteral("upright"), info.upright}};
+    if (!contents.isEmpty()) about.insert(QStringLiteral("contents"), contents);
+    const QByteArray json = QJsonDocument(about).toJson(QJsonDocument::Compact);
+    const std::span note(reinterpret_cast<const uint8_t*>(json.constData()), static_cast<size_t>(json.size()));
+    const QString path = file(key, "imagine");
+    const bool sure = !unsure_.removeOne(key);
+    if (sure && readable(path)) {
+        bool confirmed = true;
+        if (filebands::edit(path, error, [&](const img::FileSource& from, const img::FileSink& to, const std::function<bool()>& sync) {
+                return img::updateCopy(doc, note, {from, to, [&] { return confirmed = sync(); }}, blake2, stats);
+            }))
+            return true;
+        if (!confirmed) unsure_ << key;
         return false;
+    }
+    // La première, ou à la place d'une copie de l'ancien format : à part, puis d'un coup
+    if (!filebands::save(path, error, [&](const img::FileSink& to) { return img::updateCopy(doc, note, {{}, to, [] { return true; }}, blake2, stats); }, true)) return false;
+    QFile::remove(file(key, "json")); // elle vaut moins que la note qui vient d'être écrite
 #ifdef Q_OS_UNIX
     // Les noms eux-mêmes, pour une coupure de courant
     if (const int fd = ::open(QFile::encodeName(dir_).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); fd >= 0) {
@@ -186,6 +216,34 @@ bool RecoveryStore::write(const QString& key, const img::Document& doc, const In
     }
 #endif
     return true;
+}
+
+// Sans note lisible, le document se rouvre quand même, sans fichier
+RecoveryStore::Info RecoveryStore::infoOf(const QString& key) const
+{
+    Info info{QCoreApplication::translate("Recovery", "Document récupéré"), {}, -1, 0, QFileInfo(copyPath(key)).lastModified().toMSecsSinceEpoch(), false, {}};
+    QByteArray json;
+    QString error;
+    try {
+        filebands::Input copy(copyPath(key));
+        if (!copy.open(error)) return info;
+        if (const img::FileSource source = copy.source(); img::isCopyFile(source)) {
+            std::vector<uint8_t> note;
+            if (img::FileSource last; img::openCopy(source, last, &note)) json = QByteArray(reinterpret_cast<const char*>(note.data()), static_cast<qsizetype>(note.size()));
+        } else if (QFile beside(file(key, "json")); !QFileInfo(beside).isSymLink() && beside.size() <= kMaxSidecar && beside.open(QIODevice::ReadOnly)) json = beside.readAll();
+    } catch (const std::bad_alloc&) { // une table démesurée : la lire échouera de même
+    }
+    const QJsonObject o = QJsonDocument::fromJson(json).object();
+    if (o.isEmpty()) return info;
+    if (const QString name = o.value(QLatin1String("name")).toString(); !name.isEmpty()) info.name = name;
+    info.path = o.value(QLatin1String("path")).toString();
+    info.size = o.value(QLatin1String("size")).toInteger(-1);
+    info.modified = o.value(QLatin1String("modified")).toInteger();
+    info.saved = o.value(QLatin1String("saved")).toInteger(info.saved);
+    info.upright = o.value(QLatin1String("upright")).toBool();
+    for (const QJsonValue& c : o.value(QLatin1String("contents")).toArray())
+        info.contents.emplaceBack(c.toObject().value(QLatin1String("key")).toString(), c.toObject().value(QLatin1String("layer")).toInt(-1));
+    return info;
 }
 
 std::vector<RecoveryStore::Entry> RecoveryStore::claim()
@@ -200,18 +258,7 @@ std::vector<RecoveryStore::Entry> RecoveryStore::claim()
             release(key);
             continue;
         }
-        Entry e{key, {QCoreApplication::translate("Recovery", "Document récupéré"), {}, -1, 0, copy.lastModified().toMSecsSinceEpoch(), false}};
-        // Sans sa description (coupure pendant la première copie), le document se rouvre quand même, sans fichier
-        if (QFile json(file(key, "json")); !QFileInfo(json).isSymLink() && json.size() <= kMaxSidecar && json.open(QIODevice::ReadOnly))
-            if (const QJsonObject o = QJsonDocument::fromJson(json.readAll()).object(); !o.isEmpty()) {
-                if (const QString name = o.value(QLatin1String("name")).toString(); !name.isEmpty()) e.info.name = name;
-                e.info.path = o.value(QLatin1String("path")).toString();
-                e.info.size = o.value(QLatin1String("size")).toInteger(-1);
-                e.info.modified = o.value(QLatin1String("modified")).toInteger();
-                e.info.saved = o.value(QLatin1String("saved")).toInteger(e.info.saved);
-                e.info.upright = o.value(QLatin1String("upright")).toBool();
-            }
-        out.push_back(std::move(e));
+        out.push_back({key, infoOf(key)});
     }
     std::ranges::stable_sort(out, std::greater(), [](const Entry& e) { return e.info.saved; });
     sweep();
@@ -395,28 +442,48 @@ void Recovery::run()
         return;
     }
     due_ = false;
+    // Toutes les clés d'abord : la copie d'un document cite celles de ses contenus ouverts à part
+    for (Session* s : open)
+        if (s->isModified() && !find(s)) tracks_.push_back({s, store_.newKey(), 0, 0, false, {}, {}});
     for (Session* s : open) {
         if (!s->isModified()) continue;
-        Track* t = find(s);
+        Track& t = *find(s);
         const bool exact = !pressed && quiet(s);
-        if (t && (t->writing || (t->saved == s->revision() && (t->exact || !exact)))) continue;
-        save(s, t, exact);
+        if (t.writing || (t.saved == s->revision() && (t.exact || !exact) && t.contents == contentsOf(s))) continue;
+        save(t, exact);
     }
 }
 
-void Recovery::save(Session* s, Track* t, bool exact)
+QStringList Recovery::contentsOf(const Session* s) const
 {
-    if (!t) t = &tracks_.emplace_back(Track{s, store_.newKey(), 0, 0, false, {}});
-    t->writing = s->revision();
-    t->exact = exact;
-    t->cancel = std::make_shared<std::atomic<bool>>(false);
+    QStringList keys;
+    for (const Track& t : tracks_)
+        if (t.session && t.session != s && t.session->smartParent() == s) keys << t.key;
+    keys.sort();
+    return keys;
+}
+
+void Recovery::save(Track& t, bool exact)
+{
+    Session* const s = t.session;
+    t.writing = s->revision();
+    t.exact = exact;
+    t.contents = contentsOf(s);
+    t.cancel = std::make_shared<std::atomic<bool>>(false);
     // Les tuiles sont partagées : une copie du document ne coûte que ses tables. Pendant un aperçu ou une transformation, le
     // dernier état d'historique : jamais des pixels que l'utilisateur n'a pas validés
     auto doc = std::make_shared<img::Document>(s->doc());
     if (!exact) s->history().revert(*doc);
-    RecoveryStore::Info info{s->title(), s->path(), -1, 0, QDateTime::currentMSecsSinceEpoch(), s->upright()};
+    RecoveryStore::Info info{s->title(), s->path(), -1, 0, QDateTime::currentMSecsSinceEpoch(), s->upright(), {}};
     if (const auto& stamp = s->fileStamp()) info.size = stamp->first, info.modified = stamp->second.toMSecsSinceEpoch();
-    work([this, doc, info, key = t->key, cancel = t->cancel] {
+    for (const Track& child : tracks_)
+        if (t.contents.contains(child.key))
+            for (int i = 0; i < doc->layerCount(); ++i)
+                if (const auto& smart = doc->layer(i).smart; smart && smart->contentsId == child.session->smartContentsId()) {
+                    info.contents.emplaceBack(child.key, i);
+                    break;
+                }
+    work([this, doc, info, key = t.key, cancel = t.cancel] {
         QString error;
         try {
             const img::SerialScope one; // un seul cœur : les autres restent au dessin
@@ -498,7 +565,10 @@ void Recovery::admit(const Loaded& l)
         if (fresh_.removeOne(key)) work([this, key] { store_.survived(key); });
     });
     // La copie est à jour : elle ne se réécrit qu'à la prochaine modification, au même endroit
-    tracks_.push_back(Track{s, l.entry.key, s->revision(), 0, true, {}});
+    QStringList cited;
+    for (const auto& [child, layer] : info.contents) cited << child;
+    cited.sort();
+    tracks_.push_back(Track{s, l.entry.key, s->revision(), 0, true, cited, {}});
     w_->layersPanel_->collapseEffects(s->doc());
     w_->addCanvas(s);
     // Les prochains « Sans titre » n'en reprennent pas le nom
@@ -507,7 +577,24 @@ void Recovery::admit(const Loaded& l)
         w_->area_->tabs()->setCurrentIndex(w_->area_->indexOf(active));
         if (home) w_->setHomeVisible(true);
     }
+    for (const auto& [child, layer] : info.contents)
+        if (layer >= 0 && layer < s->doc().layerCount() && s->doc().layer(layer).smart) links_.push_back({s, child, s->doc().layer(layer).smart->contentsId});
+    link();
     w_->statusBar()->showMessage(tr("« %1 » a été récupéré.").arg(s->title()), 10000);
+}
+
+// Un contenu ouvert à part retrouve son document, une fois les deux revenus : l'enregistrer le met de nouveau à jour
+void Recovery::link()
+{
+    std::erase_if(links_, [this](const Link& l) {
+        if (!l.parent) return true;
+        const auto t = std::ranges::find(tracks_, l.child, &Track::key);
+        if (t == tracks_.end() || !t->session) return false;
+        const Session* up = l.parent;
+        for (int i = 0; up && up != t->session && i < 100; ++i) up = up->smartParent();
+        if (!up && !t->session->smartParent()) t->session->setSmartParent(l.parent, l.contentsId); // jamais en rond
+        return true;
+    });
 }
 
 // Dite une fois par copie : elle reste dans le dossier, et chaque lancement essaie de nouveau de la lire

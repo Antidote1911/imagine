@@ -2,6 +2,14 @@
 
 #include <QSaveFile>
 
+#include <cerrno>
+#include <cstring>
+#ifdef Q_OS_WIN
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace filebands {
 
 bool Input::open(QString& error)
@@ -39,6 +47,39 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
                              [&](uint64_t size) { return out.flush() && out.resize(static_cast<qint64>(size)); }};
     if (fill(sink) && out.commit()) return true;
     if (error.isEmpty()) error = out.errorString();
+    return false;
+}
+
+bool edit(const QString& path, QString& error, const std::function<bool(const img::FileSource&, const img::FileSink&, const std::function<bool()>&)>& use)
+{
+    error.clear();
+    QFile f(path);
+    if (!f.open(QIODevice::ReadWrite | QIODevice::ExistingOnly | QIODevice::Unbuffered)) {
+        error = f.errorString();
+        return false;
+    }
+    const auto at = [&f](uint64_t pos) { return static_cast<uint64_t>(f.pos()) == pos || f.seek(static_cast<qint64>(pos)); };
+    const img::FileSource source{static_cast<uint64_t>(f.size()), [&](uint64_t pos, std::span<uint8_t> out) {
+                                     const auto size = static_cast<qint64>(out.size());
+                                     return at(pos) && f.read(reinterpret_cast<char*>(out.data()), size) == size;
+                                 }};
+    const img::FileSink sink{[&](uint64_t pos, std::span<const uint8_t> bytes) {
+                                 const auto size = static_cast<qint64>(bytes.size());
+                                 return at(pos) && f.write(reinterpret_cast<const char*>(bytes.data()), size) == size;
+                             },
+                             [&](uint64_t size) { return f.resize(static_cast<qint64>(size)); }};
+    QString unsynced;
+    const auto sync = [&] {
+#ifdef Q_OS_WIN
+        if (::_commit(f.handle()) == 0) return true;
+#else
+        if (::fsync(f.handle()) == 0) return true;
+#endif
+        unsynced = QString::fromLocal8Bit(std::strerror(errno));
+        return false;
+    };
+    if (use(source, sink, sync)) return true;
+    if (error.isEmpty()) error = unsynced.isEmpty() ? f.errorString() : unsynced;
     return false;
 }
 
