@@ -1556,7 +1556,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   gauche) : les sept alignements (justifications comprises), retraits, espace avant et après
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
   remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
-- Panneau Glyphes : les caractères de la police par catégorie, glyphes récents, double-clic pour insérer
+- Panneau Glyphes : les caractères de la police par catégorie, chacun suivi de ses variantes OpenType, les variantes du
+  caractère sélectionné, glyphes récents, double-clic pour insérer
 - Texte › OpenType propose les ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres et jeux stylistiques disponibles pour la police, la langue et l’écriture du texte. Une seule plage compatible suffit dans une sélection de caractères ou de calques. Sans langue définie ou en cas de police de repli, le menu garde ses choix habituels.
 - Pour le japonais, le menu propose aussi Kana, Italiques romains et les formes Japonais 78, expert et traditionnel si la police les prend en charge. Variantes de justification reste grisée.
 - Les calques de texte PSD et PSB conservent leurs largeurs fractionnaires. Quand le fichier les désactive, Imagine arrondit les avances au pixel du document en tenant compte de la transformation du calque. Le format Imagine conserve aussi ce réglage.
@@ -1577,7 +1578,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le Compositeur Moyen-Orient et Asie du Sud (un choix retenu, comme dans PhotoCraft)
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
 - Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
-- Corps automatique, variantes de glyphes proposées sous le caractère choisi, boîte « Taille du texte de paragraphe »
+- Corps automatique, variantes de glyphes proposées sous le caractère choisi (un clic dans « Afficher les variantes pour
+  la sélection » pose la variante), boîte « Taille du texte de paragraphe »
 
 ## Tracés et formes
 
@@ -1905,8 +1907,8 @@ assistant.
     de 0 à 12. Il accepte les images entrelacées en gris, RVB ou CMJN 8 bits de 65 500 pixels de large
     au maximum, sans transparence ni couche supplémentaire. Décochez **Enregistrer la transparence**
     pour placer l’image fusionnée sur du blanc. Les calques restent en RLE ou ZIP. Vous pouvez choisir
-    l’ordre IBM PC (Intel) ou Macintosh, avec ou sans calques. Si un bloc de calques inconnu empêche
-    la conversion en ordre Intel, choisissez Macintosh pour le conserver.
+    l’ordre IBM PC (Intel) ou Macintosh, avec ou sans calques. Un bloc inconnu venu d’un PSD
+    ne se convertit pas en ordre Intel : il n’est pas dans le fichier, et un avertissement le dit. L’ordre Macintosh le garde.
   - **Targa** enregistre les images couleur en 16, 24 ou 32 bits par pixel, avec ou sans compression RLE.
     Le mode 16 bits utilise cinq bits par couleur. Seul le mode 32 bits conserve la couche alpha.
   - **DDS** permet de choisir la transparence des calques ou une couche alpha. Avec une couche
@@ -1955,7 +1957,8 @@ assistant.
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
   une page par plan de travail. Le PDF garde le mode du document (RVB, niveaux de gris ou CMJN) et son profil ICC.
   Les tons directs sont écrits comme des encres en surimpression, et un document Multicouche comme ses seules encres. Un lecteur
-  qui ne simule pas la surimpression ne montre que la dernière encre
+  qui ne simule pas la surimpression ne montre que la dernière encre. Un ton direct nommé « All » ou « None » prend un autre
+  nom dans le PDF, qui réserve ces deux noms
 - Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
 - **Fichier › Informations** conserve le titre, l’auteur, sa fonction, la description, les mots-clés,
@@ -2012,7 +2015,7 @@ assistant.
     par du blanc et active la qualité de 0 à 12. Pour conserver la transparence, choisissez Sans, LZW ou ZIP.
 - Fichier › Exportation › Plans de travail vers fichiers et en PDF (un document à
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
-  bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
+  bordure, avec sa police, son style, son corps et sa couleur, et tons directs du document en PDF ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné
 - **Fichier › Exportation › Tables de correspondance des couleurs** demande un arrière-plan et au
   moins un calque de réglage. Un calque Clarté et correction du voile doit d'abord être masqué : une table ne peut pas

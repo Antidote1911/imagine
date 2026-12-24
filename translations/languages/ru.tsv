@@ -296,6 +296,7 @@ Blur More	Дополнительное размытие
 Blur Tool	Размытие
 Blur:	Размытие:
 Bold	Жирный
+Bold Italic	Полужирный курсив
 Border	Граница
 Border Thickness	Толщина границы
 Border...	Граница…
@@ -2072,6 +2073,7 @@ Reflect	Отражение
 Reflected	Отражение
 Reflected Gradient	Зеркальный градиент
 Registration Marks	Кресты приводки
+Regular	Обычный
 Relative	Относительное
 Relative Colorimetric	Относительный колориметрический
 Release Clipping Mask	Отменить обтравочную маску

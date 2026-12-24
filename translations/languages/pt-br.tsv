@@ -287,6 +287,7 @@ Blur More	Desfocar mais
 Blur Tool	Ferramenta Desfoque
 Blur:	Desfoque:
 Bold	Negrito
+Bold Italic	Negrito itálico
 Border	Borda
 Border Thickness	Espessura da borda
 Border...	Borda…
@@ -2050,6 +2051,7 @@ Reflect	Refletir
 Reflected	Refletido
 Reflected Gradient	Degradê refletido
 Registration Marks	Marcas de registro
+Regular	Normal
 Relative	Relativo
 Relative Colorimetric	Colorimétrico relativo
 Release Clipping Mask	Liberar máscara de corte

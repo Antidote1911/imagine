@@ -279,6 +279,7 @@ Blur More	เบลอมากขึ้น
 Blur Tool	เครื่องมือเบลอ
 Blur:	เบลอ:
 Bold	ตัวหนา
+Bold Italic	ตัวหนาตัวเอียง
 Border	ชายแดน
 Border Thickness	ความหนาของเส้นขอบ
 Border...	ขอบ…
@@ -1992,6 +1993,7 @@ Reflect	ไตร่ตรอง
 Reflected	สะท้อนออกมา
 Reflected Gradient	ไล่ระดับสีสะท้อน
 Registration Marks	เครื่องหมายทะเบียน
+Regular	ปกติ
 Relative	ญาติ
 Relative Colorimetric	การวัดสีสัมพัทธ์
 Release Clipping Mask	ปล่อยมาสก์ตัด

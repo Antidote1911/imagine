@@ -286,6 +286,7 @@ Blur More	ぼかし (強)
 Blur Tool	ぼかしツール
 Blur:	ぼかし:
 Bold	ボールド
+Bold Italic	太字斜体
 Border	境界
 Border Thickness	枠の太さ
 Border...	境界…
@@ -2035,6 +2036,7 @@ Reflect	反射
 Reflected	反射形
 Reflected Gradient	反射形グラデーション
 Registration Marks	見当合わせマーク
+Regular	レギュラー
 Relative	相対
 Relative Colorimetric	相対的な色域を維持
 Release Clipping Mask	クリッピングマスクを解除

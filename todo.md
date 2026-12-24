@@ -38,6 +38,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
+### Après la version 0.43.0
+
+- [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
+
 ### Version 0.43.0
 
 - [x] Récupération, grands fichiers et disque de travail. Vérifications en séries 227 à 236 et 241 à 243.
@@ -981,8 +985,11 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Repères commentés. Distances au calque survolé et aux bords du canevas.
 - [x] Format des pixels. Les barres de défilement et les limites de la vue suivent la correction
       sur les axes du document, hors rotation et symétrie de l’affichage.
-- [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
-      sélection pendant la saisie)
+- [x] Panneau Glyphes : variantes OpenType après leur caractère, « Variantes pour la sélection », insertion et récents avec leur
+      fonction, série 249. « Afficher les variantes pour la sélection » : un clic pose la variante. Essais `testTextAlternates`,
+      `glyphVariants`, `typeGlyphAlternates`, `glyphsPanel`.
+- [ ] Panneau Glyphes : les variantes posées par Photoshop dans un PSD (`Txt2`, `/9 /0`) ne sont pas lues ; à l'enregistrement, un PSD ne
+      garde que Variantes stylistiques et les jeux stylistiques, le reste est signalé.
 - [x] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes et les variantes
       qu'une famille installée n'a pas (#10142, série 202).
 - [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe)
@@ -1236,7 +1243,9 @@ est terminée. Les écarts qui restent sont en section 7.
       Les libellés français restent à vérifier dans Photoshop.
 - [ ] PDF (règles de PhotoCraft 0.24.6) : écrit en 8 bits dans le mode du document (RVB, gris, CMJN) avec son profil ICC,
       série 245 (essai `pdfKeepsColorMode`), tons directs et Multicouche en `/Separation`, série 246 (essai
-      `pdfSpotPlates`) ; Lab en RVB ; « Plans de travail en PDF » reste en RVB, sans tons directs. Un lecteur qui ne simule pas la
+      `pdfSpotPlates`) ; Lab en RVB ; « Plans de travail en PDF » reste en RVB, tons directs par-dessus, série 249 (essai
+      `artboardPdfSpotPlates`) ; un ton direct nommé All ou None change de nom dans le fichier (essai `pdfReservedInkNames`) ; l'impression
+      n'écrit pas les tons directs. Un lecteur qui ne simule pas la
       surimpression ne montre que la dernière encre, comme avec PhotoCraft ; Imagine en avertit. Écarts : vecteurs gardés avec un profil, 32 bits écrits avec la courbe du sRVB, en-tête 1.7 pour un profil ICC v4 ;
       les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
       commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
@@ -1244,7 +1253,7 @@ est terminée. Les écarts qui restent sont en section 7.
       pages à lire dans Préférences › Gestion des fichiers (réglables seulement par script dans PhotoCraft) ; « Inclure le
       nom du plan de travail » de Photoshop reste dans « Plans de travail en PDF ». Corrigé par rapport à PhotoCraft : le
       texte sélectionnable a la hauteur de sa ligne (les lignes se mélangeaient à la copie)
-- [ ] Plans de travail vers fichiers et en PDF. Les Options de nom ne proposent pas le style de police.
+- [ ] Plans de travail vers fichiers et en PDF. Style de police des Options de nom, série 249 (essai `artboardNameStyle`).
       Les plans qui se chevauchent sont fusionnés dans l’image. Les libellés français des deux boîtes
       restent à vérifier dans Photoshop.
 - [x] Appliquer une image et Opérations. Le groupe Masque permet de choisir une couche
@@ -6595,7 +6604,8 @@ la 0.37.0.
       calques restent, série 241. Essai `testIntelUnknownBlocks`.
 - [x] TIFF Intel : un bloc connu mais abîmé est écarté avec un avertissement, les calques restent, série 243. Une longueur de bloc
       fausse ou une pile coupée font encore ouvrir la seule image fusionnée. Essai `testIntelDamagedBlocks`.
-- [ ] TIFF Intel : à l'enregistrement, un bloc inconnu venu d'un PSD fait refuser l'ordre Intel (message : choisir l'ordre Macintosh).
+- [x] TIFF Intel : à l'enregistrement, un bloc inconnu venu d'un PSD est retiré seul et signalé, série 249 ; l'ordre Macintosh le garde.
+      Essais `testIntelUnknownBlocks`, `testIntelDamagedBlocks`. Pas ouvert dans Photoshop.
       PhotoCraft le retire avec un avertissement.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
@@ -6750,7 +6760,8 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Correcteur au relâchement : 750 ms deviennent 400 à 460 pour un long trait de 1000 px, mêmes pixels, série 223.
 - [x] Correcteur : attente au relâchement d'un long trait divisée par 1,7 à 2, mêmes pixels, série 240. 24 Mpx, 3 calques : 104 à
       300 → 55 à 152 ms en 8 bits, 121 à 329 → 71 à 197 ms en 16 bits. Essai `testHealingPasses`.
-- [ ] Correcteur : encore 0,15 à 0,2 s au relâchement d'un long trait de 1000 px.
+- [ ] Correcteur : encore 0,12 (8 bits) à 0,18 s (32 bits) au relâchement d'un long trait de 1000 px sur 6000 × 4000, mesuré en série
+      249 ; le reste est surtout la lecture des pixels et l'attente entre fils.
 - [x] PSD : contrôle strict de chaque fichier écrit par les essais (`tests/psdstrict.h`, sans code commun avec le lecteur) ;
       blocs de calque alignés à 4 octets et repère des effets, série 225. 518 fichiers relus par ImageMagick, 508 par GIMP (il
       refuse les images fusionnées en ZIP, que la spécification permet).

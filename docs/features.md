@@ -1422,7 +1422,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Paragraph panel, set paragraph by paragraph, with the text direction (automatic, left to right or right to left): the seven alignments (justify included), indents, space before and after
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
-- Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
+- Glyphs panel: the font's characters by category, each followed by its OpenType alternates, alternates for the selected
+  character, recently used glyphs, double-click to insert
 - Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.
 - For Japanese text, the menu also offers Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font supports them. Justification Alternates stays disabled.
 - PSD and PSB type layers retain their fractional widths setting. When the file disables it, Imagine rounds character advances to document pixels using the layer transform. The Imagine format also preserves this setting.
@@ -1442,7 +1443,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type › Language Options: Default, East Asian or Middle Eastern Features, and the Middle Eastern & South Asian Composer (a remembered choice, as in PhotoCraft)
 - Type › Font Preview Size: a sample of each font in the font list
 - One font, size, colour or style per range of characters in the same layer
-- Auto type size, glyph alternates offered under the selected character, Paragraph Type Size dialog
+- Auto type size, glyph alternates offered under the selected character (click one in Show Alternates for Selection to apply it),
+  Paragraph Type Size dialog
 
 ## Paths and shapes
 
@@ -1743,8 +1745,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
     and transparency. JPEG uses lossy compression for the composite at a quality from 0 to 12. It supports
     interleaved 8-bit grayscale, RGB and CMYK images up to 65,500 pixels wide without transparency or extra
     channels. Clear **Save Transparency** to composite over white. Layers still use RLE or ZIP compression.
-    Choose IBM PC (Intel) or Macintosh byte order for both layered and flat images. If an unknown layer
-    block prevents conversion to Intel byte order, choose Macintosh to keep that block.
+    Choose IBM PC (Intel) or Macintosh byte order for both layered and flat images. An unknown block
+    from a PSD cannot be converted to Intel byte order: it is left out of the file with a warning. Macintosh byte order keeps it.
   - **Targa** saves color images at 16, 24 or 32 bits per pixel, with optional RLE compression. The 16-bit
     option uses five bits per color. Only the 32-bit option keeps the alpha channel.
   - **DDS** lets you choose layer transparency or an alpha channel. Selecting a channel composites
@@ -1788,7 +1790,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
   artboard. The PDF keeps the document mode (RGB, grayscale or CMYK) and its ICC profile.
   Spot channels are written as overprinting inks, and a Multichannel document as its inks alone. A viewer that does not simulate
-  overprint shows only the last ink
+  overprint shows only the last ink. A spot color named "All" or "None" gets another name in the PDF, which reserves both
 - File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
 - File › Package (a folder with the document and its Links folder)
 - **File › File Info** preserves the title, author, author’s position, description, keywords, copyright
@@ -1842,7 +1844,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
     **JPEG (white background)** composites each TIFF over white and enables the quality setting from 0 to 12.
     To retain transparency, choose None, LZW or ZIP.
 - File › Export › Artboards to Files and Artboards to PDF (one multi-page document or
-  one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
+  one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border with its
+  font, style, size and color, and the document's spot colors in PDF; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
 - **File › Export › Color Lookup Tables** requires a background and at least one adjustment layer.
   A Clarity and Dehaze layer must be hidden first: a table cannot hold an adjustment that reads neighboring pixels.

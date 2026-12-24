@@ -287,6 +287,7 @@ Blur More	Посилити розмиття
 Blur Tool	Інструмент «Розмиття»
 Blur:	Розмиття:
 Bold	Жирний
+Bold Italic	Жирний курсивний
 Border	Межа
 Border Thickness	Товщина межі
 Border...	Межа…
@@ -2028,6 +2029,7 @@ Reflect	Відбиття
 Reflected	Відбитий
 Reflected Gradient	Відбитий градієнт
 Registration Marks	Мітки суміщення
+Regular	Звичайний
 Relative	Відносний
 Relative Colorimetric	Відносний колориметричний
 Release Clipping Mask	Скасувати відсічну маску

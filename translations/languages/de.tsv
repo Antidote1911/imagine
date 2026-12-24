@@ -272,6 +272,7 @@ Blur More	Stärker weichzeichnen
 Blur Tool	Weichzeichner-Werkzeug
 Blur:	Weichzeichnen:
 Bold	Fett
+Bold Italic	Fett Kursiv
 Border...	Rand…
 Border…	Rand…
 Both	Beide
@@ -1872,6 +1873,7 @@ Reflect	Reflektieren
 Reflected	Reflektiert
 Reflected Gradient	Reflektierter Verlauf
 Registration Marks	Passmarken
+Regular	Regulär
 Relative	Relativ
 Relative Colorimetric	Relativ farbmetrisch
 Release Clipping Mask	Schnittmaske freigeben

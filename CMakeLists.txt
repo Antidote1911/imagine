@@ -323,7 +323,7 @@ qt_standard_project_setup()
 find_package(harfbuzz CONFIG QUIET)
 if(NOT TARGET harfbuzz::harfbuzz)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz>=2.0)
+    pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz>=7.0)
     add_library(harfbuzz::harfbuzz ALIAS PkgConfig::HARFBUZZ)
 endif()
 

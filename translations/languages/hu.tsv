@@ -287,6 +287,7 @@ Blur More	Erősebb elmosás
 Blur Tool	Elmosó
 Blur:	Elmosás:
 Bold	Félkövér
+Bold Italic	Félkövér dőlt
 Border	Szegély
 Border Thickness	Szegély vastagsága
 Border...	Szegély…
@@ -2051,6 +2052,7 @@ Reflect	Visszaverődés
 Reflected	Tükrözött
 Reflected Gradient	Tükrözött színátmenet
 Registration Marks	Illesztőjelek
+Regular	Normál
 Relative	Relatív
 Relative Colorimetric	Relatív kolorimetrikus
 Release Clipping Mask	Vágómaszk feloldása

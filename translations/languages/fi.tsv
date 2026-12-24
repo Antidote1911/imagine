@@ -290,6 +290,7 @@ Blur More	Sumenna lisää
 Blur Tool	Sumennustyökalu
 Blur:	Sumennus:
 Bold	Lihavoitu
+Bold Italic	Lihavoitu kursivoitu
 Border	Reunus
 Border Thickness	Reunuksen paksuus
 Border...	Reunus…
@@ -2057,6 +2058,7 @@ Reflect	Heijastus
 Reflected	Heijastettu
 Reflected Gradient	Heijastettu liukuväri
 Registration Marks	Kohdistusmerkit
+Regular	Normaali
 Relative	Suhteellinen
 Relative Colorimetric	Suhteellinen kolorimetrinen
 Release Clipping Mask	Vapauta leikkausmaski
