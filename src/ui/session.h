@@ -44,6 +44,7 @@
 #include <array>
 #include <QRect>
 #include <QString>
+#include <QTimer>
 
 #include <atomic>
 #include <functional>
@@ -256,7 +257,11 @@ public:
     std::vector<LayerFile> layerFileNames(const QString& prefix, bool visibleOnly) const;
 
     // Les outils modifient les pixels eux-mêmes, signalent la zone, puis valident l'action.
-    void notifyPixels(const QRect& r) { emit pixelsChanged(r); }
+    void notifyPixels(const QRect& r);
+    // Un trait commence sur la cible. Sur un masque filtrant dont les filtres sont déjà calculés, l'image suit alors le trait ;
+    // sinon elle change au relâchement. À n'appeler que pour un outil qui ne lit pas l'image pendant son trait
+    void beginLiveFilterMask();
+    void endLiveFilterMask();
     void commit(const QString& label, img::History::Change change = img::History::Change::Other);
     // La même chose à la fin d'un geste de l'utilisateur. Sur le masque filtrant d'un grand objet dont les filtres se calculent encore,
     // l'image et l'état d'historique suivent quand le rendu est prêt (isLate)
@@ -1496,6 +1501,12 @@ private:
     img::LayerMask takeFilterMask(const img::Layer& l); // la copie peinte, à la profondeur du document
     void applyFilterMask(int i, img::LayerMask m);
     void showFilterMask(int i, const img::Layer& made);
+    void showLiveFilterMask();
+    bool liveFilterMask_ = false;
+    int liveFilterMaskSlow_ = 0; // dosages de suite trop longs pour suivre le trait
+    QRect liveFilterMaskArea_;   // peint depuis le dernier dosage
+    QTimer liveFilterMaskTimer_;
+    QElapsedTimer liveFilterMaskClock_;
     bool commitFilterMaskLate(const QString& label, img::History::Change change); // faux : à faire sur place
     struct Late {
         std::thread thread;

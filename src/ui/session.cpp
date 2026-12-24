@@ -89,6 +89,9 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
     for (auto signal : {&Session::historyChanged, &Session::titleChanged, &Session::layersChanged, &Session::pathsChanged, &Session::selectionChanged})
         connect(this, signal, this, &Session::endNudges);
+    liveFilterMaskTimer_.setSingleShot(true);
+    liveFilterMaskTimer_.setInterval(8);
+    connect(&liveFilterMaskTimer_, &QTimer::timeout, this, &Session::showLiveFilterMask);
     connect(this, &Session::layersChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::pixelsChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::historyChanged, this, &Session::clearLayerDrop);
@@ -1098,6 +1101,7 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     if (editingFilterMask_) {
         const img::Layer* l = doc_.activeLayer();
         filterMaskDirty_ = false;
+        endLiveFilterMask();
         if (l && l->smart && l->smart->filterMask && l->uid == filterMaskLayer_) filterMaskWork_ = img::placedFilterMask(*l);
         else {
             leaveFilterMask();
@@ -9469,6 +9473,7 @@ void Session::setEditingFilterMask(bool on)
 
 void Session::leaveFilterMask()
 {
+    endLiveFilterMask();
     editingFilterMask_ = false;
     filterMaskWork_.reset();
     filterRender_.reset();
@@ -9535,6 +9540,61 @@ void Session::showFilterMask(int i, const img::Layer& made)
     emit layersChanged();
 }
 
+void Session::notifyPixels(const QRect& r)
+{
+    if (!liveFilterMask_) {
+        emit pixelsChanged(r);
+        return;
+    }
+    // Les points reçus entre deux images se dosent ensemble
+    if (liveFilterMaskArea_.isEmpty()) liveFilterMaskClock_.start();
+    liveFilterMaskArea_ = liveFilterMaskArea_.united(r);
+    if (liveFilterMaskArea_.isEmpty()) return;
+    if (liveFilterMaskClock_.elapsed() >= 2 * liveFilterMaskTimer_.interval()) showLiveFilterMask(); // la souris ne laisse pas passer le minuteur
+    else if (!liveFilterMaskTimer_.isActive()) liveFilterMaskTimer_.start();
+}
+
+void Session::beginLiveFilterMask()
+{
+    endLiveFilterMask();
+    if (!editingFilterMask() || late_ || !filterMaskWork_->enabled) return;
+    try {
+        const std::shared_ptr<FilterRender> filters = filterRenderFor(doc_.active());
+        // Un petit document calcule ses filtres ici ; un grand, jamais : il ferait attendre le début du trait
+        if (!bigEnoughForLate()) filters->ready.get();
+        liveFilterMask_ = filters->ready.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    } catch (const std::bad_alloc&) {
+        filterRender_.reset();
+    }
+    liveFilterMaskSlow_ = 0;
+}
+
+void Session::endLiveFilterMask()
+{
+    liveFilterMask_ = false;
+    liveFilterMaskArea_ = {};
+    liveFilterMaskTimer_.stop();
+}
+
+void Session::showLiveFilterMask()
+{
+    liveFilterMaskTimer_.stop();
+    if (!liveFilterMask_ || late_ || !editingFilterMask() || !filterRender_) return endLiveFilterMask();
+    const QRect r = std::exchange(liveFilterMaskArea_, {});
+    QElapsedTimer clock;
+    clock.start();
+    try {
+        filterRender_->render.show(doc_.layer(doc_.active()), *filterMaskWork_, {r.x(), r.y(), r.width(), r.height()});
+    } catch (const std::bad_alloc&) { // la suite au relâchement
+        endLiveFilterMask();
+    }
+    // Trop long pour une image, trois fois de suite : le reste du trait paraît au relâchement
+    constexpr int kFrameMs = 16;
+    liveFilterMaskSlow_ = clock.elapsed() > kFrameMs ? liveFilterMaskSlow_ + 1 : 0;
+    if (liveFilterMaskSlow_ == 3) endLiveFilterMask();
+    emit pixelsChanged(r);
+}
+
 void Session::commitStroke(const QString& label)
 {
     finishLate();
@@ -9549,6 +9609,7 @@ bool Session::commitFilterMaskLate(const QString& label, img::History::Change ch
     if (!l.smart->filterMask) return false;
     const std::shared_ptr<FilterRender> filters = filterRenderFor(i);
     if (filters->ready.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) return false; // filtres déjà calculés : le dosage est immédiat
+    endLiveFilterMask();
     const img::LayerMask m = takeFilterMask(l);
     auto late = std::make_unique<Late>();
     late->layer = l.uid;
@@ -9576,6 +9637,7 @@ bool Session::commitFilterMaskLate(const QString& label, img::History::Change ch
 // La copie peinte du masque filtrant remise dans l'objet dynamique, qui refait son rendu
 void Session::syncFilterMask()
 {
+    endLiveFilterMask();
     if (!filterMaskDirty_ || !filterMaskWork_) return;
     filterMaskDirty_ = false;
     for (int i = 0; i < doc_.layerCount(); ++i) {

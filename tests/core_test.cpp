@@ -36507,7 +36507,21 @@ void testFilterMaskRender()
                     if (step == 5) mask = placedFilterMask(l);
                     if (step == 3 || step == 5) mask.pixels.setColor(coverageColor(depth));
                     fitCoverage(mask.pixels, depth);
-                    now = render.render(now, mask);
+                    // Pendant le trait, la seule partie peinte ; elle a déjà l'image du rendu, et le rendu n'en dépend pas
+                    const Rect part = step == 0 ? Rect{280, 250, 60, 60} : step == 1 ? Rect{95, 90, 40, 40} : Rect{280, 250, 70, 60};
+                    Layer live = now;
+                    if (step < 3) {
+                        CHECK(render.show(live, mask, part) == part);
+                        CHECK(!same(live, now));
+                    }
+                    if (step == 4) CHECK(render.show(live, mask, part).empty());
+                    now = render.render(live, mask);
+                    if (step < 3 && (step > 0 || !moved)) { // déplacé, le calque n'a pas encore l'image de cet objet hors du trait
+                        std::vector<uint8_t> a(size_t(d.width()) * d.height() * 4), b(a.size());
+                        live.pixels.readRect(d.bounds().translated(-live.x, -live.y), a.data(), d.width() * 4);
+                        now.pixels.readRect(d.bounds().translated(-now.x, -now.y), b.data(), d.width() * 4);
+                        CHECK(a == b);
+                    }
                     CHECK(runs == 0);
                     Layer whole = l;
                     editSmartFilters(whole, d.bounds(), [&mask](SmartObject& sm) { sm.filterMask = mask; });

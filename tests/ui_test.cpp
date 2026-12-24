@@ -54452,6 +54452,21 @@ private slots:
         s->undo();
         s->undo();
         QCOMPARE(s->render(), plain);
+        // Pendant le trait, l'image suit ; au relâchement, celle d'un rendu entier, au bit près
+        const int computed = *runs; // exact() refait aussi les filtres
+        press(canvas, {-80, 60});
+        for (int x = -60; x <= 40; x += 20) QTest::mouseMove(canvas, canvas->rect().center() + QPoint(x, 60));
+        QTRY_VERIFY(s->render() != plain);
+        const QImage half = s->render();
+        QTest::mouseMove(canvas, canvas->rect().center() + QPoint(80, 60));
+        QTRY_VERIFY(s->render() != half);
+        QCOMPARE(s->history().index(), start);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->rect().center() + QPoint(80, 60));
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(int(*runs), computed);
+        QVERIFY(exact());
+        s->undo();
+        QCOMPARE(s->render(), plain);
         stroke(canvas, 20); // après un retour, le dosage repart du bon masque
         QCOMPARE(s->history().index(), start + 1);
         QVERIFY(exact());

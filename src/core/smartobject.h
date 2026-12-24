@@ -168,6 +168,9 @@ public:
     void prepare(); // le calcul des filtres : une fois, dans n'importe quel fil, avant tout appel à render
     // Le calque l, son masque filtrant remplacé par mask. Les tuiles que mask ne change pas sont celles du rendu précédent. Un appel à la fois
     Layer render(Layer l, LayerMask mask);
+    // Pendant un trait : la partie area du calque l, dont l'image est un rendu de cet objet, dosée par mask. Le prochain render n'en
+    // dépend pas. Rend la partie refaite
+    Rect show(Layer& l, const LayerMask& mask, const Rect& area) const;
 
 private:
     Layer object_;                 // l'objet, placement replié ; jusqu'à prepare, avec son image et son masque

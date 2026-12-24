@@ -707,6 +707,14 @@ Layer FilterMaskRender::render(Layer l, LayerMask mask)
     return l;
 }
 
+Rect FilterMaskRender::show(Layer& l, const LayerMask& mask, const Rect& area) const
+{
+    if (!without_ || !mask.enabled || l.x != with_.x || l.y != with_.y) return {};
+    const Rect part = area.intersected(area_);
+    if (!part.empty()) mixFilterMask(l.pixels, *without_, with_, mask, tileParts(part, with_.x, with_.y), false);
+    return part;
+}
+
 LayerMask placedFilterMask(const Layer& l)
 {
     LayerMask m = *l.smart->filterMask;

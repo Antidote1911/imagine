@@ -4379,6 +4379,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
     }
     drag_ = Drag::Paint;
+    session_->beginLiveFilterMask(); // ces outils ne lisent que leur cible et des copies : l'image peut changer sous eux
     session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
     if (brush.buildUp) airTimer_.start();
 }
@@ -4754,6 +4755,8 @@ void CanvasWidget::finishPaint(bool commit)
         if (recorder::on() || playedMs_) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
         else session_->commitStroke(strokeLabel_);
         recordTape();
+    } else {
+        session_->endLiveFilterMask();
     }
     if (auto* box = symmetryAlert_.data()) {
         symmetryAlert_.clear();
