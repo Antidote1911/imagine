@@ -372,6 +372,7 @@ add_library(imagine_ui STATIC
     src/ui/pluginpreview.h src/ui/pluginpreview.cpp src/ui/filterpane.h src/ui/filterpane.cpp src/ui/livepreview.h src/ui/livepreview.cpp
     src/ui/fullwindow.h src/ui/fullwindow.cpp
     src/ui/renderdialogs.h src/ui/renderdialogs.cpp
+    src/ui/recordedstate.h
     src/ui/liquifydialog.h src/ui/liquifydialog.cpp
     src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp src/ui/focusareadialog.cpp
     src/ui/contentawarefilldialog.h src/ui/contentawarefilldialog.cpp

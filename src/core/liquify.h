@@ -15,6 +15,9 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace img {
@@ -66,6 +69,10 @@ public:
     const std::vector<float>& freeze() const { return freeze_; }
     // Remplace les nœuds (maillage chargé) ; les tailles doivent être celles du champ
     void setNodes(std::vector<std::array<float, 2>> d, std::vector<float> freeze);
+    // Le même champ, déplacé dans le document
+    LiquifyField movedBy(int dx, int dy) const;
+    // Le même champ agrandi de nœuds entiers (nuls) jusqu'à couvrir r ; lui-même s'il le couvre déjà
+    LiquifyField covering(const Rect& r) const;
 
     // Coup de forme : begin au premier point, segment pour chaque point suivant (pression 0..1). Les tampons tombent
     // tous les vingtièmes de rayon le long du trait, d'un segment à l'autre. Rendent le rectangle du document changé.
@@ -100,6 +107,14 @@ private:
     bool hasCursor_ = false;
     double endX_ = 0, endY_ = 0, lastX_ = 0, lastY_ = 0, carry_ = 0;
 };
+
+// Le maillage en texte, pour un filtre dynamique ou une action : les seuls nœuds touchés, exacts au bit près, comprimés (zlib)
+struct LiquifyMesh {
+    LiquifyField field;
+    bool pinEdges = true;
+};
+std::string encodeLiquify(const LiquifyField& field, bool pinEdges);
+std::optional<LiquifyMesh> decodeLiquify(std::string_view text); // rien si le texte est abîmé
 
 // Applique le champ aux pixels (prémultipliés) : dans les bornes du champ, chaque pixel montre la source en p + d(p)
 // (champ et source bicubiques) ; ailleurs, rien ne change. Bords verrouillés (pinEdges) : les pixels du bord se

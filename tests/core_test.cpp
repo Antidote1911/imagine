@@ -5395,6 +5395,37 @@ static void testLiquify()
         CHECK(open.pixelAt(4, 32).a < 200);
     }
 
+    // Le maillage en texte : exact au bit près, blocage compris, court quand peu de nœuds bougent
+    {
+        LiquifyField g({-30, 12, 1500, 900}, 4);
+        LiquifyBrush b;
+        b.size = 90;
+        g.strokeBegin(b, 400, 300, 0.7);
+        g.strokeSegment(b, 400, 300, 470, 340, 0.7, 1);
+        b.tool = LiquifyTool::Freeze;
+        g.strokeBegin(b, 440, 330, 1);
+        g.strokeSegment(b, 440, 330, 460, 330, 1, 1);
+        const std::string text = encodeLiquify(g, false);
+        const auto back = decodeLiquify(text);
+        CHECK(back && !back->pinEdges && back->field.bounds() == g.bounds() && back->field.cell() == g.cell());
+        CHECK(back && back->field.displacement() == g.displacement() && back->field.freeze() == g.freeze());
+        CHECK(text.size() < 20000); // 85 000 nœuds, dont quelque mille touchés
+        const auto none = decodeLiquify(encodeLiquify(LiquifyField(bounds, 2), true));
+        CHECK(none && none->pinEdges && none->field.identity());
+        // Un texte coupé, allongé ou aux tailles impossibles est refusé
+        for (const size_t n : {size_t(0), size_t(8), size_t(30), text.size() / 2, text.size() - 5}) CHECK(!decodeLiquify(std::string_view(text).substr(0, n)));
+        CHECK(!decodeLiquify("liquify1 0 0 2000000000 2000000000 1 1 0 0 2000000000 2000000000 AAAA"));
+        CHECK(!decodeLiquify("liquify2" + text.substr(8)));
+        // Déplacé, puis étendu à une image plus grande : la même déformation, à sa nouvelle place
+        const LiquifyField moved = g.movedBy(37, -5);
+        CHECK(moved.bounds() == g.bounds().translated(37, -5) && moved.sample(487, 325) == g.sample(450, 330));
+        const LiquifyField wide = g.covering({-100, -100, 1700, 1100});
+        CHECK(wide.bounds().x <= -100 && wide.bounds().y <= -100 && wide.bounds().right() >= 1600 && wide.bounds().bottom() >= 1000);
+        const auto was = g.sample(451, 333), is = wide.sample(451, 333);
+        CHECK(std::abs(was[0] - is[0]) < 1e-5 && std::abs(was[1] - is[1]) < 1e-5 && std::abs(was[0]) > 0.5);
+        CHECK(wide.sample(-90, -90) == (std::array<double, 2>{}));
+    }
+
     // Le filtre dosé par la sélection : hors sélection, rien ne bouge
     {
         LiquifyField g(bounds, 2);
@@ -16916,6 +16947,22 @@ static void testRenderArt()
     Layer tl;
     CHECK(!art::composite(tl, art::tree({}, canvas), canvas, nullptr).empty());
     CHECK(tl.pixelAt(200, 280).a > 200);
+    // Le même arbre sur des flottants non prémultipliés (filtre dynamique) : au niveau près, rien hors de la découpe
+    const int fw = 380, fh = 280;
+    FloatImage px(size_t(fw) * fh * 4, 0.f);
+    art::compositeStraight(px, fw, fh, 10, 10, art::tree({}, canvas), {0, 0, 300, 300});
+    int far = 0, outside = 0;
+    for (int y = 0; y < fh; ++y)
+        for (int x = 0; x < fw; ++x) {
+            const float* p = &px[(size_t(y) * fw + x) * 4];
+            if (x + 10 >= 300) {
+                outside += p[3] != 0;
+                continue;
+            }
+            const Rgba8 q = tl.pixelAt(x + 10, y + 10);
+            far += std::abs(p[3] * 255 - q.a) > 1.5 || std::abs(p[0] * p[3] * 255 - q.r) > 1.5;
+        }
+    CHECK(far == 0 && outside == 0);
 }
 
 static void testBakePath()
@@ -33827,6 +33874,43 @@ static void testSmartReplaceFit()
     CHECK(step && d.layer(i).smart->steps.size() == 1 && step->m[0] == 1 && step->m[4] == 0.5);
 }
 
+// Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre sont réglés à une place : ils suivent l'objet quand il se déplace,
+// sans sauter au rendu suivant ; les autres filtres restent fixés au document
+static void testSmartFilterFollowsMove()
+{
+    CHECK((filterMove({"l:{}", "x:moved=-12,7"}) == std::array{-12, 7}));
+    for (const char* bad : {"x:moved=", "x:moved=3", "x:moved=3,", "x:moved=3,4,5", "x:moved=3000000000,1", "x:moved=300000000,1", "s:3"})
+        CHECK((filterMove({bad}) == std::array{0, 0}));
+    for (const bool follows : {true, false}) {
+        Document c(40, 40);
+        c.addLayer("Aplat");
+        c.layer(0).pixels.fillRect({0, 0, 40, 40}, {200, 90, 40, 255});
+        Document d(120, 90);
+        d.addLayer("Objet");
+        d.layer(0) = smartLayerFromDocument(c, "Aplat", "a.imagine", homographyOf({1, 0, 0, 1, 10, 10}));
+        CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) {
+            SmartFilter f;
+            f.command = follows ? "filter.liquify" : "filter.test", f.name = "Point";
+            f.fn = [](Plane& p, const Rect&, const Mask&) { // peint à une place fixe du document
+                p.pixels.fillRect({20 - p.x, 20 - p.y, 4, 4}, {0, 255, 0, 255});
+                return Rect{20, 20, 4, 4};
+            };
+            sm.filters = {f};
+        }));
+        const auto l = [&]() -> Layer& { return d.layer(0); }; // remplacer le contenu peut refaire le calque
+        CHECK(l().pixelAt(21, 21).g == 255);
+        l().x += 9, l().y += 5;
+        CHECK(l().pixelAt(30, 26).g == 255);
+        CHECK((filterMove(smartFilterValues(l(), 0)) == (follows ? std::array{9, 5} : std::array{0, 0})));
+        for (int k = 0; k < 2; ++k) { // le déplacement n'est compté qu'une fois
+            CHECK(replaceSmartContents(d, l().smart->contentsId, std::make_shared<const Document>(c), false) == 1);
+            CHECK((l().pixelAt(30, 26).g == 255) == follows && (l().pixelAt(21, 21).g == 255) == !follows);
+        }
+        l().x -= 9, l().y -= 5; // de retour : plus rien à garder
+        CHECK((filterMove(smartFilterValues(l(), 0)) == std::array{0, 0}) && smartFilterValues(l(), 0).empty() && smartFilterValues(l(), 1).empty());
+    }
+}
+
 // Contenu en bichromie ou multicouche dans un document 16 ou 32 bits : ses valeurs, sans passer par 8 bits
 static void testSmartInkContents()
 {
@@ -41683,6 +41767,7 @@ static void testFrequencySeparation()
     X(testBackground) \
     X(testPlugins) \
     X(testSmartReplaceFit) \
+    X(testSmartFilterFollowsMove) \
     X(testSmartInkContents) \
     X(testFilterFactory) \
     X(testAdjustmentBrush) \

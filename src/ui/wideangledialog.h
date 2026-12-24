@@ -8,6 +8,7 @@
 #pragma once
 
 #include "filterdialogs.h"
+#include "recordedstate.h"
 
 #include "core/wideangle.h"
 
@@ -26,13 +27,17 @@ class QLabel;
 class QVBoxLayout;
 class WideAngleView;
 
-class WideAngleDialog : public QDialog {
+class WideAngleDialog : public QDialog, public RecordedState {
     Q_OBJECT
 public:
     enum class Tool { Constraint, Hand, Zoom };
     // focal, focal35 : la focale du fichier du document (EXIF), 0 si inconnue
     WideAngleDialog(QWidget* parent, Session* session, double focal = 0, double focal35 = 0);
     ~WideAngleDialog() override;
+
+    std::string recordedState() const override;
+    bool restoreState(const std::vector<std::string>& values) override;
+    img::Rect frame() const { return bounds_; } // la place de l'image corrigée ; les contraintes partent de son coin
 
     img::WideAngle settings() const; // ce que OK applique (pixels du document)
     void setSettings(const img::WideAngle& p, bool record = true);
@@ -93,3 +98,5 @@ std::optional<LastFilter> runAdaptiveWideAngle(QWidget* parent, Session* session
 WideAngleDialog* currentWideAngleDialog();
 // Le calcul appliqué par OK (et Dernier filtre)
 FilterFn wideAngleFilter(const img::WideAngle& p);
+// Le calcul d'un filtre dynamique d'après ses réglages gardés ; vide s'ils sont illisibles
+Session::Filter recordedWideAngle(const std::vector<std::string>& values);

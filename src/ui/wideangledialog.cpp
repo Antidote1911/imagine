@@ -3,6 +3,9 @@
 
 #include "icons.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -25,6 +28,7 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
+#include "core/smartobject.h"
 #include "core/exif.h"
 
 #include <algorithm>
@@ -229,15 +233,73 @@ private:
     std::optional<std::pair<QPointF, QPointF>> drag_;
 };
 
+namespace {
+struct SavedWide {
+    img::WideAngle settings;
+    img::Rect frame;
+};
+
+std::string encodeWide(const SavedWide& s)
+{
+    QJsonArray lines;
+    for (const img::WideConstraint& c : s.settings.constraints) lines.append(QJsonArray{c.a[0], c.a[1], c.b[0], c.b[1], int(c.orientation)});
+    const QJsonObject o{{"wideAngle", 1},
+                        {"model", int(s.settings.model)},
+                        {"focal", s.settings.focalLength},
+                        {"crop", s.settings.cropFactor},
+                        {"scale", s.settings.scale},
+                        {"frame", QJsonArray{s.frame.x, s.frame.y, s.frame.w, s.frame.h}},
+                        {"constraints", lines}};
+    return QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString();
+}
+
+std::optional<SavedWide> decodeWide(const std::vector<std::string>& values)
+{
+    if (values.empty() || !values.front().starts_with("l:{") || values.front().size() > (1u << 20)) return {};
+    const auto o = QJsonDocument::fromJson(QByteArray::fromStdString(values.front().substr(2))).object();
+    const auto in = [](const QJsonValue& v, double low, double high) { return v.isDouble() && v.toDouble() >= low && v.toDouble() <= high; };
+    const auto frame = o["frame"].toArray(), lines = o["constraints"].toArray();
+    constexpr double far = 1 << 28;
+    if (o["wideAngle"].toInt() != 1 || !in(o["model"], 0, 3) || !in(o["focal"], 0, 10000) || !in(o["crop"], 0, 100) || !in(o["scale"], 1, 1000) ||
+        frame.size() != 4 || !in(frame[0], -far, far) || !in(frame[1], -far, far) || !in(frame[2], 1, 1 << 20) || !in(frame[3], 1, 1 << 20) || lines.size() > 1000)
+        return {};
+    SavedWide out;
+    out.settings.model = static_cast<img::WideModel>(o["model"].toInt());
+    out.settings.focalLength = o["focal"].toDouble();
+    out.settings.cropFactor = o["crop"].toDouble();
+    out.settings.scale = o["scale"].toDouble();
+    out.frame = {frame[0].toInt(), frame[1].toInt(), frame[2].toInt(), frame[3].toInt()};
+    for (const auto& line : lines) {
+        const auto c = line.toArray();
+        if (c.size() != 5 || !in(c[4], 0, 2)) return {};
+        for (int k = 0; k < 4; ++k)
+            if (!in(c[k], -far, far)) return {};
+        out.settings.constraints.push_back({{c[0].toDouble(), c[1].toDouble()}, {c[2].toDouble(), c[3].toDouble()}, static_cast<img::WideOrientation>(c[4].toInt())});
+    }
+    return out;
+}
+
+// Le cadre fait partie du réglage : le reste de l'objet, autour, ne change pas (PhotoCraft)
+Session::Filter onFrame(Session::Filter fn, img::Rect frame)
+{
+    return [fn = std::move(fn), frame](img::Plane& p, const img::FilterArea& area, const img::Mask& sel) { return fn(p, img::FilterArea(frame, area.content, frame), sel); };
+}
+} // namespace
+
 WideAngleDialog::WideAngleDialog(QWidget* parent, Session* session, double focal, double focal35)
     : QDialog(parent), session_(session), focal_(focal), focal35_(focal35)
 {
     gCurrent = this;
     setObjectName(QStringLiteral("wideAngleDialog"));
     bounds_ = session->doc().bounds();
+    if (const auto values = session->editedFilterValues())
+        if (const auto saved = decodeWide(*values)) {
+            const auto [dx, dy] = img::filterMove(*values);
+            bounds_ = saved->frame.translated(dx, dy);
+        }
     // Le calque cible, réduit à 800 pixels de côté au plus pour l'aperçu (PhotoCraft)
     {
-        const img::Plane* target = session->paintTarget();
+        const std::optional<img::Plane> target = session->filterInput();
         std::vector<uint8_t> full(static_cast<size_t>(bounds_.w) * static_cast<size_t>(bounds_.h) * 4);
         target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.data(), static_cast<std::ptrdiff_t>(bounds_.w) * 4);
         proxyScale_ = std::min(1.0, 800.0 / std::max({bounds_.w, bounds_.h, 1}));
@@ -572,7 +634,7 @@ void WideAngleDialog::setTool(Tool t)
 
 std::vector<std::vector<QPointF>> WideAngleDialog::curves(bool corrected) const
 {
-    const img::WideCamera cam(state_, bounds_);
+    const img::WideCamera cam(state_, img::Rect{0, 0, bounds_.w, bounds_.h});
     std::vector<std::vector<QPointF>> out;
     for (const img::WideConstraint& c : state_.constraints) {
         std::vector<QPointF> pts;
@@ -649,6 +711,27 @@ void WideAngleDialog::refresh()
 
 WideAngleDialog* currentWideAngleDialog() { return gCurrent; }
 
+std::string WideAngleDialog::recordedState() const { return encodeWide({state_, bounds_}); }
+
+bool WideAngleDialog::restoreState(const std::vector<std::string>& values)
+{
+    auto saved = decodeWide(values);
+    if (!saved) return false;
+    // Une action rejouée sur une image d'une autre taille : les contraintes gardent leur place relative
+    const double sx = static_cast<double>(bounds_.w) / saved->frame.w, sy = static_cast<double>(bounds_.h) / saved->frame.h;
+    for (img::WideConstraint& c : saved->settings.constraints)
+        for (auto* q : {&c.a, &c.b}) *q = {(*q)[0] * sx, (*q)[1] * sy};
+    setSettings(saved->settings);
+    return true;
+}
+
+Session::Filter recordedWideAngle(const std::vector<std::string>& values)
+{
+    const auto saved = decodeWide(values);
+    if (!saved) return {};
+    return onFrame(makeFilter(false, wideAngleFilter(saved->settings)), saved->frame);
+}
+
 FilterFn wideAngleFilter(const img::WideAngle& p)
 {
     // Géométrique : toutes les couches à la fois, l'encre noire du CMJN par le même maillage
@@ -670,12 +753,12 @@ std::optional<LastFilter> runAdaptiveWideAngle(QWidget* parent, Session* session
     WideAngleDialog dlg(parent, session, camera.focal, camera.focal35);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const img::WideAngle p = dlg.settings();
-    if (p.constraints.empty() && std::abs(p.scale - 100) < 1e-9) return std::nullopt; // rien à faire
+    if (p.constraints.empty() && std::abs(p.scale - 100) < 1e-9 && !session->editedFilterValues()) return std::nullopt; // rien à faire
     const FilterFn fn = wideAngleFilter(p);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     // L'arrière-plan devient un calque : les bords libérés sont transparents (PhotoCraft)
     session->floatActiveBackground();
-    const bool ok = session->applyFilterNow(makeFilter(session, fn), QObject::tr("Grand-angle adaptatif"));
+    const bool ok = session->applyFilterNow(session->smartFilterPending() ? onFrame(makeFilter(false, fn), dlg.frame()) : makeFilter(session, fn), QObject::tr("Grand-angle adaptatif"));
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
     return LastFilter{QObject::tr("Grand-angle adaptatif"), fn};

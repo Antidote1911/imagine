@@ -3,11 +3,14 @@
 #include "adjustdialogs.h"
 #include "canvaswidget.h"
 #include "filterpane.h"
+#include "filterdialogs.h"
 #include "imagepick.h"
+#include "recordedstate.h"
 #include "session.h"
 
 #include "core/path.h"
 #include "core/renderart.h"
+#include "core/smartobject.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -16,6 +19,9 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 #include <QSlider>
 #include <QTabWidget>
@@ -33,18 +39,31 @@ void store(const QString& key, const QVariant& v) { QSettings().setValue(QString
 
 img::art::Rgba toRgba(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF()), 1}; }
 
+// Sur un objet dynamique, le rendu est un filtre : il se redessine à la taille de la zone de travail
+Session::Filter artFilter(std::function<std::vector<Prim>(img::Rect canvas)> draw)
+{
+    return [draw = std::move(draw)](img::Plane& plane, const img::FilterArea& area, const img::Mask& sel) {
+        const auto prims = draw(area.canvas);
+        FilterFn fn([&](img::FloatImage& px, int w, int h, int x0, int y0) { img::art::compositeStraight(px, w, h, x0, y0, prims, area.canvas); });
+        return makeFilter(false, std::move(fn))(plane, area, sel);
+    };
+}
+
 // La boîte commune : l'aperçu avec zoom des boîtes de filtre, qui montre l'image avec le rendu, et les onglets
-class RenderDialog : public QDialog {
+class RenderDialog : public QDialog, public RecordedState {
 public:
-    RenderDialog(QWidget* parent, Session* session, const QString& title, std::function<std::vector<Prim>()> build)
+    // make : le rendu avec les réglages du moment, pour une zone de travail (sans lien avec la boîte)
+    using Draw = std::function<std::vector<Prim>(img::Rect canvas)>;
+    RenderDialog(QWidget* parent, Session* session, const QString& title, std::function<Draw()> make)
         : QDialog(parent)
         , session_(session)
-        , build_(std::move(build))
+        , make_(std::move(make))
+        , smart_(session->smartFilterPending() || session->capturingFilter())
     {
         setWindowTitle(title);
         auto* row = new QHBoxLayout(this);
         if (auto* canvas = qobject_cast<CanvasWidget*>(imagepick::view()); canvas && canvas->session() == session) {
-            pane_ = new FilterPane(session, canvas, [session] { return session->documentBeforeArt(); });
+            pane_ = new FilterPane(session, canvas, [session, smart = smart_] { return smart ? session->documentBeforePreview() : session->documentBeforeArt(); });
             row->addWidget(pane_, 1);
             // Un clic sur l'image centre l'aperçu, comme dans les autres boîtes
             imagepick::attachDrag(this, {[] { return true; }, [this](QPointF p, Qt::KeyboardModifiers) { pane_->centerOn(p); }, [](QPointF) {}, {}, {},
@@ -101,6 +120,7 @@ public:
         l->addWidget(spin);
         f->addRow(label, w);
         saves_.push_back([spin, key] { store(key, spin->value()); });
+        fields_.push_back({key, [spin] { return QJsonValue(spin->value()); }, [spin](const QJsonValue& v) { spin->setValue(v.toDouble(spin->value())); }});
         return spin;
     }
     QComboBox* choice(QFormLayout* f, const QString& label, const QString& key, const QStringList& items, int value)
@@ -112,6 +132,7 @@ public:
         connect(c, &QComboBox::currentIndexChanged, this, [this] { changed(); });
         f->addRow(label, c);
         saves_.push_back([c, key] { store(key, c->currentIndex()); });
+        fields_.push_back({key, [c] { return QJsonValue(c->currentIndex()); }, [c](const QJsonValue& v) { c->setCurrentIndex(std::clamp(v.toInt(c->currentIndex()), 0, c->count() - 1)); }});
         return c;
     }
     QCheckBox* check(QFormLayout* f, const QString& label, const QString& key, bool value)
@@ -122,6 +143,7 @@ public:
         connect(c, &QCheckBox::toggled, this, [this] { changed(); });
         f->addRow(c);
         saves_.push_back([c, key] { store(key, c->isChecked()); });
+        fields_.push_back({key, [c] { return QJsonValue(c->isChecked()); }, [c](const QJsonValue& v) { c->setChecked(v.toBool(c->isChecked())); }});
         return c;
     }
     ColorSwatch* swatch(QFormLayout* f, const QString& label, const QString& key, const QColor& value)
@@ -130,6 +152,9 @@ public:
         s->setObjectName(key);
         f->addRow(label, s);
         saves_.push_back([s, key] { store(key, s->color()); });
+        fields_.push_back({key, [s] { return QJsonValue(s->color().name(QColor::HexArgb)); }, [s](const QJsonValue& v) {
+                               if (const QColor c(v.toString()); c.isValid()) s->setColor(c);
+                           }});
         return s;
     }
 
@@ -137,22 +162,105 @@ public:
     void refresh()
     {
         timer_.stop();
-        session_->previewArt(preview_->isChecked() ? build_() : std::vector<Prim>{}, layerName_);
+        if (!smart_) session_->previewArt(preview_->isChecked() ? drawn() : std::vector<Prim>{}, layerName_);
+        else if (preview_->isChecked()) session_->previewFilter(filter());
+        else session_->hidePreview();
     }
+
+    // Tous les champs par leur nom, avec le tracé que suit Flamme et la place du rendu quand l'objet s'est déplacé
+    std::string recordedState() const override
+    {
+        QJsonObject state{{"render", layerName_.isEmpty() ? windowTitle() : layerName_}};
+        for (const Field& f : fields_) state[f.key] = f.get();
+        if (smart_) {
+            if (move_ != std::array<int, 2>{}) state["moved"] = QJsonArray{move_[0], move_[1]};
+            QJsonArray lines;
+            for (const auto& line : paths_) {
+                QJsonArray points;
+                for (const auto& [x, y] : line) points << double(x) << double(y);
+                lines << points;
+            }
+            state["path"] = lines;
+        }
+        return QJsonDocument(state).toJson(QJsonDocument::Compact).toStdString();
+    }
+    bool restoreState(const std::vector<std::string>& values) override
+    {
+        if (values.empty() || !values.front().starts_with("l:{")) return false;
+        const auto state = QJsonDocument::fromJson(QByteArray::fromStdString(values.front().substr(2))).object();
+        if (!state.contains("render")) return false;
+        for (const Field& f : fields_)
+            if (state.contains(f.key)) f.set(state[f.key]);
+        if (smart_ && state.contains("path")) { // sinon une action enregistrée sur un calque ordinaire : le tracé du document
+            const auto place = [](const QJsonValue& v) { return static_cast<int>(std::clamp(v.toDouble(), -double(1 << 28), double(1 << 28))); };
+            const auto moved = state["moved"].toArray();
+            move_ = {place(moved.at(0)), place(moved.at(1))};
+            // Reconstruit, le filtre se calcule à sa place d'origine ; modifié, il reste où l'objet l'a emmené
+            if (!session_->capturingFilter()) {
+                const auto [dx, dy] = img::filterMove(values);
+                move_ = {move_[0] + dx, move_[1] + dy};
+            }
+            paths_.clear();
+            for (const auto& line : state["path"].toArray()) {
+                const auto points = line.toArray();
+                std::vector<img::art::Pt> pts;
+                for (qsizetype i = 0; i + 1 < points.size(); i += 2) {
+                    const double x = points[i].toDouble(), y = points[i + 1].toDouble();
+                    if (std::abs(x) > (1 << 28) || std::abs(y) > (1 << 28)) return false;
+                    pts.emplace_back(static_cast<float>(x), static_cast<float>(y));
+                }
+                if (!pts.empty()) paths_.push_back(std::move(pts));
+            }
+        }
+        changed();
+        return true;
+    }
+    // Le tracé que suit Flamme, gardé avec le filtre dynamique
+    void setPaths(img::art::Polylines paths) { paths_ = std::move(paths); }
+    const img::art::Polylines& paths() const { return paths_; }
+
     bool exec(const QString& layerName, const QString& label)
     {
         layerName_ = layerName;
         refresh();
         const bool ok = QDialog::exec() == QDialog::Accepted;
-        session_->endArtPreview();
+        timer_.stop();
+        if (session_->capturingFilter()) {
+            session_->previewFilter(filter());
+            return false;
+        }
+        if (!smart_) session_->endArtPreview();
+        else if (!ok) session_->endPreview(false, label);
         if (!ok) return false;
         for (const auto& save : saves_) save();
-        return session_->renderArt(build_(), false, layerName, label);
+        return smart_ ? session_->applyFilterNow(filter(), label) : session_->renderArt(drawn(), false, layerName, label);
     }
 
 private:
+    std::vector<Prim> drawn() const { return make_()(session_->doc().bounds()); }
+    Session::Filter filter() const
+    {
+        const auto [dx, dy] = move_;
+        if (!dx && !dy) return artFilter(make_());
+        return [fn = artFilter(make_()), dx, dy](img::Plane& p, const img::FilterArea& area, const img::Mask& sel) {
+            p.x -= dx, p.y -= dy;
+            const img::Rect made = fn(p, img::FilterArea(area.translated(-dx, -dy), area.content.translated(-dx, -dy), area.canvas), sel);
+            p.x += dx, p.y += dy;
+            return made.translated(dx, dy);
+        };
+    }
+
+    struct Field {
+        QString key;
+        std::function<QJsonValue()> get;
+        std::function<void(const QJsonValue&)> set;
+    };
     Session* session_;
-    std::function<std::vector<Prim>()> build_;
+    std::function<Draw()> make_;
+    const bool smart_; // un objet dynamique : le rendu devient un filtre dynamique
+    std::vector<Field> fields_;
+    std::array<int, 2> move_{};
+    img::art::Polylines paths_;
     FilterPane* pane_ = nullptr;
     QCheckBox* preview_ = nullptr;
     QString layerName_;
@@ -187,13 +295,12 @@ img::art::Polylines flamePaths(Session* s)
 bool runFlame(QWidget* parent, Session* session)
 {
     img::art::FlameSpec spec;
-    const img::Rect canvas = session->doc().bounds();
-    img::art::Polylines found = flamePaths(session);
     QComboBox *type, *quality, *style, *shape;
     QDoubleSpinBox *length, *width, *angle, *interval, *turbulent, *jag, *opacity, *lines, *bottom, *arrangement;
     QCheckBox *randomLength, *adjust, *custom, *randomShapes;
     ColorSwatch* color;
-    const auto build = [&] {
+    RenderDialog* box = nullptr;
+    const auto make = [&]() -> RenderDialog::Draw {
         spec.type = static_cast<img::art::FlameType>(type->currentIndex());
         spec.length = static_cast<float>(length->value());
         spec.randomizeLength = randomLength->isChecked();
@@ -213,16 +320,20 @@ bool runFlame(QWidget* parent, Session* session)
         spec.shape = static_cast<img::art::FlameShape>(shape->currentIndex());
         spec.randomizeShapes = randomShapes->isChecked();
         spec.seed = static_cast<uint32_t>(arrangement->value());
-        img::art::Polylines paths = found;
-        if (paths.empty()) {
-            if (spec.type == img::art::FlameType::CandleLight)
-                paths = {{{static_cast<float>(canvas.x) + static_cast<float>(canvas.w) * 0.5f, static_cast<float>(canvas.y) + static_cast<float>(canvas.h) * 0.75f}}};
-            else
-                paths = {img::art::defaultFlamePath(canvas)};
-        }
-        return img::art::flame(spec, paths);
+        return [spec, found = box->paths()](img::Rect canvas) {
+            img::art::Polylines paths = found;
+            if (paths.empty()) {
+                if (spec.type == img::art::FlameType::CandleLight)
+                    paths = {{{static_cast<float>(canvas.x) + static_cast<float>(canvas.w) * 0.5f, static_cast<float>(canvas.y) + static_cast<float>(canvas.h) * 0.75f}}};
+                else
+                    paths = {img::art::defaultFlamePath(canvas)};
+            }
+            return img::art::flame(spec, paths);
+        };
     };
-    RenderDialog dlg(parent, session, QObject::tr("Flamme"), [&] { return build(); });
+    RenderDialog dlg(parent, session, QObject::tr("Flamme"), make);
+    box = &dlg;
+    dlg.setPaths(flamePaths(session));
     QFormLayout* basic = dlg.page(QObject::tr("De base"));
     type = dlg.choice(basic, QObject::tr("Type de flamme :"), QStringLiteral("flameType"),
                       {QObject::tr("1. Une flamme le long du tracé"), QObject::tr("2. Plusieurs flammes le long du tracé"),
@@ -267,11 +378,10 @@ bool runFlame(QWidget* parent, Session* session)
 bool runPictureFrame(QWidget* parent, Session* session)
 {
     img::art::FrameSpec spec;
-    const img::Rect canvas = session->doc().bounds();
     QComboBox* frame;
     QDoubleSpinBox *margin, *size, *arrangement, *lines, *thickness, *fade, *seed;
     ColorSwatch *vine, *flower, *leaf;
-    RenderDialog dlg(parent, session, QObject::tr("Cadre"), [&] {
+    RenderDialog dlg(parent, session, QObject::tr("Cadre"), [&]() -> RenderDialog::Draw {
         spec.frame = static_cast<uint32_t>(frame->currentIndex() + 1);
         spec.margin = static_cast<float>(margin->value());
         spec.size = static_cast<float>(size->value());
@@ -283,7 +393,7 @@ bool runPictureFrame(QWidget* parent, Session* session)
         spec.flowerColor = toRgba(flower->color());
         spec.leafColor = toRgba(leaf->color());
         spec.seed = static_cast<uint32_t>(seed->value());
-        return img::art::pictureFrame(spec, canvas);
+        return [spec](img::Rect canvas) { return img::art::pictureFrame(spec, canvas); };
     });
     QFormLayout* basic = dlg.page(QObject::tr("De base"));
     QStringList names;
@@ -308,12 +418,11 @@ bool runPictureFrame(QWidget* parent, Session* session)
 bool runTree(QWidget* parent, Session* session)
 {
     img::art::TreeSpec spec;
-    const img::Rect canvas = session->doc().bounds();
     QComboBox* type;
     QDoubleSpinBox *light, *amount, *leafSize, *height, *thickness, *seed;
     QCheckBox *defaultLeaves, *customBranch, *flat;
     ColorSwatch *leafColor, *branchColor;
-    RenderDialog dlg(parent, session, QObject::tr("Arbre"), [&] {
+    RenderDialog dlg(parent, session, QObject::tr("Arbre"), [&]() -> RenderDialog::Draw {
         spec.type = static_cast<uint32_t>(type->currentIndex() + 1);
         spec.lightDirection = static_cast<uint32_t>(light->value());
         spec.leavesAmount = static_cast<float>(amount->value());
@@ -326,7 +435,7 @@ bool runTree(QWidget* parent, Session* session)
         spec.branchesColor = toRgba(branchColor->color());
         spec.flatShading = flat->isChecked();
         spec.seed = static_cast<uint32_t>(seed->value());
-        return img::art::tree(spec, canvas);
+        return [spec](img::Rect canvas) { return img::art::tree(spec, canvas); };
     });
     QFormLayout* basic = dlg.page(QObject::tr("De base"));
     const char* trees[img::art::kTreeTypes] = {"Chêne",         "Erable",         "Pin",          "Palmier",       "Bouleau",     "Saule pleureur",

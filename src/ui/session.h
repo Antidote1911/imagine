@@ -1016,6 +1016,8 @@ public:
     bool smartFilterTarget() const;
     std::optional<img::Plane> filterInput();
     std::optional<img::Displacement> editedDisplacement() const;
+    // Les réglages du filtre dynamique que la commande en cours modifie, son déplacement compris ; vide : elle en ajoute un
+    std::optional<std::vector<std::string>> editedFilterValues() const;
     void beginSmartFilter(const QString& command, int replace = -1, const QString& name = {});
     void setSmartFilterValues(const std::vector<std::string>& values) { smartValues_ = values; }
     void endSmartFilter() { smartCommand_.clear(); smartReplace_ = -1; smartLater_.reset(); }

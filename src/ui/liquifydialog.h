@@ -12,6 +12,8 @@ class QWidget;
 class Session;
 
 std::optional<LastFilter> runLiquify(QWidget* parent, Session* session);
+// Le calcul d'un filtre dynamique Fluidité, d'après ses réglages gardés ; vide s'ils sont illisibles
+Session::Filter recordedLiquify(const std::vector<std::string>& values);
 
 // Pour les tests : la dernière boîte ouverte (nullptr hors de runLiquify)
 class LiquifyDialog;

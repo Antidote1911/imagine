@@ -15,6 +15,7 @@
 #include "transform.h"
 #include "warp.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,6 +58,14 @@ struct SmartFilter {
                sameMockup && displacement == o.displacement;
     }
 };
+
+// Fluidité, Grand-angle adaptatif et les rendus Flamme, Cadre et Arbre se règlent à une place du document : ils suivent l'objet
+// quand il se déplace, sans quoi le prochain rendu les ferait sauter. Ce déplacement (pixels entiers) depuis le réglage est
+// gardé avec leurs réglages (« x:moved=dx,dy »)
+bool followsMoves(const SmartFilter& f);
+std::array<int, 2> filterMove(const std::vector<std::string>& values);
+// Les réglages du filtre index de l'objet l, déplacement en cours compris
+std::vector<std::string> smartFilterValues(const Layer& l, int index);
 
 // Lors de la dernière lecture du fichier. Les anciens documents ne gardent que les millisecondes.
 struct LinkedFileStamp {

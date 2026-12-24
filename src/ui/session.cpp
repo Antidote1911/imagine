@@ -8367,7 +8367,8 @@ std::optional<Session::DrawnArt> Session::drawArt(const std::vector<img::art::Pr
 {
     if (isTransforming() || prims.empty()) return std::nullopt;
     const img::Layer* active = doc_.activeLayer();
-    const bool pixels = active && active->hasPixels() && !active->shape && !active->text;
+    const bool pixels = active && active->hasPixels() && !active->shape && !active->text && !active->smart;
+    if (active && active->smart && !newLayer && editingMask()) return std::nullopt; // son masque filtrant est visé
     if (pixels && !newLayer && (active->pixelsLocked() || editingMask())) return std::nullopt;
     const auto activeBefore = doc_.active();
     const bool created = newLayer || !pixels;
@@ -9159,6 +9160,13 @@ std::optional<img::Plane> Session::filterInput()
     if (!smartFilterPending() || !smartFilterTarget()) return *target;
     // Dans la boîte du filtre, montrer son entrée sans appliquer deux fois la pile ou le masque.
     return smartInput(*doc_.activeLayer(), doc_.bounds(), smartReplace_);
+}
+
+std::optional<std::vector<std::string>> Session::editedFilterValues() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!smartFilterPending() || !l || !l->smart || smartReplace_ < 0 || size_t(smartReplace_) >= l->smart->filters.size()) return {};
+    return img::smartFilterValues(smartLayerBefore(), smartReplace_);
 }
 
 std::optional<img::Displacement> Session::editedDisplacement() const

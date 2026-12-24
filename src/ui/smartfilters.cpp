@@ -15,8 +15,10 @@
 #include "filterdialogs.h"
 #include "filtergallery.h"
 #include "lensdialog.h"
+#include "liquifydialog.h"
 #include "livepreview.h"
 #include "session.h"
+#include "wideangledialog.h"
 
 #include "core/adjust.h"
 #include "core/geometry.h"
@@ -136,6 +138,12 @@ auto useFilterInputs(ToolState& tools, const std::vector<std::string>& values)
     });
 }
 
+// Flamme, Cadre et Arbre : Dernier filtre ne les reprend pas
+bool drawsArt(const QString& id)
+{
+    return id == QLatin1String("filter.render.flame") || id == QLatin1String("filter.render.pictureFrame") || id == QLatin1String("filter.render.tree");
+}
+
 QString cacheKey(const img::SmartFilter& f)
 {
     QString key = fromStd(f.command);
@@ -149,7 +157,7 @@ bool MainWindow::filterTakesText(const QString& id) const
 {
     if (!id.startsWith(QLatin1String("filter.")) || id == QLatin1String("filter.convertForSmartFilters")) return false;
     // Flamme, Cadre et Arbre se dessinent sur leur propre calque
-    if (id == QLatin1String("filter.render.flame") || id == QLatin1String("filter.render.pictureFrame") || id == QLatin1String("filter.render.tree")) return false;
+    if (drawsArt(id)) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     return l && l->text && !s->grayTarget() && !s->targetLocked() && (id != QLatin1String("filter.lastFilter") || lastFilter_);
@@ -215,14 +223,9 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
         QStringLiteral("image.adjustments.colorLookup"),    QStringLiteral("image.adjustments.replaceColor")};
     if (adjustments.contains(id)) return commandRuns_.contains(id);
     if (!id.startsWith(QLatin1String("filter.")) || !commandRuns_.contains(id)) return false;
-    // Réglages hors des champs de la boîte (points posés sur l'image, forme, fichier, maillage) : pas encore gardés
-    // avec le filtre ; Flou de l'objectif n'est pas un filtre dynamique dans Photoshop
+    // Flou de l'objectif et Point de fuite ne sont pas des filtres dynamiques dans Photoshop
     static const QStringList excluded{QStringLiteral("filter.lastFilter"),        QStringLiteral("filter.convertForSmartFilters"),
-                                      QStringLiteral("filter.liquify"),           QStringLiteral("filter.blur.lensBlur"),
-                                      QStringLiteral("filter.render.flame"),
-                                      QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
-                                      QStringLiteral("filter.vanishingPoint"),
-                                      QStringLiteral("filter.adaptiveWideAngle"),
+                                      QStringLiteral("filter.blur.lensBlur"),     QStringLiteral("filter.vanishingPoint"),
                                       QStringLiteral("filter.neuralFilters")};
     return !excluded.contains(id);
 }
@@ -280,7 +283,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     s->endSmartFilter();
     // Une annulation laisse Dernier filtre intact. Après modification, reprendre le motif validé
     // et ses couleurs avant de rendre à l’utilisateur les couleurs courantes de ses outils.
-    if ((s->isLate() || s->history().index() != before) && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
+    if ((s->isLate() || s->history().index() != before) && lastFilter_ && id.startsWith(QLatin1String("filter.")) && !drawsArt(id)) {
         lastFilterName_ = lastFilter_->name;
         lastFilterCommand_ = id;
         lastFilterValues_ = fields;
@@ -325,6 +328,8 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     if (layer < 0 || layer >= s->doc().layerCount()) return {};
     // Une carte incorporée se calcule dans le cœur. Un filtre incomplet ne doit jamais rouvrir le sélecteur de fichier.
     if (id == QLatin1String("filter.distort.displace")) return {};
+    if (id == QLatin1String("filter.liquify")) return recordedLiquify(f.values);
+    if (id == QLatin1String("filter.adaptiveWideAngle")) return recordedWideAngle(f.values);
     if (id == QLatin1String("filter.lensCorrection")) {
         if (auto fn = recordedLensCorrection(f.values)) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
         return {};
@@ -439,7 +444,7 @@ void MainWindow::editSmartFilter(int layer, int index)
     s->setEditingMask(false);
     // La carte et ses réglages suffisent. L’ancien numéro d’onglet n’a plus de sens.
     if (linked) runSmartFilter(id, index, linked->fields);
-    else runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : f.values);
+    else runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : img::smartFilterValues(s->doc().layer(layer), index));
 }
 
 bool MainWindow::canEditLastFilter() const
@@ -469,7 +474,7 @@ void MainWindow::runFilterCommand(const QString& id, const std::function<void()>
         FilterDialogWatcher watcher(values, false, [&fields](const std::vector<std::string>& v) { fields = v; });
         run();
     }
-    if (!s || s != idleSession() || s->history().index() == before || !lastFilter_) return;
+    if (!s || s != idleSession() || s->history().index() == before || !lastFilter_ || drawsArt(id)) return;
     lastFilterCommand_ = id;
     lastFilterValues_ = fields;
     const auto more = smartFilterExtras();

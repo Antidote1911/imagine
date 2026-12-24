@@ -5,6 +5,7 @@
 // turbulents, ornements le long du bord du cadre).
 #pragma once
 
+#include "filter.h"
 #include "types.h"
 
 #include <array>
@@ -96,7 +97,8 @@ std::vector<Prim> pictureFrame(const FrameSpec& spec, Rect canvas);
 // Pose les primitives sur le calque dans clip, mêlées par la sélection (ou partout sans) ; rend le rectangle
 // touché (vide si rien n'est dessiné)
 Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Mask* selection);
-// Aperçu : les primitives réduites de scale posées sur une image RGBA 8 bits prémultipliée de w × h
+// Les mêmes primitives, dans clip, sur une image de flottants non prémultipliés (son coin en x0, y0 du document)
+void compositeStraight(FloatImage& px, int w, int h, int x0, int y0, const std::vector<Prim>& prims, Rect clip);
 
 } // namespace art
 } // namespace img

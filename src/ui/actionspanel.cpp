@@ -1,6 +1,7 @@
 #include "actionspanel.h"
 #include "core/smartadjustment.h"
 #include "icons.h"
+#include "recordedstate.h"
 #include "lensdialog.h"
 
 #include <QAbstractSpinBox>
@@ -868,6 +869,7 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
         details.push_back(toStd(shown.isEmpty() ? label : label + QStringLiteral(" : ") + shown));
     }
     if (d == currentLensDialog()) values = {captureLensCorrection()};
+    if (const auto* whole = dynamic_cast<const RecordedState*>(d)) values = {"l:" + whole->recordedState()};
 }
 
 void ActionsPanel::accept(QDialog* d) { acceptDialog(d); }
@@ -876,6 +878,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
 {
     d->setProperty("recordedValues", true);
     if (d == currentLensDialog() && restoreLensCorrection(values)) return;
+    if (auto* whole = dynamic_cast<RecordedState*>(d); whole && whole->restoreState(values)) return;
     if (!values.empty() && values[0].starts_with("x:")) { // réglages d'un évènement .atn : les champs les suivent
         applyDialog(d, std::vector<std::string>(values.begin() + 1, values.end()));
         return;

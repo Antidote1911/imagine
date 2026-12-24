@@ -1,11 +1,16 @@
 #include "liquify.h"
 
+#include "base64.h"
 #include "layer.h"
 #include "mask.h"
 #include "parallel.h"
 
 #include <algorithm>
+#include <bit>
+#include <charconv>
 #include <cmath>
+
+#include <zlib.h>
 
 namespace img {
 
@@ -140,6 +145,135 @@ void LiquifyField::setNodes(std::vector<std::array<float, 2>> d, std::vector<flo
     if (d.size() != d_.size() || freeze.size() != freeze_.size()) return;
     d_ = std::move(d);
     freeze_ = std::move(freeze);
+}
+
+LiquifyField LiquifyField::movedBy(int dx, int dy) const
+{
+    LiquifyField f = *this;
+    f.bounds_ = bounds_.translated(dx, dy);
+    f.hasCursor_ = false;
+    return f;
+}
+
+LiquifyField LiquifyField::covering(const Rect& r) const
+{
+    if (bounds_.empty() || r.empty() || bounds_.united(r) == bounds_) return *this;
+    const Rect u = bounds_.united(r);
+    // Le pas est entier (2, 4, 8…) : les nœuds gardent leur place
+    const int step = std::max(1, static_cast<int>(std::ceil(cell_)));
+    if (step != cell_) return *this;
+    const int i0 = (bounds_.x - u.x + step - 1) / step, j0 = (bounds_.y - u.y + step - 1) / step;
+    Rect b{bounds_.x - i0 * step, bounds_.y - j0 * step, 0, 0};
+    b.w = u.right() - b.x;
+    b.h = u.bottom() - b.y;
+    LiquifyField f(b, cell_);
+    if (f.cell_ != cell_ || f.w_ < i0 + w_ || f.h_ < j0 + h_) return *this;
+    for (int j = 0; j < h_; ++j) {
+        const auto from = static_cast<std::ptrdiff_t>(j) * w_, to = static_cast<std::ptrdiff_t>(j + j0) * f.w_ + i0;
+        std::copy_n(d_.begin() + from, w_, f.d_.begin() + to);
+        std::copy_n(freeze_.begin() + from, w_, f.freeze_.begin() + to);
+    }
+    return f;
+}
+
+namespace {
+constexpr std::string_view kMeshText = "liquify1 ";
+} // namespace
+
+// « liquify1 x y l h pas bords i0 j0 ni nj données » : la zone de nœuds non nuls, ses trois valeurs par nœud (décalages,
+// blocage) en écarts binaires avec le nœud de gauche, rangées octet par octet puis comprimées
+std::string encodeLiquify(const LiquifyField& field, bool pinEdges)
+{
+    const int w = field.width(), h = field.height();
+    int i0 = w, j0 = h, i1 = 0, j1 = 0;
+    const auto value = [&](int c, int i, int j) {
+        const size_t n = static_cast<size_t>(j) * static_cast<size_t>(w) + static_cast<size_t>(i);
+        return c < 2 ? field.displacement()[n][static_cast<size_t>(c)] : field.freeze()[n];
+    };
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i)
+            if (value(0, i, j) != 0 || value(1, i, j) != 0 || value(2, i, j) != 0) {
+                i0 = std::min(i0, i), i1 = std::max(i1, i + 1);
+                j0 = std::min(j0, j), j1 = std::max(j1, j + 1);
+            }
+    if (i1 <= i0) i0 = j0 = i1 = j1 = 0;
+    const size_t nodes = static_cast<size_t>(i1 - i0) * static_cast<size_t>(j1 - j0);
+    std::vector<uint8_t> raw(nodes * 12);
+    size_t at = 0;
+    for (int c = 0; c < 3; ++c)
+        for (int j = j0; j < j1; ++j) {
+            uint32_t before = 0;
+            for (int i = i0; i < i1; ++i, ++at) {
+                const uint32_t bits = std::bit_cast<uint32_t>(value(c, i, j));
+                const uint32_t change = bits ^ before;
+                before = bits;
+                for (size_t b = 0; b < 4; ++b) raw[b * nodes * 3 + at] = static_cast<uint8_t>(change >> (24 - 8 * b));
+            }
+        }
+    std::vector<uint8_t> packed;
+    if (nodes) {
+        uLongf size = compressBound(static_cast<uLong>(raw.size()));
+        packed.resize(size);
+        compress2(packed.data(), &size, raw.data(), static_cast<uLong>(raw.size()), 6); // ne peut pas échouer : le tampon est assez grand
+        packed.resize(size);
+    }
+    const Rect b = field.bounds();
+    char cell[32];
+    const auto end = std::to_chars(cell, cell + sizeof cell, field.cell()).ptr;
+    std::string out(kMeshText);
+    for (int v : {b.x, b.y, b.w, b.h}) out += std::to_string(v) + ' ';
+    out += std::string(cell, end) + (pinEdges ? " 1 " : " 0 ");
+    for (int v : {i0, j0, i1 - i0, j1 - j0}) out += std::to_string(v) + ' ';
+    return out + base64Encode(packed);
+}
+
+std::optional<LiquifyMesh> decodeLiquify(std::string_view text)
+{
+    if (!text.starts_with(kMeshText)) return {};
+    text.remove_prefix(kMeshText.size());
+    std::array<double, 10> v{};
+    for (double& n : v) {
+        const auto r = std::from_chars(text.data(), text.data() + text.size(), n);
+        if (r.ec != std::errc() || r.ptr == text.data() + text.size() || *r.ptr != ' ' || !std::isfinite(n) || std::abs(n) > (1 << 28)) return {};
+        text.remove_prefix(static_cast<size_t>(r.ptr - text.data()) + 1);
+    }
+    for (size_t k = 0; k < v.size(); ++k)
+        if (k != 4 && v[k] != std::floor(v[k])) return {};
+    const auto whole = [&](size_t k) { return static_cast<int>(v[k]); };
+    const Rect b{whole(0), whole(1), whole(2), whole(3)};
+    if (b.w <= 0 || b.h <= 0 || v[4] < 1 || v[4] > (1 << 20) || (whole(5) != 0 && whole(5) != 1)) return {};
+    // Le pas d'un champ très grand peut dépasser 64 : le constructeur le retrouve
+    LiquifyMesh mesh{LiquifyField(b, std::min(v[4], 64.0)), whole(5) == 1};
+    LiquifyField& f = mesh.field;
+    const int i0 = whole(6), j0 = whole(7), ni = whole(8), nj = whole(9);
+    if (f.cell() != v[4] || i0 < 0 || j0 < 0 || ni < 0 || nj < 0 || i0 + ni > f.width() || j0 + nj > f.height()) return {};
+    const size_t nodes = static_cast<size_t>(ni) * static_cast<size_t>(nj);
+    const auto packed = base64Decode(text);
+    if (!packed || (nodes == 0) != packed->empty()) return {};
+    if (nodes == 0) return mesh;
+    if (nodes * 12 / 1100 > packed->size()) return {}; // zlib ne réduit jamais autant
+    std::vector<uint8_t> raw(nodes * 12);
+    uLongf size = static_cast<uLongf>(raw.size());
+    if (uncompress(raw.data(), &size, packed->data(), static_cast<uLong>(packed->size())) != Z_OK || size != raw.size()) return {};
+    std::vector<std::array<float, 2>> d(f.displacement().size());
+    std::vector<float> freeze(d.size());
+    size_t at = 0;
+    for (int c = 0; c < 3; ++c)
+        for (int j = j0; j < j0 + nj; ++j) {
+            uint32_t bits = 0;
+            for (int i = i0; i < i0 + ni; ++i, ++at) {
+                uint32_t change = 0;
+                for (size_t k = 0; k < 4; ++k) change = change << 8 | raw[k * nodes * 3 + at];
+                bits ^= change;
+                const float n = std::bit_cast<float>(bits);
+                if (!std::isfinite(n) || std::abs(n) > 1e6f || (c == 2 && (n < 0 || n > 1))) return {};
+                const size_t to = static_cast<size_t>(j) * static_cast<size_t>(f.width()) + static_cast<size_t>(i);
+                if (c < 2) d[to][static_cast<size_t>(c)] = n;
+                else freeze[to] = n;
+            }
+        }
+    f.setNodes(std::move(d), std::move(freeze));
+    return mesh;
 }
 
 void LiquifyField::restoreAll() { std::fill(d_.begin(), d_.end(), std::array<float, 2>{0.0f, 0.0f}); }

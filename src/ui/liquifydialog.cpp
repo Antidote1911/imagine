@@ -4,6 +4,7 @@
 #include "fullwindow.h"
 #include "icons.h"
 #include "preferences.h"
+#include "recordedstate.h"
 #include "scaledslider.h"
 #include "session.h"
 
@@ -11,6 +12,7 @@
 #include "core/layer.h"
 #include "core/liquify.h"
 #include "core/mask.h"
+#include "core/smartobject.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -79,6 +81,17 @@ const NamedColor kColors[] = {
 // Fichier de maillage : en-tête, bornes, pas, puis les décalages et le masque de blocage
 constexpr quint32 kMeshMagic = 0x494d4c51; // « IMLQ »
 
+std::optional<img::LiquifyMesh> recordedMesh(const std::vector<std::string>& values)
+{
+    if (values.empty() || !values.front().starts_with("l:")) return {};
+    return img::decodeLiquify(std::string_view(values.front()).substr(2));
+}
+
+Session::Filter liquifyFilter(std::shared_ptr<const img::LiquifyMesh> mesh)
+{
+    return [mesh = std::move(mesh)](img::Plane& p, const img::FilterArea&, const img::Mask& sel) { return img::liquifyLayer(p, sel, mesh->field, mesh->pinEdges); };
+}
+
 } // namespace
 
 // Outils de la colonne de gauche, dans l'ordre de PhotoCraft (celui de Photoshop, plus Tourbillon antihoraire et Lasso)
@@ -86,12 +99,15 @@ enum class LiquifyUiTool { ForwardWarp, Reconstruct, Smooth, Twirl, TwirlCcw, Pu
 
 class LiquifyView;
 
-class LiquifyDialog : public QDialog {
+class LiquifyDialog : public QDialog, public RecordedState {
 public:
     // Contexte de traduction propre à la boîte (pas de Q_OBJECT : classe interne au fichier)
     static QString tr(const char* text) { return QCoreApplication::translate("LiquifyDialog", text); }
     LiquifyDialog(QWidget* parent, Session* session);
     ~LiquifyDialog() override { gCurrent = nullptr; }
+
+    std::string recordedState() const override { return img::encodeLiquify(field_, pin_->isChecked()); }
+    bool restoreState(const std::vector<std::string>& values) override;
 
     // Pour les tests
     img::LiquifyField& field() { return field_; }
@@ -152,12 +168,15 @@ private:
     void saveMesh();
     void loadMesh(const QString& file);
     void setMesh(const img::LiquifyField& f);
+    void stretchMesh(const img::LiquifyField& loaded); // d'une image d'une autre taille
     void keyPressEvent(QKeyEvent* e) override;
     void reject() override;
 
     Session* session_;
-    img::Rect bounds_;
+    img::Rect bounds_; // l'image, ou la place du maillage qu'on modifie
     img::LiquifyField field_;
+    bool edited_ = false; // un filtre dynamique qu'on modifie : son maillage est déjà là
+    img::Plane input_;    // ce que reçoit le filtre
     std::vector<uint8_t> source_; // le calque réduit (RGBA prémultiplié)
     std::vector<uint8_t> shown_;  // à travers le champ
     std::vector<uint8_t> full_;   // le calque entier, quand l'aperçu est réduit
@@ -559,11 +578,22 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
     setWindowTitle(tr("Fluidité"));
     setObjectName(QStringLiteral("liquifyDialog"));
     bounds_ = session->doc().bounds();
-    field_ = img::LiquifyField(bounds_, img::LiquifyField::autoCell(bounds_));
+    if (const auto target = session->filterInput()) input_ = *target;
+    std::optional<img::LiquifyMesh> saved;
+    if (const auto values = session->editedFilterValues()) saved = recordedMesh(*values);
+    if (saved) {
+        // Le maillage reste où l'objet l'a emmené, étendu à toute l'image
+        const auto [dx, dy] = img::filterMove(*session->editedFilterValues());
+        field_ = saved->field.movedBy(dx, dy).covering(bounds_);
+        bounds_ = field_.bounds();
+        edited_ = true;
+    } else {
+        field_ = img::LiquifyField(bounds_, img::LiquifyField::autoCell(bounds_));
+    }
 
     // Le calque cible, réduit à 4 Mpx au plus pour l'aperçu
     {
-        const img::Plane* target = session->paintTarget();
+        const img::Plane* target = &input_;
         std::vector<uint8_t> full(static_cast<size_t>(bounds_.w) * static_cast<size_t>(bounds_.h) * 4);
         target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.data(), static_cast<std::ptrdiff_t>(bounds_.w) * 4);
         proxyScale_ = std::min(1.0, std::sqrt(4'000'000.0 / (static_cast<double>(bounds_.w) * bounds_.h)));
@@ -596,7 +626,7 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
 
     // Une sélection protège ce qui est hors d'elle (masque de blocage de départ)
     const img::Mask& sel = session->doc().selection();
-    if (!sel.empty()) field_.combineFreeze([&sel](double x, double y) { return 1.0f - sel.at(static_cast<int>(x), static_cast<int>(y)) / 255.0f; }, 0);
+    if (!sel.empty() && !edited_) field_.combineFreeze([&sel](double x, double y) { return 1.0f - sel.at(static_cast<int>(x), static_cast<int>(y)) / 255.0f; }, 0);
 
     QSettings st;
     st.beginGroup(QStringLiteral("liquify"));
@@ -1248,7 +1278,7 @@ const QImage& LiquifyDialog::backdrop()
 void LiquifyDialog::maskFrom(int mode, int source)
 {
     const img::Document& doc = session_->doc();
-    const img::Plane* target = session_->paintTarget();
+    const img::Plane* target = &input_;
     const img::Layer* layer = doc.activeLayer();
     std::function<float(double, double)> fn;
     if (source == 0) {
@@ -1304,17 +1334,26 @@ void LiquifyDialog::loadMesh(const QString& file)
         QMessageBox::warning(this, tr("Fluidité"), tr("Ce fichier n'est pas un maillage valide."));
         return;
     }
-    std::vector<std::array<float, 2>> d(static_cast<size_t>(fw) * static_cast<size_t>(fh));
-    std::vector<float> fr(d.size());
-    for (auto& v : d) s >> v[0] >> v[1];
-    for (float& f : fr) s >> f;
+    std::vector<std::array<float, 2>> nodes(static_cast<size_t>(fw) * static_cast<size_t>(fh));
+    std::vector<float> frozen(nodes.size());
+    for (auto& v : nodes) s >> v[0] >> v[1];
+    for (float& f : frozen) s >> f;
     if (s.status() != QDataStream::Ok) {
         QMessageBox::warning(this, tr("Fluidité"), tr("Ce fichier n'est pas un maillage valide."));
         return;
     }
-    // Un maillage d'une autre taille est étiré sur l'image (décalages mis à l'échelle)
-    const double sx = static_cast<double>(bounds_.w) / w, sy = static_cast<double>(bounds_.h) / h;
+    loaded.setNodes(std::move(nodes), std::move(frozen));
     pushUndo();
+    stretchMesh(loaded);
+}
+
+// Un maillage d'une autre taille est étiré sur l'image (décalages mis à l'échelle)
+void LiquifyDialog::stretchMesh(const img::LiquifyField& loaded)
+{
+    const double sx = static_cast<double>(bounds_.w) / loaded.bounds().w, sy = static_cast<double>(bounds_.h) / loaded.bounds().h, cell = loaded.cell();
+    const int fw = loaded.width(), fh = loaded.height();
+    const auto& d = loaded.displacement();
+    const auto& fr = loaded.freeze();
     img::LiquifyField next(bounds_, field_.cell());
     const auto sample = [&](const auto& grid, double gx, double gy, auto zero) {
         gx = std::clamp(gx, 0.0, fw - 1.0);
@@ -1344,6 +1383,17 @@ void LiquifyDialog::loadMesh(const QString& file)
     next.setNodes(std::move(nd), std::move(nf));
     field_ = std::move(next);
     fieldReplaced();
+}
+
+bool LiquifyDialog::restoreState(const std::vector<std::string>& values)
+{
+    const auto saved = recordedMesh(values);
+    if (!saved) return false;
+    if (saved->pinEdges != pin_->isChecked() && pin_->isEnabled()) pin_->setChecked(saved->pinEdges);
+    if (edited_) return true;
+    if (saved->field.bounds() == bounds_ && saved->field.cell() == field_.cell()) setMesh(saved->field);
+    else stretchMesh(saved->field);
+    return true;
 }
 
 void LiquifyDialog::keyPressEvent(QKeyEvent* e)
@@ -1430,16 +1480,22 @@ std::optional<LastFilter> runLiquify(QWidget* parent, Session* session)
     dlg.installEventFilter(&up);
     dlg.view()->installEventFilter(&up);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    const img::LiquifyField field = dlg.field();
-    const bool pin = dlg.pinEdges();
-    lastMesh() = field;
-    if (field.identity()) return std::nullopt;
+    const auto mesh = std::make_shared<const img::LiquifyMesh>(img::LiquifyMesh{dlg.field(), dlg.pinEdges()});
+    lastMesh() = mesh->field;
+    // Tout restauré : rien à ajouter, mais un filtre dynamique qu'on modifie perd sa déformation (PhotoCraft)
+    if (mesh->field.identity() && !session->editedFilterValues()) return std::nullopt;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = session->applyFilterNow([field, pin](img::Plane& p, const img::Rect&, const img::Mask& sel) { return img::liquifyLayer(p, sel, field, pin); },
-                                            QObject::tr("Fluidité"));
+    const bool ok = session->applyFilterNow(liquifyFilter(mesh), QObject::tr("Fluidité"));
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
     // Dernier filtre : le même maillage
-    return LastFilter{QObject::tr("Fluidité"), {[field, pin](img::FloatImage& px, int w, int h, int x0, int y0) { img::liquifyStraight(px, w, h, x0, y0, field, pin); },
+    return LastFilter{QObject::tr("Fluidité"), {[mesh](img::FloatImage& px, int w, int h, int x0, int y0) { img::liquifyStraight(px, w, h, x0, y0, mesh->field, mesh->pinEdges); },
                                                 img::FilterReach::Canvas, {img::FilterSamples::Channels, {}, {}}}};
+}
+
+Session::Filter recordedLiquify(const std::vector<std::string>& values)
+{
+    auto mesh = recordedMesh(values);
+    if (!mesh) return {};
+    return liquifyFilter(std::make_shared<const img::LiquifyMesh>(std::move(*mesh)));
 }

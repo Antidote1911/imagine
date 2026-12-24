@@ -12,6 +12,7 @@
 #include "transform.h"
 
 #include <algorithm>
+#include <charconv>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -24,6 +25,31 @@ uint64_t newContentsId()
 {
     static std::atomic<uint64_t> next{0};
     return ++next;
+}
+
+static constexpr const char* kMoved = "x:moved=";
+
+bool followsMoves(const SmartFilter& f)
+{
+    static constexpr std::array<std::string_view, 5> known{"filter.liquify", "filter.adaptiveWideAngle", "filter.render.flame", "filter.render.pictureFrame",
+                                                           "filter.render.tree"};
+    return std::ranges::find(known, f.command) != known.end();
+}
+
+std::array<int, 2> filterMove(const std::vector<std::string>& values)
+{
+    for (const std::string& v : values) {
+        if (!v.starts_with(kMoved)) continue;
+        const char *at = v.data() + std::string_view(kMoved).size(), *end = v.data() + v.size();
+        std::array<int, 2> d{};
+        const auto x = std::from_chars(at, end, d[0]);
+        if (x.ec != std::errc() || x.ptr == end || *x.ptr != ',') return {};
+        const auto y = std::from_chars(x.ptr + 1, end, d[1]);
+        const auto far = [](int n) { return n < -(1 << 28) || n > (1 << 28); };
+        if (y.ec != std::errc() || y.ptr != end || far(d[0]) || far(d[1])) return {};
+        return d;
+    }
+    return {};
 }
 
 Homography homographyOf(const Affine& m)
@@ -76,6 +102,13 @@ void appendStep(std::vector<std::variant<Homography, Warp>>& steps, const Homogr
     steps.emplace_back(snapped(h));
 }
 
+void moveFilter(std::vector<std::string>& values, int dx, int dy)
+{
+    const auto [x, y] = filterMove(values);
+    std::erase_if(values, [](const std::string& v) { return v.starts_with(kMoved); });
+    if (x + dx || y + dy) values.push_back(kMoved + std::to_string(x + dx) + ',' + std::to_string(y + dy));
+}
+
 // Le décalage entier du calque depuis le dernier rendu rejoint le placement
 SmartObject folded(const Layer& l)
 {
@@ -86,6 +119,9 @@ SmartObject folded(const Layer& l)
         sm.filterMask->x += dx;
         sm.filterMask->y += dy;
     }
+    if (dx || dy)
+        for (SmartFilter& f : sm.filters)
+            if (followsMoves(f)) moveFilter(f.values, dx, dy);
     sm.originX = l.x;
     sm.originY = l.y;
     return sm;
@@ -467,6 +503,12 @@ bool setSmartInterpolation(Layer& l, Resample method)
     return true;
 }
 
+std::vector<std::string> smartFilterValues(const Layer& l, int index)
+{
+    if (!l.smart || index < 0 || static_cast<size_t>(index) >= l.smart->filters.size()) return {};
+    return folded(l).filters[static_cast<size_t>(index)].values;
+}
+
 // Les filtres visibles de l'objet, sans son masque filtrant. Rend les pixels d'avant et la zone que dose le masque ; rien si
 // aucun filtre ne s'est appliqué
 static std::optional<std::pair<Plane, Rect>> runSmartFilters(Layer& placed, const SmartObject& sm)
@@ -502,7 +544,14 @@ static std::optional<std::pair<Plane, Rect>> runSmartFilters(Layer& placed, cons
         // Comme dans PhotoCraft (filter_bounds), le motif ne dépend pas des filtres précédents.
         const bool texture = f.command == "filter.render.clouds" || f.command == "filter.render.differenceClouds" || f.command == "filter.render.fibers";
         const Rect area = texture && !content.empty() ? content : extent;
-        fn(placed, FilterArea(area, content, sm.filterCanvas), Mask{});
+        const auto [dx, dy] = followsMoves(f) ? filterMove(f.values) : std::array<int, 2>{0, 0};
+        if (dx || dy) { // comme à la place du réglage
+            placed.x -= dx, placed.y -= dy;
+            fn(placed, FilterArea(area.translated(-dx, -dy), content.translated(-dx, -dy), sm.filterCanvas), Mask{});
+            placed.x += dx, placed.y += dy;
+        } else {
+            fn(placed, FilterArea(area, content, sm.filterCanvas), Mask{});
+        }
         if (f.blend != BlendMode::Normal || f.opacity != 255) {
             // Options de fusion : le résultat fondu sur ce que le filtre a reçu, comme Édition › Atténuer
             Plane out = before;

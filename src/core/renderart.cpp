@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <numbers>
 
 namespace img::art {
@@ -1037,7 +1038,11 @@ std::vector<Prim> pictureFrame(const FrameSpec& spec, Rect canvas)
     return out;
 }
 
-Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Mask* selection)
+namespace {
+// Répartit les primitives en carreaux et rend chacun à visit(carreau, peinture prémultipliée), sur plusieurs cœurs ; le
+// rectangle touché (vide : rien n'est dessiné)
+template <class Visit>
+Rect paintTiles(const std::vector<Prim>& prims, Rect clip, const Visit& visit)
 {
     constexpr int kCTile = 128;
     std::vector<std::array<int, 4>> bounds(prims.size());
@@ -1075,13 +1080,22 @@ Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Ma
         const Rect r = Rect{tx * kCTile, ty * kCTile, kCTile, kCTile}.intersected(clip);
         if (!r.empty()) jobs.push_back({r, i});
     }
-    std::vector<std::vector<uint8_t>> results(jobs.size());
     parallelFor(jobs.size(), [&](size_t j) {
         const Rect t = jobs[j].r;
         std::vector<Rgba> paint;
         rasterTile(prims, bins[jobs[j].bin], bounds, t.x, t.y, t.w, t.h, paint);
-        std::vector<uint8_t>& data = results[j];
-        data.resize(static_cast<size_t>(t.w) * static_cast<size_t>(t.h) * 4);
+        visit(t, paint);
+    });
+    return Rect{ux0, uy0, ux1 - ux0, uy1 - uy0};
+}
+} // namespace
+
+Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Mask* selection)
+{
+    std::mutex guard;
+    std::vector<std::pair<Rect, std::vector<uint8_t>>> results;
+    const Rect used = paintTiles(prims, clip, [&](const Rect& t, const std::vector<Rgba>& paint) {
+        std::vector<uint8_t> data(static_cast<size_t>(t.w) * static_cast<size_t>(t.h) * 4);
         layer.pixels.readRect(t.translated(-layer.x, -layer.y), data.data(), static_cast<std::ptrdiff_t>(t.w) * 4);
         std::vector<uint8_t> sel(static_cast<size_t>(t.w), 255);
         for (int y = 0; y < t.h; ++y) {
@@ -1091,11 +1105,30 @@ Rect composite(Layer& layer, const std::vector<Prim>& prims, Rect clip, const Ma
                 over(paint[i], sel[static_cast<size_t>(x)] / 255.0f, data.data() + i * 4);
             }
         }
+        const std::lock_guard lock(guard);
+        results.emplace_back(t, std::move(data));
     });
-    for (size_t j = 0; j < jobs.size(); ++j)
-        layer.pixels.writeRect(jobs[j].r.translated(-layer.x, -layer.y), results[j].data(), static_cast<std::ptrdiff_t>(jobs[j].r.w) * 4);
+    if (used.empty()) return {};
+    for (const auto& [r, data] : results) layer.pixels.writeRect(r.translated(-layer.x, -layer.y), data.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
     layer.pixels.pruneEmpty();
-    return Rect{ux0, uy0, ux1 - ux0, uy1 - uy0};
+    return used;
+}
+
+void compositeStraight(FloatImage& px, int w, int h, int x0, int y0, const std::vector<Prim>& prims, Rect clip)
+{
+    // Les carreaux ne se recouvrent pas : chacun écrit ses pixels
+    paintTiles(prims, clip.intersected({x0, y0, w, h}), [&](const Rect& t, const std::vector<Rgba>& paint) {
+        for (int y = 0; y < t.h; ++y)
+            for (int x = 0; x < t.w; ++x) {
+                const Rgba& s = paint[static_cast<size_t>(y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)];
+                const float sa = std::clamp(s[3], 0.0f, 1.0f);
+                if (sa <= 0) continue;
+                float* p = &px[(static_cast<size_t>(t.y + y - y0) * static_cast<size_t>(w) + static_cast<size_t>(t.x + x - x0)) * 4];
+                const float inv = 1 / std::max(s[3], 1e-6f), rest = p[3] * (1 - sa), a = sa + rest;
+                for (int c = 0; c < 3; ++c) p[c] = (std::clamp(s[static_cast<size_t>(c)] * inv, 0.0f, 1.0f) * sa + p[c] * rest) / a;
+                p[3] = a;
+            }
+    });
 }
 
 } // namespace img::art

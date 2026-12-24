@@ -61,6 +61,7 @@
 #include "batchdialog.h"
 #include "typetaskbar.h"
 #include "core/smartadjustment.h"
+#include "core/renderart.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "exportdialog.h"
@@ -40173,6 +40174,25 @@ private slots:
         w.command(QStringLiteral("filter.lastFilter"))->trigger();
         QCOMPARE(label(), QStringLiteral("Fluidité"));
         QVERIFY(signature() != after);
+        // Une action garde tout le maillage, et le rejoue (dans une boîte neuve) au nœud près
+        {
+            std::vector<std::string> values, details;
+            run([&](QDialog* d) {
+                ActionsPanel::captureDialog(d, values, details);
+                d->reject();
+            });
+            QVERIFY(values.size() == 1 && values[0].starts_with("l:liquify1 "));
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                ActionsPanel::applyDialog(d, values);
+                std::vector<std::string> again;
+                ActionsPanel::captureDialog(d, again, details);
+                const auto close = qScopeGuard([d] { d->reject(); });
+                QVERIFY(again == values);
+            });
+            w.command(QStringLiteral("filter.liquify"))->trigger();
+        }
         // Le dernier maillage est proposé à la prochaine ouverture
         run([](QDialog* d) {
             QVERIFY(d->findChild<QPushButton*>(QStringLiteral("liquifyLoadLastMesh"))->isEnabled());
@@ -55494,6 +55514,183 @@ private slots:
         QCoreApplication::processEvents();
         if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty())
             w.grab().save(dirPath + QStringLiteral("/filtres-dynamiques.png"));
+    }
+
+    // Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre sur un objet dynamique : des filtres dynamiques, relus,
+    // modifiés dans leur boîte, recalculés quand le contenu change ou que l'objet se déplace
+    void smartWorkspaceFilters()
+    {
+        MainWindow w;
+        w.resize(1300, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        struct Case {
+            const char* id;
+            const char* label;
+            std::function<void(QDialog*)> set, check, change;
+        };
+        const auto spin = [](const char* name, double v) { return [=](QDialog* d) { d->findChild<QDoubleSpinBox*>(QLatin1String(name))->setValue(v); }; };
+        const auto reads = [](const char* name, double v) { return [=](QDialog* d) { QCOMPARE(d->findChild<QDoubleSpinBox*>(QLatin1String(name))->value(), v); }; };
+        // Un trait de Déformation avant au milieu de la vue
+        const auto stroke = [](int from, int to) {
+            return [=](QDialog* d) {
+                d->findChild<QDoubleSpinBox*>(QStringLiteral("liquifySize"))->setValue(50);
+                auto* view = d->findChild<QWidget*>(QStringLiteral("liquifyView"));
+                const QPoint mid = view->rect().center();
+                QTest::mousePress(view, Qt::LeftButton, {}, mid + QPoint(from, 0));
+                for (int k = 1; k <= 8; ++k) QTest::mouseMove(view, mid + QPoint(from + (to - from) * k / 8, 0));
+                QTest::mouseRelease(view, Qt::LeftButton, {}, mid + QPoint(to, 0));
+            };
+        };
+        const std::vector<Case> cases{
+            {"filter.liquify", "Fluidité", stroke(-40, 60),
+             [](QDialog* d) { QVERIFY(d->findChild<QPushButton*>(QStringLiteral("liquifyRestoreAll"))); }, stroke(20, -80)},
+            {"filter.adaptiveWideAngle", "Grand-angle adaptatif",
+             [](QDialog* d) {
+                 auto* wide = static_cast<WideAngleDialog*>(d);
+                 d->findChild<QComboBox*>(QStringLiteral("wideModel"))->setCurrentIndex(1);
+                 d->findChild<QDoubleSpinBox*>(QStringLiteral("wideFocal"))->setValue(9);
+                 d->findChild<QDoubleSpinBox*>(QStringLiteral("wideScale"))->setValue(90);
+                 wide->addConstraint({{30, 20}, {150, 30}, img::WideOrientation::Horizontal});
+             },
+             [](QDialog* d) {
+                 const img::WideAngle p = static_cast<WideAngleDialog*>(d)->settings();
+                 QVERIFY(p.model == img::WideModel::Fisheye && p.focalLength == 9 && p.scale == 90 && p.constraints.size() == 1);
+                 QVERIFY((p.constraints[0].b == std::array{150.0, 30.0}) && p.constraints[0].orientation == img::WideOrientation::Horizontal);
+             },
+             [](QDialog* d) { d->findChild<QDoubleSpinBox*>(QStringLiteral("wideScale"))->setValue(80); }},
+            {"filter.render.flame", "Flamme", spin("flameWidth", 30), reads("flameWidth", 30), spin("flameWidth", 60)},
+            {"filter.render.pictureFrame", "Cadre photo", spin("frameMargin", 12), reads("frameMargin", 12), spin("frameMargin", 4)},
+            {"filter.render.tree", "Arbre", spin("treeHeight", 60), reads("treeHeight", 60), spin("treeHeight", 95)}};
+        for (const Case& c : cases) {
+            const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+            CanvasWidget* canvas = w.newDocument(200, 140, true);
+            Session* s = canvas->session();
+            const auto label = [&] { return s->history().label(s->history().index()); };
+            s->editLayers(
+                [](img::Document& d) {
+                    const int i = d.addLayer("Bandes");
+                    for (int x = 20; x < 180; x += 10) d.layer(i).pixels.fillRect({x, 10, 5, 110}, {200, 40, 30, 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            cmd("layer.smartObjects.convertToSmartObject")->trigger();
+            const int layer = s->doc().active();
+            const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+            const QImage plain = s->render();
+            QImage previewed;
+            const auto open = [&](const std::function<void(QDialog*)>& set, bool ok, const std::function<void()>& run) {
+                bool seen = false;
+                QTimer timer;
+                QObject::connect(&timer, &QTimer::timeout, &w, [&] {
+                    auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!d) return;
+                    timer.stop();
+                    const auto close = qScopeGuard([&] { ok ? d->accept() : d->reject(); });
+                    set(d);
+                    QTest::qWait(250); // l'aperçu
+                    previewed = s->render();
+                    seen = true;
+                });
+                timer.start(10);
+                run();
+                return seen;
+            };
+            QVERIFY2(cmd(c.id)->isEnabled(), c.id);
+            const auto apply = [&] { cmd(c.id)->trigger(); };
+            const int layers = s->doc().layerCount(), states = s->history().index();
+            QVERIFY(open(c.set, false, apply));
+            QVERIFY(active().smart->filters.empty());
+            QCOMPARE(s->history().index(), states);
+            QCOMPARE(s->render(), plain);
+
+            QVERIFY(open(c.set, true, apply));
+            QCOMPARE(label(), QString::fromUtf8(c.label));
+            QCOMPARE(s->doc().layerCount(), layers);
+            QCOMPARE(active().smart->filters.size(), size_t(1));
+            const QImage first = s->render();
+            QVERIFY2(first != plain, c.id);
+            const bool workspace = QLatin1String(c.id) == QLatin1String("filter.liquify") || QLatin1String(c.id) == QLatin1String("filter.adaptiveWideAngle");
+            if (!workspace) QCOMPARE(previewed, first); // leurs aperçus sont dans la boîte
+            const std::string kept = active().smart->filters[0].values.at(0);
+            s->undo();
+            QCOMPARE(s->render(), plain);
+            s->redo();
+            QCOMPARE(s->render(), first);
+
+            // Relu : mêmes réglages, même image une fois recalculée
+            const QString saved = dir.filePath(QStringLiteral("filtre.imagine"));
+            QVERIFY(w.writeFile(canvas, saved));
+            QVERIFY(w.openFile(saved));
+            Session* again = w.currentSession();
+            QVERIFY(again != s);
+            QCOMPARE(again->doc().layer(layer).smart->filters.at(0).values.at(0), kept);
+            QVERIFY2(again->doc().layer(layer).smart->filters[0].fn, c.id);
+            again->setActiveLayer(layer);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QCOMPARE(again->render(), plain);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QCOMPARE(again->render(), first);
+            again->markSaved(saved);
+            cmd("file.close")->trigger();
+            QCOMPARE(w.currentSession(), s);
+
+            // Rouvert et validé tel quel : rien ne bouge ; puis modifié
+            QVERIFY(open(c.check, true, [&] { w.editSmartFilter(layer, 0); }));
+            QCOMPARE(s->render(), first);
+            QCOMPARE(active().smart->filters[0].values.at(0), kept);
+            QVERIFY(open(c.change, true, [&] { w.editSmartFilter(layer, 0); }));
+            QCOMPARE(label(), QStringLiteral("Modifier le filtre dynamique"));
+            QCOMPARE(active().smart->filters.size(), size_t(1));
+            QVERIFY2(s->render() != first, c.id);
+            QVERIFY(active().smart->filters[0].values.at(0) != kept);
+            s->undo();
+            QCOMPARE(s->render(), first);
+
+            // L'objet déplacé, puis son contenu refait à l'identique : rien ne saute ; un autre contenu, le même filtre
+            s->editLayers([&](img::Document& d) { return d.layer(layer).x += 13, d.layer(layer).y += 6, true; }, QStringLiteral("Déplacement"));
+            const img::Rgba8 middle = active().pixelAt(113, 76);
+            const QImage moved = s->render();
+            const auto refill = [&](bool other) {
+                img::Document sub = *active().smart->contents;
+                if (other) sub.layer(0).pixels.fillRect({20 - sub.layer(0).x, 10 - sub.layer(0).y, 100, 60}, {20, 60, 220, 255});
+                s->editLayers([&](img::Document& d) {
+                    return img::replaceSmartContents(d, d.layer(layer).smart->contentsId, std::make_shared<const img::Document>(std::move(sub)), false) == 1;
+                }, QStringLiteral("Contenu"));
+            };
+            refill(false);
+            const QRect inner(33, 16, 167, 110); // là où l'objet n'a pas quitté l'image
+            QCOMPARE(active().pixelAt(113, 76), middle);
+            if (QLatin1String(c.id) != QLatin1String("filter.render.pictureFrame")) QCOMPARE(s->render().copy(inner), moved.copy(inner));
+            QVERIFY(open(c.check, true, [&] { w.editSmartFilter(layer, 0); }));
+            QCOMPARE(active().pixelAt(113, 76), middle);
+            refill(true);
+            QVERIFY(s->render() != moved);
+            QCOMPARE(active().smart->filters.size(), size_t(1));
+
+            // En PSD, le filtre ne s'écrit pas : l'utilisateur est prévenu
+            QString why;
+            w.writeFile(canvas, dir.filePath(QStringLiteral("filtre.psd")), true, &why);
+            QVERIFY2((why + w.statusBar()->currentMessage()).contains(QString::fromStdString(active().smart->filters[0].name)), qPrintable(why + w.statusBar()->currentMessage()));
+            // Le masque filtrant visé, le rendu ne fait rien ; une couche alpha visée, il va sur un nouveau calque. Jamais dans les
+            // pixels de l'objet, que le prochain rendu referait
+            if (QLatin1String(c.id) == QLatin1String("filter.render.tree")) {
+                s->setActiveLayer(layer);
+                s->setEditingFilterMask(true);
+                QVERIFY(s->editingFilterMask() && cmd(c.id)->isEnabled());
+                const img::Rgba8 trunk = active().pixelAt(100, 130);
+                QVERIFY(open([](QDialog*) {}, true, apply));
+                QCOMPARE(s->doc().layerCount(), layers);
+                QCOMPARE(active().pixelAt(100, 130), trunk);
+                s->setEditingFilterMask(false);
+                const img::TileBuffer kept = active().pixels;
+                QVERIFY(s->renderArt(img::art::tree({}, s->doc().bounds()), false, QStringLiteral("Arbre"), QStringLiteral("Arbre")));
+                QCOMPARE(s->doc().layerCount(), layers + 1);
+                for (int y = 0; y < 140; y += 3) QCOMPARE(s->doc().layer(layer).pixels.pixel(100, y), kept.pixel(100, y));
+            }
+            s->markSaved({});
+        }
     }
 
     // Taille de l'image retire la ligne de la Règle, même pour la résolution seule (PhotoCraft #16575)
