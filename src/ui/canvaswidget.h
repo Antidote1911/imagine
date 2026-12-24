@@ -33,7 +33,9 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
+#include <thread>
 #include <functional>
 #include <optional>
 #include <set>
@@ -61,6 +63,7 @@ public:
     // Opacité de l'ombre au pixel de vue (x, y) pour une image affichée dans document (repli logiciel, tests)
     static double shadowAlpha(const QRectF& document, double x, double y);
     CanvasWidget(Session* session, ToolState* tools, QWidget* parent = nullptr);
+    ~CanvasWidget() override;
     // Pendant un glisser, un pas de défilement vers le pointeur au bord de la vue ; faux si rien n'a bougé
     bool edgeScroll(double seconds);
     // Outil Déplacement : limites du calque qu'un clic prendrait, ou de celui survolé dans le panneau Calques
@@ -1136,6 +1139,12 @@ public:
     // pas elle-même l'image du document (écrêtage, exposition 32 bits)
     bool composesPlainly() const;
     void showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh);
+    img::Rect seen() const; // la partie du document visible dans la vue
+    // Les tuiles à taille réelle qu'il faut composer pour montrer r à ce zoom, dans un document bounds
+    static img::Rect composedFor(const img::Rect& r, double zoom, const img::Rect& bounds);
+    // L'image est-elle encore celle d'avant le dernier changement, la nouvelle se composant dans un autre fil ?
+    bool pictureLate() const { return apart_ || !late_.isEmpty(); }
+    void finishPicture(); // sans attendre ce fil : la prochaine lecture de l'image la compose sur place
 
 private:
     int warpPartAt(QPointF pos) const;
@@ -1270,6 +1279,25 @@ private:
 
     Session* session_;
     ToolState* tools_;
+    // Un document à calque de filtre, ou à réglage qui lit les pixels voisins, se recompose en entier à chaque changement : hors
+    // d'un geste, dans un autre fil. La vue garde l'image d'avant jusque-là
+    struct Apart {
+        std::thread thread;
+        std::atomic<bool> cancel{false};
+        QRect changed; // ce que l'image d'avant ne montre pas
+        std::vector<img::Rect> covered;
+        std::shared_ptr<const img::TileBuffer> pixels;
+    };
+    std::vector<std::unique_ptr<Apart>> stopping_; // abandonnés, qui s'arrêtent
+    std::unique_ptr<Apart> apart_;
+    QRect late_; // changé depuis le départ de ce fil
+    bool composesApart() const;
+    void composeApart();
+    void apartDone(const Apart* job);
+    // Un trait en retard laisse l'événement de dessin derrière la file des positions : l'image est alors redessinée d'ici
+    void showLateStroke();
+    qint64 strokeShownNs_ = 0, strokeFrameNs_ = 0; // la dernière image du trait (strokeClock_), et ce qu'a pris un tel dessin
+    bool strokeUnshown_ = false;
     img::Pyramid pyramid_; // image fusionnée du document, en tuiles et à plusieurs échelles
     GlView* gl_ = nullptr; // affichage par la carte graphique, nullptr : affichage logiciel
     // Barres de défilement de la fenêtre du document, comme dans Photoshop : toujours là, grisées quand l'image tient

@@ -14,10 +14,12 @@
 
 #include "core/gradientmask.h"
 #include "core/heal.h"
+#include "core/parallel.h"
 
 #include "blendcombo.h"
 #include "imagedialogs.h"
 #include "imageio.h"
+#include "livepreview.h"
 #include "core/selectmodify.h"
 
 #include "glview.h"
@@ -641,8 +643,114 @@ bool CanvasWidget::composesPlainly() const
     return clippingPreview_ == img::ClippingPreview::None && (c.format.sample != img::SampleType::F32 || viewColor_.hdr.identity());
 }
 
+CanvasWidget::~CanvasWidget()
+{
+    if (apart_) stopping_.push_back(std::move(apart_));
+    for (const auto& job : stopping_) job->cancel = true;
+    for (const auto& job : stopping_) job->thread.join();
+}
+
+img::Rect CanvasWidget::seen() const
+{
+    const QRectF open = openArea();
+    QRectF doc;
+    for (const QPointF& corner : {open.topLeft(), open.topRight(), open.bottomLeft(), open.bottomRight()}) {
+        const QPointF at = toDoc(unrotate(corner));
+        doc = doc.isNull() ? QRectF(at, QSizeF(1e-3, 1e-3)) : doc.united(QRectF(at, QSizeF(1e-3, 1e-3)));
+    }
+    return img::Rect{qFloor(doc.left()), qFloor(doc.top()), qCeil(doc.width()) + 1, qCeil(doc.height()) + 1}.intersected(session_->doc().bounds());
+}
+
+img::Rect CanvasWidget::composedFor(const img::Rect& r, double zoom, const img::Rect& bounds)
+{
+    const img::Rect wide = img::Rect{r.x - 2, r.y - 2, r.w + 4, r.h + 4}.intersected(bounds); // autour, pour l'interpolation
+    if (r.empty() || wide.empty()) return {};
+    // Une tuile réduite de la vue est composée en entier à la taille réelle
+    int side = img::kTile;
+    for (double z = zoom; z <= 0.5 * (1 + 1e-9) && side < std::max(bounds.w, bounds.h); z *= 2) side *= 2;
+    const int x = wide.x / side * side, y = wide.y / side * side;
+    return img::Rect{x, y, (wide.right() + side - 1) / side * side - x, (wide.bottom() + side - 1) / side * side - y}.intersected(bounds);
+}
+
+bool CanvasWidget::composesApart() const
+{
+    const img::Document& doc = session_->doc();
+    return drag_ == Drag::None && !patternPreview_ && !text_ && isVisible() && doc.filterMargin() >= 0 && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
+           composesPlainly() && !session_->layerDropPreview() && !frameDrag_.shown && !familyPreview_.shown && !isTransforming() && pyramid_.allocatedTiles() > 0;
+}
+
+void CanvasWidget::composeApart()
+{
+    if (apart_ || stopping_.size() > 1) return; // pas plus de deux images à la fois : le dernier arrêté relancera
+    const img::Rect wanted = composedFor(seen(), zoom_, session_->doc().bounds());
+    if (wanted.empty()) return finishPicture();
+    apart_ = std::make_unique<Apart>();
+    Apart* const job = apart_.get();
+    job->changed = std::exchange(late_, {});
+    job->covered = {wanted};
+    // Le document est copié (tuiles partagées) : ce fil ne lit plus la session
+    job->thread = std::thread([this, job, doc = session_->doc()] {
+        try {
+            const img::CancelScope scope(&job->cancel);
+            job->pixels = img::composeTiles(doc, job->covered);
+        } catch (const img::Cancelled&) {
+        } catch (const std::bad_alloc&) {
+        }
+        QMetaObject::invokeMethod(this, [this, job] { apartDone(job); }, Qt::QueuedConnection);
+    });
+}
+
+void CanvasWidget::apartDone(const Apart* job)
+{
+    if (apart_.get() != job) {
+        const auto at = std::find_if(stopping_.begin(), stopping_.end(), [job](const auto& j) { return j.get() == job; });
+        if (at == stopping_.end()) return;
+        (*at)->thread.join();
+        stopping_.erase(at);
+        if (!late_.isEmpty()) update();
+        return;
+    }
+    const std::unique_ptr<Apart> done = std::move(apart_);
+    done->thread.join();
+    if (!done->pixels) { // mémoire insuffisante : comme avant, tuile par tuile
+        late_ |= done->changed;
+        return finishPicture();
+    }
+    pyramid_.setReady(done->pixels, done->covered);
+    pyramid_.invalidate(toRect(done->changed));
+    update(); // le document a changé depuis : cette image se montre, et la suivante se compose
+    emit pictureChanged();
+}
+
+void CanvasWidget::finishPicture()
+{
+    if (!pictureLate()) return;
+    QRect changed = std::exchange(late_, {});
+    if (apart_) {
+        changed |= apart_->changed;
+        apart_->cancel = true;
+        stopping_.push_back(std::move(apart_));
+    }
+    pyramid_.dropReady(); // l'image d'avant
+    pyramid_.invalidate(toRect(changed));
+    update();
+}
+
+void CanvasWidget::showLateStroke()
+{
+    constexpr qint64 kLongestNs = 50'000'000;
+    if (!strokeUnshown_ || !isVisible() || strokeClock_.nsecsElapsed() - strokeShownNs_ < std::max(kLongestNs, 4 * strokeFrameNs_)) return;
+    if (heal_) previewHealing(); // son minuteur attend lui aussi
+    const qint64 from = strokeClock_.nsecsElapsed();
+    if (gl_) gl_->repaint();
+    else repaint();
+    strokeShownNs_ = strokeClock_.nsecsElapsed();
+    strokeFrameNs_ = strokeShownNs_ - from;
+}
+
 void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh)
 {
+    finishPicture();
     pyramid_.setReady(std::move(pixels), std::move(covered));
     if (!fresh) return;
     pyramid_.invalidate(pyramid_.extent(0));
@@ -652,7 +760,12 @@ void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std:
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
-    if (pyramid_.dropReady()) pyramid_.invalidate(pyramid_.extent(0));
+    const bool apart = composesApart();
+    if (!apart) {
+        finishPicture();
+        if (pyramid_.dropReady()) pyramid_.invalidate(pyramid_.extent(0));
+    }
+    strokeUnshown_ = drag_ == Drag::Paint;
     cropOutside_.reset();
     syncObjectFinder(true);
     clearTransformPreview();
@@ -672,7 +785,8 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     effectFrames_ = std::move(frames);
     const QRect r = session_->doc().filterMargin() >= 0 ? session_->docRect() : area.adjusted(-m, -m, m, m).intersected(session_->docRect());
     if (r.isEmpty()) return;
-    pyramid_.invalidate(toRect(r));
+    if (apart) late_ |= r;
+    else pyramid_.invalidate(toRect(r));
     const QRectF view(fromDoc(r.topLeft()), QSizeF(r.width() * zoom_, r.height() * zoom_));
     update(view.toAlignedRect().adjusted(-2, -2, 2, 2));
     // Une retouche au centre peut inverser la couleur de tout le contour.
@@ -788,6 +902,15 @@ static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img
 CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 {
     Frame f;
+    if (!late_.isEmpty() && !apart_) {
+        if (composesApart()) composeApart();
+        else finishPicture();
+    }
+    const auto shownStroke = qScopeGuard([this] {
+        if (drag_ != Drag::Paint) return;
+        strokeUnshown_ = false;
+        strokeShownNs_ = strokeClock_.nsecsElapsed();
+    });
     const img::Document& doc = displayDocument();
     f.document = QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_));
     // Avec la rotation de l'affichage, la partie visible est celle du rectangle exposé ramené d'avant la rotation
@@ -915,6 +1038,7 @@ std::unique_ptr<CanvasWidget::OtherPicture> CanvasWidget::otherPicture(img::Docu
 
 void CanvasWidget::paintPictureAt(QPainter& p, QPointF origin, double scale, const QRect& shown, OtherPicture* other)
 {
+    if (!other) finishPicture();
     const img::Document& doc = other ? other->document : displayDocument();
     refreshDisplay();
     img::Pyramid& tiles = other ? other->tiles : pyramid_;
@@ -3239,6 +3363,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     mirrorAxis_.reset();
     smoothTimer_.stop();
     strokeClock_.start();
+    strokeShownNs_ = strokeFrameNs_ = 0;
     stampOffset_.reset();
     {
         const QPointF d = toDoc(pos);
@@ -4915,6 +5040,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         moveNs_ = moveTime();
         paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pose_.pen, pose_});
         updateBrushOutline(pos);
+        showLateStroke();
         break;
     }
     case Drag::Pick: {
@@ -6549,6 +6675,8 @@ void CanvasWidget::paintCrop(QPainter& p)
 void CanvasWidget::onSizeChanged()
 {
     cropOutside_.reset();
+    finishPicture();
+    pyramid_.dropReady();
     pyramid_.reset(session_->doc().width(), session_->doc().height());
     cropEdited_ = false;
     cropSteps_ = {std::nullopt}, cropStep_ = 0;

@@ -52221,6 +52221,170 @@ private slots:
             s->undo();
             QVERIFY(s->render() != wanted);
         }
+
+        // Un filtre ordinaire aussi : son aperçu complet est le résultat, celui du calcul direct
+        const int at = s->doc().active();
+        img::Plane direct = static_cast<const img::Plane&>(s->doc().layer(at));
+        img::applyFilter(direct, s->doc().bounds(), {}, false, [](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, 9); });
+        for (const bool hurried : {true, false}) {
+            const int states = s->history().count();
+            bool waited = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->accept(); waited = dlg->isVisible(); });
+                LivePreview* live = nullptr;
+                QTRY_VERIFY((live = dlg->findChild<LivePreview*>()));
+                QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+                for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                    if (f->isVisible() && f->objectName() != QLatin1String("filterPaneZoom")) {
+                        f->setValue(12);
+                        QTRY_VERIFY(!live->settled());
+                        f->setValue(9);
+                        break;
+                    }
+                if (hurried) return;
+                QTest::qWait(50);
+                QTRY_VERIFY_WITH_TIMEOUT(live->settled(), 60000);
+            });
+            w.command(QStringLiteral("filter.noise.median"))->trigger();
+            QCOMPARE(waited, hurried);
+            QCOMPARE(s->history().count(), states); // il remplace l'état annulé
+            std::vector<uint8_t> got(size_t(W) * H * 4), wants(got.size());
+            s->doc().layer(at).pixels.readRect({0, 0, W, H}, got.data(), W * 4);
+            direct.pixels.readRect({0, 0, W, H}, wants.data(), W * 4);
+            QVERIFY(got == wants);
+            s->undo();
+        }
+    }
+
+    // Un document à calque de filtre se recompose dans un autre fil : la vue garde l'image d'avant, puis montre exactement
+    // celle du calcul sur place. Annuler, refaire, peindre, fermer pendant ce temps reste sûr
+    void latePicture()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        constexpr int W = 2000, H = 1500;
+        const auto open = [&](MainWindow& w) {
+            w.show();
+            auto* canvas = w.newDocument(W, H, true);
+            canvas->session()->editLayers(
+                [](img::Document& d) {
+                    const int i = d.addLayer("Motif");
+                    for (int y = 0; y < H; y += 20)
+                        for (int x = 0; x < W; x += 20) d.layer(i).pixels.fillRect({x, y, 20, 20}, {uint8_t(x / 9), uint8_t(y / 7), uint8_t(x * y % 256), 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            return canvas;
+        };
+        const QString more = QStringLiteral("layer.newFilterLayer.blur.blurMore"), edges = QStringLiteral("layer.newFilterLayer.stylize.findEdges");
+        {
+            MainWindow w;
+            auto* canvas = open(w);
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            Session* s = canvas->session();
+            const QImage bare = canvas->grab().toImage();
+            QVERIFY(!canvas->pictureLate());
+            // La vue au repos, puis la même recomposée sur place
+            const auto same = [&] {
+                QTRY_VERIFY_WITH_TIMEOUT(!canvas->pictureLate(), 60000);
+                const QImage shown = canvas->grab().toImage();
+                QVERIFY(!canvas->pictureLate());
+                emit s->pixelsChanged(QRect(0, 0, W, H));
+                canvas->finishPicture();
+                QVERIFY(canvas->grab().toImage() == shown);
+            };
+            for (const QString& id : {more, edges}) {
+                w.command(id)->trigger();
+                QVERIFY(canvas->pictureLate());
+                same();
+            }
+            QVERIFY(canvas->grab().toImage() != bare);
+            // Des changements qui se suivent sans attendre
+            for (int i = 0; i < 12; ++i) {
+                if (i % 3 == 2) s->redo();
+                else s->undo();
+                QTest::qWait(i % 4 * 5);
+            }
+            same();
+            while (s->doc().filterMargin() >= 0) s->undo();
+            canvas->grab();
+            QVERIFY(!canvas->pictureLate());
+            QVERIFY(canvas->grab().toImage() == bare);
+            // Un trait pendant le calcul : l'image se compose sur place, le trait se voit
+            w.command(more)->trigger();
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).name == "Motif") s->setActiveLayer(i);
+            QTest::qWait(1);
+            w.setTool(Tool::Brush);
+            const QPoint at = canvas->rect().center();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+            QTest::mouseMove(canvas, at + QPoint(40, 10));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at + QPoint(40, 10));
+            same();
+        }
+        for (const bool window : {false, true}) {
+            auto w = std::make_unique<MainWindow>();
+            auto* canvas = open(*w);
+            QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+            canvas->grab();
+            w->command(edges)->trigger();
+            canvas->grab(); // le calcul part
+            QVERIFY(canvas->pictureLate());
+            canvas->session()->markSaved(QStringLiteral("x.png"));
+            if (window) w.reset();
+            else w->command(QStringLiteral("file.close"))->trigger();
+            QTest::qWait(20);
+        }
+    }
+
+    // Des positions plus nombreuses que ce que le trait suit : la vue se redessine quand même, et le trait a les mêmes pixels
+    void lateStroke()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(800, 600, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("image.mode.bits16"))->trigger(); // en 8 bits, le tramage change à chaque trait
+        w.setTool(Tool::Brush);
+        w.tools().brush.size = 30;
+        w.tools().brush.smoothing.amount = 0; // le lissage suit le temps réel
+        struct Slow : QObject {
+            int paints = 0, wait = 0;
+            bool eventFilter(QObject*, QEvent* e) override
+            {
+                if (e->type() == QEvent::Paint) ++paints;
+                if (e->type() == QEvent::MouseMove && wait) QThread::msleep(static_cast<unsigned long>(wait));
+                return false;
+            }
+        } slow;
+        canvas->installEventFilter(&slow);
+        QImage wanted;
+        for (const bool late : {false, true}) {
+            const auto at = [&](int i) { return canvas->fromDoc({60.0 + i * 11, 300 + 200 * std::sin(i / 6.0)}); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(0).toPoint());
+            QCoreApplication::processEvents();
+            slow.paints = 0;
+            slow.wait = late ? 10 : 0;
+            for (int i = 1; i <= 60; ++i) {
+                const QPointF p = at(i).toPoint();
+                QCoreApplication::postEvent(canvas, new QMouseEvent(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, Qt::NoModifier));
+                if (!late) QCoreApplication::processEvents();
+            }
+            QCoreApplication::sendPostedEvents(canvas, QEvent::MouseMove); // rien que les positions
+            if (late) QVERIFY2(slow.paints >= 3, qPrintable(QString::number(slow.paints)));
+            slow.wait = 0;
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(60).toPoint());
+            const QImage got = s->render();
+            if (!late) wanted = got;
+            QCOMPARE(got, wanted);
+            s->undo();
+            QVERIFY(s->render() != wanted);
+        }
     }
 
     // La boîte, le document ou la fenêtre se ferment pendant un calcul : il s'arrête, et rien n'est montré après

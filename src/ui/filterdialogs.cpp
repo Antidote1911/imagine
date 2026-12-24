@@ -145,20 +145,7 @@ struct FilterLayerEdit {
     std::function<std::function<void()>(const std::vector<img::Rect>&)> whole(CanvasWidget* canvas) const
     {
         return [doc = trial, session = QPointer(session), canvas = QPointer(canvas), filter = filter, shown = shown](const std::vector<img::Rect>& seen) -> std::function<void()> {
-            std::map<std::pair<int, int>, std::shared_ptr<img::Tile>> tiles;
-            for (const img::Rect& r : seen)
-                for (int ty = r.y / img::kTile; ty * img::kTile < r.bottom(); ++ty)
-                    for (int tx = r.x / img::kTile; tx * img::kTile < r.right(); ++tx) tiles.try_emplace({tx, ty});
-            std::vector<decltype(tiles)::value_type*> list;
-            for (auto& t : tiles) list.push_back(&t);
-            img::parallelFor(list.size(), [&](size_t i) {
-                auto& [at, tile] = *list[i];
-                tile = std::make_shared<img::Tile>();
-                const img::Rect part = img::Rect{at.first * img::kTile, at.second * img::kTile, img::kTile, img::kTile}.intersected(doc.bounds());
-                img::compositeView(doc, part, tile->px.data(), img::kTile * 4);
-            });
-            auto pixels = std::make_shared<img::TileBuffer>();
-            for (auto& [at, tile] : tiles) pixels->setTile(at.first, at.second, std::move(tile));
+            const auto pixels = img::composeTiles(doc, seen);
             return [=] {
                 if (!session || !canvas) return;
                 session->previewDocument(doc);

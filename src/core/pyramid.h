@@ -80,4 +80,8 @@ private:
     std::vector<std::unordered_map<uint64_t, Entry>> levels_;
 };
 
+// Les tuiles à taille réelle que touchent les zones wanted, composées comme par une pyramide sans filtre : à donner à setReady.
+// Ne lit que doc : peut tourner dans un autre fil, et s'abandonner (CancelScope)
+std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::vector<Rect>& wanted);
+
 } // namespace img

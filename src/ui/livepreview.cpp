@@ -134,33 +134,17 @@ img::Rect LivePreview::extent(int level) const { return {0, 0, up(bounds_.w, lev
 
 img::Rect LivePreview::seen() const
 {
-    if (!canvas_) return bounds_;
-    const QRectF open = canvas_->openArea();
-    QRectF doc;
-    for (const QPointF& corner : {open.topLeft(), open.topRight(), open.bottomLeft(), open.bottomRight()}) {
-        const QPointF at = canvas_->toDoc(canvas_->unrotate(corner));
-        doc = doc.isNull() ? QRectF(at, QSizeF(1e-3, 1e-3)) : doc.united(QRectF(at, QSizeF(1e-3, 1e-3)));
-    }
-    return img::Rect{static_cast<int>(std::floor(doc.left())), static_cast<int>(std::floor(doc.top())), static_cast<int>(std::ceil(doc.width())) + 1,
-                     static_cast<int>(std::ceil(doc.height())) + 1}
-        .intersected(bounds_);
+    return canvas_ ? canvas_->seen().intersected(bounds_) : bounds_;
 }
 
 std::vector<img::Rect> LivePreview::composed() const
 {
     std::vector<img::Rect> all;
-    // Une tuile réduite de la vue est composée en entier à la taille réelle
-    const auto add = [&](const img::Rect& r, double zoom) {
-        int side = img::kTile;
-        for (double z = zoom; z <= 0.5 * (1 + 1e-9) && side < std::max(bounds_.w, bounds_.h); z *= 2) side *= 2;
-        if (r.empty()) return;
-        const int x = r.x / side * side, y = r.y / side * side;
-        all.push_back(img::Rect{x, y, (r.right() + side - 1) / side * side - x, (r.bottom() + side - 1) / side * side - y}.intersected(bounds_));
+    const auto add = [&](const img::Rect& r) {
+        if (!r.empty()) all.push_back(r);
     };
-    // Un pixel autour, pour l'interpolation
-    const auto wider = [this](const img::Rect& r) { return img::Rect{r.x - 2, r.y - 2, r.w + 4, r.h + 4}.intersected(bounds_); };
-    add(wider(seen()), canvas_ ? canvas_->zoom() : 1);
-    if (pane_ && pane_->isVisible()) add(wider(pane_->seen()), pane_->zoom());
+    add(CanvasWidget::composedFor(seen(), canvas_ ? canvas_->zoom() : 1, bounds_));
+    if (pane_ && pane_->isVisible()) add(CanvasWidget::composedFor(pane_->seen(), pane_->zoom(), bounds_));
     return all;
 }
 

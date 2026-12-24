@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <utility>
 
 namespace img {
@@ -256,6 +257,26 @@ void Pyramid::compute(const Document& doc, int level, int tx, int ty, Slot& slot
             for (int k = 0; k < 4; ++k) dst[k] = static_cast<uint8_t>((a[k] + b[k] + d[k] + e[k] + 2) >> 2);
         }
     }
+}
+
+std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::vector<Rect>& wanted)
+{
+    std::map<std::pair<int, int>, std::shared_ptr<Tile>> tiles;
+    for (const Rect& w : wanted) {
+        const Rect r = w.intersected(doc.bounds());
+        for (int ty = r.y / kTile; ty * kTile < r.bottom(); ++ty)
+            for (int tx = r.x / kTile; tx * kTile < r.right(); ++tx) tiles.try_emplace({tx, ty});
+    }
+    std::vector<decltype(tiles)::value_type*> list;
+    for (auto& t : tiles) list.push_back(&t);
+    parallelFor(list.size(), [&](size_t i) {
+        auto& [at, tile] = *list[i];
+        tile = std::make_shared<Tile>();
+        compositeView(doc, Rect{at.first * kTile, at.second * kTile, kTile, kTile}.intersected(doc.bounds()), tile->px.data(), kTile * 4);
+    });
+    auto pixels = std::make_shared<TileBuffer>();
+    for (auto& [at, tile] : tiles) pixels->setTile(at.first, at.second, std::move(tile));
+    return pixels;
 }
 
 } // namespace img

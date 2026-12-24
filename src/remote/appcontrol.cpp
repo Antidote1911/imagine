@@ -165,6 +165,7 @@ Value AppControl::screenshot(const Value& params)
     const Fields f(params, {"path", "maxSide"});
     const QString path = f.string("path");
     const int side = f.whole("maxSide", 0, kMaxPreviewSide).value_or(0);
+    for (CanvasWidget* view : window_.findChildren<CanvasWidget*>()) view->finishPicture(); // l'image du document tel qu'il est
     QImage image = window_.grab().toImage();
     if (side && std::max(image.width(), image.height()) > side) image = image.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QByteArray png;
