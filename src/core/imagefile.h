@@ -114,11 +114,12 @@ bool encodeGrayAlphaPng(const FlatBands& image, const FileSink& sink); // les m�
 // ---------------------------------------------------------------- document
 // Un seul calque : Arrière-plan si l'image est opaque, sinon « Calque 0 » (noms donnés par l'appelant)
 Document documentFromFlat(const FlatImage& image, const std::string& background, const std::string& layer);
-// Le même document, l'image étant donnée par bandes, de haut en bas
+// Le même document, l'image étant donnée par bandes, de haut en bas. across : la rangée y de l'image est la colonne y du
+// document (head décrit l'image)
 class FlatReader {
 public:
     // pixels faux : seules les couches alpha sont gardées, le calque reste vide
-    explicit FlatReader(const FlatImage& head, bool pixels = true);
+    explicit FlatReader(const FlatImage& head, bool pixels = true, bool across = false);
     void add(const FlatImage& band);
     Document finish(const std::string& background, const std::string& layer);
 
@@ -127,7 +128,7 @@ private:
     Document doc_;
     FlatImage held_; // rangées en attente d'une rangée de tuiles entière
     int rows_ = 0, waiting_ = 0;
-    bool opaque_ = true, pixels_;
+    bool opaque_ = true, pixels_, across_;
     PlainTiles plain_;
 };
 

@@ -29687,6 +29687,56 @@ static void testCopyFile()
     CHECK(!updateCopy(tiny, note, foreign.file(), hash) && foreign.log.empty());
 }
 
+// Le même TIFF d'une image, écrit en BigTIFF : positions et comptes sur huit octets ; les pixels sont annoncés away octets plus loin
+static std::vector<uint8_t> asBigTiff(const std::vector<uint8_t>& from, uint64_t away = 0)
+{
+    const bool big = from[0] == 'M';
+    const auto read = [&](size_t at, size_t n) {
+        uint64_t v = 0;
+        for (size_t k = 0; k < n; ++k) v |= uint64_t{from[at + k]} << (8 * (big ? n - 1 - k : k));
+        return v;
+    };
+    std::vector<uint8_t> out{from[0], from[1]};
+    const auto put = [&](std::vector<uint8_t>& to, uint64_t v, size_t n) {
+        for (size_t k = 0; k < n; ++k) to.push_back(static_cast<uint8_t>(v >> (8 * (big ? n - 1 - k : k))));
+    };
+    put(out, 43, 2);
+    put(out, 8, 2);
+    put(out, 0, 2);
+    put(out, 0, 8);
+    out.insert(out.end(), from.begin() + 8, from.end()); // tout est huit octets plus loin
+    const size_t dir = read(4, 4), n = read(dir, 2);
+    std::vector<uint8_t> entries;
+    put(entries, n, 8);
+    for (size_t i = 0; i < n; ++i) {
+        const size_t e = dir + 2 + 12 * i, id = read(e, 2), type = read(e + 2, 2), count = read(e + 4, 4);
+        const size_t unit = type == 3 ? 2 : type == 4 ? 4 : type == 5 ? 8 : 1, size = unit * count, at = size <= 4 ? e + 8 : read(e + 8, 4);
+        put(entries, id, 2);
+        put(entries, id == 273 ? 16 : type, 2);
+        put(entries, count, 8);
+        if (id == 273) {
+            std::vector<uint8_t> starts;
+            for (size_t k = 0; k < count; ++k) put(starts, read(at + 4 * k, 4) + 8 + away, 8);
+            if (count > 1) {
+                put(entries, out.size(), 8);
+                out.insert(out.end(), starts.begin(), starts.end());
+            } else {
+                entries.insert(entries.end(), starts.begin(), starts.end());
+            }
+        } else if (size <= 8) {
+            for (size_t k = 0; k < 8; ++k) entries.push_back(k < size ? from[at + k] : uint8_t{0});
+        } else {
+            put(entries, at + 8, 8);
+        }
+    }
+    put(entries, 0, 8);
+    std::vector<uint8_t> first;
+    put(first, out.size(), 8);
+    std::copy(first.begin(), first.end(), out.begin() + 8);
+    out.insert(out.end(), entries.begin(), entries.end());
+    return out;
+}
+
 // Les fichiers lus et écrits par bandes donnent les mêmes octets et les mêmes pixels que d'un seul bloc
 static void testFilesByBands()
 {
@@ -29719,6 +29769,7 @@ static void testFilesByBands()
         return FileSink{[most](uint64_t at, std::span<const uint8_t> v) { return at + v.size() <= most; }, [](uint64_t) { return true; }};
     };
     std::string error;
+    int orientation = 0; // une par réglage : les huit reviennent dans chaque format
     FileTraits all;
     all.cmyk = all.lab = all.deep16 = all.deep32 = true;
     const std::pair<SampleType, ColorMode> formats[] = {{SampleType::U8, ColorMode::Rgb},  {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},      {SampleType::U8, ColorMode::Cmyk},
@@ -29774,6 +29825,31 @@ static void testFilesByBands()
                     CHECK(encodeDocument(opened) == encodeDocument(documentFromFlat(back, "Fond", "Calque 0")));
                     CHECK(!openTiff(memorySource(bytes), opened, "Fond", "Calque 0", warnings, error, nullptr, 5000) && !error.empty());
                     for (const size_t cut : {size_t{4}, bytes.size() / 2, bytes.size() - 1}) CHECK(!encodeTiff(fileBands(doc, all), full(cut), c, true, nullptr, layout));
+                    // En BigTIFF, et dans chaque orientation EXIF (posée à la place de l'unité de résolution) : la même image, redressée
+                    const std::vector<uint8_t> single = encodeTiff(flat, c, false, nullptr, layout);
+                    const bool m = single[0] == 'M';
+                    const auto u16 = [&](size_t i) { return m ? single[i] << 8 | single[i + 1] : single[i] | single[i + 1] << 8; };
+                    const auto u32 = [&](size_t i) { return static_cast<size_t>(m ? u16(i) : u16(i + 2)) << 16 | static_cast<size_t>(m ? u16(i + 2) : u16(i)); };
+                    size_t entry = u32(4) + 2;
+                    while (u16(entry) != 296) entry += 12;
+                    {
+                        const int o = 1 + orientation++ * 3 % 8;
+                        std::vector<uint8_t> turned = single;
+                        turned[entry + (m ? 0 : 1)] = 274 >> 8;
+                        turned[entry + (m ? 1 : 0)] = 274 & 255;
+                        turned[entry + (m ? 9 : 8)] = static_cast<uint8_t>(o);
+                        const std::vector<uint8_t> large = asBigTiff(turned);
+                        FlatImage plain, wide;
+                        CHECK(decodeTiff(turned, plain, error) && plain.width == (o > 4 ? 610 : 700) && plain.warnings.empty());
+                        CHECK(isTiff(large) && decodeTiff(large, wide, error) && wide.warnings.empty() && wide.px == plain.px && wide.width == plain.width && wide.dpi == plain.dpi);
+                        const std::vector<uint8_t> expected = encodeDocument(documentFromFlat(plain, "Fond", "Calque 0"));
+                        for (const std::vector<uint8_t>& file : {turned, large})
+                            CHECK(openTiff(memorySource(file), opened, "Fond", "Calque 0", warnings, error) && warnings.empty() && encodeDocument(opened) == expected);
+                    }
+                    for (const size_t cut : {size_t{9}, size_t{15}, single.size() / 2, single.size()}) { // tronqué : refusé ou incomplet, sans dégât
+                        const std::vector<uint8_t> large = asBigTiff(single);
+                        CHECK(!openTiff(memorySource(std::span(large).first(cut)), opened, "Fond", "Calque 0", warnings, error));
+                    }
                 }
             // Avec les calques, la pile restée dans le fichier
             if (mode == ColorMode::Lab) continue;
@@ -29802,6 +29878,28 @@ static void testFilesByBands()
                 CHECK(w1 == w2 && two.layerCount() == doc.layerCount() && encodeDocument(one) == encodeDocument(two));
             }
         }
+
+    // Des pixels au-delà de 4 Gio
+    {
+        constexpr uint64_t kAway = uint64_t{5} << 30;
+        FlatImage flat;
+        CHECK(flat.allocate(300, 400, {ColorMode::Rgb, SampleType::U8}));
+        for (uint8_t& v : flat.px) v = next();
+        flat.alpha = true;
+        for (const TiffCompression c : {TiffCompression::None, TiffCompression::Lzw}) {
+            const std::vector<uint8_t> bytes = asBigTiff(encodeTiff(flat, c), kAway);
+            const FileSource source{kAway + bytes.size(), [&](uint64_t at, std::span<uint8_t> out) { // le même contenu au début et à la fin, des zéros entre les deux
+                                        const uint64_t from = std::min<uint64_t>(at >= kAway ? at - kAway : at, bytes.size()), n = std::min<uint64_t>(out.size(), bytes.size() - from);
+                                        std::ranges::fill(out, uint8_t{0});
+                                        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(from), n, out.begin());
+                                        return true;
+                                    }};
+            Document opened(1, 1);
+            std::vector<std::string> warnings;
+            CHECK(openTiff(source, opened, "Fond", "Calque 0", warnings, error) && warnings.empty());
+            CHECK(encodeDocument(opened) == encodeDocument(documentFromFlat(flat, "Fond", "Calque 0")));
+        }
+    }
 
     // Bandes TIFF dont la hauteur ne divise rien, en désordre dans le fichier ; la dernière coupée
     constexpr int kW = 53, kH = 1000, kStrip = 300;

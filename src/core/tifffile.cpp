@@ -321,6 +321,7 @@ namespace {
 // À qui la lecture donne l'image : begin une fois ses dimensions, son format et ses couches connus, add par bandes de haut
 // en bas ; l'un ou l'autre peut arrêter là, faux
 struct TiffTaker {
+    bool upright = false; // bandes mises à l'endroit, données dans l'ordre de l'image redressée, sauf l'échange des lignes et des colonnes
     std::function<bool(const FlatImage& head, int orientation)> begin;
     std::function<void(const FlatImage& band, int y)> add;
 };
@@ -470,7 +471,11 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
     if (const auto it = r.tags.find(34675); it != r.tags.end()) out.icc = r.bytes(it->second);
     const double res = r.value(282), resUnit = r.value(296, 2);
     if (res > 0 && std::isfinite(res) && (resUnit == 2 || resUnit == 3)) out.dpi = resUnit == 3 ? res * 2.54 : res;
-    if (!taker.begin(out, static_cast<int>(r.value(274, 1)))) return fail(translate("core", "Image trop grande."));
+    const auto orientation = static_cast<int>(r.value(274, 1));
+    // Orientations EXIF : un miroir, puis à partir de 5 l'échange des lignes et des colonnes
+    constexpr std::array<int, 9> kMirror{1, 1, 2, 3, 4, 1, 4, 3, 2};
+    const int mirror = taker.upright && orientation >= 1 && orientation <= 8 ? kMirror[static_cast<size_t>(orientation)] : 1;
+    if (!taker.begin(out, orientation)) return fail(translate("core", "Image trop grande."));
 
     std::vector<std::array<uint8_t, 3>> table;
     if (palette) {
@@ -500,7 +505,9 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
     const double most = std::min({134217728.0 / (static_cast<double>(w) * static_cast<double>(stride)), 16.0 * rows, static_cast<double>(h)});
     const int perBand = std::max(1, static_cast<int>(loose ? kFlatBand : std::max<double>(kFlatBand, most)) / rows) * rows;
     FlatImage band = out.described();
-    for (int top = 0; top < h; top += perBand) {
+    const int bands = (h - 1) / perBand + 1;
+    for (int k = 0; k < bands; ++k) {
+        const int top = (mirror >= 3 ? bands - 1 - k : k) * perBand;
         const int height = std::min(perBand, h - top), chunkDown = (height + rows - 1) / rows;
         if (!band.allocate(w, height, f)) return fail(translate("core", "Image trop grande."));
         for (FlatImage::Extra& e : band.extras) e.a.assign(band.pixels(), 0.f);
@@ -681,6 +688,7 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
                     for (int k = 0; a > 0 && a < 1 && k < dstAlpha; ++k) writeSample(p, f.sample, k, isFloat ? readSample(p, f.sample, k) / a : std::min(1.f, readSample(p, f.sample, k) / a));
                 }
             });
+        if (mirror > 1) band.turnUpright(mirror);
         taker.add(band, top);
     }
     if (!any) return fail(translate("core", "Les données du TIFF sont absentes."));
@@ -694,7 +702,8 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
 {
     int turn = 1;
     FlatImage head;
-    const TiffTaker taker{[&](const FlatImage& h, int orientation) {
+    const TiffTaker taker{false,
+                          [&](const FlatImage& h, int orientation) {
                               turn = orientation;
                               out = h;
                               if (!out.allocate(h.width, h.height, h.format)) return false;
@@ -712,37 +721,25 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
 bool openTiff(const FileSource& file, Document& doc, const std::string& background, const std::string& layer, std::vector<std::string>& warnings,
               std::string& error, TiffLayers* layers, uint64_t budget)
 {
-    FlatImage head, turned;
+    FlatImage head;
     std::optional<FlatReader> reader;
     TiffLayers pile;
-    int turn = 1;
     bool tight = false;
-    const TiffTaker taker{[&](const FlatImage& h, int orientation) {
+    const TiffTaker taker{true,
+                          [&](const FlatImage& h, int orientation) {
                               if (h.width > 300000 || h.height > 300000) return false;
-                              turn = orientation;
                               const double tiles = std::ceil(h.width / double(kTile)) * std::ceil(h.height / double(kTile)) * kTile * kTile;
                               tight = budget && pile.empty() && tiles * (h.format.plainRgb8() ? 4 : 4 + h.format.pixelBytes()) > double(budget);
                               if (tight) return false;
-                              if (turn < 2 || turn > 8) {
-                                  reader.emplace(h, pile.empty());
-                                  return true;
-                              }
-                              turned = h; // à remettre à l'endroit : il faut l'image entière
-                              if (!turned.allocate(h.width, h.height, h.format)) return false;
-                              for (FlatImage::Extra& e : turned.extras) e.a.resize(turned.pixels());
+                              reader.emplace(h, pile.empty(), orientation >= 5 && orientation <= 8);
                               return true;
                           },
-                          [&](const FlatImage& band, int y) { reader ? reader->add(band) : turned.setRows(y, band); }};
+                          [&](const FlatImage& band, int) { reader->add(band); }};
     if (!readTiff(file, taker, head, error, layers ? &pile : nullptr, true, 0)) {
         if (tight) error = translate("core", "Mémoire insuffisante pour ouvrir cette image TIFF.");
         return false;
     }
-    if (reader) {
-        doc = reader->finish(background, layer);
-    } else {
-        turned.turnUpright(turn);
-        doc = documentFromFlat(turned, background, layer);
-    }
+    doc = reader->finish(background, layer);
     warnings = std::move(head.warnings);
     if (layers) *layers = std::move(pile);
     return true;

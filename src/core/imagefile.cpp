@@ -46,7 +46,8 @@ void FlatImage::turnUpright(int o)
     const auto turn = [&]<class T>(std::vector<T>& data, size_t unit) {
         std::vector<T> out(data.size());
         const size_t w = static_cast<size_t>(width), h = static_cast<size_t>(height), ow = o >= 5 ? h : w;
-        for (size_t y = 0; y < h; ++y)
+        parallelRows(height, w * h, [&](int row) {
+            const auto y = static_cast<size_t>(row);
             for (size_t x = 0; x < w; ++x) {
                 const size_t mx = w - 1 - x, my = h - 1 - y;
                 size_t nx = x, ny = y;
@@ -61,6 +62,7 @@ void FlatImage::turnUpright(int o)
                 }
                 std::memcpy(&out[(ny * ow + nx) * unit], &data[(y * w + x) * unit], unit * sizeof(T));
             }
+        });
         data = std::move(out);
     };
     turn(px, static_cast<size_t>(format.pixelBytes()));
@@ -260,8 +262,8 @@ void colorFromFlat(Document& doc, const FlatImage& image)
     if (image.dpi > 0) doc.resolution = image.dpi;
 }
 
-// Les pixels d'une image dans un calque, au format du document : ses rangées 0 à n - 1 à partir de la rangée de tuiles top
-void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image, const uint8_t* px, int n, int top, PlainTiles& plain)
+// Les pixels d'une image dans un calque, au format du document : ses rangées 0 à n - 1 à partir de la tuile (left, top)
+void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image, const uint8_t* px, int n, int left, int top, PlainTiles& plain)
 {
     const auto bytes = static_cast<size_t>(image.format.pixelBytes());
     const int across = (image.width + kTile - 1) / kTile, down = (n + kTile - 1) / kTile;
@@ -285,7 +287,7 @@ void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image, const
         }
         tiles[k] = std::move(t);
     });
-    for (size_t k = 0; k < tiles.size(); ++k) l.pixels.setTile(static_cast<int>(k) % across, top + static_cast<int>(k) / across, plain.shared(std::move(tiles[k])));
+    for (size_t k = 0; k < tiles.size(); ++k) l.pixels.setTile(left + static_cast<int>(k) % across, top + static_cast<int>(k) / across, plain.shared(std::move(tiles[k])));
 }
 } // namespace
 
@@ -296,7 +298,8 @@ Document documentFromFlat(const FlatImage& image, const std::string& background,
     return reader.finish(background, layer);
 }
 
-FlatReader::FlatReader(const FlatImage& head, bool pixels) : doc_(head.width, head.height), held_(head), pixels_(pixels)
+FlatReader::FlatReader(const FlatImage& head, bool pixels, bool across)
+    : doc_(across ? head.height : head.width, across ? head.width : head.height), held_(head), pixels_(pixels), across_(across)
 {
     colorFromFlat(doc_, head);
     doc_.textMetadata = head.textMetadata;
@@ -312,7 +315,23 @@ FlatReader::FlatReader(const FlatImage& head, bool pixels) : doc_(head.width, he
 void FlatReader::place(const FlatImage& from, int y, int n)
 {
     const size_t w = static_cast<size_t>(from.width), first = static_cast<size_t>(y) * w;
-    if (pixels_) pixelsFromFlat(doc_.layer(0), doc_, from, from.at(first), n, rows_ / kTile, plain_);
+    if (across_) {
+        FlatImage turned;
+        turned.width = from.width;
+        turned.height = n;
+        turned.format = from.format;
+        const auto end = static_cast<std::ptrdiff_t>(first + static_cast<size_t>(n) * w), bytes = static_cast<std::ptrdiff_t>(from.format.pixelBytes());
+        const auto start = static_cast<std::ptrdiff_t>(first);
+        turned.px.assign(from.px.begin() + start * bytes, from.px.begin() + end * bytes);
+        for (const FlatImage::Extra& e : from.extras) turned.extras.push_back({{}, {e.a.begin() + start, e.a.begin() + end}});
+        turned.turnUpright(5); // lignes et colonnes échangées
+        if (pixels_) pixelsFromFlat(doc_.layer(0), doc_, turned, turned.px.data(), turned.height, rows_ / kTile, 0, plain_);
+        for (size_t k = 0; k < doc_.channels.size(); ++k)
+            writeCoverage(doc_.channels[k].plane.pixels, held_.format.sample, {rows_, 0, n, turned.height}, turned.extras[k].a.data());
+        rows_ += n;
+        return;
+    }
+    if (pixels_) pixelsFromFlat(doc_.layer(0), doc_, from, from.at(first), n, 0, rows_ / kTile, plain_);
     for (size_t k = 0; k < doc_.channels.size(); ++k) writeCoverage(doc_.channels[k].plane.pixels, held_.format.sample, {0, rows_, from.width, n}, from.extras[k].a.data() + first);
     rows_ += n;
 }
@@ -365,7 +384,7 @@ Document documentFromLayers(const std::vector<NamedFlat>& layers)
     PlainTiles plain;
     for (const NamedFlat& l : layers) {
         const int i = doc.addLayer(l.name);
-        pixelsFromFlat(doc.layer(i), doc, l.image, l.image.px.data(), l.image.height, 0, plain);
+        pixelsFromFlat(doc.layer(i), doc, l.image, l.image.px.data(), l.image.height, 0, 0, plain);
     }
     return doc;
 }
