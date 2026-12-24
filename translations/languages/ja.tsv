@@ -75,6 +75,7 @@ Add Shortcut	ショートカットを追加
 Add Vector Mask	ベクトルマスクを追加
 Add a layer style	レイヤースタイルを追加
 Add an Adjustment	色調補正を追加
+Add disk…	ディスクを追加…
 Add layer mask	レイヤーマスクを追加
 Add space after paragraph	段落の後ろにスペースを追加
 Add space before paragraph	段落の前にスペースを追加
@@ -1548,6 +1549,7 @@ Medium Gray	ミディアムグレー
 Medium Lines	中くらいの線
 Medium Strokes	中くらいのストローク
 Medium Thumbnails	中サイズのサムネール
+Memory Usage:	メモリ使用量:
 Menus	メニュー
 Menus…	メニュー…
 Merge Channels…	チャンネルを結合…
@@ -1923,6 +1925,7 @@ Preset Type:	プリセットの種類:
 Preset:	プリセット:
 Presets	プリセット
 Pressure	筆圧
+Pressure Curve	筆圧カーブ
 Pressure:	筆圧:
 Preview	プレビュー
 Preview on Canvas When Reordering Layers	レイヤーの並べ替え時にカンバスでプレビュー
@@ -2003,6 +2006,7 @@ Real-Time Refinement	リアルタイム調整
 Recent files	最近使ったファイル
 Reconstruct	再構築
 Record Measurements	測定値を記録
+Recovery	リカバリー
 Rectangle	長方形
 Rectangle Tool	長方形ツール
 Rectangular	長方形
@@ -2194,6 +2198,7 @@ Scattering	散布
 Scope:	範囲:
 Scratch Disks	スクラッチディスク
 Scratch Disks…	スクラッチディスク…
+Scratch Size Limit (MB, 0 = No Limit):	仮想記憶ディスクのサイズ上限（MB、0 = 上限なし）:
 Scratch Sizes	スクラッチサイズ
 Screen	スクリーン
 Screen Mode	スクリーンモード
@@ -2633,6 +2638,7 @@ Use Legacy	従来方式を使用
 Use Measurement Scale	測定スケールを使用
 Use Previous Layer to Create Clipping Mask	下のレイヤーを使用してクリッピングマスクを作成
 Use Shift Key for Tool Switch	Shift キーでツールを切り替え
+Use Tablet Pressure	タブレットの筆圧を使用
 Use the embedded profile (%1)	埋め込みプロファイルを使用 (%1)
 Use:	使用:
 Uses the foreground and background colors.	前景色と背景色を使用します。

@@ -29,6 +29,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   fichiers) dans un dossier à part, `~/.local/state/Imagine/Recovery` sous Linux, et se rouvrent au lancement suivant. Vos
   propres fichiers ne sont jamais touchés. Après la première copie, seules les parties modifiées sont écrites. Le contenu
   d’un objet dynamique ouvert à part retrouve son document quand les deux sont récupérés.
+- Quand la mémoire manque, les anciens états d’historique passent sur un disque de travail et reviennent quand vous en avez
+  besoin. **Préférences › Performances** règle la part de mémoire utilisable ; **Disques de travail** choisit les dossiers
+  et la taille maximale du fichier d’échange.
 - **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
   Performances. Il est désactivé par défaut. Reproduisez le problème, puis ouvrez Aide › Rapports de plantage.
   Après une interruption, Imagine présente le rapport au prochain démarrage interactif. Vous pouvez aussi

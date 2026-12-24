@@ -75,6 +75,7 @@ Add Shortcut	Kısayol Ekle
 Add Vector Mask	Vektör Maskesi Ekle
 Add a layer style	Katman stili ekle
 Add an Adjustment	Ayarlama ekle
+Add disk…	Disk ekle…
 Add layer mask	Katman Maskesi Ekle
 Add space after paragraph	Paragraftan sonra boşluk ekle
 Add space before paragraph	Paragraftan önce boşluk ekle
@@ -1539,6 +1540,7 @@ Medium Gray	Orta gri
 Medium Lines	Orta Çizgiler
 Medium Strokes	Orta Vuruşlar
 Medium Thumbnails	Orta Boyutlu Küçük Resimler
+Memory Usage:	Bellek kullanımı:
 Menus	Menüler
 Menus…	Menüler…
 Merge Channels…	Kanalları Birleştir…
@@ -1915,6 +1917,7 @@ Preset Type:	Ön Ayar Türü:
 Preset:	Ön ayar:
 Presets	Ön Ayarlar
 Pressure	Basınç
+Pressure Curve	Basınç eğrisi
 Pressure:	Basınç:
 Preview	Önizleme
 Preview on Canvas When Reordering Layers	Katmanları yeniden sıralarken kanvasta önizle
@@ -1995,6 +1998,7 @@ Real-Time Refinement	Gerçek Zamanlı Hassaslaştırma
 Recent files	Son dosyalar
 Reconstruct	Yeniden inşa et
 Record Measurements	Ölçümleri Kaydet
+Recovery	Kurtarma
 Rectangle	Dikdörtgen
 Rectangle Tool	Dikdörtgen Aracı
 Rectangular	Dikdörtgen
@@ -2188,6 +2192,7 @@ Scattering	Saçılma
 Scope:	Kapsam:
 Scratch Disks	Karalama Diskleri
 Scratch Disks…	Karalama Diskleri…
+Scratch Size Limit (MB, 0 = No Limit):	Geçici disk boyut sınırı (MB, 0 = Sınırsız):
 Scratch Sizes	Karalama Boyutları
 Screen	Ekran
 Screen Mode	Ekran Modu
@@ -2623,6 +2628,7 @@ Use Legacy	Eskiyi Kullan
 Use Measurement Scale	Ölçüm Ölçeğini Kullan
 Use Previous Layer to Create Clipping Mask	Kırpma Maskesi Oluşturmak İçin Önceki Katmanı Kullan
 Use Shift Key for Tool Switch	Araç değiştirmek için Shift tuşunu kullan
+Use Tablet Pressure	Tablet basıncını kullan
 Use the embedded profile (%1)	Gömülü profili kullanın (%1)
 Use:	Kullan:
 Uses the foreground and background colors.	Ön plan ve arka plan renklerini kullanır.

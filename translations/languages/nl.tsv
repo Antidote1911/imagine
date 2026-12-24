@@ -73,6 +73,7 @@ Add Shortcut	Sneltoets toevoegen
 Add Vector Mask	Vectormasker toevoegen
 Add a layer style	Een laagstijl toevoegen
 Add an Adjustment	Een aanpassing toevoegen
+Add disk…	Schijf toevoegen…
 Add layer mask	Laagmasker toevoegen
 Add space after paragraph	Ruimte na alinea toevoegen
 Add space before paragraph	Ruimte voor alinea toevoegen
@@ -1534,6 +1535,7 @@ Medium Gray	Middelgrijs
 Medium Lines	Middellange lijnen
 Medium Strokes	Middellange streken
 Medium Thumbnails	Middelgrote miniaturen
+Memory Usage:	Geheugengebruik:
 Menus	Menu's
 Menus…	Menu's…
 Merge Channels…	Kanalen samenvoegen…
@@ -1910,6 +1912,7 @@ Preset Type:	Type voorinstelling:
 Preset:	Voorinstelling:
 Presets	Voorinstellingen
 Pressure	Druk
+Pressure Curve	Drukcurve
 Pressure:	Druk:
 Preview	Voorvertoning
 Preview on Canvas When Reordering Layers	Voorvertoning op canvas bij herschikken van lagen
@@ -1990,6 +1993,7 @@ Real-Time Refinement	Verfijning in realtime
 Recent files	Recente bestanden
 Reconstruct	Reconstrueren
 Record Measurements	Metingen vastleggen
+Recovery	Herstel
 Rectangle	Rechthoek
 Rectangle Tool	Rechthoekgereedschap
 Rectangular	Rechthoekig
@@ -2182,6 +2186,7 @@ Scattering	Spreiding
 Scope:	Bereik:
 Scratch Disks	Werkschijven
 Scratch Disks…	Werkschijven…
+Scratch Size Limit (MB, 0 = No Limit):	Groottelimiet voor werkschijf (MB, 0 = geen limiet):
 Scratch Sizes	Werkgroottes
 Screen	Bleken
 Screen Mode	Schermmodus
@@ -2614,6 +2619,7 @@ Use Legacy	Verouderde versie gebruiken
 Use Measurement Scale	Meetschaal gebruiken
 Use Previous Layer to Create Clipping Mask	Vorige laag gebruiken om uitknipmasker te maken
 Use Shift Key for Tool Switch	Shift-toets gebruiken om van gereedschap te wisselen
+Use Tablet Pressure	Tabletdruk gebruiken
 Use the embedded profile (%1)	Het ingesloten profiel gebruiken (%1)
 Use:	Gebruiken:
 Uses the foreground and background colors.	Gebruikt de voorgrond- en achtergrondkleur.

@@ -74,6 +74,7 @@ Add Shortcut	Lägg till kortkommando
 Add Vector Mask	Lägg till vektormask
 Add a layer style	Lägg till en lagerstil
 Add an Adjustment	Lägg till en justering
+Add disk…	Lägg till disk…
 Add layer mask	Lägg till lagermask
 Add space after paragraph	Lägg till avstånd efter stycke
 Add space before paragraph	Lägg till avstånd före stycke
@@ -1573,6 +1574,7 @@ Medium Gray	Mellangrå
 Medium Lines	Medellånga linjer
 Medium Strokes	Medellånga penseldrag
 Medium Thumbnails	Medelstora miniatyrer
+Memory Usage:	Minnesanvändning:
 Menus	Menyer
 Menus…	Menyer…
 Merge Channels…	Sammanfoga kanaler…
@@ -1952,6 +1954,7 @@ Preset Type:	Typ av förinställning:
 Preset:	Förinställning:
 Presets	Förinställningar
 Pressure	Tryck
+Pressure Curve	Tryckkurva
 Pressure:	Tryck:
 Preview	Förhandsgranskning
 Preview on Canvas When Reordering Layers	Förhandsgranska på arbetsytan när lager ordnas om
@@ -2032,6 +2035,7 @@ Real-Time Refinement	Förfining i realtid
 Recent files	Senaste filer
 Reconstruct	Rekonstruera
 Record Measurements	Registrera mätningar
+Recovery	Återställning
 Rectangle	Rektangel
 Rectangle Tool	Rektangelverktyg
 Rectangular	Rektangulär
@@ -2225,6 +2229,7 @@ Scattering	Spridning
 Scope:	Omfång:
 Scratch Disks	Arbetsdiskar
 Scratch Disks…	Arbetsdiskar…
+Scratch Size Limit (MB, 0 = No Limit):	Storleksgräns för arbetsdisk (MB, 0 = ingen gräns):
 Scratch Sizes	Arbetsdiskstorlekar
 Screen	Skärm
 Screen Mode	Skärmläge
@@ -2676,6 +2681,7 @@ Use Legacy	Använd äldre
 Use Measurement Scale	Använd måttskala
 Use Previous Layer to Create Clipping Mask	Använd föregående lager för att skapa klippmask
 Use Shift Key for Tool Switch	Använd Shift för att byta verktyg
+Use Tablet Pressure	Använd tryckkänslighet på ritplattan
 Use the embedded profile (%1)	Använd den inbäddade profilen (%1)
 Use:	Använd:
 Uses the foreground and background colors.	Använder förgrunds- och bakgrundsfärgerna.

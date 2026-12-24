@@ -1076,7 +1076,7 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Préférences et commandes
 
-- [ ] Préférences. Les pages Intégrations IA et Disques de travail ne contiennent qu’une note. Journal de l’historique :
+- [ ] Préférences. La page Intégrations IA ne contient qu’une note. Journal de l’historique :
       fichier texte, série 202 ; « Métadonnées » et « Les deux » grisés (PhotoCraft n’écrit rien dans les métadonnées) ; le
       mode détaillé donne l’identifiant de la commande, pas ses réglages. L’ancienne fonction « Exporter sous » reste grisée.
 - [x] Le SVG, le WebP et l’OpenEXR sont disponibles dans les préférences
@@ -1275,9 +1275,15 @@ est terminée. Les écarts qui restent sont en section 7.
       en TIFF à calques. Un TIFF de cette taille se rouvre avec tous ses calques. Essais `testFilesByBands`, `pngBands`.
 - [x] Écriture interrompue en `.imagine`, TIFF, PNG, JPEG ou PSD : l'ancien fichier reste entier, série 228. Essai `savesByBands`,
       par une limite de taille, pas sur un disque réellement plein.
-- [ ] Documents plus grands que la mémoire : fichier d'échange pour les tuiles froides, comme PhotoCraft.
-      Étape 1 : les tuiles que seuls d'anciens états d'historique tiennent partent sur le disque (0,42 Gio sur 1,36 dans la
-      mesure de la série 231). Les tuiles vivantes demandent une garde à chacune des 197 lignes qui les lisent.
+- [x] Fichier d'échange, étape 1, série 233 : au-dessus de 70 % de la mémoire (réglable), les tuiles que seuls d'anciens états
+      d'historique ou des instantanés tiennent partent sur le disque, et reviennent avant de servir. Mesure sur 6 000 × 4 000,
+      10 calques, 20 états, plafond de 1 500 Mo : de 4 140 à environ 1 480 Mo. Annuler un état de 183 Mo relu du disque : 22 à
+      32 ms au lieu de 7 à 10. Essais `testScratchFile`, `testHistoryScratch`, `scratchHistory`, `scratchRefused`,
+      `scratchPreferences`. Écart : 70 % veut dire 70 % ; chez PhotoCraft, ce réglage va en fait jusqu'à 95 %.
+- [ ] Fichier d'échange, étapes suivantes : tuiles du document ouvert (une garde à chacune des 197 lignes qui les lisent),
+      masques de sélection, contenus d'objets dynamiques, indices des couleurs indexées.
+- [ ] Fichier d'échange : mesurer la mémoire sous macOS (inactif en attendant), essayer sous Windows, sur un disque lent et sur un
+      disque vraiment plein, passer au disque suivant quand le premier refuse.
 - [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à calques en ordre Intel, JPEG progressifs, autres
       formats ; TIFF à couches séparées à l'enregistrement seulement.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Pas essayé avec un vrai fichier

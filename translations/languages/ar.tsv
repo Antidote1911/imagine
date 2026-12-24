@@ -71,6 +71,7 @@ Add Shortcut	إضافة اختصار
 Add Vector Mask	إضافة قناع متجه
 Add a layer style	إضافة نمط طبقة
 Add an Adjustment	إضافة تعديل
+Add disk…	إضافة قرص…
 Add layer mask	إضافة قناع طبقة
 Add space after paragraph	إضافة مسافة بعد الفقرة
 Add space before paragraph	إضافة مسافة قبل الفقرة
@@ -1368,6 +1369,7 @@ Medium Gray	رمادي متوسط
 Medium Lines	خطوط متوسطة
 Medium Strokes	ضربات متوسطة
 Medium Thumbnails	صور مصغرة متوسطة
+Memory Usage:	استخدام الذاكرة:
 Menus	القوائم
 Menus…	القوائم…
 Merge Channels…	دمج القنوات…
@@ -1697,6 +1699,7 @@ Preset Type:	نوع الإعداد المسبق:
 Preset:	الإعداد المسبق:
 Presets	إعدادات مسبقة
 Pressure	الضغط
+Pressure Curve	منحنى الضغط
 Pressure:	الضغط:
 Preview	معاينة
 Preview on Canvas When Reordering Layers	معاينة على مساحة الرسم عند إعادة ترتيب الطبقات
@@ -1946,6 +1949,7 @@ Scattering	التبعثر
 Scope:	النطاق:
 Scratch Disks	أقراص التخزين المؤقت
 Scratch Disks…	أقراص التخزين المؤقت…
+Scratch Size Limit (MB, 0 = No Limit):	حد حجم ملف التسويد (ميغابايت، 0 = بلا حد):
 Scratch Sizes	أحجام التخزين المؤقت
 Screen	شاشة
 Screen Mode	وضع الشاشة
@@ -2319,6 +2323,7 @@ Use Legacy	استخدام القديم
 Use Measurement Scale	استخدام مقياس القياس
 Use Previous Layer to Create Clipping Mask	استخدام الطبقة السابقة لإنشاء قناع اقتطاع
 Use Shift Key for Tool Switch	استخدام مفتاح Shift للتبديل بين الأدوات
+Use Tablet Pressure	استخدام ضغط الجهاز اللوحي
 Use the embedded profile (%1)	استخدام ملف التعريف المضمن (%1)
 Use:	الاستخدام:
 Uses the foreground and background colors.	يستخدم لوني المقدمة والخلفية.

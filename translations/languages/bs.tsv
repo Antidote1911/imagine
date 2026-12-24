@@ -75,6 +75,7 @@ Add Shortcut	Dodaj prečicu
 Add Vector Mask	Dodaj vektorsku masku
 Add a layer style	Dodaj stil sloja
 Add an Adjustment	Dodaj podešavanje
+Add disk…	Dodaj disk…
 Add layer mask	Dodaj masku sloja
 Add space after paragraph	Dodaj razmak nakon pasusa
 Add space before paragraph	Dodaj razmak prije pasusa
@@ -1574,6 +1575,7 @@ Medium Gray	Srednje siva
 Medium Lines	Srednje linije
 Medium Strokes	Srednji potezi
 Medium Thumbnails	Srednje sličice
+Memory Usage:	Upotreba memorije:
 Menus	Meniji
 Menus…	Meniji…
 Merge Channels…	Spoji kanale…
@@ -1948,6 +1950,7 @@ Preset Type:	Vrsta predloška:
 Preset:	Unaprijed postavljeno:
 Presets	Unaprijed postavljene vrijednosti
 Pressure	Pritisak
+Pressure Curve	Kriva pritiska
 Pressure:	Pritisak:
 Preview	Pregled
 Preview on Canvas When Reordering Layers	Pregled na platnu pri promjeni redoslijeda slojeva
@@ -2028,6 +2031,7 @@ Real-Time Refinement	Poboljšanje u stvarnom vremenu
 Recent files	Nedavne datoteke
 Reconstruct	Rekonstruiši
 Record Measurements	Zabilježi mjerenja
+Recovery	Oporavak
 Rectangle	Pravougaonik
 Rectangle Tool	Alat pravougaonik
 Rectangular	Pravougaono
@@ -2219,6 +2223,7 @@ Scattering	Raspršivanje
 Scope:	Doseg:
 Scratch Disks	Radni diskovi
 Scratch Disks…	Radni diskovi…
+Scratch Size Limit (MB, 0 = No Limit):	Ograničenje veličine radnog diska (MB, 0 = bez ograničenja):
 Scratch Sizes	Veličine radnog prostora
 Screen	Ekran
 Screen Mode	Način prikaza ekrana
@@ -2670,6 +2675,7 @@ Use Legacy	Koristi naslijeđeno
 Use Measurement Scale	Koristi skalu mjerenja
 Use Previous Layer to Create Clipping Mask	Koristi prethodni sloj za kreiranje maske isijecanja
 Use Shift Key for Tool Switch	Koristi tipku Shift za promjenu alata
+Use Tablet Pressure	Koristi pritisak tableta
 Use the embedded profile (%1)	Koristi ugrađeni profil (%1)
 Use:	Koristi:
 Uses the foreground and background colors.	Koristi boje prednjeg plana i pozadine.

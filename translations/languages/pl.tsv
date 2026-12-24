@@ -75,6 +75,7 @@ Add Shortcut	Dodaj skrót
 Add Vector Mask	Dodaj maskę wektorową
 Add a layer style	Dodaj styl warstwy
 Add an Adjustment	Dodaj korektę
+Add disk…	Dodaj dysk…
 Add layer mask	Dodaj maskę warstwy
 Add space after paragraph	Dodaj odstęp po akapicie
 Add space before paragraph	Dodaj odstęp przed akapitem
@@ -1533,6 +1534,7 @@ Medium Gray	Średnio szary
 Medium Lines	Średnie linie
 Medium Strokes	Średnie pociągnięcia
 Medium Thumbnails	Średnie miniaturki
+Memory Usage:	Użycie pamięci:
 Menus	Menu
 Menus…	Menu…
 Merge Channels…	Scal kanały…
@@ -1908,6 +1910,7 @@ Preset Type:	Typ ustawienia wstępnego:
 Preset:	Ustawienie wstępne:
 Presets	Ustawienia wstępne
 Pressure	Nacisk
+Pressure Curve	Krzywa nacisku
 Pressure:	Nacisk:
 Preview	Podgląd
 Preview on Canvas When Reordering Layers	Podgląd na obszarze roboczym podczas zmiany kolejności warstw
@@ -1988,6 +1991,7 @@ Real-Time Refinement	Dopracowanie w czasie rzeczywistym
 Recent files	Ostatnie pliki
 Reconstruct	Rekonstruuj
 Record Measurements	Zapisz pomiary
+Recovery	Odzyskiwanie
 Rectangle	Prostokąt
 Rectangle Tool	Narzędzie Prostokąt
 Rectangular	Prostokątny
@@ -2178,6 +2182,7 @@ Scattering	Rozpraszanie
 Scope:	Zakres:
 Scratch Disks	Dyski robocze
 Scratch Disks…	Dyski robocze…
+Scratch Size Limit (MB, 0 = No Limit):	Limit rozmiaru dysku roboczego (MB, 0 = bez limitu):
 Scratch Sizes	Rozmiary dysków roboczych
 Screen	Ekran
 Screen Mode	Tryb ekranu
@@ -2613,6 +2618,7 @@ Use Legacy	Użyj starszej wersji
 Use Measurement Scale	Użyj skali pomiaru
 Use Previous Layer to Create Clipping Mask	Użyj poprzedniej warstwy do utworzenia maski przycinającej
 Use Shift Key for Tool Switch	Zmieniaj narzędzia klawiszem Shift
+Use Tablet Pressure	Użyj nacisku tabletu
 Use the embedded profile (%1)	Użyj osadzonego profilu (%1)
 Use:	Użyj:
 Uses the foreground and background colors.	Używa kolorów pierwszego planu i tła.

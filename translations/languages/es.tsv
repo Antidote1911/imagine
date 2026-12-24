@@ -75,6 +75,7 @@ Add Shortcut	Añadir método abreviado
 Add Vector Mask	Añadir máscara vectorial
 Add a layer style	Añadir un estilo de capa
 Add an Adjustment	Añadir un ajuste
+Add disk…	Añadir disco…
 Add layer mask	Añadir máscara de capa
 Add space after paragraph	Añadir espacio después del párrafo
 Add space before paragraph	Añadir espacio antes del párrafo
@@ -1562,6 +1563,7 @@ Medium Gray	Gris medio
 Medium Lines	Líneas medianas
 Medium Strokes	Trazos medianos
 Medium Thumbnails	Miniaturas medianas
+Memory Usage:	Uso de memoria:
 Menus	Menús
 Menus…	Menús…
 Merge Channels…	Combinar canales…
@@ -1940,6 +1942,7 @@ Preset Type:	Tipo de ajuste preestablecido:
 Preset:	Ajuste preestablecido:
 Presets	Ajustes preestablecidos
 Pressure	Presión
+Pressure Curve	Curva de presión
 Pressure:	Presión:
 Preview	Vista previa
 Preview on Canvas When Reordering Layers	Previsualizar en el lienzo al reordenar capas
@@ -2020,6 +2023,7 @@ Real-Time Refinement	Perfeccionamiento en tiempo real
 Recent files	Archivos recientes
 Reconstruct	Reconstruir
 Record Measurements	Registrar medidas
+Recovery	Recuperación
 Rectangle	Rectángulo
 Rectangle Tool	Herramienta Rectángulo
 Rectangular	Rectangular
@@ -2213,6 +2217,7 @@ Scattering	Dispersión
 Scope:	Alcance:
 Scratch Disks	Discos de memoria virtual
 Scratch Disks…	Discos de memoria virtual…
+Scratch Size Limit (MB, 0 = No Limit):	Límite de tamaño del disco de memoria virtual (MB, 0 = sin límite):
 Scratch Sizes	Tamaños de memoria virtual
 Screen	Pantalla
 Screen Mode	Modo de pantalla
@@ -2657,6 +2662,7 @@ Use Legacy	Usar la versión heredada
 Use Measurement Scale	Usar la escala de medición
 Use Previous Layer to Create Clipping Mask	Usar la capa anterior para crear una máscara de recorte
 Use Shift Key for Tool Switch	Usar la tecla Mayús para cambiar de herramienta
+Use Tablet Pressure	Usar la presión de la tableta
 Use the embedded profile (%1)	Usar el perfil incrustado (%1)
 Use:	Usar:
 Uses the foreground and background colors.	Usa los colores frontal y de fondo.

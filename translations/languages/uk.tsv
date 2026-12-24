@@ -79,6 +79,7 @@ Add Shortcut	Додати клавіатурне скорочення
 Add Vector Mask	Додати векторну маску
 Add a layer style	Додати стиль шару
 Add an Adjustment	Додати корекцію
+Add disk…	Додати диск…
 Add layer mask	Додати маску шару
 Add space after paragraph	Додати інтервал після абзацу
 Add space before paragraph	Додати інтервал перед абзацом
@@ -1541,6 +1542,7 @@ Medium Gray	Середньо-сірий
 Medium Lines	Середні лінії
 Medium Strokes	Середні мазки
 Medium Thumbnails	Середні мініатюри
+Memory Usage:	Використання пам’яті:
 Menus	Меню
 Menus…	Меню…
 Merge Channels…	Об'єднати канали…
@@ -1916,6 +1918,7 @@ Preset Type:	Тип набору:
 Preset:	Набір:
 Presets	Набори
 Pressure	Натиск
+Pressure Curve	Крива натиску
 Pressure:	Натиск:
 Preview	Попередній перегляд
 Preview on Canvas When Reordering Layers	Попередній перегляд на полотні під час зміни порядку шарів
@@ -1996,6 +1999,7 @@ Real-Time Refinement	Уточнення в реальному часі
 Recent files	Нещодавні файли
 Reconstruct	Реконструювати
 Record Measurements	Записати вимірювання
+Recovery	Відновлення
 Rectangle	Прямокутник
 Rectangle Tool	Інструмент «Прямокутник»
 Rectangular	Прямокутна
@@ -2186,6 +2190,7 @@ Scattering	Розсіювання
 Scope:	Область:
 Scratch Disks	Робочі диски
 Scratch Disks…	Робочі диски…
+Scratch Size Limit (MB, 0 = No Limit):	Обмеження розміру робочого диска (МБ, 0 = без обмеження):
 Scratch Sizes	Обсяг робочих дисків
 Screen	Екран
 Screen Mode	Режим екрана
@@ -2622,6 +2627,7 @@ Use Legacy	Використовувати застарілий режим
 Use Measurement Scale	Використовувати масштаб вимірювань
 Use Previous Layer to Create Clipping Mask	Використати попередній шар для створення відсічної маски
 Use Shift Key for Tool Switch	Використовувати Shift для перемикання інструментів
+Use Tablet Pressure	Використовувати натиск планшета
 Use the embedded profile (%1)	Використати вбудований профіль (%1)
 Use:	Використовувати:
 Uses the foreground and background colors.	Використовує кольори переднього плану та фону.

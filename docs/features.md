@@ -27,6 +27,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   `~/.local/state/Imagine/Recovery` on Linux, and reopen at the next launch. Your own files are never touched.
   After the first copy, only the parts that changed are written. Smart object contents opened on their own find their
   parent document again when both are recovered.
+- When memory runs short, old history states move to a scratch disk and come back when you need them. **Preferences ›
+  Performance** sets how much memory Imagine may use; **Scratch Disks** sets the folders and the largest file size.
 - **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
   This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
   Imagine shows the report at the next interactive launch. You can also review the current session.

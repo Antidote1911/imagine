@@ -74,6 +74,7 @@ Add Shortcut	단축키 추가
 Add Vector Mask	벡터 마스크 추가
 Add a layer style	레이어 스타일 추가
 Add an Adjustment	조정 추가
+Add disk…	디스크 추가…
 Add layer mask	레이어 마스크 추가
 Add space after paragraph	단락 뒤 간격 추가
 Add space before paragraph	단락 앞 간격 추가
@@ -1538,6 +1539,7 @@ Medium Gray	중간 회색
 Medium Lines	중간 선
 Medium Strokes	중간 획
 Medium Thumbnails	중간 썸네일
+Memory Usage:	메모리 사용량:
 Menus	메뉴
 Menus…	메뉴…
 Merge Channels…	채널 병합…
@@ -1909,6 +1911,7 @@ Preset Type:	사전 설정 유형:
 Preset:	사전 설정:
 Presets	사전 설정
 Pressure	압력
+Pressure Curve	필압 곡선
 Pressure:	압력:
 Preview	미리 보기
 Preview on Canvas When Reordering Layers	레이어 순서 변경 시 캔버스에서 미리보기
@@ -1987,6 +1990,7 @@ Real-Time Refinement	실시간 다듬기
 Recent files	최근 파일
 Reconstruct	재구성
 Record Measurements	측정값 기록
+Recovery	복구
 Rectangle	사각형
 Rectangle Tool	사각형 도구
 Rectangular	사각형
@@ -2176,6 +2180,7 @@ Scattering	분산
 Scope:	범위:
 Scratch Disks	스크래치 디스크
 Scratch Disks…	스크래치 디스크…
+Scratch Size Limit (MB, 0 = No Limit):	임시 디스크 크기 제한(MB, 0 = 제한 없음):
 Scratch Sizes	스크래치 크기
 Screen	스크린
 Screen Mode	화면 모드
@@ -2618,6 +2623,7 @@ Use Legacy	기존 방식 사용
 Use Measurement Scale	측정 비율 사용
 Use Previous Layer to Create Clipping Mask	이전 레이어를 사용하여 클리핑 마스크 만들기
 Use Shift Key for Tool Switch	Shift 키로 도구 전환
+Use Tablet Pressure	태블릿 필압 사용
 Use the embedded profile (%1)	포함된 프로파일 사용(%1)
 Use:	사용:
 Uses the foreground and background colors.	전경색과 배경색을 사용합니다.

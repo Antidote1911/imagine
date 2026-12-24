@@ -72,6 +72,7 @@ Add Shortcut	Přidat zkratku
 Add Vector Mask	Přidat vektorovou masku
 Add a layer style	Přidat styl vrstvy
 Add an Adjustment	Přidat korekci
+Add disk…	Přidat disk…
 Add layer mask	Přidat masku vrstvy
 Add space after paragraph	Přidat mezeru za odstavec
 Add space before paragraph	Přidat mezeru před odstavec
@@ -1546,6 +1547,7 @@ Medium Gray	Středně šedá
 Medium Lines	Středně dlouhé čáry
 Medium Strokes	Středně dlouhé tahy
 Medium Thumbnails	Střední miniatury
+Memory Usage:	Využití paměti:
 Menus	Nabídky
 Menus…	Nabídky…
 Merge Channels…	Sloučit kanály…
@@ -1919,6 +1921,7 @@ Preset Type:	Typ přednastavení:
 Preset:	Přednastavení:
 Presets	Přednastavení
 Pressure	Přítlak
+Pressure Curve	Křivka přítlaku
 Pressure:	Přítlak:
 Preview	Náhled
 Preview on Canvas When Reordering Layers	Zobrazovat náhled na plátně při změně pořadí vrstev
@@ -1999,6 +2002,7 @@ Real-Time Refinement	Upřesnění v reálném čase
 Recent files	Nedávné soubory
 Reconstruct	Rekonstruovat
 Record Measurements	Zaznamenat měření
+Recovery	Obnovení
 Rectangle	Obdélník
 Rectangle Tool	Nástroj obdélník
 Rectangular	Obdélníková
@@ -2192,6 +2196,7 @@ Scattering	Rozptýlení
 Scope:	Rozsah:
 Scratch Disks	Odkládací disky
 Scratch Disks…	Odkládací disky…
+Scratch Size Limit (MB, 0 = No Limit):	Limit velikosti odkládacího disku (MB, 0 = bez limitu):
 Scratch Sizes	Velikosti odkládacího prostoru
 Screen	Závoj
 Screen Mode	Režim zobrazení
@@ -2639,6 +2644,7 @@ Use Legacy	Použít starší
 Use Measurement Scale	Použít měřítko měření
 Use Previous Layer to Create Clipping Mask	Použít předchozí vrstvu k vytvoření ořezové masky
 Use Shift Key for Tool Switch	Přepínat nástroje s klávesou Shift
+Use Tablet Pressure	Použít přítlak tabletu
 Use the embedded profile (%1)	Použít vložený profil (%1)
 Use:	Použít:
 Uses the foreground and background colors.	Používá barvy popředí a pozadí.

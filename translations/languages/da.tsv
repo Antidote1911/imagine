@@ -74,6 +74,7 @@ Add Shortcut	Tilføj genvej
 Add Vector Mask	Tilføj vektormaske
 Add a layer style	Tilføj en lagstil
 Add an Adjustment	Tilføj en justering
+Add disk…	Tilføj disk…
 Add layer mask	Tilføj lagmaske
 Add space after paragraph	Tilføj mellemrum efter afsnit
 Add space before paragraph	Tilføj mellemrum før afsnit
@@ -1566,6 +1567,7 @@ Medium Gray	Mellemgrå
 Medium Lines	Mellemstore linjer
 Medium Strokes	Mellemstore strøg
 Medium Thumbnails	Mellemstore miniaturer
+Memory Usage:	Hukommelsesforbrug:
 Menus	Menuer
 Menus…	Menuer…
 Merge Channels…	Flet kanaler…
@@ -1945,6 +1947,7 @@ Preset Type:	Forudindstillingstype:
 Preset:	Forudindstilling:
 Presets	Forudindstillinger
 Pressure	Tryk
+Pressure Curve	Trykkurve
 Pressure:	Tryk:
 Preview	Forhåndsvisning
 Preview on Canvas When Reordering Layers	Forhåndsvis på lærredet, når lagenes rækkefølge ændres
@@ -2025,6 +2028,7 @@ Real-Time Refinement	Forfining i realtid
 Recent files	Seneste filer
 Reconstruct	Rekonstruér
 Record Measurements	Registrér målinger
+Recovery	Gendannelse
 Rectangle	Rektangel
 Rectangle Tool	Rektangelværktøj
 Rectangular	Rektangulær
@@ -2217,6 +2221,7 @@ Scattering	Spredning
 Scope:	Omfang:
 Scratch Disks	Arbejdsdiske
 Scratch Disks…	Arbejdsdiske…
+Scratch Size Limit (MB, 0 = No Limit):	Størrelsesgrænse for arbejdsdisk (MB, 0 = ingen grænse):
 Scratch Sizes	Arbejdsdiskstørrelser
 Screen	Skærm
 Screen Mode	Skærmtilstand
@@ -2664,6 +2669,7 @@ Use Legacy	Brug ældre
 Use Measurement Scale	Brug måleskala
 Use Previous Layer to Create Clipping Mask	Brug forrige lag til at oprette udklipningsmaske
 Use Shift Key for Tool Switch	Brug Shift-tasten til at skifte værktøj
+Use Tablet Pressure	Brug tablettryk
 Use the embedded profile (%1)	Brug den indlejrede profil (%1)
 Use:	Brug:
 Uses the foreground and background colors.	Bruger forgrundsfarven og baggrundsfarven.

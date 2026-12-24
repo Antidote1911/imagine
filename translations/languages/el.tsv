@@ -74,6 +74,7 @@ Add Shortcut	Προσθήκη συντόμευσης
 Add Vector Mask	Προσθήκη διανυσματικής μάσκας
 Add a layer style	Προσθήκη στυλ επιπέδου
 Add an Adjustment	Προσθήκη προσαρμογής
+Add disk…	Προσθήκη δίσκου…
 Add layer mask	Προσθήκη μάσκας επιπέδου
 Add space after paragraph	Προσθήκη διαστήματος μετά την παράγραφο
 Add space before paragraph	Προσθήκη διαστήματος πριν από την παράγραφο
@@ -1534,6 +1535,7 @@ Medium Gray	Μέτριο γκρι
 Medium Lines	Μεσαίες γραμμές
 Medium Strokes	Μεσαίες πινελιές
 Medium Thumbnails	Μεσαίες μικρογραφίες
+Memory Usage:	Χρήση μνήμης:
 Menus	Μενού
 Menus…	Μενού…
 Merge Channels…	Συγχώνευση καναλιών…
@@ -1907,6 +1909,7 @@ Preset Type:	Τύπος προεπιλογής:
 Preset:	Προεπιλογή:
 Presets	Προεπιλογές
 Pressure	Πίεση
+Pressure Curve	Καμπύλη πίεσης
 Pressure:	Πίεση:
 Preview	Προεπισκόπηση
 Preview on Canvas When Reordering Layers	Προεπισκόπηση στον καμβά κατά την αναδιάταξη επιπέδων
@@ -1987,6 +1990,7 @@ Real-Time Refinement	Βελτίωση σε πραγματικό χρόνο
 Recent files	Πρόσφατα αρχεία
 Reconstruct	Ανακατασκευή
 Record Measurements	Καταγραφή μετρήσεων
+Recovery	Ανάκτηση
 Rectangle	Ορθογώνιο
 Rectangle Tool	Ορθογώνιο (Rectangle Tool)
 Rectangular	Ορθογώνια
@@ -2179,6 +2183,7 @@ Scattering	Διασπορά
 Scope:	Εύρος:
 Scratch Disks	Δίσκοι προσωρινής αποθήκευσης
 Scratch Disks…	Δίσκοι προσωρινής εργασίας…
+Scratch Size Limit (MB, 0 = No Limit):	Όριο μεγέθους δίσκου προσωρινής αποθήκευσης (MB, 0 = χωρίς όριο):
 Scratch Sizes	Μεγέθη πρόχειρης μνήμης
 Screen	Οθόνη
 Screen Mode	Λειτουργία οθόνης
@@ -2613,6 +2618,7 @@ Use Legacy	Χρήση παλαιάς λειτουργίας
 Use Measurement Scale	Χρήση κλίμακας μέτρησης
 Use Previous Layer to Create Clipping Mask	Χρήση του προηγούμενου επιπέδου για δημιουργία μάσκας αποκοπής
 Use Shift Key for Tool Switch	Χρήση Shift για εναλλαγή εργαλείων
+Use Tablet Pressure	Χρήση πίεσης γραφίδας
 Use the embedded profile (%1)	Χρήση ενσωματωμένου προφίλ (%1)
 Use:	Χρήση:
 Uses the foreground and background colors.	Χρησιμοποιεί τα χρώματα προσκηνίου και φόντου.

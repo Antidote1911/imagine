@@ -69,6 +69,7 @@ Add Shortcut	新增快速鍵
 Add Vector Mask	增加向量遮色片
 Add a layer style	新增圖層樣式
 Add an Adjustment	新增調整
+Add disk…	新增磁碟…
 Add layer mask	新增圖層遮色片
 Add space after paragraph	在段落後新增間距
 Add space before paragraph	在段落前新增間距
@@ -1338,6 +1339,7 @@ Medium Dots	中等點
 Medium Gray	中灰色
 Medium Lines	中等線
 Medium Thumbnails	中縮圖
+Memory Usage:	記憶體使用量:
 Menus	選單
 Menus…	選單…
 Merge Channels…	合併色版…
@@ -1663,6 +1665,7 @@ Preset Type:	預設集類型:
 Preset:	預設集：
 Presets	預設集
 Pressure	壓力
+Pressure Curve	壓力曲線
 Pressure:	壓力:
 Preview	預覽
 Preview on Canvas When Reordering Layers	重新排列圖層時在畫布上預覽
@@ -1904,6 +1907,7 @@ Scattering	散佈
 Scope:	範圍:
 Scratch Disks	暫存磁碟
 Scratch Disks…	暫存磁碟…
+Scratch Size Limit (MB, 0 = No Limit):	暫存磁碟大小上限（MB，0 = 無限制）:
 Scratch Sizes	暫存大小
 Screen	濾色
 Screen Mode	螢幕模式
@@ -2282,6 +2286,7 @@ Use Legacy	使用舊版
 Use Measurement Scale	使用測量比例
 Use Previous Layer to Create Clipping Mask	使用上一個圖層建立剪裁遮色片
 Use Shift Key for Tool Switch	使用 Shift 鍵切換工具
+Use Tablet Pressure	使用繪圖板壓力
 Use the embedded profile (%1)	使用內嵌描述檔 (%1)
 Use:	使用:
 Uses the foreground and background colors.	使用前景色和背景色。

@@ -73,6 +73,7 @@ Add Shortcut	მალსახმობის დამატება
 Add Vector Mask	ვექტორული ნიღბის დამატება
 Add a layer style	შრის სტილის დამატება
 Add an Adjustment	კორექციის დამატება
+Add disk…	დისკის დამატება…
 Add layer mask	შრის ნიღბის დამატება
 Add space after paragraph	ინტერვალის დამატება აბზაცის შემდეგ
 Add space before paragraph	ინტერვალის დამატება აბზაცის წინ
@@ -1537,6 +1538,7 @@ Medium Gray	საშუალო ნაცრისფერი
 Medium Lines	საშუალო ხაზები
 Medium Strokes	საშუალო შტრიხები
 Medium Thumbnails	საშუალო ესკიზები
+Memory Usage:	მეხსიერების გამოყენება:
 Menus	მენიუები
 Menus…	მენიუები…
 Merge Channels…	არხების შერწყმა…
@@ -1912,6 +1914,7 @@ Preset Type:	პრესეტის ტიპი:
 Preset:	პრესეტი:
 Presets	პრესეტები
 Pressure	დაწოლა
+Pressure Curve	დაწოლის მრუდი
 Pressure:	დაწოლა:
 Preview	წინასწარი ნახვა
 Preview on Canvas When Reordering Layers	შრეების გადალაგებისას ტილოზე წინასწარი ნახვა
@@ -1992,6 +1995,7 @@ Real-Time Refinement	დაზუსტება რეალურ დროშ
 Recent files	ბოლოს გახსნილი ფაილები
 Reconstruct	რეკონსტრუქცია
 Record Measurements	გაზომვების ჩაწერა
+Recovery	აღდგენა
 Rectangle	მართკუთხედი
 Rectangle Tool	მართკუთხედის ხელსაწყო
 Rectangular	მართკუთხა
@@ -2183,6 +2187,7 @@ Scattering	გაბნევა
 Scope:	მოქმედების არე:
 Scratch Disks	დროებითი დისკები
 Scratch Disks…	დროებითი დისკები…
+Scratch Size Limit (MB, 0 = No Limit):	დროებითი დისკის ზომის ლიმიტი (მბ, 0 = ლიმიტის გარეშე):
 Scratch Sizes	დროებითი დისკის ზომები
 Screen	ეკრანი
 Screen Mode	ეკრანის რეჟიმი
@@ -2622,6 +2627,7 @@ Use Legacy	ძველი ვერსიის გამოყენება
 Use Measurement Scale	საზომი მასშტაბის გამოყენება
 Use Previous Layer to Create Clipping Mask	წინა შრის გამოყენება მომჭრელი ნიღბის შესაქმნელად
 Use Shift Key for Tool Switch	ხელსაწყოს გადართვა Shift კლავიშით
+Use Tablet Pressure	პლანშეტის დაწოლის გამოყენება
 Use the embedded profile (%1)	ჩაშენებული პროფილის გამოყენება (%1)
 Use:	გამოყენება:
 Uses the foreground and background colors.	იყენებს წინა პლანისა და ფონის ფერებს.

@@ -72,6 +72,7 @@ Add Shortcut	เพิ่มทางลัด
 Add Vector Mask	เพิ่มเวกเตอร์มาสก์
 Add a layer style	เพิ่มสไตล์เลเยอร์
 Add an Adjustment	เพิ่มการปรับ
+Add disk…	เพิ่มดิสก์…
 Add layer mask	เพิ่มเลเยอร์มาสก์
 Add space after paragraph	เพิ่มช่องว่างหลังย่อหน้า
 Add space before paragraph	เพิ่มช่องว่างก่อนย่อหน้า
@@ -1522,6 +1523,7 @@ Medium Dots	จุดกลาง
 Medium Gray	สีเทากลาง
 Medium Lines	เส้นกลาง
 Medium Strokes	จังหวะปานกลาง
+Memory Usage:	การใช้หน่วยความจำ:
 Menus	เมนู
 Menus…	เมนู…
 Merge Channels…	รวมช่อง…
@@ -1880,6 +1882,7 @@ Preset Type:	ประเภทพรีเซ็ต:
 Preset:	ที่ตั้งไว้ล่วงหน้า:
 Presets	ค่าที่ตั้งล่วงหน้า
 Pressure	ความกดดัน
+Pressure Curve	เส้นโค้งความดัน
 Pressure:	ความกดดัน:
 Preview	ดูตัวอย่าง
 Preview on Canvas When Reordering Layers	ดูตัวอย่างบนผืนผ้าใบเมื่อเรียงลำดับเลเยอร์ใหม่
@@ -1960,6 +1963,7 @@ Real-Time Refinement	การปรับแต่งแบบเรียล�
 Recent files	ไฟล์ล่าสุด
 Reconstruct	สร้างใหม่
 Record Measurements	บันทึกการวัด
+Recovery	การกู้คืน
 Rectangle	สี่เหลี่ยมผืนผ้า
 Rectangle Tool	เครื่องมือสี่เหลี่ยมผืนผ้า
 Rectangular	สี่เหลี่ยม
@@ -2585,6 +2589,7 @@ Use Legacy	ใช้มรดก
 Use Measurement Scale	ใช้มาตราส่วนการวัด
 Use Previous Layer to Create Clipping Mask	ใช้เลเยอร์ก่อนหน้าเพื่อสร้างรูปแบบการตัด
 Use Shift Key for Tool Switch	ใช้ปุ่ม Shift สำหรับสวิตช์เครื่องมือ
+Use Tablet Pressure	ใช้แรงกดแท็บเล็ต
 Use the embedded profile (%1)	ใช้โปรไฟล์แบบฝัง (%1)
 Use:	ใช้:
 Uses the foreground and background colors.	ใช้สีพื้นหน้าและพื้นหลัง

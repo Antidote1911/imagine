@@ -75,6 +75,7 @@ Add Shortcut	Billentyűparancs hozzáadása
 Add Vector Mask	Vektormaszk hozzáadása
 Add a layer style	Rétegstílus hozzáadása
 Add an Adjustment	Korrekció hozzáadása
+Add disk…	Lemez hozzáadása…
 Add layer mask	Rétegmaszk hozzáadása
 Add space after paragraph	Térköz a bekezdés után
 Add space before paragraph	Térköz a bekezdés előtt
@@ -1561,6 +1562,7 @@ Medium Gray	Középszürke
 Medium Lines	Közepes vonalak
 Medium Strokes	Közepes vonások
 Medium Thumbnails	Közepes bélyegképek
+Memory Usage:	Memóriahasználat:
 Menus	Menük
 Menus…	Menük…
 Merge Channels…	Csatornák egyesítése…
@@ -1939,6 +1941,7 @@ Preset Type:	Előbeállítás típusa:
 Preset:	Előbeállítás:
 Presets	Előbeállítások
 Pressure	Nyomás
+Pressure Curve	Nyomásgörbe
 Pressure:	Nyomás:
 Preview	Előnézet
 Preview on Canvas When Reordering Layers	Előnézet a vásznon a rétegek átrendezésekor
@@ -2019,6 +2022,7 @@ Real-Time Refinement	Valós idejű finomítás
 Recent files	Legutóbbi fájlok
 Reconstruct	Helyreállítás
 Record Measurements	Mérések rögzítése
+Recovery	Helyreállítás
 Rectangle	Téglalap
 Rectangle Tool	Téglalap
 Rectangular	Téglalap
@@ -2212,6 +2216,7 @@ Scattering	Szóródás
 Scope:	Hatókör:
 Scratch Disks	Lapozólemezek
 Scratch Disks…	Lapozólemezek…
+Scratch Size Limit (MB, 0 = No Limit):	Lapozólemez méretkorlátja (MB, 0 = nincs korlát):
 Scratch Sizes	Lapozólemez-méretek
 Screen	Képernyő
 Screen Mode	Képernyőmód
@@ -2656,6 +2661,7 @@ Use Legacy	Régi módszer használata
 Use Measurement Scale	Mérési méretarány használata
 Use Previous Layer to Create Clipping Mask	Vágómaszk létrehozása az előző réteggel
 Use Shift Key for Tool Switch	Eszközváltás a Shift billentyűvel
+Use Tablet Pressure	Tablet nyomásérzékelésének használata
 Use the embedded profile (%1)	A beágyazott profil használata (%1)
 Use:	Használat:
 Uses the foreground and background colors.	Az előtér- és a háttérszínt használja.

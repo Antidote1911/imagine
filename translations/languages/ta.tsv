@@ -71,6 +71,7 @@ Add Shortcut	குறுக்குவழியைச் சேர்
 Add Vector Mask	வெக்டர் மறைப்பைச் சேர்
 Add a layer style	அடுக்கு பாணியைச் சேர்
 Add an Adjustment	சரிசெய்தலைச் சேர்
+Add disk…	வட்டைச் சேர்…
 Add layer mask	அடுக்கு மறைப்பைச் சேர்
 Add space after paragraph	பத்திக்குப் பின் இடைவெளியைச் சேர்
 Add space before paragraph	பத்திக்கு முன் இடைவெளியைச் சேர்
@@ -1477,6 +1478,7 @@ Medium Dots	நடுத்தரப் புள்ளிகள்
 Medium Gray	நடுத்தர சாம்பல்
 Medium Lines	நடுத்தரக் கோடுகள்
 Medium Strokes	நடுத்தரத் தூரிகைக் கோடுகள்
+Memory Usage:	நினைவகப் பயன்பாடு:
 Menus	பட்டிகள்
 Menus…	பட்டிகள்…
 Merge Channels…	சேனல்களை இணை…
@@ -1831,6 +1833,7 @@ Preset Type:	முன்னமைவு வகை:
 Preset:	முன்னமைவு:
 Presets	முன்னமைவுகள்
 Pressure	அழுத்தம்
+Pressure Curve	அழுத்த வளைவு
 Pressure:	அழுத்தம்:
 Preview	முன்னோட்டம்
 Preview on Canvas When Reordering Layers	அடுக்குகளை மறுவரிசைப்படுத்தும்போது படச்சட்டத்தில் முன்னோட்டம் காண்பி
@@ -1911,6 +1914,7 @@ Raw Data	மூலத் தரவு
 Recent files	சமீபத்திய கோப்புகள்
 Reconstruct	மறுகட்டமை
 Record Measurements	அளவீடுகளைப் பதிவு செய்
+Recovery	மீட்பு
 Rectangle	செவ்வகம்
 Rectangle Tool	செவ்வகக் கருவி
 Rectangular	செவ்வக
@@ -2526,6 +2530,7 @@ Use Legacy	பழையதைப் பயன்படுத்து
 Use Measurement Scale	அளவீட்டு அளவுகோலைப் பயன்படுத்து
 Use Previous Layer to Create Clipping Mask	கிளிப்பிங் மறைப்பை உருவாக்க முந்தைய அடுக்கைப் பயன்படுத்து
 Use Shift Key for Tool Switch	கருவி மாற்ற Shift விசையைப் பயன்படுத்து
+Use Tablet Pressure	டேப்லெட் அழுத்தத்தைப் பயன்படுத்து
 Use the embedded profile (%1)	உட்பொதிந்த சுயவிவரத்தைப் பயன்படுத்து (%1)
 Use:	பயன்படுத்து:
 Uses the foreground and background colors.	முன்புற மற்றும் பின்னணி நிறங்களைப் பயன்படுத்துகிறது.

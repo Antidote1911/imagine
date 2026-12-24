@@ -72,6 +72,7 @@ Add Shortcut	Tambah Pintasan
 Add Vector Mask	Tambah Mask Vektor
 Add a layer style	Tambah gaya layer
 Add an Adjustment	Tambah penyesuaian
+Add disk…	Tambah disk…
 Add layer mask	Tambah Mask Layer
 Add space after paragraph	Tambah spasi setelah paragraf
 Add space before paragraph	Tambah spasi sebelum paragraf
@@ -1394,6 +1395,7 @@ Medium Dots	Titik sedang
 Medium Gray	Abu-abu sedang
 Medium Lines	Garis sedang
 Medium Thumbnails	Thumbnail Sedang
+Memory Usage:	Penggunaan memori:
 Menus	Menu
 Menus…	Menu…
 Merge Channels…	Gabungkan Channel…
@@ -1734,6 +1736,7 @@ Preset Type:	Jenis Preset:
 Preset:	Preset:
 Presets	Preset
 Pressure	Tekanan
+Pressure Curve	Kurva tekanan
 Pressure:	Tekanan:
 Preview	Pratinjau
 Preview on Canvas When Reordering Layers	Pratinjau pada kanvas saat mengurutkan ulang lapisan
@@ -1812,6 +1815,7 @@ Real-Time Refinement	Penyempurnaan Waktu Nyata
 Recent files	Berkas terbaru
 Reconstruct	Rekonstruksi
 Record Measurements	Rekam Pengukuran
+Recovery	Recovery
 Rectangle	Persegi Panjang
 Rectangle Tool	Alat Rectangle
 Rectangular	Persegi Panjang
@@ -1985,6 +1989,7 @@ Scattering	Scattering
 Scope:	Cakupan:
 Scratch Disks	Scratch Disk
 Scratch Disks…	Scratch Disk…
+Scratch Size Limit (MB, 0 = No Limit):	Batas ukuran disk scratch (MB, 0 = Tanpa batas):
 Scratch Sizes	Ukuran Scratch
 Screen	Layar
 Screen Mode	Mode Layar
@@ -2371,6 +2376,7 @@ Use Legacy	Pakai Versi Lama
 Use Measurement Scale	Pakai Skala Pengukuran
 Use Previous Layer to Create Clipping Mask	Gunakan Layer Sebelumnya untuk Membuat Clipping Mask
 Use Shift Key for Tool Switch	Pakai tombol Shift untuk ganti alat
+Use Tablet Pressure	Pakai tekanan tablet
 Use the embedded profile (%1)	Pakai profil tertanam (%1)
 Use:	Gunakan:
 Uses the foreground and background colors.	Memakai warna foreground dan background.

@@ -73,6 +73,7 @@ Add Shortcut	شارٹ کٹ شامل کریں
 Add Vector Mask	ویکٹر ماسک شامل کریں
 Add a layer style	تہہ کا اسٹائل شامل کریں
 Add an Adjustment	ایڈجسٹمنٹ شامل کریں
+Add disk…	ڈسک شامل کریں…
 Add layer mask	تہہ ماسک شامل کریں
 Add space after paragraph	پیراگراف کے بعد خالی جگہ شامل کریں
 Add space before paragraph	پیراگراف سے پہلے خالی جگہ شامل کریں
@@ -1531,6 +1532,7 @@ Medium Dots	درمیانے نقطے
 Medium Gray	درمیانہ سرمئی
 Medium Lines	درمیانی لائنیں
 Medium Strokes	درمیانی لکیریں
+Memory Usage:	میموری استعمال:
 Menus	مینیوز
 Menus…	مینیوز…
 Merge Channels…	چینلز ضم کریں…
@@ -1902,6 +1904,7 @@ Preset Type:	پری سیٹ کی قسم:
 Preset:	پری سیٹ:
 Presets	پری سیٹس
 Pressure	دباؤ
+Pressure Curve	دباؤ کا وکر
 Pressure:	دباؤ:
 Preview	پیش منظر
 Preview on Canvas When Reordering Layers	تہیں دوبارہ ترتیب دیتے وقت کینوس پر پیش منظر دکھائیں
@@ -1985,6 +1988,7 @@ Real-Time Refinement	ریئل ٹائم بہتری
 Recent files	حالیہ فائلیں
 Reconstruct	ری کنسٹرکٹ
 Record Measurements	پیمائشیں ریکارڈ کریں
+Recovery	بحالی
 Rectangle	مستطیل
 Rectangle Tool	مستطیل ٹول
 Rectangular	مستطیل
@@ -2641,6 +2645,7 @@ Use Legacy	پرانا استعمال کریں
 Use Measurement Scale	پیمائش کا پیمانہ استعمال کریں
 Use Previous Layer to Create Clipping Mask	کلپنگ ماسک بنانے کے لیے پچھلی تہہ استعمال کریں
 Use Shift Key for Tool Switch	ٹول سوئچ کے لیے shift کی استعمال کریں
+Use Tablet Pressure	ٹیبلٹ دباؤ استعمال کریں
 Use the embedded profile (%1)	ایمبیڈڈ پروفائل (%1) استعمال کریں
 Use:	استعمال کریں:
 Uses the foreground and background colors.	پیش منظر اور پس منظر رنگ استعمال کرتا ہے۔

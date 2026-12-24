@@ -72,6 +72,7 @@ Add Shortcut	Thêm phím tắt
 Add Vector Mask	Thêm mặt nạ vector
 Add a layer style	Thêm kiểu lớp
 Add an Adjustment	Thêm điều chỉnh
+Add disk…	Thêm đĩa…
 Add layer mask	Thêm mặt nạ lớp
 Add space after paragraph	Khoảng cách sau đoạn
 Add space before paragraph	Khoảng cách trước đoạn
@@ -1515,6 +1516,7 @@ Medium Gray	Xám vừa
 Medium Lines	Đường vừa
 Medium Strokes	Nét vừa
 Medium Thumbnails	Hình thu nhỏ cỡ vừa
+Memory Usage:	Sử dụng bộ nhớ:
 Menus	Menu
 Menus…	Menu…
 Merge Channels…	Gộp kênh…
@@ -1885,6 +1887,7 @@ Preset Type:	Loại thiết lập sẵn:
 Preset:	Thiết lập sẵn:
 Presets	Thiết lập sẵn
 Pressure	Áp lực
+Pressure Curve	Đường cong áp lực
 Pressure:	Áp lực:
 Preview	Xem trước
 Preview on Canvas When Reordering Layers	Xem trước trên Canvas khi sắp xếp lại lớp
@@ -1965,6 +1968,7 @@ Real-Time Refinement	Tinh chỉnh theo thời gian thực
 Recent files	Tệp gần đây
 Reconstruct	Khôi phục
 Record Measurements	Ghi phép đo
+Recovery	Khôi phục
 Rectangle	Hình chữ nhật
 Rectangle Tool	Công cụ Hình chữ nhật
 Rectangular	Chữ nhật
@@ -2155,6 +2159,7 @@ Scattering	Phân tán
 Scope:	Phạm vi:
 Scratch Disks	Đĩa tạm
 Scratch Disks…	Đĩa tạm…
+Scratch Size Limit (MB, 0 = No Limit):	Giới hạn dung lượng đĩa tạm (MB, 0 = Không giới hạn):
 Scratch Sizes	Cỡ đĩa tạm
 Screen	Màn hình
 Screen Mode	Chế độ màn hình
@@ -2586,6 +2591,7 @@ Use Legacy	Dùng bản cũ
 Use Measurement Scale	Dùng tỷ lệ đo
 Use Previous Layer to Create Clipping Mask	Dùng lớp trước để tạo mặt nạ cắt
 Use Shift Key for Tool Switch	Dùng phím Shift để đổi công cụ
+Use Tablet Pressure	Dùng áp lực bảng vẽ
 Use the embedded profile (%1)	Dùng hồ sơ nhúng (%1)
 Use:	Dùng:
 Uses the foreground and background colors.	Dùng màu nền trước và màu nền sau.

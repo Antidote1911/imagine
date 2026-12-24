@@ -74,6 +74,7 @@ Add Shortcut	Lisää pikanäppäin
 Add Vector Mask	Lisää vektorimaski
 Add a layer style	Lisää tasotyyli
 Add an Adjustment	Lisää säätö
+Add disk…	Lisää levy…
 Add layer mask	Lisää tasomaski
 Add space after paragraph	Lisää väli kappaleen jälkeen
 Add space before paragraph	Lisää väli ennen kappaletta
@@ -1566,6 +1567,7 @@ Medium Gray	Keskiharmaa
 Medium Lines	Keskipitkät viivat
 Medium Strokes	Keskipitkät vedot
 Medium Thumbnails	Keskikokoiset pikkukuvat
+Memory Usage:	Muistin käyttö:
 Menus	Valikot
 Menus…	Valikot…
 Merge Channels…	Yhdistä kanavat…
@@ -1945,6 +1947,7 @@ Preset Type:	Esiasetustyyppi:
 Preset:	Esiasetus:
 Presets	Esiasetukset
 Pressure	Paine
+Pressure Curve	Painekäyrä
 Pressure:	Paine:
 Preview	Esikatselu
 Preview on Canvas When Reordering Layers	Esikatsele kankaalla tasojen järjestystä muutettaessa
@@ -2025,6 +2028,7 @@ Real-Time Refinement	Reaaliaikainen tarkennus
 Recent files	Viimeisimmät tiedostot
 Reconstruct	Rekonstruoi
 Record Measurements	Tallenna mittaukset
+Recovery	Palautus
 Rectangle	Suorakulmio
 Rectangle Tool	Suorakulmiotyökalu
 Rectangular	Suorakulmainen
@@ -2217,6 +2221,7 @@ Scattering	Sironta
 Scope:	Alue:
 Scratch Disks	Työlevyt
 Scratch Disks…	Työlevyt…
+Scratch Size Limit (MB, 0 = No Limit):	Työlevyn kokoraja (Mt, 0 = ei rajaa):
 Scratch Sizes	Työlevyn koot
 Screen	Rasteri
 Screen Mode	Näyttötila
@@ -2664,6 +2669,7 @@ Use Legacy	Käytä vanhaa menetelmää
 Use Measurement Scale	Käytä mittakaavaa
 Use Previous Layer to Create Clipping Mask	Luo leikkausmaski edellisen tason avulla
 Use Shift Key for Tool Switch	Käytä Shift-näppäintä työkalun vaihtoon
+Use Tablet Pressure	Käytä piirtopöydän painetta
 Use the embedded profile (%1)	Käytä upotettua profiilia (%1)
 Use:	Käytä:
 Uses the foreground and background colors.	Käyttää edusta- ja taustaväriä.

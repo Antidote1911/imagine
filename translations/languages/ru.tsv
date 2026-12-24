@@ -80,6 +80,7 @@ Add Shortcut	Добавить комбинацию
 Add Vector Mask	Добавить векторную маску
 Add a layer style	Добавить стиль слоя
 Add an Adjustment	Добавить коррекцию
+Add disk…	Добавить диск…
 Add layer mask	Добавить маску слоя
 Add space after paragraph	Добавить интервал после абзаца
 Add space before paragraph	Добавить интервал перед абзацем
@@ -1581,6 +1582,7 @@ Medium Gray	Средне-серый
 Medium Lines	Средние линии
 Medium Strokes	Средние штрихи
 Medium Thumbnails	Средние миниатюры
+Memory Usage:	Использование памяти:
 Menus	Меню
 Menus…	Меню…
 Merge Channels…	Объединить каналы…
@@ -1960,6 +1962,7 @@ Preset Type:	Тип набора:
 Preset:	Набор:
 Presets	Наборы
 Pressure	Нажим
+Pressure Curve	Кривая нажима
 Pressure:	Нажим:
 Preview	Просмотр
 Preview on Canvas When Reordering Layers	Предпросмотр на холсте при изменении порядка слоёв
@@ -2040,6 +2043,7 @@ Real-Time Refinement	Уточнение в реальном времени
 Recent files	Недавние файлы
 Reconstruct	Восстановление
 Record Measurements	Записать измерения
+Recovery	Восстановление
 Rectangle	Прямоугольник
 Rectangle Tool	Прямоугольник
 Rectangular	Прямоугольная
@@ -2234,6 +2238,7 @@ Scattering	Рассеивание
 Scope:	Область:
 Scratch Disks	Рабочие диски
 Scratch Disks…	Рабочие диски…
+Scratch Size Limit (MB, 0 = No Limit):	Предел размера рабочего диска (МБ, 0 = без ограничения):
 Scratch Sizes	Размеры рабочего диска
 Screen	Экран
 Screen Mode	Режим экрана
@@ -2686,6 +2691,7 @@ Use Legacy	Старая версия
 Use Measurement Scale	Использовать масштаб измерений
 Use Previous Layer to Create Clipping Mask	Использовать предыдущий слой для создания обтравочной маски
 Use Shift Key for Tool Switch	Shift для смены инструмента
+Use Tablet Pressure	Нажим планшета
 Use the embedded profile (%1)	Использовать встроенный профиль (%1)
 Use:	Использовать:
 Uses the foreground and background colors.	Использует цвета переднего плана и фона.

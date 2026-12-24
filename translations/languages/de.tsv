@@ -72,6 +72,7 @@ Add Shortcut	Kurzbefehl hinzufügen
 Add Vector Mask	Vektormaske hinzufügen
 Add a layer style	Ebenenstil hinzufügen
 Add an Adjustment	Anpassung hinzufügen
+Add disk…	Festplatte hinzufügen…
 Add layer mask	Ebenenmaske hinzufügen
 Add space after paragraph	Abstand nach dem Absatz hinzufügen
 Add space before paragraph	Abstand vor dem Absatz hinzufügen
@@ -1423,6 +1424,7 @@ Medium Gray	Mittelgrau
 Medium Lines	Mittlere Linien
 Medium Strokes	Mittlere Striche
 Medium Thumbnails	Mittlere Miniaturbilder
+Memory Usage:	Speichernutzung:
 Menus	Menüs
 Menus…	Menüs…
 Merge Channels…	Kanäle zusammenfügen…
@@ -1761,6 +1763,7 @@ Preset Type:	Vorgabetyp:
 Preset:	Vorgabe:
 Presets	Vorgaben
 Pressure	Druck
+Pressure Curve	Druckkurve
 Pressure:	Druck:
 Preview	Vorschau
 Preview on Canvas When Reordering Layers	Vorschau auf der Arbeitsfläche beim Neuanordnen von Ebenen
@@ -2016,6 +2019,7 @@ Scattering	Streuung
 Scope:	Umfang:
 Scratch Disks	Auslagerungsfestplatten
 Scratch Disks…	Auslagerungsfestplatten…
+Scratch Size Limit (MB, 0 = No Limit):	Größenlimit für Arbeitsvolume (MB, 0 = kein Limit):
 Scratch Sizes	Auslagerungsgröße
 Screen	Negativ multiplizieren
 Screen Mode	Bildschirmmodus
@@ -2413,6 +2417,7 @@ Use Legacy	Legacy verwenden
 Use Measurement Scale	Messskala verwenden
 Use Previous Layer to Create Clipping Mask	Vorherige Ebene zum Erstellen einer Schnittmaske verwenden
 Use Shift Key for Tool Switch	Umschalttaste für Werkzeugwechsel verwenden
+Use Tablet Pressure	Tablettdruck verwenden
 Use the embedded profile (%1)	Eingebettetes Profil verwenden (%1)
 Use:	Verwenden:
 Uses the foreground and background colors.	Nutzt die Vordergrund- und Hintergrundfarben.

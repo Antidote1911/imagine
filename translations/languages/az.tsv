@@ -72,6 +72,7 @@ Add Shortcut	Qısayol əlavə edin
 Add Vector Mask	Vektor maskası əlavə edin
 Add a layer style	Qat üslubu əlavə edin
 Add an Adjustment	Düzəliş əlavə edin
+Add disk…	Disk əlavə edin…
 Add layer mask	Qat maskası əlavə edin
 Add space after paragraph	Paraqrafdan sonra boşluq əlavə edin
 Add space before paragraph	Abzasdan əvvəl boşluq əlavə edin
@@ -1542,6 +1543,7 @@ Medium Dots	Orta Nöqtələr
 Medium Gray	Orta Boz
 Medium Lines	Orta xətlər
 Medium Strokes	Orta Vuruşlar
+Memory Usage:	Yaddaş İstifadəsi:
 Menus	Menyular
 Menus…	Menyular…
 Merge Channels…	Kanalları birləşdirin…
@@ -1905,6 +1907,7 @@ Preset Type:	Əvvəlcədən təyin edilmiş Növ:
 Preset:	Hazır ayar:
 Presets	Əvvəlcədən təyinlər
 Pressure	Təzyiq
+Pressure Curve	Təzyiq əyrisi
 Pressure:	Təzyiq:
 Preview	Önizləmə
 Preview on Canvas When Reordering Layers	Qatları yenidən sıralayarkən kətan üzərində önizləmə
@@ -1988,6 +1991,7 @@ Real-Time Refinement	Real Zamanda Təkmilləşdirmə
 Recent files	Son fayllar
 Reconstruct	Yenidənqurma
 Record Measurements	Ölçmələri qeyd edin
+Recovery	Bərpa
 Rectangle	Düzbucaqlı
 Rectangle Tool	Düzbucaqlı aləti
 Rectangular	Düzbucaqlı
@@ -2641,6 +2645,7 @@ Use Legacy	Legacy istifadə edin
 Use Measurement Scale	Ölçmə Şkalasından istifadə edin
 Use Previous Layer to Create Clipping Mask	Kəsmə maskası yaratmaq üçün əvvəlki qatdən istifadə edin
 Use Shift Key for Tool Switch	Alət keçidi üçün shift düyməsini istifadə edin
+Use Tablet Pressure	Tablet təzyiqindən istifadə edin
 Use the embedded profile (%1)	Daxili profildən istifadə edin ( %1 )
 Use:	İstifadə edin:
 Uses the foreground and background colors.	Ön və arxa fon rənglərindən istifadə edir.
