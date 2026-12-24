@@ -71904,6 +71904,88 @@ private slots:
         QTRY_VERIFY(!w.command(QStringLiteral("edit.findAndReplaceText"))->isEnabled());
     }
 
+    // Texte déformé en cours : le clic, le double-clic, le tirer et le clic droit visent la lettre dessinée (PhotoCraft #9701)
+    void warpedTextClicks()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(1200, 900, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        for (const double degrees : {0.0, 25.0}) {
+            img::TextContent t;
+            t.text = "HOUSE brwon HOUSE";
+            t.size = 50;
+            t.language = "en-US";
+            const double c = std::cos(degrees * M_PI / 180), n = std::sin(degrees * M_PI / 180);
+            t.m = {c, n, -n, c, 350, 450};
+            t.warpStyle = int(img::WarpStyle::Arc);
+            t.warpBend = 100;
+            const int layer = s->newTextLayer(t);
+            s->commit(QStringLiteral("Texte"));
+            const auto info = layoutText(t);
+            const auto warp = textWarp(t, *info);
+            QVERIFY(warp);
+            // Le milieu du côté gauche du caractère k, un quart de sa largeur en dedans, là où il est dessiné
+            const auto drawn = [&](int k) {
+                const QLineF l = caretLine(*info, k), r = caretLine(*info, k + 1);
+                const auto [x, y] = warp->map(l.x1() + (r.x1() - l.x1()) / 4, (l.y1() + l.y2()) / 2);
+                return canvas->fromDoc(QPointF(t.m[0] * x + t.m[2] * y + t.m[4], t.m[1] * x + t.m[3] * y + t.m[5])).toPoint();
+            };
+            const int states = s->history().count(), layers = s->doc().layerCount();
+            w.setTool(Tool::Type);
+            QVERIFY(canvas->editTextLayer(layer));
+            for (int k = 0; k < int(t.text.size()); ++k) {
+                QVERIFY(canvas->rect().contains(drawn(k)));
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, drawn(k));
+                QVERIFY(canvas->isEditingText());
+                QCOMPARE(canvas->textCaret(), k);
+            }
+            // Le coin de la zone dessinée, loin de la ligne droite et de l'encre : toujours le même texte
+            {
+                const QRectF b = info->bounds;
+                double x = b.center().x(), y = b.center().y();
+                for (int k = 0; k <= 20; ++k) x = std::min(x, warp->map(b.left(), b.top() + b.height() * k / 20).first), y = std::min(y, warp->map(b.left() + b.width() * k / 20, b.top()).second);
+                x += 3, y += 3;
+                QVERIFY(y < b.top() - 40);
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc(QPointF(t.m[0] * x + t.m[2] * y + t.m[4], t.m[1] * x + t.m[3] * y + t.m[5])).toPoint());
+                QVERIFY(canvas->isEditingText());
+                QCOMPARE(s->doc().layerCount(), layers);
+                QCOMPARE(canvas->editedText(), QString::fromStdString(t.text));
+            }
+            // Maj + clic étend jusqu'à la lettre ; tirer sélectionne d'une lettre à l'autre
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, drawn(1));
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, drawn(15));
+            QCOMPARE(canvas->textSelection(), std::pair(1, 15));
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, drawn(14));
+            QTest::mouseMove(canvas, drawn(8));
+            QTest::mouseMove(canvas, drawn(3));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, drawn(3));
+            QCOMPARE(canvas->textSelection(), std::pair(14, 3)); // l'ancre d'abord
+            // Double-clic : le mot dessiné là
+            QTest::mouseDClick(canvas, Qt::LeftButton, {}, drawn(14));
+            QCOMPARE(canvas->textSelection(), std::pair(12, 17));
+            // Clic droit : l'orthographe du mot dessiné là
+            const auto wrong = canvas->spellingAt(canvas->toDoc(QPointF(drawn(8))));
+            QVERIFY(wrong && wrong->word == QStringLiteral("brwon"));
+            QVERIFY(!canvas->spellingAt(canvas->toDoc(QPointF(drawn(2)))));
+            QCOMPARE(s->doc().layerCount(), layers);
+            canvas->cancelText();
+            QCOMPARE(s->history().count(), states);
+            // Outil Déplacement : le double-clic ouvre le texte à la lettre visée
+            w.setTool(Tool::Move);
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+            QTest::mouseDClick(canvas, Qt::LeftButton, {}, drawn(8));
+            QVERIFY(canvas->isEditingText());
+            canvas->cancelText();
+            s->doc().layer(layer).visible = false;
+        }
+    }
+
     // Rechercher et remplacer : le surlignage suit un texte déformé ou tourné, et la vue va jusqu'à l'occurrence
     void findReplaceShowsMatch()
     {

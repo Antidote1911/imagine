@@ -937,6 +937,8 @@ private:
     bool textStyleKey(QKeyEvent* e);
     void textCaretTo(int index, bool extend);
     int textIndexAt(QPointF widgetPos) const;
+    bool inWarpedText(QPointF widgetPos) const;
+    QLineF drawnCaret() const;
     int textLayerAt(QPointF docPos) const;
     double textDistance(const img::TextContent& t, const img::Layer* l, QPointF docPos) const;
     QTransform textToWidget() const;

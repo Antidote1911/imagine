@@ -94,6 +94,9 @@ struct Warp {
     bool operator==(const Warp&) const = default;
 
     std::pair<double, double> map(double x, double y) const;
+    // Le point de la boîte que map() pose au plus près de (x, y) : l'inverse là où la déformation dessine, sinon le point
+    // atteint le plus proche. Rien pour un point ou une boîte sans valeur finie
+    std::optional<std::pair<double, double>> unmap(double x, double y) const;
     bool isIdentity() const;
     // La déformation en grille (un style devient son carreau, fractionné en cols × rangées)
     BezierMesh toMesh(size_t cols = 1, size_t rows = 1) const;

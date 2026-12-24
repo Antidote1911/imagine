@@ -697,6 +697,99 @@ std::pair<double, double> Warp::map(double x, double y) const
     return {x + moved[0], y + moved[1]};
 }
 
+namespace {
+
+struct Reach {
+    double s = 0.5, t = 0.5, d = std::numeric_limits<double>::max(); // point du carré unité et carré de sa distance à la cible
+};
+
+// Gauss-Newton amorti sur le carré de la distance de at(s, t) à la cible, gardé dans le carré unité : une coordonnée sur
+// un bord que la pente pousse dehors y reste (PhotoCraft, StyleWarp::refine_unapply)
+Reach refineReach(Reach from, P2 target, const std::function<P2(double, double)>& at)
+{
+    const auto cost = [&](double s, double t) {
+        const P2 q = at(s, t);
+        return (q[0] - target[0]) * (q[0] - target[0]) + (q[1] - target[1]) * (q[1] - target[1]);
+    };
+    auto [s, t, c] = from;
+    double lambda = 1e-3;
+    for (int turn = 0; turn < 60 && c >= 1e-24; ++turn) {
+        constexpr double h = 1e-6;
+        const double hs = s + h <= 1 ? h : -h, ht = t + h <= 1 ? h : -h;
+        const P2 q = at(s, t), qs = at(s + hs, t), qt = at(s, t + ht);
+        const double a = (qs[0] - q[0]) / hs, b = (qt[0] - q[0]) / ht, e = (qs[1] - q[1]) / hs, f = (qt[1] - q[1]) / ht;
+        const double rx = q[0] - target[0], ry = q[1] - target[1];
+        const double gs = a * rx + e * ry, gt = b * rx + f * ry;
+        const bool freeS = !((s <= 0 && gs > 0) || (s >= 1 && gs < 0)), freeT = !((t <= 0 && gt > 0) || (t >= 1 && gt < 0));
+        if (!freeS && !freeT) break;
+        const double ss = a * a + e * e, st = a * b + e * f, tt = b * b + f * f;
+        bool moved = false;
+        for (int k = 0; k < 12; ++k) { // plus d'amorti jusqu'à ce qu'un pas rapproche
+            const double m = ss * (1 + lambda) + 1e-12, n = tt * (1 + lambda) + 1e-12;
+            double ds = 0, dt = 0;
+            if (freeS && freeT) {
+                const double det = m * n - st * st;
+                if (std::abs(det) >= 1e-300) ds = -(n * gs - st * gt) / det, dt = -(m * gt - st * gs) / det;
+            } else if (freeS) {
+                ds = -gs / m;
+            } else {
+                dt = -gt / n;
+            }
+            const double ns = std::clamp(s + ds, 0.0, 1.0), nt = std::clamp(t + dt, 0.0, 1.0), nc = cost(ns, nt);
+            if (nc < c) {
+                moved = c - nc > 1e-18;
+                s = ns, t = nt, c = nc;
+                lambda = std::max(lambda / 3, 1e-9);
+                break;
+            }
+            lambda *= 4;
+        }
+        if (!moved) break;
+    }
+    return {s, t, c};
+}
+
+} // namespace
+
+std::optional<std::pair<double, double>> Warp::unmap(double x, double y) const
+{
+    const double w = bounds[2] - bounds[0], h = bounds[3] - bounds[1];
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w <= 0 || h <= 0) return std::nullopt;
+    const auto style = styleGrid(*this); // préparée une fois
+    const auto at = [&](double s, double t) -> P2 {
+        const double px = bounds[0] + s * w, py = bounds[1] + t * h;
+        if (style) {
+            const P2 p = applyGrid(style->first, style->second, px, py);
+            return {p[0] + moved[0], p[1] + moved[1]};
+        }
+        const auto [qx, qy] = map(px, py);
+        return {qx, qy};
+    };
+    constexpr int n = 32;
+    constexpr size_t starts = 6;
+    std::vector<Reach> grid;
+    grid.reserve((n + 1) * (n + 1));
+    for (int j = 0; j <= n; ++j)
+        for (int i = 0; i <= n; ++i) {
+            const P2 q = at(double(i) / n, double(j) / n);
+            const double d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y);
+            if (!std::isfinite(d)) return std::nullopt;
+            grid.push_back({double(i) / n, double(j) / n, d});
+        }
+    std::stable_sort(grid.begin(), grid.end(), [](const Reach& a, const Reach& b) { return a.d < b.d; });
+    // Départs écartés les uns des autres : une déformation qui se replie a plusieurs creux
+    std::vector<Reach> from;
+    for (const Reach& g : grid) {
+        if (std::any_of(from.begin(), from.end(), [&](const Reach& o) { return std::max(std::abs(o.s - g.s), std::abs(o.t - g.t)) <= 0.2; })) continue;
+        from.push_back(g);
+        if (from.size() == starts) break;
+    }
+    Reach best;
+    for (const Reach& f : from)
+        if (const Reach r = refineReach(f, {x, y}, at); r.d < best.d) best = r;
+    return std::pair{bounds[0] + best.s * w, bounds[1] + best.t * h};
+}
+
 bool Warp::isIdentity() const
 {
     if (style == WarpStyle::None) return true;

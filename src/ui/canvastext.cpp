@@ -427,7 +427,8 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
         if ((mods & Qt::ControlModifier) && textFramePress(pos, true)) return true;
         // Dans le texte en cours (ou son cadre) : le point d'insertion, Maj étend la sélection. Un autre texte mieux
         // placé sous le pointeur l'emporte
-        const double own = textDistance(text_->t, text_->layer >= 0 ? &session_->doc().layer(text_->layer) : nullptr, d);
+        double own = textDistance(text_->t, text_->layer >= 0 ? &session_->doc().layer(text_->layer) : nullptr, d);
+        if (own < 0 && inWarpedText(pos)) own = 1; // sur une lettre déformée, même loin de sa place droite
         const int other = text_->layer >= 0 ? textLayerAt(d) : -1;
         if (own >= 0 && (other < 0 || other == text_->layer)) {
             textCaretTo(textIndexAt(pos), mods & Qt::ShiftModifier);
@@ -532,7 +533,7 @@ void CanvasWidget::showGlyphAlternates()
     const int at = std::min(text_->caret, text_->anchor);
     const img::CharStyle& style = textLayout_->spanAt(at).style;
     std::vector<QGlyphRun> glyphs = glyphAlternates(style, text_->s.mid(at, std::max(text_->caret, text_->anchor) - at));
-    const std::vector<QPolygonF> cells = textRangeShapes(*textLayout_, at, std::max(text_->caret, text_->anchor));
+    const std::vector<QPolygonF> cells = textRangeShapes(*textLayout_, at, std::max(text_->caret, text_->anchor), textWarp(text_->t, *textLayout_));
     if (glyphs.empty() || cells.empty()) return;
     alternates_ = new GlyphAlternatesFlyout(std::move(glyphs), this);
     const QRectF cell = viewRotation().mapRect(textToWidget().map(cells.front()).boundingRect()); // sous le caractère
@@ -593,12 +594,44 @@ void CanvasWidget::newText(const QRectF& r)
     showTextOptions();
 }
 
+// La zone où la déformation dessine le texte en cours : ses lettres dépassent la boîte du texte droit (PhotoCraft drawn_frame)
+bool CanvasWidget::inWarpedText(QPointF widgetPos) const
+{
+    if (!text_ || !textLayout_) return false;
+    const auto warp = textWarp(text_->t, *textLayout_);
+    if (!warp) return false;
+    constexpr int steps = 32; // l'intérieur aussi : un style renflé pousse le milieu dehors
+    const QRectF b = textLayout_->bounds;
+    QPolygonF drawn;
+    for (int i = 0; i <= steps; ++i)
+        for (int j = 0; j <= steps; ++j) {
+            const auto [x, y] = warp->map(b.left() + b.width() * i / steps, b.top() + b.height() * j / steps);
+            if (std::isfinite(x) && std::isfinite(y)) drawn << QPointF(x, y);
+        }
+    return textToWidget().map(QPolygonF(textFrameRect().united(drawn.boundingRect()))).containsPoint(widgetPos, Qt::WindingFill);
+}
+
+// Le trait du point d'insertion dans l'espace du texte, là où la déformation dessine les lettres
+QLineF CanvasWidget::drawnCaret() const
+{
+    const QLineF l = caretLine(*textLayout_, text_->caret);
+    const auto warp = textWarp(text_->t, *textLayout_);
+    if (!warp) return l;
+    const auto [x1, y1] = warp->map(l.x1(), l.y1());
+    const auto [x2, y2] = warp->map(l.x2(), l.y2());
+    return {x1, y1, x2, y2};
+}
+
 int CanvasWidget::textIndexAt(QPointF widgetPos) const
 {
     if (!text_ || !textLayout_) return 0;
     bool ok = false;
     const QPointF q = textToWidget().inverted(&ok).map(widgetPos);
-    return ok ? hitText(*textLayout_, q) : text_->caret;
+    if (!ok) return text_->caret;
+    // Texte déformé : la lettre dessinée là est celle dont la place droite est amenée ici (PhotoCraft #9701)
+    if (const auto warp = textWarp(text_->t, *textLayout_))
+        if (const auto flat = warp->unmap(q.x(), q.y())) return hitText(*textLayout_, {flat->first, flat->second});
+    return hitText(*textLayout_, q);
 }
 
 void CanvasWidget::textCaretTo(int index, bool extend)
@@ -1547,7 +1580,7 @@ QVariant CanvasWidget::inputMethodQuery(Qt::InputMethodQuery query) const
     case Qt::ImEnabled: return text_.has_value();
     case Qt::ImCursorRectangle:
         if (text_ && textLayout_) {
-            const QLineF l = caretLine(*textLayout_, text_->caret);
+            const QLineF l = drawnCaret();
             return viewRotation().map(textToWidget().map(QPolygonF({l.p1(), l.p2()}))).boundingRect().toAlignedRect();
         }
         return QRect();
@@ -1799,8 +1832,20 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         p.setPen(thin);
         for (const auto& l : layout.lines) {
             if (l.carets.empty()) continue;
-            if (layout.vertical) p.drawLine(QPointF(l.base + l.descent, l.carets.front()), QPointF(l.base + l.descent, l.carets.back()));
-            else p.drawLine(QPointF(l.carets.front(), l.base), QPointF(l.carets.back(), l.base));
+            const QLineF base = layout.vertical ? QLineF(l.base + l.descent, l.carets.front(), l.base + l.descent, l.carets.back())
+                                                : QLineF(l.carets.front(), l.base, l.carets.back(), l.base);
+            if (!bent) {
+                p.drawLine(base);
+                continue;
+            }
+            const int parts = std::clamp(static_cast<int>(std::ceil(base.length() / 4)), 1, 512); // courbée avec les lettres (PhotoCraft)
+            QPolygonF curve;
+            for (int i = 0; i <= parts; ++i) {
+                const QPointF at = base.pointAt(double(i) / parts);
+                const auto [x, y] = bent->map(at.x(), at.y());
+                curve << QPointF(x, y);
+            }
+            p.drawPolyline(curve);
         }
     }
     if (own && (drag_ == Drag::TextFrame || textMoveKeyHeld())) { // le cadre de transformation
@@ -1821,12 +1866,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     paintSpelling(p, layout);
     // Point d'insertion : trait sombre bordé de clair, visible sur toutes les couleurs
     if (caretOn_ && a == b) {
-        QLineF l = caretLine(*textLayout_, text_->caret);
-        if (bent) {
-            const auto [x1, y1] = bent->map(l.x1(), l.y1());
-            const auto [x2, y2] = bent->map(l.x2(), l.y2());
-            l = QLineF(x1, y1, x2, y2);
-        }
+        const QLineF l = drawnCaret();
         QPen halo(QColor(255, 255, 255), 3);
         halo.setCosmetic(true);
         p.setPen(halo);

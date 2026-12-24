@@ -2971,6 +2971,73 @@ static void testZip()
     CHECK(!zipMimetype(std::vector<uint8_t>(100, 0)));
 }
 
+// Le point de la boîte dessiné sous un point donné (PhotoCraft #9701, crates/geom/src/warp/tests.rs)
+static void testWarpUnmap()
+{
+    const Box box{10, 20, 110, 70};
+    const auto styled = [&](WarpStyle style, double bend, double h, double v, bool vertical = false) {
+        Warp w;
+        w.style = style;
+        w.bend = bend, w.hDistort = h, w.vDistort = v;
+        w.vertical = vertical;
+        w.bounds = box;
+        return w;
+    };
+    // La distance entre le point visé et celui que la déformation dessine depuis le point trouvé
+    const auto off = [](const Warp& w, std::pair<double, double> at) {
+        const auto back = w.unmap(at.first, at.second);
+        if (!back) return 1e9;
+        const Box& b = w.bounds;
+        if (back->first < b[0] - 1e-9 || back->first > b[2] + 1e-9 || back->second < b[1] - 1e-9 || back->second > b[3] + 1e-9) return 1e9;
+        const auto [x, y] = w.map(back->first, back->second);
+        return std::hypot(x - at.first, y - at.second);
+    };
+    // Aller et retour au même point
+    for (const auto& [style, bend] : {std::pair{WarpStyle::Arc, 100.0}, {WarpStyle::Arc, -60.0}, {WarpStyle::Flag, 50.0}, {WarpStyle::Bulge, 40.0}})
+        for (const auto& [x, y] : {std::pair{15.0, 25.0}, {60.0, 45.0}, {105.0, 30.0}, {95.0, 65.0}}) {
+            Warp w = styled(style, bend, 0, 0);
+            const auto drawn = w.map(x, y);
+            const auto back = w.unmap(drawn.first, drawn.second);
+            CHECK(back && std::abs(back->first - x) < 1e-3 && std::abs(back->second - y) < 1e-3);
+            w.moved = {30, -12}; // déplacée tout entière
+            const auto same = w.unmap(drawn.first + 30, drawn.second - 12);
+            CHECK(same && std::abs(same->first - x) < 1e-3 && std::abs(same->second - y) < 1e-3);
+        }
+    // Tous les styles, avec les distorsions : le point trouvé est dessiné au même endroit
+    double worst = 0;
+    for (int k = int(WarpStyle::Arc); k <= int(WarpStyle::Twist); ++k)
+        for (const auto& [bend, h, v] : {std::array{-50.0, 0.0, -60.0}, {30.0, 0.0, -60.0}, {100.0, 0.0, -60.0}, {100.0, 0.0, 0.0}, {30.0, 0.0, 0.0}, {40.0, 50.0, 20.0}})
+            for (const bool vertical : {false, true}) {
+                const Warp w = styled(WarpStyle(k), bend, h, v, vertical);
+                for (int i = 0; i <= 8; ++i)
+                    for (int j = 0; j <= 4; ++j) worst = std::max(worst, off(w, w.map(10 + 100 * i / 8.0, 20 + 50 * j / 4.0)));
+            }
+    CHECK(worst < 0.05);
+    // Hors du dessin : aucun autre point dessiné n'est nettement plus près
+    const Warp flag = styled(WarpStyle::Flag, 50, 0, 0);
+    // Une grille repliée sur elle-même : le milieu passe par-dessus le bord droit
+    Warp folded;
+    folded.bounds = box;
+    folded.mesh = BezierMesh::identity(box, 1, 1);
+    for (const size_t i : {1u, 5u, 9u, 13u}) folded.mesh->points[i][0] += 150;
+    for (const Warp& w : {flag, folded})
+        for (const auto& [x, y] : {std::pair{170.0, -20.0}, {-30.0, 90.0}, {60.0, -40.0}, {60.0, 120.0}, {140.0, 45.0}, {60.0, 45.0}}) {
+            double brute = 1e9;
+            for (int i = 0; i <= 100; ++i)
+                for (int j = 0; j <= 100; ++j) {
+                    const auto [qx, qy] = w.map(10 + i, 20 + j * 0.5);
+                    brute = std::min(brute, std::hypot(qx - x, qy - y));
+                }
+            CHECK(off(w, {x, y}) < brute + 0.5);
+        }
+    // Sans valeur finie, ou sans surface : rien
+    CHECK(!flag.unmap(std::nan(""), 0) && !flag.unmap(0, std::numeric_limits<double>::infinity()));
+    CHECK(flag.unmap(1e12, -1e12)); // très loin : un point de la boîte quand même
+    Warp flat = flag;
+    flat.bounds = {10, 20, 10, 70};
+    CHECK(!flat.unmap(10, 30));
+}
+
 // Déformation Cylindre, grille Personnalisée… et plusieurs ancres (PhotoCraft : crates/geom/src/warp/tests.rs,
 // craft-libs imaging/src/ui/warp/cylinder.rs, crates/io/tests/it/cylinder_warp.rs)
 static void testWarpCylinder()
@@ -41266,6 +41333,7 @@ static void testFrequencySeparation()
     X(testHdrMerge) \
     X(testWideAngle) \
     X(testZip) \
+    X(testWarpUnmap) \
     X(testWarpCylinder) \
     X(testGradientMaskLevels) \
     X(testSaveOptions) \
