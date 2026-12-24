@@ -18,6 +18,7 @@
 #include "core/vanishing.h"
 #include "core/zip.h"
 #include "core/lutfile.h"
+#include <thread>
 #include <lcms2.h>
 #include "core/xcf.h"
 #include "core/pdn.h"
@@ -6034,6 +6035,40 @@ static void testDabTiles()
 // Un grand tampon de toute sorte, réparti sur les cœurs, donne les pixels du même calcul fait à la suite : Pinceau, Crayon,
 // Gomme, source (clonage, historique, motif), modes, Bruit, Bords humides, Dynamique de la couleur, Impressionniste et outils de
 // retouche, en 8, 16 et 32 bits, sur un calque décalé
+// Une copie de secours s'écrit dans un autre fil pendant que l'on peint : elle garde l'image de son départ
+static void testSnapshotWhilePainting()
+{
+    using namespace img;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document doc(900, 600);
+        doc.addLayer("Fond");
+        doc.activeLayer()->pixels.fillRect({0, 0, 900, 600}, {200, 180, 40, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+        const auto paint = [&](int from) {
+            BrushSettings b;
+            b.size = 60;
+            BrushStroke stroke(*doc.activeLayer(), b, Rgba8{10, 40, 220, 255}, false, doc.bounds());
+            stroke.begin(40, static_cast<float>(from % 600), 1);
+            stroke.lineTo(860, static_cast<float>(from % 600), 1);
+            stroke.finish();
+        };
+        for (int round = 0; round < 4; ++round) {
+            paint(round * 47);
+            auto snapshot = std::make_unique<const Document>(doc);
+            const std::vector<uint8_t> wanted = encodeDocument(*snapshot);
+            std::vector<uint8_t> got;
+            std::thread copy([&got, d = std::move(snapshot)]() mutable {
+                const SerialScope one;
+                got = encodeDocument(*d);
+                d.reset(); // rendu pendant que l'on peint
+            });
+            for (int i = 0; i < 6; ++i) paint(round * 47 + i * 90);
+            copy.join();
+            CHECK(got == wanted);
+        }
+    }
+}
+
 static void testSharedDabs()
 {
     using namespace img;
@@ -38490,6 +38525,7 @@ static void testFrequencySeparation()
 
 #define CORE_TESTS(X) \
     X(testArtboardSelectionRules) \
+    X(testSnapshotWhilePainting) \
     X(testTranslate) \
     X(testMeasurementLog) \
     X(testMeasureFeatures) \

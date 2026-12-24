@@ -2,6 +2,7 @@
 
 #include "blendnative.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -255,6 +256,7 @@ NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx
     // Des valeurs que l'historique partage sont copiées avant d'être changées
     if (!tile_->native) tile_->native = std::make_shared<NativePixels>(c.format);
     else if (tile_->native.use_count() > 1) tile_->native = std::make_shared<NativePixels>(*tile_->native);
+    else std::atomic_thread_fence(std::memory_order_acquire); // un autre fil a pu les copier avant de les rendre
     native_ = const_cast<NativePixels*>(tile_->native.get());
 }
 
