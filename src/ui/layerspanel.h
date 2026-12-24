@@ -40,6 +40,7 @@ public:
     void refresh() { rebuild(); } // état venu d'ailleurs (fichier lié disparu)
     // Menu du bouton « Créer un calque de remplissage ou de réglage » (fourni par la fenêtre)
     void setAdjustmentMenu(class QMenu* menu);
+    QMenu* adjustmentMenu() const;
     // Menu du bouton « Ajouter un style de calque » (fx)
     void setStyleMenu(class QMenu* menu);
     // Calque › Renommer le calque… : le nom du calque actif passe en édition dans la liste

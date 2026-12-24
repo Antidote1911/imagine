@@ -12351,8 +12351,16 @@ void MainWindow::buildAdjustmentEditor(QWidget* host, int index)
 QMenu* MainWindow::adjustmentLayerMenu()
 {
     auto* menu = new QMenu(this);
+    menu->setToolTipsVisible(true); // une entrée grisée dit pourquoi (PhotoCraft #26481)
+    const auto grey = [](QAction* a, const QString& why) {
+        a->setEnabled(why.isEmpty());
+        a->setToolTip(why);
+    };
     QAction* solid = menu->addAction(tr("Couleur unie…"), this, [this] { newFillLayer(img::FillContent::Kind::Solid, false); });
-    connect(menu, &QMenu::aboutToShow, solid, [this, solid] { solid->setEnabled(!currentSession() || solidFillAllowed(currentSession())); });
+    connect(menu, &QMenu::aboutToShow, solid, [this, solid, grey] {
+        const Session* s = currentSession();
+        grey(solid, !s || solidFillAllowed(s) ? QString() : s->layerModeRefusal());
+    });
     menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
     menu->addAction(tr("Motif…"), this, [this] { newFillLayer(img::FillContent::Kind::Pattern, false); });
     // Mêmes groupes que le menu de Photoshop
@@ -12372,9 +12380,9 @@ QMenu* MainWindow::adjustmentLayerMenu()
         const img::Adjustment::Kind kind = k.kind;
         QAction* a = menu->addAction(tr(k.name) + QStringLiteral("…"), this, [this, kind] { newAdjustmentLayer(kind, false); });
         // Grisé dans les modes qui refusent ce calque (PhotoCraft #25580)
-        connect(menu, &QMenu::aboutToShow, a, [this, a, kind] {
+        connect(menu, &QMenu::aboutToShow, a, [this, a, kind, grey] {
             const Session* s = currentSession();
-            a->setEnabled(!s || adjustmentLayerRefusal(s->doc().color.format, kind).isEmpty());
+            grey(a, s ? adjustmentLayerRefusal(s->doc().color.format, kind) : QString());
         });
         ++i;
     }

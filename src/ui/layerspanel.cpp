@@ -2292,6 +2292,8 @@ void LayersPanel::setAdjustmentMenu(QMenu* menu)
     addAdjustment_->setMenu(menu);
 }
 
+QMenu* LayersPanel::adjustmentMenu() const { return addAdjustment_->menu(); }
+
 void LayersPanel::setStyleMenu(QMenu* menu)
 {
     fx_->setMenu(menu);
