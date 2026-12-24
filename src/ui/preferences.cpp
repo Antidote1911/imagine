@@ -1239,7 +1239,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     diskBox->addLayout(addRow);
     diskBox->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Dossier temporaire du système : %1").arg(QDir::toNativeSeparators(ScratchDisk::systemFolder()))));
     diskBox->addLayout(limitForm);
-    auto* diskNote = new QLabel(QCoreApplication::translate("Preferences", "Le premier disque coché sert. Il ne reçoit pour l'instant que d'anciens états d'historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres."));
+    auto* diskNote = new QLabel(QCoreApplication::translate("Preferences", "Le premier disque coché sert ; le suivant le remplace quand il est plein, inaccessible ou à sa taille maximale. Ils ne reçoivent pour l'instant que d'anciens états d'historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres."));
     diskNote->setWordWrap(true);
     diskNote->setEnabled(false);
     diskBox->addWidget(diskNote);

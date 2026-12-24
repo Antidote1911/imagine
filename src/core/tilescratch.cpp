@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <condition_variable>
 #include <cstring>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include <zlib.h>
@@ -451,58 +453,147 @@ std::optional<ScratchStore::Space> ScratchStore::volumeSpace(const std::filesyst
 
 uint64_t ScratchStore::reserve(const Space& s) { return std::max(kReserveMin, s.total / 20); }
 
-void ScratchStore::configure(const std::filesystem::path& folder, uint64_t limit)
+namespace {
+// Fermer un fichier peut attendre son dossier : jamais dans le fil qui le quitte (PhotoCraft, retire)
+void closeApart(std::shared_ptr<ScratchFile> file)
 {
-    if (folder != folder_) file_.reset(); // les tuiles qui y sont la gardent ouverte
-    folder_ = folder;
+    if (!file) return;
+    try {
+        std::thread([f = file]() mutable { f.reset(); }).detach();
+    } catch (const std::system_error&) { // aucun fil : il se ferme ici
+    }
+}
+
+constexpr int kMostQuestions = 16; // un dossier perdu garde son fil : pas plus de fils perdus que cela
+std::atomic<int> questions = 0;
+} // namespace
+
+struct ScratchStore::Answer {
+    std::mutex lock;
+    std::condition_variable wake;
+    bool done = false;
+    std::shared_ptr<ScratchFile> file; // s'il fallait l'ouvrir
+    std::string error;
+    std::optional<Space> space;
+};
+
+void ScratchStore::configure(const std::vector<std::filesystem::path>& folders, uint64_t limit)
+{
+    std::vector<Place> old = std::exchange(places_, {});
+    for (const auto& folder : folders) {
+        if (folder.empty() || std::ranges::find(places_, folder, &Place::folder) != places_.end()) continue;
+        Place& p = places_.emplace_back();
+        p.folder = folder;
+        // Le même dossier garde son fichier, et une question sans réponse n'est pas posée deux fois
+        if (const auto was = std::ranges::find(old, folder, &Place::folder); was != old.end()) {
+            p.file = std::move(was->file);
+            p.asked = std::move(was->asked);
+        }
+    }
     limit_ = limit;
-    paused_ = false;
-    refusal_ = Refusal::None;
-    error_.clear();
-    wait_ = std::chrono::seconds(1);
-    room_ = UINT64_MAX;
-    nextCheck_ = 0;
+    last_.reset();
+    for (Place& p : old) closeApart(std::move(p.file)); // les tuiles qui y sont le gardent ouvert
+}
+
+bool ScratchStore::paused() const
+{
+    return !places_.empty() && std::ranges::all_of(places_, &Place::paused);
+}
+
+uint64_t ScratchStore::used() const
+{
+    uint64_t sum = 0;
+    for (const Place& p : places_)
+        if (p.file) sum += p.file->used();
+    return sum;
 }
 
 std::chrono::milliseconds ScratchStore::retryIn() const
 {
-    if (!paused_) return std::chrono::milliseconds(0);
-    return std::max(std::chrono::milliseconds(0), std::chrono::ceil<std::chrono::milliseconds>(retry_ - std::chrono::steady_clock::now()));
+    if (!paused()) return std::chrono::milliseconds(0);
+    const auto first = std::ranges::min(places_, {}, &Place::retry).retry;
+    return std::max(std::chrono::milliseconds(0), std::chrono::ceil<std::chrono::milliseconds>(first - std::chrono::steady_clock::now()));
 }
 
-void ScratchStore::pause(Refusal why, std::string error)
+void ScratchStore::pause(Place& p, Refusal why, std::string error)
 {
-    paused_ = true;
-    refusal_ = why;
-    error_ = std::move(error);
-    retry_ = std::chrono::steady_clock::now() + wait_;
-    wait_ = std::min(wait_ * 2, kRetryMax);
-    nextCheck_ = 0; // la place libre se relit au prochain essai
+    p.paused = true;
+    p.refusal = why;
+    p.error = std::move(error);
+    p.retry = std::chrono::steady_clock::now() + p.wait;
+    p.wait = std::min(p.wait * 2, kRetryMax);
+    p.nextCheck = 0; // la place libre se relit au prochain essai
 }
 
-bool ScratchStore::ready()
+// Ouvre le fichier s'il le faut et mesure la place, sans attendre plus que patience
+bool ScratchStore::ask(Place& p)
 {
-    if (folder_.empty() || (paused_ && std::chrono::steady_clock::now() < retry_)) return false;
-    if (!file_) {
-        std::string error;
-        file_ = ScratchFile::create(folder_, error);
-        if (!file_) {
-            pause(Refusal::Folder, error);
+    const bool pending = p.asked != nullptr;
+    if (!pending) {
+        if (questions >= kMostQuestions) {
+            pause(p, Refusal::Silent);
             return false;
         }
-        nextCheck_ = 0;
+        p.asked = std::make_shared<Answer>();
+        ++questions;
+        try {
+            std::thread([to = p.asked, folder = p.folder, open = !p.file, measure = space] {
+                std::shared_ptr<ScratchFile> file;
+                std::string error;
+                std::optional<Space> room;
+                try {
+                    if (open) file = ScratchFile::create(folder, error);
+                    if (!open || file) room = measure(folder);
+                } catch (const std::exception& e) {
+                    file.reset();
+                    error = e.what();
+                }
+                {
+                    const std::lock_guard g(to->lock);
+                    to->file = std::move(file);
+                    to->error = std::move(error);
+                    to->space = room;
+                    to->done = true;
+                }
+                to->wake.notify_all();
+                --questions;
+            }).detach();
+        } catch (const std::system_error& e) {
+            --questions;
+            p.asked.reset();
+            pause(p, Refusal::Folder, e.what());
+            return false;
+        }
     }
-    const uint64_t used = file_->used();
-    if (used >= nextCheck_ || used >= room_) {
-        const auto s = space(folder_);
-        measured_ = s.has_value();
-        // Ce que le fichier occupe déjà et ne sert plus resservira sans rien prendre au disque
-        const uint64_t taken = std::max(used, file_->size());
-        room_ = !s ? UINT64_MAX : taken + (s->available > reserve(*s) ? s->available - reserve(*s) : 0);
-        nextCheck_ = used + kSpaceCheckEvery;
+    const std::shared_ptr<Answer> a = p.asked;
+    std::unique_lock g(a->lock);
+    const auto until = std::chrono::steady_clock::now() + patience;
+    while (!pending && !a->done && !leaving && std::chrono::steady_clock::now() < until) a->wake.wait_until(g, std::min(until, std::chrono::steady_clock::now() + std::chrono::milliseconds(50)));
+    if (!a->done) {
+        if (!p.paused || std::chrono::steady_clock::now() >= p.retry) pause(p, Refusal::Silent);
+        return false;
     }
-    if (used >= room_ || (limit_ && used >= limit_)) {
-        pause(used >= room_ ? Refusal::Full : Refusal::Limit, {});
+    p.asked.reset();
+    if (!p.file) p.file = std::move(a->file);
+    if (!p.file) {
+        pause(p, Refusal::Folder, a->error);
+        return false;
+    }
+    measured_ = a->space.has_value();
+    // Ce que le fichier occupe déjà et ne sert plus resservira sans rien prendre au disque
+    const uint64_t used = p.file->used(), taken = std::max(used, p.file->size());
+    p.room = !a->space ? UINT64_MAX : taken + (a->space->available > reserve(*a->space) ? a->space->available - reserve(*a->space) : 0);
+    p.nextCheck = used + kSpaceCheckEvery;
+    return true;
+}
+
+bool ScratchStore::ready(Place& p)
+{
+    if (!p.asked && p.paused && std::chrono::steady_clock::now() < p.retry) return false;
+    if ((p.asked || !p.file || p.file->used() >= p.nextCheck || p.file->used() >= p.room) && !ask(p)) return false;
+    const uint64_t used = p.file->used();
+    if (used >= p.room || (limit_ && used >= limit_)) {
+        pause(p, used >= p.room ? Refusal::Full : Refusal::Limit);
         return false;
     }
     return true;
@@ -519,47 +610,52 @@ void ScratchStore::pack(SpilledTile& out, SpilledTile::Part k, const std::vector
     out.stored[k] = static_cast<uint32_t>(blob_.size() - from);
 }
 
-std::shared_ptr<const SpilledTile> ScratchStore::store(std::shared_ptr<SpilledTile> out)
+std::shared_ptr<const SpilledTile> ScratchStore::store(const std::function<void(SpilledTile&)>& fill)
 {
-    std::string error;
-    const auto extent = file_->write(blob_, error);
-    if (!extent) {
-        pause(Refusal::Write, error);
-        return nullptr;
+    std::shared_ptr<SpilledTile> out;
+    for (Place& p : places_) {
+        if (!ready(p)) continue;
+        if (!out) {
+            out = std::make_shared<SpilledTile>();
+            blob_.clear();
+            fill(*out);
+        }
+        std::string error;
+        const auto extent = p.file->write(blob_, error);
+        if (!extent) {
+            pause(p, Refusal::Write, error);
+            continue;
+        }
+        out->file = last_ = p.file;
+        out->extent = *extent;
+        p.paused = false;
+        p.refusal = Refusal::None;
+        p.error.clear();
+        p.wait = std::chrono::seconds(1);
+        return out;
     }
-    out->file = file_;
-    out->extent = *extent;
-    paused_ = false;
-    refusal_ = Refusal::None;
-    error_.clear();
-    wait_ = std::chrono::seconds(1);
-    return out;
+    return nullptr;
 }
 
 std::shared_ptr<const SpilledTile> ScratchStore::put(const Tile& t)
 {
-    if (!ready()) return nullptr;
-    auto out = std::make_shared<SpilledTile>();
-    blob_.clear();
-    if (!t.px.empty()) pack(*out, SpilledTile::Px, t.px);
-    if (t.native) pack(*out, SpilledTile::Native, t.native->px), out->format = t.native->format;
-    if (t.nativeProxy) pack(*out, SpilledTile::Proxy, *t.nativeProxy);
-    if (t.gray) pack(*out, SpilledTile::Gray, t.gray->v), out->grayBytes = t.gray->bytes;
-    return store(std::move(out));
+    return store([&](SpilledTile& out) {
+        if (!t.px.empty()) pack(out, SpilledTile::Px, t.px);
+        if (t.native) pack(out, SpilledTile::Native, t.native->px), out.format = t.native->format;
+        if (t.nativeProxy) pack(out, SpilledTile::Proxy, *t.nativeProxy);
+        if (t.gray) pack(out, SpilledTile::Gray, t.gray->v), out.grayBytes = t.gray->bytes;
+    });
 }
 
 std::shared_ptr<const SpilledTile> ScratchStore::put(const MaskTile& t)
 {
-    if (!ready()) return nullptr;
-    auto out = std::make_shared<SpilledTile>();
-    blob_.clear();
-    pack(*out, SpilledTile::Px, t.v);
-    return store(std::move(out));
+    return store([&](SpilledTile& out) { pack(out, SpilledTile::Px, t.v); });
 }
 
 void ScratchStore::trim()
 {
-    if (file_) file_->trim();
+    for (const Place& p : places_)
+        if (p.file && !p.asked) p.file->trim();
 }
 
 } // namespace img

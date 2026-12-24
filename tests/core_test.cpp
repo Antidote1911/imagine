@@ -21,6 +21,7 @@
 #include "core/vanishing.h"
 #include "core/zip.h"
 #include "core/lutfile.h"
+#include <future>
 #include <thread>
 #include <lcms2.h>
 #include "core/xcf.h"
@@ -75,6 +76,8 @@
 #include <filesystem>
 #include <fstream>
 #ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 #include "core/lutexport.h"
@@ -29694,7 +29697,7 @@ static void testScratchFile()
         ScratchStore store;
         uint64_t available = gib - 1;
         store.space = [&](const std::filesystem::path&) { return ScratchStore::Space{available, 4 * gib}; };
-        store.configure(dir, 0);
+        store.configure({dir}, 0);
         CHECK(!store.put(t) && store.paused() && store.refusal() == ScratchStore::Refusal::Full);
         const auto wait = store.retryIn();
         CHECK(wait > std::chrono::milliseconds(500) && wait <= std::chrono::seconds(1));
@@ -29703,20 +29706,107 @@ static void testScratchFile()
         std::this_thread::sleep_for(wait + std::chrono::milliseconds(5));
         CHECK(store.put(t) && !store.paused() && store.error().empty());
         available = 0;
-        store.configure(dir, 0); // régler de nouveau essaie aussitôt
+        store.configure({dir}, 0); // régler de nouveau essaie aussitôt
         std::vector<std::shared_ptr<const SpilledTile>> held; // la place que le fichier a déjà sert encore, rien de plus
         while (auto p = store.put(t)) held.push_back(std::move(p));
         CHECK(held.size() == 1 && store.paused());
         held.clear();
         store.space = [](const std::filesystem::path&) { return std::nullopt; };
-        store.configure(dir, 0); // un disque qui ne dit pas sa place : pas de réserve
+        store.configure({dir}, 0); // un disque qui ne dit pas sa place : pas de réserve
         CHECK(store.put(t) && !store.measured());
-        store.configure(dir, 500000);
+        store.configure({dir}, 500000);
         while (auto p = store.put(t)) held.push_back(std::move(p));
         CHECK(held.size() == 2 && store.refusal() == ScratchStore::Refusal::Limit);
         std::ofstream(dir / "fichier") << "x";
-        store.configure(dir / "fichier" / "dedans", 0);
+        store.configure({dir / "fichier" / "dedans"}, 0);
         CHECK(!store.put(t) && store.refusal() == ScratchStore::Refusal::Folder && !store.error().empty());
+    }
+    // Plusieurs dossiers : le suivant sert quand le premier refuse, et le premier dès qu'il le peut de nouveau
+    {
+        using Refusal = ScratchStore::Refusal;
+        const auto one = dir / "un", two = dir / "deux";
+        const auto same = [&t](const std::shared_ptr<const SpilledTile>& p) {
+            Tile back;
+            back.px.clear();
+            back.away = p;
+            return p && fetchPixels(back) && back.px == t.px;
+        };
+        ScratchStore store;
+        std::atomic<uint64_t> available = 0;
+        store.space = [&](const std::filesystem::path& p) { return ScratchStore::Space{p == one ? available.load() : 4 * gib, 4 * gib}; };
+        // Impossible, puis presque plein : le troisième sert, sans rien signaler
+        store.configure({dir / "fichier" / "dedans", one, two, one}, 0);
+        const auto a = store.put(t);
+        const auto second = store.file();
+        CHECK(same(a) && a->file == second && !store.paused() && store.refusal() == Refusal::None && store.error().empty());
+        available = 4 * gib;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+        const auto b = store.put(t);
+        CHECK(same(b) && b->file != second && same(a) && store.used() == a->extent.taken + b->extent.taken);
+        // La taille maximale vaut pour chaque fichier ; tous pleins, le refus est celui du premier
+        store.configure({one, two}, 500000);
+        std::vector<std::shared_ptr<const SpilledTile>> held;
+        while (auto p = store.put(t)) held.push_back(std::move(p));
+        CHECK(held.size() == 2 && held[0]->file == b->file && held[1]->file == second);
+        CHECK(store.paused() && store.refusal() == Refusal::Limit && store.folder() == one && store.retryIn() > std::chrono::milliseconds(500));
+        // Un dossier retiré de la liste : ses tuiles se relisent encore
+        store.configure({two}, 0);
+        CHECK(same(store.put(t)) && same(b) && same(held[0]) && store.file() == second);
+#ifndef _WIN32
+        // Le disque refuse d'écrire
+        rlimit was{};
+        getrlimit(RLIMIT_FSIZE, &was);
+        const auto signal = std::signal(SIGXFSZ, SIG_IGN);
+        rlimit small = was;
+        small.rlim_cur = 100000;
+        setrlimit(RLIMIT_FSIZE, &small);
+        CHECK(!store.put(t) && store.refusal() == Refusal::Write && !store.error().empty());
+        setrlimit(RLIMIT_FSIZE, &was);
+        std::signal(SIGXFSZ, signal);
+#endif
+    }
+    // Un dossier qui ne répond plus : le suivant sert après une attente bornée, une seule ; sa réponse compte quand elle vient
+    {
+        const auto lost = dir / "perdu", present = dir / "ici";
+        const auto gate = std::make_shared<std::promise<void>>();
+        const std::shared_future<void> open = gate->get_future().share();
+        const auto asked = std::make_shared<std::atomic<int>>(0);
+        ScratchStore store;
+        store.patience = std::chrono::milliseconds(150);
+        store.space = [=](const std::filesystem::path& p) {
+            if (p == lost) ++*asked, open.wait();
+            return ScratchStore::Space{4 * gib, 4 * gib};
+        };
+        const auto spent = [&](const std::function<void()>& work) {
+            const auto from = std::chrono::steady_clock::now();
+            work();
+            return std::chrono::steady_clock::now() - from;
+        };
+        store.configure({lost, present}, 0);
+        std::shared_ptr<const SpilledTile> p;
+        const auto first = spent([&] { p = store.put(t); });
+        CHECK(p && first >= std::chrono::milliseconds(150) && first < std::chrono::milliseconds(1500));
+        const auto other = store.file();
+        CHECK(spent([&] { for (int i = 0; i < 5; ++i) CHECK(store.put(t) && store.file() == other); }) < std::chrono::milliseconds(700)); // pas cinq attentes
+        store.configure({lost}, 0); // seul : il refuse, sans nouvelle question
+        CHECK(!store.put(t) && store.refusal() == ScratchStore::Refusal::Silent && *asked == 1);
+        gate->set_value();
+        std::shared_ptr<const SpilledTile> late;
+        for (int i = 0; i < 400 && !(late = store.put(t)); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(late && late->file != other && !store.paused() && *asked == 1);
+    }
+    // Le programme se ferme pendant une ouverture sans réponse : il ne l'attend pas
+    {
+        const auto gate = std::make_shared<std::promise<void>>();
+        ScratchStore store;
+        store.patience = std::chrono::seconds(30);
+        store.space = [open = gate->get_future().share()](const std::filesystem::path&) { return open.wait(), std::nullopt; };
+        store.configure({dir / "autre"}, 0);
+        std::thread quit([&] { std::this_thread::sleep_for(std::chrono::milliseconds(100)), store.leaving = true; });
+        const auto from = std::chrono::steady_clock::now();
+        CHECK(!store.put(t) && std::chrono::steady_clock::now() - from < std::chrono::seconds(10));
+        quit.join();
+        gate->set_value();
     }
     std::filesystem::remove_all(dir);
 
@@ -29743,7 +29833,7 @@ static void testHistoryScratch()
     };
     ScratchStore store;
     store.space = [](const std::filesystem::path&) { return std::nullopt; };
-    store.configure(dir, 0);
+    store.configure({dir}, 0);
     using namespace std::chrono_literals;
     // Tout ce qui est froid part ; meanwhile : ce que l'utilisateur fait pendant l'écriture. Rend les octets partis
     size_t written = 0;

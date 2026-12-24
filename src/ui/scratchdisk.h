@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -30,7 +31,7 @@ class ScratchDisk : public QObject {
     Q_OBJECT
 public:
     explicit ScratchDisk(MainWindow* window);
-    ~ScratchDisk() override; // attend la fin de l'écriture en cours, à une tuile près
+    ~ScratchDisk() override; // attend la fin de l'écriture en cours, à une tuile près, mais pas un dossier qui ne répond pas à l'ouverture
 
     void configure(const Preferences& prefs);
     void watch(Session* s);
@@ -39,15 +40,15 @@ public:
 
     // Le dossier temporaire du système ; s'il est gardé en mémoire (tmpfs), /var/tmp ou le dossier de cache de l'utilisateur
     static QString systemFolder();
-    static QString folderOf(const Preferences& prefs); // le premier disque coché ; vide : aucun
+    static QStringList foldersOf(const Preferences& prefs); // les disques cochés, dans l'ordre où ils servent
 
     struct Stats {
         size_t moved = 0;       // octets sortis de la mémoire
         size_t written = 0;     // tuiles écrites
         int refusals = 0;       // messages montrés
         qint64 longest = 0;     // la plus longue tranche dans l'interface (µs)
-        uint64_t used = 0;      // octets occupés dans le fichier
-        intptr_t handle = -1;   // du fichier, pour les essais
+        uint64_t used = 0;      // octets occupés dans les fichiers
+        intptr_t handle = -1;   // du dernier fichier qui a servi, pour les essais
     };
     const Stats& stats() const { return stats_; }
     // Pour les essais : ce que le programme tient, et ce que le disque a de libre
@@ -64,7 +65,7 @@ private:
         uint64_t used = 0;
         intptr_t handle = -1;
         img::ScratchStore::Refusal refusal = img::ScratchStore::Refusal::None;
-        QString error;
+        QString error, folder;
         qint64 retry = 0;
     };
     void check(Session* s); // son historique a changé
@@ -74,7 +75,7 @@ private:
 
     MainWindow* w_;
     img::ScratchStore store_; // dans le fil de pool_ seulement
-    QString folder_;
+    QStringList folders_;
     int percent_ = 70;
     uint64_t limit_ = 0, ceiling_ = 0;
     QSet<Session*> searched_; // plus rien à y prendre pour l'instant

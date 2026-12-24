@@ -108,8 +108,8 @@ struct Preferences {
         default: return QStringLiteral("png");
         }
     }
-    // Disques de travail (PhotoCraft scratchDisks ; ScratchDisk) : le premier coché sert. kSystemTemp nomme le dossier temporaire
-    // du système ; limite du fichier d'échange en Mo, 0 sans limite
+    // Disques de travail (PhotoCraft scratchDisks ; ScratchDisk) : le premier coché sert, puis le suivant s'il refuse. kSystemTemp nomme le dossier temporaire
+    // du système ; limite du fichier d'échange de chaque disque en Mo, 0 sans limite
     static inline const QString kSystemTemp = QStringLiteral("(system temp)");
     struct ScratchFolder {
         QString path;

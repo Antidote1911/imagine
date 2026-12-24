@@ -56,11 +56,13 @@ QString ScratchDisk::systemFolder()
     return folder;
 }
 
-QString ScratchDisk::folderOf(const Preferences& prefs)
+QStringList ScratchDisk::foldersOf(const Preferences& prefs)
 {
+    QStringList out;
     for (const Preferences::ScratchFolder& f : prefs.scratchFolders)
-        if (f.on && !f.path.trimmed().isEmpty()) return f.path == Preferences::kSystemTemp ? systemFolder() : f.path.trimmed();
-    return {};
+        if (f.on && !f.path.trimmed().isEmpty()) out << (f.path == Preferences::kSystemTemp ? systemFolder() : f.path.trimmed());
+    out.removeDuplicates();
+    return out;
 }
 
 ScratchDisk::ScratchDisk(MainWindow* window) : QObject(window), w_(window)
@@ -82,19 +84,22 @@ bool ScratchDisk::working() const
 ScratchDisk::~ScratchDisk()
 {
     stop_ = true;
+    store_.leaving = true;
     pool_.waitForDone();
 }
 
 void ScratchDisk::configure(const Preferences& prefs)
 {
-    const QString folder = folderOf(prefs);
+    const QStringList folders = foldersOf(prefs);
     const uint64_t limit = static_cast<uint64_t>(prefs.scratchLimitMb) << 20;
-    if (folder != folder_ || limit != limit_) {
-        folder_ = folder;
+    if (folders != folders_ || limit != limit_) {
+        folders_ = folders;
         limit_ = limit;
         retry_ = QDeadlineTimer(0);
         told_ = false; // un autre réglage : un refus se dit de nouveau
-        pool_.start([this, path = std::filesystem::path(folder.toStdU16String()), limit] { store_.configure(path, limit); });
+        std::vector<std::filesystem::path> paths;
+        for (const QString& f : folders) paths.emplace_back(f.toStdU16String());
+        pool_.start([this, paths = std::move(paths), limit] { store_.configure(paths, limit); });
         searched_.clear();
         timer_.start(kSettleMs);
     }
@@ -136,7 +141,7 @@ void ScratchDisk::check(Session* s)
 
 void ScratchDisk::run()
 {
-    if (busy_ || folder_.isEmpty()) return;
+    if (busy_ || folders_.isEmpty()) return;
     const std::vector<Session*> open = sessions();
     // Un geste se finit d'abord. Un bouton que le système croit tenu n'arrête pas longtemps
     const bool stroke = std::ranges::any_of(open, [this](const Session* s) { return std::ranges::any_of(w_->viewsOf(s), [](const CanvasWidget* c) { return c->isStroking(); }); });
@@ -194,16 +199,15 @@ void ScratchDisk::run()
             if (!job->places[i]) {
                 job->refusal = store_.refusal();
                 job->error = QString::fromLocal8Bit(store_.error());
+                job->folder = QString::fromStdU16String(store_.folder().u16string());
                 job->retry = std::max<qint64>(store_.retryIn().count(), 100);
                 break;
             }
             ++job->written;
         }
         store_.trim();
-        if (store_.file()) {
-            job->used = store_.file()->used();
-            job->handle = store_.file()->handle();
-        }
+        job->used = store_.used();
+        if (store_.file()) job->handle = store_.file()->handle();
         QMetaObject::invokeMethod(this, [this, job] { finished(job); }, Qt::QueuedConnection);
     });
 }
@@ -223,7 +227,7 @@ void ScratchDisk::finished(const std::shared_ptr<Job>& job)
     using Refusal = img::ScratchStore::Refusal;
     if (job->refusal != Refusal::None && !std::exchange(told_, true)) {
         ++stats_.refusals;
-        const QString where = QDir::toNativeSeparators(folder_), why = job->error.isEmpty() ? tr("erreur inconnue") : job->error;
+        const QString where = QDir::toNativeSeparators(job->folder), why = job->refusal == Refusal::Silent ? tr("il ne répond pas") : job->error.isEmpty() ? tr("erreur inconnue") : job->error;
         const QString text = job->refusal == Refusal::Full    ? tr("Le disque de travail (%1) n'a presque plus de place : les anciens états d'historique restent en mémoire.").arg(where)
                              : job->refusal == Refusal::Limit ? tr("Le fichier d'échange a atteint sa taille maximale : les autres états d'historique restent en mémoire.")
                                                               : tr("Le disque de travail (%1) n'est pas utilisable : %2. Les anciens états d'historique restent en mémoire.").arg(where, why);

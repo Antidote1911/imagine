@@ -20149,8 +20149,8 @@ Do you want to continue?</translation>
         <translation>System temp folder: %1</translation>
     </message>
     <message>
-        <source>Le premier disque coché sert. Il ne reçoit pour l&apos;instant que d&apos;anciens états d&apos;historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres.</source>
-        <translation>The first enabled disk is used. For now it only receives older history states: the layers of open documents stay in memory. 5% of the disk, and at least 1 GB, always stay free.</translation>
+        <source>Le premier disque coché sert ; le suivant le remplace quand il est plein, inaccessible ou à sa taille maximale. Ils ne reçoivent pour l&apos;instant que d&apos;anciens états d&apos;historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres.</source>
+        <translation>The first enabled disk is used; the next one takes over when it is full, unavailable or at its size limit. For now they only receive older history states: the layers of open documents stay in memory. 5% of the disk, and at least 1 GB, always stay free.</translation>
     </message>
 </context>
 <context>
@@ -37268,6 +37268,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le disque de travail (%1) n&apos;est pas utilisable : %2. Les anciens états d&apos;historique restent en mémoire.</source>
         <translation>The scratch disk (%1) can&apos;t be used: %2. Older history states stay in memory.</translation>
+    </message>
+    <message>
+        <source>il ne répond pas</source>
+        <translation>it is not responding</translation>
     </message>
 </context>
 </TS>

@@ -1,7 +1,7 @@
 // Fichier d'échange : les tuiles que seuls d'anciens états d'historique tiennent y attendent quand la mémoire manque (règles de
 // PhotoCraft : crates/raster/src/spill.rs, scratch_file.rs et docs/scratch-disks.md).
 //
-// Un fichier par dossier, illisible aux autres et effacé du dossier dès sa création : rien ne reste, même après un plantage. Chaque
+// Un fichier par dossier qui sert, illisible aux autres et effacé du dossier dès sa création : rien ne reste, même après un plantage. Chaque
 // tuile y prend une place de 4 Kio ou plus, compressée (blocs LZ4) et contrôlée par un CRC-32 à la relecture.
 // Seul History (coldTiles, putAway) décide quelles tuiles partent, dans le fil de l'interface ; l'écriture se fait dans un autre fil.
 #pragma once
@@ -99,47 +99,64 @@ void takePixels(MaskTile& t, std::shared_ptr<const SpilledTile> away, LoosePixel
 bool fetchPixels(Tile& t);
 bool fetchPixels(MaskTile& t);
 
-// Un dossier, ses limites et ses refus. Dans un seul fil à la fois
+// Les dossiers, dans l'ordre où ils servent, leurs limites et leurs refus. Dans un seul fil à la fois. PhotoCraft ne prend que le
+// premier disque coché ; ici un dossier qui refuse laisse la place au suivant, et sert de nouveau dès qu'il le peut
 class ScratchStore {
 public:
     struct Space {
         uint64_t available = 0, total = 0;
     };
-    // nullopt : le système ne le dit pas, la réserve ne compte alors pas
+    // nullopt : le système ne le dit pas, la réserve ne compte alors pas. Appelé dans un fil à part
     std::function<std::optional<Space>(const std::filesystem::path&)> space = volumeSpace;
     static std::optional<Space> volumeSpace(const std::filesystem::path& folder);
     // max(1 Gio, 5 % du disque) reste toujours libre
     static uint64_t reserve(const Space& s);
+    // Attente d'un dossier qu'on ouvre ou qu'on mesure (PhotoCraft, QUERY_WAIT). Ensuite il ne répond pas : le suivant sert, et sa
+    // réponse compte quand elle vient
+    std::chrono::milliseconds patience{2000};
+    std::atomic<bool> leaving = false; // le programme se ferme : ne plus attendre personne (de n'importe quel fil)
 
-    // limit : taille du fichier en octets, 0 sans limite. Un autre dossier prend un nouveau fichier ; les tuiles de l'ancien y restent
-    void configure(const std::filesystem::path& folder, uint64_t limit);
-    // nullptr : refusé (error dit pourquoi), la tuile reste en mémoire. Le nouvel essai attend alors 1 s, puis le double, 60 s au plus
+    // limit : taille du fichier de chaque dossier en octets, 0 sans limite. Un nouveau dossier prend un nouveau fichier ; les tuiles
+    // des autres y restent
+    void configure(const std::vector<std::filesystem::path>& folders, uint64_t limit);
+    // nullptr : tous refusent, la tuile reste en mémoire. Un dossier qui a refusé attend 1 s, puis le double, 60 s au plus
     std::shared_ptr<const SpilledTile> put(const Tile& t);
     std::shared_ptr<const SpilledTile> put(const MaskTile& t);
     void trim();
-    bool paused() const { return paused_; }
+    bool paused() const;                      // aucun dossier ne sert
     std::chrono::milliseconds retryIn() const; // 0 : tout de suite
-    enum class Refusal { None, Folder, Full, Limit, Write };
-    Refusal refusal() const { return refusal_; }
-    const std::string& error() const { return error_; } // du système, peut être vide
-    const std::shared_ptr<ScratchFile>& file() const { return file_; }
+    enum class Refusal { None, Folder, Silent, Full, Limit, Write };
+    // Du premier dossier, quand aucun ne sert
+    Refusal refusal() const { return paused() ? places_.front().refusal : Refusal::None; }
+    std::string error() const { return paused() ? places_.front().error : std::string(); } // du système, peut être vide
+    std::filesystem::path folder() const { return places_.empty() ? std::filesystem::path() : places_.front().folder; }
+    const std::shared_ptr<ScratchFile>& file() const { return last_; } // le dernier qui a servi
+    uint64_t used() const;                                             // dans les fichiers de tous les dossiers
     bool measured() const { return measured_; }
 
 private:
-    bool ready();
+    struct Answer;
+    struct Place {
+        std::filesystem::path folder;
+        std::shared_ptr<ScratchFile> file;
+        uint64_t room = UINT64_MAX, nextCheck = 0;
+        bool paused = false;
+        Refusal refusal = Refusal::None;
+        std::string error;
+        std::chrono::seconds wait{1};
+        std::chrono::steady_clock::time_point retry{};
+        std::shared_ptr<Answer> asked; // question sans réponse
+    };
+    bool ask(Place& p);
+    bool ready(Place& p);
+    static void pause(Place& p, Refusal why, std::string error = {});
     void pack(SpilledTile& out, SpilledTile::Part k, const std::vector<uint8_t>& v); // à la suite de blob_
-    std::shared_ptr<const SpilledTile> store(std::shared_ptr<SpilledTile> out);      // écrit blob_
-    void pause(Refusal why, std::string error);
+    std::shared_ptr<const SpilledTile> store(const std::function<void(SpilledTile&)>& fill);
 
-    std::filesystem::path folder_;
+    std::vector<Place> places_;
     uint64_t limit_ = 0;
-    std::shared_ptr<ScratchFile> file_;
-    uint64_t room_ = UINT64_MAX, nextCheck_ = 0;
-    bool paused_ = false, measured_ = true;
-    Refusal refusal_ = Refusal::None;
-    std::string error_;
-    std::chrono::seconds wait_{1};
-    std::chrono::steady_clock::time_point retry_{};
+    std::shared_ptr<ScratchFile> last_;
+    bool measured_ = true;
     std::vector<uint8_t> blob_, packed_;
 };
 

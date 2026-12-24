@@ -72188,8 +72188,10 @@ private slots:
         const auto forget = qScopeGuard([] {
             for (const char* k : {"prefs/scratchDisks", "prefs/scratchLimitMb"}) QSettings().remove(QLatin1String(k));
         });
-        const auto refusal = [&](const QString& place, int limitMb, bool full) {
-            QSettings().setValue(QStringLiteral("prefs/scratchDisks"), QStringList{QStringLiteral("1|") + place});
+        const auto refusal = [&](const QStringList& places, int limitMb, bool full) {
+            QStringList disks;
+            for (const QString& p : places) disks << QStringLiteral("1|") + p;
+            QSettings().setValue(QStringLiteral("prefs/scratchDisks"), disks);
             QSettings().setValue(QStringLiteral("prefs/scratchLimitMb"), limitMb);
             MainWindow w;
             CanvasWidget* canvas = w.newDocument(700, 500, true);
@@ -72228,12 +72230,48 @@ private slots:
                 QVERIFY(img::encodeDocument(s->doc()) == states[size_t(i)]);
             }
         };
-        refusal(dir.filePath(QStringLiteral("a")), 0, true);
-        refusal(dir.filePath(QStringLiteral("b")), 1, false);
+        refusal({dir.filePath(QStringLiteral("a"))}, 0, true);
+        refusal({dir.filePath(QStringLiteral("b"))}, 1, false);
         QFile f(dir.filePath(QStringLiteral("fichier")));
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.close();
-        refusal(f.fileName() + QStringLiteral("/dedans"), 0, false);
+        const QString never = f.fileName() + QStringLiteral("/dedans");
+        refusal({never}, 0, false);
+        refusal({never, dir.filePath(QStringLiteral("c"))}, 1, false); // le second se remplit à son tour : un seul message
+        // Le premier disque est impossible : le second sert, sans message. Sélections et objets dynamiques partent aussi
+        QSettings().setValue(QStringLiteral("prefs/scratchLimitMb"), 0);
+        QSettings().setValue(QStringLiteral("prefs/scratchDisks"), QStringList{QStringLiteral("1|") + never, QStringLiteral("1|") + dir.filePath(QStringLiteral("d"))});
+        MainWindow w;
+        Session* s = w.newDocument(700, 500, true)->session();
+        std::vector<std::vector<uint8_t>> states{img::encodeDocument(s->doc())};
+        const auto step = [&](const QString& label) {
+            s->commit(label);
+            states.push_back(img::encodeDocument(s->doc()));
+        };
+        uint32_t seed = 5;
+        for (int tx = 0; tx < 2; ++tx)
+            for (uint8_t& v : s->doc().layer(0).pixels.writable(tx, 0).px) v = uint8_t((seed = seed * 1664525u + 1013904223u) >> 24) | 128;
+        step(QStringLiteral("Trait"));
+        QVERIFY(img::convertToSmartObject(s->doc()));
+        step(QStringLiteral("Convertir"));
+        s->doc().layer(0).smart.reset();
+        s->doc().layer(0).pixels.clear();
+        step(QStringLiteral("Vider"));
+        w.startScratch();
+        ScratchDisk& disk = *w.scratch();
+        disk.measure = [] { return img::MemorySample{1u << 30, 1u << 29, 1u << 30}; };
+        disk.setCeiling(1u << 20);
+        const auto contentsAway = [&] {
+            int n = 0;
+            for (const auto& [k, t] : s->history().layersAt(2)->front().smart->contents->layer(0).pixels.tiles()) n += t->away != nullptr;
+            return n;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(contentsAway() >= 2, 10000);
+        QVERIFY(disk.stats().refusals == 0 && QFileInfo::exists(dir.filePath(QStringLiteral("d"))));
+        for (int i = 3; i-- > 0;) {
+            s->undo();
+            QVERIFY(img::encodeDocument(s->doc()) == states[size_t(i)]);
+        }
     }
 #endif
 
@@ -72254,7 +72292,7 @@ private slots:
             w.command(QLatin1String(page))->trigger();
         };
         QVERIFY(!ScratchDisk::systemFolder().isEmpty());
-        QCOMPARE(ScratchDisk::folderOf(Preferences::load()), ScratchDisk::systemFolder());
+        QCOMPARE(ScratchDisk::foldersOf(Preferences::load()), QStringList{ScratchDisk::systemFolder()});
         with("edit.preferences.scratchDisks", [](QDialog* dlg) {
             auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
             QVERIFY(disks && disks->isVisible());
@@ -72271,6 +72309,7 @@ private slots:
         Preferences p = Preferences::load();
         QVERIFY(p.memoryPercent == 40 && p.scratchLimitMb == 4096 && p.scratchFolders == Preferences().scratchFolders);
         p.scratchFolders.append({QStringLiteral("/data/échange"), true});
+        QCOMPARE(ScratchDisk::foldersOf(p), (QStringList{ScratchDisk::systemFolder(), QStringLiteral("/data/échange")}));
         p.save();
         MainWindow again;
         QTimer::singleShot(0, &again, [&] {
@@ -72287,7 +72326,7 @@ private slots:
         again.command(QStringLiteral("edit.preferences.scratchDisks"))->trigger();
         const Preferences q = Preferences::load();
         QVERIFY(q.scratchFolders == (QList<Preferences::ScratchFolder>{{QStringLiteral("/data/échange"), true}, {Preferences::kSystemTemp, false}}));
-        QCOMPARE(ScratchDisk::folderOf(q), QStringLiteral("/data/échange"));
+        QCOMPARE(ScratchDisk::foldersOf(q), QStringList{QStringLiteral("/data/échange")});
     }
 
     // Copies de secours (src/ui/recovery.h) : le dossier, ses verrous, ce qui se relit et ce qui reste
