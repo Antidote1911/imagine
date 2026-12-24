@@ -41,5 +41,8 @@ bool isPdf(const uint8_t* data, size_t size);
 double pdfEffectiveDpi(double requested, const std::vector<std::pair<double, double>>& sizes);
 // progress : avancement de 0 à 1 ; faux arrête la lecture
 PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress = {});
+// Un EPS, ou un .ai enregistré sans PDF (crates/io/src/eps_import.rs) : son programme devient une page de la taille de sa
+// boîte englobante (core/postscript.h), lue comme un PDF. Le choix des pages d'un PDF ne le concerne pas
+PdfImportResult importEps(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress = {});
 
 } // namespace img

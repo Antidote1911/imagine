@@ -26,6 +26,7 @@
 #include "core/psd/psd.h"
 #include "core/psd/psddata.h"
 #include "core/pdfimport.h"
+#include "core/postscript.h"
 #include "core/pdn.h"
 #include "core/xcf.h"
 #include "pdfsave.h"
@@ -3708,8 +3709,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QStringList filters{tr("Imagine (*)")};
                  QStringList formats{QLatin1String(kNativeSuffix)};
                  if (img::pdfImportAvailable()) {
-                     filters << QStringLiteral("PDF (*)");
-                     formats << QStringLiteral("pdf");
+                     filters << QStringLiteral("PDF (*)") << QStringLiteral("EPS (*)") << QStringLiteral("Adobe Illustrator (*)");
+                     formats << QStringLiteral("pdf") << QStringLiteral("eps") << QStringLiteral("ai");
                  }
                  filters << QStringLiteral("Photoshop (*)") << tr("Format de document volumineux (*)");
                  formats << QStringLiteral("psd") << QStringLiteral("psb");
@@ -3718,7 +3719,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  filters << QStringLiteral("Affinity (*)");
                  formats << QStringLiteral("af");
                  for (const QString& f : imageio::readableSuffixes()) {
-                     if (f == QLatin1String("pdf") || psdfiles::isSuffix(f)) continue;
+                     if (f == QLatin1String("pdf") || f == QLatin1String("eps") || psdfiles::isSuffix(f)) continue;
                      filters << QStringLiteral("%1 (*)").arg(f.toUpper());
                      formats << f;
                  }
@@ -6826,7 +6827,8 @@ bool MainWindow::videoTransformHeld(const Session* s) const
 }
 
 // Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : une page par plan de travail (core/pdfimport.h), à la
-// résolution et pour les pages choisies dans Préférences › Gestion des fichiers. Rien si le fichier n'en est pas un
+// résolution et pour les pages choisies dans Préférences › Gestion des fichiers. Un EPS ou un .ai en PostScript : un seul
+// plan de travail, de la taille de sa boîte englobante, à la même résolution. Rien si le fichier n'en est pas un
 std::optional<bool> MainWindow::readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure)
 {
     QByteArray bytes;
@@ -6852,7 +6854,27 @@ bool MainWindow::readPdfData(const QString& path, const QByteArray& bytes, img::
     QProgressDialog wait(tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName()), tr("Annuler"), 0, 100, this);
     wait.setWindowModality(Qt::WindowModal);
     wait.setMinimumDuration(500);
-    img::PdfImportResult r = img::importPdf(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), options, [&wait](float t) {
+    img::PdfImportResult r;
+    if (img::isPostScript(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()))) {
+        // Le programme d'un EPS peut tourner quelques secondes sans rien peindre : dans son fil, l'interface et Annuler répondent
+        std::atomic<float> done = 0;
+        std::atomic<bool> stop = false;
+        QElapsedTimer since;
+        since.start();
+        auto job = std::async(std::launch::async, [&] {
+            return documentio::readPages(bytes, options, [&](float t) {
+                done = t;
+                return !stop;
+            });
+        });
+        while (job.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready) {
+            if (!stop && !wait.isVisible() && since.elapsed() > wait.minimumDuration()) wait.show();
+            wait.setValue(std::min(99, static_cast<int>(done * 100)));
+            if (wait.isVisible()) QCoreApplication::processEvents(); // la boîte est modale : rien d'autre ne s'ouvre pendant la lecture
+            stop = stop || wait.wasCanceled();
+        }
+        r = job.get();
+    } else r = documentio::readPages(bytes, options, [&wait](float t) {
         wait.setValue(std::min(99, static_cast<int>(t * 100)));
         return !wait.wasCanceled();
     });
@@ -7089,7 +7111,7 @@ void MainWindow::openDialog()
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
     for (const QString& ext : presetPanels.keys())
         patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toUpper();
-    if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
+    if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai") << QStringLiteral("*.eps");
     const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
                                                             tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
@@ -7470,6 +7492,16 @@ static bool savesCopy(const Session* s, const QString& path, const imageio::Writ
            (l.style && !l.style->items.empty()) || l.blend != img::BlendMode::Normal || !l.advanced.isDefault() || l.clipped;
 }
 
+// Rien n'écrit d'EPS : Enregistrer demande un autre fichier au lieu de remplacer le dessin, quelle que soit son extension
+// (PhotoCraft source_read_only)
+static bool isPostScriptFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const QByteArray head = file.peek(16);
+    return img::isPostScript(reinterpret_cast<const uint8_t*>(head.constData()), static_cast<size_t>(head.size()));
+}
+
 bool MainWindow::save(CanvasWidget* canvas, QString* failure)
 {
     if (!canvas) return false;
@@ -7478,7 +7510,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas, failure);
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
+    if (path.isEmpty() || isPostScriptFile(path) || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas, failure);
     if (refuseMockupExport(canvas->session(), path, failure)) return false;
     if (psdLosesNested(canvas->session(), path)) {
@@ -7522,7 +7554,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
     const bool layeredTiff = (suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc());
-    if (s->path().isEmpty() || img::rawSuffix(suffix.toStdString()) ||
+    if (s->path().isEmpty() || img::rawSuffix(suffix.toStdString()) || suffix == QLatin1String("eps") || suffix == QLatin1String("ai") ||
         suffix == QLatin1String("heic") || suffix == QLatin1String("heif") || (suffix == QLatin1String("avif") && !img::canEncodeAvif()) ||
         (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !layeredTiff))
         suffix = QLatin1String(kNativeSuffix);

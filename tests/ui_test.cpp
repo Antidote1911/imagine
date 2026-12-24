@@ -49,6 +49,7 @@
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
 #include <QColorSpace>
+#include <QProgressDialog>
 #include <QtEndian>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -161,6 +162,7 @@
 #include "camerarawdialog.h"
 #include "camerarawview.h"
 #include "rawopen.h"
+#include "psfixture.h"
 #include "rawfixture.h"
 #include "core/guides.h"
 #include "core/fileformat.h"
@@ -52204,6 +52206,135 @@ private slots:
         QCOMPARE(w.currentSession(), s);
         QVERIFY(view->isTransforming() && active().name == "page_2" && !other->isTransforming());
         view->cancelTransform();
+    }
+
+    // Un EPS, ou un .ai enregistré sans PDF : un plan de travail de la taille de sa boîte, transparent où rien n'est peint
+    // (PhotoCraft crates/engine/tests/it/eps_smart_object.rs et crates/io/src/lib.rs)
+    void epsFiles()
+    {
+        if (!img::pdfImportAvailable()) QSKIP("sans PDFium");
+        const auto saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        auto prefs = saved;
+        prefs.pdfDpi = 72;
+        prefs.pdfFirstPage = prefs.pdfLastPage = 2; // ne concerne que les PDF
+        prefs.alwaysCreateSmartObjectsWhenPlacing = prefs.skipTransformWhenPlacing = true;
+        prefs.save();
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        // Deux fois plus large que haut : la moitié gauche rouge, la droite vide
+        const QByteArray body = "%%BoundingBox: 0 0 72 36\n%%EndComments\n1 0 0 setrgbcolor\n0 0 36 36 rectfill\nshowpage\n%%EOF\n", eps = "%!PS-Adobe-3.0 EPSF-3.0\n" + body;
+        const std::string dos = psfixture::dosEps(eps.toStdString(), "tiff");
+        QVERIFY(writeText(at("art.eps"), eps) && writeText(at("vieux.ai"), "%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(TM) 8.0\n" + body) &&
+                writeText(at("dos.eps"), QByteArray::fromStdString(dos)) && writeText(at("mal nomme.png"), eps) && writeText(at("faux.psd"), eps) && writeText(at("simple.ps"), "%!\n" + body));
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto halfRed = [](const img::Document& d) {
+            return d.layerCount() == 2 && d.width() == 72 && d.height() == 36 && d.layer(0).pixelAt(10, 18) == (img::Rgba8{255, 0, 0, 255}) && d.layer(0).pixelAt(60, 18).a == 0;
+        };
+        for (const char* name : {"art.eps", "vieux.ai", "dos.eps", "mal nomme.png"}) {
+            QVERIFY(w.openFile(at(name)));
+            const img::Document& d = w.currentSession()->doc();
+            QVERIFY2(halfRed(d) && d.layer(1).artboard && d.resolution == 72, name);
+            QVERIFY(!w.statusBar()->currentMessage().contains(QStringLiteral("page")));
+        }
+        QVERIFY(w.openFile(at("faux.psd"), QStringLiteral("eps")) && halfRed(w.currentSession()->doc())); // Ouvrir sous
+        const auto refused = [&](const QString& path, const QString& format = {}) {
+            QString why;
+            QTimer::singleShot(0, &w, [&why] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    why = box->text();
+                    box->accept();
+                }
+            });
+            return w.openFile(path, format) ? QString() : why;
+        };
+        QVERIFY(refused(at("simple.ps")).contains(QStringLiteral("simple.ps"))); // ni EPS ni fichier d'Illustrator
+        QVERIFY(refused(at("art.eps"), QStringLiteral("pdf")).contains(QStringLiteral("PDF")));
+        QVERIFY(writeText(at("texte.eps"), "rien") && refused(at("texte.eps")).contains(QStringLiteral("EPS")));
+        QVERIFY(writeText(at("erreur.eps"), "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\nabsent\n") && refused(at("erreur.eps")).contains(QStringLiteral("undefined")));
+        // Une erreur après la moitié du dessin garde celle-ci et le dit
+        QVERIFY(writeText(at("moitie.eps"), QByteArray(eps).replace("showpage", "absent")));
+        QVERIFY(w.openFile(at("moitie.eps")) && halfRed(w.currentSession()->doc()) && w.statusBar()->currentMessage().startsWith(QStringLiteral("EPS : ")));
+
+        // Enregistrer demande un autre fichier : rien ne remplace le dessin, même sous l'extension d'un format qui s'écrit
+        for (const auto& [name, format] : {std::pair{"mal nomme.png", ""}, {"faux.psd", "eps"}, {"art.eps", ""}}) {
+            QVERIFY(w.openFile(at(name), QLatin1String(format)));
+            Session* s = w.currentSession();
+            s->addLayer();
+            QString asked;
+            QTimer::singleShot(0, &w, [&asked] {
+                if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                    asked = picker->windowTitle();
+                    picker->reject();
+                }
+            });
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(s->isModified());
+            QCOMPARE(asked, QStringLiteral("Enregistrer sous"));
+            QCOMPARE(readBytes(at(name)), eps);
+            s->undo();
+        }
+
+        // Déposer et Placer, puis Remplacer le contenu : le même dessin dans un objet dynamique
+        auto* view = w.newDocument(200, 100, false);
+        const img::Document& d = view->session()->doc();
+        dropFiles(w, view->mapTo(&w, view->rect().center()), {at("art.eps")});
+        QVERIFY(d.activeLayer()->smart && d.activeLayer()->smart->contents && halfRed(*d.activeLayer()->smart->contents));
+        QCOMPARE(d.activeLayer()->name, std::string("art"));
+        const img::Rect ink = img::contentBounds(*d.activeLayer());
+        QVERIFY(ink.w == 36 && ink.h == 36);
+        QImage photo(72, 36, QImage::Format_RGB32);
+        photo.fill(Qt::cyan);
+        QVERIFY(photo.save(at("photo.png")));
+        w.replaceSmartContents(at("photo.png"));
+        QVERIFY(d.activeLayer()->smart->contents->layerCount() == 1);
+        w.replaceSmartContents(at("vieux.ai"));
+        QVERIFY(halfRed(*d.activeLayer()->smart->contents) && img::contentBounds(*d.activeLayer()) == ink);
+
+        // Le contenu EPS d'un objet dynamique de PSD : celui qu'Imagine écrit, remplacé par le programme
+        {
+            QString error;
+            const QString psd = at("objet.psd");
+            QVERIFY2(psdfiles::write(psd, d, error), qPrintable(error));
+            QByteArray bytes = readBytes(psd);
+            const qsizetype inner = bytes.indexOf(QByteArray("8BPS\0", 5), 6); // pas le type de fichier qui le précède
+            QVERIFY(inner > 0);
+            const qsizetype size = static_cast<qsizetype>(qFromBigEndian<quint64>(bytes.constData() + inner - 9)); // sa longueur, puis un octet nul
+            QVERIFY(size > eps.size() && inner + size <= bytes.size());
+            bytes.replace(inner, size, QByteArray(eps).leftJustified(size, '\n'));
+            QVERIFY(writeText(psd, bytes));
+            img::Document back;
+            QVERIFY2(psdfiles::read(psd, back, error), qPrintable(error));
+            const auto it = std::ranges::find_if(back.layers(), [](const img::Layer& l) { return l.smart != nullptr; });
+            QVERIFY(it != back.layers().end() && it->smart->contents && halfRed(*it->smart->contents));
+        }
+
+        // Un programme sans fin tourne dans son fil : la boîte d'attente répond, Annuler l'arrête sans message ni document
+        QVERIFY(writeText(at("fin.eps"), "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\n{ { 1 0 div } stopped pop } loop\n"));
+        const Session* before = w.currentSession();
+        bool pressed = false;
+        QTimer press;
+        connect(&press, &QTimer::timeout, &w, [&] {
+            if (auto* wait = qobject_cast<QProgressDialog*>(QApplication::activeModalWidget()); wait && !pressed) {
+                pressed = true;
+                wait->findChild<QPushButton*>()->click();
+            }
+        });
+        press.start(20);
+        QVERIFY(!w.openFile(at("fin.eps")) && pressed && w.currentSession() == before);
+        press.stop();
+        QVERIFY(!QApplication::activeModalWidget());
+
+        // La ligne de commande
+        const CliRun r = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("moitie.eps"), QStringLiteral("a.png")});
+        QVERIFY2(r.code == 0 && r.err.contains(QStringLiteral("EPS : ")), qPrintable(r.err));
+        const QImage out(at("a.png"));
+        QVERIFY(out.width() == out.height() * 2 && out.pixelColor(out.width() / 4, 5) == QColor(Qt::red) && out.pixelColor(out.width() * 3 / 4, 5).alpha() == 0);
+        const CliRun bad = imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("erreur.eps"), QStringLiteral("b.png")});
+        QVERIFY(bad.code == 1 && bad.err.contains(QStringLiteral("undefined")) && !QFileInfo::exists(at("b.png")));
     }
 
     void dropPdfPages()

@@ -137,7 +137,7 @@ img::Document open(const QString& path, QStringList& warnings, const PdfPages& p
         options.dpi = pdf.dpi;
         options.firstPage = pdf.first;
         options.lastPage = pdf.last;
-        img::PdfImportResult r = img::importPdf(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), options);
+        img::PdfImportResult r = documentio::readPages(bytes, options);
         if (!r.error.empty()) throw fail(QString::fromStdString(r.error));
         for (const std::string& w : r.warnings) warnings << QString::fromStdString(w);
         return std::move(r.doc);
@@ -185,7 +185,7 @@ QStringList imagesIn(const QString& dir)
     static const QSet<QString> known = [] {
         const QStringList read = imageio::readableSuffixes();
         QSet<QString> s(read.begin(), read.end());
-        for (const char* more : {"imagine", "psd", "psb", "psdt", "ora", "kra", "krz", "xcf", "xcfgz", "pdn", "af", "afphoto", "afdesign", "afpub", "jpe", "jfif", "svg", "svgz"}) s.insert(QLatin1String(more));
+        for (const char* more : {"imagine", "psd", "psb", "psdt", "ora", "kra", "krz", "xcf", "xcfgz", "pdn", "af", "afphoto", "afdesign", "afpub", "jpe", "jfif", "svg", "svgz", "eps", "ai"}) s.insert(QLatin1String(more));
         for (const char* less : {"cr3", "orf", "raf", "rw2", "srf", "sr2"}) s.remove(QLatin1String(less));
         return s;
     }();

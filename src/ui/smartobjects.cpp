@@ -59,7 +59,7 @@ QString openFilters()
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNative)};
     patterns << psdfiles::patterns() << affinityfile::patterns();
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
-    if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
+    if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai") << QStringLiteral("*.eps");
     return QCoreApplication::translate("MainWindow", "Images (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' ')));
 }
 

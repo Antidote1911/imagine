@@ -11685,10 +11685,6 @@ or drop a file in the window.</translation>
         </translation>
     </message>
     <message>
-        <source>Ce fichier Illustrator est enregistré sans PDF : Imagine ne lit pas le PostScript.</source>
-        <translation>This Illustrator file was saved without PDF content: Imagine does not read PostScript.</translation>
-    </message>
-    <message>
         <source>Ce fichier n&apos;est pas un PDF.</source>
         <translation>This file is not a PDF.</translation>
     </message>
@@ -15479,6 +15475,14 @@ Do you want to continue?</translation>
     <message>
         <source>lecture annulée</source>
         <translation>reading canceled</translation>
+    </message>
+    <message>
+        <source>Ce fichier n&apos;est pas un EPS.</source>
+        <translation>This file is not an EPS.</translation>
+    </message>
+    <message>
+        <source>Ce fichier Illustrator ne contient ni PDF ni PostScript.</source>
+        <translation>This Illustrator file contains neither PDF nor PostScript.</translation>
     </message>
 </context>
 <context>
@@ -34286,6 +34290,102 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>une forme paramétrique trop grande pour être calculée (importée comme son cadre)</source>
         <translation>a parametric shape too large to compute (imported as its box)</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript trace trop de segments.</source>
+        <translation>The PostScript program draws too many segments.</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript contient trop d&apos;images.</source>
+        <translation>The PostScript program contains too many images.</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript contient trop de motifs.</source>
+        <translation>The PostScript program contains too many patterns.</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript contient trop de dégradés.</source>
+        <translation>The PostScript program contains too many shadings.</translation>
+    </message>
+    <message>
+        <source>Un ton direct de plus de %1 encres est peint dans son espace de rechange.</source>
+        <translation>A spot color of more than %1 inks is painted in its alternate space.</translation>
+    </message>
+    <message>
+        <source>Plus de %1 tons directs : les autres sont peints dans leur espace de rechange.</source>
+        <translation>More than %1 spot colors: the others are painted in their alternate space.</translation>
+    </message>
+    <message>
+        <source>Un tracé du programme PostScript a trop de points.</source>
+        <translation>A path in the PostScript program has too many points.</translation>
+    </message>
+    <message>
+        <source>Un arc fait trop de tours.</source>
+        <translation>An arc makes too many turns.</translation>
+    </message>
+    <message>
+        <source>Une image JPEG dans un espace de couleur particulier n&apos;est pas dessinée.</source>
+        <translation>A JPEG image in a special color space is not drawn.</translation>
+    </message>
+    <message>
+        <source>Une image dans un espace de couleur particulier est trop grande : elle n&apos;est pas dessinée.</source>
+        <translation>An image in a special color space is too large: it is not drawn.</translation>
+    </message>
+    <message>
+        <source>Un dégradé de type %1 n&apos;est pas dessiné.</source>
+        <translation>A shading of type %1 is not drawn.</translation>
+    </message>
+    <message>
+        <source>Une police CFF du fichier est illisible.</source>
+        <translation>A CFF font in the file is unreadable.</translation>
+    </message>
+    <message>
+        <source>La police « %1 » n&apos;est pas dans le fichier : son texte n&apos;est pas dessiné.</source>
+        <translation>The font “%1” is not in the file: its text is not drawn.</translation>
+    </message>
+    <message>
+        <source>L&apos;en-tête de l&apos;EPS est abîmé.</source>
+        <translation>The EPS header is damaged.</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne contient pas de programme PostScript.</source>
+        <translation>This file does not contain a PostScript program.</translation>
+    </message>
+    <message>
+        <source>Le fichier PostScript n&apos;indique pas sa boîte englobante (%%BoundingBox).</source>
+        <translation>The PostScript file does not give its bounding box (%%BoundingBox).</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript demande trop de mémoire.</source>
+        <translation>The PostScript program needs too much memory.</translation>
+    </message>
+    <message>
+        <source>Opération annulée.</source>
+        <translation>Operation cancelled.</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript est trop long à exécuter.</source>
+        <translation>The PostScript program takes too long to run.</translation>
+    </message>
+    <message>
+        <source>Des noms du programme PostScript se renvoient l&apos;un à l&apos;autre.</source>
+        <translation>Names in the PostScript program refer to each other endlessly.</translation>
+    </message>
+    <message>
+        <source>Le programme PostScript lit trop de données.</source>
+        <translation>The PostScript program reads too much data.</translation>
+    </message>
+    <message>
+        <source>Erreur PostScript %1</source>
+        <translation>PostScript error %1</translation>
+    </message>
+    <message>
+        <source>Erreur PostScript %1 dans « %2 »</source>
+        <translation>PostScript error %1 in “%2”</translation>
+    </message>
+    <message>
+        <source>L&apos;EPS n&apos;a pas pu être lu : %1</source>
+        <translation>The EPS could not be read: %1</translation>
     </message>
 </context>
 <context>

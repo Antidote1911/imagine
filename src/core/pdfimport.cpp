@@ -1,5 +1,6 @@
 #include "pdfimport.h"
 
+#include "postscript.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -71,6 +72,27 @@ double pdfEffectiveDpi(double requested, const std::vector<std::pair<double, dou
         dpi = std::max(1.0, dpi * 0.9);
     }
     return dpi;
+}
+
+PdfImportResult importEps(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress)
+{
+    // La moitié de l'avancement pour le programme, l'autre pour le rendu
+    PsConverted page = epsToPdf(data, size, {}, [&](float t) { return !progress || progress(t / 2); });
+    PdfImportResult r;
+    if (page.cancelled) {
+        r.cancelled = true;
+        r.error = translate("core", "Lecture annulée.");
+        return r;
+    }
+    if (!page.error.empty()) {
+        r.error = arg(translate("core", "L'EPS n'a pas pu être lu : %1"), page.error);
+        return r;
+    }
+    PdfImportOptions one = options;
+    one.firstPage = one.lastPage = 0;
+    r = importPdf(page.pdf.data(), page.pdf.size(), one, [&](float t) { return !progress || progress(0.5f + t / 2); });
+    for (const std::string& w : page.warnings) r.warnings.push_back("EPS : " + w);
+    return r;
 }
 
 #ifndef IMAGINE_PDFIUM

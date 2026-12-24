@@ -2,6 +2,7 @@
 // ligne de commande imagine-cli (src/cli). Les messages, le curseur d'attente et les boîtes restent à l'appelant.
 #pragma once
 
+#include "core/pdfimport.h"
 #include "imageio.h"
 
 #include <QByteArray>
@@ -18,8 +19,11 @@ namespace documentio {
 // tant que dure une lecture faite dans un autre fil (Affinity) ; faux l'arrête, avec une erreur vide
 std::optional<bool> readLayered(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, const std::function<bool()>& wait = {});
 
-// Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : ses octets ; vide : le fichier n'en est pas un
+// Un PDF, un EPS, ou un fichier Illustrator (.ai) : ses octets, à lire par readPages ; vide : le fichier n'en est pas un
 std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteArray& bytes, QString& error);
+
+// Les pages de ces octets : importPdf, ou importEps pour du PostScript
+img::PdfImportResult readPages(const QByteArray& bytes, const img::PdfImportOptions& options, const std::function<bool(float)>& progress = {});
 
 // Tout autre fichier : une image à plat ou un raw, avec Fichier › Informations
 bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored = false);

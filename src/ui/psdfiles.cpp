@@ -9,6 +9,7 @@
 #include "core/fileformat.h"
 #include "core/geometry.h"
 #include "core/pdfimport.h"
+#include "core/postscript.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -40,19 +41,20 @@ img::PsdWriteOptions::Thumbnail thumbnail(const img::Document& doc)
     return {{bytes.begin(), bytes.end()}, opaque.width(), opaque.height()};
 }
 
-// Contenu d'un objet dynamique : document d'Imagine, PDF ou image
+// Contenu d'un objet dynamique : document d'Imagine, PDF, EPS ou image
 std::optional<img::Document> openContents(const std::string&, const std::vector<uint8_t>& bytes)
 {
     img::Document doc(1, 1);
     std::string error;
     if (bytes.size() > size_t{INT_MAX}) return std::nullopt;
     if (img::decodeDocument(bytes.data(), bytes.size(), doc, error)) return doc;
-    if (img::isPdf(bytes.data(), bytes.size())) {
+    const bool eps = img::isPostScript(bytes.data(), bytes.size());
+    if (eps || img::isPdf(bytes.data(), bytes.size())) {
         const Preferences prefs = Preferences::load();
         img::PdfImportOptions options;
         options.dpi = prefs.pdfDpi;
         options.firstPage = options.lastPage = 1; // un objet dynamique montre une page
-        img::PdfImportResult r = img::importPdf(bytes.data(), bytes.size(), options);
+        img::PdfImportResult r = eps ? img::importEps(bytes.data(), bytes.size(), options) : img::importPdf(bytes.data(), bytes.size(), options);
         if (!r.error.empty() || r.cancelled) return std::nullopt;
         return std::move(r.doc);
     }

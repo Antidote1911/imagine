@@ -3,6 +3,7 @@
 #include "affinityfile.h"
 #include "core/fileformat.h"
 #include "core/pdfimport.h"
+#include "core/postscript.h"
 #include "core/pdn.h"
 #include "core/xcf.h"
 #include "core/xmp.h"
@@ -66,24 +67,40 @@ std::optional<bool> readLayered(const QString& path, const QString& format, img:
     return ok;
 }
 
+static const uint8_t* data(const QByteArray& bytes) { return reinterpret_cast<const uint8_t*>(bytes.constData()); }
+
 std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteArray& bytes, QString& error)
 {
     const QString suffix = format.isEmpty() ? QFileInfo(path).suffix().toLower() : format;
     QFile file(path);
     const bool opened = file.open(QIODevice::ReadOnly);
-    const bool named = suffix == QLatin1String("pdf") || suffix == QLatin1String("ai");
-    // Le contenu l'emporte sur l'extension, sauf pour « Ouvrir sous » un autre format
-    if (!named && (!format.isEmpty() || !opened || file.peek(5) != "%PDF-")) return std::nullopt;
+    const bool pdf = suffix == QLatin1String("pdf"), postScript = suffix == QLatin1String("eps"), illustrator = suffix == QLatin1String("ai");
+    // Le contenu l'emporte sur l'extension, sauf pour « Ouvrir sous » un autre format. Un programme PostScript qui n'est ni un
+    // EPS ni un fichier d'Illustrator ne s'ouvre que sous le nom d'un des deux
+    if (!pdf && !postScript && !illustrator) {
+        if (!format.isEmpty() || !opened) return std::nullopt;
+        const QByteArray head = file.peek(300 << 10); // la limite des commentaires d'en-tête d'un EPS
+        if (!head.startsWith("%PDF-") && !img::isEps(data(head), static_cast<size_t>(head.size()))) return std::nullopt;
+    }
     if (!opened) {
         error = file.errorString();
         return false;
     }
     bytes = file.readAll();
-    if (bytes.startsWith("%PDF-")) return true;
+    const auto size = static_cast<size_t>(bytes.size());
+    if (format != QLatin1String("eps") && img::isPdf(data(bytes), size)) return true;
+    if (format != QLatin1String("pdf") && (postScript || illustrator ? img::isPostScript(data(bytes), size) : img::isEps(data(bytes), size))) return true;
     if (QImageReader(path).canRead()) return std::nullopt; // une image mal nommée
-    error = suffix == QLatin1String("ai") ? QCoreApplication::translate("MainWindow", "Ce fichier Illustrator est enregistré sans PDF : Imagine ne lit pas le PostScript.")
-                                          : QCoreApplication::translate("MainWindow", "Ce fichier n'est pas un PDF.");
+    error = postScript    ? QCoreApplication::translate("MainWindow", "Ce fichier n'est pas un EPS.")
+            : illustrator ? QCoreApplication::translate("MainWindow", "Ce fichier Illustrator ne contient ni PDF ni PostScript.")
+                          : QCoreApplication::translate("MainWindow", "Ce fichier n'est pas un PDF.");
     return false;
+}
+
+img::PdfImportResult readPages(const QByteArray& bytes, const img::PdfImportOptions& options, const std::function<bool(float)>& progress)
+{
+    const auto size = static_cast<size_t>(bytes.size());
+    return img::isPostScript(data(bytes), size) ? img::importEps(data(bytes), size, options, progress) : img::importPdf(data(bytes), size, options, progress);
 }
 
 bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored)
