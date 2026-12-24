@@ -26,6 +26,7 @@ struct NativePixels;  // nativepixels.h
 struct DocumentColor; // nativepixels.h
 
 struct Tile;
+struct SpilledTile; // tilescratch.h
 // Tuile de masque au repos : une valeur par pixel, à la profondeur du document (sampleBytes octets : 1, 2 ou 4)
 struct GrayTile {
     int bytes = 1;
@@ -50,6 +51,9 @@ struct Tile {
     // Elles valent pour les pixels égaux à ceux de nativeProxy (nullptr : pour toute la tuile)
     std::shared_ptr<const NativePixels> native;
     std::shared_ptr<const std::vector<uint8_t>> nativeProxy;
+    // Donné : les pixels sont dans le fichier d'échange, tout ce qui précède est vide. Seul History a de telles tuiles, jamais dans
+    // l'état courant, et il les relit avant de les rendre
+    std::shared_ptr<const SpilledTile> away;
     uint8_t* at(int x, int y) { return const_cast<uint8_t*>(static_cast<const Tile*>(this)->at(x, y)); }
     const uint8_t* at(int x, int y) const
     {

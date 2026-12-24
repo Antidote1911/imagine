@@ -3,9 +3,14 @@
 #pragma once
 
 #include "document.h"
+#include "tilescratch.h"
 
+#include <chrono>
 #include <optional>
+#include <span>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace img {
@@ -142,6 +147,31 @@ public:
     void setSnapshot(const Document& doc);
     void setOpenSnapshotName(std::string name);
 
+    // Fichier d'échange (tilescratch.h). Une tuile est froide quand seuls d'autres états que le courant, ou des instantanés, la
+    // tiennent : personne d'autre ne peut la lire, ni un document, ni une copie de secours, ni un calcul. Elle part en deux temps :
+    // coldTiles en retient pour qu'un autre fil les écrive (retenue, une tuile ne peut plus être modifiée sur place), puis putAway
+    // vérifie qu'elles le sont encore et retire leurs pixels. Tout ce qui rend un état relit d'abord ses tuiles.
+    struct ColdTile {
+        std::shared_ptr<Tile> tile;
+        uint64_t layer = 0; // identifiant du calque, ou rang de la couche alpha
+        int part = 0;       // 0 pixels, 1 masque de fusion, 2 couche alpha
+        uint64_t key = 0;
+    };
+    // Ajoute à out bytes octets de tuiles froides, les états les plus éloignés du courant d'abord, sans dépasser le temps donné.
+    // Reprend où l'appel d'avant s'est arrêté ; vrai une fois tout parcouru
+    bool coldTiles(size_t bytes, std::chrono::microseconds most, std::vector<ColdTile>& out);
+    void restartColdTiles() { scan_ = {}; }
+    // Une tuile relue et inchangée a toujours sa place dans le fichier : rien à écrire (nullptr sinon)
+    std::shared_ptr<const SpilledTile> keptPlace(const ColdTile& t) const;
+    // Rend les octets retirés ; une tuile sans place, ou qui sert de nouveau, garde ses pixels
+    size_t putAway(std::span<const ColdTile> tiles, std::span<const std::shared_ptr<const SpilledTile>> places, LoosePixels& out);
+    // Relit ce qu'il faut avant de lire les pixels d'un état ou de la source (sourceLayer, sourceChannel, layersAt… n'en font
+    // rien). Faux : le disque ne les rend pas ; ce qui a été relu le reste, et un autre essai est permis
+    bool loadState(int index) const { return index >= 0 && index < count() && load(states_[static_cast<size_t>(index)]); }
+    bool load(const Plane& plane) const;
+    // Vrai, une fois, après un retour refusé parce que le disque n'a pas rendu l'état
+    bool takeUnreadable() { return std::exchange(unreadable_, false); }
+
 private:
     struct State {
         std::string label;
@@ -183,10 +213,14 @@ private:
         int index;
         std::optional<uint64_t> sourceState, sourceSnapshot, keptSource;
     };
+    static const TileBuffer* bufferOf(const State& s, uint64_t layer, int part);
+    std::vector<const State*> otherStates() const; // tous sauf le courant, le plus éloigné d'abord
+    bool load(const State& s) const;
+    bool fetch(std::vector<Tile*>& tiles, const std::vector<std::shared_ptr<Tile>>& owners) const;
     static State capture(const Document& doc);
     static void apply(const State& s, Document& doc);
     void discardLater();
-    void moveTo(int index, Document& doc);
+    bool moveTo(int index, Document& doc); // faux si l'état est illisible : rien ne change
     void mergeVisibility(int first, int last, State& target) const;
     void trim();
     void endLegacy();
@@ -207,6 +241,18 @@ private:
     std::optional<Cleared> cleared_;
     std::optional<State> held_; // état retiré de la liste par Ctrl+Z
     std::optional<uint64_t> stepAnchor_, stepReturn_; // identifiants des extrémités de la série de pas
+
+    struct Scan {
+        size_t state = 0, buffer = 0, tile = 0;
+    } scan_;
+    struct Kept {
+        std::shared_ptr<Tile> tile; // retenue : une modification la recopie, la place dans le fichier reste donc juste
+        std::shared_ptr<const SpilledTile> place;
+    };
+    void forgetKept(); // celles que plus aucun état ne tient
+    mutable std::unordered_map<const Tile*, Kept> kept_;
+    mutable bool spilled_ = false; // des tuiles sont parties un jour
+    mutable bool unreadable_ = false;
 };
 
 // Où deux états d'un même document diffèrent, quand seules des tuiles de calques ou de masques de fusion ont changé (un trait

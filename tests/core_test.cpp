@@ -3,6 +3,8 @@
 #include "dicomfixture.h"
 #include "psdstrict.h"
 #include "core/copyfile.h"
+#include "core/memory.h"
+#include "core/tilescratch.h"
 #include "core/xmp.h"
 #include "core/frequency.h"
 #include "core/adjustnative.h"
@@ -72,6 +74,9 @@
 #include <set>
 #include <filesystem>
 #include <fstream>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include "core/lutexport.h"
 #include "core/pathexport.h"
 #include "core/stack.h"
@@ -29534,6 +29539,343 @@ static long memoryKb(const char* field)
     return -1;
 }
 
+// Fichier d'échange (tilescratch.h) : le bloc LZ4, les places du fichier, son effacement, les limites du disque
+static void testScratchFile()
+{
+    using namespace img;
+    using Bytes = std::vector<uint8_t>;
+    uint32_t seed = 9;
+    const auto next = [&seed] {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        return seed ^= seed << 5;
+    };
+    std::vector<Bytes> blocks{{}, {7}, Bytes(12, 1), Bytes(13, 1), Bytes(17, 0), Bytes(300, 9), Bytes(262144, 0)};
+    for (const size_t n : {size_t(40), size_t(1000), size_t(70000), size_t(262144)}) {
+        Bytes noise(n), ramp(n), words(n), pairs(n);
+        for (size_t i = 0; i < n; ++i) {
+            noise[i] = static_cast<uint8_t>(next());
+            ramp[i] = static_cast<uint8_t>(i % 4 == 3 ? 255 : i / 1024 + i % 4);
+            words[i] = static_cast<uint8_t>(i % (next() % 7 + 1) * 40);
+            pairs[i] = static_cast<uint8_t>(i & 2);
+        }
+        blocks.insert(blocks.end(), {noise, ramp, words, pairs});
+    }
+    for (const Bytes& b : blocks) {
+        Bytes packed;
+        packBlock(b, packed);
+        Bytes back(b.size());
+        CHECK(unpackBlock(packed, back) && back == b);
+        Bytes other(b.size() + 1);
+        CHECK(!unpackBlock(packed, other));
+        // Abîmé : refusé ou faux, jamais hors des bornes
+        for (int k = 0; k < 200 && !packed.empty(); ++k) {
+            Bytes bad = packed;
+            bad[next() % bad.size()] ^= static_cast<uint8_t>(1 + next() % 255);
+            if (k % 3 == 0) bad.resize(next() % bad.size());
+            unpackBlock(bad, back);
+        }
+    }
+    CHECK([&] { Bytes p; packBlock(blocks[6], p); return p.size() < 1200; }());
+
+    const auto dir = std::filesystem::temp_directory_path() / ("imagine-echange-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    const auto listed = [&dir] { return std::distance(std::filesystem::directory_iterator(dir), std::filesystem::directory_iterator()); };
+#ifndef _WIN32
+    // Laissé par un programme disparu ; ceux des programmes qui tournent et les autres noms restent
+    for (const std::string& name : {"imagine-" + std::to_string(getpid()) + "-12.scratch", std::string("imagine-99999999-12.scratch"), std::string("imagine-1-2-3.scratch"), std::string("photo.scratch")})
+        std::ofstream(dir / name) << "x";
+#endif
+    std::string error;
+    {
+        const auto f = ScratchFile::create(dir, error);
+        CHECK(f && error.empty());
+        if (!f) return;
+#ifndef _WIN32
+        CHECK(listed() == 3 && !std::filesystem::exists(dir / "imagine-99999999-12.scratch")); // le sien n'a déjà plus de nom
+#endif
+        std::vector<std::pair<ScratchFile::Extent, Bytes>> live;
+        uint64_t most = 0;
+        for (int k = 0; k < 3000; ++k) {
+            if (live.size() < 40 || next() % 2) {
+                Bytes b(1 + next() % 60000);
+                for (uint8_t& v : b) v = static_cast<uint8_t>(next());
+                const auto e = f->write(b, error);
+                CHECK(e.has_value());
+                if (e) live.emplace_back(*e, b);
+            }
+            if (live.size() > 60) {
+                const size_t i = next() % live.size();
+                Bytes got;
+                CHECK(f->read(live[i].first, got) && got == live[i].second);
+                f->free(live[i].first);
+                live.erase(live.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+            most = std::max(most, f->size());
+        }
+        CHECK(most < 6000000); // les places resservent : 60 blocs de 30 Kio en moyenne
+        for (const auto& [e, b] : live) {
+            Bytes got;
+            CHECK(f->read(e, got) && got == b);
+            f->free(e);
+        }
+        CHECK(f->used() == 0);
+        f->trim();
+        CHECK(f->size() == 0);
+    }
+    // Le disque presque plein, la taille permise atteinte, un dossier impossible : un refus, puis un nouvel essai plus tard
+    Tile t;
+    for (uint8_t& v : t.px) v = static_cast<uint8_t>(next());
+    constexpr uint64_t gib = 1u << 30;
+    CHECK(ScratchStore::reserve({0, 4 * gib}) == gib && ScratchStore::reserve({0, 100 * gib}) == 5 * gib);
+    {
+        ScratchStore store;
+        uint64_t available = gib - 1;
+        store.space = [&](const std::filesystem::path&) { return ScratchStore::Space{available, 4 * gib}; };
+        store.configure(dir, 0);
+        CHECK(!store.put(t) && store.paused() && store.refusal() == ScratchStore::Refusal::Full);
+        const auto wait = store.retryIn();
+        CHECK(wait > std::chrono::milliseconds(500) && wait <= std::chrono::seconds(1));
+        available = 2 * gib;
+        CHECK(!store.put(t)); // trop tôt
+        std::this_thread::sleep_for(wait + std::chrono::milliseconds(5));
+        CHECK(store.put(t) && !store.paused() && store.error().empty());
+        available = 0;
+        store.configure(dir, 0); // régler de nouveau essaie aussitôt
+        std::vector<std::shared_ptr<const SpilledTile>> held; // la place que le fichier a déjà sert encore, rien de plus
+        while (auto p = store.put(t)) held.push_back(std::move(p));
+        CHECK(held.size() == 1 && store.paused());
+        held.clear();
+        store.space = [](const std::filesystem::path&) { return std::nullopt; };
+        store.configure(dir, 0); // un disque qui ne dit pas sa place : pas de réserve
+        CHECK(store.put(t) && !store.measured());
+        store.configure(dir, 500000);
+        while (auto p = store.put(t)) held.push_back(std::move(p));
+        CHECK(held.size() == 2 && store.refusal() == ScratchStore::Refusal::Limit);
+        std::ofstream(dir / "fichier") << "x";
+        store.configure(dir / "fichier" / "dedans", 0);
+        CHECK(!store.put(t) && store.refusal() == ScratchStore::Refusal::Folder && !store.error().empty());
+    }
+    std::filesystem::remove_all(dir);
+
+    CHECK(memoryCeiling({}, 70) == 0);
+    CHECK(memoryCeiling({100 * gib, 100 * gib, 0}, 70) == 70 * gib);
+    CHECK(memoryCeiling({100 * gib, 10 * gib, 20 * gib}, 70) == 25 * gib); // les autres programmes tiennent le reste
+    CHECK(memoryCeiling({100 * gib, 0, 0}, 70) == 1u << 20);
+#if defined(__linux__) || defined(_WIN32)
+    const MemorySample now = measureMemory();
+    CHECK(now.total > 0 && now.resident > 1u << 20 && now.resident <= now.total);
+#endif
+}
+
+// Les tuiles que seuls d'anciens états tiennent partent dans le fichier d'échange et en reviennent, au même octet
+static void testHistoryScratch()
+{
+    using namespace img;
+    const auto dir = std::filesystem::temp_directory_path() / ("imagine-etats-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    uint32_t seed = 3;
+    const auto next = [&seed] {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        return seed ^= seed << 5;
+    };
+    ScratchStore store;
+    store.space = [](const std::filesystem::path&) { return std::nullopt; };
+    store.configure(dir, 0);
+    using namespace std::chrono_literals;
+    // Tout ce qui est froid part ; meanwhile : ce que l'utilisateur fait pendant l'écriture. Rend les octets partis
+    size_t written = 0;
+    const auto spill = [&](History& h, const std::function<void()>& meanwhile = {}, std::chrono::microseconds most = 1s) {
+        size_t out = 0;
+        h.restartColdTiles();
+        for (bool done = false; !done;) {
+            std::vector<History::ColdTile> tiles;
+            done = h.coldTiles(3u << 20, most, tiles);
+            std::vector<std::shared_ptr<const SpilledTile>> places;
+            for (const auto& t : tiles) {
+                places.push_back(h.keptPlace(t));
+                if (!places.back()) places.back() = store.put(*t.tile), ++written;
+            }
+            if (meanwhile) meanwhile();
+            LoosePixels loose;
+            out += h.putAway(tiles, places, loose);
+            tiles.clear();
+            loose.release();
+        }
+        return out;
+    };
+    const auto away = [](const History& h, int i) {
+        int n = 0;
+        for (const Layer& l : *h.layersAt(i)) {
+            for (const auto& [k, t] : l.pixels.tiles()) n += t->away != nullptr;
+            if (l.mask)
+                for (const auto& [k, t] : l.mask->pixels.tiles()) n += t->away != nullptr;
+        }
+        for (const AlphaChannel& c : *h.channelsAt(i))
+            for (const auto& [k, t] : c.plane.pixels.tiles()) n += t->away != nullptr;
+        return n;
+    };
+    const auto paint = [&](Document& d, TileBuffer& b, bool gray) {
+        const int tx = static_cast<int>(next() % 3), ty = static_cast<int>(next() % 2);
+        Tile& t = b.writable(tx, ty);
+        for (size_t i = 0; i < t.px.size(); i += 4) {
+            const auto v = static_cast<uint8_t>(next() >> 9);
+            t.px[i] = v;
+            t.px[i + 1] = gray ? v : static_cast<uint8_t>(v / 2);
+            t.px[i + 2] = gray ? v : static_cast<uint8_t>(i >> 10);
+            t.px[i + 3] = 255;
+        }
+        (void)d;
+    };
+    for (const auto& [sample, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},
+                                       {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}}) {
+        Document d(700, 500);
+        d.addLayer("Fond");
+        d.addLayer("Dessus");
+        for (int k = 0; k < 8; ++k) paint(d, d.layer(k % 2).pixels, false);
+        if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+        if (sample != SampleType::U8) convertDepth(d, sample, false, "Fond", "Fusion");
+        d.layer(1).mask.emplace(255);
+        d.channels.emplace_back();
+        History h;
+        const auto step = [&](int k) {
+            if (k % 3 == 0) paint(d, d.layer(1).mask->pixels, true);
+            else if (k % 3 == 1) paint(d, d.channels[0].plane.pixels, true);
+            paint(d, d.layer(k % 2).pixels, false);
+            const int i = h.index();
+            settle(d, i < 0 ? nullptr : h.layersAt(i), i < 0 ? nullptr : h.channelsAt(i));
+        };
+        std::vector<std::vector<uint8_t>> pictures;
+        step(0);
+        h.reset(d, "Ouvrir");
+        pictures.push_back(encodeDocument(d));
+        for (int k = 1; k < 12; ++k) {
+            step(k);
+            h.push(d, "Pas " + std::to_string(k));
+            pictures.push_back(encodeDocument(d));
+        }
+        const auto compare = [&](int i) { CHECK(h.index() == i && encodeDocument(d) == pictures[static_cast<size_t>(i)]); };
+        const size_t out = spill(h);
+        CHECK(out > 8 * 262144u);
+        CHECK(spill(h) == 0);
+        int gone = 0;
+        for (int i = 0; i < h.count(); ++i) gone += away(h, i);
+        CHECK(gone > 12 && away(h, h.index()) == 0);
+        compare(11); // le document n'a rien vu
+        // Un pas, un saut, l'aller et le retour
+        CHECK(h.undo(d));
+        compare(10);
+        CHECK(away(h, 10) == 0 && h.redo(d));
+        compare(11);
+        CHECK(h.jumpTo(2, d));
+        compare(2);
+        // Inchangées, les tuiles relues repartent sans être écrites de nouveau
+        CHECK(h.jumpTo(11, d));
+        written = 0;
+        CHECK(spill(h) > 0 && written < 4);
+        for (int i = 11; i-- > 0;) {
+            CHECK(h.undo(d));
+            compare(i);
+            if (i % 4 == 0) spill(h, {}, 0us);
+        }
+        for (int i = 1; i < 12; ++i) {
+            CHECK(h.redo(d));
+            compare(i);
+        }
+        // L'instantané d'ouverture, par la Forme d'historique, un retour et une copie
+        spill(h);
+        const Layer* source = h.sourceLayer(d.layer(0).uid);
+        CHECK(source && h.load(*source));
+        if (source)
+            for (const auto& [k, t] : source->pixels.tiles()) CHECK(!t->away && (!t->px.empty() || t->gray));
+        spill(h);
+        const auto copy = h.copyDocument(d, 3);
+        CHECK(copy && copy->layerCount() == 2);
+        Document old = d;
+        CHECK(h.restoreSnapshot(0, old) && encodeDocument(old) == pictures[0]);
+        compare(11);
+        // Pendant l'écriture : revenir à un état dont les tuiles partent, le peindre et l'enregistrer
+        CHECK(h.jumpTo(6, d));
+        spill(h);
+        CHECK(h.jumpTo(11, d));
+        spill(h, [&, once = false]() mutable {
+            if (std::exchange(once, true)) return;
+            CHECK(h.jumpTo(5, d));
+            step(4);
+            h.push(d, "Autre");
+        });
+        const auto other = encodeDocument(d);
+        CHECK(h.index() == 6 && h.undo(d));
+        compare(5);
+        CHECK(h.redo(d) && encodeDocument(d) == other);
+        // Effacer l'historique, puis y renoncer ; Ctrl+Z des anciens raccourcis
+        CHECK(h.purgeAll(true));
+        spill(h);
+        CHECK(h.undo(d) && h.jumpTo(1, d));
+        compare(1);
+        CHECK(h.jumpTo(5, d) && h.toggleLegacy(d));
+        spill(h);
+        CHECK(h.toggleLegacy(d));
+        CHECK(h.jumpTo(0, d));
+        compare(0);
+    }
+    // Une tuile qu'un autre document, une copie ou un calcul tient ne part pas
+    {
+        Document d(256, 256);
+        d.addLayer("Fond");
+        paint(d, d.layer(0).pixels, false);
+        d.layer(0).pixels.setTile(0, 0, std::make_shared<Tile>(*d.layer(0).pixels.tiles().begin()->second));
+        History h;
+        h.reset(d, "Ouvrir");
+        std::optional<Document> held = d;
+        d.layer(0).pixels.writable(0, 0).at(0, 0)[0] ^= 1;
+        h.push(d, "Un");
+        CHECK(spill(h) == 0);
+        held.reset();
+        // Reprise pendant l'écriture : l'écriture n'a servi à rien
+        CHECK(spill(h, [&] { if (!held) { held = d; h.restoreSnapshot(0, *held); } }) == 0);
+        held.reset();
+        // Seulement ses valeurs exactes ou son image
+        CHECK(spill(h) > 0);
+    }
+    // Une tuile altérée sur le disque : l'état est refusé, tout le reste tient
+    {
+        Document d(512, 256);
+        d.addLayer("Fond");
+        History h;
+        for (int k = 0; k < 4; ++k) {
+            for (int tx = 0; tx < 2; ++tx)
+                for (uint8_t& v : d.layer(0).pixels.writable(tx, 0).px) v = static_cast<uint8_t>(next());
+            if (k == 0) h.reset(d, "Ouvrir");
+            else h.push(d, "Pas");
+        }
+        const auto now = encodeDocument(d);
+        spill(h);
+        const auto tile = h.layersAt(1)->front().pixels.tiles().begin()->second;
+#ifndef _WIN32
+        const auto& e = tile->away->extent;
+        const int fd = static_cast<int>(tile->away->file->handle());
+        uint8_t was = 0;
+        CHECK(pread(fd, &was, 1, static_cast<off_t>(e.at + 1000)) == 1);
+        const uint8_t bad = was ^ 16;
+        CHECK(pwrite(fd, &bad, 1, static_cast<off_t>(e.at + 1000)) == 1);
+        CHECK(!h.jumpTo(1, d) && h.takeUnreadable() && !h.takeUnreadable());
+        CHECK(h.index() == 3 && encodeDocument(d) == now && !h.loadState(1) && !h.copyDocument(d, 1));
+        h.takeUnreadable();
+        CHECK(h.jumpTo(2, d) && !h.takeUnreadable() && !h.undo(d) && h.index() == 2);
+        CHECK(!h.dropFrom(2, d) && h.count() == 4);
+        CHECK(h.jumpTo(0, d) && h.jumpTo(3, d) && encodeDocument(d) == now);
+        // Le disque la rend de nouveau
+        CHECK(pwrite(fd, &was, 1, static_cast<off_t>(e.at + 1000)) == 1);
+        CHECK(h.jumpTo(1, d));
+#endif
+    }
+    CHECK(store.file() && store.file()->used() == 0); // plus une tuile : toutes les places sont rendues
+    store.trim();
+    CHECK(store.file()->size() == 0 && std::filesystem::is_empty(dir));
+    std::filesystem::remove_all(dir);
+}
+
 // Copies de secours mises à jour sur place : les mêmes octets qu'un fichier Imagine, seules les tuiles changées écrites, et une
 // copie entière quel que soit l'instant d'une coupure
 static void testCopyFile()
@@ -39276,6 +39618,8 @@ static void testFrequencySeparation()
     X(testPsdStreamed) \
     X(testFilesByBands) \
     X(testCopyFile) \
+    X(testScratchFile) \
+    X(testHistoryScratch) \
     X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \

@@ -1,8 +1,11 @@
 #include "history.h"
+#include "parallel.h"
 #include "smartobject.h"
 
 #include <algorithm>
+#include <atomic>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace img {
@@ -56,6 +59,8 @@ void History::reset(const Document& doc, std::string label, std::string snapshot
 {
     states_.clear();
     snapshots_.clear();
+    kept_.clear();
+    scan_ = {};
     index_ = -1;
     nextSnapshot_ = 1;
     openSnapshot_.reset();
@@ -149,7 +154,7 @@ bool History::deleteSnapshot(int i)
 
 bool History::restoreSnapshot(int i, Document& doc) const
 {
-    if (i < 0 || i >= snapshotCount()) return false;
+    if (i < 0 || i >= snapshotCount() || !load(snapshots_[static_cast<size_t>(i)].state)) return false;
     apply(snapshots_[static_cast<size_t>(i)].state, doc);
     return true;
 }
@@ -158,8 +163,12 @@ std::optional<Document> History::copyDocument(const Document& current, int i, bo
 {
     if (i < 0 || i >= (snapshot ? snapshotCount() : count())) return std::nullopt;
     Document copy = current; // garder aussi les données hors historique
-    if (snapshot) restoreSnapshot(i, copy);
-    else if (i != index_) apply(states_[static_cast<size_t>(i)], copy);
+    if (snapshot) {
+        if (!restoreSnapshot(i, copy)) return std::nullopt;
+    } else if (i != index_) {
+        if (!loadState(i)) return std::nullopt;
+        apply(states_[static_cast<size_t>(i)], copy);
+    }
 
     // De nouveaux identifiants, y compris dans les références aux calques (PhotoCraft reidentify_copied_layers).
     std::unordered_map<uint64_t, uint64_t> ids;
@@ -399,6 +408,7 @@ void History::push(const Document& doc, std::string label, Change change)
     ++index_;
     states_.insert(states_.begin() + index_, std::move(next));
     trim();
+    forgetKept();
 }
 
 void History::amend(const Document& doc)
@@ -492,11 +502,11 @@ bool History::dropFrom(int index, Document& doc)
     if (!canDrop(index)) return false;
     endLegacy();
     if (!nonLinear) {
-        moveTo(index - 1, doc);
+        if (!moveTo(index - 1, doc)) return false;
         states_.resize(static_cast<size_t>(index));
         keptSource_.reset();
     } else {
-        if (index == index_) moveTo(index - 1, doc);
+        if (index == index_ && !moveTo(index - 1, doc)) return false;
         if (isKeptSource(index)) keptSource_.reset();
         if (index + 1 < count()) mergeVisibility(index, index + 1, states_[static_cast<size_t>(index + 1)]);
         states_.erase(states_.begin() + index);
@@ -590,13 +600,14 @@ bool History::toggleLegacy(Document& doc)
     case LegacyToggle::Hold:
         // L'état retiré n'est pas une ligne grisée. Un éventuel état gardé uniquement
         // comme source reste le dernier de la liste.
-        moveTo(index_ - 1, doc);
+        if (!moveTo(index_ - 1, doc)) return false;
         held_ = std::move(states_[static_cast<size_t>(index_ + 1)]);
         states_.erase(states_.begin() + index_ + 1);
         stepAnchor_.reset();
         stepReturn_.reset();
         return true;
     case LegacyToggle::Restore:
+        if (!load(*held_)) return false;
         states_.insert(states_.begin() + index_ + 1, std::move(*held_));
         moveTo(index_ + 1, doc);
         endLegacy();
@@ -640,6 +651,7 @@ void History::revert(Document& doc) const
 bool History::jumpTo(int index, Document& doc)
 {
     if (index < 0 || index >= count() || index == index_) return false;
+    if (!load(states_[static_cast<size_t>(index)])) return false;
     endLegacy();
     // Aller sur l'état gardé comme source en fait l'état courant : il cesse d'être gardé
     if (keptSource_ && states_[static_cast<size_t>(index)].id == *keptSource_) keptSource_.reset();
@@ -647,8 +659,9 @@ bool History::jumpTo(int index, Document& doc)
     return true;
 }
 
-void History::moveTo(int index, Document& doc)
+bool History::moveTo(int index, Document& doc)
 {
+    if (!load(states_[static_cast<size_t>(index)])) return false;
     // Comme autant de pas Annuler/Rétablir, mais une seule restauration des pixels. L'œil
     // suit le calque sauf quand une étape (composition, instantané…) l'a elle-même changé.
     if (!visibilityUndoable) {
@@ -662,6 +675,179 @@ void History::moveTo(int index, Document& doc)
     }
     index_ = index;
     apply(states_[static_cast<size_t>(index_)], doc);
+    return true;
+}
+
+// ---------------------------------------------------------------- fichier d'échange
+
+const TileBuffer* History::bufferOf(const State& s, uint64_t layer, int part)
+{
+    if (part == 2) return layer < s.channels.size() ? &s.channels[static_cast<size_t>(layer)].plane.pixels : nullptr;
+    for (const Layer& l : s.layers)
+        if (l.uid == layer) return part == 0 ? &l.pixels : l.mask ? &l.mask->pixels : nullptr;
+    return nullptr;
+}
+
+std::vector<const History::State*> History::otherStates() const
+{
+    std::vector<const State*> out;
+    if (cleared_)
+        for (const State& s : cleared_->states) out.push_back(&s);
+    for (const Snapshot& s : snapshots_) out.push_back(&s.state);
+    for (int far = std::max(index_, count() - 1 - index_); far > 0; --far)
+        for (const int i : {index_ - far, index_ + far})
+            if (i >= 0 && i < count()) out.push_back(&states_[static_cast<size_t>(i)]);
+    if (held_) out.push_back(&*held_);
+    return out;
+}
+
+void History::forgetKept()
+{
+    std::erase_if(kept_, [](const auto& k) { return k.second.tile.use_count() == 1; });
+}
+
+bool History::coldTiles(size_t bytes, std::chrono::microseconds most, std::vector<ColdTile>& out)
+{
+    const auto end = std::chrono::steady_clock::now() + most;
+    if (index_ < 0 || index_ >= count()) return true;
+    if (scan_.state == 0 && scan_.buffer == 0 && scan_.tile == 0) forgetKept();
+    const State& current = states_[static_cast<size_t>(index_)];
+    const std::vector<const State*> others = otherStates();
+    size_t got = 0;
+    unsigned steps = 0;
+    std::vector<const TileBuffer*> same; // le même tampon dans chaque autre état
+    for (; scan_.state < others.size(); ++scan_.state, scan_.buffer = scan_.tile = 0) {
+        const State& s = *others[scan_.state];
+        const size_t planes = s.layers.size() * 2;
+        for (; scan_.buffer < planes + s.channels.size(); ++scan_.buffer, scan_.tile = 0) {
+            if ((++steps & 63) == 0 && std::chrono::steady_clock::now() >= end) return false;
+            const int part = scan_.buffer >= planes ? 2 : static_cast<int>(scan_.buffer % 2);
+            const uint64_t id = part == 2 ? scan_.buffer - planes : s.layers[scan_.buffer / 2].uid;
+            const TileBuffer* const buffer = bufferOf(s, id, part);
+            if (!buffer || buffer->tiles().empty()) continue;
+            // Une révision égale : les mêmes tuiles. Le courant les tient, ou un état plus proche les donnera à son tour
+            const TileBuffer* const now = bufferOf(current, id, part);
+            if (now && now->revision() == buffer->revision()) continue;
+            same.assign(others.size(), nullptr);
+            bool nearer = false;
+            for (size_t i = 0; i < others.size() && !nearer; ++i) {
+                same[i] = bufferOf(*others[i], id, part);
+                nearer = i > scan_.state && same[i] && same[i]->revision() == buffer->revision();
+            }
+            if (nearer) continue;
+            auto it = buffer->tiles().begin();
+            const auto last = buffer->tiles().end();
+            for (size_t i = 0; i < scan_.tile && it != last; ++i) ++it;
+            for (; it != last; ++it, ++scan_.tile) {
+                if ((++steps & 63) == 0 && std::chrono::steady_clock::now() >= end) return false;
+                const std::shared_ptr<Tile>& t = it->second;
+                const int tx = tileKeyX(it->first), ty = tileKeyY(it->first);
+                if (t->away || (now && now->tile(tx, ty) == t.get())) continue;
+                long held = kept_.contains(t.get()) ? 1 : 0;
+                bool later = false;
+                for (size_t i = 0; i < others.size() && !later; ++i)
+                    if (same[i] && same[i]->tile(tx, ty) == t.get()) {
+                        ++held;
+                        later = i > scan_.state;
+                    }
+                if (later || t.use_count() != held || !ownsPixels(*t)) continue;
+                out.push_back({t, id, part, it->first});
+                if ((got += tileBytes(*t)) >= bytes) {
+                    ++scan_.tile;
+                    return false;
+                }
+            }
+        }
+    }
+    scan_ = {};
+    return true;
+}
+
+std::shared_ptr<const SpilledTile> History::keptPlace(const ColdTile& t) const
+{
+    const auto it = kept_.find(t.tile.get());
+    return it == kept_.end() ? nullptr : it->second.place;
+}
+
+size_t History::putAway(std::span<const ColdTile> tiles, std::span<const std::shared_ptr<const SpilledTile>> places, LoosePixels& out)
+{
+    if (index_ < 0 || index_ >= count()) return 0;
+    const std::vector<const State*> others = otherStates();
+    std::vector<const TileBuffer*> same;
+    const TileBuffer* now = nullptr;
+    std::optional<std::pair<uint64_t, int>> at;
+    size_t bytes = 0;
+    for (size_t k = 0; k < tiles.size() && k < places.size(); ++k) {
+        const ColdTile& c = tiles[k];
+        if (!places[k] || !c.tile || c.tile->away) continue;
+        if (at != std::pair(c.layer, c.part)) {
+            at = std::pair(c.layer, c.part);
+            now = bufferOf(states_[static_cast<size_t>(index_)], c.layer, c.part);
+            same.clear();
+            for (const State* s : others)
+                if (const TileBuffer* b = bufferOf(*s, c.layer, c.part)) same.push_back(b);
+        }
+        const int tx = tileKeyX(c.key), ty = tileKeyY(c.key);
+        if (now && now->tile(tx, ty) == c.tile.get()) continue;
+        const long in = std::count_if(same.begin(), same.end(), [&](const TileBuffer* b) { return b->tile(tx, ty) == c.tile.get(); });
+        // Une seule référence de plus que les nôtres, et la tuile sert ailleurs
+        if (in == 0 || c.tile.use_count() != in + 1 + (kept_.contains(c.tile.get()) ? 1 : 0) || !ownsPixels(*c.tile)) continue;
+        bytes += tileBytes(*c.tile);
+        takePixels(*c.tile, places[k], out);
+        kept_.erase(c.tile.get());
+        spilled_ = true;
+    }
+    return bytes;
+}
+
+bool History::fetch(std::vector<Tile*>& tiles, const std::vector<std::shared_ptr<Tile>>& owners) const
+{
+    if (tiles.empty()) return true;
+    std::vector<std::shared_ptr<const SpilledTile>> places;
+    for (const Tile* t : tiles) places.push_back(t->away);
+    std::atomic<bool> all = true;
+    parallelFor(tiles.size(), [&](size_t i) {
+        if (!fetchPixels(*tiles[i])) all = false;
+    });
+    for (size_t i = 0; i < tiles.size(); ++i)
+        if (!tiles[i]->away) kept_.insert_or_assign(tiles[i], Kept{owners[i], places[i]});
+    if (!all) unreadable_ = true;
+    return all;
+}
+
+namespace {
+void awayTiles(const TileBuffer& b, std::unordered_set<const Tile*>& seen, std::vector<Tile*>& tiles, std::vector<std::shared_ptr<Tile>>& owners)
+{
+    for (const auto& [key, t] : b.tiles())
+        if (t->away && seen.insert(t.get()).second) {
+            tiles.push_back(t.get());
+            owners.push_back(t);
+        }
+}
+} // namespace
+
+bool History::load(const Plane& plane) const
+{
+    if (!spilled_) return true;
+    std::unordered_set<const Tile*> seen;
+    std::vector<Tile*> tiles;
+    std::vector<std::shared_ptr<Tile>> owners;
+    awayTiles(plane.pixels, seen, tiles, owners);
+    return fetch(tiles, owners);
+}
+
+bool History::load(const State& s) const
+{
+    if (!spilled_) return true;
+    std::unordered_set<const Tile*> seen;
+    std::vector<Tile*> tiles;
+    std::vector<std::shared_ptr<Tile>> owners;
+    for (const Layer& l : s.layers) {
+        awayTiles(l.pixels, seen, tiles, owners);
+        if (l.mask) awayTiles(l.mask->pixels, seen, tiles, owners);
+    }
+    for (const AlphaChannel& c : s.channels) awayTiles(c.plane.pixels, seen, tiles, owners);
+    return fetch(tiles, owners);
 }
 
 std::optional<Rect> paintedArea(const Document& a, const Document& b)
