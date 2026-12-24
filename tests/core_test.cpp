@@ -29675,6 +29675,108 @@ static void testTextAlternates()
 }
 
 // Encres des calques de remplissage, des contours de forme et des effets : gardées dans les deux fichiers, peintes telles
+// Variantes de glyphes posées par Photoshop (Txt2, « /9 /0 » du texte) : lues sur leurs caractères, gardées avec le fichier
+static void testPsdTextAlternates()
+{
+    using namespace img;
+    using E = psd::EngineValue;
+    const auto parse = [](std::string text) { return psd::parseEngine(psd::View(reinterpret_cast<const uint8_t*>(text.data()), text.size())); };
+    Document d(200, 80);
+    TextContent t;
+    t.text = "a\xF0\x9F\x98\x80MKz"; // un caractère de deux unités UTF-16
+    t.kerning = CharStyle::Kerning::Optical; // connu de Txt2 seul : le bloc est écrit
+    d.addLayer("Titre");
+    d.layer(d.active()).text = std::make_shared<const TextContent>(t);
+    const auto plain = savePsd(d);
+    const std::function<void(E&)> wide = [&](E& v) { // les chaînes de Txt2 sont en UTF-16
+        if (v.type == E::Type::RawString) v.type = E::Type::String;
+        for (auto& [key, item] : v.items) wide(item);
+        for (E& item : v.array) wide(item);
+    };
+    // Le fichier tel que Photoshop l'écrirait : ses plages dans l'objet du texte
+    const auto with = [&](const std::string& runs) {
+        auto file = psd::parseFile(plain);
+        for (psd::Block& b : file.blocks) {
+            if (b.key != "Txt2") continue;
+            E root = psd::parseEngine(*b.data, true);
+            E* list = root.get("1") ? root.get("1")->get("1") : nullptr;
+            CHECK(list && list->type == E::Type::Array && !list->array.empty() && list->array[0].get("0"));
+            if (!list || list->array.empty() || !list->array[0].get("0")) continue;
+            E picks = parse("<< /0 [ " + runs + " ] >>");
+            wide(picks);
+            list->array[0].get("0")->set("9", std::move(picks));
+            b.data = psd::share(psd::writeEngine(root, true));
+        }
+        CHECK(file.block("Txt2"));
+        return psd::writeFile(file);
+    };
+    const auto textOf = [](const Document& doc) { return doc.layer(doc.layerCount() - 1).text; };
+    const auto txt2 = [](const std::vector<uint8_t>& bytes) {
+        const auto file = psd::parseFile(bytes);
+        const psd::Block* b = file.block("Txt2");
+        return b ? *b->data : psd::Bytes();
+    };
+    const std::string runs = "<< /0 << >> /1 3 >> << /0 << /0 << /0 812 /1 (salt) /2 [ 2 ] >> >> /1 1 >> << /0 << /0 << /0 40 /1 (ss01) /2 [ 1 ] >> >> /1 1 >>";
+    const auto source = with(runs);
+    std::vector<std::string> notes;
+    const Document read = openPsd(source, &notes);
+    const auto got = textOf(read);
+    CHECK(got && got->text == t.text);
+    if (!got) return;
+    CHECK(!got->styleAt(0).alternate && !got->styleAt(1).alternate && got->styleAt(5).alternate == (GlyphAlternate{"salt", 2}));
+    CHECK(got->styleAt(6).alternate == (GlyphAlternate{"ss01", 1}) && !got->styleAt(7).alternate); // après la dernière plage : rien
+    // Enregistré sans modification : le même texte, sans avertissement
+    notes.clear();
+    const auto again = savePsd(read, {}, &notes);
+    CHECK(!anyWarning(notes, {"variantes"}) && txt2(again) == txt2(source));
+    CHECK(textOf(openPsd(again)) && *textOf(openPsd(again)) == *got);
+    // Un autre réglage du texte garde les variantes du fichier, avec le numéro de leur glyphe
+    Document sized = read;
+    TextContent bigger = *got;
+    bigger.restyle(0, bigger.text.size(), [](CharStyle& c) { c.size = 33; });
+    sized.layer(sized.layerCount() - 1).text = std::make_shared<const TextContent>(bigger);
+    notes.clear();
+    const auto resaved = savePsd(sized, {}, &notes);
+    const Document sizedBack = openPsd(resaved);
+    CHECK(!anyWarning(notes, {"variantes"}) && textOf(sizedBack)->styleAt(0).size == 33 && textOf(sizedBack)->styleAt(5).alternate == (GlyphAlternate{"salt", 2}));
+    CHECK(textOf(sizedBack)->styleAt(6).alternate == (GlyphAlternate{"ss01", 1}));
+    const auto kept = txt2(resaved);
+    const std::string glyph = "812";
+    CHECK(std::search(kept.begin(), kept.end(), glyph.begin(), glyph.end()) != kept.end());
+    // Une variante retirée ne revient pas
+    Document bare = read;
+    TextContent without = *got;
+    without.restyle(0, without.text.size(), [](CharStyle& c) { c.alternate.reset(); });
+    bare.layer(bare.layerCount() - 1).text = std::make_shared<const TextContent>(without);
+    notes.clear();
+    const Document bareBack = openPsd(savePsd(bare, {}, &notes));
+    CHECK(!anyWarning(notes, {"variantes"}));
+    for (size_t at : {0, 1, 5, 6, 7}) CHECK(!textOf(bareBack)->styleAt(at).alternate);
+    // Des caractères tapés ailleurs : ces plages ne valent plus, et c'est dit
+    Document typed = read;
+    TextContent longer = *got;
+    longer.replaceText(0, 0, "xy");
+    CHECK(longer.styleAt(7).alternate == (GlyphAlternate{"salt", 2}));
+    typed.layer(typed.layerCount() - 1).text = std::make_shared<const TextContent>(longer);
+    notes.clear();
+    const Document typedBack = openPsd(savePsd(typed, {}, &notes));
+    CHECK(textOf(typedBack)->text == longer.text && anyWarning(notes, {"variantes de glyphes"}));
+    // Format d'Imagine
+    const auto native = encodeDocument(read);
+    Document opened(1, 1);
+    std::string error;
+    CHECK(decodeDocument(native.data(), native.size(), opened, error) && *textOf(opened) == *got);
+    // Plages abîmées : rien, sans perdre le texte
+    for (const char* bad : {"", "<< >>", "<< /0 << /0 << /0 1 /1 (sal) /2 [ 1 ] >> >> /1 9 >>", "<< /0 << /0 << /0 1 /1 (salt) /2 [ 0 ] >> >> /1 9 >>",
+                            "<< /0 << /0 << /0 1 /1 (salt) /2 [ 65536 ] >> >> /1 9 >>", "<< /0 << /0 << /0 1 /1 (salt) /2 [ ] >> >> /1 9 >>",
+                            "<< /0 << /0 << /1 (salt) /2 [ 1 ] >> >> /1 -4 >>", "<< /0 << /0 << /0 1 /1 7 /2 [ 1 ] >> >> /1 9 >>"}) {
+        const Document doc = openPsd(with(bad));
+        CHECK(textOf(doc) && textOf(doc)->text == t.text);
+        if (textOf(doc))
+            for (size_t at : {0, 1, 5, 6, 7}) CHECK(!textOf(doc)->styleAt(at).alternate);
+    }
+}
+
 // quelles et converties elles-mêmes (PhotoCraft : io/src/blocks.rs, compose/src/cmyk_split.rs, gradient_fill.rs)
 static void testFillInks()
 {
@@ -42086,6 +42188,7 @@ static void testFrequencySeparation()
     X(testFrameFit) \
     X(testAutoNest) \
     X(testAutoNestLockFiles) \
+    X(testPsdTextAlternates) \
     X(testBendPath) \
     X(testCropFrame) \
     X(testSoftObjectEdge) \

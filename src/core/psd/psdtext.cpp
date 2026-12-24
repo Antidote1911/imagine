@@ -440,7 +440,7 @@ std::string withBreaks(std::string s) // « \r » de Photoshop → « \n »
 }
 
 struct CharacterRun {
-    uint32_t sheet = 0, txt2 = 0;
+    uint32_t sheet = 0, txt2 = 0, pick = 0;
     bool off = false;
     int kern = 0;
     bool operator==(const CharacterRun&) const = default;
@@ -456,6 +456,43 @@ const E* txt2Object(const E* txt2, std::optional<size_t> index, const std::strin
     std::string t = *s->str();
     if (t.ends_with('\r')) t.pop_back();
     return withBreaks(std::move(t)) == text ? o : nullptr;
+}
+
+// Les variantes que Photoshop pose sur des caractères (panneau Glyphes, ou celles proposées sous la sélection) ne sont que dans
+// Txt2, « /9 /0 » du texte : des plages « << /0 << /0 << /0 glyphe /1 (salt) /2 [ 2 ] >> >> /1 longueur UTF-16 >> », « /0 » vide
+// sans variante. Le numéro du glyphe n'est que ce que cela donnait dans la police du fichier (PhotoCraft, txt2_alternate).
+// Rend une variante, ou rien, pour chaque caractère
+std::vector<std::optional<GlyphAlternate>> alternatesOf(const E* object, const std::vector<Character>& chars)
+{
+    std::vector<std::optional<GlyphAlternate>> out(chars.size()), picks;
+    std::vector<double> lengths;
+    for (const E& r : listOf(object ? object->path({"0", "9", "0"}) : nullptr)) {
+        if (picks.size() >= kMaxRuns) break;
+        const E* length = r.get("1");
+        lengths.push_back((length ? length->number() : std::nullopt).value_or(0));
+        picks.emplace_back();
+        const E* pick = r.path({"0", "0"});
+        const E *tag = pick ? pick->get("1") : nullptr, *value = pick ? at(listOf(pick->get("2")), 0) : nullptr;
+        if (!tag || !tag->str() || tag->str()->size() != 4 || !std::ranges::all_of(*tag->str(), [](char c) { return c >= ' ' && c <= '~'; })) continue;
+        if (value && value->whole() && *value->whole() > 0 && *value->whole() <= 65535) picks.back() = GlyphAlternate{*tag->str(), static_cast<int>(*value->whole())};
+    }
+    if (picks.empty()) return out;
+    lengths.push_back(0); // après la dernière plage : rien
+    picks.emplace_back();
+    const std::vector<uint32_t> run = owners(chars, lengths);
+    for (size_t i = 0; i < chars.size(); ++i) out[i] = picks[run[i]];
+    return out;
+}
+
+// Les variantes du texte sont encore celles de son objet Txt2 : le fichier peut les garder
+bool sameAlternates(const TextContent& t, const E* object)
+{
+    if (!object) return false;
+    const std::vector<Character> chars = characters(t.text);
+    const auto was = alternatesOf(object, chars);
+    for (size_t i = 0; i < chars.size(); ++i)
+        if (t.styleAt(chars[i].at).alternate != was[i]) return false;
+    return true;
 }
 
 std::optional<size_t> frameOf(const E& object)
@@ -686,6 +723,8 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
             const std::vector<uint32_t> o = owners(chars, l);
             for (size_t i = 0; i < chars.size(); ++i) per[i].txt2 = o[i];
         }
+        const auto alternates = alternatesOf(object, chars);
+        for (size_t i = 1; i < chars.size(); ++i) per[i].pick = per[i - 1].pick + (alternates[i] != alternates[i - 1]);
         const auto styleFor = [&](const CharacterRun& r) {
             CharStyle s = resolved[std::min<size_t>(r.sheet, resolved.size() - 1)].style;
             s.kern = r.kern;
@@ -705,7 +744,10 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
         };
         std::vector<CharRun> charRuns;
         for (size_t i = 0; i < per.size(); ++i)
-            if (i == 0 || !(per[i] == per[i - 1])) charRuns.push_back({chars[i].at, styleFor(per[i])});
+            if (i == 0 || !(per[i] == per[i - 1])) {
+                charRuns.push_back({chars[i].at, styleFor(per[i])});
+                charRuns.back().style.alternate = alternates[i];
+            }
         if (charRuns.empty()) charRuns.push_back({0, styleFor({})});
         c.setCharRuns(std::move(charRuns));
 
@@ -1230,6 +1272,7 @@ struct TextState {
         std::shared_ptr<const TextContent> text;
         std::optional<size_t> pathFrame;
         std::optional<size_t> from; // copie de cet objet de Txt2 (calque dupliqué)
+        E alternates;               // ses variantes de glyphes, telles que dans le fichier
     };
     std::vector<Entry> changed;
     bool any = false;
@@ -1280,16 +1323,20 @@ bool linesOnLowerHalf(const TextContent& t)
 
 bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
 {
-    // Un PSD n'a pas de place pour une variante de glyphe, sauf celle d'une fonction qu'il sait allumer
-    bool lost = false;
-    const std::shared_ptr<const TextContent> text = std::any_of(l.text->runs.begin(), l.text->runs.end(), [](const CharRun& r) { return r.style.alternate.has_value(); }) || l.text->alternate
-                                                        ? std::make_shared<const TextContent>(l.text->withoutAlternates(lost)) : l.text;
-    if (lost) out.warn(layerNote(l.name, translate("core", "des variantes de glyphes ne tiennent pas dans un PSD : elles restent dessinées, et leur caractère d'origine revient si le texte y est modifié")));
-    if (linesOnLowerHalf(*text)) out.warn(layerNote(l.name, translate("core", "texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première")));
     if (!out.texts) out.texts = std::make_shared<TextState>(out);
     TextState& state = *out.texts;
     const Block* block = typeBlock(raw);
     const auto old = block ? parseTySh(*block->data) : std::nullopt;
+    // Les variantes venues du fichier y restent. Une autre demande le numéro d'un glyphe de la police de Photoshop : elle n'a pas
+    // de place, sauf celle d'une fonction qu'il sait allumer
+    const E* const object = old ? txt2Object(state.txt2.get(), textIndex(*old), l.text->text) : nullptr;
+    const bool keepsAlternates = sameAlternates(*l.text, object);
+    bool lost = false;
+    const std::shared_ptr<const TextContent> text =
+        !keepsAlternates && (l.text->alternate || std::any_of(l.text->runs.begin(), l.text->runs.end(), [](const CharRun& r) { return r.style.alternate.has_value(); }))
+            ? std::make_shared<const TextContent>(l.text->withoutAlternates(lost)) : l.text;
+    if (lost) out.warn(layerNote(l.name, translate("core", "des variantes de glyphes ne tiennent pas dans un PSD : elles restent dessinées, et leur caractère d'origine revient si le texte y est modifié")));
+    if (linesOnLowerHalf(*text)) out.warn(layerNote(l.name, translate("core", "texte sur un tracé enregistré sans la moitié opposée : ses lignes suivantes reviendront à la suite de la première")));
     const auto was = block ? parseText(*block->data, state.txt2.get(), out.ctx.cmyk.get()) : std::nullopt;
     const auto pathFrame = was && was->text.box == text->box && was->text.onPath() == text->onPath() ? was->pathFrame : std::nullopt;
     std::optional<TySh> made;
@@ -1339,7 +1386,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
         if (!made) made = *old;
         setIndex(made->text, index);
     }
-    if (changed || !own) state.changed.push_back({index, text, pathFrame, changed ? std::nullopt : had});
+    if (changed || !own) state.changed.push_back({index, text, pathFrame, changed ? std::nullopt : had, keepsAlternates && object->path({"0", "9"}) ? *object->path({"0", "9"}) : E()});
     state.any = true;
     if (made) {
         Bytes data = writeTySh(*made);
@@ -1393,6 +1440,7 @@ void finishText(Export& out)
         if (frame == frames.size()) frames.push_back(point);
         if (e.text->onPath()) writeTextPath(frames[frame], *e.text->shape);
         objects[e.index] = txt2ObjectFor(*e.text, frame, fonts);
+        if (!e.alternates.items.empty()) objects[e.index].get("0")->set("9", e.alternates);
     }
     // La mise en page gardée ailleurs pour d'anciennes versions ne vaut plus pour ces textes
     root.erase("DocumentObjects");
