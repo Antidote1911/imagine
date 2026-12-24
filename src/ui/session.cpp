@@ -1514,7 +1514,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         ox = r.x;
         oy = r.y;
     }
-    const auto [dx, dy] = img::copyOffset(from, blocks, target);
+    const auto [dx, dy] = img::copyOffset(from, blocks, target, {ox, oy}, artboard && *artboard);
     // Des plans de travail dupliqués seuls par la boîte ont leur place à côté de ce que montre ce document ; un glisser, ou
     // d'autres calques avec eux, gardent la place d'avant (PhotoCraft #28103)
     std::optional<std::vector<std::pair<int, int>>> shifts;
@@ -1533,8 +1533,16 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     if (shifts) {
         const std::vector<int> placed = doc_.selectedBlocks();
         for (size_t k = 0; k < placed.size() && k < shifts->size(); ++k) img::moveArtboard(doc_, placed[k], (*shifts)[k].first, (*shifts)[k].second);
-    } else if (dx + ox || dy + oy) {
-        for (const int i : doc_.selectedBlocks()) doc_.moveLayerBy(i, dx + ox, dy + oy);
+    } else if (dx || dy) {
+        // Un masque délié vient avec la copie, à la même distance d'elle, et reste délié (PhotoCraft #9684, #27089)
+        for (const int i : doc_.selectedBlocks()) {
+            doc_.moveLayerBy(i, dx, dy);
+            for (int k = doc_.subtreeStart(i); k <= i; ++k) {
+                img::Layer& l = doc_.layer(k);
+                if (l.mask && !l.mask->linked) l.mask->x += dx, l.mask->y += dy;
+                if (l.vmask && !l.vmask->linked) img::translateVectorMask(*l.vmask, dx, dy);
+            }
+        }
     }
     // Un plan copié hors de la zone de travail l'agrandit : par zones de travail entières depuis la boîte, au plus juste
     // après un glisser
@@ -3656,7 +3664,7 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     }
     emit layersChanged();
     emit pixelsChanged(into != 0 ? docRect() : QRect(topLeft, rgba.size()));
-    commit(into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : tr("Coller"));
+    commit(into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller"));
 }
 
 // ---------------------------------------------------------------- remplissages

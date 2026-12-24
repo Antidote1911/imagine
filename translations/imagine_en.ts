@@ -26930,6 +26930,10 @@ Do you want to continue?</translation>
         <translation>Paste Outside</translation>
     </message>
     <message>
+        <source>Coller en place</source>
+        <translation>Paste in Place</translation>
+    </message>
+    <message>
         <source>Coller</source>
         <translation>Paste</translation>
     </message>

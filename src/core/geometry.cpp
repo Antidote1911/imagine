@@ -1289,7 +1289,7 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target, bo
 }
 } // namespace
 
-std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target)
+std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target, std::pair<int, int> origin, bool chosen)
 {
     Rect all;
     bool shows = false, meets = false;
@@ -1308,9 +1308,15 @@ std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& bloc
     if (!shows)
         for (const int i : blocks)
             if (doc.layer(i).adjustment) take(i, true);
-    if (meets) return {0, 0};
-    if (all.empty()) return {0, 0};
-    return {target.x + static_cast<int>(std::floor((target.w - all.w) / 2.0)) - all.x, target.y + static_cast<int>(std::floor((target.h - all.h) / 2.0)) - all.y};
+    if (meets || all.empty()) return origin;
+    // Vers la gauche ou le haut, la copie finit sur le centre (un demi vers le bas) ; vers la droite ou le bas, sur le
+    // dernier pixel entier avant lui. L'écart compte l'origine du plan (PhotoCraft #27139)
+    const auto move = [&](double delta, int from) {
+        if (chosen) return static_cast<int>(std::floor(delta)) + from;
+        delta += from;
+        return static_cast<int>(delta > 0 ? std::ceil(delta) - 1 : std::floor(delta));
+    };
+    return {move(target.x + target.w / 2.0 - (all.x + all.w / 2.0), origin.first), move(target.y + target.h / 2.0 - (all.y + all.h / 2.0), origin.second)};
 }
 
 } // namespace img

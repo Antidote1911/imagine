@@ -1329,7 +1329,9 @@ private slots:
         run("edit.paste");
         QCOMPARE(s->doc().layer(3).x, 100);
         QCOMPARE(s->doc().layer(3).y, 100);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Coller"));
         run("edit.pasteSpecial.pasteInPlace");
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Coller en place"));
         QCOMPARE(s->doc().layer(4).x, 100);
         s->undo();
         s->undo();
@@ -21669,6 +21671,28 @@ private slots:
             QCOMPARE(dest.docRect(), QRect(0, 0, 400, 300));
             QCOMPARE(dest.doc().layerCount(), 0);
             QCOMPARE(dest.history().index(), kept);
+        }
+        // Hors du canevas, la copie est centrée avec ses masques déliés, même dans un groupe, et ils restent déliés
+        // (PhotoCraft #9684, #27089, #27139)
+        for (const bool grouped : {false, true}) {
+            Session source(img::Document(400, 300), QStringLiteral("Nouveau"));
+            source.addLayer();
+            img::Layer& l = *source.doc().activeLayer();
+            l.pixels.fillRect({20, 200, 40, 40}, {0, 90, 0, 255});
+            l.mask.emplace(0);
+            l.mask->linked = false;
+            l.mask->pixels.fillRect({30, 210, 10, 10}, {255, 255, 255, 255});
+            l.vmask.emplace();
+            l.vmask->linked = false;
+            l.vmask->path = img::rectShape(25, 205, 30, 30);
+            if (grouped) source.doc().setActive(source.doc().groupLayers(0, 0, "Groupe"));
+            Session dest(img::Document(200, 100), QStringLiteral("Nouveau"));
+            QVERIFY(dest.receiveLayers(source.doc(), {}, uint64_t(0)));
+            const img::Layer& got = dest.doc().layer(0);
+            QCOMPARE(img::contentBounds(got), (img::Rect{79, 30, 40, 40}));
+            QVERIFY(!got.mask->linked && !got.vmask->linked);
+            QCOMPARE(img::coverageBounds(*got.mask), (img::Rect{89, 40, 10, 10}));
+            QCOMPARE(got.vmask->path.controlBounds().value(), (std::array<double, 4>{84, 35, 114, 65}));
         }
         // Un plan qui n'est plus dans le document : refus
         QVERIFY(!boards->receiveLayers(s->doc(), {}, uint64_t(1) << 60));

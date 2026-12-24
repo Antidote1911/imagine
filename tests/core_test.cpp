@@ -19788,9 +19788,9 @@ static void testCopyOffset()
         Document t = two();
         const int x = t.layerCount() - 1, p = x - 1;
         t.layer(x).visible = false;
-        CHECK((place(t, {x}) == Offset{60, -170} && place(t, {p, x}) == kBoth));
+        CHECK((place(t, {x}) == Offset{59, -170} && place(t, {p, x}) == kBoth));
         t.layer(x).visible = true, t.layer(x).clipped = true;
-        CHECK((place(t, {x}) == Offset{60, -170} && place(t, {p, x}) == kBoth));
+        CHECK((place(t, {x}) == Offset{59, -170} && place(t, {p, x}) == kBoth));
         t.layer(x).clipped = false;
         shown(t.layer(x), {50, 230, 10, 10});
         CHECK((place(t, {p, x}) == Offset{-95, -170}));
@@ -19800,13 +19800,27 @@ static void testCopyOffset()
         Document u = start();
         const int tall = pixels(u, {20, 20, 100, 200});
         shown(u.layer(tall), {50, 200, 10, 10});
-        CHECK((place(u, {tall}) == Offset{45, -155}));
+        CHECK((place(u, {tall}) == Offset{44, -155}));
         // Un calque entièrement caché laisse le réglage copié avec lui se placer seul
         Document v = start();
         const int gone = pixels(v, {20, 20, 40, 20}), neg = invert(v);
         shown(v.layer(gone), {});
         mask(v, neg, off);
         CHECK(place(v, {gone, neg}) == kCentred);
+    }
+    // Vers la droite ou le bas, la copie s'arrête sur le dernier pixel avant le centre (PhotoCraft #27139) ; dans un plan de
+    // travail son origine compte dans l'écart, sauf s'il est désigné par son nom
+    for (const auto& [r, x, y] : std::initializer_list<std::tuple<Rect, int, int>>{{{20, 200, 40, 40}, 79, 30}, {{80, 200, 40, 40}, 80, 30}, {{300, 0, 40, 40}, 80, 29},
+                                                                                   {{20, 200, 41, 41}, 79, 29}, {{20, 200, 39, 39}, 80, 30}, {{30, 99, 40, 40}, 30, 99}}) {
+        Document t = start();
+        const auto [dx, dy] = place(t, {pixels(t, r)});
+        CHECK(r.x + dx == x && r.y + dy == y);
+    }
+    for (const auto& [r, chosen, x, y] : std::initializer_list<std::tuple<Rect, bool, int, int>>{
+             {{350, 150, 20, 20}, false, 389, 164}, {{10, 260, 20, 20}, false, 389, 165}, {{20, 200, 40, 40}, true, 380, 155}, {{20, 20, 40, 40}, false, 320, 120}}) {
+        Document t = start();
+        const auto [dx, dy] = copyOffset(t, {pixels(t, r)}, {0, 0, 200, 150}, {300, 100}, chosen);
+        CHECK(r.x + dx == x && r.y + dy == y);
     }
     for (const bool nested : {true, false}) {
         // Un groupe masqué n'a pas de place : seul il reste, à côté d'un autre il suit
