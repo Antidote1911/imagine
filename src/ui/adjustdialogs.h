@@ -102,6 +102,8 @@ inline std::array<float, 3> rgbFloats(const QColor& c)
     return {v(static_cast<float>(c.redF())), v(static_cast<float>(c.greenF())), v(static_cast<float>(c.blueF()))};
 }
 
+enum class TrackScale; // scaledslider.h
+
 class AdjustDialog : public QDialog {
     Q_OBJECT
 public:
@@ -151,7 +153,7 @@ public:
     // Champ numérique avec son curseur dessous, sur deux lignes de la grille ; rend le champ
     enum class Readout { Standard, Signed, Integer, Hundredths };
     class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0,
-                                    Readout format = Readout::Standard);
+                                    Readout format = Readout::Standard, std::optional<TrackScale> track = {}); // track : sinon selon la plage
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);

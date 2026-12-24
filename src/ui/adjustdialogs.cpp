@@ -406,7 +406,7 @@ private:
 };
 } // namespace
 
-QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double max, double value, int decimals, Readout format)
+QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double max, double value, int decimals, Readout format, std::optional<TrackScale> track)
 {
     const double scale = std::pow(10.0, decimals);
     auto* field = new AdjustmentField(format);
@@ -414,7 +414,7 @@ QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double
     field->setRange(min, max);
     field->setValue(value);
     field->setAccessibleName(label);
-    auto* slider = new ScaledSlider(trackScaleFor(min, max));
+    auto* slider = new ScaledSlider(track.value_or(trackScaleFor(min, max)));
     slider->setAccessibleName(label);
     if (format == Readout::Signed) {
         const QString range = tr("Minimum : %1, Maximum : %2").arg(min).arg(max);

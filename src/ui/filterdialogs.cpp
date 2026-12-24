@@ -7,6 +7,7 @@
 #include "imagepick.h"
 #include "icons.h"
 #include "pluginpreview.h"
+#include "scaledslider.h"
 #include "shapepicker.h"
 
 #include "core/channels.h"
@@ -310,9 +311,9 @@ std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const Q
     return LastFilter{name, fn()};
 }
 
-QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, double max, double value, int decimals, const QString& unit)
+QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, double max, double value, int decimals, const QString& unit, std::optional<TrackScale> track = {})
 {
-    QDoubleSpinBox* f = dlg.addSlider(label, min, max, value, decimals);
+    QDoubleSpinBox* f = dlg.addSlider(label, min, max, value, decimals, AdjustDialog::Readout::Standard, track);
     f->setSuffix(QStringLiteral(" ") + unit);
     return f;
 }
@@ -538,8 +539,8 @@ std::optional<LastFilter> runMedian(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureDustAndScratches(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Antipoussière"));
-    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("dustRadius"), 1), 0, QObject::tr("pixels"));
-    QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("dustThreshold"), 0), 0, QObject::tr("niveaux"));
+    QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("dustRadius"), 1), 0, QObject::tr("pixels"), TrackScale::DustRadius);
+    QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("dustThreshold"), 0), 0, QObject::tr("niveaux"), TrackScale::DustThreshold);
     const auto r = runFilter(dlg, session, QObject::tr("Antipoussière"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());

@@ -8,6 +8,8 @@ enum class TrackScale {
     Linear,
     Log,       // plages où max/min dépasse 500 (règle de PhotoCraft, LOG_SLIDER_RATIO)
     Cube,      // Contour progressif des masques (Power(3))
+    DustRadius,    // Antipoussière, Rayon : 1 à 100 px sur plus de la moitié de la piste (PhotoCraft #29536)
+    DustThreshold, // Antipoussière, Seuil : 0 à 160 sur 85 % de la piste
     BrushSize, // taille des formes de 1 à 5000 px : points relevés par PhotoCraft (SIZE_TRACK)
 };
 

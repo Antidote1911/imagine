@@ -22,6 +22,26 @@ constexpr int kSteps = 10000; // finesse de la piste pour le style
 constexpr std::array<std::pair<double, double>, 9> kSizeTrack{{
     {0, 1}, {0.25, 51}, {0.5, 100}, {0.75, 197}, {0.8, 275}, {0.875, 437}, {0.9, 480}, {0.95, 2165}, {1, 5000}
 }};
+// Pistes de l'Antipoussière (position, valeur) : droites entre les points
+constexpr std::array<std::pair<double, double>, 4> kDustRadius{{{0, 1}, {0.55, 100}, {0.8, 200}, {1, 500}}};
+constexpr std::array<std::pair<double, double>, 4> kDustThreshold{{{0, 0}, {0.7, 128}, {0.85, 160}, {1, 255}}};
+
+double pieceValue(const std::array<std::pair<double, double>, 4>& track, double t)
+{
+    size_t i = 1;
+    while (i + 1 < track.size() && t > track[i].first) ++i;
+    const auto [t0, v0] = track[i - 1];
+    const auto [t1, v1] = track[i];
+    return v0 + (t - t0) / (t1 - t0) * (v1 - v0);
+}
+double piecePosition(const std::array<std::pair<double, double>, 4>& track, double value)
+{
+    size_t i = 1;
+    while (i + 1 < track.size() && value > track[i].second) ++i;
+    const auto [t0, v0] = track[i - 1];
+    const auto [t1, v1] = track[i];
+    return t0 + (value - v0) / (v1 - v0) * (t1 - t0);
+}
 } // namespace
 
 TrackScale trackScaleFor(double min, double max) { return min > 0 && max / min > 500 ? TrackScale::Log : TrackScale::Linear; }
@@ -34,6 +54,8 @@ double trackPosition(TrackScale scale, double value, double min, double max)
     switch (scale) {
     case TrackScale::Log: return min > 0 ? std::log(value / min) / std::log(max / min) : linear;
     case TrackScale::Cube: return std::cbrt(linear);
+    case TrackScale::DustRadius: return piecePosition(kDustRadius, value);
+    case TrackScale::DustThreshold: return piecePosition(kDustThreshold, value);
     case TrackScale::BrushSize:
         for (size_t i = 1; i < kSizeTrack.size(); ++i) {
             const auto [t0, v0] = kSizeTrack[i - 1];
@@ -54,6 +76,8 @@ double trackValue(TrackScale scale, double t, double min, double max)
     switch (scale) {
     case TrackScale::Log: return min > 0 ? min * std::pow(max / min, t) : linear;
     case TrackScale::Cube: return min + t * t * t * (max - min);
+    case TrackScale::DustRadius: return pieceValue(kDustRadius, t);
+    case TrackScale::DustThreshold: return pieceValue(kDustThreshold, t);
     case TrackScale::BrushSize:
         for (size_t i = 1; i < kSizeTrack.size(); ++i) {
             const auto [t0, v0] = kSizeTrack[i - 1];
