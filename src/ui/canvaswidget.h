@@ -269,6 +269,7 @@ public:
     std::optional<QRectF> moveControlsRect() const; // cadre des Options de transf. de l'outil Déplacement, à l'écran
     // Mode Masque visible : le cadre de ce qu'il sélectionne, montré à côté (PhotoCraft 8d6ded454f), sans poignées actives
     std::optional<QRectF> quickMaskControlsRect() const;
+    std::vector<img::Document::EffectFrame> effectFrames_; // au dernier changement de pixels
     mutable std::optional<std::optional<img::Rect>> quickMaskBounds_; // calculé une fois par changement de pixels
     // Avis de la boîte qui vient de s'ouvrir : gardé pour le relâchement si un appui l'a ouverte
     bool holdFilterNotice(int notice)

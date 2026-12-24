@@ -177,6 +177,14 @@ public:
     int height() const { return h_; }
     // Plus grande portée des styles de calque visibles : une modification redessine autant autour d'elle
     int styleMargin() const;
+    // Calques dont un effet s'étire sur leur cadre ou se cale sur son coin (dégradé, motif, texture) : identifiant et cadres de
+    // styleFrame. Quand l'un change, l'effet change partout, pas seulement près des pixels retouchés
+    struct EffectFrame {
+        uint64_t uid = 0;
+        Rect visible, opaque;
+        bool operator==(const EffectFrame&) const = default;
+    };
+    std::vector<EffectFrame> effectFrames() const;
     Rect bounds() const { return {0, 0, w_, h_}; }
     // Change la taille de la zone de travail sans toucher aux calques ; la sélection est retirée.
     void setSize(int width, int height);

@@ -14447,6 +14447,48 @@ private slots:
         QVERIFY(same());
     }
 
+    // Un dégradé aligné sur le calque s'étire sur ses pixels : un trait qui en agrandit le cadre le change partout, à l'aller
+    // comme à l'annulation
+    void strokeStretchesGradientOverlay()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(1500, 1200, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        s->addLayer();
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items = {img::defaultEffect(img::FxKind::GradientOverlay)};
+        QVERIFY(style->items[0].gradient.align);
+        s->doc().layer(1).style = style;
+        s->commit(QStringLiteral("Style"));
+        canvas->fitToWindow();
+        const auto dab = [&](QPointF doc) {
+            const QPointF at = canvas->fromDoc(doc);
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent e(type, at, canvas->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(canvas, &e);
+            }
+        };
+        w.setTool(Tool::Brush);
+        w.tools().brush.size = 200;
+        dab({200, 200});
+        canvas->grab();
+        const auto same = [&] {
+            const QImage shown = canvas->grab().toImage();
+            emit s->pixelsChanged(s->docRect());
+            return shown == canvas->grab().toImage();
+        };
+        dab({1300, 1000});
+        QVERIFY2(same(), "trait");
+        s->undo();
+        QVERIFY2(same(), "annuler");
+        s->redo();
+        QVERIFY2(same(), "rétablir");
+    }
+
     // De même pour le tracé de travail (PhotoCraft selected_document_geometry, active_paths) ; la Sélection de tracé rend alors le
     // calque de forme actif sans lui prendre sa place (untarget_saved_path_off ne vaut que pour un tracé enregistré)
     void workPathStaysChosen()

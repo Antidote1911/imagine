@@ -661,7 +661,16 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours)
     const int m = session_->doc().styleMargin();
     // Un changement de la pile, même hors de la vue, peut atteindre les tuiles voisines.
-    const QRect r = session_->doc().filterMargin() >= 0 ? session_->docRect() : changed.adjusted(-m, -m, m, m).intersected(session_->docRect());
+    QRect area = changed;
+    // Un dégradé ou un motif posé sur le cadre d'un calque change partout avec lui ; cadre d'avant inconnu : toute l'image
+    std::vector<img::Document::EffectFrame> frames = session_->doc().effectFrames();
+    for (const auto& f : frames) {
+        const auto was = std::find_if(effectFrames_.begin(), effectFrames_.end(), [&](const auto& e) { return e.uid == f.uid; });
+        if (was == effectFrames_.end()) area = session_->docRect();
+        else if (!(*was == f)) area = area.united(toQRect(was->visible)).united(toQRect(f.visible));
+    }
+    effectFrames_ = std::move(frames);
+    const QRect r = session_->doc().filterMargin() >= 0 ? session_->docRect() : area.adjusted(-m, -m, m, m).intersected(session_->docRect());
     if (r.isEmpty()) return;
     pyramid_.invalidate(toRect(r));
     const QRectF view(fromDoc(r.topLeft()), QSizeF(r.width() * zoom_, r.height() * zoom_));

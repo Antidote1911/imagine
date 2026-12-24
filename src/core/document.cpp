@@ -1885,6 +1885,23 @@ int Document::styleMargin() const
     return m;
 }
 
+std::vector<Document::EffectFrame> Document::effectFrames() const
+{
+    const auto follows = [](const Effect& e) {
+        if (!e.enabled) return false;
+        if (e.kind == FxKind::GradientOverlay) return e.gradient.align;
+        if (e.kind == FxKind::PatternOverlay) return e.link;
+        return e.fill != FxFill::Color || (e.kind == FxKind::BevelEmboss && e.texture && e.link);
+    };
+    std::vector<EffectFrame> frames;
+    for (int i = 0; i < layerCount(); ++i) {
+        const Layer& l = layers_[static_cast<size_t>(i)];
+        if (l.style && l.style->active() && std::any_of(l.style->items.begin(), l.style->items.end(), follows))
+            frames.push_back({l.uid, styleFrame(i), styleFrame(i, true)});
+    }
+    return frames;
+}
+
 Rect Document::styleFrame(int i, bool opaque) const
 {
     // Cadre serré des pixels (gardé par identifiant du calque et tuiles, le calcul parcourt tout le calque)
