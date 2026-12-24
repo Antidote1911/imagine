@@ -366,7 +366,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Les fichiers PSD et PSB sont lus et écrits par bandes. Un document de 20 000 ou 30 000 pixels de côté s'ouvre si ses pixels
   tiennent dans les trois quarts de la mémoire libre.
-- Les fichiers `.imagine`, TIFF et JPEG sont aussi écrits par bandes, et les grands TIFF, PNG et JPEG courants lus de même. Si
+- Les fichiers `.imagine`, TIFF, PNG et JPEG sont aussi écrits par bandes, et les grands TIFF, PNG et JPEG courants lus de même. Si
   l'écriture échoue, l'ancien fichier reste intact.
 - Les fichiers Imagine, PSD et PSB avec calques conservent les calques sélectionnés et le calque actif.
   Si vous avez désélectionné tous les calques, la liste se rouvre sans cible.
@@ -1228,6 +1228,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   telle quelle.
 - Sur un grand document, un filtre dynamique appliqué sans boîte, son œil et son opacité se calculent sans bloquer
   l’interface. L’image d’avant reste affichée jusqu’au résultat ; un clic ou une touche attend la fin du calcul.
+- Peindre sur le masque filtrant ne relance pas les filtres : seule la partie peinte est mise à jour au relâchement.
 - **Filtre › Divers › Séparation de fréquences** sépare le calque actif en deux calques groupés au-dessus de lui : **Basse
   fréquence** (tons et couleurs) et **Haute fréquence** (grain et détails, en Lumière linéaire). Ensemble, ils redonnent
   l’image ; l’original reste intact dessous. L’aperçu montre les deux côte à côte : glissez sur l’image pour régler le
@@ -1815,8 +1816,8 @@ assistant.
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,
   Imagine signale les modes sans équivalent et les enregistre en Normal.
-- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, TIFF et BMP. Les BigTIFF s’ouvrent ; l’enregistrement
-  en TIFF reste limité à 4 Go.
+- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, TIFF et BMP. Un TIFF de plus de 4 Go est
+  enregistré en BigTIFF, calques compris ; certains logiciels ne lisent pas cette forme.
 - Imagine ouvre et enregistre les **WebP** même si le module WebP de Qt est absent. L’ouverture
   tient compte de l’orientation EXIF, de la transparence et du profil ICC. Pour charger chaque image
   d’un WebP animé dans un calque, utilisez **Fichier › Importation › Images vidéo dans des calques**.

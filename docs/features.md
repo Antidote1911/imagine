@@ -325,7 +325,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Shift + click) to group, merge, delete or move them
 - PSD and PSB files are read and written in bands. A document 20,000 or 30,000 pixels wide opens if its pixels fit in three
   quarters of the free memory.
-- Imagine, TIFF and JPEG files are also written in bands, and common large TIFF, PNG and JPEG files are read the same way. If
+- Imagine, TIFF, PNG and JPEG files are also written in bands, and common large TIFF, PNG and JPEG files are read the same way. If
   writing fails, the previous file is left untouched.
 - Imagine files and layered PSD and PSB files remember the selected layers and the active layer.
   Deselect all layers before saving to reopen the document with no layer targeted.
@@ -1112,6 +1112,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   drag. OK waits until the full image is ready, then keeps it as is.
 - On a large document, a smart filter applied without a dialog, its eye and its opacity are computed without blocking the
   interface. The previous image stays on screen until the result is ready; a click or a key waits for it.
+- Painting on the filter mask does not run the filters again: only the painted part is updated when you release the button.
 - **Filter › Other › Frequency Separation** splits the active layer into two layers grouped above it: **Low Frequency**
   (tone and color) and **High Frequency** (texture and detail, in Linear Light). Together they give the image back; the
   original stays untouched below. The preview shows both side by side: drag on the image to set the radius, or with the
@@ -1662,8 +1663,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`
   format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,
   Imagine warns you about modes with no equivalent and saves them as Normal.
-- Opens the formats Qt can read and saves PNG, JPEG, TIFF and BMP. BigTIFF files can be opened; saving as TIFF is still
-  limited to 4 GB.
+- Opens the formats Qt can read and saves PNG, JPEG, TIFF and BMP. A TIFF over 4 GB is saved as
+  BigTIFF, layers included; some programs cannot read this form.
 - Imagine opens and saves **WebP** files even when the Qt WebP plugin is missing. It reads EXIF
   orientation, transparency and embedded ICC profiles. To load each frame of an animated WebP into
   a separate layer, use **File › Import › Video Frames to Layers**.

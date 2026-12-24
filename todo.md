@@ -1284,11 +1284,13 @@ est terminée. Les écarts qui restent sont en section 7.
       masques de sélection, contenus d'objets dynamiques, indices des couleurs indexées.
 - [ ] Fichier d'échange : mesurer la mémoire sous macOS (inactif en attendant), essayer sous Windows, sur un disque lent et sur un
       disque vraiment plein, passer au disque suivant quand le premier refuse.
-- [ ] Encore entiers en mémoire : PNG à l'enregistrement, TIFF à calques en ordre Intel, JPEG progressifs, autres
+- [ ] Encore entiers en mémoire : TIFF à calques en ordre Intel, JPEG progressifs, autres
       formats ; TIFF à couches séparées à l'enregistrement seulement.
-- [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Pas essayé avec un vrai fichier
-      de plus de 4 Go. Essai `testFilesByBands`.
-- [ ] Écriture en BigTIFF : un TIFF de plus de 4 Go est encore refusé à l'enregistrement.
+- [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
+- [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
+      par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.
+- [x] PNG enregistrés par bandes, compression répartie sur les cœurs, série 234 : 20 000 × 20 000 px en 3,9 s au lieu de 20,5,
+      464 Mio au lieu de 1 731. Essai `writesPngByBands`.
 - [x] BMP gris : octets de bourrage en fin de rangée mis à zéro, série 232.
 - [x] Récupération après un plantage, comme PhotoCraft : copie de secours des documents modifiés toutes les 10 minutes, dans un
       dossier à part, réouverte au lancement suivant ; Préférences › Gestion des fichiers, série 230. Une copie reprise par deux
@@ -6673,7 +6675,11 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
       prennent plus leur calcul (plus de 55 s → 1,1 s), série 232.
 - [x] Filtre dynamique sans boîte, visibilité et opacité d'un filtre dynamique : calculés dans un autre fil, attente de
       l'interface de 119 à 606 ms → 8 à 20 ms (12 Mpx), série 232. Un clic ou une touche attend le résultat.
-- [ ] Peindre sur le masque filtrant : encore calculé dans le fil de l'interface.
+- [x] Peindre sur le masque filtrant : les filtres se calculent une fois hors du fil de l'interface, puis seules les tuiles
+      touchées sont mélangées, série 234. 24 Mpx : 740 à 802 ms → 14 à 18 ms au relâchement. Essais `testFilterMaskRender`,
+      `lateFilterMask`.
+- [ ] Masque filtrant : l'image change au relâchement, pas pendant le trait ; un deuxième trait commencé avant la fin du calcul
+      des filtres l'attend.
 - [x] Grands pinceaux : tampons du Clonage, de la Forme d'historique et des retouches répartis sur les cœurs, et tous les
       pinceaux en 16 et 32 bits, série 222. À 1000 px sur 24 Mpx, 15 à 39 ms par position deviennent 1 à 5. Essai `testSharedDabs`.
 - [x] Correcteur : raccord au relâchement sur plusieurs cœurs, 9,4 s → 0,5 s pour un long trait de 1000 px, série 222. Essai
