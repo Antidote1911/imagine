@@ -1864,6 +1864,7 @@ Portrait, 5 x 7	แนวตั้ง 5 x 7
 Position	ตำแหน่ง
 Position and Size	ตำแหน่งและขนาด
 Position:	ตำแหน่ง:
+PostScript (72 points/inch)	PostScript (72 จุด/นิ้ว)
 Postcard	โปสการ์ด
 Poster	โปสเตอร์
 Poster Edges	ขอบโปสเตอร์
@@ -2527,6 +2528,7 @@ Total Ink	หมึกทั้งหมด
 Trace Contour	ติดตามรูปร่าง
 Trace Contour…	ติดตาม Contour…
 Tracking:	การติดตาม:
+Traditional (72.27 points/inch)	แบบดั้งเดิม (72.27 จุด/นิ้ว)
 Transfer	โอน
 Transform	แปลงร่าง
 Transform Selection	แปลงการเลือก

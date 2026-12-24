@@ -6873,6 +6873,23 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       - Ctrl+Tab dans l'ordre d'ouverture (#27775), tiret des cibles de Magnétisme (#23447), format des pixels personnalisé
         (#27905), Supprimer l'espace de travail (#28125) ;
       - Main et Zoom momentanés avec plusieurs documents, Ctrl et Alt avec la Main (#27038, #28534).
+- [x] Changements de PhotoCraft de `794d96ce26` à `8514f6e448`, série 247 :
+      - Dupliquer le calque vers un plan de travail du même document (#27140), place comptée depuis le plan d'origine (#28104),
+        essais `duplicateLayerArtboards`, `testCopyOffset` ; Convertir en objet lié : ce calque seul (#26917) ;
+      - filtres Visible et Verrouillé selon les groupes (#27784, #27807) ; raison des réglages grisés (#26481) ;
+      - styles de caractères : la liste change sans étape d'historique, Redéfinir en deux étapes (#27592, #27593) ;
+      - Correction sélective et Cristallisation refusées sur un calque vide (#26545, #27719) ; écrêtages au millième (#26556) ;
+        Antipoussière : médiane d'un carré (#29525) ; Contour du tracé refusé sur un calque masqué ou plusieurs calques
+        (#29335) ; Contracter garde le choix des limites dans un `.atn` (#26973) ;
+      - flèche noire dans la transformation (#28312), intervalles égaux d'une rangée (#28968, #28969), cadre de recadrage
+        caché après Échap ou Entrée (#27080), barre des tâches de toutes les formes (#29033), touche du masque (#29107),
+        X et Y en lecture seule avec des plans de travail (#30118) ;
+      - 3 vignettes gardent les cadres (#28394), Tout regrouper garde l'onglet de devant (#27781) ; Unités et règles :
+        colonnes dans leur unité et Taille Point/Pica (#26003, #26005), essai `columnSizeUnits`.
+      Écarts gardés : une copie vers un plan de travail s'écrit dans un `.atn` par une étape propre à Imagine, avec un
+      avertissement, là où PhotoCraft refuse ; un style créé pendant une saisie reste après son annulation ; Contour du tracé refusé
+      aussi au Pinceau sur un calque masqué par son groupe ; résolutions des Préférences à partir de 1.
+- [ ] À voir sur un écran : flèche noire de la transformation, page Unités et règles, cadre de recadrage caché (série 247).
 - [ ] Repères commentés centrés sur le bord avec OpenGL (#25436) : portés, à voir sur un écran.
 - [x] Rangées d'onglets et gouttières plus claires, comme PhotoCraft (`craft-libs` #11020), série 239.
 - [x] Retour haptique de certaines souris (#25897) : écarté, Qt n'a pas d'équivalent.

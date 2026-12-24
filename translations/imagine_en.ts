@@ -239,6 +239,10 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Dans le plan de travail : %1</source>
+        <translation>In artboard: %1</translation>
+    </message>
+    <message>
         <source>Aucune</source>
         <translation>None</translation>
     </message>
@@ -10800,6 +10804,22 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Impossible de tracer le contour : plusieurs calques sont sélectionnés. Sélectionnez un seul calque.</source>
+        <translation>Could not stroke the path because several layers are selected. Select a single layer.</translation>
+    </message>
+    <message>
+        <source>Impossible de tracer le contour : le calque cible est masqué.</source>
+        <translation>Could not stroke the path because the target layer is hidden.</translation>
+    </message>
+    <message>
+        <source>Impossible d'exécuter la commande Correction sélective : le calque actif est vide.</source>
+        <translation>Could not complete the Selective Color command because the active layer is empty.</translation>
+    </message>
+    <message>
+        <source>Impossible d'exécuter la commande : la zone sélectionnée est vide.</source>
+        <translation>Could not complete the command because the selected area is empty.</translation>
+    </message>
+    <message>
         <source>Autre…</source>
         <translation>Custom…</translation>
     </message>
@@ -18817,6 +18837,42 @@ Do you want to continue?</translation>
 <context>
     <name>Preferences</name>
     <message>
+        <source>Unités utilisées pour le texte</source>
+        <translation>Units to use for type</translation>
+    </message>
+    <message>
+        <source>Taille de colonne utilisée pour le recadrage et la taille de l'image</source>
+        <translation>Column size used for Crop and Image Size</translation>
+    </message>
+    <message>
+        <source>Largeur de gouttière utilisée pour le recadrage et la taille de l'image</source>
+        <translation>Gutter width used for Crop and Image Size</translation>
+    </message>
+    <message>
+        <source>Définit la résolution des préréglages de nouveau document destinés à l'impression</source>
+        <translation>Set the resolution for new document presets destined for print</translation>
+    </message>
+    <message>
+        <source>Définit la résolution des préréglages de nouveau document destinés à l'écran</source>
+        <translation>Set the resolution for new document presets destined for the screen</translation>
+    </message>
+    <message>
+        <source>Taille Point/Pica</source>
+        <translation>Point/Pica Size</translation>
+    </message>
+    <message>
+        <source>PostScript (72 points/pouce)</source>
+        <translation>PostScript (72 points/inch)</translation>
+    </message>
+    <message>
+        <source>Traditionnel (72,27 points/pouce)</source>
+        <translation>Traditional (72.27 points/inch)</translation>
+    </message>
+    <message>
+        <source>Définition de la taille du pica</source>
+        <translation>Pica size definition</translation>
+    </message>
+    <message>
         <source>Sans perte</source>
         <translation>Lossless</translation>
     </message>
@@ -19691,10 +19747,6 @@ Do you want to continue?</translation>
     <message>
         <source>Diagnostic</source>
         <translation>Diagnostics</translation>
-    </message>
-    <message>
-        <source> pt</source>
-        <translation> pt</translation>
     </message>
     <message>
         <source>Gouttière :</source>
@@ -26547,6 +26599,14 @@ Do you want to continue?</translation>
 <context>
     <name>Session</name>
     <message>
+        <source>La copie sortirait des coordonnées possibles dans ce plan de travail.</source>
+        <translation>The copy would fall outside the possible coordinates in this artboard.</translation>
+    </message>
+    <message>
+        <source>Les copies sortiraient des coordonnées possibles dans ce document.</source>
+        <translation>The copies would fall outside the possible coordinates in this document.</translation>
+    </message>
+    <message>
         <source>Calque 0</source>
         <translation>Layer 0</translation>
     </message>
@@ -28435,6 +28495,18 @@ Do you want to continue?</translation>
 <context>
     <name>TextStylesPanel</name>
     <message>
+        <source>Appliquer le style de caractère nommé</source>
+        <translation>Apply Named Character Style</translation>
+    </message>
+    <message>
+        <source>Effacer les remplacements de caractères</source>
+        <translation>Clear Character Overrides</translation>
+    </message>
+    <message>
+        <source>Modifier le style de caractère nommé</source>
+        <translation>Modify Named Character Style</translation>
+    </message>
+    <message>
         <source>Effacer le remplacement</source>
         <translation>Clear Override</translation>
     </message>
@@ -28497,10 +28569,6 @@ Do you want to continue?</translation>
     <message>
         <source>Nouveau style de paragraphe</source>
         <translation>New Paragraph Style</translation>
-    </message>
-    <message>
-        <source>Nouveau style de caractère</source>
-        <translation>New Character Style</translation>
     </message>
     <message>
         <source>Options de style de paragraphe</source>

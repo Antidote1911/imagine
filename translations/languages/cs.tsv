@@ -1904,6 +1904,7 @@ Portrait, 5 x 7	Na výšku, 5 x 7
 Position	Poloha
 Position and Size	Poloha a velikost
 Position:	Umístění:
+PostScript (72 points/inch)	PostScript (72 bodů/palec)
 Postcard	Pohlednice
 Poster	Plakát
 Poster Edges	Plakátové okraje
@@ -2583,6 +2584,7 @@ Torn Edges	Roztřepené okraje
 Trace Contour	Obkreslit obrys
 Trace Contour…	Obkreslit obrys…
 Tracking:	Prostrkání:
+Traditional (72.27 points/inch)	Tradiční (72,27 bodu/palec)
 Transfer	Přenos
 Transform	Transformace
 Transform Selection	Transformovat výběr

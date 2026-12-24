@@ -1929,6 +1929,7 @@ Portrait, 5 x 7	Pysty, 5 x 7
 Position	Sijainti
 Position and Size	Sijainti ja koko
 Position:	Sijainti:
+PostScript (72 points/inch)	PostScript (72 pistettä/tuuma)
 Postcard	Postikortti
 Poster	Juliste
 Poster Edges	Julistereunat
@@ -2607,6 +2608,7 @@ Total Ink	Musteen kokonaismäärä
 Trace Contour	Jäljitä ääriviiva
 Trace Contour…	Jäljitä ääriviiva…
 Tracking:	Kirjainväli:
+Traditional (72.27 points/inch)	Perinteinen (72,27 pistettä/tuuma)
 Transfer	Siirto
 Transform	Muunna
 Transform Selection	Muunna valinta

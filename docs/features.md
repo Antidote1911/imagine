@@ -166,6 +166,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`). In full screen, or once `Tab` has
   hidden the panels, move the pointer to the edge to reveal them
 - View › Actual Size, Print Size, Fit Layer(s) on Screen; Show › Pixel Grid, Selection Edges, Layer Edges
+- In **Preferences › Units & Rulers**, **Point/Pica Size** counts 72 or 72.27 points per inch in rulers and sizes.
 - Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
   Paper presets retain their physical dimensions. Pixel grids use the print resolution. Screen presets
   and the clipboard keep their pixel dimensions at the screen resolution.
@@ -182,7 +183,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Print Size** divides the whole-number part of your screen resolution setting by the image resolution.
   **Actual Size** uses the physical screen dimensions reported by the system and falls back to the screen
   resolution setting when measurements are unavailable. Both commands change only the zoom.
-- Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a live rectangle shape layer (Fill, Stroke, stroke width and type, Corner radius of all or each corner, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image, More Properties) and the text being typed; drag it by its grip, pin or reset its position
+- Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a shape layer (Fill, Stroke, stroke width and type, Corner radius of a rectangle, triangle or polygon, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image, More Properties) and the text being typed; drag it by its grip, pin or reset its position
 - Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl and .acb import), new swatch, new group, rename, delete, reset.
   Double-click a swatch or group or press F2 to edit its name. Press Enter to
   confirm or Escape to cancel.
@@ -192,7 +193,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   field to restore collapsed groups. You can delete individual search results.
   Clear the search field to delete a whole group.
 - Panel menu (≡ button of each panel group): tab group, the panel's own rows, float, dock, move to another group, close, move the group up or down
-- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area; drag a tab to another pane, or off the tab bars to float it (Esc cancels); drop a floating window by its title on a tab bar to dock it; drop a tab or a window on a floating window's title bar to join it as a tab; Cascade and Tile lay floating windows out without docking them; the views of one document are numbered ":1", ":2"
+- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area; drag a tab to another pane, or off the tab bars to float it (Esc cancels); drop a floating window by its title on a tab bar to dock it; drop a tab or a window on a floating window's title bar to join it as a tab; Cascade and Tile lay floating windows out without docking them; the views of one document are numbered ":1", ":2"; Consolidate All to Here in the tab menu keeps the front tab
 - Window › Arrange: Match Zoom, Location, Rotation and All across open documents
 - Window › Arrange › New Window: a second view of the same document, in a tab beside the first (own zoom, scroll and rotation)
 - As you pan across a large photo, each view caches up to 128 MiB of recently
@@ -245,7 +246,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Shape layers also provide guides and snap targets; a shape with a stroke aligns by its path. Selected pixels do not align
   to other layers. With several layers selected, distances start from their common frame.
 - With the **Move** tool, drag a layer near two others to match their spacing or centre it
-  between them. The two gaps appear in the ruler unit. Turn on **Smart Guides**, **Snap**
+  between them. Every equal gap of the row appears in the ruler unit. Turn on **Smart Guides**, **Snap**
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
 - With snapping on, a dragged layer also lines up with its start position. Visible slices, layer-based ones included,
   attract the Move tool, the Rectangular Marquee, the Rectangle and the Crop.
@@ -380,7 +381,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
-- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one; an artboard copied to another document lands beside what is there and grows its canvas
+- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one; an artboard copied to another document lands beside what is there and grows its canvas; a single layer can also be copied into an artboard of the same document
 - In the Layers panel, **Create New Group** puts the selected layers in the group. Ctrl + click creates an empty group
   below the active layer, Alt + click opens the dialog.
 - Move tool: a press on an artboard's name selects the board and switches to the Artboard tool
@@ -516,7 +517,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Smart Objects and Smart Filters
 
 - Smart Objects, embedded or linked: Layer › Smart Objects (convert, New Smart Object via Copy, Edit Contents in its
-  own tab, Replace and Export Contents, Relink, Update Modified Content, Embed, Convert to Linked, Convert to Layers,
+  own tab, Replace and Export Contents, Relink, Update Modified Content, Embed, Convert to Linked (this layer only), Convert to Layers,
   Reset Transform, Stack Mode), File › Open as Smart Object, Place Embedded and Place Linked; transforms are lossless
   (always resampled from the contents). Copies share their contents. The Layers panel shows a badge and
   lets you filter by link status. Statistics, Load Files into Stack, frames and Package use Smart Objects.
@@ -624,7 +625,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
-- Select › Modify › Contract keeps the slope of a feathered edge.
+- Select › Modify › Contract keeps the slope of a feathered edge. An `.atn` action keeps its "Apply effect at canvas bounds" choice.
 - Polygonal Lasso: a click within 3 px of the first point closes the outline. Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
 - Lasso and Polygonal Lasso: hold Alt to switch between freehand and straight segments. Space moves the outline while
   drawing; right-click or Backspace removes the last point.
@@ -948,7 +949,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   64 times. Confirming applies the full calculation. Clear **Resample** to change resolution or print
   size while keeping the pixel count.
   The gear menu has **Scale Styles**, on by default, to resize layer effects with the image.
-- **Image Size** and **Canvas Size** support columns. Set the width and gutter in points under
+- **Image Size** and **Canvas Size** support columns. Set the width and the gutter, each in its own unit, under
   **Preferences › Units & Rulers**. By default, two 180-point columns and one 12-point gutter span
   372 pixels at 72 ppi. The estimated size of the flattened image accounts for color mode and bit depth.
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat and arbitrary image rotation.
@@ -1454,7 +1455,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the path as a selection.
 - In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
-  midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.
+  midpoint of each subpath and reduces it back to zero at the end. Stroking is refused on a hidden layer and with
+  several layers selected. Undo removes all the strokes in one step.
 - With the **Pen**, press the last anchor to remove its outgoing handle, or drag from it to pull a new one. Hold Alt to
   adjust the previous anchor's handle.
 - With the **Curvature Pen**, drag an anchor to reshape the curve. Hold Ctrl to move it

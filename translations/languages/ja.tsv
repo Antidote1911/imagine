@@ -1907,6 +1907,7 @@ Portrait, 5 x 7	縦向き、5 x 7
 Position	位置
 Position and Size	位置とサイズ
 Position:	位置:
+PostScript (72 points/inch)	PostScript (72 ポイント/インチ)
 Postcard	はがき
 Poster	ポスター
 Poster Edges	ポスターエッジ
@@ -2577,6 +2578,7 @@ Total Ink	インク総量
 Trace Contour	輪郭のトレース
 Trace Contour…	輪郭のトレース…
 Tracking:	トラッキング:
+Traditional (72.27 points/inch)	従来方式 (72.27 ポイント/インチ)
 Transfer	伝達
 Transform	変形
 Transform Selection	選択範囲を変形

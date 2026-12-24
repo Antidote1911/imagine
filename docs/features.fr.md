@@ -198,6 +198,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`). En plein écran, ou
   quand `Tab` a masqué les panneaux, amenez le pointeur au bord pour les faire paraître
 - Affichage › Taille réelle, Taille d'impression, Ajuster le ou les calques à l'écran ; Afficher › Grille de pixels, Contours de la sélection, Contours du calque
+- Dans **Préférences › Unités et règles**, **Taille Point/Pica** compte 72 ou 72,27 points par pouce dans les règles et les tailles.
 - Dans **Préférences › Unités et règles**, choisissez la résolution d'impression et celle de l'écran
   de 1 à 10 000 ppp. Les préréglages papier conservent leurs dimensions physiques. Les grilles en pixels
   utilisent la résolution d'impression. Les formats écran et le presse-papiers gardent leur taille en pixels
@@ -205,7 +206,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Taille d'impression** divise la partie entière de la résolution d'écran configurée par la résolution
   de l'image. **Taille réelle** utilise les dimensions physiques de l'écran annoncées par le système et
   se rabat sur la préférence si ces mesures manquent. Ces commandes modifient seulement le zoom.
-- Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme rectangle dynamique (Fond, Contour, épaisseur et type du contour, Rayon des angles, de tous ou de chacun, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image, Plus de propriétés) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
+- Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme (Fond, Contour, épaisseur et type du contour, Rayon des angles d'un rectangle, d'un triangle ou d'un polygone, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image, Plus de propriétés) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
 - Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl et .acb en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser.
   Double-cliquez sur une nuance ou un groupe, ou appuyez sur F2, pour modifier son nom.
   Validez avec Entrée ou annulez avec Échap.
@@ -216,7 +217,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Échap dans le champ rétablit les groupes repliés. Pendant la recherche, vous pouvez
   supprimer une nuance individuelle. Effacez le champ pour supprimer un groupe entier.
 - Menu du panneau (bouton ≡ de chaque groupe de panneaux) : groupe d'onglets, lignes propres au panneau, faire flotter, ancrer, déplacer vers un autre groupe, fermer, monter ou descendre le groupe
-- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents ; glisser un onglet vers un autre cadre, ou hors des barres pour le rendre flottant (Échap annule) ; lâcher une fenêtre flottante par son titre sur une barre d'onglets pour l'ancrer ; déposer un onglet ou une fenêtre sur la barre de titre d'une fenêtre flottante l'y joint en onglet ; Cascade et Mosaïque rangent les fenêtres flottantes sans les ancrer ; les vues d'un même document sont numérotées « :1 », « :2 »
+- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents ; glisser un onglet vers un autre cadre, ou hors des barres pour le rendre flottant (Échap annule) ; lâcher une fenêtre flottante par son titre sur une barre d'onglets pour l'ancrer ; déposer un onglet ou une fenêtre sur la barre de titre d'une fenêtre flottante l'y joint en onglet ; Cascade et Mosaïque rangent les fenêtres flottantes sans les ancrer ; les vues d'un même document sont numérotées « :1 », « :2 » ; Tout regrouper, au menu d'un onglet, garde l'onglet de devant
 - Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
 - Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document, dans un onglet à côté de la première (zoom, défilement et rotation propres)
 - Pour parcourir une grande photo, chaque vue garde en mémoire les tuiles les plus
@@ -273,7 +274,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les calques de forme servent aussi de repères et de cibles du magnétisme ; une forme à contour s’aligne par son tracé. Des
   pixels sélectionnés ne s’alignent sur aucun calque. Avec plusieurs calques choisis, les distances partent de leur cadre commun.
 - Avec **Déplacement**, approchez un calque de deux autres pour reproduire leur espacement
-  ou pour le centrer entre eux. Les deux intervalles s’affichent dans l’unité des règles.
+  ou pour le centrer entre eux. Tous les intervalles égaux de la rangée s’affichent dans l’unité des règles.
   Activez **Repères commentés**, **Magnétisme** et **Magnétisme › Calques**. Maintenez **Ctrl**
   pendant le glisser pour suspendre le magnétisme.
 - Avec le magnétisme, un calque déplacé s’aligne aussi sur sa position de départ. Les tranches affichées, y compris d’après
@@ -426,7 +427,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
-- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif ; un plan de travail copié vers un autre document se place à côté de ce qui s’y trouve et agrandit la zone de travail
+- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif ; un plan de travail copié vers un autre document se place à côté de ce qui s’y trouve et agrandit la zone de travail ; un calque seul se copie aussi dans un plan de travail du même document
 - Dans le panneau Calques, **Créer un groupe** range les calques choisis dans le groupe. Ctrl + clic crée un groupe vide
   sous le calque actif, Alt + clic ouvre la boîte de dialogue.
 - Outil Déplacement : un appui sur le nom d'un plan de travail le sélectionne et passe à l'outil Plan de travail
@@ -572,7 +573,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Objets dynamiques incorporés ou liés : Calque › Objets dynamiques (convertir, Nouvel objet dynamique par Copier,
   Modifier le contenu dans son propre onglet, Remplacer et Exporter le contenu, Rééditer le lien, Mettre à jour le
-  contenu modifié, Incorporer, Convertir en objet lié, Convertir en calques, Réinitialiser la transformation, Mode
+  contenu modifié, Incorporer, Convertir en objet lié (ce calque seul), Convertir en calques, Réinitialiser la transformation, Mode
   d'empilement), Fichier › Ouvrir en tant qu'objet dynamique, Importer et incorporer, Importer et lier ;
   transformations sans perte (toujours recalculées depuis le contenu). Les copies partagent leur contenu.
   Le panneau Calques affiche un badge et permet de filtrer les objets selon l'état du lien. Statistiques,
@@ -687,7 +688,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
   pinceau et la gomme respectent la sélection
-- Sélection › Modifier › Contracter garde la pente d'un contour progressif.
+- Sélection › Modifier › Contracter garde la pente d'un contour progressif. Une action `.atn` garde son choix « Appliquer l'effet aux limites de la zone de travail ».
 - Lasso polygonal : un clic à 3 px du premier point le ferme. Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
 - Lasso et Lasso polygonal : Alt passe de la main levée aux segments droits, et inversement. Espace déplace le tracé en
   cours ; un clic droit ou Retour arrière retire le dernier point.
@@ -1039,7 +1040,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le menu de l’engrenage propose **Mettre à l’échelle les styles**, cochée par défaut, pour redimensionner
   les effets de calque avec l’image.
 - **Taille de l’image** et **Taille de la zone de travail** proposent les colonnes. Réglez la largeur et
-  la gouttière en points dans **Préférences › Unités et règles**. Avec les valeurs initiales, deux
+  la gouttière, chacune dans son unité, dans **Préférences › Unités et règles**. Avec les valeurs initiales, deux
   colonnes de 180 points et leur gouttière de 12 points occupent 372 pixels à 72 ppp. Le poids estimé
   de l’image aplatie tient compte du mode de couleur et de la profondeur.
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
@@ -1588,6 +1589,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   masquer les vignettes ou choisir une petite, moyenne ou grande vignette.
   **Ctrl + clic** sur une vignette charge le tracé comme sélection.
 - Dans le panneau Tracés, le bouton de contour utilise le Pinceau. Alt + clic ouvre « Contour du tracé ».
+  Le contour est refusé sur un calque masqué et avec plusieurs calques choisis.
   Choisissez parmi 17 outils de peinture et de retouche, chacun avec ses propres réglages.
   « Simuler la pression » fait varier la pression de zéro aux extrémités à son maximum au milieu de chaque sous-tracé.
   Une seule annulation retire tous les contours de l’opération.

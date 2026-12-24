@@ -1893,6 +1893,7 @@ Portrait, 5 x 7	세로, 5 x 7
 Position	위치
 Position and Size	위치 및 크기
 Position:	위치:
+PostScript (72 points/inch)	PostScript(72포인트/인치)
 Postcard	엽서
 Poster	포스터
 Poster Edges	포스터 가장자리
@@ -2563,6 +2564,7 @@ Torn Edges	찢어진 가장자리
 Trace Contour	윤곽선 추적
 Trace Contour…	윤곽선 추적…
 Tracking:	자간:
+Traditional (72.27 points/inch)	전통 방식(72.27포인트/인치)
 Transfer	전달
 Transform	변형
 Transform Selection	선택 영역 변형
