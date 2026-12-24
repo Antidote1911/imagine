@@ -1,6 +1,7 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
 #include "dicomfixture.h"
+#include "psdstrict.h"
 #include "core/xmp.h"
 #include "core/frequency.h"
 #include "core/adjustnative.h"
@@ -165,6 +166,7 @@
 #include <zlib.h>
 #include <cstdlib>
 #include <map>
+#include <source_location>
 #include <sstream>
 #include <vector>
 
@@ -178,6 +180,28 @@ static int failures = 0;
             ++failures; \
         } \
     } while (0)
+
+// Tout PSD écrit par ces essais passe le contrôle strict de sa structure
+static std::set<std::string> psdUnchecked; // blocs et ressources sans règle
+static std::vector<uint8_t> strictPsd(const Document& d, std::string& error, std::vector<std::string>* warnings = nullptr, const PsdWriteOptions& options = {},
+                                      const std::source_location from = std::source_location::current())
+{
+    std::vector<uint8_t> bytes = writePsd(d, error, warnings, options);
+    if (bytes.empty()) return bytes;
+    psdstrict::Checker check;
+    check.kept = d.psd || std::ranges::any_of(d.layers(), [](const Layer& l) { return l.psd || (l.smart && l.smart->contents); });
+    check.run(bytes);
+    for (const std::string& f : check.faults) std::printf("  PSD non conforme (ligne %u) : %s\n", from.line(), f.c_str());
+    failures += static_cast<int>(check.faults.size());
+    psdUnchecked.merge(check.unknown);
+    // Les mêmes fichiers, pour les relire avec d'autres programmes
+    if (const char* dir = std::getenv("IMAGINE_PSD_WRITTEN")) {
+        static int written = 0;
+        std::ofstream(std::filesystem::path(dir) / (std::to_string(++written) + "-ligne" + std::to_string(from.line()) + (bytes[5] == 2 ? ".psb" : ".psd")), std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    return bytes;
+}
 
 static Rgba8 compositeAt(const Document& d, int x, int y)
 {
@@ -2486,7 +2510,7 @@ static void testPathExtras()
         return out;
     };
     std::string error;
-    const std::vector<uint8_t> fresh = writePsd(d, error);
+    const std::vector<uint8_t> fresh = strictPsd(d, error);
     CHECK(!fresh.empty());
     const psd::Bytes expected{7, 'O', 'u', 't', 'l', 'i', 'n', 'e', 0, 2, 0x80, 0};
     CHECK(clipResources(fresh) == std::vector<psd::Bytes>{expected});
@@ -2503,16 +2527,16 @@ static void testPathExtras()
         Document imported;
         CHECK(readPsd(psd::writeFile(f), imported, error));
         CHECK(imported.paths[0].clipping && imported.paths[0].flatness == 1.0);
-        CHECK(clipResources(writePsd(imported, error)) == std::vector<psd::Bytes>{custom});
+        CHECK(clipResources(strictPsd(imported, error)) == std::vector<psd::Bytes>{custom});
         imported.paths[0].flatness = 5;
         const psd::Bytes edited{7, 'O', 'u', 't', 'l', 'i', 'n', 'e', 0, 5, 0, 0, 0, 0, 0, 1};
-        CHECK(clipResources(writePsd(imported, error)) == std::vector<psd::Bytes>{edited});
+        CHECK(clipResources(strictPsd(imported, error)) == std::vector<psd::Bytes>{edited});
         imported.paths[0].clipping = false;
         imported.paths[1].clipping = true;
         const psd::Bytes other{5, 'A', 'u', 't', 'r', 'e', 0, 0, 0, 0};
-        CHECK(clipResources(writePsd(imported, error)) == std::vector<psd::Bytes>{other});
+        CHECK(clipResources(strictPsd(imported, error)) == std::vector<psd::Bytes>{other});
         imported.paths[1].clipping = false;
-        CHECK(clipResources(writePsd(imported, error)).empty());
+        CHECK(clipResources(strictPsd(imported, error)).empty());
     }
 }
 
@@ -3071,7 +3095,7 @@ static void testWarpCylinder()
     };
     CHECK(cylinderStep(l));
     std::string error;
-    const std::vector<uint8_t> psd = writePsd(d, error);
+    const std::vector<uint8_t> psd = strictPsd(d, error);
     CHECK(!psd.empty());
     Document back;
     CHECK(readPsd(psd, back, error));
@@ -3110,7 +3134,7 @@ static void testWarpCylinder()
         };
         PsdWriteOptions options;
         options.big = big;
-        const auto data = writePsd(axes, error, nullptr, options);
+        const auto data = strictPsd(axes, error, nullptr, options);
         const auto file = psd::parseFile(data);
         const auto* block = file.layers.back().block("SoLd");
         CHECK(block && block->data && block->data->size() > 8);
@@ -3135,7 +3159,7 @@ static void testWarpCylinder()
         CHECK(transformSmartObject(object, resize));
         Document result;
         options.big = !big;
-        CHECK(readPsd(writePsd(edit, error, nullptr, options), result, error));
+        CHECK(readPsd(strictPsd(edit, error, nullptr, options), result, error));
         CHECK(flags(cylinderStep(result.layer(result.layerCount() - 1))));
     }
 }
@@ -3673,7 +3697,7 @@ static void testLutFiles()
         for (bool big : {false, true}) {
             PsdWriteOptions options;
             options.big = big;
-            const auto bytes = writePsd(doc, err, nullptr, options);
+            const auto bytes = strictPsd(doc, err, nullptr, options);
             auto parsed = psd::parseFile(bytes);
             auto& layer = parsed.layers.back();
             const auto* block = layer.block("clrL");
@@ -3697,7 +3721,7 @@ static void testLutFiles()
             const auto native = encodeDocument(opened);
             Document restored;
             CHECK(decodeDocument(native.data(), native.size(), restored, err));
-            const auto fixed = writePsd(restored, err, nullptr, options);
+            const auto fixed = strictPsd(restored, err, nullptr, options);
             const auto saved = psd::parseFile(fixed);
             const auto* corrected = saved.layers.back().block("clrL");
             CHECK(corrected && corrected->data && corrected->data->size() > 2);
@@ -5559,7 +5583,7 @@ static void testPathSymmetry()
     CHECK(back.paths.size() == 4 && back.paths[0].symmetry == d.paths[0].symmetry && back.paths[1].symmetry == d.paths[1].symmetry &&
           back.paths[2].symmetry == d.paths[2].symmetry && !back.paths[3].symmetry);
     CHECK(activeSymmetry(back)->axes == 6);
-    const auto psd = writePsd(d, error);
+    const auto psd = strictPsd(d, error);
     Document loaded;
     CHECK(readPsd(psd, loaded, error));
     CHECK(loaded.paths.size() == 4 && !loaded.paths[3].symmetry);
@@ -5570,7 +5594,7 @@ static void testPathSymmetry()
     deactivateSymmetry(loaded);
     loaded.paths[0].symmetry.reset();
     Document again;
-    CHECK(readPsd(writePsd(loaded, error), again, error));
+    CHECK(readPsd(strictPsd(loaded, error), again, error));
     CHECK(again.paths.size() == 4 && !again.paths[0].symmetry && again.paths[1].symmetry && activeSymmetryPath(again) < 0);
 }
 
@@ -10565,7 +10589,7 @@ static void testGradientRatio()
             for (bool big : {false, true}) {
                 PsdWriteOptions options;
                 options.big = big;
-                const auto data = writePsd(d, err, nullptr, options);
+                const auto data = strictPsd(d, err, nullptr, options);
                 Document read(1, 1);
                 CHECK(!data.empty() && readPsd(data, read, err) && read.layer(0).fill && read.layer(0).fill->aspectRatio == 2);
                 CHECK(read.layer(0).fill && read.layer(0).fill->opacity == f.opacity && read.layer(0).fill->opacityMidpoints == f.opacityMidpoints);
@@ -11908,7 +11932,7 @@ static void testFilterLayers()
         std::vector<std::string> warnings;
         PsdWriteOptions options;
         options.big = big;
-        const auto psd = writePsd(e, why, &warnings, options);
+        const auto psd = strictPsd(e, why, &warnings, options);
         Document back(1, 1);
         CHECK(!psd.empty() && readPsd(psd, back, why));
         CHECK(warnings.size() == 2);
@@ -17968,13 +17992,13 @@ static void testLiveShapes()
         pl.fill = std::make_shared<const img::FillContent>(red);
         pl.vmask = img::VectorMask{};
         img::setLiveShape(*pl.vmask, r);
-        const auto psd = img::writePsd(pd, error);
+        const auto psd = strictPsd(pd, error);
         img::Document pback;
         CHECK(!psd.empty() && img::readPsd(psd, pback, error));
         CHECK(pback.layer(0).vmask && img::liveShape(*pback.layer(0).vmask) && *img::liveShape(*pback.layer(0).vmask) == r);
         // Le tracé retouché : l'origine disparaît du fichier réécrit
         pback.layer(0).vmask->path.subpaths[0].knots.pop_back();
-        const auto again = img::writePsd(pback, error);
+        const auto again = strictPsd(pback, error);
         img::Document third;
         CHECK(!again.empty() && img::readPsd(again, third, error) && third.layer(0).vmask && !third.layer(0).vmask->live);
     }
@@ -17989,7 +18013,7 @@ static void testLiveShapes()
         CHECK(gd.isGroup(g));
         gd.layer(g).vmask.emplace().path = img::rectShape(10, 20, 30, 40);
         gd.layer(g).vmask->inverted = true;
-        const auto psd = img::writePsd(gd, error);
+        const auto psd = strictPsd(gd, error);
         img::Document back;
         CHECK(!psd.empty() && img::readPsd(psd, back, error));
         int found = -1;
@@ -24092,7 +24116,7 @@ static void testExactPatternLayers()
         std::string error;
         std::vector<std::string> warnings;
         for (Document* out : {&d, &s}) {
-            const auto bytes = writePsd(*out, error, &warnings);
+            const auto bytes = strictPsd(*out, error, &warnings);
             Document in(1, 1);
             CHECK(!bytes.empty() && readPsd(bytes, in, error, &warnings));
             if (in.layerCount() != 1) {
@@ -25062,7 +25086,7 @@ static void testPixelAspect()
     for (const bool big : {false, true}) {
         PsdWriteOptions options;
         options.big = big;
-        const auto psdFile = [&](const Document& doc) { return writePsd(doc, error, nullptr, options); };
+        const auto psdFile = [&](const Document& doc) { return strictPsd(doc, error, nullptr, options); };
         const auto file = psdFile(d);
         const psd::Bytes ratio{0, 0, 0, 2, 0x3f, 0xf4, 0, 0, 0, 0, 0, 0};
         CHECK(aspects(file) == std::vector<psd::Bytes>{ratio});
@@ -25085,7 +25109,7 @@ static void testPixelAspect()
         for (auto& r : old.resources)
             if (r.id == 1064) r.data = psd::share({0, 0, 0, 2, 0x7f, 0xf8, 0, 0, 0, 0, 0, 0});
         const auto unknown = psd::writeFile(old);
-        CHECK(readPsd(unknown, back, error) && back.pixelAspect.ratio == 1. && aspects(psdFile(back)) == aspects(unknown));
+        CHECK(readPsd(unknown, back, error) && back.pixelAspect.ratio == 1. && aspects(writePsd(back, error, nullptr, options)) == aspects(unknown)); // gardé, abîmé
     }
 }
 
@@ -27237,10 +27261,11 @@ static img::Document withoutPsd(const img::Document& d)
     return one;
 }
 
-static std::vector<uint8_t> savePsd(const img::Document& d, const img::PsdWriteOptions& o = {}, std::vector<std::string>* warnings = nullptr)
+static std::vector<uint8_t> savePsd(const img::Document& d, const img::PsdWriteOptions& o = {}, std::vector<std::string>* warnings = nullptr,
+                                    const std::source_location from = std::source_location::current())
 {
     std::string error;
-    auto bytes = img::writePsd(d, error, warnings, o);
+    auto bytes = strictPsd(d, error, warnings, o, from);
     if (bytes.empty()) std::printf("  PSD non écrit : %s\n", error.c_str());
     CHECK(!bytes.empty());
     return bytes;
@@ -27306,7 +27331,8 @@ static void testPsdLibraryLinks()
         const auto bytes = psd::writeFile(file);
         const Document external = openPsd(bytes);
         CHECK(psd::cachedSmartSource(external.layer(1)) == Source::Linked);
-        CHECK(linkBlock(savePsd(external)) == linkBlock(bytes));
+        std::string error;
+        CHECK(linkBlock(writePsd(external, error)) == linkBlock(bytes)); // le lien abîmé reste tel quel
     }
 }
 
@@ -27903,6 +27929,153 @@ static void testPsdModes()
     sameDocument("converti en 16 bits", rgb, openPsd(savePsd(rgb)), 2);
 }
 
+// Structure écrite, dans des documents de toutes sortes ; savePsd la contrôle (tests/psdstrict.h)
+static void testPsdStrict()
+{
+    using namespace img;
+    const auto all = [](const Document& d) {
+        for (const bool big : {false, true})
+            for (const bool compatible : {true, false}) {
+                PsdWriteOptions o;
+                o.big = big;
+                o.maximizeCompatibility = compatible;
+                savePsd(d, o);
+            }
+    };
+    // Les fichiers d'exemple, tout étant récrit par Imagine
+    for (const char* name : {"bichromie.psd", "bitmap.psd", "effet_superpositions.psd", "gen_rgb8.psb", "indexe.psd", "multicouche.psd", "objet_bibliotheque.psd", "objet_style.psd",
+                             "ressources.psd", "texte_deforme.psd"})
+        all(withoutPsd(openPsd(readFixture((std::string("psd/") + name).c_str()))));
+
+    // Modes et profondeurs ; largeurs, hauteurs et noms impairs ; calques vides, hors du canevas et fractions d'octet
+    for (const ColorMode mode : {ColorMode::Grayscale, ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab})
+        for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            if (sample == SampleType::F32 && mode != ColorMode::Rgb && mode != ColorMode::Grayscale) continue;
+            Document d(37, 23);
+            d.resolution = 299.7;
+            d.addLayer("");
+            d.addLayer("é");
+            d.layer(1).pixels.fillRect({-9, -7, 11, 13}, {200, 180, 40, 77});
+            d.addLayer("Дорога 😀");
+            d.layer(2).pixels.fillRect({35, 21, 9, 1}, {20, 60, 100, 255});
+            d.layer(2).mask.emplace(uint8_t{255});
+            d.layer(2).mask->pixels.fillRect({3, 3, 1, 5}, {0, 0, 0, 255});
+            d.layer(2).mask->feather = 1.5f;
+            d.addLayer(std::string(300, 'n'));
+            d.layer(3).mask.emplace(uint8_t{0});
+            d.layer(3).mask->enabled = false;
+            d.layer(3).vmask.emplace().path.subpaths.push_back(rectPath(1, 1, 9, 9));
+            d.layer(3).vmask->density = 0.25f;
+            d.layer(3).locks = LockAll;
+            d.layer(3).color = 7;
+            d.layer(3).link = d.layer(1).link = 5;
+            CHECK(d.groupSelected("Groupe") >= 0);
+            CHECK(d.groupSelected("Dehors") >= 0);
+            convertDepth(d, sample, false, "Fond", "Fusion");
+            convertMode(d, mode, false, "Fond");
+            AlphaChannel c;
+            c.name = "Masque é";
+            c.quickMask = true;
+            c.plane.pixels.fillRect({3, 4, 20, 10}, {255, 255, 255, 255});
+            AlphaChannel ink = c;
+            ink.quickMask = false;
+            ink.name = "Or";
+            ink.spot = true;
+            d.channels = {c, ink};
+            d.guides = {{true, 3.5}, {false, 20}};
+            all(d);
+        }
+
+    // Tous les réglages, tous les effets, tous les fonds
+    {
+        Document d(33, 31);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {120, 80, 40, 255});
+        d.layer(0).background = true;
+        using Kind = Adjustment::Kind;
+        for (int k = 0; k <= static_cast<int>(Kind::Light); ++k) {
+            if (k == static_cast<int>(Kind::Desaturate) || k == static_cast<int>(Kind::ReplaceColor)) continue;
+            const int i = d.addLayer("Réglage " + std::to_string(k));
+            d.layer(i).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = static_cast<Kind>(k)});
+        }
+        for (int k = 0; k < static_cast<int>(FxKind::Count); ++k)
+            for (const FxFill fill : {FxFill::Color, FxFill::Gradient, FxFill::Pattern}) {
+                const int i = d.addLayer("Effet " + std::to_string(k));
+                d.layer(i).pixels.fillRect({5, 5, 9, 9}, {1, 2, 3, 255});
+                LayerStyle style;
+                style.items.push_back(defaultEffect(static_cast<FxKind>(k)));
+                style.items[0].fill = fill;
+                if (k % 2) style.items.push_back(defaultEffect(FxKind::Stroke));
+                d.layer(i).style = std::make_shared<const LayerStyle>(std::move(style));
+            }
+        for (const auto kind : {FillContent::Kind::Solid, FillContent::Kind::Gradient}) {
+            const int i = d.addLayer("Remplissage");
+            FillContent f;
+            f.kind = kind;
+            if (kind == FillContent::Kind::Gradient) f.stops = {{0.f, {1, 0, 0}}, {0.3f, {0, 1, 0}}, {1.f, {0, 0, 1}}};
+            d.layer(i).fill = std::make_shared<const FillContent>(f);
+        }
+        all(d);
+        for (int m = 0; m <= static_cast<int>(BlendMode::Luminosity); ++m) {
+            Document one(5, 3);
+            one.addLayer("Fond");
+            one.addLayer("Mode");
+            one.layer(1).pixels.fillRect({1, 1, 3, 1}, {9, 9, 9, 200});
+            if (static_cast<BlendMode>(m) != BlendMode::PassThrough) one.layer(1).blend = static_cast<BlendMode>(m);
+            savePsd(one);
+        }
+    }
+
+    // Le contrôle voit bien les défauts : chaque octet coupé, chaque longueur ou remplissage faux
+    Document d(9, 7);
+    d.addLayer("Un");
+    d.layer(0).pixels.fillRect({1, 1, 5, 5}, {200, 180, 40, 255});
+    d.addLayer("Deux");
+    LayerStyle style;
+    style.items.push_back(defaultEffect(FxKind::DropShadow));
+    d.layer(1).style = std::make_shared<const LayerStyle>(std::move(style));
+    PsdWriteOptions preview;
+    preview.thumbnail = {{0xFF, 0xD8, 0xFF, 0xD9}, 9, 7};
+    preview.xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>";
+    savePsd(d, preview);
+    const auto good = savePsd(d);
+    const auto faults = [](const std::vector<uint8_t>& bytes) {
+        psdstrict::Checker check;
+        check.run(bytes);
+        return check.faults;
+    };
+    CHECK(faults(good).empty());
+    for (size_t n = 0; n < good.size(); ++n) CHECK(!faults({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}).empty());
+    auto longer = good;
+    longer.push_back(0);
+    CHECK(!faults(longer).empty());
+    const auto bent = [&](std::string_view key, size_t at, uint8_t value) {
+        auto bytes = good;
+        const auto found = std::search(bytes.begin(), bytes.end(), key.begin(), key.end());
+        CHECK(found != bytes.end());
+        if (found == bytes.end()) return;
+        *(found + static_cast<std::ptrdiff_t>(at)) = value;
+        const auto list = faults(bytes);
+        if (list.empty()) std::printf("  défaut non vu : %.*s + %zu\n", static_cast<int>(key.size()), key.data(), at);
+        CHECK(!list.empty());
+    };
+    bent("8BPS", 7, 1);        // octets réservés
+    bent("8BPS", 13, 5);       // une couche de plus
+    bent("8BIMnorm", 9, 2);    // écrêtage
+    bent("8BIMnorm", 11, 1);   // octet de remplissage
+    bent("8BIMnorm", 4, 'x');  // mode de fusion
+    bent("8BIMluni", 11, 13);  // longueur d'un bloc
+    bent("8BIMlyid", 15, 0);   // identifiant nul
+    bent("8BIMiOpa", 13, 1);   // remplissage du bloc
+    bent("8BIMlfx2", 15, 1);   // version des effets
+    bent("8BIMlfx2", 19, 15);  // version du descripteur
+    {
+        auto file = psd::parseFile(good);
+        file.layers.back().flags &= static_cast<uint8_t>(~psd::layerflag::HasEffects);
+        CHECK(!faults(psd::writeFile(file)).empty());
+    }
+}
+
 static void testSavedLayerSelection()
 {
     Document d(24, 16);
@@ -28149,7 +28322,7 @@ static void testPsdCorpus()
         }
         PsdWriteOptions options;
         options.big = bytes.size() > 5 && bytes[5] == 2;
-        const auto written = writePsd(restored, error, nullptr, options);
+        const auto written = strictPsd(restored, error, nullptr, options);
         if (written.empty() || !readPsd(written, result, error)) {
             std::printf("  %s\n", error.c_str());
             CHECK(false);
@@ -28172,7 +28345,7 @@ static void testPsdCorpus()
                     changed->text = "Imagine";
                     layer.text = std::move(changed);
                 }
-            const auto saved = writePsd(restored, error, nullptr, options);
+            const auto saved = strictPsd(restored, error, nullptr, options);
             CHECK(readPsd(saved, result, error));
             CHECK(pathText(result) == pathText(source));
         }
@@ -28694,7 +28867,8 @@ static void testPsdPathNames()
     const psd::Bytes opaque{1, 2, 3, 4};
     for (auto& block : file.blocks)
         if (block.key == "pths") block.data = psd::share(opaque);
-    const auto kept = savePsd(openPsd(psd::writeFile(file)));
+    std::string error;
+    const auto kept = writePsd(openPsd(psd::writeFile(file)), error);
     const auto parsed = psd::parseFile(kept);
     CHECK(parsed.block("pths") && *parsed.block("pths")->data == opaque);
 }
@@ -29525,7 +29699,7 @@ static void testPsdSmartFilters()
     CHECK(editSmartFilters(doc.layer(1), doc.bounds(), [&](SmartObject& sm) { sm.filters = {placed}; }));
     Document loaded;
     std::string err;
-    CHECK(readPsd(writePsd(doc, err), loaded, err));
+    CHECK(readPsd(strictPsd(doc, err), loaded, err));
     if (loaded.layerCount() != 2 || !loaded.layer(1).smart || loaded.layer(1).smart->filters.size() != 1) {
         CHECK(false);
         return;
@@ -29540,7 +29714,7 @@ static void testPsdSmartFilters()
     }));
     CHECK(loaded.layer(1).pixelAt(10, 8).r == 200);
     Document edited;
-    CHECK(readPsd(writePsd(loaded, err), edited, err));
+    CHECK(readPsd(strictPsd(loaded, err), edited, err));
     const auto& after = edited.layer(1).smart->filters.front();
     CHECK(after.displacement == loaded.layer(1).smart->filters.front().displacement && after.displacement != placed.displacement);
 
@@ -29586,7 +29760,7 @@ static void testPsdNestedSmartObjects()
         std::string error;
         std::vector<std::string> notes;
         Document back;
-        CHECK(readPsd(writePsd(doc, error, &notes), back, error));
+        CHECK(readPsd(strictPsd(doc, error, &notes), back, error));
         CHECK(std::ranges::any_of(notes, [](const std::string& n) { return n.find("comme des pixels") != std::string::npos; }) == flat);
         int levels = 0;
         for (const Document* at = &back; at->layerCount() == 1 && at->layer(0).smart && at->layer(0).smart->contents; at = at->layer(0).smart->contents.get()) ++levels;
@@ -30915,7 +31089,7 @@ static void testDecimalLocale()
         stroke.color = {0, 0, 1};
         img::makeFrame(d, img::rectShape(30, 20, 60, 40), stroke, "Cadre", child);
         std::string err;
-        const auto bytes = img::writePsd(d, err);
+        const auto bytes = strictPsd(d, err);
         img::Document read(1, 1);
         CHECK(!bytes.empty() && img::readPsd(bytes, read, err));
         CHECK(read.layerCount() == 2 && read.layer(1).frame && read.layer(1).stroke && read.layer(1).stroke->width == 3.5f);
@@ -30951,7 +31125,7 @@ static void testPsdFrames()
             options.big = big;
             std::string err;
             std::vector<std::string> warnings;
-            const auto bytes = writePsd(d, err, &warnings, options);
+            const auto bytes = strictPsd(d, err, &warnings, options);
             CHECK(!bytes.empty());
             if (bytes.empty()) continue;
             const auto file = psd::parseFile(bytes);
@@ -30977,14 +31151,14 @@ static void testPsdFrames()
             CHECK(compositeAt(back, 28, 40).b == 255 && compositeAt(back, 28, 40).a == 255);
             CHECK(compositeAt(back, 60, 37).r == 255 && compositeAt(back, 42, 37).a == 0);
             CHECK(setFrameRect(back, 1, {25.5, 15.75, 85.5, 55.75}));
-            const auto saved = writePsd(back, err, nullptr, options);
+            const auto saved = strictPsd(back, err, nullptr, options);
             Document again(1, 1);
             CHECK(readPsd(saved, again, err) && again.layerCount() == 3 && again.layer(1).frame);
             CHECK(again.layer(1).vmask && again.layer(1).vmask->path == back.layer(1).vmask->path);
             // Une conversion en groupe ordinaire efface le marqueur du fichier d'origine.
             again.layer(1).frame = false;
             again.layer(1).stroke.reset();
-            const auto flattened = writePsd(again, err, nullptr, options);
+            const auto flattened = strictPsd(again, err, nullptr, options);
             const auto plain = psd::parseFile(flattened);
             CHECK(std::none_of(plain.layers.begin(), plain.layers.end(), [](const auto& r) { return r.block("pcFr"); }));
             if (depth != SampleType::U8 || big) continue;
@@ -31024,7 +31198,7 @@ static void testPsdFrames()
     makeFrame(doc, rectShape(30, 20, 60, 40), {}, "Sans contour", -1);
     Document back(1, 1);
     std::string err;
-    CHECK(readPsd(writePsd(doc, err), back, err));
+    CHECK(readPsd(strictPsd(doc, err), back, err));
     CHECK(back.validTree() && back.layerCount() == 3);
     if (back.layerCount() != 3) return;
     CHECK(back.layer(oval).frame && back.layer(oval).stroke == dash && frameContent(back, oval) < 0);
@@ -31057,7 +31231,7 @@ static void testPsdNewFrames()
         for (bool big : {false, true}) {
             PsdWriteOptions options;
             options.big = big;
-            const auto data = writePsd(d, err, nullptr, options);
+            const auto data = strictPsd(d, err, nullptr, options);
             auto file = psd::parseFile(data);
             CHECK(file.layers.size() == 5 && file.header.big == big);
             if (file.layers.size() != 5) continue;
@@ -31099,7 +31273,7 @@ static void testPsdNewFrames()
     many.layer(0).selected = true;
     const int group = many.groupSelected("Groupe");
     const int frame = makeFrame(many, rectShape(2, 2, 16, 16), {}, "Cadre", group);
-    const auto bytes = writePsd(many, err);
+    const auto bytes = strictPsd(many, err);
     auto file = psd::parseFile(bytes);
     CHECK(file.layers.back().block("pcFr") && !file.layers.back().block("frgb"));
     Document back;
@@ -31126,7 +31300,7 @@ static void testPsdPhotoshopFrames()
         const int f = makeFrame(d, rectShape(20, 10, 80, 40), {}, "Cadre", full ? 0 : -1);
         d.layer(f).frame = false;
         d.layer(f).expanded = true;
-        const auto initial = writePsd(d, err);
+        const auto initial = strictPsd(d, err);
         auto file = psd::parseFile(initial);
         auto& group = file.layers.back();
         for (auto& b : group.blocks) if (b.key == "vmsk") b.key = "vsms";
@@ -31152,7 +31326,7 @@ static void testPsdPhotoshopFrames()
             CHECK(decodeDocument(project.data(), project.size(), back, err));
             PsdWriteOptions options;
             options.big = big;
-            const auto output = writePsd(back, err, nullptr, options);
+            const auto output = strictPsd(back, err, nullptr, options);
             const auto saved = psd::parseFile(output);
             CHECK(saved.header.big == big && saved.layers.size() == file.layers.size());
             const auto& g = saved.layers.back();
@@ -31160,7 +31334,7 @@ static void testPsdPhotoshopFrames()
             CHECK(setFrameRect(back, f, {25.5, 12, 104, 51.25}));
             if (full) back.layer(f).stroke.reset();
             else back.layer(f).stroke = stroke;
-            const auto edited = writePsd(back, err, nullptr, options);
+            const auto edited = strictPsd(back, err, nullptr, options);
             const auto result = psd::parseFile(edited);
             const auto* b = result.layers.back().block("frgb");
             const auto desc = b ? psd::readPhotoshopFrame(*b->data) : std::nullopt;
@@ -31174,7 +31348,7 @@ static void testPsdPhotoshopFrames()
             CHECK(again.layer(f).stroke.has_value() != full && again.layer(f).vmask == back.layer(f).vmask);
             // Photoshop reconstruit le masque d'un cadre libre à partir du descripteur.
             again.layer(f).vmask->path = ellipseShape(12, 8, 80, 48);
-            const auto curve = writePsd(again, err, nullptr, options);
+            const auto curve = strictPsd(again, err, nullptr, options);
             const auto curved = psd::parseFile(curve);
             const auto* freeTag = curved.layers.back().block("frgb");
             auto freeFrame = freeTag ? psd::readPhotoshopFrame(*freeTag->data) : std::nullopt;
@@ -31193,7 +31367,7 @@ static void testPsdPhotoshopFrames()
                 }
             }
             back.layer(f).frame = false;
-            const auto plain = writePsd(back, err, nullptr, options);
+            const auto plain = strictPsd(back, err, nullptr, options);
             const auto normal = psd::parseFile(plain);
             CHECK(!normal.layers.back().block("frgb") && !normal.layers.back().block("vstk") && normal.layers.back().block("vsms"));
         }
@@ -31228,7 +31402,7 @@ static void testAutoNestLockFiles()
     for (bool big : {false, true}) {
         PsdWriteOptions options;
         options.big = big;
-        const auto data = writePsd(d, err, nullptr, options);
+        const auto data = strictPsd(d, err, nullptr, options);
         auto file = psd::parseFile(data);
         CHECK(file.layers.size() == 2);
         auto& blocks = file.layers.back().blocks;
@@ -35222,7 +35396,7 @@ static void testColorModes()
         Document read, psdBack;
         std::string err;
         CHECK(decodeDocument(bytes.data(), bytes.size(), read, err) && read.color.indices && *read.color.indices == *d.color.indices);
-        CHECK(readPsd(writePsd(d, err), psdBack, err) && psdBack.color.indices && psdBack.color.indices->at(10, 3) == 0 && psdBack.color.indices->at(300, 3) == 1 && psdBack.color.indices->at(500, 3) == 2);
+        CHECK(readPsd(strictPsd(d, err), psdBack, err) && psdBack.color.indices && psdBack.color.indices->at(10, 3) == 0 && psdBack.color.indices->at(300, 3) == 1 && psdBack.color.indices->at(500, 3) == 2);
         turnDocument(read, Turn::FlipHorizontal);
         CHECK(!read.color.indices);
     }
@@ -36052,7 +36226,7 @@ static void testToneSpaceCommands()
     for (const bool psd : {false, true}) {
         std::string error;
         Document back;
-        const auto bytes = psd ? writePsd(ink, error) : encodeDocument(ink);
+        const auto bytes = psd ? strictPsd(ink, error) : encodeDocument(ink);
         CHECK(psd ? readPsd(bytes, back, error) : decodeDocument(bytes.data(), bytes.size(), back, error));
         CHECK(back.layerCount() == 2 && back.layer(1).advanced == adv);
     }
@@ -36113,7 +36287,7 @@ static void testLayerColorsBeyondWhite()
     std::string error;
     for (const bool psd : {false, true}) {
         Document a, b;
-        const auto bytes = psd ? writePsd(d, error) : encodeDocument(d), other = psd ? writePsd(board, error) : encodeDocument(board);
+        const auto bytes = psd ? strictPsd(d, error) : encodeDocument(d), other = psd ? strictPsd(board, error) : encodeDocument(board);
         CHECK(psd ? readPsd(bytes, a, error) && readPsd(other, b, error)
                   : decodeDocument(bytes.data(), bytes.size(), a, error) && decodeDocument(other.data(), other.size(), b, error));
         CHECK(same(pixel(a, 20, 20).data(), light) && same(pixel(a, 12, 20).data(), stroke));
@@ -37665,6 +37839,7 @@ int main()
     testPsdFixtures();
     testPsdLibraryLinks();
     testPsdModes();
+    testPsdStrict();
     testSavedLayerSelection();
     testPsdLayers();
     testPsdShapesAndResources();
@@ -37697,6 +37872,9 @@ int main()
         std::printf("%d échec(s)\n", failures);
         return 1;
     }
+    std::string unchecked;
+    for (const std::string& k : psdUnchecked) unchecked += " " + k;
+    std::printf("Blocs et ressources PSD sans règle de contrôle :%s\n", unchecked.c_str());
     std::printf("core_test : tout passe\n");
     return 0;
 }

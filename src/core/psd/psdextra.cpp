@@ -295,9 +295,7 @@ std::optional<MeasurementScale> parseScale(View data)
 
 Bytes writeScale(const MeasurementScale& s)
 {
-    Value units = Value::str(s.units);
-    units.nul = false;
-    Bytes b = versionedBytes(Descriptor().with("pixelLength", Value::dbl(s.pixelLength)).with("logicalLength", Value::dbl(s.logicalLength)).with("logicalUnits", units));
+    Bytes b = versionedBytes(Descriptor().with("pixelLength", Value::dbl(s.pixelLength)).with("logicalLength", Value::dbl(s.logicalLength)).with("logicalUnits", Value::str(s.units)));
     if (b.size() % 2) b.push_back(0);
     return b;
 }

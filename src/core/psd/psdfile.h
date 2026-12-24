@@ -73,7 +73,7 @@ namespace maskflag {
 enum : uint8_t { NotLinked = 1, Disabled = 2, Invert = 4, FromVector = 8, Parameters = 16 };
 }
 namespace layerflag {
-enum : uint8_t { TransparencyLocked = 1, Hidden = 2, Bit4Useful = 8, PixelsIrrelevant = 16 };
+enum : uint8_t { TransparencyLocked = 1, Hidden = 2, Bit4Useful = 8, PixelsIrrelevant = 16, HasEffects = 32 };
 }
 
 struct LayerRecord {

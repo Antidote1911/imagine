@@ -195,18 +195,49 @@ std::string blockSignature(const Block& b, bool big)
     return b.sig == "8BIM" && longLength(b.key) ? "8B64" : b.sig;
 }
 
-void writeBlock(Writer& w, const Block& b, bool big, size_t padding)
+// Octets de remplissage d'un bloc de calque. Photoshop l'aligne à 4 et compte le remplissage dans la longueur ; il
+// refuse le fichier sinon (PhotoCraft, #8070). La spécification n'impose qu'une longueur paire.
+size_t layerPadding(size_t size) { return (4 - size % 4) % 4; }
+
+// Les éléments déclarés par « shmd » remplissent le bloc : le remplissage appartient au dernier (PhotoCraft, align_layer_block)
+Bytes paddedMeta(const Bytes& d)
+{
+    Bytes out = d;
+    try {
+        Reader r(d);
+        size_t last = 0;
+        for (uint32_t n = r.u32(); n > 0; --n) {
+            r.skip(12);
+            last = r.pos();
+            r.skip(r.u32());
+        }
+        const size_t extra = layerPadding(d.size());
+        if (last && r.atEnd() && extra) {
+            Reader old(View(d).subspan(last));
+            Writer length;
+            length.length(uint64_t{old.u32()} + extra, false);
+            std::copy(length.out.begin(), length.out.end(), out.begin() + static_cast<std::ptrdiff_t>(last));
+            out.resize(d.size() + extra);
+        }
+    } catch (const PsdError&) {
+        return d; // illisible : gardé tel quel
+    }
+    return out;
+}
+
+void writeBlock(Writer& w, const Block& b, bool big, bool counted)
 {
     static const Bytes none;
-    const Bytes& d = b.data ? *b.data : none;
+    Bytes meta;
+    if (counted && b.key == "shmd" && b.data) meta = paddedMeta(*b.data);
+    const Bytes& d = !meta.empty() ? meta : b.data ? *b.data : none;
     w.tag(blockSignature(b, big));
     w.tag(b.key);
     // La longueur d'un bloc de calque compte son bourrage ; celle d'un bloc global, non.
-    const bool counted = padding == 2;
-    w.length(d.size() + (counted ? d.size() % 2 : 0), big && longLength(b.key));
-    const size_t at = w.out.size();
+    const size_t extra = layerPadding(d.size());
+    w.length(d.size() + (counted ? extra : 0), big && longLength(b.key));
     w.bytes(d);
-    w.pad(padding, at);
+    w.out.resize(w.out.size() + extra);
 }
 
 void parseLayers(View d, bool big, File& f)
@@ -285,7 +316,7 @@ Bytes layerInfo(const File& f)
         w.u8(static_cast<uint8_t>(len));
         w.bytes(View(l.name).first(len));
         w.pad(4, name);
-        for (const Block& b : l.blocks) writeBlock(w, b, big, 2);
+        for (const Block& b : l.blocks) writeBlock(w, b, big, true);
         w.end(extra);
     }
     for (const LayerRecord& l : f.layers)
@@ -293,6 +324,7 @@ Bytes layerInfo(const File& f)
             w.u16(c.compression);
             w.bytes(c.data);
         }
+    w.pad(4); // la spécification veut une longueur paire ; Photoshop l'aligne à 4, y compris dans Lr16 et Lr32
     return std::move(w.out);
 }
 
@@ -664,8 +696,8 @@ Bytes imageSourceData(const File& f)
     w.tag(h.big ? "Adobe Photoshop Document Data V0002" : "Adobe Photoshop Document Data Block");
     w.u8(0);
     const char* key = h.depth == 32 ? "Lr32" : h.depth == 16 ? "Lr16" : "Layr";
-    writeBlock(w, Block{"8BIM", key, share(layerInfo(f))}, h.big, 4);
-    for (const auto& b : f.blocks) writeBlock(w, b, h.big, 4);
+    writeBlock(w, Block{"8BIM", key, share(layerInfo(f))}, h.big, false);
+    for (const auto& b : f.blocks) writeBlock(w, b, h.big, false);
     return std::move(w.out);
 }
 
@@ -698,7 +730,6 @@ Bytes writeFile(const File& f)
                 layers.data = share(std::move(info));
                 w.length(0, h.big);
             } else {
-                while (info.size() % 4) info.push_back(0);
                 w.length(info.size(), h.big);
                 w.bytes(info);
             }
@@ -710,8 +741,8 @@ Bytes writeFile(const File& f)
         for (size_t i = 0; i < f.blocks.size(); ++i)
             if (const std::string& k = f.blocks[i].key; k == "Mtrn" || k == "MTrn" || k == "Mt16" || k == "Mt32") at = i + 1;
         for (size_t i = 0; i <= f.blocks.size(); ++i) {
-            if (i == at && layers.data) writeBlock(w, layers, h.big, 4);
-            if (i < f.blocks.size()) writeBlock(w, f.blocks[i], h.big, 4);
+            if (i == at && layers.data) writeBlock(w, layers, h.big, false);
+            if (i < f.blocks.size()) writeBlock(w, f.blocks[i], h.big, false);
         }
     }
     w.end(section, h.big);

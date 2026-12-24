@@ -535,12 +535,9 @@ void Writing::record(const Layer& l)
         r.blocks.push_back({"8BIM", "lsct", share(std::move(w.out))});
     }
     if (!blocks) blocks = content(l);
+    // Photoshop ne propose de modifier les effets que si ce repère, absent de la spécification, est mis (PhotoCraft, #16908)
     for (Block& b : *blocks) {
-        if (b.data->size() % 2) {
-            Bytes even = *b.data;
-            even.push_back(0);
-            b.data = share(std::move(even));
-        }
+        if (b.key == "lfx2" || b.key == "lfxs" || b.key == "lmfx") r.flags |= layerflag::HasEffects;
         r.blocks.push_back(std::move(b));
     }
 
