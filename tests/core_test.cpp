@@ -16428,6 +16428,22 @@ static void testScripts()
     img::Document e(10, 10);
     e.addLayer("seul");
     CHECK(img::deleteEmptyLayers(e) == 0 && e.layerCount() == 1);
+    // Tout verrouiller garde un calque vide, et tout ce que contient un groupe ; un groupe sans calque part quand même
+    // (PhotoCraft #30018)
+    img::Document k(10, 10);
+    k.addLayer("fond");
+    k.layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+    k.addLayer("vide verrouillé");
+    k.layer(k.active()).locks = img::LockAll;
+    k.addGroup("groupe verrouillé");
+    k.layer(k.active()).locks = img::LockAll;
+    k.addLayer("vide dedans");
+    k.setActive(0);
+    k.addGroup("groupe sans calque");
+    k.layer(k.active()).locks = img::LockAll;
+    k.refreshGroupLocks();
+    CHECK(k.layerCount() == 5 && img::deleteEmptyLayers(k) == 1 && k.layerCount() == 4);
+    for (int i = 0; i < k.layerCount(); ++i) CHECK(k.layer(i).name != "groupe sans calque");
     // Aplatir tous les masques : le masque activé est appliqué, le désactivé reste
     img::Document m(10, 10);
     m.addLayer("a");
@@ -18095,6 +18111,105 @@ static void testProjectedLayer()
     CHECK(m.bounds() == (Rect{10, 10, 10, 10}));
 }
 
+// Une transformation ne réduit chaque direction de sa source que de ce dont elle la rétrécit (PhotoCraft #4864, #27069)
+static void testTransformPerDirection()
+{
+    // Un carré opaque de côté size, blanc où white est vrai
+    const auto painted = [](int w, int h, const auto& white) {
+        Layer l;
+        std::vector<uint8_t> px(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 255);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (!white(x, y)) std::fill_n(px.data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4, 3, uint8_t{0});
+        l.pixels.writeRect({0, 0, w, h}, px.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        return l;
+    };
+    const auto to = [](double w, double h, Quad q) { return *Homography::rectToQuad({0, 0, w, h}, q); };
+    const auto red = [](const Layer& l, int x, int y) { return static_cast<int>(l.pixelAt(x, y).r); };
+    // 100 % × 25 % : des colonnes d'un pixel gardent leur contraste ; des rangées distantes de 3 px donnent un gris uni
+    const Homography flat = to(64, 64, {{{0, 0}, {64, 0}, {64, 16}, {0, 16}}});
+    Layer o = projectedLayer(painted(64, 64, [](int x, int) { return x % 2 == 1; }), flat, Resample::Bicubic);
+    for (int x = 4; x < 60; ++x) CHECK(std::abs(red(o, x, 8) - red(o, x + 1, 8)) > 229);
+    o = projectedLayer(painted(64, 64, [](int, int y) { return y % 3 == 2; }), flat, Resample::Bicubic);
+    for (int y = 2; y < 14; ++y) CHECK(std::abs(red(o, 32, y) - 85) < 26);
+    // 87,5 % × 25 % : chaque axe a son filtre
+    o = projectedLayer(painted(64, 64, [](int x, int) { return x % 8 >= 4; }), to(64, 64, {{{0, 0}, {56, 0}, {56, 16}, {0, 16}}}), Resample::Bicubic);
+    int steepest = 0;
+    for (int x = 4; x < 50; ++x) steepest = std::max(steepest, std::abs(red(o, x, 8) - red(o, x + 1, 8)));
+    CHECK(steepest > 204);
+    // Une inclinaison qui aplatit garde ses colonnes, avec chacun des bicubiques
+    for (const Resample method : {Resample::Bicubic, Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) {
+        o = projectedLayer(painted(64, 64, [](int x, int) { return x % 3 == 2; }), to(64, 64, {{{0, 0}, {64, 0}, {70, 16}, {6, 16}}}), method);
+        int lo = 255, hi = 0;
+        for (int x = 10; x < 60; ++x) lo = std::min(lo, red(o, x, 8)), hi = std::max(hi, red(o, x, 8));
+        CHECK(hi - lo > 204);
+    }
+    // Un losange écrasé le long de sa diagonale ne crénelle pas
+    const double k = std::sqrt(0.5) * 128;
+    o = projectedLayer(painted(128, 128, [](int x, int y) { return (x + y) % 4 < 2; }), to(128, 128, {{{0, 0}, {k, k / 4}, {0, k / 2}, {-k, k / 4}}}), Resample::Bicubic);
+    const auto spread = [&](const Layer& l, const auto& inside) {
+        const Rect b = contentBounds(l);
+        double sum = 0;
+        int count = 0;
+        for (int y = b.y; y < b.bottom(); ++y)
+            for (int x = b.x; x < b.right(); ++x)
+                if (inside(x, y)) sum += std::pow(red(l, x, y) / 255.0 - 0.5, 2), ++count;
+        CHECK(count > 1000);
+        return std::sqrt(sum / std::max(count, 1));
+    };
+    CHECK(spread(o, [&](int x, int y) {
+              for (int j = -1; j <= 1; ++j)
+                  for (int i = -1; i <= 1; ++i)
+                      if (o.pixelAt(x + i, y + j).a < 255) return false;
+              return true;
+          }) < 0.1);
+    // Torsion : les colonnes restent nettes là où elle ne les rétrécit pas, sans moiré là où elle les réduit
+    const Homography trapezoid = to(600, 450, {{{0, 0}, {600, 0}, {450, 168.75}, {150, 168.75}}});
+    const Homography back = *trapezoid.inverted();
+    o = projectedLayer(painted(600, 450, [](int x, int) { return x / 2 % 2 == 1; }), trapezoid, Resample::Bicubic);
+    double contrast = 0;
+    for (int x = 60; x < 537; ++x) {
+        const auto [lo, hi] = std::minmax({red(o, x, 3), red(o, x + 1, 3), red(o, x + 2, 3), red(o, x + 3, 3)});
+        contrast += (hi - lo) / 255.0 / 477;
+    }
+    CHECK(contrast > 0.8);
+    const auto far = [&](int x, int y) {
+        const auto [u, v] = back.apply(x + 0.5, y + 0.5);
+        return v > 380 && v < 440 && u > 10 && u < 590;
+    };
+    for (int pattern = 0; pattern < 3; ++pattern) {
+        const Layer fine = painted(600, 450, [&](int x, int y) { return (pattern == 0 ? x + y : pattern == 1 ? x : y) % 2 == 1; });
+        CHECK(spread(projectedLayer(fine, trapezoid, Resample::Bicubic), far) < 0.1);
+    }
+    // Une couleur unie le reste, en 8 et 16 bits, loin de l'origine, agrandie, réduite et en miroir
+    for (const SampleType sample : {SampleType::U8, SampleType::U16})
+        for (const auto& [w, h] : {std::pair{1, 1}, {3, 1}, {5, 7}, {300, 40}})
+            for (const int at : {0, -101, 100003})
+                for (const double scale : {0.3, 4.0})
+                    for (const double side : {1.0, -1.0}) {
+                        Layer l;
+                        if (sample != SampleType::U8) {
+                            auto color = std::make_shared<DocumentColor>();
+                            color->format.sample = sample;
+                            l.pixels.setColor(color);
+                        }
+                        l.pixels.fillRect({at, at, w, h}, {51, 102, 204, 255});
+                        const double a = w * scale, b = h * scale;
+                        const Quad q{{{side * 0.05 * a, b / 15}, {side * 0.88 * a, 0.8 * b}, {side * 0.9 * a, 0.8 * b + b / 15}, {side * 0.06 * a, 0.8 * b + 2 * b / 15}}};
+                        const auto m = Homography::rectToQuad({double(at), double(at), double(at + w), double(at + h)}, q);
+                        CHECK(m.has_value());
+                        const Layer out = projectedLayer(l, *m, Resample::Bicubic);
+                        const Rect r = contentBounds(out);
+                        CHECK(scale < 1 || !r.empty());
+                        for (int y = r.y; y < r.bottom(); ++y)
+                            for (int x = r.x; x < r.right(); ++x) {
+                                const Rgba8 p = out.pixelAt(x, y);
+                                if (p.a < 128) continue; // la couleur prémultipliée en 8 bits n'y dit plus rien
+                                CHECK(std::abs(p.r * 255 / p.a - 51) < 5 && std::abs(p.g * 255 / p.a - 102) < 5 && std::abs(p.b * 255 / p.a - 204) < 5);
+                            }
+                    }
+}
+
 static void testWarp()
 {
     const Box box{10, 20, 110, 70};
@@ -18123,6 +18238,84 @@ static void testWarp()
     const P2 at = BezierMesh::identity(box, 1, 1).eval(0.4, 0.6);
     CHECK(near(q.eval(0.4, 0.6), P2{at[0] + 7, at[1] + 3}));
     CHECK(near(q.points[0], qb[0]) && near(q.points[15], qb[15])); // les coins ne bougent pas
+    // Poignées d'un point lisse : celle d'en face et les deux de la ligne qui croise tournent du même angle, longueurs
+    // gardées ; d'un point d'angle, elle bouge seule (PhotoCraft #28381, #28872)
+    {
+        Warp k;
+        k.bounds = {0, 0, 120, 120};
+        k.mesh = BezierMesh::identity(k.bounds, 2, 2);
+        const size_t n = k.mesh->nx(), mid = 3 * n + 3;
+        const std::vector<P2> start = k.mesh->points;
+        const auto pt = [&](size_t i) { return k.mesh->points[i]; };
+        k.dragPoint(start, mid + 1, {-20, 20}); // la poignée de droite, à 20 du centre, passe dessous
+        CHECK(near(pt(mid + 1), P2{60, 80}) && near(pt(mid - 1), P2{60, 40}));
+        CHECK(near(pt(mid + n), P2{40, 60}) && near(pt(mid - n), P2{80, 60}));
+        CHECK(near(pt(mid), P2{60, 60}));
+        // Un point du bord : la ligne du bord tourne, la poignée vers l'intérieur reste
+        k.mesh->points = start;
+        k.dragPoint(start, 4, {-20, 20});
+        CHECK(near(pt(4), P2{60, 20}) && near(pt(2), P2{60, -20}) && near(pt(3 + n), P2{start[3 + n][0], start[3 + n][1]}));
+        // Convertir en angle ne bouge rien ; la poignée se glisse alors seule
+        k.mesh->points = start;
+        CHECK(!k.convertAnchor(0) && !k.convertAnchor(mid + 1) && k.convertAnchor(mid) && k.isCorner(mid) && k.mesh->points == start);
+        k.dragPoint(start, mid + 1, {-20, 20});
+        CHECK(near(pt(mid + 1), P2{60, 80}) && near(pt(mid - 1), P2{40, 60}) && near(pt(mid - n), P2{60, 40}));
+        // Un fractionnement et une nouvelle grille gardent les points d'angle dont les nœuds restent
+        const auto more = splitWarp(k, P2{30, 100}, WarpSplit::Vertical);
+        CHECK(more && more->corners == k.corners && more->isCorner(3 * more->mesh->nx() + 6));
+        CHECK(resizeWarp(k, 4).corners == k.corners && resizeWarp(k, 3).corners.empty());
+        // Retour en lisse : les deux poignées se projettent sur la droite qui les joint, menée par le point
+        CHECK(k.convertAnchor(mid) && k.corners.empty());
+        CHECK(near(pt(mid - 1), P2{50, 50}) && near(pt(mid + 1), P2{70, 70}) && near(pt(mid), P2{60, 60}));
+    }
+    // Les points d'angle passent par le fichier Imagine et l'étape d'action ; un PSD les perd et le dit
+    {
+        Document doc(120, 100);
+        const int art = doc.addLayer("Étiquette");
+        doc.layer(art).pixels.fillRect({10, 10, 80, 60}, {0, 200, 0, 255});
+        CHECK(convertToSmartObject(doc));
+        const int k = doc.layerCount() - 1;
+        Warp g{.style = WarpStyle::Custom, .bounds = {10, 10, 90, 70}, .mesh = BezierMesh::identity({10, 10, 90, 70}, 3, 3)};
+        const size_t n = g.mesh->nx();
+        CHECK(g.convertAnchor(3 * n + 3) && g.convertAnchor(3 * n + 6));
+        g.dragPoint(g.mesh->points, 3 * n + 4, {4, 9});
+        CHECK(g.corners.size() == 2 && warpSmartObject(doc.layer(k), g));
+        const auto stored = [](const Document& from) {
+            const auto& steps = from.layer(from.layerCount() - 1).smart->steps;
+            return std::get<Warp>(steps.back());
+        };
+        std::string why;
+        const std::vector<uint8_t> bytes = encodeDocument(doc);
+        Document back(1, 1);
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, why) && stored(back) == stored(doc));
+        CHECK(stored(back).isCorner(3 * n + 3) && stored(back).isCorner(3 * n + 6) && !stored(back).isCorner(6 * n + 3));
+        // Une copie du calque les garde aussi
+        const int twin = back.duplicateLayer(back.layerCount() - 1);
+        CHECK(twin >= 0 && std::get<Warp>(back.layer(twin).smart->steps.back()).corners == g.corners);
+        const std::string tag = "LSWC";
+        const auto at = std::search(bytes.begin(), bytes.end(), tag.begin(), tag.end());
+        CHECK(at != bytes.end() && std::search(at + 1, bytes.end(), tag.begin(), tag.end()) == bytes.end());
+        const size_t body = static_cast<size_t>(at - bytes.begin()) + 12;
+        const auto read = [&](size_t where, const std::vector<uint8_t>& with) {
+            std::vector<uint8_t> bad = bytes;
+            std::ranges::copy(with, bad.begin() + static_cast<std::ptrdiff_t>(where));
+            Document out(1, 1);
+            return decodeDocument(bad.data(), bad.size(), out, why) ? std::optional(stored(out).corners) : std::nullopt;
+        };
+        // Sans le bloc, comme d'un ancien fichier : tous lisses. Rang, nombre faux : refusés. Nœud étranger ou NaN : laissé
+        CHECK(read(body - 12, {'L', 'S', 'W', 'x'}) == std::optional(std::vector<P2>{}));
+        CHECK(!read(body, {99}) && !read(body + 4, {1}) && !read(body + 4, {2, 0, 0, 0x80}));
+        CHECK(read(body + 8, {0, 0, 0, 0, 0, 0, 0xf8, 0x7f}) == std::optional(std::vector<P2>{g.corners[1]}));
+        CHECK(read(body + 8, {1}) == std::optional(std::vector<P2>{g.corners[1]}));
+        std::vector<std::string> notes;
+        CHECK(!writePsd(doc, why, &notes).empty());
+        CHECK(std::ranges::count_if(notes, [](const std::string& t) { return t.find("points d'angle") != std::string::npos; }) == 1);
+        const auto op = atn::op({atn::value(atn::warpOp(g, 0))});
+        CHECK(op && atn::warp(*op) == std::optional(g));
+        atn::Op stray = atn::warpOp(g, 0);
+        stray.text += "0.5;0.5;";
+        CHECK(!atn::warp(stray));
+    }
     // Un fractionnement de la grille par défaut n'ajoute que sa ligne : ses tiers ne sont que des repères (PhotoCraft #27820)
     Warp w;
     w.bounds = box;
@@ -18522,6 +18715,9 @@ static void testLayerCss()
             return layerCss(r, "Arial", ink);
         };
         CHECK(css().find("  line-height: 1.2;\n  text-align: left;\n  position: absolute;\n  left: 60px;\n  top: 40px;\n  width: 156px;\n  height: 51px;\n") != std::string::npos);
+        t.autoLeading = 150; // l'interlignage automatique du paragraphe
+        CHECK(css().find("  line-height: 1.5;\n  text-align: left;\n  position: absolute;\n  left: 60px;\n  top: 40px;\n") != std::string::npos);
+        t.autoLeading = 120;
         t.leading = 36;
         t.justify = ParaStyle::Justify::LastLeft;
         CHECK(css().find("  line-height: 1.5;\n  text-align: justify;\n  position: absolute;\n  left: 60px;\n  top: 76px;\n") != std::string::npos);
@@ -20607,6 +20803,39 @@ static void testTextLayers()
     const auto back = decodeText(bytes.data(), bytes.size());
     CHECK(back && *back == t);
     CHECK(!decodeText(bytes.data(), bytes.size() - 3));
+    // Interlignage automatique d'un paragraphe (PhotoCraft #29165) : à la fin du bloc, absent à 120 %, dans ses bornes à la lecture
+    for (const bool several : {false, true}) {
+        TextContent leading;
+        leading.text = "Un\nDeux";
+        leading.size = 20;
+        const auto usual = encodeText(leading);
+        leading.autoLeading = 150;
+        if (several) leading.restyleParagraphs(4, 4, [](ParaStyle& s) { s.autoLeading = 0; });
+        const auto kept = encodeText(leading);
+        const auto again = decodeText(kept.data(), kept.size());
+        CHECK(again && *again == leading && kept.size() > usual.size());
+        CHECK(again->paraAt(0).leadingOf(leading.styleAt(0)) == 30 && again->paraAt(1).leadingOf(leading.styleAt(4)) == (several ? 0 : 30));
+        CHECK(again->paraAt(1).leadingStepBase(leading.styleAt(4)) == (several ? 24 : 30));
+        // Sans la fin du bloc (fichier plus ancien) : 120 % ; coupé au milieu : refusé
+        const size_t tail = several ? 8 : 4;
+        const auto older = decodeText(kept.data(), kept.size() - tail);
+        CHECK(older && older->autoLeading == 120 && older->paraAt(1).autoLeading == 120);
+        CHECK(!decodeText(kept.data(), kept.size() - 1));
+        for (const auto& [raw, read] : {std::pair(-3.f, 0.f), std::pair(1e9f, 500.f), std::pair(std::numeric_limits<float>::quiet_NaN(), 0.f)}) {
+            auto damaged = kept;
+            std::memcpy(damaged.data() + damaged.size() - tail, &raw, 4);
+            const auto bounded = decodeText(damaged.data(), damaged.size());
+            CHECK(bounded && bounded->autoLeading == read);
+        }
+        // Un style de paragraphe le garde aussi
+        TextStyles styles;
+        TextStyle style{"Serré", {}, {}};
+        style.paras.add({ParaPatch::AutoLeading, leading.firstPara()});
+        styles.paragraph.push_back(style);
+        const auto coded = encodeTextStyles(styles);
+        const auto readStyles = decodeTextStyles(coded.data(), coded.size());
+        CHECK(readStyles && *readStyles == styles && resolvedParagraph(*readStyles, "Serré").autoLeading == 150);
+    }
     {
         using List = TextContent::List;
         TextContent list = t;
@@ -21221,15 +21450,17 @@ static void testLayerRemovalAndFrames()
     l.mask = LayerMask(0);
     CHECK(layerFrame(l) == (Rect{0, 0, 40, 30})); // tout caché : le calque garde son cadre
     l.mask->pixels.fillRect({5, 6, 10, 8}, {255, 255, 255, 255});
-    CHECK(layerFrame(l) == (Rect{5, 6, 10, 8}));
+    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30})); // le masque ne coupe pas le cadre
+    const auto shown = [&] { return shownThroughMask(l, contentBounds(l)); };
+    CHECK(shown() == (Rect{5, 6, 10, 8}));
     l.mask->density = 0.5f;
-    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    CHECK(shown() == (Rect{0, 0, 40, 30}));
     l.mask->density = 1.f;
     l.mask->linked = false;
-    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    CHECK(shown() == (Rect{0, 0, 40, 30}));
     l.mask->linked = true;
     l.mask->feather = 1.f;
-    const Rect soft = layerFrame(l);
+    const Rect soft = shown();
     CHECK(soft.w > 10 && soft.w < 40 && soft.x < 5);
 
     // Un calque à moitié opaque avec un bord d'un pixel plus clair : le trou garde l'opacité de l'entourage
@@ -31269,6 +31500,33 @@ static void testPsdFixtures()
             CHECK(d.layer(1).text && d.layer(1).text->fractionalWidths == on);
         }
     }
+    // Interlignage automatique : AutoLeading du paragraphe, lu dans ses bornes et écrit (PhotoCraft #29165)
+    {
+        Document d(60, 60);
+        d.addLayer("Texte");
+        TextContent out;
+        out.text = "un\ndeux";
+        out.setParaStyles({{.autoLeading = 175}, {.autoLeading = 0}});
+        d.layer(0).text = std::make_shared<const TextContent>(out);
+        auto bytes = savePsd(d);
+        const auto found = [&](std::string_view key) { return std::search(bytes.begin(), bytes.end(), key.begin(), key.end()); };
+        CHECK(found("/AutoLeading 1.75") != bytes.end());
+        Document read = openPsd(bytes);
+        CHECK(read.layer(0).text && read.layer(0).text->paraStyles() == out.paraStyles());
+        // Une valeur du fichier hors des bornes : lue à 500 %, laissée telle quelle tant qu'on n'y touche pas
+        std::copy_n("9.75", 4, found("/AutoLeading 1.75") + 13);
+        read = openPsd(bytes);
+        CHECK(read.layer(0).text->autoLeading == 500);
+        TextContent t = *read.layer(0).text;
+        t.replaceText(0, 0, "a");
+        read.layer(0).text = std::make_shared<const TextContent>(t);
+        bytes = savePsd(read);
+        CHECK(found("/AutoLeading 9.75") != bytes.end());
+        t.autoLeading = 80;
+        read.layer(0).text = std::make_shared<const TextContent>(t);
+        bytes = savePsd(read);
+        CHECK(found("/AutoLeading 9.75") == bytes.end() && openPsd(bytes).layer(0).text->autoLeading == 80);
+    }
     // Un ParagraphSheet par paragraphe, dans les deux sens ; le dernier peut être vide
     for (const bool trailing : {false, true}) {
         Document d(60, 60);
@@ -36188,6 +36446,35 @@ void testCropFrame()
     // Rien de peint dans le cadre : l'arrière-plan est rempli à sa place
     d = scene(2);
     CHECK(cropToFrame(d, {-12, 0, 60, 60}, true, true).filled && near(d.layer(0).pixelAt(4, 30), 255, 255, 255) && d.layer(2).pixelAt(4, 30).a == 0);
+    // L'arrière-plan devenu « Calque 0 » (pixels rognés gardés) : les mêmes calques sont remplis (PhotoCraft #28487)
+    for (const bool plain : {true, false}) {
+        d = scene(2);
+        d.layer(0).background = false;
+        if (!plain) d.layer(2).opacity = 128;
+        CHECK(cropToFrame(d, {0, 0, 112, 60}, false, true, 0).filled && near(d.layer(2).pixelAt(106, 30), 0, 0, 255));
+        CHECK((d.layer(0).pixelAt(106, 30).a == 0) == plain);
+    }
+    d = scene(0);
+    d.layer(0).background = false;
+    CHECK(cropToFrame(d, {0, 0, 112, 60}, false, true, 0).filled && near(d.layer(0).pixelAt(106, 30), 255, 255, 255) && d.layer(2).pixelAt(106, 30).a == 0);
+    // Sans arrière-plan, le calque actif prend ses seuls pixels, jamais sa transparence, quel que soit son aspect (PhotoCraft #28486)
+    for (const bool del : {true, false}) {
+        d = scene(2);
+        d.layer(0).background = false;
+        d.layer(2).opacity = 128;
+        d.layer(2).pixels.clear();
+        d.layer(2).pixels.fillRect({20, 15, 40, 30}, {0, 0, 255, 255});
+        CHECK(cropToFrame(d, {0, 0, 112, 60}, del, true).filled && d.layer(0).pixelAt(106, 30).a == 0);
+        int blue = 0;
+        for (int y = 0; y < 60; ++y) blue += near(d.layer(2).pixelAt(106, y), 0, 0, 255);
+        CHECK(blue == 60);
+    }
+    // Rien de peint dans le cadre : un recadrage simple, qui n'efface pas ce que le calque a hors du document
+    d = scene(2);
+    d.layer(0).background = false;
+    d.layer(2).pixels.clear();
+    d.layer(2).pixels.fillRect({104, 10, 5, 5}, {0, 0, 255, 255});
+    CHECK(!cropToFrame(d, {0, 0, 112, 60}, true, true).filled && d.layer(2).pixelAt(106, 12).a == 255 && d.layer(2).pixelAt(106, 30).a == 0);
     d = scene(1);
     CHECK(!cropToFrame(d, {10, 10, 90, 50}, true, true).filled && d.width() == 80 && d.height() == 40);
     // Tourné : les coins découverts prennent la couleur voisine ; sans remplissage ils restent transparents
@@ -42754,6 +43041,51 @@ static void testExactGeometry()
 // Remplir et Contour (FillOptions::fillRule) : les huit modes à règle de Fond prennent l'opacité et la couverture de la
 // sélection dans le mélange, en 8 et 16 bits ; les autres modes, la pleine force et le 32 bits gardent le mélange du
 // résultat avec le dessous. Valeurs mesurées reprises de PhotoCraft (#27894), pour la couleur 200, 90, 30.
+// Un document Bitmap reste noir et blanc après Remplir et Remplir le tracé (PhotoCraft #17475, #29262)
+static void testBitmapFill()
+{
+    const auto color = std::make_shared<DocumentColor>();
+    color->format = {ColorMode::Bitmap, SampleType::U8};
+    const auto sheet = [&] {
+        Layer l;
+        l.pixels.setColor(color);
+        fillColor(l, {0, 0, 40, 40}, Rgba8{255, 255, 255, 255}, {}, {});
+        return l;
+    };
+    const auto count = [](const Layer& l, Rect r) {
+        std::array<int, 3> n{}; // noirs, blancs, gris
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x) {
+                const int v = l.pixelAt(x, y).r;
+                ++n[v == 0 ? 0 : v == 255 ? 1 : 2];
+            }
+        return n;
+    };
+    const Rect all{0, 0, 40, 40};
+    // Une sélection aux bords doux, une couleur moyenne : aucun gris
+    Mask soft = featherSelection(Mask::rect(40, 40, {10, 10, 20, 20}), 3, false);
+    Layer l = sheet();
+    fillColor(l, all, Rgba8{0, 0, 0, 255}, soft, {});
+    CHECK(count(l, all)[2] == 0 && l.pixelAt(20, 20).r == 0 && l.pixelAt(1, 1).r == 255);
+    fillColor(l, all, Rgba8{140, 140, 140, 255}, soft, {});
+    CHECK(count(l, all)[2] == 0 && l.pixelAt(20, 20).r == 255);
+    fillColor(l, all, Rgba8{200, 30, 30, 255}, {}, {});
+    CHECK(count(l, all)[0] == 1600);
+    // L'opacité est un interrupteur à 50 % ; en Fondu, elle reste une chance par pixel
+    FillOptions o;
+    o.opacity = 0.49f;
+    fillColor(l, all, Rgba8{255, 255, 255, 255}, {}, o);
+    CHECK(count(l, all)[0] == 1600);
+    o.opacity = 0.5f;
+    fillColor(l, all, Rgba8{255, 255, 255, 255}, {}, o);
+    CHECK(count(l, all)[1] == 1600);
+    o.opacity = 0.3f;
+    o.mode = BlendMode::Dissolve;
+    fillColor(l, all, Rgba8{0, 0, 0, 255}, {}, o);
+    const auto n = count(l, all);
+    CHECK(n[2] == 0 && n[0] > 0 && n[0] < 800);
+}
+
 static void testFillRule()
 {
     // En Lab, Normal sous 100 % se mélange sur L, a et b, comme un calque (PhotoCraft #27909)
@@ -43959,6 +44291,7 @@ static void testFrequencySeparation()
     X(testLiftPixels) \
     X(testPerspectiveCrop) \
     X(testProjectedLayer) \
+    X(testTransformPerDirection) \
     X(testWarp) \
     X(testWarpHardOutline) \
     X(testScanCrop) \
@@ -44115,6 +44448,7 @@ static void testFrequencySeparation()
     X(testExactAdjustments) \
     X(testExactGeometry) \
     X(testFillRule) \
+    X(testBitmapFill) \
     X(testExactPaint) \
     X(testExactMasks) \
     X(testColorModes) \

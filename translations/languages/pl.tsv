@@ -287,6 +287,7 @@ Bold Italic	Pogrubiona kursywa
 Border	Obramowanie
 Border Thickness	Grubość obramowania
 Border...	Obramowanie…
+Border:	Obramowanie:
 Border…	Obramowanie…
 Both	Obie
 Both Axes	Obie osie
@@ -945,6 +946,7 @@ File Settings	Ustawienia pliku
 File:	Plik:
 Files	Pliki
 Fill	Wypełnienie
+Fill Color…	Kolor wypełnienia…
 Fill Content	Zawartość wypełnienia
 Fill Layer	Warstwa wypełnienia
 Fill Opacity	Krycie wypełnienia
@@ -1298,7 +1300,9 @@ JPEG Options	Opcje JPEG
 Jag:	Poszarpanie:
 Japanese	Japoński
 Just now	przed chwilą
+Justification	Justowanie
 Justification:	Justowanie:
+Justification…	Justowanie…
 Justify All	Wyjustuj wszystko
 Justify Last Centered	Wyjustuj, ostatni wiersz wyśrodkowany
 Justify Last Left	Wyjustuj, ostatni wiersz do lewej

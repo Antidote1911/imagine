@@ -1,0 +1,3323 @@
+@name	ଓଡ଼ିଆ
+ %	%
+ Vector Mask	ଭେକ୍ଟର ମାସ୍କ
+ copy	କପି କରନ୍ତୁ
+ files	ଫାଇଲ
+ pixels	ପିକ୍ସେଲ
+ pt	pt
+ px	px
+%1 (%2 by %3 pixels)	%1 (%2 x %3 ପିକ୍ସେଲ)
+%1 (%2)	%1 (%2)
+%1 Folder	%1 ଫୋଲ୍ଡର
+%1 h ago	%1 ଘଣ୍ଟା ପୂର୍ବେ
+%1 min ago	%1 ମିନିଟ ପୂର୍ବେ
+%1 px	%1 px
+%1. %2	%1. %2
+%1. %2 (current)	%1. %2 (ବର୍ତ୍ତମାନର)
+%1: %2	%1: %2
+&Preview	ପୂର୍ବାବଲୋକନ
+'%1' appears more than once in the first line.	ପ୍ରଥମ ଧାଡ଼ିରେ '%1' ଏକାଧିକ ଥର ଅଛି।
+100%	100%
+101 by 101 Average	101 x 101 ହାରାହାରି
+11 by 11 Average	11 x 11 ହାରାହାରି
+16 Bits	16 ବିଟ
+16 Bits/Channel	16 ବିଟ/ଚ୍ୟାନେଲ
+16 bits/channel	16 ବିଟ/ଚ୍ୟାନେଲ
+180°	180°
+2-up Horizontal	2-ଭାଗ ଆନୁଭୂମିକ
+2-up Vertical	2-ଭାଗ ଉଲମ୍ବ
+200%	200%
+24 bits/pixel	24 ବିଟ/ପିକ୍ସେଲ
+3 by 3 Average	3 x 3 ହାରାହାରି
+3 x 3	3 x 3
+3-up Horizontal	3-ଭାଗ ଆନୁଭୂମିକ
+3-up Stacked	3-ଭାଗ ଥାକ
+3-up Vertical	3-ଭାଗ ଉଲମ୍ବ
+30 frames @ 30 fps	30 ଫ୍ରେମ @ 30 fps
+31 by 31 Average	31 x 31 ହାରାହାରି
+32 Bits	32 ବିଟ
+32 Bits/Channel	32 ବିଟ/ଚ୍ୟାନେଲ
+32 bits/pixel	32 ବିଟ/ପିକ୍ସେଲ
+32-bit Preview Options	32-ବିଟ ପୂର୍ବାବଲୋକନ ବିକଳ୍ପ
+32-bit Preview Options…	32-ବିଟ ପୂର୍ବାବଲୋକନ ବିକଳ୍ପ…
+3DLUT File	3D LUT ଫାଇଲ
+4 x 4	4 x 4
+4-Up	4-ଭାଗ
+4-up	4-ଭାଗ
+5 by 5 Average	5 x 5 ହାରାହାରି
+5 x 5	5 x 5
+50% Gray	50% ଧୂସର
+50% Threshold	50% ଥ୍ରେସହୋଲ୍ଡ
+50% gray	50% ଧୂସର
+51 by 51 Average	51 x 51 ହାରାହାରି
+6-up	6-ଭାଗ
+8 Bit	8 ବିଟ
+8 Bits	8 ବିଟ
+8 Bits/Channel	8 ବିଟ/ଚ୍ୟାନେଲ
+8 bits/channel	8 ବିଟ/ଚ୍ୟାନେଲ
+90° Clockwise	90° ଘଣ୍ଟାକଣ୍ଟା ଦିଗରେ
+90° Counter Clockwise	90° ଘଣ୍ଟାକଣ୍ଟାର ବିପରୀତ ଦିଗରେ
+A command was canceled or stopped during batch processing. Continue with the next file or stop?	ବ୍ୟାଚ ପ୍ରକ୍ରିୟାକରଣ ସମୟରେ ଏକ କମାଣ୍ଡ ବାତିଲ ହେଲା କିମ୍ବା ଅଟକିଗଲା। ପରବର୍ତ୍ତୀ ଫାଇଲ ସହ ଜାରି ରଖିବେ ନା ଅଟକାଇବେ?
+A light touch already paints strongly.	ହାଲୁକା ସ୍ପର୍ଶରେ ମଧ୍ୟ ଗାଢ଼ ଭାବେ ରଙ୍ଗ ଲାଗେ।
+AI Blend into Scene	AI ଦ୍ୱାରା ଦୃଶ୍ୟରେ ମିଶ୍ରଣ କରନ୍ତୁ
+AI Fill…	AI ଭରଣ…
+AI Integrations	AI ଇଣ୍ଟିଗ୍ରେସନ
+AI Integrations…	AI ଇଣ୍ଟିଗ୍ରେସନ…
+Absolute	ପରମ
+Absolute Colorimetric	ପରମ ବର୍ଣ୍ଣମିତିକ
+Abstract	ଆବଷ୍ଟ୍ରାକ୍ଟ
+Accelerated	ତ୍ୱରିତ
+Accented Edges	ଉଭରା ଧାର
+Action	ଆକ୍ସନ
+Action:	ଆକ୍ସନ:
+Actions	କାର୍ଯ୍ୟ
+Active Layers	ସକ୍ରିୟ ଲେୟାର
+Actual Color	ପ୍ରକୃତ ରଙ୍ଗ
+Actual Size	ପ୍ରକୃତ ଆକାର
+Adaptive	ଅନୁକୂଳନଶୀଳ
+Adaptive Wide Angle	ଆଡାପ୍ଟିଭ ୱାଇଡ ଆଙ୍ଗଲ
+Adaptive Wide Angle…	ଆଡାପ୍ଟିଭ ୱାଇଡ ଆଙ୍ଗଲ…
+Add	ଯୋଡ଼ନ୍ତୁ
+Add Anchor Point	ଆଙ୍କର ପଏଣ୍ଟ ଯୋଡ଼ନ୍ତୁ
+Add Anchor Point Tool	ଆଙ୍କର ପଏଣ୍ଟ ଯୋଡ଼ିବା ଟୁଲ
+Add Frame to Layer	ଲେୟାରରେ ଫ୍ରେମ ଯୋଡ଼ନ୍ତୁ
+Add Image	ଛବି ଯୋଡ଼ନ୍ତୁ
+Add Layer Above to Selection	ଉପର ଲେୟାରକୁ ଚୟନରେ ଯୋଡ଼ନ୍ତୁ
+Add Layer Below to Selection	ତଳ ଲେୟାରକୁ ଚୟନରେ ଯୋଡ଼ନ୍ତୁ
+Add Layer Mask	ଲେୟାର ମାସ୍କ ଯୋଡ଼ନ୍ତୁ
+Add Mask to Selection	ଚୟନରେ ମାସ୍କ ଯୋଡ଼ନ୍ତୁ
+Add Noise	ନଏଜ ଯୋଡ଼ନ୍ତୁ
+Add Noise Layer…	ନଏଜ ଲେୟାର ଯୋଡ଼ନ୍ତୁ…
+Add Noise…	ନଏଜ ଯୋଡ଼ନ୍ତୁ…
+Add Open Files	ଖୋଲା ଥିବା ଫାଇଲ ଯୋଡ଼ନ୍ତୁ
+Add Pin	ପିନ ଯୋଡ଼ନ୍ତୁ
+Add Transparency Mask	ସ୍ୱଚ୍ଛତା ମାସ୍କ ଯୋଡ଼ନ୍ତୁ
+Add Vector Mask	ଭେକ୍ଟର ମାସ୍କ ଯୋଡ଼ନ୍ତୁ
+Add disk…	ଡିସ୍କ ଯୋଡ଼ନ୍ତୁ…
+Add from Device	ଡିଭାଇସରୁ ଯୋଡ଼ନ୍ତୁ
+Add layer mask	ଲେୟାର ମାସ୍କ ଯୋଡ଼ନ୍ତୁ
+Add to Dictionary	ଅଭିଧାନରେ ଯୋଡ଼ନ୍ତୁ
+Add to Mask	ମାସ୍କରେ ଯୋଡ଼ନ୍ତୁ
+Add to Sample	ନମୁନାରେ ଯୋଡ଼ନ୍ତୁ
+Add to Swatches	ସ୍ୱାଚରେ ଯୋଡ଼ନ୍ତୁ
+Add to brushed area	ବ୍ରଶ କରାଯାଇଥିବା କ୍ଷେତ୍ରରେ ଯୋଡ଼ନ୍ତୁ
+Add to mask areas to apply adjustment to more of the image	ଛବିର ଅଧିକ ଅଂଶରେ ସମାୟୋଜନ ପ୍ରୟୋଗ କରିବାକୁ ମାସ୍କ କ୍ଷେତ୍ରରେ ଯୋଡ଼ନ୍ତୁ
+Adds an anchor point to a path.	ପାଥରେ ଏକ ଆଙ୍କର ପଏଣ୍ଟ ଯୋଡ଼େ।
+Adds text that runs across the page.	ପୃଷ୍ଠାର ଆଡ଼ାଆଡ଼ି ଯାଉଥିବା ଟେକ୍ସଟ ଯୋଡ଼େ।
+Adds text that runs down the page.	ପୃଷ୍ଠାରେ ଉପରୁ ତଳକୁ ଯାଉଥିବା ଟେକ୍ସଟ ଯୋଡ଼େ।
+Adds, moves and resizes artboards.	ଆର୍ଟବୋର୍ଡ ଯୋଡ଼େ, ଘୁଞ୍ଚାଏ ଓ ତା'ର ଆକାର ବଦଳାଏ।
+Adjust for Zoom	ଜୁମ ଅନୁସାରେ ସମାୟୋଜନ କରନ୍ତୁ
+Adjust spacing to fit	ମିଳାଇବା ପାଇଁ ବ୍ୟବଧାନ ସମାୟୋଜନ କରନ୍ତୁ
+Adjust the degree of diffusion	ବିସରଣର ମାତ୍ରା ସମାୟୋଜନ କରନ୍ତୁ
+Adjust the text selection box to include up to 3 lines of text.	ସର୍ବାଧିକ 3 ଧାଡ଼ି ଟେକ୍ସଟ ଅନ୍ତର୍ଭୁକ୍ତ କରିବାକୁ ଟେକ୍ସଟ ଚୟନ ବକ୍ସ ସମାୟୋଜନ କରନ୍ତୁ।
+Adjustment	ସମାୟୋଜନ
+Adjustment Brush Tool	ସମାୟୋଜନ ବ୍ରଶ ଟୁଲ
+Adjustment Composite	ସମାୟୋଜନ କମ୍ପୋଜିଟ
+Adjustment preview	ସମାୟୋଜନ ପୂର୍ବାବଲୋକନ
+Adjustment:	ସମାୟୋଜନ:
+Adjustments	ସମାୟୋଜନ
+Adobe	Adobe
+Advanced	ଉନ୍ନତ
+Advanced Blending	ଉନ୍ନତ ମିଶ୍ରଣ
+Advanced Controls	ଉନ୍ନତ ନିୟନ୍ତ୍ରଣ
+After	ପରେ
+Again	ପୁଣି
+Airbrush Pressure Flow	ଏୟାରବ୍ରଶ ଚାପ ପ୍ରବାହ
+Align	ଆଲାଇନ କରନ୍ତୁ
+Align Bottom Edges	ତଳ ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align Edges	ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align Horizontal Centers	ଆନୁଭୂମିକ କେନ୍ଦ୍ର ଆଲାଇନ କରନ୍ତୁ
+Align Left Edges	ବାମ ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align Right Edges	ଡାହାଣ ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align To:	ଯାହା ସହିତ ଆଲାଇନ କରିବେ:
+Align Top Edges	ଉପର ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align Vertical Centers	ଉଲମ୍ବ କେନ୍ଦ୍ର ଆଲାଇନ କରନ୍ତୁ
+Align and Distribute	ଆଲାଇନ ଓ ବଣ୍ଟନ କରନ୍ତୁ
+Align bottom edges	ତଳ ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align horizontal centers	ଆନୁଭୂମିକ କେନ୍ଦ୍ର ଆଲାଇନ କରନ୍ତୁ
+Align left edges	ବାମ ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align right edges	ଡାହାଣ ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align top edges	ଉପର ଧାର ଆଲାଇନ କରନ୍ତୁ
+Align vertical centers	ଉଲମ୍ବ କେନ୍ଦ୍ର ଆଲାଇନ କରନ୍ତୁ
+Align with Layer	ଲେୟାର ସହିତ ଆଲାଇନ କରନ୍ତୁ
+Align:	ଆଲାଇନ:
+Aligned	ଆଲାଇନ ହୋଇଛି
+Alignment:	ଆଲାଇନମେଣ୍ଟ:
+All	ସବୁ
+All Caps	ସବୁ ବଡ଼ ଅକ୍ଷର
+All Layers	ସମସ୍ତ ଲେୟାର
+All Paths	ସମସ୍ତ ପାଥ
+All Slices	ସମସ୍ତ ସ୍ଲାଇସ
+All Visible Layers	ସମସ୍ତ ଦୃଶ୍ୟମାନ ଲେୟାର
+Allow Continue	ଜାରି ରଖିବାକୁ ଅନୁମତି ଦିଅନ୍ତୁ
+Allow Non-Linear History	ଅରୈଖିକ ଇତିହାସକୁ ଅନୁମତି ଦିଅନ୍ତୁ
+Alpha	ଆଲଫା
+Alternate patterns	ପ୍ୟାଟର୍ନ ପାଳି କରି ବଦଳାନ୍ତୁ
+Altitude:	ଉଚ୍ଚତା କୋଣ:
+Always	ସର୍ବଦା
+Always Create Smart Objects when Placing	ସ୍ଥାପନ ସମୟରେ ସର୍ବଦା ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Always Show Guides	ସର୍ବଦା ଗାଇଡ ଦେଖାନ୍ତୁ
+Always Show Overlay	ସର୍ବଦା ଓଭରଲେ ଦେଖାନ୍ତୁ
+Always use Pressure for Opacity	ଅସ୍ୱଚ୍ଛତା ପାଇଁ ସର୍ବଦା ଚାପ ବ୍ୟବହାର କରନ୍ତୁ
+Always use Pressure for Size	ଆକାର ପାଇଁ ସର୍ବଦା ଚାପ ବ୍ୟବହାର କରନ୍ତୁ
+Ambience:	ପରିବେଶ ଆଲୋକ:
+Amount	ପରିମାଣ
+Amount:	ପରିମାଣ:
+Analysis	ବିଶ୍ଳେଷଣ
+Anamorphic 2:1 (2)	ଆନାମର୍ଫିକ 2:1 (2)
+Android 1080p	Android 1080p
+Angle	କୋଣ
+Angle Jitter	କୋଣ ଜିଟର
+Angle from path:	ପାଥରୁ କୋଣ:
+Angle:	କୋଣ:
+Angled Strokes	କୋଣୀୟ ଷ୍ଟ୍ରୋକ
+Animated Zoom	ଆନିମେଟେଡ ଜୁମ
+Anisotropic	ଆନାଇସୋଟ୍ରୋପିକ
+Answer the open question first.	ପ୍ରଥମେ ଖୋଲା ଥିବା ପ୍ରଶ୍ନର ଉତ୍ତର ଦିଅନ୍ତୁ।
+Anti-Alias	ଆଣ୍ଟି-ଆଲିଆସ
+Anti-alias	ଆଣ୍ଟି-ଆଲିଆସ
+Appearance	ରୂପ
+Append	ଶେଷରେ ଯୋଡ଼ନ୍ତୁ
+Application Menu Command	ଆପ୍ଲିକେସନ ମେନୁ କମାଣ୍ଡ
+Application Menus	ଆପ୍ଲିକେସନ ମେନୁ
+Apply	ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply Character Style	ଅକ୍ଷର ଶୈଳୀ ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply Data Set	ଡାଟା ସେଟ ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply Data Set…	ଡାଟା ସେଟ ପ୍ରୟୋଗ କରନ୍ତୁ…
+Apply Image	ଛବି ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply Image…	ଛବି ପ୍ରୟୋଗ କରନ୍ତୁ…
+Apply Layer Comp	ଲେୟାର କମ୍ପ ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply Layer Mask	ଲେୟାର ମାସ୍କ ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply Per Tip	ପ୍ରତି ଟିପରେ ପ୍ରୟୋଗ କରନ୍ତୁ
+Apply to current strokes	ବର୍ତ୍ତମାନର ଷ୍ଟ୍ରୋକରେ ପ୍ରୟୋଗ କରନ୍ତୁ
+Arabic	ଆରବୀ
+Arabic-Indic	ଆରବୀ-ଭାରତୀୟ
+Arbitrary…	ଇଚ୍ଛାମତ…
+Arc	ଚାପ
+Arc Lower	ତଳ ଆର୍କ
+Arc Upper	ଉପର ଆର୍କ
+Arch	ଆର୍ଚ
+Are you sure you want to delete all notes?	ଆପଣ ନିଶ୍ଚିତ ଭାବେ ସମସ୍ତ ନୋଟ ବିଲୋପ କରିବାକୁ ଚାହାଁନ୍ତି କି?
+Area	କ୍ଷେତ୍ର
+Area:	କ୍ଷେତ୍ର:
+Around Center	କେନ୍ଦ୍ର ଚାରିପଟେ
+Arrange	ବିନ୍ୟାସ
+Arrows	ତୀର
+Art History Brush	ଆର୍ଟ ଇତିହାସ ବ୍ରଶ
+Art History Brush Tool	ଆର୍ଟ ଇତିହାସ ବ୍ରଶ ଟୁଲ
+Artboard	ଆର୍ଟବୋର୍ଡ
+Artboard Content Only	କେବଳ ଆର୍ଟବୋର୍ଡ ବିଷୟବସ୍ତୁ
+Artboard Guides	ଆର୍ଟବୋର୍ଡ ଗାଇଡ
+Artboard Names	ଆର୍ଟବୋର୍ଡ ନାମ
+Artboard Tool	ଆର୍ଟବୋର୍ଡ ଟୁଲ
+Artboard from Group	ଗୋଷ୍ଠୀରୁ ଆର୍ଟବୋର୍ଡ
+Artboard from Layers	ଲେୟାରରୁ ଆର୍ଟବୋର୍ଡ
+Artboard from Layers…	ଲେୟାରରୁ ଆର୍ଟବୋର୍ଡ…
+Artboard:	ଆର୍ଟବୋର୍ଡ:
+Artboards	ଆର୍ଟବୋର୍ଡ
+Artboards to Files…	ଆର୍ଟବୋର୍ଡରୁ ଫାଇଲ…
+Artboards to PDF was successful.	ଆର୍ଟବୋର୍ଡରୁ PDF ସଫଳ ହେଲା।
+Artboards to PDF…	ଆର୍ଟବୋର୍ଡରୁ PDF…
+Artboard…	ଆର୍ଟବୋର୍ଡ…
+Artistic	କଳାତ୍ମକ
+As Typed	ଯେପରି ଟାଇପ ହୋଇଛି
+As:	ଏହି ଭାବେ:
+Ask	ପଚାରନ୍ତୁ
+Ask When Opening	ଖୋଲିବା ବେଳେ ପଚାରନ୍ତୁ
+Ask When Pasting	ପେଷ୍ଟ କରିବା ବେଳେ ପଚାରନ୍ତୁ
+Ask Where to Export Each Time	ପ୍ରତିଥର କେଉଁଠାକୁ ରପ୍ତାନି କରିବେ ପଚାରନ୍ତୁ
+Assign Profile	ପ୍ରୋଫାଇଲ ନ୍ୟସ୍ତ କରନ୍ତୁ
+Assign Profile…	ପ୍ରୋଫାଇଲ ନ୍ୟସ୍ତ କରନ୍ତୁ…
+Attempt to Automatically Align Source Images	ଉତ୍ସ ଛବିଗୁଡ଼ିକୁ ସ୍ୱୟଂଚାଳିତ ଭାବେ ଆଲାଇନ କରିବାକୁ ଚେଷ୍ଟା କରନ୍ତୁ
+Attribute	ଆଟ୍ରିବ୍ୟୁଟ
+Audio Track	ଅଡିଓ ଟ୍ରାକ
+Author	ଲେଖକ
+Author Title:	ଲେଖକଙ୍କ ପଦବୀ:
+Author:	ଲେଖକ:
+Auto	ସ୍ୱୟଂ
+Auto Add/Delete	ସ୍ୱୟଂ ଯୋଡ଼ନ୍ତୁ/ବିଲୋପ କରନ୍ତୁ
+Auto Color	ସ୍ୱୟଂ ରଙ୍ଗ
+Auto Contrast	ସ୍ୱୟଂ କଣ୍ଟ୍ରାଷ୍ଟ
+Auto Erase	ସ୍ୱୟଂ ଲିଭାନ୍ତୁ
+Auto Hide	ସ୍ୱୟଂ ଲୁଚାନ୍ତୁ
+Auto Refresh	ସ୍ୱୟଂ ରିଫ୍ରେସ
+Auto Scale Image	ଛବି ସ୍ୱୟଂ ସ୍କେଲ କରନ୍ତୁ
+Auto Show Guides	ଗାଇଡ ସ୍ୱୟଂ ଦେଖାନ୍ତୁ
+Auto Show Overlay	ଓଭରଲେ ସ୍ୱୟଂ ଦେଖାନ୍ତୁ
+Auto Tone	ସ୍ୱୟଂ ଟୋନ
+Auto-Align Layers	ଲେୟାର ସ୍ୱୟଂ ଆଲାଇନ କରନ୍ତୁ
+Auto-Align Layers…	ଲେୟାର ସ୍ୱୟଂ ଆଲାଇନ କରନ୍ତୁ…
+Auto-Blend Layers	ଲେୟାର ସ୍ୱୟଂ ମିଶ୍ରଣ କରନ୍ତୁ
+Auto-Blend Layers…	ଲେୟାର ସ୍ୱୟଂ ମିଶ୍ରଣ କରନ୍ତୁ…
+Auto-Select:	ସ୍ୱୟଂ ଚୟନ:
+Auto-Show Hidden Panels	ଲୁଚିଥିବା ପ୍ୟାନେଲ ସ୍ୱୟଂ ଦେଖାନ୍ତୁ
+Auto-nest Layers	ଲେୟାର ସ୍ୱୟଂ ନେଷ୍ଟ କରନ୍ତୁ
+Auto-size Canvas	କ୍ୟାନଭାସର ଆକାର ସ୍ୱୟଂ ମିଳାନ୍ତୁ
+Automate	ସ୍ୱୟଂଚାଳିତ କରନ୍ତୁ
+Automatic	ସ୍ୱୟଂଚାଳିତ
+Automatically Create First Snapshot	ପ୍ରଥମ ସ୍ନାପସଟ ସ୍ୱୟଂଚାଳିତ ଭାବେ ସୃଷ୍ଟି କରନ୍ତୁ
+Automatically Create New Snapshot When Saving	ସେଭ କରିବା ସମୟରେ ସ୍ୱୟଂଚାଳିତ ଭାବେ ନୂଆ ସ୍ନାପସଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Average	ହାରାହାରି
+BGR	BGR
+Background	ପୃଷ୍ଠଭୂମି
+Background Color	ପୃଷ୍ଠଭୂମି ରଙ୍ଗ
+Background Contents	ପୃଷ୍ଠଭୂମିର ବିଷୟବସ୍ତୁ
+Background Eraser Tool	ପୃଷ୍ଠଭୂମି ଇରେଜର ଟୁଲ
+Background Level	ପୃଷ୍ଠଭୂମି ସ୍ତର
+Background from Layer	ଲେୟାରରୁ ପୃଷ୍ଠଭୂମି
+Background...	ପୃଷ୍ଠଭୂମି…
+Background:	ପୃଷ୍ଠଭୂମି:
+Balance	ସନ୍ତୁଳନ
+Bas Relief	ବାସ ରିଲିଫ
+Base Tree Type:	ମୂଳ ଗଛ ପ୍ରକାର:
+Based On	ଯାହା ଆଧାରରେ
+Baseline	ଆଧାର ରେଖା
+Baseline Shift:	ଆଧାର ରେଖା ଘୁଞ୍ଚାଣ:
+Basic	ମୌଳିକ
+Basic Latin	ମୌଳିକ ଲାଟିନ
+Batch	ବ୍ୟାଚ
+Batch…	ବ୍ୟାଚ…
+Beep When Done	ସରିଲେ ବିପ ଶବ୍ଦ କରନ୍ତୁ
+Before	ପୂର୍ବରୁ
+Behind	ପଛରେ
+Bend:	ବାଙ୍କ:
+Bengali	ବଙ୍ଗଳା
+Best	ସର୍ବୋତ୍ତମ
+Bevel	ବେଭେଲ
+Bicubic	ବାଇକ୍ୟୁବିକ
+Bicubic Automatic	ବାଇକ୍ୟୁବିକ ସ୍ୱୟଂଚାଳିତ
+Bicubic Sharper	ବାଇକ୍ୟୁବିକ ଅଧିକ ସାର୍ପ
+Bicubic Smoother	ବାଇକ୍ୟୁବିକ ଅଧିକ ସ୍ମୁଦ
+Bilinear	ବାଇଲିନିୟର
+Bit Depth:	ବିଟ ଡେପଥ:
+Bit depth	ବିଟ ଡେପଥ
+Bitmap	ବିଟମ୍ୟାପ
+Black	ବ୍ଲାକ
+Black Clip:	କଳା କ୍ଲିପ:
+Black Intensity	କଳା ତୀବ୍ରତା
+Black Point Compensation	କଳା ବିନ୍ଦୁ କ୍ଷତିପୂରଣ
+Black, White	କଳା, ଧଳା
+Black:	ବ୍ଲାକ:
+Blacks	କଳା ଅଂଶ
+Blade Curvature:	ବ୍ଲେଡ ବକ୍ରତା:
+Blast	ବ୍ଲାଷ୍ଟ
+Bleed	ବ୍ଲିଡ
+Bleed...	ବ୍ଲିଡ...
+Blend	ମିଶ୍ରଣ
+Blend Clipped Layers as Group	କ୍ଲିପ ହୋଇଥିବା ଲେୟାରକୁ ଗୋଷ୍ଠୀ ଭାବେ ମିଶ୍ରଣ କରନ୍ତୁ
+Blend If	ମିଶ୍ରଣ ସର୍ତ୍ତ
+Blend If:	ମିଶ୍ରଣ ସର୍ତ୍ତ:
+Blend Interior Effects as Group	ଭିତର ପ୍ରଭାବକୁ ଗୋଷ୍ଠୀ ଭାବେ ମିଶ୍ରଣ କରନ୍ତୁ
+Blend Mode	ମିଶ୍ରଣ ମୋଡ
+Blend Mode:	ମିଶ୍ରଣ ମୋଡ:
+Blend Text Colors Using Gamma:	ଗାମା ବ୍ୟବହାର କରି ଟେକ୍ସଟ ରଙ୍ଗ ମିଶ୍ରଣ କରନ୍ତୁ:
+Blending	ମିଶ୍ରଣ
+Blending Mode	ମିଶ୍ରଣ ମୋଡ
+Blending Options	ମିଶ୍ରଣ ବିକଳ୍ପ
+Blending Options (%1)	ମିଶ୍ରଣ ବିକଳ୍ପ (%1)
+Blending Options…	ମିଶ୍ରଣ ବିକଳ୍ପ…
+Blending mode	ମିଶ୍ରଣ ମୋଡ
+Blending:	ମିଶ୍ରଣ:
+Block	ବ୍ଲକ
+Blocks	ବ୍ଲକ
+Blue	ନୀଳ
+Blue Filter	ନୀଳ ଫିଲ୍ଟର
+Blue:	ନୀଳ:
+Blues	ନୀଳ ଅଂଶ
+Blues:	ନୀଳ ଅଂଶ:
+Blur	ଝାପସା
+Blur Angle:	ଝାପସା କୋଣ:
+Blur Gallery	ବ୍ଲର ଗ୍ୟାଲେରୀ
+Blur Layer	ବ୍ଲର ଲେୟାର
+Blur More	ଅଧିକ ବ୍ଲର କରନ୍ତୁ
+Blur More Layer	ଅଧିକ ବ୍ଲର ଲେୟାର
+Blur Tool	ବ୍ଲର ଟୁଲ
+Blur:	ଝାପସା:
+Bold	ବୋଲ୍ଡ
+Bold Italic	ବୋଲ୍ଡ ଇଟାଲିକ
+Border	ବର୍ଡର
+Border Thickness	ବର୍ଡର ମୋଟେଇ
+Border...	ବର୍ଡର…
+Border:	ବର୍ଡର:
+Border…	ବର୍ଡର…
+Both	ଉଭୟ
+Both Axes	ଉଭୟ ଅକ୍ଷ
+Bottom	ତଳ
+Bottom Edges	ତଳ ଧାର
+Bottom Left	ତଳ ବାମ
+Bottom Right	ତଳ ଡାହାଣ
+Bottom align text	ଟେକ୍ସଟ ତଳେ ଆଲାଇନ କରନ୍ତୁ
+Bow	ଧନୁ
+Box Blur	ବକ୍ସ ବ୍ଲର
+Box Blur Layer…	ବକ୍ସ ବ୍ଲର ଲେୟାର…
+Box Blur…	ବକ୍ସ ବ୍ଲର…
+Branches Height:	ଶାଖା ଉଚ୍ଚତା:
+Branches Thickness:	ଶାଖା ମୋଟେଇ:
+Brick	ଇଟା
+Brick Fill	ଇଟା ଭରଣ
+Bricks	ଇଟା
+Brightness	ଉଜ୍ଜ୍ୱଳତା
+Brightness Jitter	ଉଜ୍ଜ୍ୱଳତା ଜିଟର
+Brightness randomness:	ଉଜ୍ଜ୍ୱଳତା ଯାଦୃଚ୍ଛିକତା:
+Brightness/Contrast	ଉଜ୍ଜ୍ୱଳତା/କଣ୍ଟ୍ରାଷ୍ଟ
+Brightness/Contrast…	ଉଜ୍ଜ୍ୱଳତା/କଣ୍ଟ୍ରାଷ୍ଟ…
+Brightness:	ଉଜ୍ଜ୍ୱଳତା:
+Bring Forward	ଆଗକୁ ଆଣନ୍ତୁ
+Bring to Front	ସବା ଆଗକୁ ଆଣନ୍ତୁ
+Bristle Detail:	ବ୍ରିସଲ ସବିଶେଷ:
+Browse	ବ୍ରାଉଜ କରନ୍ତୁ
+Browse…	ବ୍ରାଉଜ କରନ୍ତୁ…
+Brush	ବ୍ରଶ
+Brush Leash Color:	ବ୍ରଶ ଲିସ ରଙ୍ଗ:
+Brush Pose	ବ୍ରଶ ପୋଜ
+Brush Preview	ବ୍ରଶ ପୂର୍ବାବଲୋକନ
+Brush Projection	ବ୍ରଶ ପ୍ରକ୍ଷେପଣ
+Brush Settings	ବ୍ରଶ ସେଟିଂସ
+Brush Size	ବ୍ରଶ ଆକାର
+Brush Strokes	ବ୍ରଶ ଗାର
+Brush Tip Outline	ବ୍ରଶ ଟିପ ରୂପରେଖା
+Brush Tip Shape	ବ୍ରଶ ଟିପ ଆକୃତି
+Brush Tool	ବ୍ରଶ ଟୁଲ
+Brush Type	ବ୍ରଶ ପ୍ରକାର
+Brushes	ବ୍ରଶ
+Bulgarian	ବୁଲଗେରୀୟ
+Bulge	ଫୁଲା
+Bundle Arrow-Key Nudges	ତୀର-କୀ ଘୁଞ୍ଚାଇବାକୁ ଏକାଠି କରନ୍ତୁ
+Burlap	ଅଖା କପଡ଼ା
+Burn Tool	ବର୍ନ ଟୁଲ
+Byte Order	ବାଇଟ କ୍ରମ
+CMYK	CMYK
+CMYK Color	CMYK ରଙ୍ଗ
+CMYK:	CMYK:
+Cache Levels:	କ୍ୟାସ ସ୍ତର:
+Cache Tile Size:	କ୍ୟାସ ଟାଇଲ ଆକାର:
+Calculations	ଗଣନା
+Calculations…	ଗଣନା…
+Camera Data	କ୍ୟାମେରା ଡାଟା
+Cancel	ବାତିଲ କରନ୍ତୁ
+Cancel Transform	ରୂପାନ୍ତର ବାତିଲ କରନ୍ତୁ
+Cancel could not take back the replacements: other changes came after them.	ବାତିଲ କରି ବଦଳଗୁଡ଼ିକୁ ଫେରାଇହେଲା ନାହିଁ: ସେଗୁଡ଼ିକ ପରେ ଅନ୍ୟ ପରିବର୍ତ୍ତନ ହୋଇଛି।
+Cancel current crop operation	ଚାଲୁଥିବା କ୍ରପ କାର୍ଯ୍ୟ ବାତିଲ କରନ୍ତୁ
+Canvas	କ୍ୟାନଭାସ
+Canvas Extension Color	କ୍ୟାନଭାସ ବିସ୍ତାର ରଙ୍ଗ
+Canvas Extension Color:	କ୍ୟାନଭାସ ବିସ୍ତାର ରଙ୍ଗ:
+Canvas Extension:	କ୍ୟାନଭାସ ବିସ୍ତାର:
+Canvas Guides	କ୍ୟାନଭାସ ଗାଇଡ
+Canvas Size	କ୍ୟାନଭାସ ଆକାର
+Canvas Size…	କ୍ୟାନଭାସ ଆକାର…
+Canvas Texture	କ୍ୟାନଭାସ ଟେକ୍ସଚର
+Caps:	କ୍ୟାପ:
+Capture Brush Size in Preset	ପ୍ରିସେଟରେ ବ୍ରଶର ଆକାର ରଖନ୍ତୁ
+Cascade	ଥାକ କରି ସଜାନ୍ତୁ
+Catalan	କାଟାଲାନ
+Cell Size	ସେଲ ଆକାର
+Cell Size:	ସେଲ ଆକାର:
+Center	କେନ୍ଦ୍ର
+Center Columns	ସ୍ତମ୍ଭ କେନ୍ଦ୍ରରେ ରଖନ୍ତୁ
+Center Content in Frame	ବିଷୟବସ୍ତୁକୁ ଫ୍ରେମର କେନ୍ଦ୍ରରେ ରଖନ୍ତୁ
+Center Crop Marks	କେନ୍ଦ୍ର କ୍ରପ ଚିହ୍ନ
+Center text	ଟେକ୍ସଟ କେନ୍ଦ୍ରରେ ରଖନ୍ତୁ
+Centimeters	ସେଣ୍ଟିମିଟର
+Chalk	ଚକ
+Chalk Area	ଚକ କ୍ଷେତ୍ର
+Change	ବଦଳାନ୍ତୁ
+Change All	ସବୁ ବଦଳାନ୍ତୁ
+Change To:	ଏଥିରେ ବଦଳାନ୍ତୁ:
+Changes all layers below. Click to change only the layer below.	ତଳେ ଥିବା ସମସ୍ତ ଲେୟାର ବଦଳାଏ। କେବଳ ଠିକ ତଳ ଲେୟାର ବଦଳାଇବାକୁ କ୍ଲିକ କରନ୍ତୁ।
+Changes only the layer below. Click to change all layers below.	କେବଳ ଠିକ ତଳ ଲେୟାର ବଦଳାଏ। ତଳେ ଥିବା ସମସ୍ତ ଲେୟାର ବଦଳାଇବାକୁ କ୍ଲିକ କରନ୍ତୁ।
+Channel Mixer	ଚ୍ୟାନେଲ ମିକ୍ସର
+Channel Mixer…	ଚ୍ୟାନେଲ ମିକ୍ସର…
+Channel Options	ଚ୍ୟାନେଲ ବିକଳ୍ପ
+Channel Options…	ଚ୍ୟାନେଲ ବିକଳ୍ପ…
+Channel:	ଚ୍ୟାନେଲ:
+Channels	ଚ୍ୟାନେଲ
+Channels:	ଚ୍ୟାନେଲଗୁଡ଼ିକ:
+Character	ଅକ୍ଷର
+Character Alignment	ଅକ୍ଷର ଆଲାଇନମେଣ୍ଟ
+Character Panel	ଅକ୍ଷର ପ୍ୟାନେଲ
+Character Styles	ଅକ୍ଷର ଶୈଳୀ
+Character Styles Panel	ଅକ୍ଷର ଶୈଳୀ ପ୍ୟାନେଲ
+Charcoal	ଚାରକୋଲ
+Charcoal Area	ଚାରକୋଲ କ୍ଷେତ୍ର
+Charcoal Thickness	ଚାରକୋଲ ମୋଟେଇ
+Chartreuse	ଶାର୍ଟ୍ରୁଜ
+Check Spelling	ବନାନ ଯାଞ୍ଚ କରନ୍ତୁ
+Check Spelling…	ବନାନ ଯାଞ୍ଚ କରନ୍ତୁ…
+Check for Updates…	ଅପଡେଟ ଯାଞ୍ଚ କରନ୍ତୁ…
+Checkerboard	ଚେକରବୋର୍ଡ
+Chinese (Simplified)	ଚୀନୀ (ସରଳୀକୃତ)
+Chinese (Traditional)	ଚୀନୀ (ପାରମ୍ପରିକ)
+Chisel Hard	କଠୋର ଚିଜେଲ
+Chisel Soft	କୋମଳ ଚିଜେଲ
+Choke:	ଚୋକ:
+Choose a Displacement Map	ଡିସପ୍ଲେସମେଣ୍ଟ ମ୍ୟାପ ବାଛନ୍ତୁ
+Choose a patch mode	ପ୍ୟାଚ ମୋଡ ବାଛନ୍ତୁ
+Choose an object and have the adjustment applied to it	ଏକ ଅବଜେକ୍ଟ ବାଛନ୍ତୁ ଏବଂ ସେଥିରେ ସମାୟୋଜନ ପ୍ରୟୋଗ କରାନ୍ତୁ
+Choose stack mode:	ଷ୍ଟାକ ମୋଡ ବାଛନ୍ତୁ:
+Choose...	ବାଛନ୍ତୁ...
+Choose…	ବାଛନ୍ତୁ...
+Chromatic Aberration	କ୍ରୋମାଟିକ ଆବେରେସନ
+Chrome	କ୍ରୋମ
+Circle	ବୃତ୍ତ
+Circularity	ବୃତ୍ତାକାରତା
+Clarity	ସ୍ପଷ୍ଟତା
+Clarity and Dehaze	ସ୍ପଷ୍ଟତା ଓ ଡିହେଜ
+Clarity and dehaze	ସ୍ପଷ୍ଟତା ଓ ଡିହେଜ
+Clarity and dehaze…	ସ୍ପଷ୍ଟତା ଓ ଡିହେଜ…
+Classic	କ୍ଲାସିକ
+Classic Gradient	କ୍ଲାସିକ ଗ୍ରାଡିଏଣ୍ଟ
+Cleanliness:	ପରିଷ୍କାରତା:
+Clear	ସଫା କରନ୍ତୁ
+Clear All	ସବୁ ସଫା କରନ୍ତୁ
+Clear Amount	ପରିମାଣ ସଫା କରନ୍ତୁ
+Clear Brush Controls	ବ୍ରଶ ନିୟନ୍ତ୍ରଣ ସଫା କରନ୍ତୁ
+Clear Canvas Guides	କ୍ୟାନଭାସ ଗାଇଡ ସଫା କରନ୍ତୁ
+Clear Guides	ଗାଇଡ ସଫା କରନ୍ତୁ
+Clear History	ଇତିହାସ ସଫା କରନ୍ତୁ
+Clear Layer Style	ଲେୟାର ଶୈଳୀ ସଫା କରନ୍ତୁ
+Clear Override	ଓଭରରାଇଡ ସଫା କରନ୍ତୁ
+Clear Recent File List	ସାମ୍ପ୍ରତିକ ଫାଇଲ ତାଲିକା ସଫା କରନ୍ତୁ
+Clear Selected Artboard Guides	ବଛାଯାଇଥିବା ଆର୍ଟବୋର୍ଡର ଗାଇଡ ସଫା କରନ୍ତୁ
+Clear Selected Guides	ବଛାଯାଇଥିବା ଗାଇଡ ସଫା କରନ୍ତୁ
+Clear Slices	ସ୍ଲାଇସ ସଫା କରନ୍ତୁ
+Clear Smart Filters	ସ୍ମାର୍ଟ ଫିଲ୍ଟର ସଫା କରନ୍ତୁ
+Clear Tools	ଟୁଲ ସଫା କରନ୍ତୁ
+Click and drag to reposition the pattern.	ପ୍ୟାଟର୍ନର ସ୍ଥାନ ବଦଳାଇବାକୁ କ୍ଲିକ କରି ଟାଣନ୍ତୁ।
+Click image to choose new color	ନୂଆ ରଙ୍ଗ ବାଛିବାକୁ ଛବିରେ କ୍ଲିକ କରନ୍ତୁ
+Click to choose a new background color.	ନୂଆ ପୃଷ୍ଠଭୂମି ରଙ୍ଗ ବାଛିବାକୁ କ୍ଲିକ କରନ୍ତୁ।
+Click to delete the color sampler.	ରଙ୍ଗ ସାମ୍ପଲର ବିଲୋପ କରିବାକୁ କ୍ଲିକ କରନ୍ତୁ।
+Click to place a new color sampler.	ନୂଆ ରଙ୍ଗ ସାମ୍ପଲର ରଖିବାକୁ କ୍ଲିକ କରନ୍ତୁ।
+Click to zoom out. Alt and Ctrl give more options.	ଜୁମ ଆଉଟ କରିବାକୁ କ୍ଲିକ କରନ୍ତୁ। Alt ଓ Ctrl ଅଧିକ ବିକଳ୍ପ ଦିଏ।
+Clip Thumbnails to Document Bounds	ଥମ୍ବନେଲକୁ ଡକ୍ୟୁମେଣ୍ଟ ସୀମାରେ କ୍ଲିପ କରନ୍ତୁ
+Clip Thumbnails to Layer Bounds	ଥମ୍ବନେଲକୁ ଲେୟାର ସୀମାରେ କ୍ଲିପ କରନ୍ତୁ
+Clipboard	କ୍ଲିପବୋର୍ଡ
+Clipped	କ୍ଲିପ ହୋଇଛି
+Clipping Path	କ୍ଲିପିଂ ପାଥ
+Clipping Path…	କ୍ଲିପିଂ ପାଥ…
+Clone Source	କ୍ଲୋନ ଉତ୍ସ
+Clone Stamp	କ୍ଲୋନ ଷ୍ଟାମ୍ପ
+Clone Stamp Tool	କ୍ଲୋନ ଷ୍ଟାମ୍ପ ଟୁଲ
+Close	ବନ୍ଦ କରନ୍ତୁ
+Close All	ସବୁ ବନ୍ଦ କରନ୍ତୁ
+Close All Other Groups	ଅନ୍ୟ ସମସ୍ତ ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
+Close Others	ଅନ୍ୟଗୁଡ଼ିକୁ ବନ୍ଦ କରନ୍ତୁ
+Close Tab Group	ଟ୍ୟାବ ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
+Close This Group	ଏହି ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
+Cloud	ମେଘ
+Clouds	ମେଘମାଳା
+Clumped	ଗୁଚ୍ଛିତ
+Coarse Dots	ମୋଟା ବିନ୍ଦୁ
+Collage	କୋଲାଜ
+Collapse All Groups	ସମସ୍ତ ଗୋଷ୍ଠୀ ସଙ୍କୁଚିତ କରନ୍ତୁ
+Color	ରଙ୍ଗ
+Color Adaptation	ରଙ୍ଗ ଅନୁକୂଳନ
+Color Adaptation:	ରଙ୍ଗ ଅନୁକୂଳନ:
+Color Balance	ରଙ୍ଗ ସନ୍ତୁଳନ
+Color Balance reset. Midtones selected.	ରଙ୍ଗ ସନ୍ତୁଳନ ରିସେଟ ହେଲା। ମଧ୍ୟମ ଟୋନ ବଛାଯାଇଛି।
+Color Balance…	ରଙ୍ଗ ସନ୍ତୁଳନ…
+Color Blindness - Deuteranopia-type	ବର୍ଣ୍ଣାନ୍ଧତା - ଡ୍ୟୁଟେରାନୋପିଆ ପ୍ରକାର
+Color Blindness - Protanopia-type	ବର୍ଣ୍ଣାନ୍ଧତା - ପ୍ରୋଟାନୋପିଆ ପ୍ରକାର
+Color Burn	କଲର ବର୍ନ
+Color Burn (Paint.NET)	କଲର ବର୍ନ (Paint.NET)
+Color Decontaminate	ରଙ୍ଗ ବିଶୋଧନ
+Color Decontaminate…	ରଙ୍ଗ ବିଶୋଧନ…
+Color Dodge	କଲର ଡଜ
+Color Dodge (Paint.NET)	କଲର ଡଜ (Paint.NET)
+Color Dynamics	ରଙ୍ଗ ଗତିଶୀଳତା
+Color Halftone	ରଙ୍ଗ ହାଫଟୋନ
+Color Halftone…	ରଙ୍ଗ ହାଫଟୋନ…
+Color Handling:	ରଙ୍ଗ ପରିଚାଳନା:
+Color Indicates:	ରଙ୍ଗ ଯାହା ସୂଚାଏ:
+Color Lookup	ରଙ୍ଗ ଲୁକଅପ
+Color Lookup Tables…	ରଙ୍ଗ ଲୁକଅପ ସାରଣୀ…
+Color Lookup…	ରଙ୍ଗ ଲୁକଅପ…
+Color Management	ରଙ୍ଗ ପରିଚାଳନା
+Color Management Policies	ରଙ୍ଗ ପରିଚାଳନା ନୀତି
+Color Mode	ରଙ୍ଗ ମୋଡ
+Color Noise Reduction	ରଙ୍ଗ ନଏଜ ହ୍ରାସ
+Color Overlay	ରଙ୍ଗ ଓଭରଲେ
+Color Overlay…	ରଙ୍ଗ ଓଭରଲେ…
+Color Picker	ରଙ୍ଗ ବାଛିବା ଟୁଲ
+Color Picker (Crop Shield Color)	ରଙ୍ଗ ପିକର (କ୍ରପ ଆବରଣର ରଙ୍ଗ)
+Color Picker (Fill Color)	ରଙ୍ଗ ପିକର (ଭରଣ ରଙ୍ଗ)
+Color Picker (Solid Color)	ରଙ୍ଗ ପିକର (ଏକ-ରଙ୍ଗ)
+Color Picker (Stroke Color)	ରଙ୍ଗ ପିକର (ଷ୍ଟ୍ରୋକ ରଙ୍ଗ)
+Color Picker (Text Color)	ରଙ୍ଗ ପିକର (ଟେକ୍ସଟ ରଙ୍ଗ)
+Color Picker:	ରଙ୍ଗ ବାଛିବା ଟୁଲ:
+Color Priority	ରଙ୍ଗ ପ୍ରାଥମିକତା
+Color Profile	ରଙ୍ଗ ପ୍ରୋଫାଇଲ
+Color Profile:	ରଙ୍ଗ ପ୍ରୋଫାଇଲ:
+Color Range	ରଙ୍ଗ ପରିସର
+Color Range…	ରଙ୍ଗ ପରିସର…
+Color Replacement Tool	ରଙ୍ଗ ବଦଳ ଟୁଲ
+Color Sampler Tool	ରଙ୍ଗ ସାମ୍ପଲର ଟୁଲ
+Color Samplers	ରଙ୍ଗ ସାମ୍ପଲର
+Color Settings…	ରଙ୍ଗ ସେଟିଂସ…
+Color Space	କଲର ସ୍ପେସ
+Color Table	ରଙ୍ଗ ସାରଣୀ
+Color Table:	ରଙ୍ଗ ସାରଣୀ:
+Color Table…	ରଙ୍ଗ ସାରଣୀ…
+Color and Vibrance	ରଙ୍ଗ ଓ ଭାଇବ୍ରାନ୍ସ
+Color and vibrance	ରଙ୍ଗ ଓ ଭାଇବ୍ରାନ୍ସ
+Color and vibrance…	ରଙ୍ଗ ଓ ଭାଇବ୍ରାନ୍ସ…
+Color randomness:	ରଙ୍ଗ ଯାଦୃଚ୍ଛିକତା:
+Color space	ରଙ୍ଗ ସ୍ପେସ
+Color to use for out of gamut image areas	ଗାମୁଟ ବାହାରେ ଥିବା ଛବି କ୍ଷେତ୍ର ପାଇଁ ରଙ୍ଗ
+Color...	ରଙ୍ଗ…
+Color:	ରଙ୍ଗ:
+Colored Pencil	ରଙ୍ଗ ପେନସିଲ
+Colors	ରଙ୍ଗ
+Colors to use for the transparency background	ସ୍ୱଚ୍ଛତା ପୃଷ୍ଠଭୂମି ପାଇଁ ରଙ୍ଗ
+Colors:	ରଙ୍ଗ:
+Color…	ରଙ୍ଗ…
+Columns	ସ୍ତମ୍ଭ
+Columns:	ସ୍ତମ୍ଭ:
+Combine Shapes	ଆକୃତି ଏକତ୍ର କରନ୍ତୁ
+Command	କମାଣ୍ଡ
+Comment:	ମନ୍ତବ୍ୟ:
+Commit	ଚୂଡ଼ାନ୍ତ କରନ୍ତୁ
+Commit Transform	ରୂପାନ୍ତର ଚୂଡ଼ାନ୍ତ କରନ୍ତୁ
+Commit current crop operation	ଚାଲୁଥିବା କ୍ରପ କାର୍ଯ୍ୟ ଚୂଡ଼ାନ୍ତ କରନ୍ତୁ
+Common	ସାଧାରଣତଃ ବ୍ୟବହୃତ
+Compatibility:	ସୁସଙ୍ଗତତା:
+Concise	ସଂକ୍ଷିପ୍ତ
+Conditional Mode Change	ସର୍ତ୍ତମୂଳକ ମୋଡ ପରିବର୍ତ୍ତନ
+Conditional Mode Change…	ସର୍ତ୍ତମୂଳକ ମୋଡ ପରିବର୍ତ୍ତନ…
+Cone	ଶଙ୍କୁ
+Cone - Inverted	ଶଙ୍କୁ - ଓଲଟା
+Cone:	ଶଙ୍କୁ:
+Confetti	କନଫେଟି
+Conform	ଅନୁରୂପ କରନ୍ତୁ
+Consolidate All to Tabs	ସବୁକୁ ଟ୍ୟାବରେ ଏକାଠି କରନ୍ତୁ
+Constrain Within	ଏହା ଭିତରେ ସୀମିତ ରଖନ୍ତୁ
+Contact Sheet II	କଣ୍ଟାକ୍ଟ ସିଟ II
+Contact Sheet II…	କଣ୍ଟାକ୍ଟ ସିଟ II…
+Content-Aware	କଣ୍ଟେଣ୍ଟ-ଆୱେର
+Content-Aware Fill	କଣ୍ଟେଣ୍ଟ-ଆୱେର ଭରଣ
+Content-Aware Fill…	କଣ୍ଟେଣ୍ଟ-ଆୱେର ଭରଣ…
+Content-Aware Move	କଣ୍ଟେଣ୍ଟ-ଆୱେର ମୁଭ
+Content-Aware Move Tool	କଣ୍ଟେଣ୍ଟ-ଆୱେର ମୁଭ ଟୁଲ
+Content-Aware Scale	କଣ୍ଟେଣ୍ଟ-ଆୱେର ସ୍କେଲ
+Contents:	ବିଷୟବସ୍ତୁ:
+Contextual	ପ୍ରସଙ୍ଗଗତ
+Contextual Alternates	ପ୍ରସଙ୍ଗଗତ ବିକଳ୍ପ ରୂପ
+Contextual Task Bar	ପ୍ରସଙ୍ଗଗତ ଟାସ୍କ ବାର
+Contiguous	ସଂଲଗ୍ନ
+Continue	ଜାରି ରଖନ୍ତୁ
+Contour	କଣ୍ଟୁର
+Contour:	କଣ୍ଟୁର:
+Contract	ସଙ୍କୋଚନ କରନ୍ତୁ
+Contract…	ସଙ୍କୋଚନ କରନ୍ତୁ…
+Contrast	କଣ୍ଟ୍ରାଷ୍ଟ
+Contrast:	କଣ୍ଟ୍ରାଷ୍ଟ:
+Contrasty	ଅଧିକ କଣ୍ଟ୍ରାଷ୍ଟଯୁକ୍ତ
+Control Color:	ନିୟନ୍ତ୍ରଣ ରଙ୍ଗ:
+Control how closely the patch preserves edges and texture	ପ୍ୟାଚ ଧାର ଓ ଟେକ୍ସଚରକୁ କେତେ ନିକଟରୁ ବଜାୟ ରଖିବ ନିୟନ୍ତ୍ରଣ କରନ୍ତୁ
+Control how much the patch color adapts to its surroundings	ପ୍ୟାଚର ରଙ୍ଗ ଚାରିପାଖ ସହ କେତେ ଖାପ ଖାଇବ ନିୟନ୍ତ୍ରଣ କରନ୍ତୁ
+Control:	ନିୟନ୍ତ୍ରଣ:
+Conté Crayon	କଣ୍ଟେ କ୍ରେୟନ
+Conversion Options	ପରିବର୍ତ୍ତନ ବିକଳ୍ପ
+Convert	ରୂପାନ୍ତର କରନ୍ତୁ
+Convert All to Brush Presets…	ସବୁକୁ ବ୍ରଶ ପ୍ରିସେଟରେ ବଦଳାନ୍ତୁ…
+Convert Point Tool	ପଏଣ୍ଟ ବଦଳ ଟୁଲ
+Convert Point and Paragraph Text	ପଏଣ୍ଟ ଓ ଅନୁଚ୍ଛେଦ ଟେକ୍ସଟ ବଦଳାନ୍ତୁ
+Convert Profile to sRGB	ପ୍ରୋଫାଇଲକୁ sRGB ରେ ବଦଳାନ୍ତୁ
+Convert Tool Presets	ଟୁଲ ପ୍ରିସେଟ ରୂପାନ୍ତର କରନ୍ତୁ
+Convert for Smart Filters	ସ୍ମାର୍ଟ ଫିଲ୍ଟର ପାଇଁ ବଦଳାନ୍ତୁ
+Convert to Brush Preset	ବ୍ରଶ ପ୍ରିସେଟରେ ବଦଳାନ୍ତୁ
+Convert to Dynamic Text	ଗତିଶୀଳ ଟେକ୍ସଟରେ ବଦଳାନ୍ତୁ
+Convert to Frame	ଫ୍ରେମରେ ବଦଳାନ୍ତୁ
+Convert to Layers	ଲେୟାରରେ ବଦଳାନ୍ତୁ
+Convert to Linked	ଲିଙ୍କରେ ବଦଳାନ୍ତୁ
+Convert to Linked…	ଲିଙ୍କରେ ବଦଳାନ୍ତୁ…
+Convert to Mockup	ମକଅପରେ ବଦଳାନ୍ତୁ
+Convert to Normal Layer	ସାଧାରଣ ଲେୟାରରେ ବଦଳାନ୍ତୁ
+Convert to Paragraph Text	ଅନୁଚ୍ଛେଦ ଟେକ୍ସଟରେ ବଦଳାନ୍ତୁ
+Convert to Point Text	ପଏଣ୍ଟ ଟେକ୍ସଟରେ ବଦଳାନ୍ତୁ
+Convert to Profile	ପ୍ରୋଫାଇଲରେ ବଦଳାନ୍ତୁ
+Convert to Profile…	ପ୍ରୋଫାଇଲରେ ବଦଳାନ୍ତୁ…
+Convert to Shape	ଆକୃତିରେ ରୂପାନ୍ତର କରନ୍ତୁ
+Convert to Smart Object	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟରେ ବଦଳାନ୍ତୁ
+Convert to Working CMYK	କାର୍ଯ୍ୟକାରୀ CMYK ରେ ବଦଳାନ୍ତୁ
+Convert to Working Gray	କାର୍ଯ୍ୟକାରୀ ଧୂସରରେ ବଦଳାନ୍ତୁ
+Convert to Working RGB	କାର୍ଯ୍ୟକାରୀ RGB ରେ ବଦଳାନ୍ତୁ
+Convert to sRGB	sRGB ରେ ରୂପାନ୍ତର କରନ୍ତୁ
+Converted to layers. Smart filters that could not be kept were discarded: %1	ଲେୟାରରେ ବଦଳାଗଲା। ରଖିହେଲା ନଥିବା ସ୍ମାର୍ଟ ଫିଲ୍ଟର ପରିତ୍ୟାଗ କରାଗଲା: %1
+Cooling Filter (80)	ଶୀତଳ ଫିଲ୍ଟର (80)
+Cooling Filter (82)	ଶୀତଳ ଫିଲ୍ଟର (82)
+Cooling Filter (LBB)	ଶୀତଳ ଫିଲ୍ଟର (LBB)
+Copies:	କପି ସଂଖ୍ୟା:
+Copy	କପି କରନ୍ତୁ
+Copy CSS	CSS କପି କରନ୍ତୁ
+Copy Color as HTML	ରଙ୍ଗକୁ HTML ଭାବେ କପି କରନ୍ତୁ
+Copy Color's Hex Code	ରଙ୍ଗର Hex କୋଡ କପି କରନ୍ତୁ
+Copy Complete Stroke	ସମ୍ପୂର୍ଣ୍ଣ ଷ୍ଟ୍ରୋକ କପି କରନ୍ତୁ
+Copy Fill	ଭରଣ କପି କରନ୍ତୁ
+Copy Layer Style	ଲେୟାର ଶୈଳୀ କପି କରନ୍ତୁ
+Copy Merged	ମିଶାଇ କପି କରନ୍ତୁ
+Copy SVG	SVG କପି କରନ୍ତୁ
+Copy Shape Attributes	ଆକୃତି ଆଟ୍ରିବ୍ୟୁଟ କପି କରନ୍ତୁ
+Copy Texture to Other Tools	ଟେକ୍ସଚରକୁ ଅନ୍ୟ ଟୁଲକୁ କପି କରନ୍ତୁ
+Copyright	କପିରାଇଟ
+Copyright Info URL:	କପିରାଇଟ ସୂଚନା URL:
+Copyright Notice:	କପିରାଇଟ ବିଜ୍ଞପ୍ତି:
+Copyright Status:	କପିରାଇଟ ସ୍ଥିତି:
+Copyright and Contact Info	କପିରାଇଟ ଓ ଯୋଗାଯୋଗ ସୂଚନା
+Copyright:	କପିରାଇଟ:
+Copyrighted	କପିରାଇଟଯୁକ୍ତ
+Corner	କୋଣ
+Corner Crop Marks	କୋଣ କ୍ରପ ଚିହ୍ନ
+Corner Radius	କୋଣ ବ୍ୟାସାର୍ଦ୍ଧ
+Corner Radius:	କୋଣ ବ୍ୟାସାର୍ଦ୍ଧ:
+Corners:	କୋଣ:
+Correction	ସୁଧାର
+Correction Options	ସଂଶୋଧନ ବିକଳ୍ପ
+Correction:	ସୁଧାର:
+Could not complete your request because the tool does not work with Indexed Color images. Please convert the image to RGB or another supported mode before using.	ଆପଣଙ୍କ ଅନୁରୋଧ ସମ୍ପୂର୍ଣ୍ଣ କରିହେଲା ନାହିଁ, କାରଣ ଟୁଲ ଇଣ୍ଡେକ୍ସଡ ରଙ୍ଗ ଛବିରେ କାମ କରେ ନାହିଁ। ବ୍ୟବହାର କରିବା ପୂର୍ବରୁ ଦୟାକରି ଛବିକୁ RGB କିମ୍ବା ଅନ୍ୟ ସମର୍ଥିତ ମୋଡରେ ବଦଳାନ୍ତୁ।
+Could not complete your request because the tool has an unavailable adjustment type selected for the current image mode.	ଆପଣଙ୍କ ଅନୁରୋଧ ସମ୍ପୂର୍ଣ୍ଣ କରିହେଲା ନାହିଁ, କାରଣ ଟୁଲରେ ବଛାଯାଇଥିବା ସମାୟୋଜନ ପ୍ରକାର ବର୍ତ୍ତମାନର ଛବି ମୋଡରେ ଉପଲବ୍ଧ ନାହିଁ।
+Could not use the Clone Stamp Tool because the area to clone has not been defined (Alt-click to define a source point).	କ୍ଲୋନ ଷ୍ଟାମ୍ପ ଟୁଲ ବ୍ୟବହାର କରିହେଲା ନାହିଁ, କାରଣ କ୍ଲୋନ କରିବାର କ୍ଷେତ୍ର ନିର୍ଦ୍ଧାରିତ ହୋଇନାହିଁ (ଉତ୍ସ ବିନ୍ଦୁ ନିର୍ଦ୍ଧାରଣ କରିବାକୁ Alt-କ୍ଲିକ କରନ୍ତୁ)।
+Could not use the Patch Tool because the selected area is empty.	ପ୍ୟାଚ ଟୁଲ ବ୍ୟବହାର କରିହେଲା ନାହିଁ, କାରଣ ବଛାଯାଇଥିବା କ୍ଷେତ୍ର ଖାଲି।
+Could not use the type tool because the layer is locked.	ଟେକ୍ସଟ ଟୁଲ ବ୍ୟବହାର କରିହେଲା ନାହିଁ, କାରଣ ଲେୟାର ଲକ ଅଛି।
+Couldn't find an object to select. There might not be enough edge contrast, or the object might be too small.	ବାଛିବାକୁ କୌଣସି ଅବଜେକ୍ଟ ମିଳିଲା ନାହିଁ। ଧାରର କଣ୍ଟ୍ରାଷ୍ଟ ଯଥେଷ୍ଟ ନଥାଇପାରେ, କିମ୍ବା ଅବଜେକ୍ଟ ଅତ୍ୟଧିକ ଛୋଟ ହୋଇପାରେ।
+Couldn't find the text	ଟେକ୍ସଟ ମିଳିଲା ନାହିଁ
+Count	ଗଣତି
+Count Color	ଗଣତି ରଙ୍ଗ
+Count Group Color	ଗଣତି ଗୋଷ୍ଠୀ ରଙ୍ଗ
+Count Group Name	ଗଣତି ଗୋଷ୍ଠୀ ନାମ
+Count Group Name:	ଗଣତି ଗୋଷ୍ଠୀ ନାମ:
+Count Jitter	ଗଣତି ଜିଟର
+Count Tool	ଗଣତି ଟୁଲ
+Count:	ଗଣତି:
+Count: %1	ଗଣତି: %1
+Cove - Deep	କୋଭ - ଗଭୀର
+Cove - Shallow	କୋଭ - ଅଗଭୀର
+Crack Brightness	ଫାଟର ଉଜ୍ଜ୍ୱଳତା
+Crack Depth	ଫାଟର ଗଭୀରତା
+Crack Spacing	ଫାଟ ମଧ୍ୟରେ ବ୍ୟବଧାନ
+Craquelure	କ୍ରାକେଲ୍ୟୁର
+Create	ସୃଷ୍ଟି କରନ୍ତୁ
+Create Clipping Mask	କ୍ଲିପିଂ ମାସ୍କ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Droplet	ଡ୍ରପଲେଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Droplet…	ଡ୍ରପଲେଟ ସୃଷ୍ଟି କରନ୍ତୁ…
+Create Ellipse	ଏଲିପ୍ସ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Layer	ଲେୟାର ସୃଷ୍ଟି କରନ୍ତୁ
+Create Mask from Selection	ଚୟନରୁ ମାସ୍କ ସୃଷ୍ଟି କରନ୍ତୁ
+Create New Tool Preset	ନୂଆ ଟୁଲ ପ୍ରିସେଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Smart Object after Loading Layers	ଲେୟାର ଲୋଡ କରିବା ପରେ ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Texture	ଟେକ୍ସଚର ସୃଷ୍ଟି କରନ୍ତୁ
+Create Vector Mask	ଭେକ୍ଟର ମାସ୍କ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Video Timeline	ଭିଡିଓ ଟାଇମଲାଇନ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Warped Text	ୱାର୍ପ ଟେକ୍ସଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Create Work Path	କାର୍ଯ୍ୟ ପାଥ ସୃଷ୍ଟି କରନ୍ତୁ
+Create a new set based on the current set of menus	ବର୍ତ୍ତମାନର ମେନୁ ସେଟ ଆଧାରରେ ନୂଆ ସେଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Create new layer	ନୂଆ ଲେୟାର ସୃଷ୍ଟି କରନ୍ତୁ
+Create new layer with results	ଫଳାଫଳ ସହ ନୂଆ ଲେୟାର ସୃଷ୍ଟି କରନ୍ତୁ
+Create warped text	ୱାର୍ପ ଟେକ୍ସଟ ସୃଷ୍ଟି କରନ୍ତୁ
+Crisp	କ୍ରିସ୍ପ
+Croatian	କ୍ରୋଏସୀୟ
+Crop	କ୍ରପ କରନ୍ତୁ
+Crop Tool	କ୍ରପ ଟୁଲ
+Crop and Straighten Photos	ଫଟୋ କ୍ରପ ଓ ସିଧା କରନ୍ତୁ
+Crop the image before closing?	ବନ୍ଦ କରିବା ପୂର୍ବରୁ ଛବି କ୍ରପ କରିବେ?
+Crop the image?	ଛବି କ୍ରପ କରିବେ?
+Cross	କ୍ରସ
+Cross Weave	କ୍ରସ ବୁଣା
+Crosshatch	ଆଡ଼ା-ଠିଆ ରେଖା
+Crystallize	ସ୍ଫଟିକ ପ୍ରଭାବ
+Crystallize…	ସ୍ଫଟିକ ପ୍ରଭାବ…
+Current	ବର୍ତ୍ତମାନର
+Current Layer	ବର୍ତ୍ତମାନର ଲେୟାର
+Current Path	ବର୍ତ୍ତମାନର ପାଥ
+Current Tool Only	କେବଳ ବର୍ତ୍ତମାନର ଟୁଲ
+Cursors	କର୍ସର
+Cursors…	କର୍ସର…
+Curvature Pen Tool	ବକ୍ରତା ପେନ ଟୁଲ
+Curve	କର୍ଭ
+Curve Fit:	କର୍ଭ ଫିଟ:
+Curves	ବକ୍ର ରେଖା
+Curves…	ବକ୍ର ରେଖା…
+Curve…	କର୍ଭ…
+Custom	କଷ୍ଟମ
+Custom Grid Size	କଷ୍ଟମ ଗ୍ରିଡ ଆକାର
+Custom Pattern	କଷ୍ଟମ ପ୍ୟାଟର୍ନ
+Custom Pattern:	କଷ୍ଟମ ପ୍ୟାଟର୍ନ:
+Custom Pixel Aspect Ratio…	କଷ୍ଟମ ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ…
+Custom Shape Tool	କଷ୍ଟମ ଆକୃତି ଟୁଲ
+Custom Shapes	କଷ୍ଟମ ଆକୃତି
+Custom...	କଷ୍ଟମ…
+Customize Save Dialog File Formats…	ସେଭ ଡାଏଲଗର ଫାଇଲ ଫର୍ମାଟ କଷ୍ଟମାଇଜ କରନ୍ତୁ…
+Customize Toolbar	ଟୁଲବାର କଷ୍ଟମାଇଜ କରନ୍ତୁ
+Custom…	କଷ୍ଟମ…
+Cut	କାଟନ୍ତୁ
+Cutout	କଟଆଉଟ
+Cyan	ସାଏନ
+Cyan:	ସାଏନ:
+Cyans	ସିଆନ ଅଂଶ
+Cyans:	ସିଆନ ଅଂଶ:
+Cylindrical	ବେଲନାକାର
+Cyrillic	ସିରିଲିକ
+Czech	ଚେକ
+D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ୱାଇଡସ୍କ୍ରିନ (1.21)
+D1/DV PAL (1.09)	D1/DV PAL (1.09)
+D1/DV PAL Widescreen (1.46)	D1/DV PAL ୱାଇଡସ୍କ୍ରିନ (1.46)
+DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+Dab	ଡ୍ୟାବ
+Danish	ଡେନିଶ
+Dark	ଗାଢ଼
+Dark Gray	ଗାଢ଼ ଧୂସର
+Dark Intensity	ଗାଢ଼ ତୀବ୍ରତା
+Dark Rough	ଗାଢ଼ ଖଦଡ଼ା
+Dark Strokes	ଗାଢ଼ ଗାର
+Darken	ଗାଢ଼ କରନ୍ତୁ
+Darken Amount:	ଗାଢ଼ କରିବା ପରିମାଣ:
+Darken Only	କେବଳ ଗାଢ଼ କରନ୍ତୁ
+Darkens the area you paint over.	ଆପଣ ବୁଲାଉଥିବା କ୍ଷେତ୍ରକୁ ଗାଢ଼ କରେ।
+Darker	ଅଧିକ ଗାଢ଼
+Darker Color	ଅଧିକ ଗାଢ଼ ରଙ୍ଗ
+Darkness	ଗାଢ଼ତା
+Dash	ଡ୍ୟାସ
+Dashed Lines	ଡ୍ୟାସଯୁକ୍ତ ଲାଇନ
+Data Order	ଡାଟା କ୍ରମ
+Data Set:	ଡାଟା ସେଟ:
+Data Sets	ଡାଟା ସେଟ
+Data Sets as Files…	ଡାଟା ସେଟ ଫାଇଲ ଭାବେ…
+Data Sets…	ଡାଟା ସେଟ…
+Date Taken:	ଉଠାଯାଇଥିବା ତାରିଖ:
+Date and Time	ତାରିଖ ଓ ସମୟ
+Date created	ସୃଷ୍ଟି ତାରିଖ
+De-Interlace	ଡି-ଇଣ୍ଟରଲେସ
+De-Interlace…	ଡି-ଇଣ୍ଟରଲେସ…
+Deep	ଗଭୀର
+Deep Blue	ଗାଢ଼ ନୀଳ
+Deep Emerald	ଗାଢ଼ ପାନ୍ନା
+Deep Red	ଗାଢ଼ ଲାଲ
+Deep Yellow	ଗାଢ଼ ହଳଦିଆ
+Default	ଡିଫଲ୍ଟ
+Default / Photos	ଡିଫଲ୍ଟ / ଫଟୋ
+Default Features	ଡିଫଲ୍ଟ ବୈଶିଷ୍ଟ୍ୟ
+Define	ନିର୍ଦ୍ଧାରଣ କରନ୍ତୁ
+Define Brush Preset…	ବ୍ରଶ ପ୍ରିସେଟ ନିର୍ଦ୍ଧାରଣ କରନ୍ତୁ…
+Define Custom Shape…	କଷ୍ଟମ ଆକୃତି ନିର୍ଦ୍ଧାରଣ କରନ୍ତୁ…
+Define Pattern…	ପ୍ୟାଟର୍ନ ନିର୍ଦ୍ଧାରଣ କରନ୍ତୁ…
+Define at least one variable first.	ପ୍ରଥମେ ଅତି କମରେ ଗୋଟିଏ ଚଳରାଶି ନିର୍ଦ୍ଧାରଣ କରନ୍ତୁ।
+Define…	ନିର୍ଦ୍ଧାରଣ କରନ୍ତୁ…
+Definition	ସୁସ୍ପଷ୍ଟତା
+Defringe	ଡିଫ୍ରିଞ୍ଜ
+Defringe…	ଡିଫ୍ରିଞ୍ଜ…
+Dehaze	ଡିହେଜ
+Delete	ବିଲୋପ କରନ୍ତୁ
+Delete All Empty Layers	ସମସ୍ତ ଖାଲି ଲେୟାର ବିଲୋପ କରନ୍ତୁ
+Delete Anchor Point	ଆଙ୍କର ପଏଣ୍ଟ ବିଲୋପ କରନ୍ତୁ
+Delete Anchor Point Tool	ଆଙ୍କର ପଏଣ୍ଟ ବିଲୋପ ଟୁଲ
+Delete Brush	ବ୍ରଶ ବିଲୋପ କରନ୍ତୁ
+Delete Channel	ଚ୍ୟାନେଲ ବିଲୋପ କରନ୍ତୁ
+Delete Count Group	ଗଣତି ଗୋଷ୍ଠୀ ବିଲୋପ କରନ୍ତୁ
+Delete Crop Preset	କ୍ରପ ପ୍ରିସେଟ ବିଲୋପ କରନ୍ତୁ
+Delete Crop Preset…	କ୍ରପ ପ୍ରିସେଟ ବିଲୋପ କରନ୍ତୁ…
+Delete Cropped Pixels	କ୍ରପ ହୋଇଥିବା ପିକ୍ସେଲ ବିଲୋପ କରନ୍ତୁ
+Delete Effect	ପ୍ରଭାବ ବିଲୋପ କରନ୍ତୁ
+Delete Filter Mask	ଫିଲ୍ଟର ମାସ୍କ ବିଲୋପ କରନ୍ତୁ
+Delete Frame	ଫ୍ରେମ ବିଲୋପ କରନ୍ତୁ
+Delete Gradient…	ଗ୍ରାଡିଏଣ୍ଟ ବିଲୋପ କରନ୍ତୁ…
+Delete Group	ଗୋଷ୍ଠୀ ବିଲୋପ କରନ୍ତୁ
+Delete Group…	ଗୋଷ୍ଠୀ ବିଲୋପ କରନ୍ତୁ…
+Delete Hidden Layers	ଲୁଚିଥିବା ଲେୟାର ବିଲୋପ କରନ୍ତୁ
+Delete Layer	ଲେୟାର ବିଲୋପ କରନ୍ତୁ
+Delete Layer Comp	ଲେୟାର କମ୍ପ ବିଲୋପ କରନ୍ତୁ
+Delete Layer Mask	ଲେୟାର ମାସ୍କ ବିଲୋପ କରନ୍ତୁ
+Delete Layers	ଲେୟାରଗୁଡ଼ିକ ବିଲୋପ କରନ୍ତୁ
+Delete Note	ନୋଟ ବିଲୋପ କରନ୍ତୁ
+Delete Path	ପାଥ ବିଲୋପ କରନ୍ତୁ
+Delete Pin	ପିନ ବିଲୋପ କରନ୍ତୁ
+Delete Pixel Aspect Ratio	ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ ବିଲୋପ କରନ୍ତୁ
+Delete Pixel Aspect Ratio…	ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ ବିଲୋପ କରନ୍ତୁ…
+Delete Selected Measurements	ବଛାଯାଇଥିବା ମାପ ବିଲୋପ କରନ୍ତୁ
+Delete Snapshot	ସ୍ନାପସଟ ବିଲୋପ କରନ୍ତୁ
+Delete Style	ଶୈଳୀ ବିଲୋପ କରନ୍ତୁ
+Delete Timeline	ଟାଇମଲାଇନ ବିଲୋପ କରନ୍ତୁ
+Delete Vector Mask	ଭେକ୍ଟର ମାସ୍କ ବିଲୋପ କରନ୍ତୁ
+Delete Workspace	ୱର୍କସ୍ପେସ ବିଲୋପ କରନ୍ତୁ
+Delete Workspace…	କାର୍ଯ୍ୟକ୍ଷେତ୍ର ବିଲୋପ କରନ୍ତୁ…
+Delete and Fill Selection	ଚୟନ ବିଲୋପ କରି ଭରନ୍ତୁ
+Delete layer	ଲେୟାର ବିଲୋପ କରନ୍ତୁ
+Delete the current set of menus	ବର୍ତ୍ତମାନର ମେନୁ ସେଟ ବିଲୋପ କରନ୍ତୁ
+Delete the group “%1” and its brushes?	ଗୋଷ୍ଠୀ “%1” ଓ ତା'ର ବ୍ରଶ ବିଲୋପ କରିବେ?
+Delete…	ବିଲୋପ କରନ୍ତୁ…
+Density	ଘନତ୍ୱ
+Density:	ଘନତ୍ୱ:
+Depth	ଗଭୀରତା
+Depth Jitter	ଗଭୀରତା ଜିଟର
+Depth:	ଗଭୀରତା:
+Desaturate	ରଙ୍ଗ ଫିକା କରନ୍ତୁ
+Description	ବର୍ଣ୍ଣନା
+Description:	ବର୍ଣ୍ଣନା:
+Deselect	ଚୟନ ରଦ୍ଦ କରନ୍ତୁ
+Deselect Layers	ଲେୟାର ଚୟନ ହଟାନ୍ତୁ
+Despeckle	ଡିସ୍ପେକଲ
+Despeckle Layer	ଡିସ୍ପେକଲ ଲେୟାର
+Destination	ଗନ୍ତବ୍ୟ
+Destination Folder	ଗନ୍ତବ୍ୟ ଫୋଲ୍ଡର
+Destination:	ଗନ୍ତବ୍ୟ:
+Detail	ସବିଶେଷ
+Detail:	ସବିଶେଷ:
+Detailed	ବିସ୍ତୃତ
+Detect Faces	ମୁହଁ ଚିହ୍ନଟ କରନ୍ତୁ
+Devanagari	ଦେବନାଗରୀ
+Device Link	ଡିଭାଇସ ଲିଙ୍କ
+Diagonal	କର୍ଣ୍ଣ
+Diagonal Lines	କର୍ଣ୍ଣ ଲାଇନ
+Diameter:	ବ୍ୟାସ:
+Diamond	ହୀରାକୃତି
+Difference	ପାର୍ଥକ୍ୟ
+Difference Clouds	ପାର୍ଥକ୍ୟ ମେଘମାଳା
+Diffuse	ଡିଫ୍ୟୁଜ
+Diffuse Glow	ବିସ୍ତୃତ ଆଭା
+Diffuse…	ଡିଫ୍ୟୁଜ…
+Diffusion	ପ୍ରସାରଣ
+Diffusion Dither	ଡିଫ୍ୟୁଜନ ଡିଦର
+Diffusion:	ପ୍ରସାରଣ:
+Digits:	ଅଙ୍କ:
+Dimensions	ମାପ
+Dimensions:	ମାପ:
+Direct Selection Tool	ସିଧାସଳଖ ଚୟନ ଟୁଲ
+Direction	ଦିଗ
+Direction Balance	ଦିଗ ସନ୍ତୁଳନ
+Direction:	ଦିଗ:
+Disable Filter Mask	ଫିଲ୍ଟର ମାସ୍କ ଅକ୍ଷମ କରନ୍ତୁ
+Disable Layer Effects	ଲେୟାର ପ୍ରଭାବ ଅକ୍ଷମ କରନ୍ତୁ
+Disable Layer Mask	ଲେୟାର ମାସ୍କ ଅକ୍ଷମ କରନ୍ତୁ
+Disable Mask	ମାସ୍କ ଅକ୍ଷମ କରନ୍ତୁ
+Disable Shortcuts for Hidden Toolbar Extras	ଟୁଲବାରର ଲୁଚାଯାଇଥିବା ଅତିରିକ୍ତ ଟୁଲର ସର୍ଟକଟ ଅକ୍ଷମ କରନ୍ତୁ
+Disable Smart Filters	ସ୍ମାର୍ଟ ଫିଲ୍ଟର ଅକ୍ଷମ କରନ୍ତୁ
+Disable Symmetry Path	ସମମିତି ପାଥ ଅକ୍ଷମ କରନ୍ତୁ
+Disable Vector Mask	ଭେକ୍ଟର ମାସ୍କ ଅକ୍ଷମ କରନ୍ତୁ
+Disabled	ଅକ୍ଷମ
+Discard Layers and Save a Copy	ଲେୟାର ପରିତ୍ୟାଗ କରି ଏକ କପି ସେଭ କରନ୍ତୁ
+Discontiguous	ଅସଂଲଗ୍ନ
+Discretionary Ligatures	ଇଚ୍ଛାଧୀନ ଲିଗେଚର
+Displace…	ଡିସପ୍ଲେସ…
+Display Text	ଟେକ୍ସଟ ଦେଖାନ୍ତୁ
+Dissolve	ଡିଜଲଭ
+Distance from path:	ପାଥରୁ ଦୂରତା:
+Distance:	ଦୂରତା:
+Distort	ବିକୃତ କରନ୍ତୁ
+Distortion:	ବିକୃତି:
+Distribute	ସମାନ ଭାବେ ବାଣ୍ଟନ୍ତୁ
+Distribute horizontally	ଆନୁଭୂମିକ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
+Distribute vertically	ଉଲମ୍ବ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
+Distribution	ବଣ୍ଟନ
+Distribution:	ବଣ୍ଟନ:
+Dither	ଡିଦର
+Dither:	ଡିଦର:
+Divide	ଭାଗ କରନ୍ତୁ
+Divide…	ଭାଗ କରନ୍ତୁ…
+Dock Panel	ପ୍ୟାନେଲ ଡକ କରନ୍ତୁ
+Document	ଡକ୍ୟୁମେଣ୍ଟ
+Document Bounds	ଡକ୍ୟୁମେଣ୍ଟ ସୀମା
+Document Per Artboard	ପ୍ରତି ଆର୍ଟବୋର୍ଡରେ ଏକ ଡକ୍ୟୁମେଣ୍ଟ
+Document Profile	ଡକ୍ୟୁମେଣ୍ଟ ପ୍ରୋଫାଇଲ
+Document Profile:	ଡକ୍ୟୁମେଣ୍ଟ ପ୍ରୋଫାଇଲ:
+Document Title:	ଡକ୍ୟୁମେଣ୍ଟ ଶୀର୍ଷକ:
+Document:	ଡକ୍ୟୁମେଣ୍ଟ:
+Documents	ଡକ୍ୟୁମେଣ୍ଟ
+Documents must be saved before they can be merged.	ମିଶାଇବା ପୂର୍ବରୁ ଡକ୍ୟୁମେଣ୍ଟ ସେଭ କରିବା ଆବଶ୍ୟକ।
+Documents saved: %1	ସେଭ ହୋଇଥିବା ଡକ୍ୟୁମେଣ୍ଟ: %1
+Documents saved: %1. Not saved: %2	ସେଭ ହୋଇଥିବା ଡକ୍ୟୁମେଣ୍ଟ: %1। ସେଭ ହୋଇନଥିବା: %2
+Dodge Tool	ଡଜ ଟୁଲ
+Don't Crop	କ୍ରପ କରନ୍ତୁ ନାହିଁ
+Don't Enlarge	ବଡ଼ କରନ୍ତୁ ନାହିଁ
+Don't Flatten	ଫ୍ଲାଟ କରନ୍ତୁ ନାହିଁ
+Don't Replace	ବଦଳାନ୍ତୁ ନାହିଁ
+Don't Show Again	ପୁଣି ଦେଖାନ୍ତୁ ନାହିଁ
+Don't show again	ପୁଣି ଦେଖାନ୍ତୁ ନାହିଁ
+Done	ହୋଇଗଲା
+Dot	ବିନ୍ଦୁ
+Dots	ବିନ୍ଦୁ
+Double click to change Quick Mask Mode options	କ୍ୱିକ ମାସ୍କ ମୋଡର ବିକଳ୍ପ ବଦଳାଇବାକୁ ଡବଲ-କ୍ଲିକ କରନ୍ତୁ
+Down	ତଳକୁ
+Download:	ଡାଉନଲୋଡ କରନ୍ତୁ:
+Draft	ଡ୍ରାଫ୍ଟ
+Drag to move the color sampler.	ରଙ୍ଗ ସାମ୍ପଲର ଘୁଞ୍ଚାଇବାକୁ ଟାଣନ୍ତୁ।
+Drag to paint with the foreground color. Shift, Alt and Ctrl change the brush options.	ଅଗ୍ରଭୂମି ରଙ୍ଗରେ ପେଣ୍ଟ କରିବାକୁ ଟାଣନ୍ତୁ। Shift, Alt ଓ Ctrl ବ୍ରଶର ବିକଳ୍ପ ବଦଳାଏ।
+Draws a crosshair at the center of the brush outline.	ବ୍ରଶ ରୂପରେଖାର କେନ୍ଦ୍ରରେ ଏକ କ୍ରସହେୟାର ଆଙ୍କେ।
+Draws a frame that holds and masks an image.	ଛବିକୁ ଧରି ମାସ୍କ କରୁଥିବା ଏକ ଫ୍ରେମ ଆଙ୍କେ।
+Draws a path that follows the pointer.	ପଏଣ୍ଟରକୁ ଅନୁସରଣ କରୁଥିବା ଏକ ପାଥ ଆଙ୍କେ।
+Draws a shape from the shape library.	ଆକୃତି ଲାଇବ୍ରେରୀରୁ ଏକ ଆକୃତି ଆଙ୍କେ।
+Draws ellipses and circles.	ଏଲିପ୍ସ ଓ ବୃତ୍ତ ଆଙ୍କେ।
+Draws paths and shapes from anchor points and curves.	ଆଙ୍କର ପଏଣ୍ଟ ଓ କର୍ଭରୁ ପାଥ ଓ ଆକୃତି ଆଙ୍କେ।
+Draws rectangles and rounded rectangles.	ଆୟତକ୍ଷେତ୍ର ଓ ଗୋଲ କୋଣ ଥିବା ଆୟତକ୍ଷେତ୍ର ଆଙ୍କେ।
+Draws straight lines and arrows.	ସିଧା ଲାଇନ ଓ ତୀର ଆଙ୍କେ।
+Draws triangles.	ତ୍ରିଭୁଜ ଆଙ୍କେ।
+Drop Shadow	ପଡ଼ନ୍ତା ଛାୟା
+Drop Shadow…	ପଡ଼ନ୍ତା ଛାୟା…
+Dry Bristle	ଶୁଖିଲା ବ୍ରିସଲ
+Dry Brush	ଶୁଖିଲା ବ୍ରଶ
+Dry Media Brushes	ଶୁଖିଲା ମାଧ୍ୟମ ବ୍ରଶ
+Dual Axis	ଦ୍ୱୈତ ଅକ୍ଷ
+Dual Brush	ଦ୍ୱୈତ ବ୍ରଶ
+Dual Grain	ଦ୍ୱୈତ ଗ୍ରେନ
+Duotone	ଡୁଓଟୋନ
+Duplicate	ନକଲ କରନ୍ତୁ
+Duplicate Artboard	ଆର୍ଟବୋର୍ଡର ନକଲ କରନ୍ତୁ
+Duplicate Channel	ଚ୍ୟାନେଲର ନକଲ କରନ୍ତୁ
+Duplicate Channel…	ଚ୍ୟାନେଲର ନକଲ କରନ୍ତୁ…
+Duplicate Frame	ଫ୍ରେମର ନକଲ କରନ୍ତୁ
+Duplicate Group	ଗୋଷ୍ଠୀର ନକଲ କରନ୍ତୁ
+Duplicate Group…	ଗୋଷ୍ଠୀର ନକଲ କରନ୍ତୁ…
+Duplicate Layer	ଲେୟାର ନକଲ କରନ୍ତୁ
+Duplicate Layer Comp	ଲେୟାର କମ୍ପର ନକଲ କରନ୍ତୁ
+Duplicate Layers	ଲେୟାରଗୁଡ଼ିକର ନକଲ କରନ୍ତୁ
+Duplicate Layers…	ଲେୟାରଗୁଡ଼ିକର ନକଲ କରନ୍ତୁ…
+Duplicate Layer…	ଲେୟାରର ନକଲ କରନ୍ତୁ…
+Duplicate Style	ଶୈଳୀର ନକଲ କରନ୍ତୁ
+Duplicate:	ନକଲ:
+Duplicate…	ନକଲ କରନ୍ତୁ…
+Duplication	ନକଲକରଣ
+Dutch	ଡଚ
+Dynamic Text	ଗତିଶୀଳ ଟେକ୍ସଟ
+Dynamic fit	ଗତିଶୀଳ ଫିଟ
+EV	EV
+East Asian Features	ପୂର୍ବ ଏସୀୟ ବୈଶିଷ୍ଟ୍ୟ
+Edge	ଧାର
+Edge Brightness	ଧାର ଉଜ୍ଜ୍ୱଳତା
+Edge Extension	ଧାର ବିସ୍ତାର
+Edge Fidelity	ଧାର ବିଶ୍ୱସ୍ତତା
+Edge Intensity	ଧାର ତୀବ୍ରତା
+Edge Only	କେବଳ ଧାର
+Edge Simplicity	ଧାର ସରଳତା
+Edge Thickness	ଧାର ମୋଟେଇ
+Edge Width	ଧାର ଓସାର
+Edge:	ଧାର:
+Edit	ସମ୍ପାଦନା
+Edit Adjustment…	ସମାୟୋଜନ ସମ୍ପାଦନା କରନ୍ତୁ…
+Edit Contents	ବିଷୟବସ୍ତୁ ସମ୍ପାଦନା କରନ୍ତୁ
+Edit Pins	ପିନ ସମ୍ପାଦନା କରନ୍ତୁ
+Edit Selected Guides	ବଛାଯାଇଥିବା ଗାଇଡ ସମ୍ପାଦନା କରନ୍ତୁ
+Edit Toolbar	ଟୁଲବାର ସମ୍ପାଦନା କରନ୍ତୁ
+Edit Toolbar…	ଟୁଲବାର ସମ୍ପାଦନା କରନ୍ତୁ…
+Edit Type	ଟେକ୍ସଟ ସମ୍ପାଦନା କରନ୍ତୁ
+Edit Type…	ଟେକ୍ସଟ ସମ୍ପାଦନା କରନ୍ତୁ…
+Edit in Quick Mask Mode	କ୍ୱିକ ମାସ୍କ ମୋଡରେ ସମ୍ପାଦନା କରନ୍ତୁ
+Edit...	ସମ୍ପାଦନା କରନ୍ତୁ…
+Effect	ପ୍ରଭାବ
+Effects	ପ୍ରଭାବ
+Efficiency	ଦକ୍ଷତା
+Elevation:	ଉଚ୍ଚତା କୋଣ:
+Eliminate	ଦୂର କରନ୍ତୁ
+Ellipse	ଉପବୃତ୍ତ
+Ellipse Tool	ଉପବୃତ୍ତ ଟୁଲ
+Elliptical Marquee Tool	ଏଲିପ୍ସ ମାର୍କି ଟୁଲ
+Embed All Linked	ସମସ୍ତ ଲିଙ୍କ ହୋଇଥିବାକୁ ଏମ୍ବେଡ କରନ୍ତୁ
+Embed Linked	ଲିଙ୍କ ହୋଇଥିବାକୁ ଏମ୍ବେଡ କରନ୍ତୁ
+Embedded Profile Mismatch	ଏମ୍ବେଡ ପ୍ରୋଫାଇଲ ମେଳ ଖାଉନାହିଁ
+Emboss	ଏମ୍ବସ
+Emboss Layer…	ଏମ୍ବସ ଲେୟାର…
+Emboss…	ଏମ୍ବସ…
+Empty	ଖାଲି
+Emulsion Down	ଇମଲସନ ତଳକୁ
+Enable Generator	ଜେନେରେଟର ସକ୍ଷମ କରନ୍ତୁ
+Enable Layer Effects	ଲେୟାର ପ୍ରଭାବ ସକ୍ଷମ କରନ୍ତୁ
+Enable Layer Mask	ଲେୟାର ମାସ୍କ ସକ୍ଷମ କରନ୍ତୁ
+Enable Mask	ମାସ୍କ ସକ୍ଷମ କରନ୍ତୁ
+Enable Narrow Options Bar	ସଂକୀର୍ଣ୍ଣ ବିକଳ୍ପ ବାର ସକ୍ଷମ କରନ୍ତୁ
+Enable Quiet Mode	ଶାନ୍ତ ମୋଡ ସକ୍ଷମ କରନ୍ତୁ
+Enable Vector Mask	ଭେକ୍ଟର ମାସ୍କ ସକ୍ଷମ କରନ୍ତୁ
+Enable airbrush-style build-up effects	ଏୟାରବ୍ରଶ ଭଳି ବିଲ୍ଡ-ଅପ ପ୍ରଭାବ ସକ୍ଷମ କରନ୍ତୁ
+Enabled	ସକ୍ଷମ
+Encoding:	ଏନକୋଡିଂ:
+End	ଶେଷ
+End:	ଶେଷ:
+English (Canada)	ଇଂରାଜୀ (କାନାଡା)
+English (UK)	ଇଂରାଜୀ (ଯୁକ୍ତରାଜ୍ୟ)
+English (US)	ଇଂରାଜୀ (ଯୁକ୍ତରାଷ୍ଟ୍ର ଆମେରିକା)
+Enhance Edge	ଧାର ଉନ୍ନତ କରନ୍ତୁ
+Enhanced Controls	ବର୍ଦ୍ଧିତ ନିୟନ୍ତ୍ରଣ
+Enhanced Controls…	ବର୍ଦ୍ଧିତ ନିୟନ୍ତ୍ରଣ…
+Enlarged	ବଡ଼ କରାଯାଇଥିବା
+Entire Font	ସମଗ୍ର ଫଣ୍ଟ
+Entire Image	ସମଗ୍ର ଛବି
+Entropy	ଏଣ୍ଟ୍ରୋପି
+Equalize	ଇକ୍ୱାଲାଇଜ
+Equalize Histogram	ହିଷ୍ଟୋଗ୍ରାମ ଇକ୍ୱାଲାଇଜ କରନ୍ତୁ
+Equalize entire image based on selected area	ବଛାଯାଇଥିବା କ୍ଷେତ୍ର ଆଧାରରେ ସମଗ୍ର ଛବି ଇକ୍ୱାଲାଇଜ କରନ୍ତୁ
+Equalize selected area only	କେବଳ ବଛାଯାଇଥିବା କ୍ଷେତ୍ର ଇକ୍ୱାଲାଇଜ କରନ୍ତୁ
+Eraser	ଇରେଜର
+Eraser Tool	ଇରେଜର ଟୁଲ
+Errors	ତ୍ରୁଟି
+Essentials	ଅତ୍ୟାବଶ୍ୟକ
+Estonian	ଏଷ୍ଟୋନୀୟ
+Europe General Purpose 3	ୟୁରୋପ ସାଧାରଣ ଉଦ୍ଦେଶ୍ୟ 3
+Europe Prepress 3	ୟୁରୋପ ପ୍ରିପ୍ରେସ 3
+Europe Web/Internet 2	ୟୁରୋପ ୱେବ/ଇଣ୍ଟରନେଟ 2
+Even Fields	ଯୁଗ୍ମ ଫିଲ୍ଡ
+Exact	ନିର୍ଦ୍ଦିଷ୍ଟ
+Example: %1	ଉଦାହରଣ: %1
+Exclude Overlapping Shapes	ଓଭରଲାପ ଆକୃତି ବାଦ ଦିଅନ୍ତୁ
+Exclusion	ବର୍ଜନ
+Exit	ପ୍ରସ୍ଥାନ କରନ୍ତୁ
+Exit Quick Mask Mode	କ୍ୱିକ ମାସ୍କ ମୋଡରୁ ବାହାରନ୍ତୁ
+Expand	ବିସ୍ତାର କରନ୍ତୁ
+Expand Layer Group on Click	କ୍ଲିକ କଲେ ଲେୟାର ଗୋଷ୍ଠୀ ବିସ୍ତାର କରନ୍ତୁ
+Expand New Effects	ନୂଆ ପ୍ରଭାବ ବିସ୍ତାର କରନ୍ତୁ
+Expand…	ବିସ୍ତାର କରନ୍ତୁ…
+Export	ରପ୍ତାନି କରନ୍ତୁ
+Export As	ଏହିପରି ରପ୍ତାନି କରନ୍ତୁ
+Export As…	ଏହିପରି ରପ୍ତାନି କରନ୍ତୁ…
+Export Clipboard	କ୍ଲିପବୋର୍ଡ ରପ୍ତାନି କରନ୍ତୁ
+Export Contents	ବିଷୟବସ୍ତୁ ରପ୍ତାନି କରନ୍ତୁ
+Export Contents…	ବିଷୟବସ୍ତୁ ରପ୍ତାନି କରନ୍ତୁ…
+Export Data Sets as Files	ଡାଟା ସେଟକୁ ଫାଇଲ ଭାବେ ରପ୍ତାନି କରନ୍ତୁ
+Export Layers To Files	ଲେୟାରଗୁଡ଼ିକୁ ଫାଇଲରେ ରପ୍ତାନି କରନ୍ତୁ
+Export Paths to File	ପାଥଗୁଡ଼ିକୁ ଫାଇଲରେ ରପ୍ତାନି କରନ୍ତୁ
+Export Preferences…	ରପ୍ତାନି ପସନ୍ଦ…
+Export Selected Artboards	ବଛାଯାଇଥିବା ଆର୍ଟବୋର୍ଡ ରପ୍ତାନି କରନ୍ତୁ
+Export Selected Brushes…	ବଛାଯାଇଥିବା ବ୍ରଶ ରପ୍ତାନି କରନ୍ତୁ…
+Export Selected Gradients…	ବଛାଯାଇଥିବା ଗ୍ରାଡିଏଣ୍ଟ ରପ୍ତାନି କରନ୍ତୁ…
+Export Selected Patterns…	ବଛାଯାଇଥିବା ପ୍ୟାଟର୍ନ ରପ୍ତାନି କରନ୍ତୁ…
+Export Swatches…	ସ୍ୱାଚ ରପ୍ତାନି କରନ୍ତୁ…
+Export the mockup to a different file to preserve the editable original.	ସମ୍ପାଦନଯୋଗ୍ୟ ମୂଳକୁ ବଜାୟ ରଖିବାକୁ ମକଅପକୁ ଏକ ଭିନ୍ନ ଫାଇଲରେ ରପ୍ତାନି କରନ୍ତୁ।
+Export:	ରପ୍ତାନି କରନ୍ତୁ:
+Export…	ରପ୍ତାନି କରନ୍ତୁ…
+Exposure	ଏକ୍ସପୋଜର
+Exposure Time, f-stop and ISO	ଏକ୍ସପୋଜର ସମୟ, f-ଷ୍ଟପ ଓ ISO
+Exposure Time:	ଏକ୍ସପୋଜର ସମୟ:
+Exposure and Gamma	ଏକ୍ସପୋଜର ଓ ଗାମା
+Exposure:	ଏକ୍ସପୋଜର:
+Exposure…	ଏକ୍ସପୋଜର…
+Extend	ବଢ଼ାନ୍ତୁ
+Extra Bold	ଏକ୍ସଟ୍ରା ବୋଲ୍ଡ
+Extra Large	ଅତିରିକ୍ତ ବଡ଼
+Extras	ଅତିରିକ୍ତ
+Extrude	ଏକ୍ସଟ୍ରୁଡ
+Extrude…	ଏକ୍ସଟ୍ରୁଡ…
+Eyedropper	ଆଇଡ୍ରପର
+Eyedropper Tool	ଆଇଡ୍ରପର ଟୁଲ
+F-Stop:	f-ଷ୍ଟପ:
+Facet	ଫାସେଟ
+Factor:	ଗୁଣାଙ୍କ:
+Fade	ଫେଡ
+Fade:	ଫେଡ:
+Faded Film	ଫିକା ଫିଲ୍ମ
+Fade…	ଫେଡ…
+Faux Bold	କୃତ୍ରିମ ବୋଲ୍ଡ
+Faux Italic	କୃତ୍ରିମ ଇଟାଲିକ
+Favorite	ପ୍ରିୟ
+Feather	ଫେଦର
+Feather:	ଫେଦର:
+Feather…	ଫେଦର…
+Fewer Points	କମ ପଏଣ୍ଟ
+Fiber Length	ତନ୍ତୁ ଲମ୍ବ
+Fibers	ତନ୍ତୁ
+Fibers…	ତନ୍ତୁ…
+Field Blur	ଫିଲ୍ଡ ବ୍ଲର
+Field Blur…	ଫିଲ୍ଡ ବ୍ଲର…
+File	ଫାଇଲ
+File Extension:	ଫାଇଲ ଏକ୍ସଟେନସନ:
+File Handling	ଫାଇଲ ପରିଚାଳନା
+File Handling…	ଫାଇଲ ପରିଚାଳନା…
+File Info…	ଫାଇଲ ସୂଚନା…
+File Name Prefix:	ଫାଇଲ ନାମ ଉପସର୍ଗ:
+File Name:	ଫାଇଲ ନାମ:
+File Naming	ଫାଇଲ ନାମକରଣ
+File Type	ଫାଇଲ ପ୍ରକାର
+File Type:	ଫାଇଲ ପ୍ରକାର:
+File:	ଫାଇଲ:
+Files	ଫାଇଲ
+Fill	ଭରଣ
+Fill Color…	ଭରଣ ରଙ୍ଗ…
+Fill Content	ଭରଣ ବିଷୟବସ୍ତୁ
+Fill Frame Proportionally	ଫ୍ରେମକୁ ସମାନୁପାତରେ ଭରନ୍ତୁ
+Fill Layer	ଭରଣ ଲେୟାର
+Fill Opacity	ଭରଣ ଅସ୍ୱଚ୍ଛତା
+Fill Opacity:	ଭରଣ ଅସ୍ୱଚ୍ଛତା:
+Fill Path	ପାଥ ଭରନ୍ତୁ
+Fill Path...	ପାଥ ଭରନ୍ତୁ…
+Fill Path…	ପାଥ ଭରନ୍ତୁ…
+Fill Subpaths…	ଉପପାଥଗୁଡ଼ିକ ଭରନ୍ତୁ…
+Fill Subpath…	ଉପପାଥ ଭରନ୍ତୁ…
+Fill Type:	ଭରଣ ପ୍ରକାର:
+Fill color	ଭରଣ ରଙ୍ଗ
+Fill:	ଭରଣ:
+Fills or strokes an outline you draw.	ଆପଣ ଆଙ୍କିଥିବା ରୂପରେଖାକୁ ଭରେ କିମ୍ବା ଷ୍ଟ୍ରୋକ ଦିଏ।
+Fill…	ଭରଣ…
+Film Grain	ଫିଲ୍ମ ଗ୍ରେନ
+Filter	ଫିଲ୍ଟର
+Filter Gallery…	ଫିଲ୍ଟର ଗ୍ୟାଲେରୀ…
+Filter for Type Layers	ଟେକ୍ସଟ ଲେୟାର ପାଇଁ ଫିଲ୍ଟର
+Filter:	ଫିଲ୍ଟର:
+Find Edges	ଧାର ଖୋଜନ୍ତୁ
+Find Edges Layer	ଧାର ଖୋଜିବା ଲେୟାର
+Find Layers	ଲେୟାର ଖୋଜନ୍ତୁ
+Find Next	ପରବର୍ତ୍ତୀ ଖୋଜନ୍ତୁ
+Find and Replace	ଖୋଜନ୍ତୁ ଓ ପ୍ରତିସ୍ଥାପନ କରନ୍ତୁ
+Find and Replace Text…	ଟେକ୍ସଟ ଖୋଜନ୍ତୁ ଓ ବଦଳାନ୍ତୁ…
+Find:	ଖୋଜନ୍ତୁ:
+Fine Dots	ସୂକ୍ଷ୍ମ ବିନ୍ଦୁ
+Finger Painting	ଆଙ୍ଗୁଳି ପେଣ୍ଟିଂ
+Finnish	ଫିନିଶ
+First	ପ୍ରଥମ
+First Line Indent	ପ୍ରଥମ ଧାଡ଼ି ଇଣ୍ଡେଣ୍ଟ
+First transparency background color	ପ୍ରଥମ ସ୍ୱଚ୍ଛତା ପୃଷ୍ଠଭୂମି ରଙ୍ଗ
+Fish	ମାଛ
+Fisheye	ଫିସଆଇ
+Fit	ମିଳାନ୍ତୁ
+Fit Artboard on Screen	ଆର୍ଟବୋର୍ଡକୁ ସ୍କ୍ରିନରେ ମିଳାନ୍ତୁ
+Fit Frame to Content	ଫ୍ରେମକୁ ବିଷୟବସ୍ତୁରେ ମିଳାନ୍ତୁ
+Fit Image	ଛବି ମିଳାନ୍ତୁ
+Fit Image…	ଛବି ମିଳାନ୍ତୁ…
+Fit Layer(s) on Screen	ଲେୟାରକୁ ସ୍କ୍ରିନରେ ମିଳାନ୍ତୁ
+Fit in View	ଦୃଶ୍ୟରେ ମିଳାନ୍ତୁ
+Fit on Screen	ସ୍କ୍ରିନରେ ମିଳାନ୍ତୁ
+Fixed	ସ୍ଥିର
+Fixed Ratio	ସ୍ଥିର ଅନୁପାତ
+Fixed Size	ସ୍ଥିର ଆକାର
+Flag	ପତାକା
+Flame Type:	ଶିଖା ପ୍ରକାର:
+Flame…	ଶିଖା…
+Flash:	ଫ୍ଲାସ:
+Flat Shading	ଚେପଟା ସେଡିଂ
+Flatten	ସମତଳ କରନ୍ତୁ
+Flatten All Layer Effects	ସମସ୍ତ ଲେୟାର ପ୍ରଭାବ ଫ୍ଲାଟ କରନ୍ତୁ
+Flatten All Layers	ସମସ୍ତ ଲେୟାର ଫ୍ଲାଟ କରନ୍ତୁ
+Flatten All Masks	ସମସ୍ତ ମାସ୍କ ଫ୍ଲାଟ କରନ୍ତୁ
+Flatten Image	ଛବି ଫ୍ଲାଟ କରନ୍ତୁ
+Flip	ଓଲଟାନ୍ତୁ
+Flip Canvas Horizontal	କ୍ୟାନଭାସ ଆନୁଭୂମିକ ଓଲଟାନ୍ତୁ
+Flip Canvas Vertical	କ୍ୟାନଭାସ ଉଲମ୍ବ ଓଲଟାନ୍ତୁ
+Flip Horizontal	ଭୂସମାନ୍ତର ଓଲଟାନ୍ତୁ
+Flip Vertical	ଭୂଲମ୍ବ ଓଲଟାନ୍ତୁ
+Flip X	X ଓଲଟାନ୍ତୁ
+Flip X Jitter	X ଓଲଟାଇବା ଜିଟର
+Flip Y	Y ଓଲଟାନ୍ତୁ
+Flip Y Jitter	Y ଓଲଟାଇବା ଜିଟର
+Float All in Windows	ସବୁକୁ ୱିଣ୍ଡୋରେ ଭାସମାନ କରନ୍ତୁ
+Float in Window	ୱିଣ୍ଡୋରେ ଭାସମାନ କରନ୍ତୁ
+Flow Jitter	ପ୍ରବାହ ଜିଟର
+Flow:	ପ୍ରବାହ:
+Flower Color:	ଫୁଲ ରଙ୍ଗ:
+Focal Length (35 mm):	ଫୋକାଲ ଲମ୍ବ (35 mm):
+Focal Length:	ଫୋକାଲ ଲମ୍ବ:
+Focus Area	ଫୋକାସ କ୍ଷେତ୍ର
+Focus Area…	ଫୋକାସ କ୍ଷେତ୍ର…
+Folder	ଫୋଲ୍ଡର
+Foliage	ପତ୍ରାବଳୀ
+Font Preview Size	ଫଣ୍ଟ ପୂର୍ବାବଲୋକନ ଆକାର
+Font Size:	ଫଣ୍ଟ ଆକାର:
+Font:	ଫଣ୍ଟ:
+Foreground	ଅଗ୍ରଭୂମି
+Foreground Color	ଅଗ୍ରଭୂମି ରଙ୍ଗ
+Foreground Level	ଅଗ୍ରଭୂମି ସ୍ତର
+Foreground to Background	ଅଗ୍ରଭୂମିରୁ ପୃଷ୍ଠଭୂମି
+Foreground/Background Jitter	ଅଗ୍ରଭୂମି/ପୃଷ୍ଠଭୂମି ଜିଟର
+Format Options	ଫର୍ମାଟ ବିକଳ୍ପ
+Format:	ଫର୍ମାଟ:
+Forward	ଆଗକୁ
+Fractions	ଭଗ୍ନାଂଶ
+Fragment	ଫ୍ରାଗମେଣ୍ଟ
+Frame	ଫ୍ରେମ
+Frame %1 / %2	ଫ୍ରେମ %1 / %2
+Frame Rate:	ଫ୍ରେମ ହାର:
+Frame Tool	ଫ୍ରେମ ଟୁଲ
+Frame from Layers…	ଲେୟାରରୁ ଫ୍ରେମ…
+Frame:	ଫ୍ରେମ:
+Free	ମୁକ୍ତ
+Free Transform	ମୁକ୍ତ ରୂପାନ୍ତର
+Free Transform Path	ପାଥର ମୁକ୍ତ ରୂପାନ୍ତର
+Free Transform Points	ପଏଣ୍ଟର ମୁକ୍ତ ରୂପାନ୍ତର
+Freeform Pen Tool	ଫ୍ରିଫର୍ମ ପେନ ଟୁଲ
+Freehand	ମୁକ୍ତ ହସ୍ତ
+French	ଫରାସୀ
+French (Canada)	ଫରାସୀ (କାନାଡା)
+Frequency:	ଆବୃତ୍ତି:
+Fresco	ଫ୍ରେସ୍କୋ
+From Transparency	ସ୍ୱଚ୍ଛତାରୁ
+Frosted	ତୁଷାରିତ
+Fuchsia	ଫୁସିଆ
+Full	ପୂର୍ଣ୍ଣ
+Full Document	ସମ୍ପୂର୍ଣ୍ଣ ଡକ୍ୟୁମେଣ୍ଟ
+Full Screen	ପୂର୍ଣ୍ଣ ସ୍କ୍ରିନ
+Full Screen Mode	ପୂର୍ଣ୍ଣ ସ୍କ୍ରିନ ମୋଡ
+Full Screen Mode With Menu Bar	ମେନୁ ବାର ସହ ପୂର୍ଣ୍ଣ ସ୍କ୍ରିନ ମୋଡ
+Full Size Brush Tip	ପୂର୍ଣ୍ଣ ଆକାର ବ୍ରଶ ଟିପ
+Full Spherical	ପୂର୍ଣ୍ଣ ଗୋଲକାକାର
+Functions	ଫଙ୍କସନ
+Fuzziness:	ଅସ୍ପଷ୍ଟତା:
+GPS Data	GPS ଡାଟା
+Gamma Correction:	ଗାମା ସୁଧାର:
+Gamma:	ଗାମା:
+Gamut Warning	ଗାମଟ ଚେତାବନୀ
+Gaussian	ଗସିଆନ
+Gaussian Blur	ଗାଉସୀୟ ଝାପସା
+Gaussian Blur Layer…	ଗସିଆନ ବ୍ଲର ଲେୟାର…
+Gaussian Blur…	ଗାଉସୀୟ ଝାପସା…
+General	ସାଧାରଣ
+General Brushes	ସାଧାରଣ ବ୍ରଶ
+General…	ସାଧାରଣ…
+Generate	ପ୍ରସ୍ତୁତ କରନ୍ତୁ
+Geometric	ଜ୍ୟାମିତିକ
+Geometric Distortion	ଜ୍ୟାମିତିକ ବିକୃତି
+Geometry	ଜ୍ୟାମିତି
+Georgian	ଜର୍ଜୀୟ
+German	ଜର୍ମାନ
+German (Switzerland)	ଜର୍ମାନ (ସ୍ୱିଜରଲ୍ୟାଣ୍ଡ)
+German (Switzerland, Traditional Spelling)	ଜର୍ମାନ (ସ୍ୱିଜରଲ୍ୟାଣ୍ଡ, ପାରମ୍ପରିକ ବନାନ)
+German (Traditional Spelling)	ଜର୍ମାନ (ପାରମ୍ପରିକ ବନାନ)
+Glass	କାଚ
+Global Light	ସାମଗ୍ରିକ ଆଲୋକ
+Global Light…	ସାମଗ୍ରିକ ଆଲୋକ…
+Gloss Contour:	ଚମକ କଣ୍ଟୁର:
+Gloss:	ଚମକ:
+Glossy paper	ଚମକଦାର କାଗଜ
+Glow	ଆଭା
+Glow Amount	ଗ୍ଲୋ ପରିମାଣ
+Glow Brightness	ଆଭା ଉଜ୍ଜ୍ୱଳତା
+Glow Size	ଆଭା ଆକାର
+Glowing Edges	ଗ୍ଲୋ କରୁଥିବା ଧାର
+Glyph Alternates	ଗ୍ଲିଫ ବିକଳ୍ପ ରୂପ
+Glyphs	ଗ୍ଲିଫ
+Glyphs Panel	ଗ୍ଲିଫ ପ୍ୟାନେଲ
+Good	ଭଲ
+Gouache Flat	ଚେପଟା ଗୁଆଶ
+Gradient	ଗ୍ରାଡିଏଣ୍ଟ
+Gradient Editor	ଗ୍ରାଡିଏଣ୍ଟ ସମ୍ପାଦକ
+Gradient Map	ଗ୍ରାଡିଏଣ୍ଟ ମ୍ୟାପ
+Gradient Map…	ଗ୍ରାଡିଏଣ୍ଟ ମ୍ୟାପ…
+Gradient Mode	ଗ୍ରାଡିଏଣ୍ଟ ମୋଡ
+Gradient Name	ଗ୍ରାଡିଏଣ୍ଟ ନାମ
+Gradient Options	ଗ୍ରାଡିଏଣ୍ଟ ବିକଳ୍ପ
+Gradient Overlay	ଗ୍ରାଡିଏଣ୍ଟ ଓଭରଲେ
+Gradient Overlay…	ଗ୍ରାଡିଏଣ୍ଟ ଓଭରଲେ…
+Gradient Preset	ଗ୍ରାଡିଏଣ୍ଟ ପ୍ରିସେଟ
+Gradient Style	ଗ୍ରାଡିଏଣ୍ଟ ଶୈଳୀ
+Gradient Tool	ଗ୍ରାଡିଏଣ୍ଟ ଟୁଲ
+Gradient:	ଗ୍ରାଡିଏଣ୍ଟ:
+Gradients	ଗ୍ରାଡିଏଣ୍ଟ
+Gradients (*.grd)	ଗ୍ରାଡିଏଣ୍ଟ (*.GRD)
+Gradient…	ଗ୍ରାଡିଏଣ୍ଟ…
+Grain	ଗ୍ରେନ
+Grain Roughness	ଗ୍ରେନ ଖଦଡ଼ାପଣ
+Grain Size	ଗ୍ରେନ ଆକାର
+Grain Type	ଦାନା ପ୍ରକାର
+Graininess	ଦାନାଦାରତା
+Grainy Dots	ଦାନାଦାର ବିନ୍ଦୁ
+Grain…	ଗ୍ରେନ…
+Graphic Pen	ଗ୍ରାଫିକ ପେନ
+Graphic and Web	ଗ୍ରାଫିକ ଓ ୱେବ
+Grass	ଘାସ
+Gray	ଧୂସର
+Gray Value (Maximum)	ଧୂସର ମୂଲ୍ୟ (ସର୍ବାଧିକ)
+Gray Value (Mean)	ଧୂସର ମୂଲ୍ୟ (ମାଧ୍ୟ)
+Gray Value (Median)	ଧୂସର ମୂଲ୍ୟ (ମଧ୍ୟମା)
+Gray Value (Minimum)	ଧୂସର ମୂଲ୍ୟ (ସର୍ବନିମ୍ନ)
+Gray:	ଧୂସର:
+Grayscale	ଗ୍ରେସ୍କେଲ
+Greek	ଗ୍ରୀକ
+Green	ସବୁଜ
+Green Filter	ସବୁଜ ଫିଲ୍ଟର
+Green:	ସବୁଜ:
+Greens	ସବୁଜ ଅଂଶ
+Greens:	ସବୁଜ ଅଂଶ:
+Grid	ଗ୍ରିଡ
+Grid Colors:	ଗ୍ରିଡ ରଙ୍ଗ:
+Grid Size:	ଗ୍ରିଡ ଆକାର:
+Grid View	ଗ୍ରିଡ ଦୃଶ୍ୟ
+Grid color	ଗ୍ରିଡ ରଙ୍ଗ
+Grid:	ଗ୍ରିଡ:
+Gridline Every:	ଗ୍ରିଡଲାଇନ ପ୍ରତି:
+Group	ଗୋଷ୍ଠୀ କରନ୍ତୁ
+Group 	ଗୋଷ୍ଠୀ କରନ୍ତୁ
+Group Images by Folder	ଛବିଗୁଡ଼ିକୁ ଫୋଲ୍ଡର ଅନୁସାରେ ଗୋଷ୍ଠୀ କରନ୍ତୁ
+Group Layers	ଲେୟାରଗୁଡ଼ିକୁ ଗୋଷ୍ଠୀ କରନ୍ତୁ
+Group Only	କେବଳ ଗୋଷ୍ଠୀ
+Group and Contents	ଗୋଷ୍ଠୀ ଓ ବିଷୟବସ୍ତୁ
+Group from Layers…	ଲେୟାରରୁ ଗୋଷ୍ଠୀ…
+Group…	ଗୋଷ୍ଠୀ…
+Grout Width	ଯୋଡ଼େଇ ଓସାର
+Grow	ବୃଦ୍ଧି କରନ୍ତୁ
+Guide Color	ଗାଇଡ ରଙ୍ଗ
+Guides	ଗାଇଡ
+Gujarati	ଗୁଜରାଟୀ
+Gurmukhi	ଗୁରୁମୁଖୀ
+Gutter	ଗଟର
+Gutter:	ଗଟର:
+H	H
+H:	H:
+HDR Toning	HDR ଟୋନିଂ
+HDR Toning…	HDR ଟୋନିଂ…
+HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+HSB	HSB
+HSB Color	HSB ରଙ୍ଗ
+HSB/HSL	HSB/HSL
+HSL	HSL
+Half Round	ଅର୍ଦ୍ଧ ଗୋଲ
+Halftone Dots	ହାଫଟୋନ ବିନ୍ଦୁ
+Halftone Pattern	ହାଫଟୋନ ପ୍ୟାଟର୍ନ
+Halftone Screen	ହାଫଟୋନ ସ୍କ୍ରିନ
+Hand Tool	ହାତ ଟୁଲ
+Hard	କଠିନ
+Hard Edge	କଠୋର ଧାର
+Hard Elliptical	କଠୋର ଏଲିପ୍ସ
+Hard Light	କଡ଼ା ଆଲୋକ
+Hard Mix	କଡ଼ା ମିଶ୍ରଣ
+Hard Pencil	କଠୋର ପେନସିଲ
+Hard Round	କଠୋର ଗୋଲ
+Hard Round Pressure Opacity	କଠୋର ଗୋଲ ଚାପ ଅସ୍ୱଚ୍ଛତା
+Hard Round Pressure Opacity and Flow	କଠୋର ଗୋଲ ଚାପ ଅସ୍ୱଚ୍ଛତା ଓ ପ୍ରବାହ
+Hard Round Pressure Size	କଠୋର ଗୋଲ ଚାପ ଆକାର
+Hardness	କଠୋରତା
+Hardness:	କଠୋରତା:
+Healing Brush	ହିଲିଂ ବ୍ରଶ
+Healing Brush Tool	ହିଲିଂ ବ୍ରଶ ଟୁଲ
+Heart	ହୃଦୟ
+Hebrew	ହିବ୍ରୁ
+Height	ଉଚ୍ଚତା
+Height:	ଉଚ୍ଚତା:
+Help	ସହାୟତା
+Hexagon	ଷଡ଼ଭୁଜ
+Hidden	ଲୁଚିଛି
+Hidden Layers	ଲୁଚିଥିବା ଲେୟାର
+Hide All	ସବୁ ଲୁଚାନ୍ତୁ
+Hide All Effects	ସମସ୍ତ ପ୍ରଭାବ ଲୁଚାନ୍ତୁ
+Hide Contextual Task Bar	ପ୍ରସଙ୍ଗଗତ ଟାସ୍କ ବାର ଲୁଚାନ୍ତୁ
+Hide Group	ଗୋଷ୍ଠୀ ଲୁଚାନ୍ତୁ
+Hide Layers	ଲେୟାର ଲୁଚାନ୍ତୁ
+Hide Mesh	ମେସ ଲୁଚାନ୍ତୁ
+Hide Selection	ଚୟନ ଲୁଚାନ୍ତୁ
+Hides the cursor during a stroke, which keeps large brushes responsive.	ଷ୍ଟ୍ରୋକ ସମୟରେ କର୍ସର ଲୁଚାଏ, ଯାହା ବଡ଼ ବ୍ରଶକୁ ତତ୍ପର ରଖେ।
+High	ଉଚ୍ଚ
+High Pass	ହାଇ ପାସ
+High Pass Layer…	ହାଇ ପାସ ଲେୟାର…
+High Pass…	ହାଇ ପାସ…
+Highlight Area	ହାଇଲାଇଟ କ୍ଷେତ୍ର
+Highlight Compression	ହାଇଲାଇଟ ସଙ୍କୋଚନ
+Highlight Mode:	ହାଇଲାଇଟ ମୋଡ:
+Highlight Priority	ହାଇଲାଇଟ ପ୍ରାଥମିକତା
+Highlight:	ହାଇଲାଇଟ:
+Highlights	ହାଇଲାଇଟ
+Highlights:	ହାଇଲାଇଟ:
+Hindi	ହିନ୍ଦୀ
+Histogram	ହିଷ୍ଟୋଗ୍ରାମ
+Histories	ଇତିହାସ
+History	ଇତିହାସ
+History Brush	ଇତିହାସ ବ୍ରଶ
+History Brush Tool	ଇତିହାସ ବ୍ରଶ ଟୁଲ
+History Log	ଇତିହାସ ଲଗ
+History Log…	ଇତିହାସ ଲଗ…
+History Options	ଇତିହାସ ବିକଳ୍ପ
+History Options…	ଇତିହାସ ବିକଳ୍ପ…
+History States:	ଇତିହାସ ଅବସ୍ଥାଗୁଡ଼ିକ:
+History state:	ଇତିହାସ ଅବସ୍ଥା:
+Home	ମୂଳପୃଷ୍ଠା
+Horizontal	ଭୂସମାନ୍ତର
+Horizontal Centers	ଆନୁଭୂମିକ କେନ୍ଦ୍ର
+Horizontal Distortion:	ଆନୁଭୂମିକ ବିକୃତି:
+Horizontal Only	କେବଳ ଆନୁଭୂମିକ
+Horizontal Scale:	ଭୂସମାନ୍ତର ସ୍କେଲ:
+Horizontal Type Mask Tool	ଆନୁଭୂମିକ ଟେକ୍ସଟ ମାସ୍କ ଟୁଲ
+Horizontal Type Tool	ଆନୁଭୂମିକ ଟେକ୍ସଟ ଟୁଲ
+Horizontal:	ଭୂସମାନ୍ତର:
+Horizontally	ଭୂସମାନ୍ତର ଭାବେ
+How thick the brush outline is drawn on the canvas.	କ୍ୟାନଭାସରେ ବ୍ରଶର ରୂପରେଖା କେତେ ମୋଟା ଅଙ୍କାଯାଏ।
+Hue	ହ୍ୟୁ
+Hue Jitter	ହ୍ୟୁ ଜିଟର
+Hue/Saturation	ହ୍ୟୁ/ସାଚୁରେସନ
+Hue/Saturation…	ବର୍ଣ୍ଣଛଟା/ସଂତୃପ୍ତି…
+Hue:	ହ୍ୟୁ:
+Huge	ବିଶାଳ
+Huge Pixel Dimensions	ବିଶାଳ ପିକ୍ସେଲ ମାପ
+Hungarian	ହଙ୍ଗେରୀୟ
+IBM PC	IBM PC
+ICC Profile	ICC ପ୍ରୋଫାଇଲ
+ISO Speed:	ISO ସ୍ପିଡ:
+ISO:	ISO:
+Icelandic	ଆଇସଲ୍ୟାଣ୍ଡିକ
+Ignore	ଅଣଦେଖା କରନ୍ତୁ
+Ignore Accents	ଆକ୍ସେଣ୍ଟ ଅଣଦେଖା କରନ୍ତୁ
+Ignore All	ସବୁ ଅଣଦେଖା କରନ୍ତୁ
+Image	ଇମେଜ
+Image %1 of %2	ଛବି %1 / %2
+Image Assets	ଛବି ଆସେଟ
+Image Balance	ଛବି ସନ୍ତୁଳନ
+Image Compression	ଛବି ସଙ୍କୋଚନ
+Image Interpolation:	ଛବି ଅନ୍ତର୍ବେଶନ:
+Image Processor…	ଛବି ପ୍ରୋସେସର…
+Image Rotation	ଛବି ଘୂର୍ଣ୍ଣନ
+Image Size	ଇମେଜ ଆକାର
+Image Size:	ଛବି ଆକାର:
+Image Size…	ଛବି ଆକାର…
+Image Statistics	ଛବି ପରିସଂଖ୍ୟାନ
+Image previews:	ଛବି ପୂର୍ବାବଲୋକନ:
+Import	ଆମଦାନି କରନ୍ତୁ
+Import Brushes	ବ୍ରଶ ଆମଦାନି କରନ୍ତୁ
+Import Brushes (.abr)	ବ୍ରଶ ଆମଦାନି କରନ୍ତୁ (.abr)
+Import Brushes…	ବ୍ରଶ ଆମଦାନି କରନ୍ତୁ…
+Import Data Set	ଡାଟା ସେଟ ଆମଦାନି କରନ୍ତୁ
+Import Gradients	ଗ୍ରାଡିଏଣ୍ଟ ଆମଦାନି କରନ୍ତୁ
+Import Gradients…	ଗ୍ରାଡିଏଣ୍ଟ ଆମଦାନି କରନ୍ତୁ…
+Import Options	ଆମଦାନି ବିକଳ୍ପ
+Import Patterns…	ପ୍ୟାଟର୍ନ ଆମଦାନି କରନ୍ତୁ…
+Import Swatches…	ସ୍ୱାଚ ଆମଦାନି କରନ୍ତୁ…
+Import as New Group	ନୂଆ ଗୋଷ୍ଠୀ ଭାବେ ଆମଦାନି କରନ୍ତୁ
+Import…	ଆମଦାନି କରନ୍ତୁ…
+Impressionist	ଇମ୍ପ୍ରେସନିଷ୍ଟ
+Inches	ଇଞ୍ଚ
+Include All Subfolders	ସମସ୍ତ ଉପଫୋଲ୍ଡର ସାମିଲ କରନ୍ତୁ
+Include All sub-folders	ସମସ୍ତ ଉପଫୋଲ୍ଡର ସାମିଲ କରନ୍ତୁ
+Include Artboard Name	ଆର୍ଟବୋର୍ଡ ନାମ ସାମିଲ କରନ୍ତୁ
+Include Background in Export	ରପ୍ତାନିରେ ପୃଷ୍ଠଭୂମି ସାମିଲ କରନ୍ତୁ
+Include Color	ରଙ୍ଗ ସାମିଲ କରନ୍ତୁ
+Include ICC Profile	ICC ପ୍ରୋଫାଇଲ ସାମିଲ କରନ୍ତୁ
+Include Overlapping Areas	ଓଭରଲାପ କ୍ଷେତ୍ର ସାମିଲ କରନ୍ତୁ
+Include Tool Settings	ଟୁଲ ସେଟିଂସ ସାମିଲ କରନ୍ତୁ
+Index	ସୂଚକାଙ୍କ
+Indexed Color	ଇଣ୍ଡେକ୍ସଡ ରଙ୍ଗ
+Indicates:	ଯାହା ସୂଚାଏ:
+Indigo	ଘନ ନୀଳ
+Indonesian	ଇଣ୍ଡୋନେସୀୟ
+Infinite	ଅସୀମ
+Inflate	ଫୁଲାନ୍ତୁ
+Info	ସୂଚନା
+Initial Direction	ପ୍ରାରମ୍ଭିକ ଦିଗ
+Ink Outlines	କାଳି ରୂପରେଖା
+Ink Pen	କାଳି ପେନ
+Ink Wash Sponge	କାଳି ୱାଶ ସ୍ପଞ୍ଜ
+Inner Glow	ଭିତର ଗ୍ଲୋ
+Inner Glow…	ଭିତର ଆଭା…
+Inner Shadow	ଭିତର ଛାୟା
+Inner Shadow…	ଭିତର ଛାୟା…
+Input Mode	ଇନପୁଟ ମୋଡ
+Input:	ଇନପୁଟ:
+Insert Blank Frame	ଖାଲି ଫ୍ରେମ ସନ୍ନିବେଶ କରନ୍ତୁ
+Insert Menu Item	ମେନୁ ଆଇଟମ ସନ୍ନିବେଶ କରନ୍ତୁ
+Insert Menu Item…	ମେନୁ ଆଇଟମ ସନ୍ନିବେଶ କରନ୍ତୁ…
+Insert Stop…	ଷ୍ଟପ ସନ୍ନିବେଶ କରନ୍ତୁ…
+Inside	ଭିତର
+Install Plug-in	ପ୍ଲଗ-ଇନ ଇନଷ୍ଟଲ କରନ୍ତୁ
+Integrated Density	ସମାକଳିତ ଘନତ୍ୱ
+Intensity	ତୀବ୍ରତା
+Interface	ଇଣ୍ଟରଫେସ
+Interface…	ଇଣ୍ଟରଫେସ…
+Interlaced	ଇଣ୍ଟରଲେସଡ
+Internet Standard RGB (sRGB)	ଇଣ୍ଟରନେଟ ମାନକ RGB (sRGB)
+Interpolation	ଅନ୍ତର୍ବେଶନ
+Interpolation:	ଅନ୍ତର୍ବେଶନ:
+Interpret Footage	ଫୁଟେଜ ବ୍ୟାଖ୍ୟା କରନ୍ତୁ
+Interpret Footage…	ଫୁଟେଜ ବ୍ୟାଖ୍ୟା କରନ୍ତୁ…
+Intersect Mask with Selection	ମାସ୍କ ଓ ଚୟନର ଛେଦ ନିଅନ୍ତୁ
+Intersect Shape Areas	ଆକୃତି କ୍ଷେତ୍ରର ଛେଦ ନିଅନ୍ତୁ
+Interval:	ଅନ୍ତରାଳ:
+Invalid numeric entry. A number between %1 and %2 is required. Restored last valid value.	ଅବୈଧ ସଂଖ୍ୟା ପ୍ରବେଶ। %1 ରୁ %2 ମଧ୍ୟରେ ଏକ ସଂଖ୍ୟା ଆବଶ୍ୟକ। ଶେଷ ବୈଧ ମୂଲ୍ୟ ଫେରାଇ ଦିଆଗଲା।
+Inverse	ବିପରୀତ
+Invert	ଓଲଟା କରନ୍ତୁ
+Invert Mask	ମାସ୍କ ଓଲଟା କରନ୍ତୁ
+Invert Properties	ଓଲଟା କରିବା ଗୁଣଧର୍ମ
+Invert Selection	ଚୟନ ଓଲଟା କରନ୍ତୁ
+Invert…	ଓଲଟା କରନ୍ତୁ…
+Iris Blur	ଆଇରିସ ବ୍ଲର
+Iris Blur…	ଆଇରିସ ବ୍ଲର…
+Isolate Layers	ଲେୟାର ପୃଥକ କରନ୍ତୁ
+Italian	ଇଟାଲୀୟ
+Italic	ଇଟାଲିକ
+JPEG	JPEG
+Japan General Purpose 2	ଜାପାନ ସାଧାରଣ ଉଦ୍ଦେଶ୍ୟ 2
+Japan Prepress 2	ଜାପାନ ପ୍ରିପ୍ରେସ 2
+Japan Web/Internet	ଜାପାନ ୱେବ/ଇଣ୍ଟରନେଟ
+Japanese	ଜାପାନୀ
+Japanese 78	ଜାପାନୀ 78
+Japanese Expert	ଜାପାନୀ ଏକ୍ସପର୍ଟ
+Japanese Traditional	ଜାପାନୀ ପାରମ୍ପରିକ
+Jitter:	ଜିଟର:
+Just now	ଏବେ ଏବେ
+Justification	ଦୁଇ ପାର୍ଶ୍ୱ ସମାନତା
+Justification Alternates	ଜଷ୍ଟିଫିକେସନ ବିକଳ୍ପ ରୂପ
+Justification:	ଦୁଇ ପାର୍ଶ୍ୱ ସମାନତା:
+Justification…	ଦୁଇ ପାର୍ଶ୍ୱ ସମାନତା…
+Justify All	ସବୁ ଧାଡ଼ିର ଦୁଇ ପାର୍ଶ୍ୱ ସମାନ କରନ୍ତୁ
+Justify all	ସବୁ ଧାଡ଼ିର ଦୁଇ ପାର୍ଶ୍ୱ ସମାନ କରନ୍ତୁ
+Kana	କାନା
+Kannada	କନ୍ନଡ଼
+Keep	ରଖନ୍ତୁ
+Keep Relative Position During Layer Reordering	ଲେୟାର କ୍ରମ ବଦଳାଇବା ସମୟରେ ଆପେକ୍ଷିକ ସ୍ଥାନ ରଖନ୍ତୁ
+Keep pattern upright	ପ୍ୟାଟର୍ନ ସିଧା ରଖନ୍ତୁ
+Keep the smart filters? Yes applies them to the pixels of the converted layers; No discards them.	ସ୍ମାର୍ଟ ଫିଲ୍ଟର ରଖିବେ? ହଁ କଲେ ସେଗୁଡ଼ିକ ବଦଳାଯାଇଥିବା ଲେୟାରର ପିକ୍ସେଲରେ ପ୍ରୟୋଗ ହୁଏ; ନା କଲେ ପରିତ୍ୟାଗ ହୁଏ।
+Kernel	କର୍ନେଲ
+Keyboard Shortcuts	କୀବୋର୍ଡ ସର୍ଟକଟ
+Keyboard Shortcuts and Menus	କୀବୋର୍ଡ ସର୍ଟକଟ ଓ ମେନୁ
+Keyboard Shortcuts…	କୀବୋର୍ଡ ସର୍ଟକଟ…
+Keywords:	କୀୱାର୍ଡ:
+Kind	ପ୍ରକାର
+Knockout	ନକଆଉଟ
+Knockout:	ନକଆଉଟ:
+Korean	କୋରୀୟ
+Kurtosis	କୁର୍ଟୋସିସ
+LZW	LZW
+LZW Compression	LZW ସଙ୍କୋଚନ
+Lab Color	Lab ରଙ୍ଗ
+Label	ଲେବଲ
+Label Size:	ଲେବଲ ଆକାର:
+Labels	ଲେବଲ
+Landscape	ଲ୍ୟାଣ୍ଡସ୍କେପ
+Language	ଭାଷା
+Language Options	ଭାଷା ବିକଳ୍ପ
+Language: %1	ଭାଷା: %1
+Large	ବଡ଼
+Large Tabs	ବଡ଼ ଟ୍ୟାବ
+Large Thumbnails	ବଡ଼ ଥମ୍ବନେଲ
+Lasso	ଲାସୋ
+Lasso Tool	ଲାସୋ ଟୁଲ
+Last	ଶେଷ
+Last Document State	ଡକ୍ୟୁମେଣ୍ଟର ଶେଷ ଅବସ୍ଥା
+Last Filter	ଶେଷ ଫିଲ୍ଟର
+Later	ପରେ
+Latin 1	ଲାଟିନ 1
+Latin Extended-A	ଲାଟିନ ବିସ୍ତାରିତ-A
+Latin Extended-B	ଲାଟିନ ବିସ୍ତାରିତ-B
+Latvian	ଲାଟଭୀୟ
+Layer	ଲେୟାର
+Layer 	ଲେୟାର
+Layer Comp	ଲେୟାର କମ୍ପ
+Layer Comps	ଲେୟାର କମ୍ପଗୁଡ଼ିକ
+Layer Comps to Files…	ଲେୟାର କମ୍ପରୁ ଫାଇଲ…
+Layer Content Options…	ଲେୟାର ବିଷୟବସ୍ତୁ ବିକଳ୍ପ…
+Layer Count	ଲେୟାର ସଂଖ୍ୟା
+Layer Edges	ଲେୟାର ଧାର
+Layer Effects	ଲେୟାର ପ୍ରଭାବ
+Layer Mask	ଲେୟାର ମାସ୍କ
+Layer Mask Display Options	ଲେୟାର ମାସ୍କ ପ୍ରଦର୍ଶନ ବିକଳ୍ପ
+Layer Mask Hides Effects	ଲେୟାର ମାସ୍କ ପ୍ରଭାବକୁ ଲୁଚାଏ
+Layer Properties	ଲେୟାର ଗୁଣଧର୍ମ
+Layer Style	ଲେୟାର ଶୈଳୀ
+Layer Style…	ଲେୟାର ଶୈଳୀ…
+Layer Via Copy	କପି ଦ୍ୱାରା ଲେୟାର
+Layer Via Cut	କାଟି ଲେୟାର
+Layer from Background…	ପୃଷ୍ଠଭୂମିରୁ ଲେୟାର…
+Layer mask	ଲେୟାର ମାସ୍କ
+Layer:	ଲେୟାର:
+Layers	ଲେୟାର
+Layers to Files…	ଲେୟାରରୁ ଫାଇଲ…
+Layer…	ଲେୟାର…
+Layout	ଲେଆଉଟ
+Layout:	ଲେଆଉଟ:
+Leading:	ଲେଡିଂ:
+Leaf Color:	ପତ୍ର ରଙ୍ଗ:
+Learn	ଶିଖନ୍ତୁ
+Leaves Amount:	ପତ୍ର ପରିମାଣ:
+Leaves Size:	ପତ୍ର ଆକାର:
+Left	ବାମ
+Left Diagonal	ବାମ କର୍ଣ୍ଣ
+Left Edges	ବାମ ଧାର
+Left align text	ଟେକ୍ସଟ ବାମରେ ଆଲାଇନ କରନ୍ତୁ
+Left to Right	ବାମରୁ ଡାହାଣ
+Left:	ବାମ:
+Legacy Macintosh RGB (Gamma 1.8)	ପୁରୁଣା Macintosh RGB (ଗାମା 1.8)
+Legal	ଲିଗାଲ
+Length	ଲମ୍ବ
+Length:	ଲମ୍ବ:
+Lens Blur	ଲେନ୍ସ ବ୍ଲର
+Lens Blur…	ଲେନ୍ସ ବ୍ଲର…
+Lens Correction	ଲେନ୍ସ ସଂଶୋଧନ
+Lens Correction Profile	ଲେନ୍ସ ସଂଶୋଧନ ପ୍ରୋଫାଇଲ
+Lens Correction…	ଲେନ୍ସ ସଂଶୋଧନ…
+Lens Flare	ଲେନ୍ସ ଫ୍ଲେୟାର
+Lens Flare…	ଲେନ୍ସ ଫ୍ଲେୟାର…
+Lens:	ଲେନ୍ସ:
+Letter	ଲେଟର
+Level:	ସ୍ତର:
+Levels	ସ୍ତର
+Levels:	ସ୍ତର:
+Levels…	ସ୍ତର…
+Light	ଆଲୋକ
+Light Blue	ହାଲୁକା ନୀଳ
+Light Direction:	ଆଲୋକ ଦିଗ:
+Light Gray	ହାଲୁକା ଧୂସର
+Light Intensity	ଆଲୋକ ତୀବ୍ରତା
+Light Red	ହାଲୁକା ଲାଲ
+Light Rough	ହାଲୁକା ଖଦଡ଼ା
+Lighten	ହାଲୁକା କରନ୍ତୁ
+Lighten Grout	ଯୋଡ଼ ଫାଙ୍କ ହାଲୁକା କରନ୍ତୁ
+Lighten Only	କେବଳ ହାଲୁକା କରନ୍ତୁ
+Lightens the area you paint over.	ଆପଣ ବୁଲାଉଥିବା କ୍ଷେତ୍ରକୁ ହାଲୁକା କରେ।
+Lighter	ଅଧିକ ହାଲୁକା
+Lighter Color	ଅଧିକ ହାଲୁକା ରଙ୍ଗ
+Lighting	ଆଲୋକ ବ୍ୟବସ୍ଥା
+Lighting Effects	ଆଲୋକ ପ୍ରଭାବ
+Lighting Effects…	ଆଲୋକ ପ୍ରଭାବ…
+Lightness	ହାଲୁକାପଣ
+Lights	ହାଲୁକା ଅଂଶ
+Lights:	ହାଲୁକା ଅଂଶ:
+Limits:	ସୀମା:
+Line	ଲାଇନ
+Line Color:	ଲାଇନ ରଙ୍ଗ:
+Line Tool	ଲାଇନ ଟୁଲ
+Line spacing	ଲାଇନ ବ୍ୟବଧାନ
+Linear	ରୈଖିକ
+Linear Burn	ଲିନିୟର ବର୍ନ
+Linear Dodge (Add)	ଲିନିୟର ଡଜ (ଯୋଗ)
+Linear Gradient	ରୈଖିକ ଗ୍ରାଡିଏଣ୍ଟ
+Linear Height	ରୈଖିକ ଉଚ୍ଚତା
+Linear Light	ରୈଖିକ ଆଲୋକ
+Lines	ଲାଇନ
+Lining	ଲାଇନିଂ
+Link Layer Mask	ଲେୟାର ମାସ୍କ ଲିଙ୍କ କରନ୍ତୁ
+Link Layers	ଲେୟାର ଲିଙ୍କ କରନ୍ତୁ
+Link Vector Mask	ଭେକ୍ଟର ମାସ୍କ ଲିଙ୍କ କରନ୍ତୁ
+Link with Layer	ଲେୟାର ସହିତ ଲିଙ୍କ କରନ୍ତୁ
+Linked	ଲିଙ୍କ ହୋଇଛି
+Liquify	ଲିକ୍ୱିଫାଇ
+Liquify…	ଲିକ୍ୱିଫାଇ…
+List	ତାଲିକା
+List View	ତାଲିକା ଦୃଶ୍ୟ
+Lithuanian	ଲିଥୁଆନୀୟ
+Load	ଲୋଡ କରନ୍ତୁ
+Load Actions…	ଆକ୍ସନ ଲୋଡ କରନ୍ତୁ…
+Load Default Type Styles	ଡିଫଲ୍ଟ ଟେକ୍ସଟ ଶୈଳୀ ଲୋଡ କରନ୍ତୁ
+Load Files into Stack…	ଫାଇଲଗୁଡ଼ିକୁ ଷ୍ଟାକରେ ଲୋଡ କରନ୍ତୁ…
+Load Layers	ଲେୟାର ଲୋଡ କରନ୍ତୁ
+Load Luminosity	ଲ୍ୟୁମିନୋସିଟି ଲୋଡ କରନ୍ତୁ
+Load Multiple DICOM Files…	ଏକାଧିକ DICOM ଫାଇଲ ଲୋଡ କରନ୍ତୁ…
+Load Preset…	ପ୍ରିସେଟ ଲୋଡ କରନ୍ତୁ…
+Load Selection	ଚୟନ ଲୋଡ କରନ୍ତୁ
+Load Selection…	ଚୟନ ଲୋଡ କରନ୍ତୁ…
+Load Tool Presets…	ଟୁଲ ପ୍ରିସେଟ ଲୋଡ କରନ୍ତୁ…
+Load as Selection	ଚୟନ ଭାବେ ଲୋଡ କରନ୍ତୁ
+Load:	ଲୋଡ କରନ୍ତୁ:
+Load…	ଲୋଡ କରନ୍ତୁ…
+Local Adaptation	ସ୍ଥାନୀୟ ଅନୁକୂଳନ
+Location	ସ୍ଥାନ
+Location:	ସ୍ଥାନ:
+Lock Group…	ଗୋଷ୍ଠୀ ଲକ କରନ୍ତୁ…
+Lock Guides	ଗାଇଡ ଲକ କରନ୍ତୁ
+Lock Layers	ଲେୟାର ଲକ କରନ୍ତୁ
+Lock Layers…	ଲେୟାର ଲକ କରନ୍ତୁ…
+Lock Slices	ସ୍ଲାଇସ ଲକ କରନ୍ତୁ
+Lock Workspace	କାର୍ଯ୍ୟକ୍ଷେତ୍ର ଲକ କରନ୍ତୁ
+Lock all	ସବୁ ଲକ କରନ୍ତୁ
+Lock position	ସ୍ଥାନ ଲକ କରନ୍ତୁ
+Lock transparent pixels	ସ୍ୱଚ୍ଛ ପିକ୍ସେଲ ଲକ କରନ୍ତୁ
+Lock:	ଲକ କରନ୍ତୁ:
+Locked	ଲକ ହୋଇଛି
+Log Errors to File	ତ୍ରୁଟିଗୁଡ଼ିକୁ ଫାଇଲରେ ଲଗ କରନ୍ତୁ
+Logical Length:	ଲଜିକାଲ ଲମ୍ବ:
+Logical Units:	ଲଜିକାଲ ଏକକ:
+Long Lines	ଲମ୍ବା ଲାଇନ
+Long Strokes	ଲମ୍ବା ଗାର
+Loose Curl	ଢିଲା କୁଞ୍ଚିତ
+Loose Long	ଢିଲା ଲମ୍ବା
+Loose Medium	ଢିଲା ମଧ୍ୟମ
+Lossless	କ୍ଷତିହୀନ
+Low	ନିମ୍ନ
+Lower	ତଳ
+Lowercase	ଛୋଟ ଅକ୍ଷର
+Luminance	ଲ୍ୟୁମିନାନ୍ସ
+Luminance:	ଲ୍ୟୁମିନାନ୍ସ:
+Luminosity	ଦୀପ୍ତି
+Mac OS	Mac OS
+Magenta	ମାଜେଣ୍ଟା
+Magenta:	ମାଜେଣ୍ଟା:
+Magentas	ମାଜେଣ୍ଟା ଅଂଶ
+Magentas:	ମାଜେଣ୍ଟା ଅଂଶ:
+Magic Eraser	ମ୍ୟାଜିକ ଇରେଜର
+Magic Eraser Tool	ମ୍ୟାଜିକ ଇରେଜର ଟୁଲ
+Magic Wand Tool	ଯାଦୁ କାଠି ଟୁଲ
+Magnetic Lasso Tool	ଚୁମ୍ବକୀୟ ଲାସୋ ଟୁଲ
+Maintain aspect ratio	ଆସ୍ପେକ୍ଟ ଅନୁପାତ ବଜାୟ ରଖନ୍ତୁ
+Make Default	ଡିଫଲ୍ଟ କରନ୍ତୁ
+Make Layer Visibility Changes Undoable	ଲେୟାର ଦୃଶ୍ୟମାନତାର ପରିବର୍ତ୍ତନକୁ ପୂର୍ବବତ କରିବାଯୋଗ୍ୟ କରନ୍ତୁ
+Make Selection	ଚୟନ ତିଆରି କରନ୍ତୁ
+Make Selection from Path	ପାଥରୁ ଚୟନ ତିଆରି କରନ୍ତୁ
+Make Selection...	ଚୟନ ତିଆରି କରନ୍ତୁ…
+Make Selection…	ଚୟନ ତିଆରି କରନ୍ତୁ…
+Make Symmetry Path	ସମମିତି ପାଥ ତିଆରି କରନ୍ତୁ
+Make Work Path	କାର୍ଯ୍ୟ ପାଥ ତିଆରି କରନ୍ତୁ
+Make Work Path...	କାର୍ଯ୍ୟ ପାଥ ତିଆରି କରନ୍ତୁ…
+Make Work Path…	କାର୍ଯ୍ୟ ପାଥ ତିଆରି କରନ୍ତୁ…
+Make:	ତିଆରି କରନ୍ତୁ:
+Malayalam	ମାଲାୟାଲମ
+Manage	ପରିଚାଳନା କରନ୍ତୁ
+Manage Missing Fonts	ଅନୁପସ୍ଥିତ ଫଣ୍ଟ ପରିଚାଳନା କରନ୍ତୁ
+Mandala Symmetry	ମଣ୍ଡଳ ସମମିତି
+Manual Refresh	ମାନୁଆଲ ରିଫ୍ରେସ
+Manually Set EV	EV ମାନୁଆଲ ଭାବେ ସେଟ କରନ୍ତୁ
+Map Document:	ଡକ୍ୟୁମେଣ୍ଟ ମ୍ୟାପ କରନ୍ତୁ:
+Marathi	ମରାଠୀ
+Marching Ants	ଚଳମାନ ଚୟନ ରେଖା
+Margin	ମାର୍ଜିନ
+Margin:	ମାର୍ଜିନ:
+Marker Size:	ମାର୍କର ଆକାର:
+Mask	ମାସ୍କ
+Mask All	ସବୁ ମାସ୍କ କରନ୍ତୁ
+Mask All Objects	ସମସ୍ତ ଅବଜେକ୍ଟ ମାସ୍କ କରନ୍ତୁ
+Mask Color:	ମାସ୍କ ରଙ୍ଗ:
+Mask Incomplete Blocks	ଅସମ୍ପୂର୍ଣ୍ଣ ବ୍ଲକ ମାସ୍କ କରନ୍ତୁ
+Mask Properties	ମାସ୍କ ଗୁଣଧର୍ମ
+Masked Areas	ମାସ୍କ ହୋଇଥିବା କ୍ଷେତ୍ର
+Masks	ମାସ୍କ
+Mask…	ମାସ୍କ…
+Master	ମାଷ୍ଟର
+Match All	ସବୁ ମେଳ କରନ୍ତୁ
+Match Case	ଛୋଟ-ବଡ଼ ଅକ୍ଷର ମିଳାନ୍ତୁ
+Match Color	ରଙ୍ଗ ମେଳ କରନ୍ତୁ
+Match Color…	ରଙ୍ଗ ମେଳ କରନ୍ତୁ…
+Match Font	ଫଣ୍ଟ ମେଳ କରନ୍ତୁ
+Match Font…	ଫଣ୍ଟ ମେଳ କରନ୍ତୁ…
+Match Location	ସ୍ଥାନ ମେଳ କରନ୍ତୁ
+Match Rotation	ଘୂର୍ଣ୍ଣନ ମେଳ କରନ୍ତୁ
+Match Zoom	ଜୁମ ମେଳ କରନ୍ତୁ
+Matte	ମ୍ୟାଟ
+Matte Color	ମ୍ୟାଟ ରଙ୍ଗ
+Matte paper	ମ୍ୟାଟ କାଗଜ
+Matte:	ମ୍ୟାଟ:
+Matting	ମ୍ୟାଟିଂ
+Max distance from path:	ପାଥରୁ ସର୍ବାଧିକ ଦୂରତା:
+Maximize	ବଡ଼ କରନ୍ତୁ
+Maximize Compatibility	ସୁସଙ୍ଗତତା ସର୍ବାଧିକ କରନ୍ତୁ
+Maximize PSD compatibility:	PSD ସୁସଙ୍ଗତତା ସର୍ବାଧିକ କରନ୍ତୁ:
+Maximum	ସର୍ବାଧିକ
+Maximum Layer…	ସର୍ବାଧିକ ଲେୟାର…
+Maximum scale factor:	ସର୍ବାଧିକ ସ୍କେଲ ଗୁଣାଙ୍କ:
+Maximum…	ସର୍ବାଧିକ…
+Mean	ମାଧ୍ୟ
+Mean:	ମାଧ୍ୟ:
+Measurement Log	ମାପ ଲଗ
+Measurement Scale	ମାପ ସ୍କେଲ
+Measures distances and angles in the image.	ଛବିରେ ଦୂରତା ଓ କୋଣ ମାପେ।
+Median	ମଧ୍ୟମା
+Median Layer…	ମଧ୍ୟମା ଲେୟାର…
+Median:	ମଧ୍ୟମା:
+Median…	ମଧ୍ୟମା…
+Medium	ମିଡିୟମ
+Medium Blue	ମଧ୍ୟମ ନୀଳ
+Medium Dots	ମଧ୍ୟମ ବିନ୍ଦୁ
+Medium Gray	ମଧ୍ୟମ ଧୂସର
+Medium Lines	ମଧ୍ୟମ ଲାଇନ
+Medium Strokes	ମଧ୍ୟମ ଷ୍ଟ୍ରୋକ
+Medium Thumbnails	ମଧ୍ୟମ ଥମ୍ବନେଲ
+Memory Usage:	ମେମୋରୀ ବ୍ୟବହାର:
+Menu For:	ଯାହା ପାଇଁ ମେନୁ:
+Menus	ମେନୁ
+Menus…	ମେନୁ…
+Merge Channels	ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ
+Merge Channels…	ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ…
+Merge Down	ତଳ ସହିତ ମିଶାନ୍ତୁ
+Merge Group	ଗୋଷ୍ଠୀ ମିଶାନ୍ତୁ
+Merge Layers	ଲେୟାର ମିଶାନ୍ତୁ
+Merge Shape Components	ଆକୃତି ଉପାଦାନ ମିଶାନ୍ତୁ
+Merge Spot Channel	ସ୍ପଟ ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ
+Merge Visible	ଦୃଶ୍ୟମାନ ମିଶାନ୍ତୁ
+Merge to HDR Pro	HDR Pro ରେ ମିଶାନ୍ତୁ
+Merge to HDR Pro…	HDR Pro ରେ ମିଶାନ୍ତୁ…
+Merged	ମିଶାଯାଇଥିବା
+Merged Layers	ମିଶାଯାଇଥିବା ଲେୟାର
+Mesh	ମେସ
+Mesh Size:	ମେସ ଆକାର:
+Message	ସନ୍ଦେଶ
+Message:	ସନ୍ଦେଶ:
+Metadata	ମେଟାଡାଟା
+Metadata:	ମେଟାଡାଟା:
+Metallic:	ଧାତବ:
+Method	ପଦ୍ଧତି
+Method:	ପଦ୍ଧତି:
+Metrics	ମେଟ୍ରିକ୍ସ
+Mezzotint	ମେଜୋଟିଣ୍ଟ
+Mezzotint…	ମେଜୋଟିଣ୍ଟ…
+Middle	ମଝି
+Middle Eastern Features	ମଧ୍ୟପ୍ରାଚ୍ୟ ବୈଶିଷ୍ଟ୍ୟ
+Midpoint	ମଧ୍ୟବିନ୍ଦୁ
+Midtones	ମଧ୍ୟମ ଟୋନ
+Midtones:	ମଧ୍ୟମ ଟୋନ:
+Migrate Presets	ପ୍ରିସେଟ ସ୍ଥାନାନ୍ତର କରନ୍ତୁ
+Millimeters	ମିଲିମିଟର
+Minimize	ଛୋଟ କରନ୍ତୁ
+Minimum	ସର୍ବନିମ୍ନ
+Minimum Depth	ସର୍ବନିମ୍ନ ଗଭୀରତା
+Minimum Diameter	ସର୍ବନିମ୍ନ ବ୍ୟାସ
+Minimum Layer…	ସର୍ବନିମ୍ନ ଲେୟାର…
+Minimum Roundness	ସର୍ବନିମ୍ନ ଗୋଲାକାରତା
+Minimum scale factor:	ସର୍ବନିମ୍ନ ସ୍କେଲ ଗୁଣାଙ୍କ:
+Minimum: 0, maximum: 100	ସର୍ବନିମ୍ନ: 0, ସର୍ବାଧିକ: 100
+Minimum…	ସର୍ବନିମ୍ନ…
+Mirror	ଦର୍ପଣ ପ୍ରତିବିମ୍ବ
+Missing Profiles:	ଅନୁପସ୍ଥିତ ପ୍ରୋଫାଇଲ:
+Miter	ମାଇଟର
+Mix Jitter	ମିକ୍ସ ଜିଟର
+Mix:	ମିକ୍ସ:
+Mixer Brush	ମିକ୍ସର ବ୍ରଶ
+Mixer Brush Tool	ମିକ୍ସର ବ୍ରଶ ଟୁଲ
+Mockup Settings	ମକଅପ ସେଟିଂସ
+Mode	ମୋଡ
+Mode:	ମୋଡ:
+Model:	ମଡେଲ:
+Modifier Keys	ମଡିଫାୟର କୀ
+Modify	ସଂଶୋଧନ କରନ୍ତୁ
+Modify Selection	ଚୟନ ସଂଶୋଧନ କରନ୍ତୁ
+Monitor Color	ମନିଟର ରଙ୍ଗ
+Monitor RGB	ମନିଟର RGB
+Monitor profile:	ମନିଟର ପ୍ରୋଫାଇଲ:
+Monochromatic	ଏକବର୍ଣ୍ଣୀ
+Monochrome	ଏକରଙ୍ଗୀ
+More Options…	ଅଧିକ ବିକଳ୍ପ…
+More Points	ଅଧିକ ପଏଣ୍ଟ
+More Properties	ଅଧିକ ଗୁଣଧର୍ମ
+More options	ଅଧିକ ବିକଳ୍ପ
+More text options	ଅଧିକ ଟେକ୍ସଟ ବିକଳ୍ପ
+Mosaic	ମୋଜାଇକ
+Mosaic Layer…	ମୋଜାଇକ ଲେୟାର…
+Mosaic Tiles	ମୋଜାଇକ ଟାଇଲ
+Mosaic…	ମୋଜାଇକ…
+Motion	ଗତି
+Motion Blur	ମୋସନ ବ୍ଲର
+Motion Blur Layer…	ମୋସନ ବ୍ଲର ଲେୟାର…
+Motion Blur…	ମୋସନ ବ୍ଲର…
+Move	ଘୁଞ୍ଚାନ୍ତୁ
+Move Tool	ମୁଭ ଟୁଲ
+Move selected Scratch Disk down	ବଛାଯାଇଥିବା ସ୍କ୍ରାଚ ଡିସ୍କକୁ ତଳକୁ ଘୁଞ୍ଚାନ୍ତୁ
+Move selected Scratch Disk up	ବଛାଯାଇଥିବା ସ୍କ୍ରାଚ ଡିସ୍କକୁ ଉପରକୁ ଘୁଞ୍ଚାନ୍ତୁ
+Move to New Window	ନୂଆ ୱିଣ୍ଡୋକୁ ଘୁଞ୍ଚାନ୍ତୁ
+Moves a selection and fills the hole it leaves.	ଚୟନକୁ ଘୁଞ୍ଚାଏ ଓ ତା' ଛାଡ଼ିଥିବା ଫାଙ୍କ ଭରେ।
+Movie Prime	ମୁଭି ପ୍ରାଇମ
+Multi-Page Document	ବହୁ-ପୃଷ୍ଠା ଡକ୍ୟୁମେଣ୍ଟ
+Multichannel	ମଲ୍ଟିଚ୍ୟାନେଲ
+Multiply	ଗୁଣନ କରନ୍ତୁ
+NTSC Colors	NTSC ରଙ୍ଗ
+Name	ନାମ
+Name Options	ନାମ ବିକଳ୍ପ
+Name Options…	ନାମ ବିକଳ୍ପ…
+Name:	ନାମ:
+Native (CJK)	ନେଟିଭ (CJK)
+Navigator	ନେଭିଗେଟର
+Nearest Neighbor	ନିକଟତମ ପଡ଼ୋଶୀ
+Negation	ନେଗେସନ
+Neon Glow	ନିଅନ ଆଭା
+Netscape Gray	Netscape ଧୂସର
+Neutralize	ନିରପେକ୍ଷ କରନ୍ତୁ
+Neutrals	ନିରପେକ୍ଷ ଅଂଶ
+Never	କେବେ ନୁହେଁ
+Never Show Guides	କେବେ ଗାଇଡ ଦେଖାନ୍ତୁ ନାହିଁ
+Never Show Overlay	କେବେ ଓଭରଲେ ଦେଖାନ୍ତୁ ନାହିଁ
+New	ନୂଆ
+New Adjustment Layer	ନୂଆ ସମାୟୋଜନ ଲେୟାର
+New Artboard	ନୂଆ ଆର୍ଟବୋର୍ଡ
+New Artboard From Layers	ଲେୟାରରୁ ନୂଆ ଆର୍ଟବୋର୍ଡ
+New Blank Video Layer	ନୂଆ ଖାଲି ଭିଡିଓ ଲେୟାର
+New Brush	ନୂଆ ବ୍ରଶ
+New Brush Preset…	ନୂଆ ବ୍ରଶ ପ୍ରିସେଟ…
+New Channel	ନୂଆ ଚ୍ୟାନେଲ
+New Channel…	ନୂଆ ଚ୍ୟାନେଲ…
+New Crop Preset	ନୂଆ କ୍ରପ ପ୍ରିସେଟ
+New Crop Preset…	ନୂଆ କ୍ରପ ପ୍ରିସେଟ…
+New Document	ନୂଆ ଡକ୍ୟୁମେଣ୍ଟ
+New Fill Layer	ନୂଆ ଭରଣ ଲେୟାର
+New Filter Layer	ନୂଆ ଫିଲ୍ଟର ଲେୟାର
+New Frame	ନୂଆ ଫ୍ରେମ
+New Group	ନୂଆ ଗୋଷ୍ଠୀ
+New Group from Layers	ଲେୟାରରୁ ନୂଆ ଗୋଷ୍ଠୀ
+New Group…	ନୂଆ ଗୋଷ୍ଠୀ…
+New Guide	ନୂଆ ଗାଇଡ
+New Guide Layout	ନୂଆ ଗାଇଡ ଲେଆଉଟ
+New Guide Layout…	ନୂଆ ଗାଇଡ ଲେଆଉଟ…
+New Guides From Shape	ଆକୃତିରୁ ନୂଆ ଗାଇଡ
+New Guide…	ନୂଆ ଗାଇଡ…
+New Layer	ନୂଆ ଲେୟାର
+New Layer Based Slice	ଲେୟାର ଆଧାରିତ ନୂଆ ସ୍ଲାଇସ
+New Layer Comp	ନୂଆ ଲେୟାର କମ୍ପ
+New Layer Comp…	ନୂଆ ଲେୟାର କମ୍ପ…
+New Selection	ନୂଆ ଚୟନ
+New Set	ନୂଆ ସେଟ
+New Set…	ନୂଆ ସେଟ…
+New Shape Layer	ନୂଆ ଆକୃତି ଲେୟାର
+New Smart Object via Copy	କପି ମାଧ୍ୟମରେ ନୂଆ ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ
+New Snapshot	ନୂଆ ସ୍ନାପସଟ
+New Snapshot…	ନୂଆ ସ୍ନାପସଟ…
+New Spot Channel	ନୂଆ ସ୍ପଟ ଚ୍ୟାନେଲ
+New Spot Channel…	ନୂଆ ସ୍ପଟ ଚ୍ୟାନେଲ…
+New Style…	ନୂଆ ଶୈଳୀ…
+New Swatch Group…	ନୂଆ ସ୍ୱାଚ ଗୋଷ୍ଠୀ…
+New Swatch…	ନୂଆ ସ୍ୱାଚ…
+New Tool Preset	ନୂଆ ଟୁଲ ପ୍ରିସେଟ
+New Tool Preset…	ନୂଆ ଟୁଲ ପ୍ରିସେଟ…
+New Video Layer from File	ଫାଇଲରୁ ନୂଆ ଭିଡିଓ ଲେୟାର
+New Video Layer from File…	ଫାଇଲରୁ ନୂଆ ଭିଡିଓ ଲେୟାର…
+New Window	ନୂଆ ୱିଣ୍ଡୋ
+New Workspace	ନୂଆ ୱର୍କସ୍ପେସ
+New Workspace…	ନୂଆ ୱର୍କସ୍ପେସ…
+New selection	ନୂଆ ଚୟନ
+New…	ନୂଆ…
+Next	ପରବର୍ତ୍ତୀ
+Next Data Set	ପରବର୍ତ୍ତୀ ଡାଟା ସେଟ
+Next Document	ପରବର୍ତ୍ତୀ ଡକ୍ୟୁମେଣ୍ଟ
+Next Note	ପରବର୍ତ୍ତୀ ନୋଟ
+No	ନା
+No Character Style	କୌଣସି ଅକ୍ଷର ଶୈଳୀ ନାହିଁ
+No Color	ରଙ୍ଗ ନାହିଁ
+No Color Management	ରଙ୍ଗ ପରିଚାଳନା ନାହିଁ
+No Cursor While Painting	ପେଣ୍ଟିଂ ବେଳେ କର୍ସର ନାହିଁ
+No Dither	ଡିଦର ନାହିଁ
+No Image	କୌଣସି ଛବି ନାହିଁ
+No Layer Mask	କୌଣସି ଲେୟାର ମାସ୍କ ନାହିଁ
+No Properties	କୌଣସି ଗୁଣଧର୍ମ ନାହିଁ
+No Spelling Suggestions	କୌଣସି ବନାନ ପରାମର୍ଶ ନାହିଁ
+No Thumbnails	ଥମ୍ବନେଲ ନାହିଁ
+No file has been selected	କୌଣସି ଫାଇଲ ବଛାଯାଇନାହିଁ
+No layers match the filter.	କୌଣସି ଲେୟାର ଫିଲ୍ଟର ସହ ମେଳ ଖାଉନାହିଁ।
+No more found, %1 replacements made.	ଆଉ ମିଳିଲା ନାହିଁ, %1ଟି ବଦଳ କରାଗଲା।
+No more found, one replacement made.	ଆଉ ମିଳିଲା ନାହିଁ, ଗୋଟିଏ ବଦଳ କରାଗଲା।
+No options for Invert	ଓଲଟା କରିବା ପାଇଁ କୌଣସି ବିକଳ୍ପ ନାହିଁ
+No pixels are selected.	କୌଣସି ପିକ୍ସେଲ ବଛାଯାଇନାହିଁ।
+Noise	ନଏଜ
+Noise:	ନଏଜ:
+None	କିଛି ନାହିଁ
+None found, no replacements made.	କିଛି ମିଳିଲା ନାହିଁ, କୌଣସି ବଦଳ କରାଗଲା ନାହିଁ।
+Normal	ସାଧାରଣ
+Normal Brush Tip	ସାଧାରଣ ବ୍ରଶ ଟିପ
+North America General Purpose 2	ଉତ୍ତର ଆମେରିକା ସାଧାରଣ ଉଦ୍ଦେଶ୍ୟ 2
+North America Newspaper	ଉତ୍ତର ଆମେରିକା ଖବରକାଗଜ
+North America Prepress 2	ଉତ୍ତର ଆମେରିକା ପ୍ରିପ୍ରେସ 2
+North America Web/Internet	ଉତ୍ତର ଆମେରିକା ୱେବ/ଇଣ୍ଟରନେଟ
+Norwegian (Bokmål)	ନରୱେଜୀୟ (ବୋକମଲ)
+Norwegian (Nynorsk)	ନରୱେଜୀୟ (ନିନର୍ସ୍କ)
+Not available yet	ଏପର୍ଯ୍ୟନ୍ତ ଉପଲବ୍ଧ ନାହିଁ
+Not enough grayscale documents for this mode.	ଏହି ମୋଡ ପାଇଁ ଯଥେଷ୍ଟ ଗ୍ରେସ୍କେଲ ଡକ୍ୟୁମେଣ୍ଟ ନାହିଁ।
+Note Paper	ନୋଟ କାଗଜ
+Note Tool	ନୋଟ ଟୁଲ
+Notes	ନୋଟ
+Notes…	ନୋଟ…
+Notifications…	ବିଜ୍ଞପ୍ତି…
+Number	ସଂଖ୍ୟା
+Number Layers	ଲେୟାରରେ କ୍ରମାଙ୍କ ଦିଅନ୍ତୁ
+Number of Levels	ସ୍ତର ସଂଖ୍ୟା
+Numerals	ସଂଖ୍ୟା ଚିହ୍ନ
+OK	ଠିକ ଅଛି
+Object Finder	ଅବଜେକ୍ଟ ଫାଇଣ୍ଡର
+Object Selection Tool	ଅବଜେକ୍ଟ ଚୟନ ଟୁଲ
+Object Subtract	ଅବଜେକ୍ଟ ବିୟୋଗ
+Ocean Ripple	ସମୁଦ୍ର ଲହରୀ
+Octagon	ଅଷ୍ଟଭୁଜ
+Odd Fields	ଅଯୁଗ୍ମ ଫିଲ୍ଡ
+Odia	ଓଡ଼ିଆ
+Off	ବନ୍ଦ
+Offset	ଅଫସେଟ
+Offset between rows:	ଧାଡ଼ି ମଧ୍ୟରେ ଅଫସେଟ:
+Offset:	ଅଫସେଟ:
+Offset…	ଅଫସେଟ…
+Oil Bristle	ତୈଳ ବ୍ରିସଲ
+Oil Paint	ତୈଳ ପେଣ୍ଟ
+Oil Paint…	ତୈଳ ପେଣ୍ଟ…
+Oldstyle	ପୁରୁଣା ଶୈଳୀ
+On Black	କଳା ଉପରେ
+On Layers	ଲେୟାର ଉପରେ
+On White	ଧଳା ଉପରେ
+Onion Skin	ଅନିୟନ ସ୍କିନ
+Only Web Colors	କେବଳ ୱେବ ରଙ୍ଗ
+Opacity	ଅପାରଦର୍ଶିତା
+Opacity Jitter	ଅସ୍ୱଚ୍ଛତା ଜିଟର
+Opacity for the out of gamut colored areas	ଗାମୁଟ ବାହାରେ ଥିବା ରଙ୍ଗ କ୍ଷେତ୍ରର ଅସ୍ୱଚ୍ଛତା
+Opacity:	ଅପାରଦର୍ଶିତା:
+Open	ଖୋଲନ୍ତୁ
+Open As…	ଏହି ଭାବେ ଖୋଲନ୍ତୁ…
+Open Copy	କପି ଖୋଲନ୍ତୁ
+Open Documents as Tabs	ଡକ୍ୟୁମେଣ୍ଟଗୁଡ଼ିକୁ ଟ୍ୟାବ ଭାବେ ଖୋଲନ୍ତୁ
+Open EXR Parts…	EXR ଅଂଶ ଖୋଲନ୍ତୁ…
+Open Other Groups	ଅନ୍ୟ ଗୋଷ୍ଠୀ ଖୋଲନ୍ତୁ
+Open Recent	ସାମ୍ପ୍ରତିକ ଖୋଲନ୍ତୁ
+Open This Group	ଏହି ଗୋଷ୍ଠୀ ଖୋଲନ୍ତୁ
+Open a document to use the timeline.	ଟାଇମଲାଇନ ବ୍ୟବହାର କରିବାକୁ ଏକ ଡକ୍ୟୁମେଣ୍ଟ ଖୋଲନ୍ତୁ।
+Open as Smart Object	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ ଭାବେ ଖୋଲନ୍ତୁ
+Open as Smart Object…	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ ଭାବେ ଖୋଲନ୍ତୁ…
+Opened Files	ଖୋଲା ଥିବା ଫାଇଲ
+Opening	ଖୋଲାଯାଉଛି
+Open…	ଖୋଲନ୍ତୁ…
+Operation	କାର୍ଯ୍ୟ
+Optical	ଅପ୍ଟିକାଲ
+Optimize Cache Levels and Tile Size for:	ଏଥିପାଇଁ କ୍ୟାସ ସ୍ତର ଓ ଟାଇଲ ଆକାର ଅନୁକୂଳ କରନ୍ତୁ:
+Optimized	ଅପ୍ଟିମାଇଜ ହୋଇଥିବା
+Options	ବିକଳ୍ପ
+Options...	ବିକଳ୍ପ…
+Orange	କମଳା
+Ordinals	କ୍ରମବାଚକ ସଂଖ୍ୟା
+Orientation	ଦିଗ
+Orientation:	ଦିଗ:
+Original	ମୂଳ
+Original Ratio	ମୂଳ ଅନୁପାତ
+Ornaments	ଅଳଙ୍କାର
+Other	ଅନ୍ୟ
+Other Cursors	ଅନ୍ୟ କର୍ସରଗୁଡ଼ିକ
+Other Cursors:	ଅନ୍ୟ କର୍ସରଗୁଡ଼ିକ:
+Other tools show a crosshair as the pointer.	ଅନ୍ୟ ଟୁଲ ପଏଣ୍ଟର ଭାବେ ଏକ କ୍ରସହେୟାର ଦେଖାଏ।
+Other tools show their tool icon as the pointer.	ଅନ୍ୟ ଟୁଲ ପଏଣ୍ଟର ଭାବେ ନିଜର ଟୁଲ ଆଇକନ ଦେଖାଏ।
+Other…	ଅନ୍ୟ…
+Out from Center	କେନ୍ଦ୍ରରୁ ବାହାରକୁ
+Out of Gamut	ଗାମୁଟ ବାହାରେ
+Outer Glow	ବାହାର ଗ୍ଲୋ
+Outer Glow…	ବାହାର ଆଭା…
+Outline Fill Tool	ରୂପରେଖା ଭରଣ ଟୁଲ
+Output	ଆଉଟପୁଟ
+Output:	ଆଉଟପୁଟ:
+Outside	ବାହାର
+Overlay	ଓଭରଲେ
+Overlay Edge	ଓଭରଲେ ଧାର
+Overlay options	ଓଭରଲେ ବିକଳ୍ପ
+Overprint	ଓଭରପ୍ରିଣ୍ଟ
+Override Action “Open” Commands	ଆକ୍ସନର "ଖୋଲନ୍ତୁ" କମାଣ୍ଡକୁ ଓଭରରାଇଡ କରନ୍ତୁ
+Override Action “Save As” Commands	ଆକ୍ସନର "ଏହିପରି ସେଭ କରନ୍ତୁ" କମାଣ୍ଡକୁ ଓଭରରାଇଡ କରନ୍ତୁ
+Override Pressure	ଚାପ ଓଭରରାଇଡ କରନ୍ତୁ
+Override Rotation	ଘୂର୍ଣ୍ଣନ ଓଭରରାଇଡ କରନ୍ତୁ
+Override Tilt X	ଢଳାଣ X ଓଭରରାଇଡ କରନ୍ତୁ
+Override Tilt Y	ଢଳାଣ Y ଓଭରରାଇଡ କରନ୍ତୁ
+Package	ପ୍ୟାକେଜ
+Package…	ପ୍ୟାକେଜ…
+Paint Bucket	ପେଣ୍ଟ ବକେଟ
+Paint Bucket Tool	ପେଣ୍ଟ ବକେଟ ଟୁଲ
+Paint Daubs	ପେଣ୍ଟ ଡ୍ୟାବ
+Paint Overlay	ପେଣ୍ଟ ଓଭରଲେ
+Painting	ଚିତ୍ରାଙ୍କନ
+Painting Cursors	ପେଣ୍ଟିଂ କର୍ସରଗୁଡ଼ିକ
+Painting Cursors:	ପେଣ୍ଟିଂ କର୍ସରଗୁଡ଼ିକ:
+Painting tools show a crosshair as the pointer.	ପେଣ୍ଟିଂ ଟୁଲ ପଏଣ୍ଟର ଭାବେ ଏକ କ୍ରସହେୟାର ଦେଖାଏ।
+Painting tools show their tool icon as the pointer.	ପେଣ୍ଟିଂ ଟୁଲ ପଏଣ୍ଟର ଭାବେ ନିଜର ଟୁଲ ଆଇକନ ଦେଖାଏ।
+Paints a new color over the colors under the brush.	ବ୍ରଶ ତଳେ ଥିବା ରଙ୍ଗ ଉପରେ ନୂଆ ରଙ୍ଗ ପେଣ୍ଟ କରେ।
+Paints an adjustment onto part of the image.	ଛବିର ଏକ ଅଂଶରେ ସମାୟୋଜନ ପେଣ୍ଟ କରେ।
+Paints with a pattern.	ପ୍ୟାଟର୍ନ ଦ୍ୱାରା ପେଣ୍ଟ କରେ।
+Paints with wet color that blends with the image.	ଛବି ସହ ମିଶୁଥିବା ଓଦା ରଙ୍ଗରେ ପେଣ୍ଟ କରେ।
+Palette Knife	ପ୍ୟାଲେଟ ଛୁରୀ
+Palette:	ପ୍ୟାଲେଟ:
+Panel Color:	ପ୍ୟାନେଲ ରଙ୍ଗ:
+Panel Menu	ପ୍ୟାନେଲ ମେନୁ
+Panel Menu Command	ପ୍ୟାନେଲ ମେନୁ କମାଣ୍ଡ
+Panel Menus	ପ୍ୟାନେଲ ମେନୁ
+Panel Options...	ପ୍ୟାନେଲ ବିକଳ୍ପ…
+Panel Options…	ପ୍ୟାନେଲ ବିକଳ୍ପ…
+Panels	ପ୍ୟାନେଲ
+Paper	କାଗଜ
+Paper Brightness	କାଗଜ ଉଜ୍ଜ୍ୱଳତା
+Paragraph	ଅନୁଚ୍ଛେଦ
+Paragraph Panel	ଅନୁଚ୍ଛେଦ ପ୍ୟାନେଲ
+Paragraph Styles	ଅନୁଚ୍ଛେଦ ଶୈଳୀ
+Paragraph Styles Panel	ଅନୁଚ୍ଛେଦ ଶୈଳୀ ପ୍ୟାନେଲ
+Paragraph Text Size	ଅନୁଚ୍ଛେଦ ଟେକ୍ସଟ ଆକାର
+Pass Through	ପାସ ଥ୍ରୁ
+Paste	ପେଷ୍ଟ କରନ୍ତୁ
+Paste Complete Stroke	ସମ୍ପୂର୍ଣ୍ଣ ଷ୍ଟ୍ରୋକ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Fill	ଭରଣ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Into	ଭିତରେ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Layer Style	ଲେୟାର ଶୈଳୀ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Lorem Ipsum	ଲୋରେମ ଇପସମ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Outside	ବାହାରେ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Shape Attributes	ଆକୃତି ଆଟ୍ରିବ୍ୟୁଟ ପେଷ୍ଟ କରନ୍ତୁ
+Paste Special	ବିଶେଷ ପେଷ୍ଟ
+Paste Without Formatting	ବିନା ଫର୍ମାଟିଂରେ ପେଷ୍ଟ କରନ୍ତୁ
+Paste in Place	ସମାନ ସ୍ଥାନରେ ପେଷ୍ଟ କରନ୍ତୁ
+Paste without Formatting	ବିନା ଫର୍ମାଟିଂରେ ପେଷ୍ଟ କରନ୍ତୁ
+Pastel	ପେଷ୍ଟେଲ
+Patch	ପ୍ୟାଚ
+Patch Tool	ପ୍ୟାଚ ଟୁଲ
+Patch destination from source	ଉତ୍ସରୁ ଗନ୍ତବ୍ୟକୁ ପ୍ୟାଚ କରନ୍ତୁ
+Patch source from destination	ଗନ୍ତବ୍ୟରୁ ଉତ୍ସକୁ ପ୍ୟାଚ କରନ୍ତୁ
+Patch:	ପ୍ୟାଚ:
+Patchwork	ତାଳିକାମ
+Path	ପଥ
+Path Alignment	ପାଥ ଆଲାଇନମେଣ୍ଟ
+Path Arrangement	ପାଥ ସଜ୍ଜା
+Path Blur	ପାଥ ବ୍ଲର
+Path Blur…	ପାଥ ବ୍ଲର…
+Path Operations	ପାଥ କାର୍ଯ୍ୟ
+Path Options	ପାଥ ବିକଳ୍ପ
+Path Options:	ପାଥ ବିକଳ୍ପ:
+Path Selection Tool	ପାଥ ଚୟନ ଟୁଲ
+Path:	ପଥ:
+Paths	ପଥ
+Paths to Illustrator…	ପାଥରୁ Illustrator…
+Pattern	ପ୍ୟାଟର୍ନ
+Pattern Angle	ପ୍ୟାଟର୍ନ କୋଣ
+Pattern Dither	ପ୍ୟାଟର୍ନ ଡିଦର
+Pattern Name	ପ୍ୟାଟର୍ନ ନାମ
+Pattern Overlay	ପ୍ୟାଟର୍ନ ଓଭରଲେ
+Pattern Overlay…	ପ୍ୟାଟର୍ନ ଓଭରଲେ…
+Pattern Preview	ପ୍ୟାଟର୍ନ ପୂର୍ବାବଲୋକନ
+Pattern Preview Tile Bounds	ପ୍ୟାଟର୍ନ ପୂର୍ବାବଲୋକନ ଟାଇଲ ସୀମା
+Pattern Scale:	ପ୍ୟାଟର୍ନ ସ୍କେଲ:
+Pattern Size	ପ୍ୟାଟର୍ନ ଆକାର
+Pattern Stamp	ପ୍ୟାଟର୍ନ ଷ୍ଟାମ୍ପ
+Pattern Stamp Tool	ପ୍ୟାଟର୍ନ ଷ୍ଟାମ୍ପ ଟୁଲ
+Pattern Type	ପ୍ୟାଟର୍ନ ପ୍ରକାର
+Pattern rotate angle:	ପ୍ୟାଟର୍ନ ଘୂର୍ଣ୍ଣନ କୋଣ:
+Pattern spacing:	ପ୍ୟାଟର୍ନ ବ୍ୟବଧାନ:
+Pattern translation along height:	ଉଚ୍ଚତା ବରାବର ପ୍ୟାଟର୍ନ ସ୍ଥାନାନ୍ତର:
+Pattern translation along width:	ଓସାର ବରାବର ପ୍ୟାଟର୍ନ ସ୍ଥାନାନ୍ତର:
+Pattern:	ପ୍ୟାଟର୍ନ:
+Patterns	ପ୍ୟାଟର୍ନଗୁଡ଼ିକ
+Pattern…	ପ୍ୟାଟର୍ନ…
+Pause For:	ବିରାମ ଅବଧି:
+Pen Pressure	ପେନ ଚାପ
+Pen Tilt	ପେନ ଢଳାଣ
+Pen Tool	କଲମ ଟୁଲ
+Pencil	ପେନସିଲ
+Pencil Tool	ପେନସିଲ ଟୁଲ
+Pencil Width	ପେନସିଲ ଓସାର
+Percent	ପ୍ରତିଶତ
+Perceptual	ପରସେପଚୁଆଲ
+Performance	କାର୍ଯ୍ୟଦକ୍ଷତା
+Performance…	କାର୍ଯ୍ୟଦକ୍ଷତା…
+Perimeter	ପରିସୀମା
+Persian	ପାରସୀ
+Perspective	ପରିପ୍ରେକ୍ଷୀ
+Perspective Crop	ପରିପ୍ରେକ୍ଷୀ କ୍ରପ
+Perspective Crop Tool	ପରିପ୍ରେକ୍ଷୀ କ୍ରପ ଟୁଲ
+Perspective Warp	ପରିପ୍ରେକ୍ଷୀ ୱାର୍ପ
+Photo Filter	ଫଟୋ ଫିଲ୍ଟର
+Photo Filter…	ଫଟୋ ଫିଲ୍ଟର…
+PhotoCraft	PhotoCraft
+Photocopy	ଫଟୋକପି
+Photography	ଫଟୋଗ୍ରାଫି
+Photomerge	ଫଟୋମର୍ଜ
+Photomerge…	ଫଟୋମର୍ଜ…
+Picas	ପାଇକା
+Pick a different document for each channel.	ପ୍ରତ୍ୟେକ ଚ୍ୟାନେଲ ପାଇଁ ଭିନ୍ନ ଡକ୍ୟୁମେଣ୍ଟ ବାଛନ୍ତୁ।
+Picture Frame…	ଚିତ୍ର ଫ୍ରେମ…
+Pin Light	ପିନ ଲାଇଟ
+Pinch	ଚିପା
+Pinch…	ଚିପା…
+Pink	ଗୋଲାପୀ
+Pins a text note to the image.	ଛବିରେ ଏକ ଟେକ୍ସଟ ନୋଟ ଲଗାଏ।
+Pixel Art	ପିକ୍ସେଲ ଆର୍ଟ
+Pixel Art Preview	ପିକ୍ସେଲ ଆର୍ଟ ପୂର୍ବାବଲୋକନ
+Pixel Aspect Ratio	ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ
+Pixel Aspect Ratio Correction	ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ ସଂଶୋଧନ
+Pixel Grid	ପିକ୍ସେଲ ଗ୍ରିଡ
+Pixel Layer	ପିକ୍ସେଲ ଲେୟାର
+Pixel Length:	ପିକ୍ସେଲ ଲମ୍ବ:
+Pixel Replacement	ପିକ୍ସେଲ ବଦଳ
+Pixelate	ପିକ୍ସେଲେଟ କରନ୍ତୁ
+Pixels	ପିକ୍ସେଲ
+Pixels/Centimeter	ପିକ୍ସେଲ/ସେଣ୍ଟିମିଟର
+Pixels/Inch	ପିକ୍ସେଲ/ଇଞ୍ଚ
+Pixels/cm	ପିକ୍ସେଲ/ସେମି
+Pixels/inch	ପିକ୍ସେଲ/ଇଞ୍ଚ
+Pixels:	ପିକ୍ସେଲ:
+Place	ସ୍ଥାପନ କରନ୍ତୁ
+Place Along Path	ପାଥ ବରାବର ସ୍ଥାପନ କରନ୍ତୁ
+Place Embedded	ଏମ୍ବେଡ କରି ସ୍ଥାପନ କରନ୍ତୁ
+Place Embedded…	ଏମ୍ବେଡ କରି ସ୍ଥାପନ କରନ୍ତୁ…
+Place Linked…	ଲିଙ୍କ କରି ସ୍ଥାପନ କରନ୍ତୁ…
+Place Scale Marker…	ସ୍କେଲ ମାର୍କର ସ୍ଥାପନ କରନ୍ତୁ…
+Place:	ସ୍ଥାପନ କରନ୍ତୁ:
+Plaster	ପ୍ଲାଷ୍ଟର
+Plastic Wrap	ପ୍ଲାଷ୍ଟିକ ୱ୍ରାପ
+Play	ଚଲାନ୍ତୁ
+Playback Options	ପ୍ଲେବ୍ୟାକ ବିକଳ୍ପ
+Playback Options…	ପ୍ଲେବ୍ୟାକ ବିକଳ୍ପ…
+Playhead	ପ୍ଲେହେଡ
+Please specify destination.	ଦୟାକରି ଗନ୍ତବ୍ୟ ଉଲ୍ଲେଖ କରନ୍ତୁ।
+Please specify the format and location for saving each layer as a file.	ଦୟାକରି ପ୍ରତ୍ୟେକ ଲେୟାରକୁ ଫାଇଲ ଭାବେ ସେଭ କରିବାର ଫର୍ମାଟ ଓ ସ୍ଥାନ ନିର୍ଦ୍ଦିଷ୍ଟ କରନ୍ତୁ।
+Please specify the format and location for saving each layer comp as a file.	ଦୟାକରି ପ୍ରତ୍ୟେକ ଲେୟାର କମ୍ପକୁ ଫାଇଲ ଭାବେ ସେଭ କରିବାର ଫର୍ମାଟ ଓ ସ୍ଥାନ ନିର୍ଦ୍ଦିଷ୍ଟ କରନ୍ତୁ।
+Plug-ins	ପ୍ଲଗ-ଇନ
+Plugins	ପ୍ଲଗଇନ
+Plugins…	ପ୍ଲଗଇନ…
+Point	ପଏଣ୍ଟ
+Point Sample	ପଏଣ୍ଟ ନମୁନା
+Pointillize	ବିନ୍ଦୁଚିତ୍ର ପ୍ରଭାବ
+Pointillize…	ବିନ୍ଦୁଚିତ୍ର ପ୍ରଭାବ…
+Points	ପଏଣ୍ଟ
+Polar Coordinates	ପୋଲାର ନିର୍ଦ୍ଦେଶାଙ୍କ
+Polar Coordinates…	ପୋଲାର ନିର୍ଦ୍ଦେଶାଙ୍କ…
+Polar to Rectangular	ପୋଲାରରୁ ଆୟତାକାର
+Polish	ପୋଲିଶ
+Polygon	ବହୁଭୁଜ
+Polygon Tool	ବହୁଭୁଜ ଟୁଲ
+Polygonal Lasso Tool	ବହୁଭୁଜ ଲାସୋ ଟୁଲ
+Pond Ripples	ପୋଖରୀ ଲହରୀ
+Portrait	ପୋର୍ଟ୍ରେଟ
+Portuguese (Brazil)	ପର୍ତ୍ତୁଗୀଜ (ବ୍ରାଜିଲ)
+Portuguese (Portugal)	ପର୍ତ୍ତୁଗୀଜ (ପର୍ତ୍ତୁଗାଲ)
+Position	ଅବସ୍ଥାନ
+Position and Size	ସ୍ଥାନ ଓ ଆକାର
+Position:	ଅବସ୍ଥାନ:
+PostScript (72 points/inch)	PostScript (72 ପଏଣ୍ଟ/ଇଞ୍ଚ)
+Postcard	ପୋଷ୍ଟକାର୍ଡ
+Poster	ପୋଷ୍ଟର
+Poster Edges	ପୋଷ୍ଟର ଧାର
+Posterization	ପୋଷ୍ଟରାଇଜେସନ
+Posterize	ପୋଷ୍ଟରାଇଜ କରନ୍ତୁ
+Posterize…	ପୋଷ୍ଟରାଇଜ…
+Precise	ସଠିକ
+Preferences	ପସନ୍ଦ
+Preserve Details	ସବିଶେଷ ସଂରକ୍ଷିତ ରଖନ୍ତୁ
+Preserve Embedded Profiles	ଏମ୍ବେଡ ପ୍ରୋଫାଇଲ ସଂରକ୍ଷିତ ରଖନ୍ତୁ
+Preserve Luminosity	ଦୀପ୍ତି ବଜାୟ ରଖନ୍ତୁ
+Preserve Transparency	ସ୍ୱଚ୍ଛତା ସଂରକ୍ଷିତ ରଖନ୍ତୁ
+Preserve:	ବଜାୟ ରଖନ୍ତୁ:
+Preset Manager	ପ୍ରିସେଟ ପରିଚାଳକ
+Preset Manager…	ପ୍ରିସେଟ ପରିଚାଳକ…
+Preset Name	ପ୍ରିସେଟ ନାମ
+Preset Type:	ପ୍ରିସେଟ ପ୍ରକାର:
+Preset:	ପ୍ରିସେଟ:
+Presets	ପ୍ରିସେଟ
+Press F or Escape to return to Standard Screen Mode.	ମାନକ ସ୍କ୍ରିନ ମୋଡକୁ ଫେରିବାକୁ F କିମ୍ବା Esc ଦବାନ୍ତୁ।
+Press Tab to show or hide the panels. Move the pointer to a screen edge to reveal a hidden panel.	ପ୍ୟାନେଲ ଦେଖାଇବା କିମ୍ବା ଲୁଚାଇବାକୁ Tab ଦବାନ୍ତୁ। ଲୁଚାଯାଇଥିବା ପ୍ୟାନେଲ ଦେଖାଇବାକୁ ପଏଣ୍ଟରକୁ ସ୍କ୍ରିନର ଧାରକୁ ନିଅନ୍ତୁ।
+Pressure	ଚାପ
+Pressure Curve	ଚାପ କର୍ଭ
+Pressure:	ଚାପ:
+Preview	ପୂର୍ବାବଲୋକନ
+Preview off	ପୂର୍ବାବଲୋକନ ବନ୍ଦ
+Preview on	ପୂର୍ବାବଲୋକନ ଚାଲୁ
+Preview on Canvas When Reordering Layers	ଲେୟାର କ୍ରମ ବଦଳାଇବା ସମୟରେ କ୍ୟାନଭାସରେ ପୂର୍ବାବଲୋକନ କରନ୍ତୁ
+Previous Data Set	ପୂର୍ବବର୍ତ୍ତୀ ଡାଟା ସେଟ
+Previous Document	ପୂର୍ବବର୍ତ୍ତୀ ଡକ୍ୟୁମେଣ୍ଟ
+Previous Note	ପୂର୍ବବର୍ତ୍ତୀ ନୋଟ
+Print	ମୁଦ୍ରଣ କରନ୍ତୁ
+Print One Copy	ଗୋଟିଏ କପି ମୁଦ୍ରଣ କରନ୍ତୁ
+Print Resolution:	ମୁଦ୍ରଣ ରିଜୋଲ୍ୟୁସନ:
+Print Size	ମୁଦ୍ରଣ ଆକାର
+Print Size Presets	ମୁଦ୍ରଣ ଆକାର ପ୍ରିସେଟ
+Printer Manages Colors	ପ୍ରିଣ୍ଟର ରଙ୍ଗ ପରିଚାଳନା କରେ
+Printer Profile:	ପ୍ରିଣ୍ଟର ପ୍ରୋଫାଇଲ:
+Printer:	ପ୍ରିଣ୍ଟର:
+Printing Marks	ମୁଦ୍ରଣ ଚିହ୍ନ
+Print…	ମୁଦ୍ରଣ କରନ୍ତୁ…
+Profile Mismatches:	ମେଳ ନ ଖାଉଥିବା ପ୍ରୋଫାଇଲ:
+Profile:	ପ୍ରୋଫାଇଲ:
+Progressive	ପ୍ରୋଗ୍ରେସିଭ
+Promote	ଉନ୍ନୀତ କରନ୍ତୁ
+Proof Colors	ପ୍ରୁଫ ରଙ୍ଗ
+Proof Setup	ପ୍ରୁଫ ସେଟଅପ
+Properties	ଗୁଣଧର୍ମ
+Proportional	ସମାନୁପାତିକ
+Proportional Lining	ସମାନୁପାତିକ ଲାଇନିଂ
+Proportional Metrics	ସମାନୁପାତିକ ମେଟ୍ରିକ୍ସ
+Proportional Oldstyle	ସମାନୁପାତିକ ପୁରୁଣା ଶୈଳୀ
+Protect Detail	ସବିଶେଷ ସୁରକ୍ଷିତ କରନ୍ତୁ
+Protect Foreground Color	ଅଗ୍ରଭୂମି ରଙ୍ଗ ସୁରକ୍ଷିତ କରନ୍ତୁ
+Protect Skin Tones	ତ୍ୱଚା ଟୋନ ସୁରକ୍ଷିତ କରନ୍ତୁ
+Protect Texture	ଟେକ୍ସଚର ସୁରକ୍ଷିତ କରନ୍ତୁ
+Protect Tones	ଟୋନ ସୁରକ୍ଷିତ କରନ୍ତୁ
+Protect:	ସୁରକ୍ଷିତ କରନ୍ତୁ:
+Proximity Match	ନିକଟତା ମେଳ
+Public Domain	ପବ୍ଲିକ ଡୋମେନ
+Punctuation	ବିରାମ ଚିହ୍ନ
+Punjabi	ପଞ୍ଜାବୀ
+Pupil Size:	ପୁତୁଳି ଆକାର:
+Puppet Warp	ପପେଟ ୱାର୍ପ
+Purge	ଖାଲି କରନ୍ତୁ
+Purity	ଶୁଦ୍ଧତା
+Purple	ବାଇଗଣୀ
+Pyramids	ପିରାମିଡ
+Quality	ଗୁଣବତ୍ତା
+Quality:	ଗୁଣବତ୍ତା:
+Quick Actions	ତ୍ୱରିତ କାର୍ଯ୍ୟ
+Quick Export Format:	ଶୀଘ୍ର ରପ୍ତାନି ଫର୍ମାଟ:
+Quick Export Location:	ଶୀଘ୍ର ରପ୍ତାନି ସ୍ଥାନ:
+Quick Export as PNG	PNG ଭାବେ ଶୀଘ୍ର ରପ୍ତାନି କରନ୍ତୁ
+Quick Mask Options	କ୍ୱିକ ମାସ୍କ ବିକଳ୍ପ
+Quick Mask Options…	କ୍ୱିକ ମାସ୍କ ବିକଳ୍ପ…
+Quick Mask requires channels, and Bitmap documents have none.	କ୍ୱିକ ମାସ୍କ ପାଇଁ ଚ୍ୟାନେଲ ଆବଶ୍ୟକ, ଏବଂ ବିଟମ୍ୟାପ ଡକ୍ୟୁମେଣ୍ଟରେ କୌଣସି ଚ୍ୟାନେଲ ନାହିଁ।
+Quick Selection	ଶୀଘ୍ର ଚୟନ
+Quick Selection Tool	ଶୀଘ୍ର ଚୟନ ଟୁଲ
+Quick mask	କ୍ୱିକ ମାସ୍କ
+RAW Defaults	RAW ଡିଫଲ୍ଟ
+RAW Defaults…	RAW ଡିଫଲ୍ଟ…
+RAW Develop Filter…	RAW ଡେଭଲପ ଫିଲ୍ଟର…
+RGB	RGB
+RGB Color	RGB ରଙ୍ଗ
+RGB:	RGB:
+Radial	ରେଡିଆଲ
+Radial Blur	ରେଡିଆଲ ଝାପସା
+Radial Blur…	ରେଡିଆଲ ଝାପସା…
+Radial Gradient	ରେଡିଆଲ ଗ୍ରାଡିଏଣ୍ଟ
+Radial Symmetry	ରେଡିଆଲ ସମମିତି
+Radius	ବ୍ୟାସାର୍ଦ୍ଧ
+Radius:	ବ୍ୟାସାର୍ଦ୍ଧ:
+Rake	ରେକ
+Random	ଯାଦୃଚ୍ଛିକ
+Random Fill	ଯାଦୃଚ୍ଛିକ ଭରଣ
+Range	ପରିସର
+Range:	ପରିସର:
+Rasterize	ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Fill Content	ଭରଣ ବିଷୟବସ୍ତୁ ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Layer	ଲେୟାର ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Layer Style	ଲେୟାର ଶୈଳୀ ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Layers	ଲେୟାରଗୁଡ଼ିକ ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Shape	ଆକୃତି ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Smart Object	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Type	ଟେକ୍ସଟ ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Type Layer	ଟେକ୍ସଟ ଲେୟାର ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Rasterize Vector Mask	ଭେକ୍ଟର ମାସ୍କ ରାଷ୍ଟରାଇଜ କରନ୍ତୁ
+Ratio	ଅନୁପାତ
+Raw Data	RAW ଡାଟା
+Recent files	ସାମ୍ପ୍ରତିକ ଫାଇଲ
+Reconstruct	ପୁନର୍ନିର୍ମାଣ କରନ୍ତୁ
+Record Measurements	ମାପ ରେକର୍ଡ କରନ୍ତୁ
+Recovery	ପୁନରୁଦ୍ଧାର
+Rectangle	ଆୟତକ୍ଷେତ୍ର
+Rectangle Tool	ଆୟତକ୍ଷେତ୍ର ଟୁଲ
+Rectangular	ଆୟତାକାର
+Rectangular Marquee Tool	ଆୟତାକାର ମାର୍କି ଟୁଲ
+Rectangular to Polar	ଆୟତାକାରରୁ ପୋଲାର
+Red	ଲାଲ
+Red Eye Tool	ଲାଲ ଆଖି ଟୁଲ
+Red Filter	ଲାଲ ଫିଲ୍ଟର
+Red:	ଲାଲ:
+Redo	ପୁନଃ କରନ୍ତୁ
+Reds	ଲାଲ ଅଂଶ
+Reds:	ଲାଲ ଅଂଶ:
+Reduce Noise	ନଏଜ କମାନ୍ତୁ
+Reduce Noise:	ନଏଜ କମାନ୍ତୁ:
+Reduce Noise…	ନଏଜ କମାନ୍ତୁ…
+Refine Edge	ଧାର ପରିମାର୍ଜନ କରନ୍ତୁ
+Refine Edge Brush Tool	ଧାର ପରିମାର୍ଜନ ବ୍ରଶ ଟୁଲ
+Refine:	ଆହୁରି ସୁଧାରନ୍ତୁ:
+Reflect	ପ୍ରତିଫଳନ
+Reflected	ପ୍ରତିଫଳିତ
+Reflected Gradient	ପ୍ରତିଫଳିତ ଗ୍ରାଡିଏଣ୍ଟ
+Registration Marks	ରେଜିଷ୍ଟ୍ରେସନ ଚିହ୍ନ
+Regular	ରେଗୁଲାର
+Relative	ଆପେକ୍ଷିକ
+Relative Colorimetric	ଆପେକ୍ଷିକ ବର୍ଣ୍ଣମିତିକ
+Release Clipping Mask	କ୍ଲିପିଂ ମାସ୍କ ମୁକ୍ତ କରନ୍ତୁ
+Relief	ରିଲିଫ
+Relink to File	ଫାଇଲ ସହ ପୁଣି ଲିଙ୍କ କରନ୍ତୁ
+Relink to File…	ଫାଇଲ ସହ ପୁଣି ଲିଙ୍କ କରନ୍ତୁ…
+Reload Frame	ଫ୍ରେମ ପୁଣି ଲୋଡ କରନ୍ତୁ
+Remember to disable the printer's color management in the print settings dialog box.	ମୁଦ୍ରଣ ସେଟିଂସ ଡାଏଲଗରେ ପ୍ରିଣ୍ଟରର ରଙ୍ଗ ପରିଚାଳନା ଅକ୍ଷମ କରିବାକୁ ମନେ ରଖନ୍ତୁ।
+Remember to enable the printer's color management in the print settings dialog box.	ମୁଦ୍ରଣ ସେଟିଂସ ଡାଏଲଗରେ ପ୍ରିଣ୍ଟରର ରଙ୍ଗ ପରିଚାଳନା ସକ୍ଷମ କରିବାକୁ ମନେ ରଖନ୍ତୁ।
+Remove All	ସବୁ ହଟାନ୍ତୁ
+Remove All Pins	ସମସ୍ତ ପିନ ହଟାନ୍ତୁ
+Remove Background	ପୃଷ୍ଠଭୂମି ହଟାନ୍ତୁ
+Remove Black Matte	କଳା ମ୍ୟାଟ ହଟାନ୍ତୁ
+Remove Ghosts	ଘୋଷ୍ଟ ହଟାନ୍ତୁ
+Remove JPEG Artifact	JPEG ବିକୃତି ହଟାନ୍ତୁ
+Remove Tool	ହଟାଇବା ଟୁଲ
+Remove Tool Presets After Conversion	ବଦଳାଇବା ପରେ ଟୁଲ ପ୍ରିସେଟ ହଟାନ୍ତୁ
+Remove Warp Split	ୱାର୍ପ ବିଭାଜନ ହଟାନ୍ତୁ
+Remove White Matte	ଧଳା ମ୍ୟାଟ ହଟାନ୍ତୁ
+Remove all pins	ସମସ୍ତ ପିନ ହଟାନ୍ତୁ
+Remove area after a single stroke	ଗୋଟିଏ ଷ୍ଟ୍ରୋକ ପରେ କ୍ଷେତ୍ର ହଟାନ୍ତୁ
+Remove existing scale markers?	ବର୍ତ୍ତମାନର ସ୍କେଲ ମାର୍କର ହଟାଇବେ?
+Remove:	ହଟାନ୍ତୁ:
+Rename	ନାମ ବଦଳାନ୍ତୁ
+Rename Gradient…	ଗ୍ରାଡିଏଣ୍ଟର ନାମ ବଦଳାନ୍ତୁ…
+Rename Group…	ଗୋଷ୍ଠୀର ନାମ ବଦଳାନ୍ତୁ…
+Rename Layer	ଲେୟାରର ନାମ ବଦଳାନ୍ତୁ
+Rename Layers	ଲେୟାରଗୁଡ଼ିକର ନାମ ବଦଳାନ୍ତୁ
+Rename Layer…	ଲେୟାରର ନାମ ବଦଳାନ୍ତୁ…
+Rename Pattern…	ପ୍ୟାଟର୍ନର ନାମ ବଦଳାନ୍ତୁ…
+Rename...	ନାମ ବଦଳାନ୍ତୁ…
+Rename…	ନାମ ବଦଳାନ୍ତୁ…
+Render	ରେଣ୍ଡର କରନ୍ତୁ
+Render Video…	ଭିଡିଓ ରେଣ୍ଡର କରନ୍ତୁ…
+Render the pattern as paint dabs for an impressionist effect	ଇମ୍ପ୍ରେସନିଷ୍ଟ ପ୍ରଭାବ ପାଇଁ ପ୍ୟାଟର୍ନକୁ ରଙ୍ଗ ଛାପ ଭାବେ ରେଣ୍ଡର କରନ୍ତୁ
+Rendering	ରେଣ୍ଡରିଂ
+Rendering Intent:	ରେଣ୍ଡରିଂ ଉଦ୍ଦେଶ୍ୟ:
+Replace	ପ୍ରତିସ୍ଥାପନ କରନ୍ତୁ
+Replace All Missing Fonts	ସମସ୍ତ ଅନୁପସ୍ଥିତ ଫଣ୍ଟ ବଦଳାନ୍ତୁ
+Replace Color	ରଙ୍ଗ ବଦଳାନ୍ତୁ
+Replace Color…	ରଙ୍ଗ ବଦଳାନ୍ତୁ…
+Replace Contents	ବିଷୟବସ୍ତୁ ବଦଳାନ୍ତୁ
+Replace Contents…	ବିଷୟବସ୍ତୁ ବଦଳାନ୍ତୁ…
+Replace Existing Data Sets	ବର୍ତ୍ତମାନର ଡାଟା ସେଟ ବଦଳାନ୍ତୁ
+Replace Footage	ଫୁଟେଜ ବଦଳାନ୍ତୁ
+Replace Footage…	ଫୁଟେଜ ବଦଳାନ୍ତୁ…
+Replace Image…	ଛବି ବଦଳାନ୍ତୁ…
+Replace Tool Presets…	ଟୁଲ ପ୍ରିସେଟ ବଦଳାନ୍ତୁ…
+Replace current pixel aspect ratios with the default values?	ବର୍ତ୍ତମାନର ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତକୁ ଡିଫଲ୍ଟ ମୂଲ୍ୟରେ ବଦଳାଇବେ?
+Replace the current tool presets with the default tool presets?	ବର୍ତ୍ତମାନର ଟୁଲ ପ୍ରିସେଟକୁ ଡିଫଲ୍ଟ ଟୁଲ ପ୍ରିସେଟରେ ବଦଳାଇବେ?
+Replaces a selected area with pixels from another area.	ବଛାଯାଇଥିବା କ୍ଷେତ୍ରକୁ ଅନ୍ୟ ଏକ କ୍ଷେତ୍ରର ପିକ୍ସେଲରେ ବଦଳାଏ।
+Reposition	ସ୍ଥାନ ବଦଳାନ୍ତୁ
+Resample:	ପୁନଃ ନମୁନାକରଣ କରନ୍ତୁ:
+Reselect	ପୁଣି ବାଛନ୍ତୁ
+Reset	ରିସେଟ କରନ୍ତୁ
+Reset All Locked Settings	ସମସ୍ତ ଲକ ହୋଇଥିବା ସେଟିଂସ ରିସେଟ କରନ୍ତୁ
+Reset All Tools	ସମସ୍ତ ଟୁଲ ରିସେଟ କରନ୍ତୁ
+Reset All Warning Dialogs	ସମସ୍ତ ଚେତାବନୀ ଡାଏଲଗ ରିସେଟ କରନ୍ତୁ
+Reset Depth	ଗଭୀରତା ରିସେଟ କରନ୍ତୁ
+Reset Layer Mask	ଲେୟାର ମାସ୍କ ରିସେଟ କରନ୍ତୁ
+Reset Pixel Aspect Ratios…	ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ ରିସେଟ କରନ୍ତୁ…
+Reset Preferences on Quit	ପ୍ରସ୍ଥାନ ସମୟରେ ପସନ୍ଦ ରିସେଟ କରନ୍ତୁ
+Reset Swatches	ସ୍ୱାଚ ରିସେଟ କରନ୍ତୁ
+Reset Tool	ଟୁଲ ରିସେଟ କରନ୍ତୁ
+Reset Tool Presets…	ଟୁଲ ପ୍ରିସେଟ ରିସେଟ କରନ୍ତୁ…
+Reset Transform	ରୂପାନ୍ତର ରିସେଟ କରନ୍ତୁ
+Reset View	ଦୃଶ୍ୟ ରିସେଟ କରନ୍ତୁ
+Reset Workspace	କାର୍ଯ୍ୟକ୍ଷେତ୍ର ରିସେଟ କରନ୍ତୁ
+Reset all strokes	ସମସ୍ତ ଷ୍ଟ୍ରୋକ ରିସେଟ କରନ୍ତୁ
+Reset to Default	ଡିଫଲ୍ଟକୁ ରିସେଟ କରନ୍ତୁ
+Resize Image During Place	ସ୍ଥାପନ ସମୟରେ ଛବିର ଆକାର ବଦଳାନ୍ତୁ
+Resize to Fit	ମିଳାଇବାକୁ ଆକାର ବଦଳାନ୍ତୁ
+Resolution	ରେଜୋଲ୍ୟୁସନ
+Resolution unit	ରିଜୋଲ୍ୟୁସନ ଏକକ
+Resolution:	ରେଜୋଲ୍ୟୁସନ:
+Resolution: %1 pixels/inch	ରିଜୋଲ୍ୟୁସନ: %1 ପିକ୍ସେଲ/ଇଞ୍ଚ
+Response curve	ପ୍ରତିକ୍ରିୟା କର୍ଭ
+Restore	ପୁନଃସ୍ଥାପନ କରନ୍ତୁ
+Restore All Frames	ସମସ୍ତ ଫ୍ରେମ ଫେରାନ୍ତୁ
+Restore Defaults	ଡିଫଲ୍ଟ ଫେରାନ୍ତୁ
+Restore Frame	ଫ୍ରେମ ଫେରାନ୍ତୁ
+Restore default settings?	ଡିଫଲ୍ଟ ସେଟିଂସ ଫେରାଇବେ?
+Result	ଫଳାଫଳ
+Result:	ଫଳାଫଳ:
+Results for similar fonts:	ସମାନ ଫଣ୍ଟ ପାଇଁ ଫଳାଫଳ:
+Reticulation	ରେଟିକୁଲେସନ
+Reveal All	ସବୁ ପ୍ରକାଶ କରନ୍ତୁ
+Reveal Selection	ଚୟନ ପ୍ରକାଶ କରନ୍ତୁ
+Reveal in Finder	Finder ରେ ଦେଖାନ୍ତୁ
+Reverse	ଓଲଟା କରନ୍ତୁ
+Reverse Page Order	ପୃଷ୍ଠା କ୍ରମ ଓଲଟାନ୍ତୁ
+Revert	ପୂର୍ବ ଅବସ୍ଥାକୁ ଫେରାନ୍ତୁ
+Rich Tooltips	ସମୃଦ୍ଧ ଟୁଲଟିପ
+Ridges:	ଉଚ୍ଚ ଧାର:
+Right	ଡାହାଣ
+Right Diagonal	ଡାହାଣ କର୍ଣ୍ଣ
+Right Edges	ଡାହାଣ ଧାର
+Right align text	ଟେକ୍ସଟ ଡାହାଣକୁ ଆଲାଇନ କରନ୍ତୁ
+Rigid	ଦୃଢ଼
+Ring	ବଳୟ
+Ring - Double	ବଳୟ - ଦୁଇଗୁଣ
+Ring spacing:	ବଳୟ ବ୍ୟବଧାନ:
+Ripple	ଲହରୀ
+Ripple Magnitude	ଲହରୀର ପରିମାଣ
+Ripple Size	ଲହରୀର ଆକାର
+Ripple…	ଲହରୀ…
+Rise	ଉତ୍ଥାନ
+Roman	ରୋମାନ
+Roman Italics	ରୋମାନ ଇଟାଲିକ
+Romanian	ରୋମାନୀୟ
+Rotate	ଘୁରାନ୍ତୁ
+Rotate 180°	180° ଘୂରାନ୍ତୁ
+Rotate 90° Clockwise	ଘଣ୍ଟାକଣ୍ଟା ଦିଗରେ 90° ଘୂରାନ୍ତୁ
+Rotate 90° Counter Clockwise	ଘଣ୍ଟାକଣ୍ଟାର ବିପରୀତ ଦିଗରେ 90° ଘୂରାନ୍ତୁ
+Rotate Canvas	କ୍ୟାନଭାସ ଘୂରାନ୍ତୁ
+Rotate View Tool	ଦୃଶ୍ୟ ଘୂରାଇବା ଟୁଲ
+Rotate for Best Fit	ସର୍ବୋତ୍ତମ ମେଳ ପାଇଁ ଘୂରାନ୍ତୁ
+Rotate pattern	ପ୍ୟାଟର୍ନ ଘୂରାନ୍ତୁ
+Rotation	ଘୂର୍ଣ୍ଣନ
+Rotation Adaptation:	ଘୂର୍ଣ୍ଣନ ଅନୁକୂଳନ:
+Rotation:	ଘୂର୍ଣ୍ଣନ:
+Rough Pastels	ଖଦଡ଼ା ପେଷ୍ଟେଲ
+Roughness:	ଖଦଡ଼ାପଣ:
+Round	ଗୋଲ
+Round Corners…	କୋଣ ଗୋଲ କରନ୍ତୁ…
+Rounded Steps	ଗୋଲ ଧାପ
+Roundness	ଗୋଲାକାରତା
+Roundness Jitter	ଗୋଲାକାରତା ଜିଟର
+Roundness:	ଗୋଲେଇ:
+Row Order	ଧାଡ଼ି କ୍ରମ
+Rows	ଧାଡ଼ି
+Rows:	ଧାଡ଼ି:
+Ruler Tool	ରୁଲର ଟୁଲ
+Rulers	ରୁଲର
+Rulers:	ରୁଲର:
+Run	ଚଳାନ୍ତୁ
+Run Action:	ଆକ୍ସନ ଚଳାନ୍ତୁ:
+Russian	ରୁଷୀୟ
+Sample	ନମୁନା
+Sample All Layers	ସମସ୍ତ ଲେୟାରରୁ ନମୁନା ନିଅନ୍ତୁ
+Sample Size:	ନମୁନା ଆକାର:
+Sample the background color	ପୃଷ୍ଠଭୂମି ରଙ୍ଗର ନମୁନା ନିଅନ୍ତୁ
+Sample the foreground color	ଅଗ୍ରଭୂମି ରଙ୍ଗର ନମୁନା ନିଅନ୍ତୁ
+Sample:	ନମୁନା:
+Sampled	ନମୁନା ନିଆଯାଇଛି
+Sampled Brush	ନମୁନାରୁ ତିଆରି ବ୍ରଶ
+Sampled Colors	ନମୁନା ରଙ୍ଗ
+Sampling Brush Tool	ନମୁନା ସଂଗ୍ରହ ବ୍ରଶ ଟୁଲ
+Sampling: Background Swatch	ନମୁନା ସଂଗ୍ରହ: ପୃଷ୍ଠଭୂମି ସ୍ୱାଚ
+Sampling: Continuous	ନମୁନା ସଂଗ୍ରହ: ନିରନ୍ତର
+Sampling: Once	ନମୁନା ସଂଗ୍ରହ: ଥରେ
+Sandstone	ବାଲିପଥର
+Satin	ସାଟିନ
+Satin…	ସାଟିନ…
+Saturate	ସାଚୁରେସନ ବଢ଼ାନ୍ତୁ
+Saturation	ସାଚୁରେସନ
+Saturation Jitter	ସାଚୁରେସନ ଜିଟର
+Saturation:	ସାଚୁରେସନ:
+Save	ସେଭ କରନ୍ତୁ
+Save Actions…	ଆକ୍ସନ ସେଭ କରନ୍ତୁ…
+Save All	ସବୁ ସେଭ କରନ୍ତୁ
+Save As	ଏହିପରି ସେଭ କରନ୍ତୁ
+Save As…	ଏହିପରି ସେଭ କରନ୍ତୁ…
+Save Default Type Styles	ଡିଫଲ୍ଟ ଟେକ୍ସଟ ଶୈଳୀ ସେଭ କରନ୍ତୁ
+Save Droplet In	ଡ୍ରପଲେଟ ସେଭ କରିବା ସ୍ଥାନ
+Save Path	ପାଥ ସେଭ କରନ୍ତୁ
+Save Pixel Aspect Ratio	ପିକ୍ସେଲ ଆସ୍ପେକ୍ଟ ଅନୁପାତ ସେଭ କରନ୍ତୁ
+Save Preset...	ପ୍ରିସେଟ ସେଭ କରନ୍ତୁ…
+Save Preset…	ପ୍ରିସେଟ ସେଭ କରନ୍ତୁ…
+Save Selection	ବଛାଯାଇଥିବା ଅଂଶ ସେଭ କରନ୍ତୁ
+Save Selection…	ବଛାଯାଇଥିବା ଅଂଶ ସେଭ କରନ୍ତୁ…
+Save Tool Presets…	ଟୁଲ ପ୍ରିସେଟ ସେଭ କରନ୍ତୁ…
+Save Transparency	ସ୍ୱଚ୍ଛତା ସେଭ କରନ୍ତୁ
+Save a Copy	ଏକ କପି ସେଭ କରନ୍ତୁ
+Save a Copy…	ଏକ କପି ସେଭ କରନ୍ତୁ…
+Save all changes to the current set of menus	ବର୍ତ୍ତମାନର ମେନୁ ସେଟର ସମସ୍ତ ପରିବର୍ତ୍ତନ ସେଭ କରନ୍ତୁ
+Save and Close	ସେଭ କରି ବନ୍ଦ କରନ୍ତୁ
+Save as JPEG	JPEG ଭାବେ ସେଭ କରନ୍ତୁ
+Save as PDF	PDF ଭାବେ ସେଭ କରନ୍ତୁ
+Save as PSD	PSD ଭାବେ ସେଭ କରନ୍ତୁ
+Save as TIFF	TIFF ଭାବେ ସେଭ କରନ୍ତୁ
+Save for Web (Legacy)…	ୱେବ ପାଇଁ ସେଭ କରନ୍ତୁ (ପୁରୁଣା)…
+Save the current tool presets before they are replaced?	ବଦଳାଇବା ପୂର୍ବରୁ ବର୍ତ୍ତମାନର ଟୁଲ ପ୍ରିସେଟ ସେଭ କରିବେ?
+Save...	ସେଭ କରନ୍ତୁ…
+Saved %1	%1 ସେଭ ହେଲା
+Save…	ସେଭ କରନ୍ତୁ…
+Saving	ସେଭ ହେଉଛି
+Sawtooth 1	କରତ ଦାନ୍ତ 1
+Scale	ସ୍କେଲ
+Scale Effects	ପ୍ରଭାବ ସ୍କେଲ କରନ୍ତୁ
+Scale Effects…	ପ୍ରଭାବ ସ୍କେଲ କରନ୍ତୁ…
+Scale Factor	ସ୍କେଲ ଗୁଣାଙ୍କ
+Scale Layer Effects	ଲେୟାର ପ୍ରଭାବ ସ୍କେଲ କରନ୍ତୁ
+Scale Units	ସ୍କେଲ ଏକକ
+Scale progression:	ସ୍କେଲ କ୍ରମବୃଦ୍ଧି:
+Scale to Fit Media	କାଗଜରେ ମିଳାଇବାକୁ ସ୍କେଲ କରନ୍ତୁ
+Scale:	ସ୍କେଲ:
+Scaling	ସ୍କେଲିଂ
+Scatter	ବିକ୍ଷେପ
+Scattering	ବିକ୍ଷେପଣ
+Scope:	ପରିସର:
+Scratch Disks	ସ୍କ୍ରାଚ ଡିସ୍କ
+Scratch Disks…	ସ୍କ୍ରାଚ ଡିସ୍କ…
+Scratch Size Limit (MB, 0 = No Limit):	ସ୍କ୍ରାଚ ଆକାର ସୀମା (MB, 0 = ସୀମା ନାହିଁ):
+Screen	ସ୍କ୍ରିନ
+Screen Mode	ସ୍କ୍ରିନ ମୋଡ
+Screen Resolution:	ସ୍କ୍ରିନ ରିଜୋଲ୍ୟୁସନ:
+Script	ସ୍କ୍ରିପ୍ଟ
+Script Alert	ସ୍କ୍ରିପ୍ଟ ଚେତାବନୀ
+Script Events Manager	ସ୍କ୍ରିପ୍ଟ ଇଭେଣ୍ଟ ପରିଚାଳକ
+Script Events Manager…	ସ୍କ୍ରିପ୍ଟ ଇଭେଣ୍ଟ ପରିଚାଳକ…
+Script:	ସ୍କ୍ରିପ୍ଟ:
+Scripts	ସ୍କ୍ରିପ୍ଟ
+Scrolls the view by dragging.	ଟାଣିବା ଦ୍ୱାରା ଦୃଶ୍ୟ ସ୍କ୍ରୋଲ କରେ।
+Seafoam	ସମୁଦ୍ର ଫେଣ ସବୁଜ
+Search	ଖୋଜନ୍ତୁ
+Search All Layers	ସମସ୍ତ ଲେୟାରରେ ଖୋଜନ୍ତୁ
+Search in Application Menus	ଆପ୍ଲିକେସନ ମେନୁରେ ଖୋଜନ୍ତୁ
+Search in Panel Menus	ପ୍ୟାନେଲ ମେନୁରେ ଖୋଜନ୍ତୁ
+Search in Taskspaces	ଟାସ୍କସ୍ପେସରେ ଖୋଜନ୍ତୁ
+Search in Tools	ଟୁଲରେ ଖୋଜନ୍ତୁ
+Searching fonts...	ଫଣ୍ଟ ଖୋଜାଯାଉଛି...
+Search…	ଖୋଜନ୍ତୁ…
+Second transparency background color	ଦ୍ୱିତୀୟ ସ୍ୱଚ୍ଛତା ପୃଷ୍ଠଭୂମି ରଙ୍ଗ
+Select	ବାଛନ୍ତୁ
+Select All	ସବୁ ବାଛନ୍ତୁ
+Select All Pins	ସମସ୍ତ ପିନ ବାଛନ୍ତୁ
+Select Bottom Layer	ସବାତଳ ଲେୟାର ବାଛନ୍ତୁ
+Select Custom Color…	କଷ୍ଟମ ରଙ୍ଗ ବାଛନ୍ତୁ…
+Select Data Points	ଡାଟା ପଏଣ୍ଟ ବାଛନ୍ତୁ
+Select File…	ଫାଇଲ ବାଛନ୍ତୁ…
+Select Folder	ଫୋଲ୍ଡର ବାଛନ୍ତୁ
+Select Folder…	ଫୋଲ୍ଡର ବାଛନ୍ତୁ…
+Select Layer	ଲେୟାର ବାଛନ୍ତୁ
+Select Layer Above	ଉପର ଲେୟାର ବାଛନ୍ତୁ
+Select Layer Below	ତଳ ଲେୟାର ବାଛନ୍ତୁ
+Select Linked Layers	ଲିଙ୍କ ହୋଇଥିବା ଲେୟାର ବାଛନ୍ତୁ
+Select Pixels	ପିକ୍ସେଲ ବାଛନ୍ତୁ
+Select Subject	ମୁଖ୍ୟ ବିଷୟ ବାଛନ୍ତୁ
+Select Top Layer	ସବାଉପର ଲେୟାର ବାଛନ୍ତୁ
+Select and Mask	ଚୟନ ଓ ମାସ୍କ
+Select and Mask...	ଚୟନ ଓ ମାସ୍କ…
+Select and Mask…	ଚୟନ ଓ ମାସ୍କ…
+Select the Mixer Brush to change its settings.	ମିକ୍ସର ବ୍ରଶର ସେଟିଂସ ବଦଳାଇବାକୁ ଏହାକୁ ବାଛନ୍ତୁ।
+Select the font style	ଫଣ୍ଟ ଶୈଳୀ ବାଛନ୍ତୁ
+Select:	ବାଛନ୍ତୁ:
+Selected	ବଛାଯାଇଥିବା
+Selected Adjustments	ବଛାଯାଇଥିବା ସମାୟୋଜନ
+Selected Areas	ବଛାଯାଇଥିବା କ୍ଷେତ୍ର
+Selected Artboards	ବଛାଯାଇଥିବା ଆର୍ଟବୋର୍ଡ
+Selected Layer	ବଛାଯାଇଥିବା ଲେୟାର
+Selected Layer Comps Only	କେବଳ ବଛାଯାଇଥିବା ଲେୟାର କମ୍ପ
+Selection	ବଛାଯାଇଥିବା ଅଂଶ
+Selection Brush Tool	ଚୟନ ବ୍ରଶ ଟୁଲ
+Selection Edges	ଚୟନ ଧାର
+Selection:	ବଛାଯାଇଥିବା ଅଂଶ:
+Selections	ଚୟନ
+Selection…	ଚୟନ…
+Selective	ଚୟନାତ୍ମକ
+Selective Color	ଚୟନାତ୍ମକ ରଙ୍ଗ
+Selective Color…	ଚୟନାତ୍ମକ ରଙ୍ଗ…
+Send Backward	ପଛକୁ ପଠାନ୍ତୁ
+Send to Back	ସବା ପଛକୁ ପଠାନ୍ତୁ
+Separations	ରଙ୍ଗ ପୃଥକୀକରଣ
+Sepia	ସେପିଆ
+Serbian	ସର୍ବୀୟ
+Sessions Only	କେବଳ ସେସନ
+Set	ସେଟ 
+Set 1	ସେଟ 1
+Set 10	ସେଟ 10
+Set 11	ସେଟ 11
+Set 12	ସେଟ 12
+Set 13	ସେଟ 13
+Set 14	ସେଟ 14
+Set 15	ସେଟ 15
+Set 16	ସେଟ 16
+Set 17	ସେଟ 17
+Set 18	ସେଟ 18
+Set 19	ସେଟ 19
+Set 2	ସେଟ 2
+Set 20	ସେଟ 20
+Set 3	ସେଟ 3
+Set 4	ସେଟ 4
+Set 5	ସେଟ 5
+Set 6	ସେଟ 6
+Set 7	ସେଟ 7
+Set 8	ସେଟ 8
+Set 9	ସେଟ 9
+Set Auto Rotation	ସ୍ୱୟଂ ଘୂର୍ଣ୍ଣନ ସେଟ କରନ୍ତୁ
+Set Frame stroke type	ଫ୍ରେମ ଷ୍ଟ୍ରୋକର ପ୍ରକାର ସେଟ କରନ୍ତୁ
+Set Frame stroke width	ଫ୍ରେମ ଷ୍ଟ୍ରୋକର ଓସାର ସେଟ କରନ୍ତୁ
+Set Measurement Scale	ମାପ ସ୍କେଲ ସେଟ କରନ୍ତୁ
+Set additional Pen and Path options	ଅତିରିକ୍ତ ପେନ ଓ ପାଥ ବିକଳ୍ପ ସେଟ କରନ୍ତୁ
+Set additional options	ଅତିରିକ୍ତ ବିକଳ୍ପ ସେଟ କରନ୍ତୁ
+Set align type for stroke	ଷ୍ଟ୍ରୋକର ଆଲାଇନ ପ୍ରକାର ସେଟ କରନ୍ତୁ
+Set background color	ପୃଷ୍ଠଭୂମି ରଙ୍ଗ ସେଟ କରନ୍ତୁ
+Set foreground color	ଅଗ୍ରଭୂମି ରଙ୍ଗ ସେଟ କରନ୍ତୁ
+Set the brush angle	ବ୍ରଶର କୋଣ ସେଟ କରନ୍ତୁ
+Set the brush size	ବ୍ରଶର ଆକାର ସେଟ କରନ୍ତୁ
+Set warp guide line display options	ୱାର୍ପ ଗାଇଡ ଲାଇନର ପ୍ରଦର୍ଶନ ବିକଳ୍ପ ସେଟ କରନ୍ତୁ
+Set your notification preferences.	ଆପଣଙ୍କ ବିଜ୍ଞପ୍ତି ପସନ୍ଦ ସେଟ କରନ୍ତୁ।
+Set:	ସେଟ:
+Settings	ସେଟିଂସ
+Settings:	ସେଟିଂସ:
+Shadow Intensity	ଛାୟାର ତୀବ୍ରତା
+Shadow Mode:	ଛାୟା ମୋଡ:
+Shadow:	ଛାୟା:
+Shadows	ଛାୟା
+Shadows/Highlights	ଛାୟା/ହାଇଲାଇଟ
+Shadows/Highlights…	ଛାୟା/ହାଇଲାଇଟ…
+Shadows:	ଛାୟା:
+Shallow	ଅଗଭୀର
+Shape	ଆକୃତି
+Shape Blur	ଆକୃତି ବ୍ଲର
+Shape Blur…	ଆକୃତି ବ୍ଲର…
+Shape Burst	ଆକୃତି ବର୍ଷ୍ଟ
+Shape Dynamics	ଆକୃତି ଗତିଶୀଳତା
+Shape Layer	ଆକୃତି ଲେୟାର
+Shape Name	ଆକୃତିର ନାମ
+Shape:	ଆକୃତି:
+Shapes	ଆକୃତି
+Share	ସେୟାର କରନ୍ତୁ
+Sharp	ତୀକ୍ଷ୍ଣ
+Sharpen	ତୀକ୍ଷ୍ଣ କରନ୍ତୁ
+Sharpen Edges	ଧାର ସାର୍ପ କରନ୍ତୁ
+Sharpen Edges Layer	ଧାର ସାର୍ପ କରିବା ଲେୟାର
+Sharpen Layer	ସାର୍ପ କରିବା ଲେୟାର
+Sharpen More	ଅଧିକ ସାର୍ପ କରନ୍ତୁ
+Sharpen More Layer	ଅଧିକ ସାର୍ପ କରିବା ଲେୟାର
+Sharpen Tool	ସାର୍ପ ଟୁଲ
+Sharpening	ସାର୍ପନେସ
+Sharpness	ତୀକ୍ଷ୍ଣତା
+Shear	ଶିଅର
+Shear…	ଶିଅର…
+Shell Lower	ତଳ ଖୋଳ
+Shell Upper	ଉପର ଖୋଳ
+Shift Edge:	ଧାର ଘୁଞ୍ଚାନ୍ତୁ:
+Shine:	ଚମକ:
+Short Lines	ଛୋଟ ଲାଇନ
+Short Strokes	ଛୋଟ ଗାର
+Shortcut	ସର୍ଟକଟ
+Shortcuts	ସର୍ଟକଟ
+Shortcuts For:	ଏଥିପାଇଁ ସର୍ଟକଟ:
+Show	ଦେଖାନ୍ତୁ
+Show All Menu Items	ସମସ୍ତ ମେନୁ ଆଇଟମ ଦେଖାନ୍ତୁ
+Show All Objects	ସମସ୍ତ ଅବଜେକ୍ଟ ଦେଖାନ୍ତୁ
+Show All Tool Presets	ସମସ୍ତ ଟୁଲ ପ୍ରିସେଟ ଦେଖାନ୍ତୁ
+Show Altered Video	ପରିବର୍ତ୍ତିତ ଭିଡିଓ ଦେଖାନ୍ତୁ
+Show Brush Leash While Smoothing	ସ୍ମୁଦିଂ ସମୟରେ ବ୍ରଶ ଲିସ ଦେଖାନ୍ତୁ
+Show Channels in Color	ଚ୍ୟାନେଲ ରଙ୍ଗରେ ଦେଖାନ୍ତୁ
+Show Contextual Task Bar	ପ୍ରସଙ୍ଗଗତ ଟାସ୍କ ବାର ଦେଖାନ୍ତୁ
+Show Crosshair in Brush Tip	ବ୍ରଶ ଟିପରେ କ୍ରସହେୟାର ଦେଖାନ୍ତୁ
+Show Current Tool Presets	ବର୍ତ୍ତମାନର ଟୁଲର ପ୍ରିସେଟ ଦେଖାନ୍ତୁ
+Show Extras Options	ଅତିରିକ୍ତ ଦେଖାଇବା ବିକଳ୍ପ
+Show Extras Options…	ଅତିରିକ୍ତ ଦେଖାଇବା ବିକଳ୍ପ…
+Show Font Names in English	ଫଣ୍ଟ ନାମ ଇଂରାଜୀରେ ଦେଖାନ୍ତୁ
+Show Grid	ଗ୍ରିଡ ଦେଖାନ୍ତୁ
+Show Group	ଗୋଷ୍ଠୀ ଦେଖାନ୍ତୁ
+Show Guides	ଗାଇଡ ଦେଖାନ୍ତୁ
+Show Layer Bounds on Hover	ପଏଣ୍ଟର ରଖିଲେ ଲେୟାର ସୀମା ଦେଖାନ୍ତୁ
+Show Layer Mask Badges	ଲେୟାର ମାସ୍କ ବ୍ୟାଜ ଦେଖାନ୍ତୁ
+Show Layers	ଲେୟାର ଦେଖାନ୍ତୁ
+Show Mask	ମାସ୍କ ଦେଖାନ୍ତୁ
+Show Mesh	ମେସ ଦେଖାନ୍ତୁ
+Show New Snapshot Dialog by Default	ଡିଫଲ୍ଟ ଭାବେ ନୂଆ ସ୍ନାପସଟ ଡାଏଲଗ ଦେଖାନ୍ତୁ
+Show Only Crosshair While Painting	ପେଣ୍ଟ କରିବା ସମୟରେ କେବଳ କ୍ରସହେୟାର ଦେଖାନ୍ତୁ
+Show Overlay	ଓଭରଲେ ଦେଖାନ୍ତୁ
+Show Slice Numbers	ସ୍ଲାଇସ ସଂଖ୍ୟା ଦେଖାନ୍ତୁ
+Show Transformation Values:	ରୂପାନ୍ତର ମୂଲ୍ୟ ଦେଖାନ୍ତୁ:
+Show in Folder	ଫୋଲ୍ଡରରେ ଦେଖାନ୍ତୁ
+Show or hide the painted mask areas	ପେଣ୍ଟ କରାଯାଇଥିବା ମାସ୍କ କ୍ଷେତ୍ର ଦେଖାନ୍ତୁ କିମ୍ବା ଲୁଚାନ୍ତୁ
+Show:	ଦେଖାନ୍ତୁ:
+Shows just a crosshair during a stroke, which keeps large brushes responsive.	ଷ୍ଟ୍ରୋକ ସମୟରେ କେବଳ କ୍ରସହେୟାର ଦେଖାଏ, ଯାହା ବଡ଼ ବ୍ରଶକୁ ତତ୍ପର ରଖେ।
+Shrinkwrap Canvas on Save	ସେଭ ସମୟରେ କ୍ୟାନଭାସକୁ ବିଷୟବସ୍ତୁ ଅନୁସାରେ ଛୋଟ କରନ୍ତୁ
+Sides	ପାର୍ଶ୍ୱ
+Similar	ସମାନ
+Simple	ସରଳ
+Simulate Pressure	ଚାପ ଅନୁକରଣ କରନ୍ତୁ
+Sine	ସାଇନ
+Single Column Marquee Tool	ଏକକ ସ୍ତମ୍ଭ ମାର୍କି ଟୁଲ
+Single Row Marquee Tool	ଏକକ ଧାଡ଼ି ମାର୍କି ଟୁଲ
+Size	ଆକାର
+Size Jitter	ଆକାର ଜିଟର
+Size:	ଆକାର:
+Sketch	ସ୍କେଚ
+Skew	ତେରଛା କରନ୍ତୁ
+Skewness	ବିଷମତା
+Skip	ଛାଡ଼ନ୍ତୁ
+Skip All	ସବୁ ଛାଡ଼ନ୍ତୁ
+Skip Transform when Placing	ସ୍ଥାପନ ସମୟରେ ରୂପାନ୍ତର ଛାଡ଼ନ୍ତୁ
+Skip symbol rotation	ପ୍ରତୀକ ଘୂର୍ଣ୍ଣନ ଛାଡ଼ନ୍ତୁ
+Sky	ଆକାଶ
+Slice	ସ୍ଲାଇସ
+Slice Options	ସ୍ଲାଇସ ବିକଳ୍ପ
+Slice Select Tool	ସ୍ଲାଇସ ଚୟନ ଟୁଲ
+Slice Tool	ସ୍ଲାଇସ ଟୁଲ
+Slices	ସ୍ଲାଇସ
+Slices from Guides	ଗାଇଡରୁ ସ୍ଲାଇସ
+Slices:	ସ୍ଲାଇସ:
+Slovak	ସ୍ଲୋଭାକ
+Slovenian	ସ୍ଲୋଭେନୀୟ
+Small	ଛୋଟ
+Small Caps	ଛୋଟ କ୍ୟାପିଟାଲ
+Small Thumbnails	ଛୋଟ ଥମ୍ବନେଲ
+Smart Blur	ସ୍ମାର୍ଟ ଝାପସା
+Smart Blur…	ସ୍ମାର୍ଟ ଝାପସା…
+Smart Filter	ସ୍ମାର୍ଟ ଫିଲ୍ଟର
+Smart Filters	ସ୍ମାର୍ଟ ଫିଲ୍ଟର
+Smart Guides	ସ୍ମାର୍ଟ ଗାଇଡ
+Smart Object	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ
+Smart Objects	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ
+Smart Radius	ସ୍ମାର୍ଟ ବ୍ୟାସାର୍ଦ୍ଧ
+Smart Sharpen	ସ୍ମାର୍ଟ ସାର୍ପ
+Smart Sharpen Layer…	ସ୍ମାର୍ଟ ସାର୍ପ ଲେୟାର…
+Smart Sharpen…	ସ୍ମାର୍ଟ ସାର୍ପ…
+Smart object	ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ
+Smooth	ମସୃଣ କରନ୍ତୁ
+Smooth:	ମସୃଣ କରନ୍ତୁ:
+Smoothing	ସ୍ମୁଦିଂ
+Smoothing:	ସ୍ମୁଦିଂ:
+Smoothness	ମସୃଣତା
+Smoothness:	ମସୃଣତା:
+Smooth…	ମସୃଣ କରନ୍ତୁ…
+Smudge Stick	ସ୍ମଜ ଷ୍ଟିକ
+Smudge Tool	ସ୍ମଜ ଟୁଲ
+Snap	ସ୍ନାପ
+Snap To	ଏଥିରେ ସ୍ନାପ କରନ୍ତୁ
+Soft	ନରମ
+Soft Elliptical	କୋମଳ ଏଲିପ୍ସ
+Soft Light	ନରମ ଆଲୋକ
+Soft Pencil	କୋମଳ ପେନସିଲ
+Soft Round	କୋମଳ ଗୋଲ
+Soft Round Pressure Opacity	କୋମଳ ଗୋଲ ଚାପ ଅସ୍ୱଚ୍ଛତା
+Soft Round Pressure Opacity and Flow	କୋମଳ ଗୋଲ ଚାପ ଅସ୍ୱଚ୍ଛତା ଓ ପ୍ରବାହ
+Soft Round Pressure Size	କୋମଳ ଗୋଲ ଚାପ ଆକାର
+Soften	ନରମ କରନ୍ତୁ
+Soften the edge of the fill and the stroke	ଭରଣ ଓ ଷ୍ଟ୍ରୋକର ଧାର କୋମଳ କରନ୍ତୁ
+Soften:	ନରମ କରନ୍ତୁ:
+Softens the area you paint over.	ଆପଣ ବୁଲାଉଥିବା କ୍ଷେତ୍ରକୁ କୋମଳ କରେ।
+Softness	ନରମପଣ
+Solarize	ସୋଲାରାଇଜ କରନ୍ତୁ
+Solarize Layer	ସୋଲାରାଇଜ ଲେୟାର
+Solid Color…	ଏକ-ରଙ୍ଗ…
+Solid Front Faces	ସଲିଡ ସମ୍ମୁଖ ପାର୍ଶ୍ୱ
+Some documents were not saved	କିଛି ଡକ୍ୟୁମେଣ୍ଟ ସେଭ ହେଲା ନାହିଁ
+Sort by	ଯାହା ଅନୁସାରେ ସଜାଇବେ
+Sort by Tool	ଟୁଲ ଅନୁସାରେ ସଜାନ୍ତୁ
+Source	ଉତ୍ସ
+Source Files	ଉତ୍ସ ଫାଇଲ
+Source Images	ଉତ୍ସ ଛବି
+Source Mode	ଉତ୍ସ ମୋଡ
+Source:	ଉତ୍ସ:
+Source: document closed	ଉତ୍ସ: ଡକ୍ୟୁମେଣ୍ଟ ବନ୍ଦ ହୋଇଛି
+Space After:	ପରେ ଖାଲି ସ୍ଥାନ:
+Space Before:	ପୂର୍ବରୁ ଖାଲି ସ୍ଥାନ:
+Spacing	ବ୍ୟବଧାନ
+Spacing:	ବ୍ୟବଧାନ:
+Spanish	ସ୍ପାନିସ
+Sparkle	ଝଲକ
+Spatter	ଛିଟା
+Special Effects Brushes	ବିଶେଷ ପ୍ରଭାବ ବ୍ରଶ
+Speckle	ଛୋଟ ଛିଟ
+Speed:	ବେଗ:
+Spell check complete.	ବନାନ ଯାଞ୍ଚ ସମ୍ପୂର୍ଣ୍ଣ ହେଲା।
+Spelling	ବନାନ
+Spherical	ଗୋଲକାକାର
+Spherize	ଗୋଲକାକାର କରନ୍ତୁ
+Spherize…	ଗୋଲକାକାର କରନ୍ତୁ…
+Spin	ସ୍ପିନ
+Spin Blur	ସ୍ପିନ ବ୍ଲର
+Spin Blur…	ସ୍ପିନ ବ୍ଲର…
+Spiral	ସର୍ପିଳ
+Split Channels	ଚ୍ୟାନେଲ ବିଭାଜନ କରନ୍ତୁ
+Split Warp Crosswise	ୱାର୍ପକୁ ଉଭୟ ଦିଗରେ ବିଭାଜନ କରନ୍ତୁ
+Split Warp Horizontally	ୱାର୍ପକୁ ଆନୁଭୂମିକ ଭାବେ ବିଭାଜନ କରନ୍ତୁ
+Split Warp Vertically	ୱାର୍ପକୁ ଉଲମ୍ବ ଭାବେ ବିଭାଜନ କରନ୍ତୁ
+Split warp crosswise	ୱାର୍ପକୁ ଉଭୟ ଦିଗରେ ବିଭାଜନ କରନ୍ତୁ
+Split warp vertically	ୱାର୍ପକୁ ଉଲମ୍ବ ଭାବେ ବିଭାଜନ କରନ୍ତୁ
+Split:	ବିଭାଜନ କରନ୍ତୁ:
+Sponge	ସ୍ପଞ୍ଜ
+Sponge Texture	ସ୍ପଞ୍ଜ ଟେକ୍ସଚର
+Sponge Tool	ସ୍ପଞ୍ଜ ଟୁଲ
+Spot	ସ୍ପଟ
+Spot Color	ସ୍ପଟ ରଙ୍ଗ
+Spot Healing Brush Tool	ସ୍ପଟ ହିଲିଂ ବ୍ରଶ ଟୁଲ
+Spot color	ସ୍ପଟ ରଙ୍ଗ
+Spray Radius	ସ୍ପ୍ରେ ବ୍ୟାସାର୍ଦ୍ଧ
+Sprayed Strokes	ସ୍ପ୍ରେ ଷ୍ଟ୍ରୋକ
+Spread:	ବିସ୍ତାର:
+Sprinkles	ସ୍ପ୍ରିଙ୍କଲ
+Square	ବର୍ଗକ୍ଷେତ୍ର
+Square Pixels	ବର୍ଗ ପିକ୍ସେଲ
+Square Size	ବର୍ଗକ୍ଷେତ୍ର ଆକାର
+Squeeze	ଚିପନ୍ତୁ
+Stack Mode	ଷ୍ଟାକ ମୋଡ
+Stagger	ପର୍ଯ୍ୟାୟ ବିସ୍ଥାପନ
+Stained Glass	ରଙ୍ଗୀନ କାଚ
+Stamp	ଷ୍ଟାମ୍ପ
+Stamp Visible	ଦୃଶ୍ୟମାନ ଷ୍ଟାମ୍ପ କରନ୍ତୁ
+Standard	ମାନକ
+Standard Deviation	ମାନକ ବିଚ୍ୟୁତି
+Standard Ligatures	ମାନକ ଲିଗେଚର
+Standard Screen Mode	ମାନକ ସ୍କ୍ରିନ ମୋଡ
+Star	ତାରା
+Star Ratio	ତାରା ଅନୁପାତ
+Star Ratio:	ତାରା ଅନୁପାତ:
+Star Tool	ତାରା ଟୁଲ
+Start	ଆରମ୍ଭ
+Start At:	ଏଠାରୁ ଆରମ୍ଭ:
+Start:	ଆରମ୍ଭ:
+Statistics	ପରିସଂଖ୍ୟାନ
+Statistics…	ପରିସଂଖ୍ୟାନ…
+Step Backward	ଗୋଟିଏ ଧାପ ପଛକୁ
+Step Forward	ଗୋଟିଏ ଧାପ ଆଗକୁ
+Step by Step	ଧାପ ପରେ ଧାପ
+Stipple	ବିନ୍ଦୁଚିତ୍ର
+Stippled	ବିନ୍ଦୁ-ଚିତ୍ରିତ
+Stop	ଅଟକାନ୍ତୁ
+Stop Color	ଷ୍ଟପର ରଙ୍ଗ
+Stop Opacity	ଷ୍ଟପର ଅସ୍ୱଚ୍ଛତା
+Stop for Errors	ତ୍ରୁଟି ହେଲେ ଅଟକାନ୍ତୁ
+Stops	ଷ୍ଟପ
+Straighten	ସିଧା କରନ୍ତୁ
+Straighten Layer	ଲେୟାର ସିଧା କରନ୍ତୁ
+Strength	ଶକ୍ତି
+Strength:	ଶକ୍ତି:
+Strikethrough	ଷ୍ଟ୍ରାଇକଥ୍ରୁ
+Stroke	ଷ୍ଟ୍ରୋକ
+Stroke Color	ଷ୍ଟ୍ରୋକ ରଙ୍ଗ
+Stroke Detail	ଷ୍ଟ୍ରୋକର ସବିଶେଷ
+Stroke Direction	ଷ୍ଟ୍ରୋକର ଦିଗ
+Stroke Length	ଗାର ଲମ୍ବ
+Stroke Options	ଷ୍ଟ୍ରୋକ ବିକଳ୍ପ
+Stroke Path	ପାଥରେ ଷ୍ଟ୍ରୋକ ଦିଅନ୍ତୁ
+Stroke Path...	ପାଥରେ ଷ୍ଟ୍ରୋକ ଦିଅନ୍ତୁ…
+Stroke Path…	ପାଥରେ ଷ୍ଟ୍ରୋକ ଦିଅନ୍ତୁ…
+Stroke Pressure	ଷ୍ଟ୍ରୋକର ଚାପ
+Stroke Size	ଷ୍ଟ୍ରୋକର ଆକାର
+Stroke Subpaths…	ଉପପାଥଗୁଡ଼ିକରେ ଷ୍ଟ୍ରୋକ ଦିଅନ୍ତୁ…
+Stroke Subpath…	ଉପପାଥରେ ଷ୍ଟ୍ରୋକ ଦିଅନ୍ତୁ…
+Stroke Width	ଷ୍ଟ୍ରୋକର ଓସାର
+Stroke width	ଷ୍ଟ୍ରୋକର ଓସାର
+Stroke:	ଷ୍ଟ୍ରୋକ:
+Strokes to remove: %1 (Enter applies, Esc cancels)	ହଟାଇବାକୁ ଥିବା ଷ୍ଟ୍ରୋକ: %1 (Enter ପ୍ରୟୋଗ କରେ, Esc ବାତିଲ କରେ)
+Stroke…	ଷ୍ଟ୍ରୋକ…
+Strong	ପ୍ରବଳ
+Structure	ଗଠନ
+Structure:	ଗଠନ:
+Style	ଶୈଳୀ
+Style Options	ଶୈଳୀ ବିକଳ୍ପ
+Style Options…	ଶୈଳୀ ବିକଳ୍ପ…
+Style:	ଶୈଳୀ:
+Styles	ଶୈଳୀ
+Stylistic Alternates	ଶୈଳୀଗତ ବିକଳ୍ପ ରୂପ
+Stylistic Sets	ଶୈଳୀଗତ ସେଟ
+Stylization:	ଶୈଳୀକରଣ:
+Stylize	ଶୈଳୀଯୁକ୍ତ କରନ୍ତୁ
+Stylus Wheel	ଷ୍ଟାଇଲସ ଚକ
+Subdivisions:	ଉପବିଭାଜନ:
+Subject	ବିଷୟ
+Subscript	ସବସ୍କ୍ରିପ୍ଟ
+Subtract	ବିୟୋଗ କରନ୍ତୁ
+Subtract Front Shape	ସାମ୍ନା ଆକୃତି ବିୟୋଗ କରନ୍ତୁ
+Subtract Mask from Selection	ଚୟନରୁ ମାସ୍କ ବିୟୋଗ କରନ୍ତୁ
+Subtract Shapes at Overlap	ଓଭରଲାପ ସ୍ଥାନରେ ଆକୃତି ବିୟୋଗ କରନ୍ତୁ
+Subtract Transparency Mask	ସ୍ୱଚ୍ଛତା ମାସ୍କ ବିୟୋଗ କରନ୍ତୁ
+Subtract from Mask	ମାସ୍କରୁ ବିୟୋଗ କରନ୍ତୁ
+Subtract from Sample	ନମୁନାରୁ ବିୟୋଗ କରନ୍ତୁ
+Subtract from brushed area	ବ୍ରଶ କରାଯାଇଥିବା କ୍ଷେତ୍ରରୁ ବିୟୋଗ କରନ୍ତୁ
+Subtract from mask areas to remove adjustment from areas of the image	ଛବିର କିଛି କ୍ଷେତ୍ରରୁ ସମାୟୋଜନ ହଟାଇବାକୁ ମାସ୍କ କ୍ଷେତ୍ରରୁ ବିୟୋଗ କରନ୍ତୁ
+Sumi-e	ସୁମି-ଏ
+Summation	ଯୋଗଫଳ
+Superscript	ସୁପରସ୍କ୍ରିପ୍ଟ
+Suppress Color Profile Warnings	ରଙ୍ଗ ପ୍ରୋଫାଇଲ ଚେତାବନୀ ଦେଖାନ୍ତୁ ନାହିଁ
+Suppress File Open Options Dialogs	ଫାଇଲ ଖୋଲିବା ବିକଳ୍ପ ଡାଏଲଗ ଦେଖାନ୍ତୁ ନାହିଁ
+Surface Blur	ସରଫେସ ବ୍ଲର
+Surface Blur Layer…	ସରଫେସ ବ୍ଲର ଲେୟାର…
+Surface Blur…	ସରଫେସ ବ୍ଲର…
+Swash	ସ୍ୱାଶ
+Swatches	ସ୍ୱାଚ
+Swedish	ସ୍ୱିଡିଶ
+Symbols	ପ୍ରତୀକ
+Symmetry Fill	ସମମିତି ଭରଣ
+Symmetry type:	ସମମିତିର ପ୍ରକାର:
+System temp folder: %1	ସିଷ୍ଟମର ଅସ୍ଥାୟୀ ଫୋଲ୍ଡର: %1
+Tab Group	ଟ୍ୟାବ ଗୋଷ୍ଠୀ
+Table	ସାରଣୀ
+Table Order	ସାରଣୀ କ୍ରମ
+Table:	ସାରଣୀ:
+Tabloid	ଟାବ୍ଲଏଡ
+Tabular	ସମାନ ଓସାର ଅଙ୍କ
+Tabular Lining	ସମାନ ଓସାର ଲାଇନିଂ ଅଙ୍କ
+Tabular Oldstyle	ସମାନ ଓସାର ପୁରୁଣା ଶୈଳୀ ଅଙ୍କ
+Tamil	ତାମିଲ
+Taper:	ମୁନିଆ କରନ୍ତୁ:
+Target	ଲକ୍ଷ୍ୟ
+Target Channel 3	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 3
+Target Channel 4	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 4
+Target Channel 5	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 5
+Target Channel 6	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 6
+Target Channel 7	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 7
+Target Channel 8	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 8
+Target Channel 9	ଲକ୍ଷ୍ୟ ଚ୍ୟାନେଲ 9
+Target Composite Channel	କମ୍ପୋଜିଟ ଚ୍ୟାନେଲକୁ ଲକ୍ଷ୍ୟ କରନ୍ତୁ
+Target Layer Mask	ଲେୟାର ମାସ୍କକୁ ଲକ୍ଷ୍ୟ କରନ୍ତୁ
+Target Mode	ଲକ୍ଷ୍ୟ ମୋଡ
+Target Path	ଲକ୍ଷ୍ୟ ପାଥ
+Target:	ଲକ୍ଷ୍ୟ:
+Taskspace Command	ଟାସ୍କସ୍ପେସ କମାଣ୍ଡ
+Taskspaces	ଟାସ୍କସ୍ପେସ
+Technique:	କୌଶଳ:
+Telugu	ତେଲୁଗୁ
+Temperature	ତାପମାତ୍ରା
+Templates…	ଟେମ୍ପଲେଟ…
+Text	ଟେକ୍ସଟ
+Text Color:	ଟେକ୍ସଟ ରଙ୍ଗ:
+Text File	ଟେକ୍ସଟ ଫାଇଲ
+Text Position:	ଟେକ୍ସଟର ସ୍ଥାନ:
+Text Replacement	ଟେକ୍ସଟ ବଦଳ
+Texture	ଟେକ୍ସଚର
+Texture Coverage	ଟେକ୍ସଚର ବ୍ୟାପ୍ତି
+Texture Each Tip	ପ୍ରତ୍ୟେକ ଟିପରେ ଟେକ୍ସଚର
+Texture:	ଟେକ୍ସଚର:
+Textures	ଟେକ୍ସଚର
+Texturizer	ଟେକ୍ସଚରାଇଜର
+Thai	ଥାଇ
+The brush outline marks the whole area the brush covers.	ବ୍ରଶର ରୂପରେଖା ବ୍ରଶ ଆଚ୍ଛାଦନ କରୁଥିବା ସମଗ୍ର କ୍ଷେତ୍ର ଦର୍ଶାଏ।
+The brush outline marks where the brush paints at half strength.	ବ୍ରଶର ରୂପରେଖା ବ୍ରଶ ଅଧା ଶକ୍ତିରେ ପେଣ୍ଟ କରୁଥିବା ସ୍ଥାନ ଦର୍ଶାଏ।
+The brush presets changed. Please request deletion again.	ବ୍ରଶ ପ୍ରିସେଟ ବଦଳିଗଲା। ଦୟାକରି ବିଲୋପ ପାଇଁ ପୁଣି ଅନୁରୋଧ କରନ୍ତୁ।
+The color of the line that joins a smoothed stroke to the pointer.	ସ୍ମୁଦିଂ ହୋଇଥିବା ଷ୍ଟ୍ରୋକକୁ ପଏଣ୍ଟର ସହ ଯୋଡ଼ୁଥିବା ଲାଇନର ରଙ୍ଗ।
+The color of the preview shown while you edit a brush.	ଆପଣ ବ୍ରଶ ସମ୍ପାଦନା କରିବା ସମୟରେ ଦେଖାଯାଉଥିବା ପୂର୍ବାବଲୋକନର ରଙ୍ଗ।
+The file is empty: it has no first line of variable names.	ଫାଇଲ ଖାଲି: ଏଥିରେ ଚଳରାଶି ନାମର ପ୍ରଥମ ଧାଡ଼ି ନାହିଁ।
+The shortcut '%1' is already in use by %2.	ସର୍ଟକଟ '%1' ପୂର୍ବରୁ %2 ଦ୍ୱାରା ବ୍ୟବହୃତ ହେଉଛି।
+The tool preset list is full. Delete some presets first.	ଟୁଲ ପ୍ରିସେଟ ତାଲିକା ପୂର୍ଣ୍ଣ। ପ୍ରଥମେ କିଛି ପ୍ରିସେଟ ବିଲୋପ କରନ୍ତୁ।
+The type layer “%1” is hidden, so its spelling cannot be checked. Skip this hidden layer and go on checking?	ଟେକ୍ସଟ ଲେୟାର “%1” ଲୁଚାଯାଇଛି, ତେଣୁ ଏହାର ବନାନ ଯାଞ୍ଚ କରିହେବ ନାହିଁ। ଏହି ଲୁଚାଯାଇଥିବା ଲେୟାର ଛାଡ଼ି ଯାଞ୍ଚ ଜାରି ରଖିବେ?
+The type layer “%1” is locked, so its spelling cannot be checked. Skip this locked layer and go on checking?	ଟେକ୍ସଟ ଲେୟାର “%1” ଲକ ଅଛି, ତେଣୁ ଏହାର ବନାନ ଯାଞ୍ଚ କରିହେବ ନାହିଁ। ଏହି ଲକ ହୋଇଥିବା ଲେୟାର ଛାଡ଼ି ଯାଞ୍ଚ ଜାରି ରଖିବେ?
+Thickness:	ମୋଟେଇ:
+Thin	ପତଳା
+This command is unavailable because the target layer is hidden.	ଏହି କମାଣ୍ଡ ଉପଲବ୍ଧ ନାହିଁ, କାରଣ ଲକ୍ଷ୍ୟ ଲେୟାର ଲୁଚାଯାଇଛି।
+This layer uses a font that is not installed.	ଏହି ଲେୟାର ଏପରି ଫଣ୍ଟ ବ୍ୟବହାର କରେ ଯାହା ଇନଷ୍ଟଲ ହୋଇନାହିଁ।
+This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	ଆଗକୁ ବଢ଼ିବା ପୂର୍ବରୁ ଏହି ସ୍ମାର୍ଟ ଅବଜେକ୍ଟକୁ ରାଷ୍ଟରାଇଜ କରିବା ଆବଶ୍ୟକ। ବିଷୟବସ୍ତୁ ସମ୍ପାଦନା କରନ୍ତୁ ଆଉ ଉପଲବ୍ଧ ରହିବ ନାହିଁ। ସ୍ମାର୍ଟ ଅବଜେକ୍ଟକୁ ରାଷ୍ଟରାଇଜ କରିବେ?
+This step plays with the remembered Content-Aware Fill settings, and their Custom sampling area isn't remembered. Fill once with Auto or Rectangular sampling in Content-Aware Fill, then play it again.	ଏହି ଧାପ ମନେ ରଖାଯାଇଥିବା କଣ୍ଟେଣ୍ଟ-ଆୱେର ଭରଣ ସେଟିଂସରେ ଚାଲେ, ଏବଂ ସେଥିର କଷ୍ଟମ ନମୁନା ସଂଗ୍ରହ କ୍ଷେତ୍ର ମନେ ରଖାଯାଏ ନାହିଁ। କଣ୍ଟେଣ୍ଟ-ଆୱେର ଭରଣରେ ସ୍ୱୟଂ କିମ୍ବା ଆୟତାକାର ନମୁନା ସଂଗ୍ରହ ସହ ଥରେ ଭରନ୍ତୁ, ତା'ପରେ ଏହାକୁ ପୁଣି ଚଳାନ୍ତୁ।
+Threshold	ଥ୍ରେସହୋଲ୍ଡ
+Threshold…	ଥ୍ରେସହୋଲ୍ଡ…
+Thumbnail Contents	ଥମ୍ବନେଲର ବିଷୟବସ୍ତୁ
+Thumbnail Size	ଥମ୍ବନେଲର ଆକାର
+Thumbnails	ଥମ୍ବନେଲ
+Tight Curl	ଘନ କୁଞ୍ଚିତ
+Tight Long	ଘନ ଲମ୍ବା
+Tight Medium	ଘନ ମଧ୍ୟମ
+Tight Short	ଘନ ଛୋଟ
+Tile	ଟାଇଲ
+Tile All Horizontally	ସବୁକୁ ଆନୁଭୂମିକ ଟାଇଲ କରନ୍ତୁ
+Tile All Vertically	ସବୁକୁ ଉଲମ୍ବ ଟାଇଲ କରନ୍ତୁ
+Tile Size	ଟାଇଲ ଆକାର
+Tiles	ଟାଇଲ
+Tiles…	ଟାଇଲ…
+Tilt Scale	ଢଳାଣ ସ୍କେଲ
+Tilt X	ଢଳାଣ X
+Tilt Y	ଢଳାଣ Y
+Tilt-Shift	ଟିଲ୍ଟ-ସିଫ୍ଟ
+Tilt-Shift…	ଟିଲ୍ଟ-ସିଫ୍ଟ…
+Time	ସମୟ
+Timeline	ସମୟରେଖା
+Timing	ସମୟ ନିର୍ଦ୍ଧାରଣ
+Timing Sensitivity	ସମୟ ସମ୍ବେଦନଶୀଳତା
+Tint	ଟିଣ୍ଟ
+Tiny Lens	ଅତି ଛୋଟ ଲେନ୍ସ
+Titling Alternates	ଶୀର୍ଷକ ବିକଳ୍ପ ରୂପ
+Toggle Last State	ଶେଷ ଅବସ୍ଥା ଅଦଳବଦଳ କରନ୍ତୁ
+Toggle the Brush Settings panel	ବ୍ରଶ ସେଟିଂସ ପ୍ୟାନେଲ ଦେଖାନ୍ତୁ/ଲୁଚାନ୍ତୁ
+Toggle the Clone Source panel	କ୍ଲୋନ ଉତ୍ସ ପ୍ୟାନେଲ ଦେଖାନ୍ତୁ/ଲୁଚାନ୍ତୁ
+Tolerance:	ସହନସୀମା:
+Tool Panel Command	ଟୁଲ ପ୍ୟାନେଲ କମାଣ୍ଡ
+Tool Preset Picker	ଟୁଲ ପ୍ରିସେଟ ପିକର
+Tool Presets	ଟୁଲ ପ୍ରିସେଟ
+Tool:	ଟୁଲ:
+Toolbar	ଟୁଲବାର
+Toolbar…	ଟୁଲବାର…
+Tools	ଟୁଲ
+Tools in Extra Tools do not answer their shortcut keys	ଅତିରିକ୍ତ ଟୁଲରେ ଥିବା ଟୁଲ ନିଜର ସର୍ଟକଟ କୀରେ କାମ କରେ ନାହିଁ
+Tools…	ଟୁଲ…
+Top	ଉପର
+Top Edges	ଉପର ଧାର
+Top Left	ଉପର ବାମ
+Top Right	ଉପର ଡାହାଣ
+Top align text	ଟେକ୍ସଟ ଉପରେ ଆଲାଇନ କରନ୍ତୁ
+Top:	ଉପର:
+Torn Edges	ଚିରା ଧାର
+Total Ink	ମୋଟ କାଳି
+Trace Contour	କଣ୍ଟୁର ଟ୍ରେସ କରନ୍ତୁ
+Trace Contour…	କଣ୍ଟୁର ଟ୍ରେସ କରନ୍ତୁ…
+Tracking:	ଟ୍ରାକିଂ:
+Traditional (72.27 points/inch)	ପାରମ୍ପରିକ (72.27 ପଏଣ୍ଟ/ଇଞ୍ଚ)
+Transfer	ଟ୍ରାନ୍ସଫର
+Transform	ରୂପାନ୍ତର
+Transform Selection	ଚୟନ ରୂପାନ୍ତର କରନ୍ତୁ
+Transform Symmetry	ସମମିତି ରୂପାନ୍ତର କରନ୍ତୁ
+Transform on Drop	ଛାଡ଼ିବା ସମୟରେ ରୂପାନ୍ତର କରନ୍ତୁ
+Transforming a video layer requires converting it to a smart object layer.	ଭିଡିଓ ଲେୟାରକୁ ରୂପାନ୍ତର କରିବାକୁ ଏହାକୁ ସ୍ମାର୍ଟ ଅବଜେକ୍ଟ ଲେୟାରରେ ବଦଳାଇବା ଆବଶ୍ୟକ।
+Transparency	ପାରଦର୍ଶିତା
+Transparency Shapes Layer	ସ୍ୱଚ୍ଛତା ଲେୟାରକୁ ଆକୃତି ଦିଏ
+Transparent	ପାରଦର୍ଶୀ
+Trap	ଟ୍ରାପ
+Trap…	ଟ୍ରାପ…
+Tree	ଗଛ
+Tree…	ଗଛ…
+Triangle	ତ୍ରିଭୁଜ
+Triangle Tool	ତ୍ରିଭୁଜ ଟୁଲ
+Trim	ଟ୍ରିମ କରନ୍ତୁ
+Trim Layers	ଲେୟାର ଟ୍ରିମ କରନ୍ତୁ
+Trim…	ଟ୍ରିମ କରନ୍ତୁ…
+Turkish	ତୁର୍କୀ
+Twirl	ଘୂର୍ଣ୍ଣି
+Twirl…	ପାକଳାନ୍ତୁ…
+Twist	ମୋଡ଼ନ୍ତୁ
+Type	ପ୍ରକାର
+Type Layer	ଟେକ୍ସଟ ଲେୟାର
+Type Mask	ଟେକ୍ସଟ ମାସ୍କ
+Type Option:	ଟେକ୍ସଟ ବିକଳ୍ପ:
+Type Options	ଟେକ୍ସଟ ବିକଳ୍ପ
+Type Size Presets	ଟେକ୍ସଟ ଆକାର ପ୍ରିସେଟ
+Type:	ପ୍ରକାର:
+Type…	ଟେକ୍ସଟ…
+UI Font Size:	ଇଣ୍ଟରଫେସ ଫଣ୍ଟ ଆକାର:
+Ukrainian	ୟୁକ୍ରେନୀୟ
+Unavailable in this color mode	ଏହି ରଙ୍ଗ ମୋଡରେ ଉପଲବ୍ଧ ନାହିଁ
+Undefined Areas	ଅନିର୍ଦ୍ଧାରିତ କ୍ଷେତ୍ର
+Underline	ଅଣ୍ଡରଲାଇନ
+Underpainting	ଅଣ୍ଡରପେଣ୍ଟିଂ
+Underwater	ପାଣିତଳ
+Undo	ପୂର୍ବବତ କରନ୍ତୁ
+Undo %1	%1 ପୂର୍ବବତ କରନ୍ତୁ
+Ungroup Layers	ଲେୟାର ଗୋଷ୍ଠୀ ଭାଙ୍ଗନ୍ତୁ
+Unicode (UTF-16)	Unicode (UTF-16)
+Unicode (UTF-8)	Unicode (UTF-8)
+Uniform	ଏକସମାନ
+Unite Shapes	ଆକୃତି ଏକତ୍ର କରନ୍ତୁ
+Unite Shapes at Overlap	ଓଭରଲାପ ସ୍ଥାନରେ ଆକୃତି ଏକତ୍ର କରନ୍ତୁ
+Units	ଏକକ
+Units:	ଏକକ:
+Unix	Unix
+Unknown	ଅଜଣା
+Unlink Layer Mask	ଲେୟାର ମାସ୍କର ଲିଙ୍କ ହଟାନ୍ତୁ
+Unsharp Mask	ଅନସାର୍ପ ମାସ୍କ
+Unsharp Mask Layer…	ଅନସାର୍ପ ମାସ୍କ ଲେୟାର…
+Unsharp Mask…	ଅନସାର୍ପ ମାସ୍କ…
+Untagged %1	ଟ୍ୟାଗହୀନ %1
+Untitled	ଶୀର୍ଷକହୀନ
+Up	ଉପରକୁ
+Update	ଅପଡେଟ କରନ୍ତୁ
+Update All Modified Content	ସମସ୍ତ ସଂଶୋଧିତ ବିଷୟବସ୍ତୁ ଅପଡେଟ କରନ୍ତୁ
+Update All Text Layers	ସମସ୍ତ ଟେକ୍ସଟ ଲେୟାର ଅପଡେଟ କରନ୍ତୁ
+Update Layer Comp	ଲେୟାର କମ୍ପ ଅପଡେଟ କରନ୍ତୁ
+Update Modified Content	ସଂଶୋଧିତ ବିଷୟବସ୍ତୁ ଅପଡେଟ କରନ୍ତୁ
+Upper	ଉପର
+Urdu	ଉର୍ଦ୍ଦୁ
+Use	ବ୍ୟବହାର କରନ୍ତୁ
+Use Auto-Spacing	ସ୍ୱୟଂ ବ୍ୟବଧାନ ବ୍ୟବହାର କରନ୍ତୁ
+Use Black Point Compensation	କଳା ବିନ୍ଦୁ କ୍ଷତିପୂରଣ ବ୍ୟବହାର କରନ୍ତୁ
+Use Default	ଡିଫଲ୍ଟ ବ୍ୟବହାର କରନ୍ତୁ
+Use Default Masks on Fill Layers	ଭରଣ ଲେୟାରରେ ଡିଫଲ୍ଟ ମାସ୍କ ବ୍ୟବହାର କରନ୍ତୁ
+Use Dither (8-bit/channel images)	ଡିଦର ବ୍ୟବହାର କରନ୍ତୁ (8-ବିଟ/ଚ୍ୟାନେଲ ଛବି)
+Use Filename as Caption	ଫାଇଲ ନାମକୁ କ୍ୟାପସନ ଭାବେ ବ୍ୟବହାର କରନ୍ତୁ
+Use First Column For Data Set Names	ଡାଟା ସେଟ ନାମ ପାଇଁ ପ୍ରଥମ ସ୍ତମ୍ଭ ବ୍ୟବହାର କରନ୍ତୁ
+Use Global Light	ସାମଗ୍ରିକ ଆଲୋକ ବ୍ୟବହାର କରନ୍ତୁ
+Use Legacy	ପୁରୁଣା ପଦ୍ଧତି ବ୍ୟବହାର କରନ୍ତୁ
+Use Legacy Channel Shortcuts	ପୁରୁଣା ଚ୍ୟାନେଲ ସର୍ଟକଟ ବ୍ୟବହାର କରନ୍ତୁ
+Use Legacy Undo Shortcuts	ପୁରୁଣା ପୂର୍ବବତ ସର୍ଟକଟ ବ୍ୟବହାର କରନ୍ତୁ
+Use Open Images	ଖୋଲା ଛବି ବ୍ୟବହାର କରନ୍ତୁ
+Use Pattern	ପ୍ୟାଟର୍ନ ବ୍ୟବହାର କରନ୍ତୁ
+Use Previous Layer to Create Clipping Mask	କ୍ଲିପିଂ ମାସ୍କ ସୃଷ୍ଟି କରିବାକୁ ପୂର୍ବବର୍ତ୍ତୀ ଲେୟାର ବ୍ୟବହାର କରନ୍ତୁ
+Use Selection in Source to Calculate Colors	ରଙ୍ଗ ଗଣନା କରିବାକୁ ଉତ୍ସରେ ଥିବା ଚୟନ ବ୍ୟବହାର କରନ୍ତୁ
+Use Selection in Target to Calculate Adjustment	ସମାୟୋଜନ ଗଣନା କରିବାକୁ ଲକ୍ଷ୍ୟରେ ଥିବା ଚୟନ ବ୍ୟବହାର କରନ୍ତୁ
+Use Shift Key for Tool Switch	ଟୁଲ ବଦଳାଇବାକୁ Shift କୀ ବ୍ୟବହାର କରନ୍ତୁ
+Use Tablet Pressure	ଟାବଲେଟ ଚାପ ବ୍ୟବହାର କରନ୍ତୁ
+Use pattern to fill the selected area and patch it	ବଛାଯାଇଥିବା କ୍ଷେତ୍ର ଭରିବା ଓ ପ୍ୟାଚ କରିବାକୁ ପ୍ୟାଟର୍ନ ବ୍ୟବହାର କରନ୍ତୁ
+Use same offset for each stroke	ପ୍ରତ୍ୟେକ ଷ୍ଟ୍ରୋକ ପାଇଁ ସମାନ ଅଫସେଟ ବ୍ୟବହାର କରନ୍ତୁ
+Use the mouse to create a new custom Frame	ନୂଆ କଷ୍ଟମ ଫ୍ରେମ ସୃଷ୍ଟି କରିବାକୁ ମାଉସ ବ୍ୟବହାର କରନ୍ତୁ
+Use the mouse to create a new elliptical Frame	ନୂଆ ଏଲିପ୍ସ ଫ୍ରେମ ସୃଷ୍ଟି କରିବାକୁ ମାଉସ ବ୍ୟବହାର କରନ୍ତୁ
+Use the mouse to create a new polygonal Frame	ନୂଆ ବହୁଭୁଜାକାର ଫ୍ରେମ ସୃଷ୍ଟି କରିବାକୁ ମାଉସ ବ୍ୟବହାର କରନ୍ତୁ
+Use the mouse to create a new rectangular Frame	ନୂଆ ଆୟତାକାର ଫ୍ରେମ ସୃଷ୍ଟି କରିବାକୁ ମାଉସ ବ୍ୟବହାର କରନ୍ତୁ
+Use the mouse to create a new triangular Frame	ନୂଆ ତ୍ରିଭୁଜାକାର ଫ୍ରେମ ସୃଷ୍ଟି କରିବାକୁ ମାଉସ ବ୍ୟବହାର କରନ୍ତୁ
+Use:	ବ୍ୟବହାର:
+Value	ମୂଲ୍ୟ
+Value:	ମୂଲ୍ୟ:
+Vanishing Point	ଭାନିସିଂ ପଏଣ୍ଟ
+Vanishing Point: click four corners to create a plane	ଭାନିସିଂ ପଏଣ୍ଟ: ଏକ ସମତଳ ସୃଷ୍ଟି କରିବାକୁ ଚାରି କୋଣରେ କ୍ଲିକ କରନ୍ତୁ
+Vanishing Point…	ଭାନିସିଂ ପଏଣ୍ଟ…
+Variable Data Sets…	ଚଳରାଶି ଡାଟା ସେଟ…
+Variables	ଚଳରାଶି
+Variance	ପ୍ରସରଣ
+Vector Mask	ଭେକ୍ଟର ମାସ୍କ
+Vector Mask Hides Effects	ଭେକ୍ଟର ମାସ୍କ ପ୍ରଭାବକୁ ଲୁଚାଏ
+Version	ସଂସ୍କରଣ
+Version %1	ସଂସ୍କରଣ %1
+Vertical	ଭୂଲମ୍ବ
+Vertical Centers	ଉଲମ୍ବ କେନ୍ଦ୍ର
+Vertical Distortion:	ଉଲମ୍ବ ବିକୃତି:
+Vertical Only	କେବଳ ଉଲମ୍ବ
+Vertical Scale:	ଉଲମ୍ବ ସ୍କେଲ:
+Vertical Type Mask Tool	ଉଲମ୍ବ ଟେକ୍ସଟ ମାସ୍କ ଟୁଲ
+Vertical Type Tool	ଭୂଲମ୍ବ ଟେକ୍ସଟ ଟୁଲ
+Vertical:	ଭୂଲମ୍ବ:
+Vertically	ଭୂଲମ୍ବ ଭାବେ
+Very High	ବହୁତ ଉଚ୍ଚ
+Vibrance	ଭାଇବ୍ରାନ୍ସ
+Vibrance:	ଭାଇବ୍ରାନ୍ସ:
+Vibrance…	ଭାଇବ୍ରାନ୍ସ…
+Video	ଭିଡିଓ
+Video Cache	ଭିଡିଓ କ୍ୟାସ
+Video Frames to Layers	ଭିଡିଓ ଫ୍ରେମରୁ ଲେୟାର
+Video Frames to Layers…	ଭିଡିଓ ଫ୍ରେମରୁ ଲେୟାର…
+Video Layers	ଭିଡିଓ ଲେୟାର
+Vietnamese	ଭିଏତନାମୀ
+View	ଦୃଶ୍ୟ
+View:	ଦୃଶ୍ୟ:
+Vignette	ଭିନେଟ
+Vignette Highlights	ଭିନେଟ ହାଇଲାଇଟ
+Vine Color:	ଲତାର ରଙ୍ଗ:
+Violet	ଜାମୁକୋଳି ରଙ୍ଗ
+Visibility	ଦୃଶ୍ୟମାନତା
+Visible	ଦୃଶ୍ୟମାନ
+Visible Layers Only	କେବଳ ଦୃଶ୍ୟମାନ ଲେୟାର
+Vivid Light	ଉଜ୍ଜ୍ୱଳ ଆଲୋକ
+W	W
+W:	ଓସାର:
+WIA Support…	WIA ସମର୍ଥନ…
+Warming Filter (81)	ଉଷ୍ମ ଫିଲ୍ଟର (81)
+Warming Filter (85)	ଉଷ୍ମ ଫିଲ୍ଟର (85)
+Warming Filter (LBA)	ଉଷ୍ମ ଫିଲ୍ଟର (LBA)
+Warning	ଚେତାବନୀ
+Warp	ବଙ୍କା କରନ୍ତୁ
+Warp Text	ଟେକ୍ସଟ ୱାର୍ପ କରନ୍ତୁ
+Warp Text…	ଟେକ୍ସଟ ୱାର୍ପ କରନ୍ତୁ…
+Warp:	ବଙ୍କା କରନ୍ତୁ:
+Water Paper	ଜଳ କାଗଜ
+Watercolor	ଜଳରଙ୍ଗ
+Watercolor Detail	ଜଳରଙ୍ଗ ସବିଶେଷ
+Watercolor Salt	ଜଳରଙ୍ଗ ଲୁଣ
+Watercolor Wash	ଜଳରଙ୍ଗ ୱାଶ
+Watercolor Wet Edges	ଜଳରଙ୍ଗ ଓଦା ଧାର
+Wave	ତରଙ୍ଗ
+Wave…	ତରଙ୍ଗ…
+Wax Crayon	ମହମ କ୍ରେୟନ
+Weave	ବୁଣା
+Web	ୱେବ
+Web / UI Design	ୱେବ / UI ଡିଜାଇନ
+Web Color	ୱେବ ରଙ୍ଗ
+Web Snap:	ୱେବ ରଙ୍ଗରେ ସ୍ନାପ:
+Website	ୱେବସାଇଟ
+Weight	ମୋଟେଇ
+Weight:	ମୋଟେଇ:
+Western	ପାଶ୍ଚାତ୍ୟ
+Western (ISO Latin 1)	ପାଶ୍ଚାତ୍ୟ (ISO Latin 1)
+Western (Mac OS Roman)	ପାଶ୍ଚାତ୍ୟ (Mac OS Roman)
+Wet	ଓଦା
+Wet Edges	ଓଦା ଧାର
+Wet Media Brushes	ଓଦା ମାଧ୍ୟମ ବ୍ରଶ
+Wetness Jitter	ଆର୍ଦ୍ରତା ଜିଟର
+Wetness:	ଆର୍ଦ୍ରତା:
+While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	ସ୍ମୁଦିଂ ଯୋଗୁଁ ଷ୍ଟ୍ରୋକ ପଏଣ୍ଟର ପଛରେ ରହୁଥିବା ବେଳେ, ଏକ ଲାଇନ ଷ୍ଟ୍ରୋକକୁ ପଏଣ୍ଟର ସହ ଯୋଡ଼େ।
+White	ଧଳା
+White Clip:	ଧଳା କ୍ଲିପ:
+White Intensity	ଧଳା ତୀବ୍ରତା
+White Is High	ଧଳା ହେଉଛି ଉଚ୍ଚ
+Whites	ଧଳା ଅଂଶ
+Whole Word	ସମ୍ପୂର୍ଣ୍ଣ ଶବ୍ଦ
+Wide Blurry	ଚଉଡ଼ା ଅସ୍ପଷ୍ଟ
+Wide Sharp	ଚଉଡ଼ା ତୀକ୍ଷ୍ଣ
+Width	ଓସାର
+Width (pixels):	ଓସାର (ପିକ୍ସେଲ):
+Width:	ଓସାର:
+Wind	ପବନ
+Window	ୱିଣ୍ଡୋ
+Windows	ୱିଣ୍ଡୋଜ
+Windows LCD	Windows LCD
+Wind…	ପବନ…
+Word spacing	ଶବ୍ଦ ବ୍ୟବଧାନ
+Work Path	କାର୍ଯ୍ୟ ପାଥ
+Working Black Plate	କାର୍ଯ୍ୟକାରୀ କଳା ପ୍ଲେଟ
+Working CMY Plates	କାର୍ଯ୍ୟକାରୀ CMY ପ୍ଲେଟଗୁଡ଼ିକ
+Working CMYK	କାର୍ଯ୍ୟକାରୀ CMYK
+Working Cyan Plate	କାର୍ଯ୍ୟକାରୀ ସିଆନ ପ୍ଲେଟ
+Working Gray	କାର୍ଯ୍ୟକାରୀ ଧୂସର
+Working Magenta Plate	କାର୍ଯ୍ୟକାରୀ ମାଜେଣ୍ଟା ପ୍ଲେଟ
+Working Spaces	କାର୍ଯ୍ୟକାରୀ ରଙ୍ଗ ପରିସର
+Working Yellow Plate	କାର୍ଯ୍ୟକାରୀ ହଳଦିଆ ପ୍ଲେଟ
+Workspace	ୱର୍କସ୍ପେସ
+Workspace:	ୱର୍କସ୍ପେସ:
+Workspace…	କାର୍ଯ୍ୟକ୍ଷେତ୍ର…
+XOR	XOR
+Yellow	ହଳଦିଆ
+Yellow Filter	ହଳଦିଆ ଫିଲ୍ଟର
+Yellow:	ହଳଦିଆ:
+Yellows	ହଳଦିଆ ଅଂଶ
+Yellows:	ହଳଦିଆ ଅଂଶ:
+Yes	ହଁ
+ZIP	ZIP
+ZigZag	ଜିଗଜାଗ
+ZigZag…	ଜିଗଜାଗ…
+Zoom	ଜୁମ
+Zoom Clicked Point to Center	କ୍ଲିକ କରାଯାଇଥିବା ବିନ୍ଦୁକୁ କେନ୍ଦ୍ରରେ ରଖି ଜୁମ କରନ୍ତୁ
+Zoom In	ଜୁମ ବଢ଼ାନ୍ତୁ
+Zoom Out	ଜୁମ କମାନ୍ତୁ
+Zoom Resizes Windows	ଜୁମ କଲେ ୱିଣ୍ଡୋର ଆକାର ବଦଳେ
+Zoom Tool	ଜୁମ ଟୁଲ
+Zoom in	ଜୁମ ବଢ଼ାନ୍ତୁ
+Zoom out	ଜୁମ କମାନ୍ତୁ
+Zoom with Scroll Wheel	ସ୍କ୍ରୋଲ ଚକରେ ଜୁମ କରନ୍ତୁ
+Zooms the view in or out where you click.	ଆପଣ କ୍ଲିକ କରୁଥିବା ସ୍ଥାନରେ ଦୃଶ୍ୟକୁ ଜୁମ ଇନ କିମ୍ବା ଜୁମ ଆଉଟ କରେ।
+adjustment	ସମାୟୋଜନ
+adjustment layer	ସମାୟୋଜନ ଲେୟାର
+black	କଳା
+blue	ନୀଳ
+channels	ଚ୍ୟାନେଲ
+color management	ରଙ୍ଗ ପରିଚାଳନା
+compression	ସଙ୍କୋଚନ
+copy	କପି କରନ୍ତୁ
+current	ବର୍ତ୍ତମାନର
+curve	କର୍ଭ
+disabled	ଅକ୍ଷମ
+enabled	ସକ୍ଷମ
+f-stop:	f-ଷ୍ଟପ:
+files	ଫାଇଲ
+fill	ଭରଣ
+green	ସବୁଜ
+image	ଇମେଜ
+inches	ଇଞ୍ଚ
+layer	ଲେୟାର
+layers	ଲେୟାର
+levels	ସ୍ତର
+lines/inch	ଲାଇନ/ଇଞ୍ଚ
+mask	ମାସ୍କ
+new	ନୂଆ
+off	ବନ୍ଦ
+on	ଚାଲୁ
+out of memory	ମେମୋରୀ ଶେଷ ହୋଇଗଲା
+pixel	ପିକ୍ସେଲ
+pixels	ପିକ୍ସେଲ
+pixels/cm	ପିକ୍ସେଲ/ସେମି
+pixels/inch	ପିକ୍ସେଲ/ଇଞ୍ଚ
+plug-ins	ପ୍ଲଗ-ଇନ
+px	px
+red	ଲାଲ
+seconds	ସେକେଣ୍ଡ
+shape	ଆକୃତି
+slice	ସ୍ଲାଇସ
+the layer is locked	ଲେୟାର ଲକ ଅଛି
+to:	ପର୍ଯ୍ୟନ୍ତ:
+white	ଧଳା

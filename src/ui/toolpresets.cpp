@@ -467,10 +467,11 @@ static int toolRank(Tool tool)
     return at != std::end(measured) ? static_cast<int>(at - std::begin(measured)) : 100 + static_cast<int>(tool);
 }
 
+static std::tuple<int, QString, QString> sortKey(const ToolPreset& p) { return {toolRank(p.tool), p.name.toLower(), p.name}; }
+
 void ToolPresetLibrary::sort()
 {
-    if (!sorted_) return;
-    std::ranges::stable_sort(presets_, {}, [](const ToolPreset& p) { return std::tuple(toolRank(p.tool), p.name.toLower(), p.name); });
+    if (sorted_) std::ranges::stable_sort(presets_, {}, sortKey);
 }
 
 void ToolPresetLibrary::setSortByTool(bool on)

@@ -295,6 +295,7 @@ Bold Italic	Fet kursiv
 Border	Ram
 Border Thickness	Kanttjocklek
 Border...	Ram…
+Border:	Ram:
 Border…	Ram…
 Both	Båda
 Both Axes	Båda axlarna
@@ -973,6 +974,7 @@ File Settings	Filinställningar
 File:	Arkiv:
 Files	Filer
 Fill	Fyllning
+Fill Color…	Fyllningsfärg…
 Fill Content	Fyllningsinnehåll
 Fill Layer	Fyllningslager
 Fill Opacity	Fyllningsopacitet
@@ -1332,7 +1334,9 @@ Italic	Kursiv
 JPEG Options	JPEG-alternativ
 Jag:	Taggig:
 Japanese	Japanska
+Justification	Marginaljustering
 Justification:	Marginaljustering:
+Justification…	Marginaljustering…
 Justify All	Marginaljustera alla
 Justify Last Centered	Marginaljustera med sista raden centrerad
 Justify Last Left	Marginaljustera med sista raden till vänster

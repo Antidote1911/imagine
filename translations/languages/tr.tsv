@@ -289,6 +289,7 @@ Bold Italic	Kalın İtalik
 Border	Kenarlık
 Border Thickness	Kenarlık Kalınlığı
 Border...	Kenarlık…
+Border:	Kenarlık:
 Border…	Kenarlık…
 Both	Her İkisi
 Both Axes	Her İki Eksen
@@ -950,6 +951,7 @@ File Settings	Dosya Ayarları
 File:	Dosya:
 Files	Dosyalar
 Fill	Doldur
+Fill Color…	Dolgu Rengi…
 Fill Content	İçeriği Doldur
 Fill Layer	Dolgu Katmanı
 Fill Opacity	Dolgu Opaklığı
@@ -1303,7 +1305,9 @@ JPEG Options	JPEG Seçenekleri
 Jag:	Jag:
 Japanese	Japonca
 Just now	az önce
+Justification	İki Yana Yaslama
 Justification:	İki Yana Yaslama:
+Justification…	İki Yana Yaslama…
 Justify All	Tümünü iki yana yasla
 Justify Last Centered	Son satır ortalı, iki yana yasla
 Justify Last Left	Son satır sola yaslı, iki yana yasla
@@ -1361,7 +1365,7 @@ Layer Via Copy	Kopyalama Yoluyla Katman
 Layer Via Cut	Kesim Yoluyla Katman
 Layer from Background	Arka Plandan Katman
 Layer from Background…	Arka Plandan Katman…
-Layer mask	Katman Maskesi
+Layer mask	Katman maskesi
 Layer:	Katman:
 Layers	Katmanlar
 Layers Panel Options	Katmanlar Paneli Seçenekleri

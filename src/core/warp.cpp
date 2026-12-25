@@ -11,6 +11,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <tuple>
 
 namespace img {
 
@@ -35,6 +36,16 @@ std::array<P2, 7> splitCubic(const std::array<P2, 4>& p, double t)
     const P2 a = lerp(p[0], p[1], t), b = lerp(p[1], p[2], t), c = lerp(p[2], p[3], t);
     const P2 d = lerp(a, b, t), e = lerp(b, c, t), f = lerp(d, e, t);
     return {p[0], a, d, f, e, c, p[3]};
+}
+
+// v de longueur 1 ; rien s'il n'en a pas
+std::optional<P2> direction(P2 v)
+{
+    const double largest = std::max(std::abs(v[0]), std::abs(v[1]));
+    if (!(largest > 1e-12)) return std::nullopt;
+    v = {v[0] / largest, v[1] / largest};
+    const double length = std::hypot(v[0], v[1]);
+    return P2{v[0] / length, v[1] / length};
 }
 
 // Carreau et paramètre local de s ; hors de 0..1, le paramètre déborde du carreau du bord (prolongement)
@@ -610,7 +621,68 @@ void BezierMesh::smoothLines(size_t i0, size_t i1, size_t j0, size_t j1)
     }
 }
 
-void BezierMesh::dragPoint(const std::vector<P2>& base, size_t index, P2 d)
+bool BezierMesh::isSplitPoint(size_t index) const
+{
+    const size_t i = index % nx(), j = index / nx();
+    return index < points.size() && i % 3 == 0 && j % 3 == 0 && ((i > 0 && i + 1 < nx()) || (j > 0 && j + 1 < ny()));
+}
+
+std::optional<std::pair<size_t, size_t>> BezierMesh::handlePair(size_t index) const
+{
+    if (index >= points.size()) return std::nullopt;
+    const size_t n = nx(), i = index % n, j = index / n;
+    const auto pair = [](size_t k, size_t count) -> std::optional<std::pair<size_t, size_t>> {
+        const size_t a = (k + 1) / 3 * 3;
+        if (a == 0 || a + 1 >= count) return std::nullopt;
+        return std::pair{a, 2 * a - k};
+    };
+    if (i % 3 != 0 && j % 3 == 0) {
+        if (const auto p = pair(i, n)) return std::pair{j * n + p->first, j * n + p->second};
+    } else if (i % 3 == 0 && j % 3 != 0) {
+        if (const auto p = pair(j, ny())) return std::pair{p->first * n + i, p->second * n + i};
+    }
+    return std::nullopt;
+}
+
+void BezierMesh::shiftHandle(size_t index, P2 d)
+{
+    const size_t n = nx(), i = index % n, j = index / n;
+    const auto shift = [&](size_t k) { points[k][0] += d[0], points[k][1] += d[1]; };
+    shift(index);
+    if (j % 3 == 0) {
+        if (j > 0) shift(index - n);
+        if (j + 1 < ny()) shift(index + n);
+    } else {
+        if (i > 0) shift(index - 1);
+        if (i + 1 < n) shift(index + 1);
+    }
+}
+
+void BezierMesh::alignHandles(size_t index)
+{
+    for (const size_t step : {size_t(1), nx()}) {
+        // Demandé à la poignée qui suit le point : seule une ligne qui continue en a une avant lui aussi
+        const auto pair = handlePair(index + step);
+        if (!pair || pair->first != index) continue;
+        const size_t before = pair->second;
+        const auto from = [&](size_t k) { return P2{points[k][0] - points[index][0], points[k][1] - points[index][1]}; };
+        const P2 l = from(before), r = from(index + step);
+        P2 line{r[0] - l[0], r[1] - l[1]};
+        if (std::hypot(line[0], line[1]) <= 1e-12) line = r; // les deux au même endroit : la droite va du point à lui
+        const double length = std::hypot(line[0], line[1]);
+        if (length <= 1e-12) continue;
+        const P2 u{line[0] / length, line[1] / length};
+        for (const auto& [at, h, side] : {std::tuple{before, l, -1.0}, std::tuple{index + step, r, 1.0}}) {
+            // Repliée sur l'autre, une poignée garde sa longueur au lieu de passer de l'autre côté
+            const double on = side * (h[0] * u[0] + h[1] * u[1]);
+            const double k = side * (on > 0 ? on : std::hypot(h[0], h[1]));
+            const P2 d{u[0] * k - h[0], u[1] * k - h[1]};
+            if (std::hypot(d[0], d[1]) > 1e-9 * length) shiftHandle(at, d); // sinon elle est déjà sur la droite
+        }
+    }
+}
+
+void BezierMesh::dragPoint(const std::vector<P2>& base, size_t index, P2 d, bool corner)
 {
     if (base.size() != points.size() || index >= base.size() || !std::isfinite(d[0]) || !std::isfinite(d[1])) return;
     points = base;
@@ -623,33 +695,36 @@ void BezierMesh::dragPoint(const std::vector<P2>& base, size_t index, P2 d)
         }
     };
     const auto ii = static_cast<std::ptrdiff_t>(i), jj = static_cast<std::ptrdiff_t>(j);
-    // Écarts de part et d'autre de la borne intérieure k
-    const auto span = [](const std::vector<double>& knots, size_t k) -> std::optional<std::pair<double, double>> {
-        if (k > 0 && k + 1 < knots.size()) return std::pair{knots[k] - knots[k - 1], knots[k + 1] - knots[k]};
-        return std::nullopt;
-    };
     if (i % 3 == 0 && j % 3 == 0) {
         for (int dj = -1; dj <= 1; ++dj)
             for (int di = -1; di <= 1; ++di) shift(ii + di, jj + dj, d);
-    } else if (i % 3 == 0) {
-        // Une poignée le long d'une ligne verticale emmène les deux points voisins de part et d'autre
-        const size_t r = j % 3;
-        for (int di = -1; di <= 1; ++di) shift(ii + di, jj, d);
-        if (const auto sp = span(vs, j / 3 + (r == 2 ? 1 : 0))) {
-            const auto [hl, hr] = *sp;
-            const std::ptrdiff_t other = r == 1 ? jj - 2 : jj + 2;
-            const double k = r == 1 ? hl / hr : hr / hl;
-            for (int di = -1; di <= 1; ++di) shift(ii + di, other, {-d[0] * k, -d[1] * k});
+    } else if (const auto pair = handlePair(index)) {
+        const auto [anchor, other] = *pair;
+        const auto from = [&](size_t k) { return P2{base[k][0] - base[anchor][0], base[k][1] - base[anchor][1]}; };
+        const P2 old = from(index);
+        shiftHandle(index, d);
+        // Une poignée ramenée sur son point n'a plus de direction : les autres restent
+        const auto to = direction({old[0] + d[0], old[1] + d[1]});
+        if (corner || !to) return;
+        double cos = 0, sin = 0;
+        if (const auto was = direction(old)) {
+            cos = (*was)[0] * (*to)[0] + (*was)[1] * (*to)[1], sin = (*was)[0] * (*to)[1] - (*was)[1] * (*to)[0];
+        } else {
+            // Partie de son point, elle n'a pas d'angle : celle d'en face va à l'opposé
+            const P2 h = from(other);
+            const double length = std::hypot(h[0], h[1]);
+            shiftHandle(other, {-(*to)[0] * length - h[0], -(*to)[1] * length - h[1]});
+            return;
         }
-    } else if (j % 3 == 0) {
-        const size_t r = i % 3;
-        for (int dj = -1; dj <= 1; ++dj) shift(ii, jj + dj, d);
-        if (const auto sp = span(us, i / 3 + (r == 2 ? 1 : 0))) {
-            const auto [hl, hr] = *sp;
-            const std::ptrdiff_t other = r == 1 ? ii - 2 : ii + 2;
-            const double k = r == 1 ? hl / hr : hr / hl;
-            for (int dj = -1; dj <= 1; ++dj) shift(other, jj + dj, {-d[0] * k, -d[1] * k});
-        }
+        const auto turn = [&](size_t k) {
+            const P2 h = from(k);
+            shiftHandle(k, {h[0] * cos - h[1] * sin - h[0], h[0] * sin + h[1] * cos - h[1]});
+        };
+        turn(other);
+        const size_t across = (index > anchor ? index - anchor : anchor - index) == 1 ? n : 1;
+        if (const auto crossing = handlePair(anchor + across); crossing && crossing->first == anchor) turn(crossing->second), turn(anchor + across);
+    } else if (i % 3 == 0 || j % 3 == 0) {
+        shiftHandle(index, d);
     } else {
         shift(ii, jj, d);
     }
@@ -680,6 +755,47 @@ Box BezierMesh::controlBounds() const
 }
 
 // ---------------------------------------------------------------- déformation
+
+void Warp::keepCorners(const std::vector<P2>& kept)
+{
+    std::vector<P2> out;
+    if (style == WarpStyle::Custom && mesh) {
+        // Une édition copie les nœuds qu'elle garde : la comparaison est exacte (PhotoCraft)
+        const auto knot = [](const std::vector<double>& knots, double v) { return static_cast<size_t>(std::find(knots.begin(), knots.end(), v) - knots.begin()); };
+        for (const P2& c : kept) {
+            const size_t i = knot(mesh->us, c[0]), j = knot(mesh->vs, c[1]);
+            if (i < mesh->us.size() && j < mesh->vs.size() && mesh->isSplitPoint(3 * j * mesh->nx() + 3 * i) && std::find(out.begin(), out.end(), c) == out.end())
+                out.push_back(c);
+        }
+    }
+    corners = std::move(out);
+}
+
+bool Warp::isCorner(size_t index) const
+{
+    if (style != WarpStyle::Custom || !mesh || !mesh->isSplitPoint(index)) return false;
+    return std::find(corners.begin(), corners.end(), P2{mesh->us[index % mesh->nx() / 3], mesh->vs[index / mesh->nx() / 3]}) != corners.end();
+}
+
+bool Warp::convertAnchor(size_t index)
+{
+    if (style != WarpStyle::Custom || !mesh || !mesh->isSplitPoint(index)) return false;
+    const P2 at{mesh->us[index % mesh->nx() / 3], mesh->vs[index / mesh->nx() / 3]};
+    if (isCorner(index)) {
+        std::erase(corners, at);
+        mesh->alignHandles(index);
+    } else {
+        corners.push_back(at);
+    }
+    return true;
+}
+
+void Warp::dragPoint(const std::vector<P2>& base, size_t index, P2 d)
+{
+    if (!mesh) return;
+    const auto pair = mesh->handlePair(index);
+    mesh->dragPoint(base, index, d, pair && isCorner(pair->first));
+}
 
 std::pair<double, double> Warp::map(double x, double y) const
 {
@@ -942,6 +1058,7 @@ std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how
     out.style = WarpStyle::Custom;
     out.bounds = w.bounds;
     out.mesh = std::move(mesh);
+    out.keepCorners(w.corners);
     return out;
 }
 
@@ -960,6 +1077,7 @@ Warp resizeWarp(const Warp& w, size_t columns, size_t rows)
     out.style = WarpStyle::Custom;
     out.bounds = w.bounds;
     out.mesh = BezierMesh::fit([&mesh](double s, double t) { return mesh.eval(s, t); }, knots(columns), knots(rows));
+    out.keepCorners(w.corners);
     return out;
 }
 

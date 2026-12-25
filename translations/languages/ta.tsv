@@ -276,6 +276,7 @@ Bold Italic	தடித்த சாய்வு
 Border	எல்லை
 Border Thickness	எல்லை தடிமன்
 Border...	எல்லை…
+Border:	எல்லை:
 Border…	எல்லை…
 Both	இரண்டும்
 Both Axes	இரு அச்சுகளும்
@@ -915,6 +916,7 @@ File Settings	கோப்பு அமைப்புகள்
 File:	கோப்பு:
 Files	கோப்புகள்
 Fill	நிரப்பு
+Fill Color…	நிரப்பு நிறம்…
 Fill Content	நிரப்பு உள்ளடக்கம்
 Fill Layer	நிரப்பு அடுக்கு
 Fill Opacity	நிரப்பு ஒளிபுகாமை
@@ -1213,6 +1215,7 @@ Indigo	அவுரி
 Infinite	முடிவிலி
 Inflate	ஊதிப்பெருக்கு
 Info	தகவல்
+Info Panel Options	தகவல் பலக விருப்பங்கள்
 Initial Direction	தொடக்கத் திசை
 Ink Characteristics	மை பண்புகள்
 Ink Outlines	மை வெளிக்கோடுகள்
@@ -1252,7 +1255,9 @@ Isolate Layers	அடுக்குகளைத் தனிமைப்பட�
 Italic	சாய்வு
 JPEG Options	JPEG விருப்பங்கள்
 Jag:	ஜாக்:
+Justification	இருபுறச் சீரமைப்பு
 Justification:	இருபுறச் சீரமைப்பு:
+Justification…	இருபுறச் சீரமைப்பு…
 Justify All	அனைத்தையும் இருபுறமும் சமப்படுத்து
 Justify Last Centered	கடைசி வரியை மையப்படுத்தி சமப்படுத்து
 Justify Last Left	கடைசி வரியை இடதுபுறம் சமப்படுத்து
@@ -1305,7 +1310,7 @@ Layer Via Copy	நகல் வழியாக அடுக்கு
 Layer Via Cut	வெட்டு வழியாக அடுக்கு
 Layer from Background	பின்னணியிலிருந்து அடுக்கு
 Layer from Background…	பின்னணியிலிருந்து அடுக்கு…
-Layer mask	அடுக்கு மறைப்பு
+Layer mask	அடுக்கு முகமூடி
 Layer:	அடுக்கு:
 Layers	அடுக்குகள்
 Layers Panel Options	அடுக்குகள் பலக விருப்பங்கள்
@@ -2543,6 +2548,8 @@ Use Tablet Pressure	டேப்லெட் அழுத்தத்தைப�
 Use the embedded profile (%1)	உட்பொதிந்த சுயவிவரத்தைப் பயன்படுத்து (%1)
 Use:	பயன்படுத்து:
 Uses the foreground and background colors.	முன்புற மற்றும் பின்னணி நிறங்களைப் பயன்படுத்துகிறது.
+Value	மதிப்பு
+Value:	மதிப்பு:
 Vanishing Point	மறையும் புள்ளி
 Vanishing Point: click four corners to create a plane	மறையும் புள்ளி: தளத்தை உருவாக்க நான்கு மூலைகளைக் கிளிக் செய்யவும்
 Vanishing Point…	மறையும் புள்ளி…

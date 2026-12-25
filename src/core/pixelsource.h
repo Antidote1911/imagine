@@ -70,6 +70,7 @@ Plane mergedPart(const Document& doc, Rect r);
 struct PixelClip {
     Plane plane;
     Rect size; // zone copiée, depuis (0, 0) dans plane
+    std::vector<int> components{}; // plusieurs couches de couleur copiées seules : lesquelles
     bool empty() const { return size.empty(); }
 };
 // La zone r (document) de l'image, son alpha multiplié par la sélection
@@ -79,6 +80,13 @@ std::vector<uint8_t> clipBytes(const PixelClip& clip);
 std::vector<uint8_t> encodeClip(const PixelClip& clip);
 std::shared_ptr<const PixelClip> decodeClip(const uint8_t* data, size_t size);
 bool sameClip(const std::shared_ptr<const PixelClip>& a, const std::shared_ptr<const PixelClip>& b); // mêmes valeurs
+// Copier avec des couches de couleur ciblées (targets : bits 1, 2, 4, 8) : une seule devient une copie en gris, en ton ;
+// plusieurs gardent leurs valeurs, les autres à zéro. Un pixel est copié aussi fort qu'il est opaque ; vide si la zone n'a
+// aucun pixel (PhotoCraft channel_clip.rs #2307, #29072, #29304)
+PixelClip copyChannels(const Plane& layer, const DocumentColor& c, Rect r, const Mask& selection, uint8_t targets);
+// Coller dans les couches ciblées, le coin de la copie en (x, y) du document : une couche prend la luminosité, plusieurs
+// prennent chacune la leur. limit : Coller dedans (inside) ou dehors. La transparence du calque reste la même
+void pasteChannels(Plane& layer, const DocumentColor& c, Rect canvas, const PixelClip& clip, int x, int y, uint8_t targets, const Mask* limit, bool inside);
 // Pose la copie depuis l'origine du calque, dans le format c
 void pastePixels(Plane& layer, const DocumentColor& c, const PixelClip& clip);
 

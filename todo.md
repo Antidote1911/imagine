@@ -38,7 +38,51 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.43.0
+### Après la version 0.44.0
+
+- [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, interface, série 256 :
+      - transformations bicubiques filtrées par axe, aperçu à sa place dans la pile, points d'angle de la déformation gardés dans le
+        fichier Imagine ; Rogner : remplissage synthétisé sans arrière-plan ;
+      - styles de caractères chargés d'un PSD, interlignage automatique de 0 à 500 % (#29165) ; unité par champ L, H, X, Y ;
+      - menus Calques simplifiés, cadres de documents gardés, barre d'options par espace de travail, bordure du canevas (#25949) ;
+      - calques, pixels sélectionnés et arrière-plan glissés vers un autre document, dans ses couleurs (#27054).
+      Essais `testWarp`, `testBitmapFill`, `simplifiedLayerMenus`, `characterStylesLoad`, `paragraphAutoLeading`,
+      `moveToolDragsToAnotherDocument`, `receivedLayersTakeTheColors`, `canvasBorderLine`.
+- [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, pixels, série 257 :
+      - calques Luminosité/Contraste anciens, Dispersion, Personnalisé, Désentrelacement, Océan (#25569, #27275, #27884, #27976, #28766) ;
+      - Forme d'historique artistique, Crayon et Remplir en valeurs exactes, dégradé sur un ton direct (#31200, #28460, #28550,
+        #28555, #28556, #27163) ;
+      - 56 couches au plus, collage dans la couche ciblée, Multicouche, Couleurs indexées, Bitmap (#29077, #1035, #29072, #28413,
+        #28414, #29061, #29062, #28984, #29262) ;
+      - damier en lumière linéaire, pastilles en gris (#25999, #27758, #27767).
+      Essais `channelLimit`, `pasteIntoChannel`, `multichannelTargets`, `pencilStoredLevels`, `spotGradientTone`, `checkerLinearLight`.
+- Rendus changés par ces deux séries pour un document existant : calques Luminosité/Contraste anciens (pivot 127) ; filtres dynamiques
+  recalculés en Dispersion « Boucler », Désentrelacement, Océan et Personnalisé tout à zéro ; transformations bicubiques recalculées à échelles
+  inégales ; texte de PSD dont l'interlignage automatique n'est pas de 120 %.
+- Contrôle des séries 256 et 257 : 985 essais d'interface et `core_test` sans échec ; 54 essais liés sous AddressSanitizer et UBSan et 28 sous
+  ThreadSanitizer, aucun défaut.
+- [x] Gujarati, kannada, malayalam et odia (PhotoCraft `25d9a58c06`), catalogues à jour de craft-i18n (`3cce58e1cf`) : hindi presque complet, 37 langues en
+  plus du français et de l'anglais, série 258. Essai `catalogLanguages`. Non relus par des personnes qui les parlent.
+- [x] Copier, Couper, Coller et Effacer avec une ou plusieurs couches de couleur ciblées (PhotoCraft #2307, #2698, #2720, #29072, #29304), série 259 :
+  copie en gris, collage de la luminosité dans la couche, autres couches et transparence intactes, pixels collés sélectionnés ; une copie en gris de
+  16 ou 32 bits garde sa finesse dans un masque. Essai `copyOneColorChannel` (RVB et CMJN, 8, 16 et 32 bits). Écart : une copie en gris collée dans
+  plusieurs encres CMJN y entre en ton ; PhotoCraft y pose le gris tel quel, donc inversé.
+- [x] « Tout verrouiller » garde aussi les masques (PhotoCraft `mask_lock_all.rs`), série 260 : peindre, remplir, coller, supprimer, réinitialiser et ajouter
+  un masque sont refusés, comme Coller dedans et dehors dans un groupe tout verrouillé ; le verrou des pixels empêche d'appliquer le masque.
+  Ajouter un masque le donne à tous les calques choisis qui n'en ont pas, en une étape. Essai `maskLockAll`.
+- Contrôle des séries 259 et 260 : 987 essais d'interface et `core_test` sans échec ; 41 puis 60 essais liés sous AddressSanitizer et UBSan, aucun défaut.
+- [x] Aperçu réel du pinceau (chantier 1 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 261 : le résultat du prochain clic se voit sous la
+  pointe, identique au clic au pixel près en 8, 16 et 32 bits. Essais `brushResultPreview`, `brushResultPreviewRetouch`,
+  `brushResultPreviewModes`, `brushResultPreviewLeaves`. Mesuré sur 6000 × 4000 en 8, 16 et 32 bits : trait inchangé, survol au plus 0,011 ms de plus en
+  médiane. Au stylet, l'aperçu suppose la pression entière. À essayer sur une vraie carte graphique et avec un vrai stylet ; sous Xvfb en
+  OpenGL, `brushResultPreviewLeaves` échoue à l'étape de la touche X, sans doute faute de gestionnaire de fenêtres.
+- [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
+- [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
+- [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.
+- [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
+- Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
+
+### Version 0.44.0
 
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
 - [x] Marionnette, perspective et modules externes en filtres dynamiques ; variantes de glyphes d'un PSD ; tons directs imprimés en PDF. Vérifications en série 250.
@@ -60,6 +104,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.
 - [ ] Même gain à trouver pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : encore calculés en entier.
+- Contrôle avant publication : 1380 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut, 16 minutes ; 18 sous ThreadSanitizer, aucun conflit
+  (`testBeautyRetouch` ne se lit pas avec cet outil : module WebAssembly). 574 fichiers convertis à l'identique avant et après la série 255.
 
 ### Version 0.43.0
 

@@ -286,6 +286,7 @@ Bold Italic	Έντονα πλάγια
 Border	Περίγραμμα
 Border Thickness	Πάχος περιγράμματος
 Border...	Περίγραμμα…
+Border:	Περίγραμμα:
 Border…	Περίγραμμα…
 Both	Και τα δύο
 Both Axes	Και οι δύο άξονες
@@ -947,6 +948,7 @@ File Settings	Ρυθμίσεις αρχείου
 File:	Αρχείο:
 Files	Αρχεία
 Fill	Γέμισμα
+Fill Color…	Χρώμα γεμίσματος…
 Fill Content	Περιεχόμενο γεμίσματος
 Fill Layer	Επίπεδο γεμίσματος
 Fill Opacity	Αδιαφάνεια γεμίσματος
@@ -1298,7 +1300,9 @@ JPEG Options	Επιλογές JPEG
 Jag:	Οδοντωτό:
 Japanese	Ιαπωνικά
 Just now	μόλις τώρα
+Justification	Πλήρης στοίχιση
 Justification:	Πλήρης στοίχιση:
+Justification…	Πλήρης στοίχιση…
 Justify All	Πλήρης στοίχιση όλων των γραμμών
 Justify Last Centered	Πλήρης στοίχιση με κεντραρισμένη τελευταία γραμμή
 Justify Last Left	Πλήρης στοίχιση με τελευταία γραμμή αριστερά
@@ -1355,7 +1359,7 @@ Layer Via Copy	Επίπεδο μέσω αντιγραφής
 Layer Via Cut	Επίπεδο μέσω αποκοπής
 Layer from Background	Επίπεδο από φόντο
 Layer from Background…	Επίπεδο από φόντο…
-Layer mask	Μάσκα επιπέδου
+Layer mask	Μάσκα στρώσης
 Layer:	Επίπεδο:
 Layers	Επίπεδα
 Layers Panel Options	Επιλογές πίνακα επιπέδων
@@ -2630,6 +2634,7 @@ Use Tablet Pressure	Χρήση πίεσης γραφίδας
 Use the embedded profile (%1)	Χρήση ενσωματωμένου προφίλ (%1)
 Use:	Χρήση:
 Uses the foreground and background colors.	Χρησιμοποιεί τα χρώματα προσκηνίου και φόντου.
+Value	Τιμή
 Value:	Τιμή:
 Vanishing Point	Σημείο φυγής
 Vanishing Point: click four corners to create a plane	Σημείο φυγής: κάντε κλικ σε τέσσερις γωνίες για να δημιουργήσετε ένα επίπεδο

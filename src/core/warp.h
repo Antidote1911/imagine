@@ -41,13 +41,21 @@ struct BezierMesh {
     std::pair<double, double> paramAt(P2 p) const;
     // Glisser dans un carreau (base : la grille au début du geste) et glisser un point de contrôle
     void pull(const std::vector<P2>& base, double s, double t, P2 d);
-    void dragPoint(const std::vector<P2>& base, size_t index, P2 d);
+    // Une poignée d'un point de fractionnement fait tourner du même angle celle d'en face et, dans la grille, les deux de
+    // la ligne qui la croise, longueurs gardées ; à un point d'angle (corner), les autres restent (PhotoCraft #28381, #28872)
+    void dragPoint(const std::vector<P2>& base, size_t index, P2 d, bool corner = false);
+    // Ancre d'une ligne de fractionnement, dans la grille ou sur son bord ; les quatre coins n'en sont pas
+    bool isSplitPoint(size_t index) const;
+    // Le point de fractionnement de cette poignée et la poignée d'en face, quand une ligne passe par lui
+    std::optional<std::pair<size_t, size_t>> handlePair(size_t index) const;
+    void alignHandles(size_t index); // les paires de poignées de ce point sur une droite qui passe par lui
     // Glisser plusieurs ancres choisies : chacune bouge comme seule depuis la même grille, les déplacements s'ajoutent
     void dragPoints(const std::vector<P2>& base, const std::vector<size_t>& anchors, size_t index, P2 d);
     Box controlBounds() const;
 
 private:
     void transpose();
+    void shiftHandle(size_t index, P2 d); // avec ses deux voisins en travers de sa ligne
     void smoothLines(size_t i0, size_t i1, size_t j0, size_t j1);
 };
 
@@ -91,8 +99,16 @@ struct Warp {
     std::optional<BezierMesh> mesh; // déformation personnalisée, grille du cylindre
     std::vector<double> values;     // les sept valeurs du cylindre ; vide pour les autres styles
     P2 moved{0, 0};                 // un style déplacé tout entier garde sa forme et sa courbure (PhotoCraft #27831) ; nul pour une grille
+    std::vector<P2> corners;        // points de fractionnement d'angle, par leurs nœuds (u, v) ; les autres sont lisses (PhotoCraft #28381)
     bool operator==(const Warp&) const = default;
 
+    // Garde parmi kept ceux qui sont encore des points de fractionnement de la grille
+    void keepCorners(const std::vector<P2>& kept);
+    bool isCorner(size_t index) const;
+    // Convertir le point d'ancrage : lisse à angle ne bouge rien, angle à lisse réaligne les poignées ; faux pour tout autre point
+    bool convertAnchor(size_t index);
+    // Glisser les points choisis (ou le seul index) depuis base, aux règles de leurs points lisses ou d'angle
+    void dragPoint(const std::vector<P2>& base, size_t index, P2 d);
     std::pair<double, double> map(double x, double y) const;
     // Le point de la boîte que map() pose au plus près de (x, y) : l'inverse là où la déformation dessine, sinon le point
     // atteint le plus proche. Rien pour un point ou une boîte sans valeur finie

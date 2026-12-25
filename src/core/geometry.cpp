@@ -995,7 +995,6 @@ Rect layerFrame(const Layer& layer)
             const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
             b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
         }
-    b = shownThroughMask(layer, b);
     if (b.empty() && (layer.adjustment || layer.filterLayer) && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
     return b;
 }
@@ -1288,6 +1287,23 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target, bo
     return {r.empty() ? CopyPlace::None : CopyPlace::Bounds, r};
 }
 } // namespace
+
+Rect copiedBounds(const Document& doc, const std::vector<int>& blocks)
+{
+    // Les masques viennent avec la copie, liés ou non : ils limitent tous ce qui s'en voit
+    Document linked = doc;
+    for (const int b : blocks)
+        for (int k = linked.subtreeStart(b); k <= b; ++k) {
+            Layer& l = linked.layer(k);
+            if (l.mask) l.mask->linked = true;
+            if (l.vmask) l.vmask->linked = true;
+        }
+    Rect all;
+    for (const int i : blocks)
+        if (!linked.layer(i).filterLayer)
+            if (const auto [place, r] = copyPlace(linked, i, linked.bounds(), false); place != CopyPlace::Stationary) all = all.united(r);
+    return all.empty() ? doc.bounds() : all;
+}
 
 std::pair<int, int> sharedArtboardOrigin(const Document& doc, const std::vector<int>& blocks)
 {

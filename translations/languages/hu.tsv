@@ -292,6 +292,7 @@ Bold Italic	Félkövér dőlt
 Border	Szegély
 Border Thickness	Szegély vastagsága
 Border...	Szegély…
+Border:	Szegély:
 Border…	Szegély…
 Both	Mindkettő
 Both Axes	Mindkét tengely
@@ -964,6 +965,7 @@ File Settings	Fájlbeállítások
 File:	Fájl:
 Files	Fájlok
 Fill	Kitöltés
+Fill Color…	Kitöltőszín…
 Fill Content	Kitöltés tartalma
 Fill Layer	Kitöltőréteg
 Fill Opacity	Kitöltés átlátszatlansága
@@ -1322,7 +1324,9 @@ JPEG Options	JPEG-beállítások
 Jag:	Cakkos:
 Japanese	Japán
 Just now	épp most
+Justification	Sorkizárás
 Justification:	Sorkizárás:
+Justification…	Sorkizárás…
 Justify All	Teljes sorkizárás
 Justify Last Centered	Sorkizárt, utolsó sor középen
 Justify Last Left	Sorkizárt, utolsó sor balra

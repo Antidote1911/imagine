@@ -180,6 +180,8 @@ public:
     // ne porte alors que sur lui (PhotoCraft #13210) ; −1 sinon
     int pointMenuSubpath(QPointF docPos) const;
     int shapeLayerAt(QPointF docPos) const;
+    // Outil Rectangle : le clic droit ouvre le menu des formes à cet endroit (PhotoCraft #27746)
+    bool rectangleMenuAt(QPointF docPos) const;
     std::vector<int> selectedComponents() const;      // composants du tracé dont un point est choisi
     void selectComponents(int first, int count);      // count composants à partir de first (collage)
     // Alignement et Disposition des tracés sur les composants choisis (voir OptionsBar::pathAlignRequested)
@@ -189,6 +191,8 @@ public:
     // Supprime les points ou sous-tracés choisis (Suppr)
     bool deleteSelectedPathParts();
     bool deletableTargetPath() const; // Suppr retire le tracé visé
+    // Édition › Effacer supprime le tracé de travail choisi dans le panneau Tracés, sans sélection (PhotoCraft #29600)
+    bool clearsWorkPath() const;
     // Opération des sous-tracés choisis (barre d'options des outils de tracé)
     void setSelectedSubpathsOp(img::PathOp op);
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
@@ -358,6 +362,8 @@ public:
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
     // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
     void warpSplit(img::WarpSplit how);
+    std::optional<size_t> pickedSplitPoint() const; // la seule ancre choisie de la grille, si une ligne y passe
+    bool convertWarpAnchor(); // cette ancre passe de lisse à angle, ou l'inverse
     std::vector<size_t> warpSelectedAnchors() const { return warpSelection(); } // ancres choisies de la grille
     // Edition › Déformation de la marionnette (canvaspuppet.cpp) : false si le calque actif ne s'y prête pas ou
     // n'a aucun pixel assez opaque. Les épingles et les options sont dans ToolState::transform.puppet.
@@ -424,6 +430,27 @@ public:
     bool hasArtboardPasteboard() const;
     QColor pasteboard() const { return pasteboard_; }
     bool spaceHeld() const { return spaceDown_; }
+    // Glisser de l'outil Déplacement qu'un autre document peut prendre (PhotoCraft layer_transfer.rs) : des calques, les
+    // pixels sélectionnés, ou l'arrière-plan seul calque de son document
+    struct LayerDrag {
+        QPointF grab;            // le point du document appuyé
+        bool pixels = false;     // les pixels sélectionnés, et non des calques entiers
+        uint64_t background = 0; // l'identifiant de l'arrière-plan
+        bool offers = false;     // revenu dans son document, il propose sa conversion ; sinon il dit qu'il est verrouillé
+    };
+    std::optional<LayerDrag> layerDrag() const;
+    void abandonLayerDrag(); // rien n'a bougé, aucune étape
+    // Demandé à chaque mouvement et au relâchement d'un tel glisser ; vrai : un autre document l'a pris, et il est abandonné ici
+    std::function<bool(QPoint global, bool released, Qt::KeyboardModifiers mods)> layerDragOut;
+    // Bordure de l'image : ombre portée, ligne noire d'un pixel d'écran juste autour (PhotoCraft #25949), ou rien
+    enum class Border { Shadow, Line, None };
+    void setBorder(Border b)
+    {
+        if (border_ == b) return;
+        border_ = b;
+        refreshChecker();
+    }
+    bool showsShadow() const { return border_ == Border::Shadow && !hasArtboardPasteboard(); }
     void setPasteboard(const QColor& c)
     {
         pasteboard_ = c;
@@ -1074,6 +1101,8 @@ private:
     void paintObjectFinder(QPainter& painter);
     std::shared_ptr<const img::QuickRegion> cachedObject(QPointF point) const;
     static void paintPicture(QPainter& p, const Frame& picture, const QRect& exposed);
+    Border border_ = Border::Shadow;
+    void paintBorderLine(QPainter& p, const QRectF& document) const;
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
@@ -1646,6 +1675,11 @@ public:
 private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
     bool outlineTool() const;
+    std::vector<img::Layer> moveBefore_; // les calques à l'appui de l'outil Déplacement, pour abandonner le geste
+    int moveActive_ = -1;
+    uint64_t loneBackground_ = 0;  // l'arrière-plan appuyé, seul calque de son document
+    bool backgroundAlert_ = false; // le tirer dit qu'il est verrouillé, au lieu de proposer sa conversion
+    bool dragLeaves(QPointF global, bool released, Qt::KeyboardModifiers mods);
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
     bool moveDuplicated_ = false;   // ce déplacement a déjà copié les calques
     bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
@@ -1728,6 +1762,10 @@ private:
     bool moveStandIn(Qt::KeyboardModifiers mods) const; // Ctrl tenu : l'outil Déplacement, le temps du geste
     void movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn);
     bool layerMarqueeAdd_ = false, layerMarqueeStandIn_ = false;
+    std::vector<int> layerMarqueeFrom_; // les calques choisis à l'appui, et l'actif (-1 : aucun)
+    int layerMarqueeActive_ = -1;
+    void pickMarqueeLayers();           // ceux que le cadre touche à présent (PhotoCraft #28543)
+    void endLayerMarquee();
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
     int pathMarqueeTarget_ = -1; // le tracé de ces points

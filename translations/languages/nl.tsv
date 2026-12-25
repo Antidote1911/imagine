@@ -287,6 +287,7 @@ Bold Italic	Vet cursief
 Border	Rand
 Border Thickness	Randdikte
 Border...	Rand…
+Border:	Rand:
 Border…	Rand…
 Both	Beide
 Both Axes	Beide assen
@@ -948,6 +949,7 @@ File Settings	Bestandsinstellingen
 File:	Bestand:
 Files	Bestanden
 Fill	Vulling
+Fill Color…	Vulkleur…
 Fill Content	Vulinhoud
 Fill Layer	Opvullaag
 Fill Opacity	Vuldekking
@@ -1300,7 +1302,9 @@ Italic	Cursief
 JPEG Options	JPEG-opties
 Jag:	Kartelrand:
 Japanese	Japans
+Justification	Uitvulling
 Justification:	Uitvulling:
+Justification…	Uitvulling…
 Justify All	Alles uitvullen
 Justify Last Centered	Uitvullen, laatste regel gecentreerd
 Justify Last Left	Uitvullen, laatste regel links
@@ -2632,6 +2636,8 @@ Use Tablet Pressure	Tabletdruk gebruiken
 Use the embedded profile (%1)	Het ingesloten profiel gebruiken (%1)
 Use:	Gebruiken:
 Uses the foreground and background colors.	Gebruikt de voorgrond- en achtergrondkleur.
+Value	Waarde
+Value:	Waarde:
 Vanishing Point	Verdwijnpunt
 Vanishing Point: click four corners to create a plane	Verdwijnpunt: klik op vier hoeken om een vlak te maken
 Vanishing Point…	Verdwijnpunt…

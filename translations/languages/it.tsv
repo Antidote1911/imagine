@@ -7,6 +7,7 @@
 %1 (was %2)	%1 (prima %2)
 %1 h ago	%1 h fa
 %1 min ago	%1 min fa
+%1 pixels/inch	%1 pixel/pollice
 %1 px x %2 px (%3 ppi)	%1 px × %2 px (%3 ppi)
 %1%	%1%
 &Preview	Anteprima
@@ -64,6 +65,7 @@ Adaptive	Adattivo
 Adaptive Wide Angle	Grandangolo adattivo
 Adaptive Wide Angle…	Grandangolo adattivo…
 Add	Aggiungi
+Add Anchor Point	Aggiungi punto di ancoraggio
 Add Anchor Point Tool	Strumento Aggiungi punto di ancoraggio
 Add Layer Above to Selection	Aggiungi livello sopra alla selezione
 Add Layer Below to Selection	Aggiungi livello sotto alla selezione
@@ -88,6 +90,7 @@ Add “copy” to Copied Layers and Groups	Aggiungi «copia» ai livelli e ai gr
 Adjust Interval for Loops	Regola intervallo per cicli
 Adjust for Zoom	Regola per zoom
 Adjustment	Regolazione
+Adjustment Composite	Composito delle regolazioni
 Adjustment preview	Anteprima regolazione
 Adjustment:	Regolazione:
 Adjustments	Regolazioni
@@ -99,9 +102,11 @@ After	Dopo
 Again	Ripeti
 Align	Allinea
 Align Bottom Edges	Allinea i bordi inferiori
+Align Edges	Allinea bordi
 Align Horizontal Centers	Allinea centri orizzontali
 Align Left Edges	Allinea bordi sinistri
 Align Right Edges	Allinea bordi destri
+Align To:	Allinea a:
 Align Top Edges	Allinea i bordi superiori
 Align Vertical Centers	Allinea i centri verticali
 Align and Distribute	Allinea e distribuisci
@@ -120,6 +125,7 @@ All Caps	Tutto maiuscolo
 All Layers	Tutti i livelli
 All Slices	Tutte le sezioni
 All User Slices	Tutte le sezioni utente
+All Visible Layers	Tutti i livelli visibili
 Allow Continue	Consenti di continuare
 Allow Non-Linear History	Consenti cronologia non lineare
 Alpha	Alfa
@@ -144,6 +150,7 @@ Angle:	Angolo:
 Angled Strokes	Tracce angolate
 Animated Zoom	Zoom animato
 Anisotropic	Anisotropico
+Answer the open question first.	Prima rispondi alla domanda aperta.
 Anti-Alias	Anti-alias
 Anti-alias	Anti-alias
 Appearance	Aspetto
@@ -166,11 +173,13 @@ Area	Area
 Area:	Area:
 Around Center	Attorno al centro
 Arrange	Disponi
+Arrowheads	Punte di freccia
 Arrows	Frecce
 Art History Brush	Pennello storia artistica
 Art History Brush Tool	Strumento Pennello storia artistica
 Artboard	Tavola da disegno
 Artboard Background Color	Colore sfondo tavola da disegno
+Artboard Content Only	Solo contenuto della tavola da disegno
 Artboard Guides	Guide tavola da disegno
 Artboard Tool	Strumento Tavola da disegno
 Artboard from Group	Tavola da gruppo
@@ -184,6 +193,7 @@ Artboards to PDF	Tavole da disegno in PDF
 Artboards to PDF…	Tavole da disegno in PDF…
 Artboard…	Tavola da disegno…
 Artistic	Artistico
+As:	Come:
 Ask	Chiedi
 Ask When Pasting	Chiedi quando incolli
 Assign Profile	Assegna profilo
@@ -201,6 +211,8 @@ Auto Color	Colore automatico
 Auto Contrast	Contrasto automatico
 Auto Erase	Cancellazione automatica
 Auto Hide	Nascondi automaticamente
+Auto Refresh	Aggiornamento automatico
+Auto Scale Image	Scala automaticamente l'immagine
 Auto Show Overlay	Mostra sovrapposizione automaticamente
 Auto Tone	Tono automatico
 Auto-Align Layers	Allinea automaticamente livelli
@@ -297,6 +309,7 @@ Bold Italic	Grassetto corsivo
 Border	Bordo
 Border Thickness	Spessore bordo
 Border...	Bordo…
+Border:	Bordo:
 Border…	Bordo…
 Both	Entrambe
 Both Axes	Entrambi gli assi
@@ -354,6 +367,7 @@ Camera Make	Marca fotocamera
 Camera Model	Modello fotocamera
 Cancel	Annulla
 Cancel Transform	Annulla trasformazione
+Cancel current crop operation	Annulla l'operazione di ritaglio corrente
 Cancel transform (Esc)	Annulla trasformazione (Esc)
 Canvas	Quadro
 Canvas Extension Color:	Colore estensione quadro:
@@ -378,6 +392,7 @@ Change All	Cambia tutto
 Change To:	Cambia in:
 Channel Mixer	Miscelatore canali
 Channel Mixer…	Miscelatore canali…
+Channel Options	Opzioni canale
 Channel Options…	Opzioni canale…
 Channel:	Canale:
 Channels	Canali
@@ -397,14 +412,17 @@ Checkerboard	Scacchiera
 Chisel Hard	Cesello duro
 Chisel Soft	Cesello morbido
 Choke:	Strozza:
+Choose a Displacement Map	Scegli una mappa di spostamento
 Choose stack mode:	Scegli modalità pila:
 Choose...	Scegli…
 Choose…	Scegli…
+Chromatic Aberration	Aberrazione cromatica
 Chrome	Cromo
 Circle	Cerchio
 Circularity	Circolarità
 Clarity	Chiarezza
 Classic	Classico
+Classic Gradient	Sfumatura classica
 Cleanliness:	Pulizia:
 Clear	Cancella
 Clear All	Cancella tutto
@@ -440,6 +458,7 @@ Close Tab Group	Chiudi gruppo schede
 Clouds	Nuvole
 Clumped	Raggruppato
 Coarse Dots	Punti grossi
+Collage	Collage
 Collapse All Groups	Comprimi tutti i gruppi
 Color	Colore
 Color Adaptation	Adattamento colore
@@ -487,6 +506,7 @@ Color Range	Intervallo colori
 Color Range…	Intervallo colori…
 Color Replacement Tool	Strumento Sostituzione colore
 Color Sampler Tool	Strumento Campionatore colore
+Color Samplers	Campionatori colore
 Color Settings…	Impostazioni colore…
 Color Space	Spazio colore
 Color Table	Tabella colori
@@ -505,8 +525,12 @@ Columns:	Colonne:
 Combine Shapes	Combina forme
 Command	Comando
 Comment:	Commento:
+Commit	Conferma
 Commit Transform	Conferma trasformazione
+Commit current crop operation	Conferma l'operazione di ritaglio corrente
 Compatibility:	Compatibilità:
+Concavity	Concavità
+Concavity:	Concavità:
 Concise	Conciso
 Conditional Mode Change	Cambia metodo condizionale
 Conditional Mode Change…	Cambia metodo condizionale…
@@ -542,6 +566,7 @@ Control:	Controllo:
 Conté Crayon	Matita Conté
 Convert	Converti
 Convert Point Tool	Strumento Converti punto
+Convert Profile to sRGB	Converti profilo in sRGB
 Convert for Smart Filters	Converti per filtri avanzati
 Convert to Layers	Converti in livelli
 Convert to Linked	Converti in oggetto collegato
@@ -554,8 +579,12 @@ Convert to Shape	Converti in forma
 Convert to Smart Object	Converti in oggetto avanzato
 Convert to sRGB	Converti in sRGB
 Convert to the working space (%1)	Converti in spazio di lavoro (%1)
+Cooling Filter (80)	Filtro freddo (80)
+Cooling Filter (82)	Filtro freddo (82)
+Cooling Filter (LBB)	Filtro freddo (LBB)
 Copies:	Copie:
 Copy	Copia
+Copy CSS	Copia CSS
 Copy Color as HTML	Copia colore come HTML
 Copy Color's Hex Code	Copia codice esadecimale del colore
 Copy Complete Stroke	Copia traccia completa
@@ -576,8 +605,12 @@ Corner Radius	Raggio angolo
 Corner Radius:	Raggio angolo:
 Corners:	Angoli:
 Correction	Correzione
+Correction Options	Opzioni di correzione
 Correction:	Correzione:
+Couldn't find an object to select. There might not be enough edge contrast, or the object might be too small.	Nessun oggetto da selezionare trovato. Il contrasto dei bordi potrebbe essere insufficiente, oppure l'oggetto potrebbe essere troppo piccolo.
 Count	Conteggio
+Count Group Name	Nome gruppo di conteggio
+Count Group Name:	Nome gruppo di conteggio:
 Count Jitter	Variazione conteggio
 Count Tool	Strumento Conta
 Count:	Conteggio:
@@ -613,6 +646,7 @@ Create new action	Crea nuova azione
 Create new fill or adjustment layer	Crea nuovo livello di riempimento o regolazione
 Create new group	Crea nuovo gruppo
 Create new layer	Crea nuovo livello
+Create new layer with results	Crea un nuovo livello con i risultati
 Create new path	Crea nuovo tracciato
 Create new set	Crea nuovo set
 Create new snapshot	Crea nuova istantanea
@@ -659,6 +693,7 @@ Cyans	Ciano
 Cyans:	Ciano:
 Cycle Orientation	Cambia orientamento
 Cycle Overlay	Cambia sovrapposizione
+Cylindrical	Cilindrico
 Cyrillic	Cirillico
 D1/DV NTSC (0.91)	D1/DV NTSC (0,91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC widescreen (1,21)
@@ -681,6 +716,7 @@ Darks	Scuri
 Dash	Tratto
 Dashed Line	Linea tratteggiata
 Dashed Lines	Linee tratteggiate
+Data Set:	Set di dati:
 Data Sets	Set di dati
 Data Sets as Files…	Set di dati come file…
 Data Sets…	Set di dati…
@@ -714,6 +750,7 @@ Delete Anchor Point Tool	Strumento Elimina punto di ancoraggio
 Delete Brush	Elimina pennello
 Delete Channel	Elimina canale
 Delete Count Group	Elimina gruppo conteggio
+Delete Crop Preset	Elimina predefinito di ritaglio
 Delete Crop Preset…	Elimina predefinito di ritaglio…
 Delete Cropped Pixels	Elimina pixel ritagliati
 Delete Current Channel	Elimina canale corrente
@@ -722,6 +759,7 @@ Delete Filter Mask	Elimina maschera filtro
 Delete Frame	Elimina fotogramma
 Delete Group	Elimina gruppo
 Delete Group…	Elimina gruppo…
+Delete Hidden Layers	Elimina livelli nascosti
 Delete Layer	Elimina livello
 Delete Layer Comp	Elimina composizione livelli
 Delete Layer Mask	Elimina maschera di livello
@@ -753,6 +791,7 @@ Deselect	Deseleziona
 Deselect Layers	Deseleziona livelli
 Despeckle	Elimina macchioline
 Destination	Destinazione
+Destination Folder	Cartella di destinazione
 Destination:	Destinazione:
 Detail	Dettaglio
 Detail:	Dettaglio:
@@ -814,6 +853,7 @@ Document Title:	Titolo documento:
 Document:	Documento:
 Documents	Documenti
 Dodge Tool	Strumento Scherma
+Don't Enlarge	Non ingrandire
 Don't Show Again	Non mostrare più
 Don't show again	Non mostrare più
 Done	Fatto
@@ -833,6 +873,7 @@ Duplicate	Duplica
 Duplicate Channel	Duplica canale
 Duplicate Channel…	Duplica canale…
 Duplicate Frame	Duplica fotogramma
+Duplicate Group…	Duplica gruppo…
 Duplicate Layer	Duplica livello
 Duplicate Layer Comp	Duplica composizione livelli
 Duplicate Layers	Duplica livelli
@@ -893,14 +934,18 @@ Enable Smart Filters	Attiva filtri avanzati
 Enable Vector Mask	Abilita maschera vettoriale
 Enable airbrush-style build-up effects	Abilita effetti accumulo tipo aerografo
 Enabled	Abilitato
+End	Fine
+End:	Fine:
 Enhance Edge	Migliora bordo
 Enhanced Controls	Controlli avanzati
 Enhanced Controls…	Controlli avanzati…
 Enlarged	Ingrandito
 Entire Document	Documento intero
 Entire Font	Font intero
+Entire Image	Intera immagine
 Entropy	Entropia
 Equalize	Equalizza
+Equalize Histogram	Equalizza istogramma
 Equalize entire image based on selected area	Equalizza l'intera immagine in base all'area selezionata
 Equalize selected area only	Equalizza solo l'area selezionata
 Eraser	Gomma
@@ -925,7 +970,9 @@ Export As…	Esporta come…
 Export Clipboard	Esporta appunti
 Export Contents	Esporta contenuto
 Export Contents…	Esporta contenuto…
+Export Paths to File	Esporta tracciati in file
 Export Preferences…	Preferenze di esportazione…
+Export Selected Artboards	Esporta tavole da disegno selezionate
 Export Swatches for Exchange…	Esporta campioni per scambio…
 Export Swatches…	Esporta campioni…
 Export:	Esporta:
@@ -967,12 +1014,16 @@ File	File
 File Handling	Gestione file
 File Handling…	Gestione file…
 File Info…	Info file…
+File Name Prefix:	Prefisso nome file:
 File Name:	Nome file:
 File Naming	Denominazione file
 File Settings	Impostazioni file
+File Type	Tipo di file
+File Type:	Tipo di file:
 File:	File:
 Files	File
 Fill	Riempimento
+Fill Color…	Colore di riempimento…
 Fill Content	Contenuto riempimento
 Fill Layer	Livello riempimento
 Fill Opacity	Opacità riempimento
@@ -982,6 +1033,8 @@ Fill Path...	Riempi tracciato…
 Fill Path…	Riempi tracciato…
 Fill Screen	Riempi schermo
 Fill Settings	Impostazioni di riempimento
+Fill Subpaths…	Riempi tracciati secondari…
+Fill Subpath…	Riempi tracciato secondario…
 Fill color	Colore di riempimento
 Fill path with foreground color	Riempi tracciato con colore primo piano
 Fill:	Riempimento:
@@ -1069,6 +1122,7 @@ Fractions	Frazioni
 Fragment	Frammento
 Frame	Cornice
 Frame %1 / %2	Fotogramma %1 / %2
+Frame Rate:	Frequenza fotogrammi:
 Frame Tool	Strumento Cornice
 Frame from Layers…	Fotogramma da livelli…
 Frame:	Cornice:
@@ -1105,6 +1159,7 @@ General Brushes	Pennelli generici
 General…	Generali…
 Generate	Genera
 Generate Mipmaps	Genera mipmap
+Geometric Distortion	Distorsione geometrica
 Geometry	Geometria
 German	Tedesco
 Glass	Vetro
@@ -1127,9 +1182,11 @@ Gradient	Sfumatura
 Gradient Editor	Editor sfumatura
 Gradient Map	Mappa sfumatura
 Gradient Map…	Mappa sfumatura…
+Gradient Mode	Metodo sfumatura
 Gradient Options	Opzioni sfumatura
 Gradient Overlay	Sovrapposizione sfumatura
 Gradient Overlay…	Sovrapposizione sfumatura…
+Gradient Style	Stile sfumatura
 Gradient Tool	Strumento Sfumatura
 Gradient:	Sfumatura:
 Gradients	Sfumature
@@ -1166,6 +1223,7 @@ Grid:	Griglia:
 Gridline Every:	Linea griglia ogni:
 Group	Gruppo
 Group 	Gruppo
+Group Images by Folder	Raggruppa immagini per cartella
 Group Layers	Raggruppa livelli
 Group Name	Nome gruppo
 Group from Layers…	Gruppo da livelli…
@@ -1191,6 +1249,7 @@ Halftone Pattern	Pattern mezzetinte
 Halftone Screen	Retino mezzetinte
 Hand Tool	Strumento Mano
 Hard	Duro
+Hard Edge	Bordo netto
 Hard Light	Luce intensa
 Hard Mix	Miscela dura
 Hardness	Durezza
@@ -1230,6 +1289,7 @@ History Brush	Pennello storia
 History Brush Tool	Strumento Pennello storia
 History Log	Registro cronologia
 History Log…	Registro cronologia…
+History Options	Opzioni cronologia
 History Options…	Opzioni cronologia…
 History States:	Stati cronologia:
 Home	Home
@@ -1265,13 +1325,17 @@ Image Rotation	Rotazione immagine
 Image Size	Dimensione immagine
 Image Size:	Dimensione immagine:
 Image Size…	Dimensione immagine…
+Image Statistics	Statistiche immagine
 Image previews:	Anteprime immagine:
 Import	Importa
 Import Brushes	Importa pennelli
 Import Brushes (.abr)	Importa pennelli (.abr)
 Import Brushes…	Importa pennelli…
+Import Gradients	Importa sfumature
+Import Gradients…	Importa sfumature…
 Import Options	Opzioni di importazione
 Import Swatches…	Importa campioni…
+Import as New Group	Importa come nuovo gruppo
 Import keyboard shortcuts?	Importare le scorciatoie da tastiera?
 Import…	Importa…
 Impressionist	Impressionista
@@ -1280,6 +1344,7 @@ Inches	Pollici
 Include All Subfolders	Includi tutte le sottocartelle
 Include Color	Includi colore
 Include ICC Profile	Includi profilo ICC
+Include Overlapping Areas	Includi aree sovrapposte
 Include Tool Settings	Includi impostazioni strumento
 Indent First Line:	Rientra prima riga:
 Indent Left Margin:	Rientra margine sinistro:
@@ -1303,6 +1368,8 @@ Input Levels:	Livelli input:
 Input Mode	Modalità input
 Input:	Input:
 Insert Blank Frame	Inserisci fotogramma vuoto
+Insert Menu Item	Inserisci voce di menu
+Insert Menu Item…	Inserisci voce di menu…
 Insert Stop…	Inserisci interruzione…
 Inside	Dentro
 Install Plug-in	Installa plug-in
@@ -1330,11 +1397,14 @@ Iris Blur…	Sfocatura diaframma…
 Isolate Layers	Isola livelli
 Italian	Italiano
 Italic	Corsivo
+JPEG	JPEG
 JPEG Options	Opzioni JPEG
 Jag:	Frastagliato:
 Japanese	Giapponese
 Just now	proprio ora
+Justification	Giustificazione
 Justification:	Giustificazione:
+Justification…	Giustificazione…
 Justify All	Giustifica tutto
 Justify Last Centered	Giustifica ultimo centrato
 Justify Last Left	Giustifica ultimo a sinistra
@@ -1352,6 +1422,7 @@ Knockout:	Foratura:
 Korean	Coreano
 Kurtosis	Curtosi
 LZW	LZW
+LZW Compression	Compressione LZW
 Lab	Lab
 Lab Color	Colore Lab
 Lab Sliders	Cursori Lab
@@ -1388,6 +1459,7 @@ Layer Count	Conteggio livelli
 Layer Edges	Bordi livello
 Layer Knocks Out Drop Shadow	Il livello esclude ombra esterna
 Layer Mask	Maschera di livello
+Layer Mask Display Options	Opzioni di visualizzazione maschera di livello
 Layer Mask Hides Effects	La maschera di livello nasconde gli effetti
 Layer Properties	Proprietà livello
 Layer Style	Stile livello
@@ -1425,6 +1497,7 @@ Length:	Lunghezza:
 Lens Blur	Sfocatura lente
 Lens Blur…	Sfocatura lente…
 Lens Correction	Correzione lente
+Lens Correction Profile	Profilo correzione lente
 Lens Correction…	Correzione lente…
 Lens Flare	Riflesso obiettivo
 Lens Flare…	Riflesso obiettivo…
@@ -1462,6 +1535,7 @@ Linear Gradient	Sfumatura lineare
 Linear Height	Altezza lineare
 Linear Light	Luce lineare
 Lines	Linee
+Lining	Allineate
 Link Layer Mask	Collega maschera di livello
 Link Layers	Collega livelli
 Link Vector Mask	Collega maschera vettoriale
@@ -1483,6 +1557,7 @@ Load Settings…	Carica impostazioni…
 Load path as a selection	Carica tracciato come selezione
 Load:	Carica:
 Load…	Carica…
+Local Adaptation	Adattamento locale
 Localized Color Clusters	Cluster colore localizzati
 Location	Posizione
 Location:	Posizione:
@@ -1538,6 +1613,7 @@ Make Work Path...	Crea tracciato di lavoro…
 Make Work Path…	Crea tracciato di lavoro…
 Make work path from selection	Crea tracciato di lavoro da selezione
 Make:	Produttore:
+Manual Refresh	Aggiornamento manuale
 Map Document:	Documento mappa:
 Marching Ants	Formiche in marcia
 Margin	Margine
@@ -1560,9 +1636,11 @@ Match Location	Abbina posizione
 Match Rotation	Abbina rotazione
 Match Zoom	Abbina zoom
 Matte	Bordo
+Matte Color	Colore bordo
 Matte:	Bordo:
 Matting	Contorna
 Maximize	Ingrandisci
+Maximize Compatibility	Massimizza compatibilità
 Maximize PSD compatibility:	Massimizza compatibilità PSD:
 Maximum	Massimo
 Maximum…	Massimo…
@@ -1583,6 +1661,7 @@ Medium Thumbnails	Miniature medie
 Memory Usage:	Utilizzo memoria:
 Menus	Menu
 Menus…	Menu…
+Merge Channels	Unisci canali
 Merge Channels…	Unisci canali…
 Merge Down	Unisci sotto
 Merge Group	Unisci gruppo
@@ -1677,11 +1756,13 @@ New Brush	Nuovo pennello
 New Brush Preset…	Nuovo predefinito pennello…
 New Channel	Nuovo canale
 New Channel…	Nuovo canale…
+New Crop Preset	Nuovo predefinito di ritaglio
 New Crop Preset…	Nuovo predefinito di ritaglio…
 New Document	Nuovo documento
 New Fill Layer	Nuovo livello riempimento
 New Frame	Nuova cornice
 New Group	Nuovo gruppo
+New Group from Layers	Nuovo gruppo da livelli
 New Group…	Nuovo gruppo…
 New Guide	Nuova guida
 New Guide Layout	Nuovo layout guide
@@ -1695,11 +1776,13 @@ New Layer Comp…	Nuova composizione livelli…
 New Path	Nuovo tracciato
 New Path...	Nuovo tracciato…
 New Selection	Nuova selezione
+New Set	Nuovo set
 New Set…	Nuovo set…
 New Shape Layer	Nuovo livello forma
 New Smart Object via Copy	Nuovo oggetto avanzato tramite copia
 New Snapshot	Nuova istantanea
 New Snapshot…	Nuova istantanea…
+New Spot Channel	Nuovo canale tinta piatta
 New Spot Channel…	Nuovo canale tinta piatta…
 New Style…	Nuovo stile…
 New Swatch Group…	Nuovo gruppo di campioni…
@@ -1714,6 +1797,7 @@ New Workspace…	Nuova area di lavoro…
 New selection	Nuova selezione
 New…	Nuovo…
 Next	Avanti
+Next Data Set	Set di dati successivo
 Next Document	Documento successivo
 Next Note	Nota successiva
 No	No
@@ -1732,6 +1816,7 @@ Noise:	Disturbo:
 None	Nessuno
 Normal	Normale
 Not a web color: click for the nearest web color	Non è un colore web: fai clic per il colore web più vicino
+Not available yet	Non ancora disponibile
 Not enough grayscale documents for this mode.	Documenti in scala di grigio insufficienti per questo metodo.
 Not in Dictionary:	Non nel dizionario:
 Note Paper	Carta da appunti
@@ -1740,11 +1825,13 @@ Notes	Note
 Notes…	Note…
 Number	Numero
 Number of Levels	Numero di livelli
+Numerals	Cifre
 OK	OK
 Object Aware	In base all'oggetto
 Object Aware needs a segmentation model, which isn't available yet	In base all'oggetto richiede un modello di segmentazione, non ancora disponibile
 Object Finder	Ricerca oggetti
 Object Selection Tool	Strumento Selezione oggetto
+Object Subtract	Sottrazione oggetto
 Ocean Ripple	Increspatura oceano
 Octagon	Ottagono
 Odd Fields	Campi dispari
@@ -1773,6 +1860,7 @@ Open a document to use the timeline.	Apri un documento per usare la timeline.
 Open as Smart Object	Apri come oggetto avanzato
 Open as Smart Object…	Apri come oggetto avanzato…
 OpenType	OpenType
+Opened Files	File aperti
 Opening	Apertura
 Open…	Apri…
 Operation	Operazione
@@ -1842,6 +1930,8 @@ Patch Tool	Strumento Toppa
 Patch:	Toppa:
 Patchwork	Patchwork
 Path	Tracciato
+Path Alignment	Allineamento tracciati
+Path Arrangement	Disposizione tracciati
 Path Blur	Sfocatura tracciato
 Path Blur…	Sfocatura tracciato…
 Path Operations	Operazioni sui tracciati
@@ -1869,6 +1959,7 @@ Pencil	Matita
 Pencil Tool	Strumento Matita
 Pencil Width	Larghezza matita
 Percent	Percentuale
+Percentile:	Percentile:
 Perceptual	Percettivo
 Performance	Prestazioni
 Performance…	Prestazioni…
@@ -1921,6 +2012,7 @@ Play	Riproduci
 Play selection	Riproduci selezione
 Playback Options	Opzioni di riproduzione
 Playback Options…	Opzioni di riproduzione…
+Playhead	Indicatore di riproduzione
 Plug-ins	Plug-in
 Plugins	Plug-in
 Plugins…	Plug-in…
@@ -1966,7 +2058,8 @@ Pressure Curve	Curva di pressione
 Pressure:	Pressione:
 Preview	Anteprima
 Preview on Canvas When Reordering Layers	Anteprima sulla tela durante il riordino dei livelli
-Preview size	Preview size
+Preview size	Dimensione anteprima
+Previous Data Set	Set di dati precedente
 Previous Document	Documento precedente
 Previous Note	Nota precedente
 Print	Stampa
@@ -1985,6 +2078,9 @@ Promote	Promuovi
 Proof Colors	Colori di prova
 Proof Setup	Configurazione prova
 Properties	Proprietà
+Proportional	Proporzionali
+Proportional Lining	Allineate proporzionali
+Proportional Oldstyle	Old-style proporzionali
 Protect Detail	Proteggi dettagli
 Protect Foreground Color	Proteggi colore primo piano
 Protect Skin Tones	Proteggi toni pelle
@@ -2007,6 +2103,8 @@ Quick Actions	Azioni rapide
 Quick Export Format:	Formato esportazione rapida:
 Quick Export Location:	Posizione esportazione rapida:
 Quick Export as PNG	Esportazione rapida come PNG
+Quick Mask Options	Opzioni maschera veloce
+Quick Mask Options…	Opzioni maschera veloce…
 Quick Selection	Selezione rapida
 Quick Selection Tool	Strumento Selezione rapida
 Quick mask	Maschera veloce
@@ -2037,6 +2135,7 @@ Rasterize Shape	Rasterizza forma
 Rasterize Smart Object	Rasterizza oggetto avanzato
 Rasterize Type	Rasterizza testo
 Rasterize Type Layer	Rasterizza livello di testo
+Rasterize Vector Mask	Rasterizza maschera vettoriale
 Rate:	Velocità:
 Ratio	Proporzione
 Raw Data	Dati grezzi
@@ -2083,11 +2182,13 @@ Remove All	Rimuovi tutto
 Remove All Pins	Rimuovi tutti i pin
 Remove Background	Rimuovi sfondo
 Remove Black Matte	Rimuovi bordo nero
+Remove Ghosts	Rimuovi immagini fantasma
 Remove JPEG Artifact	Rimuovi artefatti JPEG
 Remove Tool	Strumento Rimuovi
 Remove Warp Split	Rimuovi divisione altera
 Remove White Matte	Rimuovi bordo bianco
 Remove all pins	Rimuovi tutti i pin
+Remove area after a single stroke	Rimuovi l'area dopo un solo tratto
 Remove from Recent	Rimuovi dai recenti
 Remove:	Rimuovi:
 Rename	Rinomina
@@ -2109,6 +2210,7 @@ Replace Footage	Sostituisci filmato
 Replace Footage…	Sostituisci filmato…
 Replace Image…	Sostituisci immagine…
 Replace Swatches…	Sostituisci campioni…
+Reposition	Riposiziona
 Resample:	Ricampiona:
 Reselect	Riseleziona
 Reset	Ripristina
@@ -2128,6 +2230,7 @@ Reset the crop box, image rotation, and aspect ratio settings	Reimposta il riqua
 Reset to Default	Ripristina predefinito
 Resize Image During Place	Ridimensiona immagine durante inserimento
 Resize Windows to Fit	Ridimensiona finestre per adattare
+Resize to Fit	Ridimensiona e adatta
 Resolution	Risoluzione
 Resolution:	Risoluzione:
 Resolution: %1 pixels/inch	Risoluzione: %1 pixel/pollice
@@ -2167,6 +2270,7 @@ Rotate 90° Clockwise	Ruota di 90° orario
 Rotate 90° Counter Clockwise	Ruota di 90° antiorario
 Rotate View Tool	Strumento Ruota vista
 Rotate View with Trackpad	Ruota vista con trackpad
+Rotate for Best Fit	Ruota per adattare al meglio
 Rotation	Rotazione
 Rotation Adaptation:	Adattamento rotazione:
 Rotation:	Rotazione:
@@ -2186,6 +2290,7 @@ Ruler Units	Unità righelli
 Rulers	Righelli
 Rulers:	Righelli:
 Russian	Russo
+Sample	Campiona
 Sample All Layers	Campiona tutti i livelli
 Sample Size:	Dimensione campione:
 Sample:	Campione:
@@ -2221,17 +2326,22 @@ Save Settings…	Salva impostazioni…
 Save Transparency	Salva trasparenza
 Save a Copy	Salva una copia
 Save a Copy…	Salva una copia…
+Save as JPEG	Salva come JPEG
 Save as PDF	Salva come PDF
+Save as PSD	Salva come PSD
+Save as TIFF	Salva come TIFF
 Save for Web (Legacy)	Salva per Web (legacy)
 Save for Web (Legacy)…	Salva per Web (legacy)…
 Save...	Salva…
 Saved %1	Salvato: %1
 Save…	Salva…
+Saving	Salvataggio
 Sawtooth 1	Dente di sega 1
 Scale	Scala
 Scale Effects	Scala effetti
 Scale Effects…	Scala effetti…
 Scale Factor	Fattore di scala
+Scale Layer Effects	Scala effetti livello
 Scale Units	Unità di scala
 Scale to Fit Media	Scala per adattare al supporto
 Scale:	Scala:
@@ -2276,8 +2386,10 @@ Select and Mask…	Seleziona e maschera…
 Select text to apply a character style	Seleziona testo per applicare uno stile carattere
 Select:	Selezione:
 Selected	Selezionati
+Selected Adjustments	Regolazioni selezionate
 Selected Areas	Aree selezionate
 Selected Artboards	Tavole da disegno selezionate
+Selected Layer	Livello selezionato
 Selection	Selezione
 Selection Edges	Bordi selezione
 Selection Preview:	Anteprima selezione:
@@ -2292,8 +2404,29 @@ Send to Back	Manda in fondo
 Sepia	Seppia
 Sessions Only	Solo sessioni
 Set	Imposta
+Set 1	Set 1
+Set 10	Set 10
+Set 11	Set 11
+Set 12	Set 12
+Set 13	Set 13
+Set 14	Set 14
+Set 15	Set 15
+Set 16	Set 16
+Set 17	Set 17
+Set 18	Set 18
+Set 19	Set 19
+Set 2	Set 2
+Set 20	Set 20
+Set 3	Set 3
+Set 4	Set 4
+Set 5	Set 5
+Set 6	Set 6
+Set 7	Set 7
+Set 8	Set 8
+Set 9	Set 9
 Set Measurement Scale	Imposta scala misurazione
 Set additional crop options	Imposta opzioni di ritaglio aggiuntive
+Set additional options	Imposta opzioni aggiuntive
 Set background color	Imposta colore sfondo
 Set foreground color	Imposta colore primo piano
 Set horizontal skew	Imposta inclinazione orizzontale
@@ -2328,7 +2461,7 @@ Sharpen	Contrasta
 Sharpen Edges	Contrasta bordi
 Sharpen More	Contrasta più
 Sharpen Tool	Strumento Contrasta
-Sharpening	Contrasto
+Sharpening	Nitidezza
 Sharpness	Nitidezza
 Shear	Inclina
 Shear…	Inclina…
@@ -2364,6 +2497,7 @@ Show Overlay	Mostra sovrapposizione
 Show Sampling Area	Mostra area di campionamento
 Show Sampling Ring	Mostra anello di campionamento
 Show Slice Numbers	Mostra numeri sezioni
+Show Statistics	Mostra statistiche
 Show Transformation Values:	Mostra valori trasformazione:
 Show in Folder	Mostra nella cartella
 Show:	Mostra:
@@ -2431,7 +2565,9 @@ Sort By Name	Ordina per nome
 Sort by	Ordina per
 Source	Sorgente
 Source Files	File di origine
+Source Mode	Metodo origine
 Source:	Sorgente:
+Source: document closed	Sorgente: documento chiuso
 Space After:	Spazio dopo:
 Space Before:	Spazio prima:
 Spacing	Spaziatura
@@ -2443,6 +2579,7 @@ Speckle	Picchiettato
 Speed:	Velocità:
 Spell check complete.	Controllo ortografico completato.
 Spelling	Ortografia
+Spherical	Sferico
 Spherize	Sferizza
 Spherize…	Sferizza…
 Spin	Rotazione
@@ -2480,7 +2617,9 @@ Standard Screen Mode	Modalità schermo standard
 Star	Stella
 Star Ratio	Rapporto stella
 Star Ratio:	Rapporto stella:
+Start	Inizio
 Start At:	Inizia da:
+Start:	Inizio:
 Statistics	Statistiche
 Statistics…	Statistiche…
 Status Information	Informazioni di stato
@@ -2512,6 +2651,8 @@ Stroke Path...	Traccia tracciato…
 Stroke Path…	Traccia tracciato…
 Stroke Pressure	Pressione traccia
 Stroke Size	Dimensione traccia
+Stroke Subpaths…	Traccia tracciati secondari…
+Stroke Subpath…	Traccia tracciato secondario…
 Stroke Width	Spessore traccia
 Stroke path with brush	Traccia tracciato con pennello
 Stroke width	Spessore traccia
@@ -2519,6 +2660,7 @@ Stroke:	Traccia:
 Strokes to remove: %1 (Enter applies, Esc cancels)	Tratti da rimuovere: %1 (Invio applica, Esc annulla)
 Stroke…	Traccia…
 Strong	Forte
+Structure	Struttura
 Structure:	Struttura:
 Style	Stile
 Style Options	Opzioni stile
@@ -2526,6 +2668,7 @@ Style Options…	Opzioni stile…
 Style:	Stile:
 Styles	Stili
 Stylistic Alternates	Alternative stilistiche
+Stylistic Sets	Set stilistici
 Stylization:	Stilizzazione:
 Stylize	Stilizza
 Stylus Wheel	Rotella stilo
@@ -2553,6 +2696,9 @@ TIFF Options	Opzioni TIFF
 Table	Tabella
 Table:	Tabella:
 Tabloid	Tabloid
+Tabular	Tabulari
+Tabular Lining	Allineate tabulari
+Tabular Oldstyle	Old-style tabulari
 Taper:	Rastremazione:
 Targa Options	Opzioni Targa
 Target	Destinazione
@@ -2564,6 +2710,7 @@ Target Channel 7	Seleziona canale 7
 Target Channel 8	Seleziona canale 8
 Target Channel 9	Seleziona canale 9
 Target Composite Channel	Seleziona canale composito
+Target Mode	Metodo di destinazione
 Target Path	Tracciato di destinazione
 Target:	Destinazione:
 Technique:	Tecnica:
@@ -2647,17 +2794,20 @@ Tree…	Albero…
 Triangle	Triangolo
 Triangle Tool	Strumento Triangolo
 Trim	Elimina bordi
+Trim Layers	Elimina bordi livelli
 Trim…	Elimina bordi…
 Twirl	Vortice
 Twirl…	Vortice…
 Twist	Torciglione
 Type	Testo
 Type Layer	Livello testo
+Type Mask	Maschera testo
 Type Options	Opzioni testo
 Type:	Tipo:
 Type…	Testo…
 UI Font Size:	Dimensione font UI:
 Unavailable in this color mode	Non disponibile in questa modalità colore
+Uncached Refresh	Aggiorna senza cache
 Undefined Areas	Aree non definite
 Underline	Sottolineato
 Underlying Layer:	Livello sottostante:
@@ -2740,12 +2890,15 @@ Vine Color:	Colore del rampicante:
 Violet	Viola
 Visibility	Visibilità
 Visible	Visibile
+Visible Layers Only	Solo livelli visibili
 Vivid Light	Luce vivida
 W	L
 W x H x Resolution	L x A x Risoluzione
 W:	L:
 WIA Support…	Supporto WIA…
+Warming Filter (81)	Filtro caldo (81)
 Warming Filter (85)	Filtro caldo (85)
+Warming Filter (LBA)	Filtro caldo (LBA)
 Warning	Avviso
 Warp	Altera
 Warp Text	Altera testo

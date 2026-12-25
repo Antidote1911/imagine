@@ -43,7 +43,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   calques ni frappes. Aucun envoi automatique. Fermer normalement Imagine ou désactiver le diagnostic efface
   le journal en cours. Les dix derniers rapports restent consultables et peuvent être supprimés individuellement.
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
-  en français, en anglais ou dans 33 langues traduites en partie (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
+  en français, en anglais ou dans 37 langues traduites en partie (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
   ordinaire ; un panneau glissé sur une colonne d'icônes s'y range ; la double flèche en tête d'une colonne la réduit en
   icônes ou la rouvre) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
@@ -175,6 +175,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes) ; champ Rechercher dans les
   préférences (pages filtrées, réglages proposés, Précédent et Suivant par Alt+P et Alt+N) ; Edition › Personnaliser
   les formats de fichier de la boîte Enregistrer (les formats d'Enregistrer sous et d'Enregistrer une copie, dans leur ordre)
+- Chaque espace de travail retient si sa barre d'options est affichée.
+- Préférences › Interface › Bordure : ombre portée, ligne noire d'un pixel ou rien autour de l'image.
 
 ## Documents, affichage et navigation
 
@@ -245,6 +247,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Grands pinceaux : la peinture, le clonage, les retouches, la Forme double et le raccord du Correcteur se calculent sur plusieurs cœurs, en 8,
   16 et 32 bits. Les effets d’un calque ne sont pas recalculés quand la peinture ne change pas sa forme.
   En 16 et 32 bits, Flou et le Pinceau mélangeur suivent le pointeur jusqu’à 1000 px.
+- Les pixels semi-transparents se mêlent au damier en lumière linéaire.
 
 ## Modes de couleur, profondeur et profils
 
@@ -260,6 +263,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Couleurs › Fondre le texte avec un gamma : adoucit les bords du texte avec un gamma (1,45, actif au départ)
 - Affichage › Couleurs non imprimables (`Ctrl+Maj+Y`) et Options d'aperçu 32 bits ; Fichier › Automatisation › Changement de
   mode conditionnel
+- En mode Bitmap, Remplir et Remplir le tracé restent en noir et blanc ; l'opacité est un seuil à 50 %.
 
 ## Règles, repères, mesures et informations
 
@@ -434,6 +438,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Déplacement : un rectangle tiré dans le vide choisit les calques qu'il touche ; Ctrl le prend un instant depuis les
   autres outils ; les limites du calque s'affichent au survol
 - Les masques d'écrêtage suivent les calques ajoutés, déplacés, associés ou supprimés
+- Un simple calque de pixels a des menus courts dans le panneau Calques. Préférences › Interface › « Afficher les
+  menus contextuels et déroulants simplifiés » rend les menus complets.
+- Un clic droit sur L, H, X ou Y dans Propriétés choisit l'unité de ce champ, jusqu'au prochain changement de
+  l'unité des règles.
+- L'outil Déplacement copie des calques, les pixels sélectionnés ou un arrière-plan seul dans un autre document :
+  relâchez sur son image, ou passez par son onglet. Maj les met à la même place ou au centre, Échap annule. Leurs
+  couleurs suivent le document d'arrivée.
 
 ## Masques, fusion et styles de calque
 
@@ -687,6 +698,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Sélections
 
+- **Tout verrouiller** garde aussi le masque du calque : ni le peindre, ni y coller, ni le supprimer. Ajouter un masque de
+  fusion le donne à tous les calques choisis qui n'en ont pas ; si l'un d'eux est tout verrouillé, aucun n'en reçoit.
 - Sélections : rectangle, ellipse, rangée, colonne, lasso, lasso polygonal, baguette magique ; ajouter,
   soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
@@ -757,6 +770,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Modifier la plage ou le bruit de l’image conserve les traits. Adoucir le contour s’applique après
   les retouches. Choisissez ensuite l’une des six sorties ou poursuivez dans Sélectionner et masquer.
 - Sélection › Convertir en forme : le contour de la sélection devient un calque de forme rempli de la couleur de premier plan (règle de PhotoCraft)
+- Dans la barre des tâches d'une sélection, le seau ouvre un menu de remplissages.
 
 ## Couches et opérations
 
@@ -795,6 +809,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   actif pour l’image et le premier document compatible pour le masque. **Annuler** conserve les
   réglages du dernier **OK**. Lorsque **Conserver la transparence** est grisé, votre choix reste
   disponible pour le prochain calque qui accepte cette option.
+- Un document a 56 couches au plus, mode Masque compris.
+- Coller dans un masque, une couche alpha, un ton direct ou le mode Masque ciblé y pose la luminosité des pixels,
+  qui restent sélectionnés.
+- Avec une couche de couleur ciblée (Rouge, Vert, Bleu, Cyan…), **Copier** la prend seule, en niveaux de gris, et
+  **Coller** pose la luminosité des pixels dans cette couche du calque actif, sans nouveau calque. **Couper** et
+  **Effacer** y mettent la couleur d'arrière-plan. Les autres couches et la transparence ne changent pas. Avec
+  plusieurs couches ciblées, chacune garde la sienne ; il en faut autant au collage qu'à la copie.
 
 ## Peinture
 
@@ -822,6 +843,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   taille), l’épaisseur du contour, la croix au centre de la pointe, et ce qui reste visible pendant le trait. Réglez à part
   le curseur des autres outils et la couleur de l’aperçu de la forme. **Verr. maj** échange le curseur précis et la pointe.
   Les autres outils montrent leur propre pointeur, ou une croix ouverte en Précis.
+- Aperçu du pinceau : le résultat du prochain clic se voit sous la pointe avant de cliquer (Pinceau, Crayon, Gomme, tampons,
+  Correcteur, Densité, Goutte d'eau, Netteté, Forme d'historique…), sur un calque, un masque ou une couche alpha. Une grande
+  pointe attend que le pointeur s'arrête. Préférences › Curseurs permet de le couper.
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.
@@ -935,6 +959,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Préférences › Général**, activez **Créer un calque en peignant sur du texte ou un objet dynamique**
   pour peindre au Pinceau sur un calque de pixels juste au-dessus. Le texte ou l’objet reste modifiable.
   Annuler le premier trait retire aussi ce nouveau calque. L’option est désactivée par défaut.
+- Dans les Paramètres de forme, les sections sans effet sur l'outil actif sont grisées.
 
 ## Retouche
 
@@ -1108,6 +1133,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou de dix avec Maj.
   Sans sélection, le masque de fusion et le masque vectoriel liés suivent le calque.
 - Edition › Echelle basée sur le contenu (coutures, avec Quantité, couche alpha ou tons chair à protéger)
+- Édition › Transformation › Convertir le point d'ancrage de la déformation change un point de la grille en angle ou
+  en point lisse.
+- Les points d'angle d'une déformation restent dans le fichier Imagine ; un PSD les rend lisses.
 
 ## Réglages
 
@@ -1585,6 +1613,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
 - Corps automatique, variantes de glyphes proposées sous le caractère choisi (un clic dans « Afficher les variantes pour
   la sélection » pose la variante), boîte « Taille du texte de paragraphe »
+- Le menu du panneau Styles de caractères charge ceux d'un fichier PSD ou PSB. Remplacer met à jour les styles de
+  même nom, Ignorer les garde.
+- Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
+  paragraphe (120 % au départ). Un PSD le garde.
 
 ## Tracés et formes
 
@@ -1683,6 +1715,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Calque › Arrondir les angles… ou Propriétés › Actions rapides arrondit les angles des formes tracées sélectionnées.
   L'aperçu montre les raccords sur les droites et les courbes. Les points lisses et les extrémités des tracés ouverts
   restent en place. Les formes dynamiques gardent leurs propres réglages de rayon.
+- Avec Sélection de tracé, Contour du tracé ne contourne que les composants choisis.
 
 ## Automatisation
 

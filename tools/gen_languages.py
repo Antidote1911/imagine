@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # LANGUAGES de PhotoCraft (crates/ui-egui/src/i18n.rs), sans l'anglais ni le français
-CODES = ("ja zh-hans zh-hant es ru uk sr-latn bs cs id ko pl de pt-br el nl it hu tr az vi th hi ar sv fi da nb he ur ro ta ka").split()
+CODES = ("ja zh-hans zh-hant es ru uk sr-latn bs cs id ko pl de pt-br el nl it hu tr az vi th hi gu kn ml or ar sv fi da nb he ur ro ta ka").split()
 OURS = re.compile(r"%L?\d+|%n")
 THEIRS = re.compile(r"\{\w+\}")
 
@@ -44,6 +44,8 @@ def catalog(folder):
     exact, name = {}, None
     for file in ("photocraft.tsv", "common.tsv"):
         rows = {}
+        if file == "common.tsv" and not (folder / file).exists():  # une langue récente peut n'avoir que le sien
+            continue
         for line in (folder / file).read_text(encoding="utf-8").splitlines():
             cells = line.split("\t")
             if line.startswith("#") or len(cells) < 3:

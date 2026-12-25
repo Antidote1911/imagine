@@ -5,9 +5,14 @@
  pixels	بكسل
 %1 (%2)	%1 (%2)
 %1 (was %2)	%1 (كان %2)
+%1 B	%1 ب
+%1 GB	%1 غ.ب
+%1 KB	%1 ك.ب
+%1 MB	%1 م.ب
 %1 h ago	قبل %1 ساعة
 %1 min ago	قبل %1 دقيقة
 %1 px x %2 px (%3 ppi)	%1 بكسل × %2 بكسل (%3 ppi)
+%1%	%1%
 &Preview	معاينة
 (No neutral color exists for %1 mode.)	(لا يوجد لون محايد لوضع %1.)
 100%	100%
@@ -31,6 +36,7 @@
 32 bits/pixel	32 بت/بكسل
 32-bit Preview Options	خيارات معاينة 32 بت
 32-bit Preview Options…	خيارات معاينة 32 بت…
+3D	ثلاثي الأبعاد
 4 x 4	4 × 4
 4-Up	4
 4-up	4
@@ -47,13 +53,16 @@
 90° Clockwise	90° باتجاه عقارب الساعة
 90° Counter Clockwise	90° عكس اتجاه عقارب الساعة
 A:	الزاوية:
+AI Integrations	تكاملات الذكاء الاصطناعي
 AI Integrations…	تكاملات الذكاء الاصطناعي…
 Absolute	مطلق
 Absolute Colorimetric	قياس لوني مطلق
 Accelerated	مُسرَّع
+Accented Edges	حواف مميزة
 Action	إجراء
 Action:	إجراء:
 Actions	الإجراءات
+Actual Color	اللون الفعلي
 Actual Size	الحجم الفعلي
 Adaptive	تكيفي
 Adaptive Wide Angle	زاوية واسعة تكيفية
@@ -65,6 +74,7 @@ Add Layer Below to Selection	إضافة الطبقة أدناه إلى التح�
 Add Layer Mask	إضافة قناع طبقة
 Add Mask to Selection	إضافة القناع إلى التحديد
 Add New Artboard	إضافة لوح تصميم جديد
+Add Noise	إضافة تشويش
 Add Noise…	إضافة تشويش…
 Add Open Files	إضافة الملفات المفتوحة
 Add Shortcut	إضافة اختصار
@@ -88,6 +98,8 @@ Adjustments	التعديلات
 Adobe	Adobe
 Advanced	متقدم
 Advanced Blending	مزج متقدم
+Advanced Controls	عناصر التحكم المتقدمة
+After	بعد
 Again	مرة أخرى
 Align	محاذاة
 Align Bottom Edges	محاذاة الحواف السفلية
@@ -133,6 +145,7 @@ Angle	الزاوية
 Angle Gradient	تدرج زاوي
 Angle Jitter	تذبذب الزاوية
 Angle:	الزاوية:
+Angled Strokes	ضربات مائلة
 Animated Zoom	تكبير متحرك
 Anisotropic	متباين الخواص
 Anti-Alias	إزالة التسنن
@@ -140,7 +153,10 @@ Anti-alias	إزالة التسنن
 Appearance	المظهر
 Appearance (Layer Style)	المظهر (نمط الطبقة)
 Apply	تطبيق
+Apply Character Style	تطبيق نمط أحرف
+Apply Data Set	تطبيق مجموعة البيانات
 Apply Data Set…	تطبيق مجموعة البيانات…
+Apply Image	تطبيق الصورة
 Apply Image…	تطبيق الصورة…
 Apply Layer Comp	تطبيق تركيبة الطبقات
 Apply Layer Mask	تطبيق قناع الطبقة
@@ -154,22 +170,32 @@ Area	المساحة
 Area:	المساحة:
 Around Center	حول المركز
 Arrange	ترتيب
+Arrowheads	رؤوس الأسهم
+Arrows	أسهم
 Art History Brush	فرشاة السجل الفني
 Art History Brush Tool	أداة فرشاة السجل الفني
 Artboard	لوح التصميم
 Artboard Background Color	لون خلفية لوح التصميم
 Artboard Guides	خطوط توجيه لوح التصميم
 Artboard Tool	أداة لوح التصميم
+Artboard from Group	لوح رسم من مجموعة
+Artboard from Layers	لوح رسم من طبقات
 Artboard from Layers…	لوح تصميم من طبقات…
 Artboard:	لوح التصميم:
 Artboards	ألواح التصميم
+Artboards to Files	ألواح الرسم إلى ملفات
 Artboards to Files…	ألواح التصميم إلى ملفات…
+Artboards to PDF	ألواح الرسم إلى PDF
 Artboards to PDF…	ألواح التصميم إلى PDF…
 Artboard…	لوح التصميم…
+Artistic	فني
 Ask	سؤال
+Ask When Pasting	السؤال عند اللصق
+Assign Profile	تعيين ملف تعريف
 Assign Profile…	تعيين ملف تعريف…
 Assign working space	تعيين مساحة العمل اللونية
 Attempt to Automatically Align Source Images	محاولة محاذاة الصور المصدر تلقائيًا
+Attribute	سمة
 Author	المؤلف
 Author Title:	منصب المؤلف:
 Author:	المؤلف:
@@ -183,7 +209,9 @@ Auto Erase	محو تلقائي
 Auto Hide	إخفاء تلقائي
 Auto Show Overlay	إظهار التراكب تلقائيًا
 Auto Tone	درجة لونية تلقائية
+Auto-Align Layers	محاذاة الطبقات تلقائياً
 Auto-Align Layers…	محاذاة الطبقات تلقائيًا…
+Auto-Blend Layers	مزج الطبقات تلقائياً
 Auto-Blend Layers…	مزج الطبقات تلقائيًا…
 Auto-Select:	تحديد تلقائي:
 Auto-nest Layers	تداخل الطبقات تلقائيًا
@@ -191,16 +219,20 @@ Auto-size Canvas	تحديد حجم مساحة الرسم تلقائيًا
 Automate	أتمتة
 Automatic	تلقائي
 Automatic paragraph direction	اتجاه الفقرة تلقائي
+Automatically Create First Snapshot	إنشاء اللقطة الأولى تلقائياً
+Automatically Create New Snapshot When Saving	إنشاء لقطة جديدة تلقائياً عند الحفظ
 Average	متوسط
 Background	الخلفية
 Background (default)	الخلفية (الافتراضية)
 Background Color	لون الخلفية
 Background Contents	محتويات الخلفية
 Background Eraser Tool	أداة ممحاة الخلفية
+Background Level	مستوى الخلفية
 Background from Layer	خلفية من طبقة
 Background...	الخلفية…
 Background:	الخلفية:
 Balance	التوازن
+Bas Relief	نقش بارز
 Base Tree Type:	نوع الشجرة الأساسي:
 Based On	بناءً على
 Baseline	خط الأساس
@@ -209,8 +241,10 @@ Baseline Optimized	أساسي محسّن
 Baseline Shift:	إزاحة خط الأساس:
 Basic	أساسي
 Basic Latin	اللاتينية الأساسية
+Batch	دفعة
 Batch…	دفعة…
 Beep When Done	إصدار صوت تنبيه عند الانتهاء
+Before	قبل
 Begin recording	بدء التسجيل
 Behind	خلف
 Bend:	الانحناء:
@@ -229,13 +263,15 @@ Bit depth	عمق البت
 Bitmap	صورة نقطية
 Black	أسود
 Black Clip:	اقتطاع الأسود:
+Black Intensity	كثافة الأسود
 Black Matte	لون الحافة الأسود
 Black Point Compensation	تعويض النقطة السوداء
 Black, White	أسود، أبيض
 Black:	أسود:
-Blacks	درجات السواد
+Blacks	الأسود
 Blade Curvature:	انحناء الشفرات:
 Blast	عصف
+Bleach Bypass	تجاوز التبييض
 Blend	مزج
 Blend Clipped Layers as Group	مزج الطبقات المقصوصة كمجموعة
 Blend If	المزج إذا كان
@@ -244,9 +280,11 @@ Blend Interior Effects as Group	مزج التأثيرات الداخلية كم�
 Blend Mode	وضع المزج
 Blend Mode:	وضع المزج:
 Blending	المزج
+Blending Mode	وضع المزج
 Blending Options	خيارات المزج
 Blending Options (%1)	خيارات المزج (%1)
 Blending Options…	خيارات المزج…
+Blending mode	وضع المزج
 Blending:	المزج:
 Block	كتلة
 Blocks	كتل
@@ -262,7 +300,10 @@ Blur Tool	أداة الضبابية
 Blur:	ضبابية:
 Bold	غامق
 Bold Italic	غامق مائل
+Border	الحد
+Border Thickness	سماكة الحدود
 Border...	حدود التحديد…
+Border:	الحد:
 Border…	حدود التحديد…
 Both	كلاهما
 Both Axes	كلا المحورين
@@ -270,9 +311,11 @@ Bottom	أسفل
 Bottom Edges	الحواف السفلية
 Bottom Left	أسفل اليسار
 Bottom Right	أسفل اليمين
+Box Blur	تمويه صندوقي
 Box Blur…	ضبابية صندوقية…
 Branches Height:	ارتفاع الأغصان:
 Branches Thickness:	سماكة الأغصان:
+Brick	طوب
 Brightness	السطوع
 Brightness Cube	مكعب السطوع
 Brightness Jitter	تذبذب السطوع
@@ -282,19 +325,24 @@ Brightness:	السطوع:
 Bring Forward	إحضار للأمام
 Bring to Front	إحضار إلى المقدمة
 Bristle Detail:	تفاصيل الشعيرات:
+Browse	تصفح
 Browse…	استعراض…
 Brush	فرشاة
 Brush Pose	وضعية الفرشاة
 Brush Preview	معاينة الفرشاة
 Brush Projection	إسقاط الفرشاة
 Brush Settings	إعدادات الفرشاة
+Brush Size	حجم الفرشاة
+Brush Strokes	ضربات الفرشاة
 Brush Tip Shape	شكل رأس الفرشاة
 Brush Tool	أداة الفرشاة
 Brush Tool Options	خيارات أداة الفرشاة
+Brush Type	نوع الفرشاة
 Brush preset options	خيارات الإعداد المسبق للفرشاة
 Brushes	الفُرش
 Bulge	انتفاخ
 Bundle Arrow-Key Nudges	تجميع الإزاحات بمفاتيح الأسهم
+Burlap	خيش
 Burn Tool	أداة التغميق
 Button Mode	وضع الأزرار
 CMYK	CMYK
@@ -305,14 +353,19 @@ CMYK:	CMYK:
 Cache Level:	مستوى ذاكرة التخزين المؤقت:
 Cache Levels:	مستويات ذاكرة التخزين المؤقت:
 Cache Tile Size:	حجم بلاطة ذاكرة التخزين المؤقت:
+Calculations	عمليات حسابية
 Calculations…	العمليات الحسابية…
 Calibration	المعايرة
 Camera Data	بيانات الكاميرا
+Camera Make	الشركة المصنعة للكاميرا
+Camera Model	طراز الكاميرا
 Cancel	إلغاء
+Cancel Transform	إلغاء التحويل
 Cancel transform (Esc)	إلغاء التحويل (Esc)
 Canvas	مساحة الرسم
 Canvas Extension Color:	لون تمديد مساحة الرسم:
 Canvas Guides	خطوط توجيه مساحة الرسم
+Canvas Size	حجم اللوحة
 Canvas Size…	حجم مساحة الرسم…
 Caps:	الأطراف:
 Capture	التقاط
@@ -326,6 +379,7 @@ Center Columns	توسيط الأعمدة
 Center Crop Marks	علامات اقتصاص المنتصف
 Center text	توسيط النص
 Centimeters	سنتيمتر
+Chalk Area	مساحة الطباشير
 Change	تغيير
 Change All	تغيير الكل
 Change To:	تغيير إلى:
@@ -340,6 +394,8 @@ Character Panel	لوحة الأحرف
 Character Styles	أنماط الحروف
 Character Styles Panel	لوحة أنماط الأحرف
 Charcoal	فحم
+Charcoal Area	مساحة الفحم
+Charcoal Thickness	سُمك الفحم
 Check All Layers	فحص كل الطبقات
 Check Spelling	تدقيق إملائي
 Check Spelling…	تدقيق إملائي…
@@ -359,6 +415,7 @@ Classic	كلاسيكي
 Cleanliness:	النظافة:
 Clear	مسح
 Clear All	مسح الكل
+Clear Amount	مقدار المسح
 Clear Brush Controls	مسح عناصر تحكم الفرشاة
 Clear Canvas Guides	مسح خطوط توجيه مساحة الرسم
 Clear Existing Guides	مسح خطوط التوجيه الموجودة
@@ -378,6 +435,8 @@ Clip Thumbnails to Document Bounds	قصر الصور المصغرة على حد�
 Clip Thumbnails to Layer Bounds	قصر الصور المصغرة على حدود الطبقة
 Clipboard	الحافظة
 Clipped	مقتطع
+Clipping Path	مسار القص
+Clipping Path…	مسار القص…
 Clone Source	مصدر النسخ
 Clone Stamp	ختم النسخ
 Clone Stamp Tool	أداة ختم النسخ
@@ -386,6 +445,7 @@ Close All	إغلاق الكل
 Close Others	إغلاق المستندات الأخرى
 Close Tab Group	إغلاق مجموعة علامات التبويب
 Clouds	غيوم
+Clumped	متكتل
 Coarse Dots	نقاط خشنة
 Collapse All Groups	طي كل المجموعات
 Color	اللون
@@ -398,25 +458,31 @@ Color Blindness - Deuteranopia-type	عمى الألوان — نوع ديوتي�
 Color Blindness - Protanopia-type	عمى الألوان — نوع بروتانوبيا
 Color Burn	تغميق اللون
 Color Burn (Paint.NET)	تغميق اللون (Paint.NET)
+Color Decontaminate	تنقية اللون
 Color Decontaminate…	إزالة تلوث اللون…
 Color Detail	تفاصيل اللون
 Color Dodge	تفتيح اللون
 Color Dodge (Paint.NET)	تفتيح اللون (Paint.NET)
 Color Dynamics	ديناميكيات اللون
 Color Grading	تدريج الألوان
+Color Halftone	تدرج نصفي ملون
 Color Halftone…	أنصاف ألوان…
 Color Indicates:	اللون يشير إلى:
 Color Lookup	بحث الألوان
 Color Lookup Tables…	جداول بحث الألوان…
 Color Lookup…	بحث الألوان…
 Color Management	إدارة الألوان
+Color Management Policies	سياسات إدارة الألوان
 Color Mixer	مازج الألوان
 Color Mode	وضع الألوان
+Color Noise Reduction	تقليل تشويش اللون
 Color Overlay	تراكب اللون
 Color Overlay…	تراكب لوني…
 Color Picker	منتقي الألوان
+Color Picker (Background Color)	منتقي الألوان (لون الخلفية)
 Color Picker (Crop Shield Color)	منتقي الألوان (لون درع الاقتصاص)
 Color Picker (Fill Color)	منتقي الألوان (لون التعبئة)
+Color Picker (Foreground Color)	منتقي الألوان (اللون الأمامي)
 Color Picker (Solid Color)	منتقي الألوان (لون مصمت)
 Color Picker (Stroke Color)	منتقي الألوان (لون الحدود)
 Color Picker (Text Color)	منتقي الألوان (لون النص)
@@ -429,7 +495,7 @@ Color Range…	نطاق الألوان…
 Color Replacement Tool	أداة استبدال اللون
 Color Sampler Tool	أداة أخذ عينات الألوان
 Color Settings…	إعدادات الألوان…
-Color Space	مساحة الألوان
+Color Space	فضاء الألوان
 Color Table	جدول الألوان
 Color Table:	جدول الألوان:
 Color Table…	جدول الألوان…
@@ -437,16 +503,21 @@ Color Wheel	عجلة الألوان
 Color space	مساحة الألوان
 Color...	اللون…
 Color:	اللون:
+Colored Pencil	قلم ملون
 Colors	الألوان
 Colors:	الألوان:
 Color…	اللون…
 Columns	أعمدة
-Columns:	أعمدة:
+Columns:	الأعمدة:
 Combine Shapes	دمج الأشكال
 Command	الأمر
 Comment:	تعليق:
+Commit Transform	اعتماد التحويل
 Compatibility:	التوافق:
+Concavity	التقعر
+Concavity:	التقعر:
 Concise	موجز
+Conditional Mode Change	تغيير الوضع المشروط
 Conditional Mode Change…	تغيير الوضع الشرطي…
 Cone	مخروط
 Cone - Inverted	مخروط - معكوس
@@ -461,6 +532,7 @@ Contact Sheet II…	ورقة اتصال II…
 Content-Aware	مراعٍ للمحتوى
 Content-Aware Fill	تعبئة مراعية للمحتوى
 Content-Aware Fill…	تعبئة مراعية للمحتوى…
+Content-Aware Move	نقل مراعٍ للمحتوى
 Content-Aware Move Tool	أداة التحريك المراعي للمحتوى
 Content-Aware Scale	تحجيم مراعٍ للمحتوى
 Contents:	المحتويات:
@@ -474,24 +546,32 @@ Contract	تقليص
 Contract…	تقليص…
 Contrast	التباين
 Contrast:	التباين:
+Contrasty	عالي التباين
 Control:	التحكم:
 Conté Crayon	قلم Conté
 Convert	تحويل
 Convert Point Tool	أداة تحويل النقطة
 Convert for Smart Filters	تحويل للفلاتر الذكية
 Convert to Layers	تحويل إلى طبقات
+Convert to Linked	تحويل إلى مرتبط
 Convert to Linked…	تحويل إلى مرتبط…
 Convert to Paragraph Text	تحويل إلى نص فقرة
 Convert to Point Text	تحويل إلى نص نقطي
+Convert to Profile	تحويل إلى ملف تعريف
 Convert to Profile…	تحويل إلى ملف تعريف…
 Convert to Shape	تحويل إلى شكل
 Convert to Smart Object	تحويل إلى كائن ذكي
 Convert to sRGB	تحويل إلى sRGB
 Convert to the working space (%1)	تحويل إلى مساحة العمل (%1)
+Cooling Filter (80)	مرشح تبريد (80)
+Cooling Filter (82)	مرشح تبريد (82)
+Cooling Filter (LBB)	مرشح تبريد (LBB)
 Copies:	النسخ:
 Copy	نسخ
 Copy Color as HTML	نسخ اللون بتنسيق HTML
 Copy Color's Hex Code	نسخ الرمز السداسي عشري للون
+Copy Complete Stroke	نسخ الضربة الكاملة
+Copy Fill	نسخ التعبئة
 Copy Layer Style	نسخ نمط الطبقة
 Copy Merged	نسخ مدمج
 Copy Texture to Other Tools	نسخ الملمس إلى الأدوات الأخرى
@@ -516,6 +596,10 @@ Count:	العدد:
 Count: %1	العدد: %1
 Cove - Deep	تجويف - عميق
 Cove - Shallow	تجويف - ضحل
+Crack Brightness	سطوع التشققات
+Crack Depth	عمق التشققات
+Crack Spacing	تباعد التشققات
+Craquelure	تشققات
 Create	إنشاء
 Create Clipping Mask	إنشاء قناع اقتطاع
 Create Droplet	إنشاء قُطيرة
@@ -531,6 +615,7 @@ Create Rectangle	إنشاء مستطيل
 Create Smart Object after Loading Layers	إنشاء كائن ذكي بعد تحميل الطبقات
 Create Texture	إنشاء ملمس
 Create Triangle	إنشاء مثلث
+Create Vector Mask	إنشاء قناع متجهي
 Create Video Timeline	إنشاء مخطط زمني للفيديو
 Create Warped Text	إنشاء نص ملتوٍ
 Create Work Path	إنشاء مسار عمل
@@ -539,7 +624,9 @@ Create a new layer	إنشاء طبقة جديدة
 Create new action	إنشاء إجراء جديد
 Create new fill or adjustment layer	إنشاء طبقة تعبئة أو تعديل جديدة
 Create new group	إنشاء مجموعة جديدة
+Create new layer	إنشاء طبقة جديدة
 Create new path	إنشاء مسار جديد
+Create new set	إنشاء مجموعة جديدة
 Create new snapshot	إنشاء لقطة جديدة
 Create new swatch	إنشاء عينة لون جديدة
 Create warped text	إنشاء نص ملتوٍ
@@ -550,6 +637,8 @@ Crop Tool	أداة الاقتصاص
 Crop and Straighten Photos	اقتصاص الصور وتقويمها
 Cross	صليب
 Cross Process	معالجة متقاطعة
+Crosshatch	تظليل متقاطع
+Crystallize	تبلور
 Crystallize…	تبلور…
 Ctrl	Ctrl
 Current	الحالي
@@ -561,11 +650,11 @@ Current Tool Only	الأداة الحالية فقط
 Cursors	المؤشرات
 Cursors…	المؤشرات…
 Curvature Pen Tool	أداة قلم الانحناء
-Curve	منحنى
+Curve	المنحنى
 Curve Fit:	ملاءمة المنحنى:
 Curves	المنحنيات
 Curves…	المنحنيات…
-Curve…	منحنى…
+Curve…	المنحنى…
 Custom	مخصص
 Custom Pattern	نقشة مخصصة
 Custom Pattern:	نقشة مخصصة:
@@ -575,12 +664,14 @@ Custom Shapes	أشكال مخصصة
 Custom...	مخصص…
 Custom…	مخصص…
 Cut	قص
+Cutout	قصاصة
 Cyan	سماوي
 Cyan:	سماوي:
 Cyans	درجات السماوي
 Cyans:	درجات السماوي:
 Cycle Orientation	تبديل الاتجاه
 Cycle Overlay	تبديل التراكب
+Cyrillic	السيريلية
 D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC عريض (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
@@ -590,10 +681,14 @@ DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
 Dab	لمسة
 Dark	داكن
 Dark Gray	رمادي داكن
+Dark Intensity	شدة التعتيم
+Dark Rough	خشن داكن
+Dark Strokes	ضربات داكنة
 Darken	تغميق
 Darken Amount:	مقدار التغميق:
 Darken Only	تغميق فقط
 Darker Color	لون أغمق
+Darkness	القتامة
 Darks	الدرجات الداكنة
 Dash	شرطة
 Dashed Line	خط متقطع
@@ -603,9 +698,16 @@ Data Sets as Files…	مجموعات البيانات كملفات…
 Data Sets…	مجموعات البيانات…
 Date Taken:	تاريخ الالتقاط:
 Date and Time	التاريخ والوقت
+Date created	تاريخ الإنشاء
 Day for Night	النهار كأنه ليل
+De-Interlace	إزالة التشابك
 De-Interlace…	إزالة التشابك…
 Decontaminate Colors	إزالة تلوث الألوان
+Deep	عميق
+Deep Blue	أزرق داكن
+Deep Emerald	زمردي داكن
+Deep Red	أحمر داكن
+Deep Yellow	أصفر داكن
 Default	افتراضي
 Default Features	الميزات الافتراضية
 Define	تعريف
@@ -614,6 +716,8 @@ Define Custom Shape…	تعريف شكل مخصص…
 Define Pattern…	تعريف نقشة…
 Define at least one variable first.	عرّف متغيرًا واحدًا على الأقل أولًا.
 Define…	تعريف…
+Definition	التعريف
+Defringe	إزالة الحواف اللونية
 Defringe…	إزالة الهالة…
 Dehaze	إزالة الضباب
 Delete	حذف
@@ -625,18 +729,22 @@ Delete Count Group	حذف مجموعة العد
 Delete Crop Preset…	حذف إعداد الاقتصاص المسبق…
 Delete Cropped Pixels	حذف البكسلات المقتصة
 Delete Current Channel	حذف القناة الحالية
+Delete Effect	حذف التأثير
 Delete Filter Mask	حذف قناع الفلتر
 Delete Frame	حذف الإطار
 Delete Group	حذف المجموعة
 Delete Group…	حذف المجموعة…
+Delete Hidden Layers	حذف الطبقات المخفية
 Delete Layer	حذف الطبقة
 Delete Layer Comp	حذف تركيبة الطبقات
 Delete Layer Mask	حذف قناع الطبقة
 Delete Layers	حذف الطبقات
 Delete Note	حذف الملاحظة
 Delete Path	حذف المسار
+Delete Preset…	حذف الإعداد المسبق…
 Delete Selected Measurements	حذف القياسات المحددة
 Delete Shortcut	حذف الاختصار
+Delete Snapshot	حذف اللقطة
 Delete Style	حذف النمط
 Delete Timeline	حذف المخطط الزمني
 Delete Vector Mask	حذف القناع المتجه
@@ -662,23 +770,32 @@ Destination:	الوجهة:
 Detail	التفاصيل
 Detail:	التفاصيل:
 Detailed	مفصل
+Detect Faces	اكتشاف الوجوه
 Diagonal	قطري
 Diameter:	القطر:
 Diamond	ماسي
 Diamond Gradient	تدرج ماسي
 Difference	فرق
 Difference Clouds	غيوم الفرق
+Diffuse	انتشار
+Diffuse Glow	توهج منتشر
 Diffuse…	انتشار…
 Diffusion	الانتشار
 Diffusion Dither	ترقيش بالانتشار
 Diffusion:	الانتشار:
+Digits:	الأرقام:
+Dimensions	الأبعاد
 Dimensions:	الأبعاد:
 Direct Selection Tool	أداة التحديد المباشر
 Direction	الاتجاه
+Direction Balance	توازن الاتجاه
 Direction:	الاتجاه:
 Disable Filter Mask	تعطيل قناع الفلتر
 Disable Layer Mask	تعطيل قناع الطبقة
+Disable Mask	تعطيل القناع
 Disable Smart Filters	تعطيل الفلاتر الذكية
+Disable Symmetry Path	تعطيل مسار التناظر
+Disabled	معطّل
 Discard Layers and Save a Copy	تجاهل الطبقات وحفظ نسخة
 Discard the embedded profile (don't color manage)	تجاهل ملف التعريف المضمّن (دون إدارة الألوان)
 Discontiguous	غير متجاور
@@ -708,6 +825,7 @@ Document Profile:	ملف تعريف المستند:
 Document Sizes	أحجام المستند
 Document Title:	عنوان المستند:
 Document:	المستند:
+Documents	المستندات
 Dodge Tool	أداة التفتيح
 Don't Show Again	عدم الإظهار مرة أخرى
 Don't show again	عدم الإظهار مرة أخرى
@@ -720,6 +838,7 @@ Download:	تنزيل:
 Draft	مسودة
 Drop Shadow	ظل مسقط
 Drop Shadow…	ظل مسقط…
+Dry Brush	فرشاة جافة
 Dual Axis	محور مزدوج
 Dual Brush	فرشاة مزدوجة
 Duotone	ثنائي اللون
@@ -729,27 +848,39 @@ Duplicate Channel…	تكرار القناة…
 Duplicate Frame	تكرار الإطار
 Duplicate Layer	تكرار الطبقة
 Duplicate Layer Comp	تكرار تركيبة الطبقات
+Duplicate Layers	تكرار الطبقات
 Duplicate Layers…	تكرار الطبقات…
 Duplicate Layer…	تكرار الطبقة…
+Duplicate Path	تكرار المسار
+Duplicate Path...	تكرار المسار…
 Duplicate Style	تكرار النمط
 Duplicate:	تكرار:
 Duplicate…	تكرار…
 Duplication	تكرار
+Dutch	الهولندية
 East Asian Features	ميزات شرق آسيا
 Edge	الحافة
+Edge Brightness	سطوع الحواف
 Edge Detection	اكتشاف الحواف
 Edge Extension	تمديد الحافة
+Edge Fidelity	دقة الحواف
+Edge Intensity	كثافة الحواف
 Edge Only	الحافة فقط
+Edge Simplicity	بساطة الحواف
+Edge Thickness	سماكة الحواف
+Edge Width	عرض الحواف
 Edge:	الحافة:
 Edit	تحرير
 Edit Contents	تحرير المحتويات
 Edit Pins	تحرير الدبابيس
 Edit Selected Guides	تحرير خطوط التوجيه المحددة
+Edit Toolbar	تحرير شريط الأدوات
 Edit Toolbar…	تحرير شريط الأدوات…
 Edit Type	تحرير النص
 Edit Type…	تحرير النص…
 Edit in Quick Mask Mode	تحرير في وضع القناع السريع
 Edit...	تحرير…
+Effect	تأثير
 Effects	التأثيرات
 Efficiency	الكفاءة
 Efficiency: 100%	الكفاءة: 100%
@@ -764,24 +895,33 @@ Embed Linked	تضمين المرتبط
 Embedded Profile Mismatch	عدم تطابق ملف التعريف المضمن
 Emboss	نقش بارز
 Emboss…	نقش بارز…
+Empty	فارغ
 Emulsion Down	المستحلب لأسفل
 Enable Crop Shield	تمكين درع الاقتصاص
 Enable Floating Document Window Docking	تمكين إرساء نوافذ المستندات العائمة
 Enable Generator	تمكين المولّد
 Enable Layer Mask	تمكين قناع الطبقة
+Enable Mask	تمكين القناع
 Enable Narrow Options Bar	تمكين شريط الخيارات الضيق
+Enable Smart Filters	تمكين المرشحات الذكية
 Enable Vector Mask	تمكين القناع المتجه
 Enable airbrush-style build-up effects	تمكين تأثيرات التراكم بأسلوب الفرشاة الهوائية
 Enabled	ممكّن
+End	النهاية
+End:	النهاية:
 Enhance Edge	تحسين الحافة
 Enhanced Controls	عناصر تحكم محسنة
 Enhanced Controls…	عناصر التحكم المحسنة…
+Enlarged	مكبر
 Entire Document	المستند بالكامل
 Entire Font	الخط بالكامل
 Entropy	الإنتروبيا
 Equalize	تسوية
+Equalize entire image based on selected area	معادلة الصورة بالكامل بناءً على المنطقة المحددة
+Equalize selected area only	معادلة المنطقة المحددة فقط
 Eraser	الممحاة
 Eraser Tool	أداة الممحاة
+Errors	الأخطاء
 Essentials	الأساسيات
 Even Fields	حقول زوجية
 Exact	دقيق
@@ -796,8 +936,10 @@ Expand New Effects	توسيع التأثيرات الجديدة
 Expand…	توسيع…
 Expansion:	التوسيع:
 Export	تصدير
+Export As	تصدير باسم
 Export As…	تصدير باسم…
 Export Clipboard	تصدير الحافظة
+Export Contents	تصدير المحتويات
 Export Contents…	تصدير المحتويات…
 Export Preferences…	تفضيلات التصدير…
 Export Swatches for Exchange…	تصدير عينات الألوان للتبادل…
@@ -809,8 +951,10 @@ Exposure and Gamma	التعريض وغاما
 Exposure:	التعريض:
 Exposure…	التعريض…
 Extend	تمديد
+Extra Bold	عريض جداً
 Extra Large	كبير جدًا
 Extras	الإضافات
+Extrude	بثق
 Extrude…	بثق…
 Eyedropper	القطارة
 Eyedropper Tool	أداة القطارة
@@ -825,11 +969,15 @@ Faded Film	فيلم باهت
 Fade…	تلاشي…
 Faux Bold	غامق زائف
 Faux Italic	مائل زائف
-Feather	تلاشي الحواف
-Feather:	تلاشي الحواف:
+Feather	التدرج
+Feather Radius:	نصف قطر التدرج:
+Feather:	التدرج:
 Feather…	تلاشي الحواف…
 Fewer Points	نقاط أقل
+Fiber Length	طول الألياف
+Fibers	ألياف
 Fibers…	ألياف…
+Field Blur	تمويه الحقل
 Field Blur…	ضبابية الحقل…
 File	ملف
 File Handling	معالجة الملفات
@@ -841,6 +989,7 @@ File Settings	إعدادات الملف
 File:	ملف:
 Files	الملفات
 Fill	تعبئة
+Fill Color…	لون التعبئة…
 Fill Content	محتوى التعبئة
 Fill Layer	طبقة تعبئة
 Fill Opacity	عتامة التعبئة
@@ -854,6 +1003,7 @@ Fill color	لون التعبئة
 Fill path with foreground color	تعبئة المسار بلون المقدمة
 Fill:	التعبئة:
 Fill…	تعبئة…
+Film Grain	تحبب الفيلم
 Filter	فلتر
 Filter Gallery…	معرض الفلاتر…
 Filter Options	خيارات الفلتر
@@ -861,20 +1011,28 @@ Filter for Adjustment Layers	تصفية طبقات التعديل
 Filter for Pixel Layers	تصفية طبقات البكسل
 Filter for Shape Layers	تصفية طبقات الأشكال
 Filter for Smart Objects	تصفية الكائنات الذكية
+Filter for Smart Objects linked locally	تصفية الكائنات الذكية المرتبطة محلياً
 Filter for Type Layers	تصفية طبقات النص
+Filter for embedded Smart Objects	تصفية الكائنات الذكية المضمّنة
 Filter:	تصفية:
 Find Edges	إيجاد الحواف
 Find Layers	البحث عن الطبقات
+Find Next	بحث عن التالي
 Find and Replace	بحث واستبدال
+Find and Replace Text	البحث عن النص واستبداله
 Find and Replace Text…	البحث عن النص واستبداله…
 Find:	بحث:
 Fine Dots	نقاط دقيقة
 Finger Painting	الرسم بالإصبع
 First	الأول
+First Color Readout	قراءة اللون الأولى
+First Line Indent	المسافة البادئة للسطر الأول
 Fish	سمكة
 Fisheye	عين السمكة
 Fit	ملاءمة
 Fit Artboard on Screen	ملاءمة لوح التصميم للشاشة
+Fit Frame to Content	ملاءمة الإطار للمحتوى
+Fit Image	ملاءمة الصورة
 Fit Image…	ملاءمة الصورة…
 Fit Layer(s) on Screen	ملاءمة الطبقة/الطبقات للشاشة
 Fit Screen	ملاءمة الشاشة
@@ -884,11 +1042,13 @@ Fixed	ثابت
 Fixed Ratio	نسبة ثابتة
 Fixed Size	حجم ثابت
 Flag	علم
+Flame	لهب
 Flame Bottom Alignment:	محاذاة أسفل اللهب:
 Flame Shape:	شكل اللهب:
 Flame Style:	نمط اللهب:
 Flame Type:	نوع اللهب:
 Flame…	لهب…
+Flash:	فلاش:
 Flat Shading	تظليل مسطح
 Flatten	تسطيح
 Flatten All Layer Effects	تسطيح كل تأثيرات الطبقات
@@ -910,6 +1070,7 @@ Flow:	التدفق:
 Flower Color:	لون الزهرة:
 Focal Length (35 mm):	البعد البؤري (35 مم):
 Focal Length:	البعد البؤري:
+Focus Area	منطقة التركيز
 Focus Area…	منطقة التركيز…
 Folder	المجلد
 Font Preview Size	حجم معاينة الخط
@@ -917,6 +1078,7 @@ Font Size:	حجم الخط:
 Font:	الخط:
 Foreground	المقدمة
 Foreground Color	لون المقدمة
+Foreground Level	مستوى المقدمة
 Foreground to Background	من المقدمة إلى الخلفية
 Foreground/Background Jitter	تذبذب المقدمة/الخلفية
 Format Options	خيارات التنسيق
@@ -931,11 +1093,15 @@ Frame from Layers…	إطار من الطبقات…
 Frame:	إطار:
 Free	حر
 Free Transform	تحويل حر
+Free Transform Path	تحويل المسار الحر
 Freeform Pen Tool	أداة القلم الحر
+French	الفرنسية
 Frequency:	التردد:
+Fresco	فريسكو
 From Center	من المركز
 From Transparency	من الشفافية
 Front Image	الصورة الأمامية
+Frosted	مصنفر
 Fuchsia	فوشيا
 Full	كامل
 Full Document	المستند الكامل
@@ -950,18 +1116,27 @@ Gamma:	غاما:
 Gamut Warning	تحذير النطاق اللوني
 Gap	فجوة
 Gaussian	غاوسي
+Gaussian Blur	تمويه غاوسي
 Gaussian Blur…	ضبابية غاوسية…
 General	عام
 General Blending	مزج عام
+General Brushes	فرش عامة
 General…	عام…
 Generate	توليد
 Generate Mipmaps	إنشاء Mipmaps
 Geometry	الهندسة
+German	الألمانية
+Glass	زجاجي
+Global Light	إضاءة شاملة
 Global Light…	إضاءة عامة…
 Global Refinements	تحسينات عامة
 Gloss Contour:	محيط اللمعان:
 Gloss:	اللمعان:
 Glow	توهج
+Glow Amount	مقدار التوهج
+Glow Brightness	سطوع التوهج
+Glow Size	حجم التوهج
+Glowing Edges	حواف متوهجة
 Glyphs	الرموز
 Glyphs Panel	لوحة الرموز
 Golden Ratio	النسبة الذهبية
@@ -978,9 +1153,13 @@ Gradient Tool	أداة التدرج
 Gradient:	تدرج:
 Gradients	التدرجات
 Gradient…	تدرج…
-Grain	حبيبات
+Grain	التحبب
+Grain Roughness	خشونة التحبب
+Grain Size	حجم الحبوب
+Grain Type	نوع التحبب
+Graininess	التحبب
 Grainy Dots	نقاط حبيبية
-Grain…	حبيبات…
+Grain…	التحبب…
 Graphic Pen	قلم رسومي
 Graphic and Web	الرسومات والويب
 Gray	رمادي
@@ -992,6 +1171,7 @@ Gray:	رمادي:
 Grayscale	تدرج الرمادي
 Grayscale Ramp	شريط التدرج الرمادي
 Grayscale Slider	منزلق التدرج الرمادي
+Greek	اليونانية
 Green	أخضر
 Green:	أخضر:
 Greens	درجات الأخضر
@@ -1009,6 +1189,7 @@ Group Layers	تجميع الطبقات
 Group Name	اسم المجموعة
 Group from Layers…	مجموعة من الطبقات…
 Group…	مجموعة…
+Grout Width	عرض الفواصل
 Grow	توسيع النطاق
 Guide Color	لون خطوط التوجيه
 Guides	خطوط التوجيه
@@ -1016,9 +1197,11 @@ Gutter	الفاصل بين الأعمدة
 Gutter:	الفاصل بين الأعمدة:
 H	ا
 H:	ا:
+HDR Toning	ضبط درجات HDR
 HDR Toning…	ضبط درجات HDR…
 HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
 HSB	HSB
+HSB Color	لون HSB
 HSB Sliders	منزلقات HSB
 HSB/HSL	HSB/HSL
 HSL	HSL
@@ -1038,6 +1221,7 @@ Height	الارتفاع
 Height:	الارتفاع:
 Help	تعليمات
 Hexagon	سداسي
+Hidden	مخفي
 Hidden Layers	الطبقات المخفية
 Hide All	إخفاء الكل
 Hide All Effects	إخفاء كل التأثيرات
@@ -1046,8 +1230,10 @@ Hide Layers	إخفاء الطبقات
 Hide Selection	إخفاء التحديد
 Hide bar	إخفاء الشريط
 High	عالٍ
+High Pass	تمرير عالي (High Pass)
 High Pass…	تمرير عالٍ…
 High Quality Preview	معاينة عالية الجودة
+Highlight Area	منطقة الإبراز
 Highlight Compression	ضغط الإضاءات
 Highlight Mode:	وضع الإضاءات:
 Highlight Priority	أولوية الإضاءات
@@ -1055,6 +1241,7 @@ Highlight:	الإضاءات:
 Highlights	الإضاءات
 Highlights from:	الإضاءات من:
 Highlights:	الإضاءات:
+Hindi	الهندية
 Histogram	المدرج التكراري
 Histories	السجلات
 History	السجل
@@ -1082,13 +1269,16 @@ Hue/Saturation…	درجة اللون/التشبع…
 Hue:	درجة اللون:
 Huge	ضخم
 ISO Speed:	سرعة ISO:
+ISO:	ISO:
 Ignore	تجاهل
 Ignore All	تجاهل الكل
 Image	صورة
 Image Assets	أصول الصور
+Image Balance	توازن الصورة
 Image Compression	ضغط الصورة
 Image Interpolation:	استيفاء الصورة:
 Image Options	خيارات الصورة
+Image Processor	معالج الصور
 Image Processor…	معالج الصور…
 Image Rotation	تدوير الصورة
 Image Size	حجم الصورة
@@ -1096,9 +1286,12 @@ Image Size:	حجم الصورة:
 Image Size…	حجم الصورة…
 Image previews:	معاينات الصور:
 Import	استيراد
+Import Brushes	استيراد الفرش
 Import Brushes (.abr)	استيراد الفُرش (.abr)
 Import Brushes…	استيراد الفُرش…
+Import Options	خيارات الاستيراد
 Import Swatches…	استيراد عينات الألوان…
+Import as New Group	استيراد كمجموعة جديدة
 Import keyboard shortcuts?	هل تريد استيراد اختصارات لوحة المفاتيح؟
 Import…	استيراد…
 Impressionist	انطباعي
@@ -1106,6 +1299,7 @@ In Front	أمام
 Inches	بوصة
 Include All Subfolders	تضمين كل المجلدات الفرعية
 Include Color	تضمين اللون
+Include ICC Profile	تضمين ملف تعريف ICC
 Include Tool Settings	تضمين إعدادات الأداة
 Indent First Line:	مسافة بادئة للسطر الأول:
 Indent Left Margin:	مسافة بادئة للهامش الأيسر:
@@ -1119,16 +1313,19 @@ Inflate	نفخ
 Info	معلومات
 Initial Direction	الاتجاه الأولي
 Ink Characteristics	خصائص الحبر
+Ink Outlines	خطوط الحبر الخارجية
 Inner Bevel	شطب داخلي
 Inner Glow	توهج داخلي
 Inner Glow…	توهج داخلي…
 Inner Shadow	ظل داخلي
 Inner Shadow…	ظل داخلي…
+Input Levels:	مستويات الإدخال:
 Input Mode	وضع الإدخال
 Input:	الإدخال:
 Insert Blank Frame	إدراج إطار فارغ
 Insert Stop…	إدراج نقطة توقف…
 Inside	داخل
+Install Plug-in	تثبيت ملحق
 Integrated Density	الكثافة المتكاملة
 Intensity	الشدة
 Interface	الواجهة
@@ -1137,6 +1334,7 @@ Interlaced	متشابك
 Internet Standard RGB (sRGB)	RGB القياسي للإنترنت (sRGB)
 Interpolation	الاستيفاء
 Interpolation:	الاستيفاء:
+Interpret Footage	تفسير اللقطة
 Interpret Footage…	تفسير اللقطات…
 Intersect Mask with Selection	تقاطع القناع مع التحديد
 Intersect Shape Areas	تقاطع مناطق الأشكال
@@ -1144,14 +1342,21 @@ Interval:	الفاصل:
 Inverse	عكس التحديد
 Invert	عكس
 Invert All	عكس الكل
+Invert Mask	عكس القناع
+Invert Selection	عكس التحديد
 Invert…	عكس…
+Iris Blur	تمويه القزحية
 Iris Blur…	ضبابية القزحية…
 Isolate Layers	عزل الطبقات
+Italian	الإيطالية
 Italic	مائل
 JPEG Options	خيارات JPEG
 Jag:	تسنن:
+Japanese	اليابانية
 Just now	الآن
+Justification	الضبط
 Justification:	الضبط:
+Justification…	الضبط…
 Justify All	ضبط الكل
 Justify Last Centered	ضبط مع توسيط السطر الأخير
 Justify Last Left	ضبط مع محاذاة السطر الأخير لليسار
@@ -1166,6 +1371,7 @@ Keywords:	الكلمات المفتاحية:
 Kind	النوع
 Knockout	تفريغ
 Knockout:	تفريغ:
+Korean	الكورية
 Kurtosis	التفرطح
 LZW	LZW
 Lab	Lab
@@ -1189,47 +1395,61 @@ Last	الأخير
 Last Document State	حالة المستند الأخيرة
 Last Filter	آخر فلتر
 Later	لاحقًا
+Latin 1	اللاتينية 1
+Latin Extended-A	اللاتينية الموسعة-A
+Latin Extended-B	اللاتينية الموسعة-B
 Layer	طبقة
 Layer 	طبقة
 Layer Bounds	حدود الطبقة
 Layer Comp	تركيبة طبقات
 Layer Comps	تركيبات الطبقات
+Layer Comps to Files	تركيبات الطبقات إلى ملفات
 Layer Comps to Files…	تركيبات الطبقات إلى ملفات…
 Layer Content Options…	خيارات محتوى الطبقة…
 Layer Count	عدد الطبقات
 Layer Edges	حواف الطبقة
+Layer Effects	تأثيرات الطبقة
 Layer Knocks Out Drop Shadow	الطبقة تقتطع الظل المسقط
 Layer Mask	قناع الطبقة
 Layer Mask Hides Effects	قناع الطبقة يخفي التأثيرات
+Layer Properties	خصائص الطبقة
 Layer Style	نمط الطبقة
 Layer Style…	نمط الطبقة…
 Layer Via Copy	طبقة عبر النسخ
 Layer Via Cut	طبقة عبر القص
+Layer from Background	طبقة من الخلفية
 Layer from Background…	طبقة من الخلفية…
 Layer mask	قناع الطبقة
 Layer:	طبقة:
 Layers	طبقات
 Layers Panel Options	خيارات لوحة الطبقات
+Layers to Files	الطبقات إلى ملفات
 Layers to Files…	الطبقات إلى ملفات…
 Layer…	طبقة…
 Layout	التخطيط
 Layout:	التخطيط:
 Leading:	تباعد الأسطر:
 Leaf Color:	لون الورقة:
+Learn	تعلّم
 Leave as is (don't color manage)	الإبقاء كما هو (عدم إدارة الألوان)
 Leaves Amount:	كمية الأوراق:
 Leaves Size:	حجم الأوراق:
 Left	يسار
+Left Diagonal	قطري لليسار
 Left Edges	الحواف اليسرى
 Left align text	محاذاة النص لليسار
+Left to Right	من اليسار إلى اليمين
 Left-to-right paragraph direction	اتجاه الفقرة من اليسار إلى اليمين
 Left:	يسار:
 Legacy Macintosh RGB (Gamma 1.8)	RGB القديم لنظام Macintosh (Gamma 1.8)
 Legal	Legal
 Length	الطول
 Length:	الطول:
+Lens Blur	طمس العدسة
 Lens Blur…	ضبابية العدسة…
+Lens Correction	تصحيح العدسة
 Lens Correction…	تصحيح العدسة…
+Lens Flare	توهج العدسة
 Lens Flare…	وميض العدسة…
 Lens:	العدسة:
 Letter	Letter
@@ -1241,11 +1461,15 @@ Light	الضوء
 Light Blue	أزرق فاتح
 Light Direction:	اتجاه الضوء:
 Light Gray	رمادي فاتح
+Light Intensity	شدة الإضاءة
 Light Red	أحمر فاتح
+Light Rough	خشن خفيف
 Lighten	تفتيح
+Lighten Grout	تفتيح الفواصل
 Lighten Only	تفتيح فقط
 Lighter Color	لون أفتح
 Lighting	الإضاءة
+Lighting Effects	تأثيرات الإضاءة
 Lighting Effects…	تأثيرات الإضاءة…
 Lightness	الإضاءة
 Lights	المناطق الفاتحة
@@ -1261,19 +1485,24 @@ Linear Gradient	تدرج خطي
 Linear Height	ارتفاع خطي
 Linear Light	ضوء خطي
 Lines	خطوط
+Lining	محاذاة الأرقام
 Link Layer Mask	ربط قناع الطبقة
 Link Layers	ربط الطبقات
 Link Vector Mask	ربط القناع المتجه
 Link with Layer	ربط مع الطبقة
+Linked	مرتبط
+Liquify	تسييل
 Liquify…	تمويع…
 List	قائمة
 List View	عرض القائمة
 Load	تحميل
+Load 3D LUT	تحميل LUT ثلاثي الأبعاد
 Load 3D LUT…	تحميل 3D LUT…
 Load Actions…	تحميل الإجراءات…
 Load Channel as Selection	تحميل القناة كتحديد
 Load Default Type Styles	تحميل أنماط النص الافتراضية
 Load Files into Stack…	تحميل الملفات في مكدس…
+Load Luminosity	تحميل النصوع
 Load Selection	تحميل التحديد
 Load Selection…	تحميل التحديد…
 Load Settings…	تحميل الإعدادات…
@@ -1295,6 +1524,7 @@ Lock position	قفل الموضع
 Lock transparent pixels	قفل البكسلات الشفافة
 Lock:	القفل:
 Locked	مقفل
+Log Errors to File	تسجيل الأخطاء في ملف
 Logical Length:	الطول المنطقي:
 Logical Units:	الوحدات المنطقية:
 Long Lines	خطوط طويلة
@@ -1305,10 +1535,12 @@ Loose Medium	متوسط فضفاض
 Lossless	بدون فقدان
 Low	منخفض
 Lower	سفلي
-Luminance	اللمعان
+Lowercase	أحرف صغيرة
+Luminance	النصوع
 Luminance Detail	تفاصيل اللمعان
-Luminance:	اللمعان:
+Luminance:	النصوع:
 Luminosity	اللمعان
+Mac OS	Mac OS
 Magenta	أرجواني
 Magenta:	أرجواني:
 Magentas	درجات الأرجواني
@@ -1326,6 +1558,7 @@ Make Selection	إنشاء تحديد
 Make Selection from Path	إنشاء تحديد من المسار
 Make Selection...	إنشاء تحديد…
 Make Selection…	إنشاء تحديد…
+Make Symmetry Path	إنشاء مسار تناظر
 Make Work Path	إنشاء مسار عمل
 Make Work Path...	إنشاء مسار عمل…
 Make Work Path…	إنشاء مسار عمل…
@@ -1343,9 +1576,11 @@ Mask Incomplete Blocks	إخفاء الكتل غير المكتملة بقناع
 Mask Options	خيارات القناع
 Masked Areas	المناطق المقنعة
 Masking	التقنيع
+Masks	أقنعة
 Mask…	قناع…
 Master	رئيسي
 Match All	مطابقة الكل
+Match Color	مطابقة اللون
 Match Color…	مطابقة اللون…
 Match Location	مطابقة الموقع
 Match Rotation	مطابقة التدوير
@@ -1381,6 +1616,7 @@ Merge Layers	دمج الطبقات
 Merge Shape Components	دمج مكونات الشكل
 Merge Spot Channel	دمج قناة اللون الموضعي
 Merge Visible	دمج المرئي
+Merge to HDR Pro	دمج إلى HDR Pro
 Merge to HDR Pro…	دمج إلى HDR Pro…
 Merged Layers	الطبقات المدمجة
 Mesh	شبكة
@@ -1393,7 +1629,9 @@ Metallic:	معدني:
 Method	الطريقة
 Method:	الطريقة:
 Metrics	المقاييس
+Mezzotint	ميزوتينت
 Mezzotint…	ميزوتينت…
+Middle	المنتصف
 Middle Eastern Features	ميزات الشرق الأوسط
 Midpoint	نقطة المنتصف
 Midtones	الدرجات المتوسطة
@@ -1419,17 +1657,23 @@ Model:	الطراز:
 Modifier Keys	مفاتيح التعديل
 Modify	تعديل
 Monitor RGB	RGB الشاشة
+Monitor profile:	ملف تعريف الشاشة:
 Monochromatic	أحادي اللون
 Monochrome	أحادي اللون
 More Options…	مزيد من الخيارات…
 More Points	نقاط أكثر
 More options	مزيد من الخيارات
+Mosaic	فسيفساء
+Mosaic Tiles	بلاط فسيفساء
 Mosaic…	فسيفساء…
 Motion	الحركة
+Motion Blur	ضبابية الحركة
 Motion Blur…	ضبابية الحركة…
 Move	تحريك
+Move Effect Down	نقل التأثير للأسفل
 Move Effect Layer Down	تحريك طبقة التأثير لأسفل
 Move Effect Layer Up	تحريك طبقة التأثير لأعلى
+Move Effect Up	نقل التأثير للأعلى
 Move Group Down	تحريك المجموعة لأسفل
 Move Group Up	تحريك المجموعة لأعلى
 Move To	نقل إلى
@@ -1445,6 +1689,7 @@ Navigator	الملاح
 Nearest Neighbor	أقرب جار
 Nearest Neighbor (hard edges)	أقرب جار (حواف صلبة)
 Negation	نفي
+Neon Glow	توهج نيون
 Netscape Gray	رمادي Netscape
 Neutralize	تحييد
 Neutrals	الدرجات المحايدة
@@ -1454,14 +1699,18 @@ New	جديد
 New Action…	إجراء جديد…
 New Adjustment Layer	طبقة تعديل جديدة
 New Blank Video Layer	طبقة فيديو فارغة جديدة
+New Brush	فرشاة جديدة
 New Brush Preset…	إعداد مسبق جديد للفرشاة…
 New Channel	قناة جديدة
 New Channel…	قناة جديدة…
 New Crop Preset…	إعداد اقتصاص مسبق جديد…
 New Document	مستند جديد
 New Fill Layer	طبقة تعبئة جديدة
+New Frame	إطار جديد
 New Group	مجموعة جديدة
 New Group…	مجموعة جديدة…
+New Guide	دليل جديد
+New Guide Layout	تخطيط خطوط إرشاد جديد
 New Guide Layout…	تخطيط خطوط توجيه جديد…
 New Guides From Shape	خطوط توجيه جديدة من الشكل
 New Guide…	خط توجيه جديد…
@@ -1469,6 +1718,8 @@ New Layer	طبقة جديدة
 New Layer Based Slice	شريحة جديدة مبنية على طبقة
 New Layer Comp	تركيبة طبقات جديدة
 New Layer Comp…	تركيبة طبقات جديدة…
+New Path	مسار جديد
+New Path...	مسار جديد…
 New Selection	تحديد جديد
 New Set…	مجموعة جديدة…
 New Shape Layer	طبقة شكل جديدة
@@ -1479,6 +1730,9 @@ New Spot Channel…	قناة لون موضعي جديدة…
 New Style…	نمط جديد…
 New Swatch Group…	مجموعة عينات ألوان جديدة…
 New Swatch…	عينة لون جديدة…
+New Tool Preset	إعداد مسبق جديد للأداة
+New Tool Preset…	إعداد مسبق جديد للأداة…
+New Video Layer from File	طبقة فيديو جديدة من ملف
 New Video Layer from File…	طبقة فيديو جديدة من ملف…
 New Window	نافذة جديدة
 New Workspace	مساحة عمل جديدة
@@ -1489,19 +1743,27 @@ Next	التالي
 Next Document	المستند التالي
 Next Note	الملاحظة التالية
 No	لا
+No Adv. Blending	بدون مزج متقدم
 No Character Style	بلا نمط حرف
 No Color	بلا لون
 No Color Management	بدون إدارة ألوان
 No Dither	بلا ترقيش
+No Image	لا توجد صورة
+No Layer Effects	بدون تأثيرات طبقة
+No Layer Mask	بدون قناع طبقة
 No Properties	لا توجد خصائص
 No Spelling Suggestions	لا توجد اقتراحات إملائية
 No Thumbnails	بلا صور مصغرة
+No Vector Mask	بدون قناع متجهي
 No presets of this type.	لا توجد إعدادات مسبقة من هذا النوع.
 No saved presets yet.	لا توجد إعدادات مسبقة محفوظة بعد.
 Noise	تشويش
 Noise:	تشويش:
 None	بلا
 Normal	عادي
+Not Clipped	غير مقصوص
+Not Empty	غير فارغ
+Not Linked	غير مرتبط
 Not a web color: click for the nearest web color	ليس لون ويب: انقر لأقرب لون ويب
 Not enough grayscale documents for this mode.	لا توجد مستندات كافية بتدرج الرمادي لهذا الوضع.
 Not in Dictionary:	غير موجود في القاموس:
@@ -1510,17 +1772,21 @@ Note Tool	أداة الملاحظة
 Notes	الملاحظات
 Notes…	ملاحظات…
 Number	عدد
+Number of Levels	عدد المستويات
+Numerals	أشكال الأرقام
 OK	موافق
 Object Aware	مراعٍ للكائنات
 Object Aware needs a segmentation model, which isn't available yet	يتطلب «مراعٍ للكائنات» نموذج تجزئة، وهو غير متوفر بعد
 Object Finder	مكتشف الكائنات
 Object Selection Tool	أداة تحديد الكائنات
+Ocean Ripple	تموج المحيط
 Octagon	ثماني
 Odd Fields	حقول فردية
 Off	إيقاف
 Offset	إزاحة
-Offset:	إزاحة:
+Offset:	الإزاحة:
 Offset…	إزاحة…
+Oil Paint	رسم زيتي
 Oil Paint…	طلاء زيتي…
 Oldstyle	أرقام قديمة الطراز
 On Black	على أسود
@@ -1532,6 +1798,7 @@ Opacity	العتامة
 Opacity Jitter	تذبذب العتامة
 Opacity:	العتامة:
 Open	فتح
+Open As	فتح بصيغة
 Open As…	فتح باسم…
 Open Documents as Tabs	فتح المستندات كعلامات تبويب
 Open EXR Parts…	فتح أجزاء EXR…
@@ -1540,7 +1807,9 @@ Open a document to use the timeline.	افتح مستندًا لاستخدام ا
 Open as Smart Object	فتح ككائن ذكي
 Open as Smart Object…	فتح ككائن ذكي…
 OpenType	OpenType
+Opening	جارٍ الفتح
 Open…	فتح…
+Operation	العملية
 Optical	بصري
 Optimized	محسّن
 Options	الخيارات
@@ -1575,33 +1844,43 @@ Override Rotation	تجاوز التدوير
 Override Tilt X	تجاوز الإمالة X
 Override Tilt Y	تجاوز الإمالة Y
 PRESET DETAILS	تفاصيل الإعداد المسبق
+Package	تجميع الحزمة
 Package…	تجميع الحزمة…
 Paint Bucket Tool	أداة دلو الطلاء
+Paint Daubs	لطخات طلاء
 Paint Overlay	تراكب الطلاء
 Painting	الرسم
+Palette Knife	سكين الألوان
 Panel Menu	قائمة اللوحة
 Panel Options...	خيارات اللوحة…
 Panel Options…	خيارات اللوحة…
 Panels	اللوحات
 Paper	الورق
+Paper Brightness	سطوع الورق
 Paragraph	الفقرة
 Paragraph Panel	لوحة الفقرة
 Paragraph Styles	أنماط الفقرات
 Paragraph Styles Panel	لوحة أنماط الفقرات
 Pass Through	مرور
 Paste	لصق
+Paste Complete Stroke	لصق الضربة الكاملة
+Paste Fill	لصق التعبئة
 Paste Into	لصق داخل
 Paste Layer Style	لصق نمط الطبقة
 Paste Lorem Ipsum	لصق نص Lorem Ipsum
 Paste Outside	لصق خارج
 Paste Special	لصق خاص
 Paste in Place	لصق في المكان
+Patch	الترقيع
 Patch Tool	أداة الرقعة
 Patch:	الرقعة:
+Patchwork	ترقيع
 Path	مسار
+Path Blur	تمويه المسار
 Path Blur…	ضبابية المسار…
+Path Operations	عمليات المسار
 Path Selection Tool	أداة تحديد المسار
-Path:	مسار:
+Path:	المسار:
 Paths	المسارات
 Paths to Illustrator…	المسارات إلى Illustrator…
 Pattern	النقشة
@@ -1612,6 +1891,7 @@ Pattern Preview	معاينة النقشة
 Pattern Size	حجم النقشة
 Pattern Stamp	ختم النقشة
 Pattern Stamp Tool	أداة ختم النقشة
+Pattern Type	نوع النقش
 Pattern:	النقشة:
 Patterns	النقشات
 Pattern…	نقشة…
@@ -1621,6 +1901,7 @@ Pen Tilt	إمالة القلم
 Pen Tool	أداة القلم
 Pencil	قلم رصاص
 Pencil Tool	أداة القلم الرصاص
+Pencil Width	عرض القلم
 Percent	النسبة المئوية
 Percentile:	المئين:
 Perceptual	إدراكي
@@ -1628,6 +1909,7 @@ Performance	الأداء
 Performance…	الأداء…
 Perimeter	المحيط
 Perspective	منظور
+Perspective Crop	قص منظوري
 Perspective Crop Tool	أداة اقتصاص المنظور
 Perspective Warp	التواء المنظور
 Photo Filter	فلتر الصور
@@ -1635,14 +1917,17 @@ Photo Filter…	فلتر الصور…
 PhotoCraft	PhotoCraft
 Photocopy	نسخ ضوئي
 Photography	التصوير الفوتوغرافي
+Photomerge	دمج الصور
 Photomerge…	Photomerge…
 Picas	بيكا
 Pick a different document for each channel.	اختر مستندًا مختلفًا لكل قناة.
+Picture Frame	إطار الصورة
 Picture Frame…	إطار صورة…
 Pillow Emboss	نقش وسادي
 Pin Depth:	عمق الدبوس:
 Pin Light	ضوء نقطي
 Pin bar position	تثبيت موضع الشريط
+Pinch	ضغط للداخل
 Pinch…	قرص…
 Pink	وردي
 Pixel Art	فن البكسل
@@ -1659,10 +1944,14 @@ Pixels/Centimeter	بكسل/سنتيمتر
 Pixels/Inch	بكسل/بوصة
 Pixels/inch	بكسل/بوصة
 Pixels:	البكسلات:
+Place Embedded	وضع مضمّن
 Place Embedded…	وضع مضمن…
+Place Linked	وضع مرتبط
 Place Linked…	وضع مرتبط…
+Place Scale Marker	وضع علامة المقياس
 Place Scale Marker…	وضع علامة المقياس…
 Plaster	جبس
+Plastic Wrap	غلاف بلاستيكي
 Play	تشغيل
 Play selection	تشغيل التحديد
 Playback Options	خيارات التشغيل
@@ -1672,8 +1961,10 @@ Plugins	المكونات الإضافية
 Plugins…	المكونات الإضافية…
 Point	نقطة
 Point Sample	عينة نقطية
+Pointillize	تنقيط
 Pointillize…	تنقيط…
 Points	نقطة
+Polar Coordinates	إحداثيات قطبية
 Polar Coordinates…	إحداثيات قطبية…
 Polar to Rectangular	من قطبي إلى مستطيل
 Polygon	مضلع
@@ -1689,6 +1980,8 @@ Position:	الموضع:
 PostScript (72 points/inch)	PostScript (72 نقطة/بوصة)
 Postcard	بطاقة بريدية
 Poster	ملصق
+Poster Edges	حواف ملصق
+Posterization	تقليص الألوان
 Posterize	تقليل درجات اللون
 Posterize…	تقليل درجات اللون…
 Precise	دقيق
@@ -1697,6 +1990,7 @@ Preserve Details	الحفاظ على التفاصيل
 Preserve Luminosity	الحفاظ على اللمعان
 Preserve Transparency	الحفاظ على الشفافية
 Preserve:	الاحتفاظ:
+Preset Manager	مدير الإعدادات المسبقة
 Preset Manager…	مدير الإعدادات المسبقة…
 Preset Name	اسم الإعداد المسبق
 Preset Type:	نوع الإعداد المسبق:
@@ -1726,6 +2020,9 @@ Promote	ترقية
 Proof Colors	ألوان المعاينة الطباعية
 Proof Setup	إعداد المعاينة الطباعية
 Properties	الخصائص
+Proportional	متناسب
+Proportional Lining	أرقام متناسبة محاذية
+Proportional Oldstyle	أرقام متناسبة كلاسيكية
 Protect Detail	حماية التفاصيل
 Protect Foreground Color	حماية لون المقدمة
 Protect Skin Tones	حماية درجات لون البشرة
@@ -1760,6 +2057,7 @@ RGB Sliders	منزلقات RGB
 RGB Spectrum	طيف RGB
 RGB:	RGB:
 Radial	شعاعي
+Radial Blur	تمويه شعاعي
 Radial Blur…	ضبابية شعاعية…
 Radial Gradient	تدرج شعاعي
 Radius	نصف القطر
@@ -1779,10 +2077,12 @@ Rasterize Type	تنقيط النص
 Rasterize Type Layer	تنقيط طبقة النص
 Rate:	المعدل:
 Ratio	النسبة
+Raw Data	بيانات خام
 Real-Time Refinement	تحسين في الوقت الفعلي
 Recent files	الملفات الأخيرة
 Reconstruct	إعادة بناء
 Record Measurements	تسجيل القياسات
+Recovery	الاسترداد
 Rectangle	مستطيل
 Rectangle Tool	أداة المستطيل
 Rectangular	مستطيل
@@ -1812,9 +2112,12 @@ Regular	عادي
 Relative	نسبي
 Relative Colorimetric	قياس لوني نسبي
 Release Clipping Mask	تحرير قناع القص
+Relief	نقش بارز
+Relink to File	إعادة الربط بملف
 Relink to File…	إعادة الربط بملف…
 Reload Frame	إعادة تحميل الإطار
 Remember Settings	تذكر الإعدادات
+Remove All	إزالة الكل
 Remove All Pins	إزالة كل الدبابيس
 Remove Background	إزالة الخلفية
 Remove Black Matte	إزالة لون الحافة الأسود
@@ -1832,19 +2135,26 @@ Rename Layer…	إعادة تسمية الطبقة…
 Rename...	إعادة تسمية…
 Rename…	إعادة تسمية…
 Render	تصيير
+Render Video	تصيير الفيديو
 Render Video…	تصيير الفيديو…
 Replace	استبدال
 Replace All Missing Fonts	استبدال كل الخطوط المفقودة
+Replace Color	استبدال اللون
 Replace Color…	استبدال اللون…
+Replace Contents	استبدال المحتويات
 Replace Contents…	استبدال المحتويات…
+Replace Footage	استبدال اللقطة
 Replace Footage…	استبدال اللقطات…
+Replace Image…	استبدال الصورة…
 Replace Swatches…	استبدال عينات الألوان…
 Resample:	إعادة أخذ العينات:
 Reselect	إعادة التحديد
 Reset	إعادة تعيين
 Reset Alignment	إعادة تعيين المحاذاة
+Reset All	إعادة تعيين الكل
 Reset All Locked Settings	إعادة تعيين كل الإعدادات المقفلة
 Reset All Tools	إعادة تعيين كل الأدوات
+Reset All…	إعادة تعيين الكل…
 Reset Swatches	إعادة تعيين عينات الألوان
 Reset Tool	إعادة تعيين الأداة
 Reset Transform	إعادة تعيين التحويل
@@ -1876,12 +2186,16 @@ Reverse	عكس الترتيب
 Revert	الرجوع إلى المحفوظ
 Ridges:	الحواف البارزة:
 Right	يمين
+Right Diagonal	قطري لليمين
 Right Edges	الحواف اليمنى
 Right align text	محاذاة النص لليمين
 Right-to-left paragraph direction	اتجاه الفقرة من اليمين إلى اليسار
 Rigid	صلب
 Ring	حلقة
 Ring - Double	حلقة - مزدوجة
+Ripple	تموج
+Ripple Magnitude	شدة التموج
+Ripple Size	حجم التموج
 Ripple…	تموج…
 Rise	ارتفاع
 Roman	روماني
@@ -1894,6 +2208,7 @@ Rotate View with Trackpad	تدوير العرض بلوحة اللمس
 Rotation	تدوير
 Rotation Adaptation:	تكيّف الدوران:
 Rotation:	التدوير:
+Rough Pastels	باستيل خشن
 Roughness:	الخشونة:
 Round	مستديرة
 Rounded Steps	درجات مستديرة
@@ -1905,8 +2220,10 @@ Rows	صفوف
 Rows:	صفوف:
 Rule of Thirds	قاعدة الأثلاث
 Ruler Tool	أداة المسطرة
+Ruler Units	وحدات المسطرة
 Rulers	المساطر
 Rulers:	المساطر:
+Russian	الروسية
 Sample All Layers	أخذ عينات من كل الطبقات
 Sample Size:	حجم العينة:
 Sample:	العينة:
@@ -1918,6 +2235,7 @@ Sampling Brush Tool	أداة فرشاة أخذ العينات
 Sampling: Background Swatch	أخذ العينات: عينة لون الخلفية
 Sampling: Continuous	أخذ العينات: مستمر
 Sampling: Once	أخذ العينات: مرة واحدة
+Sandstone	حجري رملي
 Satin	ساتان
 Satin…	ساتان…
 Saturate	زيادة التشبع
@@ -1930,6 +2248,7 @@ Save As	حفظ باسم
 Save As…	حفظ باسم…
 Save Default Type Styles	حفظ أنماط النص الافتراضية
 Save Image Pyramid	حفظ هرم الصورة
+Save Path	حفظ المسار
 Save Pixel Aspect Ratio	حفظ نسبة أبعاد البكسل
 Save Preset...	حفظ الإعداد المسبق…
 Save Preset…	حفظ الإعداد المسبق…
@@ -1938,19 +2257,23 @@ Save Selection as Channel	حفظ التحديد كقناة
 Save Selection…	حفظ التحديد…
 Save Settings…	حفظ الإعدادات…
 Save Transparency	حفظ الشفافية
+Save a Copy	حفظ نسخة
 Save a Copy…	حفظ نسخة…
 Save as PDF	حفظ بتنسيق PDF
+Save for Web (Legacy)	حفظ للويب (قديم)
 Save for Web (Legacy)…	حفظ للويب (قديم)…
 Save...	حفظ…
 Saved %1	تم حفظ %1
 Save…	حفظ…
 Sawtooth 1	سن المنشار 1
 Scale	تحجيم
+Scale Effects	تحجيم التأثيرات
 Scale Effects…	تحجيم التأثيرات…
 Scale Factor	معامل المقياس
 Scale Units	وحدات المقياس
 Scale to Fit Media	تحجيم لملاءمة الوسائط
 Scale:	التحجيم:
+Scaling	التحجيم
 Scatter	تبعثر
 Scattering	التبعثر
 Scope:	النطاق:
@@ -1962,6 +2285,7 @@ Screen	شاشة
 Screen Mode	وضع الشاشة
 Screen Resolution:	دقة الشاشة:
 Script	مخطوطة
+Script Events Manager	مدير أحداث البرامج النصية
 Script Events Manager…	مدير أحداث البرامج النصية…
 Script:	مخطوطة:
 Scripts	البرامج النصية
@@ -1971,15 +2295,20 @@ Seafoam	رغوة البحر
 Search	بحث
 Search brushes	البحث في الفُرش
 Search…	بحث…
+Second Color Readout	قراءة اللون الثانية
 Select	تحديد
 Select All	تحديد الكل
 Select Bottom Layer	تحديد الطبقة السفلى
+Select Custom Color…	تحديد لون مخصص…
 Select Data Points	تحديد نقاط البيانات
+Select Folder…	تحديد مجلد…
+Select Layer	تحديد الطبقة
 Select Layer Above	تحديد الطبقة أعلاه
 Select Layer Below	تحديد الطبقة أدناه
 Select Linked Layers	تحديد الطبقات المرتبطة
 Select Subject	تحديد الموضوع
 Select Top Layer	تحديد الطبقة العليا
+Select and Mask	التحديد والقناع
 Select and Mask...	تحديد وقناع…
 Select and Mask…	تحديد وقناع…
 Select text to apply a character style	حدد نصًا لتطبيق نمط حرف
@@ -1998,7 +2327,30 @@ Selective Color	لون انتقائي
 Selective Color…	لون انتقائي…
 Send Backward	إرسال للخلف
 Send to Back	إرسال إلى المؤخرة
+Sepia	بني داكن
 Sessions Only	الجلسات فقط
+Set	تعيين 
+Set 1	مجموعة 1
+Set 10	مجموعة 10
+Set 11	مجموعة 11
+Set 12	مجموعة 12
+Set 13	مجموعة 13
+Set 14	مجموعة 14
+Set 15	مجموعة 15
+Set 16	مجموعة 16
+Set 17	مجموعة 17
+Set 18	مجموعة 18
+Set 19	مجموعة 19
+Set 2	مجموعة 2
+Set 20	مجموعة 20
+Set 3	مجموعة 3
+Set 4	مجموعة 4
+Set 5	مجموعة 5
+Set 6	مجموعة 6
+Set 7	مجموعة 7
+Set 8	مجموعة 8
+Set 9	مجموعة 9
+Set Measurement Scale	تعيين مقياس القياس
 Set additional crop options	تعيين خيارات اقتصاص إضافية
 Set background color	تعيين لون الخلفية
 Set foreground color	تعيين لون المقدمة
@@ -2012,13 +2364,17 @@ Set vertical skew	ضبط الإمالة العمودية
 Set:	المجموعة:
 Settings	الإعدادات
 Settings:	الإعدادات:
+Shadow Intensity	شدة الظلال
 Shadow Mode:	وضع الظلال:
 Shadow:	الظل:
 Shadows	الظلال
 Shadows up to:	الظلال حتى:
+Shadows/Highlights	الظلال/الإضاءات
 Shadows/Highlights…	الظلال/الإضاءات…
 Shadows:	الظلال:
+Shallow	ضحل
 Shape	شكل
+Shape Blur	تمويه الشكل
 Shape Blur…	ضبابية الشكل…
 Shape Dynamics	ديناميكيات الشكل
 Shape Layer	طبقة شكل
@@ -2031,6 +2387,8 @@ Sharpen Edges	زيادة حدة الحواف
 Sharpen More	زيادة الحدة أكثر
 Sharpen Tool	أداة زيادة الحدة
 Sharpening	زيادة الحدة
+Sharpness	الحدة
+Shear	إمالة
 Shear…	قص مائل…
 Shell Lower	صدفة سفلية
 Shell Upper	صدفة علوية
@@ -2040,6 +2398,7 @@ Shine:	اللمعان:
 Short Lines	خطوط قصيرة
 Short Strokes	ضربات قصيرة
 Shortcut	اختصار
+Shortcuts	الاختصارات
 Show	إظهار
 Show All Menu Items	إظهار كل عناصر القائمة
 Show Altered Video	إظهار الفيديو المعدل
@@ -2057,6 +2416,7 @@ Show Layer Mask Badges	إظهار شارات قناع الطبقة
 Show Layers	إظهار الطبقات
 Show Mask	إظهار القناع
 Show Mesh	إظهار الشبكة
+Show New Snapshot Dialog by Default	إظهار مربع حوار اللقطة الجديدة افتراضياً
 Show Only Crosshair While Painting	إظهار نقطة التصويب فقط أثناء الرسم
 Show Overlay	إظهار التراكب
 Show Sampling Area	إظهار منطقة أخذ العينات
@@ -2069,6 +2429,7 @@ Show:	إظهار:
 Shrinkwrap Canvas on Save	تقليص مساحة الرسم إلى المحتوى عند الحفظ
 Sides	الأضلاع
 Similar	مشابه
+Simple	بسيط
 Simulate Pressure	محاكاة الضغط
 Sine	جيبي
 Single Column Marquee Tool	أداة إطار تحديد عمود واحد
@@ -2076,10 +2437,15 @@ Single Row Marquee Tool	أداة إطار تحديد صف واحد
 Size	الحجم
 Size Jitter	تذبذب الحجم
 Size:	الحجم:
+Sketch	رسم تخطيطي
 Skew	إمالة
 Skewness	الالتواء
+Skip	تخطي
+Skip Transform when Placing	تخطي التحويل عند الوضع
 Sky	السماء
 Slant	الميل
+Slice	شريحة
+Slice Options	خيارات الشريحة
 Slice Select Tool	أداة تحديد الشريحة
 Slice Tool	أداة الشريحة
 Slices	الشرائح
@@ -2088,6 +2454,7 @@ Slices:	الشرائح:
 Small	صغير
 Small Caps	أحرف استهلالية صغيرة
 Small Thumbnails	صور مصغرة صغيرة
+Smart Blur	تمويه ذكي
 Smart Blur…	ضبابية ذكية…
 Smart Filter	فلتر ذكي
 Smart Filters	فلاتر ذكية
@@ -2095,13 +2462,17 @@ Smart Guides	خطوط التوجيه الذكية
 Smart Object	كائن ذكي
 Smart Objects	كائنات ذكية
 Smart Radius	نصف قطر ذكي
+Smart Sharpen	زيادة الحدة الذكية
 Smart Sharpen…	زيادة حدة ذكية…
 Smart object	كائن ذكي
 Smooth	ناعم
 Smooth:	ناعم:
 Smoothing	التنعيم
 Smoothing:	التنعيم:
+Smoothness	النعومة
+Smoothness:	النعومة:
 Smooth…	تنعيم…
+Smudge Stick	قلم التلطيخ
 Smudge Tool	أداة التلطيخ
 Snap	المحاذاة التلقائية
 Snap To	المحاذاة التلقائية إلى
@@ -2112,6 +2483,7 @@ Soften	تنعيم
 Soften:	تنعيم:
 Softness	النعومة
 Solarize	تشميس
+Solid Color	لون مصمت
 Solid Color…	لون مصمت…
 Solid Front Faces	أوجه أمامية مصمتة
 Sort By Name	فرز حسب الاسم
@@ -2123,10 +2495,17 @@ Space After:	المسافة بعد:
 Space Before:	المسافة قبل:
 Spacing	التباعد
 Spacing:	التباعد:
+Spanish	الإسبانية
+Sparkle	بريق
+Spatter	تناثر
+Speckle	تبقيع
 Speed:	السرعة:
 Spell check complete.	اكتمل التدقيق الإملائي.
+Spelling	الإملاء
+Spherize	تكويك
 Spherize…	تكوير…
 Spin	دوران
+Spin Blur	تمويه دوراني
 Spin Blur…	ضبابية الدوران…
 Split Channels	تقسيم القنوات
 Split Warp Crosswise	تقسيم الالتواء بشكل متقاطع
@@ -2137,14 +2516,20 @@ Split warp vertically	تقسيم الالتواء عموديًا
 Split:	التقسيم:
 Sponge	إسفنجة
 Sponge Tool	أداة الإسفنجة
+Spot	نقطة
 Spot Color	لون موضعي
 Spot Healing Brush Tool	أداة فرشاة تصحيح البقع
 Spot color	لون موضعي
+Spray Radius	نصف قطر الرش
+Sprayed Strokes	ضربات مرشوشة
 Spread:	انتشار:
+Sprinkles	رذاذ
 Square	مربع
+Square Size	حجم المربع
 Squeeze	ضغط
 Stack Mode	وضع التكديس
 Stagger	ترنّح
+Stained Glass	زجاج معشق
 Stamp	ختم
 Stamp Visible	ختم المرئي
 Standard	قياسي
@@ -2154,13 +2539,22 @@ Standard Screen Mode	وضع الشاشة القياسي
 Star	نجمة
 Star Ratio	نسبة النجمة
 Star Ratio:	نسبة النجمة:
+Start	البداية
+Start At:	البدء عند:
+Start:	البداية:
+Statistics	الإحصائيات
 Statistics…	إحصائيات…
+Status Information	معلومات الحالة
 Std Dev:	الانحراف المعياري:
 Step Backward	خطوة للخلف
 Step Forward	خطوة للأمام
 Step by Step	خطوة بخطوة
+Stippled	منقط
 Stop	إيقاف
+Stop Color	إيقاف اللون
+Stop for Errors	التوقف عند الأخطاء
 Stop playing/recording	إيقاف التشغيل/التسجيل
+Stops	نقاط التوقف
 Straighten	تقويم
 Straighten Layer	تقويم الطبقة
 Straighten the image by drawing a line on it	تقويم الصورة برسم خط عليها
@@ -2169,12 +2563,19 @@ Strength:	القوة:
 Strikethrough	يتوسطه خط
 Stroke	حدود
 Stroke Catch-up	لحاق الضربة
-Stroke Color	لون الحدود
+Stroke Color	لون الحد
+Stroke Detail	تفاصيل الضربة
+Stroke Direction	اتجاه الضربة
+Stroke Length	طول الضربة
 Stroke Options	خيارات الحدود
 Stroke Path	رسم حدود للمسار
 Stroke Path...	رسم حدود للمسار…
 Stroke Path…	رسم حدود للمسار…
+Stroke Pressure	ضغط الضربة
+Stroke Size	حجم الضربة
+Stroke Width	سماكة الحد
 Stroke path with brush	رسم حدود للمسار بالفرشاة
+Stroke width	سماكة الحد
 Stroke:	حدود:
 Strokes to remove: %1 (Enter applies, Esc cancels)	الضربات المراد إزالتها: %1 (Enter للتطبيق، Esc للإلغاء)
 Stroke…	حدود…
@@ -2186,19 +2587,24 @@ Style Options…	خيارات النمط…
 Style:	النمط:
 Styles	الأنماط
 Stylistic Alternates	بدائل أسلوبية
+Stylistic Sets	المجموعات الأسلوبية
 Stylization:	الأسلبة:
 Stylize	تنميط
 Stylus Wheel	عجلة القلم
 Subdivisions:	التقسيمات الفرعية:
 Subject	العنصر الرئيسي
+Subscript	نص منخفض
 Subtract	طرح
 Subtract Front Shape	طرح الشكل الأمامي
 Subtract Mask from Selection	طرح القناع من التحديد
 Subtract Shapes at Overlap	استبعاد الأشكال المتداخلة
 Subtract from Sample	طرح من العينة
 Suggestions:	الاقتراحات:
+Sumi-e	سومي-إي
 Summarize…	تلخيص…
 Summation	المجموع
+Superscript	نص مرتفع
+Surface Blur	تمويه السطح
 Surface Blur…	ضبابية السطح…
 Swaps height and width	يبدّل الارتفاع والعرض
 Swash	حروف مزخرفة
@@ -2209,6 +2615,9 @@ TIFF Options	خيارات TIFF
 Table	جدول
 Table:	جدول:
 Tabloid	Tabloid
+Tabular	جدولي
+Tabular Lining	أرقام جدولية محاذية
+Tabular Oldstyle	أرقام جدولية كلاسيكية
 Taper:	التناقص التدريجي:
 Targa Options	خيارات Targa
 Target	الهدف
@@ -2220,21 +2629,26 @@ Target Channel 7	استهداف القناة 7
 Target Channel 8	استهداف القناة 8
 Target Channel 9	استهداف القناة 9
 Target Composite Channel	استهداف القناة المركبة
+Target Layer Mask	استهداف قناع الطبقة
 Target Path	المسار المستهدف
 Target:	الهدف:
 Technique:	التقنية:
 Temperature	درجة الحرارة
+Templates…	قوالب…
 Text	نص
 Text Color:	لون النص:
 Text File	ملف نصي
 Text Position:	موضع النص:
 Text Replacement	استبدال النص
-Texture	الملمس
+Texture	الخامة
+Texture Coverage	تغطية الخامة
 Texture Each Tip	ملمس لكل رأس
-Texture:	الملمس:
+Texture:	الخامة:
+Texturizer	إضافة خامة
 Thickness:	السماكة:
 Thin	رفيع
 This Layer:	هذه الطبقة:
+This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	يجب تحويل هذا الكائن الذكي إلى نقطي قبل المتابعة. لن يعود تحرير المحتويات متاحاً. هل تريد تحويل الكائن الذكي إلى نقطي؟
 Threshold	العتبة
 Threshold Level:	مستوى العتبة:
 Threshold…	العتبة…
@@ -2248,17 +2662,23 @@ Tight Short	قصير ضيق
 Tile	تجانب
 Tile All Horizontally	تجانب الكل أفقيًا
 Tile All Vertically	تجانب الكل عموديًا
+Tile Size	حجم البلاطة
+Tiles	بلاطات
 Tiles…	بلاطات…
 Tilt Scale	مقياس الإمالة
 Tilt X	الإمالة X
 Tilt Y	الإمالة Y
+Tilt-Shift	إمالة وتحويل
 Tilt-Shift…	إمالة وإزاحة…
 Time	وقت
 Timeline	المخطط الزمني
-Tint	صبغة
+Timing	التوقيت
+Tint	الصبغة
+Tiny Lens	عدسة دقيقة
 Titling Alternates	بدائل العناوين
 Toggle Last State	تبديل الحالة الأخيرة
 Toggle text orientation	تبديل اتجاه النص
+Toggle the Brush Settings panel	تبديل لوحة إعدادات الفرشاة
 Tolerance:	التفاوت:
 Tool Presets	الإعدادات المسبقة للأدوات
 Tool:	أداة:
@@ -2272,6 +2692,8 @@ Top Left	أعلى اليسار
 Top Right	أعلى اليمين
 Top:	أعلى:
 Torn Edges	حواف ممزقة
+Total Ink	إجمالي الحبر
+Trace Contour	تتبع الكفاف
 Trace Contour…	تتبع المحيط…
 Tracking:	تباعد الأحرف:
 Traditional (72.27 points/inch)	تقليدي (72.27 نقطة/بوصة)
@@ -2284,11 +2706,15 @@ Transparency	الشفافية
 Transparency Shapes Layer	الشفافية تشكّل الطبقة
 Transparent	شفاف
 Transparent (default)	شفاف (افتراضي)
+Trap	تداخل لوني
 Trap…	حصر الألوان…
+Tree	شجرة
 Tree…	شجرة…
 Triangle	مثلث
 Triangle Tool	أداة المثلث
+Trim	حدود التشذيب
 Trim…	تشذيب…
+Twirl	دوامة
 Twirl…	دوامة…
 Twist	لف
 Type	نص
@@ -2302,6 +2728,8 @@ Uncached Refresh	تحديث دون ذاكرة التخزين المؤقت
 Undefined Areas	المناطق غير المعرّفة
 Underline	تسطير
 Underlying Layer:	الطبقة السفلية:
+Underpainting	طلاء تحتي
+Underwater	تحت الماء
 Undo	تراجع
 Undo %1	التراجع عن %1
 Ungroup Layers	فك تجميع الطبقات
@@ -2310,8 +2738,11 @@ Unite Shapes	توحيد الأشكال
 Unite Shapes at Overlap	تقاطع مناطق الأشكال
 Units	الوحدات
 Units:	الوحدات:
+Unix	Unix
 Unknown	غير معروف
 Unlink Layer Mask	إلغاء ربط قناع الطبقة
+Unlocked	مفتوح
+Unsharp Mask	قناع التوضيح
 Unsharp Mask…	قناع الحدة…
 Untagged %1	%1 غير موسوم
 Untitled	بدون عنوان
@@ -2338,6 +2769,7 @@ Use:	الاستخدام:
 Uses the foreground and background colors.	يستخدم لوني المقدمة والخلفية.
 Value	القيمة
 Value:	القيمة:
+Vanishing Point	نقطة التلاشي
 Vanishing Point: click four corners to create a plane	نقطة التلاشي: انقر على أربع زوايا لإنشاء مستوى
 Vanishing Point…	نقطة التلاشي…
 Variable Data Sets…	مجموعات بيانات متغيرة…
@@ -2362,6 +2794,7 @@ Vibrance:	الحيوية:
 Vibrance…	الحيوية…
 Video	فيديو
 Video Cache	ذاكرة الفيديو المؤقتة
+Video Frames to Layers	إطارات الفيديو إلى طبقات
 Video Frames to Layers…	إطارات الفيديو إلى طبقات…
 Video Layers	طبقات الفيديو
 View	عرض
@@ -2369,6 +2802,7 @@ View Mode	وضع العرض
 View Mode:	وضع العرض:
 View Options	خيارات العرض
 View:	عرض:
+Vignette Highlights	إضاءات التظليل المحيطي
 Vine Color:	لون الكرمة:
 Violet	بنفسجي
 Visibility	الرؤية
@@ -2378,42 +2812,57 @@ W	ع
 W x H x Resolution	العرض × الارتفاع × الدقة
 W:	العرض:
 WIA Support…	دعم WIA…
+Warming Filter (81)	مرشح تدفئة (81)
 Warming Filter (85)	فلتر تدفئة (85)
+Warming Filter (LBA)	مرشح تدفئة (LBA)
 Warning	تحذير
 Warp	التواء
+Warp Text	تشويه النص
 Warp Text…	التواء النص…
 Warp:	الالتواء:
 Water Paper	ورق مائي
+Watercolor	ألوان مائية
 Wave	موجة
 Wave…	موجة…
 Web	الويب
+Web Color	لون ويب
 Web Color Sliders	منزلقات ألوان الويب
 Web Large	ويب كبير
 Web Minimum	ويب أدنى
 Web Snap:	المحاذاة التلقائية للويب:
+Website	الموقع الإلكتروني
 Weight	الوزن
 Weight:	الوزن:
 Wet	رطب
 Wet Edges	حواف رطبة
 Wetness Jitter	تذبذب الرطوبة
+Wetness:	البلل:
 White	أبيض
 White Clip:	اقتطاع الأبيض:
+White Intensity	كثافة الأبيض
 White Is High	الأبيض يمثل الارتفاع
 White Matte	لون الحافة الأبيض
-Whites	درجات البياض
+Whites	الأبيض
 Whole Word	كلمة كاملة
+Wide Blurry	عريض ضبابي
+Wide Sharp	عريض حاد
 Width	العرض
 Width:	العرض:
+Wind	رياح
 Window	نافذة
 Windows	Windows
 Windows LCD	Windows LCD
 Wind…	رياح…
+Word spacing	المسافة بين الكلمات
 Work Path	مسار العمل
 Working Black Plate	لوح الأسود العامل
 Working CMY Plates	ألواح CMY العاملة
 Working CMYK	مساحة عمل CMYK
 Working Cyan Plate	لوح السماوي العامل
+Working Gray	الرمادي العامل
 Working Magenta Plate	لوح الأرجواني العامل
+Working Space	فضاء العمل
+Working Spaces	فضاءات العمل
 Working Yellow Plate	لوح الأصفر العامل
 Working: %1	مساحة العمل: %1
 Workspace	مساحة العمل
@@ -2444,6 +2893,7 @@ Zoom with Scroll Wheel	التكبير بعجلة التمرير
 Zoom with Trackpad Pinch	التكبير بقرص لوحة اللمس
 a:	الزاوية:
 adjustment	تعديل
+adjustment layer	طبقة تعديل
 black	أسود
 blue	أزرق
 channels	القنوات
@@ -2451,7 +2901,8 @@ color management	إدارة الألوان
 compression	الضغط
 copy	نسخ
 current	الحالي
-curve	منحنى
+curve	المنحنى
+disabled	معطّل
 enabled	ممكّن
 f-stop:	فتحة العدسة:
 files	الملفات
@@ -2465,8 +2916,9 @@ levels	المستويات
 lines/inch	خطوط/بوصة
 mask	قناع
 new	جديد
-off	إيقاف
+off	معطل
 on	تشغيل
+out of memory	نفدت الذاكرة
 pixel	بكسل
 pixels	بكسل
 pixels/inch	بكسل/بوصة
@@ -2474,6 +2926,7 @@ plug-ins	المكونات الإضافية
 red	أحمر
 seconds	ثانية
 shape	شكل
+slice	شريحة
 to:	إلى:
 white	أبيض
 @plural	%n file|%n files	%n ملف|%n ملف|%n ملفان|%n ملفات|%n ملفاً|%n ملف

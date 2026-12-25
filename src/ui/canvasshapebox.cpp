@@ -105,6 +105,22 @@ std::vector<CanvasWidget::CornerWidget> CanvasWidget::cornerWidgets() const
     return out;
 }
 
+// Hors de toute forme ; avec un rectangle dynamique actif, aussi sur une autre forme et sur une de ses pastilles de rayon
+bool CanvasWidget::rectangleMenuAt(QPointF docPos) const
+{
+    const int picked = shapeLayerAt(docPos);
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    const img::LiveShape* live = l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
+    if (!live || live->kind != img::LiveShape::Kind::Rect) return picked < 0;
+    const auto [x, y, w, h] = live->rect;
+    const bool inside = QRectF(x, y, w, h).contains(docPos);
+    if (picked < 0 && !inside) return true;
+    for (const CornerWidget& c : cornerWidgets())
+        if (c.layer == doc.active() && QLineF(fromDoc(docPos), c.at).length() <= kReach) return true;
+    return !inside && picked != doc.active();
+}
+
 int CanvasWidget::shapeBoxPartAt(QPointF pos) const
 {
     // Les pastilles l'emportent sur le cadre

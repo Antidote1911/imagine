@@ -322,11 +322,23 @@ public:
     // Pourquoi Dupliquer le calque est grisé : pas de calque actif, ou un mode sans calques (Bitmap, Couleurs indexées,
     // Multicouche), comme Calque › Nouveau de PhotoCraft (#27888) ; vide quand la copie est possible
     QString duplicateRefusal() const;
+    // Où tombent des calques glissés depuis un autre document (PhotoCraft layer_transfer.rs) : décalés de at, centrés sur
+    // le point at, à leur place, ou au centre de la zone de travail
+    struct LayerLanding {
+        enum class Kind { Offset, At, Keep, Center } kind = Kind::Keep;
+        QPointF at{};
+    };
     // Copie dans ce document les calques sélectionnés d'un autre. artboard, pour la boîte Dupliquer le calque :
     // l'identifiant du plan de travail qui les reçoit, 0 pour Zone de travail ; un glisser n'en donne pas
     // Dupliqué par la boîte, un plan de travail se place à côté de ce qui est là et la zone de travail grandit
     // (PhotoCraft #28103) ; error : pourquoi la copie est refusée, s'il y a de quoi le dire
-    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt, QString* error = nullptr);
+    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt, QString* error = nullptr,
+                       const std::optional<LayerLanding>& landing = std::nullopt);
+    // Les pixels sélectionnés en cours de déplacement, là où ils étaient, en un calque pour un autre document ; rien pour un
+    // masque, une couche ou plusieurs calques sélectionnés
+    std::optional<img::Layer> liftedLayer() const;
+    // Les calques d'avant un geste abandonné, sans étape d'historique
+    void takeBackLayers(std::vector<img::Layer> layers, int active);
     // Couleur des calques sélectionnés (clic droit sur l'œil) : « Propriétés du calque »
     void setLayerColor(int color);
     // Couleur du calque actif dans l'état qui vient d'être enregistré (boîtes Nouveau calque, Nouveau groupe…)
@@ -381,6 +393,8 @@ public:
     void setLayerLocks(int i, uint8_t locks); // bits de img::Lock
     // Les outils de peinture peuvent-ils modifier la cible ? (pixels verrouillés : non, sauf sur le masque)
     bool targetLocked() const;
+    bool maskLocked() const; // calque actif « Tout verrouiller », le sien ou celui d'un groupe : son masque ne change pas
+    std::vector<int> maskTargets() const; // calques qui recevraient un nouveau masque ; vide : aucun, ou l'un est tout verrouillé
     void commitLayerOpacity();
     void setLayerFillOpacity(int i, int percent); // Fond du panneau Calques
     void commitLayerFillOpacity();
@@ -713,6 +727,9 @@ public:
     // Presse-papiers. copyImage() donne les pixels sélectionnés du calque actif (ou de l'image fusionnée),
     // recadrés sur la sélection, et leur position dans le document ; image vide s'il n'y a rien à copier.
     QImage copyImage(bool merged, QPoint* topLeft) const;
+    // Des couches de couleur ciblées seules : Copier ne prend qu'elles, Coller n'écrit qu'en elles (PhotoCraft #2307, #2698)
+    bool colorsTargeted() const { return !grayTarget() && !allColorsTargeted(); }
+    img::PixelClip copyChannels(QImage* image, QPoint* topLeft) const; // vide : rien à copier
     // « Effacer » et « Couper ». Sur un masque, la sélection prend la couleur d'arrière-plan, comme dans Photoshop.
     bool clearSelected(const QString& label, const img::ToolColor& background = {255, 255, 255, 255});
     // Vue en coordonnées du document et origine éventuelle de la copie dans Imagine.
@@ -1321,6 +1338,11 @@ public:
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }
     // Les calques qu'une transformation emporterait ensemble (vide : le calque actif seul)
     std::vector<int> transformMembers() const;
+    // L'arrière-plan choisi avec d'autres calques : la boîte, les rotations et les symétries le refusent, verrouillé
+    // (PhotoCraft #11101, #28315) ; Transformer à nouveau l'emporte, lié ou choisi, et il devient un calque (#28318)
+    bool backgroundAmong() const;
+    bool againTakesBackground() const;
+    bool beginTransformWithBackground(); // tous ces calques entiers, quelle que soit la sélection
     // Parmi eux, ceux qu'une sélection de pixels limite : les calques de pixels, de réglage et de remplissage choisis
     // eux-mêmes. Un groupe et ses calques, un texte, une forme et un objet dynamique se transforment entiers (PhotoCraft)
     bool limitedBySelection(int layer) const;
@@ -1328,6 +1350,7 @@ public:
     std::optional<img::Rect> limitedFrame(int layer) const;
     // La sélection suit la boîte
     bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
+    bool transformingText() const; // un texte, seul ou parmi plusieurs calques : la boîte ne se tord pas
     bool transformingOutline() const { return floating_ && floating_->outline; }
     // Transformer la symétrie (PhotoCraft begin_symmetry) : la boîte entoure les axes d'une symétrie droite, à travers la
     // zone de travail, ou le tracé d'où vient la symétrie. La validation fait un état « Transformer le tracé ».
@@ -1371,6 +1394,7 @@ public:
     bool transformGreyed(bool ownMask = true) const;
     // Les calques et groupes qu'une transformation emporte : les choisis et ceux qui leur sont liés (PhotoCraft box_targets)
     std::vector<int> transformBlocks() const;
+    bool linkedBackground_ = false; // transformBlocks() prend aussi un arrière-plan seulement lié
     // Le cadre de la boîte : la sélection qui limite les pixels ou le masque, sinon leur contenu (PhotoCraft #5297)
     QRect floatingBox() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
@@ -1574,6 +1598,8 @@ private:
     void geometryChanged(QSize before, const QString& label);
     void setModified(bool m);
     void pasteIntoTarget(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
+    void pasteIntoColors(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
+    void selectPasted(const std::vector<uint8_t>& pasted);
     void setSelection(img::Mask mask, const QString& label);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
     struct FadeSource {
@@ -1676,6 +1702,7 @@ private:
         QString smartCommand;  // déformation d'un objet dynamique en filtre : sa commande, celui qu'on modifie, ses réglages
         int smartReplace = -1;
         std::vector<std::string> smartOpened;
+        bool dropSelection = false;          // Transformer à nouveau avec l'arrière-plan : la sélection disparaît
         std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         std::vector<img::Layer> originals;   // ces calques avant la transformation
         // Ceux que selection limite (vide : aucun) : la partie qui bouge, le calque sans elle, et le cadre de la partie

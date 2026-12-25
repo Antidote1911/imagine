@@ -284,6 +284,7 @@ Bold Italic	ตัวหนาตัวเอียง
 Border	ชายแดน
 Border Thickness	ความหนาของเส้นขอบ
 Border...	ขอบ…
+Border:	ชายแดน:
 Border…	ขอบ…
 Both	ทั้งสองอย่าง
 Both Axes	ขวานทั้งสอง
@@ -944,6 +945,7 @@ File Settings	การตั้งค่าไฟล์
 File:	ไฟล์:
 Files	ไฟล์
 Fill	เติม
+Fill Color…	เติมสี…
 Fill Content	เติมเนื้อหา
 Fill Layer	เติมเลเยอร์
 Fill Opacity	เติมความทึบ
@@ -1251,6 +1253,7 @@ Indigo	สีคราม
 Infinite	อนันต์
 Inflate	พองตัว
 Info	ข้อมูล
+Info Panel Options	ตัวเลือกแผงข้อมูล
 Initial Direction	ทิศทางเริ่มต้น
 Ink Characteristics	ลักษณะหมึก
 Ink Outlines	โครงร่างหมึก
@@ -1290,7 +1293,9 @@ Isolate Layers	แยกเลเยอร์
 Italic	ตัวเอียง
 JPEG Options	ตัวเลือก JPEG
 Jag:	จ๋า:
+Justification	การให้เหตุผล
 Justification:	การให้เหตุผล:
+Justification…	การให้เหตุผล…
 Justify All	ให้เหตุผลทั้งหมด
 Justify Last Centered	จัดชิดขอบสุดท้ายให้อยู่กึ่งกลาง
 Justify Last Left	จัดชิดขอบซ้ายสุดท้าย
@@ -2602,6 +2607,8 @@ Use Tablet Pressure	ใช้แรงกดแท็บเล็ต
 Use the embedded profile (%1)	ใช้โปรไฟล์แบบฝัง (%1)
 Use:	ใช้:
 Uses the foreground and background colors.	ใช้สีพื้นหน้าและพื้นหลัง
+Value	ค่า
+Value:	ค่า:
 Vanishing Point	จุดที่หายไป
 Vanishing Point: click four corners to create a plane	จุดที่หายไป: คลิกมุมทั้งสี่เพื่อสร้างระนาบ
 Vanishing Point…	จุดลับสายตา…

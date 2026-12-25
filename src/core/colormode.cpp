@@ -399,6 +399,32 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
     return true;
 }
 
+bool convertLayers(std::vector<Layer>& layers, std::pair<int, int> size, const DocumentColor& from, const DocumentColor& to)
+{
+    const auto layered = [](const DocumentColor& c) {
+        const ColorMode m = c.format.mode;
+        return m == ColorMode::Rgb || m == ColorMode::Grayscale || m == ColorMode::Cmyk || m == ColorMode::Lab;
+    };
+    if (!layered(from) || !layered(to)) return false;
+    const IccProfilePtr wanted = documentProfile(to);
+    if (from.format == to.format && sameColors(documentProfile(from), wanted)) return true;
+    Document work(size.first, size.second);
+    work.color = from;
+    work.restore(layers, static_cast<int>(layers.size()) - 1, {}, false);
+    const auto depth = [&] {
+        if (work.color.format.sample != to.format.sample) convertDepth(work, to.format.sample, false, "", layers.back().name);
+    };
+    // Vers une profondeur plus grande, et depuis les 32 bits (en lumière linéaire), la profondeur change d'abord : le profil se
+    // convertit à la précision la plus fine
+    const bool first = from.format.sample == SampleType::F32 || sampleBytes(to.format.sample) > sampleBytes(from.format.sample);
+    if (first) depth();
+    if (work.color.format.mode != to.format.mode || !sameColors(documentProfile(work.color), wanted))
+        if (!convertToProfile(work, wanted, {colorSettings().intent, colorSettings().blackPoint, false})) return false;
+    if (!first) depth();
+    layers = work.layers();
+    return true;
+}
+
 bool hasColorAdjustments(const Document& doc) { return anyAdjustment(doc, isColorAdjustment); }
 void discardColorAdjustments(Document& doc) { removeAdjustments(doc, isColorAdjustment); }
 

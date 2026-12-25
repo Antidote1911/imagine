@@ -139,7 +139,11 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
 {
     const std::shared_ptr<const DocumentColor> c = layer.pixels.color();
     area = usefulArea(area, selection);
-    const float opacity = std::clamp(o.opacity, 0.f, 1.f);
+    float opacity = std::clamp(o.opacity, 0.f, 1.f);
+    // Un document Bitmap ne contient que du noir et du blanc : l'opacité y est un interrupteur à 50 % (Fondu garde ses
+    // chances) et chaque pixel peint devient noir sous le gris moyen, blanc à partir de lui (PhotoCraft #17475, #29262)
+    const bool bitmap = c && c->format.mode == ColorMode::Bitmap;
+    if (bitmap && o.mode != BlendMode::Dissolve) opacity = opacity >= 0.5f ? 1.f : 0.f;
     if (!c || area.empty() || opacity <= 0) return {};
     const Rect local = area.translated(-layer.x, -layer.y);
     const auto n = static_cast<size_t>(c->format.channels());
@@ -150,7 +154,10 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
     if (solid && o.mode == BlendMode::Normal && opacity >= 1 && !o.preserveTransparency && solid->rgba[3] >= 1) {
         auto flat = std::make_shared<NativePixels>(c->format);
         for (int i = 0; i < kTile * kTile; ++i)
-            for (size_t k = 0; k < n; ++k) writeSample(flat->at(i % kTile, i / kTile), c->format.sample, static_cast<int>(k), solid->covered && k < 3 ? (*solid->covered)[k] : solid->native[k]);
+            for (size_t k = 0; k < n; ++k) {
+                const float v = solid->covered && k < 3 ? (*solid->covered)[k] : solid->native[k];
+                writeSample(flat->at(i % kTile, i / kTile), c->format.sample, static_cast<int>(k), bitmap && k == 0 ? (v >= 0.5f ? 1.f : 0.f) : v);
+            }
         whole = tileFromNative(std::move(flat), *c);
     }
     std::vector<std::pair<int, int>> keys;
@@ -194,6 +201,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
                 for (size_t i = 0; i < n; ++i) px[i] = readSample(p, c->format.sample, static_cast<int>(i));
                 if (inBlend && k < 1) paintPixelFill(*c, px.data(), s, k, o.mode, o.preserveTransparency);
                 else paintPixel(*c, px.data(), s, k, o.mode, o.preserveTransparency, mix);
+                if (bitmap) px[0] = px[0] >= 0.5f ? 1.f : 0.f;
                 for (size_t i = 0; i < n; ++i) writeSample(p, c->format.sample, static_cast<int>(i), px[i]);
                 any = true;
             }

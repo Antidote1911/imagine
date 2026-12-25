@@ -213,12 +213,16 @@ public:
     };
     std::vector<ContextItem> layerContextItems(int layer, int part); // part : LayersPanel::MenuPart
     std::vector<ContextItem> canvasContextItems(QPointF docPos);
+    bool twoShapesPicked() const; // Sélection de tracé, avec deux calques de forme choisis et rien d'autre
     std::vector<ContextItem> textContextItems(CanvasWidget* canvas, QPointF docPos); // pendant la saisie d'un texte
     std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
     std::vector<ContextItem> tabContextItems(QWidget* front = nullptr);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
+    // Menu court d'un calque de pixels seul, sans masque, style ni lien (sa ligne et le menu du panneau) ; vide : les
+    // menus complets (PhotoCraft #25952)
+    std::vector<ContextItem> simplifiedLayerItems(int layer);
     // Lignes propres au panneau id dans son menu (aussi pour les tests, panneau rangé dans la colonne d'icônes)
     void panelMenuRows(const QString& id, QMenu& menu) { if (const auto f = panelRows_.value(id)) f(menu); }
     void addContextItems(QMenu& menu, const std::vector<ContextItem>& items); // entrées dans un menu ouvert ailleurs
@@ -300,6 +304,7 @@ public:
     QString workspace() const { return workspace_; }
     void selectWorkspace(const QString& id);
     void resetWorkspace();
+    void keepOptionsBarShown(); // la barre d'options de l'espace en cours, montrée ou masquée
     struct WorkspaceCapture {
         bool shortcuts, menus, toolbar;
     };
@@ -347,6 +352,21 @@ protected:
     // Calques glissés depuis le panneau Calques : le document sous pos (sa vue, ou son onglet) s'il n'est pas celui
     // des calques (PhotoCraft : ils y sont copiés)
     Session* layerDropTarget(QPoint pos) const;
+    // La vue d'un document sous un point de la fenêtre, et ce qu'on y touche : l'image, son onglet, ou le cadre d'une
+    // fenêtre flottante
+    struct LayerDrop {
+        enum class Place { Image, Tab, Frame } place = Place::Image;
+        class CanvasWidget* view = nullptr;
+        QPointF at; // le point du document, sur l'image
+        explicit operator bool() const { return view != nullptr; }
+    };
+    LayerDrop layerDropAt(QPoint pos) const;
+    // Copie les calques sélectionnés de from dans le document où ils sont lâchés, qui devient actif (PhotoCraft) : grab, le point
+    // tiré par l'outil Déplacement, reste sous le pointeur ; sans lui, ils sont centrés dessous. Avec Maj ou sur l'onglet : à
+    // leur place entre deux documents de même taille, sinon au centre
+    bool dropLayersInto(const LayerDrop& to, const img::Document& from, std::optional<QPointF> grab, bool shift);
+    // Un glisser de l'outil Déplacement sort de sa vue : pris par un autre document, il suit le pointeur jusqu'au relâchement
+    bool layerDragOut(class CanvasWidget* from, QPoint global, bool released, Qt::KeyboardModifiers mods);
 
 private:
     QList<QKeyCombination> objectPreviewKeys_;
@@ -436,6 +456,7 @@ private:
     QPointer<FindReplaceDialog> findReplace_;
     QPointer<QObject> familyOwner_;
     QPointer<CanvasWidget> familyCanvas_;
+    QPointer<CanvasWidget> lastCanvas_; // le document actif avant celui-ci (currentChanged)
     void previewTextFamily(const QString& family);
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
 public:
@@ -572,11 +593,12 @@ private:
     void stepBrushPreset(bool end, bool forward);
 
     // Presse-papiers et remplissages (menu Edition)
-    void copy(bool merged);
+    bool copy(bool merged);
     void cut();
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();
-    void fillDialog();
+    enum class FillStart { Remembered, Open, AtOnce }; // réglages gardés ; ouverte sur contents, réglages de départ ; sans boîte
+    void fillDialog(int contents = -1, FillStart start = FillStart::Remembered);
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé
     void imageSizeDialog();
@@ -606,7 +628,7 @@ private:
     void fillWith(const QColor& color);
     bool canPaint(Session* s);
     QString strokePathRefusal(const Session* s) const;
-    bool canTransform(Session* s); // sinon, dit pourquoi
+    bool canTransform(Session* s, bool again = false); // sinon, dit pourquoi ; again : Transformer à nouveau
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)
     void addRecent(const QString& path);
     void storeRecent(const QStringList& paths, const QString& opened = {});

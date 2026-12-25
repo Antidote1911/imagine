@@ -297,6 +297,7 @@ Bold Italic	Fet kursiv
 Border	Kant
 Border Thickness	Kanttykkelse
 Border...	Kant…
+Border:	Kant:
 Border…	Kant…
 Both	Begge
 Both Axes	Begge akser
@@ -975,6 +976,7 @@ File Settings	Filinnstillinger
 File:	Fil:
 Files	Filer
 Fill	Fyll
+Fill Color…	Fyllfarge…
 Fill Content	Fyllinnhold
 Fill Layer	Fyllag
 Fill Opacity	Fylldekkevne
@@ -1335,7 +1337,9 @@ JPEG Options	JPEG-alternativer
 Jag:	Takking:
 Japanese	Japansk
 Just now	akkurat nå
+Justification	Justering
 Justification:	Justering:
+Justification…	Justering…
 Justify All	Juster alle linjer
 Justify Last Centered	Juster, siste linje sentrert
 Justify Last Left	Juster, siste linje til venstre

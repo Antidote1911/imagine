@@ -3248,6 +3248,7 @@ Op warpOp(const img::Warp& w, int flags)
     }
     if (w.mesh)
         for (const P2& p : w.mesh->points) n.push_back(p[0]), n.push_back(p[1]);
+    for (const P2& p : w.corners) n.push_back(p[0]), n.push_back(p[1]); // à la suite des points : leur nombre dit le reste
     return {.kind = Op::Kind::Warp, .v = {double(w.style), double(w.vertical), w.bend, w.hDistort, w.vDistort, double(flags)}, .text = numbersText(n)};
 }
 
@@ -3269,13 +3270,18 @@ std::optional<img::Warp> warp(const Op& o)
     };
     BezierMesh mesh;
     if (!list(w.values, 7) || !list(mesh.us, 65) || !list(mesh.vs, 65)) return std::nullopt;
-    for (; at + 1 < n->size(); at += 2) mesh.points.push_back({(*n)[at], (*n)[at + 1]});
+    const size_t points = mesh.us.empty() || mesh.vs.empty() ? 0 : mesh.nx() * mesh.ny();
+    std::vector<P2> corners;
+    for (; at + 1 < n->size(); at += 2) (mesh.points.size() < points ? mesh.points : corners).push_back({(*n)[at], (*n)[at + 1]});
     if (at != n->size() || (w.style == WarpStyle::Cylinder && !w.values.empty() && !cylinderMesh(w.values))) return std::nullopt;
     if (!mesh.us.empty() || !mesh.vs.empty() || !mesh.points.empty()) {
         if (!mesh.valid() || !std::ranges::all_of(mesh.points, warpPoint)) return std::nullopt;
         w.mesh = std::move(mesh);
     }
     if (w.style == WarpStyle::Custom && !w.mesh) return std::nullopt;
+    if (corners.size() > 63 * 63) return std::nullopt;
+    w.keepCorners(corners);
+    if (w.corners != corners) return std::nullopt;
     return w;
 }
 

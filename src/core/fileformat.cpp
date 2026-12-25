@@ -1170,6 +1170,16 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             }
             if (sm.pendingLink) w.u8(1);
             w.endChunk(c);
+            // Points d'angle de ses déformations (une ancienne version ignore le bloc : ils y sont lisses)
+            for (uint32_t k = 0; k < sm.steps.size(); ++k) {
+                const auto* wp = std::get_if<Warp>(&sm.steps[k]);
+                if (!wp || wp->corners.empty()) continue;
+                c = w.beginChunk("LSWC");
+                w.u32(k);
+                w.u32(static_cast<uint32_t>(wp->corners.size()));
+                for (const P2& at : wp->corners) w.f64(at[0]), w.f64(at[1]);
+                w.endChunk(c);
+            }
             // La première occurrence porte les octets d’origine. Un ancien lecteur garde le rendu LSMO.
             if (!written && sm.raw && sm.raw->bytes) {
                 c = w.beginChunk("LSRW");
@@ -2043,6 +2053,18 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             }
             if (c.left() == 1 && sm.linkedPath.empty()) sm.pendingLink = c.u8() == 1;
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+        } else if (is("LSWC")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (déformation illisible).")); };
+            if (layers.empty() || !layers.back().smart) return bad();
+            const uint32_t k = c.u32(), n = c.u32();
+            if (!c.ok() || n > 63 * 63 || c.left() != size_t(n) * 16 || k >= layers.back().smart->steps.size()) return bad();
+            std::vector<P2> corners;
+            for (uint32_t i = 0; i < n; ++i) corners.push_back({c.f64(), c.f64()});
+            auto sm = std::make_shared<SmartObject>(*layers.back().smart);
+            auto* wp = std::get_if<Warp>(&sm->steps[k]);
+            if (!wp) return bad();
+            wp->keepCorners(corners); // un point qui n'est pas de la grille est laissé
+            layers.back().smart = std::move(sm);
         } else if (is("LSRW")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (source RAW illisible).")); };
             if (layers.empty() || !layers.back().smart || layers.back().smart->raw || !layers.back().smart->linkedPath.empty()) return bad();
