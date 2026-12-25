@@ -1,0 +1,80 @@
+# Idées d'Affinity à intégrer
+
+Demandé le 25 décembre 2026 : tout intégrer peu à peu, **sauf la retouche 360°**, écartée. Complète [`todo.md`](todo.md), qui
+suit PhotoCraft.
+
+## Règles communes
+
+- PhotoCraft n'a pas d'équivalent connu : ici, Imagine s'en écarte exprès. Vérifier son dépôt avant chaque chantier.
+- Un document qui ne se sert pas de ces fonctions garde le même rendu, le même fichier `.imagine` et le même PSD.
+- Seul le fichier `.imagine` garde ces fonctions modifiables. Un PSD reçoit le résultat, et l'enregistrement le signale.
+- Un document qui s'en sert exige une version d'Imagine qui les connaît, comme les calques de filtre.
+- Chaque point a son essai, en 8, 16 et 32 bits quand il touche aux pixels, et sa ligne dans `docs/features.md` et
+  `docs/features.fr.md`.
+
+## Déjà là
+
+- [x] Séparation de fréquences en un clic (0.41.0).
+- [x] Filtres en calques avec masque, opacité et mode de fusion : 22 filtres, Calque › Nouveau calque de filtre.
+
+## 1. Aperçu réel du pinceau
+
+Le résultat du prochain clic se voit sous le pointeur, avant de cliquer.
+
+- [ ] Pinceau, Crayon et Gomme : pointe, couleur, opacité, mode de fusion, sélection et verrous compris.
+- [ ] Tampon de duplication, Correcteur, Densité, Goutte d'eau, Netteté et autres outils de retouche.
+- [ ] Sur un masque, une couche alpha et en mode Masque.
+- [ ] Réglage pour le couper ; rien dans l'historique ni dans le document ; pointeur aussi fluide sur 24 Mpx avec une grande pointe.
+
+## 2. Dispersion depuis un calque
+
+La carte vient aujourd'hui d'un autre document, puis reste incorporée au filtre dynamique.
+
+- [ ] Choisir comme carte un calque ou un groupe du document, ou ce qui se trouve sous le calque.
+- [ ] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
+- [ ] Dispersion en calque de filtre, avec le dessous comme carte.
+
+## 3. Masques composés
+
+Un calque a aujourd'hui un masque de pixels et un masque vectoriel au plus.
+
+- [ ] Plusieurs masques par calque : ajouter, soustraire, croiser, exclure ; chacun s'active, s'inverse et se réordonne.
+- [ ] Affichage et gestes dans le panneau Calques et le panneau Propriétés ; peinture sur le masque choisi.
+- [ ] Groupes, calques de réglage, de filtre et de remplissage ; enregistrement `.imagine` ; résultat fusionné en PSD.
+
+## 4. Masques dynamiques
+
+Des masques recalculés quand l'image change, à combiner avec les précédents.
+
+- [ ] Selon la luminosité, avec une courbe.
+- [ ] Selon la teinte.
+- [ ] Selon une bande de fréquences (détails fins ou grandes masses).
+- [ ] Calcul de la seule zone modifiée ; aperçu en direct.
+
+## 5. Plages de fusion par courbes
+
+« Fusionner si » n'a que des curseurs, sans effet en CMJN et en Lab.
+
+- [ ] Une courbe pour ce calque et une pour le dessous, par couche et pour l'ensemble.
+- [ ] Effet réel en CMJN et en Lab pour ces courbes ; les curseurs gardent les règles de Photoshop.
+- [ ] PSD : curseurs les plus proches quand la courbe s'y ramène, sinon résultat fusionné.
+
+## 6. Calques liés par propriété
+
+Les calques liés se déplacent ensemble, sans rien partager d'autre.
+
+- [ ] Choisir ce qui reste synchronisé : pixels, transformation, opacité, mode, réglages, filtres, style, masques.
+- [ ] Voir les liens dans le panneau Calques ; délier une propriété ou tout le calque.
+- [ ] Une étape d'historique pour l'ensemble ; copie vers un autre document.
+
+## 7. Plus de filtres en calques
+
+- [ ] Passer en revue les filtres absents des 22 et ajouter ceux qui se recalculent assez vite, dont Netteté et flous restants.
+
+## 8. Historique dans le fichier
+
+En dernier : il peut beaucoup alourdir les documents.
+
+- [ ] Enregistrer l'historique avec le document, au choix et désactivé au départ, avec une limite de taille.
+- [ ] Reprendre Annuler après réouverture ; avertir que d'anciens contenus restent dans le fichier, et pouvoir les purger.
+- [ ] Branches : revenir en arrière puis modifier sans perdre la suite, et passer d'une branche à l'autre.
