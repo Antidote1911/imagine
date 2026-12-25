@@ -12,6 +12,7 @@
 #include "colordialogs.h"
 #include "colorrangedialog.h"
 #include "core/camerasettings.h"
+#include "core/dynamicmask.h"
 #include "core/selectmodify.h"
 #include "core/xmp.h"
 #include "core/base64.h"
@@ -72618,6 +72619,322 @@ private slots:
         s->doc().composite({0, 0, 600, 400}, a.data(), 600 * 4);
         fresh.composite({0, 0, 600, 400}, b.data(), 600 * 4);
         QVERIFY(a == b);
+    }
+
+    // Masques dynamiques : les commandes de la session, aux trois profondeurs
+    void dynamicMaskCommands()
+    {
+        using Kind = img::DynamicMask::Kind;
+        using Source = img::DynamicMask::Source;
+        for (const img::SampleType depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            CanvasWidget* canvas = w.newDocument(60, 40, false);
+            Session* s = canvas->session();
+            if (depth != img::SampleType::U8) w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            QCOMPARE(s->doc().color.format.sample, depth);
+            QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Rouge")));
+            const auto select = [&](img::Rect r) { s->selectMask(img::Mask::rect(60, 40, r), QStringLiteral("Sélection")); };
+            select({30, 0, 30, 40});
+            QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Blanc")));
+            s->deselect();
+            const float eps = depth == img::SampleType::U8 ? .0021f : 1e-4f;
+            const auto value = [&](int x, int y) {
+                float v = -1;
+                const img::LayerMask& m = *s->chosenMask();
+                img::readCoverage(m.pixels, x - m.x, y - m.y, 1, &v);
+                return v;
+            };
+            const auto is = [&](int x, int y, double want) {
+                const float got = value(x, y);
+                return std::abs(got - want) < eps || (qWarning("%d, %d : %f au lieu de %f", x, y, double(got), want), false);
+            };
+            const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+            const auto settled = [&] { return img::staleDynamicMasks(s->doc()).which.empty(); };
+
+            // Ajouter : le premier masque, choisi, calculé d'après le calque ; une étape
+            auto* add = w.command(QStringLiteral("layer.layerMask.dynamicLuminosity"));
+            auto* paint = w.command(QStringLiteral("layer.layerMask.paintDynamic"));
+            QTRY_VERIFY(add->isEnabled() && !paint->isEnabled());
+            const int step = s->history().index();
+            add->trigger();
+            QVERIFY(s->hasMask() && s->editingDynamicMask() && s->history().index() == step + 1);
+            QCOMPARE(label(), QStringLiteral("Masque dynamique : Luminosité"));
+            QVERIFY(is(5, 5, .3) && is(45, 5, 1) && settled());
+            QCOMPARE(Session::maskName(*s->chosenMask(), 0), QStringLiteral("Luminosité"));
+            QVERIFY(paint->isEnabled());
+            QVERIFY(s->chosenMask()->dynamic->source == Source::Own && s->chosenMask()->linked);
+            // Rien ne le peint, et le collage fait un calque
+            QVERIFY(s->targetLocked() && !s->canAdjust() && !s->fill({0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+            const uint64_t kept = s->chosenMask()->pixels.revision();
+            QImage pasted(10, 10, QImage::Format_ARGB32_Premultiplied);
+            pasted.fill(Qt::blue);
+            s->pasteImage(pasted, QPoint(0, 0));
+            QVERIFY(s->doc().layerCount() == 2 && s->doc().layer(0).mask->pixels.revision() == kept);
+            s->undo();
+            // Une courbe : aperçu sans étape, puis une seule
+            img::DynamicMask d = *s->chosenMask()->dynamic;
+            d.curve = {{0.f, 1.f}, {1.f, 0.f}};
+            const int before = s->history().index();
+            QCOMPARE(s->setDynamicMask(d, false), QString());
+            QVERIFY(is(5, 5, .7) && is(45, 5, 0) && s->history().index() == before);
+            s->commitMaskEdit();
+            QVERIFY(s->history().index() == before + 1 && label() == QStringLiteral("Modifier le masque de fusion"));
+            s->undo();
+            QVERIFY(is(5, 5, .3) && s->chosenMask()->dynamic->curve.empty());
+            s->redo();
+            QVERIFY(is(5, 5, .7) && settled());
+            s->undo();
+            // La source change : le masque la suit dans la même étape, et l'annuler le rend
+            s->setEditingMask(false);
+            select({0, 0, 10, 40});
+            QVERIFY(s->fill({0, 0, 0, 255}, {}, QStringLiteral("Noir")));
+            s->deselect();
+            QVERIFY(is(5, 5, 0) && is(15, 5, .3) && settled());
+            s->undo(), s->undo(), s->undo();
+            QVERIFY(is(5, 5, .3) && settled());
+            // Composé avec un masque peint : croiser, soustraire, densité, inversion
+            QVERIFY(s->addDynamicMask(Kind::Hue));
+            QVERIFY(s->doc().activeLayer()->mask->count() == 2 && s->doc().chosenMaskIndex() == 1 && is(5, 5, 1) && is(45, 5, 0));
+            const auto alpha = [&](int x) {
+                float px[4];
+                s->doc().compositeNative({x, 5, 1, 1}, px);
+                return px[3];
+            };
+            QVERIFY(std::abs(alpha(5) - .3f) < eps && alpha(45) == 0);
+            QVERIFY(s->setMaskOp(img::MaskOp::Subtract));
+            QVERIFY(alpha(5) == 0 && std::abs(alpha(45) - 1) < eps);
+            QVERIFY(s->setMaskInverted(true) && s->setMaskProperties(.5f, 0, true) && s->moveMask(-1));
+            QVERIFY(s->chosenMask()->dynamic && s->chosenMask()->dynamic->kind == Kind::Hue && settled());
+            QVERIFY(s->moveMask(1));
+            // Déplacer le calque : le masque le suit et reste à jour
+            s->setEditingMask(false);
+            s->moveActiveLayerBy(-10, 0);
+            s->commitMove(QStringLiteral("Déplacer"));
+            QVERIFY(settled() && is(15, 5, 1) && is(25, 5, 0) && is(55, 5, 0));
+            s->undo();
+            // Converti : les mêmes valeurs, qui ne suivent plus
+            s->chooseMask(1);
+            const float was = value(5, 5);
+            QVERIFY(s->paintDynamicMask() && !s->chosenMask()->dynamic && !s->targetLocked() && value(5, 5) == was);
+            QCOMPARE(label(), QStringLiteral("Convertir en masque peint"));
+            s->undo();
+            QVERIFY(s->editingDynamicMask());
+            // Réinitialiser le rend blanc, donc peint
+            s->resetMask();
+            QVERIFY(!s->chosenMask()->dynamic && is(45, 5, 1));
+            s->undo();
+
+            // Un calque de réglage lit ce qui est dessous ; un masque délié, choisi, ne se déplace pas seul
+            const int under = s->doc().active();
+            s->doc().layer(under).mask.reset();
+            s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+            s->deleteMask();
+            QVERIFY(s->addDynamicMask(Kind::Luminosity) && s->chosenMask()->dynamic->source == Source::Below && !s->chosenMask()->linked);
+            QVERIFY(is(5, 5, .3) && is(45, 5, 1));
+            s->moveActiveLayerBy(7, 3);
+            s->commitMove(QStringLiteral("Déplacer"));
+            QVERIFY(s->chosenMask()->x == 0 && is(31, 5, 1) && is(29, 5, .3) && !s->maskTransformTarget());
+            // La source « ce calque » n'y a pas de sens ; celle d'un calque de pixels tout en bas, « dessous », est refusée
+            d = *s->chosenMask()->dynamic;
+            s->setActiveLayer(0);
+            QVERIFY(s->addDynamicMask(Kind::Luminosity));
+            d.source = Source::Below;
+            QVERIFY(!s->setDynamicMask(d, true).isEmpty() && s->chosenMask()->dynamic->source == Source::Own);
+            // Tout verrouiller le garde
+            s->setLayerLocks(0, img::LockAll);
+            QVERIFY(!s->paintDynamicMask() && !s->canAddDynamicMask(Kind::Band));
+            s->setLayerLocks(0, 0);
+            // En gris : ni teinte, ni commande pour en ajouter une
+            if (depth == img::SampleType::F32) continue;
+            QVERIFY(s->canAddDynamicMask(Kind::Hue));
+            img::Document gray = s->doc();
+            QVERIFY(img::convertMode(gray, img::ColorMode::Grayscale, false, "f"));
+            Session g(std::move(gray), QStringLiteral("Gris"));
+            g.setActiveLayer(0);
+            QVERIFY(!g.canAddDynamicMask(Kind::Hue) && g.canAddDynamicMask(Kind::Band));
+        }
+    }
+
+    // Masques dynamiques dans les panneaux, le menu, et devant un outil qui peint
+    void dynamicMaskPanels()
+    {
+        QSettings().remove(QStringLiteral("layers/thumbnailSize"));
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        s->selectMask(img::Mask::rect(300, 200, {150, 0, 150, 200}), QStringLiteral("Sélection"));
+        QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Remplir")));
+        s->deselect();
+        w.command(QStringLiteral("layer.layerMask.dynamicLuminosity"))->trigger();
+        w.command(QStringLiteral("layer.layerMask.dynamicHue"))->trigger();
+        w.command(QStringLiteral("layer.layerMask.dynamicBand"))->trigger();
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 4);
+        QCOMPARE(list->item(1)->text(), QStringLiteral("Plage de teintes"));
+        QCOMPARE(list->item(2)->toolTip(), QStringLiteral("Bande de fréquences (Croiser, dynamique)"));
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+        const auto shot = [&](const char* name) {
+            if (shots.isEmpty()) return;
+            QTest::qWait(150);
+            w.grab().save(shots + QLatin1Char('/') + QLatin1String(name));
+            w.findChild<PropertiesPanel*>()->findChild<QScrollArea*>()->widget()->grab().save(shots + QStringLiteral("/champs-") + QLatin1String(name));
+        };
+        shot("dynamique-bande.png");
+        // Bande de fréquences : le rayon fin entraîne le rayon large
+        const auto field = [&](const char* name) { return w.findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        QTRY_VERIFY(field("dynamicMaskFineField"));
+        field("dynamicMaskFineField")->setValue(30);
+        QVERIFY(s->chosenMask()->dynamic->fine == 30 && s->chosenMask()->dynamic->coarse == 30);
+        QTRY_COMPARE(field("dynamicMaskCoarseField")->value(), 30.0);
+        // Teinte : un glisser du curseur règle en direct, sans refaire le panneau, et fait une étape
+        s->chooseMask(1);
+        QTRY_VERIFY(w.findChild<QSlider*>(QStringLiteral("dynamicMaskHue")));
+        QTRY_VERIFY(!w.findChild<QSlider*>(QStringLiteral("dynamicMaskFine")));
+        shot("dynamique-teinte.png");
+        QPointer<QSlider> hue = w.findChild<QSlider*>(QStringLiteral("dynamicMaskHue"));
+        const int step = s->history().index();
+        QCOMPARE(int(s->chosenMask()->value(50, 50)), 255);
+        hue->setSliderDown(true);
+        hue->setValue(90);
+        hue->setValue(180);
+        QVERIFY(s->chosenMask()->dynamic->hue == 180 && s->history().index() == step);
+        QCOMPARE(int(s->chosenMask()->value(50, 50)), 0);
+        hue->setSliderDown(false);
+        QTRY_COMPARE(s->history().index(), step + 1);
+        QTest::qWait(20);
+        QVERIFY(hue && hue->isVisible());
+        s->undo();
+        QTRY_COMPARE(hue->value(), 0); // le même curseur suit l'annulation
+        QCOMPARE(field("dynamicMaskHueField")->value(), 0.0);
+        // Luminosité : la courbe, un point tiré à la souris, une étape au relâchement ; le point reste choisi
+        s->chooseMask(0);
+        const auto curveOf = [&] { return w.findChild<QWidget*>(QStringLiteral("dynamicMaskCurve")); };
+        QTRY_VERIFY(curveOf());
+        QPointer<QWidget> curve = curveOf();
+        const int at = s->history().index();
+        QTest::mousePress(curve, Qt::LeftButton, {}, {129, 129});
+        QTest::mouseMove(curve, {129, 40});
+        QVERIFY(s->chosenMask()->dynamic->curve.size() == 3 && s->history().index() == at);
+        const int lifted = s->chosenMask()->value(50, 50);
+        QVERIFY(lifted > 76 + 40); // rouge, 30 %, relevé par la courbe
+        QTest::mouseRelease(curve, Qt::LeftButton, {}, {129, 40});
+        QTRY_COMPARE(s->history().index(), at + 1);
+        QTest::qWait(20);
+        QVERIFY(curve && curve == curveOf());
+        shot("dynamique-luminosite.png");
+        QTest::keyClick(curve, Qt::Key_Delete);
+        QTRY_COMPARE(s->history().index(), at + 2);
+        QCOMPARE(s->chosenMask()->dynamic->curve.size(), size_t(2));
+        QCOMPARE(int(s->chosenMask()->value(50, 50)), 77);
+        s->undo();
+        QCOMPARE(int(s->chosenMask()->value(50, 50)), lifted);
+        // La source : ce qui est dessous, l'arrière-plan blanc
+        auto* source = w.findChild<QComboBox*>(QStringLiteral("dynamicMaskSource"));
+        QVERIFY(source && source->currentIndex() == 0);
+        source->setCurrentIndex(1);
+        emit source->activated(1);
+        QTRY_VERIFY(s->chosenMask()->dynamic->source == img::DynamicMask::Source::Below);
+        QCOMPARE(int(s->chosenMask()->value(50, 50)), 255);
+        s->undo();
+
+        // Menu contextuel : la conversion, sur un masque dynamique seulement
+        const auto convertible = [&] {
+            return std::ranges::any_of(w.layerContextItems(s->doc().active(), int(LayersPanel::MenuPart::Mask)), [](const auto& one) { return one.id == QStringLiteral("layer.layerMask.paintDynamic"); });
+        };
+        QVERIFY(convertible());
+        // Le Pinceau : la question ; Annuler garde le masque, OK le convertit et l'appui suivant le peint
+        w.tools().foreground = Qt::black;
+        w.tools().brush.size = 20;
+        w.setTool(Tool::Brush);
+        const auto press = [&](QMessageBox::StandardButton answer) {
+            QString asked;
+            QTimer::singleShot(0, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    asked = box->text();
+                    box->button(answer)->click();
+                }
+            });
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({200, 100}).toPoint());
+            return asked;
+        };
+        const int quiet = s->history().index();
+        QVERIFY(press(QMessageBox::Cancel).contains(QStringLiteral("calculé d'après l'image")));
+        QVERIFY(s->editingDynamicMask() && s->history().index() == quiet);
+        QVERIFY(!press(QMessageBox::Ok).isEmpty());
+        QVERIFY(!s->chosenMask()->dynamic && s->history().index() == quiet + 1 && s->chosenMask()->value(200, 100) == 255);
+        QVERIFY(!convertible());
+        QTRY_VERIFY(!curveOf());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({200, 100}).toPoint());
+        QVERIFY(s->chosenMask()->value(200, 100) < 10); // presque noir : le bord du Pinceau est doux
+        // Un calque de réglage : sa page Masque règle ce qu'il lit dessous
+        s->deselect();
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        s->deleteMask();
+        w.command(QStringLiteral("layer.layerMask.dynamicLuminosity"))->trigger();
+        QVERIFY(s->chosenMask()->dynamic && s->chosenMask()->dynamic->source == img::DynamicMask::Source::Below);
+        shot("dynamique-reglage.png");
+    }
+
+    // Peindre la source : le masque attend la fin du trait ; un grand document le refait juste après, dans un autre fil
+    void dynamicMaskStroke()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(2000, 1500, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(s->addDynamicMask(img::DynamicMask::Kind::Luminosity));
+        s->setEditingMask(false);
+        w.tools().foreground = QColor(255, 0, 0);
+        w.tools().brush.size = 60;
+        w.tools().brush.hardness = 1;
+        w.setTool(Tool::Brush);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto mask = [&] { return &*std::as_const(s->doc()).activeLayer()->mask; };
+        const auto far = mask()->pixels.tiles().at(img::tileKey(6, 5));
+        const auto stroke = [&] {
+            const uint64_t before = mask()->pixels.revision();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(300, 300));
+            QTest::mouseMove(canvas, at(340, 300));
+            QTest::mouseMove(canvas, at(400, 300));
+            const bool waited = mask()->pixels.revision() == before;
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(400, 300));
+            return waited;
+        };
+        QVERIFY(stroke());
+        QCOMPARE(int(mask()->value(350, 300)), 77);
+        QCOMPARE(int(mask()->value(350, 500)), 255);
+        QVERIFY(!s->isLate() && mask()->pixels.tiles().at(img::tileKey(6, 5)) == far); // une tuile loin du trait reste la même
+        s->undo();
+        QCOMPARE(int(mask()->value(350, 300)), 255);
+        // Une bande de fréquences aux longs rayons : plus de travail, dans un autre fil, dans la même étape
+        s->chooseMask(0);
+        img::DynamicMask d;
+        d.kind = img::DynamicMask::Kind::Band;
+        d.fine = 2;
+        d.coarse = 150;
+        s->setDynamicMask(d, true);
+        s->setEditingMask(false);
+        const int step = s->history().index();
+        QVERIFY(stroke());
+        QVERIFY(s->history().index() == step + 1);
+        QVERIFY(s->isLate());
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QVERIFY(s->history().index() == step + 1 && img::staleDynamicMasks(s->doc()).which.empty());
+        QVERIFY(mask()->value(350, 300) > 200);
+        const uint64_t made = mask()->pixels.revision();
+        s->undo();
+        QCOMPARE(int(mask()->value(350, 300)), 0);
+        s->redo(); // l'état a reçu le masque refait
+        QCOMPARE(mask()->pixels.revision(), made);
     }
 
     void copyOneColorChannel()

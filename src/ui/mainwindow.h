@@ -621,6 +621,7 @@ private:
     void startContentAwareScale();
     void splitWarp(int how); // CanvasWidget::TransformMode
     void addMask(int kind); // Session::MaskKind
+    void addDynamicMask(int kind); // img::DynamicMask::Kind
     void addRulerUnits(QMenu* menu);
     void rulerChanged(); // valeurs de la Règle du document actif dans la barre d'options
     bool settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours

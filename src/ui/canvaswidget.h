@@ -548,7 +548,7 @@ signals:
     void message(const QString& text);
     void objectLayerHint(bool show);
     void brushResized(); // taille, dureté ou opacité changées en glissant sur l'image
-    void brushRasterizationRequested();
+    void brushRasterizationRequested(); // la cible doit devenir des pixels, ou un masque peint, avant d'être peinte
     void refused(const QString& text); // l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
@@ -893,7 +893,7 @@ private:
     void paintBrushResize(QPainter& p);
     void holdShift(bool held);
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
-    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer };
+    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic };
     void refuse(Tool tool, Refusal why);
     bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ

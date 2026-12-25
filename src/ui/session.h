@@ -6,6 +6,7 @@
 
 #include "core/adjust.h"
 #include "core/document.h"
+#include "core/dynamicmask.h"
 #include "core/colormanage.h"
 #include "core/colormode.h"
 #include "core/readout.h"
@@ -477,6 +478,15 @@ public:
     bool canMoveMask(int by) const;
     bool moveMask(int by); // de rang dans la liste : l'ordre compte pour soustraire et exclure
     bool renameMask(const QString& name);
+    // Masque dynamique (dynamicmask.h) : premier masque du calque actif, ou un de plus, qui croise les autres
+    bool canAddDynamicMask(img::DynamicMask::Kind kind) const;
+    bool addDynamicMask(img::DynamicMask::Kind kind);
+    // Règle le masque dynamique choisi ; validate comme setMaskProperties. Rend pourquoi il ne le peut pas, ou rien
+    QString setDynamicMask(const img::DynamicMask& d, bool validate);
+    bool paintDynamicMask(); // le masque choisi devient un masque peint, avec ses valeurs d'aujourd'hui
+    bool editingDynamicMask() const; // la cible est un tel masque : rien ne le peint
+    static QString dynamicMaskName(img::DynamicMask::Kind kind);
+    static const char* dynamicMaskIcon(img::DynamicMask::Kind kind);
     static QString maskName(const img::LayerMask& mask, int k); // vide : « Masque » et son rang
     static QString maskOpName(img::MaskOp op);
     static const char* maskOpIcon(img::MaskOp op);
@@ -1678,6 +1688,7 @@ private:
     bool editingMask_ = false;
     uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()
     img::LayerMask* maskAt(img::Layer* layer, int k); // k = -1 : le masque choisi du calque actif, le premier d'un autre
+    bool movesMaskAlone() const;
     bool changeMasks(const std::function<void(img::LayerMask& list, int chosen)>& change, const QString& label);
     uint64_t vectorMaskTarget_ = 0; // le calque dont le masque vectoriel est visé ; 0 : aucun
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)

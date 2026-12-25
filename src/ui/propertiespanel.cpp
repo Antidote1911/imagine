@@ -7,6 +7,7 @@
 #include "textlayeroptions.h"
 #include "actionrecorder.h"
 #include "angledial.h"
+#include "curveeditor.h"
 #include <QCheckBox>
 #include "core/livegradient.h"
 #include "core/filllayer.h"
@@ -2180,7 +2181,8 @@ void PropertiesPanel::maskList(QVBoxLayout* sec)
             auto* item = new QListWidgetItem(icons::get(QLatin1String(Session::maskOpIcon(m.op))), tr("%1 (%2)").arg(Session::maskName(m, k), op), list);
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
             item->setCheckState(m.enabled ? Qt::Checked : Qt::Unchecked);
-            item->setToolTip(item->text());
+            if (m.dynamic) item->setToolTip(tr("%1 : calculé d'après l'image").arg(item->text()));
+            else item->setToolTip(item->text());
         }
         list->setCurrentRow(at);
         const int row = std::max(list->sizeHintForRow(0), 18);
@@ -2229,11 +2231,178 @@ void PropertiesPanel::maskList(QVBoxLayout* sec)
     sec->addLayout(row);
 }
 
+// Tout ce que montre la page du masque, sauf les réglages du masque dynamique : tant que cela ne change pas, ses curseurs et
+// sa courbe restent en place, avec le point choisi
+static QString maskPageState(const Session& s)
+{
+    const img::Layer* l = s.doc().activeLayer();
+    if (!l || !l->mask) return {};
+    QStringList out{QString::number(s.doc().chosenMaskIndex()), QString::number(s.maskLocked()), QString::number(img::showsOwnImage(*l)), QString::number(l->pixelsLocked())};
+    l->mask->each([&](const img::LayerMask& m) {
+        out << QStringLiteral("%1 %2 %3 %4 %5 %6 %7").arg(m.id).arg(m.enabled).arg(m.inverted).arg(int(m.op)).arg(m.density).arg(m.feather).arg(m.dynamic ? int(m.dynamic->kind) : -1) << QString::fromStdString(m.name);
+    });
+    if (l->vmask) out << QStringLiteral("v %1 %2").arg(l->vmask->density).arg(l->vmask->feather);
+    return out.join(QLatin1Char('\n'));
+}
+
+// La courbe du masque dynamique : le geste fini fait un état d'historique
+bool PropertiesPanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if ((event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::KeyRelease) && watched->objectName() == QLatin1String("dynamicMaskCurve"))
+        QTimer::singleShot(0, this, [this] {
+            if (session_) session_->commitMaskEdit();
+        });
+    return QWidget::eventFilter(watched, event);
+}
+
+void PropertiesPanel::dynamicMaskFields(QVBoxLayout* sec)
+{
+    if (!session_ || !session_->hasMask() || !session_->chosenMask()->dynamic) return;
+    const img::DynamicMask now = *session_->chosenMask()->dynamic;
+    const img::Layer& layer = *session_->doc().activeLayer();
+    const bool enabled = !session_->maskLocked(), own = img::showsOwnImage(layer);
+    // Le geste règle le masque en direct ; validé, il fait un état d'historique
+    const auto edit = [this](const std::function<void(img::DynamicMask&)>& change, bool validate) {
+        if (!session_ || !session_->hasMask() || !session_->chosenMask()->dynamic) return;
+        img::DynamicMask d = *session_->chosenMask()->dynamic;
+        change(d);
+        session_->setDynamicMask(d, validate);
+    };
+    const auto commit = [this] {
+        if (session_) session_->commitMaskEdit();
+    };
+    std::vector<std::function<void(const img::DynamicMask&)>> show; // les champs suivent Annuler et les autres commandes
+
+    auto* line = new QHBoxLayout;
+    line->addWidget(new QLabel(tr("D'après :")));
+    auto* source = new QComboBox;
+    source->setObjectName(QStringLiteral("dynamicMaskSource"));
+    source->setAccessibleName(tr("Ce que lit le masque dynamique"));
+    source->addItem(layer.group ? tr("Ce groupe") : tr("Ce calque"), int(img::DynamicMask::Source::Own));
+    source->addItem(tr("Les calques en dessous"), int(img::DynamicMask::Source::Below));
+    {
+        // Le choix impossible reste montré, grisé, et dit pourquoi
+        auto* items = qobject_cast<QStandardItemModel*>(source->model());
+        if (!own) {
+            items->item(0)->setEnabled(false);
+            items->item(0)->setToolTip(tr("Ce calque ne montre rien seul."));
+        }
+        img::DynamicMask below = now;
+        below.source = img::DynamicMask::Source::Below;
+        if (const std::string why = img::dynamicMaskRefusal(session_->doc(), session_->doc().active(), below); !why.empty()) {
+            items->item(1)->setEnabled(false);
+            items->item(1)->setToolTip(QString::fromStdString(why));
+        }
+    }
+    show.push_back([source, own](const img::DynamicMask& d) { source->setCurrentIndex(own && d.source == img::DynamicMask::Source::Own ? 0 : 1); });
+    source->setEnabled(enabled);
+    connect(source, &QComboBox::activated, this, [edit, source](int i) {
+        edit([v = img::DynamicMask::Source(source->itemData(i).toInt())](img::DynamicMask& d) { d.source = v; }, true);
+    });
+    line->addWidget(source, 1);
+    sec->addLayout(line);
+
+    if (now.kind == img::DynamicMask::Kind::Luminosity) {
+        auto** place = new CurveEditor*(nullptr);
+        auto* curve = *place = new CurveEditor([edit, place] {
+            const img::CurvePoints points = (*place)->points();
+            edit([&](img::DynamicMask& d) { d.curve = points; }, false);
+        });
+        connect(curve, &QObject::destroyed, [place] { delete place; });
+        curve->setObjectName(QStringLiteral("dynamicMaskCurve"));
+        curve->setAccessibleName(tr("Valeur du masque selon la luminosité"));
+        curve->setToolTip(tr("De gauche à droite, du noir au blanc de l'image ; de bas en haut, du noir au blanc du masque"));
+        curve->setEnabled(enabled);
+        curve->installEventFilter(this); // le bouton relâché, ou la touche Suppr, fait l'état d'historique
+        show.push_back([curve](const img::DynamicMask& d) {
+            if (curve->points() != d.curve && !(d.curve.empty() && curve->points() == img::CurvePoints{{0, 0}, {1, 1}})) curve->setPoints(d.curve);
+        });
+        sec->addWidget(curve, 0, Qt::AlignHCenter);
+    }
+
+    auto* grid = new QGridLayout;
+    grid->setColumnStretch(1, 1);
+    const auto row = [&](const char* name, const QString& label, const QString& suffix, double max, int decimals, TrackScale scale, double factor, float img::DynamicMask::*value) {
+        const int k = grid->rowCount();
+        grid->addWidget(new QLabel(label), k, 0);
+        auto* slider = new ScaledSlider(scale);
+        slider->setObjectName(QLatin1String(name));
+        slider->setAccessibleName(label);
+        const double steps = decimals ? 10.0 : 1.0;
+        slider->setRange(0, static_cast<int>(max * steps));
+        grid->addWidget(slider, k, 1);
+        auto* spin = new QDoubleSpinBox;
+        spin->setObjectName(QLatin1String(name) + QStringLiteral("Field"));
+        spin->setRange(0, max);
+        spin->setDecimals(decimals);
+        spin->setSuffix(suffix);
+        spin->setKeyboardTracking(false);
+        spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        spin->setFixedWidth(72);
+        grid->addWidget(spin, k, 2);
+        slider->setEnabled(enabled);
+        spin->setEnabled(enabled);
+        const auto shown = [value, factor](const img::DynamicMask& d) { return static_cast<double>(d.*value) * factor; };
+        show.push_back([=](const img::DynamicMask& d) {
+            const QSignalBlocker a(slider), b(spin);
+            if (std::lround(shown(d) * steps) != slider->value()) slider->setValue(static_cast<int>(std::lround(shown(d) * steps)));
+            spin->setValue(shown(d));
+        });
+        const auto set = [edit, value, factor](double v, bool validate) {
+            edit([&](img::DynamicMask& d) {
+                d.*value = static_cast<float>(v / factor);
+                // Le rayon fin ne dépasse pas le rayon large : l'autre le suit
+                if (value == &img::DynamicMask::fine) d.coarse = std::max(d.coarse, d.fine);
+                if (value == &img::DynamicMask::coarse) d.fine = std::min(d.fine, d.coarse);
+            }, validate);
+        };
+        connect(slider, &QSlider::valueChanged, this, [=] {
+            {
+                const QSignalBlocker b(spin);
+                spin->setValue(slider->value() / steps);
+            }
+            set(slider->value() / steps, !slider->isSliderDown());
+        });
+        connect(slider, &QSlider::sliderReleased, this, commit);
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [=](double v) { set(v, true); });
+    };
+    using D = img::DynamicMask;
+    const QString degrees = QStringLiteral("°"), px = QStringLiteral(" px");
+    if (now.kind == D::Kind::Hue) {
+        row("dynamicMaskHue", tr("Teinte :"), degrees, 360, 0, TrackScale::Linear, 1, &D::hue);
+        row("dynamicMaskWidth", tr("Largeur :"), degrees, 360, 0, TrackScale::Linear, 1, &D::width);
+        row("dynamicMaskSoftness", tr("Adoucissement :"), degrees, 180, 0, TrackScale::Linear, 1, &D::softness);
+        row("dynamicMaskSaturation", tr("Saturation minimale :"), QStringLiteral(" %"), 100, 0, TrackScale::Linear, 100, &D::saturation);
+    } else if (now.kind == D::Kind::Band) {
+        row("dynamicMaskFine", tr("Rayon fin :"), px, D::kMaxRadius, 1, TrackScale::Cube, 1, &D::fine);
+        row("dynamicMaskCoarse", tr("Rayon large :"), px, D::kMaxRadius, 1, TrackScale::Cube, 1, &D::coarse);
+        row("dynamicMaskGain", tr("Intensité :"), QStringLiteral(" ×"), D::kMaxGain, 1, TrackScale::Cube, 1, &D::gain);
+    }
+    sec->addLayout(grid);
+    auto* convert = new QHBoxLayout;
+    commandButton(convert, "layer.layerMask.paintDynamic", nullptr);
+    sec->addLayout(convert);
+
+    const auto fill = [show = std::move(show)](const img::DynamicMask& d) {
+        for (const auto& f : show) f(d);
+    };
+    fill(now);
+    // Annuler, une autre commande : les mêmes champs prennent les nouvelles valeurs
+    refreshLayer_ = [this, fill, state = maskPageState(*session_), below = img::dynamicMaskRefusal(session_->doc(), session_->doc().active(), [&] { D d = now; d.source = D::Source::Below; return d; }())] {
+        if (!session_->hasMask() || !session_->chosenMask()->dynamic || maskPageState(*session_) != state) return false;
+        D d = *session_->chosenMask()->dynamic;
+        fill(d);
+        d.source = D::Source::Below;
+        return img::dynamicMaskRefusal(session_->doc(), session_->doc().active(), d) == below;
+    };
+}
+
 void PropertiesPanel::maskBody(QVBoxLayout* v)
 {
     QVBoxLayout* sec = section(v, tr("Masque de fusion"));
     const img::LayerMask* chosen = session_ ? session_->chosenMask() : nullptr;
     maskList(sec);
+    dynamicMaskFields(sec);
     maskSliders(this, sec, QStringLiteral("mask"), chosen ? chosen->density : 1.f, chosen ? chosen->feather : 0.f, chosen,
                 [this](float d, float f, bool validate) {
                     if (session_) session_->setMaskProperties(d, f, validate);

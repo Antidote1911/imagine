@@ -2888,6 +2888,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.layerMask.hideSelection"), {[this] { addMask(int(Session::MaskKind::HideSelection)); }}},
         {QStringLiteral("layer.layerMask.fromTransparency"), {[this] { addMask(int(Session::MaskKind::FromTransparency)); }}},
         {QStringLiteral("layer.layerMask.addAnother"), {[this] { if (Session* s = idleSession()) s->addExtraMask(); }}},
+        {QStringLiteral("layer.layerMask.dynamicLuminosity"), {[this] { addDynamicMask(int(img::DynamicMask::Kind::Luminosity)); }}},
+        {QStringLiteral("layer.layerMask.dynamicHue"), {[this] { addDynamicMask(int(img::DynamicMask::Kind::Hue)); }}},
+        {QStringLiteral("layer.layerMask.dynamicBand"), {[this] { addDynamicMask(int(img::DynamicMask::Kind::Band)); }}},
+        {QStringLiteral("layer.layerMask.paintDynamic"), {[this] { if (Session* s = idleSession()) s->paintDynamicMask(); }}},
         {QStringLiteral("layer.layerMask.delete"), {[this] { if (Session* s = idleSession()) s->deleteMask(); }}},
         {QStringLiteral("layer.layerMask.apply"), {[this] { if (Session* s = idleSession()) s->applyMask(); }}},
         {QStringLiteral("layer.layerMask.enabled"), {[this] {
@@ -7799,6 +7803,15 @@ bool MainWindow::canPaint(Session* s)
         statusBar()->showMessage(tr("Le calque actif est masqué : impossible de le modifier."), 5000);
         return false;
     }
+    if (s->editingDynamicMask() && !s->maskLocked()) {
+        // Comme le texte : ses valeurs se calculent d'après l'image tant qu'il n'est pas converti
+        if (QMessageBox::question(this, tr("Imagine"),
+                                  tr("Ce masque est calculé d'après l'image. Pour le peindre, il doit être converti en masque peint, avec ses valeurs d'aujourd'hui ; il ne suivra "
+                                     "plus l'image. Convertir le masque ?"),
+                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+            return false;
+        s->paintDynamicMask();
+    }
     if (s->targetLocked() && s->editingMask()) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible : le calque « %1 » est verrouillé.").arg(QString::fromStdString(layer->name)));
         return false;
@@ -8015,7 +8028,7 @@ void MainWindow::paste(bool inPlace, int into)
     if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = origin.size() == 3 && origin[2] == clipTag();
-    if ((s->colorsTargeted() || s->editingMask()) && !canPaint(s)) return; // le collage écrit dans le calque actif
+    if ((s->colorsTargeted() || (s->editingMask() && !s->editingDynamicMask())) && !canPaint(s)) return; // le collage écrit dans le calque actif
     Session::PastePlacement placement;
     placement.view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height())));
     if (own || (inPlace && origin.size() >= 2)) placement.origin = QPoint(origin[0].toInt(), origin[1].toInt());
@@ -14149,6 +14162,12 @@ void MainWindow::addMask(int kind)
     if (s && s->addMask(static_cast<Session::MaskKind>(kind))) updateActions();
 }
 
+void MainWindow::addDynamicMask(int kind)
+{
+    Session* s = idleSession();
+    if (s && s->addDynamicMask(static_cast<img::DynamicMask::Kind>(kind))) updateActions();
+}
+
 bool MainWindow::settleTransforms(CanvasWidget* except)
 {
     for (int i = 0; i < tabs_->count(); ++i)
@@ -15081,6 +15100,12 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer) && !layer->pixelsLocked());
     commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
     commands_[QStringLiteral("layer.layerMask.addAnother")]->setEnabled(s && s->canAddExtraMask());
+    // Masques dynamiques (Imagine) : premier masque du calque, ou un de plus
+    using Dynamic = img::DynamicMask::Kind;
+    for (const auto& [id, kind] : {std::pair("layer.layerMask.dynamicLuminosity", Dynamic::Luminosity), std::pair("layer.layerMask.dynamicHue", Dynamic::Hue),
+                                   std::pair("layer.layerMask.dynamicBand", Dynamic::Band)})
+        commands_[QLatin1String(id)]->setEnabled(s && s->canAddDynamicMask(kind));
+    commands_[QStringLiteral("layer.layerMask.paintDynamic")]->setEnabled(mask && s->chosenMask()->dynamic && !s->maskLocked());
     for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
     commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && s->chosenMask()->enabled ? tr("Désactiver le masque de fusion")
                                                                                                  : tr("Activer le masque de fusion"));
@@ -16809,6 +16834,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         // Masques composés (Imagine), à la suite du menu de Photoshop
         sep();
         cmd("layer.layerMask.addAnother");
+        if (l.mask->at(i == d.activeOrNone() ? d.chosenMaskIndex() : 0).dynamic) cmd("layer.layerMask.paintDynamic");
         const bool editable = !s->maskLocked() && i == d.activeOrNone();
         const img::LayerMask& chosen = l.mask->at(i == d.activeOrNone() ? d.chosenMaskIndex() : 0);
         own(tr("Inverser le masque de fusion"), [s, on = !chosen.inverted] { s->setMaskInverted(on); }, editable, chosen.inverted);

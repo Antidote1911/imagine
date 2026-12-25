@@ -366,6 +366,11 @@ Layer/Layer Mask	Reveal Selection		layer.layerMask.revealSelection
 Layer/Layer Mask	Hide Selection		layer.layerMask.hideSelection
 Layer/Layer Mask	From Transparency		layer.layerMask.fromTransparency
 Layer/Layer Mask	Add Another Mask		layer.layerMask.addAnother
+Layer/Layer Mask/Dynamic Mask	Luminosity Range		layer.layerMask.dynamicLuminosity
+Layer/Layer Mask/Dynamic Mask	Hue Range		layer.layerMask.dynamicHue
+Layer/Layer Mask/Dynamic Mask	Frequency Band		layer.layerMask.dynamicBand
+Layer/Layer Mask/Dynamic Mask	---		---
+Layer/Layer Mask/Dynamic Mask	Convert to Painted Mask		layer.layerMask.paintDynamic
 Layer/Layer Mask	---		---
 Layer/Layer Mask	Delete		layer.layerMask.delete
 Layer/Layer Mask	Apply		layer.layerMask.apply
