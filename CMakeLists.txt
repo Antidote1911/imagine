@@ -203,6 +203,7 @@ add_library(imagine_core STATIC
     src/core/smartwarp.h src/core/smartwarp.cpp
     src/core/mockup.h src/core/mockup.cpp
     src/core/displacelink.h src/core/displacelink.cpp
+    src/core/dynamicmask.h src/core/dynamicmask.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
     src/core/pdfwriter.h src/core/pdfwriter.cpp
     src/core/pdfimport.h src/core/pdfimport.cpp

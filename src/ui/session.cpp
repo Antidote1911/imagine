@@ -5,6 +5,7 @@
 #include "diagnostics.h"
 
 #include "core/displacelink.h"
+#include "core/dynamicmask.h"
 #include "core/mockup.h"
 #include "core/livegradient.h"
 
@@ -89,7 +90,8 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
 {
     doc_.refreshGroupLocks();
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
-    img::adoptDisplaceLinks(doc_); // de même, les calques que suivent les cartes de Dispersion
+    img::adoptDynamicMasks(doc_);  // de même, l'image que suivent les masques dynamiques
+    img::adoptDisplaceLinks(doc_); // et les calques que suivent les cartes de Dispersion
     for (auto signal : {&Session::historyChanged, &Session::titleChanged, &Session::layersChanged, &Session::pathsChanged, &Session::selectionChanged})
         connect(this, signal, this, &Session::endNudges);
     liveFilterMaskTimer_.setSingleShot(true);
@@ -1101,12 +1103,15 @@ void Session::commit(const QString& label, img::History::Change change)
     img::dropLostSymmetry(doc_); // le tracé de la symétrie de peinture supprimé, ou sans plus aucun axe
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
-    // Les cartes de Dispersion prises dans le document suivent leurs calques : dans cet état, ou juste après lui
+    // Les masques dynamiques et les cartes de Dispersion prises dans le document suivent leurs calques : dans cet état, ou
+    // juste après lui
     bool linksLater = false;
-    if (const std::vector<int> stale = img::staleDisplaceLinks(doc_); !stale.empty()) {
-        linksLater = lateLinks_ && bigEnoughForLate() && std::ranges::any_of(stale, [this](int i) { return doc_.layer(i).smart != nullptr; });
+    const std::vector<int> stale = img::staleDisplaceLinks(doc_);
+    if (const img::StaleMasks masks = img::staleDynamicMasks(doc_); !stale.empty() || !masks.which.empty()) {
+        constexpr int64_t kQuickMasks = 1 << 23; // au-delà, le calcul des masques se sentirait au relâchement
+        linksLater = lateLinks_ && (masks.work > kQuickMasks || (bigEnoughForLate() && std::ranges::any_of(stale, [this](int i) { return doc_.layer(i).smart != nullptr; })));
         if (!linksLater)
-            if (const img::Rect r = img::refreshDisplaceLinks(doc_); !r.empty()) emit pixelsChanged(toQRect(r));
+            if (const img::Rect r = img::refreshFollowers(doc_); !r.empty()) emit pixelsChanged(toQRect(r));
     }
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
     // Arrière-plan devenu « Calque 0 » (ou l'inverse) : le panneau Calques doit relire son nom et son verrou
@@ -1133,11 +1138,11 @@ void Session::commit(const QString& label, img::History::Change change)
 
 void Session::refreshLinks()
 {
-    if (img::staleDisplaceLinks(doc_).empty()) return;
+    if (img::staleDisplaceLinks(doc_).empty() && img::staleDynamicMasks(doc_).which.empty()) return;
     const img::Document before = doc_;
     img::Document made = doc_;
     try {
-        img::refreshDisplaceLinks(made);
+        img::refreshFollowers(made);
     } catch (const std::bad_alloc&) {
         return; // l'état suivant essaiera encore
     }
@@ -1147,11 +1152,11 @@ void Session::refreshLinks()
 void Session::keepLinks(const img::Document& before, const img::Document& made)
 {
     std::vector<img::Layer> layers = doc_.layers();
-    const img::Rect r = img::takeRefreshed(layers, before, made);
+    const img::Rect r = img::takeRefreshed(layers, before, made).united(img::takeRefreshedMasks(layers, before, made));
     history_.updateLayers(before, made);
-    if (r.empty()) return;
+    // Même sans rien changer à l'image, un masque sait désormais d'après quoi il est à jour
     for (int i = 0; i < doc_.layerCount(); ++i) doc_.layer(i) = std::move(layers[static_cast<size_t>(i)]);
-    emit pixelsChanged(toQRect(r));
+    if (!r.empty()) emit pixelsChanged(toQRect(r));
 }
 
 // Le document part tel qu'il est dans l'état qui vient d'être enregistré
@@ -1172,7 +1177,7 @@ void Session::startLinks()
     }
     if (late_) return refreshLinks();
     late->render = [job = late.get(), ready] {
-        img::refreshDisplaceLinks(*job->linked);
+        img::refreshFollowers(*job->linked);
         for (int i = 0; i < job->linked->layerCount(); ++i) // ceux qui n'ont pas changé restent les mêmes
             if (img::Layer& l = job->linked->layer(i); l.smart == ready[static_cast<size_t>(i)]) l.smart = job->linkedBefore->layer(i).smart;
         job->linkedDone = true;
@@ -2625,10 +2630,17 @@ std::vector<int> Session::movedBlocks() const
     return blocks;
 }
 
+// Un masque délié, choisi comme cible, se déplace sans son calque ; un masque dynamique, lui, n'a pas de place à lui
+bool Session::movesMaskAlone() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->mask && editingMask() && !doc_.chosenMask()->linked && !doc_.chosenMask()->dynamic;
+}
+
 void Session::commitMove(const QString& label, bool nest)
 {
     const img::Layer* active = doc_.activeLayer();
-    const bool maskOnly = active && ((active->mask && !doc_.chosenMask()->linked && editingMask()) || movesVectorMask());
+    const bool maskOnly = active && (movesMaskAlone() || movesVectorMask());
     const std::vector<int> movedNow = movedBlocks();
     if (doc_.hasBackground() && !maskOnly && !doc_.movesInks(0) && std::ranges::find(movedNow, 0) != movedNow.end()) {
         img::fillBehind(doc_.layer(0), doc_.bounds(), {255, 255, 255, 255}); // l'arrière-plan déplacé découvre du blanc
@@ -2664,7 +2676,7 @@ void Session::moveActiveLayerBy(int dx, int dy)
     if (movesVectorMask()) {
         img::mapVectorMask(*layer->vmask, [dx, dy](double x, double y) { return std::pair{x + dx, y + dy}; });
         emit pathsChanged();
-    } else if (layer->mask && !doc_.chosenMask()->linked && editingMask()) {
+    } else if (movesMaskAlone()) {
         if (wrapMoves_) doc_.moveMaskWrapped(doc_.active(), dx, dy);
         else doc_.moveMaskBy(doc_.active(), dx, dy);
     } else if (const auto blocks = movedBlocks(); blocks.size() > 1 || layer->group) {
@@ -2983,6 +2995,7 @@ static void replacePixels(img::LayerMask* mask, img::LayerMask pixels)
     mask->x = pixels.x;
     mask->y = pixels.y;
     mask->pixels = std::move(pixels.pixels);
+    mask->dynamic.reset();
 }
 
 bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Document>* newDocument)
@@ -4070,7 +4083,8 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
         emit refused(tr("Impossible de coller : le groupe du calque est verrouillé."));
         return;
     }
-    if (grayTarget() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
+    // Un masque dynamique ne reçoit pas de pixels : le collage fait un calque, comme sans masque choisi
+    if (grayTarget() && !editingDynamicMask() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
     if (colorsTargeted()) return pasteIntoColors(rgba, placement, into, exact, label);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     img::Layer& layer = doc_.layer(at);
@@ -6093,6 +6107,7 @@ bool Session::maskTransformTarget() const
     const img::Layer* l = doc_.activeLayer();
     // Le masque d'une forme est toujours peint, mais il n'est la cible d'une transformation que choisi (PhotoCraft paint_target)
     if (!l || !l->mask || editingFilterMask() || !(l->shape ? editingMask_ && alphaTarget() < 0 : editingMask())) return false;
+    if (doc_.chosenMask()->dynamic) return false; // calculé d'après l'image : c'est elle qui se transforme
     if (!doc_.chosenMask()->linked) return true;
     if (doc_.selectedLayers().size() > 1) return false; // plusieurs calques se transforment ensemble, masques liés compris
     if (doc_.hasSelection()) return true;
@@ -8012,8 +8027,29 @@ void Session::setMaskLinked(bool on, int at, int k)
     commit(on ? tr("Lier le masque de fusion") : tr("Délier le masque de fusion"));
 }
 
+QString Session::dynamicMaskName(img::DynamicMask::Kind kind)
+{
+    switch (kind) {
+    case img::DynamicMask::Kind::Luminosity: return tr("Luminosité");
+    case img::DynamicMask::Kind::Hue: return tr("Plage de teintes");
+    case img::DynamicMask::Kind::Band: return tr("Bande de fréquences");
+    }
+    return {};
+}
+
+const char* Session::dynamicMaskIcon(img::DynamicMask::Kind kind)
+{
+    switch (kind) {
+    case img::DynamicMask::Kind::Luminosity: return "sun";
+    case img::DynamicMask::Kind::Hue: return "palette";
+    case img::DynamicMask::Kind::Band: return "sliders-horizontal";
+    }
+    return "square";
+}
+
 QString Session::maskName(const img::LayerMask& mask, int k)
 {
+    if (mask.name.empty() && mask.dynamic) return dynamicMaskName(mask.dynamic->kind);
     return mask.name.empty() ? tr("Masque %1").arg(k + 1) : QString::fromStdString(mask.name);
 }
 
@@ -8080,6 +8116,70 @@ bool Session::addExtraMask()
     commit(tr("Ajouter un masque de plus"));
     return true;
 }
+
+bool Session::canAddDynamicMask(img::DynamicMask::Kind kind) const
+{
+    if (!doc_.hasActive() || doc_.selectedLayers().size() > 1 || maskLocked() || inQuickMask() || (hasMask() && !canAddExtraMask())) return false;
+    img::DynamicMask d;
+    d.kind = kind;
+    d.source = img::showsOwnImage(*doc_.activeLayer()) ? img::DynamicMask::Source::Own : img::DynamicMask::Source::Below;
+    return img::dynamicMaskRefusal(doc_, doc_.active(), d).empty();
+}
+
+bool Session::addDynamicMask(img::DynamicMask::Kind kind)
+{
+    if (!canAddDynamicMask(kind)) return false;
+    beforeTargetChange();
+    img::Layer& layer = *doc_.activeLayer();
+    const auto anchor = img::patternAnchor(layer, doc_.bounds());
+    img::DynamicMask d;
+    d.kind = kind;
+    const bool own = img::showsOwnImage(layer);
+    d.source = own ? img::DynamicMask::Source::Own : img::DynamicMask::Source::Below;
+    img::LayerMask made(0);
+    made.linked = own; // ce qu'il lit dessous ne bouge pas avec le calque
+    img::setDynamicMask(made, d);
+    unlockBackground(layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+    doc_.maskChoice = made.id;
+    if (layer.mask) layer.mask->more.push_back(std::move(made));
+    else layer.mask = std::move(made);
+    img::refreshDynamicMasks(doc_);
+    img::keepPatternTiles(layer, anchor, doc_.bounds());
+    editingMask_ = true;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Masque dynamique : %1").arg(dynamicMaskName(kind)));
+    return true;
+}
+
+QString Session::setDynamicMask(const img::DynamicMask& d, bool validate)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!hasMask() || !doc_.chosenMask()->dynamic || maskLocked()) return {};
+    img::LayerMask& mask = *doc_.chosenMask();
+    if (!mask.dynamic->sameSettings(d)) {
+        if (const std::string why = img::dynamicMaskRefusal(doc_, doc_.active(), d); !why.empty()) return QString::fromStdString(why);
+        const auto anchor = img::patternAnchor(*layer, doc_.bounds());
+        if (d.source != mask.dynamic->source) mask.linked = d.source == img::DynamicMask::Source::Own;
+        img::setDynamicMask(mask, d);
+        const img::Rect r = img::refreshDynamicMasks(doc_);
+        img::keepPatternTiles(*layer, anchor, doc_.bounds());
+        maskEditPending_ = true;
+        vectorMaskEdit_ = false;
+        if (!r.empty()) emit pixelsChanged(toQRect(r));
+    }
+    if (validate) commitMaskEdit();
+    return {};
+}
+
+bool Session::paintDynamicMask()
+{
+    if (!hasMask() || !doc_.chosenMask()->dynamic || maskLocked()) return false;
+    finishLate(); // ses valeurs d'aujourd'hui
+    return changeMasks([](img::LayerMask& list, int k) { img::paintedMask(list.at(k)); }, tr("Convertir en masque peint"));
+}
+
+bool Session::editingDynamicMask() const { return editingMask() && !editingFilterMask() && doc_.chosenMask()->dynamic != nullptr; }
 
 bool Session::changeMasks(const std::function<void(img::LayerMask&, int)>& change, const QString& label)
 {
@@ -9740,6 +9840,7 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 bool Session::targetLocked() const
 {
     const img::Layer* layer = doc_.activeLayer();
+    if (editingDynamicMask()) return true; // ses valeurs se calculent d'après l'image
     if (editingMask()) return maskLocked(); // le verrou des pixels laisse le masque, « Tout verrouiller » non (PhotoCraft)
     return layer && !grayTarget() && layer->pixelsLocked();
 }

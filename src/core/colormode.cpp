@@ -2,6 +2,7 @@
 
 #include "colormanage.h"
 #include "effects.h"
+#include "dynamicmask.h"
 #include "layermask.h"
 
 #include <algorithm>
@@ -113,10 +114,14 @@ void mapColors(Document& doc, const DocumentColor& to, const PixelMap& map)
 // Masques et couches alpha à la profondeur du document
 void fitMasks(Document& doc)
 {
+    const bool gray = grayOnly(doc.color); // plus de teinte à lire
     for (int i = 0; i < doc.layerCount(); ++i)
     {
         Layer& l = doc.layer(i);
-        if (l.mask) l.mask->each([&](LayerMask& m) { fitCoverage(m.pixels, doc.color.format.sample); });
+        if (l.mask) l.mask->each([&](LayerMask& m) {
+            fitCoverage(m.pixels, doc.color.format.sample);
+            if (gray && m.dynamic && m.dynamic->kind == DynamicMask::Kind::Hue) paintedMask(m);
+        });
         fitFilterMask(l, doc.color.format.sample);
     }
     for (AlphaChannel& c : doc.channels) fitCoverage(c.plane.pixels, doc.color.format.sample);

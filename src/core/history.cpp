@@ -1,5 +1,6 @@
 #include "history.h"
 #include "displacelink.h"
+#include "dynamicmask.h"
 #include "parallel.h"
 #include "smartobject.h"
 
@@ -480,7 +481,10 @@ void History::updateSamplerModes(const Document& doc)
 
 void History::updateLayers(const Document& before, const Document& made)
 {
-    if (index_ >= 0 && index_ < count()) takeRefreshed(states_[static_cast<size_t>(index_)].layers, before, made);
+    if (index_ >= 0 && index_ < count()) {
+        takeRefreshed(states_[static_cast<size_t>(index_)].layers, before, made);
+        takeRefreshedMasks(states_[static_cast<size_t>(index_)].layers, before, made);
+    }
 }
 
 void History::updateGroupView(const Document& doc)

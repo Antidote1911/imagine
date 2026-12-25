@@ -103,6 +103,7 @@ QJsonObject document(const Session& s)
             layer["maskEnabled"] = l->mask->enabled;
             layer["maskLinked"] = l->mask->linked;
             if (l->mask->count() > 1) layer["maskCount"] = l->mask->count();
+            if (l->mask->any([](const img::LayerMask& m) { return m.dynamic != nullptr; })) layer["dynamicMask"] = true;
         }
         if (l->adjustment) layer["adjustment"] = int(l->adjustment->kind);
     }

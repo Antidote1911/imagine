@@ -1,5 +1,6 @@
 #include "layermask.h"
 
+#include "dynamicmask.h"
 #include "nativepixels.h"
 #include "parallel.h"
 
@@ -431,7 +432,11 @@ std::optional<Rect> maskShapeBounds(const LayerMask& mask)
 
 LayerMask mergedMask(const LayerMask& mask, Rect canvas)
 {
-    if (!mask.composed() && !mask.inverted) return mask;
+    if (!mask.composed() && !mask.inverted) {
+        LayerMask m = mask;
+        paintedMask(m);
+        return m;
+    }
     const SampleType depth = depthOf(mask);
     // Copie des réglages, sans les pixels ni les autres masques
     const auto blank = [&](uint8_t outside) {

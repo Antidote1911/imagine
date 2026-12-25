@@ -32,6 +32,10 @@ std::shared_ptr<const DisplaceMap> displacementMap(const Displacement& d);
 
 // Un calque qui peut servir de carte (ni réglage ni calque de filtre : seuls, ils ne montrent rien)
 bool canMapDisplacement(const Layer& l);
+// Ce que la fusion lit de deux calques, sans leurs pixels, leurs masques de fusion ni leur identité
+bool sameSeenSettings(const Layer& a, const Layer& b);
+// Les calques first à end − 1 dépendent-ils du calque target, par leurs cartes, leurs maquettes ou leurs masques dynamiques ?
+bool layersDependOn(const Document& doc, int first, int end, int target);
 int layerIndex(const Document& doc, uint64_t uid); // -1 : pas dans ce document
 // Le lien vers cette source pour le calque target, avec la carte d'aujourd'hui ; vide si la source manque
 std::optional<DisplaceLink> displaceLink(const Document& doc, int target, DisplaceLink::Source source, uint64_t layer = 0);

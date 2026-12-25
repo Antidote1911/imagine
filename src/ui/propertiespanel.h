@@ -72,6 +72,9 @@ signals:
     void smartInterpolationRequested(img::Resample method);
     void canvasSizeRequested(const QRect& r); // nouvelle zone de travail dans l'ancienne (centrée, comme PhotoCraft)
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void rebuild();
     void updateTransformFields(const QRectF& box);
@@ -91,6 +94,7 @@ private:
     void updateHeader();
     void maskBody(QVBoxLayout* v);
     void maskList(QVBoxLayout* sec);
+    void dynamicMaskFields(QVBoxLayout* sec); // les réglages du masque choisi, s'il est dynamique
     void refineRow(QVBoxLayout* sec, bool vector);
     void vectorMaskSection(QVBoxLayout* v);
     void frameSection(QVBoxLayout* v, int frame);    // Cadre : taille, position, image, ajustements

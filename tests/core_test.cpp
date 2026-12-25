@@ -54,6 +54,7 @@
 #include "core/smartwarp.h"
 #include "core/smartobject.h"
 #include "core/displacelink.h"
+#include "core/dynamicmask.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
 #include "core/psd/psdtextpath.h"
@@ -30012,7 +30013,7 @@ static void testComposedMaskFiles()
         std::vector<uint8_t> f;
         (f = bytes)[8] = 2; // version qui ne connaît pas les masques composés
         CHECK(refused(f));
-        (f = bytes)[8] = 5;
+        (f = bytes)[8] = 6; // pas encore écrite
         CHECK(refused(f));
         for (const size_t chunk : {first, second}) {
             (f = bytes)[chunk + 12] = 4; // opération inconnue
@@ -30036,6 +30037,461 @@ static void testComposedMaskFiles()
             Document x;
             std::string why;
             CHECK(decodeDocument(f.data(), f.size(), x, why) || !why.empty());
+        }
+    }
+}
+
+// Masques dynamiques : la valeur attendue d'une couleur codée (r, v, b), d'après les seules définitions
+static double dynamicTruth(const DynamicMask& d, double r, double g, double b)
+{
+    if (d.kind == DynamicMask::Kind::Luminosity) {
+        const double l = .3 * r + .59 * g + .11 * b;
+        if (d.curve.empty()) return l;
+        const auto [x0, y0] = d.curve.front();
+        const auto [x1, y1] = d.curve.back();
+        return std::clamp(y0 + (y1 - y0) * (l - x0) / (x1 - x0), 0., 1.); // deux points : une droite
+    }
+    const double hi = std::max({r, g, b}), lo = std::min({r, g, b}), chroma = hi - lo;
+    if (chroma <= 0) return 0;
+    const double turn = std::atan2(std::sqrt(3.) * (g - b), 2 * r - g - b) * 180 / 3.14159265358979; // n'est la teinte TSL qu'aux multiples de 30°
+    const double away = std::abs(std::remainder(turn - double(d.hue), 360.)) - double(d.width) / 2;
+    const double shown = away <= 0 ? 1 : d.softness > 0 ? std::max(0., 1 - away / double(d.softness)) : 0;
+    const double half = double(d.saturation) / 2;
+    return shown * (half > 0 ? std::clamp((chroma - half) / half, 0., 1.) : 1);
+}
+static LayerMask dynamicMask(DynamicMask d)
+{
+    LayerMask m(0);
+    setDynamicMask(m, d);
+    return m;
+}
+// Les valeurs du masque k du calque i sur la zone de travail
+static std::vector<float> maskValues(const Document& d, int i, int k = 0)
+{
+    std::vector<float> v(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()));
+    for (int y = 0; y < d.height(); ++y) readMaskRow(d.layer(i).mask->at(k), 0, y, d.width(), v.data() + y * d.width());
+    return v;
+}
+static float maskAt(const Document& d, int i, int x, int y, int k = 0)
+{
+    float v;
+    readMaskRow(d.layer(i).mask->at(k), x, y, 1, &v);
+    return v;
+}
+static bool sameValues(const std::vector<float>& a, const std::vector<float>& b, float tol = 0)
+{
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [tol](float x, float y) { return std::abs(x - y) <= tol; });
+}
+
+static void testDynamicMasks()
+{
+    using Kind = DynamicMask::Kind;
+    using Source = DynamicMask::Source;
+    // Douze carrés de 10 px : teintes de 30° en 30° aux composantes 0, 128 et 255, puis des gris et des couleurs ternes
+    constexpr Rgba8 colors[] = {{255, 0, 0, 255},   {255, 128, 0, 255}, {255, 255, 0, 255},   {0, 255, 0, 255},   {0, 255, 255, 255}, {0, 0, 255, 255},
+                                {255, 0, 255, 255}, {0, 0, 0, 255},     {128, 128, 128, 255}, {255, 255, 255, 255}, {140, 128, 128, 255}, {128, 160, 128, 255}};
+    const auto make = [&](SampleType depth) {
+        Document d(300, 40); // deux tuiles
+        d.addLayer("couleurs");
+        for (int k = 0; k < 12; ++k) d.layer(0).pixels.fillRect({250 + k * 4 - (k ? 10 : 250), 0, k ? 4 : 250, 30}, colors[k]);
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+        return d;
+    };
+    const auto spot = [](int k) { return k ? 250 + k * 4 - 10 + 1 : 5; };
+    DynamicMask light, dark, hue, wide, any, band;
+    dark.curve = {{0.f, 1.f}, {1.f, .25f}};
+    hue.kind = wide.kind = any.kind = Kind::Hue;
+    hue.softness = 60; // 30° : au bord ; 60° : à mi-rampe
+    wide.hue = 240, wide.width = 120, wide.softness = 0, wide.saturation = .2f;
+    any.width = 360, any.saturation = 0;
+    band.kind = Kind::Band;
+    CHECK(DynamicMask{}.valid() && !hasDynamicMasks(make(SampleType::U8)));
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        // 128 / 255 passé en lumière linéaire puis recodé : au dernier bit près
+        const double tol = depth == SampleType::U8 ? .0021 : 1e-4;
+        for (const DynamicMask& set : {light, dark, hue, wide, any}) {
+            Document d = make(depth);
+            CHECK(dynamicMaskRefusal(d, 0, set).empty());
+            d.layer(0).mask = dynamicMask(set);
+            CHECK(hasDynamicMasks(d) && staleDynamicMasks(d).which == std::vector({std::pair(0, 0)}));
+            CHECK(!refreshDynamicMasks(d).empty() && staleDynamicMasks(d).which.empty() && refreshDynamicMasks(d).empty());
+            CHECK(d.layer(0).mask->pixels.color() == coverageColor(depth) && d.layer(0).mask->outside() == 0);
+            for (int k = 0; k < 12; ++k) {
+                const double want = dynamicTruth(set, colors[k].r / 255., colors[k].g / 255., colors[k].b / 255.);
+                // Un orangé (255, 128, 0) est à 30,1° ; la rampe du terne amplifie l'arrondi
+                const double slack = set.kind == Kind::Hue ? .012 : tol;
+                CHECK(std::abs(maskAt(d, 0, spot(k), 5) - want) < slack);
+                CHECK(std::abs(alphaAt(d, spot(k), 5) - want) < slack);
+            }
+            CHECK(maskAt(d, 0, 5, 35) == 0 && maskAt(d, 0, 400, 5) == 0); // transparent, hors de la zone de travail
+        }
+        // Une marche de 0 à 1 en x = 150 : la différence de deux gaussiennes, à l'approximation des trois boîtes près
+        Document d(300, 40);
+        d.addLayer("marche");
+        d.layer(0).pixels.fillRect({0, 0, 150, 40}, {0, 0, 0, 255});
+        d.layer(0).pixels.fillRect({150, 0, 150, 40}, {255, 255, 255, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+        band.fine = 2, band.coarse = 12, band.gain = 1.5f;
+        d.layer(0).mask = dynamicMask(band);
+        refreshDynamicMasks(d);
+        const auto step = [](double x, double s) { return .5 * (1 + std::erf(x / s / std::sqrt(2.))); };
+        for (int x = 0; x < 300; x += 3) {
+            const double at = x + .5 - 150, want = std::min(1., 1.5 * std::abs(step(at, 2) - step(at, 12)));
+            CHECK(std::abs(maskAt(d, 0, x, 20) - want) < .02);
+        }
+        band.fine = 0; // sans flou fin : l'image même
+        d.layer(0).mask = dynamicMask(band);
+        refreshDynamicMasks(d);
+        CHECK(std::abs(maskAt(d, 0, 149, 20) - 1.5 * step(-.5, 12)) < .02);
+        // Un à-plat au bord transparent n'a pas de détail : le transparent ne pèse pas
+        Document flat = make(depth);
+        flat.layer(0).pixels.clear();
+        flat.layer(0).pixels.fillRect({0, 0, 100, 40}, {90, 90, 90, 255});
+        flat.layer(0).mask = dynamicMask(band);
+        if (depth == SampleType::U8) {
+            refreshDynamicMasks(flat);
+            CHECK(maskAt(flat, 0, 99, 20) < .003f && maskAt(flat, 0, 50, 20) < .003f);
+        }
+
+        // Dessous : un calque de réglage lit la pile, pas lui-même ; un calque de pixels peut aussi le choisir
+        d = make(depth);
+        d.addLayer("réglage");
+        d.layer(1).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+        d.layer(1).mask = dynamicMask(light);
+        d.addLayer("dessus");
+        d.layer(2).pixels.fillRect(d.bounds(), {0, 0, 0, 255});
+        DynamicMask below = light;
+        below.source = Source::Below;
+        d.layer(2).mask = dynamicMask(below);
+        refreshFollowers(d);
+        CHECK(std::abs(maskAt(d, 1, 5, 5) - .3) < tol);
+        // Le rouge (1, 0, 0) inversé à 30 % : ce que lit le calque du dessus, dans la lumière du document
+        float mixed[4];
+        Document under = d;
+        under.layer(2).visible = false;
+        under.compositeNative({5, 5, 1, 1}, mixed);
+        const auto coded = [depth](float v) { return depth == SampleType::F32 ? linearToSrgb(v) : v; };
+        CHECK(std::abs(maskAt(d, 2, 5, 5) - (.3f * coded(mixed[0]) + .59f * coded(mixed[1]) + .11f * coded(mixed[2]))) < tol);
+        CHECK(depth == SampleType::F32 || std::abs(mixed[0] - .7f) < .003f);
+        // Le calque du dessus, masqué ou non, ne change rien à ce que lit le réglage ; celui du dessous, si
+        d.layer(2).visible = false;
+        CHECK(staleDynamicMasks(d).which.empty());
+        d.layer(0).opacity = 128;
+        CHECK(staleDynamicMasks(d).which == (std::vector{std::pair(1, 0), std::pair(2, 0)}));
+        // Groupe : son contenu seul, sans son opacité ni son œil
+        d = make(depth);
+        d.setActive(0);
+        const int g = d.groupLayers(0, 0, "Groupe");
+        CHECK(g == 1);
+        d.layer(g).mask = dynamicMask(light);
+        d.layer(g).opacity = 100;
+        refreshDynamicMasks(d);
+        CHECK(std::abs(maskAt(d, g, 5, 5) - .3) < tol && std::abs(maskAt(d, g, spot(9), 5) - 1) < tol);
+
+        // Avec les autres masques : croiser, soustraire, inverser, densité
+        d = make(depth);
+        LayerMask half(0);
+        setCoverage(half, depth, {0, 0, 300, 15}, .5f);
+        LayerMask red = dynamicMask(hue);
+        red.op = MaskOp::Subtract;
+        half.more = {red};
+        d.layer(0).mask = half;
+        refreshDynamicMasks(d);
+        const double h = depth == SampleType::U8 ? 128 / 255. : .5;
+        CHECK(near(alphaAt(d, 5, 5), 0.f, .003f) && near(alphaAt(d, spot(3), 5), static_cast<float>(h), .003f) && alphaAt(d, 5, 20) == 0);
+        d.layer(0).mask->more[0].inverted = true;
+        d.layer(0).mask->more[0].density = .5f;
+        CHECK(staleDynamicMasks(d).which.empty()); // des réglages du masque, pas de son calcul
+        CHECK(near(alphaAt(d, 5, 5), static_cast<float>(maskTruth({{.value = h}, {.value = 1, .op = MaskOp::Subtract, .inverted = true, .density = .5}})), .003f));
+        // Converti : les mêmes valeurs, qui ne suivent plus
+        const std::vector<float> kept = maskValues(d, 0, 1);
+        paintedMask(d.layer(0).mask->more[0]);
+        d.layer(0).pixels.fillRect({0, 0, 50, 30}, {0, 255, 0, 255});
+        CHECK(!hasDynamicMasks(d) && refreshDynamicMasks(d).empty() && maskValues(d, 0, 1) == kept);
+    }
+}
+
+// Une retouche ne refait que sa zone, au même résultat que tout refaire
+static void testDynamicMaskRefresh()
+{
+    using Kind = DynamicMask::Kind;
+    const auto noise = [](Document& d, int i, Rect r, uint32_t seed) {
+        std::vector<uint8_t> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+        for (size_t p = 0; p < px.size(); ++p) {
+            seed = seed * 1664525u + 1013904223u;
+            px[p] = p % 4 == 3 ? 255 : static_cast<uint8_t>(seed >> 24);
+        }
+        d.layer(i).pixels.writeRect(r, px.data(), r.w * 4);
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const Kind kind : {Kind::Luminosity, Kind::Hue, Kind::Band}) {
+            Document d(1500, 1200);
+            d.addLayer("fond");
+            noise(d, 0, d.bounds(), 7);
+            d.addLayer("flou");
+            d.layer(1).filterLayer = std::make_shared<const FilterLayer>(FilterLayer{.kind = FilterLayer::Kind::GaussianBlur, .params = {4, 0, 0}});
+            d.addLayer("réglage");
+            d.layer(2).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+            DynamicMask set;
+            set.kind = kind;
+            set.width = 90;
+            set.fine = 1.5f, set.coarse = 15;
+            d.layer(2).mask = dynamicMask(set);
+            refreshDynamicMasks(d);
+            const Document before = d;
+            CHECK(settle(d, nullptr).empty() || true);
+            noise(d, 0, {600, 300, 40, 30}, 99);
+            settle(d, &before.layers());
+            const Rect area = refreshDynamicMasks(d);
+            // La tuile touchée et ses voisines : ni la ligne du bas, ni la colonne de droite
+            CHECK(!area.empty() && area.x >= 256 && area.right() <= 1024 && area.bottom() <= 768 && staleDynamicMasks(d).which.empty());
+            for (const auto& [key, t] : d.layer(2).mask->pixels.tiles())
+                if (tileKeyX(key) >= 4 || tileKeyY(key) >= 3) CHECK(before.layer(2).mask->pixels.tile(tileKeyX(key), tileKeyY(key)) == t.get());
+            Document whole = d;
+            setDynamicMask(*whole.layer(2).mask, set);
+            whole.layer(2).mask->pixels.clear();
+            refreshDynamicMasks(whole);
+            CHECK(sameValues(maskValues(d, 2), maskValues(whole, 2), kind != Kind::Band ? 0 : depth == SampleType::U8 ? .0041f : 1e-3f));
+            // Un autre réglage du dessous : partout
+            CHECK(maskValues(before, 2) != maskValues(d, 2));
+            d.layer(1).opacity = 100;
+            CHECK(!refreshDynamicMasks(d).empty());
+
+            // Repris dans un autre état du même document, seulement si son masque est encore celui du départ
+            Document made = before;
+            noise(made, 0, {0, 0, 40, 30}, 5);
+            Document start = made;
+            refreshDynamicMasks(made);
+            std::vector<Layer> layers = start.layers();
+            CHECK(!takeRefreshedMasks(layers, start, made).empty());
+            CHECK(layers[2].mask->pixels.revision() == made.layer(2).mask->pixels.revision());
+            layers = start.layers();
+            layers[2].mask->pixels.fillRect({0, 0, 5, 5}, {9, 9, 9, 255});
+            CHECK(takeRefreshedMasks(layers, start, made).empty());
+        }
+}
+
+static void testDynamicMaskGeometry()
+{
+    using Kind = DynamicMask::Kind;
+    using Source = DynamicMask::Source;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const auto make = [&](Kind kind, Source source = Source::Own) {
+            Document d(80, 60);
+            d.addLayer("fond");
+            d.layer(0).pixels.fillRect(d.bounds(), {51, 51, 51, 255});
+            d.addLayer("calque");
+            d.layer(1).pixels.fillRect({0, 0, 40, 60}, {255, 0, 0, 255});
+            d.layer(1).pixels.fillRect({40, 0, 60, 60}, {255, 255, 255, 255}); // dépasse de la zone de travail
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+            DynamicMask m;
+            m.kind = kind;
+            m.source = source;
+            d.layer(1).mask = dynamicMask(m);
+            refreshDynamicMasks(d);
+            return d;
+        };
+        const float tol = depth == SampleType::U8 ? .0021f : 1e-4f;
+        // Déplacé : le masque part avec le calque, puis montre ce qui était dehors
+        Document d = make(Kind::Luminosity);
+        d.moveLayerBy(1, -10, 0);
+        CHECK(near(maskAt(d, 1, 25, 5), .3f, tol) && near(maskAt(d, 1, 35, 5), 1.f, tol) && maskAt(d, 1, 75, 5) == 0);
+        CHECK(!refreshDynamicMasks(d).empty() && near(maskAt(d, 1, 35, 5), 1.f, tol) && near(maskAt(d, 1, 75, 5), 1.f, tol));
+        // Dessous : le masque reste en place
+        d = make(Kind::Luminosity, Source::Below);
+        d.layer(1).mask->linked = false;
+        d.moveLayerBy(1, -10, 0);
+        CHECK(staleDynamicMasks(d).which.empty() && near(maskAt(d, 1, 75, 5), .2f, tol));
+        // Recadrage, taille de l'image : les rayons suivent
+        d = make(Kind::Luminosity);
+        cropDocument(d, {30, 10, 40, 30}, false);
+        refreshDynamicMasks(d);
+        CHECK(near(maskAt(d, 1, 5, 5), .3f, tol) && near(maskAt(d, 1, 15, 5), 1.f, tol) && maskAt(d, 1, 45, 5) == 0);
+        d = make(Kind::Band);
+        resizeDocument(d, 160, 120, Resample::Nearest, true);
+        CHECK(near(d.layer(1).mask->dynamic->fine, 2.f) && near(d.layer(1).mask->dynamic->coarse, 40.f));
+        CHECK(!refreshDynamicMasks(d).empty() && maskAt(d, 1, 70, 60) > .5f && maskAt(d, 1, 79, 60) < .4f); // de part et d'autre du bord, nulle dessus
+        // Rotation du calque : ses pixels et son masque
+        d = make(Kind::Luminosity);
+        turnLayer(d.layer(1), Turn::FlipHorizontal);
+        refreshDynamicMasks(d);
+        float px[4];
+        Document bare = d;
+        bare.layer(1).mask.reset();
+        bare.layer(0).visible = false;
+        for (const int x : {5, 30, 45, 58, 75}) {
+            bare.compositeNative({x, 5, 1, 1}, px);
+            const bool white = px[1] > .5f;
+            CHECK(near(maskAt(d, 1, x, 5), px[3] <= 0 ? 0.f : white ? 1.f : .3f, tol));
+        }
+        // Profondeur : le masque la suit
+        const SampleType other = depth == SampleType::F32 ? SampleType::U8 : SampleType::F32;
+        d = make(Kind::Luminosity);
+        CHECK(convertDepth(d, other, false, "f", "g"));
+        refreshDynamicMasks(d);
+        CHECK(d.layer(1).mask->pixels.color() == coverageColor(other) && staleDynamicMasks(d).which.empty() && near(maskAt(d, 1, 5, 5), .3f, .0021f));
+        if (depth == SampleType::F32) continue;
+        // CMJN et Lab : lus par leur conversion en RVB
+        for (const ColorMode mode : {ColorMode::Cmyk, ColorMode::Lab})
+            for (const Kind kind : {Kind::Luminosity, Kind::Hue}) {
+                d = make(kind);
+                CHECK(convertMode(d, mode, false, "f") && staleDynamicMasks(d).which.size() == 1);
+                refreshDynamicMasks(d);
+                bare = d;
+                bare.layer(1).mask.reset();
+                bare.compositeNative({5, 5, 1, 1}, px);
+                CHECK(near(maskAt(d, 1, 5, 5), kind == Kind::Hue ? 1.f : .3f * px[0] + .59f * px[1] + .11f * px[2], tol) && maskAt(d, 1, 5, 5) > .2f);
+            }
+        // Gris : la luminosité suit, la teinte se fige et ne s'ajoute plus
+        d = make(Kind::Hue);
+        const std::vector<float> was = maskValues(d, 1);
+        CHECK(convertMode(d, ColorMode::Grayscale, false, "f") && !hasDynamicMasks(d) && maskValues(d, 1) == was);
+        DynamicMask hue;
+        hue.kind = Kind::Hue;
+        CHECK(!dynamicMaskRefusal(d, 1, hue).empty() && dynamicMaskRefusal(d, 1, {}).empty());
+        d = make(Kind::Luminosity);
+        CHECK(convertMode(d, ColorMode::Grayscale, false, "f") && !refreshDynamicMasks(d).empty() && hasDynamicMasks(d));
+        d.compositeNative({5, 5, 1, 1}, px);
+        CHECK(maskAt(d, 1, 5, 5) > .2f && maskAt(d, 1, 5, 5) < .7f && near(maskAt(d, 1, 50, 5), 1.f, tol));
+    }
+    // Rien dessous : refusé ; et si le calque descend tout en bas, ses dernières valeurs restent
+    Document d(40, 40);
+    d.addLayer("a");
+    d.layer(0).pixels.fillRect(d.bounds(), {51, 51, 51, 255});
+    d.addLayer("b");
+    d.layer(1).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+    DynamicMask below;
+    below.source = Source::Below;
+    CHECK(!dynamicMaskRefusal(d, 0, below).empty() && dynamicMaskRefusal(d, 1, below).empty());
+    d.layer(1).mask = dynamicMask(below);
+    refreshDynamicMasks(d);
+    CHECK(d.moveLayer(1, 0) && staleDynamicMasks(d).which.empty() && near(maskAt(d, 0, 5, 5), .2f, .003f));
+    // Copié avec son calque : la copie suit de même
+    CHECK(d.duplicateLayer(0) == 1 && d.layer(1).mask->dynamic);
+    CHECK(!refreshDynamicMasks(d).empty() && maskAt(d, 1, 5, 5) > 0);
+    // Une boucle par une carte de Dispersion : le masque refusé, ou figé s'il était là
+    Document loop(60, 60);
+    loop.addLayer("fond");
+    loop.layer(0).pixels.fillRect(loop.bounds(), {128, 128, 128, 255});
+    loop.addLayer("objet");
+    loop.layer(1).pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+    CHECK(convertToSmartObject(loop));
+    loop.addLayer("carte");
+    loop.layer(2).pixels.fillRect({0, 0, 30, 60}, {148, 118, 0, 255});
+    SmartFilter f;
+    f.command = "filter.distort.displace";
+    f.name = "Dispersion";
+    f.displacement = Displacement{nullptr, 100, 100, true, false, displaceLink(loop, 1, DisplaceLink::Source::Layer, loop.layer(2).uid)};
+    CHECK(editSmartFilters(loop.layer(1), loop.bounds(), [&](SmartObject& sm) { sm.filters.push_back(f); }));
+    CHECK(!dynamicMaskRefusal(loop, 2, below).empty()); // l'objet, dessous, lit déjà ce calque
+    CHECK(dynamicMaskRefusal(loop, 2, {}).empty());     // sa propre image, sans boucle
+    loop.layer(2).mask = dynamicMask(below);
+    CHECK(refreshFollowers(loop).empty() || true);
+    CHECK(staleDynamicMasks(loop).which.empty() && staleDisplaceLinks(loop).empty() && loop.layer(2).mask->pixels.tiles().empty());
+    // Une carte qui montre un calque à masque dynamique se refait après lui
+    loop.layer(2).mask = dynamicMask({});
+    CHECK(!refreshFollowers(loop).empty() && staleDisplaceLinks(loop).empty());
+    loop.layer(2).pixels.fillRect({0, 0, 30, 60}, {255, 255, 255, 255});
+    CHECK(staleDynamicMasks(loop).which.size() == 1 && !refreshFollowers(loop).empty());
+    CHECK(staleDynamicMasks(loop).which.empty() && staleDisplaceLinks(loop).empty());
+}
+
+static void testDynamicMaskFiles()
+{
+    using Kind = DynamicMask::Kind;
+    using Source = DynamicMask::Source;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d = maskedDocument(depth);
+        d.layer(0).pixels.fillRect({100, 0, 100, 40}, {60, 200, 90, 255});
+        d.addLayer("haut");
+        d.layer(1).pixels.fillRect({0, 0, 300, 30}, {200, 100, 50, 255});
+        settle(d, nullptr);
+        DynamicMask a, b, c;
+        a.curve = {{0.f, 0.f}, {.3f, .8f}, {1.f, 1.f}};
+        b.kind = Kind::Hue, b.source = Source::Below, b.hue = 350.5f, b.width = 12.25f, b.softness = 7, b.saturation = .3f;
+        c.kind = Kind::Band, c.fine = 2.5f, c.coarse = 33, c.gain = 9;
+        LayerMask m = dynamicMask(a), painted(255), more = dynamicMask(b), last = dynamicMask(c);
+        more.op = MaskOp::Add;
+        last.op = MaskOp::Subtract;
+        m.more = {painted, more, last};
+        // Seul, sans rien de composé : la version 5 quand même, et pas de bloc des masques composés
+        d.layer(1).mask = dynamicMask(a);
+        refreshDynamicMasks(d);
+        const std::vector<uint8_t> single = encodeDocument(d);
+        CHECK(single[8] == 5 && std::search(single.begin(), single.end(), "LMCB", "LMCB" + 4) == single.end());
+        paintedMask(*d.layer(1).mask);
+        CHECK(encodeDocument(d)[8] == 1);
+        d.layer(1).mask = m;
+        // Pas encore calculé : c'est écrit, et le calcul se fait après la lecture
+        Document back;
+        std::string error;
+        std::vector<uint8_t> bytes = encodeDocument(d);
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+        adoptDynamicMasks(back);
+        CHECK(staleDynamicMasks(back).which.size() == 3);
+        refreshDynamicMasks(d);
+        refreshDynamicMasks(back);
+        CHECK(maskValues(back, 1) == maskValues(d, 1) && maskValues(back, 1, 2) == maskValues(d, 1, 2) && maskValues(back, 1, 3) == maskValues(d, 1, 3));
+        bytes = encodeDocument(d);
+        CHECK(bytes[8] == 5 && decodeDocument(bytes.data(), bytes.size(), back, error) && back.layer(1).mask && back.layer(1).mask->count() == 4);
+        CHECK(!back.layer(1).mask->at(1).dynamic);
+        const DynamicMask* const sets[]{&a, nullptr, &b, &c};
+        for (const int k : {0, 2, 3}) CHECK(back.layer(1).mask->at(k).dynamic && back.layer(1).mask->at(k).dynamic->sameSettings(*sets[k]) && maskValues(back, 1, k) == maskValues(d, 1, k));
+        CHECK(encodeDocument(back) == bytes);
+        // Ouvert : à jour, puis il suit de nouveau
+        adoptDynamicMasks(back);
+        CHECK(staleDynamicMasks(back).which.empty() && encodeDocument(back) == bytes);
+        back.layer(0).pixels.fillRect({0, 0, 40, 40}, {255, 0, 40, 255});
+        CHECK(staleDynamicMasks(back).which == std::vector({std::pair(1, 2)})); // celui qui lit dessous, seul
+
+        // PSD : le résultat des masques, en un masque peint, et l'avertissement
+        std::vector<std::string> notes;
+        const std::vector<uint8_t> psd = writePsd(d, error, &notes);
+        CHECK(std::ranges::count_if(notes, [](const std::string& s) { return s.find("masques dynamiques") != std::string::npos; }) == 1);
+        Document flat;
+        CHECK(readPsd(psd, flat, error) && flat.layerCount() == 2 && flat.layer(1).mask && !hasDynamicMasks(flat));
+        for (const int x : {10, 150, 250}) CHECK(near(alphaAt(flat, x, 10), alphaAt(d, x, 10), .003f));
+        d.layer(1).mask = dynamicMask(a);
+        refreshDynamicMasks(d);
+        CHECK(!mergedMask(*d.layer(1).mask, d.bounds()).dynamic);
+        CHECK(readPsd(writePsd(d, error, &notes), flat, error) && near(maskAt(flat, 1, 10, 10), maskAt(d, 1, 10, 10), .003f));
+
+        // Fichiers abîmés
+        const auto read = [](const std::vector<uint8_t>& f, Document& x) {
+            std::string why;
+            const bool ok = decodeDocument(f.data(), f.size(), x, why);
+            CHECK(ok || !why.empty());
+            return ok;
+        };
+        const auto refused = [&](const std::vector<uint8_t>& f) {
+            Document x;
+            return !read(f, x);
+        };
+        const size_t at = static_cast<size_t>(std::search(bytes.begin(), bytes.end(), "LMDY", "LMDY" + 4) - bytes.begin()), body = at + 12;
+        CHECK(at < bytes.size() && bytes[body] == 0);
+        std::vector<uint8_t> f;
+        (f = bytes)[8] = 4; // version qui ne connaît pas les masques dynamiques
+        CHECK(refused(f));
+        (f = bytes)[8] = 6;
+        CHECK(refused(f));
+        for (const auto& [offset, value] : {std::pair<size_t, uint8_t>{0, 4}, {0, 2}, {1, 3}, {2, 2}, {3, 2}}) { // rang absent ou déjà pris, sorte, source, attente
+            (f = bytes)[body + offset] = value;
+            CHECK(refused(f));
+        }
+        const auto put = [&](size_t offset, uint32_t bits) {
+            f = bytes;
+            for (size_t k = 0; k < 4; ++k) f[body + offset + k] = static_cast<uint8_t>(bits >> (8 * k));
+            return f;
+        };
+        for (size_t v = 0; v < 7; ++v)
+            for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1.f, 1e9f}) CHECK(refused(put(4 + v * 4, std::bit_cast<uint32_t>(bad))));
+        for (const uint32_t n : {0u, 1u, 2u, 4u, 257u, 0xffffffffu}) CHECK(refused(put(32, n))); // nombre de points
+        CHECK(refused(put(36, std::bit_cast<uint32_t>(1.5f))));
+        for (size_t i = at; i < std::min(at + 80, bytes.size()); ++i) {
+            (f = bytes)[i] ^= 0x55;
+            Document x;
+            if (read(f, x)) adoptDynamicMasks(x), refreshDynamicMasks(x);
         }
     }
 }
@@ -45243,6 +45699,10 @@ static void testFrequencySeparation()
     X(testComposedMasks) \
     X(testComposedMaskGeometry) \
     X(testComposedMaskFiles) \
+    X(testDynamicMasks) \
+    X(testDynamicMaskRefresh) \
+    X(testDynamicMaskGeometry) \
+    X(testDynamicMaskFiles) \
     X(testMaskDensityFeather) \
     X(testLocks) \
     X(testRepeatingPatch) \

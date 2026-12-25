@@ -1,5 +1,6 @@
 #include "displacelink.h"
 
+#include "dynamicmask.h"
 #include "effects.h"
 #include "filterlayer.h"
 #include "mockup.h"
@@ -75,10 +76,14 @@ std::vector<Span> reads(const Document& doc, int i)
             if (f.mockup)
                 for (const uint64_t uid : {f.mockup->base, f.mockup->depthLayer})
                     if (const auto s = uid ? spanOf(doc, i, DisplaceLink::Source::Layer, uid) : std::nullopt) out.push_back(*s);
+    // Un masque dynamique : ce qui se trouve dessous, ou le contenu du groupe
+    if (hasDynamicMask(l))
+        for (int k = 0; k < l.mask->count(); ++k)
+            if (const auto& d = l.mask->at(k).dynamic) out.push_back(d->source == DynamicMask::Source::Own && showsOwnImage(l) ? Span{doc.subtreeStart(i), i} : Span{0, doc.subtreeStart(i)});
     return out;
 }
 
-bool readsOthers(const Layer& l) { return hasDisplaceLink(l) || hasMockup(l); }
+bool readsOthers(const Layer& l) { return hasDisplaceLink(l) || hasMockup(l) || hasDynamicMask(l); }
 
 // Ce qui se trouve dans span dépend-il du calque target ?
 bool dependsOn(const Document& doc, Span span, int target)
@@ -108,11 +113,7 @@ bool sameLook(const Layer& a, const Layer& b)
         if (!p || !q) return !p && !q;
         return sameOne(*p, *q) && std::ranges::equal(p->more, q->more, sameOne);
     };
-    const auto settings = [](const Layer& l) {
-        return std::tie(l.visible, l.opacity, l.fillOpacity, l.blend, l.clipped, l.vmask, l.shape, l.alignEdges, l.stroke, l.text, l.group, l.frame, l.artboard,
-                        l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.fillRendering, l.style, l.advanced);
-    };
-    return samePlane(a, b) && sameMask(a.mask, b.mask) && settings(a) == settings(b);
+    return samePlane(a, b) && sameMask(a.mask, b.mask) && sameSeenSettings(a, b);
 }
 
 bool sameSeen(const Document& a, const Document& b)
@@ -141,6 +142,7 @@ std::shared_ptr<const Document> seenBy(const Document& doc, int target, Displace
             static const auto rendered = std::make_shared<const SmartObject>();
             l.smart = rendered;
         }
+        if (l.mask) l.mask->each([](LayerMask& m) { m.dynamic.reset(); }); // leurs valeurs suffisent
         layers.push_back(std::move(l));
         return layers.back();
     };
@@ -257,6 +259,17 @@ Rect refresh(Document& doc, int i)
 }
 
 } // namespace
+
+bool sameSeenSettings(const Layer& a, const Layer& b)
+{
+    const auto settings = [](const Layer& l) {
+        return std::tie(l.visible, l.opacity, l.fillOpacity, l.blend, l.clipped, l.vmask, l.shape, l.alignEdges, l.stroke, l.text, l.group, l.frame, l.artboard,
+                        l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.fillRendering, l.style, l.advanced);
+    };
+    return settings(a) == settings(b);
+}
+
+bool layersDependOn(const Document& doc, int first, int end, int target) { return dependsOn(doc, {first, end}, target); }
 
 std::shared_ptr<const DisplaceMap> displaceMapOf(const Document& doc)
 {

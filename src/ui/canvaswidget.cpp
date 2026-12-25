@@ -3087,6 +3087,7 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                            : why == Refusal::TargetGroup ? tr("la cible est un groupe")
                            : why == Refusal::Content     ? tr("le contenu du calque n'est pas directement modifiable")
                            : why == Refusal::NoLayer     ? tr("aucun calque n'est sélectionné")
+                           : why == Refusal::Dynamic     ? tr("le masque choisi est calculé d'après l'image (convertissez-le en masque peint)")
                                                          : tr("les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe");
     QString name = toolName(tool);
     name[0] = name[0].toLower();
@@ -3872,6 +3873,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             if (!layer) return refuse(tools_->tool, Refusal::NoLayer);
             if (!session_->grayTarget() && !layer->hasPixels())
                 return refuse(tools_->tool, layer->group ? Refusal::Group : Refusal::Content);
+            if (session_->editingDynamicMask()) return emit brushRasterizationRequested();
             if (session_->targetLocked()) {
                 refuse(tools_->tool, Refusal::Locked);
                 return;
@@ -4073,6 +4075,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         refuse(tools_->tool, Refusal::Hidden);
         return;
     }
+    if ((tools_->painting() || fills) && session_->editingDynamicMask()) return emit brushRasterizationRequested(); // le convertir en masque peint ?
     if ((tools_->painting() || fills) && session_->targetLocked()) {
         refuse(tools_->tool, Refusal::Locked);
         return;
@@ -4789,7 +4792,8 @@ bool CanvasWidget::adjustmentBrushPrepare()
     emit toolColorsChanged();
     ab.brush.mode = img::BlendMode::Normal;
     const img::Layer* active = session_->doc().activeLayer();
-    if (adjustmentBrushPaints(e, active)) {
+    // Un masque dynamique ne se peint pas : le trait fait son propre calque
+    if (adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic) {
         session_->setEditingMask(true);
         adjustmentLabel_ = tr("Pinceau de réglage");
     } else {
@@ -4815,7 +4819,7 @@ void CanvasWidget::finishAdjustObject()
     const QRect box(QPoint(static_cast<int>(std::floor(r.left())), static_cast<int>(std::floor(r.top()))),
                     QPoint(static_cast<int>(std::ceil(r.right())) - 1, static_cast<int>(std::ceil(r.bottom())) - 1));
     const img::Layer* active = session_->doc().activeLayer();
-    const bool into = adjustmentBrushPaints(e, active);
+    const bool into = adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic;
     const QString base = QCoreApplication::translate("Tools", e.label);
     const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, adjustmentBrushLayer(e, session_->doc().color.format),
                                                        numberedLayerName(session_->doc(), base), into, ab.subtract, rect ? nullptr : cachedObject(objEnd_).get());
@@ -6293,6 +6297,7 @@ bool CanvasWidget::canStartOutline()
         if (!gray && !doc.hasActive()) return deny(Refusal::NoLayer);
         if (session_->alphaTarget() < 0 && !doc.shown(doc.active())) return deny(Refusal::Hidden);
         if (!gray && !doc.activeLayer()->hasPixels()) return deny(Refusal::Content);
+        if (session_->editingDynamicMask()) return deny(Refusal::Dynamic);
         if (session_->targetLocked()) return deny(Refusal::Locked);
         if (o.mode == img::BlendMode::Clear && (gray || !session_->targetHasTransparency())) {
             emit message(tr("Pour effacer, ciblez les pixels d’un calque dont la transparence est déverrouillée."));

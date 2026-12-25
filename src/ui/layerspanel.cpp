@@ -60,6 +60,7 @@ constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap)
 constexpr int kMaskStateRole = Qt::UserRole + 3; // bits : 1 activé, 2 lié, 4 cible ; 8 et 16 : masque vectoriel activé, lié
                                                  // 32 : un autre masque composé que le premier est la cible
 constexpr int kMaskInvertedRole = Qt::UserRole + 72; // le premier masque est inversé
+constexpr int kMaskDynamicRole = Qt::UserRole + 73;  // icône d'un masque dynamique, calculé d'après l'image ; vide : peint
 constexpr int kLinkWidth = 12;
 constexpr uint8_t kLockBits[] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAutoNest, img::LockAll};
 constexpr int kLockRole = Qt::UserRole + 4; // bits de img::Lock
@@ -463,6 +464,15 @@ public:
         p->drawLine(box.topRight() + QPoint(-4, 4), box.bottomLeft() + QPoint(4, -4));
     }
 
+    // Masque dynamique : l'icône de sa sorte, en haut à droite de la vignette
+    static void dynamicBadge(QPainter* p, const QRect& box, QSize thumb, const QModelIndex& index)
+    {
+        const QString icon = index.data(kMaskDynamicRole).toString();
+        if (icon.isEmpty()) return;
+        const QRect badge(box.center().x() + (thumb.width() + 1) / 2 - 12, box.center().y() - thumb.height() / 2, 12, 12);
+        p->fillRect(badge, QColor(36, 36, 36));
+        p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(icon, 10, Qt::white));
+    }
     static void maskBadge(QPainter* p, const QRect& box, const QModelIndex& index, bool vector)
     {
         if (!index.data(kMaskBadgeRole).toBool()) return;
@@ -506,6 +516,7 @@ public:
             const QRect box = filterMaskBox(r, index);
             const QPixmap thumb = index.data(kFilterMaskRole).value<QPixmap>().scaled(box.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
             drawThumb(p, box, thumb, state & 4, true);
+            dynamicBadge(p, box, thumb.size(), index);
             if (!(state & 1)) crossOut(p, box);
             const QRect link = filterOptionsBox(r);
             p->drawPixmap(link.center().x() - 5, r.center().y() - 5, icons::pixmap((state & 2) ? QStringLiteral("link") : QStringLiteral("unlink"), 10, (state & 2) ? light : QColor(0x8a, 0x8a, 0x90)));
@@ -667,6 +678,7 @@ public:
             drawLink(p, r, index, false, state & 2); // chaînon entre les deux vignettes : masque lié
             if (!(state & 1)) crossOut(p, box);
             maskBadge(p, box, index, false);
+            dynamicBadge(p, box, index.data(kMaskRole).value<QPixmap>().size(), index);
             if (index.data(kMaskInvertedRole).toBool()) { // les pixels montrés sont ceux du masque, noir et blanc échangés à l'écran
                 const QSize thumb = index.data(kMaskRole).value<QPixmap>().size();
                 const QRect badge(box.center().x() - thumb.width() / 2, box.center().y() + (thumb.height() + 1) / 2 - 12, 12, 12);
@@ -2259,6 +2271,7 @@ void LayersPanel::rebuild()
             maskTarget = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask() && !session_->editingVectorMask() ? doc.chosenMaskIndex() : -1;
             maskState = (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (maskTarget == 0 ? 4 : maskTarget > 0 ? 32 : 0);
             item->setData(kMaskInvertedRole, l.mask->inverted);
+            item->setData(kMaskDynamicRole, l.mask->dynamic ? QString::fromLatin1(Session::dynamicMaskIcon(l.mask->dynamic->kind)) : QString());
         }
         if (l.vmask) maskState |= (l.vmask->enabled ? 8 : 0) | (l.vmask->linked ? 16 : 0);
         item->setData(kMaskStateRole, maskState);
@@ -2275,9 +2288,11 @@ void LayersPanel::rebuild()
             e->setData(kClipRole, 0);
             e->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
             e->setData(kMaskOpRole, int(m.op));
+            e->setData(kMaskDynamicRole, m.dynamic ? QString::fromLatin1(Session::dynamicMaskIcon(m.dynamic->kind)) : QString());
             e->setData(kMaskStateRole, (m.enabled ? 1 : 0) | (m.linked ? 2 : 0) | (maskTarget == k ? 4 : 0) | (m.inverted ? 8 : 0));
             e->setData(kFilterMaskRole, maskThumbnail(m, doc.width(), doc.height()));
-            const QString what = m.inverted ? tr("%1, inversé").arg(Session::maskOpName(m.op)) : Session::maskOpName(m.op);
+            QString what = m.inverted ? tr("%1, inversé").arg(Session::maskOpName(m.op)) : Session::maskOpName(m.op);
+            if (m.dynamic) what = tr("%1, dynamique").arg(what);
             e->setToolTip(tr("%1 (%2)").arg(Session::maskName(m, k), what));
             e->setData(Qt::AccessibleDescriptionRole, what);
         }

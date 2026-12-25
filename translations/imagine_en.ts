@@ -3791,6 +3791,10 @@
         <source>La police n&apos;a pas de variantes pour le caractère sélectionné.</source>
         <translation>The selected character has no alternates in its font.</translation>
     </message>
+    <message>
+        <source>le masque choisi est calculé d&apos;après l&apos;image (convertissez-le en masque peint)</source>
+        <translation>the chosen mask is computed from the image (convert it to a painted mask)</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -10155,6 +10159,10 @@ or drop a file in the window.</translation>
         <source>%1, inversé</source>
         <translation>%1, inverted</translation>
     </message>
+    <message>
+        <source>%1, dynamique</source>
+        <translation>%1, dynamic</translation>
+    </message>
 </context>
 <context>
     <name>lensfun::LensSearch</name>
@@ -15579,6 +15587,10 @@ Do you want to continue?</translation>
     <message>
         <source>Le calque de la carte de déplacement est introuvable.</source>
         <translation>The displacement map layer was not found.</translation>
+    </message>
+    <message>
+        <source>Ce masque est calculé d&apos;après l&apos;image. Pour le peindre, il doit être converti en masque peint, avec ses valeurs d&apos;aujourd&apos;hui ; il ne suivra plus l&apos;image. Convertir le masque ?</source>
+        <translation>This mask is computed from the image. To paint on it, it must be converted to a painted mask with its current values; it will no longer follow the image. Convert the mask?</translation>
     </message>
 </context>
 <context>
@@ -21544,6 +21556,70 @@ Do you want to continue?</translation>
     <message>
         <source>Descendre le masque</source>
         <translation>Move Mask Down</translation>
+    </message>
+    <message>
+        <source>%1 : calculé d&apos;après l&apos;image</source>
+        <translation>%1: computed from the image</translation>
+    </message>
+    <message>
+        <source>D&apos;après :</source>
+        <translation>Based On:</translation>
+    </message>
+    <message>
+        <source>Ce que lit le masque dynamique</source>
+        <translation>What the dynamic mask reads</translation>
+    </message>
+    <message>
+        <source>Ce groupe</source>
+        <translation>This Group</translation>
+    </message>
+    <message>
+        <source>Ce calque</source>
+        <translation>This Layer</translation>
+    </message>
+    <message>
+        <source>Les calques en dessous</source>
+        <translation>The Layers Below</translation>
+    </message>
+    <message>
+        <source>Ce calque ne montre rien seul.</source>
+        <translation>This layer shows nothing on its own.</translation>
+    </message>
+    <message>
+        <source>Valeur du masque selon la luminosité</source>
+        <translation>Mask value by luminosity</translation>
+    </message>
+    <message>
+        <source>De gauche à droite, du noir au blanc de l&apos;image ; de bas en haut, du noir au blanc du masque</source>
+        <translation>Left to right, from black to white in the image; bottom to top, from black to white in the mask</translation>
+    </message>
+    <message>
+        <source>Teinte :</source>
+        <translation>Hue:</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Adoucissement :</source>
+        <translation>Softness:</translation>
+    </message>
+    <message>
+        <source>Saturation minimale :</source>
+        <translation>Minimum Saturation:</translation>
+    </message>
+    <message>
+        <source>Rayon fin :</source>
+        <translation>Fine Radius:</translation>
+    </message>
+    <message>
+        <source>Rayon large :</source>
+        <translation>Coarse Radius:</translation>
+    </message>
+    <message>
+        <source>Intensité :</source>
+        <translation>Strength:</translation>
     </message>
 </context>
 <context>
@@ -28306,6 +28382,26 @@ Do you want to continue?</translation>
         <source>Renommer le masque de fusion</source>
         <translation>Rename Layer Mask</translation>
     </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Luminosity Range</translation>
+    </message>
+    <message>
+        <source>Plage de teintes</source>
+        <translation>Hue Range</translation>
+    </message>
+    <message>
+        <source>Bande de fréquences</source>
+        <translation>Frequency Band</translation>
+    </message>
+    <message>
+        <source>Masque dynamique : %1</source>
+        <translation>Dynamic Mask: %1</translation>
+    </message>
+    <message>
+        <source>Convertir en masque peint</source>
+        <translation>Convert to Painted Mask</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -34811,6 +34907,34 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>la carte de Dispersion prise dans le document est figée. Conservez un fichier Imagine pour qu&apos;elle suive ses calques</source>
         <translation>the Displace map taken from the document is frozen. Keep an Imagine file if it must follow its layers</translation>
+    </message>
+    <message>
+        <source>Ces réglages de masque dynamique ne sont pas valides.</source>
+        <translation>These dynamic mask settings are not valid.</translation>
+    </message>
+    <message>
+        <source>Une image en niveaux de gris n&apos;a pas de teinte : ce masque n&apos;y choisirait rien.</source>
+        <translation>A grayscale image has no hue: this mask would select nothing.</translation>
+    </message>
+    <message>
+        <source>Un document multicouche n&apos;a pas de couleurs à lire pour un masque dynamique.</source>
+        <translation>A multichannel document has no colors for a dynamic mask to read.</translation>
+    </message>
+    <message>
+        <source>Rien ne se trouve sous « %1 » : le masque n&apos;aurait rien à lire.</source>
+        <translation>There is nothing below “%1”: the mask would have nothing to read.</translation>
+    </message>
+    <message>
+        <source>Ce qui se trouve sous « %1 » dépend déjà de lui : son masque dépendrait de lui-même.</source>
+        <translation>What is below “%1” already depends on it: its mask would depend on itself.</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (masque dynamique illisible).</source>
+        <translation>The file is damaged (unreadable dynamic mask).</translation>
+    </message>
+    <message>
+        <source>un PSD ne connaît pas les masques dynamiques : il garde leurs valeurs d&apos;aujourd&apos;hui. Conservez un fichier Imagine pour qu&apos;ils suivent l&apos;image</source>
+        <translation>a PSD has no dynamic masks: it keeps their current values. Keep an Imagine file so that they follow the image</translation>
     </message>
 </context>
 <context>
