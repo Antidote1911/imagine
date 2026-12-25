@@ -237,6 +237,9 @@ float brushNoise(int x, int y, uint64_t salt);
 // Menu du panneau Paramètres de forme › Effacer les commandes de forme (PhotoCraft, clear_brush_controls) : les sections
 // reviennent à leurs réglages par défaut, sauf la pointe, le Lissage et les sections verrouillées.
 BrushSettings clearBrushControls(const BrushSettings& current);
+// Réinitialiser tous les paramètres verrouillés : les cadenas s'ouvrent, et chaque section qui l'était, sauf le Lissage,
+// reprend les réglages de preset, la forme prédéfinie choisie (nullptr : ils restent) (PhotoCraft #27457)
+BrushSettings resetLockedSections(const BrushSettings& current, const BrushSettings* preset);
 
 // Pointe ronde mesurée par PhotoCraft (paint/src/lib.rs, tip_shape) : un cœur plein, puis une épaule gaussienne qui
 // dépasse du rayon nominal quand la forme est douce ; à 100 %, un disque au bord d'un pixel environ

@@ -1570,4 +1570,28 @@ BrushSettings clearBrushControls(const BrushSettings& current)
     return b;
 }
 
+BrushSettings resetLockedSections(const BrushSettings& current, const BrushSettings* preset)
+{
+    BrushSettings b = current;
+    b.locks = 0;
+    if (!preset) return b;
+    BrushSettings p = *preset;
+    p.resizeWithDual(current.size); // la Forme double garde sa proportion, comme au choix de la forme prédéfinie
+    if (current.locked(BrushSection::Shape)) b.shapeDynamics = p.shapeDynamics;
+    if (current.locked(BrushSection::Scattering)) b.scattering = p.scattering;
+    if (current.locked(BrushSection::Texture)) b.texture = p.texture;
+    if (current.locked(BrushSection::Dual)) b.dualBrush = p.dualBrush;
+    if (current.locked(BrushSection::Color)) b.colorDynamics = p.colorDynamics;
+    if (current.locked(BrushSection::Transfer)) b.transfer = p.transfer;
+    if (current.locked(BrushSection::Pose)) b.pose = p.pose;
+    if (current.locked(BrushSection::Noise)) b.noise = p.noise;
+    if (current.locked(BrushSection::WetEdges)) b.wetEdges = p.wetEdges;
+    if (current.locked(BrushSection::BuildUp)) {
+        b.buildUp = p.buildUp;
+        b.buildUpRate = p.buildUpRate;
+    }
+    if (current.locked(BrushSection::ProtectTexture)) b.protectTexture = p.protectTexture;
+    return b;
+}
+
 } // namespace img

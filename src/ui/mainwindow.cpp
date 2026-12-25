@@ -1473,6 +1473,10 @@ void MainWindow::createDocks()
                             layerCompsPanel_ = new LayerCompsPanel}});
     // Formes et Paramètres de forme : la forme de l'outil actif ; le panneau suit l'outil et la barre d'options
     brushSettingsPanel_ = new BrushSettingsPanel(&tools_);
+    brushSettingsPanel_->inBitmap = [this] {
+        const Session* s = currentSession();
+        return s && s->doc().color.format.mode == img::ColorMode::Bitmap;
+    };
     connect(brushSettingsPanel_, &BrushSettingsPanel::changed, this, [this] {
         optionsBar_->refresh();
         if (brushesPanel_) brushesPanel_->refresh();

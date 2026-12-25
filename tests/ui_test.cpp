@@ -32423,7 +32423,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         CanvasWidget* canvas = w.newDocument(60, 40, false);
         Session* s = canvas->session();
-        // La Gomme : trois pages grisées en Crayon, toutes en Carré ; les réglages restent
+        // La Gomme : deux pages grisées en Pinceau, trois en Crayon, toutes en Carré ; les réglages restent
         w.setTool(Tool::Eraser);
         w.tools().eraser.wetEdges = w.tools().eraser.buildUp = true;
         auto* panel = w.findChild<BrushSettingsPanel*>();
@@ -32436,7 +32436,7 @@ private slots:
             panel->refresh();
         };
         mode(EraserMode::Brush);
-        QVERIFY(live(0) && live(5) && live(9) && live(10) && checked(9) && checked(10) && pages->isEnabled());
+        QVERIFY(live(0) && !live(5) && !live(9) && live(10) && checked(9) && checked(10) && pages->isEnabled());
         panel->showSection(5);
         mode(EraserMode::Pencil);
         QVERIFY(live(0) && live(1) && !live(5) && !live(9) && !live(10));
@@ -32490,7 +32490,7 @@ private slots:
         smoothing = {};
         w.setTool(Tool::Eraser);
         mode(EraserMode::Brush);
-        QVERIFY(live(9) && checked(9) && checked(10) && pages->isEnabled());
+        QVERIFY(!live(9) && checked(9) && checked(10) && pages->isEnabled());
         w.setTool(Tool::MixerBrush);
         panel->refresh();
         QVERIFY(live(1) && live(10) && !live(5) && !live(8) && !live(9));
@@ -66436,6 +66436,30 @@ private slots:
         QCOMPARE(sections->item(0)->text(), QStringLiteral("Forme de la pointe"));
         QCOMPARE(sections->item(12)->text(), QStringLiteral("Protéger la texture"));
         for (int i = 0; i < 13; ++i) QVERIFY(sections->item(i)->flags() & Qt::ItemIsEnabled);
+        // Sections grisées selon l'outil (PhotoCraft #27445)
+        const auto greyed = [&](Tool tool, EraserMode mode = EraserMode::Brush) {
+            w.tools().eraserMode = mode;
+            w.setTool(tool);
+            panel->refresh();
+            QString out;
+            for (int i = 0; i < 13; ++i)
+                if (!(sections->item(i)->flags() & Qt::ItemIsEnabled)) out += QString::number(i) + QLatin1Char(' ');
+            return out;
+        };
+        const QString all = QStringLiteral("0 1 2 3 4 5 6 7 8 9 10 11 12 ");
+        QCOMPARE(greyed(Tool::Move), all);
+        QVERIFY(panel->findChild<QLabel*>(QStringLiteral("brushSettingsPreview"))->pixmap().isNull());
+        QCOMPARE(panel->findChild<QSpinBox*>(QStringLiteral("tipSize"))->text().trimmed(), QString());
+        QCOMPARE(greyed(Tool::MixerBrush), QStringLiteral("4 5 8 9 "));
+        QCOMPARE(greyed(Tool::Eraser), QStringLiteral("5 9 "));
+        QCOMPARE(greyed(Tool::Eraser, EraserMode::Pencil), QStringLiteral("5 9 10 "));
+        QCOMPARE(greyed(Tool::Eraser, EraserMode::Block), all);
+        QCOMPARE(greyed(Tool::CloneStamp), QStringLiteral("5 11 "));
+        QCOMPARE(greyed(Tool::Pencil), QStringLiteral("9 "));
+        panel->inBitmap = [] { return true; };
+        QCOMPARE(greyed(Tool::Brush), QStringLiteral("9 "));
+        panel->inBitmap = [] { return false; };
+        QCOMPARE(greyed(Tool::Brush), QString());
         // Forme de la pointe : la taille suit la barre d'options ; l'angle et l'arrondi vont à la forme du pinceau
         w.tools().brush.size = 40;
         w.tools().brush.hardness = 1;
@@ -68737,7 +68761,7 @@ private slots:
                 name->setText(QStringLiteral(" Encre "));
                 QVERIFY(ok->isEnabled());
                 check(d, "newBrushOptions")->setChecked(false);
-                QVERIFY(!check(d, "newBrushColor")->isEnabled());
+                QVERIFY(check(d, "newBrushColor")->isHidden()); // montrée seulement avec les réglages de l'outil
             }();
             return true;
         }));

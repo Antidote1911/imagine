@@ -8536,6 +8536,16 @@ static void testBrushTextureDualPose()
     CHECK(pickPreset(preset, tool).texture == tool.texture);
     const BrushSettings cleared = clearBrushControls(tool);
     CHECK(cleared.texture == tool.texture && cleared.wetEdges && !cleared.protectTexture && cleared.locks == tool.locks);
+    // Réinitialiser les paramètres verrouillés : ceux de la forme choisie, à la taille de l'outil (PhotoCraft #27457)
+    tool.setLocked(BrushSection::Dual, true);
+    tool.smoothing.amount = 0.7f;
+    tool.setLocked(BrushSection::Smoothing, true);
+    tool.noise = true; // pas verrouillé : reste
+    const BrushSettings reset = resetLockedSections(tool, &preset.brush);
+    CHECK(reset.locks == 0 && reset.size == 100 && reset.noise && !reset.wetEdges && reset.texture == preset.brush.texture);
+    CHECK(reset.dualBrush.enabled && reset.dualBrush.size == 20 && reset.pose == preset.brush.pose && reset.smoothing == tool.smoothing);
+    const BrushSettings opened = resetLockedSections(tool, nullptr);
+    CHECK(opened.locks == 0 && opened.wetEdges && opened.texture == tool.texture);
 }
 
 static void testBrushAndHistory()

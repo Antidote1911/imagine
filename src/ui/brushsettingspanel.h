@@ -34,6 +34,7 @@ public:
     void showSection(int index);
     int section() const;
     void setSectionLocked(int index, bool locked); // le cadenas de la section
+    std::function<bool()> inBitmap; // le document actif est en mode Bitmap
     void fillMenu(QMenu& menu); // lignes du menu du panneau (PhotoCraft, brush_panel::panel_rows)
 
 signals:

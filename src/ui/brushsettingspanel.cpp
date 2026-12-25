@@ -53,18 +53,29 @@ constexpr SectionInfo kSections[] = {
     {QT_TRANSLATE_NOOP("BrushSettingsPanel", "Protéger la texture"), true},
 };
 
-// La section sert à l'outil actif (PhotoCraft #25421) : ni Forme double, ni Couleur, ni Bruit, ni Bords humides pour le
-// Pinceau mélangeur ; ni Couleur, ni Bords humides, ni Aérographe pour la Gomme en Crayon ; aucune en Carré.
-bool sectionUsable(const ToolState& tools, int index)
+// La section sert à l'outil actif (PhotoCraft #25421, #27445) : aucune pour le Déplacement ; ni Forme double, ni Couleur, ni
+// Bruit, ni Bords humides pour le Pinceau mélangeur ; ni Couleur, ni Bords humides pour la Gomme, ni Aérographe non plus en
+// Crayon, et aucune en Carré ; ni Couleur, ni Lissage pour le Tampon de duplication ; pas de Bords humides pour le Crayon, ni
+// pour le Pinceau dans un document Bitmap.
+bool sectionUsable(const ToolState& tools, int index, bool bitmap)
 {
-    if (tools.tool == Tool::MixerBrush) return index != 4 && index != 5 && index != 8 && index != 9;
-    if (tools.tool != Tool::Eraser || tools.eraserMode == EraserMode::Brush) return true;
-    return tools.eraserMode == EraserMode::Pencil && index != 5 && index != 9 && index != 10;
+    switch (tools.tool) {
+    case Tool::Move: return false;
+    case Tool::MixerBrush: return index != 4 && index != 5 && index != 8 && index != 9;
+    case Tool::Eraser:
+        if (tools.eraserMode == EraserMode::Block) return false;
+        return index != 5 && index != 9 && (index != 10 || tools.eraserMode == EraserMode::Brush);
+    case Tool::CloneStamp: return index != 5 && index != 11;
+    case Tool::Pencil: return index != 9;
+    case Tool::Brush: return index != 9 || !bitmap;
+    default: return true;
+    }
 }
 
-// Sa case paraît décochée quel que soit le réglage, qui est gardé pour le mode Pinceau
+// Sa case paraît décochée quel que soit le réglage, qui est gardé pour un outil ou un mode qui s'en sert
 bool sectionCleared(const ToolState& tools, int index)
 {
+    if (tools.tool == Tool::Move) return true;
     if (tools.tool != Tool::Eraser || tools.eraserMode == EraserMode::Brush) return false;
     return tools.eraserMode == EraserMode::Block || index == 10;
 }
@@ -274,11 +285,11 @@ void BrushSettingsPanel::setSectionLocked(int index, bool locked)
     refresh();
 }
 
-// La page choisie reste affichée, mais grisée, quand la Gomme ne s'en sert pas
+// La page choisie reste affichée, mais grisée, quand l'outil ne s'en sert pas ; celles du Pinceau mélangeur restent réglables
 void BrushSettingsPanel::enablePage()
 {
     const int row = sections_->currentRow();
-    if (row >= 0) pages_->setEnabled(tools_->tool != Tool::Eraser || sectionUsable(*tools_, row));
+    if (row >= 0) pages_->setEnabled(tools_->tool == Tool::MixerBrush || sectionUsable(*tools_, row, inBitmap && inBitmap()));
 }
 
 int BrushSettingsPanel::section() const { return sections_->currentRow(); }
@@ -295,9 +306,10 @@ void BrushSettingsPanel::refresh()
 {
     syncing_ = true;
     img::BrushSettings& b = tools_->activeBrush();
+    const bool bitmap = inBitmap && inBitmap();
     for (int i = 0; i < sections_->count(); ++i) {
         QListWidgetItem* item = sections_->item(i);
-        item->setFlags(item->flags().setFlag(Qt::ItemIsEnabled, sectionUsable(*tools_, i)));
+        item->setFlags(item->flags().setFlag(Qt::ItemIsEnabled, sectionUsable(*tools_, i, bitmap)));
         if (bool* f = sectionFlag(b, i))
             item->setCheckState(!sectionCleared(*tools_, i) && (*f || (i == 6 && pencilPressureOpacity())) ? Qt::Checked : Qt::Unchecked);
         if (i > 0) {
@@ -340,12 +352,12 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);
     connect(spin, &QSpinBox::valueChanged, this, [this, set](int value) { edit([&](img::BrushSettings& b) { set(b, value); }); });
     // La Gomme en Carré ne se sert ni de la taille ni du pas des deux pointes : leurs champs restent vides, la valeur est
-    // gardée pour les autres modes (PhotoCraft #26585)
+    // gardée pour les autres modes (PhotoCraft #26585) ; avec le Déplacement, qui ne peint pas, tous les champs (#27445)
     const bool ofTip = objectName == QStringLiteral("tipSize") || objectName == QStringLiteral("tipSpacing") || objectName == QStringLiteral("dualSize") ||
                        objectName == QStringLiteral("dualSpacing");
     readers_.push_back([this, spin, s, get, suffix, ofTip] {
         const QSignalBlocker b1(spin), b2(s);
-        const bool blank = ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
+        const bool blank = tools_->tool == Tool::Move || (ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block);
         const int value = blank ? spin->minimum() : get(tools_->activeBrush());
         spin->setSpecialValueText(blank ? QStringLiteral(" ") : QString());
         spin->setSuffix(blank ? QString() : suffix);
@@ -883,6 +895,7 @@ QWidget* BrushSettingsPanel::posePage()
 void BrushSettingsPanel::updatePreview()
 {
     if (!preview_) return;
+    if (tools_->tool == Tool::Move) return preview_->clear(); // il ne peint pas : pas de trait à montrer (PhotoCraft #27445)
     const int w = std::max(120, preview_->width() - 4), h = 64;
     img::BrushSettings b = tools_->strokeBrush();
     const float k = std::min(1.0f, 36.0f / b.size);
@@ -933,7 +946,9 @@ void BrushSettingsPanel::fillMenu(QMenu& menu)
         refresh();
     });
     auto* unlock = menu.addAction(tr("Réinitialiser tous les paramètres verrouillés"), this, [this] {
-        edit([](img::BrushSettings& b) { b.locks = 0; });
+        // Les sections verrouillées reprennent aussi les réglages de la forme prédéfinie choisie (PhotoCraft #27457)
+        const int preset = currentPreset();
+        edit([&](img::BrushSettings& b) { b = img::resetLockedSections(b, preset >= 0 ? &BrushLibrary::instance().at(preset)->brush : nullptr); });
         refresh();
     });
     unlock->setObjectName(QStringLiteral("brushSettingsResetLocks"));

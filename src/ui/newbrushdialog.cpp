@@ -78,7 +78,12 @@ NewBrushDialog::NewBrushDialog(ToolState& tools, QWidget* parent) : QDialog(pare
     size_ = box("newBrushSize", tr("Capturer la taille de la forme dans le paramètre prédéfini"), false);
     options_ = box("newBrushOptions", tr("Inclure les réglages de l'outil"), true);
     color_ = box("newBrushColor", tr("Inclure la couleur"), false);
-    connect(options_, &QCheckBox::toggled, color_, &QWidget::setEnabled); // la couleur fait partie des réglages de l'outil
+    // La couleur fait partie des réglages de l'outil : montrée avec eux, en gardant son état. Ces outils n'en ont pas (PhotoCraft #28229)
+    switch (tools.tool) {
+    case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp: case Tool::HistoryBrush: case Tool::ArtHistoryBrush: case Tool::Blur:
+    case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge: form->setRowVisible(color_, false); break;
+    default: connect(options_, &QCheckBox::toggled, this, [this, form](bool on) { form->setRowVisible(color_, on); });
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     ok_ = buttons->button(QDialogButtonBox::Ok);
     form->addRow(buttons);
