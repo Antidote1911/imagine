@@ -5,6 +5,7 @@
 
 #include "../colormode.h"
 #include "../displacelink.h"
+#include "../dynamicmask.h"
 #include "../geometry.h"
 #include "../imagefile.h"
 #include "../layermask.h"
@@ -199,6 +200,7 @@ private:
     void merged();
     bool reuseMerged(const MergedSource& source);
     void patterns();
+    void dynamicNote(const Layer& l) { note(l, translate("core", "un PSD ne connaît pas les masques dynamiques : il garde leurs valeurs d'aujourd'hui. Conservez un fichier Imagine pour qu'ils suivent l'image").c_str()); }
     void note(const Layer& l, const char* message) { out_.warn(layerNote(l.name, message)); }
     std::pair<std::vector<const AlphaChannel*>, int> extraChannels(int room);
 
@@ -258,6 +260,7 @@ void Writing::mask(LayerRecord& r, const Layer& l)
 {
     // Un PSD n'a qu'un masque de fusion par calque : les masques composés y sont fondus en un seul, au même résultat
     if (l.mask && (l.mask->composed() || l.mask->inverted)) {
+        if (hasDynamicMask(l)) dynamicNote(l);
         if (l.mask->composed()) note(l, translate("core", "un PSD n'a qu'un masque de fusion par calque : les masques composés sont fusionnés en un seul").c_str());
         Layer one;
         one.name = l.name;
@@ -265,6 +268,7 @@ void Writing::mask(LayerRecord& r, const Layer& l)
         one.vmask = l.vmask;
         return mask(r, one);
     }
+    if (l.mask && l.mask->dynamic) dynamicNote(l);
     MaskRecord m;
     m.rect = {};
     const auto density = [](float d) -> std::optional<uint8_t> {

@@ -24,6 +24,7 @@ namespace img {
 struct LayerStyle; // effects.h
 struct VideoData;  // video.h
 struct SmartObject; // smartobject.h
+struct DynamicMask; // dynamicmask.h
 namespace psd {
 struct LayerData; // psd/psddata.h
 }
@@ -84,6 +85,10 @@ struct LayerMask : Plane {
     uint64_t id = newMaskId();         // reste le même dans l'historique et quand l'ordre change
     std::string name;                  // vide : « Masque » et son rang
     std::vector<LayerMask> more;
+
+    // Masque dynamique (dynamicmask.h) : pixels garde ses valeurs calculées. Partagé entre les états de l'historique (on le
+    // remplace, on ne le modifie pas) ; vide : un masque peint
+    std::shared_ptr<const DynamicMask> dynamic;
 
     explicit LayerMask(uint8_t outside = 255) { pixels.setFillValue({outside, outside, outside, 255}); }
     uint8_t outside() const { return pixels.fillValue().r; }

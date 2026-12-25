@@ -2,6 +2,7 @@
 #include "psd/psddata.h"
 
 #include "displacelink.h"
+#include "dynamicmask.h"
 #include "parallel.h"
 #include "smartobject.h"
 #include "rawfile.h"
@@ -27,7 +28,7 @@ namespace {
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 4;
+constexpr uint32_t kVersion = 5;
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
@@ -661,6 +662,43 @@ bool readMaskRole(Reader& c, LayerMask& m)
     return true;
 }
 
+// Masque dynamique : le rang du masque dans la liste du calque, puis ses réglages. Ses valeurs sont celles du masque ;
+// pending : elles attendaient encore leur calcul
+void writeDynamicMask(Writer& w, int k, const DynamicMask& d, bool pending)
+{
+    w.u8(static_cast<uint8_t>(k));
+    w.u8(static_cast<uint8_t>(d.kind));
+    w.u8(static_cast<uint8_t>(d.source));
+    w.u8(pending ? 1 : 0);
+    for (const float v : {d.hue, d.width, d.softness, d.saturation, d.fine, d.coarse, d.gain}) w.u32(std::bit_cast<uint32_t>(v));
+    w.u32(static_cast<uint32_t>(d.curve.size()));
+    for (const auto& [in, out] : d.curve)
+        for (const float v : {in, out}) w.u32(std::bit_cast<uint32_t>(v));
+}
+
+bool readDynamicMask(Reader& c, LayerMask& list)
+{
+    const uint8_t k = c.u8(), kind = c.u8(), source = c.u8(), pending = c.u8();
+    if (!c.ok() || k >= list.count() || list.at(k).dynamic || pending > 1 || kind > static_cast<uint8_t>(DynamicMask::Kind::Band) ||
+        source > static_cast<uint8_t>(DynamicMask::Source::Below))
+        return false;
+    DynamicMask d;
+    d.kind = static_cast<DynamicMask::Kind>(kind);
+    d.source = static_cast<DynamicMask::Source>(source);
+    d.pending = pending != 0;
+    const auto real = [&c] { return std::bit_cast<float>(c.u32()); };
+    for (float* v : {&d.hue, &d.width, &d.softness, &d.saturation, &d.fine, &d.coarse, &d.gain}) *v = real();
+    const uint32_t n = c.u32();
+    if (!c.ok() || n > DynamicMask::kMaxPoints || c.left() != static_cast<size_t>(n) * 8) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        const float in = real();
+        d.curve.emplace_back(in, real());
+    }
+    if (!c.ok() || !d.valid()) return false;
+    list.at(k).dynamic = std::make_shared<const DynamicMask>(std::move(d));
+    return true;
+}
+
 // Profondeur d'objets dynamiques imbriqués en cours de lecture : un fichier hostile ne fait pas déborder la pile
 thread_local int smartNesting = 0;
 
@@ -954,8 +992,9 @@ uint32_t versionOf(const Document& doc)
 {
     uint32_t version = 1;
     for (const Layer& l : doc.layers()) {
-        if (l.mask && extendedMask(*l.mask)) return kVersion;
-        if (hasDisplaceLink(l) || (l.filterLayer && l.filterLayer->kind == FilterLayer::Kind::Displace)) version = 3;
+        if (hasDynamicMask(l)) return 5;
+        if (l.mask && extendedMask(*l.mask)) version = 4;
+        else if (hasDisplaceLink(l) || (l.filterLayer && l.filterLayer->kind == FilterLayer::Kind::Displace)) version = std::max(version, 3u);
         else if (l.filterLayer) version = std::max(version, 2u);
     }
     return version;
@@ -1058,6 +1097,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
     w.bytes(kMagic, 8);
     w.u32(versionOf(doc));
     const std::vector<int> stale = staleDisplaceLinks(doc); // une copie de secours prise avant leur calcul
+    const StaleMasks staleMasks = staleDynamicMasks(doc);
 
     uint64_t c = w.beginChunk("HEAD");
     w.u32(static_cast<uint32_t>(doc.width()));
@@ -1148,6 +1188,15 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
                     w.endChunk(c);
                     writeCoverageTiles(w, "LMNX", next.pixels, doc.color.format.sample);
                 }
+            }
+            for (int k = 0; k < m.count(); ++k) {
+                const auto& d = m.at(k).dynamic;
+                if (!d) continue;
+                // Relu sans être adopté (adoptDynamicMasks), un masque garde ce que disait son fichier
+                const bool late = d->seen && std::ranges::find(staleMasks.which, std::pair(static_cast<int>(&l - doc.layers().data()), k)) != staleMasks.which.end();
+                c = w.beginChunk("LMDY");
+                writeDynamicMask(w, k, *d, d->pending || late);
+                w.endChunk(c);
             }
         }
         // Masque vectoriel du calque qui précède (forme d'un calque de forme)
@@ -2018,6 +2067,9 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             m.inverted = role.inverted;
             m.name = std::move(role.name);
             layers.back().mask->more.push_back(std::move(m));
+        } else if (is("LMDY")) {
+            if (version < 5 || layers.empty() || !layers.back().mask || !readDynamicMask(c, *layers.back().mask))
+                return fail(img::translate("core", "Le fichier est endommagé (masque dynamique illisible)."));
         } else if (is("LVMK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque vectoriel sans calque)."));
             const uint8_t flags = c.u8();
@@ -2778,6 +2830,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         }
         l.smart = std::make_shared<const SmartObject>(std::move(sm));
     }
+    if (grayOnly(color)) paintHueMasks(layers);
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
