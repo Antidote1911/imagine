@@ -7061,6 +7061,8 @@ void Session::selectChannel(int c, bool add)
 void Session::setChannelVisible(int c, bool visible)
 {
     const int base = img::alphaBase(doc_);
+    // La seule couche d'un document Multicouche reste montrée, sauf en mode Masque où le masque se voit à sa place (PhotoCraft #28414)
+    if (doc_.color.format.mode == img::ColorMode::Multichannel && doc_.channels.size() == 1 && c == base) visible = true;
     if (c == -1) doc_.colorShown.fill(visible);
     else if (c >= 0 && c < img::panelColors(doc_)) doc_.colorShown[static_cast<size_t>(c)] = visible;
     else if (c >= base && c - base < static_cast<int>(doc_.channels.size())) doc_.channels[static_cast<size_t>(c - base)].visible = visible;
@@ -7273,8 +7275,25 @@ bool Session::deleteChannel(int k)
         return true;
     }
     beforeTargetChange();
+    const bool shown = doc_.channels[static_cast<size_t>(k)].visible;
     doc_.channels.erase(doc_.channels.begin() + k);
-    if (alphaTarget_ == k) selectChannel(-1, false);
+    // Un document Multicouche n'a pas de composite : l'encre qui prend la place de la couche ciblée, sinon la dernière, ou à
+    // défaut d'encre une autre couche, devient la cible, montrée si la couche supprimée l'était (PhotoCraft #28413)
+    int next = -1;
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) {
+        int others = 0;
+        for (int i = 0; i < static_cast<int>(doc_.channels.size()); ++i) {
+            const img::AlphaChannel& c = doc_.channels[static_cast<size_t>(i)];
+            others += !c.quickMask;
+            if (c.spot && next < k) next = i;
+        }
+        if (next < 0) next = std::min(k, others - 1);
+        if (next >= 0 && shown && (alphaTarget_ == k || quickMaskInk_ == k)) doc_.channels[static_cast<size_t>(next)].visible = true;
+    }
+    if (quickMaskInk_ == k) quickMaskInk_ = next;
+    else if (quickMaskInk_ > k) --quickMaskInk_;
+    if (alphaTarget_ == k && next >= 0) alphaTarget_ = next;
+    else if (alphaTarget_ == k) selectChannel(-1, false);
     else if (alphaTarget_ > k) --alphaTarget_;
     emit pixelsChanged(docRect());
     emit layersChanged();

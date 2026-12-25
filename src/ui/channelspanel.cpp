@@ -580,7 +580,9 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         menu.addAction(tr("Nouvelle couche…"), this, [this] { emit newChannelRequested(); })->setEnabled(add_->isEnabled());
         menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());
         menu.addSeparator();
-        menu.addAction(tr("Options de couche…"), this, [this, k, mask] {
+        // Sur la ligne du mode Masque, l'entrée porte le nom de la boîte qu'elle ouvre (PhotoCraft #28366)
+        const bool quick = k >= 0 && session_->doc().channels[static_cast<size_t>(k)].quickMask;
+        menu.addAction(quick ? tr("Options du mode Masque…") : tr("Options de couche…"), this, [this, k, mask] {
             if (mask) emit maskOptionsRequested();
             else emit optionsRequested(k);
         })->setEnabled(k >= 0 || mask);

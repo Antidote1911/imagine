@@ -69912,6 +69912,39 @@ private slots:
         QCOMPARE(value(1, 8), 255);
     }
 
+    void multichannelTargets()
+    {
+        // Multicouche : la couche suivante devient la cible, et la seule qui reste ne se cache pas (PhotoCraft #28413, #28414)
+        const auto open = [] {
+            img::Document doc(8, 8);
+            doc.addLayer("Calque");
+            doc.layer(0).pixels.fillRect({0, 0, 8, 8}, {200, 40, 30, 255});
+            img::convertToMultichannel(doc, {"C", "M", "J", "N", "Alpha"}, "Arrière-plan");
+            return doc;
+        };
+        Session s(open(), QStringLiteral("Nouveau"));
+        const int base = img::alphaBase(s.doc());
+        const auto names = [&] {
+            QString out;
+            for (const auto& c : s.doc().channels) out += QString::fromStdString(c.name);
+            return out;
+        };
+        QCOMPARE(names(), QStringLiteral("CMJ"));
+        s.selectChannel(base + 1, false);
+        QVERIFY(s.deleteChannel(1));
+        QCOMPARE(names(), QStringLiteral("CJ"));
+        QCOMPARE(s.alphaTarget(), 1); // celle qui a pris sa place
+        QVERIFY(s.doc().channels[1].visible);
+        QVERIFY(s.deleteChannel(1));
+        QCOMPARE(s.alphaTarget(), 0); // sinon la dernière
+        QVERIFY(s.doc().channels[0].visible);
+        s.setChannelVisible(base, false);
+        QVERIFY(s.doc().channels[0].visible);
+        s.toggleQuickMask();
+        s.setChannelVisible(base, false);
+        QVERIFY(!s.doc().channels[0].visible);
+    }
+
     void spotGradientTone()
     {
         // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)
