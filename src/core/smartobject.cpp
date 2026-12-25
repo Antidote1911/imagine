@@ -1,6 +1,7 @@
 #include "smartobject.h"
 
 #include "colormanage.h"
+#include "displacelink.h"
 #include "fill.h"
 #include "geometry.h"
 #include "nativepixels.h"
@@ -19,6 +20,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <unordered_map>
 
 namespace img {
 
@@ -127,8 +129,11 @@ SmartObject folded(const Layer& l)
         sm.filterMask->y += dy;
     }
     if (dx || dy)
-        for (SmartFilter& f : sm.filters)
+        for (SmartFilter& f : sm.filters) {
             if (followsMoves(f)) moveFilter(f.values, dx, dy);
+            // La carte suit l'objet ; un lien vivant la remet sur la zone de travail (refreshDisplaceLinks)
+            if (f.displacement && f.displacement->link) f.displacement->link->frame = f.displacement->link->frame.translated(dx, dy);
+        }
     sm.originX = l.x;
     sm.originY = l.y;
     return sm;
@@ -523,6 +528,14 @@ static std::optional<std::pair<Plane, Rect>> runSmartFilters(Layer& placed, cons
         if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
             applyMockup(p, r, *m);
             return r;
+        };
+        if (f.displacement && f.displacement->link) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
+            const auto map = displacementMap(settings);
+            if (!map) return Rect{};
+            return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int x0, int y0) {
+                displacePlaced(px, w, h, {0, 0, w, h}, settings.link->frame.translated(-x0, -y0), *map, static_cast<float>(settings.horizontal),
+                               static_cast<float>(settings.vertical), settings.wrap);
+            }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
         };
         if (f.displacement) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
             return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int, int) {
@@ -1044,6 +1057,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     sub.light = doc.light;
     sub.resolution = doc.resolution;
     const int count = static_cast<int>(inner.size());
+    freezeBelowLinks(inner); // le dessous n'est plus le même
     sub.restore(std::move(inner), count - 1);
     // Tout ce que les calques montrent, même hors de la zone de travail, et la portée de leurs styles
     Rect region = doc.bounds();
@@ -1128,6 +1142,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         for (LayerComp& c : doc.comps.list) retarget(c);
         if (doc.comps.lastState) retarget(*doc.comps.lastState);
         retargetMockups(layers, original.uid, out.uid); // une maquette garde son fond (PhotoCraft retarget_inputs)
+        remapDisplaceLinks(layers, {{original.uid, out.uid}});
     }
     doc.restore(std::move(layers), active);
     return true;
@@ -1178,15 +1193,19 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
         return i;
     }
     std::vector<Layer> layers = sm.contents->layers();
+    std::unordered_map<uint64_t, uint64_t> ids;
     for (Layer& l : layers) {
         if (l.background) {
             l.background = false;
             l.name = "Calque 0";
             l.locks = 0;
         }
-        l.uid = newLayerUid();
+        const uint64_t uid = newLayerUid();
+        ids.try_emplace(l.uid, uid);
+        l.uid = uid;
         l.selected = false;
     }
+    remapDisplaceLinks(layers, ids);
     if (discarded) *discarded += static_cast<int>(sm.filters.size());
     // Les liaisons du contenu ont leurs propres numéros : d'autres, pour ne pas rejoindre celles du document
     uint32_t free = 0;

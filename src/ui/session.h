@@ -691,6 +691,8 @@ public:
     // Options d'affichage du masque de fusion : couleur et opacité (%) de la surimpression (pas un état d'historique)
     void setMaskOverlay(img::Rgba8 color, int opacity);
     img::Plane* paintTarget(); // le masque ou les pixels du calque actif
+    // Change dès que le document peut avoir changé : le même nombre, le même document
+    uint64_t changes() const { return changes_; }
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();
     img::ToolColor targetColor(const img::ToolColor& c) const { return grayTarget() || spotTarget() ? img::ToolColor(targetColor(static_cast<const img::Rgba8&>(c))) : docColor(c); }
@@ -707,6 +709,8 @@ public:
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
     bool pencilMaskTarget() const;
     img::ToolColor pencilColor(const img::ToolColor& c) const;
+    // La même, sur pencilMaskTarget, sans plus rien lire de la session : un autre fil peut l'appeler
+    std::function<img::ToolColor(const img::ToolColor&)> pencilMaskColors() const;
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
     img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits
@@ -1106,6 +1110,10 @@ public:
         QPointer<Session> session_;
         bool was_;
     };
+    // Une fenêtre montre ce document : les cartes de Dispersion liées d'un grand document se refont dans un autre fil. Sinon
+    // elles se refont sur place
+    void setLateLinks(bool on) { lateLinks_ = on; }
+    void refreshLinks(); // sur place, dans l'état courant
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
     // Attend ce rendu et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
@@ -1493,6 +1501,7 @@ signals:
     void samplersChanged();
 
 private:
+    uint64_t changes_ = 0;
     void beforeTargetChange();
     enum class Nudge { None, First, Join, Recorded };
     Nudge nudge_ = Nudge::None;
@@ -1587,7 +1596,16 @@ private:
         std::optional<img::Layer> made;
         std::function<void(int, const img::Layer&)> keep; // dans le fil de l'interface
         std::function<void(int)> again;                   // tout refaire sur place : l'objet a changé, ou la mémoire a manqué
+        // Cartes de Dispersion liées : le document à refaire, à la place d'un seul calque
+        std::optional<img::Document> linked, linkedBefore;
+        bool linkedDone = false;
     };
+    // Les objets et calques de filtre dont la carte suit un calque changé sont refaits, dans cet état d'historique ; un grand
+    // document les reçoit après l'état, d'un autre fil
+    bool lateLinks_ = false;
+    void startLinks();
+    void keepLinks(const img::Document& before, const img::Document& made);
+    void launchLate(std::unique_ptr<Late> late);
     std::unique_ptr<Late> late_;
     bool later_ = false;
     void showSmartFilters(int i, const img::Layer& made); // ce rendu à la place du calque

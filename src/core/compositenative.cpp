@@ -782,7 +782,7 @@ private:
             static_assert(sizeof(PxF) == sizeof(float) * 4);
             std::vector<float> pixels(4 * b.px.size());
             std::memcpy(pixels.data(), b.px.data(), b.px.size() * sizeof(PxF));
-            l.filterLayer->apply(pixels, b.rect);
+            l.filterLayer->apply(pixels, b.rect, doc_.color.format.sample, l.x, l.y);
             if (quantum_ > 0)
                 for (float& v : pixels) v = std::clamp(v, 0.f, 1.f);
             std::memcpy(result.px.data(), pixels.data(), pixels.size() * sizeof(float));

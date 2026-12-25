@@ -36,6 +36,9 @@ public:
     int origin(int i) const; // état d'où la retouche est partie (Atténuer), ou −1 s'il a disparu
     // Remplace l'état courant par le document (même libellé) : une retouche qui fait partie de la même action
     void amend(const Document& doc);
+    // Les calques refaits après leur état (cartes de Dispersion liées), les mêmes dans before et dans made : l'état courant prend
+    // ceux qu'il a encore tels qu'avant
+    void updateLayers(const Document& before, const Document& made);
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
     void updateGroupView(const Document& doc);
     // Montage : la tête de lecture et les réglages ne font pas d'étape (PhotoCraft) ; l'état courant prend le document,

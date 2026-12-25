@@ -59,6 +59,16 @@ public:
     // Aperçu Pixel Art (PhotoCraft #9831) : en réduction, un pixel sur deux est gardé tel quel, sans moyenne
     void setSampled(bool on);
 
+    // Ce qui fait l'image des tuiles, le document mis à part : de quoi les composer ailleurs (composeLevel)
+    struct Look {
+        int width = 0, height = 0; // du document
+        DisplayFilter filter;
+        Source source;
+        bool sampled = false;
+    };
+    Look look() const { return {w_, h_, filter_, source_, sampled_}; }
+    uint64_t stamp() const { return counter_; } // change à chaque calcul de tuiles
+
 private:
     struct Entry : Slot {
         uint64_t use = 0;
@@ -83,5 +93,7 @@ private:
 // Les tuiles à taille réelle que touchent les zones wanted, composées comme par une pyramide sans filtre : à donner à setReady.
 // Ne lit que doc : peut tourner dans un autre fil, et s'abandonner (CancelScope)
 std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::vector<Rect>& wanted);
+// Les pixels de la zone r du niveau level, comme dans les tuiles d'une pyramide, sans en garder aucune. Mêmes libertés
+void composeLevel(const Document& doc, const Pyramid::Look& look, int level, Rect r, uint8_t* out, std::ptrdiff_t stride);
 
 } // namespace img

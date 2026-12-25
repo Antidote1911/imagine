@@ -71,6 +71,25 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   un masque sont refusés, comme Coller dedans et dehors dans un groupe tout verrouillé ; le verrou des pixels empêche d'appliquer le masque.
   Ajouter un masque le donne à tous les calques choisis qui n'en ont pas, en une étape. Essai `maskLockAll`.
 - Contrôle des séries 259 et 260 : 987 essais d'interface et `core_test` sans échec ; 41 puis 60 essais liés sous AddressSanitizer et UBSan, aucun défaut.
+- [x] Aperçu réel du pinceau (chantier 1 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 261 : le résultat du prochain clic se voit sous la
+  pointe, identique au clic au pixel près en 8, 16 et 32 bits. Essais `brushResultPreview`, `brushResultPreviewRetouch`,
+  `brushResultPreviewModes`, `brushResultPreviewLeaves`. Mesuré sur 6000 × 4000 en 8, 16 et 32 bits : trait inchangé, survol au plus 0,011 ms de plus en
+  médiane. Au stylet, l'aperçu suppose la pression entière. À essayer sur une vraie carte graphique et avec un vrai stylet ; sous Xvfb en
+  OpenGL, `brushResultPreviewLeaves` échoue à l'étape de la touche X, sans doute faute de gestionnaire de fenêtres.
+- Contrôle de la série 261 : 991 essais d'interface et `core_test` sans échec ; 153 essais liés sous AddressSanitizer et UBSan et 17 sous
+  ThreadSanitizer, aucun défaut.
+- [x] Dispersion d'après un calque du document (chantier 2 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 262 : un calque, un groupe ou ce
+  qui se trouve dessous sert de carte, en 8, 16 et 32 bits ; un objet dynamique garde le lien et se recalcule. Dispersion en calque de filtre.
+  `.imagine` version 3 seulement pour les documents qui s'en servent ; carte figée en PSD et TIFF, avec un avertissement. Essais
+  `testDisplaceLinks`, `testFilterLayers` et `displace*`. Les autres documents gardent leurs fichiers : 90 comparés à ceux d'avant, 45 identiques à
+  l'octet près, 45 qui ne diffèrent que par l'heure écrite dans l'XMP. Pas mesuré sur 24 Mpx ; PSD à carte figée pas ouvert dans Photoshop.
+- Contrôle de la série 262 : 997 essais d'interface et `core_test` sans échec ; 47 essais liés sous AddressSanitizer et UBSan et 3 du cœur sous
+  ThreadSanitizer, aucun défaut. Le recalcul différé de l'interface n'est pas passé sous ThreadSanitizer.
+- [x] Masques composés (chantier 3 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 265 : jusqu'à 64 masques de fusion par calque,
+  groupe, calque de réglage, de filtre ou de remplissage, à ajouter, soustraire, croiser ou exclure. `LayerMask::more` porte les suivants ; tout le
+  rendu passe par `readEffectiveMaskRow`. Fichier `.imagine` version 4 (blocs `LMCB`, `LMSX`, `LMNX`) seulement si un calque s'en sert ; un PSD reçoit
+  un seul masque au même résultat, avec un avertissement. Essais `testComposedMask*` et `composedMask*`. Sans masque de plus, 48 fichiers comparés
+  à ceux d'avant : identiques à l'octet. Pas essayé dans Photoshop, ni à la souris sur un vrai écran.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.

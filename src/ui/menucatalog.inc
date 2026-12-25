@@ -340,6 +340,7 @@
 {"Calque/Nouveau calque de filtre/Flou", "Calque Flou par moyenne…", "", "layer.newFilterLayer.blur.boxBlur", "Layer/New Filter Layer/Blur", "Box Blur Layer…"},
 {"Calque/Nouveau calque de filtre/Flou", "Calque Flou directionnel…", "", "layer.newFilterLayer.blur.motionBlur", "Layer/New Filter Layer/Blur", "Motion Blur Layer…"},
 {"Calque/Nouveau calque de filtre/Flou", "Calque Flou de surface…", "", "layer.newFilterLayer.blur.surfaceBlur", "Layer/New Filter Layer/Blur", "Surface Blur Layer…"},
+{"Calque/Nouveau calque de filtre/Torsion", "Calque Dispersion…", "", "layer.newFilterLayer.distort.displace", "Layer/New Filter Layer/Distort", "Displace Layer…"},
 {"Calque/Nouveau calque de filtre/Renforcement", "Calque Renforcement", "", "layer.newFilterLayer.sharpen.sharpen", "Layer/New Filter Layer/Sharpen", "Sharpen Layer"},
 {"Calque/Nouveau calque de filtre/Renforcement", "Calque Plus net", "", "layer.newFilterLayer.sharpen.sharpenMore", "Layer/New Filter Layer/Sharpen", "Sharpen More Layer"},
 {"Calque/Nouveau calque de filtre/Renforcement", "Calque Contours plus nets", "", "layer.newFilterLayer.sharpen.sharpenEdges", "Layer/New Filter Layer/Sharpen", "Sharpen Edges Layer"},

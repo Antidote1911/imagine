@@ -1959,6 +1959,7 @@ constexpr struct {
     {"other.highPass", img::FilterLayer::Kind::HighPass},
     {"other.minimum", img::FilterLayer::Kind::Minimum},
     {"other.maximum", img::FilterLayer::Kind::Maximum},
+    {"distort.displace", img::FilterLayer::Kind::Displace},
 };
 } // namespace
 
@@ -6578,6 +6579,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     area_->addDocument(canvas, after, !prefs_.openAsTabs && !after); // les documents déjà ouverts restent où ils sont (PhotoCraft)
     for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // « :1 », « :2 » dès la deuxième
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
+    session->refreshLinks(); // les cartes de Dispersion qu'une copie de secours n'a pas eu le temps de refaire
+    session->setLateLinks(true);
     return canvas;
 }
 
@@ -11513,6 +11516,25 @@ bool MainWindow::displaceWith(const QString& mapPath)
     img::Document supplied;
     std::vector<DisplaceSource> sources;
     if (const auto wanted = std::exchange(displaceMap_, {})) {
+        // Sans document : un calque de celui-ci, ou ce qui se trouve sous le calque actif
+        if (!wanted->find("path") && !wanted->find("document")) {
+            DisplaceLayer only;
+            if (const auto* which = wanted->find("layer")) {
+                only.source = img::DisplaceLink::Source::Layer;
+                const img::Document& doc = s->doc();
+                for (int i = doc.layerCount() - 1; i >= 0 && !only.layer; --i)
+                    if (which->isString() ? doc.layer(i).name == which->toString() : which->isNumber() && static_cast<double>(doc.layer(i).uid) == which->toNumber()) only.layer = doc.layer(i).uid;
+                if (!only.layer) {
+                    QMessageBox::warning(this, tr("Imagine"), tr("Le calque de la carte de déplacement est introuvable."));
+                    return false;
+                }
+            }
+            auto done = runDisplaceLayer(this, s, only);
+            if (!done) return false;
+            lastFilter_ = std::move(done);
+            updateActions();
+            return true;
+        }
         const img::Document* map = nullptr;
         QString name;
         if (const auto* path = wanted->find("path")) {
@@ -11603,6 +11625,7 @@ void MainWindow::applyQuickFilter(LastFilter filter)
 {
     Session* s = idleSession();
     if (!s || !s->canAdjust(filter.layerCopy)) return;
+    if (filter.renew) filter.fn = filter.renew(s);
     const int before = s->history().index();
     // Filtre dynamique sans boîte : ses réglages hors champs (graine, couleurs) gardés avec lui
     if (s->smartFilterPending() && !repeatingSmart_) s->setSmartFilterValues(smartFilterExtras());

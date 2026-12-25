@@ -1,5 +1,6 @@
 #include "actionspanel.h"
 #include "core/smartadjustment.h"
+#include "filterdialogs.h"
 #include "icons.h"
 #include "recordedstate.h"
 #include "lensdialog.h"
@@ -845,7 +846,9 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {
             value = QStringLiteral("c:%1").arg(c->currentIndex());
             if (c->isEditable()) value += QLatin1Char('\n') + c->currentText();
-            shown = c->currentText();
+            // Un élément du document (un calque) se retrouve par sa clé, pas par son rang
+            else if (const QString key = c->currentData(kRecordedKeyRole).toString(); !key.isEmpty()) value += QLatin1Char('\n') + key;
+            shown = c->currentText().trimmed();
         } else if (auto* sl = qobject_cast<QSlider*>(w)) {
             value = QStringLiteral("r:%1").arg(sl->value());
             shown = QString::number(sl->value());
@@ -911,7 +914,16 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {
             if (kind != QLatin1Char('c')) return;
             const int nl = x.indexOf(QLatin1Char('\n'));
-            c->setCurrentIndex(std::clamp((nl < 0 ? x : x.left(nl)).toInt(), -1, c->count() - 1));
+            if (nl >= 0 && !c->isEditable()) {
+                const QString key = x.mid(nl + 1);
+                const int at = c->findData(key, kRecordedKeyRole);
+                if (at < 0) c->setProperty(kRecordedMissing, key); // la boîte dit ce qui manque
+                c->setCurrentIndex(at);
+                continue;
+            }
+            int last = c->count() - 1; // un rang ne désigne pas un élément à clé
+            while (last > 0 && !c->itemData(last, kRecordedKeyRole).toString().isEmpty()) --last;
+            c->setCurrentIndex(std::clamp((nl < 0 ? x : x.left(nl)).toInt(), -1, last));
             if (nl >= 0 && c->isEditable()) c->setCurrentText(x.mid(nl + 1));
         } else if (auto* sl = qobject_cast<QSlider*>(w)) {
             if (kind != QLatin1Char('r')) return;

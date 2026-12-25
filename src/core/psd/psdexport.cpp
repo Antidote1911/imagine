@@ -4,6 +4,7 @@
 #include "vogk.h"
 
 #include "../colormode.h"
+#include "../displacelink.h"
 #include "../geometry.h"
 #include "../imagefile.h"
 #include "../layermask.h"
@@ -1090,9 +1091,25 @@ Bytes hdrToning()
 
 namespace img {
 
+// Un PSD ne connaît que la carte de Dispersion incorporée au filtre : l'objet y garde celle d'aujourd'hui
+static std::vector<std::string> embedLinkedMaps(Document& doc)
+{
+    std::vector<std::string> notes;
+    for (const int i : embedDisplaceMaps(doc))
+        notes.push_back(psd::layerNote(doc.layer(i).name, translate("core", "la carte de Dispersion prise dans le document est figée. Conservez un fichier Imagine pour qu'elle suive ses calques")));
+    return notes;
+}
+
 bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream, bool big, bool intel)
 {
     using namespace psd;
+    if (hasDisplaceLinks(doc)) {
+        const auto copy = std::make_shared<Document>(doc);
+        for (std::string& said : embedLinkedMaps(*copy)) notes.push_back(std::move(said));
+        const bool done = tiffLayerData(*copy, zip, alpha, embed, data, error, notes, xmp, stream, big, intel);
+        data.embedded = copy; // sa pile s'écrit peut-être plus tard
+        return done;
+    }
     const auto again = [&doc, zip, alpha, embed, xmp, stream, intel](TiffLayers& to) {
         std::string why;
         std::vector<std::string> said; // déjà dits la première fois
@@ -1159,9 +1176,13 @@ std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vect
     return bytes;
 }
 
-bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std::vector<std::string>* warnings, const PsdWriteOptions& options)
+bool writePsd(const Document& source, const PsdSink& sink, std::string& error, std::vector<std::string>* warnings, const PsdWriteOptions& options)
 {
     using namespace psd;
+    std::optional<Document> embedded;
+    std::vector<std::string> embeddedNotes;
+    if (hasDisplaceLinks(source)) embeddedNotes = embedLinkedMaps(embedded.emplace(source));
+    const Document& doc = embedded ? *embedded : source;
     std::vector<std::string> notes;
     const auto finish = [&] {
         if (warnings)
@@ -1171,7 +1192,7 @@ bool writePsd(const Document& doc, const PsdSink& sink, std::string& error, std:
     };
     // Écrit le fichier entier ; faux s'il ne tient pas dans un PSD
     const auto attempt = [&](bool big) {
-        notes.clear();
+        notes = embeddedNotes;
         PsdWriteOptions o = options;
         o.big = big;
         Export out{doc, o, {}, notes, {}, {}, 0, {}, false, {}, {}};

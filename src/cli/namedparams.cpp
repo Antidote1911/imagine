@@ -973,7 +973,7 @@ QString withLayerOptions(QString schema)
 
 constexpr std::pair<const char*, const char*> kFilters[] = {
     {"filter.distort.displace",
-     R"({"horizontal":-999..999=10,"vertical":-999..999=10,"fit":"stretch|tile","undefinedAreas":"repeat|wrap","mapDocument":doc,"mapPath":str,"mapLayer":json})"},
+     R"({"horizontal":-999..999=10,"vertical":-999..999=10,"fit":"stretch|tile","undefinedAreas":"repeat|wrap","mapDocument":doc,"mapPath":str,"mapLayer":json,"mapBelow":bool=false})"},
     {"filter.distort.shear", R"({"amount":-100..100=0,"undefinedAreas":"wrap|repeat","points":json})"},
     {"filter.blur.shapeBlur", R"({"radius":5..1000=10,"shape":"circle|ring|square|diamond|triangle|hexagon|star|heart|cross","shapeName":str,"shapePath":json})"},
     {"filter.blurGallery.fieldBlur", R"({"blur":0..500=15,"centerX":0..1=0.5,"centerY":0..1=0.5,"pins":json})"},
@@ -1293,11 +1293,16 @@ img::ActionStep displace(const QString& id, const Given& g)
     if (doc && doc->isNumber() && doc->toNumber() < 0) doc = nullptr; // le « Aucun » de la boîte de PhotoCraft
     if (doc && !doc->isNumber() && !doc->isString()) throw refused(QStringLiteral("mapDocument"), text(QT_TRANSLATE_NOOP("cli", "le rang ou le nom d'un document ouvert")));
     const QString path = g.string("mapPath");
-    if (path.isEmpty() && !doc) throw Error{text(QT_TRANSLATE_NOOP("cli", "Dispersion demande une carte : donnez « mapPath » ou « mapDocument »"))};
+    const Value* layer = g.get(QStringLiteral("mapLayer"));
+    if (layer && !layer->isNumber() && !layer->isString()) layer = nullptr;
+    const bool below = g.flag("mapBelow");
+    if (path.isEmpty() && !doc && !layer && !below)
+        throw Error{text(QT_TRANSLATE_NOOP("cli", "Dispersion demande une carte : donnez « mapPath », « mapDocument », « mapLayer » (un calque du document) ou « mapBelow »"))};
+    if (below && (doc || layer || !path.isEmpty())) throw Error{text(QT_TRANSLATE_NOOP("cli", "« mapBelow » prend ce qui se trouve sous le calque : ne donnez pas d'autre carte"))};
     Value map = Value::object();
     if (!path.isEmpty()) map.set("path", path.toStdString());
-    else map.set("document", *doc);
-    if (const Value* layer = g.get(QStringLiteral("mapLayer")); layer && layer->isNumber()) map.set("layer", *layer);
+    else if (doc) map.set("document", *doc);
+    if (layer && (layer->isNumber() || (path.isEmpty() && !doc))) map.set("layer", *layer);
     const auto number = [&](const char* key) { return "s:" + std::to_string(std::lround(g.number(key))); };
     const bool stretch = g.string("fit") == QLatin1String("stretch"), wrap = g.string("undefinedAreas") == QLatin1String("wrap");
     return stepOf(id, {"-", number("horizontal"), "-", number("vertical"), "-", stretch ? "b:1" : "b:0", stretch ? "b:0" : "b:1", wrap ? "b:1" : "b:0", wrap ? "b:0" : "b:1", "c:0",

@@ -4,6 +4,7 @@
 #include "autooptions.h"
 #include "diagnostics.h"
 
+#include "core/displacelink.h"
 #include "core/mockup.h"
 #include "core/livegradient.h"
 
@@ -88,11 +89,16 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
 {
     doc_.refreshGroupLocks();
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
+    img::adoptDisplaceLinks(doc_); // de même, les calques que suivent les cartes de Dispersion
     for (auto signal : {&Session::historyChanged, &Session::titleChanged, &Session::layersChanged, &Session::pathsChanged, &Session::selectionChanged})
         connect(this, signal, this, &Session::endNudges);
     liveFilterMaskTimer_.setSingleShot(true);
     liveFilterMaskTimer_.setInterval(8);
     connect(&liveFilterMaskTimer_, &QTimer::timeout, this, &Session::showLiveFilterMask);
+    const auto changed = [this] { ++changes_; };
+    for (const auto signal : {&Session::layersChanged, &Session::historyChanged, &Session::selectionChanged, &Session::sizeChanged, &Session::pathsChanged, &Session::timelineChanged, &Session::layerDropChanged})
+        connect(this, signal, this, changed);
+    connect(this, &Session::pixelsChanged, this, changed);
     connect(this, &Session::layersChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::pixelsChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::historyChanged, this, &Session::clearLayerDrop);
@@ -683,13 +689,29 @@ bool Session::pencilMaskTarget() const
     return editingMask() && !editingFilterMask() && !doc_.activeLayer()->group;
 }
 
-img::ToolColor Session::pencilColor(const img::ToolColor& c) const
+static std::optional<img::ToolColor> pencilGray(const img::DocumentColor& color, const img::ToolColor& c)
 {
-    const std::optional<float> gray = pencilMaskTarget() ? img::pencilMaskGray(doc_.color, c) : std::nullopt;
-    if (!gray) return targetColor(c);
+    const std::optional<float> gray = img::pencilMaskGray(color, c);
+    if (!gray) return {};
     const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
     const float light = img::srgbToLinear(*gray); // light est linéaire : la brosse retrouve le gris sans l'arrondir à 8 bits
-    return {img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+    return img::ToolColor{img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+}
+
+img::ToolColor Session::pencilColor(const img::ToolColor& c) const
+{
+    const std::optional<img::ToolColor> gray = pencilMaskTarget() ? pencilGray(doc_.color, c) : std::nullopt;
+    return gray ? *gray : targetColor(c);
+}
+
+std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors() const
+{
+    // Le repli est targetColor : pencilMaskTarget exclut le ton direct
+    return [color = doc_.color, mask = editingMask()](const img::ToolColor& c) {
+        const std::optional<img::ToolColor> gray = pencilGray(color, c);
+        const img::Rgba8 plain = c;
+        return gray ? *gray : img::ToolColor(mask ? img::maskGray(plain) : plain);
+    };
 }
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
@@ -1079,6 +1101,13 @@ void Session::commit(const QString& label, img::History::Change change)
     img::dropLostSymmetry(doc_); // le tracé de la symétrie de peinture supprimé, ou sans plus aucun axe
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
+    // Les cartes de Dispersion prises dans le document suivent leurs calques : dans cet état, ou juste après lui
+    bool linksLater = false;
+    if (const std::vector<int> stale = img::staleDisplaceLinks(doc_); !stale.empty()) {
+        linksLater = lateLinks_ && bigEnoughForLate() && std::ranges::any_of(stale, [this](int i) { return doc_.layer(i).smart != nullptr; });
+        if (!linksLater)
+            if (const img::Rect r = img::refreshDisplaceLinks(doc_); !r.empty()) emit pixelsChanged(toQRect(r));
+    }
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
     // Arrière-plan devenu « Calque 0 » (ou l'inverse) : le panneau Calques doit relire son nom et son verrou
     bool backgroundChanged = false;
@@ -1099,6 +1128,57 @@ void Session::commit(const QString& label, img::History::Change change)
     emit historyChanged();
     emit committed(QString::fromStdString(name));
     if (backgroundChanged) emit layersChanged();
+    if (linksLater) startLinks();
+}
+
+void Session::refreshLinks()
+{
+    if (img::staleDisplaceLinks(doc_).empty()) return;
+    const img::Document before = doc_;
+    img::Document made = doc_;
+    try {
+        img::refreshDisplaceLinks(made);
+    } catch (const std::bad_alloc&) {
+        return; // l'état suivant essaiera encore
+    }
+    keepLinks(before, made);
+}
+
+void Session::keepLinks(const img::Document& before, const img::Document& made)
+{
+    std::vector<img::Layer> layers = doc_.layers();
+    const img::Rect r = img::takeRefreshed(layers, before, made);
+    history_.updateLayers(before, made);
+    if (r.empty()) return;
+    for (int i = 0; i < doc_.layerCount(); ++i) doc_.layer(i) = std::move(layers[static_cast<size_t>(i)]);
+    emit pixelsChanged(toQRect(r));
+}
+
+// Le document part tel qu'il est dans l'état qui vient d'être enregistré
+void Session::startLinks()
+{
+    auto late = std::make_unique<Late>();
+    late->linkedBefore = doc_;
+    late->linked = doc_;
+    std::vector<std::shared_ptr<const img::SmartObject>> ready;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        img::Layer& l = late->linked->layer(i);
+        if (l.smart && (img::hasDisplaceLink(l) || img::hasMockup(l))) {
+            auto resolved = resolvedForLate(l);
+            if (!resolved) return refreshLinks();
+            l.smart = resolved->smart;
+        }
+        ready.push_back(l.smart);
+    }
+    if (late_) return refreshLinks();
+    late->render = [job = late.get(), ready] {
+        img::refreshDisplaceLinks(*job->linked);
+        for (int i = 0; i < job->linked->layerCount(); ++i) // ceux qui n'ont pas changé restent les mêmes
+            if (img::Layer& l = job->linked->layer(i); l.smart == ready[static_cast<size_t>(i)]) l.smart = job->linkedBefore->layer(i).smart;
+        job->linkedDone = true;
+        return img::Layer();
+    };
+    launchLate(std::move(late));
 }
 
 std::optional<bool> Session::workChosen() const
@@ -1731,6 +1811,7 @@ void Session::amendClipping(int i)
 {
     if (!doc_.setClipped(i, true)) return;
     history_.amend(doc_);
+    refreshLinks();
     emit pixelsChanged(docRect());
     emit layersChanged();
 }
@@ -9710,6 +9791,15 @@ void Session::setHistoryLimit(int states)
 
 // ---------------------------------------------------------------- arrière-plan
 
+// Les cartes de Dispersion prises dans l'arrière-plan suivent le calque qu'il devient, et l'inverse
+static void retargetLinks(img::Document& doc, uint64_t from, uint64_t to)
+{
+    if (!img::hasDisplaceLinks(doc)) return;
+    std::vector<img::Layer> layers = doc.layers();
+    img::remapDisplaceLinks(layers, {{from, to}});
+    for (int i = 0; i < doc.layerCount(); ++i) doc.layer(i) = std::move(layers[static_cast<size_t>(i)]);
+}
+
 void Session::layerFromBackground(const QString& name, img::BlendMode mode, int opacity)
 {
     img::Layer* layer = doc_.activeLayer();
@@ -9717,6 +9807,7 @@ void Session::layerFromBackground(const QString& name, img::BlendMode mode, int 
     // Un nouvel identifiant : une source d'historique d'avant ne correspond plus au calque (PhotoCraft #12621)
     backgroundUid_ = layer->uid;
     layer->uid = img::newLayerUid();
+    retargetLinks(doc_, backgroundUid_, layer->uid);
     layer->background = false;
     layer->name = name.toStdString();
     layer->blend = mode;
@@ -9732,7 +9823,7 @@ bool Session::backgroundFromLayer(img::Rgba8 fill)
     doc_.layer(0).name = tr("Arrière-plan").toStdString();
     // L'ancien arrière-plan rend son identifiant s'il est libre (PhotoCraft #17804)
     if (backgroundUid_ && std::ranges::none_of(doc_.layers(), [this](const img::Layer& l) { return l.uid == backgroundUid_; }))
-        doc_.layer(0).uid = backgroundUid_;
+        retargetLinks(doc_, std::exchange(doc_.layer(0).uid, backgroundUid_), backgroundUid_);
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -10044,6 +10135,12 @@ bool Session::startLate(std::unique_ptr<Late> late)
         if (doc_.layer(i).uid == late->layer) layer = i;
     if (late_ || layer < 0 || !bigEnoughForLate()) return false;
     late->before = doc_.layer(layer).smart;
+    launchLate(std::move(late));
+    return true;
+}
+
+void Session::launchLate(std::unique_ptr<Late> late)
+{
     Late* const job = late.get();
     late_ = std::move(late);
     qApp->installEventFilter(this);
@@ -10058,7 +10155,6 @@ bool Session::startLate(std::unique_ptr<Late> late)
             if (late_.get() == job) finishLate();
         }, Qt::QueuedConnection);
     });
-    return true;
 }
 
 void Session::finishLate()
@@ -10067,6 +10163,11 @@ void Session::finishLate()
     const std::unique_ptr<Late> late = std::move(late_);
     qApp->removeEventFilter(this);
     late->thread.join();
+    if (late->linked) {
+        if (late->linkedDone) keepLinks(*late->linkedBefore, *late->linked);
+        else refreshLinks(); // la mémoire a manqué, avec l'autre document en plus
+        return;
+    }
     const QScopedValueRollback here(later_, false);
     for (int i = 0; i < doc_.layerCount(); ++i) {
         if (doc_.layer(i).uid != late->layer || !doc_.layer(i).smart) continue;

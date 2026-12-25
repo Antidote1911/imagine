@@ -339,6 +339,7 @@ Layer/New Filter Layer/Blur	Gaussian Blur Layer…		layer.newFilterLayer.blur.ga
 Layer/New Filter Layer/Blur	Box Blur Layer…		layer.newFilterLayer.blur.boxBlur
 Layer/New Filter Layer/Blur	Motion Blur Layer…		layer.newFilterLayer.blur.motionBlur
 Layer/New Filter Layer/Blur	Surface Blur Layer…		layer.newFilterLayer.blur.surfaceBlur
+Layer/New Filter Layer/Distort	Displace Layer…		layer.newFilterLayer.distort.displace
 Layer/New Filter Layer/Sharpen	Sharpen Layer		layer.newFilterLayer.sharpen.sharpen
 Layer/New Filter Layer/Sharpen	Sharpen More Layer		layer.newFilterLayer.sharpen.sharpenMore
 Layer/New Filter Layer/Sharpen	Sharpen Edges Layer		layer.newFilterLayer.sharpen.sharpenEdges

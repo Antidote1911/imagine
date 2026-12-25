@@ -3,6 +3,8 @@
 #include "core/geometry.h"
 #include "canvaswidget.h"
 
+#include "brushpreview.h"
+
 #include "actionrecorder.h"
 #include "rulerline.h"
 #include "diagnostics.h"
@@ -136,6 +138,22 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
         return img::Rgba8{mix(p00.r, p10.r, p01.r, p11.r), mix(p00.g, p10.g, p01.g, p11.g), mix(p00.b, p10.b, p01.b, p11.b), mix(p00.a, p10.a, p01.a, p11.a)};
     };
     return std::move(PixelReader(rgba, exact).setConcurrent(read.concurrent()));
+}
+
+// La partie de la source que lit la zone r de la destination
+img::Rect cloneReach(const CloneSlot& slot, QPointF anchor, const img::Rect& r)
+{
+    const QPointF src = *slot.source;
+    if (slot.identity()) return r.translated(static_cast<int>(-std::lround(anchor.x() - src.x())), static_cast<int>(-std::lround(anchor.y() - src.y())));
+    const std::array<double, 4> m = slot.matrix();
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const int x : {r.x, r.right()})
+        for (const int y : {r.y, r.bottom()}) {
+            const double dx = x - anchor.x(), dy = y - anchor.y(), sx = src.x() + m[0] * dx + m[1] * dy, sy = src.y() + m[2] * dx + m[3] * dy;
+            x0 = std::min(x0, sx), y0 = std::min(y0, sy), x1 = std::max(x1, sx), y1 = std::max(y1, sy);
+        }
+    const auto whole = [](double v) { return static_cast<int>(std::clamp(std::floor(v), -1e8, 1e8)); };
+    return {whole(x0) - 2, whole(y0) - 2, whole(x1) - whole(x0) + 5, whole(y1) - whole(y0) + 5};
 }
 
 QBrush checkerBrush()
@@ -656,6 +674,7 @@ bool CanvasWidget::composesPlainly() const
 
 CanvasWidget::~CanvasWidget()
 {
+    brushPreview_.reset(); // attend son fil
     if (apart_) stopping_.push_back(std::move(apart_));
     for (const auto& job : stopping_) job->cancel = true;
     for (const auto& job : stopping_) job->thread.join();
@@ -782,19 +801,10 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     clearTransformPreview();
     warpPreviewOf_.reset();
     quickMaskBounds_.reset();
-    // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours)
-    const int m = session_->doc().styleMargin();
     // Un changement de la pile, même hors de la vue, peut atteindre les tuiles voisines.
-    QRect area = changed;
-    // Un dégradé ou un motif posé sur le cadre d'un calque change partout avec lui ; cadre d'avant inconnu : toute l'image
     std::vector<img::Document::EffectFrame> frames = session_->doc().effectFrames();
-    for (const auto& f : frames) {
-        const auto was = std::find_if(effectFrames_.begin(), effectFrames_.end(), [&](const auto& e) { return e.uid == f.uid; });
-        if (was == effectFrames_.end()) area = session_->docRect();
-        else if (!(*was == f)) area = area.united(toQRect(was->visible)).united(toQRect(f.visible));
-    }
+    const QRect r = toQRect(repaintedArea(session_->doc(), frames, effectFrames_, toRect(changed)));
     effectFrames_ = std::move(frames);
-    const QRect r = session_->doc().filterMargin() >= 0 ? session_->docRect() : area.adjusted(-m, -m, m, m).intersected(session_->docRect());
     if (r.isEmpty()) return;
     if (apart) late_ |= r;
     else pyramid_.invalidate(toRect(r));
@@ -879,32 +889,44 @@ const img::Document& CanvasWidget::displayDocument()
     return *p.shown;
 }
 
-static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img::Document& doc, int level, double scale, QPointF origin, QRectF visible)
+// preview : l'aperçu du prochain clic, dont les tuiles prennent la place de celles qu'elles ont copiées
+static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img::Document& doc, int level, double scale, QPointF origin, QRectF visible,
+                        const brushpreview::Result* preview = nullptr)
 {
     const img::Rect extent = pyramid.extent(level);
     const QRectF inLevel((visible.topLeft() - origin) / scale, visible.size() / scale);
     const img::Rect wanted = toRect(inLevel.toAlignedRect()).intersected(extent);
     if (wanted.empty()) return;
     pyramid.prepare(doc, level, wanted);
+    const auto previewed = [preview](const img::Pyramid::Slot& slot, int tx, int ty) -> const brushpreview::Tile* {
+        if (!preview) return nullptr;
+        const auto it = preview->tiles.find(img::tileKey(tx, ty));
+        return it != preview->tiles.end() && it->second.base == slot.version ? &it->second : nullptr;
+    };
 
     for (int ty = wanted.y / img::kTile; ty <= (wanted.bottom() - 1) / img::kTile; ++ty) {
         for (int tx = wanted.x / img::kTile; tx <= (wanted.right() - 1) / img::kTile; ++tx) {
             const img::Pyramid::Slot* slot = pyramid.slot(level, tx, ty);
-            if (!slot || !slot->tile) continue; // tuile transparente : le damier suffit
+            const brushpreview::Tile* const over = slot ? previewed(*slot, tx, ty) : nullptr;
+            if (!slot || (!slot->tile && !over)) continue; // tuile transparente : le damier suffit
             const img::Rect part = img::Rect{tx * img::kTile, ty * img::kTile, img::kTile, img::kTile}.intersected(extent);
-            f.tiles.push_back({slot->tile, (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
-                               slot->version, QRectF(0, 0, part.w, part.h),
+            f.tiles.push_back({over ? over->tile : slot->tile, (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
+                               over ? over->version : slot->version, QRectF(0, 0, part.w, part.h),
                                QRectF(origin.x() + part.x * scale, origin.y() + part.y * scale, part.w * scale, part.h * scale)});
             CanvasWidget::TileQuad& q = f.tiles.back();
             for (int n = 0; n < 9; ++n) {
                 const int nx = tx + n % 3 - 1, ny = ty + n / 3 - 1;
                 const bool inside = nx >= 0 && ny >= 0 && nx * img::kTile < extent.right() && ny * img::kTile < extent.bottom();
                 const img::Pyramid::Slot* side = n != 4 && inside ? pyramid.slot(level, nx, ny) : nullptr;
+                // De la voisine, seul le bord commun compte : l'aperçu qui ne l'atteint pas ne refait pas cette texture
+                const brushpreview::Tile* beside = side ? previewed(*side, nx, ny) : nullptr;
+                if (beside && ((nx < tx && beside->part.right() < img::kTile) || (nx > tx && beside->part.x > 0) || (ny < ty && beside->part.bottom() < img::kTile) || (ny > ty && beside->part.y > 0)))
+                    beside = nullptr;
                 if (side && side->valid) {
-                    q.around[static_cast<size_t>(n)] = side->tile;
+                    q.around[static_cast<size_t>(n)] = beside ? beside->tile : side->tile;
                     q.known[static_cast<size_t>(n)] = true;
                 }
-                q.edges = q.edges * 1099511628211ull + (side && side->valid ? side->version + 1 : 0);
+                q.edges = q.edges * 1099511628211ull + (side && side->valid ? (beside ? beside->version : side->version) + 1 : 0);
             }
         }
     }
@@ -958,9 +980,10 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     const int level = pyramid_.levelFor(zoom_);
     const double scale = zoom_ * (1 << level);
     f.smooth = !pixelArt_ && (!(scale == 1.0 || scale >= 2.0) || viewTransformed());
+    const std::shared_ptr<const brushpreview::Result> preview = &doc == &session_->doc() ? shownBrushPreview(level) : nullptr;
     for (const QPointF& origin : origins) {
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
-        if (!visible.isEmpty()) appendTiles(f, pyramid_, channels ? *channels : doc, level, scale, origin, visible);
+        if (!visible.isEmpty()) appendTiles(f, pyramid_, channels ? *channels : doc, level, scale, origin, visible, preview.get());
     }
     return f;
 }
@@ -1166,6 +1189,7 @@ void CanvasWidget::paintBorderLine(QPainter& p, const QRectF& document) const
 void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     syncBrushPointer(lastPos_); // un réglage, le zoom ou l'image sous le pointeur a pu changer
+    syncBrushPreview(false);
     if (!viewTransformed()) return paintOverlayUnrotated(p, exposed, picture);
     p.save();
     p.setTransform(viewRotation(), true);
@@ -1188,6 +1212,8 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     const bool painting = drag_ == Drag::Paint;
     if (painting && o.autoHide) return;
     if (!painting && drag_ != Drag::None) return;
+    // L'aperçu du clic montre la même chose, en exact
+    if (!painting && o.clipped && o.opacity == 100 && o.blend == 0 && !o.invert && shownBrushPreview(pyramid_.levelFor(zoom_))) return;
     const CloneSample sample = healing ? tools_->heal.sample : c.sample;
     const bool ignore = healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments;
     const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6/%7/%8/%9")
@@ -3531,6 +3557,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
 void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     diagnostics::input("pointer.press", session_, tools_, button, mods, eraserTip, zoom_, pen_);
+    holdBrushPreview();
     session_->endNudges();
     if (drag_ != Drag::None) return;
     emit canvasPressed();
@@ -4147,6 +4174,353 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
 // Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
 // Tous ces outils ne lisent que leur cible et des copies prises avant le trait : l'image peut changer sous eux, et suivre le
 // masque filtrant (beginLiveFilterMask, une fois ces copies faites)
+Tool CanvasWidget::retouchTool(Qt::KeyboardModifiers mods) const
+{
+    const Tool tool = tools_->tool;
+    if (!(mods & Qt::AltModifier)) return tool;
+    if (tool == Tool::Dodge) return Tool::Burn;
+    if (tool == Tool::Burn) return Tool::Dodge;
+    if (tool == Tool::Blur) return Tool::Sharpen;
+    if (tool == Tool::Sharpen) return Tool::Blur;
+    return tool;
+}
+
+PaintPlan CanvasWidget::retouchPlan(const img::Layer& layer, Qt::KeyboardModifiers mods) const
+{
+    // Outils de retouche. Alt échange Densité − et +, Goutte d'eau et Netteté ; avec le Doigt, il donne la
+    // peinture au doigt, comme dans Photoshop
+    const Tool tool = retouchTool(mods);
+    const bool alt = mods & Qt::AltModifier;
+    PaintPlan plan;
+    plan.kind = PaintPlan::Kind::Retouch;
+    const RetouchToolSettings& own = tools_->retouchSettings(tools_->tool);
+    img::RetouchSettings& rs = plan.retouch = own.retouch;
+    rs.kind = defaultRetouch(tool).retouch.kind;
+    rs.strength = static_cast<float>(tools_->retouchStrength);
+    if (tool == Tool::Sharpen) rs.protectDetail = tools_->retouchSettings(tool).retouch.protectDetail;
+    if (tools_->tool == Tool::Smudge && alt) rs.fingerPainting = !rs.fingerPainting;
+    rs.finger = session_->docColor(toToolColor(tools_->foreground));
+    rs.swatch = session_->docColor(toRgba8(tools_->background));
+    if (session_->grayTarget()) {
+        rs.finger = session_->targetColor(rs.finger);
+        rs.singleChannel = true;
+    }
+    plan.brush = own.brush;
+    plan.keepAlpha = tool != Tool::BackgroundEraser && !session_->grayTarget() && layer.transparencyLocked();
+    plan.seesAll = own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge);
+    return plan;
+}
+
+// Le motif d'un trait. dabs (« Impressionniste ») : chaque tampon en prend une seule couleur ; la source reste alors vide
+std::function<img::PixelSource(const img::Rect*)> CanvasWidget::patternInk(const img::Pattern& pattern, const img::PatternPlacement& place, const std::shared_ptr<const img::DocumentColor>& exact, bool mask,
+                                                                          bool quiet, QString* key, std::function<void(img::BrushStroke&)>* dabs)
+{
+    // L'appui s'en sert aussitôt ; l'aperçu garde une copie, la même tant que le motif ne change pas
+    const std::shared_ptr<const img::Pattern> kept = quiet ? previewPattern(pattern) : std::shared_ptr<const img::Pattern>(std::shared_ptr<void>(), &pattern);
+    *key = QStringLiteral("%1/%2/%3/%4/%5/%6").arg(quintptr(kept.get())).arg(place.x).arg(place.y).arg(place.scale).arg(place.angle).arg(dabs != nullptr);
+    if (!dabs) {
+        const auto made = quiet ? previewSource(*key + (mask ? QStringLiteral("/m") : QString()) + QString::number(session_->changes()), [kept, place, exact, mask] { return img::patternSource(*kept, place, exact, mask); }) : nullptr;
+        if (made) return [made](const img::Rect*) { return made->get(); };
+        return [kept, place, exact, mask](const img::Rect*) { return img::patternSource(*kept, place, exact, mask); };
+    }
+    *dabs = [kept, place, exact, mask](img::BrushStroke& stroke) {
+        // Un masque prend le gris du motif, opaque
+        const auto sampler = std::make_shared<const img::PatternSampler>(*kept, place, exact.get());
+        const auto paintOf = [mask](img::Rgba8 c) {
+            if (!mask || c.a == 0) return c;
+            const auto un = [&c](uint8_t v) { return static_cast<uint8_t>(std::min(255, (v * 255 + c.a / 2) / c.a)); };
+            return img::maskGray({un(c.r), un(c.g), un(c.b), 255});
+        };
+        img::BrushStroke::ExactDabColor deep;
+        if (exact)
+            deep = [sampler, mask, alpha = exact->format.colors()](float x, float y, float* px) {
+                sampler->dabRead(x, y, px);
+                if (mask && px[alpha] > 0) px[alpha] = 1;
+            };
+        stroke.setDabColor([sampler, paintOf](float x, float y) { return paintOf(sampler->dabColor(x, y)); }, deep);
+    };
+    return {};
+}
+
+std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool quiet, QPointF* offset)
+{
+    const bool healing = tools_->tool == Tool::Healing;
+    const CloneSettings& c = tools_->clone;
+    const bool patternSource = healing && tools_->heal.usePattern; // source « Motif » : pas de point source
+    const CloneSlot& slot = c.slot();
+    auto* sourceSession = qobject_cast<Session*>(slot.owner.data());
+    if (!patternSource && (!slot.source || !sourceSession)) {
+        if (!quiet)
+            emit message(healing ? tr("Impossible d'utiliser l'outil Pinceau correcteur : la zone à dupliquer n'est pas définie (cliquez en appuyant sur "
+                                      "Alt pour définir un point source).")
+                                 : tr("Impossible d'utiliser l'outil Tampon de clonage : la zone à dupliquer n'est pas définie (cliquez en "
+                                      "appuyant sur Alt pour définir un point source)."));
+        return {};
+    }
+    PaintPlan plan;
+    // Décalage : depuis le point source au premier trait ; « Aligné » le garde pour les traits suivants
+    const bool aligned = healing ? tools_->heal.aligned : c.aligned;
+    const std::optional<QPointF>& kept = healing ? tools_->heal.offset : slot.offset;
+    const bool mask = session_->grayTarget();
+    // La source est figée au début du trait : ce qui vient d'être peint n'est pas redupliqué
+    if (patternSource) {
+        // Motif répété depuis l'origine du document (« Aligné ») ou depuis le début du trait
+        const img::PatternPlacement place{.x = aligned ? 0 : std::floor(docPos.x()), .y = aligned ? 0 : std::floor(docPos.y())};
+        plan.source = patternInk(tools_->pattern, place, destination.pixels.color(), mask, quiet, &plan.sourceKey);
+    } else {
+        const QPointF off = aligned && kept ? *kept : docPos - *slot.source, anchor = *slot.source + off;
+        if (offset) *offset = off;
+        const CloneSample sample = healing ? tools_->heal.sample : c.sample;
+        const bool ignoreAdjustments = healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments;
+        if (quiet && sourceSession->editingFilterMask()) return {}; // le demander la dirait modifiée
+        std::function<PixelReader(const img::Rect*)> read;
+        if (sample == CloneSample::Current) {
+            if (const PixelReader current = cloneReader(sourceSession, sample, ignoreAdjustments)) read = [current](const img::Rect*) { return current; };
+        } else if (std::optional<img::Document> doc = cloneComposite(sourceSession, sample, ignoreAdjustments)) {
+            read = [doc = std::make_shared<const img::Document>(std::move(*doc))](const img::Rect* r) { return PixelReader::of(r ? img::mergedPart(*doc, *r) : img::mergedPlane(*doc)); };
+        }
+        if (!read) {
+            if (!quiet) emit message(cloneSourceHint());
+            return {};
+        }
+        CloneSlot how = slot;
+        how.owner.clear(); // un autre fil peut lire le reste
+        plan.source = [read = std::move(read), how, anchor](const img::Rect* reach) {
+            if (!reach) return cloneMapping(read(nullptr), how, anchor);
+            const img::Rect from = cloneReach(how, anchor, *reach);
+            return cloneMapping(read(&from), how, anchor);
+        };
+        if (quiet) {
+            const auto m = slot.matrix();
+            plan.sourceKey = QStringLiteral("%1/%2/%3/%4/").arg(quintptr(sourceSession)).arg(sourceSession->changes()).arg(int(sample)).arg(ignoreAdjustments) +
+                             QStringLiteral("%1/%2/%3/%4/%5/%6/%7/%8").arg(slot.source->x()).arg(slot.source->y()).arg(anchor.x()).arg(anchor.y()).arg(m[0]).arg(m[1]).arg(m[2]).arg(m[3]);
+        }
+    }
+    plan.brush = healing ? tools_->heal.brush : c.brush;
+    plan.brush.mode = usableMode(plan.brush.mode, session_->targetHasTransparency(), !mask);
+    plan.keepAlpha = !mask && layer.transparencyLocked();
+    if (healing) {
+        plan.kind = PaintPlan::Kind::Heal;
+        plan.healMode = std::exchange(plan.brush.mode, img::BlendMode::Normal);
+        plan.healReplace = tools_->heal.replace;
+        plan.color = img::Rgba8{255, 255, 255, 255};
+    } else {
+        plan.color = img::Rgba8{0, 0, 0, 255};
+    }
+    return plan;
+}
+
+// Tous ses pixels sont-ils là, aucun sur le disque de travail ?
+static bool inMemory(const img::Plane* plane)
+{
+    return !plane || std::ranges::none_of(plane->pixels.tiles(), [](const auto& t) { return t.second && t.second->away; });
+}
+
+std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Layer& layer, bool art, bool erases, bool quiet)
+{
+    const img::History& h = session_->history();
+    const QString who = erases ? tr("la gomme") : art ? tr("la forme d'historique artistique") : tr("la forme d'historique");
+    // La source choisie dans le panneau Historique a été supprimée : rien à peindre (PhotoCraft #12850)
+    if (!h.hasSource()) {
+        if (!quiet) emit refused(tr("Impossible d'utiliser %1, car aucun état d'historique n'a été désigné comme source de peinture.").arg(who));
+        return {};
+    }
+    const img::Document& doc = session_->doc();
+    const img::PixelFormat now = doc.color.format, then = h.sourceFormat();
+    const bool otherMode = now.mode != then.mode, pixels = !session_->grayTarget();
+    // L’arrière-plan RVB seul prime aussi sur une différence de dimensions de la source (#18504).
+    const bool background16 = art && !otherMode && now.mode == img::ColorMode::Rgb && now.sample == img::SampleType::U16 &&
+                              doc.layerCount() == 1 && doc.layer(0).background;
+    if (!background16 && (h.sourceWidth() != doc.width() || h.sourceHeight() != doc.height())) {
+        if (!quiet) emit message(tr("Impossible d'utiliser %1, car la taille de la zone de travail ne correspond pas à celle de l'état "
+                        "d'historique.").arg(who));
+        return {};
+    }
+    // Mode et profondeur de l'état source (refus de PhotoCraft, relevés dans Photoshop)
+    QString why;
+    if (art) {
+        if (otherMode) why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
+        else if (pixels && now.mode == img::ColorMode::Indexed) why = tr("il est impossible de peindre dans le mode de couleur actuel");
+        else if (now.sample == img::SampleType::F32) why = tr("elle ne fonctionne pas avec les images 32 bits par couche (convertissez l'image en 8 ou 16 bits par couche)");
+        else if (now.sample == img::SampleType::U16) {
+            const bool single = now.mode != img::ColorMode::Rgb && doc.layerCount() == 1 && then.sample == now.sample;
+            why = background16 || single ? art16Reason() : tr("les pixels de ce calque ne sont pas directement modifiables");
+        }
+    } else if (erases) {
+        if (otherMode) {
+            if (!quiet) emit refused(tr("Choisissez une source d'historique dans le mode de couleur actuel pour utiliser Effacer de l'historique."));
+            return {};
+        }
+    } else if (otherMode && ((then.mode == img::ColorMode::Rgb && now.mode == img::ColorMode::Grayscale && now.sample == then.sample) ||
+                             now.mode == img::ColorMode::Indexed || now.mode == img::ColorMode::Bitmap)) {
+        why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
+    } else if (!otherMode && now.sample != then.sample) {
+        why = tr("la profondeur actuelle ne correspond pas à celle de l'état d'historique");
+    }
+    if (!why.isEmpty()) {
+        if (!quiet) emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
+        return {};
+    }
+    const img::Plane* src = session_->historyPaintSource(erases);
+    // L'aperçu ne relit pas une source partie sur le disque
+    if (quiet ? !inMemory(src) || !inMemory(h.sourceBackground()) : !session_->readHistorySource(erases)) return {};
+    bool remapped = false;
+    HistoryInk ink;
+    if (!art) ink.indexed = session_->historyIndexedSource(erases, &remapped);
+    if (!src && !remapped) {
+        const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer.uid));
+        if (!quiet) emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
+                                     : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
+        return {};
+    }
+    if (src) ink.snap = *src;
+    if (remapped) ink.source = [from = ink.indexed](int x, int y) { return from->at(x, y); };
+    else ink.source = PixelReader::of(ink.snap);
+    return ink;
+}
+
+bool CanvasWidget::takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) const
+{
+    if (tools_->tool == Tool::HistoryBrush && !eraserTip) return true;
+    if (!eraserTip && tools_->tool != Tool::Eraser) return false;
+    // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
+    // demande, reçoit l'alerte (PhotoCraft #17692)
+    return tools_->eraseToHistory != bool(mods & Qt::AltModifier) && !(tools_->eraseToHistory && !(mods & Qt::AltModifier) && !session_->historyHasActiveLayer());
+}
+
+PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history,
+                                   quint64 seed, bool quiet)
+{
+    const bool erases = eraserTip || tools_->tool == Tool::Eraser;
+    // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
+    const bool mask = session_->grayTarget();
+    // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
+    // couleurs choisies, puis chaque résultat prend ce gris (PhotoCraft #28555, #28556)
+    const bool pencil = tools_->tool == Tool::Pencil && !erases, pencilMask = pencil && session_->pencilMaskTarget();
+    const bool dynamicGray = pencilMask && tools_->strokeBrush().colorDynamics.enabled;
+    const auto targetOf = [this, pencil](const QColor& c) { return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c)); };
+    img::ToolColor color = targetOf(erases && mask ? tools_->background : tools_->foreground);
+    bool toBackground = false;
+    // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
+    // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
+    const std::optional<AutoEraseChain> chain = quiet ? std::nullopt : std::exchange(autoEraseChain_, std::nullopt);
+    if (tools_->tool == Tool::Pencil && tools_->autoErase && !erases) {
+        const img::Plane& target = destination;
+        const int x = static_cast<int>(std::floor(docPos.x())) - target.x, y = static_cast<int>(std::floor(docPos.y())) - target.y;
+        const img::Rgba8 p = target.pixels.pixel(x, y);
+        const auto unpremultiply = [&p](uint8_t c) { return p.a ? static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)) : uint8_t(0); };
+        AutoEraseChain now{layer.uid, mask, false, tools_->foreground, tools_->background, session_->samplers().size()};
+        if (const auto exact = target.pixels.color(); exact && !mask && exact->format.mode == img::ColorMode::Lab && exact->format.sample == img::SampleType::U8) {
+            // En Lab 8 bits, un seul niveau est celui de la couleur, le plus proche ; le Crayon peut en écrire un autre (#28550)
+            std::array<float, 4> px;
+            img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
+            const auto level = img::lab8Nearest(img::PaintColor::fromTool(*exact, color));
+            now.background = p.a > 0;
+            for (size_t i = 0; i < 3; ++i) now.background = now.background && std::lround(px[i] * 255) == level[i];
+        } else {
+            now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
+        }
+        if (connecting_ && chain && chain->layer == now.layer && chain->gray == now.gray && chain->fore == now.fore && chain->back == now.back &&
+            chain->samplers == now.samplers)
+            now.background = chain->background;
+        if (now.background) color = targetOf(tools_->background);
+        toBackground = now.background;
+        const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
+        if (!quiet && kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !activeSymmetry()) autoEraseChain_ = now;
+    }
+    // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
+    const bool keepAlpha = !mask && layer.transparencyLocked();
+    const img::ToolColor paint = keepAlpha && erases ? session_->docColor(toToolColor(tools_->background))
+                                 : dynamicGray             ? toToolColor(toBackground ? tools_->background : tools_->foreground)
+                                                           : color;
+    // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
+    img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
+    brush.mode = erases ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
+    if (erases && tools_->eraserMode == EraserMode::Pencil) {
+        brush.aliased = true;
+        if (history) brush.hardness = 1; // la gomme d’historique garde le contour dur
+    }
+    if (erases && tools_->eraserMode == EraserMode::Block) {
+        // Pavé : 16 pixels d'écran, quel que soit le zoom ; taille, opacité, flux et pression ne comptent pas
+        brush.square = true;
+        brush.size = img::blockEdge(zoom_, devicePixelRatioF());
+        brush.pressureSize = brush.pressureFlow = false;
+        brush.spacing = std::max(0.01f, 1 / brush.size); // pixel par pixel : bords droits, carré entier au bout (#17666)
+    }
+    // Couleurs indexées, table sans entrée transparente : la gomme qui peint l'arrière-plan est un interrupteur à 50 %
+    // d'opacité, à bord net et sans lissage (sinon les bords prendraient d'autres entrées de la table) ; flux sous 100 %
+    // non mesuré (PhotoCraft #17683)
+    const img::DocumentColor& dc = session_->doc().color;
+    if (erases && keepAlpha && !history && tools_->eraserMode != EraserMode::Block && dc.format.mode == img::ColorMode::Indexed && dc.table &&
+        dc.table->transparent < 0 && brush.flow >= 1) {
+        brush.opacity = brush.opacity < 0.5f ? 0.0f : 1.0f;
+        brush.hardness = 1;
+        brush.aliased = true;
+    }
+    // Crayon en Couleurs indexées et en Bitmap : l'opacité est un interrupteur à 50 % ; Fondu, et Obscurcir et Éclaircir en
+    // Bitmap, non mesurés, gardent le mélange (PhotoCraft #25530)
+    if (tools_->tool == Tool::Pencil && !erases && !mask) {
+        const bool bitmap = dc.format.mode == img::ColorMode::Bitmap;
+        const bool unmeasured = brush.mode == img::BlendMode::Dissolve || (bitmap && (brush.mode == img::BlendMode::Darken || brush.mode == img::BlendMode::Lighten));
+        brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
+    }
+    // Pinceau dans les mêmes modes : Produit (et Obscurcir et Derrière en Couleurs indexées) peint comme Normal, et le trait
+    // agit au seuil de 50 % (PhotoCraft #17602, #17604, #19259)
+    if (tools_->tool == Tool::Brush && !erases && !mask && session_->allColorsTargeted() &&
+        (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
+        using enum img::BlendMode;
+        const bool indexed = dc.format.mode == img::ColorMode::Indexed;
+        if (brush.mode == Multiply || (indexed && (brush.mode == Darken || brush.mode == Behind))) brush.mode = Normal;
+        img::thresholdBrush(brush);
+    }
+    // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
+    // pixels entiers de la source au-dessus. Un clic simple ignore un flux sous 100 % ; un trait garde alors le mélange, faute
+    // de mesure (PhotoCraft #17837)
+    std::optional<img::BrushSettings> whole;
+    if (history && !erases && !mask && brush.mode != img::BlendMode::Dissolve &&
+        (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
+        whole = brush;
+        whole->aliased = true;
+        whole->hardness = 1;
+        whole->opacitySwitch = true;
+        if (brush.flow >= 1) brush = *std::exchange(whole, std::nullopt);
+        else whole->flow = 1;
+    }
+    // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
+    brush.seed = seed;
+    brush.background = dynamicGray ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
+    PaintPlan plan;
+    if (whole) {
+        whole->seed = brush.seed;
+        whole->background = brush.background;
+        plan.click = std::move(whole);
+    }
+    plan.color = paint;
+    plan.erase = erases && !mask && !keepAlpha && !history;
+    plan.keepAlpha = keepAlpha;
+    plan.lab8 = pencil && !mask && session_->allColorsTargeted();
+    if (dynamicGray) plan.target = session_->pencilMaskColors();
+    // Symétrie de peinture : le trait est aussi posé à travers ses copies
+    if (tools_->symmetryTool()) plan.symmetry = activeSymmetry();
+    // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer
+    plan.replace = history && brush.mode != img::BlendMode::Behind;
+    if (history) plan.source = [history](const img::Rect*) { return history; };
+    if (tools_->tool == Tool::PatternStamp && !eraserTip) {
+        // Tampon de motif : le motif répété depuis l'origine du document (« Aligné ») ou depuis celle que donne le début
+        // du trait, à l'échelle et à l'angle de la barre d'options ; sur un masque, en gris
+        const img::Pattern& pattern = tools_->stampPattern();
+        img::PatternPlacement place{.scale = tools_->patternScale / 100.0, .angle = static_cast<double>(tools_->patternAngle)};
+        if (!tools_->patternAligned) {
+            // Sur la grille des pixels : un point de départ fractionnaire flouterait le motif
+            place.x = img::patternStrokeOrigin(std::floor(docPos.x()), pattern.width);
+            place.y = img::patternStrokeOrigin(std::floor(docPos.y()), pattern.height);
+        }
+        plan.source = patternInk(pattern, place, destination.pixels.color(), mask, quiet, &plan.sourceKey, tools_->patternImpressionist ? &plan.dabs : nullptr);
+    }
+    plan.brush = std::move(brush);
+    return plan;
+}
+
 void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     diagnostics::record("paint.begin", session_, tools_);
@@ -4160,28 +4534,8 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     strokeEnd_ = StrokePoint{docPos, pressure};
     strokeStepsBack_ = session_->history().stepsBack();
     if (tools_->retouching() && !eraserTip) {
-        // Outils de retouche. Alt échange Densité − et +, Goutte d'eau et Netteté ; avec le Doigt, il donne la
-        // peinture au doigt, comme dans Photoshop
-        Tool tool = tools_->tool;
-        const bool alt = mods & Qt::AltModifier;
-        if (alt) {
-            if (tool == Tool::Dodge) tool = Tool::Burn;
-            else if (tool == Tool::Burn) tool = Tool::Dodge;
-            else if (tool == Tool::Blur) tool = Tool::Sharpen;
-            else if (tool == Tool::Sharpen) tool = Tool::Blur;
-        }
-        const RetouchToolSettings& own = tools_->retouchSettings(tools_->tool);
-        img::RetouchSettings rs = own.retouch;
-        rs.kind = defaultRetouch(tool).retouch.kind;
-        rs.strength = static_cast<float>(tools_->retouchStrength);
-        if (tool == Tool::Sharpen) rs.protectDetail = tools_->retouchSettings(tool).retouch.protectDetail;
-        if (tools_->tool == Tool::Smudge && alt) rs.fingerPainting = !rs.fingerPainting;
-        rs.finger = session_->docColor(toToolColor(tools_->foreground));
-        rs.swatch = session_->docColor(toRgba8(tools_->background));
-        if (session_->grayTarget()) {
-            rs.finger = session_->targetColor(rs.finger);
-            rs.singleChannel = true;
-        }
+        const PaintPlan plan = retouchPlan(*layer, mods);
+        const Tool tool = retouchTool(mods);
         if (tool == Tool::BackgroundEraser) {
             // Règles de PhotoCraft : refusée sur un masque ; efface même avec les pixels transparents verrouillés ;
             // l'arrière-plan devient un calque
@@ -4191,15 +4545,13 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             }
             session_->prepareTransparency();
         }
-        const bool keepAlpha = tool != Tool::BackgroundEraser && !session_->grayTarget() && layer->transparencyLocked();
         strokeLabel_ = toolShortName(tool);
-        retouch_.emplace(*destination, own.brush, rs, session_->doc().bounds(), session_->doc().selection(), keepAlpha);
-        if (own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge))
-            retouch_->setVisible(session_->visibleImage());
+        retouch_.emplace(*destination, plan.brush, plan.retouch, session_->doc().bounds(), session_->doc().selection(), plan.keepAlpha);
+        if (plan.seesAll) retouch_->setVisible(session_->visibleImage());
         drag_ = Drag::Paint;
         session_->beginLiveFilterMask();
         session_->notifyPixels(toQRect(retouch_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
-        if ((rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Burn) && own.brush.buildUp) airTimer_.start();
+        if ((plan.retouch.kind == img::RetouchKind::Dodge || plan.retouch.kind == img::RetouchKind::Burn) && plan.brush.buildUp) airTimer_.start();
         return;
     }
     if ((tools_->tool == Tool::SpotHealing || tools_->tool == Tool::Remove) && !eraserTip) {
@@ -4238,54 +4590,26 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && !eraserTip) {
         const bool healing = tools_->tool == Tool::Healing;
-        CloneSettings& c = tools_->clone;
-        const bool patternSource = healing && tools_->heal.usePattern; // source « Motif » : pas de point source
-        CloneSlot& slot = c.slot();
-        auto* sourceSession = qobject_cast<Session*>(slot.owner.data());
-        if (!patternSource && (!slot.source || !sourceSession)) {
-            emit message(healing ? tr("Impossible d'utiliser l'outil Pinceau correcteur : la zone à dupliquer n'est pas définie (cliquez en appuyant sur "
-                                      "Alt pour définir un point source).")
-                                 : tr("Impossible d'utiliser l'outil Tampon de clonage : la zone à dupliquer n'est pas définie (cliquez en "
-                                      "appuyant sur Alt pour définir un point source)."));
-            return;
-        }
-        // Décalage : depuis le point source au premier trait ; « Aligné » le garde pour les traits suivants
-        const bool aligned = healing ? tools_->heal.aligned : c.aligned;
-        std::optional<QPointF>& kept = healing ? tools_->heal.offset : slot.offset;
-        const CloneSample sample = healing ? tools_->heal.sample : c.sample;
-        const QPointF off = patternSource ? QPointF() : aligned && kept ? *kept : docPos - *slot.source;
-        // La source est figée au début du trait : ce qui vient d'être peint n'est pas redupliqué
-        PixelReader source;
-        if (patternSource) {
-            // Motif répété depuis l'origine du document (« Aligné ») ou depuis le début du trait
-            const int ox = aligned ? 0 : static_cast<int>(std::floor(docPos.x())), oy = aligned ? 0 : static_cast<int>(std::floor(docPos.y()));
-            source = img::patternSource(tools_->pattern, {.x = static_cast<double>(ox), .y = static_cast<double>(oy)}, destination->pixels.color(), session_->grayTarget());
-        } else {
-            PixelReader read = cloneReader(sourceSession, sample, healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments);
-            if (!read) {
-                emit message(cloneSourceHint());
-                return;
-            }
-            source = cloneMapping(std::move(read), slot, *slot.source + off);
-            if (aligned) kept = off;
+        QPointF off;
+        const std::optional<PaintPlan> plan = clonePlan(*layer, *destination, docPos, false, &off);
+        if (!plan) return;
+        if (!healing || !tools_->heal.usePattern) {
+            CloneSlot& slot = tools_->clone.slot();
+            if (healing ? tools_->heal.aligned : tools_->clone.aligned) (healing ? tools_->heal.offset : slot.offset) = off;
             cloneOffset_ = off;
             if (!healing) slot.offset = off; // le panneau montre le décalage du dernier trait
             emit cloneSourceChanged();
         }
-        const bool mask = session_->grayTarget();
-        img::BrushSettings brush = healing ? tools_->heal.brush : c.brush;
-        brush.mode = usableMode(brush.mode, session_->targetHasTransparency(), !mask);
+        const img::BrushSettings& brush = plan->brush;
         strokeErases_ = false;
         strokeLabel_ = healing ? tr("Correcteur") : tr("Tampon de duplication");
         if (healing) {
             // Le pinceau ne peint que la couverture. L’aperçu et le raccord final lisent la même source figée.
-            brush.mode = img::BlendMode::Normal;
-            heal_.emplace(Heal{*destination, img::Plane{}, std::move(source), std::nullopt});
-            stroke_.emplace(heal_->mask, brush, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
+            heal_.emplace(Heal{*destination, img::Plane{}, plan->source(nullptr), std::nullopt});
+            stroke_.emplace(heal_->mask, brush, plan->color, false, session_->doc().bounds(), session_->doc().selection());
         } else {
-            stroke_.emplace(*destination, brush, img::Rgba8{0, 0, 0, 255}, false, session_->doc().bounds(), session_->doc().selection());
-            stroke_->setSource(std::move(source));
-            stroke_->setPreserveTransparency(!mask && layer->transparencyLocked());
+            stroke_.emplace(*destination, brush, plan->color, false, session_->doc().bounds(), session_->doc().selection());
+            plan->dress(*stroke_);
         }
         drag_ = Drag::Paint;
         session_->beginLiveFilterMask();
@@ -4347,67 +4671,17 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
                                    : tr("Pinceau");
     // Forme d'historique, et gomme avec « Effacer de l'historique » (Alt l'inverse) : le pixel revient vers le même
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
-    PixelReader historySource;
+    std::optional<HistoryInk> ink;
     indexedSource_.reset();
     historyClick_ = {};
-    // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
-    // demande, reçoit l'alerte (PhotoCraft #17692)
-    const bool historyErase = tools_->eraseToHistory != bool(mods & Qt::AltModifier) && !(tools_->eraseToHistory && !(mods & Qt::AltModifier) && !session_->historyHasActiveLayer());
-    if ((tools_->tool == Tool::HistoryBrush && !eraserTip) || art || (strokeErases_ && historyErase)) {
-        const img::History& h = session_->history();
-        const QString who = strokeErases_ ? tr("la gomme") : art ? tr("la forme d'historique artistique") : tr("la forme d'historique");
-        // La source choisie dans le panneau Historique a été supprimée : rien à peindre (PhotoCraft #12850)
-        if (!h.hasSource()) {
-            emit refused(tr("Impossible d'utiliser %1, car aucun état d'historique n'a été désigné comme source de peinture.").arg(who));
-            return;
-        }
+    if (art || takesHistory(mods, eraserTip)) {
         const img::Document& doc = session_->doc();
-        const img::PixelFormat now = doc.color.format, then = h.sourceFormat();
-        const bool otherMode = now.mode != then.mode, pixels = !session_->grayTarget();
-        // L’arrière-plan RVB seul prime aussi sur une différence de dimensions de la source (#18504).
-        const bool background16 = art && !otherMode && now.mode == img::ColorMode::Rgb && now.sample == img::SampleType::U16 &&
-                                  doc.layerCount() == 1 && doc.layer(0).background;
-        if (!background16 && (h.sourceWidth() != doc.width() || h.sourceHeight() != doc.height())) {
-            emit message(tr("Impossible d'utiliser %1, car la taille de la zone de travail ne correspond pas à celle de l'état "
-                            "d'historique.").arg(who));
-            return;
-        }
-        // Mode et profondeur de l'état source (refus de PhotoCraft, relevés dans Photoshop)
-        QString why;
-        if (art) {
-            if (otherMode) why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
-            else if (pixels && now.mode == img::ColorMode::Indexed) why = tr("il est impossible de peindre dans le mode de couleur actuel");
-            else if (now.sample == img::SampleType::F32) why = tr("elle ne fonctionne pas avec les images 32 bits par couche (convertissez l'image en 8 ou 16 bits par couche)");
-            else if (now.sample == img::SampleType::U16) {
-                const bool single = now.mode != img::ColorMode::Rgb && doc.layerCount() == 1 && then.sample == now.sample;
-                why = background16 || single ? art16Reason() : tr("les pixels de ce calque ne sont pas directement modifiables");
-            }
-        } else if (strokeErases_) {
-            if (otherMode) {
-                emit refused(tr("Choisissez une source d'historique dans le mode de couleur actuel pour utiliser Effacer de l'historique."));
-                return;
-            }
-        } else if (otherMode && ((then.mode == img::ColorMode::Rgb && now.mode == img::ColorMode::Grayscale && now.sample == then.sample) ||
-                                 now.mode == img::ColorMode::Indexed || now.mode == img::ColorMode::Bitmap)) {
-            why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
-        } else if (!otherMode && now.sample != then.sample) {
-            why = tr("la profondeur actuelle ne correspond pas à celle de l'état d'historique");
-        }
-        if (!why.isEmpty()) {
-            emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
-            return;
-        }
-        if (!session_->readHistorySource(strokeErases_)) return;
-        const img::Plane* src = session_->historyPaintSource(strokeErases_);
-        bool remapped = false;
-        if (!art) indexedSource_ = session_->historyIndexedSource(strokeErases_, &remapped);
-        if (!src && !remapped) {
-            const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer->uid));
-            emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
-                                         : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
-            return;
-        }
-        const img::Plane snap = src ? *src : img::Plane{};
+        const img::PixelFormat now = doc.color.format;
+        const bool pixels = !session_->grayTarget();
+        ink = historyInk(*layer, art, strokeErases_, false);
+        if (!ink) return;
+        indexedSource_ = ink->indexed;
+        const img::Plane& snap = ink->snap;
         if (art) {
             // PhotoCraft mesure la pression sur les pixels RVB 8 bits et les modes de couleur en Lab et CMJN.
             img::ArtHistorySettings a;
@@ -4423,7 +4697,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.style = tools_->artStyle;
             a.gray = !pixels;
             a.white = pixels && session_->allColorsTargeted();
-            a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0))));
+            a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(session_->history().index(), 0))));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;
             session_->beginLiveFilterMask();
@@ -4434,165 +4708,29 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             artTimer_.start();
             return;
         }
-        if (remapped) historySource = [from = indexedSource_](int x, int y) { return from->at(x, y); };
-        else historySource = PixelReader::of(snap);
     }
-    // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
-    const bool mask = session_->grayTarget();
-    // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
-    // couleurs choisies, puis chaque résultat prend ce gris (PhotoCraft #28555, #28556)
-    const bool pencil = tools_->tool == Tool::Pencil && !strokeErases_, pencilMask = pencil && session_->pencilMaskTarget();
-    const bool dynamicGray = pencilMask && tools_->strokeBrush().colorDynamics.enabled;
-    const auto targetOf = [this, pencil](const QColor& c) { return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c)); };
-    img::ToolColor color = targetOf(strokeErases_ && mask ? tools_->background : tools_->foreground);
-    bool toBackground = false;
-    // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
-    // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
-    const std::optional<AutoEraseChain> chain = std::exchange(autoEraseChain_, std::nullopt);
-    if (tools_->tool == Tool::Pencil && tools_->autoErase && !strokeErases_) {
-        const img::Plane& target = *destination;
-        const int x = static_cast<int>(std::floor(docPos.x())) - target.x, y = static_cast<int>(std::floor(docPos.y())) - target.y;
-        const img::Rgba8 p = target.pixels.pixel(x, y);
-        const auto unpremultiply = [&p](uint8_t c) { return p.a ? static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)) : uint8_t(0); };
-        AutoEraseChain now{layer->uid, mask, false, tools_->foreground, tools_->background, session_->samplers().size()};
-        if (const auto exact = target.pixels.color(); exact && !mask && exact->format.mode == img::ColorMode::Lab && exact->format.sample == img::SampleType::U8) {
-            // En Lab 8 bits, un seul niveau est celui de la couleur, le plus proche ; le Crayon peut en écrire un autre (#28550)
-            std::array<float, 4> px;
-            img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
-            const auto level = img::lab8Nearest(img::PaintColor::fromTool(*exact, color));
-            now.background = p.a > 0;
-            for (size_t i = 0; i < 3; ++i) now.background = now.background && std::lround(px[i] * 255) == level[i];
-        } else {
-            now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
-        }
-        if (connecting_ && chain && chain->layer == now.layer && chain->gray == now.gray && chain->fore == now.fore && chain->back == now.back &&
-            chain->samplers == now.samplers)
-            now.background = chain->background;
-        if (now.background) color = targetOf(tools_->background);
-        toBackground = now.background;
-        const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
-        if (kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !activeSymmetry()) autoEraseChain_ = now;
-    }
-    // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
-    const bool keepAlpha = !mask && layer->transparencyLocked();
-    const img::ToolColor paint = keepAlpha && strokeErases_ ? session_->docColor(toToolColor(tools_->background))
-                                 : dynamicGray             ? toToolColor(toBackground ? tools_->background : tools_->foreground)
-                                                           : color;
-    // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
-    img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
-    brush.mode = strokeErases_ ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
-    if (strokeErases_ && tools_->eraserMode == EraserMode::Pencil) {
-        brush.aliased = true;
-        if (historySource) brush.hardness = 1; // la gomme d’historique garde le contour dur
-    }
-    if (strokeErases_ && tools_->eraserMode == EraserMode::Block) {
-        // Pavé : 16 pixels d'écran, quel que soit le zoom ; taille, opacité, flux et pression ne comptent pas
-        brush.square = true;
-        brush.size = img::blockEdge(zoom_, devicePixelRatioF());
-        brush.pressureSize = brush.pressureFlow = false;
-        brush.spacing = std::max(0.01f, 1 / brush.size); // pixel par pixel : bords droits, carré entier au bout (#17666)
-    }
-    // Couleurs indexées, table sans entrée transparente : la gomme qui peint l'arrière-plan est un interrupteur à 50 %
-    // d'opacité, à bord net et sans lissage (sinon les bords prendraient d'autres entrées de la table) ; flux sous 100 %
-    // non mesuré (PhotoCraft #17683)
-    const img::DocumentColor& dc = session_->doc().color;
-    if (strokeErases_ && keepAlpha && !historySource && tools_->eraserMode != EraserMode::Block && dc.format.mode == img::ColorMode::Indexed && dc.table &&
-        dc.table->transparent < 0 && brush.flow >= 1) {
-        brush.opacity = brush.opacity < 0.5f ? 0.0f : 1.0f;
-        brush.hardness = 1;
-        brush.aliased = true;
-    }
-    // Crayon en Couleurs indexées et en Bitmap : l'opacité est un interrupteur à 50 % ; Fondu, et Obscurcir et Éclaircir en
-    // Bitmap, non mesurés, gardent le mélange (PhotoCraft #25530)
-    if (tools_->tool == Tool::Pencil && !strokeErases_ && !mask) {
-        const bool bitmap = dc.format.mode == img::ColorMode::Bitmap;
-        const bool unmeasured = brush.mode == img::BlendMode::Dissolve || (bitmap && (brush.mode == img::BlendMode::Darken || brush.mode == img::BlendMode::Lighten));
-        brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
-    }
-    // Pinceau dans les mêmes modes : Produit (et Obscurcir et Derrière en Couleurs indexées) peint comme Normal, et le trait
-    // agit au seuil de 50 % (PhotoCraft #17602, #17604, #19259)
-    if (tools_->tool == Tool::Brush && !strokeErases_ && !mask && session_->allColorsTargeted() &&
-        (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
-        using enum img::BlendMode;
-        const bool indexed = dc.format.mode == img::ColorMode::Indexed;
-        if (brush.mode == Multiply || (indexed && (brush.mode == Darken || brush.mode == Behind))) brush.mode = Normal;
-        img::thresholdBrush(brush);
-    }
-    // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
-    // pixels entiers de la source au-dessus. Un clic simple ignore un flux sous 100 % ; un trait garde alors le mélange, faute
-    // de mesure (PhotoCraft #17837)
-    std::optional<img::BrushSettings> whole;
-    if (historySource && !strokeErases_ && !mask && brush.mode != img::BlendMode::Dissolve &&
-        (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
-        whole = brush;
-        whole->aliased = true;
-        whole->hardness = 1;
-        whole->opacitySwitch = true;
-        if (brush.flow >= 1) brush = *std::exchange(whole, std::nullopt);
-        else whole->flow = 1;
-    }
-    // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
-    brush.seed = newStrokeSeed();
-    brush.background = dynamicGray ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
-    stroke_.emplace(*destination, brush, paint, strokeErases_ && !mask && !keepAlpha && !historySource,
-                    session_->doc().bounds(), session_->doc().selection());
-    stroke_->setPreserveTransparency(keepAlpha);
-    stroke_->setLab8Levels(pencil && !mask && session_->allColorsTargeted());
-    if (dynamicGray) stroke_->setTargetColor([this](const img::ToolColor& c) { return session_->pencilColor(c); });
-    // Symétrie de peinture : le trait est aussi posé à travers ses copies
-    mirrorStroke();
-    // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer
-    if (whole) {
+    PaintPlan plan = strokePlan(*layer, *destination, docPos, eraserTip, ink ? ink->source : PixelReader{}, newStrokeSeed(), false);
+    stroke_.emplace(*destination, plan.brush, plan.color, plan.erase, session_->doc().bounds(), session_->doc().selection());
+    plan.dress(*stroke_);
+    mirrorAxis_.reset();
+    if (plan.symmetry && plan.symmetry->mode == img::SymmetryMode::Path) mirrorAxis_ = plan.symmetry;
+    const bool buildUp = plan.brush.buildUp;
+    if (plan.click) {
         // On ne sait qu'au relâchement que le trait n'a eu qu'un point : le clic repart alors des pixels d'avant
-        whole->seed = brush.seed;
-        whole->background = brush.background;
-        historyClick_ = [this, whole = *whole, paint, before = destination->pixels, source = historySource, keepAlpha, docPos, pressure, pose = pose_] {
+        historyClick_ = [this, plan = std::move(plan), before = destination->pixels, docPos, pressure, pose = pose_] {
             img::Plane* target = session_->paintTarget();
             if (!target) return;
             const img::Rect old = stroke_->touched();
             target->pixels = before;
-            stroke_.emplace(*target, whole, paint, false, session_->doc().bounds(), session_->doc().selection());
-            stroke_->setPreserveTransparency(keepAlpha);
-            mirrorStroke();
-            stroke_->setSource(source, whole.mode != img::BlendMode::Behind);
+            stroke_.emplace(*target, *plan.click, plan.color, false, session_->doc().bounds(), session_->doc().selection());
+            plan.dress(*stroke_);
             session_->notifyPixels(toQRect(old.united(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose))));
         };
-    }
-    if (historySource) stroke_->setSource(std::move(historySource), brush.mode != img::BlendMode::Behind);
-    if (tools_->tool == Tool::PatternStamp && !eraserTip) {
-        // Tampon de motif : le motif répété depuis l'origine du document (« Aligné ») ou depuis celle que donne le début
-        // du trait, à l'échelle et à l'angle de la barre d'options ; sur un masque, en gris
-        const img::Pattern& pattern = tools_->stampPattern();
-        img::PatternPlacement place{.scale = tools_->patternScale / 100.0, .angle = static_cast<double>(tools_->patternAngle)};
-        if (!tools_->patternAligned) {
-            // Sur la grille des pixels : un point de départ fractionnaire flouterait le motif
-            place.x = img::patternStrokeOrigin(std::floor(docPos.x()), pattern.width);
-            place.y = img::patternStrokeOrigin(std::floor(docPos.y()), pattern.height);
-        }
-        const std::shared_ptr<const img::DocumentColor> exact = destination->pixels.color();
-        if (tools_->patternImpressionist) {
-            // Un masque prend le gris du motif, opaque
-            const auto sampler = std::make_shared<const img::PatternSampler>(pattern, place, exact.get());
-            const auto paintOf = [mask](img::Rgba8 c) {
-                if (!mask || c.a == 0) return c;
-                const auto un = [&c](uint8_t v) { return static_cast<uint8_t>(std::min(255, (v * 255 + c.a / 2) / c.a)); };
-                return img::maskGray({un(c.r), un(c.g), un(c.b), 255});
-            };
-            img::BrushStroke::ExactDabColor deep;
-            if (exact)
-                deep = [sampler, mask, alpha = exact->format.colors()](float x, float y, float* px) {
-                    sampler->dabRead(x, y, px);
-                    if (mask && px[alpha] > 0) px[alpha] = 1;
-                };
-            stroke_->setDabColor([sampler, paintOf](float x, float y) { return paintOf(sampler->dabColor(x, y)); }, deep);
-        } else {
-            stroke_->setSource(img::patternSource(pattern, place, exact, mask));
-        }
     }
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
-    if (brush.buildUp) airTimer_.start();
+    if (buildUp) airTimer_.start();
 }
 
 namespace {
@@ -5056,7 +5194,8 @@ void CanvasWidget::artHold(img::ArtPoint at)
 
 quint64 CanvasWidget::newStrokeSeed()
 {
-    return strokeSeed_ = playedSeed_.value_or(QRandomGenerator::global()->generate64());
+    if (playedSeed_) return strokeSeed_ = *playedSeed_;
+    return strokeSeed_ = previewSeed(true); // celle de l'aperçu qu'on voyait
 }
 
 void CanvasWidget::holdAirbrush(double ms)
@@ -5486,8 +5625,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         updateBrushOutline(pos);
         break;
     }
+    const bool moved = pos != lastPos_;
     lastPos_ = pos;
     pressure_ = pressure;
+    syncBrushPreview(moved);
     syncQuickCursor();
     // Outil Déplacement : la flèche vient et part avec la zone vide d'un plan de travail ; le curseur d'un repère reste
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming() && !spaceDown_ && cursor().shape() != Qt::SplitHCursor &&
@@ -6961,17 +7102,6 @@ double safeScale(double v)
 
 } // namespace
 
-void CanvasWidget::mirrorStroke()
-{
-    const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt;
-    mirrorAxis_.reset();
-    if (!symmetry) return;
-    stroke_->setMirrors(symmetry->mirrors());
-    if (symmetry->mode != img::SymmetryMode::Path) return;
-    mirrorAxis_ = symmetry;
-    stroke_->setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
-}
-
 std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools_->ignoreSymmetry ? std::nullopt : session_->symmetry(); }
 
 bool CanvasWidget::pathTransformTarget() const
@@ -8282,6 +8412,7 @@ bool CanvasWidget::event(QEvent* e)
     const auto follow = qScopeGuard([self = QPointer(this), e] {
         if (self) self->followReadout(e);
     });
+    followBrushPreview(e);
     // Qt fournit soit les incréments natifs du pavé tactile, soit un geste de pincement.
     // Ne jamais modifier les coordonnées de la vue au milieu d’un trait.
     const auto& prefs = extras_.prefs;
@@ -9513,6 +9644,7 @@ void CanvasWidget::enterEvent(QEnterEvent* e)
 void CanvasWidget::leaveEvent(QEvent*)
 {
     hover_ = false;
+    syncBrushPreview(false);
     syncObjectFinder();
     updateHoverOutline();
     hoverTimer_.stop();

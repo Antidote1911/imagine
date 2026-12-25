@@ -15,32 +15,39 @@ suit PhotoCraft.
 ## Déjà là
 
 - [x] Séparation de fréquences en un clic (0.41.0).
-- [x] Filtres en calques avec masque, opacité et mode de fusion : 22 filtres, Calque › Nouveau calque de filtre.
+- [x] Filtres en calques avec masque, opacité et mode de fusion : 23 filtres, Calque › Nouveau calque de filtre.
 
 ## 1. Aperçu réel du pinceau
 
 Le résultat du prochain clic se voit sous le pointeur, avant de cliquer.
 
-- [ ] Pinceau, Crayon et Gomme : pointe, couleur, opacité, mode de fusion, sélection et verrous compris.
-- [ ] Tampon de duplication, Correcteur, Densité, Goutte d'eau, Netteté et autres outils de retouche.
-- [ ] Sur un masque, une couche alpha et en mode Masque.
-- [ ] Réglage pour le couper ; rien dans l'historique ni dans le document ; pointeur aussi fluide sur 24 Mpx avec une grande pointe.
+- [x] Pinceau, Crayon et Gomme : pointe, couleur, opacité, mode de fusion, sélection et verrous compris.
+- [x] Tampons de duplication et de motif, Correcteur, Densité, Éponge, Goutte d'eau, Netteté, Remplacement de couleur, Forme d'historique.
+- [x] Sur un masque, une couche alpha et en mode Masque.
+- [x] Réglage pour le couper (Préférences › Curseurs) ; rien dans l'historique ni dans le document ; pointeur aussi fluide sur 24 Mpx, une
+  grande pointe attendant une pause.
+- [ ] Pas encore d'aperçu : Correcteur localisé, Suppression, Pinceau mélangeur, Forme d'historique artistique, Gomme d'arrière-plan, Pinceau
+  de réglage, masque de filtre d'un objet dynamique, ligne avec Maj.
 
 ## 2. Dispersion depuis un calque
 
 La carte vient aujourd'hui d'un autre document, puis reste incorporée au filtre dynamique.
 
-- [ ] Choisir comme carte un calque ou un groupe du document, ou ce qui se trouve sous le calque.
-- [ ] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
-- [ ] Dispersion en calque de filtre, avec le dessous comme carte.
+- [x] Choisir comme carte un calque ou un groupe du document, ou ce qui se trouve sous le calque.
+- [x] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
+- [x] Dispersion en calque de filtre, avec le dessous ou un calque comme carte.
+- [ ] Suivre la source pendant le geste, pas seulement au relâchement.
 
 ## 3. Masques composés
 
-Un calque a aujourd'hui un masque de pixels et un masque vectoriel au plus.
+Jusqu'à 64 masques de fusion par calque, et un masque vectoriel.
 
-- [ ] Plusieurs masques par calque : ajouter, soustraire, croiser, exclure ; chacun s'active, s'inverse et se réordonne.
-- [ ] Affichage et gestes dans le panneau Calques et le panneau Propriétés ; peinture sur le masque choisi.
-- [ ] Groupes, calques de réglage, de filtre et de remplissage ; enregistrement `.imagine` ; résultat fusionné en PSD.
+- [x] Plusieurs masques par calque : ajouter, soustraire, croiser, exclure ; chacun s'active, s'inverse et se réordonne.
+- [x] Affichage et gestes dans le panneau Calques et le panneau Propriétés ; peinture et aperçu du pinceau sur le masque choisi.
+- [x] Groupes, calques de réglage, de filtre et de remplissage ; enregistrement `.imagine` ; résultat fusionné en PSD.
+- [ ] Actions : le choix du masque, l'opération, l'inversion, l'ordre et le nom ne sont pas enregistrés.
+- [ ] Importation Affinity : prendre tous les masques de pixels d'un calque, pas seulement le premier.
+- [ ] Panneau Couches : une ligne par masque ; `imagine-cli info` : le détail des masques.
 
 ## 4. Masques dynamiques
 
@@ -69,7 +76,7 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 
 ## 7. Plus de filtres en calques
 
-- [ ] Passer en revue les filtres absents des 22 et ajouter ceux qui se recalculent assez vite, dont Netteté et flous restants.
+- [ ] Passer en revue les filtres absents des 23 et ajouter ceux qui se recalculent assez vite, dont Netteté et flous restants.
 
 ## 8. Historique dans le fichier
 

@@ -411,6 +411,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Drag the mask thumbnail to the trash to choose Delete or Apply. Apply is available for pixel layers only.
   Hold Alt while dropping to delete the mask directly without changing pixels. Clicking the trash button
   with the layer itself targeted asks for confirmation.
+- Compound masks: a layer, a group or an adjustment, filter or fill layer can have up to 64 layer masks. Layer › Layer Mask › Add
+  Another Mask starts from the selection when there is one. Each mask is added to the previous ones, subtracted from them, intersected
+  or excluded; it can be enabled, inverted without changing its pixels, linked, renamed and reordered, and has its own density and
+  feather. The Layers panel gives it a row under the layer and the Properties panel lists it; tools paint the chosen mask. The
+  `.imagine` file keeps them (and then needs a version of Imagine that knows them); a PSD receives a single mask with the same result,
+  with a warning.
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask; in the Layers panel, Ctrl-click its thumbnail to load it as a selection, Shift-click to disable it, click the link to unlink it; a fill layer created with an active path is masked by it
@@ -452,16 +458,18 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Filter layers
 
-- Choose one of 22 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
+- Choose one of 23 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
   it in the document or in its group. The source pixels stay intact.
 - A selection becomes the filter mask. Paint on the mask to limit the effect or change the layer’s opacity,
   blend mode and blending options. A filter layer in a Pass Through group isolates that group.
-- The 14 adjustable filters have live previews. Double-click the thumbnail or choose
+- The 15 adjustable filters have live previews. Double-click the thumbnail or choose
   **Layer › Layer Content Options** to change the settings. The other eight apply immediately.
 - Filter layers work at 8, 16 and 32 bits per channel. Save in `.imagine` to keep them editable.
   Only files that contain filter layers require a version of Imagine that supports them.
   PSD, PSB, OpenRaster and Copy SVG report omitted layers. OpenRaster’s merged image retains the effect,
   as does the merged image of PSD and PSB files saved with Maximize Compatibility.
+- **Distort › Displace Layer…** moves the pixels below according to their own colors, or to a layer or group chosen
+  under Map Source. The effect follows that layer when it changes, even while it is hidden.
 
 ## Adjustment and fill layers
 
@@ -772,6 +780,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   outline weight, the crosshair in the brush tip and what stays visible during a stroke. Set the cursor of other tools
   and the brush preview color separately. **Caps Lock** swaps the precise cursor and the brush tip.
   Other tools show their own pointer, or an open crosshair when set to Precise.
+- Brush preview: the result of the next click shows under the tip before you click (Brush, Pencil, Eraser, stamps,
+  Healing Brush, Dodge, Blur, Sharpen, History Brush…), on a layer, a mask or an alpha channel. A large tip waits for the
+  pointer to pause. Preferences › Cursors turns it off.
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.
@@ -1230,6 +1241,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Hold **Alt** and click **Displace…** at the top of the Filter menu to edit the settings
   using **Previous Map**, even after closing the source. You can also choose another map.
   Canceling keeps the last map you applied.
+- The Displace map can also come from the document: a layer, a group or Everything Below the Layer, at the end of the Map
+  Source list. It covers the canvas at the document’s bit depth: red shifts horizontally, green vertically, and
+  transparent areas shift nothing. The chosen layer can stay hidden. A Smart Object keeps the link and is recomputed
+  when that layer changes. If the layer is deleted, the last map stays. A choice that would make the object depend on
+  itself is disabled. Only the `.imagine` format keeps the link: a PSD gets the frozen map, with a warning. On the
+  command line, use `mapLayer` (ID or name) or `mapBelow`.
   On a Smart Object, the Imagine file includes the map. Double-click Displace and keep Embedded Map
   selected to adjust the effect, or choose another map. Embedding uses two 8-bit channels and accepts
   up to 16,777,216 pixels.

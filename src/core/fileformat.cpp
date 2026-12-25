@@ -1,6 +1,7 @@
 #include "fileformat.h"
 #include "psd/psddata.h"
 
+#include "displacelink.h"
 #include "parallel.h"
 #include "smartobject.h"
 #include "rawfile.h"
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <map>
+#include <type_traits>
 #include <unordered_map>
 #include <bit>
 #include <cstdlib>
@@ -23,22 +25,12 @@ namespace img {
 namespace {
 
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
-// La version 1 ne connaît pas les calques de filtre, la 2 les masques composés ; la 3 est prise par une autre branche. Un
-// fichier porte la plus petite version qui suffit à le lire.
+// La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
+// composés. Un fichier porte la plus petite version qui suffit à le lire.
 constexpr uint32_t kVersion = 4;
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
-
-uint32_t versionOf(const Document& doc)
-{
-    uint32_t v = 1;
-    for (const Layer& l : doc.layers()) {
-        if (l.filterLayer) v = std::max(v, 2u);
-        if (l.mask && extendedMask(*l.mask)) v = std::max(v, 4u);
-    }
-    return v;
-}
 constexpr int64_t kMaxCoord = 1 << 28; // position d'un calque ou d'une tuile, en pixels
 
 // Clés des modes de fusion du PSD, complétées par celles des six modes propres à Paint.NET.
@@ -957,6 +949,105 @@ std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color
     return c.ok() ? std::make_shared<const VideoData>(std::move(v)) : nullptr;
 }
 
+// La version d'un document est la plus ancienne qui le montre juste
+uint32_t versionOf(const Document& doc)
+{
+    uint32_t version = 1;
+    for (const Layer& l : doc.layers()) {
+        if (l.mask && extendedMask(*l.mask)) return kVersion;
+        if (hasDisplaceLink(l) || (l.filterLayer && l.filterLayer->kind == FilterLayer::Kind::Displace)) version = 3;
+        else if (l.filterLayer) version = std::max(version, 2u);
+    }
+    return version;
+}
+
+// Une couche de la carte, octet de poids fort d'abord, les octets de même rang ensemble
+template <class T> std::vector<uint8_t> splitBytes(const std::vector<T>& v)
+{
+    using Bits = std::conditional_t<sizeof(T) == 4, uint32_t, std::conditional_t<sizeof(T) == 2, uint16_t, uint8_t>>;
+    std::vector<uint8_t> out(v.size() * sizeof(T));
+    for (size_t i = 0; i < v.size(); ++i) {
+        const auto bits = static_cast<uint32_t>(std::bit_cast<Bits>(v[i]));
+        for (size_t b = 0; b < sizeof(T); ++b) out[b * v.size() + i] = static_cast<uint8_t>(bits >> (8 * (sizeof(T) - 1 - b)));
+    }
+    return out;
+}
+
+template <class T> bool readSplit(Reader& c, std::vector<T>& v, size_t n)
+{
+    using Bits = std::conditional_t<sizeof(T) == 4, uint32_t, std::conditional_t<sizeof(T) == 2, uint16_t, uint8_t>>;
+    std::vector<uint8_t> bytes(n * sizeof(T));
+    if (!c.inflateInto(bytes.data(), bytes.size())) return false;
+    v.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t bits = 0;
+        for (size_t b = 0; b < sizeof(T); ++b) bits = bits << 8 | bytes[b * n + i];
+        v[i] = std::bit_cast<T>(static_cast<Bits>(bits));
+    }
+    return true;
+}
+
+// Le lien d'une Dispersion et sa carte telle qu'elle est ; le calque suivi par son rang dans le fichier plus un
+void writeDisplaceLink(Writer& w, const Document& doc, const Displacement& d, bool pending)
+{
+    const DisplaceLink& link = *d.link;
+    const int rank = link.source == DisplaceLink::Source::Layer ? layerIndex(doc, link.layer) + 1 : 0;
+    const bool live = link.source == DisplaceLink::Source::Below || rank > 0;
+    w.u8(static_cast<uint8_t>(live ? link.source : DisplaceLink::Source::Frozen));
+    w.u32(static_cast<uint32_t>(rank));
+    for (const int v : {link.frame.x, link.frame.y, link.frame.w, link.frame.h}) w.i32(v);
+    w.u8(live && (pending || link.pending) ? 1 : 0);
+    const auto map = displacementMap(d);
+    const bool valid = map && map->valid();
+    w.u8(static_cast<uint8_t>(valid ? map->bits() : 0));
+    w.i32(valid ? map->w : 0);
+    w.i32(valid ? map->h : 0);
+    if (!valid) return;
+    const auto planes = [&w](const auto& both) {
+        for (const auto& plane : both) {
+            const std::vector<uint8_t> bytes = splitBytes(plane);
+            w.compressed(bytes.data(), bytes.size());
+        }
+    };
+    if (map->bits() == 8) planes(map->planes);
+    else if (map->bits() == 16) planes(map->words);
+    else planes(map->floats);
+}
+
+// link->layer garde le rang jusqu'à la fin de la lecture
+bool readDisplaceLink(Reader& c, Displacement& d)
+{
+    DisplaceLink link;
+    const uint8_t source = c.u8();
+    const uint32_t rank = c.u32();
+    link.frame.x = c.i32();
+    link.frame.y = c.i32();
+    link.frame.w = c.i32();
+    link.frame.h = c.i32();
+    const uint8_t pending = c.u8(), bits = c.u8();
+    auto map = std::make_shared<DisplaceMap>();
+    map->w = c.i32();
+    map->h = c.i32();
+    const auto place = [](int v) { return v >= -kMaxCoord && v <= kMaxCoord; };
+    if (!c.ok() || source > static_cast<uint8_t>(DisplaceLink::Source::Below) || pending > 1 || link.frame.empty() || !place(link.frame.x) || !place(link.frame.y) ||
+        !place(link.frame.w) || !place(link.frame.h)) return false;
+    link.source = static_cast<DisplaceLink::Source>(source);
+    link.layer = rank;
+    link.pending = pending != 0;
+    if ((link.source == DisplaceLink::Source::Layer) != (rank != 0) || (link.source == DisplaceLink::Source::Frozen && pending)) return false;
+    d.link = std::move(link);
+    if (bits == 0) return map->w == 0 && map->h == 0 && c.left() == 0;
+    if ((bits != 8 && bits != 16 && bits != 32) || !DisplaceMap::fits(map->w, map->h, DisplaceMap::maxReadPixels)) return false;
+    const size_t n = static_cast<size_t>(map->w) * static_cast<size_t>(map->h);
+    if (n * (bits / 8) * 2 / 1100 > c.left()) return false; // plus que la compression ne peut réduire : ne rien réserver
+    const auto planes = [&](auto& both) { return readSplit(c, both[0], n) && readSplit(c, both[1], n); };
+    if (!(bits == 8 ? planes(map->planes) : bits == 16 ? planes(map->words) : planes(map->floats)) || c.left() != 0) return false;
+    for (const auto& plane : map->floats)
+        if (!std::ranges::all_of(plane, [](float v) { return v >= 0 && v <= 1; })) return false;
+    d.map = std::move(map);
+    return true;
+}
+
 void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> thumbnailPng)
 {
     // Les retouches de l'image affichée vont d'abord dans la pile de leur calque vidéo
@@ -966,6 +1057,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
     const Document& doc = video ? stored : source;
     w.bytes(kMagic, 8);
     w.u32(versionOf(doc));
+    const std::vector<int> stale = staleDisplaceLinks(doc); // une copie de secours prise avant leur calcul
 
     uint64_t c = w.beginChunk("HEAD");
     w.u32(static_cast<uint32_t>(doc.width()));
@@ -1000,6 +1092,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
     }
 
     for (const Layer& l : doc.layers()) {
+        const bool isStale = std::ranges::find(stale, static_cast<int>(&l - doc.layers().data())) != stale.end();
         c = w.beginChunk("LAYR");
         w.u32(static_cast<uint32_t>(l.name.size()));
         w.bytes(l.name.data(), l.name.size());
@@ -1262,6 +1355,17 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
                 // Une ancienne version ignore ce bloc et affiche les pixels déjà calculés de l’objet.
                 for (uint32_t k = 0; k < sm.filters.size(); ++k) {
                     const auto& d = sm.filters[k].displacement;
+                    if (d && d->link) {
+                        c = w.beginChunk("LSFL");
+                        w.u32(k);
+                        w.i32(d->horizontal);
+                        w.i32(d->vertical);
+                        w.u8(d->stretch ? 1 : 0);
+                        w.u8(d->wrap ? 1 : 0);
+                        writeDisplaceLink(w, doc, *d, isStale);
+                        w.endChunk(c);
+                        continue;
+                    }
                     if (!d || !d->map || !d->map->valid()) continue;
                     c = w.beginChunk("LSFD");
                     w.u32(k);
@@ -1322,6 +1426,11 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             for (float v : l.filterLayer->params) w.f64(v);
             w.u32(l.filterLayer->seed);
             w.endChunk(c);
+            if (l.filterLayer->displacement) {
+                c = w.beginChunk("LFDM");
+                writeDisplaceLink(w, doc, *l.filterLayer->displacement, isStale);
+                w.endChunk(c);
+            }
             if (l.filterLayer->remove != SharpenBlur::Gaussian) {
                 c = w.beginChunk("LSRM");
                 w.u8(static_cast<uint8_t>(l.filterLayer->remove));
@@ -2180,6 +2289,24 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             auto sm = std::make_shared<SmartObject>(*layers.back().smart);
             sm->filters[k].displacement = std::move(d);
             layers.back().smart = std::move(sm);
+        } else if (is("LSFL")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };
+            if (version < 3 || layers.empty() || !layers.back().smart) return bad();
+            const uint32_t k = c.u32();
+            const auto& filters = layers.back().smart->filters;
+            if (!c.ok() || k >= filters.size() || filters[k].command != "filter.distort.displace" || filters[k].displacement || filters[k].mockup)
+                return bad();
+            Displacement d;
+            d.horizontal = c.i32();
+            d.vertical = c.i32();
+            const uint8_t stretch = c.u8(), wrap = c.u8();
+            if (!c.ok() || d.horizontal < -999 || d.horizontal > 999 || d.vertical < -999 || d.vertical > 999 || stretch > 1 || wrap > 1) return bad();
+            d.stretch = stretch != 0;
+            d.wrap = wrap != 0;
+            if (!readDisplaceLink(c, d)) return bad();
+            auto sm = std::make_shared<SmartObject>(*layers.back().smart);
+            sm->filters[k].displacement = std::move(d);
+            layers.back().smart = std::move(sm);
         } else if (is("LSMK")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (maquette illisible).")); };
             if (layers.empty() || !layers.back().smart) return bad();
@@ -2267,9 +2394,21 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             filter.kind = static_cast<FilterLayer::Kind>(c.u8());
             for (float& v : filter.params) v = static_cast<float>(c.f64());
             filter.seed = c.u32();
-            if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !filter.valid())
+            if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !filter.valid() ||
+                (filter.kind == FilterLayer::Kind::Displace && version < 3))
                 return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
             layers.back().filterLayer = std::make_shared<const FilterLayer>(filter);
+        } else if (is("LFDM")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible).")); };
+            if (version < 3 || layers.empty() || !layers.back().filterLayer || layers.back().filterLayer->kind != FilterLayer::Kind::Displace ||
+                layers.back().filterLayer->displacement) return bad();
+            FilterLayer filter = *layers.back().filterLayer;
+            Displacement d;
+            d.horizontal = static_cast<int>(filter.params[0]);
+            d.vertical = static_cast<int>(filter.params[1]);
+            if (!readDisplaceLink(c, d) || d.link->source == DisplaceLink::Source::Below) return bad();
+            filter.displacement = std::make_shared<const Displacement>(std::move(d));
+            layers.back().filterLayer = std::make_shared<const FilterLayer>(std::move(filter));
         } else if (is("LSTN") || is("LSRM")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible).")); };
             if (layers.empty() || !layers.back().filterLayer || layers.back().filterLayer->kind != FilterLayer::Kind::SmartSharpen) return bad();
@@ -2623,6 +2762,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         if (!layers[layer - 1].mask || layers[layer - 1].mask->more.size() != n) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
     if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
 
+    // Cartes de Dispersion : le rang du calque suivi devient son uid
+    if (!resolveDisplaceRanks(layers)) return fail(img::translate("core", "Le fichier est endommagé (carte de Dispersion d'un calque absent)."));
     // Maquettes : les rangs du fond et de la carte de profondeur deviennent leurs uid (0 : aucun ou hors des calques)
     for (Layer& l : layers) {
         if (!l.smart || std::ranges::none_of(l.smart->filters, [](const SmartFilter& f) { return f.mockup != nullptr; })) continue;

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -391,20 +392,69 @@ struct DisplaceMap {
     int w = 0, h = 0;
     std::array<std::vector<uint8_t>, 2> planes;
     static bool fits(int w, int h, int64_t limit = maxPixels) { return w > 0 && h > 0 && int64_t(w) * h <= limit; }
-    bool valid() const { return fits(w, h, maxReadPixels) && planes[0].size() == size_t(w) * h && planes[1].size() == planes[0].size(); }
+    // Carte prise dans un document de 16 ou de 32 bits, à sa précision : planes est alors vide
+    std::array<std::vector<uint16_t>, 2> words;
+    std::array<std::vector<float>, 2> floats; // de 0 à 1
+    int bits() const { return !floats[0].empty() ? 32 : !words[0].empty() ? 16 : 8; }
+    bool valid() const
+    {
+        if (!fits(w, h, maxReadPixels)) return false;
+        const size_t n = size_t(w) * h;
+        const auto full = [n](const auto& a) { return a[0].size() == n && a[1].size() == n; };
+        const auto none = [](const auto& a) { return a[0].empty() && a[1].empty(); };
+        return (full(planes) && none(words) && none(floats)) || (none(planes) && full(words) && none(floats)) || (none(planes) && none(words) && full(floats));
+    }
+    // Décalage que demande la case i de la couche c, en pixels à 100 %. Le zéro est le niveau 128 en 8 bits, 32 768 en
+    // 16 bits et la moitié en 32 bits
+    float shift(size_t i, int c) const
+    {
+        const auto k = static_cast<size_t>(c);
+        if (!planes[k].empty()) return static_cast<float>(planes[k][i]) - 128;
+        if (!words[k].empty()) return (static_cast<float>(words[k][i]) - 32768) / 256;
+        return (std::clamp(floats[k][i], 0.f, 1.f) - 0.5f) * 256;
+    }
     bool operator==(const DisplaceMap&) const = default;
 };
+class Document;
+// Carte prise dans le document même (displacelink.h) : elle est posée sur frame, une partie du document, au lieu de
+// s'étirer sur ce que lit le filtre. Un filtre sans ce lien garde la carte incorporée d'un autre document.
+struct DisplaceLink {
+    enum class Source : uint8_t {
+        Frozen, // plus rien à suivre : la carte reste celle qu'on a
+        Layer,  // un calque ou un groupe, par son uid
+        Below   // tout ce qui se trouve sous le calque ; layer est alors son propre uid
+    };
+    Source source = Source::Frozen;
+    uint64_t layer = 0;
+    Rect frame;
+    // Les seuls calques que montre la carte, tels qu'ils étaient (tuiles partagées avec le document) : la carte en est
+    // tirée à la demande. Pas enregistré : le fichier garde la carte elle-même.
+    std::shared_ptr<const Document> seen;
+    bool pending = false; // la carte lue dans le fichier attendait encore son calcul
+    bool operator==(const DisplaceLink&) const = default;
+};
 struct Displacement {
-    std::shared_ptr<const DisplaceMap> map;
+    std::shared_ptr<const DisplaceMap> map; // vide avec un lien : à tirer de link->seen (displacementMap)
     int horizontal = 10, vertical = 10;
-    bool stretch = true, wrap = false;
+    bool stretch = true, wrap = false; // stretch : sans effet avec un lien
+    std::optional<DisplaceLink> link = {};
     bool operator==(const Displacement& o) const
     {
-        return horizontal == o.horizontal && vertical == o.vertical && stretch == o.stretch && wrap == o.wrap &&
+        return horizontal == o.horizontal && vertical == o.vertical && stretch == o.stretch && wrap == o.wrap && link == o.link &&
                (map == o.map || (map && o.map && *map == *o.map));
     }
 };
 void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings, float scale = 1);
+// La carte posée sur place (dans l'image, à l'échelle scale), ses bords prolongés autour ; les pixels déplacés sont ceux de
+// extent, où joue aussi Boucler
+void displacePlaced(FloatImage& px, int w, int h, Rect extent, Rect place, const DisplaceMap& map, float scaleX, float scaleY, bool wrap, float scale = 1);
+// L'image est sa propre carte (calque de filtre Dispersion, « ce qui se trouve sous le calque »)
+void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scaleX, float scaleY);
+// Ce que retient la carte d'une couche v de couverture a : la valeur du document, ramenée vers « aucun décalage » là où il
+// est transparent
+inline uint8_t mapLevel8(float v, float a) { return static_cast<uint8_t>(std::lround(128 + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) * 255 - 128 : 0.f) * std::clamp(a, 0.f, 1.f))); }
+inline uint16_t mapLevel16(float v, float a) { return static_cast<uint16_t>(std::lround(32768 + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) * 65535 - 32768 : 0.f) * std::clamp(a, 0.f, 1.f))); }
+inline float mapValue(float v, float a) { return 0.5f + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) - 0.5f : 0.f) * std::clamp(a, 0.f, 1.f); }
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural = false); // la courbe du Cisaillement (pour l'afficher)
 enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag
