@@ -115,6 +115,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Actions et importation Affinity, série 267 : choix, opération, inversion, ordre, nom, œil et chaînon d'un masque composé, réglages d'un masque
   dynamique et cadre rempli par glisser s'enregistrent et se rejouent (étapes propres à Imagine, gardées dans un `.atn`). Un fichier Affinity garde
   tous ses masques de pixels, croisés, jusqu'à 64. Essais `ownGestureSteps`, `testAffinityPixels`.
+- Contrôle des séries 263, 266 et 267, réunies : 1007 essais d'interface et `core_test` sans échec ; 165 essais liés sous AddressSanitizer et UBSan
+  et 13 du cœur sous ThreadSanitizer, aucun défaut. `dynamicMaskStroke`, qui laissait le lissage du pinceau, échouait : corrigé et rejoué 36 fois,
+  dont 18 sous AddressSanitizer. Le calcul en direct de l'interface n'est pas passé sous ThreadSanitizer.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 
