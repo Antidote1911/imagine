@@ -1069,7 +1069,7 @@ void CanvasWidget::paintPicture(QPainter& p, const Frame& f, const QRect& shown)
     };
     if (!visible.isEmpty() && std::ranges::any_of(f.tiles, clear)) {
         // En pixels de l'écran : le damier et l'image à part, puis leur mélange
-        const QTransform to = p.deviceTransform(), base = p.combinedTransform().inverted() * to;
+        const QTransform to = p.deviceTransform(), base = p.worldTransform().inverted() * to; // to compte aussi la densité de l'écran
         const QRect area = to.mapRect(visible).toAlignedRect();
         QImage under(area.size(), QImage::Format_ARGB32_Premultiplied), over(under.size(), under.format());
         for (QImage* image : {&under, &over}) {
