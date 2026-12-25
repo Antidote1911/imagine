@@ -36555,6 +36555,93 @@ private slots:
         QCOMPARE(s->doc().layerCount(), 1);
     }
 
+    // Lot 86 : questions, refus et Pipette tenue (PhotoCraft #26687, #27174, #27175, #29093, #30524, #30584, #32063)
+    void askedAndRefusedOfPhotoCraft286()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        // Rogner : Pixels transparents est grisé sous un arrière-plan affiché, et la commande le refuse
+        const auto trim = [&] {
+            bool offered = false;
+            QTimer::singleShot(60, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                offered = dlg->findChild<QRadioButton*>(QStringLiteral("trimTransparent"))->isEnabled();
+                dlg->reject();
+            });
+            w.command(QStringLiteral("image.trim"))->trigger();
+            return offered;
+        };
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({5, 5, 10, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("x"));
+        QVERIFY(!trim());
+        QVERIFY(!s->trim(img::TrimBasis::Transparent, {}));
+        QCOMPARE(s->doc().width(), 200);
+        s->setLayerVisible(0, false);
+        QVERIFY(trim());
+        // Aplatir demande avant de perdre un calque masqué
+        const auto flatten = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(60, &w, [b] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("flattenHiddenAsk"));
+                box->button(b)->click();
+            });
+            w.command(QStringLiteral("layer.flattenImage"))->trigger();
+        };
+        flatten(QMessageBox::Cancel);
+        QCOMPARE(s->doc().layerCount(), 2);
+        flatten(QMessageBox::Ok);
+        QCOMPARE(s->doc().layerCount(), 1);
+        s->undo();
+        s->setLayerVisible(0, true);
+        // Appliquer le masque : le verrou des pixels ne l'empêche pas, Tout verrouiller si
+        s->setActiveLayer(1);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setLayerLocks(1, img::LockAll);
+        QVERIFY(!s->canApplyMask());
+        s->setLayerLocks(1, img::LockPixels);
+        QVERIFY(s->canApplyMask());
+        s->applyMask();
+        QVERIFY(!s->doc().layer(1).mask);
+        s->setLayerLocks(1, 0);
+        // Sans calque actif, un nouveau calque entre dans le groupe ouvert du dessus
+        QVERIFY(s->groupSelected(QStringLiteral("G")));
+        s->setGroupExpanded(2, true);
+        s->deselectLayers();
+        s->addLayer();
+        QCOMPARE(s->doc().parentOf(s->doc().active()), 3);
+        s->undo();
+        s->setGroupExpanded(2, false);
+        s->deselectLayers();
+        s->addLayer();
+        QCOMPARE(s->doc().parentOf(s->doc().active()), -1);
+        // La Pipette tenue : pas de couleurs, et X et Y restent hors de la vue
+        w.setTool(Tool::Eyedropper);
+        auto* info = w.findChild<InfoPanel*>();
+        QVERIFY(info);
+        const auto move = [&](QPoint at, Qt::MouseButtons held) {
+            QMouseEvent e(QEvent::MouseMove, QPointF(at), canvas->mapToGlobal(QPointF(at)), Qt::NoButton, held, {});
+            QApplication::sendEvent(canvas, &e);
+        };
+        const QPoint in = canvas->fromDoc({100.5, 50.5}).toPoint();
+        move(in, Qt::NoButton);
+        QVERIFY2(info->text().contains(QStringLiteral("R : 255")), qPrintable(info->text()));
+        const QString place = QRegularExpression(QStringLiteral("X : \\d+ Y : \\d+")).match(info->text()).captured();
+        QVERIFY(!place.isEmpty());
+        QTest::mousePress(canvas, Qt::LeftButton, {}, in);
+        QVERIFY2(info->text().contains(QStringLiteral("R : –")) && info->text().contains(place), qPrintable(info->text()));
+        move({-40, -40}, Qt::LeftButton);
+        QVERIFY2(info->text().contains(place), qPrintable(info->text()));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, in);
+        QVERIFY2(info->text().contains(QStringLiteral("R : 255")), qPrintable(info->text()));
+    }
+
     // Lot 86 : un calque que le filtre du panneau Calques masque ne reste pas sélectionné (PhotoCraft #27780)
     void layerFilterDeselects()
     {
@@ -45198,7 +45285,7 @@ private slots:
         QCOMPARE(img::contentBounds(d.layer(c)).y, 0);
         // Répartir les centres horizontaux : centres 5, 45, 195 → 5, 100, 195
         w.command(QStringLiteral("layer.distribute.horizontalCenters"))->trigger();
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Répartir"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Répartir les centres horizontaux")); // PhotoCraft #30485
         QCOMPARE(img::contentBounds(d.layer(b)).x, 95);
         // Sélection automatique : un clic sur le carré a rend son calque actif et le glisse
         s->setActiveLayer(c);
