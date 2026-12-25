@@ -46274,8 +46274,9 @@ private slots:
         QVERIFY(near(sample(view, 4, 20), {255, 187, 187}));
         QVERIFY(near(sample(view, 12, 20), {188, 0, 0}));
         QVERIFY(near(sample(view, 44, 20), {238, 19, 19}));
-        QVERIFY(near(sample(view, 68, 20), {204, 92, 188}));
-        QVERIFY(near(sample(view, 76, 20), {188, 0, 92}));
+        // Le bleu à moitié transparent se mêle lui aussi au damier en lumière linéaire (PhotoCraft #25999)
+        QVERIFY(near(sample(view, 68, 20), {224, 137, 188}));
+        QVERIFY(near(sample(view, 76, 20), {188, 0, 137}));
         canvas->zoomTo(2, canvas->fromDoc({120, 80}));
         const QImage enlarged = canvasView(canvas);
         QVERIFY(near(sample(enlarged, 4, 20), {255, 187, 187}));
