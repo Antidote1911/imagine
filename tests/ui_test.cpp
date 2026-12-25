@@ -65974,6 +65974,47 @@ private slots:
         forget();
     }
 
+    // Entre les panneaux et la colonne où l'Historique est réduit, rien que des gris sombres : la barre d'ADS qui le portait
+    // au début y laissait un trait blanc
+    void noLightLineByIconColumn()
+    {
+        const auto forget = [] {
+            for (const char* k : {"window/docks", "window/icons", "window/iconColumns", "workspace/current", "workspace/modified", "workspace/custom", "workspace/saved"})
+                QSettings().remove(QLatin1String(k));
+        };
+        forget();
+        {
+            MainWindow w;
+            w.resize(1400, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(100, 80, true);
+            QTRY_VERIFY(w.panelIcons()->isVisible() && w.panelIcons()->shown().contains(QStringLiteral("history")));
+            QTest::qWait(50);
+            // La colonne d'icônes et ses deux bords, sur toute la hauteur : aucune colonne claire
+            const auto lightest = [&] {
+                const QRect icons(w.panelIcons()->mapTo(&w, QPoint(0, 0)), w.panelIcons()->size());
+                const QImage shot = w.grab().toImage();
+                const double r = shot.devicePixelRatio();
+                const int right = std::min(shot.width(), int((icons.right() + 1 + 6) * r)), from = int((canvas->mapTo(&w, QPoint(0, 0)).x() + canvas->width()) * r);
+                int longest = 0;
+                for (int x = from; x < right; ++x)
+                    for (int y = int(icons.top() * r), run = 0; y < int(icons.bottom() * r); ++y) {
+                        run = qGray(shot.pixel(x, y)) > 80 ? run + 1 : 0;
+                        longest = std::max(longest, run);
+                    }
+                return from < right ? int(longest / r) : 1000;
+            };
+            QVERIFY2(lightest() < 40, qPrintable(QString::number(lightest()))); // les icônes seules
+            w.collapseColumn(w.findChild<ads::CDockManager*>()->findDockWidget(QStringLiteral("layers"))->dockAreaWidget()->parentWidget());
+            QTest::qWait(50);
+            QVERIFY2(lightest() < 40, qPrintable(QString::number(lightest())));
+            canvas->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+            w.close();
+        }
+        forget();
+    }
+
     // Un panneau tiré hors de la colonne d'icônes y reste au lancement suivant, avec son contenu
     void detachedIconPanelPersists()
     {
