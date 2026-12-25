@@ -28636,6 +28636,183 @@ static void testPaintedArea()
     CHECK(!step([&] { d.layer(1).mask->pixels.fillRect({300, 300, 20, 20}, {0, 0, 0, 255}); }));
 }
 
+// Historique enregistré avec le document : ses branches
+static void testHistoryBranches()
+{
+    using namespace img;
+    Document d(16, 16);
+    d.addLayer("Fond");
+    const auto start = [&](History& h) {
+        d = Document(16, 16);
+        d.addLayer("Fond");
+        h.reset(d, "0");
+        h.setStored(true);
+    };
+    const auto step = [&](History& h, const std::string& name) {
+        d.layer(0).name = name;
+        h.push(d, name);
+    };
+    const auto line = [](const History& h) {
+        std::string out;
+        for (int i = 0; i < h.count(); ++i) out += (i == h.index() ? "[" : "") + h.label(i) + (i == h.index() ? "]" : "");
+        for (int b = 0; b < h.branchCount(); ++b) {
+            out += " " + std::to_string(h.branchId(b)) + ":" + h.branchStart(b).value_or("-") + ">";
+            for (int k = 0; k < h.branchSize(b); ++k) out += h.branchLabel(b, k);
+        }
+        return out + " " + std::to_string(h.currentBranchId());
+    };
+    const auto is = [&](const History& h, const std::string& expected) {
+        const std::string got = line(h);
+        if (got != expected) std::printf("branches : %s au lieu de %s\n", got.c_str(), expected.c_str());
+        CHECK(got == expected && h.store().valid() && h.stateTotal() == static_cast<int>(h.store().states.size() + [&] {
+            size_t n = 0;
+            for (const auto& b : h.store().branches) n += b.states.size();
+            return n;
+        }()));
+    };
+    {
+        // Sans l'option : la suite se perd, comme toujours
+        History h;
+        start(h);
+        h.setStored(false);
+        for (const char* n : {"a", "b"}) step(h, n);
+        CHECK(h.undo(d));
+        step(h, "c");
+        is(h, "0a[c] 1");
+    }
+    History h;
+    start(h);
+    for (const char* n : {"a", "b", "c"}) step(h, n);
+    CHECK(h.undo(d) && h.undo(d));
+    step(h, "d");
+    is(h, "0a[d] 1:a>bc 2");
+    CHECK(!h.canRedo());
+    // Aller et retour : la branche quittée se retrouve là où elle était
+    CHECK(h.switchBranch(0, d) && d.layer(0).name == "c");
+    is(h, "0ab[c] 2:a>d 1");
+    CHECK(h.undo(d) && h.switchBranch(0, d) && d.layer(0).name == "d");
+    is(h, "0a[d] 1:a>bc 2");
+    CHECK(h.switchBranch(0, d) && d.layer(0).name == "b");
+    is(h, "0a[b]c 2:a>d 1");
+    CHECK(h.undo(d) && h.undo(d) && h.index() == 0 && h.switchBranch(0, d) && d.layer(0).name == "d");
+    is(h, "0a[d] 1:a>bc 2");
+    // Une branche d'une branche
+    CHECK(h.switchBranch(0, d) && h.undo(d));
+    step(h, "e");
+    is(h, "0ab[e] 2:a>d 1:b>c 3");
+    CHECK(h.switchBranch(0, d));
+    is(h, "0a[d] 1:b>c 3:a>be 2");
+    CHECK(h.switchBranch(0, d) && d.layer(0).name == "c"); // elle part de l'autre, par laquelle il faut passer
+    is(h, "0ab[c] 2:a>d 3:b>e 1");
+    CHECK(h.renameBranch(3, "essai") && h.branchName(1) == "essai" && h.renameBranch(1, "tronc") && h.currentBranchName() == "tronc" && !h.renameBranch(9, "x"));
+    CHECK(h.switchBranch(1, d) && h.currentBranchName() == "essai" && h.branchName(1) == "tronc");
+    // Supprimer une branche dont une autre part : l'autre reste
+    CHECK(h.switchBranch(0, d));
+    is(h, "0a[d] 1:b>c 3:a>be 2");
+    CHECK(h.deleteBranch(1) && !h.deleteBranch(4));
+    is(h, "0a[d] 1:a>c 2");
+    // Effacer l'historique depuis le panneau, puis l'annuler
+    CHECK(h.purgeAll(true));
+    is(h, "[d] 2");
+    CHECK(h.undo(d));
+    is(h, "0a[d] 1:a>c 2");
+    // La source reste celle d'une branche
+    CHECK(h.setSourceState(2));
+    CHECK(h.switchBranch(0, d) && h.branchHasSource(0) && h.hasSource() && h.sourceStateIndex() == -1 && h.sourceOnlyLayer()->name == "d");
+    CHECK(h.deleteBranch(0) && !h.hasSource());
+    is(h, "0a[c] 1");
+    CHECK(h.purgeAll() && !h.hasStoredStates());
+
+    // La limite compte toutes les branches, les plus anciens partent d'abord
+    History many;
+    start(many);
+    many.setLimit(5);
+    for (const char* n : {"a", "b"}) step(many, n);
+    CHECK(many.undo(d));
+    for (const char* n : {"c", "d"}) step(many, n);
+    is(many, "0ac[d] 1:a>b 2");
+    step(many, "e");
+    is(many, "acd[e] 1:a>b 2");
+    step(many, "f");
+    is(many, "cde[f] 1:->b 2"); // son point de départ a disparu
+    CHECK(many.switchBranch(0, d) && d.layer(0).name == "b");
+    is(many, "[b] 2:->cdef 1");
+    CHECK(many.switchBranch(0, d) && d.layer(0).name == "f");
+    is(many, "cde[f] 1:->b 2");
+    step(many, "g");
+    is(many, "cdef[g] 2");
+    many.setLimit(2);
+    is(many, "f[g] 2");
+
+    // Non linéaire : rien n'est abandonné, rien ne se range en branche
+    History::nonLinear = true;
+    History loose;
+    start(loose);
+    for (const char* n : {"a", "b"}) step(loose, n);
+    CHECK(loose.undo(d));
+    step(loose, "c");
+    is(loose, "0ab[c] 1");
+    CHECK(loose.undo(d));
+    History::nonLinear = false;
+    step(loose, "d");
+    is(loose, "0ab[d] 1:b>c 2");
+    // Supprimer l'état d'où part une branche : elle part de celui d'avant
+    CHECK(loose.dropFrom(2, d));
+    is(loose, "0[a] 1:a>c 2");
+    // Purger › Annuler
+    step(loose, "e");
+    CHECK(loose.purgeUndo());
+    is(loose, "0[e] 1:0>c 2");
+
+    // Ctrl+Z d'avant 2019 : l'action retirée devient une branche si l'on continue autrement
+    History old;
+    start(old);
+    for (const char* n : {"a", "b"}) step(old, n);
+    CHECK(old.toggleLegacy(d) && old.toggleLegacy(d));
+    is(old, "0a[b] 1");
+    CHECK(old.toggleLegacy(d) && old.store().states.size() == 3 && old.store().index == 1);
+    step(old, "c");
+    is(old, "0a[c] 1:a>b 2");
+    CHECK(old.toggleLegacy(d) && old.purgeUndo());
+    is(old, "[a] 1:a>b 2");
+
+    // Au hasard : le document est toujours celui de l'état courant, et rien ne se perd avant la limite
+    uint32_t seed = 11;
+    const auto next = [&seed](uint32_t n) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        return seed % n;
+    };
+    for (int round = 0; round < 20; ++round) {
+        History::nonLinear = round % 4 == 3;
+        History::visibilityUndoable = round % 3 != 0;
+        History r;
+        start(r);
+        r.setLimit(round % 2 ? 12 : 1000);
+        int made = 1;
+        bool lost = round % 2;
+        for (int k = 0; k < 150; ++k) {
+            const uint32_t what = next(12);
+            const int b = r.branchCount() ? static_cast<int>(next(static_cast<uint32_t>(r.branchCount()))) : -1;
+            if (what < 5) step(r, std::to_string(k)), ++made;
+            else if (what < 7) r.undo(d);
+            else if (what == 7) r.toggleLegacy(d);
+            else if (what == 8) r.jumpTo(static_cast<int>(next(static_cast<uint32_t>(r.count()))), d);
+            else if (what == 9) r.setSourceState(static_cast<int>(next(static_cast<uint32_t>(r.count()))));
+            else if (what == 10 && b >= 0) CHECK(r.switchBranch(b, d));
+            else if (b >= 0 && k % 5 == 0) lost = r.deleteBranch(b);
+            const StoredHistory s = r.store();
+            CHECK(s.valid() && s.states[static_cast<size_t>(s.index)].doc.layer(0).name == d.layer(0).name);
+            if (r.index() > 0) CHECK(r.label(r.index()) == d.layer(0).name);
+            CHECK(r.stateTotal() <= std::max(r.limit(), r.count()));
+            if (!lost) CHECK(r.stateTotal() + (r.heldLabel().empty() ? 0 : 1) == made);
+        }
+    }
+    History::nonLinear = false;
+    History::visibilityUndoable = true;
+}
+
 static void testHistoryDropFrom()
 {
     // Supprimer un état : lui et les suivants disparaissent, le document revient à l'état d'avant
@@ -46156,6 +46333,7 @@ static void testFrequencySeparation()
     X(testShapesInFrench) \
     X(testFitSize) \
     X(testHistoryDropFrom) \
+    X(testHistoryBranches) \
     X(testPaintedArea) \
     X(testNonLinearHistory) \
     X(testTimeline) \
