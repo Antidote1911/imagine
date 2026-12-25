@@ -939,6 +939,17 @@ void filter(Interp& ip)
         p.colors = toInt(num("Colors", 1));
         p.bpc = toInt(num("BitsPerComponent", 8));
         p.columns = toInt(num("Columns", 1));
+        const auto flag = [&](const char* k, bool or_) {
+            const Obj v = ip.get(d, k);
+            return v.t == T::Bool ? v.i != 0 : or_;
+        };
+        const auto side = [&](const char* k, double or_) { return static_cast<size_t>(std::clamp(num(k, or_), 0.0, 1048576.0)); };
+        p.fax.k = toInt(num("K", 0));
+        p.fax.columns = std::max<size_t>(side("Columns", 1728), 1);
+        p.fax.rows = side("Rows", 0);
+        p.fax.blackIs1 = flag("BlackIs1", false);
+        p.fax.byteAlign = flag("EncodedByteAlign", false);
+        p.fax.endOfBlock = flag("EndOfBlock", true);
     }
     const Obj src = ip.pop();
     size_t up = 0;

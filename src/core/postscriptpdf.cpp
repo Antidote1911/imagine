@@ -188,6 +188,8 @@ void Out::stroke(const GState& g, const SegPath& p, const Paint& paint)
     painted_ = true;
 }
 
+constexpr size_t kFirstImage = 6; // le numéro d'objet de la première (finish)
+
 void Out::image(const ClipPtr& clip, const M& cm, PdfImage img, const Ink* ink, bool overprint)
 {
     if (images_.size() >= kMaxObjects) fatal(translate("core", "Le programme PostScript contient trop d'images."));
@@ -212,6 +214,18 @@ void Out::image(const ClipPtr& clip, const M& cm, PdfImage img, const Ink* ink, 
     if (img.interpolate) o.dict += "/Interpolate true";
     o.dict += img.dct ? "/Filter/DCTDecode" : "/Filter/FlateDecode";
     o.data = img.dct ? std::move(img.data) : deflated(img.data);
+    if (!img.maskColors.empty()) {
+        o.dict += "/Mask[";
+        for (const int c : img.maskColors) o.dict += std::to_string(c) + " ";
+        o.dict += "]";
+    } else if (img.mask) {
+        Object m;
+        m.dict = "/Type/XObject/Subtype/Image/ImageMask true/BitsPerComponent 1/Width " + std::to_string(img.mask->w) + "/Height " + std::to_string(img.mask->h) + "/Filter/FlateDecode";
+        if (!img.mask->decode.empty()) m.dict += "/Decode" + array(img.mask->decode);
+        m.data = deflated(img.mask->data);
+        o.dict += "/Mask " + std::to_string(kFirstImage + images_.size()) + " 0 R";
+        images_.push_back(std::move(m));
+    }
     op({}, "q");
     op({cm.v[0], cm.v[1], cm.v[2], cm.v[3], cm.v[4], cm.v[5]}, "cm");
     p_.c += "/Im" + std::to_string(images_.size()) + " Do\nQ\n";
@@ -222,6 +236,7 @@ void Out::image(const ClipPtr& clip, const M& cm, PdfImage img, const Ink* ink, 
 void Out::beginCell()
 {
     outer_.push_back(std::move(p_));
+    outerWork_.push_back(work_);
     p_ = Page{};
 }
 
@@ -229,6 +244,13 @@ void Out::dropCell()
 {
     p_ = std::move(outer_.back());
     outer_.pop_back();
+    outerWork_.pop_back();
+}
+
+void Out::addWork(double n)
+{
+    work_ += n;
+    if (!(work_ <= maxWork_)) fatal(translate("core", "Le programme PostScript est trop long à exécuter."));
 }
 
 size_t Out::endCell(const std::array<double, 4>& box, Pt step, const M& matrix)
@@ -242,15 +264,25 @@ size_t Out::endCell(const std::array<double, 4>& box, Pt step, const M& matrix)
     // L'espace du motif va vers l'espace par défaut de la page, que le contenu a déplacé jusqu'à l'origine
     o.dict += "/Matrix" + array(matrix.then({{1, 0, 0, 1, -origin_.x, -origin_.y}}).v);
     o.data = deflated(p_.c);
+    const double scale = std::abs(matrix.v[0] * matrix.v[3] - matrix.v[1] * matrix.v[2]);
+    const TileWork cost{std::abs(step.x * step.y) * scale, std::abs((box[2] - box[0]) * (box[3] - box[1])) * scale, work_ - outerWork_.back()};
     dropCell();
     if (tilings_.size() >= kMaxObjects) fatal(translate("core", "Le programme PostScript contient trop de motifs."));
     tilings_.push_back(std::move(o));
+    tileWork_.push_back(cost);
     return tilings_.size() - 1;
 }
 
 void Out::fillTiling(const ClipPtr& clip, const SegPath& p, bool eo, size_t n, bool overprint)
 {
     if (drawsNothing(p)) return;
+    // Chaque cellule posée se paie, et ce que contient une cellule quand elles sont assez peu pour être redessinées
+    if (auto b = pathBox(p); b && n < tileWork_.size()) {
+        if (outer_.empty()) b = {std::max((*b)[0], origin_.x), std::max((*b)[1], origin_.y), std::min((*b)[2], origin_.x + page_.x), std::min((*b)[3], origin_.y + page_.y)};
+        const TileWork& t = tileWork_[n];
+        const double area = std::max((*b)[2] - (*b)[0], 0.0) * std::max((*b)[3] - (*b)[1], 0.0), cells = area / std::max(t.step, 1e-12) + 1;
+        addWork(cells * (1 + 2000 * std::min(t.cell / pageArea(), 1.0)) + std::min(cells, 16.0) * t.inside);
+    }
     sync(clip);
     setOverprint(overprint);
     p_.c += "/Pattern cs /P" + std::to_string(n) + " scn\n";
@@ -297,6 +329,16 @@ void Out::shade(const ClipPtr& clip, const SegPath* inside, bool eo, const M& m,
             for (size_t k = 0; k < per; ++k) coord(s.points[i * per + k].x, x0, x1), coord(s.points[i * per + k].y, y0, y1);
             data.append(s.colors, i * corners * comps, corners * comps);
         }
+        // Chaque carreau se paie selon la part de la page qu'il peut couvrir
+        const double scale = std::abs(m.v[0] * m.v[3] - m.v[1] * m.v[2]) / pageArea();
+        for (size_t i = 0; (i + 3) <= s.points.size(); i += per == 1 ? 3 : per) {
+            double a0 = s.points[i].x, b0 = s.points[i].y, a1 = a0, b1 = b0;
+            for (size_t k = 1; k < (per == 1 ? 3 : per) && i + k < s.points.size(); ++k) {
+                const Pt& p = s.points[i + k];
+                a0 = std::min(a0, p.x), b0 = std::min(b0, p.y), a1 = std::max(a1, p.x), b1 = std::max(b1, p.y);
+            }
+            addWork(std::min((a1 - a0) * (b1 - b0) * scale, 1.0) * (per == 1 ? 2'000 : 100'000));
+        }
         std::string decode = "[";
         for (const double v : {x0, x1, y0, y1}) number(decode, v);
         for (size_t i = 0; i < comps; ++i) decode += "0 1 ";
@@ -310,7 +352,9 @@ void Out::shade(const ClipPtr& clip, const SegPath* inside, bool eo, const M& m,
         path(*inside);
         paintPath(eo, true);
     }
-    op({m.v[0], m.v[1], m.v[2], m.v[3], m.v[4], m.v[5]}, "cm");
+    // PDFium saute la rangée de pixels qui passe juste par un sommet de triangle : un décalage invisible l'évite
+    const double nudge = s.k == PdfShading::K::Triangles ? 0.0037 : 0;
+    op({m.v[0], m.v[1], m.v[2], m.v[3], m.v[4] + nudge, m.v[5] + nudge}, "cm");
     if (s.box) {
         const auto& b = *s.box;
         op({b[0], b[1], b[2] - b[0], b[3] - b[1]}, "re");
@@ -337,7 +381,7 @@ std::vector<uint8_t> Out::finish(double width, double height)
         } else out += ">>\nendobj\n";
     };
     // 1 catalogue, 2 pages, 3 page, 4 contenu, 5 ressources, puis images, dégradés et leur fonction, motifs, tons directs
-    const size_t images = 6, shadings = images + images_.size(), tilings = shadings + 2 * shadings_.size(), spots = tilings + tilings_.size(), states = spots + spots_.size();
+    const size_t images = kFirstImage, shadings = images + images_.size(), tilings = shadings + 2 * shadings_.size(), spots = tilings + tilings_.size(), states = spots + spots_.size();
     std::string res = "/ColorSpace<<";
     for (size_t i = 0; i < spots_.size(); ++i) {
         const SpotSpace& s = spots_[i];

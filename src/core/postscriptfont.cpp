@@ -19,6 +19,7 @@ constexpr size_t kMaxGlyphs = 100'000;
 constexpr size_t kMaxCMaps = 10'000;
 constexpr size_t kMaxRanges = 500'000;
 constexpr const char* kMissing = "ImagineMissingFont"; // police absente du fichier
+constexpr const char* kCidData = "ImagineCidData";     // les glyphes d'une police CID aux programmes Type 1
 constexpr const char* kCff = "ImagineCff";             // [jeu police]
 constexpr const char* kCMap = "ImagineCMap";
 
@@ -236,14 +237,30 @@ Obj numberArray(Interp& ip, const std::vector<double>& v)
 void startData(Interp& ip)
 {
     const size_t len = ip.popSize();
-    ip.pop();
+    const Obj form = ip.pop(); // (Binary) ou (Hex)
     if (len > size_t{256} << 20) raise("limitcheck");
     size_t file = ip.mainSource;
     for (const Frame& f : ip.e)
         if (f.k == Frame::K::File) file = f.i;
     ip.alloc(len);
+    if (form.isStr() && form.bytes() == "Hex") {
+        size_t owned = 0;
+        file = ip.addSource(ip.srcs.filter(file, "ASCIIHexDecode", {}, 0, owned));
+    }
     std::string data;
     for (int c = 0; data.size() < len && (c = ip.srcs.read(file)) >= 0;) data.push_back(static_cast<char>(c));
+    ip.srcs.settle(file);
+    if (Dict* cid = ip.d.back(); numberOf(ip, cid, "CIDFontType") == 0.0 && ip.find(cid, "CIDMapOffset")) {
+        // Une police CID dont les glyphes sont des programmes Type 1 : le dictionnaire courant est la police
+        ip.chargeBytes(data.size());
+        const Obj name = ip.get(cid, "CIDFontName");
+        ip.put(cid, "FontType", Obj::integer(9));
+        ip.put(cid, kCidData, ip.str(data));
+        addFid(ip, cid);
+        category(ip, "CIDFont")->put(ip.key(name), name, Obj::dict(cid));
+        for (int i = 0; i < 2 && ip.d.size() > 3; ++i) ip.d.pop_back(); // la police et CIDInit
+        return;
+    }
     // StartData ferme le dictionnaire FontSetInit que son programme a ouvert
     if (const Obj init = ip.get(category(ip, "ProcSet"), "FontSetInit"); init.isDict() && ip.d.back() == init.d && ip.d.size() > 3) ip.d.pop_back();
     ip.chargeBytes(data.size());
@@ -452,6 +469,36 @@ GlyphPtr outline(Interp& ip, const Dict* font, const std::string& name)
     return keep(ip, std::move(key), std::move(g), cost);
 }
 
+// Un glyphe d'une police CID aux programmes Type 1 : la table des CID donne sa police (FDArray) et sa place dans les données
+GlyphPtr cidType1(Interp& ip, const Dict* font, std::string_view data, uint32_t cid, size_t& cost)
+{
+    const auto count = [&](const Dict* d, const char* k, double most) { return static_cast<size_t>(std::clamp(numberOf(ip, d, k).value_or(0), 0.0, most)); };
+    const auto at = [&](size_t offset, size_t bytes) -> size_t { return offset + bytes <= data.size() ? codeValue(data.substr(offset, bytes)) : 0; };
+    const auto between = [&](size_t from, size_t to) { return from < to && to <= data.size() ? std::optional(data.substr(from, to - from)) : std::nullopt; };
+    const size_t fdBytes = count(font, "FDBytes", 4), gdBytes = count(font, "GDBytes", 4), entry = count(font, "CIDMapOffset", 1e9) + cid * (fdBytes + gdBytes);
+    if (cid >= count(font, "CIDCount", 65536)) return nullptr;
+    const Obj fd = ip.get(font, "FDArray").at(at(entry, fdBytes));
+    if (!fd.isDict()) return nullptr;
+    const Obj priv = ip.get(fd.d, "Private");
+    Type1Source source;
+    size_t map = 0, subrs = 0, sdBytes = 0;
+    if (priv.isDict()) {
+        source.lenIV = toInt(numberOf(ip, priv.d, "lenIV").value_or(4));
+        map = count(priv.d, "SubrMapOffset", 1e9);
+        subrs = count(priv.d, "SubrCount", 1e6);
+        sdBytes = count(priv.d, "SDBytes", 4);
+    }
+    source.charstring = [&](std::string_view) { return between(at(entry + fdBytes, gdBytes), at(entry + 2 * fdBytes + gdBytes, gdBytes)); };
+    source.subr = [&](size_t n) { return n < subrs ? between(at(map + n * sdBytes, sdBytes), at(map + (n + 1) * sdBytes, sdBytes)) : std::nullopt; };
+    const GlyphPtr g = type1Glyph(source, "", cost);
+    const M m = ip.find(fd.d, "FontMatrix") ? fontMatrix(ip, fd.d) : M();
+    if (!g || m.v == M().v) return g;
+    Glyph moved;
+    for (const Seg& s : g->path) moved.path.push_back(s.map(m));
+    moved.width = m.delta(g->width.x, g->width.y);
+    return std::make_shared<const Glyph>(std::move(moved));
+}
+
 // Le glyphe d'un CID : CFF (CIDFontType 0) ou TrueType (CIDFontType 2, par CIDMap)
 GlyphPtr cidOutline(Interp& ip, const Dict* font, uint32_t cid)
 {
@@ -465,7 +512,8 @@ GlyphPtr cidOutline(Interp& ip, const Dict* font, uint32_t cid)
         if (k < set->fonts.size())
             if (const auto it = set->fonts[k].byCid.find(cid); it != set->fonts[k].byCid.end()) gid = it->second;
         g = set->glyph(k, gid, cost);
-    } else if (numberOf(ip, font, "CIDFontType") == 2.0) {
+    } else if (const Obj data = ip.get(font, kCidData); data.isStr()) g = cidType1(ip, font, data.bytes(), cid, cost);
+    else if (numberOf(ip, font, "CIDFontType") == 2.0) {
         const Obj map = ip.get(font, "CIDMap");
         double gid = cid;
         if (map.t == Obj::T::Int) gid += static_cast<double>(map.i);
@@ -903,7 +951,7 @@ void installFonts(Interp& ip)
     ip.put(procsets, "FontSetInit", Obj::dict(init));
     Dict* cid = ip.dict(24);
     for (const char* n : {"begincmap", "endcmap", "usecmap", "begincodespacerange", "endcodespacerange", "begincidrange", "endcidrange", "begincidchar", "endcidchar",
-                          "beginbfchar", "endbfchar", "beginbfrange", "endbfrange", "beginnotdefrange", "endnotdefrange", "beginnotdefchar", "endnotdefchar"})
+                          "beginbfchar", "endbfchar", "beginbfrange", "endbfrange", "beginnotdefrange", "endnotdefrange", "beginnotdefchar", "endnotdefchar", "usefont"})
         add(cid, n);
     ip.put(procsets, "CIDInit", Obj::dict(cid));
     for (const char* n : {"Identity-H", "Identity-V"}) ip.put(category(ip, "CMap"), n, Obj::dict(identity(ip, n)));
@@ -941,6 +989,7 @@ void fontOps(std::vector<Op>& t)
         {"begincmap", [](Interp&) {}},
         {"endcmap", endcmap},
         {"usecmap", usecmap},
+        {"usefont", [](Interp& ip) { ip.pop(); }}, // une seule police sous chaque CMap
         {"begincodespacerange", beginBlock},
         {"endcodespacerange", endcodespacerange},
         {"begincidrange", beginBlock},

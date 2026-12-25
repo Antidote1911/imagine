@@ -153,6 +153,25 @@ inline Text startData(const Text& cff, const Text& body)
     return eps("/FontSetInit /ProcSet findresource begin\n/T " + std::to_string(cff.size()) + " StartData " + cff + "\n" + body);
 }
 
+// Les données d'une police CID aux programmes Type 1 : la table des CID, celle des sous-programmes, puis les glyphes ; le CID 5
+// est le rectangle, chasse 600
+inline Text cidGlyphs()
+{
+    const Text sub = encrypted(num(500) + "\6" + num(700) + "\7" + "\13", 4330);
+    const Text box = encrypted(num(50) + num(600) + "\15" + num(0) + num(0) + "\25" + num(0) + "\12" + num(-500) + "\6\11\16", 4330);
+    const auto first = static_cast<uint32_t>(7 * 3 + 2 * 2), glyph = first + static_cast<uint32_t>(sub.size()), end = glyph + static_cast<uint32_t>(box.size());
+    Text map;
+    for (int cid = 0; cid < 7; ++cid) map += Text(1, '\0') + be(cid < 6 ? glyph : end, 2);
+    return map + be(first, 2) + be(glyph, 2) + sub + box;
+}
+inline Text cidType1(const Text& data, const Text& body)
+{
+    return eps("/CIDInit /ProcSet findresource begin 20 dict begin /CIDFontName /T def /CIDFontType 0 def /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> def\n"
+               "/FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 600 700] def /CIDCount 6 def /CIDMapOffset 0 def /FDBytes 1 def /GDBytes 2 def\n"
+               "/FDArray [ << /FontType 1 /FontMatrix [1 0 0 1 0 0] /PaintType 0 /Private << /SubrMapOffset 21 /SDBytes 2 /SubrCount 1 /lenIV 4 >> >> ] def\n"
+               "(Hex) " + std::to_string(data.size()) + " StartData " + hex(data) + ">\n" + body);
+}
+
 // Un fichier qui se sert de presque tout : tracés, masque, images et filtres, dégradés, maille, motif, ton direct, polices
 inline Text sampler()
 {

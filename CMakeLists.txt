@@ -277,6 +277,7 @@ add_library(imagine_core STATIC
     src/core/postscriptvm.h src/core/postscriptvm.cpp src/core/postscriptops.cpp src/core/postscriptsource.cpp
     src/core/postscriptgfx.h src/core/postscriptgfx.cpp src/core/postscriptpaint.cpp
     src/core/postscriptpdf.h src/core/postscriptpdf.cpp
+    src/core/postscriptfax.h src/core/postscriptfax.cpp
     src/core/postscriptfont.h src/core/postscriptfont.cpp src/core/postscriptglyph.cpp src/core/postscriptnames.cpp
     src/core/align.h src/core/align.cpp
     src/core/guides.h src/core/guides.cpp

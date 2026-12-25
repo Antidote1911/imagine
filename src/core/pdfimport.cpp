@@ -90,7 +90,18 @@ PdfImportResult importEps(const uint8_t* data, size_t size, const PdfImportOptio
     }
     PdfImportOptions one = options;
     one.firstPage = one.lastPage = 0;
-    r = importPdf(page.pdf.data(), page.pdf.size(), one, [&](float t) { return !progress || progress(0.5f + t / 2); });
+    // PDFium n'a pas de limite à lui : un programme qui repeint la page sans fin s'arrête ici
+    const auto start = std::chrono::steady_clock::now();
+    bool late = false;
+    r = importPdf(page.pdf.data(), page.pdf.size(), one, [&](float t) {
+        late = std::chrono::steady_clock::now() - start > std::chrono::minutes(2);
+        return !late && (!progress || progress(0.5f + t / 2));
+    });
+    if (late && r.cancelled) {
+        r.cancelled = false;
+        r.error = arg(translate("core", "L'EPS n'a pas pu être lu : %1"), translate("core", "Le dessin demande trop de temps."));
+        return r;
+    }
     for (const std::string& w : page.warnings) r.warnings.push_back("EPS : " + w);
     return r;
 }

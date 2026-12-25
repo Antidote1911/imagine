@@ -168,7 +168,7 @@ std::optional<size_t> jpegEnd(std::string_view d)
 } // namespace
 
 struct Decoder {
-    enum class K : uint8_t { Eexec, Hex, A85, RunLength, Lzw, Flate, SubFile, Dct };
+    enum class K : uint8_t { Eexec, Hex, A85, RunLength, Lzw, Flate, SubFile, Dct, Fax };
     K k = K::Hex;
     // eexec
     uint16_t r = 55665;
@@ -187,6 +187,7 @@ struct Decoder {
     std::unique_ptr<Inflater> flate;
     std::string pending;
     std::optional<Predictor> predictor;
+    std::optional<Fax> fax;
     // Ce qui est décodé d'avance
     std::string out;
     size_t outPos = 0;
@@ -353,6 +354,11 @@ Source Sources::filter(size_t up, std::string_view name, const FilterParams& p, 
         owned = 3 * 4096;
     } else if (flate) d->k = K::Flate; // le décompresseur vient à la première lecture
     else if (name == "DCTDecode" || name == "DCT") d->k = K::Dct;
+    else if (name == "CCITTFaxDecode" || name == "CCF") {
+        d->k = K::Fax;
+        d->fax.emplace(p.fax);
+        owned = p.fax.columns * 16;
+    }
     else if (name == "SubFileDecode") {
         d->k = K::SubFile;
         d->eod = p.eodString;
@@ -394,6 +400,7 @@ Source Sources::filter(size_t up, std::string_view name, const FilterParams& p, 
 int Sources::readFilter(size_t id, int depth)
 {
     Decoder& d = *list[id].dec;
+    const size_t up = list[id].up;
     for (;;) {
         if (d.outPos < d.out.size()) {
             const int c = static_cast<uint8_t>(d.out[d.outPos++]);
@@ -406,6 +413,8 @@ int Sources::readFilter(size_t id, int depth)
             d.done = true; // ce que la dernière étape a produit se lit encore
             d.lzw.reset();
             d.flate.reset();
+            d.fax.reset();
+            if (isFilter(up)) settle(up); // sa marque de fin ne doit pas rester au programme
         }
     }
 }
@@ -425,6 +434,10 @@ bool Sources::fill(size_t id, int depth)
     switch (d.k) {
     case K::Eexec:
     case K::Dct: more = false; break;
+    case K::Fax:
+        more = d.fax->row(next, produced);
+        if (!more) unreadMany(up, d.fax->rest());
+        break;
     case K::Hex:
         while (produced.empty()) {
             const int c = next();
@@ -602,8 +615,25 @@ std::shared_ptr<const std::string> Sources::dct(size_t id)
 
 void Sources::settle(size_t id)
 {
+    unfinished_.reset();
     for (int n = 0; n < kMaxChain && isFilter(id); ++n, id = list[id].up)
-        if (read(id) >= 0) return unread(id);
+        if (read(id) >= 0) {
+            unread(id);
+            unfinished_ = id;
+            return;
+        }
+}
+
+void Sources::resume(size_t src)
+{
+    if (!unfinished_) return;
+    const size_t first = *unfinished_;
+    size_t under = first;
+    for (int n = 0; n < kMaxChain && under != src && isFilter(under); ++n) under = list[under].up;
+    if (under != src) return;
+    for (size_t id = first; id != src; id = list[id].up)
+        while (read(id) >= 0) {}
+    unfinished_.reset();
 }
 
 void Sources::close(size_t id)

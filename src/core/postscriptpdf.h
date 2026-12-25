@@ -24,6 +24,8 @@ struct PdfImage {
     std::string data;
     bool dct = false;     // data est un JPEG
     bool interpolate = false;
+    std::vector<int> maskColors;     // les couleurs qui ne se peignent pas : un minimum et un maximum par couche
+    std::shared_ptr<PdfImage> mask;  // ou un masque : seuls ses zéros se peignent
 };
 
 // Un dégradé dont les couleurs sont déjà calculées : le long de l'axe, sur une grille, ou une par sommet
@@ -78,6 +80,8 @@ public:
     void fillTiling(const ClipPtr& clip, const SegPath& path, bool eo, size_t n, bool overprint);
 
     size_t segments() const { return segments_; }
+    // La page, et le travail que des motifs serrés et des mailles peuvent demander au rendu, compté comme les pas du programme
+    void setPage(Pt size, uint64_t maxWork) { page_ = size, maxWork_ = static_cast<double>(maxWork); }
     bool painted() const { return painted_; }
     std::vector<uint8_t> finish(double width, double height);
 
@@ -112,6 +116,15 @@ private:
     bool overprinted_ = false, painted_ = false;
     Pt origin_;
     size_t segments_ = 0;
+    Pt page_{612, 792};
+    double pageArea() const { return std::max(page_.x, 1.0) * std::max(page_.y, 1.0); }
+    double work_ = 0, maxWork_ = 5e7;
+    void addWork(double n);
+    struct TileWork {
+        double step = 1, cell = 1, inside = 0; // aires sur la page, et travail d'une cellule
+    };
+    std::vector<TileWork> tileWork_;
+    std::vector<double> outerWork_; // au début de chaque cellule ouverte
 };
 
 } // namespace img::ps

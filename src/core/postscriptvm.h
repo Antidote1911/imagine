@@ -9,6 +9,7 @@
 #pragma once
 
 #include "postscript.h"
+#include "postscriptfax.h"
 
 #include <array>
 #include <atomic>
@@ -150,6 +151,7 @@ struct FilterParams {
     int64_t predictor = 1, colors = 1, bpc = 8, columns = 1;
     size_t eodCount = 0;
     std::string eodString;
+    FaxParams fax;
 };
 
 struct Decoder; // un filtre (postscriptsource.cpp)
@@ -175,6 +177,7 @@ struct Source {
 class Sources {
     size_t inflaters_ = 0; // décompressions en cours, et octets décodés d'avance, dans tous les filtres
     size_t buffered_ = 0;
+    std::optional<size_t> unfinished_; // le dernier filtre laissé en route par settle
 
 public:
     std::vector<Source> list; // détruite avant ces compteurs
@@ -194,8 +197,10 @@ public:
     bool isFilter(size_t id) const { return id < list.size() && list[id].kind == Source::Kind::Filter; }
     bool isSubFile(size_t id) const;
     // Passe la marque de fin d'un filtre dont toutes les données ont été lues, et celle des filtres du dessous : le programme
-    // reprend après elles. Des données restantes attendent la prochaine lecture
+    // reprend après elles. Des données restantes attendent la prochaine lecture, ou l'exécution du fichier du dessous
     void settle(size_t id);
+    // Le programme reprend dans src : ce qu'un filtre posé dessus n'a pas encore lu de ses données n'en fait pas partie
+    void resume(size_t src);
     void close(size_t id);
     void reset(size_t id);
     std::optional<size_t> position(size_t id) const;

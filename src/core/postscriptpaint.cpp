@@ -151,7 +151,7 @@ std::string unpacked(std::string_view data, const ImageParams& p, size_t comps)
     return out;
 }
 
-void paintImage(Interp& ip, ImageParams p, const SpacePtr& space)
+void paintImage(Interp& ip, ImageParams p, const SpacePtr& space, std::shared_ptr<PdfImage> mask = nullptr, std::vector<int> maskColors = {})
 {
     const size_t comps = space->comps();
     bool dct = false;
@@ -163,6 +163,7 @@ void paintImage(Interp& ip, ImageParams p, const SpacePtr& space)
     img.w = static_cast<uint32_t>(p.w);
     img.h = static_cast<uint32_t>(p.h);
     img.interpolate = p.interpolate;
+    img.mask = std::move(mask);
     const auto device = [](const Space& s) -> std::optional<PdfImage::Space> {
         if (s.k == Space::K::Gray) return PdfImage::Space::Gray;
         if (s.k == Space::K::Rgb) return PdfImage::Space::Rgb;
@@ -182,6 +183,9 @@ void paintImage(Interp& ip, ImageParams p, const SpacePtr& space)
         img.dct = dct;
         img.data = deep ? unpacked(data, p, comps) : std::move(data);
         img.decode = std::move(p.decode);
+        if (deep)
+            for (int& c : maskColors) c >>= p.bpc - 8;
+        img.maskColors = std::move(maskColors);
         return ip.out->image(ip.gs.clip, cm, std::move(img), nullptr, ip.gs.overprint);
     }
     // Les autres espaces (tons directs, palettes de tons directs, Lab) : chaque pixel est converti
@@ -224,6 +228,22 @@ void paintImage(Interp& ip, ImageParams p, const SpacePtr& space)
     const auto n = static_cast<size_t>(packColors(colors, table));
     img.space = n == 4 ? PdfImage::Space::Cmyk : n == 1 ? PdfImage::Space::Gray : PdfImage::Space::Rgb;
     img.indexed = false;
+    if (!maskColors.empty()) {
+        // Les couleurs masquées ne se lisent plus après la conversion : un masque les remplace
+        img.mask = std::make_shared<PdfImage>();
+        img.mask->w = img.w;
+        img.mask->h = img.h;
+        const size_t row = (p.w + 7) / 8;
+        img.mask->data.assign(row * p.h, '\0');
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            bool hidden = true;
+            for (size_t c = 0; c < comps; ++c) {
+                const int sample = static_cast<uint8_t>(data[i * comps + c]);
+                hidden = hidden && sample >= maskColors[2 * c] >> (p.bpc - keep) && sample <= maskColors[2 * c + 1] >> (p.bpc - keep);
+            }
+            if (hidden) img.mask->data[i / p.w * row + i % p.w / 8] |= static_cast<char>(0x80u >> i % p.w % 8);
+        }
+    }
     img.data.reserve(pixels.size() * n);
     for (const uint32_t i : pixels) img.data.append(table, i * n, n);
     ip.out->image(ip.gs.clip, cm, std::move(img), nullptr, ip.gs.overprint);
@@ -247,7 +267,31 @@ void image(Interp& ip)
     const Obj top = ip.pop();
     if (top.isDict()) {
         const SpacePtr space = ip.gs.space;
-        return paintImage(ip, dictParams(ip, top.d, space->comps()), space);
+        const size_t comps = space->comps();
+        const int64_t kind = toInt(numberOf(ip, top.d, "ImageType").value_or(1));
+        if (kind == 3 && toInt(numberOf(ip, top.d, "InterleaveType").value_or(0)) == 3) {
+            // Une image et son masque, lus à part ; ils couvrent la même place
+            const Obj pixels = ip.get(top.d, "DataDict"), cover = ip.get(top.d, "MaskDict");
+            if (!pixels.isDict() || !cover.isDict()) raise("typecheck");
+            ImageParams m = dictParams(ip, cover.d, 1);
+            m.bpc = 1;
+            bool dct = false;
+            const auto mask = std::make_shared<PdfImage>();
+            mask->data = readSamples(ip, m, 1, dct);
+            mask->w = static_cast<uint32_t>(m.w);
+            mask->h = static_cast<uint32_t>(m.h);
+            if (!m.decode.empty() && m.decode[0] > 0.5) mask->decode = {1, 0};
+            return paintImage(ip, dictParams(ip, pixels.d, comps), space, dct || !m.w || !m.h ? nullptr : mask);
+        }
+        ImageParams p = dictParams(ip, top.d, comps);
+        std::vector<int> hidden;
+        if (kind == 4) {
+            // Une couleur, ou un intervalle par couche, qui ne se peint pas
+            const std::vector<double> v = numbers(ip.get(top.d, "MaskColor"));
+            if (v.size() != comps && v.size() != 2 * comps) raise("rangecheck");
+            for (size_t i = 0; i < 2 * comps; ++i) hidden.push_back(static_cast<int>(std::clamp(v[v.size() == comps ? i / 2 : i], 0.0, 65535.0)));
+        }
+        return paintImage(ip, std::move(p), space, nullptr, std::move(hidden));
     }
     bool unused = false;
     paintImage(ip, oldParams(ip, {top}, false, unused), Space::gray());

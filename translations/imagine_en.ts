@@ -34387,6 +34387,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>L&apos;EPS n&apos;a pas pu être lu : %1</source>
         <translation>The EPS could not be read: %1</translation>
     </message>
+    <message>
+        <source>Le dessin demande trop de temps.</source>
+        <translation>Drawing it takes too long.</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

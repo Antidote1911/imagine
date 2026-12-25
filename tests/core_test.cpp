@@ -40331,6 +40331,9 @@ void testPostScriptFonts()
                                                          "1 begincidchar <41> 5 endcidchar endcmap CMapName currentdict /CMap defineresource pop end end "
                                                          "/U /One-H [/T] composefont pop /U findfont 10 scalefont setfont 10 40 moveto (AA) show"));
     CHECK(psLines(cid, "f") == 4 && has(cid, "16.5 20 m\n") && has(cid, "16.5 40 m\n"));
+    // La même police CID, en programmes Type 1
+    const std::string old = run(cidType1(cidGlyphs(), "/T-Identity-H findfont 10 scalefont setfont 10 20 moveto <00050005> show"));
+    CHECK(psLines(old, "f") == 2 && has(old, "10.5 20 m\n") && has(old, "16.5 20 m\n"));
     // En vertical, le glyphe pend de son origine verticale et avance d'un cadratin vers le bas
     const std::string down = run(startData(tinyCff(true), "/T-Identity-V findfont 10 scalefont setfont 10 40 moveto <00050005> show"));
     CHECK(has(down, "7.5 31.2 m\n") && has(down, "7.5 21.2 m\n"));
@@ -40395,6 +40398,22 @@ void testPostScriptRender()
     CHECK(near(images, 43, 30, red) && near(images, 57, 30, none));
     CHECK(near(images, 73, 37, black) && near(images, 87, 37, {255, 255, 255, 255}) && near(images, 73, 23, {255, 255, 255, 255}) && near(images, 87, 23, black));
     CHECK(near(images, 13, 55, red) && near(images, 27, 55, blue) && near(images, 43, 55, black) && near(images, 57, 55, {255, 255, 255, 255}));
+    // Télécopie : la même image de 32 × 4 en groupe 4, en groupe 3 à une et deux dimensions, et sans marque de ligne
+    for (const auto& [k, data] : {std::pair("/K -1", "26a29a8513305c9a83511b0dc0040040"), {"/K 0", "0013516a14006a05c004d41a80046c"}, {"/K 1", "0019a8b50a00213305c0066a0d40022361b8"},
+                                  {"/K 0 /EncodedByteAlign true", "3516a140a8173506a01b"}}) {
+        const auto fax = render(eps(std::string("gsave 10 20 translate 64 40 scale << /ImageType 1 /Width 32 /Height 4 /BitsPerComponent 1 /Decode [0 1] /ImageMatrix [32 0 0 -4 0 4] /DataSource currentfile "
+                                                "/ASCIIHexDecode filter << /BlackIs1 true /Columns 32 /Rows 4 ") + k + " >> /CCITTFaxDecode filter >> image\n" + data + ">\ngrestore 1 0 0 setrgbcolor 80 20 20 20 rectfill"));
+        const std::array<int, 4> white{255, 255, 255, 255};
+        CHECK(near(fax, 20, 55, white) && near(fax, 40, 55, black) && near(fax, 60, 55, white) && near(fax, 20, 45, black) && near(fax, 60, 45, white) && near(fax, 40, 35, white) && near(fax, 40, 25, black) && near(fax, 90, 30, red));
+    }
+    // Une image et son masque ; une couleur qui ne se peint pas, y compris dans une palette de tons directs
+    const auto holes = render(eps("/DeviceRGB setcolorspace gsave 10 20 translate 20 20 scale << /ImageType 3 /InterleaveType 3 "
+                                  "/DataDict << /ImageType 1 /Width 1 /Height 1 /BitsPerComponent 8 /Decode [0 1 0 1 0 1] /ImageMatrix [1 0 0 -1 0 1] /DataSource <ff0000> >> "
+                                  "/MaskDict << /ImageType 1 /Width 2 /Height 1 /BitsPerComponent 1 /Decode [0 1] /ImageMatrix [2 0 0 -1 0 1] /DataSource <40> >> >> image grestore "
+                                  "gsave 40 20 translate 20 20 scale << /ImageType 4 /MaskColor [0 255 0] /Width 2 /Height 1 /BitsPerComponent 8 /Decode [0 1 0 1 0 1] /ImageMatrix [2 0 0 -1 0 1] /DataSource <00ff000000ff> >> image grestore "
+                                  "gsave 70 20 translate 20 20 scale [/Indexed [/Separation /Rouge /DeviceRGB { 1 exch sub dup 1 3 1 roll }] 1 <00ff>] setcolorspace "
+                                  "<< /ImageType 4 /MaskColor [0] /Width 2 /Height 1 /BitsPerComponent 1 /Decode [0 1] /ImageMatrix [2 0 0 -1 0 1] /DataSource <40> >> image grestore"));
+    CHECK(near(holes, 15, 30, red) && near(holes, 25, 30, none) && near(holes, 45, 30, none) && near(holes, 55, 30, blue) && near(holes, 75, 30, none) && near(holes, 85, 30, red));
     // Une palette de tons directs : l'indice choisit la teinte
     const auto inks = render(eps("gsave 10 20 translate 40 20 scale [/Indexed [/Separation /Rouge /DeviceRGB { 1 exch sub dup 1 3 1 roll }] 1 <00ff>] setcolorspace "
                                  "<< /ImageType 1 /Width 2 /Height 1 /BitsPerComponent 1 /Decode [0 1] /ImageMatrix [2 0 0 -1 0 1] /DataSource <40> >> image grestore"));
@@ -40408,6 +40427,15 @@ void testPostScriptRender()
                                    "<< /ShadingType 6 /ColorSpace /DeviceRGB /DataSource [0 70 50 70 53 70 56 70 60 75 60 80 60 85 60 85 56 85 53 85 50 80 50 75 50 0 1 0 0 1 0 0 1 0 0 1 0] >> shfill"));
     CHECK(near(smooth, 11, 30, red, 20) && near(smooth, 48, 30, blue, 20) && near(smooth, 30, 30, {127, 0, 127, 255}, 20) && near(smooth, 70, 35, green) && near(smooth, 79, 35, blue));
     CHECK(near(smooth, 12, 50, blue) && near(smooth, 28, 50, red) && near(smooth, 50, 50, red) && near(smooth, 42, 60, none) && near(smooth, 77, 55, green));
+    // Aucune rangée de pixels ne manque à la hauteur d'un sommet
+    const auto mesh = render(eps("<< /ShadingType 4 /ColorSpace /DeviceRGB /DataSource [0 20 20 1 0 0 0 60 40 1 0 0 0 20 60 1 0 0] >> shfill"));
+    for (int y = 25; y < 55; ++y) CHECK(near(mesh, 24, y, red));
+    // Un programme exécuté à travers deux filtres : la marque de fin du second n'est pas du programme
+    CHECK(near(render(eps("currentfile /ASCIIHexDecode filter /RunLengthDecode filter cvx exec\n16" + hex("1 0 0 setrgbcolor 10 20") + "10" + hex(" 100 50 rectfill ") + "80>\n0 1 0 setrgbcolor 60 20 50 50 rectfill")), 20, 30, red));
+    // Des données en trop après une image n'arrêtent pas le programme
+    const auto more = render(eps("gsave 10 20 translate 20 20 scale 1 1 8 [1 0 0 -1 0 1] currentfile /ASCIIHexDecode filter /RunLengthDecode filter image\n"
+                                 "0000 01ff00 ff00 80>\ngrestore 1 0 0 setrgbcolor 60 20 20 20 rectfill"));
+    CHECK(near(more, 20, 30, black) && near(more, 70, 30, red));
     // Motifs : les bandes de la cellule, dans sa couleur ou dans celle du programme ; les tons directs prennent celle de leur espace de rechange
     const auto tiles = render(eps("<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /PaintProc { pop 1 0 0 setrgbcolor 0 0 10 20 rectfill } >> matrix makepattern setpattern 20 20 40 20 rectfill "
                                   "<< /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4 /PaintProc { pop 0 0 4 4 rectfill } >> matrix makepattern /S exch def "
@@ -40469,6 +40497,21 @@ void testPostScriptHostile()
     const PsConverted glyphs = psConvert(eps("10 20 1 1 rectfill " + slow + ">> >> definefont pop /F 1 selectfont { 0 0 moveto (ABCDEFGH) show } loop"), small);
     CHECK(!glyphs.warnings.empty());
 
+    // Des motifs trop serrés, emboîtés ou lourds et des mailles trop nombreuses coûteraient des minutes au rendu : arrêtés avant
+    std::string nested = "/P0 << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /PaintProc { pop 0 0 5 5 rectfill } >> matrix makepattern def ";
+    for (int i = 1; i < 14; ++i)
+        nested += "/P" + std::to_string(i) + " << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 100 100] /XStep 60 /YStep 60 /PaintProc { pop P" + std::to_string(i - 1) + " setpattern 0 0 100 100 rectfill } >> matrix makepattern def ";
+    const auto tiled = [](const char* box, const char* step) {
+        return std::string("<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox ") + box + " /XStep " + step + " /YStep " + step + " /PaintProc { pop 0 0 100 100 rectfill } >> matrix makepattern setpattern 10 20 100 50 rectfill";
+    };
+    for (const std::string& body : {nested + "P13 setpattern 10 20 100 50 rectfill", tiled("[0 0 1 1]", "0.001"), tiled("[0 0 100 100]", "0.1"),
+                                    std::string("{ << /ShadingType 6 /ColorSpace /DeviceGray /DataSource [0 10 20 10 40 10 60 10 70 40 70 70 70 110 70 110 60 110 40 110 20 70 20 40 20 0 1 0 1] >> shfill } loop")}) {
+        const PsConverted r = psConvert(eps("10 20 1 1 rectfill " + body), {5'000'000, size_t{256} << 20});
+        CHECK(r.error.empty() && r.warnings.size() == 1 && has(r.warnings[0], "trop long"));
+    }
+    const PsConverted fine = psConvert(eps(tiled("[0 0 1 1]", "0.5")));
+    CHECK(fine.error.empty() && fine.warnings.empty());
+
     // Aucun accès aux fichiers : ces opérateurs n'existent pas, ou refusent
     const std::filesystem::path victim = std::filesystem::temp_directory_path() / "imagine-ps-essai.txt";
     std::ofstream(victim) << "reste";
@@ -40521,8 +40564,9 @@ void testPostScriptDamaged()
     damage(dos, 300, 600);
     damage(startData(tinyCff(false), show("T")), 200, 400);
     damage(startData(tinyCff(true), show("T-Identity-H")), 200, 400);
+    damage(cidType1(cidGlyphs(), show("T-Identity-H")), 200, 400);
     // Les données des polices et des filtres abîmées avant d'être écrites dans le programme : il les lit jusqu'au bout
-    const std::string ttf = tinyTtf(), names = tinyCff(false), cids = tinyCff(true);
+    const std::string ttf = tinyTtf(), names = tinyCff(false), cids = tinyCff(true), olds = cidGlyphs();
     for (int i = 0; i < 1500; ++i) {
         const auto bad = [&](std::string s) {
             if (i % 3 == 0) s.resize(random() % s.size());
@@ -40532,13 +40576,14 @@ void testPostScriptDamaged()
         (void)psConvert(eps(type42(bad(ttf)) + show("T42")), limits);
         (void)psConvert(startData(bad(names), show("T")), limits);
         (void)psConvert(startData(bad(cids), show("T-Identity-H")), limits);
+        (void)psConvert(cidType1(bad(olds), show("T-Identity-H")), limits);
         std::string glyph, noise;
         for (unsigned n = random() % 60; n-- > 0;) glyph += static_cast<char>(random() % 3 ? random() % 32 : random());
         for (unsigned n = random() % 200; n-- > 0;) noise += static_cast<char>(random());
         (void)psConvert(eps("/F << /FontType 1 /FontMatrix [0.001 0 0 0.001 0 0] /Encoding StandardEncoding /Private << /lenIV -1 /Subrs [<" + hex(glyph) + "> <0b>] >> /CharStrings << /A <" + hex(glyph) + "> /B <" + hex(noise) +
                             "> >> >> definefont pop " + show("F")),
                         limits);
-        for (const char* filter : {"/FlateDecode", "/LZWDecode", "/RunLengthDecode", "/CCITTFaxDecode", "/DCTDecode", "/ASCII85Decode", "<< /Predictor 15 /Columns 5 /Colors 3 >> /LZWDecode"})
+        for (const char* filter : {"/FlateDecode", "/LZWDecode", "/RunLengthDecode", "/CCITTFaxDecode", "<< /K -1 /Columns 40 >> /CCITTFaxDecode", "<< /K 1 /Columns 7 /EncodedByteAlign true >> /CCITTFaxDecode", "/DCTDecode", "/ASCII85Decode", "<< /Predictor 15 /Columns 5 /Colors 3 >> /LZWDecode"})
             (void)psConvert(eps("<" + hex(noise) + "> " + filter + " filter 1000 string readstring pop pop"), limits);
     }
 }

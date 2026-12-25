@@ -167,6 +167,7 @@ PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits, c
     out.box = *box;
     try {
         ps::Interp ip(std::string(program), {out.box[0], out.box[1]}, limits, progress);
+        ip.out->setPage({out.box[2] - out.box[0], out.box[3] - out.box[1]}, limits.steps);
         std::string error = ip.run();
         out.steps = ip.steps;
         out.memory = ip.memory;

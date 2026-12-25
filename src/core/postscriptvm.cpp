@@ -520,6 +520,7 @@ std::optional<Obj> Interp::scanToken(size_t src, int& brace, bool& immediate)
 
 std::optional<Obj> Interp::scan(size_t src)
 {
+    srcs.resume(src);
     const uint64_t before = srcs.read_;
     std::vector<std::vector<Obj>> open;
     for (;;) {
