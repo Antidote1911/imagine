@@ -8982,6 +8982,8 @@ void MainWindow::cropAndStraightenPhotos()
         QMessageBox::information(this, tr("Imagine"), tr("Aucune photo n'a été trouvée sur un fond uniforme."));
         return;
     }
+    // La sélection a servi : elle s'en va, en une étape (PhotoCraft #29955)
+    if (s->doc().hasSelection()) s->selectMask({}, tr("Rogner et redresser les photos"));
     const QString source = QFileInfo(s->title()).completeBaseName().isEmpty() ? s->title() : QFileInfo(s->title()).completeBaseName();
     for (size_t k = 0; k < photos.size(); ++k) {
         auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
@@ -16872,7 +16874,7 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape});
     else v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
                      s->setLayerFill(at, *fillClipboard_);
-                     s->commit(tr("Coller le remplissage"));
+                     s->commit(tr("Définir le remplissage du calque de forme")); // (PhotoCraft #27738)
                  },
                  free && l->fill && fillClipboard_});
     v.push_back({QString(), tr("Coller le contour complet"), [this, s, at] { s->setShapeStroke(at, strokeClipboard_); }, free && strokeClipboard_});

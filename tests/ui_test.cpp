@@ -15650,6 +15650,7 @@ private slots:
         QCOMPARE(s->doc().active(), f1 + 1);
         QVERIFY(!find({140, 40}, QStringLiteral("Copier le contour complet"))->enabled);
         find({140, 40}, QStringLiteral("Coller le remplissage"))->run();
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Définir le remplissage du calque de forme"));
         find({140, 40}, QStringLiteral("Coller le contour complet"))->run();
         QVERIFY(s->doc().layer(f1 + 1).fill->color == s->doc().layer(f1).fill->color);
         QCOMPARE(s->doc().layer(f1 + 1).stroke->width, 3.f);
@@ -72614,12 +72615,14 @@ private slots:
         QTRY_VERIFY(!crop->isEnabled());
         s->setActiveLayer(1);
         QTRY_VERIFY(crop->isEnabled());
-        const int before = s->history().index();
+        s->selectAll();
+        const int before = s->history().index() + 1;
         crop->trigger();
         // Deux nouveaux documents, droits, de la taille des photos ; le scan ne change pas
         QTabWidget* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
         QCOMPARE(tabs->count(), 3);
-        QCOMPARE(s->history().index(), before);
+        QCOMPARE(s->history().index(), before); // la sélection s'en va, en une étape
+        QVERIFY(!s->doc().hasSelection());
         Session* last = w.currentSession();
         QVERIFY(last != s && last->title().endsWith(QStringLiteral(" copie 2")));
         QVERIFY(std::abs(last->doc().width() - 200) <= 4 && std::abs(last->doc().height() - 120) <= 4);
