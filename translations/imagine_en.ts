@@ -15493,8 +15493,44 @@ Do you want to continue?</translation>
         <translation>Set Shape Layer Fill</translation>
     </message>
     <message>
+        <source>Rotation impossible : le calque est verrouillé.</source>
+        <translation>Cannot rotate: the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Symétrie impossible : le calque est verrouillé.</source>
+        <translation>Cannot flip: the layer is locked.</translation>
+    </message>
+    <message>
         <source>Rogner et redresser les photos</source>
         <translation>Crop and Straighten Photos</translation>
+    </message>
+    <message>
+        <source>Supprimer la sélection</source>
+        <translation>Delete Selection</translation>
+    </message>
+    <message>
+        <source>Terminez d&apos;abord la transformation en cours.</source>
+        <translation>Finish the current transform first.</translation>
+    </message>
+    <message>
+        <source>Remplissage d&apos;après le contenu…</source>
+        <translation>Content-Aware Fill…</translation>
+    </message>
+    <message>
+        <source>Couleur de remplissage…</source>
+        <translation>Fill Color…</translation>
+    </message>
+    <message>
+        <source>Motif de remplissage…</source>
+        <translation>Fill Pattern…</translation>
+    </message>
+    <message>
+        <source>Remplir la sélection</source>
+        <translation>Fill Selection</translation>
+    </message>
+    <message>
+        <source>%1 calques</source>
+        <translation>%1 layers</translation>
     </message>
 </context>
 <context>
@@ -18639,6 +18675,22 @@ Do you want to continue?</translation>
         <source>Paragraphe de droite à gauche</source>
         <translation>Right-to-left paragraph direction</translation>
     </message>
+    <message>
+        <source>Justification…</source>
+        <translation>Justification…</translation>
+    </message>
+    <message>
+        <source>Justification</source>
+        <translation>Justification</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>Interlignage auto :</source>
+        <translation>Auto Leading:</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>
@@ -20303,6 +20355,34 @@ Do you want to continue?</translation>
     <message>
         <source>Le premier disque coché sert ; le suivant le remplace quand il est plein, inaccessible ou à sa taille maximale. Ils ne reçoivent pour l&apos;instant que d&apos;anciens états d&apos;historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres.</source>
         <translation>The first enabled disk is used; the next one takes over when it is full, unavailable or at its size limit. For now they only receive older history states: the layers of open documents stay in memory. 5% of the disk, and at least 1 GB, always stay free.</translation>
+    </message>
+    <message>
+        <source>Afficher les menus contextuels et déroulants simplifiés</source>
+        <translation>Show Simplified Context and Flyout Menus</translation>
+    </message>
+    <message>
+        <source>Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes.</source>
+        <translation>Shortens the Layers panel menus for a pixel layer; when off, they show every command.</translation>
+    </message>
+    <message>
+        <source>Bordure :</source>
+        <translation>Border:</translation>
+    </message>
+    <message>
+        <source>Ombre portée</source>
+        <translation>Drop Shadow</translation>
+    </message>
+    <message>
+        <source>Ligne</source>
+        <translation>Line</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Ce qui sépare le document de la zone qui l&apos;entoure.</source>
+        <translation>How the edge of the document is marked against the area around it.</translation>
     </message>
 </context>
 <context>
@@ -28038,6 +28118,18 @@ Do you want to continue?</translation>
         <source>Ce changement de mode demande %1 couches, et un document en a %2 au plus : supprimez d&apos;abord des couches.</source>
         <translation>This mode change needs %1 channels, and a document has at most %2: delete some channels first.</translation>
     </message>
+    <message>
+        <source>Le remplissage d&apos;après le contenu demande un seul calque sélectionné</source>
+        <translation>Content-Aware Fill needs a single selected layer</translation>
+    </message>
+    <message>
+        <source>Le remplissage d&apos;après le contenu demande un calque sélectionné</source>
+        <translation>Content-Aware Fill needs a selected layer</translation>
+    </message>
+    <message>
+        <source>Les calques ne peuvent pas être copiés entre les modes de couleur de ces deux documents.</source>
+        <translation>The layers cannot be copied between the color modes of these two documents.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -28961,6 +29053,91 @@ Do you want to continue?</translation>
     <message>
         <source>Couleur :</source>
         <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Styles de caractères</source>
+        <translation>Character Styles</translation>
+    </message>
+    <message>
+        <source>Supprimer le style de caractère « %1 » ?</source>
+        <translation>Delete the character style “%1”?</translation>
+    </message>
+    <message>
+        <source>Oui</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>Non</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t Show Again</translation>
+    </message>
+    <message>
+        <source>Charger</source>
+        <translation>Load</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Ignorer</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Documents PSD et PSB (*.psd *.psb)</source>
+        <translation>PSD and PSB documents (*.psd *.psb)</translation>
+    </message>
+    <message>
+        <source>Charger les styles de caractères</source>
+        <translation>Load Character Styles</translation>
+    </message>
+    <message>
+        <source>Charger les styles de caractères…</source>
+        <translation>Load Character Styles…</translation>
+    </message>
+    <message>
+        <source>Aucun style de caractère chargé : « %1 » n&apos;en contient pas.</source>
+        <translation>No character styles were loaded: “%1” contains none.</translation>
+    </message>
+    <message>
+        <source>Aucun style de caractère chargé : « %1 » n&apos;a pas pu être lu comme un fichier PSD ou PSB. %2</source>
+        <translation>No character styles were loaded: “%1” could not be read as a PSD or PSB file. %2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n style(s) de ce fichier existe(nt) déjà sous ce nom dans le document.</source>
+        <translation>
+            <numerusform>%n style in this file already exists under that name in the document.</numerusform>
+            <numerusform>%n styles in this file already exist under those names in the document.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n style(s) nouveau(x) sera (seront) ajouté(s).</source>
+        <translation>
+            <numerusform>%n new style will be added.</numerusform>
+            <numerusform>%n new styles will be added.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Remplacer donne aux styles du document les réglages du fichier. Ignorer les laisse comme ils sont.</source>
+        <translation>Replace gives the document&apos;s styles the settings of the file. Skip leaves them as they are.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n style(s) de caractères chargé(s).</source>
+        <translation>
+            <numerusform>%n character style loaded.</numerusform>
+            <numerusform>%n character styles loaded.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Interlignage auto :</source>
+        <translation>Auto Leading:</translation>
     </message>
 </context>
 <context>
@@ -34414,6 +34591,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Le dessin demande trop de temps.</source>
         <translation>Drawing it takes too long.</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (déformation illisible).</source>
+        <translation>The file is damaged (unreadable warp).</translation>
+    </message>
+    <message>
+        <source>Les points d&apos;angle de la déformation seront lisses à la réouverture du PSD. Enregistrez au format .imagine pour les conserver.</source>
+        <translation>The corner points of the warp will be smooth when the PSD is reopened. Save in the .imagine format to keep them.</translation>
     </message>
 </context>
 <context>

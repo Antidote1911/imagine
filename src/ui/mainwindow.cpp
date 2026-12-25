@@ -380,7 +380,7 @@ bool actionRecordable(const QString& id)
                               // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
                               "edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
-                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.transform.toggleWarpGuides", "edit.puppetWarp", "edit.perspectiveWarp",
+                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.transform.convertWarpAnchorPoint", "edit.transform.toggleWarpGuides", "edit.puppetWarp", "edit.perspectiveWarp",
                               "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
@@ -1373,6 +1373,13 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::smartFilterOptionsRequested, this, [this](int layer, int k) {
         QTimer::singleShot(0, this, [this, layer, k] { smartFilterBlendingOptions(layer, k); });
     });
+    connect(layersPanel_, &LayersPanel::escapePressed, this, [this] {
+        CanvasWidget* c = currentCanvas();
+        if (!c) return;
+        c->setFocus();
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(c, &press);
+    });
     connect(layersPanel_, &LayersPanel::editTextRequested, this, [this](int layer) {
         CanvasWidget* c = currentCanvas();
         if (!c || layer < 0 || layer >= c->session()->doc().layerCount() || !c->session()->doc().layer(layer).text) return;
@@ -1649,7 +1656,13 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
     pathsPanel_ = new PathsPanel;
-    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
+    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) {
+        // Contour du tracé : les composants choisis avec Sélection de tracé, s'il y en a, sinon tout le tracé (PhotoCraft e2005ee944)
+        const Session* s = currentSession();
+        const CanvasWidget* c = currentCanvas();
+        const bool part = a == PathsPanel::Action::Stroke && s && c && tools_.tool == Tool::PathSelection && s->editedPath() == s->targetPath();
+        pathAction(a, dialog, part ? c->selectedComponents() : std::vector<int>());
+    });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
     panelRows_.insert(QStringLiteral("color"), [this](QMenu& m) { colorPanel_->fillPanelMenu(m); });
@@ -1678,6 +1691,7 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("brushes"), [this](QMenu& m) { brushesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("brushSettings"), [this](QMenu& m) { brushSettingsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("character"), [this](QMenu& m) { characterPanel_->fillMenu(m); });
+    panelRows_.insert(QStringLiteral("paragraph"), [this](QMenu& m) { paragraphPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
     // Tracés : pas de lignes dans PhotoCraft (son menu du clic droit reste dans le panneau)
@@ -1707,6 +1721,9 @@ void MainWindow::createDocks()
         show->setCheckable(true);
         show->setChecked(layersPanel_->filtersShown());
         m.addAction(tr("Options de panneau…"), layersPanel_, &LayersPanel::editOptions);
+        // Le menu court s'arrête là
+        if (const CanvasWidget* c = currentCanvas(); c && c->session()->doc().selectedLayers().size() == 1
+            && !simplifiedLayerItems(c->session()->doc().activeOrNone()).empty()) return;
         m.addSeparator();
         m.addAction(tr("Réduire tous les groupes"), this, [this] { layersPanel_->collapseAllGroups(); })->setEnabled(currentCanvas() != nullptr);
         m.addSeparator();
@@ -2717,6 +2734,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  askDeleteNote(s->selectedNote());
                  return;
              }
+             if (s && currentCanvas()->clearsWorkPath()) { // le tracé, pas les pixels du calque (PhotoCraft #29600)
+                 if (currentCanvas()->isTransforming()) statusBar()->showMessage(tr("Terminez d'abord la transformation en cours."), 5000);
+                 else s->deletePath(s->chosenPath(), tr("Supprimer la sélection"));
+                 return;
+             }
              if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toToolColor(tools_.background)));
          }}},
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
@@ -2904,6 +2926,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.splitWarpVertically"), {[this] { splitWarp(int(img::WarpSplit::Vertical)); }}},
         {QStringLiteral("edit.transform.splitWarpCrosswise"), {[this] { splitWarp(int(img::WarpSplit::Crosswise)); }}},
         {QStringLiteral("edit.transform.removeWarpSplit"), {[this] { splitWarp(int(img::WarpSplit::Remove)); }}},
+        {QStringLiteral("edit.transform.convertWarpAnchorPoint"), {[this] {
+            if (CanvasWidget* c = currentCanvas(); c && c->convertWarpAnchor()) updateActions();
+        }}},
         {QStringLiteral("edit.transform.toggleWarpGuides"), {[this] {
              CanvasWidget* c = currentCanvas();
              const auto& warp = tools_.transform.warp;
@@ -2919,7 +2944,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
              if (refusesHiddenTransform()) return;
-             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session())) && !c->repeatTransform(*tools_.lastTransform))
+             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session(), true)) && !c->repeatTransform(*tools_.lastTransform))
                  statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
          }}},
         {QStringLiteral("image.canvasSize"), {[this] { canvasSizeDialog(); }}},
@@ -3538,7 +3563,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* factor = new QDoubleSpinBox;
                  factor->setObjectName(QStringLiteral("pixelAspectFactor"));
                  factor->setRange(0.1, 10);
-                 factor->setDecimals(4);
+                 factor->setDecimals(3);
+                 factor->setSingleStep(0.1);
                  factor->setValue(1);
                  form->addRow(tr("Nom :"), name);
                  form->addRow(tr("Facteur :"), factor);
@@ -4274,12 +4300,25 @@ void MainWindow::selectWorkspace(const QString& id)
     setHomeVisible(false);
     if (!kBuiltinWorkspaces.contains(id) && !(id.startsWith(QLatin1String("custom:")) && customWorkspaces().contains(id.mid(7)))) return;
     if (id != workspace_) {
+        if (panelsHidden_ != 0) togglePanels(true); // la barre d'options masquée par Tab n'est pas celle de l'espace
+        // Chaque espace garde sa barre d'options, montrée ou masquée, même après Réinitialiser (PhotoCraft #31226)
+        keepOptionsBarShown();
         storeWorkspaceChanges(); // Photoshop garde les changements d'un espace jusqu'à Réinitialiser
         workspace_ = id;
         QSettings().setValue(QStringLiteral("workspace/current"), id);
         applyWorkspace(id);
+        optionsBar_->setVisible(!QSettings().value(QStringLiteral("workspace/optionsHidden")).toStringList().contains(id));
     }
     refreshWorkspaceMenu();
+}
+
+void MainWindow::keepOptionsBarShown()
+{
+    QSettings s;
+    QStringList hidden = s.value(QStringLiteral("workspace/optionsHidden")).toStringList();
+    hidden.removeAll(workspace_);
+    if (!optionsBar_->toggleViewAction()->isChecked()) hidden << workspace_;
+    s.setValue(QStringLiteral("workspace/optionsHidden"), hidden);
 }
 
 void MainWindow::resetWorkspace()
@@ -4295,6 +4334,7 @@ QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStr
 
 void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
 {
+    if (panelsHidden_ == 0) keepOptionsBarShown();
     QSettings s;
     QStringList names = customWorkspaces();
     if (!names.contains(name)) names << name;
@@ -4308,6 +4348,7 @@ void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
     s.setValue(QStringLiteral("workspace/modified"), modified);
     workspace_ = QStringLiteral("custom:") + name;
     s.setValue(QStringLiteral("workspace/current"), workspace_);
+    if (panelsHidden_ == 0) keepOptionsBarShown(); // le nouvel espace prend la barre du moment
     refreshWorkspaceMenu();
 }
 
@@ -4511,6 +4552,10 @@ void MainWindow::createMenus()
         toggle("view.show.canvasGuides", &canvasGuides_);
         toggle("view.show.artboardGuides", &artboardGuides_);
         toggle("view.lockGuides", &viewExtras_.lockGuides);
+        // Un repère verrouillé ne reste pas choisi (PhotoCraft #29716)
+        connect(panels[QStringLiteral("view.lockGuides")], &QAction::toggled, this, [this](bool on) {
+            if (CanvasWidget* c = currentCanvas(); on && c) c->clearSelectedGuides();
+        });
         toggle("view.snap", &viewExtras_.snap);
         toggle("view.snapTo.guides", &viewExtras_.snapGuides);
         toggle("view.snapTo.grid", &viewExtras_.snapGrid);
@@ -4734,6 +4779,7 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
                                     id == QLatin1String("edit.transform.warp") || id == QLatin1String("edit.transform.removeWarpSplit") ||
+                                    id == QLatin1String("edit.transform.convertWarpAnchorPoint") ||
                                     id == QLatin1String("edit.transform.toggleWarpGuides") ||
                                     // Rotations et symétries : elles changent la boîte ouverte (PhotoCraft)
                                     id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
@@ -6160,13 +6206,15 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTabTitle(canvas);
         updateStatus();
     });
-    // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents ; « Redimensionner les
-    // fenêtres » ajuste la fenêtre flottante
+    // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents, sans changer la taille d'aucune
+    // fenêtre (PhotoCraft #27192) ; « Redimensionner les fenêtres » ajuste sinon la fenêtre flottante
     connect(canvas, &CanvasWidget::zoomToolUsed, this, [this, canvas] {
-        if (tools_.zoomAllWindows)
+        if (tools_.zoomAllWindows) {
             for (int i = 0; i < tabs_->count(); ++i)
                 if (auto* c = canvasAt(i); c && c != canvas) c->zoomTo(canvas->zoom(), QPointF(c->rect().center()));
-        if (tools_.zoomResizeWindows) fitWindowToZoom(canvas);
+        } else if (tools_.zoomResizeWindows) {
+            fitWindowToZoom(canvas);
+        }
     });
     // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant
     connect(canvas, &CanvasWidget::panned, this, [this, canvas](QPointF delta) {
@@ -6357,6 +6405,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateActions();
         if (tools_.tool == Tool::PathSelection) updateProperties();
     });
+    canvas->layerDragOut = [this, canvas](QPoint global, bool released, Qt::KeyboardModifiers mods) { return layerDragOut(canvas, global, released, mods); };
     connect(canvas, &CanvasWidget::convertBackgroundRequested, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
         QMessageBox box(QMessageBox::Question, tr("Imagine"),
@@ -6524,6 +6573,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         colorsChanged();
     });
     canvas->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(session)));
+    canvas->setBorder(static_cast<CanvasWidget::Border>(prefs_.canvasBorder));
     area_->addDocument(canvas, after, !prefs_.openAsTabs && !after); // les documents déjà ouverts restent où ils sont (PhotoCraft)
     for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // « :1 », « :2 » dès la deuxième
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
@@ -7754,7 +7804,7 @@ bool MainWindow::canPaint(Session* s)
 
 // Une transformation peut commencer : PhotoCraft la refuse avant d'ouvrir sa boîte. Elle ne peint pas, donc un texte reste
 // un texte et le verrou des pixels ne compte que pour les pixels sélectionnés (#28136)
-bool MainWindow::canTransform(Session* s)
+bool MainWindow::canTransform(Session* s, bool again)
 {
     if (s->alphaTarget() >= 0) return true;
     const auto refuse = [this](const QString& why, const img::Layer& l) {
@@ -7762,6 +7812,7 @@ bool MainWindow::canTransform(Session* s)
         return false;
     };
     if (const std::vector<int> many = s->transformMembers(); !many.empty()) {
+        if (!again && s->backgroundAmong()) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(0));
         for (int k : many) // un seul verrouillé l'empêche
             if (s->transformLocked(k)) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(k));
         return true;
@@ -8116,6 +8167,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (names.isEmpty()) return;
         if (chosen < 0)
             if (const auto it = std::find(indices.begin(), indices.end(), index); it != indices.end()) chosen = static_cast<int>(it - indices.begin());
+        // La valeur gardée si le champ la montre exactement, sinon 0 (PhotoCraft #29185)
+        if (const double shown = std::round(flatness * 10) / 10; std::abs(shown - flatness) <= 1.0 / 65536 && shown >= 0.2 && shown <= 100) flatness = shown;
+        else flatness = 0;
         const auto c = askClippingPath(this, names, chosen, flatness);
         if (!c) return;
         const int to = c->index >= 0 ? indices[static_cast<size_t>(c->index)] : -1;
@@ -8965,7 +9019,7 @@ void MainWindow::layersToFiles()
 
 // Fichier › Automatisation › Rogner et redresser les photos (règles de PhotoCraft) : les photos posées sur un
 // scan (l'image fusionnée, dans la sélection s'il y en a une) s'ouvrent chacune droite dans un nouveau document ;
-// le document d'origine ne change pas.
+// le document d'origine ne change pas, sauf sa sélection.
 void MainWindow::cropAndStraightenPhotos()
 {
     Session* s = idleSession();
@@ -9377,7 +9431,14 @@ static std::optional<QColor> opColor(const std::string& text)
     return QColor::fromRgbF(part(0), part(1), part(2));
 }
 
-void MainWindow::fillDialog()
+// Contenus de la boîte Remplir
+namespace fillwith {
+enum FillContents { Foreground, Background, Custom, ContentAware, Pattern, History, Black, Gray, White };
+}
+
+// contents : le remplissage choisi dans la barre des tâches d'une sélection, en Normal à 100 % quels que soient les réglages
+// gardés ; un remplissage immédiat ne les change pas (PhotoCraft #29038)
+void MainWindow::fillDialog(int wanted, FillStart start)
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking()) return;
@@ -9386,7 +9447,10 @@ void MainWindow::fillDialog()
         return;
     }
     if (!canPaint(s)) return;
-    enum Contents { Foreground, Background, Custom, ContentAware, Pattern, History, Black, Gray, White };
+    using enum fillwith::FillContents;
+    const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_)] {
+        if (start == FillStart::AtOnce) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;
+    });
 
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Remplir"));
@@ -9413,7 +9477,7 @@ void MainWindow::fillDialog()
     contents->setCurrentIndex(contents->findData(fillContents_));
     QColor custom = fillCustom_;
     // Les réglages d'une étape d'action dont la boîte s'ouvre
-    static constexpr std::pair<char, Contents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
+    static constexpr std::pair<char, fillwith::FillContents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
     auto given = img::atn::op(actionsPanel_->takeSettings());
     const auto givenScript = given ? img::atn::scriptFill(*given) : std::nullopt;
     if (givenScript) given->text = img::atn::parted(given->text).first, given->v = {'p', given->v[1], given->v[2], given->v[3]};
@@ -9423,10 +9487,12 @@ void MainWindow::fillDialog()
             if (given->v[0] == code) contents->setCurrentIndex(contents->findData(what));
         if (given->v[0] == 'c') custom = opColor(given->text).value_or(custom);
     }
-    connect(contents, &QComboBox::activated, &dlg, [&](int index) {
-        if (contents->itemData(index).toInt() != Custom) return;
+    const auto pickCustom = [&] {
         const QColor picked = ColorPickerDialog::getColor(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"), true);
         if (picked.isValid()) custom = picked;
+    };
+    connect(contents, &QComboBox::activated, &dlg, [&](int index) {
+        if (contents->itemData(index).toInt() == Custom) pickCustom();
     });
     auto* mode = new QComboBox;
     fillBlendModes(mode, true, true); // avec « Derrière » et « Effacer », comme dans Photoshop
@@ -9513,10 +9579,21 @@ void MainWindow::fillDialog()
             colorsChanged();
         }
     });
-    infoPanel_->showColorHint(infoHints_);
-    const int answer = dlg.exec();
-    infoPanel_->showColorHint(false);
-    if (answer != QDialog::Accepted) return;
+    if (wanted >= 0) {
+        contents->setCurrentIndex(contents->findData(wanted));
+        adapt->setChecked(true);
+        script->setChecked(false);
+        selectBlendMode(mode, img::BlendMode::Normal);
+        opacity->setValue(100);
+        if (!forced) preserve->setChecked(false);
+        if (wanted == Custom) QTimer::singleShot(0, &dlg, pickCustom); // comme le choix de Couleur… ; son Annuler garde la boîte
+    }
+    if (start != FillStart::AtOnce) {
+        infoPanel_->showColorHint(infoHints_);
+        const int answer = dlg.exec();
+        infoPanel_->showColorHint(false);
+        if (answer != QDialog::Accepted) return;
+    }
 
     fillContents_ = contents->currentData().toInt();
     const img::BlendMode chosen = blendModeOf(mode);
@@ -10606,6 +10683,11 @@ void MainWindow::currentChanged()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i); c && c != currentCanvas() && c->cropPending()) c->cancelCrop();
     Session* s = currentSession();
+    // Un autre onglet : sa vue revient dans les limites du défilement, zoom et angle gardés, en mode d'affichage standard et
+    // hors des mosaïques et des fenêtres flottantes (PhotoCraft #28289)
+    CanvasWidget* const from = std::exchange(lastCanvas_, currentCanvas());
+    if (from && lastCanvas_ && from != lastCanvas_ && screenMode_ == 0 && area_->frameCount() == 0 && !area_->isFloating(lastCanvas_) && lastCanvas_->isVisible())
+        lastCanvas_->keepInEdges();
     diagnostics::record("document.activated", s, &tools_);
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     layersPanel_->setSession(s);
@@ -10723,11 +10805,27 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                     cmd("select.modify.contract"), cmd("select.modify.feather"), cmd("select.selectAndMask")});
         b->addCommand(cmd("select.inverse"), "squares-exclude", tr("Inverser la sélection"));
         b->addCommand(cmd("layer.layerMask.revealSelection"), "circle-dot", tr("Créer un masque à partir de la sélection"));
-        b->addCommand(cmd("edit.fill"), "paint-bucket", tr("Remplir"));
-        QList<QAction*> adjustments; // les lignes de Calque › Nouveau calque de réglage
-        for (const MenuEntry& e : kMenus)
-            if (!std::strcmp(e.pathEn, "Layer/New Adjustment Layer")) adjustments << (std::strcmp(e.id, "---") ? cmd(e.id) : nullptr);
-        b->addMenu("contrast", tr("Nouveau calque de réglage"), adjustments);
+        // Remplir : trois lignes ouvrent la boîte sur leur contenu, les autres remplissent aussitôt (PhotoCraft #29038)
+        QList<QAction*> fills;
+        for (const auto& [what, label] : {std::pair{fillwith::ContentAware, tr("Remplissage d'après le contenu…")}, std::pair{fillwith::Custom, tr("Couleur de remplissage…")},
+                                          std::pair{fillwith::Pattern, tr("Motif de remplissage…")}, std::pair{fillwith::Foreground, tr("Couleur de premier plan")},
+                                          std::pair{fillwith::Background, tr("Couleur d'arrière-plan")}, std::pair{fillwith::Black, tr("Noir")},
+                                          std::pair{fillwith::White, tr("Blanc")}, std::pair{fillwith::Gray, tr("50 % gris")}}) {
+            auto* a = new QAction(label, b);
+            const auto start = fills.size() < 3 ? FillStart::Open : FillStart::AtOnce;
+            connect(a, &QAction::triggered, this, [this, what, start] { QTimer::singleShot(0, this, [this, what, start] { fillDialog(what, start); }); });
+            fills << a;
+        }
+        QToolButton* fill = b->addMenu("paint-bucket", tr("Remplir la sélection"), fills);
+        if (QAction* a = cmd("edit.fill")) {
+            fill->setEnabled(a->isEnabled());
+            connect(a, &QAction::changed, fill, [fill, a] { fill->setEnabled(a->isEnabled()); });
+        }
+        // Nouveau calque de réglage : le panneau Réglages devant (PhotoCraft #29039)
+        QToolButton* adjust = b->addText({}, QStringLiteral("selectionTaskBarAdjustments"), "contrast");
+        adjust->setToolTip(tr("Nouveau calque de réglage"));
+        adjust->setAccessibleName(tr("Nouveau calque de réglage"));
+        connect(adjust, &QToolButton::clicked, this, [this] { showPanel(QStringLiteral("adjustments")); });
         b->more();
         b->addCommand(cmd("select.deselect"), nullptr, tr("Désélectionner"));
         bar = b;
@@ -11158,16 +11256,14 @@ void MainWindow::updateTaskBar()
             context = QStringLiteral("crop %1 %2").arg(quintptr(s)).arg(c->cropEnds());
         } else if (c->isTransforming()) {
             // Transformation manuelle dans sa boîte : pas pour la déformation, la sélection transformée, l'échelle basée
-            // sur le contenu, la marionnette ni la perspective. La barre pend du bord gauche de la boîte, un bouton avant lui.
+            // sur le contenu, la marionnette ni la perspective. Centrée sous la boîte (PhotoCraft #28378)
             if (t.active && !t.warp && !t.contentAware && !t.puppet && !t.perspective && !s->transformingOutline() && tools_.tool != Tool::Crop) {
                 QPolygonF quad;
                 if (t.quad) for (const QPointF& p : *t.quad) quad << p;
                 else for (const QPointF& p : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(p);
                 anchor = view.map(quad).boundingRect();
-                anchor.setLeft(anchor.left() - 28);
                 kind = QStringLiteral("transform");
                 context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
-                align = ContextTaskBar::Align::Start;
             }
         } else if (tools_.tool == Tool::AdjustmentBrush) {
             kind = QStringLiteral("adjustmentBrush");
@@ -11219,14 +11315,12 @@ void MainWindow::updateTaskBar()
             kind = QStringLiteral("gradient");
             context = QStringLiteral("gradient %1 %2").arg(quintptr(s)).arg(l.uid);
         } else if (tools_.tool != Tool::Crop && d.hasSelection()) {
-            // Sélection : sous son bord bas, alignée sur son bord gauche ; sous l'image et centrée quand elle la couvre
+            // Sélection : centrée sous son bord bas (PhotoCraft #28378)
             const img::Rect& b = chosen;
             if (!b.empty()) {
-                const bool whole = b.x == 0 && b.y == 0 && b.w == d.width() && b.h == d.height();
                 kind = QStringLiteral("selection");
                 anchor = view.mapRect(QRectF(b.x, b.y, b.w, b.h));
                 context = QStringLiteral("selection %1 %2 %3 %4 %5").arg(quintptr(s)).arg(b.x).arg(b.y).arg(b.w).arg(b.h);
-                align = whole ? ContextTaskBar::Align::Center : ContextTaskBar::Align::Start;
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
@@ -11333,7 +11427,10 @@ int MainWindow::pasteboardSlot(const Session* s) const
 void MainWindow::applyPasteboards()
 {
     for (int i = 0; i < tabs_->count(); ++i)
-        if (auto* c = canvasAt(i)) c->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(c->session())));
+        if (auto* c = canvasAt(i)) {
+            c->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(c->session())));
+            c->setBorder(static_cast<CanvasWidget::Border>(prefs_.canvasBorder));
+        }
 }
 
 void MainWindow::setPasteboardChoice(int choice)
@@ -12540,7 +12637,14 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
         }
         return;
     }
-    if (Session* s = idleSession()) s->turnLayer(turn);
+    Session* s = idleSession();
+    if (!s) return;
+    if (s->backgroundAmong()) {
+        const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
+        QMessageBox::warning(this, tr("Imagine"), flip ? tr("Symétrie impossible : le calque est verrouillé.") : tr("Rotation impossible : le calque est verrouillé."));
+        return;
+    }
+    s->turnLayer(turn);
 }
 
 Session* MainWindow::idleSession() const
@@ -14413,6 +14517,7 @@ void MainWindow::updateActions()
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
     if (!chosenComponents(currentCanvas(), tools_.tool).empty()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
     if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
+    if (s && currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());
     const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
     commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit
@@ -14707,7 +14812,7 @@ void MainWindow::updateActions()
         // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
         commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
-        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill ||
+        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || (active->fill && !(active->locks & img::LockAll)) || // PhotoCraft #27154
             (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
         commands_[QStringLiteral("layer.frequencySeparation")]->setEnabled(s && s->canSeparateFrequencies());
         commands_[QStringLiteral("layer.switchFrequency")]->setEnabled(s && img::otherFrequency(s->doc()) >= 0);
@@ -15055,6 +15160,9 @@ void MainWindow::updateActions()
         const auto& w = tools_.transform.warp;
         a->setEnabled(a->isEnabled() && c && c->isTransforming() && w && w->mesh && (w->mesh->us.size() > 2 || w->mesh->vs.size() > 2));
     }
+    // Convertir le point d'ancrage : un seul point de fractionnement choisi, bord compris (PhotoCraft #28381)
+    if (QAction* a = commands_.value(QStringLiteral("edit.transform.convertWarpAnchorPoint")))
+        a->setEnabled(currentCanvas() && currentCanvas()->pickedSplitPoint().has_value());
     commands_[QStringLiteral("select.deselect")]->setEnabled(selected);
     commands_[QStringLiteral("select.inverse")]->setEnabled(selected);
     commands_[QStringLiteral("select.convertToShape")]->setEnabled(selected);
@@ -15279,14 +15387,169 @@ void MainWindow::closeEvent(QCloseEvent* e)
 Session* MainWindow::layerDropTarget(QPoint pos) const
 {
     CanvasWidget* active = currentCanvas();
-    if (!active) return nullptr;
-    Session* target = nullptr;
-    for (QWidget* w = childAt(pos); w && !target; w = w->parentWidget()) {
-        if (auto* c = qobject_cast<CanvasWidget*>(w)) target = c->session();
-        else if (auto* bar = qobject_cast<QTabBar*>(w))
-            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFrom(this, pos))))) target = c->session();
+    const LayerDrop to = active ? layerDropAt(pos) : LayerDrop{};
+    return to && to.view->session() != active->session() ? to.view->session() : nullptr;
+}
+
+MainWindow::LayerDrop MainWindow::layerDropAt(QPoint pos) const
+{
+    using Place = LayerDrop::Place;
+    for (QWidget* w = childAt(pos); w; w = w->parentWidget()) {
+        if (auto* c = qobject_cast<CanvasWidget*>(w)) return {Place::Image, c, c->toDoc(c->unrotate(QPointF(c->mapFrom(this, pos))))};
+        if (auto* bar = qobject_cast<QTabBar*>(w))
+            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFrom(this, pos))))) return {Place::Tab, c, {}};
+        for (int k = 0; k < tabs_->count(); ++k)
+            if (auto* c = canvasAt(k); c && area_->floatingFrame(c) == w && c->isVisible()) return {Place::Frame, c, {}};
     }
-    return target && target != active->session() ? target : nullptr;
+    return {};
+}
+
+bool MainWindow::dropLayersInto(const LayerDrop& to, const img::Document& from, std::optional<QPointF> grab, bool shift)
+{
+    Session* s = to.view->session();
+    if (!s || to.view->isStroking()) return false;
+    to.view->commitTransform();
+    if (to.view->isTransforming()) return false;
+    to.view->commitText();
+    using Kind = Session::LayerLanding::Kind;
+    Session::LayerLanding landing{Kind::Center, {}};
+    if (to.place == LayerDrop::Place::Image && !shift) landing = grab ? Session::LayerLanding{Kind::Offset, to.at - *grab} : Session::LayerLanding{Kind::At, to.at};
+    else if (to.place != LayerDrop::Place::Frame && from.bounds() == s->doc().bounds()) landing.kind = Kind::Keep;
+    QString why;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool done = s->receiveLayers(from, {}, std::nullopt, &why, landing);
+    QApplication::restoreOverrideCursor();
+    if (!done) {
+        if (!why.isEmpty()) statusBar()->showMessage(why, 8000);
+        return false;
+    }
+    tabs_->setCurrentIndex(area_->indexOf(to.view));
+    return true;
+}
+
+bool MainWindow::layerDragOut(CanvasWidget* from, QPoint global, bool released, Qt::KeyboardModifiers mods)
+{
+    const LayerDrop to = layerDropAt(mapFromGlobal(global));
+    // Au-dessus d'une autre vue, le geste reste ici jusqu'au relâchement ; un onglet montre aussitôt son document
+    if (!to || to.view->session() == from->session() || (!released && to.place != LayerDrop::Place::Tab)) return false;
+    const auto drag = from->layerDrag();
+    if (!drag) return false;
+    // Une pièce part seule, avec les couleurs de son document
+    std::optional<img::Layer> piece = drag->pixels ? from->session()->liftedLayer() : std::nullopt;
+    if (drag->pixels && !piece) return false;
+    from->abandonLayerDrag();
+
+    // Les calques glissés, jusqu'au relâchement : la vue de départ peut se cacher derrière l'onglet survolé, la fenêtre garde la souris
+    struct Transfer : QObject {
+        MainWindow* window;
+        QPointer<CanvasWidget> from;
+        CanvasWidget::LayerDrag drag;
+        std::optional<img::Layer> piece;
+        QPointer<QLabel> ghost;
+        bool over = false;
+
+        void drop(QPoint global, Qt::KeyboardModifiers mods)
+        {
+            const LayerDrop to = window->layerDropAt(window->mapFromGlobal(global));
+            if (!to || !from) return;
+            const img::Document& doc = from->session()->doc();
+            // L'arrière-plan n'est copié que tant qu'il est encore le seul calque de son document (PhotoCraft #27054)
+            if (drag.background && (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != drag.background)) return;
+            if (to.view->session() == from->session()) {
+                if (!drag.background) return;
+                window->tabs_->setCurrentIndex(window->area_->indexOf(from));
+                if (drag.offers) emit from->convertBackgroundRequested();
+                else emit from->message(CanvasWidget::tr("Impossible de déplacer le calque : sa position est verrouillée."));
+                return;
+            }
+            const bool shift = mods & Qt::ShiftModifier;
+            if (!piece) {
+                window->dropLayersInto(to, doc, drag.grab, shift);
+                return;
+            }
+            img::Document alone(doc.width(), doc.height());
+            alone.color = doc.color;
+            piece->selected = true;
+            alone.restore({*piece}, 0);
+            window->dropLayersInto(to, alone, drag.grab, shift);
+        }
+        void follow(QPoint global)
+        {
+            const QPoint at = window->mapFromGlobal(global);
+            const LayerDrop to = window->layerDropAt(at);
+            if (to && to.place == LayerDrop::Place::Tab && to.view != window->currentCanvas()) window->tabs_->setCurrentIndex(window->area_->indexOf(to.view));
+            QApplication::changeOverrideCursor(to && from && to.view->session() != from->session() ? Qt::DragCopyCursor : Qt::ArrowCursor);
+            if (!ghost) return;
+            ghost->move(at + QPoint(12, 6));
+            ghost->show();
+            ghost->raise();
+        }
+        void end()
+        {
+            if (std::exchange(over, true)) return;
+            qApp->removeEventFilter(this);
+            window->releaseMouse();
+            QApplication::restoreOverrideCursor();
+            delete ghost;
+            deleteLater();
+        }
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            switch (e->type()) {
+            case QEvent::MouseMove:
+            case QEvent::TabletMove: {
+                const auto* p = static_cast<QSinglePointEvent*>(e);
+                if (p->buttons() & Qt::LeftButton) follow(p->globalPosition().toPoint());
+                else end(); // le relâchement s'est perdu
+                return true;
+            }
+            case QEvent::MouseButtonRelease:
+            case QEvent::TabletRelease: {
+                const auto* p = static_cast<QSinglePointEvent*>(e);
+                if (e->type() == QEvent::MouseButtonRelease && p->button() != Qt::LeftButton) return true;
+                const QPoint at = p->globalPosition().toPoint();
+                const Qt::KeyboardModifiers mods = p->modifiers();
+                end();
+                drop(at, mods);
+                return true;
+            }
+            case QEvent::MouseButtonPress:
+            case QEvent::MouseButtonDblClick:
+            case QEvent::TabletPress: return true;
+            case QEvent::ShortcutOverride: e->accept(); return true;
+            case QEvent::KeyPress:
+                if (static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) end(); // les calques restent où ils étaient
+                return true;
+            default: return false;
+            }
+        }
+    };
+    auto* transfer = new Transfer;
+    transfer->setParent(this);
+    transfer->window = this;
+    transfer->from = from;
+    transfer->drag = *drag;
+    transfer->piece = std::move(piece);
+    if (released) {
+        transfer->drop(global, mods);
+        delete transfer;
+        return true;
+    }
+    auto* ghost = new QLabel(this);
+    ghost->setObjectName(QStringLiteral("layerDragGhost"));
+    ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
+    ghost->setStyleSheet(QStringLiteral("background: #3a3a3a; border: 1px solid #1e1e1e; padding: 4px 10px;"));
+    ghost->setTextFormat(Qt::PlainText);
+    const img::Document& doc = from->session()->doc();
+    const std::vector<int> blocks = doc.selectedBlocks();
+    ghost->setText(blocks.size() == 1 ? QString::fromStdString(doc.layer(blocks.front()).name) : tr("%1 calques").arg(blocks.size()));
+    ghost->adjustSize();
+    transfer->ghost = ghost;
+    QApplication::setOverrideCursor(Qt::DragCopyCursor);
+    qApp->installEventFilter(transfer);
+    grabMouse();
+    transfer->follow(global);
+    return true;
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* e)
@@ -15326,12 +15589,12 @@ void MainWindow::dropEvent(QDropEvent* e)
         if (!target || !from) return;
         e->setDropAction(Qt::CopyAction);
         e->accept();
-        const QPointer<Session> keep = target, source = from->session();
+        const LayerDrop to = layerDropAt(e->position().toPoint());
+        const QPointer<CanvasWidget> view = to.view;
+        const QPointer<Session> source = from->session();
         // Après le glisser : la copie active l'autre document
-        QTimer::singleShot(0, this, [this, keep, source] {
-            if (!keep || !source || !keep->receiveLayers(source->doc(), {})) return;
-            for (int k = 0; k < tabs_->count(); ++k)
-                if (auto* c = canvasAt(k); c && c->session() == keep) tabs_->setCurrentIndex(k);
+        QTimer::singleShot(0, this, [this, to, view, source, shift = bool(e->modifiers() & Qt::ShiftModifier)] {
+            if (view && source) dropLayersInto(to, source->doc(), std::nullopt, shift);
         });
         return;
     }
@@ -16591,6 +16854,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         mockup();
         return v;
     }
+    if (!multi)
+        if (auto items = simplifiedLayerItems(i); !items.empty()) return items;
     // Ligne d'un calque (ou de plusieurs calques sans groupe)
     if (l.background && !multi) {
         cmd("layer.new.layerFromBackground");
@@ -16851,7 +17116,8 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     Session* s = currentSession();
     const img::Document& d = s->doc();
     const img::Layer* l = d.activeLayer();
-    const bool shape = l && l->shape && l->vmask;
+    // Deux calques de forme choisis avec la Sélection de tracé : pas de remplissage ni de contour à copier (PhotoCraft #27737)
+    const bool shape = l && l->shape && l->vmask, two = twoShapesPicked();
     const bool combine = s->canCombineShapes(false) || (shape && d.selectedLayers().size() <= 1 && l->vmask->path.components().size() > 1);
     const auto op = [&](img::PathOp o, const QString& label) {
         v.push_back({QString(), label, [s, o, label] { s->combineShapes(o, label); }, combine});
@@ -16868,8 +17134,8 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     const bool overPixels = !ToolState::pathTool(tools_.tool) && l && l->hasPixels() && !l->text && !l->shape && !l->group && currentCanvas()->penSubpath() < 0;
     const auto notShape = [this] { statusBar()->showMessage(tr("Le calque actif n'est pas un calque de forme."), 5000); };
     if (overPixels) v.push_back({QString(), tr("Copier le remplissage"), notShape});
-    else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill});
-    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke});
+    else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill && !two});
+    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke && !two});
     v.push_back({});
     if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape});
     else v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
@@ -16880,6 +17146,14 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     v.push_back({QString(), tr("Coller le contour complet"), [this, s, at] { s->setShapeStroke(at, strokeClipboard_); }, free && strokeClipboard_});
     v.push_back({});
     v.push_back({QStringLiteral("select.isolateLayers"), {}});
+}
+
+bool MainWindow::twoShapesPicked() const
+{
+    const Session* s = currentSession();
+    if (tools_.tool != Tool::PathSelection || !s || currentCanvas()->penSubpath() >= 0) return false;
+    const std::vector<int> picked = s->doc().selectedLayers();
+    return picked.size() == 2 && std::ranges::all_of(picked, [&](int i) { return s->doc().layer(i).shape; });
 }
 
 // Menu du clic droit des outils de tracé
@@ -16914,7 +17188,12 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     const bool ownShape = (tool == Tool::Pen || tool == Tool::PathSelection) && canvas->penSubpath() < 0 && target == Session::kLayerPath && l && l->shape && path &&
                           path->components().size() == 1 && s->doc().selectedLayers().size() <= 1;
     v.push_back({QStringLiteral("layer.vectorMask.currentPath"), tr("Créer un masque vectoriel")});
-    v.push_back({QString(), ownShape ? tr("Supprimer le masque vectoriel") : tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, target >= 0});
+    v.push_back({QString(), ownShape ? tr("Supprimer le masque vectoriel") : tr("Supprimer le tracé"), [this, target] {
+                     // Le tracé d'un calque de forme est la forme : avec deux d'entre eux, le calque actif s'en va (PhotoCraft #27737)
+                     if (target < 0) currentSession()->withLayerAlone(currentSession()->doc().active(), [this] { currentSession()->removeLayer(); });
+                     else pathAction(PathsPanel::Action::Delete, false);
+                 },
+                 target >= 0 || (target == Session::kLayerPath && twoShapesPicked() && !l->allLocks())});
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
@@ -16972,7 +17251,7 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
         if (!pixels && !l->shape) return {};
-        if (tool == Tool::Rectangle && canvas->shapeLayerAt(docPos) >= 0) return {};
+        if (tool == Tool::Rectangle && !canvas->rectangleMenuAt(docPos)) return {};
         // L'Ellipse : pas de menu sur un calque de pixels quand un tracé est actif ou en cours (PhotoCraft)
         if (tool == Tool::EllipseShape && pixels && (s->pathAt(active) || canvas->penSubpath() >= 0)) return {};
     } else if (!asPath || !pixels || active < 0 || !s->paths()[static_cast<size_t>(active)].work || tool == Tool::Line || tool == Tool::Star || tool == Tool::EllipseShape) {
@@ -17078,7 +17357,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                 if (warp) cmd(id);
                 else greyed(id);
             sep();
-            v.push_back({QString(), tr("Convertir le point d'ancrage de la déformation"), {}, false});
+            cmd("edit.transform.convertWarpAnchorPoint", tr("Convertir le point d'ancrage de la déformation"));
             sep();
             cmd("edit.transform.toggleWarpGuides", tr("Afficher/masquer les repères"));
             sep();
@@ -18366,6 +18645,34 @@ void MainWindow::addContextItems(QMenu& menu, const std::vector<ContextItem>& it
     }
 }
 
+std::vector<MainWindow::ContextItem> MainWindow::simplifiedLayerItems(int layer)
+{
+    CanvasWidget* canvas = currentCanvas();
+    if (!canvas || !prefs_.simplifiedLayerMenus) return {};
+    const img::Document& d = canvas->session()->doc();
+    if (layer < 0 || layer >= d.layerCount() || d.color.format.mode == img::ColorMode::Indexed) return {};
+    const img::Layer& l = d.layer(layer);
+    const bool pixels = !l.background && !l.group && !l.isAdjustment() && !l.filterLayer && !l.fill && !l.text && !l.shape && !l.smart && !img::isVideo(l);
+    if (!pixels || img::psd::cachedSmartSource(l) != img::psd::SmartSource::None || l.mask || l.vmask || (l.style && !l.style->items.empty()) || l.link) return {};
+    std::vector<ContextItem> v;
+    const auto rows = [&v](std::initializer_list<ContextItem> items) {
+        if (!v.empty()) v.push_back({});
+        v.insert(v.end(), items);
+    };
+    rows({{QStringLiteral("layer.new.layer")}, {QStringLiteral("layer.new.group")}, {QStringLiteral("layer.duplicate"), tr("Dupliquer le calque…")},
+          {QStringLiteral("layer.delete"), tr("Supprimer le calque")}});
+    rows({{QStringLiteral("layer.quickExportAsPng")}, {QStringLiteral("layer.exportAs")}});
+    rows({{QStringLiteral("layer.mergeLayers")}, {QStringLiteral("layer.mergeVisible")}, {QStringLiteral("layer.flattenImage")}});
+    rows({{QStringLiteral("layer.lockLayers")}, {QStringLiteral("layer.renameLayer")}, {QStringLiteral("layer.hideLayers")}});
+    rows({{QStringLiteral("layer.layerStyle.blendingOptions")}, {QStringLiteral("layer.blendIntoScene")}});
+    rows({{QStringLiteral("layer.new.groupFromLayers")}, {QStringLiteral("layer.new.frameFromLayers")}});
+    rows({{QStringLiteral("layer.new.artboard")}, {QStringLiteral("layer.new.artboardFromLayers")}});
+    rows({{QStringLiteral("layer.smartObjects.convertToSmartObject")}, {QStringLiteral("layer.maskAllObjects")}});
+    rows({{QStringLiteral("layer.createClippingMask")}}); // son texte dit Créer ou Annuler
+    rows({{QStringLiteral("layer.copyCSS")}, {QStringLiteral("layer.copySvg")}});
+    return v;
+}
+
 // Menu du panneau Calques, dans l'ordre de PhotoCraft (layers_panel_ui::panel_rows)
 std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
 {
@@ -18377,6 +18684,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     const int i = d.activeOrNone();
     const img::Layer* l = i >= 0 && i < d.layerCount() ? &d.layer(i) : nullptr;
     const bool multi = d.selectedLayers().size() > 1;
+    if (!multi && l)
+        if (auto items = simplifiedLayerItems(i); !items.empty()) return items;
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     if (l && l->background) {

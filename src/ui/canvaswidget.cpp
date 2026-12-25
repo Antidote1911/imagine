@@ -1143,11 +1143,24 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
     p.save();
     p.setTransform(viewRotation());
     const QRect shown = !viewTransformed() ? exposed : viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect();
-    if (!f.document.isEmpty() && !hasArtboardPasteboard()) paintShadow(p, f.document, shown);
+    if (!f.document.isEmpty() && showsShadow()) paintShadow(p, f.document, shown);
     paintPicture(p, f, shown);
     p.restore();
     paintOverlay(p, exposed, f);
     paintRulers(p);
+}
+
+// Les bords de l'image s'arrondissent au pixel de l'écran, comme ses tuiles : la ligne ne couvre jamais ses pixels
+void CanvasWidget::paintBorderLine(QPainter& p, const QRectF& document) const
+{
+    const double ratio = devicePixelRatioF(), one = 1 / ratio;
+    const auto edge = [ratio](double v) { return std::round(v * ratio) / ratio; };
+    const QRectF in(QPointF(edge(document.left()), edge(document.top())), QPointF(edge(document.right()), edge(document.bottom())));
+    const QRectF out = in.adjusted(-one, -one, one, one);
+    p.fillRect(QRectF(out.topLeft(), QSizeF(out.width(), one)), Qt::black);
+    p.fillRect(QRectF(QPointF(out.left(), in.bottom()), QSizeF(out.width(), one)), Qt::black);
+    p.fillRect(QRectF(QPointF(out.left(), in.top()), QSizeF(one, in.height())), Qt::black);
+    p.fillRect(QRectF(in.topRight(), QSizeF(one, in.height())), Qt::black);
 }
 
 void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture)
@@ -1391,6 +1404,7 @@ void CanvasWidget::setSelectionPreview(const QImage& overlay)
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     paintArtboardPasteboard(p);
+    if (border_ == Border::Line && !picture.document.isEmpty() && !hasArtboardPasteboard()) paintBorderLine(p, picture.document);
     if (isTransforming()) {
         paintTransform(p);
         // Une forme ou un groupe se transforme en entier. La sélection de pixels reste sur place.
@@ -2340,10 +2354,7 @@ std::optional<QString> CanvasWidget::transformHint() const
         return tr("Faites glisser pour faire pivoter la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
     if (handle && (transformMode_ == M::Skew || transformMode_ == M::Distort || transformMode_ == M::Perspective))
         return tr("Faites glisser pour incliner la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
-    // Un texte ne se tord pas : Ctrl n'y change rien et le coin reste une mise à l'échelle
-    const img::Layer* active = session_->doc().activeLayer();
-    const bool text = active && active->text;
-    if (corner && (text || (!t.quad && !hintMods_.testFlag(Qt::ControlModifier))))
+    if (corner && !t.quad && !hintMods_.testFlag(Qt::ControlModifier))
         return tr("Faites glisser pour mettre la boîte à l’échelle depuis son coin. Entrée valide la transformation ; Échap l’annule.");
     return std::nullopt;
 }
@@ -3232,8 +3243,82 @@ bool CanvasWidget::moveOverEmptyBoard(QPointF pos) const
     return session_->layerAt(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))), false) < 0;
 }
 
+// Repart des calques choisis à l'appui : un cadre qui rétrécit en rend
+void CanvasWidget::pickMarqueeLayers()
+{
+    const img::Document& doc = session_->doc();
+    if (doc.selectedLayers() != layerMarqueeFrom_ || doc.activeOrNone() != layerMarqueeActive_) {
+        if (layerMarqueeActive_ >= 0) session_->setLayerSelection(layerMarqueeFrom_, layerMarqueeActive_);
+        else session_->deselectLayers();
+    }
+    if (pressDoc_.x() == currentDoc_.x() || pressDoc_.y() == currentDoc_.y()) return;
+    if (!session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
+                                  layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable) &&
+        layerMarqueeClears_ && !layerMarqueeAdd_)
+        session_->deselectLayers();
+}
+
+// Relâché, ou Échap : les calques touchés en dernier restent choisis ; seule la sélection finale est une étape d'action
+void CanvasWidget::endLayerMarquee()
+{
+    drag_ = Drag::None;
+    // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
+    if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
+                                      (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
+        session_->deselectLayers();
+    recorder::selection(session_->doc(), recorder::Picked{layerMarqueeFrom_, layerMarqueeActive_});
+    updateCursorShape();
+    update();
+}
+
+std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
+{
+    if (isTransforming()) return std::nullopt;
+    if (loneBackground_ && (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee)) {
+        const img::Document& doc = session_->doc();
+        if (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != loneBackground_) return std::nullopt; // il a changé depuis l'appui
+        return LayerDrag{pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
+    }
+    if (drag_ == Drag::MoveLayer && !moveBefore_.empty()) return LayerDrag{pressDoc_};
+    if (drag_ == Drag::MoveSelected && !session_->grayTarget()) return LayerDrag{pressDoc_, session_->liftedLayer().has_value()};
+    return std::nullopt;
+}
+
+void CanvasWidget::abandonLayerDrag()
+{
+    if (drag_ == Drag::MoveLayer) {
+        if (!moved_.isNull() || moveDuplicated_) session_->takeBackLayers(moveBefore_, moveActive_);
+    } else if (drag_ == Drag::MoveSelected) {
+        session_->moveSelectedTo(0, 0);
+    } else if (drag_ != Drag::BackgroundMove && drag_ != Drag::LayerMarquee) return;
+    moved_ = {};
+    duplicatePending_ = false;
+    if (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee) {
+        drag_ = Drag::None;
+        // Le rectangle de la sélection automatique l'a désélectionné : il redevient le calque choisi, comme un calque qu'elle prend
+        if (loneBackground_ && session_->doc().selectedLayers() != std::vector<int>{0}) session_->setActiveLayer(0);
+    }
+    penDown_ = false;
+    pointerRelease();
+    updateCursorShape();
+    update();
+}
+
+bool CanvasWidget::dragLeaves(QPointF global, bool released, Qt::KeyboardModifiers mods) { return layerDragOut && layerDrag() && layerDragOut(global.toPoint(), released, mods); }
+
 void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn)
 {
+    // L'arrière-plan, seul calque de son document : tiré sur un autre, il y est copié, quoi que fasse l'appui ici. Sans la
+    // sélection automatique, il doit être choisi, comme un calque que l'outil déplace (PhotoCraft #27054)
+    loneBackground_ = 0;
+    backgroundAlert_ = false;
+    if (const img::Document& own = session_->doc(); !standIn && !(mods & (Qt::ControlModifier | Qt::AltModifier)) && own.layerCount() == 1 && own.layer(0).background &&
+                                                    (tools_->move.autoSelect || own.selectedLayers() == std::vector<int>{0}) && !own.hasSelection() && !session_->inQuickMask() &&
+                                                    !session_->grayTarget() && !own.movesInks(0) && session_->layerModeRefusal().isEmpty() &&
+                                                    own.color.format.mode != img::ColorMode::Duotone) {
+        const QPointF d = toDoc(pos);
+        if (session_->docRect().contains(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))))) loneBackground_ = own.layer(0).uid;
+    }
     // Un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de travail, qui prend la
     // suite du geste : un clic sélectionne, un glisser déplace le plan avec son contenu, Alt le copie (PhotoCraft
     // #25451). Maj et Ctrl gardent leur sens dans l'outil Déplacement ; les pixels sélectionnés se déplacent de partout
@@ -3274,6 +3359,8 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         layerMarqueeAdd_ = shift;
         layerMarqueeStandIn_ = standIn;
         layerMarqueeClears_ = clears;
+        layerMarqueeFrom_ = session_->doc().selectedLayers();
+        layerMarqueeActive_ = session_->doc().activeOrNone();
         drag_ = Drag::LayerMarquee;
         update();
     };
@@ -3322,6 +3409,11 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
             return;
         }
+        if (loneBackground_ && !copyRefused) { // dit au relâchement, s'il n'est pas allé dans un autre document
+            backgroundAlert_ = true;
+            drag_ = Drag::BackgroundMove;
+            return;
+        }
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }
@@ -3350,6 +3442,8 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         return;
     }
     duplicatePending_ = mods & Qt::AltModifier;
+    moveBefore_ = session_->doc().layers();
+    moveActive_ = session_->doc().activeOrNone();
     snapSkipLayer_ = session_->doc().active();
     moveBounds_ = movedBounds(false);
     moveShown_ = movedBounds(true);
@@ -5214,7 +5308,12 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Perspective:
         dragPerspective(toDoc(pos), mods);
         break;
-    case Drag::LayerMarquee:
+    case Drag::LayerMarquee: {
+        const QPointF was = std::exchange(currentDoc_, toDoc(pos));
+        if (currentDoc_ != was) pickMarqueeLayers();
+        update();
+        break;
+    }
     case Drag::BackgroundMove:
         currentDoc_ = toDoc(pos);
         update();
@@ -5475,6 +5574,7 @@ void CanvasWidget::pointerRelease()
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
+    const auto forgetMove = qScopeGuard([this] { moveBefore_.clear(); });
     if (!smartGuides_.empty() || !smartGaps_.empty() || !alignedBoards_.empty() || moveDuplicated_) {
         alignedBoards_.clear();
         smartGuides_.clear();
@@ -5557,24 +5657,15 @@ void CanvasWidget::pointerRelease()
         return;
     }
     if (drag_ == Drag::LayerMarquee) {
-        drag_ = Drag::None;
-        const auto before = recorder::picked(session_->doc());
-        const auto told = qScopeGuard([&] { recorder::selection(session_->doc(), before); });
-        // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
-        if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
-                                          (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
-            session_->deselectLayers();
-        if (pressDoc_.x() != currentDoc_.x() && pressDoc_.y() != currentDoc_.y() &&
-            !session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
-                                      layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable) &&
-            layerMarqueeClears_ && !layerMarqueeAdd_)
-            session_->deselectLayers();
-        update();
+        endLayerMarquee();
         return;
     }
     if (drag_ == Drag::BackgroundMove) {
         drag_ = Drag::None;
-        if (QLineF(fromDoc(pressDoc_), fromDoc(currentDoc_)).length() >= 2) emit convertBackgroundRequested();
+        if (QLineF(fromDoc(pressDoc_), fromDoc(currentDoc_)).length() >= 2) {
+            if (backgroundAlert_) emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
+            else emit convertBackgroundRequested();
+        }
         return;
     }
     if (drag_ == Drag::PathMarquee) {
@@ -7255,7 +7346,19 @@ bool CanvasWidget::beginContentAwareScale()
 
 bool CanvasWidget::repeatTransform(const TransformState& last)
 {
-    if (isTransforming() || !beginTransform(TransformMode::Free, false, false, {}, true)) return false;
+    if (isTransforming()) return false;
+    // Avec l'arrière-plan, choisi ou lié, tous les calques bougent entiers et la sélection disparaît (PhotoCraft #28318)
+    const bool withBackground = !pathTransformTarget() && session_->againTakesBackground();
+    if (withBackground) {
+        if (drag_ != Drag::None || stroke_ || !session_->beginTransformWithBackground()) return false;
+        tools_->transform.start(QRectF(session_->floatingBox()));
+        transformMode_ = TransformMode::Free;
+        cropEdited_ = false;
+        warpClick_.reset();
+        warpSelected_.clear();
+    } else if (!beginTransform(TransformMode::Free, false, false, {}, true)) {
+        return false;
+    }
     TransformState& t = tools_->transform;
     if (t.placed) t.start(t.placed->frame); // sur la boîte droite, comme la transformation retenue
     const auto barMethod = std::pair{t.method, t.methodPicked}; // le choix de la barre reste celui de la prochaine boîte
@@ -7347,8 +7450,13 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
     int part = transformPart_;
     // Coins libres : Torsion, Perspective, ou Ctrl sur un coin (Ctrl + Alt + Maj : perspective), comme Photoshop
     const bool perspective = transformMode_ == TransformMode::Perspective || (part < 8 && part % 2 == 0 && ctrl && alt && shift);
-    const img::Layer* active = session_->doc().activeLayer();
-    const bool text = active && active->text; // un texte ne se tord pas
+    const bool text = session_->transformingText(); // un texte ne se tord pas
+    // Ctrl sur un coin incline alors la boîte : le bord du haut ou du bas suit le pointeur en entier (PhotoCraft #25351)
+    if (text && ctrl && !t.contentAware && part < 8 && part % 2 == 0 && transformMode_ != TransformMode::Rotate) {
+        const int side = part < 4 ? 1 : 5;
+        mouse = transformStart_.map(boxHandle(t.box, side)) + mouse - pressDoc_;
+        part = side;
+    }
     if (!text && !t.contentAware && (t.quad || transformMode_ == TransformMode::Distort || perspective || (part < 8 && part % 2 == 0 && ctrl))) {
         t.makeQuad();
         auto& q = *t.quad;
@@ -7526,7 +7634,7 @@ void CanvasWidget::dragWarp(QPointF mouse)
             }
             const std::vector<size_t> sel = warpSelection();
             if (std::find(sel.begin(), sel.end(), k) != sel.end()) w.mesh->dragPoints(base, sel, k, d);
-            else w.mesh->dragPoint(base, k, d);
+            else w.dragPoint(base, k, d);
         } else if (transformPart_ == TransformMove) {
             w.mesh->pull(base, warpGrab_.first, warpGrab_.second, d);
         } else {
@@ -7656,6 +7764,25 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
     updateCursorShape();
     update();
     emit transformChanged();
+}
+
+std::optional<size_t> CanvasWidget::pickedSplitPoint() const
+{
+    if (!isTransforming()) return std::nullopt;
+    const std::vector<size_t> sel = warpSelection();
+    if (sel.size() != 1 || !tools_->transform.warp->mesh->isSplitPoint(sel.front())) return std::nullopt;
+    return sel.front();
+}
+
+bool CanvasWidget::convertWarpAnchor()
+{
+    const auto picked = pickedSplitPoint();
+    if (!picked) return false;
+    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, tools_->transform);
+    if (!tools_->transform.warp->convertAnchor(*picked)) return false;
+    update();
+    emit transformChanged();
+    return true;
 }
 
 bool CanvasWidget::openStoredWarp()
@@ -8614,6 +8741,7 @@ void CanvasWidget::reportHover(QPointF pos)
 void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
     if (penDown_ && drag_ != Drag::None) return; // une souris bousculée ne dévie pas le trait du stylet
+    if (dragLeaves(e->globalPosition(), false, e->modifiers())) return;
     eventStamp_ = e->timestamp();
     pointerMove(unrotate(e->position()), 1.0, e->modifiers());
     eventStamp_ = 0;
@@ -8706,6 +8834,7 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
     if (penDown_ && drag_ != Drag::None) return;
+    if (e->button() == Qt::LeftButton && dragLeaves(e->globalPosition(), true, e->modifiers())) return;
     releaseAt(unrotate(e->position()), e->button(), e->buttons(), e->modifiers());
 }
 
@@ -8892,14 +9021,14 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         break;
     }
     case QEvent::TabletMove:
-        if (!penDown_ && drag_ != Drag::None) break;
+        if ((!penDown_ && drag_ != Drag::None) || dragLeaves(e->globalPosition(), false, e->modifiers())) break;
         eventStamp_ = e->timestamp();
         pointerMove(pos, drag_ == Drag::Paint || magnetic_ ? pressure : 1.0, e->modifiers());
         eventStamp_ = 0;
         reportHover(e->position());
         break;
     case QEvent::TabletRelease:
-        if (!penDown_ && drag_ != Drag::None) break;
+        if ((!penDown_ && drag_ != Drag::None) || dragLeaves(e->globalPosition(), true, e->modifiers())) break;
         if (drag_ == Drag::Paint) penStrokeEnd(pos, e->modifiers());
         penTap_.reset();
         // Le bouton du corps peut rester enfoncé : la pointe levée finit le geste
@@ -9181,6 +9310,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     // Pendant un glissement de la grille, une flèche est perdue : elle n'atteint pas le calque derrière
     if (isTransforming() && tools_->transform.warp && drag_ == Drag::Transform && !arrowDelta(e).isNull()) return;
+    if (drag_ == Drag::LayerMarquee && e->key() == Qt::Key_Escape) {
+        endLayerMarquee();
+        return;
+    }
     if (drag_ == Drag::Crop && e->key() == Qt::Key_Escape) {
         crop_ = cropStart_;
         cropEdited_ = cropStartEdited_;
@@ -9733,6 +9866,13 @@ std::optional<CanvasWidget::PointRow> CanvasWidget::pointRow(QPointF docPos) con
         if (!cut) return std::nullopt;
         g = {g.sub, static_cast<int>(cut->first), 4, cut->second};
     }
+    // Plume, sans point choisi, sur un coin d'un calque de forme d'un seul composant : un point s'ajoute juste avant lui, au
+    // bout du segment qui y arrive (PhotoCraft #27727)
+    if (const img::Layer* l = session_->doc().activeLayer(); g.part == 0 && tool == Tool::Pen && l && l->shape && session_->editedPath() == Session::kLayerPath &&
+                                                             pathSel_.empty() && p->subpaths.size() == 1) {
+        const int n = static_cast<int>(p->subpaths[0].knots.size());
+        g = {g.sub, (g.knot + n - 1) % n, 4, 0.99};
+    }
     return PointRow{g, g.part == 0};
 }
 
@@ -9879,6 +10019,14 @@ bool CanvasWidget::arrangeSelectedSubpaths(int how)
 // Suppr sans point ni composant choisi (PhotoCraft) : le tracé visé s'en va, jamais le calque. Le tracé de travail pour les
 // Plumes et les deux Sélections, un tracé enregistré pour les deux Sélections, un masque vectoriel pour la Sélection directe ;
 // le tracé d'un calque de forme reste.
+bool CanvasWidget::clearsWorkPath() const
+{
+    const int chosen = session_->chosenPath();
+    const img::Layer* l = session_->doc().activeLayer();
+    return l && l->hasPixels() && !session_->targetLocked() && chosen >= 0 && session_->paths()[static_cast<size_t>(chosen)].work && !session_->doc().hasSelection() && !session_->inQuickMask() &&
+           session_->allColorsTargeted() && penSub_ < 0 && pathSel_.empty() && !session_->editingMask() && !session_->editingVectorMask();
+}
+
 bool CanvasWidget::deletableTargetPath() const
 {
     const int active = session_->toolPath();

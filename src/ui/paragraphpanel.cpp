@@ -4,10 +4,14 @@
 #include "toolstate.h"
 
 #include <QButtonGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -144,6 +148,41 @@ void ParagraphPanel::refresh()
         fields_[i]->setValue(mixed ? fields_[i]->minimum() : values[i] * units.scale());
     }
     syncing_ = false;
+}
+
+void ParagraphPanel::fillMenu(QMenu& menu)
+{
+    menu.addAction(tr("Justification…"), this, &ParagraphPanel::editJustification)->setObjectName(QStringLiteral("paragraphJustification"));
+}
+
+// L'interlignage automatique des paragraphes, en pourcentage du corps, de 0 à 500 % (PhotoCraft #29165). Les espacements des
+// mots, des lettres et des glyphes de cette boîte de Photoshop n'existent pas dans PhotoCraft
+void ParagraphPanel::editJustification()
+{
+    using P = img::ParaPatch;
+    QDialog d(window());
+    d.setObjectName(QStringLiteral("justificationDialog"));
+    d.setWindowTitle(tr("Justification"));
+    auto* form = new QFormLayout(&d);
+    auto* field = new QDoubleSpinBox;
+    field->setObjectName(QStringLiteral("autoLeading"));
+    field->setDecimals(1);
+    field->setSuffix(tr(" %"));
+    const bool mixed = tools_->mixedParagraph(P::AutoLeading); // valeurs différentes : un champ vide, qui les garde
+    field->setRange(mixed ? -1 : 0, img::ParaStyle::kMaxAutoLeading);
+    if (mixed) field->setSpecialValueText(QStringLiteral(" "));
+    field->setValue(mixed ? -1 : double{tools_->text.autoLeading});
+    const double shown = field->value();
+    field->selectAll();
+    form->addRow(tr("Interlignage auto :"), field);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    form->addRow(buttons);
+    if (d.exec() != QDialog::Accepted || field->value() == shown || field->value() < 0) return;
+    tools_->text.autoLeading = static_cast<float>(field->value());
+    tools_->paraChosen |= P::AutoLeading;
+    emit changed();
 }
 
 void ParagraphPanel::readAlign(int k)

@@ -311,6 +311,13 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     return out;
 }
 
+// Interlignage automatique d'une feuille de paragraphe : un multiple du corps (1,2 sans valeur lisible)
+float autoLeadingOf(const E* v)
+{
+    const auto n = v ? v->number() : std::nullopt;
+    return n && std::isfinite(*n) ? static_cast<float>(std::clamp(*n * 100, 0.0, double{ParaStyle::kMaxAutoLeading})) : ParaStyle::kAutoLeading;
+}
+
 void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
 {
     const auto num = [&](std::string_view key) {
@@ -334,6 +341,8 @@ void paragraphSheet(ParaStyle& t, const E* run, const Bases& bases)
     t.indentRight = num("EndIndent");
     t.spaceBefore = num("SpaceBefore");
     t.spaceAfter = num("SpaceAfter");
+    const E* a = lookup(run, bases, "AutoLeading");
+    t.autoLeading = autoLeadingOf(a);
     const E* h = lookup(run, bases, "AutoHyphenate");
     t.hyphenate = (h ? h->flag() : std::nullopt).value_or(false);
 }
@@ -918,7 +927,7 @@ E paragraphData(const ParaStyle& t)
                     {"SpaceBefore", E::of(double{t.spaceBefore})},
                     {"SpaceAfter", E::of(double{t.spaceAfter})},
                     {"AutoHyphenate", E::of(t.hyphenate)},
-                    {"AutoLeading", E::of(1.2)},
+                    {"AutoLeading", E::of(t.autoLeading / 100.0)},
                     {"LeadingType", E::of(0)}});
 }
 
@@ -1069,8 +1078,9 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
             const E* was = keep ? before.run(from) : nullptr;
             const E* properties = was ? was->path({"ParagraphSheet", "Properties"}) : nullptr;
             E data = paragraphData(style);
-            for (const char* key : {"AutoLeading", "LeadingType"}) // pas dans le modèle : ceux du fichier restent (PhotoCraft)
-                if (properties && properties->get(key)) data.erase(key);
+            // LeadingType n'est pas dans le modèle : celui du fichier reste (PhotoCraft), comme sa valeur exacte d'interlignage si elle vaut encore
+            if (properties && properties->get("LeadingType")) data.erase("LeadingType");
+            if (const E* a = properties ? properties->get("AutoLeading") : nullptr; a && autoLeadingOf(a) == style.autoLeading) data.erase("AutoLeading");
             E sheet = E::dict({{"DefaultStyleSheet", E::of(0)}, {"Properties", over(properties, std::move(data))}});
             if (const int64_t k = index(styles.paragraph, style.paraStyle)) sheet.set("Parent", E::of(k));
             paragraphs.push_back(E::dict({{"ParagraphSheet", std::move(sheet)}}));

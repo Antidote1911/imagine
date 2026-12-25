@@ -74,6 +74,7 @@ const std::vector<PanelCommand>& panelCommands()
 
         {"panel.characterStyles.clearOverride", "characterStyles", "TextStylesPanel", "Effacer le remplacement"},
         {"panel.characterStyles.redefine", "characterStyles", "TextStylesPanel", "Redéfinir le style"},
+        {"panel.characterStyles.load", "characterStyles", "TextStylesPanel", "Charger les styles de caractères…"},
         {"panel.characterStyles.new", "characterStyles", "TextStylesPanel", "Nouveau style"},
         {"panel.characterStyles.duplicate", "characterStyles", "TextStylesPanel", "Dupliquer le style"},
         {"panel.characterStyles.delete", "characterStyles", "TextStylesPanel", "Supprimer le style"},

@@ -22,6 +22,10 @@ struct ConvertOptions {
 };
 // Pixels et couleurs convertis du profil du document vers profile ; le document prend son mode et ce profil
 bool convertToProfile(Document& doc, const IccProfilePtr& profile, const ConvertOptions& o);
+// Les calques d'un autre document, dans ses couleurs from, passent dans celles de to : profil, mode et profondeur (PhotoCraft
+// copy_to_document). size : la taille de leur document. Faux si l'un des deux n'a pas de calques (Bitmap, Couleurs indexées,
+// Multicouche, Bichromie) ou si la conversion est impossible ; les calques ne changent alors pas.
+bool convertLayers(std::vector<Layer>& layers, std::pair<int, int> size, const DocumentColor& from, const DocumentColor& to);
 // Calques de réglage sans équivalent en gris (Teinte/Saturation, Balance des couleurs, Vibrance, Noir et blanc) :
 // Convertir en profil demande avant de les supprimer
 bool hasColorAdjustments(const Document& doc);

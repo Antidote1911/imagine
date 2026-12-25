@@ -979,8 +979,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         QPersistentModelIndex maskPress_;
         QPoint maskOrigin_;
         bool maskAlone_ = false;
+        bool tabbed_ = false; // clavier arrivé par Tab : la liste garde ses touches
+        void focusInEvent(QFocusEvent* event) override
+        {
+            tabbed_ = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
+            QListWidget::focusInEvent(event);
+        }
         void keyPressEvent(QKeyEvent* event) override
         {
+            // Après un clic dans la liste, Échap est au canevas ; pas en Mode Masque (PhotoCraft #28386)
+            if (event->key() == Qt::Key_Escape && !event->modifiers() && !tabbed_ && panel->session_ && !panel->session_->inQuickMask()) {
+                event->accept();
+                emit panel->escapePressed();
+                return;
+            }
             if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && !event->modifiers() &&
                 panel->session_ && panel->session_->editingMask() && !panel->session_->doc().hasSelection()) {
                 panel->deleteTarget();
@@ -991,6 +1003,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         void mousePressEvent(QMouseEvent* event) override
         {
+            tabbed_ = false;
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
             const QModelIndex at = indexAt(event->position().toPoint());
@@ -1019,6 +1032,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 else if (LayerDelegate::nameRect(row, at).contains(point)) frame = Session::FrameTarget::Both;
             }
             layerThumb = -1;
+            // Le nom du calque déjà courant : currentRowChanged ne dira rien
+            if (plain && at.isValid() && at == currentIndex() && at.data(kEffectRole).toInt() == -1 &&
+                LayerDelegate::nameRect(visualRect(at), at).contains(event->position().toPoint()))
+                panel->targetComposite(true);
             QListWidget::mousePressEvent(event);
             if (frame && panel->session_) {
                 panel->session_->selectFrame(panel->layerIndexOfRow(at.row()), *frame);
@@ -1278,8 +1295,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         const int i = layerIndexOfRow(row);
         if (i < 0 || i >= session_->doc().layerCount()) return;
         const auto before = recorder::picked(session_->doc());
-        if (layers->pressedSelection.row() == row && session_->doc().isSelected(i))
-            session_->setLayerSelection(session_->doc().selectedLayers(), i);
+        const bool kept = layers->pressedSelection.row() == row && session_->doc().isSelected(i);
+        targetComposite(kept || session_->doc().selectedLayers() == std::vector<int>{i});
+        if (kept) session_->setLayerSelection(session_->doc().selectedLayers(), i);
         else session_->setActiveLayer(i);
         recorder::selection(session_->doc(), before);
     });
@@ -2330,6 +2348,14 @@ void LayersPanel::collapseEffects(const img::Document& doc)
         if ((l.style && !l.style->items.empty()) || (l.smart && !l.smart->filters.empty())) fxClosed_.insert(l.uid);
 }
 
+// Un clic qui choisit un calque rend la cible à l'image : la prochaine retouche atteint tout le calque, plus la seule couche
+// choisie. Le même calque recliqué quitte une couche alpha, pas une couche de couleur (PhotoCraft #29031)
+void LayersPanel::targetComposite(bool same)
+{
+    if (!session_ || session_->inQuickMask() || session_->doc().color.format.mode == img::ColorMode::Multichannel) return;
+    if (session_->alphaTarget() >= 0 || (!same && !session_->allColorsTargeted())) session_->selectChannel(-1, false);
+}
+
 void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
 {
     if (!session_ || row < 0 || row >= list_->count()) return;
@@ -2463,18 +2489,16 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         session_->setGroupExpanded(i, !session_->doc().layer(i).expanded, scope);
         return;
     }
-    if (what == Click::Toggle) {
+    const std::vector<int> chosen = session_->doc().selectedLayers();
+    if (what == Click::Toggle || what == Click::Range) {
         const auto before = recorder::picked(session_->doc());
-        session_->toggleLayerSelected(i);
+        if (what == Click::Toggle) session_->toggleLayerSelected(i);
+        else session_->selectLayerRange(i, rows_);
         recorder::selection(session_->doc(), before);
+        targetComposite(session_->doc().selectedLayers() == chosen);
         return;
     }
-    if (what == Click::Range) {
-        const auto before = recorder::picked(session_->doc());
-        session_->selectLayerRange(i, rows_);
-        recorder::selection(session_->doc(), before);
-        return;
-    }
+    targetComposite(chosen == std::vector<int>{i});
     const auto before = recorder::picked(session_->doc());
     session_->setActiveLayer(i);
     recorder::selection(session_->doc(), before);

@@ -290,7 +290,7 @@ void GlView::paintGL()
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(2 * sizeof(float)));
 
         glDisable(GL_DEPTH_TEST);
-        if (shadow_.isLinked() && !canvas_->hasArtboardPasteboard()) {
+        if (shadow_.isLinked() && canvas_->showsShadow()) {
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             shadow_.bind();

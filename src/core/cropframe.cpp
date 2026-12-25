@@ -262,9 +262,9 @@ bool pixelLayer(const Layer& l) { return !l.group && !l.text && !l.shape && !l.s
 
 // Calques que le remplissage d'après le contenu complète, -1 sans objet
 struct FillTargets {
-    int base = -1;      // l'arrière-plan ; sans lui, le calque de pixels actif
-    int own = -1;       // au-dessus de l'arrière-plan, si les pixels rognés partent : le calque de pixels actif, visible et sans verrou
-    bool plain = false; // il se voit tel quel : lui seul est rempli, de ses propres pixels (PhotoCraft #28485)
+    int base = -1;      // l'arrière-plan, ou le « Calque 0 » que le recadrage en a fait ; sans lui, le calque de pixels actif
+    int own = -1;       // le calque de pixels actif, visible et sans verrou, s'il n'est pas l'arrière-plan
+    bool plain = false; // lui seul est rempli, de ses propres pixels : rien d'autre à remplir, ou il se voit tel quel (PhotoCraft #28485)
 };
 
 // Rien, ni sur le calque ni sur ses groupes, ne change la façon dont ses pixels se voient
@@ -279,18 +279,16 @@ bool plainLook(const Document& doc, int index)
     return true;
 }
 
-FillTargets fillTargets(const Document& doc, bool deletePixels)
+FillTargets fillTargets(const Document& doc, int layer0)
 {
     FillTargets out;
     const int active = doc.activeOrNone();
     const bool pixels = active >= 0 && pixelLayer(doc.layer(active));
-    if (!doc.hasBackground()) {
-        if (pixels) out.base = active;
-        return out;
-    }
-    out.base = 0;
-    if (deletePixels && pixels && active != 0 && doc.shown(active) && !doc.layer(active).locks) out.own = active;
-    out.plain = out.own >= 0 && plainLook(doc, out.own);
+    if (doc.hasBackground()) out.base = 0;
+    else if (layer0 >= 0) out.base = layer0;
+    else if (pixels) out.base = active;
+    if (pixels && !(doc.hasBackground() && active == 0) && doc.shown(active) && !doc.layer(active).allLocks()) out.own = active;
+    out.plain = out.own >= 0 && (out.own == out.base || plainLook(doc, out.own));
     return out;
 }
 
@@ -305,13 +303,13 @@ bool paintedIn(const Plane& p, Rect area)
 }
 } // namespace
 
-CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware)
+CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0)
 {
     CropResult out;
     Rect r = frame.rounded();
     const int w0 = doc.width(), h0 = doc.height();
     const bool turned = std::abs(normalizedAngle(frame.angle)) >= 1e-9;
-    const FillTargets targets = contentAware ? fillTargets(doc, deletePixels) : FillTargets{};
+    const FillTargets targets = contentAware ? fillTargets(doc, layer0) : FillTargets{};
     if (contentAware && !turned) {
         // Un autre calque a du contenu caché dans ce qui s'ajoute d'un seul côté : le recadrage reste simple (PhotoCraft #17689)
         std::vector<Rect> added;
@@ -365,14 +363,14 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
                 const double px = back.a * (x + 0.5) + back.c * (y + 0.5) + back.tx, py = back.b * (x + 0.5) + back.d * (y + 0.5) + back.ty;
                 if ((px >= margin && py >= margin && px <= w0 - margin && py <= h0 - margin) || holds(px, py)) {
                     covered = true;
-                    if (own && layer.pixelAt(x, y).a > 0) donors = donors.united({x, y, 1, 1});
+                    if (layer.pixelAt(x, y).a > 0) donors = donors.united({x, y, 1, 1});
                 } else {
                     state[static_cast<size_t>(y) * r.w + x] = 255;
                     any = true;
                 }
             }
         if (!any) return true;
-        if (!covered || (own && donors.empty())) return false;
+        if (!covered || donors.empty()) return false; // rien à prendre : le recadrage reste simple (PhotoCraft #28486)
         std::vector<uint8_t> bytes = state;
         for (size_t i = 0; i < n && own; ++i)
             if (layer.pixelAt(static_cast<int>(i % r.w), static_cast<int>(i / r.w)).a == 0) bytes[i] = 255;
@@ -393,11 +391,11 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
                         if (state[j] == 255) state[j] = 1, stack.push_back(j);
                     }
             }
-            out.filled |= !contentAwareFill(layer, Mask::fromBytes(r.w, r.h, bytes.data(), r.w), doc.bounds(), BlendMode::Normal, 1, false, true, donors, &unusable).empty();
+            out.filled |= !contentAwareFill(layer, Mask::fromBytes(r.w, r.h, bytes.data(), r.w), doc.bounds(), BlendMode::Normal, 1, false, true, own ? donors : Rect{}, &unusable).empty();
         }
         return true;
     };
-    if (targets.plain && fill(targets.own, true)) return out; // l'arrière-plan prend sa couleur
+    if (targets.plain && (fill(targets.own, true) || targets.own == targets.base)) return out; // l'arrière-plan prend sa couleur
     fill(targets.base, false);
     if (targets.own >= 0 && !targets.plain) fill(targets.own, true);
     return out;

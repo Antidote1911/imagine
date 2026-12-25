@@ -31,6 +31,8 @@
 //         u32 étapes du placement (u8 0 : homographie, 9 f64 ; u8 1 : déformation), puis u8 1 si le contenu a déjà
 //         été écrit pour une occurrence précédente, sinon 0, u64 taille et le contenu (un fichier Imagine complet),
 //         puis i64 date du fichier lié à sa dernière lecture (ms)
+//   LSWC  (après le LSMO d'un objet dont une déformation a des points d'angle) u32 rang de l'étape, u32 nombre, puis les
+//         nœuds (u, v) de chaque point, 2 f64 ; sans ce bloc, tous les points sont lisses
 //   LGHT  (éclairage global, s'il n'est pas celui par défaut) f32 angle, f32 altitude
 //   ACHN  (une couche alpha par bloc, dans l'ordre du panneau Couches) u32 longueur, nom UTF-8, u8×3 couleur,
 //         u8 opacité (%), u8 drapeaux (1 zones sélectionnées, 2 visible), u8 valeur hors tuiles, u32 tuiles,

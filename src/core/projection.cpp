@@ -180,6 +180,62 @@ std::optional<std::pair<double, double>> axisScales(const Homography& h, Rect r)
     return std::pair{whole(std::abs(m[0])), whole(std::abs(m[4]))};
 }
 
+using Matrix = std::array<double, 4>; // ligne par ligne
+
+double weightAt(const Homography& h, double x, double y) { return h.m[6] * x + h.m[7] * y + h.m[8]; }
+
+// Dérivée de h au point (x, y) : le déplacement de l'image par pas en x et en y
+Matrix jacobian(const Homography& h, double x, double y)
+{
+    const auto& m = h.m;
+    const double w = weightAt(h, x, y);
+    const auto [u, v] = h.apply(x, y);
+    return {(m[0] - m[6] * u) / w, (m[1] - m[7] * u) / w, (m[3] - m[6] * v) / w, (m[4] - m[7] * v) / w};
+}
+
+// Étirements le plus grand et le plus petit d'un pas unité par j (ses valeurs singulières) ; zéros si j n'est pas finie
+std::pair<double, double> stretches(const Matrix& j)
+{
+    double m = 0;
+    for (const double v : j) m = std::max(m, std::abs(v));
+    if (!(m > 0) || !std::all_of(j.begin(), j.end(), [](double v) { return std::isfinite(v); })) return {0, 0};
+    const double a = j[0] / m, b = j[1] / m, c = j[2] / m, d = j[3] / m;
+    const double f = a * a + b * b + c * c + d * d, det = std::abs(a * d - b * c);
+    const double most = std::sqrt((f + std::sqrt(std::max(f * f - 4 * det * det, 0.0))) / 2);
+    return {most * m, det / most * m};
+}
+
+// La réduction de chaque axe de la source sous une application de dérivée j : la longueur de l'image de l'axe, bornée
+// par keep. Une application qui écrase en biais (réduction tournée, inclinaison qui aplatit) rétrécit une direction
+// entre les axes plus que chacun d'eux ; les deux axes descendent alors ensemble, jusqu'à ce qu'aucune direction ne
+// rétrécisse encore sous √(σmin / σmax), ce que laisse un facteur unique, ni sous 50 %, où le cubique simple commence à
+// créneler (le plus bas des deux). PhotoCraft, axis_factors.
+template <class F> std::pair<double, double> axisFactors(const Matrix& j, F keep)
+{
+    const double fx = keep(std::hypot(j[0], j[2])), fy = keep(std::hypot(j[1], j[3]));
+    const auto [most, least] = stretches(j);
+    const double left = stretches({j[0] / fx, j[1] / fy, j[2] / fx, j[3] / fy}).second;
+    const double target = most > 0 ? std::min(std::sqrt(least / most), 0.5) : 0;
+    if (left < target) return {keep(fx * left / target), keep(fy * left / target)};
+    return {fx, fy};
+}
+
+// L'échelle à laquelle réduire chaque axe de la source avant qu'une h affine l'échantillonne, 1 pour un axe qui ne
+// rétrécit pas ; rien pour une perspective, dont l'échelle change d'un point à l'autre de r. one : l'échelle unique
+// √|det J|, qu'une réduction uniforme, tournée ou non, garde sur les deux axes. PhotoCraft, affine_scales.
+std::optional<std::pair<double, double>> affineScales(const Homography& h, Rect r, double one)
+{
+    // Un quadrilatère laisse des termes projectifs de l'ordre de l'arrondi : c'est leur effet sur r qui compte
+    const double first = weightAt(h, r.x, r.y);
+    if (!std::isfinite(first) || first == 0) return std::nullopt;
+    for (const auto& [x, y] : {std::pair{r.right(), r.y}, {r.right(), r.bottom()}, {r.x, r.bottom()}})
+        if (std::abs(weightAt(h, x, y) - first) > 1e-9 * std::abs(first)) return std::nullopt;
+    const Matrix j = jacobian(h, r.x, r.y);
+    const auto off = [&](double a, double b) { return std::abs(std::hypot(a, b) - one) > 1e-6 * one; };
+    if (!off(j[0], j[2]) && !off(j[1], j[3])) return std::pair{one, one};
+    return axisFactors(j, [](double f) { return f > 0 && f < 0.999 ? std::max(f, 1.0 / 64) : 1.0; });
+}
+
 // Filtre de Keys (a, étirement) d'un axe après une réduction éventuelle : celui du Bicubique, ou celui de Bicubique plus
 // lisse ou plus net à pleine échelle
 struct Sampling {
@@ -241,6 +297,228 @@ std::optional<Rect> projectedBounds(const Homography& h, const std::array<double
     return Rect{left, lo(y0), right - left, hi(y1) - lo(y0)};
 }
 
+// Bicubique par une perspective (Torsion, Perspective) : chaque pixel d'arrivée est filtré pour sa propre réduction, le
+// long de chaque axe de la source, car aucune réduction préalable ne convient à une application qui rétrécit chaque
+// partie d'une quantité différente (PhotoCraft, crates/algo/src/transform/per_pixel.rs).
+//
+// La source est réduite de 2⁻ᵃ en x et de 2⁻ᵇ en y dans des cases (a, b), (0, 0) étant la source elle-même. Un pixel
+// lit, par axe, l'octave la plus fine qui n'est pas plus petite que son facteur, avec un filtre de Keys élargi de ce que
+// cette octave laisse, et passe en fondu à la suivante avant que le filtre ne double. Seules les cases lues sont faites.
+constexpr int kOctaves = 7;        // la dernière, 2⁻⁶, est le 1/64 où s'arrête toute réduction préalable
+constexpr double kFadeStart = 0.75; // début, dans une octave, du fondu vers la suivante
+constexpr int kWideTaps = 9;       // échantillons d'un filtre élargi au double
+
+double octaveScale(int a) { return 1.0 / (1 << a); }
+
+// Le filtre d'un axe : les deux octaves lues, l'élargissement de leur filtre (1 à 2) et leur poids
+struct Octaves {
+    struct Entry {
+        int octave;
+        double widened, weight;
+    };
+    std::array<Entry, 2> entry;
+    explicit Octaves(double f)
+    {
+        const double e = std::clamp(-std::log2(f), 0.0, kOctaves - 1.0), t = e - std::floor(e);
+        const int a = static_cast<int>(e);
+        const double next = a + 1 < kOctaves ? std::max((t - kFadeStart) / (1 - kFadeStart), 0.0) : 0.0;
+        entry = {Entry{a, std::exp2(t), 1 - next}, Entry{a + 1, 1.0, next}};
+    }
+};
+
+struct PixelFilter {
+    double u, v;
+    Octaves x, y;
+    double coverage; // part du pixel que couvre la source transformée
+};
+
+struct PerspectiveMap {
+    Homography h, inv;
+    Rect edge;
+    double front = 0; // signe de w de l'inverse du côté visible de l'horizon, 0 : pas d'horizon
+    double least = 0; // le plus petit w de l'inverse sur la source, quand elle est toute du même côté ; sinon 0
+
+    Rect cell(int a, int b) const { return scaledRect(edge, octaveScale(a), octaveScale(b)); }
+
+    // Le carré du pixel (x, y), ramené dans la source, la touche-t-il ? Près de l'horizon, l'étendue prise au centre du
+    // pixel va bien plus loin que lui.
+    bool touches(int x, int y) const
+    {
+        const std::array<std::pair<double, double>, 4> square{{{x, y}, {x + 1, y}, {x + 1, y + 1}, {x, y + 1}}};
+        std::array<double, 4> w{};
+        for (size_t i = 0; i < 4; ++i) w[i] = weightAt(inv, square[i].first, square[i].second);
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        const auto add = [&](double px, double py) {
+            const auto [u, v] = inv.apply(px, py);
+            x0 = std::min(x0, u), y0 = std::min(y0, v), x1 = std::max(x1, u), y1 = std::max(y1, v);
+        };
+        if (least > 0) {
+            for (size_t i = 0; i < 4; ++i) {
+                const auto &p = square[i], &q = square[(i + 1) % 4];
+                const double dp = front * w[i] - least, dq = front * w[(i + 1) % 4] - least;
+                if (dp >= 0) add(p.first, p.second);
+                if ((dp >= 0) != (dq >= 0)) add(p.first + (q.first - p.first) * dp / (dp - dq), p.second + (q.second - p.second) * dp / (dp - dq));
+            }
+            if (x0 > x1) return false;
+        } else {
+            if (std::any_of(w.begin(), w.end(), [](double v) { return v <= 0; }) && std::any_of(w.begin(), w.end(), [](double v) { return v >= 0; })) return true;
+            for (const auto& p : square) add(p.first, p.second);
+        }
+        return std::floor(x0) < edge.right() && std::ceil(x1) > edge.x && std::floor(y0) < edge.bottom() && std::ceil(y1) > edge.y;
+    }
+
+    std::optional<PixelFilter> filter(int x, int y) const
+    {
+        const double px = x + 0.5, py = y + 0.5;
+        if (front != 0 && front * weightAt(inv, px, py) <= 0) return std::nullopt;
+        const auto [u, v] = inv.apply(px, py);
+        if (!std::isfinite(u) || !std::isfinite(v)) return std::nullopt;
+        const Matrix back = jacobian(inv, px, py);
+        const auto share = [](double p, double reach, int lo, int hi) {
+            const double e = extent(reach);
+            return std::clamp((std::min(p + e / 2, double(hi)) - std::max(p - e / 2, double(lo))) / e, 0.0, 1.0);
+        };
+        const double coverage = share(u, std::abs(back[0]) + std::abs(back[1]), edge.x, edge.right()) *
+                                share(v, std::abs(back[2]) + std::abs(back[3]), edge.y, edge.bottom());
+        if (!(coverage > 0)) return std::nullopt;
+        const bool centred = u >= edge.x && u <= edge.right() && v >= edge.y && v <= edge.bottom();
+        if (!centred && !touches(x, y)) return std::nullopt;
+        // Un facteur à peine sous 1 n'est pas arrondi : le filtre change continûment d'un pixel au suivant
+        const auto [fx, fy] = axisFactors(jacobian(h, u, v), [](double f) { return std::isfinite(f) && f > 0 ? std::clamp(f, 1.0 / 64, 1.0) : 1.0; });
+        return PixelFilter{u, v, Octaves(fx), Octaves(fy), coverage};
+    }
+};
+
+// Premier et dernier pixel que lit autour de p un filtre élargi de r
+std::pair<int, int> tapSpan(double p, double r) { return {static_cast<int>(std::floor(p - 2 * r)) + 1, static_cast<int>(std::ceil(p + 2 * r)) - 1}; }
+
+struct WideTaps {
+    std::array<int, kWideTaps> at{};
+    std::array<float, kWideTaps> weight{};
+    int count = 0;
+    WideTaps(double p, double r, int lo, int hi)
+    {
+        const auto [first, last] = tapSpan(p, r);
+        double total = 0;
+        std::array<double, kWideTaps> v{};
+        for (int i = first; i <= last && count < kWideTaps; ++i, ++count) {
+            at[static_cast<size_t>(count)] = std::clamp(i, lo, hi - 1);
+            total += v[static_cast<size_t>(count)] = keysWeight((p - i) / r, -0.75);
+        }
+        for (size_t i = 0; i < static_cast<size_t>(count); ++i) weight[i] = static_cast<float>(v[i] / total);
+    }
+};
+
+template <class K> void drawPerspective(const Pixels<K>& s, const PerspectiveMap& map, Rect dst, TileBuffer& to)
+{
+    using T = typename K::T;
+    constexpr int channels = K::n;
+    using Boxes = std::array<Rect, kOctaves * kOctaves>;
+    const auto index = [](int a, int b) { return static_cast<size_t>(a * kOctaves + b); };
+    // Ce que les pixels d'arrivée lisent de chaque case
+    std::vector<Boxes> perRow(static_cast<size_t>(dst.h));
+    parallelFor(static_cast<size_t>(dst.h), [&](size_t j) {
+        for (int i = 0; i < dst.w; ++i) {
+            const auto f = map.filter(dst.x + i, dst.y + static_cast<int>(j));
+            if (!f) continue;
+            for (const auto& ex : f->x.entry)
+                for (const auto& ey : f->y.entry) {
+                    if (ex.weight <= 0 || ey.weight <= 0) continue;
+                    const Rect cell = map.cell(ex.octave, ey.octave);
+                    const auto [x0, x1] = tapSpan(f->u * octaveScale(ex.octave) - 0.5, ex.widened);
+                    const auto [y0, y1] = tapSpan(f->v * octaveScale(ey.octave) - 0.5, ey.widened);
+                    const int l = std::clamp(x0, cell.x, cell.right() - 1), r = std::clamp(x1, cell.x, cell.right() - 1);
+                    const int t = std::clamp(y0, cell.y, cell.bottom() - 1), b = std::clamp(y1, cell.y, cell.bottom() - 1);
+                    Rect& box = perRow[j][index(ex.octave, ey.octave)];
+                    box = box.united({l, t, r - l + 1, b - t + 1});
+                }
+        }
+    });
+    Boxes boxes{};
+    for (const Boxes& row : perRow)
+        for (size_t i = 0; i < boxes.size(); ++i) boxes[i] = boxes[i].united(row[i]);
+    // Les cases, réduites en x une fois par octave a. Les réductions répètent le bord de la source : seule la part
+    // couverte adoucit le contour.
+    std::vector<std::optional<Pixels<K>>> cells(boxes.size());
+    const auto weights = [](int from, int n, double f, std::pair<int, int> edge) {
+        const Keys k = keysFor(ProjectionOptions::Keys::None, f);
+        Weights w;
+        for (int i = 0; i < n; ++i) w.push_back(axisWeights((from + i + 0.5) / f - 0.5, f, k, edge));
+        return w;
+    };
+    const Rect& edge = map.edge;
+    for (int a = 0; a < kOctaves; ++a) {
+        Rect need;
+        for (int b = 0; b < kOctaves; ++b) {
+            const Rect& box = boxes[index(a, b)];
+            if (box.empty() || (a == 0 && b == 0)) continue;
+            const int pad = b > 0 ? (2 << b) + 4 : 0;
+            need = need.united({box.x, box.y * (1 << b) - pad, box.w, box.h * (1 << b) + 2 * pad});
+        }
+        if (need.empty()) continue;
+        std::optional<Pixels<K>> narrow;
+        if (a > 0) {
+            // Le bord haut et bas se répète en y : ses lignes sont toujours lues
+            const int y0 = std::clamp(need.y, edge.y, edge.bottom() - 1), y1 = std::clamp(need.bottom(), y0 + 1, edge.bottom());
+            narrow = filterColumns(s, {need.x, y0, need.w, y1 - y0}, weights(need.x, need.w, octaveScale(a), {edge.x, edge.right() - 1}));
+        }
+        const Pixels<K>& columns = narrow ? *narrow : s;
+        for (int b = 0; b < kOctaves; ++b) {
+            const Rect& box = boxes[index(a, b)];
+            if (box.empty() || (a == 0 && b == 0)) continue;
+            if (b == 0) {
+                cells[index(a, b)] = columns;
+                continue;
+            }
+            const Weights wy = weights(box.y, box.h, octaveScale(b), {edge.y, edge.bottom() - 1});
+            if (narrow) {
+                Pixels<K> out = filterRows(columns, {need.x, box.y, need.w, box.h}, wy);
+                cells[index(a, b)] = std::move(out);
+            } else {
+                // Lignes de la source mises à la largeur voulue avant d'être réduites
+                const int y0 = std::max(edge.y, need.y), y1 = std::min(edge.bottom(), need.bottom());
+                Pixels<K> part(s.kind, {box.x, y0, box.w, std::max(y1 - y0, 1)});
+                for (int y = part.r.y; y < part.r.bottom(); ++y)
+                    for (int x = part.r.x; x < part.r.right(); ++x)
+                        std::copy_n(s.at(x, y), channels, part.px.data() + (static_cast<size_t>(y - part.r.y) * static_cast<size_t>(part.r.w) + static_cast<size_t>(x - part.r.x)) * channels);
+                cells[index(a, b)] = filterRows(part, {box.x, box.y, box.w, box.h}, wy);
+            }
+        }
+    }
+    std::vector<T> band;
+    for (int y0 = dst.y; y0 < dst.bottom();) {
+        const int y1 = std::min(dst.bottom(), (floorDiv(y0, kTile) + 1) * kTile);
+        band.assign(static_cast<size_t>(dst.w) * static_cast<size_t>(y1 - y0) * channels, T{});
+        parallelFor(static_cast<size_t>(y1 - y0), [&](size_t j) {
+            T* o = band.data() + j * static_cast<size_t>(dst.w) * channels;
+            for (int i = 0; i < dst.w; ++i, o += channels) {
+                const auto f = map.filter(dst.x + i, y0 + static_cast<int>(j));
+                if (!f) continue;
+                float acc[channels] = {};
+                for (const auto& ex : f->x.entry)
+                    for (const auto& ey : f->y.entry) {
+                        if (ex.weight <= 0 || ey.weight <= 0) continue;
+                        const auto& made = cells[index(ex.octave, ey.octave)];
+                        const Pixels<K>& from = made ? *made : s;
+                        const Rect cell = map.cell(ex.octave, ey.octave);
+                        const WideTaps cols(f->u * octaveScale(ex.octave) - 0.5, ex.widened, cell.x, cell.right());
+                        const WideTaps rows(f->v * octaveScale(ey.octave) - 0.5, ey.widened, cell.y, cell.bottom());
+                        const float share = static_cast<float>(ex.weight * ey.weight);
+                        for (size_t b = 0; b < static_cast<size_t>(rows.count); ++b)
+                            for (size_t a = 0; a < static_cast<size_t>(cols.count); ++a) {
+                                const T* p = from.at(cols.at[a], rows.at[b]);
+                                const float m = cols.weight[a] * rows.weight[b] * share;
+                                for (int c = 0; c < channels; ++c) acc[c] += m * p[c];
+                            }
+                    }
+                s.kind.store(acc, static_cast<float>(f->coverage), o);
+            }
+        });
+        s.kind.write(to, {dst.x, y0, dst.w, y1 - y0}, band.data());
+        y0 = y1;
+    }
+}
+
 template <class K> Layer projected(const Layer& source, const Homography& forward, Resample method, const ProjectionOptions& options, K kind)
 {
     using T = typename K::T;
@@ -283,10 +561,11 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     const auto given = span;
     // Bicubique automatique choisit plus net ou plus lisse par axe quand la transformation garde les axes, et vaut le
     // Bicubique pour toute autre. Les deux autres gardent leur filtre sur les deux axes.
-    const auto axes = free && isVariant(method) ? axisScales(h, edge) : std::nullopt;
+    const auto axes = free && (isVariant(method) || method == Resample::Bicubic) ? axisScales(h, edge) : std::nullopt;
     if (free && method == Resample::BicubicAutomatic && !axes) method = Resample::Bicubic;
     const bool variant = free && isVariant(method);
     Sampling kernelX, kernelY;
+    bool perPixel = false;
     if ((method == Resample::Bicubic && !keys) || variant) {
         const auto [cx, cy] = options.clip ? inverse->apply(options.clip->x + options.clip->w / 2.0, options.clip->y + options.clip->h / 2.0)
                                            : std::pair{edge.x + edge.w / 2.0, edge.y + edge.h / 2.0};
@@ -294,12 +573,18 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
         double fx = 1, fy = 1;
         using Filter = ProjectionOptions::Keys;
         Filter filterX = Filter::None, filterY = Filter::None;
+        // Chaque axe a son échelle : un facteur commun rend flou celui qui rétrécit le moins (PhotoCraft #27069). Un
+        // recadrage garde le facteur unique, une perspective en Bicubique est filtrée pixel par pixel.
+        const auto scales = free ? (axes ? axes : affineScales(h, edge, scale)) : std::nullopt;
         if (!variant) {
-            if (scale > 0 && scale < 0.999) fx = fy = std::max(scale, 1.0 / 64);
+            const auto [kx, ky] = scales.value_or(std::pair{scale, scale});
+            perPixel = free && !scales;
+            if (!perPixel && kx > 0 && kx < 0.999) fx = std::max(kx, 1.0 / 64);
+            if (!perPixel && ky > 0 && ky < 0.999) fy = std::max(ky, 1.0 / 64);
         } else {
             // Chaque axe qui rétrécit est d'abord réduit par son filtre, comme le fait Taille de l'image ; l'échantillonnage
             // lit ensuite l'image réduite à peu près à 1:1.
-            const auto [kx, ky] = axes.value_or(std::pair{scale, scale});
+            const auto [kx, ky] = scales.value_or(std::pair{scale, scale});
             const auto perAxis = [&](double k) {
                 if (method == Resample::BicubicAutomatic) return k < 1 ? Filter::Sharper : k > 1 ? Filter::Smoother : Filter::None;
                 return method == Resample::BicubicSmoother ? Filter::Smoother : Filter::Sharper;
@@ -324,7 +609,7 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
         }
     }
     const Homography inv = *inverse;
-    const auto w = [](const Homography& m, double x, double y) { return m.m[6] * x + m.m[7] * y + m.m[8]; };
+    const auto w = weightAt;
     // Une source à cheval sur l'horizon ne montre que sa face avant : celle de la zone d'arrivée d'un recadrage, sinon
     // celle du plus grand nombre de coins (le milieu à égalité)
     const double ex0 = edge.x - 1, ey0 = edge.y - 1, ex1 = edge.right() + 1, ey1 = edge.bottom() + 1;
@@ -350,6 +635,16 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
         dst = options.clip ? bounds->intersected(*options.clip) : *bounds;
     }
     if (dst.empty()) return out;
+    if (perPixel) {
+        PerspectiveMap map{h, inv, edge, front, 0};
+        if (oneSide) {
+            map.front = fw[0] > 0 ? 1 : -1;
+            map.least = 1 / std::max({std::abs(fw[0]), std::abs(fw[1]), std::abs(fw[2]), std::abs(fw[3])});
+        }
+        drawPerspective(s, map, keep ? dst.intersected(*keep) : dst, out.pixels);
+        out.pixels.pruneEmpty();
+        return out;
+    }
 
     // Filtre d'un recadrage droit : séparable, poids par colonne et par ligne d'arrivée
     Weights wx, wy;

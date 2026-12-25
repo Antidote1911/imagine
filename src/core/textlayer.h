@@ -141,6 +141,13 @@ struct ParaStyle {
     bool hyphenate = false;                                 // Césure
     enum class Direction : uint8_t { Auto, Ltr, Rtl };      // sens ; Auto : celui de la première lettre
     Direction direction = Direction::Auto;
+    // Interlignage automatique (boîte Justification) : pourcentage du corps, de 0 à 500 (PhotoCraft #29165)
+    static constexpr float kAutoLeading = 120, kMaxAutoLeading = 500;
+    float autoLeading = kAutoLeading;
+    // Interlignage d'un caractère de ce paragraphe : le sien, ou l'automatique
+    double leadingOf(const CharStyle& c) const { return c.leading > 0 ? c.leading : autoLeading / 100.0 * c.size; }
+    // Départ d'un pas d'interlignage (Alt + flèches) : un automatique nul repart de 120 %
+    double leadingStepBase(const CharStyle& c) const { return c.leading > 0 ? c.leading : (autoLeading > 0 ? autoLeading : kAutoLeading) / 100.0 * c.size; }
     std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
     // Alignement de la dernière ligne d'un paragraphe
     Align lastAlign() const { return justify == Justify::None ? align : justify == Justify::LastCenter ? Align::Center : justify == Justify::LastRight ? Align::Right : Align::Left; }
@@ -149,7 +156,8 @@ struct ParaStyle {
 
 // Des réglages à poser sur des paragraphes : seuls les champs choisis changent
 struct ParaPatch {
-    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256 };
+    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256, AutoLeading = 512 };
+    static constexpr uint32_t kSettings = (2u * AutoLeading - 1) & ~uint32_t{Sheet}; // tous, sauf le nom du style
     uint32_t fields = 0;
     ParaStyle value;
     void apply(ParaStyle& to) const;

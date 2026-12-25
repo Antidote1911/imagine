@@ -365,8 +365,10 @@ void DocumentArea::removeDocument(int index)
     page->deleteLater();
     // Les onglets restants peuvent tous être masqués (fenêtres flottantes) : la barre ne choisit alors aucun document
     if (tabs_->currentIndex() < 0 && tabs_->count() > 0) tabs_->setCurrentIndex(std::min(index, tabs_->count() - 1));
-    if (emptyPane && customTiles_) dropEmptyPanes();
-    else if (emptyPane) buildTiles();
+    if (emptyPane) { // les autres cadres prennent la place, sans changer de documents (PhotoCraft #28409)
+        customTiles_ = true;
+        dropEmptyPanes();
+    }
     showCurrent();
 }
 
@@ -1133,9 +1135,11 @@ void DocumentArea::floatDocument(QWidget* view)
     FloatFrame* f = newFrame(view);
     showFrame(f, nextPlace(floatSize(f)));
     tabs_->setCurrentIndex(index);
-    if (customTiles_) dropEmptyPanes();
-    else if (!panes_.empty()) buildTiles();
-    showLastTab();
+    if (!panes_.empty()) { // les autres cadres restent, avec l'onglet qu'ils montrent (PhotoCraft #28418)
+        customTiles_ = true;
+        dropEmptyPanes();
+    }
+    if (panes_.empty()) showLastTab();
     showCurrent();
 }
 

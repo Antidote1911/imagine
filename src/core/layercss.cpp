@@ -130,7 +130,7 @@ std::string rule(const Document& doc, int i, int z, const std::string& defaultFa
         props.emplace_back("font-size", cssNumber(t.size * pxPerPt) + "px");
         props.emplace_back("font-family", cssQuoted(t.family.empty() ? defaultFamily : t.family));
         props.emplace_back("color", rgb(t.color));
-        const double lineHeight = t.leading > 0 && t.size > 0 ? double(t.leading) / t.size : 1.2; // 1,2 : interlignage automatique
+        const double lineHeight = t.leading > 0 && t.size > 0 ? double(t.leading) / t.size : t.autoLeading / 100.0; // interlignage automatique du paragraphe
         props.emplace_back("line-height", cssNumber(lineHeight));
         props.emplace_back("text-align", t.justify != ParaStyle::Justify::None ? "justify"
                                          : t.align == TextContent::Align::Center ? "center"

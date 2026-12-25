@@ -19,6 +19,9 @@ enum class Turn : uint8_t { Rotate180, Rotate90Cw, Rotate90Ccw, FlipHorizontal, 
 Rect contentBounds(const Plane& layer);
 // Pour un masque ou une couche alpha : rectangle des valeurs qui diffèrent de celle du fond.
 Rect coverageBounds(const Plane& mask);
+// Ce que montrent des calques copiés, dans doc : leurs pixels sous leurs masques, un groupe par ses enfants visibles. Une
+// copie glissée se centre sur lui ; la zone de travail si rien ne se voit
+Rect copiedBounds(const Document& doc, const std::vector<int>& blocks);
 // Copie des calques blocks (chacun avec son contenu, dans doc) vers un autre document de zone target : le déplacement qui les
 // centre si rien n'en tomberait sur elle, sinon nul. Un calque de remplissage ou de réglage a la place que lui donnent les
 // masques qui le limitent (PhotoCraft #22431). origin : l'origine du plan de travail qui les reçoit, ajoutée au déplacement ;
@@ -69,11 +72,12 @@ void turnDocument(Document& doc, Turn turn);
 // about : le cadre commun autour duquel tourner (plusieurs calques, ou le contenu d'un groupe, tournent ensemble
 // comme dans Photoshop) ; sans lui, le cadre du contenu du calque
 void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr);
-// Le cadre de ce qu'un calque montre : ses pixels, sinon le tracé d'un calque de forme, sinon le masque d'un calque
-// de réglage (vide s'il n'y a rien)
+// Le cadre de transformation d'un calque : ses pixels, sinon le tracé d'un calque de forme, sinon le masque d'un calque
+// de réglage (vide s'il n'y a rien). Son masque de fusion ne le coupe pas : la boîte contient aussi les pixels cachés
+// (PhotoCraft #28490)
 Rect layerFrame(const Layer& layer);
-// bounds réduit à ce que montre le masque de fusion du calque (PhotoCraft #12724) : le cadre de transformation entoure
-// ce qui se voit, pas les pixels cachés. Seul compte un masque lié, actif et de densité pleine ; un objet dynamique
+// bounds réduit à ce que montre le masque de fusion du calque, pour adapter un cadre à son contenu (PhotoCraft #12724,
+// #28490). Seul compte un masque lié, actif et de densité pleine ; un objet dynamique
 // garde sa zone. Un masque qui cache tout laisse bounds tel quel.
 Rect shownThroughMask(const Layer& layer, Rect bounds);
 

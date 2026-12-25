@@ -129,6 +129,7 @@ struct Preferences {
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;
     bool showHomeRecentFiles = true;
+    bool simplifiedLayerMenus = true; // menus du panneau Calques raccourcis pour un simple calque de pixels (PhotoCraft #25952)
     // Transparence et couleurs non imprimables : le damier (taille : aucune, petite, moyenne, grande ; couleurs : les
     // huit paires de Photoshop, puis personnalisées)
     static constexpr int kCustomCheckerColors = 8;
@@ -187,6 +188,7 @@ struct Preferences {
     std::array<int, 4> pasteboard{0, 0, 1, 0};
     std::array<QColor, 4> pasteboardCustom{QColor(0x60, 0x90, 0xc0), QColor(40, 40, 40), QColor(40, 40, 40), QColor(40, 40, 40)};
     QColor pasteboardColor(int slot) const;
+    int canvasBorder = 0; // « Bordure » de la zone de travail (PhotoCraft canvasBorder) : 0 ombre portée, 1 ligne, 2 sans
     // Pas de la grille en pixels d'un document de dpi pixels par pouce (pourcentage : du côté extent)
     double gridPixels(double extent, double dpi = 72) const;
     // Texte (valeurs de départ de PhotoCraft)
