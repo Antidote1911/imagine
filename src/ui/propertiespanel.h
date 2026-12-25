@@ -9,6 +9,7 @@
 #include <QSet>
 #include <functional>
 #include <memory>
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -114,6 +115,10 @@ private:
     bool textEditing_ = false;
     std::shared_ptr<ToolState> layerText_; // réglages du calque pendant la saisie d’un masque de texte
     int unit_ = 0;
+    // Unités choisies au clic droit sur L, H, X et Y : chacune ne change que son champ, sur tous les calques, jusqu'au
+    // prochain changement de l'unité des règles (PhotoCraft #25388)
+    std::array<std::optional<int>, 4> fieldUnits_;
+    int fieldUnit(int which) const { return fieldUnits_[static_cast<size_t>(which)].value_or(unit_); }
     const img::Layer* shownLayer() const; // calque dont la page est montrée
     void onShownLayer(const std::function<void()>& edit);
     std::optional<uint64_t> maskPage_; // calque de réglage dont la page Masques est demandée

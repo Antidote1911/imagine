@@ -4,6 +4,7 @@
 #include "core/textstyles.h"
 #include "colorpicker.h"
 #include "icons.h"
+#include "psdfiles.h"
 #include "session.h"
 #include "textrender.h"
 #include "toolstate.h"
@@ -13,6 +14,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QGridLayout>
@@ -21,8 +24,11 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -219,9 +225,78 @@ void TextStylesPanel::deleteSelected()
 {
     const std::string name = selectedName();
     if (!session_ || name.empty()) return;
+    // Un style de caractère demande d'abord (PhotoCraft #27579)
+    if (!paragraph_ && !QSettings().value(QStringLiteral("dialogs/characterStyleDeleteSkip")).toBool()) {
+        QMessageBox box(QMessageBox::Warning, tr("Styles de caractères"), tr("Supprimer le style de caractère « %1 » ?").arg(QString::fromStdString(name)),
+                        QMessageBox::Yes | QMessageBox::No, this);
+        box.setObjectName(QStringLiteral("characterStyleDelete"));
+        box.button(QMessageBox::Yes)->setText(tr("Oui"));
+        box.button(QMessageBox::No)->setText(tr("Non"));
+        box.setDefaultButton(QMessageBox::Yes);
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        const QPointer<Session> asked = session_;
+        if (box.exec() != QMessageBox::Yes || !asked || asked != session_ || !img::findTextStyle(session_->doc().textStyles, false, name)) return;
+        if (skip->isChecked()) QSettings().setValue(QStringLiteral("dialogs/characterStyleDeleteSkip"), true); // avec Oui seulement
+    }
     const auto remove = [&](img::Document& d) { return img::deleteTextStyle(d, paragraph_, name); };
     if (paragraph_) session_->editTextStyles(remove, tr("Supprimer le style de paragraphe"));
     else session_->editTextStyleList(remove);
+}
+
+void TextStylesPanel::loadStyles()
+{
+    if (!session_) return;
+    const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), {}, tr("Documents PSD et PSB (*.psd *.psb)"));
+    if (!path.isEmpty()) loadStylesFrom(path);
+}
+
+// Les noms nouveaux s'ajoutent hors de l'historique, comme les styles par défaut ; pour ceux que le document a déjà,
+// Remplacer (le choix par défaut, une étape : le texte qui les utilise suit), Ignorer ou Annuler (PhotoCraft #27577)
+void TextStylesPanel::loadStylesFrom(const QString& path)
+{
+    const QPointer<Session> s = session_;
+    if (!s) return;
+    img::Document file(1, 1);
+    QString error;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool read = psdfiles::read(path, file, error);
+    QApplication::restoreOverrideCursor();
+    const std::vector<img::TextStyle>& found = file.textStyles.character;
+    if (!read || found.empty()) {
+        const QString name = QFileInfo(path).fileName();
+        QMessageBox::warning(this, tr("Charger les styles de caractères"),
+                             read ? tr("Aucun style de caractère chargé : « %1 » n'en contient pas.").arg(name)
+                                  : tr("Aucun style de caractère chargé : « %1 » n'a pas pu être lu comme un fichier PSD ou PSB. %2").arg(name, error));
+        return;
+    }
+    img::TextStyles fresh;
+    std::vector<img::TextStyle> known;
+    for (const img::TextStyle& style : found) (img::findTextStyle(s->doc().textStyles, false, style.name) ? known : fresh.character).push_back(style);
+    bool replace = false;
+    if (!known.empty()) {
+        QMessageBox box(QMessageBox::Question, tr("Charger les styles de caractères"),
+                        tr("%n style(s) de ce fichier existe(nt) déjà sous ce nom dans le document.", nullptr, static_cast<int>(known.size())), QMessageBox::NoButton, this);
+        box.setObjectName(QStringLiteral("characterStylesDuplicates"));
+        box.setInformativeText(tr("%n style(s) nouveau(x) sera (seront) ajouté(s).", nullptr, static_cast<int>(fresh.character.size())) + QLatin1Char('\n') +
+                               tr("Remplacer donne aux styles du document les réglages du fichier. Ignorer les laisse comme ils sont."));
+        auto* take = box.addButton(tr("Remplacer"), QMessageBox::AcceptRole);
+        auto* skip = box.addButton(tr("Ignorer"), QMessageBox::NoRole);
+        box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+        box.setDefaultButton(take);
+        box.exec();
+        if (!s || (box.clickedButton() != take && box.clickedButton() != skip)) return;
+        replace = box.clickedButton() == take;
+    }
+    if (replace)
+        s->editTextStyles([&](img::Document& d) {
+            const img::TextStyles before = d.textStyles;
+            for (const img::TextStyle& style : known) img::setTextStyle(d, false, style.name, style);
+            img::addMissingTextStyles(d.textStyles, fresh);
+            return !(d.textStyles == before);
+        }, tr("Charger les styles de caractères"));
+    else if (!fresh.character.empty()) s->loadTextStyles(fresh);
+    emit message(tr("%n style(s) de caractères chargé(s).", nullptr, static_cast<int>(fresh.character.size() + (replace ? known.size() : 0))));
 }
 
 bool TextStylesPanel::characterStyleUsed(const std::string& name, bool active) const
@@ -552,6 +627,7 @@ void TextStylesPanel::fillMenu(QMenu& menu)
     const bool picked = session_ && list_->currentItem() && (!selectedName().empty() || paragraph_);
     menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
     menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefine_->isEnabled());
+    if (!paragraph_) menu.addAction(tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_);
     menu.addSeparator();
     menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
     menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);

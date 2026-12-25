@@ -45,6 +45,8 @@ public:
     void redefine();
     void createStyle();
     void deleteSelected();
+    void loadStyles(); // menu du panneau Styles de caractères : ceux d'un PSD ou d'un PSB
+    void loadStylesFrom(const QString& path);
     void editOptions(const std::string& name); // sous la liste ; « Aucun » n'en a pas
     void closeOptions();
     QWidget* options() const { return options_; }

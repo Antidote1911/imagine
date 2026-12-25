@@ -591,6 +591,7 @@ void PropertiesPanel::setRulerUnit(int unit)
 {
     if (unit_ == unit) return;
     unit_ = unit;
+    fieldUnits_ = {};
     refreshLayer_ = {};
     rebuild();
 }
@@ -846,7 +847,15 @@ void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
         if (widthTyped) nh = std::max(1.0, nw * b.h / b.w);
         else nw = std::max(1.0, nh * b.w / b.h);
     }
-    if (std::abs(nw - b.w) < 0.5 && std::abs(nh - b.h) < 0.5) return;
+    // Le cadre d'un calque de pixels est entier : moins d'un demi-pixel n'est rien. Une forme prend la taille tapée : tout ce
+    // qui dépasse l'arrondi du champ, un demi du dernier chiffre montré, au moins une décimale, compte (PhotoCraft #25388)
+    const bool path = l->shape && l->vmask && !l->vmask->inverted && s->transformMembers().empty();
+    const auto least = [&](int which, double extent) {
+        const int unit = fieldUnit(which);
+        const double half = 0.5 * std::pow(10., -std::max(1, Preferences::unitDecimals(unit))) * Preferences::unitPixels(unit, extent, s->doc().resolution);
+        return path ? std::min(half * 1.02, 0.5) : 0.5;
+    };
+    if (std::abs(nw - b.w) < least(0, s->doc().width()) && std::abs(nh - b.h) < least(1, s->doc().height())) return;
     // Mise à l'échelle depuis le coin haut gauche du contenu entier. Avec une sélection, seuls les pixels choisis d'un calque
     // de pixels la suivent, et la sélection avec eux ; texte, forme, objet dynamique et groupe se transforment entiers
     // (PhotoCraft). Une sélection à côté du contenu change seule
@@ -1096,7 +1105,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
     if (const auto page = layerPage(*s); page != LayerPage::Other && target_.components.empty() && !target_.page) {
         refreshLayer_ = [this, page, lockAll = l.locks & img::LockAll, empty = b.empty(), extent = d.bounds(), dpi = d.resolution, availability = std::move(availability)] {
             if (layerPage(*session_) != page || (session_->doc().activeLayer()->locks & img::LockAll) != lockAll) return false;
-            if (unit_ != 0 && (session_->doc().bounds() != extent || session_->doc().resolution != dpi)) return false;
+            if ((unit_ != 0 || fieldUnits_ != decltype(fieldUnits_){}) && (session_->doc().bounds() != extent || session_->doc().resolution != dpi)) return false;
             for (const auto& [action, enabled] : availability)
                 if (!action || action->isEnabled() != enabled) return false;
             const img::Rect box = transformBox(*session_);
@@ -1119,10 +1128,32 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
     auto* grid = new QGridLayout;
     const img::LiveShape* live = !components && l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
     const auto lineFrame = live ? img::lineFrameSize(*live) : std::nullopt;
-    auto* w = new RulerField(QStringLiteral("width"), unit_, d.width(), d.resolution, b.width(), components ? 0 : 1, 1e6);
-    auto* h = new RulerField(QStringLiteral("height"), unit_, d.height(), d.resolution, b.height(), components ? 0 : 1, 1e6);
-    auto* x = new RulerField(QStringLiteral("x"), unit_, d.width(), d.resolution, b.x(), -1e6, 1e6);
-    auto* y = new RulerField(QStringLiteral("y"), unit_, d.height(), d.resolution, b.y(), -1e6, 1e6);
+    auto* w = new RulerField(QStringLiteral("width"), fieldUnit(0), d.width(), d.resolution, b.width(), components ? 0 : 1, 1e6);
+    auto* h = new RulerField(QStringLiteral("height"), fieldUnit(1), d.height(), d.resolution, b.height(), components ? 0 : 1, 1e6);
+    auto* x = new RulerField(QStringLiteral("x"), fieldUnit(2), d.width(), d.resolution, b.x(), -1e6, 1e6);
+    auto* y = new RulerField(QStringLiteral("y"), fieldUnit(3), d.height(), d.resolution, b.y(), -1e6, 1e6);
+    // Clic droit : l'unité du champ ; aucun menu pendant une transformation
+    for (int which = 0; RulerField* f : {w, h, x, y}) {
+        f->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(f, &QWidget::customContextMenuRequested, this, [this, f, which](QPoint at) {
+            if (!session_ || session_->isTransforming()) return;
+            auto* menu = new QMenu(this);
+            menu->setObjectName(QStringLiteral("propertiesFieldUnits"));
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            for (int unit = 0; unit < 6; ++unit) { // le pourcentage n'y est pas
+                QAction* a = menu->addAction(Preferences::unitNames().at(unit));
+                a->setCheckable(true);
+                a->setChecked(unit == fieldUnit(which));
+                connect(a, &QAction::triggered, this, [this, which, unit] {
+                    fieldUnits_[static_cast<size_t>(which)] = unit;
+                    refreshLayer_ = {};
+                    rebuild();
+                }, Qt::QueuedConnection);
+            }
+            menu->popup(f->mapToGlobal(at));
+        });
+        ++which;
+    }
     auto* link = new QToolButton;
     link->setObjectName(QStringLiteral("transformLink"));
     link->setIcon(icons::get(QStringLiteral("link")));

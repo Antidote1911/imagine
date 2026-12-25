@@ -19228,6 +19228,46 @@ private slots:
         QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.align.leftEdges")));
         s->setActiveLayer(first);
         QVERIFY(!p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite")));
+        // Clic droit sur un champ : son unité à lui, sur tous les calques (PhotoCraft #25388)
+        const auto pick = [&](const char* name, int unit) {
+            auto* f = p->field(QLatin1String(name));
+            QVERIFY(f);
+            emit f->customContextMenuRequested(QPoint(5, 5));
+            auto* menu = p->findChild<QMenu*>(QStringLiteral("propertiesFieldUnits"));
+            QVERIFY(menu);
+            QCOMPARE(menu->actions().size(), 6);
+            menu->actions().at(unit)->trigger();
+            menu->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+        };
+        s->setSelection({}, QStringLiteral("Désélectionner"));
+        pick("width", 1);
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 0.4); // 40 pixels à 100 ppp
+        QCOMPARE(p->field(QStringLiteral("height"))->value(), 20.);
+        s->setActiveLayer(second);
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 0.4);
+        QCOMPARE(p->field(QStringLiteral("height"))->value(), 30.);
+        // Une petite retouche d'une forme en pouces s'applique, celle d'un calque de pixels non
+        const int shape = s->newShapeLayer(img::rectShape(20, 20, 100, 50), img::Rgba8{255, 0, 0, 255}, QStringLiteral("Rectangle"));
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 1.);
+        p->findChild<QToolButton*>(QStringLiteral("transformLink"))->setChecked(false);
+        p->field(QStringLiteral("width"))->setValue(1.002);
+        emit p->field(QStringLiteral("width"))->editingFinished();
+        const auto cb = *s->doc().layer(shape).vmask->path.controlBounds();
+        QVERIFY2(std::abs(cb[2] - cb[0] - 100.2) < 1e-6, qPrintable(QString::number(cb[2] - cb[0])));
+        s->setActiveLayer(first);
+        const int steps = s->history().index();
+        p->field(QStringLiteral("width"))->setValue(0.402);
+        emit p->field(QStringLiteral("width"))->editingFinished();
+        QCOMPARE(s->history().index(), steps);
+        // L'unité des règles changée, tous les champs la suivent ; revenir ne rend pas le choix
+        w.setRulerUnit(2);
+        w.setRulerUnit(0);
+        QCOMPARE(p->field(QStringLiteral("height"))->value(), 20.);
+        QCOMPARE(p->field(QStringLiteral("x"))->value(), 50.);
+        s->setActiveLayer(second);
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 40.);
     }
 
     // Deux calques : les paires mesurées par PhotoCraft (#25385)
@@ -50118,10 +50158,26 @@ private slots:
             dup->trigger();
             QCOMPARE(s->doc().textStyles.character.size(), size_t(2));
             QCOMPARE(s->doc().textStyles.character[1].name, std::string("Style de caractère 1 copie"));
-            chars->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
-            QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+            // Il demande d'abord ; « Ne plus afficher » ne compte qu'avec Oui (PhotoCraft #27579)
+            const QString skipKey = QStringLiteral("dialogs/characterStyleDeleteSkip");
+            QSettings().remove(skipKey);
+            for (const bool yes : {false, true}) {
+                QString asked;
+                QTimer::singleShot(0, &w, [&] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (!box) return;
+                    asked = box->text();
+                    box->checkBox()->setChecked(true);
+                    box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+                });
+                chars->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
+                QCOMPARE(asked, QStringLiteral("Supprimer le style de caractère « Style de caractère 1 copie » ?"));
+                QCOMPARE(s->doc().textStyles.character.size(), size_t(yes ? 1 : 2));
+                QCOMPARE(QSettings().value(skipKey).toBool(), yes);
+            }
             QCOMPARE(s->history().index(), listed);
         }
+        const auto askAgain = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/characterStyleDeleteSkip")); });
         // Un clic l'applique au calque de texte actif : le corps prend la taille et le soulignement
         s->setActiveLayer(b);
         QApplication::processEvents();
@@ -50325,6 +50381,93 @@ private slots:
         paras->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
         QVERIFY(s->doc().textStyles.paragraph.empty());
         QVERIFY(s->doc().layer(a).text->align == img::TextContent::Align::Center && s->doc().layer(a).text->paraStyle.empty());
+    }
+
+    // Menu du panneau Styles de caractères › Charger : les styles d'un PSD ou d'un PSB (PhotoCraft #27577)
+    void characterStylesLoad()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("styles.psd")), empty = dir.filePath(QStringLiteral("vide.psd"));
+        MainWindow w;
+        w.show();
+        img::TextContent t;
+        t.text = "Titre";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 20, 60};
+        QString error;
+        {
+            Session* source = w.newDocument(300, 200, true)->session();
+            QVERIFY(psdfiles::write(empty, source->doc(), error));
+            const int k = source->newTextLayer(t);
+            for (const auto& [name, size] : {std::pair{"Commun", 30.f}, std::pair{"Nouveau", 50.f}}) {
+                img::TextStyle style;
+                style.name = name;
+                style.chars.size = size;
+                source->doc().textStyles.character.push_back(style);
+            }
+            QVERIFY(img::applyTextStyle(source->doc(), false, "Nouveau", {k}));
+            QVERIFY(psdfiles::write(path, source->doc(), error));
+            img::Document back(1, 1);
+            QVERIFY(psdfiles::read(path, back, error));
+            QCOMPARE(back.textStyles.character.size(), size_t(2));
+        }
+        Session* s = w.newDocument(300, 200, true)->session();
+        const int k = s->newTextLayer(t);
+        TextStylesPanel panel(&w.tools(), false);
+        panel.setSession(s);
+        img::TextStyle own;
+        own.name = "Commun";
+        own.chars.size = 12.f;
+        QVERIFY(s->editTextStyles([&](img::Document& d) {
+            d.textStyles.character.push_back(own);
+            return img::applyTextStyle(d, false, "Commun", {k}, true);
+        }, QStringLiteral("Style")));
+        QCOMPARE(s->doc().layer(k).text->size, 12.f);
+        QString text;
+        const auto load = [&](const QString& file, const char* button) {
+            text.clear();
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                text = box->text();
+                for (QAbstractButton* b : box->buttons())
+                    if (b->text() == QString::fromUtf8(button)) return b->click();
+                box->reject();
+            });
+            panel.loadStylesFrom(file);
+            QApplication::processEvents();
+        };
+        const int steps = s->history().index();
+        load(empty, "OK");
+        QVERIFY(text.contains(QStringLiteral("n'en contient pas")));
+        load(path, "Annuler");
+        QVERIFY(text.startsWith(QLatin1Char('1')));
+        QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+        // Ignorer : le nouveau s'ajoute, sans étape ; il reste après une annulation
+        load(path, "Ignorer");
+        QCOMPARE(s->history().index(), steps);
+        QCOMPARE(s->doc().textStyles.character.size(), size_t(2));
+        QCOMPARE(s->doc().layer(k).text->size, 12.f);
+        s->undo();
+        QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(s->doc().textStyles.character[0].name), QStringLiteral("Nouveau"));
+        s->redo();
+        // Remplacer : une étape, le texte suit ; rien à changer la fois d'après
+        load(path, "Remplacer");
+        QCOMPARE(s->history().index(), steps + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(steps + 1)), QStringLiteral("Charger les styles de caractères"));
+        QCOMPARE(s->doc().layer(k).text->size, 30.f);
+        load(path, "Remplacer");
+        QCOMPARE(s->history().index(), steps + 1);
+        // La ligne suit Redéfinir le style, dans ce panneau seulement
+        QMenu menu;
+        panel.fillMenu(menu);
+        QCOMPARE(menu.actions().at(2)->text(), QStringLiteral("Charger les styles de caractères…"));
+        QVERIFY(menu.actions().at(2)->isEnabled());
+        TextStylesPanel paragraphs(&w.tools(), true);
+        QMenu other;
+        paragraphs.fillMenu(other);
+        QVERIFY(other.actions().at(2)->isSeparator());
     }
 
     void actionsPanel()
@@ -71007,6 +71150,22 @@ private slots:
             QCOMPARE(label(), aware ? QStringLiteral("Recadrage d'après le contenu") : QStringLiteral("Recadrer"));
             s->undo();
         }
+        // Sans supprimer les pixels rognés, le remplissage garde les règles mais l'arrière-plan devient « Calque 0 » (PhotoCraft
+        // #28487) ; plusieurs calques, ou aucun, grisent le choix (#28492)
+        w.tools().crop.contentAware = true;
+        w.tools().cropDelete = false;
+        drag(at(0, 150), at(-20, 150));
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!s->doc().hasBackground());
+        QCOMPARE(QString::fromStdString(s->doc().layer(0).name), QStringLiteral("Calque 0"));
+        QCOMPARE(s->render().pixelColor(5, 150), QColor(255, 255, 255));
+        QCOMPARE(label(), QStringLiteral("Recadrage d'après le contenu"));
+        s->undo();
+        w.tools().cropDelete = true;
+        QVERIFY(s->contentAwareCropRefusal().isEmpty());
+        s->deselectLayers();
+        QVERIFY(!s->contentAwareCropRefusal().isEmpty());
+        s->setActiveLayer(0);
         w.tools().crop.contentAware = false;
         // Sans « Supprimer les pixels recadrés », l'arrière-plan devient un calque ; changer d'outil applique le cadre
         w.tools().cropDelete = false;
