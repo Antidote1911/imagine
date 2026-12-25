@@ -43,6 +43,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
 - [x] Marionnette, perspective et modules externes en filtres dynamiques ; variantes de glyphes d'un PSD ; tons directs imprimés en PDF. Vérifications en série 250.
 - [x] Galerie d'effets de flou (formes de flou, effets de mouvement, types de bruit), préréglages et ambiance d'Eclairage, objet déformé vers calques, Retirer avec descripteurs de texture. Vérifications en série 251.
+- [x] EPS et `.ai` enregistrés sans PDF, en lecture (craft-libs `49a8278`, PhotoCraft `8514f6e448`), série 253. Interpréteur PostScript
+  intégré (`src/core/postscript*`), sans accès au disque, borné en travail et en mémoire ; PDFium dessine le résultat. Essais
+  `testPostScript*` et `epsFiles`. Comparé à Ghostscript sur neuf vrais fichiers, dont cinq d'Illustrator (3.2, 5.5 et CC) : même dessin.
+  Écarts gardés : une police absente du fichier n'est pas dessinée (avertissement) ; couleurs CIE et ICC sans leur étalonnage ;
+  `infill`, `ustrokepath` et masques entrelacés non lus. Pas essayé : un vrai EPS à en-tête DOS, un EPS de Photoshop.
+- [ ] EPS : police de remplacement pour les textes dont la police n'est pas dans le fichier, comme PhotoCraft.
 - [x] Fichiers Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` en lecture (craft-libs `49a8278`, PhotoCraft `8514f6e448`), série 252. Essais
       `testZstd`, `testAffinityContainer`, `testAffinityLayers`, `testAffinityPixels`, `testAffinityDamaged`, `affinityFiles`. 43 vrais
       fichiers publics (18 d'Affinity 3.1, 25 plus anciens) s'ouvrent, comparés à l'œil aux exports ou aperçus d'Affinity.
@@ -1264,7 +1270,7 @@ est terminée. Les écarts qui restent sont en section 7.
       PDF les écrit aussi, série 250 (essai `printSpotPlates`), une imprimante reçoit les couleurs de l'écran et la boîte le dit. Un lecteur qui ne simule pas la
       surimpression ne montre que la dernière encre, comme avec PhotoCraft ; Imagine en avertit. Écarts : vecteurs gardés avec un profil, 32 bits écrits avec la courbe du sRVB, en-tête 1.7 pour un profil ICC v4 ;
       les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
-      commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
+      commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF lus en pixels par un interpréteur PostScript intégré, série 253 ;
       la qualité JPEG 12 garde la chrominance entière, série 235. Ajouts : résolution et
       pages à lire dans Préférences › Gestion des fichiers (réglables seulement par script dans PhotoCraft) ; « Inclure le
       nom du plan de travail » de Photoshop reste dans « Plans de travail en PDF ». Corrigé par rapport à PhotoCraft : le
@@ -2450,7 +2456,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM sans compression ou RLE (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers), JPEG de base sur 8 bits, JPEG 2000 sur 8 et 16 bits |
 | HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
-| EPS, `.ai` PostScript | lecture | à faire |
+| EPS, `.ai` PostScript | lecture | lecture en pixels par un interpréteur PostScript intégré (boîte englobante, fond transparent, sans aperçu TIFF ou WMF) |
 | Camera Raw (DNG, NEF, CR2, CR3, ARW, RAF, 3FR…) | partiel | lecture selon les boîtiers pris en charge par LibRaw |
 | AVIF | absent de PhotoCraft | lecture de l’image principale, écriture en RVB 8 et 10 bits avec transparence et profil ICC |
 | JPEG XL | absent de PhotoCraft | images fixes en gris et RVB, 8, 16 et 32 bits flottants, transparence, profil ICC |

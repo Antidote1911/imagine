@@ -40237,6 +40237,13 @@ void testPostScript()
     CHECK(c.rfind("1 0 0 1 -10 -20 cm", 0) == 0 && has(c, "0 0 1 0 k\n") && has(c, "10 20 m\n") && psLines(c, "f") == 1);
     CHECK(has(c, "1 0 0 RG\n") && has(c, "2 w\n") && psLines(c, "S") == 1);
 
+    // Les caches de polices : ce que compte le prologue des vieux Illustrator, et la pile intacte après
+    const PsConverted cache = psConvert(eps("count mark cachestatus counttomark 7 ne { quit } if 7 1 roll pop pop pop pop exch pop exch "
+                                            "{ { 10000 add dup 2 index gt { stop } if dup setcachelimit } loop } stopped cleartomark "
+                                            "ucachestatus counttomark 5 ne { quit } if cleartomark mark 100 200 setucacheparams "
+                                            "currentcacheparams counttomark 3 ne { quit } if setcacheparams count 1 sub eq { 10 20 5 5 rectfill } if"));
+    CHECK(cache.error.empty() && psLines(psContent(cache), "f") == 1);
+
     // Procédures, boucles, dictionnaires, erreurs rattrapées
     const std::string loops = run("/sq { newpath moveto 10 0 rlineto 0 10 rlineto -10 0 rlineto closepath fill } bind def 0 1 2 { 15 mul 10 add 30 sq } for "
                                   "/d 3 dict def d /n 7 put d /n get 7 eq { 0.5 setgray 60 20 5 5 rectfill } if { 1 0 div } stopped { 0.25 setgray 70 20 5 5 rectfill } if "

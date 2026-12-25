@@ -995,6 +995,25 @@ template <int N> void dropNumbers(Interp& ip)
 
 void nothing(Interp&) {}
 
+// Les caches de l'imprimante n'existent pas ici, mais le prologue d'Illustrator compte ce que ces opérateurs empilent, et
+// monte la limite par pas de 10000 jusqu'à la taille annoncée
+constexpr int64_t kCacheSize = 1 << 20, kCacheLimit = 12500;
+void cachestatus(Interp& ip)
+{
+    for (const int64_t v : {int64_t{0}, kCacheSize, int64_t{0}, int64_t{1000}, int64_t{0}, int64_t{1000}, kCacheLimit}) ip.pushInt(v);
+}
+void currentcacheparams(Interp& ip)
+{
+    ip.push(Obj::of(T::Mark, 0));
+    for (const int64_t v : {kCacheSize, kCacheLimit, kCacheLimit}) ip.pushInt(v);
+}
+void ucachestatus(Interp& ip)
+{
+    ip.push(Obj::of(T::Mark, 0));
+    for (const int64_t v : {int64_t{0}, kCacheSize, int64_t{0}, int64_t{1000}, kCacheLimit}) ip.pushInt(v);
+}
+void clearToMark(Interp& ip) { ip.o.resize(markPos(ip)); }
+
 void currentsystemparams(Interp& ip)
 {
     Dict* d = ip.dict(27);
@@ -1257,7 +1276,7 @@ void basicOps(std::vector<Op>& t)
         {"clear", [](Interp& ip) { ip.o.clear(); }},
         {"count", [](Interp& ip) { ip.pushInt(static_cast<int64_t>(ip.o.size())); }},
         {"mark", mark}, {"[", mark}, {"<<", mark}, {"]", arrayClose}, {">>", dictClose},
-        {"cleartomark", [](Interp& ip) { ip.o.resize(markPos(ip)); }},
+        {"cleartomark", clearToMark},
         {"counttomark", [](Interp& ip) { ip.pushInt(static_cast<int64_t>(ip.o.size() - markPos(ip) - 1)); }},
         // calculs
         {"add", [](Interp& ip) { arith(ip, addTo, [](double a, double b) { return a + b; }); }},
@@ -1349,9 +1368,9 @@ void miscOps(std::vector<Op>& t)
         {"currentcolortransfer", emptyProcs<4>}, {"setblackgeneration", drop<1>}, {"currentblackgeneration", emptyProcs<1>},
         {"setundercolorremoval", drop<1>}, {"currentundercolorremoval", emptyProcs<1>}, {"setcolorrendering", popDict}, {"currentcolorrendering", emptyDict},
         {"findcolorrendering", [](Interp& ip) { ip.need(1); ip.pushBool(true); }}, {"setsmoothness", dropNumbers<1>}, {"currentsmoothness", zero},
-        {"internaldict", internaldict}, {"setucacheparams", nothing}, {"ucachestatus", nothing}, {"setobjectformat", drop<1>}, {"currentobjectformat", zero},
+        {"internaldict", internaldict}, {"setucacheparams", clearToMark}, {"ucachestatus", ucachestatus}, {"setobjectformat", drop<1>}, {"currentobjectformat", zero},
         {"sethalftonephase", dropNumbers<2>}, {"echo", drop<1>}, {"prompt", nothing}, {"executive", nothing}, {"start", nothing},
-        {"setcachelimit", drop<1>}, {"cachestatus", nothing},
+        {"setcachelimit", drop<1>}, {"cachestatus", cachestatus}, {"setcacheparams", clearToMark}, {"currentcacheparams", currentcacheparams},
     };
     t.insert(t.end(), ops);
 }

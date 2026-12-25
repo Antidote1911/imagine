@@ -318,6 +318,9 @@ CffSet::Private cffPrivate(std::string_view d, const CffDict& top, size_t& left)
     if (!v || v->size() < 2) return p;
     const size_t size = offsetOf((*v)[0]), off = offsetOf((*v)[1]);
     if (off > d.size() || size > d.size() - off) return p;
+    // Des milliers de polices peuvent montrer le même dictionnaire : sa lecture compte dans les entrées permises
+    if (size / 16 > left) return p;
+    left -= size / 16;
     const CffDict dict = cffDict(d.substr(off, size));
     p.defaultWidth = dictNum(dict, 20, 0);
     p.nominalWidth = dictNum(dict, 21, 0);

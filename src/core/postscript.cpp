@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <initializer_list>
+#include <new>
 
 namespace img {
 
@@ -190,6 +192,8 @@ PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits, c
         out.error = e.message.empty() ? e.name : e.message;
     } catch (const std::bad_alloc&) {
         out.error = translate("core", "Le programme PostScript demande trop de mémoire.");
+    } catch (const std::exception& e) { // la lecture tourne dans un autre fil : rien ne doit en sortir
+        out.error = e.what();
     }
     return out;
 }
