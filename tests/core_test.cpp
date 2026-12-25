@@ -29503,6 +29503,355 @@ static void testMaskDensityFeather()
     }
 }
 
+// Masques composés : valeur d'un point d'après les seules définitions, sans rien du code essayé
+struct MaskTruth {
+    double value = 1;
+    MaskOp op = MaskOp::Intersect;
+    bool enabled = true, inverted = false;
+    double density = 1;
+};
+static double maskTruth(const std::vector<MaskTruth>& all)
+{
+    double shown = -1;
+    for (const MaskTruth& m : all) {
+        if (!m.enabled) continue;
+        const double raw = m.inverted ? 1 - m.value : m.value, b = 1 - m.density * (1 - raw);
+        if (shown < 0) shown = m.op == MaskOp::Intersect || m.op == MaskOp::Subtract ? 1 : 0;
+        const double a = shown;
+        switch (m.op) {
+        case MaskOp::Add: shown = 1 - (1 - a) * (1 - b); break;
+        case MaskOp::Subtract: shown = a - a * b; break;
+        case MaskOp::Intersect: shown = a * b; break;
+        case MaskOp::Exclude: shown = a + b - 2 * a * b; break;
+        }
+    }
+    return shown < 0 ? 1 : shown;
+}
+// Un document d'un calque rouge opaque de 300 × 40, à la profondeur demandée
+static Document maskedDocument(SampleType depth, int width = 300, int height = 40)
+{
+    Document d(width, height);
+    d.addLayer("rouge");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+    if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+    return d;
+}
+// Écrit la valeur v dans le masque sur r, exacte en 16 et 32 bits
+static void setCoverage(LayerMask& m, SampleType depth, Rect r, float v)
+{
+    m.pixels.setColor(coverageColor(depth));
+    writeCoverage(m.pixels, depth, r.translated(-m.x, -m.y), std::vector<float>(static_cast<size_t>(r.w) * static_cast<size_t>(r.h), v).data());
+}
+static float alphaAt(const Document& d, int x, int y)
+{
+    float px[4];
+    d.compositeNative({x, y, 1, 1}, px);
+    if (d.color.format.plainRgb8()) {
+        uint8_t p[4];
+        d.composite({x, y, 1, 1}, p, 4);
+        CHECK(std::abs(p[3] / 255.f - px[3]) < .003f); // les deux compositeurs
+        return p[3] / 255.f;
+    }
+    return px[3];
+}
+
+static void testComposedMasks()
+{
+    constexpr MaskOp ops[] = {MaskOp::Add, MaskOp::Subtract, MaskOp::Intersect, MaskOp::Exclude};
+    // Noir et blanc : les tables de vérité
+    for (const MaskOp op : ops)
+        for (const int a : {0, 1})
+            for (const int b : {0, 1}) {
+                float v = static_cast<float>(a);
+                const float w = static_cast<float>(b);
+                composeMaskRow(op, &v, &w, 1);
+                const bool on = op == MaskOp::Add ? a || b : op == MaskOp::Subtract ? a && !b : op == MaskOp::Intersect ? a && b : a != b;
+                CHECK(v == (on ? 1.f : 0.f));
+            }
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const float tol = depth == SampleType::U8 ? .5f / 255 + 1e-5f : depth == SampleType::U16 ? 3e-5f : 1e-6f;
+        const auto level = [depth](int v) { return depth == SampleType::U8 ? v / 255.f : depth == SampleType::U16 ? static_cast<float>(std::lround(v / 255. * 32768)) / 32768.f : v / 255.f + 1e-4f * (v < 255 && v > 0); };
+        Document d = maskedDocument(depth);
+        // Trois masques de trois valeurs chacun : 27 combinaisons sur des colonnes de 10 pixels, à cheval sur deux tuiles
+        const std::array<std::array<int, 3>, 3> levels{{{0, 77, 255}, {30, 255, 140}, {200, 0, 101}}};
+        LayerMask first(0);
+        first.more = {LayerMask(255), LayerMask(0)};
+        for (int k = 0; k < 3; ++k) {
+            LayerMask& m = first.at(k);
+            m.x = 7 * k, m.y = -3 * k; // leurs tuiles ne tombent pas ensemble
+            for (int c = 0; c < 27; ++c) {
+                const int digit = k == 0 ? c / 9 : k == 1 ? c / 3 % 3 : c % 3;
+                setCoverage(m, depth, {c * 10, 0, 10, 40}, level(levels[static_cast<size_t>(k)][static_cast<size_t>(digit)]));
+            }
+        }
+        const auto check = [&](const LayerMask& mask, float extra = 0) {
+            d.layer(0).mask = mask;
+            const auto truth = [&](int c) {
+                std::vector<MaskTruth> t;
+                for (int k = 0; k < mask.count(); ++k) {
+                    const int digit = k == 0 ? c / 9 : k == 1 ? c / 3 % 3 : c % 3;
+                    const LayerMask& m = mask.at(k);
+                    t.push_back({c < 27 ? level(levels[static_cast<size_t>(k)][static_cast<size_t>(digit)]) : m.outside() / 255., m.op, m.enabled, m.inverted, m.density});
+                }
+                return maskTruth(t);
+            };
+            bool good = true;
+            for (int c = 0; c < 29; ++c) good = good && std::abs(alphaAt(d, c * 10 + 5, 11) - truth(c)) <= tol + extra;
+            CHECK(good);
+            // La valeur au loin
+            CHECK(std::abs(effectiveMaskOutside(mask) - truth(28)) <= 1e-6);
+        };
+        int n = 0;
+        for (const MaskOp a : ops)
+            for (const MaskOp b : ops)
+                for (const MaskOp c : ops) {
+                    LayerMask m = first;
+                    m.op = a, m.more[0].op = b, m.more[1].op = c;
+                    check(m);
+                    ++n;
+                    m.at(n % 3).inverted = true;
+                    m.at((n + 1) % 3).density = .4f;
+                    check(m);
+                    m.at(n % 3).enabled = false; // ignoré, même le premier
+                    check(m);
+                    m.at((n + 2) % 3).enabled = false;
+                    check(m);
+                }
+        LayerMask m = first;
+        m.each([](LayerMask& one) { one.enabled = false; });
+        check(m); // aucun masque actif : tout se voit
+        m = first;
+        m.more.clear();
+        m.inverted = true; // un seul masque, inversé sans toucher à ses pixels
+        check(m);
+        // Le masque ordinaire qui fait la même chose, à la même profondeur
+        for (const bool composed : {false, true}) {
+            LayerMask from = first;
+            if (composed) {
+                from.op = MaskOp::Intersect, from.more[0].op = MaskOp::Exclude, from.more[1].op = MaskOp::Subtract;
+                from.more[1].density = .7f, from.linked = false;
+            } else {
+                from.more.clear();
+                from.inverted = true, from.density = .3f;
+            }
+            const LayerMask one = mergedMask(from, d.bounds());
+            CHECK(one.more.empty() && !one.inverted && !one.composed() && one.linked == from.linked && one.density == (composed ? 1.f : .3f));
+            CHECK(one.pixels.color() == from.pixels.color() && (one.outside() == 0 || one.outside() == 255));
+            bool same = true;
+            d.layer(0).mask = one;
+            Document reference = d;
+            reference.layer(0).mask = from;
+            for (int c = 0; c < 29; ++c) same = same && std::abs(alphaAt(d, c * 10 + 5, 11) - alphaAt(reference, c * 10 + 5, 11)) <= tol;
+            CHECK(same);
+            // Appliquer donne les mêmes pixels, et plus aucun masque
+            Layer& l = reference.layer(0);
+            const float before = alphaAt(reference, 135, 11);
+            applyLayerMask(l, reference.bounds());
+            CHECK(!l.mask && std::abs(alphaAt(reference, 135, 11) - before) <= tol);
+        }
+        CHECK(mergedMask(first.more[0], d.bounds()).pixels.sameTiles(first.more[0].pixels)); // un masque seul est rendu tel quel
+    }
+
+    // Contour progressif de l'un des masques : chacun est flouté pour lui-même, avant d'être combiné
+    {
+        Document d = maskedDocument(SampleType::F32, 200, 200);
+        LayerMask m(0);
+        setCoverage(m, SampleType::F32, {40, 40, 100, 100}, 1);
+        LayerMask hole(0);
+        setCoverage(hole, SampleType::F32, {80, 80, 100, 100}, 1);
+        hole.op = MaskOp::Subtract, hole.feather = 6;
+        d.layer(0).mask = hole;
+        d.layer(0).mask->op = MaskOp::Intersect;
+        const float soft = alphaAt(d, 80, 120), inside = alphaAt(d, 75, 120);
+        CHECK(soft > .3f && soft < .7f && inside > 0 && inside < soft);
+        m.more = {hole};
+        d.layer(0).mask = m;
+        CHECK(near(alphaAt(d, 80, 120), 1 - soft) && near(alphaAt(d, 75, 120), 1 - inside) && alphaAt(d, 141, 20) == 0);
+        const LayerMask one = mergedMask(m, d.bounds());
+        CHECK(one.feather == 0 && near(effectiveMaskValue(one, d.bounds(), 75, 120), 1 - inside));
+    }
+
+    // Rien n'est dessiné hors de ce que montrent les masques, et l'image est la même par tuiles ou d'un bloc
+    {
+        Document d(600, 600);
+        d.addLayer("fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        d.addLayer("dessus");
+        d.layer(1).pixels.fillRect(d.bounds(), {0, 0, 255, 255});
+        LayerMask m(0);
+        m.pixels.fillRect({10, 10, 100, 100}, {255, 255, 255, 255});
+        LayerMask add(0);
+        add.op = MaskOp::Add;
+        add.pixels.fillRect({400, 400, 50, 50}, {255, 255, 255, 255});
+        m.more = {add};
+        d.layer(1).mask = m;
+        const Rgba8 white{255, 255, 255, 255}, blue{0, 0, 255, 255};
+        CHECK((compositeAt(d, 20, 20) == blue) && (compositeAt(d, 420, 420) == blue) && (compositeAt(d, 300, 300) == white));
+        d.layer(1).mask->more[0].op = MaskOp::Exclude;
+        CHECK((compositeAt(d, 420, 420) == blue));
+        d.layer(1).mask->more[0].op = MaskOp::Intersect;
+        CHECK((compositeAt(d, 20, 20) == white) && (compositeAt(d, 420, 420) == white));
+        d.layer(1).mask->more[0].inverted = true;
+        CHECK((compositeAt(d, 20, 20) == blue) && (compositeAt(d, 420, 420) == white));
+        CHECK(!maskShapeBounds(LayerMask(255)) && maskShapeBounds(*d.layer(1).mask) == Rect(10, 10, 100, 100));
+    }
+
+    // Calques sans pixels, groupes et styles : le même point d'accès
+    {
+        const auto stack = [](int kind) {
+            Document d(64, 64);
+            d.addLayer("fond");
+            d.layer(0).pixels.fillRect(d.bounds(), {40, 80, 200, 255});
+            if (kind == 3) {
+                const auto filter = std::make_shared<const FilterLayer>(FilterLayer{FilterLayer::Kind::Solarize, {}, 0});
+                d.addLayer("filtre", filter);
+            } else if (kind == 4) {
+                d.addLayer("contenu");
+                d.layer(1).pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+                d.setActive(1);
+                d.groupSelected("groupe");
+            } else {
+                d.addLayer("dessus");
+                Layer& l = d.layer(1);
+                if (kind == 0) l.adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+                if (kind == 1) l.fill = std::make_shared<const FillContent>(FillContent{});
+                if (kind == 2) l.pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+            }
+            return d;
+        };
+        for (int kind = 0; kind < 5; ++kind) {
+            Document plain = stack(kind), masked = plain;
+            const int top = masked.layerCount() - 1;
+            const Rgba8 under{40, 80, 200, 255}, over = compositeAt(plain, 5, 5);
+            CHECK(over != under);
+            LayerMask m(0);
+            m.pixels.fillRect({0, 0, 32, 64}, {255, 255, 255, 255});
+            LayerMask cut(0);
+            cut.op = MaskOp::Subtract;
+            cut.pixels.fillRect({0, 0, 64, 32}, {255, 255, 255, 255});
+            m.more = {cut};
+            masked.layer(top).mask = m;
+            CHECK((compositeAt(masked, 5, 5) == under) && (compositeAt(masked, 5, 50) == over) && (compositeAt(masked, 50, 50) == under));
+            // Fusionné dans ce qui est dessous, ou aplati
+            Document flat = masked;
+            flat.flatten("plat");
+            CHECK((compositeAt(flat, 5, 5) == under) && (compositeAt(flat, 5, 50) == over));
+            if (kind < 3) {
+                CHECK(masked.mergeDown(top));
+                CHECK(!masked.layer(top - 1).mask && (compositeAt(masked, 5, 5) == under) && (compositeAt(masked, 5, 50) == over) && (compositeAt(masked, 50, 50) == under));
+            } else if (kind == 4) { // un groupe fusionné garde ses masques, tous modifiables
+                CHECK(masked.mergeDown(top) && masked.layerCount() == 2 && masked.layer(1).mask && masked.layer(1).mask->count() == 2);
+                CHECK((compositeAt(masked, 5, 5) == under) && (compositeAt(masked, 5, 50) == over));
+            }
+        }
+    }
+}
+
+// Déplacer, recadrer, transformer, taille de l'image, rotation, symétrie, décalage circulaire, profondeur et mode : chaque
+// masque suit selon son lien
+static void testComposedMaskGeometry()
+{
+    // Le premier montre la moitié gauche, le deuxième en retire le quart du haut, le troisième ajoute un coin
+    const auto make = [](SampleType depth) {
+        Document d = maskedDocument(depth, 80, 60);
+        LayerMask m(0);
+        setCoverage(m, depth, {0, 0, 40, 60}, 1);
+        LayerMask cut(0), add(0);
+        cut.op = MaskOp::Subtract;
+        setCoverage(cut, depth, {0, 0, 80, 15}, 1);
+        add.op = MaskOp::Add;
+        setCoverage(add, depth, {70, 50, 10, 10}, 1);
+        m.more = {cut, add};
+        d.layer(0).mask = m;
+        return d;
+    };
+    const auto shown = [&](const Document& d, int x, int y) { return alphaAt(d, x, y) > .5f; };
+    const auto before = [](int x, int y) { return (x < 40 && y >= 15) || (x >= 70 && y >= 50); };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        // f donne le point de départ d'un point d'arrivée
+        const auto follows = [&](const Document& d, const std::function<std::pair<double, double>(double, double)>& f) {
+            bool good = d.layer(0).mask && d.layer(0).mask->count() == 3;
+            for (int y = 2; y < d.height(); y += 5)
+                for (int x = 2; x < d.width(); x += 5) {
+                    const auto [u, v] = f(x + .5, y + .5);
+                    if (u < 0 || v < 0 || u >= 80 || v >= 60) continue;
+                    good = good && shown(d, x, y) == before(static_cast<int>(u), static_cast<int>(v));
+                }
+            return good;
+        };
+        Document d = make(depth);
+        CHECK(follows(d, [](double x, double y) { return std::pair{x, y}; }));
+        turnDocument(d, Turn::Rotate90Cw);
+        CHECK(d.width() == 60 && follows(d, [](double x, double y) { return std::pair{y, 60 - x}; }));
+        d = make(depth);
+        turnDocument(d, Turn::FlipHorizontal);
+        CHECK(follows(d, [](double x, double y) { return std::pair{80 - x, y}; }));
+        d = make(depth);
+        resizeDocument(d, 160, 120, Resample::Nearest);
+        CHECK(follows(d, [](double x, double y) { return std::pair{x / 2, y / 2}; }));
+        d = make(depth);
+        cropDocument(d, {30, 10, 50, 50}, true);
+        CHECK(d.width() == 50 && follows(d, [](double x, double y) { return std::pair{x + 30, y + 10}; }));
+        d = make(depth);
+        rotateDocument(d, 180, Resample::Nearest);
+        CHECK(follows(d, [](double x, double y) { return std::pair{80 - x, 60 - y}; }));
+        d = make(depth);
+        turnLayer(d.layer(0), Turn::FlipVertical);
+        CHECK(follows(d, [](double x, double y) { return std::pair{x, 60 - y}; }));
+        // Déplacement : le deuxième masque, délié, reste en place
+        d = make(depth);
+        d.layer(0).mask->more[0].linked = false;
+        d.moveLayerBy(0, 5, 3);
+        CHECK(d.layer(0).mask->x == 5 && d.layer(0).mask->y == 3 && d.layer(0).mask->more[0].x == 0 && d.layer(0).mask->more[1].x == 5);
+        d.setActive(0);
+        d.maskChoice = d.layer(0).mask->more[0].id;
+        CHECK(d.chosenMaskIndex() == 1);
+        d.moveMaskBy(0, 2, 1); // le masque choisi seul
+        CHECK(d.layer(0).mask->x == 5 && d.layer(0).mask->more[0].x == 2 && d.layer(0).mask->more[1].x == 5);
+        d.maskChoice = 0;
+        CHECK(d.chosenMaskIndex() == 0 && d.chosenMask() == &*d.layer(0).mask);
+        // Aperçu du motif : ce qui sort revient par le bord opposé
+        d = make(depth);
+        CHECK(d.moveLayerWrapped(0, 20, 0));
+        CHECK(follows(d, [](double x, double y) { return std::pair{std::fmod(x + 60, 80.), y}; }));
+        // Profondeur : 0,3 n'existe pas en 8 bits, les masques passent tous dans la nouvelle
+        d = make(depth);
+        const SampleType other = depth == SampleType::F32 ? SampleType::U8 : SampleType::F32;
+        CHECK(convertDepth(d, other, false, "f", "g"));
+        CHECK(follows(d, [](double x, double y) { return std::pair{x, y}; }));
+        d.layer(0).mask->each([&](const LayerMask& m) { CHECK(m.pixels.color() == coverageColor(other)); });
+        if (depth != SampleType::F32) {
+            d = make(depth);
+            CHECK(convertMode(d, ColorMode::Cmyk, false, "f"));
+            CHECK(follows(d, [](double x, double y) { return std::pair{x, y}; }));
+        }
+        // Historique : tous les états gardent leurs masques, et l'écart de deux états se limite aux tuiles changées
+        d = make(depth);
+        const Document old = d;
+        CHECK(paintedArea(old, d) == Rect());
+        setCoverage(d.layer(0).mask->more[1], depth, {60, 0, 10, 10}, 1);
+        const auto area = paintedArea(old, d);
+        CHECK(area && !area->empty() && shown(d, 65, 5) && !shown(old, 65, 5));
+        d.layer(0).mask->more[1].op = MaskOp::Exclude;
+        CHECK(!paintedArea(old, d));
+    }
+    // Calque de réglage : ses masques tournent ensemble, autour de leur cadre commun
+    Document d(80, 60);
+    d.addLayer("fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+    Layer l;
+    l.adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+    LayerMask m(0);
+    m.pixels.fillRect({10, 10, 20, 20}, {255, 255, 255, 255});
+    LayerMask add(0);
+    add.op = MaskOp::Add;
+    add.pixels.fillRect({50, 10, 10, 10}, {255, 255, 255, 255});
+    m.more = {add};
+    l.mask = m;
+    turnLayer(l, Turn::FlipHorizontal); // cadre commun : de 10 à 60
+    CHECK(l.mask->value(45, 15) == 255 && l.mask->value(39, 15) == 0 && l.mask->more[0].value(15, 15) == 255 && l.mask->more[0].value(21, 15) == 0);
+}
+
 // Masques et contours de 0 à 1, sans l'arrondi à 8 bits
 static void testExactMasks()
 {
@@ -44417,6 +44766,8 @@ static void testFrequencySeparation()
     X(testScaleAxes) \
     X(testTransform) \
     X(testLayerMasks) \
+    X(testComposedMasks) \
+    X(testComposedMaskGeometry) \
     X(testMaskDensityFeather) \
     X(testLocks) \
     X(testRepeatingPatch) \

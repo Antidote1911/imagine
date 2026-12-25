@@ -2211,7 +2211,7 @@ bool CanvasWidget::paintCursorBlocked() const
         const auto [all, pixels] = pixelLocks();
         if (!mask && (raster || l->group) && (all || (shown && pixels))) return true;
         if (!rgb || !shown || l->pixelsLocked()) return false;
-        if (mask) return l->mask && l->mask->enabled && (raster || l->adjustment || (rgb8 && l->fill));
+        if (mask) return l->mask && l->mask->shown() && (raster || l->adjustment || (rgb8 && l->fill));
         return std::has_single_bit(session_->colorTarget()) || (l->smart && session_->allColorsTargeted());
     }
     // #19628 : les autres refus de source conservent l'alerte au clic et la pointe habituelle.

@@ -815,7 +815,7 @@ void History::beginCensus()
         };
         for (const Layer& l : layers) {
             buffer(l.pixels, inside);
-            if (l.mask) buffer(l.mask->pixels, inside);
+            if (l.mask) l.mask->each([&](const LayerMask& m) { buffer(m.pixels, inside); });
             if (!l.smart) continue;
             if (current) {
                 if (!known.emplace(l.smart.get(), 0).second) continue;
@@ -991,7 +991,7 @@ struct History::AwayTiles {
     {
         for (const Layer& l : layers) {
             add(l.pixels);
-            if (l.mask) add(l.mask->pixels);
+            if (l.mask) l.mask->each([&](const LayerMask& m) { add(m.pixels); });
             if (!l.smart || !seen.insert(l.smart.get()).second) continue;
             if (l.smart->filterMask) add(l.smart->filterMask->pixels);
             if (l.smart->contents && seen.insert(l.smart->contents.get()).second) add(l.smart->contents->layers(), l.smart->contents->channels);
@@ -1059,10 +1059,15 @@ std::optional<Rect> paintedArea(const Document& a, const Document& b)
         const Layer &p = a.layer(i), &q = b.layer(i);
         if (!sameLayerSettings(p, q) || !add(p, q) || p.mask.has_value() != q.mask.has_value()) return std::nullopt;
         if (!p.mask) continue;
-        const LayerMask &m = *p.mask, &n = *q.mask;
-        if (m.enabled != n.enabled || m.linked != n.linked || m.density != n.density || m.feather != n.feather || !add(m, n)) return std::nullopt;
-        // Densité et contour progressif : le masque s'étend au-delà des tuiles peintes
-        if (m.feather > 0 && !m.pixels.sameTiles(n.pixels)) return std::nullopt;
+        if (p.mask->count() != q.mask->count()) return std::nullopt;
+        for (int k = 0; k < p.mask->count(); ++k) {
+            const LayerMask &m = p.mask->at(k), &n = q.mask->at(k);
+            if (m.enabled != n.enabled || m.linked != n.linked || m.density != n.density || m.feather != n.feather || m.inverted != n.inverted || m.op != n.op ||
+                !add(m, n))
+                return std::nullopt;
+            // Densité et contour progressif : le masque s'étend au-delà des tuiles peintes
+            if (m.feather > 0 && !m.pixels.sameTiles(n.pixels)) return std::nullopt;
+        }
     }
     return area.intersected(b.bounds());
 }

@@ -558,7 +558,11 @@ Rect settle(Document& doc, const std::vector<Layer>* before, const std::vector<A
         if (before)
             for (const Layer& b : *before)
                 if (b.uid == l.uid && b.mask) was = &b;
-        fitCoverage(l.mask->pixels, depth, was ? &was->mask->pixels : nullptr);
+        for (int k = 0; k < l.mask->count(); ++k) {
+            LayerMask& m = l.mask->at(k);
+            const int old = !was ? -1 : was->mask->indexOf(m.id) >= 0 ? was->mask->indexOf(m.id) : k == 0 ? 0 : -1;
+            fitCoverage(m.pixels, depth, old >= 0 ? &was->mask->at(old).pixels : nullptr);
+        }
     }
     for (size_t k = 0; k < doc.channels.size(); ++k) {
         AlphaChannel& a = doc.channels[k];

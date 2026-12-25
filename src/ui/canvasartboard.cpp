@@ -75,7 +75,12 @@ bool overContent(const img::Document& doc, int board, QPointF point)
     for (int i = doc.subtreeStart(board); i < board; ++i) {
         const auto& l = doc.layer(i);
         if (l.group || !doc.shown(i)) continue;
-        if (l.fill && !l.vmask && l.mask && l.mask->enabled && l.mask->density >= 1.f && l.mask->outside() == 0) {
+        if (l.fill && !l.vmask && l.mask && l.mask->shown() && (l.mask->composed() || l.mask->inverted)) {
+            if (img::effectiveMaskOutside(*l.mask) == 0) {
+                if (img::effectiveMaskValue(*l.mask, doc.bounds(), qFloor(point.x()), qFloor(point.y())) > 0) return true;
+                continue;
+            }
+        } else if (l.fill && !l.vmask && l.mask && l.mask->enabled && l.mask->density >= 1.f && l.mask->outside() == 0) {
             if (l.mask->value(qFloor(point.x()), qFloor(point.y())) > 0) return true;
             continue;
         }
@@ -193,7 +198,7 @@ struct CanvasWide {
 
     static bool plain(const img::Layer& l)
     {
-        return (l.group || l.blend == img::BlendMode::Normal) && !l.clipped && l.opacity == 255 && l.fillOpacity == 255 && !(l.mask && l.mask->enabled) &&
+        return (l.group || l.blend == img::BlendMode::Normal) && !l.clipped && l.opacity == 255 && l.fillOpacity == 255 && !(l.mask && l.mask->shown()) &&
                !(l.vmask && l.vmask->enabled) && !(l.style && l.style->active()) && l.advanced.isDefault();
     }
     void add(int index, bool passes)

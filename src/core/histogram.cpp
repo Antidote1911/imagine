@@ -99,7 +99,10 @@ void reduceDocument(Document& doc, int level)
         if (!doc.shown(i)) continue;
         Layer& layer = doc.layer(i);
         if (layer.hasPixels()) reducePlane(layer, k, doc.bounds());
-        if (layer.mask && layer.mask->enabled) reducePlane(*layer.mask, k, doc.bounds());
+        if (layer.mask)
+            layer.mask->each([&](LayerMask& m) {
+                if (m.enabled) reducePlane(m, k, doc.bounds());
+            });
         if (layer.artboard) {
             Rect& r = layer.artboard->rect;
             const int x = reducedEdge(r.x, k), y = reducedEdge(r.y, k);

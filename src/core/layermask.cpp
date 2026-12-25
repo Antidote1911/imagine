@@ -158,6 +158,7 @@ void paddedLine(float* line, int len, int halo, std::vector<float>& padded, std:
 struct Effective {
     uint64_t rev = 0;
     int x = 0, y = 0;
+    bool inverted = false;
     float density = 1, feather = 0;
     uint8_t outside = 255;
     Rect canvas;
@@ -176,7 +177,7 @@ std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
         const std::lock_guard<std::mutex> g(lock);
         for (size_t i = 0; i < cache.size(); ++i) {
             const Effective& e = *cache[i];
-            if (e.rev == m.pixels.revision() && e.x == m.x && e.y == m.y && e.density == m.density && e.feather == m.feather &&
+            if (e.rev == m.pixels.revision() && e.x == m.x && e.y == m.y && e.inverted == m.inverted && e.density == m.density && e.feather == m.feather &&
                 e.outside == m.outside() && e.canvas == canvas) {
                 auto hit = cache[i];
                 cache.erase(cache.begin() + static_cast<std::ptrdiff_t>(i));
@@ -186,9 +187,9 @@ std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
         }
     }
     auto e = std::make_shared<Effective>();
-    e->rev = m.pixels.revision(), e->x = m.x, e->y = m.y, e->density = m.density, e->feather = m.feather, e->outside = m.outside(), e->canvas = canvas;
+    e->rev = m.pixels.revision(), e->x = m.x, e->y = m.y, e->inverted = m.inverted, e->density = m.density, e->feather = m.feather, e->outside = m.outside(), e->canvas = canvas;
     const float d = std::clamp(m.density, 0.f, 1.f);
-    const auto dens = [d](float v) { return 1.f - d * (1.f - v); };
+    const auto dens = [d, inverted = m.inverted](float v) { return 1.f - d * (1.f - (inverted ? 1.f - v : v)); };
     e->exactDef = dens(m.outside() / 255.f);
     e->def = static_cast<uint8_t>(std::lround(e->exactDef * 255.f));
     // Zone où le masque peut différer de sa valeur de dehors : ses tuiles, élargies par le flou, dans la zone de travail
@@ -216,7 +217,15 @@ std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
     }
     const std::lock_guard<std::mutex> g(lock);
     cache.insert(cache.begin(), e);
-    if (cache.size() > 8) cache.pop_back();
+    // Huit masques au moins ; davantage (plusieurs par calque) tant qu'ils tiennent en 512 Mio
+    size_t bytes = 0;
+    for (size_t i = 0; i < cache.size(); ++i) {
+        bytes += cache[i]->v.size() + cache[i]->exact.size() * sizeof(float);
+        if (i >= 8 && (bytes > (size_t{512} << 20) || i >= 64)) {
+            cache.resize(i);
+            break;
+        }
+    }
     return e;
 }
 
@@ -250,7 +259,7 @@ void featherPlane(std::vector<float>& v, int w, int h, float sigma)
         for (int x = 0; x < w; ++x) v[static_cast<size_t>(y) * w + x] = t[static_cast<size_t>(x) * h + y];
 }
 
-void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out)
+void readOwnMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out)
 {
     if (!maskAdjusted(mask)) {
         readMaskRow(mask, x, y, n, out);
@@ -259,7 +268,10 @@ void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int 
     if (featherSigma(mask.feather) <= 0) {
         // Densité seule : valeur par valeur
         readMaskRow(mask, x, y, n, out);
+        if (mask.inverted)
+            for (int i = 0; i < n; ++i) out[i] = static_cast<uint8_t>(255 - out[i]);
         const float d = std::clamp(mask.density, 0.f, 1.f);
+        if (d >= 1.f) return;
         for (int i = 0; i < n; ++i) out[i] = static_cast<uint8_t>(std::lround(255.f - d * (255.f - out[i])));
         return;
     }
@@ -271,10 +283,12 @@ void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int 
     }
 }
 
-void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, float* out)
+void readOwnMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, float* out)
 {
     if (featherSigma(mask.feather) <= 0) {
         readMaskRow(mask, x, y, n, out);
+        if (mask.inverted)
+            for (int i = 0; i < n; ++i) out[i] = 1.f - out[i];
         if (const float d = std::clamp(mask.density, 0.f, 1.f); d < 1.f)
             for (int i = 0; i < n; ++i) out[i] = 1.f - d * (1.f - out[i]);
         return;
@@ -285,6 +299,200 @@ void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int 
         const int px = x + i;
         out[i] = (y >= a.y && y < a.bottom() && px >= a.x && px < a.right()) ? e->exact[static_cast<size_t>(y - a.y) * a.w + (px - a.x)] : e->exactDef;
     }
+}
+
+void composeMaskRow(MaskOp op, float* a, const float* b, int n)
+{
+    switch (op) {
+    case MaskOp::Add:
+        for (int i = 0; i < n; ++i) a[i] = a[i] + b[i] * (1.f - a[i]);
+        break;
+    case MaskOp::Subtract:
+        for (int i = 0; i < n; ++i) a[i] = a[i] * (1.f - b[i]);
+        break;
+    case MaskOp::Intersect:
+        for (int i = 0; i < n; ++i) a[i] = a[i] * b[i];
+        break;
+    case MaskOp::Exclude:
+        for (int i = 0; i < n; ++i) a[i] = a[i] * (1.f - b[i]) + b[i] * (1.f - a[i]);
+        break;
+    }
+}
+
+namespace {
+// Les masques actifs combinés dans l'ordre ; read(masque, valeurs) donne les n valeurs de l'un d'eux
+template <class Read> void composeRow(const LayerMask& mask, int n, float* out, Read read)
+{
+    static thread_local std::vector<float> next;
+    bool first = true;
+    mask.each([&](const LayerMask& m) {
+        if (!m.enabled) return;
+        if (first) {
+            // Partir de rien ou de tout revient à prendre le premier masque tel quel, retourné s'il soustrait
+            read(m, out);
+            if (m.op == MaskOp::Subtract)
+                for (int i = 0; i < n; ++i) out[i] = 1.f - out[i];
+            first = false;
+            return;
+        }
+        if (next.size() < static_cast<size_t>(n)) next.resize(static_cast<size_t>(n));
+        read(m, next.data());
+        composeMaskRow(m.op, out, next.data(), n);
+    });
+    if (first) std::fill_n(out, n, 1.f);
+}
+
+// Ce que montrent les masques d'après leurs seuls pixels
+void readShapeRow(const LayerMask& mask, int x, int y, int n, float* out)
+{
+    composeRow(mask, n, out, [&](const LayerMask& m, float* o) {
+        readMaskRow(m, x, y, n, o);
+        if (m.inverted)
+            for (int i = 0; i < n; ++i) o[i] = 1.f - o[i];
+    });
+}
+
+SampleType depthOf(const LayerMask& mask)
+{
+    const std::shared_ptr<const DocumentColor>& c = mask.pixels.color();
+    return c ? c->format.sample : SampleType::U8;
+}
+} // namespace
+
+void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, float* out)
+{
+    if (!mask.composed()) return readOwnMaskRow(mask, canvas, x, y, n, out);
+    composeRow(mask, n, out, [&](const LayerMask& m, float* o) { readOwnMaskRow(m, canvas, x, y, n, o); });
+}
+
+void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out)
+{
+    if (!mask.composed()) return readOwnMaskRow(mask, canvas, x, y, n, out);
+    // Un seul arrondi, à la fin
+    static thread_local std::vector<float> row;
+    if (row.size() < static_cast<size_t>(n)) row.resize(static_cast<size_t>(n));
+    readEffectiveMaskRow(mask, canvas, x, y, n, row.data());
+    for (int i = 0; i < n; ++i) out[i] = static_cast<uint8_t>(std::clamp(row[static_cast<size_t>(i)], 0.f, 1.f) * 255.f + 0.5f);
+}
+
+float effectiveMaskValue(const LayerMask& mask, Rect canvas, int x, int y)
+{
+    float v = 1;
+    if (mask.shown()) readEffectiveMaskRow(mask, canvas, x, y, 1, &v);
+    return v;
+}
+
+float effectiveMaskOutside(const LayerMask& mask)
+{
+    float v = 1;
+    composeRow(mask, 1, &v, [](const LayerMask& m, float* o) {
+        const float out = m.outside() / 255.f;
+        *o = 1.f - std::clamp(m.density, 0.f, 1.f) * (1.f - (m.inverted ? 1.f - out : out));
+    });
+    return v;
+}
+
+bool maskRevealsAll(const LayerMask& mask)
+{
+    return mask.shown() && !mask.any([](const LayerMask& m) { return m.enabled && !m.pixels.tiles().empty(); }) && effectiveMaskOutside(mask) >= 1.f;
+}
+
+std::optional<Rect> maskShapeBounds(const LayerMask& mask)
+{
+    float outside = 1;
+    composeRow(mask, 1, &outside, [](const LayerMask& m, float* o) { *o = (m.inverted ? 255 - m.outside() : m.outside()) / 255.f; });
+    if (outside > 0) return std::nullopt;
+    // Les carrés du document que touche une tuile : ailleurs, tout est caché
+    std::vector<std::pair<int, int>> cells;
+    mask.each([&](const LayerMask& m) {
+        if (!m.enabled) return;
+        for (const auto& [key, t] : m.pixels.tiles()) {
+            const Rect at = Rect{tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile}.translated(m.x, m.y);
+            for (int cy = floorDiv(at.y, kTile); cy <= floorDiv(at.bottom() - 1, kTile); ++cy)
+                for (int cx = floorDiv(at.x, kTile); cx <= floorDiv(at.right() - 1, kTile); ++cx) cells.emplace_back(cy, cx);
+        }
+    });
+    std::sort(cells.begin(), cells.end());
+    cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+    Rect all;
+    std::vector<float> row(kTile);
+    for (const auto& [cy, cx] : cells) {
+        int x0 = kTile, x1 = -1, y0 = kTile, y1 = -1;
+        for (int y = 0; y < kTile; ++y) {
+            readShapeRow(mask, cx * kTile, cy * kTile + y, kTile, row.data());
+            for (int x = 0; x < kTile; ++x)
+                if (row[static_cast<size_t>(x)] > 0.f) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        }
+        if (x1 >= 0) all = all.united({cx * kTile + x0, cy * kTile + y0, x1 - x0 + 1, y1 - y0 + 1});
+    }
+    if (all.empty()) return std::nullopt;
+    return all;
+}
+
+LayerMask mergedMask(const LayerMask& mask, Rect canvas)
+{
+    if (!mask.composed() && !mask.inverted) return mask;
+    const SampleType depth = depthOf(mask);
+    // Copie des réglages, sans les pixels ni les autres masques
+    const auto blank = [&](uint8_t outside) {
+        LayerMask m(outside);
+        m.pixels.setColor(mask.pixels.color());
+        m.id = mask.id;
+        m.name = mask.name;
+        m.enabled = mask.shown();
+        m.linked = mask.linked;
+        return m;
+    };
+    if (!mask.composed()) {
+        LayerMask m = blank(static_cast<uint8_t>(255 - mask.outside()));
+        m.x = mask.x, m.y = mask.y;
+        m.density = mask.density, m.feather = mask.feather;
+        std::vector<float> v(static_cast<size_t>(kTile) * kTile);
+        for (const auto& [key, t] : mask.pixels.tiles()) {
+            const Rect r{tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile};
+            for (int y = 0; y < kTile; ++y) readCoverage(mask.pixels, r.x, r.y + y, kTile, v.data() + static_cast<size_t>(y) * kTile);
+            for (float& p : v) p = 1.f - p;
+            writeCoverage(m.pixels, depth, r, v.data());
+        }
+        m.pixels.pruneEmpty();
+        m.pixels.packGray();
+        return m;
+    }
+    if (!mask.shown()) { // rien n'agit : le premier masque, désactivé
+        LayerMask m = mask;
+        m.more.clear();
+        m.op = MaskOp::Intersect;
+        return mergedMask(m, canvas);
+    }
+    const float beyond = effectiveMaskOutside(mask);
+    LayerMask m = blank(beyond >= 0.5f ? 255 : 0);
+    // Une densité réduite laisse au loin une valeur qu'un masque ne peut pas avoir hors de ses tuiles : elle s'écrit dans le
+    // document
+    Rect area = beyond > 0.f && beyond < 1.f ? canvas : Rect{};
+    mask.each([&](const LayerMask& one) {
+        if (!one.enabled) return;
+        Rect r = one.bounds();
+        if (r.empty()) return;
+        BoxPass p;
+        if (boxPassFor(featherSigma(one.feather), p)) {
+            const int halo = 3 * (p.r + 1);
+            r = {r.x - halo, r.y - halo, r.w + 2 * halo, r.h + 2 * halo};
+            if (!canvas.empty()) r = r.intersected(canvas);
+        }
+        area = area.united(r);
+    });
+    std::vector<float> v;
+    for (int ty = floorDiv(area.y, kTile); ty * kTile < area.bottom(); ++ty)
+        for (int tx = floorDiv(area.x, kTile); tx * kTile < area.right(); ++tx) {
+            const Rect r = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(area);
+            v.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+            for (int y = 0; y < r.h; ++y) readEffectiveMaskRow(mask, canvas, r.x, r.y + y, r.w, v.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w));
+            if (std::all_of(v.begin(), v.end(), [&](float p) { return p == m.outside() / 255.f; })) continue;
+            writeCoverage(m.pixels, depth, r, v.data());
+        }
+    m.pixels.pruneEmpty();
+    m.pixels.packGray();
+    return m;
 }
 
 namespace {
@@ -316,7 +524,7 @@ void applyLayerMask(Layer& layer, Rect canvas)
     if (!layer.mask) return;
     const LayerMask m = std::move(*layer.mask);
     layer.mask.reset();
-    if (!m.enabled) return;
+    if (!m.shown()) return;
     if (layer.pixels.color()) {
         scaleAlpha(layer, [&](Rect r) {
             std::vector<float> v(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
@@ -375,6 +583,8 @@ Mask selectionFromMask(const LayerMask& mask, int width, int height)
     if (width <= 0 || height <= 0) return {};
     std::vector<uint8_t> v(static_cast<size_t>(width) * height);
     for (int y = 0; y < height; ++y) readMaskRow(mask, 0, y, width, v.data() + static_cast<size_t>(y) * width);
+    if (mask.inverted)
+        for (uint8_t& p : v) p = static_cast<uint8_t>(255 - p);
     return Mask::fromBytes(width, height, v.data(), width);
 }
 

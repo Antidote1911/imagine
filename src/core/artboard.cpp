@@ -122,7 +122,10 @@ void moveArtboard(Document& doc, int i, int dx, int dy)
     // Un masque délié reste délié mais vient avec le contenu du plan dupliqué.
     for (int k = doc.subtreeStart(i); k <= i; ++k) {
         Layer& l = doc.layer(k);
-        if (l.mask && !l.mask->linked) doc.moveMaskBy(k, dx, dy);
+        if (l.mask)
+            l.mask->each([&](LayerMask& m) {
+                if (!m.linked) m.x += dx, m.y += dy;
+            });
         if (l.vmask && !l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
     }
 }

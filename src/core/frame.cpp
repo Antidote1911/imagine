@@ -312,7 +312,7 @@ bool fitFrame(Document& doc, int frame, FrameFit how, Resample method)
             l.x = moved.x;
             l.y = moved.y;
         }
-        if (l.mask && l.mask->linked) transformMask(*l.mask, m, freeTransformMaskMethod(doc, method));
+        if (l.mask) l.mask->eachLinked([&](LayerMask& one) { transformMask(one, m, freeTransformMaskMethod(doc, method)); });
         if (l.vmask && l.vmask->linked) transformVectorMask(l, m);
     }
     return true;

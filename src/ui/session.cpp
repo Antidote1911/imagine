@@ -1672,7 +1672,10 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
             doc_.moveLayerBy(i, dx, dy);
             for (int k = doc_.subtreeStart(i); k <= i; ++k) {
                 img::Layer& l = doc_.layer(k);
-                if (l.mask && !l.mask->linked) l.mask->x += dx, l.mask->y += dy;
+                if (l.mask)
+                    l.mask->each([&](img::LayerMask& m) {
+                        if (!m.linked) m.x += dx, m.y += dy;
+                    });
                 if (l.vmask && !l.vmask->linked) img::translateVectorMask(*l.vmask, dx, dy);
             }
         }
@@ -2500,7 +2503,7 @@ std::vector<int> Session::movedBlocks() const
 void Session::commitMove(const QString& label, bool nest)
 {
     const img::Layer* active = doc_.activeLayer();
-    const bool maskOnly = active && ((active->mask && !active->mask->linked && editingMask()) || movesVectorMask());
+    const bool maskOnly = active && ((active->mask && !doc_.chosenMask()->linked && editingMask()) || movesVectorMask());
     const std::vector<int> movedNow = movedBlocks();
     if (doc_.hasBackground() && !maskOnly && !doc_.movesInks(0) && std::ranges::find(movedNow, 0) != movedNow.end()) {
         img::fillBehind(doc_.layer(0), doc_.bounds(), {255, 255, 255, 255}); // l'arrière-plan déplacé découvre du blanc
@@ -2536,7 +2539,7 @@ void Session::moveActiveLayerBy(int dx, int dy)
     if (movesVectorMask()) {
         img::mapVectorMask(*layer->vmask, [dx, dy](double x, double y) { return std::pair{x + dx, y + dy}; });
         emit pathsChanged();
-    } else if (layer->mask && !layer->mask->linked && editingMask()) {
+    } else if (layer->mask && !doc_.chosenMask()->linked && editingMask()) {
         if (wrapMoves_) doc_.moveMaskWrapped(doc_.active(), dx, dy);
         else doc_.moveMaskBy(doc_.active(), dx, dy);
     } else if (const auto blocks = movedBlocks(); blocks.size() > 1 || layer->group) {
@@ -3388,7 +3391,11 @@ QRect Session::wholeBounds(int i) const
         return all;
     }
     // Un réglage n'a pas d'étendue, sauf celle de son masque
-    if (l.isAdjustment()) return l.mask ? toQRect(img::coverageBounds(*l.mask)) : QRect();
+    if (l.isAdjustment()) {
+        if (!l.mask) return {};
+        if (l.mask->composed() || l.mask->inverted) return toQRect(img::maskShapeBounds(*l.mask).value_or(img::Rect()));
+        return toQRect(img::coverageBounds(*l.mask));
+    }
     return layerOutline(i);
 }
 
@@ -3426,7 +3433,8 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
         const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
         a = a * (cov.empty() ? 0 : cov[0]) / 255;
     }
-    if (a && l.mask && l.mask->enabled) a = a * l.mask->value(p.x(), p.y()) / 255;
+    if (a && l.mask && l.mask->shown())
+        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc_.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
     // Un texte se prend aussi entre ses lettres
     if (a <= 0 && pick != LayerPick::Any && l.text && img::contentBounds(l).contains(p.x(), p.y())) a = 255;
     return a > 0;
@@ -4866,7 +4874,9 @@ int Session::gradientDropTarget(QPoint p) const
             const auto cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, at, doc_.bounds());
             if (cov.empty() || cov[0] == 0) return false;
         }
-        return !(l.mask && l.mask->enabled && l.mask->value(p.x(), p.y()) == 0);
+        if (!l.mask || !l.mask->shown()) return true;
+        if (l.mask->composed() || l.mask->inverted) return img::effectiveMaskValue(*l.mask, doc_.bounds(), p.x(), p.y()) > 0;
+        return l.mask->value(p.x(), p.y()) != 0;
     };
     const auto paints = [&](int i) { return doc_.layerPaintsAt(i, p.x(), p.y()); };
     const auto below = [&](int k) { // frère du dessous
@@ -5695,7 +5705,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
             layer->x = moved.x;
             layer->y = moved.y;
         }
-        if (layer->mask && layer->mask->linked) img::transformMask(*layer->mask, m, img::freeTransformMaskMethod(doc_, method));
+        if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
         img::transformVectorMask(*layer, m);
         img::transformText(*layer, m);
         emit pixelsChanged(old.united(toQRect(layer->bounds())));
@@ -5884,10 +5894,10 @@ static bool fixedTransformMask(const img::Document& doc, int index)
 {
     for (int i = index; i >= 0; i = doc.parentOf(i)) {
         const auto& l = doc.layer(i);
-        if (l.mask && l.mask->enabled && !l.mask->linked) return true;
+        if (l.mask && l.mask->loose()) return true;
         // Un masque de dossier reste fixe quand seul l’enfant est transformé. Si le
         // dossier est emporté aussi, l’aperçu applique la matrice à ses masques liés.
-        if (i != index && (l.frame || (l.mask && l.mask->enabled) || (l.vmask && l.vmask->enabled))) return true;
+        if (i != index && (l.frame || (l.mask && l.mask->shown()) || (l.vmask && l.vmask->enabled))) return true;
         if (l.vmask && l.vmask->enabled && !l.vmask->linked && !l.shape) return true;
     }
     return false;
@@ -5932,21 +5942,30 @@ static bool drawnOver(const img::Document& doc, int index)
     return false;
 }
 
+// Un calque de réglage ou de filtre qui a plusieurs masques liés, vectoriel compris : ils se transforment ensemble
+static bool movesMasksTogether(const img::Layer& l)
+{
+    if (!l.adjustment && !l.filterLayer) return false;
+    int linked = l.vmask && l.vmask->linked;
+    if (l.mask) l.mask->each([&](const img::LayerMask& m) { linked += m.linked; });
+    return linked > 1;
+}
+
 bool Session::maskTransformTarget() const
 {
     const img::Layer* l = doc_.activeLayer();
     // Le masque d'une forme est toujours peint, mais il n'est la cible d'une transformation que choisi (PhotoCraft paint_target)
     if (!l || !l->mask || editingFilterMask() || !(l->shape ? editingMask_ && alphaTarget() < 0 : editingMask())) return false;
-    if (!l->mask->linked) return true;
+    if (!doc_.chosenMask()->linked) return true;
     if (doc_.selectedLayers().size() > 1) return false; // plusieurs calques se transforment ensemble, masques liés compris
     if (doc_.hasSelection()) return true;
     // Un calque de réglage n'a que son masque, qui suit pourtant son masque vectoriel lié et ses calques liés (#22382)
-    return (l->adjustment || l->filterLayer) && !(l->vmask && l->vmask->linked) && transformBlocks().size() < 2;
+    return (l->adjustment || l->filterLayer) && !movesMasksTogether(*l) && transformBlocks().size() < 2;
 }
 
 bool Session::maskTransformLocked() const
 {
-    return maskTransformTarget() && doc_.activeLayer()->mask->linked && positionLockedByUser(*doc_.activeLayer());
+    return maskTransformTarget() && doc_.chosenMask()->linked && positionLockedByUser(*doc_.activeLayer());
 }
 
 bool Session::transformLocked(int layer, bool whole) const
@@ -6073,7 +6092,8 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
     if (mask) {
         // La cible du panneau prime sur le tracé de la forme ou les enfants du groupe.
         // Le masque réel reste intact. Seule la copie servant à l'aperçu sera transformée.
-        f.source = img::maskAsLayer(*layer->mask);
+        f.mask = doc_.chosenMaskIndex();
+        f.source = img::maskAsLayer(layer->mask->at(f.mask));
         // Ce qui est peint, ou toute la zone de travail ; d'une sélection sans rien de peint, elle-même (#22382)
         img::Rect b = img::contentBounds(f.source);
         if (b.empty()) b = doc_.bounds();
@@ -6129,7 +6149,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         }
         f.shape = true;
         f.selection = {}; // la sélection de pixels reste en place, même sur une forme masquée
-        f.fixedMask = (layer->mask && layer->mask->enabled) || fixedTransformMask(doc_, f.layer);
+        f.fixedMask = (layer->mask && layer->mask->shown()) || fixedTransformMask(doc_, f.layer);
         f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && drawnOver(doc_, f.layer);
         if (!f.fixedMask) renderClipGroup(f);
         layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
@@ -6163,8 +6183,8 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
     f.rect = toQRect(b);
     f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
     f.source.pixels.readRect(b.translated(-f.source.x, -f.source.y), f.image.bits(), f.image.bytesPerLine());
-    // L'aperçu montre les pixels à travers leur masque lié, qui bouge avec eux (densité et contour progressif compris)
-    if (layer->mask && layer->mask->enabled && layer->mask->linked) {
+    // L'aperçu montre les pixels à travers leurs masques liés, qui bougent avec eux (densité et contour progressif compris)
+    if (layer->mask && layer->mask->shown() && !layer->mask->loose()) {
         std::vector<uint8_t> v(static_cast<size_t>(b.w));
         for (int y = 0; y < b.h; ++y) {
             img::readEffectiveMaskRow(*layer->mask, doc_.bounds(), b.x, b.y + y, b.w, v.data());
@@ -6208,8 +6228,8 @@ std::vector<int> Session::transformMembers() const
     if (maskTransformTarget()) return {};
     const std::vector<int> blocks = transformBlocks();
     const img::Layer* active = doc_.activeLayer();
-    // Un calque de réglage seul transforme ensemble ses deux masques liés
-    const bool masks = active && (active->adjustment || active->filterLayer) && active->mask && active->mask->linked && active->vmask && active->vmask->linked;
+    // Un calque de réglage seul transforme ensemble ses masques liés
+    const bool masks = active && active->mask && movesMasksTogether(*active);
     if (blocks.size() < 2 && !masks && !(active && active->group)) return {};
     std::vector<int> out;
     for (int b : blocks) {
@@ -6277,7 +6297,7 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
             vacate(part.rest, f);
             part.frame = img::contentBounds(part.source);
         } else if (l.mask) {
-            part.frame = img::contentBounds(img::maskPartAsLayer(*l.mask, doc_.selection()));
+            l.mask->each([&](const img::LayerMask& m) { part.frame = part.frame.united(img::contentBounds(img::maskPartAsLayer(m, doc_.selection()))); });
         }
         if (!part.frame.empty()) frame = frame.united(doc_.selection().bounds().intersected(doc_.bounds()));
         f.parts.emplace_back(std::move(part));
@@ -6345,7 +6365,7 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
                 static_cast<img::Plane&>(l) = p->rest;
                 img::compositeOver(l, part.pixels(p->source));
             }
-            if (l.mask && (l.mask->linked || !l.hasPixels())) img::moveMaskPart(*l.mask, f.selection, part.mask);
+            if (l.mask) l.mask->eachCarried(!l.hasPixels(), [&](img::LayerMask& one) { img::moveMaskPart(one, f.selection, part.mask); });
             if (l.vmask && l.vmask->linked) part.vector(l);
         }
         if (f.dropSelection && doc_.hasSelection()) {
@@ -6391,7 +6411,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
     const bool identity = warp ? warp->isIdentity() : h.m == img::Homography{}.m;
     if (f.maskOnly) {
         if (identity) return preview;
-        auto& mask = *preview.layer(f.layer).mask;
+        auto& mask = preview.layer(f.layer).mask->at(f.mask);
         if (f.selection.empty()) {
             if (shift) {
                 mask.x += static_cast<int>(dx);
@@ -6419,7 +6439,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
                 img::compositeOver(layer, moved);
             }
         }
-        if (layer.mask && layer.mask->linked) img::moveMaskPart(*layer.mask, rest ? f.selection : img::Mask(), projectMask);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::moveMaskPart(one, rest ? f.selection : img::Mask(), projectMask); });
         if (layer.vmask && (!rest || !f.members.empty()) && (shape || layer.vmask->linked)) {
             if (warp) img::bendPath(layer.vmask->path, map);
             else img::mapVectorMask(*layer.vmask, map);
@@ -6469,12 +6489,12 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
-                    if (l.mask && l.mask->linked) img::transformMask(*l.mask, *m, maskMethod);
+                    if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                     img::transformVectorMask(l, *m);
                     return;
                 }
                 if (l.group || l.adjustment || l.filterLayer || l.fill) {
-                    if (l.mask && (!l.group || l.mask->linked)) img::transformMask(*l.mask, *m, maskMethod);
+                    if (l.mask) l.mask->eachCarried(!l.group, [&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                     img::transformVectorMask(l, *m);
                     return;
                 }
@@ -6484,7 +6504,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                     l.x = moved.x;
                     l.y = moved.y;
                 }
-                if (l.mask && l.mask->linked) img::transformMask(*l.mask, *m, maskMethod);
+                if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
                 img::transformVectorMask(l, *m);
                 img::transformText(l, *m);
             },
@@ -6505,7 +6525,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     }
     if (f.maskOnly) {
         // Le masque délié seul ; avec une sélection, sa partie sélectionnée, et la sélection suit
-        img::transformMaskPart(*layer.mask, f.selection, *m, maskMethod);
+        img::transformMaskPart(layer.mask->at(f.mask), f.selection, *m, maskMethod);
         if (!f.selection.empty())
             doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit pixelsChanged(docRect());
@@ -6516,7 +6536,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     }
     if (!staysBackground(layer, f)) unlockBackground(layer); // validée seulement : une transformation annulée laisse l'arrière-plan tel quel
     if (f.shape) {
-        if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, maskMethod);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
         img::transformVectorMask(layer, *m); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();
@@ -6527,20 +6547,20 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     if (layer.smart) {
         // Objet dynamique : refait depuis son contenu, le placement suivi de la transformation (sans perte)
         img::transformSmartObject(layer, img::homographyOf(*m), {}, objectMethod);
-        if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, maskMethod);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); });
         img::transformVectorMask(layer, *m);
     } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
-        if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, maskMethod); // le masque lié suit
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, *m, maskMethod); }); // le masque lié suit
         img::transformVectorMask(layer, *m);
         img::transformText(layer, *m);
     } else {
         vacate(layer, f);
         img::compositeOver(layer, moved);
         // Le masque lié : sa partie sélectionnée suit les pixels (règle de PhotoCraft)
-        if (layer.mask && layer.mask->linked) img::transformMaskPart(*layer.mask, f.selection, *m, maskMethod);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::transformMaskPart(one, f.selection, *m, maskMethod); });
         // La sélection suit les pixels
         doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
@@ -6575,12 +6595,12 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
-                    if (l.mask && l.mask->linked) img::projectMask(*l.mask, h, maskMethod);
+                    if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
                     img::mapVectorMask(*l.vmask, map);
                     return;
                 }
                 if (l.group || l.adjustment || l.filterLayer || l.fill) {
-                    if (l.mask && (!l.group || l.mask->linked)) img::projectMask(*l.mask, h, maskMethod);
+                    if (l.mask) l.mask->eachCarried(!l.group, [&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
                     if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
                     return;
                 }
@@ -6590,7 +6610,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
                     l.x = moved.x;
                     l.y = moved.y;
                 }
-                if (l.mask && l.mask->linked) img::projectMask(*l.mask, h, maskMethod);
+                if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
                 if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
             },
             {.pixels = [&](const img::Layer& l) { return img::projectedLayer(l, h, img::freeTransformMethod(l.pixels, method)); },
@@ -6605,7 +6625,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     layer = f.original;
     const auto projectPart = [&](img::LayerMask& m) { img::moveMaskPart(m, f.selection, [&](const img::Layer& l) { return img::projectedLayer(l, h, maskMethod); }); };
     if (f.maskOnly) {
-        projectPart(*layer.mask);
+        projectPart(layer.mask->at(f.mask));
         if (!f.selection.empty())
             doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit pixelsChanged(docRect());
@@ -6617,7 +6637,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     if (!staysBackground(layer, f)) unlockBackground(layer);
     const auto apply = [&h](double x, double y) { return h.apply(x, y); };
     if (f.shape) {
-        if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, maskMethod);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
         if (layer.vmask) img::mapVectorMask(*layer.vmask, apply); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();
@@ -6627,18 +6647,18 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     const img::Layer moved = layer.smart ? img::Layer() : img::projectedLayer(f.source, h, img::freeTransformMethod(f.source.pixels, method));
     if (layer.smart) {
         img::transformSmartObject(layer, h, {}, objectMethod);
-        if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, maskMethod);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); });
         if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
     } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
-        if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, maskMethod); // le masque lié suit
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::projectMask(one, h, maskMethod); }); // le masque lié suit
         if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
     } else {
         vacate(layer, f);
         img::compositeOver(layer, moved);
-        if (layer.mask && layer.mask->linked) projectPart(*layer.mask); // sa partie sélectionnée suit
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { projectPart(one); }); // sa partie sélectionnée suit
         // La sélection suit les pixels
         doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
@@ -6654,7 +6674,7 @@ const img::StoredWarp* Session::storedWarp()
     if (!f.storedAsked) {
         f.storedAsked = true;
         const img::Layer& l = f.original;
-        const bool follows = (l.mask && l.mask->linked) || (l.vmask && l.vmask->linked);
+        const bool follows = (l.mask && l.mask->follows()) || (l.vmask && l.vmask->linked);
         if (auto w = follows ? std::nullopt : img::storedWarp(l); w && !img::contentBounds(w->flat).empty())
             f.stored = std::make_shared<const img::StoredWarp>(std::move(*w));
     }
@@ -6732,12 +6752,12 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
-                    if (l.mask && l.mask->linked) img::warpLayerMask(*l.mask, w, method);
+                    if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
                     img::bendPath(l.vmask->path, map);
                     return;
                 }
                 if (l.group || l.adjustment || l.filterLayer || l.fill) {
-                    if (l.mask && (!l.group || l.mask->linked)) img::warpLayerMask(*l.mask, w, method);
+                    if (l.mask) l.mask->eachCarried(!l.group, [&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
                     if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, map);
                     return;
                 }
@@ -6747,7 +6767,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
                     l.x = moved.x;
                     l.y = moved.y;
                 }
-                if (l.mask && l.mask->linked) img::warpLayerMask(*l.mask, w, method);
+                if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
                 if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, map);
             },
             {.pixels = [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method, hardOutline); },
@@ -6762,7 +6782,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     layer = f.original;
     const auto warpPart = [&](img::LayerMask& m) { img::moveMaskPart(m, f.selection, [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); }); };
     if (f.maskOnly) {
-        warpPart(*layer.mask);
+        warpPart(layer.mask->at(f.mask));
         if (!f.selection.empty())
             doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit pixelsChanged(docRect());
@@ -6774,7 +6794,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     if (!staysBackground(layer, f)) unlockBackground(layer);
     const auto apply = [&w](double x, double y) { return w.map(x, y); };
     if (f.shape) {
-        if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
         if (layer.vmask) img::bendPath(layer.vmask->path, apply); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();
@@ -6784,18 +6804,18 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     const img::Layer moved = layer.smart ? img::Layer() : img::warpedLayerMesh(f.source, w, method, hardOutline);
     if (layer.smart) {
         img::warpSmartObject(layer, w);
-        if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method);
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
         if (layer.vmask && layer.vmask->linked) img::bendPath(layer.vmask->path, apply);
     } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
-        if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method); // le masque lié suit
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); }); // le masque lié suit
         if (layer.vmask && layer.vmask->linked) img::bendPath(layer.vmask->path, apply);
     } else {
         vacate(layer, f);
         img::compositeOver(layer, moved);
-        if (layer.mask && layer.mask->linked) warpPart(*layer.mask); // sa partie sélectionnée suit
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { warpPart(one); }); // sa partie sélectionnée suit
         doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
@@ -6860,7 +6880,7 @@ void Session::maskSmartWarp(QImage& preview, const QRectF& rect) const
 {
     if (!smartWarping() || preview.isNull()) return;
     const img::Layer& l = floating_->original;
-    const bool gray = l.mask && l.mask->enabled, vector = l.vmask && l.vmask->enabled && !l.shape;
+    const bool gray = l.mask && l.mask->shown(), vector = l.vmask && l.vmask->enabled && !l.shape;
     if (!gray && !vector) return;
     const int x0 = static_cast<int>(std::floor(rect.left())), w = std::max(1, static_cast<int>(std::ceil(rect.right())) - x0);
     std::vector<uint8_t> row(static_cast<size_t>(w));
@@ -6936,7 +6956,7 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
         img::compositeOver(layer, moved);
     }
     // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)
-    if (layer.mask && layer.mask->linked) img::puppetWarpLayerMask(*layer.mask, bent.mesh, bent.deformed, bent.order, method);
+    if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::puppetWarpLayerMask(one, bent.mesh, bent.deformed, bent.order, method); });
     emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(tr("Déformation de la marionnette"));
@@ -6967,7 +6987,7 @@ void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& 
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
-        if (layer.mask && layer.mask->linked) img::perspectiveWarpLayerMask(*layer.mask, *map, method); // les masques liés suivent
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::perspectiveWarpLayerMask(one, *map, method); }); // les masques liés suivent
         if (layer.vmask && layer.vmask->linked) {
             img::bendPath(layer.vmask->path, [&map](double x, double y) { return map->map(x, y); });
             emit pathsChanged();

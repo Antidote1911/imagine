@@ -10,12 +10,7 @@
 namespace img {
 
 namespace {
-const LayerMask* viewedMask(const Document& doc)
-{
-    if (doc.maskView == 0) return nullptr;
-    const Layer* l = doc.activeLayer();
-    return l && l->mask ? &*l->mask : nullptr;
-}
+const LayerMask* viewedMask(const Document& doc) { return doc.maskView == 0 ? nullptr : doc.chosenMask(); }
 const LayerMask* tintedMask(const Document& doc)
 {
     if (!doc.maskTint) return nullptr;
@@ -274,6 +269,8 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
         std::vector<uint8_t> mrow(static_cast<size_t>(r.w));
         for (int y = 0; y < r.h; ++y) {
             readMaskRow(*m, r.x, r.y + y, r.w, mrow.data());
+            if (m->inverted) // la couleur va sur ce que le masque cache vraiment
+                for (uint8_t& v : mrow) v = static_cast<uint8_t>(255 - v);
             uint8_t* p = out + y * stride;
             for (int x = 0; x < r.w; ++x, p += 4) {
                 const int a = (255 - mrow[static_cast<size_t>(x)]) * op / 255;
@@ -288,7 +285,8 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
     if (const LayerMask* m = tintedMask(doc)) {
         std::vector<uint8_t> mrow(static_cast<size_t>(r.w));
         for (int y = 0; y < r.h; ++y) {
-            readMaskRow(*m, r.x, r.y + y, r.w, mrow.data());
+            if (m->composed() || m->inverted) readEffectiveMaskRow(*m, doc.bounds(), r.x, r.y + y, r.w, mrow.data());
+            else readMaskRow(*m, r.x, r.y + y, r.w, mrow.data());
             uint8_t* p = out + y * stride;
             for (int x = 0; x < r.w; ++x, p += 4) {
                 const int a = (mrow[static_cast<size_t>(x)] + 1) / 2;

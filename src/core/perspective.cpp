@@ -171,7 +171,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         } else {
             l = project(l);
         }
-        if (mask) setMaskFromLayer(*mask, project(maskAsLayer(*mask)));
+        if (mask) mask->each([&](LayerMask& m) { setMaskFromLayer(m, project(maskAsLayer(m))); });
         l.mask = std::move(mask);
     }
     mapVideoFrames(layers, doc.color, [&](Plane& p) {

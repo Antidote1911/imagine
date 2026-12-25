@@ -132,8 +132,8 @@ struct FilterLayerEdit {
         bool top = trial.parentOf(index) < 0;
         for (int i = 0; i < trial.layerCount(); ++i) top = top && !trial.layer(i).artboard && (i <= index || !trial.shown(i));
         t.partial = top && l.visible && l.opacity == 255 && l.fillOpacity == 255 && l.blend == img::BlendMode::Normal && !l.vmask && l.advanced.isDefault();
-        if (t.partial && l.mask && l.mask->enabled && !(l.mask->pixels.bounds().empty() && l.mask->outside() == 255)) {
-            t.mask = img::selectionFromMask(*l.mask, trial.width(), trial.height());
+        if (t.partial && l.mask && l.mask->shown() && !img::maskRevealsAll(*l.mask)) {
+            t.mask = img::selectionFromMask(img::mergedMask(*l.mask, trial.bounds()), trial.width(), trial.height());
             t.partial = !t.mask.empty();
         }
         t.show = [canvas = QPointer(canvas)](const img::Plane& made, const img::Rect&) {
@@ -1713,7 +1713,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
     // Garder les tuiles d'origine. Une seule carte à la fois est dépliée, à sa précision native.
     const auto original = session->paintTargetBeforePreview();
     std::vector<std::pair<QString, img::LayerMask>> maps;
-    if (const img::Layer* l = doc.activeLayer(); l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), *l->mask);
+    if (const img::Layer* l = doc.activeLayer(); l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), img::mergedMask(*l->mask, doc.bounds()));
     for (const img::AlphaChannel& c : doc.channels) maps.emplace_back(QString::fromStdString(c.name), c.plane);
     std::shared_ptr<std::vector<float>> depthMap;
     int loaded = -1;

@@ -357,7 +357,7 @@ private:
             const auto aligned = alignedShapeMask(l);
             v = vectorMaskCoverageExact(aligned ? *aligned : *l.vmask, r, doc_.bounds());
         }
-        if (!(use & 1) || !l.mask || !l.mask->enabled) return v;
+        if (!(use & 1) || !l.mask || !l.mask->shown()) return v;
         std::vector<float> row(static_cast<size_t>(r.w));
         const bool both = !v.empty();
         if (!both) v.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
@@ -909,7 +909,7 @@ private:
         const Layer& l = layer(i);
         if (!l.advanced.transparencyShapes && !l.frame && (hasEffects(l) || l.advanced.knockout)) return doc_.bounds();
         if (!l.group || l.frame) return doc_.styleFrame(i);
-        if (l.mask && l.mask->enabled && l.mask->outside() == 255 && l.mask->pixels.tiles().empty()) return doc_.bounds();
+        if (l.mask && maskRevealsAll(*l.mask)) return doc_.bounds();
         if (l.artboard) return l.artboard->rect;
         Rect f;
         for (int c : doc_.childrenOf(i))
@@ -1123,7 +1123,7 @@ public:
         for (int index : items_) {
             const Layer& l = doc_.layers()[static_cast<size_t>(index)];
             const float op = l.opacity / 255.f * (l.fillOpacity / 255.f);
-            const bool masked = l.mask && l.mask->enabled;
+            const bool masked = l.mask && l.mask->shown();
             const std::shared_ptr<const NativeAdjustment> a = l.adjustment ? preparedAdjustment(l.adjustment, c, NativeAdjustment::Use::Layer) : nullptr;
             if (!a && op > 0.f) readNative(l.pixels, c, r.translated(-l.x, -l.y), src.data());
             for (int y = 0; y < r.h; ++y) {
@@ -1174,11 +1174,11 @@ private:
             if (!simple(l)) return false;
             if (l.group) {
                 const bool pass = l.blend == BlendMode::PassThrough;
-                if (l.opacity < 255 || l.fillOpacity < 255 || (l.mask && l.mask->enabled) || (!pass && l.blend != BlendMode::Normal)) return false;
+                if (l.opacity < 255 || l.fillOpacity < 255 || (l.mask && l.mask->shown()) || (!pass && l.blend != BlendMode::Normal)) return false;
                 if (!collect(i, adjustments && pass, level + 1)) return false;
                 continue;
             }
-            if (l.blend != BlendMode::Normal || (l.mask && l.mask->enabled && l.mask->feather > 0)) return false;
+            if (l.blend != BlendMode::Normal || (l.mask && l.mask->feathered())) return false;
             // Un texte, une forme ou un objet dynamique passe par le compositeur, comme dans PhotoCraft
             if (l.filterLayer || l.fill || l.text || l.smart || (l.adjustment && (l.adjustment->spatial() || !adjustments || !preparedAdjustment(l.adjustment, doc_.color, NativeAdjustment::Use::Layer)->onChannels())))
                 return false;
@@ -1324,10 +1324,11 @@ Document Document::reduced(int k) const
     for (Layer& l : layers) {
         l.pixels = decimated(l.pixels, l.x, l.y, k);
         l.x = l.y = 0;
-        if (l.mask) {
-            l.mask->pixels = decimated(l.mask->pixels, l.mask->x, l.mask->y, k);
-            l.mask->x = l.mask->y = 0;
-        }
+        if (l.mask)
+            l.mask->each([k](LayerMask& m) {
+                m.pixels = decimated(m.pixels, m.x, m.y, k);
+                m.x = m.y = 0;
+            });
         if (l.vmask) {
             mapPath(l.vmask->path, [k](double x, double y) { return std::pair{x / k, y / k}; });
             l.vmask->feather /= static_cast<float>(k);

@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace img {
 
@@ -41,6 +42,30 @@ struct Plane {
 // motif) ; rend faux si le décalage est un multiple de la zone
 bool wrapPlane(Plane& p, Rect canvas, int dx, int dy);
 
+// Identifiant de calque, unique dans la session : la Forme d'historique retrouve le même calque dans un état passé
+inline uint64_t newLayerUid()
+{
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+
+// Identifiant de masque, à part de ceux des calques : la ligne de commande montre ces derniers, qui doivent se suivre
+inline uint64_t newMaskId()
+{
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+
+// Masques composés (Imagine, sans équivalent dans PhotoCraft) : ce qu'un masque fait du résultat a des masques qui le
+// précèdent, b étant sa valeur effective. Les formules sont exactes en noir et blanc et continues entre les deux ; l'ordre
+// des valeurs est celui du fichier.
+enum class MaskOp : uint8_t {
+    Add,       // a + b - ab
+    Subtract,  // a (1 - b)
+    Intersect, // a b
+    Exclude,   // a + b - 2ab
+};
+
 // Masque de fusion : une image en niveaux de gris (gris opaque dans les trois couches), 255 laisse voir le
 // calque, 0 le cache. Hors de ses tuiles, il vaut partout la valeur de remplissage du tampon.
 struct LayerMask : Plane {
@@ -51,9 +76,75 @@ struct LayerMask : Plane {
     float density = 1.f;
     float feather = 0.f;
 
+    // Masques composés. Le masque du calque (Layer::mask) est le premier de sa liste et porte les autres dans more : ils
+    // partent, se copient et se remplacent avec lui. more est vide dans un masque de cette liste.
+    bool inverted = false;             // noir et blanc échangés à la lecture, avant la densité ; les pixels ne changent pas
+    MaskOp op = MaskOp::Intersect;     // le premier masque actif part de rien (ajouter, exclure) ou de tout (croiser, soustraire)
+    uint64_t id = newMaskId();         // reste le même dans l'historique et quand l'ordre change
+    std::string name;                  // vide : « Masque » et son rang
+    std::vector<LayerMask> more;
+
     explicit LayerMask(uint8_t outside = 255) { pixels.setFillValue({outside, outside, outside, 255}); }
     uint8_t outside() const { return pixels.fillValue().r; }
     uint8_t value(int docX, int docY) const { return pixelAt(docX, docY).r; }
+
+    int count() const { return 1 + static_cast<int>(more.size()); }
+    LayerMask& at(int k) { return k == 0 ? *this : more[static_cast<size_t>(k - 1)]; }
+    const LayerMask& at(int k) const { return k == 0 ? *this : more[static_cast<size_t>(k - 1)]; }
+    int indexOf(uint64_t mask) const // -1 : pas dans la liste
+    {
+        for (int k = 0; k < count(); ++k)
+            if (at(k).id == mask) return k;
+        return -1;
+    }
+    template <class F> void each(F&& f)
+    {
+        for (int k = 0; k < count(); ++k) f(at(k));
+    }
+    template <class F> void each(F&& f) const
+    {
+        for (int k = 0; k < count(); ++k) f(at(k));
+    }
+    // f sur les masques qui suivent le calque
+    template <class F> void eachLinked(F&& f)
+    {
+        each([&](LayerMask& m) {
+            if (m.linked) f(m);
+        });
+    }
+    // f sur les masques qu'emporte une transformation du calque : ceux qui lui sont liés ; un calque sans pixels à lui (own :
+    // réglage, filtre, remplissage) transforme aussi ses masques déliés, s'ils le sont tous
+    template <class F> void eachCarried(bool own, F&& f)
+    {
+        const bool all = own && !follows();
+        each([&](LayerMask& m) {
+            if (all || m.linked) f(m);
+        });
+    }
+    template <class F> bool any(F&& f) const
+    {
+        for (int k = 0; k < count(); ++k)
+            if (f(at(k))) return true;
+        return false;
+    }
+    bool shown() const // au moins un masque agit
+    {
+        return any([](const LayerMask& m) { return m.enabled; });
+    }
+    bool follows() const // au moins un masque suit le calque
+    {
+        return any([](const LayerMask& m) { return m.linked; });
+    }
+    bool loose() const // un masque actif ne suit pas le calque
+    {
+        return any([](const LayerMask& m) { return m.enabled && !m.linked; });
+    }
+    bool feathered() const
+    {
+        return any([](const LayerMask& m) { return m.enabled && m.feather > 0; });
+    }
+    // Plusieurs masques, ou un seul qui soustrait : sa valeur n'est plus celle de ses pixels, densité et contour compris
+    bool composed() const { return !more.empty() || op == MaskOp::Subtract; }
 };
 
 // Masque vectoriel (Calque › Masque vectoriel, calques de forme) : un tracé en pixels du document. Le calque se voit
@@ -97,13 +188,6 @@ enum Lock : uint8_t {
     LockAll = 8,          // « Tout verrouiller » : tous les verrous, plus le mode de fusion et l'opacité
     LockAutoNest = 16,    // le déplacement ne change pas le plan de travail du calque
 };
-
-// Identifiant de calque, unique dans la session : la Forme d'historique retrouve le même calque dans un état passé
-inline uint64_t newLayerUid()
-{
-    static std::atomic<uint64_t> next{0};
-    return ++next;
-}
 
 // Style de calque › Options de fusion › Fusion conditionnelle : une paire de curseurs (point noir et point
 // blanc, chacun en deux moitiés avec Alt), sur 0..255. En dessous du point noir ou au-dessus du point blanc, le

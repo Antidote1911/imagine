@@ -82519,6 +82519,90 @@ private slots:
         QVERIFY(turned[2] - turned[0] == 20 && mask().w == 20);
     }
 
+    // Masques composés : le calque emporte tous ses masques liés ; un masque délié choisi se transforme et se déplace seul
+    void composedMaskTransforms()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(200, 200, false);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto hole = [](img::Rect r, bool linked, img::MaskOp op) {
+            img::LayerMask m(255);
+            m.pixels.fillRect(r, {0, 0, 0, 255});
+            m.linked = linked;
+            m.op = op;
+            return m;
+        };
+        d.activeLayer()->pixels.fillRect({10, 10, 60, 60}, {255, 0, 0, 255});
+        d.activeLayer()->mask = hole({10, 10, 10, 10}, true, img::MaskOp::Intersect);
+        d.activeLayer()->mask->more = {hole({30, 10, 10, 10}, false, img::MaskOp::Intersect), hole({50, 10, 10, 10}, true, img::MaskOp::Exclude)};
+        s->commit(QStringLiteral("Masques"));
+        const auto frame = [&](int k, int layer = -1) {
+            return img::contentBounds(img::maskAsLayer(d.layer(layer < 0 ? d.active() : layer).mask->at(k)));
+        };
+        const auto pixels = [&] { return img::contentBounds(*d.activeLayer()); };
+        const auto check = [&](img::Rect layer, img::Rect a, img::Rect b, img::Rect c) {
+            QCOMPARE(pixels(), layer);
+            QCOMPARE(frame(0), a);
+            QCOMPARE(frame(1), b);
+            QCOMPARE(frame(2), c);
+        };
+        const auto still = [&] { check({10, 10, 60, 60}, {10, 10, 10, 10}, {30, 10, 10, 10}, {50, 10, 10, 10}); };
+        s->setEditingMask(false);
+        s->moveActiveLayerBy(5, 7);
+        s->commitMove(QStringLiteral("Déplacer"));
+        check({15, 17, 60, 60}, {15, 17, 10, 10}, {30, 10, 10, 10}, {55, 17, 10, 10});
+        s->undo();
+        still();
+        const img::Affine move = img::Affine::translation(40, 50);
+        QVERIFY(s->beginTransform());
+        s->endTransform(&move, img::Resample::Bicubic, QString());
+        check({50, 60, 60, 60}, {50, 60, 10, 10}, {30, 10, 10, 10}, {90, 60, 10, 10});
+        s->undo();
+        // Le même déplacement par une homographie
+        QVERIFY(s->beginTransform());
+        s->endTransformProjective(img::Homography{{1, 0, 40, 0, 1, 50, 0, 0, 1}}, img::Resample::Bicubic, QString());
+        check({50, 60, 60, 60}, {50, 60, 10, 10}, {30, 10, 10, 10}, {90, 60, 10, 10});
+        s->undo();
+        // Le deuxième masque, délié, est choisi
+        d.maskChoice = d.activeLayer()->mask->at(1).id;
+        s->setEditingMask(true);
+        QVERIFY(s->maskTransformTarget());
+        QVERIFY(s->beginTransform());
+        s->endTransform(&move, img::Resample::Bicubic, QString());
+        check({10, 10, 60, 60}, {10, 10, 10, 10}, {70, 60, 10, 10}, {50, 10, 10, 10});
+        s->undo();
+        s->moveActiveLayerBy(5, 7);
+        s->commitMove(QStringLiteral("Déplacer"));
+        check({10, 10, 60, 60}, {10, 10, 10, 10}, {35, 17, 10, 10}, {50, 10, 10, 10});
+        s->undo();
+        still();
+        // Avec une sélection, la partie choisie de ce seul masque
+        s->combineSelection(img::Mask::rect(200, 200, {30, 10, 5, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const img::Affine down = img::Affine::translation(0, 100);
+        QVERIFY(s->beginTransform());
+        s->endTransform(&down, img::Resample::Bicubic, QString());
+        QVERIFY(d.activeLayer()->mask->at(1).value(32, 115) < 3 && d.activeLayer()->mask->at(1).value(32, 15) > 252 && d.activeLayer()->mask->at(1).value(37, 15) < 3);
+        QCOMPARE(frame(0), (img::Rect{10, 10, 10, 10}));
+        QCOMPARE(frame(2), (img::Rect{50, 10, 10, 10}));
+        s->undo();
+        s->deselect();
+        // Calque de réglage : ses masques liés se transforment et se retournent ensemble, autour de leur centre commun
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        d.activeLayer()->mask = hole({10, 10, 10, 10}, true, img::MaskOp::Intersect);
+        d.activeLayer()->mask->more = {hole({40, 10, 20, 10}, true, img::MaskOp::Intersect)};
+        s->commit(QStringLiteral("Masques"));
+        QVERIFY(!s->maskTransformTarget());
+        QVERIFY(s->beginTransform());
+        s->endTransform(&move, img::Resample::Bicubic, QString());
+        QCOMPARE(frame(0), (img::Rect{50, 60, 10, 10}));
+        QCOMPARE(frame(1), (img::Rect{80, 60, 20, 10}));
+        s->turnLayer(img::Turn::FlipHorizontal); // cadre commun 50 à 100
+        QCOMPARE(frame(0), (img::Rect{90, 60, 10, 10}));
+        QCOMPARE(frame(1), (img::Rect{50, 60, 20, 10}));
+        QCOMPARE(frame(0, 0), (img::Rect{10, 10, 10, 10}));
+    }
+
     // Outil Déplacement avec une sélection : la partie choisie du masque d'un calque de réglage (PhotoCraft #22085)
     void moveAdjustmentMaskPart()
     {

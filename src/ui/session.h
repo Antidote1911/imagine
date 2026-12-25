@@ -1681,6 +1681,7 @@ private:
         bool outline = false; // Transformer la sélection : seul le contour
         bool fixedMask = false; // le masque reste aux coordonnées du document pendant le déplacement des pixels
         bool maskOnly = false; // masque délié ciblé : il se transforme seul (PhotoCraft)
+        int mask = 0;          // lequel, dans la liste du calque
         bool inPlace = false;  // un groupe dont le contenu se fond dans les calques de dessous : l'aperçu recompose la pile
         int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
         img::Path pathBefore;

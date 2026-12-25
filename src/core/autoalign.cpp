@@ -640,7 +640,7 @@ AutoAlignResult autoAlignLayers(Document& doc, const AutoAlignOptions& options, 
     for (size_t k = 0; k < ids.size(); ++k) {
         Layer& l = doc.layer(ids[k]);
         if (moved[k]) unlock(l, background);
-        if (moved[k] && l.mask) warpMask(*l.mask, *al->placements[k]);
+        if (moved[k] && l.mask) l.mask->each([&](LayerMask& m) { warpMask(m, *al->placements[k]); });
         if (moved[k] || (brightReference && k == ref)) static_cast<Plane&>(l) = std::move(pixels[k]);
     }
     const bool grew = canvas.w != area.w || canvas.h != area.h;
@@ -655,7 +655,7 @@ AutoAlignResult autoAlignLayers(Document& doc, const AutoAlignOptions& options, 
         if (placed && (ex || ey)) {
             l.x += ex, l.y += ey;
             mapVideoFrames(l, [&](Plane& p) { p.x += ex, p.y += ey; });
-            if (l.mask) l.mask->x += ex, l.mask->y += ey;
+            if (l.mask) l.mask->each([&](LayerMask& m) { m.x += ex, m.y += ey; });
             if (l.vmask) translateVectorMask(*l.vmask, ex, ey);
         }
         if (grew || (placed ? shiftX || shiftY : out.dx || out.dy)) unlock(l, background);

@@ -504,7 +504,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
         std::optional<LayerMask> mask = std::move(l.mask);
         l.fillRendering.reset();
         if (!transformSmartObject(l, homographyOf(m))) l = transformedLayer(l, m, method); // un objet dynamique : depuis son contenu
-        if (mask) transformMask(*mask, m, method);
+        if (mask) mask->each([&](LayerMask& one) { transformMask(one, m, method); });
         l.mask = std::move(mask);
     }
     mapVideoFrames(layers, doc.color, [&](Plane& p) {

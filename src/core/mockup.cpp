@@ -219,8 +219,14 @@ bool sameLook(const Layer& a, const Layer& b)
 {
     const auto sameMask = [](const std::optional<LayerMask>& p, const std::optional<LayerMask>& q) {
         if (!p || !q) return !p && !q;
-        return p->pixels.revision() == q->pixels.revision() && p->x == q->x && p->y == q->y && p->enabled == q->enabled && p->density == q->density &&
-               p->feather == q->feather;
+        if (p->count() != q->count()) return false;
+        for (int k = 0; k < p->count(); ++k) {
+            const LayerMask &m = p->at(k), &n = q->at(k);
+            if (m.pixels.revision() != n.pixels.revision() || m.x != n.x || m.y != n.y || m.enabled != n.enabled || m.density != n.density ||
+                m.feather != n.feather || m.inverted != n.inverted || m.op != n.op)
+                return false;
+        }
+        return true;
     };
     return a.uid == b.uid && a.pixels.revision() == b.pixels.revision() && a.x == b.x && a.y == b.y && a.visible == b.visible && a.opacity == b.opacity &&
            a.fillOpacity == b.fillOpacity && a.blend == b.blend && a.clipped == b.clipped && sameMask(a.mask, b.mask) && a.vmask == b.vmask &&

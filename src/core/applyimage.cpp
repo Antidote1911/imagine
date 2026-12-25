@@ -171,7 +171,9 @@ static SourcePlanes sourceRows(const Document& doc, int layer, int channel, bool
         if (mask) {
             std::vector<float> row(static_cast<size_t>(w));
             for (int y = r.y; y < r.bottom(); ++y) {
-                readMaskRow(*mask, 0, y, w, row.data());
+                // Masques composés : ce qu'ils donnent ensemble. Un masque seul garde ses valeurs, sans densité ni contour
+                if (mask->composed() || mask->inverted) readEffectiveMaskRow(*mask, doc.bounds(), 0, y, w, row.data());
+                else readMaskRow(*mask, 0, y, w, row.data());
                 for (const float v : row) out.planes[0][at++] = ink ? 1 - v : v;
             }
             return;

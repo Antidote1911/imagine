@@ -98,13 +98,36 @@ Rect turnedAbout(Rect r, Rect b, Rect o, Turn turn)
     return r;
 }
 
-// Applique f au masque du calque, passé par son calque d'écart.
-template <class F> void throughMask(Layer& l, F f)
+// Applique f à chaque masque du calque, passé par son calque d'écart ; linked : seulement à ceux qui lui sont liés.
+template <class F> void throughMask(Layer& l, F f, bool linked = false)
 {
     if (!l.mask) return;
-    Layer d = maskAsLayer(*l.mask);
-    f(d);
-    setMaskFromLayer(*l.mask, d);
+    l.mask->each([&](LayerMask& m) {
+        if (linked && !m.linked) return;
+        Layer d = maskAsLayer(m);
+        f(d);
+        setMaskFromLayer(m, d);
+    });
+}
+
+// Cadre commun de ce qui s'écarte, dans chaque masque (ou chaque masque lié), de sa valeur hors masque
+Rect maskContent(const LayerMask& mask, bool linked = false)
+{
+    Rect b;
+    mask.each([&](const LayerMask& m) {
+        if (m.linked || !linked) b = b.united(contentBounds(maskAsLayer(m)));
+    });
+    return b;
+}
+
+// Le plus grand contour progressif des masques actifs
+float widestFeather(const LayerMask& mask)
+{
+    float f = 0;
+    mask.each([&](const LayerMask& m) {
+        if (m.enabled) f = std::max(f, m.feather);
+    });
+    return f;
 }
 
 // f sur les pixels rendus d'un remplissage, comme sur ceux d'un calque ; le remplissage lui-même n'a pas de position
@@ -726,12 +749,13 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
         // Le remplissage couvre aussi ce qui s'ajoute, pas ses pixels d'avant (PhotoCraft #7362)
         if (grows) l.fillRendering.reset();
         else if (deletePixels) throughRendering(l, [&](Layer& d) { d.pixels.clip(r.translated(-d.x, -d.y)); });
-        for (Plane* p : {static_cast<Plane*>(&l), l.mask ? static_cast<Plane*>(&*l.mask) : nullptr}) {
-            if (!p) continue;
-            if (deletePixels) p->pixels.clip(r.translated(-p->x, -p->y)); // un masque reprend sa valeur hors masque
-            p->x -= r.x;
-            p->y -= r.y;
-        }
+        const auto crop = [&](Plane& p) {
+            if (deletePixels) p.pixels.clip(r.translated(-p.x, -p.y)); // un masque reprend sa valeur hors masque
+            p.x -= r.x;
+            p.y -= r.y;
+        };
+        crop(l);
+        if (l.mask) l.mask->each(crop);
     }
     mapVideoFrames(layers, doc.color, [&](Plane& p) {
         if (deletePixels) p.pixels.clip(r.translated(-p.x, -p.y));
@@ -886,8 +910,10 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
         int margin = doc.styleMargin();
         if (scaleStyles) margin = static_cast<int>(std::ceil(margin * std::max(1.0, (double(width) / doc.width() + double(height) / doc.height()) / 2)));
         for (const Layer& l : doc.layers())
-            if (l.mask && l.mask->enabled && l.mask->feather > 0)
-                margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(l.mask->feather)))));
+            if (l.mask)
+                l.mask->each([&](const LayerMask& m) {
+                    if (m.enabled && m.feather > 0) margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(m.feather)))));
+                });
         const int reach = doc.filterMargin(-1, true);
         margin += reach >= std::max(doc.width(), doc.height()) ? std::max(width, height) : std::max(0, reach);
         Rect clip = padded(area, margin);
@@ -964,16 +990,24 @@ void turnDocument(Document& doc, Turn turn)
 
 Rect shownThroughMask(const Layer& layer, Rect bounds)
 {
-    if (bounds.empty() || layer.smart || !layer.mask || !layer.mask->enabled || !layer.mask->linked || layer.mask->density < 1.f) return bounds;
+    if (bounds.empty() || layer.smart || !layer.mask || !layer.mask->shown() || layer.mask->loose()) return bounds;
+    const bool plain = !layer.mask->composed() && !layer.mask->inverted;
+    if (plain && layer.mask->density < 1.f) return bounds;
     // Un contour progressif montre le calque jusqu'à la portée du flou
-    const float sigma = featherSigma(layer.mask->feather);
+    const float sigma = plain ? featherSigma(layer.mask->feather) : 0; // sinon les valeurs lues comprennent déjà le flou
     const int m = sigma > 0 ? static_cast<int>(std::ceil(sigma * 3)) + 2 : 0;
     const auto grow = [m](Rect r) { return Rect{r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m}; };
     const Rect area = grow(bounds);
     int x0 = area.right(), x1 = area.x, y0 = area.bottom(), y1 = area.y;
-    std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4);
+    std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4), values;
     for (int y = area.y; y < area.bottom(); ++y) {
-        layer.mask->pixels.readRect(Rect{area.x, y, area.w, 1}.translated(-layer.mask->x, -layer.mask->y), row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        if (plain) {
+            layer.mask->pixels.readRect(Rect{area.x, y, area.w, 1}.translated(-layer.mask->x, -layer.mask->y), row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        } else {
+            values.resize(static_cast<size_t>(area.w));
+            readEffectiveMaskRow(*layer.mask, {}, area.x, y, area.w, values.data());
+            for (size_t x = 0; x < values.size(); ++x) row[x * 4] = values[x];
+        }
         int a = 0, b = area.w - 1;
         while (a < area.w && row[static_cast<size_t>(a) * 4] == 0) ++a;
         if (a == area.w) continue;
@@ -995,7 +1029,7 @@ Rect layerFrame(const Layer& layer)
             const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
             b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
         }
-    if (b.empty() && (layer.adjustment || layer.filterLayer) && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
+    if (b.empty() && (layer.adjustment || layer.filterLayer) && layer.mask) b = maskContent(*layer.mask);
     return b;
 }
 
@@ -1006,6 +1040,9 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
     if ((layer.adjustment || layer.filterLayer) && layer.mask) {
         // Calque de réglage ou de filtre : son masque tourne autour du centre de son contenu (PhotoCraft prend le cadre du
         // masque d'un calque sans pixels), ou du cadre commun
+        // Ceux qui sont liés, ou tous si aucun ne l'est (LayerMask::eachCarried)
+        const bool linked = layer.mask->follows();
+        const std::optional<Rect> common = !about && !layer.mask->more.empty() ? std::optional(maskContent(*layer.mask, linked)) : std::nullopt;
         throughMask(layer, [&](Layer& d) {
             const Rect mb = contentBounds(d);
             if (mb.empty()) return;
@@ -1016,9 +1053,15 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
                 turnContent(d, mb, turn, to.x, to.y);
                 return;
             }
+            if (common) { // plusieurs masques : autour du centre de leur cadre commun, pour rester en place entre eux
+                const int cw = quarterTurn ? common->h : common->w, ch = quarterTurn ? common->w : common->h;
+                const Rect to = turnedAbout(mb, *common, {common->x + floorDiv(common->w - cw, 2), common->y + floorDiv(common->h - ch, 2), cw, ch}, turn);
+                turnContent(d, mb, turn, to.x, to.y);
+                return;
+            }
             const int w = quarterTurn ? mb.h : mb.w, h = quarterTurn ? mb.w : mb.h;
             turnContent(d, mb, turn, mb.x + floorDiv(mb.w - w, 2), mb.y + floorDiv(mb.h - h, 2));
-        });
+        }, linked);
         if (about && layer.vmask && layer.vmask->linked) { // son masque vectoriel lié reste aligné sur lui
             Layer path;
             path.vmask = layer.vmask;
@@ -1062,7 +1105,7 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
             layer.text = std::make_shared<const TextContent>(std::move(t));
         }
     }
-    if (!layer.hasPixels() && !(layer.mask && layer.mask->linked)) return;
+    if (!layer.hasPixels() && !(layer.mask && layer.mask->follows())) return;
     if (layer.smart) {
         // Objet dynamique : la même application, ajoutée à son placement
         const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
@@ -1084,13 +1127,12 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
         // Rotations et symétries prédéfinies nomment Au plus proche, que l'objet garde ensuite (PhotoCraft)
         transformSmartObject(layer, homographyOf(Affine{x1 - x0, y1 - y0, x2 - x0, y2 - y0, x0, y0}), {}, Resample::Nearest);
         const Rect o{static_cast<int>(ox), static_cast<int>(oy), ow, oh};
-        if (layer.mask && layer.mask->linked)
-            throughMask(layer, [&](Layer& d) {
-                const Rect mb = contentBounds(d);
-                if (mb.empty()) return;
-                const Rect to = turnedAbout(mb, b, o, turn);
-                turnContent(d, mb, turn, to.x, to.y);
-            });
+        throughMask(layer, [&](Layer& d) {
+            const Rect mb = contentBounds(d);
+            if (mb.empty()) return;
+            const Rect to = turnedAbout(mb, b, o, turn);
+            turnContent(d, mb, turn, to.x, to.y);
+        }, true);
         return;
     }
     // Même centre : un quart de tour échange largeur et hauteur autour de lui
@@ -1103,14 +1145,13 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
         const Rect to = turnedAbout(pixels, b, o, turn);
         turnContent(layer, pixels, turn, to.x, to.y);
     }
-    // Le masque lié tourne de la même façon, autour du même centre
-    if (layer.mask && layer.mask->linked)
-        throughMask(layer, [&](Layer& d) {
-            const Rect mb = contentBounds(d);
-            if (mb.empty()) return;
-            const Rect to = turnedAbout(mb, b, o, turn);
-            turnContent(d, mb, turn, to.x, to.y);
-        });
+    // Les masques liés tournent de la même façon, autour du même centre
+    throughMask(layer, [&](Layer& d) {
+        const Rect mb = contentBounds(d);
+        if (mb.empty()) return;
+        const Rect to = turnedAbout(mb, b, o, turn);
+        turnContent(d, mb, turn, to.x, to.y);
+    }, true);
 }
 
 Rect trimBounds(const Document& doc, TrimBasis basis, TrimSides sides)
@@ -1212,8 +1253,8 @@ bool countsForPlace(const Document& doc, int i)
 Rect placedPixels(const Document& doc, int i, Rect bounds)
 {
     const Layer& l = doc.layer(i);
-    const bool pixelMask = l.mask && l.mask->enabled, vectorMask = !l.shape && l.vmask && l.vmask->enabled;
-    if ((!pixelMask && !vectorMask) || (pixelMask && !l.mask->linked) || (vectorMask && !l.vmask->linked)) return bounds;
+    const bool pixelMask = l.mask && l.mask->shown(), vectorMask = !l.shape && l.vmask && l.vmask->enabled;
+    if ((!pixelMask && !vectorMask) || (pixelMask && l.mask->loose()) || (vectorMask && !l.vmask->linked)) return bounds;
     if (l.shape && bounds.intersected(doc.bounds()) != bounds) return bounds;
     Layer shown = l;
     if (l.shape) {
@@ -1268,16 +1309,25 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target, bo
     if (content.empty() && !unbounded) return {CopyPlace::None, {}};
     // Un masque non lié garde sa place : il couperait le contenu déplacé, s'il touche la destination
     const auto meets = [&](Rect r) { return !r.intersected(target).empty(); };
-    if (l.mask && l.mask->enabled && !l.mask->linked && l.mask->density > 0 &&
-        (l.mask->outside() != 255 || meets(feathered(coverageBounds(*l.mask), l.mask->feather))))
-        return {CopyPlace::Stationary, {}};
+    for (int k = 0; l.mask && k < l.mask->count(); ++k) {
+        const LayerMask& m = l.mask->at(k);
+        // Loin de ses tuiles, un masque ne change rien s'il y montre tout (seul ou croisé), ou s'il n'y ajoute ni ne retire rien
+        const bool keeps = m.op == MaskOp::Intersect || (k == 0 && m.op != MaskOp::Subtract);
+        if (m.enabled && !m.linked && m.density > 0 &&
+            (m.outside() != (keeps != m.inverted ? 255 : 0) || meets(feathered(coverageBounds(m), m.feather))))
+            return {CopyPlace::Stationary, {}};
+    }
     if (l.vmask && l.vmask->enabled && !l.vmask->linked && l.vmask->density > 0) {
         const bool drawn = !l.vmask->path.empty();
         if (l.vmask->inverted && drawn ? meets(pathArea(*l.vmask, 2)) : l.vmask->inverted || drawn) return {CopyPlace::Stationary, {}};
     }
     // Un masque lié suit le calque et limite ce qui s'en voit
     std::optional<Rect> limit;
-    if (l.mask && l.mask->enabled && l.mask->linked && l.mask->density >= 1 && l.mask->outside() == 0) limit = feathered(coverageBounds(*l.mask), l.mask->feather);
+    if (l.mask && !l.mask->composed() && !l.mask->inverted) {
+        if (l.mask->enabled && l.mask->linked && l.mask->density >= 1 && l.mask->outside() == 0) limit = feathered(coverageBounds(*l.mask), l.mask->feather);
+    } else if (l.mask && l.mask->shown() && !l.mask->loose() && !l.mask->any([](const LayerMask& m) { return m.enabled && m.density < 1; })) {
+        if (const auto shown = maskShapeBounds(*l.mask)) limit = feathered(*shown, widestFeather(*l.mask));
+    }
     if (l.vmask && l.vmask->enabled && l.vmask->linked && l.vmask->density >= 1 && !l.vmask->inverted && l.vmask->path.controlBounds()) {
         const Rect r = pathArea(*l.vmask, 0);
         limit = limit ? limit->intersected(r) : r;
@@ -1295,7 +1345,7 @@ Rect copiedBounds(const Document& doc, const std::vector<int>& blocks)
     for (const int b : blocks)
         for (int k = linked.subtreeStart(b); k <= b; ++k) {
             Layer& l = linked.layer(k);
-            if (l.mask) l.mask->linked = true;
+            if (l.mask) l.mask->each([](LayerMask& m) { m.linked = true; });
             if (l.vmask) l.vmask->linked = true;
         }
     Rect all;
@@ -1325,7 +1375,7 @@ bool canShift(const Document& doc, int i, int64_t dx, int64_t dy)
     if (!fits(dx) || !fits(dy)) return false;
     for (int k = doc.subtreeStart(i); k <= i; ++k) {
         const Layer& l = doc.layer(k);
-        if (!moved(contentBounds(l)) || (l.mask && !moved(coverageBounds(*l.mask)))) return false;
+        if (!moved(contentBounds(l)) || (l.mask && l.mask->any([&](const LayerMask& m) { return !moved(coverageBounds(m)); }))) return false;
         if (l.vmask)
             if (const auto b = l.vmask->path.controlBounds();
                 b && !(fits(std::llround((*b)[0]) + dx) && fits(std::llround((*b)[2]) + dx) && fits(std::llround((*b)[1]) + dy) && fits(std::llround((*b)[3]) + dy)))
@@ -1339,7 +1389,7 @@ std::optional<std::pair<int, int>> boardCopyOffset(const Document& doc, int i, i
     // Les masques viennent avec la copie, liés ou non : la mesure les tient pour liés
     Document linked = doc;
     Layer& l = linked.layer(i);
-    if (l.mask) l.mask->linked = true;
+    if (l.mask) l.mask->each([](LayerMask& m) { m.linked = true; });
     if (l.vmask) l.vmask->linked = true;
     const Rect to = doc.layer(board).artboard->rect;
     const auto [ox, oy] = sharedArtboardOrigin(doc, {i});

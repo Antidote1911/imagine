@@ -1177,10 +1177,7 @@ void Document::moveLayerBy(int i, int dx, int dy)
         l.x += dx;
         l.y += dy;
         mapVideoFrames(l, [&](Plane& p) { p.x += dx, p.y += dy; });
-        if (l.mask && l.mask->linked) {
-            l.mask->x += dx;
-            l.mask->y += dy;
-        }
+        if (l.mask) l.mask->eachLinked([&](LayerMask& m) { m.x += dx, m.y += dy; });
         if (l.vmask && l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
         if (l.artboard) l.artboard->rect = l.artboard->rect.translated(dx, dy);
         if (l.text) {
@@ -1230,10 +1227,7 @@ bool Document::moveLayerWrapped(int i, int dx, int dy)
             const int before = static_cast<int>(changed);
             l.x += dx;
             l.y += dy;
-            if (l.mask && l.mask->linked) {
-                l.mask->x += dx;
-                l.mask->y += dy;
-            }
+            if (l.mask) l.mask->eachLinked([&](LayerMask& m) { m.x += dx, m.y += dy; });
             if (l.vmask && l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
             if (l.text) {
                 TextContent t = *l.text;
@@ -1249,7 +1243,7 @@ bool Document::moveLayerWrapped(int i, int dx, int dy)
             p.pixels.setColor(l.pixels.color());
             wrapPlane(p, bounds(), dx, dy);
         });
-        if (l.mask && l.mask->linked) changed |= wrapPlane(*l.mask, bounds(), dx, dy);
+        if (l.mask) l.mask->eachLinked([&](LayerMask& m) { changed |= wrapPlane(m, bounds(), dx, dy); });
     }
     return changed;
 }
@@ -1257,14 +1251,34 @@ bool Document::moveLayerWrapped(int i, int dx, int dy)
 bool Document::moveMaskWrapped(int i, int dx, int dy)
 {
     if (i < 0 || i >= layerCount() || !layers_[static_cast<size_t>(i)].mask) return false;
-    return wrapPlane(*layers_[static_cast<size_t>(i)].mask, bounds(), dx, dy);
+    LayerMask& m = *layers_[static_cast<size_t>(i)].mask;
+    return wrapPlane(m.at(i == activeOrNone() ? chosenMaskIndex() : 0), bounds(), dx, dy);
 }
 
 void Document::moveMaskBy(int i, int dx, int dy)
 {
     if (i < 0 || i >= layerCount() || !layers_[static_cast<size_t>(i)].mask) return;
-    layers_[static_cast<size_t>(i)].mask->x += dx;
-    layers_[static_cast<size_t>(i)].mask->y += dy;
+    LayerMask& m = layers_[static_cast<size_t>(i)].mask->at(i == activeOrNone() ? chosenMaskIndex() : 0);
+    m.x += dx;
+    m.y += dy;
+}
+
+int Document::chosenMaskIndex() const
+{
+    const Layer* l = activeLayer();
+    return l && l->mask ? std::max(0, l->mask->indexOf(maskChoice)) : 0;
+}
+
+LayerMask* Document::chosenMask()
+{
+    Layer* l = activeLayer();
+    return l && l->mask ? &l->mask->at(chosenMaskIndex()) : nullptr;
+}
+
+const LayerMask* Document::chosenMask() const
+{
+    const Layer* l = activeLayer();
+    return l && l->mask ? &l->mask->at(chosenMaskIndex()) : nullptr;
 }
 
 void Document::setSelection(Mask mask)
@@ -1380,12 +1394,27 @@ Rect vectorReach(const VectorMask& m, Rect r, bool exact)
     return exact && r.x < 0 && !in.empty() ? r : in;
 }
 
-// La partie de r que montre le masque de fusion
+// La partie de r que montrent les masques de fusion
 Rect maskReach(const Layer& l, Rect r)
 {
-    if (!l.mask || !l.mask->enabled || l.mask->outside() != 0 || !(l.mask->density >= 1.f) || featherSigma(l.mask->feather) > 0) return r;
-    if (l.mask->pixels.allocatedTiles() > kReachTiles) return r;
-    return r.intersected(l.mask->pixels.bounds().translated(l.mask->x, l.mask->y));
+    if (!l.mask) return r;
+    const auto alone = [r](const LayerMask& m) {
+        if (m.outside() != (m.inverted ? 255 : 0) || !(m.density >= 1.f) || featherSigma(m.feather) > 0) return r;
+        if (m.pixels.allocatedTiles() > kReachTiles) return r;
+        return r.intersected(m.pixels.bounds().translated(m.x, m.y));
+    };
+    std::optional<Rect> out;
+    l.mask->each([&](const LayerMask& m) {
+        if (!m.enabled) return;
+        if (m.op == MaskOp::Subtract) { // ne fait que cacher ; en premier, il part de tout
+            if (!out) out = r;
+            return;
+        }
+        const Rect b = alone(m);
+        if (!out) out = b;
+        else out = m.op == MaskOp::Intersect ? out->intersected(b) : out->united(b);
+    });
+    return out.value_or(r);
 }
 
 } // namespace
@@ -1403,7 +1432,7 @@ Rect Document::paintReach(int i, Rect r, bool native, bool alone) const
     const VectorMask* const shape = !masked ? nullptr : aligned ? &*aligned : &*l.vmask;
     const auto visible = [&](Rect area, bool exact) { return shape && !area.empty() ? vectorReach(*shape, area, exact) : area; };
     if (l.group) {
-        if (!alone && l.blend == BlendMode::PassThrough && (l.opacity < 255 || l.fillOpacity < 255 || masked || (l.mask && l.mask->enabled)))
+        if (!alone && l.blend == BlendMode::PassThrough && (l.opacity < 255 || l.fillOpacity < 255 || masked || (l.mask && l.mask->shown())))
             return native ? r : visible(maskReach(l, r), false); // ailleurs, le mélange de deux pixels égaux n'arrondit pas toujours pareil
         const bool apart = alone || l.blend != BlendMode::PassThrough;
         const Rect most = visible(maskReach(l, r), native);
@@ -1736,7 +1765,7 @@ class MaskRows {
 public:
     MaskRows(const Layer& l, Rect r, Rect canvas, int use = 3) : r_(r), canvas_(canvas)
     {
-        if ((use & 1) && l.mask && l.mask->enabled) pixel_ = &*l.mask;
+        if ((use & 1) && l.mask && l.mask->shown()) pixel_ = &*l.mask;
         if ((use & 2) && l.vmask && l.vmask->enabled) vector_ = vectorMaskCoverage(renderedMask(l), r, canvas);
         if (pixel_ || !vector_.empty()) values_.resize(static_cast<size_t>(r.w));
     }
@@ -2030,7 +2059,7 @@ Rect Document::styleFrame(int i, bool opaque) const
     if (l.group) {
         // Un masque qui révèle tout, sans pixels : les effets du groupe s'étendent sur tout le document, comme dans
         // Photoshop (PhotoCraft, effects_frame)
-        if (l.mask && l.mask->enabled && l.mask->outside() == 255 && l.mask->pixels.tiles().empty()) return bounds();
+        if (l.mask && maskRevealsAll(*l.mask)) return bounds();
         Rect f;
         for (int k = subtreeStart(i); k < i; ++k)
             if (!layers_[static_cast<size_t>(k)].group) f = f.united(styleFrame(k));
@@ -2110,7 +2139,7 @@ int Document::hiddenMasks(const Layer& l) const
 {
     if (!l.style || !l.style->active() || l.adjustment) return 0;
     int m = 0;
-    if (l.advanced.maskHidesEffects && l.mask && l.mask->enabled) m |= 1;
+    if (l.advanced.maskHidesEffects && l.mask && l.mask->shown()) m |= 1;
     if (l.advanced.vmaskHidesEffects && l.vmask && l.vmask->enabled) m |= 2;
     return m;
 }
@@ -2120,6 +2149,16 @@ namespace {
 // Empreinte d'un calque pour le cache des cartes d'effets : tout ce dont dépend son contenu (pixels et masques par
 // leurs tuiles partagées, qu'une modification remplace ; texte, remplissage, réglage et style par leurs pointeurs
 // partagés, remplacés eux aussi)
+struct MaskSig {
+    int x = 0, y = 0;
+    bool enabled = false, linked = false, inverted = false;
+    MaskOp op = MaskOp::Intersect;
+    float density = 1, feather = 0;
+    Rgba8 fill{};
+    TileBuffer::Map tiles;
+    uint64_t revision = 0;
+    bool operator==(const MaskSig&) const = default;
+};
 struct LayerSig {
     uint64_t uid = 0;
     int x = 0, y = 0, depth = 0;
@@ -2128,11 +2167,7 @@ struct LayerSig {
     BlendMode blend = BlendMode::Normal;
     TileBuffer::Map tiles;
     Rgba8 fillValue{};
-    bool hasMask = false, maskEnabled = false, maskLinked = false;
-    int maskX = 0, maskY = 0;
-    TileBuffer::Map maskTiles;
-    Rgba8 maskFill{};
-    float maskDensity = 1, maskFeather = 0;
+    std::vector<MaskSig> masks;
     std::optional<VectorMask> vmask;
     std::optional<ShapeStroke> stroke;
     std::shared_ptr<const TextContent> text;
@@ -2143,7 +2178,7 @@ struct LayerSig {
     AdvancedBlending advanced;
     std::optional<Artboard> artboard;
     // Empreinte légère : les révisions des tampons à la place de leurs tables de tuiles
-    uint64_t revision = 0, maskRevision = 0;
+    uint64_t revision = 0;
     bool operator==(const LayerSig&) const = default;
 };
 
@@ -2167,18 +2202,13 @@ LayerSig layerSig(const Layer& l, bool light = false)
     if (light) g.revision = l.pixels.revision();
     else g.tiles = l.pixels.tiles();
     g.fillValue = l.pixels.fillValue();
-    if (l.mask) {
-        g.hasMask = true;
-        g.maskEnabled = l.mask->enabled;
-        g.maskLinked = l.mask->linked;
-        g.maskX = l.mask->x;
-        g.maskY = l.mask->y;
-        if (light) g.maskRevision = l.mask->pixels.revision();
-        else g.maskTiles = l.mask->pixels.tiles();
-        g.maskFill = l.mask->pixels.fillValue();
-        g.maskDensity = l.mask->density;
-        g.maskFeather = l.mask->feather;
-    }
+    if (l.mask)
+        l.mask->each([&](const LayerMask& m) {
+            MaskSig s{m.x, m.y, m.enabled, m.linked, m.inverted, m.op, m.density, m.feather, m.pixels.fillValue(), {}, 0};
+            if (light) s.revision = m.pixels.revision();
+            else s.tiles = m.pixels.tiles();
+            g.masks.push_back(std::move(s));
+        });
     g.vmask = l.vmask;
     g.stroke = l.stroke;
     g.text = l.text;
@@ -2411,9 +2441,11 @@ std::shared_ptr<const EffectMaps> makeStyleMaps(const Document& doc, const Layer
         const LayerSig& now = e.layers[0];
         changedTiles(was.tiles, now.tiles, l.x, l.y, changed);
         was.tiles = now.tiles;
-        if (now.hasMask && now.maskFeather == 0) {
-            changedTiles(was.maskTiles, now.maskTiles, now.maskX, now.maskY, changed);
-            was.maskTiles = now.maskTiles;
+        for (size_t k = 0; k < now.masks.size() && was.masks.size() == now.masks.size(); ++k) {
+            const MaskSig& m = now.masks[k];
+            if (m.feather != 0) continue;
+            changedTiles(was.masks[k].tiles, m.tiles, m.x, m.y, changed);
+            was.masks[k].tiles = m.tiles;
         }
         // Sans l'alpha du calque, la forme vaut 1 hors des masques : la zone est alors toujours la même
         if (was == now && (previous->area == area || l.advanced.transparencyShapes)) {
@@ -2815,7 +2847,9 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
 Layer& Document::tagged(Layer& l) const
 {
     if (l.mask)
-        if (const auto& c = coverageColor(color.format.sample); l.mask->pixels.color() != c) l.mask->pixels.setColor(c);
+        l.mask->each([&](LayerMask& m) {
+            if (const auto& c = coverageColor(color.format.sample); m.pixels.color() != c) m.pixels.setColor(c);
+        });
     const std::shared_ptr<const DocumentColor>& had = l.pixels.color();
     if (color.format.plainRgb8()) {
         if (had) l.pixels.setColor(nullptr);
@@ -2863,7 +2897,12 @@ Rect fillFrame(const Layer& l, Rect canvas)
         const Rect b = Rect{x0, y0, static_cast<int>(std::ceil((*c)[2])) - x0, static_cast<int>(std::ceil((*c)[3])) - y0}.intersected(frame);
         return b.empty() ? frame : b;
     };
-    if (!l.mask || !l.mask->enabled || l.mask->outside() != 0) return withPath(canvas);
+    if (!l.mask || !l.mask->shown()) return withPath(canvas);
+    if (l.mask->composed() || l.mask->inverted) {
+        const Rect shown = maskShapeBounds(*l.mask).value_or(canvas).intersected(canvas);
+        return withPath(shown.empty() ? canvas : shown);
+    }
+    if (l.mask->outside() != 0) return withPath(canvas);
     Rect b;
     for (const auto& [key, t] : l.mask->pixels.tiles()) {
         const int x0 = tileKeyX(key) * kTile + l.mask->x, y0 = tileKeyY(key) * kTile + l.mask->y;
@@ -3080,7 +3119,7 @@ int flattenAllMasks(Document& doc)
     int n = 0;
     for (int i = 0; i < doc.layerCount(); ++i) {
         Layer& l = doc.layer(i);
-        if (!l.hasPixels() || !l.mask || !l.mask->enabled) continue;
+        if (!l.hasPixels() || !l.mask || !l.mask->shown()) continue;
         applyLayerMask(l, doc.bounds());
         ++n;
     }

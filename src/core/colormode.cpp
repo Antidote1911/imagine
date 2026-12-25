@@ -116,7 +116,7 @@ void fitMasks(Document& doc)
     for (int i = 0; i < doc.layerCount(); ++i)
     {
         Layer& l = doc.layer(i);
-        if (l.mask) fitCoverage(l.mask->pixels, doc.color.format.sample);
+        if (l.mask) l.mask->each([&](LayerMask& m) { fitCoverage(m.pixels, doc.color.format.sample); });
         fitFilterMask(l, doc.color.format.sample);
     }
     for (AlphaChannel& c : doc.channels) fitCoverage(c.plane.pixels, doc.color.format.sample);

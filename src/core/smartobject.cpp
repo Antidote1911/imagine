@@ -297,10 +297,7 @@ void shiftLayer(Layer& l, int dx, int dy)
 {
     l.x += dx;
     l.y += dy;
-    if (l.mask) {
-        l.mask->x += dx;
-        l.mask->y += dy;
-    }
+    if (l.mask) l.mask->each([&](LayerMask& m) { m.x += dx, m.y += dy; });
     if (l.vmask) translateVectorMask(*l.vmask, dx, dy);
     if (l.artboard) l.artboard->rect = l.artboard->rect.translated(dx, dy);
     if (l.text) {
@@ -326,7 +323,7 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
     if (l.group) return;
     if (l.smart) {
         transformSmartObject(l, h);
-        if (l.mask) projectMask(*l.mask, h, Resample::Bicubic);
+        if (l.mask) l.mask->each([&](LayerMask& m) { projectMask(m, h, Resample::Bicubic); });
         if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
         return;
     }
@@ -338,7 +335,7 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
             l.x = moved.x;
             l.y = moved.y;
         }
-        if (l.mask) transformMask(*l.mask, m, Resample::Bicubic, canvas);
+        if (l.mask) l.mask->each([&](LayerMask& one) { transformMask(one, m, Resample::Bicubic, canvas); });
         if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
         transformText(l, m);
         if (l.artboard) l.artboard->rect = mappedBounds(l.artboard->rect, m);
@@ -351,7 +348,7 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
         l.y = moved.y;
     }
     l.text.reset(); // la perspective ne se garde pas dans un texte : ses pixels restent
-    if (l.mask) projectMask(*l.mask, h, Resample::Bicubic);
+    if (l.mask) l.mask->each([&](LayerMask& m) { projectMask(m, h, Resample::Bicubic); });
     if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
 }
 
@@ -1228,7 +1225,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
         const auto host = doc.color.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(doc.color);
         for (Layer& l : layers) {
             if (l.pixels.color()) toHost(l.pixels, *l.pixels.color(), host);
-            if (l.mask) fitCoverage(l.mask->pixels, doc.color.format.sample);
+            if (l.mask) l.mask->each([&](LayerMask& m) { fitCoverage(m.pixels, doc.color.format.sample); });
             fitFilterMask(l, doc.color.format.sample);
         }
     }

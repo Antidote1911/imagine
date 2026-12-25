@@ -136,6 +136,12 @@ public:
     // Masque de fusion du calque actif à l'affichage (Photoshop) : 0 l'image, 1 le masque seul en gris (Alt + clic
     // sur sa vignette), 2 en surimpression (touche « \ », Alt + Maj + clic)
     int maskView = 0;
+    // Masques composés : l'identifiant de celui que visent la peinture, les commandes et l'affichage sur le calque actif ; le
+    // premier si le calque n'a pas ce masque. Hors de l'historique et du fichier, comme maskView
+    uint64_t maskChoice = 0;
+    int chosenMaskIndex() const;           // 0 sans masque
+    const LayerMask* chosenMask() const;   // nullptr sans masque
+    LayerMask* chosenMask();
     // Points de l'outil Échantillonnage de couleur (pixels du document) : gardés dans le fichier comme dans
     // Photoshop (ressource des PSD), hors de l'historique
     std::vector<std::array<int, 3>> samplers; // x, y, mode d'affichage (panneau Informations)
@@ -297,7 +303,7 @@ public:
 
     // Déplace un calque dans le document (ses pixels ne sont pas copiés).
     void moveLayerBy(int i, int dx, int dy); // le masque lié suit
-    void moveMaskBy(int i, int dx, int dy);
+    void moveMaskBy(int i, int dx, int dy); // sur le calque actif, le masque choisi ; ailleurs, le premier
     // Affichage › Aperçu du motif (règle de PhotoCraft) : les pixels d'un calque de pixels qui sont dans la zone de
     // travail se décalent en revenant par le bord opposé ; ceux hors de la zone restent en place. Le texte et les
     // formes se déplacent du décalage brut. Rend vrai si quelque chose a changé.
