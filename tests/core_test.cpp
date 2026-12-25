@@ -30016,7 +30016,7 @@ static void testComposedMaskFiles()
         std::vector<uint8_t> f;
         (f = bytes)[8] = 2; // version qui ne connaît pas les masques composés
         CHECK(refused(f));
-        (f = bytes)[8] = 6; // pas encore écrite
+        (f = bytes)[8] = 99; // une version à venir // pas encore écrite
         CHECK(refused(f));
         for (const size_t chunk : {first, second}) {
             (f = bytes)[chunk + 12] = 4; // opération inconnue
@@ -30487,7 +30487,7 @@ static void testDynamicMaskFiles()
         std::vector<uint8_t> f;
         (f = bytes)[8] = 4; // version qui ne connaît pas les masques dynamiques
         CHECK(refused(f));
-        (f = bytes)[8] = 6;
+        (f = bytes)[8] = 99; // une version à venir
         CHECK(refused(f));
         for (const auto& [offset, value] : {std::pair<size_t, uint8_t>{0, 4}, {0, 2}, {1, 3}, {2, 2}, {3, 2}}) { // rang absent ou déjà pris, sorte, source, attente
             (f = bytes)[body + offset] = value;
