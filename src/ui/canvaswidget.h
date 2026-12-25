@@ -178,6 +178,8 @@ public:
     // Supprime les points ou sous-tracés choisis (Suppr)
     bool deleteSelectedPathParts();
     bool deletableTargetPath() const; // Suppr retire le tracé visé
+    // Édition › Effacer supprime le tracé de travail choisi dans le panneau Tracés, sans sélection (PhotoCraft #29600)
+    bool clearsWorkPath() const;
     // Opération des sous-tracés choisis (barre d'options des outils de tracé)
     void setSelectedSubpathsOp(img::PathOp op);
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)

@@ -2713,6 +2713,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  askDeleteNote(s->selectedNote());
                  return;
              }
+             if (s && currentCanvas()->clearsWorkPath()) { // le tracé, pas les pixels du calque (PhotoCraft #29600)
+                 if (currentCanvas()->isTransforming()) statusBar()->showMessage(tr("Terminez d'abord la transformation en cours."), 5000);
+                 else s->deletePath(s->chosenPath(), tr("Supprimer la sélection"));
+                 return;
+             }
              if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toToolColor(tools_.background)));
          }}},
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
@@ -14421,6 +14426,7 @@ void MainWindow::updateActions()
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
     if (!chosenComponents(currentCanvas(), tools_.tool).empty()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
     if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
+    if (s && currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());
     const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
     commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit

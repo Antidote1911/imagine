@@ -2463,18 +2463,22 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         session_->setGroupExpanded(i, !session_->doc().layer(i).expanded, scope);
         return;
     }
-    if (what == Click::Toggle) {
+    // Un clic qui choisit un calque rend la cible à l'image : la prochaine retouche atteint tout le calque, plus la seule couche
+    // choisie. Le même calque recliqué quitte une couche alpha, pas une couche de couleur (PhotoCraft #29031)
+    const auto toComposite = [this](bool same) {
+        if (session_->inQuickMask() || session_->doc().color.format.mode == img::ColorMode::Multichannel) return;
+        if (session_->alphaTarget() >= 0 || (!same && !session_->allColorsTargeted())) session_->selectChannel(-1, false);
+    };
+    const std::vector<int> chosen = session_->doc().selectedLayers();
+    if (what == Click::Toggle || what == Click::Range) {
         const auto before = recorder::picked(session_->doc());
-        session_->toggleLayerSelected(i);
+        if (what == Click::Toggle) session_->toggleLayerSelected(i);
+        else session_->selectLayerRange(i, rows_);
         recorder::selection(session_->doc(), before);
+        toComposite(session_->doc().selectedLayers() == chosen);
         return;
     }
-    if (what == Click::Range) {
-        const auto before = recorder::picked(session_->doc());
-        session_->selectLayerRange(i, rows_);
-        recorder::selection(session_->doc(), before);
-        return;
-    }
+    toComposite(chosen == std::vector<int>{i});
     const auto before = recorder::picked(session_->doc());
     session_->setActiveLayer(i);
     recorder::selection(session_->doc(), before);

@@ -9795,6 +9795,14 @@ bool CanvasWidget::arrangeSelectedSubpaths(int how)
 // Suppr sans point ni composant choisi (PhotoCraft) : le tracé visé s'en va, jamais le calque. Le tracé de travail pour les
 // Plumes et les deux Sélections, un tracé enregistré pour les deux Sélections, un masque vectoriel pour la Sélection directe ;
 // le tracé d'un calque de forme reste.
+bool CanvasWidget::clearsWorkPath() const
+{
+    const int chosen = session_->chosenPath();
+    const img::Layer* l = session_->doc().activeLayer();
+    return l && l->hasPixels() && !session_->targetLocked() && chosen >= 0 && session_->paths()[static_cast<size_t>(chosen)].work && !session_->doc().hasSelection() && !session_->inQuickMask() &&
+           session_->allColorsTargeted() && penSub_ < 0 && pathSel_.empty() && !session_->editingMask() && !session_->editingVectorMask();
+}
+
 bool CanvasWidget::deletableTargetPath() const
 {
     const int active = session_->toolPath();

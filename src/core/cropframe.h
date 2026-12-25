@@ -61,11 +61,11 @@ std::vector<std::vector<PointD>> cropGuideLines(CropGuide guide, int orientation
 // Le document devient le cadre : tourné d'abord s'il est incliné, puis coupé ; la sélection disparaît. contentAware remplit
 // ce que l'image ne couvrait pas : sur le calque de pixels actif seul, de ses propres pixels, s'il se voit tel quel au-dessus
 // de l'arrière-plan ; sinon sur l'arrière-plan et sur lui. Ailleurs, ce qui s'ajoute est transparent (l'appelant y pose la
-// couleur d'arrière-plan).
+// couleur d'arrière-plan). layer0 : l'arrière-plan que l'appelant vient de déverrouiller, traité comme lui (PhotoCraft #28487).
 struct CropResult {
     Affine map;          // de l'ancien document au nouveau
     bool filled = false; // le remplissage d'après le contenu a eu quelque chose à remplir
 };
-CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware);
+CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0 = -1);
 
 } // namespace img

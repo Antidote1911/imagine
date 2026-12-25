@@ -4228,7 +4228,7 @@ void Session::deletePath(int index, const QString& label)
     }
     doc_.paths.erase(doc_.paths.begin() + index);
     doc_.activePath = -1;
-    pathEdited(tr("Supprimer le tracé"), true, false);
+    pathEdited(label.isEmpty() ? tr("Supprimer le tracé") : label, true, false);
 }
 
 bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op)
@@ -4840,7 +4840,8 @@ QString Session::contentAwareCropRefusal() const
     const img::Layer* l = doc_.activeLayer();
     int selected = 0;
     for (int i = 0; i < doc_.layerCount(); ++i) selected += doc_.isSelected(i) ? 1 : 0;
-    if (!l || selected > 1) return {};
+    if (selected > 1) return tr("Le remplissage d'après le contenu demande un seul calque sélectionné"); // PhotoCraft #28492
+    if (!l) return tr("Le remplissage d'après le contenu demande un calque sélectionné");
     if (!l->hasPixels() || l->text || l->shape || l->smart) return tr("Le remplissage d'après le contenu demande un calque de pixels actif");
     if (l->background && doc_.layerCount() > 1) return tr("Le remplissage d'après le contenu n'est pas disponible sur l'Arrière-plan quand le document a d'autres calques");
     return {};
@@ -4863,9 +4864,10 @@ void Session::cropFrame(const img::CropFrame& frame, const CropOptions& o)
             board = i;
         }
     }
-    // Avec le remplissage, l'arrière-plan reste l'arrière-plan (PhotoCraft)
-    if (!o.deletePixels && !o.contentAware && doc_.hasBackground()) unlockBackground(doc_.layer(0));
-    const img::CropResult done = img::cropToFrame(doc_, frame, o.deletePixels, o.contentAware);
+    // Sans supprimer les pixels rognés, l'arrière-plan devient « Calque 0 », remplissage compris (PhotoCraft #10867, #28487)
+    const bool unlock = !o.deletePixels && doc_.hasBackground();
+    if (unlock) unlockBackground(doc_.layer(0));
+    const img::CropResult done = img::cropToFrame(doc_, frame, o.deletePixels, o.contentAware, unlock ? 0 : -1);
     if (board >= 0) doc_.layer(board).artboard->rect = doc_.bounds();
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), o.fill);
     const QSize cut = docRect().size(), size = o.target.isEmpty() ? cut : o.target;

@@ -36134,6 +36134,35 @@ void testCropFrame()
     // Rien de peint dans le cadre : l'arrière-plan est rempli à sa place
     d = scene(2);
     CHECK(cropToFrame(d, {-12, 0, 60, 60}, true, true).filled && near(d.layer(0).pixelAt(4, 30), 255, 255, 255) && d.layer(2).pixelAt(4, 30).a == 0);
+    // L'arrière-plan devenu « Calque 0 » (pixels rognés gardés) : les mêmes calques sont remplis (PhotoCraft #28487)
+    for (const bool plain : {true, false}) {
+        d = scene(2);
+        d.layer(0).background = false;
+        if (!plain) d.layer(2).opacity = 128;
+        CHECK(cropToFrame(d, {0, 0, 112, 60}, false, true, 0).filled && near(d.layer(2).pixelAt(106, 30), 0, 0, 255));
+        CHECK((d.layer(0).pixelAt(106, 30).a == 0) == plain);
+    }
+    d = scene(0);
+    d.layer(0).background = false;
+    CHECK(cropToFrame(d, {0, 0, 112, 60}, false, true, 0).filled && near(d.layer(0).pixelAt(106, 30), 255, 255, 255) && d.layer(2).pixelAt(106, 30).a == 0);
+    // Sans arrière-plan, le calque actif prend ses seuls pixels, jamais sa transparence, quel que soit son aspect (PhotoCraft #28486)
+    for (const bool del : {true, false}) {
+        d = scene(2);
+        d.layer(0).background = false;
+        d.layer(2).opacity = 128;
+        d.layer(2).pixels.clear();
+        d.layer(2).pixels.fillRect({20, 15, 40, 30}, {0, 0, 255, 255});
+        CHECK(cropToFrame(d, {0, 0, 112, 60}, del, true).filled && d.layer(0).pixelAt(106, 30).a == 0);
+        int blue = 0;
+        for (int y = 0; y < 60; ++y) blue += near(d.layer(2).pixelAt(106, y), 0, 0, 255);
+        CHECK(blue == 60);
+    }
+    // Rien de peint dans le cadre : un recadrage simple, qui n'efface pas ce que le calque a hors du document
+    d = scene(2);
+    d.layer(0).background = false;
+    d.layer(2).pixels.clear();
+    d.layer(2).pixels.fillRect({104, 10, 5, 5}, {0, 0, 255, 255});
+    CHECK(!cropToFrame(d, {0, 0, 112, 60}, true, true).filled && d.layer(2).pixelAt(106, 12).a == 255 && d.layer(2).pixelAt(106, 30).a == 0);
     d = scene(1);
     CHECK(!cropToFrame(d, {10, 10, 90, 50}, true, true).filled && d.width() == 80 && d.height() == 40);
     // Tourné : les coins découverts prennent la couleur voisine ; sans remplissage ils restent transparents
