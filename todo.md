@@ -115,17 +115,27 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Actions et importation Affinity, série 267 : choix, opération, inversion, ordre, nom, œil et chaînon d'un masque composé, réglages d'un masque
   dynamique et cadre rempli par glisser s'enregistrent et se rejouent (étapes propres à Imagine, gardées dans un `.atn`). Un fichier Affinity garde
   tous ses masques de pixels, croisés, jusqu'à 64. Essais `ownGestureSteps`, `testAffinityPixels`.
+- [x] Plages de fusion par courbes (chantier 5 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 268 : dans Style de calque ›
+      Options de fusion, une courbe selon ce calque et une selon le calque sous-jacent, pour l'ensemble et chaque couche, en plus de
+      Fusionner si. Elles agissent en RVB, gris, CMJN et Lab, en 8, 16 et 32 bits. Fichier Imagine version 6 ; PSD : curseurs si la courbe s'y
+      ramène, sinon masque, avec un avertissement.
+- [ ] En RVB 8 bits, les curseurs Fusionner si d'un calque écrêté « un à un » n'agissent pas, à la différence du 16 et du 32 bits.
 - [x] Calques liés par propriété (chantier 6 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 269 : pixels, transformation, opacité et
   fond, mode, réglages, filtres dynamiques, style et masques, au choix (`src/core/propertylink.h`). La copie se fait à l'enregistrement de l'état :
   une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable
   sans lien, environ 0,4 ms de plus par état avec 2 à 10 calques liés. `.imagine` version 7 seulement si utilisé ; PSD et TIFF avec un avertissement.
   Essais `testPropertyLink*`, `propertyLink*`, `ownGestureSteps`. Sans ce lien, 114 fichiers comparés à ceux d'avant : identiques à l'octet.
+- [x] Historique enregistré dans le `.imagine`, au choix, avec limite de taille, purge et branches (propre à Imagine), série 271
+      (`affinity.md`, 8). Format version 9 seulement quand un historique est présent.
+- [ ] Tranche d'après un calque : le lien se perd à la réouverture d'un `.imagine`.
 - [x] Neuf calques de filtre de plus, série 270 (`affinity.md`, 7) : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de
   niveau, Soufflerie, TSL/TSI, Couleurs NTSC ; Cristallisation : points gardés dans une table, résultat identique au bit près. Essais
   `testFilterLayers`, `testReducedPile`, `filterLayerMenu`.
 - Contrôle des séries 263, 266 et 267, réunies : 1007 essais d'interface et `core_test` sans échec ; 165 essais liés sous AddressSanitizer et UBSan
   et 13 du cœur sous ThreadSanitizer, aucun défaut. `dynamicMaskStroke`, qui laissait le lissage du pinceau, échouait : corrigé et rejoué 36 fois,
   dont 18 sous AddressSanitizer. Le calcul en direct de l'interface n'est pas passé sous ThreadSanitizer.
+- Contrôle des séries 269 et 270 : 1009 essais d'interface et `core_test` sans échec ; 29 essais liés sous AddressSanitizer et UBSan, 6 du cœur
+  sous ThreadSanitizer, aucun défaut. Série 268, réunie ensuite : 1010 essais d'interface et `core_test` ; 29 et 11 essais, aucun défaut.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

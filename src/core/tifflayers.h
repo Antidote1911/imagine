@@ -23,7 +23,7 @@ struct TiffLayers {
     // Refait la pile, celle-ci étant déjà partie : dans la forme des PSB, dont les longueurs tiennent sur 64 bits, pour un BigTIFF
     // (tiffLayerData ; le document doit vivre autant)
     std::function<bool(TiffLayers&)> again;
-    std::shared_ptr<const Document> embedded; // la copie écrite, quand le document a des cartes de Dispersion à figer
+    std::shared_ptr<const Document> embedded; // la copie écrite, quand le document a des cartes de Dispersion ou des courbes de fusion à figer
     bool big = false; // déjà dans cette forme
     bool empty() const { return layers.empty() && !size && !write; }
 };

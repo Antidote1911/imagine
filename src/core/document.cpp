@@ -948,7 +948,9 @@ bool Document::mergeDownNative(int i)
 bool Document::mergeDown(int i)
 {
     if (!canMergeDown(i)) return false;
-    if (!color.format.plainRgb8() || filterMargin() >= 0) return mergeDownNative(i);
+    // Les courbes de fusion agissent sur le résultat d'une fusion : elle passe par le compositeur
+    const auto curved = [&](int k) { return layers_[static_cast<size_t>(k)].advanced.curves.active(color.format.mode); };
+    if (!color.format.plainRgb8() || filterMargin() >= 0 || curved(i) || (!isGroup(i) && curved(i - 1))) return mergeDownNative(i);
     if (isGroup(i)) {
         // Le groupe devient un calque : son contenu fusionné (comme un groupe isolé), avec son masque
         const int s = subtreeStart(i);
@@ -1527,7 +1529,9 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
         }
         // Couches et Fusion si (Options de fusion) : appliquées au calque avec ses calques écrêtés, d'après ce
         // qui était dessous (règles de PhotoCraft)
-        const bool advanced = l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.blendIfActive());
+        // Calques écrêtés fusionnés un à un : les courbes d'un calque n'agissent que sur lui, comme en profondeur native (compositeChild)
+        const bool alone = !l.advanced.blendClipped && !l.adjustment && end > k + 1 && l.advanced.curves.active(color.format.mode);
+        const bool advanced = !alone && l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.limits(color.format.mode));
         std::vector<uint8_t> before;
         if (advanced) {
             before.resize(static_cast<size_t>(r.w) * r.h * 4);
@@ -1565,7 +1569,7 @@ void Document::finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out
                 for (int c = 0; c < 3; ++c)
                     if (a.excluded & (1 << c)) o[x * 4 + c] = std::min<uint8_t>(mul255(straight(b[x * 4 + c], b[x * 4 + 3]), o[x * 4 + 3]), o[x * 4 + 3]);
         }
-    if (!a.blendIfActive()) return;
+    if (!a.limits(color.format.mode)) return;
     // « Ce calque » : sa propre couleur (un réglage : son résultat à pleine force ; un groupe : ses enfants seuls,
     // sauf trop d'imbrication, où c'est le résultat)
     std::vector<uint8_t> own(static_cast<size_t>(r.w) * r.h * 4, 0);
@@ -1585,6 +1589,7 @@ void Document::finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out
     } else {
         drawLayer(i, r, own.data(), ts, 255, BlendMode::Normal, false);
     }
+    const std::array<BlendCurveReader, 2> curves{BlendCurveReader(a.curves, color.format.mode, 0), BlendCurveReader(a.curves, color.format.mode, 1)};
     for (int y = 0; y < r.h; ++y) {
         uint8_t* o = out + y * stride;
         const uint8_t* b = before + y * ts;
@@ -1599,6 +1604,10 @@ void Document::finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out
                 k *= a.blendIf[1][static_cast<size_t>(side)].weight(static_cast<float>(cr));
                 k *= a.blendIf[2][static_cast<size_t>(side)].weight(static_cast<float>(cg));
                 k *= a.blendIf[3][static_cast<size_t>(side)].weight(static_cast<float>(cb));
+                if (const BlendCurveReader& curve = curves[static_cast<size_t>(side)]; curve.any()) {
+                    const float c[4] = {static_cast<float>(cr), static_cast<float>(cg), static_cast<float>(cb), 0};
+                    k *= curve.weight(blendIfGray(cr, cg, cb), c);
+                }
             }
             if (k >= 1) continue;
             // Mélange vers ce qui était dessous (prémultiplié : comme le calque à k fois son alpha)
@@ -1614,7 +1623,7 @@ bool Document::clippedGroupPassesThrough(int i) const
 {
     const Layer& l = layers_[static_cast<size_t>(i)];
     if (!l.group || l.artboard || l.frame || l.blend != BlendMode::PassThrough || l.fillOpacity < 255 || (l.style && l.style->active()) ||
-        l.advanced.blendIfActive())
+        l.advanced.limits(color.format.mode))
         return false;
     const std::function<bool(int)> holdsAdjustment = [&](int g) {
         const std::vector<int> inside = childrenOf(g);
@@ -1675,7 +1684,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
             const int ci = children[c];
             const Layer& cl = layers_[static_cast<size_t>(ci)];
             if (!cl.visible || cl.opacity == 0) continue;
-            const bool limited = (cl.advanced.excluded & 7) || cl.advanced.blendIfActive();
+            const bool limited = (cl.advanced.excluded & 7) || cl.advanced.limits(color.format.mode);
             if (cl.adjustment && !limited) {
                 applyAdjustmentLayer(cl, area, buf, ts, bounds());
                 continue;
@@ -1728,16 +1737,23 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
         // « Fusionner les calques écrêtés en tant que groupe » décochée (règle de PhotoCraft) : la base seule,
         // puis chaque calque écrêté dans son propre mode sur le résultat, dans la forme de la base (son alpha,
         // masques compris, fois son opacité)
-        drawLayer(i, r, out, stride, l.opacity, l.blend);
         const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
         std::vector<uint8_t> shape(static_cast<size_t>(r.w) * r.h * 4, 0), before(shape.size());
+        const auto keep = [&] {
+            for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + y * ts, out + y * stride, static_cast<size_t>(ts));
+        };
+        const bool curved = l.advanced.curves.active(color.format.mode);
+        if (curved) keep();
+        drawLayer(i, r, out, stride, l.opacity, l.blend);
+        if (curved) finishAdvanced(i, r, before.data(), out, stride);
         drawLayer(i, r, shape.data(), ts, 255, BlendMode::Normal, false);
         for (size_t c = first; c < end; ++c) {
             const int ci = children[c];
             const Layer& cl = layers_[static_cast<size_t>(ci)];
             if (!cl.visible || cl.opacity == 0) continue;
-            for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + y * ts, out + y * stride, static_cast<size_t>(ts));
+            keep();
             drawLayer(ci, r, out, stride, cl.opacity, cl.blend);
+            if (cl.advanced.curves.active(color.format.mode)) finishAdvanced(ci, r, before.data(), out, stride);
             for (int y = 0; y < r.h; ++y) {
                 uint8_t* o = out + y * stride;
                 const uint8_t* b = before.data() + y * ts;
@@ -2760,6 +2776,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             if (blend == BlendMode::PassThrough && (l.fillOpacity < 255 || l.advanced.blendIfActive())) blend = BlendMode::Normal;
             opacity = mul255(opacity, l.fillOpacity);
         }
+        if (blend == BlendMode::PassThrough && l.advanced.curves.active(color.format.mode)) blend = BlendMode::Normal; // comme en profondeur native
         if (blend == BlendMode::PassThrough && opacity == 255 && !rows.any()) {
             compositeInto(i, r, out, stride);
             return;

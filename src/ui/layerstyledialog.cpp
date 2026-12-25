@@ -2,6 +2,7 @@
 #include "angledial.h"
 #include "channeldialogs.h"
 #include "colorpicker.h"
+#include "curveeditor.h"
 
 #include "scaledslider.h"
 #include "blendcombo.h"
@@ -20,6 +21,7 @@
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -32,6 +34,9 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSlider>
 #include <QStackedWidget>
@@ -779,6 +784,103 @@ void LayerStyleDialog::updateSwatch()
     swatch_->setPixmap(QPixmap::fromImage(im.copy()));
 }
 
+// Plages de fusion par courbes (core/blendcurves.h) : la courbe d'une couche, de ce calque ou de ce qui est dessous
+void LayerStyleDialog::blendCurves(QGridLayout* g, const QStringList& modeChannels)
+{
+    const img::ColorMode family = img::blendCurveFamily(state_.mode);
+    auto* channel = new QComboBox;
+    channel->setObjectName(QStringLiteral("styleCurveChannel"));
+    channel->addItem(tr("Ensemble"));
+    for (int c = 0; c < std::min<int>(img::blendCurveChannels(family), static_cast<int>(modeChannels.size())); ++c) channel->addItem(modeChannels[c]);
+    channel->setEnabled(channel->count() > 1);
+    auto* source = new QComboBox;
+    source->setObjectName(QStringLiteral("styleCurveSource"));
+    source->addItems({tr("Ce calque"), tr("Calque sous-jacent")});
+    auto* lines = new QCheckBox(tr("Lignes droites"));
+    lines->setObjectName(QStringLiteral("styleCurveLines"));
+    lines->setToolTip(tr("Relie les points par des lignes droites plutôt que par une courbe lisse"));
+    auto* reset = new QPushButton(tr("Réinitialiser la courbe"));
+    reset->setObjectName(QStringLiteral("styleCurveReset"));
+    auto* resetAll = new QPushButton(tr("Tout réinitialiser"));
+    resetAll->setObjectName(QStringLiteral("styleCurveResetAll"));
+    for (QPushButton* b : {reset, resetAll}) b->setAutoDefault(false);
+    // La courbe montrée ; rien pour une couche d'un autre mode, qui n'agit pas ici
+    const auto current = [this, family, channel, source] {
+        const img::BlendCurveSet& set = state_.advanced.curves.set();
+        const auto c = static_cast<size_t>(channel->currentIndex());
+        return c > 0 && set.mode != family ? img::BlendCurve{} : set.curves[c][static_cast<size_t>(source->currentIndex())];
+    };
+    const auto buttons = [this, reset, resetAll, current] {
+        reset->setEnabled(!current().points.empty());
+        resetAll->setEnabled(static_cast<bool>(state_.advanced.curves));
+    };
+    auto place = std::make_shared<CurveEditor*>(nullptr);
+    const auto store = [this, family, channel, source, lines, place, buttons] {
+        if (loading_) return;
+        img::BlendCurveSet set = state_.advanced.curves.set();
+        if (set.mode != family) { // des couches d'un autre mode, qui n'agissent pas ici
+            for (size_t c = 1; c < set.curves.size(); ++c) set.curves[c] = {};
+            set.mode = family;
+        }
+        set.curves[static_cast<size_t>(channel->currentIndex())][static_cast<size_t>(source->currentIndex())] = {(*place)->points(), lines->isChecked()};
+        if (!set.valid()) return;
+        state_.advanced.curves = img::BlendCurves(std::move(set));
+        buttons();
+        changed();
+    };
+    auto* editor = *place = new CurveEditor(store);
+    editor->setObjectName(QStringLiteral("styleCurveEditor"));
+    editor->setAccessibleName(tr("Courbe de fusion"));
+    editor->setToolTip(tr("De gauche à droite : la valeur de l'image, du noir au blanc ou de l'absence d'encre à l'encre pleine. De bas en haut : la part gardée de "
+                          "l'opacité du calque. Un clic ajoute un point ; tiré hors du cadre, il disparaît"));
+    const auto refresh = [lines, editor, current, buttons] {
+        const img::BlendCurve curve = current();
+        const QSignalBlocker block(lines);
+        lines->setChecked(curve.linear);
+        editor->setWeights(curve.linear);
+        editor->setPoints(curve.points.empty() ? img::CurvePoints{{0.f, 1.f}, {1.f, 1.f}} : curve.points);
+        buttons();
+    };
+    connect(channel, &QComboBox::currentIndexChanged, this, refresh);
+    connect(source, &QComboBox::currentIndexChanged, this, refresh);
+    connect(lines, &QCheckBox::toggled, this, [editor, store](bool on) {
+        editor->setWeights(on);
+        store();
+    });
+    connect(reset, &QPushButton::clicked, this, [this, channel, source, refresh] {
+        img::BlendCurveSet set = state_.advanced.curves.set();
+        set.curves[static_cast<size_t>(channel->currentIndex())][static_cast<size_t>(source->currentIndex())] = {};
+        state_.advanced.curves = img::BlendCurves(std::move(set));
+        refresh();
+        changed();
+    });
+    connect(resetAll, &QPushButton::clicked, this, [this, refresh] {
+        state_.advanced.curves = {};
+        refresh();
+        changed();
+    });
+    loaders_.push_back(refresh);
+    // Plus petite que dans les Courbes : la boîte tient sur un écran bas
+    editor->setFixedSize(170, 170);
+    auto* choice = new QHBoxLayout;
+    const std::pair<QString, QWidget*> boxes[] = {{tr("Couche :"), channel}, {tr("Selon :"), source}};
+    for (const auto& [text, box] : boxes) {
+        auto* label = new QLabel(text);
+        label->setBuddy(box);
+        choice->addWidget(label);
+        choice->addWidget(box, 1);
+    }
+    auto* side = new QVBoxLayout;
+    side->addStretch();
+    for (QWidget* one : std::initializer_list<QWidget*>{lines, reset, resetAll}) side->addWidget(one);
+    side->addStretch();
+    g->addLayout(choice, 0, 0, 1, 3);
+    g->addWidget(editor, 1, 0);
+    g->addLayout(side, 1, 1);
+    g->setColumnStretch(1, 0);
+    g->setColumnStretch(2, 1);
+}
+
 void LayerStyleDialog::buildPages()
 {
     // Constructeurs de commandes : chacune lit l'effet choisi (loaders_) et l'écrit quand on la change
@@ -1308,7 +1410,23 @@ void LayerStyleDialog::buildPages()
         };
         connect(gray, &QComboBox::currentIndexChanged, this, showChannel);
         loaders_.push_back(showChannel);
+        blendCurves(group(v, tr("Courbes de fusion")), modeChannels);
         v->addStretch();
+        // Sur un écran bas, la page défile
+        QWidget*& shown = pageOf_[kBlending];
+        const QScreen* screen = parentWidget() ? parentWidget()->screen() : QGuiApplication::primaryScreen();
+        if (const int room = screen ? screen->availableGeometry().height() - 90 : 0; room > 0 && shown->sizeHint().height() > room) {
+            QWidget* content = shown;
+            pages_->removeWidget(content);
+            auto* scroll = new QScrollArea;
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            scroll->setWidgetResizable(true);
+            scroll->setWidget(content);
+            scroll->setMinimumSize(content->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width(), std::max(room, 300));
+            pages_->addWidget(scroll);
+            shown = scroll;
+        }
     }
 
     // --- Biseautage et estampage

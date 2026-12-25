@@ -31007,6 +31007,125 @@ private slots:
         QCOMPARE(shown.pixelColor(30, 5), QColor(255, 255, 0));  // sur du blanc : rouge, vert de dessous
     }
 
+    void blendCurves_data()
+    {
+        QTest::addColumn<QString>("mode");
+        for (const char* mode : {"rgb", "gray", "cmyk", "lab"}) QTest::newRow(mode) << QString::fromLatin1(mode);
+    }
+    void blendCurves()
+    {
+        // Style de calque › Options de fusion › Courbes de fusion : en direct, réinitialisées, un seul état d'historique
+        QFETCH(QString, mode);
+        MainWindow w;
+        w.resize(1500, 950);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 20, true)->session();
+        const img::ColorMode to = mode == "rgb" ? img::ColorMode::Rgb : mode == "gray" ? img::ColorMode::Grayscale : mode == "cmyk" ? img::ColorMode::Cmyk : img::ColorMode::Lab;
+        s->editLayers([&](img::Document& d) {
+            const int i = d.addLayer("Forme");
+            d.layer(i).pixels.fillRect({0, 0, 20, 20}, {0, 0, 0, 255});
+            d.layer(i).pixels.fillRect({20, 0, 20, 20}, {255, 255, 255, 255});
+            d.layer(0).pixels.fillRect({0, 0, 40, 20}, {90, 90, 90, 255});
+            return to == img::ColorMode::Rgb || img::convertMode(d, to, false, "f");
+        }, QStringLiteral("Test"));
+        const auto gray = [&](int x) { return s->render().pixelColor(x, 5).green(); };
+        const int states = s->history().count();
+        const auto open = [&](const std::function<void(QDialog*, CurveEditor*)>& use, bool accept) {
+            bool done = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* editor = static_cast<CurveEditor*>(dlg->findChild<QWidget*>(QStringLiteral("styleCurveEditor")));
+                QVERIFY(editor);
+                use(dlg, editor);
+                if (accept) dlg->accept();
+                else dlg->reject();
+                done = true;
+            });
+            w.command(QStringLiteral("layer.layerStyle.blendingOptions"))->trigger();
+            QVERIFY(done);
+        };
+        // Une extrémité (in : 0 ou 1), en haut, glissée jusqu'à la sortie out
+        const auto drag = [](CurveEditor* e, double in, double out) {
+            const QPoint from(1 + qRound(in * (e->width() - 2)), 1), at(from.x(), 1 + qRound((1 - out) * (e->height() - 2)));
+            QTest::mousePress(e, Qt::LeftButton, {}, from);
+            QMouseEvent move(QEvent::MouseMove, at, e->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(e, &move);
+            QTest::mouseRelease(e, Qt::LeftButton, {}, at);
+        };
+        QTRY_VERIFY(gray(5) < 10 && gray(30) > 245);
+        const auto combo = [](QDialog* dlg, const char* name) { return dlg->findChild<QComboBox*>(QLatin1String(name)); };
+        const auto button = [](QDialog* dlg, const char* name) { return dlg->findChild<QPushButton*>(QLatin1String(name)); };
+        const int channels = to == img::ColorMode::Grayscale ? 1 : to == img::ColorMode::Cmyk ? 5 : 4;
+        // Le noir du calque s'efface : montré tout de suite, puis rendu par Annuler
+        open([&](QDialog* dlg, CurveEditor* e) {
+            QCOMPARE(combo(dlg, "styleCurveChannel")->count(), channels);
+            QCOMPARE(combo(dlg, "styleCurveSource")->count(), 2);
+            QVERIFY(!button(dlg, "styleCurveReset")->isEnabled() && !button(dlg, "styleCurveResetAll")->isEnabled());
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + QStringLiteral("/courbes-fusion-%1.png").arg(mode));
+            drag(e, 0, 0);
+            QCOMPARE(e->points().front().second, 0.f);
+            QTRY_VERIFY2(gray(5) > 60 && gray(30) > 245, qPrintable(QStringLiteral("%1 %2").arg(gray(5)).arg(gray(30))));
+            QVERIFY(button(dlg, "styleCurveReset")->isEnabled() && button(dlg, "styleCurveResetAll")->isEnabled());
+            QCOMPARE(s->history().count(), states);
+        }, false);
+        QTRY_VERIFY(gray(5) < 10);
+        QVERIFY(!s->doc().activeLayer()->advanced.curves);
+        QCOMPARE(s->history().count(), states);
+        // Réinitialiser l'une, puis tout ; les lignes droites ; ce qui est dessous ; OK fait un seul état
+        open([&](QDialog* dlg, CurveEditor* e) {
+            auto* lines = dlg->findChild<QCheckBox*>(QStringLiteral("styleCurveLines"));
+            auto* source = combo(dlg, "styleCurveSource");
+            drag(e, 0, 0);
+            source->setCurrentIndex(1);
+            QCOMPARE(e->points().front().second, 1.f); // l'autre courbe est neutre
+            drag(e, 1, .5);
+            QVERIFY(!lines->isChecked());
+            lines->setChecked(true);
+            source->setCurrentIndex(0);
+            QVERIFY(!lines->isChecked() && e->points().front().second == 0.f);
+            button(dlg, "styleCurveReset")->click();
+            QTRY_VERIFY(gray(5) < 90);
+            source->setCurrentIndex(1);
+            QVERIFY(lines->isChecked() && e->points().back().second < .51f);
+            button(dlg, "styleCurveResetAll")->click();
+            QVERIFY(e->points().back().second == 1.f && !lines->isChecked() && !button(dlg, "styleCurveResetAll")->isEnabled());
+            // Dessous est un gris moyen : la moitié de la courbe
+            lines->setChecked(true);
+            drag(e, 0, .5);
+            drag(e, 1, .5);
+            if (channels > 1) { // et la dernière couche, neutre d'abord
+                auto* channel = combo(dlg, "styleCurveChannel");
+                channel->setCurrentIndex(channels - 1);
+                QVERIFY(e->points().front().second == 1.f && e->points().back().second == 1.f);
+                drag(e, 0, .5);
+            }
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + QStringLiteral("/courbes-fusion-reglees-%1.png").arg(mode));
+        }, true);
+        const img::BlendCurves& curves = s->doc().activeLayer()->advanced.curves;
+        QVERIFY(curves && curves.set().mode == to);
+        const auto& below = curves.set().curves[0][1];
+        QVERIFY(below.linear && below.points.size() == 2 && std::abs(below.points[0].second - .5f) < .01f);
+        QCOMPARE(curves.channels(to), channels > 1);
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Style de calque"));
+        QTRY_VERIFY(gray(5) > 25 && gray(5) < 90);
+        // Copier le style vers un document d'un autre mode n'emporte que la courbe de l'ensemble
+        w.command(QStringLiteral("layer.layerStyle.copyLayerStyle"))->trigger();
+        Session* other = w.newDocument(40, 20, true)->session();
+        other->editLayers([&](img::Document& d) {
+            d.layer(d.addLayer("Autre")).pixels.fillRect({0, 0, 40, 20}, {0, 0, 0, 255});
+            return true;
+        }, QStringLiteral("Test"));
+        w.command(QStringLiteral("layer.layerStyle.pasteLayerStyle"))->trigger();
+        const img::BlendCurves& pasted = other->doc().activeLayer()->advanced.curves;
+        QVERIFY(pasted && pasted.set().curves[0] == curves.set().curves[0]);
+        QCOMPARE(pasted.channels(img::ColorMode::Rgb), to == img::ColorMode::Rgb);
+        s->undo();
+        QVERIFY(!s->doc().activeLayer()->advanced.curves);
+    }
+
     void patternOverlayLinkKeepsPlace()
     {
         // PhotoCraft (#14963) : décocher puis recocher « Lier au calque » ne déplace pas le motif
@@ -52882,9 +53001,15 @@ private slots:
                 dlg->findChild<QCheckBox*>(QStringLiteral("styleChannel1"))->setChecked(false);
                 dlg->findChild<QCheckBox*>(QStringLiteral("styleAdvanced1"))->setChecked(false);
                 dlg->findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfUnder"))->dragHalf(1, 200, true);
+                auto* curve = static_cast<CurveEditor*>(dlg->findChild<QWidget*>(QStringLiteral("styleCurveEditor")));
+                dlg->findChild<QComboBox*>(QStringLiteral("styleCurveChannel"))->setCurrentIndex(3);
+                curve->setFocus();
+                QTest::mouseClick(curve, Qt::LeftButton, {}, {100, 60});
+                curve->setSelectedValue(.4f, .3f);
             });
             run("layer.layerStyle.blendingOptions");
             QCOMPARE(int(d.activeLayer()->advanced.excluded), 2);
+            QCOMPARE(d.activeLayer()->advanced.curves.set().curves[3][0].points.size(), size_t(3));
             QCOMPARE(ops().size(), size_t(1));
             QVERIFY(ops()[0].kind == Kind::BlendOptions && !steps[0].hasDialog);
         } else if (part == QLatin1String("airbrush")) {

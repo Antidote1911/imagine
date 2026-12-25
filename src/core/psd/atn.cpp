@@ -3414,6 +3414,8 @@ Op blendOptionsOp(const AdvancedBlending& a)
     std::vector<double> n;
     for (const auto& source : a.blendIf)
         for (const BlendRange& r : source) n.insert(n.end(), {double(r.black[0]), double(r.black[1]), double(r.white[0]), double(r.white[1])});
+    const std::vector<double> curves = blendCurveNumbers(a.curves);
+    n.insert(n.end(), curves.begin(), curves.end());
     const int flags = (a.blendInterior ? Op::Interior : 0) + (a.blendClipped ? Op::Clipped : 0) + (a.transparencyShapes ? Op::Shapes : 0) + (a.maskHidesEffects ? Op::MaskHides : 0) + (a.vmaskHidesEffects ? Op::VectorMaskHides : 0);
     return {.kind = Op::Kind::BlendOptions, .v = {double(a.excluded), double(a.knockout), double(flags)}, .text = numbersText(n)};
 }
@@ -3422,8 +3424,12 @@ std::optional<AdvancedBlending> blendOptions(const Op& o)
 {
     const auto n = numbersOf(o.text);
     AdvancedBlending a;
-    if (o.kind != Op::Kind::BlendOptions || !n || n->size() != 8 * a.blendIf.size() || !whole(o.v[0], 15) || !whole(o.v[1], 2) || !whole(o.v[2], 31)) return std::nullopt;
-    if (!std::ranges::all_of(*n, [](double v) { return v >= 0 && v <= 255; })) return std::nullopt;
+    const size_t sliders = 8 * a.blendIf.size(); // une action plus ancienne s'arrête là
+    if (o.kind != Op::Kind::BlendOptions || !n || n->size() < sliders || !whole(o.v[0], 15) || !whole(o.v[1], 2) || !whole(o.v[2], 31)) return std::nullopt;
+    if (!std::all_of(n->begin(), n->begin() + static_cast<std::ptrdiff_t>(sliders), [](double v) { return v >= 0 && v <= 255; })) return std::nullopt;
+    const std::optional<BlendCurves> curves = blendCurvesFrom(n->data() + sliders, n->size() - sliders);
+    if (!curves) return std::nullopt;
+    a.curves = *curves;
     a.excluded = static_cast<uint8_t>(o.v[0]);
     a.knockout = static_cast<uint8_t>(o.v[1]);
     const int flags = static_cast<int>(o.v[2]);

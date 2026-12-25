@@ -144,6 +144,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   selects the History Brush source. Click the thumbnail or name to restore the snapshot.
 - After **Clear History** in the History panel, **Undo** restores the list of states and the History
   Brush source without changing the image. A new history step or a purge permanently discards those states.
+- History saved with the document (`.imagine`), optional, from the History panel menu: states, snapshots and the source come back when
+  you reopen it. What you deleted (layers, cropped areas, old text) then stays in the file: purge the history from the file before
+  giving it away. Other formats never contain it.
+- Branches: with this option, editing after going back keeps the earlier continuation, listed under the states in the panel.
 - In the History panel, New Document opens an independent copy at the state you choose. You can also
   right-click a snapshot to copy it. The original document keeps its full history.
 - Edit › Purge (Undo, Clipboard, Histories, All)
@@ -440,6 +444,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In 16-bit and 32-bit documents, masks retain intermediate shades.
 - Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
 - Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
+- Blend curves: Layer Style › Blending Options sets how much of a layer shows according to its own image values, or to what lies below,
+  with one curve for the composite and one per channel. They add to Blend If and also work in CMYK and Lab. PSD has no
+  such curves: Imagine saves them as sliders or as a mask, and warns you.
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag
   without Alt to keep the gap between its halves. This works on every channel for This Layer and
   Underlying Layer. Confirming unchanged settings leaves history intact.

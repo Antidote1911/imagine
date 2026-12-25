@@ -508,6 +508,7 @@ struct Tree {
         img::AdvancedBlending switches = b;
         switches.excluded = 0;
         switches.blendIf = {};
+        switches.curves = {};
         if (!switches.isDefault()) {
             static const char* const knockouts[] = {"none", "shallow", "deep"};
             Value a = Value::object();
@@ -530,6 +531,22 @@ struct Tree {
             ranges.items().push_back(std::move(r));
         }
         if (!ranges.items().empty()) v.set("blendIf", ranges);
+        if (b.curves) {
+            Value curves = Value::array();
+            for (size_t k = 0; k < img::BlendCurveSet::kChannels; ++k)
+                for (size_t side = 0; side < 2; ++side) {
+                    const img::BlendCurve& curve = b.curves.set().curves[k][side];
+                    if (curve.points.empty()) continue;
+                    Value points = Value::array(), one = Value::object();
+                    for (const auto& [in, out] : curve.points) points.items().push_back(Value::array({num(in), num(out)}));
+                    one.set("channel", static_cast<int>(k));
+                    one.set("source", side == img::BlendCurveSet::ThisLayer ? "thisLayer" : "underlying");
+                    one.set("linear", curve.linear);
+                    one.set("points", points);
+                    curves.items().push_back(std::move(one));
+                }
+            v.set("blendCurves", curves);
+        }
         if (l.style && !l.style->items.empty()) {
             Value fx = Value::object(), items = Value::array(), data = Value::array();
             for (const img::Effect& e : l.style->items) {

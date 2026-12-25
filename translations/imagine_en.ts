@@ -9846,6 +9846,54 @@ or drop a file in the window.</translation>
         <source>Classique</source>
         <translation>Classic</translation>
     </message>
+    <message>
+        <source>Courbes de fusion</source>
+        <translation>Blend Curves</translation>
+    </message>
+    <message>
+        <source>Ensemble</source>
+        <translation>Composite</translation>
+    </message>
+    <message>
+        <source>Ce calque</source>
+        <translation>This Layer</translation>
+    </message>
+    <message>
+        <source>Calque sous-jacent</source>
+        <translation>Underlying Layer</translation>
+    </message>
+    <message>
+        <source>Lignes droites</source>
+        <translation>Straight Lines</translation>
+    </message>
+    <message>
+        <source>Relie les points par des lignes droites plutôt que par une courbe lisse</source>
+        <translation>Join the points with straight lines rather than a smooth curve</translation>
+    </message>
+    <message>
+        <source>Réinitialiser la courbe</source>
+        <translation>Reset Curve</translation>
+    </message>
+    <message>
+        <source>Tout réinitialiser</source>
+        <translation>Reset All</translation>
+    </message>
+    <message>
+        <source>Courbe de fusion</source>
+        <translation>Blend Curve</translation>
+    </message>
+    <message>
+        <source>De gauche à droite : la valeur de l&apos;image, du noir au blanc ou de l&apos;absence d&apos;encre à l&apos;encre pleine. De bas en haut : la part gardée de l&apos;opacité du calque. Un clic ajoute un point ; tiré hors du cadre, il disparaît</source>
+        <translation>Left to right: the image value, from black to white or from no ink to full ink. Bottom to top: how much of the layer opacity is kept. Click to add a point; drag it out of the frame to remove it</translation>
+    </message>
+    <message>
+        <source>Couche :</source>
+        <translation>Channel:</translation>
+    </message>
+    <message>
+        <source>Selon :</source>
+        <translation>Based On:</translation>
+    </message>
 </context>
 <context>
     <name>LayersPanel</name>
@@ -35145,6 +35193,46 @@ Data points must be set before measurements can be recorded.</translation>
         <source>L&apos;historique de ce fichier demande plus de mémoire que cet ordinateur ne peut lui en donner.</source>
         <translation>The history in this file needs more memory than this computer can give it.</translation>
     </message>
+    <message>
+        <source>Courbes de fusion</source>
+        <translation>Blend Curves</translation>
+    </message>
+    <message>
+        <source>ses courbes de fusion viennent d&apos;un autre mode de couleur et n&apos;agissent pas ici : elles ne sont pas enregistrées</source>
+        <translation>its blend curves come from another color mode and have no effect here: they are not saved</translation>
+    </message>
+    <message>
+        <source>un PSD ne connaît pas les courbes de fusion : leur effet d&apos;aujourd&apos;hui est fondu dans le masque d&apos;un groupe ajouté autour de ce calque</source>
+        <translation>a PSD has no blend curves: their current effect is baked into the mask of a group added around this layer</translation>
+    </message>
+    <message>
+        <source>un PSD ne connaît pas les courbes de fusion : leur effet d&apos;aujourd&apos;hui est fondu dans le masque de fusion de ce calque</source>
+        <translation>a PSD has no blend curves: their current effect is baked into this layer&apos;s mask</translation>
+    </message>
+    <message>
+        <source>, qui ne suivra plus ce qui se trouve dessous</source>
+        <translation>, which will no longer follow what lies below</translation>
+    </message>
+    <message>
+        <source>. Conservez un fichier Imagine pour les garder modifiables</source>
+        <translation>. Keep an Imagine file to keep them editable</translation>
+    </message>
+    <message>
+        <source>ce masque n&apos;agit pas sur son style, son masquage ou son mode de fusion exactement comme ses courbes : l&apos;image peut changer un peu à la réouverture</source>
+        <translation>this mask does not act on its style, knockout or blending mode exactly as its curves do: the image may change slightly when reopened</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (courbes de fusion sans calque).</source>
+        <translation>The file is damaged (blend curves without a layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (courbes de fusion illisibles).</source>
+        <translation>The file is damaged (unreadable blend curves).</translation>
+    </message>
+    <message>
+        <source>son masque désactivé n&apos;est pas enregistré</source>
+        <translation>its disabled mask is not saved</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -36362,6 +36450,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>un calque de %1 × %2 est trop grand pour OpenRaster</source>
         <translation>a %1 × %2 layer is too large for OpenRaster</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne garde pas les courbes de fusion</source>
+        <translation>OpenRaster does not keep blend curves</translation>
     </message>
 </context>
 <context>

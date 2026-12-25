@@ -513,6 +513,7 @@ Command	Command
 Comment:	Комментарий:
 Commit Transform	Применить трансформирование
 Compatibility:	Совместимость:
+Composite	Составной
 Concise	Кратко
 Conditional Mode Change	Условная смена режима
 Conditional Mode Change…	Условная смена режима…

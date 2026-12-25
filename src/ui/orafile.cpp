@@ -365,6 +365,7 @@ struct Writer {
         if (l.clipped) warnings.layer(name, tr("OpenRaster n'a pas de masque d'écrêtage ; ces calques sont enregistrés sans"));
         if (l.advanced.excluded) warnings.layer(name, tr("OpenRaster ne garde pas les couches exclues de la fusion"));
         if (l.advanced.blendIfActive()) warnings.layer(name, tr("OpenRaster ne garde pas la fusion conditionnelle"));
+        if (l.advanced.curves) warnings.layer(name, tr("OpenRaster ne garde pas les courbes de fusion"));
         if (img::isVideo(l)) warnings.layer(name, tr("les calques vidéo sont enregistrés en OpenRaster avec leur image actuelle"));
         if (l.style) warnings.layer(name, tr("les styles de calque ne sont pas enregistrés en OpenRaster"));
         if (l.color) warnings.layer(name, tr("les couleurs des calques ne sont pas enregistrées en OpenRaster"));

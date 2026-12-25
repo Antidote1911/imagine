@@ -513,6 +513,7 @@ Command	コマンド
 Comment:	コメント:
 Commit Transform	変形を確定
 Compatibility:	互換性:
+Composite	コンポジット
 Concise	簡潔
 Conditional Mode Change	条件付きカラーモード変更
 Conditional Mode Change…	条件付きカラーモード変更…

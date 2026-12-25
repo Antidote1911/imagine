@@ -163,6 +163,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   purge supprime définitivement les états effacés.
 - Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic
   droit permet aussi de copier un instantané. Le document d'origine garde toutes ses étapes d'historique.
+- Historique enregistré avec le document (`.imagine`), au choix dans le menu du panneau Historique : états, instantanés et source
+  reviennent à la réouverture. Ce que vous avez supprimé (calques, zones recadrées, anciens textes) reste alors dans le fichier :
+  choisissez **Purger l'historique du fichier…** avant de le donner. Les autres formats n'en contiennent jamais.
+- Branches : avec cette option, retoucher après un retour en arrière garde l'ancienne suite, à retrouver sous les états du panneau.
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
@@ -490,6 +494,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   32 bits conservent les nuances intermédiaires du masque.
 - Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
 - Fusion avancée : couches, masquage (aucun, faible, fort), fusion conditionnelle avec curseurs scindés, et les cinq options de groupe (effets intérieurs, calques écrêtés, forme définie par la transparence, masques qui masquent les effets)
+- Courbes de fusion : Style de calque › Options de fusion dose l'opacité d'un calque selon la valeur de son image, ou de ce qui se trouve
+  dessous, avec une courbe pour l'ensemble et une pour chaque couche. Elles s'ajoutent à Fusionner si et agissent aussi en
+  CMJN et en Lab. Un PSD ne les connaît pas : Imagine les y enregistre en curseurs ou en masque et vous prévient.
 - Dans Fusion si, le curseur noir peut passer à droite du blanc. Alt sépare les moitiés d’un curseur.
   Glisser sans Alt conserve leur écart. Cela fonctionne pour Ce calque et Calque sous-jacent, sur chaque
   couche. Valider sans changement laisse l’historique intact.

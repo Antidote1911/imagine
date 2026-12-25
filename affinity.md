@@ -67,9 +67,11 @@ Des masques recalculés quand l'image change, à combiner avec les précédents.
 
 « Fusionner si » n'a que des curseurs, sans effet en CMJN et en Lab.
 
-- [ ] Une courbe pour ce calque et une pour le dessous, par couche et pour l'ensemble.
-- [ ] Effet réel en CMJN et en Lab pour ces courbes ; les curseurs gardent les règles de Photoshop.
-- [ ] PSD : curseurs les plus proches quand la courbe s'y ramène, sinon résultat fusionné.
+- [x] Une courbe pour ce calque et une pour le dessous, par couche et pour l'ensemble.
+- [x] Effet réel en CMJN et en Lab pour ces courbes ; les curseurs gardent les règles de Photoshop.
+- [x] PSD : curseurs les plus proches quand la courbe s'y ramène, sinon un masque, avec un avertissement.
+
+Fait, série 268 (`src/core/blendcurves.h` pour les règles, fichier `.imagine` version 6). Reste : comparer avec Affinity et ouvrir les PSD dans Photoshop.
 
 ## 6. Calques liés par propriété
 
@@ -94,6 +96,10 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 
 En dernier : il peut beaucoup alourdir les documents.
 
-- [ ] Enregistrer l'historique avec le document, au choix et désactivé au départ, avec une limite de taille.
-- [ ] Reprendre Annuler après réouverture ; avertir que d'anciens contenus restent dans le fichier, et pouvoir les purger.
-- [ ] Branches : revenir en arrière puis modifier sans perdre la suite, et passer d'une branche à l'autre.
+- [x] Enregistrer l'historique avec le document, au choix et désactivé au départ, avec une limite de taille (500 Mo) ; tuiles
+      partagées écrites une fois (série 271).
+- [x] Reprendre Annuler, les instantanés et la source après réouverture ; un historique abîmé ou trop grand n'empêche jamais
+      d'ouvrir le document. Avertissement à l'activation, purge du fichier, rien dans les autres formats (série 271).
+- [x] Branches : garder la suite, passer de l'une à l'autre, renommer, supprimer (série 271).
+- [ ] Relire un très gros historique vers le disque de travail quand la mémoire ne suffit pas (aujourd'hui : laissé de côté, avec
+      un message).
