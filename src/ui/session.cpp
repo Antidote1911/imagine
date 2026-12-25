@@ -3833,6 +3833,34 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
 
 // ---------------------------------------------------------------- remplissages
 
+// En Bitmap, tout est noir ou blanc : l'opacité est un seuil à 50 %, sauf en Fondu où elle compte par pixel, et les
+// pixels remplis en partie passent au plus proche (PhotoCraft #17475, #29262)
+static void bitmapOpacity(img::FillOptions& o)
+{
+    if (o.mode != img::BlendMode::Dissolve) o.opacity = o.opacity >= 0.5f ? 1.f : 0.f;
+}
+
+static img::Rect snappedToBitmap(img::Plane& p, img::Rect changed)
+{
+    if (changed.empty()) return changed;
+    const img::Rect r = changed.translated(-p.x, -p.y);
+    const auto count = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+    if (const auto c = p.pixels.color()) {
+        const auto channels = static_cast<size_t>(c->format.channels()), colors = static_cast<size_t>(c->format.colors());
+        std::vector<float> px(count * channels);
+        img::readNative(p.pixels, *c, r, px.data());
+        for (size_t i = 0; i < px.size(); ++i)
+            if (i % channels < colors) px[i] = px[i] >= 0.5f ? 1.f : 0.f;
+        img::writeNative(p.pixels, *c, r, px.data());
+    } else {
+        std::vector<uint8_t> px(count * 4);
+        p.pixels.readRect(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        for (size_t i = 0; i < count; ++i) std::fill_n(px.begin() + static_cast<std::ptrdiff_t>(i * 4), 3, static_cast<uint8_t>(px[i * 4] * 2 >= px[i * 4 + 3] ? px[i * 4 + 3] : 0));
+        p.pixels.writeRect(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+    }
+    return changed;
+}
+
 bool Session::fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
     img::Plane* target = paintTarget();
@@ -3842,8 +3870,11 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     o.lab8 = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
-    if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget()), label);
-    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o), label);
+    const bool bitmap = !grayTarget() && doc_.color.format.mode == img::ColorMode::Bitmap;
+    if (bitmap) bitmapOpacity(o);
+    const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget())
+                                      : img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o);
+    return painted(bitmap ? snappedToBitmap(*target, changed) : changed, label);
 }
 
 bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why)
@@ -4341,10 +4372,11 @@ bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOp
     img::FillOptions o = options;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
-    // En Bitmap, tout est noir ou blanc : l'opacité est un seuil à 50 %, sauf en Fondu où elle compte par pixel (PhotoCraft #29262)
-    if (!grayTarget() && doc_.color.format.mode == img::ColorMode::Bitmap && o.mode != img::BlendMode::Dissolve) o.opacity = o.opacity >= 0.5f ? 1.f : 0.f;
-    if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget()), tr("Remplir le tracé"));
-    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), tr("Remplir le tracé"));
+    const bool bitmap = !grayTarget() && doc_.color.format.mode == img::ColorMode::Bitmap;
+    if (bitmap) bitmapOpacity(o);
+    const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget())
+                                      : img::fillColor(*target, doc_.bounds(), targetColor(color), area, o);
+    return painted(bitmap ? snappedToBitmap(*target, changed) : changed, tr("Remplir le tracé"));
 }
 
 img::Path Session::pathForPainting(int index, const std::vector<int>& subs)

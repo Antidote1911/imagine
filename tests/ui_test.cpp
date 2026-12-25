@@ -70036,6 +70036,14 @@ private slots:
         o.opacity = 0.6f;
         QVERIFY(s.fillPath(0, img::Rgba8{0, 0, 0, 255}, o, 0, true));
         QVERIFY(gray(9) == 255 && gray(10) == 0 && gray(19) == 0 && gray(20) == 255);
+        // Edition › Remplir suit la même règle, sélection adoucie comprise
+        img::Mask soft = img::Mask::rect(32, 8, {24, 0, 4, 8});
+        soft = img::featherSelection(soft, 1, false);
+        s.selectMask(soft, QStringLiteral("Sélection"));
+        QVERIFY(s.fill(img::Rgba8{0, 0, 0, 255}, o, QStringLiteral("Remplir")));
+        for (int x = 0; x < 32; ++x) QVERIFY(gray(x) == 0 || gray(x) == 255);
+        QCOMPARE(gray(25), 0);
+        QCOMPARE(gray(31), 255);
     }
 
     // Options de fusion d'un filtre dynamique : les modes grisés suivent le document (PhotoCraft #26619)
