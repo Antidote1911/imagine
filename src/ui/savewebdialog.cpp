@@ -280,6 +280,7 @@ SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(
         settings_.matte = img::Rgb8{static_cast<uint8_t>(m.red()), static_cast<uint8_t>(m.green()), static_cast<uint8_t>(m.blue())};
     settings_.interlaced = st.value(QStringLiteral("interlaced"), false).toBool();
     settings_.webSnap = std::clamp(st.value(QStringLiteral("webSnap"), 0).toInt(), 0, 100);
+    settings_.lossy = std::clamp(st.value(QStringLiteral("lossy"), 0).toInt(), 0, 100);
     settings_.quality = std::clamp(st.value(QStringLiteral("quality"), settings_.quality).toInt(), 0, 100);
     settings_.lossless = st.value(QStringLiteral("lossless"), false).toBool();
     settings_.progressive = st.value(QStringLiteral("progressive"), false).toBool();
@@ -519,7 +520,7 @@ void SaveForWebDialog::buildSettings(QWidget* column)
         f->addRow(tr("Accrochage Web :"), webSnap_);
         lossy_ = new QSpinBox;
         lossy_->setRange(0, 100);
-        lossy_->setEnabled(false); // GIF avec perte : pas fait (PhotoCraft le montre sans l'appliquer)
+        lossy_->setObjectName(QStringLiteral("webLossy"));
         f->addRow(tr("Perte :"), lossy_);
         formatPages_->addWidget(page);
     }
@@ -703,7 +704,7 @@ void SaveForWebDialog::buildSettings(QWidget* column)
     // Toute commande de réglage relit les réglages
     for (QComboBox* c : {format_, table_, dither_, trDither_, metadata_, wbmpDither_})
         connect(c, &QComboBox::currentIndexChanged, this, [this] { readControls(); });
-    for (QSpinBox* s : {colors_, amount_, trAmount_, webSnap_, quality_, webpQuality_}) connect(s, &QSpinBox::valueChanged, this, [this] { readControls(); });
+    for (QSpinBox* s : {colors_, amount_, trAmount_, webSnap_, lossy_, quality_, webpQuality_}) connect(s, &QSpinBox::valueChanged, this, [this] { readControls(); });
     for (QCheckBox* c : {transparency_, interlaced_, progressive_, optimizedBox_, embedJpeg_, lossless_, webpTransparency_, embedWebp_, pngTransparency_,
                          pngInterlaced_, srgb_})
         connect(c, &QCheckBox::toggled, this, [this] { readControls(); });
@@ -732,6 +733,7 @@ void SaveForWebDialog::syncControls()
     pngTransparency_->setChecked(s.transparency);
     webpTransparency_->setChecked(s.transparency);
     webSnap_->setValue(s.webSnap);
+    lossy_->setValue(s.lossy);
     lossy_->setVisible(s.format == Format::Gif);
     if (QWidget* label = static_cast<QFormLayout*>(lossy_->parentWidget()->layout())->labelForField(lossy_)) label->setVisible(s.format == Format::Gif);
     quality_->setValue(s.quality);
@@ -793,6 +795,7 @@ void SaveForWebDialog::readControls()
     if (from == interlaced_) s.interlaced = interlaced_->isChecked();
     if (from == pngInterlaced_) s.interlaced = pngInterlaced_->isChecked();
     s.webSnap = webSnap_->value();
+    s.lossy = lossy_->value();
     if (from == quality_) s.quality = quality_->value();
     if (from == webpQuality_) s.quality = webpQuality_->value();
     s.progressive = progressive_->isChecked();
@@ -1178,6 +1181,7 @@ void SaveForWebDialog::remember() const
     st.setValue(QStringLiteral("matte"), QColor(m[0], m[1], m[2]).name());
     st.setValue(QStringLiteral("interlaced"), s.interlaced);
     st.setValue(QStringLiteral("webSnap"), s.webSnap);
+    st.setValue(QStringLiteral("lossy"), s.lossy);
     st.setValue(QStringLiteral("quality"), s.quality);
     st.setValue(QStringLiteral("lossless"), s.lossless);
     st.setValue(QStringLiteral("progressive"), s.progressive);

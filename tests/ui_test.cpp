@@ -64273,6 +64273,57 @@ private slots:
         checkShift(-2);
     }
 
+    // Une carte CMJN ou Lab décale par ses propres couches (PhotoCraft #29500), et une zone vide compte pour du blanc
+    void displaceInkMaps()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* map = w.newDocument(8, 8, false)->session();
+        auto* s = w.newDocument(40, 30, false)->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 20, 30}, {0, 0, 0, 255});
+        d.layer(0).pixels.fillRect({20, 0, 20, 30}, {255, 255, 255, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Deux moitiés"));
+        QSettings().setValue(QStringLiteral("filter/displaceX"), 10);
+        QSettings().setValue(QStringLiteral("filter/displaceY"), 0);
+        const auto displaced = [&] {
+            QTimer::singleShot(30, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* source = dlg->findChild<QComboBox*>("displaceSource");
+                QVERIFY(source);
+                source->setCurrentIndex(source->findText(map->title()));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("filter.distort.displace"))->trigger();
+            const int v = d.layer(0).pixels.pixel(19, 15).r;
+            s->undo();
+            return v;
+        };
+        const auto fill = [&](img::ColorMode mode, const std::vector<float>& ink) {
+            QVERIFY(map->doc().color.format.mode == mode || img::convertMode(map->doc(), mode, true, "Fond"));
+            std::vector<float> px;
+            for (int i = 0; i < 64; ++i) px.insert(px.end(), ink.begin(), ink.end());
+            img::writeNative(map->doc().layer(0).pixels, map->doc().color, {0, 0, 8, 8}, px.data());
+        };
+        fill(img::ColorMode::Cmyk, {0, 0, 0, 1, 1}); // du noir sans cyan ni magenta : le bout positif, là où son rouge est nul
+        QCOMPARE(displaced(), 255);
+        fill(img::ColorMode::Cmyk, {1, 0, 0, 0, 1});
+        QCOMPARE(displaced(), 0);
+        QVERIFY(img::convertMode(map->doc(), img::ColorMode::Rgb, true, "Fond"));
+        fill(img::ColorMode::Lab, {128 / 255.f, 1, 128 / 255.f, 1}); // L moyen : aucun décalage, malgré son rouge vif
+        QCOMPARE(displaced(), 0);
+        fill(img::ColorMode::Lab, {1, 128 / 255.f, 128 / 255.f, 1});
+        QCOMPARE(displaced(), 255);
+        QVERIFY(img::convertMode(map->doc(), img::ColorMode::Rgb, true, "Fond"));
+        map->doc().layer(0).pixels.clear();
+        QCOMPARE(displaced(), 255);
+    }
+
     void displaceSource()
     {
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);

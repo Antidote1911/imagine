@@ -2034,8 +2034,8 @@ Mapped map(const Item& it)
         const auto v = d.number(m.key);
         if (!v || !std::isfinite(*v) || !only(d, {m.key, "selectionModifyEffectAtCanvasBounds"})) return {};
         std::vector<std::string> values{"s:" + numberText(*v)};
-        // Contracter : le choix des limites de la zone de travail, quand le fichier le dit (PhotoCraft #26973)
-        if (code == "Cntc" && d.get("selectionModifyEffectAtCanvasBounds")) values.push_back(d.flag("selectionModifyEffectAtCanvasBounds", false) ? "b:1" : "b:0");
+        // Contracter et Étendre : le choix des limites de la zone de travail, quand le fichier le dit (PhotoCraft #26973, #26985)
+        if ((code == "Cntc" || code == "Expn") && d.get("selectionModifyEffectAtCanvasBounds")) values.push_back(d.flag("selectionModifyEffectAtCanvasBounds", false) ? "b:1" : "b:0");
         return {stepOf(m.command, std::move(values), true)};
     }
     if (code == "past") {
@@ -2851,8 +2851,8 @@ std::optional<Event> eventOf(const ActionStep& s)
     }
     for (const Modify& m : kModify) {
         if (s.command != m.command || s.values.empty() || !s.values[0].starts_with("s:")) continue;
-        const bool contract = m.code == std::string_view("Cntc"), atBounds = std::ranges::find(s.values, "b:1") != s.values.end();
-        if (atBounds && !contract) return std::nullopt; // « aux limites de la zone de travail » : clé connue de Contracter seul (PhotoCraft)
+        const bool contract = m.code == std::string_view("Cntc") || m.code == std::string_view("Expn"), atBounds = std::ranges::find(s.values, "b:1") != s.values.end();
+        if (atBounds && !contract) return std::nullopt; // « aux limites de la zone de travail » : clé connue de Contracter et d'Étendre seuls (PhotoCraft)
         double v = 0;
         if (std::from_chars(s.values[0].data() + 2, s.values[0].data() + s.values[0].size(), v).ec != std::errc()) return std::nullopt;
         std::string name;

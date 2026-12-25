@@ -19542,6 +19542,21 @@ static void testSaveForWeb()
     CHECK(r.transparent == static_cast<int>(r.palette.size()) - 1 && r.indices[2] == r.transparent);
     CHECK(r.palette[r.indices[0]] == (Rgb8{255, 0, 0}) && r.palette[r.indices[1]] == (Rgb8{0, 255, 0}));
     CHECK(r.palette[r.indices[3]] == (Rgb8{102, 102, 102})); // 60 % de noir sur le blanc
+    // GIF avec perte : une suite prend les couleurs proches de la sienne, ligne par ligne, jamais à travers le transparent
+    {
+        const auto gray = [](int v, float a = 1) { return RgbaF{v / 255.f, v / 255.f, v / 255.f, a}; };
+        const std::vector<RgbaF> steps{gray(100), gray(104), gray(108), gray(100, 0), gray(104), gray(108), gray(108), gray(108)};
+        Settings l = s;
+        const Indexed exact = reduce(steps, 4, l);
+        l.lossy = 7; // 4 niveaux d'écart font une distance de 6,9
+        const Indexed joined = reduce(steps, 4, l);
+        const auto shown = [](const Indexed& x, size_t i) { return x.palette[x.indices[i]][0]; };
+        CHECK(shown(exact, 1) == 104 && shown(exact, 5) == 108);
+        CHECK(shown(joined, 0) == 100 && shown(joined, 1) == 100 && shown(joined, 2) == 108); // comparé à la couleur de la suite
+        CHECK(joined.indices[3] == joined.transparent && shown(joined, 4) == 104 && shown(joined, 7) == 104);
+        l.format = Format::Png8;
+        CHECK(reduce(steps, 4, l).indices == exact.indices);
+    }
     // Sans transparence : tout sur le cache, pas d'entrée transparente
     s.transparency = false;
     r = reduce(px, 2, s);
@@ -23421,10 +23436,11 @@ static void testActionsAtn()
         }
     }
 
-    // Contracter garde le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973)
+    // Contracter et Étendre gardent le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973, #26985)
+    for (const char* command : {"select.modify.contract", "select.modify.expand"})
     for (const auto& values : {std::vector<std::string>{"s:7", "b:1"}, {"s:7", "b:0"}, {"s:7"}}) {
         ActionStep s;
-        s.command = "select.modify.contract";
+        s.command = command;
         s.values = values;
         atn::Report written;
         const auto bytes = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written);

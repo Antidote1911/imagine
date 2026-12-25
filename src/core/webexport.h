@@ -32,6 +32,7 @@ struct Settings {
     std::optional<Rgb8> matte = Rgb8{255, 255, 255};  // cache ; vide : aucun
     bool interlaced = false;
     int webSnap = 0;  // %
+    int lossy = 0;    // GIF, de 0 à 100 : écart de couleur accepté pour prolonger une suite de pixels (PhotoCraft #26483)
     int quality = 60; // JPEG, WebP avec perte
     bool lossless = false, progressive = false, optimized = true, embedIcc = false;
     Metadata metadata = Metadata::Copyright;

@@ -1910,7 +1910,8 @@ struct LastDisplacement {
         {
             if (!smart) {
                 pixels.resize(size_t(w) * h * 4);
-                doc.compositeNative(doc.bounds(), pixels.data());
+                const int rows = std::max(1, (1 << 22) / w);
+                for (int y = 0; y < h; y += rows) read(doc, {0, y, w, std::min(h - y, rows)}, pixels.data() + size_t(y) * w * 4);
             }
             if (!img::DisplaceMap::fits(w, h)) return;
             auto data = std::make_shared<img::DisplaceMap>();
@@ -1923,7 +1924,7 @@ struct LastDisplacement {
             for (int y = 0; y < h; y += rows) {
                 const int n = std::min(h - y, rows);
                 const size_t start = size_t(y) * w;
-                if (smart) doc.compositeNative({0, y, w, n}, strip.data());
+                if (smart) read(doc, {0, y, w, n}, strip.data());
                 const float* src = smart ? strip.data() : pixels.data() + start * 4;
                 for (size_t i = 0; i < size_t(n) * w; ++i)
                     for (size_t c = 0; c < 2; ++c) {
@@ -1932,6 +1933,36 @@ struct LastDisplacement {
                     }
             }
             embedded = std::move(data);
+        }
+        // Les deux couches qui décalent, comme PhotoCraft (map_from_document) : rouge et vert ; en CMJN, cyan et magenta inversés ;
+        // en Lab, L et a. Les zones vides comptent pour du blanc ; en 8 bits, un mélange s'arrondit au niveau, comme une carte
+        // incorporée
+        static void read(const img::Document& doc, img::Rect r, float* out)
+        {
+            const img::PixelFormat f = doc.color.format;
+            const bool cmyk = f.mode == img::ColorMode::Cmyk, lab = f.mode == img::ColorMode::Lab, levels = f.sample == img::SampleType::U8;
+            const size_t count = size_t(r.w) * r.h, n = cmyk || lab ? size_t(f.channels()) : 4;
+            img::FloatImage own(cmyk || lab ? count * n : 0);
+            float* px = own.empty() ? out : own.data();
+            if (own.empty()) doc.compositeNative(r, px);
+            else doc.compositeChannels(r, px, false);
+            const float neutral = levels ? 128 / 255.f : .5f; // a sans couleur : le zéro de la carte, à sa profondeur
+            for (size_t i = 0; i < count; ++i) {
+                const float* p = px + i * n;
+                const float a = p[n - 1];
+                const auto over = [&](float v, float white) {
+                    if (a >= 1) return v;
+                    const float mixed = v * a + white * (1 - a);
+                    return levels ? std::round(mixed * 255) / 255 : mixed;
+                };
+                const float across = over(cmyk ? 1 - p[0] : p[0], 1);
+                const float down = cmyk ? over(1 - p[1], 1) : lab ? over(p[1] + neutral - 128 / 255.f, neutral) : over(p[1], 1);
+                float* o = out + i * 4;
+                o[0] = across;
+                o[1] = down;
+                o[2] = 0;
+                o[3] = 1;
+            }
         }
         // Le réglage du filtre, avec cette carte
         img::Displacement with(int horizontal, int vertical, bool stretch, bool wrap) const
