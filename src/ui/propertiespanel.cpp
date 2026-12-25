@@ -2265,7 +2265,7 @@ bool PropertiesPanel::eventFilter(QObject* watched, QEvent* event)
 {
     if ((event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::KeyRelease) && watched->objectName() == QLatin1String("dynamicMaskCurve"))
         QTimer::singleShot(0, this, [this] {
-            if (session_) session_->commitMaskEdit();
+            if (session_ && session_->commitMaskEdit()) recorder::dynamicMask(*session_);
         });
     return QWidget::eventFilter(watched, event);
 }
@@ -2281,10 +2281,11 @@ void PropertiesPanel::dynamicMaskFields(QVBoxLayout* sec)
         if (!session_ || !session_->hasMask() || !session_->chosenMask()->dynamic) return;
         img::DynamicMask d = *session_->chosenMask()->dynamic;
         change(d);
-        session_->setDynamicMask(d, validate);
+        session_->setDynamicMask(d, false);
+        if (validate && session_->commitMaskEdit()) recorder::dynamicMask(*session_);
     };
     const auto commit = [this] {
-        if (session_) session_->commitMaskEdit();
+        if (session_ && session_->commitMaskEdit()) recorder::dynamicMask(*session_);
     };
     std::vector<std::function<void(const img::DynamicMask&)>> show; // les champs suivent Annuler et les autres commandes
 

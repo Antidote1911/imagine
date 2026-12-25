@@ -180,7 +180,7 @@ struct Op {
         Last = FillFrame
     };
     static constexpr double kKept = 5e8;
-    enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked }; // MaskMoved : le décalage
+    enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };

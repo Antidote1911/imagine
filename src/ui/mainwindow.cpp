@@ -13012,6 +13012,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         case Edit::MaskInverted: return mask.inverted == on || s->setMaskInverted(on);
         case Edit::MaskMoved: return s->moveMask(static_cast<int>(op.v[1]));
         case Edit::MaskNamed: return mask.name == op.text || s->renameMask(QString::fromStdString(op.text));
+        case Edit::MaskDynamic: {
+            const auto dynamic = img::readDynamicSettings(op.text);
+            return dynamic && mask.dynamic && s->setDynamicMask(*dynamic, true).isEmpty();
+        }
         case Edit::MaskEnabled: s->setMaskEnabled(on, active, k); return true;
         case Edit::MaskLinked: s->setMaskLinked(on, active, k); return true;
         default: return false;

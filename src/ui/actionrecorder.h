@@ -70,6 +70,7 @@ struct Picked {
 Picked picked(const img::Document& doc);
 void selection(const img::Document& doc, const Picked& before);
 
+void dynamicMask(const Session& s); // les réglages du masque dynamique choisi viennent de changer
 // Un masque composé du calque actif a changé (Op::MaskEdit) ; mask : son rang, −1 : le masque choisi
 void maskEdit(Op::MaskPart part, double value, int mask = -1, const std::string& name = {});
 

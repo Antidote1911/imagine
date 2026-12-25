@@ -8009,13 +8009,14 @@ bool Session::setVectorMaskProperties(float density, float feather, bool validat
     return changed;
 }
 
-void Session::commitMaskEdit()
+bool Session::commitMaskEdit()
 {
-    if (!maskEditPending_) return;
+    if (!maskEditPending_) return false;
     maskEditPending_ = false;
     emit layersChanged();
     // Libellés de PhotoCraft (« Edit Layer Mask », « Edit Vector Mask »)
     commit(vectorMaskEdit_ ? tr("Modifier le masque vectoriel") : tr("Modifier le masque de fusion"));
+    return true;
 }
 
 void Session::setMaskLinked(bool on, int at, int k)

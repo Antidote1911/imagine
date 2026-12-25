@@ -780,7 +780,10 @@ static bool mergeStep(img::ActionStep& last, const img::ActionStep& step, record
     // Le même calque de réglage : la valeur est dans le texte
     const auto adjustment = [](const img::atn::Op& o) { return o.kind == recorder::Kind::SetAdjustment ? img::storedSmartAdjustment({o.text}) : std::nullopt; };
     const auto was = adjustment(a[0]), now = adjustment(b[0]);
-    if (was && now ? was->kind != now->kind : a[0].text != b[0].text) return false;
+    // Les réglages d'un masque dynamique aussi
+    const auto dynamic = [](const img::atn::Op& o) { return o.kind == recorder::Kind::MaskEdit && o.v[0] == recorder::Op::MaskDynamic; };
+    if (dynamic(a[0]) != dynamic(b[0])) return false;
+    if (was && now ? was->kind != now->kind : !dynamic(b[0]) && a[0].text != b[0].text) return false;
     img::atn::Op op = b[0];
     if (merge == recorder::Merge::Replace) {
         if ((a[0].v[0] >= 0) != (op.v[0] >= 0) || (a[0].v[1] >= 0) != (op.v[1] >= 0)) return false;

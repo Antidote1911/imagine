@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cmath>
 #include <tuple>
 #include <utility>
@@ -315,6 +316,42 @@ void setDynamicMask(LayerMask& m, const DynamicMask& d)
     next->seen.reset();
     next->pending = true;
     m.dynamic = std::move(next);
+}
+
+std::string writeDynamicSettings(const DynamicMask& d)
+{
+    std::string out = std::to_string(static_cast<int>(d.kind)) + ' ' + std::to_string(static_cast<int>(d.source));
+    const auto put = [&out](float v) {
+        std::array<char, 32> text;
+        const auto end = std::to_chars(text.data(), text.data() + text.size(), v).ptr;
+        out += ' ';
+        out.append(text.data(), end);
+    };
+    for (const float v : {d.hue, d.width, d.softness, d.saturation, d.fine, d.coarse, d.gain}) put(v);
+    for (const auto& [in, to] : d.curve) put(in), put(to);
+    return out;
+}
+
+std::optional<DynamicMask> readDynamicSettings(std::string_view text)
+{
+    std::vector<float> v;
+    const char *at = text.data(), *end = at + text.size();
+    while (at != end) {
+        float f = 0;
+        const auto [next, error] = std::from_chars(at, end, f);
+        if (error != std::errc() || (next != end && *next != ' ') || v.size() > 9 + 2 * DynamicMask::kMaxPoints) return std::nullopt;
+        v.push_back(f);
+        at = next == end ? end : next + 1;
+    }
+    if (v.size() < 9 || v.size() % 2 == 0 || !(v[0] >= 0 && v[0] <= 2) || !(v[1] >= 0 && v[1] <= 1)) return std::nullopt;
+    DynamicMask d;
+    d.kind = static_cast<Kind>(static_cast<int>(v[0]));
+    d.source = static_cast<Source>(static_cast<int>(v[1]));
+    size_t k = 2;
+    for (float* f : {&d.hue, &d.width, &d.softness, &d.saturation, &d.fine, &d.coarse, &d.gain}) *f = v[k++];
+    for (; k < v.size(); k += 2) d.curve.emplace_back(v[k], v[k + 1]);
+    if (!d.valid()) return std::nullopt;
+    return d;
 }
 
 void paintedMask(LayerMask& m) { m.dynamic.reset(); }

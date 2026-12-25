@@ -52419,7 +52419,7 @@ private slots:
     void ownGestureSteps_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "frame"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "dynamicMask", "frame"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
     void ownGestureSteps()
     {
@@ -52770,6 +52770,22 @@ private slots:
             QVERIFY(all[0].v[2] == 1 && all[4].text == "Bord" && all[5].v[1] == 0 && all[5].v[2] == 1);
             QCOMPARE(QString::fromStdString(steps[1].label), QStringLiteral("Opération du masque de fusion"));
             QCOMPARE(QString::fromStdString(steps[1].details.at(0)), QStringLiteral("Soustraire"));
+        } else if (part == QLatin1String("dynamicMask")) {
+            run("layer.layerMask.dynamicLuminosity");
+            QTRY_VERIFY(w.findChild<QComboBox*>(QStringLiteral("dynamicMaskSource")));
+            auto* source = w.findChild<QComboBox*>(QStringLiteral("dynamicMaskSource"));
+            source->setCurrentIndex(1);
+            emit source->activated(1);
+            QVERIFY(s->chosenMask()->dynamic->source == img::DynamicMask::Source::Below);
+            QCOMPARE(steps.size(), size_t(2));
+            QCOMPARE(ops().size(), size_t(1));
+            QVERIFY(ops()[0].kind == Kind::MaskEdit && ops()[0].v[0] == Op::MaskDynamic);
+            QCOMPARE(QString::fromStdString(steps[1].label), QStringLiteral("Régler le masque dynamique"));
+            source->setCurrentIndex(0); // réglé encore : la même étape
+            emit source->activated(0);
+            QCOMPARE(steps.size(), size_t(2));
+            const auto kept = img::readDynamicSettings(ops()[0].text);
+            QVERIFY(kept && kept->sameSettings(*s->chosenMask()->dynamic) && kept->source == img::DynamicMask::Source::Own);
         } else if (part == QLatin1String("frame")) {
             auto* list = layers->findChild<QListWidget*>();
             QTRY_COMPARE(list->count(), 3);
@@ -52845,6 +52861,7 @@ private slots:
             QCOMPARE(e.chosenMaskIndex(), d.chosenMaskIndex());
             for (int k = 0; k < 3; ++k) QVERIFY(a.at(k).op == b.at(k).op && a.at(k).inverted == b.at(k).inverted && a.at(k).name == b.at(k).name && a.at(k).enabled == b.at(k).enabled && a.at(k).linked == b.at(k).linked);
         }
+        if (part == QLatin1String("dynamicMask")) QVERIFY(e.activeLayer()->mask->dynamic && e.activeLayer()->mask->dynamic->sameSettings(*d.activeLayer()->mask->dynamic));
         if (part == QLatin1String("frame")) QVERIFY(img::frameContent(e, e.active()) >= 0);
         if (part == QLatin1String("airbrush")) QCOMPARE(int(e.layer(1).pixels.pixel(30, 30).a), held);
         if (part == QLatin1String("artHistory")) QVERIFY(held > 0);

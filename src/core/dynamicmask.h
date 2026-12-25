@@ -21,7 +21,9 @@
 #include "document.h"
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -63,6 +65,9 @@ bool showsOwnImage(const Layer& l); // peut être sa propre source
 std::string dynamicMaskRefusal(const Document& doc, int i, const DynamicMask& d);
 // Pose ces réglages ; les pixels suivent au prochain refreshDynamicMasks
 void setDynamicMask(LayerMask& m, const DynamicMask& d);
+// Les réglages en une ligne de nombres, pour une étape d'action ; rien si le texte n'en est pas une
+std::string writeDynamicSettings(const DynamicMask& d);
+std::optional<DynamicMask> readDynamicSettings(std::string_view text);
 void paintedMask(LayerMask& m); // devient un masque peint, avec ses valeurs d'aujourd'hui
 
 bool hasDynamicMask(const Layer& l);

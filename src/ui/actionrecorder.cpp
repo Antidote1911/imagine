@@ -230,6 +230,12 @@ static QString blendModeName(img::BlendMode mode)
     return names.itemText(names.findData(int(mode)));
 }
 
+void dynamicMask(const Session& s)
+{
+    const img::LayerMask* mask = s.chosenMask();
+    if (mask && mask->dynamic) add({.kind = Kind::MaskEdit, .v = {Op::MaskDynamic, 0, -1}, .text = img::writeDynamicSettings(*mask->dynamic)}, Merge::Replace);
+}
+
 void maskEdit(Op::MaskPart part, double value, int mask, const std::string& name)
 {
     add({.kind = Kind::MaskEdit, .v = {double(part), value, double(mask)}, .text = name});
@@ -257,6 +263,7 @@ QString label(const Op& op)
         case Op::MaskInverted: return ActionsPanel::tr("Inverser le masque de fusion");
         case Op::MaskMoved: return ActionsPanel::tr("Ordre des masques de fusion");
         case Op::MaskNamed: return ActionsPanel::tr("Renommer le masque de fusion");
+        case Op::MaskDynamic: return ActionsPanel::tr("Régler le masque dynamique");
         case Op::MaskEnabled: return op.v[1] != 0 ? ActionsPanel::tr("Activer le masque de fusion") : ActionsPanel::tr("Désactiver le masque de fusion");
         default: return op.v[1] != 0 ? ActionsPanel::tr("Lier le masque de fusion") : ActionsPanel::tr("Délier le masque de fusion");
         }

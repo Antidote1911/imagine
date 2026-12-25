@@ -504,7 +504,7 @@ public:
     // Panneau Propriétés : densité (0 à 1) et contour progressif (px) du masque du calque actif. Sans validation,
     // l'aspect change seulement (glisser d'un curseur) ; commitMaskEdit() fait l'état d'historique.
     bool setMaskProperties(float density, float feather, bool validate);
-    void commitMaskEdit();
+    bool commitMaskEdit(); // faux : rien n'attendait
     bool setVectorMaskProperties(float density, float feather, bool validate); // même chose, masque vectoriel
     void setMaskLinked(bool on, int layer = -1, int mask = -1);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible

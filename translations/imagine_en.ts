@@ -239,6 +239,50 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Opération du masque de fusion</source>
+        <translation>Layer Mask Operation</translation>
+    </message>
+    <message>
+        <source>Ordre des masques de fusion</source>
+        <translation>Layer Mask Order</translation>
+    </message>
+    <message>
+        <source>Renommer le masque de fusion</source>
+        <translation>Rename Layer Mask</translation>
+    </message>
+    <message>
+        <source>Inverser le masque de fusion</source>
+        <translation>Invert Layer Mask</translation>
+    </message>
+    <message>
+        <source>Activer le masque de fusion</source>
+        <translation>Enable Layer Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque de fusion</source>
+        <translation>Disable Layer Mask</translation>
+    </message>
+    <message>
+        <source>Lier le masque de fusion</source>
+        <translation>Link Layer Mask</translation>
+    </message>
+    <message>
+        <source>Délier le masque de fusion</source>
+        <translation>Unlink Layer Mask</translation>
+    </message>
+    <message>
+        <source>Masque %1</source>
+        <translation>Mask %1</translation>
+    </message>
+    <message>
+        <source>Remplacer le contenu du cadre</source>
+        <translation>Replace Frame Contents</translation>
+    </message>
+    <message>
+        <source>Régler le masque dynamique</source>
+        <translation>Adjust Dynamic Mask</translation>
+    </message>
+    <message>
         <source>Dans le plan de travail : %1</source>
         <translation>In artboard: %1</translation>
     </message>

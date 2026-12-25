@@ -5194,7 +5194,9 @@ static void testAffinityPixels()
     CHECK(r.ok && affinityPixel(r.doc, 0, 0).a == 255 && affinityPixel(r.doc, 1, 0).a == 0 && affinityPixel(r.doc, 2, 0).a == 0 && affinityPixel(r.doc, 9, 9).a == 0);
     if (r.ok && r.doc.layer(0).mask && r.doc.layer(0).mask->count() == 2) CHECK(r.doc.layer(0).mask->at(1).op == MaskOp::Intersect);
     // Au-delà de 64, le reste est dit
-    r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes(std::vector<Value>(66, mask))}}))}, page, {{"d/m", gray, Method::Zlib, {}, 0}}));
+    std::vector<Value> many;
+    for (int k = 0; k < 66; ++k) many.push_back(node("MRst", {{"Bitm", bitmap(4, 4, 6, {{{4}, {"d/m"}}})}}));
+    r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes(many)}}))}, page, {{"d/m", gray, Method::Zlib, {}, 0}}));
     CHECK(r.ok && r.doc.layer(0).mask && r.doc.layer(0).mask->count() == LayerMask::kMaxCount && anyWarning(r.warnings, {"plus de 64 masques"}));
     // Un masque vectoriel
     r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes({node("ShpN", shape("ShNR", {}, {4, 4, 8, 8}))})}}))}, page));
@@ -30399,6 +30401,17 @@ static void testDynamicMaskGeometry()
 
 static void testDynamicMaskFiles()
 {
+    {
+        // Les réglages d'une étape d'action, et les textes qui n'en sont pas
+        DynamicMask d;
+        d.kind = DynamicMask::Kind::Hue;
+        d.source = DynamicMask::Source::Below;
+        d.hue = 123.4f, d.saturation = .1f, d.fine = .3f;
+        d.curve = {{0, .25f}, {.5f, .7f}, {1, 1}};
+        const auto back = readDynamicSettings(writeDynamicSettings(d));
+        CHECK(back && back->sameSettings(d));
+        for (const char* bad : {"", "1", "1 1 2 3 4 5 6 7 x", "9 0 0 60 30 0.1 1 20 4", "0 0 0 60 30 0.1 30 20 4", "0 0 nan 60 30 0.1 1 20 4", "0 0 0 60 30 0.1 1 20 4 0.5"}) CHECK(!readDynamicSettings(bad));
+    }
     using Kind = DynamicMask::Kind;
     using Source = DynamicMask::Source;
     for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
