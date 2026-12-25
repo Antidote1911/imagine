@@ -73392,6 +73392,7 @@ private slots:
         w.tools().foreground = QColor(255, 0, 0);
         w.tools().brush.size = 60;
         w.tools().brush.hardness = 1;
+        w.tools().brush.smoothing.amount = 0; // les évènements arrivent sans délai : lissé, le trait s'arrêterait en chemin
         w.setTool(Tool::Brush);
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         const auto mask = [&] { return &*std::as_const(s->doc()).activeLayer()->mask; };
