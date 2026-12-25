@@ -32532,27 +32532,30 @@ private slots:
             QVERIFY(box);
             QVERIFY(std::abs((*box)[0] - 10) < 1e-6 && std::abs((*box)[1] - 20) < 1e-6 && std::abs((*box)[2] - 210) < 1e-6 && std::abs((*box)[3] - 140) < 1e-6);
         }
-        // Seuil : « état précédent » se grise après Rétablir, puis revient au changement suivant
-        img::Adjustment a{.kind = img::Adjustment::Kind::Threshold};
-        const img::Adjustment neutral = a;
-        a.threshold = 60;
-        s->newAdjustmentLayer(a, QStringLiteral("Seuil 1"), QStringLiteral("Seuil"));
-        const int layer = s->doc().active();
-        const auto enabled = [&](const char* name) {
-            auto* b = w.findChild<QToolButton*>(QLatin1String(name));
-            return b && b->isEnabled();
-        };
-        QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustReset")));
-        QVERIFY(!enabled("adjustPrevious") && enabled("adjustReset"));
-        w.findChild<QToolButton*>(QStringLiteral("adjustReset"))->click();
-        QCOMPARE(s->doc().layer(layer).adjustment->threshold, neutral.threshold);
-        QTRY_VERIFY(!enabled("adjustReset"));
-        QVERIFY(!enabled("adjustPrevious"));
-        img::Adjustment b = neutral;
-        b.threshold = 200;
-        s->setLayerAdjustment(layer, b);
-        s->commit(QStringLiteral("Seuil"));
-        QTRY_VERIFY(enabled("adjustPrevious") && enabled("adjustReset"));
+        // Seuil et Isohélie : « état précédent » se grise après Rétablir, puis revient au changement suivant
+        for (const auto kind : {img::Adjustment::Kind::Threshold, img::Adjustment::Kind::Posterize}) {
+            img::Adjustment a{.kind = kind};
+            const img::Adjustment neutral = a;
+            int img::Adjustment::*const value = kind == img::Adjustment::Kind::Threshold ? &img::Adjustment::threshold : &img::Adjustment::levels;
+            a.*value = 60;
+            s->newAdjustmentLayer(a, QStringLiteral("Réglage 1"), QStringLiteral("Réglage"));
+            const int layer = s->doc().active();
+            const auto enabled = [&](const char* name) {
+                auto* b = w.findChild<QToolButton*>(QLatin1String(name));
+                return b && b->isEnabled();
+            };
+            QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustReset")));
+            QTRY_VERIFY(!enabled("adjustPrevious") && enabled("adjustReset"));
+            w.findChild<QToolButton*>(QStringLiteral("adjustReset"))->click();
+            QCOMPARE((*s->doc().layer(layer).adjustment).*value, neutral.*value);
+            QTRY_VERIFY(!enabled("adjustReset"));
+            QVERIFY(!enabled("adjustPrevious"));
+            img::Adjustment b = neutral;
+            b.*value = 200;
+            s->setLayerAdjustment(layer, b);
+            s->commit(QStringLiteral("Réglage"));
+            QTRY_VERIFY(enabled("adjustPrevious") && enabled("adjustReset"));
+        }
     }
 
     // Boîtes de réglage : choix retenus et niveaux 16 bits ; arrière-plan déplacé en Couleurs indexées ; BMP à 0 plan
@@ -48723,7 +48726,7 @@ private slots:
         QCOMPARE(adjustmentBrushEntryIn(exposure, {M::Cmyk}), 0);
         QCOMPARE(adjustmentBrushEntryIn(exposure, {}), exposure);
         QVERIFY(adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Grayscale}) && adjustmentBrushUnavailable(entries[size_t(grain)], {M::Grayscale}) &&
-                adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Rgb, D::F32}));
+                adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Rgb, D::F32}) && adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Lab, D::U16}));
         QVERIFY(!adjustmentBrushUnavailable(entries[size_t(vibrance)], {M::Cmyk}) && !adjustmentBrushUnavailable(entries[size_t(vibrance)], {}) &&
                 !adjustmentBrushUnavailable(entries[size_t(exposure)], {M::Cmyk}));
 

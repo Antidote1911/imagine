@@ -104,7 +104,7 @@ int adjustmentBrushEntryOf(img::Adjustment::Kind kind);
 // 32 bits les quatre derniers. Bitmap, Couleurs indexées, Bichromie et Multicouche ne grisent rien de plus.
 bool adjustmentBrushOffered(const AdjustmentBrushEntry& entry, const img::PixelFormat& f);
 // Le choix reste affiché bien que grisé, et l'outil refuse de peindre : Couleur et vibrance ou Grain en niveaux de gris,
-// Couleur et vibrance en RVB 32 bits (PhotoCraft #25443)
+// Couleur et vibrance en RVB 32 bits et en Lab (PhotoCraft #25443, #28455)
 bool adjustmentBrushUnavailable(const AdjustmentBrushEntry& entry, const img::PixelFormat& f);
 // Rang de l'entrée dont l'outil se sert dans un document de format f : le choix s'il est proposé, sinon la première entrée
 // proposée (le choix, lui, reste)

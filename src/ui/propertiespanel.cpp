@@ -864,7 +864,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
     const img::Layer& l = s->doc().layer(index);
     if (!start_ || start_->first != l.uid) {
         start_ = std::make_pair(l.uid, *l.adjustment);
-        thresholdReset_.reset();
+        resetTo_.reset();
     }
     const bool invert = l.adjustment->kind == img::Adjustment::Kind::Invert;
     if (invert) {
@@ -950,7 +950,8 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         }
         if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
         if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
-        if (now.kind == img::Adjustment::Kind::Threshold) thresholdReset_ = def;
+        // Seuil et Isohélie se comparent ensuite à ces valeurs : les deux boutons se grisent (PhotoCraft #25889)
+        if (now.kind == img::Adjustment::Kind::Threshold || now.kind == img::Adjustment::Kind::Posterize) resetTo_ = def;
         const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
         session_->setLayerAdjustment(i, def);
         session_->commit(tr("Modifier le calque %1").arg(title)); // l'historique refait les commandes
@@ -979,7 +980,7 @@ void PropertiesPanel::updateAdjustmentRow()
     clipButton_->setToolTip(l->clipped ? tr("Modifie seulement le calque du dessous. Cliquer pour modifier tous les calques du dessous.")
                                        : tr("Modifie tous les calques du dessous. Cliquer pour ne modifier que le calque du dessous."));
     const bool changed = start_ && l->adjustment && start_->first == l->uid &&
-                         img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(thresholdReset_ ? *thresholdReset_ : start_->second);
+                         img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(resetTo_ ? *resetTo_ : start_->second);
     if (!previousButton_->isDown()) previousButton_->setEnabled(changed);
     img::Adjustment neutral;
     if (l->adjustment) {

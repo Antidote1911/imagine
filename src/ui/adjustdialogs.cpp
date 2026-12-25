@@ -1184,13 +1184,9 @@ bool runPosterize(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Isohélie"));
     const AdjustDialog::Owner owner(dlg);
-    auto* levels = new QDoubleSpinBox;
-    levels->setDecimals(0);
-    levels->setRange(2, 255);
-    levels->setValue(dlg.fromState() ? dlg.start(Adjustment::Kind::Posterize).levels : remembered(QStringLiteral("posterize"), 4).toInt());
-    levels->setAccessibleName(QObject::tr("Niveaux :"));
-    dlg.addRow(QObject::tr("Niveaux :"), levels);
-    QObject::connect(levels, &QDoubleSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
+    // Champ et curseur, comme dans la boîte Exposition (PhotoCraft #25894)
+    QDoubleSpinBox* levels = dlg.addSlider(QObject::tr("Niveaux :"), 2, 255,
+                                           dlg.fromState() ? dlg.start(Adjustment::Kind::Posterize).levels : remembered(QStringLiteral("posterize"), 4).toInt());
     dlg.setReset([=] {
         levels->setValue(Adjustment{}.levels);
     });

@@ -180,7 +180,7 @@ bool adjustmentBrushUnavailable(const AdjustmentBrushEntry& entry, const img::Pi
     using K = img::Adjustment::Kind;
     if (!entry.kind || adjustmentBrushOffered(entry, f)) return false;
     if (f.mode == img::ColorMode::Grayscale) return *entry.kind == K::Vibrance || *entry.kind == K::Grain;
-    return *entry.kind == K::Vibrance && f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32;
+    return *entry.kind == K::Vibrance && (f.mode == img::ColorMode::Lab || (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32));
 }
 
 int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f)

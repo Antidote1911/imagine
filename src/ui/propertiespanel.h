@@ -152,7 +152,7 @@ private:
     uint64_t editorUid_ = 0;
     std::optional<std::pair<uint64_t, img::Adjustment>> start_; // réglage du calque quand le panneau l'a montré
     // Seuil rétabli : le bouton d'état précédent reste grisé jusqu'au changement suivant (PhotoCraft #26662)
-    std::optional<img::Adjustment> thresholdReset_;
+    std::optional<img::Adjustment> resetTo_;
     QPointer<QToolButton> clipButton_, previousButton_, resetButton_, eyeButton_;
     std::optional<img::Adjustment> held_; // « état précédent » maintenu : le réglage à rendre
 };

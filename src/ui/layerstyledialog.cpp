@@ -1588,9 +1588,11 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     auto* cancel = new QPushButton(QObject::tr("Annuler"));
     auto* show = new QCheckBox(QObject::tr("Aperçu"));
     show->setChecked(true);
+    show->setObjectName(QStringLiteral("lightPreview"));
     buttons->addWidget(ok);
     buttons->addWidget(cancel);
     buttons->addWidget(show);
+    show->setVisible(bool(preview)); // sans document, il n'y a rien à montrer (PhotoCraft #14674)
     buttons->addStretch();
     root->addLayout(buttons);
     QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
