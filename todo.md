@@ -38,6 +38,34 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
+### Après la version 0.44.0
+
+- [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, interface, série 256 :
+      - transformations bicubiques filtrées par axe, aperçu à sa place dans la pile, points d'angle de la déformation gardés dans le
+        fichier Imagine ; Rogner : remplissage synthétisé sans arrière-plan ;
+      - styles de caractères chargés d'un PSD, interlignage automatique de 0 à 500 % (#29165) ; unité par champ L, H, X, Y ;
+      - menus Calques simplifiés, cadres de documents gardés, barre d'options par espace de travail, bordure du canevas (#25949) ;
+      - calques, pixels sélectionnés et arrière-plan glissés vers un autre document, dans ses couleurs (#27054).
+      Essais `testWarp`, `testBitmapFill`, `simplifiedLayerMenus`, `characterStylesLoad`, `paragraphAutoLeading`,
+      `moveToolDragsToAnotherDocument`, `receivedLayersTakeTheColors`, `canvasBorderLine`.
+- [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, pixels, série 257 :
+      - calques Luminosité/Contraste anciens, Dispersion, Personnalisé, Désentrelacement, Océan (#25569, #27275, #27884, #27976, #28766) ;
+      - Forme d'historique artistique, Crayon et Remplir en valeurs exactes, dégradé sur un ton direct (#31200, #28460, #28550,
+        #28555, #28556, #27163) ;
+      - 56 couches au plus, collage dans la couche ciblée, Multicouche, Couleurs indexées, Bitmap (#29077, #1035, #29072, #28413,
+        #28414, #29061, #29062, #28984, #29262) ;
+      - damier en lumière linéaire, pastilles en gris (#25999, #27758, #27767).
+      Essais `channelLimit`, `pasteIntoChannel`, `multichannelTargets`, `pencilStoredLevels`, `spotGradientTone`, `checkerLinearLight`.
+- Rendus changés par ces deux séries pour un document existant : calques Luminosité/Contraste anciens (pivot 127) ; filtres dynamiques
+  recalculés en Dispersion « Boucler », Désentrelacement, Océan et Personnalisé tout à zéro ; transformations bicubiques recalculées à échelles
+  inégales ; texte de PSD dont l'interlignage automatique n'est pas de 120 %.
+- [ ] Copier et coller avec une seule couche de couleur ciblée (#29072, #29304) : Imagine traite le calque entier.
+- [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
+- [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
+- [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.
+- [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
+- Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
+
 ### Version 0.44.0
 
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.

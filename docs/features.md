@@ -157,6 +157,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
   and Controls (Control Color); Search Preferences field (pages filtered, suggested settings, Prev and Next with Alt+P
   and Alt+N); Edit › Customize Save Dialog File Formats (the formats Save As and Save a Copy offer, in their order)
+- Each workspace remembers whether its options bar is shown.
+- Preferences › Interface › Border: a drop shadow, a one-pixel black line or nothing around the image.
 
 ## Documents, view and navigation
 
@@ -220,6 +222,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Large brushes: painting, cloning, retouching and the Healing Brush blend are computed on several cores, in 8, 16 and
   32 bits. Layer effects are not computed again when painting leaves the shape of the layer unchanged.
   In 16 and 32 bits, Blur and the Mixer Brush keep up with the pointer up to 1000 px.
+- Translucent pixels are mixed with the checkerboard in linear light.
 
 ## Color modes, bit depth and profiles
 
@@ -233,6 +236,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   mismatched profiles when opening; image shown through the profile of the document and of the screen
 - Edit › Color Settings › Blend Text Colors Using Gamma: smooths text edges with a gamma (1.45, on by default)
 - View › Gamut Warning (`Ctrl+Shift+Y`) and 32-bit Preview Options; File › Automate › Conditional Mode Change
+- In Bitmap mode, Fill and Fill Path stay black and white; opacity is a 50% threshold.
 
 ## Rulers, guides, measuring and information
 
@@ -388,6 +392,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Move tool: a box dragged from an empty area selects the layers it touches; Ctrl borrows the tool from the others; layer
   bounds are shown on hover
 - Clipping masks follow layers that are added, moved, grouped or deleted
+- A plain pixel layer has short menus in the Layers panel. Preferences › Interface › "Show Simplified Context and
+  Flyout Menus" brings back the full ones.
+- Right-click W, H, X or Y in Properties to choose the unit of that field, until the ruler unit next changes.
+- The Move tool copies layers, selected pixels or a lone Background to another document: release over its image, or
+  go through its tab. Shift places them at the same position or in the center, Escape cancels. Their colors are
+  converted to the destination document.
 
 ## Masks, blending and layer styles
 
@@ -694,6 +704,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   your strokes. Soften Edge applies after those edits. Choose one of the six outputs or continue
   in Select and Mask.
 - Select › Convert to Shape: the selection outline becomes a shape layer filled with the foreground colour (PhotoCraft's rule)
+- In the task bar of a selection, the bucket opens a menu of fills.
 
 ## Channels and calculations
 
@@ -727,6 +738,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and the mask. If a source has closed, the image defaults to the active document and the mask to
   the first compatible document. **Cancel** keeps the settings from the last **OK**. When
   **Preserve Transparency** is unavailable, Imagine saves your choice for the next eligible layer.
+- A document has at most 56 channels, including Quick Mask.
+- Pasting into a targeted mask, alpha channel, spot channel or Quick Mask places the pixels' luminosity there and
+  keeps them selected.
 
 ## Painting
 
@@ -856,6 +870,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In **Preferences › General**, turn on **Create a layer when brushing on text or a Smart Object**
   to paint with the Brush on a pixel layer directly above it. The original remains editable.
   Undoing the first stroke also removes the new layer. This option is off by default.
+- In Brush Settings, sections that do not affect the active tool are greyed.
 
 ## Retouching
 
@@ -1010,6 +1025,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   move the selected handle by one pixel, or ten with Shift.
   Without a selection, linked layer and vector masks follow the layer.
 - Edit › Content-Aware Scale (seam carving, with Amount, an alpha channel or skin tones to protect)
+- Edit › Transform › Convert Warp Anchor Point turns a grid point into a corner or a smooth point.
+- Warp corner points stay in the Imagine file; a PSD makes them smooth.
 
 ## Adjustments
 
@@ -1449,6 +1466,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - One font, size, colour or style per range of characters in the same layer
 - Auto type size, glyph alternates offered under the selected character (click one in Show Alternates for Selection to apply it),
   Paragraph Type Size dialog
+- The Character Styles panel menu loads the styles of a PSD or PSB file. Replace updates styles with the same name,
+  Skip keeps them.
+- Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
+  % by default). A PSD keeps it.
 
 ## Paths and shapes
 
@@ -1542,6 +1563,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Round Corners… and Properties › Quick Actions round the corners of selected path-based shapes.
   Preview the joins on straight and curved segments. Smooth anchors and the ends of open paths stay in place.
   Live shapes keep their own radius settings.
+- With Path Selection, Stroke Path strokes only the selected components.
 
 ## Automation
 
