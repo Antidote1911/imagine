@@ -15805,14 +15805,14 @@ private slots:
         // (PhotoCraft #27746)
         {
             img::LiveShape live;
-            live.rect = {180, 100, 100, 80};
+            live.rect = {90, 100, 100, 80};
             s->newShapeLayer(img::livePath(live), {0, 255, 0, 255}, QStringLiteral("F3"), std::nullopt, {}, true, live);
             w.setTool(Tool::Rectangle);
             QVERIFY(!w.canvasContextItems({140, 40}).empty());
-            QVERIFY(w.canvasContextItems({230, 140}).empty());
+            QVERIFY(w.canvasContextItems({140, 140}).empty());
             const double inset = 14 / canvas->zoom();
             bool widget = false;
-            for (double at = inset / 4; at < 3 * inset; at += inset / 4) widget = widget || !w.canvasContextItems({180 + at, 100 + at}).empty();
+            for (double at = inset / 4; at < 3 * inset; at += inset / 4) widget = widget || !w.canvasContextItems({90 + at, 100 + at}).empty();
             QVERIFY(widget);
             s->undo();
         }
@@ -28547,6 +28547,8 @@ private slots:
         QVERIFY(!s->doc().hasSelection());
         QCOMPARE(s->doc().active(), 1);
         s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
         list->setFocus(Qt::TabFocusReason);
         QTest::keyClick(list, Qt::Key_Escape);
         QVERIFY(s->doc().hasSelection());
