@@ -15733,18 +15733,24 @@ void MainWindow::rebuildToolShortcuts()
 }
 
 // Les pastilles de la barre d'outils (PhotoCraft #17490, #17567, #18311) : en gris sur un masque, une couche alpha ou en
-// mode Masque, sur une seule couche de couleur d'un document RVB et dans un document Bitmap. Les couleurs ne changent pas
+// mode Masque, sur une seule couche de couleur d'un document RVB, dans un document Bitmap ou en niveaux de gris 8 bits.
+// Les couleurs ne changent pas
 QColor MainWindow::wellColor(const QColor& c) const
 {
     Session* s = currentSession();
     if (!s) return c;
     const std::array<float, 3> rgb = toolRgb(c, false);
     const auto gray = [&](float g) { return QColor::fromRgbF(g, g, g, c.alphaF()); };
-    if (s->inQuickMask() || (s->grayTarget() && !s->spotTarget())) return gray(std::clamp(img::rgbToGray(rgb), 0.f, 1.f));
-    const img::ColorMode mode = s->doc().color.format.mode;
+    const img::PixelFormat format = s->doc().color.format;
+    const img::ColorMode mode = format.mode;
+    const bool depth8 = format.sample == img::SampleType::U8, mask = s->inQuickMask() || s->editingMask();
+    // Le masque de fusion et le mode Masque d'un document RVB 8 bits montrent ce niveau dans l'espace de travail Gris (#27758)
+    if (mask && mode == img::ColorMode::Rgb && depth8)
+        if (const auto g = img::swatchGray(rgb, true)) return gray(*g);
+    if (mask || (s->grayTarget() && !s->spotTarget())) return gray(std::clamp(img::rgbToGray(rgb), 0.f, 1.f));
     const int targets = s->colorTarget();
     const bool channel = mode == img::ColorMode::Rgb && s->alphaTarget() < 0 && (targets == 1 || targets == 2 || targets == 4);
-    if (!channel && mode != img::ColorMode::Bitmap) return c;
+    if (!channel && mode != img::ColorMode::Bitmap && (mode != img::ColorMode::Grayscale || !depth8)) return c; // (#27767)
     const auto g = img::swatchGray(rgb, channel);
     return g ? gray(*g) : c;
 }

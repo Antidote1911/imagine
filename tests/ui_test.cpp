@@ -26522,11 +26522,15 @@ private slots:
         QVERIFY(plain());
         s->selectChannel(-1, false);
         QVERIFY(plain());
-        // Mode Masque : la luminance
+        // Mode Masque et masque de fusion : le même niveau (PhotoCraft #27758) ; en 16 bits, la luminance
         s->toggleQuickMask();
         QVERIFY(shows(Qt::white, Qt::black, 255, 0));
-        QVERIFY(!plain());
+        QVERIFY(shows(QColor(0, 0, 255), QColor(255, 255, 0), 40, 233));
+        s->doc().color.format.sample = img::SampleType::U16;
+        QVERIFY(!plain() && !shows(QColor(0, 0, 255), QColor(255, 255, 0), 40, 233));
+        s->doc().color.format.sample = img::SampleType::U8;
         s->toggleQuickMask();
+        QVERIFY(plain());
         // Bitmap : les gris relevés par PhotoCraft
         s->doc().color.format.mode = img::ColorMode::Bitmap;
         QVERIFY(shows(QColor(255, 0, 0), QColor(0, 0, 255), 129, 70));
@@ -26538,9 +26542,12 @@ private slots:
         QCOMPARE(w.tools().foreground, QColor(160, 40, 90)); // la couleur ne change pas
         img::colorSettings().gray = "gray-gamma-2.2";
         QVERIFY(shows(QColor(255, 0, 0), QColor(0, 0, 255), 130, 69));
-        // Niveaux de gris : les couleurs telles quelles
+        // Niveaux de gris : ceux du Bitmap en 8 bits (PhotoCraft #27767), les couleurs telles quelles au-delà
         s->doc().color.format.mode = img::ColorMode::Grayscale;
+        QVERIFY(shows(QColor(255, 0, 0), QColor(0, 0, 255), 130, 69));
+        s->doc().color.format.sample = img::SampleType::U16;
         QVERIFY(plain());
+        s->doc().color.format.sample = img::SampleType::U8;
         s->doc().color.format.mode = img::ColorMode::Rgb;
     }
 
