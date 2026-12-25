@@ -8,6 +8,7 @@
 
 struct ToolState;
 class QDoubleSpinBox;
+class QMenu;
 class QToolButton;
 
 class ParagraphPanel : public QWidget {
@@ -16,6 +17,8 @@ public:
     explicit ParagraphPanel(ToolState* tools, QWidget* parent = nullptr, bool properties = false);
     void setTarget(bool point, bool vertical);
     void refresh();
+    void fillMenu(QMenu& menu); // lignes de Photoshop
+    void editJustification();   // boîte Justification
     QToolButton* alignButton(int k) const { return align_[k]; } // ordre de Photoshop
     QToolButton* directionButton(int k) const { return direction_[k]; } // automatique, de gauche à droite, de droite à gauche
     QDoubleSpinBox* field(int k) const { return fields_[k]; }   // retraits gauche, droite, première ligne ; espace avant, après

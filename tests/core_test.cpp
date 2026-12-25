@@ -18571,6 +18571,9 @@ static void testLayerCss()
             return layerCss(r, "Arial", ink);
         };
         CHECK(css().find("  line-height: 1.2;\n  text-align: left;\n  position: absolute;\n  left: 60px;\n  top: 40px;\n  width: 156px;\n  height: 51px;\n") != std::string::npos);
+        t.autoLeading = 150; // l'interlignage automatique du paragraphe
+        CHECK(css().find("  line-height: 1.5;\n  text-align: left;\n  position: absolute;\n  left: 60px;\n  top: 40px;\n") != std::string::npos);
+        t.autoLeading = 120;
         t.leading = 36;
         t.justify = ParaStyle::Justify::LastLeft;
         CHECK(css().find("  line-height: 1.5;\n  text-align: justify;\n  position: absolute;\n  left: 60px;\n  top: 76px;\n") != std::string::npos);
@@ -20656,6 +20659,39 @@ static void testTextLayers()
     const auto back = decodeText(bytes.data(), bytes.size());
     CHECK(back && *back == t);
     CHECK(!decodeText(bytes.data(), bytes.size() - 3));
+    // Interlignage automatique d'un paragraphe (PhotoCraft #29165) : à la fin du bloc, absent à 120 %, dans ses bornes à la lecture
+    for (const bool several : {false, true}) {
+        TextContent leading;
+        leading.text = "Un\nDeux";
+        leading.size = 20;
+        const auto usual = encodeText(leading);
+        leading.autoLeading = 150;
+        if (several) leading.restyleParagraphs(4, 4, [](ParaStyle& s) { s.autoLeading = 0; });
+        const auto kept = encodeText(leading);
+        const auto again = decodeText(kept.data(), kept.size());
+        CHECK(again && *again == leading && kept.size() > usual.size());
+        CHECK(again->paraAt(0).leadingOf(leading.styleAt(0)) == 30 && again->paraAt(1).leadingOf(leading.styleAt(4)) == (several ? 0 : 30));
+        CHECK(again->paraAt(1).leadingStepBase(leading.styleAt(4)) == (several ? 24 : 30));
+        // Sans la fin du bloc (fichier plus ancien) : 120 % ; coupé au milieu : refusé
+        const size_t tail = several ? 8 : 4;
+        const auto older = decodeText(kept.data(), kept.size() - tail);
+        CHECK(older && older->autoLeading == 120 && older->paraAt(1).autoLeading == 120);
+        CHECK(!decodeText(kept.data(), kept.size() - 1));
+        for (const auto& [raw, read] : {std::pair(-3.f, 0.f), std::pair(1e9f, 500.f), std::pair(std::numeric_limits<float>::quiet_NaN(), 0.f)}) {
+            auto damaged = kept;
+            std::memcpy(damaged.data() + damaged.size() - tail, &raw, 4);
+            const auto bounded = decodeText(damaged.data(), damaged.size());
+            CHECK(bounded && bounded->autoLeading == read);
+        }
+        // Un style de paragraphe le garde aussi
+        TextStyles styles;
+        TextStyle style{"Serré", {}, {}};
+        style.paras.add({ParaPatch::AutoLeading, leading.firstPara()});
+        styles.paragraph.push_back(style);
+        const auto coded = encodeTextStyles(styles);
+        const auto readStyles = decodeTextStyles(coded.data(), coded.size());
+        CHECK(readStyles && *readStyles == styles && resolvedParagraph(*readStyles, "Serré").autoLeading == 150);
+    }
     {
         using List = TextContent::List;
         TextContent list = t;
@@ -31292,6 +31328,33 @@ static void testPsdFixtures()
             d = openPsd(bytes);
             CHECK(d.layer(1).text && d.layer(1).text->fractionalWidths == on);
         }
+    }
+    // Interlignage automatique : AutoLeading du paragraphe, lu dans ses bornes et écrit (PhotoCraft #29165)
+    {
+        Document d(60, 60);
+        d.addLayer("Texte");
+        TextContent out;
+        out.text = "un\ndeux";
+        out.setParaStyles({{.autoLeading = 175}, {.autoLeading = 0}});
+        d.layer(0).text = std::make_shared<const TextContent>(out);
+        auto bytes = savePsd(d);
+        const auto found = [&](std::string_view key) { return std::search(bytes.begin(), bytes.end(), key.begin(), key.end()); };
+        CHECK(found("/AutoLeading 1.75") != bytes.end());
+        Document read = openPsd(bytes);
+        CHECK(read.layer(0).text && read.layer(0).text->paraStyles() == out.paraStyles());
+        // Une valeur du fichier hors des bornes : lue à 500 %, laissée telle quelle tant qu'on n'y touche pas
+        std::copy_n("9.75", 4, found("/AutoLeading 1.75") + 13);
+        read = openPsd(bytes);
+        CHECK(read.layer(0).text->autoLeading == 500);
+        TextContent t = *read.layer(0).text;
+        t.replaceText(0, 0, "a");
+        read.layer(0).text = std::make_shared<const TextContent>(t);
+        bytes = savePsd(read);
+        CHECK(found("/AutoLeading 9.75") != bytes.end());
+        t.autoLeading = 80;
+        read.layer(0).text = std::make_shared<const TextContent>(t);
+        bytes = savePsd(read);
+        CHECK(found("/AutoLeading 9.75") == bytes.end() && openPsd(bytes).layer(0).text->autoLeading == 80);
     }
     // Un ParagraphSheet par paragraphe, dans les deux sens ; le dernier peut être vide
     for (const bool trailing : {false, true}) {

@@ -1380,10 +1380,13 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
     // Une sélection d'une seule valeur, en texte horizontal : 1 point (5 avec Ctrl) ; sinon 2 (10)
     const img::TextContent& t = text_->t;
     const double scale = t.shownScale();
-    const auto leading = [](const S& c) { return c.leading > 0 ? c.leading : c.size * 1.2f; };
+    const auto leading = [](const img::TextContent& of, size_t at) { return of.paraAt(of.paragraphAt(at)).leadingStepBase(of.styleAt(at)); };
     bool uniform = !bare && !t.vertical;
     for (const img::CharRun& r : t.charRuns())
-        if (r.start > from && r.start < to && (shift ? r.style.baselineShift != t.styleAt(from).baselineShift : leading(r.style) != leading(t.styleAt(from)))) uniform = false;
+        if (r.start > from && r.start < to && (shift ? r.style.baselineShift != t.styleAt(from).baselineShift : leading(t, r.start) != leading(t, from))) uniform = false;
+    if (!shift && !t.paras.empty()) // l'interlignage automatique peut changer d'un paragraphe à l'autre
+        for (size_t k = t.text.find('\n', from); k != std::string::npos && k + 1 < to; k = t.text.find('\n', k + 1))
+            if (leading(t, k + 1) != leading(t, from)) uniform = false;
     const float by = (uniform ? 1.f : 2.f) * (far ? 5 : 1);
     if (shift) {
         if (bare) {
@@ -1399,7 +1402,12 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
         }
     } else if (!bare) {
         editText([&](img::TextContent& to_, size_t a, size_t b) {
-            to_.restyle(a, b, [&](S& c) { c.leading = static_cast<float>(std::clamp(leading(c) * scale + (less ? -by : by), 0.01, 5000.0) / scale); });
+            for (size_t at = a; at < b;) { // paragraphe par paragraphe
+                const size_t end = to_.paras.empty() ? b : std::min(b, std::min(to_.text.find('\n', at), to_.text.size() - 1) + 1);
+                const img::ParaStyle para = to_.paraAt(to_.paragraphAt(at));
+                to_.restyle(at, end, [&](S& c) { c.leading = static_cast<float>(std::clamp(para.leadingStepBase(c) * scale + (less ? -by : by), 0.01, 5000.0) / scale); });
+                at = end;
+            }
         });
     }
     return true;

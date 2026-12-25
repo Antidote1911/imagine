@@ -18667,6 +18667,22 @@ Do you want to continue?</translation>
         <source>Paragraphe de droite à gauche</source>
         <translation>Right-to-left paragraph direction</translation>
     </message>
+    <message>
+        <source>Justification…</source>
+        <translation>Justification…</translation>
+    </message>
+    <message>
+        <source>Justification</source>
+        <translation>Justification</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>Interlignage auto :</source>
+        <translation>Auto Leading:</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>
@@ -29078,6 +29094,10 @@ Do you want to continue?</translation>
             <numerusform>%n character style loaded.</numerusform>
             <numerusform>%n character styles loaded.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Interlignage auto :</source>
+        <translation>Auto Leading:</translation>
     </message>
 </context>
 <context>

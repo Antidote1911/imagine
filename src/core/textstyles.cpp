@@ -419,7 +419,7 @@ std::optional<TextStyles> decodeTextStyles(const uint8_t* p, size_t size)
         s.chars.openType = u32();
         s.chars.stylisticSets = u32();
         s.chars.everyAxis = u32() != 0;
-        s.paras.fields = u32() & (ParaPatch::Sheet - 1);
+        s.paras.fields = u32() & ParaPatch::kSettings;
         const uint32_t axes = u32();
         if (!ok || axes > size) return false;
         for (uint32_t i = 0; i < axes; ++i) {

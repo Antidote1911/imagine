@@ -600,6 +600,17 @@ void TextStylesPanel::buildOptions()
             });
             paragraph(std::get<0>(entry), std::get<1>(entry), b, part, [=] { showLength(b, low, 1296, paras().*member); });
         }
+        auto* automatic = spin(0, img::ParaStyle::kMaxAutoLeading, false);
+        automatic->setDecimals(1);
+        automatic->setSuffix(tr(" %"));
+        connect(automatic, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+            changeOptions([&](img::TextStyle& s) {
+                img::ParaStyle p;
+                p.autoLeading = static_cast<float>(v);
+                s.paras.add({P::AutoLeading, p});
+            });
+        });
+        paragraph(tr("Interlignage auto :"), "AutoLeading", automatic, P::AutoLeading, [=] { automatic->setValue(paras().autoLeading); });
     }
     grid->setRowStretch(row, 1);
     scroll->setWidget(page);

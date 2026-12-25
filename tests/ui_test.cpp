@@ -21655,6 +21655,97 @@ private slots:
         QVERIFY(s->doc().layer(layer).text->paraAt(0).indentLeft == 10);
     }
 
+    // Boîte Justification du panneau Paragraphe : l'interlignage automatique, de 0 à 500 % du corps (PhotoCraft #29165)
+    void paragraphAutoLeading()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        QVERIFY(c);
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.text = "Un\nDeux\nTrois";
+        t.size = 20;
+        t.m = {1, 0, 0, 1, 50, 50};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        w.command(QStringLiteral("window.panel.paragraph"))->trigger();
+        // La boîte par le menu du panneau : value y est entré ; une valeur hors des bornes n'y entre pas
+        const auto choose = [&](const QString& value, bool ok, const QString& shown) {
+            QMenu menu;
+            w.paragraphPanel()->fillMenu(menu);
+            auto* action = menu.findChild<QAction*>(QStringLiteral("paragraphJustification"));
+            QVERIFY(action && action->isEnabled());
+            QTimer::singleShot(0, this, [=] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                auto* field = d->findChild<QDoubleSpinBox*>(QStringLiteral("autoLeading"));
+                QVERIFY(field);
+                QCOMPARE(field->text().trimmed(), shown);
+                if (!value.isEmpty()) {
+                    auto* edit = field->findChild<QLineEdit*>();
+                    edit->selectAll();
+                    QTest::keyClicks(edit, value);
+                    field->interpretText();
+                }
+                if (ok) d->accept();
+            });
+            action->trigger();
+        };
+        const auto text = [&] { return *s->doc().layer(layer).text; };
+        const auto gaps = [&](const img::TextContent& of) {
+            const auto info = layoutText(of);
+            return std::pair(info->lines[1].base - info->lines[0].base, info->lines[2].base - info->lines[1].base);
+        };
+        const QString usual = QLocale().toString(120., 'f', 1) + QStringLiteral(" %");
+        QCOMPARE(gaps(text()), std::pair(24., 24.));
+        int steps = s->history().count();
+        choose(QStringLiteral("150"), false, usual); // Annuler
+        choose(QString(), true, usual);              // rien de changé
+        QCOMPARE(s->history().count(), steps);
+        choose(QStringLiteral("150"), true, usual);
+        QCOMPARE(s->history().count(), ++steps);
+        QCOMPARE(text().autoLeading, 150.f);
+        QCOMPARE(gaps(text()), std::pair(30., 30.));
+        s->undo();
+        QCOMPARE(gaps(text()), std::pair(24., 24.));
+        s->redo();
+        // Bornes : 501 ne s'écrit pas (il reste 50), un nombre négatif non plus
+        choose(QStringLiteral("501"), true, QLocale().toString(150., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(text().autoLeading, 50.f);
+        choose(QStringLiteral("-7"), true, QLocale().toString(50., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(text().autoLeading, 50.f);
+        choose(QStringLiteral("500"), true, QLocale().toString(50., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(gaps(text()), std::pair(100., 100.));
+        choose(QStringLiteral("0"), true, QLocale().toString(500., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(gaps(text()), std::pair(0., 0.));
+        // Pendant la saisie : au seul paragraphe du point d'insertion ; des valeurs différentes laissent le champ vide
+        QVERIFY(c->editTextLayer(layer));
+        c->setTextCaret(5);
+        choose(QStringLiteral("200"), true, QLocale().toString(0., 'f', 1) + QStringLiteral(" %"));
+        QCOMPARE(gaps(*c->editedContent()), std::pair(40., 0.));
+        c->selectAllText();
+        choose(QString(), true, QString());
+        QCOMPARE(gaps(*c->editedContent()), std::pair(40., 0.));
+        // Alt + flèche : chaque paragraphe part de son interlignage, 120 % quand l'automatique est nul
+        QTest::keyClick(c, Qt::Key_Down, Qt::AltModifier);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        const img::TextContent& edited = *c->editedContent();
+        QCOMPARE(edited.styleAt(4).leading, 42.f);
+        QCOMPARE(edited.styleAt(9).leading, 26.f);
+        c->commitText();
+        // En colonnes aussi, sans perdre l'encre à 0 %
+        img::TextContent column = t;
+        column.vertical = true;
+        column.autoLeading = 200;
+        const auto two = layoutText(column);
+        QCOMPARE(two->lines[0].base - two->lines[1].base, 40.);
+        column.autoLeading = 0;
+        QVERIFY(!layoutText(column)->bounds.isEmpty());
+    }
+
     // Sens du paragraphe (panneau Paragraphe) : celui de la première lettre, ou choisi
     void paragraphDirection()
     {
@@ -79097,6 +79188,19 @@ private slots:
             QVERIFY(warpCommand());
             for (size_t i = 0; i < edited.mesh->points.size(); ++i)
                 QVERIFY(std::abs(t.warp->mesh->points[i][0] - edited.mesh->points[i][0]) < 1e-6 && std::abs(t.warp->mesh->points[i][1] - edited.mesh->points[i][1]) < 1e-6);
+
+            // Un point d'ancrage devenu un angle sans rien déplacer : une étape, et l'angle est encore là à la réouverture
+            t.warp = img::resizeWarp(*t.warp, 2);
+            canvas->commitTransform();
+            const int divided = s->history().count();
+            QVERIFY(warpCommand());
+            size_t anchor = 0;
+            while (anchor < t.warp->mesh->points.size() && !t.warp->convertAnchor(anchor)) ++anchor;
+            QCOMPARE(t.warp->corners.size(), 1u);
+            canvas->commitTransform();
+            QCOMPARE(s->history().count(), divided + 1);
+            QVERIFY(warpCommand());
+            QVERIFY(t.warp->isCorner(anchor));
 
             // Réinitialiser : un pas annulable, puis la déformation part et le placement reste
             auto* reset = w.findChild<QToolButton*>(QStringLiteral("resetWarp"));

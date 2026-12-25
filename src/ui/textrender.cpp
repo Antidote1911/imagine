@@ -63,9 +63,6 @@ QFont layoutFont(const QFont& f)
 
 QTransform matrixOf(const img::TextContent& t) { return QTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]); }
 
-// Interlignage : la valeur du panneau Caractère, ou (Auto) 120 % du corps, comme Photoshop
-double leadingOf(const img::CharStyle& t) { return t.leading > 0 ? t.leading : 1.2 * t.size; }
-
 // Exposant et indice de Photoshop (préférences par défaut) : corps à 58,3 %, ligne de base décalée de 33,3 % du corps
 constexpr double kScriptSize = 0.583, kScriptShift = 0.333;
 
@@ -693,7 +690,8 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (s.start < to && s.end > from) v = std::max(v, static_cast<double>(fn(s)));
         return v;
     };
-    const auto leadingIn = [&](int from, int to) { return most(from, to, [](const Span& s) { return leadingOf(s.style); }); };
+    // Interlignage : la valeur du panneau Caractère, ou (Auto) le pourcentage du corps choisi pour le paragraphe
+    const auto leadingIn = [&](const img::ParaStyle& ps, int from, int to) { return most(from, to, [&ps](const Span& s) { return ps.leadingOf(s.style); }); };
     const QString typed = info->text;
     info->text = drawnDigits(*info); // même longueur : les chiffres changés sont tous du plan de base
     const QStringList paragraphs = info->text.split(QLatin1Char('\n'));
@@ -733,8 +731,8 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
     if (!t.vertical) {
         double baseline = 0;
         // Ligne de base suivante : l'interlignage le plus grand de la ligne (PhotoCraft) ; la première d'un cadre, contre son haut
-        const auto advance = [&](int from, int to) {
-            if (!info->lines.empty()) baseline += leadingIn(from, to);
+        const auto advance = [&](const img::ParaStyle& ps, int from, int to) {
+            if (!info->lines.empty()) baseline += leadingIn(ps, from, to);
             else if (t.box) baseline = most(from, to, [](const Span& s) { return firstAscent(s.style, s.font); });
         };
         bool firstParagraph = true;
@@ -747,7 +745,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (!firstParagraph) baseline += ps.spaceBefore; // espace avant, entre deux paragraphes
             firstParagraph = false;
             const auto fontMost = [&](const auto& fn) { return most(offset, offset + static_cast<int>(para.size()), [&](const Span& s) { return fn(s); }); };
-            const double paraLeading = leadingIn(offset, offset + static_cast<int>(para.size()));
+            const double paraLeading = leadingIn(ps, offset, offset + static_cast<int>(para.size()));
             std::optional<AreaFlow> flow;
             if (area) {
                 const double up = fontMost([](const Span& s) { return QFontMetricsF(s.font, device72()).ascent() + s.shift; });
@@ -827,7 +825,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : (pathRoom + (rtl ? -first : first) - total) / 2; break;
                 case img::TextContent::Align::Right: x = slot.x + slot.width - ps.indentRight - (rtl ? first : 0) - total; break;
                 }
-                if (!area) advance(l.start, l.end);
+                if (!area) advance(ps, l.start, l.end);
                 else if (areaShown) baseline = std::max(baseline, area->bounds()[3]) + paraLeading;
                 else baseline = slot.base;
                 if (qtLine == 0 && marker.layout) {
@@ -858,7 +856,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (layout->lineCount() == 0) { // paragraphe vide : une ligne vide pour le point d'insertion
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};
                 if (!area) {
-                    advance(offset, offset);
+                    advance(ps, offset, offset);
                 } else {
                     if (!areaShown) {
                         if (const auto place = flow->next(marker.advance)) slot = *place;
@@ -905,7 +903,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, para); f.position() >= 0 && f.position() < para.size(); f.toNextBoundary())
                     if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = true;
             const int paraEnd = offset + static_cast<int>(para.size());
-            const double paraLeading = leadingIn(offset, paraEnd), half = most(offset, paraEnd, [](const Span& s) { return s.style.size / 2.0; });
+            const double paraLeading = leadingIn(ps, offset, paraEnd), half = most(offset, paraEnd, [](const Span& s) { return s.style.size / 2.0; });
             std::optional<AreaFlow> flow; // les colonnes sont les rangées de la forme tournée
             if (area) flow.emplace(*area, info->lines.empty() ? area->bounds()[1] + half : paraLeading - column, half, half, paraLeading, info->spanAt(offset).style.size);
             const auto lengthOf = [&](int at) {
@@ -963,12 +961,13 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 }
                 l.end = offset + i;
                 // L'axe de la colonne : à l'interlignage de la précédente, au bord droit d'un cadre pour la première
-                const double leading = leadingIn(l.start, l.end);
+                const double leading = leadingIn(ps, l.start, l.end);
                 if (area) column = areaShown ? std::min(column, -area->bounds()[3]) - paraLeading : -slot.base;
                 else if (!info->lines.empty()) column -= leading;
                 else if (t.box) column = t.boxW - leading / 2;
                 l.base = column + shift;
                 l.ascent = l.descent = leading / 2;
+                const double wide = std::max(1.0, leading); // un interlignage nul garde une colonne à dessiner
                 if (i < para.size() && para[i] == kForcedBreak) {
                     ++i;
                     newColumn = true; // une colonne de plus, même vide
@@ -1006,7 +1005,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 for (double& c : l.carets) c += along;
                 for (size_t g = firstCell; g < info->glyphs.size(); ++g) {
                     QRectF& cell = info->glyphs[g].cell;
-                    cell = QRectF(l.base - leading / 2 + info->spanAt(info->glyphs[g].start).shift, cell.y() + along, leading, cell.height());
+                    cell = QRectF(l.base - wide / 2 + info->spanAt(info->glyphs[g].start).shift, cell.y() + along, wide, cell.height());
                     bounds = bounds.united(cell);
                 }
                 l.origin = along + lead;
@@ -1015,7 +1014,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     l.markerAt = QPointF(column, along);
                 }
                 if (l.start == l.end)
-                    bounds = bounds.united(QRectF(column - leading / 2, l.origin, leading, QFontMetricsF(info->spanAt(std::max(0, l.start - 1)).font, device72()).height()));
+                    bounds = bounds.united(QRectF(column - wide / 2, l.origin, wide, QFontMetricsF(info->spanAt(std::max(0, l.start - 1)).font, device72()).height()));
                 info->lines.push_back(std::move(l));
             } while (i < para.size() || newColumn);
             column -= ps.spaceAfter; // espace après
@@ -2428,7 +2427,7 @@ img::TextContent toParagraphText(const img::TextContent& t)
     img::CharStyle tallest = t; // plus grand interlignage et plus haute première ligne
     double ascent = 0;
     for (const Span& s : info->spans) {
-        if (leadingOf(s.style) > leadingOf(tallest)) tallest = s.style;
+        if (t.leadingOf(s.style) > t.leadingOf(tallest)) tallest = s.style;
         if (info->lines.empty() || s.start <= info->lines.front().end) ascent = std::max(ascent, firstAscent(s.style, s.font));
     }
     const double slack = std::max(4.0, t.size * 0.5); // un peu de place pour que les lignes ne reviennent pas à la ligne
@@ -2456,7 +2455,7 @@ img::TextContent toParagraphText(const img::TextContent& t)
         width = std::max(width, std::abs(l.carets.back() - l.carets.front()) + indents);
     }
     r.boxW = width + slack;
-    r.boxH = info->text.isEmpty() ? b.height() + t.size * 0.5 : info->lines.size() == 1 ? std::max(b.height(), leadingOf(tallest)) : b.height();
+    r.boxH = info->text.isEmpty() ? b.height() + t.size * 0.5 : info->lines.size() == 1 ? std::max(b.height(), t.leadingOf(tallest)) : b.height();
     // Le bord d'alignement et la première ligne de base restent en place
     const double left = t.align == img::TextContent::Align::Center ? -r.boxW / 2 : t.align == img::TextContent::Align::Right ? -r.boxW : 0;
     const QPointF o = matrixOf(t).map(QPointF(left, -ascent));
