@@ -1893,11 +1893,63 @@ void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scal
 
 void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings, float scale)
 {
-    if (!settings.map || !settings.map->valid()) return;
+    if (!settings.map || !settings.map->valid() || settings.map->bits() != 8) return;
     const auto& map = *settings.map;
     displaceWithMap(px, w, h, frame, static_cast<float>(settings.horizontal), static_cast<float>(settings.vertical),
                     settings.stretch, settings.wrap, map.w, map.h, true, scale,
                     [&](size_t i, int c) { return map.planes[static_cast<size_t>(c)][i] / 255.0f; });
+}
+
+// shift(i, c) : le décalage de la case i de la carte (mw × mh), en pixels à 100 %
+template <class Shift>
+static void displaceAt(FloatImage& px, int w, int h, Rect extent, Rect place, int mw, int mh, float scaleX, float scaleY, bool wrap, float scale, const Shift& shift)
+{
+    const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, -999.0f, 999.0f) / 100 : 0.0f; };
+    const float sx = percent(scaleX) * scale, sy = percent(scaleY) * scale;
+    // À la même taille, chaque pixel lit sa propre case, sans arrondi
+    const float kx = place.w == mw ? 1.f : static_cast<float>(mw) / static_cast<float>(place.w);
+    const float ky = place.h == mh ? 1.f : static_cast<float>(mh) / static_cast<float>(place.h);
+    const auto at = [&](int x, int y, int c) {
+        return shift(static_cast<size_t>(std::clamp(y, 0, mh - 1)) * static_cast<size_t>(mw) + static_cast<size_t>(std::clamp(x, 0, mw - 1)), c);
+    };
+    const auto read = [&](float u, float v, int c) {
+        const float fx = u - 0.5f, fy = v - 0.5f, x0 = std::floor(fx), y0 = std::floor(fy), ax = fx - x0, ay = fy - y0;
+        const int xi = static_cast<int>(x0), yi = static_cast<int>(y0);
+        const float a = at(xi, yi, c);
+        if (ax == 0 && ay == 0) return a;
+        const float top = a + (at(xi + 1, yi, c) - a) * ax, d = at(xi, yi + 1, c), bottom = d + (at(xi + 1, yi + 1, c) - d) * ax;
+        return top + (bottom - top) * ay;
+    };
+    remap(px, w, h, extent, wrap, [&](float x, float y) -> std::pair<float, float> {
+        const float u = (x - static_cast<float>(place.x)) * kx, v = (y - static_cast<float>(place.y)) * ky;
+        const float dx = read(u, v, 0) * sx, dy = read(u, v, 1) * sy;
+        if (wrap) return {wrapSeam(x, dx, extent.x, extent.w, 1e-3), wrapSeam(y, dy, extent.y, extent.h, 1e-3)};
+        return {x + dx, y + dy};
+    });
+}
+
+void displacePlaced(FloatImage& px, int w, int h, Rect extent, Rect place, const DisplaceMap& map, float scaleX, float scaleY, bool wrap, float scale)
+{
+    if (!map.valid() || place.empty()) return;
+    displaceAt(px, w, h, extent, place, map.w, map.h, scaleX, scaleY, wrap, scale, [&](size_t i, int c) { return map.shift(i, c); });
+}
+
+void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scaleX, float scaleY)
+{
+    const size_t n = static_cast<size_t>(std::max(0, w)) * static_cast<size_t>(std::max(0, h));
+    if (n == 0 || px.size() < n * 4) return;
+    std::vector<float> shift(n * 2);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (size_t i = y * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i)
+            for (size_t c = 0; c < 2; ++c) {
+                const float v = px[i * 4 + c], a = px[i * 4 + 3];
+                shift[i * 2 + c] = sample == SampleType::U8    ? static_cast<float>(mapLevel8(v, a)) - 128
+                                   : sample == SampleType::U16 ? (static_cast<float>(mapLevel16(v, a)) - 32768) / 256
+                                                               : (mapValue(v, a) - 0.5f) * 256;
+            }
+    });
+    const Rect all{0, 0, w, h};
+    displaceAt(px, w, h, all, all, w, h, scaleX, scaleY, false, 1, [&](size_t i, int c) { return shift[i * 2 + static_cast<size_t>(c)]; });
 }
 
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t, bool natural)

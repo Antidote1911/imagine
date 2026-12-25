@@ -4,9 +4,13 @@
 #include "types.h"
 
 #include <array>
+#include <memory>
 #include <vector>
 
 namespace img {
+
+struct Displacement; // filter.h
+enum class SampleType : uint8_t;
 
 enum class SharpenBlur : uint8_t { Gaussian, Lens, Motion };
 
@@ -23,7 +27,8 @@ struct FilterLayer {
         Blur, BlurMore, GaussianBlur, BoxBlur, MotionBlur, SurfaceBlur,
         Sharpen, SharpenMore, SharpenEdges, UnsharpMask, SmartSharpen,
         AddNoise, Despeckle, Median, DustAndScratches, Mosaic,
-        Emboss, FindEdges, Solarize, HighPass, Minimum, Maximum
+        Emboss, FindEdges, Solarize, HighPass, Minimum, Maximum,
+        Displace
     };
     Kind kind = Kind::Blur;
     std::array<float, 3> params{}; // champs du dialogue dans l'ordre, dont les options (0 ou 1)
@@ -33,13 +38,18 @@ struct FilterLayer {
     SharpenBlur remove = SharpenBlur::Gaussian;
     int angle = 0;
 
+    // Dispersion : la carte et son lien vers un calque (échelles dans params) ; vide : ce qui se trouve sous le calque. La
+    // place de la carte se compte depuis celle du calque.
+    std::shared_ptr<const Displacement> displacement;
+
     bool operator==(const FilterLayer&) const = default;
     bool configurable() const;
     bool valid() const;
     int reach() const;
     // Le même effet sur une image réduite de scale (0,5 : deux fois plus petite), pour un aperçu
     FilterLayer reduced(double scale) const;
-    void apply(std::vector<float>& rgba, Rect area) const;
+    // La Dispersion lit la profondeur du document et la place (x, y) du calque
+    void apply(std::vector<float>& rgba, Rect area, SampleType sample, int x = 0, int y = 0) const;
 };
 
 } // namespace img

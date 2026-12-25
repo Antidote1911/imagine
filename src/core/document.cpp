@@ -5,6 +5,7 @@
 #include "pixelkinds.h"
 #include "blendnative.h"
 #include "clarity.h"
+#include "displacelink.h"
 
 #include "fill.h"
 
@@ -151,13 +152,19 @@ bool Document::insertLayers(std::vector<Layer> copies, int into)
     // Dans un groupe vide, rien sous le premier calque à quoi l'écrêter ; les suivants restent écrêtés à lui
     if (into >= 0 && subtreeStart(into) == into) copies.front().clipped = false;
     clearSelected();
+    // Venu d'un autre document, un objet ne suit plus ce qui se trouvait sous lui
+    if (std::ranges::any_of(copies, hasDisplaceLink) && std::ranges::none_of(copies, [&](const Layer& l) { return layerIndex(*this, l.uid) >= 0; })) freezeBelowLinks(copies);
+    std::unordered_map<uint64_t, uint64_t> ids;
     for (Layer& l : copies) {
         l.background = false;
-        l.uid = newLayerUid();
+        const uint64_t uid = newLayerUid();
+        ids.try_emplace(l.uid, uid);
+        l.uid = uid;
         if (l.link) l.link = fresh[l.link];
         l.selected = l.depth == 0;
         l.depth += base;
     }
+    remapDisplaceLinks(copies, ids);
     const int n = static_cast<int>(copies.size());
     const bool filter = std::any_of(copies.begin(), copies.end(), [base](const Layer& l) { return l.depth == base && l.filterLayer; });
     const int at = filter && into < 0 ? aboveClipping(layers_, top + 1, base) : top + 1;
@@ -513,10 +520,14 @@ int Document::duplicateLayer(int i)
     const int s = subtreeStart(i);
     clearSelected();
     std::vector<Layer> copy(layers_.begin() + s, layers_.begin() + i + 1);
+    std::unordered_map<uint64_t, uint64_t> ids;
     for (Layer& l : copy) {
         l.background = false; // la copie de l'arrière-plan est un calque ordinaire
-        l.uid = newLayerUid();
+        const uint64_t uid = newLayerUid();
+        ids.try_emplace(l.uid, uid);
+        l.uid = uid;
     }
+    remapDisplaceLinks(copy, ids);
     const int at = copy.back().filterLayer ? aboveClipping(layers_, i + 1, depth(i)) : i + 1;
     layers_.insert(layers_.begin() + at, copy.begin(), copy.end());
     active_ = at + (i - s);

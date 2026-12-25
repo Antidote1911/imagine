@@ -1,4 +1,5 @@
 #include "history.h"
+#include "displacelink.h"
 #include "parallel.h"
 #include "smartobject.h"
 
@@ -201,6 +202,11 @@ std::optional<Document> History::copyDocument(const Document& current, int i, bo
     if (copy.comps.lastState) remapComp(*copy.comps.lastState);
     for (auto& def : copy.variables.defs) remap(def.layer);
     for (auto& slice : copy.slices) remap(slice.layerUid);
+    if (hasDisplaceLinks(copy)) {
+        std::vector<Layer> layers = copy.layers();
+        remapDisplaceLinks(layers, ids);
+        for (int k = 0; k < copy.layerCount(); ++k) copy.layer(k) = std::move(layers[static_cast<size_t>(k)]);
+    }
     for (int k = 0; k < copy.layerCount(); ++k) {
         Layer& layer = copy.layer(k);
         if (!layer.smart || std::none_of(layer.smart->filters.begin(), layer.smart->filters.end(), [](const SmartFilter& f) { return f.mockup; })) continue;
@@ -470,6 +476,22 @@ void History::updateSamplerModes(const Document& doc)
         for (auto& sampler : states_[static_cast<size_t>(i)].samplers)
             for (const auto& changed : doc.samplers)
                 if (sampler[0] == changed[0] && sampler[1] == changed[1]) sampler[2] = changed[2];
+}
+
+void History::updateLayers(const Document& doc, const std::vector<std::pair<uint64_t, std::shared_ptr<const SmartObject>>>& changed)
+{
+    if (index_ < 0 || index_ >= count()) return;
+    for (Layer& l : states_[static_cast<size_t>(index_)].layers)
+        for (const auto& [uid, before] : changed) {
+            if (l.uid != uid || l.smart != before) continue;
+            const int i = layerIndex(doc, uid);
+            if (i < 0) continue;
+            const Layer& now = doc.layer(i);
+            l.smart = now.smart;
+            l.pixels = now.pixels;
+            l.x = now.x;
+            l.y = now.y;
+        }
 }
 
 void History::updateGroupView(const Document& doc)
