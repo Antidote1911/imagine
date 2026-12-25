@@ -40,7 +40,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and typed text. Nothing is sent automatically. Exiting normally or turning off diagnostics clears the
   current log. You can review or delete any of the ten most recent reports.
 - Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
-  menus in English, French or 33 partly translated languages (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
+  menus in English, French or 37 partly translated languages (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel; a panel dragged onto an icon column docks there; the double arrow at
   the top of a column collapses it to icons or expands it); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
@@ -635,6 +635,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Selections
 
+- **Lock All** also protects the layer's mask: it cannot be painted, pasted into or deleted. Adding a layer mask gives one
+  to every selected layer without a mask; if one of them has Lock All, none gets a mask.
 - Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
@@ -741,6 +743,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A document has at most 56 channels, including Quick Mask.
 - Pasting into a targeted mask, alpha channel, spot channel or Quick Mask places the pixels' luminosity there and
   keeps them selected.
+- With one color channel targeted (Red, Green, Blue, Cyan…), **Copy** takes that channel alone, in grayscale, and
+  **Paste** places the pixels' luminosity in that channel of the active layer, without a new layer. **Cut** and
+  **Clear** fill it with the background color. The other channels and the transparency do not change. With several
+  channels targeted, each keeps its own values; paste into as many channels as you copied.
 
 ## Painting
 

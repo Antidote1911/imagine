@@ -289,6 +289,7 @@ Bold Italic	Tučná kurzíva
 Border	Okraj
 Border Thickness	Tloušťka okraje
 Border...	Okraj…
+Border:	Okraj:
 Border…	Okraj…
 Both	Obě
 Both Axes	Obě osy
@@ -956,6 +957,7 @@ File Settings	Nastavení souboru
 File:	Soubor:
 Files	Soubory
 Fill	Krytí výplně
+Fill Color…	Barva výplně…
 Fill Content	Obsah výplně
 Fill Layer	Vrstva výplně
 Fill Opacity	Krytí výplně
@@ -1016,15 +1018,15 @@ Flatten	Sloučit
 Flatten All Layer Effects	Sloučit všechny efekty vrstev
 Flatten All Masks	Sloučit všechny masky
 Flatten Image	Sloučit do jedné vrstvy
-Flip	Převrátit
-Flip Canvas Horizontal	Převrátit plátno vodorovně
-Flip Canvas Vertical	Převrátit plátno svisle
-Flip Horizontal	Převrátit vodorovně
-Flip Vertical	Převrátit svisle
-Flip X	Převrátit X
-Flip X Jitter	Kolísání převrácení X
-Flip Y	Převrátit Y
-Flip Y Jitter	Kolísání převrácení Y
+Flip	Překlopit
+Flip Canvas Horizontal	Překlopit plátno vodorovně
+Flip Canvas Vertical	Překlopit plátno svisle
+Flip Horizontal	Překlopit vodorovně
+Flip Vertical	Překlopit svisle
+Flip X	Překlopit X
+Flip X Jitter	Kolísání překlopení X
+Flip Y	Překlopit Y
+Flip Y Jitter	Kolísání překlopení Y
 Float All in Windows	Uvolnit vše do plovoucích oken
 Float in Window	Uvolnit do plovoucího okna
 Flow Jitter	Kolísání toku
@@ -1309,7 +1311,9 @@ JPEG Options	Možnosti JPEG
 Jag:	Zubatost:
 Japanese	Japonština
 Just now	právě teď
+Justification	Zarovnání do bloku
 Justification:	Zarovnání do bloku:
+Justification…	Zarovnání do bloku…
 Justify All	Do bloku vše
 Justify Last Centered	Do bloku, poslední řádek na střed
 Justify Last Left	Do bloku, poslední řádek vlevo

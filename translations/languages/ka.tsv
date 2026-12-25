@@ -285,6 +285,7 @@ Bold Italic	მუქი დახრილი
 Border	საზღვარი
 Border Thickness	საზღვრის სისქე
 Border...	საზღვარი…
+Border:	საზღვარი:
 Border…	საზღვარი…
 Both	ორივე
 Both Axes	ორივე ღერძი
@@ -952,6 +953,7 @@ File Settings	ფაილის პარამეტრები
 File:	ფაილი:
 Files	ფაილები
 Fill	შევსება
+Fill Color…	შევსების ფერი…
 Fill Content	შევსების შიგთავსი
 Fill Layer	შევსების შრე
 Fill Opacity	შევსების გაუმჭვირვალობა
@@ -1261,6 +1263,7 @@ Indigo	ინდიგო
 Infinite	უსასრულო
 Inflate	გაბერვა
 Info	ინფორმაცია
+Info Panel Options	ინფორმაციის პანელის პარამეტრები
 Initial Direction	საწყისი მიმართულება
 Ink Characteristics	მელნის მახასიათებლები
 Ink Outlines	მელნის კონტურები
@@ -1301,7 +1304,9 @@ Isolate Layers	შრეების იზოლირება
 Italic	დახრილი
 JPEG Options	JPEG-ის პარამეტრები
 Jag:	დაკბილულობა:
+Justification	სწორება
 Justification:	სწორება:
+Justification…	სწორება…
 Justify All	სრული ორმხრივი სწორება
 Justify Last Centered	ორმხრივი სწორება, ბოლო სტრიქონი ცენტრში
 Justify Last Left	ორმხრივი სწორება, ბოლო სტრიქონი მარცხნივ
@@ -2640,6 +2645,8 @@ Use Tablet Pressure	პლანშეტის დაწოლის გამ�
 Use the embedded profile (%1)	ჩაშენებული პროფილის გამოყენება (%1)
 Use:	გამოყენება:
 Uses the foreground and background colors.	იყენებს წინა პლანისა და ფონის ფერებს.
+Value	მნიშვნელობა
+Value:	მნიშვნელობა:
 Vanishing Point	გაქრობის წერტილი
 Vanishing Point: click four corners to create a plane	გაქრობის წერტილი: სიბრტყის შესაქმნელად დაწკაპეთ ოთხ კუთხეზე
 Vanishing Point…	გაქრობის წერტილი…

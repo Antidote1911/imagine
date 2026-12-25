@@ -70952,6 +70952,140 @@ private slots:
         QCOMPARE(value(1, 8), 255);
     }
 
+    void maskLockAll()
+    {
+        // « Tout verrouiller » garde aussi le masque, le verrou des pixels non ; un masque va à tous les calques choisis (PhotoCraft)
+        img::Document doc(40, 30);
+        for (const char* name : {"A", "B"}) {
+            doc.addLayer(name);
+            doc.layer(doc.active()).pixels.fillRect({0, 0, 40, 30}, {200, 40, 90, 255});
+        }
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        QVERIFY(s.addMask(Session::MaskKind::RevealAll));
+        s.setEditingMask(true);
+        s.selectMask(img::Mask::rect(40, 30, {2, 2, 20, 15}), QStringLiteral("Sélection"));
+        const int at = s.doc().active();
+        s.setLayerLocks(at, img::LockPixels);
+        QVERIFY(!s.targetLocked());
+        s.setLayerLocks(at, img::LockAll);
+        QVERIFY(s.targetLocked() && s.maskLocked());
+        const int step = s.history().index();
+        QImage image(10, 10, QImage::Format_RGBA8888_Premultiplied);
+        image.fill(Qt::black);
+        s.pasteImage(image, QPoint(5, 5));
+        QVERIFY(!s.fill({0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(!s.clearSelected(QStringLiteral("Effacer"), {0, 0, 0, 255}));
+        s.deleteMask();
+        s.resetMask();
+        s.applyMask();
+        QCOMPARE(s.history().index(), step);
+        QCOMPARE(s.doc().layerCount(), 2);
+        QCOMPARE(int(s.doc().layer(at).mask->value(8, 8)), 255);
+        s.setLayerLocks(at, 0);
+        s.pasteImage(image, QPoint(5, 5));
+        QCOMPARE(int(s.doc().layer(at).mask->value(8, 8)), 0);
+        s.deleteMask();
+        // Les deux calques choisis reçoivent le masque, en une étape ; l'un verrouillé, aucun
+        s.doc().setActive(0);
+        s.doc().setLayerSelected(1, true);
+        QCOMPARE(int(s.doc().selectedLayers().size()), 2);
+        s.setLayerLocks(0, img::LockAll);
+        QVERIFY(s.maskTargets().empty() && !s.addMask(Session::MaskKind::HideAll));
+        s.setLayerLocks(0, 0);
+        const int before = s.history().index();
+        QVERIFY(s.addMask(Session::MaskKind::HideAll));
+        QCOMPARE(s.history().index(), before + 1);
+        QVERIFY(s.doc().layer(0).mask && s.doc().layer(1).mask);
+        // Coller dedans à côté d'un calque d'un groupe tout verrouillé : refusé avant de coller
+        s.undo();
+        s.doc().setActive(1);
+        s.doc().layer(1).groupLocks = img::LockAll;
+        s.selectMask(img::Mask::rect(40, 30, {2, 2, 20, 15}), QStringLiteral("Sélection"));
+        s.doc().layer(1).groupLocks = img::LockAll;
+        QSignalSpy refused(&s, &Session::refused);
+        s.pasteImage(image, Session::PastePlacement{{}, QPoint(5, 5), false, true}, 1);
+        QCOMPARE(int(refused.size()), 1);
+        QCOMPARE(s.doc().layerCount(), 2);
+    }
+
+    void copyOneColorChannel()
+    {
+        // Rouge, Vert ou Bleu ciblé : Copier, Couper et Coller ne touchent que cette couche (PhotoCraft #2307, #2698, #29072, #29304)
+        for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Cmyk})
+            for (const auto sample : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+                if (mode == img::ColorMode::Cmyk && sample == img::SampleType::F32) continue;
+                const QByteArray where = QByteArray::number(int(mode)) + '/' + QByteArray::number(int(sample));
+                img::Document doc(40, 30);
+                doc.addLayer("Calque");
+                doc.layer(0).pixels.fillRect({0, 0, 20, 30}, {200, 40, 90, 255});
+                doc.layer(0).pixels.fillRect({20, 0, 10, 30}, {100, 20, 45, 128}); // le même, à moitié opaque
+                if (mode != img::ColorMode::Rgb) QVERIFY(img::convertMode(doc, mode, false, "Arrière-plan"));
+                if (sample != img::SampleType::U8) QVERIFY(img::convertDepth(doc, sample, false, "Arrière-plan", "Fusion"));
+                const int n = doc.color.format.channels();
+                Session s(std::move(doc), QStringLiteral("Nouveau"));
+                const auto px = [&](int x, int y) {
+                    std::vector<float> v(size_t(n), 0.f);
+                    img::readNative(s.doc().layer(0).pixels, s.doc().color, {x, y, 1, 1}, v.data());
+                    return v;
+                };
+                const auto near = [](float a, float b) { return std::abs(a - b) < 0.01f; };
+                const std::vector<float> was = px(5, 5), half = px(25, 5);
+                s.selectChannel(0, false);
+                s.selectMask(img::Mask::rect(40, 30, {0, 0, 40, 10}), QStringLiteral("Sélection"));
+                QImage image;
+                QPoint origin;
+                const img::PixelClip clip = s.copyChannels(&image, &origin);
+                QVERIFY2(!clip.empty() && clip.components.empty(), where);
+                QCOMPARE(image.size(), QSize(40, 10));
+                QCOMPARE(qAlpha(image.pixel(5, 5)), 255);
+                QVERIFY2(std::abs(qAlpha(image.pixel(25, 5)) - 128) <= 1, where);
+                QCOMPARE(qAlpha(image.pixel(35, 5)), 0);
+                QCOMPARE(image.pixelColor(5, 5).red(), image.pixelColor(5, 5).blue());
+                // Collée dans la deuxième couche : elle seule change, à moitié là où la copie est à moitié opaque
+                s.selectChannel(1, false);
+                Session::PastePlacement at;
+                at.origin = QPoint(0, 0);
+                at.inPlace = true;
+                s.pasteImage(image, at, 0, &clip);
+                QCOMPARE(s.doc().layerCount(), 1);
+                const std::vector<float> now = px(5, 5), mid = px(25, 5);
+                QVERIFY2(near(now[1], was[0]), where + QByteArray::number(now[1]) + ' ' + QByteArray::number(was[0]));
+                QVERIFY2(near(mid[1], (half[0] + half[1]) / 2), where + QByteArray::number(mid[1]));
+                for (int k = 0; k < n; ++k)
+                    if (k != 1) QVERIFY2(near(now[size_t(k)], was[size_t(k)]) && near(mid[size_t(k)], half[size_t(k)]), where + QByteArray::number(k));
+                QCOMPARE(px(5, 20), was); // hors de la copie
+                QCOMPARE(int(s.doc().selection().at(5, 5)), 255);
+                QVERIFY(std::abs(int(s.doc().selection().at(25, 5)) - 128) <= 1);
+                QCOMPARE(int(s.doc().selection().at(35, 5)), 0);
+                // Effacer : l'arrière-plan dans cette couche, sans rendre le calque transparent
+                s.selectMask(img::Mask::rect(40, 30, {0, 0, 10, 10}), QStringLiteral("Sélection"));
+                QVERIFY(s.clearSelected(QStringLiteral("Effacer"), {255, 255, 255, 255}));
+                const std::vector<float> cut = px(5, 5);
+                QVERIFY2(near(cut[1], mode == img::ColorMode::Cmyk ? 0.f : 1.f), where + QByteArray::number(cut[1]));
+                QVERIFY2(near(cut[0], was[0]) && near(cut[size_t(n) - 1], 1.f), where);
+                // Deux couches : chacune la sienne, et leur nombre doit être le même
+                s.selectChannel(0, false);
+                s.selectChannel(1, true);
+                const std::vector<float> from = px(5, 5);
+                const img::PixelClip two = s.copyChannels(&image, &origin);
+                QCOMPARE(two.components, (std::vector<int>{0, 1}));
+                s.selectChannel(1, false);
+                s.selectChannel(2, true);
+                s.pasteImage(image, at, 0, &two);
+                const std::vector<float> moved = px(5, 5);
+                QVERIFY2(near(moved[1], from[0]) && near(moved[2], from[1]) && near(moved[0], from[0]), where);
+                QSignalSpy refused(&s, &Session::refused);
+                const int step = s.history().index();
+                s.selectChannel(1, false);
+                s.pasteImage(image, at, 0, &two);
+                QCOMPARE(int(refused.size()), 1);
+                QCOMPARE(s.history().index(), step);
+                // Rien d'opaque : rien à copier
+                s.selectMask(img::Mask::rect(40, 30, {32, 0, 5, 5}), QStringLiteral("Sélection"));
+                QVERIFY(s.copyChannels(&image, &origin).empty());
+            }
+    }
+
     void multichannelTargets()
     {
         // Multicouche : la couche suivante devient la cible, et la seule qui reste ne se cache pas (PhotoCraft #28413, #28414)
@@ -76537,7 +76671,7 @@ private slots:
             const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
             auto* language = dlg->findChild<QComboBox*>(QStringLiteral("prefsLanguage"));
             QVERIFY(language && language->isEnabled() && language->isVisible());
-            QCOMPARE(language->count(), 35);
+            QCOMPARE(language->count(), int(i18n::languages().size()));
             language->setCurrentIndex(language->findData(QStringLiteral("en")));
             done = true;
             dlg->accept();
@@ -76555,7 +76689,7 @@ private slots:
     {
         const auto restore = qScopeGuard([] { i18n::setLanguage(QStringLiteral("fr")); });
         const auto& all = i18n::languages();
-        QCOMPARE(int(all.size()), 35);
+        QCOMPARE(int(all.size()), 39);
         QCOMPARE(all.front().code, QStringLiteral("en"));
         QStringList names;
         for (const auto& l : all) names << l.name;
@@ -76564,7 +76698,7 @@ private slots:
         // Étiquettes du système
         for (const auto& [tag, code] : {std::pair{"de_AT.UTF-8", "de"}, {"zh-TW", "zh-hant"}, {"zh_CN.UTF-8", "zh-hans"}, {"zh-Hant-HK", "zh-hant"},
                                         {"zh-Hans-TW", "zh-hans"}, {"pt-PT", "pt-br"}, {"sr_RS@latin", "sr-latn"}, {"nn-NO", "nb"}, {"iw", "he"},
-                                        {"fr-CA", "fr"}, {"C", "en"}, {"POSIX", "en"}, {"eo", ""}, {"", ""}})
+                                        {"fr-CA", "fr"}, {"kn_IN.UTF-8", "kn"}, {"or-IN", "or"}, {"C", "en"}, {"POSIX", "en"}, {"eo", ""}, {"", ""}})
             QCOMPARE(i18n::fromTag(QLatin1String(tag)), QLatin1String(code));
         static const QRegularExpression place(QStringLiteral("%L?\\d+"));
         const auto places = [](const QString& text) {
@@ -76610,7 +76744,7 @@ private slots:
         QCOMPARE(files("ja", 1), QStringLiteral("%n file")); // sans traduction : la forme anglaise
         QCOMPARE(files("ja", 2), QStringLiteral("%n files"));
         for (const auto& [code, n, form] : {std::tuple{"ar", 0, 0}, {"ar", 2, 2}, {"ar", 103, 3}, {"ar", 11, 4}, {"ar", 100, 5}, {"he", 2, 1}, {"cs", 4, 1}, {"cs", 5, 2},
-                                            {"ro", 0, 1}, {"ro", 119, 1}, {"ro", 20, 2}, {"tr", 1, 0}, {"tr", 2, 1}})
+                                            {"ro", 0, 1}, {"ro", 119, 1}, {"ro", 20, 2}, {"tr", 1, 0}, {"tr", 2, 1}, {"gu", 0, 0}, {"kn", 2, 1}, {"ml", 0, 1}, {"or", 1, 0}})
             QCOMPARE(i18n::pluralForm(QLatin1String(code), n), form);
 
         // Menus, touches d'accès aux commandes et capture

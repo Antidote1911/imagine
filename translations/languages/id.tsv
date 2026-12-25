@@ -263,6 +263,7 @@ Bold Italic	Tebal Miring
 Border	Batas
 Border Thickness	Ketebalan tepi
 Border...	Border…
+Border:	Batas:
 Border…	Border…
 Both	Keduanya
 Both Axes	Kedua Sumbu
@@ -377,7 +378,7 @@ Clear Smart Filters	Hapus Smart Filter
 Click to edit the gradient	Klik untuk mengedit gradien
 Clip Thumbnails to Document Bounds	Pangkas Thumbnail ke Batas Dokumen
 Clip Thumbnails to Layer Bounds	Pangkas Thumbnail ke Batas Layer
-Clipboard	Clipboard
+Clipboard	Papan klip
 Clipped	Terklip
 Clipping Path	Clipping Path
 Clipping Path…	Clipping Path…
@@ -618,7 +619,7 @@ Date created	Tanggal Dibuat
 De-Interlace	De-Interlace
 De-Interlace…	De-Interlace…
 Decontaminate Colors	Dekontaminasi Warna
-Default	Default
+Default	Bawaan
 Default Features	Fitur Default
 Define	Tentukan
 Define Brush Preset…	Tetapkan Preset Kuas…
@@ -871,6 +872,7 @@ File Settings	Pengaturan Berkas
 File:	Berkas:
 Files	File
 Fill	Isi
+Fill Color…	Warna isian…
 Fill Content	Isi Konten
 Fill Layer	Layer Isian
 Fill Opacity	Opasitas Isian
@@ -1095,7 +1097,7 @@ History Log	Log Riwayat
 History Log…	Log Riwayat…
 History Options…	Opsi Riwayat…
 History States:	Status riwayat:
-Home	Home
+Home	Beranda
 Horizontal	Horizontal
 Horizontal Centers	Tengah Horizontal
 Horizontal Scale:	Skala horizontal:
@@ -1180,7 +1182,9 @@ Italic	Miring
 JPEG Options	Opsi JPEG
 Japanese	Jepang
 Just now	baru saja
+Justification	Justifikasi
 Justification:	Justifikasi:
+Justification…	Justifikasi…
 Justify All	Rata penuh semua
 Justify Last Centered	Rata penuh, baris terakhir di tengah
 Justify Last Left	Rata penuh, baris terakhir di kiri
@@ -1233,7 +1237,7 @@ Layer Style…	Gaya Layer…
 Layer Via Copy	Layer via Salin
 Layer Via Cut	Layer via Potong
 Layer from Background…	Layer dari Background…
-Layer mask	Mask Layer
+Layer mask	Masker lapisan
 Layer:	Layer:
 Layers	Layer
 Layers Panel Options	Opsi Panel Lapisan
@@ -1434,7 +1438,7 @@ Minimum Depth	Kedalaman Minimum
 Minimum Diameter	Diameter Minimum
 Minimum Roundness	Kebulatan Minimum
 Minimum…	Minimum…
-Mirror	Cermin
+Mirror	Cerminkan
 Miter	Tajam
 Mix Jitter	Jitter Campuran
 Mix:	Campur:
@@ -2217,7 +2221,7 @@ Step Backward	Mundur Satu Langkah
 Step Forward	Maju Satu Langkah
 Step by Step	Langkah demi langkah
 Stippled	Bertitik
-Stop	Berhenti
+Stop	Hentikan
 Stop Color	Warna Titik
 Stop for Errors	Berhenti Saat Error
 Stop playing/recording	Hentikan putar/rekam
@@ -2490,8 +2494,8 @@ Zoom In	Perbesar
 Zoom Out	Perkecil
 Zoom Resizes Windows	Zoom mengubah ukuran jendela
 Zoom Tool	Alat Zoom
-Zoom in	Zoom in
-Zoom out	Zoom out
+Zoom in	Perbesar
+Zoom out	Perkecil
 Zoom with Scroll Wheel	Zoom dengan roda scroll
 Zoom with Trackpad Pinch	Zoom dengan cubit trackpad
 adjustment	Penyesuaian

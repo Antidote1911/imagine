@@ -5,6 +5,10 @@
  pixels	ピクセル
 %1 (%2)	%1（%2）
 %1 (was %2)	%1 (変更前 %2)
+%1 B	%1 B
+%1 GB	%1 GB
+%1 KB	%1 KB
+%1 MB	%1 MB
 %1 h ago	%1 時間前
 %1 min ago	%1 分前
 %1 px x %2 px (%3 ppi)	%1 px × %2 px (%3 ppi)
@@ -48,6 +52,7 @@
 8 bits/channel	8 ビット/チャンネル
 90° Clockwise	時計回りに 90°
 90° Counter Clockwise	反時計回りに 90°
+A:	A:
 AI Integrations	AI 連携
 AI Integrations…	AI 連携…
 Absolute	絶対
@@ -94,6 +99,7 @@ Adobe	Adobe
 Advanced	詳細設定
 Advanced Blending	高度な合成
 Advanced Controls	詳細コントロール
+After	後
 Again	もう一度
 Align	整列
 Align Bottom Edges	下端を揃える
@@ -157,6 +163,8 @@ Apply Layer Mask	レイヤーマスクを適用
 Apply Per Tip	先端ごとに適用
 Arbitrary…	角度を指定…
 Arc	円弧
+Arc Lower	アーチ (下)
+Arc Upper	アーチ (上)
 Arch	アーチ
 Area	面積
 Area:	面積:
@@ -187,6 +195,7 @@ Assign Profile…	プロファイルを割り当て…
 Assign working space	作業用スペースを割り当て
 Attempt to Automatically Align Source Images	ソース画像の自動整列を試す
 Author	作成者
+Author Title:	作者のタイトル:
 Author:	作成者:
 Auto	自動
 Auto Add/Delete	自動追加・削除
@@ -233,6 +242,7 @@ Basic Latin	基本ラテン文字
 Batch	バッチ処理
 Batch…	バッチ処理…
 Beep When Done	完了時にビープ音を鳴らす
+Before	前
 Begin recording	記録を開始
 Behind	背面
 Bend:	曲げ:
@@ -291,6 +301,7 @@ Bold Italic	太字斜体
 Border	境界
 Border Thickness	枠の太さ
 Border...	境界…
+Border:	境界:
 Border…	境界…
 Both	両方
 Both Axes	両方の軸
@@ -332,6 +343,7 @@ Bundle Arrow-Key Nudges	矢印キーの移動をまとめる
 Burlap	麻布
 Burn Tool	焼き込みツール
 Button Mode	ボタンモード
+CMYK	CMYK
 CMYK Color	CMYK カラー
 CMYK Sliders	CMYK スライダー
 CMYK Spectrum	CMYK スペクトル
@@ -346,6 +358,7 @@ Camera Data	カメラデータ
 Camera Make	カメラのメーカー
 Camera Model	カメラのモデル
 Cancel	キャンセル
+Cancel Transform	変形をキャンセル
 Cancel transform (Esc)	変形をキャンセル(Esc)
 Canvas	カンバス
 Canvas Extension Color:	カンバス拡張カラー:
@@ -464,8 +477,10 @@ Color Noise Reduction	カラーノイズの軽減
 Color Overlay	カラーオーバーレイ
 Color Overlay…	カラーオーバーレイ…
 Color Picker	カラーピッカー
+Color Picker (Background Color)	カラーピッカー (背景色)
 Color Picker (Crop Shield Color)	カラーピッカー (切り抜きシールドのカラー)
 Color Picker (Fill Color)	カラーピッカー (塗りつぶしカラー)
+Color Picker (Foreground Color)	カラーピッカー (描画色)
 Color Picker (Solid Color)	カラーピッカー (べた塗り)
 Color Picker (Stroke Color)	カラーピッカー (線のカラー)
 Color Picker (Text Color)	カラーピッカー (文字色)
@@ -476,6 +491,7 @@ Color Profile:	カラープロファイル:
 Color Range	色域指定
 Color Range…	色域指定…
 Color Replacement Tool	色の置き換えツール
+Color Sampler Tool	カラーサンプラーツール
 Color Settings…	カラー設定…
 Color Space	カラースペース
 Color Table	カラーテーブル
@@ -494,6 +510,7 @@ Columns:	列数:
 Combine Shapes	シェイプを合成
 Command	コマンド
 Comment:	コメント:
+Commit Transform	変形を確定
 Compatibility:	互換性:
 Concise	簡潔
 Conditional Mode Change	条件付きカラーモード変更
@@ -546,6 +563,8 @@ Copies:	コピー:
 Copy	コピー
 Copy Color as HTML	カラーを HTML としてコピー
 Copy Color's Hex Code	カラーの 16 進コードをコピー
+Copy Complete Stroke	ストローク全体をコピー
+Copy Fill	塗りをコピー
 Copy Layer Style	レイヤースタイルをコピー
 Copy Merged	統合部分をコピー
 Copy Texture to Other Tools	テクスチャを他のツールにコピー
@@ -566,7 +585,7 @@ Correction:	補正:
 Count	カウント
 Count Jitter	数のジッター
 Count Tool	カウントツール
-Count:	カウント:
+Count:	個数:
 Count: %1	カウント: %1
 Cove - Deep	入り江 - 深
 Cove - Shallow	入り江 - 浅
@@ -589,6 +608,7 @@ Create Rectangle	長方形を作成
 Create Smart Object after Loading Layers	レイヤーの読み込み後にスマートオブジェクトを作成
 Create Texture	テクスチャを作成
 Create Triangle	三角形を作成
+Create Vector Mask	ベクトルマスクを作成
 Create Video Timeline	ビデオタイムラインを作成
 Create Warped Text	ワープテキストを作成
 Create Work Path	作業用パスを作成
@@ -676,6 +696,7 @@ Day for Night	デイ・フォー・ナイト
 De-Interlace	インターレース解除
 De-Interlace…	インターレース解除…
 Decontaminate Colors	不要なカラーの除去
+Deep	ディープ
 Deep Blue	濃い青
 Deep Emerald	濃いエメラルド
 Deep Red	濃い赤
@@ -763,7 +784,10 @@ Direction Balance	方向のバランス
 Direction:	方向:
 Disable Filter Mask	フィルターマスクを無効にする
 Disable Layer Mask	レイヤーマスクを無効にする
+Disable Mask	マスクを無効にする
 Disable Smart Filters	スマートフィルターを無効にする
+Disable Symmetry Path	対称パスを無効にする
+Disabled	無効
 Discard Layers and Save a Copy	レイヤーを破棄してコピーを保存
 Discard the embedded profile (don't color manage)	埋め込みプロファイルを破棄 (カラーマネジメントしない)
 Discontiguous	不連続
@@ -801,7 +825,7 @@ Done	完了
 Don’t Import	読み込まない
 Dot	ドット
 Dots	ドット
-Down	下
+Down	下へ
 Download:	ダウンロード:
 Draft	ドラフト
 Drop Shadow	ドロップシャドウ
@@ -849,7 +873,7 @@ Edit Type…	文字を編集…
 Edit in Quick Mask Mode	クイックマスクモードで編集
 Edit...	編集…
 Effect	効果
-Effects	効果
+Effects	エフェクト
 Efficiency	効率
 Efficiency: 100%	効率: 100%
 Elevation:	仰角:
@@ -868,6 +892,7 @@ Enable Crop Shield	切り抜きシールドを有効にする
 Enable Floating Document Window Docking	浮動ドキュメントウィンドウのドッキングを有効にする
 Enable Generator	自動生成を有効にする
 Enable Layer Mask	レイヤーマスクを有効にする
+Enable Mask	マスクを有効化
 Enable Narrow Options Bar	幅の狭いオプションバーを有効にする
 Enable Smart Filters	スマートフィルターを有効にする
 Enable Vector Mask	ベクトルマスクを有効にする
@@ -934,6 +959,7 @@ Fade…	フェード…
 Faux Bold	疑似ボールド
 Faux Italic	疑似イタリック
 Feather	ぼかし
+Feather Radius:	ぼかしの半径:
 Feather:	ぼかし:
 Feather…	境界をぼかす…
 Fewer Points	ポイントを減らす
@@ -951,7 +977,8 @@ File Naming	ファイル名の付け方
 File Settings	ファイル設定
 File:	ファイル:
 Files	ファイル
-Fill	塗り
+Fill	塗りつぶし
+Fill Color…	塗りつぶしの色…
 Fill Content	塗りの内容
 Fill Layer	塗りつぶしレイヤー
 Fill Opacity	塗りの不透明度
@@ -963,7 +990,7 @@ Fill Screen	画面いっぱいに表示
 Fill Settings	塗りつぶし設定
 Fill color	塗りつぶしカラー
 Fill path with foreground color	パスを描画色で塗りつぶす
-Fill:	塗り:
+Fill:	塗りつぶし:
 Fill…	塗りつぶし…
 Film Grain	フィルムグレイン
 Filter	フィルター
@@ -1043,6 +1070,7 @@ Foreground to Background	描画色から背景色へ
 Foreground/Background Jitter	描画色/背景色のジッター
 Format Options	形式オプション
 Format:	書式:
+Forward	進む
 Fractions	分数
 Fragment	フラグメント
 Frame	フレーム
@@ -1052,6 +1080,7 @@ Frame from Layers…	レイヤーからフレーム…
 Frame:	フレーム:
 Free	自由
 Free Transform	自由変形
+Free Transform Path	パスを自由変形
 Freeform Pen Tool	フリーフォームペンツール
 French	フランス語
 Frequency:	線数:
@@ -1246,6 +1275,7 @@ Import	読み込み
 Import Brushes	ブラシを読み込み
 Import Brushes (.abr)	ブラシ (.abr) を読み込み
 Import Brushes…	ブラシを読み込み…
+Import Options	読み込みオプション
 Import Swatches…	スウォッチを読み込み…
 Import keyboard shortcuts?	キーボードショートカットを読み込みますか？
 Import…	読み込み…
@@ -1274,6 +1304,7 @@ Inner Glow	光彩 (内側)
 Inner Glow…	光彩 (内側)…
 Inner Shadow	シャドウ (内側)
 Inner Shadow…	シャドウ (内側)…
+Input Levels:	入力レベル:
 Input Mode	入力モード
 Input:	入力:
 Insert Blank Frame	空白フレームを挿入
@@ -1297,6 +1328,7 @@ Inverse	選択範囲を反転
 Invert	階調の反転
 Invert All	すべて反転
 Invert Mask	マスクを反転
+Invert Selection	選択範囲を反転
 Invert…	反転…
 Iris Blur	虹彩絞りぼかし
 Iris Blur…	虹彩絞りぼかし…
@@ -1307,7 +1339,9 @@ JPEG Options	JPEG オプション
 Jag:	ギザギザ:
 Japanese	日本語
 Just now	たった今
+Justification	行揃え
 Justification:	行揃え:
+Justification…	行揃え…
 Justify All	均等配置 (最終行も)
 Justify Last Centered	最終行中央揃えの両端揃え
 Justify Last Left	最終行左揃えの両端揃え
@@ -1502,11 +1536,13 @@ Make Layer Visibility Changes Undoable	レイヤーの表示/非表示の変更�
 Make Portrait	縦向きにする
 Make Ramp Web Safe	ランプを Web セーフにする
 Make Selection	選択範囲を作成
+Make Selection from Path	パスから選択範囲を作成
 Make Selection...	選択範囲を作成…
 Make Selection…	選択範囲を作成…
+Make Symmetry Path	対称パスを作成
 Make Work Path	作業用パスを作成
-Make Work Path...	作業用パスを作成…
-Make Work Path…	作業用パスを作成…
+Make Work Path...	ワークパスを作成…
+Make Work Path…	ワークパスを作成…
 Make work path from selection	選択範囲から作業用パスを作成
 Make:	作成:
 Map Document:	マップのドキュメント:
@@ -1602,6 +1638,7 @@ Model:	モデル:
 Modifier Keys	修飾キー
 Modify	選択範囲を修正
 Monitor RGB	モニター RGB
+Monitor profile:	モニタープロファイル:
 Monochromatic	モノクロ
 Monochrome	モノクロ
 More Options…	その他のオプション…
@@ -1691,6 +1728,7 @@ No Character Style	文字スタイルなし
 No Color	カラーなし
 No Color Management	カラーマネジメントなし
 No Dither	ディザなし
+No Image	画像なし
 No Properties	プロパティなし
 No Spelling Suggestions	スペルの候補はありません
 No Thumbnails	サムネールなし
@@ -1798,6 +1836,8 @@ Paragraph Styles	段落スタイル
 Paragraph Styles Panel	段落スタイルパネル
 Pass Through	通過
 Paste	貼り付け
+Paste Complete Stroke	ストローク全体をペースト
+Paste Fill	塗りをペースト
 Paste Into	選択範囲内に貼り付け
 Paste Layer Style	レイヤースタイルを貼り付け
 Paste Lorem Ipsum	ダミーテキストを貼り付け
@@ -1836,6 +1876,7 @@ Pencil	鉛筆
 Pencil Tool	鉛筆ツール
 Pencil Width	鉛筆の幅
 Percent	パーセント
+Percentile:	パーセンタイル:
 Perceptual	知覚的
 Performance	パフォーマンス
 Performance…	パフォーマンス…
@@ -1966,7 +2007,7 @@ Pupil Size:	瞳のサイズ:
 Puppet Warp	パペットワープ
 Purge	メモリを解放
 Purity	純度
-Purple	紫
+Purple	パープル
 Pyramids	ピラミッド
 Quality	画質
 Quality:	画質:
@@ -2046,6 +2087,7 @@ Relink to File	ファイルに再リンク
 Relink to File…	ファイルに再リンク…
 Reload Frame	フレームを再読み込み
 Remember Settings	設定を保存
+Remove All	すべて削除
 Remove All Pins	すべてのピンを削除
 Remove Background	背景を削除
 Remove Black Matte	黒マットを削除
@@ -2079,8 +2121,10 @@ Resample:	再サンプル:
 Reselect	再選択
 Reset	初期化
 Reset Alignment	位置をリセット
+Reset All	すべてリセット
 Reset All Locked Settings	ロックされた設定をすべて初期化
 Reset All Tools	すべてのツールをリセット
+Reset All…	すべてリセット…
 Reset Swatches	スウォッチを初期化
 Reset Tool	ツールをリセット
 Reset Transform	変形をリセット
@@ -2278,6 +2322,7 @@ Shadows up to:	シャドウの終了:
 Shadows/Highlights	シャドウ・ハイライト
 Shadows/Highlights…	シャドウ・ハイライト…
 Shadows:	シャドウ:
+Shallow	浅い
 Shape	シェイプ
 Shape Blur	ぼかし (シェイプ)
 Shape Blur…	ぼかし (シェイプ)…
@@ -2327,6 +2372,7 @@ Show Overlay	オーバーレイを表示
 Show Sampling Area	サンプリング領域を表示
 Show Sampling Ring	サンプリングリングを表示
 Show Slice Numbers	スライス番号を表示
+Show Statistics	統計情報を表示
 Show Transformation Values:	変形値を表示:
 Show in Folder	フォルダーで表示
 Show:	表示:
@@ -2344,6 +2390,7 @@ Size:	サイズ:
 Sketch	スケッチ
 Skew	斜体
 Skewness	歪度
+Skip	スキップ
 Skip Transform when Placing	配置時に変形をスキップ
 Sky	空
 Slant	傾斜
@@ -2518,6 +2565,14 @@ Tabloid	タブロイド
 Taper:	先細り:
 Targa Options	Targa オプション
 Target	ターゲット
+Target Channel 3	ターゲットチャンネル 3
+Target Channel 4	ターゲットチャンネル 4
+Target Channel 5	ターゲットチャンネル 5
+Target Channel 6	ターゲットチャンネル 6
+Target Channel 7	ターゲットチャンネル 7
+Target Channel 8	ターゲットチャンネル 8
+Target Channel 9	ターゲットチャンネル 9
+Target Composite Channel	ターゲット合成チャンネル
 Target Path	ターゲットパス
 Target:	対象:
 Technique:	テクニック:
@@ -2536,6 +2591,7 @@ Texturizer	テクスチャ化
 Thickness:	太さ:
 Thin	シン
 This Layer:	現在のレイヤー:
+This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	このスマートオブジェクトは、続行する前にラスタライズする必要があります。「コンテンツを編集」は使用できなくなります。スマートオブジェクトをラスタライズしますか?
 Threshold	しきい値
 Threshold Level:	しきい値レベル:
 Threshold…	2 階調化…
@@ -2565,6 +2621,7 @@ Tiny Lens	小さなレンズ
 Titling Alternates	タイトル用代替字形
 Toggle Last State	直前の状態と切り替え
 Toggle text orientation	文字の方向を切り替え
+Toggle the Brush Settings panel	ブラシ設定パネルを切り替え
 Tolerance:	許容値:
 Tool Presets	ツールプリセット
 Tool:	ツール:
@@ -2610,6 +2667,7 @@ Type:	種類:
 Type…	文字…
 UI Font Size:	UI のフォントサイズ:
 Unavailable in this color mode	このカラーモードでは使用できません
+Uncached Refresh	キャッシュなしで更新
 Undefined Areas	未定義の領域
 Underline	下線
 Underlying Layer:	下のレイヤー:
@@ -2626,6 +2684,7 @@ Units:	単位:
 Unix	Unix
 Unknown	不明
 Unlink Layer Mask	レイヤーマスクのリンクを解除
+Unlocked	ロック解除
 Unsharp Mask	アンシャープマスク
 Unsharp Mask…	アンシャープマスク…
 Untagged %1	タグなし %1
@@ -2696,6 +2755,7 @@ W	W
 W x H x Resolution	幅 x 高さ x 解像度
 W:	W:
 WIA Support…	WIA サポート…
+Warming Filter (85)	暖色フィルター (85)
 Warning	警告
 Warp	ワープ
 Warp Text	文字ワープ
@@ -2724,6 +2784,7 @@ White Intensity	白の強さ
 White Is High	白を高く
 White Matte	白の背景
 Whites	白レベル
+Whole Word	単語単位
 Wide Blurry	広くぼやけた
 Wide Sharp	広くシャープ
 Width	幅
@@ -2739,6 +2800,7 @@ Working Black Plate	作業用ブラック版
 Working CMY Plates	作業用 CMY 版
 Working CMYK	作業用 CMYK
 Working Cyan Plate	作業用シアン版
+Working Gray	作業用グレー
 Working Magenta Plate	作業用マゼンタ版
 Working Space	作業用スペース
 Working Spaces	作業用スペース
@@ -2770,6 +2832,7 @@ Zoom in	拡大
 Zoom out	縮小
 Zoom with Scroll Wheel	スクロールホイールでズーム
 Zoom with Trackpad Pinch	トラックパッドのピンチでズーム
+a:	A:
 adjustment	色調補正
 adjustment layer	色調補正レイヤー
 black	極太
@@ -2780,11 +2843,12 @@ compression	圧縮
 copy	コピー
 current	現在
 curve	カーブ
+disabled	無効
 enabled	有効
 f-stop:	絞り値:
 files	ファイル
-fill	塗り
-green	緑
+fill	塗りつぶし
+green	グリーン
 image	画像
 inches	インチ
 layer	レイヤー
@@ -2795,6 +2859,7 @@ mask	マスク
 new	新規
 off	オフ
 on	オン
+out of memory	メモリ不足
 pixel	ピクセル
 pixels	ピクセル
 pixels/inch	ピクセル/インチ

@@ -292,6 +292,7 @@ Bold Italic	Negrita cursiva
 Border	Borde
 Border Thickness	Grosor del borde
 Border...	Borde…
+Border:	Borde:
 Border…	Borde…
 Both	Ambas
 Both Axes	Ambos ejes
@@ -965,6 +966,7 @@ File Settings	Ajustes de archivo
 File:	Archivo:
 Files	Archivos
 Fill	Relleno
+Fill Color…	Color de relleno…
 Fill Content	Contenido de relleno
 Fill Layer	Capa de relleno
 Fill Opacity	Opacidad del relleno
@@ -1323,7 +1325,9 @@ JPEG Options	Opciones de JPEG
 Jag:	Dentado:
 Japanese	Japonés
 Just now	ahora mismo
+Justification	Justificación
 Justification:	Justificación:
+Justification…	Justificación…
 Justify All	Justificar todo
 Justify Last Centered	Justificar última centrada
 Justify Last Left	Justificar última a la izquierda

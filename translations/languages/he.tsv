@@ -94,6 +94,7 @@ Advanced Blending	מיזוג מתקדם
 Advanced Controls	פקדים מתקדמים
 After	אחרי
 Again	שוב
+Airbrush Pressure Flow	מברשת אוויר - זרימה לפי לחיצת עט
 Align	יישור
 Align Horizontal Centers	יישר מרכזים אופקיים
 Align Left Edges	יישר קצוות שמאליים
@@ -287,6 +288,7 @@ Bold Italic	מודגש ונטוי
 Border	גבול
 Border Thickness	עובי גבול
 Border...	גבול…
+Border:	גבול:
 Border…	גבול…
 Both	שניהם
 Both Axes	שני הצירים
@@ -311,12 +313,14 @@ Bristle Detail:	פרטי זיף:
 Browse	עיון
 Browse…	עיון…
 Brush	מברשת
+Brush Leash Color:	צבע קו החיבור של המברשת:
 Brush Pose	תנוחת מברשת
 Brush Preview	תצוגה מקדימה של מברשת
 Brush Projection	הטלת מברשת
 Brush Settings	הגדרות מברשת
 Brush Size	גודל מברשת
 Brush Strokes	משיכות מברשת
+Brush Tip Outline	מתאר קצה המברשת
 Brush Tip Shape	צורת קצה מברשת
 Brush Tool	כלי מברשת
 Brush Tool Options	אפשרויות כלי מברשת
@@ -350,6 +354,7 @@ Canvas Extension Color:	צבע הרחבת קנבס:
 Canvas Guides	קווים מנחים של קנבס
 Canvas Size	גודל קנבס
 Canvas Size…	גודל קנבס…
+Canvas Texture	מרקם קנבס
 Caps:	קצוות (Caps):
 Capture	לכוד
 Capture Brush Size in Preset	לכוד גודל מברשת בערכה
@@ -362,6 +367,7 @@ Center Columns	מרכוז עמודות
 Center Crop Marks	סימוני חיתוך מרכזיים
 Center text	מרכז את הטקסט
 Centimeters	סנטימטרים
+Chalk	גיר
 Chalk Area	אזור גיר
 Change	שנה
 Change All	שנה הכול
@@ -373,6 +379,7 @@ Channel:	ערוץ:
 Channels	ערוצים
 Channels:	ערוצים:
 Character	תו
+Character Alignment	יישור תווים
 Character Panel	פאנל תווים
 Character Styles	סגנונות תווים
 Character Styles Panel	פאנל סגנונות תווים
@@ -501,6 +508,7 @@ Conditional Mode Change…	שינוי מצב מותנה…
 Cone	חרוט
 Cone - Inverted	חרוט - הפוך
 Cone:	חרוט:
+Confetti	קונפטי
 Conform	התאמה (Conform)
 Consolidate All to Tabs	אחד הכול לכרטיסיות
 Constant:	קבוע:
@@ -541,6 +549,9 @@ Convert to Shape	המר לצורה
 Convert to Smart Object	המר לאובייקט חכם
 Convert to sRGB	המר ל-sRGB
 Convert to the working space (%1)	המר למרחב העבודה (%1)
+Cooling Filter (80)	מסנן קירור (80)
+Cooling Filter (82)	מסנן קירור (82)
+Cooling Filter (LBB)	מסנן קירור (LBB)
 Copies:	עותקים:
 Copy	העתק
 Copy Color as HTML	העתק צבע כ-HTML
@@ -708,6 +719,7 @@ Delete Filter Mask	מחק מסכת מסנן
 Delete Frame	מחק פריים
 Delete Group	מחק קבוצה
 Delete Group…	מחק קבוצה…
+Delete Hidden Layers	מחיקת שכבות מוסתרות
 Delete Layer	מחק שכבה
 Delete Layer Comp	מחק קומפ שכבות
 Delete Layer Mask	מחק מסכת שכבה
@@ -805,11 +817,15 @@ Dot	נקודה
 Dots	נקודות
 Down	מטה
 Draft	טיוטה
+Draws a crosshair at the center of the brush outline.	מציג צלב כוונת במרכז מתאר המברשת.
 Drop Shadow	צל נפל
 Drop Shadow…	צל נפל…
+Dry Bristle	מברשת זיפים יבשה
 Dry Brush	מברשת יבשה
+Dry Media Brushes	מברשות לציור בחומרים יבשים
 Dual Axis	שני צירים
 Dual Brush	מברשת כפולה
+Dual Grain	גרגיריות כפולה
 Duotone	דו-גוון (Duotone)
 Duplicate	שכפל
 Duplicate Channel	שכפל ערוץ
@@ -953,6 +969,7 @@ File Settings	הגדרות קובץ
 File:	קובץ:
 Files	קבצים
 Fill	מילוי
+Fill Color…	צבע מילוי…
 Fill Content	תוכן מילוי
 Fill Layer	שכבת מילוי
 Fill Opacity	אטימות מילוי
@@ -1035,6 +1052,7 @@ Focal Length:	אורך מוקד:
 Focus Area	אזור מיקוד
 Focus Area…	אזור מיקוד…
 Folder	תיקייה
+Foliage	עלווה
 Font Preview Size	גודל תצוגה מקדימה של גופן
 Font Size:	גודל גופן:
 Font:	גופן:
@@ -1046,6 +1064,7 @@ Foreground/Background Jitter	ריצוד חזית/רקע
 Format Options	אפשרויות תבנית
 Format:	עיצוב:
 Forward	קדימה
+Fractional Widths	רוחבי תווים בשברי פיקסל
 Fractions	שברים
 Fragment	פיצול
 Frame	מסגרת
@@ -1069,6 +1088,7 @@ Full Document	מסמך מלא
 Full Screen	מסך מלא
 Full Screen Mode	מצב מסך מלא
 Full Screen Mode With Menu Bar	מצב מסך מלא עם סרגל תפריטים
+Full Size Brush Tip	קצה מברשת בגודל מלא
 Full Spherical	כדורי מלא
 Functions	פונקציות
 Fuzziness:	עמימות:
@@ -1092,6 +1112,7 @@ Global Light…	אור גלובלי…
 Global Refinements	חידודים גלובליים
 Gloss Contour:	קו מתאר ברק:
 Gloss:	ברק:
+Glossy paper	נייר מבריק
 Glow	זוהר
 Glow Amount	מידת זוהר
 Glow Brightness	בהירות זוהר
@@ -1102,6 +1123,7 @@ Glyphs Panel	פאנל גליפים
 Golden Ratio	היחס הזהב
 Golden Spiral	ספירלת הזהב
 Good	טוב
+Gouache Flat	מברשת גואש שטוחה
 Gradient	מעבר צבעים
 Gradient Editor	עורך מעברי צבעים
 Gradient Map	מפת מעברי צבע
@@ -1122,6 +1144,7 @@ Grainy Dots	נקודות גרגיריות
 Grain…	גרגיריות…
 Graphic Pen	עט גרפי
 Graphic and Web	גרפיקה ואינטרנט
+Grass	עשב
 Gray	אפור
 Gray Value (Maximum)	ערך אפור (מקסימום)
 Gray Value (Mean)	ערך אפור (ממוצע)
@@ -1165,12 +1188,18 @@ HSB Sliders	מחווני HSB
 HSB/HSL	HSB/HSL
 HSL	HSL
 Half Round	חצי עגול
+Halftone Dots	נקודות חצי גוון
 Halftone Pattern	תבנית חצי-טון
 Halftone Screen	מסך חצי-טון
 Hand Tool	כלי יד
 Hard	קשה
 Hard Light	אור קשה
 Hard Mix	מיקס קשה (Hard Mix)
+Hard Pencil	עיפרון קשה
+Hard Round	עגולה קשה
+Hard Round Pressure Opacity	עגולה קשה - אטימות לפי לחיצת עט
+Hard Round Pressure Opacity and Flow	עגולה קשה - אטימות וזרימה לפי לחיצת עט
+Hard Round Pressure Size	עגולה קשה - גודל לפי לחיצת עט
 Hardness	קשיחות
 Hardness:	קשיחות:
 Healing Brush	מברשת ריפוי
@@ -1187,6 +1216,7 @@ Hide All Effects	הסתר את כל האפקטים
 Hide Auto Slices	הסתר פרוסות אוטומטיות
 Hide Layers	הסתר שכבות
 Hide Selection	הסתר בחירה
+Hides the cursor during a stroke, which keeps large brushes responsive.	מסתיר את הסמן במהלך משיכת המברשת כדי לשמור על תגובה מהירה של מברשות גדולות.
 High	גבוה
 High Pass	מעבר עליון
 High Pass…	מעבר עליון (High Pass)…
@@ -1219,6 +1249,7 @@ Horizontal Type Mask Tool	כלי מסכת טקסט אופקי
 Horizontal Type Tool	כלי טקסט אופקי
 Horizontal:	אופקי:
 Horizontally	אופקית
+How thick the brush outline is drawn on the canvas.	עובי מתאר המברשת המוצג על הקנבס.
 Hue	גוון
 Hue Cube	קובייה של גוון
 Hue Jitter	ריצוד גוון
@@ -1269,9 +1300,12 @@ Indigo	אינדיגו
 Infinite	אינסופי
 Inflate	נפיחה
 Info	מידע
+Info Panel Options	אפשרויות פאנל המידע
 Initial Direction	כיוון התחלתי
 Ink Characteristics	מאפייני דיו
 Ink Outlines	קווי מתאר בדיו
+Ink Pen	עט דיו
+Ink Wash Sponge	ספוג לדיו מדולל
 Inner Bevel	הטבעה פנימית
 Inner Glow	זוהר פנימי
 Inner Glow…	זוהר פנימי…
@@ -1310,7 +1344,9 @@ Italic	נטוי
 JPEG Options	אפשרויות JPEG
 Jag:	שבר (Jag):
 Japanese	יפנית
+Justification	יישור לשני הצדדים
 Justification:	יישור לשני הצדדים:
+Justification…	יישור לשני הצדדים…
 Justify All	יישור לשני הצדדים (כולל שורה אחרונה)
 Justify Last Centered	יישור לשני הצדדים, שורה אחרונה ממורכזת
 Justify Last Left	יישור לשני הצדדים, שורה אחרונה לשמאל
@@ -1531,6 +1567,7 @@ Match Location	התאם מיקום
 Match Rotation	התאם סיבוב
 Match Zoom	התאם מידת תקריב
 Matte	מסגרת (Matte)
+Matte paper	נייר מט
 Matte:	מסגרת (Matte):
 Matting	מיסוך קצוות
 Maximize	הגדל למסך מלא
@@ -1682,9 +1719,11 @@ Next Document	המסמך הבא
 Next Note	הערה הבאה
 No	לא
 No Adv. Blending	ללא מיזוג מתקדם
+No Break	ללא שבירת שורה
 No Character Style	בלי סגנון תווים
 No Color	בלי צבע
 No Color Management	בלי ניהול צבע
+No Cursor While Painting	ללא סמן בעת ציור
 No Dither	בלי דיתור
 No Image	אין תמונה
 No Layer Effects	ללא אפקטי שכבה
@@ -1698,6 +1737,7 @@ Noise	רעש
 Noise:	רעש:
 None	ללא
 Normal	רגיל
+Normal Brush Tip	קצה מברשת רגיל
 Not Clipped	לא גזור
 Not Empty	לא ריק
 Not Linked	לא מקושר
@@ -1721,6 +1761,7 @@ Off	כבוי
 Offset	היסט
 Offset:	היסט:
 Offset…	היסט…
+Oil Bristle	מברשת זיפים לצבעי שמן
 Oil Paint	צבעי שמן
 Oil Paint…	צבעי שמן…
 Oldstyle	ספרות עתיקות
@@ -1757,6 +1798,10 @@ Original	מקורי
 Original Ratio	יחס מקורי
 Ornaments	קישוטים
 Other	אחר
+Other Cursors	סמנים אחרים
+Other Cursors:	סמנים אחרים:
+Other tools show a crosshair as the pointer.	כלים אחרים מציגים צלב כוונת כסמן.
+Other tools show their tool icon as the pointer.	כלים אחרים מציגים את סמל הכלי שלהם כסמן.
 Other…	אחר…
 Out from Center	מהמרכז חוצה
 Out of Gamut	מחוץ לטווח הצבעים
@@ -1784,6 +1829,10 @@ Paint Bucket Tool	כלי דלי צבע
 Paint Daubs	כתמי צבע
 Paint Overlay	שכבת-על צבע
 Painting	ציור
+Painting Cursors	סמני ציור
+Painting Cursors:	סמני ציור:
+Painting tools show a crosshair as the pointer.	כלי ציור מציגים צלב כוונת כסמן.
+Painting tools show their tool icon as the pointer.	כלי ציור מציגים את סמל הכלי שלהם כסמן.
 Palette Knife	סכין צבעים (Palette Knife)
 Panel Menu	תפריט פאנל
 Panel Options...	אפשרויות פאנל…
@@ -1805,6 +1854,7 @@ Paste Lorem Ipsum	הדבק Lorem Ipsum
 Paste Outside	הדבק בחוץ
 Paste Special	הדבקה מיוחדת
 Paste in Place	הדבק במקום
+Pastel	פסטל
 Patch	טלאי
 Patch Tool	כלי טלאי
 Patch:	טלאי:
@@ -1989,6 +2039,7 @@ Radial Blur…	טשטוש רדיאלי…
 Radial Gradient	מעבר צבעים רדיאלי
 Radius	רדיוס
 Radius:	רדיוס:
+Rake	מברשת מסרק
 Random	אקראי
 Randomize Length	אורך אקראי
 Range	טווח
@@ -2081,7 +2132,9 @@ Reset Alignment	אפס יישור
 Reset All	אפס הכול
 Reset All Locked Settings	אפס את כל ההגדרות הנעולות
 Reset All Tools	אפס את כל הכלים
+Reset All Warning Dialogs	אפס את כל תיבות הדו-שיח של האזהרות
 Reset All…	אפס הכול…
+Reset Character	איפוס עיצוב תווים
 Reset Swatches	אפס דוגמיות
 Reset Tool	אפס כלי
 Reset Transform	אפס שינוי צורה
@@ -2326,9 +2379,10 @@ Show	הצג
 Show All Menu Items	הצג את כל פריטי התפריט
 Show Altered Video	הצג וידאו ששונה
 Show Backdrop	הצג רקע (Backdrop)
+Show Brush Leash While Smoothing	הצג קו חיבור של המברשת בעת החלקה
 Show Channels in Color	הצג ערוצים בצבע
 Show Cropped Area	הצג אזור חתוך
-Show Crosshair in Brush Tip	הצג כוונת בקצה המברשת
+Show Crosshair in Brush Tip	הצג צלב כוונת בקצה המברשת
 Show Extras Options	הצג אפשרויות תוספות
 Show Extras Options…	הצג אפשרויות תוספות…
 Show Font Names in English	הצג שמות גופנים באנגלית
@@ -2339,7 +2393,7 @@ Show Layers	הצג שכבות
 Show Mask	הצג מסכה
 Show Mesh	הצג רשת
 Show New Snapshot Dialog by Default	הצג תיבת דו-שיח של תצלום מצב חדש כברירת מחדל
-Show Only Crosshair While Painting	הצג רק כוונת בעת ציור
+Show Only Crosshair While Painting	הצג רק צלב כוונת בעת ציור
 Show Overlay	הצג שכבת-על
 Show Sampling Area	הצג אזור דגימה
 Show Sampling Ring	הצג טבעת דגימה
@@ -2348,6 +2402,7 @@ Show Statistics	הצג סטטיסטיקה
 Show Transformation Values:	הצג ערכי שינוי צורה:
 Show in Folder	הצג בתיקייה
 Show:	הצג:
+Shows just a crosshair during a stroke, which keeps large brushes responsive.	מציג רק צלב כוונת במהלך משיכת המברשת כדי לשמור על תגובה מהירה של מברשות גדולות.
 Sides	צלעות
 Similar	דומה
 Simple	פשוט
@@ -2397,6 +2452,11 @@ Snap To	הצמד אל
 Snap to Origin	הצמד למקור
 Soft	רך
 Soft Light	אור רך
+Soft Pencil	עיפרון רך
+Soft Round	עגולה רכה
+Soft Round Pressure Opacity	עגולה רכה - אטימות לפי לחיצת עט
+Soft Round Pressure Opacity and Flow	עגולה רכה - אטימות וזרימה לפי לחיצת עט
+Soft Round Pressure Size	עגולה רכה - גודל לפי לחיצת עט
 Soften	החלשה (Soften)
 Soften:	החלשה (Soften):
 Softness	רכות
@@ -2415,6 +2475,7 @@ Spacing	ריווח
 Spacing:	ריווח:
 Sparkle	ניצוץ
 Spatter	התזה
+Special Effects Brushes	מברשות לאפקטים מיוחדים
 Speckle	נקודות (Speckle)
 Speed:	מהירות:
 Spell check complete.	בדיקת האיות הושלמה.
@@ -2432,6 +2493,7 @@ Split warp crosswise	פצל עיוות לרוחב
 Split warp vertically	פצל עיוות אנכית
 Split:	פיצול:
 Sponge	ספוג
+Sponge Texture	מרקם ספוג
 Sponge Tool	כלי ספוג
 Spot	ספוט
 Spot Color	צבע ספוט (Spot)
@@ -2453,6 +2515,7 @@ Standard	תקני
 Standard Deviation	סטיית תקן
 Standard Ligatures	ליגטורות תקניות
 Standard Screen Mode	מצב מסך תקני
+Standard Vertical Roman Alignment	יישור תקני של אותיות לטיניות בטקסט אנכי
 Star	כוכב
 Star Ratio	יחס כוכב
 Star Ratio:	יחס כוכב:
@@ -2466,6 +2529,7 @@ Std Dev:	סטיית תקן:
 Step Backward	צעד אחורה
 Step Forward	צעד קדימה
 Step by Step	צעד אחר צעד
+Stipple	צביעה בנקודות
 Stippled	מנוקד (Stippled)
 Stop	עצור
 Stop Color	צבע נקודת עצירה
@@ -2528,6 +2592,7 @@ Swash	סוופ
 Swatches	דוגמיות צבע
 Switch between free transform and warp modes	החלף בין מצבי שינוי צורה חופשי ועיוות
 Symbols	סמלים
+System Layout	פריסה לפי המערכת
 TIFF Options	אפשרויות TIFF
 Table	טבלה
 Table:	טבלה:
@@ -2548,6 +2613,7 @@ Target Channel 9	ערוץ יעד 9
 Target Composite Channel	ערוץ מרוכב יעד
 Target Path	נתיב יעד
 Target:	יעד:
+Tate-Chu-Yoko	טקסט אופקי בתוך טקסט אנכי
 Technique:	שיטה:
 Temperature	טמפרטורה
 Templates…	תבניות…
@@ -2561,6 +2627,10 @@ Texture Coverage	כיסוי מרקם
 Texture Each Tip	מרקם לכל קצה
 Texture:	מרקם:
 Texturizer	יוצר מרקם (Texturizer)
+The brush outline marks the whole area the brush covers.	מתאר המברשת מסמן את כל השטח שהיא מכסה.
+The brush outline marks where the brush paints at half strength.	מתאר המברשת מסמן את המקום שבו המברשת מציירת בעוצמה של 50%.
+The color of the line that joins a smoothed stroke to the pointer.	צבע הקו המחבר משיכת מברשת שעברה החלקה לסמן.
+The color of the preview shown while you edit a brush.	צבע התצוגה המקדימה המוצגת בעת עריכת מברשת.
 Thickness:	עובי:
 Thin	דק
 This Layer:	שכבה זו:
@@ -2727,7 +2797,9 @@ W	W
 W x H x Resolution	W x H x רזולוציה
 W:	W:
 WIA Support…	תמיכת WIA…
+Warming Filter (81)	מסנן חימום (81)
 Warming Filter (85)	מסנן חימום (85)
+Warming Filter (LBA)	מסנן חימום (LBA)
 Warning	אזהרה
 Warp	עיוות (Warp)
 Warp Text	עיוות טקסט
@@ -2735,8 +2807,11 @@ Warp Text…	עיוות טקסט…
 Warp:	עיוות:
 Water Paper	נייר מים
 Watercolor	צבעי מים
+Watercolor Wash	צבעי מים - שכבה דלילה
+Watercolor Wet Edges	צבעי מים - קצוות רטובים
 Wave	גל
 Wave…	גל…
+Wax Crayon	צבע שעווה
 Web	אינטרנט
 Web Color	צבע אינטרנט
 Web Color Sliders	מחווני צבע אינטרנט
@@ -2748,8 +2823,10 @@ Weight	משקל
 Weight:	משקל:
 Wet	רטוב
 Wet Edges	קצוות רטובים
+Wet Media Brushes	מברשות לציור בחומרים רטובים
 Wetness Jitter	ריצוד לחות
 Wetness:	לחות:
+While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	כאשר ההחלקה גורמת למשיכת המברשת להשתרך אחרי הסמן, קו מחבר ביניהם.
 White	לבן
 White Clip:	גזירת לבן:
 White Intensity	עוצמת לבן

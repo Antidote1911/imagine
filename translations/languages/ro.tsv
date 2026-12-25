@@ -285,6 +285,7 @@ Bold Italic	Bold cursiv
 Border	Margine
 Border Thickness	Grosime margine
 Border...	Margine…
+Border:	Margine:
 Border…	Margine…
 Both	Ambele
 Both Axes	Ambele axe
@@ -947,6 +948,7 @@ File Settings	Setări fișier
 File:	Fișier:
 Files	Fișiere
 Fill	Umplere
+Fill Color…	Culoare umplere…
 Fill Content	Conținut umplere
 Fill Layer	Strat de umplere
 Fill Opacity	Opacitate umplere
@@ -1258,6 +1260,7 @@ Indigo	Indigo
 Infinite	Infinit
 Inflate	Inflare
 Info	Informații
+Info Panel Options	Opțiuni panou Informații
 Initial Direction	Direcție inițială
 Ink Characteristics	Caracteristici cerneală
 Ink Outlines	Contururi cu tuș
@@ -1297,7 +1300,9 @@ Isolate Layers	Izolare straturi
 Italic	Cursiv
 JPEG Options	Opțiuni JPEG
 Jag:	Zimțat:
+Justification	Justificare
 Justification:	Justificare:
+Justification…	Justificare…
 Justify All	Aliniere completă pentru toate
 Justify Last Centered	Aliniere completă, ultima centrată
 Justify Last Left	Aliniere completă, ultima la stânga
@@ -2658,6 +2663,8 @@ Use Tablet Pressure	Utilizare presiune tabletă
 Use the embedded profile (%1)	Utilizare profil încorporat (%1)
 Use:	Utilizare:
 Uses the foreground and background colors.	Utilizează culorile frontală și de fundal.
+Value	Valoare
+Value:	Valoare:
 Vanishing Point	Punct de fugă
 Vanishing Point: click four corners to create a plane	Punct de fugă: faceți clic pe patru colțuri pentru a crea un plan
 Vanishing Point…	Punct de fugă…

@@ -296,6 +296,7 @@ Bold Italic	Podebljani kurziv
 Border	Okvir
 Border Thickness	Debljina okvira
 Border...	Okvir…
+Border:	Okvir:
 Border…	Okvir…
 Both	Oboje
 Both Axes	Obje ose
@@ -974,6 +975,7 @@ File Settings	Postavke datoteke
 File:	Datoteka:
 Files	Datoteke
 Fill	Ispuna
+Fill Color…	Boja ispune…
 Fill Content	Sadržaj ispune
 Fill Layer	Sloj ispune
 Fill Opacity	Neprozirnost ispune
@@ -1290,6 +1292,7 @@ Indigo	Indigo
 Infinite	Beskonačno
 Inflate	Napuhni
 Info	Informacije
+Info Panel Options	Opcije panela Informacije
 Initial Direction	Početni smjer
 Ink Characteristics	Karakteristike tinte
 Ink Outlines	Obrisi tintom
@@ -1333,7 +1336,9 @@ JPEG Options	JPEG opcije
 Jag:	Nazubljeno:
 Japanese	Japanski
 Just now	upravo sada
+Justification	Obostrano poravnanje
 Justification:	Obostrano poravnanje:
+Justification…	Obostrano poravnanje…
 Justify All	Obostrano poravnaj sve
 Justify Last Centered	Obostrano, posljednji red po sredini
 Justify Last Left	Obostrano, posljednji red lijevo

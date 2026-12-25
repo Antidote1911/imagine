@@ -1,0 +1,2520 @@
+@name	ಕನ್ನಡ
+ %	%
+ Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್
+ pixels	ಪಿಕ್ಸೆಲ್‌ಗಳು
+ pt	pt
+ px	px
+%1 (%2 by %3 pixels)	%1 (%2 x %3 ಪಿಕ್ಸೆಲ್‌ಗಳು)
+%1 (%2)	%1 (%2)
+%1 Folder	%1 ಫೋಲ್ಡರ್
+%1 px	%1 px
+%1. %2	%1. %2
+%1. %2 (current)	%1. %2 (ಪ್ರಸ್ತುತ)
+%1: %2	%1: %2
+'%1' appears more than once in the first line.	'%1' ಮೊದಲ ಸಾಲಿನಲ್ಲಿ ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಾರಿ ಇದೆ.
+100%	100%
+101 by 101 Average	101 x 101 ಸರಾಸರಿ
+11 by 11 Average	11 x 11 ಸರಾಸರಿ
+16 Bits	16 ಬಿಟ್‌ಗಳು
+16 Bits/Channel	16 ಬಿಟ್‌ಗಳು/ಚಾನಲ್
+16 bits/channel	16 ಬಿಟ್‌ಗಳು/ಚಾನಲ್
+180°	180°
+2-up Horizontal	2-ಅಪ್ ಅಡ್ಡ
+2-up Vertical	2-ಅಪ್ ಲಂಬ
+200%	200%
+3 by 3 Average	3 x 3 ಸರಾಸರಿ
+3 x 3	3 x 3
+3-up Horizontal	3-ಅಪ್ ಅಡ್ಡ
+3-up Stacked	3-ಅಪ್ ಪೇರಿಸಿದ
+3-up Vertical	3-ಅಪ್ ಲಂಬ
+30 frames @ 30 fps	30 ಫ್ರೇಮ್‌ಗಳು @ 30 fps
+31 by 31 Average	31 x 31 ಸರಾಸರಿ
+32 Bits	32 ಬಿಟ್‌ಗಳು
+32 Bits/Channel	32 ಬಿಟ್‌ಗಳು/ಚಾನಲ್
+32-bit Preview Options	32-ಬಿಟ್ ಮುನ್ನೋಟ ಆಯ್ಕೆಗಳು
+32-bit Preview Options…	32-ಬಿಟ್ ಮುನ್ನೋಟ ಆಯ್ಕೆಗಳು…
+3DLUT File	3DLUT ಫೈಲ್
+4 x 4	4 x 4
+4-Up	4-ಅಪ್
+4-up	4-ಅಪ್
+5 by 5 Average	5 x 5 ಸರಾಸರಿ
+5 x 5	5 x 5
+50% Gray	50% ಬೂದು
+50% Threshold	50% ಮಿತಿ
+50% gray	50% ಬೂದು
+51 by 51 Average	51 x 51 ಸರಾಸರಿ
+6-up	6-ಅಪ್
+8 Bit	8 ಬಿಟ್
+8 Bits	8 ಬಿಟ್‌ಗಳು
+8 Bits/Channel	8 ಬಿಟ್‌ಗಳು/ಚಾನಲ್
+8 bits/channel	8 ಬಿಟ್‌ಗಳು/ಚಾನಲ್
+90° Clockwise	90° ಪ್ರದಕ್ಷಿಣ
+90° Counter Clockwise	90° ಅಪ್ರದಕ್ಷಿಣ
+A command was canceled or stopped during batch processing. Continue with the next file or stop?	ಬ್ಯಾಚ್ ಸಂಸ್ಕರಣೆಯ ಸಮಯದಲ್ಲಿ ಒಂದು ಆದೇಶವನ್ನು ರದ್ದುಮಾಡಲಾಗಿದೆ ಅಥವಾ ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಮುಂದಿನ ಫೈಲ್‌ನೊಂದಿಗೆ ಮುಂದುವರಿಸಬೇಕೇ ಅಥವಾ ನಿಲ್ಲಿಸಬೇಕೇ?
+A light touch already paints strongly.	ಹಗುರ ಸ್ಪರ್ಶವೂ ಗಾಢವಾಗಿ ಬಣ್ಣ ಹಚ್ಚುತ್ತದೆ.
+AI Blend into Scene	AI ಮೂಲಕ ದೃಶ್ಯದಲ್ಲಿ ಬೆರೆಸಿ
+AI Fill…	AI ತುಂಬುವಿಕೆ…
+AI Integrations	AI ಸಂಯೋಜನೆಗಳು
+AI Integrations…	AI ಸಂಯೋಜನೆಗಳು…
+Abstract	ಅಮೂರ್ತ
+Accelerated	ವೇಗವರ್ಧಿತ
+Action	ಕ್ರಿಯೆ
+Action:	ಕ್ರಿಯೆ:
+Active Layers	ಸಕ್ರಿಯ ಲೇಯರ್‌ಗಳು
+Actual Color	ನಿಜವಾದ ಬಣ್ಣ
+Adaptive Wide Angle	ಅಡಾಪ್ಟಿವ್ ವೈಡ್ ಆ್ಯಂಗಲ್
+Adaptive Wide Angle…	ಅಡಾಪ್ಟಿವ್ ವೈಡ್ ಆ್ಯಂಗಲ್…
+Add Anchor Point	ಆಂಕರ್ ಪಾಯಿಂಟ್ ಸೇರಿಸಿ
+Add Anchor Point Tool	ಆಂಕರ್ ಪಾಯಿಂಟ್ ಸೇರಿಸುವ ಉಪಕರಣ
+Add Frame to Layer	ಲೇಯರ್‌ಗೆ ಫ್ರೇಮ್ ಸೇರಿಸಿ
+Add Image	ಚಿತ್ರ ಸೇರಿಸಿ
+Add Layer Above to Selection	ಮೇಲಿನ ಲೇಯರ್ ಅನ್ನು ಆಯ್ಕೆಗೆ ಸೇರಿಸಿ
+Add Layer Below to Selection	ಕೆಳಗಿನ ಲೇಯರ್ ಅನ್ನು ಆಯ್ಕೆಗೆ ಸೇರಿಸಿ
+Add Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಸೇರಿಸಿ
+Add Mask to Selection	ಮಾಸ್ಕ್ ಅನ್ನು ಆಯ್ಕೆಗೆ ಸೇರಿಸಿ
+Add Noise	ನಾಯ್ಸ್ ಸೇರಿಸಿ
+Add Noise Layer…	ನಾಯ್ಸ್ ಲೇಯರ್ ಸೇರಿಸಿ…
+Add Noise…	ನಾಯ್ಸ್ ಸೇರಿಸಿ…
+Add Open Files	ತೆರೆದ ಫೈಲ್‌ಗಳನ್ನು ಸೇರಿಸಿ
+Add Pin	ಪಿನ್ ಸೇರಿಸಿ
+Add Transparency Mask	ಪಾರದರ್ಶಕತೆ ಮಾಸ್ಕ್ ಸೇರಿಸಿ
+Add Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ಸೇರಿಸಿ
+Add disk…	ಡಿಸ್ಕ್ ಸೇರಿಸಿ…
+Add from Device	ಸಾಧನದಿಂದ ಸೇರಿಸಿ
+Add layer mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಸೇರಿಸಿ
+Add to Mask	ಮಾಸ್ಕ್‌ಗೆ ಸೇರಿಸಿ
+Add to Sample	ಮಾದರಿಗೆ ಸೇರಿಸಿ
+Add to brushed area	ಬ್ರಶ್ ಮಾಡಿದ ಪ್ರದೇಶಕ್ಕೆ ಸೇರಿಸಿ
+Add to mask areas to apply adjustment to more of the image	ಚಿತ್ರದ ಇನ್ನಷ್ಟು ಭಾಗಕ್ಕೆ ಹೊಂದಾಣಿಕೆ ಅನ್ವಯಿಸಲು ಮಾಸ್ಕ್ ಪ್ರದೇಶಗಳಿಗೆ ಸೇರಿಸಿ
+Adds an anchor point to a path.	ಪಾಥ್‌ಗೆ ಆಂಕರ್ ಪಾಯಿಂಟ್ ಸೇರಿಸುತ್ತದೆ.
+Adds text that runs across the page.	ಪುಟದಲ್ಲಿ ಅಡ್ಡವಾಗಿ ಸಾಗುವ ಪಠ್ಯವನ್ನು ಸೇರಿಸುತ್ತದೆ.
+Adds text that runs down the page.	ಪುಟದಲ್ಲಿ ಮೇಲಿನಿಂದ ಕೆಳಕ್ಕೆ ಸಾಗುವ ಪಠ್ಯವನ್ನು ಸೇರಿಸುತ್ತದೆ.
+Adds, moves and resizes artboards.	ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳನ್ನು ಸೇರಿಸುತ್ತದೆ, ಸರಿಸುತ್ತದೆ ಮತ್ತು ಅವುಗಳ ಗಾತ್ರ ಬದಲಿಸುತ್ತದೆ.
+Adjust for Zoom	ಝೂಮ್‌ಗೆ ತಕ್ಕಂತೆ ಹೊಂದಿಸಿ
+Adjust spacing to fit	ಹೊಂದುವಂತೆ ಅಂತರ ಸರಿಪಡಿಸಿ
+Adjust the degree of diffusion	ಪ್ರಸರಣದ ಮಟ್ಟವನ್ನು ಹೊಂದಿಸಿ
+Adjust the text selection box to include up to 3 lines of text.	3 ಸಾಲುಗಳವರೆಗಿನ ಪಠ್ಯ ಒಳಗೊಳ್ಳುವಂತೆ ಪಠ್ಯ ಆಯ್ಕೆ ಪೆಟ್ಟಿಗೆಯನ್ನು ಹೊಂದಿಸಿ.
+Adjustment	ಹೊಂದಾಣಿಕೆ
+Adjustment Brush Tool	ಹೊಂದಾಣಿಕೆ ಬ್ರಶ್ ಉಪಕರಣ
+Adjustment Composite	ಹೊಂದಾಣಿಕೆ ಸಂಯೋಜನೆ
+Adjustment preview	ಹೊಂದಾಣಿಕೆ ಮುನ್ನೋಟ
+Adjustment:	ಹೊಂದಾಣಿಕೆ:
+Adobe	Adobe
+Advanced Blending	ಸುಧಾರಿತ ಮಿಶ್ರಣ
+Advanced Controls	ಸುಧಾರಿತ ನಿಯಂತ್ರಣಗಳು
+After	ನಂತರ
+Again	ಮತ್ತೊಮ್ಮೆ
+Airbrush Pressure Flow	ಏರ್‌ಬ್ರಶ್ ಒತ್ತಡದ ಹರಿವು
+Align Bottom Edges	ಕೆಳ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align Edges	ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align Horizontal Centers	ಅಡ್ಡ ಮಧ್ಯಗಳನ್ನು ಜೋಡಿಸಿ
+Align Left Edges	ಎಡ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align Right Edges	ಬಲ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align To:	ಇದಕ್ಕೆ ಜೋಡಿಸಿ:
+Align Top Edges	ಮೇಲಿನ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align Vertical Centers	ಲಂಬ ಮಧ್ಯಗಳನ್ನು ಜೋಡಿಸಿ
+Align and Distribute	ಜೋಡಿಸಿ ಮತ್ತು ಸಮವಾಗಿ ಹಂಚಿ
+Align bottom edges	ಕೆಳ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align horizontal centers	ಅಡ್ಡ ಮಧ್ಯಗಳನ್ನು ಜೋಡಿಸಿ
+Align left edges	ಎಡ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align right edges	ಬಲ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align top edges	ಮೇಲಿನ ಅಂಚುಗಳನ್ನು ಜೋಡಿಸಿ
+Align vertical centers	ಲಂಬ ಮಧ್ಯಗಳನ್ನು ಜೋಡಿಸಿ
+Align with Layer	ಲೇಯರ್‌ನೊಂದಿಗೆ ಜೋಡಿಸಿ
+Align:	ಜೋಡಿಸಿ:
+Aligned	ಜೋಡಿಸಿದ
+All Paths	ಎಲ್ಲಾ ಪಾಥ್‌ಗಳು
+All Visible Layers	ಗೋಚರಿಸುವ ಎಲ್ಲಾ ಲೇಯರ್‌ಗಳು
+Allow Continue	ಮುಂದುವರಿಯಲು ಅನುಮತಿಸಿ
+Allow Non-Linear History	ರೇಖೀಯವಲ್ಲದ ಇತಿಹಾಸವನ್ನು ಅನುಮತಿಸಿ
+Alternate patterns	ಪ್ಯಾಟರ್ನ್‌ಗಳನ್ನು ಪರ್ಯಾಯವಾಗಿ ಬಳಸಿ
+Altitude:	ಎತ್ತರದ ಕೋನ:
+Always Create Smart Objects when Placing	ಇರಿಸುವಾಗ ಯಾವಾಗಲೂ ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್‌ಗಳನ್ನು ರಚಿಸಿ
+Always Show Guides	ಯಾವಾಗಲೂ ಗೈಡ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Always Show Overlay	ಯಾವಾಗಲೂ ಓವರ್‌ಲೇ ತೋರಿಸಿ
+Always use Pressure for Opacity	ಅಪಾರದರ್ಶಕತೆಗೆ ಯಾವಾಗಲೂ ಒತ್ತಡ ಬಳಸಿ
+Always use Pressure for Size	ಗಾತ್ರಕ್ಕೆ ಯಾವಾಗಲೂ ಒತ್ತಡ ಬಳಸಿ
+Ambience:	ಸುತ್ತಲಿನ ಬೆಳಕು:
+Amount	ಪ್ರಮಾಣ
+Amount:	ಪ್ರಮಾಣ:
+Analysis	ವಿಶ್ಲೇಷಣೆ
+Anamorphic 2:1 (2)	ಅನಾಮಾರ್ಫಿಕ್ 2:1 (2)
+Android 1080p	ಆಂಡ್ರಾಯ್ಡ್ 1080p
+Angle Jitter	ಕೋನ ಜಿಟ್ಟರ್
+Angle from path:	ಪಾಥ್‌ನಿಂದ ಕೋನ:
+Angled Strokes	ಕೋನೀಯ ಸ್ಟ್ರೋಕ್‌ಗಳು
+Animated Zoom	ಅನಿಮೇಟೆಡ್ ಝೂಮ್
+Anisotropic	ಅನೈಸೊಟ್ರೊಪಿಕ್
+Answer the open question first.	ಮೊದಲು ತೆರೆದಿರುವ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರಿಸಿ.
+Appearance	ಗೋಚರತೆ
+Append	ಕೊನೆಗೆ ಸೇರಿಸಿ
+Application Menu Command	ಅಪ್ಲಿಕೇಶನ್ ಮೆನು ಆದೇಶ
+Application Menus	ಅಪ್ಲಿಕೇಶನ್ ಮೆನುಗಳು
+Apply Data Set…	ಡೇಟಾ ಸೆಟ್ ಅನ್ವಯಿಸಿ…
+Apply Image	ಚಿತ್ರವನ್ನು ಅನ್ವಯಿಸಿ
+Apply Image…	ಚಿತ್ರವನ್ನು ಅನ್ವಯಿಸಿ…
+Apply Layer Comp	ಲೇಯರ್ ಕಾಂಪ್ ಅನ್ವಯಿಸಿ
+Apply Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಅನ್ವಯಿಸಿ
+Apply Per Tip	ಪ್ರತಿ ತುದಿಗೆ ಅನ್ವಯಿಸಿ
+Apply to current strokes	ಪ್ರಸ್ತುತ ಸ್ಟ್ರೋಕ್‌ಗಳಿಗೆ ಅನ್ವಯಿಸಿ
+Arabic	ಅರೇಬಿಕ್
+Arabic-Indic	ಅರೇಬಿಕ್-ಇಂಡಿಕ್
+Arbitrary…	ಇಚ್ಛಿತ ಕೋನ…
+Arc Lower	ಕೆಳಗಿನ ಚಾಪ
+Arc Upper	ಮೇಲಿನ ಚಾಪ
+Arch	ಕಮಾನು
+Are you sure you want to delete all notes?	ಎಲ್ಲಾ ಟಿಪ್ಪಣಿಗಳನ್ನು ಖಚಿತವಾಗಿ ಅಳಿಸಬೇಕೇ?
+Around Center	ಮಧ್ಯದ ಸುತ್ತ
+Art History Brush	ಕಲಾ ಇತಿಹಾಸ ಬ್ರಶ್
+Art History Brush Tool	ಕಲಾ ಇತಿಹಾಸ ಬ್ರಶ್ ಉಪಕರಣ
+Artboard Content Only	ಆರ್ಟ್‌ಬೋರ್ಡ್ ವಿಷಯ ಮಾತ್ರ
+Artboard Guides	ಆರ್ಟ್‌ಬೋರ್ಡ್ ಗೈಡ್‌ಗಳು
+Artboard Names	ಆರ್ಟ್‌ಬೋರ್ಡ್ ಹೆಸರುಗಳು
+Artboard Tool	ಆರ್ಟ್‌ಬೋರ್ಡ್ ಉಪಕರಣ
+Artboard from Group	ಗುಂಪಿನಿಂದ ಆರ್ಟ್‌ಬೋರ್ಡ್
+Artboard from Layers	ಲೇಯರ್‌ಗಳಿಂದ ಆರ್ಟ್‌ಬೋರ್ಡ್
+Artboard from Layers…	ಲೇಯರ್‌ಗಳಿಂದ ಆರ್ಟ್‌ಬೋರ್ಡ್…
+Artboards to Files…	ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳಿಂದ ಫೈಲ್‌ಗಳು…
+Artboards to PDF was successful.	ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳಿಂದ PDF ಯಶಸ್ವಿಯಾಗಿದೆ.
+Artboards to PDF…	ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳಿಂದ PDF…
+Artboard…	ಆರ್ಟ್‌ಬೋರ್ಡ್…
+As Typed	ಟೈಪ್ ಮಾಡಿದಂತೆ
+As:	ಹೀಗೆ:
+Ask	ಕೇಳಿ
+Ask When Opening	ತೆರೆಯುವಾಗ ಕೇಳಿ
+Ask When Pasting	ಅಂಟಿಸುವಾಗ ಕೇಳಿ
+Ask Where to Export Each Time	ಎಲ್ಲಿಗೆ ರಫ್ತು ಮಾಡಬೇಕೆಂದು ಪ್ರತಿ ಬಾರಿ ಕೇಳಿ
+Assign Profile	ಪ್ರೊಫೈಲ್ ನಿಯೋಜಿಸಿ
+Assign Profile…	ಪ್ರೊಫೈಲ್ ನಿಯೋಜಿಸಿ…
+Attempt to Automatically Align Source Images	ಮೂಲ ಚಿತ್ರಗಳನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಜೋಡಿಸಲು ಪ್ರಯತ್ನಿಸಿ
+Attribute	ಗುಣಲಕ್ಷಣ
+Audio Track	ಆಡಿಯೊ ಟ್ರ್ಯಾಕ್
+Author Title:	ಲೇಖಕರ ಪದವಿ:
+Auto	ಸ್ವಯಂ
+Auto Add/Delete	ಸ್ವಯಂ ಸೇರಿಸಿ/ಅಳಿಸಿ
+Auto Contrast	ಸ್ವಯಂ ಕಾಂಟ್ರಾಸ್ಟ್
+Auto Erase	ಸ್ವಯಂ ಅಳಿಸುವಿಕೆ
+Auto Hide	ಸ್ವಯಂ ಮರೆಮಾಡಿ
+Auto Refresh	ಸ್ವಯಂ ರಿಫ್ರೆಶ್
+Auto Scale Image	ಚಿತ್ರದ ಅಳತೆಯನ್ನು ಸ್ವಯಂ ಬದಲಿಸಿ
+Auto Show Guides	ಗೈಡ್‌ಗಳನ್ನು ಸ್ವಯಂ ತೋರಿಸಿ
+Auto Show Overlay	ಓವರ್‌ಲೇ ಅನ್ನು ಸ್ವಯಂ ತೋರಿಸಿ
+Auto Tone	ಸ್ವಯಂ ಟೋನ್
+Auto-Align Layers	ಲೇಯರ್‌ಗಳನ್ನು ಸ್ವಯಂ ಜೋಡಿಸಿ
+Auto-Align Layers…	ಲೇಯರ್‌ಗಳನ್ನು ಸ್ವಯಂ ಜೋಡಿಸಿ…
+Auto-Blend Layers	ಲೇಯರ್‌ಗಳನ್ನು ಸ್ವಯಂ ಮಿಶ್ರಣ ಮಾಡಿ
+Auto-Blend Layers…	ಲೇಯರ್‌ಗಳನ್ನು ಸ್ವಯಂ ಮಿಶ್ರಣ ಮಾಡಿ…
+Auto-Select:	ಸ್ವಯಂ ಆಯ್ಕೆ:
+Auto-Show Hidden Panels	ಮರೆಮಾಡಿದ ಪ್ಯಾನೆಲ್‌ಗಳನ್ನು ಸ್ವಯಂ ತೋರಿಸಿ
+Auto-nest Layers	ಲೇಯರ್‌ಗಳನ್ನು ಸ್ವಯಂ ಒಳಸೇರಿಸಿ
+Auto-size Canvas	ಕ್ಯಾನ್ವಾಸ್ ಗಾತ್ರವನ್ನು ಸ್ವಯಂ ಹೊಂದಿಸಿ
+Automatically Create First Snapshot	ಮೊದಲ ಸ್ನ್ಯಾಪ್‌ಶಾಟ್ ಅನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ರಚಿಸಿ
+Automatically Create New Snapshot When Saving	ಉಳಿಸುವಾಗ ಹೊಸ ಸ್ನ್ಯಾಪ್‌ಶಾಟ್ ಅನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ರಚಿಸಿ
+BGR	BGR
+Background Eraser Tool	ಹಿನ್ನೆಲೆ ಅಳಿಸುವ ರಬ್ಬರ್ ಉಪಕರಣ
+Background Level	ಹಿನ್ನೆಲೆ ಮಟ್ಟ
+Background from Layer	ಲೇಯರ್‌ನಿಂದ ಹಿನ್ನೆಲೆ
+Balance	ಸಮತೋಲನ
+Bas Relief	ತಗ್ಗು ಉಬ್ಬುಶಿಲ್ಪ
+Base Tree Type:	ಮೂಲ ಮರದ ಪ್ರಕಾರ:
+Based On	ಇದರ ಆಧಾರದಲ್ಲಿ
+Baseline Shift:	ಬೇಸ್‌ಲೈನ್ ಸ್ಥಳಾಂತರ:
+Beep When Done	ಮುಗಿದಾಗ ಬೀಪ್ ಮಾಡಿ
+Before	ಮೊದಲು
+Behind	ಹಿಂಭಾಗ
+Bend:	ಬಾಗುವಿಕೆ:
+Bengali	ಬಂಗಾಳಿ
+Best	ಅತ್ಯುತ್ತಮ
+Bevel	ಬೆವೆಲ್
+Bicubic Automatic	ಬೈಕ್ಯೂಬಿಕ್ ಸ್ವಯಂಚಾಲಿತ
+Bicubic Sharper	ಬೈಕ್ಯೂಬಿಕ್ ಹೆಚ್ಚು ಚುರುಕು
+Bicubic Smoother	ಬೈಕ್ಯೂಬಿಕ್ ಹೆಚ್ಚು ನಯ
+Bilinear	ಬೈಲೀನಿಯರ್
+Bit Depth:	ಬಿಟ್ ಡೆಪ್ತ್:
+Bit depth	ಬಿಟ್ ಡೆಪ್ತ್
+Black	ಅತಿ ದಪ್ಪ
+Black Clip:	ಕಪ್ಪು ಕ್ಲಿಪ್:
+Black Point Compensation	ಕಪ್ಪು ಬಿಂದು ಸರಿದೂಗಿಸುವಿಕೆ
+Black, White	ಕಪ್ಪು, ಬಿಳಿ
+Black:	ಅತಿ ದಪ್ಪ:
+Blacks	ಕಪ್ಪು ಭಾಗಗಳು
+Blade Curvature:	ಬ್ಲೇಡ್ ವಕ್ರತೆ:
+Blast	ಸ್ಫೋಟ
+Bleed	ಬ್ಲೀಡ್
+Bleed...	ಬ್ಲೀಡ್...
+Blend	ಮಿಶ್ರಣ
+Blend Clipped Layers as Group	ಕ್ಲಿಪ್ ಮಾಡಿದ ಲೇಯರ್‌ಗಳನ್ನು ಗುಂಪಾಗಿ ಮಿಶ್ರಣ ಮಾಡಿ
+Blend If	ಷರತ್ತಿನ ಮಿಶ್ರಣ
+Blend If:	ಷರತ್ತಿನ ಮಿಶ್ರಣ:
+Blend Interior Effects as Group	ಒಳಭಾಗದ ಪರಿಣಾಮಗಳನ್ನು ಗುಂಪಾಗಿ ಮಿಶ್ರಣ ಮಾಡಿ
+Blend Text Colors Using Gamma:	ಗಾಮಾ ಬಳಸಿ ಪಠ್ಯದ ಬಣ್ಣಗಳನ್ನು ಮಿಶ್ರಣ ಮಾಡಿ:
+Blending	ಮಿಶ್ರಣ
+Blending Options	ಮಿಶ್ರಣ ಆಯ್ಕೆಗಳು
+Blending Options (%1)	ಮಿಶ್ರಣ ಆಯ್ಕೆಗಳು (%1)
+Blending Options…	ಮಿಶ್ರಣ ಆಯ್ಕೆಗಳು…
+Blending:	ಮಿಶ್ರಣ:
+Blue	ನೀಲಿ
+Blue Filter	ನೀಲಿ ಫಿಲ್ಟರ್
+Blue:	ನೀಲಿ:
+Blues	ನೀಲಿಗಳು
+Blues:	ನೀಲಿಗಳು:
+Blur Gallery	ಮಸುಕು ಗ್ಯಾಲರಿ
+Blur Layer	ಲೇಯರ್ ಮಸುಕುಗೊಳಿಸಿ
+Blur More	ಇನ್ನಷ್ಟು ಮಸುಕುಗೊಳಿಸಿ
+Blur More Layer	ಲೇಯರ್ ಇನ್ನಷ್ಟು ಮಸುಕುಗೊಳಿಸಿ
+Blur Tool	ಮಸುಕು ಉಪಕರಣ
+Bold	ದಪ್ಪ
+Bold Italic	ದಪ್ಪ ಓರೆ
+Border...	ಗಡಿ…
+Border…	ಗಡಿ…
+Both Axes	ಎರಡೂ ಅಕ್ಷಗಳು
+Bottom Edges	ಕೆಳ ಅಂಚುಗಳು
+Bottom align text	ಪಠ್ಯವನ್ನು ಕೆಳಗೆ ಜೋಡಿಸಿ
+Bow	ಬಿಲ್ಲು
+Box Blur	ಬಾಕ್ಸ್ ಮಸುಕು
+Box Blur Layer…	ಬಾಕ್ಸ್ ಮಸುಕು ಲೇಯರ್…
+Box Blur…	ಬಾಕ್ಸ್ ಮಸುಕು…
+Branches Height:	ಕೊಂಬೆಗಳ ಎತ್ತರ:
+Branches Thickness:	ಕೊಂಬೆಗಳ ದಪ್ಪ:
+Brick Fill	ಇಟ್ಟಿಗೆ ತುಂಬುವಿಕೆ
+Bricks	ಇಟ್ಟಿಗೆಗಳು
+Brightness Jitter	ಹೊಳಪು ಜಿಟ್ಟರ್
+Brightness randomness:	ಹೊಳಪಿನ ಯಾದೃಚ್ಛಿಕತೆ:
+Brightness/Contrast	ಹೊಳಪು/ಕಾಂಟ್ರಾಸ್ಟ್
+Brightness/Contrast…	ಹೊಳಪು/ಕಾಂಟ್ರಾಸ್ಟ್…
+Bristle Detail:	ಬಿರುಗೂದಲಿನ ವಿವರ:
+Brush	ಬ್ರಶ್
+Brush Leash Color:	ಬ್ರಶ್ ಎಳೆದಾರದ ಬಣ್ಣ:
+Brush Pose	ಬ್ರಶ್ ಭಂಗಿ
+Brush Preview	ಬ್ರಶ್ ಮುನ್ನೋಟ
+Brush Projection	ಬ್ರಶ್ ಪ್ರಕ್ಷೇಪಣ
+Brush Settings	ಬ್ರಶ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು
+Brush Tip Outline	ಬ್ರಶ್ ತುದಿಯ ಹೊರರೇಖೆ
+Brush Tip Shape	ಬ್ರಶ್ ತುದಿಯ ಆಕಾರ
+Brush Tool	ಬ್ರಶ್ ಉಪಕರಣ
+Brush Type	ಬ್ರಶ್ ಪ್ರಕಾರ
+Brushes	ಬ್ರಶ್‌ಗಳು
+Bulgarian	ಬಲ್ಗೇರಿಯನ್
+Bundle Arrow-Key Nudges	ಬಾಣದ ಕೀ ಸರಿಸುವಿಕೆಗಳನ್ನು ಒಟ್ಟುಗೂಡಿಸಿ
+Burn Tool	ಬರ್ನ್ ಉಪಕರಣ
+Byte Order	ಬೈಟ್ ಕ್ರಮ
+CMYK	CMYK
+CMYK:	CMYK:
+Cache Levels:	ಕ್ಯಾಶ್ ಮಟ್ಟಗಳು:
+Cache Tile Size:	ಕ್ಯಾಶ್ ಟೈಲ್ ಗಾತ್ರ:
+Calculations	ಲೆಕ್ಕಾಚಾರಗಳು
+Calculations…	ಲೆಕ್ಕಾಚಾರಗಳು…
+Camera Data	ಕ್ಯಾಮೆರಾ ಡೇಟಾ
+Cancel	ರದ್ದುಮಾಡಿ
+Cancel Transform	ರೂಪಾಂತರವನ್ನು ರದ್ದುಮಾಡಿ
+Cancel could not take back the replacements: other changes came after them.	ರದ್ದುಮಾಡಿದಾಗ ಬದಲಾವಣೆಗಳನ್ನು ಹಿಂತೆಗೆದುಕೊಳ್ಳಲಾಗಲಿಲ್ಲ: ಅವುಗಳ ನಂತರ ಬೇರೆ ಬದಲಾವಣೆಗಳು ಆಗಿವೆ.
+Cancel current crop operation	ಪ್ರಸ್ತುತ ಕ್ರಾಪ್ ಕಾರ್ಯವನ್ನು ರದ್ದುಮಾಡಿ
+Canvas Extension Color	ಕ್ಯಾನ್ವಾಸ್ ವಿಸ್ತರಣೆಯ ಬಣ್ಣ
+Canvas Extension Color:	ಕ್ಯಾನ್ವಾಸ್ ವಿಸ್ತರಣೆಯ ಬಣ್ಣ:
+Canvas Extension:	ಕ್ಯಾನ್ವಾಸ್ ವಿಸ್ತರಣೆ:
+Canvas Guides	ಕ್ಯಾನ್ವಾಸ್ ಗೈಡ್‌ಗಳು
+Canvas Size	ಕ್ಯಾನ್ವಾಸ್ ಗಾತ್ರ
+Canvas Size…	ಕ್ಯಾನ್ವಾಸ್ ಗಾತ್ರ…
+Canvas Texture	ಕ್ಯಾನ್ವಾಸ್ ಟೆಕ್ಸ್‌ಚರ್
+Caps:	ತುದಿಗಳು:
+Capture Brush Size in Preset	ಪ್ರೀಸೆಟ್‌ನಲ್ಲಿ ಬ್ರಶ್ ಗಾತ್ರವನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Catalan	ಕ್ಯಾಟಲಾನ್
+Center Columns	ಕಾಲಮ್‌ಗಳನ್ನು ಮಧ್ಯದಲ್ಲಿರಿಸಿ
+Center Content in Frame	ವಿಷಯವನ್ನು ಫ್ರೇಮ್‌ನ ಮಧ್ಯದಲ್ಲಿರಿಸಿ
+Center Crop Marks	ಮಧ್ಯದ ಕ್ರಾಪ್ ಗುರುತುಗಳು
+Center text	ಪಠ್ಯವನ್ನು ಮಧ್ಯದಲ್ಲಿರಿಸಿ
+Chalk	ಸೀಮೆಸುಣ್ಣ
+Chalk Area	ಸೀಮೆಸುಣ್ಣದ ಪ್ರದೇಶ
+Change To:	ಹೀಗೆ ಬದಲಿಸಿ:
+Changes all layers below. Click to change only the layer below.	ಕೆಳಗಿನ ಎಲ್ಲಾ ಲೇಯರ್‌ಗಳನ್ನು ಬದಲಾಯಿಸುತ್ತದೆ. ಕೆಳಗಿನ ಪಕ್ಕದ ಲೇಯರ್ ಅನ್ನು ಮಾತ್ರ ಬದಲಾಯಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ.
+Changes only the layer below. Click to change all layers below.	ಕೆಳಗಿನ ಪಕ್ಕದ ಲೇಯರ್ ಅನ್ನು ಮಾತ್ರ ಬದಲಾಯಿಸುತ್ತದೆ. ಕೆಳಗಿನ ಎಲ್ಲಾ ಲೇಯರ್‌ಗಳನ್ನು ಬದಲಾಯಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ.
+Channel Mixer…	ಚಾನಲ್ ಮಿಕ್ಸರ್…
+Channel Options	ಚಾನಲ್ ಆಯ್ಕೆಗಳು
+Channel Options…	ಚಾನಲ್ ಆಯ್ಕೆಗಳು…
+Channel:	ಚಾನಲ್:
+Channels:	ಚಾನಲ್‌ಗಳು:
+Character Alignment	ಅಕ್ಷರ ಜೋಡಣೆ
+Character Panel	ಅಕ್ಷರ ಪ್ಯಾನೆಲ್
+Character Styles Panel	ಅಕ್ಷರ ಶೈಲಿಗಳ ಪ್ಯಾನೆಲ್
+Charcoal	ಇದ್ದಿಲು
+Charcoal Area	ಇದ್ದಿಲಿನ ಪ್ರದೇಶ
+Charcoal Thickness	ಇದ್ದಿಲಿನ ದಪ್ಪ
+Chartreuse	ಹಳದಿ ಹಸಿರು
+Check Spelling	ಕಾಗುಣಿತ ಪರಿಶೀಲಿಸಿ
+Check Spelling…	ಕಾಗುಣಿತ ಪರಿಶೀಲಿಸಿ…
+Check for Updates…	ನವೀಕರಣಗಳನ್ನು ಪರಿಶೀಲಿಸಿ…
+Chinese (Simplified)	ಚೈನೀಸ್ (ಸರಳೀಕೃತ)
+Chinese (Traditional)	ಚೈನೀಸ್ (ಸಾಂಪ್ರದಾಯಿಕ)
+Chisel Hard	ಚಿಸೆಲ್ ಗಡಸು
+Chisel Soft	ಚಿಸೆಲ್ ಮೃದು
+Choke:	ಚೋಕ್:
+Choose a Displacement Map	ಸ್ಥಳಾಂತರ ನಕ್ಷೆ ಆರಿಸಿ
+Choose a patch mode	ಪ್ಯಾಚ್ ಮೋಡ್ ಆರಿಸಿ
+Choose an object and have the adjustment applied to it	ಆಬ್ಜೆಕ್ಟ್ ಆರಿಸಿ, ಹೊಂದಾಣಿಕೆಯನ್ನು ಅದಕ್ಕೆ ಅನ್ವಯಿಸಿ
+Choose stack mode:	ಸ್ಟ್ಯಾಕ್ ಮೋಡ್ ಆರಿಸಿ:
+Choose...	ಆರಿಸಿ...
+Choose…	ಆರಿಸಿ...
+Chromatic Aberration	ವರ್ಣ ವಿಪಥನ
+Chrome	ಕ್ರೋಮ್
+Circularity	ವೃತ್ತೀಯತೆ
+Clarity	ಸ್ಪಷ್ಟತೆ
+Clarity and Dehaze	ಸ್ಪಷ್ಟತೆ ಮತ್ತು ಮಂಜು ತೆಗೆಯುವಿಕೆ
+Clarity and dehaze	ಸ್ಪಷ್ಟತೆ ಮತ್ತು ಮಂಜು ತೆಗೆಯುವಿಕೆ
+Clarity and dehaze…	ಸ್ಪಷ್ಟತೆ ಮತ್ತು ಮಂಜು ತೆಗೆಯುವಿಕೆ…
+Classic Gradient	ಕ್ಲಾಸಿಕ್ ಗ್ರೇಡಿಯಂಟ್
+Cleanliness:	ಶುಚಿತ್ವ:
+Clear Amount	ತೆರವುಗೊಳಿಸುವ ಪ್ರಮಾಣ
+Clear Brush Controls	ಬ್ರಶ್ ನಿಯಂತ್ರಣಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Canvas Guides	ಕ್ಯಾನ್ವಾಸ್ ಗೈಡ್‌ಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Layer Style	ಲೇಯರ್ ಶೈಲಿಯನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Override	ಓವರ್‌ರೈಡ್ ತೆರವುಗೊಳಿಸಿ
+Clear Recent File List	ಇತ್ತೀಚಿನ ಫೈಲ್ ಪಟ್ಟಿಯನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Selected Artboard Guides	ಆಯ್ಕೆಮಾಡಿದ ಆರ್ಟ್‌ಬೋರ್ಡ್ ಗೈಡ್‌ಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Selected Guides	ಆಯ್ಕೆಮಾಡಿದ ಗೈಡ್‌ಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Slices	ಸ್ಲೈಸ್‌ಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Smart Filters	ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್‌ಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Clear Tools	ಉಪಕರಣಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ
+Click and drag to reposition the pattern.	ಪ್ಯಾಟರ್ನ್‌ನ ಸ್ಥಾನ ಬದಲಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ ಎಳೆಯಿರಿ.
+Click image to choose new color	ಹೊಸ ಬಣ್ಣ ಆರಿಸಲು ಚಿತ್ರದ ಮೇಲೆ ಕ್ಲಿಕ್ ಮಾಡಿ
+Click to choose a new background color.	ಹೊಸ ಹಿನ್ನೆಲೆ ಬಣ್ಣ ಆರಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ.
+Click to delete the color sampler.	ಬಣ್ಣ ಸ್ಯಾಂಪ್ಲರ್ ಅಳಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ.
+Click to place a new color sampler.	ಹೊಸ ಬಣ್ಣ ಸ್ಯಾಂಪ್ಲರ್ ಇರಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ.
+Click to zoom out. Alt and Ctrl give more options.	ಝೂಮ್ ಔಟ್ ಮಾಡಲು ಕ್ಲಿಕ್ ಮಾಡಿ. Alt ಮತ್ತು Ctrl ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳನ್ನು ನೀಡುತ್ತವೆ.
+Clip Thumbnails to Document Bounds	ಥಂಬ್‌ನೇಲ್‌ಗಳನ್ನು ಡಾಕ್ಯುಮೆಂಟ್ ಗಡಿಗಳಿಗೆ ಕ್ಲಿಪ್ ಮಾಡಿ
+Clip Thumbnails to Layer Bounds	ಥಂಬ್‌ನೇಲ್‌ಗಳನ್ನು ಲೇಯರ್ ಗಡಿಗಳಿಗೆ ಕ್ಲಿಪ್ ಮಾಡಿ
+Clipped	ಕ್ಲಿಪ್ ಮಾಡಿದ
+Clipping Path	ಕ್ಲಿಪ್ಪಿಂಗ್ ಪಾಥ್
+Clipping Path…	ಕ್ಲಿಪ್ಪಿಂಗ್ ಪಾಥ್…
+Clone Source	ಕ್ಲೋನ್ ಮೂಲ
+Clone Stamp	ಕ್ಲೋನ್ ಸ್ಟ್ಯಾಂಪ್
+Clone Stamp Tool	ಕ್ಲೋನ್ ಸ್ಟ್ಯಾಂಪ್ ಉಪಕರಣ
+Close All Other Groups	ಇತರ ಎಲ್ಲಾ ಗುಂಪುಗಳನ್ನು ಮುಚ್ಚಿ
+Close Others	ಇತರವುಗಳನ್ನು ಮುಚ್ಚಿ
+Close Tab Group	ಟ್ಯಾಬ್ ಗುಂಪನ್ನು ಮುಚ್ಚಿ
+Close This Group	ಈ ಗುಂಪನ್ನು ಮುಚ್ಚಿ
+Cloud	ಕ್ಲೌಡ್
+Clouds	ಮೋಡಗಳು
+Clumped	ಗುಂಪಾಗಿ ಸೇರಿದ
+Collage	ಕೊಲಾಜ್
+Collapse All Groups	ಎಲ್ಲಾ ಗುಂಪುಗಳನ್ನು ಕುಗ್ಗಿಸಿ
+Color	ಬಣ್ಣ
+Color Adaptation	ಬಣ್ಣ ಅಳವಡಿಕೆ
+Color Adaptation:	ಬಣ್ಣ ಅಳವಡಿಕೆ:
+Color Balance reset. Midtones selected.	ಬಣ್ಣ ಸಮತೋಲನವನ್ನು ಮರುಹೊಂದಿಸಲಾಗಿದೆ. ಮಧ್ಯಮ ಟೋನ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಲಾಗಿದೆ.
+Color Balance…	ಬಣ್ಣ ಸಮತೋಲನ…
+Color Blindness - Deuteranopia-type	ಬಣ್ಣಗುರುಡು - ಡ್ಯೂಟೆರನೋಪಿಯಾ ಪ್ರಕಾರ
+Color Blindness - Protanopia-type	ಬಣ್ಣಗುರುಡು - ಪ್ರೋಟನೋಪಿಯಾ ಪ್ರಕಾರ
+Color Burn (Paint.NET)	ಕಲರ್ ಬರ್ನ್ (Paint.NET)
+Color Decontaminate	ಬಣ್ಣ ಶುದ್ಧೀಕರಣ
+Color Decontaminate…	ಬಣ್ಣ ಶುದ್ಧೀಕರಣ…
+Color Dodge (Paint.NET)	ಕಲರ್ ಡಾಡ್ಜ್ (Paint.NET)
+Color Dynamics	ಬಣ್ಣ ಡೈನಾಮಿಕ್ಸ್
+Color Halftone	ಬಣ್ಣದ ಹಾಫ್‌ಟೋನ್
+Color Halftone…	ಬಣ್ಣದ ಹಾಫ್‌ಟೋನ್…
+Color Handling:	ಬಣ್ಣ ನಿರ್ವಹಣಾ ವಿಧಾನ:
+Color Indicates:	ಬಣ್ಣ ಸೂಚಿಸುವುದು:
+Color Lookup	ಬಣ್ಣ ಲುಕಪ್
+Color Lookup Tables…	ಬಣ್ಣ ಲುಕಪ್ ಕೋಷ್ಟಕಗಳು…
+Color Lookup…	ಬಣ್ಣ ಲುಕಪ್…
+Color Management Policies	ಬಣ್ಣ ನಿರ್ವಹಣೆ ನೀತಿಗಳು
+Color Noise Reduction	ಬಣ್ಣದ ನಾಯ್ಸ್ ತಗ್ಗಿಸುವಿಕೆ
+Color Overlay	ಬಣ್ಣದ ಓವರ್‌ಲೇ
+Color Overlay…	ಬಣ್ಣದ ಓವರ್‌ಲೇ…
+Color Picker	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ
+Color Picker (Crop Shield Color)	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ (ಕ್ರಾಪ್ ಶೀಲ್ಡ್ ಬಣ್ಣ)
+Color Picker (Fill Color)	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ (ತುಂಬುವ ಬಣ್ಣ)
+Color Picker (Solid Color)	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ (ಘನ ಬಣ್ಣ)
+Color Picker (Stroke Color)	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ (ಸ್ಟ್ರೋಕ್ ಬಣ್ಣ)
+Color Picker (Text Color)	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ (ಪಠ್ಯದ ಬಣ್ಣ)
+Color Picker:	ಬಣ್ಣ ಆಯ್ಕೆಗಾರ:
+Color Priority	ಬಣ್ಣಕ್ಕೆ ಆದ್ಯತೆ
+Color Profile	ಬಣ್ಣದ ಪ್ರೊಫೈಲ್
+Color Profile:	ಬಣ್ಣದ ಪ್ರೊಫೈಲ್:
+Color Range	ಬಣ್ಣದ ಶ್ರೇಣಿ
+Color Range…	ಬಣ್ಣದ ಶ್ರೇಣಿ…
+Color Replacement Tool	ಬಣ್ಣ ಬದಲಾವಣೆ ಉಪಕರಣ
+Color Sampler Tool	ಬಣ್ಣ ಸ್ಯಾಂಪ್ಲರ್ ಉಪಕರಣ
+Color Samplers	ಬಣ್ಣ ಸ್ಯಾಂಪ್ಲರ್‌ಗಳು
+Color Space	ಬಣ್ಣದ ಸ್ಪೇಸ್
+Color Table…	ಬಣ್ಣದ ಕೋಷ್ಟಕ…
+Color and Vibrance	ಬಣ್ಣ ಮತ್ತು ವೈಬ್ರೆನ್ಸ್
+Color and vibrance	ಬಣ್ಣ ಮತ್ತು ವೈಬ್ರೆನ್ಸ್
+Color and vibrance…	ಬಣ್ಣ ಮತ್ತು ವೈಬ್ರೆನ್ಸ್…
+Color randomness:	ಬಣ್ಣದ ಯಾದೃಚ್ಛಿಕತೆ:
+Color space	ಬಣ್ಣದ ಸ್ಪೇಸ್
+Color to use for out of gamut image areas	ಗ್ಯಾಮಟ್ ಹೊರಗಿನ ಚಿತ್ರ ಪ್ರದೇಶಗಳಿಗೆ ಬಳಸುವ ಬಣ್ಣ
+Color...	ಬಣ್ಣ…
+Color:	ಬಣ್ಣ:
+Colored Pencil	ಬಣ್ಣದ ಪೆನ್ಸಿಲ್
+Colors to use for the transparency background	ಪಾರದರ್ಶಕತೆಯ ಹಿನ್ನೆಲೆಗೆ ಬಳಸುವ ಬಣ್ಣಗಳು
+Color…	ಬಣ್ಣ…
+Combine Shapes	ಆಕಾರಗಳನ್ನು ಸಂಯೋಜಿಸಿ
+Commit	ದೃಢಪಡಿಸಿ
+Commit Transform	ರೂಪಾಂತರವನ್ನು ದೃಢಪಡಿಸಿ
+Commit current crop operation	ಪ್ರಸ್ತುತ ಕ್ರಾಪ್ ಕಾರ್ಯವನ್ನು ದೃಢಪಡಿಸಿ
+Common	ಸಾಮಾನ್ಯ
+Concise	ಸಂಕ್ಷಿಪ್ತ
+Conditional Mode Change	ಷರತ್ತುಬದ್ಧ ಮೋಡ್ ಬದಲಾವಣೆ
+Conditional Mode Change…	ಷರತ್ತುಬದ್ಧ ಮೋಡ್ ಬದಲಾವಣೆ…
+Cone - Inverted	ಶಂಕು - ತಲೆಕೆಳಗಾದ
+Confetti	ಕಾನ್ಫೆಟ್ಟಿ
+Conform	ಅನುರೂಪಗೊಳಿಸಿ
+Consolidate All to Tabs	ಎಲ್ಲವನ್ನೂ ಟ್ಯಾಬ್‌ಗಳಿಗೆ ಒಟ್ಟುಗೂಡಿಸಿ
+Constrain Within	ಇದರೊಳಗೆ ನಿರ್ಬಂಧಿಸಿ
+Contact Sheet II	ಕಾಂಟ್ಯಾಕ್ಟ್ ಶೀಟ್ II
+Contact Sheet II…	ಕಾಂಟ್ಯಾಕ್ಟ್ ಶೀಟ್ II…
+Content-Aware	ವಿಷಯ-ಅರಿವಿನ
+Content-Aware Fill	ವಿಷಯ-ಅರಿವಿನ ತುಂಬುವಿಕೆ
+Content-Aware Fill…	ವಿಷಯ-ಅರಿವಿನ ತುಂಬುವಿಕೆ…
+Content-Aware Move	ವಿಷಯ-ಅರಿವಿನ ಸರಿಸುವಿಕೆ
+Content-Aware Move Tool	ವಿಷಯ-ಅರಿವಿನ ಸರಿಸುವ ಉಪಕರಣ
+Content-Aware Scale	ವಿಷಯ-ಅರಿವಿನ ಅಳತೆ ಬದಲಾವಣೆ
+Contents:	ವಿಷಯಗಳು:
+Contextual	ಸಂದರ್ಭೋಚಿತ
+Contextual Alternates	ಸಂದರ್ಭೋಚಿತ ಪರ್ಯಾಯಗಳು
+Contextual Task Bar	ಸಂದರ್ಭೋಚಿತ ಕಾರ್ಯ ಪಟ್ಟಿ
+Contiguous	ಹೊಂದಿಕೊಂಡಿರುವ
+Contour	ಕಾಂಟೂರ್
+Contour:	ಕಾಂಟೂರ್:
+Contract	ಸಂಕುಚಿಸಿ
+Contract…	ಸಂಕುಚಿಸಿ…
+Contrast	ಕಾಂಟ್ರಾಸ್ಟ್
+Contrast:	ಕಾಂಟ್ರಾಸ್ಟ್:
+Contrasty	ಹೆಚ್ಚು ಕಾಂಟ್ರಾಸ್ಟ್
+Control Color:	ನಿಯಂತ್ರಣ ಬಣ್ಣ:
+Control how closely the patch preserves edges and texture	ಪ್ಯಾಚ್ ಅಂಚುಗಳು ಮತ್ತು ಟೆಕ್ಸ್‌ಚರ್ ಅನ್ನು ಎಷ್ಟು ನಿಕಟವಾಗಿ ಉಳಿಸಿಕೊಳ್ಳಬೇಕೆಂದು ನಿಯಂತ್ರಿಸಿ
+Control how much the patch color adapts to its surroundings	ಪ್ಯಾಚ್‌ನ ಬಣ್ಣ ಸುತ್ತಲಿನ ಬಣ್ಣಕ್ಕೆ ಎಷ್ಟು ಹೊಂದಿಕೊಳ್ಳಬೇಕೆಂದು ನಿಯಂತ್ರಿಸಿ
+Control:	ನಿಯಂತ್ರಣ:
+Conté Crayon	ಕಾಂಟೆ ಕ್ರೇಯಾನ್
+Conversion Options	ಪರಿವರ್ತನೆ ಆಯ್ಕೆಗಳು
+Convert All to Brush Presets…	ಎಲ್ಲವನ್ನೂ ಬ್ರಶ್ ಪ್ರೀಸೆಟ್‌ಗಳಿಗೆ ಪರಿವರ್ತಿಸಿ…
+Convert Point Tool	ಪಾಯಿಂಟ್ ಪರಿವರ್ತಿಸುವ ಉಪಕರಣ
+Convert Point and Paragraph Text	ಪಾಯಿಂಟ್ ಮತ್ತು ಪ್ಯಾರಾಗ್ರಾಫ್ ಪಠ್ಯವನ್ನು ಪರಿವರ್ತಿಸಿ
+Convert Profile to sRGB	ಪ್ರೊಫೈಲ್ ಅನ್ನು sRGB ಗೆ ಪರಿವರ್ತಿಸಿ
+Convert Tool Presets	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಪರಿವರ್ತಿಸಿ
+Convert for Smart Filters	ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್‌ಗಳಿಗಾಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Brush Preset	ಬ್ರಶ್ ಪ್ರೀಸೆಟ್ ಆಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Dynamic Text	ಡೈನಾಮಿಕ್ ಪಠ್ಯವಾಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Frame	ಫ್ರೇಮ್ ಆಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Layers	ಲೇಯರ್‌ಗಳಾಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Linked	ಲಿಂಕ್ ಮಾಡಿದ್ದಾಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Linked…	ಲಿಂಕ್ ಮಾಡಿದ್ದಾಗಿ ಪರಿವರ್ತಿಸಿ…
+Convert to Mockup	ಮಾಕಪ್ ಆಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Normal Layer	ಸಾಮಾನ್ಯ ಲೇಯರ್ ಆಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Paragraph Text	ಪ್ಯಾರಾಗ್ರಾಫ್ ಪಠ್ಯವಾಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Point Text	ಪಾಯಿಂಟ್ ಪಠ್ಯವಾಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Profile	ಪ್ರೊಫೈಲ್‌ಗೆ ಪರಿವರ್ತಿಸಿ
+Convert to Profile…	ಪ್ರೊಫೈಲ್‌ಗೆ ಪರಿವರ್ತಿಸಿ…
+Convert to Smart Object	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ಆಗಿ ಪರಿವರ್ತಿಸಿ
+Convert to Working CMYK	ವರ್ಕಿಂಗ್ CMYK ಗೆ ಪರಿವರ್ತಿಸಿ
+Convert to Working Gray	ವರ್ಕಿಂಗ್ ಬೂದುವಿಗೆ ಪರಿವರ್ತಿಸಿ
+Convert to Working RGB	ವರ್ಕಿಂಗ್ RGB ಗೆ ಪರಿವರ್ತಿಸಿ
+Convert to sRGB	sRGB ಗೆ ಪರಿವರ್ತಿಸಿ
+Converted to layers. Smart filters that could not be kept were discarded: %1	ಲೇಯರ್‌ಗಳಿಗೆ ಪರಿವರ್ತಿಸಲಾಗಿದೆ. ಉಳಿಸಿಕೊಳ್ಳಲಾಗದ ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್‌ಗಳನ್ನು ತ್ಯಜಿಸಲಾಗಿದೆ: %1
+Cooling Filter (80)	ತಂಪುಗೊಳಿಸುವ ಫಿಲ್ಟರ್ (80)
+Cooling Filter (82)	ತಂಪುಗೊಳಿಸುವ ಫಿಲ್ಟರ್ (82)
+Cooling Filter (LBB)	ತಂಪುಗೊಳಿಸುವ ಫಿಲ್ಟರ್ (LBB)
+Copy CSS	CSS ನಕಲಿಸಿ
+Copy Color as HTML	ಬಣ್ಣವನ್ನು HTML ಆಗಿ ನಕಲಿಸಿ
+Copy Color's Hex Code	ಬಣ್ಣದ ಹೆಕ್ಸ್ ಕೋಡ್ ನಕಲಿಸಿ
+Copy Complete Stroke	ಪೂರ್ಣ ಸ್ಟ್ರೋಕ್ ನಕಲಿಸಿ
+Copy Fill	ತುಂಬುವಿಕೆಯನ್ನು ನಕಲಿಸಿ
+Copy Layer Style	ಲೇಯರ್ ಶೈಲಿಯನ್ನು ನಕಲಿಸಿ
+Copy Merged	ವಿಲೀನಗೊಳಿಸಿ ನಕಲಿಸಿ
+Copy SVG	SVG ನಕಲಿಸಿ
+Copy Shape Attributes	ಆಕಾರದ ಗುಣಲಕ್ಷಣಗಳನ್ನು ನಕಲಿಸಿ
+Copy Texture to Other Tools	ಟೆಕ್ಸ್‌ಚರ್ ಅನ್ನು ಇತರ ಉಪಕರಣಗಳಿಗೆ ನಕಲಿಸಿ
+Copyright Info URL:	ಹಕ್ಕುಸ್ವಾಮ್ಯ ಮಾಹಿತಿ URL:
+Copyright Notice:	ಹಕ್ಕುಸ್ವಾಮ್ಯ ಸೂಚನೆ:
+Copyright Status:	ಹಕ್ಕುಸ್ವಾಮ್ಯ ಸ್ಥಿತಿ:
+Copyright and Contact Info	ಹಕ್ಕುಸ್ವಾಮ್ಯ ಮತ್ತು ಸಂಪರ್ಕ ಮಾಹಿತಿ
+Corner Crop Marks	ಮೂಲೆ ಕ್ರಾಪ್ ಗುರುತುಗಳು
+Corner Radius	ಮೂಲೆಯ ತ್ರಿಜ್ಯ
+Corner Radius:	ಮೂಲೆಯ ತ್ರಿಜ್ಯ:
+Correction Options	ತಿದ್ದುಪಡಿ ಆಯ್ಕೆಗಳು
+Could not complete your request because the tool does not work with Indexed Color images. Please convert the image to RGB or another supported mode before using.	ಉಪಕರಣವು ಸೂಚ್ಯಂಕಿತ ಬಣ್ಣದ ಚಿತ್ರಗಳೊಂದಿಗೆ ಕೆಲಸ ಮಾಡದಿರುವುದರಿಂದ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲಾಗಲಿಲ್ಲ. ಬಳಸುವ ಮೊದಲು ಚಿತ್ರವನ್ನು RGB ಅಥವಾ ಬೆಂಬಲಿತ ಇನ್ನೊಂದು ಮೋಡ್‌ಗೆ ಪರಿವರ್ತಿಸಿ.
+Could not complete your request because the tool has an unavailable adjustment type selected for the current image mode.	ಪ್ರಸ್ತುತ ಚಿತ್ರ ಮೋಡ್‌ಗೆ ಲಭ್ಯವಿಲ್ಲದ ಹೊಂದಾಣಿಕೆ ಪ್ರಕಾರವು ಉಪಕರಣದಲ್ಲಿ ಆಯ್ಕೆಯಾಗಿರುವುದರಿಂದ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲಾಗಲಿಲ್ಲ.
+Could not use the Clone Stamp Tool because the area to clone has not been defined (Alt-click to define a source point).	ಕ್ಲೋನ್ ಮಾಡಬೇಕಾದ ಪ್ರದೇಶವನ್ನು ಸೂಚಿಸದಿರುವುದರಿಂದ ಕ್ಲೋನ್ ಸ್ಟ್ಯಾಂಪ್ ಉಪಕರಣವನ್ನು ಬಳಸಲಾಗಲಿಲ್ಲ (ಮೂಲ ಬಿಂದುವನ್ನು ಸೂಚಿಸಲು Alt-ಕ್ಲಿಕ್ ಮಾಡಿ).
+Could not use the Patch Tool because the selected area is empty.	ಆಯ್ಕೆಯಾದ ಪ್ರದೇಶ ಖಾಲಿಯಾಗಿರುವುದರಿಂದ ಪ್ಯಾಚ್ ಉಪಕರಣವನ್ನು ಬಳಸಲಾಗಲಿಲ್ಲ.
+Could not use the type tool because the layer is locked.	ಲೇಯರ್ ಲಾಕ್ ಆಗಿರುವುದರಿಂದ ಪಠ್ಯ ಉಪಕರಣವನ್ನು ಬಳಸಲಾಗಲಿಲ್ಲ.
+Couldn't find an object to select. There might not be enough edge contrast, or the object might be too small.	ಆಯ್ಕೆಮಾಡಲು ಆಬ್ಜೆಕ್ಟ್ ಕಂಡುಬಂದಿಲ್ಲ. ಅಂಚುಗಳಲ್ಲಿ ಸಾಕಷ್ಟು ಕಾಂಟ್ರಾಸ್ಟ್ ಇಲ್ಲದಿರಬಹುದು, ಅಥವಾ ಆಬ್ಜೆಕ್ಟ್ ತುಂಬಾ ಚಿಕ್ಕದಾಗಿರಬಹುದು.
+Couldn't find the text	ಪಠ್ಯ ಕಂಡುಬಂದಿಲ್ಲ
+Count	ಎಣಿಕೆ
+Count Color	ಎಣಿಕೆಯ ಬಣ್ಣ
+Count Group Color	ಎಣಿಕೆ ಗುಂಪಿನ ಬಣ್ಣ
+Count Group Name	ಎಣಿಕೆ ಗುಂಪಿನ ಹೆಸರು
+Count Group Name:	ಎಣಿಕೆ ಗುಂಪಿನ ಹೆಸರು:
+Count Jitter	ಎಣಿಕೆ ಜಿಟ್ಟರ್
+Count Tool	ಎಣಿಕೆ ಉಪಕರಣ
+Count:	ಎಣಿಕೆ:
+Count: %1	ಎಣಿಕೆ: %1
+Cove - Deep	ಕೋವ್ - ಆಳ
+Cove - Shallow	ಕೋವ್ - ಆಳವಿಲ್ಲದ
+Craquelure	ಬಿರುಕು ವಿನ್ಯಾಸ
+Create Droplet	ಡ್ರಾಪ್‌ಲೆಟ್ ರಚಿಸಿ
+Create Droplet…	ಡ್ರಾಪ್‌ಲೆಟ್ ರಚಿಸಿ…
+Create Ellipse	ದೀರ್ಘವೃತ್ತ ರಚಿಸಿ
+Create Layer	ಲೇಯರ್ ರಚಿಸಿ
+Create Mask from Selection	ಆಯ್ಕೆಯಿಂದ ಮಾಸ್ಕ್ ರಚಿಸಿ
+Create New Tool Preset	ಹೊಸ ಉಪಕರಣ ಪ್ರೀಸೆಟ್ ರಚಿಸಿ
+Create Smart Object after Loading Layers	ಲೇಯರ್‌ಗಳನ್ನು ಲೋಡ್ ಮಾಡಿದ ನಂತರ ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ರಚಿಸಿ
+Create Texture	ಟೆಕ್ಸ್‌ಚರ್ ರಚಿಸಿ
+Create Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ರಚಿಸಿ
+Create Video Timeline	ವೀಡಿಯೊ ಟೈಮ್‌ಲೈನ್ ರಚಿಸಿ
+Create Warped Text	ವಾರ್ಪ್ ಮಾಡಿದ ಪಠ್ಯ ರಚಿಸಿ
+Create Work Path	ವರ್ಕ್ ಪಾಥ್ ರಚಿಸಿ
+Create a new set based on the current set of menus	ಪ್ರಸ್ತುತ ಮೆನುಗಳ ಸೆಟ್ ಆಧರಿಸಿ ಹೊಸ ಸೆಟ್ ರಚಿಸಿ
+Create new layer	ಹೊಸ ಲೇಯರ್ ರಚಿಸಿ
+Create new layer with results	ಫಲಿತಾಂಶಗಳೊಂದಿಗೆ ಹೊಸ ಲೇಯರ್ ರಚಿಸಿ
+Create warped text	ವಾರ್ಪ್ ಮಾಡಿದ ಪಠ್ಯ ರಚಿಸಿ
+Crisp	ತೀಕ್ಷ್ಣ
+Croatian	ಕ್ರೊಯೇಷಿಯನ್
+Crop Tool	ಕ್ರಾಪ್ ಉಪಕರಣ
+Crop and Straighten Photos	ಫೋಟೋಗಳನ್ನು ಕ್ರಾಪ್ ಮಾಡಿ ನೇರಗೊಳಿಸಿ
+Crop the image before closing?	ಮುಚ್ಚುವ ಮೊದಲು ಚಿತ್ರವನ್ನು ಕ್ರಾಪ್ ಮಾಡಬೇಕೇ?
+Crop the image?	ಚಿತ್ರವನ್ನು ಕ್ರಾಪ್ ಮಾಡಬೇಕೇ?
+Cross Weave	ಅಡ್ಡ ನೇಯ್ಗೆ
+Current	ಪ್ರಸ್ತುತ
+Current Layer	ಪ್ರಸ್ತುತ ಲೇಯರ್
+Current Path	ಪ್ರಸ್ತುತ ಪಾಥ್
+Current Tool Only	ಪ್ರಸ್ತುತ ಉಪಕರಣ ಮಾತ್ರ
+Cursors	ಕರ್ಸರ್‌ಗಳು
+Cursors…	ಕರ್ಸರ್‌ಗಳು…
+Curvature Pen Tool	ವಕ್ರತೆ ಪೆನ್ ಉಪಕರಣ
+Curve	ಕರ್ವ್
+Curve Fit:	ಕರ್ವ್ ಹೊಂದಿಕೆ:
+Curve…	ಕರ್ವ್…
+Custom Grid Size	ಕಸ್ಟಮ್ ಗ್ರಿಡ್ ಗಾತ್ರ
+Custom Pattern	ಕಸ್ಟಮ್ ಪ್ಯಾಟರ್ನ್
+Custom Pattern:	ಕಸ್ಟಮ್ ಪ್ಯಾಟರ್ನ್:
+Custom Pixel Aspect Ratio…	ಕಸ್ಟಮ್ ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತ…
+Custom Shape Tool	ಕಸ್ಟಮ್ ಆಕಾರ ಉಪಕರಣ
+Custom Shapes	ಕಸ್ಟಮ್ ಆಕಾರಗಳು
+Custom...	ಕಸ್ಟಮ್…
+Customize Save Dialog File Formats…	ಉಳಿಸುವ ಸಂವಾದದ ಫೈಲ್ ಫಾರ್ಮ್ಯಾಟ್‌ಗಳನ್ನು ಕಸ್ಟಮೈಸ್ ಮಾಡಿ…
+Customize Toolbar	ಉಪಕರಣ ಪಟ್ಟಿಯನ್ನು ಕಸ್ಟಮೈಸ್ ಮಾಡಿ
+Custom…	ಕಸ್ಟಮ್…
+Cutout	ಕಟೌಟ್
+Cyans	ಸಯಾನ್‌ಗಳು
+Cyans:	ಸಯಾನ್‌ಗಳು:
+Cylindrical	ಸಿಲಿಂಡರಾಕಾರದ
+Cyrillic	ಸಿರಿಲಿಕ್
+Czech	ಚೆಕ್
+D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ಅಗಲ ಪರದೆ (1.21)
+D1/DV PAL (1.09)	D1/DV PAL (1.09)
+D1/DV PAL Widescreen (1.46)	D1/DV PAL ಅಗಲ ಪರದೆ (1.46)
+DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+Dab	ಡ್ಯಾಬ್
+Danish	ಡ್ಯಾನಿಶ್
+Dark Intensity	ಗಾಢ ತೀವ್ರತೆ
+Dark Rough	ಗಾಢ ಒರಟು
+Darken Amount:	ಗಾಢಗೊಳಿಸುವ ಪ್ರಮಾಣ:
+Darken Only	ಗಾಢ ಮಾತ್ರ
+Darkens the area you paint over.	ನೀವು ಬಣ್ಣ ಹಚ್ಚುವ ಪ್ರದೇಶವನ್ನು ಗಾಢಗೊಳಿಸುತ್ತದೆ.
+Darker	ಹೆಚ್ಚು ಗಾಢ
+Darker Color	ಹೆಚ್ಚು ಗಾಢ ಬಣ್ಣ
+Dash	ಡ್ಯಾಶ್
+Dashed Lines	ಡ್ಯಾಶ್ ಗೆರೆಗಳು
+Data Order	ಡೇಟಾ ಕ್ರಮ
+Data Set:	ಡೇಟಾ ಸೆಟ್:
+Data Sets as Files…	ಡೇಟಾ ಸೆಟ್‌ಗಳಿಂದ ಫೈಲ್‌ಗಳು…
+Data Sets…	ಡೇಟಾ ಸೆಟ್‌ಗಳು…
+Date Taken:	ತೆಗೆದ ದಿನಾಂಕ:
+De-Interlace…	ಡಿ-ಇಂಟರ್‌ಲೇಸ್…
+Deep	ಆಳ
+Deep Blue	ಕಡು ನೀಲಿ
+Deep Emerald	ಕಡು ಪಚ್ಚೆ
+Deep Red	ಕಡು ಕೆಂಪು
+Deep Yellow	ಕಡು ಹಳದಿ
+Default / Photos	ಡೀಫಾಲ್ಟ್ / ಫೋಟೋಗಳು
+Default Features	ಡೀಫಾಲ್ಟ್ ವೈಶಿಷ್ಟ್ಯಗಳು
+Define	ವ್ಯಾಖ್ಯಾನಿಸಿ
+Define Brush Preset…	ಬ್ರಶ್ ಪ್ರೀಸೆಟ್ ವ್ಯಾಖ್ಯಾನಿಸಿ…
+Define Custom Shape…	ಕಸ್ಟಮ್ ಆಕಾರ ವ್ಯಾಖ್ಯಾನಿಸಿ…
+Define Pattern…	ಪ್ಯಾಟರ್ನ್ ವ್ಯಾಖ್ಯಾನಿಸಿ…
+Define at least one variable first.	ಮೊದಲು ಕನಿಷ್ಠ ಒಂದು ವೇರಿಯಬಲ್ ವ್ಯಾಖ್ಯಾನಿಸಿ.
+Define…	ವ್ಯಾಖ್ಯಾನಿಸಿ…
+Definition	ಖಚಿತತೆ
+Defringe	ಅಂಚಿನ ಬಣ್ಣ ತೆಗೆ
+Defringe…	ಅಂಚಿನ ಬಣ್ಣ ತೆಗೆ…
+Dehaze	ಮಂಜು ತೆಗೆ
+Delete All Empty Layers	ಎಲ್ಲಾ ಖಾಲಿ ಲೇಯರ್‌ಗಳನ್ನು ಅಳಿಸಿ
+Delete Anchor Point	ಆಂಕರ್ ಪಾಯಿಂಟ್ ಅಳಿಸಿ
+Delete Anchor Point Tool	ಆಂಕರ್ ಪಾಯಿಂಟ್ ಅಳಿಸುವ ಉಪಕರಣ
+Delete Channel	ಚಾನಲ್ ಅಳಿಸಿ
+Delete Count Group	ಎಣಿಕೆ ಗುಂಪನ್ನು ಅಳಿಸಿ
+Delete Crop Preset	ಕ್ರಾಪ್ ಪ್ರೀಸೆಟ್ ಅಳಿಸಿ
+Delete Crop Preset…	ಕ್ರಾಪ್ ಪ್ರೀಸೆಟ್ ಅಳಿಸಿ…
+Delete Cropped Pixels	ಕ್ರಾಪ್ ಮಾಡಿದ ಪಿಕ್ಸೆಲ್‌ಗಳನ್ನು ಅಳಿಸಿ
+Delete Effect	ಪರಿಣಾಮವನ್ನು ಅಳಿಸಿ
+Delete Filter Mask	ಫಿಲ್ಟರ್ ಮಾಸ್ಕ್ ಅಳಿಸಿ
+Delete Frame	ಫ್ರೇಮ್ ಅಳಿಸಿ
+Delete Gradient…	ಗ್ರೇಡಿಯಂಟ್ ಅಳಿಸಿ…
+Delete Hidden Layers	ಮರೆಮಾಡಿದ ಲೇಯರ್‌ಗಳನ್ನು ಅಳಿಸಿ
+Delete Layer	ಲೇಯರ್ ಅಳಿಸಿ
+Delete Layer Comp	ಲೇಯರ್ ಕಾಂಪ್ ಅಳಿಸಿ
+Delete Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಅಳಿಸಿ
+Delete Layers	ಲೇಯರ್‌ಗಳನ್ನು ಅಳಿಸಿ
+Delete Note	ಟಿಪ್ಪಣಿ ಅಳಿಸಿ
+Delete Path	ಪಾಥ್ ಅಳಿಸಿ
+Delete Pin	ಪಿನ್ ಅಳಿಸಿ
+Delete Pixel Aspect Ratio	ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತ ಅಳಿಸಿ
+Delete Pixel Aspect Ratio…	ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತ ಅಳಿಸಿ…
+Delete Selected Measurements	ಆಯ್ಕೆಮಾಡಿದ ಮಾಪನಗಳನ್ನು ಅಳಿಸಿ
+Delete Snapshot	ಸ್ನ್ಯಾಪ್‌ಶಾಟ್ ಅಳಿಸಿ
+Delete Style	ಶೈಲಿಯನ್ನು ಅಳಿಸಿ
+Delete Timeline	ಟೈಮ್‌ಲೈನ್ ಅಳಿಸಿ
+Delete Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ಅಳಿಸಿ
+Delete Workspace…	ಕಾರ್ಯಸ್ಥಳ ಅಳಿಸಿ…
+Delete and Fill Selection	ಆಯ್ಕೆಯನ್ನು ಅಳಿಸಿ ತುಂಬಿಸಿ
+Delete layer	ಲೇಯರ್ ಅಳಿಸಿ
+Delete the current set of menus	ಪ್ರಸ್ತುತ ಮೆನುಗಳ ಸೆಟ್ ಅಳಿಸಿ
+Delete the group “%1” and its brushes?	“%1” ಗುಂಪು ಮತ್ತು ಅದರ ಬ್ರಶ್‌ಗಳನ್ನು ಅಳಿಸಬೇಕೇ?
+Density	ಸಾಂದ್ರತೆ
+Density:	ಸಾಂದ್ರತೆ:
+Depth Jitter	ಆಳದ ಜಿಟ್ಟರ್
+Deselect Layers	ಲೇಯರ್‌ಗಳ ಆಯ್ಕೆ ರದ್ದುಮಾಡಿ
+Despeckle	ಚುಕ್ಕೆ ತೆಗೆ
+Despeckle Layer	ಲೇಯರ್‌ನ ಚುಕ್ಕೆ ತೆಗೆ
+Destination Folder	ಗಮ್ಯಸ್ಥಾನ ಫೋಲ್ಡರ್
+Detail	ವಿವರ
+Detail:	ವಿವರ:
+Detailed	ವಿವರವಾದ
+Detect Faces	ಮುಖಗಳನ್ನು ಪತ್ತೆಹಚ್ಚಿ
+Devanagari	ದೇವನಾಗರಿ
+Device Link	ಸಾಧನ ಲಿಂಕ್
+Diagonal Lines	ಕರ್ಣ ರೇಖೆಗಳು
+Difference Clouds	ವ್ಯತ್ಯಾಸ ಮೋಡಗಳು
+Diffuse	ಚದುರಿಸಿ
+Diffuse…	ಚದುರಿಸಿ…
+Diffusion Dither	ಡಿಫ್ಯೂಶನ್ ಡಿಥರ್
+Digits:	ಅಂಕಿಗಳು:
+Direct Selection Tool	ನೇರ ಆಯ್ಕೆ ಉಪಕರಣ
+Disable Filter Mask	ಫಿಲ್ಟರ್ ಮಾಸ್ಕ್ ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Layer Effects	ಲೇಯರ್ ಪರಿಣಾಮಗಳನ್ನು ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Mask	ಮಾಸ್ಕ್ ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Shortcuts for Hidden Toolbar Extras	ಉಪಕರಣ ಪಟ್ಟಿಯಲ್ಲಿ ಮರೆಯಾದ ಹೆಚ್ಚುವರಿಗಳ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳನ್ನು ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Smart Filters	ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್‌ಗಳನ್ನು ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Symmetry Path	ಸಮ್ಮಿತಿ ಪಾಥ್ ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disable Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಿ
+Disabled	ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ
+Discard Layers and Save a Copy	ಲೇಯರ್‌ಗಳನ್ನು ತ್ಯಜಿಸಿ ಪ್ರತಿಯನ್ನು ಉಳಿಸಿ
+Discontiguous	ಹೊಂದಿಕೊಂಡಿಲ್ಲದ
+Displace…	ಸ್ಥಳಾಂತರಿಸಿ…
+Display Text	ಪಠ್ಯವನ್ನು ಪ್ರದರ್ಶಿಸಿ
+Dissolve	ಡಿಸಾಲ್ವ್
+Distance from path:	ಪಾಥ್‌ನಿಂದ ದೂರ:
+Distribute horizontally	ಅಡ್ಡವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
+Distribute vertically	ಲಂಬವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
+Distribution	ಹಂಚಿಕೆ
+Distribution:	ಹಂಚಿಕೆ:
+Dither	ಡಿಥರ್
+Dither:	ಡಿಥರ್:
+Document Bounds	ಡಾಕ್ಯುಮೆಂಟ್ ಗಡಿಗಳು
+Document Per Artboard	ಪ್ರತಿ ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗೆ ಡಾಕ್ಯುಮೆಂಟ್
+Document Profile	ಡಾಕ್ಯುಮೆಂಟ್ ಪ್ರೊಫೈಲ್
+Document Profile:	ಡಾಕ್ಯುಮೆಂಟ್ ಪ್ರೊಫೈಲ್:
+Documents must be saved before they can be merged.	ವಿಲೀನಗೊಳಿಸುವ ಮೊದಲು ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳನ್ನು ಉಳಿಸಬೇಕು.
+Documents saved: %1	ಉಳಿಸಿದ ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳು: %1
+Documents saved: %1. Not saved: %2	ಉಳಿಸಿದ ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳು: %1. ಉಳಿಸದವು: %2
+Dodge Tool	ಡಾಡ್ಜ್ ಉಪಕರಣ
+Don't Crop	ಕ್ರಾಪ್ ಮಾಡಬೇಡಿ
+Don't Enlarge	ದೊಡ್ಡದಾಗಿಸಬೇಡಿ
+Don't Flatten	ಫ್ಲ್ಯಾಟನ್ ಮಾಡಬೇಡಿ
+Don't Replace	ಬದಲಾಯಿಸಬೇಡಿ
+Don't Show Again	ಮತ್ತೆ ತೋರಿಸಬೇಡಿ
+Don't show again	ಮತ್ತೆ ತೋರಿಸಬೇಡಿ
+Double click to change Quick Mask Mode options	ತ್ವರಿತ ಮಾಸ್ಕ್ ಮೋಡ್ ಆಯ್ಕೆಗಳನ್ನು ಬದಲಿಸಲು ಡಬಲ್-ಕ್ಲಿಕ್ ಮಾಡಿ
+Drag to move the color sampler.	ಬಣ್ಣ ಸ್ಯಾಂಪ್ಲರ್ ಸರಿಸಲು ಎಳೆಯಿರಿ.
+Drag to paint with the foreground color. Shift, Alt and Ctrl change the brush options.	ಮುನ್ನೆಲೆ ಬಣ್ಣದಿಂದ ಬಣ್ಣ ಹಚ್ಚಲು ಎಳೆಯಿರಿ. Shift, Alt ಮತ್ತು Ctrl ಬ್ರಶ್ ಆಯ್ಕೆಗಳನ್ನು ಬದಲಿಸುತ್ತವೆ.
+Draws a crosshair at the center of the brush outline.	ಬ್ರಶ್ ಹೊರರೇಖೆಯ ಮಧ್ಯದಲ್ಲಿ ಕ್ರಾಸ್‌ಹೇರ್ ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws a frame that holds and masks an image.	ಚಿತ್ರವನ್ನು ಹಿಡಿದಿಟ್ಟು ಮಾಸ್ಕ್ ಮಾಡುವ ಫ್ರೇಮ್ ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws a path that follows the pointer.	ಪಾಯಿಂಟರ್ ಅನ್ನು ಅನುಸರಿಸುವ ಪಾಥ್ ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws a shape from the shape library.	ಆಕಾರಗಳ ಲೈಬ್ರರಿಯಿಂದ ಆಕಾರವನ್ನು ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws ellipses and circles.	ದೀರ್ಘವೃತ್ತಗಳು ಮತ್ತು ವೃತ್ತಗಳನ್ನು ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws paths and shapes from anchor points and curves.	ಆಂಕರ್ ಪಾಯಿಂಟ್‌ಗಳು ಮತ್ತು ಕರ್ವ್‌ಗಳಿಂದ ಪಾಥ್‌ಗಳು ಮತ್ತು ಆಕಾರಗಳನ್ನು ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws rectangles and rounded rectangles.	ಆಯತಗಳು ಮತ್ತು ದುಂಡಾದ ಮೂಲೆಯ ಆಯತಗಳನ್ನು ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws straight lines and arrows.	ನೇರ ರೇಖೆಗಳು ಮತ್ತು ಬಾಣಗಳನ್ನು ಚಿತ್ರಿಸುತ್ತದೆ.
+Draws triangles.	ತ್ರಿಕೋನಗಳನ್ನು ಚಿತ್ರಿಸುತ್ತದೆ.
+Drop Shadow	ಬೀಳುವ ನೆರಳು
+Drop Shadow…	ಬೀಳುವ ನೆರಳು…
+Dry Bristle	ಒಣ ಬಿರುಗೂದಲು
+Dry Brush	ಒಣ ಬ್ರಶ್
+Dry Media Brushes	ಒಣ ಮಾಧ್ಯಮ ಬ್ರಶ್‌ಗಳು
+Dual Axis	ಜೋಡಿ ಅಕ್ಷ
+Dual Brush	ಜೋಡಿ ಬ್ರಶ್
+Dual Grain	ಜೋಡಿ ಗ್ರೇನ್
+Duotone	ಡ್ಯುಯೊಟೋನ್
+Duplicate Artboard	ಆರ್ಟ್‌ಬೋರ್ಡ್ ನಕಲು ರಚಿಸಿ
+Duplicate Channel	ಚಾನಲ್ ನಕಲು ರಚಿಸಿ
+Duplicate Channel…	ಚಾನಲ್ ನಕಲು ರಚಿಸಿ…
+Duplicate Frame	ಫ್ರೇಮ್ ನಕಲು ರಚಿಸಿ
+Duplicate Group	ಗುಂಪಿನ ನಕಲು ರಚಿಸಿ
+Duplicate Group…	ಗುಂಪಿನ ನಕಲು ರಚಿಸಿ…
+Duplicate Layer	ಲೇಯರ್ ನಕಲು ರಚಿಸಿ
+Duplicate Layer Comp	ಲೇಯರ್ ಕಾಂಪ್ ನಕಲು ರಚಿಸಿ
+Duplicate Layers	ಲೇಯರ್‌ಗಳ ನಕಲು ರಚಿಸಿ
+Duplicate Layers…	ಲೇಯರ್‌ಗಳ ನಕಲು ರಚಿಸಿ…
+Duplicate Layer…	ಲೇಯರ್ ನಕಲು ರಚಿಸಿ…
+Duplicate Style	ಶೈಲಿಯ ನಕಲು ರಚಿಸಿ
+Duplicate:	ನಕಲು ರಚಿಸಿ:
+Dynamic Text	ಡೈನಾಮಿಕ್ ಪಠ್ಯ
+Dynamic fit	ಡೈನಾಮಿಕ್ ಹೊಂದಿಕೆ
+EV	EV
+East Asian Features	ಪೂರ್ವ ಏಷ್ಯಾದ ವೈಶಿಷ್ಟ್ಯಗಳು
+Edge Extension	ಅಂಚಿನ ವಿಸ್ತರಣೆ
+Edge Fidelity	ಅಂಚಿನ ನಿಖರತೆ
+Edit Adjustment…	ಹೊಂದಾಣಿಕೆ ಸಂಪಾದಿಸಿ…
+Edit Pins	ಪಿನ್‌ಗಳನ್ನು ಸಂಪಾದಿಸಿ
+Edit Selected Guides	ಆಯ್ಕೆಮಾಡಿದ ಗೈಡ್‌ಗಳನ್ನು ಸಂಪಾದಿಸಿ
+Edit Toolbar…	ಉಪಕರಣ ಪಟ್ಟಿಯನ್ನು ಸಂಪಾದಿಸಿ…
+Edit Type	ಪಠ್ಯ ಸಂಪಾದಿಸಿ
+Edit Type…	ಪಠ್ಯ ಸಂಪಾದಿಸಿ…
+Edit in Quick Mask Mode	ತ್ವರಿತ ಮಾಸ್ಕ್ ಮೋಡ್‌ನಲ್ಲಿ ಸಂಪಾದಿಸಿ
+Effects	ಪರಿಣಾಮಗಳು
+Efficiency	ದಕ್ಷತೆ
+Ellipse Tool	ದೀರ್ಘವೃತ್ತ ಉಪಕರಣ
+Elliptical Marquee Tool	ದೀರ್ಘವೃತ್ತಾಕಾರದ ಮಾರ್ಕ್ಯೂ ಉಪಕರಣ
+Embed All Linked	ಲಿಂಕ್ ಮಾಡಿದ ಎಲ್ಲವನ್ನೂ ಎಂಬೆಡ್ ಮಾಡಿ
+Embed Linked	ಲಿಂಕ್ ಮಾಡಿದ್ದನ್ನು ಎಂಬೆಡ್ ಮಾಡಿ
+Embedded Profile Mismatch	ಎಂಬೆಡ್ ಮಾಡಿದ ಪ್ರೊಫೈಲ್ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ
+Emboss Layer…	ಎಂಬಾಸ್ ಲೇಯರ್…
+Emboss…	ಎಂಬಾಸ್…
+Empty	ಖಾಲಿ
+Emulsion Down	ಎಮಲ್ಶನ್ ಕೆಳಮುಖ
+Enable Generator	ಜನರೇಟರ್ ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable Layer Effects	ಲೇಯರ್ ಪರಿಣಾಮಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable Mask	ಮಾಸ್ಕ್ ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable Narrow Options Bar	ಕಿರಿದಾದ ಆಯ್ಕೆಗಳ ಪಟ್ಟಿಯನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable Quiet Mode	ನಿಶ್ಶಬ್ದ ಮೋಡ್ ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enable airbrush-style build-up effects	ಏರ್‌ಬ್ರಶ್ ಶೈಲಿಯ ಶೇಖರಣೆ ಪರಿಣಾಮಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ
+Enabled	ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ
+Encoding:	ಎನ್‌ಕೋಡಿಂಗ್:
+End	ಅಂತ್ಯ
+End:	ಅಂತ್ಯ:
+English (Canada)	ಇಂಗ್ಲಿಷ್ (ಕೆನಡಾ)
+English (UK)	ಇಂಗ್ಲಿಷ್ (ಯುಕೆ)
+English (US)	ಇಂಗ್ಲಿಷ್ (ಯುಎಸ್)
+Enhance Edge	ಅಂಚನ್ನು ಉತ್ತಮಗೊಳಿಸಿ
+Enhanced Controls	ವರ್ಧಿತ ನಿಯಂತ್ರಣಗಳು
+Enhanced Controls…	ವರ್ಧಿತ ನಿಯಂತ್ರಣಗಳು…
+Entire Image	ಇಡೀ ಚಿತ್ರ
+Entropy	ಎಂಟ್ರೊಪಿ
+Equalize	ಸಮೀಕರಿಸಿ
+Equalize Histogram	ಹಿಸ್ಟೋಗ್ರಾಮ್ ಸಮೀಕರಿಸಿ
+Equalize entire image based on selected area	ಆಯ್ಕೆಯಾದ ಪ್ರದೇಶದ ಆಧಾರದಲ್ಲಿ ಇಡೀ ಚಿತ್ರವನ್ನು ಸಮೀಕರಿಸಿ
+Equalize selected area only	ಆಯ್ಕೆಮಾಡಿದ ಪ್ರದೇಶವನ್ನು ಮಾತ್ರ ಸಮೀಕರಿಸಿ
+Eraser	ಅಳಿಸುವ ರಬ್ಬರ್
+Eraser Tool	ಅಳಿಸುವ ರಬ್ಬರ್ ಉಪಕರಣ
+Errors	ದೋಷಗಳು
+Essentials	ಅಗತ್ಯಗಳು
+Estonian	ಎಸ್ಟೋನಿಯನ್
+Europe General Purpose 3	ಯುರೋಪ್ ಸಾಮಾನ್ಯ ಉದ್ದೇಶ 3
+Europe Prepress 3	ಯುರೋಪ್ ಪ್ರೀಪ್ರೆಸ್ 3
+Europe Web/Internet 2	ಯುರೋಪ್ ವೆಬ್/ಇಂಟರ್ನೆಟ್ 2
+Exclude Overlapping Shapes	ಅತಿವ್ಯಾಪಿಸುವ ಆಕಾರಗಳನ್ನು ಹೊರಗಿಡಿ
+Exit Quick Mask Mode	ತ್ವರಿತ ಮಾಸ್ಕ್ ಮೋಡ್‌ನಿಂದ ನಿರ್ಗಮಿಸಿ
+Expand Layer Group on Click	ಕ್ಲಿಕ್ ಮಾಡಿದಾಗ ಲೇಯರ್ ಗುಂಪನ್ನು ವಿಸ್ತರಿಸಿ
+Expand New Effects	ಹೊಸ ಪರಿಣಾಮಗಳನ್ನು ವಿಸ್ತರಿಸಿ
+Expand…	ವಿಸ್ತರಿಸಿ…
+Export Clipboard	ಕ್ಲಿಪ್‌ಬೋರ್ಡ್ ರಫ್ತು ಮಾಡಿ
+Export Contents	ವಿಷಯಗಳನ್ನು ರಫ್ತು ಮಾಡಿ
+Export Contents…	ವಿಷಯಗಳನ್ನು ರಫ್ತು ಮಾಡಿ…
+Export Data Sets as Files	ಡೇಟಾ ಸೆಟ್‌ಗಳನ್ನು ಫೈಲ್‌ಗಳಾಗಿ ರಫ್ತು ಮಾಡಿ
+Export Layers To Files	ಲೇಯರ್‌ಗಳನ್ನು ಫೈಲ್‌ಗಳಿಗೆ ರಫ್ತು ಮಾಡಿ
+Export Paths to File	ಪಾಥ್‌ಗಳನ್ನು ಫೈಲ್‌ಗೆ ರಫ್ತು ಮಾಡಿ
+Export Preferences…	ರಫ್ತು ಆದ್ಯತೆಗಳು…
+Export Selected Artboards	ಆಯ್ಕೆಮಾಡಿದ ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳನ್ನು ರಫ್ತು ಮಾಡಿ
+Export Selected Brushes…	ಆಯ್ಕೆಮಾಡಿದ ಬ್ರಶ್‌ಗಳನ್ನು ರಫ್ತು ಮಾಡಿ…
+Export Selected Gradients…	ಆಯ್ಕೆಮಾಡಿದ ಗ್ರೇಡಿಯಂಟ್‌ಗಳನ್ನು ರಫ್ತು ಮಾಡಿ…
+Export Selected Patterns…	ಆಯ್ಕೆಮಾಡಿದ ಪ್ಯಾಟರ್ನ್‌ಗಳನ್ನು ರಫ್ತು ಮಾಡಿ…
+Export Swatches…	ಸ್ವಾಚ್‌ಗಳನ್ನು ರಫ್ತು ಮಾಡಿ…
+Export the mockup to a different file to preserve the editable original.	ಸಂಪಾದಿಸಬಹುದಾದ ಮೂಲವನ್ನು ಉಳಿಸಿಕೊಳ್ಳಲು ಮಾಕಪ್ ಅನ್ನು ಬೇರೆ ಫೈಲ್‌ಗೆ ರಫ್ತು ಮಾಡಿ.
+Exposure	ಎಕ್ಸ್‌ಪೋಶರ್
+Exposure Time, f-stop and ISO	ಎಕ್ಸ್‌ಪೋಶರ್ ಸಮಯ, f-ಸ್ಟಾಪ್ ಮತ್ತು ISO
+Exposure Time:	ಎಕ್ಸ್‌ಪೋಶರ್ ಸಮಯ:
+Exposure and Gamma	ಎಕ್ಸ್‌ಪೋಶರ್ ಮತ್ತು ಗಾಮಾ
+Exposure:	ಎಕ್ಸ್‌ಪೋಶರ್:
+Exposure…	ಎಕ್ಸ್‌ಪೋಶರ್…
+Extend	ವಿಸ್ತರಿಸಿ
+Extra Bold	ಹೆಚ್ಚುವರಿ ದಪ್ಪ
+Extra Large	ಹೆಚ್ಚುವರಿ ದೊಡ್ಡದು
+Extras	ಹೆಚ್ಚುವರಿಗಳು
+Extrude	ಎಕ್ಸ್‌ಟ್ರೂಡ್
+Extrude…	ಎಕ್ಸ್‌ಟ್ರೂಡ್…
+Eyedropper Tool	ಐಡ್ರಾಪರ್ ಉಪಕರಣ
+F-Stop:	f-ಸ್ಟಾಪ್:
+Facet	ಮುಖಫಲಕ
+Factor:	ಗುಣಕ:
+Fade	ಮಂಕಾಗಿಸಿ
+Fade:	ಮಂಕಾಗಿಸಿ:
+Fade…	ಮಂಕಾಗಿಸಿ…
+Faux Bold	ಕೃತಕ ದಪ್ಪ
+Faux Italic	ಕೃತಕ ಓರೆ
+Favorite	ಮೆಚ್ಚಿನದು
+Feather	ಫೆದರ್
+Feather:	ಫೆದರ್:
+Feather…	ಫೆದರ್…
+Fewer Points	ಕಡಿಮೆ ಪಾಯಿಂಟ್‌ಗಳು
+Fiber Length	ನಾರಿನ ಉದ್ದ
+Fibers	ನಾರುಗಳು
+Fibers…	ನಾರುಗಳು…
+Field Blur	ಕ್ಷೇತ್ರ ಮಸುಕು
+Field Blur…	ಕ್ಷೇತ್ರ ಮಸುಕು…
+File Extension:	ಫೈಲ್ ವಿಸ್ತರಣೆ:
+File Handling…	ಫೈಲ್ ನಿರ್ವಹಣೆ…
+File Info…	ಫೈಲ್ ಮಾಹಿತಿ…
+File Name Prefix:	ಫೈಲ್ ಹೆಸರಿನ ಪೂರ್ವಪ್ರತ್ಯಯ:
+File Naming	ಫೈಲ್ ಹೆಸರಿಸುವಿಕೆ
+File Type	ಫೈಲ್ ಪ್ರಕಾರ
+File Type:	ಫೈಲ್ ಪ್ರಕಾರ:
+Fill	ತುಂಬುವಿಕೆ
+Fill Color…	ತುಂಬುವ ಬಣ್ಣ…
+Fill Content	ತುಂಬುವ ವಿಷಯ
+Fill Frame Proportionally	ಫ್ರೇಮ್ ಅನ್ನು ಅನುಪಾತದಲ್ಲಿ ತುಂಬಿಸಿ
+Fill Layer	ತುಂಬುವಿಕೆ ಲೇಯರ್
+Fill Opacity	ತುಂಬುವಿಕೆ ಅಪಾರದರ್ಶಕತೆ
+Fill Opacity:	ತುಂಬುವಿಕೆ ಅಪಾರದರ್ಶಕತೆ:
+Fill Path	ಪಾಥ್ ತುಂಬಿಸಿ
+Fill Path...	ಪಾಥ್ ತುಂಬಿಸಿ…
+Fill Path…	ಪಾಥ್ ತುಂಬಿಸಿ…
+Fill Subpaths…	ಉಪಪಾಥ್‌ಗಳನ್ನು ತುಂಬಿಸಿ…
+Fill Subpath…	ಉಪಪಾಥ್ ತುಂಬಿಸಿ…
+Fill Type:	ತುಂಬುವಿಕೆ ಪ್ರಕಾರ:
+Fill color	ತುಂಬುವ ಬಣ್ಣ
+Fill:	ತುಂಬುವಿಕೆ:
+Fills or strokes an outline you draw.	ನೀವು ಚಿತ್ರಿಸುವ ಹೊರರೇಖೆಯನ್ನು ತುಂಬಿಸುತ್ತದೆ ಅಥವಾ ಅದಕ್ಕೆ ಸ್ಟ್ರೋಕ್ ಹಾಕುತ್ತದೆ.
+Fill…	ತುಂಬಿಸಿ…
+Film Grain	ಫಿಲ್ಮ್ ಗ್ರೇನ್
+Filter Gallery…	ಫಿಲ್ಟರ್ ಗ್ಯಾಲರಿ…
+Filter for Type Layers	ಪಠ್ಯ ಲೇಯರ್‌ಗಳ ಫಿಲ್ಟರ್
+Find Edges	ಅಂಚುಗಳನ್ನು ಹುಡುಕಿ
+Find Edges Layer	ಲೇಯರ್‌ನ ಅಂಚುಗಳನ್ನು ಹುಡುಕಿ
+Find Layers	ಲೇಯರ್‌ಗಳನ್ನು ಹುಡುಕಿ
+Find and Replace Text…	ಪಠ್ಯ ಹುಡುಕಿ ಮತ್ತು ಬದಲಾಯಿಸಿ…
+Finger Painting	ಬೆರಳಿನ ಚಿತ್ರಕಲೆ
+Finnish	ಫಿನ್ನಿಶ್
+First Line Indent	ಮೊದಲ ಸಾಲಿನ ಇಂಡೆಂಟ್
+First transparency background color	ಪಾರದರ್ಶಕತೆಯ ಮೊದಲ ಹಿನ್ನೆಲೆ ಬಣ್ಣ
+Fish	ಮೀನು
+Fisheye	ಮೀನುಗಣ್ಣು
+Fit Artboard on Screen	ಆರ್ಟ್‌ಬೋರ್ಡ್ ಅನ್ನು ಪರದೆಗೆ ಹೊಂದಿಸಿ
+Fit Frame to Content	ಫ್ರೇಮ್ ಅನ್ನು ವಿಷಯಕ್ಕೆ ಹೊಂದಿಸಿ
+Fit Image	ಚಿತ್ರವನ್ನು ಹೊಂದಿಸಿ
+Fit Image…	ಚಿತ್ರವನ್ನು ಹೊಂದಿಸಿ…
+Fit Layer(s) on Screen	ಲೇಯರ್(ಗಳನ್ನು) ಪರದೆಗೆ ಹೊಂದಿಸಿ
+Fit on Screen	ಪರದೆಗೆ ಹೊಂದಿಸಿ
+Fixed Ratio	ಸ್ಥಿರ ಅನುಪಾತ
+Fixed Size	ಸ್ಥಿರ ಗಾತ್ರ
+Flag	ಧ್ವಜ
+Flame Type:	ಜ್ವಾಲೆಯ ಪ್ರಕಾರ:
+Flame…	ಜ್ವಾಲೆ…
+Flat Shading	ಚಪ್ಪಟೆ ಛಾಯೆ
+Flatten All Layer Effects	ಎಲ್ಲಾ ಲೇಯರ್ ಪರಿಣಾಮಗಳನ್ನು ಫ್ಲ್ಯಾಟನ್ ಮಾಡಿ
+Flatten All Layers	ಎಲ್ಲಾ ಲೇಯರ್‌ಗಳನ್ನು ಫ್ಲ್ಯಾಟನ್ ಮಾಡಿ
+Flatten All Masks	ಎಲ್ಲಾ ಮಾಸ್ಕ್‌ಗಳನ್ನು ಫ್ಲ್ಯಾಟನ್ ಮಾಡಿ
+Flatten Image	ಚಿತ್ರವನ್ನು ಫ್ಲ್ಯಾಟನ್ ಮಾಡಿ
+Flip Canvas Horizontal	ಕ್ಯಾನ್ವಾಸ್ ಅನ್ನು ಅಡ್ಡವಾಗಿ ಮಗುಚಿ
+Flip Canvas Vertical	ಕ್ಯಾನ್ವಾಸ್ ಅನ್ನು ಲಂಬವಾಗಿ ಮಗುಚಿ
+Flip X	X ನಲ್ಲಿ ಮಗುಚಿ
+Flip X Jitter	X ಮಗುಚುವಿಕೆ ಜಿಟ್ಟರ್
+Flip Y	Y ನಲ್ಲಿ ಮಗುಚಿ
+Flip Y Jitter	Y ಮಗುಚುವಿಕೆ ಜಿಟ್ಟರ್
+Float All in Windows	ಎಲ್ಲವನ್ನೂ ವಿಂಡೋಗಳಲ್ಲಿ ತೇಲಿಸಿ
+Float in Window	ವಿಂಡೋದಲ್ಲಿ ತೇಲಿಸಿ
+Flow Jitter	ಹರಿವಿನ ಜಿಟ್ಟರ್
+Flow:	ಹರಿವು:
+Flower Color:	ಹೂವಿನ ಬಣ್ಣ:
+Focal Length (35 mm):	ಫೋಕಲ್ ಉದ್ದ (35 mm):
+Focal Length:	ಫೋಕಲ್ ಉದ್ದ:
+Focus Area	ಫೋಕಸ್ ಪ್ರದೇಶ
+Focus Area…	ಫೋಕಸ್ ಪ್ರದೇಶ…
+Foliage	ಎಲೆಗೊಂಚಲು
+Font Preview Size	ಫಾಂಟ್ ಮುನ್ನೋಟದ ಗಾತ್ರ
+Foreground	ಮುನ್ನೆಲೆ
+Foreground Color	ಮುನ್ನೆಲೆ ಬಣ್ಣ
+Foreground Level	ಮುನ್ನೆಲೆ ಮಟ್ಟ
+Foreground to Background	ಮುನ್ನೆಲೆಯಿಂದ ಹಿನ್ನೆಲೆಗೆ
+Foreground/Background Jitter	ಮುನ್ನೆಲೆ/ಹಿನ್ನೆಲೆ ಜಿಟ್ಟರ್
+Format Options	ಫಾರ್ಮ್ಯಾಟ್ ಆಯ್ಕೆಗಳು
+Forward	ಮುಂದಕ್ಕೆ
+Fragment	ಚೂರುಗಳು
+Frame %1 / %2	ಫ್ರೇಮ್ %1 / %2
+Frame Rate:	ಫ್ರೇಮ್ ದರ:
+Frame Tool	ಫ್ರೇಮ್ ಉಪಕರಣ
+Frame from Layers…	ಲೇಯರ್‌ಗಳಿಂದ ಫ್ರೇಮ್…
+Free Transform Path	ಪಾಥ್‌ನ ಮುಕ್ತ ರೂಪಾಂತರ
+Free Transform Points	ಪಾಯಿಂಟ್‌ಗಳ ಮುಕ್ತ ರೂಪಾಂತರ
+Freeform Pen Tool	ಮುಕ್ತರೂಪದ ಪೆನ್ ಉಪಕರಣ
+Freehand	ಮುಕ್ತಹಸ್ತ
+French (Canada)	ಫ್ರೆಂಚ್ (ಕೆನಡಾ)
+Frequency:	ಆವರ್ತನ:
+Fresco	ಫ್ರೆಸ್ಕೊ
+From Transparency	ಪಾರದರ್ಶಕತೆಯಿಂದ
+Fuchsia	ಫ್ಯೂಷಿಯಾ
+Full Document	ಪೂರ್ಣ ಡಾಕ್ಯುಮೆಂಟ್
+Full Screen Mode With Menu Bar	ಮೆನು ಪಟ್ಟಿಯಿರುವ ಪೂರ್ಣ ಪರದೆ ಮೋಡ್
+Full Size Brush Tip	ಪೂರ್ಣ ಗಾತ್ರದ ಬ್ರಶ್ ತುದಿ
+Full Spherical	ಪೂರ್ಣ ಗೋಳಾಕಾರ
+Fuzziness:	ಅಸ್ಪಷ್ಟತೆ:
+GPS Data	GPS ಡೇಟಾ
+Gamma:	ಗಾಮಾ:
+Gaussian	ಗೌಸಿಯನ್
+Gaussian Blur Layer…	ಗೌಸಿಯನ್ ಮಸುಕು ಲೇಯರ್…
+General Brushes	ಸಾಮಾನ್ಯ ಬ್ರಶ್‌ಗಳು
+Geometric	ಜ್ಯಾಮಿತೀಯ
+Geometric Distortion	ಜ್ಯಾಮಿತೀಯ ವಿರೂಪ
+Georgian	ಜಾರ್ಜಿಯನ್
+German (Switzerland)	ಜರ್ಮನ್ (ಸ್ವಿಟ್ಜರ್ಲೆಂಡ್)
+German (Switzerland, Traditional Spelling)	ಜರ್ಮನ್ (ಸ್ವಿಟ್ಜರ್ಲೆಂಡ್, ಸಾಂಪ್ರದಾಯಿಕ ಕಾಗುಣಿತ)
+German (Traditional Spelling)	ಜರ್ಮನ್ (ಸಾಂಪ್ರದಾಯಿಕ ಕಾಗುಣಿತ)
+Global Light	ಒಟ್ಟಾರೆ ಬೆಳಕು
+Global Light…	ಒಟ್ಟಾರೆ ಬೆಳಕು…
+Gloss Contour:	ಮೆರುಗು ಕಾಂಟೂರ್:
+Gloss:	ಮೆರುಗು:
+Glossy paper	ಮೆರುಗಿನ ಕಾಗದ
+Glow Amount	ಪ್ರಭೆಯ ಪ್ರಮಾಣ
+Glowing Edges	ಪ್ರಜ್ವಲಿಸುವ ಅಂಚುಗಳು
+Glyph Alternates	ಗ್ಲಿಫ್ ಪರ್ಯಾಯಗಳು
+Glyphs Panel	ಗ್ಲಿಫ್‌ಗಳ ಪ್ಯಾನೆಲ್
+Gouache Flat	ಗ್ವಾಶ್ ಚಪ್ಪಟೆ
+Gradient Editor	ಗ್ರೇಡಿಯಂಟ್ ಸಂಪಾದಕ
+Gradient Map	ಗ್ರೇಡಿಯಂಟ್ ಮ್ಯಾಪ್
+Gradient Map…	ಗ್ರೇಡಿಯಂಟ್ ಮ್ಯಾಪ್…
+Gradient Mode	ಗ್ರೇಡಿಯಂಟ್ ಮೋಡ್
+Gradient Name	ಗ್ರೇಡಿಯಂಟ್ ಹೆಸರು
+Gradient Options	ಗ್ರೇಡಿಯಂಟ್ ಆಯ್ಕೆಗಳು
+Gradient Overlay	ಗ್ರೇಡಿಯಂಟ್ ಓವರ್‌ಲೇ
+Gradient Overlay…	ಗ್ರೇಡಿಯಂಟ್ ಓವರ್‌ಲೇ…
+Gradient Preset	ಗ್ರೇಡಿಯಂಟ್ ಪ್ರೀಸೆಟ್
+Gradient Style	ಗ್ರೇಡಿಯಂಟ್ ಶೈಲಿ
+Gradient Tool	ಗ್ರೇಡಿಯಂಟ್ ಉಪಕರಣ
+Gradients	ಗ್ರೇಡಿಯಂಟ್‌ಗಳು
+Gradients (*.grd)	ಗ್ರೇಡಿಯಂಟ್‌ಗಳು (*.GRD)
+Gradient…	ಗ್ರೇಡಿಯಂಟ್…
+Grain	ಗ್ರೇನ್
+Grain Roughness	ಗ್ರೇನ್ ಒರಟುತನ
+Grain Size	ಗ್ರೇನ್ ಗಾತ್ರ
+Grain…	ಗ್ರೇನ್…
+Graphic Pen	ಗ್ರಾಫಿಕ್ ಪೆನ್
+Graphic and Web	ಗ್ರಾಫಿಕ್ ಮತ್ತು ವೆಬ್
+Grass	ಹುಲ್ಲು
+Gray	ಬೂದು
+Gray Value (Maximum)	ಬೂದು ಮೌಲ್ಯ (ಗರಿಷ್ಠ)
+Gray Value (Mean)	ಬೂದು ಮೌಲ್ಯ (ಸರಾಸರಿ)
+Gray Value (Median)	ಬೂದು ಮೌಲ್ಯ (ಮಧ್ಯಾಂಕ)
+Gray Value (Minimum)	ಬೂದು ಮೌಲ್ಯ (ಕನಿಷ್ಠ)
+Gray:	ಬೂದು:
+Greek	ಗ್ರೀಕ್
+Green	ಹಸಿರು
+Green Filter	ಹಸಿರು ಫಿಲ್ಟರ್
+Green:	ಹಸಿರು:
+Greens	ಹಸಿರುಗಳು
+Greens:	ಹಸಿರುಗಳು:
+Grid Colors:	ಗ್ರಿಡ್ ಬಣ್ಣಗಳು:
+Grid Size:	ಗ್ರಿಡ್ ಗಾತ್ರ:
+Grid color	ಗ್ರಿಡ್ ಬಣ್ಣ
+Gridline Every:	ಗ್ರಿಡ್‌ಲೈನ್ ಪ್ರತಿ:
+Group Images by Folder	ಚಿತ್ರಗಳನ್ನು ಫೋಲ್ಡರ್ ಪ್ರಕಾರ ಗುಂಪು ಮಾಡಿ
+Group Layers	ಲೇಯರ್‌ಗಳನ್ನು ಗುಂಪು ಮಾಡಿ
+Group Only	ಗುಂಪು ಮಾತ್ರ
+Group and Contents	ಗುಂಪು ಮತ್ತು ವಿಷಯಗಳು
+Group from Layers…	ಲೇಯರ್‌ಗಳಿಂದ ಗುಂಪು…
+Group…	ಗುಂಪು…
+Grow	ಬೆಳೆಸಿ
+Guide Color	ಗೈಡ್ ಬಣ್ಣ
+Gujarati	ಗುಜರಾತಿ
+Gurmukhi	ಗುರುಮುಖಿ
+Gutter	ಕಾಲಮ್ ನಡುವಿನ ಜಾಗ
+Gutter:	ಕಾಲಮ್ ನಡುವಿನ ಜಾಗ:
+H	H
+H:	H:
+HDR Toning	HDR ಟೋನಿಂಗ್
+HDR Toning…	HDR ಟೋನಿಂಗ್…
+HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+HSB	HSB
+HSB Color	HSB ಬಣ್ಣ
+HSB/HSL	HSB/HSL
+HSL	HSL
+Half Round	ಅರ್ಧ ದುಂಡು
+Halftone Dots	ಹಾಫ್‌ಟೋನ್ ಚುಕ್ಕೆಗಳು
+Halftone Screen	ಹಾಫ್‌ಟೋನ್ ಸ್ಕ್ರೀನ್
+Hand Tool	ಕೈ ಉಪಕರಣ
+Hard Edge	ಗಡಸು ಅಂಚು
+Hard Elliptical	ಗಡಸು ದೀರ್ಘವೃತ್ತಾಕಾರ
+Hard Pencil	ಗಡಸು ಪೆನ್ಸಿಲ್
+Hard Round	ಗಡಸು ದುಂಡು
+Hard Round Pressure Opacity	ಗಡಸು ದುಂಡು, ಒತ್ತಡದಿಂದ ಅಪಾರದರ್ಶಕತೆ
+Hard Round Pressure Opacity and Flow	ಗಡಸು ದುಂಡು, ಒತ್ತಡದಿಂದ ಅಪಾರದರ್ಶಕತೆ ಮತ್ತು ಹರಿವು
+Hard Round Pressure Size	ಗಡಸು ದುಂಡು, ಒತ್ತಡದಿಂದ ಗಾತ್ರ
+Hardness	ಗಡಸುತನ
+Hardness:	ಗಡಸುತನ:
+Healing Brush	ಹೀಲಿಂಗ್ ಬ್ರಶ್
+Healing Brush Tool	ಹೀಲಿಂಗ್ ಬ್ರಶ್ ಉಪಕರಣ
+Hebrew	ಹೀಬ್ರೂ
+Hidden Layers	ಮರೆಮಾಡಿದ ಲೇಯರ್‌ಗಳು
+Hide All Effects	ಎಲ್ಲಾ ಪರಿಣಾಮಗಳನ್ನು ಮರೆಮಾಡಿ
+Hide Contextual Task Bar	ಸಂದರ್ಭೋಚಿತ ಕಾರ್ಯ ಪಟ್ಟಿಯನ್ನು ಮರೆಮಾಡಿ
+Hide Group	ಗುಂಪನ್ನು ಮರೆಮಾಡಿ
+Hide Layers	ಲೇಯರ್‌ಗಳನ್ನು ಮರೆಮಾಡಿ
+Hide Mesh	ಜಾಲರಿಯನ್ನು ಮರೆಮಾಡಿ
+Hide Selection	ಆಯ್ಕೆಯನ್ನು ಮರೆಮಾಡಿ
+Hides the cursor during a stroke, which keeps large brushes responsive.	ಸ್ಟ್ರೋಕ್ ಸಮಯದಲ್ಲಿ ಕರ್ಸರ್ ಅನ್ನು ಮರೆಮಾಡುತ್ತದೆ, ಇದರಿಂದ ದೊಡ್ಡ ಬ್ರಶ್‌ಗಳು ವೇಗವಾಗಿ ಸ್ಪಂದಿಸುತ್ತವೆ.
+High Pass Layer…	ಹೈ ಪಾಸ್ ಲೇಯರ್…
+High Pass…	ಹೈ ಪಾಸ್…
+Highlight Compression	ಹೈಲೈಟ್ ಸಂಕೋಚನ
+Highlight Mode:	ಹೈಲೈಟ್ ಮೋಡ್:
+Highlight Priority	ಹೈಲೈಟ್‌ಗೆ ಆದ್ಯತೆ
+Highlight:	ಹೈಲೈಟ್:
+Highlights	ಹೈಲೈಟ್‌ಗಳು
+Highlights:	ಹೈಲೈಟ್‌ಗಳು:
+Histories	ಇತಿಹಾಸಗಳು
+History Brush	ಇತಿಹಾಸ ಬ್ರಶ್
+History Brush Tool	ಇತಿಹಾಸ ಬ್ರಶ್ ಉಪಕರಣ
+History Log	ಇತಿಹಾಸ ಲಾಗ್
+History Log…	ಇತಿಹಾಸ ಲಾಗ್…
+History Options	ಇತಿಹಾಸ ಆಯ್ಕೆಗಳು
+History Options…	ಇತಿಹಾಸ ಆಯ್ಕೆಗಳು…
+History States:	ಇತಿಹಾಸ ಸ್ಥಿತಿಗಳು:
+History state:	ಇತಿಹಾಸ ಸ್ಥಿತಿ:
+Horizontal Centers	ಅಡ್ಡ ಮಧ್ಯಗಳು
+Horizontal Distortion:	ಅಡ್ಡ ವಿರೂಪ:
+Horizontal Only	ಅಡ್ಡ ಮಾತ್ರ
+Horizontal Type Mask Tool	ಅಡ್ಡ ಪಠ್ಯ ಮಾಸ್ಕ್ ಉಪಕರಣ
+Horizontal Type Tool	ಅಡ್ಡ ಪಠ್ಯ ಉಪಕರಣ
+How thick the brush outline is drawn on the canvas.	ಕ್ಯಾನ್ವಾಸ್ ಮೇಲೆ ಬ್ರಶ್ ಹೊರರೇಖೆಯನ್ನು ಎಷ್ಟು ದಪ್ಪವಾಗಿ ಚಿತ್ರಿಸಲಾಗುತ್ತದೆ.
+Hue	ವರ್ಣ
+Hue Jitter	ವರ್ಣ ಜಿಟ್ಟರ್
+Hue/Saturation	ವರ್ಣ/ಸ್ಯಾಚುರೇಶನ್
+Hue/Saturation…	ವರ್ಣ/ಸ್ಯಾಚುರೇಶನ್…
+Hue:	ವರ್ಣ:
+Huge	ಬೃಹತ್
+Huge Pixel Dimensions	ಬೃಹತ್ ಪಿಕ್ಸೆಲ್ ಆಯಾಮಗಳು
+Hungarian	ಹಂಗೇರಿಯನ್
+IBM PC	IBM PC
+ICC Profile	ICC ಪ್ರೊಫೈಲ್
+ISO Speed:	ISO ವೇಗ:
+ISO:	ISO:
+Icelandic	ಐಸ್‌ಲ್ಯಾಂಡಿಕ್
+Ignore Accents	ಉಚ್ಚಾರ ಚಿಹ್ನೆಗಳನ್ನು ನಿರ್ಲಕ್ಷಿಸಿ
+Image %1 of %2	ಚಿತ್ರ %1 / %2
+Image Assets	ಚಿತ್ರ ಸ್ವತ್ತುಗಳು
+Image Balance	ಚಿತ್ರ ಸಮತೋಲನ
+Image Compression	ಚಿತ್ರ ಸಂಕೋಚನ
+Image Interpolation:	ಚಿತ್ರ ಅಂತರ್ಗಣನೆ:
+Image Processor…	ಚಿತ್ರ ಸಂಸ್ಕಾರಕ…
+Image Rotation	ಚಿತ್ರ ತಿರುಗುವಿಕೆ
+Image Size:	ಚಿತ್ರದ ಗಾತ್ರ:
+Image Size…	ಚಿತ್ರದ ಗಾತ್ರ…
+Image Statistics	ಚಿತ್ರ ಅಂಕಿಅಂಶಗಳು
+Image previews:	ಚಿತ್ರ ಮುನ್ನೋಟಗಳು:
+Import Brushes	ಬ್ರಶ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ
+Import Brushes (.abr)	ಬ್ರಶ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ (.abr)
+Import Brushes…	ಬ್ರಶ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ…
+Import Data Set	ಡೇಟಾ ಸೆಟ್ ಆಮದು ಮಾಡಿ
+Import Gradients	ಗ್ರೇಡಿಯಂಟ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ
+Import Gradients…	ಗ್ರೇಡಿಯಂಟ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ…
+Import Options	ಆಮದು ಆಯ್ಕೆಗಳು
+Import Patterns…	ಪ್ಯಾಟರ್ನ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ…
+Import Swatches…	ಸ್ವಾಚ್‌ಗಳನ್ನು ಆಮದು ಮಾಡಿ…
+Import as New Group	ಹೊಸ ಗುಂಪಾಗಿ ಆಮದು ಮಾಡಿ
+Impressionist	ಇಂಪ್ರೆಶನಿಸ್ಟ್
+Include All Subfolders	ಎಲ್ಲಾ ಉಪಫೋಲ್ಡರ್‌ಗಳನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include All sub-folders	ಎಲ್ಲಾ ಉಪಫೋಲ್ಡರ್‌ಗಳನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include Artboard Name	ಆರ್ಟ್‌ಬೋರ್ಡ್ ಹೆಸರನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include Background in Export	ರಫ್ತಿನಲ್ಲಿ ಹಿನ್ನೆಲೆಯನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include Color	ಬಣ್ಣವನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include ICC Profile	ICC ಪ್ರೊಫೈಲ್ ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include Overlapping Areas	ಅತಿವ್ಯಾಪಿಸುವ ಪ್ರದೇಶಗಳನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Include Tool Settings	ಉಪಕರಣ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಿ
+Indexed Color	ಸೂಚ್ಯಂಕಿತ ಬಣ್ಣ
+Indicates:	ಸೂಚಿಸುವುದು:
+Indigo	ಇಂಡಿಗೊ
+Indonesian	ಇಂಡೋನೇಷಿಯನ್
+Infinite	ಅನಂತ
+Initial Direction	ಆರಂಭಿಕ ದಿಕ್ಕು
+Ink Outlines	ಶಾಯಿ ಹೊರರೇಖೆಗಳು
+Ink Pen	ಶಾಯಿ ಪೆನ್
+Ink Wash Sponge	ಶಾಯಿ ವಾಶ್ ಸ್ಪಂಜ್
+Inner Glow	ಒಳ ಪ್ರಭೆ
+Inner Glow…	ಒಳ ಪ್ರಭೆ…
+Inner Shadow	ಒಳ ನೆರಳು
+Inner Shadow…	ಒಳ ನೆರಳು…
+Input Mode	ಇನ್‌ಪುಟ್ ಮೋಡ್
+Input:	ಇನ್‌ಪುಟ್:
+Insert Blank Frame	ಖಾಲಿ ಫ್ರೇಮ್ ಸೇರಿಸಿ
+Insert Menu Item	ಮೆನು ಐಟಂ ಸೇರಿಸಿ
+Insert Menu Item…	ಮೆನು ಐಟಂ ಸೇರಿಸಿ…
+Insert Stop…	ಸ್ಟಾಪ್ ಸೇರಿಸಿ…
+Integrated Density	ಸಂಯೋಜಿತ ಸಾಂದ್ರತೆ
+Interface…	ಇಂಟರ್‌ಫೇಸ್…
+Internet Standard RGB (sRGB)	ಇಂಟರ್ನೆಟ್ ಪ್ರಮಾಣಿತ RGB (sRGB)
+Interpret Footage	ಫೂಟೇಜ್ ಅರ್ಥೈಸಿ
+Interpret Footage…	ಫೂಟೇಜ್ ಅರ್ಥೈಸಿ…
+Intersect Mask with Selection	ಮಾಸ್ಕ್ ಅನ್ನು ಆಯ್ಕೆಯೊಂದಿಗೆ ಛೇದಿಸಿ
+Intersect Shape Areas	ಆಕಾರ ಪ್ರದೇಶಗಳನ್ನು ಛೇದಿಸಿ
+Interval:	ಮಧ್ಯಂತರ:
+Invalid numeric entry. A number between %1 and %2 is required. Restored last valid value.	ಅಮಾನ್ಯ ಸಂಖ್ಯಾ ನಮೂದು. %1 ಮತ್ತು %2 ನಡುವಿನ ಸಂಖ್ಯೆ ಅಗತ್ಯವಿದೆ. ಕೊನೆಯ ಮಾನ್ಯ ಮೌಲ್ಯವನ್ನು ಮರಳಿಸಲಾಗಿದೆ.
+Inverse	ವಿಲೋಮ
+Invert	ತಿರುವುಮಾಡಿ
+Invert Properties	ತಿರುವುಮಾಡುವ ಗುಣಲಕ್ಷಣಗಳು
+Invert Selection	ಆಯ್ಕೆಯನ್ನು ತಿರುವುಮಾಡಿ
+Invert…	ತಿರುವುಮಾಡಿ…
+Iris Blur	ಐರಿಸ್ ಮಸುಕು
+Iris Blur…	ಐರಿಸ್ ಮಸುಕು…
+Isolate Layers	ಲೇಯರ್‌ಗಳನ್ನು ಪ್ರತ್ಯೇಕಿಸಿ
+Italic	ಓರೆ
+JPEG	JPEG
+Japan General Purpose 2	ಜಪಾನ್ ಸಾಮಾನ್ಯ ಉದ್ದೇಶ 2
+Japan Prepress 2	ಜಪಾನ್ ಪ್ರೀಪ್ರೆಸ್ 2
+Japan Web/Internet	ಜಪಾನ್ ವೆಬ್/ಇಂಟರ್ನೆಟ್
+Japanese 78	ಜಪಾನೀಸ್ 78
+Japanese Expert	ಜಪಾನೀಸ್ ತಜ್ಞ
+Japanese Traditional	ಜಪಾನೀಸ್ ಸಾಂಪ್ರದಾಯಿಕ
+Jitter:	ಜಿಟ್ಟರ್:
+Justification Alternates	ಸಮಜೋಡಣೆ ಪರ್ಯಾಯಗಳು
+Justify All	ಎಲ್ಲವನ್ನೂ ಎರಡೂ ಬದಿಗೆ ಜೋಡಿಸಿ
+Justify all	ಎಲ್ಲವನ್ನೂ ಎರಡೂ ಬದಿಗೆ ಜೋಡಿಸಿ
+Kana	ಕಾನಾ
+Kannada	ಕನ್ನಡ
+Keep	ಇರಿಸಿಕೊಳ್ಳಿ
+Keep Relative Position During Layer Reordering	ಲೇಯರ್ ಕ್ರಮ ಬದಲಿಸುವಾಗ ಸಾಪೇಕ್ಷ ಸ್ಥಾನವನ್ನು ಇರಿಸಿಕೊಳ್ಳಿ
+Keep pattern upright	ಪ್ಯಾಟರ್ನ್ ಅನ್ನು ನೇರವಾಗಿ ಇರಿಸಿ
+Keep the smart filters? Yes applies them to the pixels of the converted layers; No discards them.	ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್‌ಗಳನ್ನು ಇರಿಸಿಕೊಳ್ಳಬೇಕೇ? ಹೌದು ಎಂಬುದು ಅವುಗಳನ್ನು ಪರಿವರ್ತಿತ ಲೇಯರ್‌ಗಳ ಪಿಕ್ಸೆಲ್‌ಗಳಿಗೆ ಅನ್ವಯಿಸುತ್ತದೆ; ಇಲ್ಲ ಎಂಬುದು ಅವುಗಳನ್ನು ತ್ಯಜಿಸುತ್ತದೆ.
+Kernel	ಕರ್ನೆಲ್
+Keyboard Shortcuts and Menus	ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು ಮತ್ತು ಮೆನುಗಳು
+Knockout	ನಾಕ್‌ಔಟ್
+Knockout:	ನಾಕ್‌ಔಟ್:
+Kurtosis	ಕುರ್ಟೋಸಿಸ್
+LZW	LZW
+LZW Compression	LZW ಸಂಕೋಚನ
+Lab Color	Lab ಬಣ್ಣ
+Label Size:	ಲೇಬಲ್ ಗಾತ್ರ:
+Language: %1	ಭಾಷೆ: %1
+Large Tabs	ದೊಡ್ಡ ಟ್ಯಾಬ್‌ಗಳು
+Large Thumbnails	ದೊಡ್ಡ ಥಂಬ್‌ನೇಲ್‌ಗಳು
+Lasso Tool	ಲಾಸ್ಸೊ ಉಪಕರಣ
+Last Document State	ಡಾಕ್ಯುಮೆಂಟ್‌ನ ಕೊನೆಯ ಸ್ಥಿತಿ
+Last Filter	ಕೊನೆಯ ಫಿಲ್ಟರ್
+Latin 1	ಲ್ಯಾಟಿನ್ 1
+Latin Extended-A	ಲ್ಯಾಟಿನ್ ವಿಸ್ತೃತ-A
+Latin Extended-B	ಲ್ಯಾಟಿನ್ ವಿಸ್ತೃತ-B
+Latvian	ಲಟ್ವಿಯನ್
+Layer Comp	ಲೇಯರ್ ಕಾಂಪ್
+Layer Comps	ಲೇಯರ್ ಕಾಂಪ್‌ಗಳು
+Layer Comps to Files…	ಲೇಯರ್ ಕಾಂಪ್‌ಗಳಿಂದ ಫೈಲ್‌ಗಳು…
+Layer Content Options…	ಲೇಯರ್ ವಿಷಯ ಆಯ್ಕೆಗಳು…
+Layer Count	ಲೇಯರ್ ಎಣಿಕೆ
+Layer Edges	ಲೇಯರ್ ಅಂಚುಗಳು
+Layer Effects	ಲೇಯರ್ ಪರಿಣಾಮಗಳು
+Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್
+Layer Mask Display Options	ಲೇಯರ್ ಮಾಸ್ಕ್ ಪ್ರದರ್ಶನ ಆಯ್ಕೆಗಳು
+Layer Mask Hides Effects	ಲೇಯರ್ ಮಾಸ್ಕ್ ಪರಿಣಾಮಗಳನ್ನು ಮರೆಮಾಡುತ್ತದೆ
+Layer Properties	ಲೇಯರ್ ಗುಣಲಕ್ಷಣಗಳು
+Layer Style	ಲೇಯರ್ ಶೈಲಿ
+Layer Style…	ಲೇಯರ್ ಶೈಲಿ…
+Layer Via Copy	ನಕಲಿಸುವ ಮೂಲಕ ಲೇಯರ್
+Layer Via Cut	ಕತ್ತರಿಸುವ ಮೂಲಕ ಲೇಯರ್
+Layer from Background…	ಹಿನ್ನೆಲೆಯಿಂದ ಲೇಯರ್…
+Layer mask	ಲೇಯರ್ ಮಾಸ್ಕ್
+Layers to Files…	ಲೇಯರ್‌ಗಳಿಂದ ಫೈಲ್‌ಗಳು…
+Layer…	ಲೇಯರ್…
+Leaf Color:	ಎಲೆಯ ಬಣ್ಣ:
+Learn	ಕಲಿಯಿರಿ
+Leaves Amount:	ಎಲೆಗಳ ಪ್ರಮಾಣ:
+Leaves Size:	ಎಲೆಗಳ ಗಾತ್ರ:
+Left Edges	ಎಡ ಅಂಚುಗಳು
+Left align text	ಪಠ್ಯವನ್ನು ಎಡಕ್ಕೆ ಜೋಡಿಸಿ
+Legacy Macintosh RGB (Gamma 1.8)	ಹಳೆಯ Macintosh RGB (ಗಾಮಾ 1.8)
+Lens Blur	ಲೆನ್ಸ್ ಮಸುಕು
+Lens Blur…	ಲೆನ್ಸ್ ಮಸುಕು…
+Lens Correction	ಲೆನ್ಸ್ ತಿದ್ದುಪಡಿ
+Lens Correction Profile	ಲೆನ್ಸ್ ತಿದ್ದುಪಡಿ ಪ್ರೊಫೈಲ್
+Lens Correction…	ಲೆನ್ಸ್ ತಿದ್ದುಪಡಿ…
+Lens Flare…	ಲೆನ್ಸ್ ಫ್ಲೇರ್…
+Lens:	ಲೆನ್ಸ್:
+Light	ಬೆಳಕು
+Light Red	ತಿಳಿ ಕೆಂಪು
+Light Rough	ತಿಳಿ ಒರಟು
+Lighten Grout	ಸಂದಿನ ಗಾರೆ ತಿಳಿಗೊಳಿಸಿ
+Lighten Only	ತಿಳಿ ಮಾತ್ರ
+Lightens the area you paint over.	ನೀವು ಬಣ್ಣ ಹಚ್ಚುವ ಪ್ರದೇಶವನ್ನು ತಿಳಿಗೊಳಿಸುತ್ತದೆ.
+Lighter	ಹೆಚ್ಚು ತಿಳಿ
+Lighting Effects…	ಬೆಳಕಿನ ಪರಿಣಾಮಗಳು…
+Lights	ಲೈಟ್‌ಗಳು
+Lights:	ಲೈಟ್‌ಗಳು:
+Limits:	ಪರಿಮಿತಿಗಳು:
+Line Color:	ರೇಖೆಯ ಬಣ್ಣ:
+Line Tool	ರೇಖೆ ಉಪಕರಣ
+Linear Dodge (Add)	ಲೀನಿಯರ್ ಡಾಡ್ಜ್ (ಕೂಡಿಸಿ)
+Linear Height	ರೇಖೀಯ ಎತ್ತರ
+Lining	ಲೈನಿಂಗ್ ಅಂಕಿಗಳು
+Link Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಲಿಂಕ್ ಮಾಡಿ
+Link Layers	ಲೇಯರ್‌ಗಳನ್ನು ಲಿಂಕ್ ಮಾಡಿ
+Link Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ಲಿಂಕ್ ಮಾಡಿ
+Link with Layer	ಲೇಯರ್‌ನೊಂದಿಗೆ ಲಿಂಕ್ ಮಾಡಿ
+Linked	ಲಿಂಕ್ ಮಾಡಿದ
+Liquify	ಲಿಕ್ವಿಫೈ
+Liquify…	ಲಿಕ್ವಿಫೈ…
+Lithuanian	ಲಿಥುವೇನಿಯನ್
+Load	ಲೋಡ್ ಮಾಡಿ
+Load Actions…	ಕ್ರಿಯೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಿ…
+Load Default Type Styles	ಡೀಫಾಲ್ಟ್ ಪಠ್ಯ ಶೈಲಿಗಳನ್ನು ಲೋಡ್ ಮಾಡಿ
+Load Files into Stack…	ಫೈಲ್‌ಗಳನ್ನು ಸ್ಟ್ಯಾಕ್‌ಗೆ ಲೋಡ್ ಮಾಡಿ…
+Load Layers	ಲೇಯರ್‌ಗಳನ್ನು ಲೋಡ್ ಮಾಡಿ
+Load Luminosity	ಪ್ರಕಾಶಮಾನತೆಯನ್ನು ಲೋಡ್ ಮಾಡಿ
+Load Multiple DICOM Files…	ಬಹು DICOM ಫೈಲ್‌ಗಳನ್ನು ಲೋಡ್ ಮಾಡಿ…
+Load Preset…	ಪ್ರೀಸೆಟ್ ಲೋಡ್ ಮಾಡಿ…
+Load Selection	ಆಯ್ಕೆಯನ್ನು ಲೋಡ್ ಮಾಡಿ
+Load Selection…	ಆಯ್ಕೆಯನ್ನು ಲೋಡ್ ಮಾಡಿ…
+Load Tool Presets…	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಲೋಡ್ ಮಾಡಿ…
+Load as Selection	ಆಯ್ಕೆಯಾಗಿ ಲೋಡ್ ಮಾಡಿ
+Load:	ಲೋಡ್ ಮಾಡಿ:
+Load…	ಲೋಡ್ ಮಾಡಿ…
+Local Adaptation	ಸ್ಥಳೀಯ ಅಳವಡಿಕೆ
+Lock Group…	ಗುಂಪನ್ನು ಲಾಕ್ ಮಾಡಿ…
+Lock Layers	ಲೇಯರ್‌ಗಳನ್ನು ಲಾಕ್ ಮಾಡಿ
+Lock Layers…	ಲೇಯರ್‌ಗಳನ್ನು ಲಾಕ್ ಮಾಡಿ…
+Lock Workspace	ಕಾರ್ಯಸ್ಥಳವನ್ನು ಲಾಕ್ ಮಾಡಿ
+Lock all	ಎಲ್ಲವನ್ನೂ ಲಾಕ್ ಮಾಡಿ
+Lock position	ಸ್ಥಾನವನ್ನು ಲಾಕ್ ಮಾಡಿ
+Lock transparent pixels	ಪಾರದರ್ಶಕ ಪಿಕ್ಸೆಲ್‌ಗಳನ್ನು ಲಾಕ್ ಮಾಡಿ
+Log Errors to File	ದೋಷಗಳನ್ನು ಫೈಲ್‌ಗೆ ಲಾಗ್ ಮಾಡಿ
+Logical Length:	ತಾರ್ಕಿಕ ಉದ್ದ:
+Logical Units:	ತಾರ್ಕಿಕ ಘಟಕಗಳು:
+Loose Curl	ಸಡಿಲ ಸುರುಳಿ
+Loose Long	ಸಡಿಲ ಉದ್ದ
+Loose Medium	ಸಡಿಲ ಮಧ್ಯಮ
+Lossless	ನಷ್ಟರಹಿತ
+Lower	ಕೆಳಗಿನ
+Luminance	ಪ್ರಕಾಶ
+Luminance:	ಪ್ರಕಾಶ:
+Mac OS	Mac OS
+Magenta	ಮಜೆಂಟಾ
+Magenta:	ಮಜೆಂಟಾ:
+Magentas	ಮಜೆಂಟಾಗಳು
+Magentas:	ಮಜೆಂಟಾಗಳು:
+Magic Eraser	ಮಾಂತ್ರಿಕ ಅಳಿಸುವ ರಬ್ಬರ್
+Magic Eraser Tool	ಮಾಂತ್ರಿಕ ಅಳಿಸುವ ರಬ್ಬರ್ ಉಪಕರಣ
+Magic Wand Tool	ಮಾಂತ್ರಿಕ ದಂಡ ಉಪಕರಣ
+Magnetic Lasso Tool	ಮ್ಯಾಗ್ನೆಟಿಕ್ ಲಾಸ್ಸೊ ಉಪಕರಣ
+Maintain aspect ratio	ಆಕಾರ ಅನುಪಾತವನ್ನು ಕಾಪಾಡಿ
+Make Default	ಡೀಫಾಲ್ಟ್ ಆಗಿಸಿ
+Make Layer Visibility Changes Undoable	ಲೇಯರ್ ಗೋಚರತೆಯ ಬದಲಾವಣೆಗಳನ್ನು ರದ್ದುಗೊಳಿಸಬಹುದಾದಂತೆ ಮಾಡಿ
+Make Selection	ಆಯ್ಕೆ ರಚಿಸಿ
+Make Selection from Path	ಪಾಥ್‌ನಿಂದ ಆಯ್ಕೆ ರಚಿಸಿ
+Make Selection...	ಆಯ್ಕೆ ರಚಿಸಿ…
+Make Selection…	ಆಯ್ಕೆ ರಚಿಸಿ…
+Make Symmetry Path	ಸಮ್ಮಿತಿ ಪಾಥ್ ರಚಿಸಿ
+Make Work Path	ವರ್ಕ್ ಪಾಥ್ ರಚಿಸಿ
+Make Work Path...	ವರ್ಕ್ ಪಾಥ್ ರಚಿಸಿ…
+Make Work Path…	ವರ್ಕ್ ಪಾಥ್ ರಚಿಸಿ…
+Make:	ರಚಿಸಿ:
+Malayalam	ಮಲಯಾಳಂ
+Manage	ನಿರ್ವಹಿಸಿ
+Manage Missing Fonts	ಕಾಣೆಯಾದ ಫಾಂಟ್‌ಗಳನ್ನು ನಿರ್ವಹಿಸಿ
+Mandala Symmetry	ಮಂಡಲ ಸಮ್ಮಿತಿ
+Manual Refresh	ಹಸ್ತಚಾಲಿತ ರಿಫ್ರೆಶ್
+Manually Set EV	EV ಅನ್ನು ಹಸ್ತಚಾಲಿತವಾಗಿ ಹೊಂದಿಸಿ
+Map Document:	ಮ್ಯಾಪ್ ಡಾಕ್ಯುಮೆಂಟ್:
+Marathi	ಮರಾಠಿ
+Marching Ants	ಚಲಿಸುವ ಇರುವೆ ಸಾಲು
+Margin	ಅಂಚು
+Margin:	ಅಂಚು:
+Marker Size:	ಗುರುತಿನ ಗಾತ್ರ:
+Mask All	ಎಲ್ಲವನ್ನೂ ಮಾಸ್ಕ್ ಮಾಡಿ
+Mask All Objects	ಎಲ್ಲಾ ಆಬ್ಜೆಕ್ಟ್‌ಗಳನ್ನು ಮಾಸ್ಕ್ ಮಾಡಿ
+Mask Color:	ಮಾಸ್ಕ್ ಬಣ್ಣ:
+Mask Incomplete Blocks	ಅಪೂರ್ಣ ಬ್ಲಾಕ್‌ಗಳನ್ನು ಮಾಸ್ಕ್ ಮಾಡಿ
+Mask Properties	ಮಾಸ್ಕ್ ಗುಣಲಕ್ಷಣಗಳು
+Masked Areas	ಮಾಸ್ಕ್ ಮಾಡಿದ ಪ್ರದೇಶಗಳು
+Mask…	ಮಾಸ್ಕ್…
+Master	ಮಾಸ್ಟರ್
+Match All	ಎಲ್ಲವನ್ನೂ ಹೊಂದಿಸಿ
+Match Case	ದೊಡ್ಡ/ಸಣ್ಣ ಅಕ್ಷರ ಹೊಂದಿಸಿ
+Match Color	ಬಣ್ಣ ಹೊಂದಿಸಿ
+Match Color…	ಬಣ್ಣ ಹೊಂದಿಸಿ…
+Match Font	ಫಾಂಟ್ ಹೊಂದಿಸಿ
+Match Font…	ಫಾಂಟ್ ಹೊಂದಿಸಿ…
+Match Location	ಸ್ಥಳ ಹೊಂದಿಸಿ
+Match Rotation	ತಿರುಗುವಿಕೆ ಹೊಂದಿಸಿ
+Match Zoom	ಝೂಮ್ ಹೊಂದಿಸಿ
+Matte Color	ಮ್ಯಾಟ್ ಬಣ್ಣ
+Matte paper	ಮ್ಯಾಟ್ ಕಾಗದ
+Matting	ಮ್ಯಾಟಿಂಗ್
+Max distance from path:	ಪಾಥ್‌ನಿಂದ ಗರಿಷ್ಠ ದೂರ:
+Maximize Compatibility	ಹೊಂದಾಣಿಕೆಯನ್ನು ಗರಿಷ್ಠಗೊಳಿಸಿ
+Maximize PSD compatibility:	PSD ಹೊಂದಾಣಿಕೆಯನ್ನು ಗರಿಷ್ಠಗೊಳಿಸಿ:
+Maximum Layer…	ಗರಿಷ್ಠ ಲೇಯರ್…
+Maximum scale factor:	ಗರಿಷ್ಠ ಅಳತೆಯ ಗುಣಕ:
+Maximum…	ಗರಿಷ್ಠ…
+Mean	ಸರಾಸರಿ
+Mean:	ಸರಾಸರಿ:
+Measurement Log	ಮಾಪನ ಲಾಗ್
+Measurement Scale	ಮಾಪನ ಮಾಪಕ
+Measures distances and angles in the image.	ಚಿತ್ರದಲ್ಲಿನ ದೂರಗಳು ಮತ್ತು ಕೋನಗಳನ್ನು ಅಳೆಯುತ್ತದೆ.
+Median Layer…	ಮಧ್ಯಾಂಕ ಲೇಯರ್…
+Median…	ಮಧ್ಯಾಂಕ…
+Medium	ಮಧ್ಯಮ
+Medium Blue	ಮಧ್ಯಮ ನೀಲಿ
+Medium Gray	ಮಧ್ಯಮ ಬೂದು
+Medium Strokes	ಮಧ್ಯಮ ಸ್ಟ್ರೋಕ್‌ಗಳು
+Medium Thumbnails	ಮಧ್ಯಮ ಥಂಬ್‌ನೇಲ್‌ಗಳು
+Memory Usage:	ಮೆಮೊರಿ ಬಳಕೆ:
+Menu For:	ಇದಕ್ಕಾಗಿ ಮೆನು:
+Menus	ಮೆನುಗಳು
+Menus…	ಮೆನುಗಳು…
+Merge Channels	ಚಾನಲ್‌ಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ
+Merge Channels…	ಚಾನಲ್‌ಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ…
+Merge Down	ಕೆಳಗಿನದರೊಂದಿಗೆ ವಿಲೀನಗೊಳಿಸಿ
+Merge Group	ಗುಂಪನ್ನು ವಿಲೀನಗೊಳಿಸಿ
+Merge Shape Components	ಆಕಾರದ ಘಟಕಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ
+Merge Spot Channel	ಸ್ಪಾಟ್ ಚಾನಲ್ ವಿಲೀನಗೊಳಿಸಿ
+Merge Visible	ಗೋಚರಿಸುವವುಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ
+Merge to HDR Pro	HDR ಪ್ರೊಗೆ ವಿಲೀನಗೊಳಿಸಿ
+Merge to HDR Pro…	HDR ಪ್ರೊಗೆ ವಿಲೀನಗೊಳಿಸಿ…
+Merged	ವಿಲೀನಗೊಂಡ
+Merged Layers	ವಿಲೀನಗೊಂಡ ಲೇಯರ್‌ಗಳು
+Mesh Size:	ಜಾಲರಿ ಗಾತ್ರ:
+Message	ಸಂದೇಶ
+Message:	ಸಂದೇಶ:
+Metallic:	ಲೋಹೀಯ:
+Metrics	ಮೆಟ್ರಿಕ್ಸ್
+Middle Eastern Features	ಮಧ್ಯಪ್ರಾಚ್ಯ ವೈಶಿಷ್ಟ್ಯಗಳು
+Midpoint	ಮಧ್ಯಬಿಂದು
+Midtones	ಮಧ್ಯಮ ಟೋನ್‌ಗಳು
+Midtones:	ಮಧ್ಯಮ ಟೋನ್‌ಗಳು:
+Migrate Presets	ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಸ್ಥಳಾಂತರಿಸಿ
+Minimum Depth	ಕನಿಷ್ಠ ಆಳ
+Minimum Diameter	ಕನಿಷ್ಠ ವ್ಯಾಸ
+Minimum Layer…	ಕನಿಷ್ಠ ಲೇಯರ್…
+Minimum Roundness	ಕನಿಷ್ಠ ದುಂಡುತನ
+Minimum scale factor:	ಕನಿಷ್ಠ ಅಳತೆಯ ಗುಣಕ:
+Minimum: 0, maximum: 100	ಕನಿಷ್ಠ: 0, ಗರಿಷ್ಠ: 100
+Minimum…	ಕನಿಷ್ಠ…
+Missing Profiles:	ಕಾಣೆಯಾದ ಪ್ರೊಫೈಲ್‌ಗಳು:
+Miter	ಮೈಟರ್
+Mix Jitter	ಬೆರಕೆ ಜಿಟ್ಟರ್
+Mix:	ಬೆರಕೆ:
+Mixer Brush	ಮಿಕ್ಸರ್ ಬ್ರಶ್
+Mixer Brush Tool	ಮಿಕ್ಸರ್ ಬ್ರಶ್ ಉಪಕರಣ
+Mockup Settings	ಮಾಕಪ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು
+Model:	ಮಾದರಿ:
+Modifier Keys	ಮಾರ್ಪಡಕ ಕೀಗಳು
+Modify Selection	ಆಯ್ಕೆಯನ್ನು ಮಾರ್ಪಡಿಸಿ
+Monitor Color	ಮಾನಿಟರ್ ಬಣ್ಣ
+Monitor profile:	ಮಾನಿಟರ್ ಪ್ರೊಫೈಲ್:
+Monochromatic	ಏಕವರ್ಣ
+More Options…	ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು…
+More Points	ಹೆಚ್ಚು ಪಾಯಿಂಟ್‌ಗಳು
+More Properties	ಇನ್ನಷ್ಟು ಗುಣಲಕ್ಷಣಗಳು
+More options	ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು
+More text options	ಇನ್ನಷ್ಟು ಪಠ್ಯ ಆಯ್ಕೆಗಳು
+Mosaic Layer…	ಮೊಸಾಯಿಕ್ ಲೇಯರ್…
+Mosaic…	ಮೊಸಾಯಿಕ್…
+Motion Blur	ಚಲನೆಯ ಮಸುಕು
+Motion Blur Layer…	ಚಲನೆಯ ಮಸುಕು ಲೇಯರ್…
+Motion Blur…	ಚಲನೆಯ ಮಸುಕು…
+Move Tool	ಸರಿಸುವ ಉಪಕರಣ
+Move selected Scratch Disk down	ಆಯ್ಕೆಯಾದ ಸ್ಕ್ರ್ಯಾಚ್ ಡಿಸ್ಕ್ ಅನ್ನು ಕೆಳಕ್ಕೆ ಸರಿಸಿ
+Move selected Scratch Disk up	ಆಯ್ಕೆಯಾದ ಸ್ಕ್ರ್ಯಾಚ್ ಡಿಸ್ಕ್ ಅನ್ನು ಮೇಲಕ್ಕೆ ಸರಿಸಿ
+Move to New Window	ಹೊಸ ವಿಂಡೋಗೆ ಸರಿಸಿ
+Moves a selection and fills the hole it leaves.	ಆಯ್ಕೆಯನ್ನು ಸರಿಸಿ ಅದು ಬಿಟ್ಟ ಖಾಲಿ ಜಾಗವನ್ನು ತುಂಬಿಸುತ್ತದೆ.
+Movie Prime	ಮೂವಿ ಪ್ರೈಮ್
+Multi-Page Document	ಬಹು-ಪುಟ ಡಾಕ್ಯುಮೆಂಟ್
+Multichannel	ಬಹುಚಾನಲ್
+Name	ಹೆಸರು
+Name Options	ಹೆಸರಿನ ಆಯ್ಕೆಗಳು
+Name Options…	ಹೆಸರಿನ ಆಯ್ಕೆಗಳು…
+Name:	ಹೆಸರು:
+Native (CJK)	ಸ್ಥಳೀಯ (CJK)
+Nearest Neighbor	ಅತಿ ಸಮೀಪದ ನೆರೆಯ
+Negation	ನಿಷೇಧ
+Netscape Gray	Netscape ಬೂದು
+Neutralize	ತಟಸ್ಥಗೊಳಿಸಿ
+Neutrals	ತಟಸ್ಥ ಬಣ್ಣಗಳು
+Never Show Guides	ಎಂದಿಗೂ ಗೈಡ್‌ಗಳನ್ನು ತೋರಿಸಬೇಡಿ
+Never Show Overlay	ಎಂದಿಗೂ ಓವರ್‌ಲೇ ತೋರಿಸಬೇಡಿ
+New	ಹೊಸ
+New Adjustment Layer	ಹೊಸ ಹೊಂದಾಣಿಕೆ ಲೇಯರ್
+New Artboard	ಹೊಸ ಆರ್ಟ್‌ಬೋರ್ಡ್
+New Artboard From Layers	ಲೇಯರ್‌ಗಳಿಂದ ಹೊಸ ಆರ್ಟ್‌ಬೋರ್ಡ್
+New Blank Video Layer	ಹೊಸ ಖಾಲಿ ವೀಡಿಯೊ ಲೇಯರ್
+New Brush	ಹೊಸ ಬ್ರಶ್
+New Brush Preset…	ಹೊಸ ಬ್ರಶ್ ಪ್ರೀಸೆಟ್…
+New Channel	ಹೊಸ ಚಾನಲ್
+New Channel…	ಹೊಸ ಚಾನಲ್…
+New Crop Preset	ಹೊಸ ಕ್ರಾಪ್ ಪ್ರೀಸೆಟ್
+New Crop Preset…	ಹೊಸ ಕ್ರಾಪ್ ಪ್ರೀಸೆಟ್…
+New Fill Layer	ಹೊಸ ತುಂಬುವಿಕೆ ಲೇಯರ್
+New Filter Layer	ಹೊಸ ಫಿಲ್ಟರ್ ಲೇಯರ್
+New Frame	ಹೊಸ ಫ್ರೇಮ್
+New Group from Layers	ಲೇಯರ್‌ಗಳಿಂದ ಹೊಸ ಗುಂಪು
+New Group…	ಹೊಸ ಗುಂಪು…
+New Guide Layout	ಹೊಸ ಗೈಡ್ ವಿನ್ಯಾಸ
+New Guide Layout…	ಹೊಸ ಗೈಡ್ ವಿನ್ಯಾಸ…
+New Guides From Shape	ಆಕಾರದಿಂದ ಹೊಸ ಗೈಡ್‌ಗಳು
+New Guide…	ಹೊಸ ಗೈಡ್…
+New Layer Based Slice	ಹೊಸ ಲೇಯರ್ ಆಧಾರಿತ ಸ್ಲೈಸ್
+New Layer Comp	ಹೊಸ ಲೇಯರ್ ಕಾಂಪ್
+New Layer Comp…	ಹೊಸ ಲೇಯರ್ ಕಾಂಪ್…
+New Selection	ಹೊಸ ಆಯ್ಕೆ
+New Set	ಹೊಸ ಸೆಟ್
+New Set…	ಹೊಸ ಸೆಟ್…
+New Shape Layer	ಹೊಸ ಆಕಾರ ಲೇಯರ್
+New Smart Object via Copy	ನಕಲಿಸುವ ಮೂಲಕ ಹೊಸ ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್
+New Snapshot	ಹೊಸ ಸ್ನ್ಯಾಪ್‌ಶಾಟ್
+New Snapshot…	ಹೊಸ ಸ್ನ್ಯಾಪ್‌ಶಾಟ್…
+New Spot Channel	ಹೊಸ ಸ್ಪಾಟ್ ಚಾನಲ್
+New Spot Channel…	ಹೊಸ ಸ್ಪಾಟ್ ಚಾನಲ್…
+New Swatch Group…	ಹೊಸ ಸ್ವಾಚ್ ಗುಂಪು…
+New Tool Preset	ಹೊಸ ಉಪಕರಣ ಪ್ರೀಸೆಟ್
+New Tool Preset…	ಹೊಸ ಉಪಕರಣ ಪ್ರೀಸೆಟ್…
+New Video Layer from File	ಫೈಲ್‌ನಿಂದ ಹೊಸ ವೀಡಿಯೊ ಲೇಯರ್
+New Video Layer from File…	ಫೈಲ್‌ನಿಂದ ಹೊಸ ವೀಡಿಯೊ ಲೇಯರ್…
+New selection	ಹೊಸ ಆಯ್ಕೆ
+New…	ಹೊಸ…
+Next Data Set	ಮುಂದಿನ ಡೇಟಾ ಸೆಟ್
+Next Document	ಮುಂದಿನ ಡಾಕ್ಯುಮೆಂಟ್
+Next Note	ಮುಂದಿನ ಟಿಪ್ಪಣಿ
+No Character Style	ಅಕ್ಷರ ಶೈಲಿ ಇಲ್ಲ
+No Color	ಬಣ್ಣ ಇಲ್ಲ
+No Color Management	ಬಣ್ಣ ನಿರ್ವಹಣೆ ಇಲ್ಲ
+No Cursor While Painting	ಬಣ್ಣ ಹಚ್ಚುವಾಗ ಕರ್ಸರ್ ಇಲ್ಲ
+No Image	ಚಿತ್ರ ಇಲ್ಲ
+No Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಇಲ್ಲ
+No Properties	ಗುಣಲಕ್ಷಣಗಳಿಲ್ಲ
+No Spelling Suggestions	ಕಾಗುಣಿತ ಸಲಹೆಗಳಿಲ್ಲ
+No Thumbnails	ಥಂಬ್‌ನೇಲ್‌ಗಳಿಲ್ಲ
+No file has been selected	ಯಾವುದೇ ಫೈಲ್ ಆಯ್ಕೆಯಾಗಿಲ್ಲ
+No layers match the filter.	ಯಾವುದೇ ಲೇಯರ್‌ಗಳು ಫಿಲ್ಟರ್‌ಗೆ ಹೊಂದುವುದಿಲ್ಲ.
+No more found, %1 replacements made.	ಇನ್ನು ಕಂಡುಬಂದಿಲ್ಲ, %1 ಬದಲಾವಣೆಗಳನ್ನು ಮಾಡಲಾಗಿದೆ.
+No more found, one replacement made.	ಇನ್ನು ಕಂಡುಬಂದಿಲ್ಲ, ಒಂದು ಬದಲಾವಣೆ ಮಾಡಲಾಗಿದೆ.
+No options for Invert	ತಿರುವುಮಾಡುವಿಕೆಗೆ ಯಾವುದೇ ಆಯ್ಕೆಗಳಿಲ್ಲ
+No pixels are selected.	ಯಾವುದೇ ಪಿಕ್ಸೆಲ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿಲ್ಲ.
+None	ಯಾವುದೂ ಇಲ್ಲ
+None found, no replacements made.	ಯಾವುದೂ ಕಂಡುಬಂದಿಲ್ಲ, ಯಾವುದೇ ಬದಲಾವಣೆ ಮಾಡಲಾಗಿಲ್ಲ.
+Normal Brush Tip	ಸಾಮಾನ್ಯ ಬ್ರಶ್ ತುದಿ
+North America General Purpose 2	ಉತ್ತರ ಅಮೆರಿಕ ಸಾಮಾನ್ಯ ಉದ್ದೇಶ 2
+North America Newspaper	ಉತ್ತರ ಅಮೆರಿಕ ಪತ್ರಿಕೆ
+North America Prepress 2	ಉತ್ತರ ಅಮೆರಿಕ ಪ್ರೀಪ್ರೆಸ್ 2
+North America Web/Internet	ಉತ್ತರ ಅಮೆರಿಕ ವೆಬ್/ಇಂಟರ್ನೆಟ್
+Norwegian (Bokmål)	ನಾರ್ವೇಜಿಯನ್ (ಬುಕ್ಮಾಲ್)
+Norwegian (Nynorsk)	ನಾರ್ವೇಜಿಯನ್ (ನ್ಯುನೊರ್ಸ್ಕ್)
+Not available yet	ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ
+Not enough grayscale documents for this mode.	ಈ ಮೋಡ್‌ಗೆ ಸಾಕಷ್ಟು ಗ್ರೇಸ್ಕೇಲ್ ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳಿಲ್ಲ.
+Note Paper	ಟಿಪ್ಪಣಿ ಕಾಗದ
+Note Tool	ಟಿಪ್ಪಣಿ ಉಪಕರಣ
+Notes	ಟಿಪ್ಪಣಿಗಳು
+Notes…	ಟಿಪ್ಪಣಿಗಳು…
+Notifications…	ಅಧಿಸೂಚನೆಗಳು…
+Number Layers	ಲೇಯರ್‌ಗಳಿಗೆ ಸಂಖ್ಯೆ ನೀಡಿ
+Number of Levels	ಮಟ್ಟಗಳ ಸಂಖ್ಯೆ
+Numerals	ಅಂಕಿಗಳು
+OK	ಸರಿ
+Object Finder	ಆಬ್ಜೆಕ್ಟ್ ಶೋಧಕ
+Object Selection Tool	ಆಬ್ಜೆಕ್ಟ್ ಆಯ್ಕೆ ಉಪಕರಣ
+Object Subtract	ಆಬ್ಜೆಕ್ಟ್ ಕಳೆಯುವಿಕೆ
+Ocean Ripple	ಸಾಗರದ ಅಲೆಗಳು
+Odia	ಒಡಿಯಾ
+Off	ಆಫ್
+Offset between rows:	ಸಾಲುಗಳ ನಡುವಿನ ಆಫ್‌ಸೆಟ್:
+Offset…	ಆಫ್‌ಸೆಟ್…
+Oil Bristle	ತೈಲ ಬಿರುಗೂದಲು
+Oil Paint	ತೈಲವರ್ಣ
+Oil Paint…	ತೈಲವರ್ಣ…
+Oldstyle	ಹಳೆ ಶೈಲಿ
+On Black	ಕಪ್ಪಿನ ಮೇಲೆ
+On Layers	ಲೇಯರ್‌ಗಳ ಮೇಲೆ
+On White	ಬಿಳಿಯ ಮೇಲೆ
+Onion Skin	ಆನಿಯನ್ ಸ್ಕಿನ್
+Opacity Jitter	ಅಪಾರದರ್ಶಕತೆ ಜಿಟ್ಟರ್
+Opacity for the out of gamut colored areas	ಗ್ಯಾಮಟ್ ಹೊರಗಿನ ಬಣ್ಣದ ಪ್ರದೇಶಗಳ ಅಪಾರದರ್ಶಕತೆ
+Open	ತೆರೆಯಿರಿ
+Open As…	ಹೀಗೆ ತೆರೆಯಿರಿ…
+Open Copy	ಪ್ರತಿಯನ್ನು ತೆರೆಯಿರಿ
+Open Documents as Tabs	ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳನ್ನು ಟ್ಯಾಬ್‌ಗಳಾಗಿ ತೆರೆಯಿರಿ
+Open EXR Parts…	EXR ಭಾಗಗಳನ್ನು ತೆರೆಯಿರಿ…
+Open Other Groups	ಇತರ ಗುಂಪುಗಳನ್ನು ತೆರೆಯಿರಿ
+Open This Group	ಈ ಗುಂಪನ್ನು ತೆರೆಯಿರಿ
+Open a document to use the timeline.	ಟೈಮ್‌ಲೈನ್ ಬಳಸಲು ಡಾಕ್ಯುಮೆಂಟ್ ತೆರೆಯಿರಿ.
+Open as Smart Object	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ಆಗಿ ತೆರೆಯಿರಿ
+Open as Smart Object…	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ಆಗಿ ತೆರೆಯಿರಿ…
+Opened Files	ತೆರೆದ ಫೈಲ್‌ಗಳು
+Opening	ತೆರೆಯಲಾಗುತ್ತಿದೆ
+Open…	ತೆರೆಯಿರಿ…
+Operation	ಕಾರ್ಯಾಚರಣೆ
+Optical	ಆಪ್ಟಿಕಲ್
+Optimize Cache Levels and Tile Size for:	ಕ್ಯಾಶ್ ಮಟ್ಟಗಳು ಮತ್ತು ಟೈಲ್ ಗಾತ್ರವನ್ನು ಇದಕ್ಕಾಗಿ ಅತ್ಯುತ್ತಮಗೊಳಿಸಿ:
+Orange	ಕಿತ್ತಳೆ
+Orientation	ದಿಕ್ಕು
+Orientation:	ದಿಕ್ಕು:
+Original Ratio	ಮೂಲ ಅನುಪಾತ
+Ornaments	ಅಲಂಕಾರಗಳು
+Other Cursors	ಇತರ ಕರ್ಸರ್‌ಗಳು
+Other Cursors:	ಇತರ ಕರ್ಸರ್‌ಗಳು:
+Other tools show a crosshair as the pointer.	ಇತರ ಉಪಕರಣಗಳು ಪಾಯಿಂಟರ್ ಆಗಿ ಕ್ರಾಸ್‌ಹೇರ್ ತೋರಿಸುತ್ತವೆ.
+Other tools show their tool icon as the pointer.	ಇತರ ಉಪಕರಣಗಳು ಪಾಯಿಂಟರ್ ಆಗಿ ತಮ್ಮ ಉಪಕರಣ ಐಕಾನ್ ತೋರಿಸುತ್ತವೆ.
+Other…	ಇತರೆ…
+Out from Center	ಮಧ್ಯದಿಂದ ಹೊರಕ್ಕೆ
+Out of Gamut	ಗ್ಯಾಮಟ್ ಹೊರಗೆ
+Outer Glow	ಹೊರ ಪ್ರಭೆ
+Outer Glow…	ಹೊರ ಪ್ರಭೆ…
+Outline Fill Tool	ಹೊರರೇಖೆ ತುಂಬುವಿಕೆ ಉಪಕರಣ
+Overlay Edge	ಓವರ್‌ಲೇ ಅಂಚು
+Overlay options	ಓವರ್‌ಲೇ ಆಯ್ಕೆಗಳು
+Overprint	ಓವರ್‌ಪ್ರಿಂಟ್
+Override Action “Open” Commands	ಕ್ರಿಯೆಯ "ತೆರೆಯಿರಿ" ಆದೇಶಗಳನ್ನು ಓವರ್‌ರೈಡ್ ಮಾಡಿ
+Override Action “Save As” Commands	ಕ್ರಿಯೆಯ "ಹೀಗೆ ಉಳಿಸಿ" ಆದೇಶಗಳನ್ನು ಓವರ್‌ರೈಡ್ ಮಾಡಿ
+Override Pressure	ಒತ್ತಡವನ್ನು ಓವರ್‌ರೈಡ್ ಮಾಡಿ
+Override Rotation	ತಿರುಗುವಿಕೆಯನ್ನು ಓವರ್‌ರೈಡ್ ಮಾಡಿ
+Override Tilt X	X ವಾಲಿಕೆಯನ್ನು ಓವರ್‌ರೈಡ್ ಮಾಡಿ
+Override Tilt Y	Y ವಾಲಿಕೆಯನ್ನು ಓವರ್‌ರೈಡ್ ಮಾಡಿ
+Package	ಪ್ಯಾಕೇಜ್
+Package…	ಪ್ಯಾಕೇಜ್…
+Paint Bucket	ಪೇಂಟ್ ಬಕೆಟ್
+Paint Bucket Tool	ಪೇಂಟ್ ಬಕೆಟ್ ಉಪಕರಣ
+Paint Daubs	ಬಣ್ಣದ ಲೇಪಗಳು
+Paint Overlay	ಪೇಂಟ್ ಓವರ್‌ಲೇ
+Painting Cursors	ಬಣ್ಣ ಹಚ್ಚುವ ಕರ್ಸರ್‌ಗಳು
+Painting Cursors:	ಬಣ್ಣ ಹಚ್ಚುವ ಕರ್ಸರ್‌ಗಳು:
+Painting tools show a crosshair as the pointer.	ಬಣ್ಣ ಹಚ್ಚುವ ಉಪಕರಣಗಳು ಪಾಯಿಂಟರ್ ಆಗಿ ಕ್ರಾಸ್‌ಹೇರ್ ತೋರಿಸುತ್ತವೆ.
+Painting tools show their tool icon as the pointer.	ಬಣ್ಣ ಹಚ್ಚುವ ಉಪಕರಣಗಳು ಪಾಯಿಂಟರ್ ಆಗಿ ತಮ್ಮ ಉಪಕರಣ ಐಕಾನ್ ತೋರಿಸುತ್ತವೆ.
+Paints a new color over the colors under the brush.	ಬ್ರಶ್ ಅಡಿಯ ಬಣ್ಣಗಳ ಮೇಲೆ ಹೊಸ ಬಣ್ಣ ಹಚ್ಚುತ್ತದೆ.
+Paints an adjustment onto part of the image.	ಚಿತ್ರದ ಒಂದು ಭಾಗಕ್ಕೆ ಬ್ರಶ್‌ನಿಂದ ಹೊಂದಾಣಿಕೆಯನ್ನು ಹಚ್ಚುತ್ತದೆ.
+Paints with a pattern.	ಪ್ಯಾಟರ್ನ್‌ನಿಂದ ಬಣ್ಣ ಹಚ್ಚುತ್ತದೆ.
+Paints with wet color that blends with the image.	ಚಿತ್ರದೊಂದಿಗೆ ಬೆರೆಯುವ ಒದ್ದೆ ಬಣ್ಣವನ್ನು ಹಚ್ಚುತ್ತದೆ.
+Palette Knife	ಪ್ಯಾಲೆಟ್ ಚಾಕು
+Palette:	ಪ್ಯಾಲೆಟ್:
+Panel Color:	ಪ್ಯಾನೆಲ್ ಬಣ್ಣ:
+Panel Menu Command	ಪ್ಯಾನೆಲ್ ಮೆನು ಆದೇಶ
+Panel Menus	ಪ್ಯಾನೆಲ್ ಮೆನುಗಳು
+Paper Brightness	ಕಾಗದದ ಹೊಳಪು
+Paragraph Panel	ಪ್ಯಾರಾಗ್ರಾಫ್ ಪ್ಯಾನೆಲ್
+Paragraph Styles Panel	ಪ್ಯಾರಾಗ್ರಾಫ್ ಶೈಲಿಗಳ ಪ್ಯಾನೆಲ್
+Paragraph Text Size	ಪ್ಯಾರಾಗ್ರಾಫ್ ಪಠ್ಯದ ಗಾತ್ರ
+Pass Through	ಹಾದುಹೋಗುವ
+Paste Complete Stroke	ಪೂರ್ಣ ಸ್ಟ್ರೋಕ್ ಅಂಟಿಸಿ
+Paste Fill	ತುಂಬುವಿಕೆಯನ್ನು ಅಂಟಿಸಿ
+Paste Into	ಇದರೊಳಗೆ ಅಂಟಿಸಿ
+Paste Layer Style	ಲೇಯರ್ ಶೈಲಿಯನ್ನು ಅಂಟಿಸಿ
+Paste Lorem Ipsum	ಲೋರೆಮ್ ಇಪ್ಸಮ್ ಅಂಟಿಸಿ
+Paste Outside	ಹೊರಗೆ ಅಂಟಿಸಿ
+Paste Shape Attributes	ಆಕಾರದ ಗುಣಲಕ್ಷಣಗಳನ್ನು ಅಂಟಿಸಿ
+Paste Without Formatting	ಫಾರ್ಮ್ಯಾಟಿಂಗ್ ಇಲ್ಲದೆ ಅಂಟಿಸಿ
+Paste in Place	ಅದೇ ಸ್ಥಾನದಲ್ಲಿ ಅಂಟಿಸಿ
+Paste without Formatting	ಫಾರ್ಮ್ಯಾಟಿಂಗ್ ಇಲ್ಲದೆ ಅಂಟಿಸಿ
+Pastel	ಪ್ಯಾಸ್ಟೆಲ್
+Patch	ಪ್ಯಾಚ್
+Patch Tool	ಪ್ಯಾಚ್ ಉಪಕರಣ
+Patch destination from source	ಮೂಲದಿಂದ ಗಮ್ಯಸ್ಥಾನವನ್ನು ಪ್ಯಾಚ್ ಮಾಡಿ
+Patch source from destination	ಗಮ್ಯಸ್ಥಾನದಿಂದ ಮೂಲವನ್ನು ಪ್ಯಾಚ್ ಮಾಡಿ
+Patch:	ಪ್ಯಾಚ್:
+Path Alignment	ಪಾಥ್ ಜೋಡಣೆ
+Path Arrangement	ಪಾಥ್ ಕ್ರಮಗೊಳಿಸುವಿಕೆ
+Path Blur	ಪಾಥ್ ಮಸುಕು
+Path Blur…	ಪಾಥ್ ಮಸುಕು…
+Path Operations	ಪಾಥ್ ಕಾರ್ಯಾಚರಣೆಗಳು
+Path Options	ಪಾಥ್ ಆಯ್ಕೆಗಳು
+Path Options:	ಪಾಥ್ ಆಯ್ಕೆಗಳು:
+Path Selection Tool	ಪಾಥ್ ಆಯ್ಕೆ ಉಪಕರಣ
+Paths to Illustrator…	ಪಾಥ್‌ಗಳನ್ನು Illustrator ಗೆ…
+Pattern Angle	ಪ್ಯಾಟರ್ನ್ ಕೋನ
+Pattern Dither	ಪ್ಯಾಟರ್ನ್ ಡಿಥರ್
+Pattern Name	ಪ್ಯಾಟರ್ನ್ ಹೆಸರು
+Pattern Overlay	ಪ್ಯಾಟರ್ನ್ ಓವರ್‌ಲೇ
+Pattern Overlay…	ಪ್ಯಾಟರ್ನ್ ಓವರ್‌ಲೇ…
+Pattern Preview	ಪ್ಯಾಟರ್ನ್ ಮುನ್ನೋಟ
+Pattern Preview Tile Bounds	ಪ್ಯಾಟರ್ನ್ ಮುನ್ನೋಟದ ಟೈಲ್ ಗಡಿಗಳು
+Pattern Scale:	ಪ್ಯಾಟರ್ನ್ ಅಳತೆ:
+Pattern Size	ಪ್ಯಾಟರ್ನ್ ಗಾತ್ರ
+Pattern Stamp	ಪ್ಯಾಟರ್ನ್ ಸ್ಟ್ಯಾಂಪ್
+Pattern Stamp Tool	ಪ್ಯಾಟರ್ನ್ ಸ್ಟ್ಯಾಂಪ್ ಉಪಕರಣ
+Pattern rotate angle:	ಪ್ಯಾಟರ್ನ್ ತಿರುಗುವ ಕೋನ:
+Pattern spacing:	ಪ್ಯಾಟರ್ನ್ ಅಂತರ:
+Pattern translation along height:	ಎತ್ತರದ ದಿಕ್ಕಿನಲ್ಲಿ ಪ್ಯಾಟರ್ನ್ ಸ್ಥಳಾಂತರ:
+Pattern translation along width:	ಅಗಲದ ದಿಕ್ಕಿನಲ್ಲಿ ಪ್ಯಾಟರ್ನ್ ಸ್ಥಳಾಂತರ:
+Patterns	ಪ್ಯಾಟರ್ನ್‌ಗಳು
+Pattern…	ಪ್ಯಾಟರ್ನ್…
+Pause For:	ವಿರಾಮದ ಅವಧಿ:
+Pen Pressure	ಪೆನ್ ಒತ್ತಡ
+Pen Tilt	ಪೆನ್ ವಾಲಿಕೆ
+Pen Tool	ಪೆನ್ ಉಪಕರಣ
+Pencil	ಪೆನ್ಸಿಲ್
+Pencil Tool	ಪೆನ್ಸಿಲ್ ಉಪಕರಣ
+Pencil Width	ಪೆನ್ಸಿಲ್ ಅಗಲ
+Perceptual	ಗ್ರಹಿಕೆ ಆಧಾರಿತ
+Performance…	ಕಾರ್ಯಕ್ಷಮತೆ…
+Persian	ಪರ್ಷಿಯನ್
+Perspective Crop	ಪರ್ಸ್ಪೆಕ್ಟಿವ್ ಕ್ರಾಪ್
+Perspective Crop Tool	ಪರ್ಸ್ಪೆಕ್ಟಿವ್ ಕ್ರಾಪ್ ಉಪಕರಣ
+Perspective Warp	ಪರ್ಸ್ಪೆಕ್ಟಿವ್ ವಾರ್ಪ್
+Photo Filter	ಫೋಟೋ ಫಿಲ್ಟರ್
+Photo Filter…	ಫೋಟೋ ಫಿಲ್ಟರ್…
+PhotoCraft	PhotoCraft
+Photography	ಛಾಯಾಗ್ರಹಣ
+Photomerge	ಫೋಟೋ ವಿಲೀನ
+Photomerge…	ಫೋಟೋ ವಿಲೀನ…
+Pick a different document for each channel.	ಪ್ರತಿ ಚಾನಲ್‌ಗೆ ಬೇರೆ ಬೇರೆ ಡಾಕ್ಯುಮೆಂಟ್ ಆರಿಸಿ.
+Picture Frame…	ಚಿತ್ರ ಚೌಕಟ್ಟು…
+Pinch	ಚಿವುಟುವಿಕೆ
+Pinch…	ಚಿವುಟುವಿಕೆ…
+Pins a text note to the image.	ಚಿತ್ರಕ್ಕೆ ಪಠ್ಯ ಟಿಪ್ಪಣಿಯನ್ನು ಅಂಟಿಸುತ್ತದೆ.
+Pixel Art	ಪಿಕ್ಸೆಲ್ ಕಲೆ
+Pixel Art Preview	ಪಿಕ್ಸೆಲ್ ಕಲೆ ಮುನ್ನೋಟ
+Pixel Aspect Ratio	ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತ
+Pixel Aspect Ratio Correction	ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತ ತಿದ್ದುಪಡಿ
+Pixel Grid	ಪಿಕ್ಸೆಲ್ ಗ್ರಿಡ್
+Pixel Layer	ಪಿಕ್ಸೆಲ್ ಲೇಯರ್
+Pixel Length:	ಪಿಕ್ಸೆಲ್ ಉದ್ದ:
+Pixel Replacement	ಪಿಕ್ಸೆಲ್ ಬದಲಾವಣೆ
+Pixels	ಪಿಕ್ಸೆಲ್‌ಗಳು
+Pixels/Centimeter	ಪಿಕ್ಸೆಲ್‌ಗಳು/ಸೆಂಟಿಮೀಟರ್
+Pixels/Inch	ಪಿಕ್ಸೆಲ್‌ಗಳು/ಇಂಚು
+Pixels/cm	ಪಿಕ್ಸೆಲ್‌ಗಳು/cm
+Pixels/inch	ಪಿಕ್ಸೆಲ್‌ಗಳು/ಇಂಚು
+Pixels:	ಪಿಕ್ಸೆಲ್‌ಗಳು:
+Place	ಇರಿಸಿ
+Place Along Path	ಪಾಥ್ ಉದ್ದಕ್ಕೂ ಇರಿಸಿ
+Place Embedded	ಎಂಬೆಡ್ ಮಾಡಿ ಇರಿಸಿ
+Place Embedded…	ಎಂಬೆಡ್ ಮಾಡಿ ಇರಿಸಿ…
+Place Linked…	ಲಿಂಕ್ ಮಾಡಿ ಇರಿಸಿ…
+Place Scale Marker…	ಮಾಪಕದ ಗುರುತು ಇರಿಸಿ…
+Place:	ಇರಿಸಿ:
+Plaster	ಪ್ಲಾಸ್ಟರ್
+Plastic Wrap	ಪ್ಲಾಸ್ಟಿಕ್ ಹೊದಿಕೆ
+Playback Options	ಪ್ಲೇಬ್ಯಾಕ್ ಆಯ್ಕೆಗಳು
+Playback Options…	ಪ್ಲೇಬ್ಯಾಕ್ ಆಯ್ಕೆಗಳು…
+Playhead	ಪ್ಲೇಹೆಡ್
+Please specify destination.	ದಯವಿಟ್ಟು ಗಮ್ಯಸ್ಥಾನವನ್ನು ಸೂಚಿಸಿ.
+Please specify the format and location for saving each layer as a file.	ಪ್ರತಿ ಲೇಯರ್ ಅನ್ನು ಫೈಲ್ ಆಗಿ ಉಳಿಸಲು ಫಾರ್ಮ್ಯಾಟ್ ಮತ್ತು ಸ್ಥಳವನ್ನು ಸೂಚಿಸಿ.
+Please specify the format and location for saving each layer comp as a file.	ಪ್ರತಿ ಲೇಯರ್ ಕಾಂಪ್ ಅನ್ನು ಫೈಲ್ ಆಗಿ ಉಳಿಸಲು ಫಾರ್ಮ್ಯಾಟ್ ಮತ್ತು ಸ್ಥಳವನ್ನು ಸೂಚಿಸಿ.
+Plugins	ಪ್ಲಗಿನ್‌ಗಳು
+Plugins…	ಪ್ಲಗಿನ್‌ಗಳು…
+Point Sample	ಪಾಯಿಂಟ್ ಮಾದರಿ
+Polar Coordinates	ಧ್ರುವೀಯ ನಿರ್ದೇಶಾಂಕಗಳು
+Polar Coordinates…	ಧ್ರುವೀಯ ನಿರ್ದೇಶಾಂಕಗಳು…
+Polar to Rectangular	ಧ್ರುವೀಯದಿಂದ ಆಯತೀಯಕ್ಕೆ
+Polish	ಪೋಲಿಷ್
+Polygon Tool	ಬಹುಭುಜ ಉಪಕರಣ
+Polygonal Lasso Tool	ಬಹುಭುಜಾಕಾರದ ಲಾಸ್ಸೊ ಉಪಕರಣ
+Pond Ripples	ಕೊಳದ ಅಲೆಗಳು
+Portuguese (Brazil)	ಪೋರ್ಚುಗೀಸ್ (ಬ್ರೆಜಿಲ್)
+Portuguese (Portugal)	ಪೋರ್ಚುಗೀಸ್ (ಪೋರ್ಚುಗಲ್)
+Position and Size	ಸ್ಥಾನ ಮತ್ತು ಗಾತ್ರ
+PostScript (72 points/inch)	PostScript (72 ಪಾಯಿಂಟ್‌ಗಳು/ಇಂಚು)
+Posterize…	ಪೋಸ್ಟರೈಸ್…
+Precise	ನಿಖರ
+Preserve Details	ವಿವರಗಳನ್ನು ಕಾಪಾಡಿ
+Preserve Embedded Profiles	ಎಂಬೆಡ್ ಮಾಡಿದ ಪ್ರೊಫೈಲ್‌ಗಳನ್ನು ಕಾಪಾಡಿ
+Preserve Transparency	ಪಾರದರ್ಶಕತೆಯನ್ನು ಕಾಪಾಡಿ
+Preset Manager…	ಪ್ರೀಸೆಟ್ ನಿರ್ವಾಹಕ…
+Preset Name	ಪ್ರೀಸೆಟ್ ಹೆಸರು
+Preset Type:	ಪ್ರೀಸೆಟ್ ಪ್ರಕಾರ:
+Press F or Escape to return to Standard Screen Mode.	ಪ್ರಮಾಣಿತ ಪರದೆ ಮೋಡ್‌ಗೆ ಮರಳಲು F ಅಥವಾ Escape ಒತ್ತಿ.
+Press Tab to show or hide the panels. Move the pointer to a screen edge to reveal a hidden panel.	ಪ್ಯಾನೆಲ್‌ಗಳನ್ನು ತೋರಿಸಲು ಅಥವಾ ಮರೆಮಾಡಲು Tab ಒತ್ತಿ. ಮರೆಯಾದ ಪ್ಯಾನೆಲ್ ತೋರಿಸಲು ಪಾಯಿಂಟರ್ ಅನ್ನು ಪರದೆಯ ಅಂಚಿಗೆ ಸರಿಸಿ.
+Pressure Curve	ಒತ್ತಡ ಕರ್ವ್
+Preview off	ಮುನ್ನೋಟ ಆಫ್
+Preview on	ಮುನ್ನೋಟ ಆನ್
+Preview on Canvas When Reordering Layers	ಲೇಯರ್‌ಗಳ ಕ್ರಮ ಬದಲಿಸುವಾಗ ಕ್ಯಾನ್ವಾಸ್ ಮೇಲೆ ಮುನ್ನೋಟ ತೋರಿಸಿ
+Previous Data Set	ಹಿಂದಿನ ಡೇಟಾ ಸೆಟ್
+Previous Document	ಹಿಂದಿನ ಡಾಕ್ಯುಮೆಂಟ್
+Previous Note	ಹಿಂದಿನ ಟಿಪ್ಪಣಿ
+Print One Copy	ಒಂದು ಪ್ರತಿ ಮುದ್ರಿಸಿ
+Print Resolution:	ಮುದ್ರಣ ರೆಸಲ್ಯೂಶನ್:
+Print Size	ಮುದ್ರಣ ಗಾತ್ರ
+Print Size Presets	ಮುದ್ರಣ ಗಾತ್ರ ಪ್ರೀಸೆಟ್‌ಗಳು
+Printer Manages Colors	ಮುದ್ರಕವು ಬಣ್ಣಗಳನ್ನು ನಿರ್ವಹಿಸುತ್ತದೆ
+Printer Profile:	ಮುದ್ರಕ ಪ್ರೊಫೈಲ್:
+Printing Marks	ಮುದ್ರಣ ಗುರುತುಗಳು
+Profile Mismatches:	ಪ್ರೊಫೈಲ್ ಹೊಂದಿಕೆಯಾಗದಿದ್ದಾಗ:
+Promote	ಮೇಲ್ದರ್ಜೆಗೇರಿಸಿ
+Proof Colors	ಪ್ರೂಫ್ ಬಣ್ಣಗಳು
+Proportional	ಅನುಪಾತೀಯ
+Proportional Lining	ಅನುಪಾತೀಯ ಲೈನಿಂಗ್ ಅಂಕಿಗಳು
+Proportional Metrics	ಅನುಪಾತೀಯ ಮೆಟ್ರಿಕ್ಸ್
+Proportional Oldstyle	ಅನುಪಾತೀಯ ಹಳೆ ಶೈಲಿ
+Protect Detail	ವಿವರವನ್ನು ರಕ್ಷಿಸಿ
+Protect Foreground Color	ಮುನ್ನೆಲೆ ಬಣ್ಣವನ್ನು ರಕ್ಷಿಸಿ
+Protect Skin Tones	ಚರ್ಮದ ಟೋನ್‌ಗಳನ್ನು ರಕ್ಷಿಸಿ
+Protect Texture	ಟೆಕ್ಸ್‌ಚರ್ ರಕ್ಷಿಸಿ
+Protect Tones	ಟೋನ್‌ಗಳನ್ನು ರಕ್ಷಿಸಿ
+Proximity Match	ಸಾಮೀಪ್ಯ ಹೊಂದಿಕೆ
+Punjabi	ಪಂಜಾಬಿ
+Pupil Size:	ಕಣ್ಣಿನ ಪಾಪೆಯ ಗಾತ್ರ:
+Puppet Warp	ಪಪೆಟ್ ವಾರ್ಪ್
+Purge	ಶುದ್ಧಗೊಳಿಸಿ
+Purity	ಶುದ್ಧತೆ
+Purple	ನೇರಳೆ
+Pyramids	ಪಿರಮಿಡ್‌ಗಳು
+Quick Export Format:	ತ್ವರಿತ ರಫ್ತು ಫಾರ್ಮ್ಯಾಟ್:
+Quick Export Location:	ತ್ವರಿತ ರಫ್ತು ಸ್ಥಳ:
+Quick Export as PNG	PNG ಆಗಿ ತ್ವರಿತ ರಫ್ತು
+Quick Mask Options	ತ್ವರಿತ ಮಾಸ್ಕ್ ಆಯ್ಕೆಗಳು
+Quick Mask Options…	ತ್ವರಿತ ಮಾಸ್ಕ್ ಆಯ್ಕೆಗಳು…
+Quick Mask requires channels, and Bitmap documents have none.	ತ್ವರಿತ ಮಾಸ್ಕ್‌ಗೆ ಚಾನಲ್‌ಗಳು ಅಗತ್ಯ, ಬಿಟ್‌ಮ್ಯಾಪ್ ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳಲ್ಲಿ ಅವು ಇರುವುದಿಲ್ಲ.
+Quick Selection	ತ್ವರಿತ ಆಯ್ಕೆ
+Quick Selection Tool	ತ್ವರಿತ ಆಯ್ಕೆ ಉಪಕರಣ
+Quick mask	ತ್ವರಿತ ಮಾಸ್ಕ್
+RAW Defaults	RAW ಡೀಫಾಲ್ಟ್‌ಗಳು
+RAW Defaults…	RAW ಡೀಫಾಲ್ಟ್‌ಗಳು…
+RAW Develop Filter…	RAW ಡೆವಲಪ್ ಫಿಲ್ಟರ್…
+RGB	RGB
+RGB:	RGB:
+Radial Symmetry	ರೇಡಿಯಲ್ ಸಮ್ಮಿತಿ
+Radius	ತ್ರಿಜ್ಯ
+Radius:	ತ್ರಿಜ್ಯ:
+Rake	ಕುಂಟೆ
+Random Fill	ಯಾದೃಚ್ಛಿಕ ತುಂಬುವಿಕೆ
+Rasterize Fill Content	ತುಂಬುವ ವಿಷಯವನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Layer	ಲೇಯರ್ ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Layer Style	ಲೇಯರ್ ಶೈಲಿಯನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Layers	ಲೇಯರ್‌ಗಳನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Shape	ಆಕಾರವನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Smart Object	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Type	ಪಠ್ಯವನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Type Layer	ಪಠ್ಯ ಲೇಯರ್ ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Rasterize Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ರಾಸ್ಟರೈಸ್ ಮಾಡಿ
+Raw Data	ಕಚ್ಚಾ ಡೇಟಾ
+Recent files	ಇತ್ತೀಚಿನ ಫೈಲ್‌ಗಳು
+Reconstruct	ಪುನರ್ನಿರ್ಮಿಸಿ
+Record Measurements	ಮಾಪನಗಳನ್ನು ದಾಖಲಿಸಿ
+Recovery	ಮರುಪಡೆಯುವಿಕೆ
+Rectangle Tool	ಆಯತ ಉಪಕರಣ
+Rectangular Marquee Tool	ಆಯತಾಕಾರದ ಮಾರ್ಕ್ಯೂ ಉಪಕರಣ
+Rectangular to Polar	ಆಯತೀಯದಿಂದ ಧ್ರುವೀಯಕ್ಕೆ
+Red	ಕೆಂಪು
+Red Eye Tool	ಕೆಂಪು ಕಣ್ಣು ಉಪಕರಣ
+Red Filter	ಕೆಂಪು ಫಿಲ್ಟರ್
+Red:	ಕೆಂಪು:
+Reds	ಕೆಂಪುಗಳು
+Reds:	ಕೆಂಪುಗಳು:
+Reduce Noise…	ನಾಯ್ಸ್ ತಗ್ಗಿಸಿ…
+Refine Edge	ಅಂಚನ್ನು ಪರಿಷ್ಕರಿಸಿ
+Refine Edge Brush Tool	ಅಂಚು ಪರಿಷ್ಕರಿಸುವ ಬ್ರಶ್ ಉಪಕರಣ
+Reflect	ಪ್ರತಿಬಿಂಬಿಸಿ
+Reflected Gradient	ಪ್ರತಿಬಿಂಬಿತ ಗ್ರೇಡಿಯಂಟ್
+Registration Marks	ರಿಜಿಸ್ಟ್ರೇಶನ್ ಗುರುತುಗಳು
+Regular	ನಿಯಮಿತ
+Release Clipping Mask	ಕ್ಲಿಪ್ಪಿಂಗ್ ಮಾಸ್ಕ್ ಬಿಡುಗಡೆ ಮಾಡಿ
+Relink to File	ಫೈಲ್‌ಗೆ ಮರುಲಿಂಕ್ ಮಾಡಿ
+Relink to File…	ಫೈಲ್‌ಗೆ ಮರುಲಿಂಕ್ ಮಾಡಿ…
+Reload Frame	ಫ್ರೇಮ್ ಮರುಲೋಡ್ ಮಾಡಿ
+Remember to disable the printer's color management in the print settings dialog box.	ಮುದ್ರಣ ಸೆಟ್ಟಿಂಗ್‌ಗಳ ಸಂವಾದ ಪೆಟ್ಟಿಗೆಯಲ್ಲಿ ಮುದ್ರಕದ ಬಣ್ಣ ನಿರ್ವಹಣೆಯನ್ನು ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಲು ಮರೆಯಬೇಡಿ.
+Remember to enable the printer's color management in the print settings dialog box.	ಮುದ್ರಣ ಸೆಟ್ಟಿಂಗ್‌ಗಳ ಸಂವಾದ ಪೆಟ್ಟಿಗೆಯಲ್ಲಿ ಮುದ್ರಕದ ಬಣ್ಣ ನಿರ್ವಹಣೆಯನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಲು ಮರೆಯಬೇಡಿ.
+Remove All	ಎಲ್ಲವನ್ನೂ ತೆಗೆದುಹಾಕಿ
+Remove All Pins	ಎಲ್ಲಾ ಪಿನ್‌ಗಳನ್ನು ತೆಗೆದುಹಾಕಿ
+Remove Background	ಹಿನ್ನೆಲೆ ತೆಗೆದುಹಾಕಿ
+Remove Black Matte	ಕಪ್ಪು ಮ್ಯಾಟ್ ತೆಗೆದುಹಾಕಿ
+Remove Ghosts	ಘೋಸ್ಟ್‌ಗಳನ್ನು ತೆಗೆದುಹಾಕಿ
+Remove JPEG Artifact	JPEG ದೋಷ ತೆಗೆದುಹಾಕಿ
+Remove Tool	ತೆಗೆದುಹಾಕುವ ಉಪಕರಣ
+Remove Tool Presets After Conversion	ಪರಿವರ್ತನೆಯ ನಂತರ ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ತೆಗೆದುಹಾಕಿ
+Remove Warp Split	ವಾರ್ಪ್ ವಿಭಜನೆ ತೆಗೆದುಹಾಕಿ
+Remove White Matte	ಬಿಳಿ ಮ್ಯಾಟ್ ತೆಗೆದುಹಾಕಿ
+Remove all pins	ಎಲ್ಲಾ ಪಿನ್‌ಗಳನ್ನು ತೆಗೆದುಹಾಕಿ
+Remove area after a single stroke	ಒಂದೇ ಸ್ಟ್ರೋಕ್ ನಂತರ ಪ್ರದೇಶವನ್ನು ತೆಗೆದುಹಾಕಿ
+Remove existing scale markers?	ಈಗಿರುವ ಮಾಪಕದ ಗುರುತುಗಳನ್ನು ತೆಗೆದುಹಾಕಬೇಕೇ?
+Rename Gradient…	ಗ್ರೇಡಿಯಂಟ್ ಮರುಹೆಸರಿಸಿ…
+Rename Layer	ಲೇಯರ್ ಮರುಹೆಸರಿಸಿ
+Rename Layers	ಲೇಯರ್‌ಗಳನ್ನು ಮರುಹೆಸರಿಸಿ
+Rename Layer…	ಲೇಯರ್ ಮರುಹೆಸರಿಸಿ…
+Rename Pattern…	ಪ್ಯಾಟರ್ನ್ ಮರುಹೆಸರಿಸಿ…
+Render	ರೆಂಡರ್
+Render Video…	ವೀಡಿಯೊ ರೆಂಡರ್ ಮಾಡಿ…
+Render the pattern as paint dabs for an impressionist effect	ಇಂಪ್ರೆಷನಿಸ್ಟ್ ಪರಿಣಾಮಕ್ಕಾಗಿ ಪ್ಯಾಟರ್ನ್ ಅನ್ನು ಬಣ್ಣದ ಹಚ್ಚುಗಳಾಗಿ ರೆಂಡರ್ ಮಾಡಿ
+Rendering	ರೆಂಡರಿಂಗ್
+Rendering Intent:	ರೆಂಡರಿಂಗ್ ಉದ್ದೇಶ:
+Replace All Missing Fonts	ಕಾಣೆಯಾದ ಎಲ್ಲಾ ಫಾಂಟ್‌ಗಳನ್ನು ಬದಲಾಯಿಸಿ
+Replace Color	ಬಣ್ಣ ಬದಲಾಯಿಸಿ
+Replace Color…	ಬಣ್ಣ ಬದಲಾಯಿಸಿ…
+Replace Contents	ವಿಷಯಗಳನ್ನು ಬದಲಾಯಿಸಿ
+Replace Contents…	ವಿಷಯಗಳನ್ನು ಬದಲಾಯಿಸಿ…
+Replace Existing Data Sets	ಈಗಿರುವ ಡೇಟಾ ಸೆಟ್‌ಗಳನ್ನು ಬದಲಾಯಿಸಿ
+Replace Footage	ಫೂಟೇಜ್ ಬದಲಾಯಿಸಿ
+Replace Footage…	ಫೂಟೇಜ್ ಬದಲಾಯಿಸಿ…
+Replace Image…	ಚಿತ್ರ ಬದಲಾಯಿಸಿ…
+Replace Tool Presets…	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಬದಲಾಯಿಸಿ…
+Replace current pixel aspect ratios with the default values?	ಪ್ರಸ್ತುತ ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತಗಳನ್ನು ಡೀಫಾಲ್ಟ್ ಮೌಲ್ಯಗಳಿಂದ ಬದಲಾಯಿಸಬೇಕೇ?
+Replace the current tool presets with the default tool presets?	ಪ್ರಸ್ತುತ ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಡೀಫಾಲ್ಟ್ ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳಿಂದ ಬದಲಾಯಿಸಬೇಕೇ?
+Replaces a selected area with pixels from another area.	ಆಯ್ಕೆಯಾದ ಪ್ರದೇಶವನ್ನು ಇನ್ನೊಂದು ಪ್ರದೇಶದ ಪಿಕ್ಸೆಲ್‌ಗಳಿಂದ ಬದಲಾಯಿಸುತ್ತದೆ.
+Reposition	ಸ್ಥಾನ ಬದಲಿಸಿ
+Resample:	ಮರುಮಾದರಿ ಮಾಡಿ:
+Reset All Locked Settings	ಲಾಕ್ ಆದ ಎಲ್ಲಾ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಮರುಹೊಂದಿಸಿ
+Reset All Tools	ಎಲ್ಲಾ ಉಪಕರಣಗಳನ್ನು ಮರುಹೊಂದಿಸಿ
+Reset All Warning Dialogs	ಎಲ್ಲಾ ಎಚ್ಚರಿಕೆ ಸಂವಾದಗಳನ್ನು ಮರುಹೊಂದಿಸಿ
+Reset Depth	ಆಳ ಮರುಹೊಂದಿಸಿ
+Reset Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಮರುಹೊಂದಿಸಿ
+Reset Pixel Aspect Ratios…	ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತಗಳನ್ನು ಮರುಹೊಂದಿಸಿ…
+Reset Preferences on Quit	ನಿರ್ಗಮಿಸುವಾಗ ಆದ್ಯತೆಗಳನ್ನು ಮರುಹೊಂದಿಸಿ
+Reset Swatches	ಸ್ವಾಚ್‌ಗಳನ್ನು ಮರುಹೊಂದಿಸಿ
+Reset Tool	ಉಪಕರಣ ಮರುಹೊಂದಿಸಿ
+Reset Tool Presets…	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಮರುಹೊಂದಿಸಿ…
+Reset Transform	ರೂಪಾಂತರ ಮರುಹೊಂದಿಸಿ
+Reset View	ವೀಕ್ಷಣೆ ಮರುಹೊಂದಿಸಿ
+Reset Workspace	ಕಾರ್ಯಸ್ಥಳ ಮರುಹೊಂದಿಸಿ
+Reset all strokes	ಎಲ್ಲಾ ಸ್ಟ್ರೋಕ್‌ಗಳನ್ನು ಮರುಹೊಂದಿಸಿ
+Reset to Default	ಡೀಫಾಲ್ಟ್‌ಗೆ ಮರುಹೊಂದಿಸಿ
+Resize Image During Place	ಇರಿಸುವಾಗ ಚಿತ್ರದ ಗಾತ್ರ ಬದಲಿಸಿ
+Resize to Fit	ಹೊಂದುವಂತೆ ಗಾತ್ರ ಬದಲಿಸಿ
+Resolution unit	ರೆಸಲ್ಯೂಶನ್ ಘಟಕ
+Resolution: %1 pixels/inch	ರೆಸಲ್ಯೂಶನ್: %1 ಪಿಕ್ಸೆಲ್‌ಗಳು/ಇಂಚು
+Response curve	ಪ್ರತಿಕ್ರಿಯೆ ಕರ್ವ್
+Restore All Frames	ಎಲ್ಲಾ ಫ್ರೇಮ್‌ಗಳನ್ನು ಮರಳಿಸಿ
+Restore Defaults	ಡೀಫಾಲ್ಟ್‌ಗಳನ್ನು ಮರಳಿಸಿ
+Restore Frame	ಫ್ರೇಮ್ ಮರಳಿಸಿ
+Restore default settings?	ಡೀಫಾಲ್ಟ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಮರಳಿಸಬೇಕೇ?
+Results for similar fonts:	ಹೋಲುವ ಫಾಂಟ್‌ಗಳ ಫಲಿತಾಂಶಗಳು:
+Reticulation	ರೆಟಿಕ್ಯುಲೇಶನ್
+Reveal All	ಎಲ್ಲವನ್ನೂ ಗೋಚರಿಸಿ
+Reveal Selection	ಆಯ್ಕೆಯನ್ನು ಗೋಚರಿಸಿ
+Reverse Page Order	ಪುಟಗಳ ಕ್ರಮ ಹಿಮ್ಮುಖಗೊಳಿಸಿ
+Rich Tooltips	ವಿವರವಾದ ಟೂಲ್‌ಟಿಪ್‌ಗಳು
+Ridges:	ಏಣುಗಳು:
+Right Edges	ಬಲ ಅಂಚುಗಳು
+Right align text	ಪಠ್ಯವನ್ನು ಬಲಕ್ಕೆ ಜೋಡಿಸಿ
+Rigid	ಬಿಗಿಯಾದ
+Ring	ಉಂಗುರ
+Ring - Double	ಉಂಗುರ - ಜೋಡಿ
+Ring spacing:	ಉಂಗುರಗಳ ಅಂತರ:
+Ripple	ಕಿರುಅಲೆ
+Ripple Magnitude	ಕಿರುಅಲೆಯ ಪ್ರಮಾಣ
+Ripple Size	ಕಿರುಅಲೆಯ ಗಾತ್ರ
+Ripple…	ಕಿರುಅಲೆ…
+Rise	ಏರಿಕೆ
+Roman	ರೋಮನ್
+Roman Italics	ರೋಮನ್ ಓರೆ ಅಕ್ಷರಗಳು
+Romanian	ರೊಮೇನಿಯನ್
+Rotate 180°	180° ತಿರುಗಿಸಿ
+Rotate 90° Clockwise	90° ಪ್ರದಕ್ಷಿಣವಾಗಿ ತಿರುಗಿಸಿ
+Rotate 90° Counter Clockwise	90° ಅಪ್ರದಕ್ಷಿಣವಾಗಿ ತಿರುಗಿಸಿ
+Rotate Canvas	ಕ್ಯಾನ್ವಾಸ್ ತಿರುಗಿಸಿ
+Rotate View Tool	ವೀಕ್ಷಣೆ ತಿರುಗಿಸುವ ಉಪಕರಣ
+Rotate for Best Fit	ಅತ್ಯುತ್ತಮವಾಗಿ ಹೊಂದಲು ತಿರುಗಿಸಿ
+Rotate pattern	ಪ್ಯಾಟರ್ನ್ ತಿರುಗಿಸಿ
+Rotation Adaptation:	ತಿರುಗುವಿಕೆಯ ಹೊಂದಿಕೆ:
+Rough Pastels	ಒರಟು ಪ್ಯಾಸ್ಟೆಲ್‌ಗಳು
+Roughness:	ಒರಟುತನ:
+Round	ದುಂಡು
+Round Corners…	ಮೂಲೆಗಳನ್ನು ದುಂಡಾಗಿಸಿ…
+Rounded Steps	ದುಂಡಾದ ಮೆಟ್ಟಿಲುಗಳು
+Roundness	ದುಂಡುತನ
+Roundness Jitter	ದುಂಡುತನದ ಜಿಟ್ಟರ್
+Roundness:	ದುಂಡುತನ:
+Row Order	ಸಾಲುಗಳ ಕ್ರಮ
+Ruler Tool	ರೂಲರ್ ಉಪಕರಣ
+Run	ಚಲಾಯಿಸಿ
+Run Action:	ಕ್ರಿಯೆ ಚಲಾಯಿಸಿ:
+Sample	ಮಾದರಿ
+Sample All Layers	ಎಲ್ಲಾ ಲೇಯರ್‌ಗಳ ಮಾದರಿ ತೆಗೆದುಕೊಳ್ಳಿ
+Sample the background color	ಹಿನ್ನೆಲೆ ಬಣ್ಣದ ಮಾದರಿ ತೆಗೆದುಕೊಳ್ಳಿ
+Sample the foreground color	ಮುನ್ನೆಲೆ ಬಣ್ಣದ ಮಾದರಿ ತೆಗೆದುಕೊಳ್ಳಿ
+Sample:	ಮಾದರಿ:
+Sampled	ಮಾದರಿ ತೆಗೆದದ್ದು
+Sampled Brush	ಮಾದರಿ ತೆಗೆದ ಬ್ರಶ್
+Sampled Colors	ಮಾದರಿ ತೆಗೆದ ಬಣ್ಣಗಳು
+Sampling Brush Tool	ಮಾದರಿ ತೆಗೆಯುವ ಬ್ರಶ್ ಉಪಕರಣ
+Sampling: Background Swatch	ಮಾದರಿ ತೆಗೆಯುವಿಕೆ: ಹಿನ್ನೆಲೆ ಸ್ವಾಚ್
+Sampling: Continuous	ಮಾದರಿ ತೆಗೆಯುವಿಕೆ: ನಿರಂತರ
+Sampling: Once	ಮಾದರಿ ತೆಗೆಯುವಿಕೆ: ಒಮ್ಮೆ
+Satin	ಸ್ಯಾಟಿನ್
+Satin…	ಸ್ಯಾಟಿನ್…
+Saturate	ಸ್ಯಾಚುರೇಶನ್ ಹೆಚ್ಚಿಸಿ
+Saturation	ಸ್ಯಾಚುರೇಶನ್
+Saturation Jitter	ಸ್ಯಾಚುರೇಶನ್ ಜಿಟ್ಟರ್
+Saturation:	ಸ್ಯಾಚುರೇಶನ್:
+Save Actions…	ಕ್ರಿಯೆಗಳನ್ನು ಉಳಿಸಿ…
+Save All	ಎಲ್ಲವನ್ನೂ ಉಳಿಸಿ
+Save Default Type Styles	ಡೀಫಾಲ್ಟ್ ಪಠ್ಯ ಶೈಲಿಗಳನ್ನು ಉಳಿಸಿ
+Save Droplet In	ಡ್ರಾಪ್‌ಲೆಟ್ ಉಳಿಸುವ ಸ್ಥಳ
+Save Path	ಪಾಥ್ ಉಳಿಸಿ
+Save Pixel Aspect Ratio	ಪಿಕ್ಸೆಲ್ ಆಕಾರ ಅನುಪಾತ ಉಳಿಸಿ
+Save Tool Presets…	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಉಳಿಸಿ…
+Save Transparency	ಪಾರದರ್ಶಕತೆ ಉಳಿಸಿ
+Save all changes to the current set of menus	ಪ್ರಸ್ತುತ ಮೆನುಗಳ ಸೆಟ್‌ನ ಎಲ್ಲಾ ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ
+Save and Close	ಉಳಿಸಿ ಮುಚ್ಚಿ
+Save as JPEG	JPEG ಆಗಿ ಉಳಿಸಿ
+Save as PSD	PSD ಆಗಿ ಉಳಿಸಿ
+Save as TIFF	TIFF ಆಗಿ ಉಳಿಸಿ
+Save for Web (Legacy)…	ವೆಬ್‌ಗಾಗಿ ಉಳಿಸಿ (ಹಳೆಯದು)…
+Save the current tool presets before they are replaced?	ಪ್ರಸ್ತುತ ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಬದಲಾಯಿಸುವ ಮೊದಲು ಅವುಗಳನ್ನು ಉಳಿಸಬೇಕೇ?
+Saved %1	%1 ಉಳಿಸಲಾಗಿದೆ
+Saving	ಉಳಿಸಲಾಗುತ್ತಿದೆ
+Sawtooth 1	ಗರಗಸದ ಹಲ್ಲು 1
+Scale Effects	ಪರಿಣಾಮಗಳ ಅಳತೆ ಬದಲಿಸಿ
+Scale Effects…	ಪರಿಣಾಮಗಳ ಅಳತೆ ಬದಲಿಸಿ…
+Scale Factor	ಅಳತೆಯ ಗುಣಕ
+Scale Layer Effects	ಲೇಯರ್ ಪರಿಣಾಮಗಳ ಅಳತೆ ಬದಲಿಸಿ
+Scale Units	ಅಳತೆಯ ಘಟಕಗಳು
+Scale progression:	ಅಳತೆಯ ಪ್ರಗತಿ:
+Scale to Fit Media	ಮಾಧ್ಯಮಕ್ಕೆ ಹೊಂದುವಂತೆ ಅಳತೆ ಬದಲಿಸಿ
+Scatter	ಚದುರುವಿಕೆ
+Scattering	ಚದುರಿಸುವಿಕೆ
+Scope:	ವ್ಯಾಪ್ತಿ:
+Scratch Disks	ಸ್ಕ್ರ್ಯಾಚ್ ಡಿಸ್ಕ್‌ಗಳು
+Scratch Disks…	ಸ್ಕ್ರ್ಯಾಚ್ ಡಿಸ್ಕ್‌ಗಳು…
+Scratch Size Limit (MB, 0 = No Limit):	ಸ್ಕ್ರ್ಯಾಚ್ ಗಾತ್ರದ ಮಿತಿ (MB, 0 = ಮಿತಿ ಇಲ್ಲ):
+Screen Resolution:	ಪರದೆ ರೆಸಲ್ಯೂಶನ್:
+Script	ಸ್ಕ್ರಿಪ್ಟ್
+Script Alert	ಸ್ಕ್ರಿಪ್ಟ್ ಎಚ್ಚರಿಕೆ
+Script Events Manager	ಸ್ಕ್ರಿಪ್ಟ್ ಈವೆಂಟ್‌ಗಳ ನಿರ್ವಾಹಕ
+Script Events Manager…	ಸ್ಕ್ರಿಪ್ಟ್ ಈವೆಂಟ್‌ಗಳ ನಿರ್ವಾಹಕ…
+Script:	ಸ್ಕ್ರಿಪ್ಟ್:
+Scrolls the view by dragging.	ಎಳೆಯುವ ಮೂಲಕ ವೀಕ್ಷಣೆಯನ್ನು ಸ್ಕ್ರಾಲ್ ಮಾಡುತ್ತದೆ.
+Seafoam	ಸಮುದ್ರ ನೊರೆ
+Search All Layers	ಎಲ್ಲಾ ಲೇಯರ್‌ಗಳಲ್ಲಿ ಹುಡುಕಿ
+Search in Application Menus	ಅಪ್ಲಿಕೇಶನ್ ಮೆನುಗಳಲ್ಲಿ ಹುಡುಕಿ
+Search in Panel Menus	ಪ್ಯಾನೆಲ್ ಮೆನುಗಳಲ್ಲಿ ಹುಡುಕಿ
+Search in Taskspaces	ಕೆಲಸದ ಸ್ಥಳಗಳಲ್ಲಿ ಹುಡುಕಿ
+Search in Tools	ಉಪಕರಣಗಳಲ್ಲಿ ಹುಡುಕಿ
+Searching fonts...	ಫಾಂಟ್‌ಗಳನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ...
+Search…	ಹುಡುಕಿ…
+Second transparency background color	ಎರಡನೇ ಪಾರದರ್ಶಕತೆ ಹಿನ್ನೆಲೆ ಬಣ್ಣ
+Select All Pins	ಎಲ್ಲಾ ಪಿನ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ
+Select Bottom Layer	ಕೆಳಗಿನ ಲೇಯರ್ ಆಯ್ಕೆಮಾಡಿ
+Select Custom Color…	ಕಸ್ಟಮ್ ಬಣ್ಣ ಆಯ್ಕೆಮಾಡಿ…
+Select Data Points	ಡೇಟಾ ಬಿಂದುಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ
+Select File…	ಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ…
+Select Folder	ಫೋಲ್ಡರ್ ಆಯ್ಕೆಮಾಡಿ
+Select Folder…	ಫೋಲ್ಡರ್ ಆಯ್ಕೆಮಾಡಿ…
+Select Layer	ಲೇಯರ್ ಆಯ್ಕೆಮಾಡಿ
+Select Layer Above	ಮೇಲಿನ ಪಕ್ಕದ ಲೇಯರ್ ಆಯ್ಕೆಮಾಡಿ
+Select Layer Below	ಕೆಳಗಿನ ಪಕ್ಕದ ಲೇಯರ್ ಆಯ್ಕೆಮಾಡಿ
+Select Linked Layers	ಲಿಂಕ್ ಆದ ಲೇಯರ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ
+Select Pixels	ಪಿಕ್ಸೆಲ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ
+Select Subject	ಮುಖ್ಯ ವಸ್ತು ಆಯ್ಕೆಮಾಡಿ
+Select Top Layer	ಮೇಲ್ತುದಿಯ ಲೇಯರ್ ಆಯ್ಕೆಮಾಡಿ
+Select and Mask	ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ಮಾಸ್ಕ್ ಮಾಡಿ
+Select and Mask...	ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ಮಾಸ್ಕ್ ಮಾಡಿ…
+Select and Mask…	ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ಮಾಸ್ಕ್ ಮಾಡಿ…
+Select the Mixer Brush to change its settings.	ಮಿಕ್ಸರ್ ಬ್ರಶ್‌ನ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಬದಲಿಸಲು ಅದನ್ನು ಆಯ್ಕೆಮಾಡಿ.
+Select the font style	ಫಾಂಟ್ ಶೈಲಿ ಆಯ್ಕೆಮಾಡಿ
+Selected	ಆಯ್ಕೆಯಾದದ್ದು
+Selected Adjustments	ಆಯ್ಕೆಯಾದ ಹೊಂದಾಣಿಕೆಗಳು
+Selected Areas	ಆಯ್ಕೆಯಾದ ಪ್ರದೇಶಗಳು
+Selected Artboards	ಆಯ್ಕೆಯಾದ ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳು
+Selected Layer	ಆಯ್ಕೆಯಾದ ಲೇಯರ್
+Selected Layer Comps Only	ಆಯ್ಕೆಯಾದ ಲೇಯರ್ ಕಾಂಪ್‌ಗಳು ಮಾತ್ರ
+Selection Brush Tool	ಆಯ್ಕೆ ಬ್ರಶ್ ಉಪಕರಣ
+Selection Edges	ಆಯ್ಕೆಯ ಅಂಚುಗಳು
+Selections	ಆಯ್ಕೆಗಳು
+Selection…	ಆಯ್ಕೆ…
+Selective Color	ಆಯ್ದ ಬಣ್ಣ
+Selective Color…	ಆಯ್ದ ಬಣ್ಣ…
+Separations	ಬಣ್ಣ ವಿಭಜನೆಗಳು
+Sepia	ಸೆಪಿಯಾ
+Serbian	ಸರ್ಬಿಯನ್
+Sessions Only	ಸೆಷನ್‌ಗಳು ಮಾತ್ರ
+Set	ಸೆಟ್ 
+Set 1	ಸೆಟ್ 1
+Set 10	ಸೆಟ್ 10
+Set 11	ಸೆಟ್ 11
+Set 12	ಸೆಟ್ 12
+Set 13	ಸೆಟ್ 13
+Set 14	ಸೆಟ್ 14
+Set 15	ಸೆಟ್ 15
+Set 16	ಸೆಟ್ 16
+Set 17	ಸೆಟ್ 17
+Set 18	ಸೆಟ್ 18
+Set 19	ಸೆಟ್ 19
+Set 2	ಸೆಟ್ 2
+Set 20	ಸೆಟ್ 20
+Set 3	ಸೆಟ್ 3
+Set 4	ಸೆಟ್ 4
+Set 5	ಸೆಟ್ 5
+Set 6	ಸೆಟ್ 6
+Set 7	ಸೆಟ್ 7
+Set 8	ಸೆಟ್ 8
+Set 9	ಸೆಟ್ 9
+Set Auto Rotation	ಸ್ವಯಂ ತಿರುಗುವಿಕೆ ಹೊಂದಿಸಿ
+Set Frame stroke type	ಫ್ರೇಮ್‌ನ ಸ್ಟ್ರೋಕ್ ಪ್ರಕಾರ ಹೊಂದಿಸಿ
+Set Frame stroke width	ಫ್ರೇಮ್‌ನ ಸ್ಟ್ರೋಕ್ ಅಗಲ ಹೊಂದಿಸಿ
+Set Measurement Scale	ಮಾಪನ ಮಾಪಕ ಹೊಂದಿಸಿ
+Set additional Pen and Path options	ಪೆನ್ ಮತ್ತು ಪಾಥ್‌ನ ಹೆಚ್ಚುವರಿ ಆಯ್ಕೆಗಳನ್ನು ಹೊಂದಿಸಿ
+Set additional options	ಹೆಚ್ಚುವರಿ ಆಯ್ಕೆಗಳನ್ನು ಹೊಂದಿಸಿ
+Set align type for stroke	ಸ್ಟ್ರೋಕ್‌ನ ಜೋಡಣೆ ಪ್ರಕಾರ ಹೊಂದಿಸಿ
+Set background color	ಹಿನ್ನೆಲೆ ಬಣ್ಣ ಹೊಂದಿಸಿ
+Set foreground color	ಮುನ್ನೆಲೆ ಬಣ್ಣ ಹೊಂದಿಸಿ
+Set the brush angle	ಬ್ರಶ್ ಕೋನ ಹೊಂದಿಸಿ
+Set the brush size	ಬ್ರಶ್ ಗಾತ್ರ ಹೊಂದಿಸಿ
+Set warp guide line display options	ವಾರ್ಪ್ ಗೈಡ್ ರೇಖೆಗಳ ಪ್ರದರ್ಶನ ಆಯ್ಕೆಗಳನ್ನು ಹೊಂದಿಸಿ
+Set your notification preferences.	ನಿಮ್ಮ ಅಧಿಸೂಚನೆ ಆದ್ಯತೆಗಳನ್ನು ಹೊಂದಿಸಿ.
+Set:	ಸೆಟ್ :
+Shadow Intensity	ನೆರಳಿನ ತೀವ್ರತೆ
+Shadow Mode:	ನೆರಳಿನ ಮೋಡ್:
+Shadows	ನೆರಳುಗಳು
+Shadows/Highlights	ನೆರಳುಗಳು/ಹೈಲೈಟ್‌ಗಳು
+Shadows/Highlights…	ನೆರಳುಗಳು/ಹೈಲೈಟ್‌ಗಳು…
+Shadows:	ನೆರಳುಗಳು:
+Shallow	ಆಳವಿಲ್ಲದ
+Shape Blur	ಆಕಾರ ಮಸುಕು
+Shape Blur…	ಆಕಾರ ಮಸುಕು…
+Shape Burst	ಆಕಾರ ಸ್ಫೋಟ
+Shape Dynamics	ಆಕಾರ ಡೈನಾಮಿಕ್ಸ್
+Shape Layer	ಆಕಾರ ಲೇಯರ್
+Shape Name	ಆಕಾರದ ಹೆಸರು
+Sharp	ಚುರುಕು
+Sharpen Edges	ಅಂಚುಗಳನ್ನು ಚುರುಕುಗೊಳಿಸಿ
+Sharpen Edges Layer	ಅಂಚುಗಳನ್ನು ಚುರುಕುಗೊಳಿಸುವ ಲೇಯರ್
+Sharpen Layer	ಚುರುಕುಗೊಳಿಸುವ ಲೇಯರ್
+Sharpen More	ಇನ್ನಷ್ಟು ಚುರುಕುಗೊಳಿಸಿ
+Sharpen More Layer	ಇನ್ನಷ್ಟು ಚುರುಕುಗೊಳಿಸುವ ಲೇಯರ್
+Sharpen Tool	ಚುರುಕುಗೊಳಿಸುವ ಉಪಕರಣ
+Sharpening	ಚುರುಕುಗೊಳಿಸುವಿಕೆ
+Shear	ಶಿಯರ್
+Shear…	ಶಿಯರ್…
+Shell Lower	ಕೆಳಗಿನ ಚಿಪ್ಪು
+Shell Upper	ಮೇಲಿನ ಚಿಪ್ಪು
+Shift Edge:	ಅಂಚನ್ನು ಸರಿಸಿ:
+Shine:	ಮೆರುಗು:
+Shortcut	ಶಾರ್ಟ್‌ಕಟ್
+Shortcuts For:	ಇದರ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳು:
+Show All Menu Items	ಎಲ್ಲಾ ಮೆನು ಐಟಂಗಳನ್ನು ತೋರಿಸಿ
+Show All Objects	ಎಲ್ಲಾ ಆಬ್ಜೆಕ್ಟ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Show All Tool Presets	ಎಲ್ಲಾ ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Show Altered Video	ಬದಲಾದ ವೀಡಿಯೊ ತೋರಿಸಿ
+Show Brush Leash While Smoothing	ನಯಗೊಳಿಸುವಾಗ ಬ್ರಶ್ ಎಳೆದಾರ ತೋರಿಸಿ
+Show Channels in Color	ಚಾನಲ್‌ಗಳನ್ನು ಬಣ್ಣದಲ್ಲಿ ತೋರಿಸಿ
+Show Contextual Task Bar	ಸಂದರ್ಭೋಚಿತ ಕಾರ್ಯ ಪಟ್ಟಿ ತೋರಿಸಿ
+Show Crosshair in Brush Tip	ಬ್ರಶ್ ತುದಿಯಲ್ಲಿ ಕ್ರಾಸ್‌ಹೇರ್ ತೋರಿಸಿ
+Show Current Tool Presets	ಪ್ರಸ್ತುತ ಉಪಕರಣದ ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Show Extras Options	ಹೆಚ್ಚುವರಿಗಳನ್ನು ತೋರಿಸುವ ಆಯ್ಕೆಗಳು
+Show Extras Options…	ಹೆಚ್ಚುವರಿಗಳನ್ನು ತೋರಿಸುವ ಆಯ್ಕೆಗಳು…
+Show Font Names in English	ಫಾಂಟ್ ಹೆಸರುಗಳನ್ನು ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ತೋರಿಸಿ
+Show Group	ಗುಂಪು ತೋರಿಸಿ
+Show Guides	ಗೈಡ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Show Layer Bounds on Hover	ಪಾಯಿಂಟರ್ ಮೇಲಿರುವಾಗ ಲೇಯರ್ ಗಡಿಗಳನ್ನು ತೋರಿಸಿ
+Show Layer Mask Badges	ಲೇಯರ್ ಮಾಸ್ಕ್ ಬ್ಯಾಡ್ಜ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Show Layers	ಲೇಯರ್‌ಗಳನ್ನು ತೋರಿಸಿ
+Show New Snapshot Dialog by Default	ಹೊಸ ಸ್ನ್ಯಾಪ್‌ಶಾಟ್ ಸಂವಾದವನ್ನು ಡೀಫಾಲ್ಟ್ ಆಗಿ ತೋರಿಸಿ
+Show Only Crosshair While Painting	ಬಣ್ಣ ಹಚ್ಚುವಾಗ ಕ್ರಾಸ್‌ಹೇರ್ ಮಾತ್ರ ತೋರಿಸಿ
+Show Overlay	ಓವರ್‌ಲೇ ತೋರಿಸಿ
+Show Slice Numbers	ಸ್ಲೈಸ್ ಸಂಖ್ಯೆಗಳನ್ನು ತೋರಿಸಿ
+Show Transformation Values:	ರೂಪಾಂತರ ಮೌಲ್ಯಗಳನ್ನು ತೋರಿಸಿ:
+Show or hide the painted mask areas	ಬಣ್ಣ ಹಚ್ಚಿದ ಮಾಸ್ಕ್ ಪ್ರದೇಶಗಳನ್ನು ತೋರಿಸಿ ಅಥವಾ ಮರೆಮಾಡಿ
+Shows just a crosshair during a stroke, which keeps large brushes responsive.	ಸ್ಟ್ರೋಕ್ ಸಮಯದಲ್ಲಿ ಕ್ರಾಸ್‌ಹೇರ್ ಮಾತ್ರ ತೋರಿಸುತ್ತದೆ, ಇದರಿಂದ ದೊಡ್ಡ ಬ್ರಶ್‌ಗಳು ವೇಗವಾಗಿ ಸ್ಪಂದಿಸುತ್ತವೆ.
+Shrinkwrap Canvas on Save	ಉಳಿಸುವಾಗ ಕ್ಯಾನ್ವಾಸ್ ಅನ್ನು ವಿಷಯಕ್ಕೆ ಕುಗ್ಗಿಸಿ
+Sides	ಬದಿಗಳು
+Similar	ಹೋಲುವ
+Simple	ಸರಳ
+Simulate Pressure	ಒತ್ತಡವನ್ನು ಅನುಕರಿಸಿ
+Sine	ಸೈನ್
+Single Column Marquee Tool	ಏಕ ಕಾಲಮ್ ಮಾರ್ಕ್ಯೂ ಉಪಕರಣ
+Single Row Marquee Tool	ಏಕ ಸಾಲು ಮಾರ್ಕ್ಯೂ ಉಪಕರಣ
+Size	ಗಾತ್ರ
+Size Jitter	ಗಾತ್ರದ ಜಿಟ್ಟರ್
+Size:	ಗಾತ್ರ:
+Skewness	ಓರೆತನ
+Skip	ಬಿಟ್ಟುಬಿಡಿ
+Skip All	ಎಲ್ಲವನ್ನೂ ಬಿಟ್ಟುಬಿಡಿ
+Skip Transform when Placing	ಇರಿಸುವಾಗ ರೂಪಾಂತರ ಬಿಟ್ಟುಬಿಡಿ
+Skip symbol rotation	ಚಿಹ್ನೆಯ ತಿರುಗುವಿಕೆ ಬಿಟ್ಟುಬಿಡಿ
+Sky	ಆಕಾಶ
+Slice Select Tool	ಸ್ಲೈಸ್ ಆಯ್ಕೆ ಉಪಕರಣ
+Slice Tool	ಸ್ಲೈಸ್ ಉಪಕರಣ
+Slices from Guides	ಗೈಡ್‌ಗಳಿಂದ ಸ್ಲೈಸ್‌ಗಳು
+Slovak	ಸ್ಲೋವಾಕ್
+Slovenian	ಸ್ಲೊವೇನಿಯನ್
+Small Thumbnails	ಸಣ್ಣ ಥಂಬ್‌ನೇಲ್‌ಗಳು
+Smart Filter	ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್
+Smart Filters	ಸ್ಮಾರ್ಟ್ ಫಿಲ್ಟರ್‌ಗಳು
+Smart Object	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್
+Smart Objects	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್‌ಗಳು
+Smart Radius	ಸ್ಮಾರ್ಟ್ ತ್ರಿಜ್ಯ
+Smart Sharpen	ಸ್ಮಾರ್ಟ್ ಚುರುಕುಗೊಳಿಸುವಿಕೆ
+Smart Sharpen Layer…	ಸ್ಮಾರ್ಟ್ ಚುರುಕುಗೊಳಿಸುವಿಕೆ ಲೇಯರ್…
+Smart Sharpen…	ಸ್ಮಾರ್ಟ್ ಚುರುಕುಗೊಳಿಸುವಿಕೆ…
+Smart object	ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್
+Smooth	ನಯಗೊಳಿಸಿ
+Smooth:	ನಯಗೊಳಿಸಿ:
+Smoothing	ನಯಗೊಳಿಸುವಿಕೆ
+Smoothing:	ನಯಗೊಳಿಸುವಿಕೆ:
+Smooth…	ನಯಗೊಳಿಸಿ…
+Smudge Stick	ಸ್ಮಡ್ಜ್ ಸ್ಟಿಕ್
+Smudge Tool	ಸ್ಮಡ್ಜ್ ಉಪಕರಣ
+Snap	ಸ್ನ್ಯಾಪ್
+Snap To	ಇದಕ್ಕೆ ಸ್ನ್ಯಾಪ್ ಮಾಡಿ
+Soft Elliptical	ಮೃದು ದೀರ್ಘವೃತ್ತಾಕಾರ
+Soft Light	ಮೃದು ಬೆಳಕು
+Soft Pencil	ಮೃದು ಪೆನ್ಸಿಲ್
+Soft Round	ಮೃದು ದುಂಡು
+Soft Round Pressure Opacity	ಮೃದು ದುಂಡು, ಒತ್ತಡದಿಂದ ಅಪಾರದರ್ಶಕತೆ
+Soft Round Pressure Opacity and Flow	ಮೃದು ದುಂಡು, ಒತ್ತಡದಿಂದ ಅಪಾರದರ್ಶಕತೆ ಮತ್ತು ಹರಿವು
+Soft Round Pressure Size	ಮೃದು ದುಂಡು, ಒತ್ತಡದಿಂದ ಗಾತ್ರ
+Soften the edge of the fill and the stroke	ತುಂಬುವಿಕೆ ಮತ್ತು ಸ್ಟ್ರೋಕ್‌ನ ಅಂಚನ್ನು ಮೃದುಗೊಳಿಸಿ
+Softens the area you paint over.	ನೀವು ಬಣ್ಣ ಹಚ್ಚುವ ಪ್ರದೇಶವನ್ನು ಮೃದುಗೊಳಿಸುತ್ತದೆ.
+Solarize Layer	ಸೋಲರೈಸ್ ಲೇಯರ್
+Solid Color…	ಘನ ಬಣ್ಣ…
+Solid Front Faces	ಘನ ಮುಂಭಾಗಗಳು
+Some documents were not saved	ಕೆಲವು ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಿಲ್ಲ
+Sort by Tool	ಉಪಕರಣದ ಪ್ರಕಾರ ವಿಂಗಡಿಸಿ
+Source Files	ಮೂಲ ಫೈಲ್‌ಗಳು
+Source Images	ಮೂಲ ಚಿತ್ರಗಳು
+Source Mode	ಮೂಲ ಮೋಡ್
+Source: document closed	ಮೂಲ: ಡಾಕ್ಯುಮೆಂಟ್ ಮುಚ್ಚಲಾಗಿದೆ
+Space After:	ನಂತರದ ಅಂತರ:
+Space Before:	ಮೊದಲಿನ ಅಂತರ:
+Sparkle	ಮಿನುಗು
+Special Effects Brushes	ವಿಶೇಷ ಪರಿಣಾಮ ಬ್ರಶ್‌ಗಳು
+Spell check complete.	ಕಾಗುಣಿತ ಪರಿಶೀಲನೆ ಪೂರ್ಣಗೊಂಡಿದೆ.
+Spherical	ಗೋಳಾಕಾರ
+Spherize…	ಗೋಳಾಕಾರಗೊಳಿಸಿ…
+Spin	ಸುತ್ತು
+Spin Blur	ಸುತ್ತು ಮಸುಕು
+Spin Blur…	ಸುತ್ತು ಮಸುಕು…
+Spiral	ಸುರುಳಿ
+Split Channels	ಚಾನಲ್‌ಗಳನ್ನು ವಿಭಜಿಸಿ
+Split Warp Crosswise	ವಾರ್ಪ್ ಅನ್ನು ಎರಡೂ ದಿಕ್ಕಿನಲ್ಲಿ ವಿಭಜಿಸಿ
+Split Warp Horizontally	ವಾರ್ಪ್ ಅನ್ನು ಅಡ್ಡವಾಗಿ ವಿಭಜಿಸಿ
+Split Warp Vertically	ವಾರ್ಪ್ ಅನ್ನು ಲಂಬವಾಗಿ ವಿಭಜಿಸಿ
+Split warp crosswise	ವಾರ್ಪ್ ಅನ್ನು ಎರಡೂ ದಿಕ್ಕಿನಲ್ಲಿ ವಿಭಜಿಸಿ
+Split warp vertically	ವಾರ್ಪ್ ಅನ್ನು ಲಂಬವಾಗಿ ವಿಭಜಿಸಿ
+Sponge	ಸ್ಪಂಜ್
+Sponge Texture	ಸ್ಪಂಜ್ ಟೆಕ್ಸ್‌ಚರ್
+Sponge Tool	ಸ್ಪಂಜ್ ಉಪಕರಣ
+Spot	ಸ್ಪಾಟ್
+Spot Healing Brush Tool	ಸ್ಪಾಟ್ ಹೀಲಿಂಗ್ ಬ್ರಶ್ ಉಪಕರಣ
+Sprayed Strokes	ಸಿಂಪಡಿಸಿದ ಸ್ಟ್ರೋಕ್‌ಗಳು
+Spread:	ಹರಡುವಿಕೆ:
+Sprinkles	ಸಿಂಪಡಿಕೆ ಚೂರುಗಳು
+Square Pixels	ಚೌಕ ಪಿಕ್ಸೆಲ್‌ಗಳು
+Squeeze	ಹಿಂಡುವಿಕೆ
+Stack Mode	ಸ್ಟ್ಯಾಕ್ ಮೋಡ್
+Stagger	ಅಡ್ಡಾದಿಡ್ಡಿ ಜೋಡಣೆ
+Stamp Visible	ಗೋಚರಿಸುವವನ್ನು ಸ್ಟ್ಯಾಂಪ್ ಮಾಡಿ
+Standard Deviation	ಪ್ರಮಾಣಿತ ವಿಚಲನೆ
+Standard Screen Mode	ಪ್ರಮಾಣಿತ ಪರದೆ ಮೋಡ್
+Star Ratio	ನಕ್ಷತ್ರದ ಅನುಪಾತ
+Star Ratio:	ನಕ್ಷತ್ರದ ಅನುಪಾತ:
+Star Tool	ನಕ್ಷತ್ರ ಉಪಕರಣ
+Start	ಪ್ರಾರಂಭ
+Start At:	ಪ್ರಾರಂಭದ ಸಂಖ್ಯೆ:
+Start:	ಪ್ರಾರಂಭ:
+Statistics…	ಅಂಕಿಅಂಶಗಳು…
+Step Backward	ಒಂದು ಹಂತ ಹಿಂದಕ್ಕೆ
+Step Forward	ಒಂದು ಹಂತ ಮುಂದಕ್ಕೆ
+Step by Step	ಹಂತ ಹಂತವಾಗಿ
+Stipple	ಚುಕ್ಕೆ ಚಿತ್ರಣ
+Stop Color	ಸ್ಟಾಪ್ ಬಣ್ಣ
+Stop Opacity	ಸ್ಟಾಪ್ ಅಪಾರದರ್ಶಕತೆ
+Stop for Errors	ದೋಷಗಳಿದ್ದರೆ ನಿಲ್ಲಿಸಿ
+Stops	ಸ್ಟಾಪ್‌ಗಳು
+Straighten	ನೇರಗೊಳಿಸಿ
+Straighten Layer	ಲೇಯರ್ ನೇರಗೊಳಿಸಿ
+Stroke Color	ಸ್ಟ್ರೋಕ್ ಬಣ್ಣ
+Stroke Detail	ಸ್ಟ್ರೋಕ್ ವಿವರ
+Stroke Direction	ಸ್ಟ್ರೋಕ್ ದಿಕ್ಕು
+Stroke Path	ಪಾಥ್‌ಗೆ ಸ್ಟ್ರೋಕ್ ಹಾಕಿ
+Stroke Path...	ಪಾಥ್‌ಗೆ ಸ್ಟ್ರೋಕ್ ಹಾಕಿ…
+Stroke Path…	ಪಾಥ್‌ಗೆ ಸ್ಟ್ರೋಕ್ ಹಾಕಿ…
+Stroke Pressure	ಸ್ಟ್ರೋಕ್ ಒತ್ತಡ
+Stroke Size	ಸ್ಟ್ರೋಕ್ ಗಾತ್ರ
+Stroke Subpaths…	ಉಪಪಾಥ್‌ಗಳಿಗೆ ಸ್ಟ್ರೋಕ್ ಹಾಕಿ…
+Stroke Subpath…	ಉಪಪಾಥ್‌ಗೆ ಸ್ಟ್ರೋಕ್ ಹಾಕಿ…
+Stroke Width	ಸ್ಟ್ರೋಕ್ ಅಗಲ
+Stroke width	ಸ್ಟ್ರೋಕ್ ಅಗಲ
+Strokes to remove: %1 (Enter applies, Esc cancels)	ತೆಗೆದುಹಾಕಬೇಕಾದ ಸ್ಟ್ರೋಕ್‌ಗಳು: %1 (Enter ಅನ್ವಯಿಸುತ್ತದೆ, Esc ರದ್ದುಮಾಡುತ್ತದೆ)
+Stroke…	ಸ್ಟ್ರೋಕ್…
+Strong	ಪ್ರಬಲ
+Structure	ರಚನೆ
+Structure:	ರಚನೆ:
+Style Options	ಶೈಲಿ ಆಯ್ಕೆಗಳು
+Style Options…	ಶೈಲಿ ಆಯ್ಕೆಗಳು…
+Stylistic Alternates	ಶೈಲಿಯ ಪರ್ಯಾಯಗಳು
+Stylistic Sets	ಶೈಲಿಯ ಸೆಟ್‌ಗಳು
+Stylization:	ಶೈಲೀಕರಣ:
+Stylus Wheel	ಸ್ಟೈಲಸ್ ಚಕ್ರ
+Subtract Front Shape	ಮುಂದಿನ ಆಕಾರವನ್ನು ಕಳೆಯಿರಿ
+Subtract Mask from Selection	ಆಯ್ಕೆಯಿಂದ ಮಾಸ್ಕ್ ಕಳೆಯಿರಿ
+Subtract Shapes at Overlap	ಅತಿವ್ಯಾಪಿಸುವಲ್ಲಿ ಆಕಾರಗಳನ್ನು ಕಳೆಯಿರಿ
+Subtract Transparency Mask	ಪಾರದರ್ಶಕತೆ ಮಾಸ್ಕ್ ಕಳೆಯಿರಿ
+Subtract from Mask	ಮಾಸ್ಕ್‌ನಿಂದ ಕಳೆಯಿರಿ
+Subtract from Sample	ಮಾದರಿಯಿಂದ ಕಳೆಯಿರಿ
+Subtract from brushed area	ಬ್ರಶ್ ಮಾಡಿದ ಪ್ರದೇಶದಿಂದ ಕಳೆಯಿರಿ
+Subtract from mask areas to remove adjustment from areas of the image	ಚಿತ್ರದ ಪ್ರದೇಶಗಳಿಂದ ಹೊಂದಾಣಿಕೆಯನ್ನು ತೆಗೆದುಹಾಕಲು ಮಾಸ್ಕ್ ಪ್ರದೇಶಗಳಿಂದ ಕಳೆಯಿರಿ
+Summation	ಸಂಕಲನ
+Suppress Color Profile Warnings	ಬಣ್ಣ ಪ್ರೊಫೈಲ್ ಎಚ್ಚರಿಕೆಗಳನ್ನು ತಡೆಯಿರಿ
+Suppress File Open Options Dialogs	ಫೈಲ್ ತೆರೆಯುವ ಆಯ್ಕೆಗಳ ಸಂವಾದಗಳನ್ನು ತಡೆಯಿರಿ
+Surface Blur	ಮೇಲ್ಮೈ ಮಸುಕು
+Surface Blur Layer…	ಮೇಲ್ಮೈ ಮಸುಕು ಲೇಯರ್…
+Surface Blur…	ಮೇಲ್ಮೈ ಮಸುಕು…
+Swash	ಸ್ವಾಶ್
+Swedish	ಸ್ವೀಡಿಷ್
+Symmetry Fill	ಸಮ್ಮಿತಿ ತುಂಬುವಿಕೆ
+Symmetry type:	ಸಮ್ಮಿತಿ ಪ್ರಕಾರ:
+System temp folder: %1	ಸಿಸ್ಟಮ್ ತಾತ್ಕಾಲಿಕ ಫೋಲ್ಡರ್: %1
+Tab Group	ಟ್ಯಾಬ್ ಗುಂಪು
+Table Order	ಕೋಷ್ಟಕದ ಕ್ರಮ
+Tabular	ಸಮಾನ ಅಗಲದ ಅಂಕಿಗಳು
+Tabular Lining	ಸಮಾನ ಅಗಲದ ಲೈನಿಂಗ್ ಅಂಕಿಗಳು
+Tabular Oldstyle	ಸಮಾನ ಅಗಲದ ಹಳೆ ಶೈಲಿಯ ಅಂಕಿಗಳು
+Tamil	ತಮಿಳು
+Target Channel 3	ಗುರಿ ಚಾನಲ್ 3
+Target Channel 4	ಗುರಿ ಚಾನಲ್ 4
+Target Channel 5	ಗುರಿ ಚಾನಲ್ 5
+Target Channel 6	ಗುರಿ ಚಾನಲ್ 6
+Target Channel 7	ಗುರಿ ಚಾನಲ್ 7
+Target Channel 8	ಗುರಿ ಚಾನಲ್ 8
+Target Channel 9	ಗುರಿ ಚಾನಲ್ 9
+Target Composite Channel	ಗುರಿ ಸಂಯೋಜಿತ ಚಾನಲ್
+Target Layer Mask	ಗುರಿ ಲೇಯರ್ ಮಾಸ್ಕ್
+Target Mode	ಗುರಿ ಮೋಡ್
+Target Path	ಗುರಿ ಪಾಥ್
+Taskspace Command	ಕೆಲಸದ ಸ್ಥಳದ ಆದೇಶ
+Taskspaces	ಕೆಲಸದ ಸ್ಥಳಗಳು
+Technique:	ತಂತ್ರ:
+Telugu	ತೆಲುಗು
+Temperature	ತಾಪಮಾನ
+Text File	ಪಠ್ಯ ಫೈಲ್
+Text Position:	ಪಠ್ಯದ ಸ್ಥಾನ:
+Text Replacement	ಪಠ್ಯ ಬದಲಾವಣೆ
+Texture	ಟೆಕ್ಸ್‌ಚರ್
+Texture Coverage	ಟೆಕ್ಸ್‌ಚರ್ ವ್ಯಾಪ್ತಿ
+Texture Each Tip	ಪ್ರತಿ ತುದಿಗೆ ಟೆಕ್ಸ್‌ಚರ್ ಹಾಕಿ
+Texture:	ಟೆಕ್ಸ್‌ಚರ್:
+Textures	ಟೆಕ್ಸ್‌ಚರ್‌ಗಳು
+Texturizer	ಟೆಕ್ಸ್‌ಚರೈಸರ್
+Thai	ಥಾಯ್
+The brush outline marks the whole area the brush covers.	ಬ್ರಶ್ ಹೊರರೇಖೆಯು ಬ್ರಶ್ ಆವರಿಸುವ ಇಡೀ ಪ್ರದೇಶವನ್ನು ಗುರುತಿಸುತ್ತದೆ.
+The brush outline marks where the brush paints at half strength.	ಬ್ರಶ್ ಹೊರರೇಖೆಯು ಬ್ರಶ್ ಅರ್ಧ ಬಲದಲ್ಲಿ ಬಣ್ಣ ಹಚ್ಚುವ ಸ್ಥಳವನ್ನು ಗುರುತಿಸುತ್ತದೆ.
+The brush presets changed. Please request deletion again.	ಬ್ರಶ್ ಪ್ರೀಸೆಟ್‌ಗಳು ಬದಲಾಗಿವೆ. ಅಳಿಸಲು ಮತ್ತೆ ವಿನಂತಿಸಿ.
+The color of the line that joins a smoothed stroke to the pointer.	ನಯಗೊಳಿಸಿದ ಸ್ಟ್ರೋಕ್ ಅನ್ನು ಪಾಯಿಂಟರ್‌ಗೆ ಜೋಡಿಸುವ ರೇಖೆಯ ಬಣ್ಣ.
+The color of the preview shown while you edit a brush.	ನೀವು ಬ್ರಶ್ ಸಂಪಾದಿಸುವಾಗ ಕಾಣುವ ಮುನ್ನೋಟದ ಬಣ್ಣ.
+The file is empty: it has no first line of variable names.	ಫೈಲ್ ಖಾಲಿಯಾಗಿದೆ: ಅದರಲ್ಲಿ ವೇರಿಯಬಲ್ ಹೆಸರುಗಳ ಮೊದಲ ಸಾಲು ಇಲ್ಲ.
+The shortcut '%1' is already in use by %2.	'%1' ಶಾರ್ಟ್‌ಕಟ್ ಅನ್ನು %2 ಈಗಾಗಲೇ ಬಳಸುತ್ತಿದೆ.
+The tool preset list is full. Delete some presets first.	ಉಪಕರಣ ಪ್ರೀಸೆಟ್ ಪಟ್ಟಿ ತುಂಬಿದೆ. ಮೊದಲು ಕೆಲವು ಪ್ರೀಸೆಟ್‌ಗಳನ್ನು ಅಳಿಸಿ.
+The type layer “%1” is hidden, so its spelling cannot be checked. Skip this hidden layer and go on checking?	“%1” ಪಠ್ಯ ಲೇಯರ್ ಮರೆಯಾಗಿದೆ, ಆದ್ದರಿಂದ ಅದರ ಕಾಗುಣಿತ ಪರಿಶೀಲಿಸಲಾಗುವುದಿಲ್ಲ. ಈ ಮರೆಯಾದ ಲೇಯರ್ ಬಿಟ್ಟು ಪರಿಶೀಲನೆ ಮುಂದುವರಿಸಬೇಕೇ?
+The type layer “%1” is locked, so its spelling cannot be checked. Skip this locked layer and go on checking?	“%1” ಪಠ್ಯ ಲೇಯರ್ ಲಾಕ್ ಆಗಿದೆ, ಆದ್ದರಿಂದ ಅದರ ಕಾಗುಣಿತ ಪರಿಶೀಲಿಸಲಾಗುವುದಿಲ್ಲ. ಈ ಲಾಕ್ ಆದ ಲೇಯರ್ ಬಿಟ್ಟು ಪರಿಶೀಲನೆ ಮುಂದುವರಿಸಬೇಕೇ?
+Thin	ತೆಳು
+This command is unavailable because the target layer is hidden.	ಗುರಿ ಲೇಯರ್ ಮರೆಯಾಗಿರುವುದರಿಂದ ಈ ಆದೇಶ ಲಭ್ಯವಿಲ್ಲ.
+This layer uses a font that is not installed.	ಈ ಲೇಯರ್ ಸ್ಥಾಪಿಸದ ಫಾಂಟ್ ಬಳಸುತ್ತದೆ.
+This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	ಮುಂದುವರಿಯುವ ಮೊದಲು ಈ ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ಅನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಬೇಕು. ನಂತರ ವಿಷಯಗಳನ್ನು ಸಂಪಾದಿಸಿ ಲಭ್ಯವಿರುವುದಿಲ್ಲ. ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ಅನ್ನು ರಾಸ್ಟರೈಸ್ ಮಾಡಬೇಕೇ?
+This step plays with the remembered Content-Aware Fill settings, and their Custom sampling area isn't remembered. Fill once with Auto or Rectangular sampling in Content-Aware Fill, then play it again.	ಈ ಹಂತವು ನೆನಪಿಟ್ಟ ವಿಷಯ-ಅರಿವಿನ ತುಂಬುವಿಕೆ ಸೆಟ್ಟಿಂಗ್‌ಗಳೊಂದಿಗೆ ಪ್ಲೇ ಆಗುತ್ತದೆ, ಮತ್ತು ಅವುಗಳ ಕಸ್ಟಮ್ ಮಾದರಿ ಪ್ರದೇಶವನ್ನು ನೆನಪಿಡಲಾಗಿಲ್ಲ. ವಿಷಯ-ಅರಿವಿನ ತುಂಬುವಿಕೆಯಲ್ಲಿ ಸ್ವಯಂ ಅಥವಾ ಆಯತಾಕಾರದ ಮಾದರಿಯೊಂದಿಗೆ ಒಮ್ಮೆ ತುಂಬಿಸಿ, ನಂತರ ಅದನ್ನು ಮತ್ತೆ ಪ್ಲೇ ಮಾಡಿ.
+Threshold…	ಮಿತಿ…
+Thumbnail Contents	ಥಂಬ್‌ನೇಲ್ ವಿಷಯಗಳು
+Thumbnail Size	ಥಂಬ್‌ನೇಲ್ ಗಾತ್ರ
+Tight Curl	ಬಿಗಿ ಸುರುಳಿ
+Tight Long	ಬಿಗಿ ಉದ್ದ
+Tight Medium	ಬಿಗಿ ಮಧ್ಯಮ
+Tight Short	ಬಿಗಿ ಚಿಕ್ಕದು
+Tile All Horizontally	ಎಲ್ಲವನ್ನೂ ಅಡ್ಡವಾಗಿ ಟೈಲ್ ಮಾಡಿ
+Tile All Vertically	ಎಲ್ಲವನ್ನೂ ಲಂಬವಾಗಿ ಟೈಲ್ ಮಾಡಿ
+Tiles	ಟೈಲ್‌ಗಳು
+Tiles…	ಟೈಲ್‌ಗಳು…
+Tilt Scale	ವಾಲಿಕೆಯ ಅಳತೆ
+Tilt X	ವಾಲಿಕೆ X
+Tilt Y	ವಾಲಿಕೆ Y
+Tilt-Shift	ಟಿಲ್ಟ್-ಶಿಫ್ಟ್
+Tilt-Shift…	ಟಿಲ್ಟ್-ಶಿಫ್ಟ್…
+Timing	ಸಮಯ ಹೊಂದಿಕೆ
+Timing Sensitivity	ಸಮಯ ಹೊಂದಿಕೆಯ ಸಂವೇದನೆ
+Tint	ಟಿಂಟ್
+Tiny Lens	ಅತಿ ಸಣ್ಣ ಲೆನ್ಸ್
+Titling Alternates	ಶೀರ್ಷಿಕೆ ಪರ್ಯಾಯಗಳು
+Toggle Last State	ಕೊನೆಯ ಸ್ಥಿತಿಗೆ ಬದಲಿಸಿ
+Toggle the Brush Settings panel	ಬ್ರಶ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳ ಪ್ಯಾನೆಲ್ ತೋರಿಸಿ/ಮರೆಮಾಡಿ
+Toggle the Clone Source panel	ಕ್ಲೋನ್ ಮೂಲ ಪ್ಯಾನೆಲ್ ತೋರಿಸಿ/ಮರೆಮಾಡಿ
+Tool Panel Command	ಉಪಕರಣ ಪ್ಯಾನೆಲ್ ಆದೇಶ
+Tool Preset Picker	ಉಪಕರಣ ಪ್ರೀಸೆಟ್ ಆಯ್ಕೆಗಾರ
+Tool Presets	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳು
+Toolbar	ಉಪಕರಣ ಪಟ್ಟಿ
+Toolbar…	ಉಪಕರಣ ಪಟ್ಟಿ…
+Tools in Extra Tools do not answer their shortcut keys	ಹೆಚ್ಚುವರಿ ಉಪಕರಣಗಳಲ್ಲಿರುವ ಉಪಕರಣಗಳು ತಮ್ಮ ಶಾರ್ಟ್‌ಕಟ್ ಕೀಗಳಿಗೆ ಸ್ಪಂದಿಸುವುದಿಲ್ಲ
+Tools…	ಉಪಕರಣಗಳು…
+Top Edges	ಮೇಲಿನ ಅಂಚುಗಳು
+Top align text	ಪಠ್ಯವನ್ನು ಮೇಲಕ್ಕೆ ಜೋಡಿಸಿ
+Torn Edges	ಹರಿದ ಅಂಚುಗಳು
+Total Ink	ಒಟ್ಟು ಶಾಯಿ
+Trace Contour	ಕಾಂಟೂರ್ ಗುರುತಿಸಿ
+Trace Contour…	ಕಾಂಟೂರ್ ಗುರುತಿಸಿ…
+Traditional (72.27 points/inch)	ಸಾಂಪ್ರದಾಯಿಕ (72.27 ಪಾಯಿಂಟ್‌ಗಳು/ಇಂಚು)
+Transfer	ವರ್ಗಾವಣೆ
+Transform Selection	ಆಯ್ಕೆಯನ್ನು ರೂಪಾಂತರಿಸಿ
+Transform Symmetry	ಸಮ್ಮಿತಿಯನ್ನು ರೂಪಾಂತರಿಸಿ
+Transform on Drop	ಬಿಟ್ಟಾಗ ರೂಪಾಂತರಿಸಿ
+Transforming a video layer requires converting it to a smart object layer.	ವೀಡಿಯೊ ಲೇಯರ್ ರೂಪಾಂತರಿಸಲು ಅದನ್ನು ಸ್ಮಾರ್ಟ್ ಆಬ್ಜೆಕ್ಟ್ ಲೇಯರ್‌ಗೆ ಪರಿವರ್ತಿಸಬೇಕು.
+Transparency Shapes Layer	ಪಾರದರ್ಶಕತೆ ಲೇಯರ್ ಅನ್ನು ರೂಪಿಸುತ್ತದೆ
+Trap	ಟ್ರ್ಯಾಪ್
+Trap…	ಟ್ರ್ಯಾಪ್…
+Tree	ಮರ
+Tree…	ಮರ…
+Triangle Tool	ತ್ರಿಕೋನ ಉಪಕರಣ
+Trim	ಟ್ರಿಮ್ ಮಾಡಿ
+Trim Layers	ಲೇಯರ್‌ಗಳನ್ನು ಟ್ರಿಮ್ ಮಾಡಿ
+Trim…	ಟ್ರಿಮ್ ಮಾಡಿ…
+Turkish	ಟರ್ಕಿಶ್
+Twirl…	ತಿರುಚಿ…
+Type Layer	ಪಠ್ಯ ಲೇಯರ್
+Type Mask	ಪಠ್ಯ ಮಾಸ್ಕ್
+Type Option:	ಪಠ್ಯ ಆಯ್ಕೆ:
+Type Options	ಪಠ್ಯ ಆಯ್ಕೆಗಳು
+Type Size Presets	ಪಠ್ಯ ಗಾತ್ರದ ಪ್ರೀಸೆಟ್‌ಗಳು
+UI Font Size:	ಇಂಟರ್‌ಫೇಸ್ ಫಾಂಟ್ ಗಾತ್ರ:
+Ukrainian	ಉಕ್ರೇನಿಯನ್
+Unavailable in this color mode	ಈ ಬಣ್ಣ ಮೋಡ್‌ನಲ್ಲಿ ಲಭ್ಯವಿಲ್ಲ
+Undefined Areas	ವ್ಯಾಖ್ಯಾನಿಸದ ಪ್ರದೇಶಗಳು
+Underpainting	ಅಡಿ ಬಣ್ಣ ಚಿತ್ರಣ
+Underwater	ನೀರೊಳಗಿನ
+Ungroup Layers	ಲೇಯರ್‌ಗಳ ಗುಂಪು ರದ್ದುಗೊಳಿಸಿ
+Unicode (UTF-16)	ಯೂನಿಕೋಡ್ (UTF-16)
+Unicode (UTF-8)	ಯೂನಿಕೋಡ್ (UTF-8)
+Unite Shapes	ಆಕಾರಗಳನ್ನು ಒಂದುಗೂಡಿಸಿ
+Unite Shapes at Overlap	ಅತಿವ್ಯಾಪಿಸುವಲ್ಲಿ ಆಕಾರಗಳನ್ನು ಒಂದುಗೂಡಿಸಿ
+Unix	Unix
+Unknown	ಅಪರಿಚಿತ
+Unlink Layer Mask	ಲೇಯರ್ ಮಾಸ್ಕ್ ಲಿಂಕ್ ತೆಗೆದುಹಾಕಿ
+Unsharp Mask Layer…	ಅನ್‌ಶಾರ್ಪ್ ಮಾಸ್ಕ್ ಲೇಯರ್…
+Unsharp Mask…	ಅನ್‌ಶಾರ್ಪ್ ಮಾಸ್ಕ್…
+Untagged %1	ಟ್ಯಾಗ್ ಇಲ್ಲದ %1
+Update All Modified Content	ಮಾರ್ಪಡಿಸಿದ ಎಲ್ಲಾ ವಿಷಯವನ್ನು ನವೀಕರಿಸಿ
+Update All Text Layers	ಎಲ್ಲಾ ಪಠ್ಯ ಲೇಯರ್‌ಗಳನ್ನು ನವೀಕರಿಸಿ
+Update Layer Comp	ಲೇಯರ್ ಕಾಂಪ್ ನವೀಕರಿಸಿ
+Update Modified Content	ಮಾರ್ಪಡಿಸಿದ ವಿಷಯವನ್ನು ನವೀಕರಿಸಿ
+Upper	ಮೇಲಿನ
+Urdu	ಉರ್ದು
+Use	ಬಳಸಿ
+Use Auto-Spacing	ಸ್ವಯಂ ಅಂತರ ಬಳಸಿ
+Use Black Point Compensation	ಕಪ್ಪು ಬಿಂದು ಸರಿದೂಗಿಸುವಿಕೆ ಬಳಸಿ
+Use Default Masks on Fill Layers	ತುಂಬುವಿಕೆ ಲೇಯರ್‌ಗಳಲ್ಲಿ ಡೀಫಾಲ್ಟ್ ಮಾಸ್ಕ್‌ಗಳನ್ನು ಬಳಸಿ
+Use Dither (8-bit/channel images)	ಡಿಥರ್ ಬಳಸಿ (8-ಬಿಟ್/ಚಾನಲ್ ಚಿತ್ರಗಳು)
+Use Filename as Caption	ಫೈಲ್ ಹೆಸರನ್ನು ಶೀರ್ಷಿಕೆಯಾಗಿ ಬಳಸಿ
+Use First Column For Data Set Names	ಡೇಟಾ ಸೆಟ್ ಹೆಸರುಗಳಿಗೆ ಮೊದಲ ಕಾಲಮ್ ಬಳಸಿ
+Use Global Light	ಒಟ್ಟಾರೆ ಬೆಳಕು ಬಳಸಿ
+Use Legacy	ಹಳೆಯದನ್ನು ಬಳಸಿ
+Use Legacy Channel Shortcuts	ಹಳೆಯ ಚಾನಲ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳನ್ನು ಬಳಸಿ
+Use Legacy Undo Shortcuts	ಹಳೆಯ ರದ್ದುಗೊಳಿಸುವ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳನ್ನು ಬಳಸಿ
+Use Open Images	ತೆರೆದ ಚಿತ್ರಗಳನ್ನು ಬಳಸಿ
+Use Pattern	ಪ್ಯಾಟರ್ನ್ ಬಳಸಿ
+Use Previous Layer to Create Clipping Mask	ಕ್ಲಿಪ್ಪಿಂಗ್ ಮಾಸ್ಕ್ ರಚಿಸಲು ಹಿಂದಿನ ಲೇಯರ್ ಬಳಸಿ
+Use Selection in Source to Calculate Colors	ಬಣ್ಣಗಳನ್ನು ಲೆಕ್ಕಹಾಕಲು ಮೂಲದಲ್ಲಿನ ಆಯ್ಕೆಯನ್ನು ಬಳಸಿ
+Use Selection in Target to Calculate Adjustment	ಹೊಂದಾಣಿಕೆಯನ್ನು ಲೆಕ್ಕಹಾಕಲು ಗುರಿಯಲ್ಲಿನ ಆಯ್ಕೆಯನ್ನು ಬಳಸಿ
+Use Shift Key for Tool Switch	ಉಪಕರಣ ಬದಲಿಸಲು Shift ಕೀ ಬಳಸಿ
+Use Tablet Pressure	ಟ್ಯಾಬ್ಲೆಟ್ ಒತ್ತಡ ಬಳಸಿ
+Use pattern to fill the selected area and patch it	ಆಯ್ಕೆಯಾದ ಪ್ರದೇಶವನ್ನು ತುಂಬಿಸಿ ಪ್ಯಾಚ್ ಮಾಡಲು ಪ್ಯಾಟರ್ನ್ ಬಳಸಿ
+Use same offset for each stroke	ಪ್ರತಿ ಸ್ಟ್ರೋಕ್‌ಗೆ ಅದೇ ಆಫ್‌ಸೆಟ್ ಬಳಸಿ
+Use the mouse to create a new custom Frame	ಹೊಸ ಕಸ್ಟಮ್ ಫ್ರೇಮ್ ರಚಿಸಲು ಮೌಸ್ ಬಳಸಿ
+Use the mouse to create a new elliptical Frame	ಹೊಸ ದೀರ್ಘವೃತ್ತಾಕಾರದ ಫ್ರೇಮ್ ರಚಿಸಲು ಮೌಸ್ ಬಳಸಿ
+Use the mouse to create a new polygonal Frame	ಹೊಸ ಬಹುಭುಜಾಕಾರದ ಫ್ರೇಮ್ ರಚಿಸಲು ಮೌಸ್ ಬಳಸಿ
+Use the mouse to create a new rectangular Frame	ಹೊಸ ಆಯತಾಕಾರದ ಫ್ರೇಮ್ ರಚಿಸಲು ಮೌಸ್ ಬಳಸಿ
+Use the mouse to create a new triangular Frame	ಹೊಸ ತ್ರಿಕೋನಾಕಾರದ ಫ್ರೇಮ್ ರಚಿಸಲು ಮೌಸ್ ಬಳಸಿ
+Use:	ಬಳಸಿ:
+Vanishing Point	ಮರೆಯಾಗುವ ಬಿಂದು
+Vanishing Point: click four corners to create a plane	ಮರೆಯಾಗುವ ಬಿಂದು: ಸಮತಲ ರಚಿಸಲು ನಾಲ್ಕು ಮೂಲೆಗಳ ಮೇಲೆ ಕ್ಲಿಕ್ ಮಾಡಿ
+Vanishing Point…	ಮರೆಯಾಗುವ ಬಿಂದು…
+Variable Data Sets…	ವೇರಿಯಬಲ್ ಡೇಟಾ ಸೆಟ್‌ಗಳು…
+Variance	ವ್ಯತ್ಯಯ
+Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್
+Vector Mask Hides Effects	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್ ಪರಿಣಾಮಗಳನ್ನು ಮರೆಮಾಡುತ್ತದೆ
+Vertical Centers	ಲಂಬ ಮಧ್ಯಗಳು
+Vertical Distortion:	ಲಂಬ ವಿರೂಪ:
+Vertical Only	ಲಂಬ ಮಾತ್ರ
+Vertical Scale:	ಲಂಬ ಅಳತೆ:
+Vertical Type Mask Tool	ಲಂಬ ಪಠ್ಯ ಮಾಸ್ಕ್ ಉಪಕರಣ
+Vertical Type Tool	ಲಂಬ ಪಠ್ಯ ಉಪಕರಣ
+Vibrance	ವೈಬ್ರೆನ್ಸ್
+Vibrance:	ವೈಬ್ರೆನ್ಸ್:
+Vibrance…	ವೈಬ್ರೆನ್ಸ್…
+Video Cache	ವೀಡಿಯೊ ಕ್ಯಾಶ್
+Video Frames to Layers	ವೀಡಿಯೊ ಫ್ರೇಮ್‌ಗಳಿಂದ ಲೇಯರ್‌ಗಳು
+Video Frames to Layers…	ವೀಡಿಯೊ ಫ್ರೇಮ್‌ಗಳಿಂದ ಲೇಯರ್‌ಗಳು…
+Video Layers	ವೀಡಿಯೊ ಲೇಯರ್‌ಗಳು
+Vietnamese	ವಿಯೆಟ್ನಾಮೀಸ್
+Vignette	ವಿನೆಟ್
+Vignette Highlights	ವಿನೆಟ್ ಹೈಲೈಟ್‌ಗಳು
+Vine Color:	ಬಳ್ಳಿಯ ಬಣ್ಣ:
+Violet	ನೇರಳೆ
+Visible	ಗೋಚರಿಸುವ
+Visible Layers Only	ಗೋಚರಿಸುವ ಲೇಯರ್‌ಗಳು ಮಾತ್ರ
+W	W
+W:	W:
+WIA Support…	WIA ಬೆಂಬಲ…
+Warming Filter (81)	ಬೆಚ್ಚಗಾಗಿಸುವ ಫಿಲ್ಟರ್ (81)
+Warming Filter (85)	ಬೆಚ್ಚಗಾಗಿಸುವ ಫಿಲ್ಟರ್ (85)
+Warming Filter (LBA)	ಬೆಚ್ಚಗಾಗಿಸುವ ಫಿಲ್ಟರ್ (LBA)
+Warp Text	ಪಠ್ಯ ವಾರ್ಪ್ ಮಾಡಿ
+Warp Text…	ಪಠ್ಯ ವಾರ್ಪ್ ಮಾಡಿ…
+Water Paper	ನೀರಿನ ಕಾಗದ
+Watercolor	ಜಲವರ್ಣ
+Watercolor Detail	ಜಲವರ್ಣ ವಿವರ
+Watercolor Salt	ಜಲವರ್ಣ ಉಪ್ಪು
+Watercolor Wash	ಜಲವರ್ಣ ತೆಳು ಲೇಪನ
+Watercolor Wet Edges	ಜಲವರ್ಣ ಒದ್ದೆ ಅಂಚುಗಳು
+Wax Crayon	ಮೇಣದ ಕ್ರೇಯಾನ್
+Weave	ನೇಯ್ಗೆ
+Web / UI Design	ವೆಬ್ / UI ವಿನ್ಯಾಸ
+Web Color	ವೆಬ್ ಬಣ್ಣ
+Web Snap:	ವೆಬ್ ಸ್ನ್ಯಾಪ್:
+Western	ಪಾಶ್ಚಾತ್ಯ
+Western (ISO Latin 1)	ಪಾಶ್ಚಾತ್ಯ (ISO Latin 1)
+Western (Mac OS Roman)	ಪಾಶ್ಚಾತ್ಯ (Mac OS Roman)
+Wet Edges	ಒದ್ದೆ ಅಂಚುಗಳು
+Wet Media Brushes	ಒದ್ದೆ ಮಾಧ್ಯಮ ಬ್ರಶ್‌ಗಳು
+Wetness Jitter	ಒದ್ದೆತನದ ಜಿಟ್ಟರ್
+Wetness:	ಒದ್ದೆತನ:
+While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	ನಯಗೊಳಿಸುವಿಕೆಯಿಂದ ಸ್ಟ್ರೋಕ್ ಪಾಯಿಂಟರ್‌ನ ಹಿಂದೆ ಉಳಿಯುವಾಗ, ಒಂದು ರೇಖೆಯು ಸ್ಟ್ರೋಕ್ ಅನ್ನು ಪಾಯಿಂಟರ್‌ಗೆ ಜೋಡಿಸುತ್ತದೆ.
+White	ಬಿಳಿ
+White Clip:	ಬಿಳಿ ಕ್ಲಿಪ್:
+Whites	ಬಿಳಿ ಭಾಗಗಳು
+Whole Word	ಇಡೀ ಪದ
+Wide Blurry	ಅಗಲ ಮಸುಕಾದ
+Wide Sharp	ಅಗಲ ಚುರುಕಾದ
+Width	ಅಗಲ
+Width (pixels):	ಅಗಲ (ಪಿಕ್ಸೆಲ್‌ಗಳು):
+Width:	ಅಗಲ:
+Wind	ಗಾಳಿ
+Windows LCD	Windows LCD
+Wind…	ಗಾಳಿ…
+Word spacing	ಪದಗಳ ಅಂತರ
+Work Path	ವರ್ಕ್ ಪಾಥ್
+Working Black Plate	ವರ್ಕಿಂಗ್ ಕಪ್ಪು ಪ್ಲೇಟ್
+Working CMY Plates	ವರ್ಕಿಂಗ್ CMY ಪ್ಲೇಟ್‌ಗಳು
+Working CMYK	ವರ್ಕಿಂಗ್ CMYK
+Working Cyan Plate	ವರ್ಕಿಂಗ್ ಸಯಾನ್ ಪ್ಲೇಟ್
+Working Gray	ವರ್ಕಿಂಗ್ ಬೂದು
+Working Magenta Plate	ವರ್ಕಿಂಗ್ ಮಜೆಂಟಾ ಪ್ಲೇಟ್
+Working Spaces	ವರ್ಕಿಂಗ್ ಸ್ಪೇಸ್‌ಗಳು
+Working Yellow Plate	ವರ್ಕಿಂಗ್ ಹಳದಿ ಪ್ಲೇಟ್
+Workspace…	ಕಾರ್ಯಸ್ಥಳ…
+XOR	XOR
+Yellow	ಹಳದಿ
+Yellow Filter	ಹಳದಿ ಫಿಲ್ಟರ್
+Yellow:	ಹಳದಿ:
+Yellows	ಹಳದಿಗಳು
+Yellows:	ಹಳದಿಗಳು:
+ZIP	ZIP
+ZigZag	ಅಂಕುಡೊಂಕು
+ZigZag…	ಅಂಕುಡೊಂಕು…
+Zoom	ಝೂಮ್
+Zoom Clicked Point to Center	ಕ್ಲಿಕ್ ಮಾಡಿದ ಬಿಂದುವನ್ನು ಮಧ್ಯಕ್ಕೆ ತಂದು ಝೂಮ್ ಮಾಡಿ
+Zoom Resizes Windows	ಝೂಮ್ ಮಾಡಿದಾಗ ವಿಂಡೋಗಳ ಗಾತ್ರ ಬದಲಾಗುತ್ತದೆ
+Zoom Tool	ಝೂಮ್ ಉಪಕರಣ
+Zoom with Scroll Wheel	ಸ್ಕ್ರಾಲ್ ಚಕ್ರದಿಂದ ಝೂಮ್ ಮಾಡಿ
+Zooms the view in or out where you click.	ನೀವು ಕ್ಲಿಕ್ ಮಾಡುವಲ್ಲಿ ವೀಕ್ಷಣೆಯನ್ನು ಝೂಮ್ ಇನ್ ಅಥವಾ ಔಟ್ ಮಾಡುತ್ತದೆ.
+adjustment	ಹೊಂದಾಣಿಕೆ
+adjustment layer	ಹೊಂದಾಣಿಕೆ ಲೇಯರ್
+black	ಕಪ್ಪು
+blue	ನೀಲಿ
+current	ಪ್ರಸ್ತುತ
+curve	ಕರ್ವ್
+disabled	ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ
+enabled	ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ
+f-stop:	f-ಸ್ಟಾಪ್:
+fill	ತುಂಬುವಿಕೆ
+green	ಹಸಿರು
+lines/inch	ರೇಖೆಗಳು/ಇಂಚು
+new	ಹೊಸ
+off	ಆಫ್
+on	ಆನ್
+out of memory	ಮೆಮೊರಿ ಮುಗಿದಿದೆ
+pixels	ಪಿಕ್ಸೆಲ್‌ಗಳು
+pixels/cm	ಪಿಕ್ಸೆಲ್‌ಗಳು/cm
+pixels/inch	ಪಿಕ್ಸೆಲ್‌ಗಳು/ಇಂಚು
+px	px
+red	ಕೆಂಪು
+seconds	ಸೆಕೆಂಡುಗಳು
+the layer is locked	ಲೇಯರ್ ಲಾಕ್ ಆಗಿದೆ
+white	ಬಿಳಿ

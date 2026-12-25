@@ -3800,6 +3800,21 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     return out;
 }
 
+img::PixelClip Session::copyChannels(QImage* image, QPoint* topLeft) const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    if (!layer || !doc_.hasSelection() || !colorsTargeted()) return {};
+    const img::Rect r = doc_.selection().bounds().intersected(doc_.bounds());
+    img::PixelClip clip = img::copyChannels(*layer, doc_.color, r, doc_.selection(), colorTarget());
+    if (clip.empty()) return clip;
+    // L'image pour les autres logiciels ; la zone garde sa marge vide, qui place le collage dans un autre document
+    *image = QImage(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
+    if (image->isNull()) return {};
+    clip.plane.pixels.readRect(clip.size, image->bits(), image->bytesPerLine());
+    *topLeft = QPoint(r.x, r.y);
+    return clip;
+}
+
 img::PixelClip Session::copyExact(bool merged, const QRect& copied) const
 {
     if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !doc_.hasSelection() || copied.isEmpty()) return {};
@@ -3826,7 +3841,9 @@ bool Session::clearSelected(const QString& label, const img::ToolColor& backgrou
     img::Plane* target = paintTarget();
     if (!target) return false;
     if (grayTarget()) return painted(img::fillColor(*target, doc_.bounds(), targetGray(background), doc_.selection(), {}), label, img::History::Change::Other);
-    if (layer->transparencyLocked()) { // pixels transparents verrouillés : la sélection prend l'arrière-plan
+    // Pixels transparents verrouillés, ou couches de couleur ciblées (une couche n'a pas de transparence à elle, PhotoCraft
+    // #2698, #2720) : la sélection prend l'arrière-plan
+    if (layer->transparencyLocked() || colorsTargeted()) {
         img::FillOptions keep;
         keep.preserveTransparency = true;
         return painted(img::fillColor(*layer, doc_.bounds(), background, doc_.selection(), keep), label, img::History::Change::Other);
@@ -3886,6 +3903,9 @@ void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placemen
     // Les valeurs exactes d'un autre masque ; sinon le gris 8 bits de l'image
     const auto own = exact && !exact->empty() ? exact->plane.pixels.color() : nullptr;
     const bool same = own && own->format.coverage && doc_.color.format.sample != img::SampleType::U8;
+    // Une copie en gris (couche de couleur copiée seule, document en niveaux de gris) garde sa finesse
+    const bool tone = own && !own->format.coverage && own->format.mode == img::ColorMode::Grayscale && own->format.sample != img::SampleType::U8;
+    std::vector<float> tones(tone ? static_cast<size_t>(area.w) * 2 : 0);
     const auto w = static_cast<size_t>(area.w);
     std::vector<float> values(w * static_cast<size_t>(area.h)), grays(w);
     std::vector<uint8_t> pasted(static_cast<size_t>(doc_.width()) * static_cast<size_t>(doc_.height()), 0), limit(w);
@@ -3895,12 +3915,16 @@ void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placemen
         if (into != 0) doc_.selection().readRow(area.y + y, area.x, area.w, limit.data());
         const uchar* line = rgba.constScanLine(area.y + y - at.y()) + (area.x - at.x()) * 4;
         if (same) img::readCoverage(exact->plane.pixels, area.x - at.x(), area.y + y - at.y(), area.w, grays.data());
+        if (tone) {
+            img::readNative(exact->plane.pixels, *own, {area.x - at.x(), area.y + y - at.y(), area.w, 1}, tones.data());
+            for (size_t x = 0; x < w; ++x) grays[x] = img::linearLight(own->format) ? img::linearToSrgb(std::max(tones[x * 2], 0.f)) : tones[x * 2];
+        }
         for (size_t x = 0; x < w; ++x) {
             const uchar* p = line + x * 4;
             pasted[static_cast<size_t>(area.y + y) * static_cast<size_t>(doc_.width()) + static_cast<size_t>(area.x) + x] = p[3];
             if (!p[3]) continue;
             const auto straight = [&](int k) { return static_cast<uint8_t>(std::min(255, (p[k] * 255 + p[3] / 2) / p[3])); };
-            const float gray = same ? grays[x] : static_cast<float>(img::maskGray({straight(0), straight(1), straight(2), 255}).r) / 255.f;
+            const float gray = same || tone ? grays[x] : static_cast<float>(img::maskGray({straight(0), straight(1), straight(2), 255}).r) / 255.f;
             float a = static_cast<float>(p[3]) / 255.f;
             if (into != 0) a *= static_cast<float>(into > 0 ? limit[x] : 255 - limit[x]) / 255.f;
             const float under = spot ? 1.f - row[x] : row[x], out = under + (gray - under) * a;
@@ -3908,6 +3932,13 @@ void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placemen
         }
     }
     img::writeCoverage(target.pixels, doc_.color.format.sample, area.translated(-target.x, -target.y), values.data());
+    selectPasted(pasted);
+    commit(label);
+}
+
+// Les pixels collés dans une couche ou un masque restent sélectionnés ; alpha : une valeur par pixel du document
+void Session::selectPasted(const std::vector<uint8_t>& pasted)
+{
     if (doc_.hasSelection()) lastSelection_ = doc_.selection();
     img::Mask left = img::Mask::fromBytes(doc_.width(), doc_.height(), pasted.data(), doc_.width());
     if (left.empty()) doc_.clearSelection();
@@ -3915,7 +3946,36 @@ void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placemen
     emit selectionChanged();
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(label);
+}
+
+void Session::pasteIntoColors(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->hasPixels() || targetLocked()) return;
+    img::PixelClip clip;
+    clip.plane.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
+    clip.size = {0, 0, rgba.width(), rgba.height()};
+    img::Layer placed;
+    placed.pixels = clip.plane.pixels;
+    if (exact && !exact->empty()) clip = *exact;
+    const uint8_t targets = colorTarget();
+    if (!clip.components.empty() && static_cast<int>(clip.components.size()) != std::popcount(targets)) {
+        emit refused(tr("Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur."));
+        return;
+    }
+    const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
+    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0);
+    const img::Rect area = img::Rect{at.x(), at.y(), rgba.width(), rgba.height()}.intersected(doc_.bounds());
+    if (area.empty()) return;
+    img::pasteChannels(*layer, doc_.color, doc_.bounds(), clip, at.x(), at.y(), targets, into != 0 ? &doc_.selection() : nullptr, into > 0);
+    std::vector<uint8_t> pasted(static_cast<size_t>(doc_.width()) * static_cast<size_t>(doc_.height()), 0);
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        const uchar* line = rgba.constScanLine(y - at.y()) + (area.x - at.x()) * 4;
+        uint8_t* out = &pasted[static_cast<size_t>(y) * static_cast<size_t>(doc_.width()) + static_cast<size_t>(area.x)];
+        for (int x = 0; x < area.w; ++x) out[x] = line[x * 4 + 3];
+    }
+    selectPasted(pasted);
+    commit(label); // les couches non ciblées et la transparence y reprennent leurs valeurs
 }
 
 void Session::pasteImage(const QImage& image, const PastePlacement& placement, int into, const img::PixelClip* exact)
@@ -3924,7 +3984,14 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     const QString label = into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller");
     if (into != 0 && !doc_.hasSelection()) into = 0;
+    if (editingMask() && maskLocked()) return;
+    // Le calque collé entrerait avec un masque dans un groupe tout verrouillé, qui le refuse (PhotoCraft)
+    if (into != 0 && !grayTarget() && !colorsTargeted() && doc_.hasActive() && (doc_.activeLayer()->groupLocks & img::LockAll)) {
+        emit refused(tr("Impossible de coller : le groupe du calque est verrouillé."));
+        return;
+    }
     if (grayTarget() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
+    if (colorsTargeted()) return pasteIntoColors(rgba, placement, into, exact, label);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     img::Layer& layer = doc_.layer(at);
     if (exact && !exact->empty() && !doc_.color.format.plainRgb8()) img::pastePixels(layer, doc_.color, *exact);
@@ -7586,29 +7653,60 @@ void Session::setMaskOverlay(img::Rgba8 color, int opacity)
     if (maskView() == 2) emit pixelsChanged(docRect());
 }
 
+bool Session::maskLocked() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    return layer && (layer->allLocks() & img::LockAll);
+}
+
+std::vector<int> Session::maskTargets() const
+{
+    if (!doc_.hasActive()) return {};
+    const std::vector<int> chosen = doc_.selectedLayers();
+    std::vector<int> out;
+    if (chosen.size() < 2) {
+        if (!doc_.activeLayer()->mask) out.push_back(doc_.active());
+    } else {
+        for (int i : chosen)
+            if (const img::Layer& l = doc_.layer(i); !l.mask && !l.background) out.push_back(i);
+    }
+    // Un seul calque tout verrouillé : aucun n'en reçoit
+    if (std::ranges::any_of(out, [this](int i) { return (doc_.layer(i).allLocks() & img::LockAll) != 0; })) return {};
+    return out;
+}
+
 bool Session::addMask(MaskKind kind)
 {
-    if (!doc_.hasActive() || hasMask()) return false;
+    std::vector<int> targets = maskTargets();
+    if (kind == MaskKind::FromTransparency) { // la transparence d'un seul calque
+        if (!doc_.hasActive() || hasMask() || doc_.activeLayer()->pixelsLocked()) return false;
+        targets = {doc_.active()};
+    }
+    if (targets.empty()) return false;
     if ((kind == MaskKind::RevealSelection || kind == MaskKind::HideSelection) && !doc_.hasSelection()) return false;
     beforeTargetChange();
-    img::Layer* layer = doc_.activeLayer();
-    if (!layer || layer->mask) return false;
-    unlockBackground(*layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+    const auto give = [&](const img::LayerMask& mask) {
+        for (int i : targets) {
+            unlockBackground(doc_.layer(i)); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+            doc_.layer(i).mask = mask;
+        }
+    };
     QString label = tr("Ajouter un masque de fusion");
     switch (kind) {
-    case MaskKind::RevealAll: layer->mask = img::LayerMask(255); break;
-    case MaskKind::HideAll: layer->mask = img::LayerMask(0); break;
+    case MaskKind::RevealAll: give(img::LayerMask(255)); break;
+    case MaskKind::HideAll: give(img::LayerMask(0)); break;
     case MaskKind::RevealSelection:
     case MaskKind::HideSelection:
         if (!doc_.hasSelection()) return false;
-        layer->mask = img::maskFromSelection(doc_.selection(), kind == MaskKind::RevealSelection);
+        give(img::maskFromSelection(doc_.selection(), kind == MaskKind::RevealSelection));
         // Comme dans Photoshop, la sélection devient le masque : elle est retirée
         lastSelection_ = doc_.selection();
         doc_.clearSelection();
         emit selectionChanged();
         break;
     case MaskKind::FromTransparency:
-        layer->mask = img::maskFromTransparency(*layer);
+        unlockBackground(*doc_.activeLayer());
+        doc_.activeLayer()->mask = img::maskFromTransparency(*doc_.activeLayer());
         label = tr("Masque d'après la transparence");
         break;
     }
@@ -7621,7 +7719,7 @@ bool Session::addMask(MaskKind kind)
 
 void Session::deleteMask()
 {
-    if (!hasMask()) return;
+    if (!hasMask() || maskLocked()) return;
     beforeTargetChange();
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask) return;
@@ -7709,7 +7807,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background)
 void Session::applyMask()
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !img::canApplyLayerMask(*layer)) return;
+    if (!layer || !img::canApplyLayerMask(*layer) || layer->pixelsLocked()) return;
     img::applyLayerMask(*layer, doc_.bounds());
     editingMask_ = false;
     doc_.maskView = 0;
@@ -7739,7 +7837,7 @@ void Session::resetMask()
 {
     // Barre des tâches du masque › Réinitialiser le masque de fusion (PhotoCraft) : tout blanc, ses réglages gardés
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !layer->mask) return;
+    if (!layer || !layer->mask || maskLocked()) return;
     img::LayerMask reset(255);
     reset.enabled = layer->mask->enabled;
     reset.linked = layer->mask->linked;
@@ -9395,6 +9493,7 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 bool Session::targetLocked() const
 {
     const img::Layer* layer = doc_.activeLayer();
+    if (editingMask()) return maskLocked(); // le verrou des pixels laisse le masque, « Tout verrouiller » non (PhotoCraft)
     return layer && !grayTarget() && layer->pixelsLocked();
 }
 

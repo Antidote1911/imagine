@@ -295,6 +295,7 @@ Bold Italic	Fed kursiv
 Border	Kant
 Border Thickness	Kanttykkelse
 Border...	Kant…
+Border:	Kant:
 Border…	Kant…
 Both	Begge
 Both Axes	Begge akser
@@ -971,6 +972,7 @@ File Settings	Filindstillinger
 File:	Filer:
 Files	Filer
 Fill	Udfyld
+Fill Color…	Udfyldningsfarve…
 Fill Content	Udfyldningsindhold
 Fill Layer	Udfyldningslag
 Fill Opacity	Udfyldningsopacitet
@@ -1327,7 +1329,9 @@ Italic	Kursiv
 JPEG Options	JPEG-indstillinger
 Jag:	Hak:
 Japanese	Japansk
+Justification	Justering
 Justification:	Justering:
+Justification…	Justering…
 Justify All	Justér alle linjer
 Justify Last Centered	Justér med sidste linje centreret
 Justify Last Left	Justér med sidste linje til venstre
@@ -2682,6 +2686,8 @@ Use Tablet Pressure	Brug tablettryk
 Use the embedded profile (%1)	Brug den indlejrede profil (%1)
 Use:	Brug:
 Uses the foreground and background colors.	Bruger forgrundsfarven og baggrundsfarven.
+Value	Værdi
+Value:	Værdi:
 Vanishing Point	Forsvindingspunkt
 Vanishing Point: click four corners to create a plane	Forsvindingspunkt: klik på fire hjørner for at oprette et plan
 Vanishing Point…	Forsvindingspunkt…

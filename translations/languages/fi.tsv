@@ -164,6 +164,7 @@ Area	Pinta-ala
 Area:	Pinta-ala:
 Around Center	Keskipisteen ympäri
 Arrange	Järjestä
+Arrowheads	Nuolenkärjet
 Arrows	Nuolet
 Art History Brush	Taidehistoriasivellin
 Art History Brush Tool	Taidehistoriasivellintyökalu
@@ -188,6 +189,7 @@ Assign Profile	Määritä profiili
 Assign Profile…	Määritä profiili…
 Assign working space	Määritä työavaruus
 Attempt to Automatically Align Source Images	Yritä kohdistaa lähdekuvat automaattisesti
+Attribute	Ominaisuus
 Author	Tekijä
 Author Title:	Tekijän nimike:
 Author:	Tekijä:
@@ -295,6 +297,7 @@ Bold Italic	Lihavoitu kursivoitu
 Border	Reunus
 Border Thickness	Reunuksen paksuus
 Border...	Reunus…
+Border:	Reunus:
 Border…	Reunus…
 Both	Molemmat
 Both Axes	Molemmat akselit
@@ -504,6 +507,8 @@ Combine Shapes	Yhdistä muodot
 Command	Komento
 Commit Transform	Vahvista muunnos
 Compatibility:	Yhteensopivuus:
+Concavity	Koveruus
+Concavity:	Koveruus:
 Concise	Tiivis
 Conditional Mode Change	Ehdollinen tilan muutos
 Conditional Mode Change…	Ehdollinen tilanvaihto…
@@ -883,6 +888,7 @@ Embed Linked	Upota linkitetty
 Embedded Profile Mismatch	Upotettu profiili ei täsmää
 Emboss	Kohokuvio
 Emboss…	Kohokuvio…
+Empty	Tyhjä
 Emulsion Down	Emulsio alaspäin
 Enable Crop Shield	Ota rajaussuoja käyttöön
 Enable Floating Document Window Docking	Ota kelluvien asiakirjaikkunoiden telakointi käyttöön
@@ -894,6 +900,8 @@ Enable Smart Filters	Ota älykkäät suodattimet käyttöön
 Enable Vector Mask	Ota vektorimaski käyttöön
 Enable airbrush-style build-up effects	Ota käyttöön airbrush-tyyliset kertymätehosteet
 Enabled	Käytössä
+End	Loppu
+End:	Loppu:
 Enhance Edge	Paranna reunaa
 Enhanced Controls	Laajennetut säädöt
 Enhanced Controls…	Laajennetut säädöt…
@@ -902,6 +910,8 @@ Entire Document	Koko asiakirja
 Entire Font	Koko fontti
 Entropy	Entropia
 Equalize	Tasaa
+Equalize entire image based on selected area	Tasaa koko kuva valitun alueen perusteella
+Equalize selected area only	Tasaa vain valittu alue
 Eraser	Pyyhekumi
 Eraser Tool	Pyyhekumityökalu
 Errors	Virheet
@@ -971,6 +981,7 @@ File Settings	Tiedostoasetukset
 File:	Tiedosto:
 Files	Tiedostot
 Fill	Täyttö
+Fill Color…	Täyttöväri…
 Fill Content	Täyttösisältö
 Fill Layer	Täyttötaso
 Fill Opacity	Täytön peittävyys
@@ -992,7 +1003,9 @@ Filter for Adjustment Layers	Suodata säätötasot
 Filter for Pixel Layers	Suodata pikselitasot
 Filter for Shape Layers	Suodata muototasot
 Filter for Smart Objects	Suodata älykkäät objektit
+Filter for Smart Objects linked locally	Suodata paikallisesti linkitetyt älykkäät objektit
 Filter for Type Layers	Suodata tekstitasot
+Filter for embedded Smart Objects	Suodata upotetut älykkäät objektit
 Filter:	Suodatin:
 Find Edges	Etsi reunat
 Find Layers	Etsi tasoja
@@ -1009,6 +1022,7 @@ Fish	Kala
 Fisheye	Kalansilmä
 Fit	Sovita
 Fit Artboard on Screen	Sovita piirtoalusta näyttöön
+Fit Frame to Content	Sovita kehys sisältöön
 Fit Image	Sovita kuva
 Fit Image…	Sovita kuva…
 Fit Layer(s) on Screen	Sovita taso(t) näyttöön
@@ -1267,6 +1281,7 @@ Import Brushes (.abr)	Tuo siveltimiä (.abr)
 Import Brushes…	Tuo siveltimiä…
 Import Options	Tuontiasetukset
 Import Swatches…	Tuo värimalleja…
+Import as New Group	Tuo uutena ryhmänä
 Import keyboard shortcuts?	Tuodaanko pikanäppäimet?
 Import…	Tuo…
 Impressionist	Impressionistinen
@@ -1327,7 +1342,9 @@ Italic	Kursivoitu
 JPEG Options	JPEG-asetukset
 Jag:	Rosoisuus:
 Japanese	Japani
+Justification	Tasaus
 Justification:	Tasaus:
+Justification…	Tasaus…
 Justify All	Tasaa kaikki rivit
 Justify Last Centered	Tasaa molemmat reunat, viimeinen rivi keskitetty
 Justify Last Left	Tasaa molemmat reunat, viimeinen rivi vasemmalle
@@ -1377,6 +1394,7 @@ Layer Comps to Files…	Tasoasetelmat tiedostoiksi…
 Layer Content Options…	Tason sisällön asetukset…
 Layer Count	Tasojen määrä
 Layer Edges	Tasojen reunat
+Layer Effects	Tasotehosteet
 Layer Knocks Out Drop Shadow	Taso peittää heittovarjon
 Layer Mask	Tasomaski
 Layer Mask Hides Effects	Tasomaski piilottaa tehosteet
@@ -1398,6 +1416,7 @@ Layout	Asettelu
 Layout:	Asettelu:
 Leading:	Riviväli:
 Leaf Color:	Lehden väri:
+Learn	Opi
 Leave as is (don't color manage)	Jätä ennalleen (ei värinhallintaa)
 Leaves Amount:	Lehtien määrä:
 Leaves Size:	Lehtien koko:
@@ -1451,10 +1470,12 @@ Linear Gradient	Lineaarinen liukuväri
 Linear Height	Lineaarinen korkeus
 Linear Light	Lineaarinen valo
 Lines	Viivat
+Lining	Versaalinumerot
 Link Layer Mask	Linkitä tasomaski
 Link Layers	Linkitä tasot
 Link Vector Mask	Linkitä vektorimaski
 Link with Layer	Linkitä tasoon
+Linked	Linkitetty
 Liquify	Nesteytä
 Liquify…	Nesteytä…
 List	Luettelo
@@ -1466,6 +1487,7 @@ Load Actions…	Lataa toiminnot…
 Load Channel as Selection	Lataa kanava valintana
 Load Default Type Styles	Lataa tekstin oletustyylit
 Load Files into Stack…	Lataa tiedostot pinoon…
+Load Luminosity	Lataa kirkkaus
 Load Selection	Lataa valinta
 Load Selection…	Lataa valinta…
 Load Settings…	Lataa asetukset…
@@ -1669,6 +1691,7 @@ New Channel…	Uusi kanava…
 New Crop Preset…	Uusi rajausesiasetus…
 New Document	Uusi asiakirja
 New Fill Layer	Uusi täyttötaso
+New Frame	Uusi kehys
 New Group	Uusi ryhmä
 New Group…	Uusi ryhmä…
 New Guide	Uusi apuviiva
@@ -1705,20 +1728,27 @@ Next	Seuraava
 Next Document	Seuraava asiakirja
 Next Note	Seuraava muistiinpano
 No	Ei
+No Adv. Blending	Ei sekoituksen lisäasetuksia
 No Character Style	Ei merkkityyliä
 No Color	Ei väriä
 No Color Management	Ei värinhallintaa
 No Dither	Ei ditteröintiä
 No Image	Ei kuvaa
+No Layer Effects	Ei tasotehosteita
+No Layer Mask	Ei tasomaskia
 No Properties	Ei ominaisuuksia
 No Spelling Suggestions	Ei oikeinkirjoitusehdotuksia
 No Thumbnails	Ei pikkukuvia
+No Vector Mask	Ei vektorimaskia
 No presets of this type.	Tämän tyyppisiä esiasetuksia ei ole.
 No saved presets yet.	Tallennettuja esiasetuksia ei vielä ole.
 Noise	Kohina
 Noise:	Kohina:
 None	Ei mitään
 Normal	Normaali
+Not Clipped	Ei leikattu
+Not Empty	Ei tyhjä
+Not Linked	Ei linkitetty
 Not a web color: click for the nearest web color	Ei verkkoväri: napsauta valitaksesi lähimmän verkkovärin
 Not enough grayscale documents for this mode.	Harmaasävyasiakirjoja ei ole tarpeeksi tähän tilaan.
 Not in Dictionary:	Ei sanastossa:
@@ -1728,6 +1758,7 @@ Notes	Muistiinpanot
 Notes…	Muistiinpanot…
 Number	Määrä
 Number of Levels	Sävytasojen määrä
+Numerals	Numerot
 OK	OK
 Object Aware	Objektitietoinen
 Object Aware needs a segmentation model, which isn't available yet	Objektitietoinen tila tarvitsee segmentointimallin, jota ei vielä ole saatavilla
@@ -1974,6 +2005,9 @@ Promote	Ylennä
 Proof Colors	Koevedosvärit
 Proof Setup	Koevedoksen asetukset
 Properties	Ominaisuudet
+Proportional	Suhteelliset
+Proportional Lining	Suhteelliset versaalinumerot
+Proportional Oldstyle	Suhteelliset tekstinumerot
 Protect Detail	Suojaa yksityiskohdat
 Protect Foreground Color	Suojaa edustaväri
 Protect Skin Tones	Suojaa ihonsävyt
@@ -2096,6 +2130,7 @@ Replace Contents	Korvaa sisältö
 Replace Contents…	Korvaa sisältö…
 Replace Footage	Korvaa kuvamateriaali
 Replace Footage…	Korvaa kuvamateriaali…
+Replace Image…	Korvaa kuva…
 Replace Swatches…	Korvaa värimallit…
 Resample:	Uudelleennäytteistä:
 Reselect	Valitse uudelleen
@@ -2278,6 +2313,27 @@ Send Backward	Siirrä taaksepäin
 Send to Back	Vie taustalle
 Sepia	Seepia
 Sessions Only	Vain istunnot
+Set	Sarja 
+Set 1	Sarja 1
+Set 10	Sarja 10
+Set 11	Sarja 11
+Set 12	Sarja 12
+Set 13	Sarja 13
+Set 14	Sarja 14
+Set 15	Sarja 15
+Set 16	Sarja 16
+Set 17	Sarja 17
+Set 18	Sarja 18
+Set 19	Sarja 19
+Set 2	Sarja 2
+Set 20	Sarja 20
+Set 3	Sarja 3
+Set 4	Sarja 4
+Set 5	Sarja 5
+Set 6	Sarja 6
+Set 7	Sarja 7
+Set 8	Sarja 8
+Set 9	Sarja 9
 Set Measurement Scale	Aseta mittakaava
 Set additional crop options	Aseta lisärajausasetuksia
 Set background color	Aseta taustaväri
@@ -2368,6 +2424,7 @@ Sketch	Luonnos
 Skew	Vinouta
 Skewness	Vinous
 Skip	Ohita
+Skip Transform when Placing	Ohita muunnos sijoitettaessa
 Sky	Taivas
 Slant	Kaltevuus
 Slice	Siivu
@@ -2464,7 +2521,9 @@ Standard Screen Mode	Tavallinen näyttötila
 Star	Tähti
 Star Ratio	Tähtisuhde
 Star Ratio:	Tähden suhde:
+Start	Alku
 Start At:	Aloita luvusta:
+Start:	Alku:
 Statistics	Tilastot
 Statistics…	Tilastot…
 Status Information	Tilatiedot
@@ -2474,6 +2533,7 @@ Step Forward	Askel eteenpäin
 Step by Step	Vaihe kerrallaan
 Stippled	Pisteytetty
 Stop	Pysäytä
+Stop Color	Liukuvärin pisteen väri
 Stop for Errors	Pysäytä virheisiin
 Stop playing/recording	Lopeta toisto/nauhoitus
 Stops	Pysäytyspisteet
@@ -2509,6 +2569,7 @@ Style Options…	Tyyliasetukset…
 Style:	Tyyli:
 Styles	Tyylit
 Stylistic Alternates	Tyylivaihtoehdot
+Stylistic Sets	Tyylisarjat
 Stylization:	Stilisointi:
 Stylize	Stilisoi
 Stylus Wheel	Piirtokynän rulla
@@ -2536,6 +2597,9 @@ TIFF Options	TIFF-asetukset
 Table	Taulukko
 Table:	Taulukko:
 Tabloid	Tabloid
+Tabular	Taulukkonumerot
+Tabular Lining	Taulukkomaiset versaalinumerot
+Tabular Oldstyle	Taulukkomaiset tekstinumerot
 Taper:	Kaventuminen:
 Targa Options	Targa-asetukset
 Target	Kohde
@@ -2547,6 +2611,7 @@ Target Channel 7	Valitse kohteeksi kanava 7
 Target Channel 8	Valitse kohteeksi kanava 8
 Target Channel 9	Valitse kohteeksi kanava 9
 Target Composite Channel	Valitse kohteeksi yhdistelmäkanava
+Target Layer Mask	Kohdista tasomaskiin
 Target Path	Kohdepolku
 Target:	Kohde:
 Technique:	Tekniikka:
@@ -2682,6 +2747,8 @@ Use Tablet Pressure	Käytä piirtopöydän painetta
 Use the embedded profile (%1)	Käytä upotettua profiilia (%1)
 Use:	Käytä:
 Uses the foreground and background colors.	Käyttää edusta- ja taustaväriä.
+Value	Arvo
+Value:	Arvo:
 Vanishing Point	Pakopiste
 Vanishing Point: click four corners to create a plane	Pakopiste: napsauta neljää kulmaa luodaksesi perspektiivitason
 Vanishing Point…	Pakopiste…
@@ -2743,6 +2810,7 @@ Web Color Sliders	Verkkovärien liukusäätimet
 Web Large	Verkko, suuri
 Web Minimum	Verkko, pienin
 Web Snap:	Tarttuminen verkkoväreihin:
+Website	Verkkosivusto
 Weight	Paino
 Weight:	Paino:
 Wet	Märkä

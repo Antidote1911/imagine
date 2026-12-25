@@ -301,6 +301,7 @@ Bold Italic	Полужирный курсив
 Border	Граница
 Border Thickness	Толщина границы
 Border...	Граница…
+Border:	Граница:
 Border…	Граница…
 Both	Оба
 Both Axes	По обеим осям
@@ -977,6 +978,7 @@ File Settings	Параметры файла
 File:	Файл:
 Files	Файлы
 Fill	Заливка
+Fill Color…	Цвет заливки…
 Fill Content	Содержимое заливки
 Fill Layer	Слой-заливка
 Fill Opacity	Непрозрачность заливки
@@ -1338,7 +1340,9 @@ JPEG Options	Параметры JPEG
 Jag:	Зубчатость:
 Japanese	Японский
 Just now	только что
+Justification	Выключка
 Justification:	Выключка:
+Justification…	Выключка…
 Justify All	Выключка по ширине, все строки
 Justify Last Centered	Выключка по ширине, последняя по центру
 Justify Last Left	Выключка по ширине, последняя влево

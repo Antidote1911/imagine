@@ -7797,6 +7797,10 @@ bool MainWindow::canPaint(Session* s)
         statusBar()->showMessage(tr("Le calque actif est masqué : impossible de le modifier."), 5000);
         return false;
     }
+    if (s->targetLocked() && s->editingMask()) {
+        QMessageBox::information(this, tr("Imagine"), tr("Impossible : le calque « %1 » est verrouillé.").arg(QString::fromStdString(layer->name)));
+        return false;
+    }
     if (s->targetLocked()) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible : les pixels du calque « %1 » sont verrouillés.").arg(QString::fromStdString(layer->name)));
         return false;
@@ -7924,26 +7928,35 @@ static QImage clipboardImage(const QMimeData* data)
 }
 static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
 
-void MainWindow::copy(bool merged)
+bool MainWindow::copy(bool merged)
 {
     Session* s = currentSession();
-    if (!s) return;
+    if (!s) return false;
     if (const std::vector<int> subs = chosenComponents(currentCanvas(), tools_.tool); !merged && !subs.empty()) {
         auto* data = new QMimeData; // des composants de tracé choisis : eux, pas les pixels (PhotoCraft)
         data->setData(QLatin1String(kPathMime), writeComponents(*s->pathAt(s->editedPath()), subs));
         QApplication::clipboard()->setMimeData(data);
-        return;
+        return true;
     }
     QPoint origin;
-    const QImage image = s->copyImage(merged, &origin);
-    if (image.isNull()) return;
+    QImage image;
+    img::PixelClip exact;
+    if (!merged && s->colorsTargeted()) {
+        exact = s->copyChannels(&image, &origin);
+        if (image.isNull()) statusBar()->showMessage(tr("Impossible de copier : la zone sélectionnée est vide."), 5000);
+    } else {
+        image = s->copyImage(merged, &origin);
+        if (!image.isNull()) exact = s->copyExact(merged, QRect(origin, image.size()));
+    }
+    if (image.isNull()) return false;
     // L'image (alpha droit, pour les autres logiciels) et sa position, que seul Imagine relit
     auto* data = new QMimeData;
     data->setImageData(image.convertToFormat(QImage::Format_ARGB32));
     // Le troisième nombre dit quelles valeurs exactes vont avec l'image, si le presse-papiers n'a pas changé depuis
-    exactClip() = {s->copyExact(merged, QRect(origin, image.size())), s, exactClip().id + 1};
+    exactClip() = {std::move(exact), s, exactClip().id + 1};
     data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()) + ' ' + clipTag());
     QApplication::clipboard()->setMimeData(data);
+    return true;
 }
 
 // Ctrl+V sans document ouvert : une image du presse-papiers devient un document à un calque (PhotoCraft)
@@ -7960,7 +7973,7 @@ bool MainWindow::pasteAsDocument()
     const QList<QByteArray> origin = data->data(QLatin1String(kOriginMime)).split(' ');
     const img::PixelClip& exact = exactClip().pixels;
     if (origin.size() == 3 && origin[2] == clipTag() && !exact.empty())
-        if (const auto own = exact.plane.pixels.color()) {
+        if (const auto own = exact.plane.pixels.color(); own && !own->format.plainRgb8()) {
             using enum img::ColorMode;
             const auto mode = own->format.mode;
             if (mode == Rgb || mode == Grayscale || mode == Cmyk || mode == Lab) {
@@ -7979,7 +7992,7 @@ void MainWindow::cut()
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
-    copy(false);
+    if (!copy(false) && s->colorsTargeted()) return;
     s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)));
 }
 
@@ -8000,6 +8013,7 @@ void MainWindow::paste(bool inPlace, int into)
     if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = origin.size() == 3 && origin[2] == clipTag();
+    if ((s->colorsTargeted() || s->editingMask()) && !canPaint(s)) return; // le collage écrit dans le calque actif
     Session::PastePlacement placement;
     placement.view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height())));
     if (own || (inPlace && origin.size() >= 2)) placement.origin = QPoint(origin[0].toInt(), origin[1].toInt());
@@ -15022,10 +15036,11 @@ void MainWindow::updateActions()
     const bool mask = layer && layer->mask;
     // L'arrière-plan peut recevoir un masque : il devient d'abord « Calque 0 », comme dans Photoshop
     const bool background = layer && layer->background;
-    for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll", "layer.layerMask.fromTransparency"})
-        commands_[QLatin1String(id)]->setEnabled(layer && !mask);
+    const bool takes = s && !s->maskTargets().empty();
+    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(layer && !mask && !layer->pixelsLocked());
+    for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll"}) commands_[QLatin1String(id)]->setEnabled(takes);
     for (const char* id : {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"})
-        commands_[QLatin1String(id)]->setEnabled(layer && !mask && selected);
+        commands_[QLatin1String(id)]->setEnabled(takes && selected);
     commands_[QStringLiteral("layer.new.layerFromBackground")]->setEnabled(background);
     // Plans de travail et cadres (conditions de PhotoCraft)
     {
@@ -15061,9 +15076,9 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.new.groupFromLayers")]->setEnabled(layer && std::none_of(picked.begin(), picked.end(), [&](int k) {
         return s->doc().layer(k).background || s->doc().layer(k).artboard;
     }));
-    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer));
-    for (const char* id : {"layer.layerMask.delete", "layer.layerMask.enabled", "layer.layerMask.linked"})
-        commands_[QLatin1String(id)]->setEnabled(mask);
+    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer) && !layer->pixelsLocked());
+    commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
+    for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
     commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && layer->mask->enabled ? tr("Désactiver le masque de fusion")
                                                                                                  : tr("Activer le masque de fusion"));
     commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && layer->mask->linked ? tr("Délier le masque de fusion")
