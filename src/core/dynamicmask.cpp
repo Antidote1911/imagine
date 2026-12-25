@@ -37,6 +37,7 @@ std::shared_ptr<const Document> sourceImage(const Document& doc, int i, Source s
         l.selected = false;
         l.color = 0;
         l.link = 0;
+        l.shared = {};
         l.locks = 0;
         l.groupLocks = 0;
         l.background = false;

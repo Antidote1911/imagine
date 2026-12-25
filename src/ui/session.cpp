@@ -648,6 +648,7 @@ void Session::replaceDocument(img::Document doc, const QString& label)
     const QSize before = docRect().size();
     doc_ = std::move(doc);
     editingMask_ = false;
+    linkMoment_.whole = true;
     commit(label);
     afterRestore(before);
 }
@@ -665,6 +666,7 @@ void Session::replaceColors(img::Document doc, const QString& label)
     doc_ = std::move(doc);
     if (mode) changeChannelMode(view, was);
     editingMask_ = false;
+    linkMoment_.whole = true;
     commit(label);
     if (!mode) colorTarget_ = view.color; // le même mode garde ses couches, et la couche ciblée
     else if (const uint64_t to = history_.stateId(history_.index()); to != from) {
@@ -1109,6 +1111,7 @@ void Session::commit(const QString& label, img::History::Change change)
     if (const img::Rect r = img::settle(doc_, history_.layersAt(history_.index()), history_.channelsAt(history_.index())); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     if (!plain) keepOthers();
     doc_.refreshGroupLocks();
+    shareProperties(true);
     img::dropLostSymmetry(doc_); // le tracé de la symétrie de peinture supprimé, ou sans plus aucun axe
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
@@ -1119,9 +1122,11 @@ void Session::commit(const QString& label, img::History::Change change)
     if (const img::StaleMasks masks = img::staleDynamicMasks(doc_); !stale.empty() || !masks.which.empty()) {
         constexpr int64_t kQuickMasks = 1 << 23; // au-delà, le calcul des masques se sentirait au relâchement
         linksLater = lateLinks_ && (masks.work > kQuickMasks || (bigEnoughForLate() && std::ranges::any_of(stale, [this](int i) { return doc_.layer(i).smart != nullptr; })));
+        linksLater = linksLater || !sharedFilters_.empty();
         if (!linksLater)
             if (const img::Rect r = img::refreshFollowers(doc_); !r.empty()) emit pixelsChanged(toQRect(r));
     }
+    linksLater = linksLater || !sharedFilters_.empty();
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
     // Arrière-plan devenu « Calque 0 » (ou l'inverse) : le panneau Calques doit relire son nom et son verrou
     bool backgroundChanged = false;
@@ -1147,14 +1152,101 @@ void Session::commit(const QString& label, img::History::Change change)
     startLinks();
 }
 
+void Session::amendLast()
+{
+    shareProperties(false);
+    history_.amend(doc_);
+    setModified(true);
+    emit historyChanged();
+}
+
+// Les calques liés par propriété reçoivent ce qui a changé depuis l'état d'historique actuel
+void Session::shareProperties(bool later)
+{
+    const img::LinkMoment moment = [&] {
+        img::LinkMoment m = std::exchange(linkMoment_, {});
+        m.transformed = transformed_;
+        m.laterFilters = later && lateLinks_ && bigEnoughForLate();
+        return m;
+    }();
+    const std::vector<img::Layer>* const before = history_.layersAt(history_.index());
+    if (!before || !img::hasPropertyLinks(doc_.layers())) return;
+    img::settlePropertyLinks(doc_);
+    const img::Document was = doc_;
+    const img::LinkSpread spread = img::spreadLinks(doc_, *before, moment);
+    sharedFilters_.insert(sharedFilters_.end(), spread.filters.begin(), spread.filters.end());
+    if (spread.changed) {
+        if (editingMask_ && !hasMask()) editingMask_ = false;
+        const std::optional<img::Rect> area = img::paintedArea(was, doc_);
+        emit pixelsChanged(area ? toQRect(*area) : docRect());
+        if (spread.settings) {
+            emit pathsChanged();
+            emit layersChanged();
+        }
+    }
+    if (spread.fixed) emit refused(tr("Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) : les calques liés gardent leurs propres filtres."));
+    warnLocked(spread.locked);
+}
+
+void Session::warnLocked(const std::vector<uint64_t>& layers)
+{
+    QStringList names;
+    for (const img::Layer& l : doc_.layers())
+        if (std::ranges::find(layers, l.uid) != layers.end()) names.push_back(QString::fromStdString(l.name));
+    if (names.isEmpty()) return;
+    emit refused(tr("Calques liés verrouillés, restés tels quels : %1").arg(names.join(QStringLiteral(", "))));
+}
+
+bool Session::canLinkByProperty() const
+{
+    const img::Layer* active = doc_.activeLayer();
+    if (!active) return false;
+    return active->shared || img::commonParts(doc_, propertyLinkLayers()) != 0;
+}
+
+bool Session::linkByProperty(uint16_t parts)
+{
+    if (isTransforming() || !doc_.activeLayer()) return false;
+    beforeTargetChange();
+    if (!parts) {
+        if (!img::leavePropertyLinks(doc_, img::propertyLinkMembers(doc_, doc_.activeLayer()->shared.group))) return false;
+        emit layersChanged();
+        commit(tr("Délier les propriétés"));
+        return true;
+    }
+    img::LinkSpread given;
+    if (!img::linkByProperty(doc_, propertyLinkLayers(), parts, given, lateLinks_ && bigEnoughForLate())) return false;
+    sharedFilters_ = given.filters;
+    if (given.changed) {
+        emit pixelsChanged(docRect());
+        emit pathsChanged();
+    }
+    emit layersChanged();
+    commit(tr("Lier par propriété"));
+    warnLocked(given.locked);
+    return true;
+}
+
+bool Session::leavePropertyLink()
+{
+    if (isTransforming()) return false;
+    beforeTargetChange();
+    if (!img::leavePropertyLinks(doc_, doc_.selectedLayers())) return false;
+    emit layersChanged();
+    commit(tr("Délier les propriétés"));
+    return true;
+}
+
 void Session::refreshLinks()
 {
-    if (img::staleDisplaceLinks(doc_).empty() && img::staleDynamicMasks(doc_).which.empty()) return;
+    if (sharedFilters_.empty() && img::staleDisplaceLinks(doc_).empty() && img::staleDynamicMasks(doc_).which.empty()) return;
     const img::Document before = doc_;
     img::Document made = doc_;
     try {
+        for (const auto& pair : sharedFilters_) img::shareFilters(made, pair);
         img::refreshFollowers(made);
     } catch (const std::bad_alloc&) {
+        sharedFilters_.clear();
         return dropLive(); // l'état suivant essaiera encore
     }
     keepLinks(before, made);
@@ -1162,6 +1254,7 @@ void Session::refreshLinks()
 
 void Session::keepLinks(const img::Document& before, const img::Document& made)
 {
+    sharedFilters_.clear();
     std::vector<img::Layer> layers = doc_.layers();
     const img::Rect r = img::takeRefreshed(layers, before, made).united(img::takeRefreshedMasks(layers, before, made));
     history_.updateLayers(before, made);
@@ -1178,17 +1271,22 @@ void Session::startLinks()
     late->linkedBefore = doc_;
     late->linked = doc_;
     std::vector<std::shared_ptr<const img::SmartObject>> ready;
+    std::vector<int> receivers; // les filtres d'un calque lié par propriété y sont posés, à rendre
+    for (const auto& pair : sharedFilters_)
+        if (img::shareFilters(*late->linked, pair, false)) receivers.push_back(img::layerIndex(*late->linked, pair.second));
     for (int i = 0; i < doc_.layerCount(); ++i) {
         img::Layer& l = late->linked->layer(i);
-        if (l.smart && (img::hasDisplaceLink(l) || img::hasMockup(l))) {
+        const bool receives = std::ranges::find(receivers, i) != receivers.end();
+        if (l.smart && (receives || img::hasDisplaceLink(l) || img::hasMockup(l))) {
             auto resolved = resolvedForLate(l);
             if (!resolved) return refreshLinks();
             l.smart = resolved->smart;
         }
-        ready.push_back(l.smart);
+        ready.push_back(receives ? nullptr : l.smart);
     }
     if (late_) return refreshLinks();
-    late->render = [job = late.get(), ready] {
+    late->render = [job = late.get(), ready, receivers] {
+        for (const int i : receivers) img::renderSmartObject(job->linked->layer(i));
         img::refreshFollowers(*job->linked);
         for (int i = 0; i < job->linked->layerCount(); ++i) // ceux qui n'ont pas changé restent les mêmes
             if (img::Layer& l = job->linked->layer(i); l.smart == ready[static_cast<size_t>(i)]) l.smart = job->linkedBefore->layer(i).smart;
@@ -2640,6 +2738,24 @@ std::vector<int> Session::movedBlocks() const
         if (doc_.layer(i).link && std::find(links.begin(), links.end(), doc_.layer(i).link) != links.end() &&
             std::find(blocks.begin(), blocks.end(), i) == blocks.end() && !doc_.isSelected(i))
             blocks.push_back(i);
+    if (!img::hasPropertyLinks(doc_.layers())) return blocks;
+    // Ceux qui partagent leur transformation aussi, sauf ce que leurs verrous retiennent
+    std::vector<char> carried(static_cast<size_t>(doc_.layerCount()), 0);
+    std::vector<uint32_t> groups;
+    const auto carry = [&](int b) {
+        for (int k = doc_.subtreeStart(b); k <= b; ++k) {
+            carried[static_cast<size_t>(k)] = 1;
+            if (const img::PropertyLink& p = doc_.layer(k).shared; p && (p.parts & img::ShareTransform)) groups.push_back(p.group);
+        }
+    };
+    for (const int b : blocks) carry(b);
+    for (size_t g = 0; g < groups.size(); ++g)
+        for (const int i : img::propertyLinkMembers(doc_, groups[g])) {
+            const auto first = carried.begin() + doc_.subtreeStart(i), last = carried.begin() + i + 1;
+            if (doc_.layer(i).positionLocked() || std::find(first, last, 1) != last) continue;
+            blocks.push_back(i);
+            carry(i);
+        }
     return blocks;
 }
 
@@ -2655,6 +2771,9 @@ void Session::commitMove(const QString& label, bool nest)
     const img::Layer* active = doc_.activeLayer();
     const bool maskOnly = active && (movesMaskAlone() || movesVectorMask());
     const std::vector<int> movedNow = movedBlocks();
+    if (wrapMoves_ && !maskOnly) // des pixels refaits, chacun à sa place
+        for (const int b : movedNow)
+            for (int k = doc_.subtreeStart(b); k <= b; ++k) linkMoment_.together.push_back(doc_.layer(k).uid);
     if (doc_.hasBackground() && !maskOnly && !doc_.movesInks(0) && std::ranges::find(movedNow, 0) != movedNow.end()) {
         img::fillBehind(doc_.layer(0), doc_.bounds(), {255, 255, 255, 255}); // l'arrière-plan déplacé découvre du blanc
         emit pixelsChanged(docRect());
@@ -5173,8 +5292,9 @@ int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::arra
 
 // ---------------------------------------------------------------- géométrie
 
-void Session::geometryChanged(QSize before, const QString& label)
+void Session::geometryChanged(QSize before, const QString& label, bool whole)
 {
+    if (whole) linkMoment_.whole = true;
     renderTextLayers(); // le texte reste net : il est redessiné à sa nouvelle place
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
@@ -5210,7 +5330,7 @@ void Session::crop(const QRect& r, bool deletePixels, const QString& label, img:
     mapSamplers([r](QPoint p) { return p - r.topLeft(); });
     // L'arrière-plan n'a pas de transparence : ce qui s'ajoute prend la couleur demandée
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
-    geometryChanged(before, label);
+    geometryChanged(before, label, true);
 }
 
 QString Session::contentAwareCropRefusal() const
@@ -5255,7 +5375,7 @@ void Session::cropFrame(const img::CropFrame& frame, const CropOptions& o)
         const img::PointF q = done.map.map(p.x() + 0.5, p.y() + 0.5);
         return QPoint(static_cast<int>(std::floor(q.x * size.width() / cut.width())), static_cast<int>(std::floor(q.y * size.height() / cut.height())));
     });
-    geometryChanged(before, done.filled ? tr("Recadrage d'après le contenu") : tr("Recadrer"));
+    geometryChanged(before, done.filled ? tr("Recadrage d'après le contenu") : tr("Recadrer"), true);
 }
 
 void Session::resizeCanvas(const QRect& r, img::Rgba8 fill)
@@ -5265,7 +5385,7 @@ void Session::resizeCanvas(const QRect& r, img::Rgba8 fill)
     img::resizeCanvas(doc_, toRect(r));
     mapSamplers([r](QPoint p) { return p - r.topLeft(); });
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
-    geometryChanged(before, tr("Taille de la zone de travail"));
+    geometryChanged(before, tr("Taille de la zone de travail"), true);
 }
 
 bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method)
@@ -5274,7 +5394,7 @@ bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rg
     if (!img::perspectiveCrop(doc_, q, width, height, method)) return false;
     readSamplers();
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
-    geometryChanged(before, tr("Correction de perspective par recadrage"));
+    geometryChanged(before, tr("Correction de perspective par recadrage"), true);
     return true;
 }
 
@@ -5300,7 +5420,7 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     mapSamplers([&](QPoint p) {
         return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
     });
-    geometryChanged(before, tr("Taille de l'image"));
+    geometryChanged(before, tr("Taille de l'image"), true);
 }
 
 void Session::turn(img::Turn turn)
@@ -5319,7 +5439,7 @@ void Session::turn(img::Turn turn)
         return p;
     });
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-    geometryChanged(before, flip ? tr("Symétrie de la zone de travail") : tr("Rotation de l'image"));
+    geometryChanged(before, flip ? tr("Symétrie de la zone de travail") : tr("Rotation de l'image"), true);
 }
 
 std::optional<QRectF> Session::loneTextFrame() const
@@ -5404,6 +5524,7 @@ void Session::turnLayer(img::Turn turn)
             if (img::layerFrame(l).empty() && !l.mask && !l.vmask) continue;
             unlockBackground(l);
             img::turnLayer(l, turn, &frame);
+            linkMoment_.together.push_back(l.uid);
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
         geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
@@ -5479,7 +5600,7 @@ void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
     const QSize before = docRect().size();
     img::rotateDocument(doc_, degrees, img::withoutVariants(method));
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
-    geometryChanged(before, tr("Rotation de l'image"));
+    geometryChanged(before, tr("Rotation de l'image"), true);
 }
 
 bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt)
@@ -5842,7 +5963,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
         ch = std::clamp(std::floor(ch), 1.0, nh);
         img::cropDocument(doc_, {static_cast<int>(std::lround((nw - cw) / 2)), static_cast<int>(std::lround((nh - ch) / 2)), static_cast<int>(cw), static_cast<int>(ch)},
                           true);
-        geometryChanged(before, tr("Redresser le calque"));
+        geometryChanged(before, tr("Redresser le calque"), true);
         return true;
     }
     img::Layer* layer = doc_.activeLayer();
@@ -6544,7 +6665,9 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
     emit pathsChanged();
     emit selectionChanged();
     emit layersChanged();
-    if (changed) commit(name);
+    if (!changed) return;
+    for (const img::Layer& l : f.originals) linkMoment_.together.push_back(l.uid);
+    commit(name);
 }
 
 // Pendant la transformation, une copie partage les tuiles des calques restés en place. Le moteur
@@ -6633,6 +6756,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
     const std::optional<img::Resample> objectMethod = chosen ? std::optional(method) : std::nullopt;
     Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     if (f.ofPath()) {
         const std::function<void(img::Path&)> map = [m](img::Path& p) { img::mapPath(p, [m](double x, double y) { return std::pair{m->a * x + m->c * y + m->tx, m->b * x + m->d * y + m->ty}; }); };
@@ -6744,6 +6868,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
     const std::optional<img::Resample> objectMethod = chosen ? std::optional(method) : std::nullopt;
     Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Transformation manuelle") : label;
     if (f.ofPath()) {
@@ -6886,6 +7011,7 @@ void Session::endTransformStoredWarp(const img::Warp& w, bool overSource)
     if (!floating_ || !floating_->stored) return;
     showStoredWarp({});
     const Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
@@ -6901,6 +7027,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
 {
     if (!floating_) return;
     Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Déformation") : label;
     if (f.ofPath()) {
@@ -7095,6 +7222,7 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
 {
     if (!floating_) return;
     Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     if (!f.smartCommand.isEmpty()) {
         std::string value = f.smartReplace < 0 && w.isIdentity() ? std::string() : img::puppetValue({w, method});
@@ -7135,6 +7263,7 @@ void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& 
 {
     if (!floating_) return;
     Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     if (!f.smartCommand.isEmpty()) {
         const bool plain = planes.empty() || img::perspectiveIdentity(planes);
@@ -7174,6 +7303,7 @@ void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, 
 {
     if (!floating_) return;
     Floating f = std::move(*floating_);
+    const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
     if (!f.members.empty()) { // pas sur un groupe (la commande est grisée) : tout est remis
         endTransformMany(f, {}, {}, false, {});
@@ -8399,7 +8529,7 @@ img::AutoAlignResult Session::autoAlign(const img::AutoAlignOptions& options)
     const img::AutoAlignResult r = img::autoAlignLayers(doc_, options, tr("Calque 0").toStdString());
     if (!r.ok()) return r;
     if (r.dx || r.dy) mapSamplers([&](QPoint p) { return p + QPoint(r.dx, r.dy); });
-    geometryChanged(before, tr("Alignement automatique des calques"));
+    geometryChanged(before, tr("Alignement automatique des calques"), true);
     return r;
 }
 
@@ -8468,12 +8598,12 @@ void Session::finishPlacement(bool keep)
     emit selectionChanged();
 }
 
-bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const QString& label)
+bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const QString& label, bool whole)
 {
     const QSize before = docRect().size();
     if (!edit(doc_)) return false;
     editingMask_ = false;
-    geometryChanged(before, label);
+    geometryChanged(before, label, whole);
     return true;
 }
 
@@ -8536,7 +8666,7 @@ void Session::fitArtboards(const QString& label)
 {
     const QSize before = docRect().size();
     if (const auto [sx, sy] = img::fitCanvasToArtboards(doc_); sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
-    geometryChanged(before, label);
+    geometryChanged(before, label, true);
 }
 
 Session::FrameTarget Session::frameTarget(int frame) const
@@ -9459,7 +9589,8 @@ static std::vector<int> lineFlipTargets(const img::Document& doc)
     std::vector<int> out;
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const auto& layer = doc.layer(i);
-        if (i != doc.active() && (!line->link || line->link != layer.link)) continue;
+        const bool shares = line->shared && line->shared == layer.shared && (layer.shared.parts & img::ShareTransform) && !layer.positionLocked() && !layer.pixelsLocked();
+        if (i != doc.active() && (!line->link || line->link != layer.link) && !shares) continue;
         const int start = layer.group ? doc.subtreeStart(i) : i;
         for (int k = start; k <= i; ++k) {
             const auto& member = doc.layer(k);
@@ -9488,6 +9619,7 @@ void Session::flipLine(img::Turn turn)
         if (img::layerFrame(l).empty()) continue;
         unlockBackground(l);
         img::turnLayer(l, turn, &frame);
+        linkMoment_.together.push_back(l.uid);
     }
     geometryChanged(docRect().size(), tr("Symétrie"));
 }

@@ -140,6 +140,7 @@ std::shared_ptr<const Document> seenBy(const Document& doc, int target, Displace
         l.selected = false;
         l.color = 0;
         l.link = 0;
+        l.shared = {};
         l.video.reset();
         l.psd.reset();
         if (l.smart) { // ses pixels suffisent : ni contenu, ni cartes de ses propres filtres

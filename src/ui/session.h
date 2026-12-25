@@ -7,6 +7,7 @@
 #include "core/adjust.h"
 #include "core/document.h"
 #include "core/dynamicmask.h"
+#include "core/propertylink.h"
 #include "core/colormanage.h"
 #include "core/colormode.h"
 #include "core/readout.h"
@@ -274,12 +275,7 @@ public:
     void nudge(const QString& target, int pauseMs, const std::function<void()>& move);
     void endNudges() { nudgeAt_.invalidate(); }
     // Remplace l'état courant de l'historique par le document (une suite de changements en un seul état)
-    void amendLast()
-    {
-        history_.amend(doc_);
-        setModified(true);
-        emit historyChanged();
-    }
+    void amendLast();
 
     // Modifie un calque comme s'il était seul sélectionné, puis rend la sélection, aussi dans l'état d'historique créé
     void withLayerAlone(int layer, const std::function<void()>& edit);
@@ -304,6 +300,11 @@ public:
     bool canLinkLayers() const { return doc_.selectedLayers().size() >= 2 || selectedLayersLinked(); }
     void toggleLinkLayers();
     void selectLinkedLayers(); // Calque › Sélectionner les calques liés
+    // Calques liés par propriété (core/propertylink.h) : les calques sélectionnés et ceux du groupe du calque actif
+    std::vector<int> propertyLinkLayers() const { return img::propertyLinkTargets(doc_); }
+    bool canLinkByProperty() const;
+    bool linkByProperty(uint16_t parts); // 0 : le groupe entier est délié. Faux : rien n'a changé
+    bool leavePropertyLink();            // les calques sélectionnés quittent leur groupe
     // Calque › Masquer les calques (les calques sélectionnés) ; s'ils sont tous masqués : Afficher les calques
     bool selectedLayersHidden() const;
     void toggleSelectedLayersVisible(); // Sélection › Tous les calques : tous sauf l'arrière-plan, comme dans Photoshop
@@ -635,7 +636,8 @@ public:
     void finishPlacement(bool keep);
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label
-    bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
+    // whole : chaque calque y reçoit sa propre valeur, sans copie sur les calques liés par propriété
+    bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label, bool whole = false);
     // Edition › Alignement automatique des calques, sur les calques de pixels sélectionnés
     img::AutoAlignResult autoAlign(const img::AutoAlignOptions& options);
     // Edition › Fusion automatique des calques ; fill : puis une copie fusionnée des calques, dont les zones
@@ -1628,6 +1630,12 @@ private:
     // Les objets et calques de filtre dont la carte suit un calque changé sont refaits, dans cet état d'historique ; un grand
     // document les reçoit après l'état, d'un autre fil
     bool lateLinks_ = false;
+    // Calques liés par propriété : ce que le prochain état doit savoir, et les filtres dynamiques qu'il reçoit après coup
+    img::LinkMoment linkMoment_;
+    bool transformed_ = false; // une transformation s'enregistre
+    std::vector<std::pair<uint64_t, uint64_t>> sharedFilters_;
+    void shareProperties(bool later);
+    void warnLocked(const std::vector<uint64_t>& layers);
     void startLinks();
     // Les mêmes calques pendant un geste, pour les vues seulement (livelinks.cpp)
     struct LiveJob;
@@ -1664,7 +1672,7 @@ private:
     bool legacyUndo_ = false;
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
     bool fadeBlocked_ = false; // Purge ou changement de visibilité de la cible hors historique
-    void geometryChanged(QSize before, const QString& label);
+    void geometryChanged(QSize before, const QString& label, bool whole = false); // whole : le document entier, chaque calque a son résultat
     void setModified(bool m);
     void pasteIntoTarget(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
     void pasteIntoColors(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
