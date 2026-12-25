@@ -9263,6 +9263,27 @@ private slots:
             else QSettings().remove(key);
         });
         lib.setSortByTool(false);
+        // Renommé sans tri : le paramètre se range parmi ses voisins du même outil, qui gardent leur ordre (PhotoCraft #26038)
+        clear();
+        for (const auto& [name, tool] : std::initializer_list<std::pair<const char*, Tool>>{
+                 {"Z", Tool::Crop}, {"C", Tool::Brush}, {"A", Tool::Brush}, {"B", Tool::Brush}, {"D", Tool::Eraser}, {"E", Tool::Brush}})
+            lib.add({.name = QString::fromLatin1(name), .tool = tool});
+        const auto names = [&] {
+            QString all;
+            for (const auto& p : lib.presets()) all += p.name;
+            return all;
+        };
+        lib.rename(2, QStringLiteral("A"));
+        QCOMPARE(names(), QStringLiteral("ZCABDE"));
+        lib.rename(3, QStringLiteral("H"));
+        QCOMPARE(names(), QStringLiteral("ZCAHDE"));
+        lib.rename(3, QStringLiteral("b"));
+        QCOMPARE(names(), QStringLiteral("ZbCADE"));
+        lib.rename(1, QStringLiteral("F"));
+        QCOMPARE(names(), QStringLiteral("ZCAFDE"));
+        lib.rename(4, QStringLiteral("a"));
+        QCOMPARE(names(), QStringLiteral("ZCAFaE"));
+        clear();
         QSettings().remove(key);
         QString error;
         QVERIFY(lib.resetSet(Mode::Replace, error));

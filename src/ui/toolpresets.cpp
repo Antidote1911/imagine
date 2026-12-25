@@ -595,8 +595,23 @@ void ToolPresetLibrary::remove(int index)
 void ToolPresetLibrary::rename(int index, const QString& name)
 {
     if (index < 0 || index >= static_cast<int>(presets_.size()) || name.trimmed().isEmpty()) return;
-    presets_[static_cast<size_t>(index)].name = name.trimmed();
-    sort();
+    const auto at = presets_.begin() + index;
+    const bool renamed = at->name != name.trimmed();
+    at->name = name.trimmed();
+    if (sorted_) {
+        sort();
+    } else if (renamed) {
+        // Sans tri, lui seul change de place, parmi ses voisins du même outil (PhotoCraft #26038)
+        const auto other = [&](const ToolPreset& p) { return p.tool != at->tool; };
+        const auto first = std::find_if(std::make_reverse_iterator(at), presets_.rend(), other).base();
+        const auto last = std::find_if(at, presets_.end(), other);
+        const auto key = [](const ToolPreset& p) { return std::pair(p.name.toLower(), p.name); };
+        // Avant le premier voisin plus grand que lui
+        auto to = first;
+        while (to != last && (to == at || key(*to) <= key(*at))) ++to;
+        if (to > at) std::rotate(at, at + 1, to);
+        else std::rotate(to, at, at + 1);
+    }
     save();
     emit changed();
 }
