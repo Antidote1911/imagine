@@ -55596,6 +55596,7 @@ private slots:
     void latePicture()
     {
         QSettings().clear();
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false); // sous la pointe, il change la vue au repos
         const auto clean = qScopeGuard([] { QSettings().clear(); });
         static constexpr int W = 2000, H = 1500;
         const auto open = [&](MainWindow& w) {
