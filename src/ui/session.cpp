@@ -643,6 +643,7 @@ void Session::replaceColors(img::Document doc, const QString& label)
     const bool mode = doc.color.format.mode != was;
     const uint64_t from = history_.stateId(history_.index());
     colorTarget_ = kAllColors; // toutes les couches changent, quelle que soit la cible
+    if (doc_.hasSelection() && !doc.hasSelection()) lastSelection_ = doc_.selection(); // Bitmap
     doc_ = std::move(doc);
     if (mode) changeChannelMode(view, was);
     editingMask_ = false;

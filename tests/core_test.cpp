@@ -41566,6 +41566,34 @@ static void testColorModes()
         t.transparent = -1;
         CHECK(setColorTable(two, t) && two.layer(0).pixels.pixel(0, 0).a == 0 && two.layer(0).pixels.pixel(5, 5).a == 255);
     }
+    {
+        // Sans cache ni transparence, un pixel à moitié opaque ou plus garde sa couleur, les autres sont blancs (PhotoCraft
+        // #29061) ; avec Transparence, sans pixel transparent, tous sont pleins (#29062)
+        const auto partial = [](std::vector<uint8_t> alphas) {
+            Document d(static_cast<int>(alphas.size()), 1);
+            d.addLayer("c");
+            for (size_t i = 0; i < alphas.size(); ++i) {
+                const uint8_t a = alphas[i];
+                d.layer(0).pixels.fillRect({static_cast<int>(i), 0, 1, 1}, {a, 0, 0, a});
+            }
+            return d;
+        };
+        IndexedOptions o;
+        o.palette = PaletteKind::Exact, o.forced = ForcedColors::None, o.dither = DitherKind::None, o.transparency = false;
+        Document d = partial({255, 128, 127, 0});
+        CHECK(convertToIndexed(d, o, "Index", "Fond") && d.color.table->transparent < 0 && d.color.table->colors.size() == 2);
+        const auto at = [&](int x) { return d.layer(0).pixels.pixel(x, 0); };
+        CHECK(at(0) == (Rgba8{255, 0, 0, 255}) && at(1) == at(0) && at(2) == (Rgba8{255, 255, 255, 255}) && at(3) == at(2));
+        o.transparency = true;
+        d = partial({255, 200, 128});
+        CHECK(convertToIndexed(d, o, "Index", "Fond") && d.color.table->colors.size() == 1);
+        CHECK(at(0) == (Rgba8{255, 0, 0, 255}) && at(1) == at(0) && at(2) == at(0));
+        // Bitmap convertit toute l'image et retire la sélection (#29000)
+        d = partial({255, 255, 255});
+        d.setSelection(Mask::rect(3, 1, {0, 0, 1, 1}));
+        convertToBitmap(d, {}, "Fond");
+        CHECK(!d.hasSelection() && at(2) == (Rgba8{0, 0, 0, 255}));
+    }
     // Forme d'historique : les entrées d'origine de la source, gardées par état d'historique (PhotoCraft #17840, #22247)
     {
         const Rgb8 grey{153, 153, 153}, blue{0, 0, 255};

@@ -557,13 +557,21 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     bool clear = false;
     for (RgbaF& p : px) {
         const float a = p[3];
-        if (o.matte ? a < 1.f && (a > 0.f || !o.transparency) : !o.transparency) {
-            for (size_t k = 0; k < 3; ++k) p[k] = p[k] * a + (o.matte ? (*o.matte)[k] : 1.f) * (1.f - a);
+        if (o.matte && a < 1.f && (a > 0.f || !o.transparency)) {
+            for (size_t k = 0; k < 3; ++k) p[k] = p[k] * a + (*o.matte)[k] * (1.f - a);
+            p[3] = 1.f;
+        } else if (!o.matte && !o.transparency) {
+            // Sans cache, rien ne se mélange : à moitié opaque ou plus, un pixel garde sa couleur, sinon il est blanc (PhotoCraft #29061)
+            if (a < 0.5f) p[0] = p[1] = p[2] = 1.f;
             p[3] = 1.f;
         }
         clear = clear || p[3] < 0.5f;
     }
     clear = clear && o.transparency;
+    // Sans pixel transparent, il n'y a pas d'entrée transparente et tous les pixels sont pleins, comme ils le seraient à côté
+    // d'un pixel transparent (PhotoCraft #29062, mesuré en 8 bits seulement)
+    if (o.transparency && !clear && doc.color.format.sample == SampleType::U8)
+        for (RgbaF& p : px) p[3] = 1.f;
     std::vector<Rgb8> pal = buildPalette(px, o.palette, clear ? std::max(o.colors - 1, 2) : o.colors, o.forced, error);
     if (pal.empty()) return false;
     if (o.palette == PaletteKind::Exact && clear && pal.size() >= 256) { // l'entrée transparente prend une place
@@ -787,6 +795,7 @@ void convertToBitmap(Document& doc, const BitmapScreen& screen, const std::strin
     toBitmap(gray, doc.width(), screen);
     for (size_t i = 0; i < px.size(); ++i) px[i] = {gray[i], gray[i], gray[i], 1.f};
     singleLayer(doc, ColorMode::Bitmap, px, background, true);
+    doc.clearSelection(); // l'image entière est convertie, et la sélection s'en va avec cette étape (PhotoCraft #29000)
 }
 
 std::vector<DuotoneInk> defaultInks(int count)
