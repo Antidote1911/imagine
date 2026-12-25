@@ -4341,6 +4341,8 @@ bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOp
     img::FillOptions o = options;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    // En Bitmap, tout est noir ou blanc : l'opacité est un seuil à 50 %, sauf en Fondu où elle compte par pixel (PhotoCraft #29262)
+    if (!grayTarget() && doc_.color.format.mode == img::ColorMode::Bitmap && o.mode != img::BlendMode::Dissolve) o.opacity = o.opacity >= 0.5f ? 1.f : 0.f;
     if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget()), tr("Remplir le tracé"));
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), tr("Remplir le tracé"));
 }

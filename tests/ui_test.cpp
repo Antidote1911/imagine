@@ -69945,6 +69945,30 @@ private slots:
         QVERIFY(!s.doc().channels[0].visible);
     }
 
+    // Remplir le tracé en mode Bitmap : noir ou blanc seulement, à partir de 50 % (PhotoCraft #29262)
+    void bitmapFillPath()
+    {
+        img::Document doc(32, 8);
+        doc.color.format = {img::ColorMode::Bitmap, img::SampleType::U8};
+        doc.addLayer("Arrière-plan");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {255, 255, 255, 255});
+        img::Path path;
+        img::Subpath box;
+        box.closed = true;
+        box.knots = {img::Knot::corner(10.3, 0), img::Knot::corner(20, 0), img::Knot::corner(20, 8), img::Knot::corner(10.3, 8)};
+        path.subpaths = {box};
+        doc.paths.push_back({"Tracé 1", path, false});
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        const auto gray = [&](int x) { return int(s.doc().layer(0).pixels.pixel(x, 4).r); };
+        img::FillOptions o;
+        o.opacity = 0.4f;
+        s.fillPath(0, img::Rgba8{0, 0, 0, 255}, o, 0, true);
+        QVERIFY(gray(9) == 255 && gray(10) == 255 && gray(15) == 255);
+        o.opacity = 0.6f;
+        QVERIFY(s.fillPath(0, img::Rgba8{0, 0, 0, 255}, o, 0, true));
+        QVERIFY(gray(9) == 255 && gray(10) == 0 && gray(19) == 0 && gray(20) == 255);
+    }
+
     void spotGradientTone()
     {
         // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)
