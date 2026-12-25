@@ -44,6 +44,7 @@ StyleParams params(ArtStyle s)
 constexpr uint32_t kMaxDabs = 4096;                  // points posés le long d'un chemin
 constexpr size_t kMaxGeneratedDabs = kMaxDabs * 64;  // touches d'un geste
 constexpr uint32_t kMaxBurst = 150;                  // traits d'une rafale
+constexpr float kFullBurstRatio = 5;                 // Zone / pointe à partir duquel la rafale est entière
 constexpr float kLengthJitter = 0.08f;               // la longueur varie d'autant d'un trait à l'autre
 constexpr float kMeasuredTip = 40.0f;                // plus grande pointe mesurée
 constexpr float kStartRadius = 2.5f;
@@ -173,10 +174,14 @@ float artStrokeLength(float size, ArtStyle style)
     return params(style).length * std::pow(std::min(size, kMeasuredTip) / 10, 0.75f) * std::pow(std::max(size / kMeasuredTip, 1.0f), 0.6f);
 }
 
-int artBurstCount(float size, float area)
+int artBurstCount(float size, float area, ArtStyle style)
 {
     if (!(size > 0) || !(area > 0)) return 1;
-    return static_cast<int>(std::clamp(std::round(7 * area / size), 1.0f, static_cast<float>(kMaxBurst)));
+    // À partir de cinq pointes, tous les styles font partir autant de traits ; en dessous leur nombre tombe vite, plus encore
+    // pour les boucles (#31200). Tamponner avec une grande pointe n'est pas mesuré et reste proportionnel.
+    const float ratio = area / size, short_ = std::min(ratio / kFullBurstRatio, 1.0f);
+    const float fall = style == ArtStyle::Dab ? 1 : params(style).turn != 0 ? short_ * short_ * short_ * short_ : short_ * short_;
+    return static_cast<int>(std::clamp(std::round(7 * ratio * fall), 1.0f, static_cast<float>(kMaxBurst)));
 }
 
 float artSpacing(float size, float area, ArtStyle style) { return size * params(style).spacing * (0.25f + 0.02f * area); }
@@ -348,7 +353,7 @@ void ArtGenerator::begin(ArtPoint p, ArtStrokes& out)
     // Le sens commun de la rafale le long des lignes de niveau
     const float headingAngle = kPi * signed01(s_.seed, 0, 7);
     const std::array<float, 2> heading{std::cos(headingAngle), std::sin(headingAngle)};
-    const int n = artBurstCount(s_.size, s_.area);
+    const int n = artBurstCount(s_.size, s_.area, s_.style);
     const float r = std::max(s_.area, 0.0f) / 2;
     constexpr float golden = 2.3999632f;
     for (int i = 0; i < n; ++i) {
@@ -443,6 +448,12 @@ bool ArtHistoryStroke::heldBack(const ArtDab& d) const
     // Un trait part aussi d'un endroit assez proche du blanc, si tous les pixels comparés sont opaques (#28459)
     const std::optional<Pixel> white = s_.white ? whiteOf(color_ ? color_->format.mode : ColorMode::Rgb) : std::nullopt;
     bool nearWhite = white.has_value();
+    // Un pixel translucide se compare tel qu'il paraît sur du blanc (#28460), sauf si la transparence est verrouillée
+    const bool over = white && !lock_;
+    const auto flatten = [&](Pixel& p) {
+        for (size_t c = 0; c < alpha_; ++c) p[c] = p[c] * p[alpha_] + (*white)[c] * (1 - p[alpha_]);
+        p[alpha_] = 1;
+    };
     const size_t colours = s_.gray ? 1 : alpha_;
     for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
         for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
@@ -459,6 +470,7 @@ bool ArtHistoryStroke::heldBack(const ArtDab& d) const
                 const float a = p.a ? static_cast<float>(p.a) : 1.0f;
                 t = {static_cast<float>(p.r) / a, static_cast<float>(p.g) / a, static_cast<float>(p.b) / a, static_cast<float>(p.a) / 255.0f};
             }
+            if (over) flatten(s), flatten(t);
             nearWhite = nearWhite && std::min(s[alpha_], t[alpha_]) >= 1 - 1e-6f;
             if (nearWhite) {
                 float away = 0;

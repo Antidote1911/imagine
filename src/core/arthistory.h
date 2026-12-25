@@ -61,7 +61,7 @@ using ArtLight = std::function<std::optional<float>(float x, float y)>;
 // Longueur d'un trait, du centre de sa première touche à celui de la dernière, avec une pointe de size pixels
 float artStrokeLength(float size, ArtStyle style);
 // Nombre de traits que l'appui fait partir
-int artBurstCount(float size, float area);
+int artBurstCount(float size, float area, ArtStyle style);
 
 // Écart entre deux points posés le long du chemin
 float artSpacing(float size, float area, ArtStyle style);

@@ -17150,7 +17150,8 @@ static void testArtHistory()
 }
 
 // Générateur de traits de la Forme d'historique artistique (#18336, #21963). Les nombres attendus sortent du code de
-// PhotoCraft (generate_strokes et stamp_strokes) lancé sur la même source et les mêmes points.
+// PhotoCraft (generate_strokes et stamp_strokes) lancé sur la même source et les mêmes points, sauf ceux de la rafale,
+// moins nombreuse depuis #31200.
 static void testArtHistoryStrokes()
 {
     constexpr int W = 256, H = 200;
@@ -17199,34 +17200,38 @@ static void testArtHistoryStrokes()
         // Serré moyen, 12 px, Zone 50
         ArtHistorySettings s{.size = 12, .hardness = 1, .style = ArtStyle::TightMedium, .seed = 0xA7B157E0u ^ 3u};
         const ArtStrokes g = generate(s, points, light);
-        CHECK(g.strokes.size() == 75 && g.dabs.size() == 594);
-        const ArtStroke a = g.strokes[1], b = g.strokes[74];
-        CHECK(near(a.x, 56.619175f) && near(a.y, 82.79773f) && a.len == 8 && near(a.sigma, 2.6f));
-        CHECK(near(g.dabs[a.first].theta, -0.21680474f) && near(g.dabs[a.first + 7].x, 109.86146f) && near(g.dabs[a.first + 7].y, 73.641136f));
+        CHECK(g.strokes.size() == 66 && g.dabs.size() == 523);
+        const ArtStroke a = g.strokes[1], b = g.strokes.back();
+        CHECK(near(a.x, 55.826870f) && near(a.y, 83.317871f) && a.len == 8 && near(a.sigma, 2.6f));
+        CHECK(near(g.dabs[a.first].theta, -0.21680474f) && near(g.dabs[a.first + 7].x, 109.06915f) && near(g.dabs[a.first + 7].y, 74.16128f));
         CHECK(near(g.dabs[b.first].theta, 3.1077857f) && near(g.dabs[b.first + b.len - 1].x, 39.633095f) && near(g.dabs[b.first + b.len - 1].y, 170.59077f));
-        painted(s, {{60, 80, {23, 128, 66, 255}}, {100, 75, {42, 125, 84, 255}}, {130, 88, {66, 127, 109, 255}}, {160, 60, {70, 122, 200, 255}}, {200, 60, {100, 92, 255, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {50, 211, 6, 255}}, {30, 30, {40, 90, 140, 255}}});
+        painted(s, {{60, 80, {22, 129, 65, 255}}, {100, 75, {42, 125, 84, 255}}, {130, 88, {66, 127, 109, 255}}, {160, 60, {70, 122, 200, 255}}, {200, 60, {100, 92, 255, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {50, 211, 6, 255}}, {30, 30, {40, 90, 140, 255}}});
     }
     {
         // Lâche long, pointe douce, pression sur la taille : l'évènement sans pression ne produit rien
         ArtHistorySettings s{.size = 21, .opacity = 0.6f, .area = 30, .style = ArtStyle::LooseLong, .seed = 0xA7B157E0u ^ 13u, .pressureSize = true};
         const ArtStrokes g = generate(s, points, light);
-        CHECK(g.strokes.size() == 24 && g.dabs.size() == 341);
+        CHECK(g.strokes.size() == 15 && g.dabs.size() == 213);
         const ArtStroke a = g.strokes[0], b = g.strokes.back();
         CHECK(a.len == 15 && near(a.sigma, 3.32f) && near(g.dabs[a.first].radius, 8.4f));
         CHECK(near(g.dabs[a.first + 14].x, 204.59906f) && near(g.dabs[a.first + 14].y, 35.243088f) && near(g.dabs[a.first + 14].theta, -0.17170718f));
         CHECK(b.len == 13 && near(b.x, 104.72761f) && near(g.dabs[b.first].radius, 4.2f) && near(g.dabs[b.first + 12].y, 159.03532f));
-        painted(s, {{60, 80, {29, 120, 78, 255}}, {100, 75, {31, 121, 78, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {54, 103, 153, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
+        painted(s, {{60, 80, {34, 108, 98, 255}}, {100, 75, {39, 94, 132, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {54, 103, 153, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
     }
     // Lâche bouclé, grande pointe, Tolérance 15, pression sur la taille et l'opacité
     painted({.size = 55, .hardness = 1, .area = 120, .tolerance = 0.15f, .style = ArtStyle::LooseCurl, .seed = 0xA7B157E0u ^ 23u, .pressureSize = true, .pressureOpacity = true},
-            {{60, 80, {18, 123, 61, 255}}, {100, 75, {20, 159, 72, 255}}, {130, 88, {18, 193, 83, 255}}, {160, 60, {81, 122, 254, 255}}, {200, 60, {81, 122, 254, 255}}, {180, 100, {81, 122, 254, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {49, 61, 94, 255}}, {30, 30, {34, 71, 97, 255}}});
+            {{60, 80, {32, 114, 84, 255}}, {100, 75, {32, 114, 84, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {81, 122, 254, 255}}, {200, 60, {81, 122, 254, 255}}, {180, 100, {81, 122, 254, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {49, 61, 94, 255}}, {30, 30, {40, 90, 140, 255}}});
 
     // Longueur : 22, 47, 97… à 10 px, puis taille^0,75 jusqu'à 40 px et taille^0,6 au-delà
     CHECK(artStrokeLength(10, ArtStyle::TightShort) == 22 && artStrokeLength(10, ArtStyle::LooseLong) == 108 && artStrokeLength(10, ArtStyle::Dab) == 0);
     CHECK(near(artStrokeLength(40, ArtStyle::TightMedium), 47 * std::pow(4.f, 0.75f)));
     CHECK(near(artStrokeLength(400, ArtStyle::TightShort), 22 * std::pow(4.f, 0.75f) * std::pow(10.f, 0.6f)));
     // Rafale : un trait à Zone nulle, plus la Zone est grande devant la pointe plus il y en a, 150 au plus
-    CHECK(artBurstCount(10, 0) == 1 && artBurstCount(10, 50) == 35 && artBurstCount(20, 100) == 35 && artBurstCount(21, 50) == 17 && artBurstCount(3, 500) == 150);
+    for (const ArtStyle s : {ArtStyle::TightShort, ArtStyle::LooseCurl, ArtStyle::Dab})
+        CHECK(artBurstCount(10, 0, s) == 1 && artBurstCount(10, 50, s) == 35 && artBurstCount(20, 100, s) == 35 && artBurstCount(3, 500, s) == 150);
+    // Une grande pointe devant la Zone n'en fait partir que quelques-uns, ou une seule boucle (#31200)
+    CHECK(artBurstCount(21, 50, ArtStyle::TightShort) == 4 && artBurstCount(21, 50, ArtStyle::TightCurl) == 1 && artBurstCount(21, 50, ArtStyle::Dab) == 17);
+    CHECK(artBurstCount(21, 10, ArtStyle::LooseLong) == 1);
 
     // L'appui maintenu (PhotoCraft #12625, #18332)
     const auto held = [](float area, std::initializer_list<std::pair<float, double>> path) {
@@ -25252,10 +25257,17 @@ static void testArtHistoryColorModes()
             CHECK(starts(rgb, ink, source, c.tolerance) == c.starts);
             CHECK(!starts(rgb, ink, source, c.tolerance, false)); // une partie des couches : la source seule compte
         }
-        // Un pixel qui n'est pas opaque, d'un côté ou de l'autre, laisse la règle de la source seule
+        // Un pixel translucide se compare tel qu'il paraît sur du blanc (#28460), proche du blanc ou non
         const float mid = 128 / 255.f, light = 230 / 255.f, veil = 250 / 255.f;
         CHECK(starts(rgb, {light, light, light, 1}, {mid, mid, mid, 1}, 0.7f));
-        CHECK(!starts(rgb, {light, light, light, veil}, {mid, mid, mid, 1}, 0.7f) && !starts(rgb, {light, light, light, 1}, {mid, mid, mid, veil}, 0.7f));
+        CHECK(starts(rgb, {light, light, light, veil}, {mid, mid, mid, 1}, 0.7f) && starts(rgb, {light, light, light, 1}, {mid, mid, mid, veil}, 0.7f));
+        CHECK(!starts(rgb, {light, light, light, veil}, {mid, mid, mid, 1}, 0.7f, false));
+        const float dark = 64 / 255.f;
+        for (const auto& [alpha, tolerance, expected] : {std::tuple{0.2f, 0.6f, true}, std::tuple{0.4f, 0.6f, true}, std::tuple{0.45f, 0.6f, false}, std::tuple{0.5f, 0.4f, true},
+                                                         std::tuple{0.55f, 0.4f, false}, std::tuple{0.9f, 0.4f, false}, std::tuple{1.f, 0.4f, true}})
+            CHECK(starts(rgb, {0, 0, 0, alpha}, {dark, dark, dark, 1}, tolerance) == expected);
+        for (const auto& [alpha, expected] : {std::pair{0.2f, true}, std::pair{0.25f, false}, std::pair{0.6f, false}, std::pair{0.65f, true}})
+            CHECK(starts(rgb, {0, 0, 0, alpha}, {dark, dark, dark, 0.5f}, 0.4f) == expected);
         // Le blanc de chaque mode
         CHECK(starts(gray, {0.9f, 1}, {0.5f, 1}, 0.6f) && starts(gray, {0.41f, 1}, {0.5f, 1}, 0.6f));
         CHECK(!starts(gray, {0.38f, 1}, {0.5f, 1}, 0.6f) && !starts(gray, {0, 1}, {0.5f, 1}, 0.6f));
