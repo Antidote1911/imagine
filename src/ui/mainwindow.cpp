@@ -15496,7 +15496,17 @@ bool MainWindow::layerDragOut(CanvasWidget* from, QPoint global, bool released, 
             // L'arrière-plan n'est copié que tant qu'il est encore le seul calque de son document (PhotoCraft #27054)
             if (drag.background && (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != drag.background)) return;
             if (to.view->session() == from->session()) {
-                if (!drag.background) return;
+                if (!drag.background) {
+                    // Un seul calque, revenu sur un cadre de son document, en devient l'image (PhotoCraft layer_transfer.rs)
+                    window->tabs_->setCurrentIndex(window->area_->indexOf(to.view));
+                    const std::vector<int> blocks = doc.selectedBlocks();
+                    const int frame = to.place == LayerDrop::Place::Image ? img::frameAt(doc, to.at.x(), to.at.y()) : -1;
+                    if (piece || frame < 0 || blocks.size() != 1) return;
+                    QString why;
+                    if (!to.view->session()->fillFrame(doc.layer(frame).uid, doc.layer(blocks[0]).uid, false, &why) && !why.isEmpty())
+                        window->statusBar()->showMessage(why, 8000);
+                    return;
+                }
                 window->tabs_->setCurrentIndex(window->area_->indexOf(from));
                 if (drag.offers) emit from->convertBackgroundRequested();
                 else emit from->message(CanvasWidget::tr("Impossible de déplacer le calque : sa position est verrouillée."));

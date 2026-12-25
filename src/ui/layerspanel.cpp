@@ -1993,7 +1993,8 @@ QRect LayersPanel::previewDrop(int row, QPoint pos, bool copy)
         clearDropPreview();
         return {};
     }
-    if (previewReorder_) session_->previewLayerDrop(layer, target.ref, target.into, target.depth, copy);
+    if (target.into && session_->doc().layer(target.ref).frame) session_->clearLayerDrop(); // l'ordre des calques n'y change pas
+    else if (previewReorder_) session_->previewLayerDrop(layer, target.ref, target.into, target.depth, copy);
     return target.mark;
 }
 
@@ -2008,6 +2009,16 @@ bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
     const DropTarget target = dropTarget(pos);
     const int layer = layerIndexOfRow(row);
     if (target.mark.isEmpty() || layer < 0 || layer >= session_->doc().layerCount() || effects_[static_cast<size_t>(row)] != -1) return false;
+    if (const img::Document& doc = session_->doc(); target.into && doc.layer(target.ref).frame) {
+        const bool several = doc.isSelected(layer) && doc.selectedBlocks().size() > 1;
+        // Des pixels lâchés sur un cadre plein laissent tout en place ; un objet dynamique remplace l'image (PhotoCraft #17321)
+        if (!several && !doc.layer(layer).smart && doc.layer(layer).hasPixels() && img::frameContent(doc, target.ref) >= 0) return false;
+        QString why;
+        if (several) why = tr("Un cadre ne contient qu'une image.");
+        else if (session_->fillFrame(doc.layer(target.ref).uid, doc.layer(layer).uid, copy, &why)) return true;
+        if (!why.isEmpty()) emit session_->refused(why);
+        return false;
+    }
     this->target(layer);
     const std::optional<img::Document> before = recorder::on() ? std::optional(session_->doc()) : std::nullopt;
     if (!session_->moveSelectedBlocks(target.ref, target.into, target.depth, copy)) return false;
