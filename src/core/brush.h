@@ -187,6 +187,7 @@ struct BrushSettings {
     }
     // La Forme double garde sa proportion avec la pointe principale
     void resizeWithDual(float newSize);
+    bool operator==(const BrushSettings&) const = default;
 };
 
 // Gomme en mode Pavé : côté du carré à 33,33 % du zoom, 47 pixels mesurés au lieu de 48. La fraction, trop petite pour

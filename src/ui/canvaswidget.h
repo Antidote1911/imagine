@@ -54,6 +54,13 @@ struct Op;
 // L'encre du nom d'un plan de travail sur une table de montage de cette couleur
 QColor boardNameInk(const QColor& ground, bool chosen);
 
+struct PaintPlan;
+class LazySource;
+namespace brushpreview {
+struct Result;
+struct Target;
+}
+
 class CanvasWidget : public QWidget {
     Q_OBJECT
 public:
@@ -113,6 +120,10 @@ public:
     static QString formatRefusal(Tool tool, img::PixelFormat f); // pourquoi l'outil refuse ce mode ; vide : il marche
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
+
+    // L'aperçu du prochain clic est montré et à jour, et combien ont été calculés
+    bool brushResultShown() const;
+    int brushResultRuns() const;
 
     void zoomBy(double factor);
     void zoomTo(double zoom, QPointF anchor); // anchor : point de la vue qui reste fixe
@@ -1536,6 +1547,39 @@ private:
     void paintMirror(const std::vector<img::SmoothPoint>& points);
     void paintThrough(const img::SmoothPoint& p); // passe par le lissage
     void beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
+    // Ce qu'un appui peindra, selon l'outil (brushpreview.h) : pour beginPaint, et sans un message ni une trace (quiet) pour l'aperçu
+    // du prochain clic. Rien : l'appui serait refusé
+    Tool retouchTool(Qt::KeyboardModifiers mods) const; // Alt compris
+    PaintPlan retouchPlan(const img::Layer& layer, Qt::KeyboardModifiers mods) const;
+    std::optional<PaintPlan> clonePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool quiet, QPointF* offset = nullptr);
+    struct HistoryInk {
+        img::Plane snap;
+        img::PixelSource source;
+        std::shared_ptr<const img::IndexedSource> indexed;
+    };
+    bool takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) const;
+    std::optional<HistoryInk> historyInk(const img::Layer& layer, bool art, bool erases, bool quiet);
+    PaintPlan strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history, quint64 seed, bool quiet);
+    std::function<img::PixelSource(const img::Rect*)> patternInk(const img::Pattern& pattern, const img::PatternPlacement& place, const std::shared_ptr<const img::DocumentColor>& exact, bool mask,
+                                                                 bool quiet, QString* key, std::function<void(img::BrushStroke&)>* dabs = nullptr);
+    // Aperçu du prochain clic sous la pointe (canvasbrushpreview.cpp). Le document est peint et composé à part, dans un autre fil :
+    // le pointeur n'attend jamais
+    struct BrushPreview;
+    std::shared_ptr<BrushPreview> brushPreview_; // fait à la première demande
+    BrushPreview& brushPreview();
+    bool brushPreviewWanted() const;
+    void syncBrushPreview(bool moved); // le pointeur, l'image ou un réglage a pu changer
+    void followBrushPreview(QEvent* e);
+    void holdBrushPreview();           // un appui : plus d'aperçu jusqu'au prochain mouvement
+    void hideBrushPreview();
+    void startBrushPreview();
+    void brushPreviewDone(const std::shared_ptr<const brushpreview::Result>& result, double ms);
+    void updateShown(const img::Rect& r); // la zone r du document est à redessiner
+    std::optional<PaintPlan> previewPlan(const img::Document& doc, QPointF at, brushpreview::Target& target);
+    std::shared_ptr<const brushpreview::Result> shownBrushPreview(int level) const;
+    quint64 previewSeed(bool take); // la graine du prochain trait ; take : il part
+    std::shared_ptr<const img::Pattern> previewPattern(const img::Pattern& pattern);
+    std::shared_ptr<LazySource> previewSource(const QString& key, std::function<img::PixelSource()> make);
     img::Rect paintStep(float x, float y, float p, const img::PenPose& pose = {});
     void showPaintChange(img::Rect changed);
     void previewHealing();
@@ -1733,7 +1777,6 @@ private:
 public:
     // La symétrie de peinture en vigueur sur ce document, sauf pour Contour du tracé
     std::optional<img::Symmetry> activeSymmetry() const;
-    void mirrorStroke(); // le trait en cours, aussi posé à travers les copies de la symétrie
     bool beginSymmetryTransform(); // « Transformer la symétrie » : la boîte de Transformation manuelle autour des axes
 private:
     PathGrab pathGrab_;

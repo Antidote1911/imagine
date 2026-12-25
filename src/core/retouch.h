@@ -59,6 +59,7 @@ struct RetouchSettings {
     bool protectForeground = false;
     // Remplacement de couleur et Gomme d'arrière-plan : la tolérance suit la pression du stylet, tampon par tampon
     bool pressureTolerance = false;
+    bool operator==(const RetouchSettings&) const = default;
 };
 
 // Fonctions par couleur (RVB droit, 0 à 1), exposées pour les tests

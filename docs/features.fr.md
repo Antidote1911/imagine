@@ -843,6 +843,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   taille), l’épaisseur du contour, la croix au centre de la pointe, et ce qui reste visible pendant le trait. Réglez à part
   le curseur des autres outils et la couleur de l’aperçu de la forme. **Verr. maj** échange le curseur précis et la pointe.
   Les autres outils montrent leur propre pointeur, ou une croix ouverte en Précis.
+- Aperçu du pinceau : le résultat du prochain clic se voit sous la pointe avant de cliquer (Pinceau, Crayon, Gomme, tampons,
+  Correcteur, Densité, Goutte d'eau, Netteté, Forme d'historique…), sur un calque, un masque ou une couche alpha. Une grande
+  pointe attend que le pointeur s'arrête. Préférences › Curseurs permet de le couper.
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.

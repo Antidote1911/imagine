@@ -676,6 +676,8 @@ public:
     // Options d'affichage du masque de fusion : couleur et opacité (%) de la surimpression (pas un état d'historique)
     void setMaskOverlay(img::Rgba8 color, int opacity);
     img::Plane* paintTarget(); // le masque ou les pixels du calque actif
+    // Change dès que le document peut avoir changé : le même nombre, le même document
+    uint64_t changes() const { return changes_; }
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();
     img::ToolColor targetColor(const img::ToolColor& c) const { return grayTarget() || spotTarget() ? img::ToolColor(targetColor(static_cast<const img::Rgba8&>(c))) : docColor(c); }
@@ -692,6 +694,8 @@ public:
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
     bool pencilMaskTarget() const;
     img::ToolColor pencilColor(const img::ToolColor& c) const;
+    // La même, sur pencilMaskTarget, sans plus rien lire de la session : un autre fil peut l'appeler
+    std::function<img::ToolColor(const img::ToolColor&)> pencilMaskColors() const;
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
     img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits
@@ -1480,6 +1484,7 @@ signals:
     void samplersChanged();
 
 private:
+    uint64_t changes_ = 0;
     void beforeTargetChange();
     enum class Nudge { None, First, Join, Recorded };
     Nudge nudge_ = Nudge::None;

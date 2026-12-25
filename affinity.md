@@ -21,10 +21,13 @@ suit PhotoCraft.
 
 Le résultat du prochain clic se voit sous le pointeur, avant de cliquer.
 
-- [ ] Pinceau, Crayon et Gomme : pointe, couleur, opacité, mode de fusion, sélection et verrous compris.
-- [ ] Tampon de duplication, Correcteur, Densité, Goutte d'eau, Netteté et autres outils de retouche.
-- [ ] Sur un masque, une couche alpha et en mode Masque.
-- [ ] Réglage pour le couper ; rien dans l'historique ni dans le document ; pointeur aussi fluide sur 24 Mpx avec une grande pointe.
+- [x] Pinceau, Crayon et Gomme : pointe, couleur, opacité, mode de fusion, sélection et verrous compris.
+- [x] Tampons de duplication et de motif, Correcteur, Densité, Éponge, Goutte d'eau, Netteté, Remplacement de couleur, Forme d'historique.
+- [x] Sur un masque, une couche alpha et en mode Masque.
+- [x] Réglage pour le couper (Préférences › Curseurs) ; rien dans l'historique ni dans le document ; pointeur aussi fluide sur 24 Mpx, une
+  grande pointe attendant une pause.
+- [ ] Pas encore d'aperçu : Correcteur localisé, Suppression, Pinceau mélangeur, Forme d'historique artistique, Gomme d'arrière-plan, Pinceau
+  de réglage, masque de filtre d'un objet dynamique, ligne avec Maj.
 
 ## 2. Dispersion depuis un calque
 

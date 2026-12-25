@@ -281,4 +281,53 @@ std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::v
     return pixels;
 }
 
+void composeLevel(const Document& doc, const Pyramid::Look& look, int level, Rect r, uint8_t* out, std::ptrdiff_t stride)
+{
+    const auto sizeAt = [&look](int l) { return std::pair((look.width + (1 << l) - 1) >> l, (look.height + (1 << l) - 1) >> l); };
+    const auto [w, h] = sizeAt(level);
+    r = r.intersected({0, 0, w, h});
+    if (r.empty()) return;
+    // Taille réelle : par tuiles, comme la pyramide
+    Rect at = Rect{r.x << level, r.y << level, r.w << level, r.h << level}.intersected({0, 0, look.width, look.height});
+    std::vector<uint8_t> px(level > 0 ? static_cast<size_t>(at.w) * static_cast<size_t>(at.h) * 4 : 0);
+    uint8_t* const base = level > 0 ? px.data() : out;
+    const std::ptrdiff_t baseStride = level > 0 ? static_cast<std::ptrdiff_t>(at.w) * 4 : stride;
+    const int tx0 = at.x / kTile, ty0 = at.y / kTile, columns = (at.right() - 1) / kTile - tx0 + 1, rows = (at.bottom() - 1) / kTile - ty0 + 1;
+    const auto hold = doc.spatialHold();
+    const bool sourced = look.source && viewIsPlain(doc);
+    parallelFor(static_cast<size_t>(columns) * static_cast<size_t>(rows), [&](size_t i) {
+        const int tx = tx0 + static_cast<int>(i) % columns, ty = ty0 + static_cast<int>(i) / columns;
+        const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(at);
+        uint8_t* const to = base + (part.y - at.y) * baseStride + static_cast<std::ptrdiff_t>(part.x - at.x) * 4;
+        if (sourced) look.source(doc, part, to, baseStride);
+        else compositeView(doc, part, to, baseStride);
+        if (look.filter) look.filter(to, part.w, part.h, baseStride);
+    });
+    // Puis les moyennes de Pyramid::compute, d'un niveau au suivant
+    for (int l = 1; l <= level; ++l) {
+        const Rect from = at;
+        const auto [lw, lh] = sizeAt(l);
+        const int k = level - l;
+        at = Rect{r.x << k, r.y << k, r.w << k, r.h << k}.intersected({0, 0, lw, lh});
+        std::vector<uint8_t> half(l < level ? static_cast<size_t>(at.w) * static_cast<size_t>(at.h) * 4 : 0);
+        uint8_t* const to = l < level ? half.data() : out;
+        const std::ptrdiff_t toStride = l < level ? static_cast<std::ptrdiff_t>(at.w) * 4 : stride;
+        parallelFor(static_cast<size_t>(at.h), [&](size_t row) {
+            const int y = static_cast<int>(row);
+            const uint8_t* const upper = px.data() + static_cast<size_t>(y) * 2 * static_cast<size_t>(from.w) * 4;
+            const uint8_t* const lower = y * 2 + 1 < from.h ? upper + static_cast<size_t>(from.w) * 4 : upper; // au bord, le pixel manquant est son voisin
+            uint8_t* dst = to + y * toStride;
+            for (int x = 0; x < at.w; ++x, dst += 4) {
+                const size_t left = static_cast<size_t>(x) * 8, right = x * 2 + 1 < from.w ? left + 4 : left;
+                if (look.sampled) {
+                    std::copy_n(upper + left, 4, dst);
+                    continue;
+                }
+                for (size_t c = 0; c < 4; ++c) dst[c] = static_cast<uint8_t>((upper[left + c] + upper[right + c] + lower[left + c] + lower[right + c] + 2) >> 2);
+            }
+        });
+        px = std::move(half);
+    }
+}
+
 } // namespace img

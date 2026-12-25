@@ -9329,6 +9329,57 @@ static void testPyramidSampling()
     check(false);
 }
 
+// Une zone composée à part a, à tout niveau, les pixels des tuiles de la pyramide ; l'image fusionnée d'une zone, ceux de l'image
+static void testComposeLevel()
+{
+    for (const SampleType sample : {SampleType::U8, SampleType::U16}) {
+        Document d(1101, 705);
+        d.color.format.sample = sample;
+        for (int i = 0; i < 2; ++i) {
+            d.addLayer("a");
+            std::vector<uint8_t> px(1101 * 705 * 4);
+            uint32_t v = 3 + static_cast<uint32_t>(i);
+            for (size_t k = 0; k < px.size(); k += 4) {
+                v = v * 1664525 + 1013904223;
+                const uint8_t a = i ? static_cast<uint8_t>(v >> 8) : 255;
+                for (size_t c = 0; c < 3; ++c) px[k + c] = static_cast<uint8_t>((v >> (24 - 4 * c) & 255) * a / 255);
+                px[k + 3] = a;
+            }
+            d.layer(i).pixels.writeRect(d.bounds(), px.data(), 1101 * 4);
+        }
+        settle(d, nullptr);
+        for (const bool sampled : {false, true}) {
+            Pyramid p;
+            p.reset(1101, 705);
+            p.setSampled(sampled);
+            p.setDisplayFilter([](uint8_t* rgba, int w, int h, std::ptrdiff_t stride) {
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) std::swap(rgba[y * stride + x * 4], rgba[y * stride + x * 4 + 1]);
+            });
+            for (int level = 0; level < p.levels(); ++level) {
+                const Rect all = p.extent(level);
+                p.prepare(d, level, all);
+                for (const Rect& r : {all, Rect{all.w / 3, all.h / 4, all.w / 2, all.h / 2}, Rect{all.w - 7, all.h - 5, 7, 5}, Rect{all.w / 2 + 1, 3, 1, 1}}) {
+                    std::vector<uint8_t> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+                    composeLevel(d, p.look(), level, r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+                    bool same = true;
+                    for (int y = 0; y < r.h; ++y)
+                        for (int x = 0; x < r.w; ++x) {
+                            const Pyramid::Slot* s = p.slot(level, (r.x + x) / kTile, (r.y + y) / kTile);
+                            same = same && s && std::memcmp(s->tile->at((r.x + x) % kTile, (r.y + y) % kTile), &px[(static_cast<size_t>(y) * r.w + x) * 4], 4) == 0;
+                        }
+                    CHECK(same);
+                }
+            }
+        }
+        const Plane whole = mergedPlane(d), part = mergedPart(d, {300, 280, 90, 40});
+        bool same = true;
+        for (int y = 280; y < 320; ++y)
+            for (int x = 300; x < 390; ++x) same = same && whole.pixelAt(x, y) == part.pixelAt(x, y);
+        CHECK(same && part.pixels.allocatedTiles() == 1);
+    }
+}
+
 static void testPyramidCache()
 {
     Document doc(9 * kTile + 3, 5 * kTile + 1);
@@ -44687,6 +44738,7 @@ static void testFrequencySeparation()
     X(testOutlineFill) \
     X(testBrushCursor) \
     X(testPyramid) \
+    X(testComposeLevel) \
     X(testPyramidCache) \
     X(testPyramidSampling) \
     X(testGeometry) \

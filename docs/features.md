@@ -772,6 +772,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   outline weight, the crosshair in the brush tip and what stays visible during a stroke. Set the cursor of other tools
   and the brush preview color separately. **Caps Lock** swaps the precise cursor and the brush tip.
   Other tools show their own pointer, or an open crosshair when set to Precise.
+- Brush preview: the result of the next click shows under the tip before you click (Brush, Pencil, Eraser, stamps,
+  Healing Brush, Dodge, Blur, Sharpen, History Brush…), on a layer, a mask or an alpha channel. A large tip waits for the
+  pointer to pause. Preferences › Cursors turns it off.
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.

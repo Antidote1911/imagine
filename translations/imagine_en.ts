@@ -20369,6 +20369,14 @@ Do you want to continue?</translation>
         <translation>The first enabled disk is used; the next one takes over when it is full, unavailable or at its size limit. For now they only receive older history states: the layers of open documents stay in memory. 5% of the disk, and at least 1 GB, always stay free.</translation>
     </message>
     <message>
+        <source>Montrer sous la pointe le résultat du prochain clic</source>
+        <translation>Preview the Next Click Under the Brush Tip</translation>
+    </message>
+    <message>
+        <source>Avant de cliquer, l&apos;image montre ce que l&apos;outil de peinture ou de retouche y ferait. Une grande forme attend que le pointeur s&apos;arrête.</source>
+        <translation>Before you click, the image shows what the painting or retouching tool would do there. A large brush waits for the pointer to pause.</translation>
+    </message>
+    <message>
         <source>Afficher les menus contextuels et déroulants simplifiés</source>
         <translation>Show Simplified Context and Flyout Menus</translation>
     </message>

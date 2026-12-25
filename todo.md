@@ -71,6 +71,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   un masque sont refusés, comme Coller dedans et dehors dans un groupe tout verrouillé ; le verrou des pixels empêche d'appliquer le masque.
   Ajouter un masque le donne à tous les calques choisis qui n'en ont pas, en une étape. Essai `maskLockAll`.
 - Contrôle des séries 259 et 260 : 987 essais d'interface et `core_test` sans échec ; 41 puis 60 essais liés sous AddressSanitizer et UBSan, aucun défaut.
+- [x] Aperçu réel du pinceau (chantier 1 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 261 : le résultat du prochain clic se voit sous la
+  pointe, identique au clic au pixel près en 8, 16 et 32 bits. Essais `brushResultPreview`, `brushResultPreviewRetouch`,
+  `brushResultPreviewModes`, `brushResultPreviewLeaves`. Mesuré sur 6000 × 4000 en 8, 16 et 32 bits : trait inchangé, survol au plus 0,011 ms de plus en
+  médiane. Au stylet, l'aperçu suppose la pression entière. À essayer sur une vraie carte graphique et avec un vrai stylet ; sous Xvfb en
+  OpenGL, `brushResultPreviewLeaves` échoue à l'étape de la touche X, sans doute faute de gestionnaire de fenêtres.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.

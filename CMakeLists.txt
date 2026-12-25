@@ -451,6 +451,8 @@ add_library(imagine_ui STATIC
     src/ui/colorwell.h    src/ui/colorwell.cpp
     src/ui/colorhud.h     src/ui/colorhud.cpp
     src/ui/paintcursors.h src/ui/paintcursors.cpp
+    src/ui/brushpreview.cpp
+    src/ui/canvasbrushpreview.cpp
     src/ui/canvasgestures.cpp
     src/ui/canvasreadout.cpp
     src/ui/canvasgradient.cpp
