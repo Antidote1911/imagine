@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -93,6 +94,22 @@ struct LayerMask : Plane {
     int count() const { return 1 + static_cast<int>(more.size()); }
     LayerMask& at(int k) { return k == 0 ? *this : more[static_cast<size_t>(k - 1)]; }
     const LayerMask& at(int k) const { return k == 0 ? *this : more[static_cast<size_t>(k - 1)]; }
+    // La liste entière, chaque masque sans les autres ; put la remet, le premier devenant le masque du calque
+    std::vector<LayerMask> take()
+    {
+        std::vector<LayerMask> all = std::move(more);
+        more.clear();
+        all.insert(all.begin(), std::move(*this));
+        return all;
+    }
+    void put(std::vector<LayerMask> all) // au moins un masque
+    {
+        std::vector<LayerMask> rest(std::make_move_iterator(all.begin() + 1), std::make_move_iterator(all.end()));
+        *this = std::move(all.front());
+        more = std::move(rest);
+        // Seul, ajouter et exclure valent croiser : le calque redevient un calque à un masque ordinaire
+        if (more.empty() && op != MaskOp::Subtract) op = MaskOp::Intersect;
+    }
     int indexOf(uint64_t mask) const // -1 : pas dans la liste
     {
         for (int k = 0; k < count(); ++k)

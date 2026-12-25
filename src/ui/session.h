@@ -461,8 +461,20 @@ public:
     enum class MaskKind { RevealAll, HideAll, RevealSelection, HideSelection, FromTransparency };
     bool hasMask() const { return doc_.activeLayer() && doc_.activeLayer()->mask.has_value(); }
     bool addMask(MaskKind kind);
-    void deleteMask();
-    void applyMask();
+    void deleteMask(); // des masques composés, le masque choisi seul
+    void applyMask();  // tous les masques composés ensemble
+    // Masques composés (LayerMask::more) : l'un des masques du calque actif est choisi. C'est lui que peignent les outils et que
+    // règlent les commandes ; les autres calques n'ont que leur premier masque de choisi. Le choix n'est pas dans l'historique.
+    const img::LayerMask* chosenMask() const { return doc_.chosenMask(); }
+    void chooseMask(int k); // le masque k devient aussi la cible
+    bool canAddExtraMask() const;
+    bool addExtraMask(); // un masque de plus, choisi : d'après la sélection, sinon blanc ; il croise les autres
+    bool setMaskOp(img::MaskOp op);
+    bool setMaskInverted(bool on); // les pixels du masque ne changent pas
+    bool canMoveMask(int by) const;
+    bool moveMask(int by); // de rang dans la liste : l'ordre compte pour soustraire et exclure
+    bool renameMask(const QString& name);
+    static QString maskName(const img::LayerMask& mask, int k); // vide : « Masque » et son rang
     // Calque › Nouveau › Calque par Copier / par Couper (règles de PhotoCraft) : les pixels sélectionnés (sans
     // sélection, tout le calque) vont sur un nouveau calque au-dessus, et la sélection est désactivée. Sans
     // sélection, « par Copier » duplique le calque. Faux si la zone sélectionnée est vide.
@@ -471,14 +483,15 @@ public:
     int deleteEmptyLayers();
     int flattenAllMasks();
     // layer : un autre calque que le calque actif, qui reste choisi (Maj + clic sur une vignette, clic sur un lien)
-    void setMaskEnabled(bool on, int layer = -1);
+    // mask : son rang ; -1, le masque choisi
+    void setMaskEnabled(bool on, int layer = -1, int mask = -1);
     void resetMask(); // le masque du calque actif tout blanc, ses réglages gardés
     // Panneau Propriétés : densité (0 à 1) et contour progressif (px) du masque du calque actif. Sans validation,
     // l'aspect change seulement (glisser d'un curseur) ; commitMaskEdit() fait l'état d'historique.
     bool setMaskProperties(float density, float feather, bool validate);
     void commitMaskEdit();
     bool setVectorMaskProperties(float density, float feather, bool validate); // même chose, masque vectoriel
-    void setMaskLinked(bool on, int layer = -1);
+    void setMaskLinked(bool on, int layer = -1, int mask = -1);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible
     bool editingMask() const { return alphaTarget() < 0 && (((editingMask_ || activeIsAdjustment()) && hasMask()) || editingFilterMask()); }
     // Masque filtrant (filtres dynamiques) de l'objet dynamique actif, cible des outils et des filtres
@@ -700,8 +713,10 @@ public:
     std::array<float, 4> mixerColor(const img::ToolColor& straight) const;
     std::array<float, 3> docColor(const std::array<float, 3>& c) const;
     img::TextContent docText(img::TextContent t, const img::TextContent* before = nullptr) const;
-    // Ctrl + clic sur une vignette : la sélection devient la transparence du calque i, ou son masque.
-    void selectFromLayer(int i, bool fromMask, img::Mask::Op op = img::Mask::Op::Replace);
+    // Ctrl + clic sur une vignette : la sélection devient la transparence du calque i, ou son masque de ce rang (-1 : le masque
+    // choisi ; kAllMasks : le résultat de tous).
+    static constexpr int kAllMasks = -2;
+    void selectFromLayer(int i, bool fromMask, img::Mask::Op op = img::Mask::Op::Replace, int mask = -1);
     void selectFromVectorMask(int i, img::Mask::Op op = img::Mask::Op::Replace); // sa forme seule, même désactivé (PhotoCraft)
 
     // Sélection. combineSelection() applique une forme tracée par un outil, selon le mode de l'outil.
@@ -1639,6 +1654,8 @@ private:
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
     uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()
+    img::LayerMask* maskAt(img::Layer* layer, int k); // k = -1 : le masque choisi du calque actif, le premier d'un autre
+    bool changeMasks(const std::function<void(img::LayerMask& list, int chosen)>& change, const QString& label);
     uint64_t vectorMaskTarget_ = 0; // le calque dont le masque vectoriel est visé ; 0 : aucun
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
     std::map<uint64_t, std::string> typedNames_;

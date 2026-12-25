@@ -1292,7 +1292,7 @@ void LiquifyDialog::maskFrom(int mode, int source)
         fn = [target](double x, double y) { return target->pixelAt(static_cast<int>(x), static_cast<int>(y)).a / 255.0f; };
     } else {
         if (!layer || !layer->mask) return;
-        const img::LayerMask* m = &*layer->mask;
+        const auto m = std::make_shared<const img::LayerMask>(img::mergedMask(*layer->mask, doc.bounds())); // le résultat des masques composés
         fn = [m](double x, double y) { return m->value(static_cast<int>(x), static_cast<int>(y)) / 255.0f; };
     }
     pushUndo();

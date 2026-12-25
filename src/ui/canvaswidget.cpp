@@ -3971,7 +3971,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             // Alt + clic : prélève la couleur de premier plan (le gris du masque s'il est ciblé) et le bouton reste (PhotoCraft #20043)
             const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
             if (session_->editingMask() && !session_->editingFilterMask() && session_->docRect().contains(at)) {
-                const int gray = session_->doc().activeLayer()->mask->value(at.x(), at.y());
+                const int gray = session_->chosenMask()->value(at.x(), at.y());
                 emit colorPicked(QColor(gray, gray, gray), false);
             } else if (!session_->editingMask()) {
                 pickBackground_ = false;

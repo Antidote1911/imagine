@@ -2889,10 +2889,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.layerMask.delete"), {[this] { if (Session* s = idleSession()) s->deleteMask(); }}},
         {QStringLiteral("layer.layerMask.apply"), {[this] { if (Session* s = idleSession()) s->applyMask(); }}},
         {QStringLiteral("layer.layerMask.enabled"), {[this] {
-             if (Session* s = idleSession(); s && s->hasMask()) s->setMaskEnabled(!s->doc().activeLayer()->mask->enabled);
+             if (Session* s = idleSession(); s && s->hasMask()) s->setMaskEnabled(!s->chosenMask()->enabled);
          }}},
         {QStringLiteral("layer.layerMask.linked"), {[this] {
-             if (Session* s = idleSession(); s && s->hasMask()) s->setMaskLinked(!s->doc().activeLayer()->mask->linked);
+             if (Session* s = idleSession(); s && s->hasMask()) s->setMaskLinked(!s->chosenMask()->linked);
          }}},
         {QStringLiteral("image.rotation.arbitrary"), {[this] { rotateDialog(); }}},
         {QStringLiteral("edit.freeTransform"), {[this] { startTransform(int(CanvasWidget::TransformMode::Free)); }}},
@@ -11164,7 +11164,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             auto* box = new QWidget;
             auto* v = new QVBoxLayout(box);
             v->setContentsMargins(10, 8, 10, 4);
-            PropertiesPanel::maskSliders(box, v, QStringLiteral("maskTaskBar"), l->mask->density, l->mask->feather, true,
+            PropertiesPanel::maskSliders(box, v, QStringLiteral("maskTaskBar"), s->chosenMask()->density, s->chosenMask()->feather, true,
                                          [this](float d, float f, bool validate) {
                                              if (CanvasWidget* v2 = currentCanvas()) v2->session()->setMaskProperties(d, f, validate);
                                          }, [this] {
@@ -11374,8 +11374,8 @@ void MainWindow::updateTaskBar()
     for (const char* name : {"cropTaskBarCancel", "cropTaskBarDone"})
         if (auto* b = taskBar_->findChild<QToolButton*>(QLatin1String(name))) b->setVisible(c->cropPending());
     if (auto* toggle = taskBar_->findChild<QToolButton*>(QStringLiteral("maskTaskBarToggle"))) {
-        const img::Layer* l = c->session()->doc().activeLayer();
-        const QString tip = l && l->mask && !l->mask->enabled ? tr("Activer le masque") : tr("Désactiver le masque");
+        const img::LayerMask* m = c->session()->chosenMask();
+        const QString tip = m && !m->enabled ? tr("Activer le masque") : tr("Désactiver le masque");
         toggle->setToolTip(tip);
         toggle->setAccessibleName(tip);
     }
@@ -15057,9 +15057,9 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer) && !layer->pixelsLocked());
     commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
     for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
-    commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && layer->mask->enabled ? tr("Désactiver le masque de fusion")
+    commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && s->chosenMask()->enabled ? tr("Désactiver le masque de fusion")
                                                                                                  : tr("Activer le masque de fusion"));
-    commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && layer->mask->linked ? tr("Délier le masque de fusion")
+    commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && s->chosenMask()->linked ? tr("Délier le masque de fusion")
                                                                                                : tr("Lier le masque de fusion"));
     // Masque vectoriel : un calque de forme a déjà le sien (sa forme) ; un groupe en prend un comme un calque
     const bool vmask = layer && layer->vmask, shape = layer && layer->shape;
@@ -15322,7 +15322,7 @@ QString MainWindow::statusInfoText(StatusInfo info) const
             const img::Layer& l = d.layer(i);
             const img::Rect b = l.bounds().intersected(d.bounds());
             layered += static_cast<double>(b.w) * b.h * (l.background ? colors : colors + 1) * sample;
-            if (l.mask) layered += static_cast<double>(d.width()) * d.height();
+            if (l.mask) layered += static_cast<double>(d.width()) * d.height() * l.mask->count();
         }
         return tr("Doc : %1/%2").arg(psBytes(flat), psBytes(std::max(flat, layered)));
     }

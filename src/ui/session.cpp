@@ -595,7 +595,7 @@ std::pair<qint64, qint64> Session::documentSizes() const
                 const img::Rect b = l.bounds().intersected(doc_.bounds());
                 layered += static_cast<qint64>(b.w) * b.h * (l.background ? 3 : 4);
             }
-            if (l.mask) layered += static_cast<qint64>(doc_.width()) * doc_.height();
+            if (l.mask) layered += static_cast<qint64>(doc_.width()) * doc_.height() * l.mask->count();
         }
         layered = std::max(layered, flat);
     }
@@ -1855,10 +1855,15 @@ std::optional<Session::FadeSource> Session::fadeSource() const
     for (size_t k = 0; k < now->size(); ++k) {
         const auto &a = (*was)[k], &b = (*now)[k];
         if (a.uid != b.uid || a.mask.has_value() != b.mask.has_value()) return std::nullopt;
-        const bool pixels = changed(a, b), mask = a.mask && changed(*a.mask, *b.mask);
+        // Un seul des masques composés peut avoir changé, celui qui est choisi
+        if (a.mask && a.mask->count() != b.mask->count()) return std::nullopt;
+        int which = -1, touched = 0;
+        for (int m = 0; a.mask && m < a.mask->count(); ++m)
+            if (changed(a.mask->at(m), b.mask->at(m))) which = m, ++touched;
+        const bool pixels = changed(a, b), mask = touched > 0;
         if (!pixels && !mask) continue;
-        if (b.uid != active->uid || (pixels && mask) || mask != editingMask()) return std::nullopt;
-        if (mask) source = FadeSource{i, &*a.mask, &*b.mask};
+        if (b.uid != active->uid || (pixels && mask) || mask != editingMask() || (mask && (touched > 1 || which != doc_.chosenMaskIndex()))) return std::nullopt;
+        if (mask) source = FadeSource{i, &a.mask->at(which), &b.mask->at(which)};
         else if (active->hasPixels() && !active->smart && !active->text) source = FadeSource{i, &a, &b};
     }
     return source;
@@ -2842,7 +2847,7 @@ img::Mask Session::selectAndMaskStart(bool targetMask) const
 {
     const img::Layer* l = doc_.activeLayer();
     const bool mask = l && l->mask;
-    if (mask && (targetMask || !doc_.hasSelection())) return img::selectionFromMask(*l->mask, doc_.width(), doc_.height());
+    if (mask && (targetMask || !doc_.hasSelection())) return img::selectionFromMask(*doc_.chosenMask(), doc_.width(), doc_.height());
     return doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
 }
 
@@ -2850,6 +2855,14 @@ Session::RefineOutput Session::defaultRefineOutput() const
 {
     const img::Layer* l = doc_.activeLayer();
     return !doc_.hasSelection() && l && l->mask ? RefineOutput::LayerMask : RefineOutput::Selection;
+}
+
+// Remplace les pixels d'un masque et garde le reste : réglages, place dans la liste et identifiant
+static void replacePixels(img::LayerMask* mask, img::LayerMask pixels)
+{
+    mask->x = pixels.x;
+    mask->y = pixels.y;
+    mask->pixels = std::move(pixels.pixels);
 }
 
 bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Document>* newDocument)
@@ -2877,13 +2890,13 @@ bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Docum
         unlockBackground(layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
         img::LayerMask m = img::maskFromSelection(region, true);
         if (layer.mask) {
-            // Le masque garde ses réglages (activé, lié, densité, contour progressif)
-            m.enabled = layer.mask->enabled;
-            m.linked = layer.mask->linked;
-            m.density = layer.mask->density;
-            m.feather = layer.mask->feather;
+            // Le masque garde ses réglages (activé, lié, densité, contour progressif) et sa place parmi les masques composés ;
+            // la région, partie du masque déjà inversé, n'est plus à inverser
+            replacePixels(doc_.chosenMask(), std::move(m));
+            doc_.chosenMask()->inverted = false;
+        } else {
+            layer.mask = std::move(m);
         }
-        layer.mask = std::move(m);
         if (doc_.hasSelection()) {
             lastSelection_ = doc_.selection();
             doc_.clearSelection();
@@ -4017,7 +4030,11 @@ const img::Plane* Session::historyPaintSource(bool erase) const
     const auto* src = layer ? historySourceLayer(*layer, erase) : nullptr;
     if (!src) return nullptr;
     if (editingFilterMask()) return src->smart && src->smart->filterMask ? &*src->smart->filterMask : nullptr;
-    if (editingMask()) return src->mask ? &*src->mask : nullptr;
+    if (editingMask()) { // le même masque ; un masque refait depuis n'en a pas, sauf le premier
+        const int k = src->mask ? src->mask->indexOf(doc_.chosenMask()->id) : -1;
+        if (k >= 0) return &src->mask->at(k);
+        return src->mask && doc_.chosenMaskIndex() == 0 ? &*src->mask : nullptr;
+    }
     return src->hasPixels() ? src : nullptr;
 }
 
@@ -7371,7 +7388,7 @@ bool Session::loadSelection(SelectionSource source, int channel, bool invert, im
         break;
     case SelectionSource::LayerMask:
         if (!l || !l->mask) return false;
-        m = img::selectionFromMask(*l->mask, doc_.width(), doc_.height());
+        m = img::selectionFromMask(*doc_.chosenMask(), doc_.width(), doc_.height());
         break;
     }
     if (invert) m.invert();
@@ -7447,10 +7464,10 @@ std::optional<img::AlphaChannel> Session::channelCopy(int c, const QString& name
         copy = doc_.channels[static_cast<size_t>(c - base)];
         copy.visible = false;
     } else if (c == kMaskChannel) {
-        copy.plane = *doc_.activeLayer()->mask;
-        copy.plane.enabled = true;
-        copy.plane.density = 1.f;
-        copy.plane.feather = 0.f;
+        const img::LayerMask& mask = *doc_.chosenMask();
+        copy.plane = img::LayerMask(mask.outside());
+        replacePixels(&copy.plane, mask);
+        invert = invert != mask.inverted; // la couche montre ce que fait le masque
     } else {
         copy.plane = img::channelFromColor(doc_, c);
     }
@@ -7545,7 +7562,7 @@ img::Plane* Session::paintTarget()
         filterMaskDirty_ = true; // les outils peignent la copie, remise dans l'objet à l'état suivant
         return &*filterMaskWork_;
     }
-    if (editingMask()) return &*layer->mask;
+    if (editingMask()) return doc_.chosenMask();
     if (!layer->hasPixels()) return nullptr; // groupe, calque de réglage ou de remplissage : pas de pixels
     return layer;
 }
@@ -7683,10 +7700,18 @@ void Session::deleteMask()
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask) return;
     const auto anchor = img::patternAnchor(*layer, doc_.bounds());
-    layer->mask.reset();
+    if (const int k = doc_.chosenMaskIndex(), n = layer->mask->count(); n > 1) {
+        // Des masques composés : le masque choisi seul. Le suivant prend sa place, et devient le premier s'il le faut
+        std::vector<img::LayerMask> all = layer->mask->take();
+        all.erase(all.begin() + k);
+        doc_.maskChoice = all[static_cast<size_t>(std::min(k, n - 2))].id;
+        layer->mask->put(std::move(all));
+    } else {
+        layer->mask.reset();
+        editingMask_ = false;
+        doc_.maskView = 0;
+    }
     img::keepPatternTiles(*layer, anchor, doc_.bounds());
-    editingMask_ = false;
-    doc_.maskView = 0;
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Supprimer le masque de fusion"));
@@ -7780,12 +7805,20 @@ img::Layer* Session::layerOrActive(int i)
     return i < 0 ? doc_.activeLayer() : i < doc_.layerCount() ? &doc_.layer(i) : nullptr;
 }
 
-void Session::setMaskEnabled(bool on, int at)
+img::LayerMask* Session::maskAt(img::Layer* layer, int k)
+{
+    if (!layer || !layer->mask) return nullptr;
+    if (k < 0) k = layer == doc_.activeLayer() ? doc_.chosenMaskIndex() : 0;
+    return k < layer->mask->count() ? &layer->mask->at(k) : nullptr;
+}
+
+void Session::setMaskEnabled(bool on, int at, int k)
 {
     img::Layer* layer = layerOrActive(at);
-    if (!layer || !layer->mask || layer->mask->enabled == on) return;
+    img::LayerMask* mask = maskAt(layer, k);
+    if (!mask || mask->enabled == on) return;
     const auto anchor = img::patternAnchor(*layer, doc_.bounds());
-    layer->mask->enabled = on;
+    mask->enabled = on;
     img::keepPatternTiles(*layer, anchor, doc_.bounds());
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -7797,12 +7830,8 @@ void Session::resetMask()
     // Barre des tâches du masque › Réinitialiser le masque de fusion (PhotoCraft) : tout blanc, ses réglages gardés
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask || maskLocked()) return;
-    img::LayerMask reset(255);
-    reset.enabled = layer->mask->enabled;
-    reset.linked = layer->mask->linked;
-    reset.density = layer->mask->density;
-    reset.feather = layer->mask->feather;
-    *layer->mask = std::move(reset);
+    replacePixels(doc_.chosenMask(), img::LayerMask(255));
+    doc_.chosenMask()->inverted = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Réinitialiser le masque de fusion"));
@@ -7814,10 +7843,11 @@ bool Session::setMaskProperties(float density, float feather, bool validate)
     if (!layer || !layer->mask || (layer->allLocks() & img::LockAll)) return false; // Tout verrouiller (PhotoCraft)
     density = std::clamp(density, 0.f, 1.f);
     feather = std::clamp(feather, 0.f, 1000.f);
-    const bool changed = layer->mask->density != density || layer->mask->feather != feather;
+    img::LayerMask& mask = *doc_.chosenMask();
+    const bool changed = mask.density != density || mask.feather != feather;
     if (changed) {
-        layer->mask->density = density;
-        layer->mask->feather = feather;
+        mask.density = density;
+        mask.feather = feather;
         maskEditPending_ = true;
         vectorMaskEdit_ = false;
         emit pixelsChanged(docRect());
@@ -7853,21 +7883,128 @@ void Session::commitMaskEdit()
     commit(vectorMaskEdit_ ? tr("Modifier le masque vectoriel") : tr("Modifier le masque de fusion"));
 }
 
-void Session::setMaskLinked(bool on, int at)
+void Session::setMaskLinked(bool on, int at, int k)
 {
-    img::Layer* layer = layerOrActive(at);
-    if (!layer || !layer->mask || layer->mask->linked == on) return;
-    layer->mask->linked = on;
+    img::LayerMask* mask = maskAt(layerOrActive(at), k);
+    if (!mask || mask->linked == on) return;
+    mask->linked = on;
     emit layersChanged();
     commit(on ? tr("Lier le masque de fusion") : tr("Délier le masque de fusion"));
 }
 
-void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op)
+QString Session::maskName(const img::LayerMask& mask, int k)
+{
+    return mask.name.empty() ? tr("Masque %1").arg(k + 1) : QString::fromStdString(mask.name);
+}
+
+void Session::chooseMask(int k)
+{
+    const img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->mask || k < 0 || k >= layer->mask->count()) return;
+    if (k != doc_.chosenMaskIndex()) {
+        beforeTargetChange();
+        doc_.maskChoice = layer->mask->at(k).id;
+        if (doc_.maskView) emit pixelsChanged(docRect()); // la vue montre le masque choisi
+        if (editingMask()) emit layersChanged();
+    }
+    setEditingMask(true);
+}
+
+bool Session::canAddExtraMask() const
+{
+    return hasMask() && !maskLocked() && doc_.selectedLayers().size() < 2 && doc_.activeLayer()->mask->count() < img::LayerMask::kMaxCount;
+}
+
+bool Session::addExtraMask()
+{
+    if (!canAddExtraMask()) return false;
+    beforeTargetChange();
+    img::Layer& layer = *doc_.activeLayer();
+    const auto anchor = img::patternAnchor(layer, doc_.bounds());
+    img::LayerMask made(255);
+    if (doc_.hasSelection()) {
+        // Comme pour le premier masque, la sélection devient le masque : elle est retirée
+        made = img::maskFromSelection(doc_.selection(), true);
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
+    doc_.maskChoice = made.id;
+    layer.mask->more.push_back(std::move(made));
+    img::keepPatternTiles(layer, anchor, doc_.bounds());
+    editingMask_ = true;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Ajouter un masque de plus"));
+    return true;
+}
+
+bool Session::changeMasks(const std::function<void(img::LayerMask&, int)>& change, const QString& label)
+{
+    if (!hasMask() || maskLocked()) return false;
+    beforeTargetChange();
+    img::Layer& layer = *doc_.activeLayer();
+    const auto anchor = img::patternAnchor(layer, doc_.bounds());
+    const int k = doc_.chosenMaskIndex();
+    doc_.maskChoice = layer.mask->at(k).id; // le même masque reste choisi quand l'ordre change
+    change(*layer.mask, k);
+    img::keepPatternTiles(layer, anchor, doc_.bounds());
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(label);
+    return true;
+}
+
+bool Session::setMaskOp(img::MaskOp op)
+{
+    if (!hasMask() || doc_.chosenMask()->op == op) return false;
+    return changeMasks([op](img::LayerMask& list, int k) { list.at(k).op = op; }, tr("Opération du masque de fusion"));
+}
+
+bool Session::setMaskInverted(bool on)
+{
+    if (!hasMask() || doc_.chosenMask()->inverted == on) return false;
+    return changeMasks([on](img::LayerMask& list, int k) { list.at(k).inverted = on; }, tr("Inverser le masque de fusion"));
+}
+
+bool Session::canMoveMask(int by) const
+{
+    if (!hasMask() || maskLocked() || by == 0) return false;
+    const int to = doc_.chosenMaskIndex() + by;
+    return to >= 0 && to < doc_.activeLayer()->mask->count();
+}
+
+bool Session::moveMask(int by)
+{
+    if (!canMoveMask(by)) return false;
+    return changeMasks(
+        [by](img::LayerMask& list, int k) {
+            std::vector<img::LayerMask> all = list.take();
+            img::LayerMask one = std::move(all[static_cast<size_t>(k)]);
+            all.erase(all.begin() + k);
+            all.insert(all.begin() + k + by, std::move(one));
+            list.put(std::move(all));
+        },
+        tr("Ordre des masques de fusion"));
+}
+
+bool Session::renameMask(const QString& name)
+{
+    const std::string to = name.trimmed().left(255).toStdString();
+    if (!hasMask() || doc_.chosenMask()->name == to) return false;
+    return changeMasks([&to](img::LayerMask& list, int k) { list.at(k).name = to; }, tr("Renommer le masque de fusion"));
+}
+
+void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op, int mask)
 {
     if (i < 0 || i >= doc_.layerCount()) return;
     const img::Layer& l = doc_.layer(i);
-    if (fromMask && !l.mask) return;
-    img::Mask m = fromMask ? img::selectionFromMask(*l.mask, doc_.width(), doc_.height()) : img::selectionFromLayer(l, doc_.width(), doc_.height());
+    const bool result = fromMask && mask == kAllMasks && l.mask;
+    const img::LayerMask* from = !fromMask || result ? nullptr : maskAt(&doc_.layer(i), mask);
+    if (fromMask && !from && !result) return;
+    img::Mask m = result ? img::selectionFromMask(img::mergedMask(*l.mask, doc_.bounds()), doc_.width(), doc_.height())
+                  : from ? img::selectionFromMask(*from, doc_.width(), doc_.height())
+                         : img::selectionFromLayer(l, doc_.width(), doc_.height());
     if (op != img::Mask::Op::Replace) { // ajouter, soustraire, intersection avec la sélection en cours
         combineSelection(m, op, tr("Récupérer la sélection"));
         return;
@@ -7964,7 +8101,7 @@ bool Session::adjustmentBrushObject(std::optional<QPointF> point, QRect rect, co
         l.mask = img::LayerMask(0);
         editingMask_ = true;
     }
-    img::LayerMask& m = *doc_.layer(at).mask;
+    img::LayerMask& m = *maskAt(&doc_.layer(at), -1);
     const img::Rect b = region->bounds.intersected(doc_.bounds());
     std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
     const img::Rect local = b.translated(-m.x, -m.y);
@@ -8331,6 +8468,15 @@ bool Session::rasterizePart(RasterizePart part)
             const img::Rect b = doc_.bounds();
             std::vector<float> cov = img::vectorMaskCoverageExact(vm, b);
             const bool had = l->mask.has_value();
+            if (had && (l->mask->composed() || l->mask->inverted)) {
+                // Des masques composés : il devient le dernier d'entre eux, qui croise le résultat des autres
+                if (l->mask->count() == img::LayerMask::kMaxCount) l->mask = img::mergedMask(*l->mask, b);
+                img::LayerMask made(vm.inverted ? 255 : 0);
+                img::writeCoverage(made.pixels, doc_.color.format.sample, b, cov.data());
+                l->mask->more.push_back(std::move(made));
+                label = tr("Pixelliser le masque vectoriel");
+                break;
+            }
             if (!had) l->mask = img::LayerMask(vm.inverted ? 255 : 0);
             if (had) {
                 std::vector<float> cur(static_cast<size_t>(b.w));

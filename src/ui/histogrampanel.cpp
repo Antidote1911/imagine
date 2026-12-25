@@ -76,7 +76,7 @@ std::optional<img::Document> beforePreview(Session& session)
         img::Document before = doc;
         if (const auto plane = session.paintTargetBeforePreview()) {
             auto& target = before.layer(doc.active());
-            if (session.editingMask() && target.mask) target.mask->pixels = plane->pixels;
+            if (session.editingMask() && target.mask) before.chosenMask()->pixels = plane->pixels;
             else target.pixels = plane->pixels;
         } else session.history().revert(before);
         return before;

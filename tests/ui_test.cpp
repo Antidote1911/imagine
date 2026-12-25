@@ -71008,6 +71008,221 @@ private slots:
         QCOMPARE(s.doc().layerCount(), 2);
     }
 
+    // Masques composés : ajouter, choisir, peindre, régler, ordonner et retirer un masque de plus, en 8, 16 et 32 bits
+    void composedMaskCommands()
+    {
+        for (const img::SampleType depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            CanvasWidget* canvas = w.newDocument(60, 40, false);
+            Session* s = canvas->session();
+            if (depth != img::SampleType::U8) w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            QCOMPARE(s->doc().color.format.sample, depth);
+            QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+            const auto alpha = [](const img::Document& d, int x, int y) {
+                float px[4];
+                d.compositeNative({x, y, 1, 1}, px);
+                return px[3];
+            };
+            const float eps = depth == img::SampleType::U8 ? .0021f : depth == img::SampleType::U16 ? 4e-5f : 1e-6f;
+            const auto shows = [&](int x, int y, double want) {
+                const float got = alpha(s->doc(), x, y);
+                return std::abs(got - want) < eps || (qWarning("%d, %d : %f au lieu de %f", x, y, double(got), want), false);
+            };
+            const auto count = [&] { return s->hasMask() ? s->doc().activeLayer()->mask->count() : 0; };
+            const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+            const auto select = [&](img::Rect r) { s->selectMask(img::Mask::rect(60, 40, r), QStringLiteral("Sélection")); };
+            const auto grey = [&](float v) { // une valeur que 8 bits n'ont pas
+                std::vector<float> row(20 * 40, v);
+                img::writeCoverage(s->paintTarget()->pixels, depth, {20, 0, 20, 40}, row.data());
+                s->commit(QStringLiteral("Gris"));
+            };
+            QVERIFY(!s->canAddExtraMask() && !s->addExtraMask()); // il faut un premier masque
+            select({0, 0, 40, 40});
+            QVERIFY(s->addMask(Session::MaskKind::RevealSelection));
+            select({20, 0, 40, 40});
+            QVERIFY(s->addExtraMask());
+            QCOMPARE(count(), 2);
+            QCOMPARE(label(), QStringLiteral("Ajouter un masque de plus"));
+            QVERIFY(!s->doc().hasSelection() && s->editingMask());
+            QCOMPARE(s->doc().chosenMaskIndex(), 1);
+            QCOMPARE(static_cast<const img::Plane*>(s->paintTarget()), static_cast<const img::Plane*>(&s->doc().activeLayer()->mask->at(1)));
+            QVERIFY(shows(10, 5, 0) && shows(30, 5, 1) && shows(50, 5, 0)); // croiser
+            // Peindre dans le masque choisi laisse l'autre tel quel
+            const float v = 300 / 1024.f;
+            const double g = depth == img::SampleType::U8 ? std::round(v * 255) / 255 : v;
+            grey(v);
+            QVERIFY(shows(30, 5, g));
+            QVERIFY(s->doc().activeLayer()->mask->value(30, 5) == 255);
+            // Le choix n'est pas une étape, et l'annulation le garde
+            const int step = s->history().index(), states = s->history().count();
+            s->chooseMask(0);
+            QCOMPARE(s->doc().chosenMaskIndex(), 0);
+            QCOMPARE(static_cast<const img::Plane*>(s->paintTarget()), static_cast<const img::Plane*>(&*s->doc().activeLayer()->mask));
+            QVERIFY(s->history().index() == step && s->history().count() == states);
+            s->chooseMask(1);
+            // Opérations : le premier masque montre 0 à 40, le second g de 20 à 40 et 1 de 40 à 60
+            QVERIFY(s->setMaskOp(img::MaskOp::Add));
+            QVERIFY(shows(10, 5, 1) && shows(30, 5, 1) && shows(50, 5, 1));
+            QVERIFY(s->setMaskOp(img::MaskOp::Subtract));
+            QVERIFY(shows(10, 5, 1) && shows(30, 5, 1 - g) && shows(50, 5, 0));
+            QVERIFY(s->setMaskOp(img::MaskOp::Exclude));
+            QVERIFY(shows(10, 5, 1) && shows(30, 5, 1 - g) && shows(50, 5, 1));
+            QVERIFY(!s->setMaskOp(img::MaskOp::Exclude)); // rien ne change : pas d'étape
+            s->undo();
+            QCOMPARE(int(s->chosenMask()->op), int(img::MaskOp::Subtract));
+            QCOMPARE(s->doc().chosenMaskIndex(), 1);
+            QVERIFY(s->setMaskInverted(true)); // soustraire l'inverse : a b
+            QVERIFY(shows(10, 5, 0) && shows(30, 5, g) && shows(50, 5, 0));
+            // Densité du seul masque choisi : 1 - 1/2 (1 - (1 - g))
+            QVERIFY(s->setMaskProperties(.5f, 0, true));
+            QVERIFY(shows(30, 5, .5 * g) && shows(10, 5, 0));
+            QCOMPARE(s->doc().activeLayer()->mask->density, 1.f);
+            s->undo();
+            // L'ordre compte : le second d'abord, puis soustraire... le premier croise
+            QVERIFY(s->canMoveMask(-1) && !s->canMoveMask(1) && s->moveMask(-1));
+            QCOMPARE(s->doc().chosenMaskIndex(), 0);
+            QVERIFY(s->chosenMask()->inverted && shows(30, 5, g) && shows(50, 5, 0));
+            s->undo();
+            QCOMPARE(s->doc().chosenMaskIndex(), 1);
+            QVERIFY(s->renameMask(QStringLiteral(" Ciel ")));
+            QCOMPARE(Session::maskName(*s->chosenMask(), 1), QStringLiteral("Ciel"));
+            QCOMPARE(Session::maskName(*s->doc().activeLayer()->mask, 0), QStringLiteral("Masque 1"));
+            // Désactivé : ignoré ; de même par son rang
+            s->setMaskEnabled(false);
+            QVERIFY(shows(10, 5, 1) && shows(30, 5, 1) && shows(50, 5, 0));
+            s->setMaskEnabled(true, s->doc().active(), 1);
+            QVERIFY(shows(30, 5, g));
+            s->setMaskLinked(false);
+            QVERIFY(!s->chosenMask()->linked && s->doc().activeLayer()->mask->linked);
+            // Sélection d'après un masque, inversion comprise, ou d'après le résultat
+            s->selectFromLayer(s->doc().active(), true);
+            QCOMPARE(int(s->doc().selection().at(50, 5)), 0);
+            QCOMPARE(int(s->doc().selection().at(10, 5)), 255);
+            s->selectFromLayer(s->doc().active(), true, img::Mask::Op::Replace, 0);
+            QCOMPARE(int(s->doc().selection().at(30, 5)), 255);
+            s->selectFromLayer(s->doc().active(), true, img::Mask::Op::Replace, Session::kAllMasks);
+            QCOMPARE(int(s->doc().selection().at(30, 5)), int(std::lround(g * 255)));
+            QCOMPARE(int(s->doc().selection().at(10, 5)), 0);
+            s->deselect();
+            // La couche du masque dupliquée : ce que fait ce masque, sans la liste
+            const auto channel = s->channelCopy(Session::kMaskChannel, QStringLiteral("Copie"), false);
+            QVERIFY(channel && channel->plane.more.empty() && !channel->plane.inverted && channel->plane.op == img::MaskOp::Intersect);
+            QCOMPARE(int(channel->plane.value(50, 5)), 0);
+            // Forme d'historique : le même masque dans l'état source
+            QVERIFY(s->setHistorySource(s->history().index()));
+            QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Remplir")));
+            QVERIFY(shows(30, 5, 1)); // inversé et soustrait : son blanc laisse le premier masque tel quel
+            QVERIFY(s->fadeable().has_value());
+            QCOMPARE(s->fillHistory({}, QStringLiteral("Historique")), QString());
+            QVERIFY(shows(30, 5, g));
+
+            // Objet dynamique : les masques vont dans son contenu ou restent au calque, au même aspect
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            QVERIFY(s->doc().activeLayer()->smart);
+            QVERIFY(shows(30, 5, g) && shows(10, 5, 0) && shows(50, 5, 0));
+            s->undo();
+            // Dupliquer le calque, le recevoir dans un document d'une autre profondeur, le convertir : tous les masques suivent
+            const img::Document before = s->doc();
+            QVERIFY(s->duplicateLayer());
+            QVERIFY(count() == 2 && s->doc().activeLayer()->mask->at(1).name == "Ciel" && s->doc().activeLayer()->mask->at(1).op == img::MaskOp::Subtract);
+            s->undo();
+            {
+                CanvasWidget* other = w.newDocument(60, 40, false);
+                Session* o = other->session();
+                w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits32") : QStringLiteral("image.mode.bits16"))->trigger();
+                QVERIFY(o->receiveLayers(before, QStringLiteral("Dupliquer")));
+                const img::Layer& got = *o->doc().activeLayer();
+                QVERIFY(got.mask && got.mask->count() == 2 && got.mask->at(1).inverted && !got.mask->at(1).linked);
+                QVERIFY(got.mask->at(1).pixels.color() == img::coverageColor(o->doc().color.format.sample));
+                QVERIFY(std::abs(alpha(o->doc(), 30, 5) - g) < std::max(eps, 4e-5f));
+            }
+            // Appliquer : le résultat de tous, puis plus aucun masque
+            s->applyMask();
+            QVERIFY(!s->hasMask() && shows(10, 5, 0) && shows(30, 5, g) && shows(50, 5, 0));
+            s->undo();
+            QCOMPARE(count(), 2);
+            // Fusionner avec le calque du dessous : le même aspect
+            s->doc().addLayer("dessus");
+            s->doc().activeLayer()->mask = before.activeLayer()->mask;
+            s->doc().activeLayer()->pixels = before.activeLayer()->pixels;
+            s->doc().layer(0).mask.reset();
+            s->doc().layer(0).pixels.clear();
+            s->commit(QStringLiteral("Deux calques"));
+            s->mergeDown();
+            QVERIFY(s->doc().layerCount() == 1 && !s->hasMask() && shows(30, 5, g) && shows(50, 5, 0));
+            s->undo();
+            // Tout verrouiller garde les masques
+            const int at = s->doc().active(), kept = s->history().index();
+            s->setLayerLocks(at, img::LockAll);
+            const int locked = s->history().index();
+            QVERIFY(!s->canAddExtraMask() && !s->addExtraMask() && !s->setMaskOp(img::MaskOp::Add) && !s->setMaskInverted(false) && !s->moveMask(-1) &&
+                    !s->renameMask(QStringLiteral("x")) && !s->setMaskProperties(.2f, 0, true));
+            s->deleteMask();
+            QCOMPARE(s->history().index(), locked);
+            QCOMPARE(count(), 2);
+            s->setLayerLocks(at, 0);
+            QVERIFY(kept <= locked);
+            // Supprimer le premier : le second prend sa place ; puis le dernier
+            s->chooseMask(0);
+            s->deleteMask();
+            QVERIFY(count() == 1 && s->editingMask() && s->chosenMask()->name == "Ciel" && shows(30, 5, g) && shows(50, 5, 1));
+            s->deleteMask();
+            QVERIFY(!s->hasMask() && !s->editingMask() && shows(10, 5, 1));
+        }
+    }
+
+    // Un trait dans un masque composé : la même image que recomposée en entier, et seule la zone peinte est annoncée
+    void composedMaskStroke()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(600, 400, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll) && s->addExtraMask() && s->addExtraMask());
+        QVERIFY(s->setMaskOp(img::MaskOp::Subtract) && s->setMaskInverted(true));
+        s->chooseMask(1);
+        QVERIFY(s->setMaskProperties(.75f, 0, true));
+        w.tools().foreground = Qt::black;
+        w.tools().brush.size = 20;
+        w.tools().brush.hardness = 1;
+        w.setTool(Tool::Brush);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        for (const int k : {1, 2, 0}) {
+            s->chooseMask(k);
+            QSignalSpy changed(s, &Session::pixelsChanged);
+            const int y = 100 + 80 * k;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, y));
+            QTest::mouseMove(canvas, at(130, y));
+            QTest::mouseMove(canvas, at(160, y));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(160, y));
+            const auto zone = [&] {
+                QRect all;
+                for (const auto& one : changed) all |= one.at(0).toRect();
+                return all;
+            };
+            QTRY_VERIFY(zone().contains(130, y));
+            const QRect all = zone();
+            QVERIFY2(all.width() < 200 && all.height() < 80, qPrintable(QStringLiteral("%1, %2 : %3 × %4").arg(all.x()).arg(all.y()).arg(all.width()).arg(all.height())));
+            QCOMPARE(int(s->chosenMask()->value(130, y)), 0);
+        }
+        // Le masque 1 a une densité de 75 % : 1 - 0,75 ; le masque 2, inversé et soustrait, cache là où il est noir
+        const auto shown = [&](int x, int y) { return s->render().pixelColor(x, y).alpha(); };
+        QCOMPARE(shown(130, 180), 64);
+        QCOMPARE(shown(130, 260), 0);
+        QCOMPARE(shown(130, 100), 0);
+        QCOMPARE(shown(300, 300), 255);
+        img::Document fresh(600, 400);
+        fresh.restore(std::vector<img::Layer>(s->doc().layers().begin(), s->doc().layers().end()), 0);
+        std::vector<uint8_t> a(600 * 400 * 4), b(a.size());
+        s->doc().composite({0, 0, 600, 400}, a.data(), 600 * 4);
+        fresh.composite({0, 0, 600, 400}, b.data(), 600 * 4);
+        QVERIFY(a == b);
+    }
+
     void copyOneColorChannel()
     {
         // Rouge, Vert ou Bleu ciblé : Copier, Couper et Coller ne touchent que cette couche (PhotoCraft #2307, #2698, #29072, #29304)
