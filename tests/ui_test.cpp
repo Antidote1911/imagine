@@ -14096,6 +14096,18 @@ private slots:
         fill({40, 40, 80, 80}, {255, 140, 0, 255});
         const int blue = fill({20, 20, 40, 40}, {60, 120, 255, 255});
         fill({70, 0, 10, 160}, {0, 90, 0, 255});
+        // Un calque au-dessus, en Produit, le reste pendant la transformation (PhotoCraft #27067)
+        const uint64_t above = s->doc().layer(s->doc().active()).uid;
+        const auto show = [&](bool on) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).uid == above) s->setLayerVisible(i, on);
+        };
+        s->doc().activeLayer()->blend = img::BlendMode::Multiply;
+        s->commit(QStringLiteral("Produit"));
+        s->setActiveLayer(blue);
+        QVERIFY(canvas->beginTransform() && s->needsMaskedTransformPreview());
+        t.x += 20, t.y += 10;
+        QVERIFY(same({{30, 30}, {64, 64}, {75, 60}, {78, 40}, {110, 50}}));
         s->setActiveLayer(blue);
         s->groupSelected(QStringLiteral("Groupe"));
         const int group = s->doc().active();
@@ -14109,9 +14121,11 @@ private slots:
             return same(points);
         };
         s->setActiveLayer(group);
+        show(false);
         QVERIFY(canvas->beginTransform());
         QVERIFY(!s->needsMaskedTransformPreview()); // des calques en mode Normal : l'image flottante suffit
         canvas->cancelTransform();
+        show(true);
         img::Layer& child = s->doc().layer(blue);
         child.blend = img::BlendMode::Multiply;
         s->commit(QStringLiteral("Produit"));
@@ -14123,8 +14137,10 @@ private slots:
         // Hors du mode Transfert, le groupe garde le mode de ses calques pour lui
         s->doc().layer(group).blend = img::BlendMode::Normal;
         s->commit(QStringLiteral("Normal"));
+        show(false);
         QVERIFY(canvas->beginTransform() && !s->needsMaskedTransformPreview());
         canvas->cancelTransform();
+        show(true);
         s->doc().layer(group).blend = img::BlendMode::PassThrough;
         s->doc().layer(group).opacity = 128;
         s->doc().layer(blue).blend = img::BlendMode::Normal;
@@ -14133,8 +14149,10 @@ private slots:
         style->items[0].blend = img::BlendMode::Normal;
         s->doc().layer(blue).style = style;
         s->commit(QStringLiteral("Incrustation"));
+        show(false);
         QVERIFY(canvas->beginTransform() && !s->needsMaskedTransformPreview());
         canvas->cancelTransform();
+        show(true);
         style = std::make_shared<img::LayerStyle>(*style);
         style->items[0].blend = img::BlendMode::Multiply;
         s->doc().layer(blue).style = style;

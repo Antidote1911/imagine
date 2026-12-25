@@ -5696,6 +5696,11 @@ static bool meetsLayersBelow(const img::Document& doc, int index)
     const img::Layer& l = doc.layer(index);
     const auto other = [](img::BlendMode m) { return m != img::BlendMode::Normal; };
     if (!l.visible) return false;
+    // Le dégradé du contour d'un groupe s'étend sur la zone de travail, qui ne bouge pas (PhotoCraft #27074)
+    if (l.group && l.style && l.style->enabled && std::ranges::any_of(l.style->items, [](const img::Effect& e) {
+            return e.enabled && e.kind == img::FxKind::Stroke && e.gradient.kind == img::FillContent::Kind::Gradient;
+        }))
+        return true;
     if ((other(l.blend) && l.blend != img::BlendMode::PassThrough) || l.adjustment || l.filterLayer || !l.advanced.isDefault()) return true;
     if (l.style && l.style->enabled && std::ranges::any_of(l.style->items, [&](const img::Effect& e) {
             return e.enabled && (other(e.blend) || (e.kind == img::FxKind::BevelEmboss && other(e.shadowBlend)));
@@ -5703,6 +5708,24 @@ static bool meetsLayersBelow(const img::Document& doc, int index)
         return true;
     if (!l.group || l.blend != img::BlendMode::PassThrough) return false;
     return std::ranges::any_of(doc.childrenOf(index), [&](int c) { return meetsLayersBelow(doc, c); });
+}
+
+// Un calque visible dessine par-dessus celui-ci : l'aperçu le laisse au-dessus en recomposant la pile (PhotoCraft #27067).
+// Au-delà de kInPlacePixels pixels à déplacer, l'image flottante reste seule : la boîte doit suivre la souris
+constexpr int64_t kInPlacePixels = 1 << 22;
+static bool drawnOver(const img::Document& doc, int index)
+{
+    for (int i = index; i >= 0; i = doc.parentOf(i)) {
+        const std::vector<int> siblings = doc.childrenOf(doc.parentOf(i));
+        bool clipped = true; // les calques écrêtés sur lui le suivent
+        for (auto it = std::ranges::find(siblings, i); it != siblings.end(); ++it) {
+            if (*it == i) continue;
+            const img::Layer& l = doc.layer(*it);
+            clipped = clipped && l.clipped;
+            if (!clipped && l.visible) return true;
+        }
+    }
+    return false;
 }
 
 bool Session::maskTransformTarget() const
@@ -5903,6 +5926,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         f.shape = true;
         f.selection = {}; // la sélection de pixels reste en place, même sur une forme masquée
         f.fixedMask = (layer->mask && layer->mask->enabled) || fixedTransformMask(doc_, f.layer);
+        f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && drawnOver(doc_, f.layer);
         if (!f.fixedMask) renderClipGroup(f);
         layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
         floating_ = std::move(f);
@@ -5956,6 +5980,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         }
     }
     f.fixedMask = fixedTransformMask(doc_, f.layer);
+    f.inPlace = int64_t(b.w) * b.h <= kInPlacePixels && drawnOver(doc_, f.layer);
     if (!f.fixedMask && f.selection.empty()) renderClipGroup(f);
     const QRect changed = toQRect(layer->bounds());
     *layer = std::move(rest);
@@ -6069,7 +6094,9 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         f.fixedMask = f.fixedMask || fixedTransformMask(doc_, i);
     }
     // Un calque limité garde sa partie immobile dans la pile : l'aperçu la recompose
-    f.inPlace = !f.selection.empty() || std::ranges::any_of(transformBlocks(), [&](int b) { return doc_.layer(b).group && meetsLayersBelow(doc_, b); });
+    f.inPlace = !f.selection.empty() || std::ranges::any_of(transformBlocks(), [&](int b) {
+        return (doc_.layer(b).group && meetsLayersBelow(doc_, b)) || (int64_t(frame.w) * frame.h <= kInPlacePixels && drawnOver(doc_, b));
+    });
     // L'aperçu : ces calques seuls, fusionnés (leurs groupes compris), sur du transparent
     img::Document only = doc_;
     for (int i = 0; i < only.layerCount(); ++i) {
