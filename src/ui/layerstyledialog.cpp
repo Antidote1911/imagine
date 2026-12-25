@@ -21,6 +21,7 @@
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -33,6 +34,9 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSlider>
 #include <QStackedWidget>
@@ -856,18 +860,24 @@ void LayerStyleDialog::blendCurves(QGridLayout* g, const QStringList& modeChanne
         changed();
     });
     loaders_.push_back(refresh);
-    auto* side = new QVBoxLayout;
-    const std::pair<QString, QWidget*> rows[] = {{tr("Couche :"), channel}, {tr("Selon :"), source}};
-    for (const auto& [text, box] : rows) {
+    // Plus petite que dans les Courbes : la boîte tient sur un écran bas
+    editor->setFixedSize(170, 170);
+    auto* choice = new QHBoxLayout;
+    const std::pair<QString, QWidget*> boxes[] = {{tr("Couche :"), channel}, {tr("Selon :"), source}};
+    for (const auto& [text, box] : boxes) {
         auto* label = new QLabel(text);
         label->setBuddy(box);
-        side->addWidget(label);
-        side->addWidget(box);
+        choice->addWidget(label);
+        choice->addWidget(box, 1);
     }
-    for (QWidget* w : std::initializer_list<QWidget*>{lines, reset, resetAll}) side->addWidget(w);
+    auto* side = new QVBoxLayout;
     side->addStretch();
-    g->addWidget(editor, 0, 0);
-    g->addLayout(side, 0, 1);
+    for (QWidget* one : std::initializer_list<QWidget*>{lines, reset, resetAll}) side->addWidget(one);
+    side->addStretch();
+    g->addLayout(choice, 0, 0, 1, 3);
+    g->addWidget(editor, 1, 0);
+    g->addLayout(side, 1, 1);
+    g->setColumnStretch(1, 0);
     g->setColumnStretch(2, 1);
 }
 
@@ -1402,6 +1412,21 @@ void LayerStyleDialog::buildPages()
         loaders_.push_back(showChannel);
         blendCurves(group(v, tr("Courbes de fusion")), modeChannels);
         v->addStretch();
+        // Sur un écran bas, la page défile
+        QWidget*& shown = pageOf_[kBlending];
+        const QScreen* screen = parentWidget() ? parentWidget()->screen() : QGuiApplication::primaryScreen();
+        if (const int room = screen ? screen->availableGeometry().height() - 90 : 0; room > 0 && shown->sizeHint().height() > room) {
+            QWidget* content = shown;
+            pages_->removeWidget(content);
+            auto* scroll = new QScrollArea;
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            scroll->setWidgetResizable(true);
+            scroll->setWidget(content);
+            scroll->setMinimumSize(content->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width(), std::max(room, 300));
+            pages_->addWidget(scroll);
+            shown = scroll;
+        }
     }
 
     // --- Biseautage et estampage
