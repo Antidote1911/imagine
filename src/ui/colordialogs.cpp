@@ -632,6 +632,7 @@ bool runBitmap(QWidget* parent, Session* s)
         }
         img::BitmapScreen b;
         b.method = static_cast<img::BitmapMethod>(method->currentIndex());
+        b.grain = true;
         b.cell = static_cast<float>(std::max((resample ? out : ppi) / (frequency->value() * (frequencyUnit->currentIndex() ? 2.54 : 1)), 2.0));
         b.angle = static_cast<float>(angle->value());
         b.shape = static_cast<img::HalftoneShape>(shape->currentIndex());

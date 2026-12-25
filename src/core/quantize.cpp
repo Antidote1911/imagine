@@ -201,6 +201,8 @@ void kmeans(const std::vector<Weighted>& pts, std::vector<Vec3>& centers, int it
     }
 }
 
+constexpr float kDiffusionGrain = 0.5f; // écart du bruit de BitmapScreen::grain, d'un extrême à l'autre
+
 float hash01(uint32_t x, uint32_t y, uint32_t seed)
 {
     uint32_t h = x * 0x8da6b343u ^ y * 0xd8163841u ^ seed * 0xcb1ab31fu;
@@ -418,6 +420,12 @@ void toBitmap(std::vector<float>& gray, int width, const BitmapScreen& s)
     if (width <= 0) return;
     const auto w = static_cast<size_t>(width), h = gray.size() / w;
     if (s.method == BitmapMethod::Diffusion) {
+        if (s.grain)
+            parallelFor(h, [&](size_t y) {
+                for (size_t x = 0; x < w; ++x)
+                    if (float& v = gray[y * w + x]; v > 1e-4f && v < 1.f - 1e-4f) // la marge garde un blanc arrondi juste sous 1
+                        v += (hash01(static_cast<uint32_t>(x), static_cast<uint32_t>(y), 11) - 0.5f) * kDiffusionGrain;
+            });
         std::vector<float> err(w);
         for (size_t y = 0; y < h; ++y) {
             float* row = &gray[y * w];

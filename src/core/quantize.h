@@ -44,6 +44,9 @@ struct BitmapScreen {
     HalftoneShape shape = HalftoneShape::Round;
     std::vector<float> thresholds; // motif personnalisé (patternThresholds), pw × ph
     int pw = 0, ph = 0;
+    // Diffusion : un bruit ajouté aux gris, comme Image › Mode › Bitmap, pour un aplat grenu plutôt que des damiers et des
+    // chenilles ; le noir et le blanc n'en prennent pas (#28984)
+    bool grain = false;
 };
 // Gris (0 à 1) vers 0 ou 1
 void toBitmap(std::vector<float>& gray, int w, const BitmapScreen& s);

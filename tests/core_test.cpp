@@ -41641,6 +41641,30 @@ static void testColorModes()
         convertToBitmap(d, s, "Fond");
         CHECK(sameAsCase(d, std::string("bitmap.") + n, 0));
     }
+    // Diffusion grenue : plus de damier sur un aplat moyen, le même ton, le noir et le blanc intacts (#28984)
+    {
+        constexpr int side = 64;
+        const auto diffused = [](float level) {
+            std::vector<float> gray(side * side, level);
+            BitmapScreen s;
+            s.grain = true;
+            toBitmap(gray, side, s);
+            return gray;
+        };
+        const auto mid = diffused(128 / 255.f);
+        int checkers = 0;
+        for (size_t y = 0; y + 1 < side; ++y)
+            for (size_t x = 0; x + 1 < side; ++x) {
+                const float a = mid[y * side + x], b = mid[y * side + x + 1];
+                checkers += a != b && a == mid[(y + 1) * side + x + 1] && b == mid[(y + 1) * side + x];
+            }
+        CHECK(checkers < 0.6 * (side - 1) * (side - 1));
+        for (const int gray : {16, 80, 144, 240}) {
+            const auto v = diffused(static_cast<float>(gray) / 255.f);
+            CHECK(std::abs(std::accumulate(v.begin(), v.end(), 0.0) / (side * side) * 255 - gray) <= 3);
+        }
+        CHECK(std::ranges::all_of(diffused(0), [](float v) { return v == 0; }) && std::ranges::all_of(diffused(1 - 1e-6f), [](float v) { return v == 1; }));
+    }
     // Bichromie
     for (int n = 1; n <= 4; ++n)
         for (const auto& [m, mode] : modes) {
