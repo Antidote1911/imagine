@@ -53,6 +53,7 @@
 #include "core/smartadjustment.h"
 #include "core/smartwarp.h"
 #include "core/smartobject.h"
+#include "core/displacelink.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
 #include "core/psd/psdtextpath.h"
@@ -13069,7 +13070,8 @@ static void testFilterLayers()
         {K::SmartSharpen, {175, 6.f, 20}, 0, {{{33, 75, 4}, {42, 30, 2}}}, SharpenBlur::Motion, -45},
         {K::SmartSharpen, {95, 4.f, 0}, 0, {}, SharpenBlur::Motion, 0},
         {K::AddNoise, {80, 1, 0}, 987654}, {K::Despeckle}, {K::Median, {2}}, {K::DustAndScratches, {3, 10}}, {K::Mosaic, {11}},
-        {K::Emboss, {-28, 4, 97}}, {K::FindEdges}, {K::Solarize}, {K::HighPass, {1.8f}}, {K::Minimum, {2.7f, 1}}, {K::Maximum, {3, 0}}
+        {K::Emboss, {-28, 4, 97}}, {K::FindEdges}, {K::Solarize}, {K::HighPass, {1.8f}}, {K::Minimum, {2.7f, 1}}, {K::Maximum, {3, 0}},
+        {K::Displace, {40, -25}}
     };
     const auto ptr = [](FilterLayer f) { return std::make_shared<const FilterLayer>(f); };
     const auto native = [](const Document& d, Rect r) {
@@ -13093,7 +13095,7 @@ static void testFilterLayers()
             const int at = d.addLayer("Filtre", ptr(f));
             CHECK(at == 1 && !d.layer(1).hasPixels() && !d.canClip(at) && !d.setClipped(at, true));
             FloatImage expected = input;
-            f.apply(expected, d.bounds());
+            f.apply(expected, d.bounds(), depth);
             if (q > 0) for (float& v : expected) v = std::round(std::clamp(v, 0.f, 1.f) * q) / q;
             const auto matches = [&](Rect r) {
                 const FloatImage rendered = native(d, r);
@@ -13102,7 +13104,8 @@ static void testFilterLayers()
                         const size_t p = static_cast<size_t>((y + r.y) * w + x + r.x) * 4, dst = static_cast<size_t>(y * r.w + x) * 4;
                         for (size_t c = 0; c < 4; ++c) {
                             if (c != 3 && expected[p + 3] < 1.e-6f) continue;
-                            if (std::abs(rendered[dst + c] - expected[p + c]) > 0.00002f) {
+                            // La place lue, en flottant, s'arrondit selon l'origine de la tuile : un niveau de 16 bits
+                            if (std::abs(rendered[dst + c] - expected[p + c]) > (f.kind == K::Displace ? 0.00004f : 0.00002f)) {
                                 std::printf("Filtre %d (%d), (%d,%d), canal %zu : %g au lieu de %g\n", int(f.kind), int(depth), x + r.x, y + r.y, c, rendered[dst + c], expected[p + c]);
                                 return false;
                             }
@@ -13113,7 +13116,7 @@ static void testFilterLayers()
             CHECK(matches(d.bounds()));
             CHECK(matches({kTile - 3, 4, 8, 8}));
             const auto bytes = encodeDocument(d);
-            CHECK(bytes[8] == 2);
+            CHECK(bytes[8] == (f.kind == K::Displace ? 3 : 2));
             Document back(1, 1);
             std::string err;
             CHECK(decodeDocument(bytes.data(), bytes.size(), back, err));
@@ -39458,6 +39461,281 @@ void testFilterGallery()
 }
 
 // Calque › Convertir en maquette (PhotoCraft mockup.rs) : carte des plis, surface, conversion, suivi du fond, fichier
+// Filtre › Déformation › Dispersion d'après un calque du document (core/displacelink.h)
+void testDisplaceLinks()
+{
+    using Source = DisplaceLink::Source;
+    constexpr Rgba8 red{255, 0, 0, 255};
+    // Un fond, un calque masqué dont le rouge (148) et le vert (118) font la carte, et un objet dynamique
+    const auto make = [&](SampleType depth) {
+        Document d(300, 60);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {128, 128, 128, 255});
+        d.addLayer("Carte");
+        d.layer(1).pixels.fillRect({0, 0, 256, 60}, {148, 118, 0, 255});
+        d.layer(1).visible = false;
+        d.addLayer("Objet");
+        d.layer(2).pixels.fillRect({100, 20, 20, 20}, red);
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        d.setActive(2);
+        CHECK(convertToSmartObject(d));
+        return d;
+    };
+    const auto follow = [](Document& d, int target, Source source, uint64_t uid, int h = 100, int v = 100) {
+        CHECK(displaceRefusal(d, target, source, uid).empty());
+        const auto link = displaceLink(d, target, source, uid);
+        CHECK(link.has_value());
+        SmartFilter f;
+        f.command = "filter.distort.displace";
+        f.name = "Dispersion";
+        f.displacement = Displacement{nullptr, h, v, true, false, link};
+        CHECK(editSmartFilters(d.layer(target), d.bounds(), [&](SmartObject& sm) { sm.filters.push_back(f); }));
+    };
+    const auto linkOf = [](const Document& d, int i) { return *d.layer(i).smart->filters.at(0).displacement->link; };
+    // Le coin de ce que montre l'objet : le rouge des pixels est lu de (niveau − 128) plus loin
+    const auto corner = [](const Document& d, int i) {
+        const Rect r = contentBounds(d.layer(i));
+        return std::pair{r.x, r.y};
+    };
+    const auto at = [](int x, int y) { return std::pair{x, y}; };
+    using XY = std::pair<int, int>;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d = make(depth);
+        const uint64_t map = d.layer(1).uid;
+        const int vertical = depth == SampleType::F32 ? 25 : 100; // en lumière linéaire, le vert est loin de la moitié
+        follow(d, 2, Source::Layer, map, 100, vertical);
+        const auto made = displacementMap(*d.layer(2).smart->filters[0].displacement);
+        CHECK(made && made->valid() && made->w == 300 && made->h == 60 && made->bits() == (depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32));
+        CHECK(made->shift(299, 0) == 0 && made->shift(299, 1) == 0); // le calque y est transparent
+        const XY moved = corner(d, 2);
+        if (depth == SampleType::U8) CHECK(made->shift(0, 0) == 20 && made->shift(0, 1) == -10 && moved == at(80, 30));
+        if (depth == SampleType::U16) CHECK(std::abs(made->shift(0, 0) - 20.6f) < 0.1f && std::abs(moved.first - 79) <= 1);
+        if (depth == SampleType::F32) CHECK(std::abs(made->shift(0, 0) - (0.2961f - 0.5f) * 256) < 0.2f && std::abs(moved.first - 152) <= 1);
+        CHECK(staleDisplaceLinks(d).empty() && refreshDisplaceLinks(d).empty());
+        // Son œil ne change rien ; son opacité, ses pixels et sa place, si
+        d.layer(1).visible = true;
+        d.layer(1).name = "Autre nom";
+        CHECK(staleDisplaceLinks(d).empty());
+        d.layer(1).visible = false;
+        const Document first = d;
+        d.layer(1).opacity = 128;
+        CHECK(staleDisplaceLinks(d) == std::vector<int>{2} && !refreshDisplaceLinks(d).empty() && staleDisplaceLinks(d).empty());
+        if (depth == SampleType::U8) CHECK(corner(d, 2) == at(90, 25));
+        d.layer(1).opacity = 255;
+        d.moveLayerBy(1, 290, 0);
+        CHECK(!refreshDisplaceLinks(d).empty() && corner(d, 2) == at(100, 20));
+        d.moveLayerBy(1, -290, 0);
+        CHECK(!refreshDisplaceLinks(d).empty() && corner(d, 2) == moved);
+        d.layer(1).pixels.fillRect({0, 0, 256, 60}, {128, 128, 128, 255});
+        settle(d, &first.layers(), &first.channels);
+        CHECK(!refreshDisplaceLinks(d).empty());
+        if (depth != SampleType::F32) CHECK(std::abs(corner(d, 2).first - 100) <= 1);
+        // L'état d'avant porte encore sa carte et ses pixels
+        CHECK(corner(first, 2) == moved && staleDisplaceLinks(first).empty());
+        // L'objet passe sur la carte, qui reste en place
+        d = first;
+        d.moveLayerBy(2, 7, 3);
+        CHECK(staleDisplaceLinks(d) == std::vector<int>{2} && !refreshDisplaceLinks(d).empty());
+        CHECK(corner(d, 2) == at(moved.first + 7, moved.second + 3) && linkOf(d, 2).frame == d.bounds());
+
+        // Le fichier garde la carte et le lien ; il demande une version qui les connaît
+        d = first;
+        const auto bytes = encodeDocument(d);
+        CHECK(bytes[8] == 3);
+        std::string err;
+        Document back(1, 1);
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, err));
+        CHECK(linkOf(back, 2).source == Source::Layer && linkOf(back, 2).layer == back.layer(1).uid && !linkOf(back, 2).seen);
+        CHECK(back.layer(2).smart->filters[0].displacement->map && *back.layer(2).smart->filters[0].displacement->map == *made);
+        CHECK(corner(back, 2) == moved);
+        adoptDisplaceLinks(back);
+        CHECK(staleDisplaceLinks(back).empty());
+        const auto sameEnd = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) { // avant : l'identifiant du contenu, refait
+            const std::string tag = "LSFL";
+            return std::ranges::equal(std::search(a.begin(), a.end(), tag.begin(), tag.end()), a.end(), std::search(b.begin(), b.end(), tag.begin(), tag.end()), b.end());
+        };
+        CHECK(sameEnd(encodeDocument(back), bytes));
+        back.layer(1).opacity = 0;
+        CHECK(!refreshDisplaceLinks(back).empty() && corner(back, 2) == at(100, 20));
+        // Une copie prise avant le recalcul : il se fait à l'ouverture
+        d.layer(1).opacity = 0;
+        const auto waiting = encodeDocument(d);
+        CHECK(decodeDocument(waiting.data(), waiting.size(), back, err) && corner(back, 2) == moved);
+        adoptDisplaceLinks(back);
+        CHECK(staleDisplaceLinks(back) == std::vector<int>{2} && !refreshDisplaceLinks(back).empty() && corner(back, 2) == at(100, 20));
+
+        // Calque supprimé : la dernière carte reste, à l'écran, au rendu suivant et dans le fichier
+        d = first;
+        CHECK(d.removeLayer(1) && staleDisplaceLinks(d).empty() && refreshDisplaceLinks(d).empty());
+        CHECK(editSmartFilters(d.layer(1), d.bounds(), [](SmartObject&) {}) && corner(d, 1) == moved);
+        const auto alone = encodeDocument(d);
+        CHECK(decodeDocument(alone.data(), alone.size(), back, err) && linkOf(back, 1).source == Source::Frozen);
+        CHECK(editSmartFilters(back.layer(1), back.bounds(), [](SmartObject&) {}) && corner(back, 1) == moved);
+        // Une carte figée suit l'objet
+        back.moveLayerBy(1, 5, 0);
+        CHECK(editSmartFilters(back.layer(1), back.bounds(), [](SmartObject&) {}) && linkOf(back, 1).frame.x == 5);
+
+        // PSD : la carte figée de 8 bits, signalée, au même rendu
+        std::vector<std::string> warnings;
+        Document psdBack(1, 1);
+        const auto psd = strictPsd(first, err, &warnings, {});
+        CHECK(!psd.empty() && readPsd(psd, psdBack, err));
+        CHECK(std::ranges::count_if(warnings, [](const std::string& w) { return w.find("figée") != std::string::npos; }) == 1);
+        CHECK(psdBack.layerCount() == 3 && psdBack.layer(2).smart && psdBack.layer(2).smart->filters.size() == 1);
+        if (psdBack.layerCount() == 3 && psdBack.layer(2).smart && psdBack.layer(2).smart->filters.size() == 1) {
+            const auto& frozen = psdBack.layer(2).smart->filters[0].displacement;
+            CHECK(frozen && !frozen->link && frozen->map && frozen->map->bits() == 8 && frozen->map->w == 300 && frozen->map->h == 60);
+            CHECK(editSmartFilters(psdBack.layer(2), psdBack.bounds(), [](SmartObject&) {}));
+            CHECK(std::abs(corner(psdBack, 2).first - moved.first) <= 1 && std::abs(corner(psdBack, 2).second - moved.second) <= 1);
+        }
+        CHECK(linkOf(first, 2).seen && staleDisplaceLinks(first).empty()); // le document, lui, garde son lien
+        TiffLayers layers;
+        std::vector<std::string> said;
+        CHECK(tiffLayerData(first, true, true, false, layers, err, said) && !layers.empty() && said.size() == 1);
+
+        // Ce qui se trouve dessous : la carte masquée n'y est pas, le fond gris ne déplace presque rien
+        Document b = make(depth);
+        follow(b, 2, Source::Below, 0, 100, vertical);
+        if (depth == SampleType::U8) CHECK(corner(b, 2) == at(100, 20));
+        b.layer(1).visible = true;
+        CHECK(!refreshDisplaceLinks(b).empty() && corner(b, 2) == moved);
+        CHECK(b.groupLayers(1, 2, "Groupe") == 3);
+        refreshDisplaceLinks(b);
+        CHECK(corner(b, 2) == moved);
+        const auto below = encodeDocument(b);
+        CHECK(below[8] == 3 && decodeDocument(below.data(), below.size(), back, err) && linkOf(back, 2).source == Source::Below && linkOf(back, 2).layer == back.layer(2).uid);
+        // Copié ailleurs, il garde l'image d'avant sans suivre le nouveau dessous
+        Document other(300, 60);
+        other.color = b.color;
+        other.addLayer("Fond");
+        Layer copy = b.layer(2);
+        copy.depth = 0;
+        CHECK(other.insertLayers({copy}) && linkOf(other, 1).source == Source::Frozen && refreshDisplaceLinks(other).empty() && corner(other, 1) == moved);
+        // Dans son document, la copie suit le sien
+        CHECK(b.duplicateLayer(2) == 3 && linkOf(b, 3).source == Source::Below && linkOf(b, 3).layer == b.layer(3).uid);
+
+        // Calque de filtre : le dessous, puis un calque choisi
+        Document f = make(depth);
+        f.addLayer("Trait");
+        const std::vector<Layer> empty = f.layers();
+        f.layer(3).pixels.fillRect({200, 0, 1, 60}, red);
+        settle(f, &empty);
+        FilterLayer filter{FilterLayer::Kind::Displace, {100, 0}};
+        filter.displacement = std::make_shared<const Displacement>(Displacement{nullptr, 100, 0, true, false, displaceLink(f, f.layerCount(), Source::Layer, f.layer(1).uid)});
+        CHECK(filter.valid() && filter.reach() == 130);
+        CHECK(f.addLayer("Dispersion", std::make_shared<const FilterLayer>(filter)) == 4);
+        CHECK(staleDisplaceLinks(f).empty());
+        const int by = static_cast<int>(std::lround(made->shift(0, 0)));
+        CHECK(compositeAt(f, 200 - by, 30).r > compositeAt(f, 200, 30).r + 60);
+        CHECK(refreshDisplaceLinks(f).empty());
+        const auto withLink = encodeDocument(f);
+        CHECK(withLink[8] == 3 && decodeDocument(withLink.data(), withLink.size(), back, err));
+        CHECK(back.layerCount() == 5 && back.layer(4).filterLayer && back.layer(4).filterLayer->displacement &&
+              back.layer(4).filterLayer->displacement->link->layer == back.layer(1).uid && compositeAt(back, 200 - by, 30) == compositeAt(f, 200 - by, 30));
+        f.layer(1).opacity = 0;
+        CHECK(refreshDisplaceLinks(f) == f.bounds() && compositeAt(f, 200, 30).r > 250);
+    }
+
+    // Documents sans lien : la version d'avant
+    CHECK(encodeDocument(make(SampleType::U8))[8] == 1);
+
+    // Cycles : lui-même, son groupe, puis par un autre objet
+    Document d = make(SampleType::U8);
+    CHECK(!displaceRefusal(d, 2, Source::Layer, d.layer(2).uid).empty() && !displaceRefusal(d, 2, Source::Layer, 987654321).empty());
+    d.setActive(1);
+    CHECK(convertToSmartObject(d));
+    const uint64_t low = d.layer(1).uid, high = d.layer(2).uid;
+    follow(d, 2, Source::Layer, low);
+    CHECK(!displaceRefusal(d, 1, Source::Layer, high).empty() && displaceRefusal(d, 1, Source::Below).empty());
+    follow(d, 1, Source::Below, 0, 0, 0);
+    CHECK(d.groupLayers(1, 2, "Groupe") == 3 && !displaceRefusal(d, 2, Source::Layer, d.layer(3).uid).empty());
+    // Un lien devenu circulaire après coup garde sa carte
+    Document loop = d;
+    CHECK(loop.ungroup(3));
+    refreshDisplaceLinks(loop);
+    CHECK(loop.moveLayer(1, 2) && loop.layer(2).uid == low);
+    loop.layer(0).pixels.fillRect(loop.bounds(), {10, 200, 10, 255});
+    const XY kept = corner(loop, 1);
+    CHECK(staleDisplaceLinks(loop).empty() && refreshDisplaceLinks(loop).empty() && corner(loop, 1) == kept);
+    CHECK(!displaceRefusal(loop, 2, Source::Below).empty());
+
+    // Chaîne : le plus bas change, puis celui qui le suit
+    Document chain = make(SampleType::U8);
+    chain.setActive(1);
+    CHECK(convertToSmartObject(chain) && chain.layer(1).visible == false);
+    follow(chain, 1, Source::Below, 0, 0, 0);
+    follow(chain, 2, Source::Layer, chain.layer(1).uid);
+    CHECK(corner(chain, 2) == at(80, 30));
+    chain.layer(0).pixels.fillRect(chain.bounds(), {228, 128, 0, 255});
+    CHECK(editSmartFilters(chain.layer(1), chain.bounds(), [](SmartObject& sm) { sm.filters[0].displacement->horizontal = 100; }));
+    CHECK((staleDisplaceLinks(chain) == std::vector<int>{1, 2}));
+    CHECK(!refreshDisplaceLinks(chain).empty() && staleDisplaceLinks(chain).empty());
+    // La carte (256 de large) est elle-même partie de 100 px à gauche : l'objet n'a plus rien au-dessus à x = 160
+    CHECK(displacementMap(*chain.layer(2).smart->filters[0].displacement)->shift(100, 0) == 20 && displacementMap(*chain.layer(2).smart->filters[0].displacement)->shift(200, 0) == 0);
+
+    // Zone de travail, taille de l'image et source convertie en objet dynamique : le lien suit
+    Document g = make(SampleType::U8);
+    follow(g, 2, Source::Layer, g.layer(1).uid);
+    Document crop = g;
+    cropDocument(crop, {40, 0, 200, 60}, false);
+    CHECK(!refreshDisplaceLinks(crop).empty() && corner(crop, 2) == at(40, 30) && linkOf(crop, 2).frame == crop.bounds());
+    CHECK(crop.removeLayer(1));
+    cropDocument(crop, {10, 0, 150, 60}, false);
+    CHECK(refreshDisplaceLinks(crop).empty() && editSmartFilters(crop.layer(1), crop.bounds(), [](SmartObject&) {}) && corner(crop, 1) == at(30, 30));
+    Document sized = g;
+    resizeDocument(sized, 600, 120, Resample::Nearest);
+    refreshDisplaceLinks(sized);
+    CHECK(linkOf(sized, 2).frame == sized.bounds() && std::abs(corner(sized, 2).first - 180) <= 2 && std::abs(corner(sized, 2).second - 50) <= 2);
+    Document wrapped = g;
+    wrapped.setActive(1);
+    CHECK(convertToSmartObject(wrapped) && linkOf(wrapped, 2).layer == wrapped.layer(1).uid && !linkOf(wrapped, 2).frame.empty());
+    refreshDisplaceLinks(wrapped);
+    CHECK(corner(wrapped, 2) == at(80, 30));
+    History history;
+    history.reset(g, "Ouvrir");
+    const auto twin = history.copyDocument(g, 0, false);
+    CHECK(twin && linkOf(*twin, 2).layer == twin->layer(1).uid && twin->layer(1).uid != g.layer(1).uid && staleDisplaceLinks(*twin).empty());
+
+    // Blocs abîmés : refusés sans rien réserver d'inutile, jamais un plantage
+    const auto damage = [](const Document& doc, const std::string& tag, std::initializer_list<size_t> refused) {
+        const auto bytes = encodeDocument(doc);
+        const auto found = std::search(bytes.begin(), bytes.end(), tag.begin(), tag.end());
+        CHECK(found != bytes.end());
+        if (found == bytes.end()) return;
+        const auto start = static_cast<size_t>(found - bytes.begin()) + 12;
+        std::string err;
+        Document bad;
+        for (const size_t offset : refused) {
+            auto corrupt = bytes;
+            corrupt[start + offset] ^= 0x7f;
+            CHECK(!decodeDocument(corrupt.data(), corrupt.size(), bad, err) && !err.empty());
+        }
+        auto older = bytes;
+        older[8] = 2;
+        CHECK(!decodeDocument(older.data(), older.size(), bad, err));
+        std::mt19937 random(71);
+        for (int i = 0; i < 300; ++i) {
+            auto corrupt = bytes;
+            for (int k = 0; k < 3; ++k) corrupt[start + random() % 80] = static_cast<uint8_t>(random());
+            if (decodeDocument(corrupt.data(), corrupt.size(), bad, err)) {
+                adoptDisplaceLinks(bad);
+                refreshDisplaceLinks(bad);
+            }
+        }
+        for (size_t cut = start - 12; cut < std::min(bytes.size(), start + 120); cut += 7) CHECK(!decodeDocument(bytes.data(), cut, bad, err));
+    };
+    // k, échelle, étirer, source, rang, place, attente, profondeur, largeur, couche comprimée
+    damage(g, "LSFL", {0, 7, 12, 14, 16, 30, 35, 36, 40, 50});
+    Document h = make(SampleType::U16);
+    FilterLayer filter{FilterLayer::Kind::Displace, {10, 0}};
+    CHECK(filter.valid() && filter.reach() == 15);
+    filter.displacement = std::make_shared<const Displacement>(Displacement{nullptr, 10, 0, true, false, displaceLink(h, 3, Source::Layer, h.layer(1).uid)});
+    h.addLayer("Dispersion", std::make_shared<const FilterLayer>(filter));
+    damage(h, "LFDM", {0, 2, 16, 21, 22, 26, 36});
+    filter.kind = FilterLayer::Kind::Blur;
+    CHECK(!filter.valid());
+}
+
 void testMockup()
 {
     // Une image unie ne plie rien : la carte reste au niveau 128
@@ -44580,6 +44858,7 @@ static void testFrequencySeparation()
     X(testPhotomerge) \
     X(testLiveGradient) \
     X(testGradientRatio) \
+    X(testDisplaceLinks) \
     X(testMockup) \
     X(testFrequencySeparation)
 

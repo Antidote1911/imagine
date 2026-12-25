@@ -1,6 +1,7 @@
 #include "info.h"
 
 #include "core/adjust.h"
+#include "core/filter.h"
 #include "core/filterlayer.h"
 #include "core/geometry.h"
 #include "core/smartobject.h"
@@ -37,6 +38,12 @@ Value rounded(double v, int decimals)
     return Value(std::round(v * k) / k);
 }
 Value whole(uint64_t v) { return Value(static_cast<double>(v)); }
+// Dispersion : la carte prise dans le document, sous le nom que lui donne la commande
+void setDisplaceMap(Value& to, const std::optional<img::DisplaceLink>& link)
+{
+    if (link && link->source == img::DisplaceLink::Source::Layer) to.set("mapLayer", whole(link->layer));
+    if (link && link->source == img::DisplaceLink::Source::Below) to.set("mapBelow", true);
+}
 Value rect(const img::Rect& r) { return Value::array({r.x, r.y, r.w, r.h}); }
 Value point(double x, double y) { return Value::array({x, y}); }
 Value rgb(const std::array<float, 3>& c) { return Value::array({num(c[0]), num(c[1]), num(c[2])}); }
@@ -446,6 +453,8 @@ struct Tree {
             f.set("command", MainWindow::filterLayerCommand(l.filterLayer->kind).toStdString());
             for (float x : l.filterLayer->params) values.items().push_back(num(x));
             f.set("params", values); // les champs de sa boîte, dans l'ordre
+            if (l.filterLayer->displacement) setDisplaceMap(f, l.filterLayer->displacement->link);
+            else if (l.filterLayer->kind == img::FilterLayer::Kind::Displace) f.set("mapBelow", true);
             v.set("filterLayer", f);
         } else if (l.smart) {
             const img::SmartObject& s = *l.smart;
@@ -455,6 +464,7 @@ struct Tree {
                 one.set("command", f.command);
                 for (const std::string& x : f.values) values.items().push_back(Value(x));
                 one.set("params", values);
+                if (f.displacement) setDisplaceMap(one, f.displacement->link);
                 one.set("visible", f.visible);
                 one.set("opacity", rounded(f.opacity / 255.0, 4));
                 one.set("blend", blendName(f.blend));

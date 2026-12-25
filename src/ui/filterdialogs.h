@@ -81,6 +81,7 @@ struct LastFilter {
     bool layerCopy = false;
     int overlap = -1; // module externe : contexte utile autour de la sélection (-1 : toute l'image)
     std::shared_ptr<const LastDisplacement> displacement{}; // carte originale pour Alt + clic, même après fermeture de la source
+    std::function<FilterFn(Session*)> renew{}; // un calcul qui lit le document : refait d'après celui où on le reprend
 };
 
 // Module externe WebAssembly : son calcul avec ces paramètres (canvas : taille du document) ; une erreur est
@@ -154,6 +155,15 @@ struct DisplaceSource {
     QString name;
     const img::Document* doc = nullptr;
 };
+// Une carte prise dans le document actif. Une action la retrouve par sa clé, faite des noms des calques et de leurs groupes
+struct DisplaceLayer {
+    img::DisplaceLink::Source source = img::DisplaceLink::Source::Below;
+    uint64_t layer = 0;
+};
+inline constexpr int kRecordedKeyRole = Qt::UserRole + 71; // clé d'un élément de liste, relevée avec son rang (ActionsPanel)
+inline constexpr const char* kRecordedMissing = "recordedMissing"; // la clé qu'une action n'a pas retrouvée
+// only : cette carte seule, sans liste (ligne de commande)
+std::optional<LastFilter> runDisplaceLayer(QWidget* parent, Session* session, const DisplaceLayer& only);
 std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
                                       const std::function<bool(img::Document&)>& choose, std::shared_ptr<const LastDisplacement> previous = {});
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session);

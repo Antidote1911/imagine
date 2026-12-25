@@ -15540,6 +15540,10 @@ Do you want to continue?</translation>
         <source>%1 calques</source>
         <translation>%1 layers</translation>
     </message>
+    <message>
+        <source>Le calque de la carte de déplacement est introuvable.</source>
+        <translation>The displacement map layer was not found.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -25264,10 +25268,6 @@ Do you want to continue?</translation>
         <translation>%1 subtracted</translation>
     </message>
     <message>
-        <source>Document de déplacement :</source>
-        <translation>Map Document:</translation>
-    </message>
-    <message>
         <source>Réduire l’aperçu des grandes images selon le zoom.</source>
         <translation>Reduce the preview size for large images according to the zoom level.</translation>
     </message>
@@ -26055,6 +26055,34 @@ Do you want to continue?</translation>
     <message>
         <source>Ce fichier ne contient pas de réglages d’Eclairage valides.</source>
         <translation>This file does not contain valid Lighting Effects settings.</translation>
+    </message>
+    <message>
+        <source>Ce qui se trouve sous le calque</source>
+        <translation>Everything Below the Layer</translation>
+    </message>
+    <message>
+        <source>Groupe « %1 »</source>
+        <translation>Group &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>Calque « %1 »</source>
+        <translation>Layer &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>Le calque « %1 » de la carte de déplacement est introuvable dans ce document.</source>
+        <translation>The displacement map layer &quot;%1&quot; was not found in this document.</translation>
+    </message>
+    <message>
+        <source>Ce calque ne peut pas servir de carte de déplacement.</source>
+        <translation>This layer cannot be used as a displacement map.</translation>
+    </message>
+    <message>
+        <source>Carte figée du dernier calque</source>
+        <translation>Frozen Map From the Last Layer</translation>
+    </message>
+    <message>
+        <source>Source de la carte :</source>
+        <translation>Map Source:</translation>
     </message>
 </context>
 <context>
@@ -34624,6 +34652,34 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Les points d&apos;angle de la déformation seront lisses à la réouverture du PSD. Enregistrez au format .imagine pour les conserver.</source>
         <translation>The corner points of the warp will be smooth when the PSD is reopened. Save in the .imagine format to keep them.</translation>
     </message>
+    <message>
+        <source>Le document dépasse la limite de 67 108 864 pixels d&apos;une carte prise dans ses calques.</source>
+        <translation>The document exceeds the 67,108,864-pixel limit for a map taken from its layers.</translation>
+    </message>
+    <message>
+        <source>Le calque choisi comme carte n&apos;est plus dans le document.</source>
+        <translation>The layer chosen as the map is no longer in the document.</translation>
+    </message>
+    <message>
+        <source>Un calque ne peut pas suivre sa propre image comme carte de déplacement.</source>
+        <translation>A layer cannot use its own image as a linked displacement map.</translation>
+    </message>
+    <message>
+        <source>Ce groupe contient « %1 » : il ne peut pas être sa carte de déplacement.</source>
+        <translation>This group contains &quot;%1&quot;, so it cannot be its displacement map.</translation>
+    </message>
+    <message>
+        <source>Cette carte dépend déjà de « %1 » : il dépendrait de lui-même.</source>
+        <translation>This map already depends on &quot;%1&quot;, which would then depend on itself.</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (carte de Dispersion d&apos;un calque absent).</source>
+        <translation>The file is damaged (Displace map of a missing layer).</translation>
+    </message>
+    <message>
+        <source>la carte de Dispersion prise dans le document est figée. Conservez un fichier Imagine pour qu&apos;elle suive ses calques</source>
+        <translation>the Displace map taken from the document is frozen. Keep an Imagine file if it must follow its layers</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -38542,12 +38598,16 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>the index or the name of an open document</translation>
     </message>
     <message>
-        <source>Dispersion demande une carte : donnez « mapPath » ou « mapDocument »</source>
-        <translation>Displace needs a displacement map: pass &quot;mapPath&quot; or &quot;mapDocument&quot;</translation>
-    </message>
-    <message>
         <source>Placer le texte sur le tracé</source>
         <translation>Move Type on Path</translation>
+    </message>
+    <message>
+        <source>Dispersion demande une carte : donnez « mapPath », « mapDocument », « mapLayer » (un calque du document) ou « mapBelow »</source>
+        <translation>Displace needs a displacement map: pass &quot;mapPath&quot;, &quot;mapDocument&quot;, &quot;mapLayer&quot; (a layer of the document) or &quot;mapBelow&quot;</translation>
+    </message>
+    <message>
+        <source>« mapBelow » prend ce qui se trouve sous le calque : ne donnez pas d&apos;autre carte</source>
+        <translation>&quot;mapBelow&quot; uses what is below the layer: do not pass another map</translation>
     </message>
 </context>
 <context>

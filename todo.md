@@ -78,6 +78,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   OpenGL, `brushResultPreviewLeaves` échoue à l'étape de la touche X, sans doute faute de gestionnaire de fenêtres.
 - Contrôle de la série 261 : 991 essais d'interface et `core_test` sans échec ; 153 essais liés sous AddressSanitizer et UBSan et 17 sous
   ThreadSanitizer, aucun défaut.
+- [x] Dispersion d'après un calque du document (chantier 2 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 262 : un calque, un groupe ou ce
+  qui se trouve dessous sert de carte, en 8, 16 et 32 bits ; un objet dynamique garde le lien et se recalcule. Dispersion en calque de filtre.
+  `.imagine` version 3 seulement pour les documents qui s'en servent ; carte figée en PSD et TIFF, avec un avertissement. Essais
+  `testDisplaceLinks`, `testFilterLayers` et `displace*`. Les autres documents gardent leurs fichiers : 90 comparés à ceux d'avant, 45 identiques à
+  l'octet près, 45 qui ne diffèrent que par l'heure écrite dans l'XMP. Pas mesuré sur 24 Mpx ; PSD à carte figée pas ouvert dans Photoshop.
+- Contrôle de la série 262 : 997 essais d'interface et `core_test` sans échec ; 47 essais liés sous AddressSanitizer et UBSan et 3 du cœur sous
+  ThreadSanitizer, aucun défaut. Le recalcul différé de l'interface n'est pas passé sous ThreadSanitizer.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.

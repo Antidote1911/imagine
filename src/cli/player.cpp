@@ -281,6 +281,7 @@ Outcome Player::playSteps(const std::vector<img::ActionStep>& steps)
             return allow;
         };
         const bool ok = panel->playSteps(steps);
+        if (Session* s = window_->currentSession()) s->finishLate(); // les cartes liées suivent la dernière étape
         setFilterSeedOverride({});
         window_->setDisplaceMap({});
         panel->resolveStep = nullptr;

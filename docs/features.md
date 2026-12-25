@@ -452,16 +452,18 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Filter layers
 
-- Choose one of 22 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
+- Choose one of 23 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
   it in the document or in its group. The source pixels stay intact.
 - A selection becomes the filter mask. Paint on the mask to limit the effect or change the layer’s opacity,
   blend mode and blending options. A filter layer in a Pass Through group isolates that group.
-- The 14 adjustable filters have live previews. Double-click the thumbnail or choose
+- The 15 adjustable filters have live previews. Double-click the thumbnail or choose
   **Layer › Layer Content Options** to change the settings. The other eight apply immediately.
 - Filter layers work at 8, 16 and 32 bits per channel. Save in `.imagine` to keep them editable.
   Only files that contain filter layers require a version of Imagine that supports them.
   PSD, PSB, OpenRaster and Copy SVG report omitted layers. OpenRaster’s merged image retains the effect,
   as does the merged image of PSD and PSB files saved with Maximize Compatibility.
+- **Distort › Displace Layer…** moves the pixels below according to their own colors, or to a layer or group chosen
+  under Map Source. The effect follows that layer when it changes, even while it is hidden.
 
 ## Adjustment and fill layers
 
@@ -1233,6 +1235,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Hold **Alt** and click **Displace…** at the top of the Filter menu to edit the settings
   using **Previous Map**, even after closing the source. You can also choose another map.
   Canceling keeps the last map you applied.
+- The Displace map can also come from the document: a layer, a group or Everything Below the Layer, at the end of the Map
+  Source list. It covers the canvas at the document’s bit depth: red shifts horizontally, green vertically, and
+  transparent areas shift nothing. The chosen layer can stay hidden. A Smart Object keeps the link and is recomputed
+  when that layer changes. If the layer is deleted, the last map stays. A choice that would make the object depend on
+  itself is disabled. Only the `.imagine` format keeps the link: a PSD gets the frozen map, with a warning. On the
+  command line, use `mapLayer` (ID or name) or `mapBelow`.
   On a Smart Object, the Imagine file includes the map. Double-click Displace and keep Embedded Map
   selected to adjust the effect, or choose another map. Embedding uses two 8-bit channels and accepts
   up to 16,777,216 pixels.

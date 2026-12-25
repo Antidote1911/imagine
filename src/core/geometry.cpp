@@ -1,6 +1,7 @@
 #include "geometry.h"
 
 #include "artboard.h"
+#include "displacelink.h"
 #include "smartobject.h"
 
 #include "fill.h"
@@ -790,6 +791,7 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
     const float k = static_cast<float>((sx + sy) / 2);
     const Rect canvas = doc.bounds();
+    scaleDisplaceLinks(doc, sx, sy);
     scaleMockups(doc, sx, sy); // la Dispersion d'une maquette suit l'échelle (PhotoCraft scale_calibration)
     std::vector<Layer> layers = doc.layers();
     const auto resize = [&](Layer& l, Resample how, bool pixels) {

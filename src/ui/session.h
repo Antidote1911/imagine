@@ -1093,6 +1093,10 @@ public:
         QPointer<Session> session_;
         bool was_;
     };
+    // Une fenêtre montre ce document : les cartes de Dispersion liées d'un grand document se refont dans un autre fil. Sinon
+    // elles se refont sur place
+    void setLateLinks(bool on) { lateLinks_ = on; }
+    void refreshLinks(); // sur place, dans l'état courant
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
     // Attend ce rendu et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
@@ -1575,7 +1579,16 @@ private:
         std::optional<img::Layer> made;
         std::function<void(int, const img::Layer&)> keep; // dans le fil de l'interface
         std::function<void(int)> again;                   // tout refaire sur place : l'objet a changé, ou la mémoire a manqué
+        // Cartes de Dispersion liées : le document à refaire, à la place d'un seul calque
+        std::optional<img::Document> linked, linkedBefore;
+        bool linkedDone = false;
     };
+    // Les objets et calques de filtre dont la carte suit un calque changé sont refaits, dans cet état d'historique ; un grand
+    // document les reçoit après l'état, d'un autre fil
+    bool lateLinks_ = false;
+    void startLinks();
+    void keepLinks(const img::Document& before, const img::Document& made);
+    void launchLate(std::unique_ptr<Late> late);
     std::unique_ptr<Late> late_;
     bool later_ = false;
     void showSmartFilters(int i, const img::Layer& made); // ce rendu à la place du calque

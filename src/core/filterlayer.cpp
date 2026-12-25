@@ -1,5 +1,6 @@
 #include "filterlayer.h"
 
+#include "displacelink.h"
 #include "filter.h"
 
 #include <algorithm>
@@ -18,7 +19,7 @@ bool FilterLayer::valid() const
     using enum Kind;
     const auto [a, b, c] = params;
     const auto integer = [](float v, float lo, float hi) { return v >= lo && v <= hi && v == std::floor(v); };
-    if (kind > Maximum || (kind != AddNoise && seed)) return false;
+    if (kind > Displace || (displacement && kind != Displace) || (kind != AddNoise && seed)) return false;
     if (kind != SmartSharpen && (tones != SharpenTones{} || remove != SharpenBlur::Gaussian)) return false;
     if (remove > SharpenBlur::Motion || angle < -180 || angle > 180 || (remove != SharpenBlur::Motion && angle != 0)) return false;
     switch (kind) {
@@ -36,6 +37,7 @@ bool FilterLayer::valid() const
     case Emboss: return integer(a, -180, 180) && integer(b, 1, 100) && integer(c, 1, 500);
     case Minimum:
     case Maximum: return a >= 0.2f && a <= 500 && integer(b, 0, 1) && c == 0;
+    case Displace: return a >= -999 && a <= 999 && b >= -999 && b <= 999 && c == 0 && (!displacement || displacement->link);
     default: return a == 0 && b == 0 && c == 0;
     }
 }
@@ -75,6 +77,7 @@ int FilterLayer::reach() const
         return reach;
     }
     case Mosaic: return static_cast<int>(a) - 1;
+    case Displace: return static_cast<int>(std::ceil(std::max(std::abs(a), std::abs(b)) * 1.28f)) + 2;
     default: return static_cast<int>(std::ceil(a));
     }
 }
@@ -122,13 +125,24 @@ FilterLayer FilterLayer::reduced(double scale) const
         break;
     case Minimum:
     case Maximum: a = std::max(0.2f, a * k); break;
+    case Displace:
+        a *= k;
+        b *= k;
+        if (displacement) {
+            Displacement d = *displacement;
+            const auto edge = [scale](int v) { return static_cast<int>(std::lround(v * scale)); };
+            const Rect r = d.link->frame;
+            d.link->frame = {edge(r.x), edge(r.y), std::max(1, edge(r.right()) - edge(r.x)), std::max(1, edge(r.bottom()) - edge(r.y))};
+            out.displacement = std::make_shared<const Displacement>(std::move(d));
+        }
+        break;
     case FindEdges:
     case Solarize: break;
     }
     return out;
 }
 
-void FilterLayer::apply(std::vector<float>& px, Rect area) const
+void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, int x, int y) const
 {
     if (area.empty() || !valid() || px.size() != static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4) return;
     using enum Kind;
@@ -157,6 +171,11 @@ void FilterLayer::apply(std::vector<float>& px, Rect area) const
     case HighPass: highPass(px, w, h, a); break;
     case Minimum:
     case Maximum: minMax(px, w, h, a, kind == Maximum, b != 0); break;
+    case Displace:
+        if (!displacement) displaceBySelf(px, w, h, sample, a, b);
+        else if (const auto map = displacementMap(*displacement))
+            displacePlaced(px, w, h, {0, 0, w, h}, displacement->link->frame.translated(x - area.x, y - area.y), *map, a, b, false);
+        break;
     }
 }
 
