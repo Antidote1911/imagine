@@ -1539,65 +1539,64 @@ void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
 {
     if (w <= 0 || h <= 0) return;
     cell = std::max(cell, 2.0f);
-    // Cellule propriétaire de chaque pixel : le point le plus proche parmi les 9 cellules voisines
-    const auto owner = [&](int x, int y) {
-        const float fx = x0 + x + 0.5f, fy = y0 + y + 0.5f;
-        const int cx = floorDivF(fx, cell), cy = floorDivF(fy, cell);
-        float best = 1e30f;
-        std::pair<int, int> o{cx, cy};
-        for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx) {
-                const auto [ppx, ppy] = cellPoint(cx + dx, cy + dy, cell, seed);
-                const float d = (ppx - fx) * (ppx - fx) + (ppy - fy) * (ppy - fy);
-                if (d < best) {
-                    best = d;
-                    o = {cx + dx, cy + dy};
-                }
-            }
-        return o;
+    // Les points de toutes les cellules voisines d'un pixel de l'image, tirés une fois pour toutes
+    const int left = floorDivF(x0 + 0.5f, cell) - 1, top = floorDivF(y0 + 0.5f, cell) - 1;
+    const int columns = floorDivF(x0 + w - 1 + 0.5f, cell) + 2 - left, rows = floorDivF(y0 + h - 1 + 0.5f, cell) + 2 - top;
+    struct Cell {
+        float x, y;
+        int64_t from; // le pixel sous le point, ou -1 : la cellule prend la moyenne de ses pixels
     };
+    std::vector<Cell> cells(static_cast<size_t>(columns) * static_cast<size_t>(rows));
+    for (int cy = 0; cy < rows; ++cy)
+        for (int cx = 0; cx < columns; ++cx) {
+            const auto [x, y] = cellPoint(left + cx, top + cy, cell, seed);
+            const int sx = static_cast<int>(std::floor(x)) - x0, sy = static_cast<int>(std::floor(y)) - y0;
+            const bool inside = sx >= 0 && sy >= 0 && sx < w && sy < h;
+            cells[static_cast<size_t>(cy) * static_cast<size_t>(columns) + static_cast<size_t>(cx)] = {x, y, inside ? static_cast<int64_t>(sy) * w + sx : -1};
+        }
     const FloatImage src = px;
-    // Moyenne des cellules dont le point sort de l'image
-    std::vector<std::pair<int, int>> owners(static_cast<size_t>(w) * h);
+    // Cellule propriétaire de chaque pixel : le point le plus proche parmi les 9 cellules voisines
+    std::vector<uint32_t> owners(static_cast<size_t>(w) * static_cast<size_t>(h));
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        for (int x = 0; x < w; ++x) owners[yy * w + x] = owner(x, static_cast<int>(yy));
+        const float fy = y0 + static_cast<int>(yy) + 0.5f;
+        const int cy = floorDivF(fy, cell) - top;
+        for (int x = 0; x < w; ++x) {
+            const float fx = x0 + x + 0.5f;
+            const int cx = floorDivF(fx, cell) - left;
+            const size_t at = static_cast<size_t>(cy) * static_cast<size_t>(columns) + static_cast<size_t>(cx);
+            float best = 1e30f;
+            size_t o = at;
+            size_t row = at - static_cast<size_t>(columns) - 1;
+            for (int dy = 0; dy < 3; ++dy, row += static_cast<size_t>(columns))
+                for (size_t dx = 0; dx < 3; ++dx) {
+                    const Cell& p = cells[row + dx];
+                    const float d = (p.x - fx) * (p.x - fx) + (p.y - fy) * (p.y - fy);
+                    if (d < best) {
+                        best = d;
+                        o = row + dx;
+                    }
+                }
+            const size_t i = yy * static_cast<size_t>(w) + static_cast<size_t>(x);
+            owners[i] = static_cast<uint32_t>(o);
+            if (cells[o].from >= 0) std::copy_n(&src[static_cast<size_t>(cells[o].from) * 4], 4, &px[i * 4]);
+        }
     });
-    std::vector<std::array<double, 5>> sums;
-    std::vector<std::pair<int, int>> keys;
-    const auto slot = [&](std::pair<int, int> k) -> std::array<double, 5>& {
-        for (size_t i = 0; i < keys.size(); ++i)
-            if (keys[i] == k) return sums[i];
-        keys.push_back(k);
-        sums.push_back({});
-        return sums.back();
-    };
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const auto o = owners[static_cast<size_t>(y) * w + x];
-            const auto [ppx, ppy] = cellPoint(o.first, o.second, cell, seed);
-            const int sx = static_cast<int>(std::floor(ppx)) - x0, sy = static_cast<int>(std::floor(ppy)) - y0;
-            float* out = &px[(static_cast<size_t>(y) * w + x) * 4];
-            if (sx >= 0 && sy >= 0 && sx < w && sy < h) {
-                std::copy_n(&src[(static_cast<size_t>(sy) * w + sx) * 4], 4, out);
-                continue;
-            }
-            auto& s = slot(o);
-            const float* p = &src[(static_cast<size_t>(y) * w + x) * 4];
-            for (int c = 0; c < 3; ++c) s[static_cast<size_t>(c)] += p[c] * p[3];
-            s[3] += p[3];
-            s[4] += 1;
-        }
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const auto o = owners[static_cast<size_t>(y) * w + x];
-            const auto [ppx, ppy] = cellPoint(o.first, o.second, cell, seed);
-            const int sx = static_cast<int>(std::floor(ppx)) - x0, sy = static_cast<int>(std::floor(ppy)) - y0;
-            if (sx >= 0 && sy >= 0 && sx < w && sy < h) continue;
-            const auto& s = slot(o);
-            float* out = &px[(static_cast<size_t>(y) * w + x) * 4];
-            out[3] = static_cast<float>(s[3] / s[4]);
-            for (int c = 0; c < 3; ++c) out[c] = s[3] > 1e-9 ? static_cast<float>(s[static_cast<size_t>(c)] / s[3]) : 0;
-        }
+    std::vector<std::array<double, 5>> sums(cells.size());
+    for (size_t i = 0; i < owners.size(); ++i) {
+        if (cells[owners[i]].from >= 0) continue;
+        auto& s = sums[owners[i]];
+        const float* p = &src[i * 4];
+        for (size_t c = 0; c < 3; ++c) s[c] += p[c] * p[3];
+        s[3] += p[3];
+        s[4] += 1;
+    }
+    for (size_t i = 0; i < owners.size(); ++i) {
+        if (cells[owners[i]].from >= 0) continue;
+        const auto& s = sums[owners[i]];
+        float* out = &px[i * 4];
+        out[3] = static_cast<float>(s[3] / s[4]);
+        for (size_t c = 0; c < 3; ++c) out[c] = s[3] > 1e-9 ? static_cast<float>(s[c] / s[3]) : 0;
+    }
 }
 
 void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3], bool ink)

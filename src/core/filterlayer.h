@@ -28,7 +28,9 @@ struct FilterLayer {
         Sharpen, SharpenMore, SharpenEdges, UnsharpMask, SmartSharpen,
         AddNoise, Despeckle, Median, DustAndScratches, Mosaic,
         Emboss, FindEdges, Solarize, HighPass, Minimum, Maximum,
-        Displace
+        Displace,
+        Facet, Fragment, Crystallize, Mezzotint, Diffuse, TraceContour, Wind, HsbHsl, NtscColors,
+        Count
     };
     Kind kind = Kind::Blur;
     std::array<float, 3> params{}; // champs du dialogue dans l'ordre, dont les options (0 ou 1)
@@ -44,6 +46,7 @@ struct FilterLayer {
 
     bool operator==(const FilterLayer&) const = default;
     bool configurable() const;
+    bool seeded() const; // un motif tiré au hasard, gardé par seed
     bool valid() const;
     int reach() const;
     // Le même effet sur une image réduite de scale (0,5 : deux fois plus petite), pour un aperçu

@@ -1960,6 +1960,15 @@ constexpr struct {
     {"other.minimum", img::FilterLayer::Kind::Minimum},
     {"other.maximum", img::FilterLayer::Kind::Maximum},
     {"distort.displace", img::FilterLayer::Kind::Displace},
+    {"pixelate.facet", img::FilterLayer::Kind::Facet},
+    {"pixelate.fragment", img::FilterLayer::Kind::Fragment},
+    {"pixelate.crystallize", img::FilterLayer::Kind::Crystallize},
+    {"pixelate.mezzotint", img::FilterLayer::Kind::Mezzotint},
+    {"stylize.diffuse", img::FilterLayer::Kind::Diffuse},
+    {"stylize.traceContour", img::FilterLayer::Kind::TraceContour},
+    {"stylize.wind", img::FilterLayer::Kind::Wind},
+    {"other.hsbHsl", img::FilterLayer::Kind::HsbHsl},
+    {"video.ntscColors", img::FilterLayer::Kind::NtscColors},
 };
 } // namespace
 

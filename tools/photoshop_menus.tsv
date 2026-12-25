@@ -349,10 +349,19 @@ Layer/New Filter Layer/Noise	Add Noise Layer…		layer.newFilterLayer.noise.addN
 Layer/New Filter Layer/Noise	Despeckle Layer		layer.newFilterLayer.noise.despeckle
 Layer/New Filter Layer/Noise	Median Layer…		layer.newFilterLayer.noise.median
 Layer/New Filter Layer/Noise	Dust & Scratches Layer…		layer.newFilterLayer.noise.dustAndScratches
+Layer/New Filter Layer/Pixelate	Crystallize Layer…		layer.newFilterLayer.pixelate.crystallize
+Layer/New Filter Layer/Pixelate	Facet Layer		layer.newFilterLayer.pixelate.facet
+Layer/New Filter Layer/Pixelate	Fragment Layer		layer.newFilterLayer.pixelate.fragment
+Layer/New Filter Layer/Pixelate	Mezzotint Layer…		layer.newFilterLayer.pixelate.mezzotint
 Layer/New Filter Layer/Pixelate	Mosaic Layer…		layer.newFilterLayer.pixelate.mosaic
+Layer/New Filter Layer/Stylize	Diffuse Layer…		layer.newFilterLayer.stylize.diffuse
 Layer/New Filter Layer/Stylize	Emboss Layer…		layer.newFilterLayer.stylize.emboss
 Layer/New Filter Layer/Stylize	Find Edges Layer		layer.newFilterLayer.stylize.findEdges
 Layer/New Filter Layer/Stylize	Solarize Layer		layer.newFilterLayer.stylize.solarize
+Layer/New Filter Layer/Stylize	Trace Contour Layer…		layer.newFilterLayer.stylize.traceContour
+Layer/New Filter Layer/Stylize	Wind Layer…		layer.newFilterLayer.stylize.wind
+Layer/New Filter Layer/Video	NTSC Colors Layer		layer.newFilterLayer.video.ntscColors
+Layer/New Filter Layer/Other	HSB/HSL Layer…		layer.newFilterLayer.other.hsbHsl
 Layer/New Filter Layer/Other	High Pass Layer…		layer.newFilterLayer.other.highPass
 Layer/New Filter Layer/Other	Minimum Layer…		layer.newFilterLayer.other.minimum
 Layer/New Filter Layer/Other	Maximum Layer…		layer.newFilterLayer.other.maximum

@@ -2702,8 +2702,12 @@ private slots:
             QStringLiteral("sharpen.sharpenEdges"), QStringLiteral("sharpen.unsharpMask"), QStringLiteral("sharpen.smartSharpen"), QStringLiteral("noise.addNoise"),
             QStringLiteral("noise.despeckle"), QStringLiteral("noise.median"), QStringLiteral("noise.dustAndScratches"), QStringLiteral("pixelate.mosaic"),
             QStringLiteral("stylize.emboss"), QStringLiteral("stylize.findEdges"), QStringLiteral("stylize.solarize"), QStringLiteral("other.highPass"),
-            QStringLiteral("other.minimum"), QStringLiteral("other.maximum"), QStringLiteral("distort.displace")
+            QStringLiteral("other.minimum"), QStringLiteral("other.maximum"), QStringLiteral("distort.displace"),
+            QStringLiteral("pixelate.facet"), QStringLiteral("pixelate.fragment"), QStringLiteral("pixelate.crystallize"), QStringLiteral("pixelate.mezzotint"),
+            QStringLiteral("stylize.diffuse"), QStringLiteral("stylize.traceContour"), QStringLiteral("stylize.wind"), QStringLiteral("other.hsbHsl"),
+            QStringLiteral("video.ntscColors")
         };
+        QCOMPARE(commands.size(), int(img::FilterLayer::Kind::Count));
         for (int i = 0; i < commands.size(); ++i) {
             const QString suffix = commands[i];
             auto* command = w.command(QStringLiteral("layer.newFilterLayer.") + suffix);
@@ -2740,6 +2744,25 @@ private slots:
             s->undo();
             QCOMPARE(d.layerCount(), 1);
         }
+
+        // Un choix à boutons se relit et se modifie ; le motif tiré au hasard reste le même
+        const auto choose = [&](const QString& group, int rank) {
+            QTimer::singleShot(0, &w, [group, rank] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                for (QGroupBox* box : dlg->findChildren<QGroupBox*>())
+                    if (box->title() == group) box->findChildren<QRadioButton*>().at(rank)->setChecked(true);
+                dlg->accept();
+            });
+        };
+        choose(QStringLiteral("Méthode"), 2);
+        w.command(QStringLiteral("layer.newFilterLayer.stylize.wind"))->trigger();
+        const auto wind = d.layer(1).filterLayer;
+        QVERIFY(wind && wind->params[0] == 2 && wind->seed);
+        choose(QStringLiteral("Direction"), 1);
+        w.command(QStringLiteral("layer.layerContentOptions"))->trigger();
+        const auto changed = d.layer(1).filterLayer;
+        QVERIFY(changed && changed->params[0] == 2 && changed->params[1] == 1 && changed->seed == wind->seed);
     }
 
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK

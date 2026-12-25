@@ -13086,8 +13086,15 @@ static void testFilterLayers()
         {K::SmartSharpen, {95, 4.f, 0}, 0, {}, SharpenBlur::Motion, 0},
         {K::AddNoise, {80, 1, 0}, 987654}, {K::Despeckle}, {K::Median, {2}}, {K::DustAndScratches, {3, 10}}, {K::Mosaic, {11}},
         {K::Emboss, {-28, 4, 97}}, {K::FindEdges}, {K::Solarize}, {K::HighPass, {1.8f}}, {K::Minimum, {2.7f, 1}}, {K::Maximum, {3, 0}},
-        {K::Displace, {40, -25}}
+        {K::Displace, {40, -25}},
+        {K::Facet}, {K::Fragment}, {K::Crystallize, {7}, 4321}, {K::Crystallize, {60}, 99}, {K::Mezzotint, {2}, 77}, {K::Mezzotint, {6}, 78}, {K::Mezzotint, {9}, 79},
+        {K::Diffuse, {0}, 5}, {K::Diffuse, {1}, 6}, {K::Diffuse, {2}, 7}, {K::Diffuse, {3}, 8}, {K::TraceContour, {100, 0}}, {K::TraceContour, {180, 1}},
+        {K::Wind, {0, 0}, 11}, {K::Wind, {1, 1}, 12}, {K::Wind, {2, 0}, 13}, {K::HsbHsl, {0, 1}}, {K::HsbHsl, {2, 0}}, {K::NtscColors}
     };
+    for (const FilterLayer& bad : {FilterLayer{K::Count}, FilterLayer{K::Facet, {1}}, FilterLayer{K::Fragment, {}, 3}, FilterLayer{K::Crystallize, {301}},
+                                   FilterLayer{K::Mezzotint, {10}}, FilterLayer{K::Diffuse, {4}}, FilterLayer{K::TraceContour, {256}}, FilterLayer{K::Wind, {3}},
+                                   FilterLayer{K::HsbHsl, {0, 3}}, FilterLayer{K::NtscColors, {0, 0, 1}}})
+        CHECK(!bad.valid());
     const auto ptr = [](FilterLayer f) { return std::make_shared<const FilterLayer>(f); };
     const auto native = [](const Document& d, Rect r) {
         FloatImage px(static_cast<size_t>(r.w * r.h) * 4);
@@ -13111,6 +13118,7 @@ static void testFilterLayers()
             CHECK(at == 1 && !d.layer(1).hasPixels() && !d.canClip(at) && !d.setClipped(at, true));
             FloatImage expected = input;
             f.apply(expected, d.bounds(), depth);
+            const FloatImage exact = expected; // une moyenne à mi-chemin de deux niveaux s'arrondit d'un côté ou de l'autre
             if (q > 0) for (float& v : expected) v = std::round(std::clamp(v, 0.f, 1.f) * q) / q;
             const auto matches = [&](Rect r) {
                 const FloatImage rendered = native(d, r);
@@ -13120,6 +13128,7 @@ static void testFilterLayers()
                         for (size_t c = 0; c < 4; ++c) {
                             if (c != 3 && expected[p + 3] < 1.e-6f) continue;
                             // La place lue, en flottant, s'arrondit selon l'origine de la tuile : un niveau de 16 bits
+                            if (q > 0 && std::abs(std::abs(rendered[dst + c] - exact[p + c]) * q - 0.5f) < 0.01f) continue;
                             if (std::abs(rendered[dst + c] - expected[p + c]) > (f.kind == K::Displace ? 0.00004f : 0.00002f)) {
                                 std::printf("Filtre %d (%d), (%d,%d), canal %zu : %g au lieu de %g\n", int(f.kind), int(depth), x + r.x, y + r.y, c, rendered[dst + c], expected[p + c]);
                                 return false;
@@ -13131,7 +13140,14 @@ static void testFilterLayers()
             CHECK(matches(d.bounds()));
             CHECK(matches({kTile - 3, 4, 8, 8}));
             const auto bytes = encodeDocument(d);
-            CHECK(bytes[8] == (f.kind == K::Displace ? 3 : 2));
+            CHECK(bytes[8] == (f.kind > K::Displace ? 8 : f.kind == K::Displace ? 3 : 2));
+            if (f.kind > K::Displace) { // une version plus ancienne n'a pas pu l'écrire
+                auto old = bytes;
+                old[8] = 7;
+                Document refused(1, 1);
+                std::string why;
+                CHECK(!decodeDocument(old.data(), old.size(), refused, why));
+            }
             Document back(1, 1);
             std::string err;
             CHECK(decodeDocument(bytes.data(), bytes.size(), back, err));
@@ -38365,7 +38381,9 @@ void testReducedPile()
         {Kind::Blur, {}}, {Kind::BlurMore, {}}, {Kind::GaussianBlur, {12}}, {Kind::BoxBlur, {9}}, {Kind::MotionBlur, {30, 24}}, {Kind::SurfaceBlur, {8, 20}},
         {Kind::Sharpen, {}}, {Kind::SharpenMore, {}}, {Kind::SharpenEdges, {}}, {Kind::UnsharpMask, {120, 9, 3}}, {Kind::SmartSharpen, {150, 6, 10}},
         {Kind::AddNoise, {20, 1, 0}}, {Kind::Despeckle, {}}, {Kind::Median, {8}}, {Kind::DustAndScratches, {6, 10}}, {Kind::Mosaic, {16}},
-        {Kind::Emboss, {135, 8, 100}}, {Kind::FindEdges, {}}, {Kind::Solarize, {}}, {Kind::HighPass, {14}}, {Kind::Minimum, {6, 0}}, {Kind::Maximum, {6, 1}}};
+        {Kind::Emboss, {135, 8, 100}}, {Kind::FindEdges, {}}, {Kind::Solarize, {}}, {Kind::HighPass, {14}}, {Kind::Minimum, {6, 0}}, {Kind::Maximum, {6, 1}},
+        {Kind::Facet, {}}, {Kind::Fragment, {}}, {Kind::Crystallize, {40}}, {Kind::Mezzotint, {3}}, {Kind::Diffuse, {1}}, {Kind::TraceContour, {90, 1}},
+        {Kind::Wind, {1, 0}}, {Kind::HsbHsl, {1, 2}}, {Kind::NtscColors, {}}};
     for (const auto& [kind, params] : all)
         for (const double scale : {1.0, 0.5, 0.25, 1 / 64.0}) {
             const FilterLayer f{.kind = kind, .params = params};

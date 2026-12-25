@@ -517,12 +517,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Calques de filtre
 
-- Dans **Calque › Nouveau calque de filtre**, choisissez un des 23 filtres. Un filtre agit sur les calques visibles
+- Dans **Calque › Nouveau calque de filtre**, choisissez un des 32 filtres. Un filtre agit sur les calques visibles
   en dessous de lui dans le document ou dans son groupe. Les pixels d’origine restent intacts.
 - La sélection devient le masque du filtre. Peignez sur le masque pour limiter l’effet ou réglez son opacité,
   son mode de fusion et ses options de fusion. Un filtre dans un groupe en mode Passe-transmission isole ce groupe.
-- Les 15 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
-  **Calque › Options de contenu de calque** pour les modifier. Les huit autres s’appliquent dès le clic.
+- Les 21 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
+  **Calque › Options de contenu de calque** pour les modifier. Les 11 autres s’appliquent dès le clic.
+- Cristallisation, Mezzo-tinto, Diffusion, Soufflerie et Ajout de bruit gardent le même motif aléatoire, même après
+  réouverture du fichier.
 - Les calques de filtre fonctionnent en 8, 16 et 32 bits. Enregistrez en `.imagine` pour les conserver.
   Seuls les documents qui en contiennent exigent une version d’Imagine qui les prend en charge.
   Les exports PSD, PSB, OpenRaster et la copie SVG signalent les calques omis. L’image fusionnée d’OpenRaster

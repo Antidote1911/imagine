@@ -226,6 +226,8 @@ struct FilterLayerEdit {
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) field->setValue(v);
                 else if (auto* combo = qobject_cast<QComboBox*>(w)) combo->setCurrentIndex(static_cast<int>(v));
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) button->setChecked(v != 0);
+                else if (qobject_cast<QGroupBox*>(w)) // un choix : le rang du bouton coché
+                    if (const auto buttons = w->findChildren<QRadioButton*>(); v >= 0 && v < static_cast<float>(buttons.size())) buttons[static_cast<int>(v)]->setChecked(true);
             }
         }
         const auto read = [&] {
@@ -235,6 +237,11 @@ struct FilterLayerEdit {
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) v = static_cast<float>(field->value());
                 else if (auto* combo = qobject_cast<QComboBox*>(w)) v = static_cast<float>(combo->currentIndex());
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) v = button->isChecked() ? 1.f : 0.f;
+                else if (qobject_cast<QGroupBox*>(w)) {
+                    const auto buttons = w->findChildren<QRadioButton*>();
+                    for (int k = 0; k < buttons.size(); ++k)
+                        if (buttons[k]->isChecked()) v = static_cast<float>(k);
+                }
             }
             trial.layer(index).filterLayer = std::make_shared<const img::FilterLayer>(filter);
         };
@@ -1134,23 +1141,30 @@ std::optional<LastFilter> runPolarCoordinates(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runDiffuse(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Diffusion"));
     const Choice mode = addChoice(dlg, QObject::tr("Mode"),
                                   {QObject::tr("Normal"), QObject::tr("Obscurcir seulement"), QObject::tr("Eclaircir seulement"), QObject::tr("Anisotrope")},
                                   static_cast<int>(remembered(QStringLiteral("diffuseMode"), 0)));
-    const uint32_t seed = filterSeed();
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Diffusion"), [mode, seed] {
         const auto m = static_cast<img::DiffuseMode>(mode.index());
-        return Fn([m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::diffuse(px, w, h, x0, y0, m, seed); }, kLayer,
-                  img::byLuma([m, seed](Px& px, const std::vector<float>& luma, int w, int h, int x0, int y0) { img::diffuse(px, luma, w, h, x0, y0, m, seed); }));
-    });
+        return scalable([m, seed](double) {
+            return Fn([m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::diffuse(px, w, h, x0, y0, m, seed); }, kLayer,
+                      img::byLuma([m, seed](Px& px, const std::vector<float>& luma, int w, int h, int x0, int y0) { img::diffuse(px, luma, w, h, x0, y0, m, seed); }));
+        }, 1, kFullSizeOnly);
+    }, layer, {mode.group});
     if (r) remember(QStringLiteral("diffuseMode"), mode.index());
     return r;
 }
 
-std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session)
+std::optional<LastFilter> runDiffuse(QWidget* parent, Session* session)
+{
+    return configureDiffuse(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureTraceContour(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Courbes de niveau"));
     QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Niveau :"), 0, 255, remembered(QStringLiteral("contourLevel"), 128), 0);
@@ -1163,7 +1177,7 @@ std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session)
             return Fn([l, upper](img::FloatImage& px, int w, int h, int, int) { img::traceContour(px, w, h, l, upper); }, kLayer,
                       img::perChannel([l, upper](Px& px, int w, int h, int, int, int) { img::traceContour(px, w, h, l, upper); }, true));
         }, 2, kFullSizeOnly);
-    });
+    }, layer, {level, edge.group});
     if (r) {
         remember(QStringLiteral("contourLevel"), level->value());
         remember(QStringLiteral("contourUpper"), edge.index());
@@ -1171,25 +1185,37 @@ std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runWind(QWidget* parent, Session* session)
+std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session)
+{
+    return configureTraceContour(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureWind(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Soufflerie"));
     const Choice method = addChoice(dlg, QObject::tr("Méthode"), {QObject::tr("Vent"), QObject::tr("Bourrasque"), QObject::tr("Décalage")},
                                     static_cast<int>(remembered(QStringLiteral("windMethod"), 0)));
     const Choice direction = addChoice(dlg, QObject::tr("Direction"), {QObject::tr("De la droite"), QObject::tr("De la gauche")},
                                        static_cast<int>(remembered(QStringLiteral("windDirection"), 0)));
-    const uint32_t seed = filterSeed();
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Soufflerie"), [method, direction, seed] {
         const auto m = static_cast<img::WindMethod>(method.index());
         const bool fromRight = direction.index() == 0;
-        return Fn([m, fromRight, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::wind(px, w, h, x0, y0, m, fromRight, seed); }, kLayer,
-                  img::byLuma([m, fromRight, seed](Px& px, const std::vector<float>& luma, int w, int h, int x0, int y0) { img::wind(px, luma, w, h, x0, y0, m, fromRight, seed); }));
-    });
+        return scalable([m, fromRight, seed](double) {
+            return Fn([m, fromRight, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::wind(px, w, h, x0, y0, m, fromRight, seed); }, kLayer,
+                      img::byLuma([m, fromRight, seed](Px& px, const std::vector<float>& luma, int w, int h, int x0, int y0) { img::wind(px, luma, w, h, x0, y0, m, fromRight, seed); }));
+        }, 41, kFullSizeOnly);
+    }, layer, {method.group, direction.group});
     if (r) {
         remember(QStringLiteral("windMethod"), method.index());
         remember(QStringLiteral("windDirection"), direction.index());
     }
     return r;
+}
+
+std::optional<LastFilter> runWind(QWidget* parent, Session* session)
+{
+    return configureWind(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session)
@@ -2380,7 +2406,7 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureHsbHsl(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Paramètres TSL/TSI"));
     const QStringList models{QObject::tr("RVB"), QObject::tr("TSI"), QObject::tr("TSL")};
@@ -2389,7 +2415,7 @@ std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("TSL/TSI"), [input, output] {
         const auto in = static_cast<img::HsbModel>(input.index()), out = static_cast<img::HsbModel>(output.index());
         return scalable([in, out](double) { return Fn([in, out](img::FloatImage& px, int w, int h, int, int) { img::hsbHsl(px, w, h, in, out); }, kLayer, kRgb); }, 0);
-    });
+    }, layer, {input.group, output.group});
     if (r) {
         remember(QStringLiteral("hsbInput"), input.index());
         remember(QStringLiteral("hsbOutput"), output.index());
@@ -2397,19 +2423,29 @@ std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session)
+std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session)
+{
+    return configureHsbHsl(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureCrystallize(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Cristallisation"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 3, 300, remembered(QStringLiteral("crystallizeCell"), 10), 0, QString());
-    const uint32_t seed = filterSeed();
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Cristallisation"), [cell, seed] {
         const float c = static_cast<float>(cell->value());
         return scalable([c, seed](double scale) {
             return Fn([k = c * static_cast<float>(scale), seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::crystallize(px, w, h, x0, y0, k, seed); }, kLayer, kChannels);
-        }, static_cast<int>(2 * c) + 2, 3.0 / c);
-    });
+        }, static_cast<int>(std::ceil(2.6f * c)) + 2, 3.0 / c);
+    }, layer, {cell});
     if (r) remember(QStringLiteral("crystallizeCell"), cell->value());
     return r;
+}
+
+std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session)
+{
+    return configureCrystallize(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, const QColor& background)
@@ -2435,7 +2471,7 @@ std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, cons
     return r;
 }
 
-std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureMezzotint(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Mezzo-tinto"));
     auto* type = new QComboBox;
@@ -2445,14 +2481,21 @@ std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
     type->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("mezzotintType"), 0)));
     dlg.addRow(QObject::tr("Type :"), type);
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
-    const uint32_t seed = filterSeed();
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Mezzo-tinto"), [type, seed] {
         const auto t = static_cast<img::MezzotintType>(type->currentIndex());
-        return Fn([t, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::mezzotint(px, w, h, x0, y0, t, seed); }, kLayer,
-                  img::perChannel([t, seed](Px& px, int w, int h, int x0, int y0, int first) { img::mezzotint(px, w, h, x0, y0, t, seed, first); }, false, img::ColorMode::Lab));
-    });
+        return scalable([t, seed](double) {
+            return Fn([t, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::mezzotint(px, w, h, x0, y0, t, seed); }, kLayer,
+                      img::perChannel([t, seed](Px& px, int w, int h, int x0, int y0, int first) { img::mezzotint(px, w, h, x0, y0, t, seed, first); }, false, img::ColorMode::Lab));
+        }, 0, kFullSizeOnly);
+    }, layer, {type});
     if (r) remember(QStringLiteral("mezzotintType"), type->currentIndex());
     return r;
+}
+
+std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
+{
+    return configureMezzotint(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
@@ -3350,7 +3393,7 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
     const bool creating = index < 0;
     if (!creating && (index >= before.layerCount() || !before.layer(index).filterLayer)) return;
     img::FilterLayer filter = creating ? img::FilterLayer{kind} : *before.layer(index).filterLayer;
-    if (creating && kind == AddNoise) filter.seed = QRandomGenerator::global()->generate();
+    if (creating && filter.seeded()) filter.seed = QRandomGenerator::global()->generate();
     img::Document trial = before;
     if (creating) {
         index = trial.addLayer(name.toStdString(), std::make_shared<const img::FilterLayer>(filter));
@@ -3373,6 +3416,12 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
     case Emboss: configureEmboss(parent, session, &edit); break;
     case MotionBlur: configureMotionBlur(parent, session, &edit); break;
     case SmartSharpen: configureSmartSharpen(parent, session, &edit); break;
+    case Crystallize: configureCrystallize(parent, session, &edit); break;
+    case Mezzotint: configureMezzotint(parent, session, &edit); break;
+    case Diffuse: configureDiffuse(parent, session, &edit); break;
+    case TraceContour: configureTraceContour(parent, session, &edit); break;
+    case Wind: configureWind(parent, session, &edit); break;
+    case HsbHsl: configureHsbHsl(parent, session, &edit); break;
     case Displace:
         if (const QString refusal = configureDisplaceLayer(parent, session, edit); !refusal.isEmpty()) QMessageBox::warning(parent, QObject::tr("Imagine"), refusal);
         break;

@@ -28,7 +28,7 @@ namespace {
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 5;
+constexpr uint32_t kVersion = 8;
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
@@ -992,8 +992,9 @@ uint32_t versionOf(const Document& doc)
 {
     uint32_t version = 1;
     for (const Layer& l : doc.layers()) {
-        if (hasDynamicMask(l)) return 5;
-        if (l.mask && extendedMask(*l.mask)) version = 4;
+        if (l.filterLayer && l.filterLayer->kind > FilterLayer::Kind::Displace) return 8;
+        if (hasDynamicMask(l)) version = std::max(version, 5u);
+        else if (l.mask && extendedMask(*l.mask)) version = std::max(version, 4u);
         else if (hasDisplaceLink(l) || (l.filterLayer && l.filterLayer->kind == FilterLayer::Kind::Displace)) version = std::max(version, 3u);
         else if (l.filterLayer) version = std::max(version, 2u);
     }
@@ -2447,7 +2448,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             for (float& v : filter.params) v = static_cast<float>(c.f64());
             filter.seed = c.u32();
             if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !filter.valid() ||
-                (filter.kind == FilterLayer::Kind::Displace && version < 3))
+                (filter.kind == FilterLayer::Kind::Displace && version < 3) || (filter.kind > FilterLayer::Kind::Displace && version < 8))
                 return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
             layers.back().filterLayer = std::make_shared<const FilterLayer>(filter);
         } else if (is("LFDM")) {

@@ -467,12 +467,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Filter layers
 
-- Choose one of 23 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
+- Choose one of 32 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
   it in the document or in its group. The source pixels stay intact.
 - A selection becomes the filter mask. Paint on the mask to limit the effect or change the layer’s opacity,
   blend mode and blending options. A filter layer in a Pass Through group isolates that group.
-- The 15 adjustable filters have live previews. Double-click the thumbnail or choose
-  **Layer › Layer Content Options** to change the settings. The other eight apply immediately.
+- The 21 adjustable filters have live previews. Double-click the thumbnail or choose
+  **Layer › Layer Content Options** to change the settings. The other 11 apply immediately.
+- Crystallize, Mezzotint, Diffuse, Wind and Add Noise keep the same random pattern, even after the file is reopened.
 - Filter layers work at 8, 16 and 32 bits per channel. Save in `.imagine` to keep them editable.
   Only files that contain filter layers require a version of Imagine that supports them.
   PSD, PSB, OpenRaster and Copy SVG report omitted layers. OpenRaster’s merged image retains the effect,

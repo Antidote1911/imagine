@@ -11,7 +11,14 @@ namespace img {
 bool FilterLayer::configurable() const
 {
     using enum Kind;
-    return kind != Blur && kind != BlurMore && kind != Sharpen && kind != SharpenMore && kind != SharpenEdges && kind != Despeckle && kind != FindEdges && kind != Solarize;
+    return kind != Blur && kind != BlurMore && kind != Sharpen && kind != SharpenMore && kind != SharpenEdges && kind != Despeckle && kind != FindEdges && kind != Solarize &&
+        kind != Facet && kind != Fragment && kind != NtscColors;
+}
+
+bool FilterLayer::seeded() const
+{
+    using enum Kind;
+    return kind == AddNoise || kind == Crystallize || kind == Mezzotint || kind == Diffuse || kind == Wind;
 }
 
 bool FilterLayer::valid() const
@@ -19,7 +26,7 @@ bool FilterLayer::valid() const
     using enum Kind;
     const auto [a, b, c] = params;
     const auto integer = [](float v, float lo, float hi) { return v >= lo && v <= hi && v == std::floor(v); };
-    if (kind > Displace || (displacement && kind != Displace) || (kind != AddNoise && seed)) return false;
+    if (kind >= Count || (displacement && kind != Displace) || (!seeded() && seed)) return false;
     if (kind != SmartSharpen && (tones != SharpenTones{} || remove != SharpenBlur::Gaussian)) return false;
     if (remove > SharpenBlur::Motion || angle < -180 || angle > 180 || (remove != SharpenBlur::Motion && angle != 0)) return false;
     switch (kind) {
@@ -38,6 +45,12 @@ bool FilterLayer::valid() const
     case Minimum:
     case Maximum: return a >= 0.2f && a <= 500 && integer(b, 0, 1) && c == 0;
     case Displace: return a >= -999 && a <= 999 && b >= -999 && b <= 999 && c == 0 && (!displacement || displacement->link);
+    case Crystallize: return a >= 2 && a <= 300 && b == 0 && c == 0; // moins de 3 : seulement dans un aperçu réduit
+    case Mezzotint: return integer(a, 0, 9) && b == 0 && c == 0;
+    case Diffuse: return integer(a, 0, 3) && b == 0 && c == 0;
+    case TraceContour: return integer(a, 0, 255) && integer(b, 0, 1) && c == 0;
+    case Wind: return integer(a, 0, 2) && integer(b, 0, 1) && c == 0;
+    case HsbHsl: return integer(a, 0, 2) && integer(b, 0, 2) && c == 0;
     default: return a == 0 && b == 0 && c == 0;
     }
 }
@@ -49,12 +62,22 @@ int FilterLayer::reach() const
     const auto [a, b, c] = params;
     switch (kind) {
     case AddNoise:
+    case Mezzotint:
+    case HsbHsl:
+    case NtscColors:
     case Solarize: return 0;
+    case Diffuse:
+    case TraceContour:
     case BlurMore:
     case FindEdges: return 1;
     case Despeckle:
+    case Facet:
     case Sharpen:
     case SharpenMore: return 2;
+    case Fragment: return 4;
+    case Wind: return a == 1 ? 41 : a == 0 ? 17 : 12; // la plus longue traînée, et le pixel qui en dit le contour
+    // Une cellule du bord prend la moyenne de ses pixels : il les faut tous, à 1,28 cellule au plus de son point
+    case Crystallize: return static_cast<int>(std::ceil(2.6f * a)) + 2;
     case SharpenEdges:
     case Blur: return 3;
     case GaussianBlur:
@@ -136,8 +159,8 @@ FilterLayer FilterLayer::reduced(double scale) const
             out.displacement = std::make_shared<const Displacement>(std::move(d));
         }
         break;
-    case FindEdges:
-    case Solarize: break;
+    case Crystallize: a = std::max(2.f, a * k); break;
+    default: break; // sans longueur, ou d'un motif qui n'a de sens qu'en pleine taille
     }
     return out;
 }
@@ -171,6 +194,16 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     case HighPass: highPass(px, w, h, a); break;
     case Minimum:
     case Maximum: minMax(px, w, h, a, kind == Maximum, b != 0); break;
+    case Facet: facet(px, w, h); break;
+    case Fragment: fragment(px, w, h); break;
+    case Crystallize: crystallize(px, w, h, area.x, area.y, a, seed); break;
+    case Mezzotint: mezzotint(px, w, h, area.x, area.y, static_cast<MezzotintType>(static_cast<int>(a)), seed); break;
+    case Diffuse: diffuse(px, w, h, area.x, area.y, static_cast<DiffuseMode>(static_cast<int>(a)), seed); break;
+    case TraceContour: traceContour(px, w, h, a, b != 0); break;
+    case Wind: wind(px, w, h, area.x, area.y, static_cast<WindMethod>(static_cast<int>(a)), b == 0, seed); break;
+    case HsbHsl: hsbHsl(px, w, h, static_cast<HsbModel>(static_cast<int>(a)), static_cast<HsbModel>(static_cast<int>(b))); break;
+    case NtscColors: ntscColors(px, w, h); break;
+    case Count: break;
     case Displace:
         if (!displacement) displaceBySelf(px, w, h, sample, a, b);
         else if (const auto map = displacementMap(*displacement))

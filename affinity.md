@@ -15,7 +15,7 @@ suit PhotoCraft.
 ## Déjà là
 
 - [x] Séparation de fréquences en un clic (0.41.0).
-- [x] Filtres en calques avec masque, opacité et mode de fusion : 23 filtres, Calque › Nouveau calque de filtre.
+- [x] Filtres en calques avec masque, opacité et mode de fusion : 32 filtres, Calque › Nouveau calque de filtre.
 
 ## 1. Aperçu réel du pinceau
 
@@ -81,7 +81,12 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 
 ## 7. Plus de filtres en calques
 
-- [ ] Passer en revue les filtres absents des 23 et ajouter ceux qui se recalculent assez vite, dont Netteté et flous restants.
+- [x] Neuf filtres de plus, série 270 : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de niveau, Soufflerie, TSL/TSI
+  et Couleurs NTSC. Recalcul de 24 Mpx : 0,1 à 0,9 s, sauf une très grande cellule de Cristallisation (11 s à 300 pixels).
+  Un document qui s'en sert s'écrit en version 8.
+- [ ] Demandent plus de trois réglages, une couleur ou une image : Flou optimisé, Personnalisé, Demi-teintes couleur, Pointillisme, Réduction du
+  bruit, Peinture à l'huile, Flou de l'objectif.
+- [ ] Dépendent du cadre entier ou de toute l'image : déformations, Flou radial, Moyenne, Galerie de flou, Rendu.
 
 ## 8. Historique dans le fichier
 
