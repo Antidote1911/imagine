@@ -53,8 +53,24 @@ private:
     const bool was_;
 };
 
+namespace detail {
+inline thread_local size_t coresShare = 1;
+}
+
+// Le temps de sa portée, les boucles lancées de ce fil ne prennent qu'un cœur sur share : un calcul de fond pendant un geste
+class ShareScope {
+public:
+    explicit ShareScope(size_t share) : was_(std::exchange(detail::coresShare, std::max<size_t>(share, 1))) {}
+    ~ShareScope() { detail::coresShare = was_; }
+    ShareScope(const ShareScope&) = delete;
+    ShareScope& operator=(const ShareScope&) = delete;
+
+private:
+    const size_t was_;
+};
+
 // Les fils d'une boucle répartie (un seul sous SerialScope)
-inline size_t threadCount() { return detail::serialOnly ? 1 : std::max(1u, std::thread::hardware_concurrency()); }
+inline size_t threadCount() { return detail::serialOnly ? 1 : std::max<size_t>(1, std::thread::hardware_concurrency() / detail::coresShare); }
 
 // Appelle fn(0) à fn(n - 1), chacun dans son fil
 template <class F> void onThreads(int n, F fn)

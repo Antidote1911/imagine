@@ -68,6 +68,10 @@ public:
     };
     Look look() const { return {w_, h_, filter_, source_, sampled_}; }
     uint64_t stamp() const { return counter_; } // change à chaque calcul de tuiles
+    uint64_t lookStamp() const { return looks_; } // change dès que les tuiles composées ailleurs avec l'ancien look ne valent plus
+    // Prend à made, composée ailleurs avec le même look, les tuiles qui manquent ici ; stale dit d'une zone du document si elle a
+    // changé depuis. made reçoit celles qu'elles remplacent : libérer une grande vue prend du temps, qu'un autre fil peut passer
+    void take(Pyramid& made, const std::function<bool(const Rect&)>& stale);
 
 private:
     struct Entry : Slot {
@@ -82,6 +86,7 @@ private:
     size_t maxTiles_;
     uint64_t clock_ = 0;
     uint64_t counter_ = 0;
+    uint64_t looks_ = 0;
     DisplayFilter filter_;
     Source source_;
     std::shared_ptr<const TileBuffer> ready_;
