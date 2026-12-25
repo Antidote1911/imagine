@@ -144,6 +144,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   selects the History Brush source. Click the thumbnail or name to restore the snapshot.
 - After **Clear History** in the History panel, **Undo** restores the list of states and the History
   Brush source without changing the image. A new history step or a purge permanently discards those states.
+- History saved with the document (`.imagine`), optional, from the History panel menu: states, snapshots and the source come back when
+  you reopen it. What you deleted (layers, cropped areas, old text) then stays in the file: purge the history from the file before
+  giving it away. Other formats never contain it.
+- Branches: with this option, editing after going back keeps the earlier continuation, listed under the states in the panel.
 - In the History panel, New Document opens an independent copy at the state you choose. You can also
   right-click a snapshot to copy it. The original document keeps its full history.
 - Edit › Purge (Undo, Clipboard, Histories, All)

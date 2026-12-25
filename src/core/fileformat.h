@@ -39,11 +39,17 @@
 //         puis (i32 x, i32 y, gris compressé) par tuile
 //   SELE  (si une sélection existe) u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, masque zlib
 //   END
+//   HIST  (version 9, après END : illisible ou coupé, il n'empêche pas de lire le document) l'historique, s'il est enregistré avec
+//         le document : tuiles et gros morceaux, chacun une seule fois, puis une table qui les situe et décrit les états, puis
+//         32 octets : u64 position de la table dans le bloc, u64 taille, u32 crc32, u32 version de la table, « IMAGHIST ». Une
+//         tuile que le document tient aussi est désignée par sa place chez lui. Chaque état est un document comme les autres,
+//         dont chaque tuile, calque ou contenu d'objet dynamique est un rang dans la table (writeHistory)
 // Un bloc de nom inconnu est ignoré à la lecture : une version plus récente peut en ajouter.
 #pragma once
 
 #include "document.h"
 #include "filestream.h"
+#include "storedhistory.h"
 
 #include <cstdint>
 #include <functional>
@@ -63,7 +69,17 @@ std::optional<Path> decodePath(std::span<const uint8_t> bytes);
 std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng = {});
 // Les mêmes octets, écrits au fur et à mesure ; faux si le puits a refusé
 bool encodeDocument(const Document& doc, const FileSink& sink, std::span<const uint8_t> thumbnailPng = {});
-// Les mêmes octets, en deux parts (copies de secours, copyfile.h) : les gros morceaux, dont chaque tuile, sont donnés à store
+// Avec son historique, sans dépasser limit octets pour lui : la source, puis les instantanés, puis les états d'après leur distance
+// au courant, tant qu'il y a la place. L'état courant y est toujours
+struct HistorySaved {
+    int states = 0, left = 0;             // états écrits, états laissés
+    int snapshots = 0, snapshotsLeft = 0; // de même pour les instantanés
+    int unreadable = 0;                   // laissés parce que le disque de travail ne les rend pas
+    uint64_t bytes = 0;                   // du bloc HIST
+};
+bool encodeDocument(const Document& doc, const StoredHistory& history, uint64_t limit, const FileSink& sink, std::span<const uint8_t> thumbnailPng = {},
+                    HistorySaved* saved = nullptr);
+// Les mêmes octets que sans historique, en deux parts (copies de secours, copyfile.h) : les gros morceaux, dont chaque tuile, sont donnés à store
 // l'un après l'autre, avant d'être compressés si deflate ; il rend la taille du morceau rangé, ou rien pour refuser. Le reste
 // va dans rest, et cuts dit où chaque morceau s'y insère
 using StorePiece = std::function<std::optional<uint64_t>(std::span<const uint8_t> raw, bool deflate)>;
@@ -76,5 +92,14 @@ std::vector<uint8_t> deflatePiece(std::span<const uint8_t> raw); // comme le fai
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error);
 // De même, sans garder le fichier en mémoire
 bool decodeDocument(const FileSource& source, Document& doc, std::string& error);
+
+// Où est l'historique d'un fichier, sans lire le document ; rien s'il n'en a pas. size nulle : il devrait y être
+struct HistoryPlace {
+    uint64_t at = 0, size = 0;
+};
+std::optional<HistoryPlace> findHistory(const FileSource& source);
+// opened : le document que decodeDocument vient de rendre de ce fichier, sans modification ; ses tuiles et les identifiants de ses
+// calques servent aux états. room : la mémoire que l'historique peut prendre. Faux et error : abîmé, ou trop grand
+bool decodeHistory(const FileSource& source, const HistoryPlace& place, const Document& opened, StoredHistory& history, uint64_t room, std::string& error);
 
 } // namespace img

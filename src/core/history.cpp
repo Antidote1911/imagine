@@ -70,6 +70,10 @@ void History::reset(const Document& doc, std::string label, std::string snapshot
     sourceState_.reset();
     sourceSnapshot_.reset();
     keptSource_.reset();
+    branches_.clear();
+    branch_ = 1;
+    nextBranch_ = 2;
+    branchName_.clear();
     if (snapshotName.empty()) snapshotName = label;
     push(doc, std::move(label));
     if (autoFirstSnapshot) {
@@ -84,6 +88,8 @@ void History::addTextStyles(const TextStyles& styles)
     if (cleared_)
         for (State& s : cleared_->states) addMissingTextStyles(s.textStyles, styles);
     if (held_) addMissingTextStyles(held_->textStyles, styles);
+    for (Branch& b : branches_)
+        for (State& s : b.states) addMissingTextStyles(s.textStyles, styles);
 }
 
 void History::setTextStyles(const TextStyles& styles)
@@ -235,6 +241,9 @@ const History::State* History::source() const
     if (sourceState_) {
         for (const State& s : states_)
             if (s.id == *sourceState_) return &s;
+        for (const Branch& b : branches_)
+            for (const State& s : b.states)
+                if (s.id == *sourceState_) return &s;
         return nullptr; // supprimé : plus de source
     }
     if (openSnapshot_) return snapshot(*openSnapshot_);
@@ -382,6 +391,13 @@ void History::mergeVisibility(int first, int last, State& target) const
 
 void History::discardLater()
 {
+    if (stored_) {
+        keptSource_.reset(); // la source reste dans la branche
+        std::vector<State> tail(std::make_move_iterator(states_.begin() + index_ + 1), std::make_move_iterator(states_.end()));
+        states_.resize(static_cast<size_t>(index_ + 1));
+        park(std::move(tail), true);
+        return;
+    }
     // La source de la Forme d'historique reste la dernière ligne, hors de Rétablir (#12844).
     const int source = rowOf(sourceState_);
     keptSource_.reset();
@@ -509,14 +525,171 @@ void History::setLimit(int n)
     trim();
 }
 
+// ---------------------------------------------------------------- branches
+
+// rename : la branche garde le nom de la courante, qui en change (c'est elle qui continue autrement)
+void History::park(std::vector<State> tail, bool rename)
+{
+    if (tail.empty()) return;
+    Branch b;
+    b.fork = stateId(index_);
+    b.states = std::move(tail);
+    if (rename) {
+        b.id = std::exchange(branch_, nextBranch_++);
+        b.name = std::exchange(branchName_, {});
+    } else b.id = nextBranch_++;
+    branches_.push_back(std::move(b));
+}
+
+void History::reattach(uint64_t gone, std::optional<uint64_t> to)
+{
+    for (Branch& b : branches_) {
+        if (b.fork == gone) b.fork = to;
+        if (b.at == gone) b.at.reset();
+    }
+}
+
+const History::Branch* History::branchOf(uint64_t state) const
+{
+    for (const Branch& b : branches_)
+        for (const State& s : b.states)
+            if (s.id == state) return &b;
+    return nullptr;
+}
+
+std::optional<std::string> History::branchStart(int i) const
+{
+    const auto fork = branches_[static_cast<size_t>(i)].fork;
+    if (!fork) return std::nullopt;
+    if (const int row = rowOf(fork); row >= 0) return label(row);
+    if (const Branch* b = branchOf(*fork))
+        for (const State& s : b->states)
+            if (s.id == *fork) return s.label;
+    return std::nullopt;
+}
+
+bool History::branchHasSource(int i) const
+{
+    const State* s = source();
+    return s && std::ranges::any_of(branches_[static_cast<size_t>(i)].states, [s](const State& o) { return &o == s; });
+}
+
+bool History::renameBranch(uint64_t id, std::string name)
+{
+    if (id == branch_) {
+        branchName_ = std::move(name);
+        return true;
+    }
+    const auto b = std::ranges::find(branches_, id, &Branch::id);
+    if (b == branches_.end()) return false;
+    b->name = std::move(name);
+    return true;
+}
+
+int History::stateTotal() const
+{
+    size_t n = states_.size();
+    for (const Branch& b : branches_) n += b.states.size();
+    return static_cast<int>(n) - (keptSource_ ? 1 : 0); // l'état gardé comme source ne compte pas
+}
+
+bool History::deleteBranch(int i)
+{
+    if (i < 0 || i >= branchCount()) return false;
+    const Branch gone = std::move(branches_[static_cast<size_t>(i)]);
+    branches_.erase(branches_.begin() + i);
+    for (const State& s : gone.states) reattach(s.id, gone.fork); // celles qui en partaient restent
+    return true;
+}
+
+bool History::switchBranch(int i, Document& doc)
+{
+    if (i < 0 || i >= branchCount()) return false;
+    // De cette branche à la liste, en passant par celles dont elle part
+    std::vector<uint64_t> chain;
+    for (const Branch* b = &branches_[static_cast<size_t>(i)]; b && std::ranges::find(chain, b->id) == chain.end();) {
+        chain.push_back(b->id);
+        b = !b->fork || rowOf(b->fork) >= 0 ? nullptr : branchOf(*b->fork);
+    }
+    const Branch& aim = branches_[static_cast<size_t>(i)];
+    const State* target = &aim.states.back();
+    for (const State& s : aim.states)
+        if (aim.at == s.id) target = &s;
+    if (!load(*target)) return false;
+    const uint64_t to = target->id;
+    endLegacy();
+    keptSource_.reset();
+    for (auto id = chain.rbegin(); id != chain.rend(); ++id) {
+        const auto at = std::ranges::find(branches_, *id, &Branch::id);
+        Branch next = std::move(*at);
+        branches_.erase(at);
+        const int row = rowOf(next.fork); // -1 : son point de départ a disparu, la liste entière devient l'autre branche
+        if (row + 1 < count()) {
+            Branch left{branch_, std::move(branchName_), {}, {}, {}};
+            if (index_ > row) left.at = stateId(index_);
+            if (row >= 0) {
+                left.fork = stateId(row);
+                if (index_ > row) carryVisibility(index_, row);
+            }
+            left.states.assign(std::make_move_iterator(states_.begin() + row + 1), std::make_move_iterator(states_.end()));
+            states_.resize(static_cast<size_t>(row + 1));
+            branches_.push_back(std::move(left));
+        }
+        index_ = std::max(std::min(index_, row), 0);
+        std::ranges::move(next.states, std::back_inserter(states_));
+        branch_ = next.id;
+        branchName_ = std::move(next.name);
+    }
+    const int row = rowOf(to);
+    carryVisibility(index_, row);
+    index_ = row;
+    ++stepsBack_;
+    apply(states_[static_cast<size_t>(index_)], doc);
+    return true;
+}
+
+// La limite compte toutes les branches ; les plus anciens états partent d'abord, d'où qu'ils soient. L'état courant, ceux qui se
+// rétablissent et l'état source restent
+void History::trimBranches()
+{
+    for (int extra = stateTotal() - limit_; extra > 0; --extra) {
+        const bool pinned = limit_ > 1 && sourceState_ && !sourceSnapshot_;
+        const auto skips = [&](const std::vector<State>& list) { return pinned && list.front().id == *sourceState_ ? 1 : 0; };
+        const int first = skips(states_);
+        std::optional<uint64_t> oldest;
+        if (first < index_) oldest = stateId(first);
+        Branch* from = nullptr;
+        for (Branch& b : branches_) {
+            const size_t k = static_cast<size_t>(skips(b.states));
+            if (k < b.states.size() && (!oldest || b.states[k].id < *oldest)) oldest = b.states[k].id, from = &b;
+        }
+        if (!oldest) return;
+        if (!from) {
+            mergeVisibility(first, first + 1, states_[static_cast<size_t>(first + 1)]);
+            states_.erase(states_.begin() + first);
+            --index_;
+            reattach(*oldest, first ? std::optional(stateId(first - 1)) : std::nullopt);
+            continue;
+        }
+        const size_t k = static_cast<size_t>(skips(from->states));
+        const std::optional<uint64_t> before = k ? std::optional(from->states[k - 1].id) : from->fork;
+        from->states.erase(from->states.begin() + static_cast<std::ptrdiff_t>(k));
+        if (from->states.empty()) branches_.erase(branches_.begin() + (from - branches_.data()));
+        reattach(*oldest, before);
+    }
+}
+
 bool History::purgeUndo()
 {
+    held_.reset(); // jamais en branche
     endLegacy();
     if (cleared_) {
         cleared_.reset();
         return true;
     }
     if (index_ <= 0) return false;
+    for (int i = index_ + 1; i < count(); ++i) reattach(stateId(i), stateId(index_));
+    reattach(stateId(index_ - 1), index_ > 1 ? std::optional(stateId(index_ - 2)) : std::nullopt);
     states_.erase(states_.begin() + index_ + 1, states_.end());
     mergeVisibility(index_ - 1, index_, states_[static_cast<size_t>(index_)]);
     states_.erase(states_.begin() + index_ - 1);
@@ -531,11 +704,13 @@ bool History::dropFrom(int index, Document& doc)
     endLegacy();
     if (!nonLinear) {
         if (!moveTo(index - 1, doc)) return false;
+        for (int i = index; i < count(); ++i) reattach(stateId(i), stateId(index - 1));
         states_.resize(static_cast<size_t>(index));
         keptSource_.reset();
     } else {
         if (index == index_ && !moveTo(index - 1, doc)) return false;
         if (isKeptSource(index)) keptSource_.reset();
+        reattach(stateId(index), stateId(index - 1));
         if (index + 1 < count()) mergeVisibility(index, index + 1, states_[static_cast<size_t>(index + 1)]);
         states_.erase(states_.begin() + index);
         if (index < index_) --index_;
@@ -545,13 +720,14 @@ bool History::dropFrom(int index, Document& doc)
 
 bool History::purgeAll(bool panel)
 {
-    if (count() <= 1 && (panel || !hasStoredStates())) return false;
+    if (count() <= 1 && branches_.empty() && (panel || !hasStoredStates())) return false;
     endLegacy();
     State keep = std::move(states_[static_cast<size_t>(index_)]);
     // La place vide de l'état courant recevra le même état lors de l'annulation.
     // Aucun calque n'est recopié, et la vue des groupes peut encore évoluer entre-temps.
-    if (panel) cleared_ = Cleared{std::move(states_), index_, sourceState_, sourceSnapshot_, keptSource_};
+    if (panel) cleared_ = Cleared{std::move(states_), index_, sourceState_, sourceSnapshot_, keptSource_, std::move(branches_), branch_, branchName_};
     else cleared_.reset();
+    branches_.clear();
     states_.clear();
     states_.push_back(std::move(keep));
     index_ = 0;
@@ -574,6 +750,9 @@ bool History::undo(Document& doc)
     sourceState_ = cleared_->sourceState;
     sourceSnapshot_ = cleared_->sourceSnapshot;
     keptSource_ = cleared_->keptSource;
+    branches_ = std::move(cleared_->branches);
+    branch_ = cleared_->branch;
+    branchName_ = std::move(cleared_->branchName);
     cleared_.reset();
     trim();
     return true;
@@ -581,6 +760,11 @@ bool History::undo(Document& doc)
 
 void History::endLegacy()
 {
+    if (stored_ && held_) { // l'action retirée par Ctrl+Z ne se perd pas non plus
+        std::vector<State> one;
+        one.push_back(std::move(*held_));
+        park(std::move(one), true);
+    }
     held_.reset();
     stepAnchor_.reset();
     stepReturn_.reset();
@@ -637,6 +821,7 @@ bool History::toggleLegacy(Document& doc)
     case LegacyToggle::Restore:
         if (!load(*held_)) return false;
         states_.insert(states_.begin() + index_ + 1, std::move(*held_));
+        held_.reset();
         moveTo(index_ + 1, doc);
         endLegacy();
         trim();
@@ -658,6 +843,7 @@ bool History::toggleLegacy(Document& doc)
 
 void History::trim()
 {
+    if (!branches_.empty()) return trimBranches();
     // Les plus anciens partent d'abord ; l'état courant reste toujours, et l'état source aussi (comme dans Photoshop :
     // le suivant part à sa place). L'état gardé comme source ne compte pas.
     const int listed = count() - (keptSource_ ? 1 : 0);
@@ -687,24 +873,164 @@ bool History::jumpTo(int index, Document& doc)
     return true;
 }
 
+// Comme autant de pas Annuler/Rétablir, mais une seule restauration des pixels. L'œil
+// suit le calque sauf quand une étape (composition, instantané…) l'a elle-même changé.
+void History::carryVisibility(int from, int to)
+{
+    if (visibilityUndoable) return;
+    const int step = to > from ? 1 : -1;
+    for (int i = from; i != to; i += step) {
+        auto visible = visibilityOf(states_[static_cast<size_t>(i)].layers);
+        for (auto id : states_[static_cast<size_t>(std::max(i, i + step))].visibility) visible.erase(id);
+        for (auto& layer : states_[static_cast<size_t>(i + step)].layers)
+            if (auto it = visible.find(layer.uid); it != visible.end()) layer.visible = it->second;
+    }
+}
+
 bool History::moveTo(int index, Document& doc)
 {
     if (!load(states_[static_cast<size_t>(index)])) return false;
-    // Comme autant de pas Annuler/Rétablir, mais une seule restauration des pixels. L'œil
-    // suit le calque sauf quand une étape (composition, instantané…) l'a elle-même changé.
-    if (!visibilityUndoable) {
-        const int step = index > index_ ? 1 : -1;
-        for (int i = index_; i != index; i += step) {
-            auto visible = visibilityOf(states_[static_cast<size_t>(i)].layers);
-            for (auto id : states_[static_cast<size_t>(std::max(i, i + step))].visibility) visible.erase(id);
-            for (auto& layer : states_[static_cast<size_t>(i + step)].layers)
-                if (auto it = visible.find(layer.uid); it != visible.end()) layer.visible = it->second;
-        }
-    }
+    carryVisibility(index_, index);
     if (index < index_) ++stepsBack_;
     index_ = index;
     apply(states_[static_cast<size_t>(index_)], doc);
     return true;
+}
+
+// ---------------------------------------------------------------- dans le fichier du document
+
+bool StoredHistory::valid() const
+{
+    std::unordered_set<uint64_t> ids, branchIds{branch}, snapshotIds;
+    constexpr uint64_t kMost = uint64_t{1} << 62; // le suivant reste loin du débordement
+    const auto take = [&](const std::vector<StoredState>& list) {
+        return !list.empty() && std::ranges::all_of(list, [&](const StoredState& s) {
+            return s.id < kMost && s.change <= static_cast<uint8_t>(History::Change::Fade) && ids.insert(s.id).second;
+        });
+    };
+    if (!take(states) || index < 0 || index >= static_cast<int>(states.size()) || branch >= kMost) return false;
+    for (const StoredBranch& b : branches)
+        if (b.id >= kMost || !branchIds.insert(b.id).second || !take(b.states)) return false;
+    for (const StoredSnapshot& s : snapshots)
+        if (s.id >= kMost || s.state.change > static_cast<uint8_t>(History::Change::Fade) || !snapshotIds.insert(s.id).second) return false;
+    if (openSnapshot && !snapshotIds.contains(*openSnapshot)) return false;
+    // Un point de départ disparu se dit par une absence, jamais par un identifiant sans état
+    for (const StoredBranch& b : branches)
+        if (b.fork && !ids.contains(*b.fork)) return false;
+    return !keptSource || (states.back().id == *keptSource && index + 1 < static_cast<int>(states.size()));
+}
+
+StoredHistory History::store() const
+{
+    const auto stored = [](const State& s) {
+        StoredState out{s.label, s.id, static_cast<uint8_t>(s.change), s.origin, s.visibility, s.symmetryLayer, Document(s.width, s.height)};
+        apply(s, out.doc);
+        return out;
+    };
+    StoredHistory h;
+    for (int i = 0; i < count(); ++i) {
+        h.states.push_back(stored(states_[static_cast<size_t>(i)]));
+        if (i == index_ && held_) h.states.push_back(stored(*held_));
+    }
+    h.index = index_;
+    for (const Branch& b : branches_) {
+        StoredBranch& to = h.branches.emplace_back(StoredBranch{b.id, b.name, b.fork, b.at, {}});
+        for (const State& s : b.states) to.states.push_back(stored(s));
+    }
+    h.branch = branch_;
+    h.branchName = branchName_;
+    for (const Snapshot& s : snapshots_) h.snapshots.push_back({s.id, s.name, stored(s.state)});
+    h.openSnapshot = openSnapshot_;
+    h.sourceState = sourceState_;
+    h.sourceSnapshot = sourceSnapshot_;
+    h.keptSource = keptSource_;
+    return h;
+}
+
+bool History::adopt(StoredHistory h)
+{
+    if (count() != 1 || !branches_.empty() || cleared_ || held_ || !h.valid()) return false;
+    const auto state = [](StoredState& from) {
+        State s = capture(from.doc);
+        s.label = std::move(from.label);
+        s.id = from.id;
+        s.change = static_cast<Change>(from.change);
+        s.origin = from.origin;
+        s.visibility = std::move(from.visibility);
+        s.symmetryLayer = from.symmetryLayer;
+        return s;
+    };
+    std::vector<State> states;
+    uint64_t last = 0, lastBranch = h.branch, lastSnapshot = 0;
+    for (size_t i = 0; i < h.states.size(); ++i) {
+        last = std::max(last, h.states[i].id);
+        if (static_cast<int>(i) != h.index) {
+            states.push_back(state(h.states[i]));
+            continue;
+        }
+        // L'état courant est le document tel qu'il s'est ouvert
+        StoredState& from = h.states[i];
+        State now = std::move(states_.front());
+        now.label = std::move(from.label);
+        now.id = from.id;
+        now.change = static_cast<Change>(from.change);
+        now.origin = from.origin;
+        now.visibility = std::move(from.visibility);
+        states.push_back(std::move(now));
+    }
+    states_ = std::move(states);
+    index_ = h.index;
+    for (StoredBranch& b : h.branches) {
+        Branch& to = branches_.emplace_back(Branch{b.id, std::move(b.name), b.fork, b.at, {}});
+        for (StoredState& s : b.states) last = std::max(last, s.id), to.states.push_back(state(s));
+        lastBranch = std::max(lastBranch, b.id);
+    }
+    branch_ = h.branch;
+    branchName_ = std::move(h.branchName);
+    nextBranch_ = lastBranch + 1;
+    nextId_ = last + 1;
+    snapshots_.clear();
+    for (StoredSnapshot& s : h.snapshots) {
+        lastSnapshot = std::max(lastSnapshot, s.id);
+        snapshots_.push_back({s.id, std::move(s.name), state(s.state)});
+    }
+    nextSnapshot_ = lastSnapshot + 1;
+    openSnapshot_ = h.openSnapshot;
+    sourceState_ = h.sourceState;
+    sourceSnapshot_ = h.sourceSnapshot;
+    keptSource_ = h.keptSource;
+    stored_ = true;
+    kept_.clear();
+    restartColdTiles();
+    trim();
+    return true;
+}
+
+void History::purgeStored(const Document& doc)
+{
+    if (index_ < 0) return;
+    cleared_.reset();
+    held_.reset();
+    stepAnchor_.reset();
+    stepReturn_.reset();
+    State keep = std::move(states_[static_cast<size_t>(index_)]);
+    keep.visibility.clear();
+    keep.origin.reset();
+    states_.clear();
+    states_.push_back(std::move(keep));
+    index_ = 0;
+    branches_.clear();
+    branch_ = 1;
+    nextBranch_ = 2;
+    branchName_.clear();
+    // L'instantané d'ouverture montre désormais le document ; les autres portaient d'anciens contenus
+    std::erase_if(snapshots_, [this](const Snapshot& s) { return !openSnapshot_ || s.id != *openSnapshot_; });
+    setSnapshot(doc);
+    sourceState_.reset();
+    sourceSnapshot_.reset();
+    keptSource_.reset();
+    kept_.clear();
+    restartColdTiles();
 }
 
 // ---------------------------------------------------------------- fichier d'échange
@@ -720,8 +1046,13 @@ const TileBuffer* History::bufferOf(const State& s, uint64_t layer, int part)
 std::vector<const History::State*> History::otherStates() const
 {
     std::vector<const State*> out;
-    if (cleared_)
+    if (cleared_) {
         for (const State& s : cleared_->states) out.push_back(&s);
+        for (const Branch& b : cleared_->branches)
+            for (const State& s : b.states) out.push_back(&s);
+    }
+    for (const Branch& b : branches_)
+        for (const State& s : b.states) out.push_back(&s);
     for (const Snapshot& s : snapshots_) out.push_back(&s.state);
     for (int far = std::max(index_, count() - 1 - index_); far > 0; --far)
         for (const int i : {index_ - far, index_ + far})

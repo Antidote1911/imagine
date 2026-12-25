@@ -95,7 +95,8 @@ public:
     // Format natif .imagine (calques, positions, sélection). En cas d'échec, error dit pourquoi.
     static bool readNative(const QString& path, img::Document& doc, QString& error);
     bool canSavePreview() const;
-    bool writeNative(const QString& path, QString& error, std::optional<bool> preview = std::nullopt) const;
+    // note : ce que l'historique enregistré avec le document a dû laisser
+    bool writeNative(const QString& path, QString& error, std::optional<bool> preview = std::nullopt, QString* note = nullptr);
 
     img::Document& doc() { return doc_; }
     const img::Document& doc() const { return doc_; }
@@ -1008,6 +1009,22 @@ public:
     bool purgeUndo();
     bool purgeHistory(bool panel = false);
     bool deleteHistoryFrom(int index); // panneau Historique › Supprimer
+    // Historique enregistré avec le document (core/storedhistory.h), au choix pour chaque document ; .imagine seulement. Un
+    // historique relu garde ce choix
+    bool historyStored() const { return history_.isStored(); }
+    void setHistoryStored(bool on);
+    // À l'ouverture de path, dont read est le document tel que decodeDocument l'a rendu : relit son historique, s'il en a un, dans un
+    // autre fil. Il prend sa place dès qu'il est prêt, ou au premier geste, qui l'attend (finishLate)
+    void loadHistory(const QString& path, img::Document read);
+    bool loadingHistory() const { return historyLoad_ != nullptr; }
+    void purgeStoredHistory(); // ne laisse que l'état courant ; définitif
+    bool switchBranch(int i);
+    bool renameBranch(uint64_t id, const QString& name); // vide : « Branche N »
+    bool deleteBranch(int i);
+    static QString branchTitle(uint64_t id, const std::string& name);
+    static int historyFileLimit(); // Options d'historique, en Mo
+    static void setHistoryFileLimit(int mb);
+    static constexpr int kMaxHistoryFile = 100000;
     // Panneau Historique : instantanés (history_cmds.rs de PhotoCraft) et source de la Forme d'historique
     // (history_source_cmds.rs). Ni l'un ni l'autre n'est un état d'historique, sauf le clic sur un instantané : le document
     // y revient en un nouvel état nommé d'après lui.
@@ -1135,7 +1152,7 @@ public:
     void setLateLinks(bool on) { lateLinks_ = on; }
     void refreshLinks(); // sur place, dans l'état courant
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
-    // Attend ce rendu et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
+    // Attend ce rendu, ou l'historique qui se relit, et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
     // Un geste change peut-être ce que suit une carte de Dispersion : les vues montrent son effet dès qu'il est calculé, dans un
     // autre fil. Sans calque lié, rien à faire
@@ -1524,6 +1541,7 @@ signals:
     void gradientSelectionChanged();
     void selectionChanged();
     void refused(const QString& why); // modification refusée : la barre d'état dit pourquoi
+    void historyLost(const QString& why); // celui du fichier n'a pas pu être relu
     void quickMaskEmptied(); // sortie avec un masque tout noir après une entrée avec sélection
     void historyChanged();
     void committed(const QString& label); // un état de plus dans l'historique, sous ce nom
@@ -1701,6 +1719,15 @@ private:
         GradientStop stop;
     } gradientSelection_;
     img::History history_;
+    struct HistoryLoad {
+        std::thread thread;
+        std::atomic<bool> cancel = false;
+        img::StoredHistory history;
+        QString error;
+    };
+    std::unique_ptr<HistoryLoad> historyLoad_;
+    void finishHistory();
+    void watchGestures(); // tant que l'un ou l'autre est en cours
     QString path_, untitled_;
     bool fresh_ = true; // aucun état depuis l'ouverture : l'instantané d'ouverture prend encore le nom du document
     std::optional<uint64_t> saveSnapshot_; // instantané du dernier enregistrement (Options d'historique)

@@ -37141,6 +37141,196 @@ private slots:
         QCOMPARE(list->count(), 0);
     }
 
+    // Historique enregistré avec le document : au choix dans le menu du panneau, relu à l'ouverture, avec ses branches
+    void historyInFile()
+    {
+        const QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("projet.imagine"));
+        const auto bytes = [](const QString& file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        // Répond à la prochaine boîte : le bouton de ce rôle
+        const auto answer = [this](const QString& name, QMessageBox::ButtonRole role) {
+            QTimer::singleShot(0, this, [name, role] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+                QCOMPARE(box->objectName(), name);
+                for (auto* b : box->buttons())
+                    if (box->buttonRole(b) == role) return b->click();
+            });
+        };
+        const auto names = [](const QListWidget* list) {
+            QStringList out;
+            for (int i = 0; i < list->count(); ++i) out << list->item(i)->text();
+            return out;
+        };
+        const auto action = [](QMenu& menu, const QString& text) {
+            for (QAction* a : menu.actions())
+                if (a->text() == text) return a;
+            return static_cast<QAction*>(nullptr);
+        };
+        const QString storeText = QStringLiteral("Enregistrer l'historique avec le document"), purgeText = QStringLiteral("Purger l'historique du fichier…");
+        {
+            MainWindow w;
+            auto* canvas = w.newDocument(600, 300, true);
+            Session* s = canvas->session();
+            auto* panel = w.findChild<HistoryPanel*>();
+            auto* list = panel->findChild<QListWidget*>(QStringLiteral("historyList"));
+            QMenu menu;
+            panel->fillPanelMenu(menu);
+            QVERIFY(!action(menu, storeText)->isChecked() && !action(menu, purgeText)->isEnabled());
+            QVERIFY(w.writeFile(canvas, path, false));
+            QVERIFY(bytes(path).at(8) < 9 && !bytes(path).contains("IMAGHIST"));
+            // Annuler la mise en garde ne change rien
+            answer(QStringLiteral("historyStoredNotice"), QMessageBox::RejectRole);
+            action(menu, storeText)->trigger();
+            QVERIFY(!s->historyStored() && !s->isModified());
+            answer(QStringLiteral("historyStoredNotice"), QMessageBox::AcceptRole);
+            action(menu, storeText)->trigger();
+            QVERIFY(s->historyStored() && s->isModified());
+            const auto paint = [&](int x, const QString& label) {
+                s->doc().activeLayer()->pixels.fillRect({x, 0, 50, 50}, {static_cast<uint8_t>(x), 40, 0, 255});
+                s->commit(label);
+            };
+            paint(10, QStringLiteral("Un"));
+            paint(60, QStringLiteral("Deux"));
+            const int before = s->history().count() + s->history().snapshotCount();
+            QTRY_COMPARE(list->count(), before); // aucune branche : le même panneau
+            s->undo();
+            paint(120, QStringLiteral("Trois"));
+            QTRY_COMPARE(list->count(), before + 2);
+            QCOMPARE(names(list).mid(before), QStringList({QStringLiteral("Branche 1 : 1 état(s) depuis « Un »"), QStringLiteral("Branche 2 (actuelle)")}));
+            QCOMPARE(list->currentRow(), panel->stateRow(s->history().index()));
+            // Un clic sur la branche y passe ; un clic sur la courante ne fait rien
+            list->setCurrentRow(panel->branchRow(0));
+            QCOMPARE(s->history().label(s->history().index()), std::string("Deux"));
+            QTRY_COMPARE(names(list).last(), QStringLiteral("Branche 2 : 1 état(s) depuis « Un »"));
+            const int at = s->history().index();
+            list->setCurrentRow(panel->branchRow(-1));
+            QVERIFY(s->history().index() == at && s->history().currentBranchId() == 1);
+            // Clic droit : renommer
+            const auto rightClick = [&](int row, int choice) {
+                panel->contextChoice_ = choice;
+                emit list->customContextMenuRequested(list->visualItemRect(list->item(row)).center());
+            };
+            QTimer::singleShot(0, this, [] {
+                auto* dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QCOMPARE(dlg->textValue(), QStringLiteral("Branche 2"));
+                dlg->setTextValue(QStringLiteral("Version claire"));
+                dlg->accept();
+            });
+            rightClick(panel->branchRow(0), 1);
+            QTRY_COMPARE(names(list).last(), QStringLiteral("Version claire : 1 état(s) depuis « Un »"));
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) QVERIFY(panel->grab().save(shots + QStringLiteral("/history-branches.png")));
+            QVERIFY(w.writeFile(canvas, path, false));
+            QVERIFY(!s->isModified() && bytes(path).at(8) == 9 && bytes(path).contains("IMAGHIST"));
+            // Une copie dans un autre format n'a jamais d'historique
+            for (const char* other : {"copie.psd", "copie.png", "copie.ora"}) {
+                QVERIFY(w.writeFile(canvas, dir.filePath(QLatin1String(other)), true));
+                QVERIFY(!bytes(dir.filePath(QLatin1String(other))).contains("IMAGHIST"));
+            }
+        }
+        {
+            MainWindow w;
+            QVERIFY(w.openFile(path));
+            Session* s = w.currentSession();
+            QTRY_VERIFY(!s->loadingHistory());
+            const img::History& h = s->history();
+            QVERIFY(s->historyStored() && !s->isModified() && s->path() == path);
+            QVERIFY(h.canUndo() && h.label(h.index()) == "Deux" && h.branchCount() == 1 && h.branchName(0) == "Version claire" && h.snapshotCount() == 1);
+            QCOMPARE(h.snapshotName(0), std::string("projet.imagine"));
+            const auto red = [s](int x) { return static_cast<int>(s->doc().activeLayer()->pixelAt(x, 5).r); };
+            QCOMPARE(red(65), 60);
+            s->undo();
+            QVERIFY(red(65) == 255 && red(15) == 10);
+            QVERIFY(s->switchBranch(0) && red(125) == 120 && s->isModified());
+            s->undo();
+            s->undo();
+            QCOMPARE(red(15), 255);
+            // La branche se supprime par le clic droit
+            auto* panel = w.findChild<HistoryPanel*>();
+            auto* list = panel->findChild<QListWidget*>(QStringLiteral("historyList"));
+            QTRY_VERIFY(panel->branchRow(0) >= 0);
+            panel->contextChoice_ = 2;
+            emit list->customContextMenuRequested(list->visualItemRect(list->item(panel->branchRow(0))).center());
+            QCOMPARE(h.branchCount(), 0);
+            QTRY_COMPARE(panel->branchRow(-1), -1);
+            QVERIFY(s->history().canRedo());
+            // Purger : rien ne reste dans le fichier que le document
+            const auto old = bytes(path).size();
+            QMenu menu;
+            panel->fillPanelMenu(menu);
+            answer(QStringLiteral("purgeFileHistory"), QMessageBox::RejectRole);
+            action(menu, purgeText)->trigger();
+            QVERIFY(h.count() > 1);
+            answer(QStringLiteral("purgeFileHistory"), QMessageBox::AcceptRole);
+            action(menu, purgeText)->trigger();
+            QVERIFY(h.count() == 1 && h.branchCount() == 0 && s->historyStored() && !s->isModified() && bytes(path).size() < old);
+        }
+        {
+            // Le premier geste attend l'historique : une étape faite aussitôt le suit
+            MainWindow w;
+            const auto canvas = [&] { return w.canvasAt(0); };
+            QVERIFY(w.openFile(path));
+            Session* s = w.currentSession();
+            for (int k = 0; k < 3; ++k) s->addLayer();
+            QVERIFY(!s->loadingHistory() && s->historyStored());
+            QVERIFY(w.writeFile(canvas(), path, false));
+            QVERIFY(w.openFile(path));
+            Session* again = w.currentSession();
+            again->addLayer();
+            QCOMPARE(again->history().count(), 5);
+            QVERIFY(w.openFile(path));
+            w.currentSession()->undo();
+            QVERIFY(w.currentSession()->doc().layerCount() == 3 && w.currentSession()->history().canRedo());
+            // La limite se dit à l'enregistrement
+            QCOMPARE(Session::historyFileLimit(), 500);
+            const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("history/fileLimitMb")); });
+            Session::setHistoryFileLimit(1);
+            Session* big = w.currentSession();
+            uint32_t seed = 5;
+            for (int k = 0; k < 6; ++k) {
+                big->doc().activeLayer()->pixels.fillRect({0, 0, 600, 300}, {0, 0, 0, 255});
+                for (int ty = 0; ty < 2; ++ty)
+                    for (int tx = 0; tx < 3; ++tx) {
+                        auto& px = big->doc().activeLayer()->pixels.writable(tx, ty).px;
+                        for (size_t i = 0; i < px.size(); i += 4) px[i] = static_cast<uint8_t>((seed = seed * 1664525u + 1013904223u) >> 24);
+                    }
+                big->commit(QStringLiteral("Bruit"));
+            }
+            QString error, note;
+            QVERIFY(big->writeNative(dir.filePath(QStringLiteral("gros.imagine")), error, false, &note));
+            QVERIFY2(note.contains(QStringLiteral("limite de 1 Mo")), qPrintable(note));
+        }
+        {
+            // Un historique abîmé, ou coupé : le document s'ouvre, et on le dit
+            QByteArray whole = bytes(path);
+            for (const bool cut : {false, true}) {
+                QByteArray broken = whole;
+                if (cut) broken.chop(40);
+                else broken[broken.size() - 40] = static_cast<char>(broken[broken.size() - 40] ^ 0x55);
+                const QString file = dir.filePath(cut ? QStringLiteral("coupe.imagine") : QStringLiteral("abime.imagine"));
+                QFile f(file);
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(broken) == broken.size());
+                f.close();
+                MainWindow w;
+                QVERIFY(w.openFile(file));
+                Session* s = w.currentSession();
+                QTRY_VERIFY(!s->loadingHistory());
+                auto* told = w.findChild<QMessageBox*>(QStringLiteral("historyLost"));
+                QVERIFY(told && told->text().contains(s->title()));
+                told->close();
+                QVERIFY(s->doc().layerCount() == 4 && s->history().count() == 1 && s->historyStored() && !s->isModified());
+            }
+            // Fermer pendant la lecture n'attend ni ne plante
+            MainWindow w;
+            QVERIFY(w.openFile(path));
+        }
+    }
+
     void historyOptions()
     {
         using O = Session::HistoryOption;
@@ -37401,7 +37591,7 @@ private slots:
             for (QAction* a : menu.actions()) texts << (a->isSeparator() ? QStringLiteral("-") : a->text());
             QCOMPARE(texts, (QStringList{QStringLiteral("Avancer d'un pas"), QStringLiteral("Reculer d'un pas"), QStringLiteral("-"), QStringLiteral("Nouvel instantané…"),
                                          QStringLiteral("Supprimer"), QStringLiteral("Effacer l'historique"), QStringLiteral("Nouveau document"), QStringLiteral("-"),
-                                         QStringLiteral("Options d'historique…")}));
+                                         QStringLiteral("Enregistrer l'historique avec le document"), QStringLiteral("Purger l'historique du fichier…"), QStringLiteral("-"), QStringLiteral("Options d'historique…")}));
         }
         // Options d'historique : « Afficher la boîte de dialogue Nouvel instantané par défaut »
         QTimer::singleShot(0, this, [] {
@@ -89887,6 +90077,28 @@ private slots:
         // Un document dont le fichier a été remplacé par un autre n'est plus celui du disque : relu, pas « déjà ouvert »
         QVERIFY(s.code("doc.save", {{key, QStringLiteral("plat.png")}, {QStringLiteral("index"), 0}}).isEmpty());
         QVERIFY(!s.result("doc.open", {{key, at("w/plat.png")}}).contains(QLatin1String("alreadyOpen")));
+        // Un document enregistré avec son historique le garde, étape faite ici comprise ; une conversion n'en a pas
+        {
+            img::Document doc(300, 200);
+            doc.addLayer("Fond");
+            Session made(doc, QStringLiteral("Nouveau"));
+            made.setHistoryStored(true);
+            made.addLayer();
+            made.doc().activeLayer()->pixels.fillRect({0, 0, 50, 50}, {200, 40, 0, 255});
+            made.commit(QStringLiteral("Trait"));
+            QString error;
+            QVERIFY(made.writeNative(at("w/h.imagine"), error, false));
+        }
+        s.result("doc.open", {{key, at("w/h.imagine")}});
+        QVERIFY(s.result("engine.execute", {{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}}).isEmpty());
+        QVERIFY(s.code("doc.save").isEmpty());
+        QVERIFY(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("w/h.imagine"), QStringLiteral("w/i.imagine")}).code == 0);
+        QVERIFY(!readBytes(at("w/i.imagine")).contains("IMAGHIST"));
+        MainWindow w;
+        QVERIFY(w.openFile(at("w/h.imagine")));
+        w.currentSession()->finishLate();
+        QVERIFY(w.currentSession()->historyStored());
+        QCOMPARE(w.currentSession()->history().count(), 4);
     }
 
     // engine.commands, engine.execute et batch : les commandes par leur identifiant, sans boîte

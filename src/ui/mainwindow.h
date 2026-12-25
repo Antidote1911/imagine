@@ -809,6 +809,7 @@ public:
     bool displaceFrom(Session* s, const std::vector<struct DisplaceSource>& sources, const std::function<bool(img::Document&)>& choose);
     // La carte que la prochaine Dispersion prend sans la demander : {"path" ou "document" (rang ou nom), "layer"}
     void setDisplaceMap(std::optional<img::json::Value> map) { displaceMap_ = std::move(map); }
+    void purgeFileHistory();
     void purge(int what); // Edition › Purger : 0 Annuler, 1 Presse-papiers, 2 Historiques, 3 Tout, 4 Cache vidéo
     // Affichage › Mode d'affichage : 0 standard, 1 plein écran avec barre de menus, 2 plein écran ; F et Maj+F
     // passent au suivant et au précédent, comme Photoshop

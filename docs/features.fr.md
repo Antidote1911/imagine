@@ -166,6 +166,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout). Purger ne s’enregistre pas dans une action.
 - Fichier › Tout fermer, Fermer les autres et Quitter vont du dernier document ouvert au plus ancien ; depuis le menu d’un
   onglet, ils partent de l’onglet actif, vers la gauche, puis vers la droite.
+- Historique enregistré avec le document (`.imagine`), au choix dans le menu du panneau Historique : états, instantanés et source
+  reviennent à la réouverture. Ce que vous avez supprimé (calques, zones recadrées, anciens textes) reste alors dans le fichier :
+  choisissez **Purger l'historique du fichier…** avant de le donner. Les autres formats n'en contiennent jamais.
+- Branches : avec cette option, retoucher après un retour en arrière garde l'ancienne suite, à retrouver sous les états du panneau.
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
 - Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`).
