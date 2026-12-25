@@ -38,7 +38,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.43.0
+### Version 0.44.0
 
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
 - [x] Marionnette, perspective et modules externes en filtres dynamiques ; variantes de glyphes d'un PSD ; tons directs imprimés en PDF. Vérifications en série 250.
@@ -60,6 +60,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.
 - [ ] Même gain à trouver pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : encore calculés en entier.
+- Contrôle avant publication : 1380 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut, 16 minutes ; 18 sous ThreadSanitizer, aucun conflit
+  (`testBeautyRetouch` ne se lit pas avec cet outil : module WebAssembly). 574 fichiers convertis à l'identique avant et après la série 255.
 
 ### Version 0.43.0
 
