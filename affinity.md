@@ -15,7 +15,7 @@ suit PhotoCraft.
 ## Déjà là
 
 - [x] Séparation de fréquences en un clic (0.41.0).
-- [x] Filtres en calques avec masque, opacité et mode de fusion : 22 filtres, Calque › Nouveau calque de filtre.
+- [x] Filtres en calques avec masque, opacité et mode de fusion : 23 filtres, Calque › Nouveau calque de filtre.
 
 ## 1. Aperçu réel du pinceau
 
@@ -33,9 +33,10 @@ Le résultat du prochain clic se voit sous le pointeur, avant de cliquer.
 
 La carte vient aujourd'hui d'un autre document, puis reste incorporée au filtre dynamique.
 
-- [ ] Choisir comme carte un calque ou un groupe du document, ou ce qui se trouve sous le calque.
-- [ ] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
-- [ ] Dispersion en calque de filtre, avec le dessous comme carte.
+- [x] Choisir comme carte un calque ou un groupe du document, ou ce qui se trouve sous le calque.
+- [x] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
+- [x] Dispersion en calque de filtre, avec le dessous ou un calque comme carte.
+- [ ] Suivre la source pendant le geste, pas seulement au relâchement.
 
 ## 3. Masques composés
 
@@ -72,7 +73,7 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 
 ## 7. Plus de filtres en calques
 
-- [ ] Passer en revue les filtres absents des 22 et ajouter ceux qui se recalculent assez vite, dont Netteté et flous restants.
+- [ ] Passer en revue les filtres absents des 23 et ajouter ceux qui se recalculent assez vite, dont Netteté et flous restants.
 
 ## 8. Historique dans le fichier
 

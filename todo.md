@@ -76,6 +76,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   `brushResultPreviewModes`, `brushResultPreviewLeaves`. Mesuré sur 6000 × 4000 en 8, 16 et 32 bits : trait inchangé, survol au plus 0,011 ms de plus en
   médiane. Au stylet, l'aperçu suppose la pression entière. À essayer sur une vraie carte graphique et avec un vrai stylet ; sous Xvfb en
   OpenGL, `brushResultPreviewLeaves` échoue à l'étape de la touche X, sans doute faute de gestionnaire de fenêtres.
+- [x] Dispersion d'après un calque du document (chantier 2 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 262 : un calque, un groupe ou ce
+  qui se trouve dessous sert de carte, en 8, 16 et 32 bits ; un objet dynamique garde le lien et se recalcule. Dispersion en calque de filtre.
+  `.imagine` version 3 seulement pour les documents qui s'en servent ; carte figée en PSD et TIFF, avec un avertissement. Essais
+  `testDisplaceLinks`, `testFilterLayers` et `displace*`. Les autres documents gardent leurs fichiers : 90 comparés à ceux d'avant, 45 identiques à
+  l'octet près, 45 qui ne diffèrent que par l'heure écrite dans l'XMP. Pas mesuré sur 24 Mpx ; PSD à carte figée pas ouvert dans Photoshop.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.

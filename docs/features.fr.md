@@ -501,16 +501,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Calques de filtre
 
-- Dans **Calque › Nouveau calque de filtre**, choisissez un des 22 filtres. Un filtre agit sur les calques visibles
+- Dans **Calque › Nouveau calque de filtre**, choisissez un des 23 filtres. Un filtre agit sur les calques visibles
   en dessous de lui dans le document ou dans son groupe. Les pixels d’origine restent intacts.
 - La sélection devient le masque du filtre. Peignez sur le masque pour limiter l’effet ou réglez son opacité,
   son mode de fusion et ses options de fusion. Un filtre dans un groupe en mode Passe-transmission isole ce groupe.
-- Les 14 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
+- Les 15 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
   **Calque › Options de contenu de calque** pour les modifier. Les huit autres s’appliquent dès le clic.
 - Les calques de filtre fonctionnent en 8, 16 et 32 bits. Enregistrez en `.imagine` pour les conserver.
   Seuls les documents qui en contiennent exigent une version d’Imagine qui les prend en charge.
   Les exports PSD, PSB, OpenRaster et la copie SVG signalent les calques omis. L’image fusionnée d’OpenRaster
   et celle des PSD et PSB enregistrés avec la compatibilité maximale conservent le rendu.
+- **Déformation › Calque Dispersion…** déplace les pixels du dessous d’après leurs propres couleurs, ou d’après un calque ou
+  un groupe choisi dans « Source de la carte ». L’effet suit ce calque quand il change, même masqué.
 
 ## Calques de réglage et de remplissage
 
@@ -1357,6 +1359,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Maintenez **Alt** et cliquez sur **Dispersion…** en tête du menu Filtre pour reprendre les
   réglages avec **Carte précédente**, même après fermeture de la source. Vous pouvez aussi
   choisir une autre carte. Annuler conserve celle utilisée lors de la dernière validation.
+- La carte de Dispersion peut aussi venir du document : un calque, un groupe ou « Ce qui se trouve sous le calque », à la
+  fin de la liste « Source de la carte ». Elle couvre la zone de travail, à la profondeur du document : le rouge décale
+  horizontalement, le vert verticalement, et une zone transparente ne décale rien. Le calque choisi peut rester masqué.
+  Un objet dynamique garde le lien et se recalcule quand ce calque change. Si le calque est supprimé, la dernière carte reste.
+  Un choix qui ferait dépendre l’objet de lui-même est grisé. Seul le format `.imagine` garde le lien : un PSD reçoit
+  la carte figée, avec un avertissement. En ligne de commande : `mapLayer` (identifiant ou nom) ou `mapBelow`.
   Sur un objet dynamique, le fichier Imagine conserve la carte. Double-cliquez sur Dispersion et
   gardez « Carte incorporée » pour régler l’effet, ou choisissez une autre carte. L’incorporation
   utilise deux couches de 8 bits et accepte jusqu’à 16 777 216 pixels.
