@@ -440,6 +440,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In 16-bit and 32-bit documents, masks retain intermediate shades.
 - Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
 - Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
+- Blend curves: Layer Style › Blending Options sets how much of a layer shows according to its own image values, or to what lies below,
+  with one curve for the composite and one per channel. They add to Blend If and also work in CMYK and Lab. PSD has no
+  such curves: Imagine saves them as sliders or as a mask, and warns you.
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag
   without Alt to keep the gap between its halves. This works on every channel for This Layer and
   Underlying Layer. Confirming unchanged settings leaves history intact.

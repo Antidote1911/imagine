@@ -490,6 +490,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   32 bits conservent les nuances intermédiaires du masque.
 - Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
 - Fusion avancée : couches, masquage (aucun, faible, fort), fusion conditionnelle avec curseurs scindés, et les cinq options de groupe (effets intérieurs, calques écrêtés, forme définie par la transparence, masques qui masquent les effets)
+- Courbes de fusion : Style de calque › Options de fusion dose l'opacité d'un calque selon la valeur de son image, ou de ce qui se trouve
+  dessous, avec une courbe pour l'ensemble et une pour chaque couche. Elles s'ajoutent à Fusionner si et agissent aussi en
+  CMJN et en Lab. Un PSD ne les connaît pas : Imagine les y enregistre en curseurs ou en masque et vous prévient.
 - Dans Fusion si, le curseur noir peut passer à droite du blanc. Alt sépare les moitiés d’un curseur.
   Glisser sans Alt conserve leur écart. Cela fonctionne pour Ce calque et Calque sous-jacent, sur chaque
   couche. Valider sans changement laisse l’historique intact.

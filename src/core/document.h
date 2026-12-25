@@ -346,6 +346,9 @@ public:
     // Contenu d'un calque en RVBA flottant (comme compositeNative), ses masques compris (maskUse : 1 de fusion, 2
     // vectoriel), sans son mode, son opacité ni ses effets ; un groupe : ses enfants seuls
     void layerNative(int i, Rect r, float* out, int maskUse = 3) const;
+    // Ce que ses courbes de fusion (blendcurves.h) gardent du calque i en chaque pixel de r, là où il est, même caché ; out, à 1
+    // au départ, n'est pas touché ailleurs
+    void blendCurveWeights(int i, Rect r, float* out) const;
     // Le calque seul sur du transparent, effets et opacité de fond compris.
     bool layerPaintsAt(int i, int x, int y) const;
 

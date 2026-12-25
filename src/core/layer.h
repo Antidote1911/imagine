@@ -2,6 +2,7 @@
 
 #include "adjust.h"
 #include "blend.h"
+#include "blendcurves.h"
 #include "filllayer.h"
 #include "filterlayer.h"
 #include "liveshape.h"
@@ -242,6 +243,8 @@ struct AdvancedBlending {
     // pour chacun, « Ce calque » puis « Calque sous-jacent ». En CMJN et en Lab, Couches (bit 3 : Noir) et Fusion si
     // sont gardés sans être appliqués (PhotoCraft)
     std::array<std::array<BlendRange, 2>, 5> blendIf{};
+    // Courbes de fusion (blendcurves.h), qui s'ajoutent à Fusion si et agissent dans tous les modes
+    BlendCurves curves{};
     uint8_t knockout = 0;          // Masquage : 0 sans, 1 faible, 2 fort
     bool blendInterior = false;    // Fusionner les effets intérieurs en tant que groupe
     bool blendClipped = true;      // Fusionner les calques écrêtés en tant que groupe
@@ -255,6 +258,8 @@ struct AdvancedBlending {
                 if (!r.full()) return true;
         return false;
     }
+    // Fusion si ou une courbe : le résultat du calque dépend de la valeur des pixels. Pour un rendu en RVB ou en gris
+    bool limits(ColorMode m) const { return blendIfActive() || curves.active(m); }
     bool isDefault() const { return *this == AdvancedBlending{}; }
     bool operator==(const AdvancedBlending&) const = default;
 };

@@ -67,9 +67,11 @@ Des masques recalculés quand l'image change, à combiner avec les précédents.
 
 « Fusionner si » n'a que des curseurs, sans effet en CMJN et en Lab.
 
-- [ ] Une courbe pour ce calque et une pour le dessous, par couche et pour l'ensemble.
-- [ ] Effet réel en CMJN et en Lab pour ces courbes ; les curseurs gardent les règles de Photoshop.
-- [ ] PSD : curseurs les plus proches quand la courbe s'y ramène, sinon résultat fusionné.
+- [x] Une courbe pour ce calque et une pour le dessous, par couche et pour l'ensemble.
+- [x] Effet réel en CMJN et en Lab pour ces courbes ; les curseurs gardent les règles de Photoshop.
+- [x] PSD : curseurs les plus proches quand la courbe s'y ramène, sinon un masque, avec un avertissement.
+
+Fait, série 268 (`src/core/blendcurves.h` pour les règles, fichier `.imagine` version 6). Reste : comparer avec Affinity et ouvrir les PSD dans Photoshop.
 
 ## 6. Calques liés par propriété
 

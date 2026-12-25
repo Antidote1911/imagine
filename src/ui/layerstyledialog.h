@@ -102,6 +102,7 @@ private:
     void markLoaded();       // les effets en place : « Lier au calque » ne déplace pas leur motif
     void setLink(img::Effect& e, bool on);
     void buildPages();
+    void blendCurves(class QGridLayout* g, const QStringList& modeChannels);
     void updateSwatch();
 
     State state_, start_;

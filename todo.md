@@ -115,6 +115,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Actions et importation Affinity, série 267 : choix, opération, inversion, ordre, nom, œil et chaînon d'un masque composé, réglages d'un masque
   dynamique et cadre rempli par glisser s'enregistrent et se rejouent (étapes propres à Imagine, gardées dans un `.atn`). Un fichier Affinity garde
   tous ses masques de pixels, croisés, jusqu'à 64. Essais `ownGestureSteps`, `testAffinityPixels`.
+- [x] Plages de fusion par courbes (chantier 5 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 268 : dans Style de calque ›
+      Options de fusion, une courbe selon ce calque et une selon le calque sous-jacent, pour l'ensemble et chaque couche, en plus de
+      Fusionner si. Elles agissent en RVB, gris, CMJN et Lab, en 8, 16 et 32 bits. Fichier Imagine version 6 ; PSD : curseurs si la courbe s'y
+      ramène, sinon masque, avec un avertissement.
+- [ ] En RVB 8 bits, les curseurs Fusionner si d'un calque écrêté « un à un » n'agissent pas, à la différence du 16 et du 32 bits.
 - [x] Calques liés par propriété (chantier 6 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 269 : pixels, transformation, opacité et
   fond, mode, réglages, filtres dynamiques, style et masques, au choix (`src/core/propertylink.h`). La copie se fait à l'enregistrement de l'état :
   une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable

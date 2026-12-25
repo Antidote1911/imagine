@@ -2431,6 +2431,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (c.mode != s->doc().color.format.mode) { // d'un autre mode : seul le Gris de Fusion si garde un sens (PhotoCraft)
                  c.advanced.excluded = 0;
                  for (size_t i = 1; i < c.advanced.blendIf.size(); ++i) c.advanced.blendIf[i] = {};
+                 c.advanced.curves = c.advanced.curves.without(false, true);
              }
              bool any = false;
              for (int i : s->doc().selectedLayers()) {

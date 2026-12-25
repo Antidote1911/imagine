@@ -140,6 +140,7 @@ void videoFrames(Document& doc, const std::function<void(Plane&)>& change)
 void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
 {
     const DocumentColor from = doc.color;
+    freezeChannelCurves(doc, to.format.mode);
     for (int i = 0; i < doc.layerCount(); ++i)
         if (Layer& l = doc.layer(i); l.hasPixels()) convertNative(l.pixels, from, to, map);
     videoFrames(doc, [&](Plane& p) { convertNative(p.pixels, from, to, map); });
@@ -395,6 +396,7 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
             run(v, out);
         });
     } else if (o.dither && from.format.sample == SampleType::U8 && !(from.profile && from.profile->bytes() == dst->bytes()) && from.format.mode != ColorMode::Duotone) {
+        freezeChannelCurves(doc, to.format.mode);
         for (int i = 0; i < doc.layerCount(); ++i)
             if (Layer& l = doc.layer(i); l.hasPixels()) convertDithered(l.pixels, from, to, *t, l.x, l.y);
         videoFrames(doc, [&](Plane& p) { convertDithered(p.pixels, from, to, *t, p.x, p.y); });
