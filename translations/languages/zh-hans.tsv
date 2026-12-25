@@ -2433,15 +2433,19 @@ color management	色彩管理
 compression	压缩
 copy	复制
 current	当前
+curve	曲线
 enabled	已启用
 f-stop:	光圈值:
 files	文件
+fill	填充
 green	绿色
+image	图像
 inches	英寸
 layer	图层
 layers	图层
 levels	色阶
 lines/inch	线/英寸
+mask	蒙版
 new	新建
 off	关闭
 on	开
@@ -2451,5 +2455,7 @@ pixels/inch	像素/英寸
 plug-ins	插件
 red	红色
 seconds	秒
+shape	形状
+slice	切片
 to:	到:
 white	白色

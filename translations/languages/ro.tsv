@@ -30,6 +30,7 @@
 32 bits/pixel	32 biți/pixel
 32-bit Preview Options	Opțiuni previzualizare 32 biți
 32-bit Preview Options…	Opțiuni previzualizare 32 biți…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 ferestre
 4-up	4 ferestre
@@ -2776,6 +2777,7 @@ Zoom out	Micșorare
 Zoom with Scroll Wheel	Zoom cu rotița de derulare
 Zoom with Trackpad Pinch	Zoom cu ciupire pe trackpad
 a:	A:
+adjustment	Ajustare
 adjustment layer	Strat de ajustare
 black	Negru
 blue	Albastru
@@ -2784,16 +2786,20 @@ color management	Gestionare culoare
 compression	Compresie
 copy	Copiere
 current	curent
+curve	Curbă
 disabled	Dezactivat
 enabled	Activat
 f-stop:	Diafragmă f:
 files	Fișiere
+fill	Umplere
 green	Verde
+image	Imagine
 inches	Inchi
 layer	Strat
 layers	Straturi
 levels	Niveluri
 lines/inch	Linii/inch
+mask	Mască
 new	nou
 off	dezactivat
 on	activat
@@ -2804,6 +2810,7 @@ pixels/inch	Pixeli/inch
 plug-ins	Plugin-uri
 red	Roșu
 seconds	secunde
+shape	Formă
 to:	Până la:
 white	Alb
 @plural	%n file|%n files	%n fișier|%n fișiere|%n de fișiere

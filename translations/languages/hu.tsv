@@ -32,6 +32,7 @@
 32 bits/pixel	32 bit/pixel
 32-bit Preview Options	32 bites előnézet beállításai
 32-bit Preview Options…	32 bites előnézet beállításai…
+3D	3D
 4 x 4	4 x 4
 4-Up	4 nézet
 4-up	4 nézet
@@ -2791,6 +2792,7 @@ Zoom in	Nagyítás
 Zoom out	Kicsinyítés
 Zoom with Scroll Wheel	Nagyítás görgővel
 Zoom with Trackpad Pinch	Nagyítás csippentéssel az érintőpárnán
+adjustment	Korrekció
 adjustment layer	Korrekciós réteg
 black	Ultrakövér
 blue	Kék
@@ -2799,16 +2801,20 @@ color management	Színkezelés
 compression	Tömörítés
 copy	Másolás
 current	jelenlegi
+curve	Görbe
 disabled	Kikapcsolva
 enabled	Bekapcsolva
 f-stop:	Rekesz:
 files	Fájlok
+fill	Kitöltés
 green	Zöld
+image	Kép
 inches	Hüvelyk
 layer	Réteg
 layers	Rétegek
 levels	Szintek
 lines/inch	Vonal/hüvelyk
+mask	Maszk
 new	új
 off	ki
 on	be
@@ -2819,5 +2825,7 @@ pixels/inch	Pixel/hüvelyk
 plug-ins	Bővítmények
 red	Vörös
 seconds	másodperc
+shape	Alakzat
+slice	Szelet
 to:	Végszín:
 white	Fehér

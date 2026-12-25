@@ -1695,6 +1695,9 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   blend modes and profile; other color spaces open as Krita's merged image
 - GIMP files (`.xcf`, `.xcf.gz`): opened with their layers, groups, layer masks, blend modes, locks, color labels, alpha
   channels, selection, guides, resolution and profile; RGB, grayscale and indexed images, 8, 16 and 32 bits
+- Affinity files (`.af`, `.afphoto`, `.afdesign`, `.afpub`) open with their pages and artboards, groups, shapes, text, pixel layers,
+  masks and placed images, in 8-bit RGB. Adjustments, layer effects and text on a path are not imported; Imagine tells you what is missing.
+  If the document cannot be read, its small preview opens instead. Imagine does not write this format: Save asks for a new file.
 - Paint.NET files (`.pdn`) open with their layers, names, visibility, opacity and all 14 blend modes.
   The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`
   format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,

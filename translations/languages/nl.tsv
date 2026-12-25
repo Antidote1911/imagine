@@ -30,6 +30,7 @@
 32 bits/pixel	32 bits/pixel
 32-bit Preview Options	Voorvertoningsopties 32-bit
 32-bit Preview Options…	Voorvertoningsopties 32-bit…
+3D	3D
 4 x 4	4 x 4
 4-Up	4 tegelijk
 4-up	4 tegelijk
@@ -2746,6 +2747,7 @@ Zoom in	Inzoomen
 Zoom out	Uitzoomen
 Zoom with Scroll Wheel	Zoomen met scrollwiel
 Zoom with Trackpad Pinch	Zoomen met knijpgebaar op trackpad
+adjustment	Aanpassing
 adjustment layer	Aanpassingslaag
 black	Zwart
 blue	Blauw
@@ -2754,16 +2756,20 @@ color management	Kleurbeheer
 compression	Compressie
 copy	Kopiëren
 current	huidig
+curve	Curve
 disabled	Uitgeschakeld
 enabled	Ingeschakeld
 f-stop:	Diafragma:
 files	Bestanden
+fill	Vulling
 green	Groen
+image	Afbeelding
 inches	Inch
 layer	Laag
 layers	Lagen
 levels	Niveaus
 lines/inch	Lijnen/inch
+mask	Masker
 new	nieuw
 off	Uit
 on	Aan
@@ -2774,5 +2780,7 @@ pixels/inch	Pixels/inch
 plug-ins	Plug-ins
 red	Rood
 seconds	seconden
+shape	Vorm
+slice	Slice
 white	Wit
 @plural	%n file|%n files	%n bestand|%n bestanden

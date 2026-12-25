@@ -36,6 +36,7 @@
 32 bits/pixel	32 біт/піксель
 32-bit Preview Options	Параметри 32-бітного перегляду
 32-bit Preview Options…	Параметри 32-бітного перегляду…
+3D	3D
 4 x 4	4 x 4
 4-Up	4 вікна
 4-up	4 вікна
@@ -2754,6 +2755,7 @@ Zoom in	Збільшити
 Zoom out	Зменшити
 Zoom with Scroll Wheel	Масштабувати коліщатком миші
 Zoom with Trackpad Pinch	Масштабувати щипком на трекпаді
+adjustment	Корекція
 adjustment layer	Коригувальний шар
 black	Наджирний
 blue	Синій
@@ -2762,15 +2764,19 @@ color management	Керування кольором
 compression	Стиснення
 copy	Копіювати
 current	поточний
+curve	Крива
 enabled	Увімкнено
 f-stop:	Діафрагма:
 files	Файли
+fill	Заливка
 green	Зелений
+image	Зображення
 inches	Дюйми
 layer	Шар
 layers	Шари
 levels	Рівні
 lines/inch	Ліній/дюйм
+mask	Маска
 new	новий
 off	Вимкнено
 on	Увімкнено
@@ -2780,5 +2786,7 @@ pixels/inch	Пікселі/дюйм
 plug-ins	Плагіни
 red	Червоний
 seconds	с
+shape	Фігура
+slice	Фрагмент
 to:	До:
 white	Білий

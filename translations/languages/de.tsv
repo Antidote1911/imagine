@@ -2538,6 +2538,7 @@ Zoom out	Verkleinern
 Zoom with Scroll Wheel	Zoomen mit Mausrad
 Zoom with Trackpad Pinch	Zoomen mit Trackpad-Aufziehen
 a:	Wi:
+adjustment	Anpassung
 black	Sehr fett (Black)
 blue	Blau
 channels	Kanäle
@@ -2545,15 +2546,19 @@ color management	Farbverwaltung
 compression	Komprimierung
 copy	Kopieren
 current	aktuell
+curve	Kurve
 enabled	Aktiviert
 f-stop:	Blende:
 files	Dateien
+fill	Füllung
 green	Grün
+image	Bild
 inches	Zoll
 layer	Ebene
 layers	Ebenen
 levels	Tonwertkorrektur
 lines/inch	Linien/Zoll
+mask	Maske
 new	neu
 off	Aus
 on	Ein
@@ -2563,6 +2568,8 @@ pixels/inch	Pixel/Zoll
 plug-ins	Plug-ins
 red	Rot
 seconds	Sekunden
+shape	Form
+slice	Slice
 to:	Nach:
 white	Weiß
 @plural	%n file|%n files	%n Datei|%n Dateien

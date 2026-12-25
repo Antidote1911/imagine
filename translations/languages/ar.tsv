@@ -2443,6 +2443,7 @@ Zoom out	تصغير
 Zoom with Scroll Wheel	التكبير بعجلة التمرير
 Zoom with Trackpad Pinch	التكبير بقرص لوحة اللمس
 a:	الزاوية:
+adjustment	تعديل
 black	أسود
 blue	أزرق
 channels	القنوات
@@ -2450,15 +2451,19 @@ color management	إدارة الألوان
 compression	الضغط
 copy	نسخ
 current	الحالي
+curve	منحنى
 enabled	ممكّن
 f-stop:	فتحة العدسة:
 files	الملفات
+fill	تعبئة
 green	أخضر
+image	صورة
 inches	بوصة
 layer	طبقة
 layers	طبقات
 levels	المستويات
 lines/inch	خطوط/بوصة
+mask	قناع
 new	جديد
 off	إيقاف
 on	تشغيل
@@ -2468,6 +2473,7 @@ pixels/inch	بكسل/بوصة
 plug-ins	المكونات الإضافية
 red	أحمر
 seconds	ثانية
+shape	شكل
 to:	إلى:
 white	أبيض
 @plural	%n file|%n files	%n ملف|%n ملف|%n ملفان|%n ملفات|%n ملفاً|%n ملف

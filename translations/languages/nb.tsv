@@ -32,6 +32,7 @@
 32 bits/pixel	32 biter/piksel
 32-bit Preview Options	Alternativer for 32-biters forhåndsvisning
 32-bit Preview Options…	Alternativer for 32-biters forhåndsvisning…
+3D	3D
 4 x 4	4 x 4
 4-Up	4 vinduer
 4-up	4 vinduer
@@ -2823,6 +2824,7 @@ Zoom out	Zoom ut
 Zoom with Scroll Wheel	Zoom med rullehjulet
 Zoom with Trackpad Pinch	Zoom med knip på styreflaten
 a:	A:
+adjustment	Justering
 adjustment layer	Justeringslag
 black	Svært fet (Black)
 blue	blå
@@ -2831,16 +2833,20 @@ color management	Fargestyring
 compression	Komprimering
 copy	Kopier
 current	gjeldende
+curve	Kurve
 disabled	Deaktivert
 enabled	Aktivert
 f-stop:	Blenderåpning:
 files	Filer
+fill	Fyll
 green	grønn
+image	Bilde
 inches	Tommer
 layer	Lag
 layers	Lag
 levels	Nivåer
 lines/inch	Linjer/tomme
+mask	Maske
 new	ny
 off	av
 on	på
@@ -2851,6 +2857,8 @@ pixels/inch	Piksler/tomme
 plug-ins	Programtillegg
 red	rød
 seconds	sekunder
+shape	Form
+slice	Snitt
 to:	Til:
 white	Hvit
 @plural	%n file|%n files	%n fil|%n filer

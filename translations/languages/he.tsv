@@ -30,6 +30,7 @@
 32 bits/pixel	32 סיביות/פיקסל
 32-bit Preview Options	אפשרויות תצוגה מקדימה של 32 סיביות
 32-bit Preview Options…	אפשרויות תצוגה מקדימה של 32 סיביות…
+3D	3D
 4 x 4	4 x 4
 4-Up	ארבע תמונות
 4-up	ארבע תמונות
@@ -2802,6 +2803,7 @@ Zoom out	הקטן תצוגה
 Zoom with Scroll Wheel	תקריב עם גלגל גלילה
 Zoom with Trackpad Pinch	תקריב עם צביטה במשטח מגע
 a:	A:
+adjustment	התאמה
 adjustment layer	שכבת התאמה
 black	שחור
 blue	כחול
@@ -2810,16 +2812,20 @@ color management	ניהול צבע
 compression	דחיסה
 copy	העתק
 current	נוכחי
+curve	עקומה
 disabled	מושבת
 enabled	מאופשר
 f-stop:	צמצם (F-Stop):
 files	קבצים
+fill	מילוי
 green	ירוק
+image	תמונה
 inches	אינצ'ים
 layer	שכבה
 layers	שכבות
 levels	רמות
 lines/inch	קווים/אינץ'
+mask	מסכה
 new	חדש
 off	כבוי
 on	פעיל
@@ -2830,6 +2836,7 @@ pixels/inch	פיקסלים/אינץ'
 plug-ins	תוספים
 red	אדום
 seconds	שניות
+shape	צורה
 to:	אל:
 white	לבן
 @plural	%n file|%n files	%n קובץ|%n קבצים|%n קבצים

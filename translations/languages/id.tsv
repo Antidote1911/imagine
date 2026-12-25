@@ -31,6 +31,7 @@
 32 Bits/Channel	32 Bit/Channel
 32 bits/pixel	32 Bit/Piksel
 32-bit Preview Options…	Opsi Pratinjau 32-bit…
+3D	3D
 4 x 4	4 × 4
 4-Up	4-up
 4-up	4-up
@@ -2493,6 +2494,7 @@ Zoom in	Zoom in
 Zoom out	Zoom out
 Zoom with Scroll Wheel	Zoom dengan roda scroll
 Zoom with Trackpad Pinch	Zoom dengan cubit trackpad
+adjustment	Penyesuaian
 adjustment layer	Layer Penyesuaian
 black	Sangat Tebal
 blue	Biru
@@ -2501,15 +2503,19 @@ color management	Manajemen Warna
 compression	Kompresi
 copy	Salin
 current	saat ini
+curve	Kurva
 enabled	Aktif
 f-stop:	Bukaan:
 files	File
+fill	Isi
 green	Hijau
+image	Gambar
 inches	Inci
 layer	Layer
 layers	Layer
 levels	Level
 lines/inch	Garis/Inci
+mask	Mask
 new	baru
 off	Mati
 on	Aktif
@@ -2519,6 +2525,8 @@ pixels/inch	Piksel/Inci
 plug-ins	Plug-in
 red	Merah
 seconds	detik
+shape	Bentuk
+slice	Slice
 to:	Ke:
 white	Putih
 @plural	%n file|%n files	%n file

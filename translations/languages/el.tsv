@@ -2746,6 +2746,7 @@ Zoom in	Μεγέθυνση
 Zoom out	Σμίκρυνση
 Zoom with Scroll Wheel	Μεγέθυνση με τον τροχό κύλισης
 Zoom with Trackpad Pinch	Μεγέθυνση με τσίμπημα στην επιφάνεια αφής
+adjustment	Προσαρμογή
 adjustment layer	Επίπεδο προσαρμογής
 black	Πολύ έντονα
 blue	Μπλε
@@ -2754,16 +2755,20 @@ color management	Διαχείριση χρωμάτων
 compression	Συμπίεση
 copy	Αντιγραφή
 current	τρέχον
+curve	Καμπύλη
 disabled	Απενεργοποιημένο
 enabled	Ενεργοποιημένο
 f-stop:	Διάφραγμα:
 files	Αρχεία
+fill	Γέμισμα
 green	Πράσινο
+image	Εικόνα
 inches	Ίντσες
 layer	Επίπεδο
 layers	Επίπεδα
 levels	Επίπεδα φωτεινότητας
 lines/inch	Γραμμές/ίντσα
+mask	Μάσκα
 new	νέο
 off	Ανενεργό
 on	Ενεργό
@@ -2774,4 +2779,6 @@ pixels/inch	Εικονοστοιχεία/ίντσα
 plug-ins	Πρόσθετα
 red	Κόκκινο
 seconds	δευτερόλεπτα
+shape	Σχήμα
+slice	Τομή
 white	Λευκό

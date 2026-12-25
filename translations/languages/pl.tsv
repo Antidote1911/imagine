@@ -32,6 +32,7 @@
 32 bits/pixel	32 bity/piksel
 32-bit Preview Options	Opcje podglądu 32-bitowego
 32-bit Preview Options…	Opcje podglądu 32-bitowego…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 okna
 4-up	4 okna
@@ -2746,6 +2747,7 @@ Zoom in	Powiększ
 Zoom out	Pomniejsz
 Zoom with Scroll Wheel	Powiększaj kółkiem myszy
 Zoom with Trackpad Pinch	Powiększaj szczypnięciem na gładziku
+adjustment	Korekta
 adjustment layer	Warstwa korekcyjna
 black	Czarny
 blue	Niebieski
@@ -2754,15 +2756,19 @@ color management	Zarządzanie kolorami
 compression	Kompresja
 copy	Kopiuj
 current	bieżący
+curve	Krzywa
 enabled	Włączone
 f-stop:	Przysłona:
 files	Pliki
+fill	Wypełnienie
 green	Zielony
+image	Obraz
 inches	Cale
 layer	Warstwa
 layers	Warstwy
 levels	Poziomy
 lines/inch	Linii/cal
+mask	Maska
 new	nowy
 off	Wyłączone
 on	On
@@ -2772,5 +2778,7 @@ pixels/inch	Pikseli/cal
 plug-ins	Wtyczki
 red	Czerwony
 seconds	s
+shape	Kształt
+slice	Plasterek
 white	Biały
 @plural	%n file|%n files	%n plik|%n pliki|%n plików

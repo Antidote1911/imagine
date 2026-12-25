@@ -43,6 +43,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Variantes OpenType du panneau Glyphes, TIFF Intel, tons directs des plans de travail en PDF. Vérifications en série 249.
 - [x] Marionnette, perspective et modules externes en filtres dynamiques ; variantes de glyphes d'un PSD ; tons directs imprimés en PDF. Vérifications en série 250.
 - [x] Galerie d'effets de flou (formes de flou, effets de mouvement, types de bruit), préréglages et ambiance d'Eclairage, objet déformé vers calques, Retirer avec descripteurs de texture. Vérifications en série 251.
+- [x] Fichiers Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` en lecture (craft-libs `49a8278`, PhotoCraft `8514f6e448`), série 252. Essais
+      `testZstd`, `testAffinityContainer`, `testAffinityLayers`, `testAffinityPixels`, `testAffinityDamaged`, `affinityFiles`. 43 vrais
+      fichiers publics (18 d'Affinity 3.1, 25 plus anciens) s'ouvrent, comparés à l'œil aux exports ou aperçus d'Affinity.
+- [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement : calques de
+      réglage, effets de calque, dégradés de transparence, fonds d'image, texte sur un tracé, tableaux, pages maîtresses, calques de pixels
+      gris, Lab ou 32 bits. CMJN, Lab et gris montrés sans leur profil. Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
+- [ ] Composition lente des documents à centaines de calques de forme : 21,7 s pour exporter un dessin Affinity de 4961 × 3508.
 
 ### Version 0.43.0
 
@@ -2438,7 +2445,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Krita `.kra`, `.krz` | lecture | lecture : calques de peinture RVBA et gris 8 et 16 bits, groupes, masques de transparence, modes, profil ; autres espaces : l'image fusionnée seule, sans calques (comme PhotoCraft) |
 | GIMP `.xcf`, `.xcf.gz`, `.xcfgz` | lecture | lecture (`core/xcf.h`, craft-xcf de PhotoCraft) : versions 0 à 26, tuiles brutes, RLE et zlib ; RVB, gris et indexé (ouvert en RVB) ; entiers 8 et 16 bits (32 bits ouverts en 16), flottants 16, 32 et 64 bits (ouverts en 32) ; calques, groupes (chemins d'éléments, passe-transmission, repliés), masques, modes, opacité, visibilité, verrous, étiquettes, masques d'écrêtage, couches alpha, sélection, repères, résolution, profil, commentaire ; texte, vectoriel et liés en pixels ; sélection flottante, effets non destructifs et tracés signalés et laissés de côté (comme PhotoCraft) |
 | Paint.NET `.pdn` | lecture | lecture (`core/pdn.h`, craft-pdn de PhotoCraft, avec son lecteur NRBF) : PDN3, calques de pixels BVRA 8 bits, noms, visibilité, opacité, modes (champ `blendMode` ou anciennes `UserBlendOps`) ; métadonnées signalées |
-| Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | à faire (PhotoCraft le lit : `crates/io/src/affinity.rs` et craft-affinity) |
+| Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | lecture (`core/affinity.h`, craft-affinity de PhotoCraft) : pages, plans de travail, groupes, formes, textes, pixels, masques, images ; ouvert en RVB 8 bits ; réglages, effets et texte sur tracé signalés et laissés de côté ; aperçu PNG si le document ne se lit pas |
 | Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits), lecture BC6H (flottants), BC7 (RVBA), textures cubiques et tableaux DX10 ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
 | QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM sans compression ou RLE (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers), JPEG de base sur 8 bits, JPEG 2000 sur 8 et 16 bits |
 | HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |

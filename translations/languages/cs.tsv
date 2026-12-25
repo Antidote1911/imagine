@@ -31,6 +31,7 @@
 32 bits/pixel	32 bitů/pixel
 32-bit Preview Options	Možnosti 32bitového náhledu
 32-bit Preview Options…	Možnosti 32bitového náhledu…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 okna
 4-up	4 okna
@@ -2777,6 +2778,7 @@ Zoom in	Přiblížit
 Zoom out	Oddálit
 Zoom with Scroll Wheel	Zvětšovat kolečkem myši
 Zoom with Trackpad Pinch	Zvětšovat sevřením na trackpadu
+adjustment	Korekce
 black	Černá
 blue	modrá
 channels	Kanály
@@ -2784,16 +2786,20 @@ color management	Správa barev
 compression	Komprese
 copy	Kopírovat
 current	aktuální
+curve	Křivka
 disabled	Vypnuto
 enabled	Zapnuto
 f-stop:	Clona:
 files	Soubory
+fill	Krytí výplně
 green	zelená
+image	Obraz
 inches	Palce
 layer	Vrstva
 layers	Vrstvy
 levels	Úrovně
 lines/inch	Linky/palec
+mask	Maska
 new	nový
 off	vypnuto
 on	zapnuto
@@ -2804,6 +2810,8 @@ pixels/inch	Pixely/palec
 plug-ins	Zásuvné moduly
 red	červená
 seconds	sekund
+shape	Tvar
+slice	Řez
 to:	Do:
 white	Bílá
 @plural	%n file|%n files	%n soubor|%n soubory|%n souborů

@@ -30,6 +30,7 @@
 32 bits/pixel	32 บิต/พิกเซล
 32-bit Preview Options	ตัวเลือกการแสดงตัวอย่าง 32 บิต
 32-bit Preview Options…	ตัวเลือกการแสดงตัวอย่าง 32 บิต…
+3D	3D
 4 x 4	4x4
 4-Up	4 อัพ
 4-up	4 อัพ
@@ -2721,6 +2722,7 @@ Zoom out	ซูมออก
 Zoom with Scroll Wheel	ซูมด้วยล้อเลื่อน
 Zoom with Trackpad Pinch	ซูมด้วยการบีบแทร็กแพด
 a:	ตอบ:
+adjustment	การปรับ
 adjustment layer	เลเยอร์ปรับแต่ง
 black	ดำ
 blue	สีน้ำเงิน
@@ -2729,16 +2731,20 @@ color management	การจัดการสี
 compression	การบีบอัด
 copy	คัดลอก
 current	ปัจจุบัน
+curve	เส้นโค้ง
 disabled	ปิดการใช้งาน
 enabled	เปิดใช้งานแล้ว
 f-stop:	F-หยุด:
 files	ไฟล์
+fill	เติม
 green	สีเขียว
+image	ภาพ
 inches	นิ้ว
 layer	เลเยอร์
 layers	เลเยอร์
 levels	ระดับ
 lines/inch	เส้น/นิ้ว
+mask	มาสก์
 new	ใหม่
 off	ปิด
 on	บน
@@ -2748,6 +2754,7 @@ pixels	พิกเซล
 pixels/inch	พิกเซล/นิ้ว
 plug-ins	ปลั๊กอิน
 red	สีแดง
+shape	รูปร่าง
 to:	ถึง:
 white	ขาว
 @plural	%n file|%n files	%n ไฟล์

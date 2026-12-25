@@ -13,7 +13,9 @@
 #include <QThread>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
+#include <stdexcept>
 
 namespace affinityfile {
 
@@ -119,6 +121,9 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
             memory = true;
         } catch (const std::length_error&) {
             memory = true;
+        } catch (const std::exception& e) { // rien ne doit sortir du fil : le programme s'arrêterait
+            result.ok = false;
+            result.error = e.what();
         }
     }));
     worker->setStackSize(kStack);

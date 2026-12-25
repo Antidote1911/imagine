@@ -30,6 +30,7 @@
 32 bits/pixel	32 bitar/pixel
 32-bit Preview Options	Alternativ för 32-bitars förhandsgranskning
 32-bit Preview Options…	Alternativ för 32-bitars förhandsgranskning…
+3D	3D
 4 x 4	4 x 4
 4-Up	4 fönster
 4-up	4 fönster
@@ -2818,6 +2819,7 @@ Zoom out	Zooma ut
 Zoom with Scroll Wheel	Zooma med rullhjulet
 Zoom with Trackpad Pinch	Zooma genom att nypa på styrplattan
 a:	V:
+adjustment	Justering
 adjustment layer	Justeringslager
 black	Svart
 blue	blå
@@ -2826,16 +2828,20 @@ color management	Färghantering
 compression	Komprimering
 copy	Kopiera
 current	aktuell
+curve	Kurva
 disabled	Inaktiverad
 enabled	Aktiverad
 f-stop:	Bländartal:
 files	Filer
+fill	Fyllning
 green	grön
+image	Bild
 inches	Tum
 layer	Lager
 layers	Lager
 levels	Nivåer
 lines/inch	Linjer/tum
+mask	Mask
 new	ny
 off	av
 on	på
@@ -2846,6 +2852,8 @@ pixels/inch	Pixlar/tum
 plug-ins	Plugin-program
 red	röd
 seconds	sekunder
+shape	Form
+slice	Skiva
 to:	Till:
 white	Vit
 @plural	%n file|%n files	%n fil|%n filer

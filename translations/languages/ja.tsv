@@ -32,6 +32,7 @@
 32 bits/pixel	32 ビット/ピクセル
 32-bit Preview Options	32 ビットプレビューオプション
 32-bit Preview Options…	32 ビットプレビューオプション…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 アップ
 4-up	4 アップ
@@ -2769,6 +2770,7 @@ Zoom in	拡大
 Zoom out	縮小
 Zoom with Scroll Wheel	スクロールホイールでズーム
 Zoom with Trackpad Pinch	トラックパッドのピンチでズーム
+adjustment	色調補正
 adjustment layer	色調補正レイヤー
 black	極太
 blue	青
@@ -2777,15 +2779,19 @@ color management	カラーマネジメント
 compression	圧縮
 copy	コピー
 current	現在
+curve	カーブ
 enabled	有効
 f-stop:	絞り値:
 files	ファイル
+fill	塗り
 green	緑
+image	画像
 inches	インチ
 layer	レイヤー
 layers	レイヤー
 levels	レベル補正
 lines/inch	線/インチ
+mask	マスク
 new	新規
 off	オフ
 on	オン
@@ -2795,5 +2801,7 @@ pixels/inch	ピクセル/インチ
 plug-ins	プラグイン
 red	赤
 seconds	秒
+shape	シェイプ
+slice	スライス
 to:	変更先:
 white	白

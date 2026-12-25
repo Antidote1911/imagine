@@ -32,6 +32,7 @@
 32 bits/pixel	32 bit/pixel
 32-bit Preview Options	Opzioni anteprima 32 bit
 32-bit Preview Options…	Opzioni anteprima 32 bit…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 affiancate
 4-up	4 affiancate
@@ -2822,6 +2823,7 @@ Zoom out	Riduci
 Zoom with Scroll Wheel	Zoom con rotella
 Zoom with Trackpad Pinch	Zoom con pinch trackpad
 a:	A:
+adjustment	Regolazione
 adjustment layer	Livello di regolazione
 black	Nero
 blue	blu
@@ -2830,16 +2832,20 @@ color management	Gestione colore
 compression	Compressione
 copy	Copia
 current	corrente
+curve	Curva
 disabled	Disattivato
 enabled	Abilitato
 f-stop:	Diaframma:
 files	File
+fill	Riempimento
 green	verde
+image	Immagine
 inches	Pollici
 layer	Livello
 layers	Livelli
 levels	Livelli
 lines/inch	Linee/Pollice
+mask	Maschera
 new	nuovo
 off	disattivo
 on	attivo
@@ -2850,5 +2856,7 @@ pixels/inch	Pixel/Pollice
 plug-ins	Plug-in
 red	rosso
 seconds	secondi
+shape	Forma
+slice	Sezione
 to:	A:
 white	Bianco

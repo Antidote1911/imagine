@@ -32,6 +32,7 @@
 32 bits/pixel	32 bit/piksel
 32-bit Preview Options	32 bit Önizleme Seçenekleri
 32-bit Preview Options…	32-bit Önizleme Seçenekleri…
+3D	3B
 4 x 4	4 x 4
 4-Up	4'lü
 4-up	4'lü
@@ -2757,6 +2758,7 @@ Zoom in	Yakınlaştır
 Zoom out	Uzaklaştır
 Zoom with Scroll Wheel	Kaydırma tekerleği ile yakınlaştırma
 Zoom with Trackpad Pinch	Dokunmatik yüzeyde sıkıştırarak yakınlaştır
+adjustment	Ayarlama
 adjustment layer	Ayarlama Katmanı
 black	En Kalın
 blue	Mavi
@@ -2765,16 +2767,20 @@ color management	Renk Yönetimi
 compression	Sıkıştırma
 copy	Kopyala
 current	geçerli
+curve	Eğri
 disabled	Devre dışı
 enabled	Etkin
 f-stop:	Diyafram:
 files	Dosyalar
+fill	Doldur
 green	Yeşil
+image	Görüntü
 inches	İnç
 layer	Katman
 layers	Katmanlar
 levels	Düzeyler
 lines/inch	Çizgi/İnç
+mask	Maske
 new	yeni
 off	Kapalı
 on	Açık
@@ -2785,5 +2791,6 @@ pixels/inch	Piksel/İnç
 plug-ins	Eklentiler
 red	Kırmızı
 seconds	saniye
+shape	Şekil
 white	Beyaz
 @plural	%n file|%n files	%n dosya|%n dosya

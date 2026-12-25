@@ -8,6 +8,7 @@
 180°	180°
 200%	200%
 32 Bits/Channel	32 बिट्स/चैनल
+3D	3डी
 8 Bit	8 बिट
 8 Bits/Channel	8 बिट्स/चैनल
 8 bits/channel	8 बिट्स/चैनल
@@ -525,7 +526,9 @@ Zoom out	ज़ूम आउट
 blue	नीला
 channels	चैनल्स
 copy	कॉपी करें
+curve	कर्व
 green	हरा
+image	इमेज
 inches	इंच
 layer	लेयर
 layers	लेयर्स

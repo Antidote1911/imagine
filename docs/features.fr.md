@@ -1851,6 +1851,10 @@ assistant.
 - Fichiers GIMP (`.xcf`, `.xcf.gz`) : ouverts avec leurs calques, groupes, masques de calque, modes de fusion, verrous,
   couleurs d'étiquette, couches alpha, sélection, repères, résolution et profil ; images RVB, niveaux de gris et indexées,
   8, 16 et 32 bits
+- Les fichiers Affinity (`.af`, `.afphoto`, `.afdesign`, `.afpub`) s'ouvrent avec leurs pages et plans de travail, groupes, formes, textes,
+  calques de pixels, masques et images placées, en RVB 8 bits. Les réglages, les effets de calque et le texte sur un tracé ne sont pas
+  repris ; Imagine dit ce qui manque. Si le document ne se lit pas, son petit aperçu s'ouvre. Imagine n'écrit pas ce format :
+  Enregistrer demande un nouveau fichier.
 - Les fichiers Paint.NET (`.pdn`) s'ouvrent avec leurs calques, noms, visibilité, opacité et 14 modes de fusion.
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,

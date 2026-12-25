@@ -2402,15 +2402,19 @@ color management	色彩管理
 compression	壓縮
 copy	複製
 current	目前
+curve	曲線
 enabled	已啟用
 f-stop:	光圈值:
 files	檔案
+fill	填滿
 green	綠色
+image	影像
 inches	英吋
 layer	圖層
 layers	圖層
 levels	色階
 lines/inch	線/英吋
+mask	遮色片
 new	新增
 off	關
 on	開
@@ -2419,4 +2423,6 @@ pixels/inch	像素/英吋
 plug-ins	增效模組
 red	紅色
 seconds	秒
+shape	形狀
+slice	切片
 white	白色

@@ -36,6 +36,7 @@
 32 bits/pixel	32 бит/пиксел
 32-bit Preview Options	Параметры предпросмотра 32 бит
 32-bit Preview Options…	Параметры предпросмотра 32 бит…
+3D	3D
 4 x 4	4 × 4
 4-Up	Четыре
 4-up	Четыре
@@ -2826,6 +2827,7 @@ Zoom out	Уменьшить
 Zoom with Scroll Wheel	Масштаб колесом мыши
 Zoom with Trackpad Pinch	Масштаб щипком на трекпаде
 a:	Ш:
+adjustment	Корректирующий
 adjustment layer	Корректирующий слой
 black	Плотный
 blue	синий
@@ -2834,16 +2836,20 @@ color management	Управление цветом
 compression	Сжатие
 copy	Копировать
 current	текущая
+curve	Кривая
 disabled	Отключено
 enabled	Включено
 f-stop:	Диафрагма:
 files	Файлы
+fill	Заливка
 green	зелёный
+image	Изображение
 inches	Дюймы
 layer	Слой
 layers	Слои
 levels	Уровни
 lines/inch	Линий/дюйм
+mask	Маска
 new	новый
 off	выключено
 on	включено
@@ -2854,6 +2860,8 @@ pixels/inch	Пикселов/дюйм
 plug-ins	Плагины
 red	красный
 seconds	с
+shape	Фигура
+slice	Фрагмент
 to:	До:
 white	Белый
 @plural	%n file|%n files	%n файл|%n файла|%n файлов

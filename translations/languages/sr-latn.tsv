@@ -30,6 +30,7 @@
 32 bits/pixel	32 bita/piksel
 32-bit Preview Options	Opcije 32-bitnog pregleda
 32-bit Preview Options…	Opcije 32-bitnog pregleda…
+3D	3D
 4 x 4	4 x 4
 4-Up	Po 4
 4-up	Po 4
@@ -2783,6 +2784,7 @@ Zoom in	Uvećaj
 Zoom out	Umanji
 Zoom with Scroll Wheel	Zumiraj točkićem miša
 Zoom with Trackpad Pinch	Zumiraj štipanjem na dodirnoj tabli
+adjustment	Korekcija
 adjustment layer	Korekcioni sloj
 black	Crno
 blue	plava
@@ -2791,16 +2793,20 @@ color management	Upravljanje bojama
 compression	Kompresija
 copy	Kopiraj
 current	tekuće
+curve	Kriva
 disabled	Onemogućeno
 enabled	Omogućeno
 f-stop:	F-broj:
 files	Datoteke
+fill	Popuna
 green	zelena
+image	Slika
 inches	Inči
 layer	Sloj
 layers	Slojevi
 levels	Nivoi
 lines/inch	Linija/inč
+mask	Maska
 new	novo
 off	isključeno
 on	uključeno
@@ -2811,5 +2817,6 @@ pixels/inch	Piksela/inč
 plug-ins	Dodaci
 red	crvena
 seconds	sekundi
+shape	Oblik
 to:	Do:
 white	Bela

@@ -31,6 +31,7 @@
 32 bits/pixel	32 bit/pixel
 32-bit Preview Options	Tuỳ chọn xem trước 32 bit
 32-bit Preview Options…	Tùy chọn xem trước 32-bit…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 cửa sổ
 4-up	4 cửa sổ
@@ -2719,6 +2720,7 @@ Zoom in	Phóng to
 Zoom out	Thu nhỏ
 Zoom with Scroll Wheel	Thu phóng bằng bánh xe cuộn
 Zoom with Trackpad Pinch	Thu phóng bằng pinch trên trackpad
+adjustment	Điều chỉnh
 adjustment layer	Lớp điều chỉnh
 black	Đen
 blue	Xanh dương
@@ -2727,15 +2729,19 @@ color management	Quản lý màu
 compression	Nén
 copy	Sao chép
 current	hiện tại
+curve	Đường cong
 enabled	Bật
 f-stop:	Khẩu độ F:
 files	Tệp
+fill	Độ tô
 green	Xanh lục
+image	Hình ảnh
 inches	Inch
 layer	Lớp
 layers	Các lớp
 levels	Mức
 lines/inch	Đường/inch
+mask	Mặt nạ
 new	mới
 off	Tắt
 on	Bật
@@ -2745,6 +2751,8 @@ pixels/inch	Pixel/inch
 plug-ins	Plug-in
 red	Đỏ
 seconds	giây
+shape	Hình
+slice	Lát cắt
 to:	Đến:
 white	Trắng
 @plural	%n file|%n files	%n tệp

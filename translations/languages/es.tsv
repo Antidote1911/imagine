@@ -32,6 +32,7 @@
 32 bits/pixel	32 bits/píxel
 32-bit Preview Options	Opciones de vista previa de 32 bits
 32-bit Preview Options…	Opciones de vista previa de 32 bits…
+3D	3D
 4 x 4	4 × 4
 4-Up	4 ventanas
 4-up	4 ventanas
@@ -2792,6 +2793,7 @@ Zoom in	Acercar
 Zoom out	Alejar
 Zoom with Scroll Wheel	Zoom con la rueda de desplazamiento
 Zoom with Trackpad Pinch	Zoom con el pellizco del trackpad
+adjustment	Ajuste
 adjustment layer	Capa de ajuste
 black	Ultranegra
 blue	Azules
@@ -2800,16 +2802,20 @@ color management	Gestión de color
 compression	Compresión
 copy	Copiar
 current	actual
+curve	Curva
 disabled	Desactivado
 enabled	Activado
 f-stop:	Número f:
 files	Archivos
+fill	Relleno
 green	Verdes
+image	Imagen
 inches	Pulgadas
 layer	Capa
 layers	Capas
 levels	Niveles
 lines/inch	Líneas/pulgada
+mask	Máscara
 new	nuevo
 off	desactivado
 on	activado
@@ -2820,6 +2826,8 @@ pixels/inch	Píxeles/pulgada
 plug-ins	Plugins
 red	Rojos
 seconds	segundos
+shape	Forma
+slice	Sector
 to:	Hasta:
 white	Blanco
 @plural	%n file|%n files	%n archivo|%n archivos
