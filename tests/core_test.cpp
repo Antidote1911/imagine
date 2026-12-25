@@ -5184,6 +5184,17 @@ static void testAffinityPixels()
     const Value mask = node("MRst", {{"Bitm", bitmap(4, 4, 6, {{{4}, {"d/m"}}})}});
     r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes({mask})}}))}, page, {{"d/m", gray, Method::Zlib, {}, 0}}));
     CHECK(r.ok && affinityPixel(r.doc, 0, 0).a == 255 && affinityPixel(r.doc, 1, 0).a == 128 && affinityPixel(r.doc, 2, 0).a == 0 && affinityPixel(r.doc, 9, 9).a == 0);
+    // Plusieurs masques de pixels : tous gardés, croisés
+    afx::Bytes second(0x10000);
+    second[0] = 255, second[2] = 255;
+    const Value next = node("MRst", {{"Bitm", bitmap(4, 4, 6, {{{4}, {"d/n"}}})}});
+    r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes({mask, next})}}))}, page, {{"d/m", gray, Method::Zlib, {}, 0}, {"d/n", second, Method::Zlib, {}, 0}}));
+    CHECK(r.ok && r.warnings.empty() && r.doc.layer(0).mask && r.doc.layer(0).mask->count() == 2);
+    CHECK(r.ok && affinityPixel(r.doc, 0, 0).a == 255 && affinityPixel(r.doc, 1, 0).a == 0 && affinityPixel(r.doc, 2, 0).a == 0 && affinityPixel(r.doc, 9, 9).a == 0);
+    if (r.ok && r.doc.layer(0).mask && r.doc.layer(0).mask->count() == 2) CHECK(r.doc.layer(0).mask->at(1).op == MaskOp::Intersect);
+    // Au-delà de 64, le reste est dit
+    r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes(std::vector<Value>(66, mask))}}))}, page, {{"d/m", gray, Method::Zlib, {}, 0}}));
+    CHECK(r.ok && r.doc.layer(0).mask && r.doc.layer(0).mask->count() == LayerMask::kMaxCount && anyWarning(r.warnings, {"plus de 64 masques"}));
     // Un masque vectoriel
     r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, {fill(solid(rgb(1, 0, 0))), {"AdCh", nodes({node("ShpN", shape("ShNR", {}, {4, 4, 8, 8}))})}}))}, page));
     CHECK(r.ok && affinityPixel(r.doc, 5, 5).a == 255 && affinityPixel(r.doc, 1, 1).a == 0);
@@ -23427,7 +23438,8 @@ static void testActionsAtn()
         plain.subpaths.push_back(plain.subpaths[0]);
         plain.subpaths[1].op = PathOp::Join; // le même contour deux fois dans un composant : plein ou vide selon la règle
         for (const Op& o : {atn::pathOp(plain), Op{.kind = K::ShowLayer, .v = {1, 2}, .text = "Ciel"}, Op{.kind = K::ShowLayer, .v = {1, 1}, .text = "Ciel"}, Op{.kind = K::Reorder, .v = {0, 1, 2}, .text = "Ciel"}, Op{.kind = K::EffectVisible, .v = {-1, 0, 1}},
-                             Op{.kind = K::Crop, .v = {1, 2, 30, 40, 0, 2}}, Op{.kind = K::PaintStroke, .text = "e30="}}) {
+                             Op{.kind = K::Crop, .v = {1, 2, 30, 40, 0, 2}}, Op{.kind = K::PaintStroke, .text = "e30="},
+                             Op{.kind = K::MaskEdit, .v = {Op::MaskNamed, 0, 2}, .text = "Été"}, Op{.kind = K::FillFrame, .v = {1, 1}, .text = "Cadre"}}) {
             ActionStep s;
             s.command = kActionPhotoshopStep;
             s.values = {atn::value(o)};

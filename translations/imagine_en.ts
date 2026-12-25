@@ -34309,8 +34309,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>mask layers placed directly on a page (imported without them)</translation>
     </message>
     <message>
-        <source>plusieurs masques de pixels sur un calque (seul le premier est gardé)</source>
-        <translation>several pixel masks on one layer (only the first is kept)</translation>
+        <source>plus de 64 masques de pixels sur un calque (les suivants sont laissés de côté)</source>
+        <translation>more than 64 pixel masks on a layer (the others are left out)</translation>
     </message>
     <message>
         <source>calques imbriqués sur plus de 128 niveaux</source>

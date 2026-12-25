@@ -1392,6 +1392,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             const bool on = item->data(kVisibleRole).toBool();
             QTimer::singleShot(0, this, [this, i, k = effect - kMaskRowBase, on] {
                 if (session_ && i < session_->doc().layerCount()) session_->setMaskEnabled(on, i, k);
+                if (session_ && i == session_->doc().activeOrNone()) recorder::maskEdit(recorder::Op::MaskEnabled, on, k);
             });
             return;
         }
@@ -2015,7 +2016,12 @@ bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
         if (!several && !doc.layer(layer).smart && doc.layer(layer).hasPixels() && img::frameContent(doc, target.ref) >= 0) return false;
         QString why;
         if (several) why = tr("Un cadre ne contient qu'une image.");
-        else if (session_->fillFrame(doc.layer(target.ref).uid, doc.layer(layer).uid, copy, &why)) return true;
+        const recorder::Op content = recorder::layer(doc, layer);
+        const recorder::Op fill{.kind = recorder::Kind::FillFrame, .v = {double(recorder::ordinal(doc, target.ref)), double(copy)}, .text = doc.layer(target.ref).name};
+        if (!several && session_->fillFrame(doc.layer(target.ref).uid, doc.layer(layer).uid, copy, &why)) {
+            recorder::add({content, fill});
+            return true;
+        }
         if (!why.isEmpty()) emit session_->refused(why);
         return false;
     }
@@ -2504,7 +2510,10 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         case Click::VectorMaskToggle: session_->setVectorMaskEnabled(turned(*l.vmask, false), i); break;
         default: session_->setVectorMaskLinked(turned(*l.vmask, true), i); break;
         }
-        recorder::command(what == Click::MaskToggle         ? "layer.layerMask.enabled"
+        if (const auto& mask = session_->doc().layer(i).mask; !vector && mask && mask->count() > 1)
+            recorder::maskEdit(what == Click::MaskToggle ? recorder::Op::MaskEnabled : recorder::Op::MaskLinked,
+                               what == Click::MaskToggle ? mask->at(k).enabled : mask->at(k).linked, k);
+        else recorder::command(what == Click::MaskToggle    ? "layer.layerMask.enabled"
                           : what == Click::Link             ? "layer.layerMask.linked"
                           : what == Click::VectorMaskToggle ? "layer.vectorMask.enabled"
                                                             : "layer.vectorMask.linked");
@@ -2619,11 +2628,15 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
     switch (what) {
     case Click::LayerThumb:
     case Click::MaskThumb:
+    {
+        const int chosen = session_->doc().chosenMaskIndex();
         if (what == Click::MaskThumb && session_->hasMask()) session_->chooseMask(k);
         session_->setEditingMask(what == Click::MaskThumb);
-        if (session_->editingMask() != masked) recorder::add({.kind = recorder::Kind::TargetMask, .v = {double(!masked)}});
+        if (session_->doc().chosenMaskIndex() != chosen) recorder::maskEdit(recorder::Op::MaskChosen, 0, k);
+        else if (session_->editingMask() != masked) recorder::add({.kind = recorder::Kind::TargetMask, .v = {double(!masked)}});
         emit thumbnailClicked(i, what == Click::MaskThumb);
         break;
+    }
     case Click::VectorMaskProperties: emit propertiesRequested(); break;
     // Un second clic sur le masque vectoriel visé rend la cible au calque (PhotoCraft #16783)
     case Click::VectorMaskThumb:

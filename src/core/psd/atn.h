@@ -173,9 +173,14 @@ struct Op {
         // ChannelFrom ; v[1] : rang parmi les couches de ce nom, ou de la couleur (−1 : le gris), v[2] : ColorMode ; v[3] :
         // 1 inversée ; v[4] : ChannelTo ; text : nom de la copie, couche d'origine, document ouvert (joined)
         CopyChannel,
-        Last = CopyChannel
+        // Masques composés d'Imagine, sur le calque actif : v[0] : MaskPart, v[1] sa valeur, v[2] : rang du masque (−1 : le masque
+        // choisi) ; text : le nom, pour MaskNamed
+        MaskEdit,
+        FillFrame, // le calque actif devient l'image du cadre de text ; v[0] : son rang, comme SelectLayer, v[1] : 1 une copie
+        Last = FillFrame
     };
     static constexpr double kKept = 5e8;
+    enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked }; // MaskMoved : le décalage
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };

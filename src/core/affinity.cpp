@@ -253,7 +253,7 @@ private:
             l.vmask.emplace();
             l.vmask->path = mask;
         }
-        if (n.pixelMask) pixelMask(*n.pixelMask, l);
+        for (const af::Picture& p : n.pixelMasks) pixelMask(p, l);
         if (l.mask && !l.group && l.fill && l.fill->kind == FillContent::Kind::Gradient) {
             // Aligné sur le calque, son cadre deviendrait celui du masque : il se règle sur la zone de travail
             auto f = std::make_shared<FillContent>(*l.fill);
@@ -531,9 +531,12 @@ private:
         Layer gray;
         gray.pixels.setFillValue({0, 0, 0, 255});
         if (!resample(p.width, p.height, p.bytes.data(), false, p.transform.then(toDoc_), gray, true)) return;
-        l.mask.emplace(uint8_t(0));
-        l.mask->pixels = std::move(gray.pixels);
-        l.mask->pixels.packGray();
+        LayerMask m(0);
+        m.pixels = std::move(gray.pixels);
+        m.pixels.packGray();
+        // Les masques d'Affinity cachent chacun une part : ils se croisent
+        if (l.mask) l.mask->more.push_back(std::move(m));
+        else l.mask = std::move(m);
     }
 
     // Les pixels src (RVBA) vus par m, en bilinéaire sur des valeurs prémultipliées, rognés à la zone de travail ; copie exacte

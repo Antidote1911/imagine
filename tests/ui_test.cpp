@@ -52418,12 +52418,13 @@ private slots:
     void ownGestureSteps_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "frame"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
     void ownGestureSteps()
     {
         QFETCH(QString, part);
-        using Kind = img::atn::Op::Kind;
+        using Op = img::atn::Op;
+        using Kind = Op::Kind;
         MainWindow w;
         w.resize(1500, 950);
         w.show();
@@ -52466,6 +52467,20 @@ private slots:
                 s->newFillLayer(f, QStringLiteral("Dégradé 1"), QStringLiteral("Dégradé"));
             }
             s->commit(QStringLiteral("Départ"));
+            if (part == QLatin1String("frame")) {
+                img::makeFrame(d, img::rectShape(30, 20, 90, 70), {}, "Cadre");
+                const int square = 1;
+                s->setActiveLayer(square);
+                s->commit(QStringLiteral("Cadre"));
+            }
+            if (part == QLatin1String("masks")) {
+                s->addMask(Session::MaskKind::RevealAll);
+                for (const int x : {70, 90}) {
+                    s->selectMask(img::Mask::rect(200, 150, {x, 0, 30, 150}), QStringLiteral("Sélection"));
+                    s->addExtraMask();
+                }
+                s->deselect();
+            }
             if (part == QLatin1String("filters")) {
                 run("layer.smartObjects.convertToSmartObject");
                 modal([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(4); });
@@ -52722,6 +52737,49 @@ private slots:
             QCOMPARE(ops().size(), size_t(1));
             QCOMPARE(int(ops()[0].kind), int(Kind::PaintStroke));
             w.tools().artArea = 200; // le trait garde ses réglages
+        } else if (part == QLatin1String("masks")) {
+            // Rangée, vignette, œil et chaînon du panneau Calques, puis le menu d'un masque
+            auto* list = layers->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), 4);
+            const auto rect = [&](int row) { return list->visualItemRect(list->item(row)); };
+            const auto click = [&](int row, int x) { QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(x, rect(row).center().y())); };
+            const auto item = [&](const QString& label) {
+                for (const auto& one : w.layerContextItems(d.active(), int(LayersPanel::MenuPart::Mask)))
+                    if (one.label == label) return one;
+                return MainWindow::ContextItem{};
+            };
+            click(1, rect(1).left() + 65);
+            QTRY_COMPARE(d.chosenMaskIndex(), 1);
+            item(QStringLiteral("Soustraire")).run();
+            item(QStringLiteral("Inverser le masque de fusion")).run();
+            item(QStringLiteral("Descendre le masque")).run();
+            QCOMPARE(d.chosenMaskIndex(), 2);
+            modal([](QDialog* dlg) { dlg->findChild<QLineEdit*>()->setText(QStringLiteral("Bord")); });
+            item(QStringLiteral("Renommer le masque…")).run();
+            QTRY_COMPARE(list->item(2)->text(), QStringLiteral("Bord"));
+            click(1, rect(1).left() + 8);
+            QTRY_VERIFY(!d.activeLayer()->mask->at(1).enabled);
+            QCoreApplication::processEvents();
+            click(1, rect(1).right() - 13);
+            QTRY_VERIFY(!d.activeLayer()->mask->at(1).linked);
+            const auto all = ops();
+            QCOMPARE(all.size(), size_t(7));
+            const std::array<int, 7> parts{Op::MaskChosen, Op::MaskOperation, Op::MaskInverted, Op::MaskMoved, Op::MaskNamed, Op::MaskEnabled, Op::MaskLinked};
+            for (size_t k = 0; k < all.size(); ++k) QVERIFY(all[k].kind == Kind::MaskEdit && all[k].v[0] == parts[k]);
+            QVERIFY(all[0].v[2] == 1 && all[4].text == "Bord" && all[5].v[1] == 0 && all[5].v[2] == 1);
+            QCOMPARE(QString::fromStdString(steps[1].label), QStringLiteral("Opération du masque de fusion"));
+            QCOMPARE(QString::fromStdString(steps[1].details.at(0)), QStringLiteral("Soustraire"));
+        } else if (part == QLatin1String("frame")) {
+            auto* list = layers->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), 3);
+            const auto row = [&](const QString& name) {
+                for (int k = 0; k < list->count(); ++k)
+                    if (list->item(k)->text() == name) return k;
+                return -1;
+            };
+            QVERIFY(layers->dropLayers(row(QString::fromStdString(d.layer(1).name)), list->visualItemRect(list->item(row(QStringLiteral("Cadre")))).center(), false));
+            QCOMPARE(ops().size(), size_t(2));
+            QVERIFY(ops()[0].kind == Kind::SelectLayer && ops()[1].kind == Kind::FillFrame && ops()[1].text == "Cadre");
         } else {
             QSettings().remove(QStringLiteral("fillScript"));
             QVERIFY(!PatternLibrary::instance().groups().empty());
@@ -52780,6 +52838,13 @@ private slots:
             for (int y = 0; y < 150; ++y)
                 for (int x = 0; x < 200; ++x)
                     if (e.selection().at(x, y) != d.selection().at(x, y)) QFAIL("La sélection rejouée diffère");
+        if (part == QLatin1String("masks")) {
+            const img::LayerMask &a = *d.activeLayer()->mask, &b = *e.activeLayer()->mask;
+            QCOMPARE(b.count(), 3);
+            QCOMPARE(e.chosenMaskIndex(), d.chosenMaskIndex());
+            for (int k = 0; k < 3; ++k) QVERIFY(a.at(k).op == b.at(k).op && a.at(k).inverted == b.at(k).inverted && a.at(k).name == b.at(k).name && a.at(k).enabled == b.at(k).enabled && a.at(k).linked == b.at(k).linked);
+        }
+        if (part == QLatin1String("frame")) QVERIFY(img::frameContent(e, e.active()) >= 0);
         if (part == QLatin1String("airbrush")) QCOMPARE(int(e.layer(1).pixels.pixel(30, 30).a), held);
         if (part == QLatin1String("artHistory")) QVERIFY(held > 0);
         if (part == QLatin1String("script")) {

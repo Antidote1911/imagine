@@ -12978,6 +12978,36 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         const int k = channelNamed(op.text);
         return k >= 0 && (k == static_cast<int>(op.v[0]) || s->moveChannel(k, static_cast<int>(op.v[0])));
     }
+    case Kind::MaskEdit: {
+        if (!s->hasMask()) return false;
+        using Edit = recorder::Op;
+        const int count = d.layer(active).mask->count();
+        const int k = op.v[2] < 0 ? d.chosenMaskIndex() : static_cast<int>(op.v[2]);
+        if (k >= count) return false;
+        const bool on = op.v[1] != 0;
+        const img::LayerMask& mask = d.layer(active).mask->at(k);
+        switch (static_cast<int>(op.v[0])) {
+        case Edit::MaskChosen:
+            if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
+            s->chooseMask(k);
+            return s->editingMask();
+        case Edit::MaskOperation: {
+            if (op.v[1] < 0 || op.v[1] > static_cast<int>(img::MaskOp::Exclude)) return false;
+            const auto to = static_cast<img::MaskOp>(static_cast<int>(op.v[1]));
+            return mask.op == to || s->setMaskOp(to);
+        }
+        case Edit::MaskInverted: return mask.inverted == on || s->setMaskInverted(on);
+        case Edit::MaskMoved: return s->moveMask(static_cast<int>(op.v[1]));
+        case Edit::MaskNamed: return mask.name == op.text || s->renameMask(QString::fromStdString(op.text));
+        case Edit::MaskEnabled: s->setMaskEnabled(on, active, k); return true;
+        case Edit::MaskLinked: s->setMaskLinked(on, active, k); return true;
+        default: return false;
+        }
+    }
+    case Kind::FillFrame: {
+        const int frame = layerNamed(op.text, op.v[0]);
+        return active >= 0 && frame >= 0 && d.layer(frame).frame && s->fillFrame(d.layer(frame).uid, d.layer(active).uid, op.v[1] != 0);
+    }
     case Kind::TargetMask:
         if (op.v[0] == 1 && !s->hasMask()) return false;
         if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
@@ -15503,8 +15533,10 @@ bool MainWindow::layerDragOut(CanvasWidget* from, QPoint global, bool released, 
                     const int frame = to.place == LayerDrop::Place::Image ? img::frameAt(doc, to.at.x(), to.at.y()) : -1;
                     if (piece || frame < 0 || blocks.size() != 1) return;
                     QString why;
-                    if (!to.view->session()->fillFrame(doc.layer(frame).uid, doc.layer(blocks[0]).uid, false, &why) && !why.isEmpty())
-                        window->statusBar()->showMessage(why, 8000);
+                    const recorder::Op content = recorder::layer(doc, blocks[0]);
+                    const recorder::Op fill{.kind = recorder::Kind::FillFrame, .v = {double(recorder::ordinal(doc, frame))}, .text = doc.layer(frame).name};
+                    if (to.view->session()->fillFrame(doc.layer(frame).uid, doc.layer(blocks[0]).uid, false, &why)) recorder::add({content, fill});
+                    else if (!why.isEmpty()) window->statusBar()->showMessage(why, 8000);
                     return;
                 }
                 window->tabs_->setCurrentIndex(window->area_->indexOf(from));
@@ -16811,20 +16843,28 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.layerMask.addAnother");
         const bool editable = !s->maskLocked() && i == d.activeOrNone();
         const img::LayerMask& chosen = l.mask->at(i == d.activeOrNone() ? d.chosenMaskIndex() : 0);
-        own(tr("Inverser le masque de fusion"), [s, on = !chosen.inverted] { s->setMaskInverted(on); }, editable, chosen.inverted);
+        own(tr("Inverser le masque de fusion"), [s, on = !chosen.inverted] {
+            if (s->setMaskInverted(on)) recorder::maskEdit(recorder::Op::MaskInverted, on);
+        }, editable, chosen.inverted);
         if (l.mask->count() > 1) {
             sep();
             for (const img::MaskOp op : {img::MaskOp::Add, img::MaskOp::Subtract, img::MaskOp::Intersect, img::MaskOp::Exclude})
-                own(Session::maskOpName(op), [s, op] { s->setMaskOp(op); }, editable, chosen.op == op);
+                own(Session::maskOpName(op), [s, op] {
+                    if (s->setMaskOp(op)) recorder::maskEdit(recorder::Op::MaskOperation, int(op));
+                }, editable, chosen.op == op);
             sep();
-            own(tr("Monter le masque"), [s] { s->moveMask(-1); }, editable && s->canMoveMask(-1));
-            own(tr("Descendre le masque"), [s] { s->moveMask(1); }, editable && s->canMoveMask(1));
+            own(tr("Monter le masque"), [s] {
+                if (s->moveMask(-1)) recorder::maskEdit(recorder::Op::MaskMoved, -1);
+            }, editable && s->canMoveMask(-1));
+            own(tr("Descendre le masque"), [s] {
+                if (s->moveMask(1)) recorder::maskEdit(recorder::Op::MaskMoved, 1);
+            }, editable && s->canMoveMask(1));
             own(tr("Renommer le masque…"), [this, s] {
                 const QPointer<Session> kept(s);
                 bool ok = false;
                 const QString name = QInputDialog::getText(this, tr("Renommer le masque de fusion"), tr("Nom :"), QLineEdit::Normal,
                                                            Session::maskName(*s->chosenMask(), s->doc().chosenMaskIndex()), &ok);
-                if (ok && kept && kept->hasMask()) kept->renameMask(name);
+                if (ok && kept && kept->hasMask() && kept->renameMask(name)) recorder::maskEdit(recorder::Op::MaskNamed, 0, -1, kept->chosenMask()->name);
             }, editable);
             own(tr("Sélection d'après le résultat des masques"), [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Replace, Session::kAllMasks); });
         }

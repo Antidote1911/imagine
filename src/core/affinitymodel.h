@@ -128,7 +128,7 @@ struct Node {
     Text text;
     Picture picture;
     std::optional<Outline> mask;
-    std::optional<Picture> pixelMask; // des gris : le blanc montre, le noir et le dehors cachent
+    std::vector<Picture> pixelMasks; // des gris : le blanc montre, le noir et le dehors cachent ; ils se croisent
     std::vector<Node> children;       // du bas vers le haut
 };
 

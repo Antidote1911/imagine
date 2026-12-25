@@ -70,6 +70,9 @@ struct Picked {
 Picked picked(const img::Document& doc);
 void selection(const img::Document& doc, const Picked& before);
 
+// Un masque composé du calque actif a changé (Op::MaskEdit) ; mask : son rang, −1 : le masque choisi
+void maskEdit(Op::MaskPart part, double value, int mask = -1, const std::string& name = {});
+
 QString label(const Op& op); // nom de l'étape
 QStringList details(const Op& op);
 

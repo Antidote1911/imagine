@@ -2186,9 +2186,16 @@ void PropertiesPanel::maskList(QVBoxLayout* sec)
         const int row = std::max(list->sizeHintForRow(0), 18);
         list->setFixedHeight(row * std::min(first.count(), 6) + 2 * list->frameWidth()); // au-delà de six, la liste défile
         list->scrollToItem(list->currentItem());
-        connect(list, &QListWidget::currentRowChanged, this, [later](int k) { later([k](Session* s) { s->chooseMask(k); }); });
+        connect(list, &QListWidget::currentRowChanged, this, [later](int k) { later([k](Session* s) {
+            const bool other = k != s->doc().chosenMaskIndex() || !s->editingMask();
+            s->chooseMask(k);
+            if (other) recorder::maskEdit(recorder::Op::MaskChosen, 0, k);
+        }); });
         connect(list, &QListWidget::itemChanged, this, [later, list](QListWidgetItem* item) {
-            later([k = list->row(item), on = item->checkState() == Qt::Checked](Session* s) { s->setMaskEnabled(on, -1, k); });
+            later([k = list->row(item), on = item->checkState() == Qt::Checked](Session* s) {
+                s->setMaskEnabled(on, -1, k);
+                recorder::maskEdit(recorder::Op::MaskEnabled, on, k);
+            });
         });
         sec->addWidget(list);
         auto* line = new QHBoxLayout;
@@ -2200,7 +2207,9 @@ void PropertiesPanel::maskList(QVBoxLayout* sec)
             ops->addItem(icons::get(QLatin1String(Session::maskOpIcon(op))), Session::maskOpName(op), int(op));
         ops->setCurrentIndex(ops->findData(int(chosen.op)));
         ops->setEnabled(!locked);
-        connect(ops, &QComboBox::activated, this, [later, ops](int i) { later([op = img::MaskOp(ops->itemData(i).toInt())](Session* s) { s->setMaskOp(op); }); });
+        connect(ops, &QComboBox::activated, this, [later, ops](int i) { later([op = img::MaskOp(ops->itemData(i).toInt())](Session* s) {
+                if (s->setMaskOp(op)) recorder::maskEdit(recorder::Op::MaskOperation, int(op));
+            }); });
         line->addWidget(ops, 1);
         sec->addLayout(line);
     }
@@ -2218,12 +2227,18 @@ void PropertiesPanel::maskList(QVBoxLayout* sec)
         return b;
     };
     commandButton(row, "layer.layerMask.addAnother", "square-plus");
-    QToolButton* invert = button("maskInverted", "contrast", tr("Inverser le masque de fusion"), !locked, [on = !chosen.inverted](Session* s) { s->setMaskInverted(on); });
+    QToolButton* invert = button("maskInverted", "contrast", tr("Inverser le masque de fusion"), !locked, [on = !chosen.inverted](Session* s) {
+        if (s->setMaskInverted(on)) recorder::maskEdit(recorder::Op::MaskInverted, on);
+    });
     invert->setCheckable(true);
     invert->setChecked(chosen.inverted);
     if (several) {
-        button("maskUp", "chevron-up", tr("Monter le masque"), session_->canMoveMask(-1), [](Session* s) { s->moveMask(-1); });
-        button("maskDown", "chevron-down", tr("Descendre le masque"), session_->canMoveMask(1), [](Session* s) { s->moveMask(1); });
+        button("maskUp", "chevron-up", tr("Monter le masque"), session_->canMoveMask(-1), [](Session* s) {
+            if (s->moveMask(-1)) recorder::maskEdit(recorder::Op::MaskMoved, -1);
+        });
+        button("maskDown", "chevron-down", tr("Descendre le masque"), session_->canMoveMask(1), [](Session* s) {
+            if (s->moveMask(1)) recorder::maskEdit(recorder::Op::MaskMoved, 1);
+        });
     }
     row->addStretch(1);
     sec->addLayout(row);

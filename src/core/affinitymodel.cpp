@@ -1,6 +1,7 @@
 #include "affinitymodel.h"
 
 #include "color.h"
+#include "layer.h"
 #include "parallel.h"
 #include "translate.h"
 
@@ -188,7 +189,7 @@ private:
     };
     struct Children {
         std::vector<Node> nodes;
-        std::optional<MaskRef> mask; // le calque de masque qui masque leur parent
+        std::vector<MaskRef> masks; // le calque de masque qui masque leur parent
     };
 
     Archive& archive_;
@@ -262,7 +263,7 @@ private:
         }
         out.transparent = s.boolean(sp, tag("SprT")).value_or(false);
         Children c = children(sp, base_, 0);
-        if (c.mask) warn("calques de masque posés directement sur une page (importés sans eux)");
+        if (!c.masks.empty()) warn("calques de masque posés directement sur une page (importés sans eux)");
         out.nodes = std::move(c.nodes);
         return out;
     }
@@ -274,8 +275,7 @@ private:
         for (const ObjId c : s.list(parent, tag("Chld"))) {
             if (s.is(c, tag("MRst"))) {
                 if (!visible(c)) continue;
-                if (out.mask) warn("plusieurs masques de pixels sur un calque (seul le premier est gardé)");
-                else out.mask = MaskRef{c, placed(c).then(world)};
+                out.masks.push_back({c, placed(c).then(world)});
                 continue;
             }
             if (auto n = node(c, world, depth + 1)) out.nodes.push_back(std::move(*n));
@@ -313,18 +313,18 @@ private:
         if (world.finite()) read(n, id, world, parent);
         else warn("un calque dont la transformation n'est pas valide");
         auto inner = std::exchange(embedded_, std::nullopt); // avant que ses enfants ne lisent le leur
-        std::optional<MaskRef> own;
+        std::vector<MaskRef> own;
         if (n.type != tag("Comp")) { // les éléments d'un composé sont déjà dans son contour
             Children c = children(id, world, depth);
             n.children = std::move(c.nodes);
-            own = c.mask;
+            own = std::move(c.masks);
         }
         if (inner) std::move(inner->begin(), inner->end(), std::back_inserter(n.children));
         // Un masque peut couvrir toute une page à la résolution d'impression : il n'est lu que sur ce qu'il masque
         Bounds over;
         if (!addMasked(n, over)) over.box.reset();
         attachedMasks(n, id, world, over.box);
-        if (own && !n.pixelMask) n.pixelMask = maskPixels(own->id, own->at, over.box);
+        for (const MaskRef& m : own) addPixelMask(n, m.id, m.at, over.box);
         reportEffects(id);
         active_.erase(id);
         return n;
@@ -485,6 +485,12 @@ private:
         }
     }
 
+    void addPixelMask(Node& n, ObjId id, const Matrix& at, const std::optional<Box>& over)
+    {
+        if (n.pixelMasks.size() >= size_t(LayerMask::kMaxCount)) return warn("plus de 64 masques de pixels sur un calque (les suivants sont laissés de côté)");
+        if (auto m = maskPixels(id, at, over)) n.pixelMasks.push_back(std::move(*m));
+    }
+
     void attachedMasks(Node& n, ObjId id, const Matrix& world, const std::optional<Box>& over)
     {
         spend(s.arraySize(id, tag("AdCh")));
@@ -500,9 +506,7 @@ private:
                     std::move(o->contours.begin(), o->contours.end(), std::back_inserter(n.mask->contours));
                 }
             } else if (type == tag("MRst")) {
-                auto m = maskPixels(a, at, over);
-                if (m && n.pixelMask) warn("plusieurs masques de pixels sur un calque (seul le premier est gardé)");
-                else if (m) n.pixelMask = std::move(m);
+                addPixelMask(n, a, at, over);
             } else {
                 warn(arg(tr("calques attachés à d'autres calques (importés sans eux) : %1"), tr(describe(type))));
             }

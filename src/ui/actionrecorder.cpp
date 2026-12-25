@@ -230,6 +230,11 @@ static QString blendModeName(img::BlendMode mode)
     return names.itemText(names.findData(int(mode)));
 }
 
+void maskEdit(Op::MaskPart part, double value, int mask, const std::string& name)
+{
+    add({.kind = Kind::MaskEdit, .v = {double(part), value, double(mask)}, .text = name});
+}
+
 QString label(const Op& op)
 {
     const bool on = op.v[0] != 0;
@@ -245,6 +250,17 @@ QString label(const Op& op)
     case Kind::Reorder: return op.kind == Kind::Reorder && op.v[3] != 0 ? ActionsPanel::tr("Dupliquer le calque") : ActionsPanel::tr("Ordre des calques");
     case Kind::DuplicateLayer: return ActionsPanel::tr("Dupliquer le calque");
     case Kind::EffectVisible: return op.v[2] != 0 ? ActionsPanel::tr("Afficher l'effet de calque") : ActionsPanel::tr("Masquer l'effet de calque");
+    case Kind::MaskEdit:
+        switch (static_cast<int>(op.v[0])) {
+        case Op::MaskChosen: return ActionsPanel::tr("Cibler le masque de fusion");
+        case Op::MaskOperation: return ActionsPanel::tr("Opération du masque de fusion");
+        case Op::MaskInverted: return ActionsPanel::tr("Inverser le masque de fusion");
+        case Op::MaskMoved: return ActionsPanel::tr("Ordre des masques de fusion");
+        case Op::MaskNamed: return ActionsPanel::tr("Renommer le masque de fusion");
+        case Op::MaskEnabled: return op.v[1] != 0 ? ActionsPanel::tr("Activer le masque de fusion") : ActionsPanel::tr("Désactiver le masque de fusion");
+        default: return op.v[1] != 0 ? ActionsPanel::tr("Lier le masque de fusion") : ActionsPanel::tr("Délier le masque de fusion");
+        }
+    case Kind::FillFrame: return ActionsPanel::tr("Remplacer le contenu du cadre");
     case Kind::TargetMask: return op.v[0] == 2 ? ActionsPanel::tr("Cibler le masque vectoriel") : ActionsPanel::tr("Cibler le masque de fusion");
     case Kind::LoadChannel:
     case Kind::Select:
@@ -399,6 +415,12 @@ QStringList details(const Op& op)
     case Kind::FilterVisible:
         if (!op.text.empty()) out << named();
         if (op.v[0] >= 0) out << ActionsPanel::tr("Filtre : %1").arg(op.v[0] + 1);
+        break;
+    case Kind::FillFrame: out << named(); break;
+    case Kind::MaskEdit:
+        if (op.v[2] >= 0) out << ActionsPanel::tr("Masque %1").arg(op.v[2] + 1);
+        if (op.v[0] == Op::MaskOperation) out << Session::maskOpName(static_cast<img::MaskOp>(static_cast<int>(op.v[1])));
+        if (op.v[0] == Op::MaskNamed) out << named();
         break;
     case Kind::EditPath:
         if (static_cast<int>(op.v[0]) == Op::SavedPath) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(img::atn::parted(op.text).first).first));
