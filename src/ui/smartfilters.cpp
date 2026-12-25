@@ -606,6 +606,11 @@ bool MainWindow::smartFilterBlendingOptions(int layer, int index)
     mode->setObjectName(QStringLiteral("smartFilterMode"));
     fillBlendModes(mode);
     selectBlendMode(mode, f.blend);
+    // Les listes relevées : Lab et Niveaux de gris 8 bits, RVB 32 bits ; ailleurs, tous les modes (PhotoCraft #26619)
+    if (const img::PixelFormat format = s->doc().color.format;
+        format.sample == img::SampleType::U8 ? format.mode == img::ColorMode::Lab || format.mode == img::ColorMode::Grayscale
+                                            : format.sample == img::SampleType::F32 && format.mode == img::ColorMode::Rgb)
+        greyBlendModes(mode, img::greyedModes(format));
     auto* opacityRow = new QHBoxLayout;
     auto* slider = new QSlider(Qt::Horizontal);
     slider->setRange(0, 100);

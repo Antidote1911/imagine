@@ -70013,6 +70013,52 @@ private slots:
         QVERIFY(gray(9) == 255 && gray(10) == 0 && gray(19) == 0 && gray(20) == 255);
     }
 
+    // Options de fusion d'un filtre dynamique : les modes grisés suivent le document (PhotoCraft #26619)
+    void smartFilterModes()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(16, 16, false)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 16, 16}, {60, 60, 60, 255});
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const int at = s->doc().active();
+        QVERIFY(s->doc().layer(at).smart);
+        img::SmartFilter f;
+        f.name = "Négatif";
+        f.blend = img::BlendMode::Luminosity;
+        auto smart = std::make_shared<img::SmartObject>(*s->doc().layer(at).smart);
+        smart->filters.push_back(f);
+        s->doc().layer(at).smart = smart;
+        const auto greyed = [&] {
+            int count = -1;
+            bool normal = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                auto* mode = dlg ? dlg->findChild<QComboBox*>(QStringLiteral("smartFilterMode")) : nullptr;
+                if (!mode) return;
+                count = 0;
+                const auto* items = qobject_cast<const QStandardItemModel*>(mode->model());
+                for (int i = 0; i < mode->count(); ++i)
+                    if (mode->itemData(i).isValid() && !items->item(i)->isEnabled()) ++count;
+                normal = blendModeOf(mode) == img::BlendMode::Normal;
+                dlg->reject();
+            });
+            w.smartFilterBlendingOptions(at, 0);
+            return std::pair(count, normal);
+        };
+        using Mode = img::ColorMode;
+        using Depth = img::SampleType;
+        for (const auto& [format, count, normal] : std::initializer_list<std::tuple<img::PixelFormat, int, bool>>{
+                 {{Mode::Rgb, Depth::U8}, 0, false}, {{Mode::Grayscale, Depth::U8}, 6, true}, {{Mode::Lab, Depth::U8}, 8, false},
+                 {{Mode::Rgb, Depth::F32}, 12, false}, {{Mode::Grayscale, Depth::U16}, 0, false}, {{Mode::Lab, Depth::U16}, 0, false}}) {
+            s->doc().color.format = format;
+            const auto shown = greyed();
+            QCOMPARE(shown.first, count);
+            QCOMPARE(shown.second, normal);
+        }
+        QVERIFY(s->doc().layer(at).smart->filters[0].blend == img::BlendMode::Luminosity); // Annuler garde le mode
+        s->doc().color.format = {};
+    }
+
     void spotGradientTone()
     {
         // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)
