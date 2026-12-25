@@ -30748,6 +30748,15 @@ static void testPropertyLinkMasks()
         fitCoverage(d.layer(1).mask->pixels, depth);
         CHECK(spreadLinks(d, before).changed && d.layer(0).mask->density == .5f && d.layer(0).mask->value(22, 32) == 0 && d.layer(2).mask->value(262, 32) == 0);
         CHECK(d.layer(1).mask->value(142, 82) == 0 && d.layer(1).mask->value(150, 90) == 255 && d.layer(2).mask->value(270, 40) == 255);
+        // Déplacé et retouché dans le même état : seule la retouche passe
+        {
+            Document e = d;
+            const std::vector<Layer> was = e.layers();
+            e.moveLayerBy(1, 30, 0);
+            e.layer(1).mask->density = 1;
+            spreadLinks(e, was);
+            CHECK(e.layer(0).mask->density == 1 && e.layer(0).mask->x == d.layer(0).mask->x && e.layer(0).mask->y == d.layer(0).mask->y);
+        }
         // Le masque délié, déplacé seul, est un changement du masque ; retiré, il disparaît partout
         before = d.layers();
         d.layer(1).mask->linked = false;

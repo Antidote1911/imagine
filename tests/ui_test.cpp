@@ -52476,7 +52476,7 @@ private slots:
     void ownGestureSteps_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "dynamicMask", "frame"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"path", "gradient", "filters", "quick", "object", "blending", "airbrush", "script", "pathEdit", "gradientPreset", "gradientContent", "symmetry", "artHistory", "masks", "dynamicMask", "frame", "propertyLink"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
     void ownGestureSteps()
     {
@@ -52530,6 +52530,13 @@ private slots:
                 const int square = 1;
                 s->setActiveLayer(square);
                 s->commit(QStringLiteral("Cadre"));
+            }
+            if (part == QLatin1String("propertyLink")) {
+                s->addLayer();
+                d.layer(2).pixels.fillRect({10, 90, 30, 30}, {30, 30, 200, 255});
+                d.layer(2).name = "Autre";
+                s->setActiveLayer(1);
+                s->commit(QStringLiteral("Calques"));
             }
             if (part == QLatin1String("masks")) {
                 s->addMask(Session::MaskKind::RevealAll);
@@ -52854,6 +52861,55 @@ private slots:
             QVERIFY(layers->dropLayers(row(QString::fromStdString(d.layer(1).name)), list->visualItemRect(list->item(row(QStringLiteral("Cadre")))).center(), false));
             QCOMPARE(ops().size(), size_t(2));
             QVERIFY(ops()[0].kind == Kind::SelectLayer && ops()[1].kind == Kind::FillFrame && ops()[1].text == "Cadre");
+        } else if (part == QLatin1String("propertyLink")) {
+            auto* list = layers->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), 3);
+            const auto pick = [&](int row, Qt::KeyboardModifiers mods) {
+                list->scrollToItem(list->item(row));
+                const QRect r = list->visualItemRect(list->item(row));
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, mods, QPoint(r.right() - 40, r.center().y()));
+                QCoreApplication::processEvents();
+            };
+            pick(1, Qt::NoModifier);
+            pick(0, Qt::ControlModifier);
+            QTest::keyRelease(&w, Qt::Key_Control);
+            QCOMPARE(d.selectedLayers(), (std::vector<int>{1, 2}));
+            const auto choose = [&](std::vector<std::pair<const char*, bool>> boxes) {
+                modal([boxes](QDialog* dlg) {
+                    for (const auto& [name, on] : boxes) dlg->findChild<QCheckBox*>(QLatin1String("propertyLink.") + QLatin1String(name))->setChecked(on);
+                });
+                run("layer.linkByProperty");
+            };
+            choose({{"pixels", false}, {"blend", false}, {"style", false}, {"masks", false}, {"transform", true}, {"opacity", true}});
+            QCOMPARE(int(d.layer(1).shared.parts), int(img::ShareTransform | img::ShareOpacity));
+            s->setActiveLayer(1); // seul choisi : l'autre reçoit la valeur
+            recorder::add(recorder::layer(d, 1));
+            const int state = s->history().index();
+            for (QSpinBox* spin : layers->findChildren<QSpinBox*>())
+                if (spin->objectName() != QLatin1String("fill")) {
+                    spin->setValue(50);
+                    break;
+                }
+            QTRY_COMPARE(s->history().index(), state + 1);
+            QCOMPARE(int(d.layer(2).opacity), int(d.layer(1).opacity));
+            const int x = d.layer(2).x;
+            w.setTool(Tool::Move);
+            drag(at(80, 70), at(100, 60)); // le calque actif et l'autre
+            QVERIFY(d.layer(1).x > 0);
+            QCOMPARE(d.layer(2).x, x + d.layer(1).x);
+            choose({{"transform", false}, {"blend", true}}); // une propriété de moins, une de plus
+            QCOMPARE(int(d.layer(2).shared.parts), int(img::ShareBlend | img::ShareOpacity));
+            std::vector<img::atn::Op> links;
+            for (const auto& op : ops())
+                if (op.kind == Kind::PropertyLink) links.push_back(op);
+            QCOMPARE(links.size(), size_t(2));
+            QCOMPARE(int(links[0].v[0]), int(img::ShareTransform | img::ShareOpacity));
+            QCOMPARE(int(links[1].v[0]), int(img::ShareBlend | img::ShareOpacity));
+            for (const auto& step : steps)
+                if (!step.details.empty() && img::atn::ops(step.values).front().kind == Kind::PropertyLink) {
+                    QCOMPARE(QString::fromStdString(step.label), QStringLiteral("Lier par propriété"));
+                    QVERIFY(QString::fromStdString(step.details.front()).startsWith(step.values == steps.back().values ? QStringLiteral("Opacité et fond, Mode") : QStringLiteral("Transformation")));
+                }
         } else {
             QSettings().remove(QStringLiteral("fillScript"));
             QVERIFY(!PatternLibrary::instance().groups().empty());
@@ -52920,6 +52976,7 @@ private slots:
         }
         if (part == QLatin1String("dynamicMask")) QVERIFY(e.activeLayer()->mask->dynamic && e.activeLayer()->mask->dynamic->sameSettings(*d.activeLayer()->mask->dynamic));
         if (part == QLatin1String("frame")) QVERIFY(img::frameContent(e, e.active()) >= 0);
+        if (part == QLatin1String("propertyLink")) QVERIFY(e.layer(1).shared.parts == d.layer(1).shared.parts && e.layer(1).shared == e.layer(2).shared && e.layer(2).x == d.layer(2).x);
         if (part == QLatin1String("airbrush")) QCOMPARE(int(e.layer(1).pixels.pixel(30, 30).a), held);
         if (part == QLatin1String("artHistory")) QVERIFY(held > 0);
         if (part == QLatin1String("script")) {
@@ -73431,6 +73488,215 @@ private slots:
         QCOMPARE(int(mask()->value(350, 300)), 0);
         s->redo(); // l'état a reçu le masque refait
         QCOMPARE(mask()->pixels.revision(), made);
+    }
+
+    // Calques liés par propriété : ce qui change sur l'un change sur les autres, dans le même état d'historique
+    void propertyLinkCommands()
+    {
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        for (const int x : {20, 220}) {
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({x, 40, 100, 100}, {200, 60, 20, 255});
+            d.activeLayer()->name = x == 20 ? "gauche" : "droite";
+            s->commit(QStringLiteral("Carré"));
+        }
+        auto* layers = w.findChild<LayersPanel*>();
+        auto* list = layers->findChild<QListWidget*>();
+        QAction* link = w.command(QStringLiteral("layer.linkByProperty"));
+        QTRY_VERIFY(!link->isEnabled()); // un seul calque choisi
+        const auto offered = [&](int layer) {
+            for (const auto& item : w.layerContextItems(layer, int(LayersPanel::MenuPart::Layer)))
+                if (item.id == QLatin1String("layer.linkByProperty")) return true;
+            return false;
+        };
+        QVERIFY(!offered(1));
+        s->setLayerSelection({1, 2}, 1);
+        QTRY_VERIFY(link->isEnabled());
+        QVERIFY(offered(1));
+        const auto open = [&](const std::function<void(QDialog*)>& use) {
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                seen = true;
+                use(dlg);
+            });
+            link->trigger();
+            QVERIFY(seen);
+        };
+        const auto box = [](QDialog* dlg, const char* name) { return dlg->findChild<QCheckBox*>(QLatin1String("propertyLink.") + QLatin1String(name)); };
+        const int start = s->history().index();
+        open([&](QDialog* dlg) {
+            // Ce que ces calques n'ont pas est grisé ; ce qui remplacerait un contenu n'est pas coché d'avance
+            QVERIFY(!box(dlg, "settings")->isEnabled() && !box(dlg, "filters")->isEnabled() && box(dlg, "pixels")->isEnabled() && !box(dlg, "pixels")->isChecked());
+            QVERIFY(box(dlg, "transform")->isChecked() && box(dlg, "opacity")->isChecked());
+            QVERIFY(dlg->findChild<QLabel*>()->text().contains(QStringLiteral("gauche")));
+            QVERIFY(!dlg->findChild<QPushButton*>(QStringLiteral("propertyLinkNone")));
+            for (QCheckBox* b : dlg->findChildren<QCheckBox*>()) b->setChecked(false);
+            QVERIFY(!dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled());
+            dlg->reject();
+        });
+        QCOMPARE(s->history().index(), start);
+        open([&](QDialog* dlg) {
+            box(dlg, "pixels")->setChecked(true);
+            box(dlg, "masks")->setChecked(true);
+            dlg->accept();
+        });
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(d.layer(1).shared.group && d.layer(1).shared == d.layer(2).shared);
+
+        // Le signe du panneau et son infobulle
+        QTRY_COMPARE(list->count(), 3);
+        const auto hint = [&](int row) { return list->item(row)->data(Qt::UserRole + 74).toString(); };
+        QTRY_VERIFY(hint(0).contains(QStringLiteral("gauche")) && hint(0).contains(QStringLiteral("Opacité et fond")));
+        QVERIFY(hint(1).contains(QStringLiteral("droite")) && hint(2).isEmpty());
+
+        // Un trait sur l'un : une étape, les mêmes tuiles, chacun à sa place ; annulé et rétabli d'un coup
+        s->setActiveLayer(1);
+        w.tools().foreground = QColor(0, 0, 255);
+        w.tools().brush.size = 20;
+        w.tools().brush.hardness = 1;
+        w.tools().brush.smoothing.amount = 0;
+        w.setTool(Tool::Brush);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            QTest::mouseMove(canvas, (from + to) / 2);
+            QTest::mouseMove(canvas, to);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        };
+        const auto blue = [&](int x, int y) { return qBlue(s->render().pixel(x, y)); };
+        int step = s->history().index();
+        drag(at(50, 80), at(90, 80));
+        QCOMPARE(s->history().index(), step + 1);
+        QVERIFY(d.layer(1).pixels.sameTiles(d.layer(2).pixels));
+        QVERIFY(blue(70, 80) > 240 && blue(270, 80) > 240 && blue(270, 120) < 40);
+        s->undo();
+        QVERIFY(blue(70, 80) < 40 && blue(270, 80) < 40);
+        s->redo();
+        QVERIFY(blue(70, 80) > 240 && blue(270, 80) > 240);
+
+        // Déplacés ensemble pendant le geste ; opacité à la fin
+        w.setTool(Tool::Move);
+        const int x1 = d.layer(1).x, x2 = d.layer(2).x;
+        drag(at(60, 60), at(75, 70));
+        QCOMPARE(d.layer(1).x, x1 + 15);
+        QCOMPARE(d.layer(2).x, x2 + 15);
+        s->setLayerOpacity(1, 40);
+        s->commitLayerOpacity();
+        QCOMPARE(int(d.layer(2).opacity), int(d.layer(1).opacity));
+        s->setLayerOpacity(1, 100);
+        s->commitLayerOpacity();
+
+        // Transformation : chacun une seule fois, autour du centre commun
+        const QImage flat = s->render();
+        s->turnLayer(img::Turn::Rotate180);
+        QCOMPARE(img::contentBounds(d.layer(1)).x - img::contentBounds(d.layer(2)).x, 200);
+        s->turnLayer(img::Turn::Rotate180);
+        QCOMPARE(s->render(), flat);
+        s->undo();
+        s->undo();
+
+        // Un masque peint
+        s->addMask(Session::MaskKind::RevealAll);
+        QVERIFY(d.layer(2).mask.has_value());
+
+        // Verrouillé : rien ne change, et la barre d'état le dit
+        QSignalSpy refused(s, &Session::refused);
+        d.layer(2).locks = img::LockAll;
+        s->commit(QStringLiteral("Verrou"));
+        s->setLayerOpacity(1, 20);
+        s->commitLayerOpacity();
+        QCOMPARE(int(d.layer(2).opacity), 255);
+        QCOMPARE(refused.size(), 1);
+        QVERIFY(refused[0][0].toString().contains(QStringLiteral("droite")));
+        s->undo();
+        s->undo();
+
+        // Le document entier : une seule fois sur chaque calque
+        img::Document plain = d;
+        img::resizeDocument(plain, 200, 150, img::Resample::Bilinear);
+        step = s->history().index();
+        s->resizeImage(200, 150, img::Resample::Bilinear, 0, true);
+        QCOMPARE(img::contentBounds(d.layer(2)), img::contentBounds(plain.layer(2)));
+        QCOMPARE(d.layer(2).pixels.pixel(100, 40), plain.layer(2).pixels.pixel(100, 40));
+        s->undo();
+        img::turnDocument(plain = d, img::Turn::Rotate90Cw);
+        s->turn(img::Turn::Rotate90Cw);
+        QCOMPARE(img::contentBounds(d.layer(2)), img::contentBounds(plain.layer(2)));
+        s->undo();
+        QCOMPARE(s->history().index(), step);
+
+        // Copié seul : plus de lien. La boîte rouverte montre les choix, retire une propriété, délie
+        s->setActiveLayer(2);
+        QVERIFY(s->duplicateLayer({}));
+        QVERIFY(!d.activeLayer()->shared && d.layer(2).shared);
+        s->undo();
+        s->setActiveLayer(2);
+        open([&](QDialog* dlg) {
+            QVERIFY(box(dlg, "pixels")->isChecked() && box(dlg, "masks")->isChecked());
+            box(dlg, "transform")->setChecked(false);
+            dlg->accept();
+        });
+        QVERIFY(d.layer(1).shared == d.layer(2).shared && !(d.layer(1).shared.parts & img::ShareTransform));
+        const int still = d.layer(1).x;
+        s->moveActiveLayerBy(9, 0);
+        s->commitMove(QStringLiteral("Déplacement"));
+        QCOMPARE(d.layer(1).x, still);
+        open([](QDialog* dlg) { dlg->findChild<QPushButton*>(QStringLiteral("propertyLinkNone"))->click(); });
+        QVERIFY(!d.layer(1).shared && !d.layer(2).shared);
+        QTRY_VERIFY(hint(0).isEmpty());
+        s->undo();
+        open([](QDialog* dlg) { dlg->findChild<QPushButton*>(QStringLiteral("propertyLinkLeave"))->click(); }); // un lien d'un seul calque disparaît
+        QVERIFY(!d.layer(1).shared && !d.layer(2).shared);
+        s->undo();
+        // Supprimé : de même
+        QVERIFY(d.layer(1).shared.group);
+        s->removeLayer();
+        QVERIFY(!d.layer(1).shared.group);
+        s->setUnsaved(false);
+    }
+
+    // Les filtres dynamiques d'un grand objet lié se calculent après l'état, et l'y rejoignent
+    void propertyLinkFilters()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(1200, 800, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        for (const int x : {100, 700}) {
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({x, 200, 300, 300}, {200, 60, 20, 255});
+            s->commit(QStringLiteral("Carré"));
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        }
+        s->setLayerSelection({1, 2}, 1);
+        QVERIFY(s->linkByProperty(img::ShareFilters));
+        s->setActiveLayer(1);
+        const int step = s->history().index();
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(s->history().index(), step + 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCOMPARE(d.layer(2).smart->filters.size(), size_t(1));
+        QCOMPARE(d.layer(2).pixelAt(800, 300), d.layer(1).pixelAt(200, 300));
+        QVERIFY(d.layer(2).pixelAt(800, 300).r < 60);
+        s->undo();
+        QVERIFY(d.layer(2).smart->filters.empty() && d.layer(2).pixelAt(800, 300).r == 200);
+        s->redo(); // l'état a reçu le rendu
+        QCOMPARE(d.layer(2).smart->filters.size(), size_t(1));
+        QVERIFY(d.layer(2).pixelAt(800, 300).r < 60);
+        s->setUnsaved(false);
     }
 
     void copyOneColorChannel()
