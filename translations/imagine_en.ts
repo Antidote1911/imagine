@@ -34532,6 +34532,14 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Le dessin demande trop de temps.</source>
         <translation>Drawing it takes too long.</translation>
     </message>
+    <message>
+        <source>Le fichier est endommagé (déformation illisible).</source>
+        <translation>The file is damaged (unreadable warp).</translation>
+    </message>
+    <message>
+        <source>Les points d&apos;angle de la déformation seront lisses à la réouverture du PSD. Enregistrez au format .imagine pour les conserver.</source>
+        <translation>The corner points of the warp will be smooth when the PSD is reopened. Save in the .imagine format to keep them.</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

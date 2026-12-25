@@ -533,6 +533,12 @@ void Writing::record(const Layer& l)
         note(l, (effect ? effectName(effect->kind) + " — " + warning : warning).c_str());
     };
     warnMode(l.blend);
+    // La grille est écrite, pas ce qui distingue ses points d'angle : PhotoCraft ne l'enregistre pas non plus
+    if (l.smart && std::ranges::any_of(l.smart->steps, [](const auto& step) {
+            const auto* w = std::get_if<Warp>(&step);
+            return w && !w->corners.empty();
+        }))
+        note(l, translate("core", "Les points d'angle de la déformation seront lisses à la réouverture du PSD. Enregistrez au format .imagine pour les conserver.").c_str());
     if (l.style)
         for (const Effect& effect : l.style->items) {
             warnMode(effect.blend, &effect);

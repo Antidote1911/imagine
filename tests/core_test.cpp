@@ -18124,6 +18124,54 @@ static void testWarp()
         CHECK(k.convertAnchor(mid) && k.corners.empty());
         CHECK(near(pt(mid - 1), P2{50, 50}) && near(pt(mid + 1), P2{70, 70}) && near(pt(mid), P2{60, 60}));
     }
+    // Les points d'angle passent par le fichier Imagine et l'étape d'action ; un PSD les perd et le dit
+    {
+        Document doc(120, 100);
+        const int art = doc.addLayer("Étiquette");
+        doc.layer(art).pixels.fillRect({10, 10, 80, 60}, {0, 200, 0, 255});
+        CHECK(convertToSmartObject(doc));
+        const int k = doc.layerCount() - 1;
+        Warp g{.style = WarpStyle::Custom, .bounds = {10, 10, 90, 70}, .mesh = BezierMesh::identity({10, 10, 90, 70}, 3, 3)};
+        const size_t n = g.mesh->nx();
+        CHECK(g.convertAnchor(3 * n + 3) && g.convertAnchor(3 * n + 6));
+        g.dragPoint(g.mesh->points, 3 * n + 4, {4, 9});
+        CHECK(g.corners.size() == 2 && warpSmartObject(doc.layer(k), g));
+        const auto stored = [](const Document& from) {
+            const auto& steps = from.layer(from.layerCount() - 1).smart->steps;
+            return std::get<Warp>(steps.back());
+        };
+        std::string why;
+        const std::vector<uint8_t> bytes = encodeDocument(doc);
+        Document back(1, 1);
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, why) && stored(back) == stored(doc));
+        CHECK(stored(back).isCorner(3 * n + 3) && stored(back).isCorner(3 * n + 6) && !stored(back).isCorner(6 * n + 3));
+        // Une copie du calque les garde aussi
+        const int twin = back.duplicateLayer(back.layerCount() - 1);
+        CHECK(twin >= 0 && std::get<Warp>(back.layer(twin).smart->steps.back()).corners == g.corners);
+        const std::string tag = "LSWC";
+        const auto at = std::search(bytes.begin(), bytes.end(), tag.begin(), tag.end());
+        CHECK(at != bytes.end() && std::search(at + 1, bytes.end(), tag.begin(), tag.end()) == bytes.end());
+        const size_t body = static_cast<size_t>(at - bytes.begin()) + 12;
+        const auto read = [&](size_t where, const std::vector<uint8_t>& with) {
+            std::vector<uint8_t> bad = bytes;
+            std::ranges::copy(with, bad.begin() + static_cast<std::ptrdiff_t>(where));
+            Document out(1, 1);
+            return decodeDocument(bad.data(), bad.size(), out, why) ? std::optional(stored(out).corners) : std::nullopt;
+        };
+        // Sans le bloc, comme d'un ancien fichier : tous lisses. Rang, nombre faux : refusés. Nœud étranger ou NaN : laissé
+        CHECK(read(body - 12, {'L', 'S', 'W', 'x'}) == std::optional(std::vector<P2>{}));
+        CHECK(!read(body, {99}) && !read(body + 4, {1}) && !read(body + 4, {2, 0, 0, 0x80}));
+        CHECK(read(body + 8, {0, 0, 0, 0, 0, 0, 0xf8, 0x7f}) == std::optional(std::vector<P2>{g.corners[1]}));
+        CHECK(read(body + 8, {1}) == std::optional(std::vector<P2>{g.corners[1]}));
+        std::vector<std::string> notes;
+        CHECK(!writePsd(doc, why, &notes).empty());
+        CHECK(std::ranges::count_if(notes, [](const std::string& t) { return t.find("points d'angle") != std::string::npos; }) == 1);
+        const auto op = atn::op({atn::value(atn::warpOp(g, 0))});
+        CHECK(op && atn::warp(*op) == std::optional(g));
+        atn::Op stray = atn::warpOp(g, 0);
+        stray.text += "0.5;0.5;";
+        CHECK(!atn::warp(stray));
+    }
     // Un fractionnement de la grille par défaut n'ajoute que sa ligne : ses tiers ne sont que des repères (PhotoCraft #27820)
     Warp w;
     w.bounds = box;
