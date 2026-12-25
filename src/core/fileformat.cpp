@@ -29,7 +29,7 @@ namespace {
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 7;
+constexpr uint32_t kVersion = 7; // la 6 est celle d'une autre fonction, encore inconnue ici
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
@@ -1877,7 +1877,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     const uint8_t* magic = r.take(8);
     if (!magic || std::memcmp(magic, kMagic, 8) != 0) return fail(img::translate("core", "Ce n'est pas un fichier Imagine."));
     const uint32_t version = r.u32();
-    if (version > kVersion) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
+    if (version > kVersion || version == 6) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
 
     int width = 0, height = 0, active = 0;
     bool noActiveLayer = false;
