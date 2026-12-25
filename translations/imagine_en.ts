@@ -3873,6 +3873,10 @@
         <source>%1 Masque</source>
         <translation>%1 Mask</translation>
     </message>
+    <message>
+        <source>Options du mode Masque…</source>
+        <translation>Quick Mask Options…</translation>
+    </message>
 </context>
 <context>
     <name>CharacterPanel</name>
@@ -15483,6 +15487,14 @@ Do you want to continue?</translation>
     <message>
         <source>Ce fichier Illustrator ne contient ni PDF ni PostScript.</source>
         <translation>This Illustrator file contains neither PDF nor PostScript.</translation>
+    </message>
+    <message>
+        <source>Définir le remplissage du calque de forme</source>
+        <translation>Set Shape Layer Fill</translation>
+    </message>
+    <message>
+        <source>Rogner et redresser les photos</source>
+        <translation>Crop and Straighten Photos</translation>
     </message>
 </context>
 <context>
@@ -28017,6 +28029,14 @@ Do you want to continue?</translation>
     <message>
         <source>Cet état d&apos;historique n&apos;a pas pu être relu sur le disque de travail. Le document n&apos;a pas changé.</source>
         <translation>This history state couldn&apos;t be read back from the scratch disk. The document hasn&apos;t changed.</translation>
+    </message>
+    <message>
+        <source>Le document a déjà le maximum de %1 couches.</source>
+        <translation>The document already has the maximum of %1 channels.</translation>
+    </message>
+    <message>
+        <source>Ce changement de mode demande %1 couches, et un document en a %2 au plus : supprimez d&apos;abord des couches.</source>
+        <translation>This mode change needs %1 channels, and a document has at most %2: delete some channels first.</translation>
     </message>
 </context>
 <context>
