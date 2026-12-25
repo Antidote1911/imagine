@@ -24847,6 +24847,72 @@ private slots:
         QVERIFY(w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->isEnabled());
     }
 
+    // Un cadre vidé laisse sa place aux autres, qui gardent leurs documents ; un onglet remontré revient dans les limites du
+    // défilement ; Zoom toutes fenêtres ne change la taille d'aucune fenêtre (PhotoCraft #28409, #28418, #28289, #27192)
+    void arrangedPanesStay()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        DocumentArea* area = w.documentArea();
+        QList<CanvasWidget*> v;
+        for (int i = 0; i < 6; ++i) v << w.newDocument(300, 200, true);
+        const auto paneOf = [&](QWidget* c) -> QTabWidget* {
+            for (QTabWidget* f : area->findChildren<QTabWidget*>(QStringLiteral("documentFrame")))
+                if (f->indexOf(c) >= 0) return f;
+            return nullptr;
+        };
+        const auto run = [&](const char* id) { w.command(QStringLiteral("window.arrange.") + QLatin1String(id))->trigger(); };
+        run("fourUp"); // le cadre du document actif a les documents en trop
+        QCOMPARE(area->frameCount(), 4);
+        CanvasWidget* active = w.currentCanvas();
+        QHash<QWidget*, QTabWidget*> before;
+        for (CanvasWidget* c : v) before[c] = paneOf(c);
+        QVERIFY(before[active]->count() == 3);
+        run("floatInWindow");
+        QVERIFY(area->isFloating(active) && w.currentCanvas() == active);
+        QCOMPARE(area->frameCount(), 4);
+        for (CanvasWidget* c : v)
+            if (c != active) QCOMPARE(paneOf(c), before[c]);
+        // Le seul document d'un cadre se ferme : les trois autres cadres restent
+        CanvasWidget* lone = nullptr;
+        for (CanvasWidget* c : v)
+            if (c != active && before[c]->count() == 1) lone = c;
+        QVERIFY(lone);
+        const int height = before[active]->height();
+        area->removeDocument(area->indexOf(lone));
+        v.removeOne(lone);
+        QCOMPARE(area->frameCount(), 3);
+        for (CanvasWidget* c : v)
+            if (c != active) QCOMPARE(paneOf(c), before[c]);
+        QVERIFY(before[active]->height() >= height);
+        run("consolidateAllToTabs");
+        QTabWidget* tabs = area->tabs();
+        CanvasWidget *a = w.canvasAt(0), *b = w.canvasAt(1);
+        tabs->setCurrentIndex(0);
+        a->zoomTo(1, QPointF(a->rect().center()));
+        a->panBy({5000, 5000});
+        const double angle = a->viewAngle();
+        tabs->setCurrentIndex(1);
+        tabs->setCurrentIndex(0);
+        QVERIFY(QRectF(a->rect()).adjusted(-1, -1, 1, 1).contains(QRectF(a->fromDoc({0, 0}), a->fromDoc({300, 200}))));
+        QVERIFY(a->zoom() == 1 && a->viewAngle() == angle);
+        // Outil Zoom, Zoom toutes fenêtres et Redimensionner les fenêtres
+        tabs->setCurrentIndex(1);
+        run("floatInWindow");
+        const QSize size = area->floatingFrame(b)->size();
+        w.tools().zoomResizeWindows = true;
+        w.tools().zoomAllWindows = true;
+        b->zoomTo(0.5, QPointF(b->rect().center()));
+        emit b->zoomToolUsed();
+        QCOMPARE(area->floatingFrame(b)->size(), size);
+        QCOMPARE(a->zoom(), 0.5);
+        w.tools().zoomAllWindows = false;
+        emit b->zoomToolUsed();
+        QVERIFY(area->floatingFrame(b)->size() != size);
+        w.tools().zoomResizeWindows = false;
+    }
+
     void arrangeDocuments()
     {
         MainWindow w;
@@ -44999,16 +45065,41 @@ private slots:
         w.command(QStringLiteral("edit.undo"))->trigger();
         QCOMPARE(w.taskBarKind(), QStringLiteral("image"));
         s->combineSelection(img::Mask::rect(300, 200, {40, 40, 120, 80}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
-        // Sélection : sous son bord bas, alignée sur son bord gauche
+        // Sélection : centrée sous son bord bas (PhotoCraft #28378)
         QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
-        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({40, 0}).x()));
+        QVERIFY(std::abs(w.taskBar()->geometry().center().x() - canvas->fromDoc({100, 0}).x()) <= 2);
         QVERIFY(w.taskBar()->y() >= canvas->fromDoc({0, 120}).y() + 8);
         QToolButton* modify = button(QStringLiteral("Modifier la sélection"));
         QVERIFY(modify && modify->menu() && modify->menu()->actions().size() == 7);
         QCOMPARE(modify->menu()->actions()[0], w.command(QStringLiteral("select.transformSelection")));
+        // Nouveau calque de réglage montre le panneau Réglages (PhotoCraft #29039)
         QToolButton* adjust = button(QStringLiteral("Nouveau calque de réglage"));
-        QVERIFY(adjust && adjust->menu()->actions().size() > 10);
-        QVERIFY(button(QStringLiteral("Créer un masque à partir de la sélection")) && button(QStringLiteral("Remplir")));
+        QVERIFY(adjust && !adjust->menu());
+        w.showPanel(QStringLiteral("layers"));
+        adjust->click();
+        QVERIFY(w.findChild<ads::CDockManager*>()->findDockWidget(QStringLiteral("adjustments"))->isCurrentTab());
+        QVERIFY(button(QStringLiteral("Créer un masque à partir de la sélection")));
+        // Remplir : son menu remplit aussitôt, ou ouvre la boîte en Normal à 100 % (PhotoCraft #29038)
+        {
+            QToolButton* fill = button(QStringLiteral("Remplir la sélection"));
+            QVERIFY(fill && fill->isEnabled() && fill->menu()->actions().size() == 8);
+            w.fillOpacity_ = 30;
+            fill->menu()->actions()[5]->trigger(); // Noir
+            const auto pixel = [&] { return s->doc().layer(s->doc().active()).pixels.pixel(100, 80); };
+            QTRY_COMPARE(pixel(), (img::Rgba8{0, 0, 0, 255}));
+            QCOMPARE(w.fillOpacity_, 30);
+            QString shown;
+            QTimer::singleShot(50, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                shown = dlg->findChildren<QComboBox*>().first()->currentText() + dlg->findChild<QComboBox*>(QStringLiteral("fillMode"))->currentText();
+                dlg->reject();
+            });
+            button(QStringLiteral("Remplir la sélection"))->menu()->actions()[2]->trigger();
+            QTRY_COMPARE(shown, QStringLiteral("MotifNormal"));
+            w.fillOpacity_ = 100;
+            s->undo();
+        }
         // Inverser : la sélection couvre l'image, la barre se centre sous elle
         button(QStringLiteral("Inverser la sélection"))->click();
         QTRY_VERIFY(std::abs(w.taskBar()->geometry().center().x() - image.center().x()) <= 2);
@@ -45016,12 +45107,12 @@ private slots:
         button(QStringLiteral("Désélectionner"))->click();
         QVERIFY(!s->doc().hasSelection());
         QCOMPARE(w.taskBarKind(), QStringLiteral("image"));
-        // Transformation manuelle : la barre pend du bord gauche de la boîte, un bouton avant lui ; pas de menu ⋯
+        // Transformation manuelle : la barre est centrée sous la boîte (PhotoCraft #28378) ; pas de menu ⋯
         s->combineSelection(img::Mask::rect(300, 200, {60, 50, 100, 60}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         QVERIFY(canvas->beginTransform());
         QCOMPARE(w.taskBarKind(), QStringLiteral("transform"));
         QVERIFY(!w.taskBar()->findChild<QMenu*>());
-        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({60, 0}).x()) - 28);
+        QVERIFY(std::abs(w.taskBar()->geometry().center().x() - canvas->fromDoc({110, 0}).x()) <= 2);
         button(QStringLiteral("Rotation de 90° horaire"))->click();
         QVERIFY(std::abs(std::abs(w.tools().transform.angle) - 90) < 1e-6);
         QVERIFY(canvas->isTransforming()); // la boîte reste ouverte
@@ -45047,7 +45138,7 @@ private slots:
         QVERIFY(w.taskBar()->moved());
         s->combineSelection(img::Mask::rect(300, 200, {10, 10, 50, 50}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         QVERIFY(!w.taskBar()->moved());
-        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({10, 0}).x()));
+        QVERIFY(std::abs(w.taskBar()->geometry().center().x() - canvas->fromDoc({35, 0}).x()) <= 2 || w.taskBar()->x() <= 8);
         if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) w.grab().save(shots + QStringLiteral("/barre-selection.png"));
         // Masque de fusion ciblé, sans sélection : la barre du masque, centrée sous l'image
         w.command(QStringLiteral("select.deselect"))->trigger();

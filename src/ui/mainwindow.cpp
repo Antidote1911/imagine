@@ -6172,13 +6172,13 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTabTitle(canvas);
         updateStatus();
     });
-    // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents ; « Redimensionner les
-    // fenêtres » ajuste la fenêtre flottante
+    // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents, sans changer la taille d'aucune
+    // fenêtre (PhotoCraft #27192) ; « Redimensionner les fenêtres » ajuste sinon la fenêtre flottante
     connect(canvas, &CanvasWidget::zoomToolUsed, this, [this, canvas] {
         if (tools_.zoomAllWindows)
             for (int i = 0; i < tabs_->count(); ++i)
                 if (auto* c = canvasAt(i); c && c != canvas) c->zoomTo(canvas->zoom(), QPointF(c->rect().center()));
-        if (tools_.zoomResizeWindows) fitWindowToZoom(canvas);
+        else if (tools_.zoomResizeWindows) fitWindowToZoom(canvas);
     });
     // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant
     connect(canvas, &CanvasWidget::panned, this, [this, canvas](QPointF delta) {
@@ -8999,7 +8999,7 @@ void MainWindow::cropAndStraightenPhotos()
         return;
     }
     // Le scan ne perd que sa sélection, en un état de l'historique (PhotoCraft #29955)
-    if (s->doc().hasSelection()) s->setSelection({}, tr("Rogner et redresser les photos"));
+    if (s->doc().hasSelection()) s->combineSelection(img::Mask(s->doc().width(), s->doc().height()), img::Mask::Op::Replace, tr("Rogner et redresser les photos"));
     const QString source = QFileInfo(s->title()).completeBaseName().isEmpty() ? s->title() : QFileInfo(s->title()).completeBaseName();
     for (size_t k = 0; k < photos.size(); ++k) {
         auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
@@ -9393,7 +9393,14 @@ static std::optional<QColor> opColor(const std::string& text)
     return QColor::fromRgbF(part(0), part(1), part(2));
 }
 
-void MainWindow::fillDialog()
+// Contenus de la boîte Remplir
+namespace fillwith {
+enum FillContents { Foreground, Background, Custom, ContentAware, Pattern, History, Black, Gray, White };
+}
+
+// contents : le remplissage choisi dans la barre des tâches d'une sélection, en Normal à 100 % quels que soient les réglages
+// gardés ; un remplissage immédiat ne les change pas (PhotoCraft #29038)
+void MainWindow::fillDialog(int wanted, FillStart start)
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking()) return;
@@ -9402,7 +9409,10 @@ void MainWindow::fillDialog()
         return;
     }
     if (!canPaint(s)) return;
-    enum Contents { Foreground, Background, Custom, ContentAware, Pattern, History, Black, Gray, White };
+    using enum fillwith::FillContents;
+    const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_)] {
+        if (start == FillStart::AtOnce) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;
+    });
 
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Remplir"));
@@ -9429,7 +9439,7 @@ void MainWindow::fillDialog()
     contents->setCurrentIndex(contents->findData(fillContents_));
     QColor custom = fillCustom_;
     // Les réglages d'une étape d'action dont la boîte s'ouvre
-    static constexpr std::pair<char, Contents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
+    static constexpr std::pair<char, fillwith::FillContents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
     auto given = img::atn::op(actionsPanel_->takeSettings());
     const auto givenScript = given ? img::atn::scriptFill(*given) : std::nullopt;
     if (givenScript) given->text = img::atn::parted(given->text).first, given->v = {'p', given->v[1], given->v[2], given->v[3]};
@@ -9439,10 +9449,12 @@ void MainWindow::fillDialog()
             if (given->v[0] == code) contents->setCurrentIndex(contents->findData(what));
         if (given->v[0] == 'c') custom = opColor(given->text).value_or(custom);
     }
-    connect(contents, &QComboBox::activated, &dlg, [&](int index) {
-        if (contents->itemData(index).toInt() != Custom) return;
+    const auto pickCustom = [&] {
         const QColor picked = ColorPickerDialog::getColor(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"), true);
         if (picked.isValid()) custom = picked;
+    };
+    connect(contents, &QComboBox::activated, &dlg, [&](int index) {
+        if (contents->itemData(index).toInt() == Custom) pickCustom();
     });
     auto* mode = new QComboBox;
     fillBlendModes(mode, true, true); // avec « Derrière » et « Effacer », comme dans Photoshop
@@ -9529,10 +9541,21 @@ void MainWindow::fillDialog()
             colorsChanged();
         }
     });
-    infoPanel_->showColorHint(infoHints_);
-    const int answer = dlg.exec();
-    infoPanel_->showColorHint(false);
-    if (answer != QDialog::Accepted) return;
+    if (wanted >= 0) {
+        contents->setCurrentIndex(contents->findData(wanted));
+        adapt->setChecked(true);
+        script->setChecked(false);
+        selectBlendMode(mode, img::BlendMode::Normal);
+        opacity->setValue(100);
+        if (!forced) preserve->setChecked(false);
+        if (wanted == Custom) QTimer::singleShot(0, &dlg, pickCustom); // comme le choix de Couleur… ; son Annuler garde la boîte
+    }
+    if (start != FillStart::AtOnce) {
+        infoPanel_->showColorHint(infoHints_);
+        const int answer = dlg.exec();
+        infoPanel_->showColorHint(false);
+        if (answer != QDialog::Accepted) return;
+    }
 
     fillContents_ = contents->currentData().toInt();
     const img::BlendMode chosen = blendModeOf(mode);
@@ -10622,6 +10645,11 @@ void MainWindow::currentChanged()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i); c && c != currentCanvas() && c->cropPending()) c->cancelCrop();
     Session* s = currentSession();
+    // Un autre onglet : sa vue revient dans les limites du défilement, zoom et angle gardés, en mode d'affichage standard et
+    // hors des mosaïques et des fenêtres flottantes (PhotoCraft #28289)
+    CanvasWidget* const from = std::exchange(lastCanvas_, currentCanvas());
+    if (from && lastCanvas_ && from != lastCanvas_ && screenMode_ == 0 && area_->frameCount() == 0 && !area_->isFloating(lastCanvas_) && lastCanvas_->isVisible())
+        lastCanvas_->keepInEdges();
     diagnostics::record("document.activated", s, &tools_);
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     layersPanel_->setSession(s);
@@ -10739,11 +10767,27 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                     cmd("select.modify.contract"), cmd("select.modify.feather"), cmd("select.selectAndMask")});
         b->addCommand(cmd("select.inverse"), "squares-exclude", tr("Inverser la sélection"));
         b->addCommand(cmd("layer.layerMask.revealSelection"), "circle-dot", tr("Créer un masque à partir de la sélection"));
-        b->addCommand(cmd("edit.fill"), "paint-bucket", tr("Remplir"));
-        QList<QAction*> adjustments; // les lignes de Calque › Nouveau calque de réglage
-        for (const MenuEntry& e : kMenus)
-            if (!std::strcmp(e.pathEn, "Layer/New Adjustment Layer")) adjustments << (std::strcmp(e.id, "---") ? cmd(e.id) : nullptr);
-        b->addMenu("contrast", tr("Nouveau calque de réglage"), adjustments);
+        // Remplir : trois lignes ouvrent la boîte sur leur contenu, les autres remplissent aussitôt (PhotoCraft #29038)
+        QList<QAction*> fills;
+        for (const auto& [what, label] : {std::pair{fillwith::ContentAware, tr("Remplissage d'après le contenu…")}, std::pair{fillwith::Custom, tr("Couleur de remplissage…")},
+                                          std::pair{fillwith::Pattern, tr("Motif de remplissage…")}, std::pair{fillwith::Foreground, tr("Couleur de premier plan")},
+                                          std::pair{fillwith::Background, tr("Couleur d'arrière-plan")}, std::pair{fillwith::Black, tr("Noir")},
+                                          std::pair{fillwith::White, tr("Blanc")}, std::pair{fillwith::Gray, tr("50 % gris")}}) {
+            auto* a = new QAction(label, b);
+            const auto start = fills.size() < 3 ? FillStart::Open : FillStart::AtOnce;
+            connect(a, &QAction::triggered, this, [this, what, start] { QTimer::singleShot(0, this, [this, what, start] { fillDialog(what, start); }); });
+            fills << a;
+        }
+        QToolButton* fill = b->addMenu("paint-bucket", tr("Remplir la sélection"), fills);
+        if (QAction* a = cmd("edit.fill")) {
+            fill->setEnabled(a->isEnabled());
+            connect(a, &QAction::changed, fill, [fill, a] { fill->setEnabled(a->isEnabled()); });
+        }
+        // Nouveau calque de réglage : le panneau Réglages devant (PhotoCraft #29039)
+        QToolButton* adjust = b->addText({}, QStringLiteral("selectionTaskBarAdjustments"), "contrast");
+        adjust->setToolTip(tr("Nouveau calque de réglage"));
+        adjust->setAccessibleName(tr("Nouveau calque de réglage"));
+        connect(adjust, &QToolButton::clicked, this, [this] { showPanel(QStringLiteral("adjustments")); });
         b->more();
         b->addCommand(cmd("select.deselect"), nullptr, tr("Désélectionner"));
         bar = b;
@@ -11174,16 +11218,14 @@ void MainWindow::updateTaskBar()
             context = QStringLiteral("crop %1 %2").arg(quintptr(s)).arg(c->cropEnds());
         } else if (c->isTransforming()) {
             // Transformation manuelle dans sa boîte : pas pour la déformation, la sélection transformée, l'échelle basée
-            // sur le contenu, la marionnette ni la perspective. La barre pend du bord gauche de la boîte, un bouton avant lui.
+            // sur le contenu, la marionnette ni la perspective. Centrée sous la boîte (PhotoCraft #28378)
             if (t.active && !t.warp && !t.contentAware && !t.puppet && !t.perspective && !s->transformingOutline() && tools_.tool != Tool::Crop) {
                 QPolygonF quad;
                 if (t.quad) for (const QPointF& p : *t.quad) quad << p;
                 else for (const QPointF& p : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(p);
                 anchor = view.map(quad).boundingRect();
-                anchor.setLeft(anchor.left() - 28);
                 kind = QStringLiteral("transform");
                 context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
-                align = ContextTaskBar::Align::Start;
             }
         } else if (tools_.tool == Tool::AdjustmentBrush) {
             kind = QStringLiteral("adjustmentBrush");
@@ -11235,14 +11277,12 @@ void MainWindow::updateTaskBar()
             kind = QStringLiteral("gradient");
             context = QStringLiteral("gradient %1 %2").arg(quintptr(s)).arg(l.uid);
         } else if (tools_.tool != Tool::Crop && d.hasSelection()) {
-            // Sélection : sous son bord bas, alignée sur son bord gauche ; sous l'image et centrée quand elle la couvre
+            // Sélection : centrée sous son bord bas (PhotoCraft #28378)
             const img::Rect& b = chosen;
             if (!b.empty()) {
-                const bool whole = b.x == 0 && b.y == 0 && b.w == d.width() && b.h == d.height();
                 kind = QStringLiteral("selection");
                 anchor = view.mapRect(QRectF(b.x, b.y, b.w, b.h));
                 context = QStringLiteral("selection %1 %2 %3 %4 %5").arg(quintptr(s)).arg(b.x).arg(b.y).arg(b.w).arg(b.h);
-                align = whole ? ContextTaskBar::Align::Center : ContextTaskBar::Align::Start;
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&

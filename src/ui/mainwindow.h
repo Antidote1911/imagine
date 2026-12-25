@@ -440,6 +440,7 @@ private:
     QPointer<FindReplaceDialog> findReplace_;
     QPointer<QObject> familyOwner_;
     QPointer<CanvasWidget> familyCanvas_;
+    QPointer<CanvasWidget> lastCanvas_; // le document actif avant celui-ci (currentChanged)
     void previewTextFamily(const QString& family);
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
 public:
@@ -580,7 +581,8 @@ private:
     void cut();
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();
-    void fillDialog();
+    enum class FillStart { Remembered, Open, AtOnce }; // réglages gardés ; ouverte sur contents, réglages de départ ; sans boîte
+    void fillDialog(int contents = -1, FillStart start = FillStart::Remembered);
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé
     void imageSizeDialog();
