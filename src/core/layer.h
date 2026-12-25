@@ -281,6 +281,14 @@ struct Artboard {
     }
 };
 
+// Calques liés par propriété (propertylink.h) : les calques de même group partagent les propriétés parts (0 : aucun lien)
+struct PropertyLink {
+    uint32_t group = 0;
+    uint16_t parts = 0;
+    explicit operator bool() const { return group != 0; }
+    bool operator==(const PropertyLink&) const = default;
+};
+
 // Calque de pixels. La copie est légère (tuiles partagées) et garde l'identifiant.
 struct Layer : Plane {
     uint64_t uid = newLayerUid();
@@ -341,6 +349,7 @@ struct Layer : Plane {
     uint8_t color = 0;
     // Calques liés (Calque › Lier les calques) : même numéro non nul ; ils se déplacent ensemble
     uint32_t link = 0;
+    PropertyLink shared; // Calque › Lier par propriété, sans rapport avec link
     // Style de calque (Calque › Style de calque) : partagé entre les états de l'historique, on le remplace
     std::shared_ptr<const LayerStyle> style;
     AdvancedBlending advanced; // Options de fusion › Fusion avancée et Fusion conditionnelle

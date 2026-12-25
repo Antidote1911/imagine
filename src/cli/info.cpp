@@ -4,6 +4,7 @@
 #include "core/filter.h"
 #include "core/filterlayer.h"
 #include "core/geometry.h"
+#include "core/propertylink.h"
 #include "core/smartobject.h"
 #include "core/textlayer.h"
 #include "mainwindow.h"
@@ -432,6 +433,18 @@ struct Tree {
         v.set("bounds", l.hasPixels() ? rect(img::contentBounds(l)) : Value());
         v.set("selected", doc.isSelected(i) && doc.hasActive());
         v.set("linkGroup", l.link ? Value(static_cast<double>(l.link)) : Value());
+        if (l.shared) { // propre à Imagine : absent sans lien
+            static constexpr std::pair<uint16_t, const char*> parts[] = {{img::SharePixels, "pixels"}, {img::ShareTransform, "transform"}, {img::ShareOpacity, "opacity"},
+                                                                         {img::ShareBlend, "blend"}, {img::ShareSettings, "settings"}, {img::ShareFilters, "smartFilters"},
+                                                                         {img::ShareStyle, "style"}, {img::ShareMasks, "masks"}};
+            Value shared = Value::array();
+            for (const auto& [bit, name] : parts)
+                if (l.shared.parts & bit) shared.items().push_back(name);
+            Value link = Value::object();
+            link.set("group", static_cast<double>(l.shared.group));
+            link.set("properties", std::move(shared));
+            v.set("propertyLink", std::move(link));
+        }
         v.set("hasXmp", false); // Imagine garde l'XMP d'un calque dans ses blocs PSD, sans le lire
         if (l.group) {
             v.set("children", children(i));

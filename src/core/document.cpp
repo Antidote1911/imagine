@@ -6,6 +6,7 @@
 #include "blendnative.h"
 #include "clarity.h"
 #include "displacelink.h"
+#include "propertylink.h"
 #include "dynamicmask.h"
 
 #include "fill.h"
@@ -167,6 +168,7 @@ bool Document::insertLayers(std::vector<Layer> copies, int into)
         l.depth += base;
     }
     remapDisplaceLinks(copies, ids);
+    isolatePropertyLinks(copies, layers_);
     const int n = static_cast<int>(copies.size());
     const bool filter = std::any_of(copies.begin(), copies.end(), [base](const Layer& l) { return l.depth == base && l.filterLayer; });
     const int at = filter && into < 0 ? aboveClipping(layers_, top + 1, base) : top + 1;
@@ -530,6 +532,7 @@ int Document::duplicateLayer(int i)
         l.uid = uid;
     }
     remapDisplaceLinks(copy, ids);
+    isolatePropertyLinks(copy, layers_);
     const int at = copy.back().filterLayer ? aboveClipping(layers_, i + 1, depth(i)) : i + 1;
     layers_.insert(layers_.begin() + at, copy.begin(), copy.end());
     active_ = at + (i - s);
@@ -982,6 +985,7 @@ bool Document::mergeDown(int i)
         down.text.reset();
         down.video.reset();
         down.smart.reset(); // le résultat est un calque de pixels
+        down.shared = {};
         applyLayerMask(down, bounds());
         applyVectorMask(down);
         if (up.visible && up.opacity > 0) {
@@ -1011,6 +1015,7 @@ bool Document::mergeDown(int i)
     down.text.reset(); // le résultat est un calque de pixels
     down.smart.reset();
     down.video.reset();
+    down.shared = {};
     if (up.visible) {
         // Chaque tuile du calque du haut, ligne par ligne, dans les tuiles du calque du bas (les deux
         // calques n'ont pas forcément la même position).
@@ -3221,7 +3226,7 @@ bool sameLayerSettings(const Layer& a, const Layer& b)
 {
     const auto settings = [](const Layer& l) {
         return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.alignEdges, l.stroke, l.text, l.smart, l.group, l.frame,
-                        l.artboard, l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.style, l.advanced, l.psd);
+                        l.artboard, l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.shared.group, l.shared.parts, l.style, l.advanced, l.psd);
     };
     return settings(a) == settings(b);
 }

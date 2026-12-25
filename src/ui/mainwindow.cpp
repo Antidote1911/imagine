@@ -13,6 +13,7 @@
 #include "analysisdialogs.h"
 #include "measurementlogpanel.h"
 #include "propertiespanel.h"
+#include "propertylinkdialog.h"
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
@@ -3379,6 +3380,17 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.hideLayers"), {onSession(&Session::toggleSelectedLayersVisible)}},
         {QStringLiteral("layer.linkLayers"), {onSession(&Session::toggleLinkLayers)}},
         {QStringLiteral("layer.selectLinkedLayers"), {onSession(&Session::selectLinkedLayers)}},
+        {QStringLiteral("layer.linkByProperty"), {[this] {
+             Session* s = idleSession();
+             if (!s || !s->canLinkByProperty()) return;
+             PropertyLinkDialog dialog(*s, this);
+             const int result = dialog.exec();
+             const uint16_t parts = result == PropertyLinkDialog::Link ? dialog.parts() : uint16_t(0);
+             bool done = false;
+             if (result == PropertyLinkDialog::LeaveLink) done = s->leavePropertyLink();
+             else if (result == PropertyLinkDialog::Link || result == PropertyLinkDialog::UnlinkAll) done = s->linkByProperty(parts);
+             if (done) recorder::instead({{.kind = recorder::Kind::PropertyLink, .v = {result == PropertyLinkDialog::LeaveLink ? -1. : double(parts)}}});
+         }}},
         {QStringLiteral("select.editInQuickMaskMode"), {[this] {
              CanvasWidget* c = currentCanvas();
              if (!c || c->isStroking()) return;
@@ -13030,6 +13042,13 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         default: return false;
         }
     }
+    case Kind::PropertyLink: {
+        if (active < 0) return false;
+        if (op.v[0] < 0) return s->leavePropertyLink();
+        const auto parts = static_cast<uint16_t>(static_cast<int>(op.v[0]) & img::ShareAll);
+        const img::PropertyLink now = d.layer(active).shared;
+        return s->linkByProperty(parts) || (parts && now.parts == parts); // déjà lié ainsi
+    }
     case Kind::FillFrame: {
         const int frame = layerNamed(op.text, op.v[0]);
         return active >= 0 && frame >= 0 && d.layer(frame).frame && s->fillFrame(d.layer(frame).uid, d.layer(active).uid, op.v[1] != 0);
@@ -14696,6 +14715,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.linkLayers")]->setEnabled(s && s->canLinkLayers());
         commands_[QStringLiteral("layer.linkLayers")]->setText(s && s->selectedLayersLinked() ? tr("Délier les calques") : tr("Lier les calques"));
         commands_[QStringLiteral("layer.selectLinkedLayers")]->setEnabled(s && s->doc().activeLayer() && s->doc().activeLayer()->link);
+        commands_[QStringLiteral("layer.linkByProperty")]->setEnabled(s && s->canLinkByProperty());
         commands_[QStringLiteral("layer.hideLayers")]->setText(s && s->selectedLayersHidden() ? tr("Afficher les calques") : tr("Masquer les calques"));
         commands_[QStringLiteral("edit.stroke")]->setEnabled(s && s->canStroke());
         // Grisés quand un masque de fusion est la cible (PhotoCraft #18232)
@@ -16970,6 +16990,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.flattenImage");
         sep();
         if (multi) cmd("layer.linkLayers");
+        if (multi || l.shared) cmd("layer.linkByProperty");
         if (!empty) cmd("layer.lockLayers", multi ? tr("Verrouiller les calques…") : tr("Verrouiller le groupe…"));
         rename(multi ? tr("Renommer le calque…") : tr("Renommer le groupe…"));
         hide(!multi);
@@ -17096,6 +17117,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     sep();
     cmd("layer.linkLayers");
     cmd("layer.selectLinkedLayers");
+    if (multi || l.shared) cmd("layer.linkByProperty");
     sep();
     cmd("layer.layerStyle.copyLayerStyle");
     cmd("layer.layerStyle.pasteLayerStyle");

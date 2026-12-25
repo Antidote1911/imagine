@@ -75,9 +75,11 @@ Des masques recalculés quand l'image change, à combiner avec les précédents.
 
 Les calques liés se déplacent ensemble, sans rien partager d'autre.
 
-- [ ] Choisir ce qui reste synchronisé : pixels, transformation, opacité, mode, réglages, filtres, style, masques.
-- [ ] Voir les liens dans le panneau Calques ; délier une propriété ou tout le calque.
-- [ ] Une étape d'historique pour l'ensemble ; copie vers un autre document.
+- [x] Choisir ce qui reste synchronisé : pixels, transformation, opacité, mode, réglages, filtres, style, masques (série 269).
+- [x] Voir les liens dans le panneau Calques ; délier une propriété ou tout le calque.
+- [x] Une étape d'historique pour l'ensemble ; copie vers un autre document.
+- [ ] Montrer sur les autres calques un trait ou un curseur en cours, pas seulement au relâchement.
+- [ ] Partager le masque filtrant et les filtres réglés à une place du document (Fluidité, maquette, carte liée).
 
 ## 7. Plus de filtres en calques
 

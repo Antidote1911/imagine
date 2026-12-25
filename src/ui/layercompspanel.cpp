@@ -229,17 +229,17 @@ void LayerCompsPanel::applyComp(uint32_t id)
 {
     if (!session_) return;
     if (id == 0) {
-        session_->editLayers(img::restoreLastDocumentState, tr("Rétablir le dernier état du document"));
+        session_->editLayers(img::restoreLastDocumentState, tr("Rétablir le dernier état du document"), true);
         list_->setCurrentRow(0);
         return;
     }
-    session_->editLayers([id](img::Document& d) { return img::applyLayerComp(d, id); }, tr("Appliquer la composition de calques"));
+    session_->editLayers([id](img::Document& d) { return img::applyLayerComp(d, id); }, tr("Appliquer la composition de calques"), true);
 }
 
 void LayerCompsPanel::step(int delta)
 {
     if (!session_) return;
-    session_->editLayers([delta](img::Document& d) { return img::stepLayerComp(d, delta); }, tr("Appliquer la composition de calques"));
+    session_->editLayers([delta](img::Document& d) { return img::stepLayerComp(d, delta); }, tr("Appliquer la composition de calques"), true);
     if (const int k = session_->doc().comps.indexOf(session_->doc().comps.lastApplied); k >= 0) list_->setCurrentRow(k + 1);
 }
 

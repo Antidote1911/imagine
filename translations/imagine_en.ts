@@ -239,6 +239,14 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Lier par propriété</source>
+        <translation>Link by Property</translation>
+    </message>
+    <message>
+        <source>Délier les propriétés</source>
+        <translation>Unlink Properties</translation>
+    </message>
+    <message>
         <source>Opération du masque de fusion</source>
         <translation>Layer Mask Operation</translation>
     </message>
@@ -9779,6 +9787,10 @@ or drop a file in the window.</translation>
 </context>
 <context>
     <name>LayersPanel</name>
+    <message>
+        <source>Lié par propriété (%1) à : %2</source>
+        <translation>Linked by property (%1) to: %2</translation>
+    </message>
     <message>
         <source>Un cadre ne contient qu&apos;une image.</source>
         <translation>A frame holds only one image.</translation>
@@ -27071,6 +27083,22 @@ Do you want to continue?</translation>
 <context>
     <name>Session</name>
     <message>
+        <source>Lier par propriété</source>
+        <translation>Link by Property</translation>
+    </message>
+    <message>
+        <source>Délier les propriétés</source>
+        <translation>Unlink Properties</translation>
+    </message>
+    <message>
+        <source>Calques liés verrouillés, restés tels quels : %1</source>
+        <translation>Locked linked layers, left unchanged: %1</translation>
+    </message>
+    <message>
+        <source>Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) : les calques liés gardent leurs propres filtres.</source>
+        <translation>Some filters are set at a place in the document (Liquify, mockup, linked map…): the linked layers keep their own filters.</translation>
+    </message>
+    <message>
         <source>Un cadre ne prend qu&apos;un calque de pixels ou un objet dynamique.</source>
         <translation>A frame only takes a pixel layer or a smart object.</translation>
     </message>
@@ -31062,6 +31090,14 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>core</name>
+    <message>
+        <source>un PSD ne connaît pas les calques liés par propriété : ce calque y a son propre contenu. Conservez un fichier Imagine pour garder le lien</source>
+        <translation>a PSD has no layers linked by property: this layer has its own content there. Keep an Imagine file to keep the link</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (lien par propriété illisible).</source>
+        <translation>The file is damaged (unreadable property link).</translation>
+    </message>
     <message>
         <source>la signature 8BCB manque</source>
         <translation>the 8BCB signature is missing</translation>
@@ -39127,6 +39163,85 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Mémoire insuffisante pour ouvrir ce document Affinity.</source>
         <translation>Not enough memory to open this Affinity document.</translation>
+    </message>
+</context>
+<context>
+    <name>PropertyLinkDialog</name>
+    <message>
+        <source>Lier par propriété</source>
+        <translation>Link by Property</translation>
+    </message>
+    <message>
+        <source>Une propriété cochée change sur tous les calques liés dès qu&apos;elle change sur l&apos;un d&apos;eux. En validant, le calque actif, « %1 », donne ses valeurs aux autres.</source>
+        <translation>A checked property changes on all the linked layers as soon as it changes on one of them. When you click OK, the active layer, “%1”, gives its values to the others.</translation>
+    </message>
+    <message>
+        <source>Autres calques : %1</source>
+        <translation>Other layers: %1</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Transformation</source>
+        <translation>Transform</translation>
+    </message>
+    <message>
+        <source>Opacité et fond</source>
+        <translation>Opacity and Fill</translation>
+    </message>
+    <message>
+        <source>Mode de fusion</source>
+        <translation>Blend Mode</translation>
+    </message>
+    <message>
+        <source>Réglages</source>
+        <translation>Adjustments</translation>
+    </message>
+    <message>
+        <source>Filtres dynamiques</source>
+        <translation>Smart Filters</translation>
+    </message>
+    <message>
+        <source>Style de calque</source>
+        <translation>Layer Style</translation>
+    </message>
+    <message>
+        <source>Masques</source>
+        <translation>Masks</translation>
+    </message>
+    <message>
+        <source>Calques de pixels seulement. Chaque calque garde sa place.</source>
+        <translation>Pixel layers only. Each layer keeps its place.</translation>
+    </message>
+    <message>
+        <source>Les calques se déplacent, tournent et changent d&apos;échelle ensemble.</source>
+        <translation>The layers move, rotate and scale together.</translation>
+    </message>
+    <message>
+        <source>Calques de réglage ou de filtre de même sorte, ou calques de remplissage.</source>
+        <translation>Adjustment or filter layers of the same kind, or fill layers.</translation>
+    </message>
+    <message>
+        <source>Objets dynamiques seulement, sans le masque filtrant.</source>
+        <translation>Smart objects only, without the filter mask.</translation>
+    </message>
+    <message>
+        <source>Ces calques ne peuvent pas partager cette propriété.</source>
+        <translation>These layers cannot share this property.</translation>
+    </message>
+    <message>
+        <source>Délier la sélection</source>
+        <translation>Unlink Selection</translation>
+    </message>
+    <message>
+        <source>Les calques sélectionnés quittent le lien ; les autres le gardent.</source>
+        <translation>The selected layers leave the link; the others keep it.</translation>
+    </message>
+    <message>
+        <source>Tout délier</source>
+        <translation>Unlink All</translation>
     </message>
 </context>
 </TS>

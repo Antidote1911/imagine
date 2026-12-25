@@ -6,6 +6,7 @@
 #include "../colormode.h"
 #include "../displacelink.h"
 #include "../dynamicmask.h"
+#include "../propertylink.h"
 #include "../geometry.h"
 #include "../imagefile.h"
 #include "../layermask.h"
@@ -201,6 +202,12 @@ private:
     bool reuseMerged(const MergedSource& source);
     void patterns();
     void dynamicNote(const Layer& l) { note(l, translate("core", "un PSD ne connaît pas les masques dynamiques : il garde leurs valeurs d'aujourd'hui. Conservez un fichier Imagine pour qu'ils suivent l'image").c_str()); }
+    void linkNotes()
+    {
+        if (!sharesProperties(doc_.layers())) return;
+        for (const Layer& l : doc_.layers())
+            if (l.shared) note(l, translate("core", "un PSD ne connaît pas les calques liés par propriété : ce calque y a son propre contenu. Conservez un fichier Imagine pour garder le lien").c_str());
+    }
     void note(const Layer& l, const char* message) { out_.warn(layerNote(l.name, message)); }
     std::pair<std::vector<const AlphaChannel*>, int> extraChannels(int room);
 
@@ -1042,6 +1049,7 @@ void Writing::run()
             for (NamedPattern& p : parsePatterns(*b.data, out_.ctx)) out_.ctx.patterns.push_back(std::move(p));
     out_.ctx.patternsInFile = out_.ctx.patterns.size();
     ids();
+    linkNotes();
     if (flatMode && doc_.channels.empty()) return flat();
     if (mode == ColorMode::Multichannel) return inks();
     out_.freshComps = compsChanged(doc_);

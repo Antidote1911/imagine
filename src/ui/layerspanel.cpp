@@ -15,6 +15,7 @@
 #include "imagedialogs.h"
 #include "layercolors.h"
 #include "optionsbar.h"
+#include "propertylinkdialog.h"
 #include "session.h"
 #include "smartlink.h"
 #include "textrender.h"
@@ -65,6 +66,7 @@ constexpr int kLinkWidth = 12;
 constexpr uint8_t kLockBits[] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAutoNest, img::LockAll};
 constexpr int kLockRole = Qt::UserRole + 4; // bits de img::Lock
 constexpr int kLockWidth = 22;
+constexpr int kSharedWidth = 17; // signe des calques liés par propriété
 constexpr int kDepthRole = Qt::UserRole + 5;    // profondeur dans les groupes
 constexpr int kGroupRole = Qt::UserRole + 6;    // 0 : calque ; 1 : groupe fermé ; 2 : groupe ouvert ; 3 : cadre
 constexpr int kSelectedRole = Qt::UserRole + 7; // sélectionné avec le calque actif
@@ -85,6 +87,7 @@ constexpr int kMaskCountRole = Qt::UserRole + 71; // ligne du calque : nombre de
 constexpr int kFilterMaskRole = Qt::UserRole + 20; // « Filtres dynamiques » : vignette du masque filtrant (QPixmap)
 constexpr int kFilterStateRole = Qt::UserRole + 21; // bits : 1 masque activé, 2 cible des outils
 constexpr int kColorRole = Qt::UserRole + 15;     // couleur du calque (0 : aucune)
+constexpr int kSharedRole = Qt::UserRole + 74;    // lié par propriété : ce que dit l'infobulle du signe en bout de ligne ; vide : non lié
 constexpr int kLinkedRole = Qt::UserRole + 16;    // lié à un calque sélectionné : chaînon en bout de ligne
 constexpr int kFxRole = Qt::UserRole + 14;        // liste d'effets ou de filtres : 1 fermée, 2 ouverte ; 3 et 4 sans effets (filtres dynamiques seuls)
 constexpr int kTextRole = Qt::UserRole + 17;      // calque de texte
@@ -349,6 +352,10 @@ public:
             QToolTip::showText(e->globalPos(), backgroundLockHint(index), view);
             return true;
         }
+        if (const QString shared = index.data(kSharedRole).toString(); e->type() == QEvent::ToolTip && !shared.isEmpty() && sharedBox(option.rect, index).contains(e->pos())) {
+            QToolTip::showText(e->globalPos(), shared, view);
+            return true;
+        }
         return QStyledItemDelegate::helpEvent(e, view, option, index);
     }
     static bool isGroup(const QModelIndex& index) { return index.data(kGroupRole).toInt() != 0; }
@@ -400,6 +407,12 @@ public:
     }
     static QRect lockBox(const QRect& row) { return {row.right() - kLockWidth, row.top(), kLockWidth, row.height()}; }
     // « fx » et son triangle, devant le cadenas
+    // À gauche du chaînon de Lier les calques
+    static QRect sharedBox(const QRect& row, const QModelIndex& index)
+    {
+        const int end = row.right() - kLockWidth - (index.data(kFxRole).toInt() ? kFxWidth : 0) - (index.data(kLinkedRole).toBool() ? 16 : 0);
+        return {end - kSharedWidth, row.top(), kSharedWidth, row.height()};
+    }
     static QRect fxBox(const QRect& row) { return {row.right() - kLockWidth - kFxWidth, row.top(), kFxWidth, row.height()}; }
     static bool isEffect(const QModelIndex& index) { return index.data(kEffectRole).toInt() != -1; }
 public:
@@ -438,7 +451,8 @@ public:
         }
         const int x = (hasVectorMask(index) ? vectorMaskBox(row, index) : hasMask(index) ? maskBox(row, index) : layerBox(row, index)).right() + 9;
         const int fx = index.data(kFxRole).toInt() ? kFxWidth : 0;
-        return {x, row.top(), row.right() - kLockWidth - fx - 4 - x, row.height()};
+        const int shared = index.data(kSharedRole).toString().isEmpty() ? 0 : kSharedWidth;
+        return {x, row.top(), row.right() - kLockWidth - fx - shared - 4 - x, row.height()};
     }
 
     // Vignette centrée dans sa case, avec un cadre ; la cible des outils a un cadre blanc doublé.
@@ -712,6 +726,8 @@ public:
         if (index.data(kLinkedRole).toBool())
             p->drawPixmap(r.right() - kLockWidth - (index.data(kFxRole).toInt() ? kFxWidth : 0) - 16, r.center().y() - 7,
                           icons::pixmap(QStringLiteral("link"), 14, QColor(0xd2, 0xd2, 0xd6)));
+        if (!index.data(kSharedRole).toString().isEmpty())
+            p->drawPixmap(sharedBox(r, index).x() + 1, r.center().y() - 7, icons::pixmap(QStringLiteral("property-link"), 14, QColor(0xa8, 0xa8, 0xb0)));
         // Cadenas au bout de la ligne : plein pour « Tout verrouiller », estompé pour un verrou partiel
         const bool background = index.data(kBackgroundRole).toBool();
         if (const int locks = index.data(kLockRole).toInt(); locks || background) {
@@ -2263,6 +2279,15 @@ void LayersPanel::rebuild()
         if (l.link)
             for (int k : doc.selectedLayers()) linked = linked || doc.layer(k).link == l.link;
         item->setData(kLinkedRole, linked);
+        QString shared;
+        if (l.shared) {
+            QStringList names;
+            for (const int k : img::propertyLinkMembers(doc, l.shared.group))
+                if (k != i) names.prepend(QString::fromStdString(doc.layer(k).name));
+            if (!names.isEmpty())
+                shared = tr("Lié par propriété (%1) à : %2").arg(PropertyLinkDialog::names(l.shared.parts), names.join(QStringLiteral(", ")));
+        }
+        item->setData(kSharedRole, shared);
         item->setData(kMaskBadgeRole, maskBadges_ && thumbnailSize_ != ThumbnailSize::None);
         rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_);
         if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));

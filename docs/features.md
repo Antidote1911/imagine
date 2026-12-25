@@ -339,6 +339,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Deselect all layers before saving to reopen the document with no layer targeted.
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
+- Layer › Link by Property…: layers share what you check (pixels, transform, opacity and fill, blend mode, adjustments, smart filters,
+  style, masks). What changes on one changes on the others, in a single history step; each layer keeps its place. When the link is created,
+  the active layer gives its values to the others. A locked layer keeps what its lock protects, and the status bar says so. A sign in the
+  Layers panel shows the link, its tooltip the properties; the same dialog changes them or unlinks. Layers copied together keep a link of
+  their own. The `.imagine` file then needs a version of Imagine that knows these links; a PSD or TIFF keeps each layer's content, without
+  the link, with a warning.
 - Right-click a thumbnail or the empty area of the Layers panel to change thumbnail size or switch to icons.
   Previews can show the document, the layer’s artboard or just the layer’s pixels.
   Masks remain clickable at all four sizes.

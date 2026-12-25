@@ -7,6 +7,7 @@
 #include "core/document.h"
 #include "core/livegradient.h"
 #include "layercolors.h"
+#include "propertylinkdialog.h"
 #include "session.h"
 #include "toolstate.h"
 
@@ -256,6 +257,7 @@ QString label(const Op& op)
     case Kind::Reorder: return op.kind == Kind::Reorder && op.v[3] != 0 ? ActionsPanel::tr("Dupliquer le calque") : ActionsPanel::tr("Ordre des calques");
     case Kind::DuplicateLayer: return ActionsPanel::tr("Dupliquer le calque");
     case Kind::EffectVisible: return op.v[2] != 0 ? ActionsPanel::tr("Afficher l'effet de calque") : ActionsPanel::tr("Masquer l'effet de calque");
+    case Kind::PropertyLink: return op.v[0] > 0 ? ActionsPanel::tr("Lier par propriété") : ActionsPanel::tr("Délier les propriétés");
     case Kind::MaskEdit:
         switch (static_cast<int>(op.v[0])) {
         case Op::MaskChosen: return ActionsPanel::tr("Cibler le masque de fusion");
@@ -424,6 +426,9 @@ QStringList details(const Op& op)
         if (op.v[0] >= 0) out << ActionsPanel::tr("Filtre : %1").arg(op.v[0] + 1);
         break;
     case Kind::FillFrame: out << named(); break;
+    case Kind::PropertyLink:
+        if (op.v[0] > 0) out << PropertyLinkDialog::names(static_cast<uint16_t>(static_cast<int>(op.v[0]) & img::ShareAll));
+        break;
     case Kind::MaskEdit:
         if (op.v[2] >= 0) out << ActionsPanel::tr("Masque %1").arg(op.v[2] + 1);
         if (op.v[0] == Op::MaskOperation) out << Session::maskOpName(static_cast<img::MaskOp>(static_cast<int>(op.v[1])));

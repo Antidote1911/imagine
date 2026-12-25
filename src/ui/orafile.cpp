@@ -368,7 +368,7 @@ struct Writer {
         if (img::isVideo(l)) warnings.layer(name, tr("les calques vidéo sont enregistrés en OpenRaster avec leur image actuelle"));
         if (l.style) warnings.layer(name, tr("les styles de calque ne sont pas enregistrés en OpenRaster"));
         if (l.color) warnings.layer(name, tr("les couleurs des calques ne sont pas enregistrées en OpenRaster"));
-        if (l.link) warnings.layer(name, tr("les liens entre calques ne sont pas enregistrés en OpenRaster"));
+        if (l.link || l.shared) warnings.layer(name, tr("les liens entre calques ne sont pas enregistrés en OpenRaster"));
         if (l.fillOpacity < 255)
             warnings.layer(name, l.group ? tr("l'opacité du fond est combinée à l'opacité du calque") : tr("l'opacité du fond est appliquée aux pixels enregistrés"));
         const float opacity = l.group ? l.opacity / 255.f * l.fillOpacity / 255.f : l.opacity / 255.f;

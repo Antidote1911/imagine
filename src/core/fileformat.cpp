@@ -3,6 +3,7 @@
 
 #include "displacelink.h"
 #include "dynamicmask.h"
+#include "propertylink.h"
 #include "parallel.h"
 #include "smartobject.h"
 #include "rawfile.h"
@@ -27,8 +28,9 @@ namespace {
 
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
-// composés. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 8;
+// composés, la 4 les masques dynamiques, la 6 les liens par propriété, la 7 les filtres ajoutés après la Dispersion. Un fichier porte
+// la plus petite version qui suffit à le lire.
+constexpr uint32_t kVersion = 8; // la 6 est celle d'une autre fonction, encore inconnue ici
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
@@ -990,7 +992,7 @@ std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color
 // La version d'un document est la plus ancienne qui le montre juste
 uint32_t versionOf(const Document& doc)
 {
-    uint32_t version = 1;
+    uint32_t version = sharesProperties(doc.layers()) ? 7 : 1;
     for (const Layer& l : doc.layers()) {
         if (l.filterLayer && l.filterLayer->kind > FilterLayer::Kind::Displace) return 8;
         if (hasDynamicMask(l)) version = std::max(version, 5u);
@@ -1132,6 +1134,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.endChunk(c);
     }
 
+    const bool shares = sharesProperties(doc.layers());
     for (const Layer& l : doc.layers()) {
         const bool isStale = std::ranges::find(stale, static_cast<int>(&l - doc.layers().data())) != stale.end();
         c = w.beginChunk("LAYR");
@@ -1159,6 +1162,12 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.u8(l.color);
         w.u32(l.link);
         w.endChunk(c);
+        if (shares && l.shared) {
+            c = w.beginChunk("LPRP");
+            w.u32(l.shared.group);
+            w.u32(l.shared.parts);
+            w.endChunk(c);
+        }
         // Valeurs exactes des tuiles du calque qui précède (document 16 ou 32 bits, CMJN, Lab, gris)
         if (!doc.color.format.plainRgb8() && !keys.empty()) {
             c = w.beginChunk("LNAT");
@@ -1869,7 +1878,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     const uint8_t* magic = r.take(8);
     if (!magic || std::memcmp(magic, kMagic, 8) != 0) return fail(img::translate("core", "Ce n'est pas un fichier Imagine."));
     const uint32_t version = r.u32();
-    if (version > kVersion) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
+    if (version > kVersion || version == 6) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
 
     int width = 0, height = 0, active = 0;
     bool noActiveLayer = false;
@@ -2071,6 +2080,10 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         } else if (is("LMDY")) {
             if (version < 5 || layers.empty() || !layers.back().mask || !readDynamicMask(c, *layers.back().mask))
                 return fail(img::translate("core", "Le fichier est endommagé (masque dynamique illisible)."));
+        } else if (is("LPRP")) {
+            if (version < 7 || layers.empty() || layers.back().shared || c.left() < 8) return fail(img::translate("core", "Le fichier est endommagé (lien par propriété illisible)."));
+            layers.back().shared.group = c.u32();
+            layers.back().shared.parts = static_cast<uint16_t>(c.u32() & ShareAll);
         } else if (is("LVMK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque vectoriel sans calque)."));
             const uint8_t flags = c.u8();
@@ -2815,6 +2828,13 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         if (!layers[layer - 1].mask || layers[layer - 1].mask->more.size() != n) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
     if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
 
+    // Liens par propriété : un seul jeu de propriétés par groupe, des numéros qui se suivent
+    {
+        std::map<uint32_t, uint16_t> parts;
+        for (Layer& l : layers)
+            if (l.shared.group) l.shared.parts = parts.try_emplace(l.shared.group, l.shared.parts).first->second;
+        isolatePropertyLinks(layers, {});
+    }
     // Cartes de Dispersion : le rang du calque suivi devient son uid
     if (!resolveDisplaceRanks(layers)) return fail(img::translate("core", "Le fichier est endommagé (carte de Dispersion d'un calque absent)."));
     // Maquettes : les rangs du fond et de la carte de profondeur deviennent leurs uid (0 : aucun ou hors des calques)

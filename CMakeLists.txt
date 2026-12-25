@@ -204,6 +204,7 @@ add_library(imagine_core STATIC
     src/core/mockup.h src/core/mockup.cpp
     src/core/displacelink.h src/core/displacelink.cpp src/core/livelink.h
     src/core/dynamicmask.h src/core/dynamicmask.cpp
+    src/core/propertylink.h src/core/propertylink.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
     src/core/pdfwriter.h src/core/pdfwriter.cpp
     src/core/pdfimport.h src/core/pdfimport.cpp
@@ -526,6 +527,7 @@ add_library(imagine_ui STATIC
     src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvastextpath.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
     src/ui/slicedialogs.h src/ui/slicedialogs.cpp
     src/ui/guidedialogs.h src/ui/guidedialogs.cpp
+    src/ui/propertylinkdialog.h src/ui/propertylinkdialog.cpp
     src/ui/layerstyledialog.h src/ui/layerstyledialog.cpp
     src/ui/stylepicker.h src/ui/stylepicker.cpp
     src/ui/channelspanel.h src/ui/channelspanel.cpp

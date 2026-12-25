@@ -2,6 +2,7 @@
 
 #include "colormanage.h"
 #include "displacelink.h"
+#include "propertylink.h"
 #include "fill.h"
 #include "geometry.h"
 #include "nativepixels.h"
@@ -1043,6 +1044,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         c.locks = 0;
         c.color = 0;
         c.link = 0;
+        c.shared = {};
         if (!fold) {
             c.opacity = 255;
             if (!(c.group && c.blend == BlendMode::PassThrough)) c.blend = BlendMode::Normal;
@@ -1058,6 +1060,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     sub.resolution = doc.resolution;
     const int count = static_cast<int>(inner.size());
     freezeBelowLinks(inner); // le dessous n'est plus le même
+    settlePropertyLinks(inner);
     sub.restore(std::move(inner), count - 1);
     // Tout ce que les calques montrent, même hors de la zone de travail, et la portée de leurs styles
     Rect region = doc.bounds();
@@ -1093,6 +1096,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         out.clipped = original.clipped;
         out.color = original.color;
         out.link = original.link;
+        out.shared = original.shared;
         if (!fromBackground) out.locks = original.locks;
     }
     SmartObject sm;
@@ -1213,6 +1217,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
     std::map<uint32_t, uint32_t> links;
     for (Layer& l : layers)
         if (l.link) l.link = links.try_emplace(l.link, free + static_cast<uint32_t>(links.size()) + 1).first->second;
+    isolatePropertyLinks(layers, doc.layers());
     // Au placement de l'objet : un déplacement exact, sinon la transformation de chaque calque
     Homography total;
     if (!warped)
@@ -1267,6 +1272,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
         l.locks = so.locks;
         l.color = so.color;
         l.link = so.link;
+        l.shared = so.shared;
         l.depth = so.depth;
         replacement.push_back(std::move(l));
     } else {

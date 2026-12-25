@@ -115,6 +115,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Actions et importation Affinity, série 267 : choix, opération, inversion, ordre, nom, œil et chaînon d'un masque composé, réglages d'un masque
   dynamique et cadre rempli par glisser s'enregistrent et se rejouent (étapes propres à Imagine, gardées dans un `.atn`). Un fichier Affinity garde
   tous ses masques de pixels, croisés, jusqu'à 64. Essais `ownGestureSteps`, `testAffinityPixels`.
+- [x] Calques liés par propriété (chantier 6 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 269 : pixels, transformation, opacité et
+  fond, mode, réglages, filtres dynamiques, style et masques, au choix (`src/core/propertylink.h`). La copie se fait à l'enregistrement de l'état :
+  une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable
+  sans lien, environ 0,4 ms de plus par état avec 2 à 10 calques liés. `.imagine` version 7 seulement si utilisé ; PSD et TIFF avec un avertissement.
+  Essais `testPropertyLink*`, `propertyLink*`, `ownGestureSteps`. Sans ce lien, 114 fichiers comparés à ceux d'avant : identiques à l'octet.
 - [x] Neuf calques de filtre de plus, série 270 (`affinity.md`, 7) : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de
   niveau, Soufflerie, TSL/TSI, Couleurs NTSC ; Cristallisation : points gardés dans une table, résultat identique au bit près. Essais
   `testFilterLayers`, `testReducedPile`, `filterLayerMenu`.

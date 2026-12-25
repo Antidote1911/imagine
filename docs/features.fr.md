@@ -380,6 +380,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Si vous avez désélectionné tous les calques, la liste se rouvre sans cible.
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
+- Calque › Lier par propriété… : des calques partagent ce que l'on coche (pixels, transformation, opacité et fond, mode de fusion, réglages,
+  filtres dynamiques, style, masques). Ce qui change sur l'un change sur les autres, en une seule étape d'historique ; chaque calque garde sa
+  place. À la création, le calque actif donne ses valeurs aux autres. Un calque verrouillé garde ce que son verrou protège, et la barre
+  d'état le dit. Un signe dans le panneau Calques montre le lien, son infobulle les propriétés ; la même boîte les change ou délie. Copiés
+  ensemble, des calques gardent un lien entre eux. Le fichier `.imagine` demande alors une version d'Imagine qui connaît ces liens ; un PSD
+  ou un TIFF garde le contenu de chaque calque, sans le lien, avec un avertissement.
 - Faites un clic droit sur une vignette ou dans l’espace vide du panneau Calques pour choisir sa taille
   ou remplacer les aperçus par des icônes. Le cadrage peut suivre le document, le plan de travail du calque
   ou les pixels du calque. Les masques restent cliquables dans les quatre tailles.
