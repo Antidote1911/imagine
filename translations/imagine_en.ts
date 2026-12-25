@@ -10836,6 +10836,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Impossible de copier : la zone sélectionnée est vide.</source>
+        <translation>Could not copy: the selected area is empty.</translation>
+    </message>
+    <message>
         <source>Impossible de tracer le contour : plusieurs calques sont sélectionnés. Sélectionnez un seul calque.</source>
         <translation>Could not stroke the path because several layers are selected. Select a single layer.</translation>
     </message>
@@ -26838,6 +26842,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur.</source>
+        <translation>Could not paste: the copy and the target must have the same number of color channels.</translation>
+    </message>
     <message>
         <source>La copie sortirait des coordonnées possibles dans ce plan de travail.</source>
         <translation>The copy would fall outside the possible coordinates in this artboard.</translation>

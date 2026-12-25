@@ -593,7 +593,7 @@ private:
     void stepBrushPreset(bool end, bool forward);
 
     // Presse-papiers et remplissages (menu Edition)
-    void copy(bool merged);
+    bool copy(bool merged);
     void cut();
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();

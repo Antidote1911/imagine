@@ -810,6 +810,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un document a 56 couches au plus, mode Masque compris.
 - Coller dans un masque, une couche alpha, un ton direct ou le mode Masque ciblé y pose la luminosité des pixels,
   qui restent sélectionnés.
+- Avec une couche de couleur ciblée (Rouge, Vert, Bleu, Cyan…), **Copier** la prend seule, en niveaux de gris, et
+  **Coller** pose la luminosité des pixels dans cette couche du calque actif, sans nouveau calque. **Couper** et
+  **Effacer** y mettent la couleur d'arrière-plan. Les autres couches et la transparence ne changent pas. Avec
+  plusieurs couches ciblées, chacune garde la sienne ; il en faut autant au collage qu'à la copie.
 
 ## Peinture
 

@@ -721,6 +721,9 @@ public:
     // Presse-papiers. copyImage() donne les pixels sélectionnés du calque actif (ou de l'image fusionnée),
     // recadrés sur la sélection, et leur position dans le document ; image vide s'il n'y a rien à copier.
     QImage copyImage(bool merged, QPoint* topLeft) const;
+    // Des couches de couleur ciblées seules : Copier ne prend qu'elles, Coller n'écrit qu'en elles (PhotoCraft #2307, #2698)
+    bool colorsTargeted() const { return !grayTarget() && !allColorsTargeted(); }
+    img::PixelClip copyChannels(QImage* image, QPoint* topLeft) const; // vide : rien à copier
     // « Effacer » et « Couper ». Sur un masque, la sélection prend la couleur d'arrière-plan, comme dans Photoshop.
     bool clearSelected(const QString& label, const img::ToolColor& background = {255, 255, 255, 255});
     // Vue en coordonnées du document et origine éventuelle de la copie dans Imagine.
@@ -1588,6 +1591,8 @@ private:
     void geometryChanged(QSize before, const QString& label);
     void setModified(bool m);
     void pasteIntoTarget(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
+    void pasteIntoColors(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
+    void selectPasted(const std::vector<uint8_t>& pasted);
     void setSelection(img::Mask mask, const QString& label);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
     struct FadeSource {

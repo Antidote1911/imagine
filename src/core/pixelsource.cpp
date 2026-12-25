@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 
 namespace img {
 
@@ -149,6 +150,115 @@ void pastePixels(Plane& layer, const DocumentColor& c, const PixelClip& clip)
         for (int x = 0; x < clip.size.w; ++x)
             from.read(c, clip.plane.x + x, clip.plane.y + y, &px[(static_cast<size_t>(y) * static_cast<size_t>(clip.size.w) + static_cast<size_t>(x)) * n]);
     writeNative(layer.pixels, c, clip.size, px.data());
+}
+
+static DocumentColor grayOf(const DocumentColor& c)
+{
+    DocumentColor gray;
+    gray.format.mode = ColorMode::Grayscale;
+    gray.format.sample = c.format.sample;
+    return gray;
+}
+
+PixelClip copyChannels(const Plane& layer, const DocumentColor& c, Rect r, const Mask& selection, uint8_t targets)
+{
+    PixelClip clip;
+    if (r.empty()) return clip;
+    const auto n = static_cast<size_t>(c.format.channels()), count = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+    std::vector<int> chosen;
+    for (int k = 0; k < c.format.colors(); ++k)
+        if ((targets >> k) & 1) chosen.push_back(k);
+    if (chosen.empty()) return clip;
+    const bool single = chosen.size() == 1, ink = c.format.mode == ColorMode::Cmyk;
+    const auto to = std::make_shared<const DocumentColor>(single ? grayOf(c) : c);
+    const auto m = static_cast<size_t>(to->format.channels());
+    std::vector<float> px(count * n), out(count * m, 0.f);
+    readNative(layer.pixels, c, r.translated(-layer.x, -layer.y), px.data());
+    bool any = false;
+    for (size_t i = 0; i < count; ++i) {
+        const float* p = &px[i * n];
+        float a = p[n - 1];
+        if (!selection.empty()) a *= static_cast<float>(selection.at(r.x + static_cast<int>(i % static_cast<size_t>(r.w)), r.y + static_cast<int>(i / static_cast<size_t>(r.w)))) / 255.f;
+        if (a <= 0.f) continue;
+        any = true;
+        float* o = &out[i * m];
+        for (const int k : chosen) o[single ? 0 : k] = single && ink ? 1.f - p[k] : p[k];
+        o[m - 1] = a;
+    }
+    if (!any) return clip;
+    clip.plane.x = r.x;
+    clip.plane.y = r.y;
+    clip.plane.pixels.setColor(to);
+    writeNative(clip.plane.pixels, *to, {0, 0, r.w, r.h}, out.data());
+    clip.size = {0, 0, r.w, r.h};
+    if (!single) clip.components = std::move(chosen);
+    return clip;
+}
+
+void pasteChannels(Plane& layer, const DocumentColor& c, Rect canvas, const PixelClip& clip, int x, int y, uint8_t targets, const Mask* limit, bool inside)
+{
+    const Rect area = Rect{x, y, clip.size.w, clip.size.h}.intersected(canvas);
+    if (area.empty()) return;
+    const std::shared_ptr<const DocumentColor> own = clip.plane.pixels.color();
+    const DocumentColor gray = grayOf(c);
+    const bool ink = c.format.mode == ColorMode::Cmyk, several = std::popcount(targets) > 1;
+    // Une copie en gris n'a que son ton à donner, à chaque couche ciblée
+    const bool parts = several && own && !clip.components.empty();
+    const bool tone = !several || (own && own->format.colors() == 1);
+    const PixelSource from = PixelSource::of(clip.plane);
+    const auto n = static_cast<size_t>(c.format.channels()), w = static_cast<size_t>(area.w), h = static_cast<size_t>(area.h);
+    std::vector<float> px(w * h * n), raw;
+    readNative(layer.pixels, c, area.translated(-layer.x, -layer.y), px.data());
+    const size_t m = parts ? static_cast<size_t>(own->format.channels()) : 0;
+    if (parts) { // les couches copiées, telles quelles : une encre ne passe pas par le RVB
+        raw.resize(w * h * m);
+        readNative(clip.plane.pixels, *own, area.translated(-x, -y), raw.data());
+    }
+    const bool was = own && linearLight(own->format), now = linearLight(c.format);
+    std::array<float, 5> v{};
+    for (size_t i = 0; i < w * h; ++i) {
+        const int dx = area.x + static_cast<int>(i % w), dy = area.y + static_cast<int>(i / w);
+        const float* s = nullptr;
+        float a = 0;
+        if (parts) {
+            s = &raw[i * m];
+            a = s[m - 1];
+        } else {
+            const DocumentColor& as = tone ? gray : c;
+            from.read(as, clip.plane.x + dx - x, clip.plane.y + dy - y, v.data());
+            s = v.data();
+            a = s[as.format.channels() - 1];
+        }
+        if (limit) {
+            const float in = static_cast<float>(limit->at(dx, dy)) / 255.f;
+            a *= inside ? in : 1.f - in;
+        }
+        if (a <= 0.f) continue;
+        float* p = &px[i * n];
+        size_t part = 0;
+        for (int k = 0; k < c.format.colors(); ++k) {
+            if (!((targets >> k) & 1)) continue;
+            float value = 0;
+            if (parts) {
+                value = part < clip.components.size() ? s[clip.components[part]] : p[k];
+                ++part;
+                if (was != now) value = was ? linearToSrgb(std::max(value, 0.f)) : srgbToLinear(value);
+            } else {
+                value = tone ? (ink ? 1.f - s[0] : s[0]) : s[k];
+            }
+            p[k] += (value - p[k]) * std::min(a, 1.f);
+        }
+    }
+    const Rect at = area.translated(-layer.x, -layer.y);
+    if (!c.format.plainRgb8()) return writeNative(layer.pixels, c, at, px.data());
+    std::vector<uint8_t> bytes(w * h * 4);
+    const auto byte = [](float f) { return static_cast<int>(std::clamp(f, 0.f, 1.f) * 255.f + 0.5f); };
+    for (size_t i = 0; i < w * h; ++i) {
+        const int a = byte(px[i * n + 3]);
+        for (size_t k = 0; k < 3; ++k) bytes[i * 4 + k] = static_cast<uint8_t>((byte(px[i * n + k]) * a + 127) / 255);
+        bytes[i * 4 + 3] = static_cast<uint8_t>(a);
+    }
+    layer.pixels.writeRect(at, bytes.data(), static_cast<std::ptrdiff_t>(w) * 4);
 }
 
 PixelSource PixelSource::of(Plane plane)

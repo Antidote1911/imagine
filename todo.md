@@ -63,7 +63,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   ThreadSanitizer, aucun défaut.
 - [x] Gujarati, kannada, malayalam et odia (PhotoCraft `25d9a58c06`), catalogues à jour de craft-i18n (`3cce58e1cf`) : hindi presque complet, 37 langues en
   plus du français et de l'anglais, série 258. Essai `catalogLanguages`. Non relus par des personnes qui les parlent.
-- [ ] Copier et coller avec une seule couche de couleur ciblée (#29072, #29304) : Imagine traite le calque entier.
+- [x] Copier, Couper, Coller et Effacer avec une ou plusieurs couches de couleur ciblées (PhotoCraft #2307, #2698, #2720, #29072, #29304), série 259 :
+  copie en gris, collage de la luminosité dans la couche, autres couches et transparence intactes, pixels collés sélectionnés ; une copie en gris de
+  16 ou 32 bits garde sa finesse dans un masque. Essai `copyOneColorChannel` (RVB et CMJN, 8, 16 et 32 bits). Écart : une copie en gris collée dans
+  plusieurs encres CMJN y entre en ton ; PhotoCraft y pose le gris tel quel, donc inversé.
+- [ ] Masque d'un calque tout verrouillé : PhotoCraft (`mask_lock_all.rs`) refuse d'y peindre et d'y coller, Imagine l'accepte.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.

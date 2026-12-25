@@ -741,6 +741,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A document has at most 56 channels, including Quick Mask.
 - Pasting into a targeted mask, alpha channel, spot channel or Quick Mask places the pixels' luminosity there and
   keeps them selected.
+- With one color channel targeted (Red, Green, Blue, Cyan…), **Copy** takes that channel alone, in grayscale, and
+  **Paste** places the pixels' luminosity in that channel of the active layer, without a new layer. **Cut** and
+  **Clear** fill it with the background color. The other channels and the transparency do not change. With several
+  channels targeted, each keeps its own values; paste into as many channels as you copied.
 
 ## Painting
 
