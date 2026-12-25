@@ -904,6 +904,8 @@ Distance:	दूरी:
 Distort	विरूपित करें
 Distortion:	विरूपण:
 Distribute	वितरित करें
+Distribute Horizontally	क्षैतिज रूप से वितरित करें
+Distribute Vertically	ऊर्ध्वाधर रूप से वितरित करें
 Distribute horizontally	क्षैतिज रूप से वितरित करें
 Distribute vertically	ऊर्ध्वाधर रूप से वितरित करें
 Distribution	वितरण
@@ -1591,6 +1593,7 @@ Layer Style	लेयर स्टाइल
 Layer Style…	लेयर स्टाइल…
 Layer Via Copy	कॉपी द्वारा लेयर
 Layer Via Cut	कट द्वारा लेयर
+Layer Visibility	लेयर दृश्यता
 Layer from Background	बैकग्राउंड से लेयर
 Layer from Background…	बैकग्राउंड से लेयर…
 Layer mask	परत मास्क
@@ -1801,6 +1804,7 @@ Menus	मेनू
 Menus…	मेनू…
 Merge Channels	चैनल्स मर्ज करें
 Merge Channels…	चैनल्स मर्ज करें…
+Merge Clipping Mask	क्लिपिंग मास्क मर्ज करें
 Merge Down	नीचे मर्ज करें
 Merge Group	समूह मर्ज करें
 Merge Layers	लेयर्स मर्ज करें

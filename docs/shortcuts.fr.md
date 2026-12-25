@@ -98,6 +98,8 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Ctrl+2 | Cibler la couche composite |
 | Ctrl+3 à Ctrl+9 | Cibler les couches de couleur puis les couches alpha dans l’ordre du panneau |
 | Ctrl+Alt+2 | Récupérer la luminosité de l’image composite comme sélection |
+| Ctrl+Alt+3 à Ctrl+Alt+9 | Récupérer une couche comme sélection |
+| Touche à gauche du 1 | Afficher ou masquer les couches de couleur |
 | Ctrl+\ | Cibler le masque de fusion du calque actif |
 
 Dans **Édition › Raccourcis clavier**, cochez **Utiliser les anciens raccourcis des couches**

@@ -394,6 +394,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   even outside the document, until you deselect, switch tools or press Enter; without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - In a Multichannel document, the Move tool moves the background with all its inks.
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
+- Layer › Arrange moves several selected layers together, with their clipped layers and groups
+- Converting to Grayscale with a single active channel keeps only that channel, after a question
+- A layer style pasted into a document of another resolution keeps its printed size
+- A layer hidden by the Layers panel filter does not stay selected
 - Image › Duplicate; Image › Trap (8-bit CMYK, or Multichannel converted from CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
   Both this command and **Decontaminate Colors** in Select and Mask retain the document’s precision,

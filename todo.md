@@ -131,7 +131,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   24 Mpx : le masque suit 1 à 4 fois par seconde. Essais `testLiveShares`, `liveSharedLayers`, `propertyLinkFilters`. Reste : outils qui ne calculent
   qu'au relâchement ; affichage OpenGL non vérifié.
 - [x] Historique enregistré dans le `.imagine`, au choix, avec limite de taille, purge et branches (propre à Imagine), série 271
-      (`affinity.md`, 8). Format version 9 seulement quand un historique est présent.
+      (`affinity.md`, 8). Format version 9 seulement quand un historique est présent. Contrôle : 1011 essais ui et `core_test`, 49 essais ASan/UBSan, 4 essais TSan, aucun défaut.
 - [ ] Tranche d'après un calque : le lien se perd à la réouverture d'un `.imagine`.
 - [x] Neuf calques de filtre de plus, série 270 (`affinity.md`, 7) : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de
   niveau, Soufflerie, TSL/TSI, Couleurs NTSC ; Cristallisation : points gardés dans une table, résultat identique au bit près. Essais
@@ -147,7 +147,19 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   luminosité et le contraste, couleurs localisées, pipettes de Niveaux en CMJN et Lab, Niveaux enregistré par Auto dans un PSD ou un `.atn`,
   Taille de l'image toujours sur Automatique, titre de la page web, ordre de Tout fermer, calque vide refusé (Flou uniforme, Réduction du bruit),
   filtres coupés sur une image en Couleurs indexées, Purger hors des actions. L'ouverture de Transformer la
-  sélection et de Déformation de la marionnette s'enregistrait à tort comme une étape (virgule oubliée dans la liste des commandes) : corrigé.
+  sélection et de Déformation de la marionnette s'enregistrait à tort comme une étape (virgule oubliée dans la liste des commandes) : corrigé. Contrôle : 1012 essais ui et `core_test`, 36 essais ASan/UBSan, 5 essais TSan, aucun défaut.
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, calques, série 274 :
+      - sélections mesurées : Contour (#26935), Plage de couleurs par tons (#26931), Sélectionner le sujet (#31679), Décontaminer les
+        couleurs avec un masque (#27187), Zone de mise au point sur le calque actif (#27012), Édition › Contour (#26654) ;
+      - Disposition de plusieurs calques (#30463), Fusionner le masque d'écrêtage (#18936), Calque par Copier et Couper (#30544),
+        Coller le style à la taille imprimée (#30534), Rogner (#26687), Aplatir demande (#30584) ;
+      - Niveaux de gris garde la couche active (#29064), Tons et Contraste automatiques sur un masque ou une couche (#30420),
+        rétablir vise la nouvelle couche ou le masque (#29057, #29235, #31478), Ctrl+Alt+3 à 9 (#27554), touche ` (#29289) ;
+      - filtre des calques : un calque caché ne reste pas choisi (#27780) ; commandes, verrous et modes grisés ; noms d'historique ;
+      - panneau Infos, tailles du document et titre d'onglet (#18003, #27842, #28561) ; Vibrance dans un PSD (#28978).
+- [ ] Reste du lot 86 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), calque Lumière (#6543), sources de
+      Calculs, Plume avec Maj, avertissements PDF/X, vignettes au rapport des pixels (#27931).
+- [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
 - [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
   lus d'un PSD (#27126), Taille de l'image avec réduction du bruit (#14792), Nouveau document (#25926, #26007), Enregistrer sous (#26060, #29163),
   rechargement d'un fichier modifié ailleurs (#21594, #25927), fermeture (#27768, #27772), GIF avec perte (#26483), Camera Raw (#29129, #31103,

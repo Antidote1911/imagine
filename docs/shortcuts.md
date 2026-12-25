@@ -98,6 +98,8 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Ctrl+2 | Target the composite channel |
 | Ctrl+3 through Ctrl+9 | Target the color channels, then the alpha channels in panel order |
 | Ctrl+Alt+2 | Load the composite image’s luminosity as a selection |
+| Ctrl+Alt+3 through Ctrl+Alt+9 | Load a channel as a selection |
+| Key left of 1 | Show or hide the color channels |
 | Ctrl+\ | Target the active layer’s mask |
 
 In **Edit › Keyboard Shortcuts**, select **Use Legacy Channel Shortcuts** and click **OK**.

@@ -707,6 +707,8 @@ Displace…	ಸ್ಥಳಾಂತರಿಸಿ…
 Display Text	ಪಠ್ಯವನ್ನು ಪ್ರದರ್ಶಿಸಿ
 Dissolve	ಡಿಸಾಲ್ವ್
 Distance from path:	ಪಾಥ್‌ನಿಂದ ದೂರ:
+Distribute Horizontally	ಅಡ್ಡವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
+Distribute Vertically	ಲಂಬವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
 Distribute horizontally	ಅಡ್ಡವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
 Distribute vertically	ಲಂಬವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
 Distribution	ಹಂಚಿಕೆ
@@ -1220,6 +1222,7 @@ Layer Style	ಲೇಯರ್ ಶೈಲಿ
 Layer Style…	ಲೇಯರ್ ಶೈಲಿ…
 Layer Via Copy	ನಕಲಿಸುವ ಮೂಲಕ ಲೇಯರ್
 Layer Via Cut	ಕತ್ತರಿಸುವ ಮೂಲಕ ಲೇಯರ್
+Layer Visibility	ಲೇಯರ್ ಗೋಚರತೆ
 Layer from Background…	ಹಿನ್ನೆಲೆಯಿಂದ ಲೇಯರ್…
 Layer mask	ಲೇಯರ್ ಮಾಸ್ಕ್
 Layers to Files…	ಲೇಯರ್‌ಗಳಿಂದ ಫೈಲ್‌ಗಳು…
@@ -1370,6 +1373,7 @@ Menus	ಮೆನುಗಳು
 Menus…	ಮೆನುಗಳು…
 Merge Channels	ಚಾನಲ್‌ಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ
 Merge Channels…	ಚಾನಲ್‌ಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ…
+Merge Clipping Mask	ಕ್ಲಿಪ್ಪಿಂಗ್ ಮಾಸ್ಕ್ ವಿಲೀನಗೊಳಿಸಿ
 Merge Down	ಕೆಳಗಿನದರೊಂದಿಗೆ ವಿಲೀನಗೊಳಿಸಿ
 Merge Group	ಗುಂಪನ್ನು ವಿಲೀನಗೊಳಿಸಿ
 Merge Shape Components	ಆಕಾರದ ಘಟಕಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ

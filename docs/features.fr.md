@@ -437,6 +437,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les garde entiers, même hors du document, jusqu'à la désélection, un changement d'outil ou Entrée ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
+- Calque › Disposition déplace plusieurs calques choisis ensemble, avec leurs calques écrêtés et leurs groupes
+- Convertir en Niveaux de gris avec une seule couche active ne garde que cette couche, après une question
+- Un style de calque collé dans un document d'une autre résolution garde sa taille imprimée
+- Un calque que le filtre du panneau Calques cache ne reste pas sélectionné
 - Image › Dupliquer ; Image › Recouvrement (CMJN et Multicouche issu du CMJN, 8 bits : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
 - **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
   calque reste intacte. La commande et l’option **Décontaminer les couleurs** de Sélectionner et masquer

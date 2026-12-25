@@ -13306,10 +13306,6 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Cut</translation>
     </message>
     <message>
-        <source>Impossible d&apos;exécuter la commande : la zone sélectionnée est vide.</source>
-        <translation>Could not complete the command because the selected area is empty.</translation>
-    </message>
-    <message>
         <source>Remplir</source>
         <translation>Fill</translation>
     </message>

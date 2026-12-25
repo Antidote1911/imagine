@@ -906,6 +906,8 @@ Distance:	અંતર:
 Distort	વિકૃત કરો
 Distortion:	વિકૃતિ:
 Distribute	સરખું વહેંચો
+Distribute Horizontally	આડી દિશામાં સરખું વહેંચો
+Distribute Vertically	ઊભી દિશામાં સરખું વહેંચો
 Distribute horizontally	આડી દિશામાં સરખું વહેંચો
 Distribute vertically	ઊભી દિશામાં સરખું વહેંચો
 Distribution	વિતરણ
@@ -1594,6 +1596,7 @@ Layer Style	લેયર શૈલી
 Layer Style…	લેયર શૈલી…
 Layer Via Copy	નકલ કરીને લેયર
 Layer Via Cut	કાપીને લેયર
+Layer Visibility	લેયરની દૃશ્યતા
 Layer from Background…	પૃષ્ઠભૂમિમાંથી લેયર…
 Layer mask	લેયર માસ્ક
 Layer:	લેયર:
@@ -1801,6 +1804,7 @@ Menus	મેનુ
 Menus…	મેનુ…
 Merge Channels	ચૅનલ ભેળવો
 Merge Channels…	ચૅનલ ભેળવો…
+Merge Clipping Mask	ક્લિપિંગ માસ્ક ભેળવો
 Merge Down	નીચેના સાથે ભેળવો
 Merge Group	જૂથ ભેળવો
 Merge Layers	લેયર ભેળવો
