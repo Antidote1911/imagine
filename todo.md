@@ -70,6 +70,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] « Tout verrouiller » garde aussi les masques (PhotoCraft `mask_lock_all.rs`), série 260 : peindre, remplir, coller, supprimer, réinitialiser et ajouter
   un masque sont refusés, comme Coller dedans et dehors dans un groupe tout verrouillé ; le verrou des pixels empêche d'appliquer le masque.
   Ajouter un masque le donne à tous les calques choisis qui n'en ont pas, en une étape. Essai `maskLockAll`.
+- Contrôle des séries 259 et 260 : 987 essais d'interface et `core_test` sans échec ; 41 puis 60 essais liés sous AddressSanitizer et UBSan, aucun défaut.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.
