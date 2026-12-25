@@ -2915,7 +2915,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
              if (refusesHiddenTransform()) return;
-             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session())) && !c->repeatTransform(*tools_.lastTransform))
+             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session(), true)) && !c->repeatTransform(*tools_.lastTransform))
                  statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
          }}},
         {QStringLiteral("image.canvasSize"), {[this] { canvasSizeDialog(); }}},
@@ -4507,6 +4507,10 @@ void MainWindow::createMenus()
         toggle("view.show.canvasGuides", &canvasGuides_);
         toggle("view.show.artboardGuides", &artboardGuides_);
         toggle("view.lockGuides", &viewExtras_.lockGuides);
+        // Un repère verrouillé ne reste pas choisi (PhotoCraft #29716)
+        connect(panels[QStringLiteral("view.lockGuides")], &QAction::toggled, this, [this](bool on) {
+            if (CanvasWidget* c = currentCanvas(); on && c) c->clearSelectedGuides();
+        });
         toggle("view.snap", &viewExtras_.snap);
         toggle("view.snapTo.guides", &viewExtras_.snapGuides);
         toggle("view.snapTo.grid", &viewExtras_.snapGrid);
@@ -7750,7 +7754,7 @@ bool MainWindow::canPaint(Session* s)
 
 // Une transformation peut commencer : PhotoCraft la refuse avant d'ouvrir sa boîte. Elle ne peint pas, donc un texte reste
 // un texte et le verrou des pixels ne compte que pour les pixels sélectionnés (#28136)
-bool MainWindow::canTransform(Session* s)
+bool MainWindow::canTransform(Session* s, bool again)
 {
     if (s->alphaTarget() >= 0) return true;
     const auto refuse = [this](const QString& why, const img::Layer& l) {
@@ -7758,6 +7762,7 @@ bool MainWindow::canTransform(Session* s)
         return false;
     };
     if (const std::vector<int> many = s->transformMembers(); !many.empty()) {
+        if (!again && s->backgroundAmong()) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(0));
         for (int k : many) // un seul verrouillé l'empêche
             if (s->transformLocked(k)) return refuse(tr("Impossible de transformer : le calque « %1 » est verrouillé."), s->doc().layer(k));
         return true;
@@ -8961,7 +8966,7 @@ void MainWindow::layersToFiles()
 
 // Fichier › Automatisation › Rogner et redresser les photos (règles de PhotoCraft) : les photos posées sur un
 // scan (l'image fusionnée, dans la sélection s'il y en a une) s'ouvrent chacune droite dans un nouveau document ;
-// le document d'origine ne change pas.
+// le document d'origine ne change pas, sauf sa sélection.
 void MainWindow::cropAndStraightenPhotos()
 {
     Session* s = idleSession();
@@ -8978,6 +8983,8 @@ void MainWindow::cropAndStraightenPhotos()
         QMessageBox::information(this, tr("Imagine"), tr("Aucune photo n'a été trouvée sur un fond uniforme."));
         return;
     }
+    // Le scan ne perd que sa sélection, en un état de l'historique (PhotoCraft #29955)
+    if (s->doc().hasSelection()) s->setSelection({}, tr("Rogner et redresser les photos"));
     const QString source = QFileInfo(s->title()).completeBaseName().isEmpty() ? s->title() : QFileInfo(s->title()).completeBaseName();
     for (size_t k = 0; k < photos.size(); ++k) {
         auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
@@ -12534,7 +12541,14 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
         }
         return;
     }
-    if (Session* s = idleSession()) s->turnLayer(turn);
+    Session* s = idleSession();
+    if (!s) return;
+    if (s->backgroundAmong()) {
+        const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
+        QMessageBox::warning(this, tr("Imagine"), flip ? tr("Symétrie impossible : le calque est verrouillé.") : tr("Rotation impossible : le calque est verrouillé."));
+        return;
+    }
+    s->turnLayer(turn);
 }
 
 Session* MainWindow::idleSession() const

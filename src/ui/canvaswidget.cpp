@@ -2269,10 +2269,7 @@ std::optional<QString> CanvasWidget::transformHint() const
         return tr("Faites glisser pour faire pivoter la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
     if (handle && (transformMode_ == M::Skew || transformMode_ == M::Distort || transformMode_ == M::Perspective))
         return tr("Faites glisser pour incliner la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
-    // Un texte ne se tord pas : Ctrl n'y change rien et le coin reste une mise à l'échelle
-    const img::Layer* active = session_->doc().activeLayer();
-    const bool text = active && active->text;
-    if (corner && (text || (!t.quad && !hintMods_.testFlag(Qt::ControlModifier))))
+    if (corner && !t.quad && !hintMods_.testFlag(Qt::ControlModifier))
         return tr("Faites glisser pour mettre la boîte à l’échelle depuis son coin. Entrée valide la transformation ; Échap l’annule.");
     return std::nullopt;
 }
@@ -7157,7 +7154,19 @@ bool CanvasWidget::beginContentAwareScale()
 
 bool CanvasWidget::repeatTransform(const TransformState& last)
 {
-    if (isTransforming() || !beginTransform(TransformMode::Free, false, false, {}, true)) return false;
+    if (isTransforming()) return false;
+    // Avec l'arrière-plan, choisi ou lié, tous les calques bougent entiers et la sélection disparaît (PhotoCraft #28318)
+    const bool withBackground = !pathTransformTarget() && session_->againTakesBackground();
+    if (withBackground) {
+        if (drag_ != Drag::None || stroke_ || !session_->beginTransformWithBackground()) return false;
+        tools_->transform.start(QRectF(session_->floatingBox()));
+        transformMode_ = TransformMode::Free;
+        cropEdited_ = false;
+        warpClick_.reset();
+        warpSelected_.clear();
+    } else if (!beginTransform(TransformMode::Free, false, false, {}, true)) {
+        return false;
+    }
     TransformState& t = tools_->transform;
     if (t.placed) t.start(t.placed->frame); // sur la boîte droite, comme la transformation retenue
     const auto barMethod = std::pair{t.method, t.methodPicked}; // le choix de la barre reste celui de la prochaine boîte
@@ -7249,8 +7258,13 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
     int part = transformPart_;
     // Coins libres : Torsion, Perspective, ou Ctrl sur un coin (Ctrl + Alt + Maj : perspective), comme Photoshop
     const bool perspective = transformMode_ == TransformMode::Perspective || (part < 8 && part % 2 == 0 && ctrl && alt && shift);
-    const img::Layer* active = session_->doc().activeLayer();
-    const bool text = active && active->text; // un texte ne se tord pas
+    const bool text = session_->transformingText(); // un texte ne se tord pas
+    // Ctrl sur un coin incline alors la boîte : le bord du haut ou du bas suit le pointeur en entier (PhotoCraft #25351)
+    if (text && ctrl && !t.contentAware && part < 8 && part % 2 == 0 && transformMode_ != TransformMode::Rotate) {
+        const int side = part < 4 ? 1 : 5;
+        mouse = transformStart_.map(boxHandle(t.box, side)) + mouse - pressDoc_;
+        part = side;
+    }
     if (!text && !t.contentAware && (t.quad || transformMode_ == TransformMode::Distort || perspective || (part < 8 && part % 2 == 0 && ctrl))) {
         t.makeQuad();
         auto& q = *t.quad;

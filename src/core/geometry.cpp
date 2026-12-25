@@ -995,7 +995,6 @@ Rect layerFrame(const Layer& layer)
             const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
             b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
         }
-    b = shownThroughMask(layer, b);
     if (b.empty() && (layer.adjustment || layer.filterLayer) && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
     return b;
 }

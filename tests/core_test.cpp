@@ -16289,6 +16289,22 @@ static void testScripts()
     img::Document e(10, 10);
     e.addLayer("seul");
     CHECK(img::deleteEmptyLayers(e) == 0 && e.layerCount() == 1);
+    // Tout verrouiller garde un calque vide, et tout ce que contient un groupe ; un groupe sans calque part quand même
+    // (PhotoCraft #30018)
+    img::Document k(10, 10);
+    k.addLayer("fond");
+    k.layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+    k.addLayer("vide verrouillé");
+    k.layer(k.active()).locks = img::LockAll;
+    k.addGroup("groupe verrouillé");
+    k.layer(k.active()).locks = img::LockAll;
+    k.addLayer("vide dedans");
+    k.setActive(0);
+    k.addGroup("groupe sans calque");
+    k.layer(k.active()).locks = img::LockAll;
+    k.refreshGroupLocks();
+    CHECK(k.layerCount() == 5 && img::deleteEmptyLayers(k) == 1 && k.layerCount() == 4);
+    for (int i = 0; i < k.layerCount(); ++i) CHECK(k.layer(i).name != "groupe sans calque");
     // Aplatir tous les masques : le masque activé est appliqué, le désactivé reste
     img::Document m(10, 10);
     m.addLayer("a");
@@ -21176,15 +21192,17 @@ static void testLayerRemovalAndFrames()
     l.mask = LayerMask(0);
     CHECK(layerFrame(l) == (Rect{0, 0, 40, 30})); // tout caché : le calque garde son cadre
     l.mask->pixels.fillRect({5, 6, 10, 8}, {255, 255, 255, 255});
-    CHECK(layerFrame(l) == (Rect{5, 6, 10, 8}));
+    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30})); // le masque ne coupe pas le cadre
+    const auto shown = [&] { return shownThroughMask(l, contentBounds(l)); };
+    CHECK(shown() == (Rect{5, 6, 10, 8}));
     l.mask->density = 0.5f;
-    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    CHECK(shown() == (Rect{0, 0, 40, 30}));
     l.mask->density = 1.f;
     l.mask->linked = false;
-    CHECK(layerFrame(l) == (Rect{0, 0, 40, 30}));
+    CHECK(shown() == (Rect{0, 0, 40, 30}));
     l.mask->linked = true;
     l.mask->feather = 1.f;
-    const Rect soft = layerFrame(l);
+    const Rect soft = shown();
     CHECK(soft.w > 10 && soft.w < 40 && soft.x < 5);
 
     // Un calque à moitié opaque avec un bord d'un pixel plus clair : le trou garde l'opacité de l'entourage
@@ -42601,6 +42619,51 @@ static void testExactGeometry()
 // Remplir et Contour (FillOptions::fillRule) : les huit modes à règle de Fond prennent l'opacité et la couverture de la
 // sélection dans le mélange, en 8 et 16 bits ; les autres modes, la pleine force et le 32 bits gardent le mélange du
 // résultat avec le dessous. Valeurs mesurées reprises de PhotoCraft (#27894), pour la couleur 200, 90, 30.
+// Un document Bitmap reste noir et blanc après Remplir et Remplir le tracé (PhotoCraft #17475, #29262)
+static void testBitmapFill()
+{
+    const auto color = std::make_shared<DocumentColor>();
+    color->format = {ColorMode::Bitmap, SampleType::U8};
+    const auto sheet = [&] {
+        Layer l;
+        l.pixels.setColor(color);
+        fillColor(l, {0, 0, 40, 40}, Rgba8{255, 255, 255, 255}, {}, {});
+        return l;
+    };
+    const auto count = [](const Layer& l, Rect r) {
+        std::array<int, 3> n{}; // noirs, blancs, gris
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x) {
+                const int v = l.pixelAt(x, y).r;
+                ++n[v == 0 ? 0 : v == 255 ? 1 : 2];
+            }
+        return n;
+    };
+    const Rect all{0, 0, 40, 40};
+    // Une sélection aux bords doux, une couleur moyenne : aucun gris
+    Mask soft = featherSelection(Mask::rect(40, 40, {10, 10, 20, 20}), 3, false);
+    Layer l = sheet();
+    fillColor(l, all, Rgba8{0, 0, 0, 255}, soft, {});
+    CHECK(count(l, all)[2] == 0 && l.pixelAt(20, 20).r == 0 && l.pixelAt(1, 1).r == 255);
+    fillColor(l, all, Rgba8{140, 140, 140, 255}, soft, {});
+    CHECK(count(l, all)[2] == 0 && l.pixelAt(20, 20).r == 255);
+    fillColor(l, all, Rgba8{200, 30, 30, 255}, {}, {});
+    CHECK(count(l, all)[0] == 1600);
+    // L'opacité est un interrupteur à 50 % ; en Fondu, elle reste une chance par pixel
+    FillOptions o;
+    o.opacity = 0.49f;
+    fillColor(l, all, Rgba8{255, 255, 255, 255}, {}, o);
+    CHECK(count(l, all)[0] == 1600);
+    o.opacity = 0.5f;
+    fillColor(l, all, Rgba8{255, 255, 255, 255}, {}, o);
+    CHECK(count(l, all)[1] == 1600);
+    o.opacity = 0.3f;
+    o.mode = BlendMode::Dissolve;
+    fillColor(l, all, Rgba8{0, 0, 0, 255}, {}, o);
+    const auto n = count(l, all);
+    CHECK(n[2] == 0 && n[0] > 0 && n[0] < 800);
+}
+
 static void testFillRule()
 {
     // En Lab, Normal sous 100 % se mélange sur L, a et b, comme un calque (PhotoCraft #27909)
@@ -43963,6 +44026,7 @@ static void testFrequencySeparation()
     X(testExactAdjustments) \
     X(testExactGeometry) \
     X(testFillRule) \
+    X(testBitmapFill) \
     X(testExactPaint) \
     X(testExactMasks) \
     X(testColorModes) \

@@ -5018,7 +5018,7 @@ private slots:
         QTest::keyClick(c, Qt::Key_Escape);
         QVERIFY(!c->isTransforming());
         QCOMPARE(shown(), QString());
-        // Un texte ne se tord pas : Ctrl sur un coin reste une mise à l'échelle
+        // Un texte ne se tord pas : Ctrl sur un coin incline la boîte (PhotoCraft #25351)
         img::TextContent t;
         t.text = "Texte";
         t.size = 40;
@@ -5029,8 +5029,92 @@ private slots:
         QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free));
         const QRectF box = w.tools().transform.box;
         QVERIFY(!b.empty() && box.isValid());
-        QCOMPARE(during(box.bottomRight(), {20, 20}, Qt::ControlModifier), scale);
+        QCOMPARE(during(box.bottomRight(), {20, 20}, Qt::ControlModifier), QString());
+        const TransformState& state = w.tools().transform;
+        const auto went = [&](QPointF corner, QPointF by) { return QLineF(state.map(corner), corner + by).length() < 1.5; };
+        QVERIFY(!state.quad);
+        QVERIFY(went(box.bottomRight(), {20, 20}) && went(box.bottomLeft(), {20, 20}) && went(box.topLeft(), {}) && went(box.topRight(), {}));
         c->cancelTransform();
+        // Avec un carré dans la même boîte : même inclinaison, le texte reste un texte
+        s->addLayer();
+        const int square = s->doc().active();
+        s->doc().layer(square).pixels.fillRect({20, 20, 40, 40}, {255, 0, 0, 255});
+        s->pixelsChanged(QRect(20, 20, 40, 40));
+        s->commit(QStringLiteral("Carré"));
+        s->setActiveLayer(square);
+        s->toggleLayerSelected(text);
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Free));
+        const QRectF both = w.tools().transform.box;
+        during(both.topLeft(), {30, 10}, Qt::ControlModifier);
+        QVERIFY(!state.quad);
+        QVERIFY(went(both.topLeft(), {30, 10}) && went(both.topRight(), {30, 10}) && went(both.bottomLeft(), {}) && went(both.bottomRight(), {}));
+        c->commitTransform();
+        QVERIFY(s->doc().layer(text).text);
+    }
+
+    // Transformer à nouveau avec l'arrière-plan, choisi ou lié à un autre calque : tous bougent, la sélection disparaît
+    // (PhotoCraft #28318) ; la boîte, les rotations et les symétries le refusent (#28315)
+    void transformAgainWithBackground()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        Session* s = c->session();
+        s->addLayer();
+        const int square = s->doc().active();
+        s->doc().layer(square).pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 100, 100));
+        s->commit(QStringLiteral("Carré"));
+        QVERIFY(s->doc().hasBackground());
+        // Une transformation à répéter : 30 pixels vers la droite
+        QVERIFY(c->beginTransform());
+        w.tools().transform.x += 30;
+        c->commitTransform();
+        QCOMPARE(int(s->doc().layer(square).pixelAt(45, 15).a), 255);
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        QString said;
+        const auto warned = [&](const std::function<void()>& act) {
+            said.clear();
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    said = box->text();
+                    box->accept();
+                }
+            });
+            act();
+            QApplication::processEvents();
+            return said;
+        };
+        for (const bool linked : {false, true}) {
+            if (linked) {
+                s->setActiveLayer(square);
+                s->toggleLayerSelected(0);
+                s->toggleLinkLayers();
+                s->setActiveLayer(square);
+            } else {
+                s->setActiveLayer(square);
+                s->toggleLayerSelected(0);
+                const int steps = s->history().index();
+                QCOMPARE(warned([&] { w.turnLayerOrBox(img::Turn::FlipHorizontal); }), QStringLiteral("Symétrie impossible : le calque est verrouillé."));
+                QCOMPARE(warned([&] { w.turnLayerOrBox(img::Turn::Rotate90Cw); }), QStringLiteral("Rotation impossible : le calque est verrouillé."));
+                QVERIFY(warned([&] { run("edit.freeTransform"); }).contains(QStringLiteral("verrouillé")));
+                QVERIFY(!c->isTransforming());
+                QCOMPARE(s->history().index(), steps);
+            }
+            s->setSelection(img::Mask::rect(100, 100, {0, 0, 50, 50}), QStringLiteral("Rectangle de sélection"));
+            const int steps = s->history().index();
+            run("edit.transform.again");
+            QCOMPARE(s->history().index(), steps + 1);
+            QVERIFY(!s->doc().hasBackground() && !s->doc().hasSelection());
+            QCOMPARE(QString::fromStdString(s->doc().layer(0).name), QStringLiteral("Calque 0"));
+            QCOMPARE(int(s->doc().layer(0).pixelAt(10, 80).a), 0);
+            QCOMPARE(int(s->doc().layer(0).pixelAt(60, 80).a), 255);
+            QCOMPARE(int(s->doc().layer(square).pixelAt(75, 15).a), 255);
+            s->undo();
+            QVERIFY(s->doc().hasBackground() && s->doc().hasSelection());
+            s->undo();
+        }
     }
 
     void infoPanelAndColorSampler()
@@ -27290,6 +27374,30 @@ private slots:
         QVERIFY(!s->hiddenForTransform() && on("edit.freeTransform"));
     }
 
+    // La boîte entoure tout le calque, un masque qui n'en montre qu'une partie compris (PhotoCraft #28490)
+    void transformBoxIgnoresMask()
+    {
+        MainWindow w;
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        Session* s = c->session();
+        s->addLayer();
+        const int k = s->doc().active();
+        img::Layer& l = s->doc().layer(k);
+        l.pixels.fillRect({10, 10, 60, 40}, {255, 0, 0, 255});
+        l.mask.emplace(0);
+        l.mask->pixels.fillRect({10, 10, 20, 40}, {255, 255, 255, 255});
+        s->commit(QStringLiteral("Masque"));
+        QVERIFY(c->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(10, 10, 60, 40));
+        c->cancelTransform();
+        // La symétrie tourne autour du calque entier : la partie visible passe à droite
+        s->turnLayer(img::Turn::FlipHorizontal);
+        const img::Layer& after = s->doc().layer(k);
+        QCOMPARE(img::contentBounds(after), (img::Rect{10, 10, 60, 40}));
+        QCOMPARE(int(after.mask->value(65, 20)), 255);
+        QCOMPARE(int(after.mask->value(15, 20)), 0);
+    }
+
     // Verrous et transformation (PhotoCraft #28136) : une sélection sur un calque de pixels ne craint que le verrou de ses
     // pixels, le reste ne craint que celui de la position ; les menus sont grisés par la même règle
     void transformLocksAndSelection()
@@ -42595,7 +42703,10 @@ private slots:
         w.command(QStringLiteral("view.clearSelectedGuides"))->trigger();
         QCOMPARE(d.guides.size(), size_t(4));
         // Verrouiller les repères : plus de déplacement
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(d.guides[1].position, 70));
+        QVERIFY(!canvas->selectedGuides().empty());
         w.command(QStringLiteral("view.lockGuides"))->trigger();
+        QVERIFY(canvas->selectedGuides().empty()); // un repère verrouillé n'est plus sélectionné (PhotoCraft #29716)
         const double before = d.guides[1].position;
         drag(at(before, 70), at(before + 20, 70));
         QCOMPARE(d.guides[1].position, before);
@@ -72142,12 +72253,16 @@ private slots:
         QTRY_VERIFY(!crop->isEnabled());
         s->setActiveLayer(1);
         QTRY_VERIFY(crop->isEnabled());
+        // La sélection du scan disparaît, une étape de son historique (PhotoCraft #29955)
+        s->setSelection(img::Mask::rect(600, 440, {0, 0, 600, 440}), QStringLiteral("Tout sélectionner"));
         const int before = s->history().index();
         crop->trigger();
-        // Deux nouveaux documents, droits, de la taille des photos ; le scan ne change pas
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(QString::fromStdString(s->history().label(before + 1)), QStringLiteral("Rogner et redresser les photos"));
+        // Deux nouveaux documents, droits, de la taille des photos ; les pixels du scan ne changent pas
         QTabWidget* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
         QCOMPARE(tabs->count(), 3);
-        QCOMPARE(s->history().index(), before);
+        QCOMPARE(s->history().index(), before + 1);
         Session* last = w.currentSession();
         QVERIFY(last != s && last->title().endsWith(QStringLiteral(" copie 2")));
         QVERIFY(std::abs(last->doc().width() - 200) <= 4 && std::abs(last->doc().height() - 120) <= 4);

@@ -1309,6 +1309,11 @@ public:
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }
     // Les calques qu'une transformation emporterait ensemble (vide : le calque actif seul)
     std::vector<int> transformMembers() const;
+    // L'arrière-plan choisi avec d'autres calques : la boîte, les rotations et les symétries le refusent, verrouillé
+    // (PhotoCraft #11101, #28315) ; Transformer à nouveau l'emporte, lié ou choisi, et il devient un calque (#28318)
+    bool backgroundAmong() const;
+    bool againTakesBackground() const;
+    bool beginTransformWithBackground(); // tous ces calques entiers, quelle que soit la sélection
     // Parmi eux, ceux qu'une sélection de pixels limite : les calques de pixels, de réglage et de remplissage choisis
     // eux-mêmes. Un groupe et ses calques, un texte, une forme et un objet dynamique se transforment entiers (PhotoCraft)
     bool limitedBySelection(int layer) const;
@@ -1316,6 +1321,7 @@ public:
     std::optional<img::Rect> limitedFrame(int layer) const;
     // La sélection suit la boîte
     bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
+    bool transformingText() const; // un texte, seul ou parmi plusieurs calques : la boîte ne se tord pas
     bool transformingOutline() const { return floating_ && floating_->outline; }
     // Transformer la symétrie (PhotoCraft begin_symmetry) : la boîte entoure les axes d'une symétrie droite, à travers la
     // zone de travail, ou le tracé d'où vient la symétrie. La validation fait un état « Transformer le tracé ».
@@ -1359,6 +1365,7 @@ public:
     bool transformGreyed(bool ownMask = true) const;
     // Les calques et groupes qu'une transformation emporte : les choisis et ceux qui leur sont liés (PhotoCraft box_targets)
     std::vector<int> transformBlocks() const;
+    bool linkedBackground_ = false; // transformBlocks() prend aussi un arrière-plan seulement lié
     // Le cadre de la boîte : la sélection qui limite les pixels ou le masque, sinon leur contenu (PhotoCraft #5297)
     QRect floatingBox() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
@@ -1662,6 +1669,7 @@ private:
         QString smartCommand;  // déformation d'un objet dynamique en filtre : sa commande, celui qu'on modifie, ses réglages
         int smartReplace = -1;
         std::vector<std::string> smartOpened;
+        bool dropSelection = false;          // Transformer à nouveau avec l'arrière-plan : la sélection disparaît
         std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         std::vector<img::Layer> originals;   // ces calques avant la transformation
         // Ceux que selection limite (vide : aucun) : la partie qui bouge, le calque sans elle, et le cadre de la partie

@@ -279,7 +279,7 @@ bool fitFrame(Document& doc, int frame, FrameFit how, Resample method)
             bx0 = std::min(bx0, x), by0 = std::min(by0, y), bx1 = std::max(bx1, x), by1 = std::max(by1, y);
         }
     } else {
-        const Rect b = child.group ? shownBounds(doc, at) : contentBounds(child);
+        const Rect b = child.group ? shownBounds(doc, at) : shownThroughMask(child, contentBounds(child));
         bx0 = b.x, by0 = b.y, bx1 = b.right(), by1 = b.bottom();
     }
     if (bx1 <= bx0 || by1 <= by0) return false;

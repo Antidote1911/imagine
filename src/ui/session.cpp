@@ -5012,6 +5012,7 @@ void Session::turnLayer(img::Turn turn)
     if (!many.empty() && !limited) {
         // Groupe ou plusieurs calques : ils tournent ensemble, autour du centre de leur cadre commun
         img::Rect frame;
+        if (backgroundAmong()) return;
         for (int i : many) {
             const img::Layer& l = doc_.layer(i);
             if (transformLocked(i)) return;
@@ -5068,10 +5069,8 @@ void Session::turnLayer(img::Turn turn)
         }
         layer->text = std::make_shared<const img::TextContent>(std::move(t));
     } else {
-        // Autour de ce que le masque laisse voir, comme le cadre de Transformation manuelle
-        const img::Rect content = img::contentBounds(*layer);
-        const img::Rect about = frame ? toRect(frame->toAlignedRect()) : img::shownThroughMask(*layer, content);
-        img::turnLayer(*layer, turn, frame || about != content ? &about : nullptr);
+        const img::Rect about = frame ? toRect(frame->toAlignedRect()) : img::Rect{};
+        img::turnLayer(*layer, turn, frame ? &about : nullptr);
     }
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
     geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
@@ -5768,12 +5767,37 @@ std::vector<int> Session::transformBlocks() const
     const std::vector<int> moved = movedBlocks();
     std::vector<int> out;
     for (int i : moved) {
-        bool carried = doc_.layer(i).background && !doc_.isSelected(i); // un lien n'emporte pas l'arrière-plan
+        // Un lien n'emporte pas l'arrière-plan, sauf dans Transformer à nouveau
+        bool carried = doc_.layer(i).background && !doc_.isSelected(i) && !linkedBackground_;
         for (int p = doc_.parentOf(i); p >= 0 && !carried; p = doc_.parentOf(p)) carried = std::ranges::find(moved, p) != moved.end();
         if (!carried) out.push_back(i);
     }
     std::ranges::sort(out);
     return out;
+}
+
+bool Session::backgroundAmong() const
+{
+    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || !doc_.hasBackground() || !doc_.isSelected(0)) return false;
+    return doc_.selectedBlocks().size() > 1;
+}
+
+bool Session::againTakesBackground() const
+{
+    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || !doc_.hasBackground()) return false;
+    const std::vector<int> moved = movedBlocks();
+    return moved.size() > 1 && std::ranges::find(moved, 0) != moved.end() && doc_.selectedBlocks() != std::vector<int>{0};
+}
+
+bool Session::beginTransformWithBackground()
+{
+    if (floating_ || !againTakesBackground()) return false;
+    linkedBackground_ = true;
+    const std::vector<int> members = transformMembers();
+    linkedBackground_ = false;
+    if (!beginTransformMany(members, true, false, false)) return false;
+    floating_->dropSelection = true;
+    return true;
 }
 
 Session::FilterNotice Session::transformFilterNotice() const
@@ -5847,8 +5871,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         // Le cadre de la forme, contour compris
         const double reach = layer->stroke ? img::strokeReach(*layer->stroke) : 0.0;
         const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
-        const img::Rect b = img::shownThroughMask(
-            *layer, {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0)});
+        const img::Rect b{x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0)};
         f.selection = img::Mask();
         f.rect = toQRect(b);
         f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
@@ -5895,10 +5918,10 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
     } else {
         rest.pixels.clear();
     }
-    img::Rect b = img::shownThroughMask(*layer, img::contentBounds(f.source));
+    img::Rect b = img::contentBounds(f.source); // les pixels que cache un masque aussi (PhotoCraft #28490)
     if (auto plain = bare ? img::withoutSmartFilters(*layer) : std::nullopt) {
         // La boîte reste sur le résultat filtré, ou se pose sur la source quand il n'en reste rien
-        if (const img::Rect area = img::shownThroughMask(*layer, img::contentBounds(*plain)); !area.empty()) {
+        if (const img::Rect area = img::contentBounds(*plain); !area.empty()) {
             f.box = toQRect(b.empty() ? area : b);
             f.source = std::move(*plain);
             f.bare = true;
@@ -5940,6 +5963,14 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
     return true;
 }
 
+
+// Un masque délié, un contour de sélection et un tracé se transforment sans le texte de leur calque
+bool Session::transformingText() const
+{
+    if (!floating_ || floating_->outline || floating_->maskOnly || floating_->ofPath()) return false;
+    if (floating_->members.empty()) return bool(doc_.layer(floating_->layer).text);
+    return std::any_of(floating_->members.begin(), floating_->members.end(), [&](int k) { return bool(doc_.layer(k).text); });
+}
 
 std::vector<int> Session::transformMembers() const
 {
@@ -6083,6 +6114,10 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
             }
             if (l.mask && (l.mask->linked || !l.hasPixels())) img::moveMaskPart(*l.mask, f.selection, part.mask);
             if (l.vmask && l.vmask->linked) part.vector(l);
+        }
+        if (f.dropSelection && doc_.hasSelection()) {
+            lastSelection_ = doc_.selection();
+            doc_.setSelection({});
         }
         // La sélection suit une seule fois
         if (!f.selection.empty()) doc_.setSelection(part.selection(f.selection));

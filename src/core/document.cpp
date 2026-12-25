@@ -3035,19 +3035,21 @@ bool emptyPixels(const Layer& l)
 
 int deleteEmptyLayers(Document& doc)
 {
-    // Vide : calque de pixels sans pixel ni masque ; groupe dont tous les enfants sont vides
+    // Vide : calque de pixels sans pixel, masque ni style ; groupe dont tous les enfants sont vides. Tout verrouiller garde
+    // le calque, et sur un groupe tout ce qu'il contient ; un groupe sans aucun calque part même verrouillé (PhotoCraft #30018)
     const int n = doc.layerCount();
     std::vector<uint8_t> empty(static_cast<size_t>(n), 0);
     for (int i = 0; i < n; ++i) {
         const Layer& l = doc.layer(i);
         if (l.group) continue;
-        empty[static_cast<size_t>(i)] = l.hasPixels() && !l.mask && emptyPixels(l);
+        empty[static_cast<size_t>(i)] = l.hasPixels() && !l.mask && !l.style && !(l.allLocks() & LockAll) && emptyPixels(l);
     }
     // Groupes : leurs enfants sont plus bas dans la pile ; du bas vers le haut, un groupe vient après eux
     for (int i = 0; i < n; ++i) {
         if (!doc.isGroup(i)) continue;
-        bool all = true;
-        for (int c : doc.childrenOf(i)) all = all && empty[static_cast<size_t>(c)];
+        const std::vector<int> children = doc.childrenOf(i);
+        bool all = !((children.empty() ? doc.layer(i).groupLocks : doc.layer(i).allLocks()) & LockAll);
+        for (int c : children) all = all && empty[static_cast<size_t>(c)];
         empty[static_cast<size_t>(i)] = all && !doc.layer(i).frame; // un cadre vide attend son image : il reste
     }
     const uint64_t activeUid = doc.activeLayer() ? doc.activeLayer()->uid : 0;
