@@ -123,6 +123,8 @@
 {"Edition/Transformation", "Fractionner la déformation transversalement", "", "edit.transform.splitWarpCrosswise", "Edit/Transform", "Split Warp Crosswise"},
 {"Edition/Transformation", "Supprimer le fractionnement de déformation", "", "edit.transform.removeWarpSplit", "Edit/Transform", "Remove Warp Split"},
 {"Edition/Transformation", "---", "", "---", "Edit/Transform", "---"},
+{"Edition/Transformation", "Convertir le point d'ancrage de la déformation", "", "edit.transform.convertWarpAnchorPoint", "Edit/Transform", "Convert Warp Anchor Point"},
+{"Edition/Transformation", "---", "", "---", "Edit/Transform", "---"},
 {"Edition/Transformation", "Afficher/masquer les repères", "", "edit.transform.toggleWarpGuides", "Edit/Transform", "Toggle Guides"},
 {"Edition/Transformation", "---", "", "---", "Edit/Transform", "---"},
 {"Edition/Transformation", "Rotation 180°", "", "edit.transform.rotate180", "Edit/Transform", "Rotate 180°"},

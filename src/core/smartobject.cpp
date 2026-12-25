@@ -891,6 +891,7 @@ std::optional<StoredWarp> storedWarp(const Layer& l)
             if (!std::isfinite(p[0]) || !std::isfinite(p[1])) return std::nullopt;
         }
         out.warp.bounds = out.overSource ? b : out.box;
+        out.warp.keepCorners(w.corners);
     }
     const std::vector<double> one{0, 1};
     const bool grid = w.style == WarpStyle::Custom && w.mesh;
@@ -920,6 +921,7 @@ bool replaceStoredWarp(Layer& l, const Warp& w, bool overSource)
         back.bounds = w.bounds;
         back.mesh = w.toMesh();
         for (P2& p : back.mesh->points) p = through(*inverse, p);
+        back.keepCorners(w.corners);
         if (!back.isIdentity()) sm.steps.emplace_back(std::move(back));
         appendStep(sm.steps, t);
     } else {

@@ -18094,6 +18094,36 @@ static void testWarp()
     const P2 at = BezierMesh::identity(box, 1, 1).eval(0.4, 0.6);
     CHECK(near(q.eval(0.4, 0.6), P2{at[0] + 7, at[1] + 3}));
     CHECK(near(q.points[0], qb[0]) && near(q.points[15], qb[15])); // les coins ne bougent pas
+    // Poignées d'un point lisse : celle d'en face et les deux de la ligne qui croise tournent du même angle, longueurs
+    // gardées ; d'un point d'angle, elle bouge seule (PhotoCraft #28381, #28872)
+    {
+        Warp k;
+        k.bounds = {0, 0, 120, 120};
+        k.mesh = BezierMesh::identity(k.bounds, 2, 2);
+        const size_t n = k.mesh->nx(), mid = 3 * n + 3;
+        const std::vector<P2> start = k.mesh->points;
+        const auto pt = [&](size_t i) { return k.mesh->points[i]; };
+        k.dragPoint(start, mid + 1, {-20, 20}); // la poignée de droite, à 20 du centre, passe dessous
+        CHECK(near(pt(mid + 1), P2{60, 80}) && near(pt(mid - 1), P2{60, 40}));
+        CHECK(near(pt(mid + n), P2{40, 60}) && near(pt(mid - n), P2{80, 60}));
+        CHECK(near(pt(mid), P2{60, 60}));
+        // Un point du bord : la ligne du bord tourne, la poignée vers l'intérieur reste
+        k.mesh->points = start;
+        k.dragPoint(start, 4, {-20, 20});
+        CHECK(near(pt(4), P2{60, 20}) && near(pt(2), P2{60, -20}) && near(pt(3 + n), P2{start[3 + n][0], start[3 + n][1]}));
+        // Convertir en angle ne bouge rien ; la poignée se glisse alors seule
+        k.mesh->points = start;
+        CHECK(!k.convertAnchor(0) && !k.convertAnchor(mid + 1) && k.convertAnchor(mid) && k.isCorner(mid) && k.mesh->points == start);
+        k.dragPoint(start, mid + 1, {-20, 20});
+        CHECK(near(pt(mid + 1), P2{60, 80}) && near(pt(mid - 1), P2{40, 60}) && near(pt(mid - n), P2{60, 40}));
+        // Un fractionnement et une nouvelle grille gardent les points d'angle dont les nœuds restent
+        const auto more = splitWarp(k, P2{30, 100}, WarpSplit::Vertical);
+        CHECK(more && more->corners == k.corners && more->isCorner(3 * more->mesh->nx() + 6));
+        CHECK(resizeWarp(k, 4).corners == k.corners && resizeWarp(k, 3).corners.empty());
+        // Retour en lisse : les deux poignées se projettent sur la droite qui les joint, menée par le point
+        CHECK(k.convertAnchor(mid) && k.corners.empty());
+        CHECK(near(pt(mid - 1), P2{50, 50}) && near(pt(mid + 1), P2{70, 70}) && near(pt(mid), P2{60, 60}));
+    }
     // Un fractionnement de la grille par défaut n'ajoute que sa ligne : ses tiers ne sont que des repères (PhotoCraft #27820)
     Warp w;
     w.bounds = box;

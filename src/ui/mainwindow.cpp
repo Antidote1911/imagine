@@ -380,7 +380,7 @@ bool actionRecordable(const QString& id)
                               // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
                               "edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
-                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.transform.toggleWarpGuides", "edit.puppetWarp", "edit.perspectiveWarp",
+                              "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit", "edit.transform.convertWarpAnchorPoint", "edit.transform.toggleWarpGuides", "edit.puppetWarp", "edit.perspectiveWarp",
                               "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
@@ -1703,6 +1703,9 @@ void MainWindow::createDocks()
         show->setCheckable(true);
         show->setChecked(layersPanel_->filtersShown());
         m.addAction(tr("Options de panneau…"), layersPanel_, &LayersPanel::editOptions);
+        // Le menu court s'arrête là
+        if (const CanvasWidget* c = currentCanvas(); c && c->session()->doc().selectedLayers().size() == 1
+            && !simplifiedLayerItems(c->session()->doc().activeOrNone()).empty()) return;
         m.addSeparator();
         m.addAction(tr("Réduire tous les groupes"), this, [this] { layersPanel_->collapseAllGroups(); })->setEnabled(currentCanvas() != nullptr);
         m.addSeparator();
@@ -2905,6 +2908,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.splitWarpVertically"), {[this] { splitWarp(int(img::WarpSplit::Vertical)); }}},
         {QStringLiteral("edit.transform.splitWarpCrosswise"), {[this] { splitWarp(int(img::WarpSplit::Crosswise)); }}},
         {QStringLiteral("edit.transform.removeWarpSplit"), {[this] { splitWarp(int(img::WarpSplit::Remove)); }}},
+        {QStringLiteral("edit.transform.convertWarpAnchorPoint"), {[this] {
+            if (CanvasWidget* c = currentCanvas(); c && c->convertWarpAnchor()) updateActions();
+        }}},
         {QStringLiteral("edit.transform.toggleWarpGuides"), {[this] {
              CanvasWidget* c = currentCanvas();
              const auto& warp = tools_.transform.warp;
@@ -4739,6 +4745,7 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
                                     id == QLatin1String("edit.transform.warp") || id == QLatin1String("edit.transform.removeWarpSplit") ||
+                                    id == QLatin1String("edit.transform.convertWarpAnchorPoint") ||
                                     id == QLatin1String("edit.transform.toggleWarpGuides") ||
                                     // Rotations et symétries : elles changent la boîte ouverte (PhotoCraft)
                                     id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
@@ -15072,6 +15079,9 @@ void MainWindow::updateActions()
         const auto& w = tools_.transform.warp;
         a->setEnabled(a->isEnabled() && c && c->isTransforming() && w && w->mesh && (w->mesh->us.size() > 2 || w->mesh->vs.size() > 2));
     }
+    // Convertir le point d'ancrage : un seul point de fractionnement choisi, bord compris (PhotoCraft #28381)
+    if (QAction* a = commands_.value(QStringLiteral("edit.transform.convertWarpAnchorPoint")))
+        a->setEnabled(currentCanvas() && currentCanvas()->pickedSplitPoint().has_value());
     commands_[QStringLiteral("select.deselect")]->setEnabled(selected);
     commands_[QStringLiteral("select.inverse")]->setEnabled(selected);
     commands_[QStringLiteral("select.convertToShape")]->setEnabled(selected);
@@ -16602,6 +16612,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         mockup();
         return v;
     }
+    if (!multi)
+        if (auto items = simplifiedLayerItems(i); !items.empty()) return items;
     // Ligne d'un calque (ou de plusieurs calques sans groupe)
     if (l.background && !multi) {
         cmd("layer.new.layerFromBackground");
@@ -17103,7 +17115,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                 if (warp) cmd(id);
                 else greyed(id);
             sep();
-            v.push_back({QString(), tr("Convertir le point d'ancrage de la déformation"), {}, false});
+            cmd("edit.transform.convertWarpAnchorPoint", tr("Convertir le point d'ancrage de la déformation"));
             sep();
             cmd("edit.transform.toggleWarpGuides", tr("Afficher/masquer les repères"));
             sep();
@@ -18385,6 +18397,34 @@ void MainWindow::addContextItems(QMenu& menu, const std::vector<ContextItem>& it
     }
 }
 
+std::vector<MainWindow::ContextItem> MainWindow::simplifiedLayerItems(int layer)
+{
+    CanvasWidget* canvas = currentCanvas();
+    if (!canvas || !prefs_.simplifiedLayerMenus) return {};
+    const img::Document& d = canvas->session()->doc();
+    if (layer < 0 || layer >= d.layerCount() || d.color.format.mode == img::ColorMode::Indexed) return {};
+    const img::Layer& l = d.layer(layer);
+    const bool pixels = !l.background && !l.group && !l.isAdjustment() && !l.filterLayer && !l.fill && !l.text && !l.shape && !l.smart && !img::isVideo(l);
+    if (!pixels || img::psd::cachedSmartSource(l) != img::psd::SmartSource::None || l.mask || l.vmask || (l.style && !l.style->items.empty()) || l.link) return {};
+    std::vector<ContextItem> v;
+    const auto rows = [&v](std::initializer_list<ContextItem> items) {
+        if (!v.empty()) v.push_back({});
+        v.insert(v.end(), items);
+    };
+    rows({{QStringLiteral("layer.new.layer")}, {QStringLiteral("layer.new.group")}, {QStringLiteral("layer.duplicate"), tr("Dupliquer le calque…")},
+          {QStringLiteral("layer.delete"), tr("Supprimer le calque")}});
+    rows({{QStringLiteral("layer.quickExportAsPng")}, {QStringLiteral("layer.exportAs")}});
+    rows({{QStringLiteral("layer.mergeLayers")}, {QStringLiteral("layer.mergeVisible")}, {QStringLiteral("layer.flattenImage")}});
+    rows({{QStringLiteral("layer.lockLayers")}, {QStringLiteral("layer.renameLayer")}, {QStringLiteral("layer.hideLayers")}});
+    rows({{QStringLiteral("layer.layerStyle.blendingOptions")}, {QStringLiteral("layer.blendIntoScene")}});
+    rows({{QStringLiteral("layer.new.groupFromLayers")}, {QStringLiteral("layer.new.frameFromLayers")}});
+    rows({{QStringLiteral("layer.new.artboard")}, {QStringLiteral("layer.new.artboardFromLayers")}});
+    rows({{QStringLiteral("layer.smartObjects.convertToSmartObject")}, {QStringLiteral("layer.maskAllObjects")}});
+    rows({{QStringLiteral("layer.createClippingMask")}}); // son texte dit Créer ou Annuler
+    rows({{QStringLiteral("layer.copyCSS")}, {QStringLiteral("layer.copySvg")}});
+    return v;
+}
+
 // Menu du panneau Calques, dans l'ordre de PhotoCraft (layers_panel_ui::panel_rows)
 std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
 {
@@ -18396,6 +18436,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     const int i = d.activeOrNone();
     const img::Layer* l = i >= 0 && i < d.layerCount() ? &d.layer(i) : nullptr;
     const bool multi = d.selectedLayers().size() > 1;
+    if (!multi && l)
+        if (auto items = simplifiedLayerItems(i); !items.empty()) return items;
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     if (l && l->background) {

@@ -16221,6 +16221,22 @@ private slots:
             w.contextChoice_ = label;
             return w.execContextMenu(items, QPoint());
         };
+        // Un simple calque de pixels a le menu court, sa ligne comme le panneau (PhotoCraft #25952)
+        {
+            QVERIFY(w.prefs_.simplifiedLayerMenus);
+            const QStringList row = labels(w.layerContextItems(layer, int(P::Layer)));
+            QCOMPARE(row.first(), QStringLiteral("Nouveau calque…"));
+            QCOMPARE(row.count(QStringLiteral("---")), 9);
+            QVERIFY(row.contains(QStringLiteral("Options de fusion…")) && !row.contains(QStringLiteral("Copier le style de calque"))
+                    && !row.contains(QStringLiteral("Pixelliser le calque")) && !row.contains(QStringLiteral("Ajouter un masque de fusion")));
+            QCOMPARE(labels(w.layersPanelItems()), row);
+            // Un masque, un style ou un lien : le menu complet
+            s->doc().layer(layer).link = 7;
+            QCOMPARE(labels(w.layerContextItems(layer, int(P::Layer))).first(), QStringLiteral("Options de fusion…"));
+            s->doc().layer(layer).link = 0;
+            w.prefs_.simplifiedLayerMenus = false;
+            QVERIFY(labels(w.layersPanelItems()).size() != row.size());
+        }
         // Ligne d'un calque : le menu de Photoshop, avec les couleurs en bas
         {
             const QStringList l = labels(w.layerContextItems(layer, int(P::Layer)));
@@ -72229,6 +72245,18 @@ private slots:
                 QCOMPARE(canvas->warpSelectedAnchors(), std::vector<size_t>{k});
             };
             pick(2, 1);
+            // Convertir le point d'ancrage : lisse à angle et retour, chacun annulable (PhotoCraft #28381)
+            {
+                QAction* convert = w.command(QStringLiteral("edit.transform.convertWarpAnchorPoint"));
+                w.updateActions();
+                QVERIFY(convert->isEnabled());
+                convert->trigger();
+                QVERIFY(canvas->isTransforming() && t.warp->isCorner(3 * nx + 6));
+                QVERIFY(canvas->stepWarp(-1) && t.warp->corners.empty());
+                w.updateActions();
+                QVERIFY(!convert->isEnabled()); // plus de point choisi
+                pick(2, 1);
+            }
             w.command(QStringLiteral("edit.transform.removeWarpSplit"))->trigger();
             QCOMPARE(t.warp->mesh->us, (std::vector<double>{us[0], us[1], us[3]}));
             QCOMPARE(t.warp->mesh->vs, (std::vector<double>{vs[0], vs[2], vs[3]}));

@@ -220,6 +220,9 @@ public:
     // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
     std::vector<ContextItem> tabContextItems(QWidget* front = nullptr);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
+    // Menu court d'un calque de pixels seul, sans masque, style ni lien (sa ligne et le menu du panneau) ; vide : les
+    // menus complets (PhotoCraft #25952)
+    std::vector<ContextItem> simplifiedLayerItems(int layer);
     // Lignes propres au panneau id dans son menu (aussi pour les tests, panneau rangé dans la colonne d'icônes)
     void panelMenuRows(const QString& id, QMenu& menu) { if (const auto f = panelRows_.value(id)) f(menu); }
     void addContextItems(QMenu& menu, const std::vector<ContextItem>& items); // entrées dans un menu ouvert ailleurs

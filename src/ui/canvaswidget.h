@@ -351,6 +351,8 @@ public:
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
     // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
     void warpSplit(img::WarpSplit how);
+    std::optional<size_t> pickedSplitPoint() const; // la seule ancre choisie de la grille, si une ligne y passe
+    bool convertWarpAnchor(); // cette ancre passe de lisse à angle, ou l'inverse
     std::vector<size_t> warpSelectedAnchors() const { return warpSelection(); } // ancres choisies de la grille
     // Edition › Déformation de la marionnette (canvaspuppet.cpp) : false si le calque actif ne s'y prête pas ou
     // n'a aucun pixel assez opaque. Les épingles et les options sont dans ToolState::transform.puppet.

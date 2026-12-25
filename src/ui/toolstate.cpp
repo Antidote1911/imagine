@@ -695,6 +695,7 @@ std::optional<img::Warp> TransformState::carriedWarp() const
     img::Warp result;
     result.bounds = held->grid.bounds;
     result.mesh = std::move(mesh);
+    result.keepCorners(held->grid.corners);
     return result;
 }
 

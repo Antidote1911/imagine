@@ -7465,7 +7465,7 @@ void CanvasWidget::dragWarp(QPointF mouse)
             }
             const std::vector<size_t> sel = warpSelection();
             if (std::find(sel.begin(), sel.end(), k) != sel.end()) w.mesh->dragPoints(base, sel, k, d);
-            else w.mesh->dragPoint(base, k, d);
+            else w.dragPoint(base, k, d);
         } else if (transformPart_ == TransformMove) {
             w.mesh->pull(base, warpGrab_.first, warpGrab_.second, d);
         } else {
@@ -7595,6 +7595,25 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
     updateCursorShape();
     update();
     emit transformChanged();
+}
+
+std::optional<size_t> CanvasWidget::pickedSplitPoint() const
+{
+    if (!isTransforming()) return std::nullopt;
+    const std::vector<size_t> sel = warpSelection();
+    if (sel.size() != 1 || !tools_->transform.warp->mesh->isSplitPoint(sel.front())) return std::nullopt;
+    return sel.front();
+}
+
+bool CanvasWidget::convertWarpAnchor()
+{
+    const auto picked = pickedSplitPoint();
+    if (!picked) return false;
+    if (warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, tools_->transform);
+    if (!tools_->transform.warp->convertAnchor(*picked)) return false;
+    update();
+    emit transformChanged();
+    return true;
 }
 
 bool CanvasWidget::openStoredWarp()
