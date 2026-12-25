@@ -489,6 +489,7 @@ Layer	Lock Layers…	Ctrl+/	layer.lockLayers
 Layer	---		---
 Layer	Link Layers		layer.linkLayers
 Layer	Select Linked Layers		layer.selectLinkedLayers
+Layer	Link by Property…		layer.linkByProperty
 Layer	---		---
 Layer	Merge Layers	Ctrl+E	layer.mergeLayers
 Layer	Merge Visible	Ctrl+Shift+E	layer.mergeVisible

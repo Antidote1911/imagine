@@ -527,6 +527,7 @@ add_library(imagine_ui STATIC
     src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvastextpath.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
     src/ui/slicedialogs.h src/ui/slicedialogs.cpp
     src/ui/guidedialogs.h src/ui/guidedialogs.cpp
+    src/ui/propertylinkdialog.h src/ui/propertylinkdialog.cpp
     src/ui/layerstyledialog.h src/ui/layerstyledialog.cpp
     src/ui/stylepicker.h src/ui/stylepicker.cpp
     src/ui/channelspanel.h src/ui/channelspanel.cpp

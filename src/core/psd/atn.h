@@ -177,7 +177,10 @@ struct Op {
         // choisi) ; text : le nom, pour MaskNamed
         MaskEdit,
         FillFrame, // le calque actif devient l'image du cadre de text ; v[0] : son rang, comme SelectLayer, v[1] : 1 une copie
-        Last = FillFrame
+        // Calques liés par propriété, d'après les calques sélectionnés : v[0] : les propriétés (SharedProperty), 0 : tout délier,
+        // −1 : les calques sélectionnés quittent le lien
+        PropertyLink,
+        Last = PropertyLink
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)

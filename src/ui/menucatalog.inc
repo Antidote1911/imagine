@@ -490,6 +490,7 @@
 {"Calque", "---", "", "---", "Layer", "---"},
 {"Calque", "Lier les calques", "", "layer.linkLayers", "Layer", "Link Layers"},
 {"Calque", "Sélectionner les calques liés", "", "layer.selectLinkedLayers", "Layer", "Select Linked Layers"},
+{"Calque", "Lier par propriété…", "", "layer.linkByProperty", "Layer", "Link by Property…"},
 {"Calque", "---", "", "---", "Layer", "---"},
 {"Calque", "Fusionner les calques", "Ctrl+E", "layer.mergeLayers", "Layer", "Merge Layers"},
 {"Calque", "Fusionner les calques visibles", "Ctrl+Shift+E", "layer.mergeVisible", "Layer", "Merge Visible"},
