@@ -467,10 +467,11 @@ static int toolRank(Tool tool)
     return at != std::end(measured) ? static_cast<int>(at - std::begin(measured)) : 100 + static_cast<int>(tool);
 }
 
+static std::tuple<int, QString, QString> sortKey(const ToolPreset& p) { return {toolRank(p.tool), p.name.toLower(), p.name}; }
+
 void ToolPresetLibrary::sort()
 {
-    if (!sorted_) return;
-    std::ranges::stable_sort(presets_, {}, [](const ToolPreset& p) { return std::tuple(toolRank(p.tool), p.name.toLower(), p.name); });
+    if (sorted_) std::ranges::stable_sort(presets_, {}, sortKey);
 }
 
 void ToolPresetLibrary::setSortByTool(bool on)
@@ -595,8 +596,17 @@ void ToolPresetLibrary::remove(int index)
 void ToolPresetLibrary::rename(int index, const QString& name)
 {
     if (index < 0 || index >= static_cast<int>(presets_.size()) || name.trimmed().isEmpty()) return;
-    presets_[static_cast<size_t>(index)].name = name.trimmed();
-    sort();
+    const auto it = presets_.begin() + index;
+    it->name = name.trimmed();
+    if (sorted_) {
+        sort();
+    } else {
+        // Sans le tri par outil, l'outil renommé se range parmi ses voisins du même outil ; les autres restent en place
+        // (PhotoCraft #26038)
+        const auto other = [tool = it->tool](const ToolPreset& p) { return p.tool != tool; };
+        const auto from = std::find_if(std::make_reverse_iterator(it), presets_.rend(), other).base();
+        std::ranges::stable_sort(from, std::find_if(it, presets_.end(), other), {}, sortKey);
+    }
     save();
     emit changed();
 }

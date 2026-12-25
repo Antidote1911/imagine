@@ -9348,6 +9348,27 @@ private slots:
         });
         lib.setSortByTool(false);
         QSettings().remove(key);
+        {
+            // Sans tri, un outil renommé se range parmi ses voisins du même outil seulement (PhotoCraft #26038)
+            clear();
+            for (const auto& [name, tool] : {std::pair{"Z", Tool::Crop}, std::pair{"B", Tool::Brush}, std::pair{"C", Tool::Brush}, std::pair{"D", Tool::Eraser}, std::pair{"A", Tool::Brush}}) {
+                ToolPreset p;
+                p.name = QLatin1String(name);
+                p.tool = tool;
+                lib.add(p);
+            }
+            const auto names = [&] {
+                QString out;
+                for (const auto& p : lib.presets()) out += p.name;
+                return out;
+            };
+            lib.rename(1, QStringLiteral("E"));
+            QCOMPARE(names(), QStringLiteral("ZCEDA"));
+            lib.rename(2, QStringLiteral("b"));
+            QCOMPARE(names(), QStringLiteral("ZbCDA"));
+            lib.rename(3, QStringLiteral("F"));
+            QCOMPARE(names(), QStringLiteral("ZbCFA"));
+        }
         QString error;
         QVERIFY(lib.resetSet(Mode::Replace, error));
         const auto base = dir.filePath(QStringLiteral("Origine.pcpresets"));
@@ -30352,6 +30373,7 @@ private slots:
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
                 dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lightAngle"))->setValue(75);
+                QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("lightPreview"))->isVisible());
                 dlg->accept();
             });
             light->trigger();
@@ -33158,15 +33180,14 @@ private slots:
         const img::Rect done = img::contentBounds(*s->doc().activeLayer());
         QTRY_COMPARE(values(), (QList<double>{double(done.w), double(done.h), double(done.x), double(done.y)}));
         s->undo();
-        // Un masque qui cache la moitié droite : la boîte n'encadre que ce qui se voit, les valeurs restent celles du calque
+        // Un masque qui cache la moitié droite : la boîte encadre aussi ce qu'il cache (PhotoCraft #28490), comme les valeurs
         img::LayerMask half(0);
         half.pixels.fillRect({0, 0, 200, 600}, {255, 255, 255, 255});
         s->doc().activeLayer()->mask = half;
         s->commit(QStringLiteral("Masque"));
         s->setEditingMask(false);
         QVERIFY(c->beginTransform());
-        QCOMPARE(w.tools().transform.box, QRectF(100, 100, 100, 150));
-        change([](TransformState& t) { t.setReference({200, 175}); });
+        QCOMPARE(w.tools().transform.box, QRectF(100, 100, 200, 150));
         change([](TransformState& t) { t.x = 225, t.y = 200, t.scaleX = 1.25, t.scaleY = 200. / 150, t.angle = 30; });
         QCOMPARE(values(), turned);
         QVERIFY(w.tools().transform.makeWarp());

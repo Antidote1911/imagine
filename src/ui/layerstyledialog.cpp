@@ -1595,6 +1595,7 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     buttons->addWidget(ok);
     buttons->addWidget(cancel);
     buttons->addWidget(show);
+    show->setVisible(bool(preview)); // sans document, rien à prévisualiser (PhotoCraft 6483b470ab)
     buttons->addStretch();
     root->addLayout(buttons);
     QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
