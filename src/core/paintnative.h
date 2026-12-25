@@ -25,12 +25,19 @@ std::array<float, 3> codedRgb(const ToolColor& c);
 struct PaintColor {
     std::array<float, 4> rgba{}; // linéaire dans un document linéaire
     std::array<float, 5> native{};
+    // Ce que prend un pixel couvert en entier, quand ce n'est pas native : les niveaux d'un document Lab 8 bits (lab8Levels)
+    std::optional<std::array<float, 3>> covered{};
     bool picked = false; // encres choisies par l'outil (keepInk) : Normal se mélange alors sur elles
     static PaintColor of(const DocumentColor& c, const std::array<float, 4>& documentRgba);
     static PaintColor fromSrgb(const DocumentColor& c, const std::array<float, 4>& srgb);
     static PaintColor fromTool(const DocumentColor& c, const ToolColor& color);
     static PaintColor fromProxy(const DocumentColor& c, Rgba8 premultiplied);
 };
+// Un pixel Lab 8 bits que couvrent le Crayon ou Edition › Remplir à 100 % (#28550) : la couleur passe par 15 bits, puis son
+// niveau est coupé dans la moitié haute et arrondi au-dessous. Sans effet dans les autres documents.
+void lab8Levels(const DocumentColor& c, PaintColor& color);
+// Le niveau que doit avoir un pixel pour que l'Effacement automatique du Crayon y reconnaisse la couleur : le plus proche
+std::array<uint8_t, 3> lab8Nearest(const PaintColor& color);
 // src peint sur px (valeurs du document, alpha droit) à la couverture k ; Fondu se décide avant
 void paintPixel(const DocumentColor& c, float* px, const PaintColor& src, float k, BlendMode mode, bool keepAlpha, PaintMix mix);
 // Remplir et Contour dans un des huit modes à règle de Fond : fill (opacité × couverture, sous 1) entre dans le mélange ;

@@ -676,6 +676,21 @@ void Session::changeChannelMode(const ChannelView& before, img::ColorMode was)
     doc_.colorShown.fill(ink || before.alpha < 0 || !before.hidden);
 }
 
+bool Session::pencilMaskTarget() const
+{
+    if (alphaTarget() >= 0) return !spotTarget();
+    return editingMask() && !editingFilterMask() && !doc_.activeLayer()->group;
+}
+
+img::ToolColor Session::pencilColor(const img::ToolColor& c) const
+{
+    const std::optional<float> gray = pencilMaskTarget() ? img::pencilMaskGray(doc_.color, c) : std::nullopt;
+    if (!gray) return targetColor(c);
+    const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
+    const float light = img::srgbToLinear(*gray); // light est linéaire : la brosse retrouve le gris sans l'arrondir à 8 bits
+    return {img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+}
+
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
 
 img::ToolColor Session::docColor(const img::ToolColor& c) const
@@ -3772,6 +3787,7 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     if (!target || targetLocked()) return false;
     img::FillOptions o = options;
     o.fillRule = true;
+    o.lab8 = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget()), label);

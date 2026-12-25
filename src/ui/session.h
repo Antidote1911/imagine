@@ -670,6 +670,10 @@ public:
         return g;
     }
     bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
+    // Couleur que pose le Crayon : sur le masque d'un calque, une couche alpha ou en mode Masque, le gris de pencilMaskGray, à
+    // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
+    bool pencilMaskTarget() const;
+    img::ToolColor pencilColor(const img::ToolColor& c) const;
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
     img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits

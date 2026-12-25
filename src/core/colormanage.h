@@ -53,6 +53,10 @@ bool differsFromWorking(const DocumentColor& c);
 std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>& rgb);
 // Couleur de premier plan ou d'arrière-plan telle qu'un document la peint : sa couleur imprimable (gris, CMJN, Lab)
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color);
+// Le gris (0 à 1) que le Crayon écrit sur un masque, une couche alpha ou en mode Masque d'un document c : en RVB,
+// 0,30 R + 0,59 V + 0,11 B, au niveau entier en 8 bits (#28555) ; en gris, dans le profil du document ; en CMJN et en Lab,
+// dans l'espace de travail de gris (#28556). Vide où ce n'est pas mesuré : CMJN et Lab 32 bits, autres modes
+std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color);
 // Le gris (0 à 1, en sRVB) que montrent les pastilles de couleur : le niveau 8 bits de la couleur dans l'espace de travail
 // de gris, ou celui qu'elle écrit dans une seule couche de couleur (channel), vu en sRVB (PhotoCraft #18311, #17567).
 // Vide si le profil ne se relie pas au sRVB

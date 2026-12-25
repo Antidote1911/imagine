@@ -434,6 +434,30 @@ std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& 
     return ColorTransform::make(IccProfile::builtin("srgb"), IccProfile::builtin("sgray"));
 }
 
+std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color)
+{
+    const std::array<float, 3> v = codedRgb(color);
+    switch (c.format.mode) {
+    case ColorMode::Rgb:
+        if (c.format.sample == SampleType::U8) return static_cast<float>(maskGray(color).r) / 255.f;
+        if (v[0] == v[1] && v[1] == v[2]) return v[0];
+        return std::clamp(static_cast<float>(0.30 * v[0] + 0.59 * v[1] + 0.11 * v[2]), 0.f, 1.f);
+    case ColorMode::Cmyk:
+    case ColorMode::Lab:
+        if (c.format.sample == SampleType::F32) return {};
+        break;
+    case ColorMode::Grayscale: break;
+    default: return {};
+    }
+    const bool gray = c.format.mode == ColorMode::Grayscale;
+    const IccProfilePtr to = gray && c.format.sample == SampleType::F32 ? linearGray() : gray ? documentProfile(c) : workingProfile(ColorMode::Grayscale);
+    const auto t = ColorTransform::make(IccProfile::builtin("srgb"), to);
+    if (!t) return {};
+    float out[4] = {};
+    t->exact(v.data(), out);
+    return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
+}
+
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
 {
     if (c.format.plainRgb8() || inkKept(c, color)) return color; // déjà passée dans le document : elle ne bouge plus

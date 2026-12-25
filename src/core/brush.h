@@ -350,6 +350,11 @@ public:
     // « Verrouiller les pixels transparents » : le trait change les couleurs, jamais l'alpha. Une gomme
     // peint alors la couleur donnée au constructeur, comme dans Photoshop.
     void setPreserveTransparency(bool on) { preserve_ = on; }
+    // Crayon sur les pixels d'un document Lab 8 bits : ceux qu'il couvre en entier prennent les niveaux de lab8Levels
+    void setLab8Levels(bool on) { lab8_ = on; }
+    // Dynamique de la couleur : la couleur tirée des deux couleurs choisies passe par target, comme le gris que le Crayon
+    // écrit sur un masque
+    void setTargetColor(std::function<ToolColor(const ToolColor&)> target) { targetColor_ = std::move(target); }
     // Tampon de duplication, Forme d'historique : la couleur de chaque pixel vient de source (RGBA prémultiplié,
     // lu aux coordonnées du document du pixel peint) au lieu de la couleur donnée au constructeur
     // replace (Forme d'historique) : le pixel va vers la source, alpha compris (une source transparente efface)
@@ -426,6 +431,8 @@ private:
     BrushSettings s_;
     ToolColor color_;
     bool erase_;
+    bool lab8_ = false;
+    std::function<ToolColor(const ToolColor&)> targetColor_;
     bool preserve_ = false;
     Rect clip_;
     Mask selection_;

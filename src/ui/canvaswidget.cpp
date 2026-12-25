@@ -4267,7 +4267,13 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
     const bool mask = session_->grayTarget();
-    img::ToolColor color = session_->targetColor(toToolColor(strokeErases_ && mask ? tools_->background : tools_->foreground));
+    // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
+    // couleurs choisies, puis chaque résultat prend ce gris (PhotoCraft #28555, #28556)
+    const bool pencil = tools_->tool == Tool::Pencil && !strokeErases_, pencilMask = pencil && session_->pencilMaskTarget();
+    const bool dynamicGray = pencilMask && tools_->strokeBrush().colorDynamics.enabled;
+    const auto targetOf = [this, pencil](const QColor& c) { return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c)); };
+    img::ToolColor color = targetOf(strokeErases_ && mask ? tools_->background : tools_->foreground);
+    bool toBackground = false;
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
     const std::optional<AutoEraseChain> chain = std::exchange(autoEraseChain_, std::nullopt);
@@ -4277,17 +4283,29 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const img::Rgba8 p = target.pixels.pixel(x, y);
         const auto unpremultiply = [&p](uint8_t c) { return p.a ? static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)) : uint8_t(0); };
         AutoEraseChain now{layer->uid, mask, false, tools_->foreground, tools_->background, session_->samplers().size()};
-        now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
+        if (const auto exact = target.pixels.color(); exact && !mask && exact->format.mode == img::ColorMode::Lab && exact->format.sample == img::SampleType::U8) {
+            // En Lab 8 bits, un seul niveau est celui de la couleur, le plus proche ; le Crayon peut en écrire un autre (#28550)
+            std::array<float, 4> px;
+            img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
+            const auto level = img::lab8Nearest(img::PaintColor::fromTool(*exact, color));
+            now.background = p.a > 0;
+            for (size_t i = 0; i < 3; ++i) now.background = now.background && std::lround(px[i] * 255) == level[i];
+        } else {
+            now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
+        }
         if (connecting_ && chain && chain->layer == now.layer && chain->gray == now.gray && chain->fore == now.fore && chain->back == now.back &&
             chain->samplers == now.samplers)
             now.background = chain->background;
-        if (now.background) color = session_->targetColor(toToolColor(tools_->background));
+        if (now.background) color = targetOf(tools_->background);
+        toBackground = now.background;
         const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
         if (kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !activeSymmetry()) autoEraseChain_ = now;
     }
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     const bool keepAlpha = !mask && layer->transparencyLocked();
-    const img::ToolColor paint = keepAlpha && strokeErases_ ? session_->docColor(toToolColor(tools_->background)) : color;
+    const img::ToolColor paint = keepAlpha && strokeErases_ ? session_->docColor(toToolColor(tools_->background))
+                                 : dynamicGray             ? toToolColor(toBackground ? tools_->background : tools_->foreground)
+                                                           : color;
     // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
     img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
     brush.mode = strokeErases_ ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
@@ -4343,10 +4361,12 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = newStrokeSeed();
-    brush.background = session_->targetColor(toToolColor(tools_->background));
+    brush.background = dynamicGray ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
     stroke_.emplace(*destination, brush, paint, strokeErases_ && !mask && !keepAlpha && !historySource,
                     session_->doc().bounds(), session_->doc().selection());
     stroke_->setPreserveTransparency(keepAlpha);
+    stroke_->setLab8Levels(pencil && !mask && session_->allColorsTargeted());
+    if (dynamicGray) stroke_->setTargetColor([this](const img::ToolColor& c) { return session_->pencilColor(c); });
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
     mirrorStroke();
     // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer

@@ -24,6 +24,7 @@ struct FillOptions {
     // Remplir et Contour : dans les huit modes qui ont leur règle de Fond, l'opacité et la couverture de la sélection
     // entrent dans le mélange, comme le Fond d'un calque, sauf en 32 bits (PhotoCraft #27894)
     bool fillRule = false;
+    bool lab8 = false; // Edition › Remplir : les niveaux d'un document Lab 8 bits que couvre la couleur (lab8Levels)
 };
 
 // Source d'un remplissage : écrit n pixels RGBA prémultipliés de la ligne y, à partir de l'abscisse x (document).

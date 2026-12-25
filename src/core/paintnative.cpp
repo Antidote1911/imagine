@@ -146,6 +146,29 @@ PaintColor PaintColor::fromProxy(const DocumentColor& c, Rgba8 p)
     return fromSrgb(c, {straight(p.r), straight(p.g), straight(p.b), static_cast<float>(p.a) / 255.f});
 }
 
+// Les valeurs de 0 à 32 768 d'une couleur Lab : L × 327,68, puis (a + 128) × 128
+static std::array<uint32_t, 3> lab15(const PaintColor& color)
+{
+    const auto v = [](float x, float scale) { return static_cast<uint32_t>(std::clamp(x, 0.f, 1.f) * scale + 0.5f); };
+    return {v(color.native[0], 32768.f), v(color.native[1], 255.f * 128.f), v(color.native[2], 255.f * 128.f)};
+}
+static uint32_t lab15Nearest(uint32_t v) { return std::min((v * 255 + 16384) / 32768, 255u); }
+
+void lab8Levels(const DocumentColor& c, PaintColor& color)
+{
+    if (c.format.mode != ColorMode::Lab || c.format.sample != SampleType::U8 || c.format.coverage || color.rgba[3] < 1) return;
+    color.covered.emplace();
+    const std::array<uint32_t, 3> v = lab15(color);
+    for (size_t i = 0; i < 3; ++i) (*color.covered)[i] = static_cast<float>(v[i] >= 16384 ? std::min(v[i] / 128, 255u) : lab15Nearest(v[i])) / 255.f;
+}
+
+std::array<uint8_t, 3> lab8Nearest(const PaintColor& color)
+{
+    const std::array<uint32_t, 3> v = lab15(color);
+    const auto ab = [](uint32_t x) { return static_cast<uint8_t>(std::min((x + 64) / 128, 255u)); };
+    return {static_cast<uint8_t>(lab15Nearest(v[0])), ab(v[1]), ab(v[2])};
+}
+
 void mixPixel(const DocumentColor& c, float* px, const float* to, float k)
 {
     const auto a = static_cast<size_t>(c.format.colors());
@@ -185,6 +208,7 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
     const bool normal = mode == BlendMode::Normal || mode == BlendMode::Dissolve || mode == BlendMode::PassThrough;
     if (normal && as >= 1.f) { // couvre tout : la couleur même, encres comprises
         std::copy_n(src, a, px);
+        if (color.covered) std::copy_n(color.covered->begin(), 3, px);
         if (!keepAlpha) px[a] = 1.f;
         return;
     }

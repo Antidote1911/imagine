@@ -69987,6 +69987,119 @@ private slots:
         QCOMPARE(filled(false, true), (std::pair{0, 0}));
     }
 
+    // Les niveaux que le Crayon écrit : sur un masque, une couche alpha ou en mode Masque (#28555, #28556), et en Lab 8 bits, où
+    // Remplir suit la même règle et où l'Effacement automatique cherche un autre niveau (#28550)
+    void pencilStoredLevels()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        using enum img::ColorMode;
+        using enum img::SampleType;
+        CanvasWidget* canvas = nullptr;
+        Session* s = nullptr;
+        const auto fresh = [&](img::ColorMode mode, img::SampleType sample) {
+            canvas = w.newDocument(40, 40, true);
+            s = canvas->session();
+            QTRY_VERIFY(canvas->width() > 50);
+            if (mode != Rgb) QVERIFY(img::convertMode(s->doc(), mode, false, "Fond"));
+            if (sample != U8) QVERIFY(img::convertDepth(s->doc(), sample, false, "Fond", "Fond"));
+            s->commit(QStringLiteral("Mode"));
+            s->addLayer();
+            w.setTool(Tool::Pencil);
+            w.tools().pencil = penBrush(9, 1, 0);
+            w.tools().pencil.smoothing.amount = 0;
+            w.tools().autoErase = false;
+        };
+        const auto click = [&](double x = 20.5) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x, 20.5}).toPoint()); };
+        const auto level = [&] {
+            float v = 0;
+            const img::Plane& p = *s->paintTarget();
+            img::readCoverage(p.pixels, 20 - p.x, 20 - p.y, 1, &v);
+            return v;
+        };
+        struct Case {
+            img::ColorMode mode;
+            img::SampleType sample;
+            std::array<float, 3> levels; // rouge (220, 30, 30), vert (0, 200, 0), bleu (0, 0, 255)
+            float near;
+        };
+        for (const Case& c : {Case{Rgb, U8, {87 / 255.f, 118 / 255.f, 28 / 255.f}, 1e-4f}, Case{Rgb, U16, {22360 / 65535.f, 30326 / 65535.f, 7208 / 65535.f}, 2e-4f},
+                              Case{Rgb, F32, {.3412f, .4627f, .11f}, 2e-4f}, Case{Grayscale, U8, {92 / 255.f, 153 / 255.f, 51 / 255.f}, 1.01f / 255},
+                              Case{Cmyk, U8, {92 / 255.f, 153 / 255.f, 51 / 255.f}, 1.01f / 255}, Case{Lab, U16, {23574 / 65535.f, 39445 / 65535.f, 13048 / 65535.f}, 128 / 65535.f},
+                              Case{Grayscale, F32, {.1693f, .4141f, .0606f}, 1e-3f}})
+            for (const int target : {0, 1, 2}) { // masque, couche alpha, mode Masque
+                fresh(c.mode, c.sample);
+                if (target == 0) QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+                else if (target == 1) QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+                else s->toggleQuickMask();
+                QVERIFY(s->pencilMaskTarget());
+                const std::array<QColor, 3> colors{QColor(220, 30, 30), QColor(0, 200, 0), QColor(0, 0, 255)};
+                float last = 0;
+                for (size_t i = 0; i < 3; ++i) {
+                    w.tools().foreground = colors[i];
+                    click();
+                    last = level();
+                    QVERIFY2(std::abs(last - c.levels[i]) <= c.near, qPrintable(QStringLiteral("%1/%2/%3 : %4").arg(int(c.mode)).arg(target).arg(i).arg(last)));
+                }
+                // Effacement automatique : du bleu au vert, et retour
+                w.tools().background = colors[1];
+                w.tools().autoErase = true;
+                click();
+                QVERIFY(std::abs(level() - c.levels[1]) <= c.near);
+                click();
+                QCOMPARE(level(), last);
+                // La Dynamique de la couleur tire sa couleur avant le gris : du bleu sans pureté est blanc
+                w.tools().autoErase = false;
+                w.tools().pencil.colorDynamics.enabled = true;
+                w.tools().pencil.colorDynamics.purity = -1;
+                click();
+                QVERIFY(level() > .995f);
+            }
+
+        // Lab 8 bits : niveaux mesurés, et si un second clic d'Effacement automatique retrouve la couleur
+        struct Stored {
+            QColor color;
+            std::array<int, 3> lab;
+            bool found;
+        };
+        for (const Stored& c : {Stored{{255, 0, 0}, {138, 80, 69}, false}, Stored{{30, 120, 200}, {124, -4, -50}, false}, Stored{{0, 255, 255}, {232, -51, -15}, false},
+                                Stored{{255, 0, 255}, {154, 93, -61}, false}, Stored{{200, 100, 50}, {138, 38, 46}, true}, Stored{{0, 0, 255}, {75, 68, -112}, true},
+                                Stored{{64, 64, 64}, {69, 0, 0}, true}, Stored{{255, 255, 255}, {255, 0, 0}, true}, Stored{{0, 0, 0}, {0, 0, 0}, true}}) {
+            fresh(Lab, U8);
+            const auto lab = [&] {
+                std::array<float, 4> px{};
+                const img::Plane& p = *s->paintTarget();
+                img::readNative(p.pixels, s->doc().color, {20 - p.x, 20 - p.y, 1, 1}, px.data());
+                return std::array{int(std::lround(px[0] * 255)), int(std::lround(px[1] * 255)) - 128, int(std::lround(px[2] * 255)) - 128};
+            };
+            const auto same = [&](const std::array<int, 3>& want) {
+                const auto got = lab();
+                if (got != want) qWarning("%s : %d %d %d", qPrintable(c.color.name()), got[0], got[1], got[2]);
+                return got == want;
+            };
+            w.tools().foreground = c.color;
+            w.tools().background = QColor(0, 255, 0);
+            w.tools().autoErase = true;
+            click();
+            QVERIFY(same(c.lab));
+            click();
+            QVERIFY(same(c.found ? std::array{224, -79, 80} : c.lab));
+            QVERIFY(s->fill(toToolColor(c.color), {}, QStringLiteral("Remplir")));
+            QVERIFY(same(c.lab));
+        }
+        // À 50 %, ou par un autre outil, le niveau le plus proche
+        w.tools().foreground = QColor(255, 0, 0);
+        fresh(Lab, U8);
+        w.tools().pencil.opacity = .5f;
+        click();
+        std::array<float, 4> px{};
+        img::readNative(s->paintTarget()->pixels, s->doc().color, {20 - s->paintTarget()->x, 20 - s->paintTarget()->y, 1, 1}, px.data());
+        QVERIFY(std::lround(px[0] * 255) == 138 && std::lround(px[1] * 255) == 209 && std::lround(px[2] * 255) == 198);
+        w.tools().autoErase = false;
+    }
+
     // La pression d'opacité du Crayon active le Transfert pour le trait, sans modifier la case mémorisée (#23682).
     void pencilTransfer()
     {

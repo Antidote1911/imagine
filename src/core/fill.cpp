@@ -150,7 +150,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
     if (solid && o.mode == BlendMode::Normal && opacity >= 1 && !o.preserveTransparency && solid->rgba[3] >= 1) {
         auto flat = std::make_shared<NativePixels>(c->format);
         for (int i = 0; i < kTile * kTile; ++i)
-            for (size_t k = 0; k < n; ++k) writeSample(flat->at(i % kTile, i / kTile), c->format.sample, static_cast<int>(k), solid->native[k]);
+            for (size_t k = 0; k < n; ++k) writeSample(flat->at(i % kTile, i / kTile), c->format.sample, static_cast<int>(k), solid->covered && k < 3 ? (*solid->covered)[k] : solid->native[k]);
         whole = tileFromNative(std::move(flat), *c);
     }
     std::vector<std::pair<int, int>> keys;
@@ -208,7 +208,8 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
 Rect fillColor(Plane& layer, Rect area, const ToolColor& c, const Mask& selection, const FillOptions& options)
 {
     if (const std::shared_ptr<const DocumentColor> doc = layer.pixels.color()) {
-        const PaintColor color = PaintColor::fromTool(*doc, c);
+        PaintColor color = PaintColor::fromTool(*doc, c);
+        if (options.lab8 && options.mode == BlendMode::Normal && options.opacity >= 1) lab8Levels(*doc, color);
         return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&color](int, int, int n, PaintColor* out) { std::fill_n(out, n, color); }, &color);
     }
     const uint8_t px[4] = {mul255(c.r, c.a), mul255(c.g, c.a), mul255(c.b, c.a), c.a};

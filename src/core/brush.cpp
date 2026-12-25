@@ -441,7 +441,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
                 ToolColor made(to8(o[0]), to8(o[1]), to8(o[2]), static_cast<uint8_t>(std::lround(fg.a + (bg.a - fg.a) * t)));
                 // Un document qui n'est pas en RVB 8 bits garde la couleur tirée, sans l'arrondir (PhotoCraft)
                 if (exact_) made.light = linear ? std::array{o[0], o[1], o[2]} : std::array{srgbToLinear(o[0]), srgbToLinear(o[1]), srgbToLinear(o[2])};
-                return made;
+                return targetColor_ ? targetColor_(made) : made;
             };
             if (cd.perTip) d.color = dynamicColor(i);
             else {
@@ -1035,6 +1035,7 @@ void BrushStroke::convertColor(const ToolColor& color)
     if (!exact_ || (painted_ && *painted_ == color)) return;
     painted_ = color;
     paint_ = dabPaint(*exact_, color);
+    if (lab8_ && s_.mode == BlendMode::Normal && !mixing_) lab8Levels(*exact_, paint_);
 }
 
 // Un tampon de couleur, de force value, par-dessus les précédents. Leur force est la couverture d'avant le plafond : le
