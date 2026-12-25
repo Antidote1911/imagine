@@ -86,6 +86,13 @@ struct FilterEvent {
     std::optional<Descriptor> descriptor; // rien : filtre sans réglage
 };
 std::optional<FilterEvent> filterEvent(const std::string& command, const std::vector<std::string>& values);
+// Niveaux enregistré par le bouton Auto : un indicateur dans l'entrée composite, sans valeurs. Rien : des valeurs ordinaires ;
+// commande nulle : un calcul inconnu, l'élément se garde tel quel (PhotoCraft #28028, #28029). stored : l'écriture d'un filtre
+// dynamique, où une clé inconnue compte aussi
+struct AutoLevelsEntry {
+    const char* command = nullptr;
+};
+std::optional<AutoLevelsEntry> autoLevelsEntry(const Descriptor& d, bool stored);
 // Niveaux, Courbes et Teinte/Saturation
 std::optional<Adjustment> toneAdjustment(const Descriptor& d);
 std::optional<Descriptor> toneDescriptor(const Adjustment& a);

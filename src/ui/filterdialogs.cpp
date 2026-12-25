@@ -519,9 +519,9 @@ namespace {
 img::FilterExact exactMedian(int radius, float threshold)
 {
     return {img::FilterSamples::Together, [radius, threshold](Px& px, Px& black, const DocColor& c, int w, int h, int, int) {
-                for (Px* p : {&px, &black})
-                    if (!p->empty()) img::median(*p, w, h, radius, threshold, c.format.sample != img::SampleType::U8);
-            }, {}};
+                img::median(px, w, h, radius, threshold, c.format.sample != img::SampleType::U8, black.empty() ? nullptr : &black,
+                            c.format.mode == img::ColorMode::Multichannel);
+            }, {}, {}, threshold >= 0};
 }
 } // namespace
 
@@ -2392,7 +2392,7 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
         for (size_t i = 0; i < 25; ++i) k[i] = static_cast<float>(cells[i]->value());
         const float sc = static_cast<float>(scale->value()), off = static_cast<float>(offset->value());
         return scalable([k, sc, off](double) {
-            return Fn([k, sc, off](img::FloatImage& px, int w, int h, int, int) { img::customKernel(px, w, h, k, sc, off); }, kLayer,
+            return Fn([k, sc, off](img::FloatImage& px, int w, int h, int, int) { img::customKernel(px, w, h, k, sc, off, true); }, kLayer,
                       img::perChannel([k, sc, off](Px& px, int w, int h, int, int, int) { img::customKernel(px, w, h, k, sc, off); }, true));
         }, 3, kFullSizeOnly);
     });
@@ -2543,7 +2543,8 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
         for (size_t c = 0; c < a.size(); ++c) a[c] = static_cast<float>(angles[c]->value());
         return scalable([rv, a](double scale) {
             const float r = rv * static_cast<float>(scale);
-            img::FilterExact exact{img::FilterSamples::Together, {}, img::ColorMode::Lab};
+            // En Lab, L, a et b se trament tels quels (PhotoCraft #27350)
+            img::FilterExact exact{img::FilterSamples::Together, {}, {}};
             exact.native = [r, a](Px& px, img::PixelFormat fmt, int w, int h, int x0, int y0) {
                 img::colorHalftone(px, fmt, w, h, r, a, x0, y0);
             };

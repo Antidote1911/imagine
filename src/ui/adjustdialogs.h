@@ -211,8 +211,11 @@ public:
     void setAdjustmentValue(const img::Adjustment& a); // Rétablir les valeurs par défaut : le calque, puis l'historique
     // Pipettes : la couleur (0..1) de l'image avant le réglage, au pixel p du document
     std::optional<std::array<float, 3>> sampleImage(QPoint p) const;
+    std::optional<std::array<float, 3>> sampleRows(QPoint p) const; // dans les lignes de Niveaux en CMJN et en Lab
     // Les trois pipettes de Niveaux et de Courbes (noir, gris, blanc) ; picked reçoit le prélèvement
-    QWidget* pointPickers(bool available, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
+    // Rows : les valeurs du document CMJN ou Lab, sans point gris en Lab (Niveaux, PhotoCraft #25748)
+    enum class Pickers : uint8_t { None, Image, Rows };
+    QWidget* pointPickers(Pickers pickers, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
 
 private:
     void refresh();

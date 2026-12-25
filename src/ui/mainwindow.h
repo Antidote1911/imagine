@@ -176,7 +176,7 @@ public:
     // Filtres dynamiques (smartfilters.cpp)
     bool filterTakesText(const QString& id) const; // un filtre choisi sur un calque de texte : proposer de le pixelliser
     bool prepareTextFilter(const QString& id);     // pose la question ; faux : annulé
-    bool refusesEmptyLayer(const QString& id);     // réglage refusé, avec un message, sur un calque de pixels vide
+    bool refusesEmptyLayer(const QString& command); // réglage ou filtre refusé, avec un message, sur un calque de pixels vide
     bool smartFilterAllowed(const QString& id) const; // la commande du menu Filtre peut devenir un filtre dynamique
     void editSmartFilter(int layer, int index);       // double clic : la boîte du filtre, avec ses réglages
     bool smartFilterBlendingOptions(int layer, int index); // index −1 : le filtre du haut
@@ -506,7 +506,9 @@ private:
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
-    void closeOthers();
+    // fromTab : depuis le menu d'un onglet, l'ordre des onglets ; sinon du dernier document ouvert au plus ancien
+    void closeOthers(bool fromTab = false);
+    bool closeViews(QWidget* kept, bool fromTab); // faux si l'utilisateur annule ; kept reste ouvert
     void layerVia(bool cut);
     // Sélection › Sélectionner et masquer… : needsSelection (le menu) demande une sélection ou un masque de fusion ;
     // targetMask : le masque de fusion est amélioré (ouvert depuis lui)
@@ -587,7 +589,8 @@ private:
     void updateInfoPointer(std::optional<QPointF> docPos);
     void removeDocument(int index);
     bool closeTab(int index); // false si l'utilisateur annule
-    bool closeAll();
+    bool closeAll(bool fromTab = false);
+    int openedDocuments_ = 0; // rang d'ouverture du dernier document
     void resizeBrush(bool larger);
     void hardenBrush(bool harder);
     void stepBrushPreset(bool end, bool forward);

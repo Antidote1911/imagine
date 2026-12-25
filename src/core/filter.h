@@ -48,6 +48,7 @@ struct FilterExact {
     std::optional<ColorMode> viaRgb{}; // le mode où il se calcule en RVB malgré samples
     // Réglée, elle remplace fn : les couches du document (RVB et alpha avec Rgb) entrelacées, alpha en dernier, format le leur
     std::function<void(std::vector<float>& px, PixelFormat format, int w, int h, int x0, int y0)> native{};
+    bool wholeCover = false; // un pixel sélectionné, même à peine, prend le résultat entier (Antipoussière)
 };
 // Un filtre qui traite chaque couche seule : fn(px, w, h, x0, y0, first), first le numéro de la première des trois couches de
 // px (0, ou 3 pour l'encre noire). light : en CMJN, il reçoit la clarté (1 − encre), comme en RVB
@@ -75,8 +76,11 @@ std::vector<float> gaussianBlurKernel(float radius);
 // Largeurs (impaires) de n flous par moyenne successifs qui font un flou gaussien d'écart type sigma (Kovesi)
 std::vector<int> boxesForGauss(float sigma, int n);
 
-void gaussianBlur(FloatImage& px, int w, int h, float radius);  // Flou gaussien (Flou : rayon 0,6)
+void gaussianBlur(FloatImage& px, int w, int h, float radius);  // Flou gaussien
 void boxBlur(FloatImage& px, int w, int h, int radius);         // Flou par moyenne
+// Flou : noyau fixe [0 1 0 ; 1 4 1 ; 0 1 0] / 8, la couleur pondérée par l'alpha ; locked (pixels transparents verrouillés) : la
+// couleur seule, l'alpha reste. Sur 8 bits, en nombres entiers. black : l'encre noire du CMJN
+void basicBlur(FloatImage& px, FloatImage* black, int w, int h, PixelFormat format, bool locked);
 void blurMore(FloatImage& px, int w, int h);                    // Plus flou : [1 2 1 ; 2 2 2 ; 1 2 1] / 14
 void averageColor(FloatImage& px, int w, int h, const std::vector<uint8_t>* weights); // Moyenne
 // Accentuation : quantité en %, rayon en pixels, seuil en niveaux (Netteté : 60 %, 0,5 ; Plus net : 150 %, 0,6 ;
@@ -85,10 +89,11 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
 // Ajout de bruit : quantité en %, uniforme ou gaussien, monochromatique ; bruit fonction de la position dans le
 // document (x0, y0 : coin de l'image) et de la graine
 void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed, int first = 0);
-// Médiane sur un disque de rayon radius (chaque couche à part) ; avec un seuil (Antipoussière), un pixel ne
-// prend la médiane que s'il s'en écarte de plus de threshold niveaux
+// Médiane sur un disque de rayon radius (chaque couche à part). Avec un seuil (Antipoussière), sur un carré : un pixel prend
+// la médiane de toutes ses couches si l'une s'en écarte de plus de threshold niveaux, sinon il les garde toutes.
+// black : l'encre noire du CMJN, qui compte avec les autres ; separate : chaque couche décide seule (Multicouche)
 // exact : sans arrondir à 256 niveaux (document 16 ou 32 bits)
-void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool exact = false);
+void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool exact = false, FloatImage* black = nullptr, bool separate = false);
 // Flou de surface : moyenne sur un carré de rayon radius, pondérée par max(0, 1 - |v - v0| / t), t = seuil × 2,5
 // (Flou intérieur : rayon 2, seuil 12)
 // exact : sans ranger les valeurs en 256 niveaux (couches 16 et 32 bits)
@@ -362,7 +367,7 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
 void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate, Rect bounds = {}, SampleType sample = SampleType::U8);
 void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : chrominance réduite jusqu'aux limites du signal
 // Personnalisé : noyau 5 × 5 (25 valeurs par lignes, 0 = sans effet), échelle et décalage
-void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset);
+void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset, bool whole = false); // whole : document RVB 8 bits
 enum class HsbModel { Rgb, Hsb, Hsl };
 void hsbHsl(FloatImage& px, int w, int h, HsbModel input, HsbModel output); // TSL/TSI
 // Cristallisation : cellules de Voronoï autour de points tirés, chacune de la couleur de son point

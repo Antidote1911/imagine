@@ -52,6 +52,8 @@ struct ColorRangeOptions {
     std::vector<std::array<float, 2>> at;   // positions des échantillons (groupes localisés)
     float fuzziness = 40;                   // tolérance : 0..200 (couleurs et tons chair)
     std::optional<float> localized;         // rayon des groupes de couleurs localisés, en pixels
+    // Réglée (Remplacement de couleur, groupes localisés) : une règle de couleur, sans position, autour de cette couleur sRVB
+    std::optional<std::array<float, 3>> cluster;
     bool invert = false;
     ToneLevels tones;
     std::shared_ptr<const ColorTransform> toLab;

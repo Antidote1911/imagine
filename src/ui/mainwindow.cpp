@@ -375,7 +375,8 @@ bool actionRecordable(const QString& id)
 {
     for (const char* zoom : {"view.fitOnScreen", "view.actualPixels", "view.zoomIn", "view.zoomOut", "view.clearGuides"})
         if (id == QLatin1String(zoom)) return true;
-    for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
+    for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins.",
+                               "edit.purge."}) // Purger ne laisse pas d'étape ; une étape déjà enregistrée se joue encore (PhotoCraft #29705)
         if (id.startsWith(QLatin1String(prefix))) return false;
     for (const char* other : {"edit.undo", "edit.redo", "history.stepForward", "history.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
                               // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
@@ -2048,7 +2049,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  img::averageColor(px, w, h, &weights);
              }, img::FilterReach::Canvas, kRgbFilter});
          }}},
-        {QStringLiteral("filter.blur.blur"), {[this] { quickFilter(tr("Flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, 0.6f); }, img::FilterReach::Layer, kChannelFilter}); }}},
+        {QStringLiteral("filter.blur.blur"), {[this] {
+             LastFilter blur{.name = tr("Flou"), .fn = {}};
+             // Les pixels transparents verrouillés ou non : d'après le calque où il s'applique
+             blur.renew = [](Session* s) {
+                 const bool locked = s->filterKeepsAlpha();
+                 return FilterFn([locked](img::FloatImage& px, int w, int h, int, int) { img::basicBlur(px, nullptr, w, h, {}, locked); }, img::FilterReach::Layer,
+                                 {img::FilterSamples::Together, [locked](img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int, int) {
+                                      img::basicBlur(px, &black, w, h, c.format, locked);
+                                  }, {}});
+             };
+             applyQuickFilter(std::move(blur));
+         }}},
         {QStringLiteral("filter.blur.blurMore"), {[this] { quickFilter(tr("Plus flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::blurMore(px, w, h); }, img::FilterReach::Layer, kChannelFilter}); }}},
         {QStringLiteral("filter.blur.boxBlur"), {[this] { filterDialog(runBoxBlur); }}},
         {QStringLiteral("filter.blur.gaussianBlur"), {[this] { filterDialog(runGaussianBlur); }}},
@@ -6173,6 +6185,7 @@ void MainWindow::maskDisplayOptions()
 CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
 {
     session->setLegacyUndo(legacyUndo_);
+    if (!session->property("openRank").isValid()) session->setProperty("openRank", ++openedDocuments_);
     setHomeVisible(false);
     // Options d'affichage du masque de fusion : un document sans les siennes prend les dernières choisies (PhotoCraft)
     if (session->doc().maskOverlayColor == std::array<uint8_t, 3>{255, 0, 0} && session->doc().maskOverlayOpacity == 50) {
@@ -6995,13 +7008,36 @@ void MainWindow::revert()
     s->markSaved(s->path());
 }
 
-void MainWindow::closeOthers()
+// Le document à transformation ouverte passe en premier. Fichier, les raccourcis et Quitter vont ensuite du dernier document
+// ouvert au plus ancien, où que soient les onglets ; le menu d'un onglet prend l'actif, puis ceux de gauche en s'éloignant,
+// puis ceux de droite (PhotoCraft #30329, #27771). Un document sans modification se ferme à son tour, sans question.
+bool MainWindow::closeViews(QWidget* kept, bool fromTab)
 {
-    const int keep = tabs_->currentIndex();
-    if (keep < 0) return;
-    QWidget* kept = tabs_->widget(keep);
-    for (int i = tabs_->count() - 1; i >= 0; --i)
-        if (tabs_->widget(i) != kept && !closeTab(i)) return;
+    struct View {
+        QPointer<CanvasWidget> canvas;
+        std::array<int, 3> rank;
+    };
+    std::vector<View> views;
+    const int active = std::max(0, area_->indexOf(currentCanvas()));
+    for (int i = 0; i < area_->count(); ++i) {
+        CanvasWidget* c = canvasAt(i);
+        if (!c || c == kept) continue;
+        const int first = c->isTransforming() ? 0 : 1;
+        if (fromTab) views.push_back({c, {first, i <= active ? 0 : 1, i <= active ? active - i : i}});
+        else views.push_back({c, {first, -c->session()->property("openRank").toInt(), -i}});
+    }
+    std::ranges::stable_sort(views, {}, &View::rank);
+    for (const View& v : views)
+        if (v.canvas)
+            if (const int at = area_->indexOf(v.canvas); at >= 0 && !closeTab(at)) return false;
+    return true;
+}
+
+void MainWindow::closeOthers(bool fromTab)
+{
+    QPointer<CanvasWidget> kept = currentCanvas();
+    if (!kept || !closeViews(kept, fromTab) || !kept) return;
+    if (const int at = area_->indexOf(kept); at >= 0) tabs_->setCurrentIndex(at);
 }
 
 // Fichier › Ouvrir et le dépôt, y compris sur une vue, reconnaissent les mêmes bibliothèques.
@@ -10335,12 +10371,7 @@ void MainWindow::definePattern()
 
 // ---------------------------------------------------------------- état de l'interface
 
-bool MainWindow::closeAll()
-{
-    while (tabs_->count() > 0)
-        if (!closeTab(tabs_->count() - 1)) return false;
-    return true;
-}
+bool MainWindow::closeAll(bool fromTab) { return closeViews(nullptr, fromTab); }
 
 // Le panneau id d'une colonne d'icônes suit l'état de son panneau ADS : ouvert, il quitte la colonne ; fermé
 // (bouton de fermeture, espace de travail, disposition relue), il y revient. Un panneau ordinaire n'y garde pas de place
@@ -15064,6 +15095,12 @@ void MainWindow::updateActions()
                         it.value()->setEnabled(false);
                 for (QAction* a : pluginActions_) a->setEnabled(false);
             }
+            // L'image d'un document en Couleurs indexées ne prend aucun filtre ; une couche alpha et le mode Masque, si (PhotoCraft #27244)
+            if (c && c->session()->doc().color.format.mode == img::ColorMode::Indexed && c->session()->alphaTarget() < 0) {
+                for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+                    if (it.key().startsWith(QLatin1String("filter."))) it.value()->setEnabled(false);
+                for (QAction* a : pluginActions_) a->setEnabled(false);
+            }
             QAction* proofOn = commands_[QStringLiteral("view.proofColors")];
             proofOn->setCheckable(true);
             proofOn->setEnabled(c);
@@ -17742,8 +17779,8 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
     std::vector<ContextItem> v;
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     cmd("file.close");
-    cmd("file.closeAll");
-    cmd("file.closeOthers");
+    v.push_back({QStringLiteral("file.closeAll"), QString(), [this] { closeAll(true); }});
+    v.push_back({QStringLiteral("file.closeOthers"), QString(), [this] { closeOthers(true); }});
     v.push_back({});
     cmd("window.arrange.floatInWindow", tr("Déplacer vers une nouvelle fenêtre"));
     const QString consolidate = QStringLiteral("window.arrange.consolidateAllToTabs");

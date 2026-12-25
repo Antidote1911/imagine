@@ -535,6 +535,39 @@ std::optional<QColor> Session::sampleBeforeAdjustment(QPoint p, int size, int in
     return QColor(v(sr), v(sg), v(sb));
 }
 
+std::optional<std::array<float, 3>> Session::sampleRowsBeforeAdjustment(QPoint p, int size, int index) const
+{
+    if (!docRect().contains(p)) return std::nullopt;
+    const img::PixelFormat& f = doc_.color.format;
+    if (f.mode != img::ColorMode::Cmyk && f.mode != img::ColorMode::Lab) return std::nullopt;
+    img::Document d = doc_;
+    if (index >= 0 && index < d.layerCount()) {
+        d.hideLayersAbove(index);
+        d.layer(index).visible = false;
+    } else if (preview_ && !editingMask_ && d.activeLayer()) {
+        d.activeLayer()->pixels = preview_->pixels;
+    }
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(d.bounds());
+    const auto n = static_cast<size_t>(f.channels());
+    std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
+    img::mergedNative(d, r, px.data());
+    std::array<double, 3> sum{};
+    double alpha = 0;
+    for (size_t i = 0; i < px.size(); i += n) {
+        const double a = px[i + n - 1];
+        alpha += a;
+        for (size_t c = 0; c < 3; ++c) sum[c] += a * px[i + c];
+    }
+    if (alpha <= 0) return std::nullopt;
+    std::array<float, 3> out{};
+    for (size_t c = 0; c < 3; ++c) {
+        const auto v = static_cast<float>(sum[c] / alpha);
+        out[c] = std::clamp(f.mode == img::ColorMode::Cmyk ? 1 - v : v, 0.f, 1.f);
+    }
+    return out;
+}
+
 void Session::setSamplers(std::vector<QPoint> points, bool record)
 {
     if (points.size() > static_cast<size_t>(kMaxSamplers)) points.resize(kMaxSamplers);
@@ -1982,13 +2015,22 @@ bool Session::defringe(int width)
 bool Session::canTrap() const
 {
     const img::Layer* l = doc_.activeLayer();
-    return doc_.color.format.mode == img::ColorMode::Cmyk && l && !isTransforming() && l->hasPixels() && !l->group &&
+    // 8 bits seulement : un document CMJN, ou un Multicouche fait depuis le CMJN (PhotoCraft #26679)
+    if (doc_.color.format.sample != img::SampleType::U8 || isTransforming()) return false;
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) return img::hasProcessInks(doc_);
+    return doc_.color.format.mode == img::ColorMode::Cmyk && l && l->hasPixels() && !l->group &&
            !editingMask() && alphaTarget() < 0 && !targetLocked() && (doc_.layerCount() > 1 || l->visible); // seul calque, masqué : PhotoCraft #26678
 }
 
 bool Session::trap(int width)
 {
     if (!canTrap() || width < 1) return false;
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) {
+        if (img::trapChannels(doc_, width).empty()) return false;
+        commit(tr("Recouvrement"));
+        emit pixelsChanged(docRect());
+        return true;
+    }
     const img::Rect changed = img::trap(*doc_.activeLayer(), doc_.bounds(), width);
     if (changed.empty()) return false;
     return painted(changed, tr("Recouvrement"), img::History::Change::Other);

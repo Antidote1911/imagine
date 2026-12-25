@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <climits>
 #include <cmath>
 #include <functional>
@@ -219,6 +220,78 @@ void boxBlur(FloatImage& px, int w, int h, int radius)
     unpremultiply(px);
 }
 
+namespace {
+// Une image de trois couches et d'alpha ; bytes : en nombres entiers, comme l'application de référence sur 8 bits
+void basicBlurOn(FloatImage& px, int w, int h, ColorMode mode, bool bytes, bool locked)
+{
+    struct Tap {
+        int dx, dy, w;
+    };
+    static constexpr Tap taps[] = {{0, -1, 1}, {-1, 0, 1}, {0, 0, 4}, {1, 0, 1}, {0, 1, 1}};
+    const FloatImage src = px;
+    const bool ink = mode == ColorMode::Cmyk;
+    const auto eighths = [](const auto& f) {
+        int sum = 4;
+        for (const Tap& t : taps) sum += t.w * f(t.dx, t.dy);
+        return sum >> 3; // vers le bas, même négatif
+    };
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        const int y = static_cast<int>(yy);
+        for (int x = 0; x < w; ++x) {
+            const auto at = [&](int dx, int dy) { return &src[(static_cast<size_t>(std::clamp(y + dy, 0, h - 1)) * w + std::clamp(x + dx, 0, w - 1)) * 4]; };
+            float* o = &px[(static_cast<size_t>(y) * w + x) * 4];
+            if (locked && o[3] <= 0) continue;
+            // Transparence verrouillée : la couleur seule est floutée, et un voisin vide compte comme le pixel même
+            const auto color = [&](int dx, int dy, int c) { return (locked && at(dx, dy)[3] <= 0 ? at(0, 0) : at(dx, dy))[c]; };
+            if (!bytes) {
+                if (locked) {
+                    for (int c = 0; c < 3; ++c) {
+                        float sum = 0;
+                        for (const Tap& t : taps) sum += static_cast<float>(t.w) / 8 * color(t.dx, t.dy, c);
+                        o[c] = sum;
+                    }
+                    continue;
+                }
+                double alpha = 0, sums[3] = {};
+                for (const Tap& t : taps) {
+                    const float* p = at(t.dx, t.dy);
+                    alpha += t.w / 8.0 * p[3];
+                    for (int c = 0; c < 3; ++c) sums[c] += t.w / 8.0 * p[3] * p[c];
+                }
+                for (int c = 0; c < 3; ++c) o[c] = alpha > 0 ? static_cast<float>(sums[c] / alpha) : 0;
+                o[3] = static_cast<float>(alpha);
+                continue;
+            }
+            const auto light = [ink](int v) { return ink ? 255 - v : v; };
+            const auto level = [&](int dx, int dy, int c) { return light(toByte(color(dx, dy, c))); };
+            if (locked) {
+                for (int c = 0; c < 3; ++c) o[c] = static_cast<float>(light(eighths([&](int dx, int dy) { return level(dx, dy, c); }))) / 255;
+                continue;
+            }
+            const auto alphaAt = [&](int dx, int dy) { return static_cast<int>(toByte(at(dx, dy)[3])); };
+            const int alpha = eighths(alphaAt);
+            for (int c = 0; c < 3; ++c) {
+                const int zero = mode == ColorMode::Lab && c > 0 ? 128 : 0; // a et b se pondèrent par leur écart au neutre
+                const int weighted = eighths([&](int dx, int dy) {
+                    const int v = (level(dx, dy, c) - zero) * alphaAt(dx, dy) + 127;
+                    return v >= 0 ? v / 255 : -((254 - v) / 255);
+                });
+                if (alpha == 0) o[c] = 0;
+                else o[c] = static_cast<float>(light(std::clamp(zero + (weighted < 0 ? -1 : 1) * ((std::abs(weighted) * 255 + alpha / 2) / alpha), 0, 255))) / 255;
+            }
+            o[3] = static_cast<float>(alpha) / 255;
+        }
+    });
+}
+} // namespace
+
+void basicBlur(FloatImage& px, FloatImage* black, int w, int h, PixelFormat format, bool locked)
+{
+    if (w <= 0 || h <= 0) return;
+    for (FloatImage* p : {&px, black})
+        if (p && !p->empty()) basicBlurOn(*p, w, h, format.mode, format.sample == SampleType::U8, locked);
+}
+
 void blurMore(FloatImage& px, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
@@ -278,8 +351,8 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
 
 void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool mono, uint32_t seed, int first)
 {
-    // 100 % couvre ±50 % de l'étendue (uniforme) ; le gaussien prend la même quantité pour environ 2σ
-    const float a = std::max(0.0f, amount) / 100 * 0.5f;
+    // La quantité est une part de l'étendue : ± la quantité (uniforme), ou l'écart type (gaussien) (PhotoCraft #27279)
+    const float a = std::max(0.0f, amount) / 100;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
@@ -289,7 +362,7 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
             const auto value = [&](uint32_t ch) {
                 if (!gaussian) return (hash01(dx, dy, ch, seed) - 0.5f) * 2 * a;
                 const float u1 = std::max(hash01(dx, dy, ch * 2 + 101, seed), 1e-7f), u2 = hash01(dx, dy, ch * 2 + 102, seed);
-                return std::sqrt(-2 * std::log(u1)) * std::cos(6.2831853f * u2) * a * 0.5f;
+                return std::sqrt(-2 * std::log(u1)) * std::cos(6.2831853f * u2) * a;
             };
             if (mono) {
                 const float v = value(0);
@@ -304,10 +377,9 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
 namespace {
 // Médiane à toute profondeur (PhotoCraft, median_ranked) : chaque valeur devient son rang parmi celles de sa couche, et un
 // histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur de la fenêtre par ligne
-void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int mid, float threshold)
+void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int mid)
 {
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-    const float t = threshold / 255;
     parallelFor(4, [&](size_t c) {
         std::vector<float> levels(n);
         for (size_t i = 0; i < n; ++i) levels[i] = px[i * 4 + c];
@@ -358,23 +430,19 @@ void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, in
                         else if (below + hist[m] <= mid) below += hist[m++];
                         else break;
                     }
-                    float& o = px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4 + c];
-                    if (threshold < 0 || std::abs(o - levels[m]) > t) o = levels[m];
+                    px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4 + c] = levels[m];
                 }
             }
         });
     });
 }
-} // namespace
-
-void median(FloatImage& px, int w, int h, int radius, float threshold, bool exact)
+// La médiane d'un carré de 2 r + 1 pixels de côté, ou d'un disque
+void medianOf(FloatImage& px, int w, int h, int radius, bool square, bool exact)
 {
-    if (w <= 0 || h <= 0 || radius < 1) return;
-    // Demi-largeur de la fenêtre sur chaque ligne. Avec un seuil (Antipoussière), un carré de 2 r + 1 pixels de côté
-    // (PhotoCraft #29525) ; sinon un disque, le plus grand dx avec dx² + dy² <= r² + r
+    // Demi-largeur de la fenêtre sur chaque ligne ; pour un disque, le plus grand dx avec dx² + dy² <= r² + r
     std::vector<int> half;
     for (int dy = -radius; dy <= radius; ++dy) {
-        if (threshold >= 0) {
+        if (square) {
             half.push_back(radius);
             continue;
         }
@@ -388,7 +456,7 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
     for (int hw : half) count += 2 * hw + 1;
     const int mid = count / 2;
     if (exact && std::any_of(px.begin(), px.end(), [](float v) { return v != toByte(v) / 255.0f; })) {
-        medianRanked(px, w, h, half, radius, mid, threshold);
+        medianRanked(px, w, h, half, radius, mid);
         return;
     }
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
@@ -406,8 +474,7 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
             for (int x = 0; x < w; ++x) {
                 int acc = 0, v = 0;
                 while (v < 255 && acc + hist[static_cast<size_t>(v)] <= mid) acc += hist[static_cast<size_t>(v++)];
-                const size_t o = (static_cast<size_t>(y) * w + x) * 4 + c;
-                if (threshold < 0 || std::abs(static_cast<int>(levels[o]) - v) > threshold) px[o] = v / 255.0f;
+                px[(static_cast<size_t>(y) * w + x) * 4 + c] = v / 255.0f;
                 if (x + 1 == w) break;
                 for (int dy = -radius; dy <= radius; ++dy) {
                     const int hw = half[static_cast<size_t>(dy + radius)];
@@ -416,6 +483,35 @@ void median(FloatImage& px, int w, int h, int radius, float threshold, bool exac
                 }
             }
         }
+    });
+}
+} // namespace
+
+void median(FloatImage& px, int w, int h, int radius, float threshold, bool exact, FloatImage* black, bool separate)
+{
+    if (w <= 0 || h <= 0 || radius < 1) return;
+    if (threshold < 0) {
+        medianOf(px, w, h, radius, false, exact);
+        if (black) medianOf(*black, w, h, radius, false, exact);
+        return;
+    }
+    // Antipoussière (PhotoCraft #29525, #29530) : dès qu'une couche de couleur s'écarte assez de sa médiane, le pixel les
+    // prend toutes, sinon il les garde toutes ; l'alpha, et chaque couche en Multicouche, décide seul
+    const FloatImage old = px, oldBlack = black ? *black : FloatImage();
+    medianOf(px, w, h, radius, true, exact);
+    if (black) medianOf(*black, w, h, radius, true, exact);
+    // Une petite marge sur les fractions arrondies ; au seuil 0, la moindre différence compte
+    const float t = threshold > 0 ? threshold / 255 + 1e-6f : 0;
+    const auto far = [&](float o, float m) { return std::abs((exact ? o : toByte(o) / 255.0f) - m) > t; };
+    eachPixel(px.size() / 4, [&](size_t i) {
+        float* m = &px[i * 4];
+        const float* o = &old[i * 4];
+        bool any = black && !separate && far(oldBlack[i * 4], (*black)[i * 4]);
+        for (size_t c = 0; c < 3 && !separate; ++c) any = any || far(o[c], m[c]);
+        for (size_t c = 0; c < 3; ++c)
+            if (!(separate ? far(o[c], m[c]) : any)) m[c] = o[c];
+        if (!far(o[3], m[3])) m[3] = o[3];
+        if (black && !(separate ? far(oldBlack[i * 4], (*black)[i * 4]) : any)) std::copy_n(&oldBlack[i * 4], 4, &(*black)[i * 4]);
     });
 }
 
@@ -1233,7 +1329,7 @@ void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x
                 for (int c = 0; c < 4; ++c) o[c] = 0.5f * (me[c] + nb[c]);
                 continue;
             }
-            const int dx = static_cast<int>(hash01(dxDoc, dyDoc, 1, seed) * 3) - 1, dy = static_cast<int>(hash01(dxDoc, dyDoc, 2, seed) * 3) - 1;
+            const auto [dx, dy] = ring[static_cast<int>(hash01(dxDoc, dyDoc, 1, seed) * 8) % 8]; // jamais le pixel même (PhotoCraft #29467)
             const float* nb = at(x + dx, y + dy);
             if (nb[3] <= 0 && me[3] > 0 && mode != DiffuseMode::Normal) continue;
             const bool take = mode == DiffuseMode::DarkenOnly ? light(x + dx, y + dy) < light(x, y) : mode == DiffuseMode::LightenOnly ? light(x + dx, y + dy) > light(x, y) : true;
@@ -1390,6 +1486,11 @@ void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpol
             rows[0] = above;
             rows[1] = below;
             cnt = 2;
+        } else if (!interpolate && oddLine) {
+            // Par duplication, une ligne impaire prend celle du dessous ; la dernière, sans suivante, reste (PhotoCraft #27966)
+            if (below < 0) continue;
+            rows[0] = below;
+            cnt = 1;
         } else if (above >= 0) {
             rows[0] = above;
             cnt = 1;
@@ -1434,9 +1535,47 @@ void ntscColors(FloatImage& px, int, int)
     }
 }
 
-void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset)
+namespace {
+// En RVB 8 bits, l'application de référence divise en nombres entiers (PhotoCraft #27886) : par 2^bits / échelle, arrondi
+// vers le bas ; bits diminue quand les poids grandissent, le produit tenant sur 32 bits. Faux pour ce qui n'est pas entier
+bool customWhole(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset)
+{
+    const auto integral = [](float v) { return std::trunc(v) == v && std::abs(v) <= 9999; };
+    if (!integral(scale) || scale <= 0 || !integral(offset) || !std::all_of(kernel.begin(), kernel.end(), integral)) return false;
+    struct Tap {
+        int dx, dy;
+        int64_t w;
+    };
+    std::vector<Tap> taps;
+    int64_t positive = 0, negative = 0;
+    for (int i = 0; i < 25; ++i)
+        if (const auto v = static_cast<int64_t>(kernel[static_cast<size_t>(i)])) {
+            taps.push_back({i % 5 - 2, i / 5 - 2, v});
+            (v > 0 ? positive : negative) += v;
+        }
+    if (taps.empty()) return false;
+    const auto largest = static_cast<uint64_t>(255 * std::max(positive, -negative));
+    const int bits = std::clamp(31 - static_cast<int>(std::bit_width(largest)), 0, 16);
+    const auto div = static_cast<int64_t>(scale), factor = (int64_t{1} << bits) / div, add = static_cast<int64_t>(offset);
+    std::vector<uint8_t> src(px.size());
+    eachPixel(src.size(), [&](size_t i) { src[i] = toByte(px[i]); });
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        const int y = static_cast<int>(yy);
+        for (int x = 0; x < w; ++x)
+            for (int c = 0; c < 3; ++c) {
+                int64_t sum = div / 2;
+                for (const Tap& t : taps) sum += t.w * src[(static_cast<size_t>(std::clamp(y + t.dy, 0, h - 1)) * w + std::clamp(x + t.dx, 0, w - 1)) * 4 + c];
+                px[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<float>(std::clamp<int64_t>(((sum * factor) >> bits) + add, 0, 255)) / 255;
+            }
+    });
+    return true;
+}
+} // namespace
+
+void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset, bool whole)
 {
     if (w <= 0 || h <= 0) return;
+    if (whole && customWhole(px, w, h, kernel, scale, offset)) return;
     struct Tap {
         int dx, dy;
         float w;
@@ -1538,7 +1677,8 @@ int floorDivF(float v, float cell)
 void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed)
 {
     if (w <= 0 || h <= 0) return;
-    cell = std::max(cell, 2.0f);
+    // Un point par carré de la taille demandée ferait des cellules bien plus grandes qu'elle (PhotoCraft #27670)
+    cell = std::max(cell * 0.7f, 2.0f);
     // Les points de toutes les cellules voisines d'un pixel de l'image, tirés une fois pour toutes
     const int left = floorDivF(x0 + 0.5f, cell) - 1, top = floorDivF(y0 + 0.5f, cell) - 1;
     const int columns = floorDivF(x0 + w - 1 + 0.5f, cell) + 2 - left, rows = floorDivF(y0 + h - 1 + 0.5f, cell) + 2 - top;
@@ -2264,6 +2404,7 @@ bool applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
         if (!selection.empty()) selection.readRow(read.y + y, read.x, area.w, cover.data());
         for (int x = written.x - read.x; x < written.right() - read.x; ++x) {
             if (!cover[static_cast<size_t>(x)]) continue;
+            if (exact.wholeCover) cover[static_cast<size_t>(x)] = 255;
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x);
             float* o = &native[i * channels];
             const float k = cover[static_cast<size_t>(x)] / 255.f, oa = o[colors], fa = keepAlpha ? oa : std::clamp(all.empty() ? px[i * 4 + 3] : all[i * channels + colors], 0.f, 1.f);
@@ -2402,7 +2543,7 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
             const float a = keepAlpha ? o[3] / 255.0f : std::clamp(px[i * 4 + 3], 0.0f, 1.0f);
             const auto color = [&](size_t c) { return toByte(std::clamp(px[i * 4 + c], 0.0f, 1.0f) * a); }; // les filtres ne bornent pas leurs valeurs
             uint8_t res[4] = {color(0), color(1), color(2), toByte(a)};
-            const unsigned s = cover[static_cast<size_t>(x)];
+            const unsigned s = exact.wholeCover && cover[static_cast<size_t>(x)] ? 255 : cover[static_cast<size_t>(x)];
             if (s == 0) continue;
             for (int c = 0; c < 4; ++c) {
                 const uint8_t value = s == 255 ? res[c] : static_cast<uint8_t>((res[c] * s + o[c] * (255 - s) + 127) / 255);
@@ -2600,21 +2741,34 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
     const bool whole = !(spec.scale < 1);
     const int full = static_cast<int>(std::lround(std::clamp(spec.size, 2.0f, 255.0f)));
     const float size = whole ? static_cast<float>(full) : std::max(static_cast<float>(full) * spec.scale, 1.0f);
-    const auto edge = [&](int g) { return whole ? g * full : static_cast<int>(std::lround(static_cast<double>(g) * size)); };
-    const auto caseOf = [&](int v, int count) {
-        if (whole) return v / full;
-        int g = std::min(static_cast<int>((v + 0.5) / size), count - 1);
-        while (g > 0 && edge(g) > v) --g;
-        while (g + 1 < count && edge(g + 1) <= v) ++g;
+    // La grille est centrée : son premier trait tombe à la moitié de ce que les cases entières laissent, et la case coupée
+    // qui le précède est la première (PhotoCraft #29792)
+    struct Axis {
+        int length;    // de l'image
+        double origin; // début de la case 0
+        int count;
+    };
+    const auto axis = [&](int n) {
+        const int length = whole ? n : std::max(1, static_cast<int>(std::lround(n / spec.scale))), first = length % full / 2;
+        Axis a{n, first ? (first - full) * (whole ? 1.0 : static_cast<double>(spec.scale)) : 0.0, 0};
+        a.count = whole ? (n - 1 - static_cast<int>(a.origin)) / full + 1 : std::max(1, static_cast<int>(std::ceil((n - 0.5 - a.origin) / size)));
+        return a;
+    };
+    const Axis across = axis(w), down = axis(h);
+    const auto edge = [&](const Axis& a, int g) { return static_cast<int>(std::lround(a.origin + static_cast<double>(g) * size)); };
+    const auto caseOf = [&](const Axis& a, int v) {
+        int g = std::clamp(static_cast<int>((v + 0.5 - a.origin) / size), 0, a.count - 1);
+        while (g > 0 && edge(a, g) > v) --g;
+        while (g + 1 < a.count && edge(a, g + 1) <= v) ++g;
         return g;
     };
     const float bcx = static_cast<float>(w) / 2, bcy = static_cast<float>(h) / 2;
     const float halfDiag = std::max(std::hypot(static_cast<float>(w), static_cast<float>(h)) / 2, 1.0f);
     const float reach = std::clamp(spec.depth, 0.0f, 255.0f) * 0.25f * (whole ? 1.0f : spec.scale);
-    const auto cases = [&](int n) { return whole ? (n + full - 1) / full : std::max(1, static_cast<int>(std::ceil((n - 0.5) / size))); };
-    const int gw = cases(w), gh = cases(h);
-    const auto middle = [&](int g) { return static_cast<float>(g) * size + size / 2; };
-    const auto incomplete = [&](int gx, int gy) { return edge(gx + 1) > w || edge(gy + 1) > h || gx < 0 || gy < 0; };
+    const int gw = across.count, gh = down.count;
+    const auto middle = [&](const Axis& a, int g) { return static_cast<float>(a.origin) + static_cast<float>(g) * size + size / 2; };
+    const auto cut = [&](const Axis& a, int g) { return edge(a, g) < 0 || edge(a, g + 1) > a.length; };
+    const auto incomplete = [&](int gx, int gy) { return cut(across, gx) || cut(down, gy); };
     // Couleur moyenne (droite) et hauteur de chaque case, échantillonnage clairsemé comme PhotoCraft
     struct Cell {
         float col[4];
@@ -2623,7 +2777,7 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
     std::vector<Cell> cells(static_cast<size_t>(gw) * static_cast<size_t>(gh));
     parallelFor(cells.size(), [&](size_t i) {
         const int gx = static_cast<int>(i % static_cast<size_t>(gw)), gy = static_cast<int>(i / static_cast<size_t>(gw));
-        const int xa = edge(gx), ya = edge(gy), xb = std::min(edge(gx + 1), w), yb = std::min(edge(gy + 1), h);
+        const int xa = std::max(edge(across, gx), 0), ya = std::max(edge(down, gy), 0), xb = std::min(edge(across, gx + 1), w), yb = std::min(edge(down, gy + 1), h);
         const int step = std::max(static_cast<int>(size) / 8, 1);
         float acc[4] = {}, accInk = 0;
         float count = 0;
@@ -2665,11 +2819,11 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
         for (int x = 0; x < w; ++x) {
             float* px = &out[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
-            const int gx = caseOf(x, gw), gy = caseOf(y, gh);
+            const int gx = caseOf(across, x), gy = caseOf(down, y);
             if (spec.pyramids) {
                 if (spec.maskIncomplete && incomplete(gx, gy)) continue;
                 const Cell& c = cell(gx, gy);
-                const float u = fx - (middle(gx)), v = fy - (middle(gy));
+                const float u = fx - middle(across, gx), v = fy - middle(down, gy);
                 // Normales des faces d'une pyramide ; lumière du haut à gauche
                 const float hgt = c.height * std::clamp(spec.depth, 1.0f, 255.0f) / 255 * size;
                 const float s = size / 2;
@@ -2692,7 +2846,7 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                     if (spec.maskIncomplete && incomplete(cx, cy)) continue;
                     const float hh = cell(cx, cy).height;
                     if (found && bestH >= hh) continue;
-                    const float mx = middle(cx), my = middle(cy);
+                    const float mx = middle(across, cx), my = middle(down, cy);
                     const float off = reach * hh / halfDiag;
                     const float ox = (mx - bcx) * off, oy = (my - bcy) * off;
                     const float half = size / 2;
@@ -2729,10 +2883,10 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                     shade(px, c, 1);
                 } else {
                     // La texture de l'image, décalée avec la face
-                    const float mx = middle(bx), my = middle(by);
+                    const float mx = middle(across, bx), my = middle(down, by);
                     const float off = reach * bestH / halfDiag;
-                    const int sx = std::clamp(static_cast<int>(std::floor(fx - (mx - bcx) * off)), edge(bx), std::min(edge(bx + 1), w) - 1);
-                    const int sy = std::clamp(static_cast<int>(std::floor(fy - (my - bcy) * off)), edge(by), std::min(edge(by + 1), h) - 1);
+                    const int sx = std::clamp(static_cast<int>(std::floor(fx - (mx - bcx) * off)), std::max(edge(across, bx), 0), std::min(edge(across, bx + 1), w) - 1);
+                    const int sy = std::clamp(static_cast<int>(std::floor(fy - (my - bcy) * off)), std::max(edge(down, by), 0), std::min(edge(down, by + 1), h) - 1);
                     const float* s = &src[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4];
                     for (int ch = 0; ch < 4; ++ch) px[ch] = s[ch];
                     if (ink) outInk[static_cast<size_t>(px - out.data())] = (*ink)[static_cast<size_t>(s - src.data())];

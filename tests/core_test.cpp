@@ -11499,6 +11499,34 @@ static void testShadowsHighlights()
         CHECK(off(probe(0, {vs[i], vs[i], vs[i]}, grey), {onBlack[i], onBlack[i], onBlack[i]}) < 2);
         CHECK(off(probe(0.5f, {vs[i], vs[i], vs[i]}, grey), {onGrey[i], onGrey[i], onGrey[i]}) < 2);
     }
+    // Couleur forte ou faible sur des tons très éclaircis (PhotoCraft #26558) : plus de couleur sans écrêter, puis bien moins
+    {
+        const std::array<std::array<int, 3>, 4> patches{{{60, 20, 20}, {20, 60, 20}, {40, 40, 90}, {120, 60, 30}}};
+        const auto run = [&](float color) {
+            std::vector<std::array<float, 4>> im(512 * 256);
+            const std::array<int, 8> greys{0, 16, 48, 80, 128, 176, 224, 255};
+            const std::array<std::array<int, 3>, 8> bottom{patches[0], patches[1], patches[2], patches[3], {{200, 60, 60}}, {{60, 200, 60}}, {{220, 200, 120}}, {{128, 128, 128}}};
+            for (int i = 0; i < 512 * 256; ++i) {
+                const int x = i % 512, y = i / 512 / 64;
+                const auto same = [](int v) { return std::array{v, v, v}; };
+                const auto c = y == 0 ? same(x * 255 / 511) : y == 1 ? same(greys[static_cast<size_t>(x / 64)]) : y == 2 ? same(x < 256 ? 40 : 200) : bottom[static_cast<size_t>(x / 64)];
+                im[static_cast<size_t>(i)] = {static_cast<float>(c[0]) / 255, static_cast<float>(c[1]) / 255, static_cast<float>(c[2]) / 255, 1};
+            }
+            ShadowsHighlights p;
+            p.shadowAmount = 100;
+            p.shadowRadius = 30;
+            p.color = color;
+            img::shadowsHighlightsPixels(im, 512, 256, p);
+            std::array<std::array<int, 3>, 4> out;
+            for (size_t k = 0; k < 4; ++k)
+                for (size_t c = 0; c < 3; ++c) out[k][c] = static_cast<int>(std::lround(im[224 * 512 + k * 64 + 32][c] * 255));
+            return out;
+        };
+        const auto spread = [](const std::array<int, 3>& c) { return std::ranges::max(c) - std::ranges::min(c); };
+        const auto neutral = run(0), high = run(75), low = run(-75);
+        for (size_t k = 0; k < 4; ++k) CHECK(std::ranges::min(high[k]) >= 1 && std::ranges::max(high[k]) < 255 && spread(high[k]) > spread(neutral[k]));
+        for (size_t k = 0; k < 3; ++k) CHECK(spread(low[k]) > 0 && spread(low[k]) * 2 < spread(neutral[k]));
+    }
     // Couleurs : Couleur +20, Rayon 10 px
     ShadowsHighlights colour;
     colour.shadowRadius = 10;
@@ -12222,6 +12250,17 @@ static void testPointPickers()
             CHECK(std::abs(img::levelsLevel(g.levelsChannels[static_cast<size_t>(c)], static_cast<int>(std::lround(cast[static_cast<size_t>(c)] * 255))) -
                            std::lround(luma * 255)) <= 2);
         CHECK(g.levelsMaster.isIdentity()); // la composite ne bouge pas
+        img::levelsEyedropper(g, PointPicker::White, {0.9f, 0.8f, 0.7f}); // un nouveau point blanc efface les gammas
+        for (const auto& c : g.levelsChannels) CHECK(c.gamma == 1);
+        // CMJN : cyan, magenta et jaune ; Lab : la Luminosité seule, sans point gris (PhotoCraft #25748)
+        Adjustment ink{.kind = Adjustment::Kind::Levels, .toneSpace = Adjustment::ToneSpace::Cmyk};
+        for (const auto picker : {PointPicker::Black, PointPicker::Gray, PointPicker::White}) img::levelsEyedropper(ink, picker, cast);
+        CHECK(ink.levelsBlack.isIdentity() && std::abs(ink.levelsChannels[1].inWhite - .5f) < 1e-6f);
+        Adjustment lab{.kind = Adjustment::Kind::Levels, .toneSpace = Adjustment::ToneSpace::Lab};
+        img::levelsEyedropper(lab, PointPicker::Gray, cast);
+        CHECK(lab.levelsChannels[0].isIdentity());
+        img::levelsEyedropper(lab, PointPicker::White, cast);
+        CHECK(std::abs(lab.levelsChannels[0].inWhite - .6f) < 1e-6f && lab.levelsChannels[1].isIdentity() && lab.levelsChannels[2].isIdentity());
     }
     {
         Adjustment a{.kind = Adjustment::Kind::Curves};
@@ -22834,6 +22873,13 @@ static void testActionsAtn()
     CHECK(one(item("Ungr")).values == std::vector<std::string>{atn::kClippingOff});
     CHECK(one(item("MrgV", object().with("Dplc", Value::boolean(true)))).command == kActionPhotoshopStep);
     CHECK(one(item("Lvls", object().with("Auto", Value::boolean(true)))).command == "image.autoTone");
+    // Le bouton Auto de la boîte : un indicateur dans l'entrée composite (PhotoCraft #28029)
+    for (const auto& [key, command] : {std::pair{"auto", "image.autoTone"}, {"Auto", "image.autoTone"}, {"AuCo", "image.autoContrast"}, {"autoContrast", "image.autoContrast"},
+                                       {"autoNeutrals", kActionPhotoshopStep}}) {
+        Descriptor entry("LvlA");
+        entry.with("Chnl", ref("Enmr", {"Chnl", "Chnl", "Cmps"})).with(key, Value::boolean(true));
+        CHECK(one(item("Lvls", object().with("Adjs", Value::listOf({Value::obj(std::move(entry))})))).command == command);
+    }
     {
         const ActionStep asked = one(item("GsnB"));
         CHECK(asked.command == "filter.blur.gaussianBlur" && asked.dialog && asked.values.empty());
@@ -26239,12 +26285,49 @@ static void testContentAwareFillWorkspace()
 
 static void testTrap()
 {
+    // L'encre claire passe sous la foncée, qui ne bouge pas ; le cyan et le magenta se partagent la largeur (PhotoCraft #26673,
+    // trap_spread_direction_tests.rs) : cyan | magenta, un carré jaune dans le cyan, un noir dans le magenta, un de papier à cheval
+    {
+        constexpr int W = 200, H = 100;
+        using Ink = std::array<float, 4>;
+        const Ink C{1, 0, 0, 0}, M{0, 1, 0, 0}, Y{0, 0, 1, 0}, K{0, 0, 0, 1}, paper{};
+        const auto trapped = [&](int width) {
+            std::vector<float> px;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const auto in = [&](int x0, int y0) { return x >= x0 && x < x0 + 20 && y >= y0 && y < y0 + 20; };
+                    const Ink& v = in(40, 40) ? Y : in(140, 40) ? K : in(90, 70) ? paper : x < 100 ? C : M;
+                    px.insert(px.end(), v.begin(), v.end());
+                }
+            trapInks(px.data(), W, H, 4, width);
+            return px;
+        };
+        const auto columns = [&](const std::vector<float>& px, int y, int from, int to, const Ink& ink) {
+            std::vector<int> out;
+            for (int x = from; x < to; ++x)
+                if (std::equal(ink.begin(), ink.end(), px.begin() + (y * W + x) * 4)) out.push_back(x);
+            return out;
+        };
+        const auto range = [](int a, int b) {
+            std::vector<int> v(static_cast<size_t>(b - a));
+            std::iota(v.begin(), v.end(), a);
+            return v;
+        };
+        const auto four = trapped(4);
+        CHECK((columns(four, 50, 0, 90, {1, 0, 1, 0}) == std::vector<int>{36, 37, 38, 39, 60, 61, 62, 63}) && columns(four, 50, 0, 90, Y) == range(40, 60));
+        CHECK((columns(four, 50, 110, W, {0, 1, 0, 1}) == std::vector<int>{140, 141, 142, 143, 156, 157, 158, 159}) && columns(four, 50, 110, W, K) == range(144, 156));
+        for (const auto& [width, a, b] : {std::tuple{1, 99, 100}, {2, 99, 101}, {3, 98, 101}, {4, 98, 102}, {5, 97, 102}, {10, 95, 105}, {11, 94, 105}}) {
+            const auto px = trapped(width);
+            CHECK(columns(px, 10, 0, W, {1, 1, 0, 0}) == range(a, b));
+            CHECK(columns(px, 80, 0, W, paper) == range(90, 110));
+        }
+    }
     {
         std::vector<float> px(8 * 4 * 4, 0.f);
         for (int y = 0; y < 4; ++y)
             for (int x = 0; x < 8; ++x) px[static_cast<size_t>((y * 8 + x) * 4 + (x < 4 ? 0 : 1))] = 1;
         trapInks(px.data(), 8, 4, 4, 1);
-        CHECK(px[3 * 4 + 1] == 1 && px[4 * 4 + 0] == 1); // x = 3 reçoit du magenta, x = 4 du cyan
+        CHECK(px[3 * 4 + 1] == 1 && px[4 * 4 + 0] == 0); // 1 px ne se partage pas : x = 3 reçoit le magenta, x = 4 rien
         CHECK(px[2 * 4 + 1] == 0 && px[5 * 4 + 0] == 0); // un pixel seulement
     }
     {
@@ -26271,13 +26354,34 @@ static void testTrap()
         half.clear();
         for (int i = 0; i < 2 * 8; ++i) half.insert(half.end(), {0, 1, 0, 0, 1});
         writeNative(d.layer(0).pixels, d.color, {4, 0, 2, 8}, half.data());
-        CHECK(!trap(d.layer(0), d.bounds(), 1).empty());
+        CHECK(!trap(d.layer(0), d.bounds(), 2).empty());
         const auto c3 = exactAt(d.layer(0), d.color, 3, 4), m4 = exactAt(d.layer(0), d.color, 4, 4), paper = exactAt(d.layer(0), d.color, 1, 4);
         CHECK(c3[0] == 1 && c3[1] == 1 && m4[0] == 1 && m4[1] == 1 && c3[4] == 1);
         CHECK(paper[0] == 0 && paper[1] == 0);
         Document rgb(8, 8);
         rgb.addLayer("Calque");
         CHECK(trap(rgb.layer(0), rgb.bounds(), 1).empty()); // hors du CMJN : rien
+    }
+    {
+        // Un Multicouche fait depuis le CMJN : ses quatre encres se recouvrent ; d'une autre origine, rien
+        std::vector<float> row;
+        for (int i = 0; i < 8 * 8; ++i) row.insert(row.end(), {i % 8 < 4 ? 1.f : 0.f, i % 8 < 4 ? 0.f : 1.f, 0, 0, 1});
+        Document d = exactDocument({ColorMode::Cmyk, SampleType::U8}, {{0, 0, 0, 0, 1}});
+        writeNative(d.layer(0).pixels, d.color, d.bounds(), row.data());
+        CHECK(!hasProcessInks(d));
+        convertToMultichannel(d, {"C", "M", "J", "N", "Alpha"}, "Fond");
+        CHECK(hasProcessInks(d));
+        CHECK(trapChannels(d, 1) == d.bounds());
+        const auto ink = [&](size_t c, int x) {
+            float v = 0;
+            readCoverage(d.channels[c].plane.pixels, x, 4, 1, &v);
+            return v;
+        };
+        CHECK(ink(1, 3) == 1 && ink(1, 2) == 0 && ink(0, 0) == 1 && ink(2, 3) == 0);
+        Document fromRgb(8, 8);
+        fromRgb.addLayer("Calque");
+        convertToMultichannel(fromRgb, {"C", "M", "J", "N", "Alpha"}, "Fond");
+        CHECK(!hasProcessInks(fromRgb) && trapChannels(fromRgb, 1).empty());
     }
 }
 
@@ -28171,8 +28275,241 @@ static void testLevelsFiles()
     CHECK(img::writeAlv(levels).empty());
 }
 
+// Règles mesurées reprises de PhotoCraft 0.24.6 (crates/algo/src : add_noise_strength, diffuse_neighbour, custom_rounding,
+// dust_and_scratches_*, extrude_grid, filter_gallery_grain_*, color_halftone_lab, quantize_*)
+static void testMeasuredFilters()
+{
+    using namespace img;
+    const auto flat = [](int w, int h, std::array<float, 4> v) {
+        FloatImage px;
+        for (int i = 0; i < w * h; ++i) px.insert(px.end(), v.begin(), v.end());
+        return px;
+    };
+    // Bruit : uniforme d'un bout à l'autre de ± la quantité, gaussien d'écart type la quantité ; en monochrome autant qu'en couleur
+    for (const bool mono : {false, true})
+        for (const auto& [amount, gaussian, low, high, sd] : {std::tuple{12.5f, false, -.125, .125, .0722}, {25.f, false, -.25, .25, .1443}, {1.f, true, 0., 0., .01}, {12.5f, true, 0., 0., .125}}) {
+            FloatImage px = flat(160, 160, {0, 0, 0, 1});
+            addNoise(px, 160, 160, 0, 0, amount, gaussian, mono, 11);
+            double sum = 0, square = 0, least = 1, most = -1;
+            for (size_t i = 0; i < px.size(); i += 4) sum += px[i], square += static_cast<double>(px[i]) * px[i], least = std::min<double>(least, px[i]), most = std::max<double>(most, px[i]);
+            const double n = static_cast<double>(px.size() / 4), deviation = std::sqrt(square / n - sum / n * sum / n);
+            CHECK(std::abs(deviation - sd) < sd * .03);
+            if (!gaussian) CHECK(std::abs(least - low) < .002 && std::abs(most - high) < .002);
+        }
+    // Diffusion : toujours l'un des huit voisins, à peu près autant de fois chacun
+    {
+        FloatImage px;
+        for (int y = 0; y < 66; ++y)
+            for (int x = 0; x < 66; ++x) px.insert(px.end(), {static_cast<float>(x), static_cast<float>(y), 0, 1});
+        diffuse(px, 66, 66, 0, 0, DiffuseMode::Normal, 1);
+        std::array<int, 9> counts{};
+        bool near = true;
+        for (int y = 1; y < 65; ++y)
+            for (int x = 1; x < 65; ++x) {
+                const float* p = &px[static_cast<size_t>((y * 66 + x) * 4)];
+                const int dx = static_cast<int>(std::lround(p[0])) - x, dy = static_cast<int>(std::lround(p[1])) - y;
+                if (std::abs(dx) > 1 || std::abs(dy) > 1) near = false;
+                else ++counts[static_cast<size_t>((dy + 1) * 3 + dx + 1)];
+            }
+        CHECK(near && counts[4] == 0);
+        for (size_t k = 0; k < 9; ++k) CHECK(k == 4 || (counts[k] >= 400 && counts[k] < 625));
+    }
+    // Personnalisé en RVB 8 bits : divisions entières
+    {
+        const auto matrix = [](std::initializer_list<std::pair<size_t, float>> cells) {
+            std::array<float, 25> k{};
+            for (const auto& [i, v] : cells) k[i] = v;
+            return k;
+        };
+        const auto level = [](const FloatImage& px, int x, int y, int c) { return static_cast<int>(std::lround(px[static_cast<size_t>((y * 7 + x) * 4 + c)] * 255)); };
+        const auto centre = [&](int value, float weight, float scale, float offset) {
+            const float v = static_cast<float>(value) / 255;
+            FloatImage px = flat(7, 7, {v, v, v, 1});
+            customKernel(px, 7, 7, matrix({{12, weight}}), scale, offset, true);
+            return level(px, 3, 3, 0);
+        };
+        for (const auto& [value, weight, scale, want] : {std::tuple{5, 1.f, 3.f, 1}, {5, 1.f, 10.f, 0}, {8, 1.f, 16.f, 1}, {24, 1.f, 16.f, 2}, {224, 999.f, 999.f, 219}, {255, 999.f, 9999.f, 0}, {128, 999.f, 9999.f, 0}})
+            CHECK(centre(value, weight, scale, 0) == want);
+        CHECK(centre(100, -999, 999, 240) == 142 && centre(100, 2, 3, -10) == 56 && centre(200, 2, 1, -200) == 200);
+        FloatImage dot = flat(7, 7, {0, 0, 0, 1});
+        for (int c = 0; c < 3; ++c) dot[static_cast<size_t>((3 * 7 + 3) * 4 + c)] = std::array{200, 100, 50}[static_cast<size_t>(c)] / 255.f;
+        customKernel(dot, 7, 7, matrix({{6, 1}, {7, 1}, {8, 1}, {11, 1}, {12, 1}, {13, 1}, {16, 1}, {17, 1}, {18, 1}}), 9, 0, true);
+        for (int y = 0; y < 7; ++y)
+            for (int x = 0; x < 7; ++x) {
+                const bool in = std::abs(x - 3) <= 1 && std::abs(y - 3) <= 1;
+                CHECK(level(dot, x, y, 0) == (in ? 22 : 0) && level(dot, x, y, 1) == (in ? 11 : 0) && level(dot, x, y, 2) == (in ? 5 : 0));
+            }
+        for (const auto& [offset, want] : {std::pair{0.f, 158}, {-100.f, 58}, {50.f, 208}}) {
+            FloatImage px = flat(7, 7, {200 / 255.f, 200 / 255.f, 200 / 255.f, 1});
+            for (int y = 0; y < 7; ++y)
+                for (int x = 4; x < 7; ++x)
+                    for (int c = 0; c < 3; ++c) px[static_cast<size_t>((y * 7 + x) * 4 + c)] = 208 / 255.f;
+            customKernel(px, 7, 7, matrix({{12, 600}, {13, -500}}), 100, offset, true);
+            CHECK(level(px, 3, 3, 0) == want);
+        }
+    }
+    // Antipoussière : l'écart exactement au seuil est gardé, au-delà toutes les couches changent ; l'alpha décide pour lui seul
+    {
+        const auto speck = [&](std::array<float, 4> ground, std::array<float, 4> v, float threshold, bool separate = false) {
+            FloatImage px = flat(7, 7, ground);
+            std::copy(v.begin(), v.end(), px.begin() + (3 * 7 + 3) * 4);
+            median(px, 7, 7, 1, threshold, true, nullptr, separate);
+            return std::array{px[24 * 4], px[24 * 4 + 1], px[24 * 4 + 2], px[24 * 4 + 3]};
+        };
+        bool kept = true, taken = true;
+        for (int t = 0; t < 255; t += 7)
+            for (int low = 0; low + t + 1 <= 255; low += 5) {
+                const float a = static_cast<float>(low) / 255, b = static_cast<float>(low + t) / 255, c = static_cast<float>(low + t + 1) / 255;
+                kept = kept && speck({a, a, a, 1}, {b, b, b, 1}, static_cast<float>(t))[0] == b;
+                taken = taken && speck({a, a, a, 1}, {c, c, c, 1}, static_cast<float>(t))[0] == a;
+            }
+        CHECK(kept && taken);
+        const std::array<float, 4> ground{.5f, .5f, .5f, 1};
+        CHECK((speck(ground, {.9f, .52f, .52f, .98f}, 25) == std::array<float, 4>{.5f, .5f, .5f, .98f}));
+        CHECK((speck(ground, {.52f, .52f, .52f, .2f}, 25) == std::array<float, 4>{.52f, .52f, .52f, 1}));
+        CHECK((speck(ground, {.9f, .52f, .52f, 1}, 25, true) == std::array<float, 4>{.5f, .52f, .52f, 1}));
+        // À travers une sélection douce, un pixel à peine sélectionné est nettoyé en entier
+        Document d(24, 11);
+        d.addLayer("L");
+        d.layer(0).pixels.fillRect(d.bounds(), {0, 0, 0, 255});
+        d.layer(0).pixels.fillRect({0, 5, 24, 1}, {200, 200, 200, 255});
+        std::vector<uint8_t> cover(24 * 11);
+        for (int y = 0; y < 11; ++y)
+            for (int x = 0; x < 24; ++x) cover[static_cast<size_t>(y * 24 + x)] = static_cast<uint8_t>(x < 4 || x >= 20 ? 0 : x < 8 ? (x - 3) * 51 : x < 16 ? 255 : (20 - x) * 51);
+        FilterExact whole;
+        whole.wholeCover = true;
+        applyFilter(d.layer(0), d.bounds(), Mask::fromBytes(24, 11, cover.data(), 24), true, [](FloatImage& px, int w, int h, int, int) { median(px, w, h, 1, 0); }, false, FilterReach::Canvas, whole);
+        for (int x = 0; x < 24; ++x) CHECK(d.layer(0).pixels.pixel(x, 5).r == (x >= 4 && x < 20 ? 0 : 200));
+    }
+    // Extrusion : la grille est au milieu de l'image, les cases coupées se partagent entre les deux bords
+    for (const auto& [w, x0, x1, h, y0, y1] : {std::tuple{200, 10, 190, 250, 5, 245}, {241, 0, 240, 120, 0, 120}}) {
+        FloatImage px = flat(w, h, {.5f, .5f, .5f, 1});
+        extrude(px, w, h, {.pyramids = true, .size = 30, .depth = 30, .levelBased = true, .solidFront = true, .maskIncomplete = true, .seed = 3});
+        int left = w, right = 0, top = h, bottom = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (const float* p = &px[static_cast<size_t>((y * w + x) * 4)]; p[0] != .5f || p[1] != .5f || p[2] != .5f)
+                    left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
+        CHECK(left == x0 && right == x1 && top == y0 && bottom == y1);
+    }
+    // Grain : le contraste garde la teinte et va par degrés du gris au tranché ; Parsemé suit l'intensité ; Pointillé n'a que deux couleurs
+    {
+        const int at = gallery::find("grain");
+        CHECK(at >= 0);
+        const auto grain = [&](std::array<int, 3> v, const char* type, float intensity, float contrast) {
+            gallery::Effect e = gallery::makeEffect(at);
+            const auto& params = gallery::filters()[static_cast<size_t>(at)].params;
+            for (const auto& p : params)
+                if (p.kind == gallery::ParamKind::Choice)
+                    for (size_t k = 0; k < p.choices.size(); ++k)
+                        if (p.choices[k] == type) e.set(p.key, static_cast<float>(k));
+            e.set("intensity", intensity);
+            e.set("contrast", contrast);
+            e.foreground = {0, 0, 160 / 255.f};
+            e.background = {1, 230 / 255.f, 150 / 255.f};
+            FloatImage px = flat(64, 64, {static_cast<float>(v[0]) / 255, static_cast<float>(v[1]) / 255, static_cast<float>(v[2]) / 255, 1});
+            gallery::apply({e}, px, 64, 64, 0, 0, {0, 0, 64, 64}, SampleType::F32);
+            return px;
+        };
+        for (const float contrast : {0.f, 25.f, 75.f, 100.f}) {
+            const FloatImage p = grain({200, 50, 50}, "regular", 0, contrast);
+            CHECK(std::abs(p[1] / p[0] - .25f) < 1e-3f && std::abs(p[2] / p[0] - .25f) < 1e-3f);
+        }
+        const auto grey = [&](int v, float contrast) { return grain({v, v, v}, "regular", 0, contrast)[0]; };
+        CHECK(std::abs(grey(64, 50) - 64 / 255.f) < 1e-3f && grey(0, 0) > .4f && grey(0, 0) < grey(255, 0) && grey(255, 0) < .6f);
+        CHECK(grey(64, 100) < 1e-3f && grey(160, 100) > .999f && grey(64, 25) > grey(64, 50) && grey(64, 75) < grey(64, 50));
+        for (const float intensity : {0.f, 10.f, 40.f, 70.f, 100.f}) {
+            const FloatImage px = grain({26, 26, 26}, "sprinkles", intensity, 50);
+            int dots = 0;
+            for (size_t i = 0; i < px.size(); i += 4) dots += px[i] > .9f;
+            CHECK(std::abs(static_cast<float>(dots) / 4096 - intensity / 100) < .03f);
+        }
+        for (const int v : {20, 128, 240}) {
+            const FloatImage px = grain({v, v, v}, "stippled", 40, 50);
+            bool two = true;
+            for (size_t i = 0; i < px.size(); i += 4) two = two && (std::abs(px[i]) < 1e-4f || std::abs(px[i] - 1) < 1e-4f);
+            CHECK(two);
+        }
+    }
+    // Demi-teintes couleur en Lab : L, a et b tramées telles quelles, chacune à son angle
+    {
+        const auto ramps = [] {
+            FloatImage px;
+            for (int y = 0; y < 80; ++y)
+                for (int x = 0; x < 120; ++x) {
+                    const float u = static_cast<float>(x) / 119, v = static_cast<float>(y) / 79;
+                    px.insert(px.end(), {.2f + .6f * u, .3f + .5f * v, .8f - .4f * u, .25f + .75f * v});
+                }
+            return px;
+        }();
+        const std::array<float, 4> angles{108, 162, 90, 45};
+        FloatImage lab = ramps, rgb = ramps;
+        colorHalftone(lab, {ColorMode::Lab, SampleType::U16}, 120, 80, 8, angles);
+        colorHalftone(rgb, {ColorMode::Rgb, SampleType::U16}, 120, 80, 8, angles);
+        CHECK(lab == rgb && lab != ramps);
+    }
+    // Flou : un noyau de trois sur trois, en nombres entiers sur 8 bits
+    {
+        FloatImage px = flat(5, 5, {0, 0, 0, 1});
+        for (int c = 0; c < 3; ++c) px[static_cast<size_t>(12 * 4 + c)] = 1;
+        basicBlur(px, nullptr, 5, 5, {ColorMode::Rgb, SampleType::F32}, false);
+        CHECK(std::abs(px[12 * 4] - .5f) < 1e-6f && std::abs(px[7 * 4] - .125f) < 1e-6f && std::abs(px[11 * 4] - .125f) < 1e-6f && px[6 * 4] == 0);
+        FloatImage soft = flat(5, 5, {.5f, .5f, .5f, 0});
+        soft[12 * 4 + 3] = 1;
+        FloatImage locked = soft;
+        basicBlur(soft, nullptr, 5, 5, {ColorMode::Rgb, SampleType::F32}, false);
+        basicBlur(locked, nullptr, 5, 5, {ColorMode::Rgb, SampleType::F32}, true);
+        CHECK(std::abs(soft[12 * 4 + 3] - .5f) < 1e-6f && locked[12 * 4 + 3] == 1 && locked[7 * 4 + 3] == 0);
+    }
+    // Remplacement de couleur, groupes localisés : autour d'un gris moyen, d'après la tolérance
+    {
+        const auto cover = [](std::array<int, 3> v, float fuzziness) {
+            ColorRangeOptions o;
+            o.cluster = {128 / 255.f, 128 / 255.f, 128 / 255.f};
+            o.fuzziness = fuzziness;
+            return sampledCoverage({static_cast<float>(v[0]) / 255, static_cast<float>(v[1]) / 255, static_cast<float>(v[2]) / 255}, 0, 0, o);
+        };
+        for (const auto& [v, fuzziness, want] : {std::tuple{std::array{120, 128, 140}, 40.f, .52f}, {std::array{150, 120, 120}, 40.f, .11f}, {std::array{192, 192, 192}, 80.f, .31f}, {std::array{64, 64, 64}, 80.f, .23f}, {std::array{255, 255, 255}, 160.f, .33f}})
+            CHECK(std::abs(cover(v, fuzziness) - want) < .05f);
+        CHECK(cover({128, 128, 128}, 0) == 1 && cover({128, 128, 131}, 0) == 0 && cover({128, 128, 128}, 40) == 1);
+    }
+}
+
 static void testAutoLevels()
 {
+    // Améliorer la luminosité et le contraste : la ligne composite seule (PhotoCraft levels_auto_brightness_contrast_tests.rs)
+    {
+        img::Document d(17, 1);
+        d.addLayer("L");
+        for (int i = 0; i < 17; ++i) d.layer(0).pixels.fillRect({i, 0, 1, 1}, {static_cast<uint8_t>(40 + 4 * i), static_cast<uint8_t>(50 + 4 * i), static_cast<uint8_t>(30 + 3 * i), 255});
+        const auto a = img::autoLevels(d.layer(0), d.bounds(), img::AutoLevels::BrightnessContrast);
+        // Photoshop : 25 ; 1,34 ; 229, avec la tolérance de PhotoCraft
+        CHECK(std::lround(a.levelsMaster.inBlack * 255) == 25 && std::lround(a.levelsMaster.inWhite * 255) == 229 && std::abs(a.levelsMaster.gamma - 1.34f) <= .02f);
+        // Dix-sept gris, six couleurs et onze blancs : 0 ; 1,03 ; 255
+        img::Document mixed(34, 1);
+        mixed.addLayer("L");
+        const auto put = [&](int x, img::Rgba8 v) { mixed.layer(0).pixels.fillRect({x, 0, 1, 1}, v); };
+        for (int i = 0; i < 34; ++i) put(i, {255, 255, 255, 255});
+        for (int i = 0; i < 17; ++i) {
+            const auto g = static_cast<uint8_t>(std::min(255, 16 * i));
+            put(i, {g, g, g, 255});
+        }
+        const std::array<img::Rgba8, 6> bands{{{200, 50, 50, 255}, {50, 200, 50, 255}, {50, 50, 200, 255}, {255, 128, 0, 255}, {30, 60, 90, 255}, {128, 128, 128, 255}}};
+        for (int i = 0; i < 6; ++i) put(17 + i, bands[static_cast<size_t>(i)]);
+        const auto m = img::autoLevels(mixed.layer(0), mixed.bounds(), img::AutoLevels::BrightnessContrast).levelsMaster;
+        CHECK(m.inBlack == 0 && m.inWhite == 1 && std::abs(m.gamma - 1.03f) <= .02f);
+        // Un seul niveau : des réglages encore valables
+        for (const int level : {0, 1, 90, 254, 255}) {
+            const auto g = static_cast<uint8_t>(level);
+            img::Document one(4, 1);
+            one.addLayer("L");
+            one.layer(0).pixels.fillRect({0, 0, 4, 1}, {g, g, g, 255});
+            const auto v = img::autoLevels(one.layer(0), one.bounds(), img::AutoLevels::BrightnessContrast).levelsMaster;
+            CHECK(std::lround(v.inBlack * 255) + 2 <= std::lround(v.inWhite * 255) && v.gamma >= .1f && v.gamma <= 9.99f);
+        }
+        for (const auto& c : a.levelsChannels) CHECK(c.isIdentity());
+        CHECK(img::autoBrightnessContrast({}).isIdentity());
+    }
     // Un dégradé gris de 50 à 200 : Ton et Contraste l'étirent sur 0..255 ; une dominante rouge (+30 en
     // rouge) : Contraste la garde, Ton l'efface sur les extrêmes, Couleur aussi sur les tons moyens
     img::Document d(151, 1);
@@ -36225,6 +36562,38 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // Niveaux enregistré par Auto : l'indicateur seul est Ton ou Contraste automatique, mesuré sur les pixels reçus ; tout
+    // autre indicateur ou une clé inconnue garde l'élément entier (PhotoCraft #28028)
+    for (const char* command : {"image.autoTone", "image.autoContrast"}) {
+        SmartFilter automatic;
+        automatic.command = command;
+        const auto fx = psd::filterToItem(automatic);
+        CHECK(fx && fx->obj("Fltr") && psd::filterFromItem(*fx).command == command);
+        if (!fx) continue;
+        const auto with = [&](const char* key, psd::Value value) {
+            auto levels = *fx->obj("Fltr");
+            auto entry = *(*levels.list("Adjs"))[0].desc();
+            entry.set(key, std::move(value));
+            levels.set("Adjs", psd::Value::listOf({psd::Value::obj(std::move(entry))}));
+            auto changed = *fx;
+            changed.set("Fltr", psd::Value::obj(std::move(levels)));
+            const auto read = psd::filterFromItem(changed);
+            psd::Writer before, after;
+            psd::writeDescriptor(before, changed);
+            if (const auto written = psd::filterToItem(read)) psd::writeDescriptor(after, *written);
+            return std::pair{read.command, before.out == after.out};
+        };
+        CHECK(with("autoFaces", psd::Value::boolean(true)) == (std::pair<std::string, bool>{"psd.unsupportedFilter", true}));
+        CHECK(with("inconnu", psd::Value::integer(3)) == (std::pair<std::string, bool>{"psd.unsupportedFilter", true}));
+        CHECK(with("Gmm ", psd::Value::dbl(1.5)).first == "image.adjustments.levels");
+        Layer layer;
+        layer.pixels.fillRect({0, 0, 10, 10}, {60, 80, 100, 255});
+        layer.pixels.fillRect({10, 0, 10, 10}, {200, 150, 120, 255});
+        recordedAdjustmentFilter(automatic)(layer, Rect{0, 0, 20, 10}, {});
+        const Rgba8 left = layer.pixels.pixel(2, 2), right = layer.pixels.pixel(12, 2);
+        if (std::string_view(command) == "image.autoTone") CHECK(left == (Rgba8{0, 0, 0, 255}) && right == (Rgba8{255, 255, 255, 255}));
+        else CHECK(left.r == 0 && left.b > left.g && left.g > 0 && right.r == 255 && right.b < right.g);
+    }
     // Camera Raw : niveaux entiers, nombres réels et courbes. Un champ inconnu garde le filtre entier.
     {
         CameraRaw p;
@@ -46475,6 +46844,7 @@ static void testFrequencySeparation()
 
 #define CORE_TESTS(X) \
     X(testArtboardSelectionRules) \
+    X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \
     X(testTranslate) \
     X(testMeasurementLog) \

@@ -27,6 +27,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QGroupBox>
 #include <QFormLayout>
 #include <QComboBox>
@@ -133,7 +134,13 @@ std::optional<std::array<float, 3>> AdjustDialog::sampleImage(QPoint p) const
     return std::array<float, 3>{static_cast<float>(c->redF()), static_cast<float>(c->greenF()), static_cast<float>(c->blueF())};
 }
 
-QWidget* AdjustDialog::pointPickers(bool available, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked)
+std::optional<std::array<float, 3>> AdjustDialog::sampleRows(QPoint p) const
+{
+    if (!guard_) return std::nullopt;
+    return guard_->sampleRowsBeforeAdjustment(p, imagepick::sampleSize(), embedded_ ? layerIndex() : layer_);
+}
+
+QWidget* AdjustDialog::pointPickers(Pickers pickers, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked)
 {
     // Comme Photoshop : trois pipettes, chacune marquée de sa couleur ; une pipette armée prélève sur l'image à
     // chaque clic, jusqu'à Échap ou un clic ailleurs
@@ -150,7 +157,9 @@ QWidget* AdjustDialog::pointPickers(bool available, std::function<void(img::Poin
                  {img::PointPicker::Gray, QColor(128, 128, 128), QT_TR_NOOP("Prélever dans l'image pour définir le point gris"), "pickGray"},
                  {img::PointPicker::White, QColor(255, 255, 255), QT_TR_NOOP("Prélever dans l'image pour définir le point blanc"), "pickWhite"}};
     auto buttons = std::make_shared<std::vector<QPointer<QToolButton>>>();
+    const bool lab = session_->doc().color.format.mode == img::ColorMode::Lab;
     for (const auto& k : kinds) {
+        const bool available = pickers == Pickers::Image || (pickers == Pickers::Rows && !(lab && k.picker == img::PointPicker::Gray));
         QPixmap pm(22, 22);
         pm.fill(Qt::transparent);
         {
@@ -172,7 +181,7 @@ QWidget* AdjustDialog::pointPickers(bool available, std::function<void(img::Poin
         buttons->push_back(b);
         const img::PointPicker picker = k.picker;
         QPointer<QToolButton> self(b);
-        connect(b, &QToolButton::toggled, this, [this, self, buttons, picker, picked](bool on) {
+        connect(b, &QToolButton::toggled, this, [this, self, buttons, picker, pickers, picked](bool on) {
             if (!on) {
                 if (imagepick::active()) imagepick::stop();
                 return;
@@ -184,8 +193,8 @@ QWidget* AdjustDialog::pointPickers(bool available, std::function<void(img::Poin
                 }
             imagepick::start(
                 this,
-                [this, picker, picked](QPoint p, Qt::KeyboardModifiers) {
-                    if (const auto c = sampleImage(p)) picked(picker, *c);
+                [this, picker, pickers, picked](QPoint p, Qt::KeyboardModifiers) {
+                    if (const auto c = pickers == Pickers::Rows ? sampleRows(p) : sampleImage(p)) picked(picker, *c);
                 },
                 [self] {
                     if (self) {
@@ -1520,14 +1529,13 @@ std::optional<img::AutoOptions> askAutoOptions(QWidget* parent, img::AutoOptions
     auto* group = new QButtonGroup(&dlg);
     const QString names[4] = {QObject::tr("Améliorer le contraste monochrome"), QObject::tr("Améliorer le contraste par couche"),
                               QObject::tr("Rechercher les couleurs claires et foncées"), QObject::tr("Améliorer la luminosité et le contraste")};
-    const img::AutoLevels kinds[3] = {img::AutoLevels::Contrast, img::AutoLevels::Tone, img::AutoLevels::Color};
+    const img::AutoLevels kinds[4] = {img::AutoLevels::Contrast, img::AutoLevels::Tone, img::AutoLevels::Color, img::AutoLevels::BrightnessContrast};
     for (int k = 0; k < 4; ++k) {
         auto* r = new QRadioButton(names[k]);
         r->setObjectName(QStringLiteral("autoAlgorithm%1").arg(k));
         group->addButton(r, k);
         al->addWidget(r);
-        if (k == 3) r->setEnabled(false); // la méthode de Photoshop n'est pas connue
-        else r->setChecked(kinds[k] == o.algorithm);
+        r->setChecked(kinds[k] == o.algorithm);
     }
     auto* snap = new QCheckBox(QObject::tr("Aligner les tons moyens neutres"));
     snap->setObjectName(QStringLiteral("autoSnapNeutral"));
@@ -1554,7 +1562,7 @@ std::optional<img::AutoOptions> askAutoOptions(QWidget* parent, img::AutoOptions
     const auto read = [&] {
         img::AutoOptions r = o;
         const int id = group->checkedId();
-        if (id >= 0 && id < 3) r.algorithm = kinds[id];
+        if (id >= 0) r.algorithm = kinds[id];
         r.snapNeutral = snap->isChecked();
         r.shadowClip = static_cast<float>(shadowClip->value());
         r.highlightClip = static_cast<float>(highlightClip->value());
@@ -1742,11 +1750,19 @@ bool runLevels(QWidget* parent, Session* session)
         applyPreset(*a);
     });
     record();
+    const bool bytes = session->doc().color.format.sample == img::SampleType::U8;
     // Auto : les options de correction automatique enregistrées ; Options… les règle, avec le résultat en direct
     const auto applyAuto = [=, &dlg](const img::AutoOptions& o) {
+        const img::Adjustment before = *state;
         const img::Adjustment a = img::autoLevels(autoHistograms(dlg, session), o);
         state->levelsChannels = a.levelsChannels;
-        state->levelsMaster = img::LevelsChannel{};
+        // La ligne composite garde ses sorties et les couches leurs réglages quand Auto ne règle qu'elle
+        if (o.algorithm == img::AutoLevels::BrightnessContrast) {
+            state->levelsChannels = before.levelsChannels;
+            state->levelsMaster = a.levelsMaster;
+            state->levelsMaster.outBlack = before.levelsMaster.outBlack;
+            state->levelsMaster.outWhite = before.levelsMaster.outWhite;
+        } else state->levelsMaster = img::LevelsChannel{};
         channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
         edited();
     };
@@ -1763,22 +1779,22 @@ bool runLevels(QWidget* parent, Session* session)
             channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
             edited();
         } else if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
-        else applyAuto(savedAutoOptions());
+        else applyAuto(savedAutoOptions({}, bytes));
     });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         const img::Adjustment before = *state;
         auto* names = presets->findChild<QComboBox*>(QStringLiteral("levelsPreset"));
         const int initial = names->currentIndex();
-        if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {
+        if (!askAutoOptions(&dlg, savedAutoOptions({}, bytes), applyAuto)) {
             names->setCurrentIndex(initial);
             applyPreset(before);
         }
     });
     // Pipettes : point noir, gris, blanc (règles de PhotoCraft)
-    // En CMJN et en Lab, Options… n'existe pas et les pipettes sont grisées, comme dans PhotoCraft
+    // En CMJN et en Lab, Options… n'existe pas et les pipettes lisent les encres ou le Lab du document (PhotoCraft #25748)
     const bool rgb = state->toneSpace == Adjustment::ToneSpace::Rgb;
     optionsButton->setVisible(rgb);
-    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers(rgb, [=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
+    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers(rgb ? AdjustDialog::Pickers::Image : AdjustDialog::Pickers::Rows, [=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::levelsEyedropper(*state, picker, c);
         channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
         edited();
@@ -1983,7 +1999,7 @@ bool runCurves(QWidget* parent, Session* session)
     const bool rgb = state->toneSpace == Adjustment::ToneSpace::Rgb;
     autoButton->setVisible(rgb);
     optionsButton->setVisible(rgb);
-    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers(rgb, [=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
+    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers(rgb ? AdjustDialog::Pickers::Image : AdjustDialog::Pickers::None, [=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::curvesEyedropper(*state, picker, c);
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
@@ -2818,6 +2834,46 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     return ok;
 }
 
+// Fichier de réglages .SHH de Photoshop : 56 octets gros-boutistes (PhotoCraft #26568). L'en-tête, les deux champs qui
+// valent 50 et la fin sont écrits tels que relevés ; la lecture ne les contrôle pas. Une clé vide est un de ces 50.
+constexpr std::array<const char*, 12> kShhFields{"shadowAmount", "", "shadowTone", "shadowRadius", "highlightAmount", "", "highlightTone",
+                                                 "highlightRadius", "blackClip", "whiteClip", "midtone", "color"};
+constexpr bool shhFloat(size_t i) { return i == 8 || i == 9; }
+
+QByteArray toShh(const QJsonObject& values)
+{
+    QByteArray out;
+    QDataStream s(&out, QIODevice::WriteOnly);
+    s.setFloatingPointPrecision(QDataStream::SinglePrecision);
+    s << quint16(10) << quint8(1);
+    for (size_t i = 0; i < kShhFields.size(); ++i) {
+        const double v = *kShhFields[i] ? values.value(QLatin1String(kShhFields[i])).toDouble() : 50;
+        if (shhFloat(i)) s << static_cast<float>(v);
+        else s << static_cast<qint32>(std::lround(v));
+    }
+    out.append(56 - out.size(), '\0');
+    return out;
+}
+
+// Vide si ce n'en est pas un ; les bornes se vérifient ensuite
+QJsonObject fromShh(const QByteArray& bytes)
+{
+    if (bytes.size() != 56) return {};
+    QDataStream s(bytes);
+    s.setFloatingPointPrecision(QDataStream::SinglePrecision);
+    s.skipRawData(3);
+    QJsonObject out;
+    for (size_t i = 0; i < kShhFields.size(); ++i) {
+        float f = 0;
+        qint32 n = 0;
+        if (shhFloat(i)) s >> f;
+        else s >> n;
+        if (!std::isfinite(f)) return {};
+        if (*kShhFields[i]) out.insert(QLatin1String(kShhFields[i]), shhFloat(i) ? double(f) : double(n));
+    }
+    return out;
+}
+
 namespace {
 // Écrêtages de Tons foncés/Tons clairs : au millième, arrondi au plus proche et sans zéros de fin. Une flèche avance de
 // 0,001 et Maj + flèche de 0,01, jusqu'au multiple suivant (PhotoCraft #26556).
@@ -2894,7 +2950,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         field->setValue(value);
         field->setSuffix(suffix);
         field->setAccessibleName(label);
-        auto* bar = new ScaledSlider(trackScaleFor(min, max));
+        auto* bar = new ScaledSlider(max == 2500 ? TrackScale::Radius : trackScaleFor(min, max));
         bar->setRange(static_cast<int>(std::lround(min * scale)), static_cast<int>(std::lround(max * scale)));
         bar->setValue(static_cast<int>(std::lround(value * scale)));
         bar->setMinimumWidth(220);
@@ -2974,14 +3030,20 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         for (QWidget* w : more) w->setVisible(on);
         dlg.adjustSize();
     };
-    apply(false);
-    QObject::connect(showMore, &QCheckBox::toggled, &dlg, apply);
+    // La forme de la boîte est gardée d'une ouverture à l'autre, même après Annuler
+    const auto moreKey = QStringLiteral("adjustments/shadowsHighlightsMore");
+    showMore->setChecked(QSettings().value(moreKey, false).toBool());
+    apply(showMore->isChecked());
+    QObject::connect(showMore, &QCheckBox::toggled, &dlg, [=](bool on) {
+        QSettings().setValue(moreKey, on);
+        apply(on);
+    });
     auto* load = new QPushButton(QObject::tr("Charger…"));
     load->setObjectName(QStringLiteral("shadowsLoad"));
     auto* save = new QPushButton(QObject::tr("Enregistrer…"));
     save->setObjectName(QStringLiteral("shadowsSave"));
     for (auto* b : {load, save}) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, b);
-    const auto filter = QObject::tr("Réglages Tons foncés/Tons clairs (*.json)");
+    const auto filter = QObject::tr("Réglages Tons foncés/Tons clairs (*.shh *.SHH *.json)");
     QObject::connect(load, &QPushButton::clicked, &dlg, [=, &dlg] {
         const QString path = QFileDialog::getOpenFileName(&dlg, load->text(), {}, filter);
         if (path.isEmpty()) return;
@@ -2992,14 +3054,15 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         }
         constexpr int limit = 64 * 1024;
         const auto bytes = file.read(limit + 1);
-        if (bytes.size() > limit || !restore(QJsonDocument::fromJson(bytes).object()))
+        if (bytes.size() > limit || !restore(bytes.startsWith('{') ? QJsonDocument::fromJson(bytes).object() : fromShh(bytes)))
             QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Ce fichier de réglages Tons foncés/Tons clairs est invalide."));
     });
     QObject::connect(save, &QPushButton::clicked, &dlg, [=, &dlg] {
-        const QString path = QFileDialog::getSaveFileName(&dlg, save->text(), QStringLiteral("Tons.json"), filter);
+        const QString path = QFileDialog::getSaveFileName(&dlg, save->text(), QStringLiteral("Tons.SHH"), filter);
         if (path.isEmpty()) return;
         QSaveFile file(path);
-        const QByteArray bytes = QJsonDocument(values()).toJson();
+        const bool json = path.endsWith(QLatin1String(".json"), Qt::CaseInsensitive);
+        const QByteArray bytes = json ? QJsonDocument(values()).toJson() : toShh(values());
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
             QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
     });
@@ -3348,10 +3411,10 @@ std::array<float, 3> toLab(const QColor& c)
 
 bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
 {
-    // Disposition de Photoshop : Sélection (pipettes, Couleurs localisées, Couleur, Tolérance, Plage, aperçu),
+    // Disposition de Photoshop : Sélection (pipettes, Couleurs localisées, Couleur, Tolérance, aperçu),
     // puis Remplacement (Teinte, Saturation, Luminosité, Résultat). Une seule couleur : la règle de proximité par
-    // couche ; plusieurs échantillons, une soustraction ou des couleurs localisées : le comparateur de Plage de
-    // couleurs (règles de PhotoCraft)
+    // couche, ou une règle de couleur en Lab avec les couleurs localisées ; plusieurs échantillons ou une soustraction :
+    // le comparateur de Plage de couleurs (règles de PhotoCraft)
     AdjustDialog dlg(parent, session, QObject::tr("Remplacement de couleur"));
     img::Rect area;
     const QImage thumb = targetThumbnail(session, 200, &area);
@@ -3397,7 +3460,6 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     PickPreview* preview = nullptr;
     QRadioButton* showSelection = nullptr;
     QDoubleSpinBox* fuzz = nullptr;
-    QDoubleSpinBox* range = nullptr;
     QDoubleSpinBox* hue = nullptr;
     QDoubleSpinBox* sat = nullptr;
     QDoubleSpinBox* light = nullptr;
@@ -3406,15 +3468,13 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     const auto options = [&]() -> img::ColorRangeOptions {
         img::ColorRangeOptions o = samples.range;
         o.fuzziness = static_cast<float>(fuzz->value());
-        if (localized->isChecked() && !o.at.empty())
-            o.localized = static_cast<float>(range->value()) / 100.0f * std::max(docRect.width(), docRect.height());
+        if (localized->isChecked() && !samples.several) o.cluster = toFloats(swatch->color());
         return o;
     };
-    const auto byRange = [&] { return samples.several || (localized->isChecked() && !samples.range.at.empty()); };
+    const auto byRange = [&] { return samples.several || localized->isChecked(); };
     // Aperçu de la sélection : la couverture de chaque pixel, en gris
     const auto refreshPreview = [&] {
         if (!preview || !showSelection || !fuzz) return;
-        range->setEnabled(localized->isChecked());
         if (showSelection->isChecked() == keys.mods.testFlag(Qt::ControlModifier) || thumb.isNull()) {
             preview->setShown({});
             return;
@@ -3469,8 +3529,6 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     sl->addWidget(swatch, 1, 1, Qt::AlignLeft);
     dlg.addRow(selection);
     fuzz = dlg.addSlider(QObject::tr("Tolérance :"), 0, 200, 40);
-    range = dlg.addSlider(QObject::tr("Plage :"), 0, 100, 100);
-    range->setObjectName(QStringLiteral("replaceRange"));
     // Un prélèvement : outil choisi, Maj ajoute, Alt soustrait ; at : pixel du document (absent : pas de position)
     const auto pick = [&](QColor c, std::optional<QPointF> at, Qt::KeyboardModifiers mods) {
         const int tool = keys.toolFor(mods);
@@ -3530,12 +3588,11 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     rl->addStretch(1);
     dlg.addRow(radios);
     QObject::connect(showSelection, &QRadioButton::toggled, &dlg, refreshPreview);
-    for (QDoubleSpinBox* f : {fuzz, range}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, refreshPreview);
+    QObject::connect(fuzz, &QDoubleSpinBox::valueChanged, &dlg, refreshPreview);
     QObject::connect(localized, &QCheckBox::toggled, &dlg, [&] {
         refreshPreview();
         dlg.changed();
     });
-    QObject::connect(range, &QDoubleSpinBox::valueChanged, &dlg, [&] { dlg.changed(); });
     auto* replacement = new QGroupBox(QObject::tr("Remplacement"));
     replacement->setFlat(true);
     dlg.addRow(replacement);
@@ -3570,7 +3627,6 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
             img::ColorRangeOptions o = options();
             for (auto& at : o.at)
                 for (float& v : at) v *= static_cast<float>(scale);
-            if (o.localized) *o.localized *= static_cast<float>(scale);
             return [o, h, sa, li](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::replaceColorRange(p, doc, sel, o, h, sa, li); };
         }
         Adjustment a{.kind = Adjustment::Kind::ReplaceColor};

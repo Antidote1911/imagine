@@ -172,7 +172,7 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     const int w = area.w, h = area.h;
     const auto [a, b, c] = params;
     switch (kind) {
-    case Blur: gaussianBlur(px, w, h, 0.6f); break;
+    case Blur: basicBlur(px, nullptr, w, h, {ColorMode::Rgb, sample}, false); break;
     case BlurMore: blurMore(px, w, h); break;
     case GaussianBlur: gaussianBlur(px, w, h, a); break;
     case BoxBlur: boxBlur(px, w, h, static_cast<int>(a)); break;

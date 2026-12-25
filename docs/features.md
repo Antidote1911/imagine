@@ -101,8 +101,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
   quiet mode (Preferences > Notifications)
-- Preferences › General › Image Interpolation: the starting method for Free Transform, Image Size, Image Rotation, Crop
-  and Perspective Crop.
+- Preferences › General › Image Interpolation: the starting method for Free Transform, Image Rotation, Crop
+  and Perspective Crop. Image Size always opens on Automatic.
 - In Edit › Keyboard Shortcuts, select a menu command and click **Add Shortcut**. You can add up to
   eight alternatives to its primary shortcut. Click a combination to edit or remove it.
   **Use Default** restores all shortcuts for that command. F2, F3 and F4 also cut, copy and paste.
@@ -147,6 +147,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In the History panel, New Document opens an independent copy at the state you choose. You can also
   right-click a snapshot to copy it. The original document keeps its full history.
 - Edit › Purge (Undo, Clipboard, Histories, All)
+  Purge is not recorded in an action.
+- File › Close All, Close Others and Exit go from the last document opened to the oldest. From a tab's menu, they start at
+  the active tab, then go left, then right.
 - Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times
   faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
 - Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`).
@@ -386,7 +389,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   even outside the document, until you deselect, switch tools or press Enter; without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - In a Multichannel document, the Move tool moves the background with all its inks.
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
-- Image › Duplicate; Image › Trap (CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
+- Image › Duplicate; Image › Trap (8-bit CMYK, or Multichannel converted from CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
   Both this command and **Decontaminate Colors** in Select and Mask retain the document’s precision,
   including individual CMYK inks and 32-bit highlights.
@@ -505,7 +508,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Levels, Curves and Channel Mixer adjustment layers can target each of the four CMYK inks, including
   black, or the individual Lab components.
 - Image › Adjustments does the same. In Lab, Levels and Curves work on L, a and b. In CMYK and Lab, Auto in Levels
-  adjusts the displayed channel; the eyedroppers are dimmed and Options is not offered. Channels and Blend If are saved in CMYK and Lab but do not change the image.
+  adjusts the displayed channel and Options is not offered. The Levels eyedroppers read the inks or the Lab values there
+  (no gray point in Lab); the Curves eyedroppers are dimmed. Channels and Blend If are saved in CMYK and Lab but do not change the image.
 - Adjustments panel: one click adds an adjustment layer
 - The Properties panel shows the active layer’s name and type. Collapse individual sections to keep the controls
   you use in view.
@@ -1099,7 +1103,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   target before the preview. Use **Load Statistics…** to reuse the measurements
   after closing the source. The file contains no image or file path.
 - In Shadows/Highlights, use **Save…** and **Load…** to exchange all ten settings as
-  JSON with PhotoCraft’s `image.adjustments.shadowsHighlights` command. Select
+  a Photoshop `.shh` file, or as JSON with PhotoCraft’s `image.adjustments.shadowsHighlights` command. Select
   **Show More Options**, then **Save as Defaults** to reuse the current settings
   next time, even if you cancel the image adjustment. Hold **Alt** and click
   **Reset** to restore the original values.
@@ -1142,7 +1146,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Color Lookup (.cube, .3dl, .look, built-in looks, LUT folder in Preferences › File Handling), HDR Toning, Match Color, Replace Color, Invert, Posterize, Threshold,
   Desaturate, Equalize (formulas measured on Photoshop, from PhotoCraft); Levels and Curves black, gray and white point
   eyedroppers that sample the image, from the dialog as from the Properties panel; Auto and Auto Color Correction
-  Options (algorithm, snap neutral midtones, target colors and clipping); Black & White Auto; Replace Color with
+  Options (algorithm, including Enhance Brightness and Contrast; snap neutral midtones, target colors and clipping); Black & White Auto; Replace Color with
   Add/Subtract from Sample and Localized Color Clusters; Curves pencil mode (draw, Shift for straight segments,
   Smooth, back to points); Tab / Shift+Tab hide the panels; shape layer strokes (color, width, solid/dashed/dotted, inside/center/outside, caps
   and corners); Gradient Editor (presets, smoothness, color and opacity

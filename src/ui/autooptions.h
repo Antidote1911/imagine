@@ -10,7 +10,8 @@
 #include <optional>
 
 // « Options de correction automatique des couleurs » enregistrées (« Enregistrer comme valeurs par défaut »)
-inline img::AutoOptions savedAutoOptions(std::optional<img::AutoLevels> command = {})
+// levels : le bouton de Niveaux sur un document RVB 8 bits, qui améliore la luminosité et le contraste tant que rien n'est enregistré
+inline img::AutoOptions savedAutoOptions(std::optional<img::AutoLevels> command = {}, bool levels = false)
 {
     img::AutoOptions o;
     QSettings settings;
@@ -20,8 +21,9 @@ inline img::AutoOptions savedAutoOptions(std::optional<img::AutoLevels> command 
         o.algorithm = *command;
         o.snapNeutral = *command == img::AutoLevels::Color && settings.value(QStringLiteral("autoSnapNeutral"), true).toBool();
     } else {
+        if (levels) o.algorithm = img::AutoLevels::BrightnessContrast;
         const int algorithm = settings.value(QStringLiteral("autoAlgorithm"), static_cast<int>(o.algorithm)).toInt();
-        o.algorithm = static_cast<img::AutoLevels>(std::clamp(algorithm, 0, 2));
+        o.algorithm = static_cast<img::AutoLevels>(std::clamp(algorithm, 0, 3));
         o.snapNeutral = settings.value(QStringLiteral("autoSnapNeutral"), o.snapNeutral).toBool();
     }
     const auto clip = [&](const QString& key, float fallback) {

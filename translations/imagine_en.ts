@@ -5494,16 +5494,16 @@ D: default colors — X: swap</translation>
         <translation>Uniform</translation>
     </message>
     <message>
-        <source>Perceptive</source>
-        <translation>Perceptual</translation>
+        <source>Locale (perceptive)</source>
+        <translation>Local (Perceptual)</translation>
     </message>
     <message>
-        <source>Sélective</source>
-        <translation>Selective</translation>
+        <source>Locale (sélective)</source>
+        <translation>Local (Selective)</translation>
     </message>
     <message>
-        <source>Adaptative</source>
-        <translation>Adaptive</translation>
+        <source>Locale (adaptative)</source>
+        <translation>Local (Adaptive)</translation>
     </message>
     <message>
         <source>Aucune</source>
@@ -5550,8 +5550,8 @@ D: default colors — X: swap</translation>
         <translation>Netscape Gray</translation>
     </message>
     <message>
-        <source>Autre…</source>
-        <translation>Other…</translation>
+        <source>Personnalisé…</source>
+        <translation>Custom…</translation>
     </message>
     <message>
         <source>Diffusion</source>
@@ -10982,6 +10982,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Impossible d'exécuter la commande : la zone sélectionnée est vide.</source>
         <translation>Could not complete the command because the selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Impossible d'exécuter la commande Flou uniforme : la zone sélectionnée est vide.</source>
+        <translation>Could not complete the Box Blur command because the selected area is empty.</translation>
     </message>
     <message>
         <source>Autre…</source>
@@ -22013,8 +22017,8 @@ Do you want to continue?</translation>
         <translation>This Levels file is invalid or incompatible with the available channels.</translation>
     </message>
     <message>
-        <source>Réglages Tons foncés/Tons clairs (*.json)</source>
-        <translation>Shadows/Highlights settings (*.json)</translation>
+        <source>Réglages Tons foncés/Tons clairs (*.shh *.SHH *.json)</source>
+        <translation>Shadows/Highlights settings (*.shh *.SHH *.json)</translation>
     </message>
     <message>
         <source>Ce fichier de réglages Tons foncés/Tons clairs est invalide.</source>
@@ -26335,6 +26339,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>SaveForWebDialog</name>
+    <message>
+        <source>Sans titre</source>
+        <translation>Untitled</translation>
+    </message>
     <message>
         <source>Enregistrer pour le web (hérité)</source>
         <translation>Save for Web (Legacy)</translation>

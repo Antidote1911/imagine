@@ -148,6 +148,9 @@ public:
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les
     // pixels du calque actif d'avant l'aperçu)
     std::optional<QColor> sampleBeforeAdjustment(QPoint p, int size, int index) const;
+    // Le même prélèvement dans les lignes de Niveaux d'un document CMJN (clarté du cyan, du magenta et du jaune) ou Lab (L, a, b,
+    // 0..1) : les valeurs du document, dont une couleur d'écran n'est qu'une approximation (PhotoCraft #25748)
+    std::optional<std::array<float, 3>> sampleRowsBeforeAdjustment(QPoint p, int size, int index) const;
     // Vignette de l'image fusionnée (côté le plus long : maxSide au plus), calculée par bandes (panneau Navigation)
     QImage thumbnail(int maxSide) const;
     // Points de l'outil Échantillonnage de couleur (dix au plus, comme dans Photoshop). Poser, déplacer et supprimer

@@ -3177,6 +3177,17 @@ int reach(const std::vector<Effect>& effects)
 
 namespace {
 
+// Contraste du Grain (co de 0 à 1) : il déplace la couche la plus forte et les deux autres avec elle, la teinte reste. 0,5 est
+// neutre, 0 serre tout près du gris moyen, 1 tranche net au milieu (PhotoCraft, grain_contrast)
+Px grainContrast(Px p, float co)
+{
+    p = map(p, clamp01);
+    const float m = std::max({p[0], p[1], p[2]}), flat = (118 + 20 * m) / 255;
+    const float target = co <= 0.5f ? flat + (m - flat) * (co * 2) : co < 1 ? clamp01(0.5f + (m - 0.5f) / (2 - co * 2)) : m < 0.5f ? 0.0f : 1.0f;
+    if (m <= 0) return {target, target, target}; // le noir n'a pas de teinte à garder
+    return map(p, [&](float v) { return v / m * target; });
+}
+
 void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sample)
 {
     const auto g = [&](const char* k) { return e.get(k); };
@@ -3350,22 +3361,30 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         const std::string ty = e.choice("grainType");
         each(win, [&](size_t i, int x, int y) {
             const auto hc = [&](uint32_t c) { return hash01(x, y, c, 211) - 0.5f; };
+            // Bruit en cloche (Box-Muller) : la plupart des pixels bougent peu, quelques-uns beaucoup
+            const auto bell = [&](uint32_t c) {
+                return std::sqrt(-2 * std::log(1 - hash01(x, y, c, 218))) * std::cos(2 * std::numbers::pi_v<float> * hash01(x, y, c, 219)) * it * 0.1875f;
+            };
             const Px p = win.c[i];
             const float fx = static_cast<float>(x), fy = static_cast<float>(y);
             Px q;
-            if (ty == "soft") q = {p[0] + hc(0) * it * 0.4f, p[1] + hc(1) * it * 0.4f, p[2] + hc(2) * it * 0.4f};
-            else if (ty == "sprinkles") q = hash01(x, y, 3, 211) < it * 0.15f ? bg : p;
+            if (ty == "soft") q = {p[0] + bell(0), p[1] + bell(1), p[2] + bell(2)};
+            else if (ty == "sprinkles") q = hash01(x, y, 3, 211) < it ? bg : p;
             else if (ty == "clumped") q = map(p, [&](float v) { return v + (vnoise(fx / 2, fy / 2, 212) - 0.5f) * it * 1.2f; });
             else if (ty == "contrasty") q = map(p, [&](float v) { return (v - 0.5f) * (1 + it * 2) + 0.5f + hc(4) * it * 0.5f; });
             else if (ty == "enlarged")
                 q = {p[0] + (vnoise(fx / 3, fy / 3, 213) - 0.5f) * it, p[1] + (vnoise(fx / 3, fy / 3, 214) - 0.5f) * it,
                      p[2] + (vnoise(fx / 3, fy / 3, 215) - 0.5f) * it};
-            else if (ty == "stippled") q = mix(p, lum(p) > hash01(x, y, 5, 211) ? bg : fg, 0.3f + it * 0.7f);
+            else if (ty == "stippled") {
+                // Deux couleurs seulement ; la part de l'arrière-plan suit le milieu de la couche la plus forte et de la plus faible
+                const float mid = (std::max({p[0], p[1], p[2]}) + std::min({p[0], p[1], p[2]})) / 2;
+                q = hash01(x, y, 5, 211) < 0.08f + 0.92f * clamp01((mid - 0.25f) * 2) ? bg : fg;
+            }
             else if (ty == "horizontal") q = map(p, [&](float v) { return v + (vnoise(fx / 25, fy, 216) - 0.5f) * it; });
             else if (ty == "vertical") q = map(p, [&](float v) { return v + (vnoise(fx, fy / 25, 217) - 0.5f) * it; });
             else if (ty == "speckle") q = hash01(x, y, 6, 211) < it * 0.1f ? mix(p, fg, 0.85f) : p;
-            else q = {p[0] + hc(0) * it * 0.8f, p[1] + hc(1) * it * 0.8f, p[2] + hc(2) * it * 0.8f};
-            win.c[i] = map(q, [co](float v) { return (v - 0.5f) * (0.5f + co) + 0.5f; });
+            else q = {p[0] + hc(0) * it, p[1] + hc(1) * it, p[2] + hc(2) * it};
+            win.c[i] = grainContrast(q, co);
         });
         break;
     }

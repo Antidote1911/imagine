@@ -134,8 +134,24 @@ float toneRange(const std::array<float, 3>& c, float lo, float hi, float falloff
 
 } // namespace
 
+// Remplacement de couleur, groupes localisés (PhotoCraft #26049) : l'écart en Lab D50, la clarté ×2, a et b ×2,55, le plus
+// grand des trois descend par une courbe de largeur tolérance × 256/255
+static float clusterCoverage(const std::array<float, 3>& rgb, const std::array<float, 3>& sample, float fuzziness)
+{
+    const auto lab = [](std::array<float, 3> c) {
+        for (float& v : c) v = std::clamp(v, 0.0f, 1.0f);
+        return srgbToLab(c.data());
+    };
+    const auto p = lab(rgb), s = lab(sample);
+    const float d = std::max({std::abs(p[0] - s[0]) * 2, std::abs(p[1] - s[1]) * 2.55f, std::abs(p[2] - s[2]) * 2.55f});
+    if (std::isnan(fuzziness) || fuzziness <= 0) return d < 0.5f ? 1.0f : 0.0f;
+    const float t = d / (fuzziness * 256 / 255), v = t <= 0.5f ? 1 - 2 * t * t : t < 1 ? 2 * (1 - t) * (1 - t) : 0.0f;
+    return std::clamp(std::floor(v * 256), 0.0f, 255.0f) / 255;
+}
+
 float sampledCoverage(const std::array<float, 3>& rgb, float x, float y, const ColorRangeOptions& o)
 {
+    if (o.cluster) return clusterCoverage(rgb, *o.cluster, o.fuzziness);
     // Les pipettes quantifient avant les ajouts et retraits. Remplacement de couleur fournit encore
     // directement les bornes en Lab et les arrondit ici.
     const LabRange range = o.grid8 && !o.toLab ? LabRange{quantizeLab8(o.range.lo), quantizeLab8(o.range.hi)} : o.range;

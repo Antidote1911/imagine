@@ -22,6 +22,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -242,6 +243,16 @@ private:
 } // namespace saveweb
 
 // ------------------------------------------------------------------ boîte
+
+// Le titre de la page est celui du document, quel que soit le nom de fichier tapé (PhotoCraft #28225)
+static std::string webPageTitle(const Session* session)
+{
+    QString title = session->path().isEmpty() ? session->title() : QFileInfo(session->path()).completeBaseName();
+    for (QChar& c : title)
+        if (c.category() == QChar::Other_Control || QStringLiteral("<>:\"/\\|?*").contains(c)) c = QLatin1Char('_');
+    title = title.trimmed();
+    return (title.isEmpty() ? QCoreApplication::translate("SaveForWebDialog", "Sans titre") : title).toStdString();
+}
 
 SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(parent), session_(session)
 {
@@ -1300,7 +1311,7 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
             const std::vector<uint8_t> gif = img::encodeGif(1, 1, {0}, {{0, 0, 0, 255}}, 0);
             if (!write(dir + QLatin1Char('/') + QString::fromStdString(spacer), bytesOf(gif))) return fail(tr("« spacer.gif » n'a pas pu être écrit."));
         }
-        const std::string page = img::web::htmlTable(base, width_, height_, cells, spacer);
+        const std::string page = img::web::htmlTable(webPageTitle(session_), width_, height_, cells, spacer);
         const QString htmlPath = dir + QLatin1Char('/') + QString::fromStdString(base) + QStringLiteral(".html");
         if (!write(htmlPath, QByteArray::fromStdString(page))) return fail(tr("« %1 » n'a pas pu être écrit.").arg(QFileInfo(htmlPath).fileName()));
     }

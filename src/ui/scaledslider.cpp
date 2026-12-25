@@ -54,6 +54,7 @@ double trackPosition(TrackScale scale, double value, double min, double max)
     switch (scale) {
     case TrackScale::Log: return min > 0 ? std::log(value / min) / std::log(max / min) : linear;
     case TrackScale::Cube: return std::cbrt(linear);
+    case TrackScale::Radius: return std::pow(linear, .4);
     case TrackScale::DustRadius: return piecePosition(kDustRadius, value);
     case TrackScale::DustThreshold: return piecePosition(kDustThreshold, value);
     case TrackScale::BrushSize:
@@ -76,6 +77,7 @@ double trackValue(TrackScale scale, double t, double min, double max)
     switch (scale) {
     case TrackScale::Log: return min > 0 ? min * std::pow(max / min, t) : linear;
     case TrackScale::Cube: return min + t * t * t * (max - min);
+    case TrackScale::Radius: return min + std::pow(t, 2.5) * (max - min);
     case TrackScale::DustRadius: return pieceValue(kDustRadius, t);
     case TrackScale::DustThreshold: return pieceValue(kDustThreshold, t);
     case TrackScale::BrushSize:

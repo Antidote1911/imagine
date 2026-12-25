@@ -5,6 +5,10 @@
 #include "dynamicmask.h"
 #include "layermask.h"
 
+#include <vector>
+#include <span>
+#include <numeric>
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -584,6 +588,22 @@ bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::stri
 
 // ---------------------------------------------------------------- couleurs indexées
 
+// Range les couleurs (toutes différentes) du blanc au noir, le rouge d'abord ; chaque pixel garde la sienne
+static void whiteFirst(std::span<Rgb8> colors, std::vector<uint8_t>& entries)
+{
+    std::vector<size_t> order(colors.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::sort(order, [&](size_t a, size_t b) { return colors[a] > colors[b]; });
+    std::array<uint8_t, 256> moved;
+    std::iota(moved.begin(), moved.end(), uint8_t{0});
+    const std::vector<Rgb8> before(colors.begin(), colors.end());
+    for (size_t i = 0; i < order.size(); ++i) {
+        colors[i] = before[order[i]];
+        moved[order[i]] = static_cast<uint8_t>(i);
+    }
+    for (uint8_t& e : entries) e = moved[e];
+}
+
 bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string& index, const std::string& background, std::string* error)
 {
     std::vector<RgbaF> px = flattenedPixels(doc);
@@ -616,7 +636,11 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
         transparent = static_cast<int>(pal.size());
         pal.push_back({255, 255, 255});
     }
-    const std::vector<uint8_t> entries = quantize(px, doc.width(), pal, o.dither, o.amount, transparent);
+    std::vector<uint8_t> entries = quantize(px, doc.width(), pal, o.dither, o.amount, transparent);
+    // Du blanc au noir, une fois les couleurs choisies : à égale distance de deux entrées, un pixel prend la première de la liste
+    // d'avant (PhotoCraft #27172). Uniforme garde son ordre là où il n'a pas été mesuré
+    if (o.palette == PaletteKind::Web || (o.palette == PaletteKind::Uniform && o.colors >= 8 && !clear))
+        whiteFirst(std::span(pal).first(transparent >= 0 ? static_cast<size_t>(transparent) : pal.size()), entries);
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
     doc.color.table = std::make_shared<const ColorTable>(ColorTable{std::move(pal), transparent});
     doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(doc.width(), doc.height(), entries.data(), doc.width()));
@@ -866,8 +890,7 @@ bool setDuotone(Document& doc, std::vector<DuotoneInk> inks)
 
 void convertToMultichannel(Document& doc, const InkNames& names, const std::string& background)
 {
-    // Couleurs des encres d'impression à l'écran (PhotoCraft)
-    constexpr Vec3 kCyan{0.f, 0.682f, 0.937f}, kMagenta{0.925f, 0.f, 0.549f}, kYellow{1.f, 0.949f, 0.f}, kBlack{0.137f, 0.122f, 0.125f};
+    constexpr Vec3 kCyan = kProcessInks[0], kMagenta = kProcessInks[1], kYellow = kProcessInks[2], kBlack = kProcessInks[3];
     const std::vector<float> v = flatNative(doc);
     const ColorMode mode = doc.color.format.mode;
     const auto n = static_cast<size_t>(doc.color.format.colors());

@@ -222,7 +222,8 @@ Rect applyAdjustment(Plane& layer, const Rect& docBounds, const Adjustment& adj,
 // chaque côté, valeurs par défaut de Photoshop). Rend les Niveaux à appliquer, calculés sur les pixels du
 // calque dans area. Ton : chaque couche étirée seule ; Contraste : les mêmes points pour les trois couches (la
 // couleur reste) ; Couleur : comme Ton, puis le gamma de chaque couche amène sa médiane sur la médiane moyenne.
-enum class AutoLevels { Tone, Contrast, Color };
+// BrightnessContrast (Auto de Niveaux par défaut, PhotoCraft #25741) : la ligne composite seule, la dominante reste.
+enum class AutoLevels { Tone, Contrast, Color, BrightnessContrast };
 Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind);
 // « Options de correction automatique des couleurs » de Photoshop (boutons Auto de Niveaux et de Courbes) :
 // l'algorithme (Contrast : contraste monochrome, Tone : contraste par couche, Color : couleurs claires et
@@ -237,6 +238,7 @@ struct AutoOptions {
 using ChannelHistograms = std::array<std::array<uint64_t, 256>, 3>;
 ChannelHistograms layerHistograms(const Plane& layer, const Rect& area);
 Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o);
+LevelsChannel autoBrightnessContrast(const ChannelHistograms& h);
 // Bouton Auto de Niveaux en CMJN et en Lab : la couche affichée seule, 0,1 % des pixels écrêtés à chaque bout, gamma 1, sorties
 // gardées (PhotoCraft Levels::auto). Un histogramme vide ne change rien
 LevelsChannel autoLevelsChannel(LevelsChannel c, const std::array<int, 256>& histogram);
@@ -336,6 +338,8 @@ Rect replaceColorRange(Plane& layer, const Rect& docBounds, const Mask& selectio
 // Le déplacement (teinte, saturation, luminosité) qui fait de from la couleur to, comme le sélecteur de la case
 // Résultat de Photoshop ; hors de portée des curseurs, il va aussi loin qu'eux
 std::array<float, 3> replaceColorShift(const std::array<float, 3>& from, const std::array<float, 3>& to);
+// sample : la couleur dans l'espace des lignes du réglage, 0..1 (RVB ; clarté 1 − encre du cyan, du magenta et du jaune en
+// CMJN, où le noir ne bouge jamais ; L, a, b en Lab, où seule la Luminosité bouge et le point gris n'existe pas, PhotoCraft #25748)
 void levelsEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& sample);
 void curvesEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& sample);
 // La courbe échantillonnée aux 256 niveaux (spline cubique naturelle, constante hors des points extrêmes)
