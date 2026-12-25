@@ -15988,6 +15988,16 @@ private slots:
         QCOMPARE(d.layer(1).pixels.pixel(72, 35).a, 255);
         QVERIFY(d.layer(1).pixels.pixel(72, 35).r > 240);
         s->undo();
+        // Avec Sélection de tracé, le bouton ne contourne que les composants choisis ; sans choix, tout le tracé (PhotoCraft e2005ee944)
+        w.setTool(Tool::PathSelection);
+        for (const bool chosen : {true, false}) {
+            canvas->selectComponents(1, chosen ? 1 : 0);
+            emit panel->actionRequested(PathsPanel::Action::Stroke, false);
+            QCOMPARE(changed(35), !chosen);
+            QVERIFY(changed(65));
+            s->undo();
+        }
+        w.setTool(Tool::Eraser);
         // Fond de tracé rouvre sur le dernier remplissage fait ; Annuler garde celui d'avant, le bouton du panneau l'oublie (#29250)
         const auto fill = [&](int expected, int next, bool accept) {
             QTimer::singleShot(0, &w, [=] {
@@ -30284,6 +30294,20 @@ private slots:
         });
         w.command(QStringLiteral("layer.layerStyle.globalLight"))->trigger();
         QCOMPARE(d.light.angle, 0.f);
+        // « Aperçu » garde son dernier état d'une ouverture à l'autre, même après Annuler, chaque boîte le sien (PhotoCraft #14674)
+        for (const bool on : {true, false}) {
+            QTimer::singleShot(0, &w, [on] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("lightPreview"));
+                QVERIFY(preview);
+                QCOMPARE(preview->isChecked(), on);
+                preview->setChecked(!on);
+            });
+            w.command(QStringLiteral("layer.layerStyle.globalLight"))->trigger();
+            QCOMPARE(d.light.angle, 0.f);
+        }
         {
             // Sans document : l'éclairage des prochains nouveaux documents (PhotoCraft 1ebb6513be)
             MainWindow empty;

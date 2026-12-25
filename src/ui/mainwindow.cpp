@@ -1652,7 +1652,13 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
     pathsPanel_ = new PathsPanel;
-    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
+    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) {
+        // Contour du tracé : les composants choisis avec Sélection de tracé, s'il y en a, sinon tout le tracé (PhotoCraft e2005ee944)
+        const Session* s = currentSession();
+        const CanvasWidget* c = currentCanvas();
+        const bool part = a == PathsPanel::Action::Stroke && s && c && tools_.tool == Tool::PathSelection && s->editedPath() == s->targetPath();
+        pathAction(a, dialog, part ? c->selectedComponents() : std::vector<int>());
+    });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
     panelRows_.insert(QStringLiteral("color"), [this](QMenu& m) { colorPanel_->fillPanelMenu(m); });

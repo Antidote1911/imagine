@@ -1587,7 +1587,11 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     ok->setDefault(true);
     auto* cancel = new QPushButton(QObject::tr("Annuler"));
     auto* show = new QCheckBox(QObject::tr("Aperçu"));
-    show->setChecked(true);
+    // Gardé jusqu'à la fermeture d'Imagine, même après Annuler ; coché à nouveau au prochain lancement (PhotoCraft #14674, #14994)
+    static bool previewed = true;
+    show->setObjectName(QStringLiteral("lightPreview"));
+    show->setChecked(previewed);
+    QObject::connect(show, &QCheckBox::toggled, &dlg, [](bool on) { previewed = on; });
     buttons->addWidget(ok);
     buttons->addWidget(cancel);
     buttons->addWidget(show);
@@ -1638,7 +1642,11 @@ std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(
     ok->setDefault(true);
     auto* cancel = new QPushButton(QObject::tr("Annuler"));
     auto* show = new QCheckBox(QObject::tr("Aperçu"));
-    show->setChecked(true);
+    // Gardé jusqu'à la fermeture d'Imagine, même après Annuler ; coché à nouveau au prochain lancement (PhotoCraft #14674, #14994)
+    static bool previewed = true;
+    show->setObjectName(QStringLiteral("effectsScalePreview"));
+    show->setChecked(previewed);
+    QObject::connect(show, &QCheckBox::toggled, &dlg, [](bool on) { previewed = on; });
     buttons->addWidget(ok);
     buttons->addWidget(cancel);
     buttons->addWidget(show);
