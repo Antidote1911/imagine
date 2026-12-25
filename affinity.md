@@ -59,7 +59,7 @@ Des masques recalculés quand l'image change, à combiner avec les précédents.
 - [x] Source : ce calque (ou ce groupe) ou les calques en dessous ; dépendance circulaire refusée.
 - [x] Recalcul de la seule zone changée, au relâchement ; aperçu en direct des réglages ; conversion en masque peint.
 - [x] Fichier `.imagine` (version 5 si utilisé), PSD et TIFF avec les valeurs calculées et un avertissement.
-- [ ] Suivre la source pendant le trait ou le déplacement, comme la Dispersion.
+- [x] Suivre la source pendant le trait, le déplacement, la transformation ou un curseur, comme la Dispersion.
 - [ ] Bande de fréquences plus rapide au curseur sur un grand document ; pipette de teinte ; histogramme sous la courbe.
 - [x] Réglages d'un masque dynamique enregistrés dans les actions.
 
@@ -80,7 +80,7 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 - [x] Choisir ce qui reste synchronisé : pixels, transformation, opacité, mode, réglages, filtres, style, masques (série 269).
 - [x] Voir les liens dans le panneau Calques ; délier une propriété ou tout le calque.
 - [x] Une étape d'historique pour l'ensemble ; copie vers un autre document.
-- [ ] Montrer sur les autres calques un trait ou un curseur en cours, pas seulement au relâchement.
+- [x] Montrer sur les autres calques un trait, une transformation ou un curseur en cours, pas seulement au relâchement.
 - [ ] Partager le masque filtrant et les filtres réglés à une place du document (Fluidité, maquette, carte liée).
 
 ## 7. Plus de filtres en calques

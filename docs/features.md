@@ -347,7 +347,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
 - Layer › Link by Property…: layers share what you check (pixels, transform, opacity and fill, blend mode, adjustments, smart filters,
-  style, masks). What changes on one changes on the others, in a single history step; each layer keeps its place. When the link is created,
+  style, masks). What changes on one changes on the others, in a single history step; the others already show it
+  during the stroke, transform or adjustment. Each layer keeps its place. When the link is created,
   the active layer gives its values to the others. A locked layer keeps what its lock protects, and the status bar says so. A sign in the
   Layers panel shows the link, its tooltip the properties; the same dialog changes them or unlinks. Layers copied together keep a link of
   their own. The `.imagine` file then needs a version of Imagine that knows these links; a PSD or TIFF keeps each layer's content, without
@@ -435,7 +436,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Dynamic masks: a layer mask computed from the image, which follows it when it changes. Layer › Layer Mask › Dynamic Mask offers
   luminosity (with a curve), a hue range (hue, width, softness, minimum saturation) and a frequency band (fine radius, coarse radius,
   strength). It reads the layer or group, or the layers below; an adjustment, filter or fill layer always reads what is below. It
-  combines with the other masks and is tuned live in the Properties panel. It follows an edit when the gesture ends. It cannot be
+  combines with the other masks and is tuned live in the Properties panel. It follows the edit during the gesture, in steps on a large document, and takes its exact values on release. It cannot be
   painted: Convert to Painted Mask freezes its values. A grayscale image has no hue range. The `.imagine` file keeps its settings (and
   then needs a version of Imagine that knows them); a PSD or TIFF receives its values, with a warning. Its settings,
   like a mask's order, operation and name, are recorded in Imagine actions.

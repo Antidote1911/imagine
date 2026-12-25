@@ -387,8 +387,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
 - Calque › Lier par propriété… : des calques partagent ce que l'on coche (pixels, transformation, opacité et fond, mode de fusion, réglages,
-  filtres dynamiques, style, masques). Ce qui change sur l'un change sur les autres, en une seule étape d'historique ; chaque calque garde sa
-  place. À la création, le calque actif donne ses valeurs aux autres. Un calque verrouillé garde ce que son verrou protège, et la barre
+  filtres dynamiques, style, masques). Ce qui change sur l'un change sur les autres, en une seule étape d'historique ; les autres calques le montrent
+  déjà pendant le trait, la transformation ou le réglage. Chaque calque garde sa place. À la création, le calque actif donne ses valeurs aux autres. Un calque verrouillé garde ce que son verrou protège, et la barre
   d'état le dit. Un signe dans le panneau Calques montre le lien, son infobulle les propriétés ; la même boîte les change ou délie. Copiés
   ensemble, des calques gardent un lien entre eux. Le fichier `.imagine` demande alors une version d'Imagine qui connaît ces liens ; un PSD
   ou un TIFF garde le contenu de chaque calque, sans le lien, avec un avertissement.
@@ -483,7 +483,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   dynamique propose la luminosité (avec une courbe), une plage de teintes (teinte, largeur, adoucissement, saturation minimale) et une
   bande de fréquences (rayon fin, rayon large, intensité). Il lit le calque ou le groupe, ou les calques en dessous ; un calque de
   réglage, de filtre ou de remplissage lit toujours ce qui est dessous. Il se combine avec les autres masques et se règle en direct dans
-  le panneau Propriétés. Il suit une retouche à la fin du geste. On ne le peint pas : Convertir en masque peint fige ses valeurs. Une
+  le panneau Propriétés. Il suit la retouche pendant le geste, par étapes sur un grand document, et prend ses valeurs exactes au relâchement. On ne le peint pas : Convertir en masque peint fige ses valeurs. Une
   image en niveaux de gris n'a pas de plage de teintes. Le fichier `.imagine` garde ses réglages (il demande alors une version d'Imagine
   qui les connaît) ; un PSD ou un TIFF reçoit ses valeurs, avec un avertissement. Ses
   réglages, comme l'ordre, l'opération et le nom d'un masque, s'enregistrent dans les actions d'Imagine.

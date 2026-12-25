@@ -125,6 +125,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable
   sans lien, environ 0,4 ms de plus par état avec 2 à 10 calques liés. `.imagine` version 7 seulement si utilisé ; PSD et TIFF avec un avertissement.
   Essais `testPropertyLink*`, `propertyLink*`, `ownGestureSteps`. Sans ce lien, 114 fichiers comparés à ceux d'avant : identiques à l'octet.
+- [x] Calques liés et masques dynamiques en direct, série 272 : pendant un trait, un déplacement, une transformation ou un curseur, les autres calques et les
+  masques montrent déjà le résultat (`src/core/livelink.h`, `src/ui/livelinks.cpp`). Affichage seul ; document et historique changent au relâchement, avec le
+  même résultat. 24 Mpx, trait avec 8 calques liés : 2 à 4 % de plus par mouvement, première mise à jour après 0,05 à 0,13 s. Déplacer une source de
+  24 Mpx : le masque suit 1 à 4 fois par seconde. Essais `testLiveShares`, `liveSharedLayers`, `propertyLinkFilters`. Reste : outils qui ne calculent
+  qu'au relâchement ; affichage OpenGL non vérifié.
 - [x] Historique enregistré dans le `.imagine`, au choix, avec limite de taille, purge et branches (propre à Imagine), série 271
       (`affinity.md`, 8). Format version 9 seulement quand un historique est présent.
 - [ ] Tranche d'après un calque : le lien se perd à la réouverture d'un `.imagine`.
