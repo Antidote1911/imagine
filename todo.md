@@ -57,7 +57,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement : calques de
       réglage, effets de calque, dégradés de transparence, fonds d'image, texte sur un tracé, tableaux, pages maîtresses, calques de pixels
       gris, Lab ou 32 bits. CMJN, Lab et gris montrés sans leur profil. Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
-- [ ] Composition lente des documents à centaines de calques de forme : 21,7 s pour exporter un dessin Affinity de 4961 × 3508.
+- [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
+      0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.
+- [ ] Même gain à trouver pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : encore calculés en entier.
 
 ### Version 0.43.0
 
@@ -940,8 +942,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Pièce. Grille réduite pour le raccord de lumière pendant le glisser.
       La texture et le masque restent à pleine résolution. Calcul exact au dépôt.
 - [ ] Retirer : pas de mode IA générative (grisé). La complétion est celle de PhotoCraft, descripteurs de texture compris,
-      série 251 : mêmes valeurs que lui sur 13 images de synthèse ; pas essayée sur de vraies photos. Grandes zones et longs traits 2 à 4
-      fois plus lents qu'avant (0,35 s pour un disque de 500 px)
+      série 251 : mêmes valeurs que lui sur 13 images de synthèse ; pas essayée sur de vraies photos. Accéléré de 1,3 à 2,2
+      fois à valeurs identiques, série 255 : long trait de 60 px à 24 Mpx en 3,1 s au lieu de 6,7
 - [x] Déplacement basé sur le contenu. Copie sous le pointeur, annulation du glisser
       et interruption de l’aperçu quand le cadre de transformation change.
 - [x] Transformer en cas de dépôt. Au-delà de 65 536 pixels dans la zone de départ
@@ -1214,7 +1216,8 @@ est terminée. Les écarts qui restent sont en section 7.
       de l'anglais ;
       tailles du document estimées d'après les tuiles des calques ; la barre est
       au bas de la fenêtre, pas sous chaque document
-- [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
+- [x] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié : disparu avec la barre d'ADS, remplacée par la
+      colonne d'icônes. Essai `noLightLineByIconColumn`
 - [ ] Libellés des menus à relire avec la version française de Photoshop
 - [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
 - [ ] Remplir : « Script » du motif fait, série 202, réglages gardés par une action si le motif est dans la bibliothèque.
@@ -1306,7 +1309,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste à faire, comme la
       courbure des flèches de Modifier les formes de flou et les réglages retenus par type de bruit. Bokeh et grain
       (série 248), Flou centré, formes de flou, point de rotation, effets de mouvement, bruits Gaussien et Uniforme
-      (série 251) : formules d'Imagine, à comparer à Photoshop. Rotation à 100 flashs : 7,8 s à 24 Mpx.
+      (série 251) : formules d'Imagine, à comparer à Photoshop. Rotation à 100 flashs : 2,9 s à 24 Mpx au lieu de 8,4, série 255.
 - [ ] Eclairage garde une boîte de réglages à côté de l’image. On enregistre ses propres paramètres prédéfinis et on
       règle la couleur de l’ambiance, série 251 ; ceux d’Adobe ne sont pas fournis, leurs valeurs n’étant pas publiées.
 - [ ] Flou de forme. La bibliothèque de formes personnalisées contient les formes d’Imagine. Les
@@ -1348,7 +1351,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Encore entiers en mémoire : WebP, JPEG XL, HEIF et AVIF (deux fois l'image, trois à quatre pour AVIF), coefficients des JPEG
       progressifs, PNG entrelacés ou à palette ; à l'enregistrement seulement, TIFF à couches séparées et à calques en ordre Intel.
       Mesuré à 100 Mpx, série 246 : 836 Mio en WebP, 833 en JPEG XL, 887 en HEIC, 1 530 en AVIF ; les bibliothèques WebP, HEIF et
-      AVIF rendent l'image entière. Piste : HEIC en grille, une tuile à la fois.
+      AVIF rendent l'image entière. HEIC et AVIF en grille lus par rangées de tuiles avec libheif
+      1.19 ou plus, série 255 (561 Mio au lieu de 924 à 105 Mpx, essai `testHeifGrids`) ; entiers avec une version plus ancienne, un alpha,
+      un recadrage ou un miroir. Pas essayé sur une vraie photo d'iPhone.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.

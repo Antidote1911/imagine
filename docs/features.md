@@ -1725,6 +1725,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   and separate extra channels are unsupported.
 - HEIF, HEIC and AVIF import opens the primary image with its transparency and ICC profile. The editor
   opens 10-bit and 12-bit sources at 16 bits. It does not reproduce PQ or HLG HDR transfer functions.
+  Grid-based HEIC photos, such as those from iPhones, open without holding the image in memory twice
+  (libheif 1.19 or later).
 - To export **AVIF**, choose **File › Save a Copy**, then AVIF. Set quality from 1 to 100 and
   choose whether to embed the ICC profile. The flattened image retains transparency. Output is
   8-bit RGB for 8-bit documents and 10-bit RGB otherwise. Saving without a profile converts colors

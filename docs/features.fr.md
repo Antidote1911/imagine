@@ -1885,6 +1885,8 @@ assistant.
   en charge.
 - HEIF, HEIC et AVIF. Imagine ouvre l’image principale avec sa transparence et son profil ICC.
   Les sources 10 et 12 bits s’ouvrent en 16 bits. Les transferts HDR PQ et HLG ne sont pas reproduits.
+  Les photos HEIC en grille, comme celles des iPhone, s’ouvrent sans garder deux fois l’image en
+  mémoire (libheif 1.19 ou plus).
 - Pour exporter en **AVIF**, choisissez **Fichier › Enregistrer une copie**, puis AVIF. Réglez la
   qualité de 1 à 100 et choisissez d’inclure ou non le profil ICC. L’image fusionnée conserve la
   transparence. La sortie est en RVB 8 bits pour les documents 8 bits et en RVB 10 bits pour les
