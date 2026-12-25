@@ -55,6 +55,7 @@
 #include "core/smartobject.h"
 #include "core/displacelink.h"
 #include "core/dynamicmask.h"
+#include "core/propertylink.h"
 #include "core/livelink.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
@@ -23443,7 +23444,7 @@ static void testActionsAtn()
         plain.subpaths[1].op = PathOp::Join; // le même contour deux fois dans un composant : plein ou vide selon la règle
         for (const Op& o : {atn::pathOp(plain), Op{.kind = K::ShowLayer, .v = {1, 2}, .text = "Ciel"}, Op{.kind = K::ShowLayer, .v = {1, 1}, .text = "Ciel"}, Op{.kind = K::Reorder, .v = {0, 1, 2}, .text = "Ciel"}, Op{.kind = K::EffectVisible, .v = {-1, 0, 1}},
                              Op{.kind = K::Crop, .v = {1, 2, 30, 40, 0, 2}}, Op{.kind = K::PaintStroke, .text = "e30="},
-                             Op{.kind = K::MaskEdit, .v = {Op::MaskNamed, 0, 2}, .text = "Été"}, Op{.kind = K::FillFrame, .v = {1, 1}, .text = "Cadre"}}) {
+                             Op{.kind = K::MaskEdit, .v = {Op::MaskNamed, 0, 2}, .text = "Été"}, Op{.kind = K::PropertyLink, .v = {70}}, Op{.kind = K::PropertyLink, .v = {-1}}, Op{.kind = K::FillFrame, .v = {1, 1}, .text = "Cadre"}}) {
             ActionStep s;
             s.command = kActionPhotoshopStep;
             s.values = {atn::value(o)};
@@ -30508,6 +30509,465 @@ static void testDynamicMaskFiles()
             if (read(f, x)) adoptDynamicMasks(x), refreshDynamicMasks(x);
         }
     }
+}
+
+// Trois calques de pixels : le même carré de 60 pixels de côté, à trois places
+static Document propertyLinkDocument(SampleType depth)
+{
+    Document d(400, 300);
+    for (const auto& [name, x] : {std::pair{"a", 10}, {"b", 130}, {"c", 250}}) {
+        d.addLayer(name);
+        d.activeLayer()->pixels.fillRect({0, 0, 60, 60}, {200, 60, 20, 255});
+        d.activeLayer()->x = x;
+        d.activeLayer()->y = 20;
+    }
+    if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+    return d;
+}
+static std::vector<float> nativeOf(const Document& d)
+{
+    std::vector<float> px(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+    d.compositeNative(d.bounds(), px.data());
+    return px;
+}
+static bool linkAll(Document& d, uint16_t parts)
+{
+    LinkSpread given;
+    std::vector<int> all;
+    for (int i = 0; i < d.layerCount(); ++i) all.push_back(i);
+    return linkByProperty(d, all, parts, given);
+}
+
+static void testPropertyLinks()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d = propertyLinkDocument(depth);
+        const std::vector<float> plain = nativeOf(d);
+        d.setActive(0);
+        CHECK(commonParts(d, {0, 1, 2}) == (SharePixels | ShareTransform | ShareOpacity | ShareBlend | ShareStyle | ShareMasks) && commonParts(d, {0}) == 0);
+        d.layer(0).opacity = 128;
+        CHECK(linkAll(d, SharePixels | ShareTransform | ShareOpacity | ShareBlend | ShareStyle | ShareSettings));
+        CHECK(!linkAll(d, SharePixels | ShareTransform | ShareOpacity | ShareBlend | ShareStyle)); // déjà ainsi
+        CHECK(d.layer(2).shared.parts == (SharePixels | ShareTransform | ShareOpacity | ShareBlend | ShareStyle)); // aucun réglage à partager
+        // Le calque actif a donné ses valeurs, chacun est resté à sa place et les tuiles sont les mêmes
+        for (const int i : {1, 2}) CHECK(d.layer(i).opacity == 128 && d.layer(i).pixels.sameTiles(d.layer(0).pixels) && d.layer(i).x == 10 + 120 * i && d.layer(i).y == 20);
+        d.layer(0).opacity = 255;
+        for (Layer* l : {&d.layer(1), &d.layer(2)}) l->opacity = 255;
+        CHECK(nativeOf(d) == plain);
+
+        // Peint sur b : les autres reçoivent les mêmes tuiles, l'image est celle de trois coups de pinceau
+        std::vector<Layer> before = d.layers();
+        d.setActive(1);
+        d.layer(1).pixels.fillRect({5, 5, 20, 20}, {0, 0, 250, 250});
+        settle(d, &before, nullptr);
+        Document alone = d;
+        for (const int i : {0, 2}) alone.layer(i).pixels.fillRect({5, 5, 20, 20}, {0, 0, 250, 250});
+        settle(alone, &before, nullptr);
+        LinkSpread s = spreadLinks(d, before);
+        CHECK(s.changed && !s.settings && s.locked.empty());
+        for (const int i : {0, 2}) CHECK(d.layer(i).pixels.sameTiles(d.layer(1).pixels) && d.layer(i).x == 10 + 120 * i);
+        CHECK(nativeOf(d) == nativeOf(alone));
+        // Une fois l'état enregistré, plus rien ne bouge
+        CHECK(!spreadLinks(d, d.layers()).changed);
+
+        // Opacité, fond, mode et style ; deux calques changés à la fois : l'actif l'emporte
+        before = d.layers();
+        d.layer(0).opacity = 10;
+        d.layer(1).opacity = 77;
+        d.layer(1).fillOpacity = 99;
+        d.layer(2).blend = BlendMode::Multiply;
+        LayerStyle style;
+        style.items.push_back({});
+        d.layer(0).style = std::make_shared<const LayerStyle>(style);
+        d.layer(0).advanced.knockout = 1;
+        s = spreadLinks(d, before);
+        CHECK(s.changed && s.settings);
+        for (int i = 0; i < 3; ++i)
+            CHECK(d.layer(i).opacity == 77 && d.layer(i).fillOpacity == 99 && d.layer(i).blend == BlendMode::Multiply && d.layer(i).style == d.layer(0).style && d.layer(i).advanced.knockout == 1);
+
+        // Un seul déplacé : les autres du même écart ; déplacés ensemble : rien de plus
+        before = d.layers();
+        d.moveLayerBy(0, 7, -3);
+        spreadLinks(d, before);
+        for (int i = 0; i < 3; ++i) CHECK(d.layer(i).x == 17 + 120 * i && d.layer(i).y == 17);
+        before = d.layers();
+        for (int i = 0; i < 3; ++i) d.moveLayerBy(i, 5, 5);
+        spreadLinks(d, before);
+        for (int i = 0; i < 3; ++i) CHECK(d.layer(i).x == 22 + 120 * i && d.layer(i).y == 22);
+
+        // Verrous : ce qu'ils protègent ne change pas, puis se remet à jour
+        for (const auto& [lock, pixels, moves, look] : {std::tuple{uint8_t(LockPixels), false, true, true}, {uint8_t(LockTransparency), false, true, true},
+                                                        {uint8_t(LockPosition), true, false, true}, {uint8_t(LockAll), false, false, false}}) {
+            Document e = d;
+            e.layer(2).locks = lock;
+            before = e.layers();
+            e.layer(1).pixels.fillRect({0, 0, 9, 9}, {1, 2, 3, 255});
+            settle(e, &before, nullptr);
+            s = spreadLinks(e, before);
+            CHECK(e.layer(2).pixels.sameTiles(e.layer(1).pixels) == pixels && e.layer(0).pixels.sameTiles(e.layer(1).pixels));
+            CHECK(s.locked == (pixels ? std::vector<uint64_t>{} : std::vector{e.layer(2).uid}));
+            before = e.layers();
+            e.moveLayerBy(1, 4, 0);
+            e.layer(1).opacity = 3;
+            s = spreadLinks(e, before);
+            CHECK((e.layer(2).x == 266) == moves && (e.layer(2).opacity == 3) == look && s.locked.size() == (moves && look ? 0u : 1u));
+            e.layer(2).locks = 0;
+            before = e.layers();
+            e.layer(1).pixels.fillRect({0, 0, 9, 9}, {9, 2, 3, 255});
+            e.layer(1).opacity = 4;
+            settle(e, &before, nullptr);
+            CHECK(spreadLinks(e, before).locked.empty() && e.layer(2).pixels.sameTiles(e.layer(1).pixels) && e.layer(2).opacity == 4 && e.layer(2).x == (moves ? 266 : 262));
+        }
+
+        // Tournés d'un même geste, ou avec le document : chacun garde son résultat, et l'écart reste juste ensuite
+        for (const bool whole : {false, true}) {
+            Document e = d;
+            before = e.layers();
+            if (whole) turnDocument(e, Turn::Rotate90Cw);
+            else {
+                const Rect frame{22, 22, 300, 60};
+                for (int i = 0; i < 3; ++i) turnLayer(e.layer(i), Turn::Rotate90Cw, &frame);
+            }
+            const std::vector<float> turned = nativeOf(e);
+            LinkMoment m;
+            m.whole = whole;
+            if (!whole)
+                for (const Layer& l : e.layers()) m.together.push_back(l.uid);
+            spreadLinks(e, before, m);
+            CHECK(nativeOf(e) == turned);
+            std::vector<Rect> places;
+            for (const Layer& l : e.layers()) places.push_back(contentBounds(l));
+            before = e.layers();
+            const Rect in = contentBounds(e.layer(1)).translated(-e.layer(1).x, -e.layer(1).y);
+            e.layer(1).pixels.fillRect({in.x + 3, in.y + 3, 10, 10}, {0, 255, 0, 255});
+            settle(e, &before, nullptr);
+            CHECK(spreadLinks(e, before).changed);
+            for (int i = 0; i < 3; ++i) CHECK(contentBounds(e.layer(i)) == places[static_cast<size_t>(i)] && e.layer(i).pixels.sameTiles(e.layer(1).pixels));
+        }
+
+        // Taille de l'image puis retouche : les échelles non entières ne décalent rien de plus d'un pixel
+        Document small = d;
+        resizeDocument(small, 270, 200, Resample::Bicubic, false);
+        const Rect was = contentBounds(small.layer(2));
+        before = small.layers();
+        small.layer(1).pixels.fillRect({30, 30, 4, 4}, {0, 0, 0, 255});
+        settle(small, &before, nullptr);
+        spreadLinks(small, before);
+        CHECK(std::abs(contentBounds(small.layer(2)).x - was.x) <= 1 && small.layer(2).pixels.sameTiles(small.layer(1).pixels));
+    }
+
+    // Images différentes : à la création, celle du calque actif se centre où était l'autre
+    Document d(200, 200);
+    d.addLayer("grand");
+    d.layer(0).pixels.fillRect({0, 0, 100, 40}, {255, 0, 0, 255});
+    d.addLayer("petit");
+    d.layer(1).pixels.fillRect({150, 150, 20, 20}, {0, 0, 255, 255});
+    d.addLayer("vide");
+    d.setActive(0);
+    CHECK(linkAll(d, SharePixels) && contentBounds(d.layer(1)) == Rect({110, 140, 100, 40}) && contentBounds(d.layer(2)) == contentBounds(d.layer(0)));
+
+    // Réglages, remplissages, filtres dynamiques ; ce que des calques différents ne partagent pas
+    Document r(80, 60);
+    r.addLayer("fond");
+    r.layer(0).pixels.fillRect(r.bounds(), {90, 120, 30, 255});
+    for (const auto kind : {Adjustment::Kind::Exposure, Adjustment::Kind::Exposure, Adjustment::Kind::Posterize}) {
+        Adjustment a;
+        a.kind = kind;
+        r.addLayer("réglage");
+        r.activeLayer()->adjustment = std::make_shared<const Adjustment>(a);
+    }
+    CHECK(commonParts(r, {1, 2}) == (ShareTransform | ShareOpacity | ShareBlend | ShareSettings | ShareMasks) && !(commonParts(r, {1, 3}) & ShareSettings));
+    CHECK(!(commonParts(r, {0, 1}) & (SharePixels | ShareSettings | ShareStyle)));
+    r.setActive(1);
+    LinkSpread given;
+    CHECK(linkByProperty(r, {1, 2}, ShareSettings, given));
+    std::vector<Layer> before = r.layers();
+    Adjustment brighter = *r.layer(2).adjustment;
+    brighter.exposure = 1;
+    r.layer(2).adjustment = std::make_shared<const Adjustment>(brighter);
+    CHECK(spreadLinks(r, before).settings && r.layer(1).adjustment == r.layer(2).adjustment);
+
+    Document o(120, 90);
+    for (const int x : {10, 60}) {
+        o.addLayer("objet");
+        o.activeLayer()->pixels.fillRect({x, 20, 30, 30}, {250, 250, 250, 255});
+        CHECK(convertToSmartObject(o));
+    }
+    CHECK((commonParts(o, {0, 1}) & (SharePixels | ShareFilters)) == ShareFilters);
+    CHECK(linkAll(o, ShareFilters | ShareOpacity));
+    SmartFilter f;
+    f.command = "essai";
+    f.fn = [](Plane& p, const FilterArea&, const Mask&) {
+        const Rect b = p.bounds();
+        p.pixels.fillRect(b.translated(-p.x, -p.y), {0, 200, 0, 255});
+        return b;
+    };
+    before = o.layers();
+    CHECK(editSmartFilters(o.layer(1), o.bounds(), [&](SmartObject& sm) { sm.filters.push_back(f); }));
+    Document late = o;
+    const LinkSpread sharing = spreadLinks(o, before);
+    CHECK(sharing.changed && o.layer(0).smart->filters.size() == 1 && o.layer(0).pixelAt(20, 30) == Rgba8({0, 200, 0, 255}));
+    LinkMoment m;
+    m.laterFilters = true;
+    const LinkSpread waiting = spreadLinks(late, before, m);
+    CHECK(waiting.filters == std::vector({std::pair(late.layer(1).uid, late.layer(0).uid)}) && late.layer(0).smart->filters.empty());
+    CHECK(shareFilters(late, waiting.filters[0]) && late.layer(0).pixelAt(20, 30) == Rgba8({0, 200, 0, 255}));
+    // Un filtre réglé à une place du document reste sur son objet
+    before = o.layers();
+    f.command = "filter.liquify";
+    CHECK(changeSmartFilters(o.layer(1), o.bounds(), [&](SmartObject& sm) { sm.filters.push_back(f); }));
+    CHECK(spreadLinks(o, before).fixed && o.layer(0).smart->filters.size() == 1);
+    CHECK(!(commonParts(o, {0, 1}) & ShareFilters));
+}
+
+static void testPropertyLinkMasks()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d = propertyLinkDocument(depth);
+        CHECK(linkAll(d, SharePixels | ShareMasks));
+        const auto masked = [&](Document& e, int i, Rect r) { // masque noir sauf r, au format du document
+            LayerMask m(0);
+            m.pixels.fillRect(r, {255, 255, 255, 255});
+            fitCoverage(m.pixels, depth);
+            e.layer(i).mask = std::move(m);
+        };
+        std::vector<Layer> before = d.layers();
+        d.setActive(1);
+        masked(d, 1, {140, 30, 20, 20});
+        CHECK(spreadLinks(d, before).settings);
+        // La même partie de chaque image se voit
+        for (int i = 0; i < 3; ++i) CHECK(d.layer(i).mask && d.layer(i).mask->value(25 + 120 * i, 40) == 255 && d.layer(i).mask->value(15 + 120 * i, 40) == 0);
+        CHECK(d.layer(0).mask->pixels.sameTiles(d.layer(1).mask->pixels));
+        // Déplacé seul : son masque le suit, les autres ne bougent pas ; puis une retouche garde chaque place
+        before = d.layers();
+        d.moveLayerBy(1, 0, 50);
+        CHECK(!spreadLinks(d, before).changed && d.layer(0).mask->value(25, 40) == 255);
+        before = d.layers();
+        d.layer(1).mask->density = .5f;
+        d.layer(1).mask->pixels.fillRect({140, 30, 5, 5}, {0, 0, 0, 255});
+        fitCoverage(d.layer(1).mask->pixels, depth);
+        CHECK(spreadLinks(d, before).changed && d.layer(0).mask->density == .5f && d.layer(0).mask->value(22, 32) == 0 && d.layer(2).mask->value(262, 32) == 0);
+        CHECK(d.layer(1).mask->value(142, 82) == 0 && d.layer(1).mask->value(150, 90) == 255 && d.layer(2).mask->value(270, 40) == 255);
+        // Le masque délié, déplacé seul, est un changement du masque ; retiré, il disparaît partout
+        before = d.layers();
+        d.layer(1).mask->linked = false;
+        d.layer(1).mask->x += 10;
+        spreadLinks(d, before);
+        CHECK(!d.layer(2).mask->linked && d.layer(2).mask->value(262 + 10, 32) == 0 && d.layer(2).mask->value(258, 32) == 0);
+        before = d.layers();
+        d.layer(1).mask.reset();
+        spreadLinks(d, before);
+        CHECK(!d.layer(0).mask && !d.layer(2).mask);
+
+        // Masque vectoriel
+        before = d.layers();
+        d.layer(0).vmask = VectorMask{.path = rectShape(20, 30, 10, 10)};
+        d.setActive(0);
+        spreadLinks(d, before);
+        const auto box = [&](int i) { return *d.layer(i).vmask->path.controlBounds(); };
+        CHECK(d.layer(1).vmask && box(1)[0] == 140 && box(1)[1] == 80 && box(2)[0] == 260);
+        before = d.layers();
+        d.moveLayerBy(0, 3, 0);
+        CHECK(!spreadLinks(d, before).changed);
+        before = d.layers();
+        d.layer(0).vmask->inverted = true;
+        spreadLinks(d, before);
+        CHECK(d.layer(2).vmask->inverted && box(2)[0] == 260 && box(0)[0] == 23);
+
+        // Masque dynamique : le réglage passe, les valeurs sont celles de chaque image
+        before = d.layers();
+        DynamicMask lum;
+        lum.curve = {{0, 1}, {1, 0}};
+        for (int i = 0; i < 3; ++i) d.layer(i).vmask.reset();
+        d.layer(0).mask = dynamicMask(lum);
+        spreadLinks(d, before);
+        CHECK(d.layer(2).mask && d.layer(2).mask->dynamic && staleDynamicMasks(d).which.size() == 3);
+        refreshDynamicMasks(d);
+        CHECK(near(maskAt(d, 2, 270, 40), maskAt(d, 0, 33, 40), 1e-6f) && maskAt(d, 2, 270, 40) > .1f && !spreadLinks(d, d.layers()).changed);
+        before = d.layers();
+        d.layer(0).pixels.fillRect({0, 0, 60, 60}, {250, 250, 250, 255});
+        settle(d, &before, nullptr);
+        spreadLinks(d, before);
+        CHECK(staleDynamicMasks(d).which.size() == 3); // l'image reçue change aussi leurs masques
+    }
+}
+
+static void testPropertyLinkGroups()
+{
+    // Copies : ensemble, un lien à elles ; seule, plus de lien
+    Document d = propertyLinkDocument(SampleType::U8);
+    CHECK(linkAll(d, ShareOpacity | ShareTransform));
+    const uint32_t group = d.layer(0).shared.group;
+    CHECK(group && propertyLinkMembers(d, group) == std::vector({0, 1, 2}));
+    Document other(100, 100);
+    other.addLayer("x");
+    other.addLayer("y");
+    CHECK(linkAll(other, ShareBlend) && other.insertLayers({d.layer(0), d.layer(1)}));
+    CHECK(other.layerCount() == 4 && other.layer(2).shared && other.layer(2).shared == other.layer(3).shared && other.layer(2).shared.group != other.layer(0).shared.group);
+    CHECK(other.insertLayers({d.layer(2)}) && !other.activeLayer()->shared);
+    Document e = d;
+    e.setActive(1);
+    CHECK(e.duplicateLayer(1) == 2 && !e.layer(2).shared && propertyLinkMembers(e, group).size() == 3);
+    e = d;
+    e.setActive(0);
+    e.setLayerSelected(1, true);
+    CHECK(e.duplicateSelected("copie") && e.layerCount() == 5);
+    CHECK(e.layer(2).shared && e.layer(2).shared == e.layer(3).shared && e.layer(2).shared.group != group && propertyLinkMembers(e, group).size() == 3);
+    std::vector<Layer> before = e.layers();
+    e.layer(2).opacity = 5;
+    spreadLinks(e, before);
+    CHECK(e.layer(3).opacity == 5 && e.layer(0).opacity == 255);
+
+    // Supprimé : le lien vit tant qu'il a deux calques
+    e = d;
+    e.setActive(2);
+    e.removeLayer(2);
+    settlePropertyLinks(e);
+    CHECK(e.layer(0).shared && e.layer(1).shared);
+    e.removeLayer(1);
+    settlePropertyLinks(e);
+    CHECK(!e.layer(0).shared);
+
+    // Fusion et aplatissement : le résultat n'est plus lié
+    for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        e = propertyLinkDocument(depth);
+        linkAll(e, ShareOpacity);
+        CHECK(e.mergeDown(2) && !e.layer(1).shared);
+        settlePropertyLinks(e);
+        CHECK(!e.layer(0).shared);
+        e.flatten("fond", false);
+        CHECK(!hasPropertyLinks(e.layers()));
+    }
+
+    // Quitter, changer de groupe, changer les propriétés
+    e = d;
+    CHECK(leavePropertyLinks(e, {0}) && !e.layer(0).shared && e.layer(1).shared && e.layer(2).shared);
+    CHECK(!leavePropertyLinks(e, {0}));
+    e.setActive(0);
+    LinkSpread given;
+    e.layer(0).blend = BlendMode::Screen;
+    CHECK(linkByProperty(e, {0, 1}, ShareBlend, given) && !e.layer(2).shared && e.layer(1).blend == BlendMode::Screen && e.layer(1).shared.parts == ShareBlend);
+    // Dans l'état où le lien vient d'être fait, rien n'est copié dans l'autre sens
+    before = d.layers();
+    CHECK(!spreadLinks(e, before).changed && e.layer(0).blend == BlendMode::Screen);
+
+    // Un calque et son groupe : le déplacement est déjà commun. Un groupe et un calque partagent leur opacité
+    Document g(100, 100);
+    g.addLayer("dedans");
+    g.addLayer("dehors");
+    g.setActive(0);
+    CHECK(g.groupSelected("groupe"));
+    const int at = g.layer(1).group ? 1 : 2, inside = 0, outside = 2;
+    CHECK(g.layer(at).group && at == 1);
+    CHECK(!(commonParts(g, {inside, at}) & ShareTransform) && (commonParts(g, {at, outside}) & ShareTransform) && !(commonParts(g, {at, outside}) & (SharePixels | ShareSettings)));
+    g.layer(at).blend = BlendMode::PassThrough;
+    g.setActive(at);
+    CHECK(linkByProperty(g, {at, outside}, ShareBlend | ShareTransform | ShareOpacity, given) && g.layer(outside).blend == BlendMode::Normal);
+    before = g.layers();
+    g.moveLayerBy(outside, 6, 0);
+    g.layer(outside).opacity = 40;
+    g.layer(outside).fillOpacity = 50;
+    spreadLinks(g, before);
+    CHECK(g.layer(inside).x == 6 && g.layer(at).opacity == 40 && g.layer(at).fillOpacity == 255 && g.layer(at).blend == BlendMode::PassThrough);
+    // L'arrière-plan n'entre pas dans un lien
+    g.flatten("fond", false);
+    g.addLayer("calque");
+    CHECK(g.layer(0).background && commonParts(g, {0, 1}) == 0);
+
+    // Objet dynamique et retour : les liens du contenu restent entre ses calques
+    e = d;
+    e.setActive(0);
+    e.setLayerSelected(1, true);
+    CHECK(convertToSmartObject(e) && e.layerCount() == 2 && !e.layer(0).shared);
+    settlePropertyLinks(e);
+    CHECK(!e.layer(1).shared);
+    CHECK(sharesProperties(e.layer(0).smart->contents->layers()));
+    linkAll(e, ShareOpacity);
+    CHECK(convertSmartToLayers(e, 0) >= 0 && e.layer(0).shared && e.layer(0).shared == e.layer(1).shared && e.layer(0).shared.group != e.layer(e.layerCount() - 1).shared.group);
+
+    // L'historique garde le lien et le rend
+    e = d;
+    History h;
+    h.reset(e, "a");
+    leavePropertyLinks(e, {0, 1, 2});
+    h.push(e, "b");
+    CHECK(h.undo(e) && e.layer(2).shared.group == group && h.redo(e) && !hasPropertyLinks(e.layers()));
+}
+
+static void testPropertyLinkFiles()
+{
+    Document d = propertyLinkDocument(SampleType::U8);
+    const std::vector<uint8_t> plain = encodeDocument(d);
+    CHECK(plain[8] < 5);
+    d.layer(0).shared = {4, ShareOpacity}; // seul : pas de lien, le fichier d'avant
+    CHECK(encodeDocument(d) == plain);
+    d.layer(0).shared = {};
+    d.setActive(0);
+    LinkSpread given;
+    CHECK(linkByProperty(d, {0, 2}, SharePixels | ShareStyle, given));
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    CHECK(bytes[8] == 7);
+    std::string error;
+    Document back;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error) && back.layer(0).shared.group && back.layer(0).shared == back.layer(2).shared && !back.layer(1).shared &&
+          back.layer(0).shared.parts == (SharePixels | ShareStyle) && encodeDocument(back) == bytes);
+    // Relu, le lien agit et chacun garde sa place
+    const std::vector<Layer> before = back.layers();
+    back.layer(2).pixels.fillRect({0, 0, 10, 10}, {0, 0, 0, 255});
+    CHECK(spreadLinks(back, before).changed && back.layer(0).x == 10 && back.layer(0).pixels.sameTiles(back.layer(2).pixels));
+
+    // PSD : le contenu de chacun, et l'avertissement
+    std::vector<std::string> notes;
+    const std::vector<uint8_t> psd = writePsd(d, error, &notes);
+    CHECK(std::ranges::count_if(notes, [](const std::string& s) { return s.find("liés par propriété") != std::string::npos; }) == 2);
+    Document bare = d;
+    leavePropertyLinks(bare, {0, 1, 2});
+    notes.clear();
+    CHECK(writePsd(bare, error, &notes) == psd && notes.empty());
+
+    // Fichiers abîmés
+    const auto read = [](const std::vector<uint8_t>& f, Document& x) {
+        std::string why;
+        const bool ok = decodeDocument(f.data(), f.size(), x, why);
+        CHECK(ok || !why.empty());
+        return ok;
+    };
+    const std::string_view key = "LPRP";
+    const size_t at = static_cast<size_t>(std::search(bytes.begin(), bytes.end(), key.begin(), key.end()) - bytes.begin()), body = at + 12;
+    const size_t next = static_cast<size_t>(std::search(bytes.begin() + static_cast<std::ptrdiff_t>(body), bytes.end(), key.begin(), key.end()) - bytes.begin()) + 12;
+    CHECK(next < bytes.size() && bytes[body] == bytes[next]);
+    Document x;
+    std::vector<uint8_t> f;
+    (f = bytes)[8] = 5; // une version qui ne connaît pas ce lien
+    CHECK(!read(f, x));
+    (f = bytes)[8] = 8;
+    CHECK(!read(f, x));
+    (f = bytes)[body + 1] = 0xff; // un groupe d'un seul calque
+    CHECK(read(f, x) && !hasPropertyLinks(x.layers()));
+    (f = bytes)[body] = 0; // aucun groupe
+    CHECK(read(f, x) && !hasPropertyLinks(x.layers()));
+    (f = bytes)[body + 6] = 0xff; // propriétés inconnues ignorées
+    CHECK(read(f, x) && x.layer(2).shared.parts == (SharePixels | ShareStyle));
+    f = bytes;
+    f[body + 4] = f[next + 4] = 0; // aucune propriété
+    CHECK(read(f, x) && !hasPropertyLinks(x.layers()));
+    (f = bytes)[next + 4] = 4; // deux jeux de propriétés dans un groupe : celui du premier
+    CHECK(read(f, x) && x.layer(0).shared == x.layer(2).shared);
+    for (size_t k = 0; k < 4; ++k) {
+        (f = bytes)[body + k] = 0xff;
+        CHECK(read(f, x));
+    }
+    for (size_t i = at; i < at + 20; ++i) {
+        (f = bytes)[i] ^= 0x55;
+        read(f, x);
+    }
+    // Un bloc trop court, un bloc en double
+    f = bytes;
+    std::copy_n("LMSX", 4, f.begin() + static_cast<std::ptrdiff_t>(at)); // un autre bloc à sa place
+    read(f, x);
+    f = bytes;
+    f.insert(f.begin() + static_cast<std::ptrdiff_t>(at), bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.begin() + static_cast<std::ptrdiff_t>(body) + 8);
+    CHECK(!read(f, x));
 }
 
 static void testExactMasks()
@@ -45806,6 +46266,10 @@ static void testFrequencySeparation()
     X(testDynamicMaskRefresh) \
     X(testDynamicMaskGeometry) \
     X(testDynamicMaskFiles) \
+    X(testPropertyLinks) \
+    X(testPropertyLinkMasks) \
+    X(testPropertyLinkGroups) \
+    X(testPropertyLinkFiles) \
     X(testMaskDensityFeather) \
     X(testLocks) \
     X(testRepeatingPatch) \
