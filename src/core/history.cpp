@@ -478,20 +478,9 @@ void History::updateSamplerModes(const Document& doc)
                 if (sampler[0] == changed[0] && sampler[1] == changed[1]) sampler[2] = changed[2];
 }
 
-void History::updateLayers(const Document& doc, const std::vector<std::pair<uint64_t, std::shared_ptr<const SmartObject>>>& changed)
+void History::updateLayers(const Document& before, const Document& made)
 {
-    if (index_ < 0 || index_ >= count()) return;
-    for (Layer& l : states_[static_cast<size_t>(index_)].layers)
-        for (const auto& [uid, before] : changed) {
-            if (l.uid != uid || l.smart != before) continue;
-            const int i = layerIndex(doc, uid);
-            if (i < 0) continue;
-            const Layer& now = doc.layer(i);
-            l.smart = now.smart;
-            l.pixels = now.pixels;
-            l.x = now.x;
-            l.y = now.y;
-        }
+    if (index_ >= 0 && index_ < count()) takeRefreshed(states_[static_cast<size_t>(index_)].layers, before, made);
 }
 
 void History::updateGroupView(const Document& doc)

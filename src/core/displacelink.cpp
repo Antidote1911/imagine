@@ -393,6 +393,25 @@ Rect refreshDisplaceLinks(Document& doc)
     return dirty;
 }
 
+Rect takeRefreshed(std::vector<Layer>& layers, const Document& before, const Document& made)
+{
+    Rect dirty;
+    for (int i = 0; i < std::min(before.layerCount(), made.layerCount()); ++i) {
+        const Layer &was = before.layer(i), &now = made.layer(i);
+        if (was.smart == now.smart && was.filterLayer == now.filterLayer) continue;
+        for (Layer& l : layers) {
+            if (l.uid != was.uid || l.smart != was.smart || l.filterLayer != was.filterLayer || l.x != was.x || l.y != was.y) continue;
+            dirty = dirty.united(l.filterLayer ? made.bounds() : l.bounds().united(now.bounds()));
+            l.smart = now.smart;
+            l.filterLayer = now.filterLayer;
+            l.pixels = now.pixels;
+            l.x = now.x;
+            l.y = now.y;
+        }
+    }
+    return dirty;
+}
+
 void adoptDisplaceLinks(Document& doc)
 {
     if (!fits(doc)) return;

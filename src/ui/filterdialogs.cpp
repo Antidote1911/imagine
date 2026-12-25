@@ -11,6 +11,7 @@
 #include "shapepicker.h"
 
 #include "core/channels.h"
+#include "core/displacelink.h"
 #include "core/fileformat.h"
 #include "core/frequency.h"
 #include "core/geometry.h"
@@ -53,6 +54,7 @@
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QSlider>
+#include <QStandardItemModel>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -1874,7 +1876,9 @@ struct LastDisplacement {
         std::shared_ptr<const img::DisplaceMap> embedded;
         int w = 0, h = 0;
         bool levels = false;
+        std::optional<img::Displacement> linked; // prise dans le document : son lien, et sa carte dans embedded
         explicit Map(std::shared_ptr<const img::DisplaceMap> saved) : embedded(std::move(saved)) {}
+        explicit Map(const img::Displacement& d) : embedded(img::displacementMap(d)), linked(d) {}
         Map(const img::Document& doc, bool smart)
             : w(doc.width()), h(doc.height()), levels(doc.color.format.sample == img::SampleType::U8)
         {
@@ -1903,15 +1907,121 @@ struct LastDisplacement {
             }
             embedded = std::move(data);
         }
+        // Le réglage du filtre, avec cette carte
+        img::Displacement with(int horizontal, int vertical, bool stretch, bool wrap) const
+        {
+            if (!linked) return {embedded, horizontal, vertical, stretch, wrap};
+            img::Displacement d = *linked;
+            d.horizontal = horizontal;
+            d.vertical = vertical;
+            d.stretch = stretch;
+            d.wrap = wrap;
+            return d;
+        }
     };
     std::shared_ptr<const Map> map;
     img::Displacement settings;
 };
 
-std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
-                                      const std::function<bool(img::Document&)>& choose, std::shared_ptr<const LastDisplacement> previous)
+namespace {
+
+using MapPtr = std::shared_ptr<const LastDisplacement::Map>;
+
+// Le cadre où la carte s'étire sans sélection : ce que le filtre lit du calque
+img::Rect displacePage(Session* session)
 {
-    if (sources.empty()) return std::nullopt;
+    const img::Plane* target = session->paintTarget();
+    return target ? session->doc().bounds().united(img::contentBounds(*target)) : session->doc().bounds();
+}
+
+Fn displaceFn(const img::Rect& page, const MapPtr& map, const img::Displacement& settings)
+{
+    // free : le cadre sans sélection ; vide, l'image reçue
+    const auto make = [=](double scale, img::Rect free) {
+        const auto render = [=, k = static_cast<float>(scale)](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
+            const img::Rect over = frame.empty() ? img::Rect{0, 0, w, h} : frame.translated(-x0, -y0);
+            if (settings.link) {
+                if (map->embedded)
+                    img::displacePlaced(px, w, h, over, scaledRect(settings.link->frame, scale).translated(-x0, -y0), *map->embedded, float(settings.horizontal),
+                                        float(settings.vertical), settings.wrap, k);
+            } else if (map->pixels.empty()) img::displace(px, w, h, over, settings, k);
+            else img::displace(px, w, h, over, float(settings.horizontal), float(settings.vertical), settings.stretch, settings.wrap,
+                               map->pixels, map->w, map->h, map->levels, k);
+        };
+        Fn fn(std::bind_front(render, free), img::FilterReach::Source, kChannels);
+        fn.atBounds = [render, free](const img::FilterArea& area, const img::Mask& sel) {
+            return std::bind_front(render, sel.empty() ? free : sel.bounds().intersected(area.canvas));
+        };
+        return fn;
+    };
+    Fn fn = make(1, {});
+    if (settings.map || settings.link) fn.displacement = settings;
+    const int most = std::max(std::abs(settings.horizontal), std::abs(settings.vertical));
+    return std::move(fn).withPartial(settings.wrap ? -1 : most * 128 / 100 + 3, [=](double scale) { return make(scale, scaledRect(page, scale)); });
+}
+
+// Dernier filtre : la carte du document où on le reprend, si son calque y est ; sinon celle d'alors
+Fn renewedDisplace(Session* session, const MapPtr& map, const img::Displacement& settings)
+{
+    const img::Document& doc = session->doc();
+    const img::DisplaceLink& link = *settings.link;
+    const bool smart = session->smartFilterPending();
+    if (link.source != img::DisplaceLink::Source::Frozen && img::displaceRefusal(doc, smart ? doc.active() : -1, link.source, link.layer).empty())
+        if (auto now = img::displaceLink(doc, doc.active(), link.source, link.layer)) {
+            img::Displacement d = settings;
+            d.map.reset();
+            d.link = std::move(now);
+            const auto fresh = std::make_shared<LastDisplacement::Map>(d);
+            if (fresh->embedded) return displaceFn(displacePage(session), fresh, d);
+        }
+    img::Displacement d = settings;
+    d.link->source = img::DisplaceLink::Source::Frozen;
+    d.link->layer = 0;
+    return displaceFn(displacePage(session), map, d);
+}
+
+// Les calques du document qui peuvent servir de carte, de haut en bas, avec leur clé et la raison d'un refus
+struct LayerChoice {
+    DisplaceLayer layer;
+    QString label, key, refusal;
+};
+std::vector<LayerChoice> displaceLayers(Session* session, int target)
+{
+    const img::Document& doc = session->doc();
+    std::vector<LayerChoice> out;
+    const auto add = [&](img::DisplaceLink::Source source, uint64_t uid, const QString& label, const QString& key) {
+        out.push_back({{source, uid}, label, key, QString::fromStdString(img::displaceRefusal(doc, target, source, uid))});
+    };
+    add(img::DisplaceLink::Source::Below, 0, QObject::tr("Ce qui se trouve sous le calque"), QStringLiteral("below"));
+    std::map<QString, int> seen;
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        const img::Layer& l = doc.layer(i);
+        if (!img::canMapDisplacement(l) || i == target) continue;
+        QString path = QString::fromStdString(l.name);
+        for (int g = doc.parentOf(i); g >= 0; g = doc.parentOf(g)) path.prepend(QString::fromStdString(doc.layer(g).name) + QLatin1Char('\t'));
+        QString key = QStringLiteral("layer:") + path;
+        if (const int n = seen[path]++) key += QStringLiteral("\t\t%1").arg(n + 1); // le deuxième du même nom au même endroit
+        add(img::DisplaceLink::Source::Layer, l.uid, QString(doc.depth(i) * 4, QChar::Nbsp) + (l.group ? QObject::tr("Groupe « %1 »") : QObject::tr("Calque « %1 »")).arg(QString::fromStdString(l.name)), key);
+    }
+    return out;
+}
+
+void addLayerChoice(QComboBox* list, const LayerChoice& c)
+{
+    list->addItem(c.label);
+    const int at = list->count() - 1;
+    list->setItemData(at, c.key, kRecordedKeyRole);
+    if (c.refusal.isEmpty()) return;
+    list->setItemData(at, c.refusal, Qt::ToolTipRole);
+    if (auto* model = qobject_cast<QStandardItemModel*>(list->model())) model->item(at)->setEnabled(false);
+}
+
+} // namespace
+
+static std::optional<LastFilter> runDisplaceWith(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
+                                                 const std::function<bool(img::Document&)>& choose, const std::shared_ptr<const LastDisplacement>& previous,
+                                                 const std::optional<DisplaceLayer>& only)
+{
     // La boîte de Photoshop : Echelle horizontale et verticale, Carte de déplacement (Adapter, Juxtaposer),
     // Zones non définies (Boucler, Répéter les pixels de bord)
     AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
@@ -1923,11 +2033,33 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
                                        static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
     auto* source = new QComboBox;
     source->setObjectName(QStringLiteral("displaceSource"));
+    source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    source->setMinimumContentsLength(28);
     const auto settings = previous ? std::optional(previous->settings) : session->editedDisplacement();
-    const auto stored = settings && settings->map ? settings : std::nullopt;
+    const auto stored = settings && (settings->map || settings->link) ? settings : std::nullopt;
     const bool smart = session->smartFilterPending();
-    if (previous) source->addItem(QObject::tr("Carte précédente"));
-    else if (stored) source->addItem(QObject::tr("Carte incorporée"));
+    const int active = session->doc().active();
+    // Un objet dynamique garde le lien : il ne peut pas dépendre de lui-même. Sur des pixels, la carte est lue une fois
+    std::vector<LayerChoice> layers = displaceLayers(session, smart ? active : -1);
+    if (only) {
+        std::erase_if(layers, [&](const LayerChoice& c) { return c.layer.source != only->source || c.layer.layer != only->layer; });
+        if (layers.empty() || !layers[0].refusal.isEmpty()) {
+            QMessageBox::warning(parent, QObject::tr("Imagine"),
+                                 layers.empty() ? QObject::tr("Ce calque ne peut pas servir de carte de déplacement.") : layers[0].refusal);
+            return std::nullopt;
+        }
+    }
+    // Le lien encore vivant du réglage modifié : son calque est choisi dans la liste, avec la carte qu'il montre déjà
+    const auto followed = std::ranges::find_if(layers, [&](const LayerChoice& c) {
+        return settings && settings->link && c.refusal.isEmpty() && c.layer.source == settings->link->source &&
+               (c.layer.source == img::DisplaceLink::Source::Below || c.layer.layer == settings->link->layer);
+    });
+    const bool keepsLink = !previous && followed != layers.end();
+    const bool first = !only && (previous || (stored && !keepsLink)); // le premier élément est la carte du réglage
+    if (first)
+        source->addItem(previous                 ? QObject::tr("Carte précédente")
+                        : stored && stored->link ? QObject::tr("Carte figée du dernier calque")
+                                                 : QObject::tr("Carte incorporée"));
     if (settings) {
         sx->setValue(settings->horizontal);
         sy->setValue(settings->vertical);
@@ -1935,54 +2067,53 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
         undefined.buttons[settings->wrap ? 0 : 1]->setChecked(true);
     }
     for (const auto& entry : sources) source->addItem(entry.name);
-    dlg.addRow(QObject::tr("Document de déplacement :"), source);
-    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+    const int firstLayer = source->count();
+    for (const LayerChoice& c : layers) addLayerChoice(source, c);
+    if (only) source->setItemData(0, {}, kRecordedKeyRole);
+    if (followed != layers.end() && !only) source->setCurrentIndex(firstLayer + static_cast<int>(followed - layers.begin()));
+    dlg.addRow(QObject::tr("Source de la carte :"), source);
+    const auto showFit = [&] {
+        fit.group->setEnabled(source->currentIndex() < firstLayer && !(first && source->currentIndex() == 0 && stored && stored->link)); // posée sur la zone de travail
+    };
+    showFit();
+    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&] {
+        showFit();
+        dlg.changed();
+    });
 
     using Map = LastDisplacement::Map;
-    const auto parameters = [&](const Map& map) {
-        return img::Displacement{map.embedded, int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0};
+    const img::Rect page = displacePage(session);
+    const auto filter = [&](const MapPtr& map) {
+        return displaceFn(page, map, map->with(int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0));
     };
-    // Le cadre où la carte s'étire sans sélection : ce que le filtre lit du calque
-    const img::Rect page = [&] {
-        const img::Plane* target = session->paintTarget();
-        return target ? session->doc().bounds().united(img::contentBounds(*target)) : session->doc().bounds();
-    }();
-    const auto filter = [&](std::shared_ptr<const Map> map) {
-        const auto settings = parameters(*map);
-        // free : le cadre sans sélection ; vide, l'image reçue
-        const auto make = [=](double scale, img::Rect free) {
-            const auto render = [=, k = static_cast<float>(scale)](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
-                const img::Rect over = frame.empty() ? img::Rect{0, 0, w, h} : frame.translated(-x0, -y0);
-                if (map->pixels.empty()) img::displace(px, w, h, over, settings, k);
-                else img::displace(px, w, h, over, float(settings.horizontal), float(settings.vertical), settings.stretch, settings.wrap,
-                                   map->pixels, map->w, map->h, map->levels, k);
-            };
-            Fn fn(std::bind_front(render, free), img::FilterReach::Source, kChannels);
-            fn.atBounds = [render, free](const img::FilterArea& area, const img::Mask& sel) {
-                return std::bind_front(render, sel.empty() ? free : sel.bounds().intersected(area.canvas));
-            };
-            return fn;
-        };
-        Fn fn = make(1, {});
-        if (settings.map) fn.displacement = settings;
-        const int most = std::max(std::abs(settings.horizontal), std::abs(settings.vertical));
-        return std::move(fn).withPartial(settings.wrap ? -1 : most * 128 / 100 + 3, [=](double scale) { return make(scale, scaledRect(page, scale)); });
-    };
-    std::shared_ptr<const Map> map;
-    int loaded = -1;
+    MapPtr map;
+    int loaded = -2;
     const auto selectedMap = [&] {
         const int i = source->currentIndex();
         if (loaded == i) return;
         // La cible elle-même peut servir de carte. Repartir des pixels d'origine.
         dlg.hidePreview();
-        if (previous && i == 0) {
+        map = nullptr;
+        if (i >= firstLayer) {
+            const LayerChoice& c = layers[static_cast<size_t>(i - firstLayer)];
+            if (keepsLink && c.key == followed->key) map = std::make_shared<Map>(*settings);
+            else if (c.refusal.isEmpty())
+                if (auto link = img::displaceLink(session->doc(), active, c.layer.source, c.layer.layer))
+                    map = std::make_shared<Map>(img::Displacement{nullptr, 0, 0, true, false, std::move(link)});
+        } else if (previous && i == 0) {
             map = previous->map;
             // Une cible dynamique emploie les deux couches incorporées, comme à la réouverture du PSD.
             if (smart && map->embedded && !map->pixels.empty()) map = std::make_shared<Map>(map->embedded);
-        } else if (stored && i == 0) map = std::make_shared<Map>(stored->map);
-        else {
-            const auto* doc = sources.at(size_t(i - (stored || previous ? 1 : 0))).doc;
-            map = doc ? std::make_shared<Map>(*doc, smart) : nullptr;
+            if (map->linked) {
+                auto frozen = std::make_shared<Map>(*map);
+                frozen->linked->link->source = img::DisplaceLink::Source::Frozen;
+                frozen->linked->link->layer = 0;
+                map = std::move(frozen);
+            }
+        } else if (first && i == 0) {
+            map = stored->link ? std::make_shared<Map>(*stored) : std::make_shared<Map>(stored->map);
+        } else if (i >= 0) {
+            if (const auto* doc = sources.at(size_t(i - (first ? 1 : 0))).doc) map = std::make_shared<Map>(*doc, smart);
         }
         loaded = i;
     };
@@ -2001,9 +2132,17 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
     session->endPreview(false, label);
     if (!accepted) return std::nullopt;
     selectedMap(); // un choix validé au clavier peut encore attendre sa mise à jour
+    const int chosen = source->currentIndex();
+    if (chosen < 0 || (chosen >= firstLayer && !map)) {
+        const QString missing = source->property(kRecordedMissing).toString().section(QLatin1Char(':'), 1).replace(QLatin1Char('\t'), QStringLiteral(" › "));
+        QMessageBox::warning(parent, QObject::tr("Imagine"),
+                             chosen < 0 ? QObject::tr("Le calque « %1 » de la carte de déplacement est introuvable dans ce document.").arg(missing)
+                                        : layers[static_cast<size_t>(chosen - firstLayer)].refusal);
+        return std::nullopt;
+    }
     if (!map) {
         img::Document doc;
-        if (!choose(doc)) return std::nullopt;
+        if (!choose || !choose(doc)) return std::nullopt;
         map = std::make_shared<Map>(doc, smart);
     }
     if (smart && !map->embedded) {
@@ -2017,8 +2156,22 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
     remember(QStringLiteral("displaceTile"), fit.index());
     remember(QStringLiteral("displaceRepeat"), undefined.index());
     LastFilter last{label, fn};
-    last.displacement = std::make_shared<LastDisplacement>(map, parameters(*map));
+    const img::Displacement made = map->with(int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0);
+    last.displacement = std::make_shared<LastDisplacement>(map, made);
+    if (made.link) last.renew = [map, made](Session* s) { return renewedDisplace(s, map, made); };
     return last;
+}
+
+std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
+                                      const std::function<bool(img::Document&)>& choose, std::shared_ptr<const LastDisplacement> previous)
+{
+    if (sources.empty()) return std::nullopt;
+    return runDisplaceWith(parent, session, sources, choose, previous, {});
+}
+
+std::optional<LastFilter> runDisplaceLayer(QWidget* parent, Session* session, const DisplaceLayer& only)
+{
+    return runDisplaceWith(parent, session, {}, {}, {}, only);
 }
 
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)

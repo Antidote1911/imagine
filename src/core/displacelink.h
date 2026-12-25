@@ -44,6 +44,9 @@ bool hasDisplaceLinks(const Document& doc);
 std::vector<int> staleDisplaceLinks(const Document& doc);
 // Les refait et rend de nouveau leurs objets, maquettes comprises ; rend la zone redessinée
 Rect refreshDisplaceLinks(Document& doc);
+// Les calques que ce calcul a changés, de before à made (la même pile), remplacent dans layers ceux qui sont encore ceux
+// d'avant ; rend la zone touchée
+Rect takeRefreshed(std::vector<Layer>& layers, const Document& before, const Document& made);
 // À l'ouverture d'un fichier : les cartes enregistrées sont celles des calques tels qu'ils sont
 void adoptDisplaceLinks(Document& doc);
 
