@@ -59,6 +59,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Rendus changés par ces deux séries pour un document existant : calques Luminosité/Contraste anciens (pivot 127) ; filtres dynamiques
   recalculés en Dispersion « Boucler », Désentrelacement, Océan et Personnalisé tout à zéro ; transformations bicubiques recalculées à échelles
   inégales ; texte de PSD dont l'interlignage automatique n'est pas de 120 %.
+- Contrôle des séries 256 et 257 : 985 essais d'interface et `core_test` sans échec ; 54 essais liés sous AddressSanitizer et UBSan et 28 sous
+  ThreadSanitizer, aucun défaut.
 - [ ] Copier et coller avec une seule couche de couleur ciblée (#29072, #29304) : Imagine traite le calque entier.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
