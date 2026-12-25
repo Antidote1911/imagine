@@ -1398,6 +1398,7 @@ public:
     // calques ou dans un groupe ; None : pas d'avis
     enum class FilterNotice { None, One, Several, Group };
     FilterNotice transformFilterNotice() const;
+    std::function<img::Resample()> imageInterpolation; // Préférences › Interpolation de l'image, donnée par la vue
     std::function<img::ToolColor()> backgroundColor; // couleur d'arrière-plan du moment, donnée par la vue
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
@@ -1473,10 +1474,14 @@ public:
     const QImage& floatingClipBase() const { return floating_->clipBase; }
     const std::vector<QImage>& floatingClipped() const { return floating_->clipped; }
     const img::Layer& floatingLayer() const { return floating_->original; } // opacité et visibilité pour l'aperçu
-    // chosen : method a été choisie pour cette transformation, un objet dynamique la garde sans ses variantes (PhotoCraft)
-    void endTransform(const img::Affine* m, img::Resample method, const QString& label = {}, bool chosen = false);
+    // Un objet dynamique se redessine avec l'Interpolation de l'image des Préférences, quelle que soit method (PhotoCraft #28338)
+    void endTransform(const img::Affine* m, img::Resample method, const QString& label = {});
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
-    void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {}, bool chosen = false);
+    void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {});
+    // Où arrive une boîte de pixels seulement déplacée : sur des pixels entiers, les moitiés vers le haut, pour garder les
+    // valeurs (PhotoCraft #28955). Rien pour une échelle, une rotation, ou dès qu'un texte, une forme, un objet dynamique ou un
+    // cadre suit : tous gardent alors le même décalage.
+    std::optional<img::Affine> landing(const img::Homography& h) const;
     // hardOutline : contour net des calques de pixels (warpedLayerMesh)
     // La déformation enregistrée de l'objet dynamique qui se transforme, à rouvrir ; rien s'il n'en a pas, ou si un masque
     // lié l'a suivie. showStoredWarp choisit ce que montre l'aperçu : l'objet avec elle, ou les pixels qu'elle déforme.
@@ -1792,6 +1797,7 @@ private:
     std::vector<int> samplerModes_;
 
     struct Floating {
+        bool asPixels = false; // rien que des pixels ou un masque : un simple déplacement arrive sur des pixels entiers
         bool shape = false; // calque de forme : le tracé se transforme
         bool outline = false; // Transformer la sélection : seul le contour
         bool fixedMask = false; // le masque reste aux coordonnées du document pendant le déplacement des pixels
@@ -1846,6 +1852,11 @@ private:
     void endSmartWarp(Floating f, std::string value);
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
+    std::optional<img::Resample> drawnMethod() const; // avec quoi un objet dynamique se dessine à neuf
+    bool indexedPixels() const; // Couleurs indexées : la table n'a pas les mélanges d'un lissage (PhotoCraft #27070)
+    // La sélection qui prend les pixels d'une transformation. En Couleurs indexées, un pixel part entier s'il est au moins à
+    // moitié sélectionné, et reste sinon.
+    img::Mask liftingSelection(bool pixels = true) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,
     // qui suit entier ; puis la sélection

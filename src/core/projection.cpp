@@ -126,8 +126,6 @@ Rect scaledRect(Rect r, double fx, double fy)
     return {x0, y0, static_cast<int>(std::ceil(r.right() * fx)) - x0, static_cast<int>(std::ceil(r.bottom() * fy)) - y0};
 }
 
-Rect scaledRect(Rect r, double f) { return scaledRect(r, f, f); }
-
 // Taille de l'image, aux échelles fx et fy autour de l'origine du document : la largeur avec le filtre kx, puis la
 // hauteur avec ky. Un axe à l'échelle 1 n'est pas filtré.
 template <class K>
@@ -272,7 +270,7 @@ double extent(double e) { return std::isfinite(e) && e > 1e-12 ? e : 1.0; }
 enum class Frame { Filter, Turn, Shrink };
 
 // Le filtre déborde d'un pixel. La transformation manuelle garde seulement les colonnes entre
-// les coins arrondis et les lignes touchées. Une réduction droite 8 bits arrondit les quatre côtés.
+// les coins arrondis et les lignes touchées. Une échelle droite arrondit les quatre côtés.
 std::optional<Rect> projectedBounds(const Homography& h, const std::array<double, 4>& span, Frame frame, double reach = 1 << 20)
 {
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
@@ -556,7 +554,19 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     const bool smooth = !options.crop && !options.canvas && !options.source && options.keys == ProjectionOptions::Keys::None && method != Resample::Nearest;
     const bool eight = !source.pixels.color() || source.pixels.color()->format.sample == SampleType::U8;
     const double sx = std::abs(h.m[0]), sy = std::abs(h.m[4]), unit = std::abs(h.m[8]);
-    const bool hard = smooth && aligned && eight && std::isfinite(unit) && sx > 0 && sy > 0 && sx <= unit && sy <= unit && (sx < unit || sy < unit);
+    // Une échelle droite a des bords nets et opaques à ses coins arrondis, à toute profondeur (PhotoCraft #25183, #28926).
+    // Trop mince pour garder un pixel, elle reste sur le contour adouci, sauf une réduction à 8 bits, alors vide. Un
+    // déplacement écrit en quadrilatère a une échelle à une erreur d'arrondi de 1 : elle ne compte que posée sur des pixels entiers.
+    const auto hardEdged = [&] {
+        if (!smooth || !aligned || !std::isfinite(unit) || !std::isfinite(sx) || !std::isfinite(sy) || sx <= 0 || sy <= 0 || (sx == unit && sy == unit)) return false;
+        const bool reduced8 = eight && sx <= unit && sy <= unit;
+        const auto whole = [](std::pair<double, double> c) { return std::abs(c.first - std::round(c.first)) < 1e-6 && std::abs(c.second - std::round(c.second)) < 1e-6; };
+        if (axisScales(h, edge) == std::optional(std::pair{1.0, 1.0}) && !(whole(h.apply(span[0], span[1])) && whole(h.apply(span[2], span[3])))) return false;
+        if (reduced8) return true;
+        const auto rounded = projectedBounds(h, span, Frame::Shrink);
+        return rounded && !rounded->empty();
+    };
+    const bool hard = hardEdged();
     // Les coins d'origine déterminent les limites du contenu, même après une pré-réduction bicubique.
     const auto given = span;
     // Bicubique automatique choisit plus net ou plus lisse par axe quand la transformation garde les axes, et vaut le

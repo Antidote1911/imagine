@@ -5690,7 +5690,7 @@ void Session::turnLayer(img::Turn turn)
             img::Layer& l = doc_.layer(i);
             if (img::layerFrame(l).empty() && !l.mask && !l.vmask) continue;
             unlockBackground(l);
-            img::turnLayer(l, turn, &frame);
+            img::turnLayer(l, turn, &frame, drawnMethod());
             linkMoment_.together.push_back(l.uid);
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
@@ -5718,7 +5718,7 @@ void Session::turnLayer(img::Turn turn)
         case img::Turn::FlipVertical: m = {1, 0, 0, -1, 0, oy + b.h + b.y}; break;
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-        endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"), true);
+        endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"));
         return;
     }
     if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !((layer->adjustment || layer->filterLayer) && layer->mask)) return;
@@ -5738,7 +5738,7 @@ void Session::turnLayer(img::Turn turn)
         layer->text = std::make_shared<const img::TextContent>(std::move(t));
     } else {
         const img::Rect about = frame ? toRect(frame->toAlignedRect()) : img::Rect{};
-        img::turnLayer(*layer, turn, frame ? &about : nullptr);
+        img::turnLayer(*layer, turn, frame ? &about : nullptr, drawnMethod());
     }
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
     geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
@@ -6151,7 +6151,7 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
     const QRect old = toQRect(layer->bounds());
     if (plain) {
         unlockBackground(*layer);
-        if (!img::transformSmartObject(*layer, img::homographyOf(m))) {
+        if (!img::transformSmartObject(*layer, img::homographyOf(m), {}, drawnMethod())) {
             const img::Layer moved = img::transformedLayer(*layer, m, img::freeTransformMethod(layer->pixels, method));
             layer->pixels = moved.pixels;
             layer->x = moved.x;
@@ -6541,7 +6541,8 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
-    f.selection = ((layer->smart || layer->text) && !mask) || whole ? img::Mask() : doc_.selection();
+    f.selection = ((layer->smart || layer->text) && !mask) || whole ? img::Mask() : liftingSelection(!mask);
+    f.asPixels = mask || !(layer->text || layer->shape || layer->smart || layer->frame);
     if (mask) {
         // La cible du panneau prime sur le tracé de la forme ou les enfants du groupe.
         // Le masque réel reste intact. Seule la copie servant à l'aperçu sera transformée.
@@ -6726,6 +6727,23 @@ void Session::vacate(img::Layer& l, const Floating& f) const
     else img::clearPixels(l, f.selection.bounds(), f.selection, true);
 }
 
+img::Mask Session::liftingSelection(bool pixels) const
+{
+    const img::Mask& sel = doc_.selection();
+    if (!pixels || !indexedPixels() || sel.empty()) return sel;
+    img::Mask hard = sel;
+    for (int ty = 0; ty < sel.tilesY(); ++ty)
+        for (int tx = 0; tx < sel.tilesX(); ++tx) {
+            if (!sel.tile(tx, ty)) continue;
+            auto t = std::make_shared<img::MaskTile>();
+            for (int y = 0; y < img::kTile; ++y) sel.readRow(ty * img::kTile + y, tx * img::kTile, img::kTile, t->v.data() + static_cast<size_t>(y) * img::kTile);
+            for (uint8_t& v : t->v) v = v >= 128 ? 255 : 0;
+            hard.setTile(tx, ty, std::move(t));
+        }
+    hard.normalize();
+    return hard;
+}
+
 bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare)
 {
     // Un seul calque que ses verrous retiennent empêche la transformation, comme dans Photoshop
@@ -6742,11 +6760,11 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
         // Limité à la sélection : ses pixels choisis flottent, le reste demeure. Ce calque donne à la boîte le cadre de la
         // sélection, ou rien quand elle ne prend rien de lui (PhotoCraft)
         Floating::Part part{l, l, {}};
-        f.selection = doc_.selection();
+        if (f.selection.empty()) f.selection = liftingSelection();
         if (l.background && backgroundColor) f.hole = docColor(backgroundColor());
         if (l.hasPixels()) {
-            const img::Rect b = doc_.selection().bounds().intersected(l.bounds());
-            static_cast<img::Plane&>(part.source) = img::selectedPixels(l, doc_.selection(), b);
+            const img::Rect b = f.selection.bounds().intersected(l.bounds());
+            static_cast<img::Plane&>(part.source) = img::selectedPixels(l, f.selection, b);
             vacate(part.rest, f);
             part.frame = img::contentBounds(part.source);
         } else if (l.mask) {
@@ -6766,6 +6784,10 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
     f.layer = doc_.active();
     f.original = doc_.layer(f.layer);
     f.members = members;
+    const auto redrawn = [&](int i) { const img::Layer& l = doc_.layer(i); return l.text || l.shape || l.smart || l.frame; };
+    f.asPixels = std::ranges::none_of(members, redrawn);
+    for (const int b : transformBlocks())
+        for (int i = doc_.subtreeStart(b); i <= b && f.asPixels; ++i) f.asPixels = !redrawn(i);
     for (int i : members) {
         f.originals.push_back(doc_.layer(i));
         f.fixedMask = f.fixedMask || fixedTransformMask(doc_, i);
@@ -6841,12 +6863,14 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
 // de fusion applique alors les masques fixes dans le document, avant les styles et l'écrêtage.
 img::Document Session::maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline) const
 {
-    return transformPreview(doc_, *floating_, h, method, warp, hardOutline);
+    const auto landed = warp ? std::nullopt : landing(h);
+    return transformPreview(doc_, *floating_, landed ? img::homographyOf(*landed) : h, method, warp, hardOutline);
 }
 
 img::Document Session::transformPreview(const img::Document& doc, const Floating& f, const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline)
 {
     img::Document preview = doc;
+    if (doc.color.format.mode == img::ColorMode::Indexed) method = img::Resample::Nearest, hardOutline = true;
     const int margin = doc.styleMargin();
     img::ProjectionOptions options;
     options.clip = img::Rect{-margin, -margin, doc.width() + 2 * margin, doc.height() + 2 * margin};
@@ -6916,12 +6940,34 @@ img::Document Session::transformPreview(const img::Document& doc, const Floating
     return preview;
 }
 
-void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label, bool chosen)
+std::optional<img::Resample> Session::drawnMethod() const
+{
+    return imageInterpolation ? std::optional(img::withoutVariants(imageInterpolation())) : std::nullopt;
+}
+
+bool Session::indexedPixels() const { return doc_.color.format.mode == img::ColorMode::Indexed; }
+
+std::optional<img::Affine> Session::landing(const img::Homography& h) const
+{
+    if (!floating_ || !floating_->asPixels || h.m[8] == 0) return std::nullopt;
+    const auto at = [&](size_t k) { return h.m[k] / h.m[8]; };
+    // Une boîte donnée par ses coins a du bruit dans son échelle, et son décalage peut tomber un cheveu sous la moitié
+    constexpr double kNoise = 1e-9;
+    for (const double v : {at(0) - 1, at(1), at(3), at(4) - 1, at(6), at(7)})
+        if (std::abs(v) >= kNoise) return std::nullopt;
+    const auto whole = [](double v) { return std::floor(v + 0.5 + kNoise); };
+    return img::Affine::translation(whole(at(2)), whole(at(5)));
+}
+
+void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label)
 {
     if (!floating_) return;
     showStoredWarp({});
+    const auto landed = m ? landing(img::homographyOf(*m)) : std::nullopt;
+    if (landed) m = &*landed;
+    if (indexedPixels()) method = img::Resample::Nearest;
     const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
-    const std::optional<img::Resample> objectMethod = chosen ? std::optional(method) : std::nullopt;
+    const std::optional<img::Resample> objectMethod = drawnMethod();
     Floating f = std::move(*floating_);
     const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
@@ -7029,11 +7075,13 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     commit(label.isEmpty() ? tr("Transformation manuelle") : label);
 }
 
-void Session::endTransformProjective(const img::Homography& h, img::Resample method, const QString& label, bool chosen)
+void Session::endTransformProjective(const img::Homography& h, img::Resample method, const QString& label)
 {
     if (!floating_) return;
+    if (const auto moved = landing(h)) return endTransform(&*moved, method, label);
+    if (indexedPixels()) method = img::Resample::Nearest;
     const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
-    const std::optional<img::Resample> objectMethod = chosen ? std::optional(method) : std::nullopt;
+    const std::optional<img::Resample> objectMethod = drawnMethod();
     Floating f = std::move(*floating_);
     const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
@@ -7193,6 +7241,7 @@ void Session::endTransformStoredWarp(const img::Warp& w, bool overSource)
 void Session::endTransformWarp(const img::Warp& w, img::Resample method, const QString& label, bool hardOutline)
 {
     if (!floating_) return;
+    if (indexedPixels()) method = img::Resample::Nearest, hardOutline = true;
     Floating f = std::move(*floating_);
     const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();
@@ -9785,7 +9834,7 @@ void Session::flipLine(img::Turn turn)
         img::Layer& l = doc_.layer(i);
         if (img::layerFrame(l).empty()) continue;
         unlockBackground(l);
-        img::turnLayer(l, turn, &frame);
+        img::turnLayer(l, turn, &frame, drawnMethod());
         linkMoment_.together.push_back(l.uid);
     }
     geometryChanged(docRect().size(), tr("Symétrie"));

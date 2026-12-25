@@ -9764,8 +9764,6 @@ static void testProjectionBounds()
             for (int x = 112; x < 289; ++x) CHECK(std::abs(small.pixelAt(x, y).r - canvas.pixelAt(x, y).r) <= 1);
         if (method == Resample::Nearest) continue;
         CHECK(canvas.pixelAt(200, 84).a > 0 && canvas.pixelAt(200, 84).a < 255);
-        const Layer bigger = transformedLayer(grid, centred(1.73, 1.73, 0, 0.25), method);
-        CHECK(contentBounds(bigger).right() == 374 && bigger.pixelAt(373, 150).a == 64);
         struct Turn { int angle, left, top, right, bottom; };
         for (const Turn t : {Turn{1, 99, 73, 301, 227}, {5, 94, 66, 306, 234}, {10, 88, 58, 312, 242}, {15, 84, 51, 316, 249},
                              {30, 76, 34, 324, 266}, {-30, 76, 34, 324, 266}, {45, 76, 25, 324, 274}, {60, 85, 25, 315, 275}, {90, 125, 50, 275, 250}}) {
@@ -9790,15 +9788,41 @@ static void testProjectionBounds()
     // La pré-réduction bicubique ne déplace pas les limites choisies dans la boîte de transformation.
     const Rect turn = contentBounds(transformedLayer(grid, centred(0.503, 0.503, 20), Resample::Bicubic));
     CHECK(turn.x >= 140 && turn.x <= 141 && turn.right() >= 259 && turn.right() <= 260);
-    // En 16 et 32 bits, ou en translation pure, la couverture reste fractionnaire.
-    for (SampleType depth : {SampleType::U16, SampleType::F32}) {
-        Layer deep;
-        auto color = std::make_shared<DocumentColor>();
-        color->format = {ColorMode::Rgb, depth};
-        deep.pixels.setColor(color);
-        deep.pixels.fillRect(area, {128, 128, 128, 255});
-        const Layer small = transformedLayer(deep, shrink, Resample::Bilinear);
-        CHECK(small.pixelAt(200, 84).a > 0 && small.pixelAt(200, 84).a < 255);
+    // Une échelle a des bords nets et opaques à toute profondeur, agrandissement compris (mesuré, PhotoCraft #28926)
+    const auto filled = [](std::optional<SampleType> depth, Rect r) {
+        Layer l;
+        if (depth) {
+            auto color = std::make_shared<DocumentColor>();
+            color->format = {ColorMode::Rgb, *depth};
+            l.pixels.setColor(color);
+        }
+        l.pixels.fillRect(r, {128, 128, 128, 255});
+        return l;
+    };
+    for (const std::optional<SampleType> depth : {std::optional<SampleType>(), std::optional(SampleType::U16), std::optional(SampleType::F32)}) {
+        const Layer source = filled(depth, area);
+        struct Scale { double sx, sy, dx, dy; Rect bounds; };
+        for (const Scale& s : {Scale{1.73, 1.73, 0, 0, {27, 20, 346, 260}}, {0.57, 0.57, 0, 0, {143, 107, 114, 86}}, {1.303, 1.177, 0.37, 0.21, {70, 62, 261, 176}},
+                               {0.913, 0.871, 0.37, 0.21, {109, 85, 183, 131}}, {1.303, 0.871, 0, 0, {70, 85, 260, 130}}})
+            for (Resample method : {Resample::Bilinear, Resample::Bicubic}) {
+                const Layer scaled = transformedLayer(source, centred(s.sx, s.sy, 0, s.dx, s.dy), method);
+                CHECK(contentBounds(scaled) == s.bounds);
+                int soft = 0;
+                for (int y = s.bounds.y; y < s.bounds.bottom(); ++y)
+                    for (int x = s.bounds.x; x < s.bounds.right(); ++x) soft += scaled.pixelAt(x, y).a != 255;
+                CHECK(soft == 0);
+            }
+        // Une ligne trop mince pour garder un pixel laisse une trace : réduite en profondeur, ou allongée à toute profondeur
+        const Layer line = filled(depth, {10, 10, 1, 20});
+        if (depth) CHECK(!contentBounds(transformedLayer(line, {0.5, 0, 0, 0.5, 0, 0}, Resample::Bilinear)).empty() || depth == SampleType::U8);
+        CHECK(!contentBounds(transformedLayer(line, {0.3, 0, 0, 2, -0.2, 0}, Resample::Bilinear)).empty());
+        // Un déplacement dont l'échelle est à une erreur d'arrondi de 1 garde ses bords adoucis
+        const Layer plain = transformedLayer(source, Affine::translation(0.25, 0), Resample::Bilinear);
+        for (const double error : {-1e-12, 1e-12}) {
+            const Layer moved = transformedLayer(source, centred(1 + error, 1 + error, 0, 0.25), Resample::Bilinear);
+            for (const int x : {99, 100, 299, 300}) CHECK(moved.pixelAt(x, 150).a == plain.pixelAt(x, 150).a);
+            CHECK(moved.pixelAt(100, 150).a == 191);
+        }
     }
     const Layer shifted = transformedLayer(grid, Affine::translation(-0.25, 0), Resample::Bilinear);
     CHECK(shifted.pixelAt(99, 150).a == 64);
@@ -43270,17 +43294,20 @@ void testSmartObjects()
         CHECK(!setSmartInterpolation(t, Resample::Nearest) && !setSmartInterpolation(t, Resample::Automatic));
         CHECK(setSmartInterpolation(t, Resample::Bilinear) && t.pixelAt(15, 13).b > 0);
         CHECK(setSmartInterpolation(t, Resample::Bicubic) && t.pixelAt(15, 13) == initial);
-        // La méthode choisie dans une transformation devient celle de l'objet, sans ses variantes ; sans choix, il garde la
-        // sienne (PhotoCraft, transform_interpolation_tests.rs)
+        // La préférence Interpolation de l'image, sans ses variantes, dessine l'objet transformé ; le choix des Propriétés
+        // l'emporte (PhotoCraft #28338)
         {
             const Homography still = homographyOf(Affine::translation(0, 0));
             Layer named = t;
             CHECK(setSmartInterpolation(named, Resample::Nearest) && transformSmartObject(named, still));
             CHECK(named.smart->method == Resample::Nearest && named.pixelAt(15, 13).b == 0);
+            CHECK(transformSmartObject(named, still, {}, Resample::Bilinear));
+            CHECK(named.smart->method == Resample::Nearest && named.smart->drawn == Resample::Bilinear && named.pixelAt(15, 13).b == 0);
+            named = l;
             CHECK(transformSmartObject(named, still, {}, Resample::BicubicSharper));
-            CHECK(named.smart->method == Resample::Bicubic && named.pixelAt(15, 13) == initial);
-            CHECK(transformSmartObject(named, still, {}, Resample::Bilinear) && named.smart->method == Resample::Bilinear);
-            CHECK(transformSmartObject(named, still, {}, Resample::Nearest) && named.pixelAt(15, 13).b == 0);
+            CHECK(!named.smart->method && named.smart->drawn == Resample::Bicubic && named.pixelAt(15, 13) == initial);
+            CHECK(transformSmartObject(named, still, {}, Resample::Nearest) && !named.smart->method && named.pixelAt(15, 13).b == 0);
+            CHECK(transformSmartObject(named, still) && named.pixelAt(15, 13).b == 0); // un autre rendu la reprend
         }
         t.groupLocks = LockAll;
         CHECK(!canSetSmartInterpolation(t) && !setSmartInterpolation(t, Resample::Nearest));

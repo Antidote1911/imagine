@@ -320,7 +320,7 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     contents.clearSelection();
     auto c = std::make_shared<const img::Document>(std::move(contents));
     const uint64_t id = child->smartContentsId();
-    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
+    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false, tools_.imageInterpolation) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
         QMessageBox::information(this, tr("Imagine"), tr("L'objet dynamique d'origine n'existe plus : enregistrez ce contenu dans un fichier."));
         child->setSmartParent(nullptr, 0);

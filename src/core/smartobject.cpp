@@ -408,7 +408,7 @@ std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<c
 static Layer placedContents(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host, bool placing, std::optional<Rect> clip)
 {
     Layer cur = smartContentsImage(sm, host);
-    const Resample method = sm.method.value_or(Resample::Bicubic);
+    const Resample method = sm.sampling();
     // Tant que l'image est celle du contenu, ses bords sont ceux de sa zone de travail : opaque jusque-là, elle le reste
     ProjectionOptions canvas;
     if (sm.contents) canvas.source = canvas.canvas = sm.contents->bounds();
@@ -693,7 +693,7 @@ bool FilterMaskRender::fits(const Layer& l, const Rect& canvas) const
         if (const auto* h = std::get_if<Homography>(&s)) return h->m == std::get<Homography>(t).m;
         return std::get<Warp>(s) == std::get<Warp>(t);
     };
-    return l.x == b.originX && l.y == b.originY && a.contents == b.contents && a.stackMode == b.stackMode && a.method == b.method &&
+    return l.x == b.originX && l.y == b.originY && a.contents == b.contents && a.stackMode == b.stackMode && a.sampling() == b.sampling() &&
            a.filtersEnabled == b.filtersEnabled && a.filterCanvas == (canvas.empty() ? b.filterCanvas : canvas) &&
            (ca == cb || (ca && cb && *ca == *cb)) && std::ranges::equal(a.steps, b.steps, sameStep) &&
            std::ranges::equal(a.filters, b.filters, [](const SmartFilter& f, const SmartFilter& g) { return f.sameSettings(g); });
@@ -811,7 +811,7 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
     return true;
 }
 
-bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip, std::optional<Resample> method)
+bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip, std::optional<Resample> preference)
 {
     if (!l.smart) return false;
     SmartObject sm = folded(l);
@@ -824,7 +824,7 @@ bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> cli
     } else {
         for (SmartFilter& f : sm.filters) placeWarpFilter(f, h);
     }
-    if (method) sm.method = withoutVariants(*method);
+    if (preference) sm.drawn = withoutVariants(*preference);
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     renderSmart(l, false, clip);
     return true;
@@ -1322,7 +1322,7 @@ bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarde
     return true;
 }
 
-int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement)
+int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement, std::optional<Resample> preference)
 {
     int changed = 0;
     std::vector<Layer> layers = doc.layers();
@@ -1340,6 +1340,7 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
         }
         sm.raw.reset();
         sm.contents = c;
+        if (preference) sm.drawn = withoutVariants(*preference);
         l.smart = std::make_shared<const SmartObject>(std::move(sm));
         l.x = l.smart->originX;
         l.y = l.smart->originY;

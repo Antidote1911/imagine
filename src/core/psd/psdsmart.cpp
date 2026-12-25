@@ -790,7 +790,7 @@ bool originalSmart(const Layer& layer)
     const SmartObject& was = *layer.psd->smart;
     const SmartObject& sm = *layer.smart;
     return was.contents == sm.contents && was.contentsId == sm.contentsId && was.raw == sm.raw &&
-           was.linkedPath == sm.linkedPath && was.pendingLink == sm.pendingLink && was.method == sm.method &&
+           was.linkedPath == sm.linkedPath && was.pendingLink == sm.pendingLink && was.method == sm.method && was.drawn == sm.drawn &&
            was.originX == sm.originX && was.originY == sm.originY && was.stackMode == sm.stackMode &&
            sameSteps(was.steps, sm.steps) && sameFilters(was, sm);
 }

@@ -200,6 +200,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
     session->backgroundColor = [tools] { return toToolColor(tools->background); };
+    session->imageInterpolation = [tools] { return tools->imageInterpolation; };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
     connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
@@ -798,7 +799,8 @@ void CanvasWidget::askLive(LiveViews& views)
     const auto h = t.docProjection();
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
-    if (h && (!t.held || grid)) views.transform = {*h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
+    const auto landed = h && !grid ? session_->landing(*h) : std::nullopt;
+    if (h && (!t.held || grid)) views.transform = {landed ? img::homographyOf(*landed) : *h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
 }
 
 void CanvasWidget::showLiveLinks(const img::Rect& r, const LiveViews& views)
@@ -7450,11 +7452,11 @@ bool CanvasWidget::commitTransform()
             const auto& n = h->m;
             const img::Affine m{n[0], n[3], n[1], n[4], n[2], n[5]};
             recordTransform(*h, method);
-            session_->endTransform(&m, method, {}, true);
+            session_->endTransform(&m, method);
             if (remembered) tools_->lastTransform = t.overDocument();
         } else if (h && !t.isIdentity()) {
             recordTransform(*h, method);
-            session_->endTransformProjective(*h, method, {}, true);
+            session_->endTransformProjective(*h, method);
             if (remembered) tools_->lastTransform = t.overDocument();
         } else {
             session_->endTransform(nullptr, method);
@@ -7462,7 +7464,7 @@ bool CanvasWidget::commitTransform()
     } else {
         const img::Affine m = t.matrix();
         if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, method);
-        session_->endTransform(&m, method, {}, true);
+        session_->endTransform(&m, method);
         if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
     session_->finishPlacement(true);
@@ -8355,6 +8357,8 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         const auto& n = h->m;
         world = QTransform(n[0], n[3], n[6], n[1], n[4], n[7], n[2], n[5], n[8]);
     }
+    if (const auto landed = session_->landing({{world.m11(), world.m21(), world.m31(), world.m12(), world.m22(), world.m32(), world.m13(), world.m23(), world.m33()}}))
+        world = QTransform::fromTranslate(landed->tx, landed->ty);
     const img::Layer& layer = session_->floatingLayer();
     const bool overlay = !session_->transformingOutline() && layer.visible && !maskedPreview_.shown;
     if (t.held) {

@@ -12865,10 +12865,10 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
                     return false;
                 }
         const img::Homography local{{m.a, m.c, 0, m.b, m.d, 0, ph, pv, 1}}, from{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, to{{1, 0, x + dx, 0, 1, y + dy, 0, 0, 1}};
-        s->endTransformProjective(to * local * from, method, {}, shifted > 0);
+        s->endTransformProjective(to * local * from, method);
         return true;
     }
-    s->endTransform(&m, method, {}, shifted > 0);
+    s->endTransform(&m, method);
     return true;
 }
 
@@ -13255,7 +13255,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                     s->endTransform(nullptr, method);
                     return false;
                 }
-        s->endTransformProjective(img::Homography{{1, 0, x, 0, 1, y, 0, 0, 1}} * local * img::Homography{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, method, {}, flags >= Op::MethodShift);
+        s->endTransformProjective(img::Homography{{1, 0, x, 0, 1, y, 0, 0, 1}} * local * img::Homography{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, method);
         return true;
     }
     case Kind::Warp:

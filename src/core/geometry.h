@@ -71,7 +71,8 @@ void turnDocument(Document& doc, Turn turn);
 // Rotation ou symétrie d'un calque autour du centre de son contenu.
 // about : le cadre commun autour duquel tourner (plusieurs calques, ou le contenu d'un groupe, tournent ensemble
 // comme dans Photoshop) ; sans lui, le cadre du contenu du calque
-void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr);
+// preference : Interpolation de l'image, avec laquelle un objet dynamique est redessiné
+void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr, std::optional<Resample> preference = {});
 // Le cadre de transformation d'un calque : ses pixels, sinon le tracé d'un calque de forme, sinon le masque d'un calque
 // de réglage (vide s'il n'y a rien). Son masque de fusion ne le coupe pas : la boîte contient aussi les pixels cachés
 // (PhotoCraft #28490)
