@@ -78,6 +78,9 @@ public:
     // Rend au document l'état courant (abandonne ce qui n'a pas été gardé)
     void revert(Document& doc) const;
 
+    // Pas en arrière faits jusqu'ici (Annuler, un clic sur un état plus ancien, un état courant supprimé), refaits ou non
+    uint64_t stepsBack() const { return stepsBack_; }
+
     int index() const { return index_; }
     int count() const { return static_cast<int>(states_.size()); }
     const std::string& label(int i) const { return states_[static_cast<size_t>(i)].label; }
@@ -262,6 +265,7 @@ private:
 
     std::vector<State> states_;
     int index_ = -1;
+    uint64_t stepsBack_ = 0;
     int limit_ = defaultLimit;
     uint64_t nextId_ = 0;
     std::vector<Snapshot> snapshots_;

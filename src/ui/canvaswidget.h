@@ -1494,6 +1494,8 @@ private:
     std::optional<std::vector<TapePoint>> tape_; // le trait en cours, si l'action l'enregistre
     bool tapeAlt_ = false;
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
+    uint64_t strokeStepsBack_ = 0; // History::stepsBack au départ de ce trait
+    bool strokeContinues() const;
     bool lineStroke_ = false;
     struct StrokeAxis {
         QPointF origin;

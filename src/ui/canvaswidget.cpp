@@ -1986,9 +1986,16 @@ QPixmap CanvasWidget::brushPointer(QPoint* topLeft) const
     return cursor().pixmap();
 }
 
+// Fin du trait d'où part la ligne du Maj + clic. En mode Carré, la Gomme l'oublie après un pas en arrière dans l'historique,
+// même refait ou suivi d'autres étapes ; les autres modes et outils la gardent (PhotoCraft #28495)
+bool CanvasWidget::strokeContinues() const
+{
+    return strokeEnd_ && (tools_->tool != Tool::Eraser || tools_->eraserMode != EraserMode::Block || strokeStepsBack_ == session_->history().stepsBack());
+}
+
 std::optional<QLineF> CanvasWidget::linePreview() const
 {
-    if (!shiftHeld_ || !strokeEnd_ || drag_ != Drag::None || !hover_ || !tools_->painting() || tools_->tool == Tool::ArtHistoryBrush) return std::nullopt;
+    if (!shiftHeld_ || !strokeContinues() || drag_ != Drag::None || !hover_ || !tools_->painting() || tools_->tool == Tool::ArtHistoryBrush) return std::nullopt;
     const QLineF line(fromDoc(strokeEnd_->at), lastPos_);
     if (line.length() < 2) return std::nullopt; // PhotoCraft (StraightLinePreview) : rien sous 2 points d'écran
     return line;
@@ -2986,8 +2993,14 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // Le Dégradé dynamique, le Crayon (sauf contenu d'un réglage), la Gomme non verrouillée et Retirer masqué gardent
     // la barre d'état, comme dans PhotoCraft ; un groupe affiché alerte le Crayon et la Gomme aussi (#13090)
     // Sans calque actif, PhotoCraft refuse le trait dans la barre d'état
+    // La Gomme alerte sur les pixels d'un calque de pixels dont l'œil est éteint ou qui est lui-même tout verrouillé ; masqué ou
+    // verrouillé par son groupe, il garde la barre d'état (#28506)
+    const img::Layer* target = session_->grayTarget() ? nullptr : session_->doc().activeLayer();
+    const bool raster = target && target->hasPixels() && !target->text && !target->smart && !target->shape;
+    const bool erases = why == Refusal::Group || (why == Refusal::Hidden && raster && !target->visible) ||
+                        (why == Refusal::Locked && (!target || (raster && (target->locks & img::LockAll))));
     const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
-                        (tool == Tool::Eraser && why != Refusal::Locked && why != Refusal::Group) || (tool == Tool::Remove && why != Refusal::Locked);
+                        (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
 }
@@ -3932,7 +3945,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (!tools_->painting()) return;
-    if (strokeEnd_ && (mods & Qt::ShiftModifier) && !(mods & Qt::AltModifier) && tools_->tool != Tool::ArtHistoryBrush) {
+    if (strokeContinues() && (mods & Qt::ShiftModifier) && !(mods & Qt::AltModifier) && tools_->tool != Tool::ArtHistoryBrush) {
         // Maj + clic : le trait part de la fin du précédent et va droit au clic
         const StrokePoint from = *strokeEnd_;
         strokeEnd_.reset();
@@ -3987,6 +4000,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         return;
     }
     strokeEnd_ = StrokePoint{docPos, pressure};
+    strokeStepsBack_ = session_->history().stepsBack();
     if (tools_->retouching() && !eraserTip) {
         // Outils de retouche. Alt échange Densité − et +, Goutte d'eau et Netteté ; avec le Doigt, il donne la
         // peinture au doigt, comme dans Photoshop

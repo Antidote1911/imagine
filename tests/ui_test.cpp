@@ -69736,7 +69736,11 @@ private slots:
         QCOMPARE(press(Tool::Brush), QStringLiteral("alerte Impossible d'utiliser l'outil Pinceau, car le calque cible est masqué."));
         QCOMPARE(press(Tool::PaintBucket), QStringLiteral("alerte Impossible d'utiliser l'outil Pot de peinture, car le calque cible est masqué."));
         QCOMPARE(press(Tool::Pencil), QStringLiteral("Impossible d'utiliser l'outil Crayon, car le calque cible est masqué."));
+        // La Gomme alerte quand l'œil du calque lui-même est éteint (PhotoCraft #28506)
+        QCOMPARE(press(Tool::Eraser), QStringLiteral("alerte Impossible d'utiliser l'outil Gomme, car le calque cible est masqué."));
         s->setLayerVisible(s->doc().active(), true);
+        s->doc().activeLayer()->locks = img::LockPixels;
+        QCOMPARE(press(Tool::Eraser), QStringLiteral("Impossible d'utiliser l'outil Gomme, car le calque est verrouillé."));
         s->doc().activeLayer()->locks = img::LockAll;
         QCOMPARE(press(Tool::Eraser), QStringLiteral("alerte Impossible d'utiliser l'outil Gomme, car le calque est verrouillé."));
         s->doc().activeLayer()->locks = 0;
@@ -69773,6 +69777,43 @@ private slots:
         QVERIFY(s->editingMask());
         w.setTool(Tool::Brush);
         QVERIFY(canvas->cursor().shape() != Qt::ForbiddenCursor);
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
+    void blockEraserLine()
+    {
+        // En mode Carré, un pas en arrière dans l'historique défait la ligne du Maj + clic (PhotoCraft #28495)
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 100, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 50);
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect(s->doc().bounds(), {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::Eraser);
+        w.tools().eraser.size = 20;
+        const auto joins = [&](EraserMode mode, const std::function<void()>& between) {
+            w.tools().eraserMode = mode;
+            const int step = s->history().index();
+            const auto click = [&](double x, Qt::KeyboardModifiers mods) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 50.75}).toPoint()); };
+            click(60.75, {});
+            between();
+            click(340.75, Qt::ShiftModifier);
+            const bool line = s->doc().activeLayer()->pixelAt(200, 50).a == 0;
+            const bool mark = s->doc().activeLayer()->pixelAt(340, 50).a == 0;
+            s->jumpTo(step);
+            return mark ? QString::number(line) : QStringLiteral("rien");
+        };
+        QCOMPARE(joins(EraserMode::Block, [] {}), QStringLiteral("1"));
+        QCOMPARE(joins(EraserMode::Block, [&] { s->selectAll(); }), QStringLiteral("1"));
+        QCOMPARE(joins(EraserMode::Block, [&] { s->undo(); }), QStringLiteral("0"));
+        QCOMPARE(joins(EraserMode::Block, [&] { s->undo(); s->redo(); }), QStringLiteral("0"));
+        QCOMPARE(joins(EraserMode::Block, [&] { s->selectAll(); s->undo(); s->redo(); }), QStringLiteral("0"));
+        QCOMPARE(joins(EraserMode::Brush, [&] { s->undo(); }), QStringLiteral("1"));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }

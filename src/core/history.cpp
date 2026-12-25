@@ -686,6 +686,7 @@ bool History::moveTo(int index, Document& doc)
                 if (auto it = visible.find(layer.uid); it != visible.end()) layer.visible = it->second;
         }
     }
+    if (index < index_) ++stepsBack_;
     index_ = index;
     apply(states_[static_cast<size_t>(index_)], doc);
     return true;
