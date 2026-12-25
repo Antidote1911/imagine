@@ -76,6 +76,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   `brushResultPreviewModes`, `brushResultPreviewLeaves`. Mesuré sur 6000 × 4000 en 8, 16 et 32 bits : trait inchangé, survol au plus 0,011 ms de plus en
   médiane. Au stylet, l'aperçu suppose la pression entière. À essayer sur une vraie carte graphique et avec un vrai stylet ; sous Xvfb en
   OpenGL, `brushResultPreviewLeaves` échoue à l'étape de la touche X, sans doute faute de gestionnaire de fenêtres.
+- Contrôle de la série 261 : 991 essais d'interface et `core_test` sans échec ; 153 essais liés sous AddressSanitizer et UBSan et 17 sous
+  ThreadSanitizer, aucun défaut.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.
