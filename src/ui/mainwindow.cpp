@@ -2886,6 +2886,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.layerMask.revealSelection"), {[this] { addMask(int(Session::MaskKind::RevealSelection)); }}},
         {QStringLiteral("layer.layerMask.hideSelection"), {[this] { addMask(int(Session::MaskKind::HideSelection)); }}},
         {QStringLiteral("layer.layerMask.fromTransparency"), {[this] { addMask(int(Session::MaskKind::FromTransparency)); }}},
+        {QStringLiteral("layer.layerMask.addAnother"), {[this] { if (Session* s = idleSession()) s->addExtraMask(); }}},
         {QStringLiteral("layer.layerMask.delete"), {[this] { if (Session* s = idleSession()) s->deleteMask(); }}},
         {QStringLiteral("layer.layerMask.apply"), {[this] { if (Session* s = idleSession()) s->applyMask(); }}},
         {QStringLiteral("layer.layerMask.enabled"), {[this] {
@@ -15056,6 +15057,7 @@ void MainWindow::updateActions()
     }));
     commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer) && !layer->pixelsLocked());
     commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
+    commands_[QStringLiteral("layer.layerMask.addAnother")]->setEnabled(s && s->canAddExtraMask());
     for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
     commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && s->chosenMask()->enabled ? tr("Désactiver le masque de fusion")
                                                                                                  : tr("Activer le masque de fusion"));
@@ -16771,6 +16773,28 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         own(tr("Améliorer le contour"), onMask, refine && !l.isAdjustment());
         sep();
         own(tr("Options du masque de fusion…"), [this] { maskDisplayOptions(); });
+        // Masques composés (Imagine), à la suite du menu de Photoshop
+        sep();
+        cmd("layer.layerMask.addAnother");
+        const bool editable = !s->maskLocked() && i == d.activeOrNone();
+        const img::LayerMask& chosen = l.mask->at(i == d.activeOrNone() ? d.chosenMaskIndex() : 0);
+        own(tr("Inverser le masque de fusion"), [s, on = !chosen.inverted] { s->setMaskInverted(on); }, editable, chosen.inverted);
+        if (l.mask->count() > 1) {
+            sep();
+            for (const img::MaskOp op : {img::MaskOp::Add, img::MaskOp::Subtract, img::MaskOp::Intersect, img::MaskOp::Exclude})
+                own(Session::maskOpName(op), [s, op] { s->setMaskOp(op); }, editable, chosen.op == op);
+            sep();
+            own(tr("Monter le masque"), [s] { s->moveMask(-1); }, editable && s->canMoveMask(-1));
+            own(tr("Descendre le masque"), [s] { s->moveMask(1); }, editable && s->canMoveMask(1));
+            own(tr("Renommer le masque…"), [this, s] {
+                const QPointer<Session> kept(s);
+                bool ok = false;
+                const QString name = QInputDialog::getText(this, tr("Renommer le masque de fusion"), tr("Nom :"), QLineEdit::Normal,
+                                                           Session::maskName(*s->chosenMask(), s->doc().chosenMaskIndex()), &ok);
+                if (ok && kept && kept->hasMask()) kept->renameMask(name);
+            }, editable);
+            own(tr("Sélection d'après le résultat des masques"), [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Replace, Session::kAllMasks); });
+        }
         return v;
     }
     case P::VectorMask: {

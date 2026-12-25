@@ -58,6 +58,8 @@ constexpr int kLayerUidRole = Qt::UserRole;
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
 constexpr int kMaskStateRole = Qt::UserRole + 3; // bits : 1 activé, 2 lié, 4 cible ; 8 et 16 : masque vectoriel activé, lié
+                                                 // 32 : un autre masque composé que le premier est la cible
+constexpr int kMaskInvertedRole = Qt::UserRole + 72; // le premier masque est inversé
 constexpr int kLinkWidth = 12;
 constexpr uint8_t kLockBits[] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAutoNest, img::LockAll};
 constexpr int kLockRole = Qt::UserRole + 4; // bits de img::Lock
@@ -74,6 +76,11 @@ constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 :
 constexpr int kVMaskRole = Qt::UserRole + 12;      // vignette du masque vectoriel (QPixmap), absente sans lui
 constexpr int kVMaskTargetRole = Qt::UserRole + 62; // le masque vectoriel est la cible
 constexpr int kEffectRole = Qt::UserRole + 13;    // −1 : calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre k ; sinon effet
+// Les masques composés après le premier ont chacun une ligne : kMaskRowBase + rang du masque. Elle porte sa vignette
+// (kFilterMaskRole), son état (kMaskStateRole : 1 activé, 2 lié, 4 cible, 8 inversé) et son opération
+constexpr int kMaskRowBase = 1000;
+constexpr int kMaskOpRole = Qt::UserRole + 70;
+constexpr int kMaskCountRole = Qt::UserRole + 71; // ligne du calque : nombre de ses masques, 0 s'il n'en a qu'un
 constexpr int kFilterMaskRole = Qt::UserRole + 20; // « Filtres dynamiques » : vignette du masque filtrant (QPixmap)
 constexpr int kFilterStateRole = Qt::UserRole + 21; // bits : 1 masque activé, 2 cible des outils
 constexpr int kColorRole = Qt::UserRole + 15;     // couleur du calque (0 : aucune)
@@ -401,10 +408,12 @@ public:
 private:
 public:
     static bool hasStyle(const QModelIndex& index) { const int fx = index.data(kFxRole).toInt(); return fx == 1 || fx == 2; }
+    static bool isMaskRow(const QModelIndex& index) { return index.data(kEffectRole).toInt() >= kMaskRowBase; }
     // Partie de la ligne sous pos, pour le menu du clic droit
     static LayersPanel::MenuPart menuPartAt(const QRect& r, const QModelIndex& index, QPoint pos)
     {
         using P = LayersPanel::MenuPart;
+        if (isMaskRow(index)) return P::Mask;
         if (isEffect(index) || (hasStyle(index) && fxBox(r).contains(pos))) return P::Effects;
         if (layerBox(r, index).contains(pos)) return P::Thumbnail;
         if (hasMask(index) && maskBox(r, index).contains(pos)) return P::Mask;
@@ -415,6 +424,10 @@ public:
     {
         if (isEffect(index)) {
             const int code = index.data(kEffectRole).toInt();
+            if (isMaskRow(index)) {
+                const int x = filterMaskBox(row, index).right() + 8;
+                return {x, row.top(), filterOptionsBox(row).left() - ((index.data(kMaskStateRole).toInt() & 8) ? 20 : 2) - x, row.height()};
+            }
             if (code == -3) {
                 const int x = filterMaskBox(row, index).right() + 8;
                 return {x, row.top(), row.right() - 4 - x, row.height()};
@@ -470,7 +483,7 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
     {
-        return {120, !isEffect(index) ? std::max(26, index.data(kThumbHeightRole).toInt()) : index.data(kEffectRole).toInt() == -3 ? 30 : 22};
+        return {120, !isEffect(index) ? std::max(26, index.data(kThumbHeightRole).toInt()) : index.data(kEffectRole).toInt() == -3 || isMaskRow(index) ? 30 : 22};
     }
 
     // Ligne d'effet sous un calque (« Effets », puis un effet par ligne), comme dans Photoshop
@@ -486,6 +499,18 @@ public:
                           icons::pixmap(QStringLiteral("eye"), 14, index.data(kShownRole).toBool() ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x6a, 0x6a, 0x70)));
         const QRect name = nameRect(r, index);
         const int code = index.data(kEffectRole).toInt();
+        if (isMaskRow(index)) { // opération, vignette, puis inversion et chaînon au bout de la ligne
+            const int state = index.data(kMaskStateRole).toInt();
+            const QColor light(0xd2, 0xd2, 0xd6);
+            p->drawPixmap(left(r, index) + 2, r.center().y() - 7, icons::pixmap(QLatin1String(Session::maskOpIcon(img::MaskOp(index.data(kMaskOpRole).toInt()))), 14, light));
+            const QRect box = filterMaskBox(r, index);
+            const QPixmap thumb = index.data(kFilterMaskRole).value<QPixmap>().scaled(box.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            drawThumb(p, box, thumb, state & 4, true);
+            if (!(state & 1)) crossOut(p, box);
+            const QRect link = filterOptionsBox(r);
+            p->drawPixmap(link.center().x() - 5, r.center().y() - 5, icons::pixmap((state & 2) ? QStringLiteral("link") : QStringLiteral("unlink"), 10, (state & 2) ? light : QColor(0x8a, 0x8a, 0x90)));
+            if (state & 8) p->drawPixmap(link.left() - 16, r.center().y() - 7, icons::pixmap(QStringLiteral("contrast"), 14, light));
+        }
         if (code == -2) // icône des effets devant « Effets »
             p->drawPixmap(name.left() - 18, r.center().y() - 7, icons::pixmap(QStringLiteral("sparkles"), 14, QColor(0xd2, 0xd2, 0xd6)));
         if (code == -3) { // vignette du masque filtrant (blanche sans masque), cadre blanc quand elle est la cible
@@ -545,21 +570,21 @@ public:
         if (isFrame(index)) {
             const auto target = Session::FrameTarget(index.data(kFrameTargetRole).toInt());
             drawThumb(p, frameBox(r, index, false), index.data(Qt::DecorationRole).value<QPixmap>(),
-                      target != Session::FrameTarget::Content && !(state & 4), selected);
+                      target != Session::FrameTarget::Content && !(state & 36), selected);
             drawThumb(p, frameBox(r, index, true), index.data(kFrameContentRole).value<QPixmap>(),
-                      target != Session::FrameTarget::Frame && !(state & 4), selected);
+                      target != Session::FrameTarget::Frame && !(state & 36), selected);
         } else if (isGroup(index)) { // triangle et dossier
             const QRect a = arrowBox(r, index);
             const QString arrow = index.data(kGroupRole).toInt() == 2 ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right");
             p->drawPixmap(a.center().x() - 6, a.center().y() - 6, icons::pixmap(arrow, 12, QColor(0xd2, 0xd2, 0xd6)));
             const QRect f = layerBox(r, index);
             p->drawPixmap(f.center().x() - 9, f.center().y() - 9, icons::pixmap(index.data(kArtboardRole).toBool() ? QStringLiteral("frame") : QStringLiteral("folder"), 18, QColor(0xd2, 0xd2, 0xd6)));
-            if (mask && selected && !(state & 4)) { // le groupe est la cible (et non son masque)
+            if (mask && selected && !(state & 36)) { // le groupe est la cible (et non son masque)
                 p->setPen(Qt::white);
                 p->drawRect(f.adjusted(-1, 3, 0, -4));
             }
         } else {
-            drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 4) && !index.data(kVMaskTargetRole).toBool(), selected);
+            drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 36) && !index.data(kVMaskTargetRole).toBool(), selected);
             if (index.data(kVideoRole).toBool()) {
                 // Calque vidéo : une bande de film au coin de la vignette
                 const QRect f = layerBox(r, index);
@@ -642,6 +667,25 @@ public:
             drawLink(p, r, index, false, state & 2); // chaînon entre les deux vignettes : masque lié
             if (!(state & 1)) crossOut(p, box);
             maskBadge(p, box, index, false);
+            if (index.data(kMaskInvertedRole).toBool()) { // les pixels montrés sont ceux du masque, noir et blanc échangés à l'écran
+                const QSize thumb = index.data(kMaskRole).value<QPixmap>().size();
+                const QRect badge(box.center().x() - thumb.width() / 2, box.center().y() + (thumb.height() + 1) / 2 - 12, 12, 12);
+                p->fillRect(badge, QColor(36, 36, 36));
+                p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("contrast"), 10, Qt::white));
+            }
+            if (const int count = index.data(kMaskCountRole).toInt()) { // masques composés : leur nombre, au coin de la vignette
+                const QSize thumb = index.data(kMaskRole).value<QPixmap>().size();
+                const QString text = QString::number(count);
+                QFont small = opt.font;
+                small.setPixelSize(9);
+                small.setBold(true);
+                const int w = QFontMetrics(small).horizontalAdvance(text) + 4;
+                const QRect badge(box.center().x() - thumb.width() / 2, box.center().y() - thumb.height() / 2, std::max(w, 10), 11);
+                p->fillRect(badge, QColor(36, 36, 36));
+                p->setFont(small);
+                p->setPen(Qt::white);
+                p->drawText(badge, Qt::AlignCenter, text);
+            }
         }
 
         if (hasVectorMask(index)) {
@@ -714,6 +758,14 @@ public:
                     what = filterOptionsBox(r).contains(pos) ? LayersPanel::Click::SmartFilterOptions : LayersPanel::Click::SmartFilterEdit;
                 else if (e->type() == QEvent::MouseButtonPress)
                     what = LayersPanel::Click::Row;
+            } else if (isMaskRow(index)) {
+                using C = LayersPanel::Click;
+                if (e->type() == QEvent::MouseButtonPress)
+                    what = filterOptionsBox(r).contains(pos) ? C::MaskRowLink
+                           : ctrl                            ? C::SelectMaskRow
+                           : alt                             ? (shift ? C::MaskRowOverlay : C::MaskRowAlone)
+                           : shift                           ? C::MaskRowToggle
+                                                             : C::MaskRow;
             } else if (isEffect(index)) {
                 if (dbl) what = LayersPanel::Click::Style;
                 else if (ctrl || shift) what = ctrl ? LayersPanel::Click::Toggle : LayersPanel::Click::Range;
@@ -1009,7 +1061,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             const QModelIndex at = indexAt(event->position().toPoint());
             const bool plain = event->button() == Qt::LeftButton && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
             maskPress_ = QModelIndex();
-            if (plain && at.isValid() && LayerDelegate::menuPartAt(visualRect(at), at, event->position().toPoint()) == MenuPart::Mask) {
+            if (plain && at.isValid() && LayerDelegate::menuPartAt(visualRect(at), at, event->position().toPoint()) == MenuPart::Mask &&
+                (!LayerDelegate::isMaskRow(at) || LayerDelegate::filterMaskBox(visualRect(at), at).contains(event->position().toPoint()))) {
                 // Le masque a son propre glisser. Il ne doit jamais emporter la ligne de son propriétaire.
                 pressedSelection = QModelIndex();
                 maskPress_ = at;
@@ -1059,7 +1112,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             auto* data = new QMimeData;
             data->setData(QLatin1String(kMaskMime), QByteArray::number(source.data(kLayerUidRole).toULongLong()));
             drag->setMimeData(data);
-            drag->setPixmap(source.data(kMaskRole).value<QPixmap>());
+            drag->setPixmap(source.data(LayerDelegate::isMaskRow(source) ? kFilterMaskRole : kMaskRole).value<QPixmap>());
             drag->setHotSpot(drag->pixmap().rect().center());
             drag->exec(Qt::CopyAction);
         }
@@ -1180,6 +1233,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         // Comme dans Photoshop : un calque hors de la sélection devient le calque actif, une sélection de plusieurs
         // calques qui le contient reste
         if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
+        // Masques composés : le menu agit sur le masque visé
+        if (i == session_->doc().activeOrNone() && session_->hasMask() && session_->doc().layer(i).mask->count() > 1 &&
+            LayerDelegate::menuPartAt(r, index, pos) == MenuPart::Mask)
+            session_->chooseMask(LayerDelegate::isMaskRow(index) ? index.data(kEffectRole).toInt() - kMaskRowBase : 0);
         if (index.data(kEffectRole).toInt() == -1 && LayerDelegate::isGroup(index) && !LayerDelegate::isFrame(index) &&
             LayerDelegate::arrowBox(r, index).contains(pos) && !listsClosedContents()) {
             const auto& doc = session_->doc();
@@ -1328,6 +1385,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                                                       [k, on](img::SmartObject& sm) { sm.filters[static_cast<size_t>(k)].visible = on; });
                 }
                 if (done) recordFilterEye(doc, i, k, on);
+            });
+            return;
+        }
+        if (const int effect = effects_[static_cast<size_t>(row)]; effect >= kMaskRowBase) { // œil d'un masque composé
+            const bool on = item->data(kVisibleRole).toBool();
+            QTimer::singleShot(0, this, [this, i, k = effect - kMaskRowBase, on] {
+                if (session_ && i < session_->doc().layerCount()) session_->setMaskEnabled(on, i, k);
             });
             return;
         }
@@ -2130,9 +2194,10 @@ void LayersPanel::rebuild()
         auto* item = rowItem(i, -1, QString::fromStdString(l.name));
         const bool styled = l.style && !l.style->items.empty();
         const bool filtered = l.smart && !l.smart->filters.empty();
-        const bool listOpen = !fxClosed_.contains(l.uid); // effets et filtres
+        const bool composed = l.mask && l.mask->count() > 1;
+        const bool listOpen = !fxClosed_.contains(l.uid); // effets, filtres et masques composés
         const bool fxOpen = styled && listOpen;
-        item->setData(kFxRole, !styled && !filtered ? 0 : (styled ? 0 : 2) + (listOpen ? 2 : 1));
+        item->setData(kFxRole, !styled && !filtered && !composed ? 0 : (styled ? 0 : 2) + (listOpen ? 2 : 1));
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
         item->setData(kVisibleRole, l.visible);
         item->setData(kLockRole, l.locks);
@@ -2172,14 +2237,33 @@ void LayersPanel::rebuild()
         item->setData(kMaskBadgeRole, maskBadges_ && thumbnailSize_ != ThumbnailSize::None);
         rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_);
         if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
-        int maskState = 0;
+        int maskState = 0, maskTarget = -1; // rang du masque visé
         if (l.mask) {
-            const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask() && !session_->editingVectorMask();
-            maskState = (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0);
+            maskTarget = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask() && !session_->editingVectorMask() ? doc.chosenMaskIndex() : -1;
+            maskState = (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (maskTarget == 0 ? 4 : maskTarget > 0 ? 32 : 0);
+            item->setData(kMaskInvertedRole, l.mask->inverted);
         }
         if (l.vmask) maskState |= (l.vmask->enabled ? 8 : 0) | (l.vmask->linked ? 16 : 0);
         item->setData(kMaskStateRole, maskState);
         item->setData(kVMaskTargetRole, i == doc.activeOrNone() && session_->editingVectorMask());
+        item->setData(kMaskCountRole, composed ? l.mask->count() : 0);
+        // Les masques composés suivants, dans l'ordre où ils se combinent
+        for (int k = 1; composed && listOpen && k < l.mask->count(); ++k) {
+            const img::LayerMask& m = l.mask->at(k);
+            auto* e = rowItem(i, kMaskRowBase + k, Session::maskName(m, k));
+            e->setFlags(e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled);
+            e->setData(kVisibleRole, m.enabled);
+            e->setData(kShownRole, true);
+            e->setData(kDepthRole, l.depth);
+            e->setData(kClipRole, 0);
+            e->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
+            e->setData(kMaskOpRole, int(m.op));
+            e->setData(kMaskStateRole, (m.enabled ? 1 : 0) | (m.linked ? 2 : 0) | (maskTarget == k ? 4 : 0) | (m.inverted ? 8 : 0));
+            e->setData(kFilterMaskRole, maskThumbnail(m, doc.width(), doc.height()));
+            const QString what = m.inverted ? tr("%1, inversé").arg(Session::maskOpName(m.op)) : Session::maskOpName(m.op);
+            e->setToolTip(tr("%1 (%2)").arg(Session::maskName(m, k), what));
+            e->setData(Qt::AccessibleDescriptionRole, what);
+        }
         if (filtered && listOpen) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
             const img::SmartObject& sm = *l.smart;
             const auto addRow = [&](const QString& text, int code, bool visible, bool shown) {
@@ -2295,6 +2379,11 @@ void LayersPanel::updateThumbnails()
             if (l.smart && l.smart->filterMask) list_->item(row)->setData(kFilterMaskRole, maskThumbnail(*l.smart->filterMask, doc.width(), doc.height()));
             continue;
         }
+        if (const int k = effects_[static_cast<size_t>(row)] - kMaskRowBase; k > 0) {
+            const img::Layer& l = doc.layer(layerIndexOfRow(row));
+            if (l.mask && k < l.mask->count()) list_->item(row)->setData(kFilterMaskRole, maskThumbnail(l.mask->at(k), doc.width(), doc.height()));
+            continue;
+        }
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
         if (l.psd && !l.smart) {
@@ -2360,6 +2449,19 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
 {
     if (!session_ || row < 0 || row >= list_->count()) return;
     const int i = layerIndexOfRow(row);
+    // Ligne d'un masque composé : les gestes de la vignette du premier, sur ce masque
+    const int code = effects_[static_cast<size_t>(row)];
+    int k = 0;
+    switch (what) {
+    case Click::MaskRow: what = Click::MaskThumb; break;
+    case Click::MaskRowToggle: what = Click::MaskToggle; break;
+    case Click::MaskRowLink: what = Click::Link; break;
+    case Click::SelectMaskRow: what = Click::SelectMask; break;
+    case Click::MaskRowAlone: what = Click::MaskAlone; break;
+    case Click::MaskRowOverlay: what = Click::MaskOverlay; break;
+    default: break;
+    }
+    if (code >= kMaskRowBase) k = code - kMaskRowBase;
     if (what == Click::SelectPixels || what == Click::SelectMask || what == Click::SelectVectorMask) {
         // Ctrl + clic : nouvelle sélection ; Maj l'ajoute, Alt la soustrait, les deux gardent l'intersection
         const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
@@ -2367,7 +2469,7 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
                                  : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
                                                                                         : img::Mask::Op::Replace;
         if (what == Click::SelectVectorMask) session_->selectFromVectorMask(i, op);
-        else session_->selectFromLayer(i, what == Click::SelectMask, op);
+        else session_->selectFromLayer(i, what == Click::SelectMask, op, k);
         const img::Document& doc = session_->doc();
         if (const img::Layer& l = doc.layer(i); what == Click::SelectPixels && img::isVideo(l) && l.video->path.empty() && !doc.hasSelection() &&
                                                 op == img::Mask::Op::Replace)
@@ -2381,13 +2483,13 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         // Le masque de cette ligne ; le calque actif reste choisi (PhotoCraft)
         const img::Layer& l = session_->doc().layer(i);
         const bool vector = what == Click::VectorMaskToggle || what == Click::VectorMaskLink;
-        if (vector ? !l.vmask : !l.mask) return;
+        if (vector ? !l.vmask : !l.mask || k >= l.mask->count()) return;
         const int active = session_->doc().activeOrNone();
         if (i != active) recorder::add(recorder::layer(session_->doc(), i));
         const auto turned = [&](const auto& mask, bool link) { return link ? !mask.linked : !mask.enabled; };
         switch (what) {
-        case Click::MaskToggle: session_->setMaskEnabled(turned(*l.mask, false), i); break;
-        case Click::Link: session_->setMaskLinked(turned(*l.mask, true), i); break;
+        case Click::MaskToggle: session_->setMaskEnabled(turned(l.mask->at(k), false), i, k); break;
+        case Click::Link: session_->setMaskLinked(turned(l.mask->at(k), true), i, k); break;
         case Click::VectorMaskToggle: session_->setVectorMaskEnabled(turned(*l.vmask, false), i); break;
         default: session_->setVectorMaskLinked(turned(*l.vmask, true), i); break;
         }
@@ -2455,7 +2557,6 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
     if (what == Click::FilterMask || what == Click::FilterMaskToggle || what == Click::SmartFilterEdit || what == Click::SmartFilterOptions ||
         what == Click::Row) {
         session_->setActiveLayer(i);
-        const int code = effects_[static_cast<size_t>(row)];
         const img::Layer& l = session_->doc().layer(i);
         if (!l.smart) return;
         if (what == Click::FilterMask) session_->setEditingFilterMask(true);
@@ -2507,6 +2608,7 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
     switch (what) {
     case Click::LayerThumb:
     case Click::MaskThumb:
+        if (what == Click::MaskThumb && session_->hasMask()) session_->chooseMask(k);
         session_->setEditingMask(what == Click::MaskThumb);
         if (session_->editingMask() != masked) recorder::add({.kind = recorder::Kind::TargetMask, .v = {double(!masked)}});
         emit thumbnailClicked(i, what == Click::MaskThumb);
@@ -2518,8 +2620,14 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
         recorder::add({.kind = recorder::Kind::TargetMask, .v = {session_->editingVectorMask() ? 2. : 0.}});
         break;
     // Alt + clic : le masque seul, ou l'image s'il l'était déjà ; Alt + Maj + clic : la surimpression (Photoshop)
-    case Click::MaskAlone: session_->setMaskView(session_->maskView() == 1 ? 0 : 1); break;
-    case Click::MaskOverlay: session_->setMaskView(session_->maskView() == 2 ? 0 : 2); break;
+    case Click::MaskAlone:
+    case Click::MaskOverlay: {
+        const int view = what == Click::MaskAlone ? 1 : 2;
+        const bool other = session_->hasMask() && session_->doc().chosenMaskIndex() != k;
+        if (other) session_->chooseMask(k); // la vue passe d'un masque à l'autre sans se fermer
+        session_->setMaskView(session_->maskView() == view && !other ? 0 : view);
+        break;
+    }
     default: break;
     }
 }

@@ -63,6 +63,7 @@ public:
                        FilterMaskToggle, // Maj + clic : masque filtrant désactivé ou activé
                        SmartFilterEdit,  // double-clic sur un filtre dynamique : sa boîte
                        SmartFilterOptions, // double-clic sur son icône de réglages : Options de fusion
+                       MaskRow, MaskRowToggle, MaskRowLink, SelectMaskRow, MaskRowAlone, MaskRowOverlay, // les mêmes sur la ligne d'un masque composé
                        Row };          // clic sur une ligne de filtre : le calque devient actif
     // Partie d'une ligne sous un clic droit : chacune a son menu, comme dans Photoshop
     enum class MenuPart { Layer, Thumbnail, Mask, VectorMask, Effects, Empty };

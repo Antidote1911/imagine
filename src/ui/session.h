@@ -475,6 +475,8 @@ public:
     bool moveMask(int by); // de rang dans la liste : l'ordre compte pour soustraire et exclure
     bool renameMask(const QString& name);
     static QString maskName(const img::LayerMask& mask, int k); // vide : « Masque » et son rang
+    static QString maskOpName(img::MaskOp op);
+    static const char* maskOpIcon(img::MaskOp op);
     // Calque › Nouveau › Calque par Copier / par Couper (règles de PhotoCraft) : les pixels sélectionnés (sans
     // sélection, tout le calque) vont sur un nouveau calque au-dessus, et la sélection est désactivée. Sans
     // sélection, « par Copier » duplique le calque. Faux si la zone sélectionnée est vide.

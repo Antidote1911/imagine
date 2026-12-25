@@ -90,6 +90,7 @@ private:
     void alignmentSection(QVBoxLayout* v);
     void updateHeader();
     void maskBody(QVBoxLayout* v);
+    void maskList(QVBoxLayout* sec);
     void refineRow(QVBoxLayout* sec, bool vector);
     void vectorMaskSection(QVBoxLayout* v);
     void frameSection(QVBoxLayout* v, int frame);    // Cadre : taille, position, image, ajustements

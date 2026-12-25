@@ -365,6 +365,7 @@
 {"Calque/Masque de fusion", "Faire apparaître la sélection", "", "layer.layerMask.revealSelection", "Layer/Layer Mask", "Reveal Selection"},
 {"Calque/Masque de fusion", "Masquer la sélection", "", "layer.layerMask.hideSelection", "Layer/Layer Mask", "Hide Selection"},
 {"Calque/Masque de fusion", "D'après la transparence", "", "layer.layerMask.fromTransparency", "Layer/Layer Mask", "From Transparency"},
+{"Calque/Masque de fusion", "Ajouter un masque de plus", "", "layer.layerMask.addAnother", "Layer/Layer Mask", "Add Another Mask"},
 {"Calque/Masque de fusion", "---", "", "---", "Layer/Layer Mask", "---"},
 {"Calque/Masque de fusion", "Supprimer", "", "layer.layerMask.delete", "Layer/Layer Mask", "Delete"},
 {"Calque/Masque de fusion", "Appliquer", "", "layer.layerMask.apply", "Layer/Layer Mask", "Apply"},

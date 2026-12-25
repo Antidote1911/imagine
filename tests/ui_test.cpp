@@ -71171,6 +71171,149 @@ private slots:
         }
     }
 
+    // Masques composés dans les panneaux Calques et Propriétés, et dans le menu
+    void composedMaskPanels()
+    {
+        QSettings().remove(QStringLiteral("layers/thumbnailSize"));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        auto* another = w.command(QStringLiteral("layer.layerMask.addAnother"));
+        QCOMPARE(another->text(), QStringLiteral("Ajouter un masque de plus"));
+        QTRY_COMPARE(list->count(), 2);
+        QVERIFY(!another->isEnabled());
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QTRY_VERIFY(another->isEnabled());
+        s->selectMask(img::Mask::rect(300, 200, {0, 0, 150, 200}), QStringLiteral("Sélection"));
+        another->trigger();
+        another->trigger();
+        // Le calque, une ligne par masque après le premier, puis l'arrière-plan
+        QTRY_COMPARE(list->count(), 4);
+        QCOMPARE(list->item(1)->text(), QStringLiteral("Masque 2"));
+        QCOMPARE(list->item(2)->text(), QStringLiteral("Masque 3"));
+        QCOMPARE(list->item(1)->toolTip(), QStringLiteral("Masque 2 (Croiser)"));
+        QCOMPARE(s->doc().chosenMaskIndex(), 2);
+        const int first = list->sizeHintForRow(0);
+        const auto rect = [&](int row) { return list->visualItemRect(list->item(row)); };
+        const auto thumb = [&](int row) { return QPoint(rect(row).left() + 65, rect(row).center().y()); };
+        const int step = s->history().index();
+        // Clic : le masque de la ligne est choisi, sans étape d'historique ; le premier par sa vignette
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, thumb(1));
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 1);
+        QVERIFY(s->editingMask());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(rect(0).left() + 58 + 56, rect(0).center().y()));
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 0);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(rect(2).center().x(), rect(2).center().y())); // le nom aussi
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 2);
+        QCOMPARE(s->history().index(), step);
+        // Œil, Maj + clic et chaînon : sur le masque de la ligne, qui n'a pas à être choisi
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(rect(1).left() + 8, rect(1).center().y()));
+        QTRY_VERIFY(!s->doc().activeLayer()->mask->at(1).enabled);
+        QCOMPARE(s->render().pixelColor(250, 100), QColor(255, 0, 0));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ShiftModifier, thumb(1));
+        QTRY_VERIFY(s->doc().activeLayer()->mask->at(1).enabled);
+        QCOMPARE(s->render().pixelColor(250, 100), QColor(255, 255, 255));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(rect(1).right() - 13, rect(1).center().y()));
+        QTRY_VERIFY(!s->doc().activeLayer()->mask->at(1).linked);
+        QVERIFY(s->doc().activeLayer()->mask->linked && s->doc().activeLayer()->mask->at(2).linked);
+        // Ctrl + clic : sélection d'après ce masque
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, thumb(1));
+        QTRY_VERIFY(s->doc().hasSelection());
+        QCOMPARE(toQRect(s->doc().selection().bounds()), QRect(0, 0, 150, 200));
+        s->deselect();
+        // Alt + clic : ce masque seul à l'écran ; sur un autre masque, la vue passe à lui
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::AltModifier, thumb(1));
+        QTRY_COMPARE(s->maskView(), 1);
+        QCOMPARE(s->doc().chosenMaskIndex(), 1);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::AltModifier, thumb(2));
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 2);
+        QCOMPARE(s->maskView(), 1);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::AltModifier, thumb(2));
+        QTRY_COMPARE(s->maskView(), 0);
+        QTest::keyRelease(list, Qt::Key_Alt);
+
+        // Propriétés : la liste, l'opération, l'inversion, l'ordre
+        s->chooseMask(1);
+        const auto find = [&](const char* name) { return w.findChild<QWidget*>(QLatin1String(name)); };
+        QTRY_VERIFY(find("maskList") && w.findChild<QListWidget*>(QStringLiteral("maskList"))->currentRow() == 1);
+        QCOMPARE(w.findChild<QListWidget*>(QStringLiteral("maskList"))->count(), 3);
+        auto* ops = w.findChild<QComboBox*>(QStringLiteral("maskOp"));
+        QVERIFY(ops && ops->currentText() == QStringLiteral("Croiser"));
+        ops->setCurrentIndex(1);
+        emit ops->activated(1);
+        QTRY_COMPARE(int(s->chosenMask()->op), int(img::MaskOp::Subtract));
+        QCOMPARE(s->render().pixelColor(50, 100), QColor(255, 255, 255));
+        QCOMPARE(s->render().pixelColor(250, 100), QColor(255, 0, 0));
+        QTRY_COMPARE(list->item(1)->toolTip(), QStringLiteral("Masque 2 (Soustraire)"));
+        QTest::mouseClick(find("maskInverted"), Qt::LeftButton);
+        QTRY_VERIFY(s->chosenMask()->inverted);
+        QCOMPARE(s->render().pixelColor(50, 100), QColor(255, 0, 0));
+        QTRY_VERIFY(find("maskInverted") && qobject_cast<QToolButton*>(find("maskInverted"))->isChecked());
+        QTest::mouseClick(find("maskDown"), Qt::LeftButton);
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 2);
+        QTRY_VERIFY(find("maskDown") && !find("maskDown")->isEnabled() && find("maskUp")->isEnabled());
+        QTest::mouseClick(find("maskUp"), Qt::LeftButton);
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 1);
+        // La liste choisit et désactive
+        QTRY_COMPARE(w.findChild<QListWidget*>(QStringLiteral("maskList"))->currentRow(), 1);
+        w.findChild<QListWidget*>(QStringLiteral("maskList"))->setCurrentRow(0);
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 0);
+        QTRY_COMPARE(w.findChild<QListWidget*>(QStringLiteral("maskList"))->currentRow(), 0);
+        w.findChild<QListWidget*>(QStringLiteral("maskList"))->item(1)->setCheckState(Qt::Unchecked);
+        QTRY_VERIFY(!s->doc().activeLayer()->mask->at(1).enabled);
+        s->undo();
+
+        // Menu contextuel d'un masque
+        s->chooseMask(1);
+        const auto item = [&](const QString& label) {
+            for (const auto& one : w.layerContextItems(s->doc().active(), int(LayersPanel::MenuPart::Mask)))
+                if (one.label == label) return one;
+            return MainWindow::ContextItem{};
+        };
+        QVERIFY(item(QStringLiteral("Soustraire")).checked == 1 && item(QStringLiteral("Croiser")).checked == 0);
+        QVERIFY(item(QStringLiteral("Inverser le masque de fusion")).checked == 1);
+        item(QStringLiteral("Exclure")).run();
+        QCOMPARE(int(s->chosenMask()->op), int(img::MaskOp::Exclude));
+        item(QStringLiteral("Monter le masque")).run();
+        QCOMPARE(s->doc().chosenMaskIndex(), 0);
+        QVERIFY(!item(QStringLiteral("Monter le masque")).enabled && item(QStringLiteral("Descendre le masque")).enabled);
+        s->undo();
+        s->undo();
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+        if (!shots.isEmpty()) {
+            QTest::qWait(150);
+            w.grab().save(shots + QStringLiteral("/masques.png"));
+        }
+        // Beaucoup de masques : les lignes gardent leur hauteur, celle du calque aussi, et le triangle les replie
+        for (int k = 0; k < 20; ++k) QVERIFY(s->addExtraMask());
+        QTRY_COMPARE(list->count(), 24);
+        QVERIFY(list->sizeHintForRow(0) == first && list->sizeHintForRow(5) == 30);
+        QVERIFY(w.findChild<QListWidget*>(QStringLiteral("maskList"))->height() < 160);
+        if (!shots.isEmpty()) {
+            QTest::qWait(150);
+            w.grab().save(shots + QStringLiteral("/masques-nombreux.png"));
+        }
+        list->scrollToTop();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(rect(0).right() - 22 - 12, rect(0).center().y()));
+        QTRY_COMPARE(list->count(), 2);
+        // Supprimer retire le masque choisi ; un calque de réglage et un groupe ont les mêmes lignes
+        w.command(QStringLiteral("layer.layerMask.delete"))->trigger();
+        QCOMPARE(s->doc().activeLayer()->mask->count(), 22);
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        QVERIFY(s->addExtraMask());
+        QTRY_COMPARE(list->item(1)->text(), QStringLiteral("Masque 2"));
+        s->newGroup(QStringLiteral("Groupe"));
+        QVERIFY(s->addMask(Session::MaskKind::HideAll) && s->addExtraMask() && s->setMaskOp(img::MaskOp::Add));
+        QTRY_COMPARE(list->item(1)->toolTip(), QStringLiteral("Masque 2 (Ajouter)"));
+    }
+
     // Un trait dans un masque composé : la même image que recomposée en entier, et seule la zone peinte est annoncée
     void composedMaskStroke()
     {

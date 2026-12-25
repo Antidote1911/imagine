@@ -7897,6 +7897,28 @@ QString Session::maskName(const img::LayerMask& mask, int k)
     return mask.name.empty() ? tr("Masque %1").arg(k + 1) : QString::fromStdString(mask.name);
 }
 
+QString Session::maskOpName(img::MaskOp op)
+{
+    switch (op) {
+    case img::MaskOp::Add: return tr("Ajouter");
+    case img::MaskOp::Subtract: return tr("Soustraire");
+    case img::MaskOp::Intersect: return tr("Croiser");
+    case img::MaskOp::Exclude: return tr("Exclure");
+    }
+    return {};
+}
+
+const char* Session::maskOpIcon(img::MaskOp op)
+{
+    switch (op) {
+    case img::MaskOp::Add: return "square-plus";
+    case img::MaskOp::Subtract: return "square-minus";
+    case img::MaskOp::Intersect: return "squares-intersect";
+    case img::MaskOp::Exclude: return "squares-exclude";
+    }
+    return "square";
+}
+
 void Session::chooseMask(int k)
 {
     const img::Layer* layer = doc_.activeLayer();

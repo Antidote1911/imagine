@@ -1321,6 +1321,7 @@ Interpolation	補間
 Interpolation:	補間方法:
 Interpret Footage	素材を解釈
 Interpret Footage…	素材を解釈…
+Intersect	交差
 Intersect Mask with Selection	選択範囲とマスクの共通範囲
 Intersect Shape Areas	シェイプの重なりを抽出
 Interval:	間隔:
@@ -1783,6 +1784,7 @@ OpenType	OpenType
 Opening	開く
 Open…	開く…
 Operation	操作
+Operation:	操作:
 Optical	オプティカル
 Optimized	最適化
 Options	オプション

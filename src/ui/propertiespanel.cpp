@@ -37,6 +37,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QListWidget>
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
@@ -2152,11 +2153,88 @@ void PropertiesPanel::refineRow(QVBoxLayout* sec, bool vector)
     sec->addWidget(refine);
 }
 
+// Les masques composés du calque : leur liste, dès qu'il y en a deux, puis les commandes du masque choisi
+void PropertiesPanel::maskList(QVBoxLayout* sec)
+{
+    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!l || !l->mask) return;
+    const img::LayerMask& first = *l->mask;
+    const img::LayerMask& chosen = *session_->chosenMask();
+    const int at = session_->doc().chosenMaskIndex();
+    const bool several = first.count() > 1, locked = session_->maskLocked();
+    // Une commande refait le panneau : elle attend que le geste soit fini
+    const auto later = [this](std::function<void(Session*)> run) {
+        QTimer::singleShot(0, this, [this, run = std::move(run)] {
+            if (session_ && session_->hasMask()) run(session_);
+        });
+    };
+    if (several) {
+        auto* list = new QListWidget;
+        list->setObjectName(QStringLiteral("maskList"));
+        list->setAccessibleName(tr("Masques du calque"));
+        list->setIconSize({14, 14});
+        list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        for (int k = 0; k < first.count(); ++k) {
+            const img::LayerMask& m = first.at(k);
+            const QString op = m.inverted ? tr("%1, inversé").arg(Session::maskOpName(m.op)) : Session::maskOpName(m.op);
+            auto* item = new QListWidgetItem(icons::get(QLatin1String(Session::maskOpIcon(m.op))), tr("%1 (%2)").arg(Session::maskName(m, k), op), list);
+            item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            item->setCheckState(m.enabled ? Qt::Checked : Qt::Unchecked);
+            item->setToolTip(item->text());
+        }
+        list->setCurrentRow(at);
+        const int row = std::max(list->sizeHintForRow(0), 18);
+        list->setFixedHeight(row * std::min(first.count(), 6) + 2 * list->frameWidth()); // au-delà de six, la liste défile
+        list->scrollToItem(list->currentItem());
+        connect(list, &QListWidget::currentRowChanged, this, [later](int k) { later([k](Session* s) { s->chooseMask(k); }); });
+        connect(list, &QListWidget::itemChanged, this, [later, list](QListWidgetItem* item) {
+            later([k = list->row(item), on = item->checkState() == Qt::Checked](Session* s) { s->setMaskEnabled(on, -1, k); });
+        });
+        sec->addWidget(list);
+        auto* line = new QHBoxLayout;
+        line->addWidget(new QLabel(tr("Opération :")));
+        auto* ops = new QComboBox;
+        ops->setObjectName(QStringLiteral("maskOp"));
+        ops->setAccessibleName(tr("Opération du masque"));
+        for (const img::MaskOp op : {img::MaskOp::Add, img::MaskOp::Subtract, img::MaskOp::Intersect, img::MaskOp::Exclude})
+            ops->addItem(icons::get(QLatin1String(Session::maskOpIcon(op))), Session::maskOpName(op), int(op));
+        ops->setCurrentIndex(ops->findData(int(chosen.op)));
+        ops->setEnabled(!locked);
+        connect(ops, &QComboBox::activated, this, [later, ops](int i) { later([op = img::MaskOp(ops->itemData(i).toInt())](Session* s) { s->setMaskOp(op); }); });
+        line->addWidget(ops, 1);
+        sec->addLayout(line);
+    }
+    auto* row = new QHBoxLayout;
+    const auto button = [&](const char* name, const char* icon, const QString& tip, bool enabled, std::function<void(Session*)> run) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        b->setAutoRaise(true);
+        b->setEnabled(enabled);
+        connect(b, &QToolButton::clicked, this, [later, run = std::move(run)] { later(run); });
+        row->addWidget(b);
+        return b;
+    };
+    commandButton(row, "layer.layerMask.addAnother", "square-plus");
+    QToolButton* invert = button("maskInverted", "contrast", tr("Inverser le masque de fusion"), !locked, [on = !chosen.inverted](Session* s) { s->setMaskInverted(on); });
+    invert->setCheckable(true);
+    invert->setChecked(chosen.inverted);
+    if (several) {
+        button("maskUp", "chevron-up", tr("Monter le masque"), session_->canMoveMask(-1), [](Session* s) { s->moveMask(-1); });
+        button("maskDown", "chevron-down", tr("Descendre le masque"), session_->canMoveMask(1), [](Session* s) { s->moveMask(1); });
+    }
+    row->addStretch(1);
+    sec->addLayout(row);
+}
+
 void PropertiesPanel::maskBody(QVBoxLayout* v)
 {
     QVBoxLayout* sec = section(v, tr("Masque de fusion"));
-    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
-    maskSliders(this, sec, QStringLiteral("mask"), l && l->mask ? l->mask->density : 1.f, l && l->mask ? l->mask->feather : 0.f, l && l->mask,
+    const img::LayerMask* chosen = session_ ? session_->chosenMask() : nullptr;
+    maskList(sec);
+    maskSliders(this, sec, QStringLiteral("mask"), chosen ? chosen->density : 1.f, chosen ? chosen->feather : 0.f, chosen,
                 [this](float d, float f, bool validate) {
                     if (session_) session_->setMaskProperties(d, f, validate);
                 }, [this] {

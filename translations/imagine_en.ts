@@ -10143,6 +10143,14 @@ or drop a file in the window.</translation>
         <source>Supprimer le masque vectoriel</source>
         <translation>Delete Vector Mask</translation>
     </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>%1, inversé</source>
+        <translation>%1, inverted</translation>
+    </message>
 </context>
 <context>
     <name>lensfun::LensSearch</name>
@@ -15539,6 +15547,30 @@ Do you want to continue?</translation>
     <message>
         <source>%1 calques</source>
         <translation>%1 layers</translation>
+    </message>
+    <message>
+        <source>Inverser le masque de fusion</source>
+        <translation>Invert Layer Mask</translation>
+    </message>
+    <message>
+        <source>Monter le masque</source>
+        <translation>Move Mask Up</translation>
+    </message>
+    <message>
+        <source>Descendre le masque</source>
+        <translation>Move Mask Down</translation>
+    </message>
+    <message>
+        <source>Renommer le masque…</source>
+        <translation>Rename Mask…</translation>
+    </message>
+    <message>
+        <source>Renommer le masque de fusion</source>
+        <translation>Rename Layer Mask</translation>
+    </message>
+    <message>
+        <source>Sélection d&apos;après le résultat des masques</source>
+        <translation>Selection from the Result of the Masks</translation>
     </message>
 </context>
 <context>
@@ -21464,6 +21496,38 @@ Do you want to continue?</translation>
     <message>
         <source>Interligne</source>
         <translation>Line spacing</translation>
+    </message>
+    <message>
+        <source>Masques du calque</source>
+        <translation>Layer Masks</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>%1, inversé</source>
+        <translation>%1, inverted</translation>
+    </message>
+    <message>
+        <source>Opération :</source>
+        <translation>Operation:</translation>
+    </message>
+    <message>
+        <source>Opération du masque</source>
+        <translation>Mask Operation</translation>
+    </message>
+    <message>
+        <source>Inverser le masque de fusion</source>
+        <translation>Invert Layer Mask</translation>
+    </message>
+    <message>
+        <source>Monter le masque</source>
+        <translation>Move Mask Up</translation>
+    </message>
+    <message>
+        <source>Descendre le masque</source>
+        <translation>Move Mask Down</translation>
     </message>
 </context>
 <context>
@@ -28146,6 +28210,46 @@ Do you want to continue?</translation>
         <source>Les calques ne peuvent pas être copiés entre les modes de couleur de ces deux documents.</source>
         <translation>The layers cannot be copied between the color modes of these two documents.</translation>
     </message>
+    <message>
+        <source>Ajouter un masque de plus</source>
+        <translation>Add Another Mask</translation>
+    </message>
+    <message>
+        <source>Ajouter</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Soustraire</source>
+        <translation>Subtract</translation>
+    </message>
+    <message>
+        <source>Croiser</source>
+        <translation>Intersect</translation>
+    </message>
+    <message>
+        <source>Exclure</source>
+        <translation>Exclude</translation>
+    </message>
+    <message>
+        <source>Masque %1</source>
+        <translation>Mask %1</translation>
+    </message>
+    <message>
+        <source>Inverser le masque de fusion</source>
+        <translation>Invert Layer Mask</translation>
+    </message>
+    <message>
+        <source>Opération du masque de fusion</source>
+        <translation>Layer Mask Operation</translation>
+    </message>
+    <message>
+        <source>Ordre des masques de fusion</source>
+        <translation>Layer Mask Order</translation>
+    </message>
+    <message>
+        <source>Renommer le masque de fusion</source>
+        <translation>Rename Layer Mask</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -34615,6 +34719,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Les points d&apos;angle de la déformation seront lisses à la réouverture du PSD. Enregistrez au format .imagine pour les conserver.</source>
         <translation>The corner points of the warp will be smooth when the PSD is reopened. Save in the .imagine format to keep them.</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (masques composés illisibles).</source>
+        <translation>The file is damaged (unreadable compound masks).</translation>
+    </message>
+    <message>
+        <source>un PSD n&apos;a qu&apos;un masque de fusion par calque : les masques composés sont fusionnés en un seul</source>
+        <translation>a PSD has only one layer mask per layer: the compound masks are merged into one</translation>
     </message>
 </context>
 <context>
