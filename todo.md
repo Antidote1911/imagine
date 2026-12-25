@@ -92,6 +92,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   `Session::fillFrame`, essais `frameFilledFromLayersPanel` et `moveToolDragsToAnotherDocument`.
 - [x] L'interlignage automatique passe dans les actions `.atn` (clé `autoLeadingPercentage`, écrite hors de 120 % ; série 264). La clé vient des
   descripteurs de texte de Photoshop, PhotoCraft ne l'écrit pas ; pas essayé dans Photoshop.
+- Contrôle de la série 264 : 998 essais d'interface et `core_test` sans échec ; 56 essais liés sous AddressSanitizer et UBSan et 4 du cœur sous
+  ThreadSanitizer, aucun défaut.
 - [ ] Remplir un cadre par glisser n'est pas enregistré dans une action.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
