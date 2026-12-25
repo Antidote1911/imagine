@@ -1352,6 +1352,14 @@ private:
     bool composesApart() const;
     void composeApart();
     void apartDone(const Apart* job);
+    // Les calques qu'une carte de Dispersion lie, en direct pendant un geste
+    void askLive(LiveViews& views);
+    void showLiveLinks(const img::Rect& r, const LiveViews& views);
+    void redrawLive();
+    bool liveWide_ = false;
+    img::Rect liveUnshown_; // arrivé entre deux mouvements : dessiné avec le prochain, ou par ce minuteur si le geste s'arrête
+    QTimer liveTimer_;
+    std::vector<img::Rect> sinceLive_; // changé depuis la copie du document que lit ce calcul
     // Un trait en retard laisse l'événement de dessin derrière la file des positions : l'image est alors redessinée d'ici
     void showLateStroke();
     qint64 strokeShownNs_ = 0, strokeFrameNs_ = 0; // la dernière image du trait (strokeClock_), et ce qu'a pris un tel dessin

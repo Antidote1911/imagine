@@ -466,6 +466,7 @@ add_library(imagine_ui STATIC
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
     src/ui/swatchespanel.h src/ui/swatchespanel.cpp
     src/ui/session.h      src/ui/session.cpp
+    src/ui/livelinks.h    src/ui/livelinks.cpp
     src/ui/imageio.h      src/ui/imageio.cpp
     src/ui/dicom.h        src/ui/dicom.cpp
     src/ui/jpegreader.h   src/ui/jpegreader.cpp

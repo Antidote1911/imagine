@@ -99,6 +99,15 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     for (const auto signal : {&Session::layersChanged, &Session::historyChanged, &Session::selectionChanged, &Session::sizeChanged, &Session::pathsChanged, &Session::timelineChanged, &Session::layerDropChanged})
         connect(this, signal, this, changed);
     connect(this, &Session::pixelsChanged, this, changed);
+    hasLinks_ = img::hasDisplaceLinks(doc_);
+    connect(this, &Session::historyChanged, this, [this] { hasLinks_ = img::hasDisplaceLinks(doc_); });
+    connect(this, &Session::pixelsChanged, this, &Session::followLinks);
+    connect(this, &Session::layersChanged, this, &Session::followLinks);
+    livePool_.setMaxThreadCount(1);
+    liveRest_.setSingleShot(true);
+    connect(&liveRest_, &QTimer::timeout, this, [this] {
+        if (std::exchange(liveAgain_, false)) startLive();
+    });
     connect(this, &Session::layersChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::pixelsChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::historyChanged, this, &Session::clearLayerDrop);
@@ -1128,7 +1137,9 @@ void Session::commit(const QString& label, img::History::Change change)
     emit historyChanged();
     emit committed(QString::fromStdString(name));
     if (backgroundChanged) emit layersChanged();
-    if (linksLater) startLinks();
+    if (!linksLater) return dropLive();
+    stopLive(); // ce qu'il a montré reste jusqu'au résultat exact
+    startLinks();
 }
 
 void Session::refreshLinks()
@@ -1139,7 +1150,7 @@ void Session::refreshLinks()
     try {
         img::refreshDisplaceLinks(made);
     } catch (const std::bad_alloc&) {
-        return; // l'état suivant essaiera encore
+        return dropLive(); // l'état suivant essaiera encore
     }
     keepLinks(before, made);
 }
@@ -1149,9 +1160,11 @@ void Session::keepLinks(const img::Document& before, const img::Document& made)
     std::vector<img::Layer> layers = doc_.layers();
     const img::Rect r = img::takeRefreshed(layers, before, made);
     history_.updateLayers(before, made);
-    if (r.empty()) return;
-    for (int i = 0; i < doc_.layerCount(); ++i) doc_.layer(i) = std::move(layers[static_cast<size_t>(i)]);
-    emit pixelsChanged(toQRect(r));
+    if (!r.empty()) {
+        for (int i = 0; i < doc_.layerCount(); ++i) doc_.layer(i) = std::move(layers[static_cast<size_t>(i)]);
+        emit pixelsChanged(toQRect(r));
+    }
+    dropLive();
 }
 
 // Le document part tel qu'il est dans l'état qui vient d'être enregistré
@@ -1193,6 +1206,7 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     // le choisit qu'après ses points
     if (const auto now = this->workChosen(); workChosen && now && *workChosen != *now) doc_.activePath = *workChosen ? shownWorkPath(true) : -1;
     dropFloating();
+    dropLive();
     readSamplers();
     setModified(true);
     // Masque filtrant en cours de modification : la copie repart de l'état rétabli
@@ -6447,16 +6461,20 @@ void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&
 // de fusion applique alors les masques fixes dans le document, avant les styles et l'écrêtage.
 img::Document Session::maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline) const
 {
-    const Floating& f = *floating_;
-    img::Document preview = doc_;
-    const int margin = doc_.styleMargin();
+    return transformPreview(doc_, *floating_, h, method, warp, hardOutline);
+}
+
+img::Document Session::transformPreview(const img::Document& doc, const Floating& f, const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline)
+{
+    img::Document preview = doc;
+    const int margin = doc.styleMargin();
     img::ProjectionOptions options;
-    options.clip = img::Rect{-margin, -margin, doc_.width() + 2 * margin, doc_.height() + 2 * margin};
+    options.clip = img::Rect{-margin, -margin, doc.width() + 2 * margin, doc.height() + 2 * margin};
     // Une translation en pixels entiers déplace l'origine des tuiles, même pour une grande image.
     const double dx = h.m[2], dy = h.m[5];
     const bool shift = !warp && std::abs(dx) <= (1 << 20) && std::abs(dy) <= (1 << 20) && dx == std::round(dx) && dy == std::round(dy)
                        && h.m == img::homographyOf(img::Affine::translation(dx, dy)).m;
-    const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
+    const img::Resample maskMethod = img::freeTransformMaskMethod(doc, method);
     const auto project = [&](const img::Layer& source, bool mask) {
         if (shift) {
             img::Layer moved = source;
@@ -6507,7 +6525,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
         }
     };
     if (f.members.empty()) {
-        move(f.layer, f.original, f.source, f.selection.empty() ? nullptr : &doc_.layer(f.layer), f.bare);
+        move(f.layer, f.original, f.source, f.selection.empty() ? nullptr : &doc.layer(f.layer), f.bare);
     } else {
         for (size_t k = 0; k < f.members.size(); ++k) {
             const Floating::Part* part = f.part(k);
@@ -9991,6 +10009,7 @@ void Session::finishLate()
 
 void Session::dropLate()
 {
+    stopLive();
     if (!late_) return;
     qApp->removeEventFilter(this);
     late_->cancel = true;
@@ -10000,7 +10019,11 @@ void Session::dropLate()
     filterRender_.reset();
 }
 
-Session::~Session() { dropLate(); }
+Session::~Session()
+{
+    dropLate();
+    livePool_.waitForDone();
+}
 
 // Un geste, une touche, une fermeture : le document qu'ils trouvent est celui d'après le rendu. Regarder l'image ou les menus
 // n'attend pas
