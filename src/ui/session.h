@@ -362,6 +362,9 @@ public:
     // Calques sélectionnés glissés ensemble dans le panneau Calques (Alt : leurs copies) ; la place est celle de
     // Document::moveBlocks, donnée par le calque de référence ref : sous lui (dans son groupe ouvert, into) ou au-dessus ;
     // ref < 0 : en bas de la pile
+    // Le calque content, un objet dynamique ou des pixels qui le deviennent, prend la place de l'image du cadre (PhotoCraft
+    // layer.frame.setContent). Faux : rien n'a changé, error dit pourquoi
+    bool fillFrame(uint64_t frame, uint64_t content, bool copy = false, QString* error = nullptr);
     bool moveSelectedBlocks(int ref, bool into, int depth, bool copy);
     void previewLayerDrop(int layer, int ref, bool into, int depth, bool copy);
     void clearLayerDrop();

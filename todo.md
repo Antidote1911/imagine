@@ -86,8 +86,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Contrôle de la série 262 : 997 essais d'interface et `core_test` sans échec ; 47 essais liés sous AddressSanitizer et UBSan et 3 du cœur sous
   ThreadSanitizer, aucun défaut. Le recalcul différé de l'interface n'est pas passé sous ThreadSanitizer.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
-- [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
-- [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.
+- [x] Un calque lâché sur un cadre en devient l'image, comme dans PhotoCraft (`layer.frame.setContent`), depuis le panneau Calques ou sur l'image
+  après un détour par un autre onglet. Avant, le panneau l'ajoutait à côté de l'image du cadre, qui en contenait alors deux. Des pixels lâchés sur un
+  cadre déjà rempli ne changent rien ; un objet dynamique remplace l'image ; plusieurs calques à la fois sont refusés (série 264).
+  `Session::fillFrame`, essais `frameFilledFromLayersPanel` et `moveToolDragsToAnotherDocument`.
+- [x] L'interlignage automatique passe dans les actions `.atn` (clé `autoLeadingPercentage`, écrite hors de 120 % ; série 264). La clé vient des
+  descripteurs de texte de Photoshop, PhotoCraft ne l'écrit pas ; pas essayé dans Photoshop.
+- [ ] Remplir un cadre par glisser n'est pas enregistré dans une action.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

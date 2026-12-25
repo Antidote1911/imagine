@@ -2025,6 +2025,8 @@ static std::unique_ptr<img::Document> reordered(const img::Document& source, int
         doc.setActive(layer);
         doc.maskView = 0;
     }
+    // Un cadre n'a que son image : on la lui donne par fillFrame()
+    if (const int holder = into ? ref : ref >= 0 ? doc.parentOf(ref) : -1; holder >= 0 && doc.layer(holder).frame && depth > doc.depth(holder)) return {};
     int at = ref + (into ? 0 : 1);
     // Le bord du dernier enfant peut encore viser l’intérieur du groupe déplacé.
     for (int top : doc.selectedBlocks()) {
@@ -2079,6 +2081,43 @@ bool Session::moveSelectedBlocks(int ref, bool into, int depth, bool copy)
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(copy ? (doc_.selectedBlocks().size() > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque")) : tr("Ordre des calques"));
+    return true;
+}
+
+bool Session::fillFrame(uint64_t frame, uint64_t content, bool copy, QString* error)
+{
+    const auto indexOf = [](const img::Document& d, uint64_t uid) {
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).uid == uid) return i;
+        return -1;
+    };
+    const auto refuse = [&](const QString& why) {
+        if (error) *error = why;
+        return false;
+    };
+    const int f = indexOf(doc_, frame), c = indexOf(doc_, content);
+    if (f < 0 || c < 0 || !doc_.layer(f).frame || img::frameContent(doc_, f) == c) return false;
+    const img::Layer& source = doc_.layer(c);
+    if (!source.hasPixels() || source.group || source.text || source.shape || source.video)
+        return refuse(tr("Un cadre ne prend qu'un calque de pixels ou un objet dynamique."));
+    if (img::frameLocked(doc_, f)) return refuse(tr("Le cadre est verrouillé."));
+    if (source.positionLocked()) return refuse(tr("Impossible de déplacer le calque : sa position est verrouillée."));
+    img::Document d = doc_;
+    for (int i = 0; i < d.layerCount(); ++i) d.layer(i).selected = false;
+    d.setActive(c);
+    if (!source.smart && !img::convertToSmartObject(d)) return refuse(tr("Le calque est vide."));
+    img::Layer child = d.layer(d.activeOrNone());
+    child.clipped = false;
+    std::vector<img::Layer> layers = (copy ? doc_ : d).layers();
+    if (!copy) std::erase_if(layers, [&](const img::Layer& l) { return l.uid == child.uid; });
+    child.uid = copy ? img::newLayerUid() : content; // la conversion en avait donné un autre
+    d.restore(std::move(layers), 0, doc_.selection());
+    img::putInFrame(d, indexOf(d, frame), std::move(child));
+    doc_ = std::move(d);
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Remplacer le contenu du cadre"));
     return true;
 }
 

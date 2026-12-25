@@ -23410,6 +23410,14 @@ static void testActionsAtn()
         const auto text = atn::newTextOp(typed, 100, 60, 300);
         CHECK(text);
         if (text) played({*text}, "Mk  ");
+        // L'interlignage automatique du paragraphe, écrit seulement hors de sa valeur de départ
+        const auto standard = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {{.command = kActionPhotoshopStep, .values = {atn::value(*text)}}}}}}}, report);
+        const std::string_view key = "autoLeadingPercentage";
+        CHECK(std::ranges::search(standard, key, [](auto c, char k) { return static_cast<char>(c) == k; }).empty());
+        typed.autoLeading = 150;
+        const auto spaced = atn::newTextOp(typed, 100, 60, 300);
+        CHECK(spaced && spaced->text != text->text);
+        if (spaced) played({*spaced}, "Mk  ");
 
         // Un geste sans évènement fidèle : gardé tel quel pour Imagine, et signalé
         Path plain; // un seul contour : les deux règles se valent, l'étape de Photoshop convient

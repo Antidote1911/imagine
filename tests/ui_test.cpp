@@ -22322,6 +22322,35 @@ private slots:
         QCOMPARE(from->doc().layerCount(), 2);
         QCOMPARE(to->doc().layerCount(), 2);
         to->undo();
+        // Revenu sur un cadre de son propre document, le calque en devient l'image
+        {
+            const uint64_t uid = from->doc().layer(blue).uid;
+            QVERIFY(from->editLayers([](img::Document& doc) { return img::makeFrame(doc, img::rectShape(200, 100, 60, 60), {}, "Cadre") >= 0; }, QStringLiteral("Cadre")));
+            for (int i = 0; i < from->doc().layerCount(); ++i)
+                if (from->doc().layer(i).uid == uid) from->setActiveLayer(i);
+            const int before = from->history().count();
+            show(b);
+            show(a);
+            send(a, QEvent::MouseButtonPress, a->mapToGlobal(at(a, {50, 60})));
+            send(a, QEvent::MouseMove, a->mapToGlobal(at(a, {62, 69})));
+            send(a, QEvent::MouseMove, tabAt(b));
+            QCOMPARE(w.currentCanvas(), b);
+            send(&w, QEvent::MouseMove, tabAt(a));
+            QCOMPARE(w.currentCanvas(), a);
+            QCoreApplication::processEvents();
+            const QPoint over = a->mapToGlobal(at(a, {230, 130}));
+            send(&w, QEvent::MouseMove, over);
+            send(&w, QEvent::MouseButtonRelease, over);
+            QCoreApplication::processEvents();
+            const int frame = img::frameAt(from->doc(), 230, 130);
+            QVERIFY(frame >= 0);
+            const int inside = img::frameContent(from->doc(), frame);
+            QVERIFY(inside >= 0);
+            QCOMPARE(from->doc().layer(inside).uid, uid);
+            QCOMPARE(from->history().count(), before + 1);
+            from->undo();
+            from->undo();
+        }
         // Échap pendant le passage : rien
         show(a);
         send(a, QEvent::MouseButtonPress, a->mapToGlobal(at(a, {50, 60})));
@@ -50924,6 +50953,83 @@ private slots:
         const auto b = *s->doc().layer(f + 1).vmask->path.controlBounds();
         QCOMPARE(b[3] - b[1], 60.0);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Adapter le cadre au contenu"));
+    }
+
+    // Un calque lâché sur la ligne d'un cadre en devient l'image ; le cadre n'en a jamais deux
+    void frameFilledFromLayersPanel()
+    {
+        img::Document doc(120, 80);
+        doc.addLayer("Fond");
+        const int f = img::makeFrame(doc, img::rectShape(30, 20, 60, 40), {}, "Cadre");
+        const int red = doc.addLayer("Rouge");
+        doc.layer(red).pixels.fillRect({20, 10, 40, 30}, {255, 0, 0, 255});
+        const int blue = doc.addLayer("Bleu");
+        doc.layer(blue).pixels.fillRect({10, 10, 40, 30}, {0, 0, 255, 255});
+        const auto frame = doc.layer(f).uid, redUid = doc.layer(red).uid, blueUid = doc.layer(blue).uid;
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        const auto& d = s.doc();
+        const auto indexOf = [&](uint64_t uid) {
+            for (int i = 0; i < d.layerCount(); ++i)
+                if (d.layer(i).uid == uid) return i;
+            return -1;
+        };
+        LayersPanel panel;
+        panel.setSession(&s);
+        panel.resize(420, 480);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        const auto onFrame = [&] {
+            for (int row = 0; row < list->count(); ++row)
+                if (list->item(row)->text() == QStringLiteral("Cadre")) return list->visualItemRect(list->item(row)).center();
+            return QPoint(-4, -4);
+        };
+        const auto rowOf = [&](const QString& name) {
+            for (int row = 0; row < list->count(); ++row)
+                if (list->item(row)->text() == name) return row;
+            return -1;
+        };
+        const auto children = [&] {
+            int n = 0;
+            for (int i = 0; i < d.layerCount(); ++i) n += d.parentOf(i) == indexOf(frame);
+            return n;
+        };
+        QTRY_COMPARE(list->count(), 4);
+        const int steps = s.history().index();
+        // Un cadre vide prend des pixels, devenus objet dynamique, sans les déplacer
+        QVERIFY(panel.dropLayers(rowOf(QStringLiteral("Rouge")), onFrame(), false));
+        QCOMPARE(children(), 1);
+        QCOMPARE(d.layerCount(), 4);
+        const int content = img::frameContent(d, indexOf(frame));
+        QCOMPARE(d.layer(content).uid, redUid);
+        QVERIFY(d.layer(content).smart);
+        QCOMPARE(img::contentBounds(d.layer(content)), (img::Rect{20, 10, 40, 30}));
+        QCOMPARE(d.activeOrNone(), indexOf(frame));
+        QCOMPARE(s.history().index(), steps + 1);
+        QCOMPARE(s.history().label(steps + 1), QStringLiteral("Remplacer le contenu du cadre"));
+        // Un cadre plein refuse d'autres pixels
+        QCoreApplication::processEvents();
+        QVERIFY(!panel.dropLayers(rowOf(QStringLiteral("Bleu")), onFrame(), false));
+        QCOMPARE(s.history().index(), steps + 1);
+        QCOMPARE(d.layerCount(), 4);
+        // mais un objet dynamique y remplace l'image ; Alt garde l'original
+        s.setActiveLayer(indexOf(blueUid));
+        QVERIFY(s.fillFrame(frame, blueUid, true));
+        QCOMPARE(d.layerCount(), 4);
+        QCOMPARE(children(), 1);
+        QVERIFY(indexOf(blueUid) >= 0 && indexOf(redUid) < 0 && !d.layer(indexOf(blueUid)).smart);
+        QCOMPARE(QString::fromStdString(d.layer(img::frameContent(d, indexOf(frame))).name), QStringLiteral("Bleu"));
+        // Rien ne passe par le déplacement ordinaire
+        s.setActiveLayer(indexOf(blueUid));
+        QVERIFY(!s.moveSelectedBlocks(indexOf(frame), true, d.depth(indexOf(frame)) + 1, false));
+        QCOMPARE(children(), 1);
+        QString why;
+        QVERIFY(!s.fillFrame(frame, frame, false, &why) && !why.isEmpty()); // un cadre n'est pas une image
+        s.undo();
+        QVERIFY(indexOf(redUid) >= 0);
+        s.undo();
+        QCOMPARE(children(), 0);
+        QVERIFY(!d.layer(indexOf(redUid)).smart);
     }
 
     void frameThumbnails()

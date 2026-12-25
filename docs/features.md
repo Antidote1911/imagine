@@ -365,6 +365,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a single Undo puts them all back. Hold Alt to copy the selected layers.
   As you drag, the canvas previews the move or copy, including the effect of a group mask.
   Press Escape to cancel the preview without adding a history step.
+- Drop a pixel layer on the row of an empty frame to make it the frame’s image. In a frame that already has an image,
+  only a smart object replaces it. The image keeps its place in the document.
 - Alt-click a folder triangle to expand or collapse all groups. Right-click the triangle to open or close
   just that group or all the others. To collapse groups and restore their previous state with **Undo**,
   choose **Collapse All Groups** from the Layers panel menu.

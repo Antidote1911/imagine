@@ -407,6 +407,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de la ligne du groupe quand elle s’encadre pour y placer le calque. Le groupe peut être vide ou fermé.
   Pour déplacer plusieurs calques, sélectionnez-les avec Ctrl ou Maj puis faites glisser l’un d’eux. Ils gardent
   leur ordre et une seule annulation les remet à leur place. Maintenez Alt pour les copier.
+- Relâchez un calque de pixels sur la ligne d’un cadre vide pour en faire son image. Sur un cadre déjà rempli, seul un
+  objet dynamique remplace l’image. L’image garde sa place dans le document.
   Pendant le glissement, la toile montre le résultat du déplacement ou de la copie, y compris sous le masque
   d’un dossier. Échap annule l’aperçu sans ajouter d’étape à l’historique.
 - Alt + clic sur le triangle d’un dossier ouvre ou ferme tous les groupes. Un clic droit sur le triangle

@@ -9732,6 +9732,10 @@ or drop a file in the window.</translation>
 <context>
     <name>LayersPanel</name>
     <message>
+        <source>Un cadre ne contient qu&apos;une image.</source>
+        <translation>A frame holds only one image.</translation>
+    </message>
+    <message>
         <source>Type</source>
         <translation>Kind</translation>
     </message>
@@ -26882,6 +26886,22 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Un cadre ne prend qu&apos;un calque de pixels ou un objet dynamique.</source>
+        <translation>A frame only takes a pixel layer or a smart object.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer le calque : sa position est verrouillée.</source>
+        <translation>Cannot move the layer: its position is locked.</translation>
+    </message>
+    <message>
+        <source>Le calque est vide.</source>
+        <translation>The layer is empty.</translation>
+    </message>
+    <message>
+        <source>Remplacer le contenu du cadre</source>
+        <translation>Replace Frame Contents</translation>
+    </message>
     <message>
         <source>Impossible de coller : le groupe du calque est verrouillé.</source>
         <translation>Could not paste: the layer’s group is locked.</translation>

@@ -1743,6 +1743,10 @@ std::optional<NewText> textOf(const Descriptor& t)
     out.text.align = align == "Cntr" ? TextContent::Align::Center : align == "Rght" ? TextContent::Align::Right : TextContent::Align::Left;
     for (const char* key : {"firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"})
         if (num(*p, key, 0) != 0) return std::nullopt;
+    // 1,2 pour 120 % ; absent, la valeur de départ
+    const double lead = num(*p, "autoLeadingPercentage", 1.2) * 100;
+    if (!std::isfinite(lead) || lead < 0 || lead > ParaStyle::kMaxAutoLeading) return std::nullopt;
+    out.text.autoLeading = static_cast<float>(lead);
     static constexpr std::pair<const char*, TextContent::AntiAlias> anti[] = {
         {"Anno", TextContent::AntiAlias::None}, {"antiAliasSharp", TextContent::AntiAlias::Sharp}, {"AnCr", TextContent::AntiAlias::Crisp}, {"AnSt", TextContent::AntiAlias::Strong}, {"AnSm", TextContent::AntiAlias::Smooth}};
     const auto smooth = std::ranges::find(anti, t.enumValue("AntA"), [](const auto& a) { return std::string_view(a.first); });
@@ -3665,6 +3669,7 @@ std::optional<Op> newTextOp(const TextContent& t, int width, int height, double 
     Descriptor run("Txtt"), para("paragraphStyleRange"), look("paragraphStyle");
     run.with("From", Value::integer(0)).with("T   ", end).with("TxtS", Value::obj(std::move(style)));
     look.with("Algn", Value::enumeration("Alg ", t.align == TextContent::Align::Center ? "Cntr" : t.align == TextContent::Align::Right ? "Rght" : "Left"));
+    if (t.autoLeading != ParaStyle::kAutoLeading) look.with("autoLeadingPercentage", Value::dbl(double{t.autoLeading} / 100));
     para.with("From", Value::integer(0)).with("T   ", end).with("paragraphStyle", Value::obj(std::move(look)));
     Descriptor d("TxLr");
     d.with("Txt ", Value::str(t.text)).with("TxtC", point("Pnt ", t.m[4] * 100 / width, t.m[5] * 100 / height, Op::Percent)).with("Ornt", Value::enumeration("Ornt", "Hrzn"));
