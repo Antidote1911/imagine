@@ -871,6 +871,36 @@ static void testRawFiles()
     const auto restored = decoded.layer(0).smart->raw;
     CHECK(restored == decoded.layer(1).smart->raw && *restored->bytes == dng);
     CHECK(restored->crop == crop && restored->settings == source->settings && restored->method == source->method);
+    {
+        // Dans l'historique enregistré, la source d'un état n'est écrite qu'une fois, même si le document ne l'a plus
+        History h;
+        h.reset(doc, "Ouvrir");
+        h.setStored(true);
+        const size_t alone = encodeDocument(doc).size();
+        const auto open = [&](size_t& size) {
+            std::vector<uint8_t> file;
+            CHECK(encodeDocument(doc, h.store(), uint64_t{1} << 40, memorySink(file)));
+            size = file.size();
+            Document back;
+            StoredHistory history;
+            const auto place = decodeDocument(memorySource(file), back, error) ? findHistory(memorySource(file)) : std::nullopt;
+            CHECK(place && decodeHistory(memorySource(file), *place, back, history, uint64_t{1} << 40, error));
+            for (const StoredState& s : history.states)
+                for (const Layer& l : s.doc.layers()) CHECK(l.smart && l.smart->raw && *l.smart->raw->bytes == dng && l.smart->raw == history.states[0].doc.layer(1).smart->raw);
+        };
+        size_t with = 0, gone = 0;
+        doc.removeLayer(0);
+        h.push(doc, "Supprimer");
+        open(with);
+        CHECK(with < alone + dng.size() / 2 + 4096);
+        doc.addLayer("Vide");
+        doc.removeLayer(0);
+        CHECK(h.count() == 2);
+        std::vector<uint8_t> file;
+        CHECK(encodeDocument(doc, h.store(), uint64_t{1} << 40, memorySink(file)));
+        gone = file.size();
+        CHECK(gone > dng.size() && gone < alone + dng.size() / 2); // et son contenu
+    }
     CHECK(!decodeRaw(std::span(dng).first(50), image, RawDemosaic::Ahd, error) && !error.empty());
 }
 
@@ -30210,7 +30240,7 @@ static void testComposedMaskFiles()
         std::vector<uint8_t> f;
         (f = bytes)[8] = 2; // version qui ne connaît pas les masques composés
         CHECK(refused(f));
-        (f = bytes)[8] = 9; // pas encore écrite
+        (f = bytes)[8] = 10; // pas encore écrite
         CHECK(refused(f));
         for (const size_t chunk : {first, second}) {
             (f = bytes)[chunk + 12] = 4; // opération inconnue
@@ -30681,7 +30711,7 @@ static void testDynamicMaskFiles()
         std::vector<uint8_t> f;
         (f = bytes)[8] = 4; // version qui ne connaît pas les masques dynamiques
         CHECK(refused(f));
-        (f = bytes)[8] = 9;
+        (f = bytes)[8] = 10;
         CHECK(refused(f));
         for (const auto& [offset, value] : {std::pair<size_t, uint8_t>{0, 4}, {0, 2}, {1, 3}, {2, 2}, {3, 2}}) { // rang absent ou déjà pris, sorte, source, attente
             (f = bytes)[body + offset] = value;
@@ -31142,7 +31172,7 @@ static void testPropertyLinkFiles()
     std::vector<uint8_t> f;
     (f = bytes)[8] = 5; // une version qui ne connaît pas ce lien
     CHECK(!read(f, x));
-    (f = bytes)[8] = 9;
+    (f = bytes)[8] = 10;
     CHECK(!read(f, x));
     (f = bytes)[body + 1] = 0xff; // un groupe d'un seul calque
     CHECK(read(f, x) && !hasPropertyLinks(x.layers()));
@@ -34995,6 +35025,315 @@ static void testHistoryScratch()
 #ifndef _WIN32
     CHECK(std::filesystem::is_empty(dir)); // le fichier n'a déjà plus de nom
 #endif
+}
+
+// Le même historique dans le fichier .imagine
+static void testStoredHistory()
+{
+    using namespace img;
+    const auto dir = std::filesystem::temp_directory_path() / ("imagine-historique-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::shared_ptr<void> clean(nullptr, [&dir](void*) {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        CHECK(!ec && !std::filesystem::exists(dir));
+    });
+    ScratchStore store;
+    store.space = [](const std::filesystem::path&) { return std::nullopt; };
+    store.configure({dir}, 0);
+    uint32_t seed = 7;
+    const auto next = [&seed] {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        return seed ^= seed << 5;
+    };
+    const auto paint = [&](TileBuffer& b, bool gray) {
+        Tile& t = b.writable(static_cast<int>(next() % 3), static_cast<int>(next() % 2));
+        uint8_t v = 0;
+        for (size_t i = 0; i < t.px.size(); i += 4) {
+            if (i % 256 == 0) v = static_cast<uint8_t>(next() >> 9);
+            t.px[i] = v;
+            t.px[i + 1] = gray ? v : static_cast<uint8_t>(v / 2);
+            t.px[i + 2] = gray ? v : static_cast<uint8_t>(i >> 10);
+            t.px[i + 3] = 255;
+        }
+    };
+    // Les octets du document, sans les identifiants que chaque lecture renouvelle
+    const auto picture = [](const Document& from) {
+        Document d = from;
+        std::map<uint64_t, uint64_t> ids;
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).smart) {
+                auto sm = std::make_shared<SmartObject>(*d.layer(i).smart);
+                sm->contentsId = ids.try_emplace(sm->contentsId, ids.size() + 1).first->second;
+                d.layer(i).smart = std::move(sm);
+            }
+        for (Slice& s : d.slices) s.layerUid = 0;
+        return encodeDocument(d);
+    };
+    // Tous les états, dans l'ordre : la liste, les branches, les instantanés
+    const auto pictures = [&](const StoredHistory& h) {
+        std::vector<std::vector<uint8_t>> out;
+        for (const StoredState& s : h.states) out.push_back(picture(s.doc));
+        for (const StoredBranch& b : h.branches)
+            for (const StoredState& s : b.states) out.push_back(picture(s.doc));
+        for (const StoredSnapshot& s : h.snapshots) out.push_back(picture(s.state.doc));
+        return out;
+    };
+    const auto encoded = [](const Document& d, const History& h, uint64_t limit, HistorySaved* saved = nullptr) {
+        std::vector<uint8_t> file;
+        CHECK(encodeDocument(d, h.store(), limit, memorySink(file), {}, saved));
+        return file;
+    };
+    constexpr uint64_t kRoom = uint64_t{1} << 40;
+    struct Opened {
+        Document doc;
+        StoredHistory history;
+        bool document = false, stored = false;
+        std::string error;
+    };
+    const auto open = [&](const std::vector<uint8_t>& file, uint64_t room = uint64_t{1} << 40) {
+        Opened o;
+        const FileSource source = memorySource(file);
+        o.document = decodeDocument(source, o.doc, o.error);
+        const auto place = o.document ? findHistory(source) : std::nullopt;
+        o.stored = place && decodeHistory(source, *place, o.doc, o.history, room, o.error);
+        return o;
+    };
+    const auto spill = [&](History& h) {
+        h.restartColdTiles();
+        for (bool done = false; !done;) {
+            std::vector<History::ColdTile> tiles;
+            done = h.coldTiles(3u << 20, std::chrono::seconds(1), tiles);
+            h.takeUnused();
+            std::vector<std::shared_ptr<const SpilledTile>> places;
+            for (const auto& t : tiles) {
+                places.push_back(h.keptPlace(t));
+                if (!places.back()) places.back() = t.write(store);
+            }
+            LoosePixels loose;
+            h.putAway(tiles, places, loose);
+        }
+    };
+    std::vector<uint8_t> small; // un fichier à abîmer
+    for (const auto& [sample, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},
+                                       {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}}) {
+        Document d(700, 500);
+        d.addLayer("Fond");
+        d.addLayer("Dessus");
+        d.addLayer("Objet");
+        for (int k = 0; k < 9; ++k) paint(d.layer(k % 3).pixels, false);
+        if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+        if (sample != SampleType::U8) convertDepth(d, sample, false, "Fond", "Fusion");
+        d.setActive(2);
+        CHECK(convertToSmartObject(d));
+        d.layer(1).mask.emplace(255);
+        d.channels.emplace_back();
+        d.slices.push_back({.id = 1, .origin = Slice::Origin::Layer, .layerUid = d.layer(1).uid, .rect = {1, 1, 40, 30}});
+        History h;
+        h.setStored(true);
+        const auto step = [&](const std::string& name) {
+            const int i = h.index();
+            settle(d, i < 0 ? nullptr : h.layersAt(i), i < 0 ? nullptr : h.channelsAt(i));
+            if (i < 0) h.reset(d, name);
+            else h.push(d, name);
+        };
+        step("Ouvrir");
+        const auto plain = encodeDocument(d);
+        for (int k = 0; k < 4; ++k) {
+            paint(d.layer(k % 2).pixels, false);
+            step("Trait " + std::to_string(k));
+        }
+        paint(d.layer(1).mask->pixels, true);
+        step("Masque");
+        paint(d.channels[0].plane.pixels, true);
+        step("Couche");
+        d.setSelection(Mask::ellipse(700, 500, 10, 10, 300, 200, true));
+        step("Sélection");
+        CHECK(h.newSnapshot(d, "Avant l'objet") == 1);
+        SmartFilter f;
+        f.command = "essai";
+        f.fn = [](Plane&, const FilterArea&, const Mask&) { return Rect(); };
+        CHECK(editSmartFilters(d.layer(2), d.bounds(), [&](SmartObject& o) {
+            o.filters.push_back(f);
+            o.filterMask = LayerMask(255);
+            paint(o.filterMask->pixels, true);
+        }));
+        step("Masque filtrant");
+        {
+            Document sub = *d.layer(2).smart->contents;
+            paint(sub.layer(0).pixels, false);
+            CHECK(replaceSmartContents(d, d.layer(2).smart->contentsId, std::make_shared<const Document>(std::move(sub))) == 1);
+            step("Contenu");
+        }
+        d.addLayer("Uni");
+        d.activeLayer()->fill = std::make_shared<const FillContent>(FillContent{.color = {.1f, .8f, .2f}});
+        step("Remplissage");
+        CHECK(h.jumpTo(4, d));
+        d.clearSelection();
+        d.removeLayer(0);
+        paint(d.layer(0).pixels, false);
+        step("Branche");
+        CHECK(h.setSourceState(2) && h.renameBranch(1, "tronc") && h.undo(d));
+        CHECK(h.branchCount() == 1 && h.count() == 6 && h.index() == 4);
+
+        std::optional<StoredHistory> before = h.store();
+        const auto expected = pictures(*before);
+        HistorySaved saved;
+        const auto file = encoded(d, h, kRoom, &saved);
+        CHECK(saved.states == h.stateTotal() && saved.left == 0 && saved.snapshots == 2 && saved.unreadable == 0);
+        // Ni plus ni moins que le document d'avant, à la version près
+        const auto alone = encodeDocument(d);
+        CHECK(file.size() > alone.size() && file[8] == 9 && std::equal(alone.begin() + 12, alone.end(), file.begin() + 12));
+        CHECK(saved.bytes == file.size() - alone.size() - 12 && !findHistory(memorySource(alone)));
+        // Chaque tuile une seule fois : bien moins que des fichiers à part
+        size_t apart = 0;
+        for (const auto& p : expected) apart += p.size();
+        CHECK(file.size() < apart / 4);
+
+        Opened o = open(file);
+        CHECK(o.document && o.stored);
+        if (!o.stored) {
+            std::printf("historique : %s\n", o.error.c_str());
+            continue;
+        }
+        CHECK(pictures(o.history) == expected && picture(o.doc) == picture(d));
+        // Les mêmes tuiles que le document, et entre eux ; les mêmes calques d'un état à l'autre
+        const Document& here = o.history.states[static_cast<size_t>(o.history.index)].doc;
+        CHECK(here.layer(0).pixels.sameTiles(o.doc.layer(0).pixels) && here.layer(2).smart->contents == o.doc.layer(2).smart->contents);
+        CHECK(here.layer(1).uid == o.doc.layer(1).uid && o.history.states[0].doc.layer(1).uid == o.doc.layer(1).uid && o.history.states[0].doc.slices[0].layerUid == o.doc.layer(1).uid);
+        CHECK(o.history.branches[0].name == "tronc" && o.history.states[5].label == "Branche");
+        History again;
+        again.reset(o.doc, "Ouvrir");
+        CHECK(again.adopt(std::move(o.history)) && again.isStored() && again.index() == 4 && again.sourceStateIndex() == 2 && again.isOpenSnapshot(0));
+        CHECK(pictures(again.store()) == expected);
+        CHECK(!again.adopt(*before)); // une seule fois
+        // Réenregistré : le même fichier, et des étapes qui se suivent
+        CHECK(encoded(o.doc, again, kRoom).size() <= file.size());
+        CHECK(again.redo(o.doc) && picture(o.doc) == expected[5] && again.switchBranch(0, o.doc) && picture(o.doc) == expected[again.store().branches.empty() ? 0 : 6 + 5]);
+        o.doc.layer(0).name = "suite";
+        again.push(o.doc, "Suite");
+        CHECK(again.stateId(again.index()) > again.stateId(again.index() - 1) && open(encoded(o.doc, again, kRoom)).stored);
+
+        const size_t profile = mode == ColorMode::Cmyk ? 512u << 10 : 0; // celui du document va aussi dans l'historique, une fois
+        // La limite : le document et l'état courant toujours, puis les plus proches ; ce qui reste se tient
+        int last = h.stateTotal() + 2;
+        for (const uint64_t limit : {saved.bytes - 1, saved.bytes * 3 / 4, saved.bytes / 2, saved.bytes / 4, uint64_t{1}}) {
+            HistorySaved part;
+            const auto cut = encoded(d, h, limit, &part);
+            CHECK(part.states + part.left == h.stateTotal() && part.snapshots + part.snapshotsLeft == 2 && part.states >= 1 && part.states + part.snapshots <= last);
+            last = part.states + part.snapshots;
+            CHECK(limit == 1 ? part.states == 1 && cut.size() < alone.size() + profile + (64u << 10) : part.bytes <= limit + profile + (4u << 10));
+            CHECK(std::equal(alone.begin() + 12, alone.end(), cut.begin() + 12));
+            Opened p = open(cut);
+            CHECK(p.document && p.stored && p.history.valid());
+            const size_t now = static_cast<size_t>(p.history.index);
+            CHECK(p.history.states[now].id == before->states[4].id && picture(p.history.states[now].doc) == expected[4]);
+            for (const StoredState& s : p.history.states)
+                for (size_t i = 0; i < before->states.size(); ++i)
+                    if (before->states[i].id == s.id) CHECK(picture(s.doc) == expected[i]);
+        }
+        // La mémoire permise est comptée avant d'être prise
+        const Opened tight = open(file, 1 << 20);
+        CHECK(tight.document && !tight.stored && !tight.error.empty());
+        // Des tuiles parties sur le disque de travail : le même fichier, et elles y restent
+        before.reset(); // il les retiendrait
+        spill(h);
+        const auto gone = [&] {
+            int n = 0;
+            for (const Layer& l : *h.layersAt(0))
+                for (const auto& [k, t] : l.pixels.tiles()) n += t->away != nullptr;
+            return n;
+        };
+        const int away = gone();
+        CHECK(encoded(d, h, kRoom) == file && gone() == away && away > 0);
+
+        // Sans historique, rien n'a changé
+        CHECK(plain[8] < 9 && !findHistory(memorySource(plain)));
+        h.purgeStored(d);
+        CHECK(h.count() == 1 && h.branchCount() == 0 && h.snapshotCount() == 1 && h.isStored() && pictures(h.store()) == (std::vector{picture(d), picture(d)}));
+        CHECK(encoded(d, h, kRoom).size() < alone.size() + profile + (8u << 10));
+    }
+    {
+        // Vidéo : les images retouchées, partagées d'un état à l'autre
+        Document d(64, 64);
+        d.addLayer("Fond");
+        createTimeline(d, 6, 12);
+        addBlankVideoLayer(d, "Vidéo");
+        History h;
+        h.reset(d, "Ouvrir");
+        h.setStored(true);
+        for (int k = 0; k < 4; ++k) {
+            setTimelineFrame(d, k);
+            h.updateTimeline(d);
+            d.activeLayer()->pixels.fillRect({0, 0, 16 + k, 16}, {static_cast<uint8_t>(90 + k), 0, 0, 255});
+            h.push(d, "Pinceau");
+        }
+        const auto expected = pictures(h.store());
+        Opened o = open(encoded(d, h, kRoom));
+        CHECK(o.stored && pictures(o.history) == expected);
+    }
+    {
+        // Un fichier abîmé ou coupé n'importe où : jamais d'arrêt, et le document s'ouvre tant qu'il est entier
+        Document d(40, 30);
+        d.addLayer("Fond");
+        d.addLayer("Objet");
+        d.layer(1).pixels.fillRect({2, 2, 9, 9}, {10, 200, 90, 255});
+        CHECK(convertToSmartObject(d));
+        History h;
+        h.reset(d, "Ouvrir");
+        h.setStored(true);
+        for (int k = 0; k < 4; ++k) {
+            d.layer(0).pixels.fillRect({k, k, 9, 9}, {static_cast<uint8_t>(k * 40), 0, 0, 255});
+            h.push(d, "Pas");
+            if (k == 1) h.undo(d);
+        }
+        const size_t alone = encodeDocument(d).size();
+        const auto file = encoded(d, h, kRoom);
+        const std::string error = "endommagé";
+        for (size_t cut = 0; cut < file.size(); cut += cut < alone ? 97 : 1) {
+            const Opened o = open({file.begin(), file.begin() + static_cast<std::ptrdiff_t>(cut)});
+            CHECK(o.document == (cut >= alone) && !o.stored);
+        }
+        const auto place = findHistory(memorySource(file));
+        CHECK(place && place->at == alone + 12 && place->size == file.size() - alone - 12);
+        const auto put = [](std::vector<uint8_t>& to, size_t at, uint64_t v, int n) {
+            for (int i = 0; i < n; ++i) to[at + static_cast<size_t>(i)] = static_cast<uint8_t>(v >> (8 * i));
+        };
+        for (size_t i = alone; i < file.size(); ++i) {
+            auto broken = file;
+            broken[i] ^= static_cast<uint8_t>(1 + next() % 255);
+            const Opened o = open(broken);
+            CHECK(o.document && (!o.stored || o.history.valid()));
+        }
+        // La table elle-même, sa somme de contrôle refaite : ce sont alors les champs qui sont faux
+        uint64_t at = 0, size = 0;
+        for (int i = 0; i < 8; ++i) {
+            at |= static_cast<uint64_t>(file[file.size() - 32 + static_cast<size_t>(i)]) << (8 * i);
+            size |= static_cast<uint64_t>(file[file.size() - 24 + static_cast<size_t>(i)]) << (8 * i);
+        }
+        const size_t table = static_cast<size_t>(place->at + at);
+        CHECK(table + size + 32 == file.size());
+        const auto damaged = [&](size_t i, uint64_t v, int n) {
+            auto broken = file;
+            put(broken, i, v, n);
+            put(broken, file.size() - 16, crc32(crc32(0, nullptr, 0), broken.data() + table, static_cast<uInt>(size)), 4);
+            const Opened o = open(broken, 256u << 20);
+            CHECK(o.document && (!o.stored || o.history.valid()));
+            if (o.stored) {
+                History into;
+                Document doc = o.doc;
+                into.reset(doc, "Ouvrir");
+                CHECK(into.adopt(o.history));
+                for (int k = 0; k < 4; ++k) into.undo(doc);
+                if (into.branchCount()) into.switchBranch(0, doc);
+                encodeDocument(doc);
+            }
+        };
+        for (size_t i = 0; i < size; ++i) {
+            damaged(table + i, next() & 255, 1);
+            if (i + 4 <= size) damaged(table + i, i % 3 ? 0xffffffffu : 0x7fffffffu, 4);
+        }
+    }
 }
 
 // Copies de secours mises à jour sur place : les mêmes octets qu'un fichier Imagine, seules les tuiles changées écrites, et une
@@ -46571,6 +46910,7 @@ static void testFrequencySeparation()
     X(testCopyFile) \
     X(testScratchFile) \
     X(testHistoryScratch) \
+    X(testStoredHistory) \
     X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \
