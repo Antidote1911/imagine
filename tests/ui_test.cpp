@@ -72586,6 +72586,7 @@ private slots:
         w.tools().foreground = Qt::black;
         w.tools().brush.size = 20;
         w.tools().brush.hardness = 1;
+        w.tools().brush.smoothing.amount = 0; // trait exact : les événements du test arrivent sans délai
         w.setTool(Tool::Brush);
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         for (const int k : {1, 2, 0}) {

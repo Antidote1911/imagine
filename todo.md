@@ -90,6 +90,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   rendu passe par `readEffectiveMaskRow`. Fichier `.imagine` version 4 (blocs `LMCB`, `LMSX`, `LMNX`) seulement si un calque s'en sert ; un PSD reçoit
   un seul masque au même résultat, avec un avertissement. Essais `testComposedMask*` et `composedMask*`. Sans masque de plus, 48 fichiers comparés
   à ceux d'avant : identiques à l'octet. Pas essayé dans Photoshop, ni à la souris sur un vrai écran.
+- Contrôle de la série 265 : 1002 essais d'interface et `core_test` sans échec ; 180 essais liés sous AddressSanitizer et UBSan et 7 du cœur sous
+  ThreadSanitizer, aucun défaut. `composedMaskStroke`, qui laissait le lissage du pinceau, échouait parfois : corrigé et rejoué 20 fois, dont 6 sous
+  AddressSanitizer.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [x] Un calque lâché sur un cadre en devient l'image, comme dans PhotoCraft (`layer.frame.setContent`), depuis le panneau Calques ou sur l'image
   après un détour par un autre onglet. Avant, le panneau l'ajoutait à côté de l'image du cadre, qui en contenait alors deux. Des pixels lâchés sur un
