@@ -93,6 +93,10 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     liveFilterMaskTimer_.setSingleShot(true);
     liveFilterMaskTimer_.setInterval(8);
     connect(&liveFilterMaskTimer_, &QTimer::timeout, this, &Session::showLiveFilterMask);
+    const auto changed = [this] { ++changes_; };
+    for (const auto signal : {&Session::layersChanged, &Session::historyChanged, &Session::selectionChanged, &Session::sizeChanged, &Session::pathsChanged, &Session::timelineChanged, &Session::layerDropChanged})
+        connect(this, signal, this, changed);
+    connect(this, &Session::pixelsChanged, this, changed);
     connect(this, &Session::layersChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::pixelsChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::historyChanged, this, &Session::clearLayerDrop);
@@ -683,13 +687,29 @@ bool Session::pencilMaskTarget() const
     return editingMask() && !editingFilterMask() && !doc_.activeLayer()->group;
 }
 
-img::ToolColor Session::pencilColor(const img::ToolColor& c) const
+static std::optional<img::ToolColor> pencilGray(const img::DocumentColor& color, const img::ToolColor& c)
 {
-    const std::optional<float> gray = pencilMaskTarget() ? img::pencilMaskGray(doc_.color, c) : std::nullopt;
-    if (!gray) return targetColor(c);
+    const std::optional<float> gray = img::pencilMaskGray(color, c);
+    if (!gray) return {};
     const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
     const float light = img::srgbToLinear(*gray); // light est linéaire : la brosse retrouve le gris sans l'arrondir à 8 bits
-    return {img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+    return img::ToolColor{img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+}
+
+img::ToolColor Session::pencilColor(const img::ToolColor& c) const
+{
+    const std::optional<img::ToolColor> gray = pencilMaskTarget() ? pencilGray(doc_.color, c) : std::nullopt;
+    return gray ? *gray : targetColor(c);
+}
+
+std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors() const
+{
+    // Le repli est targetColor : pencilMaskTarget exclut le ton direct
+    return [color = doc_.color, mask = editingMask()](const img::ToolColor& c) {
+        const std::optional<img::ToolColor> gray = pencilGray(color, c);
+        const img::Rgba8 plain = c;
+        return gray ? *gray : img::ToolColor(mask ? img::maskGray(plain) : plain);
+    };
 }
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }

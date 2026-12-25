@@ -50,6 +50,7 @@ struct Symmetry {
     std::optional<Mirror> localMirror(double x, double y) const;
     // Les axes, coupés au document (pour les dessiner) ; en mode Path, les segments du tracé
     std::vector<std::array<double, 4>> segments(double width, double height) const;
+    bool operator==(const Symmetry&) const = default;
 };
 
 } // namespace img

@@ -390,6 +390,7 @@ Preferences Preferences::load()
     p.showCrosshairInBrushTip = s.value(QStringLiteral("prefs/showCrosshairInBrushTip"), p.showCrosshairInBrushTip).toBool();
     p.showOnlyCrosshairWhilePainting = s.value(QStringLiteral("prefs/showOnlyCrosshairWhilePainting"), p.showOnlyCrosshairWhilePainting).toBool();
     p.noCursorWhilePainting = s.value(QStringLiteral("prefs/noCursorWhilePainting"), p.noCursorWhilePainting).toBool();
+    p.brushResultPreview = s.value(QStringLiteral("prefs/brushResultPreview"), p.brushResultPreview).toBool();
     p.otherCursors = std::clamp(s.value(QStringLiteral("prefs/otherCursors"), p.otherCursors).toInt(), 0, 1);
     p.brushPreviewColor = s.value(QStringLiteral("prefs/brushPreviewColor"), p.brushPreviewColor).value<QColor>();
     p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
@@ -559,6 +560,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/showCrosshairInBrushTip"), showCrosshairInBrushTip);
     s.setValue(QStringLiteral("prefs/showOnlyCrosshairWhilePainting"), showOnlyCrosshairWhilePainting);
     s.setValue(QStringLiteral("prefs/noCursorWhilePainting"), noCursorWhilePainting);
+    s.setValue(QStringLiteral("prefs/brushResultPreview"), brushResultPreview);
     s.setValue(QStringLiteral("prefs/otherCursors"), otherCursors);
     s.setValue(QStringLiteral("prefs/brushPreviewColor"), brushPreviewColor);
     s.setValue(QStringLiteral("prefs/gamutColor"), gamutColor);
@@ -1347,6 +1349,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     noCursor->setObjectName(QStringLiteral("noCursorWhilePainting"));
     noCursor->setToolTip(QCoreApplication::translate("Preferences", "Cache le curseur pendant le trait : les grandes formes restent réactives."));
     paintingBox->addWidget(noCursor);
+    auto* result = check(QCoreApplication::translate("Preferences", "Montrer sous la pointe le résultat du prochain clic"), prefs.brushResultPreview);
+    result->setObjectName(QStringLiteral("brushResultPreview"));
+    result->setToolTip(QCoreApplication::translate("Preferences", "Avant de cliquer, l'image montre ce que l'outil de peinture ou de retouche y ferait. Une grande forme attend que le pointeur s'arrête."));
+    paintingBox->addWidget(result);
     // La corde et sa couleur valent pour tous les curseurs de peinture
     auto* leash = check(QCoreApplication::translate("Preferences", "Afficher la corde du pinceau pendant le lissage"), prefs.showBrushLeash);
     leash->setObjectName(QStringLiteral("showBrushLeash"));
@@ -2110,6 +2116,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.showCrosshairInBrushTip = cursorChecks.cross;
     prefs.showOnlyCrosshairWhilePainting = cursorChecks.only;
     prefs.noCursorWhilePainting = cursorChecks.hide;
+    prefs.brushResultPreview = result->isChecked();
     prefs.otherCursors = otherChoice->checkedId();
     prefs.brushPreviewColor = previewColor->color();
     prefs.gamutColor = gamutColor->color();

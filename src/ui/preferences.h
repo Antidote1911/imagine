@@ -144,6 +144,7 @@ struct Preferences {
     bool showCrosshairInBrushTip = false;
     bool showOnlyCrosshairWhilePainting = false;
     bool noCursorWhilePainting = false;
+    bool brushResultPreview = true; // le résultat du prochain clic, montré sous la pointe
     int otherCursors = 0;
     QColor brushPreviewColor{255, 0, 0}; // la forme montrée pendant son redimensionnement (Alt + clic droit)
     QColor gamutColor{128, 128, 128}; // Affichage › Couleurs non imprimables
