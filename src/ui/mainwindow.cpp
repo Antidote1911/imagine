@@ -7654,7 +7654,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (path.isEmpty() || isPostScriptFile(path) || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
-        return saveAs(canvas, failure);
+        return saveAs(canvas, failure, true);
     if (refuseMockupExport(canvas->session(), path, failure)) return false;
     if (psdLosesNested(canvas->session(), path)) {
         // Son propre fichier ne garderait pas tout : dire ce qui s'y perdrait, puis demander où enregistrer
@@ -7662,7 +7662,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
                                     "Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.")
                                      .arg(QFileInfo(path).fileName()),
                                  10000);
-        return saveAs(canvas, failure);
+        return saveAs(canvas, failure, true);
     }
     // Une autre application a modifié le fichier depuis : demander d'abord, sauf pendant une action (PhotoCraft disk_change_prompt)
     if (canvas->session()->changedOnDisk() && !actionsPanel_->playing()) {
@@ -7686,7 +7686,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();
 }
 
-bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
+bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
 {
     if (!canvas) return false;
     Session* s = canvas->session();
@@ -7705,7 +7705,9 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
     if (psdLosesNested(s, QStringLiteral("x.") + suffix)) suffix = QLatin1String(kNativeSuffix);
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter;
-    const QStringList filters = saveformats::dialogFilters(suffix, &filter);
+    // Enregistrer sous n'offre que les types qui gardent tout le document ; Enregistrer qui doit demander un nom les garde tous
+    // (PhotoCraft #26060)
+    const QStringList filters = saveformats::dialogFilters(suffix, &filter, fromSave ? nullptr : &s->doc());
     if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
     else start = info.path() + QLatin1Char('/') + info.completeBaseName() + QLatin1Char('.') + suffix;
 

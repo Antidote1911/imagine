@@ -486,7 +486,8 @@ private:
     void openDialog();
     bool openPresetFile(const QString& path, const QString& panel);
     bool save(CanvasWidget* canvas, QString* failure = nullptr);
-    bool saveAs(CanvasWidget* canvas, QString* failure = nullptr);
+    // fromSave : demandé par Enregistrer, qui propose tous les types
+    bool saveAs(CanvasWidget* canvas, QString* failure = nullptr, bool fromSave = false);
     void saveAll();
     void updateSaveAll();
     bool savingAll_ = false;

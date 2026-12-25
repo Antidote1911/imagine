@@ -348,8 +348,20 @@ struct Writer {
     img::ZipWriter zip;
     Warnings warnings;
     bool sixteen = false, linear = false;
+    bool dry = false; // les avertissements seulement
     int next = 0;
     QString error;
+
+    void documentNotes()
+    {
+        if (doc.color.format.sample == img::SampleType::F32) warnings.note(tr("les calques en 32 bits sont enregistrés en PNG 16 bits"));
+        if (!doc.channels.empty()) warnings.note(tr("les couches alpha ne sont pas enregistrées en OpenRaster"));
+        if (doc.color.profile && doc.color.profile->space() == img::IccSpace::Rgb && !img::sameColors(doc.color.profile, img::resolveProfile("srgb"))) warnings.note(tr("le profil de couleur n'est pas enregistré en OpenRaster ; les lecteurs supposent sRVB"));
+        if (doc.color.format.mode == img::ColorMode::Grayscale) warnings.note(tr("les calques en niveaux de gris sont enregistrés en RVB"));
+        if (!doc.guides.empty()) warnings.note(tr("les repères ne sont pas enregistrés en OpenRaster"));
+        if (!doc.slices.empty()) warnings.note(tr("les tranches ne sont pas enregistrées en OpenRaster"));
+        if (!doc.notes.empty()) warnings.note(tr("les annotations ne sont pas enregistrées en OpenRaster"));
+    }
 
     void common(const img::Layer& l, QXmlStreamWriter& x)
     {
@@ -415,6 +427,10 @@ struct Writer {
                 warnings.layer(name, tr("les calques de texte, de forme, de remplissage et les objets dynamiques sont enregistrés comme leurs pixels"));
             if (l.mask) warnings.layer(name, l.mask->shown() ? tr("les masques de fusion sont appliqués aux pixels du calque") : tr("les masques de fusion désactivés ne sont pas enregistrés en OpenRaster"));
             if (l.vmask && !l.shape) warnings.layer(name, tr("les masques vectoriels sont appliqués aux pixels du calque"));
+            if (dry) {
+                x.writeEndElement();
+                continue;
+            }
             // Les pixels du calque, masques compris, sur leur cadre (le document pour un calque sans pixels)
             img::Rect r = l.hasPixels() ? l.pixels.bounds() : doc.bounds();
             if (!l.hasPixels() || l.pixels.fillValue().a != 0) r = r.united(doc.bounds());
@@ -565,13 +581,7 @@ QByteArray encode(const img::Document& doc, QString& error, QStringList* warning
     Writer w{doc};
     w.sixteen = doc.color.format.sample != img::SampleType::U8;
     w.linear = img::linearLight(doc.color.format);
-    if (doc.color.format.sample == img::SampleType::F32) w.warnings.note(tr("les calques en 32 bits sont enregistrés en PNG 16 bits"));
-    if (!doc.channels.empty()) w.warnings.note(tr("les couches alpha ne sont pas enregistrées en OpenRaster"));
-    if (doc.color.profile && doc.color.profile->space() == img::IccSpace::Rgb && !img::sameColors(doc.color.profile, img::resolveProfile("srgb"))) w.warnings.note(tr("le profil de couleur n'est pas enregistré en OpenRaster ; les lecteurs supposent sRVB"));
-    if (mode == ColorMode::Grayscale) w.warnings.note(tr("les calques en niveaux de gris sont enregistrés en RVB"));
-    if (!doc.guides.empty()) w.warnings.note(tr("les repères ne sont pas enregistrés en OpenRaster"));
-    if (!doc.slices.empty()) w.warnings.note(tr("les tranches ne sont pas enregistrées en OpenRaster"));
-    if (!doc.notes.empty()) w.warnings.note(tr("les annotations ne sont pas enregistrées en OpenRaster"));
+    w.documentNotes();
 
     w.zip.add("mimetype", {kMimetype, kMimetype + std::strlen(kMimetype)}, true);
     QByteArray xml;
@@ -618,6 +628,20 @@ QByteArray encode(const img::Document& doc, QString& error, QStringList* warning
     const std::vector<uint8_t> bytes = w.zip.finish();
     if (warningsOut) *warningsOut = w.warnings.finish();
     return QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+}
+
+QStringList losses(const img::Document& doc)
+{
+    using img::ColorMode;
+    if (doc.color.format.mode != ColorMode::Rgb && doc.color.format.mode != ColorMode::Grayscale) return {tr("OpenRaster ne contient que des calques RVB ; convertissez d'abord le document en RVB ou en niveaux de gris")};
+    Writer w{doc};
+    w.dry = true;
+    w.documentNotes();
+    QByteArray xml;
+    QXmlStreamWriter x(&xml);
+    x.writeStartElement(QStringLiteral("stack"));
+    if (!w.layers(-1, x, 1)) return {w.error};
+    return w.warnings.finish();
 }
 
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* warnings)

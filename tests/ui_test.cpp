@@ -80213,6 +80213,17 @@ private slots:
         QCOMPARE(suffix, QStringLiteral("psd"));
         QCOMPARE(selected, saveformats::filter(QStringLiteral("psd")));
         QVERIFY(!filters.contains(saveformats::filter(QStringLiteral("png"))));
+        // Avec un document : seulement les types qui le gardent, dans l'ordre choisi (PhotoCraft #26060, #29163)
+        {
+            img::Document layered(8, 8);
+            layered.addLayer("Un");
+            layered.addLayer("Deux");
+            suffix = QStringLiteral("jpg");
+            const QStringList kept = saveformats::dialogFilters(suffix, &selected, &layered);
+            QCOMPARE(suffix, QStringLiteral("psd"));
+            QCOMPARE(kept.size(), 6); // imagine, psd, psb, tif, pdf et ora
+            QVERIFY(!kept.contains(saveformats::filter(QStringLiteral("jpg"))));
+        }
         // Effacer les formats : seuls ceux qui ne peuvent pas être désactivés restent ; Annuler ne garde rien
         QTimer::singleShot(0, this, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -80227,6 +80238,66 @@ private slots:
         w.command(QStringLiteral("edit.customizeSaveFormats"))->trigger();
         QCOMPARE(saveformats::load().disabled, QStringList{QStringLiteral("png")});
         saveformats::save(saveformats::defaults());
+    }
+
+    // Les types que propose Enregistrer sous selon le document : listes mesurées par PhotoCraft (#26060)
+    void saveAsKeepsTheDocument()
+    {
+        using M = img::ColorMode;
+        using S = img::SampleType;
+        const auto kept = [](const img::Document& d) {
+            QStringList ids = saveformats::ids();
+            for (const char* own : {"imagine", "psd", "psb", "ora", "avif", "jp2", "dds", "fits", "ico"}) ids.removeAll(QLatin1String(own));
+            QStringList out = saveformats::keeping(d, ids);
+            out.sort();
+            return out.join(QLatin1Char(' '));
+        };
+        const auto flat = [](M mode, S depth, bool background, uint8_t alpha = 255) {
+            img::Document d(12, 8);
+            d.color.format.mode = mode;
+            d.color.format.sample = depth;
+            img::Layer& l = d.layer(d.addLayer("Fond"));
+            l.pixels.fillRect({0, 0, 12, 8}, {200, 100, 50, alpha});
+            l.background = background;
+            img::settle(d, nullptr);
+            return d;
+        };
+        const auto keeps = [](const img::Document& d, const char* id) { return !saveformats::keeping(d, {QLatin1String(id)}).isEmpty(); };
+        img::Document rgb = flat(M::Rgb, S::U8, true);
+        QCOMPARE(kept(rgb), QStringLiteral("bmp gif iff jpg jxl pdf png pnm tga tif webp"));
+        QVERIFY(keeps(rgb, "fits") && keeps(rgb, "ico") && keeps(rgb, "ora") && keeps(rgb, "imagine") && keeps(rgb, "psd"));
+        QCOMPARE(kept(flat(M::Rgb, S::U8, false)), QStringLiteral("iff jpg jxl pdf png tif webp"));
+        QCOMPARE(kept(flat(M::Rgb, S::U8, false, 90)), QStringLiteral("iff jxl pdf png tif webp"));
+        QVERIFY(keeps(flat(M::Rgb, S::U8, false), "fits") && !keeps(flat(M::Rgb, S::U8, false, 90), "fits"));
+        QCOMPARE(kept(flat(M::Rgb, S::U16, true)), QStringLiteral("cin dpx iff jxl pdf png pnm tif"));
+        QCOMPARE(kept(flat(M::Rgb, S::F32, true)), QStringLiteral("exr hdr jxl pnm tif"));
+        QCOMPARE(kept(flat(M::Cmyk, S::U8, true)), QStringLiteral("jpg pdf tif"));
+        QCOMPARE(kept(flat(M::Lab, S::U8, true)), QStringLiteral("pdf tif"));
+        QCOMPARE(kept(flat(M::Grayscale, S::U8, true)), QStringLiteral("bmp gif iff jpg jxl pdf png pnm tga tif"));
+        QCOMPARE(kept(flat(M::Bitmap, S::U8, true)), QStringLiteral("bmp gif iff pdf png pnm tif"));
+        QCOMPARE(kept(flat(M::Indexed, S::U8, true)), QStringLiteral("bmp gif iff pdf png tga tif"));
+        // Couche alpha ; un ton direct n'est pas mesuré
+        rgb.channels.push_back({.name = "Alpha 1"});
+        QCOMPARE(kept(rgb), QStringLiteral("bmp iff pdf tga tif"));
+        QVERIFY(!keeps(rgb, "ora"));
+        rgb.channels[0].spot = true;
+        QCOMPARE(kept(rgb), QStringLiteral("bmp gif iff jpg jxl pdf png pnm tga tif webp"));
+        // Deux calques, ou un seul qu'une image aplatie perdrait ; un Lab à calques en 32 bits n'a pas de TIFF
+        img::Document layered = flat(M::Rgb, S::U8, true);
+        layered.addLayer("Deux");
+        QCOMPARE(kept(layered), QStringLiteral("pdf tif"));
+        QVERIFY(keeps(layered, "ora"));
+        layered.layer(1).clipped = true;
+        QVERIFY(!keeps(layered, "ora") && keeps(layered, "psb"));
+        img::Document faded = flat(M::Rgb, S::U8, false);
+        faded.layer(0).opacity = 100;
+        QCOMPARE(kept(faded), QStringLiteral("pdf tif"));
+        // Au-delà de 256 pixels, pas d'icône ; un mode non mesuré garde tout
+        img::Document wide(300, 8);
+        wide.addLayer("Fond");
+        QVERIFY(!keeps(wide, "ico"));
+        img::Document multi = flat(M::Multichannel, S::U8, true);
+        QVERIFY(keeps(multi, "jpg") && keeps(multi, "pnm"));
     }
 
     void exportPreferences()
