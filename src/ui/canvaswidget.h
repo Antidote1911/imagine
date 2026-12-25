@@ -431,6 +431,15 @@ public:
     void abandonLayerDrag(); // rien n'a bougé, aucune étape
     // Demandé à chaque mouvement et au relâchement d'un tel glisser ; vrai : un autre document l'a pris, et il est abandonné ici
     std::function<bool(QPoint global, bool released, Qt::KeyboardModifiers mods)> layerDragOut;
+    // Bordure de l'image : ombre portée, ligne noire d'un pixel d'écran juste autour (PhotoCraft #25949), ou rien
+    enum class Border { Shadow, Line, None };
+    void setBorder(Border b)
+    {
+        if (border_ == b) return;
+        border_ = b;
+        refreshChecker();
+    }
+    bool showsShadow() const { return border_ == Border::Shadow && !hasArtboardPasteboard(); }
     void setPasteboard(const QColor& c)
     {
         pasteboard_ = c;
@@ -1081,6 +1090,8 @@ private:
     void paintObjectFinder(QPainter& painter);
     std::shared_ptr<const img::QuickRegion> cachedObject(QPointF point) const;
     static void paintPicture(QPainter& p, const Frame& picture, const QRect& exposed);
+    Border border_ = Border::Shadow;
+    void paintBorderLine(QPainter& p, const QRectF& document) const;
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point

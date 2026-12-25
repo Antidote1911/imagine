@@ -1079,11 +1079,24 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
     p.save();
     p.setTransform(viewRotation());
     const QRect shown = !viewTransformed() ? exposed : viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect();
-    if (!f.document.isEmpty() && !hasArtboardPasteboard()) paintShadow(p, f.document, shown);
+    if (!f.document.isEmpty() && showsShadow()) paintShadow(p, f.document, shown);
     paintPicture(p, f, shown);
     p.restore();
     paintOverlay(p, exposed, f);
     paintRulers(p);
+}
+
+// Les bords de l'image s'arrondissent au pixel de l'écran, comme ses tuiles : la ligne ne couvre jamais ses pixels
+void CanvasWidget::paintBorderLine(QPainter& p, const QRectF& document) const
+{
+    const double ratio = devicePixelRatioF(), one = 1 / ratio;
+    const auto edge = [ratio](double v) { return std::round(v * ratio) / ratio; };
+    const QRectF in(QPointF(edge(document.left()), edge(document.top())), QPointF(edge(document.right()), edge(document.bottom())));
+    const QRectF out = in.adjusted(-one, -one, one, one);
+    p.fillRect(QRectF(out.topLeft(), QSizeF(out.width(), one)), Qt::black);
+    p.fillRect(QRectF(QPointF(out.left(), in.bottom()), QSizeF(out.width(), one)), Qt::black);
+    p.fillRect(QRectF(QPointF(out.left(), in.top()), QSizeF(one, in.height())), Qt::black);
+    p.fillRect(QRectF(in.topRight(), QSizeF(one, in.height())), Qt::black);
 }
 
 void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture)
@@ -1327,6 +1340,7 @@ void CanvasWidget::setSelectionPreview(const QImage& overlay)
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     paintArtboardPasteboard(p);
+    if (border_ == Border::Line && !picture.document.isEmpty() && !hasArtboardPasteboard()) paintBorderLine(p, picture.document);
     if (isTransforming()) {
         paintTransform(p);
         // Une forme ou un groupe se transforme en entier. La sélection de pixels reste sur place.

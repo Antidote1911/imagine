@@ -6569,6 +6569,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         colorsChanged();
     });
     canvas->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(session)));
+    canvas->setBorder(static_cast<CanvasWidget::Border>(prefs_.canvasBorder));
     area_->addDocument(canvas, after, !prefs_.openAsTabs && !after); // les documents déjà ouverts restent où ils sont (PhotoCraft)
     for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // « :1 », « :2 » dès la deuxième
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
@@ -11422,7 +11423,10 @@ int MainWindow::pasteboardSlot(const Session* s) const
 void MainWindow::applyPasteboards()
 {
     for (int i = 0; i < tabs_->count(); ++i)
-        if (auto* c = canvasAt(i)) c->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(c->session())));
+        if (auto* c = canvasAt(i)) {
+            c->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(c->session())));
+            c->setBorder(static_cast<CanvasWidget::Border>(prefs_.canvasBorder));
+        }
 }
 
 void MainWindow::setPasteboardChoice(int choice)

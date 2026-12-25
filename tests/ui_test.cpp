@@ -53773,6 +53773,9 @@ private slots:
                 QVERIFY(canvas);
                 canvas->setCurrentIndex(1);
                 emit canvas->activated(1);
+                auto* border = dlg->findChild<QComboBox*>(QStringLiteral("prefsCanvasBorder"));
+                QVERIFY(border && border->count() == 3 && border->currentIndex() == 0);
+                border->setCurrentIndex(1);
                 auto* large = dlg->findChild<QCheckBox*>(QStringLiteral("prefsLargeTabs"));
                 large->setChecked(true);
                 auto* copy = dlg->findChild<QCheckBox*>(QStringLiteral("prefsDoNotAppendCopy"));
@@ -53796,6 +53799,7 @@ private slots:
             QCOMPARE(warnings, 1);
             QVERIFY(look.largeTabs && look.doNotAppendCopy);
             QCOMPARE(look.pasteboard[0], 1);
+            QCOMPARE(look.canvasBorder, 1);
         }
         // Réinitialiser toutes les boîtes d'avertissement : après confirmation, les « Ne plus afficher » sont oubliés
         QSettings().setValue(QStringLiteral("symmetry/skipUnsupportedTool"), true);
@@ -66779,6 +66783,44 @@ private slots:
         QVERIFY(CanvasWidget::shadowAlpha(doc, 300, 401) > 2 * CanvasWidget::shadowAlpha(doc, 300, 99));
         canvas->session()->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
+    }
+
+    // Préférences › Interface › Bordure : une ligne noire juste autour de l'image, sans couvrir ses pixels (PhotoCraft #25949)
+    void canvasBorderLine()
+    {
+        const QString key = QStringLiteral("prefs/canvasBorder");
+        const auto restore = qScopeGuard([&] { QSettings().remove(key); });
+        QSettings().setValue(key, 7); // hors des choix : sans bordure
+        QCOMPARE(Preferences::load().canvasBorder, 2);
+        for (const int choice : {0, 1, 2}) {
+            Preferences p = Preferences::load();
+            p.canvasBorder = choice;
+            p.save();
+            QCOMPARE(Preferences::load().canvasBorder, choice);
+            MainWindow w;
+            w.resize(1000, 700);
+            w.show();
+            CanvasWidget* c = w.newDocument(120, 90, true);
+            c->setExtras([&] { auto e = c->extras(); e.rulers = false; return e; }());
+            QCoreApplication::processEvents();
+            c->zoomTo(1, QPointF(c->rect().center()));
+            QCoreApplication::processEvents();
+            const QImage shot = c->grab().toImage();
+            const double ratio = shot.devicePixelRatio();
+            const auto pixel = [&](QPointF doc, int dx, int dy) {
+                const QPointF v = c->fromDoc(doc) * ratio;
+                return shot.pixelColor(static_cast<int>(std::lround(v.x())) + dx, static_cast<int>(std::lround(v.y())) + dy);
+            };
+            const std::pair<QColor, QColor> sides[] = {{pixel({0, 45}, -1, 0), pixel({0, 45}, 0, 0)}, {pixel({120, 45}, 0, 0), pixel({120, 45}, -1, 0)},
+                                                       {pixel({60, 0}, 0, -1), pixel({60, 0}, 0, 0)}, {pixel({60, 90}, 0, 0), pixel({60, 90}, 0, -1)}};
+            for (const auto& [outside, inside] : sides) {
+                QCOMPARE(inside, QColor(Qt::white));
+                QCOMPARE(outside == QColor(Qt::black), choice == 1);
+            }
+            const QColor board = pixel({120, 45}, 120, 0); // loin de l'image : la zone de travail, sans ombre
+            QCOMPARE(sides[1].first == board, choice == 2);
+            QVERIFY(pixel({120, 45}, 1, 0) == board || choice == 0);
+        }
     }
 
     // Double flèche en tête d'une colonne : ses groupes deviennent des icônes, et retour ; un panneau flottant lâché sur

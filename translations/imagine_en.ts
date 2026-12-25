@@ -20360,6 +20360,26 @@ Do you want to continue?</translation>
         <source>Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes.</source>
         <translation>Shortens the Layers panel menus for a pixel layer; when off, they show every command.</translation>
     </message>
+    <message>
+        <source>Bordure :</source>
+        <translation>Border:</translation>
+    </message>
+    <message>
+        <source>Ombre portée</source>
+        <translation>Drop Shadow</translation>
+    </message>
+    <message>
+        <source>Ligne</source>
+        <translation>Line</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Ce qui sépare le document de la zone qui l&apos;entoure.</source>
+        <translation>How the edge of the document is marked against the area around it.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

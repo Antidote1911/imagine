@@ -424,6 +424,7 @@ Preferences Preferences::load()
     p.gridColor = s.value(QStringLiteral("prefs/gridColor"), p.gridColor).value<QColor>();
     p.gridStyle = std::clamp(s.value(QStringLiteral("prefs/gridStyle"), p.gridStyle).toInt(), 0, 2);
     p.gridEvery = std::clamp(s.value(QStringLiteral("prefs/gridEvery"), p.gridEvery).toDouble(), 0.001, 100000.0);
+    p.canvasBorder = std::clamp(s.value(QStringLiteral("prefs/canvasBorder"), p.canvasBorder).toInt(), 0, 2);
     for (int i = 0; i < 4; ++i) {
         p.pasteboard[static_cast<size_t>(i)] = std::clamp(s.value(QStringLiteral("prefs/pasteboard%1").arg(i), p.pasteboard[static_cast<size_t>(i)]).toInt(), 0, 5);
         const QColor custom(s.value(QStringLiteral("prefs/pasteboardCustom%1").arg(i)).toString());
@@ -576,6 +577,7 @@ void Preferences::save() const
     currentPoints = traditionalPoints ? kTraditionalPoints : 72.0;
     s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
+    s.setValue(QStringLiteral("prefs/canvasBorder"), canvasBorder);
     for (int i = 0; i < 4; ++i) {
         s.setValue(QStringLiteral("prefs/pasteboard%1").arg(i), pasteboard[static_cast<size_t>(i)]);
         s.setValue(QStringLiteral("prefs/pasteboardCustom%1").arg(i), pasteboardCustom[static_cast<size_t>(i)].name());
@@ -779,6 +781,13 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     });
     look->addRow(QCoreApplication::translate("Preferences", "Couleur de la zone de travail :"), canvasColor);
     canvasColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur autour du document en mode d'écran standard."));
+    auto* canvasBorder = new QComboBox;
+    canvasBorder->setObjectName(QStringLiteral("prefsCanvasBorder"));
+    canvasBorder->addItems({QCoreApplication::translate("Preferences", "Ombre portée"), QCoreApplication::translate("Preferences", "Ligne"), QCoreApplication::translate("Preferences", "Sans")});
+    canvasBorder->setCurrentIndex(prefs.canvasBorder);
+    canvasBorder->setToolTip(QCoreApplication::translate("Preferences", "Ce qui sépare le document de la zone qui l'entoure."));
+    QObject::connect(canvasBorder, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.canvasBorder = i; });
+    look->addRow(QCoreApplication::translate("Preferences", "Bordure :"), canvasBorder);
     language->setToolTip(QCoreApplication::translate("Preferences", "Langue des menus, des panneaux et des boîtes de dialogue."));
     auto* homeRecent = check(QCoreApplication::translate("Preferences", "Afficher les fichiers récents sur l'écran d'accueil"), prefs.showHomeRecentFiles);
     homeRecent->setObjectName(QStringLiteral("prefsShowHomeRecentFiles"));
