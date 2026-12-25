@@ -395,6 +395,11 @@ private:
     void settleClipped(int i, const ClipGroup& before); // i : le calque posé, -1 après une suppression
     int moveBlock(int i, int at, int newDepth);         // moveSubtree sans les règles d'écrêtage
     void compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
+    // La partie de r que peut changer un enfant de la pile (children[k]) avec ses calques écrêtés (jusqu'à end) : dessiner
+    // cette partie seule, ou rien si elle est vide, donne exactement les mêmes pixels. native : dans le compositeur flottant
+    Rect childReach(const std::vector<int>& children, size_t k, size_t end, Rect r, bool native) const;
+    // De même pour le calque i seul ; alone : posé à part sur du transparent, où un réglage ne peint rien
+    Rect paintReach(int i, Rect r, bool native, bool alone) const;
     size_t compositeChild(const std::vector<int>& children, size_t k, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     void finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out, std::ptrdiff_t stride) const;
     std::vector<uint8_t> knockoutTarget(Rect r) const;

@@ -171,7 +171,7 @@ std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path
     std::sort(edges.begin(), edges.end(), [](const PathEdge& a, const PathEdge& b) { return a.y0 < b.y0; });
     const int subRows = mode == Sampling::Mask8 ? maskRows : mode == Sampling::Smooth ? kSubRows : 1;
     const double start = mode == Sampling::Mask8 ? 0.5 - maskOffset : 0.5;
-    parallelFor(static_cast<size_t>(r.h), [&](size_t row) {
+    const auto fillRow = [&](size_t row) {
         const int py = r.y + static_cast<int>(row);
         float* line = out.data() + row * static_cast<size_t>(r.w);
         std::vector<std::pair<double, const PathEdge*>> xs;
@@ -215,7 +215,14 @@ std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path
             }
         }
         for (int x = 0; x < r.w; ++x) line[x] = std::min(line[x], 1.0f);
-    });
+    };
+    // Une tuile ne vaut pas le lancement des fils, surtout quand d'autres tuiles en occupent déjà
+    if (out.size() <= size_t{1} << 18) {
+        for (size_t row = 0; row < static_cast<size_t>(r.h); ++row) fillRow(row);
+        cancellationPoint();
+    } else {
+        parallelFor(static_cast<size_t>(r.h), fillRow);
+    }
     return out;
 }
 

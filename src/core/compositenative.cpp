@@ -499,6 +499,7 @@ private:
         if (!scope.root && std::any_of(children.begin(), children.end(), [&](int i) { return shown(i) && !layer(i).clipped && layer(i).advanced.knockout == 1; })) floor = b;
         for (size_t k = 0; k < children.size();) {
             const int i = children[k];
+            const size_t at = k;
             size_t end = k + 1;
             std::vector<int> clipped;
             for (; end < children.size() && layer(children[end]).clipped; ++end)
@@ -508,6 +509,16 @@ private:
             if (layer(i).filterLayer) {
                 filter(i, clipped, b);
                 quantize(b);
+                continue;
+            }
+            // Un calque ne coûte que ce qu'il couvre
+            if (const Rect part = doc_.childReach(children, at, end, b.rect, true); part != b.rect) {
+                if (part.empty()) continue;
+                Buf in(part);
+                const int dx = part.x - b.rect.x, dy = part.y - b.rect.y;
+                for (int y = 0; y < part.h; ++y) std::copy_n(b.row(dy + y) + dx, part.w, in.row(y));
+                composite(i, clipped, in, nullptr, scope);
+                for (int y = 0; y < part.h; ++y) std::copy_n(in.row(y), part.w, b.row(dy + y) + dx);
                 continue;
             }
             const std::optional<Buf> target = knockoutTarget(layer(i), floor ? &*floor : nullptr, b.rect, scope);

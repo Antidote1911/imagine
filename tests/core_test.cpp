@@ -13229,6 +13229,94 @@ static void testStrokedPathFrame()
     CHECK(!strokedPathFrame(other, SampleType::U8, canvas));
 }
 
+// Un calque ne coûte que ce qu'il couvre, sans changer un pixel. La référence : les mêmes calques dont chaque tracé a deux
+// points seuls de plus, sans surface, aux coins d'une zone plus grande que le document, donc redessinés partout
+static void testSmallLayersCostTheirArea()
+{
+    const int w = 420, h = 300;
+    const auto make = [&](bool everywhere, SampleType depth, ColorMode mode) {
+        Document d(w, h);
+        std::vector<Layer> out;
+        Layer ground;
+        ground.background = true;
+        ground.pixels.fillRect(d.bounds(), {240, 230, 200, 255});
+        out.push_back(ground);
+        const auto far = [&](Path p) {
+            if (everywhere)
+                for (const double at : {-50.0, 2000.0}) {
+                    Subpath dot;
+                    dot.closed = true;
+                    dot.knots.push_back(Knot::corner(at, at));
+                    p.subpaths.push_back(dot);
+                }
+            return p;
+        };
+        const auto shape = [&](int k, double x, double y, int level) {
+            Layer l;
+            l.depth = level;
+            l.shape = true;
+            FillContent f;
+            f.color = {0.1f + 0.1f * float(k % 9), 0.9f - 0.1f * float(k % 7), 0.4f};
+            if (k % 3 == 1) {
+                f.kind = FillContent::Kind::Gradient;
+                f.align = false;
+                f.stops = {{0.f, {0, 0, 1}}, {1.f, f.color}};
+            }
+            l.fill = std::make_shared<const FillContent>(f);
+            l.vmask = VectorMask{far(k % 2 ? ellipseShape(x + 0.3, y, 47.7, 61.2) : polygonShape(x, y + 0.4, 71, 53, 5, 0.4))};
+            if (k % 4 == 2) {
+                l.stroke = ShapeStroke{};
+                l.stroke->width = 1.5f + float(k % 5);
+                l.stroke->align = static_cast<StrokeAlign>(k % 3);
+                l.stroke->color = {0.8f, 0.1f, 0.5f};
+            }
+            if (k % 5 == 3) l.opacity = 140;
+            if (k % 7 == 4) l.fillOpacity = 90;
+            if (k % 6 == 5) l.blend = k % 4 == 1 ? BlendMode::Difference : BlendMode::Dissolve;
+            if (k % 8 == 6) l.vmask->feather = 4;
+            return l;
+        };
+        for (int k = 0; k < 24; ++k) {
+            const double x = (k * 83) % 380 - 25, y = (k * 47) % 260 - 20;
+            const bool group = k % 4 == 3;
+            for (int c = 0; c < (group ? 3 : 1); ++c) {
+                out.push_back(shape(k + c * 5, x + c * 21, y + c * 9, group ? 1 : 0));
+                if (c == 2) out.back().clipped = true;
+            }
+            if (!group) continue;
+            Layer inside;
+            inside.depth = 1;
+            inside.adjustment = std::make_shared<const Adjustment>();
+            inside.vmask = VectorMask{far(rectShape(x + 10, y + 10, 30, 30))};
+            out.push_back(inside);
+            Layer g;
+            g.group = true;
+            g.blend = k % 8 == 3 ? BlendMode::PassThrough : BlendMode::Multiply;
+            if (k % 3) g.vmask = VectorMask{far(rectShape(x + 5, y + 5, 60, 40.5))};
+            if (k % 5 == 0) g.opacity = 200;
+            out.push_back(g);
+        }
+        d.restore(std::move(out), 0);
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+        return d;
+    };
+    for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}}) {
+        const Document quick = make(false, depth, mode), whole = make(true, depth, mode);
+        for (const Rect r : {quick.bounds(), Rect{0, 96, w, 32}, Rect{130, 40, 256, 200}}) {
+            const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4;
+            std::vector<uint8_t> a(n), b(n);
+            quick.composite(r, a.data(), r.w * 4);
+            whole.composite(r, b.data(), r.w * 4);
+            CHECK(a == b);
+            std::vector<float> fa(n), fb(n);
+            quick.compositeNative(r, fa.data());
+            whole.compositeNative(r, fb.data());
+            CHECK(fa == fb);
+        }
+    }
+}
+
 static void testAlignShapeEdges()
 {
     Layer l;
@@ -43651,6 +43739,7 @@ static void testFrequencySeparation()
     X(testShapeStroke) \
     X(testCompoundStroke) \
     X(testAlignShapeEdges) \
+    X(testSmallLayersCostTheirArea) \
     X(testStrokedPathFrame) \
     X(testShapeStroke8) \
     X(testLinearToolGradient) \

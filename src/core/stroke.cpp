@@ -303,13 +303,39 @@ std::optional<VectorMask> alignedShapeMask(const Layer& layer)
     return result;
 }
 
+// Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas
+// de côtés, son trait reste centré (PhotoCraft, CompiledShape)
+static bool strokeSided(const Path& path, const ShapeStroke& s)
+{
+    return s.align != StrokeAlign::Center && std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
+}
+
+std::optional<std::array<double, 4>> strokeBounds(const Path& path, const ShapeStroke& s, bool eightBit, bool far)
+{
+    if (!(s.width > 0)) return std::nullopt;
+    std::optional<std::array<double, 4>> box;
+    if (far) {
+        box = path.controlBounds();
+        if (!box) return std::nullopt;
+        const double h = strokeSided(path, s) ? s.width : s.width / 2.0;
+        const double m = h * std::max(2.0, s.join == LineJoin::Miter ? static_cast<double>(s.miterLimit) : 0.0);
+        *box = {(*box)[0] - m, (*box)[1] - m, (*box)[2] + m, (*box)[3] + m};
+        return box;
+    }
+    for (const Poly& poly : strokeOutline(path, s, strokeSided(path, s), eightBit))
+        for (const PathPoint& p : poly) {
+            if (!std::isfinite(p.x) || !std::isfinite(p.y)) return std::nullopt;
+            if (!box) box = std::array<double, 4>{p.x, p.y, p.x, p.y};
+            else *box = {std::min((*box)[0], p.x), std::min((*box)[1], p.y), std::max((*box)[2], p.x), std::max((*box)[3], p.y)};
+        }
+    return box;
+}
+
 static std::vector<float> renderStroke(const Path& path, const ShapeStroke& s, Rect r, bool eightBit)
 {
     if (r.empty()) return {};
     if (!(s.width > 0) || path.empty()) return std::vector<float>(static_cast<size_t>(r.w) * r.h, 0.0f);
-    // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas
-    // de côtés, son trait reste centré (PhotoCraft, CompiledShape)
-    const bool sided = s.align != StrokeAlign::Center && std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
+    const bool sided = strokeSided(path, s);
     const auto polys = strokeOutline(path, s, sided, eightBit);
     std::vector<float> cov = strokePolygons(polys, r, eightBit);
     if (!sided) return cov;

@@ -31,6 +31,8 @@
 
 namespace img {
 namespace {
+// Au-delà, chercher le cadre des tuiles d'un calque ou d'un masque à chaque rectangle dessiné coûterait plus qu'il ne rapporte
+constexpr size_t kReachTiles = 256;
 // Couleur droite et opacité du contour à la position du document. La couleur unie
 // conserve sa précision, le motif et le dégradé suivent le cadre du tracé entier.
 class StrokeRow {
@@ -1352,6 +1354,103 @@ struct EffectShapeScope {
 
 bool Document::buildingEffectShape() const { return effectSource == this; }
 
+namespace {
+
+// La partie de r à moins de grow pixels du cadre (x0, y0, x1, y1)
+Rect boxReach(const std::array<double, 4>& box, double grow, Rect r)
+{
+    if (!std::all_of(box.begin(), box.end(), [](double v) { return std::isfinite(v); })) return r;
+    const auto at = [](double v) { return static_cast<int>(std::clamp(v, -1e8, 1e8)); };
+    const int x0 = at(std::floor(box[0] - grow)), y0 = at(std::floor(box[1] - grow));
+    return r.intersected({x0, y0, at(std::ceil(box[2] + grow)) - x0, at(std::ceil(box[3] + grow)) - y0});
+}
+
+// La partie de r que montre un masque vectoriel actif
+Rect vectorReach(const VectorMask& m, Rect r, bool exact)
+{
+    if (m.inverted || !(m.density >= 1.f) || m.path.empty()) return r;
+    const auto box = m.path.controlBounds();
+    if (!box) return r;
+    constexpr double around = 2;
+    const float sigma = featherSigma(m.feather);
+    if (sigma > 0) // le flou se calcule sur r élargi : rien, ou tout
+        return boxReach(*box, around + std::ceil(3 * (sigma + 2)), r).empty() ? Rect{} : r;
+    const Rect in = boxReach(*box, around, r);
+    // À gauche de l'origine, la couverture exacte dépend au dernier bit du bord où commence le calcul
+    return exact && r.x < 0 && !in.empty() ? r : in;
+}
+
+// La partie de r que montre le masque de fusion
+Rect maskReach(const Layer& l, Rect r)
+{
+    if (!l.mask || !l.mask->enabled || l.mask->outside() != 0 || !(l.mask->density >= 1.f) || featherSigma(l.mask->feather) > 0) return r;
+    if (l.mask->pixels.allocatedTiles() > kReachTiles) return r;
+    return r.intersected(l.mask->pixels.bounds().translated(l.mask->x, l.mask->y));
+}
+
+} // namespace
+
+Rect Document::paintReach(int i, Rect r, bool native, bool alone) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    if (!l.visible || l.opacity == 0) return {};
+    if (l.adjustment) return alone ? Rect{} : r;
+    if (l.filterLayer || l.frame || (l.style && l.style->active()) || !l.advanced.isDefault()) return r;
+    if (l.artboard) return r.intersected(l.artboard->rect);
+    const bool masked = l.vmask && l.vmask->enabled;
+    std::optional<VectorMask> aligned;
+    if (masked && l.shape) aligned = alignedShapeMask(l);
+    const VectorMask* const shape = !masked ? nullptr : aligned ? &*aligned : &*l.vmask;
+    const auto visible = [&](Rect area, bool exact) { return shape && !area.empty() ? vectorReach(*shape, area, exact) : area; };
+    if (l.group) {
+        if (!alone && l.blend == BlendMode::PassThrough && (l.opacity < 255 || l.fillOpacity < 255 || masked || (l.mask && l.mask->enabled)))
+            return native ? r : visible(maskReach(l, r), false); // ailleurs, le mélange de deux pixels égaux n'arrondit pas toujours pareil
+        const bool apart = alone || l.blend != BlendMode::PassThrough;
+        const Rect most = visible(maskReach(l, r), native);
+        Rect area;
+        for (int k = i - 1; k >= 0 && depth(k) > l.depth && area != most; --k)
+            if (depth(k) == l.depth + 1) area = area.united(paintReach(k, most, native, apart));
+        return area;
+    }
+    const Rect most = maskReach(l, r);
+    if (most.empty()) return most;
+    const auto pixels = [&](const TileBuffer& p, int x, int y) {
+        if (p.allocatedTiles() > kReachTiles || p.fillValue().a) return most;
+        return visible(most.intersected(p.bounds().translated(x, y)), native);
+    };
+    if (!l.fill) return pixels(l.pixels, l.x, l.y);
+    const bool stroked = l.shape && masked && l.stroke && l.stroke->width > 0 && l.stroke->opacity > 0;
+    if (l.showsFillRendering()) return stroked ? r : pixels(l.fillRendering->pixels.pixels, l.x + l.fillRendering->pixels.x, l.y + l.fillRendering->pixels.y);
+    Rect area = visible(most, native || stroked);
+    if (!stroked || area == most) return area;
+    // Le contour déborde du tracé ; il n'est tracé que s'il peut atteindre r
+    const auto far = strokeBounds(shape->path, *l.stroke, !native, true);
+    if (!far) return most;
+    if (boxReach(*far, 3, most).empty()) return area;
+    if (r.x < 0) return most;
+    const auto box = strokeBounds(shape->path, *l.stroke, !native, false);
+    return box ? area.united(boxReach(*box, 2, most)) : most;
+}
+
+Rect Document::childReach(const std::vector<int>& children, size_t k, size_t end, Rect r, bool native) const
+{
+    const Layer& l = layers_[static_cast<size_t>(children[k])];
+    if (l.adjustment || l.filterLayer) return r;
+    // Un réglage ou un filtre qui lit les pixels voisins, ou toute l'image, voit tout ce que voit la pile. Un style aussi : ses
+    // cartes, communes à tout le calque, savent déjà ne rien faire loin de lui. Le flou d'un contour progressif dépend du
+    // rectangle où il se calcule : tout ou rien
+    bool fixed = false;
+    for (size_t c = k; c < end; ++c)
+        for (int i = children[c]; i >= 0 && (i == children[c] || depth(i) > depth(children[c])); --i) {
+            const Layer& in = layers_[static_cast<size_t>(i)];
+            if (in.visible && (in.filterLayer || (in.adjustment && in.adjustment->spatial()) || (in.style && in.style->active()))) return r;
+            fixed = fixed || (in.vmask && in.vmask->enabled && featherSigma(in.vmask->feather) > 0);
+        }
+    if (end > k + 1 && l.group && l.blend == BlendMode::PassThrough && native) return r;
+    const Rect part = paintReach(children[k], r, native, false);
+    return fixed && !part.empty() ? r : part;
+}
+
 void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const
 {
     const std::vector<int> children = childrenOf(parent);
@@ -1371,6 +1470,14 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
     for (size_t k = 0; k < children.size(); ++k) {
         const int i = children[k];
         const Layer& l = layers_[static_cast<size_t>(i)];
+        size_t end = k + 1;
+        while (end < children.size() && layers_[static_cast<size_t>(children[end])].clipped) ++end;
+        // Un calque ne coûte que ce qu'il couvre
+        if (const Rect part = childReach(children, k, end, r, false); part != r) {
+            if (!part.empty()) compositeChild(children, k, part, out + (part.y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4, stride);
+            k = end - 1;
+            continue;
+        }
         // Couches et Fusion si (Options de fusion) : appliquées au calque avec ses calques écrêtés, d'après ce
         // qui était dessous (règles de PhotoCraft)
         const bool advanced = l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.blendIfActive());
@@ -1852,7 +1959,8 @@ std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas
 {
     const std::vector<float> v = maskCoverage(m, r, canvas, true);
     std::vector<uint8_t> out(v.size());
-    for (size_t i = 0; i < v.size(); ++i) out[i] = static_cast<uint8_t>(std::lround(v[i] * 255.f));
+    // L'arrondi de std::lround, exact en double, que le compilateur sait faire plusieurs valeurs à la fois
+    for (size_t i = 0; i < v.size(); ++i) out[i] = static_cast<uint8_t>(static_cast<int>(static_cast<double>(v[i] * 255.f) + 0.5));
     return out;
 }
 
@@ -2554,11 +2662,20 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             pixelMask.emplace(l, r, bounds(), maskUse & 1);
         }
         const uint8_t fillOpacity = withStyle ? l.fillOpacity : uint8_t(255);
+        // Une couleur unie donne la même ligne partout
+        std::vector<uint8_t> plain;
+        if (l.fill->kind == FillContent::Kind::Solid && !input.empty()) {
+            plain.resize(static_cast<size_t>(input.w) * 4);
+            renderFillRow(*l.fill, frame, input.x, input.y, input.w, plain.data());
+        }
         const bool inBlend = fillOpacity > 0 && fillOpacity < 255 && fillIsSpecial(blend);
         for (int y = 0; y < r.h; ++y) {
             if (input != r) std::fill_n(masked.data(), static_cast<size_t>(r.w) * 4, uint8_t(0));
-            if (!input.empty() && r.y + y >= input.y && r.y + y < input.bottom())
-                renderFillRow(*l.fill, frame, input.x, r.y + y, input.w, masked.data() + static_cast<size_t>(input.x - r.x) * 4);
+            if (!input.empty() && r.y + y >= input.y && r.y + y < input.bottom()) {
+                uint8_t* const at = masked.data() + static_cast<size_t>(input.x - r.x) * 4;
+                if (plain.empty()) renderFillRow(*l.fill, frame, input.x, r.y + y, input.w, at);
+                else std::copy(plain.begin(), plain.end(), at);
+            }
             if (const uint8_t* values = rows.row(r.y + y))
                 for (int x = 0; x < r.w; ++x)
                     for (int k = 0; k < 4; ++k) masked[static_cast<size_t>(x) * 4 + k] = mul255(masked[static_cast<size_t>(x) * 4 + k], values[x]);
