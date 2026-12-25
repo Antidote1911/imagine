@@ -17951,6 +17951,105 @@ static void testProjectedLayer()
     CHECK(m.bounds() == (Rect{10, 10, 10, 10}));
 }
 
+// Une transformation ne réduit chaque direction de sa source que de ce dont elle la rétrécit (PhotoCraft #4864, #27069)
+static void testTransformPerDirection()
+{
+    // Un carré opaque de côté size, blanc où white est vrai
+    const auto painted = [](int w, int h, const auto& white) {
+        Layer l;
+        std::vector<uint8_t> px(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 255);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (!white(x, y)) std::fill_n(px.data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4, 3, uint8_t{0});
+        l.pixels.writeRect({0, 0, w, h}, px.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        return l;
+    };
+    const auto to = [](double w, double h, Quad q) { return *Homography::rectToQuad({0, 0, w, h}, q); };
+    const auto red = [](const Layer& l, int x, int y) { return static_cast<int>(l.pixelAt(x, y).r); };
+    // 100 % × 25 % : des colonnes d'un pixel gardent leur contraste ; des rangées distantes de 3 px donnent un gris uni
+    const Homography flat = to(64, 64, {{{0, 0}, {64, 0}, {64, 16}, {0, 16}}});
+    Layer o = projectedLayer(painted(64, 64, [](int x, int) { return x % 2 == 1; }), flat, Resample::Bicubic);
+    for (int x = 4; x < 60; ++x) CHECK(std::abs(red(o, x, 8) - red(o, x + 1, 8)) > 229);
+    o = projectedLayer(painted(64, 64, [](int, int y) { return y % 3 == 2; }), flat, Resample::Bicubic);
+    for (int y = 2; y < 14; ++y) CHECK(std::abs(red(o, 32, y) - 85) < 26);
+    // 87,5 % × 25 % : chaque axe a son filtre
+    o = projectedLayer(painted(64, 64, [](int x, int) { return x % 8 >= 4; }), to(64, 64, {{{0, 0}, {56, 0}, {56, 16}, {0, 16}}}), Resample::Bicubic);
+    int steepest = 0;
+    for (int x = 4; x < 50; ++x) steepest = std::max(steepest, std::abs(red(o, x, 8) - red(o, x + 1, 8)));
+    CHECK(steepest > 204);
+    // Une inclinaison qui aplatit garde ses colonnes, avec chacun des bicubiques
+    for (const Resample method : {Resample::Bicubic, Resample::BicubicSmoother, Resample::BicubicSharper, Resample::BicubicAutomatic}) {
+        o = projectedLayer(painted(64, 64, [](int x, int) { return x % 3 == 2; }), to(64, 64, {{{0, 0}, {64, 0}, {70, 16}, {6, 16}}}), method);
+        int lo = 255, hi = 0;
+        for (int x = 10; x < 60; ++x) lo = std::min(lo, red(o, x, 8)), hi = std::max(hi, red(o, x, 8));
+        CHECK(hi - lo > 204);
+    }
+    // Un losange écrasé le long de sa diagonale ne crénelle pas
+    const double k = std::sqrt(0.5) * 128;
+    o = projectedLayer(painted(128, 128, [](int x, int y) { return (x + y) % 4 < 2; }), to(128, 128, {{{0, 0}, {k, k / 4}, {0, k / 2}, {-k, k / 4}}}), Resample::Bicubic);
+    const auto spread = [&](const Layer& l, const auto& inside) {
+        const Rect b = contentBounds(l);
+        double sum = 0;
+        int count = 0;
+        for (int y = b.y; y < b.bottom(); ++y)
+            for (int x = b.x; x < b.right(); ++x)
+                if (inside(x, y)) sum += std::pow(red(l, x, y) / 255.0 - 0.5, 2), ++count;
+        CHECK(count > 1000);
+        return std::sqrt(sum / std::max(count, 1));
+    };
+    CHECK(spread(o, [&](int x, int y) {
+              for (int j = -1; j <= 1; ++j)
+                  for (int i = -1; i <= 1; ++i)
+                      if (o.pixelAt(x + i, y + j).a < 255) return false;
+              return true;
+          }) < 0.1);
+    // Torsion : les colonnes restent nettes là où elle ne les rétrécit pas, sans moiré là où elle les réduit
+    const Homography trapezoid = to(600, 450, {{{0, 0}, {600, 0}, {450, 168.75}, {150, 168.75}}});
+    const Homography back = *trapezoid.inverted();
+    o = projectedLayer(painted(600, 450, [](int x, int) { return x / 2 % 2 == 1; }), trapezoid, Resample::Bicubic);
+    double contrast = 0;
+    for (int x = 60; x < 537; ++x) {
+        const auto [lo, hi] = std::minmax({red(o, x, 3), red(o, x + 1, 3), red(o, x + 2, 3), red(o, x + 3, 3)});
+        contrast += (hi - lo) / 255.0 / 477;
+    }
+    CHECK(contrast > 0.8);
+    const auto far = [&](int x, int y) {
+        const auto [u, v] = back.apply(x + 0.5, y + 0.5);
+        return v > 380 && v < 440 && u > 10 && u < 590;
+    };
+    for (int pattern = 0; pattern < 3; ++pattern) {
+        const Layer fine = painted(600, 450, [&](int x, int y) { return (pattern == 0 ? x + y : pattern == 1 ? x : y) % 2 == 1; });
+        CHECK(spread(projectedLayer(fine, trapezoid, Resample::Bicubic), far) < 0.1);
+    }
+    // Une couleur unie le reste, en 8 et 16 bits, loin de l'origine, agrandie, réduite et en miroir
+    for (const SampleType sample : {SampleType::U8, SampleType::U16})
+        for (const auto& [w, h] : {std::pair{1, 1}, {3, 1}, {5, 7}, {300, 40}})
+            for (const int at : {0, -101, 100003})
+                for (const double scale : {0.3, 4.0})
+                    for (const double side : {1.0, -1.0}) {
+                        Layer l;
+                        if (sample != SampleType::U8) {
+                            auto color = std::make_shared<DocumentColor>();
+                            color->format.sample = sample;
+                            l.pixels.setColor(color);
+                        }
+                        l.pixels.fillRect({at, at, w, h}, {51, 102, 204, 255});
+                        const double a = w * scale, b = h * scale;
+                        const Quad q{{{side * 0.05 * a, b / 15}, {side * 0.88 * a, 0.8 * b}, {side * 0.9 * a, 0.8 * b + b / 15}, {side * 0.06 * a, 0.8 * b + 2 * b / 15}}};
+                        const auto m = Homography::rectToQuad({double(at), double(at), double(at + w), double(at + h)}, q);
+                        CHECK(m.has_value());
+                        const Layer out = projectedLayer(l, *m, Resample::Bicubic);
+                        const Rect r = contentBounds(out);
+                        CHECK(scale < 1 || !r.empty());
+                        for (int y = r.y; y < r.bottom(); ++y)
+                            for (int x = r.x; x < r.right(); ++x) {
+                                const Rgba8 p = out.pixelAt(x, y);
+                                if (p.a < 128) continue; // la couleur prémultipliée en 8 bits n'y dit plus rien
+                                CHECK(std::abs(p.r * 255 / p.a - 51) < 5 && std::abs(p.g * 255 / p.a - 102) < 5 && std::abs(p.b * 255 / p.a - 204) < 5);
+                            }
+                    }
+}
+
 static void testWarp()
 {
     const Box box{10, 20, 110, 70};
@@ -43707,6 +43806,7 @@ static void testFrequencySeparation()
     X(testLiftPixels) \
     X(testPerspectiveCrop) \
     X(testProjectedLayer) \
+    X(testTransformPerDirection) \
     X(testWarp) \
     X(testWarpHardOutline) \
     X(testScanCrop) \
