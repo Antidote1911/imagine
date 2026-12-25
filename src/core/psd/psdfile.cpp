@@ -557,7 +557,7 @@ Header parseHeader(Reader& r)
     h.depth = r.u16();
     const uint16_t mode = r.u16();
     if (!width || !height || width > kMaxSide || height > kMaxSide) throw PsdError(translate("core", "dimensions refusées"));
-    if (h.channels < 1 || h.channels > kMaxChannels) throw PsdError(translate("core", "nombre de couches refusé"));
+    if (h.channels < 1 || h.channels > kMaxChannels + 1) throw PsdError(translate("core", "nombre de couches refusé"));
     if (h.depth != 1 && h.depth != 8 && h.depth != 16 && h.depth != 32) throw PsdError(translate("core", "profondeur refusée"));
     if (mode > 9 || mode == 5 || mode == 6) throw PsdError(translate("core", "mode de couleur inconnu"));
     h.width = static_cast<int>(width);

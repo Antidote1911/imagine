@@ -794,7 +794,7 @@ bool Writing::reuseMerged(const MergedSource& source)
     // effectivement demandés à l'enregistrement avant de reprendre les octets et leur compression.
     const int first = h.colorChannels() + (source.alpha ? 1 : 0);
     if (first + static_cast<int>(doc_.channels.size()) != old.channels) return false;
-    auto [extra, quick] = extraChannels(kMaxChannels - first);
+    auto [extra, quick] = extraChannels(kMaxChannels - h.colorChannels());
     if (extra.size() != doc_.channels.size()) return false;
     try {
         PlaneReader planes(source.compression, Extent(View(source.data)), h.width, h.height, old.channels, h.depth, h.big);
@@ -853,7 +853,8 @@ void Writing::merged()
         });
         if (!merged_.alpha) planes.pop_back();
     }
-    auto [extra, quick] = extraChannels(kMaxChannels - colors - (merged_.alpha ? 1 : 0));
+    // La transparence de l'image fusionnée s'ajoute aux couches du document sans prendre leur place (PhotoCraft #29077)
+    auto [extra, quick] = extraChannels(kMaxChannels - colors);
     merged_.extra = std::move(extra);
     if (quick >= 0) merged_.quickMask = static_cast<int>(planes.size()) + quick;
     for (const AlphaChannel* a : merged_.extra)

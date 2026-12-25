@@ -1620,7 +1620,7 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::optionsRequested, this, &MainWindow::channelOptions);
     connect(channelsPanel_, &ChannelsPanel::newChannelRequested, this, [this] {
         Session* s = idleSession();
-        if (!s) return;
+        if (!s || !s->admitChannel()) return;
         img::AlphaChannel start;
         start.name = s->nextChannelName().toStdString();
         const auto o = askNewChannel(this, start);
@@ -1629,7 +1629,7 @@ void MainWindow::createDocks()
     });
     connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
         Session* s = idleSession();
-        if (!s) return;
+        if (!s || !s->admitChannel()) return;
         // Le nom suivant, et l'encre de la dernière fois (PhotoCraft)
         QSettings settings;
         img::AlphaChannel start;

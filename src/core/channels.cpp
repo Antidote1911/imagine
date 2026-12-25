@@ -34,6 +34,32 @@ int panelColors(const Document& doc)
     }
 }
 bool hasComposite(const Document& doc) { return doc.color.format.mode != ColorMode::Multichannel; }
+namespace {
+int colorsIn(ColorMode mode)
+{
+    switch (mode) {
+    case ColorMode::Rgb: case ColorMode::Lab: return 3;
+    case ColorMode::Cmyk: return 4;
+    case ColorMode::Multichannel: return 0; // ses encres sont dans Document::channels
+    default: return 1;
+    }
+}
+} // namespace
+
+int usedChannels(const Document& doc) { return colorsIn(doc.color.format.mode) + static_cast<int>(doc.channels.size()); }
+
+int channelsNeeded(const Document& doc, ColorMode mode)
+{
+    const ColorMode from = doc.color.format.mode;
+    if (from == mode) return usedChannels(doc);
+    int kept = static_cast<int>(doc.channels.size()), colors = colorsIn(mode);
+    const auto count = [&](bool AlphaChannel::*flag) { return static_cast<int>(std::count_if(doc.channels.begin(), doc.channels.end(), [&](const AlphaChannel& c) { return c.*flag; })); };
+    if (mode == ColorMode::Multichannel) colors = from == ColorMode::Duotone && doc.color.duotone && !doc.color.duotone->inks.empty() ? static_cast<int>(doc.color.duotone->inks.size()) : colorsIn(from);
+    if (mode == ColorMode::Multichannel || mode == ColorMode::Indexed) kept -= count(&AlphaChannel::quickMask);
+    else if (from == ColorMode::Multichannel) kept -= count(&AlphaChannel::spot);
+    return colors + kept;
+}
+
 int alphaBase(const Document& doc) { return panelColors(doc) == 4 ? 4 : 3; }
 int colorsShown(const Document& doc)
 {

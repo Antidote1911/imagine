@@ -69837,6 +69837,41 @@ private slots:
         QCOMPARE(clone.sources[1].rotation, 30.0);
     }
 
+    void channelLimit()
+    {
+        // Au plus 56 couches dans un document, couleurs et mode Masque compris (PhotoCraft #29077)
+        img::Document doc(8, 8);
+        doc.addLayer("Calque");
+        doc.layer(0).pixels.fillRect({0, 0, 4, 8}, {200, 40, 30, 255});
+        for (int i = 0; i < 52; ++i) doc.channels.push_back({"c" + std::to_string(i), img::LayerMask(0)});
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        QSignalSpy refused(&s, &Session::refused);
+        s.selectAll();
+        QVERIFY(s.newChannel(QString())); // la 56e
+        QCOMPARE(int(s.doc().channels.size()), 53);
+        const int step = s.history().index();
+        QVERIFY(!s.newChannel(QString()) && !s.newSpotChannel({}) && !s.saveSelection(-1, QString(), img::Mask::Op::Replace));
+        QVERIFY(!s.duplicateChannel(0, QStringLiteral("copie")));
+        s.toggleQuickMask();
+        QVERIFY(!s.inQuickMask());
+        QCOMPARE(int(refused.size()), 5);
+        QCOMPARE(refused[0][0].toString(), QStringLiteral("Le document a déjà le maximum de 56 couches."));
+        QCOMPARE(s.history().index(), step);
+        QVERIFY(s.saveSelection(0, QString(), img::Mask::Op::Replace)); // dans une couche présente
+        QVERIFY(!s.admitMode(img::ColorMode::Cmyk));
+        QVERIFY(s.admitMode(img::ColorMode::Lab) && s.admitMode(img::ColorMode::Grayscale) && s.admitMode(img::ColorMode::Multichannel));
+        // Le PSD les garde toutes, la transparence de l'image fusionnée en plus
+        const img::Document back = [&] {
+            std::string error;
+            img::Document read;
+            const auto bytes = img::writePsd(s.doc(), error);
+            img::readPsd(bytes, read, error);
+            return read;
+        }();
+        QCOMPARE(int(back.channels.size()), 53);
+        QCOMPARE(back.channels[52].name, s.doc().channels[52].name);
+    }
+
     void spotGradientTone()
     {
         // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)

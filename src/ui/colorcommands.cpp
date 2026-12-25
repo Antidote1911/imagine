@@ -63,6 +63,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten)
 {
     Session* s = idleSession();
     if (!s) return;
+    if (!s->admitMode(mode)) return;
     const ColorMode from = s->doc().color.format.mode;
     const bool loses = from == ColorMode::Rgb || from == ColorMode::Cmyk || from == ColorMode::Lab || from == ColorMode::Indexed;
     if (ask && mode == ColorMode::Grayscale && loses) {
@@ -131,11 +132,11 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
     h.insert(QStringLiteral("image.mode.duotone"), onSession(colorui::runDuotone));
     h.insert(QStringLiteral("image.mode.colorTable"), onSession(colorui::runColorTable));
     h.insert(QStringLiteral("image.mode.indexedColor"), {[this] {
-                 if (Session* s = idleSession()) colorui::runIndexed(this, s, {rgba(tools_.foreground), rgba(tools_.background)});
+                 if (Session* s = idleSession(); s && s->admitMode(ColorMode::Indexed)) colorui::runIndexed(this, s, {rgba(tools_.foreground), rgba(tools_.background)});
              }});
     h.insert(QStringLiteral("image.mode.multichannel"), {[this] {
                  Session* s = idleSession();
-                 if (!s) return;
+                 if (!s || !s->admitMode(ColorMode::Multichannel)) return;
                  const WaitCursor wait;
                  img::Document doc = s->doc();
                  img::convertToMultichannel(doc, {tr("Cyan").toStdString(), tr("Magenta").toStdString(), tr("Jaune").toStdString(), tr("Noir").toStdString(), tr("Alpha").toStdString()}, tr("Arrière-plan").toStdString());

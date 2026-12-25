@@ -510,6 +510,10 @@ public:
     // Sélection › Mode Masque (Q) : la sélection devient la couche temporaire « Masque » (surimpression rouge
     // sur ce qui n'est pas sélectionné), cible des outils ; en sortant, la couche redevient la sélection
     bool inQuickMask() const;
+    // Une couche de plus tient-elle dans le document ? Sinon le refus est annoncé (img::kMaxDocumentChannels), avant tout changement
+    bool admitChannel();
+    // Le même pour un changement de mode ; un document ouvert avec plus de couches prend encore un mode qui n'en demande pas davantage
+    bool admitMode(img::ColorMode mode);
     void toggleQuickMask(const img::AlphaChannel* defaults = nullptr);
     void setChannelVisible(int c, bool visible); // œil ; −1 : toutes les couches de couleur
     // Multicouche n'a pas de composite : à défaut, sa première encre est la cible

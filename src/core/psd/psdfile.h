@@ -16,7 +16,7 @@ enum class Mode : uint16_t { Bitmap = 0, Gray = 1, Indexed = 2, Rgb = 3, Cmyk = 
 
 constexpr int kMaxSide = 300000; // au-delà, aucun lecteur ne suit
 constexpr int kMaxPsdSide = 30000; // plus grand : PSB obligatoire
-constexpr int kMaxChannels = 56;
+constexpr int kMaxChannels = 56; // la transparence de l'image fusionnée en plus
 
 struct Header {
     bool big = false; // PSB

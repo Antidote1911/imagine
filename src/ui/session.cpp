@@ -344,6 +344,7 @@ bool Session::applyCalculations(const std::vector<float>& values, int result)
         commit(tr("Opérations"));
         return true;
     }
+    if (!admitChannel()) return false;
     img::AlphaChannel c;
     c.name = nextChannelName().toStdString();
     img::writeCoverage(c.plane.pixels, doc_.color.format.sample, doc_.bounds(), values.data());
@@ -6867,8 +6868,24 @@ bool Session::inQuickMask() const
     return std::any_of(doc_.channels.begin(), doc_.channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
 }
 
+bool Session::admitChannel()
+{
+    if (img::usedChannels(doc_) < img::kMaxDocumentChannels) return true;
+    emit refused(tr("Le document a déjà le maximum de %1 couches.").arg(img::kMaxDocumentChannels));
+    return false;
+}
+
+bool Session::admitMode(img::ColorMode mode)
+{
+    const int needed = img::channelsNeeded(doc_, mode);
+    if (needed <= std::max(img::kMaxDocumentChannels, img::usedChannels(doc_))) return true;
+    emit refused(tr("Ce changement de mode demande %1 couches, et un document en a %2 au plus : supprimez d'abord des couches.").arg(needed).arg(img::kMaxDocumentChannels));
+    return false;
+}
+
 void Session::toggleQuickMask(const img::AlphaChannel* defaults)
 {
+    if (!inQuickMask() && !admitChannel()) return;
     beforeTargetChange();
     auto& channels = doc_.channels;
     const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
@@ -7031,6 +7048,7 @@ int Session::insertChannel(img::AlphaChannel channel)
 
 bool Session::newSpotChannel(const img::AlphaChannel& options)
 {
+    if (!admitChannel()) return false;
     img::AlphaChannel c = options;
     c.spot = true;
     c.visible = true;
@@ -7052,7 +7070,7 @@ bool Session::mergeSpotChannel(int k)
 
 bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
 {
-    if (!doc_.hasSelection()) return false;
+    if (!doc_.hasSelection() || (into < 0 && !admitChannel())) return false;
     if (into < 0) {
         img::AlphaChannel c;
         c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
@@ -7107,6 +7125,7 @@ bool Session::selectionFromColorChannel(int c, img::Mask::Op op)
 
 bool Session::newChannel(const QString& name)
 {
+    if (!admitChannel()) return false;
     img::AlphaChannel c;
     c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
     selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false); // la nouvelle couche devient la cible
@@ -7116,6 +7135,7 @@ bool Session::newChannel(const QString& name)
 
 bool Session::newChannel(const img::AlphaChannel& options)
 {
+    if (!admitChannel()) return false;
     img::AlphaChannel c;
     c.name = options.name.empty() ? nextChannelName().toStdString() : options.name;
     c.color = options.color;
@@ -7180,6 +7200,7 @@ std::optional<img::AlphaChannel> Session::channelCopy(int c, const QString& name
 
 bool Session::receiveChannel(img::AlphaChannel channel)
 {
+    if (!admitChannel()) return false;
     img::fitCoverage(channel.plane.pixels, doc_.color.format.sample);
     insertChannel(std::move(channel));
     emit layersChanged();

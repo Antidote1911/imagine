@@ -32,6 +32,13 @@ struct AlphaChannel {
 // bichromie et couleurs indexées n'ont que la composite ; Multicouche n'a que ses encres)
 int panelColors(const Document& doc);
 bool hasComposite(const Document& doc); // faux en Multicouche
+// Couches d'un document, au plus : couleurs, couches alpha, tons directs et mode Masque ; la transparence ne compte pas
+// (PhotoCraft #29077)
+inline constexpr int kMaxDocumentChannels = 56;
+int usedChannels(const Document& doc);
+// Celles que demande le document dans un autre mode : les encres d'un Multicouche deviennent les couleurs du nouveau mode, et
+// le mode Masque finit en Multicouche et en couleurs indexées
+int channelsNeeded(const Document& doc, ColorMode mode);
 // Numéros des couches dans Session et le panneau : −1 composite, 0.. couleurs, puis alphaBase + k la couche alpha k
 int alphaBase(const Document& doc);
 // Toutes les couches de couleur sont-elles montrées ? aucune ?
