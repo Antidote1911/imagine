@@ -17477,8 +17477,14 @@ void MainWindow::dropDocuments()
 void MainWindow::removeDocument(int index)
 {
     Session* s = canvasAt(index)->session();
-    if (recovery_ && viewsOf(s).size() < 2) recovery_->closed(s);
+    const bool last = viewsOf(s).size() < 2;
+    if (recovery_ && last) recovery_->closed(s);
+    // Les sources de duplication prises dans ce document redeviennent neuves (PhotoCraft #27622)
+    if (last)
+        for (CloneSlot& slot : tools_.clone.sources)
+            if (slot.owner == s) slot = {};
     area_->removeDocument(index);
+    if (last) cloneSourcePanel_->refresh();
 }
 
 void MainWindow::startRecovery(const QString& dir)

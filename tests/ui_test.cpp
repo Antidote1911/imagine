@@ -69818,6 +69818,25 @@ private slots:
         w.close();
     }
 
+    void cloneSourceClosed()
+    {
+        // Fermer le document d'une source de duplication remet cette source à neuf, transformation comprise (PhotoCraft #27622)
+        MainWindow w;
+        CanvasWidget* a = w.newDocument(40, 30, true);
+        CanvasWidget* b = w.newDocument(40, 30, true);
+        CloneSettings& clone = w.tools().clone;
+        for (size_t i = 0; i < 2; ++i) {
+            clone.sources[i].source = QPointF(5, 5);
+            clone.sources[i].owner = (i == 0 ? a : b)->session();
+            clone.sources[i].rotation = 30;
+        }
+        QVERIFY(w.closeDocumentView(a));
+        QVERIFY(!clone.sources[0].source && !clone.sources[0].owner);
+        QCOMPARE(clone.sources[0].rotation, 0.0);
+        QVERIFY(clone.sources[1].source && clone.sources[1].owner == b->session());
+        QCOMPARE(clone.sources[1].rotation, 30.0);
+    }
+
     void spotGradientTone()
     {
         // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)
