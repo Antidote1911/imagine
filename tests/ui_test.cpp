@@ -69945,6 +69945,43 @@ private slots:
         QVERIFY(!s.doc().channels[0].visible);
     }
 
+    // Sur le canevas, un pixel semi-transparent se mêle au damier en lumière linéaire (PhotoCraft #25999)
+    void checkerLinearLight()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(64, 32, false);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 16, 32}, {255, 0, 0, 128});
+        s->doc().layer(0).pixels.fillRect({32, 0, 48, 32}, {255, 0, 0, 255});
+        emit s->pixelsChanged(QRect(0, 0, 64, 32));
+        const auto kept = Checkerboard::current;
+        const auto restore = qScopeGuard([&] { Checkerboard::current = kept; });
+        Checkerboard::current = {};
+        for (const double ratio : {1.0, 1.25, 2.0}) {
+            QImage im(QSize(int(80 * ratio), int(80 * ratio)), QImage::Format_ARGB32_Premultiplied);
+            im.setDevicePixelRatio(ratio);
+            im.fill(Qt::black);
+            for (const bool turned : {false, true}) {
+                {
+                    QPainter p(&im);
+                    if (turned) {
+                        p.translate(32, 0);
+                        p.rotate(90);
+                    }
+                    canvas->paintPictureAt(p, QPointF(0, 0), 1, QRect(0, 0, 64, 32));
+                }
+                const auto at = [&](double x, double y) { return im.pixelColor((turned ? QPointF(32 - y, x) * ratio : QPointF(x, y) * ratio).toPoint()); };
+                const auto near = [](QColor c, int r, int v) { return std::abs(c.red() - r) <= 2 && std::abs(c.green() - v) <= 1 && c.green() == c.blue(); };
+                QVERIFY(near(at(4, 4), 255, 187));  // case blanche ; 127 en mélangeant les valeurs codées
+                QVERIFY(near(at(12, 4), 231, 149)); // case grise, 204
+                QCOMPARE(at(20, 4), QColor(Qt::white));
+                QCOMPARE(at(28, 4), QColor(204, 204, 204));
+                QCOMPARE(at(40, 4), QColor(255, 0, 0));
+            }
+            QCOMPARE(im.pixelColor(QPoint(int(72 * ratio), int(72 * ratio))), QColor(Qt::black));
+        }
+    }
+
     // Remplir le tracé en mode Bitmap : noir ou blanc seulement, à partir de 50 % (PhotoCraft #29262)
     void bitmapFillPath()
     {

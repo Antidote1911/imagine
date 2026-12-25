@@ -1024,11 +1024,75 @@ static void paintTiles(QPainter& p, const CanvasWidget::Frame& f)
     }
 }
 
+// Mêle l'image (prémultipliée) au damier en lumière linéaire, comme les nuanceurs de la vue OpenGL (PhotoCraft #25999)
+static void mixOverChecker(QImage& under, const QImage& over)
+{
+    static const auto decode = [] {
+        std::array<float, 256> t{};
+        for (size_t v = 0; v < t.size(); ++v) t[v] = img::srgbToLinear(static_cast<float>(v) / 255);
+        return t;
+    }();
+    static const auto encode = [] {
+        std::array<uint8_t, 65536> t{};
+        for (size_t v = 0; v < t.size(); ++v) t[v] = static_cast<uint8_t>(std::lround(std::clamp(img::linearToSrgb(static_cast<float>(v) / 65535), 0.f, 1.f) * 255));
+        return t;
+    }();
+    for (int y = 0; y < under.height(); ++y) {
+        auto* to = reinterpret_cast<QRgb*>(under.scanLine(y));
+        const auto* from = reinterpret_cast<const QRgb*>(over.constScanLine(y));
+        for (int x = 0; x < under.width(); ++x) {
+            const int a = qAlpha(from[x]);
+            if (a == 0) continue;
+            if (a == 255 || qAlpha(to[x]) != 255) {
+                to[x] = from[x];
+                continue;
+            }
+            const QRgb c = qUnpremultiply(from[x]);
+            const float k = static_cast<float>(a) / 255;
+            const auto mix = [&](int o, int u) {
+                return static_cast<int>(encode[static_cast<size_t>(std::lround((decode[static_cast<size_t>(o)] * k + decode[static_cast<size_t>(u)] * (1 - k)) * 65535))]);
+            };
+            to[x] = qRgb(mix(qRed(c), qRed(to[x])), mix(qGreen(c), qGreen(to[x])), mix(qBlue(c), qBlue(to[x])));
+        }
+    }
+}
+
 // Le canevas et le voile du masque de texte partagent les mêmes tuiles et le même damier.
 void CanvasWidget::paintPicture(QPainter& p, const Frame& f, const QRect& shown)
 {
     const QRectF visible = f.document.intersected(shown);
-    if (!visible.isEmpty()) {
+    const auto clear = [](const TileQuad& q) {
+        const auto& px = q.tile->px;
+        for (size_t i = 3; i < px.size(); i += 4)
+            if (px[i] != 255) return true;
+        return false;
+    };
+    if (!visible.isEmpty() && std::ranges::any_of(f.tiles, clear)) {
+        // En pixels de l'écran : le damier et l'image à part, puis leur mélange
+        const QTransform to = p.deviceTransform(), base = p.combinedTransform().inverted() * to;
+        const QRect area = to.mapRect(visible).toAlignedRect();
+        QImage under(area.size(), QImage::Format_ARGB32_Premultiplied), over(under.size(), under.format());
+        for (QImage* image : {&under, &over}) {
+            image->fill(Qt::transparent);
+            QPainter q(image);
+            q.setRenderHints(p.renderHints());
+            q.setTransform(to * QTransform::fromTranslate(-area.x(), -area.y()));
+            if (image == &under) {
+                q.setBrushOrigin(f.document.topLeft());
+                q.fillRect(visible, checkerBrush());
+            } else {
+                q.setClipRect(visible);
+                paintTiles(q, f);
+            }
+        }
+        mixOverChecker(under, over);
+        p.save();
+        p.setViewTransformEnabled(false);
+        p.setTransform(base.inverted());
+        p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+        p.drawImage(area.topLeft(), under);
+        p.restore();
+    } else if (!visible.isEmpty()) {
         // Damier de transparence, aligné sur le document
         p.setBrushOrigin(f.document.topLeft());
         p.fillRect(visible, checkerBrush());

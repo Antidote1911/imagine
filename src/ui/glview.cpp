@@ -24,9 +24,11 @@ attribute highp vec2 position;
 attribute highp vec2 texcoord;
 uniform highp mat4 matrix;
 varying highp vec2 uv;
+varying highp vec2 at; // le point de la vue
 void main()
 {
     uv = texcoord;
+    at = position;
     gl_Position = matrix * vec4(position, 0.0, 1.0);
 }
 )";
@@ -37,11 +39,34 @@ const char* kTileFragment = R"(
 uniform sampler2D tile;
 uniform highp float side;      // texels de la texture : ses tuiles, chacune avec son bord d'un texel pris aux voisines
 uniform highp float footprint; // texels couverts par un pixel de l'écran ; 1 au plus : lecture simple
+uniform highp vec2 origin;     // le damier, comme dans kCheckerFragment
+uniform highp float cell;
+uniform highp vec3 light;
+uniform highp vec3 dark;
 varying highp vec2 uv;
+varying highp vec2 at;
+highp vec3 decoded(highp vec3 v)
+{
+    return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), v));
+}
+highp vec3 encoded(highp vec3 v)
+{
+    return mix(v * 12.92, 1.055 * pow(max(v, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), v));
+}
+// Un pixel semi-transparent se mêle au damier en lumière linéaire (PhotoCraft #25999)
+highp vec4 overChecker(highp vec4 c)
+{
+    if (c.a >= 1.0) return c;
+    highp vec2 k = floor((at - origin) / cell);
+    highp vec3 under = mix(light, dark, mod(k.x + k.y, 2.0));
+    if (c.a <= 0.0) return vec4(under, 1.0);
+    highp vec3 over = decoded(clamp(c.rgb / c.a, 0.0, 1.0));
+    return vec4(encoded(mix(decoded(under), over, c.a)), 1.0);
+}
 void main()
 {
     if (footprint <= 1.0) {
-        gl_FragColor = texture2D(tile, uv); // alpha prémultiplié
+        gl_FragColor = overChecker(texture2D(tile, uv)); // alpha prémultiplié
         return;
     }
     highp vec2 lo = uv * side - vec2(footprint * 0.5);
@@ -50,12 +75,12 @@ void main()
     highp vec4 sum = vec4(0.0);
     for (int y = 0; y < 3; ++y) {
         for (int x = 0; x < 3; ++x) {
-            highp vec2 at = first + vec2(float(x), float(y));
-            highp vec2 part = max(min(hi, at + 1.0) - max(lo, at), 0.0);
-            sum += texture2D(tile, (at + 0.5) / side) * (part.x * part.y);
+            highp vec2 texel = first + vec2(float(x), float(y));
+            highp vec2 part = max(min(hi, texel + 1.0) - max(lo, texel), 0.0);
+            sum += texture2D(tile, (texel + 0.5) / side) * (part.x * part.y);
         }
     }
-    gl_FragColor = sum / (footprint * footprint);
+    gl_FragColor = overChecker(sum / (footprint * footprint));
 }
 )";
 
@@ -277,20 +302,24 @@ void GlView::paintGL()
             glDrawArrays(GL_TRIANGLES, static_cast<GLint>(vertices.size() - 6), 6);
         }
         glDisable(GL_BLEND);
+        const auto setChecker = [&](QOpenGLShaderProgram& program) {
+            program.setUniformValue("origin", QVector2D(static_cast<float>(frame.document.x()), static_cast<float>(frame.document.y())));
+            const Checkerboard& c = Checkerboard::current;
+            const auto rgb = [](const QColor& k) { return QVector3D(k.redF(), k.greenF(), k.blueF()); };
+            program.setUniformValue("cell", static_cast<float>(c.cell ? c.cell : 8));
+            program.setUniformValue("light", rgb(c.cell ? c.light : QColor(Qt::white)));
+            program.setUniformValue("dark", rgb(c.cell ? c.dark : QColor(Qt::white)));
+        };
         checker_.bind();
         checker_.setUniformValue("matrix", matrix);
-        checker_.setUniformValue("origin", QVector2D(static_cast<float>(frame.document.x()), static_cast<float>(frame.document.y())));
-        const Checkerboard& c = Checkerboard::current;
-        const auto rgb = [](const QColor& k) { return QVector3D(k.redF(), k.greenF(), k.blueF()); };
-        checker_.setUniformValue("cell", static_cast<float>(c.cell ? c.cell : 8));
-        checker_.setUniformValue("light", rgb(c.cell ? c.light : QColor(Qt::white)));
-        checker_.setUniformValue("dark", rgb(c.cell ? c.dark : QColor(Qt::white)));
+        setChecker(checker_);
         glDrawArrays(GL_TRIANGLES, 0, 6);
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // alpha prémultiplié
         tiles_.bind();
         tiles_.setUniformValue("matrix", matrix);
+        setChecker(tiles_);
         tiles_.setUniformValue("tile", 0);
         glActiveTexture(GL_TEXTURE0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
