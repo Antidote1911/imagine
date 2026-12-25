@@ -3923,6 +3923,12 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     const QString label = into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller");
     if (into != 0 && !doc_.hasSelection()) into = 0;
+    if (editingMask() && maskLocked()) return;
+    // Le calque collé entrerait avec un masque dans un groupe tout verrouillé, qui le refuse (PhotoCraft)
+    if (into != 0 && !grayTarget() && !colorsTargeted() && doc_.hasActive() && (doc_.activeLayer()->groupLocks & img::LockAll)) {
+        emit refused(tr("Impossible de coller : le groupe du calque est verrouillé."));
+        return;
+    }
     if (grayTarget() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
     if (colorsTargeted()) return pasteIntoColors(rgba, placement, into, exact, label);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
@@ -7586,29 +7592,60 @@ void Session::setMaskOverlay(img::Rgba8 color, int opacity)
     if (maskView() == 2) emit pixelsChanged(docRect());
 }
 
+bool Session::maskLocked() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    return layer && (layer->allLocks() & img::LockAll);
+}
+
+std::vector<int> Session::maskTargets() const
+{
+    if (!doc_.hasActive()) return {};
+    const std::vector<int> chosen = doc_.selectedLayers();
+    std::vector<int> out;
+    if (chosen.size() < 2) {
+        if (!doc_.activeLayer()->mask) out.push_back(doc_.active());
+    } else {
+        for (int i : chosen)
+            if (const img::Layer& l = doc_.layer(i); !l.mask && !l.background) out.push_back(i);
+    }
+    // Un seul calque tout verrouillé : aucun n'en reçoit
+    if (std::ranges::any_of(out, [this](int i) { return (doc_.layer(i).allLocks() & img::LockAll) != 0; })) return {};
+    return out;
+}
+
 bool Session::addMask(MaskKind kind)
 {
-    if (!doc_.hasActive() || hasMask()) return false;
+    std::vector<int> targets = maskTargets();
+    if (kind == MaskKind::FromTransparency) { // la transparence d'un seul calque
+        if (!doc_.hasActive() || hasMask() || doc_.activeLayer()->pixelsLocked()) return false;
+        targets = {doc_.active()};
+    }
+    if (targets.empty()) return false;
     if ((kind == MaskKind::RevealSelection || kind == MaskKind::HideSelection) && !doc_.hasSelection()) return false;
     beforeTargetChange();
-    img::Layer* layer = doc_.activeLayer();
-    if (!layer || layer->mask) return false;
-    unlockBackground(*layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+    const auto give = [&](const img::LayerMask& mask) {
+        for (int i : targets) {
+            unlockBackground(doc_.layer(i)); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+            doc_.layer(i).mask = mask;
+        }
+    };
     QString label = tr("Ajouter un masque de fusion");
     switch (kind) {
-    case MaskKind::RevealAll: layer->mask = img::LayerMask(255); break;
-    case MaskKind::HideAll: layer->mask = img::LayerMask(0); break;
+    case MaskKind::RevealAll: give(img::LayerMask(255)); break;
+    case MaskKind::HideAll: give(img::LayerMask(0)); break;
     case MaskKind::RevealSelection:
     case MaskKind::HideSelection:
         if (!doc_.hasSelection()) return false;
-        layer->mask = img::maskFromSelection(doc_.selection(), kind == MaskKind::RevealSelection);
+        give(img::maskFromSelection(doc_.selection(), kind == MaskKind::RevealSelection));
         // Comme dans Photoshop, la sélection devient le masque : elle est retirée
         lastSelection_ = doc_.selection();
         doc_.clearSelection();
         emit selectionChanged();
         break;
     case MaskKind::FromTransparency:
-        layer->mask = img::maskFromTransparency(*layer);
+        unlockBackground(*doc_.activeLayer());
+        doc_.activeLayer()->mask = img::maskFromTransparency(*doc_.activeLayer());
         label = tr("Masque d'après la transparence");
         break;
     }
@@ -7621,7 +7658,7 @@ bool Session::addMask(MaskKind kind)
 
 void Session::deleteMask()
 {
-    if (!hasMask()) return;
+    if (!hasMask() || maskLocked()) return;
     beforeTargetChange();
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask) return;
@@ -7709,7 +7746,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background)
 void Session::applyMask()
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !img::canApplyLayerMask(*layer)) return;
+    if (!layer || !img::canApplyLayerMask(*layer) || layer->pixelsLocked()) return;
     img::applyLayerMask(*layer, doc_.bounds());
     editingMask_ = false;
     doc_.maskView = 0;
@@ -7739,7 +7776,7 @@ void Session::resetMask()
 {
     // Barre des tâches du masque › Réinitialiser le masque de fusion (PhotoCraft) : tout blanc, ses réglages gardés
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !layer->mask) return;
+    if (!layer || !layer->mask || maskLocked()) return;
     img::LayerMask reset(255);
     reset.enabled = layer->mask->enabled;
     reset.linked = layer->mask->linked;
@@ -9395,6 +9432,7 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 bool Session::targetLocked() const
 {
     const img::Layer* layer = doc_.activeLayer();
+    if (editingMask()) return maskLocked(); // le verrou des pixels laisse le masque, « Tout verrouiller » non (PhotoCraft)
     return layer && !grayTarget() && layer->pixelsLocked();
 }
 

@@ -67,7 +67,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   copie en gris, collage de la luminosité dans la couche, autres couches et transparence intactes, pixels collés sélectionnés ; une copie en gris de
   16 ou 32 bits garde sa finesse dans un masque. Essai `copyOneColorChannel` (RVB et CMJN, 8, 16 et 32 bits). Écart : une copie en gris collée dans
   plusieurs encres CMJN y entre en ton ; PhotoCraft y pose le gris tel quel, donc inversé.
-- [ ] Masque d'un calque tout verrouillé : PhotoCraft (`mask_lock_all.rs`) refuse d'y peindre et d'y coller, Imagine l'accepte.
+- [x] « Tout verrouiller » garde aussi les masques (PhotoCraft `mask_lock_all.rs`), série 260 : peindre, remplir, coller, supprimer, réinitialiser et ajouter
+  un masque sont refusés, comme Coller dedans et dehors dans un groupe tout verrouillé ; le verrou des pixels empêche d'appliquer le masque.
+  Ajouter un masque le donne à tous les calques choisis qui n'en ont pas, en une étape. Essai `maskLockAll`.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.
 - [ ] L'interlignage automatique n'est pas repris dans une action `.atn`.

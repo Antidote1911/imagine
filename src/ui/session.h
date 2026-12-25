@@ -393,6 +393,8 @@ public:
     void setLayerLocks(int i, uint8_t locks); // bits de img::Lock
     // Les outils de peinture peuvent-ils modifier la cible ? (pixels verrouillés : non, sauf sur le masque)
     bool targetLocked() const;
+    bool maskLocked() const; // calque actif « Tout verrouiller », le sien ou celui d'un groupe : son masque ne change pas
+    std::vector<int> maskTargets() const; // calques qui recevraient un nouveau masque ; vide : aucun, ou l'un est tout verrouillé
     void commitLayerOpacity();
     void setLayerFillOpacity(int i, int percent); // Fond du panneau Calques
     void commitLayerFillOpacity();

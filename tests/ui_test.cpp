@@ -70952,6 +70952,62 @@ private slots:
         QCOMPARE(value(1, 8), 255);
     }
 
+    void maskLockAll()
+    {
+        // « Tout verrouiller » garde aussi le masque, le verrou des pixels non ; un masque va à tous les calques choisis (PhotoCraft)
+        img::Document doc(40, 30);
+        for (const char* name : {"A", "B"}) {
+            doc.addLayer(name);
+            doc.layer(doc.active()).pixels.fillRect({0, 0, 40, 30}, {200, 40, 90, 255});
+        }
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        QVERIFY(s.addMask(Session::MaskKind::RevealAll));
+        s.setEditingMask(true);
+        s.selectMask(img::Mask::rect(40, 30, {2, 2, 20, 15}), QStringLiteral("Sélection"));
+        const int at = s.doc().active();
+        s.setLayerLocks(at, img::LockPixels);
+        QVERIFY(!s.targetLocked());
+        s.setLayerLocks(at, img::LockAll);
+        QVERIFY(s.targetLocked() && s.maskLocked());
+        const int step = s.history().index();
+        QImage image(10, 10, QImage::Format_RGBA8888_Premultiplied);
+        image.fill(Qt::black);
+        s.pasteImage(image, QPoint(5, 5));
+        QVERIFY(!s.fill({0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(!s.clearSelected(QStringLiteral("Effacer"), {0, 0, 0, 255}));
+        s.deleteMask();
+        s.resetMask();
+        s.applyMask();
+        QCOMPARE(s.history().index(), step);
+        QCOMPARE(s.doc().layerCount(), 2);
+        QCOMPARE(int(s.doc().layer(at).mask->value(8, 8)), 255);
+        s.setLayerLocks(at, 0);
+        s.pasteImage(image, QPoint(5, 5));
+        QCOMPARE(int(s.doc().layer(at).mask->value(8, 8)), 0);
+        s.deleteMask();
+        // Les deux calques choisis reçoivent le masque, en une étape ; l'un verrouillé, aucun
+        s.doc().setActive(0);
+        s.doc().setLayerSelected(1, true);
+        QCOMPARE(int(s.doc().selectedLayers().size()), 2);
+        s.setLayerLocks(0, img::LockAll);
+        QVERIFY(s.maskTargets().empty() && !s.addMask(Session::MaskKind::HideAll));
+        s.setLayerLocks(0, 0);
+        const int before = s.history().index();
+        QVERIFY(s.addMask(Session::MaskKind::HideAll));
+        QCOMPARE(s.history().index(), before + 1);
+        QVERIFY(s.doc().layer(0).mask && s.doc().layer(1).mask);
+        // Coller dedans à côté d'un calque d'un groupe tout verrouillé : refusé avant de coller
+        s.undo();
+        s.doc().setActive(1);
+        s.doc().layer(1).groupLocks = img::LockAll;
+        s.selectMask(img::Mask::rect(40, 30, {2, 2, 20, 15}), QStringLiteral("Sélection"));
+        s.doc().layer(1).groupLocks = img::LockAll;
+        QSignalSpy refused(&s, &Session::refused);
+        s.pasteImage(image, Session::PastePlacement{{}, QPoint(5, 5), false, true}, 1);
+        QCOMPARE(int(refused.size()), 1);
+        QCOMPARE(s.doc().layerCount(), 2);
+    }
+
     void copyOneColorChannel()
     {
         // Rouge, Vert ou Bleu ciblé : Copier, Couper et Coller ne touchent que cette couche (PhotoCraft #2307, #2698, #29072, #29304)

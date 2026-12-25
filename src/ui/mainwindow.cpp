@@ -7795,6 +7795,10 @@ bool MainWindow::canPaint(Session* s)
         statusBar()->showMessage(tr("Le calque actif est masqué : impossible de le modifier."), 5000);
         return false;
     }
+    if (s->targetLocked() && s->editingMask()) {
+        QMessageBox::information(this, tr("Imagine"), tr("Impossible : le calque « %1 » est verrouillé.").arg(QString::fromStdString(layer->name)));
+        return false;
+    }
     if (s->targetLocked()) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible : les pixels du calque « %1 » sont verrouillés.").arg(QString::fromStdString(layer->name)));
         return false;
@@ -8007,7 +8011,7 @@ void MainWindow::paste(bool inPlace, int into)
     if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = origin.size() == 3 && origin[2] == clipTag();
-    if (s->colorsTargeted() && !canPaint(s)) return; // le collage écrit dans le calque actif
+    if ((s->colorsTargeted() || s->editingMask()) && !canPaint(s)) return; // le collage écrit dans le calque actif
     Session::PastePlacement placement;
     placement.view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height())));
     if (own || (inPlace && origin.size() >= 2)) placement.origin = QPoint(origin[0].toInt(), origin[1].toInt());
@@ -15010,10 +15014,11 @@ void MainWindow::updateActions()
     const bool mask = layer && layer->mask;
     // L'arrière-plan peut recevoir un masque : il devient d'abord « Calque 0 », comme dans Photoshop
     const bool background = layer && layer->background;
-    for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll", "layer.layerMask.fromTransparency"})
-        commands_[QLatin1String(id)]->setEnabled(layer && !mask);
+    const bool takes = s && !s->maskTargets().empty();
+    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(layer && !mask && !layer->pixelsLocked());
+    for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll"}) commands_[QLatin1String(id)]->setEnabled(takes);
     for (const char* id : {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"})
-        commands_[QLatin1String(id)]->setEnabled(layer && !mask && selected);
+        commands_[QLatin1String(id)]->setEnabled(takes && selected);
     commands_[QStringLiteral("layer.new.layerFromBackground")]->setEnabled(background);
     // Plans de travail et cadres (conditions de PhotoCraft)
     {
@@ -15049,9 +15054,9 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.new.groupFromLayers")]->setEnabled(layer && std::none_of(picked.begin(), picked.end(), [&](int k) {
         return s->doc().layer(k).background || s->doc().layer(k).artboard;
     }));
-    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer));
-    for (const char* id : {"layer.layerMask.delete", "layer.layerMask.enabled", "layer.layerMask.linked"})
-        commands_[QLatin1String(id)]->setEnabled(mask);
+    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer) && !layer->pixelsLocked());
+    commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
+    for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
     commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && layer->mask->enabled ? tr("Désactiver le masque de fusion")
                                                                                                  : tr("Activer le masque de fusion"));
     commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && layer->mask->linked ? tr("Délier le masque de fusion")

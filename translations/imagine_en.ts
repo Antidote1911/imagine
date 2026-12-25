@@ -10836,6 +10836,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Impossible : le calque « %1 » est verrouillé.</source>
+        <translation>Could not complete your request because the layer &quot;%1&quot; is locked.</translation>
+    </message>
+    <message>
         <source>Impossible de copier : la zone sélectionnée est vide.</source>
         <translation>Could not copy: the selected area is empty.</translation>
     </message>
@@ -26842,6 +26846,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Impossible de coller : le groupe du calque est verrouillé.</source>
+        <translation>Could not paste: the layer’s group is locked.</translation>
+    </message>
     <message>
         <source>Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur.</source>
         <translation>Could not paste: the copy and the target must have the same number of color channels.</translation>

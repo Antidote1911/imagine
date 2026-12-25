@@ -698,6 +698,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Sélections
 
+- **Tout verrouiller** garde aussi le masque du calque : ni le peindre, ni y coller, ni le supprimer. Ajouter un masque de
+  fusion le donne à tous les calques choisis qui n'en ont pas ; si l'un d'eux est tout verrouillé, aucun n'en reçoit.
 - Sélections : rectangle, ellipse, rangée, colonne, lasso, lasso polygonal, baguette magique ; ajouter,
   soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le

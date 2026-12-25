@@ -635,6 +635,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Selections
 
+- **Lock All** also protects the layer's mask: it cannot be painted, pasted into or deleted. Adding a layer mask gives one
+  to every selected layer without a mask; if one of them has Lock All, none gets a mask.
 - Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
