@@ -72877,6 +72877,12 @@ private slots:
         s->deleteMask();
         w.command(QStringLiteral("layer.layerMask.dynamicLuminosity"))->trigger();
         QVERIFY(s->chosenMask()->dynamic && s->chosenMask()->dynamic->source == img::DynamicMask::Source::Below);
+        w.findChild<PropertiesPanel*>()->showLayerMask(s->doc().active(), true);
+        QTRY_VERIFY(curveOf());
+        source = w.findChild<QComboBox*>(QStringLiteral("dynamicMaskSource"));
+        QCOMPARE(source->currentIndex(), 1);
+        QVERIFY(!(source->model()->flags(source->model()->index(0, 0)) & Qt::ItemIsEnabled)); // seul, il ne montre rien
+        QVERIFY(source->model()->flags(source->model()->index(1, 0)) & Qt::ItemIsEnabled);
         shot("dynamique-reglage.png");
     }
 
