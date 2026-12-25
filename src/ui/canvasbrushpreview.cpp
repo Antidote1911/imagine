@@ -126,7 +126,7 @@ bool CanvasWidget::brushPreviewWanted() const
     const Tool t = tools_->tool;
     // Leur résultat dépend du geste entier ou d'un long calcul, ou l'appui change le document
     if (t == Tool::SpotHealing || t == Tool::Remove || t == Tool::MixerBrush || t == Tool::ArtHistoryBrush || t == Tool::BackgroundEraser || t == Tool::AdjustmentBrush) return false;
-    if (isTransforming() || session_->previewing() || session_->layerDropPreview() || frameDrag_.shown || familyPreview_.shown || maskedPreview_.shown ||
+    if (isTransforming() || session_->showsLive() || session_->previewing() || session_->layerDropPreview() || frameDrag_.shown || familyPreview_.shown || maskedPreview_.shown ||
         clippingPreview_ != img::ClippingPreview::None || pictureLate())
         return false;
     if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;

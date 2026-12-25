@@ -385,6 +385,63 @@ static DisplaceScene displaceScene(MainWindow& w, int width = 160, int height = 
     scene.object = scene.s->doc().activeLayer()->uid;
     return scene;
 }
+// Un objet rouge en (100, 500), sur la carte visible qu'il suit : à gauche, elle décale l'image de 10 pixels ; à droite, elle est vide
+struct LiveScene : DisplaceScene {
+    CanvasWidget* canvas = nullptr;
+    img::Document shown() const { return s->shownDocument(); }
+    int shownX() const { return img::contentBounds(shown().layer(indexOf(object))).x; }
+};
+static void followLayer(Session* s, uint64_t target, img::DisplaceLink::Source source, uint64_t layer = 0)
+{
+    s->editLayers([&](img::Document& d) {
+        const int i = img::layerIndex(d, target);
+        img::SmartFilter f;
+        f.command = "filter.distort.displace";
+        f.name = "Dispersion";
+        f.displacement = img::Displacement{nullptr, 50, 0, true, false, img::displaceLink(d, i, source, layer)};
+        return img::editSmartFilters(d.layer(i), d.bounds(), [&](img::SmartObject& sm) { sm.filters.push_back(f); });
+    }, QStringLiteral("Dispersion"));
+    s->finishLate();
+}
+static LiveScene liveScene(MainWindow& w, int side, int bits = 8)
+{
+    LiveScene scene;
+    scene.canvas = w.newDocument(side, side, false);
+    Session* s = scene.s = scene.canvas->session();
+    const double unit = side / 1100.0;
+    s->editLayers([&](img::Document& d) {
+        const int map = d.addLayer("Carte");
+        d.layer(map).pixels.fillRect({0, 0, side / 2, side}, {148, 128, 0, 255});
+        scene.map = d.layer(map).uid;
+        const int object = d.addLayer("Objet");
+        d.layer(object).pixels.fillRect({static_cast<int>(100 * unit), static_cast<int>(500 * unit), static_cast<int>(100 * unit), static_cast<int>(100 * unit)}, {255, 0, 0, 255});
+        d.setActive(object);
+        return (bits == 8 || img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque")) && img::convertToSmartObject(d);
+    }, QStringLiteral("Scène"));
+    scene.object = s->doc().activeLayer()->uid;
+    followLayer(s, scene.object, img::DisplaceLink::Source::Layer, scene.map);
+    scene.canvas->zoomTo(1, QPointF());
+    return scene;
+}
+// Les mêmes valeurs, à la précision du document
+static bool sameValues(const img::Plane& a, const img::Plane& b)
+{
+    const auto holds = [](const img::Plane& from, const img::Plane& in) {
+        for (const auto& [key, tile] : from.pixels.tiles()) {
+            const int tx = img::tileKeyX(key), ty = img::tileKeyY(key);
+            const img::Tile* other = in.pixels.tile(tx, ty);
+            if (other == tile.get()) continue;
+            if (!other) {
+                if (std::ranges::any_of(tile->px, [](uint8_t v) { return v != 0; })) return false;
+                continue;
+            }
+            if (tile->px != other->px || !tile->native != !other->native) return false;
+            if (tile->native && tile->native->px != other->native->px) return false;
+        }
+        return true;
+    };
+    return a.x == b.x && a.y == b.y && holds(a, b) && holds(b, a);
+}
 // La prochaine boîte Dispersion : act la règle, et la ferme s'il le veut (sinon Annuler)
 static void inDisplace(MainWindow& w, bool* opened, std::function<void(QDialog*, QComboBox*, QDoubleSpinBox*, QDoubleSpinBox*)> act)
 {
@@ -55740,6 +55797,7 @@ private slots:
     void latePicture()
     {
         QSettings().clear();
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false); // sous la pointe, il change la vue au repos
         const auto clean = qScopeGuard([] { QSettings().clear(); });
         static constexpr int W = 2000, H = 1500;
         const auto open = [&](MainWindow& w) {
@@ -64028,6 +64086,355 @@ private slots:
         const DisplaceScene lastOne = linked(1100);
         lastOne.paint(108);
         QVERIFY(lastOne.s->isLate());
+        w.reset();
+    }
+
+    // Pendant un geste sur la source, la vue montre l'effet ; le document le reçoit au relâchement
+    void liveDisplaceLinks_data()
+    {
+        QTest::addColumn<int>("bits");
+        QTest::addColumn<int>("side");
+        for (const int bits : {8, 16, 32}) QTest::addRow("%d bits", bits) << bits << 1100;
+        QTest::addRow("petit") << 8 << 300;
+    }
+    void liveDisplaceLinks()
+    {
+        QFETCH(int, bits);
+        QFETCH(int, side);
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false); // le prochain clic, sous la pointe, change l'image
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        const LiveScene scene = liveScene(w, side, bits);
+        Session* s = scene.s;
+        CanvasWidget* canvas = scene.canvas;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto picture = [&] { return canvas->grab().toImage(); };
+        const double unit = side / 1100.0;
+        const auto stale = [&] { return !img::staleDisplaceLinks(s->doc()).empty(); };
+        const int rest = scene.x();
+        QVERIFY(rest != 100);
+        img::Plane still = scene.layer();
+        // Le geste en cours : l'image a changé, le document et l'historique non ; puis ce que le relâchement enregistre
+        const auto follows = [&](int start) {
+            const auto shown = [&] { return scene.shown().layer(scene.indexOf(scene.object)); };
+            QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !sameValues(shown(), still), 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(!s->computesLive(), 60000);
+            QCOMPARE(s->history().index(), start);
+            QVERIFY(scene.layer().pixels.revision() == still.pixels.revision() && scene.x() == rest);
+            img::Document exact = s->doc();
+            img::refreshDisplaceLinks(exact);
+            QVERIFY(!sameValues(exact.layer(scene.indexOf(scene.object)), still));
+            QVERIFY(std::abs(img::contentBounds(exact.layer(scene.indexOf(scene.object))).x - scene.shownX()) <= 2);
+        };
+        const auto kept = [&](int start) {
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+            QTRY_VERIFY(!s->showsLive() && !s->computesLive());
+            QCOMPARE(s->history().index(), start + 1);
+            QVERIFY(!stale());
+            // Le même calcul, sur place, à partir de l'état d'avant
+            img::Document exact = s->doc();
+            img::Layer& l = exact.layer(scene.indexOf(scene.object));
+            static_cast<img::Plane&>(l) = still;
+            QVERIFY(img::editSmartFilters(l, exact.bounds(), [](img::SmartObject&) {}));
+            QVERIFY(sameValues(l, scene.layer()));
+            s->setActiveLayer(scene.indexOf(scene.map));
+            const QImage after = picture();
+            const int moved = scene.x();
+            s->undo();
+            QCOMPARE(scene.x(), rest);
+            QVERIFY(sameValues(scene.layer(), still) && !stale());
+            QTRY_VERIFY(!s->showsLive());
+            s->redo();
+            QCOMPARE(scene.x(), moved);
+            s->setActiveLayer(scene.indexOf(scene.map));
+            const auto active = s->doc().active();
+            QCOMPARE(picture(), after);
+            s->undo();
+            s->setActiveLayer(active);
+        };
+
+        // Déplacer : à taille réelle, l'image du geste est celle du relâchement
+        s->setActiveLayer(scene.indexOf(scene.map));
+        w.setTool(Tool::Move);
+        const QImage idle = picture();
+        int start = s->history().index();
+        const QPoint from = at(200 * unit, 300 * unit), to = at(760 * unit, 300 * unit);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+        QTest::mouseMove(canvas, (from + to) / 2);
+        QTest::mouseMove(canvas, to);
+        follows(start);
+        if (QTest::currentTestFailed()) return;
+        // Enregistré pendant le geste, le document garde sa carte
+        {
+            const auto bytes = img::encodeDocument(s->doc());
+            img::Document back(1, 1);
+            std::string error;
+            QVERIFY2(img::decodeDocument(bytes.data(), bytes.size(), back, error), error.c_str());
+            QCOMPARE(img::contentBounds(back.layer(scene.indexOf(scene.object))).x, rest);
+        }
+        // La carte revient sous la souris : l'effet aussi, puis Échap
+        QTest::mouseMove(canvas, from);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->computesLive() && scene.shownX() == rest, 60000);
+        QTest::mouseMove(canvas, to);
+        follows(start);
+        if (QTest::currentTestFailed()) return;
+        const QRect around(at(60 * unit, 460 * unit), at(240 * unit, 540 * unit)); // au-dessus du repère commenté du milieu
+        const QImage shown = picture().copy(around);
+        QVERIFY(shown != idle.copy(around));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        if (bits == 8) QCOMPARE(picture().copy(around), shown);
+        kept(start);
+        if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE(picture(), idle);
+
+        // Peindre, effacer, retoucher dans la carte : le trait passe sous l'objet
+        const QPoint a = at(130 * unit, 520 * unit), b = at(260 * unit, 560 * unit);
+        for (const Tool tool : {Tool::Brush, Tool::Eraser, Tool::Burn}) {
+            start = s->history().index();
+            w.setTool(tool);
+            w.tools().brush = startBrush(static_cast<float>(400 * unit), 1);
+            w.tools().foreground = QColor(20, 128, 0);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, a);
+            for (int k = 1; k <= 4; ++k) QTest::mouseMove(canvas, a + (b - a) * k / 4);
+            follows(start);
+            if (QTest::currentTestFailed()) return;
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, b);
+            kept(start);
+            if (QTest::currentTestFailed()) return;
+        }
+
+        // Transformer, abandonné par Échap puis validé
+        for (const bool valid : {false, true}) {
+            start = s->history().index();
+            s->setActiveLayer(scene.indexOf(scene.map));
+            w.setTool(Tool::Move);
+            QVERIFY(canvas->beginTransform());
+            w.tools().transform.x += 700 * unit;
+            emit canvas->transformChanged();
+            follows(start);
+            if (QTest::currentTestFailed()) return;
+            if (valid) {
+                QVERIFY(canvas->commitTransform());
+                kept(start);
+                if (QTest::currentTestFailed()) return;
+            } else {
+                QTest::keyClick(canvas, Qt::Key_Escape);
+                QVERIFY(!canvas->isTransforming());
+                QTRY_VERIFY(!s->showsLive() && !s->computesLive());
+                QCOMPARE(s->history().index(), start);
+                QVERIFY(!stale() && sameValues(scene.layer(), still));
+            }
+        }
+
+        // L'opacité par le curseur
+        start = s->history().index();
+        s->setSelectedOpacity(0);
+        follows(start);
+        if (QTest::currentTestFailed()) return;
+        s->commitLayerOpacity();
+        kept(start);
+        if (QTest::currentTestFailed()) return;
+
+        // Ses pixels sélectionnés
+        s->selectMask(img::Mask::rect(side, side, {0, 0, side / 2, side}), QStringLiteral("Sélection"));
+        start = s->history().index();
+        s->setActiveLayer(scene.indexOf(scene.map));
+        w.setTool(Tool::Move);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+        QTest::mouseMove(canvas, (from + to) / 2);
+        QTest::mouseMove(canvas, to);
+        follows(start);
+        if (QTest::currentTestFailed()) return;
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        kept(start);
+        if (QTest::currentTestFailed()) return;
+        s->deselect();
+
+        // Son masque
+        start = s->history().index();
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QTRY_VERIFY(!s->isLate());
+        still = scene.layer(); // les mêmes pixels, refaits avec le masque
+        start = s->history().index();
+        s->setEditingMask(true);
+        w.tools().foreground = Qt::black;
+        w.setTool(Tool::Brush);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, a);
+        QTest::mouseMove(canvas, b);
+        follows(start);
+        if (QTest::currentTestFailed()) return;
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, b);
+        kept(start);
+        if (QTest::currentTestFailed()) return;
+    }
+
+    // Les autres liens, et ce qui interrompt le calcul
+    void liveDisplaceCases()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        using Source = img::DisplaceLink::Source;
+        auto w = std::make_unique<MainWindow>();
+        w->resize(1400, 1000);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        const auto settled = [](Session* s) { return s->showsLive() && !s->computesLive(); };
+        const auto boundsOf = [](const img::Document& d, uint64_t uid) { return img::contentBounds(d.layer(img::layerIndex(d, uid))); };
+        const auto moveMap = [](const LiveScene& scene, int dx) { // la moitié d'un geste de l'outil Déplacement
+            scene.s->setActiveLayer(scene.indexOf(scene.map));
+            scene.s->moveActiveLayerBy(dx, 0);
+        };
+        const auto exactly = [](Session* s) {
+            img::Document exact = s->doc();
+            img::refreshDisplaceLinks(exact);
+            return exact;
+        };
+        {
+            // Une chaîne : l'objet déplacé fait lui-même la carte d'un autre
+            LiveScene scene = liveScene(*w, 1100);
+            Session* s = scene.s;
+            uint64_t last = 0;
+            s->editLayers([&](img::Document& d) {
+                const int i = d.addLayer("Dernier");
+                d.layer(i).pixels.fillRect({150, 520, 100, 40}, {0, 0, 255, 255});
+                d.setActive(i);
+                last = d.layer(i).uid;
+                return img::convertToSmartObject(d);
+            }, QStringLiteral("Dernier"));
+            last = s->doc().activeLayer()->uid;
+            followLayer(s, last, Source::Layer, scene.object);
+            const img::Plane was = s->doc().layer(scene.indexOf(last));
+            const int start = s->history().index();
+            moveMap(scene, 600);
+            QTRY_VERIFY_WITH_TIMEOUT(settled(s), 60000);
+            const img::Document exact = exactly(s), shown = s->shownDocument();
+            QVERIFY(!sameValues(exact.layer(scene.indexOf(last)), was));
+            QVERIFY(sameValues(exact.layer(scene.indexOf(last)), shown.layer(scene.indexOf(last))));
+            QVERIFY(sameValues(exact.layer(scene.indexOf(scene.object)), shown.layer(scene.indexOf(scene.object))));
+            s->commit(QStringLiteral("Déplacement"));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+            QCOMPARE(s->history().index(), start + 1);
+            QVERIFY(sameValues(s->doc().layer(scene.indexOf(last)), exact.layer(scene.indexOf(last))));
+
+            // La source supprimée : la dernière carte reste, plus rien à suivre
+            s->setActiveLayer(scene.indexOf(scene.map));
+            w->command(QStringLiteral("layer.delete"))->trigger();
+            s->finishLate();
+            const int kept = scene.x();
+            s->setActiveLayer(scene.indexOf(last));
+            s->moveActiveLayerBy(5, 0);
+            QCoreApplication::processEvents();
+            s->commit(QStringLiteral("Déplacement"));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+            QCOMPARE(scene.x(), kept);
+        }
+        {
+            // Ce qui se trouve sous le calque, un groupe entier, puis le même geste annulé
+            LiveScene scene = liveScene(*w, 1100);
+            Session* s = scene.s;
+            s->editLayers([&](img::Document& d) {
+                return img::editSmartFilters(d.layer(scene.indexOf(scene.object)), d.bounds(), [](img::SmartObject& sm) { sm.filters.clear(); });
+            }, QStringLiteral("Sans filtre"));
+            s->setActiveLayer(scene.indexOf(scene.map));
+            w->command(QStringLiteral("layer.groupLayers"))->trigger();
+            const uint64_t group = s->doc().activeLayer()->uid;
+            QVERIFY(s->doc().activeLayer()->group);
+            for (const bool below : {true, false}) {
+                followLayer(s, scene.object, below ? Source::Below : Source::Layer, below ? 0 : group);
+                const int rest = scene.x(), start = s->history().index();
+                s->setActiveLayer(scene.indexOf(group));
+                s->moveActiveLayerBy(600, 0);
+                QTRY_VERIFY_WITH_TIMEOUT(settled(s), 60000);
+                QVERIFY(scene.shownX() != rest);
+                QCOMPARE(scene.x(), rest);
+                QCOMPARE(scene.shownX(), boundsOf(exactly(s), scene.object).x);
+                s->commit(QStringLiteral("Déplacement"));
+                QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+                s->undo();
+                QCOMPARE(scene.x(), rest);
+                QCOMPARE(s->history().index(), start);
+                // Le groupe transformé, par la boîte
+                s->setActiveLayer(scene.indexOf(group));
+                w->setTool(Tool::Move);
+                QVERIFY(scene.canvas->beginTransform());
+                w->tools().transform.x += 600;
+                emit scene.canvas->transformChanged();
+                QTRY_VERIFY_WITH_TIMEOUT(settled(s), 60000);
+                QVERIFY(scene.shownX() != rest);
+                QVERIFY(scene.canvas->commitTransform());
+                QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+                QCOMPARE(s->history().index(), start + 1);
+                QVERIFY(scene.x() != rest);
+                s->undo();
+                QCOMPARE(scene.x(), rest);
+                s->undo(); // la Dispersion
+                s->finishLate();
+            }
+        }
+        {
+            // Un calque de filtre, dont la vue se recompose à part
+            LiveScene scene = liveScene(*w, 1100);
+            Session* s = scene.s;
+            uint64_t filter = 0;
+            s->editLayers([&](img::Document& d) {
+                img::FilterLayer f{img::FilterLayer::Kind::Displace, {50, 0}};
+                f.displacement = std::make_shared<const img::Displacement>(img::Displacement{nullptr, 50, 0, true, false, img::displaceLink(d, d.layerCount(), Source::Layer, scene.map)});
+                filter = d.layer(d.addLayer("Dispersion", std::make_shared<const img::FilterLayer>(f))).uid;
+                return true;
+            }, QStringLiteral("Calque de filtre"));
+            s->finishLate();
+            QVERIFY(img::staleDisplaceLinks(s->doc()).empty());
+            const auto layer = s->doc().layer(scene.indexOf(filter)).filterLayer;
+            const QImage idle = scene.canvas->grab().toImage();
+            moveMap(scene, 600);
+            QTRY_VERIFY_WITH_TIMEOUT(settled(s), 60000);
+            QVERIFY(s->doc().layer(scene.indexOf(filter)).filterLayer == layer);
+            QVERIFY(s->shownDocument().layer(scene.indexOf(filter)).filterLayer != layer);
+            QTRY_VERIFY_WITH_TIMEOUT(!scene.canvas->pictureLate(), 60000);
+            const QImage during = scene.canvas->grab().toImage();
+            QVERIFY(during != idle);
+            s->commit(QStringLiteral("Déplacement"));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+            QTRY_COMPARE_WITH_TIMEOUT(scene.canvas->grab().toImage(), during, 60000);
+            s->undo();
+            QTRY_COMPARE_WITH_TIMEOUT(scene.canvas->grab().toImage(), idle, 60000);
+        }
+        // Un autre document pendant le calcul, puis le retour
+        LiveScene scene = liveScene(*w, 1100);
+        const int rest = scene.x();
+        moveMap(scene, 600);
+        QTRY_VERIFY(scene.s->computesLive());
+        CanvasWidget* other = w->newDocument(200, 200, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!scene.s->computesLive(), 60000);
+        QVERIFY(!other->session()->showsLive());
+        QCOMPARE(scene.x(), rest);
+        scene.s->commit(QStringLiteral("Déplacement"));
+        QTRY_VERIFY_WITH_TIMEOUT(!scene.s->isLate() && !scene.s->showsLive(), 60000);
+        QVERIFY(scene.x() != rest);
+        // Annuler, puis fermer le document et la fenêtre pendant le calcul
+        LiveScene closed = liveScene(*w, 1100);
+        const int before = closed.x();
+        moveMap(closed, 600);
+        QTRY_VERIFY(closed.s->computesLive());
+        closed.s->commit(QStringLiteral("Déplacement"));
+        closed.s->undo();
+        QCOMPARE(closed.x(), before);
+        QVERIFY(!closed.s->showsLive() && !closed.s->isLate());
+        moveMap(closed, 600);
+        QTRY_VERIFY(closed.s->computesLive());
+        QPointer<Session> gone = closed.s;
+        closed.s->markSaved(QStringLiteral("x.png"));
+        w->command(QStringLiteral("file.close"))->trigger();
+        QTRY_VERIFY(!gone);
+        const LiveScene lastOne = liveScene(*w, 1100);
+        moveMap(lastOne, 600);
+        QTRY_VERIFY(lastOne.s->computesLive());
         w.reset();
     }
 

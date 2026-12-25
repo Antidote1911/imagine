@@ -13,6 +13,7 @@ void Pyramid::reset(int docWidth, int docHeight)
 {
     w_ = std::max(docWidth, 0);
     h_ = std::max(docHeight, 0);
+    ++looks_;
     // Des niveaux jusqu'à ce que le document tienne dans une tuile
     int n = 1;
     while ((std::max(w_, h_) + (1 << (n - 1)) - 1) >> (n - 1) > kTile) ++n;
@@ -36,6 +37,7 @@ void Pyramid::setSampled(bool on)
 {
     if (on == sampled_) return;
     sampled_ = on;
+    ++looks_;
     for (size_t i = 1; i < levels_.size(); ++i) levels_[i].clear(); // le niveau 0 ne change pas
 }
 
@@ -43,6 +45,7 @@ void Pyramid::setDisplayFilter(DisplayFilter filter, Source source)
 {
     source_ = std::move(source);
     filter_ = std::move(filter);
+    ++looks_;
     invalidate({0, 0, w_, h_});
 }
 
@@ -157,6 +160,23 @@ void Pyramid::prepareTiles(const Document& doc, int level, const std::vector<uin
         entry.needed = false;
         entry.use = ++clock_;
     }
+}
+
+void Pyramid::take(Pyramid& made, const std::function<bool(const Rect&)>& stale)
+{
+    if (made.w_ != w_ || made.h_ != h_) return;
+    for (size_t level = 0; level < levels_.size(); ++level)
+        for (auto& [key, from] : made.levels_[level]) {
+            if (!from.valid) continue;
+            const int side = kTile << level;
+            if (const auto at = levels_[level].find(key); (at != levels_[level].end() && at->second.valid) || stale({tileKeyX(key) * side, tileKeyY(key) * side, side, side})) continue;
+            Entry& entry = levels_[level][key];
+            std::swap(entry.tile, from.tile);
+            entry.valid = true;
+            entry.version = ++counter_;
+            entry.use = ++clock_;
+        }
+    trim();
 }
 
 void Pyramid::trim()

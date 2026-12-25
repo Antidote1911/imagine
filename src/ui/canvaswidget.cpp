@@ -325,6 +325,15 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     });
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::onPixelsChanged);
+    connect(session_, &Session::liveViewsWanted, this, &CanvasWidget::askLive);
+    connect(session_, &Session::liveLinksChanged, this, &CanvasWidget::showLiveLinks);
+    liveTimer_.setSingleShot(true);
+    liveTimer_.setInterval(40);
+    connect(&liveTimer_, &QTimer::timeout, this, &CanvasWidget::redrawLive);
+    connect(this, &CanvasWidget::transformChanged, session_, &Session::followLinks);
+    connect(this, &CanvasWidget::viewChanged, this, [this] {
+        if (session_->showsLive()) session_->followLinks(); // une autre partie de l'image
+    });
     connect(session_, &Session::layerDropChanged, this, [this] { onPixelsChanged(session_->docRect()); });
     connect(session_, &Session::selectionChanged, this, &CanvasWidget::onSelectionChanged);
     connect(session_, &Session::countsChanged, this, qOverload<>(&QWidget::update));
@@ -719,7 +728,7 @@ void CanvasWidget::composeApart()
     job->changed = std::exchange(late_, {});
     job->covered = {wanted};
     // Le document est copié (tuiles partagées) : ce fil ne lit plus la session
-    job->thread = std::thread([this, job, doc = session_->doc()] {
+    job->thread = std::thread([this, job, doc = session_->shownDocument()] {
         try {
             const img::CancelScope scope(&job->cancel);
             job->pixels = img::composeTiles(doc, job->covered);
@@ -766,6 +775,62 @@ void CanvasWidget::finishPicture()
     update();
 }
 
+void CanvasWidget::askLive(LiveViews& views)
+{
+    if (!isVisible()) return;
+    refreshDisplay();
+    auto p = std::make_shared<LivePicture>();
+    p->view = this;
+    p->level = pyramid_.levelFor(zoom_);
+    const int around = 2 << p->level; // pour l'interpolation
+    const img::Rect r = patternPreview_ ? session_->doc().bounds() : seen();
+    if (r.empty()) return;
+    p->seen = img::Rect{r.x - around, r.y - around, r.w + 2 * around, r.h + 2 * around}.intersected(session_->doc().bounds());
+    p->look = pyramid_.look();
+    p->lookStamp = pyramid_.lookStamp();
+    // Sous un calque de filtre, chaque changement périme toute la vue
+    p->composed = composesPlainly() && session_->doc().filterMargin() < 0 && !previewsInPlace() && !session_->layerDropPreview() && !frameDrag_.shown && !familyPreview_.shown &&
+                  (drag_ != Drag::Paint || session_->allColorsTargeted()) && !liveWide_;
+    views.pictures.push_back(std::move(p));
+    sinceLive_.clear();
+    const TransformState& t = tools_->transform;
+    if (!isTransforming() || t.puppet || t.perspective || t.contentAware || t.isIdentity()) return;
+    const auto h = t.docProjection();
+    const auto carried = t.carriedWarp();
+    const auto& grid = t.held ? carried : t.warp;
+    if (h && (!t.held || grid)) views.transform = {*h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
+}
+
+void CanvasWidget::showLiveLinks(const img::Rect& r, const LiveViews& views)
+{
+    if (composesApart()) {
+        late_ |= toQRect(r);
+        return updateShown(r);
+    }
+    finishPicture();
+    if (pyramid_.dropReady()) pyramid_.invalidate(pyramid_.extent(0));
+    pyramid_.invalidate(r);
+    for (const auto& p : views.pictures)
+        if (p->view == this && p->composed && p->lookStamp == pyramid_.lookStamp())
+            pyramid_.take(p->tiles, [this](const img::Rect& tile) { return std::ranges::any_of(sinceLive_, [&](const img::Rect& c) { return !c.intersected(tile).empty(); }); });
+    // Un geste sur toute la vue, comme le déplacement d'un grand calque, périme les tuiles avant leur arrivée : inutile de les composer
+    img::Rect touched;
+    for (const img::Rect& c : sinceLive_) touched = touched.united(c);
+    const img::Rect view = seen();
+    touched = touched.intersected(view);
+    liveWide_ = !views.pictures.empty() && static_cast<int64_t>(touched.w) * touched.h * 2 > static_cast<int64_t>(view.w) * view.h;
+    // Le geste a continué : les tuiles qu'il touche se recomposeront une seule fois, avec son prochain mouvement
+    liveUnshown_ = liveUnshown_.united(r);
+    if (sinceLive_.empty() || views.pictures.empty()) redrawLive();
+    else if (!liveTimer_.isActive()) liveTimer_.start();
+}
+
+void CanvasWidget::redrawLive()
+{
+    liveTimer_.stop();
+    updateShown(std::exchange(liveUnshown_, {}));
+}
+
 void CanvasWidget::showLateStroke()
 {
     constexpr qint64 kLongestNs = 50'000'000;
@@ -806,6 +871,8 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     const QRect r = toQRect(repaintedArea(session_->doc(), frames, effectFrames_, toRect(changed)));
     effectFrames_ = std::move(frames);
     if (r.isEmpty()) return;
+    if (session_->computesLive()) sinceLive_.push_back(toRect(r));
+    if (!liveUnshown_.empty()) redrawLive();
     if (apart) late_ |= r;
     else pyramid_.invalidate(toRect(r));
     const QRectF view(fromDoc(r.topLeft()), QSizeF(r.width() * zoom_, r.height() * zoom_));
@@ -964,6 +1031,7 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     }
     if (f.document.intersected(shown).isEmpty()) return f;
 
+    const auto live = session_->showLive(doc);
     // Le pinceau calcule le trait entier. Pour montrer le composite pendant le geste, rétablir
     // les composantes non ciblées et l'alpha comme à la validation, sans toucher au trait en cours.
     std::optional<img::Document> channels;
@@ -1138,6 +1206,7 @@ void CanvasWidget::paintPictureAt(QPainter& p, QPointF origin, double scale, con
 {
     if (!other) finishPicture();
     const img::Document& doc = other ? other->document : displayDocument();
+    const auto live = session_->showLive(doc);
     refreshDisplay();
     img::Pyramid& tiles = other ? other->tiles : pyramid_;
     const double ratio = p.device()->devicePixelRatioF();

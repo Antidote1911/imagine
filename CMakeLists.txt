@@ -202,7 +202,7 @@ add_library(imagine_core STATIC
     src/core/smartadjustment.h src/core/smartadjustment.cpp
     src/core/smartwarp.h src/core/smartwarp.cpp
     src/core/mockup.h src/core/mockup.cpp
-    src/core/displacelink.h src/core/displacelink.cpp
+    src/core/displacelink.h src/core/displacelink.cpp src/core/livelink.h
     src/core/dynamicmask.h src/core/dynamicmask.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
     src/core/pdfwriter.h src/core/pdfwriter.cpp
@@ -467,6 +467,7 @@ add_library(imagine_ui STATIC
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
     src/ui/swatchespanel.h src/ui/swatchespanel.cpp
     src/ui/session.h      src/ui/session.cpp
+    src/ui/livelinks.h    src/ui/livelinks.cpp
     src/ui/imageio.h      src/ui/imageio.cpp
     src/ui/dicom.h        src/ui/dicom.cpp
     src/ui/jpegreader.h   src/ui/jpegreader.cpp

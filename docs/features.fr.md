@@ -467,6 +467,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   place, et a sa densité et son contour progressif. Le panneau Calques lui donne une ligne sous le calque, le panneau Propriétés une
   liste ; les outils peignent le masque choisi. Le fichier `.imagine` les garde (il demande alors une version d'Imagine qui les
   connaît) ; un PSD reçoit un seul masque, au même résultat, avec un avertissement.
+- Masques dynamiques : un masque de fusion calculé d'après l'image, qui la suit quand elle change. Calque › Masque de fusion › Masque
+  dynamique propose la luminosité (avec une courbe), une plage de teintes (teinte, largeur, adoucissement, saturation minimale) et une
+  bande de fréquences (rayon fin, rayon large, intensité). Il lit le calque ou le groupe, ou les calques en dessous ; un calque de
+  réglage, de filtre ou de remplissage lit toujours ce qui est dessous. Il se combine avec les autres masques et se règle en direct dans
+  le panneau Propriétés. Il suit une retouche à la fin du geste. On ne le peint pas : Convertir en masque peint fige ses valeurs. Une
+  image en niveaux de gris n'a pas de plage de teintes. Le fichier `.imagine` garde ses réglages (il demande alors une version d'Imagine
+  qui les connaît) ; un PSD ou un TIFF reçoit ses valeurs, avec un avertissement. Ses
+  réglages, comme l'ordre, l'opération et le nom d'un masque, s'enregistrent dans les actions d'Imagine.
 - Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
   masque de fusion… » règle la couleur et l'opacité de la surimpression
 - Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel ; dans le panneau Calques, Ctrl + clic sur sa vignette le récupère comme sélection, Maj + clic le désactive, un clic sur le lien le délie ; un calque de remplissage créé avec un tracé actif est masqué par lui
@@ -520,7 +528,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les exports PSD, PSB, OpenRaster et la copie SVG signalent les calques omis. L’image fusionnée d’OpenRaster
   et celle des PSD et PSB enregistrés avec la compatibilité maximale conservent le rendu.
 - **Déformation › Calque Dispersion…** déplace les pixels du dessous d’après leurs propres couleurs, ou d’après un calque ou
-  un groupe choisi dans « Source de la carte ». L’effet suit ce calque quand il change, même masqué.
+  un groupe choisi dans « Source de la carte ». L’effet suit ce calque pendant le geste, même masqué ; sur un
+  grand document, il se met à jour moins souvent.
 
 ## Calques de réglage et de remplissage
 
@@ -1370,7 +1379,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - La carte de Dispersion peut aussi venir du document : un calque, un groupe ou « Ce qui se trouve sous le calque », à la
   fin de la liste « Source de la carte ». Elle couvre la zone de travail, à la profondeur du document : le rouge décale
   horizontalement, le vert verticalement, et une zone transparente ne décale rien. Le calque choisi peut rester masqué.
-  Un objet dynamique garde le lien et se recalcule quand ce calque change. Si le calque est supprimé, la dernière carte reste.
+  Un objet dynamique garde le lien : l’effet suit ce calque pendant que vous le déplacez, le peignez ou le transformez, et prend sa valeur
+  exacte au relâchement. Si le calque est supprimé, la dernière carte reste.
   Un choix qui ferait dépendre l’objet de lui-même est grisé. Seul le format `.imagine` garde le lien : un PSD reçoit
   la carte figée, avec un avertissement. En ligne de commande : `mapLayer` (identifiant ou nom) ou `mapBelow`.
   Sur un objet dynamique, le fichier Imagine conserve la carte. Double-cliquez sur Dispersion et

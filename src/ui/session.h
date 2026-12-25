@@ -34,6 +34,7 @@
 #include "core/video.h"
 #include "core/movepixels.h"
 #include "core/heal.h"
+#include "livelinks.h"
 
 #include <QColor>
 #include <QDateTime>
@@ -45,6 +46,7 @@
 #include <array>
 #include <QRect>
 #include <QString>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <atomic>
@@ -1130,6 +1132,14 @@ public:
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
     // Attend ce rendu et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
+    // Un geste change peut-être ce que suit une carte de Dispersion : les vues montrent son effet dès qu'il est calculé, dans un
+    // autre fil. Sans calque lié, rien à faire
+    void followLinks();
+    bool showsLive() const { return !live_.empty(); }
+    bool computesLive() const { return liveJob_ || liveAgain_ || liveAsked_; }
+    int liveRuns() const { return liveRuns_; } // pour les essais
+    img::Document shownDocument() const; // une copie du document avec ces calques
+    [[nodiscard]] img::LiveLinkScope showLive(const img::Document& doc); // de même, sans copie, le temps de composer
     void dropLate(); // l'abandonne, le document gardant son état : à la fermeture
     img::OutlineResult outlineFill(const std::vector<img::PointF>& points, img::Rgba8 foreground, img::Rgba8 background,
                                    img::OutlineFillOptions options, bool newLayer);
@@ -1492,6 +1502,8 @@ signals:
     void pixelsChanged(const QRect& r);
     void firstLayerEffect(uint64_t uid);
     void clippingPreviewChanged(img::ClippingPreview mode);
+    void liveViewsWanted(LiveViews& views); // ce que montre chaque vue
+    void liveLinksChanged(const img::Rect& r, const LiveViews& views); // les calques liés en direct se montrent autrement
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
@@ -1617,6 +1629,20 @@ private:
     // document les reçoit après l'état, d'un autre fil
     bool lateLinks_ = false;
     void startLinks();
+    // Les mêmes calques pendant un geste, pour les vues seulement (livelinks.cpp)
+    struct LiveJob;
+    bool hasLinks_ = false, liveAsked_ = false, liveAgain_ = false, liveTransforms_ = false;
+    int liveRuns_ = 0;
+    std::shared_ptr<LiveJob> liveJob_; // un à la fois ; les changements reçus entre-temps font un seul calcul de plus
+    std::shared_ptr<img::LiveLinks> liveLinks_; // dans livePool_ seulement
+    img::LiveLinkList live_;
+    img::Rect liveArea_; // où l'image n'est pas celle du document
+    QThreadPool livePool_;
+    QTimer liveRest_; // entre deux calculs
+    void startLive();
+    void liveDone(const std::shared_ptr<LiveJob>& job);
+    void stopLive(); // sans attendre
+    void dropLive();
     void keepLinks(const img::Document& before, const img::Document& made);
     void launchLate(std::unique_ptr<Late> late);
     std::unique_ptr<Late> late_;
@@ -1795,6 +1821,7 @@ private:
     void endSymmetryTransform(const Floating& f, const std::function<void(img::Path&)>* map);
     void endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label);
     std::optional<Floating> floating_;
+    static img::Document transformPreview(const img::Document& doc, const Floating& f, const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline);
     // La symétrie retirée par « Désactiver la symétrie », propre au document : le nom de son tracé, ou son calque
     struct LastSymmetry {
         std::string path;

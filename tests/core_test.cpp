@@ -55,6 +55,7 @@
 #include "core/smartobject.h"
 #include "core/displacelink.h"
 #include "core/dynamicmask.h"
+#include "core/livelink.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
 #include "core/psd/psdtextpath.h"
@@ -40698,6 +40699,95 @@ void testDisplaceLinks()
     CHECK(!filter.valid());
 }
 
+// Les mêmes liens pendant un geste (core/livelink.h) : le document reste intact, l'image est celle du calcul exact
+void testLiveLinks()
+{
+    using Source = DisplaceLink::Source;
+    const auto far = [](const Document& a, const Document& b) { // le plus grand écart des deux images
+        std::vector<uint8_t> x(static_cast<size_t>(a.width()) * static_cast<size_t>(a.height()) * 4), y(x.size());
+        a.composite(a.bounds(), x.data(), a.width() * 4);
+        b.composite(a.bounds(), y.data(), a.width() * 4);
+        int most = 0;
+        for (size_t k = 0; k < x.size(); ++k) most = std::max(most, std::abs(int(x[k]) - int(y[k])));
+        return most;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const bool below : {false, true})
+            for (const bool wrap : {false, true}) {
+                Document d(700, 520);
+                d.addLayer("Fond");
+                d.layer(0).pixels.fillRect(d.bounds(), {128, 128, 128, 255});
+                d.addLayer("Carte");
+                for (int k = 0; k < 60; ++k) d.layer(1).pixels.fillRect({k * 9, k * 7, 40, 60}, {static_cast<uint8_t>(40 + 3 * k), static_cast<uint8_t>(230 - 3 * k), 0, 255});
+                d.layer(1).visible = below;
+                d.addLayer("Objet");
+                for (int k = 0; k < 40; ++k) d.layer(2).pixels.fillRect({30 + 15 * k, 20 + 11 * k, 60, 50}, {static_cast<uint8_t>(250 - 5 * k), static_cast<uint8_t>(6 * k), 90, 255});
+                if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+                d.setActive(2);
+                CHECK(convertToSmartObject(d));
+                const auto link = displaceLink(d, 2, below ? Source::Below : Source::Layer, below ? 0 : d.layer(1).uid);
+                CHECK(editSmartFilters(d.layer(2), d.bounds(), [&](SmartObject& sm) {
+                    SmartFilter f;
+                    f.command = "filter.distort.displace";
+                    f.displacement = Displacement{nullptr, 60, 40, true, wrap, link};
+                    sm.filters.push_back(f);
+                }));
+                const Document rest = d;
+                LiveLinks links;
+                const LinkView whole{d.bounds(), 1};
+                CHECK(links.compute(d, d, whole).empty());
+                LiveLinkList before;
+                Document shown = d;
+                // Le calque se déplace, puis se peint par petites touches : chaque calcul reprend le précédent
+                for (int step = 0; step < 5; ++step) {
+                    if (step < 2) d.moveLayerBy(1, 37, 12);
+                    else {
+                        const Document was = d;
+                        d.layer(1).pixels.fillRect({90 * step, 60 * step, 45, 30}, {static_cast<uint8_t>(60 * step), 20, 0, 255});
+                        settle(d, &was.layers(), &was.channels);
+                    }
+                    const Layer kept = d.layer(2);
+                    const LiveLinkList made = links.compute(d, d, whole);
+                    CHECK(made.size() == 1 && d.layer(2).smart == kept.smart && d.layer(2).pixels.revision() == kept.pixels.revision());
+                    const Rect area = liveLinksArea(d, before, made);
+                    CHECK(!area.empty());
+                    if (step >= 2 && !below) CHECK(area.w < d.width() || area.h < d.height());
+                    Document now = d;
+                    showLiveLinks(now, made);
+                    LiveLinks fresh;
+                    Document again = d;
+                    showLiveLinks(again, fresh.compute(d, d, whole));
+                    // À 16 ou 32 bits, une valeur arrondie de nouveau sous la même image ne compte pas comme un changement
+                    CHECK(far(now, again) <= (depth == SampleType::U8 ? 0 : 1));
+                    Document exact = d;
+                    CHECK(!refreshDisplaceLinks(exact).empty());
+                    CHECK(far(now, exact) <= (depth == SampleType::U8 ? 0 : 1));
+                    before = made;
+                    shown = now;
+                }
+                // La portée rend le document tel quel
+                const Layer kept = d.layer(2);
+                {
+                    const LiveLinkScope scope(d, before);
+                    CHECK(far(d, shown) == 0 && d.layer(2).pixels.revision() != kept.pixels.revision());
+                }
+                CHECK(d.layer(2).pixels.revision() == kept.pixels.revision() && d.layer(2).x == kept.x && d.layer(2).y == kept.y && far(d, shown) > 0);
+                // En réduction, sur une partie de l'image, sans rien changer ailleurs
+                const LiveLinkList part = links.compute(d, d, {{200, 150, 200, 150}, 4});
+                CHECK(part.size() == 1 && !liveLinksArea(d, {}, part).empty());
+                // Abandonné, il reprend ensuite ; revenu au repos, il n'y a plus rien à montrer
+                std::atomic<bool> stop{true};
+                bool cancelled = false;
+                try {
+                    const CancelScope scope(&stop);
+                    links.compute(d, d, whole);
+                } catch (const Cancelled&) {
+                    cancelled = true;
+                }
+                CHECK(cancelled && links.compute(d, d, whole).size() == 1 && links.compute(rest, rest, whole).empty());
+            }
+}
+
 void testMockup()
 {
     // Une image unie ne plie rien : la carte reste au niveau 128
@@ -45828,6 +45918,7 @@ static void testFrequencySeparation()
     X(testLiveGradient) \
     X(testGradientRatio) \
     X(testDisplaceLinks) \
+    X(testLiveLinks) \
     X(testMockup) \
     X(testFrequencySeparation)
 

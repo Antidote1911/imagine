@@ -419,6 +419,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   feather. The Layers panel gives it a row under the layer and the Properties panel lists it; tools paint the chosen mask. The
   `.imagine` file keeps them (and then needs a version of Imagine that knows them); a PSD receives a single mask with the same result,
   with a warning.
+- Dynamic masks: a layer mask computed from the image, which follows it when it changes. Layer › Layer Mask › Dynamic Mask offers
+  luminosity (with a curve), a hue range (hue, width, softness, minimum saturation) and a frequency band (fine radius, coarse radius,
+  strength). It reads the layer or group, or the layers below; an adjustment, filter or fill layer always reads what is below. It
+  combines with the other masks and is tuned live in the Properties panel. It follows an edit when the gesture ends. It cannot be
+  painted: Convert to Painted Mask freezes its values. A grayscale image has no hue range. The `.imagine` file keeps its settings (and
+  then needs a version of Imagine that knows them); a PSD or TIFF receives its values, with a warning. Its settings,
+  like a mask's order, operation and name, are recorded in Imagine actions.
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask; in the Layers panel, Ctrl-click its thumbnail to load it as a selection, Shift-click to disable it, click the link to unlink it; a fill layer created with an active path is masked by it
@@ -471,7 +478,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   PSD, PSB, OpenRaster and Copy SVG report omitted layers. OpenRaster’s merged image retains the effect,
   as does the merged image of PSD and PSB files saved with Maximize Compatibility.
 - **Distort › Displace Layer…** moves the pixels below according to their own colors, or to a layer or group chosen
-  under Map Source. The effect follows that layer when it changes, even while it is hidden.
+  under Map Source. The effect follows that layer during the gesture, even while it is hidden; on a large
+  document it updates less often.
 
 ## Adjustment and fill layers
 
@@ -1245,8 +1253,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Canceling keeps the last map you applied.
 - The Displace map can also come from the document: a layer, a group or Everything Below the Layer, at the end of the Map
   Source list. It covers the canvas at the document’s bit depth: red shifts horizontally, green vertically, and
-  transparent areas shift nothing. The chosen layer can stay hidden. A Smart Object keeps the link and is recomputed
-  when that layer changes. If the layer is deleted, the last map stays. A choice that would make the object depend on
+  transparent areas shift nothing. The chosen layer can stay hidden. A Smart Object keeps the link: the
+  effect follows that layer while you move, paint or transform it, and takes its exact value on release. If the layer is deleted, the last map stays. A choice that would make the object depend on
   itself is disabled. Only the `.imagine` format keeps the link: a PSD gets the frozen map, with a warning. On the
   command line, use `mapLayer` (ID or name) or `mapBelow`.
   On a Smart Object, the Imagine file includes the map. Double-click Displace and keep Embedded Map

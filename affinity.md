@@ -36,7 +36,9 @@ La carte vient aujourd'hui d'un autre document, puis reste incorporée au filtre
 - [x] Choisir comme carte un calque ou un groupe du document, ou ce qui se trouve sous le calque.
 - [x] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
 - [x] Dispersion en calque de filtre, avec le dessous ou un calque comme carte.
-- [ ] Suivre la source pendant le geste, pas seulement au relâchement.
+- [x] Suivre la source pendant le geste, pas seulement au relâchement : déplacement, peinture, Transformation manuelle, opacité.
+- [ ] Encore au relâchement : Correcteur localisé, Supprimer, Pièce, dégradé classique, Marionnette, Perspective, Contenu pris en compte, glisser
+  dans la pile. Le calque de filtre Dispersion se met à jour moins d'une fois par seconde sur 24 Mpx.
 
 ## 3. Masques composés
 
@@ -45,18 +47,21 @@ Jusqu'à 64 masques de fusion par calque, et un masque vectoriel.
 - [x] Plusieurs masques par calque : ajouter, soustraire, croiser, exclure ; chacun s'active, s'inverse et se réordonne.
 - [x] Affichage et gestes dans le panneau Calques et le panneau Propriétés ; peinture et aperçu du pinceau sur le masque choisi.
 - [x] Groupes, calques de réglage, de filtre et de remplissage ; enregistrement `.imagine` ; résultat fusionné en PSD.
-- [ ] Actions : le choix du masque, l'opération, l'inversion, l'ordre et le nom ne sont pas enregistrés.
-- [ ] Importation Affinity : prendre tous les masques de pixels d'un calque, pas seulement le premier.
+- [x] Actions : le choix du masque, l'opération, l'inversion, l'ordre, le nom, l'œil et le chaînon. Densité et contour progressif : pas encore.
+- [x] Importation Affinity : tous les masques de pixels d'un calque, jusqu'à 64.
 - [ ] Panneau Couches : une ligne par masque ; `imagine-cli info` : le détail des masques.
 
 ## 4. Masques dynamiques
 
 Des masques recalculés quand l'image change, à combiner avec les précédents.
 
-- [ ] Selon la luminosité, avec une courbe.
-- [ ] Selon la teinte.
-- [ ] Selon une bande de fréquences (détails fins ou grandes masses).
-- [ ] Calcul de la seule zone modifiée ; aperçu en direct.
+- [x] Trois sortes : luminosité avec une courbe, plage de teintes, bande de fréquences ; combinables avec les masques peints.
+- [x] Source : ce calque (ou ce groupe) ou les calques en dessous ; dépendance circulaire refusée.
+- [x] Recalcul de la seule zone changée, au relâchement ; aperçu en direct des réglages ; conversion en masque peint.
+- [x] Fichier `.imagine` (version 5 si utilisé), PSD et TIFF avec les valeurs calculées et un avertissement.
+- [ ] Suivre la source pendant le trait ou le déplacement, comme la Dispersion.
+- [ ] Bande de fréquences plus rapide au curseur sur un grand document ; pipette de teinte ; histogramme sous la courbe.
+- [x] Réglages d'un masque dynamique enregistrés dans les actions.
 
 ## 5. Plages de fusion par courbes
 

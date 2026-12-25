@@ -102,7 +102,19 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   descripteurs de texte de Photoshop, PhotoCraft ne l'écrit pas ; pas essayé dans Photoshop.
 - Contrôle de la série 264 : 998 essais d'interface et `core_test` sans échec ; 56 essais liés sous AddressSanitizer et UBSan et 4 du cœur sous
   ThreadSanitizer, aucun défaut.
-- [ ] Remplir un cadre par glisser n'est pas enregistré dans une action.
+- [x] Dispersion liée suivie pendant le geste (chantier 2 d'[`affinity.md`](affinity.md)), série 263 : l'effet se met à jour pendant qu'on déplace,
+  peint ou transforme le calque source. Calcul dans un autre fil, sur une copie, montré par les vues seules (`src/core/livelink.h`,
+  `src/ui/livelinks.cpp`) : ni le document ni l'historique ne le reçoivent, et le relâchement fait le calcul exact. Sur 24 Mpx en 8 bits, un
+  déplacement passe de 29,3 à 31,1 ms (médiane), un trait de 11,1 à 11,5 ms. Essais `testLiveLinks`, `liveDisplaceLinks`, `liveDisplaceCases`.
+  Affichage OpenGL et vraie souris pas essayés.
+- [x] Masques dynamiques (chantier 4 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 266 : luminosité avec courbe, plage de teintes,
+  bande de fréquences, d'après le calque ou ce qui est dessous (`src/core/dynamicmask.h`). Seule la zone changée est refaite, à chaque état ; réglages
+  en direct dans Propriétés, conversion en masque peint. 24 Mpx : environ 0,1 s en entier (bande : 0,35 à 0,95 s), 2 à 6 ms après un trait (bande : 17 à
+  155 ms). `.imagine` version 5 seulement si utilisé ; PSD et TIFF avec les valeurs calculées et un avertissement. Essais `testDynamicMask*`,
+  `dynamicMask*`. Sans tel masque, 51 fichiers comparés à ceux d'avant : identiques à l'octet.
+- [x] Actions et importation Affinity, série 267 : choix, opération, inversion, ordre, nom, œil et chaînon d'un masque composé, réglages d'un masque
+  dynamique et cadre rempli par glisser s'enregistrent et se rejouent (étapes propres à Imagine, gardées dans un `.atn`). Un fichier Affinity garde
+  tous ses masques de pixels, croisés, jusqu'à 64. Essais `ownGestureSteps`, `testAffinityPixels`.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 
