@@ -395,7 +395,9 @@ private:
     CanvasWidget* addCanvas(Session* session, const CanvasWidget* after = nullptr);
     class LinkWatch;
     friend class Recovery;
+    friend class DiskWatch;
     class Recovery* recovery_ = nullptr;
+    class DiskWatch* diskWatch_ = nullptr;
     friend class ScratchDisk;
     class ScratchDisk* scratch_ = nullptr;
     void watchLinks(Session* session);
@@ -506,6 +508,8 @@ private:
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
+    // Le document reprend son fichier, en un état d'historique ; failure : la raison, sans boîte
+    bool reloadDocument(Session* s, QString* failure = nullptr);
     // fromTab : depuis le menu d'un onglet, l'ordre des onglets ; sinon du dernier document ouvert au plus ancien
     void closeOthers(bool fromTab = false);
     bool closeViews(QWidget* kept, bool fromTab); // faux si l'utilisateur annule ; kept reste ouvert

@@ -327,6 +327,7 @@ Preferences Preferences::load()
     Preferences p;
     p.largeTabs = s.value(QStringLiteral("prefs/largeTabs"), p.largeTabs).toBool();
     p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
+    p.autoUpdateDocuments = s.value(QStringLiteral("prefs/autoUpdateDocuments"), p.autoUpdateDocuments).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.simplifiedLayerMenus = s.value(QStringLiteral("prefs/simplifiedLayerMenus"), p.simplifiedLayerMenus).toBool();
@@ -473,6 +474,7 @@ void Preferences::save() const
     QSettings s;
     s.setValue(QStringLiteral("prefs/largeTabs"), largeTabs);
     s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
+    s.setValue(QStringLiteral("prefs/autoUpdateDocuments"), autoUpdateDocuments);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/simplifiedLayerMenus"), simplifiedLayerMenus);
@@ -712,7 +714,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* autoHome = check(QCoreApplication::translate("Preferences", "Afficher automatiquement l'écran d'accueil"), prefs.autoShowHome);
     autoHome->setObjectName(QStringLiteral("prefsAutoShowHome"));
     generalOptions->addWidget(autoHome);
-    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), false, false));
+    auto* autoUpdate = check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), prefs.autoUpdateDocuments);
+    autoUpdate->setObjectName(QStringLiteral("prefsAutoUpdateDocuments"));
+    autoUpdate->setToolTip(QCoreApplication::translate("Preferences", "Relit un document quand une autre application change son fichier ; un document modifié pose d'abord la question."));
+    generalOptions->addWidget(autoUpdate);
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Signal sonore à la fin"), false, false));
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), true, false));
     auto* shiftTools = check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), prefs.shiftKeyForTools);
@@ -2083,6 +2088,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.typeUnit = typeUnit->currentIndex();
+    prefs.autoUpdateDocuments = autoUpdate->isChecked();
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.simplifiedLayerMenus = simplified->isChecked();

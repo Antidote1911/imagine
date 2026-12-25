@@ -22,6 +22,7 @@ struct Preferences {
     bool largeTabs = false; // « Grands onglets » des documents
     bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture » : pour ce lancement, jamais enregistré
+    bool autoUpdateDocuments = false; // « Mettre à jour automatiquement les documents ouverts » (diskwatch.h)
     bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
     bool resizeImageDuringPlace = true;

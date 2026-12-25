@@ -159,7 +159,7 @@ constexpr std::pair<const char*, const char*> kOthers[] = {
     {"select.grow", R"({"tolerance":0..255=32})"},
     {"type.setPathPlacement", R"({"start":px,"end":px|null,"flip":bool,"lowerHalf":bool})"},
     {"image.imageSize",
-     R"({"width":px,"height":px,"units":"px|pt"="px","percent":px,"resolution":1..30000,"keepPrintSize":bool=false,"scaleStyles":bool=true,"resample":"automatic|preserveDetails|bicubicSmoother|bicubicSharper|bicubicAutomatic|bicubic|nearest|bilinear|none"="bicubic"})"},
+     R"({"width":px,"height":px,"units":"px|pt"="px","percent":px,"resolution":1..30000,"keepPrintSize":bool=false,"scaleStyles":bool=true,"resample":"automatic|preserveDetails|bicubicSmoother|bicubicSharper|bicubicAutomatic|bicubic|nearest|bilinear|none"="bicubic","noise":0..100=0})"},
     {"image.canvasSize",
      R"({"width":px,"height":px,"units":"px|percent"="px","relative":bool=false,"anchor":"topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight"="center","extensionColor":str="background"})"},
     {"image.crop",
@@ -823,6 +823,8 @@ img::ActionStep imageSize(const QString& id, const Given& g, const img::Document
     s.width = g.number("width");
     s.height = g.number("height");
     s.points = g.string("units") == QLatin1String("pt");
+    s.noise = static_cast<int>(g.number("noise"));
+    if (s.noise != g.number("noise")) throw refused(QStringLiteral("noise"), text(QT_TRANSLATE_NOOP("cli", "un nombre entier")));
     if (g.has("percent")) {
         const double percent = g.number("percent");
         if (s.width == 0 && s.height == 0) {

@@ -136,6 +136,7 @@
 #include "camerarawdialog.h"
 #include "rawopen.h"
 #include "recovery.h"
+#include "diskwatch.h"
 #include "scratchdisk.h"
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
@@ -7013,10 +7014,17 @@ void MainWindow::revert()
     Session* s = canvas->session();
     if (s->path().isEmpty()) return;
     canvas->cancelTransform();
+    reloadDocument(s);
+}
+
+bool MainWindow::reloadDocument(Session* s, QString* failure)
+{
+    const QPointer<Session> kept(s);
     img::Document doc;
-    if (!readDocument(s->path(), doc, {}, nullptr, prefs_.ignoreRotation && !s->upright())) return;
+    if (!readDocument(s->path(), doc, {}, failure, prefs_.ignoreRotation && !s->upright()) || !kept) return false;
     s->replaceDocument(std::move(doc), tr("Version précédente"));
     s->markSaved(s->path());
+    return true;
 }
 
 // Le document à transformation ouverte passe en premier. Fichier, les raccourcis et Quitter vont ensuite du dernier document
@@ -14075,7 +14083,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     }
     if (size) {
         const auto to = img::atn::resolve(*size, s->doc().width(), s->doc().height(), s->doc().resolution);
-        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution, size->scaleStyles);
+        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution, size->scaleStyles, size->noise);
         return true;
     }
     if (canvas) {
@@ -14117,7 +14125,7 @@ void MainWindow::imageSizeDialog()
     if (!s) return;
     if (const auto choice = askImageSize(this, s->doc(), prefs_, img::atn::imageSize(actionsPanel_->takeSettings()))) {
         actionsPanel_->recordSettings({img::atn::value(choice->asked)});
-        s->resizeImage(choice->width, choice->height, choice->method, choice->resolution, choice->scaleStyles);
+        s->resizeImage(choice->width, choice->height, choice->method, choice->resolution, choice->scaleStyles, choice->asked.noise);
     }
 }
 
@@ -18222,6 +18230,8 @@ void MainWindow::applyPreferences()
 {
     updateGalleryMenus();
     if (recovery_) recovery_->configure(prefs_);
+    if (prefs_.autoUpdateDocuments && !diskWatch_) diskWatch_ = new DiskWatch(this);
+    if (diskWatch_) diskWatch_->setOn(prefs_.autoUpdateDocuments);
     if (scratch_) scratch_->configure(prefs_);
     if (area_) area_->setLargeTabs(prefs_.largeTabs);
     applyPasteboards();

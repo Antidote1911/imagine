@@ -197,7 +197,7 @@ QString Session::title() const
     return path_.isEmpty() ? untitled_ : QFileInfo(path_).fileName();
 }
 
-static std::optional<std::pair<qint64, QDateTime>> stampOf(const QString& path)
+std::optional<std::pair<qint64, QDateTime>> Session::fileStampOf(const QString& path)
 {
     const QFileInfo file(path);
     if (path.isEmpty() || !file.exists()) return std::nullopt;
@@ -206,12 +206,12 @@ static std::optional<std::pair<qint64, QDateTime>> stampOf(const QString& path)
 
 void Session::stampFile()
 {
-    fileStamp_ = stampOf(path_);
+    fileStamp_ = fileStampOf(path_);
 }
 
 bool Session::changedOnDisk() const
 {
-    const auto now = stampOf(path_);
+    const auto now = fileStampOf(path_);
     return fileStamp_ && now && *now != *fileStamp_;
 }
 
@@ -5565,7 +5565,7 @@ bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rg
     return true;
 }
 
-void Session::resizeImage(int width, int height, img::Resample method, double resolution, bool scaleStyles)
+void Session::resizeImage(int width, int height, img::Resample method, double resolution, bool scaleStyles, int noise)
 {
     const bool sameSize = QSize(width, height) == docRect().size();
     const bool sameRes = resolution <= 0 || std::abs(resolution - doc_.resolution) < 1e-6;
@@ -5583,7 +5583,7 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     const QSize before = docRect().size();
     // Couleurs indexées et Bitmap ne gardent que leurs couleurs : toujours au plus proche (PhotoCraft #14791)
     if (doc_.color.format.mode == img::ColorMode::Indexed || doc_.color.format.mode == img::ColorMode::Bitmap) method = img::Resample::Nearest;
-    img::resizeDocument(doc_, width, height, method, scaleStyles);
+    img::resizeDocument(doc_, width, height, method, scaleStyles, noise);
     mapSamplers([&](QPoint p) {
         return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
     });

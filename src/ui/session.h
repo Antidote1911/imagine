@@ -228,6 +228,8 @@ public:
     // Le fichier du document tel qu'il l'a lu ou écrit, taille et date : Fichier › Enregistrer demande avant de remplacer
     // celui qu'une autre application a modifié depuis (#6596). Un fichier disparu ne compte pas comme modifié
     void stampFile();
+    static std::optional<std::pair<qint64, QDateTime>> fileStampOf(const QString& path); // vide : pas de fichier
+    void setFileStamp(const std::optional<std::pair<qint64, QDateTime>>& stamp) { fileStamp_ = stamp; }
     bool changedOnDisk() const;
     const std::optional<std::pair<qint64, QDateTime>>& fileStamp() const { return fileStamp_; }
     // Relu d'une copie de secours : à enregistrer, sur son fichier s'il en avait un, tel qu'il le connaissait
@@ -1296,7 +1298,7 @@ public:
     // Image › Taille de la zone de travail : r dans l'ancienne zone (les calques gardent ce qui dépasse)
     void resizeCanvas(const QRect& r, img::Rgba8 fill);
     bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill, img::Resample method = img::Resample::BicubicAutomatic);
-    void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true); // resolution 0 : inchangée
+    void resizeImage(int width, int height, img::Resample method, double resolution = 0, bool scaleStyles = true, int noise = 0); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
     void turnVectorMask(img::Turn turn);
     img::Layer* layerOrActive(int i); // i < 0 : le calque actif

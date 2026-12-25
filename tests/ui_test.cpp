@@ -46,6 +46,7 @@
 #include "core/parallel.h"
 #include "core/plugin.h"
 #include "recovery.h"
+#include "diskwatch.h"
 #include "scratchdisk.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
@@ -224,6 +225,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QBuffer>
+#include <QSaveFile>
 #include <QTest>
 #include "colorpicker.h"
 #include "colormenu.h"
@@ -53806,6 +53808,125 @@ private slots:
         watch.stop();
     }
 
+    // Préférences › Général › Mettre à jour automatiquement les documents ouverts (PhotoCraft #21594, #25927)
+    void reloadsChangedFiles()
+    {
+        const Preferences before = Preferences::load();
+        const auto restore = qScopeGuard([&] { before.save(); });
+        Preferences prefs = before;
+        QTemporaryDir dir;
+        const auto put = [&](const QString& path, QColor color) { // un fichier d'un coup : jamais vu à moitié écrit
+            QImage img(20, 20, QImage::Format_RGB32);
+            img.fill(color);
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            if (!buffer.open(QIODevice::WriteOnly) || !img.save(&buffer, "PNG")) return false;
+            QSaveFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
+        };
+        const auto red = [](Session* s) { return int(s->doc().layer(0).pixels.pixel(10, 10).r); };
+        const QString one = dir.filePath(QStringLiteral("un.png")), two = dir.filePath(QStringLiteral("deux.png"));
+        QVERIFY(put(one, QColor(10, 0, 0)) && put(two, QColor(20, 0, 0)));
+
+        // Coupée : rien n'est regardé
+        prefs.autoUpdateDocuments = false;
+        prefs.save();
+        {
+            MainWindow off;
+            off.show();
+            QVERIFY(off.openFile(one));
+            if (auto* watch = off.findChild<DiskWatch*>()) watch->setInterval(20);
+            QTest::qWait(100);
+            QVERIFY(put(one, QColor(30, 0, 0)));
+            QTest::qWait(300);
+            QCOMPARE(red(off.currentSession()), 10);
+            QVERIFY(put(one, QColor(10, 0, 0)));
+        }
+
+        prefs.autoUpdateDocuments = true;
+        prefs.save();
+        MainWindow w;
+        w.show();
+        auto* watch = w.findChild<DiskWatch*>();
+        QVERIFY(watch);
+        watch->setInterval(20);
+        QVERIFY(w.openFile(two));
+        const QPointer<Session> back = w.currentSession();
+        QVERIFY(w.openFile(one));
+        const QPointer<Session> front = w.currentSession();
+        QVERIFY(front && back && front != back);
+        const auto states = [](Session* s) { return s->history().index(); };
+        QTest::qWait(300);
+        const int settled = int(states(front));
+        // Une nouvelle date pour les mêmes octets ne relit rien
+        {
+            QFile f(one);
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime));
+        }
+        QTest::qWait(300);
+        QCOMPARE(int(states(front)), settled);
+        // Un document sans modification est relu, devant comme à l'arrière-plan
+        QVERIFY(put(one, QColor(40, 0, 0)));
+        QTRY_COMPARE(red(front), 40);
+        QVERIFY(!front->isModified());
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("un.png")));
+        QVERIFY(put(two, QColor(50, 0, 0)));
+        QTRY_COMPARE(red(back), 50);
+        QVERIFY(!back->isModified());
+        QCOMPARE(w.currentSession(), front.data());
+
+        // Modifié : une question par version
+        int asked = 0;
+        bool yes = false;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            ++asked;
+            QCOMPARE(box->objectName(), QStringLiteral("reloadChanged"));
+            QVERIFY(box->text().contains(QStringLiteral("un.png")));
+            for (auto* b : box->buttons())
+                if ((b->text() == QStringLiteral("Recharger")) == yes) return b->click();
+        });
+        answer.start(5);
+        const auto edit = [&](uint8_t r) {
+            front->doc().layer(0).pixels.fillRect({0, 0, 20, 20}, {r, 9, 9, 255});
+            front->notifyPixels(QRect(0, 0, 20, 20));
+            front->commit(QStringLiteral("Remplir"));
+        };
+        // Son propre enregistrement ne compte pas
+        edit(60);
+        w.command(QStringLiteral("file.save"))->trigger();
+        QVERIFY(!front->isModified());
+        const int saved = int(states(front));
+        QTest::qWait(300);
+        QCOMPARE(int(states(front)), saved);
+        QCOMPARE(asked, 0);
+        edit(70);
+        QVERIFY(put(one, QColor(80, 0, 0)));
+        QTRY_COMPARE(asked, 1);
+        QTest::qWait(300);
+        QCOMPARE(asked, 1); // Annuler : la même version ne redemande pas
+        QCOMPARE(red(front), 70);
+        QVERIFY(front->isModified());
+        yes = true;
+        QVERIFY(put(one, QColor(90, 0, 0)));
+        QTRY_COMPARE(red(front), 90);
+        QCOMPARE(asked, 2);
+        QVERIFY(!front->isModified());
+
+        // Illisible : un message, puis la version suivante est relue
+        {
+            QSaveFile f(one);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write("pas une image") > 0 && f.commit());
+        }
+        QTRY_VERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("ne peut pas être lu")));
+        QCOMPARE(red(front), 90);
+        QVERIFY(put(one, QColor(100, 0, 0)));
+        QTRY_COMPARE(red(front), 100);
+        QCOMPARE(asked, 2);
+    }
+
     // Enregistrer sous, Enregistrer une copie et Exporter sous : l'étape garde le format, ses réglages et l'emplacement
     void saveSteps()
     {
@@ -83104,6 +83225,32 @@ private slots:
             prefer(row);
             for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Indexed, img::ColorMode::Bitmap}) QVERIFY(opened(mode) == R::Automatic);
         }
+
+        // Réduire le bruit : pour Conserver les détails seulement, valeur retenue après OK ; une étape montre la sienne (PhotoCraft #14792)
+        const auto noise = [&](R method, int typed, bool ok, const std::optional<img::atn::ImageSize>& given = {}) {
+            std::pair<int, int> out{-1, -1}; // montrée (−1 : cachée), demandée
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { ok ? dlg->accept() : dlg->reject(); });
+                auto* menu = dlg->findChild<QComboBox*>(QStringLiteral("imageMethod"));
+                auto* field = dlg->findChild<QSpinBox*>(QStringLiteral("imageNoise"));
+                if (!given) menu->setCurrentIndex(menu->findData(static_cast<int>(method)));
+                if (!field->isHidden()) out.first = field->value();
+                if (typed >= 0) field->setValue(typed);
+            });
+            if (const auto choice = askImageSize(nullptr, img::Document(20, 20), Preferences::load(), given)) out.second = choice->asked.noise;
+            return out;
+        };
+        using Pair = std::pair<int, int>;
+        QSettings().remove(QStringLiteral("imageSize/noise"));
+        QVERIFY((noise(R::Bicubic, -1, true) == Pair{-1, 0}));
+        QVERIFY((noise(R::PreserveDetails, 40, true) == Pair{0, 40}));
+        QVERIFY((noise(R::PreserveDetails, 90, false) == Pair{40, -1}));
+        QVERIFY((noise(R::Bilinear, -1, true) == Pair{-1, 0}));
+        QVERIFY((noise(R::PreserveDetails, -1, true, img::atn::ImageSize{.width = 40, .method = R::PreserveDetails, .noise = 70}) == Pair{70, 70}));
+        QVERIFY((noise(R::PreserveDetails, -1, true, img::atn::ImageSize{.width = 40, .method = R::PreserveDetails}) == Pair{0, 0}));
+        QSettings().remove(QStringLiteral("imageSize/noise"));
 
         // Transformation manuelle : la méthode de départ suit la préférence, tant que rien n'est choisi dans la barre
         auto* menu = w.findChild<QComboBox*>(QStringLiteral("transformMethod"));

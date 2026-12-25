@@ -19643,6 +19643,55 @@ static void testResizeFilters()
         resizeDocument(sharper, 200, 150, Resample::BicubicSharper);
         for (int x = 46; x < 54; ++x) CHECK(half.layer(0).pixelAt(x, 10) == sharper.layer(0).pixelAt(x, 10));
     }
+    // Réduire le bruit (PhotoCraft #14792) : la moyenne 3 × 3 pesée par l'alpha, après l'agrandissement ; l'alpha reste
+    for (const SampleType sample : {SampleType::U8, SampleType::U16}) {
+        Document grain(24, 18);
+        grain.color.format.sample = sample;
+        grain.addLayer("Grain");
+        Layer& l = grain.layer(0);
+        if (sample != SampleType::U8) l.pixels.setColor(std::make_shared<const DocumentColor>(grain.color));
+        for (int y = 0; y < 18; ++y)
+            for (int x = 0; x < 20; ++x) { // les quatre dernières colonnes restent vides
+                const auto v = static_cast<uint8_t>((x * 73 + y * 151 + x * y * 29) % 256);
+                l.pixels.fillRect({x, y, 1, 1}, {v, static_cast<uint8_t>(255 - v), 90, 255});
+            }
+        Document plain = grain, full = grain, some = grain, other = grain, bicubic = grain, less = grain, lessPlain = grain;
+        resizeDocument(plain, 60, 45, Resample::PreserveDetails);
+        resizeDocument(full, 60, 45, Resample::PreserveDetails, true, 100);
+        resizeDocument(some, 60, 45, Resample::PreserveDetails, true, 40);
+        const auto at = [](const Document& d, int x, int y) { return d.layer(0).pixelAt(std::clamp(x, 0, 59), std::clamp(y, 0, 44)); };
+        int wrong = 0, moved = 0;
+        for (int y = 0; y < 45; ++y)
+            for (int x = 0; x < 60; ++x) {
+                const Rgba8 c = at(plain, x, y), a = at(full, x, y), b = at(some, x, y);
+                wrong += a.a != c.a || b.a != c.a;
+                if (c.a != 255) continue;
+                double sum = 0, weight = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const Rgba8 p = at(plain, x + dx, y + dy);
+                        const double k = (2 - std::abs(dx)) * (2 - std::abs(dy));
+                        sum += k * p.r; // prémultiplié
+                        weight += k * p.a / 255;
+                    }
+                wrong += std::abs(a.r - sum / weight) > 1.6 || std::abs(b.r - (c.r * .6 + sum / weight * .4)) > 1.6;
+                moved += a.r != c.r;
+            }
+        CHECK(wrong == 0 && moved > 1500);
+        // Sans effet avec une autre méthode, ou en réduisant
+        resizeDocument(bicubic, 60, 45, Resample::Automatic, true, 100);
+        resizeDocument(other, 60, 45, Resample::Automatic);
+        CHECK(at(bicubic, 20, 20) == at(other, 20, 20) && at(bicubic, 21, 20) == at(other, 21, 20));
+        resizeDocument(less, 12, 9, Resample::PreserveDetails, true, 100);
+        resizeDocument(lessPlain, 12, 9, Resample::PreserveDetails);
+        CHECK(less.layer(0).pixelAt(5, 5) == lessPlain.layer(0).pixelAt(5, 5));
+        // L'aperçu, sur une partie de l'image
+        if (sample != SampleType::U8) continue;
+        std::vector<uint8_t> seen(20 * 20 * 4), exact(seen.size());
+        CHECK(previewImageSize(grain, 60, 45, Resample::PreserveDetails, {10, 12, 20, 20}, seen.data(), 80, nullptr, true, 100));
+        full.composite({10, 12, 20, 20}, exact.data(), 80);
+        CHECK(seen == exact);
+    }
     // Un axe qui touche la zone de travail répète son bord, l'autre garde sa couverture
     Document wide(400, 300);
     wide.addLayer("Top");
@@ -23457,7 +23506,8 @@ static void testActionsAtn()
             CHECK(raw && std::string(raw->begin() + 4, raw->begin() + 12) == std::string("long") + event);
         };
         for (const atn::ImageSize& z : {atn::ImageSize{.width = 640, .method = Resample::Automatic}, atn::ImageSize{.width = 33.33, .height = 50, .percent = true, .method = Resample::Nearest},
-                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails, .scaleStyles = true}, atn::ImageSize{.resolution = 118.11}})
+                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails, .scaleStyles = true}, atn::ImageSize{.resolution = 118.11},
+                                        atn::ImageSize{.width = 200, .percent = true, .method = Resample::PreserveDetails, .noise = 40}})
             native("image.imageSize", {atn::value(z)}, "ImgS");
         for (const atn::CanvasSize& z : {atn::CanvasSize{.width = -20, .height = 0, .hasWidth = true, .hasHeight = true, .relative = true, .anchorX = 1, .anchorY = -1, .color = 'w'},
                                          atn::CanvasSize{.width = 150.5, .hasWidth = true, .percent = true}, atn::CanvasSize{.height = 72, .hasHeight = true, .points = true, .color = 'c', .custom = {12 / 255.0f, 0.5f, 1}}})
