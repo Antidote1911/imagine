@@ -69872,6 +69872,46 @@ private slots:
         QCOMPARE(back.channels[52].name, s.doc().channels[52].name);
     }
 
+    void pasteIntoChannel()
+    {
+        // Coller dans une couche alpha : la luminosité s'y pose, et les pixels collés restent sélectionnés (PhotoCraft #29072)
+        img::Document doc(40, 30);
+        doc.addLayer("Calque");
+        doc.channels.push_back({"Alpha 1", img::LayerMask(0)});
+        doc.channels.push_back({"Encre", img::LayerMask(0)});
+        doc.channels[1].spot = true;
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        QImage image(10, 10, QImage::Format_RGBA8888_Premultiplied);
+        image.fill(Qt::transparent);
+        for (int y = 0; y < 10; ++y)
+            for (int x = 2; x < 10; ++x) image.setPixelColor(x, y, x < 6 ? QColor(255, 255, 255) : QColor(255, 255, 255, 128));
+        Session::PastePlacement at;
+        at.origin = QPoint(5, 5);
+        at.inPlace = true;
+        s.selectChannel(img::alphaBase(s.doc()), false);
+        s.pasteImage(image, at);
+        QCOMPARE(s.doc().layerCount(), 1);
+        const auto value = [&](int k, int x) { return int(s.doc().channels[size_t(k)].plane.value(x, 8)); };
+        QCOMPARE(value(0, 6), 0);
+        QCOMPARE(value(0, 8), 255);
+        QCOMPARE(value(0, 12), 128);
+        QCOMPARE(int(s.doc().selection().at(6, 8)), 0);
+        QCOMPARE(int(s.doc().selection().at(8, 8)), 255);
+        QCOMPARE(int(s.doc().selection().at(12, 8)), 128);
+        // Coller dedans cache des pixels sans les ôter de la sélection
+        s.undo();
+        s.selectMask(img::Mask::rect(40, 30, {0, 0, 9, 30}), QStringLiteral("Sélection"));
+        s.pasteImage(image, at, 1);
+        QCOMPARE(value(0, 8), 255);
+        QCOMPARE(value(0, 10), 0);
+        QCOMPARE(int(s.doc().selection().at(10, 8)), 255);
+        // Un ton direct garde de l'encre : le noir en met
+        s.selectChannel(img::alphaBase(s.doc()) + 1, false);
+        image.fill(Qt::black);
+        s.pasteImage(image, at);
+        QCOMPARE(value(1, 8), 255);
+    }
+
     void spotGradientTone()
     {
         // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)

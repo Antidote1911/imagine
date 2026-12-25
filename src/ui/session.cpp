@@ -3754,10 +3754,61 @@ static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& 
     return at - (bounds.topLeft() - origin);
 }
 
+// Masque, couche alpha ou mode Masque ciblé : la luminosité des pixels collés s'y pose, à travers leur transparence et la
+// sélection de Coller dedans ou dehors ; les pixels collés restent sélectionnés, aussi forts qu'ils sont opaques (PhotoCraft
+// #1035, #29072)
+void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label)
+{
+    img::Layer placed;
+    placed.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
+    const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
+    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0);
+    const img::Rect area = img::Rect{at.x(), at.y(), rgba.width(), rgba.height()}.intersected(doc_.bounds());
+    if (area.empty()) return;
+    img::Plane& target = *paintTarget();
+    const bool spot = spotTarget(); // de l'encre : le collage se pose sur son ton
+    // Les valeurs exactes d'un autre masque ; sinon le gris 8 bits de l'image
+    const auto own = exact && !exact->empty() ? exact->plane.pixels.color() : nullptr;
+    const bool same = own && own->format.coverage && doc_.color.format.sample != img::SampleType::U8;
+    const auto w = static_cast<size_t>(area.w);
+    std::vector<float> values(w * static_cast<size_t>(area.h)), grays(w);
+    std::vector<uint8_t> pasted(static_cast<size_t>(doc_.width()) * static_cast<size_t>(doc_.height()), 0), limit(w);
+    for (int y = 0; y < area.h; ++y) {
+        float* row = &values[static_cast<size_t>(y) * w];
+        img::readCoverage(target.pixels, area.x - target.x, area.y + y - target.y, area.w, row);
+        if (into != 0) doc_.selection().readRow(area.y + y, area.x, area.w, limit.data());
+        const uchar* line = rgba.constScanLine(area.y + y - at.y()) + (area.x - at.x()) * 4;
+        if (same) img::readCoverage(exact->plane.pixels, area.x - at.x(), area.y + y - at.y(), area.w, grays.data());
+        for (size_t x = 0; x < w; ++x) {
+            const uchar* p = line + x * 4;
+            pasted[static_cast<size_t>(area.y + y) * static_cast<size_t>(doc_.width()) + static_cast<size_t>(area.x) + x] = p[3];
+            if (!p[3]) continue;
+            const auto straight = [&](int k) { return static_cast<uint8_t>(std::min(255, (p[k] * 255 + p[3] / 2) / p[3])); };
+            const float gray = same ? grays[x] : static_cast<float>(img::maskGray({straight(0), straight(1), straight(2), 255}).r) / 255.f;
+            float a = static_cast<float>(p[3]) / 255.f;
+            if (into != 0) a *= static_cast<float>(into > 0 ? limit[x] : 255 - limit[x]) / 255.f;
+            const float under = spot ? 1.f - row[x] : row[x], out = under + (gray - under) * a;
+            row[x] = spot ? 1.f - out : out;
+        }
+    }
+    img::writeCoverage(target.pixels, doc_.color.format.sample, area.translated(-target.x, -target.y), values.data());
+    if (doc_.hasSelection()) lastSelection_ = doc_.selection();
+    img::Mask left = img::Mask::fromBytes(doc_.width(), doc_.height(), pasted.data(), doc_.width());
+    if (left.empty()) doc_.clearSelection();
+    else doc_.setSelection(std::move(left));
+    emit selectionChanged();
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(label);
+}
+
 void Session::pasteImage(const QImage& image, const PastePlacement& placement, int into, const img::PixelClip* exact)
 {
     if (image.isNull()) return;
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    const QString label = into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller");
+    if (into != 0 && !doc_.hasSelection()) into = 0;
+    if (grayTarget() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     img::Layer& layer = doc_.layer(at);
     if (exact && !exact->empty() && !doc_.color.format.plainRgb8()) img::pastePixels(layer, doc_.color, *exact);
@@ -3777,7 +3828,7 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     }
     emit layersChanged();
     emit pixelsChanged(into != 0 ? docRect() : QRect(topLeft, rgba.size()));
-    commit(into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller"));
+    commit(label);
 }
 
 // ---------------------------------------------------------------- remplissages

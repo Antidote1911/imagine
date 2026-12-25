@@ -718,7 +718,7 @@ public:
         bool sameDocument = false;
         bool inPlace = false;
     };
-    // Colle l'image sur un nouveau calque, puis retire la sélection.
+    // Colle l'image sur un nouveau calque, puis retire la sélection. Dans le masque ou la couche alpha ciblés, s'il y en a un.
     // into : Coller dedans (1) ou dehors (−1) : le nouveau calque reçoit un masque de fusion, non lié, qui fait
     // apparaître (ou masque) la sélection ; 0 : Coller
     // exact : les valeurs copiées dans un document d'un autre format que le RVB 8 bits (copyExact, vide sinon)
@@ -1568,6 +1568,7 @@ private:
     bool fadeBlocked_ = false; // Purge ou changement de visibilité de la cible hors historique
     void geometryChanged(QSize before, const QString& label);
     void setModified(bool m);
+    void pasteIntoTarget(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
     void setSelection(img::Mask mask, const QString& label);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
     struct FadeSource {
