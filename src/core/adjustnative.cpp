@@ -151,13 +151,11 @@ std::vector<float> modernTable(float brightness, float contrast)
     return t;
 }
 
-// Ancienne version : contraste autour du pivot
-std::function<float(float)> legacyBrightness(float brightness, float contrast, float pivot, bool bounded)
+// Ancienne version : contraste autour d'un pivot
+std::function<float(float)> legacyBrightness(const std::array<float, 4>& line, bool bounded = true)
 {
-    const float b = brightness / 255.f, c = std::clamp(contrast, -100.f, 99.f);
-    const float k = c >= 0 ? 1.f / (1.f - c / 100.f) : 1.f + c / 100.f, pre = c >= 0 ? b : 0.f, post = c >= 0 ? 0.f : b;
     return [=](float v) {
-        const float o = (v + pre - pivot) * k + pivot + post;
+        const float o = (v + line[0] - line[2]) * line[1] + line[2] + line[3];
         return bounded ? clamp01(o) : o;
     };
 }
@@ -536,7 +534,8 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     case K::Posterize: fn = [adj, depth](const Rgb& v) { return each(v, [&](float x) { return posterize(x, adj->levels, depth); }); }; break;
     case K::BrightnessContrast:
         if (a.legacy) {
-            const auto curve = depth == SampleType::F32 ? legacyBrightness(a.brightness, a.contrast, 127.f / 255.f, false) : legacyBrightness(a.brightness, a.contrast, kNeutral, true);
+            // Luminosité des encres : le contraste n'y est pas en niveaux entiers
+            const auto curve = legacyBrightness(legacyBrightnessLine(a.brightness, a.contrast, depth, !planes), depth != SampleType::F32);
             fn = [curve](const Rgb& v) { return each(v, curve); };
         } else {
             fn = [t = modernTable(a.brightness, a.contrast)](const Rgb& v) { return each(v, [&](float x) { return lookup(t, x); }); };
@@ -755,7 +754,8 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
             break;
         case K::BrightnessContrast: {
             std::function<float(float)> curve;
-            if (a.legacy) curve = legacyBrightness(a.brightness, a.contrast, kNeutral, true);
+            // Le Lab 32 bits n'est pas mesuré et garde le pivot de la commande
+            if (a.legacy) curve = legacyBrightness(legacyBrightnessLine(a.brightness, a.contrast, hdr ? std::nullopt : depth, false));
             else curve = [adj](float v) { return clamp01(modernContrast(modernBrightness(v, adj->brightness), adj->contrast)); };
             channel_ = [curve](float* v) { v[0] = curve(v[0]); };
             break;
@@ -809,8 +809,16 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
             break;
         case K::BrightnessContrast: {
             std::vector<float> t;
-            if (a.legacy) {
-                const auto curve = legacyBrightness(a.brightness, a.contrast, 1.f - kNeutral, true);
+            if (a.legacy && depth) { // calque : sans table, qui mêlerait les deux côtés de la coupure du Contraste 100
+                channel_ = [curve = legacyBrightness(legacyBrightnessLine(a.brightness, a.contrast, depth, false))](float* v) {
+                    for (int i = 0; i < 4; ++i) v[i] = 1 - curve(1 - v[i]);
+                };
+                break;
+            }
+            if (a.legacy) { // la commande pivote sur 128 en encre, donc 127 de luminosité
+                std::array<float, 4> line = legacyBrightnessLine(a.brightness, a.contrast, {});
+                line[2] = 1.f - kNeutral;
+                const auto curve = legacyBrightness(line);
                 t.resize(kLut);
                 for (int k = 0; k < kLut; ++k) t[static_cast<size_t>(k)] = curve(step(k, kLut));
             } else {

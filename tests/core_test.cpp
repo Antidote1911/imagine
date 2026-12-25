@@ -10917,6 +10917,51 @@ static void testAdjustments()
     a.brightness = 40;
     a.contrast = 30;
     CHECK(std::abs(run(a, {128, 128, 128, 255}).r - 185) <= 1);
+    // Un calque de réglage pivote sur 127, prend le contraste en niveaux entiers et coupe net à 100 (#25569)
+    {
+        const auto ramp = [](float brightness, float contrast) {
+            Adjustment layer{.kind = K::BrightnessContrast, .brightness = brightness, .contrast = contrast};
+            layer.legacy = true;
+            std::array<uint8_t, 1024> px;
+            for (size_t i = 0; i < 1024; ++i) px[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>(i / 4);
+            AdjustmentRows(layer).apply(px.data(), 256, 0, 0);
+            std::array<int, 256> out;
+            for (size_t i = 0; i < 256; ++i) out[i] = px[i * 4];
+            return out;
+        };
+        const auto up = ramp(0, 50), down = ramp(0, -50), steep = ramp(0, 99);
+        CHECK(up[64] == 1 && up[80] == 33 && up[127] == 127 && up[128] == 129 && down[0] == 63 && down[127] == 127 && down[255] == 191);
+        CHECK(steep[126] == 42 && steep[127] == 127 && steep[128] == 212);
+        for (const float b : {0.f, 50.f, -50.f, 0.5f}) {
+            const auto cut = ramp(b, 100);
+            for (int v = 0; v < 256; ++v) CHECK(cut[static_cast<size_t>(v)] == (static_cast<float>(v) + std::round(b) >= 127 ? 255 : 0));
+        }
+        CHECK(std::ranges::all_of(ramp(40, -100), [](int v) { return v == 167; }));
+        // La commande garde son pivot et ses tons au Contraste 100
+        Adjustment command{.kind = K::BrightnessContrast, .contrast = 80};
+        command.legacy = true;
+        CHECK(run(command, {128, 128, 128, 255}).r == 128);
+        // Par couche en Lab et en encres, en 8 et 16 bits
+        command.contrast = 100;
+        for (const auto& [mode, sample, first] : {std::tuple{ColorMode::Cmyk, SampleType::U8, 129}, std::tuple{ColorMode::Cmyk, SampleType::U16, 129},
+                                                  std::tuple{ColorMode::Lab, SampleType::U8, 127}, std::tuple{ColorMode::Lab, SampleType::U16, 127},
+                                                  std::tuple{ColorMode::Rgb, SampleType::U16, 127}}) {
+            DocumentColor c;
+            c.format = {mode, sample};
+            const NativeAdjustment layer(command, c, NativeAdjustment::Use::Layer), direct(command, c, NativeAdjustment::Use::Command);
+            for (int v = 0; v < 256; ++v) {
+                std::array<float, 4> px;
+                px.fill(static_cast<float>(v) / 255.f);
+                if (mode == ColorMode::Rgb) px[3] = 1, layer.rgba(px.data(), 1, 0, 0);
+                else layer.channels(px.data());
+                CHECK(px[0] == (v >= first ? 1.f : 0.f));
+            }
+            std::array<float, 4> middle{127.5f / 255, 0.5f, 0.5f, 1};
+            if (mode == ColorMode::Rgb) direct.rgba(middle.data(), 1, 0, 0);
+            else direct.channels(middle.data());
+            CHECK(middle[0] > 0.1f && middle[0] < 0.9f);
+        }
+    }
     // Teinte/Saturation : Teinte +40, Saturation +25, Luminosité -10 fait de (240, 160, 30) (173, 243, 0)
     a = {};
     a.kind = K::HueSaturation;

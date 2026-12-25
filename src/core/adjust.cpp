@@ -24,7 +24,6 @@ namespace img {
 
 namespace {
 
-constexpr float kLegacyPivot = 128.0f / 255.0f;
 constexpr float kBrightnessKnee = 126.0f / 255.0f;
 constexpr float kBrightnessEaseFrom = 109.5f;
 
@@ -89,19 +88,15 @@ struct Brightness {
 };
 
 // Table de Luminosité/Contraste moderne sur 256 niveaux : luminosité, puis contraste
-std::array<uint8_t, 256> brightnessContrastLut(float brightness, float contrast, bool legacy)
+std::array<uint8_t, 256> brightnessContrastLut(float brightness, float contrast, bool legacy, bool layer)
 {
+    const auto [pre, k, pivot, post] = legacyBrightnessLine(brightness, contrast, layer ? std::optional(SampleType::U8) : std::nullopt);
     std::array<uint8_t, 256> lut{};
     for (int i = 0; i < 256; ++i) {
         const float v = i / 255.0f;
         float out;
         if (legacy) {
-            // Ancienne version : contraste autour de 128, luminosité ajoutée avant un contraste relevé et
-            // après un contraste baissé
-            const float b = brightness / 255.0f, c = std::clamp(contrast, -100.0f, 99.0f);
-            const float k = c >= 0 ? 1.0f / (1.0f - c / 100.0f) : 1.0f + c / 100.0f;
-            const float pre = c >= 0 ? b : 0.0f, post = c >= 0 ? 0.0f : b;
-            out = std::clamp((v + pre - kLegacyPivot) * k + kLegacyPivot + post, 0.0f, 1.0f);
+            out = std::clamp((v + pre - pivot) * k + pivot + post, 0.0f, 1.0f);
         } else {
             out = modernContrast(modernBrightness(v, brightness), contrast);
         }
@@ -448,7 +443,8 @@ struct Prepared {
     float filter[3][3]{}; // Filtre photo : matrice en lumière linéaire
     std::array<std::array<float, 3>, 256> map{}; // Courbe de transfert de dégradé : couleur par niveau de luminosité
 
-    explicit Prepared(const Adjustment& a) : adj(&a)
+    // layer : pour un calque de réglage, et non une commande
+    explicit Prepared(const Adjustment& a, bool layer = false) : adj(&a)
     {
         using K = Adjustment::Kind;
         switch (a.kind) {
@@ -462,7 +458,7 @@ struct Prepared {
             break;
         case K::BrightnessContrast:
             perChannel = true;
-            lut = brightnessContrastLut(a.brightness, a.contrast, a.legacy);
+            lut = brightnessContrastLut(a.brightness, a.contrast, a.legacy, layer);
             break;
         case K::Exposure: {
             // En lumière linéaire (gamma 2,2, comme Photoshop pour l'exposition d'un document RVB) :
@@ -1204,6 +1200,23 @@ std::array<float, 256> hdrCurveSamples(const CurvePoints& points, const std::vec
         start = stop;
     }
     return result;
+}
+
+std::array<float, 4> legacyBrightnessLine(float brightness, float contrast, std::optional<SampleType> layer, bool wholeLevels)
+{
+    float pivot = 128.0f / 255.0f, b = brightness / 255.0f;
+    if (layer) {
+        pivot = 127.0f / 255.0f;
+        if (contrast >= 100 && layer != SampleType::F32) {
+            // Le bord tombe entre deux valeurs, pour qu'un arrondi ne fasse pas changer un pixel de côté
+            if (layer == SampleType::U8) return {std::round(brightness) / 255.0f, 1e9f, pivot - 0.5f / 255.0f, 0};
+            return {b, 1e9f, pivot - 1e-6f, 0};
+        }
+        if (wholeLevels && layer == SampleType::U8) contrast = std::copysign(std::floor(std::abs(std::max(contrast, -100.0f)) * 255 / 100) * 100 / 255, contrast);
+    }
+    // La luminosité s'ajoute avant un contraste relevé et après un contraste baissé
+    const float c = std::clamp(contrast, -100.0f, 99.0f), k = c >= 0 ? 1.0f / (1.0f - c / 100.0f) : 1.0f + c / 100.0f;
+    return {c >= 0 ? b : 0.0f, k, pivot, c >= 0 ? 0.0f : b};
 }
 
 Rgba8 adjustColor(const Adjustment& adj, Rgba8 straight)
@@ -2233,7 +2246,7 @@ struct PreparedAdjustment : Prepared {
     using Prepared::Prepared;
 };
 
-AdjustmentRows::AdjustmentRows(const Adjustment& adj) : adj_(adj), prepared_(std::make_unique<PreparedAdjustment>(adj_)) {}
+AdjustmentRows::AdjustmentRows(const Adjustment& adj) : adj_(adj), prepared_(std::make_unique<PreparedAdjustment>(adj_, true)) {}
 AdjustmentRows::~AdjustmentRows() = default;
 
 void AdjustmentRows::apply(uint8_t* px, int count, int docX, int docY) const

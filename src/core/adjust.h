@@ -3,6 +3,7 @@
 // dose le résultat.
 #pragma once
 
+#include "color.h"
 #include "colorrange.h"
 #include "gradientbake.h"
 #include "lutfile.h"
@@ -295,6 +296,11 @@ ToneFadeMask toneFadeMask(int fade, int width);
 Rect hdrToning(Plane& layer, const Rect& docBounds, const HdrToning& p);
 
 // Courbes de PhotoCraft, exposées pour les tests
+// Luminosité/Contraste, ancienne version : {avant, k, pivot, après} de (v + avant - pivot) × k + pivot + après. layer : la
+// profondeur du document pour un calque de réglage, dont le pivot est 127 et le Contraste 100 une coupure nette en 8 et 16
+// bits (#25569) ; vide pour la commande, dont le pivot est 128. wholeLevels : un calque RVB ou gris 8 bits prend le contraste
+// en niveaux entiers.
+std::array<float, 4> legacyBrightnessLine(float brightness, float contrast, std::optional<SampleType> layer, bool wholeLevels = true);
 float modernBrightness(float v, float brightness);
 float modernContrast(float v, float contrast);
 int posterizeLevel(int v, int levels);
