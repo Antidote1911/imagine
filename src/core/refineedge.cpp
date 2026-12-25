@@ -2,6 +2,8 @@
 // matting/brush.rs, matting/morphology.rs, engine-core/src/select_mask_edits.rs.
 #include "refineedge.h"
 
+#include "geometry.h"
+#include "layermask.h"
 #include "nativepixels.h"
 #include "objectselect.h"
 #include "parallel.h"
@@ -909,9 +911,162 @@ void decontaminate(Plane& plane, const Mask& alpha, float radius, float amount)
     decontaminateTiles(plane, &alpha, radius, amount);
 }
 
-Rect colorDecontaminate(Plane& layer, float radius, float amount)
+// Marque chaque pixel de area avec le pixel le plus proche que le masque montre en entier : d'abord le plus proche de sa
+// colonne, puis le plus proche de ceux-là le long de sa ligne (Felzenszwalb et Huttenlocher). Faux si rien n'est montré en
+// entier, ou rien en partie (un bord franc n'a pas été mesuré).
+static bool nearestRevealed(const std::vector<uint8_t>& mask, Rect area, std::vector<std::array<int, 2>>& near)
 {
-    return decontaminateTiles(layer, nullptr, std::clamp(radius, 1.0f, 100.0f), amount);
+    constexpr std::array<int, 2> none{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+    const int w = area.w, h = area.h;
+    bool full = false, partly = false;
+    near.resize(mask.size());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const uint8_t v = mask[idx(x, y, w)];
+            near[idx(x, y, w)] = v == 255 ? std::array{x, y} : none;
+            full = full || v == 255;
+            partly = partly || (v > 0 && v < 255);
+        }
+    if (!full || !partly) return false;
+    for (int y = 1; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (near[idx(x, y, w)] == none) near[idx(x, y, w)] = near[idx(x, y - 1, w)];
+    for (int y = h - 2; y >= 0; --y)
+        for (int x = 0; x < w; ++x) {
+            const auto down = near[idx(x, y + 1, w)];
+            auto& slot = near[idx(x, y, w)];
+            if (down != none && (slot == none || std::abs(down[1] - y) < std::abs(slot[1] - y))) slot = down;
+        }
+    parallelFor(static_cast<size_t>(h), [&](size_t line) {
+        const int y = static_cast<int>(line);
+        // Le premier x de la ligne plus proche de b que de a, d'une colonne avant lui
+        const auto firstNearer = [&](const std::array<int, 2>& a, const std::array<int, 2>& b) {
+            const int64_t ax = a[0], bx = b[0], ay = a[1] - y, by = b[1] - y;
+            const int64_t num = bx * bx - ax * ax + by * by - ay * ay, den = 2 * (bx - ax);
+            return (num >= 0 ? num / den : -((-num + den - 1) / den)) + 1;
+        };
+        std::vector<std::pair<std::array<int, 2>, int64_t>> kept; // les sources qui sont quelque part les plus proches
+        auto* row = near.data() + line * static_cast<size_t>(w);
+        for (int x = 0; x < w; ++x) {
+            if (row[x] == none) continue;
+            int64_t from = 0;
+            while (!kept.empty()) {
+                from = firstNearer(kept.back().first, row[x]);
+                if (from > kept.back().second) break;
+                kept.pop_back();
+                from = 0;
+            }
+            kept.emplace_back(row[x], from);
+        }
+        size_t k = 0;
+        for (int x = 0; x < w; ++x) {
+            while (k + 1 < kept.size() && kept[k + 1].second <= x) ++k;
+            row[x] = kept[k].first;
+        }
+    });
+    return true;
+}
+
+// Les couleurs montrées en entier par le masque s'étendent aux autres pixels de area (coordonnées du tampon)
+static Rect spreadRevealed(Plane& plane, const LayerMask& mask, Rect area, int rad, float strength)
+{
+    const int w = area.w, h = area.h;
+    std::vector<uint8_t> levels(static_cast<size_t>(w) * static_cast<size_t>(h));
+    for (int y = 0; y < h; ++y) readMaskRow(mask, area.x + plane.x, area.y + plane.y + y, w, levels.data() + idx(0, y, w));
+    std::vector<std::array<int, 2>> near;
+    if (!nearestRevealed(levels, area, near)) return {};
+    const auto& color = plane.pixels.color();
+    const int nc = color ? color->format.colors() : 3;
+    const auto channels = static_cast<size_t>(nc + 1);
+    const auto read = [&](const TileBuffer& b, Rect r) {
+        std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * channels);
+        if (color) readNative(b, *color, r, px.data());
+        else readRgba(b, nullptr, r, px.data());
+        return px;
+    };
+    // Par tuile de pixels à changer : les tuiles d'où viennent leurs couleurs
+    const TileBuffer before = plane.pixels;
+    const int cols = (w - 1) / kTile + 1, rows = (h - 1) / kTile + 1;
+    const auto block = [&](int k) { return Rect{k % cols * kTile, k / cols * kTile, kTile, kTile}.intersected({0, 0, w, h}); };
+    std::vector<std::vector<int>> takers(static_cast<size_t>(cols) * static_cast<size_t>(rows));
+    for (int k = 0; k < cols * rows; ++k) {
+        const Rect t = block(k);
+        for (int y = t.y; y < t.bottom(); ++y)
+            for (int x = t.x; x < t.right(); ++x)
+                if (const auto [sx, sy] = near[idx(x, y, w)]; sx != x || sy != y) {
+                    auto& list = takers[static_cast<size_t>(sy / kTile * cols + sx / kTile)];
+                    if (list.empty() || list.back() != k) list.push_back(k);
+                }
+    }
+    for (int s = 0; s < cols * rows; ++s) {
+        if (takers[static_cast<size_t>(s)].empty()) continue;
+        const Rect r = inflated(block(s), rad).intersected({0, 0, w, h});
+        const std::vector<float> px = read(before, r.translated(area.x, area.y));
+        const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+        std::vector<float> weights(n), values(n);
+        for (size_t i = 0; i < n; ++i)
+            weights[i] = levels[idx(r.x + static_cast<int>(i % static_cast<size_t>(r.w)), r.y + static_cast<int>(i / static_cast<size_t>(r.w)), w)] == 255 ? 1.0f : 0.0f;
+        const auto den = boxMean(weights, r.w, r.h, rad);
+        std::vector<std::vector<float>> nums;
+        for (int c = 0; c < nc; ++c) {
+            for (size_t i = 0; i < n; ++i) values[i] = weights[i] * px[i * channels + static_cast<size_t>(c)];
+            nums.push_back(boxMean(values, r.w, r.h, rad));
+        }
+        for (const int k : takers[static_cast<size_t>(s)]) {
+            const Rect t = block(k), at = t.translated(area.x, area.y);
+            std::vector<float> old = read(plane.pixels, at), now = old;
+            for (int y = t.y; y < t.bottom(); ++y)
+                for (int x = t.x; x < t.right(); ++x) {
+                    const auto [sx, sy] = near[idx(x, y, w)];
+                    if ((sx == x && sy == y) || sy / kTile * cols + sx / kTile != s) continue;
+                    const size_t i = idx(sx - r.x, sy - r.y, r.w);
+                    float* p = now.data() + idx(x - t.x, y - t.y, t.w) * channels;
+                    for (int c = 0; c < nc; ++c) p[c] += (nums[static_cast<size_t>(c)][i] / den[i] - p[c]) * strength;
+                }
+            if (color) writeNative(plane.pixels, *color, at, now.data());
+            else writeRgba(plane.pixels, nullptr, at, now.data(), old.data());
+        }
+    }
+    return area.translated(plane.x, plane.y);
+}
+
+Rect colorDecontaminate(Plane& layer, float radius, float amount, const LayerMask* mask, Rect canvas)
+{
+    radius = std::clamp(radius, 1.0f, 100.0f);
+    if (mask && mask->shown() && amount > 0 && !mask->any([](const LayerMask& m) { return m.enabled && (m.feather > 0 || m.density < 1.f); })) {
+        const Rect content = contentBounds(layer);
+        bool opaque = !content.empty();
+        const auto& color = layer.pixels.color();
+        const auto channels = static_cast<size_t>(color ? color->format.channels() : 4);
+        std::vector<float> row(static_cast<size_t>(std::max(content.w, 0)) * channels);
+        for (int y = content.y; opaque && y < content.bottom(); ++y) { // à sa profondeur : presque opaque en 16 bits ne l'est pas
+            const Rect line = Rect{content.x, y, content.w, 1}.translated(-layer.x, -layer.y);
+            if (color) readNative(layer.pixels, *color, line, row.data());
+            else readRgba(layer.pixels, nullptr, line, row.data());
+            for (size_t i = channels - 1; opaque && i < row.size(); i += channels) opaque = row[i] >= 1.0f;
+        }
+        if (opaque) {
+            const LayerMask whole = mask->composed() || mask->inverted ? mergedMask(*mask, canvas) : *mask;
+            Rect area = content;
+            if (whole.outside() == 0) { // un masque qui cache le reste : le cadre de ce qu'il ne cache pas tout à fait
+                area = {};
+                const Rect in = whole.bounds().intersected(content);
+                std::vector<uint8_t> values(static_cast<size_t>(std::max(in.w, 0)));
+                for (int y = in.y; y < in.bottom(); ++y) {
+                    readMaskRow(whole, in.x, y, in.w, values.data());
+                    const auto first = std::ranges::find_if(values, [](uint8_t v) { return v > 0; });
+                    if (first == values.end()) continue;
+                    int last = in.w;
+                    while (values[static_cast<size_t>(last - 1)] == 0) --last;
+                    const int from = static_cast<int>(first - values.begin());
+                    area = area.united({in.x + from, y, last - from, 1});
+                }
+            }
+            if (area.empty()) return {};
+            return spreadRevealed(layer, whole, area.translated(-layer.x, -layer.y), static_cast<int>(std::ceil(std::max(radius, 3.0f))), std::min(amount, 100.0f) / 100);
+        }
+    }
+    return decontaminateTiles(layer, nullptr, radius, amount);
 }
 
 // --- Outils de l'espace de travail ---
