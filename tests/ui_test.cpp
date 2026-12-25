@@ -73634,6 +73634,32 @@ private slots:
         s->undo();
         QCOMPARE(s->history().index(), step);
 
+        // Passé en 16 bits puis retouché : chacun sa place ; une composition de calques rend à chacun sa valeur
+        img::convertDepth(plain = d, img::SampleType::U16, false, "a", "b");
+        s->replaceColors(plain, QStringLiteral("16 bits"));
+        QCOMPARE(s->render(), QImage(Session(img::Document(plain), QStringLiteral("a")).render()));
+        s->setActiveLayer(1);
+        QVERIFY(s->adjust({}, QStringLiteral("Négatif")));
+        QVERIFY(d.layer(1).pixels.sameTiles(d.layer(2).pixels) && blue(270, 60) > 200 && blue(70, 60) > 200);
+        s->undo();
+        s->undo();
+        s->editLayers([](img::Document& x) { x.layer(1).opacity = 30, x.layer(2).opacity = 90; return true; }, QStringLiteral("Composition"), true);
+        QVERIFY(d.layer(1).opacity == 30 && d.layer(2).opacity == 90);
+        s->undo();
+        QCOMPARE(s->history().index(), step);
+
+        // Vers un autre document : le lien suit deux calques copiés ensemble, pas un seul
+        {
+            Session other(img::Document(400, 300), QStringLiteral("Autre"));
+            s->setLayerSelection({1, 2}, 1);
+            QVERIFY(other.receiveLayers(d, {}));
+            const int n = other.doc().layerCount();
+            QVERIFY(n == 2 && other.doc().layer(0).shared && other.doc().layer(0).shared == other.doc().layer(1).shared);
+            s->setActiveLayer(2);
+            QVERIFY(other.receiveLayers(d, {}));
+            QVERIFY(!other.doc().activeLayer()->shared);
+        }
+
         // Copié seul : plus de lien. La boîte rouverte montre les choix, retire une propriété, délie
         s->setActiveLayer(2);
         QVERIFY(s->duplicateLayer({}));
