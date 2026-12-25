@@ -834,6 +834,8 @@ bool runConvertProfile(QWidget* parent, Session* s)
     const auto apply = [&](img::Document& doc) {
         bool flat = flatten->isChecked(), discard = false;
         const img::IccProfilePtr p = img::resolveProfile(specOf(profile));
+        // Un profil CMJN demande une couche de plus qu'un RVB (PhotoCraft #29077)
+        if (p && p->space() == IccSpace::Cmyk && doc.color.format.mode != ColorMode::Cmyk && !s->admitMode(ColorMode::Cmyk)) return false;
         if (p && p->space() == IccSpace::Gray && !flat && doc.color.format == img::PixelFormat{} && img::hasColorAdjustments(doc)) {
             QMessageBox box(QMessageBox::Warning, Couleur::tr("Imagine"), Couleur::tr("Le changement de mode va supprimer un calque de réglage. Changer de mode quand même ?"), QMessageBox::Ok | QMessageBox::Cancel, parent);
             const QAbstractButton* all = box.addButton(Couleur::tr("Aplatir"), QMessageBox::ActionRole);
