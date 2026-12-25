@@ -72002,8 +72002,22 @@ private slots:
             QCOMPARE(event->currentData().toString(), QStringLiteral("startApplication")); // la première de la liste (PhotoCraft)
             event->setCurrentIndex(event->findData(QStringLiteral("openDocument")));
             QVERIFY(!dlg.add()); // pas de script
-            dlg.findChild<QLineEdit*>(QStringLiteral("scriptEventScript"))->setText(script);
+            auto* choice = dlg.findChild<QComboBox*>(QStringLiteral("scriptEventScript"));
+            QVERIFY(choice->count() == 1 && choice->currentIndex() == -1); // « Parcourir… » seul, et pas choisi
+            dlg.setScript(script);
+            QVERIFY(choice->currentText() == QStringLiteral("negatif.txt") && choice->count() == 3);
             QVERIFY(dlg.add());
+            // La même liaison est refusée, même par une autre écriture du chemin
+            dlg.setScript(dir.path() + QStringLiteral("/./negatif.txt"));
+            bool told = false;
+            QTimer::singleShot(0, &dlg, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    told = true;
+                    box->accept();
+                }
+            });
+            QVERIFY(!dlg.add());
+            QVERIFY(told);
             QCOMPARE(dlg.list()->count(), 1);
             QCOMPARE(dlg.list()->item(0)->text(), QStringLiteral("Ouvrir un document : negatif.txt"));
             // Une action du panneau, sur Fermer le document
