@@ -383,6 +383,7 @@ public:
     std::vector<std::string> warnings;
     std::map<std::tuple<Key, std::vector<uint64_t>, uint64_t, bool>, size_t> cells; // motifs déjà écrits
     std::unique_ptr<FontCaches> fonts;
+    ReplacementFont replacement; // pour les polices absentes du fichier
     bool charpath = false; // les glyphes s'ajoutent au tracé
     bool cancelled = false;
 

@@ -48,6 +48,7 @@ std::string_view postScriptSection(std::string_view file);
 std::optional<std::array<double, 4>> epsBoundingBox(std::string_view program);
 
 // Exécute le programme. Une erreur avant d'avoir rien peint le refuse ; après, la page garde ce qui a été peint
-PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits = {}, const PsProgress& progress = {});
+// fonts : les glyphes des polices que le fichier ne contient pas
+PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits = {}, const PsProgress& progress = {}, const ReplacementFont& fonts = {});
 
 } // namespace img

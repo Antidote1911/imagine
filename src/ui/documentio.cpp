@@ -5,20 +5,32 @@
 #include "core/pdfimport.h"
 #include "core/postscript.h"
 #include "core/pdn.h"
+#include "core/psd/psd.h"
 #include "core/xcf.h"
 #include "core/xmp.h"
 #include "filebands.h"
 #include "fileinfodialog.h"
 #include "krafile.h"
 #include "orafile.h"
+#include "pdfsave.h"
 #include "psdfiles.h"
 #include "session.h"
 
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QGlyphRun>
 #include <QImageReader>
+#include <QPainterPath>
+#include <QRawFont>
 #include <QSaveFile>
+#include <QTextLayout>
+#include <QTransform>
+
+#include <algorithm>
+#include <map>
+#include <memory>
 
 namespace documentio {
 
@@ -97,10 +109,75 @@ std::optional<bool> pdfBytes(const QString& path, const QString& format, QByteAr
     return false;
 }
 
+// La police du système la plus proche d'un nom PostScript ; Qt choisit pour les familles absentes, dans le même genre
+static QRawFont nearestFont(const std::string& postScriptName)
+{
+    const auto [name, styleName] = img::fontOfPostScript(postScriptName);
+    const QString family = QString::fromStdString(name), style = QString::fromStdString(styleName), all = family + style;
+    const auto has = [&](std::initializer_list<const char*> words) {
+        return std::ranges::any_of(words, [&](const char* w) { return all.contains(QLatin1String(w), Qt::CaseInsensitive); });
+    };
+    // Les polices Symbol du système rangent leurs dessins sous des lettres latines : le grec se prend dans une police de texte
+    const bool symbol = family == QLatin1String("Symbol");
+    QFont f(symbol ? QStringLiteral("Times") : family);
+    if (has({"Courier", "Mono", "Typewriter", "Consol"})) f.setStyleHint(QFont::Monospace);
+    else if (has({"Times", "Symbol", "Serif", "Roman", "Garamond", "Georgia", "Palatino", "Bookman", "Schoolbook", "Minion", "Caslon", "Baskerville"}) && !has({"Sans"}))
+        f.setStyleHint(QFont::Serif);
+    else f.setStyleHint(QFont::SansSerif);
+    f.setWeight(has({"Black", "Heavy"}) ? QFont::Black : has({"Semi", "Demi"}) ? QFont::DemiBold : has({"Bold"}) ? QFont::Bold : has({"Light", "Thin"}) ? QFont::Light : QFont::Normal);
+    f.setItalic(has({"Italic", "Oblique"}) || styleName.ends_with("It"));
+    f.setPixelSize(1000);
+    f.setHintingPreference(QFont::PreferNoHinting);
+    return QRawFont::fromFont(f);
+}
+
+static img::ReplacementFont replacementFonts()
+{
+    // Un QRawFont reste dans le fil qui l'a créé : celui de la lecture, qui les garde jusqu'à sa fin
+    return [known = std::make_shared<std::map<std::string, QRawFont>>()](const std::string& name, char32_t c) -> std::optional<img::ReplacementGlyph> {
+        auto it = known->find(name);
+        if (it == known->end()) it = known->emplace(name, nearestFont(name)).first;
+        QRawFont raw = it->second;
+        if (!raw.isValid()) return std::nullopt;
+        if (!raw.supportsCharacter(c)) {
+            // Une police du système qui a ce caractère (grec et signes de Symbol)
+            const std::string other = name + '\n' + std::to_string(uint32_t{c});
+            const auto more = known->find(other);
+            if (more != known->end()) raw = more->second;
+            else {
+                QFont serif(QStringLiteral("Times"));
+                serif.setStyleHint(QFont::Serif);
+                serif.setPixelSize(1000);
+                QTextLayout line(QString::fromUcs4(&c, 1), serif);
+                line.beginLayout();
+                line.createLine();
+                line.endLayout();
+                const auto runs = line.glyphRuns();
+                raw = runs.isEmpty() ? QRawFont() : runs.first().rawFont();
+                known->emplace(other, raw);
+            }
+            if (!raw.isValid() || !raw.supportsCharacter(c)) return std::nullopt;
+        }
+        const auto glyphs = raw.glyphIndexesForString(QString::fromUcs4(&c, 1));
+        if (glyphs.isEmpty() || glyphs.first() == 0) return std::nullopt;
+        const double em = raw.pixelSize();
+        img::ReplacementGlyph g;
+        std::vector<img::PdfPath> paths;
+        addPdfPath(paths, QTransform::fromScale(1 / em, -1 / em).map(raw.pathForGlyph(glyphs.first())), {});
+        if (!paths.empty()) g.path = std::move(paths.front().elements);
+        const auto advances = raw.advancesForGlyphIndexes({glyphs.first()}, QRawFont::UseDesignMetrics);
+        g.width = advances.isEmpty() ? 0.5 : advances.first().x() / em;
+        return g;
+    };
+}
+
 img::PdfImportResult readPages(const QByteArray& bytes, const img::PdfImportOptions& options, const std::function<bool(float)>& progress)
 {
     const auto size = static_cast<size_t>(bytes.size());
-    return img::isPostScript(data(bytes), size) ? img::importEps(data(bytes), size, options, progress) : img::importPdf(data(bytes), size, options, progress);
+    if (!img::isPostScript(data(bytes), size)) return img::importPdf(data(bytes), size, options, progress);
+    img::PdfImportOptions with = options;
+    if (!with.fonts) with.fonts = replacementFonts();
+    return img::importEps(data(bytes), size, with, progress);
 }
 
 bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored)

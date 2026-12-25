@@ -1795,8 +1795,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - PDF (and Illustrator `.ai` files that contain a PDF): each page becomes an artboard; resolution and page range in
   Preferences › File Handling
 - EPS and Illustrator `.ai` files saved without a PDF: the artwork opens as pixels in one artboard the size of its bounding
-  box, on a transparent background, at the resolution chosen for PDF files. Text whose font is not in the file is not
-  drawn, and Imagine says so
+  box, on a transparent background, at the resolution chosen for PDF files. A system font replaces one that is not
+  in the file, and Imagine says so
 - Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
   artboard. The PDF keeps the document mode (RGB, grayscale or CMYK) and its ICC profile.
   Spot channels are written as overprinting inks, and a Multichannel document as its inks alone. A viewer that does not simulate

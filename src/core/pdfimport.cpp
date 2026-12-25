@@ -77,7 +77,7 @@ double pdfEffectiveDpi(double requested, const std::vector<std::pair<double, dou
 PdfImportResult importEps(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress)
 {
     // La moitié de l'avancement pour le programme, l'autre pour le rendu
-    PsConverted page = epsToPdf(data, size, {}, [&](float t) { return !progress || progress(t / 2); });
+    PsConverted page = epsToPdf(data, size, {}, [&](float t) { return !progress || progress(t / 2); }, options.fonts);
     PdfImportResult r;
     if (page.cancelled) {
         r.cancelled = true;

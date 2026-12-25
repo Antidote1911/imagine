@@ -153,7 +153,7 @@ std::optional<std::array<double, 4>> epsBoundingBox(std::string_view program)
     return c.precise ? c.precise : c.box;
 }
 
-PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits, const PsProgress& progress)
+PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits, const PsProgress& progress, const ReplacementFont& fonts)
 {
     PsConverted out;
     const std::string_view program = postScriptSection(viewOf(data, size));
@@ -170,6 +170,7 @@ PsConverted epsToPdf(const uint8_t* data, size_t size, const PsLimits& limits, c
     try {
         ps::Interp ip(std::string(program), {out.box[0], out.box[1]}, limits, progress);
         ip.out->setPage({out.box[2] - out.box[0], out.box[3] - out.box[1]}, limits.steps);
+        ip.replacement = fonts;
         std::string error = ip.run();
         out.steps = ip.steps;
         out.memory = ip.memory;

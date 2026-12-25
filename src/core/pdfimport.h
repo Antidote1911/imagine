@@ -4,19 +4,30 @@
 #pragma once
 
 #include "document.h"
+#include "pdfwriter.h"
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace img {
 
+// Le glyphe d'une police que l'EPS nomme sans la contenir, pris dans une autre : contour et chasse en cadratins, y vers le haut.
+// Rien si aucune police n'a ce caractère. Appelé dans le fil de la lecture
+struct ReplacementGlyph {
+    std::vector<PdfPathElement> path;
+    double width = 0;
+};
+using ReplacementFont = std::function<std::optional<ReplacementGlyph>(const std::string& postScriptName, char32_t c)>;
+
 struct PdfImportOptions {
     double dpi = 300;
     int firstPage = 0, lastPage = 0; // à partir de 1 ; 0 : la première, la dernière
     std::string pageName = "Page %1"; // nom d'un plan de travail et de son calque
+    ReplacementFont fonts;    // EPS seulement
     bool singlePage = false; // un dépôt page par page ne signale pas les autres pages comme omises
 };
 

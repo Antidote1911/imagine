@@ -1,4 +1,5 @@
 #include "psdfiles.h"
+#include "documentio.h"
 #include "filebands.h"
 #include "imageio.h"
 #include "jpegreader.h"
@@ -54,7 +55,7 @@ std::optional<img::Document> openContents(const std::string&, const std::vector<
         img::PdfImportOptions options;
         options.dpi = prefs.pdfDpi;
         options.firstPage = options.lastPage = 1; // un objet dynamique montre une page
-        img::PdfImportResult r = eps ? img::importEps(bytes.data(), bytes.size(), options) : img::importPdf(bytes.data(), bytes.size(), options);
+        img::PdfImportResult r = eps ? documentio::readPages(QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())), options) : img::importPdf(bytes.data(), bytes.size(), options);
         if (!r.error.empty() || r.cancelled) return std::nullopt;
         return std::move(r.doc);
     }

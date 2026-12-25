@@ -1963,8 +1963,8 @@ assistant.
 - PDF (et fichiers Illustrator `.ai` qui contiennent un PDF) : chaque page devient un plan de travail ; résolution et pages
   à lire dans Préférences › Gestion des fichiers
 - EPS et fichiers Illustrator `.ai` enregistrés sans PDF : le dessin s'ouvre en pixels dans un plan de travail à la taille de sa
-  boîte englobante, sur fond transparent, à la résolution choisie pour les PDF. Un texte dont la police n'est pas dans le
-  fichier n'est pas dessiné ; Imagine le signale
+  boîte englobante, sur fond transparent, à la résolution choisie pour les PDF. Une police du système remplace
+  celle qui n'est pas dans le fichier ; Imagine le signale
 - Dans un PSD, un calque de dégradé de bruit s’affiche avec les pixels de Photoshop tant que vous ne modifiez pas son dégradé.
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
   une page par plan de travail. Le PDF garde le mode du document (RVB, niveaux de gris ou CMJN) et son profil ICC.

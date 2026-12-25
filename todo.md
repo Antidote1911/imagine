@@ -46,9 +46,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] EPS et `.ai` enregistrés sans PDF, en lecture (craft-libs `49a8278`, PhotoCraft `8514f6e448`), série 253. Interpréteur PostScript
   intégré (`src/core/postscript*`), sans accès au disque, borné en travail et en mémoire ; PDFium dessine le résultat. Essais
   `testPostScript*` et `epsFiles`. Comparé à Ghostscript sur neuf vrais fichiers, dont cinq d'Illustrator (3.2, 5.5 et CC) : même dessin.
-  Écarts gardés : une police absente du fichier n'est pas dessinée (avertissement) ; couleurs CIE et ICC sans leur étalonnage ;
+  Écarts gardés : couleurs CIE et ICC sans leur étalonnage ;
   `infill`, `ustrokepath` et masques entrelacés non lus. Pas essayé : un vrai EPS à en-tête DOS, un EPS de Photoshop.
-- [ ] EPS : police de remplacement pour les textes dont la police n'est pas dans le fichier, comme PhotoCraft.
+- [x] EPS : une police du système remplace celle que le fichier nomme sans la contenir, avec un avertissement (PhotoCraft n'en dessine
+      pas le texte), série 254. Essais `testPostScriptReplacement`, `epsFiles` ; comparé à Ghostscript pour les polices courantes et Symbol.
+- [ ] EPS : ZapfDingbats dépend d'une police Dingbats installée ; sans elle, des lettres la remplacent.
 - [x] Fichiers Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` en lecture (craft-libs `49a8278`, PhotoCraft `8514f6e448`), série 252. Essais
       `testZstd`, `testAffinityContainer`, `testAffinityLayers`, `testAffinityPixels`, `testAffinityDamaged`, `affinityFiles`. 43 vrais
       fichiers publics (18 d'Affinity 3.1, 25 plus anciens) s'ouvrent, comparés à l'œil aux exports ou aperçus d'Affinity.

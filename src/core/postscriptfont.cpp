@@ -18,7 +18,7 @@ constexpr size_t kGlyphJobBytes = 96; // sa place dans la liste des glyphes à m
 constexpr size_t kMaxGlyphs = 100'000;
 constexpr size_t kMaxCMaps = 10'000;
 constexpr size_t kMaxRanges = 500'000;
-constexpr const char* kMissing = "ImagineMissingFont"; // police absente du fichier
+constexpr const char* kMissing = "ImagineMissingFont"; // police absente du fichier ; sa valeur : le nom demandé
 constexpr const char* kCidData = "ImagineCidData";     // les glyphes d'une police CID aux programmes Type 1
 constexpr const char* kCff = "ImagineCff";             // [jeu police]
 constexpr const char* kCMap = "ImagineCMap";
@@ -436,12 +436,35 @@ std::shared_ptr<const std::string> sfntsOf(Interp& ip, const Dict* font)
     return cached = std::make_shared<std::string>(std::move(out));
 }
 
+// Le glyphe du même caractère dans la police de remplacement, en millièmes de cadratin comme missingFont
+GlyphPtr replacementOutline(Interp& ip, const Obj& font, const std::string& name)
+{
+    const char32_t c = glyphUnicode(name);
+    if (!c || !ip.replacement) return nullptr;
+    const auto found = ip.replacement(textOf(font), c);
+    if (!found) return nullptr;
+    Glyph g;
+    g.width = {found->width * 1000, 0};
+    for (const PdfPathElement& e : found->path) {
+        Seg s;
+        using K = PdfPathElement::Kind;
+        s.k = e.kind == K::Move ? Seg::K::Move : e.kind == K::Line ? Seg::K::Line : e.kind == K::Cubic ? Seg::K::Curve : Seg::K::Close;
+        for (size_t i = 0; i < 6; ++i) s.p[i] = e.p[i] * 1000;
+        g.path.push_back(s);
+    }
+    return std::make_shared<const Glyph>(std::move(g));
+}
+
 GlyphPtr outline(Interp& ip, const Dict* font, const std::string& name)
 {
-    if (ip.find(font, kMissing)) return nullptr;
     std::pair key{fontKey(ip, font), name};
     if (const auto it = ip.fonts->glyphs.find(key); it != ip.fonts->glyphs.end()) return it->second;
     size_t cost = 0;
+    if (const Obj* missing = ip.find(font, kMissing)) {
+        auto g = replacementOutline(ip, *missing, name);
+        cost = 1000 + (g ? g->path.size() : 0); // une recherche dans les polices du système
+        return keep(ip, std::move(key), std::move(g), cost);
+    }
     const Obj cs = ip.get(font, "CharStrings");
     const Obj* entry = cs.isDict() ? cs.d->find(ip.key(ip.lit(name))) : nullptr;
     const uint32_t gid = entry && entry->isNum() ? static_cast<uint32_t>(std::clamp(entry->num(), 0.0, 4e9)) : 0;
@@ -660,8 +683,11 @@ Pt showGlyph(Interp& ip, const Job& job, const std::string& name, bool draw, boo
             ip.gs.path.insert(ip.gs.path.end(), path.begin(), path.end());
         } else fillPath(ip, path, false);
     }
-    if (!g && draw && ip.find(leaf, kMissing) && !ip.gs.nullDev)
-        ip.warn(arg(translate("core", "La police « %1 » n'est pas dans le fichier : son texte n'est pas dessiné."), lossy(textOf(ip.get(leaf, "FontName")))));
+    if (const Obj* missing = draw && !ip.gs.nullDev ? ip.find(leaf, kMissing) : nullptr) {
+        const std::string font = lossy(textOf(*missing));
+        if (g) ip.warn(arg(translate("core", "La police « %1 » n'est pas dans le fichier : une autre la remplace."), font));
+        else if (name != ".notdef") ip.warn(arg(translate("core", "La police « %1 » n'est pas dans le fichier : une partie de son texte n'est pas dessinée."), font));
+    }
     if (down) return down->first;
     return g && !ip.find(leaf, "Metrics") ? g->width : estimatedWidth(ip, leaf, code, name);
 }
@@ -870,10 +896,14 @@ Dict* missingFont(Interp& ip, const std::string& name)
     ip.put(d, "FontMatrix", ip.matrix(scaled(0.001)));
     ip.put(d, "FontBBox", ip.arr({Obj::integer(0), Obj::integer(-200), Obj::integer(1000), Obj::integer(900)}));
     ip.put(d, "PaintType", Obj::integer(0));
-    ip.put(d, "Encoding", ip.get(ip.systemdict, "StandardEncoding"));
+    if (name == "Symbol") {
+        std::vector<Obj> v;
+        for (const std::string_view n : symbolEncoding()) v.push_back(ip.lit(n));
+        ip.put(d, "Encoding", ip.arr(std::move(v)));
+    } else ip.put(d, "Encoding", ip.get(ip.systemdict, "StandardEncoding"));
     ip.put(d, "CharStrings", Obj::dict(ip.dict(1)));
     ip.put(d, "Private", Obj::dict(ip.dict(1)));
-    ip.put(d, kMissing, Obj::boolean(true));
+    ip.put(d, kMissing, ip.lit(name));
     addFid(ip, d);
     return d;
 }

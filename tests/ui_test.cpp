@@ -52227,6 +52227,20 @@ private slots:
         const std::string dos = psfixture::dosEps(eps.toStdString(), "tiff");
         QVERIFY(writeText(at("art.eps"), eps) && writeText(at("vieux.ai"), "%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(TM) 8.0\n" + body) &&
                 writeText(at("dos.eps"), QByteArray::fromStdString(dos)) && writeText(at("mal nomme.png"), eps) && writeText(at("faux.psd"), eps) && writeText(at("simple.ps"), "%!\n" + body));
+        // Une police que le fichier ne contient pas : celles du système la remplacent, accent et lettre grecque compris
+        {
+            const QByteArray text = "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 120 40\n%%EndComments\n/Helvetica-Bold findfont dup length dict begin "
+                                    "{1 index /FID ne {def} {pop pop} ifelse} forall /Encoding Encoding 256 array copy def Encoding 66 /Eacute put currentdict end "
+                                    "/H exch definefont 30 scalefont setfont 5 8 moveto (AB) show";
+            img::PdfImportOptions options;
+            options.dpi = 72;
+            const auto r = documentio::readPages(text, options);
+            QVERIFY2(r.error.empty(), r.error.c_str());
+            int left = 0, right = 0;
+            for (int y = 0; y < 40; ++y)
+                for (int x = 0; x < 60; ++x) (x < 26 ? left : right) += r.doc.layer(0).pixelAt(x, y).a > 128;
+            QVERIFY2(left > 60 && right > 60 && r.warnings.size() == 1, qPrintable(QStringLiteral("%1 %2 %3").arg(left).arg(right).arg(r.warnings.size())));
+        }
         MainWindow w;
         w.resize(1350, 800);
         w.show();

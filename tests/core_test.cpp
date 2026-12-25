@@ -73,6 +73,7 @@
 #include "core/pdfimport.h"
 #include "core/pdfwriter.h"
 #include "core/postscript.h"
+#include "core/postscriptfont.h"
 #include "core/postscriptvm.h"
 #include "psfixture.h"
 #include "core/layercomps.h"
@@ -40365,6 +40366,31 @@ void testPostScriptFonts()
 }
 
 // Le rendu par PDFium : les couleurs à leur place, le fond transparent
+// Une police absente du fichier : ses glyphes viennent d'une autre, avec sa chasse
+void testPostScriptReplacement()
+{
+    using namespace psfixture;
+    CHECK(ps::glyphUnicode("A") == U'A' && ps::glyphUnicode("eacute") == U'é' && ps::glyphUnicode("Omega") == U'Ω' && ps::glyphUnicode("a.sc") == U'a');
+    CHECK(ps::glyphUnicode("uni0416") == U'Ж' && ps::glyphUnicode("u1F600") == 0x1F600 && !ps::glyphUnicode("uniD800") && !ps::glyphUnicode(".notdef") && !ps::glyphUnicode("abc"));
+    std::string asked;
+    const ReplacementFont fonts = [&](const std::string& name, char32_t c) -> std::optional<ReplacementGlyph> {
+        asked += name + " " + std::to_string(uint32_t{c}) + ";";
+        if (c != U'A') return std::nullopt;
+        using K = PdfPathElement::Kind;
+        return ReplacementGlyph{{{K::Move, {0, 0}}, {K::Line, {0.5, 0}}, {K::Line, {0.5, 1}}, {K::Close, {}}}, 0.6};
+    };
+    const std::string file = eps("/Nowhere-Bold findfont dup length dict begin {1 index /FID ne {def} {pop pop} ifelse} forall /FontName /Autre def currentdict end "
+                                 "/Autre exch definefont 20 scalefont setfont 20 30 moveto (AAB) show (A) stringwidth pop 12 sub abs 0.001 lt { 0 0 5 5 rectfill } if");
+    const PsConverted c = epsToPdf(reinterpret_cast<const uint8_t*>(file.data()), file.size(), {}, {}, fonts);
+    const std::string page = psContent(c);
+    CHECK(c.error.empty() && psLines(page, "f") == 3 && page.find("30 30 l\n") != std::string::npos && page.find("42 50 l\n") != std::string::npos);
+    CHECK(asked == "Nowhere-Bold 65;Nowhere-Bold 66;" && c.warnings.size() == 2 && c.warnings[0].find("Nowhere-Bold") != std::string::npos);
+    // Symbol a son propre codage : « a » y est un alpha
+    asked.clear();
+    const std::string greek = eps("/Symbol findfont 20 scalefont setfont 20 30 moveto (a\\345) show");
+    CHECK(epsToPdf(reinterpret_cast<const uint8_t*>(greek.data()), greek.size(), {}, {}, fonts).error.empty() && asked == "Symbol 945;Symbol 8721;");
+}
+
 void testPostScriptRender()
 {
     using namespace psfixture;
@@ -43763,6 +43789,7 @@ static void testFrequencySeparation()
     X(testPdf) \
     X(testPostScript) \
     X(testPostScriptFonts) \
+    X(testPostScriptReplacement) \
     X(testPostScriptRender) \
     X(testPostScriptHostile) \
     X(testPostScriptDamaged) \

@@ -34340,8 +34340,12 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>A CFF font in the file is unreadable.</translation>
     </message>
     <message>
-        <source>La police « %1 » n&apos;est pas dans le fichier : son texte n&apos;est pas dessiné.</source>
-        <translation>The font “%1” is not in the file: its text is not drawn.</translation>
+        <source>La police « %1 » n&apos;est pas dans le fichier : une autre la remplace.</source>
+        <translation>The font “%1” is not in the file: another one replaces it.</translation>
+    </message>
+    <message>
+        <source>La police « %1 » n&apos;est pas dans le fichier : une partie de son texte n&apos;est pas dessinée.</source>
+        <translation>The font “%1” is not in the file: part of its text is not drawn.</translation>
     </message>
     <message>
         <source>L&apos;en-tête de l&apos;EPS est abîmé.</source>
