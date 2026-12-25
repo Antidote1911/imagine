@@ -28447,6 +28447,52 @@ private slots:
         QVERIFY(w.command(duplicate)->isVisible());
     }
 
+    // Chaque espace garde sa barre d'options, montrée ou masquée (PhotoCraft #31226) ; Échap après un clic dans le panneau
+    // Calques va au canevas, pas en Mode Masque (#28386)
+    void workspaceOptionsBarAndLayersEscape()
+    {
+        QSettings().remove(QStringLiteral("workspace"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("workspace")); });
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        Session* s = w.newDocument(100, 80, true)->session();
+        auto* bar = w.findChild<OptionsBar*>();
+        QAction* toggle = bar->toggleViewAction();
+        QVERIFY(toggle->isChecked());
+        const QString base = w.workspace();
+        const QString other = base == QStringLiteral("painting") ? QStringLiteral("essentials") : QStringLiteral("painting");
+        toggle->trigger();
+        QVERIFY(!bar->isVisible());
+        w.selectWorkspace(other);
+        QVERIFY(bar->isVisible());
+        w.selectWorkspace(base);
+        QVERIFY(!bar->isVisible());
+        w.newWorkspace(QStringLiteral("Sans barre"));
+        w.selectWorkspace(other);
+        QVERIFY(bar->isVisible());
+        w.selectWorkspace(QStringLiteral("custom:Sans barre"));
+        QVERIFY(!bar->isVisible());
+        toggle->trigger();
+        w.selectWorkspace(QStringLiteral("essentials"));
+        if (!bar->isVisible()) toggle->trigger();
+        s->addLayer();
+        s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        const auto press = [&] {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+            list->setFocus(Qt::MouseFocusReason);
+            QTest::keyClick(list, Qt::Key_Escape);
+        };
+        press();
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(s->doc().active(), 1);
+        s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        list->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(list, Qt::Key_Escape);
+        QVERIFY(s->doc().hasSelection());
+    }
+
     void workspaces()
     {
         QSettings().remove(QStringLiteral("workspace"));

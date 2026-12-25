@@ -304,6 +304,7 @@ public:
     QString workspace() const { return workspace_; }
     void selectWorkspace(const QString& id);
     void resetWorkspace();
+    void keepOptionsBarShown(); // la barre d'options de l'espace en cours, montrée ou masquée
     struct WorkspaceCapture {
         bool shortcuts, menus, toolbar;
     };

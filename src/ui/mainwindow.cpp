@@ -1373,6 +1373,13 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::smartFilterOptionsRequested, this, [this](int layer, int k) {
         QTimer::singleShot(0, this, [this, layer, k] { smartFilterBlendingOptions(layer, k); });
     });
+    connect(layersPanel_, &LayersPanel::escapePressed, this, [this] {
+        CanvasWidget* c = currentCanvas();
+        if (!c) return;
+        c->setFocus();
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(c, &press);
+    });
     connect(layersPanel_, &LayersPanel::editTextRequested, this, [this](int layer) {
         CanvasWidget* c = currentCanvas();
         if (!c || layer < 0 || layer >= c->session()->doc().layerCount() || !c->session()->doc().layer(layer).text) return;
@@ -3545,7 +3552,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* factor = new QDoubleSpinBox;
                  factor->setObjectName(QStringLiteral("pixelAspectFactor"));
                  factor->setRange(0.1, 10);
-                 factor->setDecimals(4);
+                 factor->setDecimals(3);
+                 factor->setSingleStep(0.1);
                  factor->setValue(1);
                  form->addRow(tr("Nom :"), name);
                  form->addRow(tr("Facteur :"), factor);
@@ -4281,12 +4289,25 @@ void MainWindow::selectWorkspace(const QString& id)
     setHomeVisible(false);
     if (!kBuiltinWorkspaces.contains(id) && !(id.startsWith(QLatin1String("custom:")) && customWorkspaces().contains(id.mid(7)))) return;
     if (id != workspace_) {
+        if (panelsHidden_ != 0) togglePanels(true); // la barre d'options masquée par Tab n'est pas celle de l'espace
+        // Chaque espace garde sa barre d'options, montrée ou masquée, même après Réinitialiser (PhotoCraft #31226)
+        keepOptionsBarShown();
         storeWorkspaceChanges(); // Photoshop garde les changements d'un espace jusqu'à Réinitialiser
         workspace_ = id;
         QSettings().setValue(QStringLiteral("workspace/current"), id);
         applyWorkspace(id);
+        optionsBar_->setVisible(!QSettings().value(QStringLiteral("workspace/optionsHidden")).toStringList().contains(id));
     }
     refreshWorkspaceMenu();
+}
+
+void MainWindow::keepOptionsBarShown()
+{
+    QSettings s;
+    QStringList hidden = s.value(QStringLiteral("workspace/optionsHidden")).toStringList();
+    hidden.removeAll(workspace_);
+    if (!optionsBar_->toggleViewAction()->isChecked()) hidden << workspace_;
+    s.setValue(QStringLiteral("workspace/optionsHidden"), hidden);
 }
 
 void MainWindow::resetWorkspace()
@@ -4302,6 +4323,7 @@ QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStr
 
 void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
 {
+    if (panelsHidden_ == 0) keepOptionsBarShown();
     QSettings s;
     QStringList names = customWorkspaces();
     if (!names.contains(name)) names << name;
@@ -4315,6 +4337,7 @@ void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
     s.setValue(QStringLiteral("workspace/modified"), modified);
     workspace_ = QStringLiteral("custom:") + name;
     s.setValue(QStringLiteral("workspace/current"), workspace_);
+    if (panelsHidden_ == 0) keepOptionsBarShown(); // le nouvel espace prend la barre du moment
     refreshWorkspaceMenu();
 }
 

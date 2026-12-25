@@ -979,8 +979,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         QPersistentModelIndex maskPress_;
         QPoint maskOrigin_;
         bool maskAlone_ = false;
+        bool tabbed_ = false; // clavier arrivé par Tab : la liste garde ses touches
+        void focusInEvent(QFocusEvent* event) override
+        {
+            tabbed_ = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
+            QListWidget::focusInEvent(event);
+        }
         void keyPressEvent(QKeyEvent* event) override
         {
+            // Après un clic dans la liste, Échap est au canevas ; pas en Mode Masque (PhotoCraft #28386)
+            if (event->key() == Qt::Key_Escape && !event->modifiers() && !tabbed_ && panel->session_ && !panel->session_->inQuickMask()) {
+                event->accept();
+                emit panel->escapePressed();
+                return;
+            }
             if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && !event->modifiers() &&
                 panel->session_ && panel->session_->editingMask() && !panel->session_->doc().hasSelection()) {
                 panel->deleteTarget();
@@ -991,6 +1003,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         void mousePressEvent(QMouseEvent* event) override
         {
+            tabbed_ = false;
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
             const QModelIndex at = indexAt(event->position().toPoint());
