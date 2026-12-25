@@ -6204,10 +6204,12 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents, sans changer la taille d'aucune
     // fenêtre (PhotoCraft #27192) ; « Redimensionner les fenêtres » ajuste sinon la fenêtre flottante
     connect(canvas, &CanvasWidget::zoomToolUsed, this, [this, canvas] {
-        if (tools_.zoomAllWindows)
+        if (tools_.zoomAllWindows) {
             for (int i = 0; i < tabs_->count(); ++i)
                 if (auto* c = canvasAt(i); c && c != canvas) c->zoomTo(canvas->zoom(), QPointF(c->rect().center()));
-        else if (tools_.zoomResizeWindows) fitWindowToZoom(canvas);
+        } else if (tools_.zoomResizeWindows) {
+            fitWindowToZoom(canvas);
+        }
     });
     // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant
     connect(canvas, &CanvasWidget::panned, this, [this, canvas](QPointF delta) {

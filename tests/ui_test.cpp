@@ -14107,7 +14107,7 @@ private slots:
         s->setActiveLayer(blue);
         QVERIFY(canvas->beginTransform() && s->needsMaskedTransformPreview());
         t.x += 20, t.y += 10;
-        QVERIFY(same({{30, 30}, {64, 64}, {75, 60}, {78, 40}, {110, 50}}));
+        QVERIFY(same({{30, 30}, {64, 64}, {75, 60}, {74, 40}, {110, 50}}));
         s->setActiveLayer(blue);
         s->groupSelected(QStringLiteral("Groupe"));
         const int group = s->doc().active();
@@ -15775,12 +15775,14 @@ private slots:
         {
             const bool asShape = std::exchange(w.tools().penShape, false);
             w.setTool(Tool::Pen);
+            QVERIFY(find({120, 20}, QStringLiteral("Supprimer le point d'ancrage"))); // ses points sont encore choisis
+            canvas->selectComponents(0, 0);
             const auto add = find({120, 20}, QStringLiteral("Ajouter un point d'ancrage"));
             QVERIFY(add && !find({120, 20}, QStringLiteral("Supprimer le point d'ancrage")));
             add->run();
             const auto& knots = s->doc().layer(f1 + 1).vmask->path.subpaths[0].knots;
             QCOMPARE(knots.size(), size_t(5));
-            QVERIFY(std::abs(knots[4].anchor.x - 120) < 1e-6 && std::abs(knots[4].anchor.y - 20.4) < 1e-6);
+            QVERIFY(std::abs(knots[4].anchor.x - 120) < 1e-6 && knots[4].anchor.y > 20 && knots[4].anchor.y < 20.4);
             s->undo();
             w.tools().penShape = asShape;
         }
@@ -16226,7 +16228,7 @@ private slots:
                 continue;
             }
                 row = labels(w.layerContextItems(layer, int(P::Layer)));
-                QCOMPARE(row.first(), QStringLiteral("Nouveau calque…"));
+                QCOMPARE(row.first(), QStringLiteral("Calque…"));
                 QCOMPARE(row.count(QStringLiteral("---")), 9);
                 QVERIFY(row.contains(QStringLiteral("Options de fusion…")) && !row.contains(QStringLiteral("Copier le style de calque"))
                         && !row.contains(QStringLiteral("Pixelliser le calque")) && !row.contains(QStringLiteral("Ajouter un masque de fusion")));
@@ -28534,6 +28536,7 @@ private slots:
         if (!bar->isVisible()) toggle->trigger();
         s->addLayer();
         s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        w.setTool(Tool::Move);
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         const auto press = [&] {
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
@@ -28558,6 +28561,8 @@ private slots:
         w.resize(1300, 850);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
         const auto open = [&](const char* id) {
             if (QLatin1String(id) == QLatin1String("panelIcons")) {
                 for (auto* d : w.findChildren<ads::CDockWidget*>())

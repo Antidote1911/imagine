@@ -149,6 +149,7 @@ private:
     DropTarget dropTarget(QPoint pos) const;
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what, Qt::KeyboardModifiers mods = {});
+    void targetComposite(bool same); // same : le clic garde les calques choisis
     void deleteTarget();
     void target(int layer);
 
