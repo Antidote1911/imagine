@@ -29853,6 +29853,119 @@ static void testComposedMaskGeometry()
 }
 
 // Masques et contours de 0 à 1, sans l'arrondi à 8 bits
+// Les masques composés dans les fichiers : .imagine les garde un à un, un PSD garde leur résultat
+static void testComposedMaskFiles()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d = maskedDocument(depth);
+        std::string error;
+        CHECK(encodeDocument(d)[8] == 1); // sans masque composé, la version d'avant
+        // 300 / 512 n'est pas une valeur de 8 bits
+        const auto part = [&](float v, Rect r) {
+            LayerMask m(255);
+            setCoverage(m, depth, r, v);
+            return m;
+        };
+        Layer& l = d.layer(0);
+        l.mask = part(300 / 512.f, {0, 0, 200, 40});
+        const std::vector<uint8_t> plain = encodeDocument(d);
+        CHECK(plain[8] == 1 && std::search(plain.begin(), plain.end(), "LMCB", "LMCB" + 4) == plain.end());
+        l.mask->name = "Bas";
+        l.mask->inverted = true;
+        l.mask->more = {part(.75f, {50, 0, 100, 40}), part(100 / 512.f, {100, 0, 150, 40}), part(0.f, {0, 20, 300, 20})};
+        const MaskOp ops[]{MaskOp::Add, MaskOp::Subtract, MaskOp::Exclude};
+        for (int k = 0; k < 3; ++k) l.mask->more[static_cast<size_t>(k)].op = ops[k];
+        l.mask->more[0].density = .5f;
+        l.mask->more[0].name = "É";
+        l.mask->more[0].linked = false;
+        l.mask->more[1].inverted = true;
+        l.mask->more[2].enabled = false;
+        l.mask->more[2].feather = 3.f;
+        const std::vector<uint8_t> bytes = encodeDocument(d);
+        CHECK(bytes[8] == 4);
+        Document back;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error) && back.layer(0).mask && back.layer(0).mask->count() == 4);
+        if (!back.layer(0).mask || back.layer(0).mask->count() != 4) continue;
+        const LayerMask &a = *l.mask, &b = *back.layer(0).mask;
+        std::set<uint64_t> ids;
+        for (int k = 0; k < 4; ++k) {
+            const LayerMask &x = a.at(k), &y = b.at(k);
+            CHECK(x.op == y.op && x.inverted == y.inverted && x.enabled == y.enabled && x.linked == y.linked && x.name == y.name && x.density == y.density && x.feather == y.feather);
+            std::vector<float> u(300), v(300);
+            readMaskRow(x, 0, 25, 300, u.data());
+            readMaskRow(y, 0, 25, 300, v.data());
+            CHECK(u == v);
+            ids.insert(y.id);
+        }
+        CHECK(ids.size() == 4);
+        CHECK(encodeDocument(back) == bytes);
+
+        // PSD : un seul masque, au résultat calculé à part, et un avertissement
+        std::vector<std::string> notes;
+        const std::vector<uint8_t> psd = writePsd(d, error, &notes);
+        CHECK(std::ranges::any_of(notes, [](const std::string& s) { return s.find("les masques composés sont fusionnés") != std::string::npos; }));
+        Document flat;
+        CHECK(readPsd(psd, flat, error) && flat.layerCount() == 1 && flat.layer(0).mask && flat.layer(0).mask->count() == 1 && !flat.layer(0).mask->inverted);
+        const double tol = depth == SampleType::U8 ? .0041 : depth == SampleType::U16 ? 6e-5 : 1e-6;
+        for (const int x : {10, 60, 120, 170, 220, 280}) {
+            const auto in = [&](int from, int to, double v) { return x >= from && x < to ? (depth == SampleType::U8 ? std::round(v * 255) / 255 : v) : 1.; };
+            const double truth = maskTruth({{.value = in(0, 200, 300 / 512.), .inverted = true}, {.value = in(50, 150, .75), .op = MaskOp::Add, .density = .5},
+                                            {.value = in(100, 250, 100 / 512.), .op = MaskOp::Subtract, .inverted = true}});
+            CHECK(near(alphaAt(flat, x, 30), static_cast<float>(truth), static_cast<float>(tol)));
+        }
+        // Un masque seulement inversé garde sa densité et son contour réglables, sans avertissement
+        Document one = maskedDocument(depth);
+        one.layer(0).mask = part(100 / 512.f, {0, 0, 200, 40});
+        one.layer(0).mask->inverted = true;
+        one.layer(0).mask->density = .2f;
+        notes.clear();
+        CHECK(readPsd(writePsd(one, error, &notes), flat, error) && flat.layer(0).mask && near(flat.layer(0).mask->density, .2f, .002f));
+        CHECK(notes.empty());
+        float px[1];
+        readMaskRow(*flat.layer(0).mask, 10, 10, 1, px);
+        CHECK(near(px[0], 1 - 100 / 512.f, static_cast<float>(tol)));
+        CHECK(flat.layer(0).mask->value(250, 10) == 0);
+
+        // Fichiers abîmés : refusés avec leur raison, jamais lus à moitié
+        const auto refused = [&](const std::vector<uint8_t>& f) {
+            Document x;
+            std::string why;
+            return !decodeDocument(f.data(), f.size(), x, why) && !why.empty();
+        };
+        const auto at = [&](const char* tag) { return static_cast<size_t>(std::search(bytes.begin(), bytes.end(), tag, tag + 4) - bytes.begin()); };
+        const size_t first = at("LMCB"), second = at("LMSX");
+        CHECK(first < bytes.size() && second < bytes.size());
+        std::vector<uint8_t> f;
+        (f = bytes)[8] = 2; // version qui ne connaît pas les masques composés
+        CHECK(refused(f));
+        (f = bytes)[8] = 5;
+        CHECK(refused(f));
+        for (const size_t chunk : {first, second}) {
+            (f = bytes)[chunk + 12] = 4; // opération inconnue
+            CHECK(refused(f));
+            (f = bytes)[chunk + 13] = 2; // ni inversé ni non inversé
+            CHECK(refused(f));
+            (f = bytes)[chunk + 17] = 0xff; // nom démesuré
+            CHECK(refused(f));
+            (f = bytes)[chunk] = 'X'; // bloc manquant
+            CHECK(refused(f));
+        }
+        const size_t count = first + 12 + 2 + 4 + 3; // après le nom « Bas »
+        CHECK(bytes[count] == 3);
+        for (const uint8_t n : {uint8_t(2), uint8_t(4), uint8_t(200)}) {
+            (f = bytes)[count] = n;
+            CHECK(refused(f));
+        }
+        // N'importe quel octet abîmé du premier masque supplémentaire : lu ou refusé, sans plantage
+        for (size_t i = second; i < std::min(second + 200, bytes.size()); ++i) {
+            (f = bytes)[i] ^= 0x55;
+            Document x;
+            std::string why;
+            CHECK(decodeDocument(f.data(), f.size(), x, why) || !why.empty());
+        }
+    }
+}
+
 static void testExactMasks()
 {
     LayerMask m(255);
@@ -44768,6 +44881,7 @@ static void testFrequencySeparation()
     X(testLayerMasks) \
     X(testComposedMasks) \
     X(testComposedMaskGeometry) \
+    X(testComposedMaskFiles) \
     X(testMaskDensityFeather) \
     X(testLocks) \
     X(testRepeatingPatch) \

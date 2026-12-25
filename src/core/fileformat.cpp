@@ -23,7 +23,22 @@ namespace img {
 namespace {
 
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
-constexpr uint32_t kVersion = 2; // la version 1 ne connaît pas les calques de filtre
+// La version 1 ne connaît pas les calques de filtre, la 2 les masques composés ; la 3 est prise par une autre branche. Un
+// fichier porte la plus petite version qui suffit à le lire.
+constexpr uint32_t kVersion = 4;
+
+// Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
+bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
+
+uint32_t versionOf(const Document& doc)
+{
+    uint32_t v = 1;
+    for (const Layer& l : doc.layers()) {
+        if (l.filterLayer) v = std::max(v, 2u);
+        if (l.mask && extendedMask(*l.mask)) v = std::max(v, 4u);
+    }
+    return v;
+}
 constexpr int64_t kMaxCoord = 1 << 28; // position d'un calque ou d'une tuile, en pixels
 
 // Clés des modes de fusion du PSD, complétées par celles des six modes propres à Paint.NET.
@@ -635,6 +650,25 @@ std::optional<std::string> readString(Reader& c, size_t max = 65536)
     return std::string(reinterpret_cast<const char*>(b), n);
 }
 
+// Ce qu'un masque ajoute à writeLayerMask dans une liste de masques composés : opération, inversion et nom
+void writeMaskRole(Writer& w, const LayerMask& m)
+{
+    w.u8(static_cast<uint8_t>(m.op));
+    w.u8(m.inverted ? 1 : 0);
+    writeString(w, m.name);
+}
+
+bool readMaskRole(Reader& c, LayerMask& m)
+{
+    const uint8_t op = c.u8(), inverted = c.u8();
+    std::optional<std::string> name = readString(c);
+    if (!c.ok() || !name || op > static_cast<uint8_t>(MaskOp::Exclude) || inverted > 1) return false;
+    m.op = static_cast<MaskOp>(op);
+    m.inverted = inverted;
+    m.name = std::move(*name);
+    return true;
+}
+
 // Profondeur d'objets dynamiques imbriqués en cours de lecture : un fichier hostile ne fait pas déborder la pile
 thread_local int smartNesting = 0;
 
@@ -931,7 +965,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
     if (video) storeVideo(stored = source);
     const Document& doc = video ? stored : source;
     w.bytes(kMagic, 8);
-    w.u32(std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.filterLayer != nullptr; }) ? kVersion : 1);
+    w.u32(versionOf(doc));
 
     uint64_t c = w.beginChunk("HEAD");
     w.u32(static_cast<uint32_t>(doc.width()));
@@ -1008,6 +1042,20 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             writeLayerMask(w, m);
             w.endChunk(c);
             writeCoverageTiles(w, "LMNT", m.pixels, doc.color.format.sample);
+            // Masques composés : le rôle du premier masque et le nombre des suivants, puis chacun avec ses valeurs exactes
+            if (extendedMask(m)) {
+                c = w.beginChunk("LMCB");
+                writeMaskRole(w, m);
+                w.u32(static_cast<uint32_t>(m.more.size()));
+                w.endChunk(c);
+                for (const LayerMask& next : m.more) {
+                    c = w.beginChunk("LMSX");
+                    writeMaskRole(w, next);
+                    writeLayerMask(w, next);
+                    w.endChunk(c);
+                    writeCoverageTiles(w, "LMNX", next.pixels, doc.color.format.sample);
+                }
+            }
         }
         // Masque vectoriel du calque qui précède (forme d'un calque de forme)
         if (l.vmask) {
@@ -1669,6 +1717,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     uint32_t expectedLayers = 0;
     bool haveHead = false, ended = false;
     std::vector<Layer> layers;
+    std::map<size_t, uint32_t> moreMasks; // masques composés annoncés, par rang de calque
     std::map<uint64_t, std::shared_ptr<const RawSource>> rawSources;
     std::map<uint64_t, std::pair<std::shared_ptr<const Document>, uint64_t>> smartContents; // contenu partagé (LSMO)
     Mask selection;
@@ -1764,12 +1813,13 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 at = plainTiles.shared(std::move(at));
             });
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
-        } else if (is("LMNT") || is("ACNT") || is("LSFN")) {
-            const bool mask = is("LMNT"), filter = is("LSFN");
+        } else if (is("LMNT") || is("LMNX") || is("ACNT") || is("LSFN")) {
+            const bool more = is("LMNX"), mask = more || is("LMNT"), filter = is("LSFN");
+            if (more && (layers.empty() || !layers.back().mask || layers.back().mask->more.empty())) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
             if (filter ? layers.empty() || !layers.back().smart || !layers.back().smart->filterMask : mask ? layers.empty() || !layers.back().mask : channels.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
             SmartObject sm;
             if (filter) sm = *layers.back().smart;
-            TileBuffer& px = filter ? sm.filterMask->pixels : mask ? layers.back().mask->pixels : channels.back().plane.pixels;
+            TileBuffer& px = filter ? sm.filterMask->pixels : more ? layers.back().mask->more.back().pixels : mask ? layers.back().mask->pixels : channels.back().plane.pixels;
             px.setColor(coverageColor(color.format.sample));
             const std::shared_ptr<const DocumentColor>& exact = coverageColor(color.format.sample);
             const uint32_t tiles = exact ? c.u32() : 0;
@@ -1840,6 +1890,25 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             std::string why;
             if (!readLayerMask(c, m, why)) return fail(why);
             layers.back().mask = std::move(m);
+        } else if (is("LMCB")) {
+            const bool alone = version >= 4 && !layers.empty() && layers.back().mask && !moreMasks.contains(layers.size());
+            const bool read = alone && readMaskRole(c, *layers.back().mask);
+            const uint32_t n = read ? c.u32() : 0;
+            if (!read || !c.ok() || c.left() || n >= static_cast<uint32_t>(LayerMask::kMaxCount))
+                return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
+            moreMasks[layers.size()] = n;
+        } else if (is("LMSX")) {
+            const auto told = moreMasks.find(layers.size());
+            if (layers.empty() || !layers.back().mask || told == moreMasks.end() || layers.back().mask->more.size() >= told->second)
+                return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
+            LayerMask role, m;
+            std::string why;
+            if (!readMaskRole(c, role)) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
+            if (!readLayerMask(c, m, why)) return fail(why);
+            m.op = role.op;
+            m.inverted = role.inverted;
+            m.name = std::move(role.name);
+            layers.back().mask->more.push_back(std::move(m));
         } else if (is("LVMK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque vectoriel sans calque)."));
             const uint8_t flags = c.u8();
@@ -2550,6 +2619,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     for (const Layer& l : layers)
         if (l.filterLayer && (l.group || l.background || l.clipped || l.adjustment || l.fill || l.smart || l.text || l.shape || !l.pixels.bounds().empty()))
             return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
+    for (const auto& [layer, n] : moreMasks)
+        if (!layers[layer - 1].mask || layers[layer - 1].mask->more.size() != n) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
     if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
 
     // Maquettes : les rangs du fond et de la carte de profondeur deviennent leurs uid (0 : aucun ou hors des calques)

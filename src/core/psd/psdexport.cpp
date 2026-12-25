@@ -6,6 +6,7 @@
 #include "../colormode.h"
 #include "../geometry.h"
 #include "../imagefile.h"
+#include "../layermask.h"
 #include "../tifflayers.h"
 #include "../paintnetblend.h"
 #include "../smartobject.h"
@@ -254,6 +255,15 @@ void Writing::pixels(LayerRecord& r, const Layer& l)
 
 void Writing::mask(LayerRecord& r, const Layer& l)
 {
+    // Un PSD n'a qu'un masque de fusion par calque : les masques composés y sont fondus en un seul, au même résultat
+    if (l.mask && (l.mask->composed() || l.mask->inverted)) {
+        if (l.mask->composed()) note(l, translate("core", "un PSD n'a qu'un masque de fusion par calque : les masques composés sont fusionnés en un seul").c_str());
+        Layer one;
+        one.name = l.name;
+        one.mask = mergedMask(*l.mask, doc_.bounds());
+        one.vmask = l.vmask;
+        return mask(r, one);
+    }
     MaskRecord m;
     m.rect = {};
     const auto density = [](float d) -> std::optional<uint8_t> {
@@ -770,7 +780,8 @@ bool samePlane(const Plane& a, const Plane& b)
 
 bool sameMask(const LayerMask& a, const LayerMask& b)
 {
-    return a.enabled == b.enabled && a.linked == b.linked && a.density == b.density && a.feather == b.feather && samePlane(a, b);
+    return a.enabled == b.enabled && a.linked == b.linked && a.density == b.density && a.feather == b.feather && a.inverted == b.inverted && a.op == b.op &&
+           std::equal(a.more.begin(), a.more.end(), b.more.begin(), b.more.end(), sameMask) && samePlane(a, b);
 }
 
 bool sameLayer(const Layer& a, const Layer& b)

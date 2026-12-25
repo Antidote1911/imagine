@@ -88,6 +88,8 @@ struct LayerMask : Plane {
     uint8_t outside() const { return pixels.fillValue().r; }
     uint8_t value(int docX, int docY) const { return pixelAt(docX, docY).r; }
 
+    // Au plus ce nombre de masques par calque, fichiers compris
+    static constexpr int kMaxCount = 64;
     int count() const { return 1 + static_cast<int>(more.size()); }
     LayerMask& at(int k) { return k == 0 ? *this : more[static_cast<size_t>(k - 1)]; }
     const LayerMask& at(int k) const { return k == 0 ? *this : more[static_cast<size_t>(k - 1)]; }

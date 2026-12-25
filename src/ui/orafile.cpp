@@ -412,7 +412,7 @@ struct Writer {
             common(l, x);
             if (l.fill || l.text || l.smart || l.shape)
                 warnings.layer(name, tr("les calques de texte, de forme, de remplissage et les objets dynamiques sont enregistrés comme leurs pixels"));
-            if (l.mask) warnings.layer(name, l.mask->enabled ? tr("les masques de fusion sont appliqués aux pixels du calque") : tr("les masques de fusion désactivés ne sont pas enregistrés en OpenRaster"));
+            if (l.mask) warnings.layer(name, l.mask->shown() ? tr("les masques de fusion sont appliqués aux pixels du calque") : tr("les masques de fusion désactivés ne sont pas enregistrés en OpenRaster"));
             if (l.vmask && !l.shape) warnings.layer(name, tr("les masques vectoriels sont appliqués aux pixels du calque"));
             // Les pixels du calque, masques compris, sur leur cadre (le document pour un calque sans pixels)
             img::Rect r = l.hasPixels() ? l.pixels.bounds() : doc.bounds();
@@ -422,7 +422,7 @@ struct Writer {
                 return false;
             }
             std::vector<float> px(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)) * 4);
-            if (!r.empty()) doc.layerNative(i, r, px.data(), l.mask && l.mask->enabled ? 3 : 2);
+            if (!r.empty()) doc.layerNative(i, r, px.data(), l.mask && l.mask->shown() ? 3 : 2);
             // Le cadre réduit aux pixels non transparents, les transparents mis à zéro
             int x0 = r.w, y0 = r.h, x1 = 0, y1 = 0;
             const float fill = l.fillOpacity / 255.f;
