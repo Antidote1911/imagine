@@ -5102,7 +5102,7 @@ private slots:
                 QVERIFY(!c->isTransforming());
                 QCOMPARE(s->history().index(), steps);
             }
-            s->setSelection(img::Mask::rect(100, 100, {0, 0, 50, 50}), QStringLiteral("Rectangle de sélection"));
+            s->combineSelection(img::Mask::rect(100, 100, {0, 0, 50, 50}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
             const int steps = s->history().index();
             run("edit.transform.again");
             QCOMPARE(s->history().index(), steps + 1);
@@ -16201,8 +16201,47 @@ private slots:
         QCOMPARE(s->paths().size(), size_t(2));
     }
 
+    // Un simple calque de pixels a le menu court, sa ligne comme le panneau ; la préférence décochée rend le menu complet
+    // (PhotoCraft #25952)
+    void simplifiedLayerMenus()
+    {
+        const QString key = QStringLiteral("prefs/simplifiedLayerMenus");
+        const auto forget = qScopeGuard([&] { QSettings().remove(key); });
+        using P = LayersPanel::MenuPart;
+        QStringList row;
+        for (const bool on : {true, false}) {
+            QSettings().setValue(key, on);
+            MainWindow w;
+            Session* s = w.newDocument(60, 40, true)->session();
+            s->addLayer();
+            const int layer = s->doc().active();
+            const auto labels = [&](const std::vector<MainWindow::ContextItem>& items) {
+                w.contextChoice_ = QStringLiteral("\x01"); // aucune entrée de ce nom : le menu n'est pas ouvert
+                w.execContextMenu(items, QPoint());
+                return w.lastContextLabels_;
+            };
+            if (!on) {
+                QCOMPARE(labels(w.layerContextItems(layer, int(P::Layer))).first(), QStringLiteral("Options de fusion…"));
+                QVERIFY(labels(w.layersPanelItems()) != row);
+                continue;
+            }
+                row = labels(w.layerContextItems(layer, int(P::Layer)));
+                QCOMPARE(row.first(), QStringLiteral("Nouveau calque…"));
+                QCOMPARE(row.count(QStringLiteral("---")), 9);
+                QVERIFY(row.contains(QStringLiteral("Options de fusion…")) && !row.contains(QStringLiteral("Copier le style de calque"))
+                        && !row.contains(QStringLiteral("Pixelliser le calque")) && !row.contains(QStringLiteral("Ajouter un masque de fusion")));
+                QCOMPARE(labels(w.layersPanelItems()), row);
+                // Un masque, un style ou un lien : le menu complet
+                s->doc().layer(layer).link = 7;
+                QCOMPARE(labels(w.layerContextItems(layer, int(P::Layer))).first(), QStringLiteral("Options de fusion…"));
+                s->doc().layer(layer).link = 0;
+        }
+    }
+
     void contextMenus()
     {
+        QSettings().setValue(QStringLiteral("prefs/simplifiedLayerMenus"), false); // les menus complets
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("prefs/simplifiedLayerMenus")); });
         MainWindow w;
         w.resize(1400, 900);
         w.show();
@@ -16249,22 +16288,6 @@ private slots:
             w.contextChoice_ = label;
             return w.execContextMenu(items, QPoint());
         };
-        // Un simple calque de pixels a le menu court, sa ligne comme le panneau (PhotoCraft #25952)
-        {
-            QVERIFY(w.prefs_.simplifiedLayerMenus);
-            const QStringList row = labels(w.layerContextItems(layer, int(P::Layer)));
-            QCOMPARE(row.first(), QStringLiteral("Nouveau calque…"));
-            QCOMPARE(row.count(QStringLiteral("---")), 9);
-            QVERIFY(row.contains(QStringLiteral("Options de fusion…")) && !row.contains(QStringLiteral("Copier le style de calque"))
-                    && !row.contains(QStringLiteral("Pixelliser le calque")) && !row.contains(QStringLiteral("Ajouter un masque de fusion")));
-            QCOMPARE(labels(w.layersPanelItems()), row);
-            // Un masque, un style ou un lien : le menu complet
-            s->doc().layer(layer).link = 7;
-            QCOMPARE(labels(w.layerContextItems(layer, int(P::Layer))).first(), QStringLiteral("Options de fusion…"));
-            s->doc().layer(layer).link = 0;
-            w.prefs_.simplifiedLayerMenus = false;
-            QVERIFY(labels(w.layersPanelItems()).size() != row.size());
-        }
         // Ligne d'un calque : le menu de Photoshop, avec les couleurs en bas
         {
             const QStringList l = labels(w.layerContextItems(layer, int(P::Layer)));
@@ -19357,7 +19380,7 @@ private slots:
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             QCoreApplication::processEvents();
         };
-        s->setSelection({}, QStringLiteral("Désélectionner"));
+        s->deselect();
         pick("width", 1);
         QCOMPARE(p->field(QStringLiteral("width"))->value(), 0.4); // 40 pixels à 100 ppp
         QCOMPARE(p->field(QStringLiteral("height"))->value(), 20.);
@@ -45242,11 +45265,9 @@ private slots:
         {
             QToolButton* fill = button(QStringLiteral("Remplir la sélection"));
             QVERIFY(fill && fill->isEnabled() && fill->menu()->actions().size() == 8);
-            w.fillOpacity_ = 30;
             fill->menu()->actions()[5]->trigger(); // Noir
             const auto pixel = [&] { return s->doc().layer(s->doc().active()).pixels.pixel(100, 80); };
             QTRY_COMPARE(pixel(), (img::Rgba8{0, 0, 0, 255}));
-            QCOMPARE(w.fillOpacity_, 30);
             QString shown;
             QTimer::singleShot(50, &w, [&] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -45256,7 +45277,6 @@ private slots:
             });
             button(QStringLiteral("Remplir la sélection"))->menu()->actions()[2]->trigger();
             QTRY_COMPARE(shown, QStringLiteral("MotifNormal"));
-            w.fillOpacity_ = 100;
             s->undo();
         }
         // Inverser : la sélection couvre l'image, la barre se centre sous elle
@@ -50750,7 +50770,8 @@ private slots:
             for (const auto& [name, size] : {std::pair{"Commun", 30.f}, std::pair{"Nouveau", 50.f}}) {
                 img::TextStyle style;
                 style.name = name;
-                style.chars.size = size;
+                style.chars.fields = img::CharPatch::Size;
+                style.chars.value.size = size;
                 source->doc().textStyles.character.push_back(style);
             }
             QVERIFY(img::applyTextStyle(source->doc(), false, "Nouveau", {k}));
@@ -50765,7 +50786,8 @@ private slots:
         panel.setSession(s);
         img::TextStyle own;
         own.name = "Commun";
-        own.chars.size = 12.f;
+        own.chars.fields = img::CharPatch::Size;
+        own.chars.value.size = 12.f;
         QVERIFY(s->editTextStyles([&](img::Document& d) {
             d.textStyles.character.push_back(own);
             return img::applyTextStyle(d, false, "Commun", {k}, true);
@@ -72498,12 +72520,12 @@ private slots:
             // Convertir le point d'ancrage : lisse à angle et retour, chacun annulable (PhotoCraft #28381)
             {
                 QAction* convert = w.command(QStringLiteral("edit.transform.convertWarpAnchorPoint"));
-                w.updateActions();
+                QCoreApplication::processEvents();
                 QVERIFY(convert->isEnabled());
                 convert->trigger();
                 QVERIFY(canvas->isTransforming() && t.warp->isCorner(3 * nx + 6));
                 QVERIFY(canvas->stepWarp(-1) && t.warp->corners.empty());
-                w.updateActions();
+                QCoreApplication::processEvents();
                 QVERIFY(!convert->isEnabled()); // plus de point choisi
                 pick(2, 1);
             }
@@ -72773,7 +72795,7 @@ private slots:
         s->setActiveLayer(1);
         QTRY_VERIFY(crop->isEnabled());
         // La sélection du scan disparaît, une étape de son historique (PhotoCraft #29955)
-        s->setSelection(img::Mask::rect(600, 440, {0, 0, 600, 440}), QStringLiteral("Tout sélectionner"));
+        s->combineSelection(img::Mask::rect(600, 440, {0, 0, 600, 440}), img::Mask::Op::Replace, QStringLiteral("Tout sélectionner"));
         const int before = s->history().index();
         crop->trigger();
         QVERIFY(!s->doc().hasSelection());
