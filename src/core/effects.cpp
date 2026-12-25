@@ -945,7 +945,8 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
     } else {
         const auto [r, bw] = spreadSplit(g.size, g.spread);
         m = dilate(src, r);
-        if (!inner && g.size == 1 && g.spread == 0) sizeOneBlur(m);
+        // Un seul pixel reste après la grosseur entière : le même dégradé qu'à la taille 1 (PhotoCraft #26289)
+        if (!inner && g.size - r == 1) sizeOneBlur(m);
         else blur(m, bw);
     }
     m = applyLut(std::move(m), glowPaintLut(g, inner));

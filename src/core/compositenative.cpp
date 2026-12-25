@@ -918,9 +918,6 @@ private:
                 settings.shadows = a.shadows;
                 settings.whites = a.whites;
                 settings.blacks = a.blacks;
-            } else if (a.kind == Adjustment::Kind::Vibrance) {
-                settings.temperature = a.temperature;
-                settings.tint = a.tint;
             }
             if (settings.isIdentity()) return;
             static_assert(sizeof(PxF) == sizeof(float) * 4);
@@ -931,8 +928,7 @@ private:
             inputs.originY = b.rect.y;
             cameraRawDevelop(rgba, b.rect.w, b.rect.h, settings, inputs, c_.format.sample == SampleType::F32);
             std::memcpy(b.px.data(), rgba.data(), b.px.size() * sizeof(PxF));
-            // Après la balance des blancs, appliquer la Vibrance historique du calque.
-            if (a.kind != Adjustment::Kind::Vibrance || (a.vibrance == 0 && a.vibranceSaturation == 0)) return;
+            return;
         }
         const auto a = preparedAdjustment(l.adjustment, c_, planes_ == Planes::None ? NativeAdjustment::Use::Layer : NativeAdjustment::Use::InkPlanes);
         for (int y = 0, rows = b.rows(); y < rows; ++y) a->rgba(b.row(y)->data(), b.rect.w, b.rect.x, b.rect.y + y % b.rect.h);

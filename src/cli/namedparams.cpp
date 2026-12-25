@@ -129,7 +129,7 @@ constexpr std::pair<const char*, const char*> kAdjustments[] = {
     {"curves",
      R"({"points":json,"red":json,"green":json,"blue":json,"gray":json,"cyan":json,"magenta":json,"yellow":json,"black":json,"lightness":json,"a":json,"b":json,"pencil":bool=false,"smooth":0..10=0})"},
     {"exposure", R"({"exposure":-20..20=0,"offset":-0.5..0.5=0,"gamma":0.01..9.99=1})"},
-    {"vibrance", R"({"vibrance":-100..100=0,"saturation":-100..100=0,"temperature":-100..100=0,"tint":-100..100=0})"},
+    {"vibrance", R"({"vibrance":-100..100=0,"saturation":-100..100=0,"temperature":-100..100=0,"tint":-100..100=0,"useLegacy":bool=false})"},
     {"hueSaturation",
      R"({"hue":-180..180|0..360=0,"saturation":-100..100=0,"lightness":-100..100=0,"colorize":bool=false,"reds":json,"yellows":json,"greens":json,"cyans":json,"blues":json,"magentas":json,"masterValues":json,"colorizeValues":json})"},
     {"colorBalance", R"({"shadows":json,"midtones":json,"highlights":json,"preserveLuminosity":bool=true})"},
@@ -729,6 +729,7 @@ Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document
         a.vibranceSaturation = number("saturation");
         a.temperature = number("temperature");
         a.tint = number("tint");
+        a.legacy = g.flag("useLegacy");
         break;
     case K::HueSaturation: hueSaturation(g, a, held); break;
     case K::ColorBalance: {

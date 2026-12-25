@@ -1,6 +1,7 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
 #include "aligndialogs.h"
+#include "core/vibrancetables.h"
 #include "glview.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
@@ -2458,6 +2459,7 @@ private slots:
                                   Entry{K::SelectiveColor, runSelectiveColor}, Entry{K::ColorLookup, runColorLookup}, Entry{K::GradientMap, nullptr}}) {
             img::Adjustment current = img::adjustmentBrushStart(entry.kind);
             img::Adjustment expected{.kind = entry.kind};
+            expected.legacy = expected.kind == K::Vibrance; // la commande garde l'ancienne méthode
             switch (entry.kind) {
             case K::BrightnessContrast: current.legacy = true; current.brightness = 55; break;
             case K::Posterize: current.levels = 12; break;
@@ -49900,6 +49902,28 @@ private slots:
         editor->flush();
         QCOMPARE(d.activeLayer()->adjustment->tint, -18.f);
         QVERIFY(previous != s->render());
+        // « Utiliser l'ancienne version » décochée au départ ; la pipette Balance des blancs neutralise ce qu'on clique
+        auto* legacy = editor->findChild<QCheckBox*>("vibranceLegacy");
+        QVERIFY(legacy && !legacy->isChecked() && !d.activeLayer()->adjustment->legacy);
+        const auto modern = s->render();
+        legacy->setChecked(true);
+        QTRY_VERIFY(d.activeLayer()->adjustment->legacy);
+        QVERIFY(modern != s->render());
+        legacy->setChecked(false);
+        auto* balance = editor->findChild<QToolButton*>("whiteBalance");
+        QVERIFY(balance && balance->isEnabled());
+        balance->click();
+        QVERIFY(imagepick::active());
+        const auto below = s->sampleBeforeAdjustment({5, 5}, imagepick::sampleSize(), d.activeOrNone());
+        QVERIFY(below);
+        const auto wanted = img::vibrancetable::whiteBalance({float(below->redF()), float(below->greenF()), float(below->blueF())}, *d.activeLayer()->adjustment);
+        QVERIFY(wanted);
+        imagepick::clickAt(w.currentCanvas()->mapToGlobal(w.currentCanvas()->fromDoc(QPointF(5.5, 5.5)).toPoint()));
+        QCOMPARE(int(temp->value()), wanted->first);
+        QCOMPARE(int(tint->value()), wanted->second);
+        balance->click();
+        QVERIFY(!imagepick::active());
+        editor->flush();
         s->setActiveLayer(light);
         QTRY_COMPARE(w.taskBar()->findChild<QComboBox*>("adjustmentTaskKind")->currentIndex(), 0);
     }

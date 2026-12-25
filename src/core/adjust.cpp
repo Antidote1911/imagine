@@ -1,4 +1,5 @@
 #include "adjust.h"
+#include "core/vibrancetables.h"
 
 #include "adjustnative.h"
 
@@ -432,6 +433,19 @@ void replaceShift(float c[3], float k, float hueShift, float saturation, float l
     for (int i = 0; i < 3; ++i) c[i] = std::clamp(c[i] + (o[i] - c[i]) * k, 0.0f, 1.0f);
 }
 
+std::array<float, 3> vibranceThenSaturation(const std::array<float, 3>& c, float vibrance, float saturation)
+{
+    // En lumière linéaire : Vibrance, puis Saturation vers le gris 0,288 R + 0,712 G
+    float l[3] = {srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2])};
+    const float v = std::clamp(vibrance / 100, -1.0f, 1.0f), sat = std::clamp(saturation / 100, -1.0f, 1.0f);
+    if (v != 0) vibranceLinear(l, v);
+    if (sat != 0) {
+        const float g = 0.288f * l[0] + 0.712f * l[1];
+        for (float& x : l) x = std::clamp(g + (1 + sat) * (x - g), 0.0f, 1.0f);
+    }
+    return {linearToSrgb(std::clamp(l[0], 0.0f, 1.0f)), linearToSrgb(std::clamp(l[1], 0.0f, 1.0f)), linearToSrgb(std::clamp(l[2], 0.0f, 1.0f))};
+}
+
 // Le réglage préparé : une table par couche quand il agit couche par couche, sinon une fonction par pixel
 struct Prepared {
     bool perChannel = false;
@@ -441,6 +455,7 @@ struct Prepared {
     const Adjustment* adj = nullptr;
     std::array<std::vector<float>, 3> ranges; // plages de teintes, vides sans réglage
     float filter[3][3]{}; // Filtre photo : matrice en lumière linéaire
+    vibrancetable::Plan measured; // Vibrance : table mesurée d'un document RVB
     std::array<std::array<float, 3>, 256> map{}; // Courbe de transfert de dégradé : couleur par niveau de luminosité
 
     // layer : pour un calque de réglage, et non une commande
@@ -448,6 +463,7 @@ struct Prepared {
     {
         using K = Adjustment::Kind;
         switch (a.kind) {
+        case K::Vibrance: measured = vibrancetable::plan(a, !layer); break; // la commande garde l'ancienne méthode
         case K::Invert:
             perChannel = true;
             for (int i = 0; i < 256; ++i) lut[i] = static_cast<uint8_t>(255 - i);
@@ -598,16 +614,10 @@ struct Prepared {
             return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
         }
         case K::Vibrance: {
-            // En lumière linéaire : Vibrance, puis Saturation vers le gris 0,288 R + 0,712 G
-            float l[3] = {srgbToLinear(p.r / 255.0f), srgbToLinear(p.g / 255.0f), srgbToLinear(p.b / 255.0f)};
-            const float v = std::clamp(a.vibrance / 100, -1.0f, 1.0f), sat = std::clamp(a.vibranceSaturation / 100, -1.0f, 1.0f);
-            if (v != 0) vibranceLinear(l, v);
-            if (sat != 0) {
-                const float g = 0.288f * l[0] + 0.712f * l[1];
-                for (float& x : l) x = std::clamp(g + (1 + sat) * (x - g), 0.0f, 1.0f);
-            }
-            return {toByte(linearToSrgb(std::clamp(l[0], 0.0f, 1.0f))), toByte(linearToSrgb(std::clamp(l[1], 0.0f, 1.0f))),
-                    toByte(linearToSrgb(std::clamp(l[2], 0.0f, 1.0f))), p.a};
+            std::array<float, 3> c{p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            if (measured.table) c = vibrancetable::sample(*measured.table, c);
+            if (!measured.whole) c = vibranceThenSaturation(c, a.vibrance, a.vibranceSaturation);
+            return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
         }
         case K::BlackWhite: {
             const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
@@ -1223,6 +1233,8 @@ std::array<float, 4> legacyBrightnessLine(float brightness, float contrast, std:
     const float c = std::clamp(contrast, -100.0f, 99.0f), k = c >= 0 ? 1.0f / (1.0f - c / 100.0f) : 1.0f + c / 100.0f;
     return {c >= 0 ? b : 0.0f, k, pivot, c >= 0 ? 0.0f : b};
 }
+
+std::array<float, 3> legacyVibrance(const std::array<float, 3>& c, float vibrance, float saturation) { return vibranceThenSaturation(c, vibrance, saturation); }
 
 Rgba8 adjustColor(const Adjustment& adj, Rgba8 straight)
 {
@@ -2521,6 +2533,7 @@ struct In {
 };
 
 constexpr uint32_t kAdjustmentVersion = 1;
+constexpr uint32_t kModernVibrance = 0x564D4F44; // VMOD
 
 } // namespace
 
@@ -2579,6 +2592,8 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
         o.w.f(adj.temperature);
         o.w.f(adj.tint);
     }
+    // La méthode actuelle est marquée : un calque écrit avant elle, sans cette marque, garde l'ancienne et son aspect
+    if (adj.kind == Adjustment::Kind::Vibrance && !adj.legacy) o.w.u32(kModernVibrance);
     // Puis le fichier de la table de Correspondance de couleurs, tel qu'il a été chargé (marque « LUTF »)
     if (adj.lutSource) {
         o.w.u32(0x4C555446);
@@ -2607,6 +2622,7 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
     Adjustment a;
     a.kind = static_cast<Adjustment::Kind>(kind);
     fields(in, a);
+    if (a.kind == Adjustment::Kind::Vibrance) a.legacy = true;
     if (!in.r.ok || !(std::abs(a.clarity) <= 100 && std::abs(a.dehaze) <= 100)) return std::nullopt;
     if (a.kind == Adjustment::Kind::Light) {
         if (!(std::abs(a.exposure) <= 5)) return std::nullopt;
@@ -2653,6 +2669,12 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                     a.temperature = in.r.f();
                     a.tint = in.r.f();
                     if (!in.r.ok || !(std::abs(a.temperature) <= 100 && std::abs(a.tint) <= 100)) return std::nullopt;
+                    if (in.r.p != in.r.end) {
+                        if (in.r.u32() != kModernVibrance || !in.r.ok) return std::nullopt;
+                        a.legacy = false;
+                    }
+                } else if (tag == kModernVibrance && a.kind == Adjustment::Kind::Vibrance) {
+                    a.legacy = false;
                 } else if (tag == 0x4C555446 && in.r.end - in.r.p >= 8) {
                     const uint32_t format = in.r.u32(), n = in.r.u32();
                     if (in.r.ok && format <= static_cast<uint32_t>(LutFormat::DeviceLink) && static_cast<size_t>(in.r.end - in.r.p) >= n) {

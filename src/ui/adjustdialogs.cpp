@@ -1,5 +1,7 @@
 #include "adjustdialogs.h"
 
+#include "core/vibrancetables.h"
+
 #include "filterpane.h"
 #include "autooptions.h"
 #include "curveeditor.h"
@@ -206,6 +208,38 @@ QWidget* AdjustDialog::pointPickers(Pickers pickers, std::function<void(img::Poi
     }
     l->addStretch(1);
     return row;
+}
+
+QToolButton* AdjustDialog::whiteBalancePicker(std::function<void(const std::array<float, 3>&)> picked)
+{
+    auto* b = new QToolButton;
+    b->setObjectName(QStringLiteral("whiteBalance"));
+    b->setIcon(icons::get(QStringLiteral("pipette")));
+    b->setText(tr("Balance des blancs"));
+    b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    b->setCheckable(true);
+    const auto& format = session_->doc().color.format;
+    const bool available = format.mode == img::ColorMode::Rgb && format.sample != img::SampleType::F32;
+    b->setEnabled(available);
+    b->setToolTip(available ? tr("Cliquer dans l'image sur ce qui doit être gris") : tr("Indisponible dans ce mode de couleur"));
+    QPointer<QToolButton> self(b);
+    connect(b, &QToolButton::toggled, this, [this, self, picked](bool on) {
+        if (!on) {
+            if (imagepick::active()) imagepick::stop();
+            return;
+        }
+        imagepick::start(
+            this,
+            [this, picked](QPoint p, Qt::KeyboardModifiers) {
+                if (const auto c = sampleImage(p)) picked(*c);
+            },
+            [self] {
+                if (!self) return;
+                const QSignalBlocker block(self.data());
+                self->setChecked(false);
+            });
+    });
+    return b;
 }
 
 void AdjustDialog::setAdjustmentValue(const img::Adjustment& a)
@@ -2138,14 +2172,37 @@ bool runVibrance(QWidget* parent, Session* session)
     }
     QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, init.vibrance, 0, format);
     QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, init.vibranceSaturation, 0, format);
+    QCheckBox* legacy = nullptr;
+    if (dlg.embedded()) {
+        auto* row = new QWidget;
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        legacy = new QCheckBox(QObject::tr("Utiliser l'ancienne version"));
+        legacy->setObjectName(QStringLiteral("vibranceLegacy"));
+        legacy->setChecked(init.legacy);
+        line->addWidget(legacy);
+        line->addStretch(1);
+        line->addWidget(dlg.whiteBalancePicker([=, &dlg](const std::array<float, 3>& c) {
+            const auto found = img::vibrancetable::whiteBalance(c, Adjustment{.kind = Adjustment::Kind::Vibrance, .legacy = legacy->isChecked(), .vibrance = float(vibrance->value()), .vibranceSaturation = float(saturation->value())});
+            if (!found) return;
+            const QSignalBlocker block(temperature);
+            temperature->setValue(found->first);
+            tint->setValue(found->second);
+            dlg.changed();
+        }));
+        dlg.addRow(row);
+        QObject::connect(legacy, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
+    }
     dlg.setReset([=] {
+        if (legacy) legacy->setChecked(false);
         if (temperature) temperature->setValue(0);
         if (tint) tint->setValue(0);
         vibrance->setValue(0);
         saturation->setValue(0);
     });
     dlg.setAdjustment([=] {
-        Adjustment a{.kind = Adjustment::Kind::Vibrance};
+        // Image › Réglages garde l'ancienne méthode (PhotoCraft #18837)
+        Adjustment a{.kind = Adjustment::Kind::Vibrance, .legacy = !legacy || legacy->isChecked()};
         if (temperature) a.temperature = float(temperature->value());
         if (tint) a.tint = float(tint->value());
         a.vibrance = static_cast<float>(vibrance->value());

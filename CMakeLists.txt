@@ -66,6 +66,12 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/iccdata.cpp
     COMMAND ${CMAKE_COMMAND} -DENTREE=${CMAKE_SOURCE_DIR}/resources/icc -DSORTIE=${CMAKE_BINARY_DIR}/iccdata.cpp
             -P ${CMAKE_SOURCE_DIR}/cmake/embed-icc.cmake
     DEPENDS ${IMAGINE_ICC} cmake/embed-icc.cmake VERBATIM)
+# Réponses mesurées de Vibrance (resources/tables), de même
+set(IMAGINE_TABLES ${CMAKE_SOURCE_DIR}/resources/tables/vibrance_modern.bin ${CMAKE_SOURCE_DIR}/resources/tables/temperature_tint.bin)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/vibrancedata.cpp
+    COMMAND ${CMAKE_COMMAND} -DENTREE=${CMAKE_SOURCE_DIR}/resources/tables -DSORTIE=${CMAKE_BINARY_DIR}/vibrancedata.cpp
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed-tables.cmake
+    DEPENDS ${IMAGINE_TABLES} cmake/embed-tables.cmake VERBATIM)
 
 # ---------------------------------------------------------------- WAMR (modules externes WebAssembly)
 FetchContent_Declare(wamr
@@ -145,6 +151,7 @@ add_library(imagine_core STATIC
     src/core/alv.h src/core/alv.cpp
     src/core/hdt.h src/core/hdt.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp
+    src/core/vibrancetables.h src/core/vibrancetables.cpp ${CMAKE_BINARY_DIR}/vibrancedata.cpp
     src/core/clarity.h src/core/clarity.cpp
     src/core/document.h   src/core/document.cpp src/core/textmetadata.h
     src/core/compositenative.cpp

@@ -52,8 +52,9 @@ constexpr Curve kHaze100{0.875f, {-0.8527f, -1.2207f, -1.2825f, -2.0213f}};
 
 // Les sommes des flous sont des nombres entiers de pas de 2^-24 : exactes, l'ordre de la somme ne compte pas
 constexpr double kFixed = 16777216.0;
-// Valeurs bornées avant les sommes : une passe d'une fenêtre de 51 valeurs de 1e4 · 2^24 reste loin des limites
-constexpr double kFixedLimit = 1.0e4;
+// Valeurs bornées avant les sommes : une passe d'une fenêtre de 51 valeurs de 1e8 · 2^24, doublée pour l'arrondi, tient
+// dans 64 bits. La luminance propre d'un pixel est bornée de même : un aplat garde sa valeur, si claire soit-elle.
+constexpr double kFixedLimit = 1.0e8;
 
 // Un curseur (-100 à 100) en fraction ; 0 pour une valeur qui n'est pas finie
 float amount(float v) { return std::isfinite(v) ? std::clamp(v, -100.f, 100.f) / 100.f : 0.f; }
@@ -323,7 +324,7 @@ void localContrast(Px* px, int w, int h, float force, bool hdr, int reduced)
 {
     const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
     std::vector<float> lumas(count);
-    for (size_t i = 0; i < count; ++i) lumas[i] = luma(px[i]);
+    for (size_t i = 0; i < count; ++i) lumas[i] = std::clamp(luma(px[i]), -static_cast<float>(kFixedLimit), static_cast<float>(kFixedLimit));
     const auto around = [&](auto box) { return reduced ? weightedMean(px, lumas, w, h, Varying{reducedBox(box.radius, reduced)}) : weightedMean(px, lumas, w, h, box); };
     const std::vector<float> near = around(Fixed<kDetailRadius>());
     const std::vector<float> mid = force < 0.f ? around(Fixed<kMidRadius>()) : std::vector<float>{};
