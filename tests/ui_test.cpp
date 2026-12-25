@@ -17399,6 +17399,11 @@ private slots:
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dialog);
             dialog->findChild<QLineEdit*>("pixelAspectName")->setText(QStringLiteral("Cinéma"));
+            {
+                // Trois décimales, pas de 0,1 (PhotoCraft #27907)
+                const auto* factor = dialog->findChild<QDoubleSpinBox*>("pixelAspectFactor");
+                QVERIFY(factor->decimals() == 3 && factor->singleStep() == 0.1);
+            }
             dialog->findChild<QDoubleSpinBox*>("pixelAspectFactor")->setValue(1.25);
             dialog->accept();
         });
@@ -43954,6 +43959,72 @@ private slots:
         });
         cmd("layer.layerContentOptions")->trigger();
         QVERIFY(opened);
+        // Verrouillé en entier : grisé (PhotoCraft #27154)
+        s->setSelectedLock(img::LockAll, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!cmd("layer.layerContentOptions")->isEnabled());
+        s->setSelectedLock(img::LockAll, false);
+        QCoreApplication::processEvents();
+        QVERIFY(cmd("layer.layerContentOptions")->isEnabled());
+    }
+
+    // Un clic sur un autre calque rend la cible à l'image ; le calque déjà actif ne quitte qu'une couche alpha (PhotoCraft #29031).
+    // Édition › Effacer supprime le tracé de travail choisi, pas les pixels, sans sélection (PhotoCraft #29600)
+    void layerClickTargetsComposite()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+        s->addLayer();
+        s->fill(img::Rgba8{255, 0, 0, 255}, {}, QStringLiteral("rouge"));
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        const auto click = [&](int row) {
+            QApplication::processEvents(); // la liste est reconstruite après coup
+            const QRect r = list->visualItemRect(list->item(row));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, {r.right() - 40, r.center().y()});
+            QApplication::processEvents();
+        };
+        QTRY_COMPARE(list->count(), 2);
+        const int alpha = img::alphaBase(s->doc());
+        s->selectChannel(1, false);
+        click(0); // le calque actif
+        QCOMPARE(int(s->colorTarget()), 2);
+        click(1); // l'arrière-plan
+        QCOMPARE(s->doc().active(), 0);
+        QVERIFY(s->allColorsTargeted());
+        s->selectChannel(alpha, false);
+        QCOMPARE(s->alphaTarget(), 0);
+        click(1);
+        QVERIFY(s->alphaTarget() < 0 && s->allColorsTargeted() && s->doc().active() == 0);
+
+        s->setActiveLayer(1);
+        const QImage before = s->render();
+        const int work = s->drawingPath();
+        s->pathAt(work)->subpaths = {img::Subpath{.knots = {img::Knot::corner(10, 10), img::Knot::corner(40, 30)}}};
+        s->pathEdited(QStringLiteral("essai"));
+        s->setActivePath(work);
+        QCOMPARE(s->chosenPath(), work);
+        QApplication::processEvents();
+        QAction* clear = w.command(QStringLiteral("edit.clear"));
+        QVERIFY(clear->isEnabled());
+        clear->trigger();
+        QVERIFY(s->paths().empty());
+        QCOMPARE(s->render(), before);
+        s->undo();
+        QCOMPARE(s->paths().size(), size_t(1));
+        // Avec une sélection, les pixels
+        s->setActivePath(work);
+        s->combineSelection(img::Mask::rect(60, 40, {0, 0, 5, 5}), img::Mask::Op::Replace, QStringLiteral("sel"));
+        QApplication::processEvents();
+        clear->trigger();
+        QCOMPARE(s->paths().size(), size_t(1));
+        QCOMPARE(s->doc().layer(1).pixels.pixel(2, 2).a, 0);
+        s->markSaved(QString());
     }
 
     void windowsUpdates()
