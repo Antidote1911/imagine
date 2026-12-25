@@ -1,6 +1,9 @@
 #include "heiffile.h"
+#include "parallel.h"
 #include "translate.h"
 #include <libheif/heif.h>
+#include <libheif/heif_properties.h>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <string_view>
@@ -67,43 +70,31 @@ std::vector<uint8_t> heifExif(std::span<const uint8_t> data)
 
 CameraInfo heifCameraInfo(std::span<const uint8_t> data) { return readCameraInfo(heifExif(data)); }
 
-bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& error)
+namespace
 {
-    Primary file;
-    if (!file.open(data)) {
-        error = translate("core", "Conteneur HEIF ou AVIF illisible ou trop grand.");
-        return false;
+using Raster = std::unique_ptr<heif_image, decltype(&heif_image_release)>;
+
+// Les pixels RVBA rendus par libheif, d'une image ou d'une tuile
+struct Samples {
+    const uint8_t* src = nullptr;
+    int stride = 0, bits = 8, w = 0, h = 0;
+    Samples(heif_image* raw, bool deep) : w(heif_image_get_primary_width(raw)), h(heif_image_get_primary_height(raw))
+    {
+        src = heif_image_get_plane_readonly(raw, heif_channel_interleaved, &stride);
+        if (deep) bits = heif_image_get_bits_per_pixel_range(raw, heif_channel_interleaved);
     }
-    const bool deep = heif_image_handle_get_luma_bits_per_pixel(file.handle) > 8;
-    heif_image* raw = nullptr;
-    auto status =
-        heif_decode_image(file.handle, &raw, heif_colorspace_RGB, deep ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RGBA, nullptr);
-    std::unique_ptr<heif_image, decltype(&heif_image_release)> image(raw, heif_image_release);
-    if (status.code != heif_error_Ok || !image) {
-        error = arg(translate("core", "Décodage HEIF ou AVIF impossible (%1)."), status.message ? status.message : "");
-        return false;
-    }
-    const int w = heif_image_get_primary_width(raw), h = heif_image_get_primary_height(raw);
-    int stride = 0;
-    const auto* src = heif_image_get_plane_readonly(raw, heif_channel_interleaved, &stride);
-    const int bits = deep ? heif_image_get_bits_per_pixel_range(raw, heif_channel_interleaved) : 8;
-    FlatImage f;
-    if (!src || w <= 0 || h <= 0 || int64_t(w) * h > 256LL * 1024 * 1024 || stride < int64_t(w) * (deep ? 8 : 4) || bits < 8 || bits > 16 ||
-        !f.allocate(w, h, {ColorMode::Rgb, deep ? SampleType::U16 : SampleType::U8})) {
-        error = translate("core", "Dimensions ou profondeur HEIF incorrectes.");
-        return false;
-    }
-    f.alpha = heif_image_handle_has_alpha_channel(file.handle);
-    const bool premultiplied = f.alpha && heif_image_handle_is_premultiplied_alpha(file.handle);
-    const unsigned max = (1u << bits) - 1;
-    for (int y = 0; y < h; ++y) {
-        const auto* line = src + size_t(y) * stride;
-        auto* dst = f.at(size_t(y) * w);
+    bool valid(bool deep) const { return src && w > 0 && h > 0 && stride >= int64_t(w) * (deep ? 8 : 4) && bits >= 8 && bits <= 16; }
+    // n pixels de la rangée y, à partir de x, posés en dst
+    void copy(int x0, int y, int n, uint8_t* dst, const FlatImage& f, bool premultiplied) const
+    {
+        const bool deep = f.format.sample == SampleType::U16;
+        const auto* line = src + size_t(y) * stride + size_t(x0) * (deep ? 8 : 4);
         if (!deep && !premultiplied) {
-            std::memcpy(dst, line, size_t(w) * 4);
-            continue;
+            std::memcpy(dst, line, size_t(n) * 4);
+            return;
         }
-        for (int x = 0; x < w; ++x) {
+        const unsigned max = (1u << bits) - 1;
+        for (int x = 0; x < n; ++x) {
             auto value = [&](int k) {
                 size_t i = size_t(4 * x + k);
                 return deep ? unsigned(line[2 * i]) | unsigned(line[2 * i + 1]) << 8 : unsigned(line[i]);
@@ -116,14 +107,22 @@ bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& erro
             }
         }
     }
-    const auto n = heif_image_handle_get_raw_color_profile_size(file.handle);
+};
+
+heif_chroma chromaOf(bool deep) { return deep ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RGBA; }
+
+// Ce que le conteneur dit de l'image : couche alpha et profil
+void describe(heif_image_handle* handle, FlatImage& f)
+{
+    f.alpha = heif_image_handle_has_alpha_channel(handle);
+    const auto n = heif_image_handle_get_raw_color_profile_size(handle);
     if (n && n <= 16 * 1024 * 1024) {
         f.icc.resize(n);
-        if (heif_image_handle_get_raw_color_profile(file.handle, f.icc.data()).code != heif_error_Ok) f.icc.clear();
+        if (heif_image_handle_get_raw_color_profile(handle, f.icc.data()).code != heif_error_Ok) f.icc.clear();
     }
     if (f.icc.empty()) {
         heif_color_profile_nclx* color = nullptr;
-        if (heif_image_handle_get_nclx_color_profile(file.handle, &color).code == heif_error_Ok && color) {
+        if (heif_image_handle_get_nclx_color_profile(handle, &color).code == heif_error_Ok && color) {
             const int primaries = color->color_primaries, transfer = color->transfer_characteristics;
             const auto profile = IccProfile::builtin(primaries == 12 ? "display-p3" : primaries == 9 ? "rec2020" : "srgb");
             if (profile) f.icc = profile->bytes();
@@ -131,6 +130,120 @@ bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& erro
             heif_nclx_color_profile_free(color);
         }
     }
+}
+
+#if LIBHEIF_HAVE_VERSION(1, 19, 0)
+// Une image en grille (les photos d'iPhone) : une rangée de tuiles à la fois, données de haut en bas. Faux, sans rien dire, si
+// l'image n'est pas une grille simple ou si une tuile manque : elle se décode alors d'un bloc
+bool decodeGrid(const Primary& file, std::span<const uint8_t> data, bool deep, const FlatSink& to)
+{
+    heif_image_tiling grid{};
+    const auto id = heif_image_handle_get_item_id(file.handle);
+    if (heif_image_handle_has_alpha_channel(file.handle) || heif_image_handle_get_image_tiling(file.handle, 1, &grid).code != heif_error_Ok ||
+        grid.number_of_extra_dimensions || uint64_t(grid.num_columns) * grid.num_rows < 2 ||
+        heif_item_get_properties_of_type(file.context.get(), id, heif_item_property_type_transform_crop, nullptr, 0) > 0 ||
+        heif_item_get_properties_of_type(file.context.get(), id, heif_item_property_type_transform_mirror, nullptr, 0) > 0)
+        return false;
+    const int w = heif_image_handle_get_width(file.handle), h = heif_image_handle_get_height(file.handle);
+    if (grid.image_width != uint32_t(w) || grid.image_height != uint32_t(h) || grid.tile_width > 65536 || grid.tile_height > 65536) return false;
+    // La grille dépasse l'image à droite et en bas ; tournée, à gauche ou en haut. libheif 1.23 donne alors un décalage non nul,
+    // mais pas toujours le bon
+    const int64_t tw = grid.tile_width, th = grid.tile_height, wide = int64_t(grid.num_columns) * tw - w, high = int64_t(grid.num_rows) * th - h;
+    if (wide < 0 || wide >= tw || high < 0 || high >= th) return false;
+    const int64_t left = grid.left_offset ? wide : 0, top = grid.top_offset ? high : 0;
+
+    FlatImage head;
+    head.width = w;
+    head.height = h;
+    head.format = {ColorMode::Rgb, deep ? SampleType::U16 : SampleType::U8};
+    describe(file.handle, head);
+    // Un contexte par fil : libheif ne promet pas de partager le même
+    const size_t threads = std::min<size_t>({threadCount(), 8, grid.num_columns});
+    std::vector<std::unique_ptr<Primary>> others(threads);
+    bool begun = false;
+    for (uint32_t row = 0; row < grid.num_rows; ++row) {
+        const int64_t y0 = int64_t(row) * th - top, from = std::max<int64_t>(0, y0), until = std::min<int64_t>(h, y0 + th);
+        FlatImage band = head.described();
+        if (!band.allocate(w, int(until - from), head.format)) return false;
+        std::atomic<uint32_t> next{0};
+        std::atomic<bool> failed{false};
+        onThreads(int(threads), [&](int t) {
+            auto& other = others[size_t(t)];
+            if (!other) {
+                other = std::make_unique<Primary>();
+                if (!other->open(data)) failed = true;
+            }
+            for (uint32_t column = next++; column < grid.num_columns && !failed; column = next++) {
+                heif_image* raw = nullptr;
+                const auto status = heif_image_handle_decode_image_tile(other->handle, &raw, heif_colorspace_RGB, chromaOf(deep), nullptr, column, row);
+                const Raster tile(raw, heif_image_release);
+                if (status.code != heif_error_Ok || !tile) {
+                    failed = true;
+                    return;
+                }
+                const Samples samples(raw, deep);
+                if (!samples.valid(deep) || samples.w != tw || samples.h != th) {
+                    failed = true;
+                    return;
+                }
+                const int64_t x0 = int64_t(column) * tw - left, start = std::max<int64_t>(0, x0), end = std::min<int64_t>(w, x0 + tw);
+                for (int64_t y = from; y < until; ++y)
+                    samples.copy(int(start - x0), int(y - y0), int(end - start), band.at(size_t(y - from) * size_t(w) + size_t(start)), band, false);
+            }
+        });
+        if (failed) return false;
+        if (!begun && !to.begin(head)) return false;
+        begun = true;
+        if (!to.add(band)) return false;
+    }
+    return true;
+}
+#endif
+} // namespace
+
+bool decodeHeif(std::span<const uint8_t> data, const FlatSink& to, std::string& error)
+{
+    Primary file;
+    if (!file.open(data)) {
+        error = translate("core", "Conteneur HEIF ou AVIF illisible ou trop grand.");
+        return false;
+    }
+    const bool deep = heif_image_handle_get_luma_bits_per_pixel(file.handle) > 8;
+#if LIBHEIF_HAVE_VERSION(1, 19, 0)
+    if (decodeGrid(file, data, deep, to)) return true;
+#endif
+    FlatImage f;
+    if (!decodeHeif(data, f, error)) return false;
+    if (to.begin(f.described()) && to.add(f)) return true;
+    error = translate("core", "Dimensions ou profondeur HEIF incorrectes.");
+    return false;
+}
+
+bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& error)
+{
+    Primary file;
+    if (!file.open(data)) {
+        error = translate("core", "Conteneur HEIF ou AVIF illisible ou trop grand.");
+        return false;
+    }
+    const bool deep = heif_image_handle_get_luma_bits_per_pixel(file.handle) > 8;
+    heif_image* raw = nullptr;
+    auto status = heif_decode_image(file.handle, &raw, heif_colorspace_RGB, chromaOf(deep), nullptr);
+    const Raster image(raw, heif_image_release);
+    if (status.code != heif_error_Ok || !image) {
+        error = arg(translate("core", "Décodage HEIF ou AVIF impossible (%1)."), status.message ? status.message : "");
+        return false;
+    }
+    const Samples samples(raw, deep);
+    FlatImage f;
+    if (!samples.valid(deep) || int64_t(samples.w) * samples.h > 256LL * 1024 * 1024 ||
+        !f.allocate(samples.w, samples.h, {ColorMode::Rgb, deep ? SampleType::U16 : SampleType::U8})) {
+        error = translate("core", "Dimensions ou profondeur HEIF incorrectes.");
+        return false;
+    }
+    describe(file.handle, f);
+    const bool premultiplied = f.alpha && heif_image_handle_is_premultiplied_alpha(file.handle);
+    for (int y = 0; y < f.height; ++y) samples.copy(0, y, f.width, f.at(size_t(y) * f.width), f, premultiplied);
     out = std::move(f);
     return true;
 }

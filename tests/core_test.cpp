@@ -29402,6 +29402,40 @@ static void testFlatRows()
     CHECK(decodeExr(file, bands, error) && same && next == 600);
 }
 
+// Une image de 100 × 70 en quatre tuiles de 64 (heif-enc), telle quelle et tournée d'un quart de tour : lue rangée de tuiles par
+// rangée de tuiles, elle a les pixels et le profil de celle décodée d'un bloc
+static void testHeifGrids()
+{
+    for (bool turned : {false, true}) {
+        const auto bytes = readFixture(turned ? "grid-turned.heic" : "grid.heic");
+        FlatImage whole, head;
+        std::string error;
+        CHECK(decodeHeif(bytes, whole, error));
+        if (whole.width != (turned ? 70 : 100) || whole.height != (turned ? 100 : 70)) { CHECK(false); continue; }
+        int next = 0, bands = 0;
+        bool same = true;
+        const FlatSink sink{[&](const FlatImage& h) {
+                                head = h;
+                                next = bands = 0;
+                                return true;
+                            },
+                            [&](const FlatImage& band) {
+                                same = same && next + band.height <= whole.height && std::equal(band.px.begin(), band.px.end(), whole.at(static_cast<size_t>(next) * static_cast<size_t>(whole.width)));
+                                next += band.height;
+                                ++bands;
+                                return true;
+                            }};
+        CHECK(decodeHeif(bytes, sink, error) && same && next == whole.height && bands <= 2);
+        CHECK(head.width == whole.width && head.height == whole.height && head.format == whole.format && head.icc == whole.icc && head.alpha == whole.alpha);
+        // Coupé, le fichier est refusé ou rend une image entière, jamais des rangées en trop
+        for (size_t n = 0; n < bytes.size(); n += 97) {
+            next = 0;
+            same = true;
+            if (decodeHeif(std::span(bytes).first(n), sink, error)) CHECK(next == head.height);
+        }
+    }
+}
+
 static void testHeifFiles()
 {
     for (bool avif : {false, true}) {
@@ -43555,7 +43589,7 @@ static void testFrequencySeparation()
     X(testColorLookupExport) \
     X(testColorLookupStack) \
     X(testFlatImageFiles) \
-    X(testHeifFiles) \
+    X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \
     X(testJxlFiles) \
     X(testLayeredTiff) \

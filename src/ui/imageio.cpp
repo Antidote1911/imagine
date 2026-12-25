@@ -523,12 +523,30 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     decltype(&img::decodeJp2) decode = nullptr;
     if (format.isEmpty() ? img::isJp2(bytes) : format == "jp2" || format == "j2k" || format == "j2c" || format == "jpc") decode = img::decodeJp2;
     else if (format.isEmpty() ? img::isJxl(bytes) : format == "jxl") decode = img::decodeJxl;
-    else if (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif") decode = img::decodeHeif;
+    const bool heif = !decode && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
     if (decode) {
         std::string why;
         if (!decode(bytes, flat, why)) { error = QString::fromStdString(why); return false; }
         if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
         doc = img::documentFromFlat(flat, background, layer);
+        return true;
+    }
+    std::optional<img::FlatReader> tiles; // OpenEXR, HEIF : les bandes passent du décodeur aux tuiles
+    const img::FlatSink bands{[&](const img::FlatImage& described) {
+                                  if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
+                                  flat = described.described();
+                                  tiles.emplace(described);
+                                  return true;
+                              },
+                              [&](const img::FlatImage& band) {
+                                  tiles->add(band);
+                                  return true;
+                              }};
+    if (heif) {
+        std::string why;
+        if (!img::decodeHeif(bytes, bands, why)) { error = QString::fromStdString(why); return false; }
+        if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
+        doc = tiles->finish(background, layer);
         return true;
     }
     const bool exr = format.isEmpty() ? img::isExr(head) : format == "exr";
@@ -537,17 +555,6 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         std::string why;
         const std::vector<uint8_t> all = bytesOf(data);
         data.clear(); // une seule copie du fichier
-        std::optional<img::FlatReader> tiles; // OpenEXR : les bandes passent du décodeur aux tuiles
-        const img::FlatSink bands{[&](const img::FlatImage& described) {
-                                      if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
-                                      flat = described.described();
-                                      tiles.emplace(described);
-                                      return true;
-                                  },
-                                  [&](const img::FlatImage& band) {
-                                      tiles->add(band);
-                                      return true;
-                                  }};
         if (!(exr ? img::decodeExr(all, bands, why) : img::decodeHdr(all, flat, why))) {
             error = QString::fromStdString(why);
             return false;
