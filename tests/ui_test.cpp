@@ -63092,6 +63092,33 @@ private slots:
             for (int i = 0; i < source->count(); ++i) QVERIFY2(choiceEnabled(source, i), qPrintable(source->itemText(i)));
             QVERIFY(choiceAt(source, QStringLiteral("Calque « Carte »")) > 0);
         });
+        // Le groupe comme carte d'un troisième objet : là où le rouge de « Objet » est posé (de 60 à 90), il lit 51 pixels à gauche.
+        // L'œil d'un calque du groupe compte
+        s->setActiveLayer(s->doc().layerCount() - 1);
+        s->editLayers([](img::Document& d) {
+            const int i = d.addLayer("Tiers");
+            d.layer(i).pixels.fillRect({20, 20, 30, 20}, {0, 255, 0, 255});
+            return true;
+        }, QStringLiteral("Tiers"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const int third = s->doc().active();
+        const auto right = [&] { return img::contentBounds(s->doc().layer(third)).right(); };
+        QCOMPARE(right(), 50);
+        inDisplace(w, &opened, [&](QDialog* dlg, QComboBox* source, QDoubleSpinBox* x, QDoubleSpinBox* y) {
+            const int i = choiceAt(source, name);
+            QVERIFY(i > 0 && choiceEnabled(source, i));
+            source->setCurrentIndex(i);
+            x->setValue(-40);
+            y->setValue(0);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("filter.distort.displace"))->trigger();
+        QVERIFY(opened);
+        QCOMPARE(right(), 90);
+        s->setLayerVisible(scene.indexOf(scene.object), false);
+        QCOMPARE(right(), 50);
+        s->undo();
+        QCOMPARE(right(), 90);
     }
 
     // Sur des pixels, la carte est lue une fois ; Dernier filtre la relit dans le document
