@@ -3343,9 +3343,20 @@ void addSamplePremul(const FloatImage& src, int w, int h, float x, float y, floa
 {
     if (!std::isfinite(x) || !std::isfinite(y)) return;
     const float fx = std::clamp(x - 0.5f, 0.0f, static_cast<float>(w - 1)), fy = std::clamp(y - 0.5f, 0.0f, static_cast<float>(h - 1));
-    const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+    const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy);
     const int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
     const float ax = fx - static_cast<float>(x0), ay = fy - static_cast<float>(y0);
+    // Le cas courant : quatre voisins, tous comptés
+    if (const std::array<float, 4> k{(1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay}; x1 > x0 && y1 > y0 && k[1] > 0 && k[2] > 0 && k[3] > 0) {
+        const float* const top = &src[(static_cast<size_t>(y0) * static_cast<size_t>(w) + static_cast<size_t>(x0)) * 4];
+        const float* const under = top + static_cast<size_t>(w) * 4;
+        const float a = top[3] * k[0], b = top[7] * k[1], c = under[3] * k[2], d = under[7] * k[3], alpha = acc[3] + a + b + c + d;
+        std::array<float, 4> sum; // quatre canaux d'un coup ; le dernier ne sert pas
+        for (size_t n = 0; n < 4; ++n) sum[n] = acc[n] + top[n] * a + top[n + 4] * b + under[n] * c + under[n + 4] * d;
+        std::copy_n(sum.data(), 3, acc);
+        acc[3] = alpha;
+        return;
+    }
     const std::array<std::pair<size_t, float>, 4> taps{{{static_cast<size_t>(y0) * static_cast<size_t>(w) + static_cast<size_t>(x0), (1 - ax) * (1 - ay)},
                                                          {static_cast<size_t>(y0) * static_cast<size_t>(w) + static_cast<size_t>(x1), ax * (1 - ay)},
                                                          {static_cast<size_t>(y1) * static_cast<size_t>(w) + static_cast<size_t>(x0), (1 - ax) * ay},
@@ -3364,10 +3375,9 @@ void unpremulPx(float acc[4])
     for (int c = 0; c < 3; ++c) acc[c] = acc[3] > 1e-6f ? acc[c] / acc[3] : 0;
 }
 
-// Le mouvement d'un pixel, at(t) pour t de -0,5 à 0,5 : steps échantillons continus, mêlés aux flashs. flash : la part du
-// mouvement que dure chacun, lue en per échantillons
+// Le mouvement d'un pixel, at(t) pour t de -0,5 à 0,5 : steps échantillons continus, mêlés aux flashs
 template <class Sample>
-void exposure(float acc[4], int steps, const Strobe& strobe, float flash, int per, const Sample& at)
+void exposure(float acc[4], int steps, const Strobe& strobe, const Sample& at)
 {
     const float strength = std::clamp(strobe.strength, 0.0f, 100.0f) / 100;
     if (strength < 1) {
@@ -3377,11 +3387,8 @@ void exposure(float acc[4], int steps, const Strobe& strobe, float flash, int pe
     if (strength <= 0) return;
     const int count = static_cast<int>(std::lround(std::clamp(strobe.flashes, 1.0f, 100.0f)));
     float lit[4] = {};
-    for (int i = 0; i < count; ++i) {
-        const float middle = (static_cast<float>(i) + 0.5f) / static_cast<float>(count) - 0.5f;
-        for (int j = 0; j < per; ++j) at(middle + (per > 1 ? flash * (static_cast<float>(j) / static_cast<float>(per - 1) - 0.5f) : 0), lit);
-    }
-    for (int c = 0; c < 4; ++c) acc[c] = acc[c] * (1 - strength) + lit[c] / static_cast<float>(count * per) * strength;
+    for (int i = 0; i < count; ++i) at((static_cast<float>(i) + 0.5f) / static_cast<float>(count) - 0.5f, lit);
+    for (int c = 0; c < 4; ++c) acc[c] = acc[c] * (1 - strength) + lit[c] / static_cast<float>(count) * strength;
 }
 
 } // namespace
@@ -3391,40 +3398,114 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
     if (w <= 0 || h <= 0 || pins.empty()) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
     const float ss = static_cast<float>(std::min(canvas.w, canvas.h));
+    const float strength = std::clamp(strobe.strength, 0.0f, 100.0f) / 100, flashes = std::clamp(strobe.flashes, 1.0f, 100.0f);
+    const int count = static_cast<int>(std::lround(flashes)), mostPer = std::max(2, 64 / static_cast<int>(flashes));
+    // Les instants d'un pixel ne dépendent que de son nombre d'échantillons : leurs rotations se calculent une fois par nombre
+    using Turns = std::vector<std::array<float, 2>>; // cosinus, sinus
+    struct Prepared {
+        float cx, cy, sa, ca, theta, flash;
+        std::vector<Turns> steady, lit;
+    };
+    static constexpr int kMostSteps = 64;
+    std::vector<Prepared> prep;
+    for (const SpinPin& p : pins) {
+        const float a = (std::isfinite(p.angle) ? p.angle : 0.0f) * 3.14159265f / 180, theta = std::clamp(p.blurAngle, 0.0f, 360.0f) * 3.14159265f / 180;
+        Prepared q{canvas.x + p.x * static_cast<float>(canvas.w), canvas.y + p.y * static_cast<float>(canvas.h), std::sin(a), std::cos(a), theta,
+                   std::min(std::clamp(strobe.duration, 0.0f, 360.0f) * 3.14159265f / 180, theta), {}, {}};
+        const auto turn = [theta](Turns& to, float t) {
+            const float phi = theta * t;
+            to.push_back({std::cos(phi), std::sin(phi)});
+        };
+        q.steady.resize(kMostSteps + 1);
+        if (strength < 1)
+            for (int m = 2; m <= kMostSteps; ++m)
+                for (int j = 0; j < m; ++j) turn(q.steady[static_cast<size_t>(m)], static_cast<float>(j) / static_cast<float>(m - 1) - 0.5f);
+        q.lit.resize(static_cast<size_t>(mostPer) + 1);
+        const float part = theta > 0 ? q.flash / theta : 0; // la part du mouvement que dure chaque flash
+        if (strength > 0)
+            for (int per = 1; per <= mostPer; ++per)
+                for (int i = 0; i < count; ++i) {
+                    const float middle = (static_cast<float>(i) + 0.5f) / static_cast<float>(count) - 0.5f;
+                    for (int j = 0; j < per; ++j)
+                        turn(q.lit[static_cast<size_t>(per)], middle + (per > 1 ? part * (static_cast<float>(j) / static_cast<float>(per - 1) - 0.5f) : 0));
+                }
+        prep.push_back(std::move(q));
+    }
     const FloatImage src = px;
-    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        for (int x = 0; x < w; ++x) {
-            const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(yy) + 0.5f;
-            for (const SpinPin& p : pins) {
-                const float cx = canvas.x + p.x * static_cast<float>(canvas.w), cy = canvas.y + p.y * static_cast<float>(canvas.h);
-                const float a = (std::isfinite(p.angle) ? p.angle : 0.0f) * 3.14159265f / 180, sa = std::sin(a), ca = std::cos(a);
-                const float dx = fx - cx, dy = fy - cy;
-                const float u = (dx * ca + dy * sa) / (std::max(p.radiusX, 1e-3f) * ss), v = (-dx * sa + dy * ca) / (std::max(p.radiusY, 1e-3f) * ss);
-                const float e = std::sqrt(u * u + v * v);
-                if (!std::isfinite(e) || e >= 1) continue;
-                const float theta = std::clamp(p.blurAngle, 0.0f, 360.0f) * 3.14159265f / 180;
-                const float tu = u - p.turnX, tv = v - p.turnY; // depuis le point de rotation
-                const float rpx = std::max(std::sqrt(tu * tu + tv * tv) * std::max(p.radiusX, p.radiusY) * ss, 0.0f);
-                // Environ 2 px entre échantillons le long de l'arc
-                const int m = std::clamp(static_cast<int>(std::ceil(theta * rpx / 2)), 2, 64);
-                const float flash = std::min(std::clamp(strobe.duration, 0.0f, 360.0f) * 3.14159265f / 180, theta);
-                const int per = std::clamp(static_cast<int>(std::ceil(flash * rpx / 2)) + 1, 1, std::max(2, 64 / static_cast<int>(std::clamp(strobe.flashes, 1.0f, 100.0f))));
-                float acc[4] = {};
-                exposure(acc, m, strobe, theta > 0 ? flash / theta : 0, per, [&](float t, float* sum) {
-                    const float phi = theta * t;
-                    const float sp = std::sin(phi), cp = std::cos(phi);
-                    const float ru = p.turnX + (tu * cp - tv * sp), rv = p.turnY + (tu * sp + tv * cp);
-                    const float lu = ru * p.radiusX * ss, lv = rv * p.radiusY * ss;
-                    addSamplePremul(src, w, h, cx + lu * ca - lv * sa, cy + lu * sa + lv * ca, sum);
-                });
-                unpremulPx(acc);
-                const float k = 1 - smoothstep(0.85f, 1, e);
-                float* o = &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
-                for (int c = 0; c < 4; ++c) o[c] += (acc[c] - o[c]) * k;
-                if (trace) trace->add(yy * static_cast<size_t>(w) + static_cast<size_t>(x), 1 - k, k * theta * rpx / 4);
-                break;
+    // Un pixel lit des points éloignés les uns des autres, ses voisins presque les mêmes : un carré de pixels avance d'un
+    // échantillon à la fois, et les lectures se suivent en mémoire
+    struct Moving {
+        size_t pixel, pin;
+        float tu, tv, rpx, keep;
+        size_t steps, per;
+        float acc[4], lit[4];
+    };
+    static constexpr int kTile = 32, kTiles = 8;
+    const auto square = [&](int left, int top, std::vector<Moving>& moving) {
+        moving.clear();
+        size_t steps = 0, lights = 0;
+        for (int y = top; y < std::min(top + kTile, h); ++y)
+            for (int x = left; x < std::min(left + kTile, w); ++x) {
+                const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
+                for (size_t n = 0; n < pins.size(); ++n) {
+                    const SpinPin& p = pins[n];
+                    const Prepared& q = prep[n];
+                    const float dx = fx - q.cx, dy = fy - q.cy;
+                    const float u = (dx * q.ca + dy * q.sa) / (std::max(p.radiusX, 1e-3f) * ss), v = (-dx * q.sa + dy * q.ca) / (std::max(p.radiusY, 1e-3f) * ss);
+                    const float e = std::sqrt(u * u + v * v);
+                    if (!std::isfinite(e) || e >= 1) continue;
+                    const float tu = u - p.turnX, tv = v - p.turnY; // depuis le point de rotation
+                    const float rpx = std::max(std::sqrt(tu * tu + tv * tv) * std::max(p.radiusX, p.radiusY) * ss, 0.0f);
+                    // Environ 2 px entre échantillons le long de l'arc
+                    const int m = std::clamp(static_cast<int>(std::ceil(q.theta * rpx / 2)), 2, kMostSteps);
+                    const int per = std::clamp(static_cast<int>(std::ceil(q.flash * rpx / 2)) + 1, 1, mostPer);
+                    moving.push_back({static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x), n, tu, tv, rpx, 1 - smoothstep(0.85f, 1, e),
+                                      static_cast<size_t>(m), static_cast<size_t>(per), {}, {}});
+                    if (strength < 1) steps = std::max(steps, static_cast<size_t>(m));
+                    if (strength > 0) lights = std::max(lights, static_cast<size_t>(per) * static_cast<size_t>(count));
+                    break;
+                }
             }
+        // Rangés par longueur d'arc, les pixels d'un même nombre d'échantillons se suivent et tournent ensemble
+        std::ranges::sort(moving, [](const Moving& a, const Moving& b) { return a.pin != b.pin ? a.pin < b.pin : a.rpx != b.rpx ? a.rpx < b.rpx : a.pixel < b.pixel; });
+        std::array<float, static_cast<size_t>(kTile * kTile)> tu, tv, sx, sy;
+        for (size_t k = 0; k < moving.size(); ++k) tu[k] = moving[k].tu, tv[k] = moving[k].tv;
+        const auto advance = [&](size_t most, auto turnsOf, float (Moving::*sum)[4]) {
+            for (size_t j = 0; j < most; ++j)
+                for (size_t from = 0, to = 0; from < moving.size(); from = to) {
+                    const size_t pin = moving[from].pin;
+                    const Turns& turns = turnsOf(moving[from]);
+                    for (to = from + 1; to < moving.size() && moving[to].pin == pin && &turnsOf(moving[to]) == &turns;) ++to;
+                    if (j >= turns.size()) continue;
+                    const float cp = turns[j][0], sp = turns[j][1], turnX = pins[pin].turnX, turnY = pins[pin].turnY, rx = pins[pin].radiusX, ry = pins[pin].radiusY;
+                    const float cx = prep[pin].cx, cy = prep[pin].cy, sa = prep[pin].sa, ca = prep[pin].ca, size = ss;
+                    for (size_t k = from; k < to; ++k) {
+                        const float ru = turnX + (tu[k] * cp - tv[k] * sp), rv = turnY + (tu[k] * sp + tv[k] * cp);
+                        const float lu = ru * rx * size, lv = rv * ry * size;
+                        sx[k] = cx + lu * ca - lv * sa;
+                        sy[k] = cy + lu * sa + lv * ca;
+                    }
+                    for (size_t k = from; k < to; ++k) addSamplePremul(src, w, h, sx[k], sy[k], moving[k].*sum);
+                }
+        };
+        advance(steps, [&](const Moving& o) -> const Turns& { return prep[o.pin].steady[o.steps]; }, &Moving::acc);
+        advance(lights, [&](const Moving& o) -> const Turns& { return prep[o.pin].lit[o.per]; }, &Moving::lit);
+        for (Moving& o : moving) {
+            if (strength < 1)
+                for (float& c : o.acc) c /= static_cast<float>(o.steps);
+            if (strength > 0)
+                for (int c = 0; c < 4; ++c) o.acc[c] = o.acc[c] * (1 - strength) + o.lit[c] / static_cast<float>(prep[o.pin].lit[o.per].size()) * strength;
+            unpremulPx(o.acc);
+            float* const to = &px[o.pixel * 4];
+            for (int c = 0; c < 4; ++c) to[c] += (o.acc[c] - to[c]) * o.keep;
+            if (trace) trace->add(o.pixel, 1 - o.keep, o.keep * prep[o.pin].theta * o.rpx / 4);
         }
+    };
+    const int across = (w + kTile * kTiles - 1) / (kTile * kTiles), down = (h + kTile - 1) / kTile;
+    parallelFor(static_cast<size_t>(across) * static_cast<size_t>(down), [&](size_t i) {
+        std::vector<Moving> moving;
+        const int left = static_cast<int>(i % static_cast<size_t>(across)) * kTile * kTiles, top = static_cast<int>(i / static_cast<size_t>(across)) * kTile;
+        for (int x = left; x < std::min(left + kTile * kTiles, w); x += kTile) square(x, top, moving);
     });
 }
 
@@ -3487,7 +3568,7 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
             const float ux = dx / m, uy = dy / m;
             const int steps = std::clamp(static_cast<int>(std::ceil(len / 1.5f)) + 1, 2, 64);
             float acc[4] = {};
-            exposure(acc, steps, strobe, 0, 1, [&](float t, float* sum) {
+            exposure(acc, steps, strobe, [&](float t, float* sum) {
                 const float o = len * (t + ahead);
                 addSamplePremul(src, w, h, fx + ux * o, fy + uy * o, sum);
             });

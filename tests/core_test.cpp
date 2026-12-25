@@ -25050,6 +25050,41 @@ static void testBlurGalleryMotion()
     const int cx = int(60.5 + 0.5 * 0.45 * 121);
     CHECK(at(spin(pin, {}, cx, 60), cx, 60) > 0.6f && at(spin(pin, {}, 60, 60), 60, 60) < 0.4f);
 
+    // Le flou avance par carrés de pixels, un échantillon à la fois : la formule écrite pixel par pixel donne la même image
+    {
+        const int gw = 90, gh = 75; // des carrés coupés au bord
+        FloatImage grid(size_t(gw) * gh * 4);
+        for (size_t i = 0; i < grid.size(); ++i) grid[i] = i % 4 == 3 ? 1.f : float((i * 7919) % 256) / 255;
+        const SpinPin half{0.5f, 0.5f, 0.6f, 0.4f, 0, 120};
+        FloatImage got = grid;
+        spinBlur(got, gw, gh, {half}, {}, nullptr, {40, 5, 6});
+        float worst = 0;
+        for (int y = 0; y < gh; ++y)
+            for (int x = 0; x < gw; ++x) {
+                const float dx = float(x) + 0.5f - 45, dy = float(y) + 0.5f - 37.5f, u = dx / (0.6f * 75), v = dy / (0.4f * 75), e = std::sqrt(u * u + v * v);
+                if (e >= 1) continue;
+                const float theta = 120 * 3.14159265f / 180, flash = 6 * 3.14159265f / 180, arc = e * 0.6f * 75;
+                const int m = std::clamp(int(std::ceil(theta * arc / 2)), 2, 64), per = std::clamp(int(std::ceil(flash * arc / 2)) + 1, 1, 12);
+                const auto lit = [&](float t) { // l'échantillon rouge
+                    const float a = theta * t;
+                    const float px = std::clamp(45 + (u * std::cos(a) - v * std::sin(a)) * 0.6f * 75 - 0.5f, 0.f, float(gw - 1));
+                    const float py = std::clamp(37.5f + (u * std::sin(a) + v * std::cos(a)) * 0.4f * 75 - 0.5f, 0.f, float(gh - 1));
+                    const int x0 = int(px), y0 = int(py), x1 = std::min(x0 + 1, gw - 1), y1 = std::min(y0 + 1, gh - 1);
+                    const auto value = [&](int xx, int yy) { return grid[size_t(yy * gw + xx) * 4]; };
+                    const float ax = px - float(x0), ay = py - float(y0);
+                    return (value(x0, y0) * (1 - ax) + value(x1, y0) * ax) * (1 - ay) + (value(x0, y1) * (1 - ax) + value(x1, y1) * ax) * ay;
+                };
+                float steady = 0, flashed = 0;
+                for (int j = 0; j < m; ++j) steady += lit(float(j) / float(m - 1) - 0.5f) / float(m);
+                for (int i = 0; i < 5; ++i)
+                    for (int j = 0; j < per; ++j) flashed += lit((float(i) + 0.5f) / 5 - 0.5f + (per > 1 ? 0.05f * (float(j) / float(per - 1) - 0.5f) : 0)) / float(5 * per);
+                const float edge = std::clamp((e - 0.85f) / 0.15f, 0.f, 1.f), keep = 1 - edge * edge * (3 - 2 * edge);
+                const size_t o = size_t(y * gw + x) * 4;
+                worst = std::max(worst, std::abs(got[o] - (grid[o] + (steady * 0.6f + flashed * 0.4f - grid[o]) * keep)));
+            }
+        CHECK(worst < 1e-3f && got != grid);
+    }
+
     // Bruits Gaussien et Uniforme : la même force que le grain ; l'uniforme est borné, le gaussien non ; Taille et
     // Rugosité n'y changent rien
     const GalleryBlur flat = [&](FloatImage&, GalleryTrace* t) { if (t) for (size_t i = 0; i < t->soft.size(); ++i) t->add(i, 0, 9); };
