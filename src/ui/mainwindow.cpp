@@ -8122,6 +8122,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (names.isEmpty()) return;
         if (chosen < 0)
             if (const auto it = std::find(indices.begin(), indices.end(), index); it != indices.end()) chosen = static_cast<int>(it - indices.begin());
+        // La valeur gardée si le champ la montre exactement, sinon 0 (PhotoCraft #29185)
+        if (const double shown = std::round(flatness * 10) / 10; std::abs(shown - flatness) <= 1.0 / 65536 && shown >= 0.2 && shown <= 100) flatness = shown;
+        else flatness = 0;
         const auto c = askClippingPath(this, names, chosen, flatness);
         if (!c) return;
         const int to = c->index >= 0 ? indices[static_cast<size_t>(c->index)] : -1;
@@ -16859,7 +16862,8 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     Session* s = currentSession();
     const img::Document& d = s->doc();
     const img::Layer* l = d.activeLayer();
-    const bool shape = l && l->shape && l->vmask;
+    // Deux calques de forme choisis avec la Sélection de tracé : pas de remplissage ni de contour à copier (PhotoCraft #27737)
+    const bool shape = l && l->shape && l->vmask, two = twoShapesPicked();
     const bool combine = s->canCombineShapes(false) || (shape && d.selectedLayers().size() <= 1 && l->vmask->path.components().size() > 1);
     const auto op = [&](img::PathOp o, const QString& label) {
         v.push_back({QString(), label, [s, o, label] { s->combineShapes(o, label); }, combine});
@@ -16876,18 +16880,26 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     const bool overPixels = !ToolState::pathTool(tools_.tool) && l && l->hasPixels() && !l->text && !l->shape && !l->group && currentCanvas()->penSubpath() < 0;
     const auto notShape = [this] { statusBar()->showMessage(tr("Le calque actif n'est pas un calque de forme."), 5000); };
     if (overPixels) v.push_back({QString(), tr("Copier le remplissage"), notShape});
-    else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill});
-    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke});
+    else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill && !two});
+    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke && !two});
     v.push_back({});
     if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape});
     else v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
                      s->setLayerFill(at, *fillClipboard_);
-                     s->commit(tr("Coller le remplissage"));
+                     s->commit(tr("Définir le fond du calque de forme")); // PhotoCraft #27738
                  },
                  free && l->fill && fillClipboard_});
     v.push_back({QString(), tr("Coller le contour complet"), [this, s, at] { s->setShapeStroke(at, strokeClipboard_); }, free && strokeClipboard_});
     v.push_back({});
     v.push_back({QStringLiteral("select.isolateLayers"), {}});
+}
+
+bool MainWindow::twoShapesPicked() const
+{
+    const Session* s = currentSession();
+    if (tools_.tool != Tool::PathSelection || !s || currentCanvas()->penSubpath() >= 0) return false;
+    const std::vector<int> picked = s->doc().selectedLayers();
+    return picked.size() == 2 && std::ranges::all_of(picked, [&](int i) { return s->doc().layer(i).shape; });
 }
 
 // Menu du clic droit des outils de tracé
@@ -16922,7 +16934,12 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     const bool ownShape = (tool == Tool::Pen || tool == Tool::PathSelection) && canvas->penSubpath() < 0 && target == Session::kLayerPath && l && l->shape && path &&
                           path->components().size() == 1 && s->doc().selectedLayers().size() <= 1;
     v.push_back({QStringLiteral("layer.vectorMask.currentPath"), tr("Créer un masque vectoriel")});
-    v.push_back({QString(), ownShape ? tr("Supprimer le masque vectoriel") : tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, target >= 0});
+    v.push_back({QString(), ownShape ? tr("Supprimer le masque vectoriel") : tr("Supprimer le tracé"), [this, target] {
+                     // Le tracé d'un calque de forme est la forme : avec deux d'entre eux, le calque actif s'en va (PhotoCraft #27737)
+                     if (target < 0) currentSession()->withLayerAlone(currentSession()->doc().active(), [this] { currentSession()->removeLayer(); });
+                     else pathAction(PathsPanel::Action::Delete, false);
+                 },
+                 target >= 0 || (target == Session::kLayerPath && twoShapesPicked() && !l->allLocks())});
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
@@ -16980,7 +16997,7 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
         if (!pixels && !l->shape) return {};
-        if (tool == Tool::Rectangle && canvas->shapeLayerAt(docPos) >= 0) return {};
+        if (tool == Tool::Rectangle && !canvas->rectangleMenuAt(docPos)) return {};
         // L'Ellipse : pas de menu sur un calque de pixels quand un tracé est actif ou en cours (PhotoCraft)
         if (tool == Tool::EllipseShape && pixels && (s->pathAt(active) || canvas->penSubpath() >= 0)) return {};
     } else if (!asPath || !pixels || active < 0 || !s->paths()[static_cast<size_t>(active)].work || tool == Tool::Line || tool == Tool::Star || tool == Tool::EllipseShape) {

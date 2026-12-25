@@ -169,6 +169,8 @@ public:
     // ne porte alors que sur lui (PhotoCraft #13210) ; −1 sinon
     int pointMenuSubpath(QPointF docPos) const;
     int shapeLayerAt(QPointF docPos) const;
+    // Outil Rectangle : le clic droit ouvre le menu des formes à cet endroit (PhotoCraft #27746)
+    bool rectangleMenuAt(QPointF docPos) const;
     std::vector<int> selectedComponents() const;      // composants du tracé dont un point est choisi
     void selectComponents(int first, int count);      // count composants à partir de first (collage)
     // Alignement et Disposition des tracés sur les composants choisis (voir OptionsBar::pathAlignRequested)

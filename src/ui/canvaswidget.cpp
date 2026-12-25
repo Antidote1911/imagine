@@ -9649,6 +9649,13 @@ std::optional<CanvasWidget::PointRow> CanvasWidget::pointRow(QPointF docPos) con
         if (!cut) return std::nullopt;
         g = {g.sub, static_cast<int>(cut->first), 4, cut->second};
     }
+    // Plume, sans point choisi, sur un coin d'un calque de forme d'un seul composant : un point s'ajoute juste avant lui, au
+    // bout du segment qui y arrive (PhotoCraft #27727)
+    if (const img::Layer* l = session_->doc().activeLayer(); g.part == 0 && tool == Tool::Pen && l && l->shape && session_->editedPath() == Session::kLayerPath &&
+                                                             pathSel_.empty() && p->subpaths.size() == 1) {
+        const int n = static_cast<int>(p->subpaths[0].knots.size());
+        g = {g.sub, (g.knot + n - 1) % n, 4, 0.99};
+    }
     return PointRow{g, g.part == 0};
 }
 

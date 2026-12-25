@@ -15713,6 +15713,7 @@ private slots:
         QCOMPARE(s->doc().active(), f1 + 1);
         QVERIFY(!find({140, 40}, QStringLiteral("Copier le contour complet"))->enabled);
         find({140, 40}, QStringLiteral("Coller le remplissage"))->run();
+        QCOMPARE(s->history().label(steps()), QStringLiteral("Définir le fond du calque de forme")); // PhotoCraft #27738
         find({140, 40}, QStringLiteral("Coller le contour complet"))->run();
         QVERIFY(s->doc().layer(f1 + 1).fill->color == s->doc().layer(f1).fill->color);
         QCOMPARE(s->doc().layer(f1 + 1).stroke->width, 3.f);
@@ -15729,6 +15730,50 @@ private slots:
         s->setActiveLayer(f1);
         QVERIFY(find({100, 180}, QStringLiteral("Supprimer le tracé")) && !find({100, 180}, QStringLiteral("Supprimer le masque vectoriel")));
         QVERIFY(find({100, 180}, QStringLiteral("Créer un tracé de symétrie"))->enabled);
+        s->setActiveLayer(f1 + 1);
+        // La Plume sur un coin d'une forme d'un seul composant : un point s'ajoute juste avant lui (PhotoCraft #27727)
+        {
+            const bool asShape = std::exchange(w.tools().penShape, false);
+            w.setTool(Tool::Pen);
+            const auto add = find({120, 20}, QStringLiteral("Ajouter un point d'ancrage"));
+            QVERIFY(add && !find({120, 20}, QStringLiteral("Supprimer le point d'ancrage")));
+            add->run();
+            const auto& knots = s->doc().layer(f1 + 1).vmask->path.subpaths[0].knots;
+            QCOMPARE(knots.size(), size_t(5));
+            QVERIFY(std::abs(knots[4].anchor.x - 120) < 1e-6 && std::abs(knots[4].anchor.y - 20.4) < 1e-6);
+            s->undo();
+            w.tools().penShape = asShape;
+        }
+        // Deux calques de forme choisis avec la Sélection de tracé (PhotoCraft #27737)
+        w.setTool(Tool::PathSelection);
+        s->setLayerSelection({f1, f1 + 1}, f1 + 1);
+        QVERIFY(find({140, 40}, QStringLiteral("Réunir les formes"))->enabled);
+        QVERIFY(!find({140, 40}, QStringLiteral("Copier le remplissage"))->enabled && !find({140, 40}, QStringLiteral("Copier le contour complet"))->enabled);
+        {
+            const int count = s->doc().layerCount(), was = steps();
+            const auto remove = find({140, 40}, QStringLiteral("Supprimer le tracé"));
+            QVERIFY(remove && remove->enabled);
+            remove->run();
+            QCOMPARE(s->doc().layerCount(), count - 1);
+            QCOMPARE(QString::fromStdString(s->doc().layer(f1).name).left(2), QStringLiteral("F1"));
+            QCOMPARE(steps(), was + 1);
+            s->undo();
+        }
+        // Rectangle, avec un rectangle dynamique actif : le menu sur une autre forme et sur ses pastilles, pas dans le rectangle
+        // (PhotoCraft #27746)
+        {
+            img::LiveShape live;
+            live.rect = {180, 100, 100, 80};
+            s->newShapeLayer(img::livePath(live), {0, 255, 0, 255}, QStringLiteral("F3"), std::nullopt, {}, true, live);
+            w.setTool(Tool::Rectangle);
+            QVERIFY(!w.canvasContextItems({140, 40}).empty());
+            QVERIFY(w.canvasContextItems({230, 140}).empty());
+            const double inset = 14 / canvas->zoom();
+            bool widget = false;
+            for (double at = inset / 4; at < 3 * inset; at += inset / 4) widget = widget || !w.canvasContextItems({180 + at, 100 + at}).empty();
+            QVERIFY(widget);
+            s->undo();
+        }
         s->setActiveLayer(f1 + 1);
         // Outils de forme : le Rectangle n'a pas de menu sur une forme, le Polygone si
         w.setTool(Tool::Rectangle);
@@ -36075,6 +36120,21 @@ private slots:
         };
         clipping(1, 2.5);
         QVERIFY(s->paths()[0].clipping && s->paths()[0].flatness == 2.5);
+        // La boîte se rouvre sur la valeur gardée ; une valeur qu'elle ne montre pas exactement donne 0 (PhotoCraft #29185)
+        for (const auto& [kept, shown] : {std::pair{2.5, 2.5}, {1.25, 0.}, {0.1, 0.}}) {
+            s->doc().paths[0].flatness = kept;
+            double got = -1;
+            QTimer::singleShot(0, &w, [&got] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                got = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("clippingPathFlatness"))->value();
+                dlg->reject();
+            });
+            QMenu menu;
+            panel->fillPanelMenu(menu);
+            menu.findChild<QAction*>(QStringLiteral("pathClipping"))->trigger();
+            QCOMPARE(got, shown);
+        }
+        s->doc().paths[0].flatness = 2.5;
         QCOMPARE(label(), QStringLiteral("Tracé de détourage"));
         QVERIFY(panel->list()->item(0)->font().bold());
         s->undo();
