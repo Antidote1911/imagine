@@ -35064,6 +35064,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Le fichier est endommagé (courbes de fusion illisibles).</source>
         <translation>The file is damaged (unreadable blend curves).</translation>
     </message>
+    <message>
+        <source>son masque désactivé n&apos;est pas enregistré</source>
+        <translation>its disabled mask is not saved</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
