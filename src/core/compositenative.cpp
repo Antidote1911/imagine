@@ -707,6 +707,14 @@ private:
         const std::array<CurveWeight, 2> curves{CurveWeight(l, c_, 0), CurveWeight(l, c_, 1)};
         const bool sliders = blendIf(l), note = probe_ && probe_->begin(l.uid);
         const size_t n = out.px.size() / static_cast<size_t>(halves_), w = static_cast<size_t>(out.rect.w);
+        // Comme le ferait son opacité : un calque Normal d'un document Lab se mélange en L*a*b*
+        const bool lab = space_.lab && l.blend == BlendMode::Normal && !l.adjustment && !l.filterLayer && !hasEffects(l);
+        const auto mix = [&](const PxF& a, const PxF& b, float k) {
+            const PxF o = mixExact(a, b, k);
+            if (!lab || !(o[3] > 0.f)) return o;
+            const PxF c = compositeExact(BlendMode::Normal, {a[0], a[1], a[2], 1.f}, {b[0], b[1], b[2], 1.f}, std::clamp(b[3] * k / o[3], 0.f, 1.f), space_);
+            return a[3] > 0.f ? PxF{c[0], c[1], c[2], o[3]} : o;
+        };
         const auto weight = [&](const Buf& of, size_t p, size_t side) {
             const CurveWeight& c = curves[side];
             if (!c.any()) return 1.f;
@@ -724,7 +732,7 @@ private:
             if (sliders) k *= blendIfWeight(l.advanced, own.px[p]) * blendIfWeight(l.advanced, before.px[p], 1);
             if (k >= 1.f) continue;
             for (size_t q = p; q < out.px.size(); q += n) {
-                out.px[q] = mixExact(before.px[q], out.px[q], k);
+                out.px[q] = mix(before.px[q], out.px[q], k);
                 for (size_t c = 0; c < 3; ++c) out.px[q][c] = std::clamp(out.px[q][c], 0.f, 1.f);
             }
         }

@@ -556,7 +556,7 @@ namespace {
 bool plainLayer(const Layer& l)
 {
     return l.hasPixels() && l.visible && l.opacity == 255 && l.fillOpacity == 255 && !l.mask && !(l.vmask && l.vmask->enabled) && !l.style && l.blend == BlendMode::Normal &&
-           !l.advanced.excluded && !l.advanced.blendIfActive();
+           !l.advanced.excluded && !l.advanced.blendIfActive() && !l.advanced.curves;
 }
 
 } // namespace

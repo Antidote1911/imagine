@@ -65,6 +65,7 @@ struct Export {
     bool dropTimeline = false;
     std::shared_ptr<TextState> texts; // psdtext.cpp
     std::shared_ptr<SmartState> smart; // psdsmart.cpp
+    const Document* shown = nullptr;   // le document dont l'image fusionnée est faite, s'il n'est pas celui des calques
 
     void warn(const std::string& s) { warnings.push_back(s); }
 };

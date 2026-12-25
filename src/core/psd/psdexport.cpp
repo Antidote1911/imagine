@@ -850,6 +850,7 @@ void Writing::merged()
     File& f = out_.file;
     Header& h = f.header;
     const int colors = color_.format.colors();
+    const Document& shown = out_.shown ? *out_.shown : doc_;
     merged_.real = out_.options.maximizeCompatibility || f.layers.empty();
     if (merged_.real && !f.layers.empty() && doc_.psd && doc_.psd->merged && reuseMerged(*doc_.psd->merged)) return;
     const Compression c = h.depth == 32 ? Compression::Raw : Compression::Rle;
@@ -859,7 +860,7 @@ void Writing::merged()
         // Image blanche : les lecteurs qui n'ont pas les calques le disent, comme ceux de Photoshop.
         const auto none = std::make_shared<const TileBuffer>();
         for (int k = 0; k < colors; ++k) planes.push_back({planeOf(none, color_, doc_.bounds(), k, true), {}});
-    } else if (const Layer* l = soleLayer(doc_)) {
+    } else if (const Layer* l = soleLayer(shown)) {
         const auto tiles = std::make_shared<const TileBuffer>(l->pixels);
         const Rect area = doc_.bounds().translated(-l->x, -l->y);
         merged_.alpha = !opaque(*tiles, color_, area);
@@ -867,7 +868,7 @@ void Writing::merged()
     } else {
         // Composée une seule fois : chaque bande est compressée tout de suite. Là où elle est opaque, le blanc n'y change rien
         planes.resize(static_cast<size_t>(colors) + 1);
-        composeBands(doc_, [&](const TileBuffer& band, const Rect& r) {
+        composeBands(shown, [&](const TileBuffer& band, const Rect& r) {
             std::vector<Bytes> raw = takePlanes(band, color_, r);
             merged_.alpha |= !opaquePlane(raw.back(), color_.format.sample);
             for (int k = 0; k < colors && white; ++k) matteOnWhite(raw[static_cast<size_t>(k)].data(), raw.back(), color_, k);
@@ -1104,12 +1105,23 @@ static std::vector<std::string> embedLinkedMaps(Document& doc)
     return notes;
 }
 
+// La copie qu'un PSD ou un TIFF peut porter, si le document a des réglages qu'ils n'ont pas ; nulle sinon
+static std::shared_ptr<Document> foldedCopy(const Document& doc, std::vector<std::string>& notes)
+{
+    const bool maps = hasDisplaceLinks(doc), curves = hasBlendCurves(doc);
+    if (!maps && !curves) return nullptr;
+    auto copy = std::make_shared<Document>(doc);
+    if (maps)
+        for (std::string& said : embedLinkedMaps(*copy)) notes.push_back(std::move(said));
+    if (curves)
+        for (const auto& [layer, text] : foldBlendCurves(*copy)) notes.push_back(psd::layerNote(layer, text));
+    return copy;
+}
+
 bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp, bool stream, bool big, bool intel)
 {
     using namespace psd;
-    if (hasDisplaceLinks(doc)) {
-        const auto copy = std::make_shared<Document>(doc);
-        for (std::string& said : embedLinkedMaps(*copy)) notes.push_back(std::move(said));
+    if (const auto copy = foldedCopy(doc, notes)) {
         const bool done = tiffLayerData(*copy, zip, alpha, embed, data, error, notes, xmp, stream, big, intel);
         data.embedded = copy; // sa pile s'écrit peut-être plus tard
         return done;
@@ -1183,10 +1195,9 @@ std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vect
 bool writePsd(const Document& source, const PsdSink& sink, std::string& error, std::vector<std::string>* warnings, const PsdWriteOptions& options)
 {
     using namespace psd;
-    std::optional<Document> embedded;
     std::vector<std::string> embeddedNotes;
-    if (hasDisplaceLinks(source)) embeddedNotes = embedLinkedMaps(embedded.emplace(source));
-    const Document& doc = embedded ? *embedded : source;
+    const std::shared_ptr<const Document> folded = foldedCopy(source, embeddedNotes);
+    const Document& doc = folded ? *folded : source;
     std::vector<std::string> notes;
     const auto finish = [&] {
         if (warnings)
@@ -1200,6 +1211,7 @@ bool writePsd(const Document& source, const PsdSink& sink, std::string& error, s
         PsdWriteOptions o = options;
         o.big = big;
         Export out{doc, o, {}, notes, {}, {}, 0, {}, false, {}, {}};
+        if (hasBlendCurves(source)) out.shown = &source; // les masques n'en approchent que l'arrondi
         try {
             Writing(out).run();
             big = out.file.header.big;

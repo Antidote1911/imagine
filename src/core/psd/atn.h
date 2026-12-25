@@ -162,7 +162,7 @@ struct Op {
         FilterVisible,    // œil d'un filtre dynamique du calque de text (vide : l'actif ; v[3] : son rang) ; v[0] : son rang depuis le bas (−1 : tous), v[2] : 1 affiché
         QuickSelect,      // Sélection rapide ; v[0] : Combine, v[1] : diamètre, v[2] : 1 tous les calques, 2 contour amélioré ; text : les points (x;y…)
         ObjectSelect,     // Sélection d'objet ; v[0] : Combine, v[1] : ObjectFlags ; text : le point, le rectangle (gauche;haut;droite;bas) ou le lasso (x;y…)
-        BlendOptions,     // options de fusion avancées du calque actif ; v[0] : couches décochées, v[1] masquage, v[2] : BlendFlags ; text : Fusion si, seize nombres… (blendOptionsOp)
+        BlendOptions,     // options de fusion avancées du calque actif ; v[0] : couches décochées, v[1] masquage, v[2] : BlendFlags ; text : Fusion si, quarante nombres, puis les courbes de fusion s'il y en a (blendOptionsOp, blendCurveNumbers)
         ScriptFill,       // Remplir, Motif avec un script ; v[0] : PatternScript, v[1] opacité, v[2] mode, v[3] zones transparentes gardées ; text : le motif, puis ses réglages (scriptFillOp)
         EditPath,         // le tracé après une retouche (points, composants, dessin) ; v[0] : PathTarget ; text : son nom et celui de l'état, puis le tracé (editPathOp)
         GradientPreset,   // dégradé prédéfini choisi dans le panneau (v[0] = 0), ou déposé au point v[1], v[2] (v[0] = 1) ; text : gradientPresetOp

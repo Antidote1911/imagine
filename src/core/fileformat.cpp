@@ -27,8 +27,8 @@ namespace {
 
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
-// composés. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 5;
+// composés, la 4 les masques dynamiques, la 5 les plages de fusion par courbes. Un fichier porte la plus petite version qui suffit à le lire.
+constexpr uint32_t kVersion = 6;
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
@@ -987,10 +987,33 @@ std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color
     return c.ok() ? std::make_shared<const VideoData>(std::move(v)) : nullptr;
 }
 
+// Les courbes de fusion d'un calque : un morceau trop long, trop court ou hors bornes n'en est pas
+std::optional<BlendCurves> readBlendCurves(Reader& c)
+{
+    BlendCurveSet set;
+    set.mode = static_cast<ColorMode>(c.u8());
+    const int count = c.u8();
+    if (!c.ok() || count < 1 || count > 2 * static_cast<int>(BlendCurveSet::kChannels)) return std::nullopt;
+    for (int i = 0; i < count; ++i) {
+        const size_t channel = c.u8(), side = c.u8();
+        const uint8_t linear = c.u8();
+        const uint32_t n = c.u32();
+        if (!c.ok() || channel >= BlendCurveSet::kChannels || side > 1 || linear > 1 || n < 2 || n > BlendCurve::kMaxPoints || c.left() < uint64_t{n} * 8) return std::nullopt;
+        BlendCurve& curve = set.curves[channel][side];
+        if (!curve.points.empty()) return std::nullopt;
+        curve.linear = linear != 0;
+        curve.points.resize(n);
+        for (auto& [in, out] : curve.points) in = std::bit_cast<float>(c.u32()), out = std::bit_cast<float>(c.u32());
+    }
+    if (!c.ok() || c.left() > 0 || !set.valid()) return std::nullopt;
+    return BlendCurves(std::move(set));
+}
+
 // La version d'un document est la plus ancienne qui le montre juste
 uint32_t versionOf(const Document& doc)
 {
     uint32_t version = 1;
+    if (hasBlendCurves(doc)) return 6;
     for (const Layer& l : doc.layers()) {
         if (hasDynamicMask(l)) return 5;
         if (l.mask && extendedMask(*l.mask)) version = 4;
@@ -1284,7 +1307,9 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.endChunk(c);
         }
         // Options de fusion avancées (couches, Fusion si, masquage, options de groupe)
-        if (!l.advanced.isDefault()) {
+        AdvancedBlending plain = l.advanced;
+        plain.curves = {}; // dans leur propre morceau
+        if (!plain.isDefault()) {
             c = w.beginChunk("LADV");
             const AdvancedBlending& a = l.advanced;
             w.u8(a.excluded);
@@ -1297,6 +1322,27 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.u8(static_cast<uint8_t>((a.blendInterior ? 1 : 0) | (a.blendClipped ? 2 : 0) | (a.transparencyShapes ? 4 : 0) | (a.maskHidesEffects ? 8 : 0) |
                                       (a.vmaskHidesEffects ? 16 : 0)));
             range(a.blendIf[4]); // Noir, à la fin : une ancienne version l'ignore
+            w.endChunk(c);
+        }
+        // Plages de fusion par courbes (version 6) : la famille de modes, le nombre de courbes, puis chacune
+        if (l.advanced.curves) {
+            c = w.beginChunk("LBCV");
+            const BlendCurveSet& set = l.advanced.curves.set();
+            uint8_t count = 0;
+            for (const auto& pair : set.curves)
+                for (const BlendCurve& curve : pair) count += !curve.points.empty();
+            w.u8(static_cast<uint8_t>(set.mode));
+            w.u8(count);
+            for (size_t k = 0; k < set.curves.size(); ++k)
+                for (size_t side = 0; side < 2; ++side) {
+                    const BlendCurve& curve = set.curves[k][side];
+                    if (curve.points.empty()) continue;
+                    w.u8(static_cast<uint8_t>(k));
+                    w.u8(static_cast<uint8_t>(side));
+                    w.u8(curve.linear ? 1 : 0);
+                    w.u32(static_cast<uint32_t>(curve.points.size()));
+                    for (const auto& [in, out] : curve.points) w.u32(std::bit_cast<uint32_t>(in)), w.u32(std::bit_cast<uint32_t>(out));
+                }
             w.endChunk(c);
         }
         // Objet dynamique du calque qui précède : placement, puis le contenu (un document Imagine complet), écrit une
@@ -2190,7 +2236,13 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             a.vmaskHidesEffects = flags & 16;
             if (c.left() >= 8) range(a.blendIf[4]);
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion illisibles)."));
+            a.curves = layers.back().advanced.curves;
             layers.back().advanced = a;
+        } else if (is("LBCV") && version >= 6) {
+            if (layers.empty() || layers.back().advanced.curves) return fail(img::translate("core", "Le fichier est endommagé (courbes de fusion sans calque)."));
+            const std::optional<BlendCurves> curves = readBlendCurves(c);
+            if (!curves) return fail(img::translate("core", "Le fichier est endommagé (courbes de fusion illisibles)."));
+            layers.back().advanced.curves = *curves;
         } else if (is("LSTY")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (style sans calque)."));
             const auto style = decodeStyle(c.take(c.left()), static_cast<size_t>(len));

@@ -30510,6 +30510,480 @@ static void testDynamicMaskFiles()
     }
 }
 
+// Plages de fusion par courbes (blendcurves.h)
+static constexpr ColorMode kCurveModes[] = {ColorMode::Rgb, ColorMode::Grayscale, ColorMode::Cmyk, ColorMode::Lab};
+static constexpr SampleType kCurveDepths[] = {SampleType::U8, SampleType::U16, SampleType::F32};
+static BlendCurves curveOn(ColorMode mode, size_t channel, size_t side, CurvePoints points, bool linear = true)
+{
+    BlendCurveSet set;
+    set.mode = blendCurveFamily(mode);
+    set.curves[channel][side] = {std::move(points), linear};
+    return BlendCurves(std::move(set));
+}
+// L'image du document, comme l'aplatissement ; les couleurs droites puis l'alpha
+static std::vector<float> curveImage(const Document& d)
+{
+    std::vector<float> v(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * static_cast<size_t>(d.color.format.channels()));
+    mergedNative(d, d.bounds(), v.data());
+    return v;
+}
+// Le plus grand écart d'une couche, une couleur pesant son alpha
+static float curveGap(const std::vector<float>& a, const std::vector<float>& b, size_t n)
+{
+    float most = a.size() == b.size() ? 0.f : 9.f;
+    for (size_t i = 0; i < a.size() && a.size() == b.size(); i += n) {
+        const float x = a[i + n - 1], y = b[i + n - 1];
+        most = std::max(most, std::abs(x - y));
+        for (size_t c = 0; c + 1 < n; ++c) most = std::max(most, std::abs(a[i + c] * x - b[i + c] * y));
+    }
+    return most;
+}
+// Ce que garde le poids k : hidden sans le calque, full avec
+static std::vector<float> curveMix(const std::vector<float>& hidden, const std::vector<float>& full, float k, size_t n)
+{
+    std::vector<float> out(full.size());
+    for (size_t i = 0; i < out.size(); i += n) {
+        const float wa = hidden[i + n - 1] * (1 - k), wb = full[i + n - 1] * k, alpha = wa + wb;
+        for (size_t c = 0; c + 1 < n; ++c) out[i + c] = alpha > 0 ? (hidden[i + c] * wa + full[i + c] * wb) / alpha : 0;
+        out[i + n - 1] = alpha;
+    }
+    return out;
+}
+// Deux couleurs unies du mode, l'une sur l'autre
+static Document curvePair(ColorMode mode, SampleType depth, bool wide = false)
+{
+    std::vector<float> below{.2f, .8f, .4f, 1}, above{.9f, .3f, .6f, 1};
+    if (mode == ColorMode::Grayscale) below = {.2f, 1}, above = {.7f, 1};
+    if (mode == ColorMode::Cmyk) below = {.1f, .5f, .7f, .2f, 1}, above = {.6f, .2f, .1f, .4f, 1};
+    if (mode == ColorMode::Lab) below = {.7f, .4f, .6f, 1}, above = {.4f, .65f, .3f, 1};
+    Document d = exactDocument({mode, depth}, {below, above}, wide ? 300 : 8, 8);
+    if (mode == ColorMode::Lab) d.color.setProfile(IccProfile::builtin("lab-d50"));
+    return d;
+}
+
+// Les mêmes en RVB : un mélange fait en RVB n'est pas linéaire dans les encres ni en L*a*b*
+static std::vector<float> curveShown(const Document& d)
+{
+    std::vector<float> v(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+    d.compositeNative(d.bounds(), v.data());
+    return v;
+}
+// L'écart avec le mélange de deux images, dans les couches du document ou en RVB : le plus petit
+struct CurveOracle {
+    std::vector<float> hidden, full, hiddenShown, fullShown;
+    CurveOracle(Document d, int i, ColorMode mode)
+    {
+        const auto constant = [&](float k) { d.layer(i).advanced.curves = curveOn(mode, 0, 0, {{0, k}, {1, k}}); };
+        constant(0); // sans courbe, l'image prendrait un autre chemin
+        hidden = curveImage(d), hiddenShown = curveShown(d);
+        constant(.999f);
+        full = curveImage(d), fullShown = curveShown(d);
+    }
+    float gap(const Document& d, float k) const
+    {
+        const auto n = static_cast<size_t>(d.color.format.channels());
+        return std::min(curveGap(curveImage(d), curveMix(hidden, full, k, n), n), curveGap(curveShown(d), curveMix(hiddenShown, fullShown, k, 4), 4));
+    }
+};
+
+static void testBlendCurves()
+{
+    // Bornes, neutre, égalité
+    CHECK(!BlendCurves() && !BlendCurves(BlendCurveSet{}) && !curveOn(ColorMode::Rgb, 0, 0, {{0, 1}, {1, 1}}));
+    CHECK(curveOn(ColorMode::Rgb, 2, 1, {{0, 0}, {1, 1}}) == curveOn(ColorMode::Rgb, 2, 1, {{0, 0}, {1, 1}}) && !(curveOn(ColorMode::Rgb, 2, 1, {{0, 0}, {1, 1}}) == curveOn(ColorMode::Rgb, 2, 0, {{0, 0}, {1, 1}})));
+    const auto valid = [](CurvePoints points) { return BlendCurve{std::move(points), false}.valid(); };
+    CHECK((valid({}) && !valid(CurvePoints(1, {0, 1})) && !valid({{0, 1}, {1, 1.01f}}) && !valid({{0, 1}, {NAN, 1}}) && valid(CurvePoints(256, {0, 0})) && !valid(CurvePoints(257, {0, 0}))));
+    CHECK(curveOn(ColorMode::Cmyk, 4, 0, {{0, 0}, {1, 1}}).active(ColorMode::Cmyk) && !curveOn(ColorMode::Cmyk, 4, 0, {{0, 0}, {1, 1}}).active(ColorMode::Rgb));
+    CHECK(!curveOn(ColorMode::Rgb, 4, 0, {{0, 0}, {1, 1}}) && curveOn(ColorMode::Cmyk, 0, 0, {{0, 0}, {1, 1}}).active(ColorMode::Lab)); // pas de quatrième couche ; l'ensemble vaut partout
+
+    for (const ColorMode mode : kCurveModes)
+        for (const SampleType depth : kCurveDepths) {
+            Document d = curvePair(mode, depth);
+            const auto n = static_cast<size_t>(d.color.format.channels());
+            const float tol = depth == SampleType::U8 ? 1.6f / 255 : 4e-4f;
+            const std::vector<float> full = curveImage(d);
+            d.layer(1).visible = false;
+            const std::vector<float> hidden = curveImage(d);
+            d.layer(1).visible = true;
+            for (size_t channel = 0; channel <= static_cast<size_t>(blendCurveChannels(mode)); ++channel)
+                for (size_t side = 0; side < 2; ++side) {
+                    const std::vector<float>& read = side == BlendCurveSet::Below ? hidden : full;
+                    float x;
+                    if (channel > 0) x = read[channel - 1];
+                    else {
+                        const auto rgb = pixelToRgba(d.color.format, read.data(), d.color.cmyk.get());
+                        const bool linear = linearLight(d.color.format);
+                        const auto coded = [&](float v) { return linear ? linearToSrgb(v) : v; };
+                        x = mode == ColorMode::Grayscale ? coded(read[0]) : .30f * coded(rgb[0]) + .59f * coded(rgb[1]) + .11f * coded(rgb[2]);
+                    }
+                    if (channel > 0 && linearLight(d.color.format)) x = linearToSrgb(x);
+                    // Une identité garde la valeur même ; une spline, sa table
+                    d.layer(1).advanced.curves = curveOn(mode, channel, side, {{0, 0}, {1, 1}});
+                    const auto gap = curveGap(curveImage(d), curveMix(hidden, full, x, n), n);
+                    if (gap > tol) std::printf("  mode %d, profondeur %d, couche %zu, côté %zu : écart %g\n", int(mode), int(depth), channel, side, double(gap));
+                    CHECK(gap <= tol);
+                    const CurvePoints bent{{0, 1}, {.45f, .2f}, {1, .9f}};
+                    d.layer(1).advanced.curves = curveOn(mode, channel, side, bent, false);
+                    CHECK(curveGap(curveImage(d), curveMix(hidden, full, curveSamples(bent)[static_cast<size_t>(std::lround(x * 255))], n), n) <= tol + .006f);
+                    // L'écran montre ce que donne l'aplatissement
+                    std::vector<float> shown(8 * 8 * 4);
+                    d.compositeNative(d.bounds(), shown.data());
+                    const std::vector<float> flat = curveImage(d);
+                    const auto rgb = pixelToRgba(d.color.format, flat.data(), d.color.cmyk.get());
+                    for (size_t c = 0; c < 3; ++c) CHECK(near(shown[c], rgb[c], depth == SampleType::U8 ? .012f : 1e-3f));
+                }
+            // Deux courbes et un curseur se multiplient ; le curseur n'agit pas en CMJN ni en Lab
+            BlendCurveSet both;
+            both.mode = blendCurveFamily(mode);
+            both.curves[0][0] = {{{0, .5f}, {1, .5f}}, true};
+            both.curves[0][1] = {{{0, .6f}, {1, .6f}}, true};
+            d.layer(1).advanced.curves = BlendCurves(both);
+            CHECK(curveGap(curveImage(d), curveMix(hidden, full, .3f, n), n) <= tol);
+            for (auto& range : d.layer(1).advanced.blendIf) range[0].black[0] = range[0].black[1] = 255;
+            if (mode == ColorMode::Rgb || mode == ColorMode::Grayscale) CHECK(curveGap(curveImage(d), hidden, n) <= tol);
+            else { // des curseurs sans effet font déjà passer la fusion par le RVB
+                CHECK(CurveOracle(d, 1, mode).gap(d, .3f) <= tol + .004f);
+            }
+        }
+    // 32 bits : au-dessus du blanc, la valeur est bornée
+    Document hdr = exactDocument({ColorMode::Rgb, SampleType::F32}, {{0, 0, 0, 1}, {3, 3, 3, 1}});
+    hdr.layer(1).advanced.curves = curveOn(ColorMode::Rgb, 0, 0, {{0, 0}, {.99f, 0}, {1, 1}});
+    CHECK(near(curveImage(hdr)[0], 1.f, 1e-4f) || near(curveImage(hdr)[0], 3.f, 1e-4f));
+}
+
+// Un poids constant donne le mélange de l'image sans le calque et de l'image avec, quel que soit ce qu'est le calque
+static void testBlendCurvePaths()
+{
+    const auto half = [](ColorMode mode) { return curveOn(mode, 0, 0, {{0, .5f}, {1, .5f}}); };
+    using Make = std::function<int(Document&)>; // prépare le document, rend le calque qui a la courbe
+    const Rect part{1, 1, 5, 5};
+    const auto fill = [](Document& d, const std::string& name, const std::vector<float>& v, Rect r) {
+        const int i = d.addLayer(name);
+        std::vector<float> px;
+        const auto n = static_cast<size_t>(d.color.format.channels());
+        for (int k = 0; k < r.w * r.h; ++k) px.insert(px.end(), v.begin(), v.begin() + static_cast<std::ptrdiff_t>(n));
+        for (size_t k = n - 1; k < px.size(); k += n) px[k] = 1;
+        writeNative(d.layer(i).pixels, d.color, r, px.data());
+        return i;
+    };
+    const std::vector<float> some{.35f, .55f, .15f, .3f, 1};
+    const auto grouped = [&](Document& d, BlendMode blend, bool adjust) {
+        std::vector<Layer> layers = d.layers();
+        if (adjust) layers[1].pixels.clear(), layers[1].adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+        layers[1].depth = 1;
+        Layer g;
+        g.group = true;
+        g.name = "groupe";
+        g.blend = blend;
+        layers.push_back(g);
+        d.restore(std::move(layers), 2, {});
+        return 2;
+    };
+    const std::pair<const char*, Make> kinds[] = {
+        {"multiplié", [](Document& d) { d.layer(1).blend = BlendMode::Multiply; return 1; }},
+        {"produit, opacité et fond", [](Document& d) { d.layer(1).blend = BlendMode::Multiply, d.layer(1).opacity = 128, d.layer(1).fillOpacity = 200; return 1; }},
+        {"écrêté", [&](Document& d) { const int i = fill(d, "écrêté", some, part); d.layer(i).clipped = true; return i; }},
+        {"base d'un écrêté", [&](Document& d) { d.layer(fill(d, "écrêté", some, part)).clipped = true; return 1; }},
+        {"écrêtés séparés", [&](Document& d) { d.layer(fill(d, "écrêté", some, part)).clipped = true; d.layer(1).advanced.blendClipped = false; return 2; }},
+        {"groupe", [&](Document& d) { return grouped(d, BlendMode::Normal, false); }},
+        {"groupe multiplié", [&](Document& d) { return grouped(d, BlendMode::Multiply, false); }},
+        {"passe-transmission", [&](Document& d) { return grouped(d, BlendMode::PassThrough, false); }},
+        {"réglage", [](Document& d) { d.layer(1).pixels.clear(); d.layer(1).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert}); return 1; }},
+        {"réglage par le RVB", [](Document& d) { d.layer(1).pixels.clear(); d.layer(1).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Exposure, .exposure = -1}); return 1; }},
+        {"remplissage", [](Document& d) { d.layer(1).pixels.clear(); d.layer(1).fill = std::make_shared<const FillContent>(FillContent{.color = {.8f, .4f, .1f}}); return 1; }},
+        {"style", [](Document& d) {
+             Effect stroke = defaultEffect(FxKind::ColorOverlay);
+             stroke.enabled = true, stroke.color = {.1f, .7f, .2f}, stroke.opacity = .7f;
+             d.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}});
+             return 1;
+         }},
+        {"teinte", [](Document& d) { d.layer(1).blend = BlendMode::Color; return 1; }},
+        {"masqué", [](Document& d) { d.layer(1).mask = LayerMask(140); return 1; }},
+        {"fond transparent", [](Document& d) { d.layer(0).visible = false; return 1; }},
+    };
+    for (const ColorMode mode : kCurveModes)
+        for (const SampleType depth : kCurveDepths)
+            for (const auto& [name, make] : kinds) {
+                Document d = curvePair(mode, depth);
+                const int i = make(d);
+                Layer& l = d.layer(i);
+                const auto n = static_cast<size_t>(d.color.format.channels());
+                if (l.blend == BlendMode::PassThrough) l.blend = BlendMode::Normal; // une courbe isole le groupe
+                const CurveOracle oracle(d, i, mode);
+                if (mode == ColorMode::Rgb || mode == ColorMode::Grayscale) { // à zéro, c'est le calque caché ; à un, c'est l'image sans courbe
+                    CHECK(curveGap(curveImage(d), oracle.full, n) < .006f);
+                    l.visible = false;
+                    CHECK(curveGap(curveImage(d), oracle.hidden, n) < .003f);
+                    l.visible = true;
+                }
+                if (std::string_view(name) == "passe-transmission") l.blend = BlendMode::PassThrough;
+                l.advanced.curves = half(mode);
+                const float gap = oracle.gap(d, .5f);
+                const float most = depth == SampleType::U8 ? .012f : mode == ColorMode::Lab ? .01f : .004f; // l'arrondi des encres et des profils
+                if (gap > most) std::printf("  %s, mode %d, profondeur %d : écart %g\n", name, int(mode), int(depth), double(gap));
+                CHECK(gap <= most);
+                // Une zone ou tout le document : le même résultat
+                std::vector<float> one(n);
+                mergedNative(d, {3, 3, 1, 1}, one.data());
+                const std::vector<float> whole = curveImage(d);
+                const auto at = whole.begin() + static_cast<std::ptrdiff_t>((3 * 8 + 3) * n);
+                CHECK(curveGap(one, std::vector<float>(at, at + static_cast<std::ptrdiff_t>(n)), n) < 1e-5f);
+            }
+    // Un document CMJN qui se mélange dans ses encres y reste, et la courbe lit les vraies : ici le noir, de chaque côté
+    for (const SampleType depth : kCurveDepths)
+        for (const size_t side : {0, 1}) {
+            const std::vector<float> b{.1f, .5f, .7f, .2f}, a{.6f, .2f, .1f, .4f};
+            Document d = curvePair(ColorMode::Cmyk, depth, true);
+            d.layer(1).blend = BlendMode::Multiply;
+            d.layer(1).advanced.curves = curveOn(ColorMode::Cmyk, 4, side, {{0, 0}, {1, 1}});
+            const std::vector<float> out = curveImage(d);
+            const float k = side == 0 ? a[3] : b[3];
+            for (const size_t at : {size_t{0}, size_t{299}, size_t{7 * 300 + 150}})
+                for (size_t c = 0; c < 4; ++c) {
+                    const float mult = 1 - (1 - a[c]) * (1 - b[c]);
+                    CHECK(near(out[at * 5 + c], b[c] + (mult - b[c]) * k, depth == SampleType::U8 ? .008f : 1e-3f));
+                }
+        }
+    // Fusionner avec le dessous et aplatir gardent l'image
+    for (const ColorMode mode : kCurveModes)
+        for (const SampleType depth : kCurveDepths) {
+            Document d = curvePair(mode, depth);
+            d.layer(1).advanced.curves = curveOn(mode, 0, 1, {{0, .1f}, {1, .9f}});
+            const std::vector<float> was = curveImage(d);
+            CHECK(d.mergeDown(1) && d.layerCount() == 1 && !hasBlendCurves(d));
+            CHECK(curveGap(curveImage(d), was, static_cast<size_t>(d.color.format.channels())) <= (depth == SampleType::U8 ? .006f : 1e-3f));
+        }
+}
+
+// Une image qui varie, pour les masques figés : un dégradé dessous, un autre au-dessus
+static Document curveScene(ColorMode mode, SampleType depth)
+{
+    Document d = curvePair(mode, depth, true);
+    const auto n = static_cast<size_t>(d.color.format.channels());
+    std::vector<float> px(300 * 8 * n);
+    for (int k = 0; k < 2; ++k) {
+        for (size_t i = 0; i < 300 * 8; ++i) {
+            const float t = static_cast<float>(i % 300) / 299, u = static_cast<float>(i / 300) / 7;
+            for (size_t c = 0; c + 1 < n; ++c) px[i * n + c] = mode == ColorMode::Lab && c > 0 ? .4f + .2f * (k ? u : t) : (k ? .15f + .5f * u + .1f * static_cast<float>(c) : .1f + .5f * t + .08f * static_cast<float>(c));
+            px[i * n + n - 1] = 1;
+        }
+        writeNative(d.layer(k).pixels, d.color, d.bounds(), px.data());
+    }
+    return d;
+}
+
+static void testBlendCurveFiles()
+{
+    std::string error;
+    // .imagine : la version 6 seulement avec une courbe
+    for (const ColorMode mode : kCurveModes)
+        for (const SampleType depth : kCurveDepths) {
+            Document d = curveScene(mode, depth), back;
+            CHECK(encodeDocument(d)[8] == 1);
+            BlendCurveSet set;
+            set.mode = blendCurveFamily(mode);
+            set.curves[0][0] = {{{0, .25f}, {.5f, .7f}, {1, 1}}, false};
+            set.curves[0][1] = {{{0, 1}, {.33f, .1f}, {.7f, .1f}, {1, .2f}}, true};
+            if (blendCurveChannels(mode)) set.curves[static_cast<size_t>(blendCurveChannels(mode))][1] = {CurvePoints(256, {.5f, .75f}), true};
+            d.layer(1).advanced.curves = BlendCurves(set);
+            const std::vector<uint8_t> bytes = encodeDocument(d);
+            CHECK(bytes[8] == 6 && std::search(bytes.begin(), bytes.end(), "LADV", "LADV" + 4) == bytes.end());
+            CHECK(decodeDocument(bytes.data(), bytes.size(), back, error) && back.layer(1).advanced == d.layer(1).advanced && back.layer(1).advanced.curves.set().curves == set.curves);
+            CHECK(curveImage(back) == curveImage(d));
+            d.layer(1).advanced.excluded = 1; // avec les autres options
+            const std::vector<uint8_t> more = encodeDocument(d);
+            CHECK(decodeDocument(more.data(), more.size(), back, error) && back.layer(1).advanced == d.layer(1).advanced);
+        }
+    // Lecture défensive : le morceau abîmé octet par octet, puis des valeurs choisies
+    {
+        Document d = curveScene(ColorMode::Rgb, SampleType::U8), back;
+        d.layer(1).advanced.curves = curveOn(ColorMode::Rgb, 3, 1, {{0, .5f}, {1, .25f}});
+        const std::vector<uint8_t> good = encodeDocument(d);
+        const auto found = std::search(good.begin(), good.end(), "LBCV", "LBCV" + 4);
+        CHECK(found != good.end() && std::search(found + 4, good.end(), "LBCV", "LBCV" + 4) == good.end());
+        const auto name = static_cast<size_t>(found - good.begin());
+        // Le corps commence par la famille et le nombre de courbes, après la longueur du morceau
+        const uint8_t head[] = {uint8_t(ColorMode::Rgb), 1, 3, 1, 1};
+        const auto body = static_cast<size_t>(std::search(found, good.end(), std::begin(head), std::end(head)) - good.begin());
+        CHECK(body > name && body <= name + 12);
+        const auto refused = [&](size_t at, std::vector<uint8_t> v) {
+            std::vector<uint8_t> bad = good;
+            std::copy(v.begin(), v.end(), bad.begin() + static_cast<std::ptrdiff_t>(body + at));
+            Document out;
+            error.clear();
+            return !decodeDocument(bad.data(), bad.size(), out, error) && error.find("endommagé") != std::string::npos;
+        };
+        CHECK(refused(0, {99}) && refused(0, {uint8_t(ColorMode::Indexed)}) && refused(1, {0}) && refused(1, {2}) && refused(1, {255}));
+        CHECK(refused(2, {5}) && refused(3, {2}) && refused(4, {2}) && refused(5, {0, 0, 0, 0}) && refused(5, {1, 0, 0, 0}) && refused(5, {255, 255, 255, 255}) && refused(5, {0, 1, 0, 0}) &&
+              refused(5, {1, 1, 0, 0}));
+        for (const float v : {-.01f, 1.01f, NAN, INFINITY}) {
+            const auto bits = std::bit_cast<std::array<uint8_t, 4>>(v);
+            CHECK(refused(9, {bits.begin(), bits.end()}) && refused(13, {bits.begin(), bits.end()}));
+        }
+        for (size_t at = name; at < body + 25; ++at)
+            for (const uint8_t v : {0, 1, 127, 255}) {
+                std::vector<uint8_t> bad = good;
+                bad[at] = v;
+                Document out;
+                if (decodeDocument(bad.data(), bad.size(), out, error) && out.layerCount() == 2) CHECK(out.layer(1).advanced.curves.set().valid());
+            }
+    }
+    // Les étapes d'action : les anciennes se relisent, les abîmées non
+    {
+        AdvancedBlending a;
+        a.knockout = 2, a.blendIf[1][0].black[1] = 40;
+        const atn::Op old = atn::blendOptionsOp(a);
+        CHECK(std::ranges::count(old.text, ';') <= 40 && atn::blendOptions(old) == a);
+        BlendCurveSet set;
+        set.mode = ColorMode::Cmyk;
+        set.curves[0][0] = {{{0, .1f}, {.123456f, .7f}, {1, 1}}, false};
+        set.curves[4][1] = {{{0, 1}, {1, .3f}}, true};
+        a.curves = BlendCurves(set);
+        const atn::Op op = atn::blendOptionsOp(a);
+        const auto back = atn::blendOptions(op);
+        CHECK(back && *back == a && back->curves.set() == a.curves.set());
+        const std::vector<double> good = blendCurveNumbers(a.curves);
+        CHECK(blendCurvesFrom(good.data(), good.size()) == a.curves && blendCurveNumbers({}).empty() && blendCurvesFrom(nullptr, 0) == BlendCurves());
+        for (size_t n = 1; n < good.size(); ++n) { // coupées : jamais une autre courbe que celles du début
+            const auto cut = blendCurvesFrom(good.data(), n);
+            CHECK(!cut || n == 1 || n == 11);
+        }
+        for (size_t k = 0; k < good.size(); ++k)
+            for (const double v : {-1., 1.5, 1e9, double(NAN)}) {
+                std::vector<double> bad = good;
+                bad[k] = v;
+                const auto got = blendCurvesFrom(bad.data(), bad.size());
+                CHECK(!got || got->set().valid());
+            }
+    }
+}
+
+static void testBlendCurveExport()
+{
+    std::string error;
+    const auto readBack = [&](const std::vector<uint8_t>& bytes) {
+        std::optional<Document> d(std::in_place);
+        if (!readPsd(bytes, *d, error)) d.reset();
+        return d;
+    };
+    const auto said = [](const std::vector<std::string>& notes, const char* what) { return std::ranges::any_of(notes, [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
+    // Un trapèze devient les curseurs mêmes, sans rien perdre et sans avertissement
+    for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale})
+        for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+            Document d = curveScene(mode, depth);
+            const bool levels = d.color.format.plainRgb8();
+            BlendRange want{{40, 90}, {150, 220}};
+            CurvePoints points;
+            for (int v = 0; v < 256; ++v) points.emplace_back(v / 255.f, want.weight(static_cast<float>(v), levels));
+            CHECK(blendRangeOf(BlendCurve{points, true}.table(), levels) == want);
+            d.layer(1).advanced.curves = curveOn(mode, 0, 1, points);
+            const std::vector<float> was = curveImage(d);
+            std::vector<std::string> notes;
+            const auto bytes = strictPsd(d, error, &notes);
+            const auto back = readBack(bytes);
+            CHECK(back && notes.empty() && back->layerCount() == 2 && !back->layer(1).mask && back->layer(1).advanced.blendIf[mode == ColorMode::Grayscale ? 0 : 0][1] == want);
+            if (back) CHECK(curveGap(curveImage(*back), was, static_cast<size_t>(d.color.format.channels())) < .003f);
+            // Les curseurs déjà réglés s'y multiplient : ce n'est plus un trapèze, le masque prend la courbe
+            d.layer(1).advanced.blendIf[0][1] = {{60, 110}, {255, 255}};
+            const std::vector<float> two = curveImage(d);
+            notes.clear();
+            const auto folded = strictPsd(d, error, &notes);
+            const auto again = readBack(folded);
+            CHECK(again && said(notes, "courbes de fusion") && said(notes, "ne suivra plus") && again->layer(1).mask && again->layer(1).advanced.blendIf[0][1] == d.layer(1).advanced.blendIf[0][1]);
+            if (again) CHECK(curveGap(curveImage(*again), two, static_cast<size_t>(d.color.format.channels())) < .012f);
+        }
+    // Sinon, un masque de fusion ou celui d'un groupe autour du calque : la même image dans les quatre modes et les trois profondeurs
+    using Make = std::function<void(Document&)>;
+    Effect overlay = defaultEffect(FxKind::ColorOverlay);
+    overlay.enabled = true, overlay.color = {.9f, .2f, .1f}, overlay.opacity = .6f;
+    const LayerStyle style{true, {overlay}};
+    LayerMask mask(255);
+    mask.pixels.fillRect({0, 0, 200, 8}, {200, 200, 200, 255});
+    const std::tuple<const char*, Make, int> kinds[] = {
+        {"simple", [](Document&) {}, 2},
+        {"masqué", [&](Document& d) { d.layer(1).mask = mask; }, 2},
+        {"style", [&](Document& d) { d.layer(1).style = std::make_shared<const LayerStyle>(style); }, 2},
+        {"style et masque", [&](Document& d) { d.layer(1).style = std::make_shared<const LayerStyle>(style), d.layer(1).mask = mask; }, 3}, // dans un groupe
+        {"écrêté", [](Document& d) {
+             const int i = d.addLayer("base");
+             d.layer(i).pixels = d.layer(0).pixels;
+             d.moveLayer(i, 1);
+             d.layer(2).clipped = true;
+         }, 3},
+        {"fondu", [](Document& d) { d.layer(1).blend = BlendMode::Dissolve, d.layer(1).opacity = 128; }, 3},
+        {"masquage", [](Document& d) { d.layer(1).advanced.knockout = 1, d.layer(1).fillOpacity = 100; }, 3},
+        {"dégradé masqué", [&](Document& d) {
+             FillContent f;
+             f.kind = FillContent::Kind::Gradient;
+             f.stops = {{0.f, {.1f, .2f, .3f}}, {1.f, {.9f, .7f, .5f}}};
+             d.layer(1).pixels.clear(), d.layer(1).fill = std::make_shared<const FillContent>(f), d.layer(1).mask = mask;
+         }, 3},
+        {"caché", [](Document& d) { d.layer(1).visible = false; }, 2},
+    };
+    for (const ColorMode mode : kCurveModes)
+        for (const SampleType depth : kCurveDepths) {
+            if (depth == SampleType::F32 && (mode == ColorMode::Cmyk || mode == ColorMode::Lab)) continue; // pas de tel PSD
+            for (const auto& [name, make, count] : kinds) {
+                Document d = curveScene(mode, depth);
+                make(d);
+                const int i = std::string_view(name) == "écrêté" ? 2 : 1;
+                d.layer(i).advanced.curves = curveOn(mode, 0, 0, {{0, 0}, {.4f, .9f}, {1, .2f}}, false);
+                std::vector<std::string> notes;
+                const auto bytes = strictPsd(d, error, &notes);
+                auto back = readBack(bytes);
+                CHECK(back && back->layerCount() == count && said(notes, "courbes de fusion") && !said(notes, "ne suivra plus"));
+                if (!back) continue;
+                if (std::string_view(name) == "caché") { // le masque est calculé quand même : montré, le calque est juste
+                    CHECK(!back->layer(1).visible);
+                    back->layer(1).visible = d.layer(1).visible = true;
+                }
+                const float gap = curveGap(curveImage(*back), curveImage(d), static_cast<size_t>(d.color.format.channels()));
+                const float most = depth == SampleType::U8 ? .013f : mode == ColorMode::Lab ? .012f : .004f; // en Lab, un groupe se mélange en RVB
+                if (gap > most) std::printf("  PSD, %s, mode %d, profondeur %d : écart %g\n", name, int(mode), int(depth), double(gap));
+                CHECK(gap <= most);
+            }
+        }
+    // Le document n'a pas changé, et des courbes d'un autre mode sont dites
+    Document other = curveScene(ColorMode::Rgb, SampleType::U8);
+    other.layer(1).advanced.curves = curveOn(ColorMode::Cmyk, 2, 0, {{0, 0}, {1, 1}});
+    std::vector<std::string> notes;
+    strictPsd(other, error, &notes);
+    CHECK(said(notes, "autre mode de couleur") && other.layer(1).advanced.curves);
+    // Un TIFF à calques fait de même
+    Document t = curveScene(ColorMode::Rgb, SampleType::U8);
+    t.layer(1).advanced.curves = curveOn(ColorMode::Rgb, 0, 0, {{0, 0}, {.5f, 1}, {1, 0}});
+    notes.clear();
+    TiffLayers layers;
+    CHECK(tiffLayerData(t, false, false, true, layers, error, notes) && said(notes, "courbes de fusion"));
+
+    // Un changement de mode fige les courbes de couches et garde celle de l'ensemble
+    for (const auto& [from, to] : {std::pair{ColorMode::Rgb, ColorMode::Cmyk}, {ColorMode::Rgb, ColorMode::Lab}, {ColorMode::Cmyk, ColorMode::Rgb}, {ColorMode::Lab, ColorMode::Rgb}, {ColorMode::Rgb, ColorMode::Grayscale}}) {
+        Document d = curveScene(from, SampleType::U16);
+        BlendCurveSet set;
+        set.mode = from;
+        set.curves[0][0] = {{{0, .8f}, {1, .8f}}, true};
+        set.curves[1][1] = {{{0, 1}, {1, 0}}, true};
+        d.layer(1).advanced.curves = BlendCurves(set);
+        // Ce que la courbe garde se lit dans la première couche du dessous, avant la conversion
+        Document full = d, hidden = d;
+        full.layer(1).advanced.curves = {};
+        hidden.removeLayer(1);
+        const std::vector<float> under = curveImage(hidden);
+        const size_t before = static_cast<size_t>(d.color.format.channels());
+        CHECK(convertMode(d, to, false, "f") && convertMode(full, to, false, "f") && convertMode(hidden, to, false, "f"));
+        const size_t n = static_cast<size_t>(d.color.format.channels());
+        const std::vector<float> got = curveImage(d), a = curveImage(full), b = curveImage(hidden);
+        float gap = 0;
+        for (size_t p = 0; p * n < got.size(); ++p) {
+            const auto one = [&](const std::vector<float>& v) { return std::vector<float>(v.begin() + static_cast<std::ptrdiff_t>(p * n), v.begin() + static_cast<std::ptrdiff_t>((p + 1) * n)); };
+            gap = std::max(gap, curveGap(one(got), curveMix(one(b), one(a), .8f * (1 - under[p * before]), n), n));
+        }
+        CHECK(d.layer(1).mask && d.layer(1).mask->name == "Courbes de fusion" && d.layer(1).advanced.curves && !d.layer(1).advanced.curves.channels(to));
+        if (gap > .001f) std::printf("  mode %d vers %d : écart %g\n", int(from), int(to), double(gap));
+        CHECK(gap <= .001f);
+    }
+}
+
 static void testExactMasks()
 {
     LayerMask m(255);
@@ -45806,6 +46280,10 @@ static void testFrequencySeparation()
     X(testDynamicMaskRefresh) \
     X(testDynamicMaskGeometry) \
     X(testDynamicMaskFiles) \
+    X(testBlendCurves) \
+    X(testBlendCurvePaths) \
+    X(testBlendCurveFiles) \
+    X(testBlendCurveExport) \
     X(testMaskDensityFeather) \
     X(testLocks) \
     X(testRepeatingPatch) \

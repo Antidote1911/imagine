@@ -187,6 +187,7 @@ bool maskTells(const std::vector<Layer>& layers, size_t i)
     if (l.advanced.knockout || l.frame || l.artboard || l.blend == BlendMode::Dissolve) return false;
     if (fillIsSpecial(l.blend) && (l.fillOpacity < 255 || !l.advanced.transparencyShapes)) return false;
     if (l.fill && masked(l)) return false; // un dégradé suit le cadre de son masque
+    if (textGamma(l) != 1.f) return false; // le masque d'un texte se fond avec son gamma
     return !styled(l) || !masked(l) || l.advanced.maskHidesEffects;
 }
 

@@ -1524,7 +1524,9 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
         }
         // Couches et Fusion si (Options de fusion) : appliquées au calque avec ses calques écrêtés, d'après ce
         // qui était dessous (règles de PhotoCraft)
-        const bool advanced = l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.limits(color.format.mode));
+        // Calques écrêtés fusionnés un à un : les courbes d'un calque n'agissent que sur lui, comme en profondeur native (compositeChild)
+        const bool alone = !l.advanced.blendClipped && !l.adjustment && end > k + 1 && l.advanced.curves.active(color.format.mode);
+        const bool advanced = !alone && l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.limits(color.format.mode));
         std::vector<uint8_t> before;
         if (advanced) {
             before.resize(static_cast<size_t>(r.w) * r.h * 4);
@@ -1730,16 +1732,23 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
         // « Fusionner les calques écrêtés en tant que groupe » décochée (règle de PhotoCraft) : la base seule,
         // puis chaque calque écrêté dans son propre mode sur le résultat, dans la forme de la base (son alpha,
         // masques compris, fois son opacité)
-        drawLayer(i, r, out, stride, l.opacity, l.blend);
         const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
         std::vector<uint8_t> shape(static_cast<size_t>(r.w) * r.h * 4, 0), before(shape.size());
+        const auto keep = [&] {
+            for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + y * ts, out + y * stride, static_cast<size_t>(ts));
+        };
+        const bool curved = l.advanced.curves.active(color.format.mode);
+        if (curved) keep();
+        drawLayer(i, r, out, stride, l.opacity, l.blend);
+        if (curved) finishAdvanced(i, r, before.data(), out, stride);
         drawLayer(i, r, shape.data(), ts, 255, BlendMode::Normal, false);
         for (size_t c = first; c < end; ++c) {
             const int ci = children[c];
             const Layer& cl = layers_[static_cast<size_t>(ci)];
             if (!cl.visible || cl.opacity == 0) continue;
-            for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + y * ts, out + y * stride, static_cast<size_t>(ts));
+            keep();
             drawLayer(ci, r, out, stride, cl.opacity, cl.blend);
+            if (cl.advanced.curves.active(color.format.mode)) finishAdvanced(ci, r, before.data(), out, stride);
             for (int y = 0; y < r.h; ++y) {
                 uint8_t* o = out + y * stride;
                 const uint8_t* b = before.data() + y * ts;
