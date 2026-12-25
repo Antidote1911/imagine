@@ -1431,6 +1431,7 @@ void MainWindow::createDocks()
         if (!snapshot) index = historyPanel_->chooseState(index);
         if (index >= 0 && s == idleSession()) newHistoryDocument(index, snapshot);
     });
+    connect(historyPanel_, &HistoryPanel::purgeFileRequested, this, &MainWindow::purgeFileHistory);
     propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); }, &tools_);
     connect(propertiesPanel_, &PropertiesPanel::textChanged, this, [this] { applyTextOptions(); });
     connect(propertiesPanel_, &PropertiesPanel::dynamicTextSwitched, this, &MainWindow::switchDynamicText);
@@ -6464,6 +6465,16 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         warnNoPixels(QStringLiteral("wandNoPixels"), QStringLiteral("magicWand/skipNoPixels"));
     });
     connect(canvas->session(), &Session::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
+    connect(canvas->session(), &Session::historyLost, this, [this, session = canvas->session()](const QString& why) {
+        auto* told = new QMessageBox(QMessageBox::Warning, tr("Historique perdu"),
+                                     tr("L'historique enregistré avec « %1 » n'a pas pu être relu. Le document lui-même est entier.").arg(session->title()) + QStringLiteral("\n\n") +
+                                         (why.isEmpty() ? QString() : why + QStringLiteral("\n\n")) + tr("Le prochain enregistrement le remplacera par celui qui commence maintenant."),
+                                     QMessageBox::Ok, this);
+        told->setObjectName(QStringLiteral("historyLost"));
+        told->setTextFormat(Qt::PlainText);
+        told->setAttribute(Qt::WA_DeleteOnClose);
+        told->open();
+    });
     connect(canvas->session(), &Session::quickMaskEmptied, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("quickMaskNoPixels"), QStringLiteral("quickMask/skipNoPixels"));
     });
@@ -7093,6 +7104,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     }
     const documentfonts::Loaded fonts = documentfonts::load(path); // avant la lecture : ses textes les trouvent déjà
     img::Document doc;
+    std::optional<img::Document> read; // un .imagine tel quel, que son historique attend
     QFile file(path);
     if (file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536))) {
         QString error;
@@ -7106,12 +7118,14 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     } else {
         file.close();
         if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright, true)) return false;
+        if (QFileInfo(path).suffix().compare(QLatin1String(kNativeSuffix), Qt::CaseInsensitive) == 0 && (format.isEmpty() || format == QLatin1String(kNativeSuffix))) read = doc;
         if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
     }
     auto* session = openedSession(std::move(doc), path);
     session->setUpright(upright);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
+    if (read) session->loadHistory(path, std::move(*read));
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
     if (!fonts.notes.isEmpty()) statusBar()->showMessage(fonts.notes.join(QLatin1Char(' ')), 10000);
@@ -7347,11 +7361,12 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         if (!target) return false;
     }
     if (native) {
-        QString error;
-        if (!s->writeNative(path, error, preview)) return refuse(error);
+        QString error, note;
+        if (!s->writeNative(path, error, preview, &note)) return refuse(error);
         if (!copy) s->markSaved(path);
         addRecent(path);
-        statusBar()->showMessage(copy ? tr("Copie enregistrée.") : tr("Enregistré."), 6000);
+        const QString done = copy ? tr("Copie enregistrée.") : tr("Enregistré.");
+        statusBar()->showMessage(note.isEmpty() ? done : done + QLatin1Char(' ') + note, note.isEmpty() ? 6000 : 12000);
         return true;
     }
     if (psd || orafile::isSuffix(suffix)) {
@@ -11511,6 +11526,30 @@ bool MainWindow::canPurgeClipboard() const
 {
     const QMimeData* m = QApplication::clipboard()->mimeData();
     return styleClipboard_.has_value() || (m && m->hasImage());
+}
+
+// Panneau Historique › Purger l'historique du fichier : seul un nouvel enregistrement l'ôte vraiment du fichier
+void MainWindow::purgeFileHistory()
+{
+    CanvasWidget* canvas = currentCanvas();
+    Session* s = idleSession();
+    if (!s || !canvas || canvas->session() != s || s->isTransforming()) return;
+    const bool file = QFileInfo(s->path()).suffix().compare(QLatin1String(kNativeSuffix), Qt::CaseInsensitive) == 0;
+    QMessageBox box(QMessageBox::Warning, tr("Purger l'historique du fichier"),
+                    tr("Tous les états, les branches et les instantanés de « %1 » seront effacés. Seul le document tel qu'il est reste.").arg(s->title()) + QStringLiteral("\n\n") +
+                        (file ? tr("Le document est enregistré aussitôt, avec ses modifications en cours, pour que son fichier ne les contienne plus. Les copies déjà faites de ce fichier ne changent pas.")
+                              : tr("Ce document n'a pas encore de fichier .imagine.")) +
+                        QStringLiteral("\n\n") + tr("Cette opération ne peut pas être annulée."),
+                    QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("purgeFileHistory"));
+    auto* go = box.addButton(file ? tr("Purger et enregistrer") : tr("Purger"), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    const QPointer<Session> kept(s);
+    box.exec();
+    if (box.clickedButton() != go || !kept || idleSession() != s) return;
+    s->purgeStoredHistory();
+    if (file) save(canvas);
+    updateActions();
 }
 
 void MainWindow::purge(int what)

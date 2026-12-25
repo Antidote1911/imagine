@@ -292,8 +292,12 @@ Value Desk::open(const Value& params)
     // Ses liens ne sont pas suivis, même dans la fenêtre ouverte : leurs chemins sont des données du document
     w.setProperty("linksNotWatched", true);
     const auto watch = qScopeGuard([&] { w.setProperty("linksNotWatched", !live_); });
+    const bool native = cli::suffixOf(file) == QLatin1String("imagine");
+    std::optional<img::Document> read;
+    if (native) read = doc;
     CanvasWidget* c = w.addDocument(std::move(doc), model ? QString() : file, QFileInfo(file).completeBaseName());
     c->session()->setProperty(kWriteBack, writeBack);
+    if (read) c->session()->loadHistory(file, std::move(*read)); // le fichier réécrit le garde
     return tell(warnings);
 }
 
@@ -328,8 +332,12 @@ Value Desk::save(const Value& params)
     QString why;
     MainWindow& w = player_.window();
     if (w.refuseMockupExport(s, target, &why)) throw Refusal{kInvalid, why};
-    QStringList warnings = written(s->doc(), target, format, args);
     const QString suffix = cli::writeSuffix(target, format);
+    QStringList warnings;
+    QString note; // de l'historique enregistré avec le document ; le document, lui, est entier
+    if (suffix == QLatin1String("imagine") && s->historyStored()) {
+        if (!s->writeNative(target, why, std::nullopt, &note)) throw Refusal{kInternal, why};
+    } else warnings = written(s->doc(), target, format, args);
     const bool whole = layered(suffix) && warnings.isEmpty();
     // Un autre document lu dans ce fichier n'est plus celui du disque
     for (int i = 0; i < w.documentArea()->count(); ++i)
@@ -342,6 +350,7 @@ Value Desk::save(const Value& params)
         s->setProperty(kWriteBack, true);
         s->setProperty(kReplaced, false);
     }
+    if (!note.isEmpty()) warnings << note;
     warnings << cli::missingFontWarnings(s->doc());
     Value v = Value::object();
     v.set("path", utf8(path.isNull() ? target : path));

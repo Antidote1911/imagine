@@ -115,6 +115,8 @@ const std::vector<PanelCommand>& panelCommands()
         {"history.deleteState", "history", "HistoryPanel", "Supprimer"},
         {"history.clear", "history", "HistoryPanel", "Effacer l'historique"},
         {"history.newDocument", "history", "HistoryPanel", "Nouveau document"},
+        {"history.store", "history", "HistoryPanel", "Enregistrer l'historique avec le document"},
+        {"history.purgeFile", "history", "HistoryPanel", "Purger l'historique du fichier…"},
         {"history.options", "history", "HistoryPanel", "Options d'historique…"},
 
         {"panel.info.colorSamplers", "info", "MainWindow", "Échantillonnages de couleur"},
