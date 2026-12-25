@@ -957,6 +957,32 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
     });
 }
 
+Rect fillGradientInk(Plane& ink, Rect area, PointF p0, PointF p1, const GradientOptions& o, const Mask& selection, SampleType sample)
+{
+    if (!selection.empty()) area = area.intersected(selection.bounds());
+    Rect changed;
+    // Une rangée de tuiles à la fois : la copie reste petite, si haute que soit l'image
+    for (int y = area.y; y < area.bottom();) {
+        const int next = std::min(area.bottom(), ink.y + (floorDiv(y - ink.y, kTile) + 1) * kTile);
+        const Rect band{area.x, y, area.w, next - y}, local = band.translated(-ink.x, -ink.y);
+        y = next;
+        const auto w = static_cast<size_t>(band.w);
+        std::vector<float> stored(w * static_cast<size_t>(band.h)), tone(stored.size()), now(stored.size());
+        const auto read = [&](std::vector<float>& to) {
+            for (int i = 0; i < band.h; ++i) readCoverage(ink.pixels, local.x, local.y + i, band.w, &to[static_cast<size_t>(i) * w]);
+        };
+        read(stored);
+        for (size_t i = 0; i < stored.size(); ++i) tone[i] = 1.f - stored[i];
+        writeCoverage(ink.pixels, sample, local, tone.data());
+        read(tone);
+        changed = changed.united(fillGradient(ink, band, p0, p1, o, selection));
+        read(now);
+        for (size_t i = 0; i < now.size(); ++i) now[i] = now[i] == tone[i] ? stored[i] : 1.f - now[i];
+        writeCoverage(ink.pixels, sample, local, now.data());
+    }
+    return changed;
+}
+
 void maskPixels(uint8_t* rgba, Rect r, std::ptrdiff_t stride, const Mask& selection, bool coverage)
 {
     if (selection.empty() || r.empty()) return;

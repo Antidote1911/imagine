@@ -4629,6 +4629,17 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
     if (!layer || from == to || targetLocked()) return false;
     const img::PointF a{static_cast<float>(from.x()), static_cast<float>(from.y())}, b{static_cast<float>(to.x()), static_cast<float>(to.y())};
     img::GradientOptions o = options;
+    if (spotTarget()) { // de l'encre : le dégradé se pose sur son ton (img::fillGradientInk)
+        o.from = img::maskGray(o.from);
+        o.to = img::maskGray(o.to);
+        for (auto& [t, c] : o.stops) {
+            const auto level = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
+            if (c[0] != c[1] || c[1] != c[2]) c[0] = c[1] = c[2] = static_cast<float>(img::maskGray({level(c[0]), level(c[1]), level(c[2]), 255}).r) / 255.f;
+            c[3] = 1.f;
+        }
+        o.fill.preserveTransparency = false;
+        return painted(img::fillGradientInk(*layer, doc_.bounds(), a, b, o, doc_.selection(), doc_.color.format.sample), tr("Dégradé"));
+    }
     o.from = targetColor(o.from);
     o.to = targetColor(o.to);
     if (grayTarget()) // masque : les arrêts passent en gris, opaques

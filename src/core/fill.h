@@ -120,6 +120,9 @@ bool setLinearToolGradient(GradientOptions& options, PixelFormat format, const G
 // Position dans le dégradé (0 à 1) du point (x, y) pour un tracé de p0 à p1.
 float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y);
 Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientOptions& options, const Mask& selection);
+// Le même sur une couche de ton direct, qui garde de l'encre : le dégradé (ses couleurs en gris, le noir pour l'encre pleine)
+// se pose sur le ton de l'encre, puis redevient de l'encre. Une valeur qu'il laisse reste telle quelle (PhotoCraft #27163)
+Rect fillGradientInk(Plane& ink, Rect area, PointF p0, PointF p1, const GradientOptions& options, const Mask& selection, SampleType sample);
 
 // Multiplie les pixels (RGBA prémultiplié, rectangle r du document) par la sélection.
 // coverage : l'alpha devient min(alpha, sélection), ce que clearPixels(…, true) retire.

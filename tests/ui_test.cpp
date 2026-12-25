@@ -69753,6 +69753,38 @@ private slots:
         w.close();
     }
 
+    void spotGradientTone()
+    {
+        // Une couche de ton direct garde de l'encre : le dégradé se pose sur son ton (PhotoCraft #27163)
+        img::Document doc(800, 20);
+        doc.addLayer("Arrière-plan");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {255, 255, 255, 255});
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        img::AlphaChannel c;
+        c.name = "Encre";
+        c.spot = true;
+        c.plane.pixels.fillRect({0, 0, 800, 20}, {128, 128, 128, 255});
+        s.doc().channels.push_back(c);
+        s.selectChannel(img::alphaBase(s.doc()), false);
+        QVERIFY(s.spotTarget());
+        const auto ink = [&](int x) { return int(s.doc().channels[0].plane.value(x, 10)); };
+        img::GradientOptions o;
+        o.from = {0, 0, 0, 255};
+        o.to = {255, 255, 255, 255};
+        o.dither = false;
+        o.fill.mode = img::BlendMode::Multiply;
+        s.selectMask(img::Mask::rect(800, 20, {20, 0, 780, 20}), QStringLiteral("Sélection"));
+        QVERIFY(s.gradient({100, 10}, {700, 10}, o));
+        QCOMPARE(ink(50), 255);  // produit avec du noir : encre pleine
+        QCOMPARE(ink(750), 128); // avec du blanc : rien ne change
+        QCOMPARE(ink(10), 128);  // hors de la sélection
+        o.fill.mode = img::BlendMode::Normal;
+        QVERIFY(s.gradient({100, 10}, {700, 10}, o));
+        QCOMPARE(ink(50), 255);
+        QCOMPARE(ink(750), 0);
+        QVERIFY(std::abs(ink(400) - 128) <= 1);
+    }
+
     void brushGestures()
     {
         // Alt + glisser droit règle la taille et la dureté ; Maj + Alt + clic droit maintenu ouvre le sélecteur de couleurs
