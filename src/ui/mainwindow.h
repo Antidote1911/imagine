@@ -352,6 +352,21 @@ protected:
     // Calques glissés depuis le panneau Calques : le document sous pos (sa vue, ou son onglet) s'il n'est pas celui
     // des calques (PhotoCraft : ils y sont copiés)
     Session* layerDropTarget(QPoint pos) const;
+    // La vue d'un document sous un point de la fenêtre, et ce qu'on y touche : l'image, son onglet, ou le cadre d'une
+    // fenêtre flottante
+    struct LayerDrop {
+        enum class Place { Image, Tab, Frame } place = Place::Image;
+        class CanvasWidget* view = nullptr;
+        QPointF at; // le point du document, sur l'image
+        explicit operator bool() const { return view != nullptr; }
+    };
+    LayerDrop layerDropAt(QPoint pos) const;
+    // Copie les calques sélectionnés de from dans le document où ils sont lâchés, qui devient actif (PhotoCraft) : grab, le point
+    // tiré par l'outil Déplacement, reste sous le pointeur ; sans lui, ils sont centrés dessous. Avec Maj ou sur l'onglet : à
+    // leur place entre deux documents de même taille, sinon au centre
+    bool dropLayersInto(const LayerDrop& to, const img::Document& from, std::optional<QPointF> grab, bool shift);
+    // Un glisser de l'outil Déplacement sort de sa vue : pris par un autre document, il suit le pointeur jusqu'au relâchement
+    bool layerDragOut(class CanvasWidget* from, QPoint global, bool released, Qt::KeyboardModifiers mods);
 
 private:
     QList<QKeyCombination> objectPreviewKeys_;

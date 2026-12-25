@@ -24,6 +24,9 @@ Rect coverageBounds(const Plane& mask);
 // masques qui le limitent (PhotoCraft #22431). origin : l'origine du plan de travail qui les reçoit, ajoutée au déplacement ;
 // chosen : ce plan est désigné par son nom, l'arrondi va alors toujours vers le haut et la gauche.
 // from : l'origine du plan de travail d'où viennent tous les calques (sharedArtboardOrigin) : ils y gardent leur place.
+// Ce que montrent des calques copiés, dans doc : leurs pixels sous leurs masques, un groupe par ses enfants visibles. Une
+// copie glissée se centre sur lui ; la zone de travail si rien ne se voit
+Rect copiedBounds(const Document& doc, const std::vector<int>& blocks);
 std::pair<int, int> copyOffset(const Document& doc, const std::vector<int>& blocks, Rect target, std::pair<int, int> origin = {0, 0}, bool chosen = false,
                                std::pair<int, int> from = {0, 0});
 // L'origine du plan de travail qui contient tous les calques blocks, sinon 0,0 : des calques de plans différents, ou l'un

@@ -21655,6 +21655,229 @@ private slots:
         QVERIFY(s->doc().layer(layer).text->paraAt(0).indentLeft == 10);
     }
 
+    // Outil Déplacement : un calque, des pixels sélectionnés ou l'arrière-plan seul, tirés d'un document à l'autre (PhotoCraft
+    // #589, #27054)
+    void moveToolDragsToAnotherDocument()
+    {
+        MainWindow w;
+        w.resize(1900, 850); // les quatre onglets se voient
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* a = w.newDocument(300, 200, true);
+        Session* from = a->session();
+        from->layerFromBackground(QStringLiteral("Fond"));
+        const int blue = from->doc().addLayer("Bleu");
+        from->doc().layer(blue).pixels.fillRect({40, 50, 30, 20}, {0, 0, 200, 255});
+        from->setActiveLayer(blue);
+        from->commitLayerOpacity();
+        CanvasWidget* b = w.newDocument(400, 300, true);
+        Session* to = b->session();
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        w.tools().move.transformControls = false;
+        auto* tabs = w.documentArea()->tabs();
+        const auto tabAt = [&](CanvasWidget* c) {
+            const QRect r = tabs->tabBar()->tabRect(w.documentArea()->indexOf(c));
+            return tabs->tabBar()->mapToGlobal(r.center());
+        };
+        const auto at = [](CanvasWidget* c, QPointF doc) { return c->fromDoc(doc).toPoint(); };
+        // Un évènement de souris de la fenêtre, qui la garde pendant le passage
+        const auto send = [&](QWidget* to_, QEvent::Type type, QPoint global, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QMouseEvent e(type, to_->mapFromGlobal(global), global, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(to_, &e);
+        };
+        const auto show = [&](CanvasWidget* c) {
+            tabs->setCurrentIndex(w.documentArea()->indexOf(c));
+            QCoreApplication::processEvents();
+            c->fitToWindow();
+            QCoreApplication::processEvents();
+        };
+        // Tiré depuis from jusqu'au point end de dest, par son onglet
+        const auto drag = [&](CanvasWidget* source, QPointF start, CanvasWidget* dest, QPointF end, Qt::KeyboardModifiers mods = Qt::NoModifier, Qt::KeyboardModifiers press = Qt::NoModifier) {
+            show(dest);
+            show(source);
+            send(source, QEvent::MouseButtonPress, source->mapToGlobal(at(source, start)), press);
+            send(source, QEvent::MouseMove, source->mapToGlobal(at(source, start + QPointF(12, 9))), press);
+            send(source, QEvent::MouseMove, tabAt(dest), press);
+            QCOMPARE(w.currentCanvas(), dest);
+            auto* ghost = w.findChild<QLabel*>(QStringLiteral("layerDragGhost"));
+            QVERIFY(ghost && ghost->isVisible());
+            QCoreApplication::processEvents();
+            const QPoint over = dest->mapToGlobal(at(dest, end));
+            send(&w, QEvent::MouseMove, over);
+            send(&w, QEvent::MouseButtonRelease, over, mods);
+            QCoreApplication::processEvents();
+            QVERIFY(!w.findChild<QLabel*>(QStringLiteral("layerDragGhost")) && !QApplication::overrideCursor() && !QWidget::mouseGrabber());
+        };
+        const int sourceSteps = from->history().count(), steps = to->history().count();
+        drag(a, {50, 60}, b, {150, 160});
+        QCOMPARE(to->doc().layerCount(), 2);
+        QCOMPARE(to->doc().activeLayer()->name, std::string("Bleu"));
+        const img::Rect placed = img::contentBounds(*to->doc().activeLayer());
+        QVERIFY(std::abs(placed.x - 140) <= 1 && std::abs(placed.y - 150) <= 1 && placed.w == 30 && placed.h == 20); // le point tiré sous le pointeur
+        QCOMPARE(to->history().count(), steps + 1);
+        QCOMPARE(from->history().count(), sourceSteps); // rien n'a bougé dans l'original
+        QCOMPARE(img::contentBounds(from->doc().layer(blue)), (img::Rect{40, 50, 30, 20}));
+        QVERIFY(!from->isTransforming());
+        to->undo();
+        QCOMPARE(to->doc().layerCount(), 1);
+        // Maj au relâchement : au centre, les documents n'ayant pas la même taille
+        drag(a, {50, 60}, b, {30, 30}, Qt::ShiftModifier);
+        QCOMPARE(img::contentBounds(*to->doc().activeLayer()), (img::Rect{185, 140, 30, 20}));
+        to->undo();
+        // Alt : l'original n'est pas dupliqué chez lui
+        drag(a, {50, 60}, b, {150, 160}, Qt::NoModifier, Qt::AltModifier);
+        QCOMPARE(from->doc().layerCount(), 2);
+        QCOMPARE(to->doc().layerCount(), 2);
+        to->undo();
+        // Échap pendant le passage : rien
+        show(a);
+        send(a, QEvent::MouseButtonPress, a->mapToGlobal(at(a, {50, 60})));
+        send(a, QEvent::MouseMove, tabAt(b));
+        QCOMPARE(w.currentCanvas(), b);
+        QTest::keyClick(&w, Qt::Key_Escape);
+        QCOMPARE(to->doc().layerCount(), 1);
+        QVERIFY(!QWidget::mouseGrabber() && !QApplication::overrideCursor());
+        QCOMPARE(img::contentBounds(from->doc().layer(blue)), (img::Rect{40, 50, 30, 20}));
+        // Pixels sélectionnés : eux seuls, en un calque ; la sélection et l'original restent
+        from->combineSelection(img::Mask::rect(300, 200, {40, 50, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        drag(a, {45, 55}, b, {105, 105});
+        {
+            const img::Rect r = img::contentBounds(*to->doc().activeLayer());
+            QVERIFY(std::abs(r.x - 100) <= 1 && std::abs(r.y - 100) <= 1 && r.w == 10 && r.h == 10);
+            QCOMPARE(img::contentBounds(from->doc().layer(blue)), (img::Rect{40, 50, 30, 20}));
+            QVERIFY(from->doc().selection().bounds() == (img::Rect{40, 50, 10, 10}));
+        }
+        to->undo();
+        from->deselect();
+
+        // L'arrière-plan seul : copié en calque ordinaire ; relâché chez lui, il propose sa conversion
+        CanvasWidget* lone = w.newDocument(120, 80, true);
+        QVERIFY(lone->session()->doc().layer(0).background);
+        for (const bool autoSelect : {false, true}) {
+            w.tools().move.autoSelect = autoSelect;
+            const int before = lone->session()->history().count();
+            const QString next = to->nextLayerName();
+            drag(lone, {60, 40}, b, {200, 150}, Qt::NoModifier, autoSelect ? Qt::ShiftModifier : Qt::NoModifier);
+            const img::Layer& got = *to->doc().activeLayer();
+            QVERIFY(!got.background && !got.locks);
+            QCOMPARE(QString::fromStdString(got.name), next);
+            const img::Rect r = img::contentBounds(got);
+            QVERIFY(std::abs(r.x - 140) <= 1 && std::abs(r.y - 110) <= 1 && r.w == 120 && r.h == 80);
+            QCOMPARE(lone->session()->history().count(), before);
+            QVERIFY(lone->session()->doc().layer(0).background);
+            QCOMPARE(lone->session()->doc().selectedLayers(), std::vector<int>{0});
+            to->undo();
+        }
+        w.tools().move.autoSelect = false;
+        int asked = 0;
+        QObject::disconnect(lone, &CanvasWidget::convertBackgroundRequested, nullptr, nullptr);
+        connect(lone, &CanvasWidget::convertBackgroundRequested, this, [&] { ++asked; });
+        show(b);
+        show(lone);
+        send(lone, QEvent::MouseButtonPress, lone->mapToGlobal(at(lone, {60, 40})));
+        send(lone, QEvent::MouseMove, tabAt(b));
+        QCOMPARE(w.currentCanvas(), b);
+        send(&w, QEvent::MouseMove, tabAt(lone));
+        QCOMPARE(w.currentCanvas(), lone);
+        send(&w, QEvent::MouseButtonRelease, lone->mapToGlobal(at(lone, {80, 50})));
+        QCOMPARE(asked, 1);
+        QCOMPARE(to->doc().layerCount(), 1);
+
+        // Relâché sur l'onglet, entre deux documents de même taille : à la même place
+        CanvasWidget* twin = w.newDocument(300, 200, true);
+        show(a);
+        send(a, QEvent::MouseButtonPress, a->mapToGlobal(at(a, {50, 60})));
+        send(a, QEvent::MouseMove, a->mapToGlobal(at(a, {70, 80})));
+        send(a, QEvent::MouseButtonRelease, tabAt(twin));
+        QCOMPARE(w.currentCanvas(), twin);
+        QCOMPARE(img::contentBounds(*twin->session()->doc().activeLayer()), (img::Rect{40, 50, 30, 20}));
+
+        // Deux vues côte à côte : relâché sur l'autre, sans passer par un onglet
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        twin->session()->undo();
+        tabs->setCurrentIndex(w.documentArea()->indexOf(a));
+        QCoreApplication::processEvents();
+        QVERIFY(twin->isVisible() && a->isVisible());
+        QPoint free(-1, -1); // un point de l'image de a que la fenêtre flottante ne couvre pas
+        for (int x = 42; x < 68 && free.x() < 0; ++x)
+            for (int y = 52; y < 68 && free.x() < 0; ++y)
+                if (w.childAt(w.mapFromGlobal(a->mapToGlobal(at(a, QPointF(x, y))))) == a) free = {x, y};
+        if (free.x() < 0) {
+            w.documentArea()->floatingFrame(twin)->move(0, 0);
+            free = {55, 60};
+        }
+        const QPoint middle = twin->rect().center();
+        const QPointF target = twin->toDoc(middle);
+        send(a, QEvent::MouseButtonPress, a->mapToGlobal(at(a, free)));
+        send(a, QEvent::MouseMove, a->mapToGlobal(at(a, free) + QPoint(6, 6)));
+        send(a, QEvent::MouseButtonRelease, twin->mapToGlobal(middle));
+        QCOMPARE(twin->session()->doc().layerCount(), 2);
+        {
+            const img::Rect r = img::contentBounds(*twin->session()->doc().activeLayer());
+            QVERIFY(std::abs(r.x - (40 + target.x() - free.x())) <= 1.5 && std::abs(r.y - (50 + target.y() - free.y())) <= 1.5);
+        }
+        QCOMPARE(img::contentBounds(from->doc().layer(blue)), (img::Rect{40, 50, 30, 20}));
+    }
+
+    // Des calques reçus d'un document d'un autre profil, d'un autre mode ou d'une autre profondeur gardent leur aspect
+    void receivedLayersTakeTheColors()
+    {
+        const auto shownAt = [](const img::Document& d, int x, int y) {
+            const auto px = img::flattenedPixels(d);
+            return px[static_cast<size_t>(y) * static_cast<size_t>(d.width()) + static_cast<size_t>(x)];
+        };
+        const auto make = [](const char* profile, img::SampleType depth) {
+            img::Document d(40, 30);
+            const int i = d.addLayer("Teinte");
+            d.layer(i).pixels.fillRect({0, 0, 40, 30}, {200, 90, 40, 255});
+            d.color.setProfile(img::IccProfile::builtin("srgb"));
+            d.setActive(i);
+            if (std::string_view(profile) != "srgb") img::convertToProfile(d, img::IccProfile::builtin(profile), {});
+            img::convertDepth(d, depth, false, "", "");
+            return d;
+        };
+        using D = img::SampleType;
+        struct Case { const char* from; D fromDepth; const char* to; D toDepth; };
+        for (const Case& c : {Case{"srgb", D::U8, "display-p3", D::U8}, Case{"display-p3", D::U16, "srgb", D::U8}, Case{"srgb", D::U8, "srgb", D::U16},
+                              Case{"srgb", D::U8, "srgb", D::F32}, Case{"srgb", D::F32, "srgb", D::U8}}) {
+            const img::Document source = make(c.from, c.fromDepth);
+            Session dest(make(c.to, c.toDepth), QStringLiteral("Nouveau"));
+            const img::DocumentColor kept = dest.doc().color;
+            const auto want = shownAt(dest.doc(), 5, 5);
+            const int steps = dest.history().count();
+            dest.doc().layer(0).pixels = img::Layer{}.pixels;
+            QVERIFY(dest.receiveLayers(source, {}));
+            QVERIFY(dest.doc().color.format == kept.format && dest.doc().color.profile == kept.profile);
+            QCOMPARE(dest.history().count(), steps + 1);
+            const auto got = shownAt(dest.doc(), 5, 5);
+            for (size_t k = 0; k < 4; ++k) QVERIFY2(std::abs(got[k] - want[k]) < 0.012f, qPrintable(QStringLiteral("%1 → %2, %3 : %4 au lieu de %5").arg(c.from, c.to).arg(k).arg(got[k]).arg(want[k])));
+        }
+        // Un document sans calques n'en donne ni n'en reçoit
+        img::Document indexed = make("srgb", D::U8);
+        indexed.color.format.mode = img::ColorMode::Indexed;
+        Session dest(make("srgb", D::U8), QStringLiteral("Nouveau"));
+        QString why;
+        QVERIFY(!dest.receiveLayers(indexed, {}, std::nullopt, &why));
+        QVERIFY(!why.isEmpty());
+        QCOMPARE(dest.doc().layerCount(), 1);
+        // Un style de texte que nomme la copie vient avec elle ; celui du même nom garde sa définition
+        img::Document styled = make("srgb", D::U8);
+        img::TextStyle named{"Titre", {}, {}}, unused{"Autre", {}, {}};
+        named.paras.add({img::ParaPatch::SpaceAfter, {.spaceAfter = 7}});
+        styled.textStyles.paragraph = {named, unused};
+        img::TextContent t;
+        t.text = "A";
+        t.size = 12;
+        t.paraStyle = "Titre";
+        styled.layer(0).text = std::make_shared<const img::TextContent>(t);
+        QVERIFY(dest.receiveLayers(styled, {}));
+        QCOMPARE(dest.doc().textStyles.paragraph, std::vector<img::TextStyle>{named});
+        dest.undo();
+        QVERIFY(dest.doc().textStyles.paragraph.empty());
+    }
+
     // Boîte Justification du panneau Paragraphe : l'interlignage automatique, de 0 à 500 % du corps (PhotoCraft #29165)
     void paragraphAutoLeading()
     {

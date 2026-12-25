@@ -322,11 +322,23 @@ public:
     // Pourquoi Dupliquer le calque est grisé : pas de calque actif, ou un mode sans calques (Bitmap, Couleurs indexées,
     // Multicouche), comme Calque › Nouveau de PhotoCraft (#27888) ; vide quand la copie est possible
     QString duplicateRefusal() const;
+    // Où tombent des calques glissés depuis un autre document (PhotoCraft layer_transfer.rs) : décalés de at, centrés sur
+    // le point at, à leur place, ou au centre de la zone de travail
+    struct LayerLanding {
+        enum class Kind { Offset, At, Keep, Center } kind = Kind::Keep;
+        QPointF at{};
+    };
     // Copie dans ce document les calques sélectionnés d'un autre. artboard, pour la boîte Dupliquer le calque :
     // l'identifiant du plan de travail qui les reçoit, 0 pour Zone de travail ; un glisser n'en donne pas
     // Dupliqué par la boîte, un plan de travail se place à côté de ce qui est là et la zone de travail grandit
     // (PhotoCraft #28103) ; error : pourquoi la copie est refusée, s'il y a de quoi le dire
-    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt, QString* error = nullptr);
+    bool receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard = std::nullopt, QString* error = nullptr,
+                       const std::optional<LayerLanding>& landing = std::nullopt);
+    // Les pixels sélectionnés en cours de déplacement, là où ils étaient, en un calque pour un autre document ; rien pour un
+    // masque, une couche ou plusieurs calques sélectionnés
+    std::optional<img::Layer> liftedLayer() const;
+    // Les calques d'avant un geste abandonné, sans étape d'historique
+    void takeBackLayers(std::vector<img::Layer> layers, int active);
     // Couleur des calques sélectionnés (clic droit sur l'œil) : « Propriétés du calque »
     void setLayerColor(int color);
     // Couleur du calque actif dans l'état qui vient d'être enregistré (boîtes Nouveau calque, Nouveau groupe…)

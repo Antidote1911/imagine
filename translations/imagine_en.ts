@@ -15524,6 +15524,10 @@ Do you want to continue?</translation>
         <source>Remplir la sélection</source>
         <translation>Fill Selection</translation>
     </message>
+    <message>
+        <source>%1 calques</source>
+        <translation>%1 layers</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -28089,6 +28093,10 @@ Do you want to continue?</translation>
     <message>
         <source>Le remplissage d&apos;après le contenu demande un calque sélectionné</source>
         <translation>Content-Aware Fill needs a selected layer</translation>
+    </message>
+    <message>
+        <source>Les calques ne peuvent pas être copiés entre les modes de couleur de ces deux documents.</source>
+        <translation>The layers cannot be copied between the color modes of these two documents.</translation>
     </message>
 </context>
 <context>

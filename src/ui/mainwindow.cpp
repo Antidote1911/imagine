@@ -6401,6 +6401,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateActions();
         if (tools_.tool == Tool::PathSelection) updateProperties();
     });
+    canvas->layerDragOut = [this, canvas](QPoint global, bool released, Qt::KeyboardModifiers mods) { return layerDragOut(canvas, global, released, mods); };
     connect(canvas, &CanvasWidget::convertBackgroundRequested, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
         QMessageBox box(QMessageBox::Question, tr("Imagine"),
@@ -15378,14 +15379,169 @@ void MainWindow::closeEvent(QCloseEvent* e)
 Session* MainWindow::layerDropTarget(QPoint pos) const
 {
     CanvasWidget* active = currentCanvas();
-    if (!active) return nullptr;
-    Session* target = nullptr;
-    for (QWidget* w = childAt(pos); w && !target; w = w->parentWidget()) {
-        if (auto* c = qobject_cast<CanvasWidget*>(w)) target = c->session();
-        else if (auto* bar = qobject_cast<QTabBar*>(w))
-            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFrom(this, pos))))) target = c->session();
+    const LayerDrop to = active ? layerDropAt(pos) : LayerDrop{};
+    return to && to.view->session() != active->session() ? to.view->session() : nullptr;
+}
+
+MainWindow::LayerDrop MainWindow::layerDropAt(QPoint pos) const
+{
+    using Place = LayerDrop::Place;
+    for (QWidget* w = childAt(pos); w; w = w->parentWidget()) {
+        if (auto* c = qobject_cast<CanvasWidget*>(w)) return {Place::Image, c, c->toDoc(c->unrotate(QPointF(c->mapFrom(this, pos))))};
+        if (auto* bar = qobject_cast<QTabBar*>(w))
+            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFrom(this, pos))))) return {Place::Tab, c, {}};
+        for (int k = 0; k < tabs_->count(); ++k)
+            if (auto* c = canvasAt(k); c && area_->floatingFrame(c) == w && c->isVisible()) return {Place::Frame, c, {}};
     }
-    return target && target != active->session() ? target : nullptr;
+    return {};
+}
+
+bool MainWindow::dropLayersInto(const LayerDrop& to, const img::Document& from, std::optional<QPointF> grab, bool shift)
+{
+    Session* s = to.view->session();
+    if (!s || to.view->isStroking()) return false;
+    to.view->commitTransform();
+    if (to.view->isTransforming()) return false;
+    to.view->commitText();
+    using Kind = Session::LayerLanding::Kind;
+    Session::LayerLanding landing{Kind::Center, {}};
+    if (to.place == LayerDrop::Place::Image && !shift) landing = grab ? Session::LayerLanding{Kind::Offset, to.at - *grab} : Session::LayerLanding{Kind::At, to.at};
+    else if (to.place != LayerDrop::Place::Frame && from.bounds() == s->doc().bounds()) landing.kind = Kind::Keep;
+    QString why;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool done = s->receiveLayers(from, {}, std::nullopt, &why, landing);
+    QApplication::restoreOverrideCursor();
+    if (!done) {
+        if (!why.isEmpty()) statusBar()->showMessage(why, 8000);
+        return false;
+    }
+    tabs_->setCurrentIndex(area_->indexOf(to.view));
+    return true;
+}
+
+bool MainWindow::layerDragOut(CanvasWidget* from, QPoint global, bool released, Qt::KeyboardModifiers mods)
+{
+    const LayerDrop to = layerDropAt(mapFromGlobal(global));
+    // Au-dessus d'une autre vue, le geste reste ici jusqu'au relâchement ; un onglet montre aussitôt son document
+    if (!to || to.view->session() == from->session() || (!released && to.place != LayerDrop::Place::Tab)) return false;
+    const auto drag = from->layerDrag();
+    if (!drag) return false;
+    // Une pièce part seule, avec les couleurs de son document
+    std::optional<img::Layer> piece = drag->pixels ? from->session()->liftedLayer() : std::nullopt;
+    if (drag->pixels && !piece) return false;
+    from->abandonLayerDrag();
+
+    // Les calques glissés, jusqu'au relâchement : la vue de départ peut se cacher derrière l'onglet survolé, la fenêtre garde la souris
+    struct Transfer : QObject {
+        MainWindow* window;
+        QPointer<CanvasWidget> from;
+        CanvasWidget::LayerDrag drag;
+        std::optional<img::Layer> piece;
+        QPointer<QLabel> ghost;
+        bool over = false;
+
+        void drop(QPoint global, Qt::KeyboardModifiers mods)
+        {
+            const LayerDrop to = window->layerDropAt(window->mapFromGlobal(global));
+            if (!to || !from) return;
+            const img::Document& doc = from->session()->doc();
+            // L'arrière-plan n'est copié que tant qu'il est encore le seul calque de son document (PhotoCraft #27054)
+            if (drag.background && (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != drag.background)) return;
+            if (to.view->session() == from->session()) {
+                if (!drag.background) return;
+                window->tabs_->setCurrentIndex(window->area_->indexOf(from));
+                if (drag.offers) emit from->convertBackgroundRequested();
+                else emit from->message(CanvasWidget::tr("Impossible de déplacer le calque : sa position est verrouillée."));
+                return;
+            }
+            const bool shift = mods & Qt::ShiftModifier;
+            if (!piece) {
+                window->dropLayersInto(to, doc, drag.grab, shift);
+                return;
+            }
+            img::Document alone(doc.width(), doc.height());
+            alone.color = doc.color;
+            piece->selected = true;
+            alone.restore({*piece}, 0);
+            window->dropLayersInto(to, alone, drag.grab, shift);
+        }
+        void follow(QPoint global)
+        {
+            const QPoint at = window->mapFromGlobal(global);
+            const LayerDrop to = window->layerDropAt(at);
+            if (to && to.place == LayerDrop::Place::Tab && to.view != window->currentCanvas()) window->tabs_->setCurrentIndex(window->area_->indexOf(to.view));
+            QApplication::changeOverrideCursor(to && from && to.view->session() != from->session() ? Qt::DragCopyCursor : Qt::ArrowCursor);
+            if (!ghost) return;
+            ghost->move(at + QPoint(12, 6));
+            ghost->show();
+            ghost->raise();
+        }
+        void end()
+        {
+            if (std::exchange(over, true)) return;
+            qApp->removeEventFilter(this);
+            window->releaseMouse();
+            QApplication::restoreOverrideCursor();
+            delete ghost;
+            deleteLater();
+        }
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            switch (e->type()) {
+            case QEvent::MouseMove:
+            case QEvent::TabletMove: {
+                const auto* p = static_cast<QSinglePointEvent*>(e);
+                if (p->buttons() & Qt::LeftButton) follow(p->globalPosition().toPoint());
+                else end(); // le relâchement s'est perdu
+                return true;
+            }
+            case QEvent::MouseButtonRelease:
+            case QEvent::TabletRelease: {
+                const auto* p = static_cast<QSinglePointEvent*>(e);
+                if (e->type() == QEvent::MouseButtonRelease && p->button() != Qt::LeftButton) return true;
+                const QPoint at = p->globalPosition().toPoint();
+                const Qt::KeyboardModifiers mods = p->modifiers();
+                end();
+                drop(at, mods);
+                return true;
+            }
+            case QEvent::MouseButtonPress:
+            case QEvent::MouseButtonDblClick:
+            case QEvent::TabletPress: return true;
+            case QEvent::ShortcutOverride: e->accept(); return true;
+            case QEvent::KeyPress:
+                if (static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) end(); // les calques restent où ils étaient
+                return true;
+            default: return false;
+            }
+        }
+    };
+    auto* transfer = new Transfer;
+    transfer->setParent(this);
+    transfer->window = this;
+    transfer->from = from;
+    transfer->drag = *drag;
+    transfer->piece = std::move(piece);
+    if (released) {
+        transfer->drop(global, mods);
+        delete transfer;
+        return true;
+    }
+    auto* ghost = new QLabel(this);
+    ghost->setObjectName(QStringLiteral("layerDragGhost"));
+    ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
+    ghost->setStyleSheet(QStringLiteral("background: #3a3a3a; border: 1px solid #1e1e1e; padding: 4px 10px;"));
+    ghost->setTextFormat(Qt::PlainText);
+    const img::Document& doc = from->session()->doc();
+    const std::vector<int> blocks = doc.selectedBlocks();
+    ghost->setText(blocks.size() == 1 ? QString::fromStdString(doc.layer(blocks.front()).name) : tr("%1 calques").arg(blocks.size()));
+    ghost->adjustSize();
+    transfer->ghost = ghost;
+    QApplication::setOverrideCursor(Qt::DragCopyCursor);
+    qApp->installEventFilter(transfer);
+    grabMouse();
+    transfer->follow(global);
+    return true;
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* e)
@@ -15425,12 +15581,12 @@ void MainWindow::dropEvent(QDropEvent* e)
         if (!target || !from) return;
         e->setDropAction(Qt::CopyAction);
         e->accept();
-        const QPointer<Session> keep = target, source = from->session();
+        const LayerDrop to = layerDropAt(e->position().toPoint());
+        const QPointer<CanvasWidget> view = to.view;
+        const QPointer<Session> source = from->session();
         // Après le glisser : la copie active l'autre document
-        QTimer::singleShot(0, this, [this, keep, source] {
-            if (!keep || !source || !keep->receiveLayers(source->doc(), {})) return;
-            for (int k = 0; k < tabs_->count(); ++k)
-                if (auto* c = canvasAt(k); c && c->session() == keep) tabs_->setCurrentIndex(k);
+        QTimer::singleShot(0, this, [this, to, view, source, shift = bool(e->modifiers() & Qt::ShiftModifier)] {
+            if (view && source) dropLayersInto(to, source->doc(), std::nullopt, shift);
         });
         return;
     }

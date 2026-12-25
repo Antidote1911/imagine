@@ -3180,8 +3180,54 @@ void CanvasWidget::endLayerMarquee()
     update();
 }
 
+std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
+{
+    if (isTransforming()) return std::nullopt;
+    if (loneBackground_ && (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee)) {
+        const img::Document& doc = session_->doc();
+        if (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != loneBackground_) return std::nullopt; // il a changé depuis l'appui
+        return LayerDrag{pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
+    }
+    if (drag_ == Drag::MoveLayer && !moveBefore_.empty()) return LayerDrag{pressDoc_};
+    if (drag_ == Drag::MoveSelected && !session_->grayTarget()) return LayerDrag{pressDoc_, session_->liftedLayer().has_value()};
+    return std::nullopt;
+}
+
+void CanvasWidget::abandonLayerDrag()
+{
+    if (drag_ == Drag::MoveLayer) {
+        if (!moved_.isNull() || moveDuplicated_) session_->takeBackLayers(moveBefore_, moveActive_);
+    } else if (drag_ == Drag::MoveSelected) {
+        session_->moveSelectedTo(0, 0);
+    } else if (drag_ != Drag::BackgroundMove && drag_ != Drag::LayerMarquee) return;
+    moved_ = {};
+    duplicatePending_ = false;
+    if (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee) {
+        drag_ = Drag::None;
+        // Le rectangle de la sélection automatique l'a désélectionné : il redevient le calque choisi, comme un calque qu'elle prend
+        if (loneBackground_ && session_->doc().selectedLayers() != std::vector<int>{0}) session_->setActiveLayer(0);
+    }
+    penDown_ = false;
+    pointerRelease();
+    updateCursorShape();
+    update();
+}
+
+bool CanvasWidget::dragLeaves(QPointF global, bool released, Qt::KeyboardModifiers mods) { return layerDragOut && layerDrag() && layerDragOut(global.toPoint(), released, mods); }
+
 void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn)
 {
+    // L'arrière-plan, seul calque de son document : tiré sur un autre, il y est copié, quoi que fasse l'appui ici. Sans la
+    // sélection automatique, il doit être choisi, comme un calque que l'outil déplace (PhotoCraft #27054)
+    loneBackground_ = 0;
+    backgroundAlert_ = false;
+    if (const img::Document& own = session_->doc(); !standIn && !(mods & (Qt::ControlModifier | Qt::AltModifier)) && own.layerCount() == 1 && own.layer(0).background &&
+                                                    (tools_->move.autoSelect || own.selectedLayers() == std::vector<int>{0}) && !own.hasSelection() && !session_->inQuickMask() &&
+                                                    !session_->grayTarget() && !own.movesInks(0) && session_->layerModeRefusal().isEmpty() &&
+                                                    own.color.format.mode != img::ColorMode::Duotone) {
+        const QPointF d = toDoc(pos);
+        if (session_->docRect().contains(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))))) loneBackground_ = own.layer(0).uid;
+    }
     // Un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de travail, qui prend la
     // suite du geste : un clic sélectionne, un glisser déplace le plan avec son contenu, Alt le copie (PhotoCraft
     // #25451). Maj et Ctrl gardent leur sens dans l'outil Déplacement ; les pixels sélectionnés se déplacent de partout
@@ -3272,6 +3318,11 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
             return;
         }
+        if (loneBackground_ && !copyRefused) { // dit au relâchement, s'il n'est pas allé dans un autre document
+            backgroundAlert_ = true;
+            drag_ = Drag::BackgroundMove;
+            return;
+        }
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }
@@ -3300,6 +3351,8 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         return;
     }
     duplicatePending_ = mods & Qt::AltModifier;
+    moveBefore_ = session_->doc().layers();
+    moveActive_ = session_->doc().activeOrNone();
     snapSkipLayer_ = session_->doc().active();
     moveBounds_ = movedBounds(false);
     moveShown_ = movedBounds(true);
@@ -5409,6 +5462,7 @@ void CanvasWidget::pointerRelease()
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
+    const auto forgetMove = qScopeGuard([this] { moveBefore_.clear(); });
     if (!smartGuides_.empty() || !smartGaps_.empty() || !alignedBoards_.empty() || moveDuplicated_) {
         alignedBoards_.clear();
         smartGuides_.clear();
@@ -5496,7 +5550,10 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::BackgroundMove) {
         drag_ = Drag::None;
-        if (QLineF(fromDoc(pressDoc_), fromDoc(currentDoc_)).length() >= 2) emit convertBackgroundRequested();
+        if (QLineF(fromDoc(pressDoc_), fromDoc(currentDoc_)).length() >= 2) {
+            if (backgroundAlert_) emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
+            else emit convertBackgroundRequested();
+        }
         return;
     }
     if (drag_ == Drag::PathMarquee) {
@@ -8572,6 +8629,7 @@ void CanvasWidget::reportHover(QPointF pos)
 void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
     if (penDown_ && drag_ != Drag::None) return; // une souris bousculée ne dévie pas le trait du stylet
+    if (dragLeaves(e->globalPosition(), false, e->modifiers())) return;
     eventStamp_ = e->timestamp();
     pointerMove(unrotate(e->position()), 1.0, e->modifiers());
     eventStamp_ = 0;
@@ -8664,6 +8722,7 @@ bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::Keyboard
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
     if (penDown_ && drag_ != Drag::None) return;
+    if (e->button() == Qt::LeftButton && dragLeaves(e->globalPosition(), true, e->modifiers())) return;
     releaseAt(unrotate(e->position()), e->button(), e->buttons(), e->modifiers());
 }
 
@@ -8850,14 +8909,14 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         break;
     }
     case QEvent::TabletMove:
-        if (!penDown_ && drag_ != Drag::None) break;
+        if ((!penDown_ && drag_ != Drag::None) || dragLeaves(e->globalPosition(), false, e->modifiers())) break;
         eventStamp_ = e->timestamp();
         pointerMove(pos, drag_ == Drag::Paint || magnetic_ ? pressure : 1.0, e->modifiers());
         eventStamp_ = 0;
         reportHover(e->position());
         break;
     case QEvent::TabletRelease:
-        if (!penDown_ && drag_ != Drag::None) break;
+        if ((!penDown_ && drag_ != Drag::None) || dragLeaves(e->globalPosition(), true, e->modifiers())) break;
         if (drag_ == Drag::Paint) penStrokeEnd(pos, e->modifiers());
         penTap_.reset();
         // Le bouton du corps peut rester enfoncé : la pointe levée finit le geste

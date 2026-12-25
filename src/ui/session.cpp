@@ -1550,7 +1550,8 @@ bool Session::duplicateLayer(const QString& name, uint64_t board, QString* error
     return true;
 }
 
-bool Session::receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard, QString* error)
+bool Session::receiveLayers(const img::Document& from, const QString& name, std::optional<uint64_t> artboard, QString* error,
+                            const std::optional<LayerLanding>& landing)
 {
     std::vector<img::Layer> copies;
     const std::vector<int> blocks = from.selectedBlocks();
@@ -1560,10 +1561,18 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         for (int k = from.subtreeStart(i); k <= i; ++k) {
             copies.push_back(from.layer(k));
             copies.back().depth -= from.depth(i);
-            if (copies.back().background) copies.back().locks = 0;
+            if (copies.back().background) { // il devient un calque ordinaire de ce document (PhotoCraft)
+                copies.back().locks = 0;
+                copies.back().name = nextLayerName().toStdString();
+            }
         }
     }
     if (copies.empty()) return false;
+    // Dans les couleurs de ce document : profil, mode et profondeur
+    if (!img::convertLayers(copies, {from.width(), from.height()}, from.color, doc_.color)) {
+        if (error) *error = tr("Les calques ne peuvent pas être copiés entre les modes de couleur de ces deux documents.");
+        return false;
+    }
     // Le plan de travail qui reçoit les copies de la boîte Dupliquer le calque (PhotoCraft #14613, #27852) : celui
     // qu'elle désigne par son identifiant, plusieurs pouvant porter le même nom ; avec Zone de travail (0), celui du
     // calque actif de ce document, sauf si ce calque est le plan lui-même ou si un plan est copié. Un glisser n'en
@@ -1591,7 +1600,18 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     // Des calques d'un même plan de travail y gardent leur place, comptée depuis son origine ; un glisser compte depuis la
     // zone de travail (PhotoCraft #28104)
     const auto within = artboard ? img::sharedArtboardOrigin(from, blocks) : std::pair{0, 0};
-    const auto [dx, dy] = img::copyOffset(from, blocks, target, {ox, oy}, artboard && *artboard, within);
+    auto [dx, dy] = img::copyOffset(from, blocks, target, {ox, oy}, artboard && *artboard, within);
+    if (landing) {
+        QPointF by;
+        if (landing->kind == LayerLanding::Kind::Offset) by = landing->at;
+        else if (landing->kind != LayerLanding::Kind::Keep) {
+            const img::Rect r = img::copiedBounds(from, blocks);
+            const QPointF to = landing->kind == LayerLanding::Kind::At ? landing->at : QPointF(doc_.width() / 2.0, doc_.height() / 2.0);
+            by = to - QPointF(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        }
+        dx = static_cast<int>(std::lround(std::clamp(by.x(), -1e7, 1e7)));
+        dy = static_cast<int>(std::lround(std::clamp(by.y(), -1e7, 1e7)));
+    }
     const bool apart = std::abs(int64_t(ox) - within.first) > INT_MAX || std::abs(int64_t(oy) - within.second) > INT_MAX;
     if ((board >= 0 || within != std::pair{0, 0}) && (apart || !std::ranges::all_of(blocks, [&](int i) { return img::canShift(from, i, dx, dy); }))) {
         if (error) *error = tr("Les copies sortiraient des coordonnées possibles dans ce document.");
@@ -1610,7 +1630,21 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     const QSize before = docRect().size();
     std::optional<img::Document> undone;
     if (shifts) undone = doc_;
+    // Les styles de texte que nomment les copies viennent avec elles ; ceux de ce document gardent leur définition
+    img::TextStyles styles;
+    for (const img::Layer& l : copies) {
+        if (!l.text) continue;
+        const auto bring = [&](bool paragraph, const std::string& style) {
+            if (const img::TextStyle* s = style.empty() ? nullptr : img::findTextStyle(from.textStyles, paragraph, style); s && !img::findTextStyle(styles, paragraph, style))
+                (paragraph ? styles.paragraph : styles.character).push_back(*s);
+        };
+        for (const img::CharRun& r : l.text->charRuns()) bring(false, r.style.charStyle);
+        for (const img::ParaStyle& p : l.text->paraStyles()) bring(true, p.paraStyle);
+    }
+    const bool numbered = std::ranges::any_of(copies, [next = nextLayerName().toStdString()](const img::Layer& l) { return l.name == next; });
     if (!doc_.insertLayers(std::move(copies), board >= 0 && !onBoard ? board : -1)) return false;
+    if (numbered) ++layerCounter_;
+    if (const img::TextStyles was = doc_.textStyles; img::addMissingTextStyles(doc_.textStyles, styles), !(doc_.textStyles == was)) emit textStylesChanged(was);
     // Ce qui tomberait hors du canevas est centré sur lui (PhotoCraft)
     if (shifts) {
         const std::vector<int> placed = doc_.selectedBlocks();
@@ -2540,6 +2574,27 @@ bool Session::resumeMoveSelected()
     liftedBy_ = movedPiece_->by;
     resumed_ = true;
     return true;
+}
+
+std::optional<img::Layer> Session::liftedLayer() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!lifting_ || !l || grayTarget() || doc_.selectedLayers().size() != 1 || lifting_->bounds.empty()) return std::nullopt;
+    img::Layer piece;
+    piece.name = l->name;
+    piece.opacity = l->opacity;
+    const QPoint by = resumed_ ? movedPiece_->by : QPoint();
+    piece.x = lifting_->lifted.x + by.x();
+    piece.y = lifting_->lifted.y + by.y();
+    piece.pixels = lifting_->lifted.pixels;
+    return piece;
+}
+
+void Session::takeBackLayers(std::vector<img::Layer> layers, int active)
+{
+    doc_.restore(std::move(layers), active, doc_.selection(), false);
+    emit layersChanged();
+    emit pixelsChanged(docRect());
 }
 
 QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)

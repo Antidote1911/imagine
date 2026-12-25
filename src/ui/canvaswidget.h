@@ -419,6 +419,18 @@ public:
     bool hasArtboardPasteboard() const;
     QColor pasteboard() const { return pasteboard_; }
     bool spaceHeld() const { return spaceDown_; }
+    // Glisser de l'outil Déplacement qu'un autre document peut prendre (PhotoCraft layer_transfer.rs) : des calques, les
+    // pixels sélectionnés, ou l'arrière-plan seul calque de son document
+    struct LayerDrag {
+        QPointF grab;            // le point du document appuyé
+        bool pixels = false;     // les pixels sélectionnés, et non des calques entiers
+        uint64_t background = 0; // l'identifiant de l'arrière-plan
+        bool offers = false;     // revenu dans son document, il propose sa conversion ; sinon il dit qu'il est verrouillé
+    };
+    std::optional<LayerDrag> layerDrag() const;
+    void abandonLayerDrag(); // rien n'a bougé, aucune étape
+    // Demandé à chaque mouvement et au relâchement d'un tel glisser ; vrai : un autre document l'a pris, et il est abandonné ici
+    std::function<bool(QPoint global, bool released, Qt::KeyboardModifiers mods)> layerDragOut;
     void setPasteboard(const QColor& c)
     {
         pasteboard_ = c;
@@ -1606,6 +1618,11 @@ public:
 private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
     bool outlineTool() const;
+    std::vector<img::Layer> moveBefore_; // les calques à l'appui de l'outil Déplacement, pour abandonner le geste
+    int moveActive_ = -1;
+    uint64_t loneBackground_ = 0;  // l'arrière-plan appuyé, seul calque de son document
+    bool backgroundAlert_ = false; // le tirer dit qu'il est verrouillé, au lieu de proposer sa conversion
+    bool dragLeaves(QPointF global, bool released, Qt::KeyboardModifiers mods);
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
     bool moveDuplicated_ = false;   // ce déplacement a déjà copié les calques
     bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
