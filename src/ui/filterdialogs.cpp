@@ -1985,9 +1985,8 @@ struct LayerChoice {
     DisplaceLayer layer;
     QString label, key, refusal;
 };
-std::vector<LayerChoice> displaceLayers(Session* session, int target)
+std::vector<LayerChoice> displaceLayers(const img::Document& doc, int target)
 {
-    const img::Document& doc = session->doc();
     std::vector<LayerChoice> out;
     const auto add = [&](img::DisplaceLink::Source source, uint64_t uid, const QString& label, const QString& key) {
         out.push_back({{source, uid}, label, key, QString::fromStdString(img::displaceRefusal(doc, target, source, uid))});
@@ -2016,6 +2015,21 @@ void addLayerChoice(QComboBox* list, const LayerChoice& c)
     if (auto* model = qobject_cast<QStandardItemModel*>(list->model())) model->item(at)->setEnabled(false);
 }
 
+QComboBox* displaceSourceList()
+{
+    auto* source = new QComboBox;
+    source->setObjectName(QStringLiteral("displaceSource"));
+    source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    source->setMinimumContentsLength(28);
+    return source;
+}
+
+QString missingLayer(const QComboBox* source)
+{
+    const QString missing = source->property(kRecordedMissing).toString().section(QLatin1Char(':'), 1).replace(QLatin1Char('\t'), QStringLiteral(" › "));
+    return QObject::tr("Le calque « %1 » de la carte de déplacement est introuvable dans ce document.").arg(missing);
+}
+
 } // namespace
 
 static std::optional<LastFilter> runDisplaceWith(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
@@ -2031,16 +2045,13 @@ static std::optional<LastFilter> runDisplaceWith(QWidget* parent, Session* sessi
                                  static_cast<int>(remembered(QStringLiteral("displaceTile"), 0)));
     const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
                                        static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
-    auto* source = new QComboBox;
-    source->setObjectName(QStringLiteral("displaceSource"));
-    source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    source->setMinimumContentsLength(28);
+    QComboBox* const source = displaceSourceList();
     const auto settings = previous ? std::optional(previous->settings) : session->editedDisplacement();
     const auto stored = settings && (settings->map || settings->link) ? settings : std::nullopt;
     const bool smart = session->smartFilterPending();
     const int active = session->doc().active();
     // Un objet dynamique garde le lien : il ne peut pas dépendre de lui-même. Sur des pixels, la carte est lue une fois
-    std::vector<LayerChoice> layers = displaceLayers(session, smart ? active : -1);
+    std::vector<LayerChoice> layers = displaceLayers(session->doc(), smart ? active : -1);
     if (only) {
         std::erase_if(layers, [&](const LayerChoice& c) { return c.layer.source != only->source || c.layer.layer != only->layer; });
         if (layers.empty() || !layers[0].refusal.isEmpty()) {
@@ -2134,10 +2145,7 @@ static std::optional<LastFilter> runDisplaceWith(QWidget* parent, Session* sessi
     selectedMap(); // un choix validé au clavier peut encore attendre sa mise à jour
     const int chosen = source->currentIndex();
     if (chosen < 0 || (chosen >= firstLayer && !map)) {
-        const QString missing = source->property(kRecordedMissing).toString().section(QLatin1Char(':'), 1).replace(QLatin1Char('\t'), QStringLiteral(" › "));
-        QMessageBox::warning(parent, QObject::tr("Imagine"),
-                             chosen < 0 ? QObject::tr("Le calque « %1 » de la carte de déplacement est introuvable dans ce document.").arg(missing)
-                                        : layers[static_cast<size_t>(chosen - firstLayer)].refusal);
+        QMessageBox::warning(parent, QObject::tr("Imagine"), chosen < 0 ? missingLayer(source) : layers[static_cast<size_t>(chosen - firstLayer)].refusal);
         return std::nullopt;
     }
     if (!map) {
@@ -2172,6 +2180,66 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
 std::optional<LastFilter> runDisplaceLayer(QWidget* parent, Session* session, const DisplaceLayer& only)
 {
     return runDisplaceWith(parent, session, {}, {}, {}, only);
+}
+
+// Calque de filtre : ses pixels sont ceux du dessous, sa carte aussi, ou bien un calque du document. Ni Adapter ni Juxtaposer
+// (la carte couvre la zone de travail), et les bords sont répétés. Rend la raison d'un refus, à dire une fois la boîte détruite :
+// son aperçu ne vit que pendant edit.run
+static QString configureDisplaceLayer(QWidget* parent, Session* session, FilterLayerEdit& edit)
+{
+    AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
+    QDoubleSpinBox* sx = dlg.addSlider(QObject::tr("Echelle horizontale (%) :"), -999, 999, remembered(QStringLiteral("displaceX"), 10), 0);
+    QDoubleSpinBox* sy = dlg.addSlider(QObject::tr("Echelle verticale (%) :"), -999, 999, remembered(QStringLiteral("displaceY"), 10), 0);
+    QComboBox* const source = displaceSourceList();
+    const auto kept = edit.filter.displacement; // rechoisir son calque garde le réglage tel quel
+    std::vector<LayerChoice> layers = displaceLayers(edit.trial, edit.index);
+    layers.front().refusal.clear(); // le dessous est l'image reçue : aucun lien, rien ne peut tourner en rond
+    const auto followed = std::ranges::find_if(layers, [&](const LayerChoice& c) {
+        return kept ? c.layer.source == kept->link->source && c.layer.layer == kept->link->layer && c.refusal.isEmpty() : c.layer.source == img::DisplaceLink::Source::Below;
+    });
+    const int firstLayer = followed == layers.end() ? 1 : 0;
+    if (firstLayer) source->addItem(QObject::tr("Carte figée du dernier calque"));
+    for (const LayerChoice& c : layers) addLayerChoice(source, c);
+    if (!firstLayer) source->setCurrentIndex(static_cast<int>(followed - layers.begin()));
+    dlg.addRow(QObject::tr("Source de la carte :"), source);
+
+    const auto choose = [&] {
+        const int i = source->currentIndex();
+        if (i < 0) return;
+        const LayerChoice* c = i < firstLayer ? nullptr : &layers[static_cast<size_t>(i - firstLayer)];
+        if (!c || (followed != layers.end() && c->key == followed->key)) edit.filter.displacement = kept;
+        else if (c->layer.source == img::DisplaceLink::Source::Below) edit.filter.displacement = nullptr;
+        else if (c->refusal.isEmpty())
+            if (auto link = img::displaceLink(edit.trial, edit.index, c->layer.source, c->layer.layer))
+                edit.filter.displacement = std::make_shared<const img::Displacement>(img::Displacement{nullptr, 0, 0, true, false, std::move(link)});
+    };
+    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&] {
+        choose();
+        dlg.changed();
+    });
+    const img::SampleType sample = edit.trial.color.format.sample;
+    const img::Layer& layer = edit.trial.layer(edit.index);
+    edit.run(dlg, [&] {
+        // La boîte ne calcule rien : le calque lui-même le fait, sur la partie demandée
+        const int reach = img::FilterLayer{img::FilterLayer::Kind::Displace, {static_cast<float>(sx->value()), static_cast<float>(sy->value())}}.reach();
+        return scalable([filter = edit.filter, sample, x = layer.x, y = layer.y](double scale) {
+            const img::FilterLayer small = scale == 1 ? filter : filter.reduced(scale);
+            return Fn([small, sample, x = static_cast<int>(std::lround(x * scale)), y = static_cast<int>(std::lround(y * scale))](img::FloatImage& px, int w, int h, int x0, int y0) {
+                small.apply(px, {x0, y0, w, h}, sample, x, y);
+            }, kLayer, kChannels);
+        }, reach);
+    }, {sx, sy});
+    if (!edit.accepted) return {};
+    // Une action peut nommer un calque absent, ou qui dépend de celui-ci
+    const int chosen = source->currentIndex();
+    const QString refusal = chosen < 0 ? missingLayer(source) : chosen < firstLayer ? QString() : layers[static_cast<size_t>(chosen - firstLayer)].refusal;
+    if (!refusal.isEmpty()) {
+        edit.accepted = false;
+        return refusal;
+    }
+    remember(QStringLiteral("displaceX"), sx->value());
+    remember(QStringLiteral("displaceY"), sy->value());
+    return {};
 }
 
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)
@@ -3305,6 +3373,9 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
     case Emboss: configureEmboss(parent, session, &edit); break;
     case MotionBlur: configureMotionBlur(parent, session, &edit); break;
     case SmartSharpen: configureSmartSharpen(parent, session, &edit); break;
+    case Displace:
+        if (const QString refusal = configureDisplaceLayer(parent, session, edit); !refusal.isEmpty()) QMessageBox::warning(parent, QObject::tr("Imagine"), refusal);
+        break;
     default: edit.accepted = creating; break;
     }
     if (!edit.accepted || !edit.filter.valid() || (!creating && filter == edit.filter)) return;

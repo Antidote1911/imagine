@@ -1959,6 +1959,7 @@ constexpr struct {
     {"other.highPass", img::FilterLayer::Kind::HighPass},
     {"other.minimum", img::FilterLayer::Kind::Minimum},
     {"other.maximum", img::FilterLayer::Kind::Maximum},
+    {"distort.displace", img::FilterLayer::Kind::Displace},
 };
 } // namespace
 
