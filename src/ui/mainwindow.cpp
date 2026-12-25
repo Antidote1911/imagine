@@ -3434,7 +3434,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         // Taille réelle utilise les dimensions physiques de l'écran. Les coordonnées de Qt sont en
         // pixels logiques. PhotoCraft garde la partie entière des ppp de l'écran, sans toucher au document.
         {QStringLiteral("view.actualSize"), {onCanvas([this](CanvasWidget* c) {
-             double ppi = prefs_.screenResolution;
+             double ppi = prefs_.screenPpi();
              if (const auto* screen = c->screen()) {
                  const double mm = screen->physicalSize().width();
                  const double px = screen->geometry().width() * screen->devicePixelRatio();
@@ -3443,7 +3443,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              c->zoomTo(std::floor(ppi) / c->devicePixelRatioF() / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
          })}},
         {QStringLiteral("view.printSize"), {onCanvas([this](CanvasWidget* c) {
-             c->zoomTo(std::floor(prefs_.screenResolution) / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
+             c->zoomTo(std::floor(prefs_.screenPpi()) / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
          })}},
         {QStringLiteral("view.fitLayersOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitLayersToWindow(); })}},
         {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomTo(2, c->rect().center()); })}},
@@ -7222,7 +7222,8 @@ void MainWindow::newDialog()
     if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage())
         if (const QImage im = QApplication::clipboard()->image(); !im.isNull()) clip = im.size();
     // Mêmes formats et coefficients que le menu Affichage. Le dialogue propose déjà les pixels carrés.
-    NewDocumentDefaults defaults{prefs_.printResolution, prefs_.screenResolution, {}};
+    NewDocumentDefaults defaults{prefs_.printPpi(), prefs_.screenPpi(), {}, prefs_.printResolutionPerCm, prefs_.screenResolutionPerCm, prefs_.legacyNewDocument,
+                                 prefs_.rulerUnit == 1 || prefs_.rulerUnit == 4 || prefs_.rulerUnit == 5};
     for (const auto& [id, ratio] : kPixelAspects) {
         const auto* action = commands_.value(QLatin1String(id));
         if (ratio != 1 && action && action->isVisible())

@@ -24,6 +24,9 @@ struct NewDocumentDefaults {
     double printResolution = 300;
     double screenResolution = 72;
     std::vector<DocumentPixelAspect> aspects;
+    bool printPerCm = false, screenPerCm = false; // unité où ces résolutions se montrent (PhotoCraft #26007)
+    bool classic = false; // l'ancienne boîte Nouveau, sur une colonne (PhotoCraft #25926)
+    bool inches = false; // règles en pouces, points ou picas : la taille par défaut de l'ancienne boîte est en pouces
 };
 
 struct NewDocumentSpec {

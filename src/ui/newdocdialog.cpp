@@ -19,6 +19,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -28,6 +29,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -131,6 +134,7 @@ struct DocumentPreset {
     QVariantMap options = {}; // vide pour un format fourni ou un ancien élément des récents
     QSizeF paper = {};
     bool pixelSized = false;
+    int resUnit = -1; // formats fournis : 0 pixels/pouce, 1 pixels/centimètre, selon Préférences › Unités et règles
 
     int shownUnit(int current) const
     {
@@ -198,6 +202,7 @@ DocumentPreset builtIn(const Preset& p, const NewDocumentDefaults& defaults)
     const double ppi = screen ? defaults.screenResolution : defaults.printResolution;
     DocumentPreset result{QCoreApplication::translate("NewDocument", p.name), p.width, p.height, ppi};
     result.pixelSized = screen || p.pixelGrid;
+    result.resUnit = screen ? defaults.screenPerCm : defaults.printPerCm;
     if (!result.pixelSized) {
         result.paper = paperSize(p.width, p.height, p.ppi, p.paper);
         result.w = qRound(std::clamp(result.paper.width() * ppi / 25.4, 1., 300000.));
@@ -216,8 +221,96 @@ QString sizeText(const DocumentPreset& item, int current)
         return QLocale().toString(value, 'f', value == std::floor(value) ? 0 : 2);
     };
     static const char* const suffix[] = {"px", "in", "cm", "mm", "pt", "pc"};
-    return QCoreApplication::translate("NewDocument", "%1 × %2 %3 à %4 ppp")
-        .arg(dimension(item.w, paper.width()), dimension(item.h, paper.height()), QLatin1String(suffix[unit]), QLocale().toString(item.ppi, 'g', 6));
+    const bool perCm = item.resUnit == 1;
+    return (perCm ? QCoreApplication::translate("NewDocument", "%1 × %2 %3 à %4 pixels/cm") : QCoreApplication::translate("NewDocument", "%1 × %2 %3 à %4 ppp"))
+        .arg(dimension(item.w, paper.width()), dimension(item.h, paper.height()), QLatin1String(suffix[unit]),
+             QLocale().toString(perCm ? item.ppi / 2.54 : item.ppi, 'g', 6));
+}
+
+constexpr char kUnmanaged[] = "none";
+constexpr img::ColorMode kModes[] = {img::ColorMode::Bitmap, img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
+constexpr img::SampleType kDepths[] = {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32};
+
+void fillModes(QComboBox* mode)
+{
+    for (const char* m : {"Mode Bitmap", "Niveaux de gris", "Couleurs RVB", "Couleurs CMJN", "Couleurs Lab"}) mode->addItem(QCoreApplication::translate("NewDocument", m));
+}
+
+void fillContents(QComboBox* content)
+{
+    for (const char* c : {"Blanc", "Noir", "Couleur d'arrière-plan", "Transparent", "Personnalisé…"}) content->addItem(QCoreApplication::translate("NewDocument", c));
+}
+
+// Le Bitmap n'a que 1 bit et pas de transparence ; chaque mode a ses profils, l'espace de travail en tête
+void fitModeLists(QComboBox* mode, QComboBox* depth, QComboBox* content, QComboBox* profile, img::SampleType keep, const QString& chosen)
+{
+    const img::ColorMode m = kModes[mode->currentIndex()];
+    const bool bitmap = m == img::ColorMode::Bitmap;
+    depth->clear();
+    if (bitmap) depth->addItem(QCoreApplication::translate("NewDocument", "1 bit"), 0);
+    else
+        for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(QCoreApplication::translate("NewDocument", d), static_cast<int>(kDepths[depth->count()]));
+    if (!bitmap) depth->setCurrentIndex(std::max(0, depth->findData(static_cast<int>(keep))));
+    if (auto* model = qobject_cast<QStandardItemModel*>(content->model())) model->item(3)->setEnabled(!bitmap);
+    if (bitmap && content->currentIndex() == 3) content->setCurrentIndex(0);
+    profile->clear();
+    const img::IccProfilePtr working = img::workingProfile(m);
+    profile->addItem(working ? QCoreApplication::translate("NewDocument", "Espace de travail : %1").arg(QString::fromStdString(working->description()))
+                             : QCoreApplication::translate("NewDocument", "Espace de travail"));
+    profile->addItem(QCoreApplication::translate("NewDocument", "Ne pas gérer les couleurs"), QLatin1String(kUnmanaged));
+    const img::IccSpace space = img::spaceOf(m);
+    colorui::addProfiles(profile, colorui::builtinsOf(space), [space](const colorui::InstalledProfile& p) { return p.space == space; });
+    profile->setCurrentIndex(std::max(0, chosen.isEmpty() ? 0 : profile->findData(chosen)));
+}
+
+// Ce que répond l'une ou l'autre boîte : le document, ses plans de travail et le rang de son format de pixels (0 : carrés)
+struct Answer {
+    DocumentPreset page;
+    bool artboard;
+    int aspect;
+};
+
+// Le dernier document créé, que les deux boîtes reprennent, et la liste des récents
+void remember(const Answer& a, const NewDocumentDefaults& defaults)
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("new/artboard"), a.artboard);
+    settings.setValue(QStringLiteral("new/pixelAspect"), a.aspect > 0 ? defaults.aspects[static_cast<size_t>(a.aspect - 1)].key : QStringLiteral("square"));
+    settings.setValue(QStringLiteral("new/width"), a.page.w);
+    settings.setValue(QStringLiteral("new/height"), a.page.h);
+    settings.setValue(QStringLiteral("new/resolution"), a.page.ppi);
+    for (auto it = a.page.options.cbegin(); it != a.page.options.cend(); ++it) settings.setValue(QStringLiteral("new/") + it.key(), it.value());
+    Library recents = readLibrary(settings.value(QStringLiteral("new/recents")), false);
+    recents.insert(recents.begin(), a.page);
+    if (recents.size() > kMaxRecent) recents.resize(kMaxRecent);
+    settings.setValue(QStringLiteral("new/recents"), writeLibrary(recents));
+}
+
+NewDocumentSpec specOf(const Answer& a, const QString& untitled, const QString& typed, const QColor& backgroundColor, const NewDocumentDefaults& defaults)
+{
+    const QVariantMap& o = a.page.options;
+    NewDocumentSpec spec;
+    spec.mode = kModes[o.value("mode").toInt()];
+    spec.depth = static_cast<img::SampleType>(o.value("depth").toInt());
+    if (const QString profile = o.value("profile").toString(); profile != QLatin1String(kUnmanaged)) spec.profile = profile;
+    spec.name = typed.trimmed().isEmpty() ? untitled : typed.trimmed();
+    spec.width = a.page.w;
+    spec.height = a.page.h;
+    spec.resolution = a.page.ppi;
+    spec.artboard = a.artboard;
+    if (a.aspect > 0) {
+        const auto& choice = defaults.aspects[static_cast<size_t>(a.aspect - 1)];
+        spec.pixelAspect = choice.ratio;
+        if (choice.key.startsWith(QLatin1String("custom:"))) spec.pixelAspectName = choice.label;
+    }
+    switch (o.value("content").toInt()) {
+    case 0: spec.background = QColor(Qt::white); break;
+    case 1: spec.background = QColor(Qt::black); break;
+    case 2: spec.background = backgroundColor; break;
+    case 4: spec.background = o.value("custom").value<QColor>(); break;
+    default: break;
+    }
+    return spec;
 }
 
 } // namespace
@@ -234,9 +327,343 @@ int unitToPixels(double value, int unit, double ppi)
     return static_cast<int>(std::lround(value / perInch(unit) * ppi));
 }
 
+// --- L'ancienne boîte Nouveau (PhotoCraft, legacy_new_dialog.rs) ---
+
+namespace {
+
+enum class DocType { Clipboard, Default, UsPaper, InternationalPaper, Photo, Web, Mobile, Film, Icons, Art, Artboard, Custom };
+
+bool makesArtboard(DocType t) { return t == DocType::Web || t == DocType::Mobile || t == DocType::Icons || t == DocType::Artboard; }
+
+// Les tailles de chaque type, un séparateur entre deux groupes ; une seule liste vide pour les types sans taille
+std::vector<Library> sizesOf(DocType type, const NewDocumentDefaults& defaults)
+{
+    const auto part = [&](int category, size_t from, size_t to) {
+        const auto& all = presets(category);
+        Library out;
+        for (size_t i = from; i < std::min(to, all.size()); ++i) out.push_back(builtIn(all[i], defaults));
+        return out;
+    };
+    constexpr size_t end = 1000;
+    switch (type) {
+    case DocType::UsPaper: return {part(3, 0, 3)};
+    case DocType::InternationalPaper: return {part(3, 3, 7), part(3, 7, 10), part(3, 10, end)};
+    case DocType::Photo: return {part(2, 1, 5), part(2, 5, end)}; // le premier est la taille par défaut
+    case DocType::Web: return {part(5, 0, end)};
+    case DocType::Mobile: return {part(6, 0, end)};
+    case DocType::Film: return {part(7, 0, end)};
+    case DocType::Art: return {part(4, 0, end)};
+    case DocType::Icons: {
+        Library icons;
+        for (const int side : {152, 120, 80, 58, 1024, 512, 256, 128, 48, 32, 16, 144, 114, 100})
+            icons.push_back({QCoreApplication::translate("NewDocument", "Icône de %1 pixels").arg(side), side, side, defaults.screenResolution, {}, {}, true, defaults.screenPerCm});
+        return {std::move(icons)};
+    }
+    case DocType::Artboard: return {part(6, 0, end), part(5, 0, end), sizesOf(DocType::Icons, defaults).front()};
+    default: return {};
+    }
+}
+
+std::optional<NewDocumentSpec> askClassic(QWidget* parent, const QString& name, const QColor& backgroundColor, std::optional<QSize> clipboard,
+                                          const NewDocumentDefaults& defaults)
+{
+    const auto text = [](const char* s) { return QCoreApplication::translate("NewDocument", s); };
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("legacyNewDialog"));
+    dlg.setWindowTitle(text("Nouveau"));
+    auto* outer = new QHBoxLayout(&dlg);
+    auto* form = new QFormLayout;
+    outer->addLayout(form, 1);
+    const auto combo = [](const char* id) {
+        auto* c = new QComboBox;
+        c->setObjectName(QLatin1String(id));
+        c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        c->setMinimumContentsLength(14);
+        return c;
+    };
+    auto* nameEdit = new QLineEdit(name);
+    nameEdit->setObjectName(QStringLiteral("legacyNewName"));
+    nameEdit->setMaxLength(kMaxName);
+    form->addRow(text("Nom :"), nameEdit);
+    auto* type = combo("legacyNewType");
+    const std::pair<DocType, const char*> types[] = {
+        {DocType::Clipboard, "Presse-papiers"}, {DocType::Default, "Taille par défaut d'Imagine"}, {DocType::UsPaper, "Papier É.-U."},
+        {DocType::InternationalPaper, "Papier international"}, {DocType::Photo, "Photo"}, {DocType::Web, "Web"},
+        {DocType::Mobile, "Conception d'app mobile"}, {DocType::Film, "Film et vidéo"}, {DocType::Icons, "Iconographie"},
+        {DocType::Art, "Graphisme et illustration"}, {DocType::Artboard, "Plan de travail"}, {DocType::Custom, "Personnalisé"}};
+    for (const auto& [t, label] : types) {
+        if (t == DocType::UsPaper || t == DocType::Web || t == DocType::Artboard || t == DocType::Custom) type->insertSeparator(type->count());
+        type->addItem(text(label), static_cast<int>(t));
+    }
+    if (!clipboard)
+        if (auto* model = qobject_cast<QStandardItemModel*>(type->model())) {
+            model->item(0)->setEnabled(false);
+            model->item(0)->setToolTip(text("Le presse-papiers ne contient pas d'image"));
+        }
+    form->addRow(text("Type de document :"), type);
+    auto* size = combo("legacyNewSize");
+    auto* sizeLabel = new QLabel;
+    form->addRow(sizeLabel, size);
+    const auto numberRow = [&](const char* label, const char* id, const char* unitId, std::initializer_list<const char*> units) {
+        auto* number = new QDoubleSpinBox;
+        number->setObjectName(QLatin1String(id));
+        auto* unit = combo(unitId);
+        for (const char* u : units) unit->addItem(text(u));
+        auto* row = new QHBoxLayout;
+        row->addWidget(number, 1);
+        row->addWidget(unit);
+        form->addRow(text(label), row);
+        return std::pair{number, unit};
+    };
+    const std::initializer_list<const char*> lengths{"Pixels", "Pouces", "Centimètres", "Millimètres", "Points", "Picas"};
+    const auto [width, widthUnit] = numberRow("Largeur :", "legacyNewWidth", "legacyNewWidthUnit", lengths);
+    const auto [height, heightUnit] = numberRow("Hauteur :", "legacyNewHeight", "legacyNewHeightUnit", lengths);
+    const auto [resolution, resUnit] = numberRow("Résolution :", "legacyNewResolution", "legacyNewResolutionUnit", {"Pixels/pouce", "Pixels/centimètre"});
+    resolution->setDecimals(2);
+    auto* mode = combo("legacyNewMode");
+    fillModes(mode);
+    auto* depth = combo("legacyNewDepth");
+    depth->setMinimumContentsLength(6);
+    auto* modeRow = new QHBoxLayout;
+    modeRow->addWidget(mode, 1);
+    modeRow->addWidget(depth);
+    form->addRow(text("Mode colorimétrique :"), modeRow);
+    auto* content = combo("legacyNewBackground");
+    fillContents(content);
+    auto* swatch = new QToolButton;
+    swatch->setFixedSize(24, 24);
+    auto* contentRow = new QHBoxLayout;
+    contentRow->addWidget(content, 1);
+    contentRow->addWidget(swatch);
+    form->addRow(text("Contenu de l'arrière-plan :"), contentRow);
+    auto* advanced = new QLabel(text("Options avancées"));
+    advanced->setStyleSheet(QStringLiteral("font-weight: bold;"));
+    form->addRow(advanced);
+    auto* profile = combo("legacyNewProfile");
+    form->addRow(text("Profil colorimétrique :"), profile);
+    auto* aspect = combo("legacyNewAspect");
+    aspect->addItem(text("Pixels carrés"), QStringLiteral("square"));
+    for (const auto& entry : defaults.aspects) aspect->addItem(entry.label, entry.key);
+    form->addRow(text("Format des pixels :"), aspect);
+
+    auto* side = new QVBoxLayout;
+    outer->addLayout(side);
+    auto* ok = new QPushButton(text("OK"));
+    ok->setObjectName(QStringLiteral("legacyNewOk"));
+    ok->setDefault(true);
+    auto* cancel = new QPushButton(text("Annuler"));
+    auto* save = new QPushButton(text("Enregistrer le préréglage…"));
+    auto* remove = new QPushButton(text("Supprimer le préréglage…"));
+    for (QPushButton* b : {save, remove}) {
+        b->setEnabled(false);
+        b->setToolTip(text("Les préréglages s'enregistrent et se suppriment dans la fenêtre Nouveau document."));
+    }
+    for (QPushButton* b : {ok, cancel, save, remove}) side->addWidget(b);
+    side->addStretch();
+    side->addWidget(new QLabel(text("Taille de l'image :")));
+    auto* bytes = new QLabel;
+    bytes->setObjectName(QStringLiteral("legacyNewBytes"));
+    side->addWidget(bytes);
+    QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+    QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+
+    // État : la taille en pixels, la résolution en pixels par pouce, et les longueurs en millimètres, qu'un côté montré dans
+    // une unité physique garde quand la résolution change
+    int pxW = 1, pxH = 1;
+    double ppi = 72;
+    QSizeF paper;
+    QColor custom(Qt::white);
+    std::vector<Library> sizes;
+    bool updating = false;
+    const auto show = [&] {
+        const QScopedValueRollback busy(updating, true);
+        for (const auto& [field, unit, px, mm] : {std::tuple{width, widthUnit, pxW, paper.width()}, std::tuple{height, heightUnit, pxH, paper.height()}}) {
+            const int u = unit->currentIndex();
+            field->setDecimals(u == 0 ? 0 : 2);
+            field->setRange(u == 0 ? 1 : 0.01, pixelsToUnit(300000, u, ppi));
+            field->setValue(u ? mm / 25.4 * perInch(u) : px);
+        }
+        const bool cm = resUnit->currentIndex() == 1;
+        resolution->setRange(cm ? 0.4 : 1, cm ? 11811 : 30000);
+        resolution->setValue(cm ? ppi / 2.54 : ppi);
+        const int c = content->currentIndex();
+        const QColor shown = c == 0 ? QColor(Qt::white) : c == 1 ? QColor(Qt::black) : c == 2 ? backgroundColor : c == 4 ? custom : QColor();
+        swatch->setStyleSheet(shown.isValid() ? QStringLiteral("background: %1; border: 1px solid #888;").arg(shown.name())
+                                              : QStringLiteral("background: transparent; border: 1px dashed #888;"));
+        const img::ColorMode m = kModes[mode->currentIndex()];
+        const int channels = m == img::ColorMode::Cmyk ? 4 : m == img::ColorMode::Rgb || m == img::ColorMode::Lab ? 3 : 1;
+        const int bits = m == img::ColorMode::Bitmap ? 1 : img::sampleBytes(static_cast<img::SampleType>(depth->currentData().toInt())) * 8;
+        bytes->setText(QLocale().formattedDataSize((qint64(pxW) * channels * bits + 7) / 8 * pxH, 1, QLocale::DataSizeTraditionalFormat));
+    };
+    const auto kind = [&] { return static_cast<DocType>(type->currentData().toInt()); };
+    const auto fitKind = [&] { // le type choisi décide de la liste des tailles et du format des pixels
+        const QSignalBlocker block(size);
+        size->clear();
+        sizes = sizesOf(kind(), defaults);
+        for (size_t g = 0; g < sizes.size(); ++g) {
+            if (g) size->insertSeparator(size->count());
+            for (size_t i = 0; i < sizes[g].size(); ++i) size->addItem(sizes[g][i].name, QPoint(static_cast<int>(g), static_cast<int>(i)));
+        }
+        size->setCurrentIndex(-1);
+        size->setEnabled(!sizes.empty());
+        const bool board = makesArtboard(kind());
+        sizeLabel->setText(board ? text("Taille du plan de travail :") : text("Taille :"));
+        if (board) aspect->setCurrentIndex(0);
+        form->setRowVisible(aspect, !board);
+    };
+    const auto pickKind = [&](DocType t) {
+        const QSignalBlocker block(type);
+        type->setCurrentIndex(type->findData(static_cast<int>(t)));
+        fitKind();
+    };
+    // Une valeur changée ne correspond plus au type choisi ; un plan de travail en reste un, et le type le dit
+    const auto changed = [&] {
+        if (updating) return;
+        if (size->currentIndex() < 0 && (kind() == DocType::Custom || kind() == DocType::Artboard)) return;
+        pickKind(makesArtboard(kind()) ? DocType::Artboard : DocType::Custom);
+    };
+    const auto takePage = [&](const DocumentPreset& p, int unit) {
+        const QScopedValueRollback busy(updating, true);
+        pxW = p.w;
+        pxH = p.h;
+        ppi = p.ppi;
+        paper = paperSize(pxW, pxH, ppi, p.options.value("paper", p.paper).toSizeF());
+        widthUnit->setCurrentIndex(unit);
+        heightUnit->setCurrentIndex(unit);
+        resUnit->setCurrentIndex(std::max(0, p.resUnit));
+    };
+    const auto pickSize = [&](int row) {
+        if (row < 0) return;
+        const QPoint at = size->itemData(row).toPoint();
+        const DocumentPreset& p = sizes[static_cast<size_t>(at.x())][static_cast<size_t>(at.y())];
+        takePage(p, p.shownUnit(widthUnit->currentIndex()));
+        show();
+    };
+    const auto applyKind = [&] {
+        fitKind();
+        const QScopedValueRollback busy(updating, true);
+        switch (kind()) {
+        case DocType::Clipboard:
+            if (clipboard) takePage({{}, clipboard->width(), clipboard->height(), defaults.screenResolution, {}, {}, true, defaults.screenPerCm}, 0);
+            break;
+        case DocType::Default: {
+            // Tout un document, pas seulement une page : 16 × 12 cm, ou 7 × 5 pouces avec des règles en pouces (PhotoCraft #26008)
+            const QSizeF mm = defaults.inches ? QSizeF(177.8, 127) : QSizeF(160, 120);
+            const auto side = [&](double v) { return std::clamp(qRound(v / 25.4 * defaults.printResolution), 1, 300000); };
+            takePage({{}, side(mm.width()), side(mm.height()), defaults.printResolution, {}, mm, false, defaults.inches ? int(defaults.printPerCm) : 1}, defaults.inches ? 1 : 2);
+            mode->setCurrentIndex(2);
+            content->setCurrentIndex(0);
+            fitModeLists(mode, depth, content, profile, img::SampleType::U8, {});
+            aspect->setCurrentIndex(0);
+            break;
+        }
+        case DocType::Custom: break;
+        default:
+            size->setCurrentIndex(0);
+            pickSize(0);
+        }
+        show();
+    };
+
+    // Le dernier document créé, sinon la taille par défaut ; une image du presse-papiers donne sa taille, sur du blanc
+    fitModeLists(mode, depth, content, profile, img::SampleType::U8, {});
+    const QSettings settings;
+    const int lastW = settings.value(QStringLiteral("new/width")).toInt(), lastH = settings.value(QStringLiteral("new/height")).toInt();
+    const double lastPpi = settings.value(QStringLiteral("new/resolution")).toDouble();
+    if (lastW >= 1 && lastH >= 1 && lastW <= 300000 && lastH <= 300000 && std::isfinite(lastPpi) && lastPpi >= 1 && lastPpi <= 30000) {
+        const auto option = [&](const char* key) { return settings.value(QStringLiteral("new/") + QLatin1String(key)); };
+        pickKind(option("artboard").toBool() ? DocType::Artboard : DocType::Custom);
+        takePage({{}, lastW, lastH, lastPpi, {}, option("paper").toSizeF(), false, std::clamp(option("resUnit").toInt(), 0, 1)}, std::clamp(option("unit").toInt(), 0, 5));
+        if (const auto color = option("custom").value<QColor>(); color.isValid()) custom = color;
+        content->setCurrentIndex(std::clamp(option("content").toInt(), 0, 4));
+        mode->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/mode"), 2).toInt(), 0, 4));
+        fitModeLists(mode, depth, content, profile, static_cast<img::SampleType>(option("depth").toInt()), option("profile").toString());
+        if (!makesArtboard(kind())) aspect->setCurrentIndex(std::max(0, aspect->findData(option("pixelAspect"))));
+    } else {
+        pickKind(DocType::Default);
+        applyKind();
+    }
+    if (clipboard) {
+        pickKind(DocType::Clipboard);
+        applyKind();
+        content->setCurrentIndex(0);
+    }
+    show();
+
+    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, applyKind);
+    QObject::connect(size, &QComboBox::currentIndexChanged, &dlg, pickSize);
+    for (QDoubleSpinBox* f : {width, height, resolution}) QObject::connect(f, &QDoubleSpinBox::editingFinished, &dlg, show);
+    const auto lengthEdited = [&](QDoubleSpinBox* field, QComboBox* unit, int& px, bool across) {
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&, unit, across](double v) {
+            if (updating) return;
+            const int u = unit->currentIndex();
+            px = std::clamp(unitToPixels(v, u, ppi), 1, 300000);
+            const double mm = u ? v / perInch(u) * 25.4 : px * 25.4 / ppi;
+            if (across) paper.setWidth(mm);
+            else paper.setHeight(mm);
+            changed();
+        });
+        QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, show);
+    };
+    lengthEdited(width, widthUnit, pxW, true);
+    lengthEdited(height, heightUnit, pxH, false);
+    QObject::connect(resUnit, &QComboBox::currentIndexChanged, &dlg, show);
+    QObject::connect(resolution, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        if (updating) return;
+        ppi = std::clamp(resUnit->currentIndex() == 1 ? v * 2.54 : v, 1., 30000.);
+        // Chaque côté selon son unité : une longueur reste, des pixels restent
+        if (widthUnit->currentIndex()) pxW = qRound(std::clamp(paper.width() / 25.4 * ppi, 1., 300000.));
+        else paper.setWidth(pxW * 25.4 / ppi);
+        if (heightUnit->currentIndex()) pxH = qRound(std::clamp(paper.height() / 25.4 * ppi, 1., 300000.));
+        else paper.setHeight(pxH * 25.4 / ppi);
+        changed();
+    });
+    QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, [&] {
+        if (updating) return;
+        const QString kept = profile->currentData().toString();
+        {
+            const QScopedValueRollback busy(updating, true);
+            fitModeLists(mode, depth, content, profile, static_cast<img::SampleType>(depth->currentData().toInt()), kept == QLatin1String(kUnmanaged) ? kept : QString());
+        }
+        changed();
+        show();
+    });
+    for (QComboBox* c : {depth, profile, aspect, content})
+        QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, [&] {
+            if (updating) return;
+            changed();
+            show();
+        });
+    const auto chooseColor = [&] {
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, text("Couleur de l'arrière-plan"));
+        if (c.isValid()) {
+            custom = c;
+            content->setCurrentIndex(4);
+        }
+        show();
+    };
+    QObject::connect(content, &QComboBox::activated, &dlg, [&](int i) {
+        if (i == 4) chooseColor();
+    });
+    QObject::connect(swatch, &QToolButton::clicked, &dlg, chooseColor);
+    nameEdit->setFocus();
+    nameEdit->selectAll();
+
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    const Answer answer{{{}, pxW, pxH, ppi,
+                         {{"unit", widthUnit->currentIndex()}, {"paper", paper}, {"resUnit", resUnit->currentIndex()}, {"mode", mode->currentIndex()},
+                          {"depth", depth->currentData()}, {"profile", profile->currentData().toString()}, {"content", content->currentIndex()}, {"custom", custom}}},
+                        makesArtboard(kind()), aspect->currentIndex()};
+    remember(answer, defaults);
+    return specOf(answer, name, nameEdit->text(), backgroundColor, defaults);
+}
+
+} // namespace
+
 std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor,
                                               std::optional<QSize> clipboard, const NewDocumentDefaults& defaults)
 {
+    if (defaults.classic) return askClassic(parent, name, backgroundColor, clipboard, defaults);
     const auto& aspects = defaults.aspects;
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("NewDocument", "Nouveau document"));
@@ -332,16 +759,14 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     mode->setObjectName(QStringLiteral("newDocMode"));
     auto* depth = new QComboBox;
     depth->setObjectName(QStringLiteral("newDocDepth"));
-    constexpr img::ColorMode kModes[] = {img::ColorMode::Bitmap, img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
-    for (const char* m : {"Mode Bitmap", "Niveaux de gris", "Couleurs RVB", "Couleurs CMJN", "Couleurs Lab"}) mode->addItem(QCoreApplication::translate("NewDocument", m));
-    constexpr img::SampleType kDepths[] = {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32};
+    fillModes(mode);
     auto* modeRow = new QHBoxLayout;
     modeRow->addWidget(mode, 1);
     modeRow->addWidget(depth);
     form->addRow(QCoreApplication::translate("NewDocument", "Mode colorimétrique"), modeRow);
     auto* content = new QComboBox;
     content->setObjectName(QStringLiteral("newDocBackground"));
-    for (const char* c : {"Blanc", "Noir", "Couleur d'arrière-plan", "Transparent", "Personnalisé…"}) content->addItem(QCoreApplication::translate("NewDocument", c));
+    fillContents(content);
     auto* swatch = new QToolButton;
     swatch->setFixedSize(24, 24);
     auto* contentRow = new QHBoxLayout;
@@ -436,27 +861,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     resUnit->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/resUnit")).toInt(), 0, 1));
     QColor custom = settings.value(QStringLiteral("new/custom"), QColor(Qt::white)).value<QColor>();
     content->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/content"), 0).toInt(), 0, 4));
-    // Le Bitmap n'a que 1 bit et pas de transparence ; chaque mode a ses profils, l'espace de travail en tête
-    const QString unmanaged = QStringLiteral("none");
-    const auto fitMode = [&](img::SampleType keep, const QString& chosen) {
-        const img::ColorMode m = kModes[mode->currentIndex()];
-        const bool bitmap = m == img::ColorMode::Bitmap;
-        depth->clear();
-        if (bitmap) depth->addItem(QCoreApplication::translate("NewDocument", "1 bit"), 0);
-        else
-            for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(QCoreApplication::translate("NewDocument", d), static_cast<int>(kDepths[depth->count()]));
-        if (!bitmap) depth->setCurrentIndex(std::max(0, depth->findData(static_cast<int>(keep))));
-        if (auto* model = qobject_cast<QStandardItemModel*>(content->model())) model->item(3)->setEnabled(!bitmap);
-        if (bitmap && content->currentIndex() == 3) content->setCurrentIndex(0);
-        profile->clear();
-        const img::IccProfilePtr working = img::workingProfile(m);
-        profile->addItem(working ? QCoreApplication::translate("NewDocument", "Espace de travail : %1").arg(QString::fromStdString(working->description()))
-                                 : QCoreApplication::translate("NewDocument", "Espace de travail"));
-        profile->addItem(QCoreApplication::translate("NewDocument", "Ne pas gérer les couleurs"), unmanaged);
-        const img::IccSpace space = img::spaceOf(m);
-        colorui::addProfiles(profile, colorui::builtinsOf(space), [space](const colorui::InstalledProfile& p) { return p.space == space; });
-        profile->setCurrentIndex(std::max(0, chosen.isEmpty() ? 0 : profile->findData(chosen)));
-    };
+    const QString unmanaged = QLatin1String(kUnmanaged);
+    const auto fitMode = [&](img::SampleType keep, const QString& chosen) { fitModeLists(mode, depth, content, profile, keep, chosen); };
     mode->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/mode"), 2).toInt(), 0, 4));
     fitMode(static_cast<img::SampleType>(settings.value(QStringLiteral("new/depth"), 0).toInt()), settings.value(QStringLiteral("new/profile")).toString());
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, [&] {
@@ -565,6 +971,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
             mode->setCurrentIndex(std::clamp(o.value("mode", 2).toInt(), 0, 4));
             fitMode(static_cast<img::SampleType>(o.value("depth").toInt()), o.value("profile").toString());
         } else {
+            if (it.resUnit >= 0) resUnit->setCurrentIndex(it.resUnit);
             const int tab = tabs->currentIndex();
             if ((tab == 5 || tab == 6) && !artboards->isChecked()) {
                 artboards->setChecked(true);
@@ -606,7 +1013,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         list->setWordWrap(!rows);
         if (category == 0) {
             if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(),
-                                            clipboard->height(), defaults.screenResolution, {}, {}, true});
+                                            clipboard->height(), defaults.screenResolution, {}, {}, true, defaults.screenPerCm});
             items.insert(items.end(), recents.begin(), recents.end());
             for (const auto* p : {&presets(2).front(), &presets(7).front()}) {
                 auto card = builtIn(*p, defaults);
@@ -745,37 +1152,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     }
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    const auto last = snapshot({});
-    settings.setValue(QStringLiteral("new/artboard"), artboards->isChecked());
-    settings.setValue(QStringLiteral("new/pixelAspect"), aspect->currentData());
-    settings.setValue(QStringLiteral("new/width"), pxW);
-    settings.setValue(QStringLiteral("new/height"), pxH);
-    settings.setValue(QStringLiteral("new/resolution"), ppi);
-    for (auto it = last.options.cbegin(); it != last.options.cend(); ++it)
-        settings.setValue(QStringLiteral("new/") + it.key(), it.value());
-    recents.insert(recents.begin(), last);
-    if (recents.size() > kMaxRecent) recents.resize(kMaxRecent);
-    settings.setValue(QStringLiteral("new/recents"), writeLibrary(recents));
-    NewDocumentSpec spec;
-    spec.mode = kModes[mode->currentIndex()];
-    spec.depth = static_cast<img::SampleType>(depth->currentData().toInt());
-    if (profile->currentData().toString() != unmanaged) spec.profile = profile->currentData().toString();
-    spec.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
-    spec.width = pxW;
-    spec.height = pxH;
-    spec.resolution = ppi;
-    spec.artboard = artboards->isChecked();
-    if (aspect->currentIndex() > 0) {
-        const auto& choice = aspects[aspect->currentIndex() - 1];
-        spec.pixelAspect = choice.ratio;
-        if (choice.key.startsWith(QLatin1String("custom:"))) spec.pixelAspectName = choice.label;
-    }
-    switch (content->currentIndex()) {
-    case 0: spec.background = QColor(Qt::white); break;
-    case 1: spec.background = QColor(Qt::black); break;
-    case 2: spec.background = backgroundColor; break;
-    case 4: spec.background = custom; break;
-    default: break;
-    }
-    return spec;
+    Answer answer{snapshot({}), artboards->isChecked(), aspect->currentIndex()};
+    remember(answer, defaults);
+    return specOf(answer, name, nameEdit->text(), backgroundColor, defaults);
 }

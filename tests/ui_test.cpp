@@ -32933,6 +32933,84 @@ private slots:
         QCOMPARE(d.resolution, 200.);
     }
 
+    void legacyNewDocument()
+    {
+        const auto clean = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("new"));
+            for (const char* k : {"legacyNewDocument", "printResolution", "printResolutionPerCm", "rulerUnit"}) QSettings().remove(QStringLiteral("prefs/") + QLatin1String(k));
+        });
+        QSettings().remove(QStringLiteral("new"));
+        QSettings().setValue(QStringLiteral("prefs/legacyNewDocument"), true);
+        QSettings().setValue(QStringLiteral("prefs/printResolution"), 100); // 254 ppp
+        QSettings().setValue(QStringLiteral("prefs/printResolutionPerCm"), true);
+        QApplication::clipboard()->clear();
+        bool met = false;
+        const auto inDialog = [&](MainWindow& w, const std::function<void(QDialog*)>& body) {
+            met = false;
+            QTimer::singleShot(40, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                QCOMPARE(d->objectName(), QStringLiteral("legacyNewDialog"));
+                body(d);
+                met = true;
+            });
+            w.command(QStringLiteral("file.new"))->trigger();
+        };
+        MainWindow w;
+        inDialog(w, [](QDialog* d) {
+            const auto number = [&](const char* n) { return d->findChild<QDoubleSpinBox*>(QLatin1String(n)); };
+            const auto list = [&](const char* n) { return d->findChild<QComboBox*>(QLatin1String(n)); };
+            auto* type = list("legacyNewType");
+            auto* size = list("legacyNewSize");
+            // 16 × 12 cm à la résolution d'impression, montrée par centimètre
+            QCOMPARE(type->currentText(), QStringLiteral("Taille par défaut d'Imagine"));
+            QCOMPARE(number("legacyNewWidth")->value(), 16.);
+            QCOMPARE(number("legacyNewHeight")->value(), 12.);
+            QCOMPARE(number("legacyNewResolution")->value(), 100.);
+            QCOMPARE(list("legacyNewResolutionUnit")->currentIndex(), 1);
+            QVERIFY(!size->isEnabled());
+            type->setCurrentIndex(type->findText(QStringLiteral("Papier international")));
+            QCOMPARE(size->currentText(), QStringLiteral("A4"));
+            list("legacyNewWidthUnit")->setCurrentIndex(3);
+            QCOMPARE(number("legacyNewWidth")->value(), 210.);
+            QCOMPARE(size->currentText(), QStringLiteral("A4")); // une unité ne change pas le document
+            list("legacyNewHeightUnit")->setCurrentIndex(0);
+            QCOMPARE(number("legacyNewHeight")->value(), 2970.);
+            // La largeur garde sa longueur, la hauteur ses pixels ; le type devient Personnalisé
+            number("legacyNewResolution")->setValue(50);
+            QCOMPARE(number("legacyNewWidth")->value(), 210.);
+            QCOMPARE(number("legacyNewHeight")->value(), 2970.);
+            list("legacyNewWidthUnit")->setCurrentIndex(0);
+            QCOMPARE(number("legacyNewWidth")->value(), 1050.);
+            QCOMPARE(type->currentText(), QStringLiteral("Personnalisé"));
+            QCOMPARE(size->currentIndex(), -1);
+            // Une icône est un plan de travail à pixels carrés ; changer sa taille le garde
+            type->setCurrentIndex(type->findText(QStringLiteral("Iconographie")));
+            QCOMPARE(size->count(), 14);
+            size->setCurrentIndex(10);
+            QCOMPARE(number("legacyNewWidth")->value(), 16.);
+            QVERIFY(list("legacyNewAspect")->isHidden());
+            number("legacyNewHeight")->setValue(24);
+            QCOMPARE(type->currentText(), QStringLiteral("Plan de travail"));
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) d->grab().save(dir + QStringLiteral("/nouveau-ancien.png"));
+            d->findChild<QLineEdit*>(QStringLiteral("legacyNewName"))->setText(QStringLiteral("Icône"));
+            d->findChild<QPushButton*>(QStringLiteral("legacyNewOk"))->click();
+        });
+        QVERIFY(met);
+        const Session* s = w.currentSession();
+        QVERIFY(s);
+        QCOMPARE(QSize(s->doc().width(), s->doc().height()), QSize(16, 24));
+        QCOMPARE(s->title(), QStringLiteral("Icône"));
+        QVERIFY(std::ranges::any_of(std::views::iota(0, s->doc().layerCount()), [&](int i) { return s->doc().layer(i).artboard.has_value(); }));
+        // La fois suivante reprend ce document
+        inDialog(w, [](QDialog* d) {
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("legacyNewType"))->currentText(), QStringLiteral("Plan de travail"));
+            QCOMPARE(d->findChild<QDoubleSpinBox*>(QStringLiteral("legacyNewHeight"))->value(), 24.);
+        });
+        QVERIFY(met);
+    }
+
     void newDocumentFormats()
     {
         QSettings().remove(QStringLiteral("new"));
