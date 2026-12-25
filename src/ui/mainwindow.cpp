@@ -1304,7 +1304,7 @@ void MainWindow::createDocks()
     });
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
-    connect(area_, &DocumentArea::closeRequested, this, &MainWindow::closeTab);
+    connect(area_, &DocumentArea::closeRequested, this, [this](int index) { closeTab(index); });
     connect(area_, &DocumentArea::documentMoved, this, &MainWindow::updateActions);
 
     auto* central = new ads::CDockWidget(dm_, tr("Documents"));
@@ -7040,7 +7040,7 @@ bool MainWindow::closeViews(QWidget* kept, bool fromTab)
     std::ranges::stable_sort(views, {}, &View::rank);
     for (const View& v : views)
         if (v.canvas)
-            if (const int at = area_->indexOf(v.canvas); at >= 0 && !closeTab(at)) return false;
+            if (const int at = area_->indexOf(v.canvas); at >= 0 && !closeTab(at, true)) return false;
     return true;
 }
 
@@ -7734,7 +7734,7 @@ void MainWindow::saveAll()
     if (savingAll_ || !idleSession()) return;
     savingAll_ = true;
     updateSaveAll();
-    const QPointer<CanvasWidget> active = currentCanvas();
+    std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     const auto modified = [this] {
         QList<QPointer<Session>> documents;
         for (int i = 0; i < area_->count(); ++i) {
@@ -7757,7 +7757,7 @@ void MainWindow::saveAll()
             break;
         }
     }
-    if (active && area_->indexOf(active) >= 0) tabs_->setCurrentIndex(area_->indexOf(active));
+    visit.reset(); // retour au document de départ
     const auto remaining = modified();
     int saved = 0;
     for (const auto& doc : written)
@@ -7787,7 +7787,7 @@ bool MainWindow::closeDocumentView(CanvasWidget* canvas)
     return i < 0 || closeTab(i);
 }
 
-bool MainWindow::closeTab(int index)
+bool MainWindow::closeTab(int index, bool several)
 {
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
@@ -7802,15 +7802,24 @@ bool MainWindow::closeTab(int index)
             Session* session = canvas->session();
             area_->removeDocument(index);
             for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // numéros refaits ; aucun s'il n'en reste qu'une
+            updateActions();
             return true;
         }
     if (canvas->session()->isModified()) {
-        tabs_->setCurrentIndex(index);
+        // Un onglet d'arrière-plan se montre avant la question, sauf dans un cadre ou une fenêtre, ou quand l'actif a une
+        // modification ouverte que ce passage validerait (PhotoCraft #27772)
+        const QPointer<CanvasWidget> before = currentCanvas();
+        const bool open = before && (before->isTransforming() || before->isEditingText() || before->cropPending());
+        const bool shown = before != canvas && (several || (!area_->isFloating(canvas) && area_->frameCount() == 0 && !open));
+        if (shown) tabs_->setCurrentIndex(index);
         const auto answer = QMessageBox::question(this, tr("Fermer le document"),
                                                   tr("Enregistrer les modifications de « %1 » ?").arg(canvas->session()->title()),
                                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
         if (answer == QMessageBox::Cancel) return false;
         if (answer == QMessageBox::Save && !save(canvas)) return false;
+        // Ne pas enregistrer rend l'onglet d'avant
+        if (answer == QMessageBox::Discard && shown && !several && before)
+            if (const int at = area_->indexOf(before); at >= 0) tabs_->setCurrentIndex(at);
     }
     removeDocument(index);
     logHistory(tr("Fermer"), true);
@@ -13809,6 +13818,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         }
         o.dither = look & 1;
         o.reverse = look & 2;
+        if (!op.text.empty() && classic.gradient.classic && !s->grayTarget() && !s->inQuickMask() && !s->spotTarget()) {
+            img::GradientPreset preset = classic.gradient.preset;
+            preset.smoothness = 1;
+            img::setInkToolGradient(o, d.color, preset, {}, {}, classic.gradient.method, classic.gradient.transparency);
+        }
         return s->gradient(from, to, o);
     }
     case Kind::BlendIf: {
@@ -14972,8 +14986,11 @@ void MainWindow::updateActions()
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+    // Le développement RAW ne prend que le RVB et le gris ; dit avant de proposer de pixelliser un texte (PhotoCraft #27219)
+    const bool rawMode = s && (s->doc().color.format.mode == img::ColorMode::Rgb || s->doc().color.format.mode == img::ColorMode::Grayscale);
+    commands_[QStringLiteral("filter.cameraRaw")]->setEnabled(rawMode);
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
-        s && lastFilter_ &&
+        s && lastFilter_ && (rawMode || !lastFilter_->rgbOrGray) &&
         (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
     for (QAction* a : pluginActions_) {
         const bool copy = a->property("layerCopy").toBool();
@@ -16403,6 +16420,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     // Le numéro de série suit le rang de la source : un fichier lu mais illisible donne le sien au suivant, un fichier absent ou
     // un échec pendant l'action garde le sien (PhotoCraft #14875)
     int serial = st.startSerial, done = 0, written = 0;
+    std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     QHash<QString, QString> made; // fichiers écrits par ce traitement → leur source
     for (size_t at = 0; at < items.size(); ++at) {
         Item& item = items[at];
@@ -16457,6 +16475,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         ++done;
         if (report && errors.size() == failures) report->done << item.path;
     }
+    visit.reset();
     actionsPanel_->skipStep = oldSkip;
     actionsPanel_->askContinue = oldAsk;
     // Consigner les erreurs dans un fichier
@@ -18022,6 +18041,7 @@ void MainWindow::removeDocument(int index)
             if (slot.owner == s) slot = {};
     area_->removeDocument(index);
     if (last) cloneSourcePanel_->refresh();
+    updateActions(); // l'onglet suivant était déjà montré : seul le nombre de documents vient de changer
 }
 
 void MainWindow::startRecovery(const QString& dir)

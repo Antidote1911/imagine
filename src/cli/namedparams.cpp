@@ -218,6 +218,7 @@ std::vector<Param> parseSchema(const QString& schema)
             p.loose = p.name == QLatin1String("hue") || p.name == QLatin1String("inBlack") || p.name == QLatin1String("inWhite") ||
                       (p.name.startsWith(QLatin1String("center")) && schema.contains(QLatin1String("\"lens\""))) ||
                       schema.startsWith(QLatin1String("{\"radius\":1..500=1,\"threshold\"")) || // Antipoussière (PhotoCraft #29584)
+                      schema.startsWith(QLatin1String("{\"amount\":0.1..400")) || // Ajout de bruit (PhotoCraft #27299)
                       schema.contains(QLatin1String("\"depthMode\"")); // Extrusion (PhotoCraft #29820)
         } else if (spec.startsWith(QLatin1String("px or"))) p.kind = Param::Position;
         else if (spec == QLatin1String("px") || spec == QLatin1String("px|null") || spec == QLatin1String("number")) p.kind = Param::Number;

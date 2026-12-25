@@ -5351,7 +5351,7 @@ int Session::gradientDropTarget(QPoint p) const
         else if (l.text) hit = img::contentBounds(l).contains(p.x(), p.y()); // entre les lettres aussi
         else if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient) {
             uint8_t px[4]{};
-            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px);
+            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px, static_cast<bool>(l.shape));
             hit = px[3] > 0;
         } else if (l.fill) hit = paints(i);
         else if (!l.smart && l.hasPixels() && !l.fillOpacity && l.blend == img::BlendMode::Normal && !l.advanced.knockout)
@@ -6581,7 +6581,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         const img::Rect frame = img::fillFrame(*layer, doc_.bounds());
         for (int y = 0; y < b.h; ++y) {
             uchar* line = f.image.scanLine(y);
-            img::renderFillRow(*layer->fill, frame, b.x, b.y + y, b.w, line);
+            img::renderFillRow(*layer->fill, frame, b.x, b.y + y, b.w, line, static_cast<bool>(layer->shape));
             for (int x = 0; x < b.w; ++x)
                 for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)]);
         }

@@ -230,6 +230,7 @@ DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
         // Le document actif se montre là où il est : dans son cadre, ou sa fenêtre flottante au premier plan
         QWidget* view = documentAt(index);
         if (!view || rebuilding_) return;
+        noteUsed(view);
         for (QTabWidget* pane : panes_)
             if (pane->indexOf(view) >= 0) pane->setCurrentWidget(view);
         if (FloatFrame* f = frameOf(view)) {
@@ -353,6 +354,9 @@ void DocumentArea::removeDocument(int index)
     const bool emptyPane = std::ranges::any_of(panes_, [](const QTabWidget* pane) { return pane->count() == 0; });
     // Une fenêtre à onglets reste au premier plan : le document qu'elle montre alors devient actif (PhotoCraft #16893)
     if (active && window && window->pane->count() > 0) tabs_->setCurrentIndex(indexOf(window->view()));
+    // De simples onglets : le document utilisé juste avant ; les cadres et les fenêtres montrent leur onglet voisin
+    else if (active && !window && panes_.empty())
+        if (const int last = indexOf(lastUsed(view)); last >= 0) tabs_->setCurrentIndex(last);
     tabs_->removeTab(index);
     if (view) {
         view->hide();
@@ -370,6 +374,31 @@ void DocumentArea::removeDocument(int index)
         dropEmptyPanes();
     }
     showCurrent();
+}
+
+void DocumentArea::noteUsed(QWidget* view)
+{
+    if (visits_ > 0 || !view) return;
+    used_.removeAll(view);
+    used_.removeAll(nullptr);
+    used_.append(view);
+}
+
+QWidget* DocumentArea::lastUsed(const QWidget* except) const
+{
+    for (auto it = used_.crbegin(); it != used_.crend(); ++it)
+        if (*it && *it != except && indexOf(*it) >= 0) return *it;
+    return nullptr;
+}
+
+DocumentArea::Visit::Visit(DocumentArea* area) : area_(area), from_(area->documentAt(area->tabs_->currentIndex())) { ++area->visits_; }
+
+DocumentArea::Visit::~Visit()
+{
+    if (!area_ || --area_->visits_ > 0) return;
+    QWidget* back = from_ && area_->indexOf(from_) >= 0 ? from_.data() : area_->lastUsed();
+    if (const int at = area_->indexOf(back); back && at >= 0) area_->tabs_->setCurrentIndex(at);
+    area_->noteUsed(area_->documentAt(area_->tabs_->currentIndex()));
 }
 
 void DocumentArea::dropEmptyPanes()

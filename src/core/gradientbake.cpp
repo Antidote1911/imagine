@@ -229,6 +229,38 @@ std::vector<std::pair<float, float>> bakeSmoothToolOpacity(std::vector<std::pair
     return baked;
 }
 
+std::vector<std::pair<float, float>> bakeFillOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints,
+                                                    float smoothness, GradientMethod method)
+{
+    // Un fichier garde les milieux en pour cent entiers
+    if (method != GradientMethod::Smooth || std::ranges::any_of(midpoints, [](float m) { return std::round(m * 100) != 50; }))
+        return bakeGradientOpacity(std::move(stops), midpoints, smoothness, method);
+    for (auto& [t, o] : stops) {
+        t = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 0.0f;
+        o = std::isfinite(o) ? std::clamp(o, 0.0f, 1.0f) : 0.0f;
+    }
+    std::ranges::stable_sort(stops, {}, &std::pair<float, float>::first);
+    const auto samples = bakeSmoothToolOpacity(stops, {}, false);
+    if (std::ranges::all_of(stops, [&](const auto& s) { return s.second == stops.front().second; })) return samples;
+    constexpr float kStep = 1.0f / 4095.0f; // plus près d'un arrêt, l'échantillon lui laisse la place
+    std::vector<std::pair<float, float>> out;
+    out.reserve(samples.size() + stops.size());
+    size_t next = 0;
+    for (const auto& sample : samples) {
+        bool gone = false;
+        while (next < stops.size() && stops[next].first - sample.first < kStep) {
+            size_t last = next; // les arrêts confondus : le premier et le dernier
+            while (last + 1 < stops.size() && stops[last + 1].first == stops[next].first) ++last;
+            gone |= sample.first - stops[next].first < kStep;
+            out.push_back(stops[next]);
+            if (stops[last].second != stops[next].second) out.push_back(stops[last]);
+            next = last + 1;
+        }
+        if (!gone) out.push_back(sample);
+    }
+    return out;
+}
+
 std::vector<std::pair<float, float>> bakeDeepMaskLuminance(std::vector<std::pair<float, std::array<float, 3>>> stops, const std::vector<float>& midpoints,
                                                           float smoothness, GradientMethod method)
 {

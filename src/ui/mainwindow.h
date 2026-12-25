@@ -588,7 +588,7 @@ private:
     bool infoMeasured_ = false; // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
     void removeDocument(int index);
-    bool closeTab(int index); // false si l'utilisateur annule
+    bool closeTab(int index, bool several = false); // several : un document parmi ceux qu'une commande ferme ; false si l'utilisateur annule
     bool closeAll(bool fromTab = false);
     int openedDocuments_ = 0; // rang d'ouverture du dernier document
     void resizeBrush(bool larger);

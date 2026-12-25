@@ -6173,6 +6173,8 @@ void CanvasWidget::pointerRelease()
         o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
         const std::vector<img::BlendMode> greyed = img::greyedLayerModes(session_->doc().color.format);
         if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
+        if (g.classic && !session_->grayTarget() && !session_->inQuickMask() && !session_->spotTarget())
+            img::setInkToolGradient(o, session_->doc().color, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency);
         // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
         if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
             if (!g.transparency) preset.opacity.clear(); // « Transparence » décochée : opaque partout

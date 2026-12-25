@@ -13933,6 +13933,87 @@ static void testGradientBake()
     CHECK(img::adjustColor(perceptual, {128, 128, 128, 255}).r + 20 < img::adjustColor(classic, {128, 128, 128, 255}).r);
 }
 
+static void testInkGradient()
+{
+    using namespace img;
+    // Transparence d'un remplissage en Lisse (PhotoCraft #27126) : la courbe de l'outil, à tout lissage
+    const std::vector<std::pair<float, float>> fade{{0, 1.f}, {1, 0.f}};
+    const auto at = [](const std::vector<std::pair<float, float>>& st, float t) {
+        for (size_t k = 0; k + 1 < st.size(); ++k)
+            if (t >= st[k].first && t <= st[k + 1].first && st[k + 1].first > st[k].first)
+                return st[k].second + (st[k + 1].second - st[k].second) * (t - st[k].first) / (st[k + 1].first - st[k].first);
+        return st.back().second;
+    };
+    const auto tool = bakeSmoothToolOpacity(fade, {}, false);
+    for (const float smooth : {0.f, 1.f})
+        for (const float t : {.25f, .5f, .75f}) CHECK(std::abs(at(bakeFillOpacity(fade, {}, smooth, GradientMethod::Smooth), t) - at(tool, t)) < 1e-4f);
+    CHECK(std::abs(at(tool, .5f) - .5f) > .05f);
+    CHECK(bakeFillOpacity(fade, {.504f}, 1, GradientMethod::Smooth) == bakeFillOpacity(fade, {}, 1, GradientMethod::Smooth)); // 50 % une fois enregistré
+    CHECK(bakeFillOpacity(fade, {.3f}, 1, GradientMethod::Smooth) == bakeGradientOpacity(fade, {.3f}, 1, GradientMethod::Smooth));
+    CHECK(bakeFillOpacity(fade, {}, 1, GradientMethod::Classic) == bakeGradientOpacity(fade, {}, 1, GradientMethod::Classic));
+    // Une bande plus fine que deux échantillons, et deux arrêts confondus : une marche
+    const auto band = bakeFillOpacity({{0, 1.f}, {.503f, 1.f}, {.505f, 0.f}, {.507f, 1.f}, {.8f, 1.f}, {.8f, .2f}, {1, .2f}}, {}, 1, GradientMethod::Smooth);
+    CHECK(at(band, .505f) < 1e-4f && at(band, .5f) > .999f && at(band, .51f) > .999f);
+    CHECK(at(band, .7999f) > .99f && at(band, .8001f) < .21f);
+    CHECK(std::ranges::is_sorted(band, {}, &std::pair<float, float>::first));
+
+    // Classique en CMJN (#28532) : chaque encre avance seule, du premier arrêt au second
+    DocumentColor c;
+    c.format = {ColorMode::Cmyk, SampleType::U16};
+    c.setProfile(IccProfile::builtin("coated-cmyk"));
+    const std::array<float, 3> red{1, 0, 0}, blue{0, 0, 1};
+    const auto a = rgbToCmyk(red, c.cmyk.get()), b = rgbToCmyk(blue, c.cmyk.get());
+    const auto expected = [&](size_t i, float u) { return a[i] + (b[i] - a[i]) * classicWeight(u); };
+    CHECK(std::abs(classicWeight(.25f) - .203125f) < 1e-6f);
+    GradientOptions o;
+    o.dither = false;
+    const GradientPreset preset{.colors = {{0, GradientPreset::Source::Foreground, {}}, {1, GradientPreset::Source::Background, {}}}, .smoothness = 1};
+    CHECK(setInkToolGradient(o, c, preset, red, blue, GradientMethod::Classic, true));
+    Document d(100, 1);
+    d.color = c;
+    Layer l;
+    l.pixels.setColor(std::make_shared<const DocumentColor>(c));
+    fillGradient(l, {0, 0, 100, 1}, {.5f, 0}, {100.5f, 0}, o, {});
+    std::vector<float> px(500);
+    readNative(l.pixels, c, {0, 0, 100, 1}, px.data());
+    for (const int x : {26, 51, 76})
+        for (size_t i = 0; i < 4; ++i) CHECK(std::abs(px[static_cast<size_t>(x) * 5 + i] - expected(i, (static_cast<float>(x) - 1) / 100)) < .002f);
+    // À moitié, sur un pixel vide : les mêmes encres, sous une demi-opacité
+    Layer half;
+    half.pixels.setColor(std::make_shared<const DocumentColor>(c));
+    o.fill.opacity = .5f;
+    fillGradient(half, {0, 0, 100, 1}, {.5f, 0}, {100.5f, 0}, o, {});
+    std::vector<float> faint(500);
+    readNative(half.pixels, c, {0, 0, 100, 1}, faint.data());
+    for (size_t i = 0; i < 4; ++i) CHECK(std::abs(faint[51 * 5 + i] - px[51 * 5 + i]) < 1e-3f);
+    CHECK(std::abs(faint[51 * 5 + 4] - .5f) < .01f);
+    // Ce qui n'a pas été mesuré garde sa rampe
+    const auto refused = [&](const auto& change) {
+        GradientOptions other;
+        other.dither = false;
+        GradientPreset g = preset;
+        DocumentColor color = c;
+        GradientMethod method = GradientMethod::Classic;
+        change(other, g, color, method);
+        return !setInkToolGradient(other, color, g, red, blue, method, true) && other.inkStops.empty();
+    };
+    CHECK(refused([](auto& v, auto&, auto&, auto&) { v.dither = true; }));
+    CHECK(refused([](auto& v, auto&, auto&, auto&) { v.fill.mode = BlendMode::Multiply; }));
+    CHECK(refused([](auto&, auto& g, auto&, auto&) { g.smoothness = .5f; }));
+    CHECK(refused([](auto&, auto& g, auto&, auto&) { g.opacity = {{0, 1.f}, {1, 0.f}}; }));
+    CHECK(refused([](auto&, auto&, auto& color, auto&) { color.format.sample = SampleType::F32; }));
+    CHECK(refused([](auto&, auto&, auto&, auto& method) { method = GradientMethod::Smooth; }));
+    // Le calque de remplissage : la même rampe
+    Layer fill;
+    fill.fill = std::make_shared<const FillContent>(FillContent{.kind = FillContent::Kind::Gradient, .stops = {{0, red}, {1, blue}}, .smoothness = 1, .angle = 0});
+    std::vector<float> layer(500);
+    fillNative(fill, {0, 0, 100, 1}, c, {0, 0, 100, 1}, layer.data());
+    for (const int x : {25, 50, 75}) {
+        const float u = fillGradientPosition(*fill.fill, {0, 0, 100, 1}, static_cast<float>(x) + .5f, .5f);
+        for (size_t i = 0; i < 4; ++i) CHECK(std::abs(layer[static_cast<size_t>(x) * 5 + i] - expected(i, u)) < .002f);
+    }
+}
+
 static void testTurnAdjustmentMask()
 {
     // Calque de réglage : la rotation tourne son masque autour du centre de son contenu (PhotoCraft)
@@ -47582,6 +47663,7 @@ static void testFrequencySeparation()
     X(testAdvancedBlending) \
     X(testTurnAdjustmentMask) \
     X(testGradientBake) \
+    X(testInkGradient) \
     X(testCurvesPencil) \
     X(testSpatialAdjustments) \
     X(testClarityDehaze) \

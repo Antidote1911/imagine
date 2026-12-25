@@ -71,7 +71,8 @@ float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, b
 // Simuler : l'écart ajouté au pixel (x, y), en niveaux (−0,5 à 0,5)
 float fillDither(int x, int y);
 // Pixels prémultipliés opaques du remplissage sur une ligne du document (count pixels depuis x, y)
-void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out);
+// shape : fond ou contour d'une forme, dont la transparence garde la courbe partagée (bakeFillOpacity)
+void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out, bool shape = false);
 
 // Arrêts d'un dégradé Classique sans lissage, chaque milieu devenu un arrêt : l'interpolation reste celle des valeurs données
 template <class T> void splitMidpoints(std::vector<std::pair<float, T>>& stops, const std::vector<float>& midpoints)

@@ -17171,6 +17171,44 @@ private slots:
         QCOMPARE(answers(tabMenu("file.closeOthers")), (QStringList{"C", "B", "A", "E"}));
         QCOMPARE(names(), QStringList{"D"});
         docs["D"]->session()->markSaved(QStringLiteral("/tmp/x.png"));
+        const auto shown = [&] { return docs.key(w.currentCanvas()); };
+        // Le document qui revient est le dernier utilisé, pas l'onglet voisin (PhotoCraft #27768)
+        seven("A");
+        act("K1");
+        act("D");
+        act("K2");
+        QCOMPARE(answers(menu("file.close")), QStringList{});
+        QCOMPARE(shown(), QStringLiteral("D"));
+        // Un onglet d'arrière-plan modifié se montre avant la question ; Ne pas enregistrer rend celui d'avant (#27772)
+        const auto closeTab = [&](const char* name) {
+            return [&w, &docs, name] { emit w.documentArea()->closeRequested(w.documentArea()->indexOf(docs[QLatin1String(name)])); };
+        };
+        QCOMPARE(answers(closeTab("B")), QStringList{"B"});
+        QCOMPARE(shown(), QStringLiteral("D"));
+        QVERIFY(!names().contains(QStringLiteral("B")));
+        QCOMPARE(answers(closeTab("C"), "C"), QStringList{"C"}); // Annuler le laisse montré
+        QCOMPARE(shown(), QStringLiteral("C"));
+        // Une transformation ouverte dans l'actif n'est pas validée par la question
+        act("E");
+        docs["E"]->session()->doc().activeLayer()->pixels.fillRect({1, 1, 4, 4}, {200, 20, 20, 255});
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(docs["E"]->isTransforming());
+        QCOMPARE(answers(closeTab("C")), QStringList{"E"}); // l'actif reste montré
+        QVERIFY(docs["E"]->isTransforming() && !names().contains(QStringLiteral("C")));
+        docs["E"]->cancelTransform();
+        // Un parcours ne compte pas : au retour, l'ordre d'utilisation est celui d'avant
+        act("K1");
+        act("D");
+        {
+            DocumentArea::Visit visit(w.documentArea());
+            act("A");
+            act("E");
+        }
+        QCOMPARE(shown(), QStringLiteral("D"));
+        docs["D"]->session()->markSaved(QStringLiteral("/tmp/x.png"));
+        QCOMPARE(answers(menu("file.close")), QStringList{});
+        QCOMPARE(shown(), QStringLiteral("K1"));
+        for (const QString& name : names()) docs[name]->session()->markSaved(QStringLiteral("/tmp/x.png"));
     }
 
     void canvasScrollBars()
@@ -88877,6 +88915,10 @@ private slots:
         const QImage seven = noise(QStringLiteral("{\"amount\":40,\"seed\":7}"));
         QVERIFY(!seven.isNull() && seven == noise(QStringLiteral("{\"seed\":7,\"amount\":40}")) && seven != noise(QStringLiteral("{\"amount\":40,\"seed\":8}")));
         QCOMPARE(noise(QStringLiteral("{\"amount\":40}")), noise(QStringLiteral("{\"amount\":40,\"seed\":0}")));
+        // Hors de ses bornes, la quantité est la plus proche permise (PhotoCraft #27299) ; un texte reste refusé
+        QCOMPARE(noise(QStringLiteral("{\"amount\":500,\"seed\":7}")), noise(QStringLiteral("{\"amount\":400,\"seed\":7}")));
+        QCOMPARE(noise(QStringLiteral("{\"amount\":-5,\"seed\":7}")), noise(QStringLiteral("{\"amount\":0.1,\"seed\":7}")));
+        QVERIFY(noise(QStringLiteral("{\"amount\":\"fort\"}")).isNull());
         // Dispersion : la carte est un fichier, un document ouvert ou l'un de ses calques
         QImage red(8, 8, QImage::Format_RGB32);
         red.fill(QColor(255, 128, 128));

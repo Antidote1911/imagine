@@ -29,6 +29,19 @@ public:
     // Nouvel onglet, actif : juste après « after », sinon à la suite, dans le cadre ou la fenêtre flottante du document actif ;
     // floating : dans sa propre fenêtre flottante
     void addDocument(QWidget* view, const QWidget* after = nullptr, bool floating = false);
+    // Pendant un parcours (Tout enregistrer, Traitement par lots), un document rendu actif ne compte pas comme utilisé. À la
+    // fin, le document de départ redevient actif ou, s'il est fermé, le dernier utilisé (PhotoCraft #27768).
+    class Visit {
+    public:
+        explicit Visit(DocumentArea* area);
+        ~Visit();
+        Visit(const Visit&) = delete;
+        Visit& operator=(const Visit&) = delete;
+
+    private:
+        QPointer<DocumentArea> area_;
+        QPointer<QWidget> from_;
+    };
     void removeDocument(int index);  // l'onglet et sa vue (supprimée plus tard)
     QWidget* documentAt(int index) const;
     // Le document que la barre d'onglets montre, même quand une fenêtre flottante est active ; nul avec plusieurs cadres
@@ -113,6 +126,10 @@ private:
     void cascadeFrames(const std::function<QSize(FloatFrame*)>& size);
     bool tileFloating();
     void putAwayFrames();              // selon fullScreen_ et les documents flottants
+    void noteUsed(QWidget* view);
+    QWidget* lastUsed(const QWidget* except = nullptr) const; // le document ouvert utilisé le plus récemment
+    QList<QPointer<QWidget>> used_;                           // du plus ancien au plus récent
+    int visits_ = 0;
     void restoreFrames();              // toutes, avant de les disposer autrement
     void showLastTab();
     void showBehindFloat(); // sous une fenêtre flottante active, les onglets montrent un document ancré, pas une page vide

@@ -57,7 +57,7 @@ public:
     {
         if (pixels.empty()) return stroke.color;
         if (last != y) {
-            renderFillRow(*stroke.paint, frame, area.x, area.y + y, area.w, pixels.data());
+            renderFillRow(*stroke.paint, frame, area.x, area.y + y, area.w, pixels.data(), true);
             last = y;
         }
         const auto* p = pixels.data() + size_t(x) * 4;
@@ -2739,7 +2739,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             if (input != r) std::fill_n(masked.data(), static_cast<size_t>(r.w) * 4, uint8_t(0));
             if (!input.empty() && r.y + y >= input.y && r.y + y < input.bottom()) {
                 uint8_t* const at = masked.data() + static_cast<size_t>(input.x - r.x) * 4;
-                if (plain.empty()) renderFillRow(*l.fill, frame, input.x, r.y + y, input.w, at);
+                if (plain.empty()) renderFillRow(*l.fill, frame, input.x, r.y + y, input.w, at, static_cast<bool>(l.shape));
                 else std::copy(plain.begin(), plain.end(), at);
             }
             if (const uint8_t* values = rows.row(r.y + y))
@@ -3068,7 +3068,7 @@ void rasterizeFill(Layer& l, Rect canvas)
         return;
     }
     for (int y = canvas.y; y < canvas.bottom(); ++y) {
-        renderFillRow(*l.fill, frame, canvas.x, y, canvas.w, row.data());
+        renderFillRow(*l.fill, frame, canvas.x, y, canvas.w, row.data(), static_cast<bool>(l.shape));
         l.pixels.writeRect({canvas.x, y, canvas.w, 1}, row.data(), canvas.w * 4);
     }
     l.fill.reset();

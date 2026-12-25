@@ -923,5 +923,5 @@ std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session)
     const bool ok = session->applyFilterNow(makeFilter(session, fn), label);
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
-    return LastFilter{label, fn};
+    return LastFilter{.name = label, .fn = fn, .rgbOrGray = true};
 }
