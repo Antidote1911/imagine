@@ -76555,7 +76555,7 @@ private slots:
     {
         const auto restore = qScopeGuard([] { i18n::setLanguage(QStringLiteral("fr")); });
         const auto& all = i18n::languages();
-        QCOMPARE(int(all.size()), 35);
+        QCOMPARE(int(all.size()), 39);
         QCOMPARE(all.front().code, QStringLiteral("en"));
         QStringList names;
         for (const auto& l : all) names << l.name;
@@ -76564,7 +76564,7 @@ private slots:
         // Étiquettes du système
         for (const auto& [tag, code] : {std::pair{"de_AT.UTF-8", "de"}, {"zh-TW", "zh-hant"}, {"zh_CN.UTF-8", "zh-hans"}, {"zh-Hant-HK", "zh-hant"},
                                         {"zh-Hans-TW", "zh-hans"}, {"pt-PT", "pt-br"}, {"sr_RS@latin", "sr-latn"}, {"nn-NO", "nb"}, {"iw", "he"},
-                                        {"fr-CA", "fr"}, {"C", "en"}, {"POSIX", "en"}, {"eo", ""}, {"", ""}})
+                                        {"fr-CA", "fr"}, {"kn_IN.UTF-8", "kn"}, {"or-IN", "or"}, {"C", "en"}, {"POSIX", "en"}, {"eo", ""}, {"", ""}})
             QCOMPARE(i18n::fromTag(QLatin1String(tag)), QLatin1String(code));
         static const QRegularExpression place(QStringLiteral("%L?\\d+"));
         const auto places = [](const QString& text) {
@@ -76610,7 +76610,7 @@ private slots:
         QCOMPARE(files("ja", 1), QStringLiteral("%n file")); // sans traduction : la forme anglaise
         QCOMPARE(files("ja", 2), QStringLiteral("%n files"));
         for (const auto& [code, n, form] : {std::tuple{"ar", 0, 0}, {"ar", 2, 2}, {"ar", 103, 3}, {"ar", 11, 4}, {"ar", 100, 5}, {"he", 2, 1}, {"cs", 4, 1}, {"cs", 5, 2},
-                                            {"ro", 0, 1}, {"ro", 119, 1}, {"ro", 20, 2}, {"tr", 1, 0}, {"tr", 2, 1}})
+                                            {"ro", 0, 1}, {"ro", 119, 1}, {"ro", 20, 2}, {"tr", 1, 0}, {"tr", 2, 1}, {"gu", 0, 0}, {"kn", 2, 1}, {"ml", 0, 1}, {"or", 1, 0}})
             QCOMPARE(i18n::pluralForm(QLatin1String(code), n), form);
 
         // Menus, touches d'accès aux commandes et capture

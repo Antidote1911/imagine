@@ -43,7 +43,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   calques ni frappes. Aucun envoi automatique. Fermer normalement Imagine ou désactiver le diagnostic efface
   le journal en cours. Les dix derniers rapports restent consultables et peuvent être supprimés individuellement.
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
-  en français, en anglais ou dans 33 langues traduites en partie (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
+  en français, en anglais ou dans 37 langues traduites en partie (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
   ordinaire ; un panneau glissé sur une colonne d'icônes s'y range ; la double flèche en tête d'une colonne la réduit en
   icônes ou la rouvre) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,

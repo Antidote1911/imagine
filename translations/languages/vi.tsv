@@ -5,6 +5,10 @@
  pixels	Pixel
 %1 (%2)	%1 (%2)
 %1 (was %2)	%1 (trước là %2)
+%1 B	%1 B
+%1 GB	%1 GB
+%1 KB	%1 KB
+%1 MB	%1 MB
 %1 h ago	%1 giờ trước
 %1 min ago	%1 phút trước
 %1 px x %2 px (%3 ppi)	%1 px x %2 px (%3 ppi)
@@ -108,7 +112,7 @@ Align vertical centers	Căn các tâm dọc
 Align with Layer	Căn với lớp
 Align:	Căn chỉnh:
 Aligned	Căn chỉnh
-Alignment:	Căn lề:
+Alignment:	Căn chỉnh:
 All	Tất cả
 All Caps	Chữ hoa
 All Layers	Mọi lớp
@@ -283,6 +287,7 @@ Bold Italic	Đậm nghiêng
 Border	Viền
 Border Thickness	Độ dày viền
 Border...	Viền…
+Border:	Viền:
 Border…	Viền…
 Both	Cả hai
 Both Axes	Cả hai trục
@@ -375,6 +380,7 @@ Check All Layers	Kiểm tra mọi lớp
 Check Spelling	Kiểm tra chính tả
 Check Spelling…	Kiểm tra chính tả…
 Check for Updates…	Kiểm tra bản cập nhật…
+Checkerboard	Ô bàn cờ
 Chisel Hard	Đục cứng
 Chisel Soft	Đục mềm
 Choke:	Thu hẹp:
@@ -657,6 +663,7 @@ Data Sets as Files…	Tập dữ liệu thành tệp…
 Data Sets…	Tập dữ liệu…
 Date Taken:	Ngày chụp:
 Date and Time	Ngày và giờ
+Date created	Ngày tạo
 Day for Night	Ngày đổi thành đêm
 De-Interlace	Khử xen kẽ
 De-Interlace…	Khử xen kẽ…
@@ -933,6 +940,7 @@ File Settings	Cài đặt tệp
 File:	Tệp:
 Files	Tệp
 Fill	Độ tô
+Fill Color…	Màu tô…
 Fill Content	Nội dung tô
 Fill Layer	Lớp tô
 Fill Opacity	Độ mờ tô
@@ -1175,7 +1183,7 @@ Highlight:	Vùng sáng:
 Highlights	Vùng sáng
 Highlights from:	Vùng sáng từ:
 Highlights:	Vùng sáng:
-Hindi	Hindi
+Hindi	Tiếng Hindi
 Histogram	Histogram
 Histories	Lịch sử
 History	Lịch sử
@@ -1282,7 +1290,9 @@ JPEG Options	Tùy chọn JPEG
 Jag:	Răng cưa:
 Japanese	Tiếng Nhật
 Just now	vừa xong
+Justification	Căn đều
 Justification:	Căn đều:
+Justification…	Căn đều…
 Justify All	Căn đều tất cả
 Justify Last Centered	Căn đều, dòng cuối giữa
 Justify Last Left	Căn đều, dòng cuối trái
@@ -1490,6 +1500,7 @@ Mask Incomplete Blocks	Che các khối chưa hoàn chỉnh
 Mask Options	Tùy chọn mặt nạ
 Masked Areas	Vùng được che
 Masking	Che
+Masks	Các mặt nạ
 Mask…	Mặt nạ…
 Master	Chính
 Match All	Đồng bộ tất cả
@@ -2364,7 +2375,7 @@ Speckle	Lấm tấm
 Speed:	Tốc độ:
 Spell check complete.	Đã kiểm tra chính tả xong.
 Spelling	Chính tả
-Spherize	Cầu hoá
+Spherize	Cầu hóa
 Spherize…	Cầu hóa…
 Spin	Xoáy
 Spin Blur	Làm mờ xoáy

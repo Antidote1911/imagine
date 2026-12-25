@@ -5,6 +5,10 @@
  pixels	Pixels
 %1 (%2)	%1 (%2)
 %1 (was %2)	%1 (antes %2)
+%1 B	%1 B
+%1 GB	%1 GB
+%1 KB	%1 KB
+%1 MB	%1 MB
 %1 h ago	há %1 h
 %1 min ago	há %1 min
 %1 px x %2 px (%3 ppi)	%1 px x %2 px (%3 ppi)
@@ -48,6 +52,7 @@
 8 bits/channel	8 bits/canal
 90° Clockwise	90° no sentido horário
 90° Counter Clockwise	90° no sentido anti-horário
+A:	A:
 AI Integrations	Integrações de IA
 AI Integrations…	Integrações de IA…
 Absolute	Absoluto
@@ -158,11 +163,14 @@ Apply Layer Mask	Aplicar máscara de camada
 Apply Per Tip	Aplicar por ponta
 Arbitrary…	Arbitrário…
 Arc	Arco
+Arc Lower	Arco inferior
+Arc Upper	Arco superior
 Arch	Arco inferior
 Area	Área
 Area:	Área:
 Around Center	Ao redor do centro
 Arrange	Organizar
+Arrowheads	Pontas de seta
 Arrows	Setas
 Art History Brush	Pincel do histórico da arte
 Art History Brush Tool	Ferramenta Pincel do histórico da arte
@@ -188,6 +196,7 @@ Assign Profile…	Atribuir perfil…
 Assign working space	Atribuir espaço de trabalho
 Attempt to Automatically Align Source Images	Tentar alinhar automaticamente as imagens de origem
 Author	Autor
+Author Title:	Cargo do autor:
 Author:	Autor:
 Auto	Automático
 Auto Add/Delete	Adicionar/excluir automaticamente
@@ -224,6 +233,7 @@ Background:	Plano de fundo:
 Balance	Equilíbrio
 Bas Relief	Baixo-relevo
 Base Tree Type:	Tipo de árvore base:
+Based On	Com base em
 Baseline	Linha de base
 Baseline ("Standard")	Linha de base ("Padrão")
 Baseline Optimized	Linha de base otimizada
@@ -292,6 +302,7 @@ Bold Italic	Negrito itálico
 Border	Borda
 Border Thickness	Espessura da borda
 Border...	Borda…
+Border:	Borda:
 Border…	Borda…
 Both	Ambas
 Both Axes	Ambos os eixos
@@ -333,6 +344,7 @@ Bundle Arrow-Key Nudges	Agrupar deslocamentos com as setas
 Burlap	Aniagem
 Burn Tool	Ferramenta Superexposição
 Button Mode	Modo de botão
+CMYK	CMYK
 CMYK Color	Cor CMYK
 CMYK Sliders	Controles deslizantes CMYK
 CMYK Spectrum	Espectro CMYK
@@ -347,6 +359,7 @@ Camera Data	Dados da câmera
 Camera Make	Fabricante da câmera
 Camera Model	Modelo da câmera
 Cancel	Cancelar
+Cancel Transform	Cancelar transformação
 Cancel transform (Esc)	Cancelar transformação (Esc)
 Canvas	Tela de pintura
 Canvas Extension Color:	Cor da extensão da tela de pintura:
@@ -479,6 +492,7 @@ Color Profile:	Perfil de cores:
 Color Range	Intervalo de cores
 Color Range…	Intervalo de cores…
 Color Replacement Tool	Ferramenta Substituição de cor
+Color Sampler Tool	Ferramenta Amostrador de cores
 Color Settings…	Configurações de cores…
 Color Space	Espaço de Cor
 Color Table	Tabela de cores
@@ -497,7 +511,10 @@ Columns:	Colunas:
 Combine Shapes	Combinar formas
 Command	Comando
 Comment:	Comentário:
+Commit Transform	Confirmar transformação
 Compatibility:	Compatibilidade:
+Concavity	Concavidade
+Concavity:	Concavidade:
 Concise	Conciso
 Conditional Mode Change	Alteração de modo condicional
 Conditional Mode Change…	Alteração de modo condicional…
@@ -545,6 +562,9 @@ Convert to Shape	Converter em forma
 Convert to Smart Object	Converter em objeto inteligente
 Convert to sRGB	Converter para sRGB
 Convert to the working space (%1)	Converter para o espaço de trabalho (%1)
+Cooling Filter (80)	Filtro frio (80)
+Cooling Filter (82)	Filtro frio (82)
+Cooling Filter (LBB)	Filtro frio (LBB)
 Copies:	Cópias:
 Copy	Copiar
 Copy Color as HTML	Copiar cor como HTML
@@ -650,6 +670,7 @@ Cyans	Cianos
 Cyans:	Cianos:
 Cycle Orientation	Alternar orientação
 Cycle Overlay	Alternar sobreposição
+Cyrillic	Cirílico
 D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC widescreen (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
@@ -712,6 +733,7 @@ Delete Filter Mask	Excluir máscara de filtro
 Delete Frame	Excluir quadro
 Delete Group	Excluir grupo
 Delete Group…	Excluir grupo…
+Delete Hidden Layers	Excluir camadas ocultas
 Delete Layer	Excluir camada
 Delete Layer Comp	Excluir composição de camadas
 Delete Layer Mask	Excluir máscara de camada
@@ -883,6 +905,8 @@ Enable Smart Filters	Ativar filtros inteligentes
 Enable Vector Mask	Ativar máscara vetorial
 Enable airbrush-style build-up effects	Ativar efeitos de acúmulo no estilo aerógrafo
 Enabled	Ativado
+End	Fim
+End:	Fim:
 Enhance Edge	Aprimorar borda
 Enhanced Controls	Controles aprimorados
 Enhanced Controls…	Controles aprimorados…
@@ -963,6 +987,7 @@ File Settings	Configurações do arquivo
 File:	Arquivo:
 Files	Arquivos
 Fill	Preenchimento
+Fill Color…	Cor do preenchimento…
 Fill Content	Conteúdo do preenchimento
 Fill Layer	Camada de preenchimento
 Fill Opacity	Opacidade do preenchimento
@@ -1054,6 +1079,7 @@ Foreground to Background	Primeiro plano para plano de fundo
 Foreground/Background Jitter	Variação de primeiro plano/plano de fundo
 Format Options	Opções de formato
 Format:	Formato:
+Forward	Avançar
 Fractions	Frações
 Fragment	Fragmento
 Frame	Quadro
@@ -1141,6 +1167,7 @@ Gray:	Cinza:
 Grayscale	Tons de cinza
 Grayscale Ramp	Rampa de tons de cinza
 Grayscale Slider	Controle deslizante de tons de cinza
+Greek	Grego
 Green	Verde
 Green:	Verde:
 Greens	Verdes
@@ -1223,6 +1250,7 @@ History States:	Estados do histórico:
 Home	Início
 Horizontal	Horizontal
 Horizontal Centers	Centros horizontais
+Horizontal Distortion:	Distorção horizontal:
 Horizontal Only	Apenas horizontal
 Horizontal Scale:	Escala horizontal:
 Horizontal Type Mask Tool	Ferramenta Máscara de texto horizontal
@@ -1259,6 +1287,7 @@ Import Brushes (.abr)	Importar pincéis (.abr)
 Import Brushes…	Importar pincéis…
 Import Options	Opções de importação
 Import Swatches…	Importar amostras…
+Import as New Group	Importar como novo grupo
 Import keyboard shortcuts?	Importar atalhos de teclado?
 Import…	Importar…
 Impressionist	Impressionista
@@ -1321,7 +1350,9 @@ JPEG Options	Opções de JPEG
 Jag:	Serrilhado:
 Japanese	Japonês
 Just now	agora mesmo
+Justification	Justificação
 Justification:	Justificação:
+Justification…	Justificação…
 Justify All	Justificar tudo
 Justify Last Centered	Justificar com a última linha centralizada
 Justify Last Left	Justificar com a última linha à esquerda
@@ -1360,6 +1391,9 @@ Last	Último
 Last Document State	Último estado do documento
 Last Filter	Último filtro
 Later	Mais tarde
+Latin 1	Latim 1
+Latin Extended-A	Latim estendido-A
+Latin Extended-B	Latim estendido-B
 Layer	Camada
 Layer 	Camada
 Layer Bounds	Limites da camada
@@ -1513,6 +1547,7 @@ Make Layer Visibility Changes Undoable	Permitir desfazer alterações de visibil
 Make Portrait	Tornar retrato
 Make Ramp Web Safe	Tornar rampa segura para a Web
 Make Selection	Fazer seleção
+Make Selection from Path	Criar seleção a partir do demarcador
 Make Selection...	Fazer seleção…
 Make Selection…	Fazer seleção…
 Make Symmetry Path	Criar demarcador de simetria
@@ -1614,6 +1649,7 @@ Model:	Modelo:
 Modifier Keys	Teclas modificadoras
 Modify	Modificar
 Monitor RGB	RGB do monitor
+Monitor profile:	Perfil do monitor:
 Monochromatic	Monocromático
 Monochrome	Monocromático
 More Options…	Mais opções…
@@ -1851,6 +1887,7 @@ Pencil	Lápis
 Pencil Tool	Ferramenta Lápis
 Pencil Width	Largura do lápis
 Percent	Porcentagem
+Percentile:	Percentil:
 Perceptual	Perceptivo
 Performance	Desempenho
 Performance…	Desempenho…
@@ -2192,6 +2229,7 @@ Save As	Salvar como
 Save As…	Salvar como…
 Save Default Type Styles	Salvar estilos de texto padrão
 Save Image Pyramid	Salvar pirâmide de imagem
+Save Path	Salvar demarcador
 Save Pixel Aspect Ratio	Salvar proporção de pixels
 Save Preset...	Salvar predefinição…
 Save Preset…	Salvar predefinição…
@@ -2345,6 +2383,7 @@ Show Overlay	Mostrar sobreposição
 Show Sampling Area	Mostrar área de amostragem
 Show Sampling Ring	Mostrar anel de amostragem
 Show Slice Numbers	Mostrar números das fatias
+Show Statistics	Mostrar estatísticas
 Show Transformation Values:	Mostrar valores de transformação:
 Show in Folder	Mostrar na pasta
 Show:	Mostrar:
@@ -2461,7 +2500,9 @@ Standard Screen Mode	Modo de tela padrão
 Star	Estrela
 Star Ratio	Proporção da estrela
 Star Ratio:	Proporção da estrela:
+Start	Início
 Start At:	Começar em:
+Start:	Início:
 Statistics	Estatísticas
 Statistics…	Estatísticas…
 Status Information	Informações de status
@@ -2537,6 +2578,14 @@ Tabloid	Tabloide
 Taper:	Afinamento:
 Targa Options	Opções de Targa
 Target	Alvo
+Target Channel 3	Canal de destino 3
+Target Channel 4	Canal de destino 4
+Target Channel 5	Canal de destino 5
+Target Channel 6	Canal de destino 6
+Target Channel 7	Canal de destino 7
+Target Channel 8	Canal de destino 8
+Target Channel 9	Canal de destino 9
+Target Composite Channel	Canal de destino composto
 Target Path	Demarcador de destino
 Target:	Destino:
 Technique:	Técnica:
@@ -2631,6 +2680,7 @@ Type:	Tipo:
 Type…	Tipo…
 UI Font Size:	Tamanho da fonte da interface:
 Unavailable in this color mode	Indisponível neste modo de cor
+Uncached Refresh	Atualizar sem cache
 Undefined Areas	Áreas não definidas
 Underline	Sublinhado
 Underlying Layer:	Camada subjacente:
@@ -2687,6 +2737,7 @@ Version	Versão
 Version %1	Versão %1
 Vertical	Vertical
 Vertical Centers	Centros verticais
+Vertical Distortion:	Distorção vertical:
 Vertical Only	Apenas vertical
 Vertical Scale:	Escala vertical:
 Vertical Type Mask Tool	Ferramenta Máscara de texto vertical
@@ -2717,6 +2768,9 @@ W	L
 W x H x Resolution	L x A x Resolução
 W:	W:
 WIA Support…	Suporte a WIA…
+Warming Filter (81)	Filtro quente (81)
+Warming Filter (85)	Filtro quente (85)
+Warming Filter (LBA)	Filtro quente (LBA)
 Warning	Aviso
 Warp	Deformar
 Warp Text	Deformar texto
@@ -2745,6 +2799,7 @@ White Intensity	Intensidade do branco
 White Is High	Branco é alto
 White Matte	Fundo branco
 Whites	Brancos
+Whole Word	Palavra inteira
 Wide Blurry	Largo e desfocado
 Wide Sharp	Largo e nítido
 Width	Largura
@@ -2760,6 +2815,7 @@ Working Black Plate	Chapa preta de trabalho
 Working CMY Plates	Chapas CMY de trabalho
 Working CMYK	CMYK de trabalho
 Working Cyan Plate	Chapa ciano de trabalho
+Working Gray	Cinza de trabalho
 Working Magenta Plate	Chapa magenta de trabalho
 Working Space	Espaço de trabalho
 Working Spaces	Espaços de trabalho
@@ -2791,10 +2847,11 @@ Zoom in	Aumentar zoom
 Zoom out	Diminuir zoom
 Zoom with Scroll Wheel	Zoom com a roda de rolagem
 Zoom with Trackpad Pinch	Zoom com pinça no trackpad
+a:	A:
 adjustment	Ajuste
 adjustment layer	Camada de ajuste
 black	Ultranegrito
-blue	Azul
+blue	azul
 channels	Canais
 color management	Gerenciamento de cores
 compression	Compressão
@@ -2806,7 +2863,7 @@ enabled	Ativado
 f-stop:	Abertura:
 files	Arquivos
 fill	Preenchimento
-green	Verde
+green	verde
 image	Imagem
 inches	Polegadas
 layer	Camada
@@ -2822,7 +2879,7 @@ pixel	Pixel
 pixels	Pixels
 pixels/inch	Pixels/polegada
 plug-ins	Plug-ins
-red	Vermelho
+red	vermelho
 seconds	segundos
 shape	Forma
 slice	Fatia

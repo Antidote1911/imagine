@@ -291,6 +291,7 @@ Bold Italic	Podebljani kurziv
 Border	Obod
 Border Thickness	Debljina oboda
 Border...	Obod…
+Border:	Obod:
 Border…	Obod…
 Both	Oba
 Both Axes	Obe ose
@@ -961,6 +962,7 @@ File Settings	Podešavanja datoteke
 File:	Datoteka:
 Files	Datoteke
 Fill	Popuna
+Fill Color…	Boja popune…
 Fill Content	Sadržaj popune
 Fill Layer	Sloj popune
 Fill Opacity	Neprozirnost popune
@@ -1315,7 +1317,9 @@ Italic	Kurziv
 JPEG Options	JPEG opcije
 Jag:	Nazubljenost:
 Japanese	Japanski
+Justification	Obostrano poravnanje
 Justification:	Obostrano poravnanje:
+Justification…	Obostrano poravnanje…
 Justify All	Obostrano poravnaj sve redove
 Justify Last Centered	Obostrano, poslednji red centriran
 Justify Last Left	Obostrano, poslednji red levo

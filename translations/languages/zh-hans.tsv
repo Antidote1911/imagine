@@ -252,6 +252,7 @@ Bold	粗体
 Border	边框
 Border Thickness	边框粗细
 Border...	边界…
+Border:	边框:
 Border…	边界…
 Both	两者
 Both Axes	双轴
@@ -843,6 +844,7 @@ File Settings	文件设置
 File:	文件:
 Files	文件
 Fill	填充
+Fill Color…	填充颜色…
 Fill Content	填充内容
 Fill Layer	填充图层
 Fill Opacity	填充不透明度
@@ -1146,7 +1148,9 @@ Italic	斜体
 JPEG Options	JPEG 选项
 Japanese	日语
 Just now	刚刚
+Justification	对齐设置
 Justification:	对齐设置:
+Justification…	对齐设置…
 Justify All	全部两端对齐
 Justify Last Centered	两端对齐，末行居中
 Justify Last Left	两端对齐，末行左对齐

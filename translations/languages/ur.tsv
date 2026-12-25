@@ -285,6 +285,7 @@ Bold Italic	بولڈ ترچھا
 Border	بارڈر
 Border Thickness	بارڈر کی موٹائی
 Border...	بارڈر…
+Border:	بارڈر:
 Border…	بارڈر…
 Both	دونوں
 Both Axes	دونوں محور
@@ -947,6 +948,7 @@ File Settings	فائل کی ترتیبات
 File:	فائل:
 Files	فائلیں
 Fill	بھریں
+Fill Color…	بھرائی رنگ…
 Fill Content	مواد بھریں
 Fill Layer	بھرائی تہہ
 Fill Opacity	بھرائی کا دھندلاپن
@@ -1258,6 +1260,7 @@ Indigo	انڈیگو
 Infinite	لامحدود
 Inflate	پھولائیں
 Info	معلومات
+Info Panel Options	معلوماتی پینل کے اختیارات
 Initial Direction	ابتدائی سمت
 Ink Characteristics	سیاہی کی خصوصیات
 Ink Outlines	سیاہی کے خاکے
@@ -1297,7 +1300,9 @@ Isolate Layers	تہیں الگ کریں
 Italic	ترچھا
 JPEG Options	JPEG اختیارات
 Jag:	جیگ:
+Justification	جسٹیفیکیشن
 Justification:	جسٹیفیکیشن:
+Justification…	جسٹیفیکیشن…
 Justify All	سب جسٹیفائی کریں
 Justify Last Centered	آخری مرکز میں جسٹیفائی کریں
 Justify Last Left	آخری بائیں جسٹیفائی کریں
@@ -1353,7 +1358,7 @@ Layer Via Copy	کاپی کے ذریعے تہہ
 Layer Via Cut	کٹ کے ذریعے تہہ
 Layer from Background	پس منظر سے تہہ
 Layer from Background…	پس منظر سے تہہ…
-Layer mask	تہہ ماسک
+Layer mask	تہہ کا ماسک
 Layer:	تہہ:
 Layers	تہیں
 Layers Panel Options	تہہ پینل کے اختیارات
@@ -2658,6 +2663,8 @@ Use Tablet Pressure	ٹیبلٹ دباؤ استعمال کریں
 Use the embedded profile (%1)	ایمبیڈڈ پروفائل (%1) استعمال کریں
 Use:	استعمال کریں:
 Uses the foreground and background colors.	پیش منظر اور پس منظر رنگ استعمال کرتا ہے۔
+Value	قدر
+Value:	قدر:
 Vanishing Point	وینشنگ پوائنٹ
 Vanishing Point: click four corners to create a plane	وینشنگ پوائنٹ: سطح بنانے کے لیے چار کونوں پر کلک کریں
 Vanishing Point…	وینشنگ پوائنٹ…

@@ -292,6 +292,7 @@ Bold Italic	Жирний курсивний
 Border	Межа
 Border Thickness	Товщина межі
 Border...	Межа…
+Border:	Межа:
 Border…	Межа…
 Both	Обидва
 Both Axes	Обидві осі
@@ -953,6 +954,7 @@ File Settings	Параметри файлу
 File:	Файл:
 Files	Файли
 Fill	Заливка
+Fill Color…	Колір заливки…
 Fill Content	Вміст заливки
 Fill Layer	Шар заливки
 Fill Opacity	Непрозорість заливки
@@ -1306,7 +1308,9 @@ JPEG Options	Параметри JPEG
 Jag:	Зубчастість:
 Japanese	Японська
 Just now	щойно
+Justification	Вирівнювання по ширині
 Justification:	Вирівнювання по ширині:
+Justification…	Вирівнювання по ширині…
 Justify All	Усі рядки по ширині
 Justify Last Centered	По ширині, останній рядок по центру
 Justify Last Left	По ширині, останній рядок ліворуч

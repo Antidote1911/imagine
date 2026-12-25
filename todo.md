@@ -61,6 +61,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   inégales ; texte de PSD dont l'interlignage automatique n'est pas de 120 %.
 - Contrôle des séries 256 et 257 : 985 essais d'interface et `core_test` sans échec ; 54 essais liés sous AddressSanitizer et UBSan et 28 sous
   ThreadSanitizer, aucun défaut.
+- [x] Gujarati, kannada, malayalam et odia (PhotoCraft `25d9a58c06`), catalogues à jour de craft-i18n (`3cce58e1cf`) : hindi presque complet, 37 langues en
+  plus du français et de l'anglais, série 258. Essai `catalogLanguages`. Non relus par des personnes qui les parlent.
 - [ ] Copier et coller avec une seule couche de couleur ciblée (#29072, #29304) : Imagine traite le calque entier.
 - [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
 - [ ] Calque lâché sur le cadre de son propre document après un détour par un autre onglet : rien ne se passe ; PhotoCraft a une règle.

@@ -833,6 +833,7 @@ File Settings	檔案設定
 File:	檔案:
 Files	檔案
 Fill	填滿
+Fill Color…	填滿顏色…
 Fill Content	填滿內容
 Fill Layer	填滿圖層
 Fill Opacity	填滿不透明度
@@ -1131,7 +1132,9 @@ Italic	斜體
 JPEG Options	JPEG 選項
 Japanese	日文
 Just now	剛剛
+Justification	對齊設定
 Justification:	對齊設定:
+Justification…	對齊設定…
 Justify All	全部齊行
 Justify Last Centered	最後一行置中齊行
 Justify Last Left	最後一行靠左齊行

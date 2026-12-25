@@ -292,6 +292,7 @@ Bold Italic	Qalın kursiv
 Border	Sərhəd
 Border Thickness	Sərhəd qalınlığı
 Border...	Sərhəd…
+Border:	Sərhəd:
 Border…	Sərhəd…
 Both	Hər ikisi
 Both Axes	Hər iki ox
@@ -959,6 +960,7 @@ File Settings	Fayl Parametrləri
 File:	Fayl:
 Files	Fayllar
 Fill	Doldurma
+Fill Color…	Doldurma rəngi…
 Fill Content	Məzmunu doldurun
 Fill Layer	Doldurma Layeri
 Fill Opacity	Şəffaflığı doldurun
@@ -1267,6 +1269,7 @@ Indigo	İndiqo
 Infinite	Sonsuz
 Inflate	Şişirin
 Info	Məlumat
+Info Panel Options	Məlumat Panelinin Seçimləri
 Initial Direction	İlkin istiqamət
 Ink Characteristics	Mürəkkəb Xüsusiyyətləri
 Ink Outlines	Mürəkkəb konturları
@@ -1307,7 +1310,9 @@ Isolate Layers	Qatları təcrid et
 Italic	Kursiv
 JPEG Options	JPEG Seçimləri
 Jag:	Jag:
+Justification	Əsaslandırma
 Justification:	Əsaslandırma:
+Justification…	Əsaslandırma…
 Justify All	Hamısına haqq qazandırın
 Justify Last Centered	Sonuncu mərkəzdə əsaslandırın
 Justify Last Left	Sonuncu sola haqq qazandırın
@@ -2658,6 +2663,8 @@ Use Tablet Pressure	Tablet təzyiqindən istifadə edin
 Use the embedded profile (%1)	Daxili profildən istifadə edin ( %1 )
 Use:	İstifadə edin:
 Uses the foreground and background colors.	Ön və arxa fon rənglərindən istifadə edir.
+Value	Dəyər
+Value:	Dəyər:
 Vanishing Point	Ufuq nöqtəsi
 Vanishing Point: click four corners to create a plane	Ufuq nöqtəsi: təyyarə yaratmaq üçün dörd küncə klikləyin
 Vanishing Point…	Ufuq Nöqtəsi…

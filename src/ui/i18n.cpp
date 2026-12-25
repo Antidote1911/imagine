@@ -189,7 +189,7 @@ int pluralForm(const QString& code, int n)
     const auto few = [&] { return ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14); };
     const auto in = [&](std::initializer_list<const char*> codes) { return std::ranges::any_of(codes, [&](const char* c) { return code == QLatin1String(c); }); };
     if (in({"ja", "zh-hans", "zh-hant", "id", "ko", "vi", "th"})) return 0;
-    if (in({"pt-br", "hi", "fr"})) return n > 1;
+    if (in({"pt-br", "hi", "gu", "kn", "fr"})) return n > 1;
     if (in({"ru", "uk", "sr-latn", "bs"})) return ten == 1 && hundred != 11 ? 0 : few() ? 1 : 2;
     if (in({"cs"})) return n == 1 ? 0 : n >= 2 && n <= 4 ? 1 : 2;
     if (in({"pl"})) return n == 1 ? 0 : few() ? 1 : 2;

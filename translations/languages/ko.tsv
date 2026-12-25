@@ -289,6 +289,7 @@ Bold	굵게
 Border	테두리
 Border Thickness	테두리 두께
 Border...	테두리…
+Border:	테두리:
 Border…	테두리…
 Both	양쪽
 Both Axes	양쪽 축
@@ -947,6 +948,7 @@ File Settings	파일 설정
 File:	파일:
 Files	파일
 Fill	채우기
+Fill Color…	채우기 색상…
 Fill Content	칠 내용
 Fill Layer	칠 레이어
 Fill Opacity	칠 불투명도
@@ -1297,7 +1299,9 @@ JPEG Options	JPEG 옵션
 Jag:	들쭉날쭉함:
 Japanese	일본어
 Just now	방금
+Justification	양쪽 정렬
 Justification:	양쪽 정렬:
+Justification…	양쪽 정렬…
 Justify All	모든 줄 양쪽 정렬
 Justify Last Centered	마지막 줄 가운데 정렬
 Justify Last Left	마지막 줄 왼쪽 정렬
