@@ -76537,7 +76537,7 @@ private slots:
             const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
             auto* language = dlg->findChild<QComboBox*>(QStringLiteral("prefsLanguage"));
             QVERIFY(language && language->isEnabled() && language->isVisible());
-            QCOMPARE(language->count(), 35);
+            QCOMPARE(language->count(), int(i18n::languages().size()));
             language->setCurrentIndex(language->findData(QStringLiteral("en")));
             done = true;
             dlg->accept();
