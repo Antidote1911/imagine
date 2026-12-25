@@ -73839,6 +73839,187 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Pendant un geste, les calques liés par propriété et les masques dynamiques se montrent déjà tels qu'il les rendra
+    void liveSharedLayers_data()
+    {
+        QTest::addColumn<int>("bits");
+        for (const int bits : {8, 16, 32}) QTest::addRow("%d bits", bits) << bits;
+    }
+    void liveSharedLayers()
+    {
+        QFETCH(int, bits);
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false);
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        CanvasWidget* canvas = w.newDocument(900, 700, false);
+        Session* s = canvas->session();
+        // Deux carrés liés, puis un réglage dont le masque dynamique lit ce qui est dessous
+        s->editLayers([&](img::Document& d) {
+            for (const int x : {20, 520}) {
+                const int i = d.addLayer(x == 20 ? "gauche" : "droite");
+                d.layer(i).pixels.fillRect({0, 0, 300, 300}, {200, 60, 20, 255});
+                d.layer(i).x = x;
+                d.layer(i).y = 40;
+            }
+            const int i = d.addLayer("Réglage");
+            d.layer(i).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+            d.layer(i).mask = img::LayerMask(0);
+            img::setDynamicMask(*d.layer(i).mask, {});
+            return bits == 8 || img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque");
+        }, QStringLiteral("Scène"));
+        const img::Document& d = s->doc();
+        const int top = d.layerCount() - 1, right = top - 1, left = top - 2;
+        canvas->zoomTo(1, QPointF());
+        s->setLayerSelection({left, right}, left);
+        QVERIFY(s->linkByProperty(img::SharePixels | img::ShareOpacity | img::ShareMasks));
+        s->finishLate();
+        s->setLayerSelection({left}, left);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const QRect around(at(500, 30), at(840, 350)); // l'autre calque
+        const auto picture = [&] { return canvas->grab().toImage().copy(around); };
+        const auto settled = [&] { return s->showsLive() && !s->computesLive(); };
+        const auto rest = [&] { return !s->showsLive() && !s->computesLive() && !s->isLate(); };
+        const img::Layer still = d.layer(right), mask = d.layer(top);
+        const auto untouched = [&] {
+            return d.layer(right).pixels.revision() == still.pixels.revision() && d.layer(right).opacity == still.opacity && !d.layer(right).mask == !still.mask &&
+                   d.layer(top).mask->pixels.revision() == mask.mask->pixels.revision();
+        };
+        // Ce que l'enregistrement donnerait maintenant
+        const auto exact = [&] {
+            img::Document made = d;
+            const std::vector<img::Layer>& before = *s->history().layersAt(s->history().index());
+            img::settle(made, &before);
+            img::spreadLinks(made, before);
+            img::refreshFollowers(made);
+            return made;
+        };
+        const QImage idle = picture();
+        const int start = s->history().index();
+
+        // Le trait : l'autre calque et le masque changent avant le relâchement, le document non
+        w.tools().brush = startBrush(60, 1);
+        w.tools().brush.smoothing.amount = 0;
+        w.tools().foreground = QColor(20, 200, 250);
+        w.setTool(Tool::Brush);
+        const auto stroke = [&](bool pressed = true) {
+            if (pressed) QTest::mousePress(canvas, Qt::LeftButton, {}, at(80, 100));
+            for (int k = 1; k <= 5; ++k) QTest::mouseMove(canvas, at(80 + 30 * k, 100 + 30 * k));
+        };
+        stroke();
+        QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+        QTRY_VERIFY(picture() != idle);
+        QVERIFY(untouched() && s->history().index() == start);
+        QTRY_VERIFY(!s->computesLive());
+        {
+            const img::Document made = exact(), shown = s->shownDocument();
+            QVERIFY(shown.layer(right).pixels.sameTiles(d.layer(left).pixels)); // les tuiles déjà peintes
+            if (bits == 8) QVERIFY(sameValues(made.layer(right), shown.layer(right)));
+            for (const QPoint p : {QPoint(600, 120), QPoint(730, 250), QPoint(100, 120), QPoint(560, 300)})
+                QVERIFY(std::abs(int(made.layer(top).mask->value(p.x(), p.y())) - int(shown.layer(top).mask->value(p.x(), p.y()))) <= 1);
+        }
+        const QImage during = picture();
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(d.layer(right).pixels.sameTiles(d.layer(left).pixels) && img::staleDynamicMasks(d).which.empty());
+        if (bits == 8) QTRY_COMPARE(picture(), during);
+        // Annuler juste après, puis Annuler pendant un calcul
+        s->undo();
+        QTRY_COMPARE(picture(), idle);
+        QVERIFY(untouched() && !s->showsLive());
+        stroke();
+        QTRY_VERIFY(s->computesLive() || s->showsLive());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->undo();
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QVERIFY(untouched());
+        QTRY_COMPARE(picture(), idle);
+
+        // La seule couche Rouge visée : l'autre calque garde aussi ses autres couches
+        s->selectChannel(0, false);
+        stroke();
+        const auto red = [&] { return s->shownDocument().layer(right).pixelAt(620, 140); };
+        QTRY_VERIFY_WITH_TIMEOUT(settled() && red().r < 190, 60000);
+        QVERIFY(std::abs(red().g - still.pixelAt(620, 140).g) <= 1 && std::abs(red().b - still.pixelAt(620, 140).b) <= 1);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->undo();
+        s->selectChannel(-1, false);
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QTRY_COMPARE(picture(), idle);
+
+        // L'opacité : avec le geste même, sans attendre un calcul ; puis revenue
+        s->setLayerOpacity(left, 40);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(s->shownDocument().layer(right).opacity), int(d.layer(left).opacity));
+        QTRY_VERIFY(picture() != idle);
+        QVERIFY(untouched());
+        s->setLayerOpacity(left, 100);
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QTRY_COMPARE(picture(), idle);
+
+        // La transformation, abandonnée par Échap puis validée
+        for (const bool valid : {false, true}) {
+            w.setTool(Tool::Move);
+            s->setLayerSelection({left}, left); // Annuler rend aussi les calques choisis
+            QVERIFY(canvas->beginTransform());
+            w.tools().transform.scaleX = w.tools().transform.scaleY = 0.5;
+            emit canvas->transformChanged();
+            QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+            QTRY_VERIFY(img::contentBounds(s->shownDocument().layer(right)).w < 200);
+            QTRY_VERIFY(picture() != idle);
+            QVERIFY(untouched() && s->history().index() == start);
+            const img::Rect live = img::contentBounds(s->shownDocument().layer(right));
+            if (valid) {
+                QVERIFY(canvas->commitTransform());
+                QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+                QCOMPARE(img::contentBounds(d.layer(right)), live);
+                s->undo();
+            } else QTest::keyClick(canvas, Qt::Key_Escape);
+            QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+            QVERIFY(untouched());
+            QTRY_COMPARE(picture(), idle);
+        }
+
+        // Déplacé : le masque dynamique suit la source ; l'autre, qui ne partage pas la place, reste
+        const QPoint from = at(60, 60);
+        const auto live = [&](int x, int y) { return int(s->shownDocument().layer(top).mask->value(x, y)); };
+        s->setLayerSelection({left}, left);
+        QCOMPARE(live(340, 100), 0);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+        QTest::mouseMove(canvas, from + QPoint(20, 0));
+        QTest::mouseMove(canvas, from + QPoint(60, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(live(340, 100) > 60, 60000);
+        QVERIFY(untouched() && s->shownDocument().layer(right).x == still.x);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, from + QPoint(60, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QVERIFY(int(d.layer(top).mask->value(340, 100)) > 60);
+        s->undo();
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+
+        // Verrouillé : il ne reçoit rien. Aucun lien ni masque dynamique : aucun calcul
+        s->editLayers([&](img::Document& e) { return e.layer(right).locks = img::LockAll, img::paintedMask(*e.layer(top).mask), true; }, QStringLiteral("Verrou"));
+        w.setTool(Tool::Brush);
+        s->setActiveLayer(left);
+        stroke();
+        QTRY_VERIFY_WITH_TIMEOUT(!s->computesLive(), 60000);
+        QVERIFY(!s->showsLive());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->setLayerSelection({left, right}, left);
+        QVERIFY(s->linkByProperty(0));
+        s->setLayerSelection({left}, left);
+        QTRY_VERIFY(!s->computesLive());
+        const int runs = s->liveRuns();
+        stroke();
+        QVERIFY(!s->computesLive() && !s->showsLive() && s->liveRuns() == runs);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->setUnsaved(false);
+    }
+
     // Les filtres dynamiques d'un grand objet lié se calculent après l'état, et l'y rejoignent
     void propertyLinkFilters()
     {
@@ -73871,6 +74052,16 @@ private slots:
         s->redo(); // l'état a reçu le rendu
         QCOMPARE(d.layer(2).smart->filters.size(), size_t(1));
         QVERIFY(d.layer(2).pixelAt(800, 300).r < 60);
+        // Un réglage en cours, comme celui d'une boîte : l'autre objet se montre déjà avec, l'état le reçoit ensuite
+        QTRY_VERIFY(!s->computesLive() && !s->showsLive());
+        QVERIFY(img::editSmartFilters(d.layer(1), d.bounds(), [](img::SmartObject& sm) { sm.filters.clear(); }));
+        emit s->pixelsChanged(s->docRect());
+        QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive(), 60000);
+        const img::Layer shown = s->shownDocument().layer(2);
+        QVERIFY(shown.smart->filters.empty() && shown.pixelAt(800, 300).r == 200 && d.layer(2).smart->filters.size() == 1 && d.layer(2).pixelAt(800, 300).r < 60);
+        s->commit(QStringLiteral("Filtres"));
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+        QVERIFY(d.layer(2).smart->filters.empty() && sameValues(d.layer(2), shown));
         s->setUnsaved(false);
     }
 

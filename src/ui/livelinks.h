@@ -1,6 +1,6 @@
-// Pendant un geste, les objets et calques de filtre dont la carte de Dispersion suit un calque du document : Session les fait
-// calculer dans un autre fil sur une copie, et ses vues les montrent à la place des siens. Le document et l'historique n'en
-// savent rien : au relâchement, commit() fait le calcul exact.
+// Pendant un geste, les objets et calques de filtre dont la carte de Dispersion suit un calque du document, les calques liés par
+// propriété et les masques dynamiques : Session les fait calculer dans un autre fil sur une copie, et ses vues les montrent à la
+// place des siens. Le document et l'historique n'en savent rien : au relâchement, commit() fait le calcul exact.
 #pragma once
 
 #include "core/geometry.h"

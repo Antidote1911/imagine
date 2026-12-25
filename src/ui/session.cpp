@@ -101,8 +101,8 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     for (const auto signal : {&Session::layersChanged, &Session::historyChanged, &Session::selectionChanged, &Session::sizeChanged, &Session::pathsChanged, &Session::timelineChanged, &Session::layerDropChanged})
         connect(this, signal, this, changed);
     connect(this, &Session::pixelsChanged, this, changed);
-    hasLinks_ = img::hasDisplaceLinks(doc_);
-    connect(this, &Session::historyChanged, this, [this] { hasLinks_ = img::hasDisplaceLinks(doc_); });
+    noteLinks();
+    connect(this, &Session::historyChanged, this, &Session::noteLinks);
     connect(this, &Session::pixelsChanged, this, &Session::followLinks);
     connect(this, &Session::layersChanged, this, &Session::followLinks);
     livePool_.setMaxThreadCount(1);
@@ -1083,6 +1083,7 @@ void Session::commit(const QString& label, img::History::Change change)
     finishLate(); // un état validé par un minuteur, le document déjà changé : le rendu en retard prend l'état d'avant
     if (diagnostics::enabled()) diagnostics::record("history.commit", this, nullptr, {{"kind", int(change)}});
     syncFilterMask();
+    wrapped_ = false;
     toggledFrom_ = -1;
     fresh_ = false;
     if (change == img::History::Change::Visibility && !img::History::visibilityUndoable) {
@@ -1148,7 +1149,15 @@ void Session::commit(const QString& label, img::History::Change change)
     emit committed(QString::fromStdString(name));
     if (backgroundChanged) emit layersChanged();
     if (!linksLater) return dropLive();
-    stopLive(); // ce qu'il a montré reste jusqu'au résultat exact
+    stopLive(); // ce qu'il a montré reste jusqu'au résultat exact, sauf ce que cet état a déjà
+    bool given = false;
+    for (auto k = live_.begin(); k != live_.end();) {
+        const bool here = k->parts && !(k->parts & img::ShareFilters);
+        if (here) k->parts = 0;
+        given = given || here;
+        k = here && !k->masks ? live_.erase(k) : k + 1;
+    }
+    if (given) emit liveLinksChanged(liveAreas_, {});
     startLinks();
 }
 
@@ -2804,6 +2813,7 @@ void Session::moveActiveLayerBy(int dx, int dy)
     img::Layer* layer = doc_.activeLayer();
     if ((dx == 0 && dy == 0) || !layer || moveLocked(doc_.active())) return;
     QRect dirty = docRect();
+    wrapped_ = wrapMoves_;
     // Un masque délié se déplace seul quand il est la cible ; sinon le calque bouge (avec son masque s'il est lié)
     if (movesVectorMask()) {
         img::mapVectorMask(*layer->vmask, [dx, dy](double x, double y) { return std::pair{x + dx, y + dy}; });

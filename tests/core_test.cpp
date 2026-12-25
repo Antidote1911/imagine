@@ -41729,8 +41729,9 @@ void testLiveLinks()
                     const Layer kept = d.layer(2);
                     const LiveLinkList made = links.compute(d, d, whole);
                     CHECK(made.size() == 1 && d.layer(2).smart == kept.smart && d.layer(2).pixels.revision() == kept.pixels.revision());
-                    const Rect area = liveLinksArea(d, before, made);
-                    CHECK(!area.empty());
+                    const std::vector<Rect> areas = liveLinksArea(d, before, made);
+                    CHECK(areas.size() == 1);
+                    const Rect area = areas.empty() ? Rect{} : areas.front();
                     if (step >= 2 && !below) CHECK(area.w < d.width() || area.h < d.height());
                     Document now = d;
                     showLiveLinks(now, made);
@@ -41766,6 +41767,133 @@ void testLiveLinks()
                 }
                 CHECK(cancelled && links.compute(d, d, whole).size() == 1 && links.compute(rest, rest, whole).empty());
             }
+}
+
+// Pendant un geste, les calques liés par propriété et les masques dynamiques : la même image qu'à l'enregistrement, le document intact
+void testLiveShares()
+{
+    using Kind = DynamicMask::Kind;
+    const auto image = [](const Document& d) {
+        std::vector<uint8_t> px(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+        d.composite(d.bounds(), px.data(), d.width() * 4);
+        return px;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const Kind kind : {Kind::Luminosity, Kind::Hue, Kind::Band}) {
+            // Du bas au haut : la source, un lié écrêté sur elle, un lié dans un groupe, un verrouillé, un masqué, un réglage qui lit le dessous
+            Document d(1100, 800);
+            const auto square = [&](const char* name, int x, int y) {
+                const int i = d.addLayer(name);
+                d.layer(i).pixels.fillRect({0, 0, 300, 300}, {200, 60, 20, 255});
+                d.layer(i).x = x;
+                d.layer(i).y = y;
+                return i;
+            };
+            square("source", 10, 20);
+            square("écrêté", 160, 120);
+            square("groupe", 500, 30);
+            square("verrouillé", 30, 450);
+            square("masqué", 700, 450);
+            const int inverted = d.addLayer("réglage");
+            d.layer(inverted).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+            LayerMask painted(255); // chacun son masque peint, lié au calque
+            painted.pixels.fillRect({0, 0, 40, 800}, {0, 0, 0, 255});
+            d.layer(0).mask = painted;
+            d.setActive(0);
+            LinkSpread given;
+            CHECK(linkByProperty(d, {0, 1, 2, 3, 4}, ShareAll & ~(ShareSettings | ShareFilters), given));
+            d.layer(1).clipped = true;
+            d.layer(3).locks = LockAll;
+            d.layer(4).visible = false;
+            DynamicMask set;
+            set.kind = kind;
+            set.width = 200;
+            set.fine = 1, set.coarse = 12;
+            d.layer(inverted).mask = LayerMask(0);
+            setDynamicMask(*d.layer(inverted).mask, set);
+            // Un lié qui a un second masque, dynamique, d'après sa propre image
+            LayerMask own(0);
+            setDynamicMask(own, set);
+            for (const int i : {0, 1, 2, 3, 4}) d.layer(i).mask->more.push_back(own);
+            CHECK(d.groupLayers(2, 2, "Groupe") == 3);
+            d.setActive(0);
+            refreshFollowers(d);
+            CHECK(staleDynamicMasks(d).which.empty());
+            const std::vector<Layer> before = d.layers();
+            CHECK(restsAt(d, before) && !sharesImages(d, before) && sharedSettings(d, before).empty());
+
+            LiveLinks links;
+            const LinkView whole{d.bounds(), 1};
+            LiveMoment moment;
+            for (const Layer& l : before)
+                if (l.shared) moment.before.push_back(l);
+            CHECK(links.compute(d, d, whole, moment).empty());
+            LiveLinkList last;
+            Document shown = d;
+            for (int step = 0; step < 6; ++step) {
+                const Document was = d;
+                if (step < 3) d.layer(0).pixels.fillRect({20 + 70 * step, 30 + 60 * step, 50, 40}, {static_cast<uint8_t>(20 + 40 * step), 160, 250, 255});
+                else if (step == 3) d.layer(0).mask->pixels.fillRect({60, 60, 100, 100}, {0, 0, 0, 255});
+                else if (step == 4) d.layer(0).opacity = 120, d.layer(0).blend = BlendMode::Multiply;
+                else d.layer(0).pixels.fillRect({0, 0, 30, 300}, {0, 0, 0, 255});
+                settle(d, &was.layers());
+                const std::vector<uint64_t> kept = [&] {
+                    std::vector<uint64_t> out;
+                    for (const Layer& l : d.layers()) out.push_back(l.pixels.revision()), out.push_back(l.mask ? l.mask->pixels.revision() : 0), out.push_back(l.opacity);
+                    return out;
+                }();
+                CHECK(!restsAt(d, before) && sharesImages(d, before) && sharedSettings(d, before).empty() == (step < 4));
+                LiveLinkList made = sharedSettings(d, before), computed = links.compute(d, d, whole, moment);
+                made.insert(made.end(), computed.begin(), computed.end());
+                CHECK(!computed.empty());
+                Document now = d;
+                showLiveLinks(now, made);
+                Document exact = d;
+                const LinkSpread spread = spreadLinks(exact, before);
+                CHECK(spread.changed && spread.locked == std::vector<uint64_t>{exact.layer(4).uid});
+                refreshFollowers(exact);
+                CHECK(image(now) == image(exact) && image(now) != image(d));
+                if (step < 3) CHECK(now.layer(1).pixels.sameTiles(d.layer(0).pixels)); // les tuiles déjà peintes, pas d'autres
+                // Ce qui change à l'écran est dans les zones annoncées
+                const std::vector<Rect> areas = liveLinksArea(d, last, made);
+                CHECK(!areas.empty());
+                Document old = d;
+                showLiveLinks(old, last);
+                const std::vector<uint8_t> a = image(old), b = image(now);
+                int outside = 0;
+                for (int y = 0; y < d.height(); ++y)
+                    for (int x = 0; x < d.width(); ++x) {
+                        const size_t p = (static_cast<size_t>(y) * static_cast<size_t>(d.width()) + static_cast<size_t>(x)) * 4;
+                        if (!std::equal(&a[p], &a[p] + 4, &b[p]) && std::ranges::all_of(areas, [&](const Rect& r) { return r.intersected({x, y, 1, 1}).empty(); })) ++outside;
+                    }
+                CHECK(outside == 0);
+                {
+                    const LiveLinkScope scope(d, made);
+                    CHECK(image(d) == b);
+                }
+                std::vector<uint64_t> again;
+                for (const Layer& l : d.layers()) again.push_back(l.pixels.revision()), again.push_back(l.mask ? l.mask->pixels.revision() : 0), again.push_back(l.opacity);
+                CHECK(again == kept);
+                last = made;
+                shown = now;
+            }
+            // Un lié déplacé depuis ce calcul garde sa nouvelle place, avec son masque
+            Document moved = d;
+            moved.moveLayerBy(1, 40, 30);
+            Document expected = shown;
+            expected.moveLayerBy(1, 40, 30);
+            showLiveLinks(moved, last);
+            CHECK(moved.layer(1).x == expected.layer(1).x && moved.layer(1).mask->x == expected.layer(1).mask->x && moved.layer(1).mask->x != shown.layer(1).mask->x);
+            // Une partie de l'image, en réduction : le reste ne change pas ; revenu au repos, plus rien
+            LiveLinks reduced;
+            CHECK(!reduced.compute(d, d, {{0, 0, 200, 200}, 4}, moment).empty());
+            d.restore(before, 0);
+            Document back = d;
+            showLiveLinks(back, links.compute(d, d, whole, moment));
+            CHECK(restsAt(d, before) && image(back) == image(d));
+        }
+    CHECK((joinedAreas({{0, 0, 10, 10}, {}, {30, 0, 10, 10}, {5, 0, 30, 5}}) == std::vector<Rect>{{0, 0, 40, 10}}));
 }
 
 void testMockup()
@@ -46908,6 +47036,7 @@ static void testFrequencySeparation()
     X(testGradientRatio) \
     X(testDisplaceLinks) \
     X(testLiveLinks) \
+    X(testLiveShares) \
     X(testMockup) \
     X(testFrequencySeparation)
 

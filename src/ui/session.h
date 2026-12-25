@@ -1134,8 +1134,8 @@ public:
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
     // Attend ce rendu et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
-    // Un geste change peut-être ce que suit une carte de Dispersion : les vues montrent son effet dès qu'il est calculé, dans un
-    // autre fil. Sans calque lié, rien à faire
+    // Un geste change peut-être ce que suit une carte de Dispersion, un masque dynamique ou un calque lié par propriété : les vues
+    // montrent son effet dès qu'il est calculé, dans un autre fil. Sans rien de tel, rien à faire
     void followLinks();
     bool showsLive() const { return !live_.empty(); }
     bool computesLive() const { return liveJob_ || liveAgain_ || liveAsked_; }
@@ -1505,7 +1505,7 @@ signals:
     void firstLayerEffect(uint64_t uid);
     void clippingPreviewChanged(img::ClippingPreview mode);
     void liveViewsWanted(LiveViews& views); // ce que montre chaque vue
-    void liveLinksChanged(const img::Rect& r, const LiveViews& views); // les calques liés en direct se montrent autrement
+    void liveLinksChanged(const std::vector<img::Rect>& areas, const LiveViews& views); // les calques liés en direct se montrent autrement
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
@@ -1639,12 +1639,16 @@ private:
     void startLinks();
     // Les mêmes calques pendant un geste, pour les vues seulement (livelinks.cpp)
     struct LiveJob;
-    bool hasLinks_ = false, liveAsked_ = false, liveAgain_ = false, liveTransforms_ = false;
+    bool hasLinks_ = false, hasShared_ = false, hasMasks_ = false; // cartes de Dispersion, propriétés liées, masques dynamiques
+    void noteLinks();
+    bool wrapped_ = false; // le geste déplace des calques en les faisant revenir par le bord opposé
+    bool liveAsked_ = false, liveAgain_ = false, liveTransforms_ = false;
     int liveRuns_ = 0;
     std::shared_ptr<LiveJob> liveJob_; // un à la fois ; les changements reçus entre-temps font un seul calcul de plus
     std::shared_ptr<img::LiveLinks> liveLinks_; // dans livePool_ seulement
-    img::LiveLinkList live_;
-    img::Rect liveArea_; // où l'image n'est pas celle du document
+    img::LiveLinkList live_; // d'abord les réglages liés, montrés sans attendre un calcul
+    void showSettings(img::LiveLinkList settings);
+    std::vector<img::Rect> liveAreas_; // où l'image n'est pas celle du document
     QThreadPool livePool_;
     QTimer liveRest_; // entre deux calculs
     void startLive();

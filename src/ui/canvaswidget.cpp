@@ -801,15 +801,17 @@ void CanvasWidget::askLive(LiveViews& views)
     if (h && (!t.held || grid)) views.transform = {*h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
 }
 
-void CanvasWidget::showLiveLinks(const img::Rect& r, const LiveViews& views)
+void CanvasWidget::showLiveLinks(const std::vector<img::Rect>& areas, const LiveViews& views)
 {
+    img::Rect r;
+    for (const img::Rect& one : areas) r = r.united(one);
     if (composesApart()) {
         late_ |= toQRect(r);
         return updateShown(r);
     }
     finishPicture();
     if (pyramid_.dropReady()) pyramid_.invalidate(pyramid_.extent(0));
-    pyramid_.invalidate(r);
+    for (const img::Rect& one : areas) pyramid_.invalidate(one);
     for (const auto& p : views.pictures)
         if (p->view == this && p->composed && p->lookStamp == pyramid_.lookStamp())
             pyramid_.take(p->tiles, [this](const img::Rect& tile) { return std::ranges::any_of(sinceLive_, [&](const img::Rect& c) { return !c.intersected(tile).empty(); }); });
