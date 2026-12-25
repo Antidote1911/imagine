@@ -2030,7 +2030,21 @@ std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)
                                     static_cast<int>(remembered(QStringLiteral("deinterlaceInterpolate"), 1)));
     const auto r = runFilter(dlg, session, QObject::tr("Désentrelacement"), [eliminate, create] {
         const bool even = eliminate.index() == 1, interpolate = create.index() == 1;
-        return Fn([even, interpolate](img::FloatImage& px, int w, int h, int, int y0) { img::deinterlace(px, w, h, even, interpolate, y0); }, kLayer, kChannels);
+        // La sélection est reconstruite comme une image à part ; l'arrondi dépend de la profondeur
+        const auto exact = [=](img::Rect frame) {
+            return img::FilterExact{img::FilterSamples::Together, [=](Px& px, Px& black, const DocColor& c, int w, int h, int x0, int y0) {
+                                        for (Px* p : {&px, &black})
+                                            if (!p->empty()) img::deinterlace(*p, w, h, even, interpolate, frame.translated(-x0, -y0), c.format.sample);
+                                    }, {}};
+        };
+        const auto render = [=](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
+            img::deinterlace(px, w, h, even, interpolate, frame.translated(-x0, -y0));
+        };
+        Fn fn(std::bind_front(render, img::Rect{}), kLayer, exact({}));
+        const auto frame = [](const img::FilterArea& area, const img::Mask& sel) { return sel.empty() ? img::Rect{} : sel.bounds().intersected(area.canvas); };
+        fn.atBounds = [=](const img::FilterArea& area, const img::Mask& sel) { return std::bind_front(render, frame(area, sel)); };
+        fn.exactAtBounds = [=](const img::FilterArea& area, const img::Mask& sel) { return exact(frame(area, sel)); };
+        return fn;
     });
     if (r) {
         remember(QStringLiteral("deinterlaceEven"), eliminate.index());

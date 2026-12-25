@@ -1309,14 +1309,81 @@ void wind(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, 
     px = std::move(res);
 }
 
-void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate, int y0)
+// Interpolation en 8 et 16 bits (#27976) : une ligne supprimée vient des quatre lignes gardées les plus proches et la dernière
+// ligne est toujours recalculée, en niveaux entiers (0 à 255, ou 0 à 32 768), dont dépend l'arrondi mesuré.
+static void interpolateField(FloatImage& px, int w, Rect b, bool eliminateEven, SampleType sample)
+{
+    const int64_t stored = sample == SampleType::U8 ? 255 : 65535, max = sample == SampleType::U8 ? 255 : 32768;
+    const auto divide = [](int64_t a, int64_t by) { // arrondi au plus proche, la moitié vers le haut
+        const int64_t n = 2 * a + by, d = 2 * by;
+        return n >= 0 ? n / d : -((-n + d - 1) / d);
+    };
+    const FloatImage src = px;
+    const int first = eliminateEven ? 0 : 1, last = b.h - 1 - (b.h - 1 - first) % 2;
+    const auto at = [&](int x, int row) { return (static_cast<size_t>(b.y + row) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4; };
+    const auto level = [&](int x, int row, size_t c) {
+        return divide(static_cast<int64_t>(std::round(static_cast<double>(src[at(x, row) + c]) * static_cast<double>(stored))) * max, stored);
+    };
+    parallelFor(static_cast<size_t>(b.h), [&](size_t yy) {
+        const int row = static_cast<int>(yy);
+        const bool removed = (row - first) % 2 != 0;
+        if (!removed && row != b.h - 1) return;
+        // Les lignes qui comptent et leurs poids, les plus proches d'abord ; sous la dernière gardée, celle-ci se répète
+        struct Tap {
+            int row, weight;
+        };
+        std::array<Tap, 4> taps{};
+        if (!removed) taps = {{{row, 11}, {row, 0}, {row - 2, -1}, {0, 0}}};
+        else if (row >= 3) taps = {{{row - 1, 6}, {std::min(row + 1, last), 6}, {row - 3, -1}, {std::min(row + 3, last), -1}}};
+        else if (row > 0) taps = {{{row - 1, 1}, {row + 1 < b.h ? row + 1 : row, 1}, {0, 0}, {0, 0}}};
+        int64_t total = 0;
+        for (const Tap& t : taps) total += t.weight;
+        const auto back = [&](int64_t v) {
+            return static_cast<float>(divide(std::clamp<int64_t>(v, 0, max) * stored, max)) / static_cast<float>(stored);
+        };
+        for (int x = b.x; x < b.right(); ++x) {
+            float* o = &px[at(x, row)];
+            if (row == 0) {
+                std::copy_n(&src[at(x, 1)], 4, o);
+                continue;
+            }
+            // Une ligne retranchée ne compte pas pour plus d'alpha que la moyenne des deux plus proches : la couleur ne déborde pas
+            const int64_t inner = (level(x, taps[0].row, 3) + level(x, taps[1].row, 3)) / 2;
+            std::array<int64_t, 4> weight{};
+            int64_t weights = 0, alpha = 0;
+            for (size_t k = 0; k < 4; ++k) {
+                if (!taps[k].weight) continue;
+                const int64_t a = level(x, taps[k].row, 3);
+                alpha += taps[k].weight * a;
+                weights += weight[k] = taps[k].weight * (taps[k].weight < 0 ? std::min(a, inner) : a);
+            }
+            for (size_t c = 0; c < 3; ++c) {
+                int64_t sum = 0;
+                for (size_t k = 0; k < 4; ++k)
+                    if (weight[k]) sum += weight[k] * level(x, taps[k].row, c);
+                if (weights > 0) o[c] = back(divide(sum, weights));
+                else if (removed) o[c] = 0;
+            }
+            o[3] = back(divide(alpha, total));
+        }
+    });
+}
+
+void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate, Rect bounds, SampleType sample)
 {
     if (w <= 0 || h <= 0) return;
+    // Les lignes se comptent depuis le haut de la sélection, reconstruite comme une image à part
+    const Rect b = bounds.empty() ? Rect{0, 0, w, h} : bounds.intersected({0, 0, w, h});
+    if (b.empty()) return;
+    if (interpolate && b.h >= 3 && sample != SampleType::F32) {
+        interpolateField(px, w, b, eliminateEven, sample);
+        return;
+    }
     const FloatImage src = px;
-    for (int y = 0; y < h; ++y) {
-        const bool oddLine = (y + y0) % 2 == 0; // ligne 1 en haut du document
+    for (int y = b.y; y < b.bottom(); ++y) {
+        const bool oddLine = (y - b.y) % 2 == 0;
         if (oddLine == eliminateEven) continue;
-        const int above = y > 0 ? y - 1 : -1, below = y + 1 < h ? y + 1 : -1;
+        const int above = y > b.y ? y - 1 : -1, below = y + 1 < b.bottom() ? y + 1 : -1;
         int rows[2];
         int cnt = 0;
         if (interpolate && above >= 0 && below >= 0) {
@@ -1332,7 +1399,7 @@ void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpol
         } else {
             continue;
         }
-        for (int x = 0; x < w; ++x) {
+        for (int x = b.x; x < b.right(); ++x) {
             float acc[4] = {};
             for (int k = 0; k < cnt; ++k) {
                 const float* p = &src[(static_cast<size_t>(rows[k]) * w + x) * 4];
@@ -1377,7 +1444,7 @@ void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& ker
     std::vector<Tap> taps;
     for (int i = 0; i < 25; ++i)
         if (kernel[static_cast<size_t>(i)] != 0) taps.push_back({i % 5 - 2, i / 5 - 2, kernel[static_cast<size_t>(i)]});
-    if (taps.empty()) return;
+    // Une grille de zéros garde le décalage : l'image devient unie (#27884)
     const float s = scale == 0 ? 1 : scale, off = offset / 255;
     FloatImage res = px;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
@@ -1766,6 +1833,17 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
     });
 }
 
+// Reboucler : entre une copie de la dernière colonne (ou ligne) et la première qui la suit, Photoshop lit la dernière seule,
+// pas un mélange des deux bords (#27275) ; à moins de near pixels de la première, c'est elle.
+static float wrapSeam(float at, float by, int start, int size, double near)
+{
+    const double p = static_cast<double>(at) + by, i = std::floor(p - 0.5);
+    const auto n = static_cast<int64_t>(std::max(size, 1));
+    if (((static_cast<int64_t>(i) - start) % n + n) % n != n - 1) return at + by;
+    const double first = i + 1.5;
+    return static_cast<float>(first - p < near ? first : i + 0.5);
+}
+
 template <class Read>
 static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, int mw, int mh, bool levels, float scale, Read read)
 {
@@ -1786,6 +1864,8 @@ static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scal
         return top + (bot - top) * ay;
     };
     const float fmw = static_cast<float>(mw), fmh = static_cast<float>(mh);
+    const auto near = [levels](float s) { return levels ? 1e-3 : 1e-3 + std::abs(s) * 128 / 65535.0; };
+    const double nearX = near(sx), nearY = near(sy);
     remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> {
         const float lx = x - static_cast<float>(frame.x), ly = y - static_cast<float>(frame.y);
         float u, v;
@@ -1798,7 +1878,9 @@ static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scal
             if (u < 0) u += fmw;
             if (v < 0) v += fmh;
         }
-        return {x + shift(sampleMap(u, v, 0)) * sx, y + shift(sampleMap(u, v, 1)) * sy};
+        const float dx = shift(sampleMap(u, v, 0)) * sx, dy = shift(sampleMap(u, v, 1)) * sy;
+        if (wrap) return {wrapSeam(x, dx, frame.x, frame.w, nearX), wrapSeam(y, dy, frame.y, frame.h, nearY)};
+        return {x + dx, y + dy};
     });
 }
 

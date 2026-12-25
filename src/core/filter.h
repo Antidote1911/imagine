@@ -355,9 +355,10 @@ void shapeBlur(FloatImage& px, int w, int h, float radius, BlurShape shape);
 void shapeBlur(FloatImage& px, int w, int h, float radius, const Path& shape);
 void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens, Rect canvas = {}, float scale = 1);
 
-// Désentrelacement : les lignes paires ou impaires (comptées à partir de 1) sont remplacées par interpolation
-// (moyenne des lignes voisines) ou par duplication (ligne du dessus)
-void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate, int y0 = 0);
+// Désentrelacement : les lignes paires ou impaires (comptées à partir de 1 en haut de bounds, toute l'image si elle est vide)
+// sont remplacées par interpolation (quatre lignes voisines en 8 et 16 bits, la moyenne de deux en 32 bits) ou par duplication
+// (ligne du dessus)
+void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate, Rect bounds = {}, SampleType sample = SampleType::U8);
 void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : chrominance réduite jusqu'aux limites du signal
 // Personnalisé : noyau 5 × 5 (25 valeurs par lignes, 0 = sans effet), échelle et décalage
 void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset);

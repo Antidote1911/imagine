@@ -770,6 +770,18 @@ const Texture& glassSource(const Effect& e)
     return patterns[toSize(e.get("texture"))];
 }
 
+// Océan : le déplacement grandit bien plus vite que l'Amplitude, et entraîne l'image vers le haut à gauche (#28766)
+float oceanAmplitude(const Effect& e)
+{
+    const float m = e.get("rippleMagnitude") / e.scale;
+    return (0.9f * m + m * m * m * m / 3200) * e.scale;
+}
+float oceanDrift(const Effect& e)
+{
+    const float m = e.get("rippleMagnitude") / e.scale;
+    return m * m / 32 * e.scale;
+}
+
 // Le gris donne l’épaisseur traversée. La pente
 // donne l’angle d’incidence. Les deux grandeurs influencent le déplacement.
 struct GlassTexture {
@@ -3137,7 +3149,7 @@ int reach(const std::vector<Effect>& effects)
         case Spatter: r = toInt(std::ceil(g("sprayRadius") * 1.5f)) + 2; break;
         case SprayedStrokes: r = toInt(std::ceil(g("sprayRadius"))) + toInt(g("strokeLength") / 2) + 3; break;
         case Glass: r = GlassTexture(e).reach(); break;
-        case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
+        case OceanRipple: r = toInt(std::ceil(oceanAmplitude(e) + oceanDrift(e))) + 2; break;
         case PlasticWrap:
         case BasRelief: r = reliefMargin(e); break;
         case Chrome: return 1 << 20; // un reflet peut venir du bord opposé
@@ -3251,11 +3263,11 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     case DiffuseGlow: diffuseGlow(win, e, bounds); break;
     case Glass: glass(win, e, bounds); break;
     case OceanRipple: {
-        const float s = 2 * e.scale + g("rippleSize") * 1.2f, mag = g("rippleMagnitude") * 0.9f;
+        const float s = 2 * e.scale + g("rippleSize") * 1.2f, mag = oceanAmplitude(e), drift = oceanDrift(e);
         const Win src{win.x0, win.y0, w, h, win.c};
         each(win, [&](size_t i, int x, int y) {
             const float fx = static_cast<float>(x) / s, fy = static_cast<float>(y) / s;
-            const float dx = (vnoise(fx, fy, 111) - 0.5f) * 2 * mag, dy = (vnoise(fx, fy, 112) - 0.5f) * 2 * mag;
+            const float dx = (vnoise(fx, fy, 111) - 0.5f) * 2 * mag + drift, dy = (vnoise(fx, fy, 112) - 0.5f) * 2 * mag + drift;
             win.c[i] = src.sample(static_cast<float>(x) + 0.5f + dx, static_cast<float>(y) + 0.5f + dy);
         });
         break;

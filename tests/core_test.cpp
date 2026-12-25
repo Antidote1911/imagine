@@ -14432,8 +14432,38 @@ static void testFilters()
     FloatImage di = flat(1, 3, 0, 0, 0);
     di[0] = 1;
     di[4] = 0.3f;
-    img::deinterlace(di, 1, 3, true, true);
+    img::deinterlace(di, 1, 3, true, true, {}, img::SampleType::F32);
     CHECK(std::abs(di[4] - 0.5f) < 1e-5f);
+    // En 8 et 16 bits, quatre lignes voisines, et la dernière recalculée (#27976)
+    const auto rebuilt = [&](std::vector<int> rows, bool even, img::Rect frame = {}, img::SampleType sample = img::SampleType::U8) {
+        const float top = sample == img::SampleType::U8 ? 255 : 65535;
+        FloatImage p;
+        for (const int v : rows) p.insert(p.end(), {static_cast<float>(v) / top, 0, 1, 1});
+        img::deinterlace(p, 1, static_cast<int>(rows.size()), even, true, frame, sample);
+        for (size_t i = 0; i < rows.size(); ++i) {
+            CHECK(p[i * 4 + 1] == 0 && p[i * 4 + 2] == 1 && p[i * 4 + 3] == 1);
+            rows[i] = static_cast<int>(std::lround(p[i * 4] * top));
+        }
+        return rows;
+    };
+    std::vector<int> ramp(21);
+    for (int i = 0; i < 21; ++i) ramp[static_cast<size_t>(i)] = i * 10 + 7;
+    const auto oddGone = rebuilt(ramp, false), evenGone = rebuilt(ramp, true);
+    CHECK((std::vector(oddGone.begin(), oddGone.begin() + 4) == std::vector{17, 17, 27, 37}) && (std::vector(oddGone.end() - 4, oddGone.end()) == std::vector{177, 189, 197, 199}));
+    CHECK((std::vector(evenGone.begin(), evenGone.begin() + 3) == std::vector{7, 17, 27}) && (std::vector(evenGone.end() - 3, evenGone.end()) == std::vector{187, 199, 209}));
+    CHECK((rebuilt({40}, false) == std::vector{40}) && (rebuilt({40, 90}, false) == std::vector{90, 90}) && (rebuilt({40, 90}, true) == std::vector{40, 40}));
+    CHECK((rebuilt({40, 90, 201}, false) == std::vector{90, 90, 146}));
+    CHECK((rebuilt({0, 0, 65535, 65535, 0, 0, 0, 0}, true, {}, img::SampleType::U16)[3] == 39321)); // 6 × 65 535 / 10
+    // Une sélection est une image à part : ni lue ni changée au-delà, ses lignes comptées depuis son haut
+    CHECK((rebuilt({9, 9, 9, 40, 90, 201, 9}, false, {0, 3, 1, 3}) == std::vector{9, 9, 9, 90, 90, 146, 9}));
+    // Des lignes retranchées plus opaques ne changent pas la couleur
+    const auto faint = [](std::array<float, 4> alpha, std::array<float, 4> red) {
+        FloatImage p(8 * 4, 0.0f);
+        for (size_t i = 0; i < 4; ++i) p[(i * 2 + 1) * 4] = red[i] / 255, p[(i * 2 + 1) * 4 + 3] = alpha[i] / 255;
+        img::deinterlace(p, 1, 8, false, true);
+        return std::pair{std::lround(p[4 * 4] * 255), std::lround(p[4 * 4 + 3] * 255)};
+    };
+    CHECK((faint({255, 255, 255, 255}, {0, 0, 255, 0}) == std::pair{153L, 255L}) && (faint({55, 10, 10, 55}, {0, 0, 255, 0}) == std::pair{153L, 1L}) && (faint({255, 10, 10, 255}, {0, 100, 100, 0}) == std::pair{120L, 0L}));
     // Couleurs NTSC : le gris ne change pas, un rouge vif est atténué
     FloatImage nt = flat(2, 1, 0.5f, 0.5f, 0.5f);
     nt[4] = 1;
@@ -14446,6 +14476,9 @@ static void testFilters()
     FloatImage cu = flat(4, 4, 0.2f, 0.4f, 0.6f);
     img::customKernel(cu, 4, 4, idk, 1, 51);
     CHECK(std::abs(cu[0] - 0.4f) < 1e-5f);
+    // Une grille de zéros garde le décalage (#27884)
+    img::customKernel(cu, 4, 4, {}, 1, 51);
+    CHECK(std::abs(cu[0] - 0.2f) < 1e-5f && std::abs(cu[2] - 0.2f) < 1e-5f && cu[3] == 1);
     // TSL/TSI : RVB vers TSI puis retour
     FloatImage hs = flat(1, 1, 0.8f, 0.4f, 0.2f), hs0 = hs;
     img::hsbHsl(hs, 1, 1, img::HsbModel::Rgb, img::HsbModel::Hsb);
@@ -26907,6 +26940,26 @@ static void testDisplace()
         img::displace(px, w, h, {0, 0, w, h}, 100, 100, true, false, red, 2, 2);
         CHECK(std::abs(px[(2 * w + 200) * 4] - orig[static_cast<size_t>(2 * w + from) * 4]) < 1e-4f);
     }
+    // Reboucler : entre la dernière colonne et la première, la dernière seule (#27275)
+    for (const bool vertical : {false, true}) {
+        const int size = 256;
+        img::FloatImage ramp(size * size * 4, 1.0f);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) ramp[static_cast<size_t>(y * size + x) * 4] = static_cast<float>(vertical ? y : x) / 255.0f;
+        const auto read = [&](float value, float percent, bool levels, std::vector<int> places, bool wrap = true) {
+            img::FloatImage map(4, levels ? 128 / 255.0f : value), moved = ramp;
+            map[vertical ? 1 : 0] = value;
+            img::displace(moved, size, size, {0, 0, size, size}, vertical ? 0 : percent, vertical ? percent : 0, true, wrap, map, 1, 1, levels);
+            for (int& at : places) at = static_cast<int>(std::lround(moved[static_cast<size_t>(vertical ? at * size + 100 : 100 * size + at) * 4] * 255));
+            return places;
+        };
+        CHECK((read(0, 10, true, {0, 5, 12, 13}) == std::vector{243, 248, 255, 0}));
+        CHECK((read(1, 10, true, {240, 243, 245, 250, 255}) == std::vector{253, 255, 2, 7, 12}));
+        CHECK((read(28 / 255.0f, 30, true, {29, 30, 31}) == std::vector{255, 0, 1}));
+        CHECK((read(0, 10, true, {0, 12, 13, 20}, false) == std::vector{0, 0, 0, 7}));
+        for (const float half : {32767 / 65535.0f, 32768 / 65535.0f}) // le gris moyen d'une carte 16 bits ne déplace rien
+            for (const float percent : {10.0f, 100.0f, 999.0f}) CHECK((read(half, percent, false, {0, 1, 128, 254, 255}) == std::vector{0, 1, 128, 254, 255}));
+    }
 }
 
 static void testColorRange()
@@ -37361,6 +37414,35 @@ void testFilterGallery()
         e.set("glowBrightness", 0);
         g::apply({e}, mid, 1, 1, 0, 0, {0, 0, 1, 1});
         CHECK(std::equal(e.foreground.begin(), e.foreground.end(), mid.begin()));
+    }
+    // Océan : de petites Amplitudes bougent peu, les grandes beaucoup plus, et l'image dérive vers le haut à gauche (#28766)
+    {
+        constexpr int side = 320;
+        img::FloatImage where(side * side * 4, 1);
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) {
+                where[static_cast<size_t>(y * side + x) * 4] = static_cast<float>(x) / side;
+                where[static_cast<size_t>(y * side + x) * 4 + 1] = static_cast<float>(y) / side;
+            }
+        const auto moved = [&](float magnitude) { // déplacement moyen, puis dérive en x et y
+            auto e = g::makeEffect(g::find("oceanRipple"));
+            e.set("rippleMagnitude", magnitude);
+            CHECK(g::reach({e}) >= static_cast<int>(0.9f * magnitude) + 2 && (magnitude < 20 || g::reach({e}) == 83));
+            img::FloatImage px = where;
+            g::apply({e}, px, side, side, 0, 0, {0, 0, side, side});
+            std::array<double, 3> sum{};
+            for (int y = 96; y < 224; ++y)
+                for (int x = 96; x < 224; ++x) {
+                    const size_t i = static_cast<size_t>(y * side + x) * 4;
+                    const double dx = (px[i] - where[i]) * side, dy = (px[i + 1] - where[i + 1]) * side;
+                    sum[0] += (std::abs(dx) + std::abs(dy)) / 2, sum[1] += dx, sum[2] += dy;
+                }
+            for (double& v : sum) v /= 128 * 128;
+            return sum;
+        };
+        const auto usual = moved(9), high = moved(20);
+        CHECK(usual[0] > 3 && usual[0] < 5.5 && high[0] > 22 && high[0] < 31 && high[1] > 1 && high[2] > 1);
+        CHECK(moved(0)[0] < 1e-3);
     }
     // Marches de la mire Photoshop. Le trait d'encre accentue la marche,
     // Noir/Blanc l'étire et Sumi-e la diffuse même à pression nulle.
