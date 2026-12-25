@@ -14724,7 +14724,7 @@ void MainWindow::updateActions()
         // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
         commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
-        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill ||
+        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || (active->fill && !(active->locks & img::LockAll)) || // PhotoCraft #27154
             (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
         commands_[QStringLiteral("layer.frequencySeparation")]->setEnabled(s && s->canSeparateFrequencies());
         commands_[QStringLiteral("layer.switchFrequency")]->setEnabled(s && img::otherFrequency(s->doc()) >= 0);

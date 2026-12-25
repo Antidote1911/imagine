@@ -57,6 +57,7 @@
 {"Fichier/Scripts", "Processeur d'images…", "", "file.scripts.imageProcessor", "File/Scripts", "Image Processor…"},
 {"Fichier/Scripts", "---", "", "---", "File/Scripts", "---"},
 {"Fichier/Scripts", "Supprimer tous les calques vides", "", "file.scripts.deleteAllEmptyLayers", "File/Scripts", "Delete All Empty Layers"},
+{"Fichier/Scripts", "---", "", "---", "File/Scripts", "---"},
 {"Fichier/Scripts", "Aplatir tous les effets de calque", "", "file.scripts.flattenAllLayerEffects", "File/Scripts", "Flatten All Layer Effects"},
 {"Fichier/Scripts", "Aplatir tous les masques", "", "file.scripts.flattenAllMasks", "File/Scripts", "Flatten All Masks"},
 {"Fichier/Scripts", "---", "", "---", "File/Scripts", "---"},

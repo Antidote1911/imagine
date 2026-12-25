@@ -1686,6 +1686,10 @@ private:
     bool moveStandIn(Qt::KeyboardModifiers mods) const; // Ctrl tenu : l'outil Déplacement, le temps du geste
     void movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn);
     bool layerMarqueeAdd_ = false, layerMarqueeStandIn_ = false;
+    std::vector<int> layerMarqueeFrom_; // les calques choisis à l'appui, et l'actif (-1 : aucun)
+    int layerMarqueeActive_ = -1;
+    void pickMarqueeLayers();           // ceux que le cadre touche à présent (PhotoCraft #28543)
+    void endLayerMarquee();
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
     int pathMarqueeTarget_ = -1; // le tracé de ces points

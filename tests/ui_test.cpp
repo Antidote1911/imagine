@@ -13673,6 +13673,28 @@ private slots:
         QCOMPARE(s->history().index(), steps);
         drag({150, 100}, {145, 45}, Qt::ShiftModifier);
         QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{a, b, c}));
+        // Les calques touchés sont choisis pendant le tracé ; le cadre rétréci en rend, et Échap garde les derniers
+        // (PhotoCraft #28543)
+        {
+            s->setActiveLayer(c);
+            const auto send = [&](QPointF p) {
+                const QPointF v = at(p.x(), p.y());
+                QMouseEvent move(QEvent::MouseMove, v, canvas->mapToGlobal(v), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+                return s->doc().selectedLayers();
+            };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(5, 5));
+            QCOMPARE(send({30, 30}), std::vector<int>{a});
+            QCOMPARE(send({90, 30}), (std::vector<int>{a, b}));
+            QCOMPARE(send({30, 30}), std::vector<int>{a});
+            QVERIFY(send({30, 10}).empty()); // parti d'un calque verrouillé, sans rien toucher
+            QCOMPARE(send({90, 30}), (std::vector<int>{a, b}));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QCOMPARE(send({160, 30}), (std::vector<int>{a, b}));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(160, 30));
+            QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{a, b}));
+            QCOMPARE(s->history().index(), steps);
+        }
         s->setActiveLayer(a);
         s->setActiveLayer(c);
         // Parti de l'arrière-plan (un calque que la sélection automatique ne prend pas) sans rien toucher : plus aucun

@@ -3152,6 +3152,34 @@ bool CanvasWidget::moveOverEmptyBoard(QPointF pos) const
     return session_->layerAt(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))), false) < 0;
 }
 
+// Repart des calques choisis à l'appui : un cadre qui rétrécit en rend
+void CanvasWidget::pickMarqueeLayers()
+{
+    const img::Document& doc = session_->doc();
+    if (doc.selectedLayers() != layerMarqueeFrom_ || doc.activeOrNone() != layerMarqueeActive_) {
+        if (layerMarqueeActive_ >= 0) session_->setLayerSelection(layerMarqueeFrom_, layerMarqueeActive_);
+        else session_->deselectLayers();
+    }
+    if (pressDoc_.x() == currentDoc_.x() || pressDoc_.y() == currentDoc_.y()) return;
+    if (!session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
+                                  layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable) &&
+        layerMarqueeClears_ && !layerMarqueeAdd_)
+        session_->deselectLayers();
+}
+
+// Relâché, ou Échap : les calques touchés en dernier restent choisis ; seule la sélection finale est une étape d'action
+void CanvasWidget::endLayerMarquee()
+{
+    drag_ = Drag::None;
+    // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
+    if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
+                                      (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
+        session_->deselectLayers();
+    recorder::selection(session_->doc(), recorder::Picked{layerMarqueeFrom_, layerMarqueeActive_});
+    updateCursorShape();
+    update();
+}
+
 void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool standIn)
 {
     // Un appui sur l'étiquette du nom d'un plan de travail sélectionne le plan et l'outil Plan de travail, qui prend la
@@ -3194,6 +3222,8 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         layerMarqueeAdd_ = shift;
         layerMarqueeStandIn_ = standIn;
         layerMarqueeClears_ = clears;
+        layerMarqueeFrom_ = session_->doc().selectedLayers();
+        layerMarqueeActive_ = session_->doc().activeOrNone();
         drag_ = Drag::LayerMarquee;
         update();
     };
@@ -5113,7 +5143,12 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Perspective:
         dragPerspective(toDoc(pos), mods);
         break;
-    case Drag::LayerMarquee:
+    case Drag::LayerMarquee: {
+        const QPointF was = std::exchange(currentDoc_, toDoc(pos));
+        if (currentDoc_ != was) pickMarqueeLayers();
+        update();
+        break;
+    }
     case Drag::BackgroundMove:
         currentDoc_ = toDoc(pos);
         update();
@@ -5456,19 +5491,7 @@ void CanvasWidget::pointerRelease()
         return;
     }
     if (drag_ == Drag::LayerMarquee) {
-        drag_ = Drag::None;
-        const auto before = recorder::picked(session_->doc());
-        const auto told = qScopeGuard([&] { recorder::selection(session_->doc(), before); });
-        // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
-        if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
-                                          (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
-            session_->deselectLayers();
-        if (pressDoc_.x() != currentDoc_.x() && pressDoc_.y() != currentDoc_.y() &&
-            !session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
-                                      layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable) &&
-            layerMarqueeClears_ && !layerMarqueeAdd_)
-            session_->deselectLayers();
-        update();
+        endLayerMarquee();
         return;
     }
     if (drag_ == Drag::BackgroundMove) {
@@ -9097,6 +9120,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     // Pendant un glissement de la grille, une flèche est perdue : elle n'atteint pas le calque derrière
     if (isTransforming() && tools_->transform.warp && drag_ == Drag::Transform && !arrowDelta(e).isNull()) return;
+    if (drag_ == Drag::LayerMarquee && e->key() == Qt::Key_Escape) {
+        endLayerMarquee();
+        return;
+    }
     if (drag_ == Drag::Crop && e->key() == Qt::Key_Escape) {
         crop_ = cropStart_;
         cropEdited_ = cropStartEdited_;

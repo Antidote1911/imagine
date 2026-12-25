@@ -56,6 +56,7 @@ File/Automate	Photomerge…		file.automate.photomerge
 File/Scripts	Image Processor…		file.scripts.imageProcessor
 File/Scripts	---		---
 File/Scripts	Delete All Empty Layers		file.scripts.deleteAllEmptyLayers
+File/Scripts	---		---
 File/Scripts	Flatten All Layer Effects		file.scripts.flattenAllLayerEffects
 File/Scripts	Flatten All Masks		file.scripts.flattenAllMasks
 File/Scripts	---		---
