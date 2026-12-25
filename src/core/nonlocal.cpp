@@ -5,8 +5,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <barrier>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <thread>
+#include <type_traits>
 
 namespace img {
 
@@ -38,15 +43,71 @@ struct Cell {
     bool operator==(const Cell&) const = default;
 };
 
+// Des fils gardés d'une boucle à l'autre : un remplissage en lance des milliers de courtes, où parallelFor passe plus de temps
+// à créer ses fils qu'à calculer. Ils naissent à la première boucle répartie
+class Team {
+public:
+    Team() = default;
+    Team(const Team&) = delete;
+    Team& operator=(const Team&) = delete;
+    ~Team()
+    {
+        if (pool_.empty()) return;
+        call_ = nullptr;
+        turn_.fetch_add(1, std::memory_order_release);
+        turn_.notify_all();
+        for (std::thread& t : pool_) t.join();
+    }
+    // Comme parallelFor : fn(i) pour i de 0 à n - 1, dans un ordre quelconque, abandonné si le calcul l'est
+    template <class F> void run(size_t n, F fn)
+    {
+        const std::atomic<bool>* const cancel = detail::cancelFlag;
+        const auto work = [&] {
+            for (size_t i = next_++; i < n && !(cancel && cancel->load(std::memory_order_relaxed)); i = next_++) fn(i);
+        };
+        next_ = 0;
+        if (n < 4 || threadCount() < 2) {
+            work();
+        } else {
+            while (pool_.size() + 1 < threadCount()) pool_.emplace_back([this, seen = turn_.load()] { serve(seen); });
+            using Work = decltype(work);
+            call_ = [](const void* w) { (*static_cast<const Work*>(w))(); };
+            work_ = &work;
+            busy_.store(pool_.size(), std::memory_order_relaxed);
+            turn_.fetch_add(1, std::memory_order_release);
+            turn_.notify_all();
+            work();
+            for (size_t left = busy_.load(std::memory_order_acquire); left; left = busy_.load(std::memory_order_acquire)) busy_.wait(left, std::memory_order_acquire);
+        }
+        cancellationPoint();
+    }
+
+private:
+    void serve(uint32_t seen)
+    {
+        for (;;) {
+            turn_.wait(seen, std::memory_order_acquire);
+            seen = turn_.load(std::memory_order_acquire);
+            if (!call_) return;
+            call_(work_);
+            if (busy_.fetch_sub(1, std::memory_order_acq_rel) == 1) busy_.notify_one();
+        }
+    }
+    std::vector<std::thread> pool_;
+    std::atomic<uint32_t> turn_{0};
+    std::atomic<size_t> next_{0}, busy_{0};
+    void (*call_)(const void*) = nullptr;
+    const void* work_ = nullptr;
+};
+
 // fn(i) pour i de 0 à n - 1, par paquets, réparti si la grille est grande
-template <class F> void each(size_t n, bool spread, F fn)
+template <size_t kPack = 256, class F> void each(Team& team, size_t n, bool spread, F fn)
 {
-    constexpr size_t kPack = 256;
     if (!spread) {
         for (size_t i = 0; i < n; ++i) fn(i);
         return;
     }
-    parallelFor((n + kPack - 1) / kPack, [&](size_t p) {
+    team.run((n + kPack - 1) / kPack, [&](size_t p) {
         for (size_t i = p * kPack; i < std::min(n, (p + 1) * kPack); ++i) fn(i);
     });
 }
@@ -65,12 +126,22 @@ std::vector<uint8_t> grown(int w, int h, const std::vector<uint8_t>& m, int r)
     };
     std::vector<uint8_t> across(m.size(), 0), out(m.size(), 0);
     const auto width = static_cast<size_t>(w);
-    for (int y = 0; y < h; ++y) {
+    parallelRows(h, m.size(), [&](int y) {
         const size_t row = static_cast<size_t>(y) * width;
         spread(w, [&](int x) { return m[row + static_cast<size_t>(x)] != 0; }, [&](int x) { across[row + static_cast<size_t>(x)] = 1; });
+    });
+    // La même chose de haut en bas, toutes les colonnes ensemble : la mémoire se lit dans l'ordre
+    std::vector<int> last(width, -r - 1);
+    const auto meet = [&](int y) {
+        const uint8_t* const from = &across[static_cast<size_t>(y) * width];
+        for (size_t x = 0; x < width; ++x) last[x] = from[x] ? y : last[x];
+    };
+    for (int y = 0; y < std::min(r, h); ++y) meet(y);
+    for (int y = 0; y < h; ++y) {
+        if (y + r < h) meet(y + r);
+        uint8_t* const to = &out[static_cast<size_t>(y) * width];
+        for (size_t x = 0; x < width; ++x) to[x] = last[x] >= y - r;
     }
-    for (size_t x = 0; x < width; ++x)
-        spread(h, [&](int y) { return across[static_cast<size_t>(y) * width + x] != 0; }, [&](int y) { out[static_cast<size_t>(y) * width + x] = 1; });
     return out;
 }
 
@@ -204,8 +275,8 @@ struct Copied {
 // La recherche et la reconstruction d'un niveau
 class Solver {
 public:
-    Solver(const Level& level, int channels)
-        : l(level), cha(static_cast<size_t>(channels) + 2), ch(static_cast<size_t>(channels)), spread(level.hole.size() >= kParallel)
+    Solver(const Level& level, int channels, Team& threads)
+        : l(level), team(threads), cha(static_cast<size_t>(channels) + 2), ch(static_cast<size_t>(channels)), spread(level.hole.size() >= kParallel)
     {
         validSources(l, valid, sources);
         const auto wanted = grown(l.w, l.h, l.hole, kRadius);
@@ -265,16 +336,39 @@ public:
             }
         };
         const auto bands = static_cast<size_t>((l.h + kBand - 1) / kBand);
-        if (spread) parallelFor(bands, band);
+        if (spread) team.run(bands, band);
         else
             for (size_t b = 0; b < bands; ++b) band(b);
     }
 
     void refreshCosts(const std::vector<Cell>& match, std::vector<float>& cost) const
     {
-        each(targets.size(), spread, [&](size_t k) {
-            const size_t i = targets[k];
-            cost[i] = distance(cellOf(i), match[i], kNever);
+        // Huit pièces à la fois : chaque somme attend la précédente, huit qui avancent ensemble n'attendent pas
+        constexpr size_t kLanes = 8;
+        each<32>(team, (targets.size() + kLanes - 1) / kLanes, spread, [&](size_t pack) {
+            const size_t first = pack * kLanes, last = std::min(targets.size(), first + kLanes);
+            std::array<const float*, kLanes> a, b;
+            const std::ptrdiff_t corner = -static_cast<std::ptrdiff_t>((static_cast<size_t>(kRadius) * static_cast<size_t>(l.w) + kRadius) * cha);
+            size_t whole = 0;
+            for (size_t k = first; k < last; ++k) {
+                const Cell t = cellOf(targets[k]), s = match[targets[k]];
+                if (t.x < kRadius || t.y < kRadius || t.x + kRadius >= l.w || t.y + kRadius >= l.h) break;
+                a[whole] = l.img.data() + static_cast<std::ptrdiff_t>(targets[k] * cha) + corner;
+                b[whole++] = l.img.data() + static_cast<std::ptrdiff_t>(l.at(s.x, s.y) * cha) + corner;
+            }
+            if (whole < kLanes) {
+                for (size_t k = first; k < last; ++k) cost[targets[k]] = distance(cellOf(targets[k]), match[targets[k]], kNever);
+                return;
+            }
+            std::array<float, kLanes> sum{};
+            const size_t run = kSide * cha, stride = static_cast<size_t>(l.w) * cha;
+            for (size_t row = 0; row < kSide; ++row)
+                for (size_t q = row * stride; q < row * stride + run; ++q)
+                    for (size_t j = 0; j < kLanes; ++j) {
+                        const float d = a[j][q] - b[j][q];
+                        sum[j] += d * d;
+                    }
+            for (size_t j = 0; j < kLanes; ++j) cost[targets[first + j]] = sum[j] / static_cast<float>(run * kSide);
         });
     }
 
@@ -286,13 +380,19 @@ public:
         for (size_t i : targets)
             if (std::isfinite(cost[i])) costs.push_back(cost[i]);
         const float sigma2 = upperQuartile(costs);
+        // Le poids d'une pièce sert aux 49 cases qu'elle couvre
+        std::vector<float> weights(uniform ? 0 : cost.size());
+        if (!uniform)
+            each(team, targets.size(), spread, [&](size_t k) {
+                if (std::isfinite(cost[targets[k]])) weights[targets[k]] = voteWeight(cost[targets[k]], sigma2);
+            });
         std::vector<float> fresh(holes.size() * cha, 0.0f);
         std::vector<uint8_t> found(holes.size(), 0);
-        each(holes.size(), spread, [&](size_t k) {
+        each(team, holes.size(), spread, [&](size_t k) {
             float* const o = &fresh[k * cha];
             float sum = 0;
-            around(holes[k], match, cost, [&](size_t s, float c) {
-                const float weight = uniform ? 1.0f : voteWeight(c, sigma2);
+            around(holes[k], match, cost, [&](size_t s, size_t t) {
+                const float weight = uniform ? 1.0f : weights[t];
                 const float* const p = &l.img[s * cha];
                 for (size_t q = 0; q < cha; ++q) o[q] += p[q] * weight;
                 sum += weight;
@@ -317,10 +417,10 @@ public:
     std::vector<Copied> copyBest(const std::vector<Cell>& match, const std::vector<float>& cost)
     {
         std::vector<Copied> all(holes.size());
-        each(holes.size(), spread, [&](size_t k) {
+        each(team, holes.size(), spread, [&](size_t k) {
             Copied best{holes[k], 0, kNever};
-            around(holes[k], match, cost, [&](size_t s, float c) {
-                if (c < best.cost) best = {holes[k], s, c};
+            around(holes[k], match, cost, [&](size_t s, size_t t) {
+                if (cost[t] < best.cost) best = {holes[k], s, cost[t]};
             });
             all[k] = best;
         });
@@ -337,6 +437,31 @@ private:
     Cell cellOf(size_t i) const { return {static_cast<int>(i % static_cast<size_t>(l.w)), static_cast<int>(i / static_cast<size_t>(l.w))}; }
     bool inside(int x, int y) const { return x >= 0 && y >= 0 && x < l.w && y < l.h; }
 
+    // La somme des carrés dépasse-t-elle most à coup sûr ? Additionnée par huit, que le compilateur calcule ensemble, elle ne diffère
+    // de la somme dans l'ordre que par les arrondis : moins d'un dix-millième pour les quelques centaines de valeurs d'une pièce
+    bool surelyOver(const float* a, const float* b, size_t run, int rows, float most) const
+    {
+        constexpr size_t kLanes = 8;
+        std::array<float, kLanes> sums{};
+        float rest = 0;
+        const float over = most * 1.0001f;
+        const size_t stride = static_cast<size_t>(l.w) * cha;
+        for (int row = 0; row < rows; ++row, a += stride, b += stride) {
+            size_t q = 0;
+            for (; q + kLanes <= run; q += kLanes)
+                for (size_t j = 0; j < kLanes; ++j) {
+                    const float d = a[q + j] - b[q + j];
+                    sums[j] += d * d;
+                }
+            for (; q < run; ++q) {
+                const float d = a[q] - b[q];
+                rest += d * d;
+            }
+            if ((sums[0] + sums[4]) + (sums[1] + sums[5]) + (sums[2] + sums[6]) + (sums[3] + sums[7]) + rest > over) return true;
+        }
+        return false;
+    }
+
     // La moyenne des carrés des écarts entre la pièce de t (coupée au bord de la grille) et celle de s ; infini dès qu'elle ne
     // peut plus passer sous limit
     float distance(Cell t, Cell s, float limit) const
@@ -345,6 +470,7 @@ private:
         const int x0 = std::max(-kRadius, -t.x), x1 = std::min(kRadius, l.w - 1 - t.x);
         const int y0 = std::max(-kRadius, -t.y), y1 = std::min(kRadius, l.h - 1 - t.y);
         const size_t run = static_cast<size_t>(x1 - x0 + 1) * cha;
+        if (limit < kNever && surelyOver(&l.img[l.at(t.x + x0, t.y + y0) * cha], &l.img[l.at(s.x + x0, s.y + y0) * cha], run, y1 - y0 + 1, most)) return kNever;
         float sum = 0;
         for (int dy = y0; dy <= y1; ++dy) {
             const float* a = &l.img[l.at(t.x + x0, t.y + dy) * cha];
@@ -358,7 +484,7 @@ private:
         return sum / static_cast<float>(run * static_cast<size_t>(y1 - y0 + 1));
     }
 
-    // Les cases que les pièces couvrant la case i lui proposent, avec l'écart de chacune
+    // Les cases que les pièces couvrant la case i lui proposent, avec le centre de chacune
     template <class F> void around(size_t i, const std::vector<Cell>& match, const std::vector<float>& cost, F fn) const
     {
         const Cell p = cellOf(i);
@@ -368,11 +494,12 @@ private:
                 const size_t t = l.at(p.x + dx, p.y + dy);
                 if (!target[t] || !std::isfinite(cost[t])) continue;
                 const Cell s{match[t].x - dx, match[t].y - dy};
-                if (inside(s.x, s.y)) fn(l.at(s.x, s.y), cost[t]);
+                if (inside(s.x, s.y)) fn(l.at(s.x, s.y), t);
             }
     }
 
     Level l;
+    Team& team;
     size_t cha, ch;
     bool spread;
     std::vector<uint8_t> valid, target;
@@ -428,23 +555,24 @@ void Solver::blendSeams(const std::vector<Copied>& copied, float textureScale)
         for (size_t o = 0; o < n; ++o)
             if (count[o]) v[o] /= count[o];
         const std::vector<float> raw = v;
-        std::vector<float> near;
         std::vector<size_t> queue;
-        for (int y = 0; y < bh; ++y)
-            for (int x = 0; x < bw; ++x) {
-                const size_t o = local(x0 + x, y0 + y);
-                if (!count[o]) continue;
-                near.clear();
-                for (int yy = std::max(0, y - kEdgeMedian); yy < std::min(bh, y + kEdgeMedian + 1); ++yy)
-                    for (int xx = std::max(0, x - kEdgeMedian); xx < std::min(bw, x + kEdgeMedian + 1); ++xx)
-                        if (const size_t k = local(x0 + xx, y0 + yy); count[k]) near.push_back(raw[k]);
-                const auto mid = near.begin() + static_cast<std::ptrdiff_t>(near.size() / 2);
-                std::nth_element(near.begin(), mid, near.end());
-                const float* const texture = &l.img[l.at(x0 + x, y0 + y) * cha + ch];
-                const float most = kMaxShift + 2 * ((texture[0] + texture[1]) * unscale);
-                v[o] = std::clamp(*mid, -most, most);
-                queue.push_back(o);
-            }
+        for (size_t o = 0; o < n; ++o)
+            if (count[o]) queue.push_back(o);
+        const std::vector<size_t>& edge = queue;
+        each<64>(team, edge.size(), edge.size() >= 512, [&](size_t e) {
+            const size_t o = edge[e];
+            const int x = static_cast<int>(o % static_cast<size_t>(bw)), y = static_cast<int>(o / static_cast<size_t>(bw));
+            std::array<float, (2 * kEdgeMedian + 1) * (2 * kEdgeMedian + 1)> near;
+            size_t seen = 0;
+            for (int yy = std::max(0, y - kEdgeMedian); yy < std::min(bh, y + kEdgeMedian + 1); ++yy)
+                for (int xx = std::max(0, x - kEdgeMedian); xx < std::min(bw, x + kEdgeMedian + 1); ++xx)
+                    if (const size_t k = local(x0 + xx, y0 + yy); count[k]) near[seen++] = raw[k];
+            const auto mid = near.begin() + static_cast<std::ptrdiff_t>(seen / 2);
+            std::nth_element(near.begin(), mid, near.begin() + static_cast<std::ptrdiff_t>(seen));
+            const float* const texture = &l.img[l.at(x0 + x, y0 + y) * cha + ch];
+            const float most = kMaxShift + 2 * ((texture[0] + texture[1]) * unscale);
+            v[o] = std::clamp(*mid, -most, most);
+        });
         // Les cases connues loin du bord prennent la valeur du bord le plus proche : les niveaux grossiers de la membrane, qui
         // moyennent les cases connues, y voient les écarts plutôt que des zéros
         std::vector<uint8_t> seen = count;
@@ -526,27 +654,73 @@ void Solver::fuseSeams(const std::vector<Copied>& copied, float textureScale, in
         const Cell p = cellOf(k.to);
         if (band[k.to]) halves[static_cast<size_t>((p.x + p.y) % 2)].push_back(k.to);
     }
-    // Rouge et noir : une moitié ne lit que l'autre, on peut écrire sur place
-    std::vector<float> delta(n * ch, 0.0f);
+    // Les cases à corriger seules, l'une après l'autre en mémoire : une moitié puis l'autre. La place 0 vaut toujours zéro, comme
+    // les cases hors de la bande et celles hors de l'image
+    struct Site {
+        std::array<uint32_t, 4> nb;
+        float degree;
+    };
+    const size_t sites = halves[0].size() + halves[1].size(), split = halves[0].size();
+    std::vector<uint32_t> place(n, 0);
+    for (size_t k = 0; k < sites; ++k) place[k < split ? halves[0][k] : halves[1][k - split]] = static_cast<uint32_t>(k + 1);
+    std::vector<Site> site(sites);
+    std::vector<float> delta((sites + 1) * ch, 0.0f), pull(sites * ch);
     const auto width = static_cast<size_t>(l.w);
-    for (int it = 0; it < iterations; ++it)
-        for (const auto& cells : halves)
-            each(cells.size(), cells.size() >= 8192, [&](size_t k) {
-                const size_t p = cells[k];
-                const Cell at = cellOf(p);
-                const std::array<bool, 4> has{at.x > 0, at.x + 1 < l.w, at.y > 0, at.y + 1 < l.h};
-                const std::array<size_t, 4> nb{p - 1, p + 1, p - width, p + width};
-                const auto degree = static_cast<float>(std::max<std::ptrdiff_t>(1, std::ranges::count(has, true)));
-                for (size_t c = 0; c < ch; ++c) {
-                    float sum = 0;
-                    for (size_t d = 0; d < 4; ++d)
-                        if (has[d]) sum += delta[nb[d] * ch + c];
-                    float& v = delta[p * ch + c];
-                    v += kOmega * ((sum - div[p * ch + c]) / degree - v);
-                }
-            });
+    each(team, sites, sites >= kParallel, [&](size_t k) {
+        const size_t p = k < split ? halves[0][k] : halves[1][k - split];
+        const Cell at = cellOf(p);
+        const std::array<bool, 4> has{at.x > 0, at.x + 1 < l.w, at.y > 0, at.y + 1 < l.h};
+        const std::array<size_t, 4> nb{p - 1, p + 1, p - width, p + width};
+        for (size_t d = 0; d < 4; ++d) site[k].nb[d] = has[d] ? place[nb[d]] : 0;
+        site[k].degree = static_cast<float>(std::max<std::ptrdiff_t>(1, std::ranges::count(has, true)));
+        std::copy_n(&div[p * ch], ch, &pull[k * ch]);
+    });
+    // Rouge et noir : une moitié ne lit que l'autre, on peut écrire sur place
+    const auto relax = [&]<size_t N>(std::integral_constant<size_t, N>, size_t from, size_t to) {
+        const size_t count = N ? N : ch;
+        for (size_t k = from; k < to; ++k) {
+            const Site& s = site[k];
+            const float *const a = &delta[s.nb[0] * count], *const b = &delta[s.nb[1] * count], *const above = &delta[s.nb[2] * count], *const under = &delta[s.nb[3] * count];
+            const float* const d = &pull[k * count];
+            float* const v = &delta[(k + 1) * count];
+            for (size_t c = 0; c < count; ++c) {
+                const float sum = a[c] + b[c] + above[c] + under[c];
+                v[c] += kOmega * ((sum - d[c]) / s.degree - v[c]);
+            }
+        }
+    };
+    const auto run = [&](size_t from, size_t to) {
+        if (ch == 3) relax(std::integral_constant<size_t, 3>(), from, to);
+        else if (ch == 4) relax(std::integral_constant<size_t, 4>(), from, to);
+        else relax(std::integral_constant<size_t, 0>(), from, to);
+    };
+    // Une part par fil, les mêmes fils d'un bout à l'autre : les relancer à chaque moitié coûtait plus que le calcul
+    const size_t threads = std::clamp<size_t>(sites / 8192, 1, std::min<size_t>(threadCount(), 16));
+    if (threads < 2) {
+        for (int it = 0; it < iterations; ++it) {
+            cancellationPoint();
+            run(0, split);
+            run(split, sites);
+        }
+    } else {
+        const std::atomic<bool>* const cancel = detail::cancelFlag;
+        bool stop = false; // écrit quand tous les fils attendent
+        std::barrier gate(static_cast<std::ptrdiff_t>(threads), [&]() noexcept { stop = cancel && cancel->load(std::memory_order_relaxed); });
+        onThreads(static_cast<int>(threads), [&](int t) {
+            const auto part = [&](size_t from, size_t to, size_t rank) { return from + (to - from) * rank / threads; };
+            const auto rank = static_cast<size_t>(t);
+            for (int it = 0; it < iterations && !stop; ++it) {
+                run(part(0, split, rank), part(0, split, rank + 1));
+                gate.arrive_and_wait();
+                if (stop) break;
+                run(part(split, sites, rank), part(split, sites, rank + 1));
+                gate.arrive_and_wait();
+            }
+        });
+        cancellationPoint();
+    }
     for (const Copied& k : copied)
-        for (size_t c = 0; c < ch; ++c) l.img[k.to * cha + c] += delta[k.to * ch + c];
+        for (size_t c = 0; c < ch; ++c) l.img[k.to * cha + c] += delta[place[k.to] * ch + c];
 }
 
 // Départ au niveau le plus grossier, par pelures d'oignon : le trou se remplit couche après couche, d'après les pièces connues en
@@ -587,7 +761,7 @@ void Solver::peel(std::vector<Cell>& match, std::vector<uint8_t>& has, uint64_t 
             });
         for (size_t c : centres) centre[c] = 0;
         std::vector<Found> found(centres.size());
-        each(centres.size(), centres.size() >= 512, [&](size_t k) {
+        each(team, centres.size(), centres.size() >= 512, [&](size_t k) {
             const size_t i = centres[k];
             const Cell t = cellOf(i);
             // Les cases connues de la pièce, et leur place par rapport au centre d'une source
@@ -721,7 +895,7 @@ int holeRadius(int w, int h, const std::vector<uint8_t>& hole)
     return d.empty() ? 0 : *std::ranges::max_element(d);
 }
 
-std::vector<float> completeNonLocal(int w, int h, int channels, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed)
+static std::vector<float> complete(Team& team, int w, int h, int channels, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed)
 {
     const auto ch = static_cast<size_t>(std::max(0, channels)), n = hole.size();
     if (!ch || w <= 0 || h <= 0 || n != static_cast<size_t>(w) * static_cast<size_t>(h) || img.size() != n * ch
@@ -766,7 +940,7 @@ std::vector<float> completeNonLocal(int w, int h, int channels, const std::vecto
         cancellationPoint();
         const int lw = pyramid[li].w, lh = pyramid[li].h;
         const size_t cells = pyramid[li].hole.size();
-        Solver s(pyramid[li], channels);
+        Solver s(pyramid[li], channels, team);
         pyramid.resize(li + 1);
         if (s.idle()) return {};
         std::vector<Cell> match(cells);
@@ -817,6 +991,12 @@ std::vector<float> completeNonLocal(int w, int h, int channels, const std::vecto
     return out;
 }
 
+std::vector<float> completeNonLocal(int w, int h, int channels, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed)
+{
+    Team team;
+    return complete(team, w, h, channels, img, hole, seed);
+}
+
 std::vector<float> completeRemoval(int w, int h, int channels, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed)
 {
     static constexpr double kSparse = 0.25; // sous cette part de son rectangle, le trou est rempli par morceaux
@@ -836,8 +1016,9 @@ std::vector<float> completeRemoval(int w, int h, int channels, const std::vector
                 ++count;
             }
     if (!count) return img;
-    const auto fill = [channels](int fw, int fh, const std::vector<float>& from, const std::vector<uint8_t>& missing, uint64_t s) {
-        std::vector<float> out = completeNonLocal(fw, fh, channels, from, missing, s);
+    Team team;
+    const auto fill = [channels, &team](int fw, int fh, const std::vector<float>& from, const std::vector<uint8_t>& missing, uint64_t s) {
+        std::vector<float> out = complete(team, fw, fh, channels, from, missing, s);
         return out.empty() ? membraneFill(fw, fh, channels, from, missing) : out;
     };
     const int thickness = std::min(holeRadius(w, h, hole), 1 << 20);
