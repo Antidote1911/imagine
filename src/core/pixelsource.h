@@ -62,6 +62,8 @@ private:
 
 // L'image fusionnée, en coordonnées du document, avec ses valeurs exactes hors du RVB 8 bits
 Plane mergedPlane(const Document& doc);
+// Seulement les tuiles que touche la zone r du document, à leur place ; transparente ailleurs
+Plane mergedPart(const Document& doc, Rect r);
 
 // Copier et Coller : les valeurs exactes copiées, à leur place dans le document d'origine ; vide en RVB 8 bits, où
 // l'image suffit

@@ -18,10 +18,15 @@ void convertPixel(const DocumentColor& from, const float* px, const DocumentColo
     std::copy_n(p.native.begin(), to.format.channels(), out);
 }
 
-Plane mergedPlane(const Document& doc)
+Plane mergedPlane(const Document& doc) { return mergedPart(doc, doc.bounds()); }
+
+Plane mergedPart(const Document& doc, Rect r)
 {
     Plane image;
-    const Rect b = doc.bounds();
+    r = r.intersected(doc.bounds());
+    if (r.empty()) return image;
+    const int x = r.x / kTile * kTile, y = r.y / kTile * kTile;
+    const Rect b = Rect{x, y, (r.right() + kTile - 1) / kTile * kTile - x, (r.bottom() + kTile - 1) / kTile * kTile - y}.intersected(doc.bounds());
     if (!doc.color.format.plainRgb8()) {
         image.pixels = doc.nativePixels(b, false);
         return image;
