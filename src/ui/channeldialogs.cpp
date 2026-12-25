@@ -276,6 +276,7 @@ QString compositeChannelName(img::ColorMode mode)
     case img::ColorMode::Indexed: return QObject::tr("Index");
     case img::ColorMode::Rgb: return QObject::tr("RVB");
     case img::ColorMode::Multichannel: return QObject::tr("Multicouche");
+    case img::ColorMode::Bitmap: return QObject::tr("Bitmap"); // PhotoCraft #29001
     default: return QObject::tr("Gris");
     }
 }

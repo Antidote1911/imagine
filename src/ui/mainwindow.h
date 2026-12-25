@@ -387,7 +387,7 @@ private:
     // Commandes de la couleur (colorcommands.cpp) ; ask : les questions de PhotoCraft avant de passer en gris
     void addColorHandlers(QHash<QString, Handler>& h);
     void updateColorActions();
-    void changeMode(img::ColorMode mode, bool ask, bool flatten = false);
+    void changeMode(img::ColorMode mode, bool ask, bool flatten = false, bool askChannel = false);
     void changeDepth(img::SampleType depth);
     std::optional<bool> askLosesAdjustment();
     img::ViewColor gamutLook(img::ViewColor v) const;
@@ -402,6 +402,7 @@ private:
     void currentChanged();
     void updateActions();
     void greyLayerMenu();
+    void greyByMode();
     void updateTabTitle(CanvasWidget* canvas);
     void updateStatus();
     void colorsChanged();
@@ -611,6 +612,7 @@ private:
     std::optional<bool> playPhotoshopStep(const img::ActionStep& step); // réglages gardés d'un évènement .atn
     void canvasSizeDialog();
     void trimDialog();
+    void flattenImage(); // demande avant d'abandonner des calques masqués
     void cropToSelection();
     void rotateDialog();
     // Sélection › Modifier : boîte de dialogue (dernières valeurs gardées), puis la modification
@@ -672,6 +674,8 @@ private:
     // raccourci que l'utilisateur a donné à une autre commande (#21635)
     void updateZoomVariants();
     QAction* zoomVariants_[2] = {nullptr, nullptr};
+    void deleteKey(); // Suppr ou Retour arrière sans sélection dans la vue
+    bool deleteToColors_ = false; // la touche Suppr en mode Masque appelle Supprimer le calque
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
 
     ToolState tools_;
@@ -705,6 +709,7 @@ private:
         int opacity = 100, fill = 100; // pourcentages
         img::AdvancedBlending advanced;
         img::ColorMode mode = img::ColorMode::Rgb; // celui du document copié
+        double resolution = 72; // la sienne : le style collé ailleurs garde sa taille imprimée
     };
     std::optional<CopiedStyle> styleClipboard_;
     std::shared_ptr<const img::FillContent> fillClipboard_; // « Copier le remplissage » d'une forme

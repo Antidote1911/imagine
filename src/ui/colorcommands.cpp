@@ -59,13 +59,37 @@ static QString modeStepLabel(ColorMode mode)
     return {};
 }
 
-void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten)
+// askChannel : une seule couche gardée se demande aussi depuis Changement de mode conditionnel
+void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChannel)
 {
     Session* s = idleSession();
     if (!s) return;
     if (!s->admitMode(mode)) return;
     const ColorMode from = s->doc().color.format.mode;
     const bool loses = from == ColorMode::Rgb || from == ColorMode::Cmyk || from == ColorMode::Lab || from == ColorMode::Indexed;
+    if (const auto only = mode == ColorMode::Grayscale ? s->onlyChannelTarget() : std::nullopt) {
+        const auto agreed = [this](const QString& question, const QString& yes, const char* skipKey) {
+            if (skipKey && QSettings().value(QLatin1String(skipKey)).toBool()) return true;
+            QMessageBox box(QMessageBox::Warning, tr("Imagine"), question, QMessageBox::Cancel, this);
+            const QPushButton* ok = box.addButton(yes, QMessageBox::AcceptRole);
+            box.setObjectName(skipKey ? QStringLiteral("grayDiscardChannels") : QStringLiteral("grayFlattenChannel"));
+            box.setDefaultButton(const_cast<QPushButton*>(ok));
+            auto* skip = skipKey ? new QCheckBox(tr("Ne plus afficher")) : nullptr;
+            if (skip) box.setCheckBox(skip);
+            box.exec();
+            if (box.clickedButton() != ok) return false;
+            if (skip && skip->isChecked()) QSettings().setValue(QLatin1String(skipKey), true);
+            return true;
+        };
+        if (askChannel) {
+            if (s->doc().layerCount() > 1 && !agreed(tr("Seule la couche active est gardée comme image en niveaux de gris. Aplatir les calques ?"), tr("Aplatir"), nullptr)) return;
+            if (!agreed(tr("Garder seulement la couche active et supprimer toutes les autres couches ?"), tr("OK"), "color/skipDiscardChannels")) return;
+        }
+        const WaitCursor wait;
+        img::Document doc = s->doc();
+        if (img::extractChannel(doc, only->first, only->second, tr("Arrière-plan").toStdString())) s->extractChannel(std::move(doc), tr("Extraire la couche"));
+        return;
+    }
     if (ask && mode == ColorMode::Grayscale && loses) {
         // Couleurs jetées : aplatir d'abord ? puis la question des couleurs, qu'on peut ne plus montrer
         if (img::losesVibrance(s->doc())) {
@@ -113,7 +137,7 @@ void MainWindow::changeDepth(SampleType depth)
     }
     const WaitCursor wait;
     img::Document doc = s->doc();
-    if (img::convertDepth(doc, depth, flatten, tr("Arrière-plan").toStdString(), tr("Calque 1").toStdString())) s->replaceColors(std::move(doc), tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32));
+    if (img::convertDepth(doc, depth, flatten, tr("Arrière-plan").toStdString(), tr("Calque 1").toStdString(), !flatten)) s->replaceColors(std::move(doc), tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32));
 }
 
 void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
@@ -125,7 +149,7 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
     };
     const std::pair<const char*, ColorMode> modes[] = {{"grayscale", ColorMode::Grayscale}, {"rgb", ColorMode::Rgb}, {"cmyk", ColorMode::Cmyk}, {"lab", ColorMode::Lab}};
     for (const auto& [id, mode] : modes)
-        h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, mode] { changeMode(mode, !actionsPanel_->playing()); }});
+        h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, mode] { changeMode(mode, !actionsPanel_->playing(), false, !actionsPanel_->playing()); }});
     const std::pair<const char*, SampleType> depths[] = {{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}};
     for (const auto& [id, depth] : depths) h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, depth] { changeDepth(depth); }});
     h.insert(QStringLiteral("image.mode.bitmap"), onSession(colorui::runBitmap));
@@ -184,7 +208,7 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
                  Session* s = idleSession();
                  if (!s) return;
                  const auto m = colorui::askConditionalMode(this);
-                 if (m && std::find(m->sources.begin(), m->sources.end(), s->doc().color.format.mode) != m->sources.end()) changeMode(m->target, false); // sans question
+                 if (m && std::find(m->sources.begin(), m->sources.end(), s->doc().color.format.mode) != m->sources.end()) changeMode(m->target, false, false, !actionsPanel_->playing()); // sans autre question
              }});
 }
 

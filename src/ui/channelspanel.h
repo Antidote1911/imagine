@@ -37,6 +37,7 @@ signals:
     void newSpotRequested();
     void duplicateRequested(int channel, const QString& name); // Dupliquer la couche… : Session::channelCopy, sous le nom de sa ligne
     void newChannelRequested(); // Nouvelle couche… : sa boîte d'options
+    void saveSelectionRequested(); // Alt + Mémoriser la sélection : la boîte Nouvelle couche
     void mergeSpotRequested(int channel);
     void splitRequested(); // Diviser les couches
     void mergeRequested(); // Fusionner les couches…
@@ -69,7 +70,15 @@ private:
     QToolButton *load_, *save_, *add_, *remove_;
     bool building_ = false;
     // Glisser d'une ligne : une couche alpha change de place ; une couleur et le masque ne vont que sur les boutons
-    Qt::KeyboardModifiers addMods_; // touches du dernier clic sur « Créer une couche »
+    Qt::KeyboardModifiers addMods_; // touches du dernier clic sur un bouton du bas
+    void reveal(); // la couche qui vient de devenir active entre dans la vue
+    struct Shown {
+        const Session* session = nullptr;
+        int active = -2;
+        std::string name; // de la couche alpha active
+        std::vector<std::string> channels;
+    };
+    Shown shown_;
     int dragRow_ = -1;
     int orderSerial_ = 0; // change à chaque déplacement : un clic encore en attente vise une ligne qui a bougé
     QPoint dragFrom_;

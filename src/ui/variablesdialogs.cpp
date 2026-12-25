@@ -687,7 +687,7 @@ void VariablesDialog::accept()
 {
     if (!problem().isEmpty()) return;
     fillValues();
-    session_->setVariables(state_);
+    session_->setVariables(state_, true); // OK ajoute son état même sans changement
     QDialog::accept();
 }
 

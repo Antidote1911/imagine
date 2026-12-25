@@ -619,8 +619,8 @@ Select	Color Range…		select.colorRange
 Select	Focus Area…		select.focusArea
 Select	Subject		select.subject
 Select	Sky		select.sky
-Select	Select and Mask…	Ctrl+Alt+R	select.selectAndMask
 Select	---		---
+Select	Select and Mask…	Ctrl+Alt+R	select.selectAndMask
 Select/Modify	Border…		select.modify.border
 Select/Modify	Smooth…		select.modify.smooth
 Select/Modify	Expand…		select.modify.expand
@@ -912,6 +912,7 @@ Window	Home		window.home
 -Window	New Document from History		history.newDocument
 -Channels	Target Composite Channel	Ctrl+2	channel.target.composite
 -Channels	Target Layer Mask	Ctrl+\	channel.target.layerMask
+-Channels	Toggle Color Channels	`	channel.toggleColors
 -Select	Load Luminosity	Ctrl+Alt+2	select.loadLuminosity
 -Channels	Target Channel 3	Ctrl+3	channel.target.slot3
 -Channels	Target Channel 4	Ctrl+4	channel.target.slot4
@@ -922,13 +923,13 @@ Window	Home		window.home
 -Channels	Target Channel 9	Ctrl+9	channel.target.slot9
 -Channels	Target Channel 10		channel.target.slot10
 -Channels	Target Channel 11		channel.target.slot11
--Select	Load Channel 3 as Selection		channel.load.slot3
--Select	Load Channel 4 as Selection		channel.load.slot4
--Select	Load Channel 5 as Selection		channel.load.slot5
--Select	Load Channel 6 as Selection		channel.load.slot6
--Select	Load Channel 7 as Selection		channel.load.slot7
--Select	Load Channel 8 as Selection		channel.load.slot8
--Select	Load Channel 9 as Selection		channel.load.slot9
+-Select	Load Channel 3 as Selection	Ctrl+Alt+3	channel.load.slot3
+-Select	Load Channel 4 as Selection	Ctrl+Alt+4	channel.load.slot4
+-Select	Load Channel 5 as Selection	Ctrl+Alt+5	channel.load.slot5
+-Select	Load Channel 6 as Selection	Ctrl+Alt+6	channel.load.slot6
+-Select	Load Channel 7 as Selection	Ctrl+Alt+7	channel.load.slot7
+-Select	Load Channel 8 as Selection	Ctrl+Alt+8	channel.load.slot8
+-Select	Load Channel 9 as Selection	Ctrl+Alt+9	channel.load.slot9
 -Select	Load Channel 10 as Selection		channel.load.slot10
 -Select	Load Channel 11 as Selection		channel.load.slot11
 -Tools	Load Mixer Brush		brush.mixer.load

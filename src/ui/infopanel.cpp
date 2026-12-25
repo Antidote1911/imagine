@@ -233,6 +233,7 @@ std::array<int, 4> InfoPanel::cmyk(const QColor& c)
 
 QString InfoPanel::megabytes(qint64 bytes)
 {
+    if (bytes <= 0) return tr("0 octet"); // comme la barre d'état (PhotoCraft #29181)
     const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
     if (mb >= 1) return QLocale().toString(mb, 'f', 2) + tr(" Mo");
     return QLocale().toString(static_cast<double>(bytes) / 1024.0, 'f', 1) + tr(" Ko");
@@ -350,10 +351,8 @@ QString InfoPanel::lengthText(double px, double extent, bool position) const
 {
     if (unit_ == 0) return QString::number(position ? static_cast<long long>(std::floor(px)) : std::llround(px));
     const double v = px / Preferences::unitPixels(unit_, extent, dpi_);
-    if (position) return QString::number(v, 'f', Preferences::unitDecimals(unit_)) + (unit_ == 6 ? QStringLiteral("%") : QString());
-    // Une taille : sans zéros inutiles ni signe de pourcentage (PhotoCraft)
-    const double scale = std::pow(10.0, unit_ == 3 ? 2 : Preferences::unitDecimals(unit_));
-    return QString::number(std::round(v * scale) / scale);
+    // Positions et tailles : décimales fixes et signe de pourcentage (PhotoCraft #18003)
+    return QString::number(v, 'f', Preferences::unitDecimals(unit_)) + (unit_ == 6 ? QStringLiteral("%") : QString());
 }
 
 void InfoPanel::setMeasure(const std::optional<Measure>& m)

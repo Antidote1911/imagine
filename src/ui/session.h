@@ -314,9 +314,14 @@ public:
     void toggleSelectedLayersVisible(); // Sélection › Tous les calques : tous sauf l'arrière-plan, comme dans Photoshop
     void selectLayerRange(int i, const std::vector<int>& rows);
     void addLayer();
+    bool canGroupLayers() const;
+    void anchorNewLayer();
     void beginBrushLayer(); // le premier trait valide la création dans le même état d’historique
     // Supprime les calques sélectionnés ; withContent faux : un groupe actif est seulement dissocié.
-    void removeLayer(bool withContent = true);
+    // toColors : touche Suppr en mode Masque, les couches de couleur deviennent actives ; Annuler rend le Masque actif
+    void removeLayer(bool withContent = true, bool toColors = false);
+    // Le voile du mode Masque est la cible
+    bool quickMaskTargeted() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].quickMask; }
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu
     bool hasHiddenLayers() const;
     void removeHiddenLayers();
@@ -359,12 +364,11 @@ public:
     // Alt + glisser de l'outil Déplacement : copie des calques sélectionnés, sans état d'historique (le geste
     // entier devient « Déplacement », comme dans PhotoCraft)
     bool duplicateForMove();
-    void moveLayer(int delta); // +1 : vers le haut de la pile, d'un cran parmi ses frères
-    void moveLayerUp() { moveLayer(+1); }
-    void moveLayerDown() { moveLayer(-1); }
-    void moveLayerToFront() { moveLayerToEdge(true); }
-    void moveLayerToBack() { moveLayerToEdge(false); }
-    void moveLayerToEdge(bool top);
+    void arrangeLayers(int delta, const QString& label); // Document::arrange
+    void moveLayerUp() { arrangeLayers(+1, tr("Rapprocher")); }
+    void moveLayerDown() { arrangeLayers(-1, tr("Eloigner")); }
+    void moveLayerToFront() { arrangeLayers(std::numeric_limits<int>::max(), tr("Premier plan", "disposition")); }
+    void moveLayerToBack() { arrangeLayers(std::numeric_limits<int>::min(), tr("Arrière-plan", "disposition")); }
     // Glisser dans le panneau : le bloc du calque i arrive à l'index at (compté sans lui), à la profondeur depth.
     void moveLayerBlock(int i, int at, int depth);
     // Calques sélectionnés glissés ensemble dans le panneau Calques (Alt : leurs copies) ; la place est celle de
@@ -382,7 +386,7 @@ public:
     // Groupes
     QString nextGroupName() const { return tr("Groupe %1").arg(groupCounter_ + 1); }
     void newGroup(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool below = false);
-    bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false);
+    bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false, bool footer = false);
     bool ungroupLayers(); // groupe actif : dissous ; calque dans un groupe : il en sort
     enum class GroupScope { Single, All, Others };
     void setGroupExpanded(int i, bool on, GroupScope scope = GroupScope::Single);
@@ -474,6 +478,7 @@ public:
     bool addMask(MaskKind kind);
     void deleteMask(); // des masques composés, le masque choisi seul
     void applyMask();  // tous les masques composés ensemble
+    bool canApplyMask() const;
     // Masques composés (LayerMask::more) : l'un des masques du calque actif est choisi. C'est lui que peignent les outils et que
     // règlent les commandes ; les autres calques n'ont que leur premier masque de choisi. Le choix n'est pas dans l'historique.
     const img::LayerMask* chosenMask() const { return doc_.chosenMask(); }
@@ -565,6 +570,7 @@ public:
     bool admitMode(img::ColorMode mode);
     void toggleQuickMask(const img::AlphaChannel* defaults = nullptr);
     void setChannelVisible(int c, bool visible); // œil ; −1 : toutes les couches de couleur
+    void toggleColorChannels(); // la touche à gauche du 1 (PhotoCraft #29289)
     // Multicouche n'a pas de composite : à défaut, sa première encre est la cible
     int alphaTarget() const
     {
@@ -572,9 +578,16 @@ public:
         return doc_.channels.empty() || img::hasComposite(doc_) ? -1 : 0;
     }
     uint8_t colorTarget() const; // bits 1 R, 2 V, 4 B (Lab : L, a, b ; CMJN : 1 C, 2 M, 4 J, 8 N) ; toutes sans couche choisie
+    // Image › Mode › Niveaux de gris ne garderait que cette couche (couleur, alpha ; -1 : non), la seule ciblée ; nul :
+    // toute l'image est convertie (PhotoCraft #29064)
+    std::optional<std::pair<int, int>> onlyChannelTarget() const;
+    void extractChannel(img::Document doc, const QString& label); // comme replaceColors, mais Annuler rend la composite active
+    void noteStep(const QString& label); // un état de l'historique, document inchangé : il ne devient pas « modifié »
+    bool canAutoAdjust(img::AutoLevels kind) const;
     bool allColorsTargeted() const { return alphaTarget() < 0 && colorTarget() + 1 == 1 << img::alphaBase(doc_); }
     // Mémoriser la sélection : nouvelle couche (into −1), ou combinée à la couche into
     bool saveSelection(int into, const QString& name, img::Mask::Op op);
+    bool saveSelection(const img::AlphaChannel& options); // une nouvelle couche, avec ses options
     // Sources de sélection : couche alpha, composite, composante de couleur, transparence ou masque du calque actif
     enum class SelectionSource { Channel, Transparency, LayerMask, Color };
     bool loadSelection(SelectionSource source, int channel, bool invert, img::Mask::Op op);
@@ -769,7 +782,7 @@ public:
     bool colorsTargeted() const { return !grayTarget() && !allColorsTargeted(); }
     img::PixelClip copyChannels(QImage* image, QPoint* topLeft) const; // vide : rien à copier
     // « Effacer » et « Couper ». Sur un masque, la sélection prend la couleur d'arrière-plan, comme dans Photoshop.
-    bool clearSelected(const QString& label, const img::ToolColor& background = {255, 255, 255, 255});
+    bool clearSelected(const QString& label, const img::ToolColor& background = {255, 255, 255, 255}, bool cut = false);
     // Vue en coordonnées du document et origine éventuelle de la copie dans Imagine.
     struct PastePlacement {
         QRectF view;
@@ -781,6 +794,8 @@ public:
     // into : Coller dedans (1) ou dehors (−1) : le nouveau calque reçoit un masque de fusion, non lié, qui fait
     // apparaître (ou masque) la sélection ; 0 : Coller
     // exact : les valeurs copiées dans un document d'un autre format que le RVB 8 bits (copyExact, vide sinon)
+    // Coller dedans et dehors : une sélection, et un calque actif affiché sauf vers une couche ou un masque (PhotoCraft #29687)
+    bool canPasteInto() const;
     void pasteImage(const QImage& image, const PastePlacement& placement, int into = 0, const img::PixelClip* exact = nullptr);
     void pasteImage(const QImage& image, QPoint topLeft) { pasteImage(image, PastePlacement{{}, topLeft, false, true}); }
     img::PixelClip copyExact(bool merged, const QRect& copied) const;
@@ -848,7 +863,7 @@ public:
     std::vector<int> scaleMarkers() const; // les groupes des marqueurs d'échelle posés
     // Image › Variables : les définitions et les ensembles de données, gardés dans l'état courant de l'historique (sans
     // nouvel état, comme dans PhotoCraft)
-    void setVariables(const img::Variables& v);
+    void setVariables(const img::Variables& v, bool even = false); // un état « Modifier les variables » ; `even` : même sans changement
     // Image › Appliquer l'ensemble de données : un état « Appliquer l'ensemble de données ». Un texte de calque verrouillé
     // ou une image de remplacement introuvable n'appliquent rien, mais l'essai reste un état (PhotoCraft) ; error :
     // l'alerte. Faux si rien n'est appliqué.
@@ -1204,6 +1219,11 @@ public:
     // Sélection › Zone de mise au point… : la zone nette (range et noise de 0 à 1), adoucie d'un pixel si soften ; vide
     // si rien n'est net
     std::optional<img::Mask> focusAreaMask(float range, float noise, bool soften) const;
+    // Les pixels du calque actif seul, affiché ou non ; l'image fusionnée avec un masque ou une couche pour cible, ou un
+    // calque vide et une sélection (PhotoCraft #27012)
+    bool focusAreaMerged() const;
+    bool focusAreaSelectsNothing() const; // groupe simple sans sélection : l'étape seule
+    void focusAreaOfGroup() { commit(tr("Zone de mise au point")); }
     void selectMask(img::Mask mask, const QString& label) { setSelection(std::move(mask), label); } // un état d'historique
     // Ce que la sélection automatique peut prendre : tout ; ce qui n'est pas entièrement verrouillé (Déplacement donné par
     // Ctrl) ; ce qui peut bouger (outil Déplacement)
@@ -1308,6 +1328,7 @@ public:
     // Propriétés suit pendant qu'elle est ouverte. Rien pour des pixels sélectionnés, un masque, un tracé, une forme, un texte
     std::optional<img::Rect> wholeTransformBounds() const;
     std::optional<QRect> loneTextBox() const; // le même en pixels entiers : la boîte de Transformation manuelle
+    bool trimTransparentRefused() const { return doc_.hasBackground() && doc_.layer(0).visible; }
     bool trim(img::TrimBasis basis, img::TrimSides sides); // false : il ne resterait rien
     void revealAll();
     // Image › Rotation de l'image › Paramétrée ; les variantes du Bicubique y valent le Bicubique
@@ -1784,11 +1805,18 @@ private:
     };
     struct ModeView {
         uint64_t from = 0, to = 0; // états de l'historique, avant et après
-        ChannelView before;
+        std::optional<ChannelView> before; // sans vue, annuler n'y touche pas
+        bool deletion = false; // rétabli, les couches de couleur sont actives (PhotoCraft #28363)
+        std::optional<ChannelView> after = {}; // rétabli : Nouvelle couche et Opérations ciblent leur couche (PhotoCraft #29057, #29235)
+        bool mask = false; // rétabli, le masque ajouté redevient la cible (PhotoCraft #31478)
     };
+    void keepView(uint64_t from, const ChannelView& view, bool deletion);
+    void keepStepView(ModeView kept); // to est rempli ici
+    void commitNewChannel(img::AlphaChannel channel, const QString& label);
     std::vector<ModeView> modeViews_;
     ChannelView channelView() const;
     void changeChannelMode(const ChannelView& before, img::ColorMode was);
+    void targetColors(); // les couches de couleur sont la cible, sans changer ce qui est montré
     void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
     std::optional<std::pair<uint64_t, std::vector<std::pair<uint64_t, bool>>>> showOnly_; // calque montré seul, et l'affichage d'avant
     img::Mask lastSelection_; // pour « Resélectionner »

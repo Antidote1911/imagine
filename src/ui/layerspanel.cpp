@@ -7,6 +7,7 @@
 #include "core/frame.h"
 #include "core/artboard.h"
 #include "core/geometry.h"
+#include "core/blendnative.h"
 #include "core/layermask.h"
 #include "adjusticon.h"
 
@@ -32,6 +33,7 @@
 #include <QGuiApplication>
 #include <QHelpEvent>
 #include <QMimeData>
+#include <QStandardItemModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -334,6 +336,19 @@ class LayerDelegate : public QStyledItemDelegate {
 public:
     using Clicked = std::function<void(int row, LayersPanel::Click, Qt::KeyboardModifiers)>;
     LayerDelegate(QObject* parent, Clicked clicked) : QStyledItemDelegate(parent), clicked_(std::move(clicked)) {}
+    // Champ du nom : Maj + Entrée, Ctrl + Entrée et les flèches verticales n'y font rien (PhotoCraft #28443, #28445)
+    bool eventFilter(QObject* editor, QEvent* event) override
+    {
+        if (event->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+            if ((enter && key->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) || key->key() == Qt::Key_Down || key->key() == Qt::Key_Up) {
+                event->accept();
+                return true;
+            }
+        }
+        return QStyledItemDelegate::eventFilter(editor, event);
+    }
 
     QRect hoveredLink; // la place du chaînon sous le pointeur
     static bool hasMask(const QModelIndex& index) { return !index.data(kMaskRole).isNull(); }
@@ -1367,7 +1382,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         const bool groups = active && ((mods & Qt::ShiftModifier) || doc.selectedLayers().size() > 1);
         if (mods & Qt::AltModifier) emit newGroupDialog(groups || (active && !active->background && !active->artboard));
         else if (groups && !(mods & Qt::ControlModifier)) {
-            if (session_->groupSelected(session_->nextGroupName())) recorder::command("layer.groupLayers");
+            if (session_->groupSelected(session_->nextGroupName(), img::BlendMode::PassThrough, 100, false, true)) recorder::command("layer.groupLayers");
         } else {
             const bool below = mods & Qt::ControlModifier;
             session_->newGroup(session_->nextGroupName(), img::BlendMode::PassThrough, 100, below);
@@ -1648,22 +1663,81 @@ bool LayersPanel::passes(int i) const
 // filtre lui-même, laisse la sélection.
 void LayersPanel::deselectHidden()
 {
-    if (!session_ || !filtering()) return;
+    if (!session_) return;
     const img::Document& doc = session_->doc();
-    const std::vector<int> selected = doc.selectedLayers();
-    if (selected.empty() || filter() == Filter::Artboard) return; // tout plan de la sélection est déjà retenu
-    const auto matches = filter() == Filter::Group ? filterMatches() : std::vector<bool>{};
+    const std::vector<int> selected = doc.selectedLayers(), hidden = hiddenSelected();
+    if (selected.empty() || hidden.empty()) return;
     std::vector<int> listed;
-    for (const int i : selected) {
-        const int frame = img::frameOf(doc, i);
-        const int row = frame >= 0 ? frame : i;
-        if (matches.empty() ? passes(row) : matches[static_cast<size_t>(row)]) listed.push_back(i);
-    }
+    std::ranges::copy_if(selected, std::back_inserter(listed), [&](int i) { return !std::ranges::count(hidden, i); });
     const int active = doc.activeOrNone();
     const bool activeListed = active < 0 || std::find(listed.begin(), listed.end(), active) != listed.end();
     if (listed.size() == selected.size() && activeListed) return;
     if (listed.empty()) session_->deselectLayers();
     else session_->setLayerSelection(listed, activeListed ? active : listed.back());
+}
+
+bool LayersPanel::filterDeselects() const
+{
+    return session_ && filtering() && filter() != Filter::Selected && filter() != Filter::Artboard; // tout plan de la sélection est déjà retenu
+}
+
+std::vector<int> LayersPanel::hiddenSelected() const
+{
+    if (!session_ || !filtering() || filter() == Filter::Artboard) return {};
+    const img::Document& doc = session_->doc();
+    const auto matches = filter() == Filter::Group ? filterMatches() : std::vector<bool>{};
+    std::vector<int> hidden;
+    for (const int i : doc.selectedLayers()) {
+        const int frame = img::frameOf(doc, i);
+        const int row = frame >= 0 ? frame : i;
+        if (!(matches.empty() ? passes(row) : matches[static_cast<size_t>(row)])) hidden.push_back(i);
+    }
+    return hidden;
+}
+
+// PhotoCraft #27780 : un calque que le filtre masque ne reste pas sélectionné après une commande qui l'a rendu actif
+// (Nouveau calque, Groupe, Supprimer, annuler) ou retiré de la liste (son œil, un nouveau nom)
+void LayersPanel::settleHidden()
+{
+    if (!filterDeselects()) {
+        settledHidden_.clear();
+        settledFilter_.clear();
+        return;
+    }
+    const QVariantList criteria = filterState();
+    const std::vector<int> hidden = hiddenSelected();
+    const img::Document& doc = session_->doc();
+    if (criteria == settledFilter_) {
+        const bool fresh = std::ranges::any_of(hidden, [&](int i) { return !settledHidden_.contains(doc.layer(i).uid); });
+        if (fresh) {
+            // Un geste, une saisie ou une boîte travaille encore sur le calque : une fois finis
+            const bool held = QGuiApplication::mouseButtons() || QApplication::activeModalWidget() || session_->previewing() || session_->isTransforming() ||
+                              session_->hasPendingPlaces();
+            if (held) {
+                QTimer::singleShot(100, this, [this, owner = session_] {
+                    if (owner && owner == session_) settleHidden();
+                });
+                return;
+            }
+            std::vector<int> keep;
+            for (const int i : doc.selectedLayers())
+                if (!std::ranges::count(hidden, i) || settledHidden_.contains(doc.layer(i).uid)) keep.push_back(i);
+            const int active = doc.activeOrNone();
+            if (keep.empty()) session_->deselectLayers();
+            else session_->setLayerSelection(keep, std::ranges::count(keep, active) ? active : keep.back());
+        }
+    }
+    settledFilter_ = criteria;
+    settledHidden_.clear();
+    for (const int i : hiddenSelected()) settledHidden_.insert(doc.layer(i).uid);
+}
+
+bool LayersPanel::refuseHiddenPick()
+{
+    if (!filterDeselects() || hiddenSelected().empty()) return false;
+    deselectHidden();
+    emit session_->refused(tr("Le filtre du panneau Calques masque ce calque : il n'est pas sélectionné."));
+    return session_->doc().selectedLayers().empty();
 }
 
 void LayersPanel::findLayers()
@@ -1766,23 +1840,28 @@ std::vector<int> LayersPanel::visibleLayers(bool applyFilter) const
 // Les raccourcis parcourent l'arbre sans le filtre ni les lignes d'effets (PhotoCraft layer_nav_cmds).
 void LayersPanel::navigate(Step step, bool add)
 {
-    const auto rows = visibleLayers(false);
+    // Tant que le filtre écarte ce qu'il masque, les pas suivent les lignes listées (PhotoCraft)
+    auto rows = visibleLayers(filterDeselects());
+    if (rows.empty()) rows = visibleLayers(false);
     if (rows.empty()) return;
     const auto& doc = session_->doc();
     if (add && std::all_of(rows.begin(), rows.end(), [&](int i) { return doc.isSelected(i); })) return;
     int from = doc.activeOrNone();
     // Un enfant caché part de la ligne du groupe fermé qui le contient.
-    for (int i = from < 0 ? -1 : doc.parentOf(from); i >= 0; i = doc.parentOf(i))
+    const int held = std::ranges::count(rows, from) ? -1 : from;
+    for (int i = held < 0 ? -1 : doc.parentOf(held); i >= 0; i = doc.parentOf(i))
         if (!doc.layer(i).expanded || doc.layer(i).frame) from = i;
-    const auto at = std::find(rows.begin(), rows.end(), from);
+    const auto at = std::ranges::find(rows, from);
+    // Actif sans ligne : la ligne listée la plus proche dans le sens du pas. Les lignes vont du haut vers le bas.
+    const auto below = at != rows.end() ? at + 1 : std::ranges::find_if(rows, [&](int i) { return from < 0 || i < from; });
     int target = rows.front();
     switch (step) {
     case Step::Top: break;
     case Step::Bottom: target = rows.back(); break;
     case Step::Above:
-        if (at != rows.end()) target = at == rows.begin() ? rows.back() : *(at - 1);
+        if (const auto to = at != rows.end() ? at : below; from >= 0) target = to == rows.begin() ? rows.back() : *(to - 1);
         break;
-    case Step::Below: target = at == rows.end() ? rows.back() : at + 1 == rows.end() ? rows.front() : *(at + 1); break;
+    case Step::Below: target = from < 0 ? rows.back() : below == rows.end() ? rows.front() : *below; break;
     }
     const auto before = recorder::picked(doc);
     session_->setLayerSelection(add ? doc.selectedLayers() : std::vector<int>{}, target);
@@ -1901,7 +1980,7 @@ void LayersPanel::droppedMaskOnTrash(bool alt)
     }
     const auto owner = session_;
     const auto uid = owner->doc().activeLayer()->uid;
-    const bool canApply = img::canApplyLayerMask(*owner->doc().activeLayer());
+    const bool canApply = owner->canApplyMask();
     QMessageBox box(QMessageBox::Question, tr("Masque de fusion"),
                     canApply ? tr("Appliquer le masque aux pixels du calque ou le supprimer sans modifier les pixels ?")
                              : tr("Supprimer le masque de fusion ?"),
@@ -1953,7 +2032,7 @@ void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
     if (i < 0) return;
     target(i);
     if (button == QLatin1String("newGroupButton")) {
-        session_->groupSelected(session_->nextGroupName());
+        session_->groupSelected(session_->nextGroupName(), img::BlendMode::PassThrough, 100, false, true);
         recorder::command("layer.groupLayers");
     } else if (button == QLatin1String("deleteLayerButton")) {
         const bool group = session_->activeIsGroup() && session_->doc().selectedLayers().size() == 1;
@@ -2135,8 +2214,23 @@ void LayersPanel::dropped(int start, int toRow)
 void LayersPanel::editActiveName()
 {
     if (!session_) return;
-    QListWidgetItem* item = list_->currentItem();
+    // Dans des groupes fermés : ils s'ouvrent, pour que la ligne se montre (PhotoCraft #28448)
+    const int active = session_->doc().activeOrNone();
+    if (active < 0) return;
+    if (!listsClosedContents()) {
+        bool opened = false;
+        for (int k = session_->doc().parentOf(active); k >= 0; k = session_->doc().parentOf(k))
+            if (!session_->doc().layer(k).expanded) {
+                session_->setGroupExpanded(k, true);
+                opened = true;
+            }
+        if (opened) rebuild();
+    }
+    QListWidgetItem* item = nullptr;
+    for (int row = 0; row < list_->count() && !item; ++row)
+        if (layerIndexOfRow(row) == active && effects_[static_cast<size_t>(row)] == -1) item = list_->item(row);
     if (!item) return;
+    list_->setCurrentItem(item, QItemSelectionModel::NoUpdate);
     list_->scrollToItem(item);
     list_->editItem(item);
 }
@@ -2176,6 +2270,8 @@ void LayersPanel::setSession(Session* session)
     if (session) setFilterState(state.criteria);
     isolation_ = state.isolation;
     session_ = session;
+    settledHidden_.clear();
+    settledFilter_.clear();
     if (session_) {
         // list_ : ce lien survit au changement de document
         if (!filterStates_.contains(session_)) connect(session_, &QObject::destroyed, list_, [this](QObject* o) { filterStates_.remove(o); });
@@ -2202,6 +2298,7 @@ void LayersPanel::rebuild()
         list_->clear();
         return;
     }
+    settleHidden();
 
     img::Document& doc = session_->doc();
     if (isolating()) followIsolation();
@@ -2367,9 +2464,13 @@ void LayersPanel::rebuild()
         if (frame >= 0) at = std::find(rows_.begin(), rows_.end(), frame);
     }
     list_->setCurrentRow(at == rows_.end() ? -1 : static_cast<int>(at - rows_.begin()));
-    fx_->setEnabled(doc.hasActive() && session_->canStyle(doc.active()));
+    // Ces deux boutons sont pour un seul calque, sans « Tout verrouiller » (PhotoCraft #31405) ; le masque refuse aussi le
+    // verrou d'un groupe qui le contient
+    const std::vector<int> chosen = doc.selectedLayers();
+    const bool single = doc.hasActive() && chosen.size() < 2;
+    fx_->setEnabled(single && session_->canStyle(doc.active()) && !(doc.activeLayer()->locks & img::LockAll));
     // Sans calque sélectionné, ni masque à ajouter ni calque à supprimer
-    addMask_->setEnabled(doc.hasActive());
+    addMask_->setEnabled(single && !(doc.activeLayer()->allLocks() & img::LockAll));
     if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) {
         remove->setEnabled(doc.hasActive());
         const QString label = session_->editingFilterMask() ? tr("Supprimer le masque filtrant")
@@ -2383,9 +2484,26 @@ void LayersPanel::rebuild()
     if (auto* add = footer_->findChild<QToolButton*>(QStringLiteral("newLayerButton"))) add->setEnabled(doc.color.format.mode != img::ColorMode::Indexed);
     if (auto* add = footer_->findChild<QToolButton*>(QStringLiteral("newGroupButton"))) add->setEnabled(session_->layerModeRefusal().isEmpty());
     link_->setEnabled(session_->canLinkLayers());
-    if (const img::Layer* a = doc.activeLayer()) {
+    // Plusieurs calques : les valeurs du plus haut, quel que soit le dernier cliqué (PhotoCraft #31406)
+    if (const img::Layer* a = doc.hasActive() && !chosen.empty() ? &doc.layer(*std::ranges::max_element(chosen)) : doc.activeLayer()) {
         setPassThroughOffered(blend_, a->group);
         selectBlendMode(blend_, a->blend);
+        // Les modes que le mode de couleur ou la profondeur ne savent pas appliquer restent dans la liste, grisés ; le calque
+        // garde le sien (PhotoCraft #31444)
+        const std::vector<img::BlendMode> greyed = img::greyedModes(doc.color.format);
+        if (auto* model = qobject_cast<QStandardItemModel*>(blend_->model()))
+            for (int k = 0; k < blend_->count(); ++k)
+                if (const QVariant v = blend_->itemData(k); v.isValid())
+                    model->item(k)->setEnabled(std::ranges::find(greyed, static_cast<img::BlendMode>(v.toInt())) == greyed.end());
+        // Les verrous qu'aucun des calques ne prend : ceux des pixels sans pixels propres, celui de la position sur un groupe
+        // (PhotoCraft #32061)
+        bool pixels = false, position = false;
+        for (const int i : chosen.empty() ? std::vector<int>{doc.active()} : chosen) {
+            const img::Layer& l = doc.layer(i);
+            const bool board = l.artboard || l.frame;
+            pixels |= board || (l.hasPixels() && !l.group && !l.text && !l.smart && !l.fill && !l.shape && !l.adjustment && !l.filterLayer);
+            position |= board || !l.group;
+        }
         opacity_->setValue((a->opacity * 100 + 127) / 255);
         fill_->setValue((a->fillOpacity * 100 + 127) / 255);
         // « Tout verrouiller » coche les autres verrous et les grise, ainsi que le mode et l'opacité. L'arrière-plan
@@ -2396,7 +2514,8 @@ void LayersPanel::rebuild()
             const auto bit = kLockBits[k];
             const bool fixed = background && (bit == img::LockTransparency || bit == img::LockPosition);
             locks_[k]->setChecked(all || (a->locks & bit) || fixed);
-            locks_[k]->setEnabled(!background && (!all || bit == img::LockAll));
+            const bool applies = bit == img::LockTransparency || bit == img::LockPixels ? pixels : bit != img::LockPosition || position;
+            locks_[k]->setEnabled(!background && applies && (!all || bit == img::LockAll));
         }
         // Sur l'arrière-plan, changer le mode ou l'opacité le change en « Calque 0 » (comme PhotoCraft)
         blend_->setEnabled(!all);

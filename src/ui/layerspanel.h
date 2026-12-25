@@ -89,6 +89,8 @@ public:
     bool filtering() const; // un filtre agit sur la liste
     std::vector<int> listedLayers() const { return visibleLayers(); } // les calques qui ont une ligne, du haut vers le bas
     void deselectHidden(); // après un changement du filtre dans la barre
+    // Clic dans l'image : les calques que le filtre ne liste pas sont désélectionnés aussitôt ; vrai s'il ne reste rien
+    bool refuseHiddenPick();
     void findLayers();      // Sélection › Rechercher les calques : filtre Nom, le champ prend la saisie
     void toggleIsolate();   // Sélection › Isoler les calques : activer ou couper le filtre Sélectionné
     bool isolating() const { return filter() == Filter::Selected && filterOn_; }
@@ -137,6 +139,11 @@ signals:
 private:
     static int thumbnailSide(ThumbnailSize size);
     void rebuild();
+    bool filterDeselects() const; // les filtres Sélectionné et Plan de travail gardent la sélection
+    std::vector<int> hiddenSelected() const; // calques sélectionnés que le filtre ne liste pas
+    void settleHidden(); // une commande a rendu actif un calque non listé, ou en a retiré un de la liste
+    QSet<uint64_t> settledHidden_; // ceux que la dernière lecture a laissés sélectionnés
+    QVariantList settledFilter_;
     void updateThumbnails();
     int layerIndexOfRow(int row) const; // la liste montre le calque du haut en premier
     static void recordFilterEye(const img::Document& doc, int layer, int filter, bool on);

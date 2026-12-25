@@ -1148,6 +1148,7 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
             }
             return group;
         };
+        form->addRow(new QLabel(tr("Mode de l'outil de recherche d'objets"))); // PhotoCraft #27214
         objectRefreshMode_ = radios(QStringLiteral("objectRefreshMode"), {tr("Actualisation automatique"), tr("Actualisation manuelle")});
         auto* divider = new QFrame;
         divider->setFrameShape(QFrame::HLine);

@@ -2409,6 +2409,8 @@ QString CanvasWidget::infoHint() const
     }
     case Tool::PolygonLasso:
         return tr("Cliquez pour placer les points de la sélection. Maj, Alt et Ctrl donnent accès à d’autres options.");
+    case Tool::MagicWand: // PhotoCraft #27207
+        return tr("Cliquez pour sélectionner les pixels voisins de couleur proche, ou faites glisser un contour de sélection pour le déplacer. Maj, Alt et Ctrl donnent accès à d’autres options.");
     case Tool::MagneticLasso:
         if (ctrl && !magnetic_) return move();
         if (shift && !alt && !ctrl) return tr("Maj ajoute à la sélection. Une fois le bouton relâché, Maj contraint le segment droit.");
@@ -3491,8 +3493,10 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             if (shift) {
                 if (!doc.isSelected(hit) || (!standIn && hit == doc.activeOrNone())) session_->toggleLayerSelected(hit);
             } else if (hit != doc.activeOrNone() && !doc.isSelected(hit)) session_->setActiveLayer(hit, tools_->move.expandGroup);
+            const bool refused = refuseHiddenPick && refuseHiddenPick();
             recorder::selection(doc, before);
             movePicked_ = doc.activeOrNone() != activeBefore;
+            if (refused) return; // le geste ne déplace aucun calque non listé (PhotoCraft #27780)
             if (locked) return marquee();
         }
     }
@@ -3780,6 +3784,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
         drag_ = Drag::Pick;
         pick(pos);
+        if (eyedropperHeld()) emit hoverChanged(toDoc(pos)); // les couleurs du panneau Infos se vident dès l'appui
         return;
     }
     const QPointF docPos = toDoc(pos);
@@ -6319,7 +6324,26 @@ QRect CanvasWidget::marqueeRect() const
     const Qt::KeyboardModifiers later = mods_ & ~pressMods_;
     RectStyle style = tools_->selectionTools[tools_->tool].style;
     if (tools_->tool != Tool::RectMarquee && tools_->tool != Tool::EllipseMarquee) style = {};
+    if (style.kind == RectStyle::FixedRatio && tools_->tool == Tool::RectMarquee && !(later & Qt::AltModifier))
+        return ratioRectInside(pressDoc_, currentDoc_, style.ratioW, style.ratioH, session_->docRect());
     return styledRect(pressDoc_, currentDoc_, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
+}
+
+// Proportions fixes : le rectangle garde ses proportions au bord de l'image, au lieu d'y être coupé (PhotoCraft #27082)
+QRect CanvasWidget::ratioRectInside(QPointF start, QPointF cur, double rw, double rh, QRect image)
+{
+    if (!(rw > 0 && rh > 0)) return {};
+    const auto held = [&](QPointF p) {
+        return QPoint(std::clamp(static_cast<int>(std::lround(p.x())), image.left(), image.right() + 1),
+                      std::clamp(static_cast<int>(std::lround(p.y())), image.top(), image.bottom() + 1));
+    };
+    const QPoint a = held(start), c = held(cur);
+    const bool left = cur.x() < start.x(), up = cur.y() < start.y();
+    const double roomX = left ? a.x() - image.left() : image.right() + 1 - a.x(), roomY = up ? a.y() - image.top() : image.bottom() + 1 - a.y();
+    const double wanted = std::max(static_cast<double>(std::abs(c.x() - a.x())), std::abs(c.y() - a.y()) * rw / rh);
+    const double w = std::min({wanted, roomX, roomY * rw / rh});
+    const int width = static_cast<int>(std::lround(w)), height = static_cast<int>(std::lround(w * rh / rw));
+    return QRect(left ? a.x() - width : a.x(), up ? a.y() - height : a.y(), width, height);
 }
 
 // Le geste emprunte le lasso ou la sélection géométrique, sans jamais remplacer ni déplacer la sélection.
@@ -9075,7 +9099,9 @@ void CanvasWidget::releaseAt(QPointF at, Qt::MouseButton button, Qt::MouseButton
     }
     if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(at); // le sommet se pose ici
     mods_ = mods; // Alt au relâchement du lasso
+    const bool sampled = eyedropperHeld();
     if (buttons == Qt::NoButton) pointerRelease();
+    if (sampled && !eyedropperHeld()) emit hoverChanged(toDoc(at));
 }
 
 void CanvasWidget::showSymmetryAlert()
@@ -9623,6 +9649,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::NoModifier && drag_ == Drag::None && !isTransforming() && idleEscape()) return;
     if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && tools_->tool == Tool::Move && drag_ == Drag::None && session_->hasFloatingPixels()) {
         session_->dropFloating(); // Entrée pose les pixels déplacés (PhotoCraft)
+        return;
+    }
+    if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat() && drag_ == Drag::None &&
+        !isTransforming() && !isEditingText() && !session_->doc().hasSelection()) {
+        emit deletePressed();
         return;
     }
     QWidget::keyPressEvent(e);
