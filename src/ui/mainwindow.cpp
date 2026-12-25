@@ -375,7 +375,8 @@ bool actionRecordable(const QString& id)
 {
     for (const char* zoom : {"view.fitOnScreen", "view.actualPixels", "view.zoomIn", "view.zoomOut", "view.clearGuides"})
         if (id == QLatin1String(zoom)) return true;
-    for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
+    for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins.",
+                               "edit.purge."}) // Purger ne laisse pas d'étape ; une étape déjà enregistrée se joue encore (PhotoCraft #29705)
         if (id.startsWith(QLatin1String(prefix))) return false;
     for (const char* other : {"edit.undo", "edit.redo", "history.stepForward", "history.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
                               // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
@@ -1431,6 +1432,7 @@ void MainWindow::createDocks()
         if (!snapshot) index = historyPanel_->chooseState(index);
         if (index >= 0 && s == idleSession()) newHistoryDocument(index, snapshot);
     });
+    connect(historyPanel_, &HistoryPanel::purgeFileRequested, this, &MainWindow::purgeFileHistory);
     propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); }, &tools_);
     connect(propertiesPanel_, &PropertiesPanel::textChanged, this, [this] { applyTextOptions(); });
     connect(propertiesPanel_, &PropertiesPanel::dynamicTextSwitched, this, &MainWindow::switchDynamicText);
@@ -2048,7 +2050,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  img::averageColor(px, w, h, &weights);
              }, img::FilterReach::Canvas, kRgbFilter});
          }}},
-        {QStringLiteral("filter.blur.blur"), {[this] { quickFilter(tr("Flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, 0.6f); }, img::FilterReach::Layer, kChannelFilter}); }}},
+        {QStringLiteral("filter.blur.blur"), {[this] {
+             LastFilter blur{.name = tr("Flou"), .fn = {}};
+             // Les pixels transparents verrouillés ou non : d'après le calque où il s'applique
+             blur.renew = [](Session* s) {
+                 const bool locked = s->filterKeepsAlpha();
+                 return FilterFn([locked](img::FloatImage& px, int w, int h, int, int) { img::basicBlur(px, nullptr, w, h, {}, locked); }, img::FilterReach::Layer,
+                                 {img::FilterSamples::Together, [locked](img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int, int) {
+                                      img::basicBlur(px, &black, w, h, c.format, locked);
+                                  }, {}});
+             };
+             applyQuickFilter(std::move(blur));
+         }}},
         {QStringLiteral("filter.blur.blurMore"), {[this] { quickFilter(tr("Plus flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::blurMore(px, w, h); }, img::FilterReach::Layer, kChannelFilter}); }}},
         {QStringLiteral("filter.blur.boxBlur"), {[this] { filterDialog(runBoxBlur); }}},
         {QStringLiteral("filter.blur.gaussianBlur"), {[this] { filterDialog(runGaussianBlur); }}},
@@ -6173,6 +6186,7 @@ void MainWindow::maskDisplayOptions()
 CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
 {
     session->setLegacyUndo(legacyUndo_);
+    if (!session->property("openRank").isValid()) session->setProperty("openRank", ++openedDocuments_);
     setHomeVisible(false);
     // Options d'affichage du masque de fusion : un document sans les siennes prend les dernières choisies (PhotoCraft)
     if (session->doc().maskOverlayColor == std::array<uint8_t, 3>{255, 0, 0} && session->doc().maskOverlayOpacity == 50) {
@@ -6465,6 +6479,16 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         warnNoPixels(QStringLiteral("wandNoPixels"), QStringLiteral("magicWand/skipNoPixels"));
     });
     connect(canvas->session(), &Session::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
+    connect(canvas->session(), &Session::historyLost, this, [this, session = canvas->session()](const QString& why) {
+        auto* told = new QMessageBox(QMessageBox::Warning, tr("Historique perdu"),
+                                     tr("L'historique enregistré avec « %1 » n'a pas pu être relu. Le document lui-même est entier.").arg(session->title()) + QStringLiteral("\n\n") +
+                                         (why.isEmpty() ? QString() : why + QStringLiteral("\n\n")) + tr("Le prochain enregistrement le remplacera par celui qui commence maintenant."),
+                                     QMessageBox::Ok, this);
+        told->setObjectName(QStringLiteral("historyLost"));
+        told->setTextFormat(Qt::PlainText);
+        told->setAttribute(Qt::WA_DeleteOnClose);
+        told->open();
+    });
     connect(canvas->session(), &Session::quickMaskEmptied, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("quickMaskNoPixels"), QStringLiteral("quickMask/skipNoPixels"));
     });
@@ -6995,13 +7019,36 @@ void MainWindow::revert()
     s->markSaved(s->path());
 }
 
-void MainWindow::closeOthers()
+// Le document à transformation ouverte passe en premier. Fichier, les raccourcis et Quitter vont ensuite du dernier document
+// ouvert au plus ancien, où que soient les onglets ; le menu d'un onglet prend l'actif, puis ceux de gauche en s'éloignant,
+// puis ceux de droite (PhotoCraft #30329, #27771). Un document sans modification se ferme à son tour, sans question.
+bool MainWindow::closeViews(QWidget* kept, bool fromTab)
 {
-    const int keep = tabs_->currentIndex();
-    if (keep < 0) return;
-    QWidget* kept = tabs_->widget(keep);
-    for (int i = tabs_->count() - 1; i >= 0; --i)
-        if (tabs_->widget(i) != kept && !closeTab(i)) return;
+    struct View {
+        QPointer<CanvasWidget> canvas;
+        std::array<int, 3> rank;
+    };
+    std::vector<View> views;
+    const int active = std::max(0, area_->indexOf(currentCanvas()));
+    for (int i = 0; i < area_->count(); ++i) {
+        CanvasWidget* c = canvasAt(i);
+        if (!c || c == kept) continue;
+        const int first = c->isTransforming() ? 0 : 1;
+        if (fromTab) views.push_back({c, {first, i <= active ? 0 : 1, i <= active ? active - i : i}});
+        else views.push_back({c, {first, -c->session()->property("openRank").toInt(), -i}});
+    }
+    std::ranges::stable_sort(views, {}, &View::rank);
+    for (const View& v : views)
+        if (v.canvas)
+            if (const int at = area_->indexOf(v.canvas); at >= 0 && !closeTab(at)) return false;
+    return true;
+}
+
+void MainWindow::closeOthers(bool fromTab)
+{
+    QPointer<CanvasWidget> kept = currentCanvas();
+    if (!kept || !closeViews(kept, fromTab) || !kept) return;
+    if (const int at = area_->indexOf(kept); at >= 0) tabs_->setCurrentIndex(at);
 }
 
 // Fichier › Ouvrir et le dépôt, y compris sur une vue, reconnaissent les mêmes bibliothèques.
@@ -7094,6 +7141,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     }
     const documentfonts::Loaded fonts = documentfonts::load(path); // avant la lecture : ses textes les trouvent déjà
     img::Document doc;
+    std::optional<img::Document> read; // un .imagine tel quel, que son historique attend
     QFile file(path);
     if (file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536))) {
         QString error;
@@ -7107,12 +7155,14 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     } else {
         file.close();
         if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright, true)) return false;
+        if (QFileInfo(path).suffix().compare(QLatin1String(kNativeSuffix), Qt::CaseInsensitive) == 0 && (format.isEmpty() || format == QLatin1String(kNativeSuffix))) read = doc;
         if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
     }
     auto* session = openedSession(std::move(doc), path);
     session->setUpright(upright);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
+    if (read) session->loadHistory(path, std::move(*read));
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
     if (!fonts.notes.isEmpty()) statusBar()->showMessage(fonts.notes.join(QLatin1Char(' ')), 10000);
@@ -7348,11 +7398,12 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         if (!target) return false;
     }
     if (native) {
-        QString error;
-        if (!s->writeNative(path, error, preview)) return refuse(error);
+        QString error, note;
+        if (!s->writeNative(path, error, preview, &note)) return refuse(error);
         if (!copy) s->markSaved(path);
         addRecent(path);
-        statusBar()->showMessage(copy ? tr("Copie enregistrée.") : tr("Enregistré."), 6000);
+        const QString done = copy ? tr("Copie enregistrée.") : tr("Enregistré.");
+        statusBar()->showMessage(note.isEmpty() ? done : done + QLatin1Char(' ') + note, note.isEmpty() ? 6000 : 12000);
         return true;
     }
     if (psd || orafile::isSuffix(suffix)) {
@@ -10335,12 +10386,7 @@ void MainWindow::definePattern()
 
 // ---------------------------------------------------------------- état de l'interface
 
-bool MainWindow::closeAll()
-{
-    while (tabs_->count() > 0)
-        if (!closeTab(tabs_->count() - 1)) return false;
-    return true;
-}
+bool MainWindow::closeAll(bool fromTab) { return closeViews(nullptr, fromTab); }
 
 // Le panneau id d'une colonne d'icônes suit l'état de son panneau ADS : ouvert, il quitte la colonne ; fermé
 // (bouton de fermeture, espace de travail, disposition relue), il y revient. Un panneau ordinaire n'y garde pas de place
@@ -11512,6 +11558,30 @@ bool MainWindow::canPurgeClipboard() const
 {
     const QMimeData* m = QApplication::clipboard()->mimeData();
     return styleClipboard_.has_value() || (m && m->hasImage());
+}
+
+// Panneau Historique › Purger l'historique du fichier : seul un nouvel enregistrement l'ôte vraiment du fichier
+void MainWindow::purgeFileHistory()
+{
+    CanvasWidget* canvas = currentCanvas();
+    Session* s = idleSession();
+    if (!s || !canvas || canvas->session() != s || s->isTransforming()) return;
+    const bool file = QFileInfo(s->path()).suffix().compare(QLatin1String(kNativeSuffix), Qt::CaseInsensitive) == 0;
+    QMessageBox box(QMessageBox::Warning, tr("Purger l'historique du fichier"),
+                    tr("Tous les états, les branches et les instantanés de « %1 » seront effacés. Seul le document tel qu'il est reste.").arg(s->title()) + QStringLiteral("\n\n") +
+                        (file ? tr("Le document est enregistré aussitôt, avec ses modifications en cours, pour que son fichier ne les contienne plus. Les copies déjà faites de ce fichier ne changent pas.")
+                              : tr("Ce document n'a pas encore de fichier .imagine.")) +
+                        QStringLiteral("\n\n") + tr("Cette opération ne peut pas être annulée."),
+                    QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("purgeFileHistory"));
+    auto* go = box.addButton(file ? tr("Purger et enregistrer") : tr("Purger"), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    const QPointer<Session> kept(s);
+    box.exec();
+    if (box.clickedButton() != go || !kept || idleSession() != s) return;
+    s->purgeStoredHistory();
+    if (file) save(canvas);
+    updateActions();
 }
 
 void MainWindow::purge(int what)
@@ -15064,6 +15134,12 @@ void MainWindow::updateActions()
                         it.value()->setEnabled(false);
                 for (QAction* a : pluginActions_) a->setEnabled(false);
             }
+            // L'image d'un document en Couleurs indexées ne prend aucun filtre ; une couche alpha et le mode Masque, si (PhotoCraft #27244)
+            if (c && c->session()->doc().color.format.mode == img::ColorMode::Indexed && c->session()->alphaTarget() < 0) {
+                for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+                    if (it.key().startsWith(QLatin1String("filter."))) it.value()->setEnabled(false);
+                for (QAction* a : pluginActions_) a->setEnabled(false);
+            }
             QAction* proofOn = commands_[QStringLiteral("view.proofColors")];
             proofOn->setCheckable(true);
             proofOn->setEnabled(c);
@@ -17742,8 +17818,8 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
     std::vector<ContextItem> v;
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     cmd("file.close");
-    cmd("file.closeAll");
-    cmd("file.closeOthers");
+    v.push_back({QStringLiteral("file.closeAll"), QString(), [this] { closeAll(true); }});
+    v.push_back({QStringLiteral("file.closeOthers"), QString(), [this] { closeOthers(true); }});
     v.push_back({});
     cmd("window.arrange.floatInWindow", tr("Déplacer vers une nouvelle fenêtre"));
     const QString consolidate = QStringLiteral("window.arrange.consolidateAllToTabs");

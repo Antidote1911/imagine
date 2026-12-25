@@ -871,6 +871,36 @@ static void testRawFiles()
     const auto restored = decoded.layer(0).smart->raw;
     CHECK(restored == decoded.layer(1).smart->raw && *restored->bytes == dng);
     CHECK(restored->crop == crop && restored->settings == source->settings && restored->method == source->method);
+    {
+        // Dans l'historique enregistré, la source d'un état n'est écrite qu'une fois, même si le document ne l'a plus
+        History h;
+        h.reset(doc, "Ouvrir");
+        h.setStored(true);
+        const size_t alone = encodeDocument(doc).size();
+        const auto open = [&](size_t& size) {
+            std::vector<uint8_t> file;
+            CHECK(encodeDocument(doc, h.store(), uint64_t{1} << 40, memorySink(file)));
+            size = file.size();
+            Document back;
+            StoredHistory history;
+            const auto place = decodeDocument(memorySource(file), back, error) ? findHistory(memorySource(file)) : std::nullopt;
+            CHECK(place && decodeHistory(memorySource(file), *place, back, history, uint64_t{1} << 40, error));
+            for (const StoredState& s : history.states)
+                for (const Layer& l : s.doc.layers()) CHECK(l.smart && l.smart->raw && *l.smart->raw->bytes == dng && l.smart->raw == history.states[0].doc.layer(1).smart->raw);
+        };
+        size_t with = 0, gone = 0;
+        doc.removeLayer(0);
+        h.push(doc, "Supprimer");
+        open(with);
+        CHECK(with < alone + dng.size() / 2 + 4096);
+        doc.addLayer("Vide");
+        doc.removeLayer(0);
+        CHECK(h.count() == 2);
+        std::vector<uint8_t> file;
+        CHECK(encodeDocument(doc, h.store(), uint64_t{1} << 40, memorySink(file)));
+        gone = file.size();
+        CHECK(gone > dng.size() && gone < alone + dng.size() / 2); // et son contenu
+    }
     CHECK(!decodeRaw(std::span(dng).first(50), image, RawDemosaic::Ahd, error) && !error.empty());
 }
 
@@ -11499,6 +11529,34 @@ static void testShadowsHighlights()
         CHECK(off(probe(0, {vs[i], vs[i], vs[i]}, grey), {onBlack[i], onBlack[i], onBlack[i]}) < 2);
         CHECK(off(probe(0.5f, {vs[i], vs[i], vs[i]}, grey), {onGrey[i], onGrey[i], onGrey[i]}) < 2);
     }
+    // Couleur forte ou faible sur des tons très éclaircis (PhotoCraft #26558) : plus de couleur sans écrêter, puis bien moins
+    {
+        const std::array<std::array<int, 3>, 4> patches{{{60, 20, 20}, {20, 60, 20}, {40, 40, 90}, {120, 60, 30}}};
+        const auto run = [&](float color) {
+            std::vector<std::array<float, 4>> im(512 * 256);
+            const std::array<int, 8> greys{0, 16, 48, 80, 128, 176, 224, 255};
+            const std::array<std::array<int, 3>, 8> bottom{patches[0], patches[1], patches[2], patches[3], {{200, 60, 60}}, {{60, 200, 60}}, {{220, 200, 120}}, {{128, 128, 128}}};
+            for (int i = 0; i < 512 * 256; ++i) {
+                const int x = i % 512, y = i / 512 / 64;
+                const auto same = [](int v) { return std::array{v, v, v}; };
+                const auto c = y == 0 ? same(x * 255 / 511) : y == 1 ? same(greys[static_cast<size_t>(x / 64)]) : y == 2 ? same(x < 256 ? 40 : 200) : bottom[static_cast<size_t>(x / 64)];
+                im[static_cast<size_t>(i)] = {static_cast<float>(c[0]) / 255, static_cast<float>(c[1]) / 255, static_cast<float>(c[2]) / 255, 1};
+            }
+            ShadowsHighlights p;
+            p.shadowAmount = 100;
+            p.shadowRadius = 30;
+            p.color = color;
+            img::shadowsHighlightsPixels(im, 512, 256, p);
+            std::array<std::array<int, 3>, 4> out;
+            for (size_t k = 0; k < 4; ++k)
+                for (size_t c = 0; c < 3; ++c) out[k][c] = static_cast<int>(std::lround(im[224 * 512 + k * 64 + 32][c] * 255));
+            return out;
+        };
+        const auto spread = [](const std::array<int, 3>& c) { return std::ranges::max(c) - std::ranges::min(c); };
+        const auto neutral = run(0), high = run(75), low = run(-75);
+        for (size_t k = 0; k < 4; ++k) CHECK(std::ranges::min(high[k]) >= 1 && std::ranges::max(high[k]) < 255 && spread(high[k]) > spread(neutral[k]));
+        for (size_t k = 0; k < 3; ++k) CHECK(spread(low[k]) > 0 && spread(low[k]) * 2 < spread(neutral[k]));
+    }
     // Couleurs : Couleur +20, Rayon 10 px
     ShadowsHighlights colour;
     colour.shadowRadius = 10;
@@ -12222,6 +12280,17 @@ static void testPointPickers()
             CHECK(std::abs(img::levelsLevel(g.levelsChannels[static_cast<size_t>(c)], static_cast<int>(std::lround(cast[static_cast<size_t>(c)] * 255))) -
                            std::lround(luma * 255)) <= 2);
         CHECK(g.levelsMaster.isIdentity()); // la composite ne bouge pas
+        img::levelsEyedropper(g, PointPicker::White, {0.9f, 0.8f, 0.7f}); // un nouveau point blanc efface les gammas
+        for (const auto& c : g.levelsChannels) CHECK(c.gamma == 1);
+        // CMJN : cyan, magenta et jaune ; Lab : la Luminosité seule, sans point gris (PhotoCraft #25748)
+        Adjustment ink{.kind = Adjustment::Kind::Levels, .toneSpace = Adjustment::ToneSpace::Cmyk};
+        for (const auto picker : {PointPicker::Black, PointPicker::Gray, PointPicker::White}) img::levelsEyedropper(ink, picker, cast);
+        CHECK(ink.levelsBlack.isIdentity() && std::abs(ink.levelsChannels[1].inWhite - .5f) < 1e-6f);
+        Adjustment lab{.kind = Adjustment::Kind::Levels, .toneSpace = Adjustment::ToneSpace::Lab};
+        img::levelsEyedropper(lab, PointPicker::Gray, cast);
+        CHECK(lab.levelsChannels[0].isIdentity());
+        img::levelsEyedropper(lab, PointPicker::White, cast);
+        CHECK(std::abs(lab.levelsChannels[0].inWhite - .6f) < 1e-6f && lab.levelsChannels[1].isIdentity() && lab.levelsChannels[2].isIdentity());
     }
     {
         Adjustment a{.kind = Adjustment::Kind::Curves};
@@ -22834,6 +22903,13 @@ static void testActionsAtn()
     CHECK(one(item("Ungr")).values == std::vector<std::string>{atn::kClippingOff});
     CHECK(one(item("MrgV", object().with("Dplc", Value::boolean(true)))).command == kActionPhotoshopStep);
     CHECK(one(item("Lvls", object().with("Auto", Value::boolean(true)))).command == "image.autoTone");
+    // Le bouton Auto de la boîte : un indicateur dans l'entrée composite (PhotoCraft #28029)
+    for (const auto& [key, command] : {std::pair{"auto", "image.autoTone"}, {"Auto", "image.autoTone"}, {"AuCo", "image.autoContrast"}, {"autoContrast", "image.autoContrast"},
+                                       {"autoNeutrals", kActionPhotoshopStep}}) {
+        Descriptor entry("LvlA");
+        entry.with("Chnl", ref("Enmr", {"Chnl", "Chnl", "Cmps"})).with(key, Value::boolean(true));
+        CHECK(one(item("Lvls", object().with("Adjs", Value::listOf({Value::obj(std::move(entry))})))).command == command);
+    }
     {
         const ActionStep asked = one(item("GsnB"));
         CHECK(asked.command == "filter.blur.gaussianBlur" && asked.dialog && asked.values.empty());
@@ -26239,12 +26315,49 @@ static void testContentAwareFillWorkspace()
 
 static void testTrap()
 {
+    // L'encre claire passe sous la foncée, qui ne bouge pas ; le cyan et le magenta se partagent la largeur (PhotoCraft #26673,
+    // trap_spread_direction_tests.rs) : cyan | magenta, un carré jaune dans le cyan, un noir dans le magenta, un de papier à cheval
+    {
+        constexpr int W = 200, H = 100;
+        using Ink = std::array<float, 4>;
+        const Ink C{1, 0, 0, 0}, M{0, 1, 0, 0}, Y{0, 0, 1, 0}, K{0, 0, 0, 1}, paper{};
+        const auto trapped = [&](int width) {
+            std::vector<float> px;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const auto in = [&](int x0, int y0) { return x >= x0 && x < x0 + 20 && y >= y0 && y < y0 + 20; };
+                    const Ink& v = in(40, 40) ? Y : in(140, 40) ? K : in(90, 70) ? paper : x < 100 ? C : M;
+                    px.insert(px.end(), v.begin(), v.end());
+                }
+            trapInks(px.data(), W, H, 4, width);
+            return px;
+        };
+        const auto columns = [&](const std::vector<float>& px, int y, int from, int to, const Ink& ink) {
+            std::vector<int> out;
+            for (int x = from; x < to; ++x)
+                if (std::equal(ink.begin(), ink.end(), px.begin() + (y * W + x) * 4)) out.push_back(x);
+            return out;
+        };
+        const auto range = [](int a, int b) {
+            std::vector<int> v(static_cast<size_t>(b - a));
+            std::iota(v.begin(), v.end(), a);
+            return v;
+        };
+        const auto four = trapped(4);
+        CHECK((columns(four, 50, 0, 90, {1, 0, 1, 0}) == std::vector<int>{36, 37, 38, 39, 60, 61, 62, 63}) && columns(four, 50, 0, 90, Y) == range(40, 60));
+        CHECK((columns(four, 50, 110, W, {0, 1, 0, 1}) == std::vector<int>{140, 141, 142, 143, 156, 157, 158, 159}) && columns(four, 50, 110, W, K) == range(144, 156));
+        for (const auto& [width, a, b] : {std::tuple{1, 99, 100}, {2, 99, 101}, {3, 98, 101}, {4, 98, 102}, {5, 97, 102}, {10, 95, 105}, {11, 94, 105}}) {
+            const auto px = trapped(width);
+            CHECK(columns(px, 10, 0, W, {1, 1, 0, 0}) == range(a, b));
+            CHECK(columns(px, 80, 0, W, paper) == range(90, 110));
+        }
+    }
     {
         std::vector<float> px(8 * 4 * 4, 0.f);
         for (int y = 0; y < 4; ++y)
             for (int x = 0; x < 8; ++x) px[static_cast<size_t>((y * 8 + x) * 4 + (x < 4 ? 0 : 1))] = 1;
         trapInks(px.data(), 8, 4, 4, 1);
-        CHECK(px[3 * 4 + 1] == 1 && px[4 * 4 + 0] == 1); // x = 3 reçoit du magenta, x = 4 du cyan
+        CHECK(px[3 * 4 + 1] == 1 && px[4 * 4 + 0] == 0); // 1 px ne se partage pas : x = 3 reçoit le magenta, x = 4 rien
         CHECK(px[2 * 4 + 1] == 0 && px[5 * 4 + 0] == 0); // un pixel seulement
     }
     {
@@ -26271,13 +26384,34 @@ static void testTrap()
         half.clear();
         for (int i = 0; i < 2 * 8; ++i) half.insert(half.end(), {0, 1, 0, 0, 1});
         writeNative(d.layer(0).pixels, d.color, {4, 0, 2, 8}, half.data());
-        CHECK(!trap(d.layer(0), d.bounds(), 1).empty());
+        CHECK(!trap(d.layer(0), d.bounds(), 2).empty());
         const auto c3 = exactAt(d.layer(0), d.color, 3, 4), m4 = exactAt(d.layer(0), d.color, 4, 4), paper = exactAt(d.layer(0), d.color, 1, 4);
         CHECK(c3[0] == 1 && c3[1] == 1 && m4[0] == 1 && m4[1] == 1 && c3[4] == 1);
         CHECK(paper[0] == 0 && paper[1] == 0);
         Document rgb(8, 8);
         rgb.addLayer("Calque");
         CHECK(trap(rgb.layer(0), rgb.bounds(), 1).empty()); // hors du CMJN : rien
+    }
+    {
+        // Un Multicouche fait depuis le CMJN : ses quatre encres se recouvrent ; d'une autre origine, rien
+        std::vector<float> row;
+        for (int i = 0; i < 8 * 8; ++i) row.insert(row.end(), {i % 8 < 4 ? 1.f : 0.f, i % 8 < 4 ? 0.f : 1.f, 0, 0, 1});
+        Document d = exactDocument({ColorMode::Cmyk, SampleType::U8}, {{0, 0, 0, 0, 1}});
+        writeNative(d.layer(0).pixels, d.color, d.bounds(), row.data());
+        CHECK(!hasProcessInks(d));
+        convertToMultichannel(d, {"C", "M", "J", "N", "Alpha"}, "Fond");
+        CHECK(hasProcessInks(d));
+        CHECK(trapChannels(d, 1) == d.bounds());
+        const auto ink = [&](size_t c, int x) {
+            float v = 0;
+            readCoverage(d.channels[c].plane.pixels, x, 4, 1, &v);
+            return v;
+        };
+        CHECK(ink(1, 3) == 1 && ink(1, 2) == 0 && ink(0, 0) == 1 && ink(2, 3) == 0);
+        Document fromRgb(8, 8);
+        fromRgb.addLayer("Calque");
+        convertToMultichannel(fromRgb, {"C", "M", "J", "N", "Alpha"}, "Fond");
+        CHECK(!hasProcessInks(fromRgb) && trapChannels(fromRgb, 1).empty());
     }
 }
 
@@ -28171,8 +28305,241 @@ static void testLevelsFiles()
     CHECK(img::writeAlv(levels).empty());
 }
 
+// Règles mesurées reprises de PhotoCraft 0.24.6 (crates/algo/src : add_noise_strength, diffuse_neighbour, custom_rounding,
+// dust_and_scratches_*, extrude_grid, filter_gallery_grain_*, color_halftone_lab, quantize_*)
+static void testMeasuredFilters()
+{
+    using namespace img;
+    const auto flat = [](int w, int h, std::array<float, 4> v) {
+        FloatImage px;
+        for (int i = 0; i < w * h; ++i) px.insert(px.end(), v.begin(), v.end());
+        return px;
+    };
+    // Bruit : uniforme d'un bout à l'autre de ± la quantité, gaussien d'écart type la quantité ; en monochrome autant qu'en couleur
+    for (const bool mono : {false, true})
+        for (const auto& [amount, gaussian, low, high, sd] : {std::tuple{12.5f, false, -.125, .125, .0722}, {25.f, false, -.25, .25, .1443}, {1.f, true, 0., 0., .01}, {12.5f, true, 0., 0., .125}}) {
+            FloatImage px = flat(160, 160, {0, 0, 0, 1});
+            addNoise(px, 160, 160, 0, 0, amount, gaussian, mono, 11);
+            double sum = 0, square = 0, least = 1, most = -1;
+            for (size_t i = 0; i < px.size(); i += 4) sum += px[i], square += static_cast<double>(px[i]) * px[i], least = std::min<double>(least, px[i]), most = std::max<double>(most, px[i]);
+            const double n = static_cast<double>(px.size() / 4), deviation = std::sqrt(square / n - sum / n * sum / n);
+            CHECK(std::abs(deviation - sd) < sd * .03);
+            if (!gaussian) CHECK(std::abs(least - low) < .002 && std::abs(most - high) < .002);
+        }
+    // Diffusion : toujours l'un des huit voisins, à peu près autant de fois chacun
+    {
+        FloatImage px;
+        for (int y = 0; y < 66; ++y)
+            for (int x = 0; x < 66; ++x) px.insert(px.end(), {static_cast<float>(x), static_cast<float>(y), 0, 1});
+        diffuse(px, 66, 66, 0, 0, DiffuseMode::Normal, 1);
+        std::array<int, 9> counts{};
+        bool near = true;
+        for (int y = 1; y < 65; ++y)
+            for (int x = 1; x < 65; ++x) {
+                const float* p = &px[static_cast<size_t>((y * 66 + x) * 4)];
+                const int dx = static_cast<int>(std::lround(p[0])) - x, dy = static_cast<int>(std::lround(p[1])) - y;
+                if (std::abs(dx) > 1 || std::abs(dy) > 1) near = false;
+                else ++counts[static_cast<size_t>((dy + 1) * 3 + dx + 1)];
+            }
+        CHECK(near && counts[4] == 0);
+        for (size_t k = 0; k < 9; ++k) CHECK(k == 4 || (counts[k] >= 400 && counts[k] < 625));
+    }
+    // Personnalisé en RVB 8 bits : divisions entières
+    {
+        const auto matrix = [](std::initializer_list<std::pair<size_t, float>> cells) {
+            std::array<float, 25> k{};
+            for (const auto& [i, v] : cells) k[i] = v;
+            return k;
+        };
+        const auto level = [](const FloatImage& px, int x, int y, int c) { return static_cast<int>(std::lround(px[static_cast<size_t>((y * 7 + x) * 4 + c)] * 255)); };
+        const auto centre = [&](int value, float weight, float scale, float offset) {
+            const float v = static_cast<float>(value) / 255;
+            FloatImage px = flat(7, 7, {v, v, v, 1});
+            customKernel(px, 7, 7, matrix({{12, weight}}), scale, offset, true);
+            return level(px, 3, 3, 0);
+        };
+        for (const auto& [value, weight, scale, want] : {std::tuple{5, 1.f, 3.f, 1}, {5, 1.f, 10.f, 0}, {8, 1.f, 16.f, 1}, {24, 1.f, 16.f, 2}, {224, 999.f, 999.f, 219}, {255, 999.f, 9999.f, 0}, {128, 999.f, 9999.f, 0}})
+            CHECK(centre(value, weight, scale, 0) == want);
+        CHECK(centre(100, -999, 999, 240) == 142 && centre(100, 2, 3, -10) == 56 && centre(200, 2, 1, -200) == 200);
+        FloatImage dot = flat(7, 7, {0, 0, 0, 1});
+        for (int c = 0; c < 3; ++c) dot[static_cast<size_t>((3 * 7 + 3) * 4 + c)] = std::array{200, 100, 50}[static_cast<size_t>(c)] / 255.f;
+        customKernel(dot, 7, 7, matrix({{6, 1}, {7, 1}, {8, 1}, {11, 1}, {12, 1}, {13, 1}, {16, 1}, {17, 1}, {18, 1}}), 9, 0, true);
+        for (int y = 0; y < 7; ++y)
+            for (int x = 0; x < 7; ++x) {
+                const bool in = std::abs(x - 3) <= 1 && std::abs(y - 3) <= 1;
+                CHECK(level(dot, x, y, 0) == (in ? 22 : 0) && level(dot, x, y, 1) == (in ? 11 : 0) && level(dot, x, y, 2) == (in ? 5 : 0));
+            }
+        for (const auto& [offset, want] : {std::pair{0.f, 158}, {-100.f, 58}, {50.f, 208}}) {
+            FloatImage px = flat(7, 7, {200 / 255.f, 200 / 255.f, 200 / 255.f, 1});
+            for (int y = 0; y < 7; ++y)
+                for (int x = 4; x < 7; ++x)
+                    for (int c = 0; c < 3; ++c) px[static_cast<size_t>((y * 7 + x) * 4 + c)] = 208 / 255.f;
+            customKernel(px, 7, 7, matrix({{12, 600}, {13, -500}}), 100, offset, true);
+            CHECK(level(px, 3, 3, 0) == want);
+        }
+    }
+    // Antipoussière : l'écart exactement au seuil est gardé, au-delà toutes les couches changent ; l'alpha décide pour lui seul
+    {
+        const auto speck = [&](std::array<float, 4> ground, std::array<float, 4> v, float threshold, bool separate = false) {
+            FloatImage px = flat(7, 7, ground);
+            std::copy(v.begin(), v.end(), px.begin() + (3 * 7 + 3) * 4);
+            median(px, 7, 7, 1, threshold, true, nullptr, separate);
+            return std::array{px[24 * 4], px[24 * 4 + 1], px[24 * 4 + 2], px[24 * 4 + 3]};
+        };
+        bool kept = true, taken = true;
+        for (int t = 0; t < 255; t += 7)
+            for (int low = 0; low + t + 1 <= 255; low += 5) {
+                const float a = static_cast<float>(low) / 255, b = static_cast<float>(low + t) / 255, c = static_cast<float>(low + t + 1) / 255;
+                kept = kept && speck({a, a, a, 1}, {b, b, b, 1}, static_cast<float>(t))[0] == b;
+                taken = taken && speck({a, a, a, 1}, {c, c, c, 1}, static_cast<float>(t))[0] == a;
+            }
+        CHECK(kept && taken);
+        const std::array<float, 4> ground{.5f, .5f, .5f, 1};
+        CHECK((speck(ground, {.9f, .52f, .52f, .98f}, 25) == std::array<float, 4>{.5f, .5f, .5f, .98f}));
+        CHECK((speck(ground, {.52f, .52f, .52f, .2f}, 25) == std::array<float, 4>{.52f, .52f, .52f, 1}));
+        CHECK((speck(ground, {.9f, .52f, .52f, 1}, 25, true) == std::array<float, 4>{.5f, .52f, .52f, 1}));
+        // À travers une sélection douce, un pixel à peine sélectionné est nettoyé en entier
+        Document d(24, 11);
+        d.addLayer("L");
+        d.layer(0).pixels.fillRect(d.bounds(), {0, 0, 0, 255});
+        d.layer(0).pixels.fillRect({0, 5, 24, 1}, {200, 200, 200, 255});
+        std::vector<uint8_t> cover(24 * 11);
+        for (int y = 0; y < 11; ++y)
+            for (int x = 0; x < 24; ++x) cover[static_cast<size_t>(y * 24 + x)] = static_cast<uint8_t>(x < 4 || x >= 20 ? 0 : x < 8 ? (x - 3) * 51 : x < 16 ? 255 : (20 - x) * 51);
+        FilterExact whole;
+        whole.wholeCover = true;
+        applyFilter(d.layer(0), d.bounds(), Mask::fromBytes(24, 11, cover.data(), 24), true, [](FloatImage& px, int w, int h, int, int) { median(px, w, h, 1, 0); }, false, FilterReach::Canvas, whole);
+        for (int x = 0; x < 24; ++x) CHECK(d.layer(0).pixels.pixel(x, 5).r == (x >= 4 && x < 20 ? 0 : 200));
+    }
+    // Extrusion : la grille est au milieu de l'image, les cases coupées se partagent entre les deux bords
+    for (const auto& [w, x0, x1, h, y0, y1] : {std::tuple{200, 10, 190, 250, 5, 245}, {241, 0, 240, 120, 0, 120}}) {
+        FloatImage px = flat(w, h, {.5f, .5f, .5f, 1});
+        extrude(px, w, h, {.pyramids = true, .size = 30, .depth = 30, .levelBased = true, .solidFront = true, .maskIncomplete = true, .seed = 3});
+        int left = w, right = 0, top = h, bottom = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (const float* p = &px[static_cast<size_t>((y * w + x) * 4)]; p[0] != .5f || p[1] != .5f || p[2] != .5f)
+                    left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
+        CHECK(left == x0 && right == x1 && top == y0 && bottom == y1);
+    }
+    // Grain : le contraste garde la teinte et va par degrés du gris au tranché ; Parsemé suit l'intensité ; Pointillé n'a que deux couleurs
+    {
+        const int at = gallery::find("grain");
+        CHECK(at >= 0);
+        const auto grain = [&](std::array<int, 3> v, const char* type, float intensity, float contrast) {
+            gallery::Effect e = gallery::makeEffect(at);
+            const auto& params = gallery::filters()[static_cast<size_t>(at)].params;
+            for (const auto& p : params)
+                if (p.kind == gallery::ParamKind::Choice)
+                    for (size_t k = 0; k < p.choices.size(); ++k)
+                        if (p.choices[k] == type) e.set(p.key, static_cast<float>(k));
+            e.set("intensity", intensity);
+            e.set("contrast", contrast);
+            e.foreground = {0, 0, 160 / 255.f};
+            e.background = {1, 230 / 255.f, 150 / 255.f};
+            FloatImage px = flat(64, 64, {static_cast<float>(v[0]) / 255, static_cast<float>(v[1]) / 255, static_cast<float>(v[2]) / 255, 1});
+            gallery::apply({e}, px, 64, 64, 0, 0, {0, 0, 64, 64}, SampleType::F32);
+            return px;
+        };
+        for (const float contrast : {0.f, 25.f, 75.f, 100.f}) {
+            const FloatImage p = grain({200, 50, 50}, "regular", 0, contrast);
+            CHECK(std::abs(p[1] / p[0] - .25f) < 1e-3f && std::abs(p[2] / p[0] - .25f) < 1e-3f);
+        }
+        const auto grey = [&](int v, float contrast) { return grain({v, v, v}, "regular", 0, contrast)[0]; };
+        CHECK(std::abs(grey(64, 50) - 64 / 255.f) < 1e-3f && grey(0, 0) > .4f && grey(0, 0) < grey(255, 0) && grey(255, 0) < .6f);
+        CHECK(grey(64, 100) < 1e-3f && grey(160, 100) > .999f && grey(64, 25) > grey(64, 50) && grey(64, 75) < grey(64, 50));
+        for (const float intensity : {0.f, 10.f, 40.f, 70.f, 100.f}) {
+            const FloatImage px = grain({26, 26, 26}, "sprinkles", intensity, 50);
+            int dots = 0;
+            for (size_t i = 0; i < px.size(); i += 4) dots += px[i] > .9f;
+            CHECK(std::abs(static_cast<float>(dots) / 4096 - intensity / 100) < .03f);
+        }
+        for (const int v : {20, 128, 240}) {
+            const FloatImage px = grain({v, v, v}, "stippled", 40, 50);
+            bool two = true;
+            for (size_t i = 0; i < px.size(); i += 4) two = two && (std::abs(px[i]) < 1e-4f || std::abs(px[i] - 1) < 1e-4f);
+            CHECK(two);
+        }
+    }
+    // Demi-teintes couleur en Lab : L, a et b tramées telles quelles, chacune à son angle
+    {
+        const auto ramps = [] {
+            FloatImage px;
+            for (int y = 0; y < 80; ++y)
+                for (int x = 0; x < 120; ++x) {
+                    const float u = static_cast<float>(x) / 119, v = static_cast<float>(y) / 79;
+                    px.insert(px.end(), {.2f + .6f * u, .3f + .5f * v, .8f - .4f * u, .25f + .75f * v});
+                }
+            return px;
+        }();
+        const std::array<float, 4> angles{108, 162, 90, 45};
+        FloatImage lab = ramps, rgb = ramps;
+        colorHalftone(lab, {ColorMode::Lab, SampleType::U16}, 120, 80, 8, angles);
+        colorHalftone(rgb, {ColorMode::Rgb, SampleType::U16}, 120, 80, 8, angles);
+        CHECK(lab == rgb && lab != ramps);
+    }
+    // Flou : un noyau de trois sur trois, en nombres entiers sur 8 bits
+    {
+        FloatImage px = flat(5, 5, {0, 0, 0, 1});
+        for (int c = 0; c < 3; ++c) px[static_cast<size_t>(12 * 4 + c)] = 1;
+        basicBlur(px, nullptr, 5, 5, {ColorMode::Rgb, SampleType::F32}, false);
+        CHECK(std::abs(px[12 * 4] - .5f) < 1e-6f && std::abs(px[7 * 4] - .125f) < 1e-6f && std::abs(px[11 * 4] - .125f) < 1e-6f && px[6 * 4] == 0);
+        FloatImage soft = flat(5, 5, {.5f, .5f, .5f, 0});
+        soft[12 * 4 + 3] = 1;
+        FloatImage locked = soft;
+        basicBlur(soft, nullptr, 5, 5, {ColorMode::Rgb, SampleType::F32}, false);
+        basicBlur(locked, nullptr, 5, 5, {ColorMode::Rgb, SampleType::F32}, true);
+        CHECK(std::abs(soft[12 * 4 + 3] - .5f) < 1e-6f && locked[12 * 4 + 3] == 1 && locked[7 * 4 + 3] == 0);
+    }
+    // Remplacement de couleur, groupes localisés : autour d'un gris moyen, d'après la tolérance
+    {
+        const auto cover = [](std::array<int, 3> v, float fuzziness) {
+            ColorRangeOptions o;
+            o.cluster = {128 / 255.f, 128 / 255.f, 128 / 255.f};
+            o.fuzziness = fuzziness;
+            return sampledCoverage({static_cast<float>(v[0]) / 255, static_cast<float>(v[1]) / 255, static_cast<float>(v[2]) / 255}, 0, 0, o);
+        };
+        for (const auto& [v, fuzziness, want] : {std::tuple{std::array{120, 128, 140}, 40.f, .52f}, {std::array{150, 120, 120}, 40.f, .11f}, {std::array{192, 192, 192}, 80.f, .31f}, {std::array{64, 64, 64}, 80.f, .23f}, {std::array{255, 255, 255}, 160.f, .33f}})
+            CHECK(std::abs(cover(v, fuzziness) - want) < .05f);
+        CHECK(cover({128, 128, 128}, 0) == 1 && cover({128, 128, 131}, 0) == 0 && cover({128, 128, 128}, 40) == 1);
+    }
+}
+
 static void testAutoLevels()
 {
+    // Améliorer la luminosité et le contraste : la ligne composite seule (PhotoCraft levels_auto_brightness_contrast_tests.rs)
+    {
+        img::Document d(17, 1);
+        d.addLayer("L");
+        for (int i = 0; i < 17; ++i) d.layer(0).pixels.fillRect({i, 0, 1, 1}, {static_cast<uint8_t>(40 + 4 * i), static_cast<uint8_t>(50 + 4 * i), static_cast<uint8_t>(30 + 3 * i), 255});
+        const auto a = img::autoLevels(d.layer(0), d.bounds(), img::AutoLevels::BrightnessContrast);
+        // Photoshop : 25 ; 1,34 ; 229, avec la tolérance de PhotoCraft
+        CHECK(std::lround(a.levelsMaster.inBlack * 255) == 25 && std::lround(a.levelsMaster.inWhite * 255) == 229 && std::abs(a.levelsMaster.gamma - 1.34f) <= .02f);
+        // Dix-sept gris, six couleurs et onze blancs : 0 ; 1,03 ; 255
+        img::Document mixed(34, 1);
+        mixed.addLayer("L");
+        const auto put = [&](int x, img::Rgba8 v) { mixed.layer(0).pixels.fillRect({x, 0, 1, 1}, v); };
+        for (int i = 0; i < 34; ++i) put(i, {255, 255, 255, 255});
+        for (int i = 0; i < 17; ++i) {
+            const auto g = static_cast<uint8_t>(std::min(255, 16 * i));
+            put(i, {g, g, g, 255});
+        }
+        const std::array<img::Rgba8, 6> bands{{{200, 50, 50, 255}, {50, 200, 50, 255}, {50, 50, 200, 255}, {255, 128, 0, 255}, {30, 60, 90, 255}, {128, 128, 128, 255}}};
+        for (int i = 0; i < 6; ++i) put(17 + i, bands[static_cast<size_t>(i)]);
+        const auto m = img::autoLevels(mixed.layer(0), mixed.bounds(), img::AutoLevels::BrightnessContrast).levelsMaster;
+        CHECK(m.inBlack == 0 && m.inWhite == 1 && std::abs(m.gamma - 1.03f) <= .02f);
+        // Un seul niveau : des réglages encore valables
+        for (const int level : {0, 1, 90, 254, 255}) {
+            const auto g = static_cast<uint8_t>(level);
+            img::Document one(4, 1);
+            one.addLayer("L");
+            one.layer(0).pixels.fillRect({0, 0, 4, 1}, {g, g, g, 255});
+            const auto v = img::autoLevels(one.layer(0), one.bounds(), img::AutoLevels::BrightnessContrast).levelsMaster;
+            CHECK(std::lround(v.inBlack * 255) + 2 <= std::lround(v.inWhite * 255) && v.gamma >= .1f && v.gamma <= 9.99f);
+        }
+        for (const auto& c : a.levelsChannels) CHECK(c.isIdentity());
+        CHECK(img::autoBrightnessContrast({}).isIdentity());
+    }
     // Un dégradé gris de 50 à 200 : Ton et Contraste l'étirent sur 0..255 ; une dominante rouge (+30 en
     // rouge) : Contraste la garde, Ton l'efface sur les extrêmes, Couleur aussi sur les tons moyens
     img::Document d(151, 1);
@@ -28634,6 +29001,183 @@ static void testPaintedArea()
     d.layer(1).mask->feather = 5;
     history.reset(d, "Ouvrir");
     CHECK(!step([&] { d.layer(1).mask->pixels.fillRect({300, 300, 20, 20}, {0, 0, 0, 255}); }));
+}
+
+// Historique enregistré avec le document : ses branches
+static void testHistoryBranches()
+{
+    using namespace img;
+    Document d(16, 16);
+    d.addLayer("Fond");
+    const auto start = [&](History& h) {
+        d = Document(16, 16);
+        d.addLayer("Fond");
+        h.reset(d, "0");
+        h.setStored(true);
+    };
+    const auto step = [&](History& h, const std::string& name) {
+        d.layer(0).name = name;
+        h.push(d, name);
+    };
+    const auto line = [](const History& h) {
+        std::string out;
+        for (int i = 0; i < h.count(); ++i) out += (i == h.index() ? "[" : "") + h.label(i) + (i == h.index() ? "]" : "");
+        for (int b = 0; b < h.branchCount(); ++b) {
+            out += " " + std::to_string(h.branchId(b)) + ":" + h.branchStart(b).value_or("-") + ">";
+            for (int k = 0; k < h.branchSize(b); ++k) out += h.branchLabel(b, k);
+        }
+        return out + " " + std::to_string(h.currentBranchId());
+    };
+    const auto is = [&](const History& h, const std::string& expected) {
+        const std::string got = line(h);
+        if (got != expected) std::printf("branches : %s au lieu de %s\n", got.c_str(), expected.c_str());
+        CHECK(got == expected && h.store().valid() && h.stateTotal() == static_cast<int>(h.store().states.size() + [&] {
+            size_t n = 0;
+            for (const auto& b : h.store().branches) n += b.states.size();
+            return n;
+        }()));
+    };
+    {
+        // Sans l'option : la suite se perd, comme toujours
+        History h;
+        start(h);
+        h.setStored(false);
+        for (const char* n : {"a", "b"}) step(h, n);
+        CHECK(h.undo(d));
+        step(h, "c");
+        is(h, "0a[c] 1");
+    }
+    History h;
+    start(h);
+    for (const char* n : {"a", "b", "c"}) step(h, n);
+    CHECK(h.undo(d) && h.undo(d));
+    step(h, "d");
+    is(h, "0a[d] 1:a>bc 2");
+    CHECK(!h.canRedo());
+    // Aller et retour : la branche quittée se retrouve là où elle était
+    CHECK(h.switchBranch(0, d) && d.layer(0).name == "c");
+    is(h, "0ab[c] 2:a>d 1");
+    CHECK(h.undo(d) && h.switchBranch(0, d) && d.layer(0).name == "d");
+    is(h, "0a[d] 1:a>bc 2");
+    CHECK(h.switchBranch(0, d) && d.layer(0).name == "b");
+    is(h, "0a[b]c 2:a>d 1");
+    CHECK(h.undo(d) && h.undo(d) && h.index() == 0 && h.switchBranch(0, d) && d.layer(0).name == "d");
+    is(h, "0a[d] 1:a>bc 2");
+    // Une branche d'une branche
+    CHECK(h.switchBranch(0, d) && h.undo(d));
+    step(h, "e");
+    is(h, "0ab[e] 2:a>d 1:b>c 3");
+    CHECK(h.switchBranch(0, d));
+    is(h, "0a[d] 1:b>c 3:a>be 2");
+    CHECK(h.switchBranch(0, d) && d.layer(0).name == "c"); // elle part de l'autre, par laquelle il faut passer
+    is(h, "0ab[c] 2:a>d 3:b>e 1");
+    CHECK(h.renameBranch(3, "essai") && h.branchName(1) == "essai" && h.renameBranch(1, "tronc") && h.currentBranchName() == "tronc" && !h.renameBranch(9, "x"));
+    CHECK(h.switchBranch(1, d) && h.currentBranchName() == "essai" && h.branchName(1) == "tronc");
+    // Supprimer une branche dont une autre part : l'autre reste
+    CHECK(h.switchBranch(0, d));
+    is(h, "0a[d] 1:b>c 3:a>be 2");
+    CHECK(h.deleteBranch(1) && !h.deleteBranch(4));
+    is(h, "0a[d] 1:a>c 2");
+    // Effacer l'historique depuis le panneau, puis l'annuler
+    CHECK(h.purgeAll(true));
+    is(h, "[d] 2");
+    CHECK(h.undo(d));
+    is(h, "0a[d] 1:a>c 2");
+    // La source reste celle d'une branche
+    CHECK(h.setSourceState(2));
+    CHECK(h.switchBranch(0, d) && h.branchHasSource(0) && h.hasSource() && h.sourceStateIndex() == -1 && h.sourceOnlyLayer()->name == "d");
+    CHECK(h.deleteBranch(0) && !h.hasSource());
+    is(h, "0a[c] 1");
+    CHECK(h.purgeAll() && !h.hasStoredStates());
+
+    // La limite compte toutes les branches, les plus anciens partent d'abord
+    History many;
+    start(many);
+    many.setLimit(5);
+    for (const char* n : {"a", "b"}) step(many, n);
+    CHECK(many.undo(d));
+    for (const char* n : {"c", "d"}) step(many, n);
+    is(many, "0ac[d] 1:a>b 2");
+    step(many, "e");
+    is(many, "acd[e] 1:a>b 2");
+    step(many, "f");
+    is(many, "cde[f] 1:->b 2"); // son point de départ a disparu
+    CHECK(many.switchBranch(0, d) && d.layer(0).name == "b");
+    is(many, "[b] 2:->cdef 1");
+    CHECK(many.switchBranch(0, d) && d.layer(0).name == "f");
+    is(many, "cde[f] 1:->b 2");
+    step(many, "g");
+    is(many, "cdef[g] 2");
+    many.setLimit(2);
+    is(many, "f[g] 2");
+
+    // Non linéaire : rien n'est abandonné, rien ne se range en branche
+    History::nonLinear = true;
+    History loose;
+    start(loose);
+    for (const char* n : {"a", "b"}) step(loose, n);
+    CHECK(loose.undo(d));
+    step(loose, "c");
+    is(loose, "0ab[c] 1");
+    CHECK(loose.undo(d));
+    History::nonLinear = false;
+    step(loose, "d");
+    is(loose, "0ab[d] 1:b>c 2");
+    // Supprimer l'état d'où part une branche : elle part de celui d'avant
+    CHECK(loose.dropFrom(2, d));
+    is(loose, "0[a] 1:a>c 2");
+    // Purger › Annuler
+    step(loose, "e");
+    CHECK(loose.purgeUndo());
+    is(loose, "0[e] 1:0>c 2");
+
+    // Ctrl+Z d'avant 2019 : l'action retirée devient une branche si l'on continue autrement
+    History old;
+    start(old);
+    for (const char* n : {"a", "b"}) step(old, n);
+    CHECK(old.toggleLegacy(d) && old.toggleLegacy(d));
+    is(old, "0a[b] 1");
+    CHECK(old.toggleLegacy(d) && old.store().states.size() == 3 && old.store().index == 1);
+    step(old, "c");
+    is(old, "0a[c] 1:a>b 2");
+    CHECK(old.toggleLegacy(d) && old.purgeUndo());
+    is(old, "[a] 1:a>b 2");
+
+    // Au hasard : le document est toujours celui de l'état courant, et rien ne se perd avant la limite
+    uint32_t seed = 11;
+    const auto next = [&seed](uint32_t n) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        return seed % n;
+    };
+    for (int round = 0; round < 20; ++round) {
+        History::nonLinear = round % 4 == 3;
+        History::visibilityUndoable = round % 3 != 0;
+        History r;
+        start(r);
+        r.setLimit(round % 2 ? 12 : 1000);
+        int made = 1;
+        bool lost = round % 2;
+        for (int k = 0; k < 150; ++k) {
+            const uint32_t what = next(12);
+            const int b = r.branchCount() ? static_cast<int>(next(static_cast<uint32_t>(r.branchCount()))) : -1;
+            if (what < 5) step(r, std::to_string(k)), ++made;
+            else if (what < 7) r.undo(d);
+            else if (what == 7) r.toggleLegacy(d);
+            else if (what == 8) r.jumpTo(static_cast<int>(next(static_cast<uint32_t>(r.count()))), d);
+            else if (what == 9) r.setSourceState(static_cast<int>(next(static_cast<uint32_t>(r.count()))));
+            else if (what == 10 && b >= 0) CHECK(r.switchBranch(b, d));
+            else if (b >= 0 && k % 5 == 0) lost = r.deleteBranch(b);
+            const StoredHistory s = r.store();
+            CHECK(s.valid() && s.states[static_cast<size_t>(s.index)].doc.layer(0).name == d.layer(0).name);
+            if (r.index() > 0) CHECK(r.label(r.index()) == d.layer(0).name);
+            CHECK(r.stateTotal() <= std::max(r.limit(), r.count()));
+            if (!lost) CHECK(r.stateTotal() + (r.heldLabel().empty() ? 0 : 1) == made);
+        }
+    }
+    History::nonLinear = false;
+    History::visibilityUndoable = true;
 }
 
 static void testHistoryDropFrom()
@@ -35313,6 +35857,317 @@ static void testHistoryScratch()
 #endif
 }
 
+// Le même historique dans le fichier .imagine
+static void testStoredHistory()
+{
+    using namespace img;
+    const auto dir = std::filesystem::temp_directory_path() / ("imagine-historique-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::shared_ptr<void> clean(nullptr, [&dir](void*) {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        CHECK(!ec && !std::filesystem::exists(dir));
+    });
+    ScratchStore store;
+    store.space = [](const std::filesystem::path&) { return std::nullopt; };
+    store.configure({dir}, 0);
+    uint32_t seed = 7;
+    const auto next = [&seed] {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        return seed ^= seed << 5;
+    };
+    const auto paint = [&](TileBuffer& b, bool gray) {
+        Tile& t = b.writable(static_cast<int>(next() % 3), static_cast<int>(next() % 2));
+        uint8_t v = 0;
+        for (size_t i = 0; i < t.px.size(); i += 4) {
+            if (i % 256 == 0) v = static_cast<uint8_t>(next() >> 9);
+            t.px[i] = v;
+            t.px[i + 1] = gray ? v : static_cast<uint8_t>(v / 2);
+            t.px[i + 2] = gray ? v : static_cast<uint8_t>(i >> 10);
+            t.px[i + 3] = 255;
+        }
+    };
+    // Les octets du document, sans les identifiants que chaque lecture renouvelle
+    const auto picture = [](const Document& from) {
+        Document d = from;
+        std::map<uint64_t, uint64_t> ids;
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).smart) {
+                auto sm = std::make_shared<SmartObject>(*d.layer(i).smart);
+                sm->contentsId = ids.try_emplace(sm->contentsId, ids.size() + 1).first->second;
+                d.layer(i).smart = std::move(sm);
+            }
+        for (Slice& s : d.slices) s.layerUid = 0;
+        return encodeDocument(d);
+    };
+    // Tous les états, dans l'ordre : la liste, les branches, les instantanés
+    const auto pictures = [&](const StoredHistory& h) {
+        std::vector<std::vector<uint8_t>> out;
+        for (const StoredState& s : h.states) out.push_back(picture(s.doc));
+        for (const StoredBranch& b : h.branches)
+            for (const StoredState& s : b.states) out.push_back(picture(s.doc));
+        for (const StoredSnapshot& s : h.snapshots) out.push_back(picture(s.state.doc));
+        return out;
+    };
+    const auto encoded = [](const Document& d, const History& h, uint64_t limit, HistorySaved* saved = nullptr) {
+        std::vector<uint8_t> file;
+        CHECK(encodeDocument(d, h.store(), limit, memorySink(file), {}, saved));
+        return file;
+    };
+    constexpr uint64_t kRoom = uint64_t{1} << 40;
+    struct Opened {
+        Document doc;
+        StoredHistory history;
+        bool document = false, stored = false;
+        std::string error;
+    };
+    const auto open = [&](const std::vector<uint8_t>& file, uint64_t room = uint64_t{1} << 40) {
+        Opened o;
+        const FileSource source = memorySource(file);
+        o.document = decodeDocument(source, o.doc, o.error);
+        const auto place = o.document ? findHistory(source) : std::nullopt;
+        o.stored = place && decodeHistory(source, *place, o.doc, o.history, room, o.error);
+        return o;
+    };
+    const auto spill = [&](History& h) {
+        h.restartColdTiles();
+        for (bool done = false; !done;) {
+            std::vector<History::ColdTile> tiles;
+            done = h.coldTiles(3u << 20, std::chrono::seconds(1), tiles);
+            h.takeUnused();
+            std::vector<std::shared_ptr<const SpilledTile>> places;
+            for (const auto& t : tiles) {
+                places.push_back(h.keptPlace(t));
+                if (!places.back()) places.back() = t.write(store);
+            }
+            LoosePixels loose;
+            h.putAway(tiles, places, loose);
+        }
+    };
+    std::vector<uint8_t> small; // un fichier à abîmer
+    for (const auto& [sample, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb},
+                                       {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}}) {
+        Document d(700, 500);
+        d.addLayer("Fond");
+        d.addLayer("Dessus");
+        d.addLayer("Objet");
+        for (int k = 0; k < 9; ++k) paint(d.layer(k % 3).pixels, false);
+        if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+        if (sample != SampleType::U8) convertDepth(d, sample, false, "Fond", "Fusion");
+        d.setActive(2);
+        CHECK(convertToSmartObject(d));
+        d.layer(1).mask.emplace(255);
+        d.channels.emplace_back();
+        d.slices.push_back({.id = 1, .origin = Slice::Origin::Layer, .layerUid = d.layer(1).uid, .rect = {1, 1, 40, 30}});
+        History h;
+        h.setStored(true);
+        const auto step = [&](const std::string& name) {
+            const int i = h.index();
+            settle(d, i < 0 ? nullptr : h.layersAt(i), i < 0 ? nullptr : h.channelsAt(i));
+            if (i < 0) h.reset(d, name);
+            else h.push(d, name);
+        };
+        step("Ouvrir");
+        const auto plain = encodeDocument(d);
+        for (int k = 0; k < 4; ++k) {
+            paint(d.layer(k % 2).pixels, false);
+            step("Trait " + std::to_string(k));
+        }
+        paint(d.layer(1).mask->pixels, true);
+        step("Masque");
+        paint(d.channels[0].plane.pixels, true);
+        step("Couche");
+        d.layer(1).advanced.curves = curveOn(mode, 0, 1, {{0, 0}, {.4f, 1}, {1, 1}}); // d'un état à l'autre, comme le reste
+        step("Courbes de fusion");
+        d.setSelection(Mask::ellipse(700, 500, 10, 10, 300, 200, true));
+        step("Sélection");
+        CHECK(h.newSnapshot(d, "Avant l'objet") == 1);
+        SmartFilter f;
+        f.command = "essai";
+        f.fn = [](Plane&, const FilterArea&, const Mask&) { return Rect(); };
+        CHECK(editSmartFilters(d.layer(2), d.bounds(), [&](SmartObject& o) {
+            o.filters.push_back(f);
+            o.filterMask = LayerMask(255);
+            paint(o.filterMask->pixels, true);
+        }));
+        step("Masque filtrant");
+        {
+            Document sub = *d.layer(2).smart->contents;
+            paint(sub.layer(0).pixels, false);
+            CHECK(replaceSmartContents(d, d.layer(2).smart->contentsId, std::make_shared<const Document>(std::move(sub))) == 1);
+            step("Contenu");
+        }
+        d.addLayer("Uni");
+        d.activeLayer()->fill = std::make_shared<const FillContent>(FillContent{.color = {.1f, .8f, .2f}});
+        step("Remplissage");
+        CHECK(h.jumpTo(4, d));
+        d.clearSelection();
+        d.removeLayer(0);
+        paint(d.layer(0).pixels, false);
+        step("Branche");
+        CHECK(h.setSourceState(2) && h.renameBranch(1, "tronc") && h.undo(d));
+        CHECK(h.branchCount() == 1 && h.count() == 6 && h.index() == 4);
+
+        std::optional<StoredHistory> before = h.store();
+        const auto expected = pictures(*before);
+        HistorySaved saved;
+        const auto file = encoded(d, h, kRoom, &saved);
+        CHECK(saved.states == h.stateTotal() && saved.left == 0 && saved.snapshots == 2 && saved.unreadable == 0);
+        // Ni plus ni moins que le document d'avant, à la version près
+        const auto alone = encodeDocument(d);
+        CHECK(file.size() > alone.size() && file[8] == 9 && std::equal(alone.begin() + 12, alone.end(), file.begin() + 12));
+        CHECK(saved.bytes == file.size() - alone.size() - 12 && !findHistory(memorySource(alone)));
+        // Chaque tuile une seule fois : bien moins que des fichiers à part
+        size_t apart = 0;
+        for (const auto& p : expected) apart += p.size();
+        CHECK(file.size() < apart / 4);
+
+        Opened o = open(file);
+        CHECK(o.document && o.stored);
+        if (!o.stored) {
+            std::printf("historique : %s\n", o.error.c_str());
+            continue;
+        }
+        CHECK(pictures(o.history) == expected && picture(o.doc) == picture(d));
+        // Les mêmes tuiles que le document, et entre eux ; les mêmes calques d'un état à l'autre
+        const Document& here = o.history.states[static_cast<size_t>(o.history.index)].doc;
+        CHECK(here.layer(0).pixels.sameTiles(o.doc.layer(0).pixels) && here.layer(2).smart->contents == o.doc.layer(2).smart->contents);
+        CHECK(here.layer(1).uid == o.doc.layer(1).uid && o.history.states[0].doc.layer(1).uid == o.doc.layer(1).uid && o.history.states[0].doc.slices[0].layerUid == o.doc.layer(1).uid);
+        CHECK(o.history.branches[0].name == "tronc" && o.history.states[5].label == "Branche");
+        History again;
+        again.reset(o.doc, "Ouvrir");
+        CHECK(again.adopt(std::move(o.history)) && again.isStored() && again.index() == 4 && again.sourceStateIndex() == 2 && again.isOpenSnapshot(0));
+        CHECK(pictures(again.store()) == expected);
+        CHECK(!again.adopt(*before)); // une seule fois
+        // Réenregistré : le même fichier, et des étapes qui se suivent
+        CHECK(encoded(o.doc, again, kRoom).size() <= file.size());
+        CHECK(again.redo(o.doc) && picture(o.doc) == expected[5] && again.switchBranch(0, o.doc) && picture(o.doc) == expected[again.store().branches.empty() ? 0 : 6 + 6]);
+        o.doc.layer(0).name = "suite";
+        again.push(o.doc, "Suite");
+        CHECK(again.stateId(again.index()) > again.stateId(again.index() - 1) && open(encoded(o.doc, again, kRoom)).stored);
+
+        const size_t profile = mode == ColorMode::Cmyk ? 512u << 10 : 0; // celui du document va aussi dans l'historique, une fois
+        // La limite : le document et l'état courant toujours, puis les plus proches ; ce qui reste se tient
+        int last = h.stateTotal() + 2;
+        for (const uint64_t limit : {saved.bytes - 1, saved.bytes * 3 / 4, saved.bytes / 2, saved.bytes / 4, uint64_t{1}}) {
+            HistorySaved part;
+            const auto cut = encoded(d, h, limit, &part);
+            CHECK(part.states + part.left == h.stateTotal() && part.snapshots + part.snapshotsLeft == 2 && part.states >= 1 && part.states + part.snapshots <= last);
+            last = part.states + part.snapshots;
+            CHECK(limit == 1 ? part.states == 1 && cut.size() < alone.size() + profile + (64u << 10) : part.bytes <= limit + profile + (4u << 10));
+            CHECK(std::equal(alone.begin() + 12, alone.end(), cut.begin() + 12));
+            Opened p = open(cut);
+            CHECK(p.document && p.stored && p.history.valid());
+            const size_t now = static_cast<size_t>(p.history.index);
+            CHECK(p.history.states[now].id == before->states[4].id && picture(p.history.states[now].doc) == expected[4]);
+            for (const StoredState& s : p.history.states)
+                for (size_t i = 0; i < before->states.size(); ++i)
+                    if (before->states[i].id == s.id) CHECK(picture(s.doc) == expected[i]);
+        }
+        // La mémoire permise est comptée avant d'être prise
+        const Opened tight = open(file, 1 << 20);
+        CHECK(tight.document && !tight.stored && !tight.error.empty());
+        // Des tuiles parties sur le disque de travail : le même fichier, et elles y restent
+        before.reset(); // il les retiendrait
+        spill(h);
+        const auto gone = [&] {
+            int n = 0;
+            for (const Layer& l : *h.layersAt(0))
+                for (const auto& [k, t] : l.pixels.tiles()) n += t->away != nullptr;
+            return n;
+        };
+        const int away = gone();
+        CHECK(encoded(d, h, kRoom) == file && gone() == away && away > 0);
+
+        // Sans historique, rien n'a changé
+        CHECK(plain[8] < 9 && !findHistory(memorySource(plain)));
+        h.purgeStored(d);
+        CHECK(h.count() == 1 && h.branchCount() == 0 && h.snapshotCount() == 1 && h.isStored() && pictures(h.store()) == (std::vector{picture(d), picture(d)}));
+        CHECK(encoded(d, h, kRoom).size() < alone.size() + profile + (8u << 10));
+    }
+    {
+        // Vidéo : les images retouchées, partagées d'un état à l'autre
+        Document d(64, 64);
+        d.addLayer("Fond");
+        createTimeline(d, 6, 12);
+        addBlankVideoLayer(d, "Vidéo");
+        History h;
+        h.reset(d, "Ouvrir");
+        h.setStored(true);
+        for (int k = 0; k < 4; ++k) {
+            setTimelineFrame(d, k);
+            h.updateTimeline(d);
+            d.activeLayer()->pixels.fillRect({0, 0, 16 + k, 16}, {static_cast<uint8_t>(90 + k), 0, 0, 255});
+            h.push(d, "Pinceau");
+        }
+        const auto expected = pictures(h.store());
+        Opened o = open(encoded(d, h, kRoom));
+        CHECK(o.stored && pictures(o.history) == expected);
+    }
+    {
+        // Un fichier abîmé ou coupé n'importe où : jamais d'arrêt, et le document s'ouvre tant qu'il est entier
+        Document d(40, 30);
+        d.addLayer("Fond");
+        d.addLayer("Objet");
+        d.layer(1).pixels.fillRect({2, 2, 9, 9}, {10, 200, 90, 255});
+        CHECK(convertToSmartObject(d));
+        History h;
+        h.reset(d, "Ouvrir");
+        h.setStored(true);
+        for (int k = 0; k < 4; ++k) {
+            d.layer(0).pixels.fillRect({k, k, 9, 9}, {static_cast<uint8_t>(k * 40), 0, 0, 255});
+            h.push(d, "Pas");
+            if (k == 1) h.undo(d);
+        }
+        const size_t alone = encodeDocument(d).size();
+        const auto file = encoded(d, h, kRoom);
+        const std::string error = "endommagé";
+        for (size_t cut = 0; cut < file.size(); cut += cut < alone ? 97 : 1) {
+            const Opened o = open({file.begin(), file.begin() + static_cast<std::ptrdiff_t>(cut)});
+            CHECK(o.document == (cut >= alone) && !o.stored);
+        }
+        const auto place = findHistory(memorySource(file));
+        CHECK(place && place->at == alone + 12 && place->size == file.size() - alone - 12);
+        const auto put = [](std::vector<uint8_t>& to, size_t at, uint64_t v, int n) {
+            for (int i = 0; i < n; ++i) to[at + static_cast<size_t>(i)] = static_cast<uint8_t>(v >> (8 * i));
+        };
+        for (size_t i = alone; i < file.size(); ++i) {
+            auto broken = file;
+            broken[i] ^= static_cast<uint8_t>(1 + next() % 255);
+            const Opened o = open(broken);
+            CHECK(o.document && (!o.stored || o.history.valid()));
+        }
+        // La table elle-même, sa somme de contrôle refaite : ce sont alors les champs qui sont faux
+        uint64_t at = 0, size = 0;
+        for (int i = 0; i < 8; ++i) {
+            at |= static_cast<uint64_t>(file[file.size() - 32 + static_cast<size_t>(i)]) << (8 * i);
+            size |= static_cast<uint64_t>(file[file.size() - 24 + static_cast<size_t>(i)]) << (8 * i);
+        }
+        const size_t table = static_cast<size_t>(place->at + at);
+        CHECK(table + size + 32 == file.size());
+        const auto damaged = [&](size_t i, uint64_t v, int n) {
+            auto broken = file;
+            put(broken, i, v, n);
+            put(broken, file.size() - 16, crc32(crc32(0, nullptr, 0), broken.data() + table, static_cast<uInt>(size)), 4);
+            const Opened o = open(broken, 256u << 20);
+            CHECK(o.document && (!o.stored || o.history.valid()));
+            if (o.stored) {
+                History into;
+                Document doc = o.doc;
+                into.reset(doc, "Ouvrir");
+                CHECK(into.adopt(o.history));
+                for (int k = 0; k < 4; ++k) into.undo(doc);
+                if (into.branchCount()) into.switchBranch(0, doc);
+                encodeDocument(doc);
+            }
+        };
+        for (size_t i = 0; i < size; ++i) {
+            damaged(table + i, next() & 255, 1);
+            if (i + 4 <= size) damaged(table + i, i % 3 ? 0xffffffffu : 0x7fffffffu, 4);
+        }
+    }
+}
+
 // Copies de secours mises à jour sur place : les mêmes octets qu'un fichier Imagine, seules les tuiles changées écrites, et une
 // copie entière quel que soit l'instant d'une coupure
 static void testCopyFile()
@@ -36225,6 +37080,38 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // Niveaux enregistré par Auto : l'indicateur seul est Ton ou Contraste automatique, mesuré sur les pixels reçus ; tout
+    // autre indicateur ou une clé inconnue garde l'élément entier (PhotoCraft #28028)
+    for (const char* command : {"image.autoTone", "image.autoContrast"}) {
+        SmartFilter automatic;
+        automatic.command = command;
+        const auto fx = psd::filterToItem(automatic);
+        CHECK(fx && fx->obj("Fltr") && psd::filterFromItem(*fx).command == command);
+        if (!fx) continue;
+        const auto with = [&](const char* key, psd::Value value) {
+            auto levels = *fx->obj("Fltr");
+            auto entry = *(*levels.list("Adjs"))[0].desc();
+            entry.set(key, std::move(value));
+            levels.set("Adjs", psd::Value::listOf({psd::Value::obj(std::move(entry))}));
+            auto changed = *fx;
+            changed.set("Fltr", psd::Value::obj(std::move(levels)));
+            const auto read = psd::filterFromItem(changed);
+            psd::Writer before, after;
+            psd::writeDescriptor(before, changed);
+            if (const auto written = psd::filterToItem(read)) psd::writeDescriptor(after, *written);
+            return std::pair{read.command, before.out == after.out};
+        };
+        CHECK(with("autoFaces", psd::Value::boolean(true)) == (std::pair<std::string, bool>{"psd.unsupportedFilter", true}));
+        CHECK(with("inconnu", psd::Value::integer(3)) == (std::pair<std::string, bool>{"psd.unsupportedFilter", true}));
+        CHECK(with("Gmm ", psd::Value::dbl(1.5)).first == "image.adjustments.levels");
+        Layer layer;
+        layer.pixels.fillRect({0, 0, 10, 10}, {60, 80, 100, 255});
+        layer.pixels.fillRect({10, 0, 10, 10}, {200, 150, 120, 255});
+        recordedAdjustmentFilter(automatic)(layer, Rect{0, 0, 20, 10}, {});
+        const Rgba8 left = layer.pixels.pixel(2, 2), right = layer.pixels.pixel(12, 2);
+        if (std::string_view(command) == "image.autoTone") CHECK(left == (Rgba8{0, 0, 0, 255}) && right == (Rgba8{255, 255, 255, 255}));
+        else CHECK(left.r == 0 && left.b > left.g && left.g > 0 && right.r == 255 && right.b < right.g);
+    }
     // Camera Raw : niveaux entiers, nombres réels et courbes. Un champ inconnu garde le filtre entier.
     {
         CameraRaw p;
@@ -46603,6 +47490,7 @@ static void testFrequencySeparation()
 
 #define CORE_TESTS(X) \
     X(testArtboardSelectionRules) \
+    X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \
     X(testTranslate) \
     X(testMeasurementLog) \
@@ -46777,6 +47665,7 @@ static void testFrequencySeparation()
     X(testShapesInFrench) \
     X(testFitSize) \
     X(testHistoryDropFrom) \
+    X(testHistoryBranches) \
     X(testPaintedArea) \
     X(testNonLinearHistory) \
     X(testTimeline) \
@@ -47019,6 +47908,7 @@ static void testFrequencySeparation()
     X(testCopyFile) \
     X(testScratchFile) \
     X(testHistoryScratch) \
+    X(testStoredHistory) \
     X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \

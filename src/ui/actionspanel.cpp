@@ -831,6 +831,27 @@ bool ActionsPanel::keepsProposed(const QWidget* field)
     return proposed.isValid() && proposed == field->property("value");
 }
 
+namespace {
+// Rang d'une entrée dans une liste dont les traits ne comptent pas : une action enregistrée avant l'ajout d'un trait reste juste
+bool isSeparator(const QComboBox* c, int i) { return c->itemData(i, Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator"); }
+
+int storedRank(const QComboBox* c)
+{
+    int rank = c->currentIndex();
+    if (c->property(kRankWithoutSeparators).toBool())
+        for (int i = c->currentIndex() - 1; i >= 0; --i) rank -= isSeparator(c, i);
+    return rank;
+}
+
+int rowOfRank(const QComboBox* c, int rank)
+{
+    if (!c->property(kRankWithoutSeparators).toBool()) return rank;
+    for (int i = 0; i < c->count(); ++i)
+        if (!isSeparator(c, i) && rank-- == 0) return i;
+    return -1;
+}
+} // namespace
+
 void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details)
 {
     values.clear();
@@ -847,7 +868,7 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
             value = QStringLiteral("s:") + s->property("value").toString();
             shown = s->text().trimmed();
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {
-            value = QStringLiteral("c:%1").arg(c->currentIndex());
+            value = QStringLiteral("c:%1").arg(storedRank(c));
             if (c->isEditable()) value += QLatin1Char('\n') + c->currentText();
             // Un élément du document (un calque) se retrouve par sa clé, pas par son rang
             else if (const QString key = c->currentData(kRecordedKeyRole).toString(); !key.isEmpty()) value += QLatin1Char('\n') + key;
@@ -926,7 +947,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
             }
             int last = c->count() - 1; // un rang ne désigne pas un élément à clé
             while (last > 0 && !c->itemData(last, kRecordedKeyRole).toString().isEmpty()) --last;
-            c->setCurrentIndex(std::clamp((nl < 0 ? x : x.left(nl)).toInt(), -1, last));
+            c->setCurrentIndex(std::clamp(rowOfRank(c, (nl < 0 ? x : x.left(nl)).toInt()), -1, last));
             if (nl >= 0 && c->isEditable()) c->setCurrentText(x.mid(nl + 1));
         } else if (auto* sl = qobject_cast<QSlider*>(w)) {
             if (kind != QLatin1Char('r')) return;

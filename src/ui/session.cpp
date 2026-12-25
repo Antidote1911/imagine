@@ -6,6 +6,7 @@
 
 #include "core/displacelink.h"
 #include "core/dynamicmask.h"
+#include "core/memory.h"
 #include "core/mockup.h"
 #include "core/livegradient.h"
 
@@ -167,15 +168,28 @@ bool Session::canSavePreview() const
     return pixels <= (64LL << 20) && pixels * doc_.layerCount() <= (512LL << 20);
 }
 
-bool Session::writeNative(const QString& path, QString& error, std::optional<bool> preview) const
+bool Session::writeNative(const QString& path, QString& error, std::optional<bool> preview, QString* note)
 {
+    finishHistory();
     QByteArray png;
     if (canSavePreview() && (preview ? *preview : Preferences::load().imagePreviews != 1)) {
         QBuffer buffer(&png);
         if (!buffer.open(QIODevice::WriteOnly) || !imageio::filePreview(doc_).save(&buffer, "PNG")) png.clear();
     }
     const auto* bytes = reinterpret_cast<const uint8_t*>(png.constData());
-    return filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, sink, {bytes, static_cast<size_t>(png.size())}); });
+    const std::span<const uint8_t> thumbnail(bytes, static_cast<size_t>(png.size()));
+    if (!history_.isStored()) return filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, sink, thumbnail); });
+    const int most = historyFileLimit();
+    img::HistorySaved saved;
+    if (!filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc_, history_.store(), static_cast<uint64_t>(most) << 20, sink, thumbnail, &saved); }))
+        return false;
+    if (note && saved.left + saved.snapshotsLeft > 0) {
+        *note = saved.unreadable ? tr("Historique : %1 états sur %2 enregistrés, le reste n'a pas pu être relu sur le disque de travail.")
+                                 : tr("Historique : %1 états sur %2 enregistrés, les plus éloignés dépassent la limite de %3 Mo.").arg("%1", "%2", QLocale().toString(most));
+        *note = note->arg(saved.states).arg(saved.states + saved.left);
+        if (saved.snapshotsLeft) *note += QLatin1Char(' ') + tr("%n instantané(s) laissé(s).", nullptr, saved.snapshotsLeft);
+    }
+    return true;
 }
 
 QString Session::title() const
@@ -265,6 +279,112 @@ void Session::setHistoryOption(HistoryOption o, bool on)
     }
 }
 
+int Session::historyFileLimit() { return std::clamp(QSettings().value(QStringLiteral("history/fileLimitMb"), 500).toInt(), 1, kMaxHistoryFile); }
+void Session::setHistoryFileLimit(int mb) { QSettings().setValue(QStringLiteral("history/fileLimitMb"), std::clamp(mb, 1, kMaxHistoryFile)); }
+
+void Session::setHistoryStored(bool on)
+{
+    finishLate();
+    if (history_.isStored() == on) return;
+    history_.setStored(on);
+    setModified(true);
+    emit historyChanged();
+}
+
+void Session::loadHistory(const QString& path, img::Document read)
+{
+    if (historyLoad_ || history_.count() != 1) return;
+    auto input = std::make_shared<filebands::Input>(path);
+    QString error;
+    if (!input->open(error)) return;
+    const auto place = img::findHistory(input->source());
+    if (!place) return;
+    history_.setStored(true); // le choix reste, même si l'historique est perdu
+    historyLoad_ = std::make_unique<HistoryLoad>();
+    HistoryLoad* const job = historyLoad_.get();
+    const img::MemorySample memory = img::measureMemory();
+    const uint64_t room = memory.available ? memory.available / 2 : uint64_t{4} << 30;
+    watchGestures();
+    job->thread = std::thread([this, job, room, place = *place, input = std::move(input), read = std::move(read)]() mutable {
+        std::string why;
+        try {
+            const img::CancelScope scope(&job->cancel);
+            if (!img::decodeHistory(input->source(), place, read, job->history, room, why)) job->error = input->failure().isEmpty() ? QString::fromStdString(why) : input->failure();
+        } catch (const img::Cancelled&) {
+        }
+        input.reset(); // Windows ne remplace pas un fichier ouvert
+        read = {};
+        QMetaObject::invokeMethod(this, [this, job] {
+            if (historyLoad_.get() == job) finishHistory();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::finishHistory()
+{
+    if (!historyLoad_) return;
+    const std::unique_ptr<HistoryLoad> job = std::move(historyLoad_);
+    watchGestures();
+    const bool gui = qobject_cast<QGuiApplication*>(qApp) != nullptr;
+    if (gui) QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    job->thread.join();
+    if (gui) QGuiApplication::restoreOverrideCursor();
+    if (!job->error.isEmpty() || !history_.adopt(std::move(job->history))) {
+        emit historyLost(job->error);
+        return;
+    }
+    history_.setOpenSnapshotName(title().toStdString()); // le fichier a pu changer de nom
+    emit historyChanged();
+}
+
+void Session::watchGestures()
+{
+    qApp->removeEventFilter(this);
+    if (late_ || historyLoad_) qApp->installEventFilter(this);
+}
+
+void Session::purgeStoredHistory()
+{
+    finishLate();
+    if (isTransforming()) return;
+    history_.purgeStored(doc_);
+    toggledFrom_ = -1;
+    fadeBlocked_ = true;
+    saveSnapshot_.reset();
+    setModified(true);
+    emit historyChanged();
+}
+
+bool Session::switchBranch(int i)
+{
+    finishLate();
+    if (isTransforming() || i < 0 || i >= history_.branchCount()) return false;
+    toggledFrom_ = -1;
+    const uint64_t to = history_.branchId(i);
+    stepHistory([this, i] { return history_.switchBranch(i, doc_); });
+    if (history_.currentBranchId() != to) return false;
+    setModified(true);
+    return true;
+}
+
+bool Session::renameBranch(uint64_t id, const QString& name)
+{
+    if (!history_.renameBranch(id, name.trimmed().toStdString())) return false;
+    setModified(true);
+    emit historyChanged();
+    return true;
+}
+
+bool Session::deleteBranch(int i)
+{
+    if (isTransforming() || !history_.deleteBranch(i)) return false;
+    setModified(true);
+    emit historyChanged();
+    return true;
+}
+
+QString Session::branchTitle(uint64_t id, const std::string& name) { return name.empty() ? tr("Branche %1").arg(id) : QString::fromStdString(name); }
+
 QString Session::nextSnapshotName() const
 {
     return tr("Instantané %1").arg(history_.nextSnapshotNumber());
@@ -272,6 +392,7 @@ QString Session::nextSnapshotName() const
 
 int Session::newSnapshot(const QString& name, img::History::SnapshotFrom from)
 {
+    finishHistory();
     if (isTransforming()) return -1;
     const QString n = name.trimmed().isEmpty() ? nextSnapshotName() : name.trimmed();
     const int i = history_.newSnapshot(doc_, n.toStdString(), from, false, tr("Calques fusionnés").toStdString());
@@ -535,6 +656,39 @@ std::optional<QColor> Session::sampleBeforeAdjustment(QPoint p, int size, int in
     return QColor(v(sr), v(sg), v(sb));
 }
 
+std::optional<std::array<float, 3>> Session::sampleRowsBeforeAdjustment(QPoint p, int size, int index) const
+{
+    if (!docRect().contains(p)) return std::nullopt;
+    const img::PixelFormat& f = doc_.color.format;
+    if (f.mode != img::ColorMode::Cmyk && f.mode != img::ColorMode::Lab) return std::nullopt;
+    img::Document d = doc_;
+    if (index >= 0 && index < d.layerCount()) {
+        d.hideLayersAbove(index);
+        d.layer(index).visible = false;
+    } else if (preview_ && !editingMask_ && d.activeLayer()) {
+        d.activeLayer()->pixels = preview_->pixels;
+    }
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(d.bounds());
+    const auto n = static_cast<size_t>(f.channels());
+    std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
+    img::mergedNative(d, r, px.data());
+    std::array<double, 3> sum{};
+    double alpha = 0;
+    for (size_t i = 0; i < px.size(); i += n) {
+        const double a = px[i + n - 1];
+        alpha += a;
+        for (size_t c = 0; c < 3; ++c) sum[c] += a * px[i + c];
+    }
+    if (alpha <= 0) return std::nullopt;
+    std::array<float, 3> out{};
+    for (size_t c = 0; c < 3; ++c) {
+        const auto v = static_cast<float>(sum[c] / alpha);
+        out[c] = std::clamp(f.mode == img::ColorMode::Cmyk ? 1 - v : v, 0.f, 1.f);
+    }
+    return out;
+}
+
 void Session::setSamplers(std::vector<QPoint> points, bool record)
 {
     if (points.size() > static_cast<size_t>(kMaxSamplers)) points.resize(kMaxSamplers);
@@ -660,6 +814,7 @@ void Session::replaceColors(img::Document doc, const QString& label)
     const ChannelView view = channelView();
     const img::ColorMode was = doc_.color.format.mode;
     const bool mode = doc.color.format.mode != was;
+    finishHistory(); // les états changent de numéro
     const uint64_t from = history_.stateId(history_.index());
     colorTarget_ = kAllColors; // toutes les couches changent, quelle que soit la cible
     if (doc_.hasSelection() && !doc.hasSelection()) lastSelection_ = doc_.selection(); // Bitmap
@@ -1034,6 +1189,7 @@ int Session::countTotal() const
 
 bool Session::purgeUndo()
 {
+    finishHistory();
     if (isTransforming() || !history_.purgeUndo()) return false;
     toggledFrom_ = -1;
     fadeBlocked_ = true;
@@ -1043,6 +1199,7 @@ bool Session::purgeUndo()
 
 bool Session::deleteHistoryFrom(int index)
 {
+    finishHistory();
     if (isTransforming()) return false;
     const auto current = history_.stateId(history_.index());
     const QSize before = docRect().size();
@@ -1059,6 +1216,7 @@ bool Session::deleteHistoryFrom(int index)
 
 bool Session::purgeHistory(bool panel)
 {
+    finishHistory();
     if (isTransforming() || !history_.purgeAll(panel)) return false;
     toggledFrom_ = -1;
     fadeBlocked_ = true;
@@ -1991,13 +2149,22 @@ bool Session::defringe(int width)
 bool Session::canTrap() const
 {
     const img::Layer* l = doc_.activeLayer();
-    return doc_.color.format.mode == img::ColorMode::Cmyk && l && !isTransforming() && l->hasPixels() && !l->group &&
+    // 8 bits seulement : un document CMJN, ou un Multicouche fait depuis le CMJN (PhotoCraft #26679)
+    if (doc_.color.format.sample != img::SampleType::U8 || isTransforming()) return false;
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) return img::hasProcessInks(doc_);
+    return doc_.color.format.mode == img::ColorMode::Cmyk && l && l->hasPixels() && !l->group &&
            !editingMask() && alphaTarget() < 0 && !targetLocked() && (doc_.layerCount() > 1 || l->visible); // seul calque, masqué : PhotoCraft #26678
 }
 
 bool Session::trap(int width)
 {
     if (!canTrap() || width < 1) return false;
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) {
+        if (img::trapChannels(doc_, width).empty()) return false;
+        commit(tr("Recouvrement"));
+        emit pixelsChanged(docRect());
+        return true;
+    }
     const img::Rect changed = img::trap(*doc_.activeLayer(), doc_.bounds(), width);
     if (changed.empty()) return false;
     return painted(changed, tr("Recouvrement"), img::History::Change::Other);
@@ -10443,7 +10610,7 @@ void Session::launchLate(std::unique_ptr<Late> late)
 {
     Late* const job = late.get();
     late_ = std::move(late);
-    qApp->installEventFilter(this);
+    watchGestures();
     job->thread = std::thread([this, job] {
         try {
             const img::CancelScope scope(&job->cancel);
@@ -10459,9 +10626,10 @@ void Session::launchLate(std::unique_ptr<Late> late)
 
 void Session::finishLate()
 {
+    finishHistory();
     if (!late_) return;
     const std::unique_ptr<Late> late = std::move(late_);
-    qApp->removeEventFilter(this);
+    watchGestures();
     late->thread.join();
     if (late->linked) {
         if (late->linkedDone) keepLinks(*late->linkedBefore, *late->linked);
@@ -10480,12 +10648,18 @@ void Session::finishLate()
 void Session::dropLate()
 {
     stopLive();
+    if (historyLoad_) {
+        historyLoad_->cancel = true;
+        historyLoad_->thread.join();
+        historyLoad_.reset();
+        watchGestures();
+    }
     if (!late_) return;
-    qApp->removeEventFilter(this);
     late_->cancel = true;
     if (filterRender_) filterRender_->cancel = true; // il l'attend peut-être
     late_->thread.join();
     late_.reset();
+    watchGestures();
     filterRender_.reset();
 }
 

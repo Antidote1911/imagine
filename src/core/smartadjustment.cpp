@@ -72,6 +72,11 @@ bool defaultSmartShadows(const SmartFilter& filter)
 
 PlaneFilter recordedAdjustmentFilter(const SmartFilter& filter)
 {
+    // Niveaux enregistré par Auto dans un PSD : mesuré de nouveau sur ce que le filtre reçoit (PhotoCraft #28028)
+    if (const bool tone = filter.command == "image.autoTone"; tone || filter.command == "image.autoContrast")
+        return [kind = tone ? AutoLevels::Tone : AutoLevels::Contrast](Plane& layer, const Rect& area, const Mask& mask) {
+            return applyAdjustment(layer, area, autoLevels(layer, area, kind), mask);
+        };
     if (!filter.command.starts_with("image.adjustments.")) return {};
     if (filter.command == "image.adjustments.shadowsHighlights") {
         const auto p = storedShadows(filter, false);

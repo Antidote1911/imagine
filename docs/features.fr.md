@@ -112,8 +112,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
   (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux
   (Préférences › Notifications)
-- Préférences › Général › Interpolation de l’image : méthode de départ de Transformation manuelle, Taille de l’image,
-  Rotation de l’image, Recadrage et Recadrage en perspective.
+- Préférences › Général › Interpolation de l’image : méthode de départ de Transformation manuelle,
+  Rotation de l’image, Recadrage et Recadrage en perspective. Taille de l’image s’ouvre toujours sur Automatique.
 - Dans Édition › Raccourcis clavier, sélectionnez une commande de menu, puis cliquez sur
   **Ajouter un raccourci**. Vous pouvez ajouter jusqu’à huit combinaisons à la touche principale.
   Cliquez sur une combinaison pour la modifier ou la supprimer. **Utiliser par défaut** rétablit
@@ -163,7 +163,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   purge supprime définitivement les états effacés.
 - Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic
   droit permet aussi de copier un instantané. Le document d'origine garde toutes ses étapes d'historique.
-- Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
+- Edition › Purger (Annuler, Presse-papiers, Historiques, Tout). Purger ne s’enregistre pas dans une action.
+- Fichier › Tout fermer, Fermer les autres et Quitter vont du dernier document ouvert au plus ancien ; depuis le menu d’un
+  onglet, ils partent de l’onglet actif, vers la gauche, puis vers la droite.
+- Historique enregistré avec le document (`.imagine`), au choix dans le menu du panneau Historique : états, instantanés et source
+  reviennent à la réouverture. Ce que vous avez supprimé (calques, zones recadrées, anciens textes) reste alors dans le fichier :
+  choisissez **Purger l'historique du fichier…** avant de le donner. Les autres formats n'en contiennent jamais.
+- Branches : avec cette option, retoucher après un retour en arrière garde l'ancienne suite, à retrouver sous les états du panneau.
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
 - Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`).
@@ -431,7 +437,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les garde entiers, même hors du document, jusqu'à la désélection, un changement d'outil ou Entrée ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
-- Image › Dupliquer ; Image › Recouvrement (CMJN : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
+- Image › Dupliquer ; Image › Recouvrement (CMJN et Multicouche issu du CMJN, 8 bits : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
 - **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
   calque reste intacte. La commande et l’option **Décontaminer les couleurs** de Sélectionner et masquer
   conservent la précision du document, y compris les encres CMJN et les hautes lumières en 32 bits.
@@ -556,8 +562,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   incluez l’image fusionnée lors de l’enregistrement.
 - En CMJN, Niveaux, Courbes et Mélangeur de couches donnent accès aux quatre encres, noir compris.
   En Lab, les trois composantes se règlent séparément. Les commandes d’Image › Réglages font de même (Mélangeur de couches
-  sauf en Lab). Dans ces modes, Auto de Niveaux règle la couche affichée ; les pipettes sont grisées
-  et Options est absent. Couches et Fusion si s’y enregistrent,
+  sauf en Lab). Dans ces modes, Auto de Niveaux règle la couche affichée et Options est absent. Les pipettes
+  de Niveaux y lisent les encres ou les valeurs Lab (sans point gris en Lab) ; celles de Courbes sont grisées. Couches et Fusion si s’y enregistrent,
   sans effet sur l’image.
 - Panneau Réglages : un clic ajoute un calque de réglage
 - Le panneau Propriétés affiche le nom et le type du calque actif. Repliez les sections dont vous n’avez
@@ -1207,8 +1213,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Charger les statistiques…** permet de réutiliser ces mesures même après
   fermeture de la source. Le fichier ne contient ni image ni chemin d’accès.
 - Dans Tons foncés/Tons clairs, **Enregistrer…** et **Charger…** échangent les dix
-  réglages au format JSON avec la commande `image.adjustments.shadowsHighlights` de
-  PhotoCraft. Cochez **Afficher plus d’options**, puis **Enregistrer par défaut** pour
+  réglages dans un fichier Photoshop `.shh`, ou au format JSON avec la commande
+  `image.adjustments.shadowsHighlights` de PhotoCraft. Cochez **Afficher plus d’options**, puis **Enregistrer par défaut** pour
   les retrouver dès la prochaine ouverture, même si vous annulez le réglage de l’image.
   Pour retrouver les valeurs d’origine, maintenez **Alt** et cliquez sur **Réinitialiser**.
 - Dans **Niveaux**, choisissez parmi huit préréglages pour assombrir, éclaircir ou
@@ -1256,7 +1262,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Correspondance de la couleur, Remplacement de couleur, Négatif, Isohélie,
   Seuil, Désaturation, Egaliser (formules mesurées sur Photoshop, reprises de PhotoCraft) ; pipettes de point noir, gris et
   blanc de Niveaux et Courbes, qui prélèvent sur l'image, depuis la boîte comme depuis le panneau Propriétés ;
-  Auto et Options de correction automatique des couleurs (algorithme, tons moyens neutres, couleurs cibles et
+  Auto et Options de correction automatique des couleurs (algorithme, dont Améliorer la luminosité et le contraste ; tons moyens neutres, couleurs cibles et
   écrêtage) ; Auto de Noir et blanc ; Remplacement de couleur avec ajout et soustraction d'échantillons et
   couleurs localisées ; Courbes au crayon (dessin, Maj pour un segment droit, Lisser, retour aux points) ;
   Tab et Maj + Tab masquent les panneaux ; contour des calques de forme (couleur, épaisseur, trait plein, tirets ou points, intérieur, centre ou

@@ -17098,6 +17098,81 @@ private slots:
         QVERIFY(labels(w.tabContextItems()).contains(QStringLiteral("Fermer")));
     }
 
+    // Tout fermer, Fermer les autres et Quitter : l'ordre des questions (PhotoCraft #30329, #27771)
+    void closingOrder()
+    {
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QHash<QString, CanvasWidget*> docs;
+        const auto act = [&](const QString& name) { w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(docs[name])); };
+        const auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < w.documentArea()->count(); ++i) out << docs.key(static_cast<CanvasWidget*>(w.documentArea()->documentAt(i)));
+            return out;
+        };
+        const QStringList all{"A", "K1", "B", "C", "K2", "D", "E"}; // K1 et K2 sans modification
+        const auto seven = [&](const QString& active) {
+            for (int i = w.documentArea()->count() - 1; i >= 0; --i) static_cast<CanvasWidget*>(w.documentArea()->documentAt(i))->session()->markSaved(QStringLiteral("/tmp/x.png"));
+            w.command(QStringLiteral("file.closeAll"))->trigger();
+            QCOMPARE(w.documentArea()->count(), 0);
+            docs.clear();
+            for (const QString& name : all) {
+                docs[name] = w.newDocument(8, 8, false);
+                if (name.startsWith(QLatin1Char('K'))) docs[name]->session()->markSaved(QStringLiteral("/tmp/%1.png").arg(name));
+                else docs[name]->session()->addLayer();
+            }
+            act(active);
+        };
+        // Répond Ne pas enregistrer jusqu'au document stop, où il annule ; rend les documents demandés, dans l'ordre
+        const auto answers = [&](const std::function<void()>& run, const QString& stop = {}) {
+            QStringList asked;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked << docs.key(w.currentCanvas());
+                box->button(asked.back() == stop ? QMessageBox::Cancel : QMessageBox::Discard)->click();
+            });
+            timer.start(5);
+            run();
+            return asked;
+        };
+        const auto menu = [&](const char* id) { return [&w, id] { w.command(QLatin1String(id))->trigger(); }; };
+        const auto tabMenu = [&](const char* id) {
+            return [&w, id] {
+                const auto items = w.tabContextItems();
+                const auto it = std::ranges::find(items, QLatin1String(id), &MainWindow::ContextItem::id);
+                QVERIFY(it != items.end() && it->run);
+                it->run();
+            };
+        };
+        // Fichier : du dernier ouvert au plus ancien, où que soient les onglets
+        for (const bool moved : {false, true}) {
+            seven("C");
+            if (moved) w.documentArea()->tabs()->tabBar()->moveTab(w.documentArea()->indexOf(docs["E"]), 0);
+            QCOMPARE(answers(menu("file.closeAll")), (QStringList{"E", "D", "C", "B", "A"}));
+            seven("C");
+            QCOMPARE(answers(menu("file.closeOthers")), (QStringList{"E", "D", "B", "A"}));
+            QCOMPARE(names(), QStringList{"C"});
+        }
+        // Annuler garde le document demandé et ceux qui n'ont pas encore passé
+        seven("C");
+        QCOMPARE(answers(menu("file.closeAll"), "C"), (QStringList{"E", "D", "C"}));
+        QCOMPARE(names(), (QStringList{"A", "K1", "B", "C"}));
+        seven("B");
+        QCOMPARE(answers([&] { w.close(); }, "D"), (QStringList{"E", "D"}));
+        QVERIFY(w.isVisible());
+        // Menu d'un onglet : l'actif, ceux de gauche, ceux de droite
+        seven("C");
+        QCOMPARE(answers(tabMenu("file.closeAll")), (QStringList{"C", "B", "A", "D", "E"}));
+        seven("D");
+        QCOMPARE(answers(tabMenu("file.closeOthers")), (QStringList{"C", "B", "A", "E"}));
+        QCOMPARE(names(), QStringList{"D"});
+        docs["D"]->session()->markSaved(QStringLiteral("/tmp/x.png"));
+    }
+
     void canvasScrollBars()
     {
         MainWindow w;
@@ -35610,12 +35685,31 @@ private slots:
         };
         const img::Document before = s->doc();
         const int steps = s->history().count();
-        run(QStringLiteral("image.mode.indexedColor"), {}, false);
+        run(QStringLiteral("image.mode.indexedColor"), [](QDialog* d) {
+            // Ordre, noms et traits des listes (PhotoCraft #29025) ; une action garde les rangs sans les traits
+            const auto list = [d](const char* name) {
+                QStringList out;
+                auto* box = d->findChild<QComboBox*>(QLatin1String(name));
+                for (int i = 0; i < box->count(); ++i) out << (box->itemData(i, Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator") ? QStringLiteral("-") : box->itemText(i));
+                return out.join(QLatin1Char('|'));
+            };
+            QCOMPARE(list("palette"), QStringLiteral("Exacte|Système (Mac OS)|Système (Windows)|Web|Uniforme|-|Locale (perceptive)|Locale (sélective)|Locale (adaptative)"));
+            QCOMPARE(list("forced"), QStringLiteral("Aucune|-|Noir et blanc|Primaires|Web"));
+            QCOMPARE(list("matte"), QStringLiteral("Aucun|-|Couleur de premier plan|Couleur d'arrière-plan|Blanc|Noir|Gris 50 %|Gris Netscape|-|Personnalisé…"));
+            QCOMPARE(list("dither"), QStringLiteral("Aucun|-|Diffusion|Motif|Bruit"));
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("palette"))->currentText(), QStringLiteral("Locale (sélective)"));
+            std::vector<std::string> values, details;
+            ActionsPanel::captureDialog(d, values, details);
+            QVERIFY(std::ranges::find(values, "c:6") != values.end());
+        }, false);
         QVERIFY(s->doc().color == before.color && s->history().count() == steps && !s->doc().color.table);
         run(QStringLiteral("image.mode.indexedColor"), [](QDialog* d) { d->findChild<QSpinBox*>(QStringLiteral("colors"))->setValue(8); });
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Indexed);
         QVERIFY(s->doc().color.table && s->doc().color.table->colors.size() <= 8);
         QCOMPARE(s->history().count(), steps + 1);
+        // Aucun filtre sur l'image ; une couche alpha en prend encore (PhotoCraft #27244)
+        QTRY_VERIFY(!w.command(QStringLiteral("filter.blur.boxBlur"))->isEnabled() && !w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("image.adjustments.invert"))->isEnabled());
         {
             // Calque Luminosité/Contraste refusé en Couleurs indexées : commande et bouton grisés, rien ne change ;
             // Correction sélective reste (PhotoCraft #25580)
@@ -37047,6 +37141,196 @@ private slots:
         QCOMPARE(list->count(), 0);
     }
 
+    // Historique enregistré avec le document : au choix dans le menu du panneau, relu à l'ouverture, avec ses branches
+    void historyInFile()
+    {
+        const QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("projet.imagine"));
+        const auto bytes = [](const QString& file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        // Répond à la prochaine boîte : le bouton de ce rôle
+        const auto answer = [this](const QString& name, QMessageBox::ButtonRole role) {
+            QTimer::singleShot(0, this, [name, role] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+                QCOMPARE(box->objectName(), name);
+                for (auto* b : box->buttons())
+                    if (box->buttonRole(b) == role) return b->click();
+            });
+        };
+        const auto names = [](const QListWidget* list) {
+            QStringList out;
+            for (int i = 0; i < list->count(); ++i) out << list->item(i)->text();
+            return out;
+        };
+        const auto action = [](QMenu& menu, const QString& text) {
+            for (QAction* a : menu.actions())
+                if (a->text() == text) return a;
+            return static_cast<QAction*>(nullptr);
+        };
+        const QString storeText = QStringLiteral("Enregistrer l'historique avec le document"), purgeText = QStringLiteral("Purger l'historique du fichier…");
+        {
+            MainWindow w;
+            auto* canvas = w.newDocument(600, 300, true);
+            Session* s = canvas->session();
+            auto* panel = w.findChild<HistoryPanel*>();
+            auto* list = panel->findChild<QListWidget*>(QStringLiteral("historyList"));
+            QMenu menu;
+            panel->fillPanelMenu(menu);
+            QVERIFY(!action(menu, storeText)->isChecked() && !action(menu, purgeText)->isEnabled());
+            QVERIFY(w.writeFile(canvas, path, false));
+            QVERIFY(bytes(path).at(8) < 9 && !bytes(path).contains("IMAGHIST"));
+            // Annuler la mise en garde ne change rien
+            answer(QStringLiteral("historyStoredNotice"), QMessageBox::RejectRole);
+            action(menu, storeText)->trigger();
+            QVERIFY(!s->historyStored() && !s->isModified());
+            answer(QStringLiteral("historyStoredNotice"), QMessageBox::AcceptRole);
+            action(menu, storeText)->trigger();
+            QVERIFY(s->historyStored() && s->isModified());
+            const auto paint = [&](int x, const QString& label) {
+                s->doc().activeLayer()->pixels.fillRect({x, 0, 50, 50}, {static_cast<uint8_t>(x), 40, 0, 255});
+                s->commit(label);
+            };
+            paint(10, QStringLiteral("Un"));
+            paint(60, QStringLiteral("Deux"));
+            const int before = s->history().count() + s->history().snapshotCount();
+            QTRY_COMPARE(list->count(), before); // aucune branche : le même panneau
+            s->undo();
+            paint(120, QStringLiteral("Trois"));
+            QTRY_COMPARE(list->count(), before + 2);
+            QCOMPARE(names(list).mid(before), QStringList({QStringLiteral("Branche 1 : 1 état(s) depuis « Un »"), QStringLiteral("Branche 2 (actuelle)")}));
+            QCOMPARE(list->currentRow(), panel->stateRow(s->history().index()));
+            // Un clic sur la branche y passe ; un clic sur la courante ne fait rien
+            list->setCurrentRow(panel->branchRow(0));
+            QCOMPARE(s->history().label(s->history().index()), std::string("Deux"));
+            QTRY_COMPARE(names(list).last(), QStringLiteral("Branche 2 : 1 état(s) depuis « Un »"));
+            const int at = s->history().index();
+            list->setCurrentRow(panel->branchRow(-1));
+            QVERIFY(s->history().index() == at && s->history().currentBranchId() == 1);
+            // Clic droit : renommer
+            const auto rightClick = [&](int row, int choice) {
+                panel->contextChoice_ = choice;
+                emit list->customContextMenuRequested(list->visualItemRect(list->item(row)).center());
+            };
+            QTimer::singleShot(0, this, [] {
+                auto* dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QCOMPARE(dlg->textValue(), QStringLiteral("Branche 2"));
+                dlg->setTextValue(QStringLiteral("Version claire"));
+                dlg->accept();
+            });
+            rightClick(panel->branchRow(0), 1);
+            QTRY_COMPARE(names(list).last(), QStringLiteral("Version claire : 1 état(s) depuis « Un »"));
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) QVERIFY(panel->grab().save(shots + QStringLiteral("/history-branches.png")));
+            QVERIFY(w.writeFile(canvas, path, false));
+            QVERIFY(!s->isModified() && bytes(path).at(8) == 9 && bytes(path).contains("IMAGHIST"));
+            // Une copie dans un autre format n'a jamais d'historique
+            for (const char* other : {"copie.psd", "copie.png", "copie.ora"}) {
+                QVERIFY(w.writeFile(canvas, dir.filePath(QLatin1String(other)), true));
+                QVERIFY(!bytes(dir.filePath(QLatin1String(other))).contains("IMAGHIST"));
+            }
+        }
+        {
+            MainWindow w;
+            QVERIFY(w.openFile(path));
+            Session* s = w.currentSession();
+            QTRY_VERIFY(!s->loadingHistory());
+            const img::History& h = s->history();
+            QVERIFY(s->historyStored() && !s->isModified() && s->path() == path);
+            QVERIFY(h.canUndo() && h.label(h.index()) == "Deux" && h.branchCount() == 1 && h.branchName(0) == "Version claire" && h.snapshotCount() == 1);
+            QCOMPARE(h.snapshotName(0), std::string("projet.imagine"));
+            const auto red = [s](int x) { return static_cast<int>(s->doc().activeLayer()->pixelAt(x, 5).r); };
+            QCOMPARE(red(65), 60);
+            s->undo();
+            QVERIFY(red(65) == 255 && red(15) == 10);
+            QVERIFY(s->switchBranch(0) && red(125) == 120 && s->isModified());
+            s->undo();
+            s->undo();
+            QCOMPARE(red(15), 255);
+            // La branche se supprime par le clic droit
+            auto* panel = w.findChild<HistoryPanel*>();
+            auto* list = panel->findChild<QListWidget*>(QStringLiteral("historyList"));
+            QTRY_VERIFY(panel->branchRow(0) >= 0);
+            panel->contextChoice_ = 2;
+            emit list->customContextMenuRequested(list->visualItemRect(list->item(panel->branchRow(0))).center());
+            QCOMPARE(h.branchCount(), 0);
+            QTRY_COMPARE(panel->branchRow(-1), -1);
+            QVERIFY(s->history().canRedo());
+            // Purger : rien ne reste dans le fichier que le document
+            const auto old = bytes(path).size();
+            QMenu menu;
+            panel->fillPanelMenu(menu);
+            answer(QStringLiteral("purgeFileHistory"), QMessageBox::RejectRole);
+            action(menu, purgeText)->trigger();
+            QVERIFY(h.count() > 1);
+            answer(QStringLiteral("purgeFileHistory"), QMessageBox::AcceptRole);
+            action(menu, purgeText)->trigger();
+            QVERIFY(h.count() == 1 && h.branchCount() == 0 && s->historyStored() && !s->isModified() && bytes(path).size() < old);
+        }
+        {
+            // Le premier geste attend l'historique : une étape faite aussitôt le suit
+            MainWindow w;
+            const auto canvas = [&] { return w.canvasAt(0); };
+            QVERIFY(w.openFile(path));
+            Session* s = w.currentSession();
+            for (int k = 0; k < 3; ++k) s->addLayer();
+            QVERIFY(!s->loadingHistory() && s->historyStored());
+            QVERIFY(w.writeFile(canvas(), path, false));
+            QVERIFY(w.openFile(path));
+            Session* again = w.currentSession();
+            again->addLayer();
+            QCOMPARE(again->history().count(), 5);
+            QVERIFY(w.openFile(path));
+            w.currentSession()->undo();
+            QVERIFY(w.currentSession()->doc().layerCount() == 3 && w.currentSession()->history().canRedo());
+            // La limite se dit à l'enregistrement
+            QCOMPARE(Session::historyFileLimit(), 500);
+            const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("history/fileLimitMb")); });
+            Session::setHistoryFileLimit(1);
+            Session* big = w.currentSession();
+            uint32_t seed = 5;
+            for (int k = 0; k < 6; ++k) {
+                big->doc().activeLayer()->pixels.fillRect({0, 0, 600, 300}, {0, 0, 0, 255});
+                for (int ty = 0; ty < 2; ++ty)
+                    for (int tx = 0; tx < 3; ++tx) {
+                        auto& px = big->doc().activeLayer()->pixels.writable(tx, ty).px;
+                        for (size_t i = 0; i < px.size(); i += 4) px[i] = static_cast<uint8_t>((seed = seed * 1664525u + 1013904223u) >> 24);
+                    }
+                big->commit(QStringLiteral("Bruit"));
+            }
+            QString error, note;
+            QVERIFY(big->writeNative(dir.filePath(QStringLiteral("gros.imagine")), error, false, &note));
+            QVERIFY2(note.contains(QStringLiteral("limite de 1 Mo")), qPrintable(note));
+        }
+        {
+            // Un historique abîmé, ou coupé : le document s'ouvre, et on le dit
+            QByteArray whole = bytes(path);
+            for (const bool cut : {false, true}) {
+                QByteArray broken = whole;
+                if (cut) broken.chop(40);
+                else broken[broken.size() - 40] = static_cast<char>(broken[broken.size() - 40] ^ 0x55);
+                const QString file = dir.filePath(cut ? QStringLiteral("coupe.imagine") : QStringLiteral("abime.imagine"));
+                QFile f(file);
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(broken) == broken.size());
+                f.close();
+                MainWindow w;
+                QVERIFY(w.openFile(file));
+                Session* s = w.currentSession();
+                QTRY_VERIFY(!s->loadingHistory());
+                auto* told = w.findChild<QMessageBox*>(QStringLiteral("historyLost"));
+                QVERIFY(told && told->text().contains(s->title()));
+                told->close();
+                QVERIFY(s->doc().layerCount() == 4 && s->history().count() == 1 && s->historyStored() && !s->isModified());
+            }
+            // Fermer pendant la lecture n'attend ni ne plante
+            MainWindow w;
+            QVERIFY(w.openFile(path));
+        }
+    }
+
     void historyOptions()
     {
         using O = Session::HistoryOption;
@@ -37307,7 +37591,7 @@ private slots:
             for (QAction* a : menu.actions()) texts << (a->isSeparator() ? QStringLiteral("-") : a->text());
             QCOMPARE(texts, (QStringList{QStringLiteral("Avancer d'un pas"), QStringLiteral("Reculer d'un pas"), QStringLiteral("-"), QStringLiteral("Nouvel instantané…"),
                                          QStringLiteral("Supprimer"), QStringLiteral("Effacer l'historique"), QStringLiteral("Nouveau document"), QStringLiteral("-"),
-                                         QStringLiteral("Options d'historique…")}));
+                                         QStringLiteral("Enregistrer l'historique avec le document"), QStringLiteral("Purger l'historique du fichier…"), QStringLiteral("-"), QStringLiteral("Options d'historique…")}));
         }
         // Options d'historique : « Afficher la boîte de dialogue Nouvel instantané par défaut »
         QTimer::singleShot(0, this, [] {
@@ -41920,6 +42204,10 @@ private slots:
             img::writeNative(ts->doc().layer(0).pixels, color, ts->doc().bounds(), px.data());
             emit ts->pixelsChanged(QRect(0, 0, 8, 4));
             QTRY_VERIFY(trap->isEnabled());
+            const img::DocumentColor bytes = ts->doc().color;
+            ts->doc().color.format.sample = img::SampleType::U16; // 8 bits seulement (PhotoCraft #26679)
+            QVERIFY(!ts->canTrap());
+            ts->doc().color = bytes;
             QTimer::singleShot(0, [] {
                 auto* d = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
                 QVERIFY(d && d->intValue() == 1);
@@ -41929,9 +42217,11 @@ private slots:
             trap->trigger();
             QCOMPARE(QString::fromStdString(ts->history().label(ts->history().index())), QStringLiteral("Recouvrement"));
             std::vector<float> ink(n);
-            img::readNative(ts->doc().layer(0).pixels, color, {2, 1, 1, 1}, ink.data()); // 2 pixels du bord : du magenta
+            img::readNative(ts->doc().layer(0).pixels, color, {3, 1, 1, 1}, ink.data()); // les deux encres se partagent la largeur : un pixel chacune
             QVERIFY(ink[0] == 1 && ink[1] == 1);
-            img::readNative(ts->doc().layer(0).pixels, color, {1, 1, 1, 1}, ink.data()); // 3 pixels : rien
+            img::readNative(ts->doc().layer(0).pixels, color, {4, 1, 1, 1}, ink.data());
+            QVERIFY(ink[0] == 1 && ink[1] == 1);
+            img::readNative(ts->doc().layer(0).pixels, color, {2, 1, 1, 1}, ink.data()); // au-delà : rien
             QVERIFY(ink[1] == 0);
         }
         // Le bouton de la barre d'options des outils de sélection ouvre l'espace de travail, même sans sélection
@@ -66636,7 +66926,7 @@ private slots:
         QCOMPARE(int(d.selection().at(5, 20)), 0);
         s->deselect();
         // Remplacement de couleur : la pipette prend la gauche sur l'image, Maj + clic ajoute la droite ; les deux
-        // moitiés tournent de 180°. Couleurs localisées à 10 % : seule la colonne proche du clic change
+        // moitiés tournent de 180°. Groupes localisés : seule la couleur du clic change
         const img::TileBuffer before = d.layer(0).pixels;
         QTimer::singleShot(0, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -66678,7 +66968,6 @@ private slots:
             const QList<QDoubleSpinBox*> spins = dlg->findChildren<QDoubleSpinBox*>();
             for (QDoubleSpinBox* b : spins)
                 if (b->minimum() == -180) b->setValue(180);
-            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("replaceRange"))->setValue(10);
             QTRY_VERIFY(d.layer(0).pixels.pixel(5, 5) != before.pixel(5, 5) && d.layer(0).pixels.pixel(30, 5) != before.pixel(30, 5));
             // Avec une tolérance de 40, Alt réduit progressivement la couverture à droite.
             const auto fullRight = d.layer(0).pixels.pixel(30, 5);
@@ -66700,12 +66989,12 @@ private slots:
             QCOMPARE(cursor(), subtract);
             sample(30);
             QVERIFY(preview->grab().toImage().pixelColor(150, 100).red() < coverage);
-            // Localisé : un clic à gauche seulement, le rayon (10 % de 40 = 4 px) ne touche pas la droite
+            // Localisé : un clic à gauche seulement, toute la couleur de gauche tourne et la droite reste
             single->click();
             sample(2);
             dlg->findChild<QCheckBox*>(QStringLiteral("replaceLocalized"))->setChecked(true);
             QTRY_VERIFY(d.layer(0).pixels.pixel(30, 5) == before.pixel(30, 5) &&
-                        d.layer(0).pixels.pixel(15, 5) == before.pixel(15, 5));
+                        d.layer(0).pixels.pixel(15, 5) != before.pixel(15, 5));
             QVERIFY(d.layer(0).pixels.pixel(2, 5) != before.pixel(2, 5));
             // Résultat : le sélecteur règle les curseurs pour mener la couleur choisie sur la sienne
             auto* result = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("replaceResult")));
@@ -66806,7 +67095,26 @@ private slots:
         s->commit(QStringLiteral("Remplir"));
         const auto left = [&] { return d.layer(0).pixels.pixel(5, 5); };
         const auto right = [&] { return d.layer(0).pixels.pixel(30, 5); };
-        // Contraste par couche (par défaut) : chaque couche s'étire, la gauche devient noire et la droite blanche
+        // Sans choix enregistré, Auto prend la luminosité et le contraste : la même courbe pour les trois couches
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            QTimer::singleShot(0, [&] {
+                auto* options = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(options && options->objectName() == QStringLiteral("autoOptions"));
+                const auto closeOptions = qScopeGuard([options] { options->reject(); });
+                QVERIFY(options->findChild<QRadioButton*>(QStringLiteral("autoAlgorithm3"))->isChecked());
+            });
+            QTest::mouseClick(dlg->findChild<QPushButton*>(QStringLiteral("levelsAuto")), Qt::LeftButton, Qt::AltModifier);
+            QTest::mouseClick(dlg->findChild<QPushButton*>(QStringLiteral("levelsAuto")), Qt::LeftButton); // relâche aussi Alt
+            QTRY_VERIFY(left() != (img::Rgba8{60, 80, 100, 255}));
+            QVERIFY(left().r < left().g && left().g < left().b);
+        });
+        w.command(QStringLiteral("image.adjustments.levels"))->trigger();
+        QCOMPARE(left(), (img::Rgba8{60, 80, 100, 255}));
+        // Contraste par couche : chaque couche s'étire, la gauche devient noire et la droite blanche
+        QSettings().setValue(QStringLiteral("adjust/autoAlgorithm"), int(img::AutoLevels::Tone));
         QTimer::singleShot(0, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
@@ -66823,7 +67131,8 @@ private slots:
                 const auto closeOptions = qScopeGuard([options] {
                     if (options->isVisible()) options->reject();
                 });
-                QVERIFY(!options->findChild<QRadioButton*>(QStringLiteral("autoAlgorithm3"))->isEnabled());
+                QVERIFY(options->findChild<QRadioButton*>(QStringLiteral("autoAlgorithm3"))->isEnabled());
+                QVERIFY(options->findChild<QRadioButton*>(QStringLiteral("autoAlgorithm1"))->isChecked());
                 if (qEnvironmentVariableIsSet("IMAGINE_CAPTURES"))
                     options->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/options-auto.png"));
                 options->findChild<QRadioButton*>(QStringLiteral("autoAlgorithm0"))->click();
@@ -68156,10 +68465,11 @@ private slots:
         s->setEditingMask(false);
         refused(s);
         QVERIFY(selective->isEnabled());
-        // Calque vide : Correction sélective et Cristallisation (#27719) alertent sans ouvrir leur boîte
+        // Calque vide : Correction sélective et trois filtres (#27719, #27243, #31760) alertent sans ouvrir leur boîte
         s->doc().layer(0).pixels.clear();
         const int states = s->history().count();
-        for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "la zone sélectionnée est vide"}}) {
+        for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "commande : la zone sélectionnée est vide"},
+                                      {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"}}) {
             alert.clear();
             QTimer::singleShot(0, &w, [&] {
                 if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();
@@ -68189,22 +68499,25 @@ private slots:
         QSettings settings;
         const auto saved = settings.value(key);
         settings.setValue(key, QByteArray(R"({"shadowAmount":82,"whiteClip":1000})"));
+        const auto moreKey = QStringLiteral("adjustments/shadowsHighlightsMore");
+        settings.remove(moreKey);
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         const auto cleanup = qScopeGuard([&] {
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
             if (saved.isValid()) settings.setValue(key, saved);
             else settings.remove(key);
+            settings.remove(moreKey);
         });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const auto path = dir.filePath(QStringLiteral("Forêt.json"));
+        auto path = dir.filePath(QStringLiteral("Forêt.json"));
         MainWindow w;
         w.show();
         auto* session = w.newDocument(60, 40, true)->session();
         const int before = session->history().count();
         const auto choose = [&] {
-            QTimer::singleShot(0, &w, [path] {
+            QTimer::singleShot(0, &w, [path = path] {
                 auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
                 QTimer::singleShot(3000, dlg, &QDialog::reject);
@@ -68275,6 +68588,42 @@ private slots:
             QCOMPARE(amount->value(), 61.);
             QCOMPARE(clip->value(), .125);
             QCOMPARE(radius->value(), 258.);
+            // Fichier .SHH de Photoshop : 56 octets, relus à l'identique ; un fichier tronqué ou hors bornes ne change rien
+            path = dir.filePath(QStringLiteral("Forêt.SHH"));
+            choose();
+            dialog->findChild<QPushButton*>("shadowsSave")->click();
+            QFile shh(path);
+            QVERIFY(shh.open(QIODevice::ReadOnly));
+            const QByteArray raw = shh.readAll();
+            shh.close();
+            const auto start = QByteArray::fromHex("000a010000003d000000320000003200" "00001e00000000000000320000003200" "000102" "3c23d70a3e000000" "0000000000000014" "0000000000");
+            QCOMPARE(raw.toHex(), start.toHex());
+            amount->setValue(5);
+            radius->setValue(300);
+            clip->setValue(2.5);
+            choose();
+            dialog->findChild<QPushButton*>("shadowsLoad")->click();
+            QCOMPARE(amount->value(), 61.);
+            QCOMPARE(clip->value(), .125);
+            QCOMPARE(radius->value(), 258.);
+            QByteArray outside = raw;
+            outside[6] = 101; // Quantité des tons foncés
+            for (const QByteArray& bad : {raw.left(55), outside}) {
+                QVERIFY(shh.open(QIODevice::WriteOnly) && shh.write(bad) == bad.size());
+                shh.close();
+                amount->setValue(7);
+                choose();
+                QTimer::singleShot(200, &w, [&] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (box) box->accept();
+                });
+                dialog->findChild<QPushButton*>("shadowsLoad")->click();
+                QCOMPARE(amount->value(), 7.);
+            }
+            amount->setValue(61);
+            path = dir.filePath(QStringLiteral("Forêt.json"));
+            // Rayon : 30 px vers 17 % de la piste ; la forme étendue revient à l'ouverture suivante
+            QVERIFY(std::abs(trackPosition(TrackScale::Radius, 30, 0, 2500) - .17) < .01);
             if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
                 dialog->grab().save(out + QStringLiteral("/tons-reglages.png"));
         });
@@ -68292,6 +68641,7 @@ private slots:
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dialog);
             const auto close = qScopeGuard([&] { dialog->reject(); });
+            QVERIFY(dialog->findChild<QCheckBox*>("more")->isChecked());
             QCOMPARE(dialog->findChild<QDoubleSpinBox*>("shadowAmount")->value(), 61.);
             QCOMPARE(dialog->findChild<QDoubleSpinBox*>("whiteClip")->value(), .125);
             QCOMPARE(dialog->findChild<QDoubleSpinBox*>("highlightRadius")->value(), 258.);
@@ -71590,7 +71940,10 @@ private slots:
         QVERIFY(QFile::exists(dir.filePath(QStringLiteral("images/page_02.png"))));
         QFile html(dir.filePath(QStringLiteral("page.html")));
         QVERIFY(html.open(QIODevice::ReadOnly));
-        QVERIFY(html.readAll().contains("images/page_01.png"));
+        const QByteArray page = html.readAll();
+        QVERIFY(page.contains("images/page_01.png"));
+        // Le titre est celui du document, pas le nom de fichier tapé (PhotoCraft #28225)
+        QVERIFY2(page.contains("<title>" + s->title().toUtf8() + "</title>"), page.constData());
         if (const QByteArray out = qgetenv("IMAGINE_CAPTURES"); !out.isEmpty()) {
             d.setSettings(*img::web::preset("GIF 64 Dithered"));
             d.show();
@@ -82883,7 +83236,7 @@ private slots:
             QCOMPARE(rotated(), cubic);
         }
 
-        // Taille de l'image s'ouvre sur la préférence ; en Couleurs indexées et en Bitmap, Automatique ou Au plus proche
+        // Taille de l'image s'ouvre toujours sur Automatique (PhotoCraft #31667)
         const auto opened = [&](img::ColorMode mode) {
             img::Document d(20, 20);
             d.color.format.mode = mode;
@@ -82902,10 +83255,7 @@ private slots:
         };
         for (int row = 0; row < 7; ++row) {
             prefer(row);
-            const R method = Preferences::kInterpolations[size_t(row)];
-            QVERIFY(opened(img::ColorMode::Rgb) == (row ? method : R::Automatic));
-            QVERIFY(opened(img::ColorMode::Indexed) == (row ? R::Nearest : R::Automatic));
-            QVERIFY(opened(img::ColorMode::Bitmap) == (row ? R::Nearest : R::Automatic));
+            for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Indexed, img::ColorMode::Bitmap}) QVERIFY(opened(mode) == R::Automatic);
         }
 
         // Transformation manuelle : la méthode de départ suit la préférence, tant que rien n'est choisi dans la barre
@@ -84738,7 +85088,7 @@ private slots:
         QVERIFY(close(px[0], .6f) && close(px[1], .25f) && close(px[2], .625f));
         s->selectChannel(-1, false);
 
-        // Auto règle la couche affichée seule, d'après ses valeurs exactes ; les pipettes sont grisées et Options… absent (PhotoCraft)
+        // Auto règle la couche affichée seule, d'après ses valeurs exactes ; Options… est absent, et le point gris grisé en Lab (PhotoCraft)
         const auto halves = [&](img::ColorMode mode) { // deux moitiés : 0,2 et 0,4 puis 0,6 et 0,8 en valeur affichée
             fresh(mode);
             std::vector<float> px;
@@ -84752,7 +85102,8 @@ private slots:
             s->commit(QStringLiteral("Moitiés"));
         };
         const auto automatic = [&](QDialog* dlg, int channel, int lo, int hi) {
-            for (const char* name : {"pickBlack", "pickGray", "pickWhite"}) QVERIFY(!dlg->findChild<QToolButton*>(QLatin1String(name))->isEnabled());
+            for (const char* name : {"pickBlack", "pickWhite"}) QVERIFY(dlg->findChild<QToolButton*>(QLatin1String(name))->isEnabled());
+            QCOMPARE(dlg->findChild<QToolButton*>(QStringLiteral("pickGray"))->isEnabled(), s->doc().color.format.mode == img::ColorMode::Cmyk);
             QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("levelsAutoOptions"))->isHidden());
             dlg->findChild<QComboBox*>(QStringLiteral("channel"))->setCurrentIndex(channel);
             dlg->findChild<QPushButton*>(QStringLiteral("levelsAuto"))->click();
@@ -84771,6 +85122,24 @@ private slots:
         run("image.adjustments.levels", [&](QDialog* dlg) { automatic(dlg, 2, 102, 204); });
         px = pixel();
         QVERIFY(close(px[0], .2f) && close(px[1], .4f) && close(px[2], 0));
+        // Point blanc de Niveaux : les encres ou la Luminosité du document lui-même (PhotoCraft #25748)
+        for (const auto mode : {img::ColorMode::Cmyk, img::ColorMode::Lab}) {
+            halves(mode);
+            const bool inks = mode == img::ColorMode::Cmyk;
+            const auto rows = s->sampleRowsBeforeAdjustment({5, 5}, 1, -1);
+            QVERIFY(rows && close((*rows)[0], .2f) && close((*rows)[1], inks ? .6f : .4f) && close((*rows)[2], .4f));
+            run("image.adjustments.levels", [&](QDialog* dlg) {
+                dlg->findChild<QToolButton*>(QStringLiteral("pickWhite"))->click();
+                const CanvasWidget* view = w.currentCanvas();
+                QVERIFY(view);
+                imagepick::clickAt(view->mapToGlobal(view->fromDoc({5.5, 5.5}).toPoint()));
+                imagepick::stop();
+                const auto a = *img::storedSmartAdjustment({dlg->findChild<QLineEdit*>(QStringLiteral("levelsRecorded"))->text().toStdString()});
+                QCOMPARE(int(std::lround(a.levelsChannels[0].inWhite * 255)), 51);
+                QCOMPARE(int(std::lround(a.levelsChannels[1].inWhite * 255)), inks ? 153 : 255);
+                QVERIFY(a.levelsBlack.isIdentity() && a.levelsMaster.isIdentity());
+            });
+        }
         run("image.adjustments.curves", [&](QDialog* dlg) {
             QVERIFY(!dlg->findChild<QToolButton*>(QStringLiteral("pickBlack"))->isEnabled());
             QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("curvesAuto"))->isHidden());
@@ -88136,7 +88505,7 @@ private slots:
         QCOMPARE(trackScaleFor(1, 100), TrackScale::Linear);
         QCOMPARE(trackScaleFor(0.1, 1000), TrackScale::Log);
         QCOMPARE(trackScaleFor(0, 5000), TrackScale::Linear);
-        for (TrackScale scale : {TrackScale::Linear, TrackScale::Log, TrackScale::Cube, TrackScale::BrushSize})
+        for (TrackScale scale : {TrackScale::Linear, TrackScale::Log, TrackScale::Cube, TrackScale::Radius, TrackScale::BrushSize})
             for (double v : {1.0, 2.0, 13.0, 300.0, 2500.0, 5000.0}) {
                 const double at = trackPosition(scale, v, 1, 5000);
                 QVERIFY(at >= 0 && at <= 1);
@@ -89899,6 +90268,28 @@ private slots:
         // Un document dont le fichier a été remplacé par un autre n'est plus celui du disque : relu, pas « déjà ouvert »
         QVERIFY(s.code("doc.save", {{key, QStringLiteral("plat.png")}, {QStringLiteral("index"), 0}}).isEmpty());
         QVERIFY(!s.result("doc.open", {{key, at("w/plat.png")}}).contains(QLatin1String("alreadyOpen")));
+        // Un document enregistré avec son historique le garde, étape faite ici comprise ; une conversion n'en a pas
+        {
+            img::Document doc(300, 200);
+            doc.addLayer("Fond");
+            Session made(doc, QStringLiteral("Nouveau"));
+            made.setHistoryStored(true);
+            made.addLayer();
+            made.doc().activeLayer()->pixels.fillRect({0, 0, 50, 50}, {200, 40, 0, 255});
+            made.commit(QStringLiteral("Trait"));
+            QString error;
+            QVERIFY(made.writeNative(at("w/h.imagine"), error, false));
+        }
+        s.result("doc.open", {{key, at("w/h.imagine")}});
+        QVERIFY(s.result("engine.execute", {{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}}).isEmpty());
+        QVERIFY(s.code("doc.save").isEmpty());
+        QVERIFY(imagineCli(dir.path(), {QStringLiteral("convert"), QStringLiteral("w/h.imagine"), QStringLiteral("w/i.imagine")}).code == 0);
+        QVERIFY(!readBytes(at("w/i.imagine")).contains("IMAGHIST"));
+        MainWindow w;
+        QVERIFY(w.openFile(at("w/h.imagine")));
+        w.currentSession()->finishLate();
+        QVERIFY(w.currentSession()->historyStored());
+        QCOMPARE(w.currentSession()->history().count(), 4);
     }
 
     // engine.commands, engine.execute et batch : les commandes par leur identifiant, sans boîte

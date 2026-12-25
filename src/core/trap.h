@@ -12,4 +12,11 @@ void trapInks(float* px, int w, int h, int ch, int width);
 // Le calque (document CMJN) dans la zone canvas ; rend la zone modifiée (vide hors du CMJN)
 Rect trap(Plane& layer, Rect canvas, int width);
 
+class Document;
+// Un Multicouche fait depuis le CMJN : ses tons directs sont, dans l'ordre, les quatre encres d'impression. Leurs noms suivent
+// la langue, on les reconnaît donc à la couleur que leur donne la conversion (PhotoCraft regarde les noms, #26679)
+bool hasProcessInks(const Document& doc);
+// Recouvrement de ces quatre couches ; rend la zone modifiée
+Rect trapChannels(Document& doc, int width);
+
 } // namespace img

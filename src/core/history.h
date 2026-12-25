@@ -3,6 +3,7 @@
 #pragma once
 
 #include "document.h"
+#include "storedhistory.h"
 #include "tilescratch.h"
 
 #include <atomic>
@@ -54,6 +55,34 @@ public:
     // sans changer d'aspect, et Rétablir reste possible (PhotoCraft #27593)
     void setTextStyles(const TextStyles& styles);
 
+    // Historique enregistré avec le document (fileformat.h), au choix pour chaque document. Tant qu'il l'est, une retouche faite
+    // après un retour en arrière ne perd pas la suite : elle en fait une branche, qui part de l'état d'où la retouche est partie.
+    // La liste des états est toujours le chemin de la branche courante, du plus ancien état à son bout ; les autres branches ne
+    // gardent que ce qui leur est propre. Sans l'option, rien de tout cela n'existe
+    bool isStored() const { return stored_; }
+    void setStored(bool on) { stored_ = on; } // les branches déjà faites restent
+    int branchCount() const { return static_cast<int>(branches_.size()); } // sans la courante
+    uint64_t branchId(int i) const { return branches_[static_cast<size_t>(i)].id; } // 1, 2… : le N de « Branche N »
+    const std::string& branchName(int i) const { return branches_[static_cast<size_t>(i)].name; } // vide : « Branche N »
+    int branchSize(int i) const { return static_cast<int>(branches_[static_cast<size_t>(i)].states.size()); }
+    const std::string& branchLabel(int i, int k) const { return branches_[static_cast<size_t>(i)].states[static_cast<size_t>(k)].label; }
+    std::optional<std::string> branchStart(int i) const; // le libellé de l'état d'où elle part ; rien si cet état a disparu
+    bool branchHasSource(int i) const;                   // l'état source de la Forme d'historique y est
+    uint64_t currentBranchId() const { return branch_; }
+    const std::string& currentBranchName() const { return branchName_; }
+    bool renameBranch(uint64_t id, std::string name); // la courante aussi
+    // Le document va au bout de cette branche, ou là où il l'avait quittée ; ce qui était propre à la courante en devient une autre
+    bool switchBranch(int i, Document& doc);
+    bool deleteBranch(int i);
+    int stateTotal() const; // toutes branches comprises : ce que compte la limite
+    // Ce que garde le fichier : les états effacés du panneau n'y vont pas, l'état retiré par Ctrl+Z redevient rétablissable
+    StoredHistory store() const;
+    // L'historique relu prend la place de celui d'un document qui vient de s'ouvrir, resté sur son premier état. Faux si ce
+    // n'est plus le cas ou si h ne se tient pas : rien ne change
+    bool adopt(StoredHistory h);
+    // Ne garde que l'état courant : ni branches, ni instantanés d'avant. Définitif
+    void purgeStored(const Document& doc);
+
     bool canUndo() const { return index_ > 0 || isCleared(); }
     bool isCleared() const { return cleared_.has_value(); }
     // L'état gardé comme source (#12844) est listé après les autres mais n'est pas un état où avancer
@@ -68,7 +97,7 @@ public:
     bool toggleLegacy(Document& doc);
     bool stepLegacy(Document& doc, bool back);
     std::string heldLabel() const { return held_ ? held_->label : std::string{}; }
-    bool hasStoredStates() const { return count() > 1 || cleared_ || held_; }
+    bool hasStoredStates() const { return count() > 1 || cleared_ || held_ || !branches_.empty(); }
     // Edition › Purger (règles de PhotoCraft) : purgeUndo() oublie l'état d'avant le courant et les états
     // rétablissables (la dernière action ne s'annule plus) ; purgeAll() ne garde que l'état courant.
     // Les instantanés restent. Une purge est définitive. Effacer l'historique depuis le panneau
@@ -245,10 +274,20 @@ private:
         std::string name;
         State state;
     };
+    struct Branch {
+        uint64_t id = 0;
+        std::string name;
+        std::optional<uint64_t> fork = {}; // l'état d'où elle part, dans la liste ou une autre branche ; rien : il a disparu
+        std::optional<uint64_t> at = {};   // l'état où elle a été quittée ; rien : son bout
+        std::vector<State> states = {};    // jamais vide
+    };
     struct Cleared {
         std::vector<State> states;
         int index;
         std::optional<uint64_t> sourceState, sourceSnapshot, keptSource;
+        std::vector<Branch> branches = {};
+        uint64_t branch = 1;
+        std::string branchName = {};
     };
     static const TileBuffer* bufferOf(const State& s, uint64_t layer, int part);
     std::vector<const State*> otherStates() const; // tous sauf le courant, le plus éloigné d'abord
@@ -258,6 +297,11 @@ private:
     static State capture(const Document& doc);
     static void apply(const State& s, Document& doc);
     void discardLater();
+    void park(std::vector<State> tail, bool rename); // en fait une branche partie de l'état courant
+    void reattach(uint64_t gone, std::optional<uint64_t> to); // les branches parties d'un état retiré
+    void carryVisibility(int from, int to);
+    const Branch* branchOf(uint64_t state) const;
+    void trimBranches();
     bool moveTo(int index, Document& doc); // faux si l'état est illisible : rien ne change
     void mergeVisibility(int first, int last, State& target) const;
     void trim();
@@ -278,6 +322,10 @@ private:
     std::optional<uint64_t> sourceSnapshot_; // instantané choisi
     std::optional<uint64_t> keptSource_;     // état rétablissable gardé parce qu'il est la source (#12844)
     std::optional<Cleared> cleared_;
+    bool stored_ = false;
+    std::vector<Branch> branches_;
+    uint64_t branch_ = 1, nextBranch_ = 2;
+    std::string branchName_;
     std::optional<State> held_; // état retiré de la liste par Ctrl+Z
     std::optional<uint64_t> stepAnchor_, stepReturn_; // identifiants des extrémités de la série de pas
 

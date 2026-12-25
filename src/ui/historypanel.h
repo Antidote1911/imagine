@@ -30,15 +30,20 @@ public:
     // Boîtes « Nouvel instantané » (Nom, De :) et « Options d'historique » ; faux si annulées
     bool newSnapshotDialog();
     bool historyOptionsDialog();
+    void setStored(bool on); // « Enregistrer l'historique avec le document », après avoir dit ce que le fichier gardera
+    int branchRow(int i) const; // la branche i de l'historique, −1 : la courante ; −1 si le panneau n'en montre pas
     int chooseState(int initial); // état à copier, −1 en cas d'annulation
 
 signals:
     void copyRequested(int index, bool snapshot); // −1 : proposer l'état actuel
+    void purgeFileRequested();
 
 private:
     void deleteSnapshot(int i);
     void purge(); // « Effacer l'historique »
     void fillMenu(QMenu& menu, int row);
+    void addFileRows(QMenu& menu);
+    void renameBranch(int i); // −1 : la courante
     void rebuild();
     void requestThumbnail();
     bool thumbnailPending_ = false;
@@ -47,7 +52,8 @@ private:
     void newSnapshotClicked(bool alt);
     void deleteClicked();
     bool isSnapshotRow(int row) const;
-    int indexOfRow(int row) const; // rang de l'instantané ou de l'état de la ligne
+    bool isBranchRow(int row) const;
+    int indexOfRow(int row) const; // rang de l'instantané, de l'état ou de la branche de la ligne
     bool eventFilter(QObject* watched, QEvent* event) override;
 
     QPointer<Session> session_;

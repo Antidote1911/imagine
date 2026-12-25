@@ -14,6 +14,10 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QFutureWatcher>
+#include <QInputDialog>
+#include <QLocale>
+#include <QMessageBox>
+#include <QSpinBox>
 #include <QPromise>
 #include <QStyledItemDelegate>
 #include <QThreadPool>
@@ -33,7 +37,7 @@
 namespace {
 
 enum Role { KindRole = Qt::UserRole, IndexRole, IdRole, PreviewRole, RatioRole };
-enum Kind { SnapshotKind, StateKind };
+enum Kind { SnapshotKind, StateKind, BranchKind }; // une branche : IndexRole est son rang, −1 pour la courante
 constexpr int kSourceWidth = 24; // colonne de la source, à gauche de chaque ligne
 
 constexpr int kThumbSide = 32; // largeur en points du panneau de PhotoCraft
@@ -153,10 +157,23 @@ int HistoryPanel::stateRow(int i) const
     return (session_ ? session_->history().snapshotCount() : 0) + i;
 }
 
+int HistoryPanel::branchRow(int i) const
+{
+    for (int row = 0; row < list_->count(); ++row)
+        if (isBranchRow(row) && indexOfRow(row) == i) return row;
+    return -1;
+}
+
 bool HistoryPanel::isSnapshotRow(int row) const
 {
     const QListWidgetItem* item = list_->item(row);
     return item && item->data(KindRole).toInt() == SnapshotKind;
+}
+
+bool HistoryPanel::isBranchRow(int row) const
+{
+    const QListWidgetItem* item = list_->item(row);
+    return item && item->data(KindRole).toInt() == BranchKind;
 }
 
 int HistoryPanel::indexOfRow(int row) const
@@ -179,6 +196,11 @@ void HistoryPanel::rowClicked(int row)
 {
     if (!session_ || row < 0) return;
     const int i = indexOfRow(row);
+    if (isBranchRow(row)) {
+        picked_.on = false;
+        if (i < 0 || !session_->switchBranch(i)) rebuild(); // la courante : la ligne de l'état redevient choisie
+        return;
+    }
     if (isSnapshotRow(row)) {
         // Le document revient à l'instantané en un nouvel état nommé d'après lui ; la ligne reste choisie
         const uint64_t id = session_->history().snapshotId(i);
@@ -217,7 +239,7 @@ bool HistoryPanel::eventFilter(QObject* watched, QEvent* event)
         if (e->button() == Qt::RightButton) return true;
         const QPoint at = e->position().toPoint();
         const QModelIndex index = list_->indexAt(at);
-        if (e->button() == Qt::LeftButton && index.isValid() && at.x() - list_->visualRect(index).left() < kSourceWidth) {
+        if (e->button() == Qt::LeftButton && index.isValid() && !isBranchRow(index.row()) && at.x() - list_->visualRect(index).left() < kSourceWidth) {
             if (event->type() == QEvent::MouseButtonPress) setSourceAt(index.row());
             return true;
         }
@@ -331,13 +353,66 @@ bool HistoryPanel::historyOptionsDialog()
         root->addWidget(box);
         boxes.emplace_back(o, box);
     }
+    auto* limit = new QSpinBox;
+    limit->setObjectName(QStringLiteral("historyFileLimit"));
+    limit->setRange(1, Session::kMaxHistoryFile);
+    limit->setValue(Session::historyFileLimit());
+    limit->setSuffix(tr(" Mo"));
+    limit->setToolTip(tr("Au-delà, les états les plus éloignés de l'état actuel ne vont pas dans le fichier. La source de la Forme d'historique et les instantanés passent avant eux."));
+    auto* file = new QFormLayout;
+    file->addRow(tr("Historique enregistré avec un document, au plus :"), limit);
+    root->addLayout(file);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return false;
     for (const auto& [o, box] : boxes) Session::setHistoryOption(o, box->isChecked());
+    Session::setHistoryFileLimit(limit->value());
     return true;
+}
+
+// Ce que le fichier gardera se dit avant, à chaque fois : un document envoyé emporte tout son passé
+void HistoryPanel::setStored(bool on)
+{
+    if (!session_ || session_->historyStored() == on) return;
+    if (on) {
+        QMessageBox box(QMessageBox::Information, tr("Enregistrer l'historique avec le document"),
+                        tr("Le fichier .imagine gardera tous les états, les branches et les instantanés de ce document, dans la limite de %1 Mo.").arg(QLocale().toString(Session::historyFileLimit())) +
+                            QStringLiteral("\n\n") +
+                            tr("Attention : ce que vous avez supprimé reste alors dans le fichier (calques effacés, zones recadrées, anciens textes). Avant de le donner, choisissez « Purger l'historique du fichier… » dans le menu du panneau Historique, ou envoyez une copie dans un autre format : elle n'a jamais d'historique."),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("historyStoredNotice"));
+        const QPointer<Session> kept = session_;
+        if (box.exec() != QMessageBox::Ok || !kept || kept != session_) return;
+    }
+    session_->setHistoryStored(on);
+}
+
+void HistoryPanel::renameBranch(int i)
+{
+    const img::History& h = session_->history();
+    const uint64_t id = i < 0 ? h.currentBranchId() : h.branchId(i);
+    const std::string& name = i < 0 ? h.currentBranchName() : h.branchName(i);
+    QInputDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("renameBranch"));
+    dlg.setWindowTitle(tr("Renommer la branche"));
+    dlg.setLabelText(tr("Nom :"));
+    dlg.setTextValue(Session::branchTitle(id, name));
+    const QPointer<Session> kept = session_;
+    if (dlg.exec() != QDialog::Accepted || !kept || kept != session_) return;
+    const QString text = dlg.textValue().trimmed();
+    session_->renameBranch(id, text == Session::branchTitle(id, {}) ? QString() : text);
+}
+
+void HistoryPanel::addFileRows(QMenu& menu)
+{
+    auto* stored = menu.addAction(tr("Enregistrer l'historique avec le document"));
+    stored->setObjectName(QStringLiteral("historyStored"));
+    stored->setCheckable(true);
+    stored->setChecked(session_->historyStored());
+    connect(stored, &QAction::triggered, this, [this] { if (session_) setStored(!session_->historyStored()); });
+    menu.addAction(tr("Purger l'historique du fichier…"), this, [this] { emit purgeFileRequested(); })->setEnabled(session_->historyStored() || session_->history().branchCount() > 0);
 }
 
 void HistoryPanel::fillPanelMenu(QMenu& menu)
@@ -351,8 +426,10 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
         menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
         // Un instantané choisi part ; sinon l'état actuel
         menu.addAction(tr("Supprimer"), this, [this] { deleteClicked(); })->setEnabled(selectedSnapshot() >= 0 || h.index() > 0);
-        menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1);
+        menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1 || h.branchCount() > 0);
         menu.addAction(tr("Nouveau document"), this, [this] { emit copyRequested(-1, false); });
+        menu.addSeparator();
+        addFileRows(menu);
         menu.addSeparator();
     }
     menu.addAction(tr("Options d'historique…"), this, [this] { historyOptionsDialog(); });
@@ -361,6 +438,13 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
 void HistoryPanel::fillMenu(QMenu& menu, int row)
 {
     const img::History& h = session_->history();
+    if (isBranchRow(row)) {
+        const int i = indexOfRow(row);
+        menu.addAction(tr("Passer à cette branche"), this, [this, i] { session_->switchBranch(i); })->setEnabled(i >= 0);
+        menu.addAction(tr("Renommer la branche…"), this, [this, i] { renameBranch(i); });
+        menu.addAction(tr("Supprimer la branche"), this, [this, i] { session_->deleteBranch(i); })->setEnabled(i >= 0);
+        return;
+    }
     const bool snapshot = isSnapshotRow(row);
     menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->redo(); })->setEnabled(h.canRedo());
     menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.canUndo());
@@ -374,7 +458,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
             const double offset = index - session_->history().index();
             if (session_->deleteHistoryFrom(index)) recorder::add({.kind = recorder::Kind::DeleteState, .v = {offset}});
         })->setEnabled(snapshot || h.canDrop(index));
-    menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1);
+    menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1 || h.branchCount() > 0);
 }
 
 void HistoryPanel::setSession(Session* session)
@@ -482,6 +566,29 @@ void HistoryPanel::rebuild()
             QFont f = item->font();
             f.setItalic(true);
             item->setFont(f);
+        }
+    }
+    // Les branches, dans l'ordre de leurs numéros ; aucune tant que l'historique n'est pas enregistré avec le document
+    if (h.branchCount() > 0) {
+        std::vector<int> order{-1};
+        for (int i = 0; i < h.branchCount(); ++i) order.push_back(i);
+        const auto id = [&h](int i) { return i < 0 ? h.currentBranchId() : h.branchId(i); };
+        std::ranges::sort(order, {}, id);
+        for (const int i : order) {
+            const QString title = Session::branchTitle(id(i), i < 0 ? h.currentBranchName() : h.branchName(i));
+            const auto start = i < 0 ? std::nullopt : h.branchStart(i);
+            const QString text = i < 0   ? tr("%1 (actuelle)").arg(title)
+                                 : start ? tr("%1 : %n état(s) depuis « %2 »", nullptr, h.branchSize(i)).arg(title, QString::fromStdString(*start))
+                                         : tr("%1 : %n état(s)", nullptr, h.branchSize(i)).arg(title);
+            auto* item = new QListWidgetItem(i >= 0 && h.branchHasSource(i) ? sourceIcon(true) : icons::get(QStringLiteral("git-branch")), text, list_);
+            item->setData(KindRole, BranchKind);
+            item->setData(IndexRole, i);
+            if (i >= 0) item->setToolTip(QString::fromStdString(h.branchLabel(i, h.branchSize(i) - 1)));
+            else {
+                QFont f = item->font();
+                f.setBold(true);
+                item->setFont(f);
+            }
         }
     }
     const int snap = selectedSnapshot();

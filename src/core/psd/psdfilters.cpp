@@ -24,6 +24,8 @@ namespace img::psd {
 namespace {
 
 constexpr const char* kUnsupported = "psd.unsupportedFilter";
+constexpr const char* kAutoTone = "image.autoTone";
+constexpr const char* kAutoContrast = "image.autoContrast";
 constexpr const char* kRaw = "x:psd=";
 
 // Un champ de la boîte, dans l'ordre où ActionsPanel les relève (après la case Aperçu) :
@@ -1702,7 +1704,12 @@ SmartFilter filterFromItem(const Descriptor& item)
     }
     // Niveaux, Courbes, Teinte/Saturation : le réglage entier ; Tons foncés/Tons clairs sans réglage : ses valeurs par
     // défaut (« - » : la boîte garde ses champs)
-    if (d)
+    const auto autoLevels = d && d->classId == "Lvls" ? autoLevelsEntry(*d, true) : std::nullopt;
+    if (autoLevels && autoLevels->command) {
+        f.command = autoLevels->command;
+        return f;
+    }
+    if (d && !autoLevels)
         if (auto adj = adjustmentOf(*d)) {
             f.command = adj->first;
             f.values = {"-", smartAdjustmentValue(adj->second)};
@@ -1791,6 +1798,12 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
         if (f.command == kCurves && a && a->kind == Adjustment::Kind::Curves) return itemFor(f, "Curves...", curvesDesc(*a), codeOf("Crvs"));
         if (f.command == kHueSat && a && a->kind == Adjustment::Kind::HueSaturation) return itemFor(f, "Hue/Saturation...", hueSatDesc(*a), codeOf("HStr"));
         return std::nullopt;
+    }
+    if (f.command == kAutoTone || f.command == kAutoContrast) {
+        Descriptor e("LvlA"), levels("Lvls");
+        e.with("Chnl", channelRef(0, Adjustment::ToneSpace::Rgb)).with(f.command == kAutoTone ? "auto" : "autoContrast", Value::boolean(true));
+        levels.with("Adjs", Value::listOf({Value::obj(std::move(e))}));
+        return itemFor(f, "Levels...", std::move(levels), codeOf("Lvls"));
     }
     if (f.command == kShadows) return shadowItem(f);
     const auto& all = table();
@@ -1945,6 +1958,31 @@ std::optional<FilterEvent> filterEvent(const std::string& command, const std::ve
         return FilterEvent{k.classId, named(k.name), std::move(*d)};
     }
     return std::nullopt;
+}
+
+std::optional<AutoLevelsEntry> autoLevelsEntry(const Descriptor& d, bool stored)
+{
+    static constexpr std::array<std::pair<const char*, const char*>, 8> flags{{{"auto", kAutoTone}, {"Auto", kAutoTone}, {"autoContrast", kAutoContrast}, {"AuCo", kAutoContrast},
+                                                                                 {"autoNeutrals", nullptr}, {"autoBlackWhite", nullptr}, {"autoMachineLearning", nullptr}, {"autoFaces", nullptr}}};
+    const auto* adjs = d.list("Adjs");
+    if (!adjs) return std::nullopt;
+    const Descriptor* entry = nullptr;
+    int on = 0;
+    AutoLevelsEntry found;
+    for (const Value& v : *adjs) {
+        const Descriptor* e = entryOf(v);
+        if (!e || e->get("Inpt") || e->get("Gmm ") || e->get("Otpt")) continue; // des valeurs à côté sont le résultat d'Auto
+        for (const auto& [key, command] : flags)
+            if (e->flag(key, false)) entry = e, found.command = command, ++on;
+    }
+    if (!on) return std::nullopt;
+    std::optional<Adjustment::ToneSpace> space;
+    bool known = adjs->size() == 1 && on == 1 && channelOf(*entry, space) == size_t(0);
+    if (stored) // relue sous les deux seuls noms que filterToItem écrit, et rien d'autre ne serait perdu
+        for (const auto& [key, value] : entry->items)
+            known = known && (key == "Chnl" || (key != "Auto" && key != "AuCo" && std::ranges::any_of(flags, [&](const auto& f) { return key == f.first; })));
+    if (!known) found.command = nullptr;
+    return found;
 }
 
 std::optional<Adjustment> toneAdjustment(const Descriptor& d)

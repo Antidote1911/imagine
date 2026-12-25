@@ -1,5 +1,7 @@
 #include "colordialogs.h"
 
+#include "filterdialogs.h"
+
 #include "adjustdialogs.h"
 #include "core/geometry.h"
 #include "patternpicker.h"
@@ -295,9 +297,18 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
     auto* palette = new QComboBox;
     palette->setObjectName(QStringLiteral("palette"));
     const std::pair<const char*, img::PaletteKind> palettes[] = {{QT_TRANSLATE_NOOP("Couleur", "Exacte"), img::PaletteKind::Exact}, {QT_TRANSLATE_NOOP("Couleur", "Système (Mac OS)"), img::PaletteKind::SystemMac}, {QT_TRANSLATE_NOOP("Couleur", "Système (Windows)"), img::PaletteKind::SystemWindows},
-        {QT_TRANSLATE_NOOP("Couleur", "Web"), img::PaletteKind::Web}, {QT_TRANSLATE_NOOP("Couleur", "Uniforme"), img::PaletteKind::Uniform}, {QT_TRANSLATE_NOOP("Couleur", "Perceptive"), img::PaletteKind::Perceptual}, {QT_TRANSLATE_NOOP("Couleur", "Sélective"), img::PaletteKind::Selective}, {QT_TRANSLATE_NOOP("Couleur", "Adaptative"), img::PaletteKind::Adaptive}};
+        {QT_TRANSLATE_NOOP("Couleur", "Web"), img::PaletteKind::Web}, {QT_TRANSLATE_NOOP("Couleur", "Uniforme"), img::PaletteKind::Uniform}, {QT_TRANSLATE_NOOP("Couleur", "Locale (perceptive)"), img::PaletteKind::Perceptual}, {QT_TRANSLATE_NOOP("Couleur", "Locale (sélective)"), img::PaletteKind::Selective}, {QT_TRANSLATE_NOOP("Couleur", "Locale (adaptative)"), img::PaletteKind::Adaptive}};
     for (const auto& [n, k] : palettes) palette->addItem(Couleur::tr(n), static_cast<int>(k));
+    palette->setProperty(kRankWithoutSeparators, true);
+    palette->insertSeparator(5); // après Uniforme (PhotoCraft #29025) ; les autres listes gardent leur numéro d'entrée en donnée
     palette->setCurrentIndex(palette->findData(static_cast<int>(img::PaletteKind::Selective)));
+    // Une liste dont les entrées portent leur numéro, avec un trait au-dessus de certaines
+    const auto separate = [](QComboBox* box, std::initializer_list<int> above) {
+        for (int i = 0; i < box->count(); ++i) box->setItemData(i, i);
+        int added = 0;
+        for (const int i : above) box->insertSeparator(i + added++);
+        box->setProperty(kRankWithoutSeparators, true);
+    };
     auto* count = new QSpinBox;
     count->setObjectName(QStringLiteral("colors"));
     count->setRange(2, 256);
@@ -305,16 +316,19 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
     auto* forced = new QComboBox;
     forced->setObjectName(QStringLiteral("forced"));
     for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Aucune"), QT_TRANSLATE_NOOP("Couleur", "Noir et blanc"), QT_TRANSLATE_NOOP("Couleur", "Primaires"), QT_TRANSLATE_NOOP("Couleur", "Web")}) forced->addItem(Couleur::tr(n));
-    forced->setCurrentIndex(1);
+    separate(forced, {1});
+    forced->setCurrentIndex(forced->findData(1));
     auto* transparency = check(Couleur::tr("Transparence"), "transparency", true);
     auto* matte = new QComboBox;
     matte->setObjectName(QStringLiteral("matte"));
-    for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Aucun"), QT_TRANSLATE_NOOP("Couleur", "Couleur de premier plan"), QT_TRANSLATE_NOOP("Couleur", "Couleur d'arrière-plan"), QT_TRANSLATE_NOOP("Couleur", "Blanc"), QT_TRANSLATE_NOOP("Couleur", "Noir"), QT_TRANSLATE_NOOP("Couleur", "Gris 50 %"), QT_TRANSLATE_NOOP("Couleur", "Gris Netscape"), QT_TRANSLATE_NOOP("Couleur", "Autre…")}) matte->addItem(Couleur::tr(n));
+    for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Aucun"), QT_TRANSLATE_NOOP("Couleur", "Couleur de premier plan"), QT_TRANSLATE_NOOP("Couleur", "Couleur d'arrière-plan"), QT_TRANSLATE_NOOP("Couleur", "Blanc"), QT_TRANSLATE_NOOP("Couleur", "Noir"), QT_TRANSLATE_NOOP("Couleur", "Gris 50 %"), QT_TRANSLATE_NOOP("Couleur", "Gris Netscape"), QT_TRANSLATE_NOOP("Couleur", "Personnalisé…")}) matte->addItem(Couleur::tr(n));
+    separate(matte, {1, 7});
     auto* other = new ColorSwatch(Qt::white, [&] { d.changed(); });
     auto* dither = new QComboBox;
     dither->setObjectName(QStringLiteral("dither"));
     for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Aucun"), QT_TRANSLATE_NOOP("Couleur", "Diffusion"), QT_TRANSLATE_NOOP("Couleur", "Motif"), QT_TRANSLATE_NOOP("Couleur", "Bruit")}) dither->addItem(Couleur::tr(n));
-    dither->setCurrentIndex(1);
+    separate(dither, {1});
+    dither->setCurrentIndex(dither->findData(1));
     auto* amount = new QSpinBox;
     amount->setObjectName(QStringLiteral("amount"));
     amount->setRange(0, 100);
@@ -335,8 +349,8 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
     d.form->addRow(Couleur::tr("Quantité :"), amount);
     d.form->addRow(refused);
     const auto enable = [&] {
-        other->setVisible(matte->currentIndex() == 7);
-        amount->setEnabled(dither->currentIndex() > 0);
+        other->setVisible(matte->currentData().toInt() == 7);
+        amount->setEnabled(dither->currentData().toInt() > 0);
         const auto k = static_cast<img::PaletteKind>(palette->currentData().toInt());
         const bool fixed = k == img::PaletteKind::Exact || k == img::PaletteKind::SystemMac || k == img::PaletteKind::SystemWindows || k == img::PaletteKind::Web;
         count->setEnabled(!fixed);
@@ -353,12 +367,12 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
         img::IndexedOptions o;
         o.palette = static_cast<img::PaletteKind>(palette->currentData().toInt());
         o.colors = count->value();
-        o.forced = static_cast<img::ForcedColors>(forced->currentIndex());
+        o.forced = static_cast<img::ForcedColors>(forced->currentData().toInt());
         o.transparency = transparency->isChecked();
-        o.dither = static_cast<img::DitherKind>(dither->currentIndex());
+        o.dither = static_cast<img::DitherKind>(dither->currentData().toInt());
         o.amount = static_cast<float>(amount->value()) / 100.f;
         const auto rgb = [](int r, int g, int b) { return std::array<float, 3>{static_cast<float>(r) / 255.f, static_cast<float>(g) / 255.f, static_cast<float>(b) / 255.f}; };
-        switch (matte->currentIndex()) {
+        switch (matte->currentData().toInt()) {
         case 1: o.matte = rgb(colors.foreground.r, colors.foreground.g, colors.foreground.b); break;
         case 2: o.matte = rgb(colors.background.r, colors.background.g, colors.background.b); break;
         case 3: o.matte = rgb(255, 255, 255); break;

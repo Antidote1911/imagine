@@ -96,6 +96,10 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 
 En dernier : il peut beaucoup alourdir les documents.
 
-- [ ] Enregistrer l'historique avec le document, au choix et désactivé au départ, avec une limite de taille.
-- [ ] Reprendre Annuler après réouverture ; avertir que d'anciens contenus restent dans le fichier, et pouvoir les purger.
-- [ ] Branches : revenir en arrière puis modifier sans perdre la suite, et passer d'une branche à l'autre.
+- [x] Enregistrer l'historique avec le document, au choix et désactivé au départ, avec une limite de taille (500 Mo) ; tuiles
+      partagées écrites une fois (série 271).
+- [x] Reprendre Annuler, les instantanés et la source après réouverture ; un historique abîmé ou trop grand n'empêche jamais
+      d'ouvrir le document. Avertissement à l'activation, purge du fichier, rien dans les autres formats (série 271).
+- [x] Branches : garder la suite, passer de l'une à l'autre, renommer, supprimer (série 271).
+- [ ] Relire un très gros historique vers le disque de travail quand la mémoire ne suffit pas (aujourd'hui : laissé de côté, avec
+      un message).

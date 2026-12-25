@@ -5494,16 +5494,16 @@ D: default colors — X: swap</translation>
         <translation>Uniform</translation>
     </message>
     <message>
-        <source>Perceptive</source>
-        <translation>Perceptual</translation>
+        <source>Locale (perceptive)</source>
+        <translation>Local (Perceptual)</translation>
     </message>
     <message>
-        <source>Sélective</source>
-        <translation>Selective</translation>
+        <source>Locale (sélective)</source>
+        <translation>Local (Selective)</translation>
     </message>
     <message>
-        <source>Adaptative</source>
-        <translation>Adaptive</translation>
+        <source>Locale (adaptative)</source>
+        <translation>Local (Adaptive)</translation>
     </message>
     <message>
         <source>Aucune</source>
@@ -5550,8 +5550,8 @@ D: default colors — X: swap</translation>
         <translation>Netscape Gray</translation>
     </message>
     <message>
-        <source>Autre…</source>
-        <translation>Other…</translation>
+        <source>Personnalisé…</source>
+        <translation>Custom…</translation>
     </message>
     <message>
         <source>Diffusion</source>
@@ -8203,6 +8203,68 @@ or drop a file in the window.</translation>
     <message>
         <source>Instantané d&apos;ouverture</source>
         <translation>Open Snapshot</translation>
+    </message>
+    <message>
+        <source>Enregistrer l&apos;historique avec le document</source>
+        <translation>Save History with Document</translation>
+    </message>
+    <message>
+        <source>Purger l&apos;historique du fichier…</source>
+        <translation>Purge History from File…</translation>
+    </message>
+    <message>
+        <source>Le fichier .imagine gardera tous les états, les branches et les instantanés de ce document, dans la limite de %1 Mo.</source>
+        <translation>The .imagine file will keep all the states, branches and snapshots of this document, up to %1 MB.</translation>
+    </message>
+    <message>
+        <source>Attention : ce que vous avez supprimé reste alors dans le fichier (calques effacés, zones recadrées, anciens textes). Avant de le donner, choisissez « Purger l&apos;historique du fichier… » dans le menu du panneau Historique, ou envoyez une copie dans un autre format : elle n&apos;a jamais d&apos;historique.</source>
+        <translation>Please note: what you have deleted then stays in the file (deleted layers, cropped areas, old text). Before giving it to someone, choose “Purge History from File…” in the History panel menu, or send a copy in another format: it never has a history.</translation>
+    </message>
+    <message>
+        <source> Mo</source>
+        <translation> MB</translation>
+    </message>
+    <message>
+        <source>Historique enregistré avec un document, au plus :</source>
+        <translation>History saved with a document, at most:</translation>
+    </message>
+    <message>
+        <source>Au-delà, les états les plus éloignés de l&apos;état actuel ne vont pas dans le fichier. La source de la Forme d&apos;historique et les instantanés passent avant eux.</source>
+        <translation>Beyond this, the states farthest from the current one do not go into the file. The History Brush source and the snapshots come before them.</translation>
+    </message>
+    <message>
+        <source>Renommer la branche</source>
+        <translation>Rename Branch</translation>
+    </message>
+    <message>
+        <source>Renommer la branche…</source>
+        <translation>Rename Branch…</translation>
+    </message>
+    <message>
+        <source>Passer à cette branche</source>
+        <translation>Switch to This Branch</translation>
+    </message>
+    <message>
+        <source>Supprimer la branche</source>
+        <translation>Delete Branch</translation>
+    </message>
+    <message>
+        <source>%1 (actuelle)</source>
+        <translation>%1 (current)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 : %n état(s) depuis « %2 »</source>
+        <translation>
+            <numerusform>%1: %n state from “%2”</numerusform>
+            <numerusform>%1: %n states from “%2”</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 : %n état(s)</source>
+        <translation>
+            <numerusform>%1: %n state</numerusform>
+            <numerusform>%1: %n states</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -10982,6 +11044,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Impossible d'exécuter la commande : la zone sélectionnée est vide.</source>
         <translation>Could not complete the command because the selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Impossible d'exécuter la commande Flou uniforme : la zone sélectionnée est vide.</source>
+        <translation>Could not complete the Box Blur command because the selected area is empty.</translation>
     </message>
     <message>
         <source>Autre…</source>
@@ -15695,6 +15761,46 @@ Do you want to continue?</translation>
     <message>
         <source>Ce masque est calculé d&apos;après l&apos;image. Pour le peindre, il doit être converti en masque peint, avec ses valeurs d&apos;aujourd&apos;hui ; il ne suivra plus l&apos;image. Convertir le masque ?</source>
         <translation>This mask is computed from the image. To paint on it, it must be converted to a painted mask with its current values; it will no longer follow the image. Convert the mask?</translation>
+    </message>
+    <message>
+        <source>Historique perdu</source>
+        <translation>History Lost</translation>
+    </message>
+    <message>
+        <source>L&apos;historique enregistré avec « %1 » n&apos;a pas pu être relu. Le document lui-même est entier.</source>
+        <translation>The history saved with “%1” could not be read. The document itself is intact.</translation>
+    </message>
+    <message>
+        <source>Le prochain enregistrement le remplacera par celui qui commence maintenant.</source>
+        <translation>The next save will replace it with the one that starts now.</translation>
+    </message>
+    <message>
+        <source>Purger l&apos;historique du fichier</source>
+        <translation>Purge History from File</translation>
+    </message>
+    <message>
+        <source>Tous les états, les branches et les instantanés de « %1 » seront effacés. Seul le document tel qu&apos;il est reste.</source>
+        <translation>All the states, branches and snapshots of “%1” will be erased. Only the document as it is now remains.</translation>
+    </message>
+    <message>
+        <source>Le document est enregistré aussitôt, avec ses modifications en cours, pour que son fichier ne les contienne plus. Les copies déjà faites de ce fichier ne changent pas.</source>
+        <translation>The document is saved right away, with its pending changes, so that its file no longer contains them. Copies already made of this file do not change.</translation>
+    </message>
+    <message>
+        <source>Ce document n&apos;a pas encore de fichier .imagine.</source>
+        <translation>This document does not have an .imagine file yet.</translation>
+    </message>
+    <message>
+        <source>Cette opération ne peut pas être annulée.</source>
+        <translation>This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Purger et enregistrer</source>
+        <translation>Purge and Save</translation>
+    </message>
+    <message>
+        <source>Purger</source>
+        <translation>Purge</translation>
     </message>
 </context>
 <context>
@@ -22013,8 +22119,8 @@ Do you want to continue?</translation>
         <translation>This Levels file is invalid or incompatible with the available channels.</translation>
     </message>
     <message>
-        <source>Réglages Tons foncés/Tons clairs (*.json)</source>
-        <translation>Shadows/Highlights settings (*.json)</translation>
+        <source>Réglages Tons foncés/Tons clairs (*.shh *.SHH *.json)</source>
+        <translation>Shadows/Highlights settings (*.shh *.SHH *.json)</translation>
     </message>
     <message>
         <source>Ce fichier de réglages Tons foncés/Tons clairs est invalide.</source>
@@ -26336,6 +26442,10 @@ Do you want to continue?</translation>
 <context>
     <name>SaveForWebDialog</name>
     <message>
+        <source>Sans titre</source>
+        <translation>Untitled</translation>
+    </message>
+    <message>
         <source>Enregistrer pour le web (hérité)</source>
         <translation>Save for Web (Legacy)</translation>
     </message>
@@ -28521,6 +28631,25 @@ Do you want to continue?</translation>
     <message>
         <source>Convertir en masque peint</source>
         <translation>Convert to Painted Mask</translation>
+    </message>
+    <message>
+        <source>Historique : %1 états sur %2 enregistrés, le reste n&apos;a pas pu être relu sur le disque de travail.</source>
+        <translation>History: %1 of %2 states saved; the rest could not be read back from the scratch disk.</translation>
+    </message>
+    <message>
+        <source>Historique : %1 états sur %2 enregistrés, les plus éloignés dépassent la limite de %3 Mo.</source>
+        <translation>History: %1 of %2 states saved; the farthest ones exceed the limit of %3 MB.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n instantané(s) laissé(s).</source>
+        <translation>
+            <numerusform>%n snapshot left out.</numerusform>
+            <numerusform>%n snapshots left out.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Branche %1</source>
+        <translation>Branch %1</translation>
     </message>
 </context>
 <context>
@@ -35063,6 +35192,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>un PSD ne connaît pas les masques dynamiques : il garde leurs valeurs d&apos;aujourd&apos;hui. Conservez un fichier Imagine pour qu&apos;ils suivent l&apos;image</source>
         <translation>a PSD has no dynamic masks: it keeps their current values. Keep an Imagine file so that they follow the image</translation>
+    </message>
+    <message>
+        <source>L&apos;historique de ce fichier est endommagé.</source>
+        <translation>The history in this file is damaged.</translation>
+    </message>
+    <message>
+        <source>L&apos;historique de ce fichier demande plus de mémoire que cet ordinateur ne peut lui en donner.</source>
+        <translation>The history in this file needs more memory than this computer can give it.</translation>
     </message>
     <message>
         <source>Courbes de fusion</source>

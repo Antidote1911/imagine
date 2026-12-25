@@ -125,12 +125,28 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable
   sans lien, environ 0,4 ms de plus par état avec 2 à 10 calques liés. `.imagine` version 7 seulement si utilisé ; PSD et TIFF avec un avertissement.
   Essais `testPropertyLink*`, `propertyLink*`, `ownGestureSteps`. Sans ce lien, 114 fichiers comparés à ceux d'avant : identiques à l'octet.
+- [x] Historique enregistré dans le `.imagine`, au choix, avec limite de taille, purge et branches (propre à Imagine), série 271
+      (`affinity.md`, 8). Format version 9 seulement quand un historique est présent.
+- [ ] Tranche d'après un calque : le lien se perd à la réouverture d'un `.imagine`.
 - [x] Neuf calques de filtre de plus, série 270 (`affinity.md`, 7) : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de
   niveau, Soufflerie, TSL/TSI, Couleurs NTSC ; Cristallisation : points gardés dans une table, résultat identique au bit près. Essais
   `testFilterLayers`, `testReducedPile`, `filterLayerMenu`.
 - Contrôle des séries 263, 266 et 267, réunies : 1007 essais d'interface et `core_test` sans échec ; 165 essais liés sous AddressSanitizer et UBSan
   et 13 du cœur sous ThreadSanitizer, aucun défaut. `dynamicMaskStroke`, qui laissait le lissage du pinceau, échouait : corrigé et rejoué 36 fois,
   dont 18 sous AddressSanitizer. Le calcul en direct de l'interface n'est pas passé sous ThreadSanitizer.
+- Contrôle des séries 269 et 270 : 1009 essais d'interface et `core_test` sans échec ; 29 essais liés sous AddressSanitizer et UBSan, 6 du cœur
+  sous ThreadSanitizer, aucun défaut. Série 268, réunie ensuite : 1010 essais d'interface et `core_test` ; 29 et 11 essais, aucun défaut.
+- [x] PhotoCraft, moteur et filtres (`a12f180f62` à `286535521e`, premier lot), série 273 : bruit, Antipoussière, Diffusion, désentrelacement, noyau
+  personnalisé, Cristallisation, Extrusion, Flou, demi-teintes en Lab, Grain, palettes et Couleurs indexées (menus dans l'ordre de Photoshop),
+  Recouvrement (ordre des encres, Multicouche issu du CMJN, 8 bits), Tons foncés/Tons clairs (`.shh`, forme étendue retenue), Améliorer la
+  luminosité et le contraste, couleurs localisées, pipettes de Niveaux en CMJN et Lab, Niveaux enregistré par Auto dans un PSD ou un `.atn`,
+  Taille de l'image toujours sur Automatique, titre de la page web, ordre de Tout fermer, calque vide refusé (Flou uniforme, Réduction du bruit),
+  filtres coupés sur une image en Couleurs indexées, Purger hors des actions. L'ouverture de Transformer la
+  sélection et de Déformation de la marionnette s'enregistrait à tort comme une étape (virgule oubliée dans la liste des commandes) : corrigé.
+- [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
+  lus d'un PSD (#27126), Taille de l'image avec réduction du bruit (#14792), Nouveau document (#25926, #26007), Enregistrer sous (#26060, #29163),
+  rechargement d'un fichier modifié ailleurs (#21594, #25927), fermeture (#27768, #27772), GIF avec perte (#26483), Camera Raw (#29129, #31103,
+  #32312), évènements de script (#26526, #26530), Étendre dans les actions (#26985), noyau retenu (#27890), Dispersion sur fond blanc.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

@@ -8,6 +8,8 @@
 #include "smartobject.h"
 #include "rawfile.h"
 #include "camerasettings.h"
+#include "tilescratch.h"
+#include "video.h"
 
 #include "translate.h"
 
@@ -17,6 +19,7 @@
 #include <map>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <bit>
 #include <cstdlib>
 #include <cmath>
@@ -29,8 +32,8 @@ namespace {
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés, la 4 les masques dynamiques, la 5 les plages de fusion par courbes, la 6 les liens par propriété, la 7 les filtres
-// ajoutés après la Dispersion. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 8;
+// ajoutés après la Dispersion, la 8 l'historique. Un fichier porte la plus petite version qui suffit à le lire.
+constexpr uint32_t kVersion = 9;
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
@@ -54,14 +57,17 @@ constexpr BlendKey kBlendKeys[] = {
     {BlendMode::PaintNetColorBurn, "pBrn"}, {BlendMode::PaintNetColorDodge, "pDdg"},
 };
 
-std::vector<uint8_t> deflated(std::span<const uint8_t> raw)
+std::vector<uint8_t> deflated(std::span<const uint8_t> raw, int level = 6)
 {
     uLongf len = compressBound(static_cast<uLong>(raw.size()));
     std::vector<uint8_t> buf(len);
-    compress2(buf.data(), &len, raw.data(), static_cast<uLong>(raw.size()), 6); // ne peut pas échouer : le tampon est assez grand
+    compress2(buf.data(), &len, raw.data(), static_cast<uLong>(raw.size()), level); // ne peut pas échouer : le tampon est assez grand
     buf.resize(len);
     return buf;
 }
+
+class HistoryWriter; // plus bas : un document écrit dans la table de l'historique y désigne ses tuiles par leur rang
+class HistoryReader;
 
 // Écrit dans out ou, si un puits est donné, dans ce puits au fur et à mesure : out n'en garde alors que la fin. Si un magasin
 // est donné, les gros morceaux y vont, et out garde tout le reste
@@ -72,6 +78,7 @@ public:
     explicit Writer(const StorePiece& store) : store_(&store) {}
     std::vector<uint8_t> out;
     std::vector<PieceCut> cuts;
+    HistoryWriter* history = nullptr;
 
     bool ok() const { return ok_; }
     void bytes(const void* p, size_t n)
@@ -125,6 +132,13 @@ public:
         return beginSize();
     }
     void endChunk(uint64_t start) { endSize(start); }
+    // Sans magasin seulement : les octets écrits jusqu'ici, et un retour à une position passée
+    uint64_t pos() const { return base_ + out.size(); }
+    void rewind(uint64_t to)
+    {
+        if (to >= base_) out.resize(static_cast<size_t>(to - base_));
+        else out.clear(), base_ = to;
+    }
     void packed(const std::vector<uint8_t>& z)
     {
         u32(static_cast<uint32_t>(z.size()));
@@ -207,6 +221,8 @@ class Reader {
 public:
     Reader(const uint8_t* p, size_t n) : memory_(p), end_(n) {}
     explicit Reader(const FileSource& s) : source_(&s), end_(s.size), ahead_(1 << 12) {}
+
+    HistoryReader* history = nullptr; // d'un état de l'historique ; ses parties l'ont aussi
 
     bool ok() const { return ok_; }
     uint64_t left() const { return end_ - pos_; }
@@ -303,8 +319,10 @@ private:
 struct TileParts {
     std::vector<uint8_t> raw[2];
 };
+template <class Put> bool readHistoryTiles(Reader& c, uint32_t n, Put put); // les mêmes, par leur rang
 template <class Make, class Put> bool readTiles(Reader& c, uint32_t n, std::array<size_t, 2> sizes, bool placed, Make make, Put put)
 {
+    if (c.history) return readHistoryTiles(c, n, put);
     struct Item {
         int tx = 0, ty = 0;
         std::vector<uint8_t> packed[2];
@@ -347,6 +365,230 @@ template <class Make, class Put> bool readTiles(Reader& c, uint32_t n, std::arra
         }
     }
     return inside || !c.ok();
+}
+
+// ---------------------------------------------------------------- la table de l'historique
+
+// Un flux gardé à part : ses octets, et le rang des gros morceaux qui s'y insèrent, avec leur place
+struct HistoryBlob {
+    std::vector<uint8_t> bytes;
+    std::vector<std::pair<uint64_t, uint32_t>> cuts;
+    bool operator==(const HistoryBlob&) const = default;
+};
+
+// Ce que le fichier d'un document contient, dans un ordre que sa lecture retrouve : l'historique y prend ce qu'il partage
+struct DocumentParts {
+    struct Contents {
+        std::shared_ptr<const Document> doc;
+        std::shared_ptr<const RawSource> raw;
+    };
+    std::vector<const TileBuffer*> buffers;
+    std::vector<const Mask*> masks;
+    std::vector<Contents> contents;
+    std::vector<std::shared_ptr<const Document>> written; // contenus vidéo, tels que writeDocument les écrit
+    void add(const Document& doc)
+    {
+        std::map<std::pair<uint64_t, const Document*>, bool> met; // écrits une fois, comme par writeDocument
+        for (const Layer& l : doc.layers()) {
+            buffers.push_back(&l.pixels);
+            if (isVideo(l)) {
+                std::unordered_set<const Plane*> frames;
+                const auto each = [&](const std::vector<VideoFrame>& list) {
+                    for (const VideoFrame& f : list)
+                        if (frames.insert(f.get()).second) buffers.push_back(&f->pixels);
+                };
+                each(l.video->frames);
+                if (l.video->originals) each(*l.video->originals);
+            }
+            if (l.mask) l.mask->each([&](const LayerMask& m) { buffers.push_back(&m.pixels); });
+            if (l.showsFillRendering()) buffers.push_back(&l.fillRendering->pixels.pixels);
+            if (!l.smart) continue;
+            if (l.smart->filterMask) buffers.push_back(&l.smart->filterMask->pixels);
+            if (!l.smart->contents || !met.emplace(std::pair(l.smart->contentsId, l.smart->contents.get()), true).second) continue;
+            contents.push_back({l.smart->contents, l.smart->raw});
+            if (std::ranges::any_of(l.smart->contents->layers(), [](const Layer& o) { return o.video != nullptr; })) {
+                auto stored = std::make_shared<Document>(*l.smart->contents);
+                storeVideo(*stored);
+                written.push_back(stored);
+                add(*stored);
+            } else add(*l.smart->contents);
+        }
+        for (const AlphaChannel& a : doc.channels) buffers.push_back(&a.plane.pixels);
+        if (doc.hasSelection()) masks.push_back(&doc.selection());
+        if (doc.color.table && doc.color.indices) masks.push_back(doc.color.indices.get());
+    }
+};
+
+constexpr size_t kTilePixels = static_cast<size_t>(kTile) * kTile;
+constexpr int kHistoryLevel = 3; // les tuiles de l'historique : à 0,5 % près la taille du niveau du document (6), un quart plus vite
+
+// Écrit les états d'un historique à la suite du document. Tout ce qui est partagé n'y va qu'une fois : une tuile, un calque
+// inchangé, le contenu d'un objet dynamique, une source RAW, un gros morceau d'octets
+class HistoryWriter {
+public:
+    // Pour chaque genre, ce que désigne un rang de la table : une part du document (le reste est nul), ou des octets écrits ici
+    struct TileAt {
+        bool mask = false;
+        uint32_t buffer = UINT32_MAX; // du document ; key : la clé de la tuile, ou son rang dans un masque
+        uint64_t key = 0;
+        uint64_t at = 0;
+        uint32_t crc = 0;
+        PixelFormat format;
+        uint8_t grayBytes = 1;
+        std::array<uint32_t, SpilledTile::Parts> raw{}, stored{};
+    };
+    struct PieceAt {
+        uint64_t at = 0, size = 0;
+        uint32_t crc = 0;
+    };
+    struct Shared { // un contenu ou une source RAW
+        uint32_t contents = UINT32_MAX; // du document
+        HistoryBlob blob;
+    };
+
+    HistoryWriter(Writer& to, const DocumentParts& doc, uint64_t limit);
+    uint32_t tile(const std::shared_ptr<const Tile>& t);
+    uint32_t mask(const std::shared_ptr<MaskTile>& t);
+    void writeTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>& keys);
+    uint32_t contents(const std::shared_ptr<const Document>& doc);
+    uint32_t raw(const std::shared_ptr<const RawSource>& r);
+    uint32_t layer(const std::function<void(Writer&)>& write);
+    HistoryBlob blob(const std::function<void(Writer&)>& write);
+    // Écrit un état et ce qui lui manque encore. Rien s'il dépasse la limite (sauf always) ou si une de ses tuiles est
+    // illisible : tout est alors comme avant lui
+    std::optional<HistoryBlob> state(const Document& doc, bool always, bool& unreadable);
+    void finish(const Document& doc, const DocumentParts& parts, const std::function<void(Writer&)>& states);
+    uint64_t used() const { return to_.pos() - start_ + inTable_; }
+
+private:
+    struct Waiting {
+        uint32_t rank;
+        std::shared_ptr<const Tile> tile;
+        std::shared_ptr<const MaskTile> mask;
+    };
+    enum class Flush { Done, Full, Unreadable };
+    Flush flush(bool always);
+    uint32_t piece(std::span<const uint8_t> raw, bool deflate, uint64_t& size);
+    static void put(Writer& w, const HistoryBlob& b);
+
+    Writer& to_;
+    const uint64_t start_, limit_;
+    uint64_t inTable_ = 0; // octets que prendra la table
+    std::vector<TileAt> tiles_;
+    std::vector<PieceAt> pieces_;
+    std::vector<HistoryBlob> layers_;
+    std::vector<Shared> contents_, raws_;
+    std::unordered_map<const void*, uint32_t> knownTiles_, knownContents_, knownRaws_;
+    std::unordered_map<const void*, std::pair<uint32_t, uint64_t>> ofDocument_; // tuiles du document : tampon et clé
+    std::unordered_map<const void*, uint32_t> contentsOfDocument_;
+    std::map<std::array<uint64_t, 4>, uint32_t> pieceRanks_; // empreinte, taille et compression
+    std::unordered_multimap<size_t, uint32_t> layerRanks_;
+    std::vector<Waiting> waiting_;
+};
+
+// Relit la table et rend ce que ses rangs désignent, chaque chose une seule fois
+class HistoryReader {
+public:
+    HistoryReader(const FileSource& file, const HistoryPlace& place, const Document& opened, uint64_t room);
+    // Lit la table et toutes les tuiles ; faux : abîmé, ou trop grand (tooBig)
+    bool open(std::string& error);
+    bool states(StoredHistory& out, std::string& error);
+
+    std::shared_ptr<Tile> tile(uint32_t rank) const { return rank < tiles_.size() ? tiles_[rank] : nullptr; }
+    // Un masque sans cette tuile l'a perdue parce qu'elle était vide : give n'est alors pas appelé
+    template <class Give> bool mask(uint32_t rank, Give give) const
+    {
+        if (rank >= tiles_.size() || !isMask_[rank]) return false;
+        if (masks_[rank]) give(masks_[rank]);
+        return true;
+    }
+    Reader layer(uint32_t rank);
+    const Layer* knownLayer(uint32_t rank, PixelFormat format) const
+    {
+        const auto it = layers_.find({rank, static_cast<int>(format.mode), static_cast<int>(format.sample)});
+        return it == layers_.end() ? nullptr : &it->second;
+    }
+    void keep(uint32_t rank, PixelFormat format, Layer l) { layers_.emplace(std::tuple(rank, static_cast<int>(format.mode), static_cast<int>(format.sample)), std::move(l)); }
+    std::shared_ptr<const Document> contents(uint32_t rank, std::string& why);
+    std::shared_ptr<const RawSource> raw(uint32_t rank);
+    // Les identifiants du programme qui a écrit deviennent les nôtres, les mêmes dans tous les états et dans le document
+    uint64_t uid(uint64_t written)
+    {
+        const auto [it, fresh] = uids_.try_emplace(written);
+        if (fresh) it->second = newLayerUid();
+        return it->second;
+    }
+    uint64_t knownUid(uint64_t written) const
+    {
+        const auto it = uids_.find(written);
+        return it == uids_.end() ? written : it->second;
+    }
+    uint64_t contentsId(uint64_t written)
+    {
+        const auto [it, fresh] = contentsIds_.try_emplace(written);
+        if (fresh) it->second = SmartObject().contentsId;
+        return it->second;
+    }
+    bool spend(uint64_t bytes)
+    {
+        if (bytes > room_) return !(full_ = true);
+        room_ -= bytes;
+        return true;
+    }
+    bool spend(const Layer& l) { return spend(1024 + 64 * static_cast<uint64_t>(l.pixels.tiles().size())); } // une copie du calque
+    static std::string tooBig() { return img::translate("core", "L'historique de ce fichier demande plus de mémoire que cet ordinateur ne peut lui en donner."); }
+
+private:
+    struct SharedAt {
+        uint32_t contents = UINT32_MAX;
+        HistoryBlob blob;
+    };
+    Reader reader(const HistoryBlob& b);
+    bool blob(Reader& c, HistoryBlob& out);
+    bool state(Reader& c, StoredState& out, std::string& error);
+
+    const FileSource& file_;
+    const HistoryPlace place_;
+    const Document& opened_;
+    DocumentParts parts_;
+    uint64_t room_;
+    bool full_ = false;
+    std::vector<uint8_t> table_;
+    uint64_t statesAt_ = 0;
+    std::vector<std::shared_ptr<Tile>> tiles_;
+    std::vector<std::shared_ptr<MaskTile>> masks_; // au même rang
+    std::vector<uint8_t> isMask_;
+    std::vector<HistoryWriter::PieceAt> pieces_;
+    std::vector<HistoryBlob> layerBlobs_;
+    std::vector<SharedAt> contentsAt_, rawsAt_;
+    std::map<std::tuple<uint32_t, int, int>, Layer> layers_;
+    std::map<uint32_t, std::shared_ptr<const Document>> contents_;
+    std::map<uint32_t, std::shared_ptr<const RawSource>> raws_;
+    uint32_t below_ = UINT32_MAX; // un contenu ne tient que ceux qui le précèdent dans la table
+    std::unordered_map<uint64_t, uint64_t> uids_, contentsIds_;
+    std::vector<std::shared_ptr<const std::vector<uint8_t>>> held_; // les flux en cours de lecture
+};
+
+template <class Put> bool readHistoryTiles(Reader& c, uint32_t n, Put put)
+{
+    if (n > c.left() / 12) c.fail();
+    for (uint32_t i = 0; i < n && c.ok(); ++i) {
+        const int tx = c.i32(), ty = c.i32();
+        std::shared_ptr<Tile> t = c.history->tile(c.u32());
+        if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile) return false;
+        if (!t) c.fail();
+        else put(tx, ty, std::move(t));
+    }
+    return true;
+}
+
+// Une tuile dont les valeurs exactes sont dans un autre format que celui du document (nullptr : l'image 8 bits suffit) les perd
+std::shared_ptr<Tile> exactAs(std::shared_ptr<Tile> t, const DocumentColor* c)
+{
+    if (!t->native || (c && t->native->format == c->format)) return t;
+    auto plain = std::make_shared<Tile>(nullptr);
+    plain->px = t->px;
+    return plain;
 }
 
 // Couleur aux valeurs d'un document 32 bits (ToolColor::light)
@@ -566,6 +808,7 @@ std::shared_ptr<Tile> grayTile(TileParts& parts)
 }
 void writeGrayTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>& keys)
 {
+    if (w.history) return w.history->writeTiles(w, b, keys);
     writeTiles(w, keys.size(), 1, [&](size_t k) {
         w.i32(tileKeyX(keys[k]));
         w.i32(tileKeyY(keys[k]));
@@ -739,6 +982,7 @@ void unshuffleNative(const std::vector<uint8_t>& in, NativePixels& n)
 // Les tuiles d'un tampon : l'image 8 bits (shown), puis ses valeurs exactes (exact)
 void writePixelTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>& keys, bool shown, const DocumentColor* exact)
 {
+    if (w.history) return w.history->writeTiles(w, b, keys);
     writeTiles(w, keys.size(), (shown ? 1 : 0) + (exact ? 1 : 0), [&](size_t k) {
         w.i32(tileKeyX(keys[k]));
         w.i32(tileKeyY(keys[k]));
@@ -758,7 +1002,7 @@ void writePixelTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>
 void writeCoverageTiles(Writer& w, const char* name, const TileBuffer& b, SampleType depth)
 {
     const std::shared_ptr<const DocumentColor>& color = coverageColor(depth);
-    if (!color || b.tiles().empty()) return;
+    if (!color || b.tiles().empty() || w.history) return; // une tuile de l'historique a déjà ses valeurs exactes
     std::vector<uint64_t> keys;
     for (const auto& [k, t] : b.tiles()) keys.push_back(k);
     std::sort(keys.begin(), keys.end());
@@ -781,7 +1025,8 @@ void writeMask(Writer& w, const Mask& m)
             if (!t) continue;
             w.i32(tx);
             w.i32(ty);
-            w.compressed(t->v.data(), t->v.size());
+            if (w.history) w.u32(w.history->mask(m.tiles()[static_cast<size_t>(ty) * m.tilesX() + tx]));
+            else w.compressed(t->v.data(), t->v.size());
         }
     }
 }
@@ -790,6 +1035,10 @@ bool readMask(Reader& r, Mask& m)
     const uint32_t tiles = r.u32();
     for (uint32_t i = 0; i < tiles && r.ok(); ++i) {
         const int tx = r.i32(), ty = r.i32();
+        if (r.history) {
+            if (!r.history->mask(r.u32(), [&](std::shared_ptr<MaskTile> t) { m.setTile(tx, ty, std::move(t)); })) return false;
+            continue;
+        }
         auto t = std::make_shared<MaskTile>();
         if (!r.inflateInto(t->v.data(), t->v.size())) return false;
         m.setTile(tx, ty, std::move(t)); // hors du document : ignorée
@@ -903,6 +1152,10 @@ void writeVideo(Writer& w, const VideoData& v, const DocumentColor& color)
     writeString(w, v.path);
     w.u32(static_cast<uint32_t>(tiles.size()));
     for (const auto& t : tiles) {
+        if (w.history) {
+            w.u32(w.history->tile(t));
+            continue;
+        }
         const auto open = openTile(t);
         w.compressed(open->px.data(), open->px.size());
         if (color.format.plainRgb8()) continue;
@@ -945,6 +1198,12 @@ std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color
     std::vector<std::shared_ptr<Tile>> tiles;
     std::vector<uint8_t> raw(static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()));
     for (uint32_t i = 0; i < tileCount; ++i) {
+        if (c.history) {
+            auto known = c.history->tile(c.u32());
+            if (!known) return nullptr;
+            tiles.push_back(exactAs(std::move(known), color.format.plainRgb8() ? nullptr : &color));
+            continue;
+        }
         auto t = std::make_shared<Tile>();
         if (!c.inflateInto(t->px.data(), t->px.size())) return nullptr;
         if (!color.format.plainRgb8()) {
@@ -1112,17 +1371,48 @@ bool readDisplaceLink(Reader& c, Displacement& d)
     return true;
 }
 
-void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> thumbnailPng)
+void writeRaw(Writer& w, const RawSource& raw)
+{
+    w.u8(static_cast<uint8_t>(raw.method));
+    writeString(w, raw.name);
+    writeString(w, crEncode(raw.settings));
+    const auto& r = raw.crop;
+    for (double v : {r.left, r.top, r.right, r.bottom, r.angle}) w.f64(v);
+    w.bytes(raw.bytes->data(), raw.bytes->size());
+}
+std::shared_ptr<const RawSource> readRaw(Reader& c)
+{
+    auto raw = std::make_shared<RawSource>();
+    const auto method = c.u8();
+    const auto name = readString(c), settings = readString(c, 32767);
+    if (!name || !settings || method > 2) return nullptr;
+    const auto decoded = crDecode(*settings);
+    raw->crop = {c.f64(), c.f64(), c.f64(), c.f64(), c.f64()};
+    if (!decoded || !raw->crop.valid() || !c.ok() || c.left() < 16 || c.left() > (2ull << 30)) return nullptr;
+    raw->method = RawDemosaic(method);
+    raw->name = *name;
+    raw->settings = *decoded;
+    const size_t size = c.left();
+    const auto* data = c.take(size);
+    if (!data) return nullptr;
+    raw->bytes = std::make_shared<const std::vector<uint8_t>>(data, data + size);
+    return raw;
+}
+
+// version : du fichier entier, si l'historique le suit
+void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> thumbnailPng, uint32_t version = 0)
 {
     // Les retouches de l'image affichée vont d'abord dans la pile de leur calque vidéo
     Document stored;
-    const bool video = std::any_of(source.layers().begin(), source.layers().end(), [](const Layer& l) { return l.video != nullptr; });
+    const bool video = !w.history && std::any_of(source.layers().begin(), source.layers().end(), [](const Layer& l) { return l.video != nullptr; });
     if (video) storeVideo(stored = source);
     const Document& doc = video ? stored : source;
     w.bytes(kMagic, 8);
-    w.u32(versionOf(doc));
-    const std::vector<int> stale = staleDisplaceLinks(doc); // une copie de secours prise avant leur calcul
-    const StaleMasks staleMasks = staleDynamicMasks(doc);
+    w.u32(version ? version : versionOf(doc));
+    // Une copie de secours prise avant leur calcul. Les tuiles d'un état de l'historique peuvent être sur le disque : il n'y a
+    // que ce qu'il dit lui-même
+    const std::vector<int> stale = w.history ? std::vector<int>() : staleDisplaceLinks(doc);
+    const StaleMasks staleMasks = w.history ? StaleMasks() : staleDynamicMasks(doc);
 
     uint64_t c = w.beginChunk("HEAD");
     w.u32(static_cast<uint32_t>(doc.width()));
@@ -1157,7 +1447,8 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
     }
 
     const bool shares = sharesProperties(doc.layers());
-    for (const Layer& l : doc.layers()) {
+    const auto writeLayer = [&](Writer& w, const Layer& l) {
+        uint64_t c = 0;
         const bool isStale = std::ranges::find(stale, static_cast<int>(&l - doc.layers().data())) != stale.end();
         c = w.beginChunk("LAYR");
         w.u32(static_cast<uint32_t>(l.name.size()));
@@ -1191,7 +1482,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.endChunk(c);
         }
         // Valeurs exactes des tuiles du calque qui précède (document 16 ou 32 bits, CMJN, Lab, gris)
-        if (!doc.color.format.plainRgb8() && !keys.empty()) {
+        if (!doc.color.format.plainRgb8() && !keys.empty() && !w.history) {
             c = w.beginChunk("LNAT");
             w.u32(static_cast<uint32_t>(keys.size()));
             writePixelTiles(w, l.pixels, keys, false, &doc.color);
@@ -1398,11 +1689,15 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
                 }
             }
             bool written = false;
-            for (const Layer& o : doc.layers()) {
+            if (w.history) {
+                w.u8(2);
+                w.u32(sm.contents ? w.history->contents(sm.contents) + 1 : 0);
+                written = true;
+            } else for (const Layer& o : doc.layers()) {
                 if (&o == &l) break;
                 written = written || (o.smart && o.smart->contentsId == sm.contentsId && o.smart->contents == sm.contents);
             }
-            w.u8(written || !sm.contents ? 1 : 0);
+            if (!w.history) w.u8(written || !sm.contents ? 1 : 0);
             if (!written && sm.contents) {
                 const uint64_t size = w.beginSize();
                 writeDocument(w, *sm.contents, {});
@@ -1428,12 +1723,12 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             // La première occurrence porte les octets d’origine. Un ancien lecteur garde le rendu LSMO.
             if (!written && sm.raw && sm.raw->bytes) {
                 c = w.beginChunk("LSRW");
-                w.u8(static_cast<uint8_t>(sm.raw->method));
-                writeString(w, sm.raw->name);
-                writeString(w, crEncode(sm.raw->settings));
-                const auto& r = sm.raw->crop;
-                for (double v : {r.left, r.top, r.right, r.bottom, r.angle}) w.f64(v);
-                w.bytes(sm.raw->bytes->data(), sm.raw->bytes->size());
+                writeRaw(w, *sm.raw);
+                w.endChunk(c);
+            }
+            if (w.history && sm.raw && sm.raw->bytes) {
+                c = w.beginChunk("LSRR");
+                w.u32(w.history->raw(sm.raw));
                 w.endChunk(c);
             }
             // Filtres dynamiques de l'objet qui précède, puis son masque filtrant
@@ -1560,6 +1855,17 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.endChunk(c);
         }
         if (l.psd) writePsdLayer(w, l);
+    };
+    for (const Layer& l : doc.layers()) {
+        if (!w.history) {
+            writeLayer(w, l);
+            continue;
+        }
+        const uint32_t rank = w.history->layer([&](Writer& apart) { writeLayer(apart, l); });
+        c = w.beginChunk("LREF");
+        w.u32(rank);
+        w.u64(l.uid);
+        w.endChunk(c);
     }
     if (doc.psd) writePsdData(w, *doc.psd);
     if (doc.timeline) {
@@ -1967,13 +2273,36 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     std::vector<std::pair<uint32_t, PathSymmetry>> symmetries; // tracés de symétrie, par rang
     double clipFlatness = 0;
     PlainTiles plainTiles;
+    std::vector<Reader> outer;                               // un état de l'historique : d'où l'on est entré dans un de ses calques
+    std::vector<std::pair<uint32_t, size_t>> freshLayers;    // ses calques lus ici pour la première fois : rang dans la table, et ici
+    std::unordered_set<uint64_t> uids;
+    std::vector<uint64_t> layerUids; // de ses calques, dans l'ordre
+    std::vector<std::pair<uint32_t, Layer>> keptLayers;
+    // Une tuile de l'historique garde ses valeurs exactes si elles sont du format attendu, et le tampon prend sa couleur
+    const auto exactTiles = [&](TileBuffer& b, const std::shared_ptr<const DocumentColor>& as) {
+        if (!r.history) return;
+        std::vector<std::pair<uint64_t, std::shared_ptr<Tile>>> other;
+        for (const auto& [k, t] : b.tiles())
+            if (auto fit = exactAs(t, as.get()); fit != t) other.emplace_back(k, std::move(fit));
+        for (auto& [k, t] : other) b.setTile(tileKeyX(k), tileKeyY(k), std::move(t));
+        b.setColor(as);
+    };
+    const auto pixelColor = [&]() -> std::shared_ptr<const DocumentColor> { return color.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(color); };
     const auto pixelTile = [](TileParts& p) {
         auto t = std::make_shared<Tile>(nullptr);
         t->px = std::move(p.raw[0]);
         return t;
     };
 
-    while (r.ok() && !ended && r.left() > 0) {
+    while (r.ok() && !ended) {
+        if (r.left() == 0) {
+            if (outer.empty()) break;
+            r = std::move(outer.back()); // le calque est lu
+            outer.pop_back();
+            if (layers.size() != freshLayers.back().second + 1) return fail(img::translate("core", "Le fichier est endommagé (calque illisible)."));
+            keptLayers.emplace_back(freshLayers.back().first, layers.back());
+            continue;
+        }
         const uint32_t tag = r.u32();
         const uint64_t len = r.u64();
         if (!r.ok() || len > r.left()) return fail(img::translate("core", "Le fichier est tronqué."));
@@ -1984,7 +2313,21 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             return true;
         };
 
-        if (is("HEAD")) {
+        if (r.history && is("LREF")) {
+            const uint32_t rank = c.u32();
+            const uint64_t uid = r.history->uid(c.u64());
+            if (!haveHead || !outer.empty() || !c.ok() || !uids.insert(uid).second) return fail(img::translate("core", "Le fichier est endommagé (calque illisible)."));
+            layerUids.push_back(uid);
+            if (const Layer* known = r.history->knownLayer(rank, color.format)) {
+                if (!r.history->spend(*known)) return fail(HistoryReader::tooBig());
+                layers.push_back(*known);
+            } else {
+                Reader inside = r.history->layer(rank);
+                if (!inside.ok() || inside.left() == 0) return fail(img::translate("core", "Le fichier est endommagé (calque illisible)."));
+                freshLayers.emplace_back(rank, layers.size());
+                outer.push_back(std::exchange(r, std::move(inside)));
+            }
+        } else if (is("HEAD")) {
             const uint32_t w = c.u32(), h = c.u32();
             expectedLayers = c.u32();
             active = c.i32();
@@ -2067,9 +2410,10 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 return fail(img::translate("core", "Le fichier est endommagé (position d'un calque invalide)."));
             const uint32_t tiles = c.u32();
             if (!readTiles(c, tiles, {static_cast<size_t>(kTile) * kTile * 4, 0}, true, pixelTile,
-                           [&](int tx, int ty, std::shared_ptr<Tile> t) { l.pixels.setTile(tx, ty, color.format.plainRgb8() ? plainTiles.shared(std::move(t)) : std::move(t)); }))
+                           [&](int tx, int ty, std::shared_ptr<Tile> t) { l.pixels.setTile(tx, ty, color.format.plainRgb8() && !r.history ? plainTiles.shared(std::move(t)) : std::move(t)); }))
                 return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
+            exactTiles(l.pixels, pixelColor());
             if (c.left() > 0) l.locks = c.u8() & (LockTransparency | LockPixels | LockPosition | LockAutoNest | LockAll);
             if (c.left() >= 5) {
                 const uint8_t flags = c.u8();
@@ -2102,6 +2446,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             LayerMask m;
             std::string why;
             if (!readLayerMask(c, m, why)) return fail(why);
+            exactTiles(m.pixels, coverageColor(color.format.sample));
             layers.back().mask = std::move(m);
         } else if (is("LMCB")) {
             const bool alone = version >= 4 && !layers.empty() && layers.back().mask && !moreMasks.contains(layers.size());
@@ -2118,6 +2463,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             std::string why;
             if (!readMaskRole(c, role)) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
             if (!readLayerMask(c, m, why)) return fail(why);
+            exactTiles(m.pixels, coverageColor(color.format.sample));
             m.op = role.op;
             m.inverted = role.inverted;
             m.name = std::move(role.name);
@@ -2205,8 +2551,9 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                     t->native = std::move(n);
                 }
                 return t;
-            }, [&](int tx, int ty, std::shared_ptr<Tile> t) { shown.pixels.pixels.setTile(tx, ty, plainTiles.shared(std::move(t))); });
+            }, [&](int tx, int ty, std::shared_ptr<Tile> t) { shown.pixels.pixels.setTile(tx, ty, r.history ? std::move(t) : plainTiles.shared(std::move(t))); });
             if (!good || !c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
+            exactTiles(shown.pixels.pixels, pixelColor());
             if (!color.format.plainRgb8()) shown.pixels.pixels.setColor(std::make_shared<const DocumentColor>(color));
             layers.back().fillRendering = std::make_shared<const Layer::FillRendering>(std::move(shown));
         } else if (is("LSTK")) {
@@ -2321,7 +2668,14 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 }
             }
             if (!c.ok()) return bad();
-            if (c.u8() == 1) { // même contenu qu'une occurrence déjà lue
+            const uint8_t known = c.u8();
+            if (r.history) {
+                const uint32_t rank = c.u32();
+                if (known != 2 || !c.ok()) return bad();
+                std::string why;
+                if (rank && !(sm.contents = r.history->contents(rank - 1, why))) return fail(why.empty() ? img::translate("core", "Le fichier est endommagé (objet dynamique illisible).") : why);
+                sm.contentsId = r.history->contentsId(fileId);
+            } else if (known == 1) { // même contenu qu'une occurrence déjà lue
                 const auto it = smartContents.find(fileId);
                 if (it == smartContents.end()) return bad();
                 sm.contents = it->second.first;
@@ -2363,21 +2717,16 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         } else if (is("LSRW")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (source RAW illisible).")); };
             if (layers.empty() || !layers.back().smart || layers.back().smart->raw || !layers.back().smart->linkedPath.empty()) return bad();
-            auto raw = std::make_shared<RawSource>();
-            const auto method = c.u8();
-            const auto name = readString(c), settings = readString(c, 32767);
-            if (!name || !settings || method > 2) return bad();
-            const auto decoded = crDecode(*settings);
-            raw->crop = {c.f64(), c.f64(), c.f64(), c.f64(), c.f64()};
-            if (!decoded || !raw->crop.valid() || !c.ok() || c.left() < 16 || c.left() > (2ull << 30)) return bad();
-            raw->method = RawDemosaic(method);
-            raw->name = *name;
-            raw->settings = *decoded;
-            const size_t size = c.left();
-            const auto* data = c.take(size);
-            raw->bytes = std::make_shared<const std::vector<uint8_t>>(data, data + size);
+            std::shared_ptr<const RawSource> raw = readRaw(c);
+            if (!raw) return bad();
             auto sm = std::make_shared<SmartObject>(*layers.back().smart);
             rawSources[sm->contentsId] = sm->raw = std::move(raw);
+            layers.back().smart = std::move(sm);
+        } else if (r.history && is("LSRR")) {
+            std::shared_ptr<const RawSource> raw = !layers.empty() && layers.back().smart ? r.history->raw(c.u32()) : nullptr;
+            if (!raw) return fail(img::translate("core", "Le fichier est endommagé (source RAW illisible)."));
+            auto sm = std::make_shared<SmartObject>(*layers.back().smart);
+            sm->raw = std::move(raw);
             layers.back().smart = std::move(sm);
         } else if (is("LSFD")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };
@@ -2471,6 +2820,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 LayerMask m;
                 std::string why;
                 if (!readLayerMask(c, m, why)) return fail(why);
+                exactTiles(m.pixels, coverageColor(color.format.sample));
                 sm.filterMask = std::move(m);
             } else {
                 sm.filtersEnabled = c.u8() != 0;
@@ -2759,6 +3109,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 sl.kind = static_cast<Slice::Kind>(std::min<uint8_t>(c.u8(), 2));
                 const uint64_t lo = c.u32(), hi = c.u32();
                 sl.layerUid = lo | (hi << 32);
+                if (r.history) sl.layerUid = r.history->knownUid(sl.layerUid);
                 sl.rect.x = c.i32();
                 sl.rect.y = c.i32();
                 sl.rect.w = c.i32();
@@ -2878,6 +3229,11 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     for (const auto& [layer, n] : moreMasks)
         if (!layers[layer - 1].mask || layers[layer - 1].mask->more.size() != n) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
     if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
+    if (r.history) {
+        if (layerUids.size() != layers.size() || !outer.empty()) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
+        for (size_t i = 0; i < layers.size(); ++i) layers[i].uid = layerUids[i];
+        for (auto& [rank, l] : keptLayers) r.history->keep(rank, color.format, std::move(l));
+    }
 
     // Liens par propriété : un seul jeu de propriétés par groupe, des numéros qui se suivent
     {
@@ -2935,6 +3291,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.variables = std::move(variables);
     doc.timeline = timeline;
     doc.textStyles = std::move(textStyles);
+    if (r.history)
+        for (AlphaChannel& a : channels) exactTiles(a.plane.pixels, coverageColor(color.format.sample));
     doc.channels = std::move(channels);
     doc.light = light;
     doc.resolution = resolution;
@@ -2962,6 +3320,826 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.activeCountGroup = doc.countGroups.empty() ? 0 : std::clamp(activeCount, 0, static_cast<int>(doc.countGroups.size()) - 1);
     if (!doc.validTree()) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
     return true;
+}
+
+// ---------------------------------------------------------------- l'historique
+
+constexpr char kHistoryMark[8] = {'I', 'M', 'A', 'G', 'H', 'I', 'S', 'T'};
+constexpr uint32_t kHistoryVersion = 1;
+constexpr uint64_t kHistoryEnd = 32; // les octets qui situent la table
+
+uint32_t crcOf(std::span<const uint8_t> b)
+{
+    uLong c = crc32(0, nullptr, 0);
+    while (!b.empty()) { // uInt
+        const auto part = b.first(std::min<size_t>(b.size(), size_t{1} << 30));
+        c = crc32(c, part.data(), static_cast<uInt>(part.size()));
+        b = b.subspan(part.size());
+    }
+    return static_cast<uint32_t>(c);
+}
+
+// Deux morceaux d'octets du même document : une empreinte de 128 bits suffit à dire qu'ils sont pareils
+std::array<uint64_t, 2> fingerprint(std::span<const uint8_t> b)
+{
+    uint64_t p = 0x9E3779B97F4A7C15u ^ b.size(), q = 0xC2B2AE3D27D4EB4Fu + b.size();
+    for (size_t i = 0; i < b.size(); i += 8) {
+        uint64_t v = 0;
+        std::memcpy(&v, b.data() + i, std::min<size_t>(8, b.size() - i));
+        p = std::rotl(p ^ v, 29) * 0xBF58476D1CE4E5B9u;
+        q = std::rotl(q + v, 37) * 0x94D049BB133111EBu;
+        p ^= p >> 31;
+        q ^= q >> 27;
+    }
+    return {p, q};
+}
+
+HistoryWriter::HistoryWriter(Writer& to, const DocumentParts& doc, uint64_t limit) : to_(to), start_(to.pos()), limit_(limit)
+{
+    for (uint32_t i = 0; i < doc.buffers.size(); ++i)
+        for (const auto& [k, t] : doc.buffers[i]->tiles()) ofDocument_.try_emplace(t.get(), i, k);
+    for (uint32_t i = 0; i < doc.masks.size(); ++i)
+        for (size_t k = 0; k < doc.masks[i]->tiles().size(); ++k)
+            if (const auto& t = doc.masks[i]->tiles()[k]) ofDocument_.try_emplace(t.get(), i, k);
+    for (uint32_t i = 0; i < doc.contents.size(); ++i) {
+        contentsOfDocument_.try_emplace(doc.contents[i].doc.get(), i);
+        if (doc.contents[i].raw) contentsOfDocument_.try_emplace(doc.contents[i].raw.get(), i);
+    }
+}
+
+uint32_t HistoryWriter::tile(const std::shared_ptr<const Tile>& t)
+{
+    const auto [it, fresh] = knownTiles_.try_emplace(t.get(), static_cast<uint32_t>(tiles_.size()));
+    if (!fresh) return it->second;
+    TileAt& e = tiles_.emplace_back();
+    inTable_ += 56;
+    if (const auto own = ofDocument_.find(t.get()); own != ofDocument_.end()) std::tie(e.buffer, e.key) = own->second;
+    else waiting_.push_back({it->second, t, {}});
+    return it->second;
+}
+
+uint32_t HistoryWriter::mask(const std::shared_ptr<MaskTile>& t)
+{
+    const auto [it, fresh] = knownTiles_.try_emplace(t.get(), static_cast<uint32_t>(tiles_.size()));
+    if (!fresh) return it->second;
+    TileAt& e = tiles_.emplace_back();
+    e.mask = true;
+    inTable_ += 56;
+    if (const auto own = ofDocument_.find(t.get()); own != ofDocument_.end()) std::tie(e.buffer, e.key) = own->second;
+    else waiting_.push_back({it->second, {}, t});
+    return it->second;
+}
+
+void HistoryWriter::writeTiles(Writer& w, const TileBuffer& b, const std::vector<uint64_t>& keys)
+{
+    for (const uint64_t k : keys) {
+        w.i32(tileKeyX(k));
+        w.i32(tileKeyY(k));
+        w.u32(tile(b.tiles().at(k)));
+    }
+}
+
+uint32_t HistoryWriter::piece(std::span<const uint8_t> raw, bool deflate, uint64_t& size)
+{
+    const auto print = fingerprint(raw);
+    const auto [it, fresh] = pieceRanks_.try_emplace({print[0], print[1], raw.size(), deflate ? 1u : 0u}, static_cast<uint32_t>(pieces_.size()));
+    if (fresh) {
+        std::vector<uint8_t> packed;
+        if (deflate) raw = packed = deflated(raw);
+        pieces_.push_back({to_.pos() - start_, raw.size(), crcOf(raw)});
+        inTable_ += 20;
+        to_.bytes(raw.data(), raw.size());
+    }
+    size = pieces_[it->second].size;
+    return it->second;
+}
+
+HistoryBlob HistoryWriter::blob(const std::function<void(Writer&)>& write)
+{
+    std::vector<uint32_t> ranks;
+    const StorePiece store = [&](std::span<const uint8_t> raw, bool deflate) -> std::optional<uint64_t> {
+        uint64_t size = 0;
+        ranks.push_back(piece(raw, deflate, size));
+        return size;
+    };
+    Writer w(store);
+    w.history = this;
+    write(w);
+    HistoryBlob b{std::move(w.out), {}};
+    for (size_t i = 0; i < ranks.size(); ++i) b.cuts.emplace_back(w.cuts[i].at, ranks[i]);
+    inTable_ += 12 + b.bytes.size() + 12 * b.cuts.size();
+    return b;
+}
+
+uint32_t HistoryWriter::contents(const std::shared_ptr<const Document>& doc)
+{
+    if (const auto it = knownContents_.find(doc.get()); it != knownContents_.end()) return it->second;
+    Shared s;
+    if (const auto own = contentsOfDocument_.find(doc.get()); own != contentsOfDocument_.end()) s.contents = own->second;
+    else s.blob = blob([&](Writer& w) { writeDocument(w, *doc, {}); });
+    contents_.push_back(std::move(s)); // ceux qu'il contient le précèdent
+    inTable_ += 5;
+    return knownContents_[doc.get()] = static_cast<uint32_t>(contents_.size() - 1);
+}
+
+uint32_t HistoryWriter::raw(const std::shared_ptr<const RawSource>& r)
+{
+    if (const auto it = knownRaws_.find(r.get()); it != knownRaws_.end()) return it->second;
+    Shared s;
+    if (const auto own = contentsOfDocument_.find(r.get()); own != contentsOfDocument_.end()) s.contents = own->second;
+    else s.blob = blob([&](Writer& w) { writeRaw(w, *r); });
+    raws_.push_back(std::move(s));
+    inTable_ += 5;
+    return knownRaws_[r.get()] = static_cast<uint32_t>(raws_.size() - 1);
+}
+
+uint32_t HistoryWriter::layer(const std::function<void(Writer&)>& write)
+{
+    HistoryBlob b = blob(write);
+    const uint64_t own = 12 + b.bytes.size() + 12 * b.cuts.size();
+    const size_t key = std::hash<std::string_view>{}({reinterpret_cast<const char*>(b.bytes.data()), b.bytes.size()});
+    const auto [from, to] = layerRanks_.equal_range(key);
+    for (auto it = from; it != to; ++it)
+        if (layers_[it->second] == b) {
+            inTable_ -= own;
+            return it->second;
+        }
+    layers_.push_back(std::move(b));
+    layerRanks_.emplace(key, static_cast<uint32_t>(layers_.size() - 1));
+    return static_cast<uint32_t>(layers_.size() - 1);
+}
+
+HistoryWriter::Flush HistoryWriter::flush(bool always)
+{
+    struct Packed {
+        std::array<std::vector<uint8_t>, SpilledTile::Parts> part;
+        TileAt e;
+        bool read = true;
+    };
+    const size_t batch = 2 * threadCount();
+    for (size_t from = 0; from < waiting_.size(); from += batch) {
+        const size_t count = std::min(batch, waiting_.size() - from);
+        std::vector<Packed> packed(count);
+        parallelFor(count, [&](size_t i) {
+            Packed& p = packed[i];
+            const Waiting& one = waiting_[from + i];
+            const auto pack = [&p](SpilledTile::Part k, std::span<const uint8_t> raw) {
+                p.part[k] = deflated(raw, kHistoryLevel);
+                p.e.raw[k] = static_cast<uint32_t>(raw.size());
+                p.e.stored[k] = static_cast<uint32_t>(p.part[k].size());
+            };
+            if (one.mask) {
+                MaskTile read; // partie sur le disque de travail : relue à part, l'historique n'en change pas
+                read.away = one.mask->away;
+                if (read.away) read.v.clear();
+                p.read = fetchPixels(read);
+                if (p.read) pack(SpilledTile::Gray, one.mask->away ? read.v : one.mask->v);
+            } else {
+                Tile read(nullptr);
+                read.away = one.tile->away;
+                p.read = fetchPixels(read);
+                if (p.read) {
+                    const Tile& t = one.tile->away ? read : *one.tile;
+                    if (!t.px.empty()) pack(SpilledTile::Px, t.px);
+                    if (t.native) pack(SpilledTile::Native, shuffleNative(*t.native)), p.e.format = t.native->format;
+                    if (t.native && t.nativeProxy) pack(SpilledTile::Proxy, *t.nativeProxy);
+                    if (t.gray) pack(SpilledTile::Gray, t.gray->v), p.e.grayBytes = static_cast<uint8_t>(t.gray->bytes);
+                }
+            }
+        });
+        for (size_t i = 0; i < count; ++i) {
+            Packed& p = packed[i];
+            if (!p.read) return Flush::Unreadable;
+            uint64_t size = 0;
+            for (const auto& v : p.part) size += v.size();
+            if (!always && used() + size > limit_) return Flush::Full;
+            TileAt& e = tiles_[waiting_[from + i].rank];
+            p.e.mask = e.mask;
+            p.e.at = to_.pos() - start_;
+            uLong crc = crc32(0, nullptr, 0);
+            for (const auto& v : p.part) {
+                if (v.empty()) continue;
+                crc = crc32(crc, v.data(), static_cast<uInt>(v.size()));
+                to_.bytes(v.data(), v.size());
+            }
+            p.e.crc = static_cast<uint32_t>(crc);
+            e = p.e;
+        }
+        if (!to_.ok()) return Flush::Done; // le disque refuse : l'enregistrement échoue de toute façon
+    }
+    return Flush::Done;
+}
+
+std::optional<HistoryBlob> HistoryWriter::state(const Document& doc, bool always, bool& unreadable)
+{
+    const uint64_t at = to_.pos(), inTable = inTable_;
+    const size_t tiles = tiles_.size(), pieces = pieces_.size(), layers = layers_.size(), contents = contents_.size(), raws = raws_.size();
+    HistoryBlob b = blob([&](Writer& w) { writeDocument(w, doc, {}); });
+    Flush done = !always && used() > limit_ ? Flush::Full : flush(always);
+    if (done == Flush::Done && !always && used() > limit_) done = Flush::Full;
+    if (done == Flush::Done) {
+        waiting_.clear();
+        return b;
+    }
+    unreadable = done == Flush::Unreadable;
+    // Ce qu'il est seul à tenir s'en va avec lui
+    waiting_.clear();
+    std::erase_if(knownTiles_, [&](const auto& k) { return k.second >= tiles; });
+    std::erase_if(knownContents_, [&](const auto& k) { return k.second >= contents; });
+    std::erase_if(knownRaws_, [&](const auto& k) { return k.second >= raws; });
+    std::erase_if(pieceRanks_, [&](const auto& k) { return k.second >= pieces; });
+    std::erase_if(layerRanks_, [&](const auto& k) { return k.second >= layers; });
+    tiles_.resize(tiles);
+    pieces_.resize(pieces);
+    layers_.resize(layers);
+    contents_.resize(contents);
+    raws_.resize(raws);
+    to_.rewind(at);
+    inTable_ = inTable;
+    return std::nullopt;
+}
+
+void HistoryWriter::put(Writer& w, const HistoryBlob& b)
+{
+    w.u64(b.bytes.size());
+    w.bytes(b.bytes.data(), b.bytes.size());
+    w.u32(static_cast<uint32_t>(b.cuts.size()));
+    for (const auto& [at, rank] : b.cuts) {
+        w.u64(at);
+        w.u32(rank);
+    }
+}
+
+void HistoryWriter::finish(const Document& doc, const DocumentParts& parts, const std::function<void(Writer&)>& states)
+{
+    Writer t;
+    // Le document relu doit avoir les mêmes parts
+    t.u32(static_cast<uint32_t>(parts.buffers.size()));
+    t.u32(static_cast<uint32_t>(parts.masks.size()));
+    t.u32(static_cast<uint32_t>(parts.contents.size()));
+    t.u32(static_cast<uint32_t>(doc.layerCount()));
+    for (const Layer& l : doc.layers()) {
+        t.u64(l.uid);
+        t.u64(l.smart ? l.smart->contentsId : 0);
+    }
+    t.u32(static_cast<uint32_t>(tiles_.size()));
+    for (const TileAt& e : tiles_) {
+        const bool own = e.buffer != UINT32_MAX;
+        t.u8(static_cast<uint8_t>((own ? 1 : 0) | (e.mask ? 2 : 0)));
+        if (own) {
+            t.u32(e.buffer);
+            t.u64(e.key);
+            continue;
+        }
+        t.u64(e.at);
+        t.u32(e.crc);
+        t.u8(static_cast<uint8_t>(e.format.mode));
+        t.u8(static_cast<uint8_t>(e.format.sample));
+        t.u8(e.grayBytes);
+        for (size_t k = 0; k < SpilledTile::Parts; ++k) {
+            t.u32(e.raw[k]);
+            t.u32(e.stored[k]);
+        }
+    }
+    t.u32(static_cast<uint32_t>(pieces_.size()));
+    for (const PieceAt& e : pieces_) {
+        t.u64(e.at);
+        t.u64(e.size);
+        t.u32(e.crc);
+    }
+    t.u32(static_cast<uint32_t>(layers_.size()));
+    for (const HistoryBlob& b : layers_) put(t, b);
+    for (const auto* list : {&contents_, &raws_}) {
+        t.u32(static_cast<uint32_t>(list->size()));
+        for (const Shared& s : *list) {
+            t.u8(s.contents != UINT32_MAX ? 1 : 0);
+            if (s.contents != UINT32_MAX) t.u32(s.contents);
+            else put(t, s.blob);
+        }
+    }
+    states(t);
+    const uint64_t at = to_.pos() - start_;
+    to_.bytes(t.out.data(), t.out.size());
+    to_.u64(at);
+    to_.u64(t.out.size());
+    to_.u32(crcOf(t.out));
+    to_.u32(kHistoryVersion);
+    to_.bytes(kHistoryMark, 8);
+}
+
+// Le nombre de pas entre chaque état et le courant, dans l'ordre où ils s'écrivent. Un état d'une branche est plus loin que celui
+// d'où elle part : ce qui est laissé ne coupe jamais une suite
+struct HistoryRow {
+    const StoredState* state = nullptr;
+    int branch = -1; // rang de la branche, −1 : la liste
+    size_t at = 0;
+    uint64_t steps = 0;
+};
+std::vector<HistoryRow> rowsByDistance(const StoredHistory& h)
+{
+    std::unordered_map<uint64_t, uint64_t> steps;
+    std::vector<HistoryRow> rows;
+    const auto add = [&](const StoredState& s, int branch, size_t at, uint64_t n) {
+        steps[s.id] = n;
+        rows.push_back({&s, branch, at, n});
+    };
+    for (size_t i = 0; i < h.states.size(); ++i) add(h.states[i], -1, i, static_cast<uint64_t>(std::abs(static_cast<int64_t>(i) - h.index)));
+    std::vector<bool> done(h.branches.size());
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t b = 0; b < h.branches.size(); ++b) {
+            const StoredBranch& from = h.branches[b];
+            if (done[b] || (from.fork && !steps.contains(*from.fork))) continue;
+            const uint64_t start = from.fork ? steps[*from.fork] : static_cast<uint64_t>(h.index) + 1;
+            for (size_t i = 0; i < from.states.size(); ++i) add(from.states[i], static_cast<int>(b), i, start + i + 1);
+            done[b] = more = true;
+        }
+    }
+    std::ranges::stable_sort(rows, {}, &HistoryRow::steps);
+    return rows;
+}
+
+void writeState(Writer& t, const StoredState& s, const std::vector<uint64_t>& visibility, const HistoryBlob& b)
+{
+    writeString(t, s.label);
+    t.u64(s.id);
+    t.u8(s.change);
+    t.u8(s.origin ? 1 : 0);
+    t.u64(s.origin.value_or(0));
+    t.u32(static_cast<uint32_t>(visibility.size()));
+    for (const uint64_t uid : visibility) t.u64(uid);
+    t.u64(s.symmetryLayer);
+    t.u64(b.bytes.size());
+    t.bytes(b.bytes.data(), b.bytes.size());
+    t.u32(static_cast<uint32_t>(b.cuts.size()));
+    for (const auto& [at, rank] : b.cuts) {
+        t.u64(at);
+        t.u32(rank);
+    }
+}
+
+void writeHistory(Writer& w, const Document& doc, const StoredHistory& h, uint64_t limit, HistorySaved& saved)
+{
+    const uint64_t chunk = w.beginChunk("HIST");
+    DocumentParts parts;
+    parts.add(doc);
+    HistoryWriter to(w, parts, limit);
+    std::unordered_map<const StoredState*, HistoryBlob> kept;
+    const auto take = [&](const StoredState& s, bool always) {
+        if (kept.contains(&s)) return true;
+        bool unreadable = false;
+        std::optional<HistoryBlob> b = to.state(s.doc, always, unreadable);
+        if (unreadable) ++saved.unreadable;
+        if (b) kept.emplace(&s, std::move(*b));
+        return b.has_value();
+    };
+    const std::vector<HistoryRow> rows = rowsByDistance(h);
+    take(h.states[static_cast<size_t>(h.index)], true);
+    const auto source = [&](const std::optional<uint64_t>& id) {
+        for (const HistoryRow& r : rows)
+            if (id && r.state->id == *id) take(*r.state, false);
+    };
+    const std::optional<uint64_t> shown = h.sourceSnapshot ? h.sourceSnapshot : h.sourceState ? std::nullopt : h.openSnapshot;
+    if (!h.sourceSnapshot) source(h.sourceState);
+    for (const StoredSnapshot& s : h.snapshots)
+        if (shown == s.id) take(s.state, false);
+    for (const StoredSnapshot& s : h.snapshots) take(s.state, false);
+    for (const HistoryRow& r : rows)
+        if (!take(*r.state, false)) break; // tous les suivants sont plus loin
+
+    std::unordered_map<uint64_t, std::optional<uint64_t>> parent; // d'un état laissé : celui d'avant lui
+    const auto standing = [&](std::optional<uint64_t> id) {
+        for (size_t n = 0; id && parent.contains(*id) && n <= parent.size(); ++n) id = parent[*id];
+        return id && parent.contains(*id) ? std::nullopt : id;
+    };
+    const auto list = [&](Writer& t, const std::vector<StoredState>& states, std::optional<uint64_t> before) {
+        uint32_t n = 0;
+        for (const StoredState& s : states) n += kept.contains(&s) ? 1 : 0;
+        t.u32(n);
+        std::vector<uint64_t> eyes; // changés par des étapes laissées : la suivante les franchit
+        for (const StoredState& s : states) {
+            eyes.insert(eyes.end(), s.visibility.begin(), s.visibility.end());
+            const auto b = kept.find(&s);
+            if (b == kept.end()) {
+                parent[s.id] = before;
+                ++saved.left;
+            } else {
+                std::ranges::sort(eyes);
+                eyes.erase(std::unique(eyes.begin(), eyes.end()), eyes.end());
+                writeState(t, s, eyes, b->second);
+                eyes.clear();
+                ++saved.states;
+            }
+            before = s.id;
+        }
+    };
+    const auto optional = [](Writer& t, const std::optional<uint64_t>& id) {
+        t.u8(id ? 1 : 0);
+        t.u64(id.value_or(0));
+    };
+    to.finish(doc, parts, [&](Writer& t) {
+        int index = 0;
+        for (int i = 0; i < h.index; ++i) index += kept.contains(&h.states[static_cast<size_t>(i)]) ? 1 : 0;
+        list(t, h.states, std::nullopt);
+        t.u32(static_cast<uint32_t>(index));
+        t.u64(h.branch);
+        writeString(t, h.branchName);
+        const auto lasting = [&](const StoredBranch& b) { return std::ranges::any_of(b.states, [&](const StoredState& s) { return kept.contains(&s); }); };
+        t.u32(static_cast<uint32_t>(std::ranges::count_if(h.branches, lasting)));
+        std::vector<std::vector<uint8_t>> states; // les points de départ se décident une fois connus tous les états laissés
+        for (const StoredBranch& b : h.branches) {
+            Writer own;
+            list(own, b.states, b.fork);
+            states.push_back(std::move(own.out));
+        }
+        for (size_t i = 0; i < h.branches.size(); ++i) {
+            const StoredBranch& b = h.branches[i];
+            if (!lasting(b)) continue;
+            t.u64(b.id);
+            writeString(t, b.name);
+            optional(t, standing(b.fork));
+            optional(t, b.at && !parent.contains(*b.at) ? b.at : std::nullopt);
+            t.bytes(states[i].data(), states[i].size());
+        }
+        std::vector<const StoredSnapshot*> snapshots;
+        for (const StoredSnapshot& s : h.snapshots)
+            if (kept.contains(&s.state)) snapshots.push_back(&s);
+        saved.snapshots = static_cast<int>(snapshots.size());
+        saved.snapshotsLeft = static_cast<int>(h.snapshots.size() - snapshots.size());
+        const auto there = [&](const std::optional<uint64_t>& id) { return id && std::ranges::any_of(snapshots, [&](const StoredSnapshot* s) { return s->id == *id; }); };
+        t.u32(static_cast<uint32_t>(snapshots.size()));
+        for (const StoredSnapshot* s : snapshots) {
+            t.u64(s->id);
+            writeString(t, s->name);
+            writeState(t, s->state, s->state.visibility, kept.at(&s->state));
+        }
+        optional(t, there(h.openSnapshot) ? h.openSnapshot : std::nullopt);
+        optional(t, h.sourceState);
+        optional(t, h.sourceSnapshot);
+        optional(t, h.keptSource && !parent.contains(*h.keptSource) ? h.keptSource : std::nullopt);
+    });
+    w.endChunk(chunk);
+    saved.bytes = w.pos() - chunk;
+}
+
+HistoryReader::HistoryReader(const FileSource& file, const HistoryPlace& place, const Document& opened, uint64_t room)
+    : file_(file), place_(place), opened_(opened), room_(room)
+{
+    parts_.add(opened);
+}
+
+bool HistoryReader::blob(Reader& c, HistoryBlob& out)
+{
+    const uint64_t n = c.u64();
+    const uint8_t* b = n <= c.left() ? c.take(n) : nullptr;
+    if (!b) return false;
+    out.bytes.assign(b, b + n);
+    const uint32_t cuts = c.u32();
+    if (!c.ok() || cuts > c.left() / 12) return false;
+    uint64_t last = 0;
+    for (uint32_t i = 0; i < cuts; ++i) {
+        const uint64_t at = c.u64();
+        const uint32_t rank = c.u32();
+        if (at < last || at > n || rank >= pieces_.size()) return false;
+        out.cuts.emplace_back(last = at, rank);
+    }
+    return c.ok();
+}
+
+bool HistoryReader::open(std::string& error)
+{
+    const auto bad = [&error] {
+        error = img::translate("core", "L'historique de ce fichier est endommagé.");
+        return false;
+    };
+    const uint64_t size = place_.size;
+    std::array<uint8_t, kHistoryEnd> end;
+    if (size < kHistoryEnd || size > file_.size || place_.at > file_.size - size || !file_.read(place_.at + size - kHistoryEnd, end)) return bad();
+    Reader e(end.data(), end.size());
+    const uint64_t at = e.u64(), length = e.u64();
+    const uint32_t crc = e.u32();
+    if (std::memcmp(end.data() + 24, kHistoryMark, 8) != 0) return bad();
+    if (e.u32() != kHistoryVersion) {
+        error = img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine.");
+        return false;
+    }
+    const uint64_t body = size - kHistoryEnd;
+    if (at > body || length != body - at) return bad();
+    if (!spend(length) || length > SIZE_MAX / 2) {
+        error = tooBig();
+        return false;
+    }
+    table_.resize(static_cast<size_t>(length));
+    if (!file_.read(place_.at + at, table_) || crcOf(table_) != crc) return bad();
+
+    Reader t(table_.data(), table_.size());
+    if (t.u32() != parts_.buffers.size() || t.u32() != parts_.masks.size() || t.u32() != parts_.contents.size() ||
+        t.u32() != static_cast<uint32_t>(opened_.layerCount())) return bad();
+    for (const Layer& l : opened_.layers()) {
+        const uint64_t uid = t.u64(), contents = t.u64();
+        if (!uids_.emplace(uid, l.uid).second) return bad();
+        if (l.smart && contents) contentsIds_.emplace(contents, l.smart->contentsId);
+    }
+    const uint32_t tiles = t.u32();
+    if (!t.ok() || tiles > t.left() / 13) return bad();
+    std::vector<HistoryWriter::TileAt> table(tiles);
+    tiles_.resize(tiles);
+    masks_.resize(tiles);
+    isMask_.resize(tiles);
+    std::vector<uint32_t> here; // à lire dans ce bloc
+    for (uint32_t i = 0; i < tiles; ++i) {
+        HistoryWriter::TileAt& a = table[i];
+        const uint8_t flags = t.u8();
+        a.mask = (flags & 2) != 0;
+        isMask_[i] = a.mask;
+        if (flags > 3) return bad();
+        if (flags & 1) {
+            a.buffer = t.u32();
+            a.key = t.u64();
+            if (a.mask) {
+                if (!t.ok() || a.buffer >= parts_.masks.size() || a.key >= parts_.masks[a.buffer]->tiles().size()) return bad();
+                masks_[i] = parts_.masks[a.buffer]->tiles()[static_cast<size_t>(a.key)];
+                continue;
+            }
+            if (!t.ok() || a.buffer >= parts_.buffers.size()) return bad();
+            const auto& own = parts_.buffers[a.buffer]->tiles();
+            const auto it = own.find(a.key);
+            if (it == own.end()) return bad();
+            tiles_[i] = it->second;
+            continue;
+        }
+        a.at = t.u64();
+        a.crc = t.u32();
+        const uint8_t mode = t.u8(), sample = t.u8();
+        a.grayBytes = t.u8();
+        uint64_t raw = 0, stored = 0;
+        for (size_t k = 0; k < SpilledTile::Parts; ++k) {
+            raw += a.raw[k] = t.u32();
+            stored += a.stored[k] = t.u32();
+            if ((a.raw[k] == 0) != (a.stored[k] == 0)) return bad();
+        }
+        if (!t.ok() || mode > static_cast<uint8_t>(ColorMode::Duotone) || sample > static_cast<uint8_t>(SampleType::F32) || a.at > at || stored > at - a.at) return bad();
+        a.format = {static_cast<ColorMode>(mode), static_cast<SampleType>(sample)};
+        const uint32_t px = a.raw[SpilledTile::Px], native = a.raw[SpilledTile::Native], proxy = a.raw[SpilledTile::Proxy], gray = a.raw[SpilledTile::Gray];
+        if (a.grayBytes != 1 && a.grayBytes != 2 && a.grayBytes != 4) return bad();
+        const bool grayOnly = gray == kTilePixels * a.grayBytes && !px && !native && !proxy;
+        const bool pixels = px == kTilePixels * 4 && !gray && (!native || native == kTilePixels * static_cast<size_t>(a.format.pixelBytes())) && (!proxy || (native && proxy == kTilePixels * 4));
+        if (a.mask ? !grayOnly || a.grayBytes != 1 : !grayOnly && !pixels) return bad();
+        if (!spend(raw + 256)) {
+            error = tooBig();
+            return false;
+        }
+        here.push_back(i);
+    }
+    const uint32_t pieces = t.u32();
+    if (!t.ok() || pieces > t.left() / 20) return bad();
+    for (uint32_t i = 0; i < pieces; ++i) {
+        HistoryWriter::PieceAt p;
+        p.at = t.u64();
+        p.size = t.u64();
+        p.crc = t.u32();
+        if (p.at > at || p.size > at - p.at) return bad();
+        pieces_.push_back(p);
+    }
+    const uint32_t layers = t.u32();
+    if (!t.ok() || layers > t.left() / 12) return bad();
+    layerBlobs_.resize(layers);
+    for (HistoryBlob& b : layerBlobs_)
+        if (!blob(t, b)) return bad();
+    for (auto* list : {&contentsAt_, &rawsAt_}) {
+        const uint32_t n = t.u32();
+        if (!t.ok() || n > t.left() / 5) return bad();
+        list->resize(n);
+        for (SharedAt& s : *list) {
+            if (t.u8()) s.contents = t.u32();
+            else if (!blob(t, s.blob)) return bad();
+            if (!t.ok() || (s.contents != UINT32_MAX && s.contents >= parts_.contents.size())) return bad();
+        }
+    }
+    statesAt_ = table_.size() - t.left();
+
+    // Les tuiles, dans l'ordre du fichier, par lots : lues d'un trait, décompressées sur plusieurs cœurs
+    std::ranges::sort(here, {}, [&](uint32_t i) { return table[i].at; });
+    const size_t batch = 4 * threadCount();
+    std::vector<uint8_t> bytes;
+    for (size_t from = 0; from < here.size(); from += batch) {
+        cancellationPoint();
+        const size_t count = std::min(batch, here.size() - from);
+        std::vector<std::vector<uint8_t>> packed(count);
+        for (size_t i = 0; i < count; ++i) {
+            const HistoryWriter::TileAt& a = table[here[from + i]];
+            packed[i].resize(static_cast<size_t>(uint64_t{a.stored[0]} + a.stored[1] + a.stored[2] + a.stored[3]));
+            if (!file_.read(place_.at + a.at, packed[i])) return bad();
+        }
+        std::atomic<bool> good = true, memory = true;
+        parallelFor(count, [&](size_t i) {
+            const uint32_t rank = here[from + i];
+            const HistoryWriter::TileAt& a = table[rank];
+            if (crcOf(packed[i]) != a.crc) {
+                good = false;
+                return;
+            }
+            try { // hors d'un fil, une exception arrêterait le programme
+                size_t in = 0;
+                const auto take = [&](SpilledTile::Part k, std::vector<uint8_t>& out) {
+                    out.resize(a.raw[k]);
+                    const bool ok = Reader::inflated(std::span(packed[i]).subspan(in, a.stored[k]), out.data(), out.size());
+                    in += a.stored[k];
+                    return ok;
+                };
+                bool ok = true;
+                if (a.mask) {
+                    auto m = std::make_shared<MaskTile>();
+                    ok = take(SpilledTile::Gray, m->v);
+                    masks_[rank] = std::move(m);
+                } else {
+                    auto tile = std::make_shared<Tile>(nullptr);
+                    if (a.raw[SpilledTile::Px]) ok = take(SpilledTile::Px, tile->px);
+                    if (ok && a.raw[SpilledTile::Native]) {
+                        std::vector<uint8_t> split;
+                        ok = take(SpilledTile::Native, split);
+                        auto n = std::make_shared<NativePixels>(a.format);
+                        if (ok) unshuffleNative(split, *n);
+                        tile->native = std::move(n);
+                    }
+                    if (ok && a.raw[SpilledTile::Proxy]) {
+                        auto v = std::make_shared<std::vector<uint8_t>>();
+                        ok = take(SpilledTile::Proxy, *v);
+                        tile->nativeProxy = std::move(v);
+                    }
+                    if (ok && a.raw[SpilledTile::Gray]) {
+                        auto g = std::make_shared<GrayTile>();
+                        g->bytes = a.grayBytes;
+                        ok = take(SpilledTile::Gray, g->v);
+                        tile->gray = std::move(g);
+                    }
+                    tiles_[rank] = std::move(tile);
+                }
+                if (!ok) good = false;
+            } catch (const std::bad_alloc&) {
+                memory = false;
+            }
+        });
+        if (!memory) throw std::bad_alloc();
+        if (!good) return bad();
+    }
+    return true;
+}
+
+// Le flux entier en mémoire, ses morceaux à leur place
+Reader HistoryReader::reader(const HistoryBlob& b)
+{
+    uint64_t size = b.bytes.size();
+    bool ok = true;
+    for (const auto& [at, rank] : b.cuts) {
+        size += pieces_[rank].size;
+        ok = ok && size <= room_;
+    }
+    auto all = std::make_shared<std::vector<uint8_t>>();
+    if (ok && (ok = spend(size))) {
+        all->reserve(static_cast<size_t>(size));
+        size_t from = 0;
+        for (const auto& [at, rank] : b.cuts) {
+            all->insert(all->end(), b.bytes.begin() + static_cast<std::ptrdiff_t>(from), b.bytes.begin() + static_cast<std::ptrdiff_t>(at));
+            from = static_cast<size_t>(at);
+            const HistoryWriter::PieceAt& p = pieces_[rank];
+            const size_t start = all->size();
+            all->resize(start + static_cast<size_t>(p.size));
+            const auto part = std::span(*all).subspan(start);
+            ok = ok && file_.read(place_.at + p.at, part) && crcOf(part) == p.crc;
+        }
+        all->insert(all->end(), b.bytes.begin() + static_cast<std::ptrdiff_t>(from), b.bytes.end());
+    } else full_ = true;
+    Reader r(all->data(), all->size());
+    r.history = this;
+    if (!ok) r.fail();
+    held_.push_back(std::move(all));
+    return r;
+}
+
+Reader HistoryReader::layer(uint32_t rank)
+{
+    if (rank < layerBlobs_.size()) return reader(layerBlobs_[rank]);
+    Reader none(nullptr, 0);
+    none.fail();
+    return none;
+}
+
+std::shared_ptr<const Document> HistoryReader::contents(uint32_t rank, std::string& why)
+{
+    if (rank >= contentsAt_.size() || rank >= below_) return nullptr;
+    if (const auto it = contents_.find(rank); it != contents_.end()) return it->second;
+    const SharedAt& s = contentsAt_[rank];
+    std::shared_ptr<const Document> found;
+    if (s.contents != UINT32_MAX) found = parts_.contents[s.contents].doc;
+    else {
+        if (smartNesting >= 16) return nullptr;
+        ++smartNesting;
+        const uint32_t was = std::exchange(below_, rank);
+        auto doc = std::make_shared<Document>();
+        const bool ok = readDocument(reader(s.blob), *doc, why);
+        below_ = was;
+        --smartNesting;
+        if (!ok) return nullptr;
+        found = std::move(doc);
+    }
+    contents_.emplace(rank, found);
+    return found;
+}
+
+std::shared_ptr<const RawSource> HistoryReader::raw(uint32_t rank)
+{
+    if (rank >= rawsAt_.size()) return nullptr;
+    std::shared_ptr<const RawSource>& known = raws_[rank];
+    if (known) return known;
+    const SharedAt& s = rawsAt_[rank];
+    if (s.contents != UINT32_MAX) return known = parts_.contents[s.contents].raw;
+    Reader c = reader(s.blob);
+    return known = c.ok() ? readRaw(c) : nullptr;
+}
+
+bool HistoryReader::state(Reader& c, StoredState& out, std::string& error)
+{
+    const auto bad = [&error] {
+        error = img::translate("core", "L'historique de ce fichier est endommagé.");
+        return false;
+    };
+    const auto label = readString(c);
+    if (!label) return bad();
+    out.label = *label;
+    out.id = c.u64();
+    out.change = c.u8();
+    const bool origin = c.u8() != 0;
+    if (const uint64_t id = c.u64(); origin) out.origin = id;
+    const uint32_t eyes = c.u32();
+    if (!c.ok() || eyes > c.left() / 8) return bad();
+    for (uint32_t i = 0; i < eyes; ++i) out.visibility.push_back(uid(c.u64()));
+    const uint64_t symmetry = c.u64();
+    HistoryBlob b;
+    if (!blob(c, b)) return bad();
+    std::string why;
+    cancellationPoint();
+    if (!readDocument(reader(b), out.doc, why)) {
+        if (!full_) return bad();
+        error = tooBig();
+        return false;
+    }
+    held_.clear();
+    if (symmetry) out.symmetryLayer = knownUid(symmetry);
+    return true;
+}
+
+bool HistoryReader::states(StoredHistory& h, std::string& error)
+{
+    const auto bad = [&error] {
+        error = img::translate("core", "L'historique de ce fichier est endommagé.");
+        return false;
+    };
+    Reader c(table_.data() + statesAt_, table_.size() - static_cast<size_t>(statesAt_));
+    const auto list = [&](std::vector<StoredState>& to) {
+        const uint32_t n = c.u32();
+        if (!c.ok() || n > c.left() / 42) return bad();
+        for (uint32_t i = 0; i < n; ++i)
+            if (!state(c, to.emplace_back(), error)) return false;
+        return true;
+    };
+    const auto optional = [&c]() -> std::optional<uint64_t> {
+        const bool some = c.u8() != 0;
+        const uint64_t v = c.u64();
+        return some ? std::optional(v) : std::nullopt;
+    };
+    if (!list(h.states)) return false;
+    h.index = static_cast<int>(std::min<uint32_t>(c.u32(), INT32_MAX));
+    h.branch = c.u64();
+    const auto name = readString(c);
+    const uint32_t branches = c.u32();
+    if (!name || !c.ok() || branches > c.left() / 34) return bad();
+    h.branchName = *name;
+    for (uint32_t i = 0; i < branches; ++i) {
+        StoredBranch& b = h.branches.emplace_back();
+        b.id = c.u64();
+        const auto own = readString(c);
+        if (!own) return bad();
+        b.name = *own;
+        b.fork = optional();
+        b.at = optional();
+        if (!list(b.states)) return false;
+    }
+    const uint32_t snapshots = c.u32();
+    if (!c.ok() || snapshots > c.left() / 50) return bad();
+    for (uint32_t i = 0; i < snapshots; ++i) {
+        StoredSnapshot& s = h.snapshots.emplace_back();
+        s.id = c.u64();
+        const auto own = readString(c);
+        if (!own) return bad();
+        s.name = *own;
+        if (!state(c, s.state, error)) return false;
+    }
+    h.openSnapshot = optional();
+    h.sourceState = optional();
+    h.sourceSnapshot = optional();
+    h.keptSource = optional();
+    return (c.ok() && h.valid()) || bad();
 }
 
 } // namespace
@@ -2994,5 +4172,56 @@ std::vector<uint8_t> deflatePiece(std::span<const uint8_t> raw) { return deflate
 
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error) { return readDocument(Reader(data, size), doc, error); }
 bool decodeDocument(const FileSource& source, Document& doc, std::string& error) { return readDocument(Reader(source), doc, error); }
+
+bool encodeDocument(const Document& doc, const StoredHistory& history, uint64_t limit, const FileSink& sink, std::span<const uint8_t> thumbnailPng, HistorySaved* saved)
+{
+    if (!history.valid()) return encodeDocument(doc, sink, thumbnailPng);
+    uint64_t end = 0; // un état trop gros a pu aller plus loin que la fin
+    const FileSink watched{[&](uint64_t at, std::span<const uint8_t> b) {
+                               end = std::max<uint64_t>(end, at + b.size());
+                               return sink.write(at, b);
+                           },
+                           sink.resize};
+    Writer w(watched);
+    // Le document écrit : celui dont l'historique désigne les tuiles
+    Document stored = doc;
+    if (std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.video != nullptr; })) storeVideo(stored);
+    writeDocument(w, stored, thumbnailPng, kVersion);
+    HistorySaved told;
+    writeHistory(w, stored, history, limit, told);
+    w.flush();
+    if (saved) *saved = told;
+    return w.ok() && (end <= w.pos() || (sink.resize && sink.resize(w.pos())));
+}
+
+std::optional<HistoryPlace> findHistory(const FileSource& source)
+{
+    Reader r(source);
+    const uint8_t* magic = r.take(8);
+    if (!magic || std::memcmp(magic, kMagic, 8) != 0 || r.u32() < 9) return std::nullopt;
+    for (bool ended = false; r.ok() && r.left() >= 12;) {
+        const uint8_t* b = r.take(4);
+        const std::string tag = b ? std::string(reinterpret_cast<const char*>(b), 4) : std::string();
+        const uint64_t size = r.u64();
+        const uint64_t at = source.size - r.left();
+        if (ended && tag == "HIST") return HistoryPlace{at, r.ok() && size <= r.left() ? size : 0};
+        r.part(size);
+        ended = ended || tag == "END ";
+    }
+    return HistoryPlace{}; // coupé avant lui
+}
+
+bool decodeHistory(const FileSource& source, const HistoryPlace& place, const Document& opened, StoredHistory& history, uint64_t room, std::string& error)
+{
+    try {
+        HistoryReader h(source, place, opened, room);
+        return h.open(error) && h.states(history, error);
+    } catch (const std::bad_alloc&) {
+        error = HistoryReader::tooBig();
+    } catch (const std::length_error&) {
+        error = img::translate("core", "L'historique de ce fichier est endommagé.");
+    }
+    return false;
+}
 
 } // namespace img

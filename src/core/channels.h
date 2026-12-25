@@ -28,6 +28,9 @@ struct AlphaChannel {
     bool operator==(const AlphaChannel&) const = default;
 };
 
+// Couleurs à l'écran des encres d'impression (cyan, magenta, jaune, noir) que prend une image passée en Multicouche (PhotoCraft)
+inline constexpr std::array<std::array<float, 3>, 4> kProcessInks{{{0.f, 0.682f, 0.937f}, {0.925f, 0.f, 0.549f}, {1.f, 0.949f, 0.f}, {0.137f, 0.122f, 0.125f}}};
+
 // Lignes de couleur du panneau Couches sous la couche composite : 3 (RVB, Lab), 4 (CMJN) ou aucune (gris, bitmap,
 // bichromie et couleurs indexées n'ont que la composite ; Multicouche n'a que ses encres)
 int panelColors(const Document& doc);

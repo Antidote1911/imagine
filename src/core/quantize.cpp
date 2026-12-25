@@ -248,25 +248,33 @@ std::vector<Rgb8> macPalette()
     return v;
 }
 
-// Le noir et les couleurs fixes de Windows, le cube Web, des gris, et le blanc à la fin
+// La table mesurée (PhotoCraft #29056) : huit couleurs de base et deux pastels, un cube de 7 rouges, 9 verts et 4 bleus qui
+// commence en son milieu et reprend après quelques couleurs claires, puis les autres couleurs fixes jusqu'au blanc. Le gris
+// moyen y est deux fois, et les coins du cube seulement parmi les couleurs fixes
 std::vector<Rgb8> windowsPalette()
 {
-    std::vector<Rgb8> v{{0, 0, 0},       {128, 0, 0},     {0, 128, 0},     {128, 128, 0},   {0, 0, 128},     {128, 0, 128}, {0, 128, 128},
-                        {192, 192, 192}, {192, 220, 192}, {166, 202, 240}, {255, 251, 240}, {160, 160, 164}, {128, 128, 128}, {255, 0, 0},
-                        {0, 255, 0},     {255, 255, 0},   {0, 0, 255},     {255, 0, 255},   {0, 255, 255}};
-    const auto has = [&v](const Rgb8& c) { return std::find(v.begin(), v.end(), c) != v.end(); };
-    for (const Rgb8& c : webPalette())
-        if (c != Rgb8{255, 255, 255} && !has(c)) v.push_back(c);
-    for (uint8_t g = 8; v.size() < 255; g = static_cast<uint8_t>(g + 12))
-        if (!has({g, g, g})) v.push_back({g, g, g});
-    v.push_back({255, 255, 255});
+    std::vector<Rgb8> v{{0, 0, 0},     {128, 0, 0},   {0, 128, 0},     {128, 128, 0},   {0, 0, 128},
+                        {128, 0, 128}, {0, 128, 128}, {128, 128, 128}, {192, 220, 192}, {166, 202, 240}};
+    static constexpr uint8_t reds[] = {0, 42, 85, 127, 170, 212, 255}, greens[] = {0, 31, 63, 95, 127, 159, 191, 223, 255}, blues[] = {0, 85, 170, 255};
+    const auto cube = [&v](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) {
+            const Rgb8 c{reds[i / 36], greens[i / 4 % 9], blues[i % 4]};
+            if (std::any_of(c.begin(), c.end(), [](uint8_t x) { return x != 0 && x != 255; })) v.push_back(c);
+        }
+    };
+    cube(46, 252);
+    v.insert(v.end(), {{204, 204, 255}, {255, 204, 255}, {51, 255, 255}, {102, 255, 255}, {153, 255, 255}, {204, 255, 255}});
+    cube(16, 46);
+    v.insert(v.end(), {{255, 251, 240}, {160, 160, 164}, {128, 128, 128}, {255, 0, 0}, {0, 255, 0}, {255, 255, 0}, {0, 0, 255}, {255, 0, 255},
+                       {0, 255, 255}, {255, 255, 255}});
     return v;
 }
 
 std::vector<Rgb8> uniformPalette(size_t n)
 {
-    const int k = std::max(2, static_cast<int>(std::floor(std::cbrt(static_cast<float>(n)))));
-    const auto level = [k](int i) { return static_cast<uint8_t>(std::round(static_cast<float>(i) / static_cast<float>(k - 1) * 255.f)); };
+    if (n < 8) return {{0, 0, 0}, {255, 255, 255}}; // trop peu pour un cube
+    const int k = static_cast<int>(std::floor(std::cbrt(static_cast<float>(n))));
+    const auto level = [k](int i) { return static_cast<uint8_t>((i * 510 + k - 2) / (2 * (k - 1))); }; // à mi-chemin, la valeur basse
     std::vector<Rgb8> v;
     for (int r = 0; r < k; ++r)
         for (int g = 0; g < k; ++g)
@@ -296,7 +304,15 @@ std::vector<Rgb8> buildPalette(const std::vector<RgbaF>& px, PaletteKind kind, i
     case PaletteKind::SystemMac: computed = macPalette(); break;
     case PaletteKind::SystemWindows: computed = windowsPalette(); break;
     case PaletteKind::Web: computed = webPalette(); break;
-    case PaletteKind::Uniform: computed = uniformPalette(std::max<size_t>(room, 8)); break;
+    case PaletteKind::Uniform:
+        // Des pixels transparents : comme avant, les couleurs imposées d'abord, puis le début du cube
+        if (std::any_of(px.begin(), px.end(), [](const RgbaF& p) { return p[3] < 0.5f; })) computed = uniformPalette(std::max<size_t>(room, 8));
+        else {
+            computed = uniformPalette(colors);
+            // Le cube a déjà son noir et son blanc : une couleur imposée qui n'y est pas n'est pas ajoutée (#27172)
+            if (colors >= 8) std::erase_if(pal, [&](const Rgb8& c) { return std::find(computed.begin(), computed.end(), c) == computed.end(); });
+        }
+        break;
     default:
         if (kind == PaletteKind::Exact || hist.size() <= room) {
             for (const auto& h : hist) computed.push_back(h.first);
@@ -329,7 +345,8 @@ std::vector<Rgb8> buildPalette(const std::vector<RgbaF>& px, PaletteKind kind, i
     }
     for (const Rgb8& c : computed) {
         if (pal.size() >= 256) break;
-        if (!has(c)) pal.push_back(c);
+        // Seule la palette de Windows répète une couleur : le gris moyen
+        if (!has(c) || (kind == PaletteKind::SystemWindows && c == Rgb8{128, 128, 128})) pal.push_back(c);
     }
     if (local || kind == PaletteKind::Uniform) pal.resize(std::min(pal.size(), std::max(colors, imposed)));
     if (pal.empty()) pal.push_back({0, 0, 0});

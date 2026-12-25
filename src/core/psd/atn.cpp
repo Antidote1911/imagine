@@ -2013,6 +2013,8 @@ Mapped map(const Item& it)
         return playable(o);
     }
     if (code == "Lvls" && (d.flag("Auto", false) || d.flag("AuCo", false))) return {stepOf(d.flag("Auto", false) ? "image.autoTone" : "image.autoContrast")};
+    if (code == "Lvls")
+        if (const auto automatic = autoLevelsEntry(d, false)) return automatic->command ? Mapped{stepOf(automatic->command)} : Mapped{};
     if (const char* command = adjustmentCommand(code)) {
         // Sans réglage : Photoshop ouvre la boîte
         if (d.items.empty()) {

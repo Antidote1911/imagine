@@ -1018,12 +1018,17 @@ void levelsEyedropper(Adjustment& a, PointPicker picker, const std::array<float,
 {
     std::array<float, 3> sample{};
     for (int c = 0; c < 3; ++c) sample[static_cast<size_t>(c)] = std::clamp(raw[static_cast<size_t>(c)], 0.0f, 1.0f);
+    const bool lab = a.toneSpace == Adjustment::ToneSpace::Lab;
     if (picker == PointPicker::Gray) {
+        if (lab) return;
         const float target = rec709(sample);
         for (int c = 0; c < 3; ++c) setLevelsGamma(a.levelsChannels[static_cast<size_t>(c)], sample[static_cast<size_t>(c)], target);
         return;
     }
-    for (int c = 0; c < 3; ++c) setLevelsInput(a.levelsChannels[static_cast<size_t>(c)], sample[static_cast<size_t>(c)], picker == PointPicker::Black);
+    for (size_t c = 0; c < (lab ? 1u : 3u); ++c) {
+        setLevelsInput(a.levelsChannels[c], sample[c], picker == PointPicker::Black);
+        if (picker == PointPicker::White) a.levelsChannels[c].gamma = 1; // un nouveau point blanc efface les gammas des couches
+    }
 }
 
 void curvesEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& raw)
@@ -1322,6 +1327,38 @@ ChannelHistograms layerHistograms(const Plane& layer, const Rect& area)
     return h;
 }
 
+LevelsChannel autoBrightnessContrast(const ChannelHistograms& h)
+{
+    std::array<uint64_t, 256> all{};
+    for (const auto& c : h)
+        for (size_t i = 0; i < 256; ++i) all[i] += c[i];
+    // Le noir et le blanc rentrent de la même marge, autant que l'image le permet et de 25,5 niveaux au plus
+    const auto [low, high] = clipPoints(all, 0.001);
+    const bool any = std::any_of(all.begin(), all.end(), [](uint64_t n) { return n > 0; });
+    const float margin = any ? std::min({std::round(low * 255), 255 - std::round(high * 255), 25.5f}) : 0;
+    const double black = std::floor(margin), white = std::floor(255 - margin);
+    // Le gamma amène la moyenne à mi-chemin (en logarithme) du gris moyen ; ce qui est aux bornes ou au-delà ne compte pas
+    constexpr double luma[3] = {0.299, 0.587, 0.114};
+    double weighted = 0, weights = 0;
+    for (size_t c = 0; c < 3; ++c) {
+        double sum = 0, samples = 0;
+        for (size_t i = 0; i < 256; ++i)
+            if (static_cast<double>(i) > black && static_cast<double>(i) < white) {
+                sum += static_cast<double>(i) * static_cast<double>(h[c][i]);
+                samples += static_cast<double>(h[c][i]);
+            }
+        if (samples > 0) weighted += luma[c] * sum / samples, weights += luma[c];
+    }
+    LevelsChannel row;
+    row.inBlack = static_cast<float>(black / 255);
+    row.inWhite = static_cast<float>(white / 255);
+    if (weights > 0) {
+        const double mean = (weighted / weights - black) / (white - black);
+        if (mean > 0 && mean < 1) row.gamma = static_cast<float>(std::round(std::clamp(std::log(mean) / std::log(std::sqrt(mean / 2)), 0.1, 9.99) * 100) / 100);
+    }
+    return row;
+}
+
 Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
 {
     const double shadowClip = std::clamp(o.shadowClip, 0.0f, 9.99f) / 100.0, highlightClip = std::clamp(o.highlightClip, 0.0f, 9.99f) / 100.0;
@@ -1330,6 +1367,10 @@ Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
         return std::pair(clipPoints(c, shadowClip).first, clipPoints(c, highlightClip).second);
     };
     Adjustment adj{.kind = Adjustment::Kind::Levels};
+    if (o.algorithm == AutoLevels::BrightnessContrast) {
+        adj.levelsMaster = autoBrightnessContrast(h);
+        return adj;
+    }
     if (o.algorithm == AutoLevels::Contrast) {
         std::array<uint64_t, 256> all{};
         for (const auto& c : h)
@@ -1816,19 +1857,21 @@ void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h
         }
     });
     if (amounts) clipLevels(y2, px, p.blackClip, p.whiteClip);
-    static constexpr std::pair<float, float> kUp[12] = {{0, 0},           {1, 0.1566f},     {2, 0.2271f},     {5, 0.3776f},
-                                                        {10, 0.5653f},    {20, 0.8669f},    {30, 1.1299f},    {40, 1.3748f},
-                                                        {50, 1.6093f},    {60, 1.8375f},    {75, 2.1721f},    {100, 2.7193f}};
-    static constexpr std::pair<float, float> kDown[9] = {{0, 0},           {1, -0.0145f},    {5, -0.0709f}, {10, -0.1373f}, {20, -0.2570f},
-                                                         {30, -0.3612f},   {50, -0.5312f},   {75, -0.6866f}, {100, -0.7968f}};
-    const float up = interpTable(kUp, 12, color), down = interpTable(kDown, 9, -color);
+    // Au-delà de 40, le gain et sa puissance sont relevés à 40, 60, 75 et 100 (PhotoCraft #26558) : petites et grandes
+    // corrections saturent de plus en plus pareil
+    static constexpr std::pair<float, float> kUp[] = {{0, 0},         {1, 0.1566f},  {2, 0.2271f},  {5, 0.3776f},  {10, 0.5653f},
+                                                      {20, 0.8669f},  {40, 1.315f},  {60, 1.578f},  {75, 1.747f},  {100, 1.965f}};
+    static constexpr std::pair<float, float> kUpPower[] = {{20, 1}, {40, 0.99f}, {60, 0.94f}, {75, 0.905f}, {100, 0.87f}};
+    static constexpr std::pair<float, float> kDown[] = {{0, 0}, {25, 0.494f}, {50, 0.813f}, {75, 1.027f}, {100, 1.212f}};
+    const float gain = color >= 0 ? interpTable(kUp, std::size(kUp), color) : interpTable(kDown, std::size(kDown), -color);
+    const float power = color >= 0 ? interpTable(kUpPower, std::size(kUpPower), color) : 1.26f;
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         for (int x = 0; x < w; ++x) {
             auto& q = px[y * w + x];
             if (q[3] <= 0) continue;
             const float y1 = luma601(q.data()), yn = y2[y * w + x];
             const float f = std::abs(yn - y1) / std::max({yn, y1, 1e-6f});
-            const float g = color >= 0 ? std::exp(up * f) : 1 + down * f;
+            const float change = gain * std::pow(f, power), g = color >= 0 ? std::exp(change) : std::max(0.0f, 1 - change);
             const float d[3] = {(q[0] - y1) * g, (q[1] - y1) * g, (q[2] - y1) * g};
             // La différence de couleur raccourcie là où elle sortirait de 0..1
             float k = 1;
