@@ -97233,6 +97233,19 @@ private slots:
             QVERIFY2(samePixels(at(QStringLiteral("nom.png")), QImage(at(QStringLiteral("boite.png")))), id);
         }
         QCOMPARE(QImage(at(QStringLiteral("nom.png"))).size(), QSize(32, 24));
+    }
+
+    void cliNamedSeedsAndMaps()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const QString& n) { return dir.filePath(n); };
+        QImage image(48, 36, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) image.setPixelColor(x, y, QColor(x * 5, y * 7, (x / 6 + y / 6) % 2 * 200));
+        QVERIFY(image.save(at(QStringLiteral("a.png"))));
+        const auto play = [&](const char* id, const QString& params, const QString& out) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd"), QLatin1String(id), QStringLiteral("--params"), params, QStringLiteral("--out"), out}, "fr");
+        };
         // Une graine : le même bruit chaque fois, un autre pour une autre graine ; 0 par défaut
         const auto noise = [&](const QString& params) {
             const CliRun r = play("filter.noise.addNoise", params, QStringLiteral("bruit.png"));
@@ -97272,6 +97285,24 @@ private slots:
             QVERIFY2(r.code != 0 && r.err.contains(QLatin1String(said)), qPrintable(QLatin1String(params) + r.err));
             QVERIFY(!QFile::exists(at(QStringLiteral("refus.png"))));
         }
+    }
+
+    void cliNamedGallery()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const QString& n) { return dir.filePath(n); };
+        QImage image(48, 36, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) image.setPixelColor(x, y, QColor(x * 5, y * 7, (x / 6 + y / 6) % 2 * 200));
+        QVERIFY(image.save(at(QStringLiteral("a.png"))));
+        const auto play = [&](const char* id, const QString& params, const QString& out) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd"), QLatin1String(id), QStringLiteral("--params"), params, QStringLiteral("--out"), out}, "fr");
+        };
+        const auto played = [&](const char* id, const char* params) {
+            const CliRun r = play(id, QString::fromUtf8(params), QStringLiteral("filtre.png"));
+            if (r.code) qWarning("%s", qPrintable(r.err));
+            return r.code == 0 ? QImage(at(QStringLiteral("filtre.png"))).convertToFormat(QImage::Format_RGB32) : QImage();
+        };
         // Un effet de la Galerie a aussi sa commande ; les épingles et les tracés en liste
         QCOMPARE(played("filter.gallery.grain", R"({"intensity":80,"grainType":1})"), played("filter.filterGallery", R"({"effects":[{"filter":"Grain","intensity":80,"grainType":"soft"}]})"));
         for (const auto& [id, params] : {std::pair{"filter.blurGallery.fieldBlur", R"({"pins":[{"x":0.1,"blur":2},{"x":0.9,"blur":9},{"x":"a"}]})"}, {"filter.blurGallery.irisBlur", R"({"blur":6})"},
@@ -97284,6 +97315,24 @@ private slots:
         QVERIFY(played("filter.cameraRaw", R"({"grainAmount":80,"seed":5})") != played("filter.cameraRaw", R"({"grainAmount":80})"));
         const QJsonObject catalogue = play("filter.filterGallery", QStringLiteral("{\"list\":true}"), QStringLiteral("filtre.png")).json().value(QLatin1String("result")).toObject();
         QCOMPARE(catalogue.value(QLatin1String("filters")).toArray().size(), 47);
+    }
+
+    void cliNamedLayers()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const QString& n) { return dir.filePath(n); };
+        QImage image(48, 36, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) image.setPixelColor(x, y, QColor(x * 5, y * 7, (x / 6 + y / 6) % 2 * 200));
+        QVERIFY(image.save(at(QStringLiteral("a.png"))));
+        const auto play = [&](const char* id, const QString& params, const QString& out) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd"), QLatin1String(id), QStringLiteral("--params"), params, QStringLiteral("--out"), out}, "fr");
+        };
+        const auto played = [&](const char* id, const char* params) {
+            const CliRun r = play(id, QString::fromUtf8(params), QStringLiteral("filtre.png"));
+            if (r.code) qWarning("%s", qPrintable(r.err));
+            return r.code == 0 ? QImage(at(QStringLiteral("filtre.png"))).convertToFormat(QImage::Format_RGB32) : QImage();
+        };
         // Des calques : leurs réglages et leurs options, tels que info les relit
         const auto top = [&](const char* id, const char* params) {
             const CliRun r = play(id, QString::fromUtf8(params), QStringLiteral("calque.imagine"));
@@ -97322,6 +97371,19 @@ private slots:
             const QImage held = played(id, far);
             QVERIFY2(!held.isNull() && held == played(id, near), far);
         }
+    }
+
+    void cliNamedRefusals()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const QString& n) { return dir.filePath(n); };
+        QImage image(48, 36, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) image.setPixelColor(x, y, QColor(x * 5, y * 7, (x / 6 + y / 6) % 2 * 200));
+        QVERIFY(image.save(at(QStringLiteral("a.png"))));
+        const auto play = [&](const char* id, const QString& params, const QString& out) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd"), QLatin1String(id), QStringLiteral("--params"), params, QStringLiteral("--out"), out}, "fr");
+        };
         // Refusés avant de rien changer : la raison nomme le réglage
         const std::array<const char*, 3> refused[] = {
             {"filter.blur.gaussianBlur", R"({"rayon":2})", "réglage inconnu « rayon » (attendus : radius)"},
