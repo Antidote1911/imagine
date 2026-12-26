@@ -15974,6 +15974,7 @@ void MainWindow::updateActions()
         for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
                                "restoreAllFrames", "reloadFrame", "rasterize"})
             commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));
+        if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.videoLayers.replaceFootage")]->setEnabled(false); // PhotoCraft #31792
         commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(active && img::isVideo(*active));
         commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
             s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return !l.background; }));

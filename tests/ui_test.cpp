@@ -80571,6 +80571,12 @@ private slots:
         QCOMPARE(s->history().index(), start + 1);
         for (const char* id : {"insertBlankFrame", "rasterize", "replaceFootage"}) QVERIFY2(cmd(id)->isEnabled(), id);
         QVERIFY(w.command(QStringLiteral("file.export.renderVideo"))->isEnabled());
+        // Remplacer le métrage : un seul calque choisi (PhotoCraft #31792)
+        const int only = s->doc().active();
+        s->setLayerSelection({0, only}, only);
+        QTRY_VERIFY(!cmd("replaceFootage")->isEnabled() && cmd("duplicateFrame")->isEnabled());
+        s->setLayerSelection({only}, only);
+        QTRY_VERIFY(cmd("replaceFootage")->isEnabled());
         const auto paint = [&](img::Rgba8 c) {
             s->doc().activeLayer()->pixels.fillRect({0, 0, 8, 8}, c);
             s->commit(QStringLiteral("Remplir"));
