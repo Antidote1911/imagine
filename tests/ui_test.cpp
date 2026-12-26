@@ -32015,7 +32015,8 @@ private slots:
             const QByteArray at = QByteArray::number(int(mode)) + '/' + QByteArray::number(int(depth));
             QTRY_VERIFY2(on("layer.newAdjustmentLayer.gradientMap") == map, at);
             QVERIFY2(on("layer.newAdjustmentLayer.colorLookup") == lookup, at);
-            if (mode == M::Rgb) QVERIFY2(on("filter.sharpen.sharpenEdges") == edges, at);
+            if (mode == M::Rgb)
+                for (const char* id : {"filter.sharpen.sharpenEdges", "filter.noise.despeckle"}) QVERIFY2(on(id) == edges, at); // #30251, #30194
             QVERIFY2(on("layer.videoLayers.newBlankVideoLayer") == video, at);
             // Sujet, Ciel, Étendre et Généraliser (#31849)
             w.command(QStringLiteral("select.all"))->trigger();
@@ -87843,8 +87844,8 @@ private slots:
                     QVERIFY(action && !action->isEnabled());
                     action = w.findChild<QAction*>(QStringLiteral("filter.gallery.coloredPencil"));
                 }
-                if (m.mode == ColorMode::Rgb && m.sample == SampleType::F32 && QLatin1String(f.id) == QLatin1String("filter.sharpen.sharpenEdges")) {
-                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30251
+                if (m.mode == ColorMode::Rgb && m.sample == SampleType::F32 && (QLatin1String(f.id) == QLatin1String("filter.sharpen.sharpenEdges") || QLatin1String(f.id) == QLatin1String("filter.noise.despeckle"))) {
+                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30251, #30194
                     continue;
                 }
                 QVERIFY2(action && action->isEnabled(), f.id);
