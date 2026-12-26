@@ -30,7 +30,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   propres fichiers ne sont jamais touchés. Après la première copie, seules les parties modifiées sont écrites. Le contenu
   d’un objet dynamique ouvert à part retrouve son document quand les deux sont récupérés.
 - Quand la mémoire manque, les anciens états d’historique passent sur un disque de travail et reviennent quand vous en avez
-  besoin. **Préférences › Performances** règle la part de mémoire utilisable ; **Disques de travail** choisit les dossiers
+  besoin. Un très grand historique enregistré dans un fichier s'ouvre de la même façon. **Préférences › Performances** règle la part de mémoire utilisable ; **Disques de travail** choisit les dossiers
   et la taille maximale du fichier d’échange. Si le premier disque est plein, inaccessible ou ne répond pas, le suivant de
   la liste sert. La taille maximale vaut pour chaque disque.
 - **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
@@ -585,8 +585,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   grand document, il se met à jour moins souvent.
 - Flou optimisé, Personnalisé, Demi-teintes couleur, Pointillisme, Réduction du bruit, Peinture à l'huile et Flou de l'objectif gardent tous leurs
   réglages. Pointillisme et Flou de l'objectif gardent aussi leur motif aléatoire.
-  Pointillisme prend la couleur d'arrière-plan à la création ; changez-la ensuite dans sa boîte. Flou de l'objectif accepte comme source de
-  profondeur la transparence des calques du dessous, pas un masque ni une couche alpha.
+  Pointillisme prend la couleur d'arrière-plan à la création ; changez-la ensuite dans sa boîte. Flou de l'objectif prend sa profondeur dans la
+  transparence des calques du dessous, une couche alpha ou un masque de fusion, et la suit quand elle change. Si la source est supprimée, la
+  dernière carte reste.
 
 ## Calques de réglage et de remplissage
 

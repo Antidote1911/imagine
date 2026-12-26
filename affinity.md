@@ -86,7 +86,7 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 - [x] Une étape d'historique pour l'ensemble ; copie vers un autre document.
 - [x] Montrer sur les autres calques un trait, une transformation ou un curseur en cours, pas seulement au relâchement.
 - [x] Partager le masque filtrant (fichier `.imagine` version 11) et les filtres réglés à une place du document, entre objets de même échelle et rotation.
-- [ ] Montrer sur les autres objets le masque filtrant pendant qu'on le peint.
+- [x] Montrer sur les autres objets le masque filtrant pendant qu'on le peint (série 285).
 
 ## 7. Plus de filtres en calques
 
@@ -96,7 +96,9 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 - [ ] Dépendent du cadre entier ou de toute l'image : déformations, Flou radial, Moyenne, Galerie de flou, Rendu.
 - [x] Sept filtres de plus, série 281 : Flou optimisé, Personnalisé, Demi-teintes couleur, Pointillisme, Réduction du bruit, Peinture à l'huile et Flou de
   l'objectif. Recalcul de 24 Mpx : 0,2 à 4,8 s selon le filtre et le rayon. Un document qui s'en sert s'écrit en version 10.
-- [ ] Flou de l'objectif : la carte de profondeur d'un masque ou d'une couche alpha n'est pas proposée en calque, seulement la transparence.
+- [x] Flou de l'objectif : carte de profondeur prise dans une couche alpha ou un masque du document, suivie à chaque étape (série 285, fichier
+  `.imagine` version 12).
+- [ ] Montrer cette carte pendant le trait qui la peint, et non au relâchement ; tourner avec l'image une carte dont la source a disparu.
 
 ## 8. Historique dans le fichier
 
@@ -107,5 +109,5 @@ En dernier : il peut beaucoup alourdir les documents.
 - [x] Reprendre Annuler, les instantanés et la source après réouverture ; un historique abîmé ou trop grand n'empêche jamais
       d'ouvrir le document. Avertissement à l'activation, purge du fichier, rien dans les autres formats (série 271).
 - [x] Branches : garder la suite, passer de l'une à l'autre, renommer, supprimer (série 271).
-- [ ] Relire un très gros historique vers le disque de travail quand la mémoire ne suffit pas (aujourd'hui : laissé de côté, avec
-      un message).
+- [x] Relire un très gros historique vers le disque de travail quand la mémoire ne suffit pas ; il n'est laissé de côté que si le disque
+      refuse aussi (série 285).

@@ -27,8 +27,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   `~/.local/state/Imagine/Recovery` on Linux, and reopen at the next launch. Your own files are never touched.
   After the first copy, only the parts that changed are written. Smart object contents opened on their own find their
   parent document again when both are recovered.
-- When memory runs short, old history states move to a scratch disk and come back when you need them. **Preferences ›
-  Performance** sets how much memory Imagine may use; **Scratch Disks** sets the folders and the largest file size. If the
+- When memory runs short, old history states move to a scratch disk and come back when you need them.
+  A very large history saved in a file opens the same way. **Preferences › Performance** sets how much memory Imagine may use; **Scratch Disks** sets the folders and the largest file size. If the
   first disk is full, unavailable or not responding, the next one in the list is used. The size limit applies to each disk.
 - **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
   This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
@@ -535,8 +535,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   under Map Source. The effect follows that layer during the gesture, even while it is hidden; on a large
   document it updates less often.
 - Smart Blur, Custom, Color Halftone, Pointillize, Reduce Noise, Oil Paint and Lens Blur keep all their settings. Pointillize takes the
-  background color when you create the layer; change it later in its dialog. Lens Blur can use the transparency of the layers below as its
-  depth source, but not a mask or an alpha channel.
+  background color when you create the layer; change it later in its dialog.
+  Lens Blur takes its depth from the transparency of the layers below, from an alpha channel or from a layer mask, and follows it when it
+  changes. If the source is deleted, the last map stays.
 
 ## Adjustment and fill layers
 

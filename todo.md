@@ -132,7 +132,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   qu'au relâchement ; affichage OpenGL non vérifié.
 - [x] Historique enregistré dans le `.imagine`, au choix, avec limite de taille, purge et branches (propre à Imagine), série 271
       (`affinity.md`, 8). Format version 9 seulement quand un historique est présent. Contrôle : 1011 essais ui et `core_test`, 49 essais ASan/UBSan, 4 essais TSan, aucun défaut.
-- [ ] Tranche d'après un calque : le lien se perd à la réouverture d'un `.imagine`.
+- [x] Tranche d'après un calque liée après réouverture, Fusionner si « un à un » en RVB 8 bits, série 285.
 - [x] Neuf calques de filtre de plus, série 270 (`affinity.md`, 7) : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de
   niveau, Soufflerie, TSL/TSI, Couleurs NTSC ; Cristallisation : points gardés dans une table, résultat identique au bit près. Essais
   `testFilterLayers`, `testReducedPile`, `filterLayerMenu`.
@@ -157,8 +157,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         rétablir vise la nouvelle couche ou le masque (#29057, #29235, #31478), Ctrl+Alt+3 à 9 (#27554), touche ` (#29289) ;
       - filtre des calques : un calque caché ne reste pas choisi (#27780) ; commandes, verrous et modes grisés ; noms d'historique ;
       - panneau Infos, tailles du document et titre d'onglet (#18003, #27842, #28561) ; Vibrance dans un PSD (#28978).
-- [ ] Reste du lot 86 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), calque Lumière (#6543), sources de
-      Calculs, Plume avec Maj, vignettes au rapport des pixels (#27931).
+- [x] Reste du lot 86, série 285 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), Plume avec Ctrl+Maj, vignettes
+      au rapport des pixels (#27931). Sources de Calculs : déjà là.
+- [ ] Calque Lumière (#6543) : la formule est dans craft-libs.
 - [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
       - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme
@@ -167,10 +168,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         stylet, flux des formes pâles, Fond du tracé avec l'historique, outils prédéfinis, dossiers du panneau Formes ;
       - un clic choisit le calque à travers masques de groupe et écrêtage (#27052).
       Contrôle : 1031 essais ui et `core_test` ; 161 essais liés sous ASan/UBSan et 6 sous TSan, aucun défaut.
-- [ ] Reste de la série 275 : contour des pixels exacts sous le Crayon (#27044) ; Correcteur en arrière-plan ; Extraire une couche
-      (#29064) ; couleur et effet d'un outil prédéfini Texte (#31825, #31404) ; Gestionnaire ouvert sur les outils (#26023) ; messages
-      des jeux d'outils abîmés (#28406) et des champs vidés (#28397) ; texte justifié avec tabulations ; Ctrl + chiffre redéfini ;
-      Suppr en mode Masque sans calque choisi ; unités dans Source de duplication ; date des notes d'un PDF.
+- [x] Reste de la série 275, série 285 : contour des pixels exacts sous le Crayon (#27044) ; Correcteur, Correcteur localisé et Pièce en
+      arrière-plan ; couleur d'un outil prédéfini Texte (#31825, #31404) ; Gestionnaire ouvert sur les outils (#26023) ; jeu refusé nommé
+      (#28406) ; champs vidés (#28397) ; Suppr en mode Masque sans calque ; unités dans Source de duplication (#27599). Extraire une
+      couche (#29064) : déjà là. Date des notes d'un PDF : écartée, PhotoCraft ne la montre pas.
 - [ ] À voir avec un vrai stylet : inclinaison et pression (série 275).
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, géométrie, série 276 :
       - transformation : pixels entiers (#28955), bords nets à toute profondeur (#28926), calques liés verrouillés (#28317), X et Y
@@ -203,8 +204,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Bitmap avec le motif courant (#29013), Ctrl+Alt au lancement (#25984), Plume avec Ctrl (#24011), Lab sans profil (#27848),
         noyau décimal (#27929), menu du vide de la barre d'onglets (#27776), espaces de travail de l'utilisateur en tête (#29132).
 - [ ] Reste de la série 278 : une ligature ne se coupe pas ; pas de césure en vertical ni de droite à gauche ; Justifier tout étire
-      les lettres après une tabulation sans espace ; la Dispersion liée à un calque d'un document CMJN ou Lab lit le rouge et le
-      vert de l'image affichée ; Ctrl+Alt au lancement : X11 et Windows seulement.
+      les lettres après une tabulation sans espace ; Ctrl+Alt au lancement : X11 et Windows seulement.
 - [ ] À vérifier : un PDF/X chez un imprimeur ou dans un contrôle en amont (série 278).
 - [x] Masques (idées d'Affinity, `affinity.md` §3 et §4), série 279 :
       - panneau Couches : une ligne par masque de fusion du calque actif ; `imagine-cli info` décrit les masques multiples,
