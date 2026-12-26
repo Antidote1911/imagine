@@ -20009,6 +20009,16 @@ private slots:
         QCOMPARE(lit(), before);
         canvas->commitText();
 
+        QAction* free = w.command(QStringLiteral("edit.freeTransform"));
+        QCoreApplication::processEvents();
+        QVERIFY(s->doc().activeLayer()->text && free->isEnabled());
+        s->combineSelection(img::Mask::rect(400, 300, {0, 0, 100, 200}), img::Mask::Op::Replace, QStringLiteral("essai"));
+        QCoreApplication::processEvents();
+        QVERIFY(!free->isEnabled() && !w.command(QStringLiteral("edit.transform.scale"))->isEnabled());
+        s->deselect();
+        QCoreApplication::processEvents();
+        QVERIFY(free->isEnabled());
+
     }
 
     // Trait : L, H et Épaisseur prennent une longueur avec son unité (PhotoCraft #28400)

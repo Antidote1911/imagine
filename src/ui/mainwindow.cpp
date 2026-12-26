@@ -16210,6 +16210,16 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
+    // Un calque de texte seul avec une sélection : ni Transformation manuelle ni sous-menu, À nouveau compris. Un masque ou un
+    // tracé visé et des calques liés gardent leurs règles, une boîte ouverte aussi (PhotoCraft #29669)
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && selected && layer && layer->text && !many && !pathTarget && !s->maskTransformTarget() &&
+                                           s->alphaTarget() < 0 && !s->inQuickMask() && !s->editingVectorMask())
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.again",
+                               "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+                               "edit.transform.flipVertical"})
+            if (!workTurns || !(std::string_view(id).starts_with("edit.transform.rotate") || std::string_view(id).starts_with("edit.transform.flip")) ||
+                std::string_view(id) == "edit.transform.rotate")
+                commands_[QLatin1String(id)]->setEnabled(false);
     // Déformation : un calque à la fois, ni plusieurs calques ni un groupe, un plan de travail compris (PhotoCraft
     // #18500, #25371) ; le tracé choisi et le masque ciblé suivent leur propre règle
     if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && !s->transformMembers().empty())
