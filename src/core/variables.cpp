@@ -189,7 +189,8 @@ std::string fileChars(std::string_view s, bool keepSeparators)
     return out;
 }
 
-// Un nom de périphérique Windows (CON, NUL, COM1…) reçoit un « _ » avant son extension
+} // namespace
+
 std::string portableDeviceName(const std::string& name)
 {
     std::string stem = name.substr(0, name.find('.'));
@@ -204,6 +205,8 @@ std::string portableDeviceName(const std::string& name)
     const size_t dot = name.find('.');
     return dot == std::string::npos ? name + "_" : name.substr(0, dot) + "_" + name.substr(dot);
 }
+
+namespace {
 
 std::string lower(std::string s)
 {

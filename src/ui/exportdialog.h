@@ -54,7 +54,26 @@ private:
 
     Session* session_;
     QImage source_; // image fusionnée du document, ou premier calque
-    std::vector<Session::LayerAsset> assets_; // le document ou les calques choisis
+    std::vector<Session::LayerAsset> assets_; // le document, les calques choisis ou les plans de travail
+    // Document à plusieurs plans de travail : la liste à cocher, un fichier par plan coché (PhotoCraft #18695)
+    struct Board {
+        QString name;
+        int above = 0; // plans du même nom au-dessus, pour rejouer une étape
+    };
+    std::vector<Board> boards_;
+    QString missing_; // plan de travail d'une étape que ce document n'a pas
+    Session::LayerAsset whole_; // la réunion des plans : la taille de la boîte, et une étape d'avant la liste
+    class QListWidget* boardList_ = nullptr;
+    class QPushButton* export_ = nullptr;
+    std::vector<size_t> chosen() const; // rangs des éléments écrits
+    void boardsTicked();
+    // Les fichiers à écrire dans le dossier ou au chemin target ; vide et error rempli si un nom ne va pas
+    struct Output {
+        size_t asset;
+        double factor;
+        QString path;
+    };
+    std::vector<Output> outputs(const QString& target, QString* error) const;
     bool pixelSize_ = false; // largeur ou hauteur saisie : chaque calque prend cette taille ; sinon chacun suit l'échelle
     QLabel* sizeWarning_ = nullptr;
     QComboBox* format_ = nullptr;
@@ -74,6 +93,10 @@ private:
     bool syncing_ = false;
 };
 
+// Noms de fichiers sans extension de plans de travail, dans l'ordre de la liste : caractères interdits remplacés, un nom déjà
+// pris numéroté « -1 », « -2 », et chacun coupé pour tenir avec reserve octets de plus dans kMaxExportName (PhotoCraft #18695)
+constexpr int kMaxExportName = 200;
+QStringList boardFileStems(const QStringList& names, int reserve);
 // Réglages d'encodage communs à Exporter sous et à l'exportation rapide
 struct ExportEncoding {
     QString format = QStringLiteral("png"); // png, jpg, gif, webp

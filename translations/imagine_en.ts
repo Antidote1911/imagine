@@ -6436,6 +6436,44 @@ or drop a file in the window.</translation>
         <source>Aperçu indisponible</source>
         <translation>Preview unavailable</translation>
     </message>
+    <message>
+        <source>Plans de travail</source>
+        <translation>Artboards</translation>
+    </message>
+    <message>
+        <source>Chaque plan de travail coché est écrit dans son propre fichier.</source>
+        <translation>Each checked artboard is written to its own file.</translation>
+    </message>
+    <message>
+        <source>%1 (%2 × %3 px)</source>
+        <translation>%1 (%2 × %3 px)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1
+%n fichier(s) écrit(s) avant l&apos;erreur.</source>
+        <translation>
+            <numerusform>%1
+%n file was written before the error.</numerusform>
+            <numerusform>%1
+%n files were written before the error.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Le plan de travail « %1 » n&apos;est pas dans ce document.</source>
+        <translation>The artboard “%1” is not in this document.</translation>
+    </message>
+    <message>
+        <source>Aucun plan de travail n&apos;est coché.</source>
+        <translation>No artboard is checked.</translation>
+    </message>
+    <message>
+        <source>Le nom de fichier « %1 » serait trop long ; raccourcissez le suffixe.</source>
+        <translation>The file name “%1” would be too long; shorten the suffix.</translation>
+    </message>
+    <message>
+        <source>Deux tailles donneraient le même fichier « %1 » ; donnez un suffixe à chacune.</source>
+        <translation>Two sizes would make the same file “%1”; give each its own suffix.</translation>
+    </message>
 </context>
 <context>
     <name>ExportDataSetsDialog</name>

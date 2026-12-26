@@ -62754,13 +62754,15 @@ private slots:
         QCOMPARE(d.guides[0].position, 250.0);
         QVERIFY(!w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->isEnabled());
 
-        // Exporter sous écrit la réunion des plans, sans le vide que le canevas garde autour
+        // Exporter sous montre la réunion des plans, sans le vide que le canevas garde autour, et écrit chaque plan à part
         {
             Session wide(d, QStringLiteral("Plans"));
             wide.doc().setSize(d.width() + 100, d.height() + 40);
+            ExportAsDialog dlg(&w, &wide);
+            QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("exportWidth"))->value(), d.width());
             QImage out;
-            ExportAsDialog(&w, &wide).encoded(1, &out);
-            QCOMPARE(out.size(), QSize(d.width(), d.height()));
+            dlg.encoded(1, &out);
+            QCOMPARE(out.size(), QSize(200, 100));
         }
 
         QTemporaryDir dir;
@@ -85959,6 +85961,83 @@ private slots:
         QCOMPARE(QImage(dir.filePath(QStringLiteral("logo-2.png"))).size(), QSize(30, 30));
         QCOMPARE(QImage(dir.filePath(QStringLiteral("Logo-1-1.png"))).size(), QSize(40, 61));
         s->markSaved(QStringLiteral("a.png"));
+    }
+
+    // Exporter sous, document à plusieurs plans de travail : la liste à cocher, un fichier par plan (PhotoCraft #18695)
+    void exportArtboards()
+    {
+        QSettings().remove(QStringLiteral("exportAs"));
+        img::Document d(400, 300);
+        for (const auto& [name, r] : {std::pair("Banner", img::Rect{0, 0, 200, 50}), std::pair("Poster", img::Rect{250, 0, 60, 120}), std::pair("Loin", img::Rect{500, 0, 50, 50})}) {
+            d.setActive(img::makeArtboard(d, r, {}, name, false));
+        }
+        d.setSize(400, 300); // « Loin » a agrandi le canevas : il en sort
+        Session s(std::move(d), QStringLiteral("Plans"));
+        QTemporaryDir dir;
+        const auto sizeOf = [&](const char* name) { return QImage(dir.filePath(QString::fromUtf8(name))).size(); };
+        QString state;
+        {
+            ExportAsDialog dlg(nullptr, &s);
+            auto* list = dlg.findChild<QListWidget*>(QStringLiteral("exportBoards"));
+            QVERIFY(list);
+            QCOMPARE(list->count(), 2); // celui qui est hors du canevas n'y est pas
+            QVERIFY(list->item(0)->text().startsWith(QStringLiteral("Poster (60 × 120")) && list->item(0)->checkState() == Qt::Checked);
+            QVERIFY(list->item(1)->text().startsWith(QStringLiteral("Banner (200 × 50")) && list->item(1)->checkState() == Qt::Checked);
+            auto* width = dlg.findChild<QSpinBox*>(QStringLiteral("exportWidth"));
+            QCOMPARE(width->value(), 400); // la réunion des plans, dans le canevas
+            QImage shown;
+            dlg.encoded(1, &shown);
+            QCOMPARE(shown.size(), QSize(60, 120)); // l'aperçu : le premier plan coché
+            QString error;
+            QVERIFY2(dlg.exportTo(dir.path(), &error), qPrintable(error));
+            QCOMPARE(sizeOf("Poster.png"), QSize(60, 120));
+            QCOMPARE(sizeOf("Banner.png"), QSize(200, 50));
+            width->setValue(200); // la moitié de chacun
+            QVERIFY(dlg.exportTo(dir.path(), &error));
+            QCOMPARE(sizeOf("Poster.png"), QSize(30, 60));
+            QCOMPARE(sizeOf("Banner.png"), QSize(100, 25));
+            dlg.findChild<QDoubleSpinBox*>(QStringLiteral("exportScale"))->setValue(100);
+            list->item(0)->setCheckState(Qt::Unchecked);
+            QVERIFY(dlg.exportTo(dir.filePath(QStringLiteral("seul.png")), &error));
+            QCOMPARE(sizeOf("seul.png"), QSize(200, 50));
+            list->item(1)->setCheckState(Qt::Unchecked);
+            for (auto* b : dlg.findChildren<QPushButton*>())
+                if (b->text() == QStringLiteral("Exporter")) QVERIFY(!b->isEnabled());
+            QVERIFY(!dlg.exportTo(dir.path(), &error));
+            // L'étape d'une action retrouve ses plans ; celle d'un plan absent n'écrit rien
+            auto* recorded = dlg.findChild<QLineEdit*>(QStringLiteral("recordedState"));
+            recorded->setText(QStringLiteral(R"({"boards":[["Banner",0]],"scale":100,"sizes":[[1,""]]})"));
+            QVERIFY(list->item(0)->checkState() == Qt::Unchecked && list->item(1)->checkState() == Qt::Checked);
+            recorded->setText(QStringLiteral(R"({"boards":[["Banner",1]],"scale":100,"sizes":[[1,""]]})"));
+            QVERIFY(!dlg.exportTo(dir.filePath(QStringLiteral("rien.png")), &error) && error.contains(QStringLiteral("Banner")));
+            QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("rien.png"))));
+        }
+        {
+            // Une étape d'avant la liste écrit la réunion des plans
+            ExportAsDialog dlg(nullptr, &s);
+            dlg.findChild<QLineEdit*>(QStringLiteral("recordedState"))->setText(QStringLiteral(R"({"scale":100,"sizes":[[1,""]]})"));
+            QVERIFY(dlg.exportTo(dir.filePath(QStringLiteral("tout.png"))));
+            QCOMPARE(sizeOf("tout.png"), QSize(400, 120));
+        }
+        {
+            // Un suffixe trop long, ou deux tailles sans suffixe : rien n'est écrit
+            for (const QString& suffix : {QString(260, QLatin1Char('x')), QString()}) {
+                QTemporaryDir empty;
+                ExportAsDialog dlg(nullptr, &s);
+                dlg.findChild<QToolButton*>(QStringLiteral("addScale"))->click();
+                dlg.findChildren<QLineEdit*>(QStringLiteral("scaleSuffix")).last()->setText(suffix);
+                QString error;
+                QVERIFY(!dlg.exportTo(empty.path(), &error) && !error.isEmpty());
+                QVERIFY(QDir(empty.path()).entryList(QDir::Files).isEmpty());
+            }
+        }
+        QCOMPARE(boardFileStems({QStringLiteral("Logo"), QStringLiteral("logo"), QStringLiteral("a/b"), QStringLiteral("nul"), QStringLiteral(" .")}, 5),
+                 QStringList({QStringLiteral("Logo"), QStringLiteral("logo-1"), QStringLiteral("a_b"), QStringLiteral("nul_"), QStringLiteral("calque")}));
+        const QString wide(90, QChar(0x754c)); // trois octets chacun
+        const QStringList cut = boardFileStems({wide + QLatin1Char('1'), wide + QLatin1Char('2')}, 5);
+        QVERIFY(cut[0].toUtf8().size() <= 195 && cut[1].toUtf8().size() <= 195 && cut[0] != cut[1]);
+        QSettings().remove(QStringLiteral("exportAs"));
+        s.setUnsaved(false);
     }
 
     void saveDuringTransform()
