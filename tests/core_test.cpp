@@ -16414,6 +16414,60 @@ static void testRetouch()
         img::dodgeBurn(h, 0.8f, ToneRange::Midtones, false, true);
         CHECK(std::abs(h[0] / h[1] - 2.0f) < 0.05f);
     }
+    // Densité + avec Protéger les tons, un tampon en RVB : gris et couleurs relevés dans Photoshop (PhotoCraft #12663)
+    {
+        const std::array<std::array<int, 3>, 12> input{{{0, 32, 64}, {96, 128, 160}, {192, 224, 255}, {200, 40, 40}, {40, 160, 60}, {40, 60, 200},
+                                                         {220, 170, 140}, {230, 200, 40}, {90, 50, 30}, {180, 200, 230}, {128, 64, 192}, {255, 0, 0}}};
+        const std::tuple<ToneRange, float, std::array<std::array<int, 3>, 12>> table[] = {
+            {ToneRange::Shadows, 0.5f, {{{0, 19, 45}, {79, 117, 156}, {191, 224, 255}, {199, 25, 25}, {25, 156, 47}, {25, 47, 199}, {220, 165, 132}, {230, 198, 25}, {72, 36, 18}, {178, 199, 230}, {118, 45, 191}, {255, 0, 0}}}},
+            {ToneRange::Shadows, 1.f, {{{0, 6, 27}, {63, 107, 151}, {190, 224, 255}, {199, 10, 10}, {10, 151, 33}, {10, 33, 199}, {220, 160, 124}, {230, 195, 10}, {55, 22, 5}, {176, 198, 230}, {108, 27, 190}, {255, 0, 0}}}},
+            {ToneRange::Midtones, 0.5f, {{{0, 30, 57}, {82, 111, 143}, {180, 218, 255}, {190, 37, 37}, {37, 143, 55}, {37, 56, 190}, {214, 157, 122}, {225, 196, 37}, {78, 45, 28}, {166, 190, 225}, {118, 57, 180}, {255, 0, 0}}}},
+            {ToneRange::Midtones, 1.f, {{{0, 29, 50}, {69, 93, 127}, {168, 213, 255}, {179, 34, 34}, {34, 127, 50}, {34, 52, 179}, {207, 143, 105}, {221, 191, 34}, {65, 40, 27}, {152, 180, 221}, {109, 50, 168}, {255, 0, 0}}}},
+            {ToneRange::Highlights, 0.5f, {{{0, 32, 63}, {92, 118, 145}, {173, 202, 229}, {180, 40, 40}, {40, 145, 58}, {40, 58, 180}, {198, 154, 128}, {207, 181, 40}, {87, 49, 30}, {163, 180, 207}, {118, 63, 173}, {229, 0, 0}}}},
+            {ToneRange::Highlights, 1.f, {{{0, 32, 63}, {88, 108, 131}, {155, 180, 204}, {161, 40, 40}, {40, 131, 55}, {40, 55, 161}, {176, 139, 116}, {184, 162, 40}, {84, 48, 30}, {146, 161, 184}, {109, 63, 155}, {204, 0, 0}}}}};
+        bool near = true, luma = true;
+        for (const auto& [range, exposure, want] : table)
+            for (size_t i = 0; i < input.size(); ++i) {
+                float all[3];
+                for (size_t k = 0; k < 3; ++k) all[k] = static_cast<float>(input[i][k]) / 255;
+                if (i < 3) { // des gris : une couleur chacun
+                    for (size_t k = 0; k < 3; ++k) {
+                        float c[3] = {all[k], all[k], all[k]};
+                        img::dodgeBurn(c, exposure, range, true, true);
+                        near = near && std::abs(c[0] * 255 - static_cast<float>(want[i][k])) <= 2;
+                    }
+                    continue;
+                }
+                float c[3] = {all[0], all[1], all[2]};
+                img::dodgeBurn(c, exposure, range, true, true);
+                for (size_t k = 0; k < 3; ++k) near = near && std::abs(c[k] * 255 - static_cast<float>(want[i][k])) <= 2;
+                // Hors du RVB 8 et 16 bits, la luminance, comme avant
+                img::dodgeBurn(all, exposure, range, true, true, true);
+                const float l = 0.299f * static_cast<float>(input[i][0]) / 255 + 0.587f * static_cast<float>(input[i][1]) / 255 + 0.114f * static_cast<float>(input[i][2]) / 255;
+                luma = luma && std::abs(0.299f * all[0] + 0.587f * all[1] + 0.114f * all[2] - img::toneCurve(l, exposure, range, true)) < 2e-3f;
+            }
+        CHECK(near);
+        CHECK(luma);
+        const auto stamp = [](img::PixelFormat f, const std::vector<float>& px, bool single) {
+            Document d = exactDocument(f, {px}, 40, 40);
+            img::BrushSettings tip;
+            tip.size = 30, tip.hardness = 1, tip.pressureSize = false;
+            img::RetouchSettings rs{.kind = img::RetouchKind::Burn};
+            rs.singleChannel = single, rs.exposure = 1;
+            img::RetouchStroke(d.layer(0), tip, rs, {0, 0, 40, 40}).begin(20, 20, 1);
+            return exactAt(d.layer(0), d.color, 20, 20);
+        };
+        const float red[3] = {200 / 255.f, 40 / 255.f, 40 / 255.f};
+        for (const auto sample : {img::SampleType::U8, img::SampleType::U16}) {
+            const auto got = stamp({img::ColorMode::Rgb, sample}, {red[0], red[1], red[2], 1}, false);
+            CHECK(std::abs(got[0] * 255 - 179) <= 2 && std::abs(got[1] * 255 - 34) <= 2);
+        }
+        // En 32 bits et en gris, la courbe d'avant
+        float plain[3] = {0.5f, 0.5f, 0.5f};
+        img::dodgeBurn(plain, 1, ToneRange::Midtones, true, true, true);
+        CHECK(std::abs(stamp({img::ColorMode::Rgb, img::SampleType::F32}, {0.5f, 0.5f, 0.5f, 1}, false)[0] - plain[0]) < 1e-3f);
+        CHECK(std::abs(stamp({img::ColorMode::Grayscale, img::SampleType::U16}, {0.5f, 1}, false)[0] - plain[0]) < 1e-3f);
+    }
     // Densité + sans Protéger les tons, un tampon (PhotoCraft #12659, relevé dans Photoshop) ; Alt depuis l'autre outil (#12676)
     {
         const std::array<std::array<int, 3>, 4> input{{{0, 32, 64}, {96, 128, 160}, {192, 224, 255}, {220, 170, 140}}};
@@ -16962,7 +17016,7 @@ static void testRetouch()
         rs.kind = img::RetouchKind::Burn;
         img::RetouchStroke sb(k, b, rs, clip, img::Mask::rect(40, 20, {0, 0, 10, 20}));
         sb.begin(10, 10, 1);
-        CHECK(k.pixels.pixel(8, 10).r < 110 && k.pixels.pixel(11, 10).r == 128);
+        CHECK(k.pixels.pixel(8, 10).r < 115 && k.pixels.pixel(11, 10).r == 128);
     }
     {
         // Eponge : désature une couleur, garde l'alpha si les pixels transparents sont verrouillés

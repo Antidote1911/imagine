@@ -67,7 +67,7 @@ void dodgeBurnFloat(float c[3], float e, ToneRange range, bool burn, bool protec
         }
         protect = false;
     }
-    dodgeBurn(c, e, range, burn, protect);
+    dodgeBurn(c, e, range, burn, protect, true);
 }
 
 // Éponge hors du RVB 8 et 16 bits ; hdr : la lumière au-delà du blanc n'est pas ramenée
@@ -444,7 +444,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
         const auto curve = [&](float* t, float e) {
             if (real) dodgeBurnFloat(t, e, s_.range, burn, s_.protectTones);
-            else dodgeBurn(t, e, s_.range, burn, s_.protectTones);
+            else dodgeBurn(t, e, s_.range, burn, s_.protectTones, !rgbMode);
         };
         const auto toned = [&](float* t) {
             if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);

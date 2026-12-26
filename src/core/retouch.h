@@ -68,7 +68,9 @@ struct RetouchSettings {
 // Fonctions par couleur (RVB droit, 0 à 1), exposées pour les tests
 float toneCurve(float v, float e, ToneRange range, bool burn);
 // Sans « Protéger les tons », Densité + suit ses propres courbes, couche par couche (PhotoCraft #12659)
-void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones);
+// Avec, elle suit les siennes en RVB 8 et 16 bits, et la teinte reste (PhotoCraft #12663) ; byLuma : ailleurs, où ce n'est pas
+// mesuré, la luminance bouge comme pour Densité −
+void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones, bool byLuma = false);
 // Densité − ou + obtenue par Alt depuis l'autre outil, sans « Protéger les tons », en RVB 8 bits (PhotoCraft #12676) : rien pour
 // une gamme ou une exposition non mesurée, qui garde la courbe de l'outil
 std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn);
