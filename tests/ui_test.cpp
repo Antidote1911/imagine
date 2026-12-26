@@ -73741,6 +73741,70 @@ private slots:
         QVERIFY(!s->doc().activeLayer()->video);
     }
 
+    // Outil Déplacement, Options de transf. : un seul calque vidéo a le canevas pour cadre, et ses pixels suivent (PhotoCraft #27189)
+    void videoTransformControls()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
+        w.setTool(Tool::Move);
+        w.tools().move.transformControls = true;
+        w.tools().move.autoSelect = false;
+        QVERIFY(!canvas->moveControlsRect()); // une image vide n'a pas de cadre
+        s->doc().activeLayer()->pixels.fillRect({44, 30, 20, 16}, {0, 120, 200, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto framed = [&](const QRectF& r) {
+            const auto shown = canvas->moveControlsRect();
+            return shown && QLineF(shown->topLeft(), canvas->fromDoc(r.topLeft())).length() < 0.01 && QLineF(shown->bottomRight(), canvas->fromDoc(r.bottomRight())).length() < 0.01;
+        };
+        QVERIFY(framed(QRectF(0, 0, 80, 60)));
+        // Une sélection, ou un métrage : le cadre d'avant
+        s->combineSelection(img::Mask::rect(80, 60, {46, 32, 5, 4}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(framed(QRectF(46, 32, 5, 4)));
+        s->deselect();
+        const auto blank = s->doc().activeLayer()->video;
+        auto footage = std::make_shared<img::VideoData>(*blank);
+        footage->path = "film.gif";
+        s->doc().activeLayer()->video = footage;
+        QVERIFY(framed(QRectF(44, 30, 20, 16)));
+        s->doc().activeLayer()->video = blank;
+        // La poignée du coin, glissée au milieu : la boîte et les pixels sont à la moitié, sans conversion en objet dynamique
+        const auto move = [&](QPointF doc) {
+            const QPointF p = canvas->fromDoc(doc);
+            QMouseEvent e(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &e);
+        };
+        const int steps = s->history().index();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({80, 60}).toPoint());
+        move({60, 45});
+        QVERIFY(canvas->isTransforming());
+        move({40, 30});
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 30}).toPoint());
+        QCOMPARE(w.tools().transform.box, QRectF(0, 0, 80, 60));
+        QVERIFY(canvas->applyTransform());
+        QCOMPARE(s->history().index(), steps + 1);
+        QVERIFY(img::isVideo(*s->doc().activeLayer()));
+        const img::Rect half = img::contentBounds(*s->doc().activeLayer());
+        QVERIFY(std::abs(half.x - 22) <= 1 && std::abs(half.y - 15) <= 1 && std::abs(half.w - 10) <= 1 && std::abs(half.h - 8) <= 1);
+        s->undo();
+        // Des pixels hors du canevas : la grille de Déformation les prend, sans les resserrer ; la boîte revient au canevas
+        s->doc().activeLayer()->x += 30;
+        s->commit(QStringLiteral("Déplacer"));
+        QVERIFY(framed(QRectF(0, 0, 80, 60)));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({0, 0}).toPoint());
+        QVERIFY(canvas->isTransforming());
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Warp));
+        QCOMPARE(w.tools().transform.warp->bounds, (std::array<double, 4>{0, 0, 94, 60}));
+        QVERIFY(canvas->beginTransform());
+        QVERIFY(!w.tools().transform.warp && !w.tools().transform.held && w.tools().transform.box == QRectF(0, 0, 80, 60));
+        canvas->cancelTransform();
+    }
+
     // Nouveau calque vidéo d'après un fichier…, Remplacer le métrage…, Recharger l'image, Interpréter le métrage…
     void videoLayerFromFile()
     {

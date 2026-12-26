@@ -720,7 +720,7 @@ bool TransformState::leaveWarp()
     if (!start || !start->inverted()) return false;
     const auto moved = docProjection(); // la grille est dans le document, la boîte d'un objet dynamique dans son contenu
     if (!moved) return false;
-    const QRectF from = placed ? placed->frame : box;
+    const QRectF from = warpFrame();
     const auto mesh = warp->toMesh();
     const auto flat = img::BezierMesh::fit([&](double u, double v) {
         return img::P2{from.left() + u * from.width(), from.top() + v * from.height()};
@@ -885,7 +885,7 @@ bool TransformState::makeWarp()
         return true;
     }
     img::Warp w;
-    const QRectF b = placed ? placed->frame : box;
+    const QRectF b = warpFrame();
     const auto moved = placed ? docProjection() : std::nullopt;
     if (placed && !moved) return false;
     w.bounds = {b.left(), b.top(), b.right(), b.bottom()};

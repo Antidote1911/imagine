@@ -465,6 +465,7 @@ public:
         uint64_t background = 0; // l'identifiant de l'arrière-plan
         bool offers = false;     // revenu dans son document, il propose sa conversion ; sinon il dit qu'il est verrouillé
     };
+    std::optional<QRectF> videoControlsFrame() const;
     std::optional<LayerDrag> layerDrag() const;
     void abandonLayerDrag(); // rien n'a bougé, aucune étape
     // Demandé à chaque mouvement et au relâchement d'un tel glisser ; vrai : un autre document l'a pris, et il est abandonné ici
@@ -1826,6 +1827,7 @@ private:
     bool lendsPathSelection(Qt::KeyboardModifiers mods) const;
     bool selectingComponents() const { return pathLent_ || tools_->tool == Tool::PathSelection; }
     void lentPathCancel();
+    bool controlsOpen_ = false; // la boîte s'ouvre depuis les Options de transf., sur le cadre qu'elles montrent
     bool pressOpens_ = false;   // la boîte s'ouvre sous le bouton tenu : son avis attend le relâchement
     int heldNotice_ = 0;        // cet avis (Session::FilterNotice)
     bool pathLent_ = false; // l'appui en cours est celui de la Sélection de tracé prêtée

@@ -11705,8 +11705,8 @@ void MainWindow::updateTaskBar()
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
-                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || l->artboard ||
-                                                            (l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Pattern))) { // motif et plan de travail aussi (#28375)
+                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || (l->group && !l->frame) ||
+                                                            (l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Pattern))) { // motif, plan de travail (#28375) et groupe (#28518) aussi
             // Un calque vidéo garde la barre d'image, masque ciblé ou non (PhotoCraft #19743)
             // Masque de fusion ciblé d'un calque de pixels ou de réglage seul sélectionné, sans sélection : centrée sous l'image
             kind = QStringLiteral("mask");
@@ -14518,7 +14518,7 @@ void MainWindow::startTransform(int mode, bool controls)
                                                                                          : tr("Transformation impossible : des calques liés sont verrouillés."));
         return;
     }
-    if (!convertVideoForTransform()) return;
+    if (!controls && !convertVideoForTransform()) return; // les poignées transforment son image telle quelle (PhotoCraft #27189)
     // Un groupe ou plusieurs calques : tous leurs calques se transforment
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         // La Déformation ne prend qu'un calque (PhotoCraft #18500, #25371) : la commande est grisée, le raccourci ne fait rien

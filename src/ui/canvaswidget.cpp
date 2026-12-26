@@ -5585,9 +5585,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         const QPointF from = lastPos_;
         const Qt::KeyboardModifiers pressed = pressMods_;
         drag_ = Drag::None;
-        pressOpens_ = true;
-        emit freeTransformRequested();
-        pressOpens_ = false;
+        {
+            const QScopedValueRollback press(pressOpens_, true), controls(controlsOpen_, true);
+            emit freeTransformRequested();
+        }
         if (!isTransforming()) return;
         pointerPress(from, pressure, Qt::LeftButton, pressed, false);
         if (drag_ == Drag::None) return;
@@ -6012,7 +6013,10 @@ void CanvasWidget::pointerRelease()
         // Un simple clic sur une poignée ou dans la bande de rotation ouvre la boîte telle quelle, à tout zoom (PhotoCraft #26897) ;
         // des pixels qui flottent, eux, attendent un glisser
         drag_ = Drag::None;
-        if (moveControl_ != 8 && !session_->hasFloatingPixels()) emit freeTransformRequested();
+        if (moveControl_ != 8 && !session_->hasFloatingPixels()) {
+            const QScopedValueRollback controls(controlsOpen_, true);
+            emit freeTransformRequested();
+        }
         return;
     }
     if (drag_ == Drag::Transform) {
@@ -7521,9 +7525,14 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         if (const img::Layer* l = session_->doc().activeLayer(); l && l->artboard) tools_->transform.zero = QPointF(l->artboard->rect.x, l->artboard->rect.y);
     } else {
         const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
+        const std::optional<QRectF> video = controlsOpen_ && !outline && !placement ? videoControlsFrame() : std::nullopt;
         if (!session_->beginTransform(outline, placement.has_value(), false, !keepFilters && !placement)) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
         tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingBox()))));
+        if (video) {
+            tools_->transform.start(*video);
+            tools_->transform.content = QRectF(session_->floatingBox());
+        }
         if (session_->transformingSmartObject())
             if (const auto b = session_->smartBox(session_->doc().activeOrNone())) tools_->transform.place(b->first, b->second);
     }
@@ -11793,6 +11802,18 @@ void CanvasWidget::paintPaths(QPainter& p)
     p.restore();
 }
 
+// Options de transf. sur un seul calque vidéo vide à l'origine, dont l'image montrée a des pixels : tout le canevas (PhotoCraft
+// #27189). Pas avec une sélection, des calques liés ou un métrage
+std::optional<QRectF> CanvasWidget::videoControlsFrame() const
+{
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    if (!l || !img::isVideo(*l) || !l->video->path.empty() || doc.selectedLayers().size() != 1 || doc.hasSelection() || session_->hasFloatingPixels() ||
+        session_->maskTransformTarget() || !session_->transformMembers().empty() || img::contentBounds(*l).empty())
+        return std::nullopt;
+    return QRectF(session_->docRect());
+}
+
 std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
 {
     // La boîte que la Transformation manuelle ouvrirait sur les calques choisis, à l'écran (PhotoCraft transform_controls.rs)
@@ -11829,6 +11850,7 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
             return out;
         }
     if (const auto frame = session_->loneTextBox()) r = *frame; // la boîte de Transformation manuelle
+    if (const auto video = videoControlsFrame()) r = *video;
     return std::array<QPointF, 4>{fromDoc(r.topLeft()), fromDoc(r.topRight()), fromDoc(r.bottomRight()), fromDoc(r.bottomLeft())};
 }
 
