@@ -14431,6 +14431,46 @@ static void testStylesAndOptionsCostTheirArea()
 
 // Masquages, « Les calques transparents définissent la forme » décochée et filtres masqués : chacun ne se calcule que là où il
 // change quelque chose, et donne les mêmes pixels que calculé partout (les deux points lointains de l'essai précédent)
+// Un groupe masqué ne troue que là où ses masques le montrent, à toutes les profondeurs
+static void testMaskedGroupKnockout()
+{
+    for (const int way : {0, 1, 2}) // masque de pixels, masque vectoriel, les deux
+        for (const uint8_t opacity : {uint8_t(255), uint8_t(128)}) {
+            Document d(60, 40);
+            std::vector<Layer> out(4);
+            out[0].background = true;
+            out[0].pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+            out[1].pixels.fillRect(d.bounds(), {200, 30, 30, 255});
+            out[3].group = true;
+            out[3].advanced.knockout = 2;
+            out[3].opacity = opacity;
+            out[2].depth = 1;
+            out[2].pixels.fillRect({5, 5, 50, 30}, {0, 0, 0, 255});
+            if (way != 1) {
+                LayerMask m(0);
+                m.pixels.fillRect({10, 5, 20, 30}, {255, 255, 255, 255});
+                m.pixels.fillRect({30, 5, 10, 30}, {128, 128, 128, 255});
+                out[3].mask = m;
+            }
+            if (way != 0) out[3].vmask = VectorMask{rectShape(0, 0, 60, 20)};
+            d.restore(std::move(out), 0);
+            Document deep = d;
+            CHECK(convertDepth(deep, SampleType::U16, false, "Fond", "Calque"));
+            const auto image = [](const Document& doc) {
+                std::vector<uint8_t> px(60 * 40 * 4);
+                doc.composite(doc.bounds(), px.data(), 60 * 4);
+                return px;
+            };
+            const std::vector<uint8_t> a = image(d), b = image(deep);
+            int worst = 0;
+            for (size_t p = 0; p < a.size(); ++p) worst = std::max(worst, std::abs(int(a[p]) - int(b[p])));
+            CHECK(worst <= 2);
+            const auto red = [&](int x, int y) { return static_cast<int>(a[(static_cast<size_t>(y) * 60 + static_cast<size_t>(x)) * 4]); };
+            CHECK(red(50, 10) == (way == 1 ? red(15, 10) : 200)); // caché par le masque : intact
+            CHECK(way == 0 || red(15, 30) == 200);
+        }
+}
+
 static void testKnockoutsAndFiltersCostTheirArea()
 {
     using K = FilterLayer::Kind;
@@ -14536,7 +14576,7 @@ static void testKnockoutsAndFiltersCostTheirArea()
                     CHECK(fa == fb);
                 }
             }
-    // En 8 bits, un masquage de groupe garde la forme de ses calques, même hors de son masque
+    // Hors du masque d'un groupe, son masquage laisse ce qui est dessous
     {
         Document d(200, 100);
         Layer ground, middle, in, group;
@@ -14549,7 +14589,7 @@ static void testKnockoutsAndFiltersCostTheirArea()
         group.advanced.knockout = 2;
         group.vmask = VectorMask{rectShape(20, 20, 40, 40)};
         d.restore({ground, middle, in, group}, 0);
-        CHECK(near(compositeAt(d, 30, 30), {0, 0, 200, 255}) && near(compositeAt(d, 100, 50), {255, 255, 255, 255}) && near(compositeAt(d, 180, 50), {200, 0, 0, 255}));
+        CHECK(near(compositeAt(d, 30, 30), {0, 0, 200, 255}) && near(compositeAt(d, 100, 50), {200, 0, 0, 255}) && near(compositeAt(d, 180, 50), {200, 0, 0, 255}));
     }
     // Un filtre local rend les mêmes pixels calculé sur sa seule portée
     for (int kind = 0; kind < static_cast<int>(K::Count); ++kind) {
@@ -51389,6 +51429,7 @@ static void testFrequencySeparation()
     X(testSmallLayersCostTheirArea) \
     X(testStylesAndOptionsCostTheirArea) \
     X(testKnockoutsAndFiltersCostTheirArea) \
+    X(testMaskedGroupKnockout) \
     X(testStrokedPathFrame) \
     X(testShapeStroke8) \
     X(testLinearToolGradient) \

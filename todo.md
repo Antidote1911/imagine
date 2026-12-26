@@ -77,7 +77,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Encore calculés en entier : masques vectoriels progressifs et filtres à somme glissante (le dernier bit dépend du rectangle), filtres avec « Fusionner si », Lumière.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
-- [ ] En 8 bits, la forme d'un groupe en défonce ignore les masques du groupe, à la différence du 16 et du 32 bits.
+- [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
 - [ ] À voir sur un écran : en-tête des Calques empilé, boîte de progression des commandes Image (série 290).
 
 ### Version 0.45.0

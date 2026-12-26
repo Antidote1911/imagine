@@ -1793,8 +1793,8 @@ Rect Document::paintReach(int i, Rect r, bool native, bool alone, bool top) cons
     if (l.advanced.knockout && (l.adjustment || !plainGround())) return r;
     // Dans un groupe, des calques écrêtés un à un ramènent partout les valeurs de 32 bits entre 0 et 1 (childReach le voit dans la pile même)
     if ((l.advanced.knockout || !l.advanced.transparencyShapes) && native && !top && (!l.advanced.blendClipped || (l.group && l.blend == BlendMode::PassThrough))) return r;
-    // En 8 bits, la forme d'un groupe est celle de ses calques, sans ses masques ni les bords de son plan de travail
-    if (l.advanced.knockout && !native && l.group && (l.artboard || l.mask || l.vmask)) return r;
+    // En 8 bits, la forme d'un plan de travail est celle de ses calques, sans ses bords
+    if (l.advanced.knockout && !native && l.artboard) return r;
     if (l.adjustment) return alone ? Rect{} : native && !top ? r : adjustReach(l, r, native); // dans un groupe, l'arrondi qui suit un réglage passe partout
     if (l.filterLayer || l.frame || (l.style && l.style->active())) return r;
     const Rect area = contentReach(i, r, native, alone);
@@ -2325,6 +2325,14 @@ void Document::knockout(int i, Rect r, const uint8_t* target, uint8_t* out, std:
             drawLayer(i, r, content.data(), ts, 255, BlendMode::Normal, false);
         }
         for (size_t p = 0; p < shape.size(); ++p) shape[p] = content[p * 4 + 3];
+        if (l.group) { // compositeInto rend les calques du groupe, sans les masques du groupe lui-même
+            MaskRows masks(l, r, bounds());
+            for (int y = 0; masks.any() && y < r.h; ++y) {
+                const uint8_t* m = masks.row(r.y + y);
+                uint8_t* s = shape.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w);
+                for (int x = 0; x < r.w; ++x) s[x] = mul255(s[x], m[x]);
+            }
+        }
     } else {
         MaskRows masks(l, r, bounds());
         for (int y = 0; y < r.h; ++y)
