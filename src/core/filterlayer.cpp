@@ -2,11 +2,53 @@
 
 #include "displacelink.h"
 #include "filter.h"
+#include "parallel.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace img {
+
+namespace {
+
+int gaussianReach(float sigma)
+{
+    if (sigma < 0.05f) return 0;
+    if (sigma <= 4) return std::max(3, static_cast<int>(std::ceil(3 * sigma)));
+    int sum = 0;
+    for (const int width : boxesForGauss(sigma, 3)) sum += width / 2;
+    return sum;
+}
+
+DenoiseSpec denoiseOf(const FilterLayer& f)
+{
+    DenoiseSpec d;
+    d.strength = f.params[0];
+    d.preserve = f.params[1];
+    d.color = f.params[2];
+    d.sharpen = f.more[0];
+    d.jpeg = f.more[1] != 0;
+    d.advanced = f.more[2] != 0;
+    for (size_t i = 0; i < d.rgb.size(); ++i) d.rgb[i] = {f.more[3 + 2 * i], f.more[4 + 2 * i]};
+    return d;
+}
+
+} // namespace
+
+size_t FilterLayer::moreCount(Kind kind)
+{
+    switch (kind) {
+    case Kind::SmartBlur:
+    case Kind::Pointillize: return 1;
+    case Kind::ColorHalftone: return 2;
+    case Kind::OilPaint: return 4;
+    case Kind::ReduceNoise:
+    case Kind::LensBlur: return 9;
+    case Kind::Custom: return 24;
+    default: return 0;
+    }
+}
 
 bool FilterLayer::configurable() const
 {
@@ -18,7 +60,7 @@ bool FilterLayer::configurable() const
 bool FilterLayer::seeded() const
 {
     using enum Kind;
-    return kind == AddNoise || kind == Crystallize || kind == Mezzotint || kind == Diffuse || kind == Wind;
+    return kind == AddNoise || kind == Crystallize || kind == Mezzotint || kind == Diffuse || kind == Wind || kind == Pointillize || kind == LensBlur;
 }
 
 bool FilterLayer::valid() const
@@ -26,7 +68,8 @@ bool FilterLayer::valid() const
     using enum Kind;
     const auto [a, b, c] = params;
     const auto integer = [](float v, float lo, float hi) { return v >= lo && v <= hi && v == std::floor(v); };
-    if (kind >= Count || (displacement && kind != Displace) || (!seeded() && seed)) return false;
+    const auto within = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
+    if (kind >= Count || more.size() != moreCount(kind) || (displacement && kind != Displace) || (!seeded() && seed)) return false;
     if (kind != SmartSharpen && (tones != SharpenTones{} || remove != SharpenBlur::Gaussian)) return false;
     if (remove > SharpenBlur::Motion || angle < -180 || angle > 180 || (remove != SharpenBlur::Motion && angle != 0)) return false;
     switch (kind) {
@@ -51,6 +94,20 @@ bool FilterLayer::valid() const
     case TraceContour: return integer(a, 0, 255) && integer(b, 0, 1) && c == 0;
     case Wind: return integer(a, 0, 2) && integer(b, 0, 1) && c == 0;
     case HsbHsl: return integer(a, 0, 2) && integer(b, 0, 2) && c == 0;
+    case SmartBlur: return a >= 0.1f && a <= 100 && b >= 0.1f && b <= 100 && integer(c, 0, 2) && integer(more[0], 0, 2);
+    case Custom: return integer(a, 1, 9999) && integer(b, -9999, 9999) && integer(c, -999, 999) && std::ranges::all_of(more, [&](float v) { return integer(v, -999, 999); });
+    case ColorHalftone: // moins de 4 : seulement dans un aperçu réduit
+        return a >= 1 && a <= 127 && integer(b, -10000, 10000) && integer(c, -10000, 10000) && integer(more[0], -10000, 10000) && integer(more[1], -10000, 10000);
+    case Pointillize: return a >= 2 && a <= 300 && within(b, 0, 1) && within(c, 0, 1) && within(more[0], 0, 1);
+    case ReduceNoise:
+        return within(a, 0, 10) && within(b, 0, 100) && within(c, 0, 100) && within(more[0], 0, 100) && integer(more[1], 0, 1) && integer(more[2], 0, 1) &&
+            within(more[3], 0, 10) && within(more[4], 0, 100) && within(more[5], 0, 10) && within(more[6], 0, 100) && within(more[7], 0, 10) && within(more[8], 0, 100);
+    case OilPaint:
+        return within(a, 0.1f, 10) && within(b, 0, 10) && within(c, 0.1f, 10) && within(more[0], 0, 10) && integer(more[1], 0, 1) && within(more[2], -180, 180) &&
+            within(more[3], 0, 10);
+    case LensBlur:
+        return within(a, 0, 100) && integer(b, 0, 5) && within(c, 0, 100) && within(more[0], 0, 360) && integer(more[1], 0, 1) && within(more[2], 0, 255) &&
+            integer(more[3], 0, 1) && within(more[4], 0, 100) && within(more[5], 0, 255) && within(more[6], 0, 100) && integer(more[7], 0, 1) && integer(more[8], 0, 1);
     default: return a == 0 && b == 0 && c == 0;
     }
 }
@@ -100,6 +157,23 @@ int FilterLayer::reach() const
         return reach;
     }
     case Mosaic: return static_cast<int>(a) - 1;
+    case SmartBlur: return more[0] == 0 ? static_cast<int>(std::ceil(a)) : 1;
+    case Custom: return 2;
+    case ColorHalftone: return static_cast<int>(std::ceil(1.5f * a)) + 2; // d'un pixel au centre de son point, puis à ses cinq prélèvements
+    case Pointillize: return static_cast<int>(std::ceil(0.8f * a)) + 2;   // le plus grand point
+    case ReduceNoise: {
+        // Chaque lissage guidé lit deux fois son rayon ; les rayons sont ceux de reduceNoise
+        const DenoiseSpec d = denoiseOf(*this);
+        const auto guided = [](float strength) { return strength <= 0 ? 0 : 2 * std::min(static_cast<int>(std::lround(1 + strength * 0.4f)), 5); };
+        int channels = 0;
+        if (d.advanced)
+            for (const auto& one : d.rgb) channels = std::max(channels, guided(one.strength));
+        const int color = d.color > 0 ? 2 * std::min(static_cast<int>(std::lround(1 + d.color * 0.08f)), 9) : 0;
+        return channels + (d.jpeg ? 1 : 0) + guided(d.strength) + std::max(color, d.sharpen > 0 ? 3 : 0);
+    }
+    case OilPaint: // couleur nettoyée, contour, directions lissées, touche, relief
+        return gaussianReach(b * 0.25f) + 1 + gaussianReach(0.8f + c * 0.6f) + static_cast<int>(std::ceil(1.5f + a * 2)) + 3 + (more[1] != 0 ? 1 : 0);
+    case LensBlur: return static_cast<int>(std::ceil(a));
     case Displace: return static_cast<int>(std::ceil(std::max(std::abs(a), std::abs(b)) * 1.28f)) + 2;
     default: return static_cast<int>(std::ceil(a));
     }
@@ -160,6 +234,20 @@ FilterLayer FilterLayer::reduced(double scale) const
         }
         break;
     case Crystallize: a = std::max(2.f, a * k); break;
+    case SmartBlur: a = std::max(0.1f, a * k); break;
+    case ColorHalftone: a = std::max(1.f, a * k); break;
+    case Pointillize: a = std::max(2.f, a * k); break;
+    case ReduceNoise: // une image réduite a déjà perdu de son bruit
+        a *= k;
+        c *= k;
+        out.more[0] *= k;
+        out.more[1] = 0;
+        for (const size_t i : {3, 5, 7}) out.more[i] *= k;
+        break;
+    case LensBlur:
+        a *= k;
+        out.more[6] *= k;
+        break;
     default: break; // sans longueur, ou d'un motif qui n'a de sens qu'en pleine taille
     }
     return out;
@@ -170,6 +258,11 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     if (area.empty() || !valid() || px.size() != static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4) return;
     using enum Kind;
     const int w = area.w, h = area.h;
+    // Les tuiles se composent déjà sur tous les cœurs : relancer des fils dans chacune, à chaque passe, coûte plus que le calcul.
+    // Une grande marge fait une zone qui les mérite.
+    constexpr int kSmall = kTile + 2 * 64;
+    std::optional<SerialScope> alone;
+    if (static_cast<int64_t>(w) * h <= kSmall * kSmall) alone.emplace();
     const auto [a, b, c] = params;
     switch (kind) {
     case Blur: basicBlur(px, nullptr, w, h, {ColorMode::Rgb, sample}, false); break;
@@ -203,6 +296,46 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     case Wind: wind(px, w, h, area.x, area.y, static_cast<WindMethod>(static_cast<int>(a)), b == 0, seed); break;
     case HsbHsl: hsbHsl(px, w, h, static_cast<HsbModel>(static_cast<int>(a)), static_cast<HsbModel>(static_cast<int>(b))); break;
     case NtscColors: ntscColors(px, w, h); break;
+    case SmartBlur: smartBlur(px, w, h, a, b, static_cast<int>(c), static_cast<SmartBlurMode>(static_cast<int>(more[0]))); break;
+    case Custom: {
+        std::array<float, 25> kernel{c};
+        std::copy(more.begin(), more.end(), kernel.begin() + 1);
+        customKernel(px, w, h, kernel, a, b, sample == SampleType::U8);
+        break;
+    }
+    case ColorHalftone: {
+        const float angles[3] = {b, c, more[0]};
+        colorHalftone(px, w, h, a, angles, area.x, area.y);
+        break;
+    }
+    case Pointillize: {
+        float ground[3] = {b, c, more[0]};
+        if (sample == SampleType::F32)
+            for (float& v : ground) v = srgbToLinear(v);
+        pointillize(px, w, h, area.x, area.y, a, seed, ground);
+        break;
+    }
+    case ReduceNoise: reduceNoise(px, w, h, area.x, area.y, denoiseOf(*this)); break;
+    case OilPaint: oilPaint(px, w, h, area.x, area.y, {a, b, c, more[0], more[1] != 0, more[2], more[3]}); break;
+    case LensBlur: {
+        LensSpec l;
+        l.radius = a;
+        l.blades = static_cast<int>(b) + 3;
+        l.curvature = c;
+        l.rotation = more[0];
+        l.depth = more[1] != 0 ? LensSpec::Depth::Transparency : LensSpec::Depth::None;
+        l.focal = more[2];
+        l.invert = more[3] != 0;
+        l.brightness = more[4];
+        l.threshold = more[5];
+        l.noise = more[6];
+        l.gaussian = more[7] != 0;
+        l.mono = more[8] != 0;
+        l.seed = seed;
+        std::vector<float> black; // sans couche noire : les valeurs au-delà du blanc restent, en 32 bits
+        lensBlur(px, black, {ColorMode::Rgb, sample}, w, h, area.x, area.y, l);
+        break;
+    }
     case Count: break;
     case Displace:
         if (!displacement) displaceBySelf(px, w, h, sample, a, b);

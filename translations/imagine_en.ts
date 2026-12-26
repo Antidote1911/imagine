@@ -26763,6 +26763,10 @@ Do you want to continue?</translation>
         <source>Bitmap</source>
         <translation>Bitmap</translation>
     </message>
+    <message>
+        <source>Couleur du fond :</source>
+        <translation>Background Color:</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

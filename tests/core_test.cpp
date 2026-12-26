@@ -13555,6 +13555,10 @@ static void testGrainLayer()
 static void testFilterLayers()
 {
     using K = FilterLayer::Kind;
+    const auto with = [](FilterLayer f, std::vector<float> more) {
+        f.more = std::move(more);
+        return f;
+    };
     const std::vector<FilterLayer> filters = {
         {K::Blur}, {K::BlurMore}, {K::GaussianBlur, {7.3f}}, {K::BoxBlur, {7}}, {K::MotionBlur, {23, 16}}, {K::SurfaceBlur, {2, 35}},
         {K::Sharpen}, {K::SharpenMore}, {K::SharpenEdges}, {K::UnsharpMask, {230, 1.7f, 4}}, {K::SmartSharpen, {120, 0.8f, 32}},
@@ -13568,11 +13572,26 @@ static void testFilterLayers()
         {K::Displace, {40, -25}},
         {K::Facet}, {K::Fragment}, {K::Crystallize, {7}, 4321}, {K::Crystallize, {60}, 99}, {K::Mezzotint, {2}, 77}, {K::Mezzotint, {6}, 78}, {K::Mezzotint, {9}, 79},
         {K::Diffuse, {0}, 5}, {K::Diffuse, {1}, 6}, {K::Diffuse, {2}, 7}, {K::Diffuse, {3}, 8}, {K::TraceContour, {100, 0}}, {K::TraceContour, {180, 1}},
-        {K::Wind, {0, 0}, 11}, {K::Wind, {1, 1}, 12}, {K::Wind, {2, 0}, 13}, {K::HsbHsl, {0, 1}}, {K::HsbHsl, {2, 0}}, {K::NtscColors}
+        {K::Wind, {0, 0}, 11}, {K::Wind, {1, 1}, 12}, {K::Wind, {2, 0}, 13}, {K::HsbHsl, {0, 1}},
+        {K::HsbHsl, {2, 0}}, {K::NtscColors},
+        with({K::SmartBlur, {6.5f, 40, 2}}, {0}), with({K::SmartBlur, {20, 25, 0}}, {1}), with({K::SmartBlur, {3, 25, 1}}, {2}),
+        with({K::Custom, {4, 3, 0}}, {0, -1, 0, 0, 0, -1, -2, -1, 0, -1, -2, 20, -2, -1, 0, -1, -2, -1, 0, 0, 0, -1, 0, 0}),
+        with({K::ColorHalftone, {4, 108, 162}}, {90, 45}), with({K::ColorHalftone, {11, -20, 400}}, {33, 0}),
+        with({K::Pointillize, {5, 1, 0.5f}, 41}, {0.25f}), with({K::Pointillize, {37, 0, 0}, 42}, {0}),
+        with({K::ReduceNoise, {6, 60, 45}}, {25, 0, 0, 0, 60, 0, 60, 0, 60}), with({K::ReduceNoise, {10, 0, 100}}, {100, 1, 1, 10, 20, 4, 60, 0, 60}),
+        with({K::OilPaint, {4, 5, 1}}, {5, 1, -60, 1}), with({K::OilPaint, {10, 10, 10}}, {10, 1, 45, 10}), with({K::OilPaint, {0.1f, 0, 0.1f}}, {0, 0, 0, 0}),
+        with({K::LensBlur, {15, 3, 0}, 43}, {0, 0, 0, 0, 0, 255, 0, 0, 0}), with({K::LensBlur, {7, 0, 40}, 44}, {30, 1, 90, 1, 50, 200, 12, 1, 0}),
+        with({K::LensBlur, {0, 5, 0}, 45}, {0, 0, 0, 0, 0, 255, 30, 0, 1})
     };
     for (const FilterLayer& bad : {FilterLayer{K::Count}, FilterLayer{K::Facet, {1}}, FilterLayer{K::Fragment, {}, 3}, FilterLayer{K::Crystallize, {301}},
                                    FilterLayer{K::Mezzotint, {10}}, FilterLayer{K::Diffuse, {4}}, FilterLayer{K::TraceContour, {256}}, FilterLayer{K::Wind, {3}},
-                                   FilterLayer{K::HsbHsl, {0, 3}}, FilterLayer{K::NtscColors, {0, 0, 1}}})
+                                   FilterLayer{K::HsbHsl, {0, 3}}, FilterLayer{K::NtscColors, {0, 0, 1}},
+                                   // les réglages de plus sont tous là, entiers où il le faut et dans leurs bornes
+                                   FilterLayer{K::SmartBlur, {3, 25, 2}}, with({K::SmartBlur, {3, 25, 2}}, {3}), with({K::SmartBlur, {3, 25, 2}}, {0, 0}), with({K::Blur}, {0}),
+                                   with({K::Pointillize, {5, 1, 1}}, {1.1f}), with({K::ColorHalftone, {4, 108.5f, 162}}, {90, 45}), with({K::Custom, {0, 0, 0}}, std::vector<float>(24)),
+                                   with({K::OilPaint, {4, 5, 1}}, {5, 2, -60, 1}), with({K::OilPaint, {4, 5, 1}, 7}, {5, 1, -60, 1}),
+                                   with({K::LensBlur, {15, 3, 0}}, {0, 2, 0, 0, 0, 255, 0, 0, 0}),
+                                   with({K::ReduceNoise, {6, 60, 45}}, {25, 0, 0, 0, 60, 0, 60, 0, std::numeric_limits<float>::quiet_NaN()})})
         CHECK(!bad.valid());
     const auto ptr = [](FilterLayer f) { return std::make_shared<const FilterLayer>(f); };
     const auto native = [](const Document& d, Rect r) {
@@ -13619,10 +13638,10 @@ static void testFilterLayers()
             CHECK(matches(d.bounds()));
             CHECK(matches({kTile - 3, 4, 8, 8}));
             const auto bytes = encodeDocument(d);
-            CHECK(bytes[8] == (f.kind > K::Displace ? 8 : f.kind == K::Displace ? 3 : 2));
+            CHECK(bytes[8] == (f.kind > K::NtscColors ? 10 : f.kind > K::Displace ? 8 : f.kind == K::Displace ? 3 : 2));
             if (f.kind > K::Displace) { // une version plus ancienne n'a pas pu l'écrire
                 auto old = bytes;
-                old[8] = 7;
+                old[8] = f.kind > K::NtscColors ? 9 : 7;
                 Document refused(1, 1);
                 std::string why;
                 CHECK(!decodeDocument(old.data(), old.size(), refused, why));
@@ -37359,6 +37378,13 @@ static void testStoredHistory()
         // Ni plus ni moins que le document d'avant, à la version près
         const auto alone = encodeDocument(d);
         CHECK(file.size() > alone.size() && file[8] == 9 && std::equal(alone.begin() + 12, alone.end(), file.begin() + 12));
+        {
+            Document dotted = d; // un filtre plus récent que l'historique demande sa propre version
+            FilterLayer dots{.kind = FilterLayer::Kind::Pointillize, .params = {5, 1, 1}};
+            dots.more = {1};
+            dotted.addLayer("Points", std::make_shared<const FilterLayer>(dots));
+            CHECK(encodeDocument(dotted)[8] == 10 && encoded(dotted, h, kRoom)[8] == 10);
+        }
         CHECK(saved.bytes == file.size() - alone.size() - 12 && !findHistory(memorySource(alone)));
         // Chaque tuile une seule fois : bien moins que des fichiers à part
         size_t apart = 0;
@@ -41592,16 +41618,24 @@ void testReducedPile()
 {
     using namespace img;
     using Kind = FilterLayer::Kind;
-    const std::pair<Kind, std::array<float, 3>> all[] = {
+    const struct {
+        Kind kind;
+        std::array<float, 3> params;
+        std::vector<float> more;
+    } all[] = {
         {Kind::Blur, {}}, {Kind::BlurMore, {}}, {Kind::GaussianBlur, {12}}, {Kind::BoxBlur, {9}}, {Kind::MotionBlur, {30, 24}}, {Kind::SurfaceBlur, {8, 20}},
         {Kind::Sharpen, {}}, {Kind::SharpenMore, {}}, {Kind::SharpenEdges, {}}, {Kind::UnsharpMask, {120, 9, 3}}, {Kind::SmartSharpen, {150, 6, 10}},
         {Kind::AddNoise, {20, 1, 0}}, {Kind::Despeckle, {}}, {Kind::Median, {8}}, {Kind::DustAndScratches, {6, 10}}, {Kind::Mosaic, {16}},
         {Kind::Emboss, {135, 8, 100}}, {Kind::FindEdges, {}}, {Kind::Solarize, {}}, {Kind::HighPass, {14}}, {Kind::Minimum, {6, 0}}, {Kind::Maximum, {6, 1}},
         {Kind::Facet, {}}, {Kind::Fragment, {}}, {Kind::Crystallize, {40}}, {Kind::Mezzotint, {3}}, {Kind::Diffuse, {1}}, {Kind::TraceContour, {90, 1}},
-        {Kind::Wind, {1, 0}}, {Kind::HsbHsl, {1, 2}}, {Kind::NtscColors, {}}};
-    for (const auto& [kind, params] : all)
+        {Kind::Wind, {1, 0}}, {Kind::HsbHsl, {1, 2}}, {Kind::NtscColors, {}},
+        {Kind::SmartBlur, {8, 25, 2}, {0}}, {Kind::ColorHalftone, {8, 108, 162}, {90, 45}}, {Kind::Pointillize, {12, 1, 1}, {1}},
+        {Kind::ReduceNoise, {6, 60, 45}, {25, 1, 1, 8, 60, 3, 60, 0, 60}}, {Kind::OilPaint, {4, 5, 1}, {5, 1, -60, 1}},
+        {Kind::LensBlur, {15, 3, 0}, {0, 1, 40, 0, 10, 200, 5, 0, 0}}};
+    for (const auto& [kind, params, more] : all)
         for (const double scale : {1.0, 0.5, 0.25, 1 / 64.0}) {
-            const FilterLayer f{.kind = kind, .params = params};
+            FilterLayer f{.kind = kind, .params = params};
+            f.more = more;
             CHECK(f.valid());
             const FilterLayer small = f.reduced(scale);
             CHECK(small.valid() && small.reach() <= std::max(3, f.reach() + 1));

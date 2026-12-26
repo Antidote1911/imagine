@@ -2713,7 +2713,9 @@ private slots:
             QStringLiteral("other.minimum"), QStringLiteral("other.maximum"), QStringLiteral("distort.displace"),
             QStringLiteral("pixelate.facet"), QStringLiteral("pixelate.fragment"), QStringLiteral("pixelate.crystallize"), QStringLiteral("pixelate.mezzotint"),
             QStringLiteral("stylize.diffuse"), QStringLiteral("stylize.traceContour"), QStringLiteral("stylize.wind"), QStringLiteral("other.hsbHsl"),
-            QStringLiteral("video.ntscColors")
+            QStringLiteral("video.ntscColors"),
+            QStringLiteral("blur.smartBlur"), QStringLiteral("other.custom"), QStringLiteral("pixelate.colorHalftone"), QStringLiteral("pixelate.pointillize"),
+            QStringLiteral("noise.reduceNoise"), QStringLiteral("stylize.oilPaint"), QStringLiteral("blur.lensBlur")
         };
         QCOMPARE(commands.size(), int(img::FilterLayer::Kind::Count));
         for (int i = 0; i < commands.size(); ++i) {
@@ -2771,6 +2773,64 @@ private slots:
         w.command(QStringLiteral("layer.layerContentOptions"))->trigger();
         const auto changed = d.layer(1).filterLayer;
         QVERIFY(changed && changed->params[0] == 2 && changed->params[1] == 1 && changed->seed == wind->seed);
+        s->undo();
+        s->undo();
+
+        QString suffix;
+        // Plus de trois réglages : chacun se relit dans sa commande et se modifie seul. La boîte est d'abord lue, puis réglée.
+        const auto revise = [&](const std::function<void(QDialog*)>& set) {
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                opened = true;
+                set(dlg);
+                dlg->accept();
+            });
+            w.command(d.layerCount() == 1 ? QStringLiteral("layer.newFilterLayer.") + suffix : QStringLiteral("layer.layerContentOptions"))->trigger();
+            return opened;
+        };
+        const auto filter = [&] { return *d.layer(1).filterLayer; };
+        suffix = QStringLiteral("other.custom");
+        QVERIFY(revise([](QDialog* dlg) {
+            for (int i = 0; i < 25; ++i) dlg->findChild<QSpinBox*>(QStringLiteral("kernel%1").arg(i))->setValue(i - 12);
+            dlg->findChild<QSpinBox*>(QStringLiteral("kernel25"))->setValue(7);
+            dlg->findChild<QSpinBox*>(QStringLiteral("kernel26"))->setValue(128);
+        }));
+        QVERIFY(filter().params == (std::array<float, 3>{7, 128, -12}) && filter().more.front() == -11 && filter().more.back() == 12);
+        QVERIFY(revise([](QDialog* dlg) { dlg->findChild<QSpinBox*>(QStringLiteral("kernel24"))->setValue(99); }));
+        QVERIFY(filter().params == (std::array<float, 3>{7, 128, -12}) && filter().more.front() == -11 && filter().more.back() == 99);
+        s->undo();
+        s->undo();
+        suffix = QStringLiteral("pixelate.pointillize");
+        w.tools().background = QColor(0, 51, 255);
+        QVERIFY(revise([](QDialog*) {}));
+        QVERIFY(filter().params[1] == 0 && std::abs(filter().params[2] - 0.2f) < 1e-4f && filter().more[0] == 1);
+        w.tools().background = Qt::white; // le calque garde la sienne
+        const uint32_t dots = filter().seed;
+        QVERIFY(revise([](QDialog* dlg) { static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("pointillizeGround")))->setColor(QColor(255, 51, 255)); }));
+        QVERIFY(filter().params[1] == 1 && std::abs(filter().params[2] - 0.2f) < 1e-4f && filter().seed == dots && dots);
+        s->undo();
+        s->undo();
+        suffix = QStringLiteral("noise.reduceNoise");
+        QVERIFY(revise([](QDialog* dlg) {
+            dlg->findChild<QRadioButton*>(QStringLiteral("denoiseAdvanced"))->setChecked(true);
+            dlg->findChild<QSpinBox*>(QStringLiteral("denoiseAmount2"))->setValue(8);
+        }));
+        QVERIFY(filter().more[2] == 1 && filter().more[7] == 8 && filter().more[8] == 60);
+        QVERIFY(revise([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>(QStringLiteral("denoiseSharpen"))->setValue(80); }));
+        QVERIFY(filter().more[0] == 80 && filter().more[2] == 1 && filter().more[7] == 8);
+        s->undo();
+        s->undo();
+        suffix = QStringLiteral("blur.lensBlur");
+        QVERIFY(revise([](QDialog* dlg) {
+            auto* source = dlg->findChild<QComboBox*>(QStringLiteral("lensDepth"));
+            QCOMPARE(source->count(), 2); // pas de masque ni de couche alpha : le calque n'en garderait pas l'image
+            source->setCurrentIndex(1);
+            dlg->findChild<QComboBox*>(QStringLiteral("lensShape"))->setCurrentIndex(0);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lensFocal"))->setValue(77);
+        }));
+        QVERIFY(filter().params[1] == 0 && filter().more[1] == 1 && filter().more[2] == 77 && filter().seed);
     }
 
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK

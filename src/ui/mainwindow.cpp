@@ -2003,6 +2003,13 @@ constexpr struct {
     {"stylize.wind", img::FilterLayer::Kind::Wind},
     {"other.hsbHsl", img::FilterLayer::Kind::HsbHsl},
     {"video.ntscColors", img::FilterLayer::Kind::NtscColors},
+    {"blur.smartBlur", img::FilterLayer::Kind::SmartBlur},
+    {"other.custom", img::FilterLayer::Kind::Custom},
+    {"pixelate.colorHalftone", img::FilterLayer::Kind::ColorHalftone},
+    {"pixelate.pointillize", img::FilterLayer::Kind::Pointillize},
+    {"noise.reduceNoise", img::FilterLayer::Kind::ReduceNoise},
+    {"stylize.oilPaint", img::FilterLayer::Kind::OilPaint},
+    {"blur.lensBlur", img::FilterLayer::Kind::LensBlur},
 };
 } // namespace
 
@@ -4114,7 +4121,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      if (!s) return;
                      QString base = labels_.value(QStringLiteral("filter.") + suffix);
                      base.remove(QChar(0x2026)).replace(QStringLiteral("&&"), QStringLiteral("&"));
-                     runFilterLayer(this, s, kind, nextLayerName(s->doc(), base));
+                     runFilterLayer(this, s, kind, nextLayerName(s->doc(), base), -1, tools_.background);
                  }});
     }
     // Les numéros suivent la liste du panneau sans compter le masque de fusion.
