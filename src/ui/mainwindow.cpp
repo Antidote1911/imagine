@@ -15786,8 +15786,8 @@ void MainWindow::updateActions()
                                "layer.smartObjects.replaceContents",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
             commands_[QLatin1String(id)]->setEnabled(sm);
-        commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(
-            sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked));
+        commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(s && s->doc().selectedLayers().size() <= 1 && // un seul à rattacher (PhotoCraft #31763)
+            (sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked)));
         for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
             commands_[QLatin1String(id)]->setEnabled(linked);
         commands_[QStringLiteral("layer.smartObjects.exportContents")]->setEnabled(sm && !sm->linked() && s->doc().selectedLayers().size() == 1);

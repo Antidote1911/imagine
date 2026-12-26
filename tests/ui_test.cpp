@@ -28368,6 +28368,11 @@ private slots:
         s->redo();
         QVERIFY(linked() && linked()->linkedPath == path.toStdString());
         QCOMPARE(s->render(), after);
+        // Plusieurs calques choisis : aucun n'est celui à rattacher (PhotoCraft #31763)
+        s->setLayerSelection({0, 1}, 1);
+        QVERIFY(!relink->isEnabled());
+        s->setLayerSelection({1}, 1);
+        QVERIFY(relink->isEnabled());
     }
 
     void layerFilterAttributes()
