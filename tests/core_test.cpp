@@ -7952,6 +7952,61 @@ static void testSmallDabsAndDither()
     CHECK(block.pixels.pixel(66, 30).a == 255 && stroke.finish().empty());
 }
 
+static Document exactDocument(PixelFormat f, const std::vector<std::vector<float>>& layers, int w = 8, int h = 8);
+static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int x, int y);
+
+// Exposition (PhotoCraft #12681, #12664) : les tampons d'un trait s'accumulent jusqu'à ce qu'un seul fait à 100 %
+static void testToneBuildUp()
+{
+    const auto ends = [](SampleType depth, RetouchKind kind, const std::vector<float>& colour, int passes, float exposure, RetouchSettings r = {}) {
+        Document d = exactDocument({ColorMode::Rgb, depth}, {colour}, 80, 24);
+        BrushSettings b;
+        b.size = 20, b.hardness = 1, b.spacing = 0.25f, b.pressureSize = false;
+        r.kind = kind;
+        r.exposure = exposure;
+        RetouchStroke s(d.layer(0), b, r, {0, 0, 80, 24});
+        s.begin(passes ? 10.f : 40.f, 12, 1);
+        for (int i = 1; i <= passes; ++i) s.lineTo(i % 2 ? 70.f : 10.f, 12, 1);
+        return exactAt(d.layer(0), d.color, 40, 12);
+    };
+    const std::vector<float> grey{128 / 255.f, 128 / 255.f, 128 / 255.f, 1};
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (const RetouchKind kind : {RetouchKind::Dodge, RetouchKind::Burn}) {
+            const float way = kind == RetouchKind::Dodge ? 1.f : -1.f, limit = ends(depth, kind, grey, 0, 1)[0];
+            for (const float exposure : {.1f, .5f}) {
+                const float one = ends(depth, kind, grey, 0, exposure)[0], drag = ends(depth, kind, grey, 1, exposure)[0], scrub = ends(depth, kind, grey, 8, exposure)[0];
+                CHECK((one - grey[0]) * way > 0 && (drag - one) * way > 0);
+                CHECK((scrub - drag) * way >= 0 && std::abs(scrub - limit) < 2.5f / 255);
+            }
+            CHECK(ends(depth, kind, grey, 8, 1)[0] == limit); // à 100 %, le premier tampon est la limite
+        }
+    // Chaque couche finit à la limite de sa propre courbe : Densité + prise à Densité − par Alt, bleu à 0, et en 32 bits
+    RetouchSettings swapped;
+    swapped.range = ToneRange::Shadows, swapped.protectTones = false, swapped.altSwap = true;
+    const auto same = [](const auto& a, const auto& b) { return std::abs(a[0] - b[0]) < .01f && std::abs(a[1] - b[1]) < .01f && std::abs(a[2] - b[2]) < .01f; };
+    CHECK(same(ends(SampleType::U8, RetouchKind::Dodge, {0, 0, 0, 1}, 16, .5f, swapped), ends(SampleType::U8, RetouchKind::Dodge, {0, 0, 0, 1}, 0, 1, swapped)));
+    for (const SampleType depth : {SampleType::U8, SampleType::F32})
+        CHECK(same(ends(depth, RetouchKind::Dodge, {.75f, .4f, 0, 1}, 16, .5f), ends(depth, RetouchKind::Dodge, {.75f, .4f, 0, 1}, 0, 1)));
+    const auto hot = ends(SampleType::F32, RetouchKind::Burn, {1, .5f, .2f, 1}, 0, 1);
+    CHECK(hot[0] < .99f && same(ends(SampleType::F32, RetouchKind::Burn, {1, .5f, .2f, 1}, 16, .5f), hot));
+    const auto endless = ends(SampleType::F32, RetouchKind::Dodge, {std::numeric_limits<float>::infinity(), 0, .3f, 1}, 1, .5f);
+    CHECK(endless[1] == 0 && endless[2] > .3f && endless[2] < 1); // une couche infinie laisse les autres s'éclaircir
+    // Une sélection à moitié dose le résultat, au lieu de laisser les tampons remplir la place
+    {
+        Layer l;
+        l.pixels.fillRect({0, 0, 80, 24}, {128, 128, 128, 255});
+        BrushSettings b;
+        b.size = 20, b.hardness = 1, b.pressureSize = false;
+        const std::vector<uint8_t> dose(80 * 24, 128);
+        const Mask half = Mask::fromBytes(80, 24, dose.data(), 80);
+        RetouchStroke s(l, b, {.kind = RetouchKind::Dodge}, {0, 0, 80, 24}, half);
+        s.begin(10, 12, 1);
+        for (int i = 1; i <= 16; ++i) s.lineTo(i % 2 ? 70.f : 10.f, 12, 1);
+        const float limit = ends(SampleType::U8, RetouchKind::Dodge, grey, 0, 1)[0] * 255;
+        CHECK(std::abs(l.pixels.pixel(40, 12).r - (128 + limit) / 2) <= 2);
+    }
+}
+
 // Gomme d'arrière-plan et Densité − (PhotoCraft : bg_erase_semi_transparent_hotspot_tests.rs,
 // bg_erase_tolerance_pressure_tests.rs, bg_eraser_spacing_half_tip_tests.rs, dodge_airbrush_tests.rs)
 static void testBackgroundEraserRules()
@@ -15432,8 +15487,6 @@ static void testFillOpacity()
     CHECK(img::decodeDocument(bytes.data(), bytes.size(), back, error) && back.layer(0).fillOpacity == 77 && back.layer(0).color == 6);
 }
 
-static Document exactDocument(PixelFormat f, const std::vector<std::vector<float>>& layers, int w = 8, int h = 8);
-
 // « Fondre le texte avec un gamma » (Couleurs…) : les bords d'un calque de texte se mélangent en lumière linéaire élevée à
 // 1 / gamma dans chaque voie de la fusion ; valeurs de Photoshop relevées par PhotoCraft (text_gamma_lightens_dark_edges)
 static void testTextGamma()
@@ -16680,7 +16733,7 @@ static void testRetouch()
         }
     }
     {
-        // Densité − : plafonnée par l'exposition, sans cumul dans un même trait
+        // Densité − : un trait plus court que l'espacement ne pose qu'un tampon
         img::Layer l;
         l.pixels.fillRect({0, 0, 40, 20}, {128, 128, 128, 255});
         img::RetouchSettings rs{.kind = img::RetouchKind::Dodge};
@@ -29522,7 +29575,7 @@ static void testExactRetouch()
         CHECK(at(d, 25)[0] > 1.5f);
         r.kind = RetouchKind::Burn, r.range = ToneRange::Highlights;
         Document e = halves(rgb32, {3, 2, 1, 1}, {3, 2, 1, 1});
-        retouch(e, r);
+        retouch(e, r, false); // un tampon : la suite du trait va vers sa limite, le noir
         const auto p = at(e, 24);
         CHECK(p[0] < 2.9f && p[0] > 1 && near(p[0] / p[2], 3, 1e-3f));
         // Tons moyens à 50 % : réponse mesurée sur les valeurs linéaires
@@ -51647,6 +51700,7 @@ static void testFrequencySeparation()
     X(testBrushKeySteps) \
     X(testSmallDabsAndDither) \
     X(testBackgroundEraserRules) \
+    X(testToneBuildUp) \
     X(testBrushDynamics) \
     X(testBrushTextureDualPose) \
     X(testSmoothing) \

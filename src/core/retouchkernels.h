@@ -4,6 +4,8 @@
 
 #include "tilebuffer.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -51,28 +53,102 @@ void weakenBeyondEdges(std::vector<float>& weight, const std::vector<uint8_t>& n
     }
 }
 
-// La couverture du trait sous un tampon : ses tuiles créées d'avance, pour que chaque ligne y écrive sans attendre les autres
+// Densité − et + (PhotoCraft #12681, #12664) : l'Exposition est ce que fait chaque tampon, et les tampons d'un même trait
+// s'accumulent. Le premier donne la courbe de l'outil ; chacun rapproche le pixel, d'une même fraction du reste, de la limite du
+// trait : ce qu'un seul tampon à 100 % fait de la couleur d'origine. Un nouveau trait repart des pixels tels qu'ils sont.
+struct TonePixel {
+    float cov = -1; // couverture du trait ; -1 : aucun tampon encore
+    float now[3]{}, limit[3]{}, step[3]{}; // couleur RVB gardée ici : relue du document, elle dériverait d'un arrondi par tampon
+};
+struct ToneDab {
+    bool repeat = false;    // même centre que le tampon d'avant, sans l'aérographe : il n'ajoute que la couverture qui manque
+    bool pastLimit = false; // aérographe de Densité −, pointeur immobile : le pixel repart de ce qu'il est, au-delà de la limite (#12682)
+    bool real = false;      // valeurs flottantes : rien n'est assez près de la limite pour y être
+    float least = 0;        // part minimale des tampons suivants, pour une couche proche de 0 que seule la limite éclaircit
+};
+// De combien un tampon plein rapproche une couche de la limite (rendue corrigée) : un tampon qui fait autant qu'elle, ou l'inverse,
+// est lui-même la limite. Une couche infinie reste comme elle est et laisse les autres sans limite : là aussi le tampon l'est
+inline float buildUpStep(float o, float toned, float& limit)
+{
+    const float d = toned - o, full = limit - o;
+    if (!std::isfinite(d)) return limit = o, 0.0f;
+    if (!std::isfinite(full)) return limit = toned, 1.0f;
+    if (d == 0) return 0;
+    if (d * full > 0 && std::abs(d) < std::abs(full)) return d / full;
+    return limit = toned, 1.0f;
+}
+// Un tampon de couverture add sur le pixel p, de couleur o ; toned, limit et later changent une couleur sur place (later : la courbe
+// qui règle la part des tampons suivants là où elle est plus forte). Vrai si p.now a changé
+template <class Toned, class Limit, class Later>
+bool buildUpTone(TonePixel& p, const float o[3], float add, const ToneDab& dab, Toned toned, Limit limit, Later later)
+{
+    add = std::min(add, 1.0f);
+    float step[3];
+    const bool first = p.cov < 0;
+    if (first) {
+        float t[3] = {o[0], o[1], o[2]}, next[3] = {o[0], o[1], o[2]};
+        std::copy_n(o, 3, p.now);
+        std::copy_n(o, 3, p.limit);
+        toned(t);
+        limit(p.limit);
+        const bool share = later(next);
+        p.cov = 0;
+        for (int c = 0; c < 3; ++c) {
+            float bound = p.limit[c];
+            step[c] = buildUpStep(o[c], t[c], p.limit[c]);
+            p.step[c] = std::max(share ? std::max(buildUpStep(o[c], next[c], bound), step[c]) : step[c], dab.least);
+        }
+    } else {
+        std::copy_n(p.step, 3, step);
+    }
+    const float cov = p.cov;
+    p.cov += add * (1 - cov);
+    const float from[3] = {p.now[0], p.now[1], p.now[2]};
+    const bool held = dab.pastLimit && !first;
+    float t[3] = {from[0], from[1], from[2]};
+    if (held) toned(t);
+    bool changed = false;
+    for (int c = 0; c < 3; ++c) {
+        if (held) {
+            const float d = (t[c] - from[c]) * add, left = p.limit[c] - from[c];
+            if (!std::isfinite(d) || d == 0) continue;
+            p.now[c] = from[c] + d;
+            if (d * left <= 0 || std::abs(d) > std::abs(left)) p.limit[c] = p.now[c]; // la suite du trait n'y revient pas
+        } else {
+            if (from[c] == p.limit[c]) continue; // une couche infinie aussi
+            const float share = dab.repeat ? step[c] * (p.cov - cov) / std::max(1 - step[c] * cov, 1e-6f) : step[c] * add;
+            p.now[c] = from[c] + (p.limit[c] - from[c]) * share;
+            if (share >= 1 || std::abs(p.limit[c] - p.now[c]) < (dab.real ? 0.0f : 1e-5f)) p.now[c] = p.limit[c];
+        }
+        changed = changed || p.now[c] != from[c];
+    }
+    return changed;
+}
+
+// L'état du trait sous un tampon : ses cases créées d'avance, pour que chaque ligne y écrive sans attendre les autres
 class StrokeCells {
+    static constexpr int kCell = 64; // petites : elles gardent 40 octets par pixel
+
 public:
-    using Map = std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>>;
-    StrokeCells(Map& all, Rect local) : tx_(floorDiv(local.x, kTile)), ty_(floorDiv(local.y, kTile)), across_(floorDiv(local.right() - 1, kTile) - tx_ + 1)
+    using Map = std::unordered_map<uint64_t, std::unique_ptr<std::vector<TonePixel>>>;
+    StrokeCells(Map& all, Rect local) : tx_(floorDiv(local.x, kCell)), ty_(floorDiv(local.y, kCell)), across_(floorDiv(local.right() - 1, kCell) - tx_ + 1)
     {
-        for (int ty = ty_; ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int ty = ty_; ty <= floorDiv(local.bottom() - 1, kCell); ++ty)
             for (int tx = tx_; tx < tx_ + across_; ++tx) {
                 auto& cell = all[tileKey(tx, ty)];
-                if (!cell) cell = std::make_unique<std::vector<float>>(kTile * kTile, 0.0f);
+                if (!cell) cell = std::make_unique<std::vector<TonePixel>>(kCell * kCell);
                 cells_.push_back(cell->data());
             }
     }
-    float& at(int lx, int ly) const
+    TonePixel& at(int lx, int ly) const
     {
-        const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-        return cells_[static_cast<size_t>(ty - ty_) * static_cast<size_t>(across_) + static_cast<size_t>(tx - tx_)][static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)];
+        const int tx = floorDiv(lx, kCell), ty = floorDiv(ly, kCell);
+        return cells_[static_cast<size_t>(ty - ty_) * static_cast<size_t>(across_) + static_cast<size_t>(tx - tx_)][static_cast<size_t>(ly - ty * kCell) * kCell + static_cast<size_t>(lx - tx * kCell)];
     }
 
 private:
     int tx_, ty_, across_;
-    std::vector<float*> cells_;
+    std::vector<TonePixel*> cells_;
 };
 
 } // namespace img::retouch

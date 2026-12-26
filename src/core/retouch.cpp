@@ -680,6 +680,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     const bool firstDab = first_;
     const bool protect = s_.kind == RetouchKind::Sharpen && s_.protectDetail;
     if (protect) prepareDetail(box, std::hypot(cx - lastX_, cy - lastY_), r);
+    const bool repeat = !firstDab && !timed && cx == lastX_ && cy == lastY_;
     first_ = false;
     lastX_ = cx;
     lastY_ = cy;
@@ -701,6 +702,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     cov.resize(count);
     // Remplacement de couleur sans Lissage : la force du tampon une fois le bord de la pointe rendu plein, où la Texture de
     // chaque pointe, les Bords humides et la sélection comptent encore
+    const bool tones = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
     const bool replace = s_.kind == RetouchKind::ColorReplace, wet = replace && b_.wetEdges;
     std::vector<float> mods(replace && !s_.antialias ? cov.size() : 0, 0.0f);
     const auto coverRow = [&](int y, int from, int to) { // vrai si elle n'est pas nulle
@@ -719,7 +721,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             if (wet) a = wetCoverage(a, rn, wetMeasured_);
             if (!selection_.empty()) {
                 const uint8_t sel = selection_.at(box.x + x, box.y + y);
-                a *= seen_ ? static_cast<float>(sel > 0) : sel / 255.0f; // sur l'image visible, elle dose le dépôt final
+                a *= seen_ || tones ? static_cast<float>(sel > 0) : sel / 255.0f; // sur l'image visible et pour Densité, elle dose le dépôt final
             }
             a *= flow;
             if (protect) {
@@ -744,7 +746,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         if (coverRow(y, 0, bw)) covered = true;
     });
     if (!covered) return {};
-    if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed});
+    if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed, repeat});
 
     // Pixels de travail : le tampon et ses voisins (bords du document répétés)
     int halo = 0;
@@ -773,64 +775,39 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     switch (s_.kind) {
     case RetouchKind::Dodge:
     case RetouchKind::Burn: {
-        // Une seule fois par pixel, depuis l'original, selon la couverture accumulée du trait
-        const bool burn = s_.kind == RetouchKind::Burn;
+        const bool burn = s_.kind == RetouchKind::Burn, ownCurve = !s_.altSwap || s_.protectTones || s_.singleChannel;
         // Alt depuis l'autre outil : ses propres courbes, là où elles sont mesurées
-        const auto swaps = [&](float e) { return s_.altSwap && !s_.protectTones && !s_.singleChannel && e > 0 && altSwapToneCurve(0.5f, e, s_.range, burn); };
-        const bool swapped = swaps(s_.exposure), swappedLimit = burn && swaps(1);
-        const retouch::StrokeCells cells(cov_, box.translated(-ox, -oy));
-        const auto flip = [ink = s_.ink](float* v) {
-            if (ink)
-                for (int c = 0; c < 3; ++c) v[c] = 1 - v[c];
+        const auto swaps = [&](float e) { return !ownCurve && e > 0 && altSwapToneCurve(0.5f, e, s_.range, burn); };
+        const bool swapped = swaps(s_.exposure), swappedLimit = swapped && swaps(1);
+        const bool grey = s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
+        const auto curve = [&](float* t, float e, bool swap) {
+            if (swap)
+                for (int c = 0; c < 3; ++c) t[c] = altSwapToneCurve(t[c], e, s_.range, burn).value_or(t[c]);
+            else dodgeBurn(t, e, s_.range, burn, s_.protectTones);
         };
+        const auto toned = [&](float* t) {
+            if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);
+            else curve(t, s_.exposure, swapped);
+        };
+        const auto limit = [&](float* t) { curve(t, 1, swappedLimit); };
+        const retouch::ToneDab how{.repeat = repeat, .pastLimit = timed && !burn, .least = s_.protectTones && !burn && !grey ? s_.exposure : 0};
+        const retouch::StrokeCells cells(tones_, box.translated(-ox, -oy));
         rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const float k = cov[static_cast<size_t>(y) * bw + x];
                 if (k <= 0) continue;
-                const int lx = box.x + x - ox, ly = box.y + y - oy;
-                float& prev = cells.at(lx, ly);
-                const float nk = prev + k * (1 - prev);
                 float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
-                const auto toned = [&](const float* o, float t[3]) {
-                    for (int c = 0; c < 3; ++c) t[c] = o[c];
-                    if (s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f)
-                        t[0] = t[1] = t[2] = singleChannelMidtones(o[0], burn);
-                    else if (swapped)
-                        for (int c = 0; c < 3; ++c) t[c] = altSwapToneCurve(o[c], s_.exposure, s_.range, burn).value_or(o[c]);
-                    else
-                        dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
-                };
-                float t[3];
-                if (nk <= prev || prev >= 1 - 1e-6f) {
-                    // L’aérographe repart du pixel courant. Densité + s’arrête au résultat
-                    // d’un passage à 100 % sur le pixel d’origine (#12665).
-                    if (!timed) continue;
-                    prev = 1;
-                    flip(px);
-                    toned(px, t);
-                    float limit[4];
-                    if (burn) {
-                        backdrop(box.x + x, box.y + y, limit);
-                        flip(limit);
-                        if (swappedLimit)
-                            for (int c = 0; c < 3; ++c) limit[c] = altSwapToneCurve(limit[c], 1, s_.range, true).value_or(limit[c]);
-                        else dodgeBurn(limit, 1, s_.range, true, s_.protectTones);
-                    }
-                    for (int c = 0; c < 3; ++c) {
-                        const float next = px[c] + (t[c] - px[c]) * k;
-                        px[c] = burn ? std::clamp(next, std::min(limit[c], px[c]), std::max(limit[c], px[c])) : next;
-                    }
-                    flip(px);
-                    continue;
+                float o[3] = {px[0], px[1], px[2]};
+                if (s_.ink)
+                    for (float& v : o) v = 1 - v;
+                retouch::TonePixel& p = cells.at(box.x + x - ox, box.y + y - oy);
+                if (!retouch::buildUpTone(p, o, k, how, toned, limit, [](float*) { return false; })) continue;
+                for (int c = 0; c < 3; ++c) px[c] = s_.ink ? 1 - p.now[c] : p.now[c];
+                if (const uint8_t sel = selection_.empty() ? 255 : selection_.at(box.x + x, box.y + y); sel < 255) {
+                    float was[4];
+                    backdrop(box.x + x, box.y + y, was);
+                    for (int c = 0; c < 3; ++c) px[c] = was[c] + (px[c] - was[c]) * (sel / 255.0f);
                 }
-                prev = nk;
-                float o[4];
-                backdrop(box.x + x, box.y + y, o);
-                flip(o);
-                toned(o, t);
-                for (int c = 0; c < 3; ++c) px[c] = o[c] + (t[c] - o[c]) * nk;
-                flip(px);
-                px[3] = o[3];
             }
         });
         break;

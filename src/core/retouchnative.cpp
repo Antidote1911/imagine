@@ -366,7 +366,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     std::vector<float> orig;
     parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
     // Hors RVB 8 bits, Netteté et Doigt travaillent toujours en mode Normal.
-    const bool tone = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
+    const bool tone = (s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn) && !selection_.empty(); // qui la dose à la fin
     if (tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
         orig.resize(count * n);
         readBase(box, orig.data());
@@ -419,45 +419,38 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         // Réponses mesurées à 50 % sur les tons moyens : un gris 8 bits, et le RVB 32 bits
         const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
         const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
-        const auto toned = [&](const float* px, float k, float* o, const float* original = nullptr) {
-            PxF v = rgba(px);
-            if (s_.ink)
-                for (size_t i = 0; i < 3; ++i) v[i] = 1 - v[i];
-            float t[3] = {v[0], v[1], v[2]};
-            if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(v[0], burn);
-            else if (linear && !original)
-                for (float& q : t) q = linearMidtones(q, s_.exposure, burn);
-            else if (real) dodgeBurnFloat(t, s_.exposure, s_.range, burn, s_.protectTones);
-            else dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
-            for (size_t i = 0; i < 3; ++i) t[i] = v[i] + (t[i] - v[i]) * k;
-            if (original) {
-                auto limit = rgba(original);
-                if (s_.ink)
-                    for (size_t i = 0; i < 3; ++i) limit[i] = 1 - limit[i];
-                if (real) dodgeBurnFloat(limit.data(), 1, s_.range, true, s_.protectTones);
-                else dodgeBurn(limit.data(), 1, s_.range, true, s_.protectTones);
-                for (size_t i = 0; i < 3; ++i) t[i] = std::clamp(t[i], std::min(limit[i], v[i]), std::max(limit[i], v[i]));
-            }
-            if (s_.ink) {
-                if (std::equal(t, t + 3, v.begin())) return; // un pixel que rien ne change garde sa valeur exacte
-                for (float& q : t) q = 1 - q;
-            }
-            putRgb(c, o, t);
+        const auto curve = [&](float* t, float e) {
+            if (real) dodgeBurnFloat(t, e, s_.range, burn, s_.protectTones);
+            else dodgeBurn(t, e, s_.range, burn, s_.protectTones);
         };
-        const StrokeCells cells(cov_, box.translated(-layer_.x, -layer_.y));
+        const auto toned = [&](float* t) {
+            if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);
+            else if (linear)
+                for (int q = 0; q < 3; ++q) t[q] = linearMidtones(t[q], s_.exposure, burn);
+            else curve(t, s_.exposure);
+        };
+        const auto limit = [&](float* t) { curve(t, 1); };
+        // La courbe mesurée en 32 bits laisse une couche à 0, à 1 ou plus claire que le blanc, que la limite change : les tampons
+        // suivants prennent la part de la courbe ordinaire, et le trait arrive à sa limite
+        const auto later = [&](float* t) {
+            if (linear) curve(t, s_.exposure);
+            return linear;
+        };
+        const ToneDab how{.repeat = at.repeat, .pastLimit = at.timed && !burn, .real = real, .least = s_.protectTones && !burn && !grey ? s_.exposure : 0};
+        const StrokeCells cells(tones_, box.translated(-layer_.x, -layer_.y));
         each([&](size_t i, int x, int y, float* px) {
-            const float k = cov[i];
-            float& prev = cells.at(box.x + x - layer_.x, box.y + y - layer_.y);
-            const float nk = prev + k * (1 - prev);
-            if (nk <= prev || prev >= 1 - 1e-6f) {
-                if (!at.timed) return; // seul l'aérographe, pointeur immobile, dépasse le plafond du trait
-                prev = 1;
-                toned(px, k, px, burn ? &orig[i * n] : nullptr);
-                return;
-            }
-            prev = nk;
-            std::copy_n(&orig[i * n], n, px);
-            toned(&orig[i * n], nk, px);
+            const PxF v = rgba(px);
+            float o[3] = {v[0], v[1], v[2]};
+            if (s_.ink)
+                for (float& q : o) q = 1 - q;
+            TonePixel& p = cells.at(box.x + x - layer_.x, box.y + y - layer_.y);
+            if (!buildUpTone(p, o, cov[i], how, toned, limit, later)) return; // un pixel que rien ne change garde sa valeur exacte
+            float t[3] = {p.now[0], p.now[1], p.now[2]};
+            if (s_.ink)
+                for (float& q : t) q = 1 - q;
+            putRgb(c, px, t);
+            if (const uint8_t sel = selection_.empty() ? 255 : selection_.at(box.x + x, box.y + y); sel < 255)
+                for (size_t q = 0; q < a; ++q) px[q] = orig[i * n + q] + (px[q] - orig[i * n + q]) * (static_cast<float>(sel) / 255.f);
         });
         break;
     }

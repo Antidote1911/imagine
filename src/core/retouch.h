@@ -15,6 +15,7 @@
 #include "mask.h"
 #include "nativepixels.h"
 #include "paintnative.h"
+#include "retouchkernels.h"
 
 #include <array>
 #include <functional>
@@ -83,7 +84,7 @@ public:
                   bool keepAlpha = false);
     Rect begin(float x, float y, float pressure, PenPose pen = {});
     Rect lineTo(float x, float y, float pressure, PenPose pen = {});
-    // Densité − à l'aérographe (forme à accumulation) : le temps passe, en ms depuis le début du trait
+    // Densité à l'aérographe (forme à accumulation) : le temps passe, en ms depuis le début du trait
     Rect advanceTime(double ms);
     const BrushSettings& settings() const { return b_; }
     // « Échantillonner tous les calques » (Goutte d'eau, Netteté, Doigt) : les tampons travaillent sur une copie de
@@ -103,7 +104,7 @@ private:
     // copie de travail flottante gardée pendant tout le trait. cov : couverture de box
     struct DabAt {
         float x, y, pressure;
-        bool first, timed;
+        bool first, timed, repeat; // repeat : même centre que le tampon d'avant
     };
     Rect dabExact(Rect box, const std::vector<float>& cov, const std::vector<float>& mods, const DabAt& at);
     // Goutte d'eau sur le calque même, tuile par tuile ; cover(zone) calcule la couverture d'une part du tampon, dans cov, et rend
@@ -127,7 +128,7 @@ private:
     Rect clip_;
     Mask selection_;
     bool keepAlpha_;
-    std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>> cov_; // Densité : couverture par tuile du calque
+    retouch::StrokeCells::Map tones_; // Densité − et + : ce que le trait a fait de chaque pixel
     bool wetMeasured_ = false; // Remplacement de couleur aux Bords humides : measuredWetEdges
     std::vector<float> dabCoverage_, working_, result_; // couverture d'un tampon, zone qu'il lit et ce qu'il en fait
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
