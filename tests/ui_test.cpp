@@ -77603,6 +77603,370 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Les gestes que le document ne reçoit qu'à leur fin : ce qui les suit se montre déjà tel qu'elle le rendra
+    void liveUnseenGestures_data()
+    {
+        QTest::addColumn<int>("bits");
+        for (const int bits : {8, 16, 32}) QTest::addRow("%d bits", bits) << bits;
+    }
+    void liveUnseenGestures()
+    {
+        QFETCH(int, bits);
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false);
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        CanvasWidget* canvas = w.newDocument(900, 700, false);
+        Session* s = canvas->session();
+        // Deux calques liés, un réglage dont le masque dynamique lit ce qui est dessous, et un calque au-dessus de lui
+        s->editLayers([&](img::Document& d) {
+            for (const int x : {20, 520}) {
+                const int i = d.addLayer(x == 20 ? "gauche" : "droite");
+                d.layer(i).pixels.fillRect({0, 0, 300, 300}, {200, 60, 20, 255});
+                d.layer(i).pixels.fillRect({40, 40, 60, 60}, {30, 220, 90, 255});
+                d.layer(i).x = x;
+                d.layer(i).y = 40;
+            }
+            const int i = d.addLayer("Réglage");
+            d.layer(i).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+            d.layer(i).mask = img::LayerMask(0);
+            img::setDynamicMask(*d.layer(i).mask, {});
+            const int over = d.addLayer("Dessus");
+            d.layer(over).pixels.fillRect({100, 500, 300, 100}, {250, 250, 250, 255});
+            return bits == 8 || img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque");
+        }, QStringLiteral("Scène"));
+        const img::Document& d = s->doc();
+        const int over = d.layerCount() - 1, top = over - 1, right = top - 1, left = right - 1;
+        canvas->zoomTo(1, QPointF());
+        s->setLayerSelection({left, right}, left);
+        QVERIFY(s->linkByProperty(img::SharePixels | img::ShareMasks | img::ShareFilters));
+        s->finishLate();
+        s->setLayerSelection({left}, left);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto to = [&](double x, double y) {
+            QMouseEvent move(QEvent::MouseMove, QPointF(at(x, y)), canvas->mapToGlobal(QPointF(at(x, y))), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &move);
+        };
+        const auto press = [&](double x, double y) { QTest::mousePress(canvas, Qt::LeftButton, {}, at(x, y)); };
+        const auto release = [&](double x, double y) { QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(x, y)); };
+        const QRect around(at(500, 30), at(840, 350)); // l'autre calque
+        const auto picture = [&] { return canvas->grab().toImage().copy(around); };
+        const auto settled = [&] { return s->showsLive() && !s->computesLive(); };
+        const auto rest = [&] { return !s->showsLive() && !s->computesLive() && !s->isLate(); };
+        const QImage idle = picture();
+        const int start = s->history().index();
+        const img::Layer still = d.layer(right), mask = d.layer(top);
+        const auto untouched = [&] {
+            return s->history().index() == start && d.layer(right).pixels.revision() == still.pixels.revision() &&
+                   d.layer(top).mask->pixels.revision() == mask.mask->pixels.revision();
+        };
+        // Ce que montrent les vues pendant le geste, puis ce que rend sa fin
+        img::Document shown;
+        QImage during;
+        const auto follows = [&](const char* what) {
+            QTRY_VERIFY2_WITH_TIMEOUT(settled(), what, 60000);
+            QTRY_VERIFY2(picture() != idle, what);
+            QTRY_VERIFY2_WITH_TIMEOUT(settled(), what, 60000);
+            QVERIFY2(untouched(), what);
+            shown = s->shownDocument();
+            during = picture();
+        };
+        const auto kept = [&](const char* what) {
+            QTRY_VERIFY2_WITH_TIMEOUT(rest(), what, 60000);
+            QVERIFY2(s->history().index() == start + 1, what);
+            QVERIFY2(sameValues(d.layer(right), shown.layer(right)), what);
+            for (const QPoint p : {QPoint(600, 120), QPoint(730, 250), QPoint(100, 120), QPoint(560, 300), QPoint(300, 300), QPoint(340, 100)})
+                QVERIFY2(std::abs(int(d.layer(top).mask->value(p.x(), p.y())) - int(shown.layer(top).mask->value(p.x(), p.y()))) <= 1, what);
+            if (bits == 8) QTRY_COMPARE(picture(), during);
+            s->undo();
+            QTRY_VERIFY2_WITH_TIMEOUT(rest(), what, 60000);
+            s->setLayerSelection({left}, left);
+            QTRY_COMPARE(picture(), idle);
+        };
+        const auto gone = [&](const char* what) {
+            QTRY_VERIFY2_WITH_TIMEOUT(rest(), what, 60000);
+            QVERIFY2(untouched(), what);
+            QTRY_COMPARE(picture(), idle);
+        };
+
+        // Dégradé classique : validé, puis abandonné par Échap. Le calque peint se montre avec l'autre
+        w.setTool(Tool::Gradient);
+        w.tools().gradient.classic = true;
+        w.tools().foreground = QColor(10, 40, 200);
+        w.tools().background = QColor(240, 230, 10);
+        for (const bool valid : {true, false}) {
+            press(60, 80);
+            to(120, 120);
+            to(260, 280);
+            follows("dégradé");
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(!shown.layer(left).pixels.sameTiles(d.layer(left).pixels));
+            if (valid) {
+                release(260, 280);
+                QVERIFY(sameValues(d.layer(left), shown.layer(left)));
+                kept("dégradé");
+            } else {
+                QTest::keyClick(canvas, Qt::Key_Escape);
+                gone("dégradé abandonné");
+                release(260, 280);
+            }
+            if (QTest::currentTestFailed()) return;
+        }
+        // Verrouillé : rien ne bouge, le refus vient au relâchement ; sur un calque que rien ne suit non plus
+        const auto alone = [&](const char* what) {
+            press(60, 80);
+            to(120, 120);
+            to(260, 280);
+            QCoreApplication::processEvents();
+            QTRY_VERIFY2_WITH_TIMEOUT(!s->computesLive(), what, 60000);
+            QVERIFY2(!s->showsLive() && picture() == idle, what);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            release(260, 280);
+        };
+        s->doc().layer(left).locks = img::LockPixels;
+        alone("verrouillé");
+        if (QTest::currentTestFailed()) return;
+        s->doc().layer(left).locks = 0;
+        s->setLayerSelection({over}, over);
+        alone("sans suite");
+        if (QTest::currentTestFailed()) return;
+        s->setLayerSelection({left}, left);
+
+        // Pièce : la réparation suivait déjà le pointeur, les autres calques avec elle
+        s->doc().setSelection(img::Mask::rect(900, 700, {60, 80, 60, 60}));
+        w.setTool(Tool::Patch);
+        w.tools().patch.contentAware = false;
+        w.tools().patch.destination = true;
+        if (bits < 32) {
+            press(90, 110);
+            to(150, 160);
+            to(230, 240);
+            follows("pièce");
+            if (QTest::currentTestFailed()) return;
+            release(230, 240);
+            QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+            QVERIFY(s->history().index() == start + 1 && d.layer(right).pixels.sameTiles(d.layer(left).pixels)); // l'aperçu de la réparation est approché
+            s->undo();
+        }
+        s->doc().clearSelection();
+        s->setLayerSelection({left}, left);
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QTRY_COMPARE(picture(), idle);
+
+        // Marionnette et Perspective, en pixels
+        for (const bool valid : {true, false}) {
+            w.setTool(Tool::Move);
+            QVERIFY(canvas->beginPuppetWarp());
+            for (const QPoint p : {QPoint(60, 80), QPoint(280, 80), QPoint(170, 300)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(p.x(), p.y()));
+            press(170, 300);
+            to(200, 270);
+            to(230, 230);
+            follows("marionnette");
+            if (QTest::currentTestFailed()) return;
+            release(230, 230);
+            QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+            shown = s->shownDocument();
+            during = picture();
+            if (valid) {
+                QVERIFY(canvas->commitTransform());
+                kept("marionnette");
+            } else {
+                canvas->cancelTransform();
+                gone("marionnette abandonnée");
+            }
+            if (QTest::currentTestFailed()) return;
+        }
+        for (const bool valid : {true, false}) {
+            QVERIFY(canvas->beginPerspectiveWarp());
+            img::PerspectivePlane plane;
+            plane.src = plane.dst = {{{20, 40}, {320, 40}, {320, 340}, {20, 340}}};
+            auto& t = *w.tools().transform.perspective;
+            t.planes = {plane};
+            emit canvas->transformChanged();
+            QTRY_VERIFY(!s->computesLive());
+            QVERIFY(!s->showsLive());
+            t.warping = true;
+            t.planes[0].dst[2] = {240, 260};
+            emit canvas->transformChanged();
+            follows("perspective");
+            if (QTest::currentTestFailed()) return;
+            if (valid) {
+                QVERIFY(canvas->commitTransform());
+                kept("perspective");
+            } else {
+                canvas->cancelTransform();
+                gone("perspective abandonnée");
+            }
+            if (QTest::currentTestFailed()) return;
+        }
+
+        // Échelle basée sur le contenu : comme les vues, un aperçu réduit ; la fin fait le calcul exact
+        w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        QVERIFY(canvas->isTransforming() && w.tools().transform.contentAware);
+        w.tools().transform.scaleX = 0.6;
+        emit canvas->transformChanged();
+        follows("échelle");
+        if (QTest::currentTestFailed()) return;
+        const img::Rect scaled = img::contentBounds(shown.layer(right));
+        QVERIFY(canvas->commitTransform());
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QCOMPARE(img::contentBounds(d.layer(right)), scaled);
+        s->undo();
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QTRY_COMPARE(picture(), idle);
+
+        // Glissé dans la pile : passé sous le réglage, le calque du dessus entre dans son masque
+        const auto value = [&](const img::Document& e) {
+            for (const img::Layer& l : e.layers())
+                if (l.name == "Réglage") return int(l.mask->value(200, 550));
+            return -1;
+        };
+        QCOMPARE(value(d), 0);
+        s->previewLayerDrop(over, right, false, 0, false);
+        QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+        QVERIFY(value(s->shownDocument()) > 200);
+        QVERIFY(untouched());
+        s->clearLayerDrop();
+        gone("dépôt abandonné");
+        if (QTest::currentTestFailed()) return;
+        for (const bool copy : {false, true}) {
+            s->previewLayerDrop(over, right, false, 0, copy);
+            QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+            const int now = value(s->shownDocument());
+            QVERIFY(now > 200);
+            const QImage dropped = canvas->grab().toImage().copy(QRect(at(90, 490), at(410, 610)));
+            s->setLayerSelection({over}, over);
+            QVERIFY(s->moveSelectedBlocks(right, false, 0, copy));
+            QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+            QCOMPARE(s->history().index(), start + 1);
+            QVERIFY(std::abs(value(d) - now) <= 1);
+            if (bits == 8) QTRY_COMPARE(canvas->grab().toImage().copy(QRect(at(90, 490), at(410, 610))), dropped);
+            s->undo();
+            QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        }
+
+        // Dégradé dans un masque de fusion partagé
+        s->setLayerSelection({left}, left);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->finishLate();
+        QVERIFY(d.layer(right).mask);
+        s->setEditingMask(true);
+        const QImage masked = picture();
+        const int step = s->history().index();
+        w.setTool(Tool::Gradient);
+        press(60, 80);
+        to(120, 120);
+        to(260, 280);
+        QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+        QTRY_VERIFY(picture() != masked);
+        shown = s->shownDocument();
+        const img::LayerMask& white = *d.layer(right).mask;
+        QCOMPARE(int(white.value(560, 60)), 255);
+        release(260, 280);
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QCOMPARE(s->history().index(), step + 1);
+        for (const int i : {left, right}) { // les valeurs, non les tuiles
+            int apart = 0;
+            for (int y = 0; y < 700; ++y)
+                for (int x = 0; x < 900; ++x) apart += d.layer(i).mask->value(x, y) != shown.layer(i).mask->value(x, y);
+            QCOMPARE(apart, 0);
+        }
+        s->setUnsaved(false);
+    }
+
+    // Les mêmes, pour une carte de Dispersion liée et pour un objet dynamique que la déformation garde modifiable
+    void liveUnseenFollowers()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        {
+            LiveScene scene = liveScene(w, 1100);
+            Session* s = scene.s;
+            CanvasWidget* canvas = scene.canvas;
+            s->setActiveLayer(scene.indexOf(scene.map));
+            const int idle = scene.x(), start = s->history().index();
+            w.setTool(Tool::Gradient);
+            w.tools().gradient.classic = true;
+            w.tools().foreground = w.tools().background = QColor(108, 128, 0); // vers la gauche au lieu de la droite
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(50, 50));
+            QTest::mouseMove(canvas, at(200, 200));
+            QTest::mouseMove(canvas, at(400, 420));
+            QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive(), 60000);
+            const int shown = scene.shownX();
+            QVERIFY(shown != idle);
+            QCOMPARE(scene.x(), idle);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(400, 420));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+            QCOMPARE(s->history().index(), start + 1);
+            QCOMPARE(scene.x(), shown);
+            s->undo();
+            QCOMPARE(scene.x(), idle);
+            s->markSaved(QStringLiteral("x.png"));
+        }
+        // Un objet dynamique garde sa déformation en filtre : le masque dynamique du dessus la lit déjà pendant le geste
+        CanvasWidget* canvas = w.newDocument(1200, 800, false);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        s->editLayers([&](img::Document& e) {
+            const int i = e.addLayer("Objet");
+            e.layer(i).pixels.fillRect({100, 200, 300, 300}, {250, 250, 250, 255});
+            e.setActive(i);
+            if (!img::convertToSmartObject(e)) return false;
+            const int top = e.addLayer("Réglage");
+            e.layer(top).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+            e.layer(top).mask = img::LayerMask(0);
+            img::setDynamicMask(*e.layer(top).mask, {});
+            return true;
+        }, QStringLiteral("Scène"));
+        s->finishLate();
+        const int top = d.layerCount() - 1, object = top - 1;
+        s->setLayerSelection({object}, object);
+        const auto values = [&](const img::Document& e) {
+            std::vector<int> out;
+            for (int y = 210; y < 500; y += 20)
+                for (int x = 110; x < 400; x += 20) out.push_back(e.layer(top).mask->value(x, y));
+            return out;
+        };
+        const int start = s->history().index();
+        const std::vector<int> idle = values(d);
+        for (const bool again : {false, true}) { // un nouveau filtre, puis le même rouvert
+            QVERIFY(canvas->beginPerspectiveWarp(again ? 0 : -1));
+            img::PerspectivePlane plane;
+            plane.src = plane.dst = {{{100, 200}, {400, 200}, {400, 500}, {100, 500}}};
+            auto& t = *w.tools().transform.perspective;
+            t.planes = {plane};
+            t.warping = true;
+            for (const double x : {380., again ? 300. : 340.}) {
+                t.planes[0].dst[2] = {x, again ? 420. : 460.};
+                emit canvas->transformChanged();
+                QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive(), 60000);
+            }
+            const std::vector<int> before = values(d), shown = values(s->shownDocument());
+            QVERIFY(shown != before);
+            QCOMPARE(s->history().index(), start + again);
+            QVERIFY(canvas->commitTransform());
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive() && !s->computesLive(), 60000);
+            QCOMPARE(s->history().index(), start + 1 + again);
+            QCOMPARE(d.layer(object).smart->filters.size(), size_t(1));
+            const std::vector<int> made = values(d);
+            for (size_t k = 0; k < made.size(); ++k) QVERIFY(std::abs(made[k] - shown[k]) <= 1);
+        }
+        s->undo();
+        s->undo();
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCOMPARE(values(d), idle);
+        s->setUnsaved(false);
+    }
+
     // Les filtres dynamiques d'un grand objet lié se calculent après l'état, et l'y rejoignent
     void propertyLinkFilters()
     {

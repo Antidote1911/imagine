@@ -52,7 +52,7 @@ void Session::LiveJob::run()
     if (floating) {
         const LiveTransform& t = *views.transform;
         now = transformPreview(document, *floating, t.matrix, t.method, t.warp ? &*t.warp : nullptr, t.hardOutline);
-    }
+    } else if (views.gesture) views.gesture.apply(now);
     for (int i = 0; i < now.layerCount(); ++i)
         if (std::as_const(now).layer(i).smart == document.layer(i).smart) now.layer(i).smart = ready[static_cast<size_t>(i)];
     if (img::Layer* l = channels ? now.activeLayer() : nullptr) { // comme commit()
@@ -106,17 +106,20 @@ void Session::startLive()
     liveTransforms_ = floating_.has_value();
     const std::vector<img::Layer>* const before = history_.layersAt(history_.index());
     if (!before) return;
-    const auto rests = [&] { return hasShared_ || hasMasks_ ? img::restsAt(doc_, *before) : img::staleDisplaceLinks(doc_).empty(); };
+    const img::Document& doc = dropPreview_ ? *dropPreview_ : doc_; // glisser dans la pile : l'ordre que montrent les vues
+    bool unseen = false;
+    if (!floating_ && !dropPreview_) emit liveGestureAsked(unseen);
+    const auto rests = [&] { return !unseen && (hasShared_ || hasMasks_ ? img::restsAt(doc, *before) : img::staleDisplaceLinks(doc).empty()); };
     if (floating_ ? floating_->outline || floating_->ofPath() : rests()) return dropLive();
-    if (hasShared_ && !floating_) showSettings(img::sharedSettings(doc_, *before));
-    if (!hasLinks_ && !hasMasks_ && !floating_ && !img::sharesImages(doc_, *before) && std::ranges::all_of(live_, quick)) return stopLive();
+    if (hasShared_ && !floating_) showSettings(img::sharedSettings(doc, *before));
+    if (!hasLinks_ && !hasMasks_ && !floating_ && !unseen && !img::sharesImages(doc, *before) && std::ranges::all_of(live_, quick)) return stopLive();
     if (liveJob_ || liveRest_.isActive()) {
         liveAgain_ = true;
         return;
     }
     auto job = std::make_shared<LiveJob>();
     emit liveViewsWanted(job->views);
-    if (floating_ && !job->views.transform) return dropLive();
+    if ((floating_ && !job->views.transform && !job->views.gesture) || (unseen && !job->views.gesture)) return dropLive();
     if (job->views.pictures.empty()) return;
     int level = 5;
     for (const auto& p : job->views.pictures) {
@@ -125,7 +128,7 @@ void Session::startLive()
     }
     job->view.step = 1 << level;
     const bool shares = hasShared_;
-    for (const img::Layer& l : std::as_const(doc_).layers()) {
+    for (const img::Layer& l : doc.layers()) {
         std::shared_ptr<const img::SmartObject> ready = l.smart;
         if (l.smart && (img::hasDisplaceLink(l) || img::hasMockup(l))) {
             const auto resolved = resolvedForLate(l);
@@ -150,13 +153,15 @@ void Session::startLive()
             for (const int b : movedBlocks())
                 for (int k = doc_.subtreeStart(b); k <= b; ++k) together.push_back(doc_.layer(k).uid);
     }
-    if (const img::Layer* l = std::as_const(doc_).activeLayer(); (shares || hasMasks_) && !floating_ && !allColorsTargeted() && alphaTarget() < 0 && l && l->hasPixels())
+    job->moment.refiltered = job->views.gesture.filters;
+    if (job->views.gesture.unseen) job->moment.unseen = doc_.activeLayer()->uid;
+    if (const img::Layer* l = std::as_const(doc_).activeLayer(); (shares || hasMasks_ || unseen) && !floating_ && !dropPreview_ && !allColorsTargeted() && alphaTarget() < 0 && l && l->hasPixels())
         if (const img::Layer* was = history_.currentLayer(l->uid)) {
             job->channels = *was;
             job->targets = colorTarget_;
         }
-    job->document = doc_;
-    if (floating_) job->floating = *floating_;
+    job->document = doc;
+    if (job->views.transform) job->floating = *floating_;
     job->before = live_;
     if (!liveLinks_) liveLinks_ = std::make_shared<img::LiveLinks>();
     job->links = liveLinks_;
@@ -172,6 +177,7 @@ void Session::startLive()
         // Les copies se libèrent dans ce fil
         job->document = img::Document();
         job->floating.reset();
+        job->views.gesture = {};
         job->ready.clear();
         job->before.clear();
         job->moment = {};
@@ -243,7 +249,7 @@ void Session::dropLive()
     if (const auto areas = std::exchange(liveAreas_, {}); !areas.empty()) emit liveLinksChanged(areas, {});
 }
 
-img::Document Session::shownDocument() const { return shownWith(doc_, live_); }
+img::Document Session::shownDocument() const { return shownWith(dropPreview_ ? *dropPreview_ : doc_, live_); }
 
 img::LiveLinkScope Session::showLive(const img::Document& doc)
 {

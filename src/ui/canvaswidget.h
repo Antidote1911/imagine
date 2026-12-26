@@ -1206,6 +1206,7 @@ private:
     void nudgeLayer(int dx, int dy, bool duplicate = false);
     bool nudgeComponents(QPoint delta);
     int nudgePause() const { return tools_->bundleNudges ? tools_->nudgeBundlePauseMs : 0; }
+    img::GradientOptions gradientOptions() const; // du dégradé classique
     QPointF gradientEnd() const; // fin du tracé du dégradé, contrainte à 45° avec Maj
     bool event(QEvent*) override;
 

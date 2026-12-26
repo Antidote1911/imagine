@@ -514,6 +514,7 @@ void CanvasWidget::gradientDrawCancel(bool escape)
     update();
     if (!gradientLive_) {
         gradientStarted_ = false;
+        session_->followLinks();
         return;
     }
     const bool keep = escape && gradientStarted_ && gradientFirst_;

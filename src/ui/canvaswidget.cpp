@@ -298,6 +298,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             endPatchDrag();
         } else if (drag_ == Drag::RedEye || (drag_ == Drag::Gradient && !gradientLive_)) {
             drag_ = Drag::None;
+            session_->followLinks();
             update();
         }
     });
@@ -328,6 +329,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::onPixelsChanged);
     connect(session_, &Session::liveViewsWanted, this, &CanvasWidget::askLive);
+    connect(session_, &Session::liveGestureAsked, this, [this](bool& unseen) { unseen = unseen || (drag_ == Drag::Gradient && gradientStarted_ && !gradientLive_); });
     connect(session_, &Session::liveLinksChanged, this, &CanvasWidget::showLiveLinks);
     liveTimer_.setSingleShot(true);
     liveTimer_.setInterval(40);
@@ -336,7 +338,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::viewChanged, this, [this] {
         if (session_->showsLive()) session_->followLinks(); // une autre partie de l'image
     });
-    connect(session_, &Session::layerDropChanged, this, [this] { onPixelsChanged(session_->docRect()); });
+    connect(session_, &Session::layerDropChanged, this, [this] {
+        onPixelsChanged(session_->docRect());
+        session_->followLinks();
+    });
     connect(session_, &Session::selectionChanged, this, &CanvasWidget::onSelectionChanged);
     connect(session_, &Session::countsChanged, this, qOverload<>(&QWidget::update));
     connect(session_, &Session::notesChanged, this, qOverload<>(&QWidget::update));
@@ -816,7 +821,14 @@ void CanvasWidget::askLive(LiveViews& views)
     views.pictures.push_back(std::move(p));
     sinceLive_.clear();
     const TransformState& t = tools_->transform;
-    if (!isTransforming() || t.puppet || t.perspective || t.contentAware || t.isIdentity()) return;
+    if (drag_ == Drag::Gradient && gradientStarted_ && !gradientLive_) views.gesture = session_->gradientGesture(pressDoc_, gradientEnd(), gradientOptions());
+    if (!isTransforming()) return;
+    if (t.puppet) views.gesture = session_->puppetGesture(t.puppet->warp, transformMethod());
+    else if (t.perspective) views.gesture = session_->perspectiveGesture(t.perspective->planes, transformMethod());
+    else if (t.contentAware)
+        if (const QRect dst = contentAwareTarget(); dst != session_->floatingRect() && !dst.isEmpty())
+            views.gesture = session_->contentAwareGesture(dst, contentAwareImage(dst.size()), session_->docColor(toRgba8(tools_->background)));
+    if (t.puppet || t.perspective || t.contentAware || t.isIdentity()) return;
     const auto h = t.docProjection();
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
@@ -5735,6 +5747,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (!gradientStarted_ && QLineF(fromDoc(pressDoc_), pos).length() < 4) break;
         gradientStarted_ = true;
         currentDoc_ = toDoc(pos);
+        session_->followLinks();
         update();
         break;
     case Drag::Crop: {
@@ -6389,37 +6402,11 @@ void CanvasWidget::pointerRelease()
     case Drag::Gradient: {
         update();
         if (!gradientStarted_) break;
-        const GradientSettings& g = tools_->gradient;
-        img::GradientOptions o;
-        o.type = g.type;
-        o.from = session_->docColor(toRgba8(tools_->foreground));
-        o.to = session_->docColor(toRgba8(tools_->background));
-        const img::PixelFormat& format = session_->doc().color.format;
-        const bool grayChannel = format.mode == img::ColorMode::Grayscale && (format.sample == img::SampleType::U8 || format.sample == img::SampleType::U16) &&
-                                 !session_->grayTarget() && !session_->inQuickMask();
-        o.reverse = g.reverse;
-        const bool light = img::linearLight(format);
-        const auto rgb = [light](const QColor& c) { return toolRgb(c, light); };
-        img::GradientPreset preset = g.preset;
-        preset.smoothness = 1; // réglage de l'outil, comme ToolState::gradientStops
-        if (session_->grayTarget() || session_->inQuickMask() ||
-            !img::setLinearToolGradient(o, format, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency))
-            o.stops = tools_->gradientStops(grayChannel, light);
-        o.dither = g.dither;
-        o.fill.opacity = static_cast<float>(g.opacity) / 100.0f;
-        o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
-        const std::vector<img::BlendMode> greyed = img::greyedLayerModes(session_->doc().color.format);
-        if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
-        if (g.classic && !session_->grayTarget() && !session_->inQuickMask() && !session_->spotTarget())
-            img::setInkToolGradient(o, session_->doc().color, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency);
-        // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
-        if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
-            if (!g.transparency) preset.opacity.clear(); // « Transparence » décochée : opaque partout
-            if (auto mask = img::maskToolGradient(preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.classic,
-                                                  o.fill.mode == img::BlendMode::Normal, session_->doc().color))
-                o.stops = std::move(*mask);
-        }
-        if (session_->gradient(pressDoc_, gradientEnd(), o) && recorder::on()) {
+        const bool filled = session_->gradient(pressDoc_, gradientEnd(), gradientOptions());
+        session_->followLinks(); // refusé, il ne laisse rien de ce que montraient les vues
+        if (filled && recorder::on()) {
+            const GradientSettings& g = tools_->gradient;
+            const auto rgb = [light = img::linearLight(session_->doc().color.format)](const QColor& c) { return toolRgb(c, light); };
             img::atn::GradientLook look;
             img::setFillGradient(look.fill, g.preset, rgb(tools_->foreground), rgb(tools_->background));
             look.fill.method = g.method;
@@ -6435,6 +6422,42 @@ void CanvasWidget::pointerRelease()
         break;
     }
     updateCursorShape();
+}
+
+// Dégradé classique : le dégradé réglé dans la barre d'options, pour la cible du moment
+img::GradientOptions CanvasWidget::gradientOptions() const
+{
+    const GradientSettings& g = tools_->gradient;
+    img::GradientOptions o;
+    o.type = g.type;
+    o.from = session_->docColor(toRgba8(tools_->foreground));
+    o.to = session_->docColor(toRgba8(tools_->background));
+    const img::PixelFormat& format = session_->doc().color.format;
+    const bool grayChannel = format.mode == img::ColorMode::Grayscale && (format.sample == img::SampleType::U8 || format.sample == img::SampleType::U16) &&
+                             !session_->grayTarget() && !session_->inQuickMask();
+    o.reverse = g.reverse;
+    const bool light = img::linearLight(format);
+    const auto rgb = [light](const QColor& c) { return toolRgb(c, light); };
+    img::GradientPreset preset = g.preset;
+    preset.smoothness = 1; // réglage de l'outil, comme ToolState::gradientStops
+    if (session_->grayTarget() || session_->inQuickMask() ||
+        !img::setLinearToolGradient(o, format, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency))
+        o.stops = tools_->gradientStops(grayChannel, light);
+    o.dither = g.dither;
+    o.fill.opacity = static_cast<float>(g.opacity) / 100.0f;
+    o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
+    const std::vector<img::BlendMode> greyed = img::greyedLayerModes(session_->doc().color.format);
+    if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
+    if (g.classic && !session_->grayTarget() && !session_->inQuickMask() && !session_->spotTarget())
+        img::setInkToolGradient(o, session_->doc().color, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency);
+    // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
+    if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
+        if (!g.transparency) preset.opacity.clear(); // « Transparence » décochée : opaque partout
+        if (auto mask = img::maskToolGradient(preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.classic,
+                                              o.fill.mode == img::BlendMode::Normal, session_->doc().color))
+            o.stops = std::move(*mask);
+    }
+    return o;
 }
 
 // ---------------------------------------------------------------- sélection
