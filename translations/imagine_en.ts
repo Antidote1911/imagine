@@ -30284,6 +30284,18 @@ Do you want to continue?</translation>
         <source>Outils supplémentaires</source>
         <translation>Extra Tools</translation>
     </message>
+    <message>
+        <source>Mode d&apos;affichage standard</source>
+        <translation>Standard Screen Mode</translation>
+    </message>
+    <message>
+        <source>Mode plein écran avec barre de menus</source>
+        <translation>Full Screen Mode With Menu Bar</translation>
+    </message>
+    <message>
+        <source>Mode plein écran</source>
+        <translation>Full Screen Mode</translation>
+    </message>
 </context>
 <context>
     <name>ToolPresetLibrary</name>

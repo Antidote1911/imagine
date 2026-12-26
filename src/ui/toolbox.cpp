@@ -4,6 +4,7 @@
 #include "colorwell.h"
 #include "icons.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QFrame>
@@ -166,6 +167,27 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     screenMode_->setObjectName(QStringLiteral("screenMode"));
     // Un clic passe au mode suivant, Maj + clic au précédent (PhotoCraft)
     connect(screenMode_, &QToolButton::clicked, this, [this] { emit screenModeClicked(QApplication::keyboardModifiers() & Qt::ShiftModifier); });
+    // Son volet, au survol, au clic droit ou à l'appui prolongé : les trois modes, leur icône et la touche F (PhotoCraft #32154)
+    {
+        auto* menu = new QMenu(screenMode_);
+        auto* one = new QActionGroup(menu);
+        const std::pair<const char*, QString> modes[] = {{"app-window", tr("Mode d'affichage standard")},
+                                                         {"panel-top", tr("Mode plein écran avec barre de menus")},
+                                                         {"maximize", tr("Mode plein écran")}};
+        for (int k = 0; k < 3; ++k) {
+            QAction* a = menu->addAction(icons::get(QLatin1String(modes[k].first)), modes[k].second + QStringLiteral("\tF"));
+            a->setCheckable(true);
+            a->setChecked(k == 0);
+            one->addAction(a);
+            connect(a, &QAction::triggered, this, [this, k] { emit screenModeChosen(k); });
+        }
+        screenMode_->setMenu(menu);
+        screenMode_->setPopupMode(QToolButton::DelayedPopup);
+        screenMode_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+        screenMode_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(screenMode_, &QToolButton::customContextMenuRequested, screenMode_, &QToolButton::showMenu);
+        screenMode_->installEventFilter(this);
+    }
     groupsBox_->installEventFilter(this);
     layout_ = ToolbarLayout::load();
     rebuild();
@@ -181,6 +203,11 @@ void ToolBox::setGroupsOnHover(bool on)
 {
     groupsOnHover_ = on;
     if (!on) flyout_->close();
+}
+
+void ToolBox::setScreenMode(int mode)
+{
+    screenMode_->menu()->actions().value(mode)->setChecked(true);
 }
 
 void ToolBox::rebuild()

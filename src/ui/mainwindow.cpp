@@ -665,6 +665,10 @@ void MainWindow::createHome()
     connect(home_, &HomeScreen::clearRecent, command(QStringLiteral("file.openRecent.clear")), &QAction::trigger);
     connect(home_, &HomeScreen::returnRequested, this, [this] { setHomeVisible(false); });
     connect(toolBox_, &ToolBox::screenModeClicked, this, [this](bool back) { chooseScreenMode((screenMode_ + (back ? 2 : 1)) % 3); });
+    connect(toolBox_, &ToolBox::screenModeChosen, this, [this](int mode) {
+        chooseScreenMode(mode);
+        toolBox_->setScreenMode(screenMode_); // le plein écran a pu être refusé
+    });
     connect(optionsBar_, &OptionsBar::homeRequested, command(QStringLiteral("window.home")), &QAction::trigger);
     connect(area_, &DocumentArea::openRequested, command(QStringLiteral("file.open")), &QAction::trigger);
     for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)

@@ -49,6 +49,7 @@ public:
     static inline bool richTooltips = true;
     // Préférences › « Afficher les groupes d’outils au survol dans la barre d’outils » (PhotoCraft #28430)
     void setGroupsOnHover(bool on);
+    void setScreenMode(int mode); // coché dans le volet du bouton (0 à 2)
     ToolFlyout* flyout() const { return flyout_; }
     static QString toolTip(Tool tool); // la carte ou « Outil Pinceau (B) »
     void refreshTips();
@@ -61,6 +62,7 @@ signals:
     void customizeRequested(); // « Modifier la barre d'outils… » du bouton « … »
     void quickMaskDoubleClicked();
     void screenModeClicked(bool back);
+    void screenModeChosen(int mode); // dans le volet du bouton
     void toolDoubleClicked(Tool tool); // double-clic sur un outil (Zoom : 100 %, Main : taille écran)
 
 protected:

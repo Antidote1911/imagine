@@ -53,6 +53,8 @@ void ToolFlyout::enter(QToolButton* button, QMenu* menu)
         entry->setAccessibleName(name);
         entry->setToolTip(menu->toolTipsVisible() ? action->toolTip() : QString());
         entry->setEnabled(action->isEnabled());
+        entry->setCheckable(action->isCheckable());
+        entry->setChecked(action->isChecked());
         entry->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         entry->setAutoRaise(true);
         entry->setFocusPolicy(Qt::NoFocus);

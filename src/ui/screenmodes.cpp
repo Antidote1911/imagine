@@ -90,6 +90,7 @@ void MainWindow::setScreenMode(int mode)
     commands_[QStringLiteral("view.screenMode.standard")]->setChecked(mode == 0);
     commands_[QStringLiteral("view.screenMode.fullScreenWithMenuBar")]->setChecked(mode == 1);
     commands_[QStringLiteral("view.screenMode.fullScreen")]->setChecked(mode == 2);
+    toolBox_->setScreenMode(mode);
 }
 
 // Le menu et le bouton de la barre d'outils passent par ici : le plein écran s'annonce (la touche F y va tout droit)

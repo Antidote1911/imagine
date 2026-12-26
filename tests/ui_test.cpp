@@ -29345,6 +29345,103 @@ private slots:
         QVERIFY(!flyout->isVisible());
     }
 
+    // Un appui tenu sur un titre de la barre de menus, glissé jusque dans un sous-menu puis relâché, lance l'entrée (PhotoCraft #27029)
+    void heldPressOpensSubmenu()
+    {
+        MainWindow w;
+        w.resize(1300, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        w.newDocument(40, 30, true);
+        QAction* target = w.command(QStringLiteral("view.show.layerEdges"));
+        QVERIFY(target && target->isCheckable() && target->isEnabled());
+        const bool before = target->isChecked();
+        const auto move = [](QWidget* to, QPoint at) {
+            QMouseEvent e(QEvent::MouseMove, QPointF(at), to->mapToGlobal(QPointF(at)), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(to, &e);
+        };
+        auto* sub = qobject_cast<QMenu*>(target->associatedObjects().value(0));
+        for (QObject* o : target->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(o)) sub = m;
+        QVERIFY(sub);
+        QMenu* top = nullptr;
+        for (QAction* title : w.menuBar()->actions())
+            if (title->menu() && title->menu()->actions().contains(sub->menuAction())) {
+                top = title->menu();
+                QTest::mousePress(w.menuBar(), Qt::LeftButton, {}, w.menuBar()->actionGeometry(title).center());
+            }
+        QVERIFY(top);
+        QTRY_VERIFY(top->isVisible());
+        QTest::qWait(50);
+        const QPoint row = top->actionGeometry(sub->menuAction()).center();
+        move(top, row - QPoint(3, 0));
+        move(top, row);
+        QTRY_VERIFY(sub->isVisible());
+        const QPoint item = sub->actionGeometry(target).center();
+        move(sub, item - QPoint(3, 0));
+        move(sub, item);
+        QTest::mouseRelease(sub, Qt::LeftButton, {}, item);
+        QTRY_VERIFY(target->isChecked() != before);
+        QVERIFY(!top->isVisible());
+        target->trigger();
+    }
+
+    // Le volet du bouton Mode d'affichage : les trois modes, chacun avec son icône et la touche F, l'actuel marqué
+    // (PhotoCraft #32154) ; en choisir un l'applique
+    void screenModeFlyout()
+    {
+        const QString skip = QStringLiteral("dialogs/fullScreenSkip");
+        QSettings().setValue(skip, true);
+        const auto restore = qScopeGuard([&] { QSettings().remove(skip); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        w.newDocument(40, 30, true);
+        ToolBox* bar = w.toolBox();
+        auto* button = bar->findChild<QToolButton*>(QStringLiteral("screenMode"));
+        QVERIFY(button && button->menu());
+        ToolFlyout* flyout = bar->flyout();
+        const auto open = [&] {
+            QEvent out(QEvent::Leave);
+            QCoreApplication::sendEvent(button, &out);
+            const QPointF at(5, 5);
+            QEnterEvent in(at, at, button->mapToGlobal(at));
+            QCoreApplication::sendEvent(button, &in);
+            return flyout->openedBy() == button;
+        };
+        const auto rows = [&] { return flyout->findChildren<QToolButton*>(); };
+        bar->setGroupsOnHover(true);
+        QVERIFY(open());
+        QCOMPARE(rows().size(), 3);
+        QCOMPARE(rows()[0]->text(), QStringLiteral("Mode d'affichage standard"));
+        QCOMPARE(rows()[1]->text(), QStringLiteral("Mode plein écran avec barre de menus"));
+        QCOMPARE(rows()[2]->text(), QStringLiteral("Mode plein écran"));
+        std::set<QString> faces;
+        for (QToolButton* b : rows()) {
+            QVERIFY(!b->icon().isNull());
+            QByteArray png;
+            QBuffer to(&png);
+            to.open(QIODevice::WriteOnly);
+            QVERIFY(b->icon().pixmap(20, 20).toImage().save(&to, "PNG"));
+            faces.insert(QString::fromLatin1(png.toBase64()));
+        }
+        QCOMPARE(faces.size(), size_t(3)); // une icône pour chacun
+        const auto labels = flyout->findChildren<QLabel*>();
+        QCOMPARE(labels.size(), 3);
+        for (const QLabel* l : labels) QCOMPARE(l->text(), QStringLiteral("F"));
+        for (int i = 0; i < 3; ++i) QCOMPARE(rows()[i]->isChecked(), i == 0);
+        for (const int mode : {1, 2, 0}) {
+            QVERIFY(open());
+            QTest::mouseClick(rows()[mode], Qt::LeftButton);
+            QCOMPARE(w.screenMode(), mode);
+            for (int i = 0; i < 3; ++i) QCOMPARE(button->menu()->actions()[i]->isChecked(), i == mode);
+            QTest::qWait(30);
+        }
+        w.command(QStringLiteral("view.screenMode.fullScreenWithMenuBar"))->trigger();
+        QVERIFY(button->menu()->actions()[1]->isChecked());
+        w.setScreenMode(0);
+    }
+
     // Préférences › Outils : la case des groupes au survol, cochée au départ, gardée et appliquée
     void toolGroupsOnHoverPreference()
     {
