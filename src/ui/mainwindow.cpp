@@ -15697,9 +15697,10 @@ QString MainWindow::statusInfoText(StatusInfo info, const CanvasWidget* c) const
         return tr("%1 px x %2 px (%3 ppp)").arg(d.width()).arg(d.height()).arg(QLocale().toString(d.resolution, 'f', d.resolution == std::floor(d.resolution) ? 0 : 2));
     case StatusInfo::MeasurementScale: {
         const img::MeasurementScale& m = d.scale;
-        return tr("%1 %2 = %3 %4")
+        const QString text = tr("%1 %2 = %3 %4")
             .arg(QLocale().toString(m.pixelLength, 'g', 10), m.pixelLength == 1 ? tr("pixel") : tr("pixels"), QLocale().toString(m.logicalLength, 'f', 4),
                  QString::fromStdString(m.units));
+        return m.isDefault() ? text : tr("Personnalisée (%1)").arg(text); // (PhotoCraft #27858)
     }
     case StatusInfo::ScratchSizes: {
         double used = 0;

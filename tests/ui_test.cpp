@@ -30155,6 +30155,11 @@ private slots:
         QCOMPARE(w.statusInfoText(), QStringLiteral("Calques : 1"));
         canvas->session()->addLayer();
         QCOMPARE(w.findChild<QLabel*>(QStringLiteral("statusInfo"))->text(), QStringLiteral("Calques : 2"));
+        // Une échelle à soi se dit (PhotoCraft #27858)
+        w.setStatusInfo(MainWindow::StatusInfo::MeasurementScale);
+        QCOMPARE(w.statusInfoText(), QStringLiteral("1 pixel = 1,0000 pixels"));
+        canvas->session()->setMeasurementScale({150, 2.5, "cm"}, QStringLiteral("Échelle"));
+        QCOMPARE(w.statusInfoText(), QStringLiteral("Personnalisée (150 pixels = 2,5000 cm)"));
         w.setStatusInfo(MainWindow::StatusInfo::CurrentTool);
         w.setTool(Tool::Brush);
         QCOMPARE(w.findChild<QLabel*>(QStringLiteral("statusInfo"))->text(), toolName(Tool::Brush));

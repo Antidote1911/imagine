@@ -15850,6 +15850,10 @@ Do you want to continue?</translation>
         <source>Garder seulement la couche active et supprimer toutes les autres couches ?</source>
         <translation>Keep only the active channel and discard all other channels?</translation>
     </message>
+    <message>
+        <source>Personnalisée (%1)</source>
+        <translation>Custom (%1)</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
