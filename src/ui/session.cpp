@@ -8763,7 +8763,20 @@ std::optional<qulonglong> Session::alphaNumber(const QString& name)
     const qulonglong n = name.mid(before.size()).toULongLong(&ok);
     return ok ? std::optional(n) : std::nullopt;
 }
-QString Session::nextSpotName() const { return freeChannelName(doc_, tr("Ton direct %1")); }
+// « Ton direct N » : un de plus que le plus haut des tons directs, sans zéro devant ; le plus petit libre si une couche alpha
+// porte déjà ce nom (PhotoCraft #32124)
+QString Session::nextSpotName() const
+{
+    const QString pattern = tr("Ton direct %1"), before = pattern.section(QStringLiteral("%1"), 0, 0);
+    qulonglong highest = 0;
+    for (const img::AlphaChannel& c : doc_.channels) {
+        const QString name = QString::fromStdString(c.name), number = name.mid(before.size());
+        if (c.spot && name.startsWith(before) && QString::number(number.toULongLong()) == number) highest = std::max(highest, number.toULongLong());
+    }
+    if (highest < std::numeric_limits<qulonglong>::max())
+        if (const QString name = pattern.arg(highest + 1); std::ranges::none_of(doc_.channels, [&](const img::AlphaChannel& c) { return c.name == name.toStdString(); })) return name;
+    return freeChannelName(doc_, pattern);
+}
 
 int Session::insertChannel(img::AlphaChannel channel)
 {

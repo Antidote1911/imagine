@@ -16057,6 +16057,28 @@ private slots:
         QCOMPARE(next(list({"Alpha 18446744073709551615", "Alpha 1"})), QStringLiteral("Alpha 2")); // au bout des nombres : le plus petit libre
     }
 
+    // Un nouveau ton direct prend le numéro qui suit le plus haut (PhotoCraft #32124)
+    void spotChannelNames()
+    {
+        const auto next = [](const QStringList& spots, const QString& alpha = {}) {
+            img::Document d(8, 8);
+            d.addLayer("Fond");
+            for (const QString& n : spots) {
+                d.channels.emplace_back().name = n.toStdString();
+                d.channels.back().spot = true;
+            }
+            if (!alpha.isEmpty()) d.channels.emplace_back().name = alpha.toStdString();
+            return Session(std::move(d), QStringLiteral("Essai")).nextSpotName();
+        };
+        const auto spot = [](const char* n) { return QStringLiteral("Ton direct ") + QString::fromUtf8(n); };
+        QCOMPARE(next({}), spot("1"));
+        QCOMPARE(next({spot("1"), spot("9"), spot("99x"), QStringLiteral("Encre")}), spot("10"));
+        QCOMPARE(next({spot("2"), spot("07")}), spot("3"));
+        QCOMPARE(next({}, spot("4")), spot("1")); // une couche alpha ne compte pas
+        QCOMPARE(next({spot("3")}, spot("4")), spot("1")); // mais garde son nom
+        QCOMPARE(next({spot("18446744073709551615")}), spot("1"));
+    }
+
     // Le sélecteur de l'encre d'un ton direct porte son nom (PhotoCraft #32133)
     void spotColorPickerTitle()
     {
