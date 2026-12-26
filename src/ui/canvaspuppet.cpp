@@ -42,13 +42,9 @@ bool CanvasWidget::beginPuppetWarp(int replace)
     TransformState& t = tools_->transform;
     t.start(QRectF(session_->floatingRect()));
     transformMode_ = TransformMode::Free;
-    // Mode, densité, extension et affichage du maillage : ceux de la dernière fois (PhotoCraft)
+    // Mode Normal, densité Normale et 2 px chaque fois ; seul l'affichage du maillage est gardé (PhotoCraft #31126)
     TransformState::Puppet p;
-    const QSettings s;
-    p.warp.mode = static_cast<img::PuppetMode>(std::clamp(s.value(QStringLiteral("puppet/mode"), 1).toInt(), 0, 2));
-    p.warp.density = static_cast<img::PuppetDensity>(std::clamp(s.value(QStringLiteral("puppet/density"), 1).toInt(), 0, 2));
-    p.warp.expansion = std::clamp(s.value(QStringLiteral("puppet/expansion"), 2.0).toDouble(), -200.0, 200.0);
-    p.showMesh = s.value(QStringLiteral("puppet/showMesh"), true).toBool();
+    p.showMesh = QSettings().value(QStringLiteral("puppet/showMesh"), true).toBool();
     if (session_->smartWarping())
         if (auto saved = img::savedPuppet(session_->openedSmartWarp())) {
             p.warp = std::move(saved->warp);
@@ -121,11 +117,7 @@ void CanvasWidget::puppetOptionsChanged()
 {
     if (!isPuppetWarping()) return;
     const TransformState::Puppet& p = *tools_->transform.puppet;
-    QSettings s;
-    s.setValue(QStringLiteral("puppet/mode"), static_cast<int>(p.warp.mode));
-    s.setValue(QStringLiteral("puppet/density"), static_cast<int>(p.warp.density));
-    s.setValue(QStringLiteral("puppet/expansion"), p.warp.expansion);
-    s.setValue(QStringLiteral("puppet/showMesh"), p.showMesh);
+    QSettings().setValue(QStringLiteral("puppet/showMesh"), p.showMesh);
     puppetSolve();
     if (puppetMesh_.tris.empty()) emit message(tr("Impossible d'utiliser la déformation de la marionnette : aucun pixel opaque à cette densité et à cette extension."));
     puppetRefresh();

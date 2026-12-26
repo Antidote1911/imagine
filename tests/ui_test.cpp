@@ -59700,10 +59700,32 @@ private slots:
         QCOMPARE(bar.pixelAt(240, 160).a, uint8_t(255));
         QCOMPARE(bar.pixelAt(240, 100).a, uint8_t(0));
         QCOMPARE(bar.pixelAt(60, 100).a, uint8_t(255));
-        // Les options restent pour la fois suivante
-        QCOMPARE(QSettings().value(QStringLiteral("puppet/density")).toInt(), 1);
+        QVERIFY(!QSettings().contains(QStringLiteral("puppet/density")));
         s->undo();
         QCOMPARE(s->render(), before);
+
+        // Chaque déformation repart de Normal, Normale et 2 px ; l'affichage du maillage est gardé (PhotoCraft #31126)
+        for (const bool applied : {false, true}) {
+            cmd("edit.puppetWarp")->trigger();
+            auto& puppet = *w.tools().transform.puppet;
+            puppet.warp.mode = img::PuppetMode::Rigid;
+            puppet.warp.density = img::PuppetDensity::More;
+            puppet.warp.expansion = 7;
+            puppet.showMesh = false;
+            canvas->puppetOptionsChanged();
+            if (applied) {
+                click(60, 100);
+                drag({60, 100}, {60, 90});
+            }
+            QTest::keyClick(canvas, applied ? Qt::Key_Return : Qt::Key_Escape);
+            QVERIFY(!canvas->isPuppetWarping());
+            if (applied) s->undo();
+            cmd("edit.puppetWarp")->trigger();
+            const auto& again = *w.tools().transform.puppet;
+            QVERIFY(again.warp.mode == img::PuppetMode::Normal && again.warp.density == img::PuppetDensity::Normal && again.warp.expansion == 2 && !again.showMesh);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+        }
+        QSettings().remove(QStringLiteral("puppet"));
 
         // Échap : rien ne change ; Supprimer toutes les épingles vide la liste
         cmd("edit.puppetWarp")->trigger();
