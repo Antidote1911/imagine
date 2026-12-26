@@ -19845,10 +19845,6 @@ Do you want to continue?</translation>
         <translation>HUD Color Picker:</translation>
     </message>
     <message>
-        <source>Bande de teinte</source>
-        <translation>Hue Strip</translation>
-    </message>
-    <message>
         <source>Interpolation de l&apos;image :</source>
         <translation>Image Interpolation:</translation>
     </message>
@@ -21231,6 +21227,34 @@ Do you want to continue?</translation>
     <message>
         <source>Démarrage</source>
         <translation>Startup</translation>
+    </message>
+    <message>
+        <source>Bande de teinte (petite)</source>
+        <translation>Hue Strip (Small)</translation>
+    </message>
+    <message>
+        <source>Bande de teinte (moyenne)</source>
+        <translation>Hue Strip (Medium)</translation>
+    </message>
+    <message>
+        <source>Bande de teinte (grande)</source>
+        <translation>Hue Strip (Large)</translation>
+    </message>
+    <message>
+        <source>Roue chromatique (petite)</source>
+        <translation>Hue Wheel (Small)</translation>
+    </message>
+    <message>
+        <source>Roue chromatique</source>
+        <translation>Hue Wheel</translation>
+    </message>
+    <message>
+        <source>Roue chromatique (moyenne)</source>
+        <translation>Hue Wheel (Medium)</translation>
+    </message>
+    <message>
+        <source>Roue chromatique (grande)</source>
+        <translation>Hue Wheel (Large)</translation>
     </message>
 </context>
 <context>

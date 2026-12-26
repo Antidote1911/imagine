@@ -63588,9 +63588,16 @@ private slots:
             QVERIFY(!shown(QStringLiteral("Sélecteur de couleurs :")));
 #endif
             QVERIFY(shown(QStringLiteral("Sélecteur de couleurs HUD :")));
+            // La forme du sélecteur sur l'image, sept choix (PhotoCraft #25923)
+            auto* hud = dlg->findChild<QComboBox*>(QStringLiteral("prefsHudColorPicker"));
+            QVERIFY(hud && hud->isEnabled());
+            QCOMPARE(hud->count(), 7);
+            QCOMPARE(hud->currentIndex(), 0);
+            hud->setCurrentIndex(5);
             dlg->accept();
         });
         QVERIFY(askPreferences(nullptr, hover, 0));
+        QCOMPARE(hover.hudColorPicker, 5);
         // Interface et Espace de travail : couleur de la zone de travail (#25946), Grands onglets en direct (#26017), et
         // l'avertissement d'Enregistrer une copie (#25907)
         {
@@ -84881,19 +84888,47 @@ private slots:
         auto* hud = w.findChild<QWidget*>(QStringLiteral("colorHud"));
         QVERIFY(hud && hud->isVisible());
         const auto over = [&](QPoint p) { return QPointF(canvas->mapFrom(&w, hud->pos() + p)); };
-        send(QEvent::MouseMove, over({9, 246}), Qt::RightButton, chord); // en bas à gauche : noir
+        send(QEvent::MouseMove, over({9, 160}), Qt::RightButton, chord); // en bas à gauche : noir
         QVERIFY(w.tools().foreground.value() < 5);
-        send(QEvent::MouseMove, over({247, 9}), Qt::RightButton, chord); // en haut à droite : la teinte pure
+        send(QEvent::MouseMove, over({159, 9}), Qt::RightButton, chord); // en haut à droite : la teinte pure
         QVERIFY(w.tools().foreground.blue() > 250 && w.tools().foreground.red() < 5);
         // Espace tenu fige le sélecteur ; relâché, la couleur sous le pointeur est prise
         QTest::keyPress(canvas, Qt::Key_Space);
-        send(QEvent::MouseMove, over({270, 128}), Qt::RightButton, chord); // milieu de la bande : 180°
+        send(QEvent::MouseMove, over({200, 85}), Qt::RightButton, chord); // milieu de la bande : 180°
         QVERIFY(w.tools().foreground.blue() > 250 && w.tools().foreground.green() < 5);
         QTest::keyRelease(canvas, Qt::Key_Space);
         QVERIFY(w.tools().foreground.green() > 250 && w.tools().foreground.red() < 5);
-        send(QEvent::MouseButtonRelease, over({270, 128}), Qt::RightButton, chord);
+        send(QEvent::MouseButtonRelease, over({200, 85}), Qt::RightButton, chord);
         QVERIFY(!w.findChild<QWidget*>(QStringLiteral("colorHud")));
         QCOMPARE(s->history().index(), step);
+        // Un gris prend la teinte montrée la dernière fois ; au bord, le sélecteur est coupé et non déplacé (PhotoCraft #25923)
+        w.tools().foreground = QColor(0, 0, 0);
+        const QPointF corner = canvas->fromDoc({1, 299});
+        send(QEvent::MouseButtonPress, corner, Qt::RightButton, chord);
+        hud = w.findChild<QWidget*>(QStringLiteral("colorHud"));
+        QVERIFY(hud);
+        QCOMPARE(hud->pos() + QPoint(8, 162), canvas->mapTo(&w, corner.toPoint()));
+        send(QEvent::MouseMove, over({159, 9}), Qt::RightButton, chord);
+        QVERIFY(w.tools().foreground.green() > 250 && w.tools().foreground.blue() > 250 && w.tools().foreground.red() < 5);
+        send(QEvent::MouseButtonRelease, over({159, 9}), Qt::RightButton, chord);
+        // Roue : la teinte suit l'angle depuis le haut ; sortir du carré prend la couleur du bord, le creux ne change rien
+        w.tools().hudColorPicker = 4;
+        w.tools().foreground = QColor::fromHsvF(0, 0.5f, 0.5f);
+        send(QEvent::MouseButtonPress, c, Qt::RightButton, chord);
+        hud = w.findChild<QWidget*>(QStringLiteral("colorHud"));
+        QVERIFY(hud);
+        QCOMPARE(hud->size(), QSize(434, 434));
+        send(QEvent::MouseMove, over({330, 217}), Qt::RightButton, chord); // droit vers la droite, dans le creux
+        QVERIFY(w.tools().foreground.saturation() > 250 && std::abs(w.tools().foreground.value() - 128) <= 2);
+        const QColor edge = w.tools().foreground;
+        send(QEvent::MouseMove, over({217, 330}), Qt::RightButton, chord);
+        QCOMPARE(w.tools().foreground, edge);
+        send(QEvent::MouseMove, over({404, 217}), Qt::RightButton, chord); // à 3 heures
+        QVERIFY(std::abs(w.tools().foreground.hsvHue() - 90) <= 1);
+        send(QEvent::MouseMove, over({217, 404}), Qt::RightButton, chord); // à 6 heures
+        QVERIFY(std::abs(w.tools().foreground.hsvHue() - 180) <= 1);
+        send(QEvent::MouseButtonRelease, over({217, 404}), Qt::RightButton, chord);
+        w.tools().hudColorPicker = 0;
         // Déplacement : ni sélecteur ni menu
         w.setTool(Tool::Move);
         send(QEvent::MouseButtonPress, c, Qt::RightButton, chord);

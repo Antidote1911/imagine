@@ -352,6 +352,7 @@ Preferences Preferences::load()
     p.resizeImageDuringPlace = s.value(QStringLiteral("prefs/resizeImageDuringPlace"), p.resizeImageDuringPlace).toBool();
     p.alwaysCreateSmartObjectsWhenPlacing = s.value(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), p.alwaysCreateSmartObjectsWhenPlacing).toBool();
     p.createNewLayerWhenBrushing = s.value(QStringLiteral("prefs/createNewLayerWhenBrushing"), p.createNewLayerWhenBrushing).toBool();
+    p.hudColorPicker = std::clamp(s.value(QStringLiteral("prefs/hudColorPicker"), p.hudColorPicker).toInt(), 0, 6);
     p.imageInterpolation = s.value(QStringLiteral("prefs/imageInterpolation"), p.imageInterpolation).toInt();
     if (p.imageInterpolation < 0 || p.imageInterpolation >= static_cast<int>(kInterpolations.size())) p.imageInterpolation = 0; // « Conserver les détails » d'avant
     p.skipTransformWhenPlacing = s.value(QStringLiteral("prefs/skipTransformWhenPlacing"), p.skipTransformWhenPlacing).toBool();
@@ -508,6 +509,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/resizeImageDuringPlace"), resizeImageDuringPlace);
     s.setValue(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), alwaysCreateSmartObjectsWhenPlacing);
     s.setValue(QStringLiteral("prefs/createNewLayerWhenBrushing"), createNewLayerWhenBrushing);
+    s.setValue(QStringLiteral("prefs/hudColorPicker"), hudColorPicker);
     s.setValue(QStringLiteral("prefs/imageInterpolation"), imageInterpolation);
     s.setValue(QStringLiteral("prefs/skipTransformWhenPlacing"), skipTransformWhenPlacing);
     s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
@@ -799,7 +801,17 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
 #ifdef Q_OS_WIN // l'autre choix est la boîte de couleurs de Windows (PhotoCraft #21967)
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Adobe")}));
 #endif
-    general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs HUD :"), greyedCombo({QCoreApplication::translate("Preferences", "Bande de teinte")}));
+    auto* hudPicker = new QComboBox; // PhotoCraft #25923
+    hudPicker->setObjectName(QStringLiteral("prefsHudColorPicker"));
+    hudPicker->addItems({QCoreApplication::translate("Preferences", "Bande de teinte (petite)"),
+                         QCoreApplication::translate("Preferences", "Bande de teinte (moyenne)"),
+                         QCoreApplication::translate("Preferences", "Bande de teinte (grande)"),
+                         QCoreApplication::translate("Preferences", "Roue chromatique (petite)"),
+                         QCoreApplication::translate("Preferences", "Roue chromatique"),
+                         QCoreApplication::translate("Preferences", "Roue chromatique (moyenne)"),
+                         QCoreApplication::translate("Preferences", "Roue chromatique (grande)")});
+    hudPicker->setCurrentIndex(prefs.hudColorPicker);
+    general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs HUD :"), hudPicker);
     // Dans l'ordre de Photoshop, chacune avec son rang dans Preferences::kInterpolations
     auto* interpolation = new QComboBox;
     interpolation->setObjectName(QStringLiteral("prefsImageInterpolation"));
@@ -2242,6 +2254,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.resizeImageDuringPlace = resizeImageDuringPlace->isChecked();
     prefs.alwaysCreateSmartObjectsWhenPlacing = alwaysCreateSmartObjectsWhenPlacing->isChecked();
     prefs.skipTransformWhenPlacing = skipTransformWhenPlacing->isChecked();
+    prefs.hudColorPicker = hudPicker->currentIndex();
     prefs.imageInterpolation = interpolation->currentData().toInt();
     prefs.createNewLayerWhenBrushing = brushLayer->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();

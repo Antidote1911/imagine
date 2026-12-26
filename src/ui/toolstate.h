@@ -944,6 +944,8 @@ struct ToolState {
     // Préférences › Général › Interpolation de l'image, et la même pour ce qui ne connaît pas Conserver les détails :
     // le Bicubique (PhotoCraft Interp::parse_all)
     img::Resample imageInterpolation = img::Resample::BicubicAutomatic;
+    int hudColorPicker = 0; // Préférences › Général : ColorHud::Shape
+    float hudHue = 0; // la teinte (0 à 1) que montrait le sélecteur de couleurs sur l'image, pour un noir, un blanc ou un gris
     img::Resample transformInterpolation() const { return imageInterpolation == img::Resample::PreserveDetails ? img::Resample::Bicubic : imageInterpolation; }
     // La Transformation manuelle repart de la préférence, sauf si une méthode a été choisie dans sa barre
     void followInterpolation()

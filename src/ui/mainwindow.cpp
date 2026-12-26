@@ -19600,6 +19600,7 @@ void MainWindow::applyPreferences()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
     tools_.createNewLayerWhenBrushing = prefs_.createNewLayerWhenBrushing;
+    tools_.hudColorPicker = prefs_.hudColorPicker;
     tools_.imageInterpolation = prefs_.interpolation();
     tools_.followInterpolation();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;

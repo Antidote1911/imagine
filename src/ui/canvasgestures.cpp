@@ -39,7 +39,8 @@ bool CanvasWidget::gesturePress(QPointF pos, Qt::MouseButton button, Qt::Keyboar
     QWidget* top = window();
     hudAt_ = mapTo(top, viewRotation().map(pos));
     delete hud_;
-    hud_ = new ColorHud(tools_->foreground, hudAt_.toPoint(), top);
+    hud_ = new ColorHud(tools_->foreground, tools_->hudHue, static_cast<ColorHud::Shape>(tools_->hudColorPicker), hudAt_.toPoint(), top);
+    tools_->hudHue = hud_->hue();
     drag_ = Drag::ColorHud;
     return true;
 }
@@ -66,7 +67,9 @@ void CanvasWidget::pickHud(QPointF pos)
     hudPos_ = pos;
     if (!hud_ || spaceDown_) return; // Espace fige le sélecteur (PhotoCraft fc871606ab)
     const QPointF at = mapTo(window(), viewRotation().map(pos));
-    if (const auto c = hud_->pick(at)) emit colorPicked(*c, false);
+    const auto c = hud_->pick(at);
+    tools_->hudHue = hud_->hue(); // gardée même quand la couleur reste noire (PhotoCraft #25923)
+    if (c) emit colorPicked(*c, false);
 }
 
 // Fin du geste : les valeurs atteintes restent, même avec Échap

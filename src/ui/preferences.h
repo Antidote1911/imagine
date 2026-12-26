@@ -31,6 +31,7 @@ struct Preferences {
     bool alwaysCreateSmartObjectsWhenPlacing = true;
     bool skipTransformWhenPlacing = false;
     bool createNewLayerWhenBrushing = false;
+    int hudColorPicker = 0; // « Sélecteur de couleurs HUD » : ColorHud::Shape
     // « Interpolation de l'image » (PhotoCraft general.imageInterpolation) : la méthode de départ des commandes qui
     // rééchantillonnent. Rang dans kInterpolations ; la liste, elle, finit par Automatique (PhotoCraft #25919)
     static constexpr std::array<img::Resample, 6> kInterpolations{img::Resample::BicubicAutomatic, img::Resample::Nearest, img::Resample::Bilinear,
