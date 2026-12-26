@@ -4,6 +4,7 @@
 #include "toolstate.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -104,8 +105,17 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
         connect(s, &QDoubleSpinBox::valueChanged, this, [this, k] { readField(k); });
     }
     root->addLayout(grid);
-    // Pas de case Césure : comme dans PhotoCraft (#6710), les lignes se coupent aux espaces. Alt + Maj + Ctrl + H change le
-    // réglage du paragraphe, que les PSD gardent
+    // Césure (PhotoCraft #8942) : les mots d'un cadre se coupent dans leur langue ; aussi Alt + Maj + Ctrl + H
+    hyphenate_ = new QCheckBox(tr("Césure"));
+    hyphenate_->setObjectName(QStringLiteral("paragraphHyphenate"));
+    hyphenate_->setToolTip(tr("Couper les mots en fin de ligne, dans la langue du texte"));
+    connect(hyphenate_, &QCheckBox::clicked, this, [this](bool on) {
+        hyphenate_->setTristate(false);
+        tools_->text.hyphenate = on;
+        tools_->paraChosen |= img::ParaPatch::Hyphenate;
+        emit changed();
+    });
+    root->addWidget(hyphenate_);
     if (!properties) root->addStretch();
     refresh();
 }
@@ -136,6 +146,9 @@ void ParagraphPanel::refresh()
     };
     press(align_, tools_->textAlign());
     press(direction_, tools_->mixedParagraph(P::Direction) ? -1 : int(t.direction));
+    const bool mixedHyphens = tools_->mixedParagraph(P::Hyphenate);
+    hyphenate_->setTristate(mixedHyphens);
+    hyphenate_->setCheckState(mixedHyphens ? Qt::PartiallyChecked : t.hyphenate ? Qt::Checked : Qt::Unchecked);
     const float values[5] = {t.indentLeft, t.indentRight, t.indentFirst, t.spaceBefore, t.spaceAfter};
     const auto& units = tools_->textUnits;
     for (int i = 0; i < 5; ++i) {

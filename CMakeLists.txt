@@ -532,6 +532,7 @@ add_library(imagine_ui STATIC
     src/ui/savewebdialog.h src/ui/savewebdialog.cpp
     src/ui/mergehdr.h src/ui/mergehdr.cpp
     src/ui/textrender.h src/ui/textrender.cpp
+    src/ui/hyphenation.h src/ui/hyphenation.cpp
     src/ui/canvastext.cpp
     src/ui/canvasslices.cpp
     src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvastextpath.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
@@ -584,6 +585,10 @@ qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources/app FILES ${I
 # Morphy (CC BY-SA 4.0, licenses/LICENSE-de-morphy.txt), gardés compressés par gzip
 qt_add_resources(imagine_ui "dict" PREFIX "/dict" BASE resources/dict OPTIONS -no-compress FILES
     resources/dict/en_US-scowl-50.txt.gz resources/dict/de_DE-morphy-1.2.4.txt.gz)
+# Césure (Paragraphe › Césure) : motifs TeX de hyph-utf8, dictionnaire Moby et motifs anglais de craft-i18n (voir NOTICE)
+qt_add_resources(imagine_ui "hyphenation" PREFIX "/hyphenation" BASE resources/hyphenation FILES
+    resources/hyphenation/en.dic resources/hyphenation/en.pat resources/hyphenation/de.pat resources/hyphenation/fr.pat
+    resources/hyphenation/it.pat resources/hyphenation/pl.pat resources/hyphenation/pt.pat)
 # Textes de licence montrés dans Aide › À propos d'Imagine › Licences
 file(GLOB IMAGINE_LICENSES CONFIGURE_DEPENDS licenses/*.txt)
 qt_add_resources(imagine_ui "legal" PREFIX "/legal" BASE . FILES NOTICE LICENSE-MIT LICENSE-APACHE ${IMAGINE_LICENSES})

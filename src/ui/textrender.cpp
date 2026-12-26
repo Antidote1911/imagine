@@ -1,4 +1,5 @@
 #include "textrender.h"
+#include "hyphenation.h"
 #include "toolcolor.h"
 
 #include "core/nativepixels.h"
@@ -107,14 +108,18 @@ double largestSize(const TextLayoutInfo& info)
 }
 
 // Hauteur du haut du « d » au-dessus de la ligne de base : la première ligne d'un cadre le pose contre le bord du haut
-// (PhotoCraft), l'échelle verticale ne comptant pas
+// (PhotoCraft), l'échelle verticale ne comptant pas. Une police sans « d » prend la moitié du corps et de sa hauteur de
+// capitale, ou 0,88 corps si elle n'en donne pas (#27108)
 double firstAscent(const img::CharStyle& t, const QFont& font)
 {
     QFont plain(font);
     const QFontMetricsF fm(font, device72());
     plain.setCapitalization(QFont::MixedCase);
+    const double scale = std::max(0.01, t.vscale / 100.0);
+    if (const QRawFont raw = QRawFont::fromFont(plain); raw.isValid() && !raw.supportsCharacter(QLatin1Char('d')))
+        return fm.capHeight() > 0 ? (t.size + fm.capHeight() / scale) / 2 : t.size * 0.88;
     const double h = -QFontMetricsF(plain, device72()).tightBoundingRect(QStringLiteral("d")).top();
-    return (h > 0 ? h : fm.ascent() * 0.75) / std::max(0.01, t.vscale / 100.0);
+    return (h > 0 ? h : fm.ascent() * 0.75) / scale;
 }
 
 constexpr QChar kForcedBreak = QChar(0x2028); // Maj + Entrée : nouvelle ligne dans le même paragraphe
@@ -661,6 +666,101 @@ private:
 
 } // namespace
 
+static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, const std::vector<std::string>& markers);
+
+namespace {
+
+// Une ligne finie par un trait d'union, au milieu d'un mot
+struct HyphenBreak {
+    int columns = 0;  // caractères (graphèmes) de la ligne
+    double width = 0; // avance du trait d'union
+    std::shared_ptr<TextLayoutInfo> hyphen;
+    // Recompose la ligne sur ses caractères seuls ; w : la largeur que remplit une ligne justifiée
+    void apply(QTextLayout& layout, QTextLine& line, double w, const QTextOption& normal) const
+    {
+        QTextOption anywhere = normal;
+        anywhere.setWrapMode(QTextOption::WrapAnywhere);
+        layout.setTextOption(anywhere);
+        line.setNumColumns(columns, w);
+        layout.setTextOption(normal);
+    }
+};
+
+int graphemes(const QString& s)
+{
+    QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme, s);
+    int n = 0;
+    while (f.toNextBoundary() >= 0) ++n;
+    return n;
+}
+
+// La coupe la plus loin dans le mot où la ligne s'arrête, si ses lettres et leur trait d'union tiennent dans room (PhotoCraft
+// layout/hyphen.rs) ; rien : la ligne garde sa coupe. La ligne passée est recomposée comme elle était.
+std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayoutInfo& info, QTextLayout& layout, QTextLine& line, const QString& para, const std::vector<int>& soft,
+                                       int offset, double room, const QTextOption& opt)
+{
+    const int start = line.textStart(), end = start + line.textLength(), size = static_cast<int>(para.size());
+    if (soft.empty() || end >= size || para[end - 1] == kForcedBreak) return std::nullopt;
+    int word = end, next = end; // le mot coupé par la fin de la ligne, ou celui qui la suit
+    while (word > start && !para[word - 1].isSpace()) --word;
+    while (next < size && !para[next].isSpace()) ++next;
+    int from = word; // une coupe après un trait d'union déjà tapé, par exemple, vaut mieux qu'une césure avant elle
+    if (word < end) {
+        QTextBoundaryFinder f(QTextBoundaryFinder::Line, para.mid(word, next - word));
+        f.setPosition(end - word);
+        if (f.isAtBoundary()) from = end;
+        else if (const auto at = f.toPreviousBoundary(); at > 0) from = word + static_cast<int>(at);
+    }
+    auto it = std::lower_bound(soft.begin(), soft.end(), next);
+    const auto first = std::upper_bound(soft.begin(), soft.end(), std::max(from, start));
+    if (first >= it) return std::nullopt;
+    const double was = line.width();
+    HyphenBreak out;
+    // Les positions du mot sur une ligne assez longue, sans justification
+    QTextOption plain = opt;
+    plain.setAlignment(Qt::AlignLeft);
+    out.columns = graphemes(para.mid(start, next - start));
+    out.apply(layout, line, 1e7, plain);
+    const auto measure = [&] {
+        layout.setTextOption(plain);
+        const double origin = line.cursorToX(start);
+        std::vector<std::pair<int, double>> at;
+        for (auto p = it; p != first;) {
+            --p;
+            at.emplace_back(*p, line.cursorToX(*p) - origin);
+        }
+        layout.setTextOption(opt);
+        return at;
+    }();
+    int styled = -1;
+    for (const auto& [at, x] : measure) {
+        if (x > room) continue;
+        const auto& span = info.spanAt(offset + at - 1);
+        if (span.start != styled) { // le trait d'union prend le style de la lettre qui le précède
+            styled = span.start;
+            img::TextContent item;
+            item.firstStyle() = span.style;
+            item.tracking = 0;
+            item.text = "-";
+            item.antialias = t.antialias;
+            item.m = t.m;
+            item.fractionalWidths = t.fractionalWidths;
+            out.hyphen = layoutLines(item, {});
+            const auto& c = out.hyphen->lines.front().carets;
+            out.width = c.back() - c.front();
+        }
+        if (x + out.width > room + 0.01) continue;
+        out.columns = graphemes(para.mid(start, at - start));
+        out.apply(layout, line, room, plain);
+        if (line.textStart() + line.textLength() == at) return out; // une ligature ne se coupe pas : le point d'avant
+    }
+    layout.setTextOption(opt);
+    line.setLineWidth(was);
+    return std::nullopt;
+}
+
+} // namespace
+
 // Un texte ordinaire ; markers : les marqueurs de liste, par paragraphe
 static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, const std::vector<std::string>& markers)
 {
@@ -766,6 +866,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             // Qt justifie ; il laisse la dernière ligne et celles à retour forcé, que Photoshop justifie aussi (sauf la
             // dernière selon le mode) : toutes sont forcées, et celle qui ne doit pas l'être reçoit la largeur de son texte
             if (justified) layout->setFlags(Qt::TextJustificationForced);
+            // Césure (PhotoCraft #8942) : dans un cadre ou une forme, de gauche à droite
+            const std::vector<int> soft = ps.hyphenate && (t.box || area) && !rtl
+                                              ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; })
+                                              : std::vector<int>();
             layout->beginLayout();
             int qtLine = 0;
             for (;;) {
@@ -776,12 +880,13 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double lead = qtLine == 0 ? marker.advance : 0;
                 const double inset = ps.indentLeft + first + ps.indentRight + lead;
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};
+                std::optional<HyphenBreak> cut; // la ligne finit au milieu d'un mot
                 if (flow && !areaShown) {
                     auto place = flow->next();
                     if (place) {
                         line.setLineWidth(std::max(1.0, place->width - inset));
                         const double need = line.naturalTextWidth() + inset;
-                        if (need > place->width + 0.5) {
+                        if (need > place->width + 0.5 && !hyphenBreak(t, *info, *layout, line, para, soft, offset, place->width - inset, opt)) {
                             if (flow->fitsLater(need)) place = flow->next(need);
                             else if (flow->fitsSomewhere(need)) place.reset();
                         }
@@ -796,12 +901,24 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double left = slot.x + ps.indentLeft + (rtl ? 0 : first);
                 const double room = t.box ? std::max(1.0, slot.width - inset) : 0;
                 line.setLineWidth(t.box ? room : 1e7);
+                if (!soft.empty()) cut = hyphenBreak(t, *info, *layout, line, para, soft, offset, room, opt);
+                const double hyphenWidth = cut ? cut->width : 0;
+                const auto setWidth = [&](double w) {
+                    if (cut) cut->apply(*layout, line, w, opt);
+                    else line.setLineWidth(w);
+                };
+                if (cut) setWidth(room - hyphenWidth);
                 const bool last = line.textStart() + line.textLength() >= para.size();
                 // Ligne justifiée : elle remplit la largeur ; la dernière suit le mode de justification
                 const bool tail = last && ps.justify == img::TextContent::Justify::All;
                 const bool fills = justified && (tail || (!last && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' '))));
-                double width = fills ? room : line.naturalTextWidth();
-                if (justified && !fills) line.setLineWidth(std::min(room, width + 0.05));
+                double width = fills ? room - hyphenWidth : line.naturalTextWidth();
+                if (justified && !fills) setWidth(std::min(room - hyphenWidth, width + 0.05));
+                if (cut) { // Qt garde de la place au dépassement de la dernière lettre : le trait d'union la suit de près
+                    const auto extent = [&] { return line.cursorToX(line.textStart() + line.textLength()) - line.cursorToX(line.textStart()); };
+                    if (!fills) width = extent();
+                    else if (const double gap = width - extent(); std::abs(gap) > 0.01) setWidth(width + gap);
+                }
                 const int length = line.textLength() - (para.mid(line.textStart(), line.textLength()).endsWith(kForcedBreak) ? 1 : 0);
                 img::TextContent::Align align = ps.align;
                 if (justified && last && ps.justify != img::TextContent::Justify::All)
@@ -815,8 +932,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 l.end = offset + line.textStart() + length;
                 if (px && !vanished(*info)) {
                     for (int i = 0; i <= length; ++i) l.carets.push_back(line.cursorToX(line.textStart() + i));
-                    width = wholePixelLine(*info, l, line, px, room, fills);
+                    width = wholePixelLine(*info, l, line, px, room - hyphenWidth, fills);
                 }
+                const double inked = width;
+                width += hyphenWidth;
                 const double total = width + lead;
                 double x = 0;
                 switch (align) {
@@ -832,6 +951,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     l.marker = marker.layout;
                     l.markerAt = QPointF(rtl ? x + width + marker.gap : x, baseline);
                     if (!rtl) x += lead;
+                }
+                if (cut) {
+                    l.hyphen = cut->hyphen;
+                    l.hyphenAt = QPointF(x + inked, baseline);
                 }
                 line.setPosition(QPointF(x, baseline - shift - line.ascent()));
                 l.base = baseline - shift;
@@ -1045,11 +1168,8 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             bounds = shown;
         }
     }
-    if (!markers.empty())
-        for (int i = 0; i < info->shownLines; ++i) {
-            const auto& l = info->lines[static_cast<size_t>(i)];
-            if (l.marker) bounds = bounds.united(l.marker->bounds.translated(l.markerAt));
-        }
+    for (int i = 0; i < info->shownLines; ++i)
+        info->lines[static_cast<size_t>(i)].forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { bounds = bounds.united(extra.bounds.translated(at)); });
     info->bounds = bounds;
     if (frame) {
         double start = 1e300;
@@ -1154,6 +1274,7 @@ std::vector<img::SvgTextLine> textLines(const img::TextContent& t)
         const auto [x, y] = info->vertical ? t.map(l.base, origin) : t.map(origin, l.base);
         QString text = info->text.mid(l.start, l.end - l.start);
         if (l.marker) text.prepend(l.marker->text + QChar(0x2007));
+        if (l.hyphen) text += l.hyphen->text;
         out.push_back({text.toStdString(), x, y});
     }
     return out;
@@ -1326,7 +1447,9 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
 {
     for (int n = 0; n < info.shownLines; ++n) {
         const auto& l = info.lines[static_cast<size_t>(n)];
-        if (l.marker) forEachLetter(*l.marker, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(l.markerAt), s); });
+        l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) {
+            forEachLetter(extra, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(at), s); });
+        });
     }
     if (!info.vertical) {
         forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span) {
@@ -1354,7 +1477,10 @@ void forEachDecoration(const TextLayoutInfo& info, const std::function<void(cons
 {
     for (int n = 0; n < info.shownLines; ++n) {
         const auto& l = info.lines[static_cast<size_t>(n)];
-        if (l.marker && markers) forEachDecoration(*l.marker, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(l.markerAt), s); });
+        if (markers)
+            l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) {
+                forEachDecoration(extra, [&](const QPainterPath& p, const Span& s) { fn(info.onPath ? p : p.translated(at), s); });
+            });
         for (const Span& s : info.spans) {
             const int a = std::max(l.start, s.start), b = std::min(l.end, s.end);
             if (a >= b || vanished(s.style)) continue;
@@ -1530,11 +1656,12 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
     if (vanished(info)) return;
     for (int n = 0; n < info.shownLines; ++n) {
         const auto& l = info.lines[static_cast<size_t>(n)];
-        if (!l.marker) continue;
-        painter.save();
-        painter.translate(l.markerAt);
-        paintText(painter, t, *l.marker);
-        painter.restore();
+        l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) {
+            painter.save();
+            painter.translate(at);
+            paintText(painter, t, extra);
+            painter.restore();
+        });
     }
     painter.setRenderHint(QPainter::TextAntialiasing, t.antialias != img::TextContent::AntiAlias::None);
     painter.setRenderHint(QPainter::Antialiasing, t.antialias != img::TextContent::AntiAlias::None);
@@ -2665,6 +2792,6 @@ std::optional<QRectF> textFrame(const img::TextContent& t, bool alone)
     });
     const auto [up, down] = reach.value_or(std::pair{l.ascent, l.descent});
     QRectF box(l.origin, l.base - up, right - l.origin, up + down);
-    if (l.marker) box = box.united(l.marker->bounds.translated(l.markerAt));
+    l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { box = box.united(extra.bounds.translated(at)); });
     return box.isEmpty() ? std::nullopt : std::optional(m.mapRect(box));
 }

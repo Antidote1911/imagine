@@ -244,6 +244,7 @@
 #include "adjusticon.h"
 #include "gradienteditor.h"
 #include "imagepick.h"
+#include "hyphenation.h"
 #include "textrender.h"
 #include "toolbardialog.h"
 #include <QTreeWidget>
@@ -18977,6 +18978,115 @@ private slots:
         QCOMPARE(layoutText(t)->shownLines, 3);
         t.boxH = layoutText(t)->lines[2].base - 1;
         QCOMPARE(layoutText(t)->shownLines, 2);
+    }
+
+    // Césure (PhotoCraft #8942) : les mots de référence de craft-proof, puis les lignes d'un cadre
+    void hyphenatedText()
+    {
+        const std::tuple<const char*, const char*, const char*> words[] = {
+            {"", "Typography", "Ty-pog-ra-phy"},
+            {"en-US", "TYPOGRAPHY", "TYPOGRAPHY"},
+            {"en-GB", "typography’s", "ty-pog-ra-phy’s"},
+            {"en", "“typography”,", "“ty-pog-ra-phy”,"},
+            {"en", "typography-composition", "ty-pog-ra-phy-com-po-si-tion"},
+            {"pl", "Pöppelmann", "Pöp-pel-mann"},
+            {"pl-PL", "Müllerowi", "Mül-le-ro-wi"},
+            {"ru", "декоративная", "де-ко-ра-тив-ная"},
+            {"ru", "объявление", "объ-яв-ле-ние"},
+            {"ru", "Typography", "Ty-pog-ra-phy"},
+            {"tr", "Türkiye'nin", "Tür-ki-ye'nin"},
+            {"tr", "İstanbul'daki", "İs-tan-bul'da-ki"},
+            {"gu", "વિદ્યાર્થી", "વિ-દ્યા-ર્થી"},
+            {"gu", "«ગુજરાતી»", "«ગુ-જ-રા-તી»"},
+            {"hi", "विद्यार्थी", "वि-द्या-र्थी"},
+            {"fr", "international", "in-ter-na-tio-nal"},
+            {"fr-FR", "L’hippopotame", "L’hip-po-po-tame"},
+            {"es-ES", "international", "international"}, // langue sans règle, comme dans PhotoCraft
+            {"x-none", "international", "international"},
+        };
+        for (const auto& [language, word, expected] : words) QCOMPARE(hyphenation::hyphenated(QString::fromUtf8(word), language), QString::fromUtf8(expected));
+        for (const char* language : {"de-DE", "de-CH", "it", "pt-PT", "pt-BR", "bg"}) // leurs motifs sont lus
+            QVERIFY2(hyphenation::hyphenated(QString::fromUtf8(language[0] == 'b' ? "информация" : "informazione"), language).contains(u'-'), language);
+        QCOMPARE(hyphenation::hyphenated(QStringLiteral("Rechtschreibung"), "de"), QStringLiteral("Recht-schrei-bung"));
+        // Lettre décomposée : les positions restent celles du texte
+        QCOMPARE(hyphenation::hyphenated(QStringLiteral("caracte\u0301ristique"), "fr").remove(u'-'), QStringLiteral("caracte\u0301ristique"));
+
+        img::TextContent t;
+        t.family = QFontInfo(QFont()).family().toStdString();
+        t.text = "The international typography congress discusses internationalization considerations extensively every November";
+        t.language = "en-US";
+        t.size = 20;
+        t.box = true;
+        t.boxH = 2000;
+        using J = img::TextContent::Justify;
+        const auto points = hyphenation::points(QString::fromStdString(t.text), [](int) { return std::string("en-US"); });
+        int cutLines = 0;
+        for (const bool fractional : {true, false})
+            for (const J justify : {J::None, J::All})
+                for (double w = 90; w <= 330; w += 13) {
+                    t.fractionalWidths = fractional;
+                    t.justify = justify;
+                    t.boxW = w;
+                    t.hyphenate = false;
+                    const auto plain = layoutText(t);
+                    for (const auto& l : plain->lines) QVERIFY(!l.hyphen);
+                    t.hyphenate = true;
+                    const auto info = layoutText(t);
+                    QVERIFY(info->lines.size() <= plain->lines.size());
+                    int at = 0;
+                    for (size_t i = 0; i < info->lines.size(); ++i) {
+                        const auto& l = info->lines[i];
+                        QCOMPARE(l.start, at); // aucun caractère perdu ni répété
+                        at = l.end;
+                        const bool cut = l.end < info->text.size() && !info->text[l.end - 1].isSpace() && info->text[l.end - 1] != u'-';
+                        if (!l.hyphen) continue;
+                        ++cutLines;
+                        QVERIFY(cut && std::binary_search(points.begin(), points.end(), l.end));
+                        const auto& c = l.hyphen->lines.front().carets;
+                        const double right = l.hyphenAt.x() + c.back() - c.front();
+                        QVERIFY2(std::abs(l.hyphenAt.x() - l.carets.back()) < 0.6, qPrintable(QStringLiteral("%1 %2").arg(l.hyphenAt.x()).arg(l.carets.back())));
+                        QVERIFY2(right <= w + 1, qPrintable(QStringLiteral("%1 > %2").arg(right).arg(w)));
+                        const QString line = info->text.mid(l.start, l.end - l.start);
+                        if (justify == J::All && line.contains(u' ')) QVERIFY2(std::abs(right - w) < 1, qPrintable(QStringLiteral("%1, cadre %2").arg(right).arg(w)));
+                    }
+                    QCOMPARE(at, int(info->text.size()));
+                }
+        QVERIFY2(cutLines > 60, qPrintable(QString::number(cutLines)));
+        // Le trait d'union est dessiné, exporté, et le texte reste celui qui est tapé
+        t.justify = J::None;
+        t.boxW = 200;
+        const auto info = layoutText(t);
+        const auto lines = textLines(t);
+        for (size_t i = 0; i < info->lines.size(); ++i) QCOMPARE(QString::fromStdString(lines[i].text).endsWith(u'-'), bool(info->lines[i].hyphen));
+        QVERIFY(textGlyphs(*info).size() > size_t(info->text.count(QRegularExpression(QStringLiteral("\\S")))));
+        // Sans largeur, ou en colonnes : pas de césure
+        t.box = false;
+        QCOMPARE(layoutText(t)->lines.size(), size_t{1});
+        t.box = t.vertical = true;
+        for (const auto& l : layoutText(t)->lines) QVERIFY(!l.hyphen);
+    }
+
+    // La case Césure du panneau Paragraphe (PhotoCraft hyphenate_checkbox_tests)
+    void hyphenateCheckbox()
+    {
+        ToolState tools;
+        ParagraphPanel panel(&tools);
+        auto* box = panel.findChild<QCheckBox*>(QStringLiteral("paragraphHyphenate"));
+        QVERIFY(box);
+        for (const bool on : {true, false}) {
+            tools.paraChosen = 0;
+            box->click();
+            QCOMPARE(tools.text.hyphenate, on);
+            QVERIFY(tools.paraChosen & img::ParaPatch::Hyphenate);
+            panel.refresh();
+            QCOMPARE(box->isChecked(), on);
+        }
+        tools.paraMixed = img::ParaPatch::Hyphenate;
+        tools.paraChosen = 0;
+        panel.refresh();
+        QCOMPARE(box->checkState(), Qt::PartiallyChecked);
+        box->click();
+        QVERIFY(tools.text.hyphenate);
     }
 
     // Un cadre trop petit : combien de caractères il montre et la taille qu'il lui faudrait (PhotoCraft #28290)
