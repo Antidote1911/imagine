@@ -1069,8 +1069,16 @@ Session::ChannelView Session::channelView() const
 void Session::changeChannelMode(const ChannelView& before, img::ColorMode was)
 {
     colorTarget_ = kAllColors;
-    const bool ink = was == img::ColorMode::Multichannel || doc_.color.format.mode == img::ColorMode::Multichannel;
+    const bool inks = doc_.color.format.mode == img::ColorMode::Multichannel, ink = was == img::ColorMode::Multichannel || inks;
     if (ink) alphaTarget_ = -1; // ses couches sont celles du document : leurs rangs changent
+    if (inks && was != img::ColorMode::Multichannel) {
+        // La composite devient toutes les encres ; une couche de couleur, son encre ; une couche alpha, elle-même derrière les encres
+        const int count = static_cast<int>(doc_.channels.size()), added = count - static_cast<int>(before.alphas.size());
+        if (before.alpha >= 0) alphaTarget_ = before.alpha + added;
+        else if (std::has_single_bit(before.color)) alphaTarget_ = std::countr_zero(before.color);
+        if (alphaTarget_ >= count) alphaTarget_ = -1;
+        if (alphaTarget_ >= 0) colorTarget_ = 0;
+    }
     doc_.colorShown.fill(ink || before.alpha < 0 || !before.hidden);
 }
 
@@ -1104,6 +1112,12 @@ img::ToolColor Session::pencilColor(const img::ToolColor& c) const
     if (!grayTarget() && alphaTarget() < 0)
         if (const std::optional<float> gray = img::pencilDocumentGray(doc_.color, c)) return grayLevel(doc_.color, *gray);
     return targetColor(c);
+}
+
+img::ToolColor Session::inkDensity(const img::ToolColor& c) const
+{
+    const std::optional<float> gray = img::inkBrushGray(c);
+    return gray ? grayLevel(doc_.color, 1 - std::round(*gray * 255) / 255) : targetColor(c);
 }
 
 img::ToolColor Session::brushColor(const img::ToolColor& c) const
@@ -1509,6 +1523,10 @@ void Session::nudge(const QString& target, int pauseMs, const std::function<void
 
 void Session::commit(const QString& label, img::History::Change change)
 {
+    if (inkPass_) {
+        inkStep_ = {label, change};
+        return;
+    }
     // Un calcul du document entier est parti du document d'avant ce changement : il se refait après lui
     std::unique_ptr<Late> overtaken;
     if (late_ && late_->whole && !late_->cancel) {
@@ -1536,7 +1554,7 @@ void Session::commit(const QString& label, img::History::Change change)
         const auto* before = active ? history_.currentLayer(active->uid) : nullptr;
         if (alphaTarget() >= 0 || !before || before->visible != active->visible) fadeBlocked_ = true;
     } else {
-        fadeBlocked_ = false;
+        fadeBlocked_ = allInks(); // toutes les encres changées ensemble ne s'atténuent pas (PhotoCraft)
     }
     // Couches de couleur ciblées (panneau Couches) : les autres reprennent leurs valeurs d'avant
     // (sur les valeurs exactes, donc après settle, dans un document qui n'est pas en RVB 8 bits)
@@ -4920,6 +4938,7 @@ bool Session::painted(const img::Rect& changed, const QString& label, img::Histo
 
 bool Session::clearSelected(const QString& label, const img::ToolColor& background, bool cut)
 {
+    if (allInks()) return false;
     img::Layer* layer = doc_.activeLayer();
     if ((!layer && !grayTarget()) || !doc_.hasSelection() || targetLocked()) return false;
     img::Plane* target = paintTarget();
@@ -5119,8 +5138,44 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
 
 // ---------------------------------------------------------------- remplissages
 
+// Toutes les encres d'un document Multicouche : en Normal la densité se mélange telle quelle, les autres modes se calculent sur
+// le ton. Un motif ne va que dans la première encre ; les autres deviennent blanches (PhotoCraft #17479, #25358)
+bool Session::fillInks(const std::optional<img::ToolColor>& color, img::FillOptions o, const QString& label, const img::Mask& where,
+                       const std::function<img::Rect(img::Plane&, const img::FillOptions&)>& pattern)
+{
+    if (doc_.color.format.sample == img::SampleType::F32) {
+        emit refused(tr("Un document Multicouche de 32 bits par couche ne se remplit pas dans toutes ses couches : ciblez une couche."));
+        return false;
+    }
+    if (o.mode == img::BlendMode::Behind || o.mode == img::BlendMode::Clear) return false; // une encre n'a pas de transparence
+    o.preserveTransparency = false;
+    o.fillRule = true;
+    float gray = 1;
+    if (color && o.halfGray) gray = doc_.color.format.sample == img::SampleType::U8 ? 128 / 255.f : .5f;
+    else if (color) gray = img::inkFillGray(*color).value_or(static_cast<float>(img::maskGray(*color).r) / 255);
+    bool first = true;
+    return eachInk([&] {
+        img::Plane& ink = *paintTarget();
+        const bool tiles = std::exchange(first, false) && !color;
+        if (tiles) {
+            const img::Adjustment invert{.kind = img::Adjustment::Kind::Invert};
+            img::applyAdjustment(ink, doc_.bounds(), invert, {});
+            const img::Rect changed = pattern(ink, o);
+            img::applyAdjustment(ink, doc_.bounds(), invert, {});
+            return painted(changed, label);
+        }
+        const bool density = o.mode == img::BlendMode::Normal;
+        const auto level = grayLevel(doc_.color, density ? 1 - gray : gray);
+        const auto paint = [&](const img::Rect& r) { return img::fillColor(ink, r, level, where, o); };
+        return painted(density ? paint(doc_.bounds()) : img::paintInkTone(ink, doc_.bounds(), where, doc_.color.format.sample, paint), label);
+    });
+}
+
 bool Session::fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
+    if (allInks())
+        return fillInks(pattern ? std::nullopt : std::optional(color), options, label, doc_.selection(),
+                        [&](img::Plane& ink, const img::FillOptions& o) { return img::fillPattern(ink, doc_.bounds(), *pattern, doc_.selection(), o, true); });
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return false;
     img::FillOptions o = options;
@@ -5162,8 +5217,17 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
     o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
-    bool tooMany = false;
-    const img::Rect area = img::fillScripted(*target, doc_.bounds(), pattern, script, doc_.selection(), o, grayTarget(), &tooMany);
+    bool tooMany = false, done = false;
+    const auto paint = [&](img::Plane& p, const img::FillOptions& how) { return img::fillScripted(p, doc_.bounds(), pattern, script, doc_.selection(), how, grayTarget(), &tooMany); };
+    if (allInks()) {
+        // Un tracé qui demande trop de carreaux se sait avant de toucher aux encres
+        img::Plane trial = *target;
+        paint(trial, o);
+        if (!tooMany) return fillInks({}, options, label, doc_.selection(), paint);
+    } else {
+        const img::Rect area = paint(*target, o);
+        done = !tooMany && painted(area, label);
+    }
     if (tooMany) {
         if (why)
             *why = tr("Le tracé demande plus de %L1 carreaux à cette échelle et à cet espacement : rien n'a été rempli. Prenez un motif, une échelle ou un espacement plus grands, "
@@ -5171,7 +5235,7 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
                        .arg(img::kMaxPathTiles);
         return false;
     }
-    return painted(area, label);
+    return done;
 }
 
 bool Session::hasSelectedPath() const
@@ -5226,6 +5290,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     const img::Mask& where = area ? *area : doc_.selection();
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return tr("La cible ne peut pas être remplie.");
+    if (allInks()) return tr("Remplir avec l'historique ne va pas dans toutes les couches d'un document Multicouche : ciblez une couche.");
     const img::History& h = history_;
     if (!h.hasSource()) return tr("La source de la Forme d'historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.");
     if (h.sourceWidth() != doc_.width() || h.sourceHeight() != doc_.height())
@@ -5667,6 +5732,9 @@ bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOp
     const img::Mask area = pathArea(index, feather, antialias, subs);
     img::Plane* target = paintTarget();
     if (area.empty() || !target || targetLocked()) return false;
+    if (allInks())
+        return fillInks(pattern ? std::nullopt : std::optional(color), options, tr("Remplir le tracé"), area,
+                        [&](img::Plane& ink, const img::FillOptions& o) { return img::fillPattern(ink, doc_.bounds(), *pattern, area, o, true); });
     img::FillOptions o = options;
     o.fillRule = o.lab8 = o.preserveTransparency; // avec les zones transparentes conservées, comme Edition › Remplir (PhotoCraft #29234)
     if (grayTarget()) o.preserveTransparency = false;
@@ -5861,6 +5929,18 @@ img::OutlineResult Session::outlineFill(const std::vector<img::PointF>& points, 
     if (!newLayer && (targetLocked() || (alphaTarget() < 0 && (!doc_.hasActive() || !doc_.shown(doc_.active()))))) return {};
     img::Plane* target = newLayer ? &fresh : paintTarget();
     if (!target) return {};
+    if (allInks() && !inkPass_) {
+        img::OutlineResult made;
+        eachInk([&] {
+            const auto one = outlineFill(points, foreground, background, options, false);
+            const bool changed = !one.changed.empty();
+            const img::Rect whole = made.changed.united(one.changed);
+            made = one;
+            made.changed = whole;
+            return changed;
+        });
+        return made;
+    }
     options.paint.preserveTransparency = !newLayer && !grayTarget() && doc_.activeLayer()->transparencyLocked();
     const auto ink = [&](img::Rgba8 c) { return newLayer ? docColor(c) : targetColor(c); };
     const auto result = img::outlineFill(*target, doc_, points, ink(foreground), ink(background), options);
@@ -5886,6 +5966,7 @@ img::OutlineResult Session::outlineFill(const std::vector<img::PointF>& points, 
 bool Session::bucketFill(QPoint at, const img::ToolColor& color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                          const img::Pattern* pattern)
 {
+    if (allInks() && !inkPass_) return eachInk([&] { return bucketFill(at, color, tolerance, contiguous, antialias, allLayers, options, pattern); });
     img::Plane* layer = paintTarget();
     if (!layer || !docRect().contains(at) || targetLocked()) return false;
     if (doc_.hasSelection() && doc_.selection().at(at.x(), at.y()) == 0) return false; // clic hors de la sélection
@@ -6581,6 +6662,10 @@ void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
 
 bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt)
 {
+    if (allInks()) {
+        emit refused(tr("Le remplissage d'après le contenu ne va pas dans toutes les couches d'un document Multicouche : ciblez une couche."));
+        return false;
+    }
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
     img::Plane* target = paintTarget();
@@ -6708,6 +6793,7 @@ img::PixelSource Session::imageSampler() const
 
 bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings)
 {
+    if (allInks() && !inkPass_) return eachInk([&] { return removeStrokes(strokes, settings); });
     img::Layer* layer = doc_.activeLayer();
     const bool under = removeFillsPixels(), gray = grayTarget() && !under;
     img::Plane* target = under ? layer : paintTarget();
@@ -6773,6 +6859,11 @@ QString Session::contentMoveRefusal(img::ContentMoveCheck check)
 
 bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform, QString* why)
 {
+    if (allInks() && !inkPass_)
+        return eachInk([&, start = doc_.selection()] { // la sélection suit le contenu : chaque encre part de la première
+            doc_.setSelection(start);
+            return contentAwareMove(offset, settings, transform, why);
+        });
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
     img::Plane* target = paintTarget();
@@ -6855,6 +6946,11 @@ void Session::previewPatch(QPoint offset, const PatchSettings& settings)
 
 bool Session::patch(QPoint offset, const PatchSettings& settings)
 {
+    if (allInks() && !inkPass_)
+        return eachInk([&, start = doc_.selection()] { // la sélection suit la pièce : chaque encre part de la première
+            doc_.setSelection(start);
+            return patch(offset, settings);
+        });
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull()) return false;
     img::Plane* target = paintTarget();
@@ -8685,7 +8781,14 @@ void Session::selectChannel(int c, bool add)
         return;
     }
     jointAlpha_ = -1;
-    if (const int lone = img::loneChannel(doc_); lone >= 0 && inQuickMask() && c >= base) {
+    if (c == -1 && !img::hasComposite(doc_)) {
+        // Multicouche : toutes les encres, les couches alpha cachées ; en mode Masque, la première encre seule (PhotoCraft #19850)
+        alphaTarget_ = -1;
+        colorTarget_ = kAllColors;
+        if (inQuickMask() || inkCount() < 2) alphaTarget_ = alphaTarget();
+        if (!inQuickMask())
+            for (img::AlphaChannel& a : doc_.channels) a.visible = a.spot || inkCount() == 0;
+    } else if (const int lone = img::loneChannel(doc_); lone >= 0 && inQuickMask() && c >= base) {
         // La seule couche et le masque temporaire : la cible change, les yeux restent comme ils sont (PhotoCraft #28411)
         alphaTarget_ = c - base;
         colorTarget_ = 0;
@@ -9703,6 +9806,7 @@ bool Session::canAdjust(bool layerCopy) const
 {
     const img::Layer* layer = doc_.activeLayer();
     if (layerCopy) return layer && layer->hasPixels() && !layer->text && !layer->smart && !grayTarget() && allColorsTargeted() && !targetLocked();
+    if (allInks()) return false; // une seule couche à la fois
     if (alphaTarget() >= 0) return true;
     // Un objet dynamique n'est pas modifiable directement : seul son masque l'est
     if (layer && layer->smart && !grayTarget()) return capturing_ || (smartFilterPending() && smartFilterTarget());

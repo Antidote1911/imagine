@@ -51,6 +51,11 @@ void followPath(const std::vector<img::PathPoint>& points, bool simulate, Point 
 
 bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePressure)
 {
+    if (const QString why = inkRefusal(tool, {}, false); !why.isEmpty()) {
+        emit refused(why);
+        return false;
+    }
+    if (session_->allInks() && !session_->inkPass()) return session_->eachInk([&] { return strokePath(path, tool, simulatePressure); });
     auto* layer = session_->doc().activeLayer();
     if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked() || !PathStrokeChoice::accepts(tool)) return false;
     if (!session_->grayTarget()) {
@@ -120,16 +125,18 @@ bool taped(Tool t) { return PathStrokeChoice::accepts(t) || t == Tool::ArtHistor
 void CanvasWidget::startTape(QPointF at, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     tape_.reset();
-    if (!recorder::strokes() || eraserTip || !taped(tools_->tool)) return;
+    tapeKept_ = recorder::strokes() && !eraserTip && taped(tools_->tool);
+    if (!tapeKept_ && !session_->allInks()) return;
     tape_.emplace();
     tapeAlt_ = mods & Qt::AltModifier;
+    tapeTip_ = eraserTip;
     tape_->push_back({at, static_cast<float>(pressure), pose_, 0, 0});
 }
 
 void CanvasWidget::recordTape()
 {
     const auto tape = std::exchange(tape_, std::nullopt);
-    if (!tape || !recorder::on()) return;
+    if (!tape || !tapeKept_ || !recorder::on()) return;
     QByteArray bytes;
     QDataStream out(&bytes, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
@@ -138,8 +145,45 @@ void CanvasWidget::recordTape()
     recorder::add({.kind = recorder::Kind::PaintStroke, .v = {double(tools_->tool)}, .text = qCompress(bytes).toBase64().toStdString()});
 }
 
+void CanvasWidget::replayOnInks()
+{
+    const auto tape = tape_;
+    if (!tape || tape->empty()) return;
+    img::Layer none, *layer = session_->doc().activeLayer();
+    ToolState local = *tools_;
+    local.activeBrush().smoothing.enabled = false; // les points le sont déjà
+    const QScopedValueRollback keepEnd(strokeEnd_);
+    const QScopedValueRollback keepSteps(strokeStepsBack_);
+    const QScopedValueRollback keepBreaks(strokeBreaks_);
+    const QScopedValueRollback keepPose(pose_);
+    const QScopedValueRollback keepLabel(strokeLabel_);
+    const QScopedValueRollback keepOffset(cloneOffset_);
+    const QScopedValueRollback<ToolState*> keepTool(tools_, &local);
+    const QScopedValueRollback<std::optional<double>> keepClock(playedMs_, 0);
+    const QScopedValueRollback keepSeed(playedSeed_, std::optional(strokeSeed_));
+    tape_.reset();
+    session_->otherInks([&] {
+        if (inkLoad_) local.mixerState = *inkLoad_;
+        for (size_t i = 0; i < tape->size(); ++i) {
+            const TapePoint& p = (*tape)[i];
+            pose_ = p.pose;
+            playedMs_ = p.ms;
+            if (i == 0) beginPaint(layer ? layer : &none, p.at, p.pressure, tapeAlt_ ? Qt::AltModifier : Qt::NoModifier, tapeTip_);
+            else if (drag_ == Drag::Paint) paintSegment(static_cast<float>(p.at.x()), static_cast<float>(p.at.y()), p.pressure, p.pose);
+            if (drag_ != Drag::Paint) return;
+            if (p.held > p.ms) holdAirbrush(p.held);
+        }
+        airTimer_.stop();
+        drag_ = Drag::None;
+        finishPaint(false);
+    });
+    drag_ = Drag::None;
+    tape_ = tape;
+}
+
 bool CanvasWidget::playTape(const std::string& text)
 {
+    if (session_->allInks() && !session_->inkPass()) return session_->eachInk([&] { return playTape(text); });
     img::Layer* layer = session_->doc().activeLayer();
     if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked()) return false;
     const QByteArray bytes = qUncompress(QByteArray::fromBase64(QByteArray::fromStdString(text)));

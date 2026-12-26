@@ -3999,6 +3999,22 @@
         <source>Supprimer la sélection</source>
         <translation>Delete Selection</translation>
     </message>
+    <message>
+        <source>elle ne peint que dans une couche ou dans toutes les couches par défaut</source>
+        <translation>it paints only in one channel or in all default channels</translation>
+    </message>
+    <message>
+        <source>L&apos;image d&apos;un document Multicouche est dans ses couches : ciblez une couche pour la modifier.</source>
+        <translation>A Multichannel document&apos;s image is in its channels: target a channel to edit it.</translation>
+    </message>
+    <message>
+        <source>La Gomme ne peint pas avec la Symétrie dans un document Multicouche : désactivez la Symétrie ou ciblez une seule couche.</source>
+        <translation>The Eraser cannot paint with Symmetry in a Multichannel document: turn off Symmetry or target a single channel.</translation>
+    </message>
+    <message>
+        <source>La Gomme ne s&apos;accumule pas dans un document Multicouche : désactivez l&apos;effet d&apos;aérographe ou ciblez une seule couche.</source>
+        <translation>The Eraser cannot build up in a Multichannel document: turn off the airbrush effect or target a single channel.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -16223,6 +16239,10 @@ Do you want to continue?</translation>
     <message>
         <source>Réinitialiser les filtres photo</source>
         <translation>Reset Photo Filters</translation>
+    </message>
+    <message>
+        <source>Ciblez une seule couche du document Multicouche pour la transformer.</source>
+        <translation>Target a single channel of the Multichannel document to transform it.</translation>
     </message>
 </context>
 <context>
@@ -29478,6 +29498,18 @@ Do you want to continue?</translation>
     <message>
         <source>Couleur et vibrance</source>
         <translation>Color and Vibrance</translation>
+    </message>
+    <message>
+        <source>Un document Multicouche de 32 bits par couche ne se remplit pas dans toutes ses couches : ciblez une couche.</source>
+        <translation>A 32-bit Multichannel document cannot be filled in all its channels: target a channel.</translation>
+    </message>
+    <message>
+        <source>Remplir avec l&apos;historique ne va pas dans toutes les couches d&apos;un document Multicouche : ciblez une couche.</source>
+        <translation>Fill with History cannot go into all channels of a Multichannel document: target a channel.</translation>
+    </message>
+    <message>
+        <source>Le remplissage d&apos;après le contenu ne va pas dans toutes les couches d&apos;un document Multicouche : ciblez une couche.</source>
+        <translation>Content-Aware Fill cannot go into all channels of a Multichannel document: target a channel.</translation>
     </message>
 </context>
 <context>

@@ -623,7 +623,50 @@ public:
     int alphaTarget() const
     {
         if (alphaTarget_ >= 0 && alphaTarget_ < static_cast<int>(doc_.channels.size())) return alphaTarget_;
-        return doc_.channels.empty() || img::hasComposite(doc_) ? -1 : 0;
+        if (doc_.channels.empty() || img::hasComposite(doc_)) return -1;
+        const auto ink = std::ranges::find_if(doc_.channels, &img::AlphaChannel::spot);
+        return ink == doc_.channels.end() ? 0 : static_cast<int>(ink - doc_.channels.begin());
+    }
+    // Toutes les encres d'un document Multicouche ciblées ensemble : ce qui tient lieu de sa composite. alphaTarget() est
+    // alors la première, ou celle que eachInk traite. Une seule encre n'est qu'une couche (PhotoCraft #28469, #19850)
+    bool allInks() const { return inkPass_ || (alphaTarget_ < 0 && !img::hasComposite(doc_) && inkCount() > 1 && !inQuickMask()); }
+    bool inkPass() const { return inkPass_; }
+    // edit sur chaque encre sauf la première, déjà faite ; sans état de l'historique
+    template <class F>
+    void otherInks(F&& edit)
+    {
+        const int first = alphaTarget();
+        inkPass_ = true;
+        for (int k = 0; k < static_cast<int>(doc_.channels.size()); ++k) {
+            if (k == first || !doc_.channels[static_cast<size_t>(k)].spot) continue;
+            alphaTarget_ = k;
+            edit();
+        }
+        alphaTarget_ = -1;
+        inkPass_ = false;
+        inkStep_.reset();
+    }
+    // La couche que désigne la cible, quand une commande n'en prend qu'une : aucune pour toutes les encres ensemble
+    int alphaRow() const { return allInks() ? -1 : alphaTarget(); }
+    int inkCount() const { return static_cast<int>(std::ranges::count_if(doc_.channels, &img::AlphaChannel::spot)); }
+    // Une action sur chaque encre ciblée, l'une après l'autre, en un seul état de l'historique ; vrai : l'une d'elles a changé.
+    // Avec une seule cible, edit est appelé une fois
+    template <class F>
+    bool eachInk(F&& edit)
+    {
+        if (inkPass_ || !allInks()) return edit();
+        inkStep_.reset();
+        inkPass_ = true;
+        bool changed = false;
+        for (int k = 0; k < static_cast<int>(doc_.channels.size()); ++k) {
+            if (!doc_.channels[static_cast<size_t>(k)].spot) continue;
+            alphaTarget_ = k;
+            changed = edit() || changed;
+        }
+        alphaTarget_ = -1;
+        inkPass_ = false;
+        if (const auto step = std::exchange(inkStep_, std::nullopt)) commit(step->first, step->second);
+        return changed;
     }
     // La couche alpha ciblée avec les couches de couleur (Maj + clic), sur l'Arrière-plan d'un document RVB ou Lab ; -1 : aucune.
     // Le Pinceau, le Crayon et la Gomme peignent alors les deux en un état de l'historique (PhotoCraft #28560)
@@ -824,6 +867,7 @@ public:
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
     // La couleur d'arrière-plan telle que la Gomme la peint, sur un masque (gray) ou sur des pixels qui gardent leur opacité
     img::ToolColor eraserColor(const img::ToolColor& c) const;
+    img::ToolColor inkDensity(const img::ToolColor& c) const; // celle que le Pinceau, le Crayon et la Gomme posent dans toutes les encres
     img::ToolColor brushColor(const img::ToolColor& c) const; // celle du Pinceau : targetColor, sauf en mode Masque d'un document Multicouche
     bool pencilMaskTarget() const;
     img::ToolColor pencilColor(const img::ToolColor& c) const;
@@ -1974,7 +2018,11 @@ private:
     int insertChannel(img::AlphaChannel channel); // avant la couche temporaire du mode Masque
     int quickMaskInk_ = -1;    // encre ciblée avant le mode Masque
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
+    bool inkPass_ = false;     // eachInk en cours : ses états attendent la dernière encre
+    std::optional<std::pair<QString, img::History::Change>> inkStep_;
     int jointAlpha_ = -1;      // celle ciblée avec les couleurs : à lire par jointAlpha()
+    bool fillInks(const std::optional<img::ToolColor>& color, img::FillOptions o, const QString& label, const img::Mask& where,
+                  const std::function<img::Rect(img::Plane&, const img::FillOptions&)>& pattern);
     bool canJoinColors(int k) const;
     bool canExtendTarget(int c) const;
     void extendTarget(int c);

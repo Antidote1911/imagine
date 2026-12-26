@@ -1555,13 +1555,25 @@ private:
     QString zoomPressHint_;
     bool strokeErases_ = false, strokeFromHistory_ = false;
     std::optional<img::BrushStroke> stroke_;
-    std::optional<img::BrushStroke> jointStroke_; // le même trait sur la couche alpha ciblée avec les couleurs
+    // Le même trait sur une autre couche : l'alpha ciblée avec les couleurs, ou chaque autre encre d'un document Multicouche
+    struct JointStroke {
+        int channel;
+        img::BrushStroke stroke;
+        std::optional<img::TileBuffer> underTail; // sans la fin provisoire
+    };
+    std::vector<JointStroke> jointStrokes_;
+    // Toutes les encres ciblées, avec un outil qui ne montre que la première : au relâchement, le trait se rejoue sur les autres
+    bool inkReplay_ = false;
+    std::optional<img::MixerState> inkLoad_; // la charge du Pinceau mélangeur à l'appui : chaque encre part de la même
+    void replayOnInks();
+    QString inkRefusal(Tool tool, Qt::KeyboardModifiers mods, bool eraserTip) const;
     // Un pas du trait, et le même sur cette couche
     template <class F>
     img::Rect eachStroke(F&& step)
     {
-        const img::Rect changed = step(*stroke_);
-        return jointStroke_ ? changed.united(step(*jointStroke_)) : changed;
+        img::Rect changed = step(*stroke_);
+        for (JointStroke& j : jointStrokes_) changed = changed.united(step(j.stroke));
+        return changed;
     }
     // Fin provisoire du trait lissé : le lissage et l'arrondi gardent le dernier morceau en attente ; il est peint sur une
     // copie du trait, montré, et retiré avant la suite (PhotoCraft, LiveStroke::push)
@@ -1597,7 +1609,7 @@ private:
         img::PenPose pose;
         img::TileBuffer before;
         std::optional<img::MixerState> load; // Pinceau mélangeur : sa charge d'avant l'appui
-        std::optional<img::TileBuffer> joint; // la couche alpha ciblée avec les couleurs
+        std::map<int, img::TileBuffer> joint; // les autres couches que le trait peint
     };
     std::optional<PenTap> penTap_;
     void repaintTap(const PenTap& tap);
@@ -1658,7 +1670,7 @@ private:
     void startTape(QPointF at, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
     void recordTape();
     std::optional<std::vector<TapePoint>> tape_; // le trait en cours, si l'action l'enregistre
-    bool tapeAlt_ = false;
+    bool tapeAlt_ = false, tapeKept_ = false, tapeTip_ = false; // tapeKept_ : pour l'action, pas seulement pour les autres encres
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
     uint64_t strokeStepsBack_ = 0; // History::stepsBack au départ de ce trait
     quint64 strokeBreaks_ = 0;     // ToolState::lineBreaks au départ de ce trait

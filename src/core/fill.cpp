@@ -1097,6 +1097,11 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
 
 Rect fillGradientInk(Plane& ink, Rect area, PointF p0, PointF p1, const GradientOptions& o, const Mask& selection, SampleType sample)
 {
+    return paintInkTone(ink, area, selection, sample, [&](const Rect& band) { return fillGradient(ink, band, p0, p1, o, selection); });
+}
+
+Rect paintInkTone(Plane& ink, Rect area, const Mask& selection, SampleType sample, const std::function<Rect(const Rect& band)>& paint)
+{
     if (!selection.empty()) area = area.intersected(selection.bounds());
     Rect changed;
     // Une rangée de tuiles à la fois : la copie reste petite, si haute que soit l'image
@@ -1113,7 +1118,7 @@ Rect fillGradientInk(Plane& ink, Rect area, PointF p0, PointF p1, const Gradient
         for (size_t i = 0; i < stored.size(); ++i) tone[i] = 1.f - stored[i];
         writeCoverage(ink.pixels, sample, local, tone.data());
         read(tone);
-        changed = changed.united(fillGradient(ink, band, p0, p1, o, selection));
+        changed = changed.united(paint(band));
         read(now);
         for (size_t i = 0; i < now.size(); ++i) now[i] = now[i] == tone[i] ? stored[i] : 1.f - now[i];
         writeCoverage(ink.pixels, sample, local, now.data());

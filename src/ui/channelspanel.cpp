@@ -263,7 +263,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         if (maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
             session_->selectFromLayer(session_->doc().active(), true, op);
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
-        } else if (session_->alphaTarget() >= 0 && session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, op)) {
+        } else if (session_->alphaRow() >= 0 && session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, op)) {
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Target}});
         } else return;
         warnIfOutlineHidden(this, session_->doc().selection(), true);
@@ -289,7 +289,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
             emit deleteMaskRequested();
             return;
         }
-        if (session_ && session_->alphaTarget() >= 0 && session_->deleteChannel(session_->alphaTarget())) recorder::add({.kind = recorder::Kind::DeleteChannel});
+        if (session_ && session_->alphaRow() >= 0 && session_->deleteChannel(session_->alphaTarget())) recorder::add({.kind = recorder::Kind::DeleteChannel});
     });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (building_ || !session_) return;
@@ -303,7 +303,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
             return;
         }
         const std::string old = std::exchange(o.name, name);
-        const bool own = k == session_->alphaTarget();
+        const bool own = k == session_->alphaRow();
         session_->setChannelOptions(k, o, tr("Options de couche"));
         if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = old});
         recorder::add({.kind = recorder::Kind::RenameChannel, .text = name});
@@ -466,15 +466,16 @@ void ChannelsPanel::rebuild()
         rows_.push_back(img::alphaBase(doc) + static_cast<int>(k));
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setData(kVisibleRole, a.visible);
-        it->setData(kTargetRole, session_->alphaTarget() == static_cast<int>(k) || session_->jointAlpha() == static_cast<int>(k));
+        it->setData(kTargetRole, session_->allInks() ? a.spot : session_->alphaTarget() == static_cast<int>(k) || session_->jointAlpha() == static_cast<int>(k));
         if (!a.quickMask || (layout_ == img::ChannelKeys::Standard && ((colors == 3 && doc.color.format.mode == img::ColorMode::Rgb && k == 0) || !img::hasComposite(doc))))
             it->setData(kShortcutRole, shortcut(colors + 3 + static_cast<int>(k)));
         it->setData(Qt::DecorationRole, maskThumbnail(doc, a.plane, a.spot));
     }
-    load_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
+    // Toutes les encres d'un document Multicouche ne sont pas une couche à charger ni à supprimer (PhotoCraft #19850)
+    load_->setEnabled(session_->alphaRow() >= 0 || maskTarget);
     save_->setEnabled(doc.hasSelection());
     add_->setEnabled(doc.color.format.mode != img::ColorMode::Bitmap); // PhotoCraft : un bitmap n'a pas d'autre couche
-    remove_->setEnabled(session_->alphaTarget() >= 0 ? session_->canDeleteChannel(session_->alphaTarget()) : maskTarget);
+    remove_->setEnabled(session_->alphaTarget() >= 0 ? session_->canDeleteChannel(session_->alphaRow()) : maskTarget);
     building_ = false;
     list_->doItemsLayout();
     list_->verticalScrollBar()->setValue(scrolled);
@@ -648,7 +649,7 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         // Fin du menu du panneau de Photoshop
         menu.addSeparator();
         const img::Document& doc = session_->doc();
-        const int target = k >= 0 ? k : session_->alphaTarget();
+        const int target = k >= 0 ? k : session_->alphaRow();
         menu.addAction(tr("Fusionner la couche de ton direct"), this, [this, target] { emit mergeSpotRequested(target); })
             ->setEnabled(target >= 0 && doc.channels[static_cast<size_t>(target)].spot && img::hasComposite(doc));
         menu.addAction(tr("Diviser les couches"), this, [this] { emit splitRequested(); })->setEnabled(img::canSplit(doc) && !session_->inQuickMask());

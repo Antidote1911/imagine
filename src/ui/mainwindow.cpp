@@ -6170,7 +6170,7 @@ void MainWindow::syncColorPair()
 {
     using Pair = ToolState::ColorPair;
     const Session* s = currentSession();
-    if (!tools_.showColorPair(!s ? Pair::Pixels : s->inQuickMask() ? Pair::QuickMask : s->maskColors() ? Pair::Mask : Pair::Pixels)) return;
+    if (!tools_.showColorPair(!s ? Pair::Pixels : s->inQuickMask() ? Pair::QuickMask : s->allInks() ? Pair::Inks : s->maskColors() ? Pair::Mask : Pair::Pixels)) return;
     textForeground_ = tools_.foreground; // personne n'a choisi de couleur : le texte garde les siennes
     tools_.adjustmentBrush.seen = {};    // Ajouter ou Soustraire suit la couleur du masque (PhotoCraft #31172)
     colorsChanged();
@@ -6368,7 +6368,7 @@ void MainWindow::channelOptions(int index)
         label = selected != o->selectedAreas ? tr("Inverser le masque") : tr("Options du mode Masque");
     }
     const std::string name = channel.name;
-    const bool own = index == s->alphaTarget();
+    const bool own = index == s->alphaRow();
     s->setChannelOptions(index, *o, label);
     if (quick || o->spot) return;
     rememberNewChannel(*o);
@@ -8293,6 +8293,10 @@ bool MainWindow::canPaint(Session* s, bool edits)
 // un texte et le verrou des pixels ne compte que pour les pixels sélectionnés (#28136)
 bool MainWindow::canTransform(Session* s, bool again, int mode)
 {
+    if (s->allInks()) {
+        statusBar()->showMessage(tr("Ciblez une seule couche du document Multicouche pour la transformer."), 5000);
+        return false;
+    }
     if (s->alphaTarget() >= 0) return true;
     // Homothétie et Rotation ont leur propre alerte pour l'arrière-plan choisi parmi d'autres (PhotoCraft #28316)
     if (!again && (mode == int(CanvasWidget::TransformMode::Scale) || mode == int(CanvasWidget::TransformMode::Rotate)) && s->backgroundAmong()) {
@@ -8595,7 +8599,7 @@ void MainWindow::fillWith(const QColor& color)
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
-    s->fill(s->docColor(toToolColor(color)), {}, tr("Remplir"));
+    s->fill(s->allInks() ? toToolColor(color) : s->docColor(toToolColor(color)), {}, tr("Remplir"));
 }
 
 // Edition › Remplir : contenu, mode, opacité, « Conserver les zones transparentes », comme dans Photoshop.
@@ -8717,7 +8721,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         const bool hard = !s->grayTarget() && (kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap);
         if (dialog) {
             const img::Layer* layer = s->doc().activeLayer();
-            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable(), .hardEdges = hard,
+            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable() && !s->allInks(), .hardEdges = hard,
                                                               .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .subpath = subs.size() == 1});
             if (!chosen) return;
             c = *chosen;
@@ -8737,6 +8741,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.mode = c.mode;
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
+        o.halfGray = c.contents == PathFillChoice::Gray;
         const bool smooth = c.antialias && !hard;
         if (c.contents == PathFillChoice::History) {
             if (const QString why = s->fillPathHistory(index, o, c.feather, smooth, subs); !why.isEmpty()) {
@@ -10078,6 +10083,12 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     // Sans sélection, « Contenu pris en compte » n'a rien à remplir
     if (model && !s->doc().hasSelection()) model->item(contents->findData(ContentAware))->setEnabled(false);
     if (fillContents_ == ContentAware && !s->doc().hasSelection()) fillContents_ = Foreground;
+    // Toutes les encres d'un document Multicouche : ni l'un ni l'autre, qui lisent un calque (PhotoCraft #17479)
+    if (s->allInks()) {
+        if (model)
+            for (const int k : {ContentAware, History}) model->item(contents->findData(k))->setEnabled(false);
+        if (fillContents_ == ContentAware || fillContents_ == History) fillContents_ = Foreground;
+    }
     contents->setCurrentIndex(contents->findData(fillContents_));
     QColor custom = fillCustom_;
     // Les réglages d'une étape d'action dont la boîte s'ouvre
@@ -10272,6 +10283,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     img::ToolColor ink = toToolColor(color);
     if (const int k = s->alphaTarget(); fillContents_ == Gray && k >= 0 && s->doc().channels[static_cast<size_t>(k)].quickMask)
         ink.light = std::array{img::srgbToLinear(0.5f), img::srgbToLinear(0.5f), img::srgbToLinear(0.5f)}; // la moitié juste en 16 et 32 bits (PhotoCraft #28267)
+    options.halfGray = fillContents_ == Gray;
     s->fill(ink, options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 
@@ -13626,6 +13638,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             return true;
         }
         case Op::Target: {
+            if (s->allInks()) return false; // plusieurs couches : aucune à charger
             if (s->alphaTarget() >= 0) return s->loadSelection(Session::SelectionSource::Channel, s->alphaTarget(), false, how);
             if (s->editingMask()) return s->loadSelection(Session::SelectionSource::LayerMask, 0, false, how);
             if (s->allColorsTargeted()) return s->loadSelection(Session::SelectionSource::Color, -1, false, how);
@@ -13648,7 +13661,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::DuplicateChannel: {
         // La couche ciblée, quelle qu'elle soit
         const unsigned colors = s->colorTarget();
-        const int k = s->alphaTarget();
+        const int k = s->alphaRow();
         const int c = k >= 0                                                                                    ? img::alphaBase(d) + k
                       : s->editingMask()                                                                        ? Session::kMaskChannel
                       : !s->allColorsTargeted() && img::panelColors(d) && std::has_single_bit(colors) ? std::countr_zero(colors)
@@ -13696,12 +13709,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         return true;
     }
     case Kind::DeleteChannel: {
-        if (op.text.empty() && s->alphaTarget() < 0) return s->editingMask() && run("layer.layerMask.delete");
-        return s->deleteChannel(op.text.empty() ? s->alphaTarget() : channelNamed(op.text));
+        if (op.text.empty() && s->alphaRow() < 0) return s->editingMask() && run("layer.layerMask.delete");
+        return s->deleteChannel(op.text.empty() ? s->alphaRow() : channelNamed(op.text));
     }
     case Kind::ChannelOptions:
     case Kind::RenameChannel: {
-        const int k = s->alphaTarget();
+        const int k = s->alphaRow();
         if (k < 0 || d.channels[static_cast<size_t>(k)].quickMask) return false;
         img::AlphaChannel options = d.channels[static_cast<size_t>(k)];
         options.name = op.text;
@@ -14219,6 +14232,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         options.opacity = static_cast<float>(op.v[1]) / 100.0f;
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), !s->grayTarget() && s->targetHasTransparency(), !s->grayTarget());
         options.preserveTransparency = op.v[3] != 0;
+        options.halfGray = content == 'g';
         return s->fillPath(i, toToolColor(fillColor(content)), options, op.v[4], op.v[5] != 0, pattern);
     }
     case Kind::StrokePath: {
@@ -14434,7 +14448,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
                 if (d.color.format.mode != img::ColorMode::Rgb) return false;
                 channel = from->color + 1;
             } else {
-                const int at = from->kind == img::atn::CalculationInput::Kind::Channel ? channelNamed(from->name) : s->alphaTarget();
+                const int at = from->kind == img::atn::CalculationInput::Kind::Channel ? channelNamed(from->name) : s->alphaRow();
                 const unsigned colors = s->colorTarget();
                 if (at >= 0) channel = img::kSourceAlpha + at;
                 else if (from->kind == img::atn::CalculationInput::Kind::Target && !s->grayTarget() && std::has_single_bit(colors)) channel = std::countr_zero(colors) + 1;
@@ -14634,6 +14648,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         options.opacity = static_cast<float>(op.v[1]) / 100.0f;
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
+        options.halfGray = content == 'g';
         s->fill(toToolColor(color), options, tr("Remplir"), pattern);
         return true;
     }
@@ -15546,6 +15561,14 @@ void MainWindow::greyByMode()
     // Multicouche n'a pas d'image composite à lire ; Plage de couleurs reste (PhotoCraft #28417), sauf en Bitmap (#26952)
     if (s->doc().color.format.mode == img::ColorMode::Multichannel)
         for (const char* id : {"select.focusArea", "select.subject", "select.sky", "select.selectAndMask"}) commands_[QLatin1String(id)]->setEnabled(false);
+    // Toutes les encres ciblées : ces commandes demandent une seule couche (PhotoCraft #19850)
+    if (s->allInks()) {
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (id.startsWith(QLatin1String("edit.transform."))) action->setEnabled(false);
+        for (const char* id : {"edit.cut", "edit.copy", "edit.stroke", "edit.freeTransform", "edit.contentAwareScale", "edit.puppetWarp",
+                               "edit.perspectiveWarp", "image.applyImage", "image.autoTone", "image.autoContrast", "image.autoColor"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    }
     // Sujet et Ciel ne lisent ni les couleurs indexées ni le Bitmap ; Étendre et Généraliser, pas le Bitmap (PhotoCraft #31849)
     if (const img::ColorMode mode = s->doc().color.format.mode; mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap) {
         for (const char* id : {"select.subject", "select.sky"}) commands_[QLatin1String(id)]->setEnabled(false);
@@ -15586,9 +15609,9 @@ void MainWindow::updateActions()
     updateChannelShortcuts(s);
     commands_[QStringLiteral("channel.target.layerMask")]->setEnabled(s && s->hasMask());
     for (int slot = 2; slot <= 11; ++slot) {
-        const bool present = s && img::channelAtSlot(s->doc(), slot).has_value();
-        commands_[channelCommand(slot, false)]->setEnabled(present);
-        commands_[channelCommand(slot, true)]->setEnabled(present);
+        const auto at = s ? img::channelAtSlot(s->doc(), slot) : std::nullopt;
+        commands_[channelCommand(slot, false)]->setEnabled(at.has_value());
+        commands_[channelCommand(slot, true)]->setEnabled(at && (*at >= 0 || img::hasComposite(s->doc()))); // plusieurs encres : aucune à charger
     }
     updateShowAllNone();
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
@@ -16433,7 +16456,7 @@ void MainWindow::updateActions()
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(false);
         // Suppr ne vise pas toujours le calque : une couche alpha ou le masque temporaire, une note, un tracé
         const bool note = tools_.tool == Tool::Note && s->selectedNote() >= 0;
-        commands_[QStringLiteral("edit.clear")]->setEnabled((selected && s->alphaTarget() >= 0) || note || currentCanvas()->clearsWorkPath());
+        commands_[QStringLiteral("edit.clear")]->setEnabled((selected && s->alphaRow() >= 0) || note || currentCanvas()->clearsWorkPath());
     }
     // Calque › Nouveau dans les modes sans calques, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028).
     // Nouveau calque reste actif en Bitmap et Multicouche, où il dit pourquoi il refuse ; les plans de travail d'après

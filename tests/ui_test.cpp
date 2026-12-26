@@ -57786,10 +57786,12 @@ private slots:
         QCOMPARE(back.foreground, white);
         s->toggleQuickMask();
 
-        // Multicouche : chaque encre est une couche
+        // Multicouche : toutes les encres ont leur paire, une seule celle des couches (PhotoCraft #28469)
         s->selectChannel(-1, false);
         img::convertToMultichannel(d, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Arrière-plan");
         s->commit(QStringLiteral("Multicouche"));
+        QCOMPARE(pair(), std::pair(black, white));
+        s->selectChannel(img::alphaBase(d), false);
         QCOMPARE(pair(), std::pair(gray, black));
     }
 
@@ -84929,6 +84931,159 @@ private slots:
         s->setActiveLayer(0);
         s->selectChannel(-1, false);
         QCOMPARE(s->jointAlpha(), -1);
+    }
+
+    // Toutes les encres d'un document Multicouche ciblées ensemble : la cible, ses couleurs, les commandes d'une seule couche
+    // (PhotoCraft #28469, #19850)
+    void allInksTarget()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        QVERIFY(s->newChannel(QStringLiteral("A")));
+        s->selectChannel(-1, false);
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QCOMPARE(d.color.format.mode, img::ColorMode::Multichannel);
+        QVERIFY(s->allInks());
+        QCOMPARE(s->inkCount(), 3);
+        QVERIFY(d.channels[0].visible && d.channels[1].visible && d.channels[2].visible && !d.channels[3].visible);
+        const auto rows = [&] {
+            QString out;
+            QListWidget* list = nullptr; // le panneau peut flotter hors de la fenêtre
+            for (QWidget* x : QApplication::allWidgets())
+                if (x->objectName() == QStringLiteral("channelList")) list = qobject_cast<QListWidget*>(x);
+            for (int i = 0; list && i < list->count(); ++i) out += list->item(i)->data(Qt::UserRole + 3).toBool() ? QLatin1Char('1') : QLatin1Char('0');
+            return out;
+        };
+        QTRY_COMPARE(rows(), QStringLiteral("1110"));
+        // Leur propre paire de couleurs : noir sur blanc
+        QTRY_COMPARE(w.tools().colorPair, ToolState::ColorPair::Inks);
+        QCOMPARE(w.tools().foreground, QColor(Qt::black));
+        w.tools().foreground = QColor(10, 20, 30);
+        for (const char* id : {"image.adjustments.levels", "image.adjustments.invert", "image.autoTone", "edit.freeTransform", "edit.copy", "image.applyImage", "filter.stylize.emboss"})
+            QVERIFY2(!w.command(QLatin1String(id))->isEnabled(), id);
+        // Une encre seule : la paire des couches, et les commandes reviennent
+        const int base = img::alphaBase(d);
+        s->selectChannel(base + 1, false);
+        QVERIFY(!s->allInks());
+        QTRY_COMPARE(w.tools().colorPair, ToolState::ColorPair::Mask);
+        QVERIFY(w.command(QStringLiteral("image.adjustments.levels"))->isEnabled());
+        w.command(QStringLiteral("channel.target.composite"))->trigger();
+        QVERIFY(s->allInks());
+        QVERIFY(d.channels[0].visible && d.channels[2].visible && !d.channels[3].visible);
+        QTRY_COMPARE(w.tools().foreground, QColor(10, 20, 30));
+        // Le mode Masque la suspend ; une seule encre n'est plus qu'une couche
+        s->toggleQuickMask();
+        QVERIFY(!s->allInks());
+        s->toggleQuickMask();
+        QVERIFY(s->allInks());
+        QVERIFY(s->deleteChannel(2) && s->allInks());
+        QVERIFY(s->deleteChannel(1) && !s->allInks());
+        QCOMPARE(s->alphaTarget(), 0);
+        s->undo();
+        s->undo();
+        QVERIFY(s->allInks());
+        // Convertir garde la couche de couleur ciblée, son encre, et la couche alpha
+        while (d.color.format.mode != img::ColorMode::Rgb && s->history().canUndo()) s->undo();
+        QCOMPARE(d.color.format.mode, img::ColorMode::Rgb);
+        s->selectChannel(2, false);
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QCOMPARE(s->alphaTarget(), 2);
+        QVERIFY(!s->allInks());
+        s->undo();
+        s->selectChannel(img::alphaBase(d), false);
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QCOMPARE(s->alphaTarget(), 3);
+    }
+
+    // Peindre et remplir toutes les encres : le même gris dans chacune, en un seul état (PhotoCraft #17479, #17684, #25358, #27178)
+    void allInksPaintAndFill()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QVERIFY(s->allInks());
+        const auto ink = [&](int x, int y) { return QList<int>{d.channels[0].plane.value(x, y), d.channels[1].plane.value(x, y), d.channels[2].plane.value(x, y)}; };
+        const auto all = [](int v) { return QList<int>{v, v, v}; };
+        int step = s->history().index();
+        const auto one = [&] { return s->history().index() == ++step; };
+        QVERIFY(s->fill(toToolColor(QColor(200, 30, 30)), {}, QStringLiteral("Remplir")) && one());
+        QCOMPARE(ink(100, 80), all(255 - 81)); // 82 mesuré, à un niveau près
+        QVERIFY(!w.command(QStringLiteral("edit.fade"))->isEnabled());
+        img::FillOptions half;
+        half.halfGray = true;
+        QVERIFY(s->fill(toToolColor(QColor(128, 128, 128)), half, QStringLiteral("Remplir")) && one());
+        QCOMPARE(ink(100, 80), all(127));
+        img::FillOptions multiply;
+        multiply.mode = img::BlendMode::Multiply; // sur le ton : 128 × 82 / 255
+        QVERIFY(s->fill(toToolColor(QColor(200, 30, 30)), multiply, QStringLiteral("Remplir")) && one());
+        QCOMPARE(ink(100, 80), all(255 - 41));
+        // Un motif : la première encre, les autres blanches
+        const img::Pattern black{.name = "n", .width = 1, .height = 1, .rgba = {0, 0, 0, 255}};
+        QVERIFY(s->fill({}, {}, QStringLiteral("Remplir"), &black) && one());
+        QCOMPARE(ink(100, 80), (QList<int>{255, 0, 0}));
+        QVERIFY(!s->fillHistory({}, QStringLiteral("Remplir")).isEmpty());
+        QVERIFY(s->fill(toToolColor(Qt::white), {}, QStringLiteral("Remplir")) && one());
+
+        canvas->zoomActual();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto press = [&](double y) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(60, y));
+            QTest::mouseMove(canvas, at(140, y));
+        };
+        const auto release = [&](double y) { QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(140, y)); };
+        const auto plain = [&](img::BrushSettings& b) {
+            b = img::BrushSettings{};
+            b.size = 12;
+            b.hardness = 1;
+            b.smoothing.enabled = false;
+        };
+        w.setTool(Tool::Brush);
+        plain(w.tools().activeBrush());
+        w.tools().foreground = QColor(255, 0, 0);
+        w.tools().background = QColor(128, 128, 128);
+        press(30);
+        QCOMPARE(ink(100, 30), all(255 - 107)); // toutes se voient avant le relâchement
+        release(30);
+        QVERIFY(one());
+        QCOMPARE(ink(100, 30), all(255 - 107));
+        w.setTool(Tool::Eraser);
+        plain(w.tools().eraser);
+        press(50);
+        release(50);
+        QVERIFY(one());
+        QCOMPARE(ink(100, 50), all(255 - 105));
+        s->undo();
+        QCOMPARE(ink(100, 50), all(0));
+        s->redo();
+        // Un outil de retouche se rejoue sur les autres encres au relâchement
+        w.setTool(Tool::Smudge);
+        plain(w.tools().activeBrush());
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, 30));
+        QTest::mouseMove(canvas, at(100, 45));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(100, 45));
+        QVERIFY(one());
+        QVERIFY(ink(100, 40)[0] > 0);
+        QCOMPARE(ink(100, 40), all(ink(100, 40)[0]));
+        // Refus : la Forme d'historique artistique ; la Gomme en 16 bits
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        w.setTool(Tool::ArtHistoryBrush);
+        press(70);
+        release(70);
+        QCOMPARE(refused.count(), 1);
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        QVERIFY(s->allInks());
+        w.setTool(Tool::Eraser);
+        press(70);
+        release(70);
+        QCOMPARE(refused.count(), 2);
+        QVERIFY(s->fill(toToolColor(QColor(200, 30, 30)), {}, QStringLiteral("Remplir")));
+        QCOMPARE(ink(100, 80), all(255 - 81));
     }
 
     // Vignettes des calques de pixels : à la largeur des pixels tant que la correction du format est active (PhotoCraft #27931)

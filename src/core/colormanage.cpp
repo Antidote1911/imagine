@@ -508,6 +508,9 @@ std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color)
     return grayIn(working, color);
 }
 
+std::optional<float> inkFillGray(Rgba8 color) { return grayIn(workingProfile(ColorMode::Grayscale), color); }
+std::optional<float> inkBrushGray(Rgba8 color) { return grayIn(IccProfile::builtin("dot-gain-20-compat"), color); }
+
 float quickMaskGray16(const std::array<float, 3>& srgb)
 {
     const auto level = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.f, 1.f) * 32768.f)); };

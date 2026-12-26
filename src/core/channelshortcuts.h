@@ -3,6 +3,8 @@
 
 #include "document.h"
 
+#include <algorithm>
+
 namespace img {
 
 enum class ChannelKeys { Standard, LegacyColor, LegacyGray };
@@ -31,6 +33,7 @@ inline std::optional<int> channelAtSlot(const Document& doc, int slot)
 {
     if (slot == 2 && hasComposite(doc)) return -1;
     if (slot == 2 && loneChannel(doc) >= 0) return alphaBase(doc) + loneChannel(doc); // elle tient lieu de composite (PhotoCraft #28411)
+    if (slot == 2 && std::ranges::count_if(doc.channels, &AlphaChannel::spot) > 1) return -1; // toutes les encres d'un document Multicouche (PhotoCraft #19850)
     if (slot < 3 || slot > 11) return std::nullopt;
     const int colors = panelColors(doc);
     if (slot - 3 < colors) return slot - 3;

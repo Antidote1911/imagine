@@ -25,6 +25,7 @@ struct FillOptions {
     // entrent dans le mélange, comme le Fond d'un calque, sauf en 32 bits (PhotoCraft #27894)
     bool fillRule = false;
     bool belowZero = false; // mode Masque d'un document RVB 32 bits : Soustraction garde les valeurs négatives (PhotoCraft #28221)
+    bool halfGray = false; // Edition › Remplir, « 50 % gris » : la valeur du milieu, sans la convertir dans l'espace de gris
     bool lab8 = false; // Edition › Remplir : les niveaux d'un document Lab 8 bits que couvre la couleur (lab8Levels)
 };
 
@@ -129,6 +130,10 @@ bool setLinearToolGradient(GradientOptions& options, PixelFormat format, const G
 // gardent les encres choisies dans le Sélecteur. Les autres dégradés laissent options intact. Couleurs en sRVB du document.
 bool setInkToolGradient(GradientOptions& options, const DocumentColor& color, const GradientPreset& preset, std::array<float, 3> foreground,
                         std::array<float, 3> background, GradientMethod method, bool transparency);
+
+// Peint l'encre d'un ton direct, qui garde une densité, comme si elle était son ton : inverse chaque bande, paint(bande) la
+// peint, puis les pixels qu'il a laissés reprennent leur valeur exacte.
+Rect paintInkTone(Plane& ink, Rect area, const Mask& selection, SampleType sample, const std::function<Rect(const Rect& band)>& paint);
 
 // Position dans le dégradé (0 à 1) du point (x, y) pour un tracé de p0 à p1.
 float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y);

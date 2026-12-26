@@ -172,7 +172,7 @@ void duplicatedChannel(const Session& s, int c, const std::string& name, bool in
     // Dans ce document, les évènements de Photoshop, qui duplique la couche ciblée et cible la copie : la cible d'avant est
     // rendue ensuite. Ils ne disent ni les autres cibles, ni les couches de même nom ; inverser après coup suivrait la sélection
     std::vector<Op> back;
-    const int target = s.alphaTarget();
+    const int target = s.alphaRow();
     if (target >= 0) {
         const std::string& own = d.channels[static_cast<size_t>(target)].name;
         const auto first = std::ranges::find(d.channels, own, &img::AlphaChannel::name);

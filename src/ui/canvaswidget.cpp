@@ -4413,6 +4413,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
         return;
     }
+    if (const QString why = inkRefusal(tools_->tool, mods, eraserTip); !why.isEmpty()) {
+        emit refused(why);
+        return;
+    }
     // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication un
     // calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517,
     // #33251, #33264)
@@ -4563,8 +4567,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (const img::Plane* target = session_->paintTarget(); target && pose_.pen && !connecting_ && tools_->tool != Tool::ArtHistoryBrush &&
                                                             !(eraserTip ? tools_->eraser : tools_->activeBrush()).buildUp)
         tap = PenTap{docPos, pressure, pressure, mods, eraserTip, pose_, target->pixels,
-                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, std::nullopt};
-    if (tap) session_->onJointAlpha([&] { tap->joint = session_->paintTarget()->pixels; });
+                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, {}};
+    if (tap) session_->onJointAlpha([&] { tap->joint.emplace(session_->alphaTarget(), session_->paintTarget()->pixels); });
+    inkReplay_ = session_->allInks();
+    if (inkReplay_ && tap) session_->otherInks([&] { tap->joint.emplace(session_->alphaTarget(), session_->paintTarget()->pixels); });
+    inkLoad_ = inkReplay_ && tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt;
     beginPaint(layer, docPos, pressure, mods, eraserTip);
     if (drag_ == Drag::Paint) penTap_ = std::move(tap);
     else tape_.reset();
@@ -4793,6 +4800,19 @@ std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Laye
     return ink;
 }
 
+// Ce que l'outil ne fait pas sur toutes les encres d'un document Multicouche à la fois ; vide : il les peint (PhotoCraft #17684, #18510)
+QString CanvasWidget::inkRefusal(Tool tool, Qt::KeyboardModifiers mods, bool eraserTip) const
+{
+    if (!session_->allInks()) return {};
+    if (tool == Tool::ArtHistoryBrush && !eraserTip)
+        return tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), tr("elle ne peint que dans une couche ou dans toutes les couches par défaut"));
+    if ((tool != Tool::Eraser && !eraserTip) || takesHistory(mods, eraserTip)) return {};
+    if (session_->doc().color.format.sample != img::SampleType::U8) return tr("L'image d'un document Multicouche est dans ses couches : ciblez une couche pour la modifier.");
+    if (activeSymmetry()) return tr("La Gomme ne peint pas avec la Symétrie dans un document Multicouche : désactivez la Symétrie ou ciblez une seule couche.");
+    if (tools_->eraser.buildUp) return tr("La Gomme ne s'accumule pas dans un document Multicouche : désactivez l'effet d'aérographe ou ciblez une seule couche.");
+    return {};
+}
+
 bool CanvasWidget::takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) const
 {
     if (tools_->tool == Tool::HistoryBrush && !eraserTip) return true;
@@ -4816,12 +4836,18 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     const bool componentGray = component >= 0 && session_->doc().color.format.mode == img::ColorMode::Rgb;
     const bool dynamicGray = (pencilMask || componentGray) && tools_->strokeBrush().colorDynamics.enabled;
     const bool rawColors = (pencilMask || component >= 0) && tools_->strokeBrush().colorDynamics.enabled;
-    const auto targetOf = [this, pencil, componentGray](const QColor& c) {
+    const auto plainOf = [this, pencil, componentGray](const QColor& c) {
         if (componentGray) return session_->pencilComponentColors()(toToolColor(c));
         if (tools_->tool == Tool::Brush) return session_->brushColor(toToolColor(c));
         return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c));
     };
-    img::ToolColor color = erases && mask ? session_->eraserColor(toToolColor(tools_->background)) : targetOf(tools_->foreground);
+    // Toutes les encres d'un document 8 bits : la densité du gris que donne la couleur, une fois en Normal et en Fondu, toujours pour la
+    // Gomme (PhotoCraft #17684, #27178)
+    const img::BlendMode laid = eraserTip ? img::BlendMode::Normal : usableMode(tools_->strokeBrush().mode, false, false);
+    const bool density = session_->allInks() && !history && session_->doc().color.format.sample == img::SampleType::U8 &&
+                         (erases || ((tools_->tool == Tool::Brush || tools_->tool == Tool::Pencil) && (laid == img::BlendMode::Normal || laid == img::BlendMode::Dissolve)));
+    const auto targetOf = [&, plainOf](const QColor& c) { return density ? session_->inkDensity(toToolColor(c)) : plainOf(c); };
+    img::ToolColor color = density && erases ? targetOf(tools_->background) : erases && mask ? session_->eraserColor(toToolColor(tools_->background)) : targetOf(tools_->foreground);
     bool toBackground = false;
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
@@ -4913,6 +4939,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = seed;
+    if (density) brush.colorDynamics.enabled = false; // elle changerait la densité en teinte
     brush.background = rawColors ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
     PaintPlan plan;
     plan.color = paint;
@@ -5168,9 +5195,19 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             const QScopedValueRollback fore(tools_->foreground, QColor(Qt::black)), back(tools_->background, QColor(Qt::white));
             img::Plane& plane = *session_->paintTarget();
             const PaintPlan same = strokePlan(*layer, plane, docPos, eraserTip, {}, strokeSeed_, true, pressure);
-            jointStroke_.emplace(plane, same.brush, same.color, same.erase, session_->doc().bounds(), session_->doc().selection());
-            same.dress(*jointStroke_);
+            jointStrokes_.push_back({session_->alphaTarget(), {plane, same.brush, same.color, same.erase, session_->doc().bounds(), session_->doc().selection()}, {}});
+            same.dress(jointStrokes_.back().stroke);
         });
+    // Toutes les encres : le Pinceau, le Crayon et la Gomme les montrent en direct (PhotoCraft #27178)
+    if (!ink && inkReplay_ && !session_->inkPass() && session_->allInks() && (strokeErases_ || tools_->tool == Tool::Brush || tools_->tool == Tool::Pencil)) {
+        inkReplay_ = false;
+        session_->otherInks([&] {
+            img::Plane& plane = *session_->paintTarget();
+            const PaintPlan same = strokePlan(*layer, plane, docPos, eraserTip, {}, strokeSeed_, true, pressure);
+            jointStrokes_.push_back({session_->alphaTarget(), {plane, same.brush, same.color, same.erase, session_->doc().bounds(), session_->doc().selection()}, {}});
+            same.dress(jointStrokes_.back().stroke);
+        });
+    }
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(eachStroke([&](img::BrushStroke& s) { return s.begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_); })));
@@ -5573,7 +5610,7 @@ void CanvasWidget::finishPaint(bool commit)
     }
     healPreview_.stop();
     stroke_.reset();
-    jointStroke_.reset();
+    jointStrokes_.clear();
     retouch_.reset();
     if (heal_ && heal_->remove) {
         removeFinish(mods_ & Qt::AltModifier);
@@ -5609,7 +5646,7 @@ void CanvasWidget::finishPaint(bool commit)
             };
             area = area.united(heal_->previewed);
         }
-        if (commit && healsApart()) {
+        if (commit && healsApart() && !session_->allInks()) {
             // L'aperçu reste à l'écran jusqu'au résultat, et le trait suivant n'attend pas
             session_->healChains = [this](QObject* watched, QEvent* e) { return watched == this && healChains(e); };
             session_->startHeal(std::move(heal_->before), {strokeLabel_, area, [repair, sourceOf = heal_->sourceOf](img::Plane& p) { repair(p, sourceOf(p)); }});
@@ -5632,6 +5669,11 @@ void CanvasWidget::finishPaint(bool commit)
     }
     if (cloneOffset_) update();
     cloneOffset_.reset();
+    if (commit && std::exchange(inkReplay_, false)) {
+        const QString label = strokeLabel_;
+        replayOnInks();
+        strokeLabel_ = label;
+    }
     if (commit) {
         // Une action enregistrée ou jouée attend chaque étape
         if (recorder::on() || playedMs_) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
@@ -5674,6 +5716,8 @@ void CanvasWidget::dropTail()
 {
     if (!underTail_) return;
     if (img::Plane* target = session_->paintTarget()) target->pixels = std::move(*underTail_);
+    for (JointStroke& j : jointStrokes_)
+        if (j.underTail) session_->doc().channels[static_cast<size_t>(j.channel)].plane.pixels = *std::exchange(j.underTail, std::nullopt);
     underTail_.reset();
     session_->notifyPixels(toQRect(std::exchange(tail_, {})));
 }
@@ -5712,12 +5756,21 @@ void CanvasWidget::showTail()
         for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
         tools_->mixerState = load;
     } else {
-        img::BrushStroke copy = *stroke_;
-        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
-        for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
-        tail_ = tail_.united(copy.finish());
+        const auto follow = [&](img::BrushStroke copy) {
+            for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+            for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+            tail_ = tail_.united(copy.finish());
+        };
+        follow(*stroke_);
+        for (JointStroke& j : jointStrokes_) {
+            j.underTail = session_->doc().channels[static_cast<size_t>(j.channel)].plane.pixels;
+            follow(j.stroke);
+        }
     }
-    if (tail_.empty()) underTail_.reset();
+    if (tail_.empty()) {
+        underTail_.reset();
+        for (JointStroke& j : jointStrokes_) j.underTail.reset();
+    }
     else session_->notifyPixels(toQRect(tail_));
     tailClock_.start();
 }
@@ -5805,7 +5858,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
             mirrorSmoother_->push(reflected(smoothStart_), out);
             out.clear();
             stroke_->setMirrorApart(true);
-            if (jointStroke_) jointStroke_->setMirrorApart(true);
+            for (JointStroke& j : jointStrokes_) j.stroke.setMirrorApart(true);
         }
     }
     img::SmoothPoint p = point;
@@ -9841,7 +9894,7 @@ void CanvasWidget::repaintTap(const PenTap& tap)
     airTimer_.stop();
     healPreview_.stop();
     stroke_.reset();
-    jointStroke_.reset();
+    jointStrokes_.clear();
     retouch_.reset();
     heal_.reset();
     mixer_.reset();
@@ -9856,7 +9909,8 @@ void CanvasWidget::repaintTap(const PenTap& tap)
         changed |= QRect(target->x + tx * img::kTile, target->y + ty * img::kTile, img::kTile, img::kTile);
     }
     target->pixels = tap.before;
-    if (tap.joint) session_->onJointAlpha([&] { session_->paintTarget()->pixels = *tap.joint; });
+    for (const auto& [k, pixels] : tap.joint) session_->doc().channels[static_cast<size_t>(k)].plane.pixels = pixels;
+    inkReplay_ = session_->allInks();
     if (!changed.isEmpty()) session_->notifyPixels(changed);
     const QScopedValueRollback<img::PenPose> pose(pose_, tap.pose);
     const QScopedValueRollback seed(playedSeed_, std::optional(strokeSeed_));
@@ -9883,7 +9937,7 @@ void CanvasWidget::cancelStroke()
     artHold_.reset();
     indexedSource_.reset();
     stroke_.reset();
-    jointStroke_.reset();
+    jointStrokes_.clear();
     retouch_.reset();
     const bool removing = heal_ && heal_->remove; // Retirer n'a rien peint ; ses traits en attente restent
     heal_.reset();
