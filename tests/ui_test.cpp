@@ -95417,6 +95417,51 @@ private slots:
         QVERIFY(!field("artboardX"));
     }
 
+    // Le lissage d'un nouveau texte est celui du dernier calque de texte actif (PhotoCraft #28616)
+    void newTextTakesLastAntialias()
+    {
+        using AA = img::TextContent::AntiAlias;
+        MainWindow w;
+        w.resize(1350, 820);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 300, false);
+        auto* s = c->session();
+        w.tools().textDefault.antialias = AA::Sharp;
+        const auto put = [&](AA aa, bool box) {
+            img::TextContent t;
+            t.text = "Texte";
+            t.antialias = aa;
+            t.m = {1, 0, 0, 1, 20, 60};
+            t.box = box;
+            t.boxW = 100, t.boxH = 40;
+            const int i = s->newTextLayer(t);
+            s->commit(QStringLiteral("Texte"));
+            return i;
+        };
+        const int first = put(AA::Crisp, false);
+        w.setTool(Tool::Move);
+        s->setActiveLayer(first);
+        QCOMPARE(w.tools().textDefault.antialias, AA::Crisp);
+        // Le choix tient tant que le calque suivi ne change pas ; un cadre de texte ne compte pas
+        s->setActiveLayer(0);
+        w.tools().textDefault.antialias = AA::Strong;
+        const int framed = put(AA::Smooth, true);
+        s->setActiveLayer(framed);
+        QCOMPARE(w.tools().textDefault.antialias, AA::Strong);
+        s->setActiveLayer(first + 1); // le cadre s'est posé dessous
+        QCOMPARE(w.tools().textDefault.antialias, AA::Crisp);
+        // Le texte tapé ensuite le prend
+        s->setActiveLayer(0);
+        w.setTool(Tool::Type);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({200, 200}).toPoint());
+        QVERIFY(c->isEditingText());
+        QTest::keyClicks(c, QStringLiteral("Neuf"));
+        QTest::keyClick(c, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(s->doc().activeLayer()->text);
+        QCOMPARE(s->doc().activeLayer()->text->antialias, AA::Crisp);
+    }
+
     // Couleurs indexées et Bitmap : le texte validé se peint dans l'image, ses lettres sont choisies, et l'outil passe à
     // Aucun lissage (PhotoCraft #12041, #17918, #28617)
     void typeInFlatModes()

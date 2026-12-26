@@ -6068,6 +6068,20 @@ void MainWindow::syncShapeOptions()
     optionsBar_->refresh();
 }
 
+// Le lissage du prochain texte est celui du dernier calque de texte actif, seul choisi, horizontal et de point : il le prend
+// quand ce calque devient actif ou en change. Entre-temps, un choix, un outil prédéfini ou une remise à zéro reste (PhotoCraft #28616)
+void MainWindow::followTextAntialias()
+{
+    const Session* s = currentSession();
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    decltype(textAntialiasFollowed_) now;
+    if (l && l->text && s->doc().selectedLayers().size() == 1 && !l->text->box && !l->text->vertical && !l->text->shape && !s->textBecomesPixels(*l->text))
+        now = {s, l->uid, l->text->antialias};
+    if (now == textAntialiasFollowed_) return;
+    textAntialiasFollowed_ = now;
+    if (now) tools_.textDefault.antialias = std::get<2>(*now);
+}
+
 void MainWindow::syncTextOptions()
 {
     // Barre d'options des outils Texte : les réglages du calque de texte actif, sinon la couleur de premier plan
@@ -6085,6 +6099,7 @@ void MainWindow::syncTextOptions()
         if (tools_.textIsDefault) tools_.keepTextChange();
         tools_.showTextDefaults(tools_.textDefault.size);
     }
+    followTextAntialias();
     syncDynamicText();
     const auto [glyph, glyphStyle] = c ? c->selectedGlyph() : std::pair<QString, img::CharStyle>();
     if (glyphsPanel_) glyphsPanel_->setSelection(glyph);

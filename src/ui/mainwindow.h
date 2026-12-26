@@ -478,6 +478,7 @@ private:
     QPointer<CanvasWidget> familyCanvas_;
     QPointer<CanvasWidget> lastCanvas_; // le document actif avant celui-ci (currentChanged)
     void previewTextFamily(const QString& family);
+    void followTextAntialias();
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
 public:
     TypeTaskBar* typeTaskBar() const;
@@ -704,6 +705,7 @@ private:
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
 
     ToolState tools_;
+    std::optional<std::tuple<const Session*, uint64_t, img::TextContent::AntiAlias>> textAntialiasFollowed_;
     int symmetryShown_ = -1; // le mode de symétrie que montre la barre d'options, ou -1
     Tool lastPaintTool_ = Tool::Brush;
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
