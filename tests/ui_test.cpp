@@ -27394,6 +27394,78 @@ private slots:
         for (Session* each : {card, s, fresh, boards}) each->setUnsaved(false);
     }
 
+    // Dupliquer le calque vers un autre document : l'étape le retrouve par son titre, pas par son rang (PhotoCraft #32900)
+    void duplicateLayerDocumentStep()
+    {
+        MainWindow w;
+        w.show();
+        const auto open = [&](const char* name, bool boards) {
+            Session* s = w.newDocument(100, 80, true)->session();
+            if (boards) s->makeArtboard({0, 0, 50, 40}, QStringLiteral("Plan"));
+            s->setUntitledName(QString::fromLatin1(name));
+            return s;
+        };
+        Session* target = open("Cible", true);
+        open("Autre", false);
+        Session* s = open("Source", false);
+        s->addLayer();
+        s->renameLayer(1, QStringLiteral("Encre"));
+        QTabWidget* tabs = w.findChild<DocumentArea*>()->tabs();
+        CanvasWidget* view = w.currentCanvas();
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+        });
+        panel->askContinue = [](const QString&) { return false; };
+        const auto record = [&](int document, int board, const QString& called) {
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Copie"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"))->setCurrentIndex(document);
+                if (board) dlg->findChild<QComboBox*>(QStringLiteral("duplicateLayerArtboard"))->setCurrentIndex(board);
+                dlg->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName"))->setText(QStringLiteral("Copie"));
+                dlg->findChild<QLineEdit*>(QStringLiteral("duplicateLayerDocumentName"))->setText(called);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("layer.duplicate"))->trigger();
+            panel->stop();
+            QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(1));
+        };
+        const auto copies = [](Session* in) {
+            return std::ranges::count_if(in->doc().layers(), [](const img::Layer& l) { return l.name == "Copie"; });
+        };
+        record(0, 1, {});
+        QCOMPARE(copies(target), 1);
+        // Un document de plus passe devant dans la liste : la copie va toujours dans la Cible, sur son plan
+        tabs->tabBar()->moveTab(0, 1);
+        tabs->setCurrentWidget(view);
+        s->setActiveLayer(1);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(copies(target), 2);
+        QVERIFY(img::artboardOf(target->doc(), target->doc().active()) >= 0);
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(copies(s), 0);
+        // La Cible n'est plus ouverte sous ce titre : la copie se fait dans le document actif, sans plan de travail
+        target->setUntitledName(QStringLiteral("Partie"));
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(copies(target) == 2 && copies(s) == 1);
+        s->undo();
+        // Vers un document neuf : rejouée, l'étape en refait un de ce nom
+        const int count = tabs->count();
+        record(3, 0, QStringLiteral("Neuf"));
+        tabs->setCurrentWidget(view);
+        s->setActiveLayer(1);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(tabs->count(), count + 2);
+        QVERIFY(w.currentSession() != s && w.currentSession()->title().contains(QStringLiteral("Neuf")));
+        QCOMPARE(copies(w.currentSession()), 1);
+    }
+
     // Dupliquer le calque dans un autre plan de travail du même document (PhotoCraft #27140), et hors d'un plan (#28104)
     void duplicateLayerArtboards()
     {

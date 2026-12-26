@@ -9619,6 +9619,46 @@ void MainWindow::cropAndStraightenPhotos()
     }
 }
 
+// Les documents sans calques (Couleurs indexées, Bitmap, Multicouche, Bichromie) ne sont pas proposés, le document
+// d'origine toujours (PhotoCraft #14612)
+std::vector<Session*> MainWindow::layerTargets(Session* from) const
+{
+    std::vector<Session*> out;
+    for (int k = 0; k < tabs_->count(); ++k) {
+        auto* c = canvasAt(k);
+        if (!c || !c->session()) continue;
+        const img::ColorMode mode = c->session()->doc().color.format.mode;
+        if (c->session() == from || mode == img::ColorMode::Rgb || mode == img::ColorMode::Grayscale || mode == img::ColorMode::Cmyk || mode == img::ColorMode::Lab)
+            out.push_back(c->session());
+    }
+    return out;
+}
+
+// Un document qui ne garde que les calques choisis de s ; name : le nom d'une copie seule, documentName : vide, un nom proposé
+void MainWindow::duplicateToNewDocument(Session* s, const QString& name, const QString& documentName)
+{
+    img::Document doc = s->doc();
+    doc.clearSelection();
+    const std::vector<int> blocks = doc.selectedBlocks();
+    std::vector<img::Layer> kept;
+    for (const int i : blocks)
+        for (int k = doc.subtreeStart(i); k <= i; ++k) {
+            kept.push_back(doc.layer(k));
+            img::Layer& c = kept.back();
+            c.depth -= doc.depth(i);
+            c.selected = false;
+        }
+    if (doc.selectedLayers().size() == 1 && !kept.back().background && !name.isEmpty()) kept.back().name = name.toStdString();
+    const int top = static_cast<int>(kept.size()) - 1;
+    doc.comps = {};
+    doc.restore(std::move(kept), top);
+    auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
+    if (!documentName.isEmpty()) session->setUntitledName(documentName);
+    // Le document neuf n'a jamais été enregistré : le fermer demande de l'enregistrer (PhotoCraft #27844)
+    session->setUnsaved(true);
+    addCanvas(session);
+}
+
 void MainWindow::duplicateLayerDialog()
 {
     Session* s = idleSession();
@@ -9649,18 +9689,11 @@ void MainWindow::duplicateLayerDialog()
     auto* document = new QComboBox;
     document->setObjectName(QStringLiteral("duplicateLayerDocument"));
     std::vector<QPointer<Session>> targets;
-    // Les documents sans calques (Couleurs indexées, Bitmap, Multicouche, Bichromie) ne sont pas proposés, le document
-    // d'origine toujours (PhotoCraft #14612)
-    const auto layered = [](const img::Document& d) {
-        const img::ColorMode mode = d.color.format.mode;
-        return mode == img::ColorMode::Rgb || mode == img::ColorMode::Grayscale || mode == img::ColorMode::Cmyk || mode == img::ColorMode::Lab;
-    };
-    for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session() && (c->session() == s || layered(c->session()->doc()))) {
-            targets.emplace_back(c->session());
-            document->addItem(c->session()->title());
-            if (c->session() == s) document->setCurrentIndex(document->count() - 1);
-        }
+    for (Session* one : layerTargets(s)) {
+        targets.emplace_back(one);
+        document->addItem(one->title());
+        if (one == s) document->setCurrentIndex(document->count() - 1);
+    }
     document->addItem(tr("Nouveau"));
     auto* documentName = new QLineEdit;
     documentName->setObjectName(QStringLiteral("duplicateLayerDocumentName"));
@@ -9729,26 +9762,9 @@ void MainWindow::duplicateLayerDialog()
     if (dlg.exec() != QDialog::Accepted) return;
     const QString typed = several ? QString() : name->text();
     if (document->currentIndex() == static_cast<int>(targets.size())) {
-        img::Document doc = s->doc();
-        doc.clearSelection();
-        // Le document neuf ne garde que les calques copiés
-        std::vector<img::Layer> kept;
-        for (const int i : blocks)
-            for (int k = doc.subtreeStart(i); k <= i; ++k) {
-                kept.push_back(doc.layer(k));
-                img::Layer& c = kept.back();
-                c.depth -= doc.depth(i);
-                c.selected = false;
-            }
-        if (!several && !kept.back().background && !typed.isEmpty()) kept.back().name = typed.toStdString();
-        const int top = static_cast<int>(kept.size()) - 1;
-        doc.comps = {};
-        doc.restore(std::move(kept), top);
-        auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
-        if (!documentName->text().trimmed().isEmpty()) session->setUntitledName(documentName->text().trimmed());
-        // Le document neuf n'a jamais été enregistré : le fermer demande de l'enregistrer (PhotoCraft #27844)
-        session->setUnsaved(true);
-        addCanvas(session);
+        const QString called = documentName->text().trimmed();
+        duplicateToNewDocument(s, typed, called);
+        recorder::instead({{.kind = recorder::Kind::DuplicateLayer, .v = {3}, .text = img::atn::joined(typed.toStdString(), called.toStdString())}});
         return;
     }
     const QPointer<Session> target = targets[static_cast<size_t>(document->currentIndex())];
@@ -9771,9 +9787,15 @@ void MainWindow::duplicateLayerDialog()
         return;
     }
     // Le document d'origine reste actif (PhotoCraft #14605)
+    // Enregistré par le titre du document, et le nom du plan : leur rang dans les listes change d'une fois à l'autre (PhotoCraft #32900)
+    const uint64_t board = artboard->currentData().toULongLong();
+    recorder::Op action = recorder::boardCopyOp(target->doc(), board, typed.toStdString())
+                              .value_or(recorder::Op{.kind = recorder::Kind::DuplicateLayer, .v = {2, -1}, .text = img::atn::joined(typed.toStdString(), {})});
+    action.v[0] = 2;
+    action.text = img::atn::joined(action.text, target->title().toStdString());
     QString why;
-    if (!target->receiveLayers(s->doc(), typed, artboard->currentData().toULongLong(), &why) && !why.isEmpty())
-        QMessageBox::warning(this, tr("Dupliquer le calque"), why);
+    if (target->receiveLayers(s->doc(), typed, board, &why)) recorder::instead({action});
+    else if (!why.isEmpty()) QMessageBox::warning(this, tr("Dupliquer le calque"), why);
 }
 
 void MainWindow::newHistoryDocument(int index, bool snapshot)
@@ -14328,12 +14350,37 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::DuplicateLayer: {
         if (active < 0) return false;
         if (op.v[0] == 0) return s->duplicateLayer(QString::fromStdString(op.text));
-        // Dans un plan de travail de ce document : le sien, ou le rang v[1] depuis le haut parmi ceux de ce nom
-        const auto [as, named] = img::atn::parted(op.text);
-        int rank = static_cast<int>(op.v[1]);
-        for (int i = d.layerCount() - 1; i >= 0; --i)
-            if (d.layer(i).artboard && d.parentOf(i) < 0 && d.layer(i).name == named && rank-- == 0) return s->duplicateLayer(QString::fromStdString(as), d.layer(i).uid);
-        return false;
+        if (op.v[0] == 3) {
+            if (!s->duplicateRefusal().isEmpty()) return false;
+            const auto [name, called] = img::atn::parted(op.text);
+            duplicateToNewDocument(s, QString::fromStdString(name), QString::fromStdString(called));
+            return true;
+        }
+        // Dans un plan de travail : le rang v[1] depuis le haut parmi ceux de ce nom ; 0 : aucun
+        const auto [names, title] = op.v[0] == 2 ? img::atn::parted(op.text) : std::pair{op.text, std::string()};
+        const auto [name, named] = img::atn::parted(names);
+        const QString as = QString::fromStdString(name);
+        const auto boardIn = [&](const img::Document& in) -> uint64_t {
+            int rank = static_cast<int>(op.v[1]);
+            for (int i = in.layerCount() - 1; i >= 0; --i)
+                if (in.layer(i).artboard && in.parentOf(i) < 0 && in.layer(i).name == named && rank-- == 0) return in.layer(i).uid;
+            return 0;
+        };
+        const bool canvas = op.v[1] < 0;
+        if (op.v[0] == 2) {
+            // Le document de ce titre, et l'original reste actif ; aucun autre ouvert : dans celui-ci, où le plan ne compte que
+            // si c'est lui que l'étape nomme (PhotoCraft #32900)
+            const std::vector<Session*> open = layerTargets(s);
+            const auto to = std::ranges::find_if(open, [&](const Session* one) { return one != s && one->title().toStdString() == title; });
+            if (to != open.end()) {
+                const uint64_t board = canvas ? 0 : boardIn((*to)->doc());
+                QString why;
+                return (canvas || board) && s->duplicateRefusal().isEmpty() && (*to)->receiveLayers(s->doc(), as, board, &why);
+            }
+            if (canvas || s->title().toStdString() != title) return s->duplicateLayer(as);
+        }
+        const uint64_t board = boardIn(d);
+        return board && s->duplicateLayer(as, board);
     }
     case Kind::ApplyMerged: {
         if (!currentCanvas() || currentCanvas()->isStroking() || d.color.format.mode != img::ColorMode::Rgb || !canPaint(s) || !s->paintTarget() || s->grayTarget() || !s->allColorsTargeted()) return false;

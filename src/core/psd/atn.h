@@ -124,7 +124,9 @@ struct Op {
         ScreenView,       // text : commande d'affichage, ou panneau à montrer ou masquer
         CopySelected,     // les pixels sélectionnés, copiés dans leur calque ; v[0], v[1] : décalage ; v[2] : Unit
         // text : nom, vide : proposé ; v[0] : 1 dans un plan de travail du document, text : nom de la copie puis du plan (joined),
-        // v[1] : rang du plan, du haut, parmi ceux de ce nom (étape propre à Imagine, Photoshop n'en a pas)
+        // v[1] : rang du plan, du haut, parmi ceux de ce nom ; 2 dans un autre document ouvert, text : les mêmes puis son titre (joined),
+        // v[1] : −1 la zone de travail ; 3 dans un document neuf, text : nom de la copie puis du document. Étapes propres à Imagine,
+        // Photoshop n'a que 0
         DuplicateLayer,
         ApplyMerged,      // Appliquer une image : la composite fusionnée remplace le calque
         Calculation,      // Opérations ; v[0] : BlendMode, -1 Ajout ; v[1] : 1 une sélection, 0 une couche ; v[2] échelle, v[3] décalage ; text : les deux sources (joined, voir calculationSource)

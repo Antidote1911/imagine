@@ -385,9 +385,12 @@ QStringList details(const Op& op)
         if (!op.text.empty()) out << named();
         break;
     case Kind::DuplicateLayer: {
-        const auto [copy, board] = op.v[0] != 0 ? img::atn::parted(op.text) : std::pair{op.text, std::string()};
+        const auto [names, document] = op.v[0] >= 2 ? img::atn::parted(op.text) : std::pair{op.text, std::string()};
+        const auto [copy, board] = op.v[0] == 1 || op.v[0] == 2 ? img::atn::parted(names) : std::pair{names, std::string()};
         if (!copy.empty()) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(copy));
-        if (op.v[0] != 0) out << ActionsPanel::tr("Dans le plan de travail : %1").arg(QString::fromStdString(board));
+        if (op.v[0] == 2) out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(document));
+        if (op.v[0] == 3) out << ActionsPanel::tr("Dans : %1").arg(document.empty() ? ActionsPanel::tr("Nouveau document") : QString::fromStdString(document));
+        if (!board.empty()) out << ActionsPanel::tr("Dans le plan de travail : %1").arg(QString::fromStdString(board));
         break;
     }
     case Kind::SelectChannel:
