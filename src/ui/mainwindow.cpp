@@ -18014,7 +18014,11 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("layer.new.layerViaCut");
         cmd("layer.new.layer");
         sep();
-        if (tool == Tool::Type && d.activeLayer() && d.activeLayer()->text) v.push_back({QString(), tr("Transformation manuelle"), {}, false}); // grisée, comme dans PhotoCraft
+        // Grisée sur un texte, et en RVB 8 bits sur une forme seule, visible et sans verrou (PhotoCraft #27744)
+        const img::Layer* active = d.activeLayer();
+        const bool shape = active && active->shape && d.selectedLayers().size() == 1 && d.color.format.mode == img::ColorMode::Rgb &&
+                           d.color.format.sample == img::SampleType::U8 && d.shown(d.active()) && active->allLocks() == 0;
+        if ((tool == Tool::Type && active && active->text) || shape) v.push_back({QString(), tr("Transformation manuelle"), {}, false});
         else cmd("edit.freeTransform");
         cmd("select.transformSelection");
         sep();

@@ -28037,6 +28037,41 @@ private slots:
         QDir(shortcutSetsFolder()).removeRecursively();
     }
 
+    // Menu d'une sélection : Transformation manuelle grisée sur une forme visible et sans verrou, en RVB 8 bits (PhotoCraft #27744)
+    void selectionMenuOnShape()
+    {
+        MainWindow w;
+        w.resize(1100, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 150, true);
+        Session* s = canvas->session();
+        w.tools().shape.fill = Qt::red;
+        w.setTool(Tool::Rectangle);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 20));
+        QTest::mouseMove(canvas, at(90, 80));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(90, 80));
+        QVERIFY(s->doc().activeLayer() && s->doc().activeLayer()->shape);
+        s->doc().setSelection(img::Mask::rect(200, 150, {30, 30, 40, 40}));
+        w.setTool(Tool::RectMarquee);
+        const auto offered = [&] {
+            for (const auto& it : w.canvasContextItems({50, 50})) {
+                if (it.id == QLatin1String("edit.freeTransform")) return true;
+                if (it.label == QStringLiteral("Transformation manuelle")) return it.enabled;
+            }
+            return false;
+        };
+        QVERIFY(!offered());
+        const int k = s->doc().active();
+        s->doc().layer(k).locks = img::LockTransparency;
+        QVERIFY(offered());
+        s->doc().layer(k).locks = 0;
+        QVERIFY(!offered());
+        s->doc().layer(k).visible = false;
+        QVERIFY(offered());
+    }
+
     // La carte d'un outil attend 1,2 s que le pointeur s'arrête ; un appui l'annule (PhotoCraft #28434)
     void toolCardDelay()
     {
