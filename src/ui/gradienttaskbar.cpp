@@ -256,8 +256,8 @@ void GradientTaskBar::refresh()
 void GradientTaskBar::change(const img::FillContent& fill, const QString& label)
 {
     const auto* l = target();
-    if (!l || img::encodeFill(*l->fill) == img::encodeFill(fill)) return;
     Session* s = canvas_->session();
+    if (!l || img::encodeFill(*l->fill) == img::encodeFill(s->layerFill(s->doc().active(), fill))) return;
     const img::FillContent was = *l->fill;
     s->setLayerFill(s->doc().active(), fill);
     s->commit(label);

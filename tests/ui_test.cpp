@@ -33807,6 +33807,45 @@ private slots:
         s->markSaved({});
     }
 
+    // Dégradé d'un document en niveaux de gris : l'outil et le calque prennent les gris d'Édition › Remplir (PhotoCraft #32934)
+    void gradientInGrayDocument()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 60, true);
+        Session* s = c->session();
+        QVERIFY(img::convertMode(s->doc(), img::ColorMode::Grayscale, false, "Fond"));
+        const int red = img::swatchInDocument(s->doc().color, {255, 0, 0, 255}).r, blue = img::swatchInDocument(s->doc().color, {0, 0, 255, 255}).r;
+        QVERIFY(std::abs(red - 129) <= 2 && std::abs(blue - 71) <= 2);
+        w.setTool(Tool::Gradient);
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        w.tools().gradient.classic = true;
+        const auto drag = [&] {
+            const auto at = [&](double x) { return c->fromDoc({x, 30}).toPoint(); };
+            QTest::mousePress(c, Qt::LeftButton, {}, at(20));
+            QTest::mouseMove(c, at(100));
+            QTest::mouseMove(c, at(180));
+            QTest::mouseRelease(c, Qt::LeftButton, {}, at(180));
+        };
+        drag();
+        const img::Layer& flat = *s->doc().activeLayer();
+        QVERIFY(std::abs(flat.pixels.pixel(5, 30).r - red) <= 2 && std::abs(flat.pixels.pixel(195, 30).r - blue) <= 2);
+        w.tools().gradient.classic = false;
+        drag();
+        const auto stop = [&](size_t i) { return std::lround(s->doc().activeLayer()->fill->stops[i].second[0] * 255); };
+        QVERIFY(s->doc().activeLayer()->fill && s->doc().activeLayer()->fill->stops.size() >= 2);
+        QVERIFY(std::abs(stop(0) - red) <= 1);
+        // Un arrêt recoloré dans le calque aussi
+        img::FillContent fill = *s->doc().activeLayer()->fill;
+        fill.stops[0].second = {0, 0, 1};
+        s->setLayerFill(s->doc().active(), fill);
+        QVERIFY(std::abs(stop(0) - blue) <= 1 && s->doc().activeLayer()->fill->stops[0].second[2] == s->doc().activeLayer()->fill->stops[0].second[0]);
+        s->markSaved({});
+    }
+
     // Un calque de remplissage ou de réglage créé avec un tracé choisi est masqué par lui (PhotoCraft #1419, takes_path_mask)
     void fillMaskedByPath()
     {

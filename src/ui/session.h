@@ -750,6 +750,8 @@ public:
     int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
                         int opacityPercent, bool commitNow, bool byPath = false);
     void setLayerFill(int i, const img::FillContent& fill);
+    // Le remplissage tel que setLayerFill le pose : un dégradé en niveaux de gris y prend ses gris (PhotoCraft #32934)
+    img::FillContent layerFill(int i, img::FillContent fill) const;
     // La ligne, les Propriétés et la barre contextuelle partagent le même arrêt, hors historique.
     struct GradientStop {
         bool midpoint = false;

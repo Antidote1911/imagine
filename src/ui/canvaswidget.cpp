@@ -6705,7 +6705,7 @@ img::GradientOptions CanvasWidget::gradientOptions() const
     preset.smoothness = 1; // réglage de l'outil, comme ToolState::gradientStops
     if (session_->grayTarget() || session_->inQuickMask() ||
         !img::setLinearToolGradient(o, format, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency))
-        o.stops = tools_->gradientStops(grayChannel, light);
+        o.stops = tools_->gradientStops(grayChannel, light, grayChannel ? img::patternGrayTransform(session_->doc().color).get() : nullptr);
     o.dither = g.dither;
     o.fill.opacity = static_cast<float>(g.opacity) / 100.0f;
     o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);

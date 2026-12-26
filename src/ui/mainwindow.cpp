@@ -13824,6 +13824,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             setFillPattern(*content, *p);
         }
         if (!content->inks.all().empty() && d.color.format.mode != img::ColorMode::Cmyk) content->inks = {};
+        img::toneFillGradient(*content, d.color);
         const std::string name = img::atn::parted(op.text).first;
         s->newContentLayer(
             [&](img::Layer& l) {
@@ -14450,7 +14451,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         o.type = static_cast<img::GradientType>(std::clamp(static_cast<int>(op.v[4]) / 10, 0, static_cast<int>(img::GradientType::Diamond)));
         o.from = toToolColor(tools_.foreground);
         o.to = toToolColor(tools_.background);
-        o.stops = classic.gradientStops(false, img::linearLight(d.color.format));
+        const std::shared_ptr<const img::ColorTransform> tones = s->grayTarget() || s->inQuickMask() ? nullptr : img::patternGrayTransform(d.color);
+        o.stops = classic.gradientStops(false, img::linearLight(d.color.format), tones.get());
         if (!op.text.empty()) { // enregistré avec ses couleurs, comme l'outil les pose
             const auto look = img::atn::gradientLook(op);
             if (!look) return false;
@@ -14463,7 +14465,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             preset.smoothness = 1;
             const std::array<float, 3> none{};
             const bool gray = d.color.format.mode == img::ColorMode::Grayscale && (d.color.format.sample == img::SampleType::U8 || d.color.format.sample == img::SampleType::U16) && !s->grayTarget() && !s->inQuickMask();
-            if (s->grayTarget() || s->inQuickMask() || !img::setLinearToolGradient(o, d.color.format, preset, none, none, g.method, g.transparency)) o.stops = classic.gradientStops(gray, light);
+            if (s->grayTarget() || s->inQuickMask() || !img::setLinearToolGradient(o, d.color.format, preset, none, none, g.method, g.transparency)) o.stops = classic.gradientStops(gray, light, tones.get());
             o.fill.opacity = static_cast<float>(look->opacity) / 100.0f;
             o.fill.mode = usableMode(static_cast<img::BlendMode>(look->mode), s->targetHasTransparency(), true);
             if (const auto greyed = img::greyedLayerModes(d.color.format); std::ranges::find(greyed, o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;

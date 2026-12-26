@@ -1725,7 +1725,7 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
         if (!cur || rebuilding_) return;
         img::FillContent n = *cur;
         change(n);
-        if (img::encodeFill(n) == img::encodeFill(*cur)) return;
+        if (img::encodeFill(session_->layerFill(index, n)) == img::encodeFill(*cur)) return;
         const img::FillContent was = *cur;
         session_->setLayerFill(index, n);
         session_->commit(label);

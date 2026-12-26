@@ -32,6 +32,8 @@ struct GradientPreset {
     bool operator==(const GradientPreset&) const = default;
 };
 
+class ColorTransform;
+
 struct GradientGroup {
     bool operator==(const GradientGroup&) const = default;
     std::string name;
@@ -51,9 +53,15 @@ enum class GradientFade { Layer, Tool, ToolMask };
 GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background,
                               GradientMethod method = GradientMethod::Classic, GradientFade fade = GradientFade::Layer);
 // Dégradé de l'outil (cuit à Lissage 100 %) dans la couche Gris d'un document en niveaux de gris 8 ou 16 bits, arrêts
-// opaques en mode Normal (PhotoCraft #17542) : les couleurs deviennent d'abord des gris (Rec. 601, comme une couleur
-// peinte), puis Lisse et Perceptive suivent les courbes mesurées sur Photoshop entre ces gris
-GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method);
+// opaques en mode Normal (PhotoCraft #17542) : les couleurs deviennent d'abord des gris (tones : ceux d'Édition › Remplir,
+// #32934 ; sans lui, Rec. 601, comme une couleur peinte), puis Lisse et Perceptive suivent les courbes mesurées sur Photoshop entre ces gris
+GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method,
+                               const ColorTransform* tones = nullptr);
+// Dégradé de l'outil sur les pixels d'un document en gris (PhotoCraft #32934). Classique et Rayures mélangent les gris des
+// couleurs ; Lisse, Perceptive et Linéaire mélangent les couleurs, dont chacune prend ensuite son gris. grayChannel : les
+// courbes mesurées de grayToolGradient, pour des arrêts gris ou une méthode qui mélange les gris
+GradientStops tonedToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method,
+                                const ColorTransform& tones, bool grayChannel);
 // Couleur du dégradé à la position t (0 à 1)
 std::array<float, 4> sampleGradient(const GradientStops& stops, float t);
 

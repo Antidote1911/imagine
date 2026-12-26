@@ -547,7 +547,7 @@ void CanvasWidget::liveGradientCommit(int layer, const img::FillContent& f, cons
 {
     if (layer < 0 || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).fill) return;
     const img::FillContent was = before ? *before : *session_->doc().layer(layer).fill;
-    const bool same = sameFill(was, f);
+    const bool same = sameFill(was, session_->layerFill(layer, f));
     session_->setLayerFill(layer, f);
     if (!same || always) {
         session_->commit(label);

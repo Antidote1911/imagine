@@ -608,13 +608,21 @@ struct ToolState {
     bool hideColorSamplers = false;
     // Arrêts du dégradé de l'outil Dégradé, avec les couleurs de premier plan et d'arrière-plan du moment.
     // light : document 32 bits, sans borne. grayChannel : peint sur les pixels d'un document en niveaux de gris 8 ou 16 bits (PhotoCraft #17542)
-    img::GradientStops gradientStops(bool grayChannel = false, bool light = false) const
+    // tones : les gris d'Édition › Remplir, que ces pixels prennent (PhotoCraft #32934)
+    img::GradientStops gradientStops(bool grayChannel = false, bool light = false, const img::ColorTransform* tones = nullptr) const
     {
         const auto rgb = [light](const QColor& c) { return toolRgb(c, light); };
         // Cuits selon la Méthode à Lissage 100 %, comme le tracé de PhotoCraft (paint.gradient, #12004)
         img::GradientPreset preset = gradient.preset;
         preset.smoothness = 1;
         const bool opaque = !gradient.transparency || std::all_of(preset.opacity.begin(), preset.opacity.end(), [](const auto& o) { return o.second >= 1; });
+        if (tones) {
+            img::GradientStops grey = img::tonedToolGradient(preset, rgb(foreground), rgb(background), gradient.method, *tones,
+                                                             grayChannel && opaque && gradient.mode == img::BlendMode::Normal);
+            if (!gradient.transparency)
+                for (auto& s : grey) s.second[3] = 1.0f;
+            return grey;
+        }
         if (grayChannel && opaque && gradient.mode == img::BlendMode::Normal && gradient.method != img::GradientMethod::Stripes) {
             img::GradientStops grey = img::grayToolGradient(preset, rgb(foreground), rgb(background), gradient.method);
             for (auto& s : grey) s.second[3] = 1.0f;

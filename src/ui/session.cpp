@@ -9998,7 +9998,9 @@ int Session::fillBehind(const std::array<float, 3>& rgb, const QString& name)
 int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
                           bool commitNow, bool byPath)
 {
-    return newContentLayer([&fill](img::Layer& l) { l.fill = std::make_shared<const img::FillContent>(fill); }, name, kindName, mode, opacityPercent,
+    img::FillContent content = fill;
+    img::toneFillGradient(content, doc_.color);
+    return newContentLayer([&content](img::Layer& l) { l.fill = std::make_shared<const img::FillContent>(content); }, name, kindName, mode, opacityPercent,
                            commitNow, byPath);
 }
 
@@ -10229,7 +10231,9 @@ int Session::liveGradientLayer(const img::FillContent& fill, const QString& base
     // Le calque vide garde son nom, sa place, sa couleur, son écrêtage, son lien, son style et ses options de fusion ; le
     // mode et l'opacité sont ceux du dégradé dynamique (Normal, 100 %)
     img::Layer& l = doc_.layer(convert);
-    l.fill = std::make_shared<const img::FillContent>(fill);
+    img::FillContent content = fill;
+    img::toneFillGradient(content, doc_.color);
+    l.fill = std::make_shared<const img::FillContent>(std::move(content));
     l.blend = img::BlendMode::Normal;
     l.opacity = 255;
     l.psd.reset(); // ses blocs d'origine le rouvriraient comme calque de pixels
@@ -10273,10 +10277,19 @@ void Session::selectGradientStop(GradientStop stop)
     emit gradientSelectionChanged();
 }
 
+img::FillContent Session::layerFill(int i, img::FillContent fill) const
+{
+    if (fill.kind != img::FillContent::Kind::Gradient || i < 0 || i >= doc_.layerCount() || doc_.layer(i).shape) return fill;
+    // Le dégradé modifié est celui du dernier état : un aperçu n'a pas de couleurs à garder
+    const img::Layer* before = history_.currentLayer(doc_.layer(i).uid);
+    img::toneFillGradient(fill, doc_.color, before ? before->fill.get() : nullptr);
+    return fill;
+}
+
 void Session::setLayerFill(int i, const img::FillContent& fill)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).fill) return;
-    doc_.layer(i).fill = std::make_shared<const img::FillContent>(fill);
+    doc_.layer(i).fill = std::make_shared<const img::FillContent>(layerFill(i, fill));
     emit pixelsChanged(docRect());
 }
 

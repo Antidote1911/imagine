@@ -466,6 +466,16 @@ std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& 
     return ColorTransform::make(IccProfile::builtin("srgb"), IccProfile::builtin("sgray"));
 }
 
+std::array<float, 3> grayTone(const ColorTransform& t, const std::array<float, 3>& rgb)
+{
+    if (rgb[0] == rgb[1] && rgb[1] == rgb[2]) return rgb;
+    float out[4] = {};
+    t.exact(rgb.data(), out);
+    if (!std::isfinite(out[0])) return rgb;
+    const float g = std::clamp(out[0], 0.f, 1.f);
+    return {g, g, g};
+}
+
 static std::optional<float> grayIn(const IccProfilePtr& to, Rgba8 color)
 {
     const auto t = ColorTransform::make(IccProfile::builtin("srgb"), to);

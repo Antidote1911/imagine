@@ -18688,6 +18688,50 @@ static void testGradientPresets()
             CHECK(c[0] == c[1] && c[1] == c[2] && c[0] <= 0.2991f && c[0] >= 0.1139f);
         }
     }
+    // Les couleurs prennent le gris d'Édition › Remplir (PhotoCraft #32934) : rouge vers bleu mesuré sur Photoshop, outil et calque
+    {
+        img::DocumentColor gray;
+        gray.format = {img::ColorMode::Grayscale, img::SampleType::U8};
+        const auto tones = img::patternGrayTransform(gray);
+        const float red = static_cast<float>(img::swatchInDocument(gray, {255, 0, 0, 255}).r), blue = static_cast<float>(img::swatchInDocument(gray, {0, 0, 255, 255}).r);
+        img::GradientPreset two = groups[0].items[0];
+        two.smoothness = 1;
+        const auto ramp = [&](img::GradientMethod m, bool channel) { return img::tonedToolGradient(two, {1, 0, 0}, {0, 0, 1}, m, *tones, channel); };
+        const int tool[11] = {129, 125, 121, 116, 111, 105, 99, 93, 86, 78, 71}, layer[11] = {129, 124, 118, 111, 105, 99, 93, 87, 81, 75, 71};
+        for (int i = 0; i < 11; ++i) CHECK(std::abs(img::sampleGradient(ramp(img::GradientMethod::Smooth, true), static_cast<float>(i) / 10)[0] * 255 - static_cast<float>(tool[i])) <= 2);
+        for (const auto m : {img::GradientMethod::Smooth, img::GradientMethod::Perceptual, img::GradientMethod::Linear, img::GradientMethod::Classic})
+            for (const bool channel : {true, false}) {
+                const auto s = ramp(m, channel);
+                CHECK(std::abs(img::sampleGradient(s, 0)[0] * 255 - red) <= 1 && std::abs(img::sampleGradient(s, 1)[0] * 255 - blue) <= 1);
+                if (m == img::GradientMethod::Classic) CHECK(std::abs(img::sampleGradient(s, 0.5f)[0] * 255 - (red + blue) / 2) <= 1.5f);
+            }
+        img::FillContent f;
+        f.kind = img::FillContent::Kind::Gradient;
+        f.method = img::GradientMethod::Smooth, f.smoothness = 1;
+        f.stops = {{0.f, {1, 0, 0}}, {1.f, {0, 0, 1}}};
+        img::FillContent made = f;
+        img::toneFillGradient(made, gray);
+        const auto baked = img::resolveGradient(img::fillGradientPreset(made), {}, {}, made.method);
+        for (int i = 0; i < 11; ++i) CHECK(std::abs(img::sampleGradient(baked, static_cast<float>(i) / 10)[0] * 255 - static_cast<float>(layer[i])) <= 2);
+        // Les mêmes couleurs ne changent rien ; une modification garde les gris qui y sont, même faits autrement
+        img::FillContent again = f;
+        img::toneFillGradient(again, gray, &made);
+        CHECK(again.stops == made.stops);
+        img::FillContent old = f;
+        old.stops = {{0.f, {0.2003f, 0.2003f, 0.2003f}}, {0.5f, {0.201f, 0.201f, 0.201f}}, {1.f, {1, 0, 0}}};
+        img::FillContent edited = old;
+        const float dark = 0x33 / 255.f;
+        edited.stops = {{0.f, {dark, dark, dark}}, {0.5f, {dark, dark, dark}}, {0.8f, {1, 0, 0}}, {1.f, {0, 0, 1}}};
+        img::toneFillGradient(edited, gray, &old);
+        CHECK(edited.stops[0].second == old.stops[0].second && edited.stops[1].second == old.stops[1].second && edited.stops[2].second == old.stops[2].second);
+        CHECK(edited.stops[3].second == made.stops[1].second);
+        for (const auto format : {img::PixelFormat{img::ColorMode::Rgb, img::SampleType::U8}, img::PixelFormat{img::ColorMode::Grayscale, img::SampleType::F32}}) {
+            gray.format = format;
+            again = f;
+            img::toneFillGradient(again, gray);
+            CHECK(again.stops == f.stops);
+        }
+    }
     // Méthodes de l'outil (PhotoCraft #12004) : noir vers blanc tracé de x 100 à 700, rouge lu à x 100, 160… 700
     struct Measure {
         img::GradientMethod method;

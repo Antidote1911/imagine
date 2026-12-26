@@ -88,6 +88,8 @@ std::optional<std::array<float, 3>> swatchInks(const DocumentColor& c, const std
 // Du sRVB au gris d'un document 8 ou 16 bits dans l'espace de gris par défaut, à la courbe du sRVB : ce que prennent les
 // motifs en couleur (PhotoCraft, PatternSpace::ProfileGray) ; nullptr ailleurs
 std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c);
+// Une couleur (sRVB) passée au gris d'Édition › Remplir par ce transfert ; un gris garde son niveau (PhotoCraft #32934)
+std::array<float, 3> grayTone(const ColorTransform& t, const std::array<float, 3>& rgb);
 
 // ---------------------------------------------------------------- ouverture
 enum class OpenAction : uint8_t { Preserve, Convert, Discard, AssignWorking };

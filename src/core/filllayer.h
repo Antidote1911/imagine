@@ -20,6 +20,7 @@
 
 namespace img {
 
+struct DocumentColor;
 struct PixelClip;
 
 enum class GradientType : uint8_t { Linear, Radial, Angle, Reflected, Diamond };
@@ -62,6 +63,9 @@ struct FillContent {
 // Le dégradé prend les arrêts, la transparence et le lissage d'un dégradé prédéfini, et l'inverse
 void setFillGradient(FillContent& f, const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background);
 GradientPreset fillGradientPreset(const FillContent& f);
+// Un calque Dégradé d'un document en gris 8 ou 16 bits prend, pour chaque couleur, le gris qu'Édition › Remplir pose, au
+// niveau entier ; before : le dégradé modifié, dont les couleurs gardent leur gris (PhotoCraft #32934). Rien ailleurs
+void toneFillGradient(FillContent& f, const DocumentColor& c, const FillContent* before = nullptr);
 
 // Position (0 à 1) d'un dégradé de remplissage au centre du pixel (x, y), cadre frame (règles de PhotoCraft,
 // mesurées sur Photoshop : extrémités du linéaire et du réfléchi calées sur des pixels entiers)

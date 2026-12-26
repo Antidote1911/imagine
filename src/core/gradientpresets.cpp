@@ -1,6 +1,7 @@
 #include "gradientpresets.h"
 
 #include "color.h"
+#include "colormanage.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -273,12 +274,13 @@ GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> fore
     return out;
 }
 
-GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method)
+GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method,
+                               const ColorTransform* tones)
 {
     GradientPreset grey = g;
     for (auto& c : grey.colors) {
         const std::array<float, 3> rgb = c.source == GradientPreset::Source::Foreground ? foreground : c.source == GradientPreset::Source::Background ? background : c.rgb;
-        const float v = rgbToGray(rgb);
+        const float v = tones ? grayTone(*tones, rgb)[0] : rgbToGray(rgb);
         c = {c.location, GradientPreset::Source::Rgb, {v, v, v}};
     }
     if (method != GradientMethod::Smooth && method != GradientMethod::Perceptual) {
@@ -318,6 +320,29 @@ GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> for
     }
     if (!stops.empty()) out.push_back(stops.back());
     return out;
+}
+
+GradientStops tonedToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method,
+                                const ColorTransform& tones, bool grayChannel)
+{
+    GradientPreset p = g;
+    bool colored = false;
+    for (auto& c : p.colors) {
+        c.rgb = c.source == GradientPreset::Source::Foreground ? foreground : c.source == GradientPreset::Source::Background ? background : c.rgb;
+        c.source = GradientPreset::Source::Rgb;
+        colored = colored || c.rgb[0] != c.rgb[1] || c.rgb[1] != c.rgb[2];
+    }
+    const bool blendsColors = colored && method != GradientMethod::Classic && method != GradientMethod::Stripes;
+    if (grayChannel && !blendsColors && method != GradientMethod::Stripes) return grayToolGradient(p, foreground, background, method, &tones);
+    if (!blendsColors)
+        for (auto& c : p.colors) c.rgb = grayTone(tones, c.rgb);
+    GradientStops stops = resolveGradient(p, foreground, background, method, GradientFade::Tool);
+    if (blendsColors)
+        for (auto& [t, c] : stops) {
+            const std::array<float, 3> v = grayTone(tones, {c[0], c[1], c[2]});
+            c = {v[0], v[1], v[2], c[3]};
+        }
+    return stops;
 }
 
 std::array<float, 4> sampleGradient(const GradientStops& stops, float t)

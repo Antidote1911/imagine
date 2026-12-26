@@ -1,5 +1,6 @@
 #include "filllayer.h"
 
+#include "colormanage.h"
 #include "pattern.h"
 #include "pixelsource.h"
 
@@ -215,6 +216,40 @@ GradientPreset fillGradientPreset(const FillContent& f)
     g.opacityMidpoints = f.opacityMidpoints;
     g.smoothness = f.smoothness;
     return g;
+}
+
+void toneFillGradient(FillContent& f, const DocumentColor& c, const FillContent* before)
+{
+    if (f.kind != FillContent::Kind::Gradient) return;
+    const std::shared_ptr<const ColorTransform> tones = patternGrayTransform(c);
+    if (!tones) return;
+    static const std::vector<std::pair<float, std::array<float, 3>>> kNone;
+    const auto& kept = before && before->kind == FillContent::Kind::Gradient ? before->stops : kNone;
+    const auto shown = [](const std::array<float, 3>& v) { // ce que l'éditeur montre et rend
+        std::array<long, 3> o{};
+        for (size_t i = 0; i < 3; ++i) o[i] = std::lround(std::clamp(v[i], 0.f, 1.f) * 255);
+        return o;
+    };
+    // Dans l'ordre : la même couleur, puis celle qui se montre pareille à la même place, puis la première qui se montre pareille
+    const auto known = [&](float at, const std::array<float, 3>& v) -> const std::array<float, 3>* {
+        for (const auto& [t, k] : kept)
+            if (k == v) return &k;
+        const std::array<float, 3>* first = nullptr;
+        for (const auto& [t, k] : kept) {
+            if (shown(k) != shown(v)) continue;
+            if (t == at) return &k;
+            if (!first) first = &k;
+        }
+        return first;
+    };
+    for (auto& [t, v] : f.stops) {
+        if (const auto* k = known(t, v)) {
+            v = *k;
+            continue;
+        }
+        const std::array<float, 3> g = grayTone(*tones, v);
+        if (g != v) v.fill(std::round(g[0] * 255) / 255);
+    }
 }
 
 namespace {
