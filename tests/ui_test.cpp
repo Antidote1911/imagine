@@ -17552,7 +17552,8 @@ private slots:
         // Deux calques, ou Magnétisme › Calques désactivé : la place de départ n'attire pas
         s->setLayerSelection({other, moving}, moving);
         QCOMPARE(release(504).top, 504);
-        s->setActiveLayer(moving);
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(2)); // annuler garde les calques choisis (PhotoCraft #1356)
+        s->setLayerSelection({moving}, moving);
         w.command(QStringLiteral("view.snapTo.layers"))->trigger();
         QCOMPARE(release(504).top, 504);
         w.command(QStringLiteral("view.snapTo.layers"))->trigger();
@@ -53919,7 +53920,9 @@ private slots:
             QVERIFY(ActionsPanel::toolRecording());
             auto* list = layers->findChild<QListWidget*>();
             QTRY_COMPARE(list->count(), s->doc().layerCount());
-            list->setCurrentRow(list->count() - 2); // annuler a rendu le calque de texte
+            QCOMPARE(s->doc().active(), 1); // annuler garde le calque choisi juste avant le trait (PhotoCraft #1356)
+            list->setCurrentRow(0); // l'action, elle, doit encore le choisir : le calque de texte était actif
+            list->setCurrentRow(list->count() - 2);
             QCOMPARE(s->doc().active(), 1);
             const QImage bare = s->render();
             w.tools().foreground = QColor(20, 60, 220);
@@ -65969,6 +65972,7 @@ private slots:
             s->finishLate();
             QVERIFY(img::staleDisplaceLinks(s->doc()).empty());
             const auto layer = s->doc().layer(scene.indexOf(filter)).filterLayer;
+            s->setActiveLayer(scene.indexOf(scene.map)); // celui qu'annuler rendra
             const QImage idle = scene.canvas->grab().toImage();
             moveMap(scene, 600);
             QTRY_VERIFY_WITH_TIMEOUT(settled(s), 60000);
