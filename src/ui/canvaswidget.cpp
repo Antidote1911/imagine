@@ -10026,13 +10026,16 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau et la Gomme sans accumulation
-    // et le Crayon (PhotoCraft #31976, #17608, #33021, #33097)
+    // et le Crayon, la Goutte d'eau et le Tampon de duplication (PhotoCraft #31976, #17608, #33021, #33097, #33408, #33270)
     const auto keeps = [this] {
+        if (retouch_) return tools_->tool == Tool::Blur && !(pressMods_ & Qt::AltModifier); // Alt en fait la Netteté, non mesurée
+        if (!stroke_ || heal_) return false;
+        if (tools_->tool == Tool::CloneStamp) return true; // l'aérographe n'y fait rien
         const bool airless = !stroke_->settings().buildUp;
         if (tools_->tool == Tool::Eraser) return !strokeFromHistory_ && (airless || tools_->eraserMode != EraserMode::Brush); // Crayon et Pavé n'ont pas d'aérographe
         return !strokeErases_ && (tools_->tool == Tool::Pencil || (tools_->tool == Tool::Brush && airless));
     };
-    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint && (art_ || (stroke_ && !penDown_ && keeps()))) {
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint && (art_ || (!penDown_ && keeps()))) {
         pointerRelease();
         return;
     }

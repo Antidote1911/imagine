@@ -50190,8 +50190,8 @@ private slots:
 
     // Correcteurs : la réparation se calcule à part. Le trait suivant n'attend pas, et annuler, enregistrer ou fermer pendant le
     // calcul trouve tous les traits dans l'historique, avec les pixels d'un calcul sur place
-    // Échap pendant un trait que PhotoCraft ne garde pas (stylet, aérographe, et les outils autres que le Pinceau, le Crayon et la
-    // Forme d'historique artistique) : le document redevient celui d'avant l'appui, sans étape, et le relâchement ne fait rien
+    // Échap pendant un trait que PhotoCraft ne garde pas (stylet, aérographe, et les outils autres que le Pinceau, le Crayon, la
+    // Gomme, le Tampon de duplication, la Goutte d'eau et la Forme d'historique artistique) : le document redevient celui d'avant l'appui, sans étape, et le relâchement ne fait rien
     void escapeDropsStroke_data()
     {
         QTest::addColumn<Tool>("tool");
@@ -50208,14 +50208,14 @@ private slots:
         row("Gomme au stylet", Tool::Eraser, "stylet");
         row("Gomme, aérographe", Tool::Eraser, "aérographe");
         row("Gomme d'arrière-plan sur l'Arrière-plan", Tool::BackgroundEraser, "fond");
-        row("Tampon de duplication", Tool::CloneStamp);
+        row("Tampon de duplication au stylet", Tool::CloneStamp, "stylet");
         row("Tampon de motif", Tool::PatternStamp);
         row("Forme d'historique", Tool::HistoryBrush);
         row("Pinceau mélangeur", Tool::MixerBrush);
         row("Pinceau mélangeur lissé", Tool::MixerBrush, "lissé");
         row("Remplacement de couleur", Tool::ColorReplacement);
         row("Densité +", Tool::Burn);
-        row("Goutte d'eau", Tool::Blur);
+        row("Goutte d'eau au stylet", Tool::Blur, "stylet");
         row("Doigt", Tool::Smudge);
         row("Correcteur", Tool::Healing);
         row("Correcteur localisé", Tool::SpotHealing);
@@ -55900,6 +55900,39 @@ private slots:
         }
         w.tools().eraserMode = EraserMode::Brush;
         w.tools().eraser.buildUp = false;
+        while (s->history().index() > plain) s->undo();
+        // Le Tampon de duplication et la Goutte d'eau aussi (#33270, #33408)
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({0, 0, 100, 30}, {0, 0, 255, 255});
+        for (int x = 0; x < 100; x += 2) d.activeLayer()->pixels.fillRect({x, 45, 1, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Image"));
+        for (const Tool tool : {Tool::CloneStamp, Tool::Blur}) {
+            w.setTool(tool);
+            img::BrushSettings& b = w.tools().activeBrush();
+            b.size = 5, b.hardness = 1;
+            b.smoothing.enabled = false;
+            CloneSlot& slot = w.tools().clone.slot();
+            slot.owner = s;
+            slot.source = QPointF(10, 10);
+            slot.offset.reset();
+            const img::Plane was = *d.activeLayer();
+            const auto changed = [&](int x) {
+                for (int k = x; k < x + 2; ++k)
+                    if (!(d.activeLayer()->pixelAt(k, 50) == was.pixelAt(k, 50))) return true;
+                return false;
+            };
+            const int before = s->history().index();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 50));
+            QTest::mouseMove(canvas, at(30, 50));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!canvas->isStroking());
+            QCOMPARE(s->history().index(), before + 1);
+            QTest::mouseMove(canvas, at(80, 50));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 50));
+            QVERIFY(changed(10) && changed(26) && !changed(60) && !changed(79));
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+        }
         while (s->history().index() > plain) s->undo();
         w.setTool(Tool::Brush);
 
