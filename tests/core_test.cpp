@@ -17002,6 +17002,23 @@ static void testRemoveStrokes()
     result(chosen, strokes, img::Mask::rect(120, 80, {0, 0, 60, 80})); // hors de la sélection, rien ne bouge
     CHECK(!dark(chosen, 35) && dark(chosen, 85));
 
+    // Rien ne change au-delà de la pointe (PhotoCraft #9987)
+    {
+        img::Plane plain = scene();
+        const img::Plane before = plain;
+        img::RemoveArea dab;
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 120; ++x)
+                if (std::hypot(x + 0.5 - 35, y + 0.5 - 35) <= 20) dab.mask.pixels.fillRect({x, y, 1, 1}, {255, 255, 255, 255});
+        plain.pixels.fillRect({35, 55, 1, 1}, {0, 90, 0, 255}); // juste sous la pointe
+        result(plain, {dab}, {});
+        bool kept = plain.pixels.pixel(35, 55) == img::Rgba8{0, 90, 0, 255};
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 120; ++x)
+                if (std::hypot(x + 0.5 - 35, y + 0.5 - 35) > 20 && !(x == 35 && y == 55)) kept = kept && plain.pixels.pixel(x, y) == before.pixels.pixel(x, y);
+        CHECK(kept && !dark(plain, 35));
+    }
+
     // L'herbe sous un fond flou de même couleur moyenne : le trou de l'herbe reçoit de l'herbe, grâce aux descripteurs de
     // texture (sans eux, le fond uni l'emporte). Le reste ne bouge pas, et le calcul sur un seul fil donne la même chose
     const int w = 240, h = 180;

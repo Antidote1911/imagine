@@ -2357,8 +2357,8 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const P
         for (size_t i = 0; i < n; ++i)
             if (!reached[i]) hole[i] = 1;
     }
-    hole = dilate(w, h, hole, 2); // le bord adouci et le halo de l'objet partent avec lui
-    stamp(true, 0); // les traits soustraits, sans élargissement
+    // La pointe seule, bord adouci compris : rien ne change au-delà (PhotoCraft #9987)
+    stamp(true, 0); // les traits soustraits
     std::vector<float> weight(n, 1.0f);
     bool rest = false;
     for (size_t i = 0; i < n; ++i) {
