@@ -23,6 +23,8 @@ struct Report {
     bool textureScale = false;                  // motif réduit dont l'échelle dépasserait 1 000 %
     bool unsupportedTool = false;
     bool responseCurves = false; // à l'export : le format n'a pas de courbes de réponse
+    bool capturedFlow = false;   // à l'export : la pâleur du Transfert est passée dans le Flux des réglages d'outil gardés
+    bool faint = false;          // à l'export : une forme pâle sans réglages d'outil reçoit un Flux seul, que d'autres logiciels prennent pour eux
 };
 
 // Lecture des versions 1, 2 et 6 à 10. Un résultat vide indique un échec.

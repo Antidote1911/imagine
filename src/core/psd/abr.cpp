@@ -270,6 +270,65 @@ void readPose(const Descriptor& d, BrushPose& p)
     p.overridePressure = d.flag("overridePosePressure", false);
 }
 
+// Le Flux et la dynamique de flux que le fichier reçoit. Il n'a pas de courbes de réponse : une courbe qui ne fait que pâlir la
+// forme passe dans le Flux. C'est celle qui donne la même quantité à chaque touche, et la droite partie de zéro selon la
+// pression qui finit sous 100 % (PhotoCraft file_flow)
+struct FileFlow {
+    float flow = 1;
+    BrushDynamic dynamic;
+};
+FileFlow fileFlow(const BrushPreset& p)
+{
+    // Une forme sans réglages d'outil garde le Flux de l'outil : celui qu'elle contient ne sert pas
+    const float base = p.capturesToolSettings ? p.brush.flow : 1;
+    const BrushDynamic& d = p.brush.transfer.flow;
+    const auto points = d.curve.points();
+    const bool curved = d.control != BrushControl::Off && d.control != BrushControl::InitialDirection && d.control != BrushControl::Direction;
+    if (!p.brush.transfer.enabled || !curved || points.size() < 2) return {base, d};
+    const auto [x0, y0] = points.front();
+    const auto [x1, y1] = points.back();
+    const float minimum = std::clamp(d.minimum, 0.0f, 1.0f), top = minimum + (1 - minimum) * y1;
+    // Un pour-cent entier : une forme pâle ne doit pas s'arrondir à une forme qui ne peint rien
+    const float scaled = base * top > 0 ? std::max(base * top, 0.01f) : 0;
+    // La gigue ne descend pas sous le Minimum, qui est tout ce qu'une courbe nulle laisse
+    if (y0 == y1 && (y1 == 0 || d.jitter <= 0)) return {scaled, {}};
+    const float end = y1;
+    const bool straight = x0 == 0 && y0 == 0 && x1 == 1 && std::ranges::all_of(points, [end](const auto& q) { return std::abs(q.second - q.first * end) < 1e-4f; });
+    if (d.control != BrushControl::PenPressure || !straight || y1 >= 1) return {base, d};
+    BrushDynamic out = d;
+    out.curve = {};
+    out.minimum = minimum / top; // une part du Flux : elle grandit quand il baisse
+    return {scaled, out};
+}
+int wholePercent(float v) { return static_cast<int>(std::lround(v * 100)); }
+
+// L'inverse, pour une forme sans réglages d'outil : la dynamique qui peint à strength du Flux de l'outil
+std::optional<BrushDynamic> faintDynamic(BrushDynamic d, float strength)
+{
+    using Points = std::vector<std::pair<float, float>>;
+    if (d.control == BrushControl::Off && d.jitter <= 0) {
+        // Un Fondu dont la réponse reste nulle tient le Minimum dès la première touche
+        d.control = BrushControl::Fade;
+        d.fadeSteps = 1;
+        d.minimum = strength;
+        d.curve = ResponseCurve(Points{{0.f, 0.f}, {1.f, 0.f}});
+        return d;
+    }
+    if (d.control != BrushControl::PenPressure) return std::nullopt;
+    d.minimum = std::clamp(d.minimum, 0.0f, 1.0f) * strength;
+    d.curve = ResponseCurve(Points{{0.f, 0.f}, {1.f, d.minimum < 1 ? (strength - d.minimum) / (1 - d.minimum) : 1.f}});
+    return d;
+}
+
+// Le Flux d'options d'outil qui ne contiennent que lui, sous 100 %
+std::optional<float> loneFlow(const Descriptor& o)
+{
+    if (o.classId != "PbTl" || o.items.size() != 2 || !o.get("brushPreset") || !o.get("flow")) return std::nullopt;
+    const double flow = o.number("flow", 100);
+    if (!(flow >= 0 && flow < 100)) return std::nullopt;
+    return static_cast<float>(flow / 100);
+}
+
 void readSettings(const Descriptor& d, BrushPreset& p, Bitmaps& bitmaps, Report& report)
 {
     BrushSettings& b = p.brush;
@@ -307,7 +366,11 @@ void readSettings(const Descriptor& d, BrushPreset& p, Bitmaps& bitmaps, Report&
     b.noise = d.flag("Nose", false);
     b.wetEdges = d.flag("Wtdg", false);
     b.buildUp = d.flag("Rpt ", false);
-    if (const Descriptor* o = d.obj("toolOptions")) {
+    // Un Flux seul est la pâleur d'une forme sans réglages d'outil : elle retourne dans le Transfert, et la barre d'options reste
+    const Descriptor* o = d.obj("toolOptions");
+    if (const auto strength = o ? loneFlow(*o) : std::nullopt)
+        if (const auto faint = faintDynamic(b.transfer.flow, *strength)) b.transfer.enabled = true, b.transfer.flow = *faint, o = nullptr;
+    if (o) {
         p.capturesToolSettings = true;
         b.opacity = fraction(*o, "Opct", 1);
         b.flow = fraction(*o, "flow", 1);
@@ -601,9 +664,10 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
     encodeTexture(d, b.texture, ids);
     d.with("protectTexture", Value::boolean(b.protectTexture));
     encodePose(d, b.pose);
+    const FileFlow paint = fileFlow(p);
     d.with("usePaintDynamics", Value::boolean(b.transfer.enabled));
     if (b.transfer.enabled) {
-        d.with("prVr", encodeDynamic(b.transfer.flow)).with("opVr", encodeDynamic(b.transfer.opacity))
+        d.with("prVr", encodeDynamic(paint.dynamic)).with("opVr", encodeDynamic(b.transfer.opacity))
             .with("wtVr", encodeDynamic(b.transfer.wetness)).with("mxVr", encodeDynamic(b.transfer.mix));
     }
     const auto& c = b.colorDynamics;
@@ -616,7 +680,7 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
     if (p.capturesToolSettings) {
         const auto& s = b.smoothing;
         Descriptor o("PbTl");
-        o.with("brushPreset", Value::boolean(true)).with("flow", Value::integer(static_cast<int>(std::lround(b.flow * 100))))
+        o.with("brushPreset", Value::boolean(true)).with("flow", Value::integer(wholePercent(paint.flow)))
             .with("Md  ", blendValue(b.mode)).with("Opct", Value::integer(static_cast<int>(std::lround(b.opacity * 100))))
             .with("smoothing", Value::boolean(s.enabled)).with("smoothingValue", Value::dbl(s.amount * 100.0))
             .with("smoothingRadiusMode", Value::boolean(s.pulledString)).with("smoothingCatchup", Value::boolean(s.catchUp))
@@ -624,6 +688,11 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
             .with("usePressureOverridesSize", Value::boolean(b.pressureSize)).with("usePressureOverridesOpacity", Value::boolean(b.pressureOpacity));
         if (blendFromId(o.enumValue("Md  ")) != b.mode || b.pressureFlow) report.unsupportedTool = true;
         d.with("toolOptions", Value::obj(std::move(o)));
+        report.capturedFlow |= wholePercent(paint.flow) != wholePercent(b.flow);
+    } else if (wholePercent(paint.flow) < 100) {
+        // Le fichier n'a pas d'autre place pour la pâleur ; la lecture la remet dans le Transfert
+        d.with("toolOptions", Value::obj(Descriptor("PbTl").with("brushPreset", Value::boolean(true)).with("flow", Value::integer(wholePercent(paint.flow)))));
+        report.faint = true;
     }
     report.unsupportedTool |= b.aliased || b.square || (b.buildUp && b.buildUpRate != 10);
     const auto curved = [](bool on, std::initializer_list<const BrushDynamic*> all) {
@@ -631,7 +700,7 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
     };
     report.responseCurves |= curved(shape.enabled, {&shape.size, &shape.roundness}) || curved(scatter.enabled, {&scatter.scatter, &scatter.countJitter}) ||
                              curved(b.texture.enabled, {&b.texture.depthJitter}) || curved(c.enabled, {&c.fgBg}) ||
-                             curved(b.transfer.enabled, {&b.transfer.opacity, &b.transfer.flow, &b.transfer.wetness, &b.transfer.mix});
+                             curved(b.transfer.enabled, {&b.transfer.opacity, &paint.dynamic, &b.transfer.wetness, &b.transfer.mix});
     return d;
 }
 

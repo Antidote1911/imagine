@@ -2224,6 +2224,14 @@
         <source>Le fichier ABR ne conserve pas les courbes de réponse.</source>
         <translation>The ABR file does not keep response curves.</translation>
     </message>
+    <message>
+        <source>Le Flux gardé par une forme pâle change : le fichier ABR n&apos;a qu&apos;un Flux pour les deux.</source>
+        <translation>The Flow captured by a faint brush changes: the ABR file has a single Flow for both.</translation>
+    </message>
+    <message>
+        <source>D&apos;autres logiciels peuvent changer les réglages de l&apos;outil en choisissant une forme pâle.</source>
+        <translation>Other applications may change the tool settings when a faint brush is picked.</translation>
+    </message>
 </context>
 <context>
     <name>BrushSettingsPanel</name>

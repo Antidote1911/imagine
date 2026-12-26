@@ -6597,6 +6597,43 @@ static void testAbr()
         CHECK(t.shapeDynamics == b.shapeDynamics && t.scattering == b.scattering && t.transfer == b.transfer);
         CHECK(t.colorDynamics == b.colorDynamics && t.smoothing == b.smoothing && t.noise && t.wetEdges && t.buildUp);
     }
+    // Une forme pâle garde sa pâleur dans le Flux du fichier, et revient sans toucher à la barre d'options (PhotoCraft
+    // abr_map/export/tests.rs)
+    {
+        const auto shown = [](const BrushDynamic& d, float pressure) { // la part du Flux à cette pression, sans gigue
+            const float v = d.control == BrushControl::Off ? 1 : d.curve.eval(d.control == BrushControl::Fade ? 1 : pressure);
+            return d.control == BrushControl::Off ? 1 : d.minimum + (1 - d.minimum) * v;
+        };
+        const auto faint = [](BrushControl control, float minimum, std::vector<std::pair<float, float>> points) {
+            BrushPreset p = builtinBrushPresets()[1];
+            p.brush.transfer.enabled = true;
+            p.brush.transfer.flow.control = control;
+            p.brush.transfer.flow.fadeSteps = 1;
+            p.brush.transfer.flow.minimum = minimum;
+            p.brush.transfer.flow.curve = ResponseCurve(points);
+            return p;
+        };
+        std::vector<BrushPreset> pale{faint(BrushControl::Fade, 0.1f, {{0, 0}, {1, 0}}), faint(BrushControl::PenPressure, 0, {{0, 0}, {1, 0.15f}}),
+                                      faint(BrushControl::PenPressure, 0.2f, {{0, 0}, {1, 0.5f}})};
+        pale[0].brush.flow = 0.5f; // sans réglages d'outil, ce Flux ne sert jamais
+        abr::Report r;
+        const auto got = abr::read(abr::write(pale, r), "g", report);
+        CHECK(got.size() == 3 && r.faint && !r.capturedFlow && !r.responseCurves);
+        for (size_t i = 0; i < got.size() && i < pale.size(); ++i) {
+            CHECK(!got[i].capturesToolSettings && got[i].brush.flow == 1 && got[i].brush.transfer.enabled);
+            for (const float v : {0.0f, 0.5f, 1.0f}) CHECK(std::abs(shown(got[i].brush.transfer.flow, v) - shown(pale[i].brush.transfer.flow, v)) < 1e-3f);
+        }
+        // Avec les réglages d'outil, le Flux gardé baisse, et le bilan le dit
+        pale[1].capturesToolSettings = true;
+        pale[1].brush.flow = 0.5f;
+        const auto kept = abr::read(abr::write(std::vector{pale[1]}, r), "g", report);
+        CHECK(kept.size() == 1 && kept[0].capturesToolSettings && std::abs(kept[0].brush.flow - 0.08f) < 1e-3f && r.capturedFlow && !r.faint);
+        // Sous un demi pour-cent, la forme peint encore ; une autre courbe ne change rien
+        const auto faintest = abr::read(abr::write(std::vector{faint(BrushControl::Fade, 0.002f, {{0, 0}, {1, 0}})}, r), "g", report);
+        CHECK(faintest.size() == 1 && shown(faintest[0].brush.transfer.flow, 1) > 0);
+        const auto other = abr::read(abr::write(std::vector{faint(BrushControl::PenPressure, 0, {{0, 0}, {0.5f, 0.1f}, {1, 0.5f}})}, r), "g", report);
+        CHECK(other.size() == 1 && !other[0].capturesToolSettings && other[0].brush.transfer.flow.control == BrushControl::PenPressure && r.responseCurves && !r.faint);
+    }
     // Texture, Forme double et Pose du pinceau, pointe et motif au-delà de 8 bits
     {
         const auto grays = [](int w, int h, int step) {
