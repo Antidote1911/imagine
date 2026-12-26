@@ -33641,6 +33641,14 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>A Multichannel PSD has no 32-bit version: it is saved in 16 bits.</translation>
     </message>
     <message>
+        <source>Les styles de caractères ne sont pas enregistrés : un PSD les garde dans ses calques de texte, et ce document n&apos;en a pas.</source>
+        <translation>The character styles are not saved: a PSD keeps them in its type layers, and this document has none.</translation>
+    </message>
+    <message>
+        <source>Les styles de paragraphes ne sont pas enregistrés : un PSD les garde dans ses calques de texte, et ce document n&apos;en a pas.</source>
+        <translation>The paragraph styles are not saved: a PSD keeps them in its type layers, and this document has none.</translation>
+    </message>
+    <message>
         <source>Un document multicouche n&apos;a pas de calques : seules ses couches sont enregistrées.</source>
         <translation>A Multichannel document has no layers: only its channels are saved.</translation>
     </message>

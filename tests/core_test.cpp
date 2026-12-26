@@ -45587,6 +45587,32 @@ void testLayerComps()
     CHECK(longName.size() == 255 && longName.rfind("p_0001_nom_cc", 0) == 0 && longName.ends_with(".png"));
 }
 
+// Un PSD sans calque de texte n'a pas de place pour les styles nommés : l'enregistrement le dit (PhotoCraft #27569)
+void testPsdStylesWithoutText()
+{
+    const auto told = [](const Document& d) {
+        std::string error;
+        std::vector<std::string> notes;
+        CHECK(!writePsd(d, error, &notes).empty() && error.empty());
+        return std::pair{std::ranges::count_if(notes, [](const std::string& n) { return n.starts_with("Les styles de caractères"); }),
+                         std::ranges::count_if(notes, [](const std::string& n) { return n.starts_with("Les styles de paragraphes"); })};
+    };
+    using Told = std::pair<std::ptrdiff_t, std::ptrdiff_t>;
+    Document d(40, 30);
+    d.addLayer("Calque");
+    CHECK(told(d) == Told(0, 0));
+    d.textStyles.character.push_back({"Accent", {}, {}});
+    CHECK(told(d) == Told(1, 0));
+    d.textStyles.paragraph.push_back({"Centré", {}, {}});
+    CHECK(told(d) == Told(1, 1));
+    Document flat = d;
+    CHECK(convertMode(flat, ColorMode::Bitmap, true, "Fond") && told(flat) == Told(1, 1));
+    TextContent t;
+    t.text = "Oui";
+    d.layer(d.addLayer("Oui")).text = std::make_shared<const TextContent>(t);
+    CHECK(told(d) == Told(0, 0));
+}
+
 void testTextStyles()
 {
     Document d(100, 50);
@@ -48494,6 +48520,7 @@ static void testFrequencySeparation()
     X(testTextInks) \
     X(testTextAlternates) \
     X(testPsdTextAlternates) \
+    X(testPsdStylesWithoutText) \
     X(testFillInks) \
     X(testDynamicText) \
     X(testTextNamesAndScale) \
