@@ -19515,7 +19515,8 @@ private slots:
         t.box = false;
         QCOMPARE(layoutText(t)->lines.size(), size_t{1});
         t.box = t.vertical = true;
-        for (const auto& l : layoutText(t)->lines) QVERIFY(!l.hyphen);
+        const auto column = layoutText(t); // gardée : la boucle ne prolonge pas la vie d'un temporaire
+        for (const auto& l : column->lines) QVERIFY(!l.hyphen);
     }
 
     // La case Césure du panneau Paragraphe (PhotoCraft hyphenate_checkbox_tests)
