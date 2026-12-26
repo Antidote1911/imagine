@@ -30,6 +30,7 @@ inline int channelSlot(ChannelKeys keys, int digit)
 inline std::optional<int> channelAtSlot(const Document& doc, int slot)
 {
     if (slot == 2 && hasComposite(doc)) return -1;
+    if (slot == 2 && loneChannel(doc) >= 0) return alphaBase(doc) + loneChannel(doc); // elle tient lieu de composite (PhotoCraft #28411)
     if (slot < 3 || slot > 11) return std::nullopt;
     const int colors = panelColors(doc);
     if (slot - 3 < colors) return slot - 3;

@@ -78,6 +78,7 @@ public:
     ThumbnailSize thumbnailSize() const { return thumbnailSize_; }
     bool clipThumbnails() const { return clipThumbnails_; }
     void setThumbnails(ThumbnailSize size, bool clip);
+    void setPixelStretch(double stretch); // correction du format des pixels de la vue : les vignettes de pixels la suivent
     void editOptions();
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
@@ -218,6 +219,7 @@ private:
     QToolButton* filterSwitch_ = nullptr;
     bool previewReorder_ = true;
     bool maskBadges_ = false;
+    double pixelStretch_ = 1;
     ThumbnailSize thumbnailSize_ = ThumbnailSize::Small;
     bool clipThumbnails_ = false;
     bool filterOn_ = true;

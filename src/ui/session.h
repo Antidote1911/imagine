@@ -598,6 +598,21 @@ public:
         if (alphaTarget_ >= 0 && alphaTarget_ < static_cast<int>(doc_.channels.size())) return alphaTarget_;
         return doc_.channels.empty() || img::hasComposite(doc_) ? -1 : 0;
     }
+    // La couche alpha ciblée avec les couches de couleur (Maj + clic), sur l'Arrière-plan d'un document RVB ou Lab ; -1 : aucune.
+    // Le Pinceau, le Crayon et la Gomme peignent alors les deux en un état de l'historique (PhotoCraft #28560)
+    int jointAlpha() const { return alphaTarget() < 0 && canJoinColors(jointAlpha_) ? jointAlpha_ : -1; }
+    // Le temps de paint, la cible est cette couche seule
+    template <class F>
+    void onJointAlpha(F&& paint)
+    {
+        const int k = jointAlpha();
+        if (k < 0) return;
+        const int alpha = std::exchange(alphaTarget_, k);
+        const uint8_t color = std::exchange(colorTarget_, uint8_t{0});
+        paint();
+        alphaTarget_ = alpha;
+        colorTarget_ = color;
+    }
     uint8_t colorTarget() const; // bits 1 R, 2 V, 4 B (Lab : L, a, b ; CMJN : 1 C, 2 M, 4 J, 8 N) ; toutes sans couche choisie
     // Image › Mode › Niveaux de gris ne garderait que cette couche (couleur, alpha ; -1 : non), la seule ciblée ; nul :
     // toute l'image est convertie (PhotoCraft #29064)
@@ -1849,6 +1864,10 @@ private:
     int insertChannel(img::AlphaChannel channel); // avant la couche temporaire du mode Masque
     int quickMaskInk_ = -1;    // encre ciblée avant le mode Masque
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
+    int jointAlpha_ = -1;      // celle ciblée avec les couleurs : à lire par jointAlpha()
+    bool canJoinColors(int k) const;
+    bool canExtendTarget(int c) const;
+    void extendTarget(int c);
     static constexpr uint8_t kAllColors = 0xff; // quel que soit le nombre de couches du mode
     uint8_t colorTarget_ = kAllColors; // couches de couleur ciblées
     // Les couches ciblées et montrées, qui ne sont pas un état de l'historique : un changement de mode remplace les couches de

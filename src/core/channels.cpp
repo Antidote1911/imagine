@@ -212,8 +212,21 @@ void printInksExact(const Document& doc, Rect r, const uint8_t* under, std::ptrd
     }
 }
 
+int loneChannel(const Document& doc)
+{
+    if (hasComposite(doc)) return -1;
+    int found = -1;
+    for (size_t k = 0; k < doc.channels.size(); ++k) {
+        if (doc.channels[k].quickMask) continue;
+        if (found >= 0) return -1;
+        found = static_cast<int>(k);
+    }
+    return found;
+}
+
 bool viewIsPlain(const Document& doc)
 {
+    if (loneChannel(doc) >= 0) return false;
     if (viewedMask(doc) || tintedMask(doc)) return false;
     if (!allColorsShown(doc)) return false;
     for (const AlphaChannel& c : doc.channels)
@@ -237,20 +250,42 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
     const bool inks = doc.color.format.mode == ColorMode::Multichannel; // l'image n'est que ses encres
     const int shown = inks ? 3 : colorsShown(doc), colors = panelColors(doc);
     const AlphaChannel* alone = nullptr;
-    if (shown == 0)
-        for (const AlphaChannel& c : doc.channels)
-            if (c.visible) {
-                alone = &c;
-                break;
-            }
+    bool tinted = false; // des couches alpha sans l'image : leurs couleurs sur du blanc
+    if (shown == 0) {
+        int visible = viewedMask(doc) ? 1 : 0;
+        bool spot = false;
+        for (const AlphaChannel& c : doc.channels) {
+            if (!c.visible) continue;
+            if (!alone) alone = &c;
+            ++visible;
+            spot = spot || c.spot;
+        }
+        tinted = alone && visible > 1 && !spot; // PhotoCraft #29069
+        if (tinted) alone = nullptr;
+    }
+    const int lone = viewedMask(doc) ? -1 : loneChannel(doc);
+    if (lone >= 0) {
+        // La seule couche d'un document Multicouche est l'image : ses valeurs en gris, sans attendre son œil. En mode Masque,
+        // elle se montre comme une couche parmi d'autres, et le masque reste seul quand elle est cachée (PhotoCraft #28410, #28416)
+        const AlphaChannel& only = doc.channels[static_cast<size_t>(lone)];
+        const auto quick = std::find_if(doc.channels.begin(), doc.channels.end(), [](const AlphaChannel& c) { return c.quickMask && c.visible; });
+        if (quick == doc.channels.end()) alone = &only;
+        else if (!only.visible) alone = &*quick;
+        else if (!only.spot && doc.alphaPicture) alone = &only;
+        else tinted = !only.spot;
+    }
+    const bool picture = lone >= 0 && alone;
     std::vector<uint8_t> row(static_cast<size_t>(r.w));
     if (alone) {
         // Une couche alpha seule : ses valeurs en gris, opaques
         for (int y = 0; y < r.h; ++y) {
             readMaskRow(alone->plane, r.x, r.y + y, r.w, row.data());
             uint8_t* p = out + y * stride;
-            for (int x = 0; x < r.w; ++x, p += 4) p[0] = p[1] = p[2] = row[static_cast<size_t>(x)], p[3] = 255;
+            const uint8_t flip = picture && alone->spot ? 255 : 0; // une encre : 255 où elle s'imprime, donc noir
+            for (int x = 0; x < r.w; ++x, p += 4) p[0] = p[1] = p[2] = row[static_cast<size_t>(x)] ^ flip, p[3] = 255;
         }
+    } else if (tinted) {
+        for (int y = 0; y < r.h; ++y) std::fill_n(out + y * stride, static_cast<size_t>(r.w) * 4, uint8_t{255});
     } else {
         if (inks) {
             for (int y = 0; y < r.h; ++y) std::fill_n(out + y * stride, static_cast<size_t>(r.w) * 4, uint8_t{0});
@@ -302,7 +337,7 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
     }
     // Surimpressions : la couleur de la couche, plus ou moins opaque selon ses valeurs
     for (const AlphaChannel& c : doc.channels) {
-        if (!c.visible || &c == alone || (c.spot && !alone) || (inks && !c.quickMask)) continue;
+        if (!c.visible || &c == alone || (c.spot && !alone) || (inks && !tinted && !c.quickMask)) continue;
         const int cr = static_cast<int>(std::lround(c.color[0] * 255)), cg = static_cast<int>(std::lround(c.color[1] * 255)),
                   cb = static_cast<int>(std::lround(c.color[2] * 255));
         const int op = static_cast<int>(std::lround(std::clamp(c.opacity, 0.f, 1.f) * 255));

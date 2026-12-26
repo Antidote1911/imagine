@@ -22820,6 +22820,68 @@ static void testChannelShortcuts()
     CHECK(!channelAtSlot(d, 10));
     d.color.format.mode = ColorMode::Multichannel;
     CHECK(!channelAtSlot(d, 2) && channelAtSlot(d, 3) == alphaBase(d));
+    // Une seule couche : elle tient lieu de composite, à côté du masque temporaire ou non (PhotoCraft #28411)
+    d.channels.resize(1);
+    CHECK(channelAtSlot(d, 2) == alphaBase(d));
+    d.channels.emplace_back().quickMask = true;
+    CHECK(channelAtSlot(d, 2) == alphaBase(d) && channelAtSlot(d, 4) == alphaBase(d) + 1);
+}
+
+// La seule couche d'un document Multicouche se voit en gris, avec le masque temporaire à part (PhotoCraft #28410, #28416)
+static void testLoneChannel()
+{
+    Document d(4, 1);
+    d.color.format.mode = ColorMode::Multichannel;
+    std::array<uint8_t, 16> px{};
+    const auto at = [&](int x) {
+        compositeView(d, d.bounds(), px.data(), 16);
+        const uint8_t* p = &px[static_cast<size_t>(x) * 4];
+        return std::array<int, 4>{p[0], p[1], p[2], p[3]};
+    };
+    using Px = std::array<int, 4>;
+    AlphaChannel c;
+    c.plane = LayerMask(40);
+    c.color = {0, 0, 1};
+    c.opacity = 1;
+    for (const bool eye : {false, true}) {
+        c.visible = eye;
+        c.spot = false;
+        d.channels = {c};
+        CHECK(loneChannel(d) == 0 && !viewIsPlain(d));
+        CHECK(at(0) == (Px{40, 40, 40, 255}));
+        d.channels[0].spot = true; // une encre : 40 est presque du papier
+        CHECK(at(0) == (Px{215, 215, 215, 255}));
+    }
+    // Mode Masque : la couche cachée, il reste les valeurs du masque ; montrée, son voile bleu puis le rouge du masque
+    AlphaChannel quick;
+    quick.quickMask = quick.visible = true;
+    quick.plane = LayerMask(200);
+    quick.color = {1, 0, 0};
+    quick.opacity = 1;
+    c.spot = c.visible = false;
+    c.plane = LayerMask(0);
+    d.channels = {c, quick};
+    CHECK(loneChannel(d) == 0);
+    CHECK(at(0) == (Px{200, 200, 200, 255}));
+    d.channels[0].visible = true;
+    CHECK(at(0) == (Px{55, 0, 200, 255}));
+    d.alphaPicture = true; // la couche est la cible : en gris sous le voile du masque
+    CHECK(at(0) == (Px{55, 0, 0, 255}));
+    d.alphaPicture = false;
+    // Deux couches : chacune a son œil, comme avant
+    d.channels = {c, c};
+    CHECK(loneChannel(d) < 0);
+    // En RVB, deux couches alpha sans l'image se teintent sur du blanc ; une seule reste en gris (PhotoCraft #29069)
+    d.color.format.mode = ColorMode::Rgb;
+    d.addLayer("Calque");
+    d.colorShown.fill(false);
+    c.visible = true;
+    c.plane = LayerMask(155);
+    d.channels = {c};
+    CHECK(at(0) == (Px{155, 155, 155, 255}));
+    d.channels = {c, c};
+    d.channels[1].plane = LayerMask(255);
+    CHECK(at(0) == (Px{155, 155, 255, 255}));
 }
 
 static void testChannelsByMode()
@@ -49745,6 +49807,7 @@ static void testFrequencySeparation()
     X(testAsl) \
     X(testGrd) \
     X(testChannelShortcuts) \
+    X(testLoneChannel) \
     X(testChannelsByMode) \
     X(testChannels) \
     X(testArrangeSeveral) X(testExtractChannel) \

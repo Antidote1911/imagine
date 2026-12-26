@@ -1513,6 +1513,14 @@ private:
     QString zoomPressHint_;
     bool strokeErases_ = false;
     std::optional<img::BrushStroke> stroke_;
+    std::optional<img::BrushStroke> jointStroke_; // le même trait sur la couche alpha ciblée avec les couleurs
+    // Un pas du trait, et le même sur cette couche
+    template <class F>
+    img::Rect eachStroke(F&& step)
+    {
+        const img::Rect changed = step(*stroke_);
+        return jointStroke_ ? changed.united(step(*jointStroke_)) : changed;
+    }
     // Fin provisoire du trait lissé : le lissage et l'arrondi gardent le dernier morceau en attente ; il est peint sur une
     // copie du trait, montré, et retiré avant la suite (PhotoCraft, LiveStroke::push)
     void showTail();
@@ -1547,6 +1555,7 @@ private:
         img::PenPose pose;
         img::TileBuffer before;
         std::optional<img::MixerState> load; // Pinceau mélangeur : sa charge d'avant l'appui
+        std::optional<img::TileBuffer> joint; // la couche alpha ciblée avec les couleurs
     };
     std::optional<PenTap> penTap_;
     void repaintTap(const PenTap& tap);
@@ -1826,6 +1835,7 @@ private:
     std::optional<PointRow> pointRow(QPointF docPos) const;
     std::optional<int> directMenuSubpath() const;
     int penSub_ = -1;
+    bool penPicked_ = false; // Plume en cours de tracé : ses points choisis le sont par un Ctrl + clic, pas le bout par défaut
     uint64_t penBase_ = 0;    // état d'historique d'avant le dessin en cours : y revenir l'abandonne
     size_t penKept_ = 0;      // premiers points du sous-tracé en cours, repris d'un tracé ouvert
     bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir

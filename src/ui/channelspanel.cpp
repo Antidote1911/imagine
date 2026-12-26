@@ -467,7 +467,7 @@ void ChannelsPanel::rebuild()
         rows_.push_back(img::alphaBase(doc) + static_cast<int>(k));
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setData(kVisibleRole, a.visible);
-        it->setData(kTargetRole, session_->alphaTarget() == static_cast<int>(k));
+        it->setData(kTargetRole, session_->alphaTarget() == static_cast<int>(k) || session_->jointAlpha() == static_cast<int>(k));
         if (!a.quickMask || (layout_ == img::ChannelKeys::Standard && ((colors == 3 && doc.color.format.mode == img::ColorMode::Rgb && k == 0) || !img::hasComposite(doc))))
             it->setData(kShortcutRole, shortcut(colors + 3 + static_cast<int>(k)));
         it->setData(Qt::DecorationRole, maskThumbnail(doc, a.plane, a.spot));

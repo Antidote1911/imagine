@@ -47778,6 +47778,52 @@ private slots:
         QCOMPARE(QPointF(knots[2].anchor.x, knots[2].anchor.y), QPointF(260, 180));
     }
 
+    // Pendant le tracé, Ctrl + Maj + glisser ne déplace que le point pressé, pas le bout que la Plume montre choisi (PhotoCraft #24011)
+    void penShiftMovesPressedAnchorOnly()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::Pen);
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m = {}) {
+            if (m & Qt::ControlModifier) QTest::keyPress(c, Qt::Key_Control);
+            QTest::mousePress(c, Qt::LeftButton, m, a);
+            QMouseEvent e(QEvent::MouseMove, b, c->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, m);
+            QApplication::sendEvent(c, &e);
+            QTest::mouseRelease(c, Qt::LeftButton, m, b);
+            if (m & Qt::ControlModifier) QTest::keyRelease(c, Qt::Key_Control);
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+        };
+        const auto anchor = [&](size_t k) {
+            const img::PathPoint& p = s->paths().front().path.subpaths.front().knots[k].anchor;
+            return QPointF(p.x, p.y);
+        };
+        drag(at(60, 100), at(60, 100));
+        drag(at(120, 60), at(120, 60));
+        drag(at(180, 120), at(180, 120));
+        drag(at(60, 100), at(60, 140), Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(anchor(0), QPointF(60, 140));
+        QCOMPARE(anchor(2), QPointF(180, 120));
+        // Le suivant s'ajoute à celui qu'on vient de prendre
+        drag(at(120, 60), at(120, 90), Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(anchor(0), QPointF(60, 170));
+        QCOMPARE(anchor(1), QPointF(120, 90));
+        QCOMPARE(anchor(2), QPointF(180, 120));
+        // Un nouveau point oublie les points pris
+        drag(at(260, 180), at(260, 180));
+        drag(at(120, 90), at(120, 70), Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(anchor(0), QPointF(60, 170));
+        QCOMPARE(anchor(1), QPointF(120, 70));
+        QCOMPARE(anchor(3), QPointF(260, 180));
+    }
+
     // Plume de courbure : un clic choisit le bout d'un tracé ouvert, le suivant le continue ; les points repris gardent leurs
     // tangentes (PhotoCraft #10726, the_curvature_pen_carries_on_an_open_path)
     void curvaturePenResumesOpenPath()
@@ -79303,6 +79349,130 @@ private slots:
         s.toggleQuickMask();
         s.setChannelVisible(base, false);
         QVERIFY(!s.doc().channels[0].visible);
+        // Choisir la seule couche ou le masque ne change pas les yeux (PhotoCraft #28411)
+        s.selectChannel(base, false);
+        QCOMPARE(s.alphaTarget(), 0);
+        QVERIFY(!s.doc().channels[0].visible && s.doc().channels[1].visible);
+        QVERIFY(s.doc().alphaPicture);
+        s.selectChannel(base + 1, false);
+        QCOMPARE(s.alphaTarget(), 1);
+        QVERIFY(!s.doc().channels[0].visible && s.doc().channels[1].visible);
+        QVERIFY(!s.doc().alphaPicture);
+        // Quitter puis revenir au mode Masque la montre sous le voile (PhotoCraft #28416)
+        s.toggleQuickMask();
+        s.toggleQuickMask();
+        QVERIFY(s.doc().channels[0].visible);
+    }
+
+    // Maj + clic ajoute une couche alpha à la composite sur l'Arrière-plan ; un trait peint les deux en un état (PhotoCraft #28560)
+    void jointChannelTarget()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QVERIFY(d.hasBackground());
+        const int base = img::alphaBase(d);
+        QVERIFY(s->newChannel(QStringLiteral("A")));
+        QVERIFY(s->newChannel(QStringLiteral("B")));
+        for (img::AlphaChannel& c : d.channels) c.plane = img::LayerMask(255);
+        // La composite puis B, et B quitte la cible au second Maj + clic ; une deuxième couche alpha se choisit seule
+        s->selectChannel(-1, false);
+        QCOMPARE(s->jointAlpha(), -1);
+        s->selectChannel(base + 1, true);
+        QCOMPARE(s->jointAlpha(), 1);
+        QVERIFY(s->allColorsTargeted() && d.channels[1].visible && !d.channels[0].visible && img::allColorsShown(d));
+        s->selectChannel(base + 1, true);
+        QCOMPARE(s->jointAlpha(), -1);
+        QVERIFY(s->allColorsTargeted() && !d.channels[1].visible);
+        s->selectChannel(base + 1, true);
+        s->selectChannel(base, true);
+        QCOMPARE(s->alphaTarget(), 0);
+        QCOMPARE(s->jointAlpha(), -1);
+        // Depuis la couche alpha, Maj + clic sur la composite ; le retirer laisse la couche alpha
+        s->selectChannel(-1, true);
+        QCOMPARE(s->jointAlpha(), 0);
+        QVERIFY(s->allColorsTargeted());
+        s->selectChannel(-1, true);
+        QCOMPARE(s->alphaTarget(), 0);
+        s->selectChannel(-1, true);
+        // Le rang suit l'ordre des couches
+        QVERIFY(s->moveChannel(0, 1));
+        QCOMPARE(s->jointAlpha(), 1);
+        canvas->zoomActual();
+        w.setTool(Tool::Brush);
+        w.tools().foreground = QColor(200, 30, 10);
+        w.tools().background = QColor(20, 90, 200);
+        img::BrushSettings& b = w.tools().activeBrush();
+        b = img::BrushSettings{};
+        b.size = 12;
+        b.hardness = 1;
+        b.smoothing.enabled = false;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto stroke = [&](double y) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(60, y));
+            QTest::mouseMove(canvas, at(140, y));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(140, y));
+        };
+        const auto px = [&](int x, int y) { return d.layer(0).pixels.pixel(x, y); };
+        const auto alpha = [&](size_t k, int x, int y) { return int(d.channels[k].plane.value(x, y)); };
+        int step = s->history().index();
+        stroke(50);
+        QCOMPARE(s->history().index(), step + 1);
+        QCOMPARE(int(px(100, 50).r), 200);
+        QCOMPARE(alpha(1, 100, 50), 0); // noir, pas le gris du nuancier
+        QCOMPARE(alpha(0, 100, 50), 255);
+        s->undo();
+        QCOMPARE(int(px(100, 50).g), 255);
+        QCOMPARE(alpha(1, 100, 50), 255);
+        s->redo();
+        QCOMPARE(alpha(1, 100, 50), 0);
+        // La Gomme : l'arrière-plan sur l'image, du blanc sur la couche alpha
+        w.setTool(Tool::Eraser);
+        w.tools().eraser = b;
+        step = s->history().index();
+        stroke(50);
+        QCOMPARE(s->history().index(), step + 1);
+        QCOMPARE(int(px(100, 50).b), 200);
+        QCOMPARE(alpha(1, 100, 50), 255);
+        // Un autre calque : l'image seule, et la cible jointe est oubliée
+        s->addLayer();
+        QCOMPARE(s->jointAlpha(), -1);
+        s->selectChannel(base, true); // refusé hors de l'Arrière-plan : la couche seule
+        QCOMPARE(s->alphaTarget(), 0);
+        s->setActiveLayer(0);
+        s->selectChannel(-1, false);
+        QCOMPARE(s->jointAlpha(), -1);
+    }
+
+    // Vignettes des calques de pixels : à la largeur des pixels tant que la correction du format est active (PhotoCraft #27931)
+    void layerThumbnailsFollowPixelAspect()
+    {
+        QSettings().remove(QStringLiteral("layers/thumbnailSize"));
+        QSettings().remove(QStringLiteral("layers/clipThumbnails"));
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        Session* s = canvas->session();
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        QVERIFY(list && list->count() == 1);
+        const auto size = [&] { return list->item(0)->data(Qt::DecorationRole).value<QPixmap>().size(); };
+        const QSize square = size();
+        QVERIFY(std::abs(square.width() * 3 - square.height() * 4) <= 2); // arrondie au pixel
+        s->setPixelAspect(2, {}, QStringLiteral("Format des pixels"));
+        QTRY_VERIFY(size().width() * 3 >= size().height() * 7);
+        QCOMPARE(size().width(), square.width());
+        s->setPixelAspect(.1, {}, QStringLiteral("Format des pixels"));
+        QTRY_VERIFY(size().width() * 7 < size().height() * 1 + 7);
+        panel->setThumbnails(panel->thumbnailSize(), true); // aux limites du calque : pixels carrés
+        QCOMPARE(size(), square);
+        panel->setThumbnails(panel->thumbnailSize(), false);
+        panel->setPixelStretch(1); // Affichage › Correction du format des pixels, désactivée
+        QCOMPARE(size(), square);
+        QSettings().remove(QStringLiteral("layers/thumbnailSize"));
+        QSettings().remove(QStringLiteral("layers/clipThumbnails"));
     }
 
     // Sur le canevas, un pixel semi-transparent se mêle au damier en lumière linéaire (PhotoCraft #25999)

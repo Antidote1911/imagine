@@ -155,10 +155,12 @@ template <class Read, class Write> void reduce(int docW, int docH, int w, int h,
         }
 }
 
-QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side)
+// stretch : la largeur d'un pixel à l'écran, que prend l'image d'un calque de pixels (PhotoCraft #27931)
+QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side, double stretch = 1)
 {
     const int docW = area.w, docH = area.h;
-    const auto [w, h] = thumbFit(docW, docH, side);
+    const bool raster = !layer.text && !layer.shape && !layer.fill && !layer.adjustment && !layer.filterLayer && !layer.smart;
+    const auto [w, h] = raster && stretch != 1 ? thumbFit(std::max(1, qRound(docW * stretch)), docH, side) : thumbFit(docW, docH, side);
     if (layer.text) {
         // Calque de texte : un « T » sur fond clair, comme dans Photoshop
         QPixmap pm(side, side);
@@ -291,7 +293,7 @@ void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame,
 }
 
 // En mode compact les symboles restent cliquables, y compris les cibles de masque et de cadre.
-void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, int side, bool clip)
+void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, int side, bool clip, double stretch)
 {
     const auto& layer = doc.layer(index);
     item->setData(kThumbSideRole, side);
@@ -321,7 +323,7 @@ void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, i
                 const auto bounds = img::contentBounds(layer).intersected(area);
                 if (!bounds.empty()) area = bounds;
             }
-            item->setData(Qt::DecorationRole, thumbnail(layer, area, side));
+            item->setData(Qt::DecorationRole, thumbnail(layer, area, side, clip ? 1 : stretch));
         }
         if (layer.vmask && !layer.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height(), side));
     }
@@ -2400,7 +2402,7 @@ void LayersPanel::rebuild()
         }
         item->setData(kSharedRole, shared);
         item->setData(kMaskBadgeRole, maskBadges_ && thumbnailSize_ != ThumbnailSize::None);
-        rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_);
+        rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_, pixelStretch_);
         if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
         int maskState = 0, maskTarget = -1; // rang du masque visé
         if (l.mask) {
@@ -2580,7 +2582,7 @@ void LayersPanel::updateThumbnails()
             const auto state = smartState(l, session_);
             list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);
         }
-        rowThumbnails(list_->item(row), doc, layerIndexOfRow(row), thumbnailSide(thumbnailSize_), clipThumbnails_);
+        rowThumbnails(list_->item(row), doc, layerIndexOfRow(row), thumbnailSide(thumbnailSize_), clipThumbnails_, pixelStretch_);
     }
 }
 
@@ -2925,6 +2927,13 @@ void LayersPanel::setRollover(int layer)
 bool LayersPanel::rolloverTinted(int row) const
 {
     return row >= 0 && row < list_->count() && list_->item(row)->data(kRolloverRole).toBool();
+}
+
+void LayersPanel::setPixelStretch(double stretch)
+{
+    if (std::exchange(pixelStretch_, stretch) == stretch) return;
+    rebuild();
+    list_->doItemsLayout();
 }
 
 void LayersPanel::setThumbnails(ThumbnailSize size, bool clip)

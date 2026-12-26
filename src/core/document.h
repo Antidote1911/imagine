@@ -139,6 +139,9 @@ public:
     // Masques composés : l'identifiant de celui que visent la peinture, les commandes et l'affichage sur le calque actif ; le
     // premier si le calque n'a pas ce masque. Hors de l'historique et du fichier, comme maskView
     uint64_t maskChoice = 0;
+    // Multicouche à une seule couche alpha, en mode Masque : elle est la cible, donc montrée en gris et non en couleur. Hors de
+    // l'historique et du fichier
+    bool alphaPicture = false;
     int chosenMaskIndex() const;           // 0 sans masque
     const LayerMask* chosenMask() const;   // nullptr sans masque
     LayerMask* chosenMask();

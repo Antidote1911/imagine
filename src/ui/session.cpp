@@ -1603,7 +1603,7 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     const QSize before = docRect().size();
     const std::optional<bool> work = keepWorkChosen ? workChosen() : std::nullopt;
     // Annuler un trait ne recompose que les tuiles peintes. Une vue du masque ou de l'incrustation suit la cible : tout est refait
-    const bool whole = movedPiece_ || doc_.maskView || doc_.maskTint || alphaTarget() >= 0;
+    const bool whole = movedPiece_ || doc_.maskView || doc_.maskTint || alphaTarget() >= 0 || jointAlpha() >= 0;
     const img::Document was = doc_;
     const ChannelView view = channelView();
     const uint64_t left = history_.stateId(history_.index());
@@ -1721,6 +1721,7 @@ void Session::setActiveLayer(int i, bool reveal)
         for (int g = doc_.parentOf(i); g >= 0; g = doc_.parentOf(g)) doc_.layer(g).expanded = true;
     editingMask_ = false; // un autre calque : la cible redevient ses pixels
     vectorMaskTarget_ = 0;
+    jointAlpha_ = -1;
     leaveFilterMask();
     if (doc_.maskView) {
         doc_.maskView = 0; // et l'affichage, l'image
@@ -8186,8 +8187,11 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     if (!inQuickMask() && !admitChannel()) return;
     beforeTargetChange();
     auto& channels = doc_.channels;
+    doc_.alphaPicture = false;
     const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
     if (it == channels.end()) {
+        // La seule couche d'un document Multicouche se voyait sans son œil : elle reste sous le voile (PhotoCraft #28416)
+        if (const int lone = img::loneChannel(doc_); lone >= 0) channels[static_cast<size_t>(lone)].visible = true;
         img::AlphaChannel c;
         c.name = tr("Masque").toStdString();
         c.quickMask = true;
@@ -8268,36 +8272,74 @@ void Session::fixChannelView()
     doc_.colorShown.fill(true);
 }
 
+bool Session::canJoinColors(int k) const
+{
+    using M = img::ColorMode;
+    return k >= 0 && k < static_cast<int>(doc_.channels.size()) && !doc_.channels[static_cast<size_t>(k)].spot && !inQuickMask() &&
+           (doc_.color.format.mode == M::Rgb || doc_.color.format.mode == M::Lab) && doc_.hasBackground() && doc_.activeOrNone() == 0;
+}
+
+// Maj + clic : une couleur s'ajoute toujours aux autres ; la composite et une couche alpha, seulement l'une à l'autre
+bool Session::canExtendTarget(int c) const
+{
+    const int base = img::alphaBase(doc_), joint = jointAlpha();
+    if (c == -1) return alphaTarget() >= 0 ? canJoinColors(alphaTarget()) : joint >= 0;
+    return c < base || (alphaTarget() < 0 && canJoinColors(c - base) && (joint < 0 || joint == c - base));
+}
+
+// Ajoute la couche à la cible, ou l'en retire si elle y est ; la dernière reste
+void Session::extendTarget(int c)
+{
+    const int base = img::alphaBase(doc_);
+    const auto all = static_cast<uint8_t>((1 << base) - 1);
+    int alpha = alphaTarget() >= 0 ? (canJoinColors(alphaTarget()) ? alphaTarget() : -1) : jointAlpha();
+    uint8_t colors = alphaTarget() >= 0 ? 0 : colorTarget();
+    if (c == -1) colors = colors == all ? 0 : all;
+    else if (c >= base) alpha = alpha == c - base ? -1 : c - base;
+    else if (const auto bit = static_cast<uint8_t>(1 << c); !(colors & bit)) colors |= bit;
+    else if (colors != bit || alpha >= 0) colors = static_cast<uint8_t>(colors & ~bit);
+    alphaTarget_ = colors ? -1 : alpha;
+    jointAlpha_ = colors ? alpha : -1;
+    colorTarget_ = colors == all ? kAllColors : colors;
+    for (int k = 0; k < base; ++k) doc_.colorShown[static_cast<size_t>(k)] = colors & 1 << k;
+    for (size_t k = 0; k < doc_.channels.size(); ++k) doc_.channels[k].visible = static_cast<int>(k) == alpha;
+}
+
 void Session::selectChannel(int c, bool add)
 {
     const int alphas = static_cast<int>(doc_.channels.size()), base = img::alphaBase(doc_);
     if (c < -1 || c >= base + alphas || (c >= img::panelColors(doc_) && c < base)) return;
     beforeTargetChange();
-    if (c == -1) { // composite : toutes les couches de couleur, les couches alpha cachées
+    doc_.alphaPicture = false;
+    if (add && canExtendTarget(c)) {
+        extendTarget(c);
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+        return;
+    }
+    jointAlpha_ = -1;
+    if (const int lone = img::loneChannel(doc_); lone >= 0 && inQuickMask() && c >= base) {
+        // La seule couche et le masque temporaire : la cible change, les yeux restent comme ils sont (PhotoCraft #28411)
+        alphaTarget_ = c - base;
+        colorTarget_ = 0;
+        doc_.alphaPicture = alphaTarget_ == lone;
+    } else if (c == -1) { // composite : toutes les couches de couleur, les couches alpha cachées
         colorTarget_ = kAllColors;
         alphaTarget_ = -1;
         doc_.colorShown.fill(true);
         for (img::AlphaChannel& a : doc_.channels) a.visible = false;
     } else if (c < base) {
-        if (add && alphaTarget() < 0) {
-            colorTarget_ = static_cast<uint8_t>(colorTarget() | 1 << c);
-            doc_.colorShown[static_cast<size_t>(c)] = true;
-            if (allColorsTargeted()) colorTarget_ = kAllColors;
-        } else {
-            colorTarget_ = static_cast<uint8_t>(1 << c);
-            alphaTarget_ = -1;
-            doc_.colorShown.fill(false);
-            doc_.colorShown[static_cast<size_t>(c)] = true;
-            for (img::AlphaChannel& a : doc_.channels) a.visible = false;
-        }
+        colorTarget_ = static_cast<uint8_t>(1 << c);
+        alphaTarget_ = -1;
+        doc_.colorShown.fill(false);
+        doc_.colorShown[static_cast<size_t>(c)] = true;
+        for (img::AlphaChannel& a : doc_.channels) a.visible = false;
     } else {
         const int k = c - base;
         alphaTarget_ = k;
         colorTarget_ = 0;
-        if (!add) {
-            doc_.colorShown.fill(false);
-            for (img::AlphaChannel& a : doc_.channels) a.visible = false;
-        }
+        doc_.colorShown.fill(false);
+        for (img::AlphaChannel& a : doc_.channels) a.visible = false;
         doc_.channels[static_cast<size_t>(k)].visible = true;
     }
     if (alphaTarget_ < 0 && colorTarget_ == 0) colorTarget_ = kAllColors;
@@ -8359,6 +8401,7 @@ int Session::insertChannel(img::AlphaChannel channel)
     const int k = static_cast<int>(at - channels.begin());
     channels.insert(at, std::move(channel));
     if (alphaTarget_ >= k) ++alphaTarget_;
+    if (jointAlpha_ >= k) ++jointAlpha_;
     return k;
 }
 
@@ -8493,6 +8536,7 @@ bool Session::moveChannel(int from, int to)
     doc_.channels.insert(doc_.channels.begin() + to, std::move(c));
     const auto remap = [&](int t) { return t == from ? to : from < t && t <= to ? t - 1 : to <= t && t < from ? t + 1 : t; };
     if (alphaTarget_ >= 0) alphaTarget_ = remap(alphaTarget_);
+    if (jointAlpha_ >= 0) jointAlpha_ = remap(jointAlpha_);
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Ordre des couches"));
@@ -8569,7 +8613,10 @@ bool Session::deleteChannel(int k)
         }
         if (next < 0) next = std::min(k, others - 1);
         if (next >= 0 && shown && (alphaTarget_ == k || quickMaskInk_ == k)) doc_.channels[static_cast<size_t>(next)].visible = true;
+        if (const int lone = img::loneChannel(doc_); lone >= 0) doc_.channels[static_cast<size_t>(lone)].visible = true;
     }
+    if (jointAlpha_ == k) jointAlpha_ = -1;
+    else if (jointAlpha_ > k) --jointAlpha_;
     if (quickMaskInk_ == k) quickMaskInk_ = next;
     else if (quickMaskInk_ > k) --quickMaskInk_;
     if (alphaTarget_ == k && next >= 0) alphaTarget_ = next;

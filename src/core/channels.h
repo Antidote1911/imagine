@@ -61,6 +61,7 @@ LayerMask channelFromColor(const Document& doc, int channel);
 // Document::maskView montre en plus le masque de fusion du calque actif, seul ou en surimpression.
 void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride);
 bool viewIsPlain(const Document& doc); // l'affichage est l'image même
+int loneChannel(const Document& doc); // la seule couche d'un document Multicouche, masque temporaire à part ; -1 sinon
 
 // Les encres du document imprimées sur out (opaque après) : toutes les couches d'un document Multicouche, une couche
 // alpha y comptant pour de l'encre noire là où elle n'est pas sélectionnée ; ailleurs, les tons directs montrés.

@@ -4437,7 +4437,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (const img::Plane* target = session_->paintTarget(); target && pose_.pen && !connecting_ && tools_->tool != Tool::ArtHistoryBrush &&
                                                             !(eraserTip ? tools_->eraser : tools_->activeBrush()).buildUp)
         tap = PenTap{docPos, pressure, pressure, mods, eraserTip, pose_, target->pixels,
-                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt};
+                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, std::nullopt};
+    if (tap) session_->onJointAlpha([&] { tap->joint = session_->paintTarget()->pixels; });
     beginPaint(layer, docPos, pressure, mods, eraserTip);
     if (drag_ == Drag::Paint) penTap_ = std::move(tap);
     else tape_.reset();
@@ -5013,9 +5014,18 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     mirrorAxis_.reset();
     if (plan.symmetry && plan.symmetry->mode == img::SymmetryMode::Path) mirrorAxis_ = plan.symmetry;
     const bool buildUp = plan.brush.buildUp;
+    if (!ink && destination == layer && (strokeErases_ || tools_->tool == Tool::Brush || tools_->tool == Tool::Pencil))
+        session_->onJointAlpha([&] {
+            // Sur la couche alpha, les couleurs sont noir et blanc quelles que soient celles du nuancier (PhotoCraft #28560)
+            const QScopedValueRollback fore(tools_->foreground, QColor(Qt::black)), back(tools_->background, QColor(Qt::white));
+            img::Plane& plane = *session_->paintTarget();
+            const PaintPlan same = strokePlan(*layer, plane, docPos, eraserTip, {}, strokeSeed_, true);
+            jointStroke_.emplace(plane, same.brush, same.color, same.erase, session_->doc().bounds(), session_->doc().selection());
+            same.dress(*jointStroke_);
+        });
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
-    session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
+    session_->notifyPixels(toQRect(eachStroke([&](img::BrushStroke& s) { return s.begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_); })));
     if (buildUp) airTimer_.start();
 }
 
@@ -5356,7 +5366,7 @@ void CanvasWidget::finishPaint(bool commit)
     artTimer_.stop();
     artHold_.reset();
     art_.reset();
-    if (stroke_) showPaintChange(stroke_->finish());
+    if (stroke_) showPaintChange(eachStroke([](img::BrushStroke& s) { return s.finish(); }));
     if (const auto from = std::exchange(indexedSource_, nullptr); from && stroke_ && commit) {
         img::Document& doc = session_->doc();
         const img::Layer* layer = doc.activeLayer();
@@ -5365,6 +5375,7 @@ void CanvasWidget::finishPaint(bool commit)
     }
     healPreview_.stop();
     stroke_.reset();
+    jointStroke_.reset();
     retouch_.reset();
     if (heal_ && heal_->remove) {
         removeFinish(mods_ & Qt::AltModifier);
@@ -5420,7 +5431,7 @@ void CanvasWidget::finishPaint(bool commit)
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
-    const img::Rect changed = mixer_ ? mixerStep([=](img::MixerStroke& m) { return m.lineTo(x, y, p, pose); }) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
+    const img::Rect changed = mixer_ ? mixerStep([=](img::MixerStroke& m) { return m.lineTo(x, y, p, pose); }) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : eachStroke([&](img::BrushStroke& s) { return s.lineTo(x, y, p, pose); });
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
         heal_->coverage->lineTo(x, y, p, pose);
@@ -5501,7 +5512,7 @@ quint64 CanvasWidget::newStrokeSeed()
 void CanvasWidget::holdAirbrush(double ms)
 {
     dropTail();
-    if (stroke_) showPaintChange(stroke_->advanceTime(ms));
+    if (stroke_) showPaintChange(eachStroke([ms](img::BrushStroke& s) { return s.advanceTime(ms); }));
     else if (mixer_) showPaintChange(mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); }));
     else if (retouch_) showPaintChange(retouch_->advanceTime(ms));
 }
@@ -5518,7 +5529,7 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
     if (tape_) tape_->push_back({QPointF(x, y), p, pose, ms, ms});
     showPaintChange(paintStep(x, y, p, pose));
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
-        showPaintChange(stroke_->advanceTime(ms));
+        showPaintChange(eachStroke([ms](img::BrushStroke& s) { return s.advanceTime(ms); }));
         if (!airTimer_.isActive() && !playedMs_) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
@@ -5533,7 +5544,7 @@ void CanvasWidget::paintMirror(const std::vector<img::SmoothPoint>& points)
 {
     if (!stroke_ || points.empty()) return;
     dropTail();
-    for (const img::SmoothPoint& q : points) showPaintChange(stroke_->mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+    for (const img::SmoothPoint& q : points) showPaintChange(eachStroke([&](img::BrushStroke& s) { return s.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose); }));
 }
 
 void CanvasWidget::paintThrough(const img::SmoothPoint& point)
@@ -5563,6 +5574,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
             mirrorSmoother_->push(reflected(smoothStart_), out);
             out.clear();
             stroke_->setMirrorApart(true);
+            if (jointStroke_) jointStroke_->setMirrorApart(true);
         }
     }
     img::SmoothPoint p = point;
@@ -9519,6 +9531,7 @@ void CanvasWidget::repaintTap(const PenTap& tap)
     airTimer_.stop();
     healPreview_.stop();
     stroke_.reset();
+    jointStroke_.reset();
     retouch_.reset();
     heal_.reset();
     mixer_.reset();
@@ -9533,6 +9546,7 @@ void CanvasWidget::repaintTap(const PenTap& tap)
         changed |= QRect(target->x + tx * img::kTile, target->y + ty * img::kTile, img::kTile, img::kTile);
     }
     target->pixels = tap.before;
+    if (tap.joint) session_->onJointAlpha([&] { session_->paintTarget()->pixels = *tap.joint; });
     if (!changed.isEmpty()) session_->notifyPixels(changed);
     const QScopedValueRollback<img::PenPose> pose(pose_, tap.pose);
     const QScopedValueRollback seed(playedSeed_, std::optional(strokeSeed_));
@@ -10876,6 +10890,8 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             pathGrab_.part = 3;
             pathLabel_ = pathDuplicate_ ? tr("Dupliquer le tracé") : tr("Déplacer le tracé");
         } else if (g.part == 0) {
+            // Le bout du tracé en cours est montré choisi, mais Ctrl + Maj n'ajoute qu'aux points pris ainsi (PhotoCraft #24011)
+            if (penSub_ >= 0 && !std::exchange(penPicked_, true) && (mods & Qt::ShiftModifier)) pathSel_.clear();
             if (mods & Qt::ShiftModifier) {
                 if (!pathSel_.erase({g.sub, g.knot})) pathSel_.insert({g.sub, g.knot});
             } else if (!pathSel_.count({g.sub, g.knot})) {
@@ -11046,6 +11062,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             const size_t k = img::insertKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot), g.t);
             pathGrab_ = {g.sub, static_cast<int>(k), 0};
             pathSel_ = {{g.sub, static_cast<int>(k)}};
+            penPicked_ = false;
             pathLabel_ = tr("Ajouter un point d'ancrage");
             pathMoved_ = true;
             if (tool == Tool::AddAnchorPoint) { // un glisser tire les tangentes du nouveau point (PhotoCraft #12707)
@@ -11150,6 +11167,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     pathNewKnot_ = !curvature;
     pathMoved_ = true; // un point posé compte même sans glisser
     pathSel_ = {{pathGrab_.sub, pathGrab_.knot}};
+    penPicked_ = false;
     session_->pathEdited(pathLabel_, false);
     update();
 }

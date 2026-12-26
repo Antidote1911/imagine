@@ -3812,6 +3812,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  aspectCorrection_ = !aspectCorrection_;
                  for (int i = 0; i < area_->count(); ++i)
                      if (CanvasWidget* c = canvasAt(i)) c->setPixelAspect(c->pixelAspect(), aspectCorrection_);
+                 if (CanvasWidget* c = currentCanvas()) layersPanel_->setPixelStretch(c->viewStretch());
                  updateActions();
              }});
     // Texte › OpenType : bascules, Chiffres (un choix parmi neuf), Jeux stylistiques
@@ -6350,6 +6351,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // La correction reste un choix d’affichage, sans effet sur les pixels enregistrés.
     const auto syncAspect = [this, canvas, session] {
         canvas->setPixelAspect(session->doc().pixelAspect.ratio, aspectCorrection_);
+        if (canvas == currentCanvas()) layersPanel_->setPixelStretch(canvas->viewStretch());
     };
     syncAspect();
     connect(session, &Session::historyChanged, canvas, syncAspect);
@@ -11113,6 +11115,7 @@ void MainWindow::currentChanged()
     diagnostics::record("document.activated", s, &tools_);
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     layersPanel_->setSession(s);
+    if (lastCanvas_) layersPanel_->setPixelStretch(lastCanvas_->viewStretch());
     channelsPanel_->setSession(s);
     historyPanel_->setSession(s);
     navigatorPanel_->setCanvas(currentCanvas());
