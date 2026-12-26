@@ -44,6 +44,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel; a panel dragged onto an icon column docks there; the double arrow at
   the top of a column collapses it to icons or expands it); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
+- Right-click the header strip of a panel column for its settings and **Interface Options…**.
 - Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
 - In **Window › Workspace › New Workspace**, choose what to save with the panels.
   **Keyboard Shortcuts** includes tool keys, **Menus** stores colours and hidden commands,
@@ -355,7 +356,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   (transparent pixels, image pixels, position, all); several layers selected at once (Ctrl + click,
   Shift + click) to group, merge, delete or move them
 - PSD and PSB files are read and written in bands. A document 20,000 or 30,000 pixels wide opens if its pixels fit in three
-  quarters of the free memory.
+  quarters of the free memory. When you save one that would need more to reopen, Imagine tells you.
 - Imagine, TIFF, PNG and JPEG files are also written in bands, and common large TIFF, PNG and JPEG files are read the same way. If
   writing fails, the previous file is left untouched.
 - Imagine files and layered PSD and PSB files remember the selected layers and the active layer.
@@ -1573,8 +1574,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Skip keeps them.
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
   % by default). A PSD keeps it.
-- **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. Not yet for vertical or
-  right-to-left type.
+- **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. Vertical text is not
+  hyphenated; in a right-to-left paragraph, only Latin words are.
 
 ## Paths and shapes
 
@@ -2021,4 +2022,5 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - PDF: type with several styles stays vector
 - Save as PDF: **PDF/X-1a**, **PDF/X-3** and **PDF/X-4** for a print shop, with the output profile, trim and bleed. The page is
   flattened and spot colors are left out, with a warning.
+- An ordinary PDF keeps the document's notes, except with artboards. Artboards to PDF follows the ICC profile, up to PDF 2.0.
 - GIF: an adjustable loss makes the file smaller.

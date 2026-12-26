@@ -48,6 +48,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ordinaire ; un panneau glissé sur une colonne d'icônes s'y range ; la double flèche en tête d'une colonne la réduit en
   icônes ou la rouvre) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
   champs plats, ombre portée sous l'image
+- Clic droit sur la bande de tête d'une colonne de panneaux : ses réglages et **Options d'interface…**.
 - Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
 - Dans **Fenêtre › Espace de travail › Nouvel espace de travail**, choisissez les réglages
   à conserver avec les panneaux. **Raccourcis clavier** inclut les lettres des outils,
@@ -395,7 +396,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   (Ctrl + clic, Maj + clic) pour les associer, les fusionner, les supprimer ou les déplacer, et glissés ensemble dans
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Les fichiers PSD et PSB sont lus et écrits par bandes. Un document de 20 000 ou 30 000 pixels de côté s'ouvre si ses pixels
-  tiennent dans les trois quarts de la mémoire libre.
+  tiennent dans les trois quarts de la mémoire libre. À l'enregistrement, Imagine prévient s'il en faudrait plus pour le rouvrir.
 - Les fichiers `.imagine`, TIFF, PNG et JPEG sont aussi écrits par bandes, et les grands TIFF, PNG et JPEG courants lus de même. Si
   l'écriture échoue, l'ancien fichier reste intact.
 - Les fichiers Imagine, PSD et PSB avec calques conservent les calques sélectionnés et le calque actif.
@@ -1714,8 +1715,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   même nom, Ignorer les garde.
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
   paragraphe (120 % au départ). Un PSD le garde.
-- **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Pas encore en texte vertical ni de
-  droite à gauche.
+- **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Le texte vertical ne se
+  coupe pas ; dans un paragraphe de droite à gauche, seuls les mots latins se coupent.
 
 ## Tracés et formes
 
@@ -2198,4 +2199,6 @@ assistant.
 - PDF : textes à plusieurs styles gardés en vecteurs
 - Enregistrer en PDF : **PDF/X-1a**, **PDF/X-3** et **PDF/X-4** pour un imprimeur, avec le profil de sortie, la rogne et le fond
   perdu. La page est aplatie et les tons directs sont laissés de côté, avec un avertissement.
+- Un PDF ordinaire garde les annotations du document, sauf avec des plans de travail. La version des plans de travail en PDF suit le
+  profil ICC, jusqu'à PDF 2.0.
 - GIF : une perte réglable allège le fichier.

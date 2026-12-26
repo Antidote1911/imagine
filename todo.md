@@ -93,7 +93,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Contrôle de la série 265 : 1002 essais d'interface et `core_test` sans échec ; 180 essais liés sous AddressSanitizer et UBSan et 7 du cœur sous
   ThreadSanitizer, aucun défaut. `composedMaskStroke`, qui laissait le lissage du pinceau, échouait parfois : corrigé et rejoué 20 fois, dont 6 sous
   AddressSanitizer.
-- [ ] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653).
+- [x] Plans de travail en PDF : version du PDF selon le profil et contrôle des balises ICC (#13653), série 286.
 - [x] Un calque lâché sur un cadre en devient l'image, comme dans PhotoCraft (`layer.frame.setContent`), depuis le panneau Calques ou sur l'image
   après un détour par un autre onglet. Avant, le panneau l'ajoutait à côté de l'image du cadre, qui en contenait alors deux. Des pixels lâchés sur un
   cadre déjà rempli ne changent rien ; un objet dynamique remplace l'image ; plusieurs calques à la fois sont refusés (série 264).
@@ -203,8 +203,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - PDF/X-1a, PDF/X-3 et PDF/X-4, avec profil de sortie, rogne et fond perdu ;
       - Bitmap avec le motif courant (#29013), Ctrl+Alt au lancement (#25984), Plume avec Ctrl (#24011), Lab sans profil (#27848),
         noyau décimal (#27929), menu du vide de la barre d'onglets (#27776), espaces de travail de l'utilisateur en tête (#29132).
-- [ ] Reste de la série 278 : une ligature ne se coupe pas ; pas de césure en vertical ni de droite à gauche ; Justifier tout étire
-      les lettres après une tabulation sans espace ; Ctrl+Alt au lancement : X11 et Windows seulement.
+- [ ] Ctrl+Alt au lancement : X11 et Windows seulement (série 278).
 - [ ] À vérifier : un PDF/X chez un imprimeur ou dans un contrôle en amont (série 278).
 - [x] Masques (idées d'Affinity, `affinity.md` §3 et §4), série 279 :
       - panneau Couches : une ligne par masque de fusion du calque actif ; `imagine-cli info` décrit les masques multiples,
@@ -244,6 +243,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - avertissement de gamme en lumière linéaire (#26000), styles de caractères (#27571, #27572) ;
       - onglets raccourcis (#27806), volet du Mode d'affichage (#32154), coin des sélecteurs (#31320) ;
       - flèche Bas dans le volet des outils (#28430), panneau Réglages pendant une transformation (#26481), table des disques (#25980).
+- [x] Texte, vitesse, PDF et restes de PhotoCraft, série 286 :
+      - texte : césure dans les ligatures et de droite à gauche, ligature sur deux couleurs, tabulation d'une ligne justifiée (#27105) ;
+      - vitesse : styles non alignés, « Fusionner si » et réglages masqués ne coûtent que leur zone, au bit près ;
+      - plans de travail en PDF : version selon le profil, profil inutilisable laissé de côté (#13653) ;
+      - déformation d'un fichier de PhotoCraft faite sur une autre boîte ;
+      - `.abr` d'une forme pâle, annotations gardées dans un PDF, pages web en CRLF sous Windows (#28226) ;
+      - menu des colonnes de panneaux (#27840), PSD trop grand pour être rouvert (#11697).
+- [ ] Commandes Image lentes en tâche de fond (#30071). Colonne Calques à 208 pixels, en-tête empilé (#28299).
+- [ ] Encore calculés en entier : défonce, « Transparence crée la forme » désactivée, masques vectoriels progressifs, calques filtres, Lumière.
+- [ ] À vérifier : PDF 2.0 et annotations dans Acrobat, page web sous Windows, `.abr` pâle dans Photoshop, déformation d'un vrai fichier de PhotoCraft (série 286).
 - [ ] À voir sur un écran : table des disques (série 284). Volet du Mode d'affichage, onglets raccourcis et clavier du volet essayés dans un
   compositeur sans écran, sous Wayland et X11 ; pas sous Windows.
 - [ ] À vérifier : table des disques sous Windows ; un PSD de styles de caractères dans Photoshop (série 284).
@@ -286,7 +295,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       gris, Lab ou 32 bits. CMJN, Lab et gris montrés sans leur profil. Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.
-- [ ] Même gain à trouver pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : encore calculés en entier.
+- [x] Même gain pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : série 286.
 - Contrôle avant publication : 1380 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut, 16 minutes ; 18 sous ThreadSanitizer, aucun conflit
   (`testBeautyRetouch` ne se lit pas avec cet outil : module WebAssembly). 574 fichiers convertis à l'identique avant et après la série 255.
 

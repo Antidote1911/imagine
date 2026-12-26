@@ -57,9 +57,9 @@ namespace {
 
 using namespace pdfsyntax;
 
-// Écriture la plus courte qui redonne le même nombre, sans exposant
 constexpr double kNoteIcon = 20; // côté de l'icône d'une annotation, en points
 
+// Écriture la plus courte qui redonne le même nombre, sans exposant
 std::string num(double v)
 {
     char buf[400];
