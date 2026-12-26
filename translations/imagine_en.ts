@@ -15594,6 +15594,10 @@ Do you want to continue?</translation>
         <translation>Transform Points</translation>
     </message>
     <message>
+        <source>Appliquez ou réinitialisez d&apos;abord les traits de l&apos;outil Retirer.</source>
+        <translation>Apply or reset the Remove strokes first.</translation>
+    </message>
+    <message>
         <source>Répondez d&apos;abord à la question ouverte.</source>
         <translation>Answer the open question first.</translation>
     </message>

@@ -35,6 +35,9 @@ public:
 
     // Fournis par la fenêtre principale : lancer une commande de menu (faux si elle n'existe pas ou est grisée)
     std::function<bool(const QString& id)> runCommand;
+    // Vrai (la raison est dite) : aucune action ne se joue pour l'instant ; et pourquoi une étape seule est retenue (vide : non)
+    std::function<bool()> playHeld;
+    std::function<QString(const img::ActionStep& step)> stepHeld;
     // Étape dont les réglages ne viennent pas d'une boîte (« x:… », fichier .atn) ; rien : elle se joue avec runCommand
     std::function<std::optional<bool>(const img::ActionStep& step)> runRecorded;
     // Les valeurs d'une étape au moment de les poser dans sa boîte (sans lui : celles de l'étape)

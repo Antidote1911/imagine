@@ -757,8 +757,12 @@ void MainWindow::createBars()
     connect(toolBox_, &ToolBox::toolClicked, this, &MainWindow::toolClicked);
     connect(toolBox_, &ToolBox::customizeRequested, this, [this] { commands_[QStringLiteral("edit.toolbar")]->trigger(); });
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
-    connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] { commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger(); });
+    connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] {
+        if (removeHolds()) return toolBox_->quickMaskButton()->setChecked(false);
+        commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger();
+    });
     connect(toolBox_, &ToolBox::quickMaskDoubleClicked, this, [this] {
+        if (removeHolds()) return;
         // Le premier clic a déjà basculé le mode. Le double-clic le laisse actif et ouvre ses options
         // pour le seul document qui a reçu le geste (#14012).
         QTimer::singleShot(0, this, [this, s = QPointer<Session>(idleSession())] {
@@ -1246,6 +1250,7 @@ void MainWindow::createBars()
         connect(new QShortcut(QKeySequence(QLatin1String(sequence)), this), &QShortcut::activated, this, run);
     };
     key("X", [this] {
+        if (removeHolds()) return;
         std::swap(tools_.foreground, tools_.background);
         colorsChanged();
     });
@@ -1453,9 +1458,10 @@ void MainWindow::createDocks()
         commands_[QStringLiteral("select.isolateLayers")]->setChecked(on);
     });
     historyPanel_ = new HistoryPanel;
+    historyPanel_->held = [this] { return removeHolds(); };
     connect(historyPanel_, &HistoryPanel::copyRequested, this, [this](int index, bool snapshot) {
         Session* s = idleSession();
-        if (!s || s->isTransforming()) return;
+        if (!s || s->isTransforming() || removeHolds()) return;
         // Une action enregistre la copie de l'état courant, indépendante des numéros d'états du document.
         if (actionsPanel_->recording()) {
             commands_[QStringLiteral("history.newDocument")]->trigger();
@@ -5095,6 +5101,11 @@ void MainWindow::createMenus()
         return s ? s->pathAt(s->activePath()) : nullptr;
     };
     actionsPanel_->stepValues = [this](const img::ActionStep& step) { return actionValues(step); };
+    actionsPanel_->playHeld = [this] { return removeHolds(); };
+    actionsPanel_->stepHeld = [this](const img::ActionStep& step) {
+        // Une étape de Photoshop, sans commande de menu, compte comme une commande qui change l'image
+        return waitingRefusal(step.command == img::kActionPhotoshopStep ? QStringLiteral("image.") : QString::fromStdString(step.command));
+    };
     actionsPanel_->runCommand = [this](const QString& id) {
         updateActions();
         QAction* a = commands_.value(id);
@@ -11036,6 +11047,7 @@ void MainWindow::activateToolKey(char key, bool shift)
     auto* canvas = currentCanvas();
     // Laisser le trait en cours à l’outil qui l’a commencé.
     if (canvas && canvas->pointerBusy()) return;
+    if (removeHolds()) return; // un autre outil abandonnerait les traits
     const Tool before = tools_.tool;
     auto held = std::move(heldTool_);
     heldTool_.reset();
@@ -12928,6 +12940,7 @@ void MainWindow::updateAdjustmentButtons()
     const QString busy = !c ? tr("Aucun document n’est ouvert.")
                          : c->isTransforming() || c->contentMoveBoxUp() ? tr("Validez ou annulez d'abord la transformation en cours.")
                          : c->cropPending() ? tr("Validez ou annulez d'abord le recadrage en cours.")
+                         : c->removeWaiting() > 0 ? tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.")
                                             : QString();
     for (QToolButton* b : adjustmentButtons_) {
         const auto kind = static_cast<img::Adjustment::Kind>(b->property("adjustmentKind").toInt());
@@ -15345,6 +15358,64 @@ void MainWindow::greyLayerMenu()
         if (a->menu()) a->setEnabled(!typing || live(a->menu()));
 }
 
+// Ce qui marche encore pendant que des traits de l'outil Retirer attendent (PhotoCraft #33029, retouch_ui/wait.rs) : ni un
+// menu ni un raccourci ne doit changer l'image sous les traits, ou les abandonner
+bool MainWindow::heldByRemove(const QString& id) const
+{
+    const qsizetype dot = id.indexOf(QLatin1Char('.'));
+    const QStringView menu = QStringView(id).first(std::max<qsizetype>(dot, 0)), item = QStringView(id).sliced(dot + 1);
+    const auto is = [item](std::initializer_list<const char*> names) {
+        return std::ranges::any_of(names, [item](const char* n) { return item == QLatin1String(n); });
+    };
+    const auto starts = [item](std::initializer_list<const char*> names) {
+        return std::ranges::any_of(names, [item](const char* n) { return item.startsWith(QLatin1String(n)); });
+    };
+    for (const char* whole : {"image", "layer", "type", "select", "filter", "workspace", "plugins"})
+        if (menu == QLatin1String(whole)) return true;
+    if (menu == QLatin1String("file")) return !is({"close", "save", "saveAs", "saveACopy", "exit"}) && !starts({"openRecent."});
+    // Annuler reprend le dernier trait ; en mode d'annulation ancien, c'est la bascule qui porte Ctrl+Z
+    if (menu == QLatin1String("edit")) return !is({"undo", "search"}) && !(legacyUndo_ && is({"toggleLastState"}));
+    if (menu == QLatin1String("view"))
+        return starts({"proofSetup", "pixelAspectRatio", "thirtyTwoBitPreviewOptions", "patternPreview", "screenMode.", "newGuide", "clear"}) ||
+               is({"editSelectedGuides", "show.showExtrasOptions"});
+    if (menu == QLatin1String("window")) return starts({"arrange.", "workspace."}) || is({"nextDocument", "previousDocument", "panel.adjustments", "panel.contextualTaskBar"});
+    if (menu == QLatin1String("help")) return is({"about", "systemInfo"});
+    if (menu == QLatin1String("history")) return is({"stepForward", "stepBackward", "newDocument"});
+    return false;
+}
+
+QString MainWindow::waitingRefusal(const QString& id) const
+{
+    const CanvasWidget* c = currentCanvas();
+    return c && c->removeWaiting() > 0 && heldByRemove(id) ? tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.") : QString();
+}
+
+// Vrai, avec la raison dans la barre d'état, tant que des traits de l'outil Retirer attendent
+bool MainWindow::removeHolds()
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || !c->removeLive()) return false;
+    statusBar()->showMessage(tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer."), 5000);
+    return true;
+}
+
+void MainWindow::releaseRemoveHold()
+{
+    for (QAction* a : std::exchange(heldByRemove_, {})) a->setEnabled(true); // updateActions ne règle pas toutes les commandes
+    if (CanvasWidget* c = currentCanvas()) c->removeLive(); // un autre calque ou une autre cible a pu les abandonner
+}
+
+void MainWindow::holdForRemove()
+{
+    const CanvasWidget* c = currentCanvas();
+    if (!c || c->removeWaiting() == 0) return;
+    for (const auto& [id, action] : commands_.asKeyValueRange())
+        if (action->isEnabled() && heldByRemove(id)) {
+            action->setEnabled(false);
+            heldByRemove_ << action;
+        }
+}
+
 // Les grisages qui passent après tous les autres : le mode Masque, Multicouche et Bitmap, l'arrière-plan seul
 void MainWindow::greyByMode()
 {
@@ -15371,10 +15442,12 @@ void MainWindow::greyByMode()
 
 void MainWindow::updateActions()
 {
+    releaseRemoveHold();
     const auto last = qScopeGuard([this] {
         greyByMode();
         greyHiddenLayer();
         greyLayerMenu();
+        holdForRemove();
     });
     syncColorPair();
     rulerChanged();

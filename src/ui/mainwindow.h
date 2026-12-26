@@ -304,6 +304,7 @@ public:
     // Action d'une commande du catalogue des menus (« file.new »…), nullptr si elle n'existe pas.
     void setRulerUnit(int unit); // unité des règles et des longueurs de la Règle, gardée dans les préférences
     QAction* command(const QString& id) const { return commands_.value(id); }
+    QString waitingRefusal(const QString& id) const; // pourquoi des traits en attente de l'outil Retirer retiennent cette commande ; vide sinon
     QStringList commandIds() const { return commands_.keys(); } // toutes les commandes du catalogue
     // Fenêtre › Espace de travail : les espaces prédéfinis (essentials, photography, painting, pixelArt,
     // graphicAndWeb, motion) et ceux de l'utilisateur ; chacun garde ses modifications jusqu'à Réinitialiser
@@ -412,6 +413,11 @@ private:
     void updateActions();
     void watchTextKeys(CanvasWidget* canvas);
     void greyLayerMenu();
+    bool heldByRemove(const QString& id) const;
+    bool removeHolds();
+    void releaseRemoveHold();
+    void holdForRemove();
+    QList<QAction*> heldByRemove_; // grisées par les traits en attente de l'outil Retirer, à rendre ensuite
     void greyByMode();
     void greyHiddenLayer();
     void updateTabTitle(CanvasWidget* canvas);

@@ -1072,8 +1072,8 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         return cont && box.clickedButton() == cont ? 0 : 1;
     }
     const bool kept = s.command == img::kActionPhotoshopStep && s.values.empty();
-    stepRefusal_.clear();
-    if (!kept) {
+    stepRefusal_ = stepHeld ? stepHeld(s) : QString();
+    if (!kept && stepRefusal_.isEmpty()) {
         // Les réglages d'un évènement de Photoshop s'appliquent sans passer par les champs d'une boîte
         std::optional<bool> ran;
         if (const auto call = s.command == img::kActionPhotoshopStep ? img::atn::op(s.values) : std::nullopt; call && call->kind == img::atn::Op::Kind::Play) {
@@ -1106,6 +1106,7 @@ bool ActionsPanel::playAction(int set, int action, int fromStep)
     if (playing_ || recording_ || set < 0 || set >= static_cast<int>(sets_.size())) return false;
     const img::ActionSet& st = sets_[static_cast<size_t>(set)];
     if (action < 0 || action >= static_cast<int>(st.actions.size())) return false;
+    if (playHeld && playHeld()) return false;
     bool complete = true;
     const img::Action a = st.actions[static_cast<size_t>(action)]; // copie : une étape peut modifier le panneau
     callingSet_ = st.name;

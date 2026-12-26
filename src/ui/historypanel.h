@@ -19,6 +19,7 @@ class HistoryPanel : public QWidget {
 public:
     explicit HistoryPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
+    std::function<bool()> held; // vrai (la raison est dite) : l'historique ne bouge pas pour l'instant
     int contextChoice_ = -1; // pour les tests : l'entrée du menu du clic droit à lancer sans l'ouvrir
 
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau

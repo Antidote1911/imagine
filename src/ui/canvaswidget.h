@@ -371,6 +371,7 @@ public:
     bool contentMovePreviewShown() const { return camShown_; }
     void contentMoveBoxEdited(); // la boîte a changé : l'aperçu attend qu'elle se repose
     int removeWaiting() const { return static_cast<int>(removeWaiting_.size()); }
+    bool removeLive(); // des traits attendent encore ; abandonnés si l'outil, le calque ou la cible a changé
     bool commitRemove();
     bool cancelRemove();
     bool undoRemove();
@@ -1777,7 +1778,6 @@ private:
     QCursor contentMoveCursor(QPointF pos) const;
     uint64_t removeLayer_ = 0;
     const img::Plane* removePlane_ = nullptr; // la cible peinte : calque ou masque
-    bool removeLive();
     void removeFinish(bool alt);
     void paintRemove(QPainter& p);
     void removeChanged();

@@ -203,6 +203,7 @@ Value AppControl::invoke(const QString& id)
     step.command = id.toStdString();
     if (const QString why = stepRefusal(window_, step); !why.isEmpty()) throw Refusal{kPath, why};
     if (QApplication::activeModalWidget()) throw Refusal{kDisabled, text(QT_TRANSLATE_NOOP("cli", "une boîte de dialogue ou un geste est en cours dans la fenêtre"))};
+    if (const QString why = window_.waitingRefusal(id); !why.isEmpty()) throw Refusal{kDisabled, why};
     if (!action->isEnabled()) throw Refusal{kDisabled, text(QT_TRANSLATE_NOOP("cli", "indisponible actuellement"))};
     QMetaObject::invokeMethod(action, &QAction::trigger, Qt::QueuedConnection);
     Value v = Value::object();

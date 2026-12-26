@@ -11935,6 +11935,102 @@ private slots:
         w.close();
     }
 
+    // Tant que des traits de l'outil Retirer attendent, rien ne change l'image dessous ni ne les abandonne (PhotoCraft #33029)
+    void removeWaitingHoldsTheMenus()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.resize(1500, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 140, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 200, 140}, {200, 180, 120, 255});
+        for (int x : {40, 100}) d.layer(0).pixels.fillRect({x, 60, 10, 10}, {20, 20, 20, 255});
+        s->notifyPixels(QRect(0, 0, 200, 140));
+        s->commit(QStringLiteral("Pinceau"));
+        w.setTool(Tool::Remove);
+        w.findChild<QAbstractButton*>(QStringLiteral("removeEach"))->setChecked(false);
+        w.tools().remove.afterEach = false;
+        w.tools().remove.brush.size = 20;
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        const char* held[] = {"image.adjustments.invert", "layer.new.layer", "select.all", "filter.blur.gaussianBlur", "edit.fill", "file.new", "view.newGuide",
+                              "history.stepBackward", "window.panel.adjustments"};
+        const char* kept[] = {"edit.undo", "file.close", "view.zoomIn", "window.panel.layers"};
+        for (const char* id : held) QVERIFY2(on(id), id);
+        const auto stroke = [&](int x) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({double(x), 65}).toPoint()); };
+        stroke(45);
+        stroke(105);
+        QCOMPARE(canvas->removeWaiting(), 2);
+        const int states = s->history().index();
+        for (const char* id : held) QVERIFY2(!on(id), id);
+        for (const char* id : kept) QVERIFY2(on(id), id);
+        // Les lettres d'outil, l'échange des couleurs et le mode Masque
+        const QColor front = w.tools().foreground;
+        for (const Qt::Key k : {Qt::Key_V, Qt::Key_X, Qt::Key_Q}) QTest::keyClick(&w, k);
+        QCOMPARE(w.tools().tool, Tool::Remove);
+        QCOMPARE(w.tools().foreground, front);
+        QVERIFY(!s->inQuickMask());
+        w.findChild<ToolBox*>()->quickMaskButton()->click();
+        QVERIFY(!s->inQuickMask() && !w.findChild<ToolBox*>()->quickMaskButton()->isChecked());
+        // Une ligne du panneau Historique
+        auto* history = w.findChild<HistoryPanel*>();
+        auto* list = history->findChild<QListWidget*>(QStringLiteral("historyList"));
+        emit list->itemClicked(list->item(history->stateRow(0)));
+        QCOMPARE(s->history().index(), states);
+        // Une action
+        img::ActionSet set;
+        set.name = "Essai";
+        img::Action action;
+        action.name = "Inverser";
+        img::ActionStep step;
+        step.command = "image.adjustments.invert";
+        action.steps.push_back(step);
+        set.actions.push_back(action);
+        ActionsPanel* panel = w.actionsPanel();
+        panel->askContinue = [](const QString&) { return false; };
+        panel->setSets({set});
+        QVERIFY(!panel->playAction(0, 0));
+        QCOMPARE(canvas->removeWaiting(), 2);
+        QCOMPARE(s->history().index(), states);
+        // Le port de contrôle donne la raison
+        auto* app = new remote::AppControl(w);
+        remote::Access access;
+        QString announce, error;
+        access.readRoots = QStringList{dir.path()};
+        access.token = remote::newToken();
+        QVERIFY(app->start(0, access, announce, error));
+        ControlLink link(app->port());
+        QVERIFY(link.ask("auth", {{QStringLiteral("token"), access.token}}).value(QLatin1String("ok")).toBool());
+        const QString why = MainWindow::tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.");
+        QJsonObject r = link.ask("engine.execute", {{QStringLiteral("command"), QStringLiteral("image.adjustments.invert")}});
+        QCOMPARE(r.value(QLatin1String("errorCode")).toString(), QStringLiteral("command_disabled"));
+        QCOMPARE(r.value(QLatin1String("error")).toString(), why);
+        r = link.ask("ui.menu.invoke", {{QStringLiteral("id"), QStringLiteral("select.all")}});
+        QCOMPARE(r.value(QLatin1String("error")).toString(), why);
+        QCOMPARE(canvas->removeWaiting(), 2);
+        // Annuler, par le port puis au clavier : un trait à la fois, sans toucher à l'historique
+        QVERIFY(link.ask("engine.execute", {{QStringLiteral("command"), QStringLiteral("edit.undo")}}).value(QLatin1String("ok")).toBool());
+        QCOMPARE(canvas->removeWaiting(), 1);
+        QCOMPARE(s->history().index(), states);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(canvas->removeWaiting(), 0);
+        QCOMPARE(s->history().index(), states + 1);
+        for (const char* id : held) QVERIFY2(on(id), id);
+        // Des traits abandonnés par un changement de calque rendent aussi les menus
+        stroke(45);
+        QVERIFY(!on("select.all"));
+        s->addLayer();
+        QTRY_VERIFY(on("select.all"));
+        QCOMPARE(canvas->removeWaiting(), 0);
+        QTest::keyClick(&w, Qt::Key_V);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
     void largePatchPreview()
     {
         MainWindow w;

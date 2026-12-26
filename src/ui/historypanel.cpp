@@ -195,6 +195,7 @@ int HistoryPanel::selectedSnapshot() const
 void HistoryPanel::rowClicked(int row)
 {
     if (!session_ || row < 0) return;
+    if (held && held()) return rebuild();
     const int i = indexOfRow(row);
     if (isBranchRow(row)) {
         picked_.on = false;
@@ -262,6 +263,7 @@ void HistoryPanel::deleteSnapshot(int i)
 
 void HistoryPanel::purge()
 {
+    if (held && held()) return;
     if (session_->purgeHistory(true)) recorder::add({.kind = recorder::Kind::ClearHistory});
 }
 
@@ -274,6 +276,7 @@ void HistoryPanel::deleteClicked()
         deleteSnapshot(snap);
         return;
     }
+    if (held && held()) return;
     if (session_->deleteHistoryFrom(session_->history().index())) recorder::add({.kind = recorder::Kind::DeleteState});
 }
 
@@ -420,8 +423,8 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
     // Menu du panneau, ordre de Photoshop (PhotoCraft history_menu_ui.rs)
     if (session_) {
         const img::History& h = session_->history();
-        menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->stepForward(); })->setEnabled(h.canRedo());
-        menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->stepBack(); })->setEnabled(h.canUndo());
+        menu.addAction(tr("Avancer d'un pas"), this, [this] { if (!held || !held()) session_->stepForward(); })->setEnabled(h.canRedo());
+        menu.addAction(tr("Reculer d'un pas"), this, [this] { if (!held || !held()) session_->stepBack(); })->setEnabled(h.canUndo());
         menu.addSeparator();
         menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
         // Un instantané choisi part ; sinon l'état actuel
@@ -440,14 +443,14 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     const img::History& h = session_->history();
     if (isBranchRow(row)) {
         const int i = indexOfRow(row);
-        menu.addAction(tr("Passer à cette branche"), this, [this, i] { session_->switchBranch(i); })->setEnabled(i >= 0);
+        menu.addAction(tr("Passer à cette branche"), this, [this, i] { if (!held || !held()) session_->switchBranch(i); })->setEnabled(i >= 0);
         menu.addAction(tr("Renommer la branche…"), this, [this, i] { renameBranch(i); });
-        menu.addAction(tr("Supprimer la branche"), this, [this, i] { session_->deleteBranch(i); })->setEnabled(i >= 0);
+        menu.addAction(tr("Supprimer la branche"), this, [this, i] { if (!held || !held()) session_->deleteBranch(i); })->setEnabled(i >= 0);
         return;
     }
     const bool snapshot = isSnapshotRow(row);
-    menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->stepForward(); })->setEnabled(h.canRedo());
-    menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->stepBack(); })->setEnabled(h.canUndo());
+    menu.addAction(tr("Avancer d'un pas"), this, [this] { if (!held || !held()) session_->stepForward(); })->setEnabled(h.canRedo());
+    menu.addAction(tr("Reculer d'un pas"), this, [this] { if (!held || !held()) session_->stepBack(); })->setEnabled(h.canUndo());
     menu.addSeparator();
     menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
     menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
@@ -455,6 +458,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     const int index = indexOfRow(row);
     menu.addAction(tr("Supprimer"), this, [this, snapshot, index] {
             if (snapshot) return deleteSnapshot(index);
+            if (held && held()) return;
             const double offset = index - session_->history().index();
             if (session_->deleteHistoryFrom(index)) recorder::add({.kind = recorder::Kind::DeleteState, .v = {offset}});
         })->setEnabled(snapshot || h.canDrop(index));

@@ -546,6 +546,7 @@ Value Desk::execute(const QString& id, const Value& params)
     const ActionsPanel* panel = player_.window().actionsPanel();
     if (QApplication::activeModalWidget() || panel->playing() || panel->recording())
         throw Refusal{kDisabled, text(QT_TRANSLATE_NOOP("cli", "une boîte de dialogue, une action ou un enregistrement est en cours dans la fenêtre"))};
+    if (const QString why = player_.window().waitingRefusal(command); !why.isEmpty()) throw Refusal{kDisabled, why};
     const auto usable = [&] {
         const QAction* a = player_.window().command(id);
         return !a || a->isEnabled();
