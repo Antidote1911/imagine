@@ -74039,6 +74039,64 @@ private slots:
         filter->trigger();
     }
 
+    // Fibres : Alt + Réinitialiser rend les valeurs et le motif de l'ouverture (PhotoCraft #29844)
+    void fibersReset()
+    {
+        QSettings prefs;
+        prefs.remove(QStringLiteral("filter/fibersVariance"));
+        prefs.remove(QStringLiteral("filter/fibersStrength"));
+        const auto was = setFilterSeedOverride(77);
+        const auto restore = qScopeGuard([&] {
+            setFilterSeedOverride(was);
+            QSettings().remove(QStringLiteral("filter/fibersVariance"));
+            QSettings().remove(QStringLiteral("filter/fibersStrength"));
+        });
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, false)->session();
+        const auto run = [&](const char* id, std::function<void(QDialog*)> edit) {
+            bool ran = false;
+            QTimer::singleShot(100, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+                ran = true;
+            });
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY(ran);
+        };
+        const auto fields = [](QDialog* dlg) {
+            QList<QDoubleSpinBox*> out;
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                if (f->isVisible() && f->objectName() != QLatin1String("filterPaneZoom")) out << f;
+            return out;
+        };
+        QImage plain, reset;
+        run("filter.render.fibers", [&](QDialog* dlg) { dlg->accept(); });
+        plain = s->render();
+        s->undo();
+        run("filter.render.fibers", [&](QDialog* dlg) {
+            const auto f = fields(dlg);
+            QCOMPARE(f.size(), 2);
+            f[0]->setValue(64);
+            f[1]->setValue(60);
+            QPushButton* cancel = nullptr;
+            for (auto* b : dlg->findChildren<QPushButton*>()) {
+                if (b->text() == QObject::tr("Randomiser")) b->click();
+                if (b->text() == AdjustDialog::tr("Annuler")) cancel = b;
+            }
+            QVERIFY(cancel);
+            QTest::keyPress(dlg, Qt::Key_Alt, Qt::AltModifier);
+            cancel->click();
+            QTest::keyRelease(dlg, Qt::Key_Alt);
+            QVERIFY(dlg->isVisible());
+            QCOMPARE(f[0]->value(), 16.0);
+            QCOMPARE(f[1]->value(), 4.0);
+            dlg->accept();
+        });
+        QCOMPARE(s->render(), plain);
+    }
+
     void smartSharpenRemove()
     {
         QSettings prefs;

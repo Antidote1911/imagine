@@ -2943,6 +2943,20 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
         dlg.changed();
     });
     dlg.addRow(randomize);
+    // Alt + Réinitialiser rend les valeurs et le motif de l'ouverture (PhotoCraft #29844). Ceux d'un filtre dynamique ou d'une
+    // action arrivent dans la boîte juste après son affichage : le relevé passe derrière
+    struct Opening {
+        double variance, strength;
+        uint32_t seed;
+    };
+    auto opening = std::make_shared<Opening>(variance->value(), strength->value(), *seed);
+    const auto note = [=] { *opening = {variance->value(), strength->value(), *seed}; };
+    QTimer::singleShot(0, &dlg, [&dlg, note] { QTimer::singleShot(0, &dlg, note); });
+    dlg.setReset([=] {
+        variance->setValue(opening->variance);
+        strength->setValue(opening->strength);
+        *seed = opening->seed;
+    });
     const std::array<float, 3> fg = rgbOf(foreground);
     const std::array<float, 3> bg = rgbOf(background);
     const auto r = runFilter(dlg, session, QObject::tr("Fibres"), [=] {
