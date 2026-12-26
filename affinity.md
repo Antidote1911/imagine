@@ -26,8 +26,9 @@ Le résultat du prochain clic se voit sous le pointeur, avant de cliquer.
 - [x] Sur un masque, une couche alpha et en mode Masque.
 - [x] Réglage pour le couper (Préférences › Curseurs) ; rien dans l'historique ni dans le document ; pointeur aussi fluide sur 24 Mpx, une
   grande pointe attendant une pause.
-- [ ] Pas encore d'aperçu : Correcteur localisé, Suppression, Pinceau mélangeur, Forme d'historique artistique, Gomme d'arrière-plan, Pinceau
-  de réglage, masque de filtre d'un objet dynamique, ligne avec Maj.
+- [x] Correcteur localisé (jusqu'à 600 px), Pinceau mélangeur, Forme d'historique artistique, Gomme d'arrière-plan, Pinceau de réglage, masque
+  filtrant d'un objet dynamique, ligne avec Maj.
+- [x] Suppression : écartée, son résultat n'existe qu'au relâchement.
 
 ## 2. Dispersion depuis un calque
 
@@ -37,8 +38,9 @@ La carte vient aujourd'hui d'un autre document, puis reste incorporée au filtre
 - [x] Filtre dynamique : garder le lien avec ce calque et recalculer quand il change ; carte figée si le calque disparaît.
 - [x] Dispersion en calque de filtre, avec le dessous ou un calque comme carte.
 - [x] Suivre la source pendant le geste, pas seulement au relâchement : déplacement, peinture, Transformation manuelle, opacité.
-- [ ] Encore au relâchement : Correcteur localisé, Supprimer, Pièce, dégradé classique, Marionnette, Perspective, Contenu pris en compte, glisser
-  dans la pile. Le calque de filtre Dispersion se met à jour moins d'une fois par seconde sur 24 Mpx.
+- [x] De même pour le dégradé classique, la Pièce, Marionnette, Perspective, l'échelle basée sur le contenu et le glisser dans la pile.
+- [ ] Encore au relâchement : Correcteur localisé, Supprimer, Pièce d'après le contenu. Marionnette et Perspective d'un calque de 9 Mpx, et le calque
+  de filtre Dispersion sur 24 Mpx, se mettent à jour environ une fois par seconde.
 
 ## 3. Masques composés
 
@@ -83,7 +85,8 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
 - [x] Voir les liens dans le panneau Calques ; délier une propriété ou tout le calque.
 - [x] Une étape d'historique pour l'ensemble ; copie vers un autre document.
 - [x] Montrer sur les autres calques un trait, une transformation ou un curseur en cours, pas seulement au relâchement.
-- [ ] Partager le masque filtrant et les filtres réglés à une place du document (Fluidité, maquette, carte liée).
+- [x] Partager le masque filtrant (fichier `.imagine` version 11) et les filtres réglés à une place du document, entre objets de même échelle et rotation.
+- [ ] Montrer sur les autres objets le masque filtrant pendant qu'on le peint.
 
 ## 7. Plus de filtres en calques
 

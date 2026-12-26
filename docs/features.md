@@ -358,9 +358,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Deselect all layers before saving to reopen the document with no layer targeted.
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
-- Layer › Link by Property…: layers share what you check (pixels, transform, opacity and fill, blend mode, adjustments, smart filters,
+- Layer › Link by Property…: layers share what you check (pixels, transform, opacity and fill, blend mode, adjustments, smart filters, filter mask,
   style, masks). What changes on one changes on the others, in a single history step; the others already show it
-  during the stroke, transform or adjustment. Each layer keeps its place. When the link is created,
+  during the stroke, transform or adjustment. Each layer keeps its place.
+  A filter set at a place in the image (Liquify, Puppet Warp, mockup…) and the filter mask keep their place on each object; such a filter needs
+  the same scale and rotation. When the link is created,
   the active layer gives its values to the others. A locked layer keeps what its lock protects, and the status bar says so. A sign in the
   Layers panel shows the link, its tooltip the properties; the same dialog changes them or unlinks. Layers copied together keep a link of
   their own. The `.imagine` file then needs a version of Imagine that knows these links; a PSD or TIFF keeps each layer's content, without
@@ -848,7 +850,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and the brush preview color separately. **Caps Lock** swaps the precise cursor and the brush tip.
   Other tools show their own pointer, or an open crosshair when set to Precise.
 - Brush preview: the result of the next click shows under the tip before you click (Brush, Pencil, Eraser, stamps,
-  Healing Brush, Dodge, Blur, Sharpen, History Brush…), on a layer, a mask or an alpha channel. A large tip waits for the
+  healing brushes, Mixer Brush, Background Eraser, Adjustment Brush, Dodge, Blur, Sharpen, history brushes…), on a layer, a
+mask, a filter mask or an alpha channel. With Shift, the whole line shows. The Remove tool has no preview. A large tip waits for the
   pointer to pause. Preferences › Cursors turns it off.
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.

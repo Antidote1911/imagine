@@ -238,6 +238,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Reste : table des disques (#25980) ; flèche Bas dans le volet des outils ; panneau Réglages grisé pendant une transformation.
 - [ ] À voir sur un écran : volet des outils au survol (Wayland, X11, Windows), liste des onglets, panneaux ancrés (série 282).
 - [ ] À vérifier : un `.shc` de Photoshop (série 282).
+- [x] Idées d'Affinity, série 283 (`affinity.md`, 1, 2 et 6) : aperçu du clic pour six outils ou cibles de plus et pour la ligne avec Maj ; calques liés, cartes
+  et masques dynamiques suivent aussi dégradé classique, Marionnette, Perspective, échelle basée sur le contenu et glisser dans la pile ; filtres placés et masque
+  filtrant partagés entre objets liés. Essais `brushResultPreviewMore`, `brushResultPreviewFilterMask`, `liveUnseenGestures`, `liveUnseenFollowers`,
+  `testPropertyLinkPlacedFilters`, `testPropertyLinkMaps`, `propertyLinkPlacedFilters`. À voir sur un écran, avec OpenGL.
 - [ ] À vérifier : un PSD de Photoshop avec une déformation sur un objet dynamique tourné (série 280).
 - [x] PhotoCraft, peinture (`286535521e` à `a32853ca32`), série 281 : bruit de la Courbe de transfert de dégradé dosé par la pente en 8 bits, Noir et blanc
   refusé hors RVB, Dilater en octogone, Crayon net avec une Forme double, modes de fusion du Pinceau et du Crayon en RVB 32 bits, gris du mode Masque en
