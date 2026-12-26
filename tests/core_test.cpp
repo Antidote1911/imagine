@@ -17814,6 +17814,28 @@ static void testHeal()
     const int pa = preview.pixelAt(70, 30).r, pb = preview.pixelAt(71, 30).r;
     CHECK(std::abs((pa + pb) / 2 - 200) <= 6 && std::abs(pa - pb) >= 15);
     CHECK(preview.pixelAt(59, 30) == before.pixelAt(59, 30));
+    // La pointe qui sort du document ne prend pas la réparation pour bord du vide : le fond reste gris (PhotoCraft #33229)
+    for (const auto& [x, y, sx, sy] : {std::array{58, 32, 30, 32}, {5, 32, 34, 32}, {32, 58, 32, 30}, {32, 5, 32, 34}}) {
+        const img::Rect all{0, 0, 64, 64};
+        img::Plane from, dab;
+        from.pixels.fillRect(all, {128, 128, 128, 255});
+        from.pixels.fillRect({sx - 13, sy - 13, 26, 26}, {40, 160, 60, 255});
+        from.pixels.fillRect({x - 6, y - 6, 12, 12}, {0, 0, 0, 255});
+        for (int py = 0; py < 64; ++py)
+            for (int px = 0; px < 64; ++px)
+                if (std::hypot(px + 0.5 - x, py + 0.5 - y) <= 9.5) dab.pixels.fillRect({px, py, 1, 1}, {255, 255, 255, 255});
+        img::Plane healed = from;
+        const auto shifted = [&, dx = sx - x, dy = sy - y](int px, int py) { return from.pixelAt(px + dx, py + dy); };
+        img::healStroke(healed, from, dab, shifted, img::BlendMode::Normal, false, false, all);
+        int worst = 0;
+        for (int py = 0; py < 64; ++py)
+            for (int px = 0; px < 64; ++px)
+                if (dab.pixelAt(px, py).a) {
+                    const img::Rgba8 c = healed.pixelAt(px, py);
+                    worst = std::max({worst, std::abs(c.r - 128), std::abs(c.g - 128), std::abs(c.b - 128)});
+                }
+        CHECK(worst <= 2);
+    }
     // Correcteur, source près d'un bord (PhotoCraft #33232) : la part de la pointe où la source n'a rien passe telle quelle
     {
         const img::Rect all{0, 0, 80, 60};
