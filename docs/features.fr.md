@@ -71,7 +71,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   y compris vos formats personnalisés. Le zoom tient compte de la correction du format des pixels.
   La boîte retient le dernier choix de plan de travail et de format des pixels. Un clic sur un préréglage
   enregistré ou récent rétablit les pixels carrés et décoche Plans de travail.
-- Edition › Rechercher (Ctrl+F : commandes de menu, outils, panneaux, pinceaux, formes, dégradés, motifs, styles, couleurs du nuancier et outils prédéfinis, accents et casse ignorés ; un champ vide montre les dernières commandes)
+- Edition › Rechercher (Ctrl+F) ouvre un volet à droite de la fenêtre : commandes de menu, outils, panneaux, pinceaux, formes,
+  dégradés, motifs, styles, couleurs du nuancier et outils prédéfinis, accents et casse ignorés. Survolez un résultat pour voir où il
+  se trouve. Entrée montre tous les résultats, ou lance le premier si vous activez la sélection rapide dans les préférences du volet.
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
@@ -875,6 +877,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et la Forme d'historique artistique gardent le leur.
 - Un jeu d'outils prédéfinis qui contient un outil inconnu d'Imagine se charge sans cet outil, et un message le nomme.
 - **Pinceau mélangeur** : une sélection à bord flou dose le trait entier, et un flux faible reste précis en 8 bits.
+- Dans le nom d'un calque, Tab passe au calque suivant et Maj+Tab au précédent.
+- Le menu du panneau Propriétés d'un calque Filtre photo rétablit ses réglages de départ.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Une nouvelle couche alpha prend le numéro qui suit le plus haut.
 - Premier plan et Arrière-plan font sortir le calque de son groupe, un niveau à la fois.
@@ -1204,6 +1208,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   objets dynamiques vont en entier. Si le masque de fusion est ciblé, la sélection limite la transformation à ce masque.
 - Les calques liés aux calques choisis se transforment avec eux.
 - Pour des pixels sélectionnés, la boîte de transformation est la sélection elle-même.
+- En Distorsion ou en Perspective, la barre d'options montre la taille et l'angle de la boîte, et vous pouvez les taper.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
   les réglages quand la fenêtre est étroite.
 - Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans
@@ -1839,6 +1844,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Faites glisser les formes pour les classer dans ce groupe, ou utilisez
   **Déplacer vers**. Vous pouvez aussi déplacer les groupes entre eux.
   Les groupes vides sont conservés à la fermeture.
+- Avec l'outil Trait, tapez une largeur, une hauteur ou une épaisseur avec son unité, par exemple `5 mm`.
 - Avec l’outil **Trait**, cliquez sans glisser pour saisir la longueur,
   l’angle et l’épaisseur. Le clic place le début du trait. Cochez **À partir
   du centre** pour placer son milieu à cet endroit. Si un trait est actif,

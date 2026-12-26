@@ -108,6 +108,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - filtres (#30223, #30327, #31758, #27284, #30251) ; calques de réglage selon le mode (#25658, #25615, #26555) ;
       - vidéo (#30672, #30673, #31250) ; noms des couches alpha (#31187) ; calques liés (#30580) ; ordre et groupes (#27025) ;
       - étapes nommées (#30866, #31665) ; Pixelliser le style (#30589) ; formes et motifs (#28241, #28352, #31613).
+- [x] Nouveautés de PhotoCraft jusqu'à 49e8d8b9f3, tracés, texte et interface, série 296 :
+      - tracés : Conversion de point (#33113, #33381), forme verrouillée (#33485), Suppr et sous-tracé (#33084), Plume (#27734,
+        #27211), tracé de travail à peu de points (#29302), unités du Trait (#28400) ;
+      - texte : touches d'effacement (#28593, #28596), attributs (#28244), Extras (#28589), points traditionnels (#26009),
+        Transformation grisée (#29669) ;
+      - Transformation manuelle : coins libres, point de référence (#28333, #28334), objet dynamique (#28340) ;
+      - Déplacement : cadre (#28544, #28547), places de départ d'un groupe (#28346) ; plan de travail (#33160) ; correcteur sous
+        verrou (#33323) ;
+      - volet de recherche ancré (#26535, #26539, #26540, #26534, #26538, #26896), Tab dans le nom d'un calque (#28444),
+        Réinitialiser les filtres photo (#25851).
+- [ ] Volet de recherche : lecteur d'écran, largeur dans une fenêtre étroite, repère d'un outil supplémentaire ; à voir sur un écran.
+- [ ] Préréglage gardé d'un plan de travail redimensionné (#31352) ; Utilisation de la mémoire (#25957).
 - [ ] Rechercher les couleurs foncées et claires : algorithme de Couleur automatique qui manque.
 - [ ] Flou par moyenne et sept autres filtres sur toutes les encres d'un Multicouche (#27246), après la ligne suivante (#19850).
 - [ ] Toutes les encres d'un Multicouche ciblées ensemble (#28469) : Imagine n'en cible qu'une, donc sans leur paire à part.

@@ -149,6 +149,7 @@ and the state you reached.
 |---|---|
 | Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
 | Ctrl (typing) | move or transform the box |
+| Ctrl+Backspace, Ctrl+H, Ctrl+Alt+V (typing) | delete the next character, hide or show the highlight, paste type attributes |
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
 | Enter, Esc (pen) | finish the path, give it up |
@@ -176,6 +177,7 @@ and the state you reached.
 | Key | Action |
 |---|---|
 | Click, Shift + click, Ctrl + click on a thumbnail (Layers panel) | target the layer or its mask, disable the mask, load as selection |
+| Tab, Shift + Tab (layer name) | name the next layer, the previous one |
 | Ctrl + Shift, Ctrl + Alt, Ctrl + Shift + Alt + click on a thumbnail (Layers panel) | add to the selection, subtract from it, intersect with it |
 | Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
 | `Alt+]` and `Alt+[` | select the layer above or below, skipping the contents of collapsed groups |

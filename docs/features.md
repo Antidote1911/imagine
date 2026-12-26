@@ -64,7 +64,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   custom ratios. Fit on Screen accounts for pixel aspect ratio correction. The dialog remembers the last
   artboard and pixel aspect choices. Selecting a saved or recent preset restores square pixels and clears
   the Artboards checkbox.
-- Edit › Search (Ctrl+F: menu commands, tools, panels, brushes, shapes, gradients, patterns, styles, swatches and tool presets, accents and case ignored; an empty field shows recent commands)
+- Edit › Search (Ctrl+F) opens a panel on the right of the window: menu commands, tools, panels, brushes, shapes, gradients,
+  patterns, styles, swatches and tool presets, accents and case ignored. Point at a result to see where it is. Enter shows all
+  results, or runs the first one if you turn on quick select in the panel's preferences.
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
@@ -812,6 +814,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and the Art History Brush keep theirs.
 - A tool preset set with a tool unknown to Imagine loads without that tool, and a message names it.
 - **Mixer Brush**: a soft-edged selection weighs the whole stroke, and a low flow stays accurate in 8 bits.
+- In a layer's name, Tab moves to the next layer and Shift+Tab to the previous one.
+- The Properties panel menu of a Photo Filter layer restores its starting settings.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
 - A new alpha channel takes the number after the highest one.
 - Bring to Front and Send to Back move the layer out of its group, one level at a time.
@@ -1112,6 +1116,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layers linked to the chosen layers transform with them.
 - For selected pixels, the transform box is the selection itself.
 - While you transform, smart objects are shown without their filters, which are applied again when you commit.
+- In Distort or Perspective, the options bar shows the size and angle of the box, and you can type them.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
@@ -1693,6 +1698,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Right-click in **Shapes** and choose **New Group…**. Drag shapes into
   the group or choose **Move To**. Drag shapes and groups to reorder them.
   Empty groups are kept when you close the application.
+- With the Line tool, type a width, height or weight with its unit, for example `5 mm`.
 - With the **Line** tool, click without dragging to set the length, angle
   and weight. The click places the start of the line. Select **From Center**
   to place its midpoint there instead. If a line is active, the dialog starts
