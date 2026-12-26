@@ -1730,12 +1730,35 @@ Rect maskReach(const Layer& l, Rect r)
 
 } // namespace
 
-Rect Document::paintReach(int i, Rect r, bool native, bool alone) const
+Rect Document::adjustReach(const Layer& l, Rect r, bool native) const
+{
+    if (!l.visible || l.opacity == 0) return {};
+    const Adjustment& a = *l.adjustment;
+    if (a.kind == Adjustment::Kind::Light || (a.kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(a.dehaze))) return r;
+    Rect part = maskReach(l, r);
+    if (!part.empty() && l.vmask && l.vmask->enabled) part = vectorReach(*l.vmask, part, native);
+    if (part.empty() || a.kind != Adjustment::Kind::ClarityDehaze) return part;
+    // La Clarté lit le voisinage de chaque pixel, en sommes exactes : le résultat ne dépend pas du rectangle
+    const int around = clarityReach(a.clarity, a.reduced);
+    return r.intersected({part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around});
+}
+
+Rect Document::paintReach(int i, Rect r, bool native, bool alone, bool top) const
 {
     const Layer& l = layers_[static_cast<size_t>(i)];
     if (!l.visible || l.opacity == 0) return {};
-    if (l.adjustment) return alone ? Rect{} : r;
-    if (l.filterLayer || l.frame || (l.style && l.style->active()) || !l.advanced.isDefault()) return r;
+    const bool limits = l.advanced.limits(color.format.mode);
+    // En 8 bits, Couches et Fusion si rendent les mêmes octets là où le calque ne peint rien. En profondeur native, un pixel à
+    // demi transparent y change au dernier bit : la pile s'en charge pour ses propres calques (NativeCompositor::stack)
+    if (l.advanced.knockout || !l.advanced.transparencyShapes || (native && limits && !alone && (!top || l.adjustment || l.advanced.curves.active(color.format.mode)))) return r;
+    if (l.adjustment) return alone ? Rect{} : native && !top ? r : adjustReach(l, r, native); // dans un groupe, l'arrondi qui suit un réglage passe partout
+    if (l.filterLayer || l.frame || (l.style && l.style->active())) return r;
+    return contentReach(i, r, native, alone);
+}
+
+Rect Document::contentReach(int i, Rect r, bool native, bool alone) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
     if (l.artboard) return r.intersected(l.artboard->rect);
     const bool masked = l.vmask && l.vmask->enabled;
     std::optional<VectorMask> aligned;
@@ -1775,7 +1798,7 @@ Rect Document::paintReach(int i, Rect r, bool native, bool alone) const
 Rect Document::childReach(const std::vector<int>& children, size_t k, size_t end, Rect r, bool native) const
 {
     const Layer& l = layers_[static_cast<size_t>(children[k])];
-    if (l.adjustment || l.filterLayer) return r;
+    if (l.filterLayer) return r;
     // Un réglage ou un filtre qui lit les pixels voisins, ou toute l'image, voit tout ce que voit la pile. Un style aussi : ses
     // cartes, communes à tout le calque, savent déjà ne rien faire loin de lui. Le flou d'un contour progressif dépend du
     // rectangle où il se calcule : tout ou rien
@@ -1783,11 +1806,13 @@ Rect Document::childReach(const std::vector<int>& children, size_t k, size_t end
     for (size_t c = k; c < end; ++c)
         for (int i = children[c]; i >= 0 && (i == children[c] || depth(i) > depth(children[c])); --i) {
             const Layer& in = layers_[static_cast<size_t>(i)];
-            if (in.visible && (in.filterLayer || (in.adjustment && in.adjustment->spatial()) || (in.style && in.style->active()))) return r;
+            // Un réglage qui lit les pixels voisins compte lui-même ce qu'il lit (adjustReach)
+            const bool spatial = in.adjustment && in.adjustment->spatial() && i != children[k];
+            if (in.visible && (in.filterLayer || spatial || (in.style && in.style->active()))) return r;
             fixed = fixed || (in.vmask && in.vmask->enabled && featherSigma(in.vmask->feather) > 0);
         }
-    if (end > k + 1 && l.group && l.blend == BlendMode::PassThrough && native) return r;
-    const Rect part = paintReach(children[k], r, native, false);
+    if (end > k + 1 && native && ((l.group && l.blend == BlendMode::PassThrough) || (!l.advanced.blendClipped && !l.adjustment))) return r;
+    const Rect part = paintReach(children[k], r, native, false, true);
     return fixed && !part.empty() ? r : part;
 }
 
@@ -1813,11 +1838,12 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
         size_t end = k + 1;
         while (end < children.size() && layers_[static_cast<size_t>(children[end])].clipped) ++end;
         // Un calque ne coûte que ce qu'il couvre
-        if (const Rect part = childReach(children, k, end, r, false); part != r) {
-            if (!part.empty()) compositeChild(children, k, part, out + (part.y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4, stride);
+        const Rect part = childReach(children, k, end, r, false);
+        if (part.empty()) {
             k = end - 1;
             continue;
         }
+        uint8_t* const at = out + (part.y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
         // Couches et Fusion si (Options de fusion) : appliquées au calque avec ses calques écrêtés, d'après ce
         // qui était dessous (règles de PhotoCraft)
         // Calques écrêtés fusionnés un à un : ces options n'agissent que sur leur propre calque, comme en profondeur native (compositeChild)
@@ -1825,16 +1851,16 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
         const bool advanced = !alone && l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.limits(color.format.mode));
         std::vector<uint8_t> before;
         if (advanced) {
-            before.resize(static_cast<size_t>(r.w) * r.h * 4);
-            for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + static_cast<size_t>(y) * r.w * 4, out + y * stride, static_cast<size_t>(r.w) * 4);
+            before.resize(static_cast<size_t>(part.w) * part.h * 4);
+            for (int y = 0; y < part.h; ++y) std::memcpy(before.data() + static_cast<size_t>(y) * part.w * 4, at + y * stride, static_cast<size_t>(part.w) * 4);
         }
-        if (l.visible && l.opacity > 0 && l.advanced.knockout) {
+        if (l.visible && l.opacity > 0 && l.advanced.knockout) { // sur r entier (paintReach)
             const std::vector<uint8_t> target = l.advanced.knockout == 1 && !floor.empty() ? floor : knockoutTarget(r);
             knockout(i, r, target.data(), out, stride, [&] { k = compositeChild(children, k, r, out, stride); });
         } else {
-            k = compositeChild(children, k, r, out, stride);
+            k = compositeChild(children, k, part, at, stride);
         }
-        if (advanced) finishAdvanced(i, r, before.data(), out, stride);
+        if (advanced) finishAdvanced(i, part, before.data(), at, stride);
     }
 }
 
@@ -2339,6 +2365,23 @@ int Document::filterMargin(int below, bool whole) const
     return margin;
 }
 
+int Document::filterMarginAt(Rect r, int margin) const
+{
+    if (margin <= 0) return margin;
+    int clarity = 0;
+    const Rect wide = Rect{r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin}.intersected(bounds());
+    for (int i = 0; i < layerCount(); ++i) {
+        const Layer& l = layer(i);
+        if (!shown(i)) continue;
+        // Un filtre lit toute sa portée ; le flou d'un masque vectoriel dépend du rectangle où il se calcule
+        if (l.filterLayer || (l.vmask && l.vmask->enabled && featherSigma(l.vmask->feather) > 0)) return margin;
+        if (!l.adjustment || !l.adjustment->spatial() || !l.opacity) continue;
+        if (l.adjustment->kind == Adjustment::Kind::Light || dehazeReadsImage(l.adjustment->dehaze)) return margin;
+        if (!adjustReach(l, wide, true).empty()) clarity += clarityReach(l.adjustment->clarity, l.adjustment->reduced);
+    }
+    return std::min(margin, clarity);
+}
+
 int Document::styleMargin() const
 {
     int m = 0;
@@ -2827,7 +2870,30 @@ std::shared_ptr<const EffectMaps> makeStyleMaps(const Document& doc, const Layer
 
 } // namespace
 
-std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
+// Le cadre d'un remplissage non aligné, ou d'un groupe qui en contient un, est toute la zone de travail : les cartes n'ont
+// besoin que de ce qu'il montre et de la portée des effets. Le cadre lui-même, où se posent dégradés et motifs, ne change pas.
+Rect Document::styleMapsArea(int i, const std::vector<int>& clipRun, Rect all, bool native) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    if ((!l.fill && !l.group) || l.artboard || l.frame || hiddenMasks(l) || (!l.advanced.transparencyShapes && (l.group || l.showsFillRendering()))) return all;
+    // Le flou d'un masque vectoriel dépend du rectangle où il se calcule
+    const auto feathered = [&](int top) {
+        for (int k = subtreeStart(top); k <= top; ++k)
+            if (const Layer& in = layers_[static_cast<size_t>(k)]; in.vmask && in.vmask->enabled && featherSigma(in.vmask->feather) > 0) return true;
+        return false;
+    };
+    if (feathered(i) || std::any_of(clipRun.begin(), clipRun.end(), feathered)) return all;
+    const auto around = effectMapsAround(*l.style, all);
+    if (!around) return all;
+    const Rect beyond{all.x, all.y, std::max(0, std::min(0, all.right()) - all.x), all.h}, rest{all.x + beyond.w, all.y, all.w - beyond.w, all.h};
+    Rect seen;
+    for (const Rect& part : {beyond, rest})
+        if (!part.empty()) seen = seen.united(contentReach(i, part, native, true));
+    if (seen.empty()) return {all.x, all.y, 1, 1}; // une forme vide
+    return all.intersected({seen.x - *around, seen.y - *around, seen.w + 2 * *around, seen.h + 2 * *around});
+}
+
+std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind, bool around,
                                                       const std::function<void(Rect, float*)>& shapeOf,
                                                       const std::function<std::shared_ptr<const EffectMaps>(std::vector<float>, Rect, Rect)>& make) const
 {
@@ -2839,10 +2905,11 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
     // La zone des cartes : la forme et la portée des effets (effectsMargin compte déjà deux pixels de plus)
     const Rect extent = overrideShape || frame.empty() ? bounds() : frame;
     const int reach = effectsMargin(*l.style);
-    const Rect area{extent.x - reach, extent.y - reach, extent.w + 2 * reach, extent.h + 2 * reach};
+    const Rect all{extent.x - reach, extent.y - reach, extent.w + 2 * reach, extent.h + 2 * reach};
+    const Rect area = styleMapsArea(i, clipRun, all, kind != 0);
     // Au-delà de la portée des effets, un remplissage peut encore peindre hors
     // de la zone de travail, sauf lors du calcul de la forme d'un groupe.
-    if (area.intersected(r).empty()) {
+    if ((around ? all : area).intersected(r).empty()) {
         if (buildingEffectShape() || r.intersected(bounds()) == r) return nullptr;
         if (std::none_of(layers_.begin() + subtreeStart(i), layers_.begin() + i + 1, [](const Layer& child) { return child.fill != nullptr; })) return nullptr;
     }
@@ -2887,8 +2954,18 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
     }
     if (mine) {
         // Cette tuile calcule ; les autres l'attendent
+        // À gauche de l'origine, la couverture exacte d'un tracé dépend au dernier bit du bord où commence le calcul : la forme
+        // se lit alors depuis celui de la zone entière
+        const auto fromEdge = [&](Rect part, float* values) {
+            const Rect wide{all.x, part.y, part.right() - all.x, part.h};
+            std::vector<float> read(static_cast<size_t>(wide.w) * static_cast<size_t>(wide.h));
+            shapeOf(wide, read.data());
+            for (int y = 0; y < part.h; ++y)
+                std::copy_n(read.data() + static_cast<size_t>(y + 1) * static_cast<size_t>(wide.w) - part.w, part.w, values + static_cast<size_t>(y) * static_cast<size_t>(part.w));
+        };
+        const bool shifted = kind && all.x < 0 && area.x != all.x;
         try {
-            made.set_value(makeStyleMaps(*this, l, clipRun.empty(), *mine, std::move(previous), shapeOf, make));
+            made.set_value(makeStyleMaps(*this, l, clipRun.empty(), *mine, std::move(previous), shifted ? std::function<void(Rect, float*)>(fromEdge) : shapeOf, make));
         } catch (...) {
             // Un calcul abandonné n'est pas gardé : le prochain rendu le refait
             made.set_exception(std::current_exception());
@@ -2900,7 +2977,7 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
         return maps.get();
     } catch (const Cancelled&) { // le fil qui calculait est abandonné, pas forcément celui-ci
         cancellationPoint();
-        return styleMaps(i, clipRun, frame, r, kind, shapeOf, make);
+        return styleMaps(i, clipRun, frame, r, kind, around, shapeOf, make);
     }
 }
 
@@ -2938,7 +3015,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     const auto make = [&](std::vector<float> shape, Rect area, Rect on) {
         return computeEffectMaps(*l.style, light, std::move(shape), area, on, {}, true, l.fill && overrideShape ? std::optional<Rect>(bounds()) : std::nullopt);
     };
-    if (const auto maps = styleMaps(i, clipRun, frame, r, 0, shapeOf, make)) {
+    if (const auto maps = styleMaps(i, clipRun, frame, r, 0, false, shapeOf, make)) {
         const auto tile = cropEffectMaps(*maps, r);
         std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4, 0);
         render(r, local.data());

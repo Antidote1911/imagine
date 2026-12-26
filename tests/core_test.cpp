@@ -191,6 +191,7 @@
 
 #include <clocale>
 #include <cmath>
+#include <ctime>
 #include <limits>
 #include <numbers>
 #include <cstring>
@@ -14063,6 +14064,103 @@ static void testSmallLayersCostTheirArea()
             CHECK(fa == fb);
         }
     }
+}
+
+// Styles à remplissage non aligné, Fusion si, Couches et réglages masqués : chacun ne coûte que ce qu'il change, et donne les
+// mêmes pixels que calculé partout. Deux points sans surface, loin, étendent un tracé à toute l'image sans rien y peindre.
+static void testStylesAndOptionsCostTheirArea()
+{
+    const auto make = [](int w, int h, int count, bool everywhere, bool opaque, int only) {
+        Document d(w, h);
+        std::vector<Layer> out;
+        Layer ground;
+        ground.background = opaque;
+        for (int k = 0; k < 40; ++k) {
+            const int a = opaque ? 255 : 40 + (k * 53) % 216;
+            ground.pixels.fillRect(opaque && !k ? d.bounds() : Rect{(k * 97) % w, (k * 61) % h, w / 5, h / 5},
+                                   {static_cast<uint8_t>((k * 31) % (a + 1)), static_cast<uint8_t>((k * 77) % (a + 1)), static_cast<uint8_t>((k * 13) % (a + 1)), static_cast<uint8_t>(a)});
+        }
+        out.push_back(ground);
+        for (int k = 0; k < count; ++k) {
+            const int what = only >= 0 ? only : k % 6;
+            Layer l;
+            Path p = ellipseShape((k * 83) % (w - 60) - 10, (k * 47) % (h - 50), 61.3, 47.6);
+            if (everywhere)
+                for (const double at : {-50.0, 9000.0}) {
+                    Subpath dot;
+                    dot.closed = true;
+                    dot.knots.push_back(Knot::corner(at, at));
+                    p.subpaths.push_back(dot);
+                }
+            l.vmask = VectorMask{p};
+            if (what == 3 || what == 5) {
+                Adjustment a;
+                a.kind = what == 3 ? Adjustment::Kind::HueSaturation : Adjustment::Kind::ClarityDehaze;
+                a.hue = 70;
+                a.clarity = 60;
+                l.adjustment = std::make_shared<const Adjustment>(a);
+            } else {
+                l.shape = true;
+                FillContent f;
+                f.kind = FillContent::Kind::Gradient;
+                f.align = false;
+                f.stops = {{0.f, {0, 0.2f, 1}}, {1.f, {1, 0.6f, 0.1f * float(k % 9)}}};
+                l.fill = std::make_shared<const FillContent>(f);
+            }
+            if (what == 0) {
+                l.advanced.blendIf[0][1] = {{60, 110}, {200, 240}};
+                l.advanced.blendIf[1][0] = {{20, 90}, {255, 255}};
+            }
+            if (what == 1) l.advanced.excluded = static_cast<uint8_t>(1 + k % 6);
+            if (what == 2 || what == 4) {
+                LayerStyle style;
+                for (const FxKind kind : what == 2 ? std::vector{FxKind::DropShadow, FxKind::BevelEmboss, FxKind::GradientOverlay} : std::vector{FxKind::Stroke, FxKind::InnerGlow, FxKind::Satin}) {
+                    Effect e = defaultEffect(kind);
+                    e.enabled = true;
+                    e.size = 7;
+                    e.gradient.align = false;
+                    style.items.push_back(e);
+                }
+                l.style = std::make_shared<const LayerStyle>(style);
+            }
+            if (k % 5 == 3) l.opacity = 150;
+            out.push_back(l);
+        }
+        d.restore(std::move(out), 0);
+        return d;
+    };
+    for (const bool opaque : {true, false})
+        for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}})
+            for (const int only : {-1, 0, 2}) {
+                Document quick = make(420, 300, 12, false, opaque, only), whole = make(420, 300, 12, true, opaque, only);
+                for (Document* d : {&quick, &whole}) {
+                    if (depth != SampleType::U8) CHECK(convertDepth(*d, depth, false, "Fond", "Fusion"));
+                    if (mode != ColorMode::Rgb) CHECK(convertMode(*d, mode, false, "Fond"));
+                }
+                for (const Rect r : {quick.bounds(), Rect{0, 96, 420, 32}, Rect{130, 40, 256, 200}}) {
+                    const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4;
+                    std::vector<uint8_t> a(n), b(n);
+                    quick.composite(r, a.data(), r.w * 4);
+                    whole.composite(r, b.data(), r.w * 4);
+                    CHECK(a == b);
+                    std::vector<float> fa(n), fb(n);
+                    quick.compositeNative(r, fa.data());
+                    whole.compositeNative(r, fb.data());
+                    CHECK(fa == fb);
+                }
+            }
+    // Le temps de calcul (processeur) suit la surface : très loin de celui du même document calculé partout
+    const auto cost = [](const Document& d) {
+        std::vector<uint8_t> out(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+        const std::clock_t from = std::clock();
+        d.composite(d.bounds(), out.data(), d.width() * 4);
+        return static_cast<double>(std::clock() - from);
+    };
+    for (const int only : {0, 1, 2, 3}) CHECK(cost(make(1500, 1000, 16, false, true, only)) * 2 < cost(make(1500, 1000, 16, true, true, only)));
+    // La marge d'un réglage qui lit ses voisins : autour de lui seulement
+    const Document far = make(2000, 1200, 1, false, true, 5);
+    const int margin = far.filterMargin();
+    CHECK(margin > 0 && far.filterMarginAt({0, 0, 256, 256}, margin) == margin && far.filterMarginAt({1024, 512, 512, 512}, margin) == 0);
 }
 
 static void testAlignShapeEdges()
@@ -50270,6 +50368,7 @@ static void testFrequencySeparation()
     X(testCompoundStroke) \
     X(testAlignShapeEdges) \
     X(testSmallLayersCostTheirArea) \
+    X(testStylesAndOptionsCostTheirArea) \
     X(testStrokedPathFrame) \
     X(testShapeStroke8) \
     X(testLinearToolGradient) \

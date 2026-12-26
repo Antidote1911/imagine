@@ -143,6 +143,9 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
 // forme est vide. Rend before si rien ne change, et rien si tout est à recalculer
 std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const EffectMaps>& before, Rect area, Rect frame, const std::vector<Rect>& changed,
                                                    const std::vector<std::vector<float>>& values);
+// De combien agrandir la partie non vide de la forme pour que les cartes calculées sur cette seule zone soient, au bit près,
+// celles qu'elles seraient sur area ; rien : il les faut sur area entière
+std::optional<int> effectMapsAround(const LayerStyle& style, Rect area);
 // vectorStroke : le contour d'un calque de forme (RVBA droit sur la zone des cartes), peint par-dessus les effets intérieurs
 // et sous l'effet Contour ; textGamma : le gamma où se fond un calque de texte (blend.h) ; quand le calque se fond d'abord dans ce qui est dessous, il prend le mode du calque (PhotoCraft
 // paint_vector_stroke, #21901)

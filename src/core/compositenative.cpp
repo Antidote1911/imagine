@@ -332,7 +332,7 @@ public:
 
     Buf run(Rect r, int margin = 0)
     {
-        const Rect area = input(r, margin);
+        const Rect area = input(r, recorder_ ? margin : doc_.filterMarginAt(r, margin));
         if (planes_ == Planes::None && !recorder_ && margin > 0 && area == doc_.bounds() && margin >= std::max(area.w, area.h) &&
             std::ranges::any_of(doc_.layers(), [](const Layer& l) { return l.adjustment && l.adjustment->needsFullFrame(); })) {
             const auto pixels = doc_.spatialComposite([&] {
@@ -649,8 +649,14 @@ private:
                 continue;
             }
             // Un calque ne coûte que ce qu'il couvre
-            if (const Rect part = doc_.childReach(children, at, end, b.rect, true); part != b.rect) {
-                if (part.empty()) continue;
+            const bool compares = blendIf(layer(i));
+            const Rect part = compares && layer(i).group && blendIfGroups_ >= 2 ? b.rect : doc_.childReach(children, at, end, b.rect, true);
+            if (part != b.rect) {
+                if (compares) blendIfAround(layer(i), b, part);
+                if (part.empty()) {
+                    if (layer(i).adjustment) quantize(b);
+                    continue;
+                }
                 Buf in(part, halves_);
                 const int dx = part.x - b.rect.x, dy = part.y - b.rect.y;
                 for (int h = 0; h < halves_; ++h)
@@ -658,6 +664,7 @@ private:
                 composite(i, clipped, in, nullptr, scope);
                 for (int h = 0; h < halves_; ++h)
                     for (int y = 0; y < part.h; ++y) std::copy_n(in.row(h * part.h + y), part.w, b.row(h * b.rect.h + dy + y) + dx);
+                if (layer(i).adjustment) quantize(b);
                 continue;
             }
             const std::optional<Buf> target = knockoutTarget(layer(i), floor ? &*floor : nullptr, b.rect, scope);
@@ -721,6 +728,32 @@ private:
             if (k >= 1.f) continue;
             out.px[p] = mixExact(b, r, k);
             for (size_t c = 0; c < 3; ++c) out.px[p][c] = std::clamp(out.px[p][c], 0.f, 1.f);
+        }
+    }
+    // Opaque, et de couleurs entre 0 et 1 : fondu avec lui-même, il ne change pas
+    static bool settled(const PxF& p)
+    {
+        const auto within = [](float v) { return v >= 0.f && v <= 1.f; };
+        return p[3] == 1.f && within(p[0]) && within(p[1]) && within(p[2]);
+    }
+    // Le même calcul hors de part, là où le calque ne peint rien : le mélange d'un pixel avec lui-même ne change que ceux qui
+    // sont à demi transparents, au dernier bit, ou qui dépassent 1
+    void blendIfAround(const Layer& l, Buf& b, Rect part) const
+    {
+        for (int y = 0; y < b.rows(); ++y) {
+            const int dy = b.rect.y + y % b.rect.h;
+            const bool inside = dy >= part.y && dy < part.bottom();
+            PxF* const row = b.row(y);
+            for (int x = 0; x < b.rect.w; ++x) {
+                if (inside && x + b.rect.x == part.x) {
+                    x += part.w - 1;
+                    continue;
+                }
+                PxF& p = row[x];
+                if (p[3] <= 0.f || settled(p) || !(blendIfWeight(l.advanced, p, 1) < 1.f)) continue;
+                p = mixExact(p, p, 0.f);
+                for (size_t c = 0; c < 3; ++c) p[c] = std::clamp(p[c], 0.f, 1.f);
+            }
         }
     }
     // Avec des courbes de fusion : leurs poids, et ceux des curseurs s'ils agissent dans ce mode
@@ -1137,11 +1170,14 @@ private:
         if (hidden) before = b;
         const Rect frame = frameOf(i);
         std::optional<Buf> own;
+        // Des effets qui ne peignent rien laissent un pixel opaque tel quel ; un autre passe par son alpha, ce qui peut changer
+        // son dernier bit : là où il y en a, ils sont posés dans tout le cadre du calque
+        const bool around = !std::all_of(b.px.begin(), b.px.end(), [](const PxF& p) { return settled(p) || p == PxF{}; });
         eachHalf(r, [&](size_t from, int rows) {
             // Le format et le plan d'encres choisissent les couleurs des effets
             const uint64_t kind = 1 + static_cast<uint64_t>(planes_) + 4 * static_cast<uint64_t>(c_.format.mode) + 64 * static_cast<uint64_t>(c_.format.sample) +
                                   1024 * (reinterpret_cast<uintptr_t>(c_.cmyk.get()) >> 4);
-            const auto maps = doc_.styleMaps(i, clipped, frame, r, kind, shapeOf, make);
+            const auto maps = doc_.styleMaps(i, clipped, frame, r, kind, around, shapeOf, make);
             if (!maps) return;
             if (!own) own = render(r);
             // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (PhotoCraft #21901)

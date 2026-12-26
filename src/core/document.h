@@ -343,6 +343,8 @@ public:
     // Les Clartés empilées n'y comptent que pour kMaxClarityMargin au plus, sauf avec whole : jusqu'où un changement se voit.
     static constexpr int kMaxClarityMargin = 512;
     int filterMargin(int below = -1, bool whole = false) const;
+    // Celle qui suffit à r, au plus margin : les Clartés dont le masque ne va pas jusque-là n'y comptent pas
+    int filterMarginAt(Rect r, int margin) const;
     // Couleurs du voile des calques Correction du voile visibles (PhotoCraft prepare_haze) : pour chacun, la couleur la
     // plus claire de tout ce qu'il reçoit dans la zone de travail, par couche et en lumière linéaire. Clé : l'uid du
     // calque et la passe où il est dessiné (0, ou celle d'un groupe redessiné seul pour ses calques écrêtés). Cherchées
@@ -400,8 +402,8 @@ private:
     Document with(std::vector<Layer> layers) const;
     // Cartes des effets du calque i (ses calques écrêtés compris), gardées d'une tuile à l'autre ; nullptr loin de la forme.
     // kind : 0 en RVB 8 bits, sinon ce dont dépendent les couleurs ; shapeOf(zone, valeurs) écrit la forme, make(forme, zone,
-    // cadre) calcule les cartes
-    std::shared_ptr<const EffectMaps> styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
+    // cadre) calcule les cartes. around : les rendre, nulles, jusqu'à la portée des effets autour du cadre du calque
+    std::shared_ptr<const EffectMaps> styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind, bool around,
                                                 const std::function<void(Rect, float*)>& shapeOf,
                                                 const std::function<std::shared_ptr<const EffectMaps>(std::vector<float>, Rect, Rect)>& make) const;
     bool strokeOnCanvas(int i) const; // le dégradé du contour d'un groupe ordinaire couvre le document
@@ -433,7 +435,11 @@ private:
     // cette partie seule, ou rien si elle est vide, donne exactement les mêmes pixels. native : dans le compositeur flottant
     Rect childReach(const std::vector<int>& children, size_t k, size_t end, Rect r, bool native) const;
     // De même pour le calque i seul ; alone : posé à part sur du transparent, où un réglage ne peint rien
-    Rect paintReach(int i, Rect r, bool native, bool alone) const;
+    Rect paintReach(int i, Rect r, bool native, bool alone, bool top = false) const; // top : un calque de la pile même, pas d'un de ses groupes
+    Rect contentReach(int i, Rect r, bool native, bool alone) const; // sans regarder ses effets ni ses options de fusion
+    Rect styleMapsArea(int i, const std::vector<int>& clipRun, Rect all, bool native) const; // la partie de all où calculer les cartes de ses effets
+    // La partie de r qu'un calque de réglage peut changer, avec ce qu'il lit autour
+    Rect adjustReach(const Layer& l, Rect r, bool native) const;
     size_t compositeChild(const std::vector<int>& children, size_t k, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     void finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out, std::ptrdiff_t stride) const;
     std::vector<uint8_t> knockoutTarget(Rect r) const;

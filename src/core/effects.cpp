@@ -2039,6 +2039,20 @@ bool mapsEuclidean(const std::vector<Effect>& effects)
     });
 }
 
+} // namespace
+
+std::optional<int> effectMapsAround(const LayerStyle& style, Rect area)
+{
+    std::vector<Effect> on;
+    std::copy_if(style.items.begin(), style.items.end(), std::back_inserter(on), [](const Effect& e) { return e.enabled; });
+    // edtNearest arrondit les carrés des positions comptées depuis le coin d'une très grande zone (updateEffectMaps)
+    if (!mapsVanish(on) || (mapsEuclidean(on) && std::max(area.w, area.h) > 3500)) return std::nullopt;
+    const int reach = std::max(mapsReach(on), effectsMargin(style));
+    return reach < 4096 ? std::optional(reach) : std::nullopt;
+}
+
+namespace {
+
 Rect grown(Rect r, int by) { return {r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by}; }
 
 // Les champs des contours de tout le calque : seules les tuiles à portée de son bord se calculent, chacune avec ce qui la
