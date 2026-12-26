@@ -3547,8 +3547,7 @@ bool CanvasWidget::moveShowsHead(Qt::KeyboardModifiers held) const
 }
 
 // Outil Déplacement, Sélection automatique : la flèche simple sur une zone vide d'un plan de travail, où un appui ne
-// déplace rien ; relevé sans touche, sans le cadre des Options de transf. et sans pixels sélectionnés qu'un appui
-// déplacerait (PhotoCraft #25451)
+// déplace rien ; relevé sans touche et sans le cadre des Options de transf. (PhotoCraft #25451), avec une sélection aussi (#27053)
 bool CanvasWidget::moveShowsArrow() const
 {
     // Dans la sélection aussi, quelles que soient les touches sauf Alt (PhotoCraft, inside_selection)
@@ -3565,7 +3564,7 @@ bool CanvasWidget::moveShowsArrow() const
         if (!alpha && std::any_of(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask && c.fromNothing; })) return true;
     }
     return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::keyboardModifiers() == Qt::NoModifier &&
-           !(tools_->move.transformControls && moveControlsRect()) && !moveTakesPixels() && !moveOverLabel() && moveOverEmptyBoard(lastPos_);
+           !(tools_->move.transformControls && moveControlsRect()) && !moveOverLabel() && moveOverEmptyBoard(lastPos_);
 }
 
 bool CanvasWidget::moveOverEmptyBoard(QPointF pos) const
@@ -3628,6 +3627,7 @@ std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
 void CanvasWidget::abandonLayerDrag()
 {
     if (drag_ == Drag::MoveLayer) {
+        if (moveCarries_ && !moved_.isNull()) session_->moveOutlineTo(moveOutline_, 0, 0);
         if (!moved_.isNull() || moveDuplicated_) session_->takeBackLayers(moveBefore_, moveActive_);
     } else if (drag_ == Drag::MoveSelected) {
         session_->moveSelectedTo(0, 0);
@@ -3695,7 +3695,12 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const QPointF d = toDoc(pos);
     const QPoint at(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
     const bool shift = mods & Qt::ShiftModifier;
-    const auto movesPixels = [&] { return moveTakesPixels(); };
+    // Dans la sélection, l'appui garde le calque actif et tire ses pixels sélectionnés. En dehors, c'est un appui ordinaire : il
+    // choisit un calque comme sans sélection, et le glisser déplace les calques entiers et la sélection avec eux. Sans calque
+    // actif, un appui dans la sélection choisit aussi, et prend les pixels sélectionnés du calque choisi (PhotoCraft #27053)
+    const bool inSelection = session_->insideSelection(at), inside = inSelection && doc.hasActive(), outside = !inSelection && doc.hasSelection();
+    bool takesPixels = inside && moveTakesPixels();
+    if (!takesPixels) session_->dropFloating(); // un appui qui ne la tire pas pose la pièce qui flotte
     movePicked_ = false;
     const auto marquee = [&](bool clears = false) {
         layerMarqueeAdd_ = shift;
@@ -3715,7 +3720,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     // sélection automatique (PhotoCraft #24802)
     const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background && !doc.movesInks(0) && session_->moveLocked(0) &&
                           !doc.hasSelection() && session_->docRect().contains(at);
-    if (!movesPixels() && !converts && !(!standIn && onMoveControlsLine(pos)) && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
+    if (!inside && !converts && !(!standIn && onMoveControlsLine(pos)) && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
         int hit = session_->layerAt(at, tools_->move.autoGroup, standIn ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
         if (const int shown = standIn || tools_->move.autoGroup || mods != Qt::NoModifier ? -1 : cycledLayer(at); shown >= 0) hit = shown; // montré par [ ou ]
         // Rien à prendre : un rectangle qui choisira des calques
@@ -3745,13 +3750,14 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             if (locked) return marquee();
         }
     }
+    if (movePicked_ && inSelection) takesPixels = moveTakesPixels();
     const img::Layer* layer = doc.activeLayer();
     if (!layer) return;
     // L'arrière-plan ne se déplace pas, mais ses pixels sélectionnés oui (Photoshop) ; beginMoveSelected() juge
     // Alt copie les calques, ce que refusent les documents en Couleurs indexées, Bitmap et Multicouche : le glisser ne
     // doit pas déplacer l'original à la place (PhotoCraft #27888)
     const bool copyRefused = (mods & Qt::AltModifier) && !doc.selectedLayers().empty() && !session_->duplicateRefusal().isEmpty();
-    if ((session_->moveLocked(doc.active()) || copyRefused) && !movesPixels()) {
+    if ((session_->moveLocked(doc.active()) || copyRefused) && !takesPixels) {
         if (layer->background && !doc.movesInks(doc.active()) && !standIn && mods == Qt::NoModifier && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) && session_->docRect().contains(at)) {
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
             return;
@@ -3772,7 +3778,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     moveCopies_ = mods & Qt::AltModifier;
     moveDuplicated_ = false;
     // Une pièce qui flotte peut être sortie tout entière du document : il n'y a alors plus de sélection
-    if (movesPixels() && (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels()))) {
+    if (takesPixels && (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels()))) {
         // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop. Ceux qui flottent encore
         // continuent, sans être recoupés
         moveResumes_ = !moveCopies_ && session_->resumeMoveSelected();
@@ -3788,6 +3794,11 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         drag_ = Drag::MoveSelected;
         return;
     }
+    // Un groupe, un texte, une forme, un objet dynamique et plusieurs calques vont aussi entiers, d'où que parte le glisser
+    const auto whole = [&](int i) { return doc.layer(i).group || doc.layer(i).text || doc.layer(i).shape || doc.layer(i).smart; };
+    const std::vector<int> chosen = doc.selectedLayers();
+    moveCarries_ = doc.hasSelection() && (outside || chosen.size() > 1 || std::ranges::any_of(chosen, whole));
+    moveOutline_ = moveCarries_ ? doc.selection() : img::Mask();
     duplicatePending_ = mods & Qt::AltModifier;
     moveBefore_ = session_->doc().layers();
     moveActive_ = session_->doc().activeOrNone();
@@ -6050,7 +6061,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (drag_ == Drag::MoveOutline) session_->moveOutlineTo(outlineStart_, total.x(), total.y());
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
-        else session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
+        else {
+            session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
+            if (moveCarries_ && total != moved_) session_->moveOutlineTo(moveOutline_, total.x(), total.y());
+        }
         moved_ = total;
         outlineDragged_ = outlineDragged_ || !total.isNull();
         break;
@@ -6535,8 +6549,9 @@ void CanvasWidget::pointerRelease()
     case Drag::MoveLayer:
         if (!moved_.isNull()) {
             session_->commitMove(tr("Déplacement"), true);
-            recordMove(moved_, moveCopies_ ? recorder::Op::Copy : 0);
+            recordMove(moved_, (moveCopies_ ? recorder::Op::Copy : 0) | (moveCarries_ ? recorder::Op::WithSelection : 0));
         }
+        moveOutline_ = {};
         break;
     case Drag::MoveSelected:
         session_->endMoveSelected();

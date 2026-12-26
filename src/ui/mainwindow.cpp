@@ -13234,6 +13234,15 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     const double ph = tilt.size() == 2 ? tilt[0].toDouble() / 100 / dot : 0, pv = tilt.size() == 2 ? tilt[1].toDouble() / 100 / dot : 0;
     const bool perspective = ph != 0 || pv != 0;
     const bool moves = op.v[0] == 100 && op.v[1] == 100 && op.v[2] == 0 && !perspective;
+    if ((flags & 15) == Op::WithSelection) { // les calques entiers et la sélection, en un seul état (PhotoCraft #27053)
+        if (!moves || s->moveLocked(d.active()) || ((flags & Op::Copy) && !s->duplicateForMove())) return false;
+        const QPoint by(qRound(dx), qRound(dy));
+        const img::Mask outline = d.selection();
+        s->moveActiveLayerBy(by.x(), by.y());
+        if (!outline.empty()) s->moveOutlineTo(outline, by.x(), by.y());
+        s->commitMove(tr("Déplacement"));
+        return true;
+    }
     if (flags & Op::Copy) {
         if (d.hasSelection()) return false; // Photoshop copie alors les pixels sélectionnés : pas la même commande
         const int before = d.layerCount();

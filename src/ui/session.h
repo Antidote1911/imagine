@@ -484,6 +484,8 @@ public:
     bool floatingCopy() const { return movedPiece_ && movedPiece_->copy; } // née d'un glisser avec Alt
     bool resumeMoveSelected();
     void dropFloating();
+    // Le point du document est dans la sélection, là où elle se voit : une pièce qui flotte compte où elle est, même hors de l'image
+    bool insideSelection(QPoint p);
     img::Rect movedPixels() const { return lifting_ ? lifting_->bounds.translated(liftedBy_.x(), liftedBy_.y()) : img::Rect{}; }
     void moveSelectedTo(int dx, int dy);
     void endMoveSelected();

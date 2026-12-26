@@ -201,7 +201,8 @@ struct Op {
     enum GradientParts { Line = 1, Stops = 2, Ratio = 4, Style = 8, Reversed = 16, Dither = 32, Angle = 64, Scale = 128, Aligned = 256, Offset = 512 };
     enum ObjectFlags { SampleAll = 1, HardEdge = 2, ObjectSubtract = 4, AtPoint = 8, Lassoed = 16 };
     enum BlendFlags { Interior = 1, Clipped = 2, Shapes = 4, MaskHides = 8, VectorMaskHides = 16 };
-    enum TransformFlags { InPoints = 16, Copy = 32, Outline = 64, MethodShift = 128 }; // ≥ 128 : 1 + Resample
+    // WithSelection, à la place du point de référence : des calques entiers malgré la sélection, qui les suit (Imagine seulement)
+    enum TransformFlags { WithSelection = 9, InPoints = 16, Copy = 32, Outline = 64, MethodShift = 128 }; // ≥ 128 : 1 + Resample
     Kind kind = Kind::SetLayer;
     std::array<double, 6> v{};
     std::string text{};

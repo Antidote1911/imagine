@@ -24625,6 +24625,18 @@ private slots:
         QCOMPARE(from->doc().layerCount(), 2);
         QCOMPARE(to->doc().layerCount(), 2);
         to->undo();
+        // Tiré depuis l'extérieur de la sélection, le calque part entier, et la sélection de l'original reste (PhotoCraft #27053)
+        for (const auto press : {Qt::NoModifier, Qt::AltModifier}) {
+            from->doc().setSelection(img::Mask::rect(300, 200, {55, 50, 5, 20}));
+            drag(a, {45, 60}, b, {150, 160}, Qt::NoModifier, press);
+            QCOMPARE(to->doc().layerCount(), 2);
+            const img::Rect all = img::contentBounds(*to->doc().activeLayer());
+            QVERIFY(all.w == 30 && all.h == 20);
+            QVERIFY(from->doc().layerCount() == 2 && from->doc().selection().bounds() == (img::Rect{55, 50, 5, 20}));
+            QCOMPARE(img::contentBounds(from->doc().layer(blue)), (img::Rect{40, 50, 30, 20}));
+            from->doc().clearSelection();
+            to->undo();
+        }
         // Revenu sur un cadre de son propre document, le calque en devient l'image
         {
             const uint64_t uid = from->doc().layer(blue).uid;
@@ -35181,6 +35193,156 @@ private slots:
         QCOMPARE(d.layer(0).pixelAt(72, 45), (img::Rgba8{0, 255, 0, 255}));
         QCOMPARE(d.layer(0).pixelAt(85, 45), (img::Rgba8{0, 0, 255, 255}));
         QVERIFY(d.layer(0).background);
+    }
+
+    // Outil Déplacement avec une sélection : dedans, l'appui garde le calque actif et tire ses pixels ; dehors, il choisit un
+    // calque, et le glisser déplace les calques entiers et la sélection (PhotoCraft #27053)
+    void moveToolAroundSelection()
+    {
+        QSettings().clear();
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger(); // sans magnétisme
+        const img::Rect RED{20, 20, 80, 80}, BLUE{160, 20, 80, 80}, GREEN{70, 70, 20, 20}, HALF{20, 20, 40, 80};
+        const QPointF ON_BLUE(200, 80), ON_GREEN(80, 80), EMPTY(140, 170);
+        CanvasWidget* c = nullptr;
+        Session* s = nullptr;
+        img::Document* d = nullptr;
+        enum { Background, Red, Blue, Green };
+        const auto fresh = [&](bool autoSelect, img::Rect selected) { // le rouge, le bleu à côté et un petit vert sur le rouge ; le rouge actif
+            c = w.newDocument(300, 200, true);
+            c->zoomTo(2, QPointF(c->rect().center()));
+            s = c->session();
+            d = &s->doc();
+            for (const auto& [r, color] : {std::pair{RED, img::Rgba8{255, 0, 0, 255}}, {BLUE, {0, 0, 255, 255}}, {GREEN, {0, 255, 0, 255}}}) {
+                s->addLayer();
+                d->activeLayer()->pixels.fillRect(r, color);
+            }
+            s->setActiveLayer(Red);
+            s->notifyPixels(s->docRect());
+            s->commit(QStringLiteral("Calques"));
+            s->combineSelection(img::Mask::rect(300, 200, selected), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            w.setTool(Tool::Move);
+            w.tools().move.autoSelect = autoSelect;
+            w.tools().move.transformControls = false;
+        };
+        const auto drag = [&](QPointF from, QPointF by, Qt::KeyboardModifiers mods) {
+            QTest::mousePress(c, Qt::LeftButton, mods, c->fromDoc(from).toPoint());
+            for (int i = 1; i <= 2 && !by.isNull(); ++i) {
+                const QPointF p = c->fromDoc(from).toPoint() + (c->fromDoc(from + by) - c->fromDoc(from)) * i / 2;
+                QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(c, &move);
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, mods, c->fromDoc(from + by).toPoint());
+            QTest::keyRelease(c, Qt::Key_Control); // la touche ne reste pas tenue
+        };
+        const QPointF BY(30, 40);
+        const auto moved = [](img::Rect r) { return r.translated(30, 40); };
+        const auto bounds = [&](int k) { return img::contentBounds(d->layer(k)); };
+        const auto chosen = [&] { return d->selectedLayers(); };
+        const auto selection = [&] { return d->selection().bounds(); };
+        using Ids = std::vector<int>;
+        // Les deux façons de choisir : Sélection auto, ou Ctrl quand elle est éteinte
+        for (const auto& [picks, mods] : {std::pair{false, Qt::KeyboardModifiers(Qt::ControlModifier)}, {true, Qt::KeyboardModifiers()}}) {
+            fresh(picks, RED);
+            const int states = s->history().count();
+            drag(ON_BLUE, {}, mods);
+            QVERIFY(chosen() == Ids{Blue} && selection() == RED);
+            s->setActiveLayer(Red);
+            drag(ON_GREEN, {}, mods); // dedans, rien n'est choisi
+            QVERIFY(chosen() == Ids{Red} && selection() == RED);
+            s->setLayerSelection({Red, Blue}, Red);
+            drag(ON_GREEN, {}, mods);
+            QVERIFY((chosen() == Ids{Red, Blue}));
+            s->setLayerSelection({Red}, Red);
+            drag(ON_BLUE, {}, mods ^ Qt::ControlModifier); // sans choisir
+            QVERIFY(chosen() == Ids{Red});
+            QCOMPARE(s->history().count(), states);
+
+            // Sans calque actif, l'appui dans la sélection en choisit un, dont les pixels sélectionnés partent
+            s->deselectLayers();
+            drag(ON_GREEN, BY, mods);
+            QVERIFY(chosen() == Ids{Green} && bounds(Green) == moved(GREEN) && bounds(Red) == RED);
+
+            fresh(picks, HALF);
+            drag({40, 40}, BY, mods); // dedans : la moitié choisie
+            QVERIFY(chosen() == Ids{Red} && selection() == moved(HALF));
+            QCOMPARE(bounds(Red), (img::Rect{50, 20, 50, 120}));
+
+            const img::Rect wide{20, 20, 160, 80}; // sur une partie du bleu, qui n'est pas coupée
+            fresh(picks, wide);
+            const int before = s->history().count();
+            drag(ON_BLUE, BY, mods);
+            QVERIFY(chosen() == Ids{Blue} && selection() == moved(wide));
+            QVERIFY(bounds(Blue) == moved(BLUE) && bounds(Red) == RED);
+            QCOMPARE(s->history().count(), before + 1);
+            s->undo();
+            QVERIFY(selection() == wide && bounds(Blue) == BLUE);
+        }
+        // Un clic dehors sur rien ne désélectionne que les calques
+        fresh(true, RED);
+        drag(EMPTY, {}, {});
+        QVERIFY(chosen().empty() && selection() == RED);
+        // Sans choisir : le calque actif entier, même ses pixels verrouillés ; l'outil lui-même, et Ctrl avec le pinceau
+        for (const Tool tool : {Tool::Move, Tool::Brush}) {
+            fresh(false, HALF);
+            d->layer(Red).locks = img::LockPixels;
+            w.setTool(tool);
+            drag(ON_BLUE, BY, tool == Tool::Move ? Qt::NoModifier : Qt::ControlModifier);
+            QVERIFY(bounds(Red) == moved(RED) && bounds(Blue) == BLUE && selection() == moved(HALF));
+        }
+        // Alt : le calque entier copié, en un état
+        fresh(true, RED);
+        int states = s->history().count();
+        drag(ON_BLUE, BY, Qt::AltModifier);
+        QVERIFY(d->layerCount() == 5 && s->history().count() == states + 1);
+        QVERIFY(bounds(d->active()) == moved(BLUE) && bounds(Blue) == BLUE && selection() == moved(RED));
+        // L'arrière-plan tiré de dehors est refusé
+        fresh(false, RED);
+        s->setActiveLayer(Background);
+        states = s->history().count();
+        drag(EMPTY, BY, Qt::ShiftModifier);
+        QVERIFY(s->history().count() == states && selection() == RED);
+        // La pièce qui flotte compte où elle se voit ; un appui ailleurs la pose
+        fresh(true, RED);
+        drag({30, 30}, {100, 0}, {});
+        QVERIFY(s->hasFloatingPixels());
+        drag({170, 80}, {}, {});
+        QVERIFY(chosen() == Ids{Red} && s->hasFloatingPixels());
+        drag(ON_GREEN, {}, {});
+        QVERIFY(chosen() == Ids{Green} && selection() == RED.translated(100, 0) && !s->hasFloatingPixels());
+        // Dedans, plusieurs calques ou une forme partent entiers, et la sélection avec eux ; pas avec les flèches
+        fresh(false, HALF);
+        s->setLayerSelection({Red, Blue}, Red);
+        drag({40, 40}, BY, {});
+        QVERIFY(bounds(Red) == moved(RED) && bounds(Blue) == moved(BLUE) && selection() == moved(HALF));
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Right);
+        QVERIFY(bounds(Red) == RED.translated(31, 40) && selection() == moved(HALF));
+
+        // Enregistré puis rejoué : les calques entiers et la sélection, avec leur copie ou non
+        for (const auto mods : {Qt::NoModifier, Qt::AltModifier}) {
+            fresh(false, HALF);
+            auto* panel = w.findChild<ActionsPanel*>();
+            panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Calque"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            drag(ON_BLUE, BY, mods);
+            panel->stop();
+            const QImage expected = s->render();
+            const int layers = d->layerCount();
+            // L'étape traverse un fichier .atn sans devenir un déplacement de pixels
+            img::atn::Report out, in;
+            const auto back = img::atn::read(img::atn::write(panel->sets(), out), in);
+            QVERIFY(back.size() == 1 && back[0].actions[0].steps[0].values == panel->sets()[0].actions[0].steps[0].values);
+            fresh(false, HALF);
+            QVERIFY(panel->playAction(0, 0));
+            QVERIFY(s->render() == expected && d->layerCount() == layers && selection() == moved(HALF));
+        }
+        for (int k = 0; k < w.documentArea()->tabs()->count(); ++k)
+            if (auto* one = qobject_cast<CanvasWidget*>(w.documentArea()->tabs()->widget(k))) one->session()->setUnsaved(false);
     }
 
     // Les pixels déplacés flottent jusqu'à la désélection ou au changement d'outil (PhotoCraft float_cmds.rs)
@@ -93949,8 +94111,8 @@ private slots:
         w.tools().move.autoSelect = true;
         QCOMPARE(hover(300, 180), Qt::ArrowCursor);
         s->combineSelection(img::Mask::rect(600, 400, {240, 150, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
-        QCOMPARE(hover(300, 180), Qt::BitmapCursor);
-        // Les pixels sélectionnés se déplacent de partout : l'étiquette ne prend pas l'appui
+        QCOMPARE(hover(300, 180), Qt::ArrowCursor); // hors de la sélection, un appui y trace un rectangle (PhotoCraft #27053)
+        // Des pixels sélectionnés que l'outil déplacerait : l'étiquette ne prend pas l'appui
         QTest::mouseClick(c, Qt::LeftButton, {}, label);
         QCOMPARE(w.tools().tool, Tool::Move);
         s->setUnsaved(false);

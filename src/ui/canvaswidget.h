@@ -907,7 +907,7 @@ private:
     bool sliceDoubleClick(QPointF pos);
     QRect sliceDragRect() const;
     void paintSlices(QPainter& p);
-    // Outil Déplacement : les pixels sélectionnés (ou qui flottent) se déplacent, de n'importe où
+    // Outil Déplacement et flèches : les pixels sélectionnés (ou qui flottent) se déplacent ; un appui, dans la sélection seulement
     bool moveTakesPixels() const;
     // Outil Déplacement : le plan de travail dont l'étiquette du nom prend l'appui en pos, ou -1
     int moveLabelBoard(QPointF pos) const;
@@ -1802,6 +1802,8 @@ private:
     bool backgroundAlert_ = false; // le tirer dit qu'il est verrouillé, au lieu de proposer sa conversion
     bool dragLeaves(QPointF global, bool released, Qt::KeyboardModifiers mods);
     bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
+    bool moveCarries_ = false;      // des calques entiers, et la sélection avec eux
+    img::Mask moveOutline_;         // la sélection à l'appui
     bool moveDuplicated_ = false;   // ce déplacement a déjà copié les calques
     bool overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const; // l'appui y déplacerait le contour
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement

@@ -3430,6 +3430,14 @@ void Session::dropFloating()
     endNudges(); // une flèche après la pose déplace une nouvelle pièce, dans un nouvel état
 }
 
+bool Session::insideSelection(QPoint p)
+{
+    if (doc_.hasSelection() && doc_.bounds().contains(p.x(), p.y())) return doc_.selection().at(p.x(), p.y()) > 0;
+    if (!hasFloatingPixels()) return false;
+    const QPoint at = p - movedPiece_->by;
+    return movedPiece_->piece.lifted.pixelAt(at.x(), at.y()).a > 0;
+}
+
 bool Session::resumeMoveSelected()
 {
     if (!hasFloatingPixels() || targetLocked()) return false;

@@ -410,7 +410,7 @@ img::Rect CanvasWidget::movedBounds(bool shown) const
 std::optional<QRectF> CanvasWidget::selectionTarget() const
 {
     const img::Document& doc = session_->doc();
-    if (!doc.hasSelection() || drag_ == Drag::MoveSelected || drag_ == Drag::MoveOutline || isTransforming()) return std::nullopt;
+    if (!doc.hasSelection() || drag_ == Drag::MoveSelected || drag_ == Drag::MoveOutline || (drag_ == Drag::MoveLayer && moveCarries_) || isTransforming()) return std::nullopt;
     const bool line = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
     if (drag_ != Drag::MoveLayer && (line || (tools_->marquee() && drag_ != Drag::Guide))) return std::nullopt;
     if (ToolState::shapeTool(tools_->tool) && (drag_ == Drag::None || drag_ == Drag::Shape)) return std::nullopt;
