@@ -138,7 +138,7 @@ TimelinePanel::TimelinePanel(QWidget* parent) : QWidget(parent)
     auto* centre = new QVBoxLayout(empty);
     auto* create = new QPushButton(tr("Créer un montage vidéo"));
     create->setObjectName(QStringLiteral("timelineCreate"));
-    auto* defaults = new QLabel(tr("30 images à 30 i/s"));
+    auto* defaults = new QLabel(tr("150 images à 30 i/s"));
     defaults->setEnabled(false);
     centre->addStretch();
     centre->addWidget(create, 0, Qt::AlignHCenter);

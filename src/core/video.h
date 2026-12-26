@@ -74,7 +74,8 @@ struct TimelineTrack {
 std::vector<TimelineTrack> timelineTracks(const Document& doc);
 
 // ---- Montage : aucune de ces commandes ne fait d'étape d'historique dans PhotoCraft
-bool createTimeline(Document& doc, int duration = 30, float fps = 30.f); // faux : valeurs refusées, ou déjà un montage
+// Un nouveau montage dure 5 secondes (PhotoCraft #32228)
+bool createTimeline(Document& doc, int duration = 150, float fps = 30.f); // faux : valeurs refusées, ou déjà un montage
 bool deleteTimeline(Document& doc);
 bool setTimelineFrame(Document& doc, int frame);
 bool stepTimeline(Document& doc, int delta);

@@ -31684,11 +31684,11 @@ static void testTimeline()
     d.addLayer("Fond");
     CHECK(!d.timeline && !setTimelineFrame(d, 3) && timelineTracks(d).empty());
     CHECK(!createTimeline(d, 0, 30) && !createTimeline(d, 10, 0) && !createTimeline(d, 10, 1000.5f) && !createTimeline(d, kMaxTimelineFrames + 1, 30) && !d.timeline);
-    CHECK(createTimeline(d) && *d.timeline == Timeline::make(30, 30.f) && d.timeline->workEnd == 30);
+    CHECK(createTimeline(d) && *d.timeline == Timeline::make(150, 30.f) && d.timeline->workEnd == 150); // 5 secondes (PhotoCraft #32228)
     CHECK(!createTimeline(d)); // déjà un montage
     CHECK(setTimelineFrame(d, 12) && d.timeline->current == 12 && std::abs(d.timeline->time() - 0.4) < 1e-9);
     CHECK(stepTimeline(d, 1) && d.timeline->current == 13 && stepTimeline(d, -40) && d.timeline->current == 0);
-    CHECK(setTimelineFrame(d, 5000) && d.timeline->current == 29 && stepTimeline(d, 1) && d.timeline->current == 29);
+    CHECK(setTimelineFrame(d, 5000) && d.timeline->current == 149 && stepTimeline(d, 1) && d.timeline->current == 149);
     // Une zone de travail qui va jusqu'à la fin suit la durée ; resserrée, elle reste
     CHECK(setTimelineProps(d, {.fps = 12.0, .duration = 60}) && d.timeline->fps == 12.f && d.timeline->workEnd == 60);
     CHECK(setTimelineProps(d, {.workStart = 5, .workEnd = 20}) && setTimelineProps(d, {.duration = 90}) && d.timeline->workEnd == 20 && d.timeline->workStart == 5);

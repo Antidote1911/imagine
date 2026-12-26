@@ -40201,8 +40201,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Create Video Timeline</translation>
     </message>
     <message>
-        <source>30 images à 30 i/s</source>
-        <translation>30 frames @ 30 fps</translation>
+        <source>150 images à 30 i/s</source>
+        <translation>150 frames @ 30 fps</translation>
     </message>
     <message>
         <source>Lecture/Arrêt (Espace)</source>
