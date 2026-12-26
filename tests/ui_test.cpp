@@ -88584,9 +88584,45 @@ private slots:
         select({0, 0, 10, 10});
         for (const char* command : {"edit.pasteSpecial.pasteInto", "edit.pasteSpecial.pasteOutside"}) {
             run(command);
-            QCOMPARE(bounds(s), QRect(-25, -25, 40, 20));
+            QCOMPARE(bounds(s), QRect(20, 20, 40, 20)); // le cadre copié reste dans l'image, comme avec Coller (#29682)
             QVERIFY(s->doc().activeLayer()->mask && !s->doc().activeLayer()->mask->linked);
             s->undo();
+        }
+        // Valeurs de PhotoCraft #29682 : une image de 100 × 100 collée dans une sélection près des bords
+        {
+            const QMimeData* held = QApplication::clipboard()->mimeData();
+            auto* kept = new QMimeData;
+            for (const QString& f : held->formats()) kept->setData(f, held->data(f));
+            const QImage image = QApplication::clipboard()->image();
+            QImage full(100, 100, QImage::Format_ARGB32);
+            full.fill(Qt::red);
+            QApplication::clipboard()->setImage(full);
+            for (const auto& [r, at] : {std::pair{img::Rect{0, 0, 20, 20}, QPoint(0, 0)}, {{380, 280, 20, 20}, {300, 200}}, {{10, 200, 40, 80}, {0, 190}},
+                                        {{150, 10, 100, 20}, {150, 0}}, {{300, 20, 80, 60}, {290, 0}}, {{100, 100, 200, 100}, {150, 100}}})
+                for (const char* command : {"edit.pasteSpecial.pasteInto", "edit.pasteSpecial.pasteOutside"}) {
+                    select(r);
+                    run(command);
+                    QCOMPARE(bounds(s), QRect(at, QSize(100, 100)));
+                    s->undo();
+                }
+            // Avec un plan de travail, la place centrée sur la sélection reste, même hors de l'image
+            select({0, 0, 20, 20});
+            const auto before = s->doc().layers();
+            img::Layer board;
+            board.group = true;
+            board.artboard = img::Artboard{{0, 0, 200, 200}, img::Artboard::Background::Transparent};
+            s->doc().addLayer("Plan");
+            s->doc().activeLayer()->group = true;
+            s->doc().activeLayer()->artboard = board.artboard;
+            s->setActiveLayer(0);
+            select({0, 0, 20, 20});
+            run("edit.pasteSpecial.pasteInto");
+            QCOMPARE(bounds(s), QRect(-40, -40, 100, 100));
+            s->undo();
+            s->doc().restore(before, 0, {});
+            s->commit(QStringLiteral("Sans plan"));
+            if (!image.isNull()) kept->setImageData(image);
+            QApplication::clipboard()->setMimeData(kept);
         }
         s->deselect();
         run("edit.paste");

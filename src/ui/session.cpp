@@ -4970,8 +4970,9 @@ bool Session::clearSelected(const QString& label, const img::ToolColor& backgrou
 }
 
 // Le rectangle de copie peut entourer les pixels peints d’une marge transparente.
-// Coller en place et les deux collages sous masque gardent ce rectangle tel quel.
-static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked, bool channel = false)
+// Coller en place et les deux collages sous masque (masked) gardent ce rectangle tel quel.
+// free : centré sur la sélection, même hors de la zone de travail (vers une couche ou un masque, ou avec des plans de travail).
+static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked, bool free, bool channel = false)
 {
     const QPoint origin = p.origin.value_or(QPoint());
     if (p.inPlace && p.origin) return origin;
@@ -4999,7 +5000,7 @@ static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& 
     // Arrondir le déplacement dans le repère d’origine, notamment pour un demi-pixel vers la gauche.
     const QPointF delta = target.center() - QRectF(bounds).center();
     const QPoint shift(static_cast<int>(std::lround(delta.x())), static_cast<int>(std::lround(delta.y())));
-    if (masked) return origin + shift;
+    if (free) return origin + shift;
     const auto clamp = [](int pos, int span, int extent) { return std::clamp(pos, 0, std::max(0, extent - span)); };
     const QPoint at(clamp(bounds.x() + shift.x(), bounds.width(), canvas.width()),
                     clamp(bounds.y() + shift.y(), bounds.height(), canvas.height()));
@@ -5014,7 +5015,7 @@ void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placemen
     img::Layer placed;
     placed.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
     const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
-    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0, true);
+    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0, into != 0, true);
     const img::Rect area = img::Rect{at.x(), at.y(), rgba.width(), rgba.height()}.intersected(doc_.bounds());
     if (area.empty()) return;
     img::Plane& target = *paintTarget();
@@ -5083,7 +5084,7 @@ void Session::pasteIntoColors(const QImage& rgba, const PastePlacement& placemen
         return;
     }
     const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
-    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0, true);
+    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0, into != 0, true);
     const img::Rect area = img::Rect{at.x(), at.y(), rgba.width(), rgba.height()}.intersected(doc_.bounds());
     if (area.empty()) return;
     img::pasteChannels(*layer, doc_.color, doc_.bounds(), clip, at.x(), at.y(), targets, into != 0 ? &doc_.selection() : nullptr, into > 0);
@@ -5127,7 +5128,9 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     if (exact && !exact->empty() && !doc_.color.format.plainRgb8()) img::pastePixels(layer, doc_.color, *exact);
     else layer.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
     const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
-    const QPoint topLeft = pastePosition(placement, layer, rgba.size(), docRect(), selection, into != 0);
+    // Dedans et dehors, le calque reste dans la zone de travail, comme avec Coller (PhotoCraft #29682)
+    const bool boards = std::ranges::any_of(doc_.layers(), [](const img::Layer& l) { return bool(l.artboard); });
+    const QPoint topLeft = pastePosition(placement, layer, rgba.size(), docRect(), selection, into != 0, into != 0 && boards);
     layer.x = topLeft.x();
     layer.y = topLeft.y();
     if (into != 0 && doc_.hasSelection()) {
