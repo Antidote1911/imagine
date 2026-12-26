@@ -86407,6 +86407,21 @@ private slots:
         check("–", "–");
     }
 
+    // Filtre › Divers dans l'ordre de PhotoCraft (#30328) : Passe-haut avant TSL/TSI
+    void otherFiltersOrder()
+    {
+        MainWindow w;
+        const QMenu* other = nullptr;
+        for (const QMenu* menu : w.findChildren<QMenu*>())
+            if (menu->actions().contains(w.command(QStringLiteral("filter.other.highPass")))) other = menu;
+        QVERIFY(other);
+        QStringList ids;
+        for (QAction* a : other->actions())
+            for (const char* id : {"custom", "highPass", "hsbHsl", "maximum", "minimum", "offset"})
+                if (a == w.command(QStringLiteral("filter.other.") + QLatin1String(id))) ids << QLatin1String(id);
+        QCOMPARE(ids, QStringLiteral("custom highPass hsbHsl maximum minimum offset").split(u' '));
+    }
+
     void cropSelectionPreset()
     {
         QSettings().remove(QStringLiteral("taskBar"));

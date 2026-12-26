@@ -716,8 +716,8 @@ Filter/Stylize	Wind…		filter.stylize.wind
 Filter/Video	De-Interlace…		filter.video.deInterlace
 Filter/Video	NTSC Colors		filter.video.ntscColors
 Filter/Other	Custom…		filter.other.custom
-Filter/Other	HSB/HSL		filter.other.hsbHsl
 Filter/Other	High Pass…		filter.other.highPass
+Filter/Other	HSB/HSL		filter.other.hsbHsl
 Filter/Other	Frequency Separation…		layer.frequencySeparation
 Filter/Other	Switch Frequency Layer	Ctrl+Alt+H	layer.switchFrequency
 Filter/Other	Maximum…		filter.other.maximum
