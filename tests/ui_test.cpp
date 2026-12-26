@@ -75941,7 +75941,14 @@ private slots:
         QVERIFY(!spin("textureDepthJitter")->isEnabled());
         box("textureEachTip")->setChecked(true);
         QVERIFY(spin("textureDepthJitter")->isEnabled() && combo("textureDepthControl")->isEnabled());
+        // Profondeur minimale : grisée tant que rien ne change la profondeur (PhotoCraft #27447)
+        QVERIFY(!spin("textureMinimumDepth")->isEnabled());
+        combo("textureDepthControl")->setCurrentIndex(combo("textureDepthControl")->findData(static_cast<int>(img::BrushControl::PenPressure)));
+        QVERIFY(spin("textureMinimumDepth")->isEnabled());
+        combo("textureDepthControl")->setCurrentIndex(0);
+        QVERIFY(!spin("textureMinimumDepth")->isEnabled());
         spin("textureDepthJitter")->setValue(40);
+        QVERIFY(spin("textureMinimumDepth")->isEnabled());
         spin("textureMinimumDepth")->setValue(10);
         QVERIFY(b.texture.depthJitter.jitter == 0.4f && b.texture.depthJitter.minimum == 0.1f);
         auto* patterns = panel->findChild<PatternPicker*>(QStringLiteral("texturePatterns"));
@@ -78523,6 +78530,43 @@ private slots:
         if (list->isVisible()) QVERIFY(list->viewport()->rect().intersects(list->visualItemRect(list->currentItem())));
         lib.remove(base);
         QSettings().remove(QStringLiteral("newBrush"));
+    }
+
+    // Réinitialiser l'outil : les sections éteintes du Pinceau reprennent leurs valeurs, la texture le premier motif de la
+    // bibliothèque ; les autres outils gardent les valeurs générales (PhotoCraft #27447)
+    void resetBrushSections()
+    {
+        ToolState t;
+        t.brush.scattering = {.enabled = true, .count = 7};
+        t.brush.texture.enabled = true;
+        t.brush.texture.scale = 3;
+        t.brush.dualBrush.enabled = t.brush.colorDynamics.enabled = true;
+        resetTool(t, Tool::Brush);
+        const img::BrushSettings& b = t.brush;
+        QVERIFY(!b.scattering.enabled && !b.texture.enabled && !b.dualBrush.enabled && !b.colorDynamics.enabled);
+        QVERIFY(b.scattering.scatter.jitter == 0.3f && b.scattering.scatter.control == img::BrushControl::Off && !b.scattering.bothAxes && b.scattering.count == 1);
+        QVERIFY(b.texture.eachTip && b.texture.mode == img::MaskMode::Height && b.texture.depth == 1 && b.texture.scale == 1 && !b.texture.invert);
+        QVERIFY(b.dualBrush.mode == img::MaskMode::ColorBurn && b.dualBrush.flip && b.dualBrush.size == 25 && b.dualBrush.spacing == 0.25f && !b.dualBrush.tip);
+        QVERIFY(!b.colorDynamics.perTip && b.colorDynamics.hueJitter == 0);
+        const auto& groups = PatternLibrary::instance().groups();
+        const auto group = std::find_if(groups.begin(), groups.end(), [](const img::PatternGroup& g) { return !g.items.empty(); });
+        QVERIFY(group != groups.end() && b.texture.pattern.tile);
+        QCOMPARE(b.texture.pattern.id, img::brushPatternFrom(group->items.front()).id);
+        QVERIFY(b.texture.pattern.tile->data == img::brushPatternFrom(group->items.front()).tile->data);
+        // Ces valeurs, texture comprise, reviennent au lancement suivant
+        QTemporaryDir dir;
+        QSettings kept(dir.filePath(QStringLiteral("outils.ini")), QSettings::IniFormat);
+        saveToolSettings(kept, t);
+        ToolState back;
+        loadToolSettings(kept, back);
+        QVERIFY(back.brush.texture.eachTip && back.brush.texture.pattern.id == b.texture.pattern.id && back.brush.texture.pattern.tile && back.brush.texture.pattern.tile->data == b.texture.pattern.tile->data);
+        const img::BrushSettings general;
+        for (const Tool tool : {Tool::Pencil, Tool::Eraser, Tool::CloneStamp, Tool::MixerBrush}) {
+            t.tool = tool;
+            resetTool(t, tool);
+            const img::BrushSettings& own = t.activeBrush();
+            QVERIFY(own.scattering == general.scattering && own.texture == general.texture && own.dualBrush == general.dualBrush && own.colorDynamics == general.colorDynamics);
+        }
     }
 
     void brushCreateGroupDelete()

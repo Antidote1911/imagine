@@ -803,14 +803,26 @@ QWidget* BrushSettingsPanel::texturePage()
                         [](img::BrushSettings& b, int x) { b.texture.depth = static_cast<float>(x) / 100.0f; }));
     auto* e = new QVBoxLayout(each);
     e->setContentsMargins(0, 0, 0, 0);
-    e->addWidget(slider(QStringLiteral("textureMinimumDepth"), tr("Profondeur minimale"), 0, 100, QStringLiteral(" %"),
-                        [](const img::BrushSettings& b) { return percent(b.texture.depthJitter.minimum); },
-                        [](img::BrushSettings& b, int x) { b.texture.depthJitter.minimum = static_cast<float>(x) / 100.0f; }));
+    // Grisée tant que ni la variation ni un contrôle ne changent la profondeur (PhotoCraft #27447)
+    QWidget* minimum = slider(QStringLiteral("textureMinimumDepth"), tr("Profondeur minimale"), 0, 100, QStringLiteral(" %"),
+                              [](const img::BrushSettings& b) { return percent(b.texture.depthJitter.minimum); },
+                              [](img::BrushSettings& b, int x) { b.texture.depthJitter.minimum = static_cast<float>(x) / 100.0f; });
+    e->addWidget(minimum);
+    const auto varies = [this, minimum] {
+        const img::BrushDynamic& d = tools_->activeBrush().texture.depthJitter;
+        minimum->setEnabled(d.jitter > 0 || d.control != img::BrushControl::Off);
+    };
     e->addWidget(slider(QStringLiteral("textureDepthJitter"), tr("Variation de la profondeur"), 0, 100, QStringLiteral(" %"),
                         [](const img::BrushSettings& b) { return percent(b.texture.depthJitter.jitter); },
-                        [](img::BrushSettings& b, int x) { b.texture.depthJitter.jitter = static_cast<float>(x) / 100.0f; }));
-    e->addWidget(control(QStringLiteral("textureDepthControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.texture.depthJitter; }));
+                        [varies](img::BrushSettings& b, int x) {
+                            b.texture.depthJitter.jitter = static_cast<float>(x) / 100.0f;
+                            varies();
+                        }));
+    QWidget* depthControl = control(QStringLiteral("textureDepthControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.texture.depthJitter; });
+    connect(depthControl->findChild<QComboBox*>(QStringLiteral("textureDepthControl")), &QComboBox::currentIndexChanged, this, varies);
+    e->addWidget(depthControl);
     v->addWidget(each);
+    readers_.push_back(varies);
     readers_.push_back([this, each] { each->setEnabled(tools_->activeBrush().texture.eachTip); });
     v->addStretch(1);
     return scrolled(w);

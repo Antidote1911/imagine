@@ -161,6 +161,19 @@ inline img::BrushSettings tiltBrush(float size, float hardness, float smoothing 
     b.shapeDynamics.tiltScale = 2;
     return b;
 }
+// Le Pinceau : ses sections éteintes ont leurs propres valeurs, celles qu'elles montrent une fois cochées (PhotoCraft #27447)
+inline img::BrushSettings brushStartBrush()
+{
+    img::BrushSettings b = tiltBrush(13, 0);
+    b.scattering.scatter.jitter = 0.3f;
+    b.texture.eachTip = true;
+    b.texture.mode = img::MaskMode::Height;
+    b.dualBrush.mode = img::MaskMode::ColorBurn;
+    b.dualBrush.flip = true;
+    b.dualBrush.size = 25;
+    b.colorDynamics.perTip = false;
+    return b;
+}
 inline img::BrushSettings mixerStartBrush()
 {
     img::BrushSettings b = startBrush(35, 0);
@@ -609,7 +622,7 @@ struct ToolState {
     const img::Pattern& stampPattern() const { return patternStampPattern ? *patternStampPattern : pattern; }
     bool patternAligned = true, patternImpressionist = false;
     int patternScale = 100, patternAngle = 0; // % (1 à 1000) et degrés (−180 à 180)
-    img::BrushSettings brush = tiltBrush(13, 0); // chaque outil garde ses réglages
+    img::BrushSettings brush = brushStartBrush(); // chaque outil garde ses réglages
     img::BrushSettings eraser = tiltBrush(13, 1, 0); // gomme : sans lissage au départ
     img::BrushSettings pencil = pencilStartBrush();
     bool autoErase = false;            // crayon : « Effacement automatique »

@@ -423,6 +423,13 @@ void resetTool(ToolState& t, Tool tool)
         const bool both = tool == Tool::Eraser || tool == Tool::Pencil || tool == Tool::HistoryBrush || tool == Tool::ArtHistoryBrush;
         if (both || tool == Tool::BackgroundEraser) b.pressureSize = size;
         if (both) b.pressureOpacity = opacity;
+        // La texture du Pinceau repart du premier motif de la bibliothèque (PhotoCraft #27447)
+        if (tool == Tool::Brush)
+            for (const img::PatternGroup& g : PatternLibrary::instance().groups())
+                if (!g.items.empty()) {
+                    b.texture.pattern = img::brushPatternFrom(g.items.front());
+                    break;
+                }
         t.brushPresets.erase(tool);
         t.brushRanks.erase(tool);
     }
