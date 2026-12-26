@@ -3316,6 +3316,9 @@ bool Session::rasterizeStyle()
         if (styled(i)) {
             // Il reste un calque Normal à 100 %, dont un contour extérieur garde sa couleur (PhotoCraft #30587)
             shapes = shapes || l.shape || l.vmask;
+            // « Tout verrouiller » d'un texte part avec lui, hors d'un groupe verrouillé (PhotoCraft #30589)
+            const int parent = doc_.parentOf(i);
+            if (l.text && (l.locks & img::LockAll) && (parent < 0 || !doc_.layer(parent).allLocks())) l.locks = 0;
             l.pixels = bakeStyled(l, true);
             becomePixels(l);
             l.mask.reset();

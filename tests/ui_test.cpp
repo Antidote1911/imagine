@@ -15986,6 +15986,32 @@ private slots:
         QCOMPARE(s.history().label(s.history().index()), QStringLiteral("Supprimer le plan de travail"));
     }
 
+    // Pixelliser le style d'un texte entièrement verrouillé le déverrouille, sauf dans un groupe verrouillé (PhotoCraft #30589)
+    void rasterizeStyleUnlocksAText()
+    {
+        for (const bool held : {false, true}) {
+            Session s(img::Document(60, 40), QStringLiteral("Essai"));
+            s.addLayer();
+            img::Document& d = s.doc();
+            d.addGroup("Groupe");
+            d.addLayer("Texte");
+            const int text = d.active();
+            img::Layer& l = d.layer(text);
+            l.pixels.fillRect({10, 10, 40, 20}, {0, 0, 255, 255});
+            l.text = std::make_shared<img::TextContent>();
+            auto style = std::make_shared<img::LayerStyle>();
+            style->items = {img::defaultEffect(img::FxKind::ColorOverlay)};
+            l.style = style;
+            s.commit(QStringLiteral("Style"));
+            if (held) s.setLayerLocks(d.parentOf(text), img::LockAll);
+            s.setActiveLayer(text);
+            s.setLayerLocks(text, img::LockAll);
+            QVERIFY(s.rasterizeStyle());
+            QVERIFY(!d.layer(text).text);
+            QCOMPARE(d.layer(text).locks != 0, held);
+        }
+    }
+
     // Pixelliser le style de calque de tous les calques choisis, en un état (PhotoCraft #30588)
     void rasterizeStyleOfEverySelectedLayer()
     {
