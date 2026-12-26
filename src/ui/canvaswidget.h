@@ -1924,6 +1924,10 @@ private:
     img::Knot penFirst_;      // premier point, avant l'appui qui ferme le tracé
     int freeformAt_ = -1;    // état d'historique du dernier trait de Plume libre dans le tracé de travail
     int anchorsHidden_ = -1; // tracé enregistré dont Échap a caché les points
+    // Calque de forme dont Échap, avec Ajout de point d'ancrage, a caché le tracé : ni montré ni modifié jusqu'à un autre outil,
+    // calque ou tracé, ou un de ses points pris avec Ctrl (PhotoCraft #33102) ; 0 : aucun
+    uint64_t shapeAway_ = 0;
+    bool shapePutAway() const;
     Tool anchorsHiddenTool_{}; // l'outil de ce premier Échap : un autre repart de son propre premier Échap (PhotoCraft 5484840798)
     bool pathEndKey(class QKeyEvent* e);
     PathGrab componentAt(QPointF pos) const;

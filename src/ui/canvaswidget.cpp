@@ -380,9 +380,11 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     });
     connect(session_, &Session::layersChanged, this, [this] {
         if (!freeform_.empty() && session_->doc().activeOrNone() != freeformLayer_) cancelFreeform();
+        if (!shapePutAway()) shapeAway_ = 0;
     });
     connect(session_, &Session::pathsChanged, this, [this] {
         const img::Path* p = currentPath();
+        if (!shapePutAway()) shapeAway_ = 0;
         if (!freeform_.empty() && (session_->activePath() != freeformTarget_ || (p && *p != pathStart_))) cancelFreeform();
         if (drag_ != Drag::PathEdit) {
             if (anchorsHidden_ != session_->activePath()) anchorsHidden_ = -1;
@@ -2817,8 +2819,9 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         const bool removes = tool == Tool::DeleteAnchorPoint;
         if (ctrl) return paintcursors::arrow(false, ratio);
         const img::Path* work = otherPath(mods_);
-        if (!currentPath() && !work) return paintcursors::arrow(removes, ratio);
-        int part = hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
+        const bool away = session_->editedPath() == Session::kLayerPath && shapePutAway();
+        if ((away || !currentPath()) && !work) return paintcursors::arrow(removes, ratio);
+        int part = !away && hover_ && drag_ == Drag::None ? pathHit(lastPos_, false).part : -1;
         if (part < 0 && work && hover_ && drag_ == Drag::None) part = pathHit(*work, lastPos_, false).part;
         const auto pen = [&](Mark mark) { return paintcursors::iconAt(QLatin1String(toolInfo(Tool::Pen).icon), {2.3, 2.3}, ratio, mark); };
         if (removes && part == 0) return alt ? paintcursors::arrow(true, ratio) : anchorsHidden_ == session_->activePath() ? paintcursors::arrow(false, ratio) : pen(Mark::Subtract);
@@ -3008,6 +3011,7 @@ void CanvasWidget::toolChanged()
         session_->editPath(-1);
     }
     if (tools_->tool != anchorsHiddenTool_) anchorsHidden_ = -1;
+    if (!shapePutAway()) shapeAway_ = 0;
     session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
     if (tools_->tool != Tool::ContentAwareMove) cancelContentMoveBox(); // un autre outil abandonne la boîte (PhotoCraft)
@@ -10084,6 +10088,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     selectionBrushModifier(e->key(), true);
+    if (e->key() == Qt::Key_Control && shapeAway_) { // la Sélection directe prêtée remontre le tracé caché par Échap
+        mods_.setFlag(Qt::ControlModifier, true);
+        update();
+    }
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, true);
         magnetic_->altChanged(true);
@@ -10507,7 +10515,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
     if (e->key() == Qt::Key_Control) { // Sélection auto s'inverse : le survol aussi
         mods_.setFlag(Qt::ControlModifier, false);
         if (tools_->tool == Tool::Move && extras_.smartGuides) update(); // effacer les distances
-        if (ToolState::shapeTool(tools_->tool)) update();
+        if (ToolState::shapeTool(tools_->tool) || shapeAway_) update();
         updateHoverOutline();
     }
     if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && drag_ == Drag::None)
@@ -10626,9 +10634,9 @@ void CanvasWidget::aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModi
 {
     if (penSub_ >= 0 || !showTargetPath_) return;
     const int active = session_->activePath(), target = session_->toolPath();
-    const bool aimed = session_->editedPath() != active, only = tool == Tool::PathSelection && !direct;
+    const bool aimed = session_->editedPath() != active, away = !direct && shapePutAway(), only = tool == Tool::PathSelection && !direct;
     const int work = !only ? session_->shownWorkPath(direct) : target == active ? -1 : target;
-    const img::Path *p = session_->pathAt(work), *own = session_->pathAt(active);
+    const img::Path *p = session_->pathAt(work), *own = away ? nullptr : session_->pathAt(active);
     const auto back = [&] {
         if (!aimed) return;
         pathSel_.clear();
@@ -10832,7 +10840,24 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
         }
         return true;
     }
+    // … et sur le tracé du calque de forme actif : un premier Échap retire les points choisis, un second le cache (PhotoCraft #33102)
+    if (escape && tool == Tool::AddAnchorPoint && active == Session::kLayerPath && showTargetPath_ && !pathLocked() && !shapePutAway()) {
+        const img::Layer* l = session_->doc().activeLayer();
+        if (!l || !l->shape) return false;
+        if (pathSel_.empty()) shapeAway_ = l->uid;
+        pathSel_.clear();
+        pathSegment_.reset();
+        updateCursorShape();
+        update();
+        return true;
+    }
     return false;
+}
+
+bool CanvasWidget::shapePutAway() const
+{
+    const img::Layer* l = shapeAway_ && tools_->tool == Tool::AddAnchorPoint && session_->activePath() == Session::kLayerPath ? session_->doc().activeLayer() : nullptr;
+    return l && l->shape && l->uid == shapeAway_;
 }
 
 // Échap sans rien en cours (PhotoCraft) : la vue redevient droite, sinon le plein écran finit, sinon la sélection est
@@ -11408,6 +11433,10 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     aimPath(pos, tool, direct, mods);
     img::Path* p = currentPath();
     if (p) pathStart_ = *p;
+    if (!direct && session_->editedPath() == Session::kLayerPath && shapePutAway()) { // Échap a caché ce tracé
+        drag_ = Drag::None;
+        return;
+    }
 
     if (tool == Tool::PathSelection && !direct && componentAt(pos).part < 0) {
         // Hors des composants du tracé choisi : le calque de forme sous le pointeur devient actif, et son tracé avec lui
@@ -11451,6 +11480,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             update();
             return;
         }
+        if (session_->editedPath() == Session::kLayerPath) shapeAway_ = 0; // une partie de la forme prise la remontre
         pathGrab_ = g;
         pathLiveAsk_ = direct && editingLiveShape();
         const auto& knots = p->subpaths[static_cast<size_t>(g.sub)].knots;
@@ -12452,6 +12482,8 @@ void CanvasWidget::paintPaths(QPainter& p)
     // Un autre outil ne montre que le tracé choisi, pas les composants collés dans le tracé de travail
     const bool edits = ToolState::pathTool(tools_->tool) || pathLent_ || lendsPathSelection(mods_);
     const img::Path* path = edits ? currentPath() : session_->pathAt(session_->activePath());
+    // Caché par Échap ; Ctrl, qui prête la Sélection directe, le remontre
+    if (session_->editedPath() == Session::kLayerPath && !(mods_ & Qt::ControlModifier) && shapePutAway()) path = nullptr;
     // Transformation libre du tracé : le tracé tel que la boîte le montre, sans ses points
     const img::Path transformed = pathTransformPreview();
     const bool pathTransforming = session_->transformingPath();

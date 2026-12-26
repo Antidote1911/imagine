@@ -52191,6 +52191,72 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Ajout de point d'ancrage sur la forme du calque actif : un premier Échap retire les points choisis, un second cache le
+    // tracé jusqu'à un autre outil ou calque, ou un de ses points pris avec Ctrl (PhotoCraft #33102)
+    void addAnchorEscapeShape()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        Session* s = canvas->session();
+        img::Path square;
+        square.subpaths.push_back({true, {img::Knot::corner(150, 50), img::Knot::corner(350, 50), img::Knot::corner(350, 200), img::Knot::corner(150, 200)}});
+        s->newShapeLayer(square, {0, 0, 255, 255}, QStringLiteral("Forme"));
+        const int layer = s->doc().active();
+        w.setTool(Tool::AddAnchorPoint);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y));
+            if (mods & Qt::ControlModifier) QTest::keyRelease(canvas, Qt::Key_Control);
+        };
+        const auto shown = [&] { // un ancrage dessiné au coin : du blanc dans le bleu
+            QTest::mouseMove(canvas, at(20, 280));
+            const QImage view = canvas->grab().toImage();
+            const QPointF p = canvas->viewRotation().map(canvas->fromDoc({350, 200})) * view.devicePixelRatio();
+            return view.pixelColor(p.toPoint() - QPoint(1, 1)) == QColor(Qt::white);
+        };
+        const auto escape = [&] { QTest::keyClick(canvas, Qt::Key_Escape); };
+        const auto knots = [&] { return s->doc().layer(layer).vmask->path.subpaths[0].knots.size(); };
+        QVERIFY(shown());
+        int step = s->history().index();
+        escape();
+        QVERIFY(!shown() && s->history().index() == step);
+        click(250, 50);
+        QVERIFY(knots() == 4 && s->history().index() == step);
+        s->setActiveLayer(0);
+        s->setActiveLayer(layer);
+        QVERIFY(shown());
+        click(300, 50);
+        step = s->history().index();
+        QVERIFY(knots() == 5 && canvas->pathSelection().size() == 1);
+        escape();
+        QVERIFY(canvas->pathSelection().empty() && shown());
+        escape();
+        QVERIFY(!shown());
+        click(20, 280, Qt::ControlModifier); // rien n'est pris : il reste caché
+        QVERIFY(!shown());
+        click(250, 50);
+        QCOMPARE(knots(), size_t(5));
+        click(350, 200, Qt::ControlModifier);
+        QVERIFY(canvas->pathSelection().size() == 1);
+        escape();
+        QVERIFY(canvas->pathSelection().empty() && shown());
+        escape();
+        QVERIFY(!shown());
+        w.setTool(Tool::DirectSelection);
+        w.setTool(Tool::AddAnchorPoint);
+        QVERIFY(shown());
+        // Une sélection et le plein écran prennent Échap d'abord
+        s->selectMask(img::Mask::rect(400, 300, {10, 10, 20, 20}), QStringLiteral("Rectangle"));
+        escape();
+        QVERIFY(!s->doc().hasSelection() && shown());
+        s->setUnsaved(false);
+    }
+
     // Plume de courbure : un clic choisit le bout d'un tracé ouvert, le suivant le continue ; les points repris gardent leurs
     // tangentes (PhotoCraft #10726, the_curvature_pen_carries_on_an_open_path)
     void curvaturePenResumesOpenPath()
