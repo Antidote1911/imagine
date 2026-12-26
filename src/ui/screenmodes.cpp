@@ -8,6 +8,7 @@
 
 #include "canvaswidget.h"
 #include "documentarea.h"
+#include "homescreen.h"
 #include "optionsbar.h"
 #include "panelicons.h"
 #include "titlebar.h"
@@ -113,7 +114,12 @@ bool MainWindow::confirmFullScreen()
     box.setDefaultButton(QMessageBox::Ok);
     auto* skip = new QCheckBox(tr("Ne plus afficher"));
     box.setCheckBox(skip);
-    if (box.exec() != QMessageBox::Ok) return false;
+    // Après « Réinitialiser toutes les boîtes d'avertissement », la case est cochée la première fois (PhotoCraft #32420)
+    const QString restored = QStringLiteral("dialogs/fullScreenRestored");
+    skip->setChecked(QSettings().value(restored).toBool());
+    const int answer = box.exec();
+    QSettings().remove(restored);
+    if (answer != QMessageBox::Ok) return false;
     if (skip->isChecked()) QSettings().setValue(key, true);
     return true;
 }
@@ -131,7 +137,8 @@ void MainWindow::updateChrome()
     titleBar_->setVisible(!full || fullBars_);
     optionsBar_->setVisible(barsShown() && optionsWanted_);
     toolBox_->setVisible((barsShown() || edgeShown_[0]) && toolsWanted_);
-    statusBar_->setVisible(!full);
+    statusBar_->setVisible(screenMode_ == 0 && pages_->currentWidget() != static_cast<QWidget*>(home_)); // ni avec les menus (PhotoCraft #31565)
+    if (zoomField_) placeStatusBars();
     if (lift != (documents_->parentWidget() == this)) {
         if (lift) {
             documentsHost_->layout()->removeWidget(documents_);

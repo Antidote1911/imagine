@@ -1840,7 +1840,7 @@ void CanvasWidget::updateSelectionArea()
 
 QRectF CanvasWidget::openArea() const
 {
-    const double t = hbar_ ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0, lead = extras_.rulers ? 16 : 0;
+    const double t = hbar_ && screenMode_ == 0 ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0, lead = extras_.rulers ? 16 : 0;
     return {lead, lead, std::max(0.0, width() - t - lead), std::max(0.0, height() - t - lead)};
 }
 
@@ -10007,7 +10007,7 @@ bool CanvasWidget::idleEscape()
         setViewAngle(0);
         return true;
     }
-    if (window()->isFullScreen()) {
+    if (screenMode_ == 2) { // pas avec les menus : Échap y agit comme en mode standard (PhotoCraft #31531)
         emit standardScreenRequested();
         return true;
     }

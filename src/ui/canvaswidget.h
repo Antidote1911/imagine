@@ -1674,6 +1674,7 @@ private:
     std::vector<QPointF> path_;          // points du lasso ou du lasso polygonal (document)
     img::OutlineDraft draft_;            // contour en cours du Lasso, du Lasso polygonal ou du Remplissage de contour
     bool draftRetracted_ = false;        // le clic droit vient de retirer un sommet : pas de menu
+    int screenMode_ = 0;
     bool polygon_ = false;               // lasso polygonal, lasso magnétique ou plume magnétique entre deux clics
     Tool polygonTool_ = Tool::PolygonLasso;
     std::optional<OutlineFillSettings::Shape> outlineGesture_;

@@ -693,7 +693,7 @@ void MainWindow::setHomeVisible(bool visible)
     } else {
         optionsBar_->setVisible(restoreOptions_);
         toolBox_->setVisible(restoreTools_);
-        statusBar()->show();
+        statusBar()->setVisible(screenMode_ == 0);
         pages_->setCurrentWidget(dm_);
         fitIconColumn();
         if (homeHidden_ != 0) {
@@ -11600,6 +11600,7 @@ void MainWindow::applyPasteboards()
         if (auto* c = canvasAt(i)) {
             c->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(c->session())));
             c->setBorder(static_cast<CanvasWidget::Border>(prefs_.canvasBorder));
+            c->setScreenMode(screenMode_);
         }
 }
 

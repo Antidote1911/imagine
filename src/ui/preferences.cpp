@@ -2207,6 +2207,7 @@ void resetSavedSettings()
 void resetWarningDialogs()
 {
     QSettings settings;
+    if (settings.value(QStringLiteral("dialogs/fullScreenSkip")).toBool()) settings.setValue(QStringLiteral("dialogs/fullScreenRestored"), true);
     for (const QString& key : settings.allKeys())
         if (key.contains(QLatin1String("skip"), Qt::CaseInsensitive) || key == QLatin1String("dialogs/convertToLayersKeep")) settings.remove(key);
 }

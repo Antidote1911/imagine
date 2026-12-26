@@ -44250,6 +44250,19 @@ private slots:
         QCOMPARE(w.screenMode(), 2);
         QCOMPARE(asked, 2);
         w.setScreenMode(0);
+        // L'avis rendu a « Ne plus afficher » coché, une fois (PhotoCraft #32420)
+        for (const bool restored : {true, false}) {
+            QTimer::singleShot(0, &w, [&, restored] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                ++asked;
+                QCOMPARE(box->checkBox()->isChecked(), restored);
+                box->button(QMessageBox::Cancel)->click();
+            });
+            full->trigger();
+            QVERIFY(!QSettings().contains(key));
+        }
+        QCOMPARE(asked, 4);
     }
 
     // Tous les documents flottants, hors du mode standard : l'actif prend toute la zone, puis chaque fenêtre revient
@@ -44332,9 +44345,19 @@ private slots:
         QTest::keyClick(&w, Qt::Key_F);
         QCOMPARE(w.screenMode(), 1);
         QVERIFY(w.titleBar()->isVisible() && layers->isVisible());
+        // … ainsi que la barre d'état et les barres de défilement ; Échap y retire la sélection, sans quitter le mode
+        // (PhotoCraft #31565, #31531)
+        auto* scroll = canvas->findChild<QScrollBar*>(QStringLiteral("canvasHScroll"));
+        QVERIFY(!w.statusBar()->isVisible() && !scroll->isVisible());
+        w.setTool(Tool::Move);
+        canvas->session()->selectAll();
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(w.screenMode(), 1);
+        QVERIFY(!canvas->session()->doc().hasSelection());
         // Maj+F : le précédent
         QTest::keyClick(&w, Qt::Key_F, Qt::ShiftModifier);
         QCOMPARE(w.screenMode(), 0);
+        QVERIFY(w.statusBar()->isVisible() && scroll->isVisible());
         // Clic droit hors de l'image : la couleur du tour, une par mode d'écran (PhotoCraft)
         const auto choose = [&](const QString& label) {
             w.contextChoice_ = label;
