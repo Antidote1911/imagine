@@ -442,8 +442,9 @@ public:
     // Le style, le mode et les opacités ensemble (boîte Style de calque, Options de fusion)
     void setStyleState(int i, std::optional<img::LayerStyle> style, img::BlendMode blend, int opacity, int fill, img::GlobalLight light,
                        std::optional<img::AdvancedBlending> advanced = std::nullopt, const img::Layer* original = nullptr);
-    // Même style sur plusieurs calques (Coller le style de calque, Effacer le style de calque), un état
-    bool setLayerStyles(const std::vector<int>& layers, std::optional<img::LayerStyle> style, const QString& label);
+    // Effacer le style de calque : les effets, et les options de fusion de ce qui n'est pas un groupe (mode, opacités, fusion
+    // avancée), un état (PhotoCraft #30517)
+    bool clearLayerStyles(const std::vector<int>& layers);
     bool setGlobalLight(img::GlobalLight light, const QString& label);
     bool rasterizeStyle();
     // Fichier › Scripts › Aplatir tous les effets de calque : rend le nombre de calques aplatis

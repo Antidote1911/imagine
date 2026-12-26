@@ -34213,6 +34213,40 @@ private slots:
         QCOMPARE(d.layer(other).style->items.size(), size_t(2));
         QCOMPARE(d.layer(other).blend, img::BlendMode::Multiply);
         QCOMPARE(int(d.layer(other).advanced.knockout), 1);
+        // Effacer rend aussi les options de fusion, même d'un calque sélectionné qui n'a qu'elles, mais pas celles d'un groupe
+        // (PhotoCraft #30517)
+        {
+            const int at = s->history().index();
+            d.layer(other).fillOpacity = 153;
+            d.layer(other).advanced.excluded = 2;
+            d.layer(other).advanced.blendIf[0][1].black[1] = 128;
+            s->commit(QStringLiteral("essai"));
+            const int plain = d.addLayer("Fusion seule");
+            d.layer(plain).opacity = 102;
+            s->newGroup(QStringLiteral("Groupe"));
+            const int group = d.active();
+            d.layer(group).opacity = 128;
+            d.layer(group).style = d.layer(other).style;
+            s->commit(QStringLiteral("essai"));
+            const std::vector<img::Layer> before = d.layers();
+            d.setActive(other);
+            for (const int i : {group, plain}) d.layer(i).selected = true;
+            emit s->layersChanged();
+            QTRY_VERIFY(w.command(QStringLiteral("layer.layerStyle.clear"))->isEnabled());
+            const int steps = s->history().index();
+            w.command(QStringLiteral("layer.layerStyle.clear"))->trigger();
+            QCOMPARE(s->history().index(), steps + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(steps + 1)), QStringLiteral("Effacer le style de calque"));
+            for (const int i : {other, plain}) {
+                const img::Layer& l = d.layer(i);
+                QVERIFY(!l.style && l.blend == img::BlendMode::Normal && l.opacity == 255 && l.fillOpacity == 255 && l.advanced.isDefault());
+            }
+            QVERIFY(!d.layer(group).style && d.layer(group).opacity == 128 && d.layer(group).blend == img::BlendMode::PassThrough);
+            s->undo();
+            QVERIFY(d.layer(other).advanced == before[size_t(other)].advanced && d.layer(other).blend == img::BlendMode::Multiply && d.layer(plain).opacity == 102);
+            while (s->history().index() > at) s->undo();
+            s->setActiveLayer(other);
+        }
         w.command(QStringLiteral("layer.layerStyle.clear"))->trigger();
         QVERIFY(!d.layer(other).style);
         s->undo();

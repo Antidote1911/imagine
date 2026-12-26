@@ -3103,12 +3103,21 @@ bool Session::setLayerStyle(int i, std::optional<img::LayerStyle> style, const Q
     return true;
 }
 
-bool Session::setLayerStyles(const std::vector<int>& layers, std::optional<img::LayerStyle> style, const QString& label)
+bool Session::clearLayerStyles(const std::vector<int>& layers)
 {
     bool any = false;
-    for (int i : layers)
-        if (canStyle(i)) any = setLayerStyle(i, style, QString()) || any;
-    if (any) commit(label);
+    for (const int i : layers) {
+        if (!canStyle(i)) continue;
+        const img::Layer& l = doc_.layer(i);
+        const bool effects = l.style && !l.style->items.empty();
+        const bool blending = !l.group && (l.blend != img::BlendMode::Normal || l.opacity != 255 || l.fillOpacity != 255 || !l.advanced.isDefault());
+        if (!effects && !blending) continue;
+        const img::Layer was = l; // un groupe garde son opacité exacte
+        if (l.group) setStyleState(i, std::nullopt, was.blend, (was.opacity * 100 + 127) / 255, 100, doc_.light, std::nullopt, &was);
+        else setStyleState(i, std::nullopt, img::BlendMode::Normal, 100, 100, doc_.light, img::AdvancedBlending{});
+        any = true;
+    }
+    if (any) commit(tr("Effacer le style de calque"));
     return any;
 }
 

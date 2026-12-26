@@ -2527,7 +2527,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (any) s->commit(tr("Coller le style"));
          }}},
         {QStringLiteral("layer.layerStyle.clear"), {[this] {
-             if (Session* s = idleSession()) s->setLayerStyles(s->doc().selectedLayers(), std::nullopt, tr("Effacer le style de calque"));
+             if (Session* s = idleSession()) s->clearLayerStyles(s->doc().selectedLayers());
          }}},
         {QStringLiteral("layer.layerStyle.hideAllEffects"), {[this] {
              // Masquer tous les effets / Afficher tous les effets : l'interrupteur des styles de tous les calques
@@ -15266,7 +15266,10 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable);
         commands_[QStringLiteral("layer.blendIntoScene")]->setEnabled(blendIntoSceneAllowed());
         commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
-        commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(styled);
+        // Un des calques sélectionnés a un effet (PhotoCraft Targets::Any)
+        commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
+            return s->canStyle(i) && s->doc().layer(i).style && !s->doc().layer(i).style->items.empty();
+        }));
         commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
         commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
             const img::Layer& one = s->doc().layer(i);
