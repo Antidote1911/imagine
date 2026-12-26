@@ -1770,6 +1770,11 @@ static void testRasterPnm()
     std::vector<uint8_t> p4 = bytes("P4 # c\n9 1\n");
     p4.insert(p4.end(), {0x80, 0x80});
     CHECK(decodePnm(p4, t, err) && t.width == 9 && t.data[0] == 0 && t.data[1] == 255 && t.data[8] == 0);
+    // Un PBM s'ouvre en mode Bitmap, les autres non (PhotoCraft #31000)
+    for (const auto& [file, mode] : {std::pair{p4, ColorMode::Bitmap}, {bytes("P1 2 1 0 1"), ColorMode::Bitmap}, {bytes("P2 2 1 1 0 1"), ColorMode::Grayscale}, {p5, ColorMode::Grayscale}}) {
+        FlatImage flat;
+        CHECK(decodeRasterFile(RasterFormat::Netpbm, file, flat, err) && flat.format.mode == mode);
+    }
     std::vector<uint8_t> pam = bytes("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE CMYK\nENDHDR\n");
     pam.insert(pam.end(), {1, 2, 3, 4});
     CHECK(decodePnm(pam, t, err) && t.layout == L::Cmyk && t.data == (std::vector<uint8_t>{1, 2, 3, 4}));

@@ -954,7 +954,10 @@ void setRasterValue(RasterImage& r, size_t i, float v)
 bool decodeRasterFile(RasterFormat format, const std::vector<uint8_t>& file, FlatImage& out, std::string& error)
 {
     RasterImage r;
-    return decodeAny(format, file, r, error) && rasterToFlat(format, r, out, error);
+    if (!decodeAny(format, file, r, error) || !rasterToFlat(format, r, out, error)) return false;
+    // Un PBM, en texte ou binaire, a des pixels de 1 bit : il s'ouvre en mode Bitmap, comme un TIFF de 1 bit (PhotoCraft #31000)
+    if (format == RasterFormat::Netpbm && file.size() > 1 && (file[1] == '1' || file[1] == '4')) out.format.mode = ColorMode::Bitmap;
+    return true;
 }
 
 bool rasterToFlat(RasterFormat format, RasterImage& r, FlatImage& out, std::string& error)
