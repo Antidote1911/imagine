@@ -317,6 +317,7 @@ PixelSource PixelSource::shifted(int dx, int dy) const
     PixelSource out([read = *this, dx, dy](int x, int y) { return read(x - dx, y - dy); },
                     [read = *this, dx, dy](const DocumentColor& c, int x, int y, float* px) { read.read(c, x - dx, y - dy, px); });
     out.concurrent_ = concurrent_;
+    out.pattern_ = pattern_;
     out.image_ = image_;
     out.dx_ = dx_ + dx;
     out.dy_ = dy_ + dy;

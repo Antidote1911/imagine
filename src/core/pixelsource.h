@@ -49,11 +49,18 @@ public:
         concurrent_ = on;
         return *this;
     }
+    // Un motif : ses parties transparentes sont les siennes, pas un manque de source (Correcteur)
+    bool pattern() const { return pattern_; }
+    PixelSource& setPattern(bool on)
+    {
+        pattern_ = on;
+        return *this;
+    }
 
 private:
     Rgba rgba_;
     Exact exact_;
-    bool concurrent_ = false;
+    bool concurrent_ = false, pattern_ = false;
     std::shared_ptr<const Plane> image_; // d'une image figée
     int dx_ = 0, dy_ = 0;
     uint64_t id_ = newId(); // pour ce que chaque fil retient d'elle

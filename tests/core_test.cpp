@@ -16819,6 +16819,46 @@ static void testHeal()
     const int pa = preview.pixelAt(70, 30).r, pb = preview.pixelAt(71, 30).r;
     CHECK(std::abs((pa + pb) / 2 - 200) <= 6 && std::abs(pa - pb) >= 15);
     CHECK(preview.pixelAt(59, 30) == before.pixelAt(59, 30));
+    // Correcteur, source près d'un bord (PhotoCraft #33232) : la part de la pointe où la source n'a rien passe telle quelle
+    {
+        const img::Rect all{0, 0, 80, 60};
+        const auto healed = [&](const img::Plane& from, int x, int y, int sx, int sy) {
+            img::Plane l = from, dab;
+            for (int py = 0; py < 60; ++py)
+                for (int px = 0; px < 80; ++px)
+                    if (std::hypot(px + 0.5 - x, py + 0.5 - y) <= 12) dab.pixels.fillRect({px, py, 1, 1}, {255, 255, 255, 255});
+            const auto source = [&](int px, int py) {
+                px += sx - x, py += sy - y;
+                return px >= 0 && py >= 0 && px < 80 && py < 60 ? from.pixelAt(px, py) : img::Rgba8{};
+            };
+            img::healStroke(l, from, dab, source, img::BlendMode::Normal, false, false, all);
+            return l;
+        };
+        img::Plane clean;
+        clean.pixels.fillRect(all, {128, 128, 128, 255});
+        img::Plane spot = clean;
+        spot.pixels.fillRect({45, 25, 10, 10}, {0, 0, 0, 255});
+        const img::Plane l = healed(spot, 50, 30, 5, 30);
+        int off = 0;
+        for (int y = 0; y < 60; ++y)
+            for (int x = 40; x < 80; ++x) off = std::max(off, std::abs(l.pixelAt(x, y).r - (x < 45 && l.pixelAt(x, y).r == 0 ? 0 : 128)));
+        CHECK(off <= 1);
+        // Sur un vert, la source d'un gris hors de l'image à gauche : le vert reste où la source n'a rien
+        img::Plane green = clean;
+        green.pixels.fillRect({40, 0, 40, 60}, {40, 160, 60, 255});
+        const img::Plane g = healed(green, 60, 30, 5, 30);
+        CHECK(g.pixelAt(54, 30).r == 40 && g.pixelAt(70, 30).r < 70);
+        // Un calque qui s'arrête dans la pointe : pareil
+        img::Plane part;
+        part.pixels.fillRect({20, 5, 50, 50}, {128, 128, 128, 255});
+        const img::Plane whole = part;
+        part.pixels.fillRect({40, 20, 10, 10}, {0, 0, 0, 255});
+        const img::Plane p = healed(part, 45, 25, 25, 42);
+        off = 0;
+        for (int y = 14; y < 37; ++y)
+            for (int x = 34; x < 57; ++x) off = std::max(off, std::abs(p.pixelAt(x, y).r - whole.pixelAt(x, y).r));
+        CHECK(off <= 1);
+    }
     // Correcteur localisé : une tache sur un fond uni disparaît, par proximité comme par création de texture
     for (img::SpotType type : {img::SpotType::ContentAware, img::SpotType::ProximityMatch, img::SpotType::CreateTexture}) {
         img::Layer spot;

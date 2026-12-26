@@ -1072,10 +1072,19 @@ Rect applyCoverage(Plane& layer, const Plane& before, Rect g, std::span<const fl
 
 void blendPatch(int w, int h, size_t ch, std::span<const float> src, std::span<float> dst, const std::vector<uint8_t>& mask, int previewCells);
 
+// Où la source n'a rien (hors de l'image, transparente), elle prend la couleur de l'image, alpha à part : elle y passe telle
+// quelle, au lieu de tirer le raccord vers le clair (PhotoCraft #33232)
+void groundSource(float* src, const float* dst, size_t pixels, size_t ch)
+{
+    const size_t alpha = ch - 1;
+    for (const float* const end = src + pixels * ch; src < end; src += ch, dst += ch)
+        if (src[alpha] <= 0) std::copy_n(dst, alpha, src);
+}
+
 // Le raccord entier d'un trait, bloc par bloc : seule la correction, une valeur par couche et par pixel de g, est gardée d'un
 // bout à l'autre. Les pixels se lisent en la préparant, puis en la posant. read(r, o) lit la source ; quatre couches au plus.
-// before et la source ne changent pas quand layer s'écrit
-template <class Read> Rect healBlocks(Plane& layer, const Plane& before, const Plane& coverage, Rect g, const Canvas& px, Read read, bool keepAlpha, BlendMode mode)
+// before et la source ne changent pas quand layer s'écrit. ground : groundSource
+template <class Read> Rect healBlocks(Plane& layer, const Plane& before, const Plane& coverage, Rect g, const Canvas& px, Read read, bool ground, bool keepAlpha, BlendMode mode)
 {
     const size_t ch = px.channels(), width = static_cast<size_t>(g.w), n = width * static_cast<size_t>(g.h);
     const auto at = [&](int x, int y) { return static_cast<size_t>(y - g.y) * width + static_cast<size_t>(x - g.x); };
@@ -1153,6 +1162,7 @@ template <class Read> Rect healBlocks(Plane& layer, const Plane& before, const P
             if (inside < cells || whole) {
                 dst.resize(cells * ch);
                 px.read(before, r, dst.data());
+                if (ground) groundSource(src.data(), dst.data(), cells, ch);
                 std::array<uint32_t, kTogether> found{};
                 const float *s = src.data(), *d = dst.data();
                 for (int y = 0; y < r.h; ++y) {
@@ -1227,11 +1237,12 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
     const size_t n = static_cast<size_t>(w) * h;
     const Canvas px(layer);
     const size_t ch = px.channels();
+    const bool ground = !source.pattern();
     if (!replace && previewCells <= 0 && ch <= kTogether) {
         const Plane kept = before; // figé : ce peut être le calque même
         const std::optional<Plane> image = source ? px.image(source) : kept;
-        if (image) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(*image, r, o); }, keepAlpha, mode);
-        if (source.concurrent()) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(source, kept, r, o); }, keepAlpha, mode);
+        if (image) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(*image, r, o); }, ground, keepAlpha, mode);
+        if (source.concurrent()) return healBlocks(layer, kept, coverage, g, px, [&](Rect r, float* o) { px.read(source, kept, r, o); }, ground, keepAlpha, mode);
     }
     Unzeroed<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n, 0);
@@ -1246,7 +1257,10 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
             mask[i] = cov[i] > 0 && src[(i + 1) * ch - 1] > 0;
         }
     });
-    if (!replace) blendPatch(w, h, ch, src, dst, mask, previewCells);
+    if (!replace) {
+        if (ground) groundSource(src.data(), dst.data(), n, ch);
+        blendPatch(w, h, ch, src, dst, mask, previewCells);
+    }
     Unzeroed<float>& healed = replace ? src : dst;
     parallelRows(h, n, [&](int y) {
         for (size_t i = static_cast<size_t>(y) * w; i < static_cast<size_t>(y + 1) * w; ++i)
