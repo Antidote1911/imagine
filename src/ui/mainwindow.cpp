@@ -17017,6 +17017,8 @@ QColor MainWindow::wellColor(const QColor& c) const
         if (const auto g = img::swatchGray(rgb, true)) return gray(*g);
     if (mask || (s->grayTarget() && !s->spotTarget())) return gray(std::clamp(img::rgbToGray(rgb), 0.f, 1.f));
     const int targets = s->colorTarget();
+    if (mode == img::ColorMode::Duotone)
+        if (const auto v = img::swatchInks(s->doc().color, rgb)) return QColor::fromRgbF(std::clamp((*v)[0], 0.f, 1.f), std::clamp((*v)[1], 0.f, 1.f), std::clamp((*v)[2], 0.f, 1.f), c.alphaF());
     const bool channel = mode == img::ColorMode::Rgb && s->alphaTarget() < 0 && (targets == 1 || targets == 2 || targets == 4);
     if (!channel && mode != img::ColorMode::Bitmap && (mode != img::ColorMode::Grayscale || !depth8)) return c; // (#27767)
     const auto g = img::swatchGray(rgb, channel);

@@ -447,6 +447,17 @@ std::optional<float> swatchGray(const std::array<float, 3>& srgb, bool channel)
     return std::clamp(out[0], 0.f, 1.f);
 }
 
+std::optional<std::array<float, 3>> swatchInks(const DocumentColor& c, const std::array<float, 3>& srgb)
+{
+    if (c.format.mode != ColorMode::Duotone || !c.duotone || c.duotone->inks.empty()) return {};
+    const auto to = ColorTransform::make(IccProfile::builtin("srgb"), documentProfile(c));
+    if (!to || to->outputs() != 1) return {};
+    float g[4] = {};
+    to->exact(srgb.data(), g);
+    if (!std::isfinite(g[0])) return {};
+    return c.duotone->render(std::round(std::clamp(g[0], 0.f, 1.f) * 255.f) / 255.f);
+}
+
 std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c)
 {
     if (c.format.mode != ColorMode::Grayscale || c.format.coverage || c.format.sample == SampleType::F32 || colorSettings().gray != "dot-gain-20-compat" ||

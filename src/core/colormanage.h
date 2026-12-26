@@ -79,6 +79,9 @@ std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color);
 // de gris, ou celui qu'elle écrit dans une seule couche de couleur (channel), vu en sRVB (PhotoCraft #18311, #17567).
 // Vide si le profil ne se relie pas au sRVB
 std::optional<float> swatchGray(const std::array<float, 3>& srgb, bool channel);
+// La couleur (sRVB) telle que les encres d'une Bichromie l'impriment : son niveau 8 bits dans le profil de gris du document,
+// puis les encres (PhotoCraft #28507). Vide sans encre
+std::optional<std::array<float, 3>> swatchInks(const DocumentColor& c, const std::array<float, 3>& srgb);
 // Du sRVB au gris d'un document 8 ou 16 bits dans l'espace de gris par défaut, à la courbe du sRVB : ce que prennent les
 // motifs en couleur (PhotoCraft, PatternSpace::ProfileGray) ; nullptr ailleurs
 std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c);

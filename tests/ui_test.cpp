@@ -31078,6 +31078,22 @@ private slots:
         s->doc().color.format.sample = img::SampleType::U16;
         QVERIFY(plain());
         s->doc().color.format.sample = img::SampleType::U8;
+        // Bichromie : la couleur que les encres impriment pour son niveau (PhotoCraft #28507 : le vert y est à 171)
+        s->doc().color.format.mode = img::ColorMode::Duotone;
+        img::DuotoneInk ink{.name = "Orange"};
+        ink.color = {0.9f, 0.5f, 0.1f};
+        s->doc().color.duotone = std::make_shared<const img::Duotone>(img::Duotone{{ink}, {}});
+        s->doc().color.profile = img::IccProfile::builtin("gray-gamma-2.2");
+        w.tools().foreground = QColor(0, 200, 0);
+        const auto printed = s->doc().color.duotone->render(171 / 255.f);
+        const QImage shot = w.toolBox()->colorWell()->grab().toImage();
+        const QColor seen = shot.pixelColor((QPointF(8, 8) * shot.devicePixelRatio()).toPoint());
+        QVERIFY2(std::abs(seen.redF() - printed[0]) < 2.6 / 255 && std::abs(seen.greenF() - printed[1]) < 2.6 / 255 && std::abs(seen.blueF() - printed[2]) < 2.6 / 255,
+                 qPrintable(seen.name()));
+        QVERIFY(seen.red() > seen.green() && seen.green() > seen.blue()); // plus le vert
+        QCOMPARE(w.tools().foreground, QColor(0, 200, 0));
+        s->doc().color.duotone.reset();
+        s->doc().color.profile.reset();
         s->doc().color.format.mode = img::ColorMode::Rgb;
     }
 
