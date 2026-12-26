@@ -19946,6 +19946,39 @@ private slots:
 
     // La place de départ d'un calque glissé montre un repère commenté quand le même bord ou le centre y tombe juste, sans
     // attirer ; pas de trait du bas sur le haut (PhotoCraft #25408, #27204, #28344)
+    // Trait : L, H et Épaisseur prennent une longueur avec son unité (PhotoCraft #28400)
+    void lineFieldUnits()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        QVERIFY(w.newDocument(400, 300, true));
+        w.currentSession()->doc().resolution = 254;
+        w.setTool(Tool::Rectangle);
+        w.setTool(Tool::Line);
+        auto* bar = w.findChild<OptionsBar*>();
+        bar->refresh();
+        QDoubleSpinBox* box = nullptr;
+        for (auto* b : bar->findChildren<QDoubleSpinBox*>(QStringLiteral("shapeWeight")))
+            if (b->isVisible()) box = b;
+        QVERIFY(box);
+        const auto type = [&](const QString& text) {
+            box->setFocus();
+            box->selectAll();
+            QTest::keyClicks(box, text);
+            QTest::keyClick(box, Qt::Key_Return);
+            return box->text();
+        };
+        QCOMPARE(type(QStringLiteral("5 mm")), QStringLiteral("5 mm"));
+        QVERIFY(std::abs(w.tools().shape.weight - 50) < 1e-3);
+        QCOMPARE(type(QStringLiteral("2")), QStringLiteral("2 mm")); // l'unité reste
+        QVERIFY(std::abs(w.tools().shape.weight - 20) < 1e-3);
+        QCOMPARE(type(QStringLiteral("30 px")), QStringLiteral("30 px"));
+        QVERIFY(std::abs(w.tools().shape.weight - 30) < 1e-3);
+    }
+
     void snapToStartPosition()
     {
         MainWindow w;

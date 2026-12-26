@@ -99,6 +99,16 @@ void widenFields(QWidget* page)
 
 namespace {
 
+void showFieldAlert(QWidget* box, const QString& message)
+{
+    QTimer::singleShot(0, box, [box, message] {
+        auto* alert = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), message, QMessageBox::Ok, box->window());
+        alert->setAttribute(Qt::WA_DeleteOnClose);
+        alert->setObjectName(QStringLiteral("emptiedFieldAlert"));
+        alert->open();
+    });
+}
+
 // Des décimales au besoin, sans zéros à la fin
 class ShortSpin : public QDoubleSpinBox {
 public:
@@ -110,6 +120,79 @@ public:
         while (text.endsWith(QLatin1Char('0'))) text.chop(1);
         if (!text.isEmpty() && !text.back().isDigit()) text.chop(1);
         return text;
+    }
+};
+
+// Une longueur gardée en pixels où une unité se tape (px, in, cm, mm, pt, pc) : elle reste affichée, sert au nombre nu suivant
+// et n'est pas enregistrée ; la résolution est celle du document (PhotoCraft #28400)
+class LengthSpin final : public ShortSpin {
+public:
+    LengthSpin(const TypeFields::Units* document, double low, int decimals, QString pixels)
+        : document_(document), low_(low), shown_(decimals), pixels_(std::move(pixels))
+    {
+        connect(this, &QAbstractSpinBox::editingFinished, this, &LengthSpin::finish);
+    }
+    // Sans unités, un champ de pixels ordinaire
+    void useUnits(bool on, int plainDecimals = 0)
+    {
+        units_ = on;
+        if (const int d = on ? 5 : plainDecimals; decimals() != d) setDecimals(d);
+        if (const QString s = on ? CropSettings::unitSuffix(unit_) : pixels_; s != suffix() || (on && !hasFocus())) setSuffix(s);
+    }
+    QString textFromValue(double v) const override
+    {
+        if (!units_) return QDoubleSpinBox::textFromValue(v);
+        QLocale numbers = locale();
+        numbers.setNumberOptions(QLocale::OmitGroupSeparator);
+        QString text = numbers.toString(v / perUnit(unit_), 'f', unit_ ? 3 : shown_);
+        while (text.contains(numbers.decimalPoint()) && (text.endsWith(QLatin1Char('0')) || text.endsWith(numbers.decimalPoint()))) text.chop(1);
+        return text;
+    }
+
+protected:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        if (!units_) return ShortSpin::validate(text, pos);
+        return std::isnan(typed(text).value) ? QValidator::Intermediate : QValidator::Acceptable;
+    }
+    double valueFromText(const QString& text) const override
+    {
+        if (!units_) return ShortSpin::valueFromText(text);
+        const CropLength l = typed(text);
+        if (std::isnan(l.value) || number(text) == textFromValue(value())) return value(); // un arrondi laissé tel quel ne change rien
+        const double pixels = l.value * perUnit(l.unit);
+        wanted_ = std::clamp(pixels, low_, maximum());
+        outside_ = std::abs(wanted_ - pixels) > 1e-6;
+        typedUnit_ = l.unit;
+        return wanted_;
+    }
+
+private:
+    const TypeFields::Units* document_;
+    double low_;
+    int shown_;
+    QString pixels_;
+    bool units_ = false;
+    int unit_ = 0;
+    mutable std::optional<int> typedUnit_;
+    mutable double wanted_ = 0;
+    mutable bool outside_ = false;
+
+    double perUnit(int unit) const { return Preferences::unitPixels(unit, 0, std::max(1.0, document_->dpi)); }
+    QString number(const QString& text) const // sans l'unité du champ, que la sélection laisse derrière ce qui est tapé
+    {
+        const QString t = text.trimmed(), own = suffix().trimmed();
+        return !own.isEmpty() && t.endsWith(own) ? t.chopped(own.size()).trimmed() : t;
+    }
+    CropLength typed(const QString& text) const { return CropSettings::parseLength(number(text), unit_); }
+    void finish()
+    {
+        const auto unit = std::exchange(typedUnit_, std::nullopt);
+        if (!unit) return;
+        if (std::abs(value() - wanted_) < 1e-4) unit_ = *unit; // une taille refusée garde l'unité du champ
+        setSuffix(CropSettings::unitSuffix(unit_));
+        if (std::exchange(outside_, false))
+            showFieldAlert(this, TypeFields::rangeWarning(textFromValue(low_) + suffix(), textFromValue(maximum()) + suffix()));
     }
 };
 
@@ -269,12 +352,7 @@ protected:
                                      : "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.";
         const QString message = QCoreApplication::translate("OptionsBar", text)
                                     .arg(number(whole ? whole->minimum() : real->minimum()), number(whole ? whole->maximum() : real->maximum()));
-        QTimer::singleShot(0, box_, [box = box_, message] {
-            auto* alert = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), message, QMessageBox::Ok, box->window());
-            alert->setAttribute(Qt::WA_DeleteOnClose);
-            alert->setObjectName(QStringLiteral("emptiedFieldAlert"));
-            alert->open();
-        });
+        showFieldAlert(box_, message);
         if (whole) const_cast<QSpinBox*>(whole)->setValue(whole->value()); // le champ montre de nouveau sa valeur : une seule alerte
         else const_cast<QDoubleSpinBox*>(real)->setValue(real->value());
         return false;
@@ -2198,9 +2276,9 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     so->addWidget(page.strokeType);
     // L et H : la taille de la forme choisie, modifiable ; le lien garde ses proportions (Photoshop)
     so->addWidget(new QLabel(tr("L :")));
-    page.width = new QDoubleSpinBox;
+    page.width = new LengthSpin(&tools_->textUnits, 1, 2, tr(" px"));
     page.width->setObjectName(QStringLiteral("shapeWidth"));
-    page.height = new QDoubleSpinBox;
+    page.height = new LengthSpin(&tools_->textUnits, 1, 2, tr(" px"));
     page.height->setObjectName(QStringLiteral("shapeHeight"));
     for (QDoubleSpinBox* f : {page.width, page.height}) {
         f->setSuffix(tr(" px"));
@@ -2263,7 +2341,7 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
         const QSignalBlocker b1(p.width), b2(p.height);
         p.width->setEnabled(shapeSize_.has_value());
         p.height->setEnabled(shapeSize_.has_value());
-        for (QDoubleSpinBox* f : {p.width, p.height}) f->setDecimals(shapeLine_ ? 2 : 0);
+        for (QDoubleSpinBox* f : {p.width, p.height}) static_cast<LengthSpin*>(f)->useUnits(shapeLine_ && shapeSize_);
         p.keepRatio->setEnabled(!shapeLine_);
         p.width->setValue(shapeSize_ ? shapeSize_->width() : 0);
         p.height->setValue(shapeSize_ ? shapeSize_->height() : 0);
@@ -2478,9 +2556,14 @@ QWidget* OptionsBar::shapePage(Tool tool)
     }
     if (tool == Tool::Line) {
         l->addWidget(new QLabel(tr("Épaisseur :")));
-        page.weight = spin(QStringLiteral("shapeWeight"), 1, 1000, tr(" px"));
+        auto* weight = new LengthSpin(&tools_->textUnits, 1, 3, tr(" px"));
+        weight->setObjectName(QStringLiteral("shapeWeight"));
+        weight->setRange(1, 1000);
+        weight->setKeyboardTracking(false);
+        weight->useUnits(true);
+        connect(weight, &QDoubleSpinBox::valueChanged, this, [this] { readShapePages(); });
+        page.weight = weight;
         new EmptiedAlert(page.weight, false);
-        page.weight->setDecimals(3);
         l->addWidget(page.weight);
     }
     l->addWidget(alignEdgesCheck());
@@ -5887,6 +5970,7 @@ void OptionsBar::refresh()
         }
         if (p.weight) {
             const QSignalBlocker b(p.weight);
+            static_cast<LengthSpin*>(p.weight)->useUnits(true);
             p.weight->setValue(s.weight);
         }
         if (p.constraint) {
