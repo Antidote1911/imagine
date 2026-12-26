@@ -76245,10 +76245,11 @@ private slots:
         s->setEditingMask(false);
         refused(s);
         QVERIFY(selective->isEnabled());
-        // Calque vide : Correction sélective et trois filtres (#27719, #27243, #31760) alertent sans ouvrir leur boîte
+        // Calque vide : Correction sélective et cinq filtres (#27719, #27243, #31760, #30223) alertent sans ouvrir leur boîte
         s->doc().layer(0).pixels.clear();
         const int states = s->history().count();
         for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "commande : la zone sélectionnée est vide"},
+                                      {"filter.pixelate.facet", "commande : la zone sélectionnée est vide"}, {"filter.pixelate.fragment", "commande : la zone sélectionnée est vide"},
                                       {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"}}) {
             alert.clear();
             QTimer::singleShot(0, &w, [&] {

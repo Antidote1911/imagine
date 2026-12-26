@@ -212,8 +212,8 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
     const bool blackWhite = id == QLatin1String("image.adjustments.blackWhite"), shadows = id == QLatin1String("image.adjustments.shadowsHighlights");
     const bool replace = id == QLatin1String("image.adjustments.replaceColor");
     const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), box = id == QLatin1String("filter.blur.boxBlur");
-    // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760)
-    const bool painted = box || id == QLatin1String("filter.pixelate.crystallize") || id == QLatin1String("filter.noise.reduceNoise");
+    // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760, #30223)
+    const bool painted = box || id == QLatin1String("filter.pixelate.crystallize") || id == QLatin1String("filter.pixelate.facet") || id == QLatin1String("filter.pixelate.fragment") || id == QLatin1String("filter.noise.reduceNoise");
     if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !replace && !painted) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
