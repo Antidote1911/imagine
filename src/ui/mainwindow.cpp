@@ -1298,10 +1298,16 @@ void MainWindow::createDocks()
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
-        if (index < 0) return;
+        if (index < 0) return emptyTabBarMenu(tabs_->tabBar()->mapToGlobal(pos));
         QWidget* front = area_->frontTab();
         tabs_->setCurrentIndex(index); // le menu porte sur l'onglet cliqué
         execContextMenu(tabContextItems(front), tabs_->tabBar()->mapToGlobal(pos));
+    });
+    // Le vide à droite du dernier onglet appartient à l'ensemble, pas à la barre (PhotoCraft #27776)
+    tabs_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tabs_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        const QRect bar = tabs_->tabBar()->geometry();
+        if (pos.y() >= bar.top() && pos.y() <= bar.bottom() && !bar.contains(pos)) emptyTabBarMenu(tabs_->mapToGlobal(pos));
     });
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
@@ -4421,17 +4427,20 @@ void MainWindow::setWorkspaceLocked(bool locked)
     if (QAction* a = commands_.value(QStringLiteral("workspace.lock"))) a->setChecked(locked);
 }
 
-// Coche l'espace actif, met son nom dans « Réinitialiser », place les espaces de l'utilisateur après les prédéfinis
+// Coche l'espace actif, met son nom dans « Réinitialiser », place les espaces de l'utilisateur par nom au-dessus des
+// prédéfinis, avec un séparateur (PhotoCraft #29132)
 void MainWindow::refreshWorkspaceMenu()
 {
-    QAction* last = commands_.value(QStringLiteral("window.workspace.motion"));
-    if (!last) return;
+    QAction* first = commands_.value(QStringLiteral("window.workspace.essentials"));
+    if (!first) return;
     QMenu* menu = nullptr; // le sous-menu Espace de travail, où l'action est placée
-    for (QObject* o : last->associatedObjects())
+    for (QObject* o : first->associatedObjects())
         if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+    QStringList names = customWorkspaces();
+    std::ranges::stable_sort(names, {}, [](const QString& n) { return n.toLower(); });
     QStringList present;
     for (QAction* a : customWorkspaceActions_) present << a->text();
-    if (menu && present != customWorkspaces()) {
+    if (menu && present != names) {
         // Reconstruits seulement si la liste change ; supprimés plus tard, l'un d'eux peut être en cours de déclenchement
         for (QAction* a : customWorkspaceActions_) {
             menu->removeAction(a);
@@ -4439,17 +4448,21 @@ void MainWindow::refreshWorkspaceMenu()
             a->deleteLater();
         }
         customWorkspaceActions_.clear();
-        const QList<QAction*> all = menu->actions();
-        QAction* before = all.value(static_cast<int>(all.indexOf(last)) + 1);
-        for (const QString& name : customWorkspaces()) {
+        if (customWorkspaceSeparator_) {
+            menu->removeAction(customWorkspaceSeparator_);
+            customWorkspaceSeparator_->deleteLater();
+            customWorkspaceSeparator_ = nullptr;
+        }
+        for (const QString& name : names) {
             auto* a = new QAction(name, menu);
             a->setCheckable(true);
             a->setActionGroup(workspaceGroup_);
             const QString id = QStringLiteral("custom:") + name;
             connect(a, &QAction::triggered, this, [this, id] { selectWorkspace(id); });
-            menu->insertAction(before, a);
+            menu->insertAction(first, a);
             customWorkspaceActions_ << a;
         }
+        if (!names.isEmpty()) customWorkspaceSeparator_ = menu->insertSeparator(first);
     }
     for (const QString& id : kBuiltinWorkspaces)
         if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id)) a->setChecked(id == workspace_);
@@ -15000,6 +15013,9 @@ void MainWindow::updateActions()
     // Le développement RAW ne prend que le RVB et le gris ; dit avant de proposer de pixelliser un texte (PhotoCraft #27219)
     const bool rawMode = s && (s->doc().color.format.mode == img::ColorMode::Rgb || s->doc().color.format.mode == img::ColorMode::Grayscale);
     commands_[QStringLiteral("filter.cameraRaw")]->setEnabled(rawMode);
+    // Grand-angle adaptatif : pas en RVB 32 bits, non plus (PhotoCraft #27519)
+    if (s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample == img::SampleType::F32)
+        commands_[QStringLiteral("filter.adaptiveWideAngle")]->setEnabled(false);
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
         s && lastFilter_ && (rawMode || !lastFilter_->rgbOrGray) &&
         (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
@@ -15226,7 +15242,8 @@ void MainWindow::updateActions()
     // L'arrière-plan peut recevoir un masque : il devient d'abord « Calque 0 », comme dans Photoshop
     const bool background = layer && layer->background;
     const bool takes = s && !s->maskTargets().empty();
-    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(layer && !mask && !layer->pixelsLocked());
+    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(
+        layer && !mask && !layer->pixelsLocked() && (background || !layer->transparencyLocked())); // PhotoCraft #30514
     for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll"}) commands_[QLatin1String(id)]->setEnabled(takes);
     for (const char* id : {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"})
         commands_[QLatin1String(id)]->setEnabled(takes && selected);
@@ -17866,6 +17883,20 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
     v.push_back({QString(), tr("Afficher dans le gestionnaire de fichiers"),
                  [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); }, !path.isEmpty()});
     return v;
+}
+
+std::vector<MainWindow::ContextItem> MainWindow::emptyTabBarItems()
+{
+    std::vector<ContextItem> v = tabContextItems();
+    const auto reveal = std::ranges::find(v, tr("Afficher dans le gestionnaire de fichiers"), &ContextItem::label);
+    if (reveal != v.end()) v.erase(reveal);
+    std::erase_if(v, [](const ContextItem& item) { return item.id == QLatin1String("window.arrange.floatInWindow"); });
+    return v;
+}
+
+void MainWindow::emptyTabBarMenu(QPoint globalPos)
+{
+    if (tabs_->count() > 0) execContextMenu(emptyTabBarItems(), globalPos);
 }
 
 bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replace)

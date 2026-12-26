@@ -12167,6 +12167,48 @@ private slots:
     // Lissage : la corde vers le pointeur est cachée au départ, une préférence la montre dans sa couleur ; le pinceau est en
     // retard dans les deux cas. En Corde tendue, le cercle se voit toujours (PhotoCraft #16828 et #21276)
     // Un seul pointeur pour la pointe : l'anneau, donné au système, qui le déplace sans attendre l'image suivante
+    // Pendant un trait, les touches de commande ne font rien (PhotoCraft #31184) ; la main reste ouverte (#27168)
+    void commandKeysDuringStroke()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->setFocus();
+        const QPoint mid = canvas->fromDoc({200, 100}).toPoint();
+        w.setTool(Tool::Brush);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, mid);
+        QVERIFY(canvas->isStroking());
+        QTest::keyClick(canvas, Qt::Key_V);
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QTest::keyClick(canvas, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(canvas->session()->doc().layerCount(), 1);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, mid);
+        QVERIFY(!canvas->isStroking());
+        QTest::keyClick(canvas, Qt::Key_V);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        w.setTool(Tool::Hand);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, mid);
+        QTest::mouseMove(canvas, mid + QPoint(9, 4));
+        QCOMPARE(canvas->cursor().shape(), Qt::OpenHandCursor);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, mid + QPoint(9, 4));
+        // Masque d'après la transparence : grisé quand les pixels ou la transparence sont verrouillés, sauf l'arrière-plan (#30514)
+        Session* s = canvas->session();
+        QAction* mask = w.command(QStringLiteral("layer.layerMask.fromTransparency"));
+        w.command(QStringLiteral("layer.new.layer"))->trigger();
+        for (const auto& [lock, on] : {std::pair{0u, true}, {unsigned(img::LockPixels), false}, {unsigned(img::LockTransparency), false}, {unsigned(img::LockPosition), true}}) {
+            s->setLayerLocks(s->doc().active(), static_cast<uint8_t>(lock));
+            QApplication::processEvents();
+            QCOMPARE(mask->isEnabled(), on);
+        }
+        // Le vide de la barre d'onglets : sans les lignes d'un seul onglet (#27776)
+        const auto rows = w.emptyTabBarItems();
+        QCOMPARE(rows.size(), w.tabContextItems().size() - 2);
+        QVERIFY(std::ranges::none_of(rows, [](const auto& r) { return r.id == QLatin1String("window.arrange.floatInWindow"); }));
+    }
+
     void brushPointerFollowsTheMouse()
     {
         MainWindow w;
@@ -29916,14 +29958,15 @@ private slots:
             if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
         QVERIFY(menu);
         const QList<QAction*> items = menu->actions();
-        const qsizetype at = items.indexOf(w.command(QStringLiteral("window.workspace.motion")));
-        QCOMPARE(items.value(at + 1)->text(), QStringLiteral("Retouche"));
-        QVERIFY(items.value(at + 1)->isChecked());
+        // Au-dessus des prédéfinis, avec un séparateur (PhotoCraft #29132)
+        const qsizetype at = items.indexOf(w.command(QStringLiteral("window.workspace.essentials"))) - 2;
+        QCOMPARE(items.value(at)->text(), QStringLiteral("Retouche"));
+        QVERIFY(items.value(at)->isChecked() && items.value(at + 1)->isSeparator());
         QVERIFY(!w.command(QStringLiteral("window.workspace.photography"))->isChecked());
         // L'espace de l'utilisateur revient tel qu'enregistré
         w.command(QStringLiteral("window.workspace.essentials"))->trigger();
         QVERIFY(open("properties"));
-        menu->actions().value(at + 1)->trigger();
+        menu->actions().value(at)->trigger();
         QCOMPARE(w.workspace(), QStringLiteral("custom:Retouche"));
         QVERIFY(!open("properties") && open("layers"));
         // Supprimer : la boîte liste les espaces qui ne sont pas actifs
@@ -29931,7 +29974,7 @@ private slots:
         QVERIFY(w.command(QStringLiteral("workspace.delete"))->isEnabled());
         QVERIFY(w.deleteWorkspace(QStringLiteral("Retouche")));
         QVERIFY(w.customWorkspaces().isEmpty());
-        QCOMPARE(menu->actions().value(at + 1)->text(), QString()); // le séparateur suit de nouveau Animation
+        QCOMPARE(menu->actions().value(at), w.command(QStringLiteral("window.workspace.essentials"))); // plus de séparateur
         // Verrouiller
         w.command(QStringLiteral("workspace.lock"))->trigger();
         QVERIFY(w.workspaceLocked());

@@ -139,16 +139,15 @@ AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int 
         const bool v = kind == 7;
         const auto lo = [v](const Rect& r) { return static_cast<long>(v ? r.y : r.x); };
         const auto hi = [v](const Rect& r) { return static_cast<long>(v ? r.y + r.h : r.x + r.w); };
-        std::stable_sort(list.begin(), list.end(), [&](const auto& a, const auto& b) {
-            return std::pair{lo(a.second) + hi(a.second), lo(a.second)} < std::pair{lo(b.second) + hi(b.second), lo(b.second)};
-        });
+        // L'ordre est celui des bords de tête ; à égalité, celui des calques (mesures de PhotoCraft)
+        std::stable_sort(list.begin(), list.end(), [&](const auto& a, const auto& b) { return lo(a.second) < lo(b.second); });
         const long span = hi(list.back().second) - lo(list.front().second);
         long total = 0;
         for (const auto& [i, r] : list) total += hi(r) - lo(r);
         const double gap = static_cast<double>(span - total) / static_cast<double>(n - 1);
         double cursor = static_cast<double>(lo(list.front().second));
         for (const auto& [i, r] : list) {
-            const int d = static_cast<int>(std::lround(cursor) - lo(r));
+            const int d = static_cast<int>(std::floor(cursor - static_cast<double>(lo(r)) + 0.5)) /* un demi-pixel va vers la droite ou le bas */;
             moves.emplace_back(i, v ? 0 : d, v ? d : 0);
             cursor += static_cast<double>(hi(r) - lo(r)) + gap;
         }
@@ -158,7 +157,7 @@ AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int 
         const double first = static_cast<double>(value2(edge, list.front().second)), last = static_cast<double>(value2(edge, list.back().second));
         for (size_t k = 0; k < n; ++k) {
             const double want = first + (last - first) * static_cast<double>(k) / static_cast<double>(n - 1);
-            const int d = static_cast<int>(std::lround((want - static_cast<double>(value2(edge, list[k].second))) / 2.0));
+            const int d = static_cast<int>(std::floor((want - static_cast<double>(value2(edge, list[k].second))) / 2.0 + 0.5));
             moves.emplace_back(list[k].first, vertical(edge) ? 0 : d, vertical(edge) ? d : 0);
         }
     }

@@ -2688,7 +2688,7 @@ void CanvasWidget::updateCursorShape()
     const auto zoomCursor = [this](bool out) {
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
     };
-    if (drag_ == Drag::Pan) setCursor(Qt::ClosedHandCursor);
+    if (drag_ == Drag::Pan) setCursor(Qt::OpenHandCursor); // la main reste ouverte (PhotoCraft #27168)
     else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if ((spaceDown_ || tools_->tool == Tool::Hand) && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
@@ -8535,6 +8535,15 @@ bool CanvasWidget::event(QEvent* e)
         }
     }
     if (e->type() == QEvent::Show || e->type() == QEvent::Hide) syncObjectFinder();
+    if (e->type() == QEvent::ShortcutOverride && isStroking()) {
+        // Un trait tenu prend les touches de commande : lancée maintenant, une commande changerait le calque sous le trait. Les pas
+        // de taille et de dureté de la pointe gardent leur règle (PhotoCraft #31184)
+        static constexpr int kTip[] = {Qt::Key_BracketLeft, Qt::Key_BracketRight, Qt::Key_BraceLeft, Qt::Key_BraceRight};
+        if (std::ranges::find(kTip, static_cast<QKeyEvent*>(e)->key()) == std::end(kTip)) {
+            e->accept();
+            return true;
+        }
+    }
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
         return true;

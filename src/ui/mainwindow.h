@@ -219,6 +219,8 @@ public:
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
     std::vector<ContextItem> tabContextItems(QWidget* front = nullptr);
+    std::vector<ContextItem> emptyTabBarItems(); // le vide de la barre d'onglets : sans les lignes d'un seul onglet
+    void emptyTabBarMenu(QPoint globalPos);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
     // Menu court d'un calque de pixels seul, sans masque, style ni lien (sa ligne et le menu du panneau) ; vide : les
     // menus complets (PhotoCraft #25952)
@@ -797,6 +799,7 @@ private:
     QString workspace_ = QStringLiteral("essentials");
     bool workspaceLocked_ = false;
     QList<QAction*> customWorkspaceActions_;
+    QAction* customWorkspaceSeparator_ = nullptr;
     class QActionGroup* workspaceGroup_ = nullptr;
     bool edgesInstalled_ = false;
     void updateWindowTitle();

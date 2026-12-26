@@ -10,7 +10,6 @@ File	---		---
 File	Close	Ctrl+W	file.close
 File	Close All	Ctrl+Alt+W	file.closeAll
 File	Close Others	Ctrl+Alt+P	file.closeOthers
-File	---		---
 File	Save	Ctrl+S	file.save
 File	Save As…	Ctrl+Shift+S	file.saveAs
 File	Save a Copy…	Ctrl+Alt+S	file.saveACopy

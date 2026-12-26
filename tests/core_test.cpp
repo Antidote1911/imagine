@@ -22111,6 +22111,28 @@ static void testAlign()
     const AlignResult r = alignLayers(d, {a, b}, AlignEdge::Left);
     CHECK(!r.ok && !r.error.empty() && contentBounds(d.layer(a)).x == 0);
     // Moins de trois calques : pas de répartition
+    {
+        // Espaces égaux : l'ordre est celui des bords de tête, même quand un calque en couvre d'autres ; à égalité, celui des
+        // calques ; un demi-pixel va vers la droite, même en reculant (PhotoCraft #30478, #30486)
+        const auto spread = [](const std::vector<std::pair<int, int>>& spans, int kind) {
+            Document e(400, 100);
+            std::vector<int> ids;
+            for (const auto& [lo, hi] : spans) {
+                e.addLayer("Bande");
+                std::vector<uint8_t> px(static_cast<size_t>(hi - lo) * 4 * 4, 255);
+                e.layer(e.layerCount() - 1).pixels.writeRect({lo, 0, hi - lo, 4}, px.data(), (hi - lo) * 4);
+                ids.push_back(e.layerCount() - 1);
+            }
+            CHECK(distributeLayers(e, ids, kind).ok);
+            std::vector<int> out;
+            for (int i : ids) out.push_back(contentBounds(e.layer(i)).x);
+            return out;
+        };
+        CHECK(spread({{0, 300}, {50, 70}, {350, 370}}, 6) == (std::vector<int>{0, 315, 350}));
+        CHECK(spread({{0, 390}, {50, 70}, {350, 370}}, 6) == (std::vector<int>{0, 360, 350}));
+        CHECK(spread({{20, 40}, {100, 140}, {100, 120}, {300, 320}}, 6) == (std::vector<int>{20, 107, 213, 300}));
+        CHECK(spread({{0, 10}, {30, 40}, {45, 55}}, 3) == (std::vector<int>{0, 23, 45}));
+    }
     CHECK(!distributeLayers(d, {a, c}, 0).ok);
 }
 
