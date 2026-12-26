@@ -47,6 +47,7 @@ struct RetouchSettings {
     bool vibrance = true;                  // Eponge : « Vibrance »
     // Cible à une seule couche (masque de fusion) : Densité aux tons moyens à 50 % et Eponge au flux de 50 % avec
     // Vibrance y ont la réponse mesurée de Photoshop sur un gris (PhotoCraft)
+    bool altSwap = false; // Densité prise à l'autre outil par Alt : ses courbes sont plus fortes sans « Protéger les tons »
     bool singleChannel = false;
     // Remplacement de couleur : mode (Teinte, Saturation, Couleur, Luminosité) dans mode, couleur de premier
     // plan dans finger ; les pixels proches de l'échantillon (d'avant le trait) prennent la couleur
@@ -64,7 +65,11 @@ struct RetouchSettings {
 
 // Fonctions par couleur (RVB droit, 0 à 1), exposées pour les tests
 float toneCurve(float v, float e, ToneRange range, bool burn);
+// Sans « Protéger les tons », Densité + suit ses propres courbes, couche par couche (PhotoCraft #12659)
 void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones);
+// Densité − ou + obtenue par Alt depuis l'autre outil, sans « Protéger les tons », en RVB 8 bits (PhotoCraft #12676) : rien pour
+// une gamme ou une exposition non mesurée, qui garde la courbe de l'outil
+std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn);
 void spongeRgb(float c[3], float coverage, float spacing, bool saturate, bool vibrance);
 float singleChannelMidtones(float v, bool burn);
 float spongeSingleChannel(float v, float coverage, bool saturate);

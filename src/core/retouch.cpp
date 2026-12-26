@@ -292,11 +292,40 @@ float toneCurve(float v, float e, ToneRange range, bool burn)
     return v;
 }
 
+// Un tampon de Densité + sans « Protéger les tons » : les mesures à 50 et 100 % d'exposition, à un niveau près (PhotoCraft #12659).
+// Une lumière au-delà du blanc (32 bits) reste dans les tons foncés et moyens, et s'assombrit dans les tons clairs
+static float burnCurve(float v, float e, ToneRange range)
+{
+    v = std::max(v, 0.0f);
+    const float b = 0.392f * std::clamp(e, 0.0f, 1.0f), belowWhite = 1 - std::min(v, 1.0f);
+    switch (range) {
+    case ToneRange::Shadows: return std::max(v - belowWhite * b / (2 - b), 0.0f);
+    case ToneRange::Midtones: return v - b * v * belowWhite;
+    case ToneRange::Highlights: return v * (1 - b / 2);
+    }
+    return v;
+}
+
+std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn)
+{
+    const auto at = [e](float measured) { return std::abs(e - measured) < 1e-4f; };
+    v = std::clamp(v, 0.0f, 1.0f);
+    float out;
+    if (burn && range == ToneRange::Midtones) out = v - e * v * (1 - v);
+    else if (burn && range == ToneRange::Shadows) out = 1 - (1 - v) / (1 - e / 2);
+    else if (burn) return std::nullopt;
+    else if (range == ToneRange::Shadows && (at(0.5f) || at(1))) out = v + e / 2 * (1 - v);
+    else if (range == ToneRange::Midtones && at(0.5f)) out = v + 0.298f * std::pow(v, 0.4f) * std::pow(1 - v, 1.09f);
+    else if (range == ToneRange::Highlights && at(0.5f)) out = v / (1 - e / 2);
+    else return std::nullopt;
+    return std::clamp(out, 0.0f, 1.0f);
+}
+
 void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones)
 {
     if (e <= 0) return;
     if (!protectTones) {
-        for (int k = 0; k < 3; ++k) c[k] = toneCurve(c[k], e, range, burn);
+        for (int k = 0; k < 3; ++k) c[k] = burn ? burnCurve(c[k], e, range) : toneCurve(c[k], e, range, false);
         return;
     }
     const float l = luma(c), nl = toneCurve(l, e, range, burn);
@@ -663,6 +692,9 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     case RetouchKind::Burn: {
         // Une seule fois par pixel, depuis l'original, selon la couverture accumulée du trait
         const bool burn = s_.kind == RetouchKind::Burn;
+        // Alt depuis l'autre outil : ses propres courbes, là où elles sont mesurées
+        const auto swaps = [&](float e) { return s_.altSwap && !s_.protectTones && !s_.singleChannel && e > 0 && altSwapToneCurve(0.5f, e, s_.range, burn); };
+        const bool swapped = swaps(s_.exposure), swappedLimit = burn && swaps(1);
         const retouch::StrokeCells cells(cov_, box.translated(-ox, -oy));
         rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
@@ -676,6 +708,8 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                     for (int c = 0; c < 3; ++c) t[c] = o[c];
                     if (s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f)
                         t[0] = t[1] = t[2] = singleChannelMidtones(o[0], burn);
+                    else if (swapped)
+                        for (int c = 0; c < 3; ++c) t[c] = altSwapToneCurve(o[c], s_.exposure, s_.range, burn).value_or(o[c]);
                     else
                         dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
                 };
@@ -689,7 +723,9 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                     float limit[4];
                     if (burn) {
                         backdrop(box.x + x, box.y + y, limit);
-                        dodgeBurn(limit, 1, s_.range, true, s_.protectTones);
+                        if (swappedLimit)
+                            for (int c = 0; c < 3; ++c) limit[c] = altSwapToneCurve(limit[c], 1, s_.range, true).value_or(limit[c]);
+                        else dodgeBurn(limit, 1, s_.range, true, s_.protectTones);
                     }
                     for (int c = 0; c < 3; ++c) {
                         const float next = px[c] + (t[c] - px[c]) * k;

@@ -15698,6 +15698,54 @@ static void testRetouch()
         img::dodgeBurn(h, 0.8f, ToneRange::Midtones, false, true);
         CHECK(std::abs(h[0] / h[1] - 2.0f) < 0.05f);
     }
+    // Densité + sans Protéger les tons, un tampon (PhotoCraft #12659, relevé dans Photoshop) ; Alt depuis l'autre outil (#12676)
+    {
+        const std::array<std::array<int, 3>, 4> input{{{0, 32, 64}, {96, 128, 160}, {192, 224, 255}, {220, 170, 140}}};
+        const std::tuple<ToneRange, float, std::array<std::array<int, 3>, 4>> table[] = {
+            {ToneRange::Shadows, 0.5f, {{{0, 8, 44}, {79, 115, 150}, {186, 221, 255}, {217, 161, 128}}}},   {ToneRange::Shadows, 1.f, {{{0, 0, 18}, {58, 98, 137}, {177, 217, 255}, {212, 150, 112}}}},
+            {ToneRange::Midtones, 0.5f, {{{0, 27, 55}, {84, 115, 148}, {183, 219, 255}, {214, 159, 128}}}}, {ToneRange::Midtones, 1.f, {{{0, 21, 45}, {72, 103, 136}, {174, 213, 255}, {208, 148, 115}}}},
+            {ToneRange::Highlights, 0.5f, {{{0, 29, 58}, {87, 115, 144}, {173, 202, 230}, {198, 153, 126}}}}, {ToneRange::Highlights, 1.f, {{{0, 26, 51}, {77, 103, 129}, {154, 180, 205}, {177, 137, 113}}}}};
+        for (const auto& [range, exposure, want] : table)
+            for (size_t i = 0; i < 4; ++i) {
+                float c[3] = {static_cast<float>(input[i][0]) / 255, static_cast<float>(input[i][1]) / 255, static_cast<float>(input[i][2]) / 255};
+                img::dodgeBurn(c, exposure, range, true, false);
+                for (size_t k = 0; k < 3; ++k) CHECK(std::abs(c[k] * 255 - static_cast<float>(want[i][k])) <= 2);
+            }
+        for (const ToneRange range : {ToneRange::Shadows, ToneRange::Midtones, ToneRange::Highlights})
+            for (int e = 1; e <= 100; ++e) {
+                float last = 0;
+                bool rising = true;
+                for (int v = 0; v <= 255; ++v) {
+                    float c[3] = {static_cast<float>(v) / 255, 0, 0};
+                    img::dodgeBurn(c, static_cast<float>(e) / 100, range, true, false);
+                    rising = rising && c[0] >= last && c[0] * 255 <= static_cast<float>(v) + 1e-3f;
+                    last = c[0];
+                }
+                CHECK(rising);
+            }
+        const auto dab = [](img::RetouchKind kind, ToneRange range, float exposure, img::Rgba8 colour, bool swapped, bool protect) {
+            img::Layer l;
+            l.pixels.fillRect({0, 0, 40, 40}, colour);
+            img::BrushSettings tip;
+            tip.size = 30, tip.hardness = 1, tip.pressureSize = false;
+            img::RetouchSettings rs{.kind = kind};
+            rs.range = range, rs.exposure = exposure, rs.protectTones = protect, rs.altSwap = swapped;
+            img::RetouchStroke(l, tip, rs, {0, 0, 40, 40}).begin(20, 20, 1);
+            return l.pixels.pixel(20, 20);
+        };
+        const auto level = [](const img::Rgba8& p, int r, int g, int b) { return std::abs(p.r - r) <= 2 && std::abs(p.g - g) <= 2 && std::abs(p.b - b) <= 2; };
+        const img::Rgba8 mid{128, 128, 128, 255}, dark{32, 32, 32, 255}, red{200, 40, 40, 255}, black{0, 0, 0, 255};
+        const auto dodged = [&](ToneRange r, float e, img::Rgba8 c) { return dab(img::RetouchKind::Dodge, r, e, c, true, false); };
+        const auto burnt = [&](ToneRange r, img::Rgba8 c) { return dab(img::RetouchKind::Burn, r, 0.5f, c, true, false); };
+        CHECK(level(dodged(ToneRange::Shadows, 0.5f, mid), 160, 160, 160) && level(dodged(ToneRange::Shadows, 0.5f, red), 214, 94, 94));
+        CHECK(level(dodged(ToneRange::Shadows, 1, mid), 192, 192, 192) && level(dodged(ToneRange::Shadows, 1, black), 128, 128, 128));
+        CHECK(level(dodged(ToneRange::Midtones, 0.5f, mid), 155, 155, 155) && level(dodged(ToneRange::Midtones, 0.5f, red), 213, 70, 70));
+        CHECK(level(dodged(ToneRange::Highlights, 0.5f, mid), 170, 170, 170) && level(dodged(ToneRange::Highlights, 0.5f, red), 255, 53, 53));
+        CHECK(level(burnt(ToneRange::Midtones, mid), 96, 96, 96) && level(burnt(ToneRange::Midtones, dark), 18, 18, 18));
+        CHECK(level(burnt(ToneRange::Shadows, mid), 86, 86, 86) && level(burnt(ToneRange::Shadows, dark), 0, 0, 0));
+        // Avec Protéger les tons, Alt donne la réponse de l'autre outil
+        CHECK(dab(img::RetouchKind::Burn, ToneRange::Midtones, 0.5f, mid, true, true) == dab(img::RetouchKind::Burn, ToneRange::Midtones, 0.5f, mid, false, true));
+    }
     // Gomme magique : distance « Spread » entre couleurs opaques (écarts opposés additionnés)
     {
         const uint8_t px[2 * 4] = {100, 100, 100, 255, 110, 90, 100, 255};
