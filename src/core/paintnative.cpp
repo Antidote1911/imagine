@@ -169,6 +169,16 @@ std::array<uint8_t, 3> lab8Nearest(const PaintColor& color)
     return {static_cast<uint8_t>(lab15Nearest(v[0])), ab(v[1]), ab(v[2])};
 }
 
+bool lab8Matches(SampleType sample, const float* px, const std::array<uint8_t, 3>& levels)
+{
+    for (size_t i = 0; i < 3; ++i) {
+        // Les pas de 15 bits d'une valeur pleine : L × 327,68 et (a + 128) × 128
+        const float level = sample == SampleType::U16 ? std::round(std::round(px[i] * (i == 0 ? 32768.f : 32640.f)) * 255.f / 32768.f) : std::round(px[i] * 255.f);
+        if (level != static_cast<float>(levels[i])) return false;
+    }
+    return true;
+}
+
 void mixPixel(const DocumentColor& c, float* px, const float* to, float k)
 {
     const auto a = static_cast<size_t>(c.format.colors());

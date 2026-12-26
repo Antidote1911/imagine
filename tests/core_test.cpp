@@ -8062,6 +8062,65 @@ static void testOnePixelTip()
     CHECK(tap(false, 1, 45)[1] > tap(false, 1, 45)[0] && tap(true, .5f, 45)[1] > tap(true, .5f, 0)[1]); // sans pression, ou plate : étirée
 }
 
+// Remplacement de couleur : hors de la sélection, le pixel visé ne fait rien aux limites reliées (PhotoCraft #33306) ; Gomme
+// d'arrière-plan en Lab : le plus grand écart d'une seule couche (#33262, alphas mesurés)
+static void testReplaceAndEraseReach()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (const ReplaceLimits limits : {ReplaceLimits::Contiguous, ReplaceLimits::FindEdges, ReplaceLimits::Discontiguous}) {
+            Document d = exactDocument({ColorMode::Rgb, depth}, {{.5f, .5f, .5f, 1}}, 60, 40);
+            BrushSettings b;
+            b.size = 30, b.hardness = 1, b.pressureSize = false;
+            RetouchSettings r{.kind = RetouchKind::ColorReplace, .mode = BlendMode::Color, .finger = {220, 30, 30, 255}};
+            r.limits = limits;
+            const auto stroke = [&](float x) { RetouchStroke(d.layer(0), b, r, {0, 0, 60, 40}, Mask::rect(60, 40, {30, 0, 30, 40})).begin(x, 20, 1); };
+            const auto red = [&] { return exactAt(d.layer(0), d.color, 34, 20)[0] > .6f; };
+            stroke(24);
+            CHECK(red() == (limits == ReplaceLimits::Discontiguous));
+            stroke(32);
+            CHECK(red());
+            // D'un pixel choisi, la zone reliée rejoint une autre partie de la sélection en passant hors d'elle
+            Document two = exactDocument({ColorMode::Rgb, depth}, {{.5f, .5f, .5f, 1}}, 60, 40);
+            Mask strips = Mask::rect(60, 40, {10, 0, 16, 40});
+            strips.combine(Mask::rect(60, 40, {30, 0, 30, 40}), Mask::Op::Add);
+            RetouchStroke(two.layer(0), b, r, {0, 0, 60, 40}, strips).begin(34, 20, 1);
+            CHECK(exactAt(two.layer(0), two.color, 24, 20)[0] > .6f && exactAt(two.layer(0), two.color, 28, 20)[0] < .51f);
+        }
+    const auto erased = [](SampleType depth, float tolerance, bool protect, const std::vector<std::array<int, 3>>& patches) {
+        Document d = exactDocument({ColorMode::Lab, depth}, {{.5f, .5f, .5f, 1}}, static_cast<int>(patches.size()) * 100, 60);
+        const auto level = [](int v) { return static_cast<float>(128 + v) / 255; };
+        for (size_t i = 0; i < patches.size(); ++i) {
+            std::vector<float> px;
+            for (int n = 0; n < 6000; ++n) px.insert(px.end(), {level(patches[i][0]), level(patches[i][1]), level(patches[i][2]), 1});
+            writeNative(d.layer(0).pixels, d.color, {static_cast<int>(i) * 100, 0, 100, 60}, px.data());
+        }
+        BrushSettings b;
+        b.size = 40, b.hardness = 1, b.spacing = .25f, b.pressureSize = false;
+        RetouchSettings r{.kind = RetouchKind::BackgroundErase};
+        r.sampling = ReplaceSampling::Once, r.limits = ReplaceLimits::Discontiguous, r.tolerance = tolerance, r.protectForeground = protect;
+        RetouchStroke s(d.layer(0), b, r, d.bounds());
+        s.begin(50, 30, 1);
+        s.lineTo(static_cast<float>(patches.size()) * 100 - 50, 30, 1);
+        std::vector<int> out;
+        for (size_t i = 0; i < patches.size(); ++i) out.push_back(static_cast<int>(std::lround(exactAt(d.layer(0), d.color, static_cast<int>(i) * 100 + 50, 30)[3] * 255)));
+        return out;
+    };
+    const auto near = [](const std::vector<int>& got, const std::vector<int>& want) {
+        return std::ranges::equal(got, want, [](int a, int b) { return std::abs(a - b) <= 4; });
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        CHECK(near(erased(depth, .5f, false, {{0, 0, 0}, {0, -30, 30}, {0, 30, 30}, {60, 0, -60}, {-60, 60, -60}, {0, 0, 0}}), {0, 49, 49, 112, 114, 0}));
+        CHECK(near(erased(depth, .3f, false, {{0, 0, 0}, {42, -50, 20}, {34, 16, -16}, {-18, 47, -34}, {0, 0, 0}}), {0, 161, 104, 152, 0}));
+    }
+    // Crayon, inversion automatique : un pas de 15 bits près d'un niveau compte en Lab 16 bits (#32220, mesuré)
+    const auto matches = [](int l, int a, int b) {
+        const float px[4] = {static_cast<float>(l) / 32768, static_cast<float>(a) / 32640, static_cast<float>(b) / 32640, 1};
+        return lab8Matches(SampleType::U16, px, {128, 128, 128});
+    };
+    for (const auto& [offset, want] : {std::pair{-4, false}, {1, true}, {64, true}, {128, true}, {132, false}})
+        CHECK(matches(16384 + offset, 16384 + 1, 16384 + 1) == want && matches(16384 + 1, 16384 + offset, 16384 + 1) == want && matches(16384 + 1, 16384 + 1, 16384 + offset) == want);
+}
+
 // Gomme d'arrière-plan et Densité − (PhotoCraft : bg_erase_semi_transparent_hotspot_tests.rs,
 // bg_erase_tolerance_pressure_tests.rs, bg_eraser_spacing_half_tip_tests.rs, dodge_airbrush_tests.rs)
 static void testBackgroundEraserRules()
@@ -51757,6 +51816,7 @@ static void testFrequencySeparation()
     X(testBackgroundEraserRules) \
     X(testToneBuildUp) \
     X(testOnePixelTip) \
+    X(testReplaceAndEraseReach) \
     X(testBrushDynamics) \
     X(testBrushTextureDualPose) \
     X(testSmoothing) \

@@ -1688,7 +1688,7 @@ private:
     bool takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) const;
     img::ArtHistorySettings artSettings() const; // Forme d'historique artistique ; la graine est celle du prochain trait
     std::optional<HistoryInk> historyInk(const img::Layer& layer, bool art, bool erases, bool quiet);
-    PaintPlan strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history, quint64 seed, bool quiet);
+    PaintPlan strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history, quint64 seed, bool quiet, double pressure = 1);
     std::function<img::PixelSource(const img::Rect*)> patternInk(const img::Pattern& pattern, const img::PatternPlacement& place, const std::shared_ptr<const img::DocumentColor>& exact, bool mask,
                                                                  bool quiet, QString* key, std::function<void(img::BrushStroke&)>* dabs = nullptr);
     // Aperçu du prochain clic sous la pointe (canvasbrushpreview.cpp). Le document est peint et composé à part, dans un autre fil :

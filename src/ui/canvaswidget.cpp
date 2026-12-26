@@ -4771,7 +4771,7 @@ bool CanvasWidget::takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) cons
 }
 
 PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history,
-                                   quint64 seed, bool quiet)
+                                   quint64 seed, bool quiet, double pressure)
 {
     const bool erases = eraserTip || tools_->tool == Tool::Eraser;
     // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
@@ -4800,13 +4800,19 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         const img::Rgba8 p = target.pixels.pixel(x, y);
         const auto unpremultiply = [&p](uint8_t c) { return p.a ? static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)) : uint8_t(0); };
         AutoEraseChain now{layer.uid, mask, false, tools_->foreground, tools_->background, session_->samplers().size()};
-        if (const auto exact = target.pixels.color(); exact && !mask && exact->format.mode == img::ColorMode::Lab && exact->format.sample == img::SampleType::U8) {
-            // En Lab 8 bits, un seul niveau est celui de la couleur, le plus proche ; le Crayon peut en écrire un autre (#28550)
+        const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
+        const bool plainMode = kind != img::BlendMode::Behind && kind != img::BlendMode::Clear;
+        // En Lab 8 bits, un seul niveau est celui de la couleur, le plus proche ; le Crayon peut en écrire un autre (#28550). En 16 bits
+        // aussi, pour les traits mesurés : sans sélection, hors des modes Derrière et Effacer, à pleine pression (#32220)
+        const auto exact = target.pixels.color();
+        const bool levels = exact && !mask && exact->format.mode == img::ColorMode::Lab &&
+                            (exact->format.sample == img::SampleType::U8 || (exact->format.sample == img::SampleType::U16 && plainMode &&
+                             !session_->doc().hasSelection() && !(pose_.pen && pressure < 1)));
+        if (levels) {
             std::array<float, 4> px;
             img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
             const auto level = img::lab8Nearest(img::PaintColor::fromTool(*exact, color));
-            now.background = p.a > 0;
-            for (size_t i = 0; i < 3; ++i) now.background = now.background && std::lround(px[i] * 255) == level[i];
+            now.background = p.a > 0 && img::lab8Matches(exact->format.sample, px.data(), level);
         } else {
             now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
         }
@@ -4815,8 +4821,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
             now.background = chain->background;
         if (now.background) color = targetOf(tools_->background);
         toBackground = now.background;
-        const img::BlendMode kind = usableMode(tools_->pencil.mode, session_->targetHasTransparency(), !mask);
-        if (!quiet && kind != img::BlendMode::Behind && kind != img::BlendMode::Clear && !pen_ && !activeSymmetry()) autoEraseChain_ = now;
+        if (!quiet && plainMode && !pen_ && !activeSymmetry()) autoEraseChain_ = now;
     }
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     const bool keepAlpha = !mask && layer.transparencyLocked();
@@ -5119,7 +5124,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             return;
         }
     }
-    PaintPlan plan = strokePlan(*layer, *destination, docPos, eraserTip, ink ? ink->source : PixelReader{}, newStrokeSeed(), false);
+    PaintPlan plan = strokePlan(*layer, *destination, docPos, eraserTip, ink ? ink->source : PixelReader{}, newStrokeSeed(), false, pressure);
     stroke_.emplace(*destination, plan.brush, plan.color, plan.erase, session_->doc().bounds(), session_->doc().selection());
     plan.dress(*stroke_);
     mirrorAxis_.reset();
@@ -5130,7 +5135,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             // Sur la couche alpha, les couleurs sont noir et blanc quelles que soient celles du nuancier (PhotoCraft #28560)
             const QScopedValueRollback fore(tools_->foreground, QColor(Qt::black)), back(tools_->background, QColor(Qt::white));
             img::Plane& plane = *session_->paintTarget();
-            const PaintPlan same = strokePlan(*layer, plane, docPos, eraserTip, {}, strokeSeed_, true);
+            const PaintPlan same = strokePlan(*layer, plane, docPos, eraserTip, {}, strokeSeed_, true, pressure);
             jointStroke_.emplace(plane, same.brush, same.color, same.erase, session_->doc().bounds(), session_->doc().selection());
             same.dress(*jointStroke_);
         });
