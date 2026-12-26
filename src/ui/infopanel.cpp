@@ -329,7 +329,7 @@ void InfoPanel::setPointer(const Sample& s)
         entry_ = s.entry;
         fillReadouts();
     }
-    if (measured_) return; // X et Y montrent la règle
+    if (measured_ && measured_->point) return; // X et Y montrent la règle
     if (s.position) {
         x_->setText(lengthText(s.position->x(), document_.width(), true));
         yPos_->setText(lengthText(s.position->y(), document_.height(), true));
@@ -369,15 +369,20 @@ void InfoPanel::setMeasure(const std::optional<Measure>& m)
     // Un angle arrondi à zéro s'affiche « 0,0° », jamais « -0,0° » (PhotoCraft #24077)
     QString angle = QLocale().toString(m->angle, 'f', 1);
     if (angle == QLocale().toString(-0.0001, 'f', 1)) angle = QLocale().toString(0.0, 'f', 1);
+    if (angle == QLocale().toString(-180.0, 'f', 1)) angle = QLocale().toString(180.0, 'f', 1);
     angle_->setText(angle + QStringLiteral("°"));
     const bool protractor = m->lengths.size() > 1;
     length1Name_->setText(protractor ? tr("D1 :") : tr("D :"));
     length1_->setText(m->lengths.empty() ? kDash : length(m->lengths[0]));
+    length1_->setVisible(!m->lengths.empty());
+    length1Name_->setVisible(!m->lengths.empty());
     length2_->setVisible(protractor);
     length2Name_->setVisible(protractor);
     if (protractor) length2_->setText(length(m->lengths[1]));
-    x_->setText(lengthText(m->point.x(), document_.width(), true));
-    yPos_->setText(lengthText(m->point.y(), document_.height(), true));
+    if (m->point) {
+        x_->setText(lengthText(m->point->x(), document_.width(), true));
+        yPos_->setText(lengthText(m->point->y(), document_.height(), true));
+    }
     if (m->size) {
         w_->setText(lengthText(m->size->width(), document_.width(), false));
         h_->setText(lengthText(m->size->height(), document_.height(), false));

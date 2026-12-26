@@ -176,21 +176,27 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
     case Drag::ContentMoveBox: {
         if (drag_ == Drag::ContentMoveBox || !transformDragged_ || transformStart_.warp || transformPart_ == TransformPivot) return {};
         const TransformState& t = tools_->transform;
+        const int boxDecimals = extras_.prefs.rulerUnit == 0 ? 0 : 2; // des pixels entiers, la boîte gardant ses fractions
         const auto corners = [](const TransformState& s) -> std::array<QPointF, 4> {
             if (s.quad) return *s.quad;
             return {s.map(s.box.topLeft()), s.map(s.box.topRight()), s.map(s.box.bottomRight()), s.map(s.box.bottomLeft())};
         };
         if (transformPart_ == TransformRotate || (transformMode_ == TransformMode::Rotate && transformPart_ < 8)) {
             const auto q = corners(t);
-            return turned(t.quad ? qRadiansToDegrees(std::atan2(q[1].y() - q[0].y(), q[1].x() - q[0].x())) : t.angle);
+            ReadoutRows row = turned(t.quad ? qRadiansToDegrees(std::atan2(q[1].y() - q[0].y(), q[1].x() - q[0].x())) : t.angle);
+            row[0].first.clear(); // l'angle seul (PhotoCraft #28336)
+            return row;
         }
         if (transformPart_ == TransformMove) {
             const QPointF d = corners(t)[0] - corners(transformStart_)[0];
-            return {{QStringLiteral("ΔX :"), rulerLength(d.x(), false, 2)}, {QStringLiteral("ΔY :"), rulerLength(d.y(), true, 2)}};
+            ReadoutRows rows = by(d.x(), d.y());
+            rows[0].second = rulerLength(std::abs(d.x()), false, boxDecimals);
+            rows[1].second = rulerLength(std::abs(d.y()), true, boxDecimals);
+            return rows;
         }
         // Une boîte en coins libres n'a plus de largeur ni de hauteur
         if (transformPart_ < 0 || transformPart_ >= 8 || t.quad) return {};
-        return lengths(t.box.width() * t.scaleX, t.box.height() * t.scaleY);
+        return {{tr("L :"), rulerLength(t.box.width() * t.scaleX, false, boxDecimals)}, {tr("H :"), rulerLength(t.box.height() * t.scaleY, true, boxDecimals)}};
     }
     default: return {};
     }

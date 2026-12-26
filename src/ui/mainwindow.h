@@ -436,6 +436,7 @@ private:
     void selectSubject(bool allLayers);
     void focusArea(); // Sélection › Zone de mise au point…
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
+    void divideSelectedSlice();
     void editSliceOptions(); // Options de tranche de la tranche choisie
     ViewExtras shownExtras() const;
     void applyExtras();
@@ -445,7 +446,10 @@ private:
     void applyPasteboards();
     void setPasteboardChoice(int choice);
     bool pasteboardMenuAt(QPointF docPos) const;
-    bool canvasGuidesOnly() const;
+    std::pair<bool, bool> heldGuideKinds() const;
+    std::pair<bool, bool> onlyGuideKind() const;
+    void revealGuides(const std::vector<img::Guide>& placed);
+    bool guidesVisible() const { return extrasOn_ && (canvasGuides_ || artboardGuides_); }
     void openLayerStyle(std::optional<img::FxKind> page); // boîte Style de calque du calque actif
     void newStylePreset();                                 // panneau Styles, Créer un style      // règles, repères, grille, magnétisme et Extras vers toutes les vues
     void setSnapTargets(bool on);
@@ -616,7 +620,7 @@ private:
     // Sélection › Modifier : boîte de dialogue (dernières valeurs gardées), puis la modification
     void modifySelection(int kind, const char* key, const QString& title, const QString& label, double min, double max, int decimals, bool boundsOption);
     // Transformation manuelle
-    void startTransform(int mode);
+    void startTransform(int mode, bool controls = false); // controls : par les poignées de l'outil Déplacement
     void noticeSmartFilters(CanvasWidget* c);
     void showFilterNotice(int notice);
     void changeWarpGrid(int columns, int rows); // Session::FilterNotice
@@ -632,7 +636,7 @@ private:
     void fillWith(const QColor& color);
     bool canPaint(Session* s);
     QString strokePathRefusal(const Session* s) const;
-    bool canTransform(Session* s, bool again = false); // sinon, dit pourquoi ; again : Transformer à nouveau
+    bool canTransform(Session* s, bool again = false, int mode = 0); // sinon, dit pourquoi ; again : Transformer à nouveau
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)
     void addRecent(const QString& path);
     void storeRecent(const QStringList& paths, const QString& opened = {});
@@ -708,7 +712,7 @@ private:
     };
     std::optional<CopiedStyle> styleClipboard_;
     std::shared_ptr<const img::FillContent> fillClipboard_; // « Copier le remplissage » d'une forme
-    std::optional<img::ShapeStroke> strokeClipboard_;       // « Copier le contour complet »
+    std::optional<std::optional<img::ShapeStroke>> strokeClipboard_;       // « Copier le contour complet »
     class StylePicker* stylesPanel_ = nullptr;
     class ChannelsPanel* channelsPanel_ = nullptr;   // Affichage › Extras
     bool canvasGuides_ = true; // Affichage › Afficher › Repères de la zone de travail
@@ -723,7 +727,8 @@ private:
     void videoCommand(const QString& label, img::VideoCommand command);
     void interpretFootageDialog();
     bool convertVideoForTransform();
-    bool videoTransformHeld(const Session* s) const;
+    bool barTransformHeld(const Session* s) const;
+    int barTransformPath(const Session* s) const; // le tracé que la barre d'image transforme à la place du calque, ou -1
     LayerCompsPanel* layerCompsPanel_ = nullptr;
     ActionsPanel* actionsPanel_ = nullptr;
     TextStylesPanel *characterStylesPanel_ = nullptr, *paragraphStylesPanel_ = nullptr;

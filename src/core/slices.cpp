@@ -171,7 +171,7 @@ std::vector<ResolvedSlice> resolveSlices(Rect canvas, const std::vector<Slice>& 
 std::vector<int> evenCuts(int len, int n)
 {
     std::vector<int> out;
-    for (int i = 1; i < n && n <= len; ++i) out.push_back(static_cast<int>((static_cast<long>(len) * i + n - 1) / n));
+    for (int i = 1; i < n && n <= len; ++i) out.push_back(static_cast<int>((2 * static_cast<int64_t>(len) * i + n - 1) / (2 * static_cast<int64_t>(n))));
     return out;
 }
 

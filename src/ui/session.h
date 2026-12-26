@@ -515,6 +515,7 @@ public:
     bool setVectorMaskProperties(float density, float feather, bool validate); // même chose, masque vectoriel
     void setMaskLinked(bool on, int layer = -1, int mask = -1);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible
+    bool maskChosen() const { return editingMask_ && hasMask(); } // la vignette du masque elle-même, pas le masque d'un réglage par défaut
     bool editingMask() const { return alphaTarget() < 0 && (((editingMask_ || activeIsAdjustment()) && hasMask()) || editingFilterMask()); }
     // Masque filtrant (filtres dynamiques) de l'objet dynamique actif, cible des outils et des filtres
     bool editingFilterMask() const;
@@ -953,7 +954,7 @@ public:
     bool setClippingPath(int index, double flatness);
     int clippingPath() const; // le rang du tracé de détourage, ou -1
     // Sélection d'après le tracé (« Définir une sélection »)
-    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op);
+    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs = {}); // subs : ces composants seuls
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
     bool fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
                   const std::vector<int>& subs = {}); // subs : seuls ces composants (vide : tout le tracé)
@@ -1208,6 +1209,7 @@ public:
     // Ce que la sélection automatique peut prendre : tout ; ce qui n'est pas entièrement verrouillé (Déplacement donné par
     // Ctrl) ; ce qui peut bouger (outil Déplacement)
     enum class LayerPick { Any, Unlocked, Movable };
+    bool hitsLayer(int i, QPoint p, LayerPick pick) const;
     // Le calque visible le plus haut qui a un pixel non transparent en p (group : son groupe le plus extérieur) ;
     // -1 s'il n'y en a pas
     int layerAt(QPoint p, bool group, LayerPick pick = LayerPick::Any) const;
@@ -1239,7 +1241,11 @@ public:
     bool setSliceOptions(uint32_t id, const img::Slice& options);
     uint32_t layerBasedSlice();                                        // Calque › Nouvelle tranche d'après un calque
     enum class SliceOrder { Front, Forward, Backward, Back };
-    bool reorderSlice(uint32_t id, SliceOrder order);
+    bool reorderSlice(uint32_t id, SliceOrder order); // parmi les tranches utilisateur
+    // Combiner les tranches : les deux tranches utilisateur choisies deviennent leur cadre commun, à la place et avec les
+    // options de celle du dessous (PhotoCraft #26579)
+    bool canCombineSlices() const;
+    bool combineSlices();
     // Diviser la tranche : coupures intérieures, en pixels depuis le bord gauche (xs) et le bord haut (ys)
     bool divideSlice(uint32_t id, const std::vector<int>& xs, const std::vector<int>& ys);
     std::optional<std::vector<img::Slice>> dividedSlices(uint32_t id, const std::vector<int>& xs, const std::vector<int>& ys) const;
@@ -1408,6 +1414,11 @@ public:
     // L'arrière-plan choisi avec d'autres calques : la boîte, les rotations et les symétries le refusent, verrouillé
     // (PhotoCraft #11101, #28315) ; Transformer à nouveau l'emporte, lié ou choisi, et il devient un calque (#28318)
     bool backgroundAmong() const;
+    // Un calque que seul un lien emporte est verrouillé en position, ou est l'arrière-plan (seul compté : backgroundOnly),
+    // alors qu'aucun calque choisi ne l'est lui-même (PhotoCraft #28317)
+    bool linkedHeld(bool backgroundOnly) const;
+    // Un plan de travail visé seul, sans sélection : la Transformation manuelle est grisée (PhotoCraft)
+    bool lockedArtboardTarget() const;
     bool againTakesBackground() const;
     bool beginTransformWithBackground(); // tous ces calques entiers, quelle que soit la sélection
     // Parmi eux, ceux qu'une sélection de pixels limite : les calques de pixels, de réglage et de remplissage choisis
@@ -1561,7 +1572,9 @@ private:
     QString nudgeTarget_;
     QElapsedTimer nudgeAt_;
     bool pickable(int i, LayerPick pick) const;
-    bool hitsLayer(int i, QPoint p, LayerPick pick) const;
+    int maskAt(const img::Layer& l, QPoint p) const;
+    bool openAt(int layer, QPoint p) const;
+    bool baseShowsAt(int base, QPoint p) const;
     int outerGroup(int i) const;
     bool maskEditPending_ = false; // densité ou contour progressif du masque changés, pas encore validés
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel

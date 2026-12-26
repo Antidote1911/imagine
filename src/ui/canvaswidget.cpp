@@ -2424,6 +2424,17 @@ QString CanvasWidget::infoHint() const
         if (out) return tr("Cliquez pour réduire l’affichage. Alt et Ctrl donnent accès à d’autres options.");
         return tr("Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.");
     }
+    case Tool::PerspectiveCrop: { // PhotoCraft #27203
+        const QString space = QLatin1Char('\n') + tr("La barre d’espace donne accès aux outils de navigation.");
+        if (!pquad_ && !pclicks_.empty()) return {};
+        if (!pquad_ || pquadPart_ == -2)
+            return tr("Tracez un cadre, ou cliquez ses quatre coins, pour choisir la zone à garder.") + QLatin1Char('\n') + tr("Maj, Alt et Ctrl donnent accès à d’autres options.");
+        if (!hover_ && drag_ == Drag::None) return {};
+        const int part = drag_ == Drag::None ? perspectivePartAt(lastPos_) : pquadPart_;
+        if (part == PerspectiveMove) return tr("Faites glisser pour déplacer la zone de recadrage. Entrée recadre, Échap annule.") + space;
+        if (part == PerspectiveTurn) return tr("Faites glisser pour faire pivoter la zone de recadrage. Entrée recadre, Échap annule.") + space;
+        return tr("Faites glisser pour déformer la zone de recadrage. Entrée recadre, Échap annule.") + space;
+    }
     case Tool::Type:
         if (text_) {
             if (tools_->textPrefs.escCommits) return tr("Cliquez hors du texte ou appuyez sur Échap pour valider. Ctrl + . annule la saisie.");
@@ -2561,6 +2572,8 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     // La croix du système ne porte pas de signe : avec un signe, c'est la croix ouverte
     // Un outil de forme avec Ctrl : la flèche pleine de la Sélection de tracé, pendant tout son glisser (PhotoCraft #25464)
     if (pathLent_ || (drag_ == Drag::None && lendsPathSelection(held))) return precise ? paintcursors::cross(ratio) : paintcursors::arrow(false, ratio);
+    // Sélection de tracé, Ctrl + Alt : la flèche creuse et son signe plus partout (PhotoCraft #27213)
+    if (tool == Tool::PathSelection && ctrl && alt && !(held & Qt::ShiftModifier)) return precise ? paintcursors::cross(ratio) : paintcursors::arrow(true, ratio, Mark::Add);
     const auto cross = [&](Mark mark) { return mark == Mark::None ? QCursor(Qt::CrossCursor) : paintcursors::crossWithMark(mark, ratio); };
     switch (tool) {
     case Tool::Ruler: return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
@@ -3028,6 +3041,37 @@ void CanvasWidget::fitToWindow(bool enlarge)
     fitRectToWindow(session_->doc().bounds(), enlarge, 0); // à l'ouverture, ne pas dépasser 100 % ; la commande agrandit (PhotoCraft #27039)
 }
 
+// Ce qu'Ajuster à l'écran montre : le document, avec la boîte de transformation ouverte ou celle de l'outil Déplacement, un pixel
+// autour (PhotoCraft #27773)
+std::optional<QRectF> CanvasWidget::shownTransformBox() const
+{
+    QPolygonF quad;
+    if (const TransformState& t = tools_->transform; isTransforming()) {
+        if (t.warp || t.puppet || t.perspective) return std::nullopt;
+        for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(c);
+        if (t.quad) quad = QPolygonF({(*t.quad)[0], (*t.quad)[1], (*t.quad)[2], (*t.quad)[3]});
+    } else if (tools_->tool == Tool::Move && tools_->move.transformControls) {
+        const auto box = moveControlsBox();
+        if (!box) return std::nullopt;
+        for (const QPointF& c : *box) quad << toDoc(c);
+    } else return std::nullopt;
+    return quad.boundingRect();
+}
+
+QRect CanvasWidget::fittedArea() const
+{
+    QRect area(0, 0, session_->doc().width(), session_->doc().height());
+    if (const auto box = shownTransformBox()) area = area.united(box->adjusted(-1, -1, 1, 1).toAlignedRect());
+    return area;
+}
+
+void CanvasWidget::fitOnScreen()
+{
+    const QRect a = fittedArea();
+    // 18 pixels d'écran autour : les poignées dépassent à demi
+    fitRectToWindow({a.x(), a.y(), a.width(), a.height()}, true, shownTransformBox() ? 18 / devicePixelRatioF() : 0);
+}
+
 void CanvasWidget::fitLayersToWindow()
 {
     const img::Document& doc = session_->doc();
@@ -3273,8 +3317,15 @@ std::optional<QCursor> CanvasWidget::standInCursor(bool precise, Qt::KeyboardMod
 // L'appui de l'outil Déplacement
 bool CanvasWidget::moveTakesPixels() const
 {
+    // Plusieurs calques, un texte, une forme, un objet dynamique, un groupe, ou un réglage dont la vignette est ciblée se déplacent
+    // en entier (PhotoCraft #27066, moves_selected_pixels_with)
     const img::Layer* l = session_->doc().activeLayer();
-    return l && (session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll));
+    if (!l || (l->allLocks() & (img::LockPosition | img::LockAll))) return false;
+    if (session_->hasFloatingPixels()) return true;
+    if (!session_->doc().hasSelection()) return false;
+    if (session_->alphaTarget() >= 0 || session_->doc().movesInks(session_->doc().activeOrNone())) return true;
+    if (session_->doc().selectedLayers().size() > 1) return false;
+    return session_->maskChosen() || (l->hasPixels() && !l->text && !l->shape && !l->smart && !l->group);
 }
 
 // Un plan masqué, verrouillé ou l'un de plusieurs plans sélectionnés n'a pas d'étiquette à presser : l'outil Déplacement
@@ -3468,7 +3519,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     // sélection automatique (PhotoCraft #24802)
     const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background && !doc.movesInks(0) && session_->moveLocked(0) &&
                           !doc.hasSelection() && session_->docRect().contains(at);
-    if (!movesPixels() && !converts && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
+    if (!movesPixels() && !converts && !(!standIn && onMoveControlsLine(pos)) && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
         int hit = session_->layerAt(at, tools_->move.autoGroup, standIn ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
         if (const int shown = standIn || tools_->move.autoGroup || mods != Qt::NoModifier ? -1 : cycledLayer(at); shown >= 0) hit = shown; // montré par [ ou ]
         // Rien à prendre : un rectangle qui choisira des calques
@@ -3523,7 +3574,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     moveCopies_ = mods & Qt::AltModifier;
     moveDuplicated_ = false;
     // Une pièce qui flotte peut être sortie tout entière du document : il n'y a alors plus de sélection
-    if (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels())) {
+    if (movesPixels() && (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels()))) {
         // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop. Ceux qui flottent encore
         // continuent, sans être recoupés
         moveResumes_ = !moveCopies_ && session_->resumeMoveSelected();
@@ -3577,6 +3628,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
         return;
     }
     transformDragged_ = false;
+    transformGrab_ = {};
     transformPart_ = transformPartAt(pos, mods);
     // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
     // tourne (PhotoCraft)
@@ -3909,7 +3961,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             int selected = 0;
             for (int i = 0; i < d.layerCount(); ++i) selected += d.isSelected(i) ? 1 : 0;
             const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
-            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
+            // Pas pour le Trait sur une forme inversée : l'inversion porterait aussi sur lui (PhotoCraft)
+            const bool inverted = tools_->tool == Tool::Line && l && l->vmask && l->vmask->inverted;
+            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && !inverted && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
                 shapePressOp_ = shift && alt ? img::PathOp::Intersect : shift ? img::PathOp::Combine : img::PathOp::Subtract;
         }
         drag_ = Drag::Shape;
@@ -5400,6 +5454,14 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (!isTransforming()) return;
         pointerPress(from, pressure, Qt::LeftButton, pressed, false);
         if (drag_ == Drag::None) return;
+        if (moveControl_ < 8 || moveControl_ == kMoveControlTurn) { // la bande va plus loin que la poignée de la boîte ouverte
+            const TransformState& t = tools_->transform;
+            transformPart_ = moveControl_ == kMoveControlTurn ? int(TransformRotate) : moveControl_;
+            if (transformPart_ < 8 && !t.warp) {
+                transformGrab_ = t.map(boxHandle(t.box, transformPart_)) - pressDoc_;
+                pressDoc_ += transformGrab_;
+            }
+        }
     }
     switch (drag_) {
     case Drag::EditBox: return; // traité plus haut
@@ -5805,9 +5867,10 @@ void CanvasWidget::pointerRelease()
     }
     if (birdsEye_) endBirdsEye(true);
     if (drag_ == Drag::MoveControl) {
-        // Un simple clic sur un coin ouvre la boîte telle quelle, à 100 % dans une vue droite ; les autres cas attendent un glisser
+        // Un simple clic sur une poignée ou dans la bande de rotation ouvre la boîte telle quelle, à tout zoom (PhotoCraft #26897) ;
+        // des pixels qui flottent, eux, attendent un glisser
         drag_ = Drag::None;
-        if (moveControl_ < 8 && moveControl_ % 2 == 0 && std::abs(zoom_ - 1) < 1e-6 && !viewTransformed()) emit freeTransformRequested();
+        if (moveControl_ != 8 && !session_->hasFloatingPixels()) emit freeTransformRequested();
         return;
     }
     if (drag_ == Drag::Transform) {
@@ -7290,7 +7353,8 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         transformedPoints_ = std::exchange(pathSel_, {});
         pathSegment_.reset();
         emit pathSelectionChanged();
-        tools_->transform.start(QRectF(QPointF((*cb)[0], (*cb)[1]), QPointF(std::max((*cb)[2], (*cb)[0] + 1), std::max((*cb)[3], (*cb)[1] + 1))));
+        tools_->transform.startPath(*cb);
+        if (const img::Layer* l = session_->doc().activeLayer(); l && l->artboard) tools_->transform.zero = QPointF(l->artboard->rect.x, l->artboard->rect.y);
     } else {
         const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
         if (!session_->beginTransform(outline, placement.has_value(), false, !keepFilters && !placement)) return false;
@@ -7314,12 +7378,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
 bool CanvasWidget::beginSymmetryTransform()
 {
     if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->beginSymmetryTransform()) return false;
-    const auto cb = *session_->pathBeforeTransform().controlBounds();
-    // Un axe droit a une boîte d'un pixel, centrée sur lui : elle le fait tourner sur sa propre ligne (PhotoCraft)
-    const auto widened = [](double lo, double hi) { return hi - lo < 1 ? std::pair{(lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5} : std::pair{lo, hi}; };
-    const auto [x0, x1] = widened(cb[0], cb[2]);
-    const auto [y0, y1] = widened(cb[1], cb[3]);
-    tools_->transform.start(QRectF(QPointF(x0, y0), QPointF(x1, y1)));
+    tools_->transform.startPath(*session_->pathBeforeTransform().controlBounds());
     transformMode_ = TransformMode::Free;
     cropEdited_ = false;
     warpClick_.reset();
@@ -7647,6 +7706,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         dragWarp(mouse);
         return;
     }
+    mouse += transformGrab_;
     if (transformPart_ == TransformPivot) {
         dragPivot(mouse);
         return;
@@ -7846,6 +7906,8 @@ void CanvasWidget::dragWarp(QPointF mouse)
         } else {
             return;
         }
+    } else if (transformPart_ == TransformMove) {
+        t.nudgeWarp(d[0], d[1]); // dans un style : toute la déformation se déplace, et le style reste (PhotoCraft #29968)
     } else {
         return;
     }
@@ -8697,13 +8759,13 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
 void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
-        l && session_->moveLocked(session_->doc().active()) && !((session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
+        l && session_->moveLocked(session_->doc().active()) && !moveTakesPixels()) {
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }
     img::Layer* layer = session_->doc().activeLayer();
     if (!layer || !session_->doc().shown(session_->doc().active()) || drag_ != Drag::None) return;
-    if (session_->doc().hasSelection() || session_->hasFloatingPixels()) { // les pixels sélectionnés, comme dans Photoshop
+    if (moveTakesPixels()) { // les pixels sélectionnés, comme dans Photoshop
         // La mise en mouvement actualise déjà la sélection. Elle fait partie du même appui.
         session_->nudge(QStringLiteral("pixels/%1").arg(layer->uid), nudgePause(), [&] {
             // Une copie laisse la pièce où elle est (PhotoCraft, float_selected)
@@ -9986,9 +10048,14 @@ CanvasWidget::PathGrab CanvasWidget::componentAt(const img::Path& p, bool layer,
     return part ? PathGrab{static_cast<int>(part->first), 0, 3} : PathGrab{};
 }
 
-// Maj en plus n'a pas été mesurée par PhotoCraft : l'appui reste celui de l'outil de forme
+// Maj en plus n'a pas été mesurée par PhotoCraft : l'appui reste celui de l'outil. Ctrl prête la Sélection de tracé à un outil
+// de forme, Ctrl + Alt à une plume ou un outil de point qui n'est pas en train de dessiner (PhotoCraft #25463)
 bool CanvasWidget::lendsPathSelection(Qt::KeyboardModifiers mods) const
 {
+    const Tool t = tools_->tool;
+    if (ToolState::pathTool(t) && t != Tool::PathSelection && t != Tool::DirectSelection)
+        return penSubpath() < 0 && !magnetic_ && drag_ != Drag::Freeform &&
+               (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier)) == (Qt::ControlModifier | Qt::AltModifier);
     return ToolState::shapeTool(tools_->tool) && (mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier)) == Qt::ControlModifier;
 }
 
@@ -11528,10 +11595,40 @@ int CanvasWidget::moveControlAt(QPointF pos) const
     const auto box = moveControlsBox();
     if (!box) return -1;
     const auto pts = controlPoints(*box);
+    const bool pivot = tools_->showReferencePoint && QLineF(pos, pts[8]).length() <= 5;
+    // Bandes mesurées, en pixels d'écran à tout zoom, d'une boîte droite de plus de 47 pixels (PhotoCraft #28324, #28325) : hors
+    // de la boîte le coin jusqu'à 7,5, le côté de 0,5 à 10,5, puis la rotation jusqu'à 23,5 ; dedans, 11 autour d'un coin ou du
+    // milieu d'un côté. La ligne et le reste de la boîte sont à l'outil Déplacement.
+    const QRectF r(pts[0], pts[4]);
+    const double px = devicePixelRatioF();
+    if (viewRotation().isIdentity() && pts[0].y() == pts[2].y() && pts[0].x() == pts[6].x() && r.width() * px > 47 && r.height() * px > 47) {
+        const auto around = [&](size_t i, double reach) { return std::max(std::abs(pos.x() - pts[i].x()), std::abs(pos.y() - pts[i].y())) * px <= reach; };
+        const double dx = std::max(r.left() - pos.x(), pos.x() - r.right()) * px, dy = std::max(r.top() - pos.y(), pos.y() - r.bottom()) * px;
+        for (size_t i = 0; i < 8; i += 2)
+            if (around(i, 7.5)) return int(i);
+        if (dx <= 0.5 && dy <= 0.5) {
+            for (size_t i = 0; i < 8; ++i)
+                if (around(i, 11)) return int(i);
+            return pivot ? 8 : -1;
+        }
+        const double out = std::max(dx, dy);
+        if (out <= 10.5 && dx <= 0.5) return pos.y() < r.top() ? 1 : 5;
+        if (out <= 10.5 && dy <= 0.5) return pos.x() < r.left() ? 7 : 3;
+        return out <= 23.5 ? kMoveControlTurn : -1;
+    }
     for (int i = 0; i < 8; ++i)
         if (std::abs(pos.x() - pts[static_cast<size_t>(i)].x()) <= 5 && std::abs(pos.y() - pts[static_cast<size_t>(i)].y()) <= 5) return i;
     // Le point de référence, au centre : le tirer ouvre la transformation et le déplace, pas le calque (PhotoCraft)
-    return tools_->showReferencePoint && QLineF(pos, pts[8]).length() <= 5 ? 8 : -1;
+    return pivot ? 8 : -1;
+}
+// La ligne d'une boîte droite, à un demi-pixel d'écran près : un glisser qui y commence déplace ce qu'elle entoure, quel que
+// soit le pixel dessous (PhotoCraft #28324)
+bool CanvasWidget::onMoveControlsLine(QPointF pos) const
+{
+    const auto r = tools_->move.transformControls && viewRotation().isIdentity() ? moveControlsRect() : std::nullopt;
+    if (!r) return false;
+    const double reach = 0.5 / devicePixelRatioF();
+    return r->adjusted(-reach, -reach, reach, reach).contains(pos) && !r->adjusted(reach, reach, -reach, -reach).contains(pos);
 }
 
 void CanvasWidget::setPanelHover(int layer)

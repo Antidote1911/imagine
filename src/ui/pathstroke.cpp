@@ -12,12 +12,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace {
 
 // Les sommets seuls donneraient une pression nulle aux deux bouts d’un segment droit.
-// Échantillonner à peu près tous les pixels, en gardant les sommets et les angles du tracé.
+// Échantillonner à peu près tous les pixels, en gardant les sommets et les angles du tracé. La pression monte en ligne droite
+// de 0 au début à 1 au milieu, puis redescend de même (PhotoCraft #29320).
 template<class Point>
 void followPath(const std::vector<img::PathPoint>& points, bool simulate, Point paint)
 {
@@ -40,7 +40,7 @@ void followPath(const std::vector<img::PathPoint>& points, bool simulate, Point 
         for (int j = 0; j < n; ++j) {
             const double t = double(j) / n;
             const double u = (walked + t * len) / total;
-            paint(QPointF(std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t)), static_cast<float>(std::sin(std::numbers::pi * u)));
+            paint(QPointF(std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t)), static_cast<float>(2 * std::min(u, 1 - u)));
         }
         walked += len;
     }

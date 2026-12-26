@@ -21,6 +21,7 @@
 #include "theme.h"
 
 #include <QBoxLayout>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -96,6 +97,20 @@ void widenFields(QWidget* page)
 }
 
 namespace {
+
+// Des décimales au besoin, sans zéros à la fin
+class ShortSpin : public QDoubleSpinBox {
+public:
+    using QDoubleSpinBox::QDoubleSpinBox;
+    QString textFromValue(double v) const override
+    {
+        QString text = QDoubleSpinBox::textFromValue(v);
+        if (decimals() == 0) return text;
+        while (text.endsWith(QLatin1Char('0'))) text.chop(1);
+        if (!text.isEmpty() && !text.back().isDigit()) text.chop(1);
+        return text;
+    }
+};
 
 // Liste des polices comme celle de Photoshop : le nom de la famille dans la police de l'interface, puis « Exemple »
 // dans la police elle-même, à la taille choisie dans Texte › Taille de l'aperçu de la police
@@ -2259,7 +2274,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
     form->setContentsMargins(10, 6, 10, 6);
     pathOptionsRows(form);
     const auto spin = [&](const QString& name, double lo, double hi, const QString& suffix) {
-        auto* sp = new QDoubleSpinBox;
+        auto* sp = new ShortSpin;
         sp->setObjectName(name);
         sp->setRange(lo, hi);
         sp->setDecimals(0);
@@ -2328,6 +2343,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         radiusIcon->setToolTip(tr("Définir le rayon des angles arrondis"));
         l->addWidget(radiusIcon);
         page.radius = spin(QStringLiteral("shapeRadius"), 0, 10000, tr(" px"));
+        page.radius->setDecimals(3); // PhotoCraft #28399
         l->addWidget(page.radius);
     }
     if (tool == Tool::Polygon || tool == Tool::Star) {
@@ -2366,6 +2382,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
     if (tool == Tool::Line) {
         l->addWidget(new QLabel(tr("Épaisseur :")));
         page.weight = spin(QStringLiteral("shapeWeight"), 1, 1000, tr(" px"));
+        page.weight->setDecimals(3);
         l->addWidget(page.weight);
     }
     l->addWidget(alignEdgesCheck());
@@ -2565,6 +2582,7 @@ QWidget* OptionsBar::cropPage()
     cropPreset_->view()->setMinimumWidth(240);
     l->addWidget(cropPreset_);
     connect(cropPreset_, &QComboBox::activated, this, &OptionsBar::cropPresetChosen);
+    cropPreset_->view()->viewport()->installEventFilter(this);
     const auto field = [&](const char* name, const QString& tip, int width) {
         auto* f = new QLineEdit;
         f->setObjectName(QLatin1String(name));
@@ -2848,6 +2866,27 @@ void OptionsBar::setCropState(bool background, const QString& refusal, bool sele
     if (cropPreset_) syncCrop();
 }
 
+// La liste se ferme après un court clignotement, puis Qt rend le clavier au menu déroulant : le canevas le reçoit ensuite
+// (un appui qui n'a rien choisi, comme sur un séparateur, la laisse ouverte : on n'attend plus)
+void OptionsBar::giveCanvasFocus(int tries)
+{
+    QTimer::singleShot(10, this, [this, tries] {
+        if (cropPreset_->view()->isVisible()) {
+            if (tries > 0) giveCanvasFocus(tries - 1);
+            return;
+        }
+        if (tools_->tool == Tool::Crop && !QApplication::activeModalWidget()) emit canvasFocusRequested();
+    });
+}
+
+// Une ligne choisie à la souris dans la liste rend le clavier au canevas : Entrée applique le recadrage au lieu de rouvrir
+// la liste. Un choix au clavier laisse la barre utilisable au clavier (PhotoCraft #27078)
+bool OptionsBar::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonRelease && cropPreset_ && watched == cropPreset_->view()->viewport()) giveCanvasFocus();
+    return QWidget::eventFilter(watched, event);
+}
+
 void OptionsBar::cropPresetChosen(int index)
 {
     const int id = cropPreset_->itemData(index).toInt();
@@ -2956,7 +2995,7 @@ QWidget* OptionsBar::transformPage()
         return f;
     };
     constexpr double big = 1e7;
-    transformX_ = field(tr("X :"), tr(" px"), -big, big, 1, 76);
+    transformX_ = field(tr("X :"), tr(" px"), -big, big, 2, 76);
     transformRelative_ = iconButton("triangle", tr("Utiliser le positionnement relatif pour le point de référence"), true);
     transformRelative_->setObjectName(QStringLiteral("transformRelative"));
     transformRelative_->setCheckable(true);
@@ -2967,7 +3006,7 @@ QWidget* OptionsBar::transformPage()
         emit changed();
         refresh();
     });
-    transformY_ = field(tr("Y :"), tr(" px"), -big, big, 1, 76);
+    transformY_ = field(tr("Y :"), tr(" px"), -big, big, 2, 76);
     transformW_ = field(tr("L :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
     transformW_->setObjectName(QStringLiteral("transformWidth"));
     transformLink_ = iconButton("link", tr("Conserver les proportions"), true);
@@ -3058,10 +3097,10 @@ QWidget* OptionsBar::transformPage()
         };
     };
     connect(transformX_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
-        t.movePivotTo({v + (tools_->transformRelative ? t.referenceStart().x() : 0), t.pivot().y()});
+        t.movePivotTo({v + (tools_->transformRelative ? t.referenceStart() : t.zero).x(), t.pivot().y()});
     }));
     connect(transformY_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
-        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.referenceStart().y() : 0)});
+        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.referenceStart() : t.zero).y()});
     }));
     const auto scale = [this](bool horizontal) {
         return [this, horizontal](TransformState& t, double v) {
@@ -5880,7 +5919,7 @@ void OptionsBar::refresh()
     gradientPreview_->setToolTip(tr("Cliquez pour modifier le dégradé (%1)").arg(QString::fromStdString(tools_->gradient.preset.name)));
     gradientPicker_->setColors(tools_->foreground, tools_->background);
     const TransformState& t = tools_->transform;
-    const QPointF place = t.pivot() - (tools_->transformRelative ? t.referenceStart() : QPointF());
+    const QPointF place = t.pivot() - (tools_->transformRelative ? t.referenceStart() : t.zero);
     transformX_->setValue(place.x());
     transformY_->setValue(place.y());
     transformRelative_->setChecked(tools_->transformRelative);

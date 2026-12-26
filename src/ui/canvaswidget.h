@@ -147,9 +147,20 @@ public:
     void openAtActualSize(); // une vue qui s'ouvre à 100 % (Nouvelle fenêtre), pas ajustée à l'écran
     void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
     void panBy(QPointF screenDelta); // défilement, en pixels de l'écran (« Défilement de toutes les fenêtres »)
+    std::optional<QRectF> shownTransformBox() const;
+    QRect fittedArea() const;
+    void fitOnScreen(); // la commande Ajuster à l'écran, avec la boîte de transformation
     void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
     void fitArtboardToWindow(); // Affichage › Ajuster le plan de travail à l'écran
-    bool guideShown(const img::Guide& g) const; // repère de la zone de travail ou de plan de travail affiché
+    struct Reach {
+        double lo, hi;
+    };
+    struct GuidePlace {
+        QColor color;
+        bool dashed;
+        std::optional<Reach> span; // la longueur du plan de travail ; rien : toute la vue
+    };
+    std::optional<GuidePlace> guidePlace(const img::Guide& g) const; // comment un repère se dessine ; rien s'il est masqué
     void fitRectToWindow(const img::Rect& box, bool enlarge, double margin); // le rectangle du document au centre, au plus grand zoom qui le montre
     void toolChanged();
     void refreshObjectFinder();
@@ -198,6 +209,7 @@ public:
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
     void commitShape(const img::Path& shape, std::optional<img::LiveShape> live = std::nullopt); // live : la forme dynamique des outils de forme
     QSize perspectiveSize() const;
+    std::optional<QSizeF> perspectiveInfoSize() const; // pendant un glisser, celle d'avant ; rien pour un quadrilatère inapplicable
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
     bool isTypingMask() const { return text_ && text_->mask; } // sans calque dans le document
@@ -534,6 +546,7 @@ signals:
     void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
     void guideSelectionChanged();
+    void guidePlaced(const img::Guide& guide, bool fromRuler); // posé depuis une règle, ou déplacé
     void zoomChanged(double zoom);
     void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom : « Zoom toutes fenêtres », fenêtres flottantes
     void panned(QPointF screenDelta); // défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
@@ -597,7 +610,8 @@ private:
     std::optional<QRectF> selectionTarget() const; // la sélection en cours, si elle attire le geste (PhotoCraft #6290, #28094)
     QPointF perspectiveStart(QPointF press, Qt::KeyboardModifiers mods) const; // où commence un cadre de recadrage de perspective
     bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
-    std::optional<QRectF> snapStartBox() const; // la place de départ du calque glissé, si elle l'attire (PhotoCraft #25408)
+    void appendStartGuides(QPointF delta, size_t others); // les traits sur la place de départ du calque glissé (PhotoCraft #28344)
+    size_t boundsGuides_ = 0; // combien des derniers repères commentés sont ceux de la zone de travail
     std::vector<int> movedLayers() const; // ceux que le geste déplace, le contenu des groupes et les calques liés compris
     std::vector<img::Rect> sliceTargets() const; // les tranches qui attirent l'outil actif (PhotoCraft #27954, #27955)
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
@@ -772,7 +786,7 @@ private:
     void guideRelease(QPointF pos);
     bool guideVerticalNow() const;
     double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
-    std::optional<double> snapValue(double v, bool vertical, int kinds) const;
+    std::optional<double> snapValue(double v, bool vertical, int kinds, const std::vector<Reach>& along = {}) const;
     QPointF snapMove(QPointF delta) const;
     bool useEqualGaps() const;
     void appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const;
@@ -817,6 +831,9 @@ public:
     {
         const bool cursors = e.prefs.otherCursors != extras_.prefs.otherCursors;
         extras_ = e;
+        // Un repère qui ne se dessine plus ne reste pas choisi (PhotoCraft #26787)
+        const auto& guides = session_->doc().guides;
+        if (std::erase_if(selectedGuides_, [&](int i) { return !e.guides || size_t(i) >= guides.size() || !guidePlace(guides[size_t(i)]); })) emit guideSelectionChanged();
         if (cursors) updateCursorShape(); // les curseurs de peinture, eux, suivent à chaque image
         update();
     }
@@ -861,7 +878,10 @@ private:
     bool moveShowsHead(Qt::KeyboardModifiers held) const; // la pointe de flèche pleine, avec Ctrl
     bool moveShowsArrow() const;                // la flèche simple de l'outil Déplacement, au dernier point survolé
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
+    static constexpr int kMoveControlTurn = 9; // la bande de rotation, autour de la boîte
     int moveControlAt(QPointF pos) const;
+    bool onMoveControlsLine(QPointF pos) const;
+    QPointF transformGrab_; // de l'appui à la poignée prise par sa bande, dans le document
     int moveControl_ = -1; // la poignée appuyée, avant le premier mouvement
     void paintMoveControls(QPainter& p);
     bool objectControlsHidden_ = false;
@@ -1160,6 +1180,7 @@ private:
     // Coins 0 à 3 puis intérieur, poignées des quatre côtés et extérieur du quadrilatère.
     enum PerspectivePart { PerspectiveMove = 4, PerspectiveEdge = 5, PerspectiveTurn = 9 };
     int perspectivePartAt(QPointF pos) const;
+    QSize sizeOfPerspective(const img::Quad& quad) const;
     void perspectiveCursor(QPointF pos);
     void dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods);
     bool perspectiveKey(QKeyEvent* e);

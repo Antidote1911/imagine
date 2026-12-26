@@ -3847,6 +3847,26 @@
         <source>le masque choisi est calculé d&apos;après l&apos;image (convertissez-le en masque peint)</source>
         <translation>the chosen mask is computed from the image (convert it to a painted mask)</translation>
     </message>
+    <message>
+        <source>Tracez un cadre, ou cliquez ses quatre coins, pour choisir la zone à garder.</source>
+        <translation>Drag a box, or click its four corners, to set the area to keep.</translation>
+    </message>
+    <message>
+        <source>Maj, Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Shift, Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déplacer la zone de recadrage. Entrée recadre, Échap annule.</source>
+        <translation>Drag to move the crop area. Enter applies the crop; Escape cancels it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour faire pivoter la zone de recadrage. Entrée recadre, Échap annule.</source>
+        <translation>Drag to rotate the crop area. Enter applies the crop; Escape cancels it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déformer la zone de recadrage. Entrée recadre, Échap annule.</source>
+        <translation>Drag to skew the crop area. Enter applies the crop; Escape cancels it.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -13080,8 +13100,8 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>No subject found.</translation>
     </message>
     <message>
-        <source>Modifier la fonction OpenType</source>
-        <translation>Edit OpenType Feature</translation>
+        <source>Définir le style de caractère</source>
+        <translation>Set Character Style</translation>
     </message>
     <message>
         <source>Symétrie radiale</source>
@@ -15801,6 +15821,71 @@ Do you want to continue?</translation>
     <message>
         <source>Purger</source>
         <translation>Purge</translation>
+    </message>
+    <message>
+        <source>Transformation impossible : le calque est verrouillé.</source>
+        <translation>Could not transform: the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Annotations (*.pdf *.psd *.psb *.%1);;Tous les fichiers (*)</source>
+        <translation>Notes (*.pdf *.psd *.psb *.%1);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>Rotation impossible : des calques liés sont verrouillés.</source>
+        <translation>Could not rotate: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Symétrie impossible : des calques liés sont verrouillés.</source>
+        <translation>Could not flip: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;exécuter la commande Transformation manuelle : des calques liés sont verrouillés.</source>
+        <translation>Could not complete the Free Transform command: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Transformation impossible : des calques liés sont verrouillés.</source>
+        <translation>Could not transform: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Supprimer la tranche</source>
+        <translation>Delete Slice</translation>
+    </message>
+    <message>
+        <source>Supprimer les tranches</source>
+        <translation>Delete Slices</translation>
+    </message>
+    <message>
+        <source>Modifier les options de tranche…</source>
+        <translation>Edit Slice Options…</translation>
+    </message>
+    <message>
+        <source>Convertir en tranche utilisateur</source>
+        <translation>Promote to User Slice</translation>
+    </message>
+    <message>
+        <source>Combiner les tranches</source>
+        <translation>Combine Slices</translation>
+    </message>
+    <message>
+        <source>Diviser la tranche…</source>
+        <translation>Divide Slice…</translation>
+    </message>
+    <message>
+        <source>Premier plan</source>
+        <translation>Bring to Front</translation>
+    </message>
+    <message>
+        <source>En avant</source>
+        <translation>Bring Forward</translation>
+    </message>
+    <message>
+        <source>En arrière</source>
+        <translation>Send Backward</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <comment>tranche</comment>
+        <translation>Send to Back</translation>
     </message>
 </context>
 <context>
@@ -20662,6 +20747,10 @@ Do you want to continue?</translation>
         <source>Ce qui sépare le document de la zone qui l&apos;entoure.</source>
         <translation>How the edge of the document is marked against the area around it.</translation>
     </message>
+    <message>
+        <source>Afficher les repères des plans de travail inactifs</source>
+        <translation>Show Inactive Artboard Guides</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -21003,6 +21092,14 @@ Do you want to continue?</translation>
     <message>
         <source>Pensez à désactiver la gestion des couleurs de l&apos;imprimante dans la boîte de dialogue des paramètres d&apos;impression.</source>
         <translation>Remember to disable the printer&apos;s color management in the print settings dialog box.</translation>
+    </message>
+    <message>
+        <source>Modifier la description</source>
+        <translation>Edit Description</translation>
+    </message>
+    <message>
+        <source>Description :</source>
+        <translation>Description:</translation>
     </message>
 </context>
 <context>
@@ -28651,6 +28748,30 @@ Do you want to continue?</translation>
         <source>Branche %1</source>
         <translation>Branch %1</translation>
     </message>
+    <message>
+        <source>Modifier les options de tranche</source>
+        <translation>Edit Slice Options</translation>
+    </message>
+    <message>
+        <source>Mettre la tranche au premier plan</source>
+        <translation>Bring Slice to Front</translation>
+    </message>
+    <message>
+        <source>Avancer la tranche</source>
+        <translation>Bring Slice Forward</translation>
+    </message>
+    <message>
+        <source>Reculer la tranche</source>
+        <translation>Send Slice Backward</translation>
+    </message>
+    <message>
+        <source>Mettre la tranche à l&apos;arrière-plan</source>
+        <translation>Send Slice to Back</translation>
+    </message>
+    <message>
+        <source>Combiner les tranches</source>
+        <translation>Combine Slices</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -29659,6 +29780,14 @@ Do you want to continue?</translation>
     <message>
         <source>Interlignage auto :</source>
         <translation>Auto Leading:</translation>
+    </message>
+    <message>
+        <source>Cliquez pour appliquer, double-cliquez pour les options de style</source>
+        <translation>Click to apply, double-click for style options</translation>
+    </message>
+    <message>
+        <source>  copie </source>
+        <translation>  Copy </translation>
     </message>
 </context>
 <context>

@@ -518,6 +518,10 @@ struct TransformState {
     bool casSkin = false;
 
     void start(const QRectF& sourceBox);
+    // La boîte d'un tracé (gauche, haut, droite, bas) : un côté de moins d'un pixel s'ouvre sur les pixels entiers autour de
+    // lui, avec le point de référence au milieu du tracé, pour qu'il tourne et se reflète sur sa ligne (PhotoCraft #27075)
+    void startPath(const std::array<double, 4>& bounds);
+    QPointF zero; // d'où comptent X et Y dans la barre : le coin du plan de travail actif pour un tracé (PhotoCraft #28379)
     // Objet dynamique seul : la boîte est le cadre de son contenu (box, en pixels du contenu) et la transformation son
     // placement. Elle s'ouvre donc tournée avec l'objet, échelle et angle comptés depuis le contenu (PhotoCraft, Placed).
     struct Placed {

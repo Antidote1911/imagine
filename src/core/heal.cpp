@@ -1702,7 +1702,7 @@ Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const Pix
 }
 
 Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMode mode, float opacity, bool keepAlpha, bool adapt, Rect alsoSample,
-                      const Mask* unusable)
+                      const Mask* unusable, bool opaque)
 {
     const Rect area = selection.bounds().intersected(canvas);
     if (area.empty()) return {};
@@ -1721,7 +1721,10 @@ Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMod
             hole[i] = s > 0 || (unusable && unusable->at(win.x + x, win.y + y));
             cov[i] = s * std::clamp(opacity, 0.0f, 1.0f);
         }
-    const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(px.channels()), img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
+    std::vector<float> filled = fillFromContent(w, h, static_cast<int>(px.channels()), img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
+    if (opaque)
+        for (size_t i = 0; i < n; ++i)
+            if (cov[i] > 0) filled[(i + 1) * px.channels() - 1] = 1;
     const Plane before = layer;
     return applyCoverage(layer, before, win, filled, cov, keepAlpha, mode);
 }

@@ -153,6 +153,9 @@ struct Preferences {
     // Repères, grille et tranches (valeurs par défaut de PhotoCraft) ; style : 0 lignes, 1 tirets (grille : 2 points)
     QColor guideColor{74, 255, 255};
     int guideStyle = 0;
+    QColor artboardGuideColor{74, 132, 255}; // ceux du plan de travail actif (PhotoCraft #8650)
+    int artboardGuideStyle = 0;
+    bool inactiveArtboardGuides = false; // montrer aussi ceux des autres plans
     QColor gridColor{130, 130, 130};
     int gridStyle = 0;
     double gridEvery = 2; // dans gridUnit

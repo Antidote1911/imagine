@@ -38,7 +38,7 @@ public:
     struct Measure {
         double angle = 0;
         std::vector<double> lengths;      // une, ou deux pour un rapporteur
-        QPointF point;                    // début de la règle, ou bout du second bras d'un rapporteur
+        std::optional<QPointF> point;     // début de la règle, ou bout du second bras d'un rapporteur ; rien : le pointeur garde X et Y
         std::optional<QSizeF> size;       // fin moins début (signée, y vers le bas) ; pas pour un rapporteur
     };
     void setMeasure(const std::optional<Measure>& m);

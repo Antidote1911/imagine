@@ -66,6 +66,7 @@ struct CropResult {
     Affine map;          // de l'ancien document au nouveau
     bool filled = false; // le remplissage d'après le contenu a eu quelque chose à remplir
 };
-CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0 = -1);
+CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0 = -1,
+                       size_t sampleBytes = size_t{512} << 20); // ce que le prolongement du calque actif lit au plus au-delà de la fenêtre ordinaire
 
 } // namespace img

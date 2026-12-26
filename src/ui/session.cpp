@@ -2799,14 +2799,25 @@ img::TileBuffer Session::bakeStyled(const img::Layer& l) const
 
 bool Session::rasterizeStyle()
 {
-    const int i = doc_.active();
-    if (!doc_.hasActive() || !canStyle(i)) return false;
-    img::Layer& l = doc_.layer(i);
-    if (!l.style || !l.hasPixels() || l.text) return false;
-    l.pixels = bakeStyled(l);
-    l.x = l.y = 0;
-    l.style.reset();
-    l.fillOpacity = 255;
+    // Chaque calque choisi qui a un style ; avec eux, les formes sans style deviennent aussi des pixels (PhotoCraft #30588)
+    const std::vector<int> chosen = doc_.selectedLayers();
+    const auto styled = [this](int i) {
+        const img::Layer& l = doc_.layer(i);
+        return canStyle(i) && l.style && l.hasPixels() && !l.text;
+    };
+    if (!doc_.hasActive() || std::ranges::none_of(chosen, styled)) return false;
+    for (const int i : chosen) {
+        img::Layer& l = doc_.layer(i);
+        if (styled(i)) {
+            l.pixels = bakeStyled(l);
+            l.x = l.y = 0;
+            l.style.reset();
+            l.fillOpacity = 255;
+        } else if (l.shape && (!l.style || l.style->items.empty())) {
+            img::rasterizeFill(l, doc_.bounds());
+            img::rasterizeShapeStroke(l, doc_.bounds());
+        }
+    }
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Pixelliser le style de calque"));
@@ -3669,7 +3680,7 @@ uint32_t Session::promoteSlice(const img::Slice& options)
     ++s.id;
     s.origin = img::Slice::Origin::User;
     doc_.slices.push_back(s);
-    commitSlices(tr("Options de tranche"));
+    commitSlices(tr("Modifier les options de tranche"));
     return s.id;
 }
 
@@ -3684,7 +3695,7 @@ bool Session::setSliceOptions(uint32_t id, const img::Slice& options)
             if (next.rect != s.rect && s.origin == img::Slice::Origin::Layer) next.origin = img::Slice::Origin::User;
             if (next == s) return false;
             s = next;
-            commitSlices(tr("Options de tranche"));
+            commitSlices(tr("Modifier les options de tranche"));
             return true;
         }
     return false;
@@ -3710,21 +3721,45 @@ uint32_t Session::layerBasedSlice()
 bool Session::reorderSlice(uint32_t id, SliceOrder order)
 {
     auto& v = doc_.slices;
-    const auto it = std::find_if(v.begin(), v.end(), [id](const img::Slice& s) { return s.id == id; });
-    if (it == v.end()) return false;
-    const size_t i = static_cast<size_t>(it - v.begin());
-    size_t to = i;
-    switch (order) {
-    case SliceOrder::Front: to = v.size() - 1; break;
-    case SliceOrder::Forward: to = std::min(v.size() - 1, i + 1); break;
-    case SliceOrder::Backward: to = i > 0 ? i - 1 : 0; break;
-    case SliceOrder::Back: to = 0; break;
-    }
-    if (to == i) return false;
+    // L'ordre des tranches utilisateur entre elles : une tranche d'après un calque ne compte pas (PhotoCraft #26575)
+    std::vector<size_t> users;
+    for (size_t k = 0; k < v.size(); ++k)
+        if (v[k].origin == img::Slice::Origin::User) users.push_back(k);
+    const auto it = std::ranges::find_if(users, [&](size_t k) { return v[k].id == id; });
+    if (it == users.end()) return false;
+    const size_t at = static_cast<size_t>(it - users.begin()), top = users.size() - 1;
+    const size_t next = order == SliceOrder::Front ? top : order == SliceOrder::Forward ? std::min(at + 1, top) : order == SliceOrder::Backward && at > 0 ? at - 1 : 0;
+    if (next == at) return false;
+    const size_t i = users[at], to = users[next];
     img::Slice s = v[i];
     v.erase(v.begin() + static_cast<std::ptrdiff_t>(i));
     v.insert(v.begin() + static_cast<std::ptrdiff_t>(to), s);
-    commitSlices(tr("Ordre des tranches"));
+    const QString labels[] = {tr("Mettre la tranche au premier plan"), tr("Avancer la tranche"), tr("Reculer la tranche"), tr("Mettre la tranche à l'arrière-plan")};
+    commitSlices(labels[static_cast<int>(order)]);
+    return true;
+}
+
+bool Session::canCombineSlices() const
+{
+    if (slicesLocked_ || selectedSlices_.size() != 2) return false;
+    return std::ranges::all_of(selectedSlices_, [this](uint32_t id) {
+        const img::Slice* s = slice(id);
+        return s && s->origin == img::Slice::Origin::User;
+    });
+}
+
+bool Session::combineSlices()
+{
+    if (!canCombineSlices()) return false;
+    auto& v = doc_.slices;
+    const auto chosen = [this](const img::Slice& s) { return std::ranges::find(selectedSlices_, s.id) != selectedSlices_.end(); };
+    const auto lower = std::ranges::find_if(v, chosen);
+    const auto upper = std::find_if(lower + 1, v.end(), chosen);
+    lower->rect = lower->rect.united(upper->rect);
+    const uint32_t kept = lower->id;
+    v.erase(upper);
+    selectSlices({kept});
+    commitSlices(tr("Combiner les tranches"));
     return true;
 }
 
@@ -3874,6 +3909,51 @@ QRect Session::layerOutline(int i) const
     return toQRect(img::contentBounds(l));
 }
 
+// Ce que les masques d'un calque, de pixels et vectoriel, laissent passer en un point, de 0 à 255
+int Session::maskAt(const img::Layer& l, QPoint p) const
+{
+    int a = 255;
+    if (l.vmask && l.vmask->enabled) {
+        const auto aligned = img::alignedShapeMask(l);
+        const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
+        a = cov.empty() ? 0 : cov[0];
+    }
+    if (a && l.mask && l.mask->shown())
+        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc_.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
+    return a;
+}
+
+// Ce que le calque montre en ce point n'est caché ni par le masque d'un groupe qui le contient, ni par la base sur laquelle
+// lui ou un de ces groupes est écrêté. L'opacité de la base ne compte pas (PhotoCraft #27052)
+bool Session::openAt(int i, QPoint p) const
+{
+    for (int k = i; k >= 0; k = doc_.parentOf(k)) {
+        const img::Layer& l = doc_.layer(k);
+        if (k != i && maskAt(l, p) == 0) return false;
+        if (!l.clipped) continue;
+        const int parent = doc_.parentOf(k);
+        int base = doc_.subtreeStart(k) - 1;
+        while (base >= 0 && doc_.parentOf(base) == parent && doc_.layer(base).clipped) base = doc_.subtreeStart(base) - 1;
+        if (base < 0 || doc_.parentOf(base) != parent) continue; // une suite sans base se dessine sans écrêtage
+        if (!baseShowsAt(base, p)) return false;
+    }
+    return true;
+}
+
+bool Session::baseShowsAt(int base, QPoint p) const
+{
+    const img::Layer& b = doc_.layer(base);
+    if (!b.visible) return false;
+    if (b.artboard) return b.artboard->rect.contains(p.x(), p.y());
+    if (b.group) {
+        if (maskAt(b, p) == 0) return false;
+        for (int k = doc_.subtreeStart(base); k < base; ++k)
+            if (hitsLayer(k, p, LayerPick::Any)) return true;
+        return false;
+    }
+    return (!b.hasPixels() || b.pixelAt(p.x(), p.y()).a > 0) && maskAt(b, p) > 0;
+}
+
 bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
 {
     const bool outside = !docRect().contains(p);
@@ -3886,15 +3966,10 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
     if (board >= 0 && !doc_.layer(board).artboard->rect.contains(p.x(), p.y())) return false;
     if (pick == LayerPick::Movable && doc_.movesInks(i)) return !outside; // l'image est dans les encres
     int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
-    if (a && l.vmask && l.vmask->enabled) {
-        const auto aligned = img::alignedShapeMask(l);
-        const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
-        a = a * (cov.empty() ? 0 : cov[0]) / 255;
-    }
-    if (a && l.mask && l.mask->shown())
-        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc_.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
+    if (a) a = a * maskAt(l, p) / 255;
+    if (a && !openAt(i, p)) return false; // caché par un groupe ou par sa base (PhotoCraft #27052)
     // Un texte se prend aussi entre ses lettres
-    if (a <= 0 && pick != LayerPick::Any && l.text && img::contentBounds(l).contains(p.x(), p.y())) a = 255;
+    if (a <= 0 && openAt(i, p) && pick != LayerPick::Any && l.text && img::contentBounds(l).contains(p.x(), p.y())) a = 255;
     return a > 0;
 }
 
@@ -4894,22 +4969,6 @@ void Session::deletePath(int index, const QString& label)
     pathEdited(label.isEmpty() ? tr("Supprimer le tracé") : label, true, false);
 }
 
-bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op)
-{
-    const img::Path* p = pathAt(index);
-    if (!p || p->empty()) return false;
-    img::Mask shape = img::pathMask(*p, doc_.width(), doc_.height(), antialias);
-    if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
-    // Soustraire ou couper sans sélection : il ne reste rien
-    if (!doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect)) return false;
-    if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
-        setSelection(std::move(shape), tr("Définir une sélection"));
-    } else {
-        combineSelection(shape, op, tr("Définir une sélection"));
-    }
-    return true;
-}
-
 // Les composants subs d'un tracé (vide : tous) ; le premier combine toujours
 static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
 {
@@ -4920,6 +4979,22 @@ static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
         if (i >= 0 && i < static_cast<int>(p.subpaths.size())) part.subpaths.push_back(p.subpaths[static_cast<size_t>(i)]);
     if (!part.subpaths.empty()) part.subpaths.front().op = img::PathOp::Combine;
     return part;
+}
+
+bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs)
+{
+    const img::Path* p = pathAt(index);
+    if (!p || p->empty()) return false;
+    img::Mask shape = img::pathMask(pathPart(*p, subs), doc_.width(), doc_.height(), antialias);
+    if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
+    // Soustraire ou couper sans sélection : il ne reste rien
+    if (!doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect)) return false;
+    if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
+        setSelection(std::move(shape), tr("Définir une sélection"));
+    } else {
+        combineSelection(shape, op, tr("Définir une sélection"));
+    }
+    return true;
 }
 
 bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
@@ -6465,7 +6540,11 @@ bool Session::transformGreyed(bool ownMask) const
                    const img::Layer& b = doc_.layer(i);
                    return b.hasPixels() && !b.text && !b.smart && transformLocked(i);
                });
-    if (!l->smart && !(selected && l->hasPixels() && !l->text)) return false; // les autres gardent leur alerte
+    // Sans sélection, un calque de pixels est grisé par son propre Tout verrouiller (#29665), et par sa position verrouillée
+    // quand ses pixels sont la cible (#29740) ; le verrou d'un groupe garde son alerte
+    const bool raster = l->hasPixels() && !l->text;
+    const bool own = raster && !lone && !l->background && ((l->locks & img::LockAll) || ((l->locks & img::LockPosition) && !editingMask() && !editingVectorMask()));
+    if (!l->smart && !(selected && raster) && !own) return false; // les autres gardent leur alerte
     return lone ? maskTransformLocked() : transformLocked(doc_.active());
 }
 
@@ -6494,6 +6573,30 @@ bool Session::backgroundAmong() const
 {
     if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || !doc_.hasBackground() || !doc_.isSelected(0)) return false;
     return doc_.selectedBlocks().size() > 1;
+}
+
+bool Session::linkedHeld(bool backgroundOnly) const
+{
+    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || inQuickMask()) return false;
+    const auto held = [this](int b) {
+        for (int i = doc_.subtreeStart(b); i <= b; ++i)
+            if (transformLocked(i, i != b)) return true;
+        return doc_.layer(b).background;
+    };
+    const std::vector<int> targets = doc_.selectedBlocks();
+    if (std::ranges::any_of(targets, held)) return false;
+    return std::ranges::any_of(movedBlocks(), [&](int b) {
+        const uint32_t link = doc_.layer(b).link;
+        return link && std::ranges::find(targets, b) == targets.end() && (backgroundOnly ? doc_.layer(b).background : held(b)) &&
+               std::ranges::any_of(doc_.selectedLayers(), [&](int i) { return doc_.layer(i).link == link; });
+    });
+}
+
+bool Session::lockedArtboardTarget() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->artboard && !floating_ && !doc_.hasSelection() && alphaTarget() < 0 && !inQuickMask() && !maskTransformTarget() &&
+           !editingVectorMask() && doc_.selectedLayers().size() == 1 && transformBlocks().size() == 1;
 }
 
 bool Session::againTakesBackground() const

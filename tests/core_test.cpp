@@ -9746,6 +9746,36 @@ static void testProjection()
 }
 
 // Grille et mesures de PhotoCraft, transform_bounds_tests.rs (#25147, #25183).
+// Bords d'une division en parts égales : au pixel le plus proche, à la moitié celui d'avant (PhotoCraft #28142)
+static void testEvenCuts()
+{
+    CHECK((evenCuts(10, 4) == std::vector<int>{2, 5, 7}));
+    CHECK((evenCuts(100, 3) == std::vector<int>{33, 67}));
+    CHECK((evenCuts(200, 2) == std::vector<int>{100}));
+}
+
+// Annotations d'un PDF (PhotoCraft #11796) : positions depuis le haut de la page affichée ; masquées et états de révision omis
+static void testPdfNotes()
+{
+    if (!pdfImportAvailable()) return;
+    const std::string pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+                            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R 5 0 R 6 0 R 7 0 R] >>\nendobj\n"
+                            "4 0 obj\n<< /Type /Annot /Subtype /Text /Rect [20 70 38 90] /Contents (Bonjour\\rici) /T (Moi) /C [1 0 0] >>\nendobj\n"
+                            "5 0 obj\n<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (cachee) /F 2 >>\nendobj\n"
+                            "6 0 obj\n<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (etat) /State (Accepted) >>\nendobj\n"
+                            "7 0 obj\n<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] /Contents (carre) >>\nendobj\n"
+                            "trailer\n<< /Root 1 0 R /Size 8 >>\n%%EOF\n";
+    std::vector<Note> notes;
+    double height = 0;
+    CHECK(readPdfNotes(reinterpret_cast<const uint8_t*>(pdf.data()), pdf.size(), notes, height));
+    CHECK(notes.size() == 1 && height == 100);
+    if (notes.size() != 1) return;
+    CHECK(notes[0].text == "Bonjour\nici" && notes[0].author == "Moi" && notes[0].color == (Rgba8{255, 0, 0, 255}));
+    CHECK(notes[0].position.x == 20 && notes[0].position.y == 10);
+    bool outside = false;
+    CHECK(placeNotes(notes, 400, 200, height, outside) && !outside && notes[0].position.x == 40 && notes[0].position.y == 20);
+}
+
 static void testProjectionBounds()
 {
     const Rect area{100, 75, 200, 150};
@@ -9828,7 +9858,7 @@ static void testProjectionBounds()
         // Une ligne trop mince pour garder un pixel laisse une trace : réduite en profondeur, ou allongée à toute profondeur
         const Layer line = filled(depth, {10, 10, 1, 20});
         if (depth) CHECK(!contentBounds(transformedLayer(line, {0.5, 0, 0, 0.5, 0, 0}, Resample::Bilinear)).empty() || depth == SampleType::U8);
-        CHECK(!contentBounds(transformedLayer(line, {0.3, 0, 0, 2, -0.2, 0}, Resample::Bilinear)).empty());
+        CHECK(!contentBounds(transformedLayer(line, {0.3, 0, 0, 2, 0.1, 0}, Resample::Bilinear)).empty());
         // Un déplacement dont l'échelle est à une erreur d'arrondi de 1 garde ses bords adoucis
         const Layer plain = transformedLayer(source, Affine::translation(0.25, 0), Resample::Bilinear);
         for (const double error : {-1e-12, 1e-12}) {
@@ -10304,12 +10334,12 @@ static void testTransform()
     CHECK((contentBounds(big) == Rect{20, 40, 80, 60}));
     CHECK((pixel(big, 20, 40) == blue) && (pixel(big, 21, 41) == blue) && (pixel(big, 22, 40) == red));
     // Agrandissement bicubique (règle de PhotoCraft) : intérieur plein, le bord reste sur le quadrilatère transformé —
-    // le dernier pixel est plein, rien ne déborde ; un demi-pixel de décalage donne un bord à moitié couvert
+    // le dernier pixel est plein, rien ne déborde ; un demi-pixel de décalage s'arrondit au pixel suivant, sans bord adouci
     const Layer smooth = transformedLayer(l, Affine{2, 0, 0, 2, 0, 0}, Resample::Bicubic);
     CHECK(((pixel(smooth, 60, 70) == red) && pixel(smooth, 99, 70).a == 255 && pixel(smooth, 100, 70).a == 0));
     CHECK((contentBounds(smooth) == Rect{20, 40, 80, 60}));
     const Layer half = transformedLayer(l, Affine{2, 0, 0, 2, 0.5, 0}, Resample::Bicubic);
-    CHECK(std::abs(pixel(half, 100, 70).a - 128) <= 2 && pixel(half, 101, 70).a == 0);
+    CHECK((contentBounds(half) == Rect{21, 40, 80, 60}) && pixel(half, 100, 70).a == 255);
     // Forte réduction : la moyenne est juste (pas de pixel sauté)
     Layer stripes;
     for (int x = 0; x < 64; x += 2) stripes.pixels.fillRect({x, 0, 1, 64}, {255, 255, 255, 255});
@@ -21275,12 +21305,37 @@ static void testTextRanges()
     red.size = 50;
     CHECK(redefineTextStyle(doc, false, "Rouge", red));
     CHECK(doc.layer(0).text->size == 50 && doc.layer(0).text->styleAt(7).size == 24);
-    // Dupliquer : la copie juste après sa source, avec ses réglages ; un nom pris est numéroté
+    // Un style de caractère redéfini par un texte aux caractères tous pareils prend aussi ses réglages de base, qui ne suivent
+    // plus le paragraphe ; pas d'un texte mélangé, ni sans remplacement (PhotoCraft #27586)
+    {
+        using F = CharPatch;
+        constexpr uint32_t base = F::Family | F::FontStyle | F::Size | F::Leading | F::Kern | F::Tracking | F::Color;
+        const auto fields = [&](const TextContent& t) {
+            Document other(100, 100);
+            other.textStyles.character.push_back({"Vide", {}, {}});
+            redefineTextStyle(other, false, "Vide", t);
+            return other.textStyles.character[0].chars.fields;
+        };
+        TextContent t;
+        t.text = "abc def";
+        t.charStyle = "Vide";
+        CHECK(fields(t) == 0);
+        t.baselineShift = 3;
+        CHECK(fields(t) == (base | F::Shift));
+        t.restyle(4, 7, [](CharStyle& c) { c.size = 70; });
+        CHECK((fields(t) & (F::Shift | F::Family)) == F::Shift);
+    }
+    // Dupliquer un style de caractère : juste après sa source ; un nom pris reçoit un numéro
     CHECK(createTextStyle(doc, false, "Bleu", red) && createTextStyle(doc, false, "Vert", red));
     CHECK(duplicateTextStyle(doc, false, "Bleu", "Bleu copie") == "Bleu copie");
-    CHECK(doc.textStyles.character[2].name == "Bleu copie" && doc.textStyles.character[2].chars.value.size == 50);
+    CHECK(doc.textStyles.character.back().name == "Vert" && findTextStyle(doc.textStyles, false, "Bleu copie")->chars.value.size == 50);
     CHECK(duplicateTextStyle(doc, false, "Bleu", "Bleu copie") == "Bleu copie 1");
     CHECK(duplicateTextStyle(doc, false, "Inconnu", "x").empty());
+    // De paragraphe : en fin de liste ; un nom pris est allongé à son tour (PhotoCraft #31495)
+    CHECK(createTextStyle(doc, true, "Titre", red) && createTextStyle(doc, true, "Corps", red));
+    CHECK(duplicateTextStyle(doc, true, "Titre", "Titre", "  copie ") == "Titre  copie 1" && doc.textStyles.paragraph.back().name == "Titre  copie 1");
+    CHECK(duplicateTextStyle(doc, true, "Titre", "Titre", "  copie ") == "Titre  copie 1  copie 2");
+    CHECK(deleteTextStyle(doc, true, "Titre  copie 1  copie 2") && deleteTextStyle(doc, true, "Titre  copie 1") && deleteTextStyle(doc, true, "Corps") && deleteTextStyle(doc, true, "Titre"));
     CHECK(deleteTextStyle(doc, false, "Rouge") && doc.layer(0).text->charStyle.empty() && doc.layer(0).text->size == 50);
 }
 
@@ -21331,11 +21386,6 @@ static void testObjectSelection()
         out.clear();
         for (int y = box.y; y < box.bottom(); ++y)
             for (int x = box.x; x < box.right(); ++x) {
-    // De paragraphe : en fin de liste ; un nom pris est allongé à son tour (PhotoCraft #31495)
-    CHECK(createTextStyle(doc, true, "Titre", red) && createTextStyle(doc, true, "Corps", red));
-    CHECK(duplicateTextStyle(doc, true, "Titre", "Titre", "  copie ") == "Titre  copie 1" && doc.textStyles.paragraph.back().name == "Titre  copie 1");
-    CHECK(duplicateTextStyle(doc, true, "Titre", "Titre", "  copie ") == "Titre  copie 1  copie 2");
-    CHECK(deleteTextStyle(doc, true, "Titre  copie 1  copie 2") && deleteTextStyle(doc, true, "Titre  copie 1") && deleteTextStyle(doc, true, "Corps") && deleteTextStyle(doc, true, "Titre"));
                 const auto in = [&](int cx, int cy) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= 23 * 23; };
                 using Pixel = std::array<float, 4>;
                 out.push_back(in(50, 50) ? Pixel{1, 0, 0, 1} : in(150, 145) ? Pixel{0, 0, 1, 1} :
@@ -39337,6 +39387,29 @@ void testCropFrame()
     d.layer(2).pixels.clear();
     d.layer(2).pixels.fillRect({104, 10, 5, 5}, {0, 0, 255, 255});
     CHECK(!cropToFrame(d, {0, 0, 112, 60}, true, true).filled && d.layer(2).pixelAt(106, 12).a == 255 && d.layer(2).pixelAt(106, 30).a == 0);
+    // Tous ses pixels opaques ou transparents : ce qui le prolonge est opaque, tourné aussi ; un seul pixel adouci dans le
+    // cadre ôte la règle (PhotoCraft #28489)
+    for (const double angle : {0.0, 10.0}) {
+        d = scene(2);
+        d.layer(0).background = false;
+        d.layer(2).pixels.clear();
+        for (int y = 0; y < 60; ++y)
+            for (int x = 40; x < 100; ++x)
+                if ((x * 7 + y * 3) % 5) d.layer(2).pixels.fillRect({x, y, 1, 1}, {uint8_t(x * 2), 0, uint8_t(y * 4), 255});
+        CHECK(cropToFrame(d, {0, 0, 112, 60, angle}, true, true).filled);
+        int clear = 0;
+        for (int y = 0; y < 60; ++y) clear += d.layer(2).pixelAt(110, y).a != 255;
+        CHECK(clear == 0);
+    }
+    // Le morceau trop loin des pixels du calque pour ce qui peut être lu reste transparent (PhotoCraft #28486)
+    for (const bool reads : {true, false}) {
+        d = Document(1200, 40);
+        d.addLayer("Calque");
+        d.layer(0).pixels.fillRect({0, 0, 20, 40}, {255, 0, 0, 255});
+        d.setActive(0);
+        const CropResult far = reads ? cropToFrame(d, {0, 0, 1204, 40}, true, true) : cropToFrame(d, {0, 0, 1204, 40}, true, true, -1, 1000);
+        CHECK(far.filled == reads && (d.layer(0).pixelAt(1202, 20).a == 255) == reads);
+    }
     d = scene(1);
     CHECK(!cropToFrame(d, {10, 10, 90, 50}, true, true).filled && d.width() == 80 && d.height() == 40);
     // Tourné : les coins découverts prennent la couleur voisine ; sans remplissage ils restent transparents
@@ -47710,6 +47783,8 @@ static void testFrequencySeparation()
     X(testGeometry) \
     X(testProjection) \
     X(testProjectionBounds) \
+    X(testEvenCuts) \
+    X(testPdfNotes) \
     X(testScaleAxes) \
     X(testTransform) \
     X(testLayerMasks) \

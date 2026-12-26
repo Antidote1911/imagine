@@ -97,6 +97,9 @@ public:
     std::function<bool()> componentsChosen; // outil Sélection de tracé : des composants sont-ils choisis ?
     void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 signals:
     void homeRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
@@ -126,6 +129,7 @@ signals:
     void fillScreenRequested(); // « Plein écran » des outils Zoom et Main
     void cropCommitRequested();
     void cropCancelRequested();
+    void canvasFocusRequested(); // une ligne choisie à la souris dans une liste : le clavier revient au canevas
     void cropRefitRequested();  // les proportions ou L x H x Résolution ont changé
     void cropSelectionRequested();
     void cropSwapRequested();
@@ -459,6 +463,7 @@ private:
     QLineEdit *cropWidth_ = nullptr, *cropHeight_ = nullptr, *cropResolution_ = nullptr;
     QToolButton *cropStraighten_ = nullptr, *cropGuides_ = nullptr;
     bool cropBackground_ = true; // le document a un arrière-plan
+    void giveCanvasFocus(int tries = 50); // quand la liste de recadrage est refermée
     bool cropSelection_ = false; // cadre de départ fourni par la sélection
     QString cropRefusal_;        // pourquoi le remplissage d'après le contenu est grisé
     void syncCrop();

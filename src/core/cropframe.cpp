@@ -303,7 +303,7 @@ bool paintedIn(const Plane& p, Rect area)
 }
 } // namespace
 
-CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0)
+CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0, size_t sampleBytes)
 {
     CropResult out;
     Rect r = frame.rounded();
@@ -346,6 +346,7 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
     const double margin = 0.5 * (std::abs(back.a) + std::abs(back.c)) + (turned ? 1 : 0);
     const size_t n = static_cast<size_t>(r.w) * r.h;
     // own : le calque actif ne prend que ses propres pixels. Faux quand il n'en a aucun à prendre
+    // ou qu'un morceau est trop loin d'eux et reste tel quel
     const auto fill = [&](int index, bool own) {
         Layer& layer = doc.layer(index);
         const std::optional<Layer>& held = own ? heldOwn : heldBase;
@@ -375,15 +376,57 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
         for (size_t i = 0; i < n && own; ++i)
             if (layer.pixelAt(static_cast<int>(i % r.w), static_cast<int>(i / r.w)).a == 0) bytes[i] = 255;
         const Mask unusable = Mask::fromBytes(r.w, r.h, bytes.data(), r.w);
+        // Un calque dont les pixels sont tous opaques ou transparents dans le cadre se prolonge en opaque ; une rotation
+        // adoucit ses bords, donc ses pixels d'avant décident, à 3 pixels du cadre près (PhotoCraft #28489)
+        bool opaque = own;
+        if (own) {
+            bool clear = false;
+            const auto look = [&](uint8_t a) {
+                clear |= a < 255;
+                if (a > 0 && a < 255) opaque = false;
+            };
+            for (size_t i = 0; i < n; ++i)
+                if (state[i] == 0) {
+                    const uint8_t a = layer.pixelAt(static_cast<int>(i % r.w), static_cast<int>(i / r.w)).a;
+                    if (held) clear |= a < 255;
+                    else look(a);
+                }
+            if (held && opaque) {
+                constexpr double reach = 3;
+                PointD low{1e30, 1e30}, high{-1e30, -1e30};
+                for (const auto& [u, v] : {std::pair{0.0, 0.0}, {double(r.w), 0.0}, {0.0, double(r.h)}, {double(r.w), double(r.h)}}) {
+                    const double x = back.a * u + back.c * v + back.tx, y = back.b * u + back.d * v + back.ty;
+                    low = {std::min(low.x, x), std::min(low.y, y)}, high = {std::max(high.x, x), std::max(high.y, y)};
+                }
+                const int x0 = static_cast<int>(std::floor(low.x - reach)), y0 = static_cast<int>(std::floor(low.y - reach));
+                const Rect area = contentBounds(*held).intersected({x0, y0, static_cast<int>(std::ceil(high.x + reach)) - x0, static_cast<int>(std::ceil(high.y + reach)) - y0});
+                for (int y = area.y; y < area.bottom() && opaque; ++y)
+                    for (int x = area.x; x < area.right() && opaque; ++x) {
+                        const double u = out.map.a * (x + 0.5) + out.map.c * (y + 0.5) + out.map.tx, v = out.map.b * (x + 0.5) + out.map.d * (y + 0.5) + out.map.ty;
+                        if (u >= -reach && v >= -reach && u <= r.w + reach && v <= r.h + reach) look(held->pixelAt(x, y).a);
+                    }
+            }
+            opaque = opaque && clear;
+        }
+        const auto donates = [&](Rect area) { // un pixel du calque où prélever
+            area = area.intersected(donors);
+            for (int y = area.y; y < area.bottom(); ++y)
+                for (int x = area.x; x < area.right(); ++x)
+                    if (!unusable.at(x, y)) return true;
+            return false;
+        };
+        bool whole = true;
         for (size_t start = 0; start < n; ++start) {
             if (state[start] != 255) continue;
             std::fill(bytes.begin(), bytes.end(), 0);
+            Rect piece;
             std::vector<size_t> stack{start};
             state[start] = 1;
             while (!stack.empty()) {
                 const int x = static_cast<int>(stack.back() % r.w), y = static_cast<int>(stack.back() / r.w);
                 stack.pop_back();
                 bytes[static_cast<size_t>(y) * r.w + x] = 255;
+                piece = piece.united({x, y, 1, 1});
                 for (int dy = -1; dy <= 1; ++dy)
                     for (int dx = -1; dx <= 1; ++dx) {
                         if (x + dx < 0 || y + dy < 0 || x + dx >= r.w || y + dy >= r.h) continue;
@@ -391,9 +434,19 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
                         if (state[j] == 255) state[j] = 1, stack.push_back(j);
                     }
             }
-            out.filled |= !contentAwareFill(layer, Mask::fromBytes(r.w, r.h, bytes.data(), r.w), doc.bounds(), BlendMode::Normal, 1, false, true, own ? donors : Rect{}, &unusable).empty();
+            // Rien à prendre dans la fenêtre d'échantillonnage ordinaire : elle s'étend aux pixels du calque, sauf au-delà de
+            // sampleBytes à lire, où le morceau reste tel que le recadrage simple l'a laissé (PhotoCraft #28486)
+            Rect wider;
+            if (own && !donates(samplingWindow(piece, doc.bounds()))) {
+                wider = samplingWindow(piece.united(donors), doc.bounds());
+                if (static_cast<size_t>(wider.w) * wider.h * static_cast<size_t>(doc.color.format.channels()) * sizeof(float) > sampleBytes) {
+                    whole = false;
+                    continue;
+                }
+            }
+            out.filled |= !contentAwareFill(layer, Mask::fromBytes(r.w, r.h, bytes.data(), r.w), doc.bounds(), BlendMode::Normal, 1, false, true, wider, &unusable, opaque).empty();
         }
-        return true;
+        return whole;
     };
     if (targets.plain && (fill(targets.own, true) || targets.own == targets.base)) return out; // l'arrière-plan prend sa couleur
     fill(targets.base, false);

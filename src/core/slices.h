@@ -51,7 +51,7 @@ std::vector<Rect> autoSlices(Rect canvas, const std::vector<Rect>& taken);
 // Toutes les tranches de la liste (les dernières au-dessus) et les tranches automatiques, dans l'ordre d'affichage.
 // Une tranche recouverte en partie apparaît une fois par morceau visible
 std::vector<ResolvedSlice> resolveSlices(Rect canvas, const std::vector<Slice>& list, const std::string& base);
-// Coupures intérieures d'une longueur len en n parts égales (les pixels qui restent vont aux premières), ou en
+// Coupures intérieures d'une longueur len en n parts égales (chaque bord au pixel le plus proche, à la moitié celui d'avant, PhotoCraft #28142), ou en
 // parts de px pixels (la dernière prend le reste)
 std::vector<int> evenCuts(int len, int n);
 std::vector<int> pixelCuts(int len, int px);

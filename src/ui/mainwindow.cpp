@@ -819,26 +819,14 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::sliceOrderRequested, this, [this](int order) {
         Session* s = idleSession();
-        if (s && s->selectedSlices().size() == 1) s->reorderSlice(s->selectedSlices()[0], static_cast<Session::SliceOrder>(order));
+        if (s && s->selectedSlices().size() == 1 && !s->slicesLocked()) s->reorderSlice(s->selectedSlices()[0], static_cast<Session::SliceOrder>(order));
     });
     connect(optionsBar_, &OptionsBar::slicePromoteRequested, this, [this] {
         Session* s = idleSession();
         if (!s || !s->selectedAutoSlice() || s->slicesLocked()) return;
         if (const uint32_t id = s->promoteSlice(*s->selectedAutoSlice())) s->selectSlices({id});
     });
-    connect(optionsBar_, &OptionsBar::sliceDivideRequested, this, [this] {
-        Session* s = idleSession();
-        if (!s || s->selectedSlices().size() != 1 || s->slicesLocked()) return;
-        const uint32_t id = s->selectedSlices()[0];
-        const std::vector<img::Slice> before = s->doc().slices;
-        const img::Rect r = s->slice(id)->rect;
-        const auto cuts = askDivideSlice(this, QSize(r.w, r.h), [s, id, &before](const SliceCuts& c) {
-            // Aperçu : les tranches divisées, sans état d'historique ; rien coché : les tranches d'avant
-            s->previewSlices(before);
-            if (auto next = s->dividedSlices(id, c.xs, c.ys)) s->previewSlices(std::move(*next));
-        });
-        if (cuts) s->divideSlice(id, cuts->xs, cuts->ys);
-    });
+    connect(optionsBar_, &OptionsBar::sliceDivideRequested, this, &MainWindow::divideSelectedSlice);
     connect(optionsBar_, &OptionsBar::sliceAlignRequested, this, [this](int mode) {
         if (Session* s = idleSession()) s->alignSlices(mode);
     });
@@ -1046,6 +1034,9 @@ void MainWindow::createBars()
         const Session* s = currentSession();
         return s ? std::pair{s->docRect().size(), s->doc().resolution} : std::pair{QSize(), 72.0};
     };
+    connect(optionsBar_, &OptionsBar::canvasFocusRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->setFocus(Qt::OtherFocusReason);
+    });
     connect(optionsBar_, &OptionsBar::cropRefitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->refitCrop();
     });
@@ -1826,10 +1817,6 @@ void MainWindow::createDocks()
         });
         if (dialog.exec() == QDialog::Accepted && !dialog.selectedFiles().isEmpty()) exportMeasurements(dialog.selectedFiles().front(), ids);
     });
-    characterStylesPanel_->menuTail = [this](QMenu& m) {
-        m.addSeparator();
-        for (const char* id : {"type.loadDefaultTypeStyles", "type.saveDefaultTypeStyles"}) m.addAction(commands_.value(QLatin1String(id)));
-    };
     ads::CDockWidget* logDock = dock("measurementLog", tr("Journal des mesures"), measureLogPanel_);
     dm_->addDockWidgetFloating(logDock);
     logDock->toggleView(false);
@@ -1839,6 +1826,10 @@ void MainWindow::createDocks()
     // Styles de caractères et de paragraphes : fermés dans « Les indispensables »
     characterStylesPanel_ = new TextStylesPanel(&tools_, false);
     paragraphStylesPanel_ = new TextStylesPanel(&tools_, true);
+    characterStylesPanel_->menuTail = [this](QMenu& m) {
+        m.addSeparator();
+        for (const char* id : {"type.loadDefaultTypeStyles", "type.saveDefaultTypeStyles"}) m.addAction(commands_.value(QLatin1String(id)));
+    };
     for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_}) {
         connect(p, &TextStylesPanel::toolTextChanged, this, [this] { syncTextOptions(); });
         connect(p, &TextStylesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
@@ -2344,7 +2335,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("view.newGuide"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             if (const auto g = askNewGuide(this, prefs_.guideColor)) s->addGuide(*g, tr("Nouveau repère"));
+             if (const auto g = askNewGuide(this, prefs_.guideColor)) {
+                 const bool visible = guidesVisible();
+                 s->addGuide(*g, tr("Nouveau repère"));
+                 if (visible) revealGuides({*g}); // tous masqués, ils le restent
+             }
          }}},
         {QStringLiteral("view.newGuideLayout"), {[this] {
              Session* s = idleSession();
@@ -2360,8 +2355,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              });
              s->setGuides(before, QString());
              if (!layout) return;
-             if (auto next = img::layoutGuides(*layout, s->doc().bounds(), before, why)) s->setGuides(std::move(*next), tr("Nouvelle disposition de repères"));
-             else QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
+             if (auto next = img::layoutGuides(*layout, s->doc().bounds(), before, why)) {
+                 // Elle reste visible comme son aperçu, même repères masqués
+                 const std::vector<img::Guide> placed(next->begin() + std::ptrdiff_t(layout->clear ? 0 : std::min(before.size(), next->size())), next->end());
+                 s->setGuides(std::move(*next), tr("Nouvelle disposition de repères"));
+                 command(QStringLiteral("view.extras"))->setChecked(true);
+                 revealGuides(placed);
+             } else QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
          }}},
         {QStringLiteral("view.newGuidesFromShape"), {[this] {
              // Les bords et le centre du tracé du calque de forme (règle de PhotoCraft)
@@ -2379,7 +2379,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              };
              for (const double x : {bx0, (bx0 + bx1) / 2, bx1}) add(true, x);
              for (const double y : {by0, (by0 + by1) / 2, by1}) add(false, y);
+             const std::vector<img::Guide> placed(guides.begin() + std::ptrdiff_t(s->doc().guides.size()), guides.end());
+             const bool visible = guidesVisible();
              s->setGuides(std::move(guides), tr("Nouveaux repères d'après la forme"));
+             if (visible) revealGuides(placed);
          }}},
         {QStringLiteral("view.clearGuides"), {[this] {
              if (Session* s = idleSession()) s->setGuides({}, tr("Effacer les repères"));
@@ -2402,12 +2405,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              for (const int i : c->selectedGuides()) chosen.push_back(guides[static_cast<size_t>(i)]);
              const auto edit = askEditGuides(this, chosen, prefs_.guideColor);
              if (!edit) return;
+             chosen.clear();
              for (const int i : c->selectedGuides()) {
                  img::Guide& g = guides[static_cast<size_t>(i)];
                  if (edit->position) g.position = *edit->position;
                  g.color = edit->color;
+                 chosen.push_back(g);
              }
              c->session()->setGuides(std::move(guides), tr("Modifier les repères"));
+             if (edit->position) revealGuides(chosen);
          }}},
         {QStringLiteral("view.clearSlices"), {[this] {
              if (Session* s = idleSession()) {
@@ -3544,20 +3550,20 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (!s) return;
                  defaultTypeStyles_ = s->doc().textStyles;
                  defaultTypeStyles_.basic = {}; // ce style n'a pas de nom à ajouter
+                 const std::vector<uint8_t> kept = img::encodeTextStyles(defaultTypeStyles_); // et au prochain lancement (PhotoCraft #28284)
+                 QSettings().setValue(QStringLiteral("type/defaultStyles"), QByteArray(reinterpret_cast<const char*>(kept.data()), static_cast<qsizetype>(kept.size())));
              }});
     h.insert(QStringLiteral("type.loadDefaultTypeStyles"), {[this] {
                  Session* s = idleSession();
                  if (!s) return;
+                 if (const QByteArray kept = QSettings().value(QStringLiteral("type/defaultStyles")).toByteArray(); !kept.isEmpty())
+                     if (auto styles = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(kept.constData()), static_cast<size_t>(kept.size()))) defaultTypeStyles_ = std::move(*styles);
                  const int saved = static_cast<int>(defaultTypeStyles_.character.size() + defaultTypeStyles_.paragraph.size());
                  QString text;
-                 const std::vector<uint8_t> kept = img::encodeTextStyles(defaultTypeStyles_); // et au prochain lancement (PhotoCraft #28284)
-                 QSettings().setValue(QStringLiteral("type/defaultStyles"), QByteArray(reinterpret_cast<const char*>(kept.data()), static_cast<qsizetype>(kept.size())));
                  if (saved == 0) {
                      text = tr("Aucun style de texte chargé : aucun style de texte par défaut n'est enregistré.");
                  } else if (std::ranges::none_of(s->doc().layers(), [](const img::Layer& l) { return l.text != nullptr; })) {
                      text = tr("Aucun style de texte chargé : le document n'a pas de calque de texte.");
-                 if (const QByteArray kept = QSettings().value(QStringLiteral("type/defaultStyles")).toByteArray(); !kept.isEmpty())
-                     if (auto styles = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(kept.constData()), static_cast<size_t>(kept.size()))) defaultTypeStyles_ = std::move(*styles);
                  } else {
                      const img::TextStyles added = s->loadTextStyles(defaultTypeStyles_);
                      const int n = static_cast<int>(added.character.size() + added.paragraph.size());
@@ -4175,7 +4181,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
 {
     QWidget* top = area_->floatingFrame(canvas);
     if (!top || !top->isVisible() || !canvas->isVisibleTo(top)) { // ou sous un autre onglet de sa fenêtre
-        fill ? canvas->fillScreen() : canvas->fitToWindow(true);
+        fill ? canvas->fillScreen() : canvas->fitOnScreen();
         return;
     }
     // Fenêtre flottante (PhotoCraft #21055) : Ajuster et Remplir l'écran prennent toute la zone des documents ; Remplir
@@ -4185,19 +4191,19 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
     const QSize area = area_->size();
     top->setGeometry(QRect(QPoint(0, 0), area));
     if (QLayout* l = top->layout()) l->activate();
-    fill ? canvas->fillScreen() : canvas->fitToWindow(true);
+    fill ? canvas->fillScreen() : canvas->fitOnScreen();
     QSize size = area;
     if (!fill) {
-        const QSize want = canvas->displayedDocumentSize();
+        const QRect shown = canvas->fittedArea(); // avec la boîte de transformation (PhotoCraft #27773)
+        const int room = canvas->shownTransformBox() ? qCeil(36 / canvas->devicePixelRatioF()) : 0;
+        const QSizeF extent = canvas->viewRotation().mapRect(QRectF(shown)).size() * canvas->zoom();
+        const QSize want = room ? QSize(qCeil(extent.width()) + room, qCeil(extent.height()) + room) : canvas->displayedDocumentSize();
         size = (top->size() + (want - canvas->size())).boundedTo(area).expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)).boundedTo(area);
     }
     const QPoint at(std::max(0, std::min(corner.x(), area.width() - size.width())), std::max(0, std::min(corner.y(), area.height() - size.height())));
     top->setGeometry(QRect(at, size));
     if (QLayout* l = top->layout()) l->activate();
-    if (!fill) {
-        const img::Document& d = canvas->session()->doc();
-        canvas->centerOn(QPointF(d.width() / 2.0, d.height() / 2.0));
-    }
+    if (!fill) canvas->centerOn(QRectF(canvas->fittedArea()).center());
 }
 
 void MainWindow::fitWindowToZoom(CanvasWidget* canvas)
@@ -4590,12 +4596,13 @@ void MainWindow::createMenus()
         master->setChecked(true);
         panels.insert(QStringLiteral("view.show.guides"), master);
         connect(master, &QAction::triggered, this, [this] {
-            const bool canvasOnly = canvasGuidesOnly();
+            const auto [canvasOnly, boardOnly] = onlyGuideKind();
             const bool canvas = canvasGuides_, artboard = artboardGuides_;
-            const bool nextCanvas = canvasOnly ? !canvas : !(canvas && artboard), nextArtboard = canvasOnly ? artboard : canvas && !artboard;
+            const bool nextCanvas = canvasOnly ? !canvas : boardOnly ? canvas : !(canvas && artboard);
+            const bool nextArtboard = canvasOnly ? artboard : boardOnly ? !artboard : canvas && !artboard;
             commands_[QStringLiteral("view.show.canvasGuides")]->setChecked(nextCanvas);
             commands_[QStringLiteral("view.show.artboardGuides")]->setChecked(nextArtboard);
-            if (nextCanvas || (!canvasOnly && nextArtboard)) commands_[QStringLiteral("view.extras")]->setChecked(true);
+            if ((nextCanvas && !boardOnly) || (nextArtboard && !canvasOnly)) commands_[QStringLiteral("view.extras")]->setChecked(true);
             updateActions();
         });
         toggle("view.show.canvasGuides", &canvasGuides_);
@@ -5395,11 +5402,29 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     updateActions(); // Qt a basculé la coche de l'effet choisi dans le menu
 }
 
-// Le document a des repères, dont aucun n'est d'un plan de travail
-bool MainWindow::canvasGuidesOnly() const
+// Les sortes de repères du document (de la zone de travail, de plan de travail)
+std::pair<bool, bool> MainWindow::heldGuideKinds() const
+{
+    std::pair held(false, false);
+    if (const Session* s = currentSession())
+        for (const img::Guide& g : s->doc().guides) (img::isArtboardGuide(s->doc(), g) ? held.second : held.first) = true;
+    return held;
+}
+
+// Tant que le document n'a que des repères d'une sorte, Afficher › Repères suit cette sorte seule (PhotoCraft #18903, #26787)
+std::pair<bool, bool> MainWindow::onlyGuideKind() const
+{
+    const auto [canvas, board] = heldGuideKinds();
+    return {canvas && !board, board && !canvas};
+}
+
+// Montre la sorte des repères posés ou déplacés ; l'autre garde son réglage (PhotoCraft #26787)
+void MainWindow::revealGuides(const std::vector<img::Guide>& placed)
 {
     const Session* s = currentSession();
-    return s && !s->doc().guides.empty() && std::ranges::none_of(s->doc().guides, [s](const img::Guide& g) { return img::isArtboardGuide(s->doc(), g); });
+    if (!s) return;
+    for (const img::Guide& g : placed)
+        commands_[img::isArtboardGuide(s->doc(), g) ? QStringLiteral("view.show.artboardGuides") : QStringLiteral("view.show.canvasGuides")]->setChecked(true);
 }
 
 // Les cases du sous-menu Affichage › Afficher, sans le cadre des carreaux de l'Aperçu du motif (propre au document)
@@ -5478,6 +5503,21 @@ void MainWindow::setSnapTargets(bool on)
     // Magnétisme › Tout et Sans : toutes les cibles, ou aucune
     for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds"})
         commands_[QLatin1String(id)]->setChecked(on);
+}
+
+void MainWindow::divideSelectedSlice()
+{
+    Session* s = idleSession();
+    if (!s || s->selectedSlices().size() != 1 || s->slicesLocked()) return;
+    const uint32_t id = s->selectedSlices()[0];
+    const std::vector<img::Slice> before = s->doc().slices;
+    const img::Rect r = s->slice(id)->rect;
+    const auto cuts = askDivideSlice(this, QSize(r.w, r.h), [s, id, &before](const SliceCuts& c) {
+        // Aperçu : les tranches divisées, sans état d'historique ; rien coché : les tranches d'avant
+        s->previewSlices(before);
+        if (auto next = s->dividedSlices(id, c.xs, c.ys)) s->previewSlices(std::move(*next));
+    });
+    if (cuts && s->divideSlice(id, cuts->xs, cuts->ys)) s->selectSlices({}); // aucun morceau ne reste choisi (PhotoCraft #28147)
 }
 
 void MainWindow::editSliceOptions()
@@ -6443,6 +6483,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     canvas->setPixelArtPreview(pixelArtPreview_);
     canvas->setShowSlices(showSlices_ && extrasOn_);
     canvas->setExtras(shownExtras());
+    connect(canvas, &CanvasWidget::guidePlaced, this, [this, canvas](const img::Guide& g, bool fromRuler) {
+        if (canvas != currentCanvas()) return;
+        if (fromRuler) command(QStringLiteral("view.extras"))->setChecked(true);
+        revealGuides({g});
+    });
     connect(canvas, &CanvasWidget::guideSelectionChanged, this, [this, canvas] {
         if (canvas == currentCanvas()) updateActions();
     });
@@ -6502,7 +6547,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::standardScreenRequested, this, [this] { setScreenMode(0); });
     connect(canvas, &CanvasWidget::filterNoticeRequested, this, &MainWindow::showFilterNotice);
-    connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free)); });
+    connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free), true); });
     connect(canvas, &CanvasWidget::editMissingFontsRequested, this, [this, canvas](int layer, QPointF at, const QStringList& missing) {
         if (canvas != currentCanvas()) return;
         Session* s = canvas->session();
@@ -6589,7 +6634,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     // La boîte de transformation a sa propre aide : elle suit aussi son ouverture et sa fermeture au clavier
     for (auto signal : {&CanvasWidget::infoHintChanged, &CanvasWidget::transformChanged})
         connect(canvas, signal, this, [this, canvas] {
-            if (canvas == currentCanvas()) updateInfoHint();
+            if (canvas != currentCanvas()) return;
+            updateInfoHint();
+            if (tools_.tool != Tool::PerspectiveCrop) return;
+            updateInfoMeasure();
+            updateInfoSize();
         });
     connect(session, &Session::samplersChanged, this, [this] { updateInfo(); });
     connect(session, &Session::selectionChanged, this, [this] { updateInfo(); });
@@ -6932,14 +6981,30 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     return true;
 }
 
-// La Transformation manuelle de la barre d'un calque vidéo est grisée sous Tout verrouiller et quand il est masqué, sauf
-// si un tracé, un masque délié ou une couche se transforme à sa place (PhotoCraft #19743)
-bool MainWindow::videoTransformHeld(const Session* s) const
+// Sur un calque de pixels, l'arrière-plan compris, le tracé actif du panneau Tracés, touché sur le canevas ou non
+// (PhotoCraft #19686, #28377)
+int MainWindow::barTransformPath(const Session* s) const
+{
+    const img::Layer* l = s->doc().activeLayer();
+    if (!l || !l->hasPixels() || l->text || l->smart) return -1;
+    const int chosen = s->chosenPath();
+    return chosen >= 0 && chosen < int(s->paths().size()) && s->paths()[size_t(chosen)].path.controlBounds() ? chosen : -1;
+}
+
+// La Transformation manuelle de la barre d'image est grisée quand le calque est masqué, ou retenu par Tout verrouiller ou
+// Verrouiller la position, les siens ou ceux d'un groupe, sauf si un tracé, un masque délié ou une couche se transforme à
+// sa place (PhotoCraft #19743, #29037). Le groupe masqué ne compte que pour une vidéo
+bool MainWindow::barTransformHeld(const Session* s) const
 {
     const img::Document& d = s->doc();
     const img::Layer* l = d.activeLayer();
-    if (!l || !img::isVideo(*l) || (!(l->allLocks() & img::LockAll) && d.shown(d.active()))) return false;
-    return s->alphaTarget() < 0 && !s->maskTransformTarget() && !(currentCanvas() && currentCanvas()->pathTransformTarget());
+    if (!l || barTransformPath(s) >= 0 || (currentCanvas() && currentCanvas()->pathTransformTarget())) return false;
+    if (l->background) return true;
+    if (l->smart && s->hiddenForTransform()) return true;
+    const bool hidden = !l->visible || (img::isVideo(*l) && !d.shown(d.active()));
+    if (!hidden && !s->transformLocked(d.active())) return false;
+    // Un masque lié qu'une sélection sépare reste retenu avec son calque
+    return s->alphaTarget() < 0 && !s->inQuickMask() && (!s->maskTransformTarget() || d.chosenMask()->linked);
 }
 
 // Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : une page par plan de travail (core/pdfimport.h), à la
@@ -7906,9 +7971,14 @@ bool MainWindow::canPaint(Session* s)
 
 // Une transformation peut commencer : PhotoCraft la refuse avant d'ouvrir sa boîte. Elle ne peint pas, donc un texte reste
 // un texte et le verrou des pixels ne compte que pour les pixels sélectionnés (#28136)
-bool MainWindow::canTransform(Session* s, bool again)
+bool MainWindow::canTransform(Session* s, bool again, int mode)
 {
     if (s->alphaTarget() >= 0) return true;
+    // Homothétie et Rotation ont leur propre alerte pour l'arrière-plan choisi parmi d'autres (PhotoCraft #28316)
+    if (!again && (mode == int(CanvasWidget::TransformMode::Scale) || mode == int(CanvasWidget::TransformMode::Rotate)) && s->backgroundAmong()) {
+        QMessageBox::critical(this, tr("Imagine"), tr("Transformation impossible : le calque est verrouillé."));
+        return false;
+    }
     const auto refuse = [this](const QString& why, const img::Layer& l) {
         QMessageBox::information(this, tr("Imagine"), why.arg(QString::fromStdString(l.name)));
         return false;
@@ -8306,9 +8376,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathSelection_ = *chosen;
         }
-        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op)) return;
+        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op, subs)) return;
         record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
-        if (dialog && index != Session::kLayerPath) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
+        if (dialog && index != Session::kLayerPath && subs.empty()) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
         break;
     }
     case A::Fill: {
@@ -10662,6 +10732,11 @@ void MainWindow::keyPressEvent(QKeyEvent* e)
         }
         return;
     }
+    // Un bouton ou une liste fermée de la barre d'options n'a que faire d'Échap : il va à la transformation (PhotoCraft #29240)
+    if (CanvasWidget* c = currentCanvas(); c && e->key() == Qt::Key_Escape && c->isTransforming() && QApplication::focusWidget() && optionsBar_->isAncestorOf(QApplication::focusWidget())) {
+        QCoreApplication::sendEvent(c, e);
+        return;
+    }
     // Sans document, Coller est grisée : sa touche arrive ici
     if (!currentCanvas() && !e->isAutoRepeat() && commands_[QStringLiteral("edit.paste")]->shortcuts().contains(QKeySequence(e->keyCombination())) &&
         pasteAsDocument())
@@ -11326,7 +11401,15 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             // En couleurs indexées, lui, Sélectionner le sujet et Transformation manuelle sont grisés ; sur l'arrière-plan aussi
             // Transformation manuelle
             b->addCommand(indexed ? nullptr : cmd("select.subject"), "user", tr("Sélectionner le sujet"));
-            b->addCommand(indexed || c->session()->activeIsBackground() || videoTransformHeld(c->session()) ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
+            if (!indexed && barTransformPath(c->session()) >= 0) {
+                auto* path = new QAction(tr("Transformation libre du tracé"), b);
+                connect(path, &QAction::triggered, this, [this] {
+                    if (CanvasWidget* v = currentCanvas(); v && !v->isTransforming() && barTransformPath(v->session()) >= 0) v->beginTransform(CanvasWidget::TransformMode::Free, false, true);
+                });
+                b->addCommand(path, "move-diagonal", tr("Transformation manuelle"));
+            } else {
+                b->addCommand(indexed || barTransformHeld(c->session()) ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
+            }
             b->addMenu("image", tr("Ajouter une image"), {cmd("file.placeEmbedded")});
         }
         // En premier dans le menu, au-dessus des lignes de la barre (PhotoCraft #16947) ; montre le panneau sans le
@@ -11351,7 +11434,7 @@ void MainWindow::updateTaskBar()
     ContextTaskBar::Align align = ContextTaskBar::Align::Center;
     // La barre se montre quand Fenêtre › Barre des tâches contextuelle est cochée, sans boîte de dialogue, sans les
     // panneaux masqués par Tab ; une seule à la fois, dans l'ordre de PhotoCraft
-    if (c && toggle && toggle->isChecked() && !c->gradientGesture() && !panelsHidden_ && !QApplication::activeModalWidget()) {
+    if (c && toggle && toggle->isChecked() && !c->gradientGesture() && !panelsHidden_ && screenMode_ != 2 && !QApplication::activeModalWidget()) {
         Session* s = c->session();
         const img::Document& d = s->doc();
         const QTransform view = QTransform(c->zoom(), 0, 0, c->zoom(), c->fromDoc({0, 0}).x(), c->fromDoc({0, 0}).y()) * c->viewRotation();
@@ -11384,11 +11467,11 @@ void MainWindow::updateTaskBar()
             context = QStringLiteral("adjustmentBrush %1").arg(quintptr(s));
             anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
         } else if (const img::Layer* sl = d.activeLayer();
-                   chosen.empty() && sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && d.shown(d.active()) && sl->vmask->path.controlBounds() &&
+                   chosen.empty() && sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && !sl->positionLocked() && (d.parentOf(d.active()) < 0 || d.shown(d.parentOf(d.active()))) && sl->vmask->path.controlBounds() &&
                    // pas dans le passage du tracé qu'une plume est en train de dessiner
                    (c->penSubpath() < 0 || (img::liveShape(*sl->vmask) && img::liveShape(*sl->vmask)->kind == img::LiveShape::Kind::Rect))) {
-            // Calque de forme seul sélectionné et visible, quel que soit son genre : sous la forme, alignée sur son bord gauche
-            // (PhotoCraft #16755, #29033). Refaite quand la forme change. Une sélection sur
+            // Calque de forme seul sélectionné, quel que soit son genre : sous la forme, alignée sur son bord gauche (PhotoCraft
+            // #16755, #29033). Masqué, il la garde ; Tout verrouiller, Verrouiller la position et un groupe masqué l'ôtent (#29097). Refaite quand la forme change. Une sélection sur
             // le canevas montre sa propre barre à la place (#29026)
             const auto cb = *sl->vmask->path.controlBounds();
             kind = QStringLiteral("shape");
@@ -11459,7 +11542,7 @@ void MainWindow::updateTaskBar()
         return;
     }
     // Les barres d'image et de cadre sont refaites pour un autre calque (leur contenu en dépend)
-    if (kind == QLatin1String("image")) build = videoTransformHeld(c->session()) ? context + QStringLiteral(" held") : context;
+    if (kind == QLatin1String("image")) build = context + (barTransformHeld(c->session()) ? QStringLiteral(" held") : QString()) + (barTransformPath(c->session()) >= 0 ? QStringLiteral(" path") : QString());
     if (!taskBar_ || taskBar_->parentWidget() != c || taskBarKind_ != kind || taskBar_->property("build").toString() != build) {
         delete taskBar_;
         taskBar_ = buildTaskBar(kind, c);
@@ -12799,7 +12882,13 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
     if (!s) return;
     if (s->backgroundAmong()) {
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-        QMessageBox::warning(this, tr("Imagine"), flip ? tr("Symétrie impossible : le calque est verrouillé.") : tr("Rotation impossible : le calque est verrouillé."));
+        QMessageBox::critical(this, tr("Imagine"), flip ? tr("Symétrie impossible : le calque est verrouillé.") : tr("Rotation impossible : le calque est verrouillé."));
+        return;
+    }
+    // Un lien vers l'arrière-plan refuse la rotation de 180° et la symétrie horizontale ; les autres passent (PhotoCraft #28317)
+    if ((turn == img::Turn::Rotate180 || turn == img::Turn::FlipHorizontal) && s->linkedHeld(true)) {
+        QMessageBox::critical(this, tr("Imagine"), turn == img::Turn::Rotate180 ? tr("Rotation impossible : des calques liés sont verrouillés.")
+                                                                             : tr("Symétrie impossible : des calques liés sont verrouillés."));
         return;
     }
     s->turnLayer(turn);
@@ -14191,7 +14280,7 @@ void MainWindow::modifySelection(int kind, const char* key, const QString& title
 
 // ---------------------------------------------------------------- transformation manuelle
 
-void MainWindow::startTransform(int mode)
+void MainWindow::startTransform(int mode, bool controls)
 {
     CanvasWidget* c = currentCanvas();
     if (!c || c->isStroking()) return;
@@ -14201,12 +14290,20 @@ void MainWindow::startTransform(int mode)
         return;
     }
     if (!c->isTransforming() && refusesHiddenTransform()) return;
+    // Un calque que seul un lien emporte est verrouillé : la Transformation manuelle refuse, Homothétie pour l'arrière-plan
+    // seulement ; les autres commandes et les poignées de l'outil Déplacement s'ouvrent (PhotoCraft #28317)
+    if (const auto m = static_cast<CanvasWidget::TransformMode>(mode); !c->isTransforming() && !controls &&
+        (m == CanvasWidget::TransformMode::Free || m == CanvasWidget::TransformMode::Scale) && c->session()->linkedHeld(m == CanvasWidget::TransformMode::Scale)) {
+        QMessageBox::critical(this, tr("Imagine"), m == CanvasWidget::TransformMode::Free ? tr("Impossible d'exécuter la commande Transformation manuelle : des calques liés sont verrouillés.")
+                                                                                         : tr("Transformation impossible : des calques liés sont verrouillés."));
+        return;
+    }
     if (!convertVideoForTransform()) return;
     // Un groupe ou plusieurs calques : tous leurs calques se transforment
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         // La Déformation ne prend qu'un calque (PhotoCraft #18500, #25371) : la commande est grisée, le raccourci ne fait rien
         if (mode == int(CanvasWidget::TransformMode::Warp)) return;
-        if (!canTransform(c->session())) return;
+        if (!canTransform(c->session(), false, mode)) return;
         if (!c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode)))
             QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : les calques sont vides."));
         else noticeSmartFilters(c);
@@ -14550,8 +14647,13 @@ void MainWindow::updateInfoMeasure()
         }
         m = out;
     }
+    // Recadrage de perspective : la pente du bord du haut, dans le sens horaire (PhotoCraft #27203)
+    if (const CanvasWidget* c = currentCanvas(); s && c && c->session() == s && tools_.tool == Tool::PerspectiveCrop && c->perspectiveQuad()) {
+        const img::Quad& q = *c->perspectiveQuad();
+        m = InfoPanel::Measure{.angle = std::atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]) * 180 / M_PI, .lengths = {}, .point = {}, .size = {}};
+    }
     const bool had = infoMeasured_;
-    infoMeasured_ = m.has_value();
+    infoMeasured_ = m && m->point;
     infoPanel_->setMeasure(m);
     if (had && !infoMeasured_) updateInfo(); // la position et la taille reviennent au pointeur et à la sélection
 }
@@ -14565,6 +14667,8 @@ void MainWindow::updateInfoSize()
     std::optional<QSizeF> size;
     if (tools_.tool == Tool::Crop && c && c->session() == s) {
         size = c->cropRect().size();
+    } else if (tools_.tool == Tool::PerspectiveCrop && c && c->session() == s && c->perspectiveQuad()) {
+        size = c->perspectiveInfoSize(); // celle que donnerait la validation
     } else if (s && s->doc().hasSelection()) {
         const img::Rect b = s->doc().selection().bounds();
         size = QSizeF(b.w, b.h);
@@ -14721,11 +14825,14 @@ void MainWindow::updateActions()
     // Comme dans Photoshop : couper, copier et effacer demandent une sélection
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
     if (!chosenComponents(currentCanvas(), tools_.tool).empty()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
+    // La boîte de transformation ouverte grise Couper, Copier et Copier avec fusion (PhotoCraft #12876, #27059)
+    if (s && currentCanvas()->isTransforming())
+        for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged"}) commands_[QLatin1String(id)]->setEnabled(false);
     if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     if (s && currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());
     const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
-    commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit
+    commands_[QStringLiteral("view.show.guides")]->setChecked((canvasGuides_ && !onlyGuideKind().second) || (artboardGuides_ && !onlyGuideKind().first)); // selon ce qui se voit
     // Pendant la saisie d'un texte, Coller suit le texte du presse-papiers, même copié après des pixels ; les autres
     // collages attendent la fin de la saisie (PhotoCraft #18253, #18977)
     const bool typing = currentCanvas() && currentCanvas()->isEditingText();
@@ -14774,7 +14881,10 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
         commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(styled);
         commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
-        commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(styled && l->hasPixels() && !l->text);
+        commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
+            const img::Layer& one = s->doc().layer(i);
+            return s->canStyle(i) && one.style && !one.style->items.empty() && one.hasPixels() && !one.text;
+        }));
         commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group);
         commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));
         stylesPanel_->setStyleable(styleable);
@@ -14873,7 +14983,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("view.clearSelectedGuides")]->setEnabled(chosen);
         commands_[QStringLiteral("view.editSelectedGuides")]->setEnabled(chosen);
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(l && l->shape && l->vmask && l->vmask->path.controlBounds().has_value());
+        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(l && l->visible && l->shape && l->vmask && l->vmask->path.controlBounds().has_value()); // PhotoCraft #30853
         // Les cibles du magnétisme suivent la case Magnétisme, comme dans Photoshop
         for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds",
                                "view.snapTo.all", "view.snapTo.none"})
@@ -15359,6 +15469,10 @@ void MainWindow::updateActions()
             // Le tracé visé se transforme seul, malgré les verrous ; masqué, l'objet garde ses rotations et symétries grisées
             if (repeats ? hidden || again : pathTarget ? hidden && turns : hidden || locked) commands_[QLatin1String(id)]->setEnabled(false);
         }
+        if (!pathTarget && s->lockedArtboardTarget()) commands_[QStringLiteral("edit.freeTransform")]->setEnabled(false);
+        // Transformer à nouveau : l'arrière-plan seul demande une sélection (PhotoCraft #29741)
+        if (!pathTarget && layer->background && !selected && s->doc().selectedLayers().size() < 2 && !s->againTakesBackground())
+            commands_[QStringLiteral("edit.transform.again")]->setEnabled(false);
     }
     // Le masque vectoriel visé tourne ou se reflète seul : « Tout verrouiller » seul le retient (PhotoCraft #28136)
     if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && s->editingVectorMask())
@@ -17400,7 +17514,8 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
     const auto notShape = [this] { statusBar()->showMessage(tr("Le calque actif n'est pas un calque de forme."), 5000); };
     if (overPixels) v.push_back({QString(), tr("Copier le remplissage"), notShape});
     else v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill && !two});
-    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke && !two});
+    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_.emplace(s->doc().layer(at).stroke); },
+                 shape && (l->stroke || tools_.tool == Tool::Pen || tools_.tool == Tool::PathSelection) && !two}); // « sans contour » se copie aussi (PhotoCraft #27725)
     v.push_back({});
     if (overPixels) v.push_back({QString(), tr("Coller le remplissage"), notShape});
     else v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
@@ -17408,7 +17523,7 @@ void MainWindow::addShapeRows(std::vector<ContextItem>& v)
                      s->commit(tr("Définir le remplissage du calque de forme")); // (PhotoCraft #27738)
                  },
                  free && l->fill && fillClipboard_});
-    v.push_back({QString(), tr("Coller le contour complet"), [this, s, at] { s->setShapeStroke(at, strokeClipboard_); }, free && strokeClipboard_});
+    v.push_back({QString(), tr("Coller le contour complet"), [this, s, at] { s->setShapeStroke(at, *strokeClipboard_); }, free && strokeClipboard_});
     v.push_back({});
     v.push_back({QStringLiteral("select.isolateLayers"), {}});
 }
@@ -17462,9 +17577,12 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
-    v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
-    v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
     const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : ownShape ? std::vector<int>() : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
+    // Les composants choisis seulement ; tous ensemble, le tracé même (PhotoCraft #29267)
+    v.push_back({QString(), tr("Créer une sélection…"), [this, subs = path && subs.size() == path->subpaths.size() ? std::vector<int>() : subs, pointed, current] {
+                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Selection, true, subs);
+                 }, has});
+    v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
     const bool one = subs.size() == 1;
     v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
                  [this, subs, pointed, current] {
@@ -17478,7 +17596,10 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     // Tracé de détourage… : sur un tracé enregistré, ou avec la Sélection de tracé (PhotoCraft)
     const bool saved = target >= 0 && !s->paths()[static_cast<size_t>(target)].work;
     const bool anySaved = std::any_of(s->paths().begin(), s->paths().end(), [](const img::NamedPath& p) { return !p.work; });
-    v.push_back({QString(), tr("Tracé de détourage…"), [this] { pathAction(PathsPanel::Action::Clipping, true); }, anySaved && (saved || tool == Tool::PathSelection)});
+    v.push_back({QString(), tr("Tracé de détourage…"), [this] { pathAction(PathsPanel::Action::Clipping, true); }, 
+                 anySaved && (saved || tool == Tool::PathSelection ||
+                              // la Plume, sans tracé de travail, n'a pas besoin que le tracé enregistré soit choisi (PhotoCraft #27723)
+                              (tool == Tool::Pen && canvas->penSubpath() < 0 && std::ranges::none_of(s->paths(), &img::NamedPath::work)))});
     v.push_back({});
     // Le calque de forme se transforme avec son tracé ; le tracé de travail ou enregistré choisi, seul
     v.push_back({QString(), pointed >= 0 ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
@@ -17559,6 +17680,39 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     const Tool tool = tools_.tool;
+    // Outils Tranche et Sélection de tranche sur une tranche utilisateur, tranches déverrouillées : elle est choisie, puis
+    // son menu (PhotoCraft #26582). Un clic droit sur une de deux tranches choisies les garde, pour les combiner
+    if ((tool == Tool::Slice || tool == Tool::SliceSelect) && !s->slicesLocked() && !canvas->isTransforming()) {
+        for (const img::ResolvedSlice& r : s->resolvedSlices()) {
+            if (!r.id || r.origin != img::Slice::Origin::User || !toQRect(r.rect).contains(QPoint(int(std::floor(docPos.x())), int(std::floor(docPos.y()))))) continue;
+            const uint32_t id = *r.id;
+            if (std::ranges::find(s->selectedSlices(), id) == s->selectedSlices().end()) s->selectSlices({id});
+            const std::vector<uint32_t> chosen = s->selectedSlices();
+            const auto row = [&](const QString& text, std::function<void()> run, bool enabled = true) {
+                v.push_back({QString(), text, [this, chosen, run = std::move(run)] {
+                                 Session* now = idleSession(); // la tranche peut avoir disparu pendant le menu
+                                 if (now && !now->slicesLocked() && now->selectedSlices() == chosen && now->slice(chosen.front())) run();
+                             }, enabled});
+            };
+            const bool one = chosen.size() == 1;
+            row(one ? tr("Supprimer la tranche") : tr("Supprimer les tranches"), [this, chosen] {
+                for (const uint32_t k : chosen) idleSession()->deleteSlice(k);
+                idleSession()->selectSlices({});
+            });
+            row(tr("Modifier les options de tranche…"), [this] { editSliceOptions(); }, one);
+            sep();
+            row(tr("Convertir en tranche utilisateur"), [] {}, false); // elle l'est déjà
+            row(tr("Combiner les tranches"), [this] { idleSession()->combineSlices(); }, s->canCombineSlices());
+            row(tr("Diviser la tranche…"), [this] { divideSelectedSlice(); }, one);
+            sep();
+            const auto order = [&](const QString& text, Session::SliceOrder o) { row(text, [this, id, o] { idleSession()->reorderSlice(id, o); }, one); };
+            order(tr("Premier plan"), Session::SliceOrder::Front);
+            order(tr("En avant"), Session::SliceOrder::Forward);
+            order(tr("En arrière"), Session::SliceOrder::Backward);
+            order(tr("Arrière-plan", "tranche"), Session::SliceOrder::Back);
+            return v;
+        }
+    }
     // Déformation de la marionnette (PhotoCraft #16734). Le clic droit sur une épingle
     // du groupe le garde. Seule la suppression porte sur tout le groupe.
     if (canvas->isPuppetWarping()) {
@@ -17604,6 +17758,28 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     if (canvas->isEditingText()) return textContextItems(canvas, docPos);
     if (tool == Tool::Type || tool == Tool::VerticalType)
         if (const int i = canvas->textLayerUnder(docPos); i >= 0) return textLayerContextItems(canvas, i);
+    // Dans la forme active, seule choisie, d'un document sans texte ni sélection : le même menu, où seules les deux
+    // recherches de texte vivent (PhotoCraft #27745)
+    if (const img::Layer* l = d.activeLayer(); tool == Tool::Type && l && l->shape && !d.hasSelection() && d.selectedLayers().size() == 1 &&
+                                               std::ranges::none_of(d.layers(), [](const img::Layer& t) { return t.text != nullptr; }) &&
+                                               std::ranges::count(s->layersAt(QPoint(qFloor(docPos.x()), qFloor(docPos.y()))), d.active())) {
+        const auto off = [&](const char* id) { v.push_back({QString(), commands_[QLatin1String(id)]->text(), {}, false}); };
+        v.push_back({QString(), tr("Modifier le texte…"), {}, false});
+        sep();
+        cmd("edit.checkSpelling");
+        cmd("edit.findAndReplaceText");
+        sep();
+        for (const char* id : {"type.rasterizeTypeLayer", "type.createWorkPath", "type.convertToShape"}) off(id);
+        sep();
+        for (const char* id : {"type.orientation.horizontal", "type.orientation.vertical"}) off(id);
+        sep();
+        off("type.convertToParagraphText");
+        sep();
+        off("type.warpText");
+        sep();
+        v.push_back({QString(), tr("Style de calque…"), {}, false});
+        return v;
+    }
     if (canvas->isTransforming()) {
         // Transformation en cours (PhotoCraft #16728, #16732) : les entrées du menu mesuré, dans ses groupes ; aucune
         // n'est cochée. Un objet dynamique incorporé a le menu du placement, qui commence par Placer et Annuler.
@@ -17778,6 +17954,11 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("layer.new.layer");
         sep();
         if (tool == Tool::Type && d.activeLayer() && d.activeLayer()->text) v.push_back({QString(), tr("Transformation manuelle"), {}, false}); // grisée, comme dans PhotoCraft
+        // Une forme seule, visible et sans verrou, en RVB 8 bits, avec le Rectangle de sélection et le Lasso (PhotoCraft #27744)
+        else if (const img::Layer* one = d.activeLayer(); (tool == Tool::RectMarquee || tool == Tool::Lasso) && one && one->shape && d.selectedLayers().size() == 1 &&
+                 d.shown(d.active()) && !one->allLocks() && !s->editingMask() && !s->editingVectorMask() && s->alphaTarget() < 0 &&
+                 d.color.format == img::PixelFormat{img::ColorMode::Rgb, img::SampleType::U8})
+            v.push_back({QString(), tr("Transformation manuelle"), {}, false});
         else cmd("edit.freeTransform");
         cmd("select.transformSelection");
         sep();
@@ -17800,11 +17981,11 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     }
     case Tool::Move: { // les calques qui ont un pixel sous le pointeur, du haut vers le bas
         const int x = static_cast<int>(std::floor(docPos.x())), y = static_cast<int>(std::floor(docPos.y()));
-        for (int k = d.layerCount() - 1; k >= 0; --k) {
-            const img::Layer& l = d.layer(k);
-            if (l.group || !d.shown(k)) continue;
-            if (l.pixelAt(x, y).a == 0 && !l.background) continue;
-            v.push_back({QString(), QString::fromStdString(l.name), [s, k] { s->setActiveLayer(k); }, true, d.activeOrNone() == k ? 1 : 0});
+        for (int k = d.layerCount() - 1; k >= 0; --k)
+            if (s->hitsLayer(k, {x, y}, Session::LayerPick::Any)) v.push_back({QString(), QString::fromStdString(d.layer(k).name), [s, k] { s->setActiveLayer(k); }, true, d.activeOrNone() == k ? 1 : 0});
+        if (!v.empty()) { // Isoler les calques finit la liste (PhotoCraft #27740)
+            sep();
+            cmd("select.isolateLayers");
         }
         return v;
     }
