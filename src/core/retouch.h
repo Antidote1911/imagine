@@ -131,6 +131,7 @@ private:
     retouch::StrokeCells::Map tones_; // Densité − et + : ce que le trait a fait de chaque pixel
     bool wetMeasured_ = false; // Remplacement de couleur aux Bords humides : measuredWetEdges
     std::vector<float> dabCoverage_, working_, result_; // couverture d'un tampon, zone qu'il lit et ce qu'il en fait
+    std::vector<uint8_t> underTip_; // Remplacement de couleur aux limites reliées : les pixels sous la pointe, même hors de la sélection
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
     // Remplacement de couleur : un tampon que l'espacement met au bout du trait attend que le pointeur le dépasse
@@ -141,6 +142,7 @@ private:
     };
     std::optional<Held> due_;
     Rect releaseHeld(float dx, float dy);
+    bool outsideSelection(int x, int y) const; // Remplacement de couleur
     std::unique_ptr<BrushStroke> dynamics_; // génère les tampons, sans peindre sur le calque
     std::shared_ptr<const TextureImage> texture_; // « Appliquer la texture à chaque pointe » : la seule qui serve ici
     PenPose penFrom_{}, penTo_{};

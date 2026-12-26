@@ -600,6 +600,13 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure, PenPose pen)
     return dirty;
 }
 
+// Contigu et Rechercher les contours partent du pixel sous le pointeur : hors de la sélection, le tampon ne remplace rien. La
+// sélection ne coupe pas la zone reliée (PhotoCraft #33306)
+bool RetouchStroke::outsideSelection(int x, int y) const
+{
+    return s_.limits != ReplaceLimits::Discontiguous && !selection_.empty() && selection_.at(x, y) == 0;
+}
+
 // Pose le tampon retenu ; (dx, dy) : la direction du segment en cours, rendue après lui
 Rect RetouchStroke::releaseHeld(float dx, float dy)
 {
@@ -706,12 +713,14 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     const bool tones = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
     const bool replace = s_.kind == RetouchKind::ColorReplace, wet = replace && b_.wetEdges;
     std::vector<float> mods(replace && !s_.antialias ? cov.size() : 0, 0.0f);
+    underTip_.assign(replace && s_.limits != ReplaceLimits::Discontiguous && !selection_.empty() ? count : 0, 0);
     const auto coverRow = [&](int y, int from, int to) { // vrai si elle n'est pas nulle
         bool any = false;
         std::fill_n(&cov[static_cast<size_t>(y) * bw + from], to - from, 0.0f);
         for (int x = from; x < to; ++x) {
             float a = tipAt(box.x + x, box.y + y);
             if (a <= 0) continue;
+            if (!underTip_.empty()) underTip_[static_cast<size_t>(y) * bw + x] = 1;
             const float rn = !wet ? 0.0f : bitmap ? 1 - bitmap->at(box.x + x, box.y + y) : tip.depth(box.x + x, box.y + y);
             if (!mods.empty()) {
                 float full = texture_ ? textureCombine(b_.texture.mode, 1, texture_->at(box.x + x, box.y + y), tipDab.depth, bitmap || b_.hardness >= 1) : 1.0f;
@@ -1041,6 +1050,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             sample = {p[0], p[1], p[2], p[3]};
             if (s_.sampling == ReplaceSampling::Once) once_ = sample;
         }
+        if (outsideSelection(static_cast<int>(std::floor(cx)), static_cast<int>(std::floor(cy)))) break;
         // Poids de correspondance d'après les pixels d'avant le trait : doux sur toute la tolérance (exposant
         // mesuré 1,15) avec Lissage ; « Rechercher les contours » a sa propre courbe et compte les marches de couleur. Sans
         // Lissage, elle reste comme Contigu (non mesuré)
@@ -1050,11 +1060,12 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const size_t i = static_cast<size_t>(y) * bw + x;
-                if (cov[i] <= 0 && !byEdges) continue;
+                const bool under = underTip_.empty() ? cov[i] > 0 : underTip_[i] != 0;
+                if (!under && !byEdges) continue;
                 float p[4];
                 backdrop(box.x + x, box.y + y, p);
                 if (byEdges) std::copy_n(p, 4, &colors[i * 4]);
-                if (cov[i] <= 0 || p[3] <= 0) continue;
+                if (!under || p[3] <= 0) continue;
                 const float d = spreadDistance(p, sample.data()); // les écarts opposés s'ajoutent (#33074)
                 if (d > tol) continue;
                 weight[i] = byEdges ? replaceStrength(d, tol) : s_.antialias && tol > 0 ? std::clamp(1 - std::pow(d / tol, 1.15f), 0.0f, 1.0f) : 1.0f;

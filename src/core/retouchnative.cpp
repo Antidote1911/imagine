@@ -652,9 +652,11 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         else if (s_.sampling == ReplaceSampling::Once && once_) sample = *once_;
         else sample = rgba(baseAt(std::clamp(scx, clip_.x, clip_.right() - 1), std::clamp(scy, clip_.y, clip_.bottom() - 1)).data());
         if (s_.sampling == ReplaceSampling::Once) once_ = sample;
+        if (outsideSelection(scx, scy)) break;
         const bool byEdges = s_.antialias && s_.limits == ReplaceLimits::FindEdges; // PhotoCraft #33286
         std::vector<float> weight(count, 0.f), colors(byEdges ? count * 4 : 0);
-        each([&](size_t i, int, int, const float*) {
+        const auto weigh = [&](size_t i) {
+            if (underTip_.empty() ? cov[i] <= 0 : !underTip_[i]) return;
             const float* o = &orig[i * n];
             if (o[a] <= 0) return;
             const PxF p = rgba(o);
@@ -662,6 +664,9 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             const auto [low, high] = std::minmax({0.f, p[0] - sample[0], p[1] - sample[1], p[2] - sample[2]});
             const float d = high - low;
             if (d <= tolerance) weight[i] = byEdges ? replaceStrength(d, tolerance) : s_.antialias && tolerance > 0 ? std::clamp(1 - std::pow(d / tolerance, 1.15f), 0.f, 1.f) : 1.f;
+        };
+        parallelRows(bh, count, [&](int y) {
+            for (size_t i = static_cast<size_t>(y) * static_cast<size_t>(bw), end = i + static_cast<size_t>(bw); i < end; ++i) weigh(i);
         });
         if (byEdges) {
             for (size_t i = 0; i < count; ++i) std::ranges::copy(rgba(&orig[i * n]), &colors[i * 4]);
