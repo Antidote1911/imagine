@@ -478,6 +478,7 @@ public:
     QString taskBarKind() const { return taskBar_ && taskBar_->isVisible() ? taskBarKind_ : QString(); }
     // Montre, cache et place la barre des tâches contextuelle : transformation, texte, sélection ou image (PhotoCraft)
     void updateTaskBar();
+    void updateAdjustmentButtons();
     void showProperties(); // montre le panneau Propriétés (lignes « Propriétés » des barres des tâches)
     void turnLayerOrBox(img::Turn turn); // Edition › Transformation › Rotation et Symétrie
     bool refusesHiddenTransform();       // le calque visé est masqué : le dit dans la barre d'état

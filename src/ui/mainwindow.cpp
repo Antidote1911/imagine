@@ -11660,6 +11660,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
 
 void MainWindow::updateTaskBar()
 {
+    updateAdjustmentButtons();
     CanvasWidget* c = currentCanvas();
     QAction* toggle = commands_.value(QStringLiteral("window.panel.contextualTaskBar"));
     QString kind, context, build;
@@ -12760,6 +12761,24 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
     default: break;
     }
     return refused ? MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.") : QString();
+}
+
+// Les boutons du panneau Réglages : grisés, avec la raison, quand le mode refuse le réglage, et pendant une transformation
+// ou un recadrage en attente (PhotoCraft #26481, #27419)
+void MainWindow::updateAdjustmentButtons()
+{
+    const CanvasWidget* c = currentCanvas();
+    const QString busy = !c ? tr("Aucun document n’est ouvert.")
+                         : c->isTransforming() || c->contentMoveBoxUp() ? tr("Validez ou annulez d'abord la transformation en cours.")
+                         : c->cropPending() ? tr("Validez ou annulez d'abord le recadrage en cours.")
+                                            : QString();
+    for (QToolButton* b : adjustmentButtons_) {
+        const auto kind = static_cast<img::Adjustment::Kind>(b->property("adjustmentKind").toInt());
+        const QString why = busy.isEmpty() ? adjustmentLayerRefusal(c->session()->doc().color.format, kind) : busy;
+        b->setEnabled(why.isEmpty());
+        const QString tip = b->property("adjustmentTip").toString();
+        b->setToolTip(why.isEmpty() ? tip : tip + QLatin1Char('\n') + why);
+    }
 }
 
 // Couleur unie n'existe ni en Bitmap ni en Couleurs indexées (PhotoCraft #26631)
@@ -15408,14 +15427,6 @@ void MainWindow::updateActions()
         for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient"}) commands_[QLatin1String(id)]->setEnabled(colorFillAllowed(s));
         for (const auto& entry : filterLayers)
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
-        for (QToolButton* b : adjustmentButtons_) {
-            const auto kind = static_cast<img::Adjustment::Kind>(b->property("adjustmentKind").toInt());
-            // Grisé avec sa raison, sans document aussi (PhotoCraft #27419) ; l'info-bulle d'origine revient ensuite
-            const QString why = s ? adjustmentLayerRefusal(f, kind) : tr("Aucun document n’est ouvert.");
-            b->setEnabled(why.isEmpty());
-            const QString tip = b->property("adjustmentTip").toString();
-            b->setToolTip(why.isEmpty() ? tip : tip + QLatin1Char('\n') + why);
-        }
         // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
         refuse("file.export.saveForWebLegacy", {Multichannel});
         if (f.sample == img::SampleType::F32) commands_[QStringLiteral("file.export.saveForWebLegacy")]->setEnabled(false);

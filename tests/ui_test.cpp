@@ -29537,6 +29537,36 @@ private slots:
         QTRY_VERIFY(balance->isEnabled() && levels->isEnabled());
         const QString plain = levels->toolTip();
         QVERIFY(!plain.contains(QLatin1Char('\n')));
+        // Une transformation ou un recadrage en attente les grise tous, jusqu'à la fin (PhotoCraft #26481)
+        CanvasWidget* c = w.currentCanvas();
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        if (!c->isTransforming()) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({2, 2, 10, 10}, {255, 0, 0, 255});
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        }
+        QVERIFY(c->isTransforming());
+        QTRY_VERIFY(!balance->isEnabled() && !levels->isEnabled());
+        QVERIFY(levels->toolTip().contains(MainWindow::tr("Validez ou annulez d'abord la transformation en cours.")));
+        c->cancelTransform();
+        QTRY_VERIFY(balance->isEnabled() && levels->isEnabled());
+        w.resize(900, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setTool(Tool::Crop);
+        QVERIFY(levels->isEnabled()); // le cadre de départ n'attend rien
+        const QPoint from = c->fromDoc({5, 5}).toPoint(), to = c->fromDoc({15, 15}).toPoint();
+        QTest::mousePress(c, Qt::LeftButton, {}, from);
+        QTest::mouseMove(c, (from + to) / 2);
+        QTest::mouseMove(c, to);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, to);
+        QVERIFY(c->cropPending());
+        QTRY_VERIFY(!balance->isEnabled() && !levels->isEnabled());
+        QVERIFY(levels->toolTip().contains(MainWindow::tr("Validez ou annulez d'abord le recadrage en cours.")));
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTRY_VERIFY(levels->isEnabled());
+        QCOMPARE(levels->toolTip(), plain);
+        w.setTool(Tool::Move);
         QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
         w.command(QStringLiteral("image.mode.grayscale"))->trigger();
         QSettings().remove(QStringLiteral("color/skipDiscard"));

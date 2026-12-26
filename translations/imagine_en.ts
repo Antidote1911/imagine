@@ -16121,6 +16121,14 @@ Do you want to continue?</translation>
         <source>Aucun document n’est ouvert.</source>
         <translation>No document is open.</translation>
     </message>
+    <message>
+        <source>Validez ou annulez d&apos;abord la transformation en cours.</source>
+        <translation>Commit or cancel the current transformation first.</translation>
+    </message>
+    <message>
+        <source>Validez ou annulez d&apos;abord le recadrage en cours.</source>
+        <translation>Commit or cancel the current crop first.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
