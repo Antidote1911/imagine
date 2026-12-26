@@ -194,6 +194,7 @@ struct Param {
     QStringList choices;
     QString other; // valeur de départ
     bool loose = false; // tout nombre convient : ramené à sa plage par le réglage lui-même
+    bool looseBelow = false, looseAbove = false; // de même, de ce côté seulement
 };
 
 std::vector<Param> parseSchema(const QString& schema)
@@ -219,7 +220,12 @@ std::vector<Param> parseSchema(const QString& schema)
                       (p.name.startsWith(QLatin1String("center")) && schema.contains(QLatin1String("\"lens\""))) ||
                       schema.startsWith(QLatin1String("{\"radius\":1..500=1,\"threshold\"")) || // Antipoussière (PhotoCraft #29584)
                       schema.startsWith(QLatin1String("{\"amount\":0.1..400")) || // Ajout de bruit (PhotoCraft #27299)
+                      schema == QLatin1String("{\"radius\":0.1..1000=10}") || // Passe-haut (PhotoCraft #30327)
                       schema.contains(QLatin1String("\"depthMode\"")); // Extrusion (PhotoCraft #29820)
+            if (schema.startsWith(QLatin1String("{\"strength\":0..10=6"))) { // Réduction du bruit (PhotoCraft #31758)
+                p.looseBelow = p.name == QLatin1String("strength") || p.name == QLatin1String("reduceColorNoise");
+                p.looseAbove = p.name == QLatin1String("strength") || p.name == QLatin1String("preserveDetails");
+            }
         } else if (spec.startsWith(QLatin1String("px or"))) p.kind = Param::Position;
         else if (spec == QLatin1String("px") || spec == QLatin1String("px|null") || spec == QLatin1String("number")) p.kind = Param::Number;
         else if (spec == QLatin1String("int")) p.kind = Param::Integer;
@@ -329,7 +335,7 @@ private:
         switch (p.kind) {
         case Param::Number:
             if (!v.isNumber() || !std::isfinite(v.toNumber())) throw refused(p.name, text(QT_TRANSLATE_NOOP("cli", "un nombre")));
-            if (bounded && !held && !p.loose && (v.toNumber() < p.min || v.toNumber() > p.max))
+            if (bounded && !held && !p.loose && ((v.toNumber() < p.min && !p.looseBelow) || (v.toNumber() > p.max && !p.looseAbove)))
                 throw refused(p.name, text(QT_TRANSLATE_NOOP("cli", "un nombre de %1 à %2, et non %3")).arg(numberText(p.min), numberText(p.max), numberText(v.toNumber())));
             break;
         case Param::Integer:

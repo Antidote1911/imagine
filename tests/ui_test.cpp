@@ -99275,6 +99275,10 @@ private slots:
                                             {"filter.other.maximum", R"({"radius":-3})", R"({"radius":1})"},
                                             {"filter.other.maximum", R"({"radius":600,"preserve":"roundness"})", R"({"radius":500,"preserve":"roundness"})"},
                                             {"filter.other.maximum", R"({"radius":0,"preserve":"roundness"})", R"({"radius":0.2,"preserve":"roundness"})"},
+                                            {"filter.other.highPass", R"({"radius":0})", R"({"radius":0.1})"}, // PhotoCraft #30327
+                                            {"filter.other.highPass", R"({"radius":5000})", R"({"radius":1000})"},
+                                            {"filter.noise.reduceNoise", R"({"strength":99,"preserveDetails":300})", R"({"strength":10,"preserveDetails":100})"}, // PhotoCraft #31758
+                                            {"filter.noise.reduceNoise", R"({"strength":-5,"reduceColorNoise":-20})", R"({"strength":0,"reduceColorNoise":0})"},
                                             {"filter.stylize.extrude", R"({"size":1,"depth":-3})", R"({"size":2,"depth":1})"},
                                             {"filter.stylize.extrude", R"({"size":20,"depth":999})", R"({"size":20,"depth":255})"}}) {
             const QImage held = played(id, far);
@@ -99296,6 +99300,8 @@ private slots:
         // Refusés avant de rien changer : la raison nomme le réglage
         const std::array<const char*, 3> refused[] = {
             {"filter.blur.gaussianBlur", R"({"rayon":2})", "réglage inconnu « rayon » (attendus : radius)"},
+            {"filter.noise.reduceNoise", R"({"preserveDetails":-5})", "un nombre de 0 à 100, et non -5"},
+            {"filter.noise.reduceNoise", R"({"reduceColorNoise":200})", "un nombre de 0 à 100, et non 200"},
             {"filter.blur.gaussianBlur", R"({"radius":0})", "« radius » demande un nombre de 0.1 à 1000"},
             {"filter.blur.gaussianBlur", R"({"radius":"2"})", "« radius » demande un nombre"},
             {"filter.noise.dustAndScratches", R"({"radius":"2"})", "« radius » demande un nombre"},
