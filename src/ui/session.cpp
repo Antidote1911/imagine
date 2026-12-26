@@ -1990,8 +1990,19 @@ void Session::toggleLinkLayers()
         return;
     }
     if (picked.size() < 2) return;
-    uint32_t next = 1;
-    for (int i = 0; i < doc_.layerCount(); ++i) next = std::max(next, doc_.layer(i).link + 1);
+    // Des calques ajoutés à un seul lien le rejoignent ; sinon un lien neuf (PhotoCraft « a new layer joins the existing link »)
+    uint32_t next = 0;
+    bool several = false;
+    for (int i : picked)
+        if (const uint32_t link = doc_.layer(i).link) {
+            several = several || (next && next != link);
+            next = link;
+        }
+    if (next && !several) several = std::ranges::count_if(doc_.layers(), [next](const img::Layer& l) { return l.link == next; }) < 2;
+    if (!next || several) {
+        next = 1;
+        for (const img::Layer& l : doc_.layers()) next = std::max(next, l.link + 1);
+    }
     for (int i : picked) doc_.layer(i).link = next;
     emit layersChanged();
     commit(tr("Lier les calques"));
