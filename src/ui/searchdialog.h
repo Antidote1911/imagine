@@ -38,6 +38,8 @@ QString searchKey(const QString& text);
 // Les entrées qui contiennent tous les mots de query, dans l'ordre : celles dont le titre commence par la
 // recherche, puis les autres ; les entrées grisées après les autres
 std::vector<int> searchMatches(const std::vector<SearchEntry>& entries, const QString& query);
+// Ce que la boîte montre : quatre commandes ou outils au plus, puis tous les paramètres prédéfinis (PhotoCraft #26536)
+std::vector<int> suggestions(const std::vector<SearchEntry>& entries, const QString& query);
 
 class SearchDialog : public QDialog {
     Q_OBJECT

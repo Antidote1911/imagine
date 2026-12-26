@@ -79884,6 +79884,10 @@ private slots:
         rememberCommand(recents, QStringLiteral("disparue"));
         QCOMPARE(recents.size(), 20);
         QCOMPARE(firstEntries(all, recents), (std::vector<int>{25, 29, 28, 27, 26, 24, 23, 22}));
+        // Une recherche montre quatre commandes au plus, puis les paramètres prédéfinis (PhotoCraft #26536)
+        std::vector<SearchEntry> named(8);
+        for (int k = 0; k < 8; ++k) named[size_t(k)].title = QStringLiteral("Flou %1").arg(k), named[size_t(k)].preset = k > 5;
+        QCOMPARE(suggestions(named, QStringLiteral("flou")), (std::vector<int>{0, 1, 2, 3, 6, 7}));
 
         MainWindow w;
         w.resize(1200, 800);

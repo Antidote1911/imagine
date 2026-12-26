@@ -42,6 +42,14 @@ std::vector<int> searchMatches(const std::vector<SearchEntry>& entries, const QS
     return out;
 }
 
+std::vector<int> suggestions(const std::vector<SearchEntry>& entries, const QString& query)
+{
+    std::vector<int> out = searchMatches(entries, query);
+    int commands = 0;
+    std::erase_if(out, [&](int i) { return !entries[size_t(i)].preset && ++commands > 4; });
+    return out;
+}
+
 void rememberCommand(QStringList& recents, const QString& id)
 {
     if (id.isEmpty()) return;
@@ -143,7 +151,7 @@ int SearchDialog::resultCount() const { return list_->count(); }
 void SearchDialog::refresh()
 {
     list_->clear();
-    shown_ = searchKey(field_->text()).trimmed().isEmpty() ? firstEntries(entries_, recents_) : searchMatches(entries_, field_->text());
+    shown_ = searchKey(field_->text()).trimmed().isEmpty() ? firstEntries(entries_, recents_) : suggestions(entries_, field_->text());
     for (int i : shown_) {
         const SearchEntry& e = entries_[size_t(i)];
         QString text = e.title;
