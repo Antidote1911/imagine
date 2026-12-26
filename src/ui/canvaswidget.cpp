@@ -10641,11 +10641,7 @@ bool CanvasWidget::deleteSelectedPathParts()
         for (const auto& [si, ki] : pathSel_) subs.insert(si);
         img::eraseSubpaths(*p, [&](size_t i) { return subs.contains(static_cast<int>(i)); });
     } else {
-        for (auto it = pathSel_.rbegin(); it != pathSel_.rend(); ++it) {
-            const auto [si, ki] = *it;
-            if (si < static_cast<int>(p->subpaths.size())) img::deleteKnot(p->subpaths[static_cast<size_t>(si)], static_cast<size_t>(ki));
-        }
-        img::dropEmptySubpaths(*p);
+        img::deleteKnotsAndSegments(*p, pathSel_);
     }
     pathSel_.clear();
     penEnd(!p->empty());

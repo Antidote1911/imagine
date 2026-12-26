@@ -391,6 +391,37 @@ void deleteKnot(Subpath& s, size_t i)
     if (s.knots.size() < 2) s.closed = false;
 }
 
+void deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots)
+{
+    // Du dernier au premier : seuls les points qui restent à retirer dans un sous-tracé qui vient de s'ouvrir changent de rang
+    int opened = -1;
+    size_t shift = 0;
+    for (auto it = knots.rbegin(); it != knots.rend(); ++it) {
+        const auto [si, ki] = *it;
+        if (si < 0 || ki < 0 || static_cast<size_t>(si) >= p.subpaths.size()) continue;
+        Subpath& s = p.subpaths[static_cast<size_t>(si)];
+        const size_t k = static_cast<size_t>(ki) + (opened == si ? shift : 0);
+        if (k >= s.knots.size()) continue;
+        const auto at = s.knots.begin() + static_cast<std::ptrdiff_t>(k);
+        if (s.closed) {
+            opened = si;
+            shift = s.knots.size() - 1 - k;
+            std::rotate(s.knots.begin(), at, s.knots.end());
+            s.knots.erase(s.knots.begin());
+            s.closed = false;
+        } else if (k == 0 || k + 1 == s.knots.size()) {
+            s.knots.erase(at);
+        } else {
+            Subpath rest;
+            rest.op = s.op;
+            rest.knots.assign(at + 1, s.knots.end());
+            s.knots.erase(at, s.knots.end());
+            p.subpaths.insert(p.subpaths.begin() + si + 1, std::move(rest));
+        }
+    }
+    dropEmptySubpaths(p);
+}
+
 namespace {
 // Le cadre des points (ancrages et tangentes) ; rien sans point ou avec une coordonnée infinie
 std::optional<std::array<double, 4>> knotsBox(std::vector<Knot>::const_iterator from, std::vector<Knot>::const_iterator to)

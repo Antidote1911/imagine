@@ -16789,6 +16789,21 @@ private slots:
         s->pathAt(0)->subpaths = {square(20, 20, 40), square(100, 100, 40)};
         s->pathEdited(QStringLiteral("essai"));
         w.setTool(Tool::AddAnchorPoint);
+        {
+            // Le point qu'un clic ajoute est choisi : Suppr le retire avec ses deux segments, et le sous-tracé s'ouvre là ;
+            // ni le tracé, ni le calque ne s'en vont (PhotoCraft #33039, #12703)
+            const int layers = s->doc().layerCount();
+            const size_t count = s->paths().size();
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 20}).toPoint());
+            QCOMPARE(s->paths()[0].path.subpaths[0].knots.size(), size_t(5));
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(s->paths().size() == count && s->doc().layerCount() == layers);
+            const img::Subpath& open = s->paths()[0].path.subpaths[0];
+            QVERIFY(!open.closed && open.knots.size() == 4 && open.knots[0].anchor.x == 60 && open.knots[3].anchor.x == 20);
+            s->undo();
+            s->undo();
+            s->setActivePath(0);
+        }
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(s->activePath(), 0);
         w.setTool(Tool::DeleteAnchorPoint); // un autre outil repart de son propre premier Échap (PhotoCraft 5484840798)

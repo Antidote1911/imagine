@@ -2484,6 +2484,27 @@ static void testPathExtras()
         sub.subpaths[0].op = PathOp::Intersect;
         CHECK(deleteSegment(sub, 0, 0) && !sub.subpaths[0].closed && sub.subpaths[0].op == PathOp::Intersect);
     }
+    // Suppr sur des points : chacun part avec ses deux segments (delete_anchor_and_segments)
+    {
+        Path p;
+        p.subpaths.push_back(polyline({{100, 300}, {300, 300}, {300, 500}, {100, 500}}, true));
+        Path two = p;
+        deleteKnotsAndSegments(p, {{0, 1}});
+        CHECK(p.subpaths.size() == 1 && !p.subpaths[0].closed && anchors(p.subpaths[0]) == (Pts{{300, 500}, {100, 500}, {100, 300}}));
+        // Deux points d'un sous-tracé fermé : le second change de rang quand le premier l'ouvre
+        deleteKnotsAndSegments(two, {{0, 0}, {0, 2}});
+        CHECK(two.subpaths.size() == 2 && anchors(two.subpaths[0]) == (Pts{{100, 500}}) && anchors(two.subpaths[1]) == (Pts{{300, 300}}));
+        // Un sous-tracé ouvert perd un bout, ou se coupe en deux ; sans point, il disparaît
+        Path line;
+        line.subpaths.push_back(polyline({{0, 0}, {10, 0}, {20, 0}, {30, 0}}, false));
+        line.subpaths.push_back(polyline({{1, 1}}, false));
+        line.subpaths[0].op = PathOp::Subtract;
+        deleteKnotsAndSegments(line, {{0, 0}, {1, 0}});
+        CHECK(line.subpaths.size() == 1 && anchors(line.subpaths[0]) == (Pts{{10, 0}, {20, 0}, {30, 0}}));
+        deleteKnotsAndSegments(line, {{0, 1}});
+        CHECK(line.subpaths.size() == 2 && anchors(line.subpaths[0]) == (Pts{{10, 0}}) && anchors(line.subpaths[1]) == (Pts{{30, 0}}));
+        CHECK(line.subpaths[1].op == PathOp::Subtract);
+    }
 
     // Symétrie d'après un tracé : chaque point se reflète par rapport au segment le plus proche (SymmetryAxis)
     {
