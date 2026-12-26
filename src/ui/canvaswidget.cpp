@@ -4768,6 +4768,13 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = tools_->artStyle;
             a.gray = !pixels;
+            a.roundness = std::clamp(b.roundness, 0.01f, 1.0f);
+            a.angle = b.angle;
+            a.flipX = b.flipX;
+            a.flipY = b.flipY;
+            a.tip = b.tip;
+            a.spacing = b.spacing;
+            a.across = b.spacingEnabled ? a.roundness : 1;
             a.white = pixels && session_->allColorsTargeted();
             a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(session_->history().index(), 0))));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
@@ -9329,6 +9336,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (isPerspectiveWarping() && drag_ == Drag::PerspectiveWarp) {
         if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint && art_) { // le trait s'arrête au pointeur et reste (PhotoCraft #31976)
+        pointerRelease();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::ShapeBox) {

@@ -17413,6 +17413,7 @@ static void testArtHistoryStrokes()
     {
         // Serré moyen, 12 px, Zone 50
         ArtHistorySettings s{.size = 12, .hardness = 1, .style = ArtStyle::TightMedium, .seed = 0xA7B157E0u ^ 3u};
+        s.spacing = 0.7f; // le pas de ces mesures
         const ArtStrokes g = generate(s, points, light);
         CHECK(g.strokes.size() == 66 && g.dabs.size() == 523);
         const ArtStroke a = g.strokes[1], b = g.strokes.back();
@@ -17424,13 +17425,14 @@ static void testArtHistoryStrokes()
     {
         // Lâche long, pointe douce, pression sur la taille : l'évènement sans pression ne produit rien
         ArtHistorySettings s{.size = 21, .opacity = 0.6f, .area = 30, .style = ArtStyle::LooseLong, .seed = 0xA7B157E0u ^ 13u, .pressureSize = true};
+        s.spacing = 0.7f;
         const ArtStrokes g = generate(s, points, light);
         CHECK(g.strokes.size() == 15 && g.dabs.size() == 213);
         const ArtStroke a = g.strokes[0], b = g.strokes.back();
         CHECK(a.len == 15 && near(a.sigma, 3.32f) && near(g.dabs[a.first].radius, 8.4f));
         CHECK(near(g.dabs[a.first + 14].x, 204.59906f) && near(g.dabs[a.first + 14].y, 35.243088f) && near(g.dabs[a.first + 14].theta, -0.17170718f));
         CHECK(b.len == 13 && near(b.x, 104.72761f) && near(g.dabs[b.first].radius, 4.2f) && near(g.dabs[b.first + 12].y, 159.03532f));
-        painted(s, {{60, 80, {34, 108, 98, 255}}, {100, 75, {39, 94, 132, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {54, 103, 153, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
+        painted(s, {{60, 80, {34, 108, 98, 255}}, {100, 75, {39, 94, 132, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {53, 103, 151, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
     }
     // Lâche bouclé, grande pointe, Tolérance 15, pression sur la taille et l'opacité
     painted({.size = 55, .hardness = 1, .area = 120, .tolerance = 0.15f, .style = ArtStyle::LooseCurl, .seed = 0xA7B157E0u ^ 23u, .pressureSize = true, .pressureOpacity = true},
@@ -25676,6 +25678,57 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
     return px;
 }
 
+
+
+// Pointe et Pas du Pinceau d'historique artistique (PhotoCraft #31944, #31192) : ligne continue au pas ordinaire, touches
+// séparées à un pas large, jamais plus fort que l'Opacité
+static void testArtHistoryTip()
+{
+    const Mask none;
+    Plane white;
+    white.pixels.fillRect({0, 0, 400, 300}, {255, 255, 255, 255});
+    const auto painted = [&](float spacing, float opacity, float roundness = 1, float hardness = 0) {
+        Plane red;
+        red.pixels.fillRect({0, 0, 400, 300}, {255, 0, 0, 255});
+        ArtHistorySettings s{.size = 21, .hardness = hardness, .opacity = opacity, .area = 0, .style = ArtStyle::LooseLong};
+        s.spacing = spacing;
+        s.roundness = roundness;
+        s.across = roundness;
+        ArtHistoryStroke stroke(red, white, s, {0, 0, 400, 300}, none, false);
+        stroke.begin(200, 150);
+        return red;
+    };
+    const auto along = [](const Plane& p) { // le plus fort de chaque anneau autour du clic
+        std::array<int, 80> rings{};
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (const auto r = static_cast<size_t>(std::hypot(static_cast<float>(x) + 0.5f - 200, static_cast<float>(y) + 0.5f - 150)); r < rings.size())
+                    rings[r] = std::max<int>(rings[r], p.pixelAt(x, y).g);
+        return rings;
+    };
+    const Plane full = painted(0.25f, 1), half = painted(0.25f, 0.5f);
+    for (const int v : along(full)) CHECK(v > 229);
+    const auto apart = along(painted(3, 1));
+    CHECK(apart[0] > 204 && apart[2] > 204);
+    for (size_t i = 20; i < 45; ++i) CHECK(apart[i] == 0);
+    CHECK(*std::max_element(apart.begin() + 58, apart.begin() + 68) > 204);
+    int most = 0, off = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 400; ++x) {
+            const int f = full.pixelAt(x, y).g, h = half.pixelAt(x, y).g;
+            most = std::max(most, h);
+            if (std::abs(2 * h - f) > 5) ++off;
+        }
+    CHECK(most > 114 && off == 0);
+    // Une pointe aplatie couvre moins qu'une ronde
+    const auto ink = [](const Plane& p) {
+        int64_t n = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x) n += p.pixelAt(x, y).g;
+        return n;
+    };
+    CHECK(ink(painted(0.25f, 1, 0.2f, 1)) < ink(painted(0.25f, 1, 1, 1)) * 3 / 4);
+}
 
 static void testArtHistoryColorModes()
 {
@@ -47555,6 +47608,7 @@ static void testFrequencySeparation()
     X(testSelectionBrush) \
     X(testArtHistory) \
     X(testArtHistoryStrokes) \
+    X(testArtHistoryTip) \
     X(testArtHistoryColorModes) \
     X(testOutlineDraft) \
     X(testMagnetic) \
