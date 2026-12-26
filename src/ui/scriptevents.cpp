@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -11,12 +12,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
 #include <QVBoxLayout>
+#include <algorithm>
 
 const std::vector<std::pair<QString, QString>>& scriptEventList()
 {
@@ -71,6 +73,19 @@ void ScriptEvents::save() const
     st.setValue(QStringLiteral("scriptEvents/bindings"), QJsonDocument(list).toJson(QJsonDocument::Compact));
 }
 
+bool ScriptEvents::contains(const ScriptBinding& binding) const
+{
+    // Un script se compare par le fichier qu'il désigne, quelle que soit l'écriture du chemin
+    const auto file = [](const QString& path) {
+        const QFileInfo info(path);
+        return info.exists() ? info.canonicalFilePath() : QDir::cleanPath(info.absoluteFilePath());
+    };
+    return std::ranges::any_of(bindings, [&](const ScriptBinding& b) {
+        if (b.event != binding.event || b.script.isEmpty() != binding.script.isEmpty()) return false;
+        return b.script.isEmpty() ? b.set == binding.set && b.action == binding.action : file(b.script) == file(binding.script);
+    });
+}
+
 std::vector<ScriptBinding> ScriptEvents::forEvent(const QString& event) const
 {
     std::vector<ScriptBinding> out;
@@ -107,14 +122,10 @@ ScriptEventsDialog::ScriptEventsDialog(QWidget* parent, const std::vector<img::A
     useScript_ = new QRadioButton(tr("Script :"));
     useScript_->setObjectName(QStringLiteral("scriptEventUseScript"));
     useScript_->setChecked(true);
-    auto* scriptRow = new QHBoxLayout;
-    script_ = new QLineEdit;
+    script_ = new QComboBox;
     script_->setObjectName(QStringLiteral("scriptEventScript"));
-    auto* browse = new QPushButton(tr("Parcourir…"));
-    browse->setObjectName(QStringLiteral("scriptEventBrowse"));
-    scriptRow->addWidget(script_, 1);
-    scriptRow->addWidget(browse);
-    form->addRow(useScript_, scriptRow);
+    form->addRow(useScript_, script_);
+    setScript({});
     useAction_ = new QRadioButton(tr("Action :"));
     useAction_->setObjectName(QStringLiteral("scriptEventUseAction"));
     auto* actionRow = new QHBoxLayout;
@@ -154,12 +165,8 @@ ScriptEventsDialog::ScriptEventsDialog(QWidget* parent, const std::vector<img::A
         refreshState();
     });
     connect(list_, &QListWidget::currentRowChanged, this, [this] { refreshState(); });
-    connect(browse, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), QSettings().value(QStringLiteral("scripts/lastDir")).toString(),
-                                                          tr("Fichiers de script (*.json *.txt)"));
-        if (path.isEmpty()) return;
-        QSettings().setValue(QStringLiteral("scripts/lastDir"), QFileInfo(path).absolutePath());
-        script_->setText(path);
+    connect(script_, &QComboBox::activated, this, [this](int row) {
+        if (row == script_->count() - 1) browseScript();
     });
     connect(addButton, &QPushButton::clicked, this, [this] { add(); });
     connect(remove, &QPushButton::clicked, this, [this] { removeSelected(); });
@@ -167,6 +174,33 @@ ScriptEventsDialog::ScriptEventsDialog(QWidget* parent, const std::vector<img::A
     connect(done, &QPushButton::clicked, this, &QDialog::accept);
     refreshActions();
     refreshList();
+}
+
+void ScriptEventsDialog::setScript(const QString& path)
+{
+    scriptPath_ = path;
+    script_->clear();
+    if (!path.isEmpty()) {
+        const QString name = QFileInfo(path).fileName();
+        script_->addItem(name.isEmpty() ? path : name, path);
+        script_->setItemData(0, path, Qt::ToolTipRole);
+        script_->insertSeparator(1);
+    }
+    script_->addItem(tr("Parcourir…"));
+    // Sans script, la liste reste vide : « Parcourir… » n'est jamais la valeur choisie
+    script_->setCurrentIndex(path.isEmpty() ? -1 : 0);
+}
+
+void ScriptEventsDialog::browseScript()
+{
+    script_->setCurrentIndex(scriptPath_.isEmpty() ? -1 : 0); // une boîte annulée ne change rien
+    // Dans le dossier du script choisi, sinon celui de Fichier › Scripts › Parcourir…
+    const QFileInfo current(scriptPath_);
+    const QString start = !scriptPath_.isEmpty() && current.dir().exists() ? current.absolutePath() : QSettings().value(QStringLiteral("scripts/lastDir")).toString();
+    const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), start, tr("Fichiers de script (*.json *.txt)"));
+    if (path.isEmpty()) return;
+    QSettings().setValue(QStringLiteral("scripts/lastDir"), QFileInfo(path).absolutePath());
+    setScript(path);
 }
 
 void ScriptEventsDialog::refreshActions()
@@ -193,7 +227,6 @@ void ScriptEventsDialog::refreshState()
     script_->setEnabled(on && useScript_->isChecked());
     set_->setEnabled(on && useAction_->isChecked() && set_->count() > 0);
     action_->setEnabled(on && useAction_->isChecked() && action_->count() > 0);
-    findChild<QPushButton*>(QStringLiteral("scriptEventBrowse"))->setEnabled(on && useScript_->isChecked());
     findChild<QPushButton*>(QStringLiteral("scriptEventsAdd"))->setEnabled(on);
     findChild<QPushButton*>(QStringLiteral("scriptEventsRemove"))->setEnabled(on && list_->currentRow() >= 0);
     findChild<QPushButton*>(QStringLiteral("scriptEventsRemoveAll"))->setEnabled(on && !events_.bindings.empty());
@@ -204,7 +237,7 @@ bool ScriptEventsDialog::add()
     ScriptBinding b;
     b.event = event_->currentData().toString();
     if (useScript_->isChecked()) {
-        b.script = script_->text().trimmed();
+        b.script = scriptPath_;
         if (b.script.isEmpty()) return false;
         b.name = QFileInfo(b.script).fileName();
     } else {
@@ -212,6 +245,10 @@ bool ScriptEventsDialog::add()
         b.set = set_->currentText();
         b.action = action_->currentText();
         b.name = tr("%1 (%2)").arg(b.action, b.set);
+    }
+    if (events_.contains(b)) {
+        QMessageBox::warning(this, windowTitle(), tr("Cet événement lance déjà ce script ou cette action."));
+        return false;
     }
     events_.bindings.push_back(std::move(b));
     // Ajouter active les événements, comme PhotoCraft

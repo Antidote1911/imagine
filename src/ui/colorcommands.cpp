@@ -152,7 +152,9 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
         h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, mode] { changeMode(mode, !actionsPanel_->playing(), false, !actionsPanel_->playing()); }});
     const std::pair<const char*, SampleType> depths[] = {{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}};
     for (const auto& [id, depth] : depths) h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, depth] { changeDepth(depth); }});
-    h.insert(QStringLiteral("image.mode.bitmap"), onSession(colorui::runBitmap));
+    h.insert(QStringLiteral("image.mode.bitmap"), {[this] {
+                 if (Session* s = idleSession()) colorui::runBitmap(this, s, tools_.pattern);
+             }});
     h.insert(QStringLiteral("image.mode.duotone"), onSession(colorui::runDuotone));
     h.insert(QStringLiteral("image.mode.colorTable"), onSession(colorui::runColorTable));
     h.insert(QStringLiteral("image.mode.indexedColor"), {[this] {

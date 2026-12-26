@@ -639,7 +639,7 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     colorNote_->setWordWrap(true);
     colorForm_->addRow(colorNote_);
     const img::IccProfilePtr own = img::embeddedProfile(session->doc().color);
-    documentProfile_ = new QLabel(own ? QString::fromStdString(own->description()) : tr("%1 sans profil").arg(colorui::modeName(mode)));
+    documentProfile_ = new QLabel(own ? QString::fromStdString(own->description()) : mode == img::ColorMode::Lab ? colorui::modeName(mode) : tr("%1 sans profil").arg(colorui::modeName(mode)));
     documentProfile_->setObjectName(QStringLiteral("printDocumentProfile"));
     colorForm_->addRow(tr("Profil du document :"), documentProfile_);
     handling_ = new QComboBox;

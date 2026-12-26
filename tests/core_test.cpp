@@ -2,6 +2,7 @@
 // d'affichage, géométrie.
 #include "dicomfixture.h"
 #include "psdstrict.h"
+#include "core/vibrancetables.h"
 #include "core/copyfile.h"
 #include "core/memory.h"
 #include "core/tilescratch.h"
@@ -75,6 +76,7 @@
 #include "core/frame.h"
 #include "core/pdfexport.h"
 #include "core/pdfimport.h"
+#include "core/pdfx.h"
 #include "core/pdfwriter.h"
 #include "core/postscript.h"
 #include "core/postscriptfont.h"
@@ -12732,7 +12734,7 @@ static void testSpatialAdjustments()
             src.layer(0).pixels.fillRect({x, 0, 1, h}, {uint8_t(60 + x % 140), uint8_t(90 + x % 94), 100, 255});
         if (depth != SampleType::U8) CHECK(convertDepth(src, depth, false, "Fond", "Fusion"));
         const FloatImage input = rendered(src, src.bounds());
-        for (auto kind : {K::ClarityDehaze, K::Light, K::Vibrance}) {
+        for (auto kind : {K::ClarityDehaze, K::Light}) {
             Document d = src;
             const int layer = d.addLayer("Réglage");
             Adjustment a{.kind = kind};
@@ -12744,9 +12746,6 @@ static void testSpatialAdjustments()
                 cr.shadows = a.shadows = 40;
                 cr.whites = a.whites = 9;
                 cr.blacks = a.blacks = -12;
-            } else if (kind == K::Vibrance) {
-                cr.temperature = a.temperature = 35;
-                cr.tint = a.tint = -12;
             } else {
                 a.clarity = 46;
                 a.dehaze = 22;
@@ -14207,6 +14206,87 @@ static void testGradientBake()
     img::Adjustment perceptual = classic;
     perceptual.gradientMethod = GradientMethod::Perceptual;
     CHECK(img::adjustColor(perceptual, {128, 128, 128, 255}).r + 20 < img::adjustColor(classic, {128, 128, 128, 255}).r);
+}
+
+static void testInkGradient()
+{
+    using namespace img;
+    // Transparence d'un remplissage en Lisse (PhotoCraft #27126) : la courbe de l'outil, à tout lissage
+    const std::vector<std::pair<float, float>> fade{{0, 1.f}, {1, 0.f}};
+    const auto at = [](const std::vector<std::pair<float, float>>& st, float t) {
+        for (size_t k = 0; k + 1 < st.size(); ++k)
+            if (t >= st[k].first && t <= st[k + 1].first && st[k + 1].first > st[k].first)
+                return st[k].second + (st[k + 1].second - st[k].second) * (t - st[k].first) / (st[k + 1].first - st[k].first);
+        return st.back().second;
+    };
+    const auto tool = bakeSmoothToolOpacity(fade, {}, false);
+    for (const float smooth : {0.f, 1.f})
+        for (const float t : {.25f, .5f, .75f}) CHECK(std::abs(at(bakeFillOpacity(fade, {}, smooth, GradientMethod::Smooth), t) - at(tool, t)) < 1e-4f);
+    CHECK(std::abs(at(tool, .5f) - .5f) > .05f);
+    CHECK(bakeFillOpacity(fade, {.504f}, 1, GradientMethod::Smooth) == bakeFillOpacity(fade, {}, 1, GradientMethod::Smooth)); // 50 % une fois enregistré
+    CHECK(bakeFillOpacity(fade, {.3f}, 1, GradientMethod::Smooth) == bakeGradientOpacity(fade, {.3f}, 1, GradientMethod::Smooth));
+    CHECK(bakeFillOpacity(fade, {}, 1, GradientMethod::Classic) == bakeGradientOpacity(fade, {}, 1, GradientMethod::Classic));
+    // Une bande plus fine que deux échantillons, et deux arrêts confondus : une marche
+    const auto band = bakeFillOpacity({{0, 1.f}, {.503f, 1.f}, {.505f, 0.f}, {.507f, 1.f}, {.8f, 1.f}, {.8f, .2f}, {1, .2f}}, {}, 1, GradientMethod::Smooth);
+    CHECK(at(band, .505f) < 1e-4f && at(band, .5f) > .999f && at(band, .51f) > .999f);
+    CHECK(at(band, .7999f) > .99f && at(band, .8001f) < .21f);
+    CHECK(std::ranges::is_sorted(band, {}, &std::pair<float, float>::first));
+
+    // Classique en CMJN (#28532) : chaque encre avance seule, du premier arrêt au second
+    DocumentColor c;
+    c.format = {ColorMode::Cmyk, SampleType::U16};
+    c.setProfile(IccProfile::builtin("coated-cmyk"));
+    const std::array<float, 3> red{1, 0, 0}, blue{0, 0, 1};
+    const auto a = rgbToCmyk(red, c.cmyk.get()), b = rgbToCmyk(blue, c.cmyk.get());
+    const auto expected = [&](size_t i, float u) { return a[i] + (b[i] - a[i]) * classicWeight(u); };
+    CHECK(std::abs(classicWeight(.25f) - .203125f) < 1e-6f);
+    GradientOptions o;
+    o.dither = false;
+    const GradientPreset preset{.colors = {{0, GradientPreset::Source::Foreground, {}}, {1, GradientPreset::Source::Background, {}}}, .smoothness = 1};
+    CHECK(setInkToolGradient(o, c, preset, red, blue, GradientMethod::Classic, true));
+    Document d(100, 1);
+    d.color = c;
+    Layer l;
+    l.pixels.setColor(std::make_shared<const DocumentColor>(c));
+    fillGradient(l, {0, 0, 100, 1}, {.5f, 0}, {100.5f, 0}, o, {});
+    std::vector<float> px(500);
+    readNative(l.pixels, c, {0, 0, 100, 1}, px.data());
+    for (const int x : {26, 51, 76})
+        for (size_t i = 0; i < 4; ++i) CHECK(std::abs(px[static_cast<size_t>(x) * 5 + i] - expected(i, (static_cast<float>(x) - 1) / 100)) < .002f);
+    // À moitié, sur un pixel vide : les mêmes encres, sous une demi-opacité
+    Layer half;
+    half.pixels.setColor(std::make_shared<const DocumentColor>(c));
+    o.fill.opacity = .5f;
+    fillGradient(half, {0, 0, 100, 1}, {.5f, 0}, {100.5f, 0}, o, {});
+    std::vector<float> faint(500);
+    readNative(half.pixels, c, {0, 0, 100, 1}, faint.data());
+    for (size_t i = 0; i < 4; ++i) CHECK(std::abs(faint[51 * 5 + i] - px[51 * 5 + i]) < 1e-3f);
+    CHECK(std::abs(faint[51 * 5 + 4] - .5f) < .01f);
+    // Ce qui n'a pas été mesuré garde sa rampe
+    const auto refused = [&](const auto& change) {
+        GradientOptions other;
+        other.dither = false;
+        GradientPreset g = preset;
+        DocumentColor color = c;
+        GradientMethod method = GradientMethod::Classic;
+        change(other, g, color, method);
+        return !setInkToolGradient(other, color, g, red, blue, method, true) && other.inkStops.empty();
+    };
+    CHECK(refused([](auto& v, auto&, auto&, auto&) { v.dither = true; }));
+    CHECK(refused([](auto& v, auto&, auto&, auto&) { v.fill.mode = BlendMode::Multiply; }));
+    CHECK(refused([](auto&, auto& g, auto&, auto&) { g.smoothness = .5f; }));
+    CHECK(refused([](auto&, auto& g, auto&, auto&) { g.opacity = {{0, 1.f}, {1, 0.f}}; }));
+    CHECK(refused([](auto&, auto&, auto& color, auto&) { color.format.sample = SampleType::F32; }));
+    CHECK(refused([](auto&, auto&, auto&, auto& method) { method = GradientMethod::Smooth; }));
+    // Le calque de remplissage : la même rampe
+    Layer fill;
+    fill.fill = std::make_shared<const FillContent>(FillContent{.kind = FillContent::Kind::Gradient, .stops = {{0, red}, {1, blue}}, .smoothness = 1, .angle = 0});
+    std::vector<float> layer(500);
+    fillNative(fill, {0, 0, 100, 1}, c, {0, 0, 100, 1}, layer.data());
+    for (const int x : {25, 50, 75}) {
+        const float u = fillGradientPosition(*fill.fill, {0, 0, 100, 1}, static_cast<float>(x) + .5f, .5f);
+        for (size_t i = 0; i < 4; ++i) CHECK(std::abs(layer[static_cast<size_t>(x) * 5 + i] - expected(i, u)) < .002f);
+    }
 }
 
 static void testTurnAdjustmentMask()
@@ -19739,6 +19819,21 @@ static void testSaveForWeb()
     CHECK(r.transparent == static_cast<int>(r.palette.size()) - 1 && r.indices[2] == r.transparent);
     CHECK(r.palette[r.indices[0]] == (Rgb8{255, 0, 0}) && r.palette[r.indices[1]] == (Rgb8{0, 255, 0}));
     CHECK(r.palette[r.indices[3]] == (Rgb8{102, 102, 102})); // 60 % de noir sur le blanc
+    // GIF avec perte : une suite prend les couleurs proches de la sienne, ligne par ligne, jamais à travers le transparent
+    {
+        const auto gray = [](int v, float a = 1) { return RgbaF{v / 255.f, v / 255.f, v / 255.f, a}; };
+        const std::vector<RgbaF> steps{gray(100), gray(104), gray(108), gray(100, 0), gray(104), gray(108), gray(108), gray(108)};
+        Settings l = s;
+        const Indexed exact = reduce(steps, 4, l);
+        l.lossy = 7; // 4 niveaux d'écart font une distance de 6,9
+        const Indexed joined = reduce(steps, 4, l);
+        const auto shown = [](const Indexed& x, size_t i) { return x.palette[x.indices[i]][0]; };
+        CHECK(shown(exact, 1) == 104 && shown(exact, 5) == 108);
+        CHECK(shown(joined, 0) == 100 && shown(joined, 1) == 100 && shown(joined, 2) == 108); // comparé à la couleur de la suite
+        CHECK(joined.indices[3] == joined.transparent && shown(joined, 4) == 104 && shown(joined, 7) == 104);
+        l.format = Format::Png8;
+        CHECK(reduce(steps, 4, l).indices == exact.indices);
+    }
     // Sans transparence : tout sur le cache, pas d'entrée transparente
     s.transparency = false;
     r = reduce(px, 2, s);
@@ -19839,6 +19934,55 @@ static void testResizeFilters()
         resizeDocument(half, 200, 150, Resample::PreserveDetails);
         resizeDocument(sharper, 200, 150, Resample::BicubicSharper);
         for (int x = 46; x < 54; ++x) CHECK(half.layer(0).pixelAt(x, 10) == sharper.layer(0).pixelAt(x, 10));
+    }
+    // Réduire le bruit (PhotoCraft #14792) : la moyenne 3 × 3 pesée par l'alpha, après l'agrandissement ; l'alpha reste
+    for (const SampleType sample : {SampleType::U8, SampleType::U16}) {
+        Document grain(24, 18);
+        grain.color.format.sample = sample;
+        grain.addLayer("Grain");
+        Layer& l = grain.layer(0);
+        if (sample != SampleType::U8) l.pixels.setColor(std::make_shared<const DocumentColor>(grain.color));
+        for (int y = 0; y < 18; ++y)
+            for (int x = 0; x < 20; ++x) { // les quatre dernières colonnes restent vides
+                const auto v = static_cast<uint8_t>((x * 73 + y * 151 + x * y * 29) % 256);
+                l.pixels.fillRect({x, y, 1, 1}, {v, static_cast<uint8_t>(255 - v), 90, 255});
+            }
+        Document plain = grain, full = grain, some = grain, other = grain, bicubic = grain, less = grain, lessPlain = grain;
+        resizeDocument(plain, 60, 45, Resample::PreserveDetails);
+        resizeDocument(full, 60, 45, Resample::PreserveDetails, true, 100);
+        resizeDocument(some, 60, 45, Resample::PreserveDetails, true, 40);
+        const auto at = [](const Document& d, int x, int y) { return d.layer(0).pixelAt(std::clamp(x, 0, 59), std::clamp(y, 0, 44)); };
+        int wrong = 0, moved = 0;
+        for (int y = 0; y < 45; ++y)
+            for (int x = 0; x < 60; ++x) {
+                const Rgba8 c = at(plain, x, y), a = at(full, x, y), b = at(some, x, y);
+                wrong += a.a != c.a || b.a != c.a;
+                if (c.a != 255) continue;
+                double sum = 0, weight = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const Rgba8 p = at(plain, x + dx, y + dy);
+                        const double k = (2 - std::abs(dx)) * (2 - std::abs(dy));
+                        sum += k * p.r; // prémultiplié
+                        weight += k * p.a / 255;
+                    }
+                wrong += std::abs(a.r - sum / weight) > 1.6 || std::abs(b.r - (c.r * .6 + sum / weight * .4)) > 1.6;
+                moved += a.r != c.r;
+            }
+        CHECK(wrong == 0 && moved > 1500);
+        // Sans effet avec une autre méthode, ou en réduisant
+        resizeDocument(bicubic, 60, 45, Resample::Automatic, true, 100);
+        resizeDocument(other, 60, 45, Resample::Automatic);
+        CHECK(at(bicubic, 20, 20) == at(other, 20, 20) && at(bicubic, 21, 20) == at(other, 21, 20));
+        resizeDocument(less, 12, 9, Resample::PreserveDetails, true, 100);
+        resizeDocument(lessPlain, 12, 9, Resample::PreserveDetails);
+        CHECK(less.layer(0).pixelAt(5, 5) == lessPlain.layer(0).pixelAt(5, 5));
+        // L'aperçu, sur une partie de l'image
+        if (sample != SampleType::U8) continue;
+        std::vector<uint8_t> seen(20 * 20 * 4), exact(seen.size());
+        CHECK(previewImageSize(grain, 60, 45, Resample::PreserveDetails, {10, 12, 20, 20}, seen.data(), 80, nullptr, true, 100));
+        full.composite({10, 12, 20, 20}, exact.data(), 80);
+        CHECK(seen == exact);
     }
     // Un axe qui touche la zone de travail répète son bord, l'autre garde sa couverture
     Document wide(400, 300);
@@ -22297,6 +22441,28 @@ static void testAlign()
     const AlignResult r = alignLayers(d, {a, b}, AlignEdge::Left);
     CHECK(!r.ok && !r.error.empty() && contentBounds(d.layer(a)).x == 0);
     // Moins de trois calques : pas de répartition
+    {
+        // Espaces égaux : l'ordre est celui des bords de tête, même quand un calque en couvre d'autres ; à égalité, celui des
+        // calques ; un demi-pixel va vers la droite, même en reculant (PhotoCraft #30478, #30486)
+        const auto spread = [](const std::vector<std::pair<int, int>>& spans, int kind) {
+            Document e(400, 100);
+            std::vector<int> ids;
+            for (const auto& [lo, hi] : spans) {
+                e.addLayer("Bande");
+                std::vector<uint8_t> px(static_cast<size_t>(hi - lo) * 4 * 4, 255);
+                e.layer(e.layerCount() - 1).pixels.writeRect({lo, 0, hi - lo, 4}, px.data(), (hi - lo) * 4);
+                ids.push_back(e.layerCount() - 1);
+            }
+            CHECK(distributeLayers(e, ids, kind).ok);
+            std::vector<int> out;
+            for (int i : ids) out.push_back(contentBounds(e.layer(i)).x);
+            return out;
+        };
+        CHECK(spread({{0, 300}, {50, 70}, {350, 370}}, 6) == (std::vector<int>{0, 315, 350}));
+        CHECK(spread({{0, 390}, {50, 70}, {350, 370}}, 6) == (std::vector<int>{0, 360, 350}));
+        CHECK(spread({{20, 40}, {100, 140}, {100, 120}, {300, 320}}, 6) == (std::vector<int>{20, 107, 213, 300}));
+        CHECK(spread({{0, 10}, {30, 40}, {45, 55}}, 3) == (std::vector<int>{0, 23, 45}));
+    }
     CHECK(!distributeLayers(d, {a, c}, 0).ok);
 }
 
@@ -23808,10 +23974,11 @@ static void testActionsAtn()
         }
     }
 
-    // Contracter garde le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973)
+    // Contracter et Étendre gardent le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973, #26985)
+    for (const char* command : {"select.modify.contract", "select.modify.expand"})
     for (const auto& values : {std::vector<std::string>{"s:7", "b:1"}, {"s:7", "b:0"}, {"s:7"}}) {
         ActionStep s;
-        s.command = "select.modify.contract";
+        s.command = command;
         s.values = values;
         atn::Report written;
         const auto bytes = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written);
@@ -23893,7 +24060,8 @@ static void testActionsAtn()
             CHECK(raw && std::string(raw->begin() + 4, raw->begin() + 12) == std::string("long") + event);
         };
         for (const atn::ImageSize& z : {atn::ImageSize{.width = 640, .method = Resample::Automatic}, atn::ImageSize{.width = 33.33, .height = 50, .percent = true, .method = Resample::Nearest},
-                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails, .scaleStyles = true}, atn::ImageSize{.resolution = 118.11}})
+                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails, .scaleStyles = true}, atn::ImageSize{.resolution = 118.11},
+                                        atn::ImageSize{.width = 200, .percent = true, .method = Resample::PreserveDetails, .noise = 40}})
             native("image.imageSize", {atn::value(z)}, "ImgS");
         for (const atn::CanvasSize& z : {atn::CanvasSize{.width = -20, .height = 0, .hasWidth = true, .hasHeight = true, .relative = true, .anchorX = 1, .anchorY = -1, .color = 'w'},
                                          atn::CanvasSize{.width = 150.5, .hasWidth = true, .percent = true}, atn::CanvasSize{.height = 72, .hasHeight = true, .points = true, .color = 'c', .custom = {12 / 255.0f, 0.5f, 1}}})
@@ -24749,6 +24917,144 @@ static void testGlowAlphaAndFlatContour()
     for (int k = 0; k < 15; ++k) CHECK(std::abs(cover(px30, 29 - k) - row30[k]) <= 2);
 }
 
+// Vibrance (PhotoCraft #18836, #18837, #28967) : valeurs mesurées dans l'application de référence, à 3 niveaux près.
+// Une ligne : température, teinte, vibrance, saturation, couleur, résultat
+static void testVibranceTables()
+{
+    static constexpr int kMeasured[][10] = {
+        {0, 0, 100, 0, 200, 40, 40, 211, 0, 0}, {0, 0, 100, 0, 40, 160, 60, 0, 171, 0}, {0, 0, 100, 0, 40, 60, 200, 0, 0, 206},
+        {0, 0, 100, 0, 220, 200, 40, 227, 204, 0}, {0, 0, 100, 0, 40, 190, 200, 0, 192, 209}, {0, 0, 100, 0, 190, 50, 180, 202, 0, 190},
+        {0, 0, 100, 0, 220, 170, 140, 237, 163, 110}, {0, 0, 100, 0, 140, 120, 100, 157, 119, 68}, {0, 0, 100, 0, 40, 80, 120, 0, 54, 130},
+        {0, 0, 100, 0, 160, 170, 185, 120, 153, 192}, {0, 0, 100, 0, 120, 125, 135, 90, 109, 141}, {0, 0, 50, 0, 200, 40, 40, 205, 21, 21},
+        {0, 0, 50, 0, 40, 160, 60, 0, 165, 11}, {0, 0, 50, 0, 40, 60, 200, 0, 25, 203}, {0, 0, 50, 0, 220, 200, 40, 224, 202, 0},
+        {0, 0, 50, 0, 40, 190, 200, 0, 192, 204}, {0, 0, 50, 0, 190, 50, 180, 196, 0, 185}, {0, 0, 50, 0, 220, 170, 140, 225, 169, 134},
+        {0, 0, 50, 0, 140, 120, 100, 146, 121, 93}, {0, 0, 50, 0, 40, 80, 120, 0, 72, 125}, {0, 0, 50, 0, 160, 170, 185, 151, 166, 188},
+        {0, 0, 50, 0, 120, 125, 135, 114, 122, 137}, {0, 0, -50, 0, 200, 40, 40, 176, 76, 76}, {0, 0, -50, 0, 40, 160, 60, 84, 141, 89},
+        {0, 0, -50, 0, 40, 60, 200, 98, 104, 188}, {0, 0, -50, 0, 220, 200, 40, 207, 192, 109}, {0, 0, -50, 0, 40, 190, 200, 123, 180, 185},
+        {0, 0, -50, 0, 190, 50, 180, 169, 93, 163}, {0, 0, -50, 0, 220, 170, 140, 196, 168, 154}, {0, 0, -50, 0, 140, 120, 100, 121, 111, 102},
+        {0, 0, -50, 0, 40, 80, 120, 68, 82, 103}, {0, 0, -50, 0, 160, 170, 185, 164, 169, 176}, {0, 0, -50, 0, 120, 125, 135, 121, 123, 127},
+        {0, 0, -100, 0, 200, 40, 40, 151, 89, 89}, {0, 0, -100, 0, 40, 160, 60, 94, 119, 96}, {0, 0, -100, 0, 40, 60, 200, 120, 123, 175},
+        {0, 0, -100, 0, 220, 200, 40, 193, 183, 134}, {0, 0, -100, 0, 40, 190, 200, 142, 165, 168}, {0, 0, -100, 0, 190, 50, 180, 147, 106, 143},
+        {0, 0, -100, 0, 220, 170, 140, 171, 160, 154}, {0, 0, -100, 0, 140, 120, 100, 102, 99, 97}, {0, 0, -100, 0, 40, 80, 120, 72, 77, 84},
+        {0, 0, -100, 0, 160, 170, 185, 163, 164, 165}, {0, 0, -100, 0, 120, 125, 135, 119, 119, 120}, {0, 0, 0, 50, 200, 40, 40, 226, 0, 0},
+        {0, 0, 0, 50, 40, 160, 60, 0, 168, 0}, {0, 0, 0, 50, 40, 60, 200, 17, 54, 224}, {0, 0, 0, 50, 220, 200, 40, 224, 200, 0},
+        {0, 0, 0, 50, 40, 190, 200, 0, 196, 210}, {0, 0, 0, 50, 190, 50, 180, 212, 0, 200}, {0, 0, 0, 50, 220, 170, 140, 237, 161, 104},
+        {0, 0, 0, 50, 140, 120, 100, 147, 118, 86}, {0, 0, 0, 50, 40, 80, 120, 0, 82, 137}, {0, 0, 0, 50, 160, 170, 185, 156, 171, 192},
+        {0, 0, 0, 50, 120, 125, 135, 118, 125, 140}, {0, 0, 0, 100, 200, 40, 40, 246, 0, 0}, {0, 0, 0, 100, 40, 160, 60, 0, 175, 0},
+        {0, 0, 0, 100, 40, 60, 200, 0, 50, 239}, {0, 0, 0, 100, 220, 200, 40, 224, 200, 0}, {0, 0, 0, 100, 40, 190, 200, 0, 201, 219},
+        {0, 0, 0, 100, 190, 50, 180, 229, 0, 215}, {0, 0, 0, 100, 220, 170, 140, 252, 152, 39}, {0, 0, 0, 100, 140, 120, 100, 154, 117, 70},
+        {0, 0, 0, 100, 40, 80, 120, 0, 84, 152}, {0, 0, 0, 100, 160, 170, 185, 152, 171, 198}, {0, 0, 0, 100, 120, 125, 135, 115, 125, 144},
+        {0, 0, 0, -50, 200, 40, 40, 162, 78, 78}, {0, 0, 0, -50, 40, 160, 60, 103, 150, 107}, {0, 0, 0, -50, 40, 60, 200, 60, 68, 159},
+        {0, 0, 0, -50, 220, 200, 40, 209, 200, 157}, {0, 0, 0, -50, 40, 190, 200, 131, 183, 188}, {0, 0, 0, -50, 190, 50, 180, 159, 87, 153},
+        {0, 0, 0, -50, 220, 170, 140, 202, 177, 165}, {0, 0, 0, -50, 140, 120, 100, 132, 122, 112}, {0, 0, 0, -50, 40, 80, 120, 62, 78, 100},
+        {0, 0, 0, -50, 160, 170, 185, 164, 170, 177}, {0, 0, 0, -50, 120, 125, 135, 122, 125, 130}, {0, 0, 0, -100, 200, 40, 40, 103, 103, 103},
+        {0, 0, 0, -100, 40, 160, 60, 139, 139, 139}, {0, 0, 0, -100, 40, 60, 200, 76, 76, 76}, {0, 0, 0, -100, 220, 200, 40, 200, 200, 200},
+        {0, 0, 0, -100, 40, 190, 200, 174, 174, 174}, {0, 0, 0, -100, 190, 50, 180, 112, 112, 112}, {0, 0, 0, -100, 220, 170, 140, 183, 183, 183},
+        {0, 0, 0, -100, 140, 120, 100, 124, 124, 124}, {0, 0, 0, -100, 40, 80, 120, 76, 76, 76}, {0, 0, 0, -100, 160, 170, 185, 169, 169, 169},
+        {0, 0, 0, -100, 120, 125, 135, 125, 125, 125}, {50, 0, 0, 0, 36, 36, 36, 71, 56, 31}, {50, 0, 0, 0, 73, 73, 73, 130, 106, 66},
+        {50, 0, 0, 0, 109, 109, 109, 182, 151, 100}, {50, 0, 0, 0, 146, 146, 146, 217, 186, 139}, {50, 0, 0, 0, 182, 182, 182, 240, 214, 177},
+        {50, 0, 0, 0, 219, 219, 219, 255, 238, 216}, {100, 0, 0, 0, 36, 36, 36, 96, 72, 25}, {100, 0, 0, 0, 73, 73, 73, 169, 130, 57},
+        {100, 0, 0, 0, 109, 109, 109, 220, 173, 95}, {100, 0, 0, 0, 146, 146, 146, 246, 202, 137}, {100, 0, 0, 0, 182, 182, 182, 255, 224, 177},
+        {100, 0, 0, 0, 219, 219, 219, 255, 242, 216}, {-50, 0, 0, 0, 36, 36, 36, 2, 44, 82}, {-50, 0, 0, 0, 73, 73, 73, 28, 87, 147},
+        {-50, 0, 0, 0, 109, 109, 109, 74, 126, 194}, {-50, 0, 0, 0, 146, 146, 146, 127, 163, 222}, {-50, 0, 0, 0, 182, 182, 182, 172, 196, 240},
+        {-50, 0, 0, 0, 219, 219, 219, 214, 226, 251}, {-100, 0, 0, 0, 36, 36, 36, 0, 54, 200}, {-100, 0, 0, 0, 73, 73, 73, 38, 110, 247},
+        {-100, 0, 0, 0, 109, 109, 109, 129, 158, 255}, {-100, 0, 0, 0, 146, 146, 146, 178, 193, 255}, {-100, 0, 0, 0, 182, 182, 182, 211, 219, 255},
+        {-100, 0, 0, 0, 219, 219, 219, 240, 243, 255}, {0, 50, 0, 0, 36, 36, 36, 43, 35, 49}, {0, 50, 0, 0, 73, 73, 73, 85, 71, 94},
+        {0, 50, 0, 0, 109, 109, 109, 125, 106, 138}, {0, 50, 0, 0, 146, 146, 146, 163, 143, 176}, {0, 50, 0, 0, 182, 182, 182, 197, 180, 208},
+        {0, 50, 0, 0, 219, 219, 219, 229, 218, 237}, {0, 100, 0, 0, 36, 36, 36, 54, 29, 86}, {0, 100, 0, 0, 73, 73, 73, 101, 64, 152},
+        {0, 100, 0, 0, 109, 109, 109, 141, 102, 200}, {0, 100, 0, 0, 146, 146, 146, 174, 144, 227}, {0, 100, 0, 0, 182, 182, 182, 203, 182, 243},
+        {0, 100, 0, 0, 219, 219, 219, 230, 218, 253}, {0, -50, 0, 0, 36, 36, 36, 36, 47, 34}, {0, -50, 0, 0, 73, 73, 73, 73, 92, 70},
+        {0, -50, 0, 0, 109, 109, 109, 109, 135, 105}, {0, -50, 0, 0, 146, 146, 146, 146, 173, 143}, {0, -50, 0, 0, 182, 182, 182, 182, 206, 179},
+        {0, -50, 0, 0, 219, 219, 219, 220, 236, 217}, {0, -100, 0, 0, 36, 36, 36, 11, 71, 29}, {0, -100, 0, 0, 73, 73, 73, 38, 130, 63},
+        {0, -100, 0, 0, 109, 109, 109, 73, 179, 98}, {0, -100, 0, 0, 146, 146, 146, 121, 212, 139}, {0, -100, 0, 0, 182, 182, 182, 166, 234, 178},
+        {0, -100, 0, 0, 219, 219, 219, 210, 250, 216}, {50, 0, 0, 0, 200, 40, 40, 255, 64, 19}, {50, 0, 0, 0, 40, 160, 60, 134, 203, 39},
+        {50, 0, 0, 0, 40, 60, 200, 107, 96, 197}, {50, 0, 0, 0, 220, 200, 40, 255, 218, 36}, {50, 0, 0, 0, 40, 190, 200, 164, 225, 192},
+        {50, 0, 0, 0, 190, 50, 180, 254, 98, 168}, {50, 0, 0, 0, 220, 170, 140, 255, 196, 139}, {50, 0, 0, 0, 140, 120, 100, 214, 160, 90},
+        {50, 0, 0, 0, 128, 128, 128, 202, 170, 120}, {50, 0, 0, 0, 40, 80, 120, 104, 115, 116}, {50, 0, 0, 0, 160, 170, 185, 225, 207, 179},
+        {50, 0, 0, 0, 120, 125, 135, 194, 168, 128}, {100, 0, 0, 0, 200, 40, 40, 255, 77, 21}, {100, 0, 0, 0, 40, 160, 60, 170, 223, 30},
+        {100, 0, 0, 0, 40, 60, 200, 143, 120, 195}, {100, 0, 0, 0, 220, 200, 40, 255, 221, 56}, {100, 0, 0, 0, 40, 190, 200, 194, 237, 193},
+        {100, 0, 0, 0, 190, 50, 180, 255, 132, 166}, {100, 0, 0, 0, 220, 170, 140, 255, 204, 143}, {100, 0, 0, 0, 140, 120, 100, 246, 178, 86},
+        {100, 0, 0, 0, 128, 128, 128, 235, 189, 117}, {100, 0, 0, 0, 40, 80, 120, 142, 140, 112}, {100, 0, 0, 0, 160, 170, 185, 248, 220, 178},
+        {100, 0, 0, 0, 120, 125, 135, 229, 188, 124}, {-50, 0, 0, 0, 200, 40, 40, 195, 53, 110}, {-50, 0, 0, 0, 40, 160, 60, 0, 181, 145},
+        {-50, 0, 0, 0, 40, 60, 200, 45, 82, 252}, {-50, 0, 0, 0, 220, 200, 40, 182, 217, 147}, {-50, 0, 0, 0, 40, 190, 200, 112, 189, 249},
+        {-50, 0, 0, 0, 190, 50, 180, 154, 91, 244}, {-50, 0, 0, 0, 220, 170, 140, 193, 192, 218}, {-50, 0, 0, 0, 140, 120, 100, 112, 139, 186},
+        {-50, 0, 0, 0, 128, 128, 128, 102, 146, 211}, {-50, 0, 0, 0, 40, 80, 120, 0, 92, 204}, {-50, 0, 0, 0, 160, 170, 185, 156, 184, 242},
+        {-50, 0, 0, 0, 120, 125, 135, 96, 142, 215}, {-100, 0, 0, 0, 200, 40, 40, 166, 94, 228}, {-100, 0, 0, 0, 40, 160, 60, 0, 182, 246},
+        {-100, 0, 0, 0, 40, 60, 200, 118, 129, 255}, {-100, 0, 0, 0, 220, 200, 40, 170, 227, 242}, {-100, 0, 0, 0, 40, 190, 200, 212, 221, 255},
+        {-100, 0, 0, 0, 190, 50, 180, 144, 140, 255}, {-100, 0, 0, 0, 220, 170, 140, 205, 214, 255}, {-100, 0, 0, 0, 140, 120, 100, 143, 169, 255},
+        {-100, 0, 0, 0, 128, 128, 128, 157, 177, 255}, {-100, 0, 0, 0, 40, 80, 120, 91, 125, 255}, {-100, 0, 0, 0, 160, 170, 185, 203, 211, 255},
+        {-100, 0, 0, 0, 120, 125, 135, 155, 175, 255}, {0, 50, 0, 0, 200, 40, 40, 212, 27, 62}, {0, 50, 0, 0, 40, 160, 60, 81, 158, 88},
+        {0, 50, 0, 0, 40, 60, 200, 56, 58, 224}, {0, 50, 0, 0, 220, 200, 40, 238, 194, 79}, {0, 50, 0, 0, 40, 190, 200, 114, 184, 223},
+        {0, 50, 0, 0, 190, 50, 180, 195, 46, 208}, {0, 50, 0, 0, 220, 170, 140, 229, 170, 170}, {0, 50, 0, 0, 140, 120, 100, 157, 117, 128},
+        {0, 50, 0, 0, 128, 128, 128, 145, 125, 158}, {0, 50, 0, 0, 40, 80, 120, 56, 77, 149}, {0, 50, 0, 0, 160, 170, 185, 176, 168, 211},
+        {0, 50, 0, 0, 120, 125, 135, 137, 122, 165}, {0, 100, 0, 0, 200, 40, 40, 226, 0, 113}, {0, 100, 0, 0, 40, 160, 60, 119, 154, 152},
+        {0, 100, 0, 0, 40, 60, 200, 75, 69, 254}, {0, 100, 0, 0, 220, 200, 40, 247, 188, 153}, {0, 100, 0, 0, 40, 190, 200, 167, 184, 249},
+        {0, 100, 0, 0, 190, 50, 180, 179, 73, 247}, {0, 100, 0, 0, 220, 170, 140, 237, 169, 222}, {0, 100, 0, 0, 140, 120, 100, 172, 113, 192},
+        {0, 100, 0, 0, 128, 128, 128, 159, 124, 215}, {0, 100, 0, 0, 40, 80, 120, 73, 71, 208}, {0, 100, 0, 0, 160, 170, 185, 186, 170, 245},
+        {0, 100, 0, 0, 120, 125, 135, 151, 122, 220}, {0, -50, 0, 0, 200, 40, 40, 216, 63, 31}, {0, -50, 0, 0, 40, 160, 60, 0, 187, 51},
+        {0, -50, 0, 0, 40, 60, 200, 35, 81, 199}, {0, -50, 0, 0, 220, 200, 40, 214, 224, 29}, {0, -50, 0, 0, 40, 190, 200, 0, 217, 194},
+        {0, -50, 0, 0, 190, 50, 180, 205, 75, 177}, {0, -50, 0, 0, 220, 170, 140, 224, 195, 136}, {0, -50, 0, 0, 140, 120, 100, 144, 147, 95},
+        {0, -50, 0, 0, 128, 128, 128, 128, 155, 124}, {0, -50, 0, 0, 40, 80, 120, 22, 100, 118}, {0, -50, 0, 0, 160, 170, 185, 160, 195, 181},
+        {0, -50, 0, 0, 120, 125, 135, 119, 152, 131}, {0, -100, 0, 0, 200, 40, 40, 233, 100, 6}, {0, -100, 0, 0, 40, 160, 60, 0, 225, 40},
+        {0, -100, 0, 0, 40, 60, 200, 0, 118, 196}, {0, -100, 0, 0, 220, 200, 40, 169, 249, 65}, {0, -100, 0, 0, 40, 190, 200, 0, 245, 176},
+        {0, -100, 0, 0, 190, 50, 180, 217, 122, 172}, {0, -100, 0, 0, 220, 170, 140, 203, 230, 135}, {0, -100, 0, 0, 140, 120, 100, 121, 191, 88},
+        {0, -100, 0, 0, 128, 128, 128, 98, 198, 120}, {0, -100, 0, 0, 40, 80, 120, 0, 140, 115}, {0, -100, 0, 0, 160, 170, 185, 144, 227, 178},
+        {0, -100, 0, 0, 120, 125, 135, 87, 195, 126},
+    };
+    const auto run = [](const Adjustment& a, std::array<int, 3> c, SampleType depth) {
+        Document d(1, 1);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 1, 1}, {uint8_t(c[0]), uint8_t(c[1]), uint8_t(c[2]), 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        d.layer(d.addLayer("Vibrance")).adjustment = std::make_shared<const Adjustment>(a);
+        std::array<float, 4> o{};
+        d.compositeNative(d.bounds(), o.data());
+        return std::array<float, 3>{std::round(o[0] * 255), std::round(o[1] * 255), std::round(o[2] * 255)};
+    };
+    const auto worst = [](const std::array<float, 3>& a, const std::array<float, 3>& b) {
+        return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])});
+    };
+    for (const auto& m : kMeasured) {
+        const Adjustment a{.kind = Adjustment::Kind::Vibrance, .vibrance = float(m[2]), .vibranceSaturation = float(m[3]), .temperature = float(m[0]), .tint = float(m[1])};
+        for (const SampleType depth : {SampleType::U8, SampleType::U16})
+            CHECK(worst(run(a, {m[4], m[5], m[6]}, depth), {float(m[7]), float(m[8]), float(m[9])}) <= 3);
+    }
+    // L'ancienne méthode est cochée à part ; la commande la garde toujours, et le 32 bits n'est pas mesuré
+    Adjustment a{.kind = Adjustment::Kind::Vibrance, .vibranceSaturation = -100};
+    Adjustment old = a;
+    old.legacy = true;
+    CHECK(worst(run(a, {50, 50, 200}, SampleType::U16), run(old, {50, 50, 200}, SampleType::U16)) > 20);
+    CHECK(run(a, {50, 50, 200}, SampleType::F32) == run(old, {50, 50, 200}, SampleType::F32));
+    CHECK(adjustColor(a, {50, 50, 200, 255}) == adjustColor(old, {50, 50, 200, 255}));
+    // Le format : un calque sans la marque (écrit avant elle) garde l'ancienne méthode
+    auto bytes = encodeAdjustment(a);
+    auto back = decodeAdjustment(bytes.data(), bytes.size());
+    CHECK(back && !back->legacy && back->vibranceSaturation == -100);
+    back = decodeAdjustment(bytes.data(), bytes.size() - 4);
+    CHECK(back && back->legacy);
+    a.temperature = 12;
+    bytes = encodeAdjustment(a);
+    back = decodeAdjustment(bytes.data(), bytes.size());
+    CHECK(back && !back->legacy && back->temperature == 12);
+    // PSD : la clé useLegacy n'est écrite que par la méthode actuelle, et un curseur à 0 ne l'est pas
+    const psd::Context ctx;
+    for (const Adjustment& v : {a, old}) {
+        const auto blocks = psd::writeAdjustment(v, ctx);
+        const auto& data = *blocks.front().data;
+        const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+        CHECK((text.find("useLegacy") != std::string_view::npos) == !v.legacy && text.find("vibrance") == std::string_view::npos);
+        const auto read = psd::parseAdjustment("vibA", data, nullptr, ctx);
+        CHECK(read && read->legacy == v.legacy && read->vibranceSaturation == -100 && read->temperature == v.temperature);
+    }
+    // Balance des blancs : un gris ne demande rien ; un rouge vif ne donne pas le même réglage par les deux méthodes
+    Adjustment full{.kind = Adjustment::Kind::Vibrance, .vibrance = 100};
+    CHECK(vibrancetable::whiteBalance({0.5f, 0.5f, 0.5f}, full) == std::pair(0, 0));
+    const vibrancetable::Rgb red{200 / 255.f, 50 / 255.f, 50 / 255.f};
+    const auto now = vibrancetable::whiteBalance(red, full);
+    full.legacy = true;
+    CHECK(now && now != vibrancetable::whiteBalance(red, full));
+}
+
 // Tons : égalités de Seuil (PhotoCraft #26664), Niveaux à plage vide (#25750), Vibrance (#26731), Tons foncés/Tons
 // clairs sans quantité (#26552), Correspondance de couleurs en CMJN et Lab 8 bits (#25617)
 static void testMeasuredToneRules()
@@ -24801,7 +25107,7 @@ static void testMeasuredToneRules()
     CHECK(vibranceReduced(-1, 1, 0.25f) == vibranceReduced(-1, 1, 2));
     {
         // Les deux chemins, 8 bits et natif, donnent la même couleur
-        Adjustment v{.kind = K::Vibrance};
+        Adjustment v{.kind = K::Vibrance, .legacy = true};
         for (float amount : {-100.f, 40.f, 100.f})
             for (const Rgba8 p : {Rgba8{100, 120, 160, 255}, {200, 150, 120, 255}, {10, 4, 2, 255}, {30, 90, 40, 255}}) {
                 v.vibrance = amount;
@@ -44856,6 +45162,133 @@ void testArtboardExport()
     CHECK(imagePdf({bad}).empty() && imagePdf({}).empty());
 }
 
+// PDF/X (PhotoCraft io::pdf::pdfx) : identité, condition de sortie, zones de page, couleurs, et ce qu'il refuse
+void testPdfX()
+{
+    const auto patched = [](const char* id, size_t at, std::vector<uint8_t> with) {
+        std::vector<uint8_t> b = IccProfile::builtin(id)->bytes();
+        std::ranges::copy(with, b.begin() + static_cast<std::ptrdiff_t>(at));
+        return IccProfile::parse(b);
+    };
+    // Les profils intégrés sont de version 4 : les mêmes, marqués 2.1
+    const IccProfilePtr v4 = IccProfile::builtin("coated-cmyk"), v2 = patched("coated-cmyk", 8, {2, 0x10}), srgb2 = patched("srgb", 8, {2, 0x10});
+    CHECK(v2 && srgb2 && iccMajor(*v4) == 4 && iccMajor(*v2) == 2 && pdfXTakesOutput(v4) && pdfXTakesOutput(v2) && !pdfXTakesOutput(srgb2));
+    for (PdfXStandard s : kPdfXStandards) CHECK(pdfXFromId(pdfXId(s)) == s);
+    CHECK(pdfXFromId("X4") == PdfXStandard::X4 && pdfXFromId("x3") == PdfXStandard::X3_2002 && !pdfXFromId("x5"));
+
+    const auto make = [](ColorMode m, std::vector<float> v, int w = 4, int h = 2) {
+        Document d(w, h);
+        d.addLayer("Fond");
+        d.color.format.mode = m;
+        d.layer(0).pixels.fillRect({0, 0, w, h}, {static_cast<uint8_t>(v[0]), static_cast<uint8_t>(v[1]), static_cast<uint8_t>(v[2]), 255});
+        return d;
+    };
+    const auto options = [&](PdfXStandard s, bool convert = true, double points = 0) {
+        PdfXOptions o;
+        o.standard = s, o.convert = convert, o.bleedMm = points * 25.4 / 72, o.profile = v2;
+        return o;
+    };
+    const auto has = [](const std::string& pdf, std::string_view what) { return pdf.find(what) != std::string::npos; };
+    // Le flux de l'objet dont le dictionnaire contient mark, décompressé
+    const auto stream = [](const std::string& pdf, std::string_view mark) {
+        const size_t at = pdf.find(mark), length = pdf.find("/Length ", at), from = pdf.find("stream\n", at) + 7;
+        const uLong size = std::stoul(pdf.substr(length + 8));
+        std::vector<uint8_t> out(8 << 20);
+        uLongf n = static_cast<uLongf>(out.size());
+        if (uncompress(out.data(), &n, reinterpret_cast<const Bytef*>(pdf.data() + from), size) != Z_OK) n = 0;
+        out.resize(n);
+        return out;
+    };
+    // Chaque entrée de la table xref tombe sur son objet
+    const auto sound = [](const std::string& pdf) {
+        const size_t xref = std::stoul(pdf.substr(pdf.rfind("startxref\n") + 10));
+        if (pdf.compare(xref, 4, "xref") != 0) return false;
+        const size_t count = std::stoul(pdf.substr(xref + 7)), first = pdf.find(" f \n", xref) + 4;
+        for (size_t k = 1; k < count; ++k)
+            if (const std::string head = std::to_string(k) + " 0 obj\n"; pdf.compare(std::stoul(pdf.substr(first + (k - 1) * 20, 10)), head.size(), head) != 0) return false;
+        return true;
+    };
+
+    // PDF/X-1a : PDF 1.3, les encres seules, la rogne dans le fond perdu, et le blanc sans encre
+    Document paper = make(ColorMode::Rgb, {255, 255, 255}, 300, 150);
+    paper.resolution = 300;
+    PdfXResult r = documentPdfX(paper, options(PdfXStandard::X1a2001, false, 9), "out", 0);
+    CHECK(r.bytes.starts_with("%PDF-1.3\n") && sound(r.bytes) && !r.from.empty() && r.to == v2->description());
+    CHECK(has(r.bytes, "/GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001)") && has(r.bytes, "/Trapped /False"));
+    CHECK(has(r.bytes, "/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom)") && has(r.bytes, "/DestOutputProfile 6 0 R"));
+    CHECK(has(r.bytes, "/MediaBox [0 0 72.00 36.00] /BleedBox [0 0 72.00 36.00] /TrimBox [9.00 9.00 63.00 27.00]"));
+    CHECK(has(r.bytes, "/ColorSpace /DeviceCMYK") && !has(r.bytes, "/ICCBased") && !has(r.bytes, "/DeviceRGB") && !has(r.bytes, "/Font") && !has(r.bytes, "/RegistryName"));
+    CHECK(has(r.bytes, "/Info 7 0 R /ID [<") && stream(r.bytes, "/N 4 /Filter") == v2->bytes());
+    const std::vector<uint8_t> blank = stream(r.bytes, "/Subtype /Image");
+    CHECK(blank.size() == 300u * 150u * 4u && std::ranges::all_of(blank, [](uint8_t v) { return v == 0; }));
+
+    // PDF/X-3 : les couleurs gardent le profil du document, joint entier ; converties, il n'y est plus
+    Document red = make(ColorMode::Rgb, {255, 0, 0});
+    red.color.profile = srgb2;
+    r = documentPdfX(red, options(PdfXStandard::X3_2002, false), "a", 0);
+    CHECK(sound(r.bytes) && r.from.empty() && has(r.bytes, "/GTS_PDFXVersion (PDF/X-3:2002) >>") && has(r.bytes, "/ColorSpace [/ICCBased 8 0 R]"));
+    CHECK(has(r.bytes, "/N 3 /Alternate /DeviceRGB") && !has(r.bytes, "/ColorSpace /DeviceRGB") && !has(r.bytes, "/Metadata"));
+    CHECK(stream(r.bytes, "/N 3 /Alternate") == srgb2->bytes());
+    const std::vector<uint8_t> px = stream(r.bytes, "/Subtype /Image");
+    CHECK(px.size() == 24 && px[0] == 255 && px[1] == 0 && px[2] == 0);
+    r = documentPdfX(red, options(PdfXStandard::X3_2002), "a", 0);
+    CHECK(sound(r.bytes) && has(r.bytes, "/ColorSpace /DeviceCMYK") && !has(r.bytes, "/ICCBased") && !r.from.empty());
+
+    // PDF/X-4 : PDF 1.6, les profils de version 4, et un XMP qui s'accorde avec Info
+    red.color.profile = IccProfile::builtin("srgb");
+    PdfXOptions x4 = options(PdfXStandard::X4, false);
+    x4.profile = v4;
+    r = documentPdfX(red, x4, "Plakat Köln & Co", 1'760'000'000);
+    CHECK(r.bytes.starts_with("%PDF-1.6\n") && sound(r.bytes) && has(r.bytes, "/GTS_PDFXVersion (PDF/X-4) >>") && has(r.bytes, "/Metadata 9 0 R"));
+    CHECK(has(r.bytes, "/CreationDate (D:20251009085320+00'00') /ModDate (D:20251009085320+00'00')") && has(r.bytes, "<xmp:CreateDate>2025-10-09T08:53:20+00:00</xmp:CreateDate>"));
+    CHECK(has(r.bytes, "<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>") && has(r.bytes, ">Plakat Köln &amp; Co</rdf:li>") && has(r.bytes, "/Title <FEFF0050006C0061006B006100740020004B00F6006C006E"));
+    CHECK(has(documentPdfX(red, x4, "Plakat\tTour\xEF\xBF\xBELive\n", 0).bytes, "/Title (Plakat Tour Live)"));
+    CHECK(has(documentPdfX(red, x4, " ", 0).bytes, "/Title (Untitled)") && has(documentPdfX(red, x4, "a (b)", 0).bytes, "/Title (a \\(b\\))"));
+    CHECK(documentPdfX(red, x4, "a", 5).bytes == documentPdfX(red, x4, "a", 5).bytes && documentPdfX(red, x4, "a", 5).bytes != documentPdfX(red, x4, "b", 5).bytes);
+
+    // Un gris sort en encre noire ; il garde son profil si on le demande
+    Document gray = make(ColorMode::Grayscale, {128, 128, 128});
+    CHECK(has(documentPdfX(gray, options(PdfXStandard::X1a2001), "g", 0).bytes, "/ColorSpace /DeviceGray"));
+    gray.color.profile = patched("sgray", 8, {2, 0x10});
+    r = documentPdfX(gray, options(PdfXStandard::X3_2002, false), "g", 0);
+    CHECK(has(r.bytes, "/N 1 /Alternate /DeviceGray") && stream(r.bytes, "/N 1 /Alternate") == gray.color.profile->bytes());
+
+    // Un CMJN déjà dans la condition garde ses nombres, converti ou non ; d'une autre condition, il se convertit
+    Document inks(4, 2);
+    inks.addLayer("Fond");
+    CHECK(convertMode(inks, ColorMode::Cmyk, true, "Fond"));
+    inks.color.profile = v2, inks.color.cmyk = cmykSpaceFor(v2);
+    for (PdfXStandard s : kPdfXStandards)
+        for (bool convert : {true, false}) {
+            r = documentPdfX(inks, options(s, convert), "c", 0);
+            CHECK(sound(r.bytes) && r.from.empty() && has(r.bytes, "/ColorSpace /DeviceCMYK"));
+        }
+    PdfXOptions own = options(PdfXStandard::X1a2001);
+    own.profile = nullptr, own.output = "document";
+    CHECK(pdfXProblem(inks, own) == PdfXProblem::None && pdfXKeepsNumbers(inks, own) && pdfXProblem(red, own) == PdfXProblem::NoOutput);
+    inks.color.profile = v4, inks.color.cmyk = cmykSpaceFor(v4);
+    CHECK(!documentPdfX(inks, options(PdfXStandard::X1a2001), "c", 0).from.empty());
+
+    // Ce qui ne s'écrit pas
+    const auto problem = [&](const Document& d, PdfXStandard s, const IccProfilePtr& to, bool convert = true, double bleed = 0) {
+        PdfXOptions o = options(s, convert, bleed);
+        o.profile = to;
+        CHECK(documentPdfX(d, o, "n", 0).bytes.empty() == (pdfXProblem(d, o) != PdfXProblem::None));
+        return pdfXProblem(d, o);
+    };
+    const Document rgb = make(ColorMode::Rgb, {10, 20, 30});
+    CHECK(problem(rgb, PdfXStandard::X1a2001, v4) == PdfXProblem::OutputVersion && problem(rgb, PdfXStandard::X4, v4) == PdfXProblem::None);
+    CHECK(problem(rgb, PdfXStandard::X4, patched("coated-cmyk", 8, {3, 0})) == PdfXProblem::OutputVersion);
+    CHECK(problem(rgb, PdfXStandard::X4, srgb2) == PdfXProblem::OutputKind && problem(rgb, PdfXStandard::X4, patched("coated-cmyk", 12, {'s', 'p', 'a', 'c'})) == PdfXProblem::OutputKind);
+    CHECK(problem(rgb, PdfXStandard::X1a2001, v2, true, 1) == PdfXProblem::NoTrim); // 4 × 2 points : 1 point de chaque côté ne laisse rien
+    CHECK(problem(red, PdfXStandard::X3_2002, v2, false) == PdfXProblem::SourceVersion && problem(red, PdfXStandard::X3_2002, v2) == PdfXProblem::None);
+    Document linked = red;
+    linked.color.profile = patched("srgb", 12, {'l', 'i', 'n', 'k'});
+    if (linked.color.profile) CHECK(problem(linked, PdfXStandard::X4, v2, false) == PdfXProblem::Source);
+    Document lab = rgb;
+    CHECK(convertMode(lab, ColorMode::Lab, true, "Fond") && problem(lab, PdfXStandard::X4, v2) == PdfXProblem::Mode);
+}
+
 // Enregistrer en PDF et relire (règles de PhotoCraft)
 void testPdf()
 {
@@ -48418,7 +48851,7 @@ static void testFrequencySeparation()
 }
 
 #define CORE_TESTS(X) \
-    X(testArtboardSelectionRules) \
+    X(testVibranceTables) X(testArtboardSelectionRules) \
     X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \
     X(testTranslate) \
@@ -48644,6 +49077,7 @@ static void testFrequencySeparation()
     X(testAdvancedBlending) \
     X(testTurnAdjustmentMask) \
     X(testGradientBake) \
+    X(testInkGradient) \
     X(testCurvesPencil) \
     X(testSpatialAdjustments) \
     X(testClarityDehaze) \
@@ -48813,6 +49247,7 @@ static void testFrequencySeparation()
     X(testArtboardAndFrameCommands) \
     X(testArtboardExport) \
     X(testPdf) \
+    X(testPdfX) \
     X(testPostScript) \
     X(testPostScriptFonts) \
     X(testPostScriptReplacement) \

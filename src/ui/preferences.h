@@ -23,6 +23,8 @@ struct Preferences {
     bool largeTabs = false; // « Grands onglets » des documents
     bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture » : pour ce lancement, jamais enregistré
+    bool legacyNewDocument = false; // l'ancienne boîte Nouveau (PhotoCraft #25926)
+    bool autoUpdateDocuments = false; // « Mettre à jour automatiquement les documents ouverts » (diskwatch.h)
     bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
     bool resizeImageDuringPlace = true;
@@ -167,7 +169,11 @@ struct Preferences {
     int columnWidthUnit = 4, columnGutterUnit = 4; // unité où la page les montre (1 pouces à 5 picas, comme gridUnit)
     bool traditionalPoints = false; // Taille Point/Pica : 72,27 points par pouce au lieu de 72
     static constexpr double kTraditionalPoints = 72.27;
-    double printResolution = 300; // préréglages d'impression, en pixels par pouce
+    double printResolution = 300; // préréglages d'impression, dans l'unité qui suit
+    bool printResolutionPerCm = false; // pixels par centimètre au lieu de pixels par pouce (PhotoCraft #26007)
+    bool screenResolutionPerCm = false;
+    double printPpi() const { return printResolutionPerCm ? printResolution * 2.54 : printResolution; }
+    double screenPpi() const { return screenResolutionPerCm ? screenResolution * 2.54 : screenResolution; }
     double screenResolution = 72; // préréglages écran et Affichage › Taille d'impression
     QColor sliceColor{74, 132, 255};
     QColor smartGuideColor{255, 74, 255}; // Repères commentés
@@ -232,6 +238,8 @@ QStringList preferencePageIds();
 // Ouvre la boîte à la page demandée ; vrai si l'utilisateur a validé (prefs contient alors les réglages).
 // largeTabs : suit « Grands onglets » tant que la boîte est ouverte (PhotoCraft #26017)
 bool askPreferences(QWidget* parent, Preferences& prefs, int page, const std::function<void(bool)>& largeTabs = {});
+// La seule liste des disques de travail, ouverte par Ctrl+Alt au lancement (PhotoCraft #25984) ; vrai si elle a changé
+bool askScratchDisks(QWidget* parent, Preferences& prefs);
 // Général › Réinitialiser toutes les boîtes d'avertissement : les « Ne plus afficher » cochés sont oubliés
 void resetWarningDialogs();
 // Réinitialiser les préférences à la fermeture : efface les réglages enregistrés, garde les fichiers récents, les

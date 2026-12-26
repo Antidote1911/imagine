@@ -155,6 +155,7 @@ Value adjustmentParams(const img::Adjustment& a)
         p.set("saturation", num(a.vibranceSaturation));
         p.set("temperature", num(a.temperature));
         p.set("tint", num(a.tint));
+        p.set("useLegacy", a.legacy);
         break;
     case K::HueSaturation: {
         const auto set = [](float h, float s, float l) {

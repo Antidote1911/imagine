@@ -1,0 +1,13 @@
+# Écrit SORTIE : les tables mesurées du dossier ENTREE (src/core/vibrancetables.cpp les décompresse).
+set(TEXTE "// Produit par cmake/embed-tables.cmake : ne pas modifier\n#include \"core/vibrancetables.h\"\nnamespace img::vibrancetable {\n")
+foreach(PAIRE "vibrance_modern=kModernPacked" "temperature_tint=kBalancePacked")
+    string(REPLACE "=" ";" PAIRE "${PAIRE}")
+    list(GET PAIRE 0 FICHIER)
+    list(GET PAIRE 1 NOM)
+    file(READ ${ENTREE}/${FICHIER}.bin HEXA HEX)
+    file(SIZE ${ENTREE}/${FICHIER}.bin TAILLE)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," HEXA "${HEXA}")
+    string(APPEND TEXTE "static const unsigned char ${NOM}Bytes[] = {${HEXA}};\nconst Packed ${NOM}{${NOM}Bytes, ${TAILLE}};\n")
+endforeach()
+string(APPEND TEXTE "} // namespace img::vibrancetable\n")
+file(WRITE ${SORTIE} "${TEXTE}")

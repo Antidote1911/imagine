@@ -2780,7 +2780,7 @@ void CanvasWidget::updateCursorShape()
     const auto zoomCursor = [this](bool out) {
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
     };
-    if (drag_ == Drag::Pan) setCursor(Qt::ClosedHandCursor);
+    if (drag_ == Drag::Pan) setCursor(Qt::OpenHandCursor); // la main reste ouverte (PhotoCraft #27168)
     else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if ((spaceDown_ || tools_->tool == Tool::Hand) && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
@@ -6380,6 +6380,8 @@ void CanvasWidget::pointerRelease()
         o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
         const std::vector<img::BlendMode> greyed = img::greyedLayerModes(session_->doc().color.format);
         if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
+        if (g.classic && !session_->grayTarget() && !session_->inQuickMask() && !session_->spotTarget())
+            img::setInkToolGradient(o, session_->doc().color, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency);
         // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
         if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
             if (!g.transparency) preset.opacity.clear(); // « Transparence » décochée : opaque partout
@@ -10750,7 +10752,16 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     }
     const auto told = qScopeGuard([this] { emit pathSelectionChanged(); });
     if (tool == Tool::PathSelection || direct) {
-        const PathGrab g = direct ? pathHit(pos, true) : componentAt(pos);
+        PathGrab g = direct ? pathHit(pos, true) : componentAt(pos);
+        // Ctrl avec la Plume saisit aussi la sortie du point d'avant, qu'elle montre (PhotoCraft #24011)
+        if (direct && g.part != 1 && g.part != 2 && p)
+            for (const PathGrab& shown : penHandles()) {
+                const img::Knot& k = p->subpaths[static_cast<size_t>(shown.sub)].knots[static_cast<size_t>(shown.knot)];
+                const img::PathPoint& at = shown.part == 1 ? k.in : k.out;
+                if (QLineF(fromDoc(QPointF(at.x, at.y)), pos).length() > 5) continue;
+                g = shown;
+                break;
+            }
         if (g.part < 0) {
             // Clic dans le vide : plus aucun point choisi ; la Sélection directe commence un rectangle
             if (!(mods & Qt::ShiftModifier)) pathSel_.clear();

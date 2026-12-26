@@ -287,7 +287,8 @@ std::optional<std::vector<std::string>> customFields(const Descriptor& d)
     if (!m || m->size() != 25 || !scale || !offset || d.items.size() != 3) return std::nullopt;
     std::vector<std::string> out{"-"};
     for (const Value& v : *m) {
-        if (v.type != Value::Type::Integer || std::abs(v.number) > 999) return std::nullopt;
+        // Des cases décimales mais entières se lisent aussi (PhotoCraft #27929)
+        if ((v.type != Value::Type::Integer && v.type != Value::Type::Double) || !(std::abs(v.number) <= 999) || v.number != std::floor(v.number)) return std::nullopt;
         out.push_back("s:" + numberText(v.number));
     }
     out.push_back("s:" + numberText(*scale));

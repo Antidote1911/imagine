@@ -385,6 +385,27 @@ std::optional<Indexed> keepEntries(const uint8_t* px, int w, int h, size_t strid
     return out;
 }
 
+// GIF avec perte (lossy_runs de PhotoCraft) : sur chaque ligne, un pixel dont la couleur est à moins de lossy de celle de la suite
+// en cours en prend l'entrée, et la compression trouve des répétitions plus longues. Chaque pixel se compare à la couleur même
+// de la suite : l'écart ne s'accumule pas. L'entrée transparente ne commence ni ne prolonge une suite
+static void lossyRuns(std::vector<uint8_t>& indices, size_t w, const std::vector<Rgb8>& pal, int transparent, int lossy)
+{
+    if (lossy <= 0 || w == 0) return;
+    const auto close = [&](uint8_t a, uint8_t b) {
+        int sum = 0;
+        for (size_t k = 0; k < 3; ++k) sum += (pal[a][k] - pal[b][k]) * (pal[a][k] - pal[b][k]);
+        return sum <= lossy * lossy;
+    };
+    for (size_t row = 0; row < indices.size(); row += w) {
+        int run = -1;
+        for (size_t i = row; i < std::min(row + w, indices.size()); ++i) {
+            if (indices[i] == transparent) run = -1;
+            else if (run >= 0 && close(static_cast<uint8_t>(run), indices[i])) indices[i] = static_cast<uint8_t>(run);
+            else run = indices[i];
+        }
+    }
+}
+
 Indexed reduce(std::vector<RgbaF> px, int width, const Settings& s, const std::vector<Rgb8>& fixed, const std::vector<std::pair<int, Rgb8>>& edits,
                std::string* error)
 {
@@ -455,6 +476,7 @@ Indexed reduce(std::vector<RgbaF> px, int width, const Settings& s, const std::v
         r.transparent = static_cast<int>(pal.size()) - 1;
     }
     r.indices = quantizeRows(px, w, pal, s.dither, s.ditherAmount / 100.f, r.transparent);
+    if (s.format == Format::Gif) lossyRuns(r.indices, w, pal, r.transparent, s.lossy); // avant les couleurs retouchées
     for (const auto& [index, color] : edits)
         if (index >= 0 && index < static_cast<int>(pal.size()) && index != r.transparent) pal[static_cast<size_t>(index)] = color;
     r.palette = std::move(pal);

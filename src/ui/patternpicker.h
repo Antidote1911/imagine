@@ -48,6 +48,7 @@ class PatternPicker : public QTreeWidget {
 public:
     explicit PatternPicker(QWidget* parent = nullptr);
     void choose(int group, int index); // pour les tests
+    void showPattern(const img::Pattern& pattern); // le sélectionne dans la liste, sans rien émettre
     void enableLibraryActions(); // panneau Motifs
     void fillMenu(QMenu& menu);
 

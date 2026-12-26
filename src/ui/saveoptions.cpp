@@ -1,5 +1,6 @@
 #include "saveoptions.h"
 #include "colorpicker.h"
+#include "pdfoptions.h"
 
 #include "core/imagefile.h"
 #include "core/rastercodecs.h"
@@ -500,6 +501,7 @@ Kind kindFor(const img::Document& doc, const QString& suffix)
     if (s == QLatin1String("avif")) return Kind::Avif;
     if (s == QLatin1String("jp2")) return Kind::Jp2;
     if (s == QLatin1String("jxl")) return Kind::Jxl;
+    if (s == QLatin1String("pdf")) return Kind::Pdf;
     if (s == QLatin1String("tif") || s == QLatin1String("tiff")) return Kind::Tiff;
     const img::RasterFormat raster = img::rasterFormatForSuffix(s.toStdString());
     if (raster == img::RasterFormat::Dds) return Kind::Dds;
@@ -581,6 +583,7 @@ bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int f
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);
     case Kind::Dds: return askDds(parent, doc, options);
+    case Kind::Pdf: return pdfoptions::ask(parent, doc, options.pdfX);
     case Kind::None: break;
     }
     return true;
@@ -622,11 +625,19 @@ QString answers(imageio::WriteOptions options, bool jpeg)
     const imageio::WriteOptions usual;
     if (jpeg) options.quality = usual.quality;
     const QByteArray bytes = packed(options);
-    return bytes == packed(usual) ? QString() : QString::fromLatin1(qCompress(bytes).toBase64());
+    const QString own = bytes == packed(usual) ? QString() : QString::fromLatin1(qCompress(bytes).toBase64());
+    // La norme d'un PDF, à la suite d'un « ! »
+    return options.pdfX ? own + QLatin1Char('!') + QString::fromLatin1(pdfoptions::toText(*options.pdfX).toUtf8().toBase64()) : own;
 }
 
 bool setAnswers(imageio::WriteOptions& options, const QString& text)
 {
+    if (const qsizetype at = text.indexOf(QLatin1Char('!')); at >= 0) {
+        const auto pdf = pdfoptions::fromText(QString::fromUtf8(QByteArray::fromBase64(text.mid(at + 1).toLatin1())));
+        if (!pdf || (at > 0 && !setAnswers(options, text.left(at)))) return false;
+        options.pdfX = pdf;
+        return true;
+    }
     const QByteArray bytes = qUncompress(QByteArray::fromBase64(text.toLatin1()));
     if (bytes.size() != packed(options).size()) return false;
     QDataStream in(bytes);

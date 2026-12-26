@@ -52,8 +52,9 @@ Document layerAlone(const Document& doc, int i);
 void resizeCanvas(Document& doc, Rect r);
 
 // Le document et tous ses calques sont rééchantillonnés à la nouvelle taille. scaleStyles : « Mettre à l'échelle les
-// styles », les tailles et distances des effets suivent aussi.
-void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles = true);
+// styles », les tailles et distances des effets suivent aussi. noise : « Réduire le bruit », de 0 à 100, pour un agrandissement
+// en PreserveDetails seulement.
+void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles = true, int noise = 0);
 
 // Le document réduit level fois de moitié, pour l'aperçu d'un réglage de sa pile : filtres, styles, masques, Clarté et Grain
 // suivent, textes et objets dynamiques n'y sont que leurs pixels
@@ -62,7 +63,7 @@ Document reducedForPreview(const Document& doc, int level);
 // Aperçu de Taille de l’image dans les coordonnées d’arrivée. La copie partage les tuiles
 // originales. Comme Document::composite, écrit du RVBA prémultiplié, avec un pas en octets.
 bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
-                      const std::atomic_bool* cancel = nullptr, bool scaleStyles = true);
+                      const std::atomic_bool* cancel = nullptr, bool scaleStyles = true, int noise = 0);
 
 // Taille d'une image de width × height ajustée pour tenir dans boxW × boxH en gardant ses proportions
 // (Fichier › Automatisation › Ajuster l'image, Processeur d'images ; règles de PhotoCraft). enlarge faux : une

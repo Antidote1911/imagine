@@ -136,6 +136,7 @@
 #include "camerarawdialog.h"
 #include "rawopen.h"
 #include "recovery.h"
+#include "diskwatch.h"
 #include "scratchdisk.h"
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
@@ -1293,14 +1294,20 @@ void MainWindow::createDocks()
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
-        if (index < 0) return;
+        if (index < 0) return emptyTabBarMenu(tabs_->tabBar()->mapToGlobal(pos));
         QWidget* front = area_->frontTab();
         tabs_->setCurrentIndex(index); // le menu porte sur l'onglet cliqué
         execContextMenu(tabContextItems(front), tabs_->tabBar()->mapToGlobal(pos));
     });
+    // Le vide à droite du dernier onglet appartient à l'ensemble, pas à la barre (PhotoCraft #27776)
+    tabs_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tabs_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        const QRect bar = tabs_->tabBar()->geometry();
+        if (pos.y() >= bar.top() && pos.y() <= bar.bottom() && !bar.contains(pos)) emptyTabBarMenu(tabs_->mapToGlobal(pos));
+    });
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
-    connect(area_, &DocumentArea::closeRequested, this, &MainWindow::closeTab);
+    connect(area_, &DocumentArea::closeRequested, this, [this](int index) { closeTab(index); });
     connect(area_, &DocumentArea::documentMoved, this, &MainWindow::updateActions);
     connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
     connect(area_, &DocumentArea::panesAboutToGo, this, [this] { // statusBar_ ne part pas avec le pied qui la porte
@@ -3476,7 +3483,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         // Taille réelle utilise les dimensions physiques de l'écran. Les coordonnées de Qt sont en
         // pixels logiques. PhotoCraft garde la partie entière des ppp de l'écran, sans toucher au document.
         {QStringLiteral("view.actualSize"), {onCanvas([this](CanvasWidget* c) {
-             double ppi = prefs_.screenResolution;
+             double ppi = prefs_.screenPpi();
              if (const auto* screen = c->screen()) {
                  const double mm = screen->physicalSize().width();
                  const double px = screen->geometry().width() * screen->devicePixelRatio();
@@ -3485,7 +3492,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              c->zoomTo(std::floor(ppi) / c->devicePixelRatioF() / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
          })}},
         {QStringLiteral("view.printSize"), {onCanvas([this](CanvasWidget* c) {
-             c->zoomTo(std::floor(prefs_.screenResolution) / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
+             c->zoomTo(std::floor(prefs_.screenPpi()) / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
          })}},
         {QStringLiteral("view.fitLayersOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitLayersToWindow(); })}},
         {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomTo(2, c->rect().center()); })}},
@@ -4471,17 +4478,20 @@ void MainWindow::setWorkspaceLocked(bool locked)
     if (QAction* a = commands_.value(QStringLiteral("workspace.lock"))) a->setChecked(locked);
 }
 
-// Coche l'espace actif, met son nom dans « Réinitialiser », place les espaces de l'utilisateur après les prédéfinis
+// Coche l'espace actif, met son nom dans « Réinitialiser », place les espaces de l'utilisateur par nom au-dessus des
+// prédéfinis, avec un séparateur (PhotoCraft #29132)
 void MainWindow::refreshWorkspaceMenu()
 {
-    QAction* last = commands_.value(QStringLiteral("window.workspace.pixelArt"));
-    if (!last) return;
+    QAction* first = commands_.value(QStringLiteral("window.workspace.essentials"));
+    if (!first) return;
     QMenu* menu = nullptr; // le sous-menu Espace de travail, où l'action est placée
-    for (QObject* o : last->associatedObjects())
+    for (QObject* o : first->associatedObjects())
         if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+    QStringList names = customWorkspaces();
+    std::ranges::stable_sort(names, {}, [](const QString& n) { return n.toLower(); });
     QStringList present;
     for (QAction* a : customWorkspaceActions_) present << a->text();
-    if (menu && present != customWorkspaces()) {
+    if (menu && present != names) {
         // Reconstruits seulement si la liste change ; supprimés plus tard, l'un d'eux peut être en cours de déclenchement
         for (QAction* a : customWorkspaceActions_) {
             menu->removeAction(a);
@@ -4489,17 +4499,21 @@ void MainWindow::refreshWorkspaceMenu()
             a->deleteLater();
         }
         customWorkspaceActions_.clear();
-        const QList<QAction*> all = menu->actions();
-        QAction* before = all.value(static_cast<int>(all.indexOf(last)) + 1);
-        for (const QString& name : customWorkspaces()) {
+        if (customWorkspaceSeparator_) {
+            menu->removeAction(customWorkspaceSeparator_);
+            customWorkspaceSeparator_->deleteLater();
+            customWorkspaceSeparator_ = nullptr;
+        }
+        for (const QString& name : names) {
             auto* a = new QAction(name, menu);
             a->setCheckable(true);
             a->setActionGroup(workspaceGroup_);
             const QString id = QStringLiteral("custom:") + name;
             connect(a, &QAction::triggered, this, [this, id] { selectWorkspace(id); });
-            menu->insertAction(before, a);
+            menu->insertAction(first, a);
             customWorkspaceActions_ << a;
         }
+        if (!names.isEmpty()) customWorkspaceSeparator_ = menu->insertSeparator(first);
     }
     for (const QString& id : kBuiltinWorkspaces)
         if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id)) a->setChecked(id == workspace_);
@@ -7159,10 +7173,17 @@ void MainWindow::revert()
     Session* s = canvas->session();
     if (s->path().isEmpty()) return;
     canvas->cancelTransform();
+    reloadDocument(s);
+}
+
+bool MainWindow::reloadDocument(Session* s, QString* failure)
+{
+    const QPointer<Session> kept(s);
     img::Document doc;
-    if (!readDocument(s->path(), doc, {}, nullptr, prefs_.ignoreRotation && !s->upright())) return;
+    if (!readDocument(s->path(), doc, {}, failure, prefs_.ignoreRotation && !s->upright()) || !kept) return false;
     s->replaceDocument(std::move(doc), tr("Version précédente"));
     s->markSaved(s->path());
+    return true;
 }
 
 // Le document à transformation ouverte passe en premier. Fichier, les raccourcis et Quitter vont ensuite du dernier document
@@ -7195,7 +7216,7 @@ bool MainWindow::closeViews(QWidget* kept, bool fromTab)
         const QPointer<CanvasWidget> canvas = next->canvas;
         views.erase(next);
         if (!canvas) continue;
-        if (const int at = area_->indexOf(canvas); at >= 0 && !closeTab(at)) return false;
+        if (const int at = area_->indexOf(canvas); at >= 0 && !closeTab(at, true)) return false;
     }
     return true;
 }
@@ -7370,7 +7391,8 @@ void MainWindow::newDialog()
     if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage())
         if (const QImage im = QApplication::clipboard()->image(); !im.isNull()) clip = im.size();
     // Mêmes formats et coefficients que le menu Affichage. Le dialogue propose déjà les pixels carrés.
-    NewDocumentDefaults defaults{prefs_.printResolution, prefs_.screenResolution, {}};
+    NewDocumentDefaults defaults{prefs_.printPpi(), prefs_.screenPpi(), {}, prefs_.printResolutionPerCm, prefs_.screenResolutionPerCm, prefs_.legacyNewDocument,
+                                 prefs_.rulerUnit == 1 || prefs_.rulerUnit == 4 || prefs_.rulerUnit == 5};
     for (const auto& [id, ratio] : kPixelAspects) {
         const auto* action = commands_.value(QLatin1String(id));
         if (ratio != 1 && action && action->isVisible())
@@ -7503,7 +7525,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     };
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String("pdf")) {
-        const PdfSaveResult pdf = documentToPdf(s->doc());
+        const PdfSaveResult pdf = options && options->pdfX ? documentToPdfX(s->doc(), *options->pdfX, QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName())
+                                                           : documentToPdf(s->doc());
         if (pdf.bytes.isEmpty()) return refuse(pdf.error);
         QString error;
         if (!documentio::writeBytes(path, pdf.bytes, error)) return refuse(error);
@@ -7802,7 +7825,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (path.isEmpty() || isPostScriptFile(path) || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
-        return saveAs(canvas, failure);
+        return saveAs(canvas, failure, true);
     if (refuseMockupExport(canvas->session(), path, failure)) return false;
     if (psdLosesNested(canvas->session(), path)) {
         // Son propre fichier ne garderait pas tout : dire ce qui s'y perdrait, puis demander où enregistrer
@@ -7810,7 +7833,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
                                     "Choisissez un format qui les garde, comme Imagine (.imagine), ou enregistrez une copie.")
                                      .arg(QFileInfo(path).fileName()),
                                  10000);
-        return saveAs(canvas, failure);
+        return saveAs(canvas, failure, true);
     }
     // Une autre application a modifié le fichier depuis : demander d'abord, sauf pendant une action (PhotoCraft disk_change_prompt)
     if (canvas->session()->changedOnDisk() && !actionsPanel_->playing()) {
@@ -7834,7 +7857,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();
 }
 
-bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
+bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
 {
     if (!canvas) return false;
     Session* s = canvas->session();
@@ -7853,7 +7876,9 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
     if (psdLosesNested(s, QStringLiteral("x.") + suffix)) suffix = QLatin1String(kNativeSuffix);
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter;
-    const QStringList filters = saveformats::dialogFilters(suffix, &filter);
+    // Enregistrer sous n'offre que les types qui gardent tout le document ; Enregistrer qui doit demander un nom les garde tous
+    // (PhotoCraft #26060)
+    const QStringList filters = saveformats::dialogFilters(suffix, &filter, fromSave ? nullptr : &s->doc());
     if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
     else start = info.path() + QLatin1Char('/') + info.completeBaseName() + QLatin1Char('.') + suffix;
 
@@ -7890,7 +7915,7 @@ void MainWindow::saveAll()
     if (savingAll_ || !idleSession()) return;
     savingAll_ = true;
     updateSaveAll();
-    const QPointer<CanvasWidget> active = currentCanvas();
+    std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     const auto modified = [this] {
         QList<QPointer<Session>> documents;
         for (int i = 0; i < area_->count(); ++i) {
@@ -7913,7 +7938,7 @@ void MainWindow::saveAll()
             break;
         }
     }
-    if (active && area_->indexOf(active) >= 0) tabs_->setCurrentIndex(area_->indexOf(active));
+    visit.reset(); // retour au document de départ
     const auto remaining = modified();
     int saved = 0;
     for (const auto& doc : written)
@@ -7943,7 +7968,7 @@ bool MainWindow::closeDocumentView(CanvasWidget* canvas)
     return i < 0 || closeTab(i);
 }
 
-bool MainWindow::closeTab(int index)
+bool MainWindow::closeTab(int index, bool several)
 {
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
@@ -7958,18 +7983,24 @@ bool MainWindow::closeTab(int index)
             Session* session = canvas->session();
             area_->removeDocument(index);
             for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // numéros refaits ; aucun s'il n'en reste qu'une
+            updateActions();
             return true;
         }
     if (canvas->session()->isModified()) {
-        // L'onglet se montre avant la question, sauf s'il se voit déjà (fenêtre flottante, mosaïque) ou si le document actif
+        // Un onglet d'arrière-plan se montre avant la question, sauf s'il se voit déjà (fenêtre flottante, mosaïque) ou si l'actif
         // a une modification inachevée, que changer d'onglet terminerait (PhotoCraft #27772)
-        const CanvasWidget* active = currentCanvas();
-        if (active != canvas && area_->frameCount() == 0 && !area_->isFloating(canvas) && !(active && active->hasUnfinishedEdit())) tabs_->setCurrentIndex(index);
+        const QPointer<CanvasWidget> before = currentCanvas();
+        const bool open = before && before->hasUnfinishedEdit();
+        const bool shown = before != canvas && (several || (!area_->isFloating(canvas) && area_->frameCount() == 0 && !open));
+        if (shown) tabs_->setCurrentIndex(index);
         const auto answer = QMessageBox::question(this, tr("Fermer le document"),
                                                   tr("Enregistrer les modifications de « %1 » ?").arg(canvas->session()->title()),
                                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
         if (answer == QMessageBox::Cancel) return false;
         if (answer == QMessageBox::Save && !save(canvas)) return false;
+        // Ne pas enregistrer rend l'onglet d'avant
+        if (answer == QMessageBox::Discard && shown && !several && before)
+            if (const int at = area_->indexOf(before); at >= 0) tabs_->setCurrentIndex(at);
     }
     removeDocument(index);
     logHistory(tr("Fermer"), true);
@@ -14079,6 +14110,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         }
         o.dither = look & 1;
         o.reverse = look & 2;
+        if (!op.text.empty() && classic.gradient.classic && !s->grayTarget() && !s->inQuickMask() && !s->spotTarget()) {
+            img::GradientPreset preset = classic.gradient.preset;
+            preset.smoothness = 1;
+            img::setInkToolGradient(o, d.color, preset, {}, {}, classic.gradient.method, classic.gradient.transparency);
+        }
         return s->gradient(from, to, o);
     }
     case Kind::BlendIf: {
@@ -14331,7 +14367,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     }
     if (size) {
         const auto to = img::atn::resolve(*size, s->doc().width(), s->doc().height(), s->doc().resolution);
-        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution, size->scaleStyles);
+        s->resizeImage(to.width, to.height, size->method.value_or(img::Resample::Bicubic), to.resolution, size->scaleStyles, size->noise);
         return true;
     }
     if (canvas) {
@@ -14373,7 +14409,7 @@ void MainWindow::imageSizeDialog()
     if (!s) return;
     if (const auto choice = askImageSize(this, s->doc(), prefs_, img::atn::imageSize(actionsPanel_->takeSettings()))) {
         actionsPanel_->recordSettings({img::atn::value(choice->asked)});
-        s->resizeImage(choice->width, choice->height, choice->method, choice->resolution, choice->scaleStyles);
+        s->resizeImage(choice->width, choice->height, choice->method, choice->resolution, choice->scaleStyles, choice->asked.noise);
     }
 }
 
@@ -15322,8 +15358,14 @@ void MainWindow::updateActions()
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+    // Le développement RAW ne prend que le RVB et le gris ; dit avant de proposer de pixelliser un texte (PhotoCraft #27219)
+    const bool rawMode = s && (s->doc().color.format.mode == img::ColorMode::Rgb || s->doc().color.format.mode == img::ColorMode::Grayscale);
+    commands_[QStringLiteral("filter.cameraRaw")]->setEnabled(rawMode);
+    // Grand-angle adaptatif : pas en RVB 32 bits, non plus (PhotoCraft #27519)
+    if (s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample == img::SampleType::F32)
+        commands_[QStringLiteral("filter.adaptiveWideAngle")]->setEnabled(false);
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
-        s && lastFilter_ &&
+        s && lastFilter_ && (rawMode || !lastFilter_->rgbOrGray) &&
         (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
     for (QAction* a : pluginActions_) {
         const bool copy = a->property("layerCopy").toBool();
@@ -15549,7 +15591,8 @@ void MainWindow::updateActions()
     // L'arrière-plan peut recevoir un masque : il devient d'abord « Calque 0 », comme dans Photoshop
     const bool background = layer && layer->background;
     const bool takes = s && !s->maskTargets().empty();
-    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(layer && !mask && !layer->pixelsLocked());
+    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(
+        layer && !mask && !layer->pixelsLocked() && (background || !layer->transparencyLocked())); // PhotoCraft #30514
     for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll"}) commands_[QLatin1String(id)]->setEnabled(takes);
     for (const char* id : {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"})
         commands_[QLatin1String(id)]->setEnabled(takes && selected);
@@ -15867,7 +15910,10 @@ QString MainWindow::statusInfoText(StatusInfo info, const CanvasWidget* c) const
         const auto [flat, layered] = c->session()->documentSizes();
         return tr("Doc : %1/%2").arg(psBytes(static_cast<double>(flat)), psBytes(static_cast<double>(layered)));
     }
-    case StatusInfo::DocumentProfile: return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
+    case StatusInfo::DocumentProfile:
+        // Lab n'a pas besoin de profil : sans lui, il n'est pas « non marqué » (PhotoCraft #27848)
+        if (!d.color.profile && d.color.format.mode == img::ColorMode::Lab) return colorui::modeAndDepth(d.color);
+        return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
     case StatusInfo::DocumentDimensions:
         return tr("%1 px x %2 px (%3 ppp)").arg(d.width()).arg(d.height()).arg(QLocale().toString(d.resolution, 'f', d.resolution == std::floor(d.resolution) ? 0 : 2));
     case StatusInfo::MeasurementScale: {
@@ -16830,6 +16876,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     // Le numéro de série suit le rang de la source : un fichier lu mais illisible donne le sien au suivant, un fichier absent ou
     // un échec pendant l'action garde le sien (PhotoCraft #14875)
     int serial = st.startSerial, done = 0, written = 0;
+    std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     QHash<QString, QString> made; // fichiers écrits par ce traitement → leur source
     for (size_t at = 0; at < items.size(); ++at) {
         Item& item = items[at];
@@ -16884,6 +16931,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         ++done;
         if (report && errors.size() == failures) report->done << item.path;
     }
+    visit.reset();
     actionsPanel_->skipStep = oldSkip;
     actionsPanel_->askContinue = oldAsk;
     // Consigner les erreurs dans un fichier
@@ -18340,6 +18388,20 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
     return v;
 }
 
+std::vector<MainWindow::ContextItem> MainWindow::emptyTabBarItems()
+{
+    std::vector<ContextItem> v = tabContextItems();
+    const auto reveal = std::ranges::find(v, tr("Afficher dans le gestionnaire de fichiers"), &ContextItem::label);
+    if (reveal != v.end()) v.erase(reveal);
+    std::erase_if(v, [](const ContextItem& item) { return item.id == QLatin1String("window.arrange.floatInWindow"); });
+    return v;
+}
+
+void MainWindow::emptyTabBarMenu(QPoint globalPos)
+{
+    if (tabs_->count() > 0) execContextMenu(emptyTabBarItems(), globalPos);
+}
+
 bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replace)
 {
     if (!canvas) return false;
@@ -18524,6 +18586,7 @@ void MainWindow::removeDocument(int index)
             if (slot.owner == s) slot = {};
     area_->removeDocument(index);
     if (last) cloneSourcePanel_->refresh();
+    updateActions(); // l'onglet suivant était déjà montré : seul le nombre de documents vient de changer
 }
 
 void MainWindow::startRecovery(const QString& dir)
@@ -18531,6 +18594,15 @@ void MainWindow::startRecovery(const QString& dir)
     if (recovery_) return;
     recovery_ = new Recovery(this, dir);
     if (prefs_.recoverOnLaunch) recovery_->reopen();
+}
+
+void MainWindow::askScratchDisks()
+{
+    Preferences p = prefs_;
+    if (!::askScratchDisks(this, p)) return;
+    prefs_.scratchFolders = p.scratchFolders;
+    prefs_.save();
+    if (scratch_) scratch_->configure(prefs_);
 }
 
 void MainWindow::startScratch()
@@ -18704,6 +18776,8 @@ void MainWindow::applyPreferences()
 {
     updateGalleryMenus();
     if (recovery_) recovery_->configure(prefs_);
+    if (prefs_.autoUpdateDocuments && !diskWatch_) diskWatch_ = new DiskWatch(this);
+    if (diskWatch_) diskWatch_->setOn(prefs_.autoUpdateDocuments);
     if (scratch_) scratch_->configure(prefs_);
     if (area_) {
         area_->setLargeTabs(prefs_.largeTabs);

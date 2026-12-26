@@ -219,6 +219,8 @@ public:
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     // front : le document que la barre d'onglets montrait avant le clic, que Tout regrouper garde devant (PhotoCraft #27781)
     std::vector<ContextItem> tabContextItems(QWidget* front = nullptr);
+    std::vector<ContextItem> emptyTabBarItems(); // le vide de la barre d'onglets : sans les lignes d'un seul onglet
+    void emptyTabBarMenu(QPoint globalPos);
     std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
     // Menu court d'un calque de pixels seul, sans masque, style ni lien (sa ligne et le menu du panneau) ; vide : les
     // menus complets (PhotoCraft #25952)
@@ -250,6 +252,7 @@ public:
     void startRecovery(const QString& dir);
     class Recovery* recovery() const { return recovery_; }
     // Le fichier d'échange des anciens états d'historique (scratchdisk.h). De même : seul le programme lancé normalement en a un
+    void askScratchDisks(); // Ctrl+Alt au lancement, avant la récupération et les fichiers donnés
     void startScratch();
     class ScratchDisk* scratch() const { return scratch_; }
     CanvasWidget* currentCanvas() const;
@@ -395,7 +398,9 @@ private:
     CanvasWidget* addCanvas(Session* session, const CanvasWidget* after = nullptr);
     class LinkWatch;
     friend class Recovery;
+    friend class DiskWatch;
     class Recovery* recovery_ = nullptr;
+    class DiskWatch* diskWatch_ = nullptr;
     friend class ScratchDisk;
     class ScratchDisk* scratch_ = nullptr;
     void watchLinks(Session* session);
@@ -491,7 +496,8 @@ private:
     void openDialog();
     bool openPresetFile(const QString& path, const QString& panel);
     bool save(CanvasWidget* canvas, QString* failure = nullptr);
-    bool saveAs(CanvasWidget* canvas, QString* failure = nullptr);
+    // fromSave : demandé par Enregistrer, qui propose tous les types
+    bool saveAs(CanvasWidget* canvas, QString* failure = nullptr, bool fromSave = false);
     void saveAll();
     void updateSaveAll();
     bool savingAll_ = false;
@@ -513,6 +519,8 @@ private:
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
+    // Le document reprend son fichier, en un état d'historique ; failure : la raison, sans boîte
+    bool reloadDocument(Session* s, QString* failure = nullptr);
     // fromTab : depuis le menu d'un onglet, l'ordre des onglets ; sinon du dernier document ouvert au plus ancien
     void closeOthers(bool fromTab = false);
     bool closeViews(QWidget* kept, bool fromTab); // faux si l'utilisateur annule ; kept reste ouvert
@@ -595,7 +603,7 @@ private:
     bool infoMeasured_ = false; // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
     void removeDocument(int index);
-    bool closeTab(int index); // false si l'utilisateur annule
+    bool closeTab(int index, bool several = false); // several : un document parmi ceux qu'une commande ferme ; false si l'utilisateur annule
     bool closeAll(bool fromTab = false);
     int openedDocuments_ = 0; // rang d'ouverture du dernier document
     void resizeBrush(bool larger);
@@ -812,6 +820,7 @@ private:
     QString workspace_ = QStringLiteral("essentials");
     bool workspaceLocked_ = false;
     QList<QAction*> customWorkspaceActions_;
+    QAction* customWorkspaceSeparator_ = nullptr;
     class QActionGroup* workspaceGroup_ = nullptr;
     bool edgesInstalled_ = false;
     void updateWindowTitle();

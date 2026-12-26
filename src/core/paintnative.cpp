@@ -212,6 +212,11 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
         if (!keepAlpha) px[a] = 1.f;
         return;
     }
+    if (normal && mix == PaintMix::Gradient && color.picked && ab <= 0.f) { // dégradé en encres : telles quelles sur un pixel vide
+        std::copy_n(src, a, px);
+        px[a] = as;
+        return;
+    }
     // Lab : Normal se mélange sur L, a et b, comme les calques (PhotoCraft #27909)
     if (normal && (mix == PaintMix::Brush || (mix == PaintMix::Fill && c.format.mode == ColorMode::Lab) || (color.picked && mix == PaintMix::Fill) || c.format.mode == ColorMode::Rgb || a == 1)) {
         const float all = keepAlpha ? 1.f : as + ab * (1.f - as), under = keepAlpha ? 1.f - as : ab * (1.f - as);

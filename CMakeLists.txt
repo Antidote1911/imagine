@@ -66,6 +66,12 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/iccdata.cpp
     COMMAND ${CMAKE_COMMAND} -DENTREE=${CMAKE_SOURCE_DIR}/resources/icc -DSORTIE=${CMAKE_BINARY_DIR}/iccdata.cpp
             -P ${CMAKE_SOURCE_DIR}/cmake/embed-icc.cmake
     DEPENDS ${IMAGINE_ICC} cmake/embed-icc.cmake VERBATIM)
+# Réponses mesurées de Vibrance (resources/tables), de même
+set(IMAGINE_TABLES ${CMAKE_SOURCE_DIR}/resources/tables/vibrance_modern.bin ${CMAKE_SOURCE_DIR}/resources/tables/temperature_tint.bin)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/vibrancedata.cpp
+    COMMAND ${CMAKE_COMMAND} -DENTREE=${CMAKE_SOURCE_DIR}/resources/tables -DSORTIE=${CMAKE_BINARY_DIR}/vibrancedata.cpp
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed-tables.cmake
+    DEPENDS ${IMAGINE_TABLES} cmake/embed-tables.cmake VERBATIM)
 
 # ---------------------------------------------------------------- WAMR (modules externes WebAssembly)
 FetchContent_Declare(wamr
@@ -145,6 +151,7 @@ add_library(imagine_core STATIC
     src/core/alv.h src/core/alv.cpp
     src/core/hdt.h src/core/hdt.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp
+    src/core/vibrancetables.h src/core/vibrancetables.cpp ${CMAKE_BINARY_DIR}/vibrancedata.cpp
     src/core/clarity.h src/core/clarity.cpp
     src/core/document.h   src/core/document.cpp src/core/textmetadata.h
     src/core/compositenative.cpp
@@ -207,7 +214,8 @@ add_library(imagine_core STATIC
     src/core/propertylink.h src/core/propertylink.cpp
     src/core/blendcurves.h src/core/blendcurves.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
-    src/core/pdfwriter.h src/core/pdfwriter.cpp
+    src/core/pdfwriter.h src/core/pdfwriter.cpp src/core/pdfsyntax.h
+    src/core/pdfx.h src/core/pdfx.cpp
     src/core/pdfimport.h src/core/pdfimport.cpp
     src/core/layercomps.h src/core/layercomps.cpp
     src/core/textstyles.h src/core/textstyles.cpp
@@ -472,6 +480,7 @@ add_library(imagine_ui STATIC
     src/ui/swatchespanel.h src/ui/swatchespanel.cpp
     src/ui/session.h      src/ui/session.cpp
     src/ui/livelinks.h    src/ui/livelinks.cpp
+    src/ui/diskwatch.h    src/ui/diskwatch.cpp
     src/ui/imageio.h      src/ui/imageio.cpp
     src/ui/dicom.h        src/ui/dicom.cpp
     src/ui/jpegreader.h   src/ui/jpegreader.cpp
@@ -485,10 +494,11 @@ add_library(imagine_ui STATIC
     src/ui/preferences.h src/ui/preferences.cpp
     src/ui/saveformats.h src/ui/saveformats.cpp
     src/ui/saveoptions.h src/ui/saveoptions.cpp
+    src/ui/pdfoptions.h src/ui/pdfoptions.cpp
     src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
     src/ui/panelcommands.h src/ui/panelcommands.cpp
-    src/ui/kys.h src/ui/kys.cpp src/ui/kysmatch.cpp src/ui/kysreview.cpp src/ui/toolcatalog.h
+    src/ui/launchkeys.h src/ui/launchkeys.cpp src/ui/kys.h src/ui/kys.cpp src/ui/kysmatch.cpp src/ui/kysreview.cpp src/ui/toolcatalog.h
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
     src/ui/layerspanel.h  src/ui/layerspanel.cpp src/ui/layerpaneloptions.cpp src/ui/layercolors.h
     src/ui/newdocdialog.h src/ui/newdocdialog.cpp
@@ -525,6 +535,7 @@ add_library(imagine_ui STATIC
     src/ui/savewebdialog.h src/ui/savewebdialog.cpp
     src/ui/mergehdr.h src/ui/mergehdr.cpp
     src/ui/textrender.h src/ui/textrender.cpp
+    src/ui/hyphenation.h src/ui/hyphenation.cpp
     src/ui/canvastext.cpp
     src/ui/canvasslices.cpp
     src/ui/canvasartboard.cpp src/ui/canvasframe.cpp src/ui/canvasguides.cpp src/ui/canvasshapebox.cpp src/ui/canvastextpath.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp src/ui/canvasperspectivecrop.cpp
@@ -577,6 +588,10 @@ qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources/app FILES ${I
 # Morphy (CC BY-SA 4.0, licenses/LICENSE-de-morphy.txt), gardés compressés par gzip
 qt_add_resources(imagine_ui "dict" PREFIX "/dict" BASE resources/dict OPTIONS -no-compress FILES
     resources/dict/en_US-scowl-50.txt.gz resources/dict/de_DE-morphy-1.2.4.txt.gz)
+# Césure (Paragraphe › Césure) : motifs TeX de hyph-utf8, dictionnaire Moby et motifs anglais de craft-i18n (voir NOTICE)
+qt_add_resources(imagine_ui "hyphenation" PREFIX "/hyphenation" BASE resources/hyphenation FILES
+    resources/hyphenation/en.dic resources/hyphenation/en.pat resources/hyphenation/de.pat resources/hyphenation/fr.pat
+    resources/hyphenation/it.pat resources/hyphenation/pl.pat resources/hyphenation/pt.pat)
 # Textes de licence montrés dans Aide › À propos d'Imagine › Licences
 file(GLOB IMAGINE_LICENSES CONFIGURE_DEPENDS licenses/*.txt)
 qt_add_resources(imagine_ui "legal" PREFIX "/legal" BASE . FILES NOTICE LICENSE-MIT LICENSE-APACHE ${IMAGINE_LICENSES})

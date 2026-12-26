@@ -822,6 +822,13 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
             skipped << name;
         }
     }
+    // Sans fusion dans le fichier : une ancienne teinte partielle seule mêle tout (100), l'étalonnage a sa valeur ordinaire
+    // (PhotoCraft #28951)
+    const auto holds = [&](const char* prefix) { return std::ranges::any_of(entries, [&](const auto& e) { return e.first.startsWith(QLatin1String(prefix)); }); };
+    if (!holds("ColorGradeBlending")) {
+        if (holds("ColorGrade")) next.gradeBlending = 50;
+        else if (holds("SplitToning")) next.gradeBlending = 100;
+    }
     if (crop) {
         *crop = {};
         const auto textOf = [&](const char* key) {
@@ -923,5 +930,5 @@ std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session)
     const bool ok = session->applyFilterNow(makeFilter(session, fn), label);
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
-    return LastFilter{label, fn};
+    return LastFilter{.name = label, .fn = fn, .rgbOrGray = true};
 }

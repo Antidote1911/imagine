@@ -124,7 +124,7 @@ float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, b
     return f.reverse ? 1 - t : t;
 }
 
-void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out)
+void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out, bool shape)
 {
     const auto put = [](uint8_t* p, std::array<float, 3> c, float bias) {
         for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>(std::clamp(std::lround(c[static_cast<size_t>(k)] * 255 + bias), 0L, 255L));
@@ -153,7 +153,9 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
     }
     // Les arrêts cuits selon la méthode, le lissage et les milieux (tels quels en Classique sans lissage)
     const auto stops = bakeGradientColors(f.stops, f.midpoints, f.smoothness, f.method);
-    const auto alphas = f.opacity.empty() ? std::vector<std::pair<float, float>>{{0.0f, 1.0f}} : bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method);
+    const auto alphas = f.opacity.empty() ? std::vector<std::pair<float, float>>{{0.0f, 1.0f}}
+                        : shape            ? bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method)
+                                           : bakeFillOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method);
     const auto alphaAt = [&alphas](float t) {
         if (t <= alphas.front().first) return alphas.front().second;
         for (size_t k = 1; k < alphas.size(); ++k)

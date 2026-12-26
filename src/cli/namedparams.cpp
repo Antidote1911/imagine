@@ -129,7 +129,7 @@ constexpr std::pair<const char*, const char*> kAdjustments[] = {
     {"curves",
      R"({"points":json,"red":json,"green":json,"blue":json,"gray":json,"cyan":json,"magenta":json,"yellow":json,"black":json,"lightness":json,"a":json,"b":json,"pencil":bool=false,"smooth":0..10=0})"},
     {"exposure", R"({"exposure":-20..20=0,"offset":-0.5..0.5=0,"gamma":0.01..9.99=1})"},
-    {"vibrance", R"({"vibrance":-100..100=0,"saturation":-100..100=0,"temperature":-100..100=0,"tint":-100..100=0})"},
+    {"vibrance", R"({"vibrance":-100..100=0,"saturation":-100..100=0,"temperature":-100..100=0,"tint":-100..100=0,"useLegacy":bool=false})"},
     {"hueSaturation",
      R"({"hue":-180..180|0..360=0,"saturation":-100..100=0,"lightness":-100..100=0,"colorize":bool=false,"reds":json,"yellows":json,"greens":json,"cyans":json,"blues":json,"magentas":json,"masterValues":json,"colorizeValues":json})"},
     {"colorBalance", R"({"shadows":json,"midtones":json,"highlights":json,"preserveLuminosity":bool=true})"},
@@ -159,7 +159,7 @@ constexpr std::pair<const char*, const char*> kOthers[] = {
     {"select.grow", R"({"tolerance":0..255=32})"},
     {"type.setPathPlacement", R"({"start":px,"end":px|null,"flip":bool,"lowerHalf":bool})"},
     {"image.imageSize",
-     R"({"width":px,"height":px,"units":"px|pt"="px","percent":px,"resolution":1..30000,"keepPrintSize":bool=false,"scaleStyles":bool=true,"resample":"automatic|preserveDetails|bicubicSmoother|bicubicSharper|bicubicAutomatic|bicubic|nearest|bilinear|none"="bicubic"})"},
+     R"({"width":px,"height":px,"units":"px|pt"="px","percent":px,"resolution":1..30000,"keepPrintSize":bool=false,"scaleStyles":bool=true,"resample":"automatic|preserveDetails|bicubicSmoother|bicubicSharper|bicubicAutomatic|bicubic|nearest|bilinear|none"="bicubic","noise":0..100=0})"},
     {"image.canvasSize",
      R"({"width":px,"height":px,"units":"px|percent"="px","relative":bool=false,"anchor":"topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight"="center","extensionColor":str="background"})"},
     {"image.crop",
@@ -218,6 +218,7 @@ std::vector<Param> parseSchema(const QString& schema)
             p.loose = p.name == QLatin1String("hue") || p.name == QLatin1String("inBlack") || p.name == QLatin1String("inWhite") ||
                       (p.name.startsWith(QLatin1String("center")) && schema.contains(QLatin1String("\"lens\""))) ||
                       schema.startsWith(QLatin1String("{\"radius\":1..500=1,\"threshold\"")) || // Antipoussière (PhotoCraft #29584)
+                      schema.startsWith(QLatin1String("{\"amount\":0.1..400")) || // Ajout de bruit (PhotoCraft #27299)
                       schema.contains(QLatin1String("\"depthMode\"")); // Extrusion (PhotoCraft #29820)
         } else if (spec.startsWith(QLatin1String("px or"))) p.kind = Param::Position;
         else if (spec == QLatin1String("px") || spec == QLatin1String("px|null") || spec == QLatin1String("number")) p.kind = Param::Number;
@@ -728,6 +729,7 @@ Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document
         a.vibranceSaturation = number("saturation");
         a.temperature = number("temperature");
         a.tint = number("tint");
+        a.legacy = g.flag("useLegacy");
         break;
     case K::HueSaturation: hueSaturation(g, a, held); break;
     case K::ColorBalance: {
@@ -822,6 +824,8 @@ img::ActionStep imageSize(const QString& id, const Given& g, const img::Document
     s.width = g.number("width");
     s.height = g.number("height");
     s.points = g.string("units") == QLatin1String("pt");
+    s.noise = static_cast<int>(g.number("noise"));
+    if (s.noise != g.number("noise")) throw refused(QStringLiteral("noise"), text(QT_TRANSLATE_NOOP("cli", "un nombre entier")));
     if (g.has("percent")) {
         const double percent = g.number("percent");
         if (s.width == 0 && s.height == 0) {

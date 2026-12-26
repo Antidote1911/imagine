@@ -1,5 +1,11 @@
 #include "saveformats.h"
+#include "core/document.h"
 #include "core/heiffile.h"
+#include "core/imagefile.h"
+#include "core/mockup.h"
+#include "core/psd/psd.h"
+#include "imageio.h"
+#include "orafile.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -11,6 +17,7 @@
 #include <QSettings>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <memory>
 
 namespace saveformats {
@@ -115,15 +122,84 @@ void save(const Orders& orders)
     s.setValue(QStringLiteral("files/saveFormats/disabled"), orders.disabled);
 }
 
-QStringList dialogFilters(QString& suffix, QString* selected)
+namespace {
+
+// Les formats à plat qui gardent un document d'un seul calque simple : les listes mesurées par PhotoCraft (flat_keeps), avec les
+// nôtres, AVIF et JPEG 2000. Vide : mode et profondeur non mesurés, tous restent
+QStringList flatKeeping(const img::PixelFormat& f)
 {
-    const Orders orders = load();
+    using M = img::ColorMode;
+    using S = img::SampleType;
+    const auto list = [](const char* names) { return QString::fromLatin1(names).split(QLatin1Char(' ')); };
+    if (f.mode == M::Rgb && f.sample == S::U8) return list("avif bmp dds fits gif ico iff jp2 jpg jxl pdf png pnm tga tif webp");
+    if (f.mode == M::Rgb && f.sample == S::U16) return list("cin dpx fits iff jp2 jxl pdf png pnm tif");
+    if (f.mode == M::Rgb) return list("exr fits hdr jxl pnm tif");
+    if (f.mode == M::Bitmap) return list("bmp gif iff pdf png pnm tif");
+    if (f.mode == M::Indexed) return list("bmp gif iff pdf png tga tif");
+    if (f.sample != S::U8) return {};
+    if (f.mode == M::Cmyk) return list("jpg pdf tif");
+    if (f.mode == M::Lab) return list("pdf tif");
+    if (f.mode == M::Grayscale) return list("bmp fits gif iff jp2 jpg jxl pdf png pnm tga tif");
+    return {};
+}
+
+// Un calque de pixels seul, sans rien qu'une image aplatie perdrait
+bool flat(const img::Document& doc)
+{
+    if (doc.layerCount() != 1) return false;
+    const img::Layer& l = doc.layer(0);
+    return l.hasPixels() && !l.group && !l.text && !l.smart && l.visible && l.opacity == 255 && l.fillOpacity == 255 && !l.mask && !l.vmask &&
+           (!l.style || l.style->items.empty()) && l.blend == img::BlendMode::Normal && l.advanced.isDefault() && !l.clipped;
+}
+
+} // namespace
+
+QStringList keeping(const img::Document& doc, const QStringList& ids)
+{
+    const img::PixelFormat f = doc.color.format;
+    const bool psd = !img::hasMockups(doc) && !img::psdFlattensNested(doc);
+    const bool unmeasured = f.mode == img::ColorMode::Multichannel || f.mode == img::ColorMode::Duotone;
+    QStringList types;
+    bool every = unmeasured;
+    if (!unmeasured && !flat(doc)) {
+        types << QStringLiteral("pdf");
+        if (psd && imageio::tiffCanKeepLayers(doc)) types << QStringLiteral("tif");
+    } else if (!unmeasured) {
+        types = flatKeeping(f);
+        every = types.isEmpty();
+        const auto only = [&types](const char* names) {
+            const QStringList kept = QString::fromLatin1(names).split(QLatin1Char(' '));
+            types.removeIf([&](const QString& id) { return !kept.contains(id); });
+        };
+        if (doc.width() > 256 || doc.height() > 256) types.removeAll(QStringLiteral("ico"));
+        if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::U8) { // le reste n'est mesuré qu'ici
+            if (std::ranges::any_of(doc.channels, [](const img::AlphaChannel& c) { return !c.spot && !c.quickMask; })) only("bmp iff pdf tga tif");
+            if (!doc.layer(0).background) {
+                if (types.contains(QStringLiteral("jpg")) && img::documentOpaque(doc)) only("avif dds fits ico iff jp2 jpg jxl pdf png tif webp");
+                else only("avif dds ico iff jp2 jxl pdf png tif webp");
+            }
+        }
+    }
+    QStringList out;
+    for (const QString& id : ids) {
+        const bool kept = id == QLatin1String("imagine") ? true : required(id) ? psd : id == QLatin1String("ora") ? orafile::losses(doc).isEmpty() :
+                          id == QLatin1String("ico") && (doc.width() > 256 || doc.height() > 256) ? unmeasured : every || types.contains(id);
+        if (kept) out << id;
+    }
+    return out;
+}
+
+QStringList dialogFilters(QString& suffix, QString* selected, const img::Document* whole)
+{
+    Orders orders = load();
+    if (whole) orders.enabled = keeping(*whole, orders.enabled);
     QString id;
     for (const QString& f : ids())
         if (filter(f).contains(QStringLiteral("*.%1)").arg(suffix)) || filter(f).contains(QStringLiteral("*.%1 ").arg(suffix))) id = f;
-    if (!id.isEmpty() && orders.disabled.contains(id)) {
-        suffix = QStringLiteral("psd");
-        id = suffix;
+    // Un type absent de la liste devient psd, ou le premier de la liste si elle n'a pas de psd (PhotoCraft #29163)
+    if (!id.isEmpty() && !orders.enabled.contains(id)) {
+        if (orders.enabled.isEmpty()) orders.enabled << id;
+        else suffix = id = orders.enabled.contains(QStringLiteral("psd")) ? QStringLiteral("psd") : orders.enabled.first();
     }
     QStringList out;
     for (const QString& f : orders.enabled) out << filter(f);

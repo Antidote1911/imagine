@@ -22,6 +22,17 @@ Dictionnaires d'Édition › Orthographe (resources/dict), repris de PhotoCraft 
 licenses/LICENSE-scowl.txt) ; allemand tiré de german-pos-dict (Morphy, Wolfgang Lezius, korrekturen.de et LanguageTool)
 — CC BY-SA 4.0, voir licenses/LICENSE-de-morphy.txt.
 
+Césure des textes (resources/hyphenation), dont chaque fichier de motifs garde son en-tête de licence :
+- anglais : dictionnaire tiré de Moby Hyphenator II, de Grady Ward (domaine public), et motifs entraînés sur lui par les
+  contributeurs de DesignCraft (CC0-1.0), repris de craft-i18n ;
+- motifs TeX de hyph-utf8 (https://github.com/hyphenation/tex-hyphen) : allemand, Copyright (c) 2013-2024 Stephan Hennig,
+  Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf et Keno Wehr (MIT) ;
+  français, Copyright (C) 1994-2002 Daniel Flipo et Bernard Gaulle, 2016 Arthur Reutenauer (MIT) ; italien, Copyright (C)
+  2008-2011 Claudio Beccari (MIT) ; polonais, Copyright (C) 1987-1995 Hanna Kołodziejska, Bogusław Jackowski et Marek
+  Ryćko (MIT) ; portugais, Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida,
+  2024 Leonardo Araujo et Aline Benevides (BSD 3 clauses) ;
+- les règles et le code sont transcrits de craft-proof (https://github.com/storytold/craft-libs), MIT OR Apache-2.0.
+
 zlib (https://zlib.net) — licence zlib, liée dynamiquement (compression des fichiers .imagine).
 
 HarfBuzz (https://harfbuzz.github.io) — licence Old MIT, lecture des fonctions OpenType des polices.

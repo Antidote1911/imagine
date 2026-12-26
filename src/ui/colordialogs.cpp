@@ -558,7 +558,7 @@ bool runColorTable(QWidget* parent, Session* s)
 
 // ---------------------------------------------------------------- Bitmap
 
-bool runBitmap(QWidget* parent, Session* s)
+bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
 {
     ModeDialog d(parent, s, Couleur::tr("Bitmap"));
     const double ppi = s->doc().resolution;
@@ -606,12 +606,16 @@ bool runBitmap(QWidget* parent, Session* s)
     d.form->addRow(screen);
     auto* patterns = new PatternPicker;
     patterns->setFixedHeight(160);
+    patterns->setObjectName(QStringLiteral("bitmapPatterns"));
+    // Le motif courant au départ, même s'il a quitté la bibliothèque (PhotoCraft #29013)
     std::optional<img::Pattern> pattern;
-    if (const auto& g = PatternLibrary::instance().groups(); !g.empty() && !g.front().items.empty()) pattern = g.front().items.front();
-    d.form->addRow(patterns);
+    if (current.valid()) pattern = current;
+    else if (const auto& g = PatternLibrary::instance().groups(); !g.empty() && !g.front().items.empty()) pattern = g.front().items.front();
+    if (pattern) patterns->showPattern(*pattern);
+    d.form->addRow(Couleur::tr("Motif personnalisé :"), patterns);
     const auto enable = [&] {
         screen->setVisible(method->currentIndex() == 3);
-        patterns->setVisible(method->currentIndex() == 4);
+        patterns->setEnabled(method->currentIndex() == 4); // toujours là, comme dans Photoshop
         d.ok()->setEnabled(method->currentIndex() != 4 || pattern);
         d.adjustSize();
     };

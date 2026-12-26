@@ -376,6 +376,7 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
             a.temperature = static_cast<float>(std::clamp(d->number("temperature", 0), -100., 100.));
             a.tint = static_cast<float>(std::clamp(d->number("tint", 0), -100., 100.));
             a.vibranceSaturation = static_cast<float>(std::clamp(d->number("Strt", 0), -100., 100.));
+            a.legacy = d->flag("useLegacy", true); // écrite seulement à faux, par la méthode actuelle
             return a;
         }
         a.kind = Kind::BlackWhite;
@@ -593,8 +594,15 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
     case Kind::Vibrance: {
         // Dans l'ordre de Photoshop, sans les valeurs nulles une fois arrondies (PhotoCraft #28978)
         Descriptor d;
-        for (const auto& [name, v] : {std::pair{"temperature", a.temperature}, std::pair{"tint", a.tint}, std::pair{"vibrance", a.vibrance}, std::pair{"Strt", a.vibranceSaturation}})
-            if (std::round(std::clamp(v, -100.f, 100.f)) != 0) d.with(name, whole(v, -100, 100));
+        // Comme Photoshop (PhotoCraft #28978) : un curseur à 0 n'est pas écrit, et l'ancienne méthode n'a pas de clé
+        const auto put = [&d](const char* key, float v) {
+            if (std::round(std::clamp(v, -100.f, 100.f)) != 0) d.with(key, whole(v, -100, 100));
+        };
+        put("temperature", a.temperature);
+        put("tint", a.tint);
+        if (!a.legacy) d.with("useLegacy", Value::boolean(false));
+        put("vibrance", a.vibrance);
+        put("Strt", a.vibranceSaturation);
         return {{"8BIM", "vibA", described(d)}};
     }
     case Kind::ColorBalance:

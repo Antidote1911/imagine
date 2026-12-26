@@ -118,7 +118,7 @@ QRectF CanvasWidget::textFrame(const img::TextContent& t, const TextLayoutInfo& 
         const QRectF line = info.vertical ? QRectF(l.base - std::max(l.ascent, l.descent), a, 2 * std::max(l.ascent, l.descent), b - a)
                                                   : QRectF(a, l.base - l.ascent, b - a, l.ascent + l.descent);
         r = r.united(line);
-        if (l.marker) r = r.united(l.marker->bounds.translated(l.markerAt));
+        l.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { r = r.united(extra.bounds.translated(at)); });
     }
     return r;
 }
@@ -361,7 +361,7 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
             const auto [lo, hi] = std::minmax_element(line.carets.begin(), line.carets.end());
             QRectF r = info->vertical ? QRectF(line.base - line.ascent, *lo, line.ascent + line.descent, *hi - *lo)
                                             : QRectF(*lo, line.base - line.ascent, *hi - *lo, line.ascent + line.descent);
-            if (line.marker) r = r.united(line.marker->bounds.translated(line.markerAt));
+            line.forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { r = r.united(extra.bounds.translated(at)); });
             if (!t.warped() && !r.isEmpty() && r.contains(q)) onLine = true;
             bounds = bounds.united(r);
         }

@@ -23,6 +23,14 @@ std::vector<std::pair<float, std::array<float, 3>>> bakeGradientColors(std::vect
 // Opacités (position, 0 à 1) → arrêts serrés
 std::vector<std::pair<float, float>> bakeGradientOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints,
                                                         float smoothness, GradientMethod method);
+// L'opacité d'un calque de remplissage : en Lisse, milieux à 50 %, la courbe de l'outil Dégradé à tout lissage ; chaque arrêt
+// garde sa place, deux arrêts confondus restent une marche (PhotoCraft #27126). Les effets, les formes et les autres
+// méthodes gardent bakeGradientOpacity.
+std::vector<std::pair<float, float>> bakeFillOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints,
+                                                    float smoothness, GradientMethod method);
+// Du premier au second arrêt d'un dégradé Classique à 100 % de lissage : moitié droite, moitié adoucie. La même part pour
+// chaque encre (PhotoCraft #28532)
+constexpr float classicWeight(float u) { return 0.5f * u + 0.5f * u * u * (3.0f - 2.0f * u); }
 // Opacité de la méthode Lisse dans l'outil Dégradé (mesurée à Lissage 100 % seulement) : sur des pixels (#12010), ou sur un
 // masque de fusion 8 ou 16 bits (#18670). Une opacité constante revient telle quelle
 std::vector<std::pair<float, float>> bakeSmoothToolOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints, bool mask);

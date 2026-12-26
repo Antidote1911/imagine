@@ -1,4 +1,5 @@
 #include "adjustnative.h"
+#include "core/vibrancetables.h"
 
 #include "blendnative.h"
 #include "geometry.h"
@@ -618,8 +619,15 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     case K::Vibrance: {
         const Transfer t = Transfer::of(f);
         const float v = a.vibrance / 100, s = a.vibranceSaturation / 100, hi = hdr ? kInf : 1.f;
-        fn = [=](const Rgb& in) {
-            Rgb l = each(in, [&](float x) { return t.decode(x); });
+        // Mesuré en RVB 8 et 16 bits seulement ; Image › Réglages garde l'ancienne méthode
+        const vibrancetable::Plan plan = f.mode == ColorMode::Rgb && !hdr ? vibrancetable::plan(a, use == Use::Command) : vibrancetable::Plan{};
+        if (plan.whole) {
+            fn = [table = plan.table](const Rgb& in) { return vibrancetable::sample(*table, in); };
+            break;
+        }
+        if (!plan.table && v == 0 && s == 0) break;
+        fn = [=, table = plan.table](const Rgb& in) {
+            Rgb l = each(table ? vibrancetable::sample(*table, in) : in, [&](float x) { return t.decode(x); });
             if (v != 0) l = vibrance(l, v);
             if (s != 0) {
                 const float g = 0.288f * l[0] + 0.712f * l[1];

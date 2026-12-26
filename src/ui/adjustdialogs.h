@@ -215,6 +215,8 @@ public:
     // Les trois pipettes de Niveaux et de Courbes (noir, gris, blanc) ; picked reçoit le prélèvement
     // Rows : les valeurs du document CMJN ou Lab, sans point gris en Lab (Niveaux, PhotoCraft #25748)
     enum class Pickers : uint8_t { None, Image, Rows };
+    // Pipette « Balance des blancs » de Vibrance
+    QToolButton* whiteBalancePicker(std::function<void(const std::array<float, 3>&)> picked);
     QWidget* pointPickers(Pickers pickers, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
 
 private:

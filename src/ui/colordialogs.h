@@ -49,7 +49,8 @@ struct SwatchColors {
 };
 bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors);
 bool runColorTable(QWidget* parent, Session* s);
-bool runBitmap(QWidget* parent, Session* s);
+// current : le motif courant, d'où part « Motif personnalisé »
+bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current);
 bool runDuotone(QWidget* parent, Session* s);
 bool runAssignProfile(QWidget* parent, Session* s);
 bool runConvertProfile(QWidget* parent, Session* s);

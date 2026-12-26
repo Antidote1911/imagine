@@ -31,7 +31,7 @@ IccProfilePtr paperSource(const DocumentColor& c);
 // Une couleur de calque (RVB de l'image affichable, et ses encres si elle en a) dans ces couches
 std::vector<double> paperColor(const DocumentColor& c, const std::array<float, 3>& rgb, const std::array<float, 4>* inks = nullptr);
 // Le rectangle r, qui peut sortir du document (blanc). to : conversion de paperSource() vers un autre profil, faite sur les
-// valeurs exactes ; l'image n'a alors pas de profil, l'appelant pose le sien
-PaperImage paperImage(const Document& doc, Rect r, const ColorTransformPtr& to = nullptr);
+// valeurs exactes ; l'image n'a alors pas de profil, l'appelant pose le sien. cleanPaper : le blanc reste sans encre
+PaperImage paperImage(const Document& doc, Rect r, const ColorTransformPtr& to = nullptr, bool cleanPaper = false);
 
 } // namespace img

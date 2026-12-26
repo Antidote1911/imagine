@@ -7,6 +7,7 @@
 #include <QWidget>
 
 struct ToolState;
+class QCheckBox;
 class QDoubleSpinBox;
 class QMenu;
 class QToolButton;
@@ -33,5 +34,6 @@ private:
     QToolButton* align_[7] = {};
     QToolButton* direction_[3] = {};
     QDoubleSpinBox* fields_[5] = {};
+    QCheckBox* hyphenate_ = nullptr;
     bool syncing_ = false;
 };

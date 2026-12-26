@@ -19,6 +19,7 @@
 #include <QTextLayout>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -62,6 +63,15 @@ struct TextLayoutInfo {
         // Le marqueur est composé séparément, sans indices dans le texte éditable.
         std::shared_ptr<TextLayoutInfo> marker;
         QPointF markerAt;
+        // Le trait d'union d'un mot coupé en fin de ligne (Césure), composé de même : il n'est pas dans le texte
+        std::shared_ptr<TextLayoutInfo> hyphen;
+        QPointF hyphenAt;
+        // Ce qui est dessiné en plus du texte : le marqueur et le trait d'union
+        void forEachExtra(const std::function<void(TextLayoutInfo&, QPointF)>& fn) const
+        {
+            if (marker) fn(*marker, markerAt);
+            if (hyphen) fn(*hyphen, hyphenAt);
+        }
     };
     std::vector<Line> lines;
     // Décalages des glyphes après la composition Qt, par indice UTF-16. Vide avec les largeurs fractionnelles.

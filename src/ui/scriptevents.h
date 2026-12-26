@@ -11,7 +11,6 @@
 
 class QCheckBox;
 class QComboBox;
-class QLineEdit;
 class QListWidget;
 class QRadioButton;
 
@@ -28,6 +27,8 @@ struct ScriptEvents {
     std::vector<ScriptBinding> bindings;
     static ScriptEvents load();
     void save() const;
+    // Une liaison qui lance déjà la même chose sur le même événement ; le nom n'est qu'une étiquette
+    bool contains(const ScriptBinding& binding) const;
     // Les liaisons qu'un événement lance (les siennes et celles de « Tout »)
     std::vector<ScriptBinding> forEvent(const QString& event) const;
 };
@@ -40,7 +41,8 @@ class ScriptEventsDialog : public QDialog {
 public:
     ScriptEventsDialog(QWidget* parent, const std::vector<img::ActionSet>& sets);
     // Pour les tests : les commandes de la boîte
-    bool add(); // Ajouter : la liaison décrite par les champs ; faux si elle est incomplète
+    bool add(); // Ajouter : la liaison décrite par les champs ; faux si elle est incomplète ou déjà là
+    void setScript(const QString& path);
     void removeSelected();
     void removeAll();
     QListWidget* list() const { return list_; }
@@ -49,6 +51,7 @@ private:
     void refreshList();
     void refreshActions();
     void refreshState();
+    void browseScript();
 
     const std::vector<img::ActionSet>& sets_;
     ScriptEvents events_;
@@ -56,5 +59,6 @@ private:
     QListWidget* list_ = nullptr;
     QComboBox *event_ = nullptr, *set_ = nullptr, *action_ = nullptr;
     QRadioButton *useScript_ = nullptr, *useAction_ = nullptr;
-    QLineEdit* script_ = nullptr;
+    QComboBox* script_ = nullptr; // le script choisi, puis « Parcourir… »
+    QString scriptPath_;
 };

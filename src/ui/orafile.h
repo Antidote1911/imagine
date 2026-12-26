@@ -32,6 +32,8 @@ bool matches(const QByteArray& head); // par l'entrée mimetype
 bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QStringList* warnings = nullptr);
 // Vide en cas d'échec, avec sa raison ; warnings : ce que le fichier ne garde pas
 QByteArray encode(const img::Document& doc, QString& error, QStringList* warnings = nullptr);
+// Ce que encode ne garderait pas ; rien n'est encodé. Un mode que le format n'a pas compte aussi
+QStringList losses(const img::Document& doc);
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* warnings = nullptr);
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* warnings = nullptr);
 

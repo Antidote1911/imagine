@@ -197,7 +197,7 @@ QString Session::title() const
     return path_.isEmpty() ? untitled_ : QFileInfo(path_).fileName();
 }
 
-static std::optional<std::pair<qint64, QDateTime>> stampOf(const QString& path)
+std::optional<std::pair<qint64, QDateTime>> Session::fileStampOf(const QString& path)
 {
     const QFileInfo file(path);
     if (path.isEmpty() || !file.exists()) return std::nullopt;
@@ -206,12 +206,12 @@ static std::optional<std::pair<qint64, QDateTime>> stampOf(const QString& path)
 
 void Session::stampFile()
 {
-    fileStamp_ = stampOf(path_);
+    fileStamp_ = fileStampOf(path_);
 }
 
 bool Session::changedOnDisk() const
 {
-    const auto now = stampOf(path_);
+    const auto now = fileStampOf(path_);
     return fileStamp_ && now && *now != *fileStamp_;
 }
 
@@ -5738,7 +5738,7 @@ int Session::gradientDropTarget(QPoint p) const
         else if (l.text) hit = img::contentBounds(l).contains(p.x(), p.y()); // entre les lettres aussi
         else if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient) {
             uint8_t px[4]{};
-            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px);
+            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px, static_cast<bool>(l.shape));
             hit = px[3] > 0;
         } else if (l.fill) hit = paints(i);
         else if (!l.smart && l.hasPixels() && !l.fillOpacity && l.blend == img::BlendMode::Normal && !l.advanced.knockout)
@@ -5952,7 +5952,7 @@ bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rg
     return true;
 }
 
-void Session::resizeImage(int width, int height, img::Resample method, double resolution, bool scaleStyles)
+void Session::resizeImage(int width, int height, img::Resample method, double resolution, bool scaleStyles, int noise)
 {
     const bool sameSize = QSize(width, height) == docRect().size();
     const bool sameRes = resolution <= 0 || std::abs(resolution - doc_.resolution) < 1e-6;
@@ -5970,7 +5970,7 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     const QSize before = docRect().size();
     // Couleurs indexées et Bitmap ne gardent que leurs couleurs : toujours au plus proche (PhotoCraft #14791)
     if (doc_.color.format.mode == img::ColorMode::Indexed || doc_.color.format.mode == img::ColorMode::Bitmap) method = img::Resample::Nearest;
-    img::resizeDocument(doc_, width, height, method, scaleStyles);
+    img::resizeDocument(doc_, width, height, method, scaleStyles, noise);
     mapSamplers([&](QPoint p) {
         return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
     });
@@ -6998,7 +6998,7 @@ bool Session::beginTransform(bool outline, bool whole, bool blank, bool bare)
         const img::Rect frame = img::fillFrame(*layer, doc_.bounds());
         for (int y = 0; y < b.h; ++y) {
             uchar* line = f.image.scanLine(y);
-            img::renderFillRow(*layer->fill, frame, b.x, b.y + y, b.w, line);
+            img::renderFillRow(*layer->fill, frame, b.x, b.y + y, b.w, line, static_cast<bool>(layer->shape));
             for (int x = 0; x < b.w; ++x)
                 for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)]);
         }

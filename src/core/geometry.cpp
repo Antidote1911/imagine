@@ -478,6 +478,43 @@ void preserveDetails(const K& kind, Image<typename K::T>& b, Rect at, const Imag
     }
 }
 
+// Réduire le bruit d'un agrandissement (PhotoCraft, resize_noise.rs) : une part de la moyenne 3 × 3 des voisins, pesée par leur
+// alpha, qui ne change pas. Les bords de area se répètent ; hors de l'image, tout est transparent.
+template <class K> void smoothNoise(const K& kind, Image<typename K::T>& b, Rect at, Rect area, int amount)
+{
+    constexpr int n = K::n;
+    const float mix = static_cast<float>(amount) / 100;
+    const std::vector<typename K::T> from = b.px;
+    const auto pixel = [&](int x, int y) -> const typename K::T* {
+        x = std::clamp(x + at.x, area.x, area.right() - 1) - at.x;
+        y = std::clamp(y + at.y, area.y, area.bottom() - 1) - at.y;
+        if (x < 0 || y < 0 || x >= b.w || y >= b.h) return nullptr;
+        return &from[(static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)) * static_cast<size_t>(n)];
+    };
+    parallelFor(static_cast<size_t>(b.h), [&](size_t row) {
+        const int y = static_cast<int>(row);
+        for (int x = 0; x < b.w; ++x) {
+            const typename K::T* c = pixel(x, y);
+            const float a = c[n - 1];
+            if (!(a > 0) || !std::isfinite(a)) continue;
+            float sum[n]{};
+            bool finite = true;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    if (const typename K::T* p = pixel(x + dx, y + dy)) {
+                        const float w = static_cast<float>((2 - std::abs(dx)) * (2 - std::abs(dy)));
+                        for (int k = 0; k < n; ++k) sum[k] += static_cast<float>(p[k]) * w;
+                    }
+            for (const float v : sum) finite = finite && std::isfinite(v);
+            if (!finite || sum[n - 1] <= 0) continue;
+            float acc[n];
+            for (int k = 0; k < n - 1; ++k) acc[k] = static_cast<float>(c[k]) * (1 - mix) + sum[k] / sum[n - 1] * a * mix;
+            acc[n - 1] = a;
+            kind.store(acc, 1, b.px.data() + (row * static_cast<size_t>(b.w) + static_cast<size_t>(x)) * static_cast<size_t>(n));
+        }
+    });
+}
+
 // L'image s, posée en `at` dans un document de rectangle canvas, à l'échelle (sx, sy) ; at devient sa place d'arrivée. Autour
 // de s, tout est transparent jusqu'au bord de la zone de travail, qui se répète. Un filtre bicubique est réglé sur l'échelle de
 // la hauteur et sert aux deux axes, le plus réduit d'abord, l'image étant arrondie entre les deux passages.
@@ -485,9 +522,11 @@ void preserveDetails(const K& kind, Image<typename K::T>& b, Rect at, const Imag
 // calque, qui garde la couverture de ses bords (PhotoCraft 697fcd42df, ce4f47d9c3)
 template <class K>
 Image<typename K::T> resampled(const K& kind, const Plane& source, Rect& at, Rect canvas, Resample method, double sx, double sy,
-                               bool layer, std::optional<Rect> clip, const std::atomic_bool* cancel)
+                               bool layer, std::optional<Rect> clip, const std::atomic_bool* cancel, int noise = 0)
 {
     const bool grows = sx > 1 || sy > 1;
+    if (method != Resample::PreserveDetails || !grows) noise = 0;
+    const Rect whole = scaledRect(at.united(canvas), sx, sy);
     if (method == Resample::Automatic) method = grows ? Resample::PreserveDetails : Resample::BicubicSharper;
     if (method == Resample::PreserveDetails && !grows) method = Resample::BicubicSharper;
     std::vector<Pass> passes;
@@ -554,6 +593,7 @@ Image<typename K::T> resampled(const K& kind, const Plane& source, Rect& at, Rec
         preserveDetails(kind, cur, at, original, detail, area, sx, sy);
         cur = trimmed(std::move(cur), at);
     }
+    if (noise > 0 && !cur.px.empty()) smoothNoise(kind, cur, at, whole, noise);
     return cur;
 }
 
@@ -810,7 +850,7 @@ void resizePattern(std::shared_ptr<const FillContent>& fill, double sx, double s
     fill = std::move(f);
 }
 
-void resizeLayers(Document& doc, int width, int height, Resample method, bool scaleStyles, std::optional<Rect> clip, const std::atomic_bool* cancel)
+void resizeLayers(Document& doc, int width, int height, Resample method, bool scaleStyles, std::optional<Rect> clip, const std::atomic_bool* cancel, int noise = 0)
 {
     if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
@@ -835,7 +875,7 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
             return;
         }
         withPixelKind(l.pixels, [&](auto kind) {
-            const auto out = resampled(kind, l, at, canvas, how, sx, sy, pixels, clip, cancel);
+            const auto out = resampled(kind, l, at, canvas, how, sx, sy, pixels, clip, cancel, l.shape ? 0 : noise);
             l.pixels.clear();
             if (out.px.empty()) return;
             l.x = at.x;
@@ -871,10 +911,10 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
 
 } // namespace
 
-void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles)
+void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles, int noise)
 {
     doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
-    resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr);
+    resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr, noise);
 }
 
 Document reducedForPreview(const Document& doc, int level)
@@ -904,7 +944,7 @@ Document reducedForPreview(const Document& doc, int level)
 }
 
 bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
-                      const std::atomic_bool* cancel, bool scaleStyles)
+                      const std::atomic_bool* cancel, bool scaleStyles, int noise)
 {
     const Rect target{0, 0, width, height};
     const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
@@ -930,7 +970,7 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
             doc.restore(std::move(merged), 0);
             clip = area;
         }
-        resizeLayers(doc, width, height, method, scaleStyles, clip, cancel);
+        resizeLayers(doc, width, height, method, scaleStyles, clip, cancel, noise);
     }
     if (stopped()) return false;
     doc.composite(area, out, stride);

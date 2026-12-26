@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "launchkeys.h"
 
 #include "core/memory.h"
 #include "scratchdisk.h"
@@ -338,6 +339,8 @@ Preferences Preferences::load()
     p.dockFloatingWindows = s.value(QStringLiteral("prefs/dockFloatingWindows"), p.dockFloatingWindows).toBool();
     p.largeTabs = s.value(QStringLiteral("prefs/largeTabs"), p.largeTabs).toBool();
     p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
+    p.legacyNewDocument = s.value(QStringLiteral("prefs/legacyNewDocument"), p.legacyNewDocument).toBool();
+    p.autoUpdateDocuments = s.value(QStringLiteral("prefs/autoUpdateDocuments"), p.autoUpdateDocuments).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.simplifiedLayerMenus = s.value(QStringLiteral("prefs/simplifiedLayerMenus"), p.simplifiedLayerMenus).toBool();
@@ -463,6 +466,8 @@ Preferences Preferences::load()
     currentPoints = p.traditionalPoints ? kTraditionalPoints : 72.0;
     p.printResolution = resolution(QStringLiteral("prefs/printResolution"), p.printResolution);
     p.screenResolution = resolution(QStringLiteral("prefs/screenResolution"), p.screenResolution);
+    p.printResolutionPerCm = s.value(QStringLiteral("prefs/printResolutionPerCm"), false).toBool();
+    p.screenResolutionPerCm = s.value(QStringLiteral("prefs/screenResolutionPerCm"), false).toBool();
     p.typeUnit = std::clamp(s.value(QStringLiteral("prefs/typeUnit"), p.typeUnit).toInt(), 0, 2);
     p.rulerUnit = std::clamp(s.value(QStringLiteral("prefs/rulerUnit"), p.rulerUnit).toInt(), 0, 6);
     p.gridUnit = std::clamp(s.value(QStringLiteral("prefs/gridUnit"), p.gridUnit).toInt(), 0, 6);
@@ -489,6 +494,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/dockFloatingWindows"), dockFloatingWindows);
     s.setValue(QStringLiteral("prefs/largeTabs"), largeTabs);
     s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
+    s.setValue(QStringLiteral("prefs/legacyNewDocument"), legacyNewDocument);
+    s.setValue(QStringLiteral("prefs/autoUpdateDocuments"), autoUpdateDocuments);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/simplifiedLayerMenus"), simplifiedLayerMenus);
@@ -598,6 +605,8 @@ void Preferences::save() const
     currentPoints = traditionalPoints ? kTraditionalPoints : 72.0;
     s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
+    s.setValue(QStringLiteral("prefs/printResolutionPerCm"), printResolutionPerCm);
+    s.setValue(QStringLiteral("prefs/screenResolutionPerCm"), screenResolutionPerCm);
     s.setValue(QStringLiteral("prefs/canvasBorder"), canvasBorder);
     for (int i = 0; i < 4; ++i) {
         s.setValue(QStringLiteral("prefs/pasteboard%1").arg(i), pasteboard[static_cast<size_t>(i)]);
@@ -692,6 +701,103 @@ QStringList preferencePageIds()
     return ids;
 }
 
+namespace {
+// La liste des disques de travail, ses flèches et « Ajouter un disque… » : page des Préférences et boîte du lancement
+QVBoxLayout* scratchDiskList(QDialog& dlg, const QList<Preferences::ScratchFolder>& folders, QListWidget*& disks)
+{
+    disks = new QListWidget;
+    disks->setObjectName(QStringLiteral("scratchDisks"));
+    disks->setMaximumHeight(130);
+    const auto addDisk = [disks = disks](const Preferences::ScratchFolder& f) {
+        auto* item = new QListWidgetItem(f.path == Preferences::kSystemTemp ? QCoreApplication::translate("Preferences", "Dossier temporaire du système") : QDir::toNativeSeparators(f.path), disks);
+        item->setData(Qt::UserRole, f.path);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+        item->setCheckState(f.on ? Qt::Checked : Qt::Unchecked);
+        return item;
+    };
+    for (const auto& f : folders) addDisk(f);
+    QObject::connect(disks, &QListWidget::itemChanged, &dlg, [disks = disks](QListWidgetItem* item) {
+        for (int i = 0; i < disks->count(); ++i)
+            if (disks->item(i)->checkState() == Qt::Checked) return;
+        item->setCheckState(Qt::Checked);
+    });
+    const auto pickDisk = [&dlg](const QString& from) {
+        return QFileDialog::getExistingDirectory(&dlg, QCoreApplication::translate("Preferences", "Dossier du disque de travail"), from);
+    };
+    QObject::connect(disks, &QListWidget::itemDoubleClicked, &dlg, [pickDisk](QListWidgetItem* item) {
+        const QString was = item->data(Qt::UserRole).toString();
+        if (was == Preferences::kSystemTemp) return; // il se nomme, il ne se choisit pas
+        if (const QString dir = pickDisk(was); !dir.isEmpty()) {
+            item->setData(Qt::UserRole, dir);
+            item->setText(QDir::toNativeSeparators(dir));
+        }
+    });
+    auto* diskButtons = new QVBoxLayout;
+    const auto mover = [&](const char* icon, const QString& tip, const char* name, int step) {
+        auto* b = new QToolButton;
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(tip);
+        b->setObjectName(QLatin1String(name));
+        b->setEnabled(false);
+        QObject::connect(disks, &QListWidget::currentRowChanged, b, [b](int row) { b->setEnabled(row >= 0); });
+        QObject::connect(b, &QToolButton::clicked, disks, [disks = disks, step] {
+            const int row = disks->currentRow(), to = row + step;
+            if (row < 0 || to < 0 || to >= disks->count()) return;
+            disks->insertItem(to, disks->takeItem(row));
+            disks->setCurrentRow(to);
+        });
+        diskButtons->addWidget(b);
+    };
+    mover("chevron-up", QCoreApplication::translate("Preferences", "Monter le disque de travail choisi"), "scratchUp", -1);
+    mover("chevron-down", QCoreApplication::translate("Preferences", "Descendre le disque de travail choisi"), "scratchDown", 1);
+    diskButtons->addStretch();
+    auto* diskRow = new QHBoxLayout;
+    diskRow->addWidget(disks, 1);
+    diskRow->addLayout(diskButtons);
+    auto* addButton = new QPushButton(QCoreApplication::translate("Preferences", "Ajouter un disque…"));
+    addButton->setObjectName(QStringLiteral("scratchAdd"));
+    QObject::connect(addButton, &QPushButton::clicked, &dlg, [pickDisk, addDisk, disks = disks] {
+        if (const QString dir = pickDisk({}); !dir.isEmpty()) disks->setCurrentItem(addDisk({dir, true}));
+    });
+    auto* addRow = new QHBoxLayout;
+    addRow->addWidget(addButton);
+    addRow->addStretch();
+    auto* box = new QVBoxLayout;
+    box->addLayout(diskRow);
+    box->addLayout(addRow);
+    return box;
+}
+
+QList<Preferences::ScratchFolder> chosenScratchDisks(const QListWidget* disks)
+{
+    QList<Preferences::ScratchFolder> out;
+    for (int i = 0; i < disks->count(); ++i) out.append({disks->item(i)->data(Qt::UserRole).toString(), disks->item(i)->checkState() == Qt::Checked});
+    return out;
+}
+}
+
+bool askScratchDisks(QWidget* parent, Preferences& prefs)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("scratchDiskPreferences"));
+    dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences des disques de travail"));
+    QListWidget* disks = nullptr;
+    auto* box = new QGroupBox(QCoreApplication::translate("Preferences", "Disques de travail"));
+    box->setLayout(scratchDiskList(dlg, prefs.scratchFolders, disks));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    auto* v = new QVBoxLayout(&dlg);
+    v->addWidget(box);
+    v->addWidget(buttons);
+    dlg.resize(460, dlg.sizeHint().height());
+    if (dlg.exec() != QDialog::Accepted) return false;
+    const auto chosen = chosenScratchDisks(disks);
+    if (chosen == prefs.scratchFolders) return false;
+    prefs.scratchFolders = chosen;
+    return true;
+}
+
 bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::function<void(bool)>& largeTabs)
 {
     QDialog dlg(parent);
@@ -736,7 +842,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* autoHome = check(QCoreApplication::translate("Preferences", "Afficher automatiquement l'écran d'accueil"), prefs.autoShowHome);
     autoHome->setObjectName(QStringLiteral("prefsAutoShowHome"));
     generalOptions->addWidget(autoHome);
-    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), false, false));
+    auto* autoUpdate = check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), prefs.autoUpdateDocuments);
+    autoUpdate->setObjectName(QStringLiteral("prefsAutoUpdateDocuments"));
+    autoUpdate->setToolTip(QCoreApplication::translate("Preferences", "Relit un document quand une autre application change son fichier ; un document modifié pose d'abord la question."));
+    generalOptions->addWidget(autoUpdate);
+    auto* legacyNew = check(QCoreApplication::translate("Preferences", "Utiliser l'interface « Nouveau document » héritée"), prefs.legacyNewDocument);
+    legacyNew->setObjectName(QStringLiteral("prefsLegacyNewDocument"));
+    legacyNew->setToolTip(QCoreApplication::translate("Preferences", "Fichier › Nouveau ouvre l'ancienne boîte, sur une seule colonne"));
+    generalOptions->addWidget(legacyNew);
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Signal sonore à la fin"), false, false));
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), true, false));
     auto* shiftTools = check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), prefs.shiftKeyForTools);
@@ -1284,76 +1397,24 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
                            group(QCoreApplication::translate("Preferences", "Diagnostic"), diagnosticBox)}));
 
     // Disques de travail (PhotoCraft scratch_disks_row) : une liste dans l'ordre de priorité, au moins un disque coché
-    auto* disks = new QListWidget;
-    disks->setObjectName(QStringLiteral("scratchDisks"));
-    disks->setMaximumHeight(130);
-    const auto addDisk = [disks](const Preferences::ScratchFolder& f) {
-        auto* item = new QListWidgetItem(f.path == Preferences::kSystemTemp ? QCoreApplication::translate("Preferences", "Dossier temporaire du système") : QDir::toNativeSeparators(f.path), disks);
-        item->setData(Qt::UserRole, f.path);
-        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-        item->setCheckState(f.on ? Qt::Checked : Qt::Unchecked);
-        return item;
-    };
-    for (const auto& f : prefs.scratchFolders) addDisk(f);
-    QObject::connect(disks, &QListWidget::itemChanged, &dlg, [disks](QListWidgetItem* item) {
-        for (int i = 0; i < disks->count(); ++i)
-            if (disks->item(i)->checkState() == Qt::Checked) return;
-        item->setCheckState(Qt::Checked);
-    });
-    const auto pickDisk = [&dlg](const QString& from) {
-        return QFileDialog::getExistingDirectory(&dlg, QCoreApplication::translate("Preferences", "Dossier du disque de travail"), from);
-    };
-    QObject::connect(disks, &QListWidget::itemDoubleClicked, &dlg, [pickDisk](QListWidgetItem* item) {
-        const QString was = item->data(Qt::UserRole).toString();
-        if (was == Preferences::kSystemTemp) return; // il se nomme, il ne se choisit pas
-        if (const QString dir = pickDisk(was); !dir.isEmpty()) {
-            item->setData(Qt::UserRole, dir);
-            item->setText(QDir::toNativeSeparators(dir));
-        }
-    });
-    auto* diskButtons = new QVBoxLayout;
-    const auto mover = [&](const char* icon, const QString& tip, const char* name, int step) {
-        auto* b = new QToolButton;
-        b->setIcon(icons::get(QLatin1String(icon)));
-        b->setToolTip(tip);
-        b->setObjectName(QLatin1String(name));
-        b->setEnabled(false);
-        QObject::connect(disks, &QListWidget::currentRowChanged, b, [b](int row) { b->setEnabled(row >= 0); });
-        QObject::connect(b, &QToolButton::clicked, disks, [disks, step] {
-            const int row = disks->currentRow(), to = row + step;
-            if (row < 0 || to < 0 || to >= disks->count()) return;
-            disks->insertItem(to, disks->takeItem(row));
-            disks->setCurrentRow(to);
-        });
-        diskButtons->addWidget(b);
-    };
-    mover("chevron-up", QCoreApplication::translate("Preferences", "Monter le disque de travail choisi"), "scratchUp", -1);
-    mover("chevron-down", QCoreApplication::translate("Preferences", "Descendre le disque de travail choisi"), "scratchDown", 1);
-    diskButtons->addStretch();
-    auto* diskRow = new QHBoxLayout;
-    diskRow->addWidget(disks, 1);
-    diskRow->addLayout(diskButtons);
-    auto* addButton = new QPushButton(QCoreApplication::translate("Preferences", "Ajouter un disque…"));
-    addButton->setObjectName(QStringLiteral("scratchAdd"));
-    QObject::connect(addButton, &QPushButton::clicked, &dlg, [pickDisk, addDisk, disks] {
-        if (const QString dir = pickDisk({}); !dir.isEmpty()) disks->setCurrentItem(addDisk({dir, true}));
-    });
-    auto* addRow = new QHBoxLayout;
-    addRow->addWidget(addButton);
-    addRow->addStretch();
+    QListWidget* disks = nullptr;
+    auto* diskBox = scratchDiskList(dlg, prefs.scratchFolders, disks);
     auto* scratchLimit = new WholeField(0, 1 << 30, prefs.scratchLimitMb);
     scratchLimit->setObjectName(QStringLiteral("scratchLimit"));
     auto* limitForm = new QFormLayout;
     limitForm->addRow(QCoreApplication::translate("Preferences", "Taille maximale du fichier d'échange (Mo, 0 = sans limite) :"), scratchLimit);
-    auto* diskBox = new QVBoxLayout;
-    diskBox->addLayout(diskRow);
-    diskBox->addLayout(addRow);
     diskBox->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Dossier temporaire du système : %1").arg(QDir::toNativeSeparators(ScratchDisk::systemFolder()))));
     diskBox->addLayout(limitForm);
     auto* diskNote = new QLabel(QCoreApplication::translate("Preferences", "Le premier disque coché sert ; le suivant le remplace quand il est plein, inaccessible ou à sa taille maximale. Ils ne reçoivent pour l'instant que d'anciens états d'historique : les calques des documents ouverts restent en mémoire. 5 % du disque, et au moins 1 Go, restent toujours libres."));
     diskNote->setWordWrap(true);
     diskNote->setEnabled(false);
     diskBox->addWidget(diskNote);
+    if (launchkeys::supported()) {
+        auto* keysNote = new QLabel(QCoreApplication::translate("Preferences", "Vous pouvez aussi changer vos disques de travail en maintenant Ctrl+Alt au lancement d'Imagine."));
+        keysNote->setObjectName(QStringLiteral("scratchLaunchNote"));
+        keysNote->setWordWrap(true);
+        diskBox->addWidget(keysNote);
+    }
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Disques de travail"), diskBox)}));
 
     // Curseurs : les trois groupes de PhotoCraft côte à côte, mêmes réglages dans le même ordre. Chaque groupe de
@@ -1658,21 +1719,30 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
                                         QCoreApplication::translate("Preferences", "Largeur de gouttière utilisée pour le recadrage et la taille de l'image"),
                                         prefs.columnGutter, prefs.columnGutterUnit);
     auto* resolutions = new QFormLayout;
-    const auto resolutionField = [&](const QString& name, const QString& label, const QString& tip, double& value) {
+    const auto resolutionField = [&](const QString& name, const QString& label, const QString& tip, double& value, bool& perCm) {
         auto* field = new TrimmedSpin;
         field->setObjectName(name);
         field->setToolTip(tip);
         field->setDecimals(3);
         field->setRange(1, 10000);
-        field->setSuffix(QCoreApplication::translate("Preferences", " ppp"));
         field->setValue(value);
-        resolutions->addRow(label, field);
+        // Changer l'unité garde le nombre (PhotoCraft #26007)
+        auto* unit = new QComboBox;
+        unit->setObjectName(name + QStringLiteral("Unit"));
+        unit->addItem(QCoreApplication::translate("Preferences", "pixels/pouce"));
+        unit->addItem(QCoreApplication::translate("Preferences", "pixels/centimètre"));
+        unit->setCurrentIndex(perCm);
+        QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&perCm](int i) { perCm = i == 1; });
+        auto* row = new QHBoxLayout;
+        row->addWidget(field, 1);
+        row->addWidget(unit);
+        resolutions->addRow(label, row);
         QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&value](double v) { value = v; });
     };
     resolutionField(QStringLiteral("printResolution"), QCoreApplication::translate("Preferences", "Résolution d'impression :"),
-                    QCoreApplication::translate("Preferences", "Définit la résolution des préréglages de nouveau document destinés à l'impression"), prefs.printResolution);
+                    QCoreApplication::translate("Preferences", "Définit la résolution des préréglages de nouveau document destinés à l'impression"), prefs.printResolution, prefs.printResolutionPerCm);
     resolutionField(QStringLiteral("screenResolution"), QCoreApplication::translate("Preferences", "Résolution de l'écran :"),
-                    QCoreApplication::translate("Preferences", "Définit la résolution des préréglages de nouveau document destinés à l'écran"), prefs.screenResolution);
+                    QCoreApplication::translate("Preferences", "Définit la résolution des préréglages de nouveau document destinés à l'écran"), prefs.screenResolution, prefs.screenResolutionPerCm);
     auto* pointSizes = new QVBoxLayout;
     auto* postScript = new QRadioButton(QCoreApplication::translate("Preferences", "PostScript (72 points/pouce)"));
     auto* traditional = new QRadioButton(QCoreApplication::translate("Preferences", "Traditionnel (72,27 points/pouce)"));
@@ -2173,6 +2243,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.typeUnit = typeUnit->currentIndex();
+    prefs.legacyNewDocument = legacyNew->isChecked();
+    prefs.autoUpdateDocuments = autoUpdate->isChecked();
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.simplifiedLayerMenus = simplified->isChecked();
@@ -2240,8 +2312,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.pdfDpi = pdfDpi->value();
     prefs.pdfFirstPage = pdfFirst->value();
     prefs.pdfLastPage = pdfLast->value();
-    prefs.scratchFolders.clear();
-    for (int i = 0; i < disks->count(); ++i) prefs.scratchFolders.append({disks->item(i)->data(Qt::UserRole).toString(), disks->item(i)->checkState() == Qt::Checked});
+    prefs.scratchFolders = chosenScratchDisks(disks);
     prefs.scratchLimitMb = scratchLimit->value();
     prefs.memoryPercent = memoryPercent->value();
     prefs.historyStates = history->value();

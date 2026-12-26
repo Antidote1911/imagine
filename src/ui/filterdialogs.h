@@ -81,6 +81,7 @@ struct LastFilter {
     bool layerCopy = false;
     int overlap = -1; // module externe : contexte utile autour de la sélection (-1 : toute l'image)
     std::shared_ptr<const LastDisplacement> displacement{}; // carte originale pour Alt + clic, même après fermeture de la source
+    bool rgbOrGray = false; // Filtre de développement RAW : refusé dans les autres modes de document, même sur un masque (PhotoCraft #27219)
     std::function<FilterFn(Session*)> renew{}; // un calcul qui lit le document : refait d'après celui où on le reprend
 };
 

@@ -909,6 +909,40 @@ bool setLinearToolGradient(GradientOptions& o, PixelFormat format, const Gradien
     return true;
 }
 
+bool setInkToolGradient(GradientOptions& o, const DocumentColor& c, const GradientPreset& g, std::array<float, 3> foreground,
+                        std::array<float, 3> background, GradientMethod method, bool transparency)
+{
+    using Source = GradientPreset::Source;
+    if (c.format.mode != ColorMode::Cmyk || c.format.sample == SampleType::F32 || o.dither || method != GradientMethod::Classic ||
+        o.fill.mode != BlendMode::Normal || g.smoothness < 1 || g.colors.size() != 2)
+        return false;
+    if (!g.colorMidpoints.empty() && g.colorMidpoints.front() != 0.5f) return false;
+    if (transparency && std::ranges::any_of(g.opacity, [](const auto& s) { return s.second < 1; })) return false;
+    const auto &first = g.colors[0].location <= g.colors[1].location ? g.colors[0] : g.colors[1], &second = &first == g.colors.data() ? g.colors[1] : g.colors[0];
+    if (first.location >= second.location) return false;
+    const auto inks = [&](const GradientPreset::ColorStop& stop) {
+        const std::array<float, 3> rgb = stop.source == Source::Foreground ? foreground : stop.source == Source::Background ? background : stop.rgb;
+        if (stop.source != Source::Rgb) {
+            const auto level = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
+            if (const auto kept = keptInk(c, {level(rgb[0]), level(rgb[1]), level(rgb[2]), 255})) return *kept;
+        }
+        return rgbToCmyk(rgb, c.cmyk.get());
+    };
+    const std::array<float, 4> a = inks(first), b = inks(second);
+    constexpr int kSteps = 96;
+    o.stops.clear();
+    o.inkStops.clear();
+    for (int k = 0; k <= kSteps; ++k) {
+        const float u = static_cast<float>(k) / kSteps, w = classicWeight(u), t = first.location + (second.location - first.location) * u;
+        std::array<float, 4> ink{};
+        for (size_t i = 0; i < 4; ++i) ink[i] = a[i] + (b[i] - a[i]) * w;
+        const std::array<float, 3> rgb = cmykToRgb(ink, c.cmyk.get());
+        o.stops.push_back({t, {rgb[0], rgb[1], rgb[2], 1}});
+        o.inkStops.push_back({t, ink});
+    }
+    return true;
+}
+
 Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientOptions& o, const Mask& selection)
 {
     // Angulaire : les points du tracé passent au centre de leur pixel, et la couture tombe sur la rangée de Photoshop
@@ -935,6 +969,11 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
                 if (dither)
                     for (size_t k = 0; k < 3; ++k) v[k] = std::clamp(v[k] + fillDither(x + i, y) / 255.f, 0.f, 1.f);
                 *out = PaintColor::of(*c, v);
+                if (!o.inkStops.empty() && c->format.mode == ColorMode::Cmyk) {
+                    const auto ink = sampleGradient(o.inkStops, o.reverse ? 1.0f - t : t);
+                    std::copy(ink.begin(), ink.end(), out->native.begin());
+                    out->picked = true;
+                }
             }
         });
     }

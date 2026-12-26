@@ -140,9 +140,10 @@ public:
         if (cancel_) *cancel_ = true;
     }
 
-    void request(QSize size, img::Resample method, bool scaleStyles)
+    void request(QSize size, img::Resample method, bool scaleStyles, int noise)
     {
-        if (size == size_ && method == method_ && scaleStyles == scaleStyles_) return;
+        if (size == size_ && method == method_ && scaleStyles == scaleStyles_ && noise == noise_) return;
+        noise_ = noise;
         size_ = size;
         method_ = method;
         scaleStyles_ = scaleStyles;
@@ -217,13 +218,13 @@ private:
         auto job = std::make_shared<QPromise<QImage>>();
         job->start();
         watcher_.setFuture(job->future());
-        QThreadPool::globalInstance()->start([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_, scaleStyles = scaleStyles_]() mutable {
+        QThreadPool::globalInstance()->start([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_, scaleStyles = scaleStyles_, noise = noise_]() mutable {
             QImage image(view.size(), QImage::Format_RGBA8888_Premultiplied);
             const img::Rect area{view.x(), view.y(), view.width(), view.height()};
             try {
                 const auto profile = imageio::shownProfile(doc);
                 if (!image.isNull() && img::previewImageSize(std::move(doc), size.width(), size.height(), method, area,
-                                                            image.bits(), image.bytesPerLine(), cancel.get(), scaleStyles))
+                                                            image.bits(), image.bytesPerLine(), cancel.get(), scaleStyles, noise))
                     imageio::convertToSrgb(image, profile);
                 else image = {};
             } catch (const std::bad_alloc&) {
@@ -245,6 +246,7 @@ private:
     int zoom_ = 0, shownZoom_ = 0;
     img::Resample method_ = img::Resample::Automatic;
     bool scaleStyles_ = true;
+    int noise_ = 0;
 };
 
 } // namespace
@@ -342,10 +344,27 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     grid->addWidget(resample, 5, 0);
     grid->addWidget(method, 5, 1, 1, 2);
     grid->setVerticalSpacing(9);
-    grid->setRowStretch(6, 1);
-    grid->addWidget(okCancel(&dlg), 7, 0, 1, 4);
+    grid->setRowStretch(7, 1);
+    grid->addWidget(okCancel(&dlg), 8, 0, 1, 4);
     scaleStyles->setParent(&dlg); // en dernier : les champs des actions déjà enregistrées gardent leur rang
     scaleStyles->hide();
+    // Pour Conserver les détails seulement ; après les autres champs, pour la même raison (PhotoCraft #14792)
+    auto* noiseLabel = new QLabel(QCoreApplication::translate("ImageDialogs", "Réduire le bruit :"));
+    auto* noise = new QSpinBox;
+    noise->setObjectName(QStringLiteral("imageNoise"));
+    noise->setRange(0, 100);
+    noise->setSuffix(QStringLiteral(" %"));
+    noise->setValue(given ? given->noise : QSettings().value(QStringLiteral("imageSize/noise"), 0).toInt());
+    grid->addWidget(noiseLabel, 6, 0);
+    grid->addWidget(noise, 6, 1);
+    const auto details = [=] { return resample->isChecked() && method->currentData().toInt() == static_cast<int>(img::Resample::PreserveDetails); };
+    const auto showNoise = [=] {
+        noiseLabel->setVisible(details());
+        noise->setVisible(details());
+    };
+    showNoise();
+    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, showNoise);
+    QObject::connect(resample, &QCheckBox::toggled, &dlg, showNoise);
 
     // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
     double pw = width, ph = height, res = ppi;
@@ -355,8 +374,9 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     int sized = 0; // dernier côté tapé : 1 la largeur, 2 la hauteur
     const auto updatePreview = [&] {
         preview->request({qRound(pw), qRound(ph)}, nearestOnly ? img::Resample::Nearest : static_cast<img::Resample>(method->currentData().toInt()),
-                         scaleStyles->isChecked());
+                         scaleStyles->isChecked(), details() ? noise->value() : 0);
     };
+    QObject::connect(noise, &QSpinBox::valueChanged, &dlg, updatePreview);
     QObject::connect(scaleStyles, &QCheckBox::toggled, &dlg, updatePreview);
     QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, updatePreview);
     const auto show = [&] {
@@ -464,6 +484,10 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     }
     a.method = choice.method;
     a.scaleStyles = choice.scaleStyles;
+    if (details()) {
+        a.noise = noise->value();
+        QSettings().setValue(QStringLiteral("imageSize/noise"), a.noise);
+    }
     if (res != ppi) a.resolution = res;
     const auto same = [&] {
         const auto to = img::atn::resolve(a, width, height, ppi);

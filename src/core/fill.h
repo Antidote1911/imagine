@@ -110,12 +110,19 @@ struct GradientOptions {
     bool reverse = false;
     bool dither = true; // « Simuler » : un peu de bruit contre les bandes
     FillOptions fill;
+    GradientStops inkStops{}; // les mêmes arrêts en encres (setInkToolGradient) : ce que prend un pixel couvert en entier, ou vide
     bool linearStops = false; // les arrêts sont déjà en lumière linéaire (pixels RVB ou gris 32 bits)
 };
 
 // Prépare une rampe noir et blanc en lumière linéaire. Les autres dégradés laissent options intact.
 bool setLinearToolGradient(GradientOptions& options, PixelFormat format, const GradientPreset& preset, std::array<float, 3> foreground,
                            std::array<float, 3> background, GradientMethod method, bool transparency);
+
+// Outil Classique, méthode Classique, en mode Normal dans un document CMJN 8 ou 16 bits qui a son profil : deux arrêts opaques
+// deviennent des encres, et chaque encre avance seule de l'un à l'autre (PhotoCraft #28532). Le premier et l'arrière-plan
+// gardent les encres choisies dans le Sélecteur. Les autres dégradés laissent options intact. Couleurs en sRVB du document.
+bool setInkToolGradient(GradientOptions& options, const DocumentColor& color, const GradientPreset& preset, std::array<float, 3> foreground,
+                        std::array<float, 3> background, GradientMethod method, bool transparency);
 
 // Position dans le dégradé (0 à 1) du point (x, y) pour un tracé de p0 à p1.
 float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y);

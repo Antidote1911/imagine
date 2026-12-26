@@ -11,7 +11,6 @@
 {"Fichier", "Fermer", "Ctrl+W", "file.close", "File", "Close"},
 {"Fichier", "Tout fermer", "Ctrl+Alt+W", "file.closeAll", "File", "Close All"},
 {"Fichier", "Fermer les autres", "Ctrl+Alt+P", "file.closeOthers", "File", "Close Others"},
-{"Fichier", "---", "", "---", "File", "---"},
 {"Fichier", "Enregistrer", "Ctrl+S", "file.save", "File", "Save"},
 {"Fichier", "Enregistrer sous…", "Ctrl+Shift+S", "file.saveAs", "File", "Save As…"},
 {"Fichier", "Enregistrer une copie…", "Ctrl+Alt+S", "file.saveACopy", "File", "Save a Copy…"},

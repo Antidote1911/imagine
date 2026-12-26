@@ -7,6 +7,10 @@
 
 class QWidget;
 
+namespace img {
+struct Document;
+}
+
 namespace saveformats {
 
 struct Orders {
@@ -24,7 +28,11 @@ Orders load();
 void save(const Orders& orders);
 // Les types de la boîte Enregistrer : les formats activés, dans leur ordre. suffix : l'extension proposée ; si son
 // format est désactivé, elle devient psd (même nom, règle de PhotoCraft). selected : le type de départ.
-QStringList dialogFilters(QString& suffix, QString* selected);
+// whole : seulement ceux qui gardent tout ce document (Enregistrer sous) ; les autres restent à Enregistrer une copie
+QStringList dialogFilters(QString& suffix, QString* selected, const img::Document* whole = nullptr);
+// Les formats, parmi ceux demandés, qui gardent tout le document : calques, couches alpha, transparence, profondeur et mode
+// (PhotoCraft save_as_keeps, #26060)
+QStringList keeping(const img::Document& doc, const QStringList& ids);
 bool ask(QWidget* parent); // la boîte ; vrai si Terminé
 
 } // namespace saveformats

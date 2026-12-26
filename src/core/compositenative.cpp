@@ -144,7 +144,8 @@ bool strokedShape(const Layer& l) { return l.shape && l.fill && l.stroke && l.vm
 class FillPaint {
 public:
     using Color = std::array<float, 4>;
-    FillPaint(const FillContent& f, Rect frame, const DocumentColor& c) : f_(f), frame_(frame), c_(c), inks_(c.format.mode == ColorMode::Cmyk && f.kind != FillContent::Kind::Pattern)
+    // shape : le fond d'une forme garde la courbe d'opacité partagée (bakeFillOpacity)
+    FillPaint(const FillContent& f, Rect frame, const DocumentColor& c, bool shape) : f_(f), frame_(frame), c_(c), inks_(c.format.mode == ColorMode::Cmyk && f.kind != FillContent::Kind::Pattern)
     {
         if (f.kind == FillContent::Kind::Pattern) {
             if (f.patternWidth > 0 && f.patternHeight > 0 && f.patternPixels.size() == static_cast<size_t>(f.patternWidth) * static_cast<size_t>(f.patternHeight) * 4)
@@ -156,9 +157,9 @@ public:
                 // D'un arrêt à l'autre dans les encres (PhotoCraft, render_cmyk_fill)
                 for (const auto& [t, rgb] : f.stops) stops_.emplace_back(t, color(rgb));
                 splitMidpoints(stops_, f.midpoints);
-            } else
+            } else if (!inkRamp())
                 for (const auto& [t, rgb] : bakeGradientColors(f.stops, f.midpoints, f.smoothness, f.method)) stops_.emplace_back(t, color(rgb));
-            if (!f.opacity.empty()) alphas_ = bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method);
+            if (!f.opacity.empty()) alphas_ = shape ? bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method) : bakeFillOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method);
             return;
         }
         solid_ = stored(color(f.kind == FillContent::Kind::Solid ? f.color : Rgb{1, 1, 1}));
@@ -210,6 +211,27 @@ private:
         }
         const Rgb v = documentRgb(&c_, srgb);
         return {v[0], v[1], v[2], 0.f};
+    }
+    // Classique à 100 % entre deux couleurs opaques, dans un document qui a son profil : les deux arrêts deviennent des encres,
+    // et chacune avance seule (PhotoCraft #28532, classic_ink_ramp). Des arrêts donnés en encres gardent la rampe de leurs couleurs.
+    bool inkRamp()
+    {
+        if (!inks_ || c_.format.sample == SampleType::F32 || f_.dither || f_.method != GradientMethod::Classic || f_.smoothness < 1 || f_.stops.size() != 2) return false;
+        const auto halfway = [](const std::vector<float>& mids) { return std::ranges::all_of(mids, [](float m) { return std::abs(m - 0.5f) < 1e-3f; }); };
+        if (!halfway(f_.midpoints) || std::ranges::any_of(f_.opacity, [](const auto& s) { return s.second < 1 - 1e-4f; })) return false;
+        const bool swapped = f_.stops[0].first > f_.stops[1].first;
+        const auto& [t0, c0] = f_.stops[swapped];
+        const auto& [t1, c1] = f_.stops[!swapped];
+        if (t0 >= t1 || f_.inks.find(c0) || f_.inks.find(c1)) return false;
+        const Color a = color(c0), b = color(c1);
+        constexpr int kSteps = 96;
+        for (int k = 0; k <= kSteps; ++k) {
+            const float u = static_cast<float>(k) / kSteps, w = classicWeight(u);
+            Color ink;
+            for (size_t i = 0; i < 4; ++i) ink[i] = a[i] + (b[i] - a[i]) * w;
+            stops_.emplace_back(t0 + (t1 - t0) * u, ink);
+        }
+        return true;
     }
     // Les encres d'un remplissage sont celles que garderait un calque de pixels
     Color stored(Color c) const
@@ -504,7 +526,7 @@ private:
     {
         const Rect part = doc_.buildingEffectShape() && !stroke ? b.rect.intersected(doc_.bounds()) : b.rect;
         if (part.empty()) return;
-        const FillPaint f(*l.fill, fillFrame(l, doc_.bounds()), c_);
+        const FillPaint f(*l.fill, fillFrame(l, doc_.bounds()), c_, stroke || l.shape);
         eachHalf(b.rect, [&](size_t from, int) { fillPlanes(f, part, b.px.data() + from, b.rect); });
     }
     void fillPlanes(const FillPaint& f, Rect part, PxF* out, Rect rect) const
@@ -896,9 +918,6 @@ private:
                 settings.shadows = a.shadows;
                 settings.whites = a.whites;
                 settings.blacks = a.blacks;
-            } else if (a.kind == Adjustment::Kind::Vibrance) {
-                settings.temperature = a.temperature;
-                settings.tint = a.tint;
             }
             if (settings.isIdentity()) return;
             static_assert(sizeof(PxF) == sizeof(float) * 4);
@@ -909,8 +928,7 @@ private:
             inputs.originY = b.rect.y;
             cameraRawDevelop(rgba, b.rect.w, b.rect.h, settings, inputs, c_.format.sample == SampleType::F32);
             std::memcpy(b.px.data(), rgba.data(), b.px.size() * sizeof(PxF));
-            // Après la balance des blancs, appliquer la Vibrance historique du calque.
-            if (a.kind != Adjustment::Kind::Vibrance || (a.vibrance == 0 && a.vibranceSaturation == 0)) return;
+            return;
         }
         const auto a = preparedAdjustment(l.adjustment, c_, planes_ == Planes::None ? NativeAdjustment::Use::Layer : NativeAdjustment::Use::InkPlanes);
         for (int y = 0, rows = b.rows(); y < rows; ++y) a->rgba(b.row(y)->data(), b.rect.w, b.rect.x, b.rect.y + y % b.rect.h);
@@ -1794,7 +1812,7 @@ TileBuffer Document::nativePixels(Rect area, bool paper) const
 
 void fillNative(const Layer& l, Rect canvas, const DocumentColor& c, Rect r, float* out)
 {
-    const FillPaint f(*l.fill, fillFrame(l, canvas), c);
+    const FillPaint f(*l.fill, fillFrame(l, canvas), c, static_cast<bool>(l.shape));
     const auto n = static_cast<size_t>(c.format.channels());
     parallelFor(static_cast<size_t>(r.h), [&](size_t y) {
         float* o = out + y * static_cast<size_t>(r.w) * n;

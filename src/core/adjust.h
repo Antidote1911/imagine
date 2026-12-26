@@ -80,7 +80,7 @@ struct Adjustment {
     // Courbes dessinées au crayon (« Dessiner pour modifier la courbe ») : chaque courbe est alors une table de 256
     // niveaux, lue en segments droits (PhotoCraft)
     bool curvePencil = false;
-    // Vibrance : -100..100 (Vibrance, puis Saturation)
+    // Vibrance : -100..100 (Vibrance, puis Saturation) ; legacy : « Utiliser l'ancienne version » (core/vibrancetables.h)
     float vibrance = 0, vibranceSaturation = 0;
     // Balance des couleurs : tons foncés, moyens, clairs ; chacun Cyan–Rouge, Magenta–Vert, Jaune–Bleu (-100..100)
     std::array<std::array<float, 3>, 3> balance{};
@@ -141,8 +141,7 @@ struct Adjustment {
     std::array<std::array<float, 5>, 4> inkMixer = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, 1, 0}}};
     bool spatial() const
     {
-        return kind == Kind::ClarityDehaze || kind == Kind::Grain || kind == Kind::Light ||
-               (kind == Kind::Vibrance && (temperature != 0 || tint != 0));
+        return kind == Kind::ClarityDehaze || kind == Kind::Grain || kind == Kind::Light;
     }
     // Lumière lit toute l'image. Clarté et correction du voile se contente d'une marge autour de chaque tuile
     // (clarityReach) et d'une couleur du voile cherchée une fois (Document::hazeColors).
@@ -313,6 +312,8 @@ float levelsBlackPoint(const LevelsChannel& c, float q);
 // Saturation TSV (en lumière linéaire) après Vibrance, au-dessus et au-dessous de 0 ; v de -1 à 1, mx : maximum du pixel
 float vibranceBoost(float v, float t, float mx, float skinShare);
 float vibranceReduced(float v, float t, float mx);
+// Vibrance puis Saturation (-100 à 100) d'une couleur sRVB, par l'ancienne méthode
+std::array<float, 3> legacyVibrance(const std::array<float, 3>& c, float vibrance, float saturation);
 float colorBalanceChannel(const std::array<std::array<float, 3>, 3>& tones, bool preserveLuminosity, int channel, float v);
 float blackWhiteGray(const float c[3], const std::array<float, 6>& weights);
 // Bouton Auto de Noir et blanc (recherche de PhotoCraft, pas celle de Photoshop) : les poids qui étalent les
