@@ -5020,9 +5020,11 @@ QWidget* OptionsBar::gradientPage()
     gradientPreview_ = new QToolButton;
     gradientPreview_->setObjectName(QStringLiteral("gradientPreview"));
     gradientPreview_->setIconSize(QSize(72, 16));
-    // Comme Photoshop : un clic sur l'aperçu ouvre l'éditeur de dégradé, la flèche le sélecteur
+    // Un clic sur l'aperçu ouvre ou ferme le sélecteur, comme la flèche ; avec une touche, en Dégradé classique ou sur un
+    // calque Dégradé, même masqué ou verrouillé, il ouvre l'éditeur (PhotoCraft #28938)
     gradientPreview_->setPopupMode(QToolButton::MenuButtonPopup);
     connect(gradientPreview_, &QToolButton::clicked, this, [this] {
+        if (!tools_->gradient.classic && !gradientFillChosen_ && QGuiApplication::keyboardModifiers() == Qt::NoModifier) return gradientPreview_->showMenu();
         const img::GradientPreset before = tools_->gradient.preset;
         const auto edited = editGradient(window(), before, tools_->foreground, tools_->background);
         if (!edited) return;
@@ -5128,8 +5130,9 @@ void OptionsBar::syncGradientCells()
     gradientTransparency_->setVisible(classic);
 }
 
-void OptionsBar::setGradientTarget(bool forced, bool maskControls)
+void OptionsBar::setGradientTarget(bool forced, bool maskControls, bool fillChosen)
 {
+    gradientFillChosen_ = fillChosen;
     if (forced == gradientForced_ && maskControls == gradientMaskControls_) return;
     gradientForced_ = forced;
     gradientMaskControls_ = maskControls;

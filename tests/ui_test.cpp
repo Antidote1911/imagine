@@ -11125,7 +11125,7 @@ private slots:
         // Source 1 au bord rouge-bleu ; le panneau montre le document et le calque
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(20, 30));
         auto* name = panel->findChild<QLabel*>(QStringLiteral("cloneSourceName"));
-        QVERIFY(name->text().contains(QStringLiteral("Arrière-plan")));
+        QCOMPARE(name->text(), c.slot().document); // un seul calque : le document suffit (PhotoCraft #27621)
         // Sans transformation : un trait de 70 à 84 lit la source 14 pixels plus loin, en 34 (vert)
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(70, 30));
         QTest::mouseMove(canvas, at(84, 30));
@@ -49725,6 +49725,129 @@ private slots:
         QVERIFY(!d.layer(d.active()).text && !clear(20, 40));
     }
 
+    // Petites règles de peinture relevées dans PhotoCraft : touches pendant un trait, rectangle de sélection des calques, tons
+    // directs, dégradés, source de duplication
+    void paintSmallRules()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+
+        // Un trait tenu : X, Suppr et les lettres d'outil ne font rien (#31184)
+        w.setTool(Tool::Brush);
+        w.tools().brush = {.size = 5, .hardness = 1};
+        w.tools().brush.smoothing.amount = 0;
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        canvas->setFocus();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 10));
+        QVERIFY(canvas->isStroking());
+        for (const int key : {Qt::Key_X, Qt::Key_D, Qt::Key_E, Qt::Key_Delete}) QTest::keyClick(canvas, static_cast<Qt::Key>(key));
+        QCOMPARE(w.tools().foreground, QColor(Qt::red));
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QVERIFY(canvas->isStroking());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(10, 10));
+        QTest::keyClick(canvas, Qt::Key_X);
+        QCOMPARE(w.tools().foreground, QColor(Qt::blue));
+
+        // Une couleur unie ne se prend que là où son masque la montre ; un calque de pixels, aussi où il est caché (#28546)
+        const int fill = s->newFillLayer({.kind = img::FillContent::Kind::Solid, .color = {1, 0, 0}}, QStringLiteral("Uni"), QStringLiteral("Uni"), img::BlendMode::Normal, 100, false);
+        QVERIFY(fill >= 0);
+        d.layer(fill).mask = img::LayerMask(0);
+        d.layer(fill).mask->pixels.fillRect({60, 0, 40, 60}, {255, 255, 255, 255});
+        s->setActiveLayer(0);
+        QVERIFY(!s->selectLayersIn(QRectF(30, 20, 20, 20), false, false, Session::LayerPick::Movable));
+        QVERIFY(s->selectLayersIn(QRectF(30, 20, 40, 20), false, false, Session::LayerPick::Movable));
+        QCOMPARE(d.active(), fill);
+        d.layer(fill).mask->density = 0.5f; // il se voit alors partout
+        s->setActiveLayer(0);
+        QVERIFY(s->selectLayersIn(QRectF(30, 20, 20, 20), false, false, Session::LayerPick::Movable));
+
+        // Un calque caché par le masque de son groupe, ou écrêté hors de sa base, ne se prend pas (#27052)
+        {
+            Session pick(img::Document(40, 20), QStringLiteral("Choix"));
+            img::Document& p = pick.doc();
+            p.addLayer("Bas");
+            p.layer(0).pixels.fillRect({0, 0, 10, 20}, {255, 0, 0, 255});
+            p.addLayer("Haut");
+            p.layer(1).pixels.fillRect({0, 0, 40, 20}, {0, 0, 255, 255});
+            QCOMPARE(pick.layerAt({30, 10}, false, Session::LayerPick::Movable), 1);
+            p.layer(1).clipped = true;
+            QCOMPARE(pick.layerAt({30, 10}, false, Session::LayerPick::Movable), -1);
+            QCOMPARE(pick.layerAt({5, 10}, false, Session::LayerPick::Movable), 1);
+        }
+
+        // Alt + Retour arrière sur un ton direct, calque verrouillé : rien (#28475)
+        s->setActiveLayer(0);
+        img::AlphaChannel ink;
+        ink.name = "Ton";
+        ink.spot = true;
+        d.channels.push_back(ink);
+        s->selectChannel(img::alphaBase(d), false);
+        QVERIFY(s->spotTarget());
+        const auto step = s->history().index();
+        d.layer(0).locks = img::LockPixels;
+        QTest::keyClick(canvas, Qt::Key_Backspace, Qt::AltModifier);
+        QCOMPARE(s->history().index(), step);
+        d.layer(0).locks = 0;
+        QTest::keyClick(canvas, Qt::Key_Backspace, Qt::AltModifier);
+        QVERIFY(s->history().index() != step);
+        s->selectChannel(-1, false);
+
+        // Source de duplication : les champs sont toujours là, à 0 px sans source, et une saisie n'y garde rien (#27599, #27621)
+        CloneSourcePanel* panel = nullptr; // panneau flottant : hors des enfants de la fenêtre
+        for (QWidget* widget : QApplication::allWidgets())
+            if (auto* p = qobject_cast<CloneSourcePanel*>(widget)) panel = p;
+        QVERIFY(panel);
+        w.tools().clone.sources = {};
+        panel->refresh();
+        auto* x = panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneOffsetX"));
+        QVERIFY(x->isEnabledTo(panel) && x->value() == 0 && x->maximum() == 300000);
+        x->setValue(40);
+        QCOMPARE(x->value(), 0.0);
+        QVERIFY(panel->findChild<QLabel*>(QStringLiteral("cloneSourceName"))->text().isEmpty());
+
+        // En mode Dégradé, un clic sur l'aperçu montre les dégradés prédéfinis (#28938)
+        w.setTool(Tool::Gradient);
+        auto* preview = w.findChild<OptionsBar*>()->findChild<QToolButton*>(QStringLiteral("gradientPreview"));
+        bool shown = false;
+        QTimer::singleShot(0, [&] {
+            shown = preview->menu()->isVisible() && !QApplication::activeModalWidget();
+            preview->menu()->close();
+        });
+        QTest::mouseClick(preview, Qt::LeftButton, {}, QPoint(10, preview->height() / 2)); // sans touche : l'Alt d'avant est relâché
+        QVERIFY(shown);
+
+        // Pas de calque Dégradé en couleurs indexées, mais en Multicouche (#27115)
+        const auto offered = [&] { return w.command(QStringLiteral("layer.newFillLayer.gradient"))->isEnabled(); };
+        QVERIFY(offered());
+        CanvasWidget* other = w.newDocument(20, 20, true);
+        QVERIFY(img::convertToIndexed(other->session()->doc(), img::IndexedOptions{}, "Index", "Fond"));
+        other->session()->commit(QStringLiteral("Mode"));
+        QTRY_VERIFY(!offered());
+
+        // Le Crayon perd ses modes de couleur en Niveaux de gris (#28570)
+        CanvasWidget* gray = w.newDocument(20, 20, false);
+        QVERIFY(img::convertMode(gray->session()->doc(), img::ColorMode::Grayscale, false, "Fond"));
+        gray->session()->commit(QStringLiteral("Mode"));
+        w.setTool(Tool::Pencil);
+        const auto offers = [&](img::BlendMode mode) {
+            for (auto* box : w.findChild<OptionsBar*>()->findChildren<QComboBox*>()) {
+                if (!box->isVisible() || box->findData(int(img::BlendMode::Clear)) < 0) continue;
+                return qobject_cast<QStandardItemModel*>(box->model())->item(box->findData(int(mode)))->isEnabled();
+            }
+            return false;
+        };
+        QTRY_VERIFY(!offers(img::BlendMode::Hue));
+        QVERIFY(offers(img::BlendMode::Multiply) && offers(img::BlendMode::Behind));
+    }
+
     // Ce que garde un outil prédéfini : le dégradé, le motif du Pot de peinture, la forme personnalisée
     void toolPresetContents()
     {
@@ -57429,17 +57552,29 @@ private slots:
         MainWindow w;
         Session* s = w.newDocument(20, 20, true)->session();
         img::FillContent f;
+        bool seen = false, picker = false;
+        const auto open = [&] {
+            seen = picker = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                seen = box && box->text().contains(QStringLiteral("verrouillés"));
+                picker = !box && QApplication::activeModalWidget();
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+            });
+            w.command(QStringLiteral("layer.layerContentOptions"))->trigger();
+        };
+        const auto lock = [&] { s->editLayers([](img::Document& d) { d.layer(d.active()).locks = img::LockPixels; return true; }, QStringLiteral("Verrou")); };
+        f.kind = img::FillContent::Kind::Pattern;
+        s->newFillLayer(f, QStringLiteral("Motif 1"), QStringLiteral("Motif"));
+        lock();
+        open();
+        QVERIFY(seen);
+        // Une couleur unie n'a pas de pixels à garder : sa boîte s'ouvre (PhotoCraft #27159)
         f.kind = img::FillContent::Kind::Solid;
         s->newFillLayer(f, QStringLiteral("Couleur 1"), QStringLiteral("Couleur"));
-        s->editLayers([](img::Document& d) { d.layer(d.active()).locks = img::LockPixels; return true; }, QStringLiteral("Verrou"));
-        bool seen = false;
-        QTimer::singleShot(0, &w, [&seen] {
-            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            seen = box && box->text().contains(QStringLiteral("verrouillés"));
-            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
-        });
-        w.command(QStringLiteral("layer.layerContentOptions"))->trigger();
-        QVERIFY(seen);
+        lock();
+        open();
+        QVERIFY(!seen && picker);
     }
 
     void adjustHiddenOrEmpty()
@@ -68222,7 +68357,9 @@ private slots:
             QCOMPARE(bar->gradient().opacity.size(), size_t{2});
             dlg->accept();
         });
+        w.tools().gradient.classic = true; // en mode Dégradé, un clic seul ouvre le sélecteur (PhotoCraft #28938)
         preview->click();
+        w.tools().gradient.classic = false;
         const img::GradientPreset& g = w.tools().gradient.preset;
         QCOMPARE(g.colors.size(), size_t{3});
         QCOMPARE(g.colors[1].rgb, (std::array<float, 3>{1, 0, 0}));

@@ -11462,7 +11462,8 @@ void MainWindow::updateTaskBar()
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
-                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment())) {
+                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || l->artboard ||
+                                                            (l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Pattern))) { // motif et plan de travail aussi (#28375)
             // Un calque vidéo garde la barre d'image, masque ciblé ou non (PhotoCraft #19743)
             // Masque de fusion ciblé d'un calque de pixels ou de réglage seul sélectionné, sans sélection : centrée sous l'image
             kind = QStringLiteral("mask");
@@ -12445,7 +12446,8 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
 }
 
 // Couleur unie n'existe ni en Bitmap ni en Couleurs indexées (PhotoCraft #26631)
-static bool solidFillAllowed(const Session* s)
+// Couleur unie et Dégradé : ni Bitmap ni couleurs indexées, mais Multicouche (PhotoCraft #27115)
+static bool colorFillAllowed(const Session* s)
 {
     return s && s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed;
 }
@@ -12529,7 +12531,7 @@ bool MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
 void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
 {
     Session* s = idleSession();
-    if (!s || (kind == img::FillContent::Kind::Solid && !solidFillAllowed(s))) return;
+    if (!s || (kind != img::FillContent::Kind::Pattern && !colorFillAllowed(s))) return;
     // Noms de Photoshop : « Couleur unie 1 », « Dégradé 1 », « Motif 1 »
     const QString base = kind == img::FillContent::Kind::Solid ? tr("Couleur unie") : kind == img::FillContent::Kind::Gradient ? tr("Dégradé") : tr("Motif");
     QString name = nextLayerName(s->doc(), base);
@@ -12702,7 +12704,8 @@ void MainWindow::editAdjustmentLayer(int index)
     }
     if (const auto& fill = s->doc().layer(index).fill) {
         // Verrouillé : le message vient avant la boîte, pas à sa validation (PhotoCraft)
-        bool locked = s->doc().layer(index).pixelsLocked();
+        // Une couleur unie n'a pas de pixels que « Verrouiller les pixels » garderait (PhotoCraft #27159)
+        bool locked = fill->kind == img::FillContent::Kind::Solid ? bool(s->doc().layer(index).locks & img::LockAll) : s->doc().layer(index).pixelsLocked();
         for (int p = s->doc().parentOf(index); p >= 0; p = s->doc().parentOf(p)) locked = locked || (s->doc().layer(p).locks & img::LockAll);
         if (locked && fill->kind != img::FillContent::Kind::Gradient) {
             QMessageBox::information(this, tr("Imagine"),
@@ -12760,11 +12763,11 @@ QMenu* MainWindow::adjustmentLayerMenu()
         a->setToolTip(why);
     };
     QAction* solid = menu->addAction(tr("Couleur unie…"), this, [this] { newFillLayer(img::FillContent::Kind::Solid, false); });
-    connect(menu, &QMenu::aboutToShow, solid, [this, solid, grey] {
+    QAction* gradient = menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
+    connect(menu, &QMenu::aboutToShow, solid, [this, solid, gradient, grey] {
         const Session* s = currentSession();
-        grey(solid, !s || solidFillAllowed(s) ? QString() : s->layerModeRefusal());
+        for (QAction* a : {solid, gradient}) grey(a, !s || colorFillAllowed(s) ? QString() : s->layerModeRefusal());
     });
-    menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
     menu->addAction(tr("Motif…"), this, [this] { newFillLayer(img::FillContent::Kind::Pattern, false); });
     // Mêmes groupes que le menu de Photoshop
     const int breaks[] = {6, 13};
@@ -14662,8 +14665,12 @@ void MainWindow::updateActions()
     optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(),
                                 s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>(),
                                 s && s->doc().color.format.mode == img::ColorMode::Indexed);
-    if (CanvasWidget* c = currentCanvas()) optionsBar_->setGradientTarget(c->liveGradientForced(), c->gradientMaskControls());
-    else optionsBar_->setGradientTarget(false, false);
+    if (CanvasWidget* c = currentCanvas()) {
+        const img::Layer* chosen = c->session()->doc().activeLayer();
+        optionsBar_->setGradientTarget(c->liveGradientForced(), c->gradientMaskControls(),
+                                       chosen && !chosen->shape && chosen->fill && chosen->fill->kind == img::FillContent::Kind::Gradient);
+    }
+    else optionsBar_->setGradientTarget(false, false, false);
     optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     updateChannelShortcuts(s);
@@ -14983,7 +14990,7 @@ void MainWindow::updateActions()
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
-        commands_[QStringLiteral("layer.newFillLayer.solidColor")]->setEnabled(solidFillAllowed(s));
+        for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient"}) commands_[QLatin1String(id)]->setEnabled(colorFillAllowed(s));
         for (const auto& entry : filterLayers)
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         for (QToolButton* b : adjustmentButtons_) {

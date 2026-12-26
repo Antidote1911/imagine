@@ -3823,6 +3823,20 @@ int Session::outerGroup(int i) const
     return i;
 }
 
+// Un calque de couleur unie se voit-il dans area à travers son masque de fusion ? Vrai pour tout autre calque : un calque de
+// pixels compte aussi là où son masque le cache, un dégradé, un motif et un masque vectoriel de même (PhotoCraft #28546)
+static bool showsThroughMask(const img::Layer& l, img::Rect canvas, img::Rect area)
+{
+    if (!l.fill || l.fill->kind != img::FillContent::Kind::Solid || l.vmask || !l.mask || !l.mask->shown()) return true;
+    if (l.mask->any([](const img::LayerMask& m) { return m.enabled && m.density < 1; })) return true;
+    std::vector<float> row(static_cast<size_t>(area.w));
+    for (int y = area.y; y < area.bottom(); ++y) {
+        img::readEffectiveMaskRow(*l.mask, canvas, area.x, y, area.w, row.data());
+        if (std::ranges::any_of(row, [](float v) { return v > 0; })) return true;
+    }
+    return false;
+}
+
 bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
 {
     const QRect r = area.normalized().toAlignedRect();
@@ -3836,7 +3850,7 @@ bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
             const img::Rect& a = doc_.layer(board).artboard->rect;
             b = b.intersected(toQRect(a));
         }
-        if (b.isEmpty() || !b.intersects(r)) continue;
+        if (b.isEmpty() || !b.intersects(r) || !showsThroughMask(l, doc_.bounds(), toRect(b.intersected(r)))) continue;
         const int hit = group ? outerGroup(i) : i;
         if (std::ranges::find(hits, hit) == hits.end()) hits.push_back(hit);
     }
@@ -3902,6 +3916,38 @@ QRect Session::layerOutline(int i) const
     return toQRect(img::contentBounds(l));
 }
 
+// Ce que montre à p le calque i, masques compris (0 à 255)
+static int coverageAt(const img::Document& doc, const img::Layer& l, QPoint p)
+{
+    int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
+    if (a && l.vmask && l.vmask->enabled) {
+        const auto aligned = img::alignedShapeMask(l);
+        const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
+        a = a * (cov.empty() ? 0 : cov[0]) / 255;
+    }
+    if (a && l.mask && l.mask->shown())
+        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
+    return a;
+}
+
+// Ce que le calque i peint à p se voit-il ? Les masques des groupes autour de lui le laissent passer et, s'il est écrêté (ou un
+// groupe autour), sa base y a des pixels (PhotoCraft #27052). Un groupe pris pour base compte partout
+static bool showsAt(const img::Document& doc, int i, QPoint p)
+{
+    for (int k = i; k >= 0; k = doc.parentOf(k)) {
+        if (k != i && !doc.layer(k).artboard && coverageAt(doc, doc.layer(k), p) <= 0) return false;
+        if (!doc.layer(k).clipped) continue;
+        const auto siblings = doc.childrenOf(doc.parentOf(k));
+        auto at = std::find(siblings.begin(), siblings.end(), k);
+        while (at != siblings.begin() && doc.layer(*at).clipped) --at;
+        const img::Layer& base = doc.layer(*at);
+        if (base.clipped || base.group || base.isAdjustment() || base.filterLayer) continue;
+        if (base.fill && !base.shape && !doc.bounds().contains(p.x(), p.y())) return false;
+        if (coverageAt(doc, base, p) <= 0) return false;
+    }
+    return true;
+}
+
 bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
 {
     const bool outside = !docRect().contains(p);
@@ -3913,17 +3959,10 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
     const int board = img::artboardOf(doc_, i);
     if (board >= 0 && !doc_.layer(board).artboard->rect.contains(p.x(), p.y())) return false;
     if (pick == LayerPick::Movable && doc_.movesInks(i)) return !outside; // l'image est dans les encres
-    int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
-    if (a && l.vmask && l.vmask->enabled) {
-        const auto aligned = img::alignedShapeMask(l);
-        const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
-        a = a * (cov.empty() ? 0 : cov[0]) / 255;
-    }
-    if (a && l.mask && l.mask->shown())
-        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc_.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
+    int a = coverageAt(doc_, l, p);
     // Un texte se prend aussi entre ses lettres
     if (a <= 0 && pick != LayerPick::Any && l.text && img::contentBounds(l).contains(p.x(), p.y())) a = 255;
-    return a > 0;
+    return a > 0 && showsAt(doc_, i, p);
 }
 
 bool Session::canAlign() const

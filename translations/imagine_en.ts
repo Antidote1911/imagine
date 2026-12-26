@@ -4599,6 +4599,14 @@
         <source>Source : %1 : %2</source>
         <translation>Source: %1: %2</translation>
     </message>
+    <message>
+        <source>Document fermé</source>
+        <translation>Closed document</translation>
+    </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
+    </message>
 </context>
 <context>
     <name>ColorMenu</name>
@@ -10368,6 +10376,14 @@ or drop a file in the window.</translation>
     <message>
         <source>%1, dynamique</source>
         <translation>%1, dynamic</translation>
+    </message>
+    <message>
+        <source>Mode de fusion : %1
+Opacité : %2 %
+Fond : %3 %</source>
+        <translation>Blend mode: %1
+Opacity: %2%
+Fill: %3%</translation>
     </message>
 </context>
 <context>

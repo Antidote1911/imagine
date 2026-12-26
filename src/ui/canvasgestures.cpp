@@ -113,7 +113,7 @@ void CanvasWidget::paintBrushResize(QPainter& p)
     p.drawEllipse(resizeAnchor_, r, r);
     const QString text = resizeText();
     const QRectF box = p.fontMetrics().boundingRect(QRect(0, 0, 400, 200), Qt::AlignLeft, text).adjusted(-6, -4, 6, 4);
-    const QRectF at = box.translated(lastPos_ + QPointF(22, 18) - box.topLeft());
+    const QRectF at = box.translated(resizeAnchor_ + QPointF(22, 18) - box.topLeft());
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(30, 30, 30, 220));
     p.drawRoundedRect(at, 4, 4);

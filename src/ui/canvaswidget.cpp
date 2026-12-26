@@ -2718,6 +2718,15 @@ bool CanvasWidget::otherCursorFollows() const
     }
 }
 
+// Remplacement de couleur sur un calque de pixels lui-même tout verrouillé : l'interdiction ne se montre que sur l'image, à
+// côté la flèche simple (PhotoCraft #27166)
+static bool replacesBesideImage(const img::Document& d, const ToolState& tools, bool gray, QPointF at)
+{
+    const img::Layer* l = d.activeLayer();
+    return tools.tool == Tool::ColorReplacement && !gray && l && l->hasPixels() && !l->text && !l->shape && !l->smart && (l->locks & img::LockAll) &&
+           (at.x() < 0 || at.y() < 0 || at.x() >= d.width() || at.y() >= d.height());
+}
+
 void CanvasWidget::updateCursorShape()
 {
     brushPointer_ = false;
@@ -2737,7 +2746,8 @@ void CanvasWidget::updateCursorShape()
              // Alt + clic y prélève aussi une couleur (PhotoCraft #20043)
              (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (held & Qt::AltModifier) && !(held & Qt::ControlModifier)))) {
         if ((held & Qt::ShiftModifier) && !ToolState::shapeTool(tools_->tool)) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
-        else if (precise) setCursor(paintcursors::cross(devicePixelRatioF()));
+        // Précis choisi dans les préférences : la cible de la Pipette ; la croix quand c'est Verr. maj (PhotoCraft #28263)
+        else if (precise) setCursor(extras_.prefs.otherCursors == 1 ? paintcursors::sampleTarget(devicePixelRatioF()) : paintcursors::cross(devicePixelRatioF()));
         else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     } else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
@@ -2789,7 +2799,7 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::MixerBrush && drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier))
         setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::sampleTarget(devicePixelRatioF()));
     else if (quickMove_) setCursor(outlineCursor());
-    else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
+    else if (paintCursorBlocked()) setCursor(replacesBesideImage(session_->doc(), *tools_, session_->grayTarget(), toDoc(lastPos_)) ? Qt::ArrowCursor : Qt::ForbiddenCursor);
     else if (const auto own = otherCursor(precise, held)) setCursor(*own);
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     else if (tools_->tool == Tool::ColorSampler) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));

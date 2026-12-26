@@ -2261,6 +2261,13 @@ void LayersPanel::rebuild()
             const QString why = tr("Ce calque utilise une police qui n'est pas installée.");
             item->setToolTip(why);
             item->setData(Qt::AccessibleDescriptionRole, why);
+        } else {
+            // Le mode, l'opacité et le fond de cette ligne, quel que soit le calque actif (PhotoCraft #32059)
+            const int mode = blend_->findData(static_cast<int>(l.blend));
+            item->setToolTip(tr("Mode de fusion : %1\nOpacité : %2 %\nFond : %3 %")
+                                 .arg(mode >= 0 ? blend_->itemText(mode) : l.group ? tr("Transfert") : tr("Normal"))
+                                 .arg(qRound(l.opacity * 100 / 255.0))
+                                 .arg(qRound(l.fillOpacity * 100 / 255.0)));
         }
         item->setData(kBackgroundRole, l.background);
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
