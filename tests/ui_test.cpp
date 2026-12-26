@@ -32020,6 +32020,29 @@ private slots:
         }
     }
 
+    // Définir une sélection d'un tracé (PhotoCraft #29296) : sans sélection, chaque opération sélectionne le tracé ; le contour
+    // progressif reste entre 0 et 250
+    void selectionFromPathAlone()
+    {
+        img::Document d(120, 80);
+        d.addLayer("Calque");
+        img::NamedPath path;
+        path.path.subpaths.resize(1);
+        for (const auto& [x, y] : {std::pair{30.0, 20.0}, {90.0, 20.0}, {90.0, 60.0}, {30.0, 60.0}}) path.path.subpaths[0].knots.push_back(img::Knot::corner(x, y));
+        path.path.subpaths[0].closed = true;
+        d.paths.push_back(path);
+        const auto made = [&](double feather, img::Mask::Op op) {
+            Session s(d, QStringLiteral("tracé"));
+            return s.selectionFromPath(0, feather, true, op) ? s.doc().selection() : img::Mask();
+        };
+        using Op = img::Mask::Op;
+        const img::Mask whole = made(0, Op::Replace);
+        QVERIFY(whole.at(60, 40) == 255 && whole.at(10, 10) == 0);
+        for (const Op op : {Op::Add, Op::Subtract, Op::Intersect}) QVERIFY(made(0, op) == whole);
+        QVERIFY(made(-3, Op::Replace) == whole);
+        QVERIFY(made(1000, Op::Replace) == made(250, Op::Replace));
+    }
+
     // Ajout de bruit monochromatique en Lab : seule la clarté change ; a ciblée seule le reçoit (PhotoCraft #27284)
     void monochromaticNoiseInLab()
     {
