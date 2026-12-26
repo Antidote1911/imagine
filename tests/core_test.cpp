@@ -45606,7 +45606,9 @@ void testPsdStylesWithoutText()
     d.textStyles.paragraph.push_back({"Centré", {}, {}});
     CHECK(told(d) == Told(1, 1));
     Document flat = d;
-    CHECK(convertMode(flat, ColorMode::Bitmap, true, "Fond") && told(flat) == Told(1, 1));
+    CHECK(convertMode(flat, ColorMode::Grayscale, true, "Fond"));
+    convertToBitmap(flat, {}, "Fond");
+    CHECK(flat.color.format.mode == ColorMode::Bitmap && told(flat) == Told(1, 1));
     TextContent t;
     t.text = "Oui";
     d.layer(d.addLayer("Oui")).text = std::make_shared<const TextContent>(t);
