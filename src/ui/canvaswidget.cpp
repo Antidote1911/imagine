@@ -89,6 +89,7 @@ std::optional<img::Document> cloneComposite(Session* src, CloneSample sample, bo
 PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments)
 {
     if (sample == CloneSample::Current) {
+        if (const auto mask = src->filterMaskPainted()) return PixelReader::of(*mask); // le demander par paintTarget le dirait modifié
         const img::Plane* plane = src->paintTarget();
         return plane ? PixelReader::of(*plane) : PixelReader{};
     }
@@ -4529,7 +4530,6 @@ std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const 
         if (offset) *offset = off;
         const CloneSample sample = healing ? tools_->heal.sample : c.sample;
         const bool ignoreAdjustments = healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments;
-        if (quiet && sourceSession->editingFilterMask()) return {}; // le demander la dirait modifiée
         std::function<PixelReader(const img::Rect*)> read;
         if (sample == CloneSample::Current) {
             if (const PixelReader current = cloneReader(sourceSession, sample, ignoreAdjustments)) read = [current](const img::Rect*) { return current; };
@@ -4675,7 +4675,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     bool toBackground = false;
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
-    const std::optional<AutoEraseChain> chain = quiet ? std::nullopt : std::exchange(autoEraseChain_, std::nullopt);
+    const std::optional<AutoEraseChain> chain = quiet ? autoEraseChain_ : std::exchange(autoEraseChain_, std::nullopt);
     if (tools_->tool == Tool::Pencil && tools_->autoErase && !erases) {
         const img::Plane& target = destination;
         const int x = static_cast<int>(std::floor(docPos.x())) - target.x, y = static_cast<int>(std::floor(docPos.y())) - target.y;
@@ -4790,6 +4790,35 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     }
     plan.brush = std::move(brush);
     return plan;
+}
+
+img::ArtHistorySettings CanvasWidget::artSettings() const
+{
+    // PhotoCraft mesure la pression sur les pixels RVB 8 bits et les modes de couleur en Lab et CMJN.
+    const img::PixelFormat now = session_->doc().color.format;
+    const bool pixels = !session_->grayTarget();
+    img::ArtHistorySettings a;
+    const img::BrushSettings& b = tools_->artHistoryBrush;
+    a.size = b.size;
+    a.hardness = b.hardness;
+    a.opacity = b.opacity;
+    a.pressureSize = pixels && now.plainRgb8() && b.pressureSize;
+    a.pressureOpacity = pixels && now.plainRgb8() && b.pressureOpacity;
+    a.mode = session_->artHistoryModeAllowed(b.mode) ? b.mode : img::BlendMode::Normal;
+    a.area = static_cast<float>(tools_->artArea);
+    a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
+    a.style = tools_->artStyle;
+    a.gray = !pixels;
+    a.roundness = std::clamp(b.roundness, 0.01f, 1.0f);
+    a.angle = b.angle;
+    a.flipX = b.flipX;
+    a.flipY = b.flipY;
+    a.tip = b.tip;
+    a.spacing = b.spacing;
+    a.across = b.spacingEnabled ? a.roundness : 1;
+    a.white = pixels && session_->allColorsTargeted();
+    a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(session_->history().index(), 0));
+    return a;
 }
 
 void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
@@ -4946,36 +4975,13 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     std::optional<HistoryInk> ink;
     indexedSource_.reset();
     if (art || takesHistory(mods, eraserTip)) {
-        const img::Document& doc = session_->doc();
-        const img::PixelFormat now = doc.color.format;
-        const bool pixels = !session_->grayTarget();
         ink = historyInk(*layer, art, strokeErases_, false);
         if (!ink) return;
         indexedSource_ = ink->indexed;
         const img::Plane& snap = ink->snap;
         if (art) {
-            // PhotoCraft mesure la pression sur les pixels RVB 8 bits et les modes de couleur en Lab et CMJN.
-            img::ArtHistorySettings a;
-            const img::BrushSettings& b = tools_->artHistoryBrush;
-            a.size = b.size;
-            a.hardness = b.hardness;
-            a.opacity = b.opacity;
-            a.pressureSize = pixels && now.plainRgb8() && b.pressureSize;
-            a.pressureOpacity = pixels && now.plainRgb8() && b.pressureOpacity;
-            a.mode = session_->artHistoryModeAllowed(b.mode) ? b.mode : img::BlendMode::Normal;
-            a.area = static_cast<float>(tools_->artArea);
-            a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
-            a.style = tools_->artStyle;
-            a.gray = !pixels;
-            a.roundness = std::clamp(b.roundness, 0.01f, 1.0f);
-            a.angle = b.angle;
-            a.flipX = b.flipX;
-            a.flipY = b.flipY;
-            a.tip = b.tip;
-            a.spacing = b.spacing;
-            a.across = b.spacingEnabled ? a.roundness : 1;
-            a.white = pixels && session_->allColorsTargeted();
-            a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(session_->history().index(), 0))));
+            img::ArtHistorySettings a = artSettings();
+            a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(a.seed));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;
             session_->beginLiveFilterMask();
@@ -5069,7 +5075,9 @@ bool CanvasWidget::adjustmentBrushPrepare()
         adjustmentLabel_ = tr("Pinceau de réglage");
     } else {
         const QString base = QCoreApplication::translate("Tools", e.label);
-        session_->newAdjustmentBrushLayer(adjustmentBrushLayer(e, session_->doc().color.format), numberedLayerName(session_->doc(), base), base);
+        img::Adjustment made = adjustmentBrushLayer(e, session_->doc().color.format);
+        if (const int grain = takePreviewGrain(); grain && made.kind == img::Adjustment::Kind::Grain) made.grainSeed = grain; // le grain qu'on voyait sous la pointe
+        session_->newAdjustmentBrushLayer(made, numberedLayerName(session_->doc(), base), base);
         adjustmentLabel_ = tr("Nouveau calque de réglage");
     }
     ab.followed = session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;

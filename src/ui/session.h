@@ -274,6 +274,15 @@ public:
     // Un trait commence sur la cible. Sur un masque filtrant, l'image suit alors le trait, dès que les filtres sont calculés ;
     // s'ils ne le sont pas avant la fin, elle change après. À n'appeler que pour un outil qui ne lit pas l'image pendant son trait
     void beginLiveFilterMask();
+    // Le masque filtrant tel que les outils l'ont peint, sans le dire modifié ; rien s'il n'est pas la cible
+    std::optional<img::LayerMask> filterMaskPainted() const;
+    // Pour l'aperçu du prochain clic : les filtres calculés de cet objet, ou à calculer en attendant ready dans n'importe quel fil. Vide
+    // tant qu'ils ne sont pas prêts sur un grand document, ou si seule l'interface sait les calculer
+    struct FilterMaskFilters {
+        std::shared_ptr<const img::FilterMaskRender> render;
+        std::shared_future<void> ready;
+    };
+    FilterMaskFilters filterMaskFilters();
     void endLiveFilterMask();
     void commit(const QString& label, img::History::Change change = img::History::Change::Other);
     // La même chose à la fin d'un geste de l'utilisateur. Sur le masque filtrant d'un grand objet dont les filtres se calculent encore,
@@ -1676,6 +1685,7 @@ private:
     struct FilterRender {
         img::FilterMaskRender render;
         std::atomic<bool> cancel{false};
+        bool anywhere = false;          // se calcule dans n'importe quel fil
         std::shared_future<void> ready; // en dernier : détruit d'abord, il attend le calcul
         FilterRender(const img::Layer& l, const img::Rect& canvas) : render(l, canvas) {}
         ~FilterRender() { cancel = true; }

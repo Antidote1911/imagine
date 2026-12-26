@@ -11285,6 +11285,7 @@ const std::shared_ptr<Session::FilterRender>& Session::filterRenderFor(int i)
     filterRender_.reset();
     const auto resolved = resolvedForLate(doc_.layer(i));
     filterRender_ = std::make_shared<FilterRender>(resolved ? *resolved : doc_.layer(i), doc_.bounds());
+    filterRender_->anywhere = resolved.has_value();
     // Un filtre que seule l'interface sait reconstruire se calcule ici, à la première demande
     filterRender_->ready = std::async(resolved && bigEnoughForLate() ? std::launch::async : std::launch::deferred, [r = filterRender_.get()] {
         const img::CancelScope scope(&r->cancel);
@@ -11367,6 +11368,23 @@ void Session::beginLiveFilterMask()
         filterRender_.reset();
     }
     liveFilterMaskSlow_ = 0;
+}
+
+std::optional<img::LayerMask> Session::filterMaskPainted() const
+{
+    if (!editingFilterMask()) return std::nullopt;
+    img::LayerMask m = *filterMaskWork_;
+    m.pixels.setColor(img::coverageColor(doc_.color.format.sample));
+    return m;
+}
+
+Session::FilterMaskFilters Session::filterMaskFilters()
+{
+    if (!editingFilterMask() || late_ || !filterMaskWork_->enabled) return {};
+    const std::shared_ptr<FilterRender>& filters = filterRenderFor(doc_.active());
+    const std::future_status status = filters->ready.wait_for(std::chrono::seconds(0));
+    if (status == std::future_status::timeout || (status == std::future_status::deferred && !filters->anywhere)) return {};
+    return {std::shared_ptr<const img::FilterMaskRender>(filters, &filters->render), filters->ready};
 }
 
 void Session::endLiveFilterMask()

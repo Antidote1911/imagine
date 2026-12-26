@@ -2,17 +2,22 @@
 // autre fil, et la vue montre les tuiles obtenues à la place des siennes. Ni le document ni sa pyramide ne changent.
 #pragma once
 
+#include "core/arthistory.h"
 #include "core/brush.h"
 #include "core/colormode.h"
 #include "core/document.h"
+#include "core/heal.h"
+#include "core/mixer.h"
 #include "core/pyramid.h"
 #include "core/retouch.h"
+#include "core/smartobject.h"
 #include "core/symmetry.h"
 
 #include <QString>
 
 #include <atomic>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -38,7 +43,7 @@ private:
 // Ce qu'un appui peindra, sans rien changer : CanvasWidget::beginPaint le pose sur la cible, l'aperçu sur une copie. Rien n'y
 // tient à la session, un autre fil peut donc s'en servir
 struct PaintPlan {
-    enum class Kind { Stroke, Retouch, Heal };
+    enum class Kind { Stroke, Retouch, Heal, Spot, Mixer, Art };
     Kind kind = Kind::Stroke;
     img::BrushSettings brush;
     img::ToolColor color;
@@ -52,9 +57,21 @@ struct PaintPlan {
     bool replace = false;                                           // BrushStroke::setSource
     QString sourceKey;                                              // ce dont la source dépend, le document mis à part
     img::RetouchSettings retouch;
-    bool seesAll = false; // outils de retouche, « Échantillonner tous les calques »
+    bool seesAll = false; // « Échantillonner tous les calques » : outils de retouche, Correcteur localisé, Pinceau mélangeur
+    bool unlocks = false; // Gomme d'arrière-plan : l'arrière-plan devient un calque
     img::BlendMode healMode = img::BlendMode::Normal;
     bool healReplace = false;
+    img::SpotType spot = img::SpotType::ContentAware;
+    img::MixerSettings mixer;
+    img::MixerState mixerState; // la peinture que porte la forme, le trait commencé
+    img::ArtHistorySettings art;
+    std::shared_ptr<const img::Plane> artSource; // l'état source ; sourceKey en répond
+    // Maj + clic : le trait part de là et va droit au clic
+    struct From {
+        float x = 0, y = 0, pressure = 1;
+        bool operator==(const From&) const = default;
+    };
+    std::optional<From> from;
     std::shared_ptr<const img::IndexedSource> indexed; // Forme d'historique en Couleurs indexées : les entrées à garder
 
     // Le trait qui commence, prêt pour son premier point
@@ -75,7 +92,18 @@ struct Target {
     bool mask = false;
     uint8_t colors = 0; // couches de couleur visées
     bool allColors = true;
-    bool operator==(const Target&) const = default;
+    // Pinceau de réglage : le document avec le calque que l'appui créera, son masque visé, et la zone que ce calque change déjà
+    std::shared_ptr<const img::Document> prepared;
+    img::Rect preparedArea;
+    // Masque filtrant de l'objet actif : sa copie de travail et les filtres déjà calculés, que ready attend au besoin
+    std::shared_ptr<const img::LayerMask> filterMask;
+    std::shared_ptr<const img::FilterMaskRender> filters;
+    std::shared_future<void> ready;
+    // Le même document étant copié, le masque filtrant est le même aussi
+    bool operator==(const Target& o) const
+    {
+        return channel == o.channel && mask == o.mask && colors == o.colors && allColors == o.allColors && prepared == o.prepared && filters == o.filters && !filterMask == !o.filterMask;
+    }
 };
 
 struct Tile {

@@ -40,6 +40,7 @@ float mixerSupplyLeft(float load, float travelled);
 struct MixerSettings {
     float wet = 0.5f, load = 0.5f, mix = 0.5f, flow = 1.0f; // 0..1
     bool loadAfterStroke = true, cleanAfterStroke = true;
+    bool operator==(const MixerSettings&) const = default;
 };
 
 // État de la forme entre les traits (couleurs en RVBA droit, 0..1)
@@ -101,6 +102,7 @@ struct MixerState {
         }
         color = c;
     }
+    bool operator==(const MixerState&) const = default;
 };
 
 class MixerStroke {

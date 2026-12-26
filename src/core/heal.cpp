@@ -1550,7 +1550,10 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const Pi
     const std::vector<uint8_t> healMask = dilate(w, h, hole, 1);
     std::vector<float> filled;
     const auto contentAware = [&] {
-        std::vector<float> c = completeContent(w, h, channels, img, domain);
+        CompleteOptions options;
+        options.cancel = detail::cancelFlag; // l'aperçu du prochain clic s'abandonne en route
+        std::vector<float> c = completeContent(w, h, channels, img, domain, options);
+        cancellationPoint();
         return c.empty() ? membraneFill(w, h, channels, img, domain) : c;
     };
     if (type == SpotType::ContentAware) {

@@ -708,13 +708,16 @@ struct ResultPreview {
         if (canvas->brushResultShown()) return QStringLiteral("aperçu gardé après le clic");
         const Picture clicked = picture();
         const QImage redrawn = drawing();
+        const int layers = s->doc().layerCount();
         if (s->history().index() == states && paints) return QStringLiteral("le clic n'a rien fait");
         s->undo();
         QCoreApplication::processEvents();
         const Picture undone = picture();
         if ((clicked != undone) != paints) return paints ? QStringLiteral("le clic ne se voit pas") : QStringLiteral("le clic se voit");
         // Et la vue la dessine telle quelle, avec ou sans carte graphique ; l'incrustation du Tampon revient après le clic
-        const bool overlay = w.tools().tool == Tool::CloneStamp || w.tools().tool == Tool::Healing || s->doc().hasSelection(); // les pointillés avancent
+        // Les pointillés avancent, la ligne de Maj s'en va, la barre des tâches change avec le calque
+        const Tool tool = w.tools().tool;
+        const bool overlay = tool == Tool::CloneStamp || tool == Tool::Healing || tool == Tool::BackgroundEraser || tool == Tool::AdjustmentBrush || (mods & Qt::ShiftModifier) || s->doc().hasSelection();
         if (seen == clicked) return overlay || drawn == redrawn ? QString() : QStringLiteral("la vue dessine autre chose");
         int wrong = 0, most = 0, tiles = 0;
         for (const auto& [key, px] : clicked) {
@@ -724,8 +727,11 @@ struct ResultPreview {
                 continue;
             }
             for (size_t i = 0; i < px.size(); ++i)
-                if (px[i] != it->second[i]) ++wrong, most = std::max(most, std::abs(px[i] - it->second[i]));
+                // Hors de RVB 8 bits, un calque de réglage de plus change déjà l'arrondi de quelques pixels, loin de la pointe
+                if (px[i] != it->second[i] && !(layers != before.layerCount() && std::abs(px[i] - it->second[i]) == 1 && undone.contains(key) && undone.at(key)[i] == it->second[i]))
+                    ++wrong, most = std::max(most, std::abs(px[i] - it->second[i]));
         }
+        if (!wrong && !tiles) return {};
         return QStringLiteral("%1 valeurs diffèrent, de %2 au plus, %3 tuiles manquent, %4").arg(wrong).arg(most).arg(tiles).arg(seen == undone ? QStringLiteral("l'aperçu est vide") : QStringLiteral("l'aperçu montre autre chose"));
     }
 };
@@ -13768,6 +13774,183 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Les outils dont le résultat vient d'un calcul plus long, ou d'un calque que l'appui crée, et la ligne de Maj + clic
+    void brushResultPreviewMore_data() { brushResultPreview_data(); }
+    void brushResultPreviewMore()
+    {
+        QFETCH(int, depth);
+        MainWindow w;
+        w.resize(1240, 860);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = resultPreviewDocument(w, depth);
+        QTRY_VERIFY(canvas->width() > 100);
+        ResultPreview t{w, canvas};
+        Session* s = t.s;
+        ToolState& tools = w.tools();
+        tools.foreground = QColor(230, 40, 90);
+        tools.background = QColor(20, 160, 220);
+        canvas->zoomTo(1.0, QPointF(canvas->width() / 2., canvas->height() / 2.));
+        const auto same = [&](const QString& what, bool paints = true, Qt::KeyboardModifiers mods = {}) {
+            const QString why = t.check({341.3, 262.7}, paints, mods);
+            if (!why.isEmpty()) qWarning().noquote() << what << ':' << why;
+            return why.isEmpty();
+        };
+        const auto brush = [&](Tool tool, float size) -> img::BrushSettings& {
+            w.setTool(tool);
+            img::BrushSettings& b = tools.activeBrush();
+            b.size = size;
+            b.hardness = 0.5f;
+            return b;
+        };
+        // Correcteur localisé : les trois types, tous les calques, Remplacer
+        for (const img::SpotType type : {img::SpotType::ContentAware, img::SpotType::CreateTexture, img::SpotType::ProximityMatch})
+            for (const bool all : {false, true}) {
+                brush(Tool::SpotHealing, 24);
+                tools.spotHeal.type = type;
+                tools.spotHeal.allLayers = all;
+                tools.spotHeal.replace = all && type == img::SpotType::ProximityMatch;
+                QVERIFY(same(QStringLiteral("Correcteur localisé %1 %2").arg(int(type)).arg(all)));
+            }
+        tools.spotHeal = {};
+        // Un trou trop grand : rien, plutôt qu'une attente. Le calcul est abandonné à temps
+        brush(Tool::SpotHealing, 900);
+        t.enter(t.view({300, 200}));
+        t.send(QEvent::MouseMove, t.view({302, 201}));
+        QVERIFY(QTest::qWaitFor([&] { return canvas->brushResultShown(); }, 3000));
+        {
+            const ResultPreview::Picture shown = t.picture();
+            QEvent leave(QEvent::Leave);
+            QCoreApplication::sendEvent(canvas, &leave);
+            QVERIFY(shown == t.picture());
+        }
+        // Pinceau mélangeur : la charge ne bouge pas avant le clic
+        for (const bool all : {false, true}) {
+            brush(Tool::MixerBrush, 50);
+            tools.mixerSampleAll = all;
+            tools.mixer.cleanAfterStroke = !all;
+            QVERIFY(same(QStringLiteral("Mélangeur %1").arg(all)));
+        }
+        tools.mixerSampleAll = false;
+        // Gomme d'arrière-plan, sur un calque puis sur l'arrière-plan, qui n'en devient un qu'au clic
+        s->doc().layer(0).background = true;
+        s->commit(QStringLiteral("Arrière-plan"));
+        for (const int layer : {1, 0}) {
+            if (depth == 32) break; // refusée
+            s->setActiveLayer(layer);
+            brush(Tool::BackgroundEraser, 60);
+            QVERIFY(same(QStringLiteral("Gomme d'arrière-plan %1").arg(layer)));
+            QCOMPARE(s->doc().layer(0).background, true);
+        }
+        s->setActiveLayer(1);
+        // Forme d'historique artistique, refusée en 16 et 32 bits
+        if (depth == 8) {
+            QVERIFY(s->setHistorySource(s->history().index()));
+            s->doc().layer(1).pixels.fillRect({200, 150, 300, 200}, {0, 128, 0, 128});
+            s->notifyPixels(s->docRect());
+            s->commit(QStringLiteral("Aplat"));
+            for (const img::ArtStyle style : {img::ArtStyle::TightShort, img::ArtStyle::LooseCurlLong}) {
+                brush(Tool::ArtHistoryBrush, 14);
+                tools.artStyle = style;
+                QVERIFY(same(QStringLiteral("Historique artistique %1").arg(int(style))));
+            }
+            QVERIFY(same(QStringLiteral("Historique artistique, Maj"), true, Qt::ShiftModifier));
+        }
+        // Maj : une ligne depuis la fin du trait précédent
+        const auto line = [&](Tool tool, const QString& what) {
+            brush(tool, 30);
+            const QPointF from = t.view({190.2, 180.6});
+            t.enter(from);
+            t.send(QEvent::MouseMove, from);
+            t.send(QEvent::MouseButtonPress, from);
+            t.send(QEvent::MouseButtonRelease, from);
+            QCoreApplication::processEvents();
+            return same(what + QStringLiteral(", ligne"), true, Qt::ShiftModifier);
+        };
+        tools.clone.slot().source = QPointF(120.4, 90.2);
+        tools.clone.slot().owner = s;
+        for (const Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::Dodge, Tool::Blur, Tool::CloneStamp, Tool::Healing, Tool::SpotHealing, Tool::MixerBrush, Tool::BackgroundEraser})
+            if (CanvasWidget::formatRefusal(tool, s->doc().color.format).isEmpty()) QVERIFY(line(tool, toolShortName(tool)));
+        // Pinceau de réglage : le calque que l'appui crée, avec et sans sélection, puis le masque d'un calque du même réglage
+        const auto entry = [&](img::Adjustment::Kind kind) { tools.adjustmentBrush.entry = adjustmentBrushEntryOf(kind); };
+        const int layers = s->doc().layerCount();
+        for (const auto kind : {img::Adjustment::Kind::HueSaturation, img::Adjustment::Kind::Levels, img::Adjustment::Kind::Grain}) {
+            if (depth == 32 && kind == img::Adjustment::Kind::Grain) continue;
+            brush(Tool::AdjustmentBrush, 80);
+            entry(kind);
+            QVERIFY2(same(QStringLiteral("Réglage")), qPrintable(QString::number(int(kind))));
+            QCOMPARE(s->doc().layerCount(), layers);
+        }
+        entry(img::Adjustment::Kind::Levels);
+        s->combineSelection(img::Mask::ellipse(700, 500, 280, 200, 320, 260, true), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        QVERIFY(same(QStringLiteral("Réglage, sélection")));
+        s->deselect();
+        // La couleur ne change qu'à l'appui
+        tools.foreground = QColor(230, 40, 90);
+        t.enter(t.view({300, 200}));
+        t.send(QEvent::MouseMove, t.view({302, 201}));
+        QTRY_VERIFY(canvas->brushResultShown());
+        QCOMPARE(tools.foreground, QColor(230, 40, 90));
+        t.send(QEvent::MouseButtonPress, t.view({150, 150}));
+        t.send(QEvent::MouseButtonRelease, t.view({150, 150}));
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        entry(img::Adjustment::Kind::Levels);
+        QVERIFY(same(QStringLiteral("Réglage, même calque")));
+        tools.adjustmentBrush.subtract = true;
+        s->doc().layer(s->doc().active()).mask = img::LayerMask(255);
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Masque"));
+        QVERIFY(same(QStringLiteral("Réglage, soustraire")));
+        QVERIFY(line(Tool::AdjustmentBrush, QStringLiteral("Réglage")));
+        s->setUnsaved(false);
+    }
+
+    // Le masque filtrant d'un objet dynamique : le clic ne change que le dosage de ses filtres
+    void brushResultPreviewFilterMask_data()
+    {
+        QTest::addColumn<int>("depth");
+        QTest::addColumn<QSize>("size");
+        for (int depth : {8, 16, 32})
+            for (const QSize size : {QSize(500, 400), QSize(900, 700)}) // de part et d'autre du calcul dans un autre fil
+                QTest::newRow(qPrintable(QStringLiteral("%1 bits, %2").arg(depth).arg(size.width()))) << depth << size;
+    }
+    void brushResultPreviewFilterMask()
+    {
+        QFETCH(int, depth);
+        QFETCH(QSize, size);
+        MainWindow w;
+        w.resize(1240, 860);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = resultPreviewDocument(w, depth, size);
+        QTRY_VERIFY(canvas->width() > 100);
+        ResultPreview t{w, canvas};
+        Session* s = t.s;
+        ToolState& tools = w.tools();
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        w.command(QStringLiteral("filter.blur.average"))->trigger();
+        QTRY_VERIFY(!s->isLate());
+        QVERIFY(s->doc().activeLayer()->smart && s->doc().activeLayer()->smart->filterMask);
+        s->setEditingFilterMask(true);
+        QVERIFY(s->editingFilterMask());
+        tools.foreground = QColor(40, 40, 40);
+        img::FillOptions half;
+        half.opacity = 0.5f;
+        QVERIFY(s->fill({0, 0, 0, 255}, half, QStringLiteral("Remplir")));
+        canvas->zoomTo(1.0, QPointF(canvas->width() / 2., canvas->height() / 2.));
+        for (const Tool tool : {Tool::Brush, Tool::Eraser, Tool::Dodge}) {
+            w.setTool(tool);
+            tools.activeBrush().size = 60;
+            tools.background = QColor(90, 90, 90);
+            QString why;
+            // Les filtres d'un grand document se calculent d'abord dans leur fil : pas d'aperçu avant
+            for (int i = 0; i < 20 && (why = t.check({241.3, 162.7})) == QLatin1String("pas d'aperçu"); ++i) QTest::qWait(100);
+            QVERIFY2(why.isEmpty(), qPrintable(toolShortName(tool) + QStringLiteral(" : ") + why));
+            QVERIFY(s->editingFilterMask());
+        }
+        s->setUnsaved(false);
+    }
+
     // Hors du RVB : les pixels prennent leurs valeurs exactes, ou une entrée de la table, au clic
     void brushResultPreviewModes_data()
     {
@@ -13806,7 +13989,10 @@ private slots:
         s->commit(QStringLiteral("Aplat"));
         canvas->zoomTo(1.0, QPointF(canvas->width() / 2., canvas->height() / 2.));
         int shown = 0;
-        for (const Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::HistoryBrush, Tool::PatternStamp, Tool::Dodge, Tool::CloneStamp}) {
+        for (const Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::HistoryBrush, Tool::PatternStamp, Tool::Dodge, Tool::CloneStamp, Tool::SpotHealing, Tool::MixerBrush, Tool::BackgroundEraser,
+                                Tool::ArtHistoryBrush, Tool::AdjustmentBrush}) {
+            if ((tool == Tool::AdjustmentBrush || tool == Tool::ArtHistoryBrush) && mode == QLatin1String("indexedColor")) continue; // refusés
+            if (tool == Tool::AdjustmentBrush && mode == QLatin1String("bitmap")) continue; // Lumière n'y change ni le noir ni le blanc
             if (!CanvasWidget::formatRefusal(tool, s->doc().color.format).isEmpty()) continue;
             w.setTool(tool);
             tools.clone.slot().source = QPointF(90, 60);
@@ -13816,7 +14002,8 @@ private slots:
             b.hardness = 0.5f;
             if (tool == Tool::HistoryBrush) b.flow = 0.6f; // en Couleurs indexées et en Bitmap, un clic simple ignore le flux
             if (tool == Tool::Eraser) tools.background = QColor(250, 250, 250);
-            const QString why = t.check({341.3, 262.7});
+            // Le Correcteur localisé ne change rien au milieu d'un aplat
+            const QString why = t.check(tool == Tool::SpotHealing ? QPointF(120.3, 90.7) : QPointF(341.3, 262.7));
             QVERIFY2(why.isEmpty(), qPrintable(toolShortName(tool) + QStringLiteral(" : ") + why));
             ++shown;
         }
@@ -13901,6 +14088,14 @@ private slots:
         t.send(QEvent::MouseMove, at + QPointF(3, 0));
         QVERIFY(stays());
         s->setSelectedLock(img::LockPixels, false);
+        QCoreApplication::processEvents();
+        QVERIFY(shows());
+        s->toggleLayerSelected(0); // plusieurs calques choisis : le Pinceau refuse
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+        QCoreApplication::processEvents();
+        t.send(QEvent::MouseMove, at + QPointF(3, 0));
+        QVERIFY(stays());
+        s->setActiveLayer(1);
         QCoreApplication::processEvents();
         QVERIFY(shows());
         s->setLayerVisible(1, false);
