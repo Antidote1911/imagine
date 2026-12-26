@@ -36,8 +36,9 @@ void discardColorAdjustments(Document& doc);
 bool convertMode(Document& doc, ColorMode mode, bool flatten, const std::string& background);
 // Un document RVB 8 bits avec un réglage Vibrance perd ce calque en passant en gris, CMJN, Lab ou 32 bits
 bool losesVibrance(const Document& doc);
-// Image › Mode › 8, 16, 32 bits par couche ; merged : nom du calque fusionné sous un réglage Vibrance
-bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::string& background, const std::string& merged);
+// Image › Mode › 8, 16, 32 bits par couche ; merged : nom du calque fusionné sous un réglage Vibrance. discard (32 bits, OK
+// de la question) : ce réglage part et les autres calques restent, sauf s'il est dans un groupe (PhotoCraft #28452)
+bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::string& background, const std::string& merged, bool discard = false);
 
 // Image › Mode › Couleurs indexées
 struct IndexedOptions {

@@ -3887,6 +3887,10 @@
         <source>Le calque de réglage actif n&apos;a pas de masque de fusion à peindre. Ajoutez-en un d&apos;abord.</source>
         <translation>The active adjustment layer has no layer mask to paint. Add one first.</translation>
     </message>
+    <message>
+        <source>Cliquez pour sélectionner les pixels voisins de couleur proche, ou faites glisser un contour de sélection pour le déplacer. Maj, Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Click to select neighboring pixels of a similar color, or drag a selection outline to move it. Shift, Alt and Ctrl add options.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -9289,6 +9293,10 @@ or drop a file in the window.</translation>
         <source>Idx :</source>
         <translation>Idx:</translation>
     </message>
+    <message>
+        <source>0 octet</source>
+        <translation>0 bytes</translation>
+    </message>
 </context>
 <context>
     <name>LayerColor</name>
@@ -10384,6 +10392,10 @@ Fond : %3 %</source>
         <translation>Blend mode: %1
 Opacity: %2%
 Fill: %3%</translation>
+    </message>
+    <message>
+        <source>Le filtre du panneau Calques masque ce calque : il n&apos;est pas sélectionné.</source>
+        <translation>The Layers panel filter hides this layer, so it is not selected.</translation>
     </message>
 </context>
 <context>
@@ -13350,10 +13362,6 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Cut</translation>
     </message>
     <message>
-        <source>Impossible d&apos;exécuter la commande : la zone sélectionnée est vide.</source>
-        <translation>Could not complete the command because the selected area is empty.</translation>
-    </message>
-    <message>
         <source>Remplir</source>
         <translation>Fill</translation>
     </message>
@@ -15857,6 +15865,46 @@ Do you want to continue?</translation>
     <message>
         <source>Purger</source>
         <translation>Purge</translation>
+    </message>
+    <message>
+        <source>0 octet</source>
+        <translation>0 bytes</translation>
+    </message>
+    <message>
+        <source>Aplatir l&apos;image abandonne ses calques masqués. L&apos;aplatir quand même ?</source>
+        <translation>Flattening the image discards its hidden layers. Flatten it anyway?</translation>
+    </message>
+    <message>
+        <source>Aplatir l&apos;image</source>
+        <translation>Flatten Image</translation>
+    </message>
+    <message>
+        <source>Coller le style</source>
+        <translation>Paste Style</translation>
+    </message>
+    <message>
+        <source>Copier le style</source>
+        <translation>Copy Style</translation>
+    </message>
+    <message>
+        <source>Fusionner le masque d&apos;écrêtage</source>
+        <translation>Merge Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Supprimer les calques masqués</source>
+        <translation>Delete Hidden Layers</translation>
+    </message>
+    <message>
+        <source>Extraire la couche</source>
+        <translation>Extract Channel</translation>
+    </message>
+    <message>
+        <source>Seule la couche active est gardée comme image en niveaux de gris. Aplatir les calques ?</source>
+        <translation>Only the active channel is kept as a grayscale image. Flatten the layers?</translation>
+    </message>
+    <message>
+        <source>Garder seulement la couche active et supprimer toutes les autres couches ?</source>
+        <translation>Keep only the active channel and discard all other channels?</translation>
     </message>
 </context>
 <context>
@@ -18929,6 +18977,10 @@ Do you want to continue?</translation>
     <message>
         <source>Ne jamais afficher les repères</source>
         <translation>Never Show Guides</translation>
+    </message>
+    <message>
+        <source>Mode de l&apos;outil de recherche d&apos;objets</source>
+        <translation>Object Finder Mode</translation>
     </message>
 </context>
 <context>
@@ -26498,6 +26550,10 @@ Do you want to continue?</translation>
         <source>Fond du sous-tracé</source>
         <translation>Fill Subpath</translation>
     </message>
+    <message>
+        <source>Bitmap</source>
+        <translation>Bitmap</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -28710,6 +28766,76 @@ Do you want to continue?</translation>
     <message>
         <source>Branche %1</source>
         <translation>Branch %1</translation>
+    </message>
+    <message>
+        <source>Fusionner le masque d&apos;écrêtage</source>
+        <translation>Merge Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Inverser les calques</source>
+        <translation>Reverse Layers</translation>
+    </message>
+    <message>
+        <source>Modifier les variables</source>
+        <translation>Edit Variables</translation>
+    </message>
+    <message>
+        <source>Répartir horizontalement</source>
+        <translation>Distribute Horizontally</translation>
+    </message>
+    <message>
+        <source>Répartir verticalement</source>
+        <translation>Distribute Vertically</translation>
+    </message>
+    <message>
+        <source>Répartir les bords droits</source>
+        <translation>Distribute Right Edges</translation>
+    </message>
+    <message>
+        <source>Répartir les bords gauches</source>
+        <translation>Distribute Left Edges</translation>
+    </message>
+    <message>
+        <source>Répartir les bords inférieurs</source>
+        <translation>Distribute Bottom Edges</translation>
+    </message>
+    <message>
+        <source>Répartir les bords supérieurs</source>
+        <translation>Distribute Top Edges</translation>
+    </message>
+    <message>
+        <source>Répartir les centres horizontaux</source>
+        <translation>Distribute Horizontal Centers</translation>
+    </message>
+    <message>
+        <source>Répartir les centres verticaux</source>
+        <translation>Distribute Vertical Centers</translation>
+    </message>
+    <message>
+        <source>Visibilité du calque</source>
+        <translation>Layer Visibility</translation>
+    </message>
+    <message>
+        <source>Zone de mise au point</source>
+        <translation>Focus Area</translation>
+    </message>
+    <message>
+        <source>Rapprocher</source>
+        <translation>Bring Forward</translation>
+    </message>
+    <message>
+        <source>Eloigner</source>
+        <translation>Send Backward</translation>
+    </message>
+    <message>
+        <source>Premier plan</source>
+        <comment>disposition</comment>
+        <translation>Bring to Front</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <comment>disposition</comment>
+        <translation>Send to Back</translation>
     </message>
 </context>
 <context>

@@ -64,6 +64,10 @@ struct Target;
 class CanvasWidget : public QWidget {
     Q_OBJECT
 public:
+    std::function<bool()> refuseHiddenPick; // le filtre du panneau Calques masque le calque pris : vrai si rien ne reste sélectionné
+    static QRect ratioRectInside(QPointF start, QPointF cur, double rw, double rh, QRect image);
+    bool eyedropperHeld() const { return drag_ == Drag::Pick && tools_->tool == Tool::Eyedropper; }
+    bool hoverOutside() const { return !QRectF(rect()).contains(hoverAt_); } // un glisser a quitté la vue
     // Ombre portée sous l'image, en pixels de l'écran, mesurée sur PhotoCraft : flou gaussien de 9,5 px, décalée
     // de 9 px vers le bas, 55 % d'opacité au plus ; elle s'arrête à 3 sigmas
     static constexpr double kShadowSigma = 9.5, kShadowOffset = 9, kShadowStrength = 0.55, kShadowReach = 3 * kShadowSigma;
@@ -517,6 +521,7 @@ signals:
     void penEndChanged(bool eraser); // le stylet a été retourné : bout gomme, ou pointe
     void textEditChanged(); // saisie de texte commencée, finie, ou réglages du texte en cours changés
     void shapeDialogRequested(QPointF docPos); // clic sans glisser avec un outil de forme : « Créer un rectangle »…
+    void deletePressed(); // Suppr ou Retour arrière sans sélection, que rien d'autre ne prend : le calque (PhotoCraft)
     void noteCreated(); // l'outil Annotation a posé une note : la fenêtre ouvre le panneau Annotations
     void cloneSourceChanged(); // point source posé ou décalage changé : le panneau Source de duplication se met à jour
     void deleteNoteRequested(int index); // Suppr ou Retour arrière sur la note choisie (outil Annotation)
@@ -1361,9 +1366,9 @@ private:
     bool composesApart() const;
     void composeApart();
     void apartDone(const Apart* job);
-    // Les calques qu'une carte de Dispersion lie, en direct pendant un geste
+    // Les calques que change un geste sur un autre, en direct (livelinks.h)
     void askLive(LiveViews& views);
-    void showLiveLinks(const img::Rect& r, const LiveViews& views);
+    void showLiveLinks(const std::vector<img::Rect>& areas, const LiveViews& views);
     void redrawLive();
     bool liveWide_ = false;
     img::Rect liveUnshown_; // arrivé entre deux mouvements : dessiné avec le prochain, ou par ce minuteur si le geste s'arrête

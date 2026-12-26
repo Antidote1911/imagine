@@ -498,7 +498,10 @@ void CanvasWidget::gradientDrawRelease()
     session_->commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
     if (recorder::on())
         recorder::add({.kind = recorder::Kind::GradientEdit, .v = {0, from.x(), from.y(), to.x(), to.y(), 1}, .text = img::base64Encode(img::encodeFill(*session_->doc().layer(now).fill))});
-    session_->selectGradientStop({});
+    // Le dernier arrêt de couleur du calque tracé est choisi, aussi avec Inverser ; aucun quand les arrêts
+    // d'opacité sont montrés (PhotoCraft #27169)
+    const img::FillContent& drawn = *session_->doc().layer(now).fill;
+    session_->selectGradientStop(gradientOpacityStops() ? Session::GradientStop{} : Session::GradientStop{false, static_cast<int>(drawn.stops.size()) - 1, false});
     liveFocus_ = {};
     emit session_->layersChanged();
 }

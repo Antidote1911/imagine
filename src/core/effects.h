@@ -178,5 +178,8 @@ LayerStyle scaleStyle(LayerStyle s, float factor);
 // Mise à l'échelle des effets : tailles et distances arrondies au pixel et tenues dans la plage de leur champ ; 100 % ne
 // change rien (PhotoCraft #14989).
 LayerStyle scaleStyleRounded(LayerStyle s, double percent);
+// Pourcentage qui garde la taille imprimée d'un style copié à from ppp et collé à to ppp ; 100 pour l'arrondi d'un fichier
+// (72 relu 72,009) et pour une résolution nulle (PhotoCraft #30534)
+double printedPercent(double from, double to);
 
 } // namespace img

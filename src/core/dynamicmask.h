@@ -79,6 +79,9 @@ struct StaleMasks {
 };
 StaleMasks staleDynamicMasks(const Document& doc);
 Rect refreshDynamicMasks(Document& doc); // rend la zone redessinée
+// Pour l'affichage pendant un geste : dans within seulement (alignée sur les tuiles), le reste gardant ses anciennes valeurs, et une
+// rangée sur step dans un document RVB 8 bits (sauf pour une bande de fréquences ou au-dessus d'un calque de filtre)
+Rect refreshDynamicMasks(Document& doc, const Rect& within, int step = 1);
 // Les cartes de Dispersion liées (displacelink.h) et les masques dynamiques, qui peuvent se lire l'un l'autre
 Rect refreshFollowers(Document& doc);
 // Les masques que ce calcul a changés, de before à made (la même pile), remplacent ceux de layers qui sont encore ceux d'avant

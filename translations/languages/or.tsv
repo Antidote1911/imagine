@@ -906,6 +906,8 @@ Distance:	ଦୂରତା:
 Distort	ବିକୃତ କରନ୍ତୁ
 Distortion:	ବିକୃତି:
 Distribute	ସମାନ ଭାବେ ବାଣ୍ଟନ୍ତୁ
+Distribute Horizontally	ଆନୁଭୂମିକ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
+Distribute Vertically	ଉଲମ୍ବ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
 Distribute horizontally	ଆନୁଭୂମିକ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
 Distribute vertically	ଉଲମ୍ବ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
 Distribution	ବଣ୍ଟନ
@@ -1594,6 +1596,7 @@ Layer Style	ଲେୟାର ଶୈଳୀ
 Layer Style…	ଲେୟାର ଶୈଳୀ…
 Layer Via Copy	କପି ଦ୍ୱାରା ଲେୟାର
 Layer Via Cut	କାଟି ଲେୟାର
+Layer Visibility	ଲେୟାର ଦୃଶ୍ୟମାନତା
 Layer from Background…	ପୃଷ୍ଠଭୂମିରୁ ଲେୟାର…
 Layer mask	ଲେୟାର ମାସ୍କ
 Layer:	ଲେୟାର:
@@ -1801,6 +1804,7 @@ Menus	ମେନୁ
 Menus…	ମେନୁ…
 Merge Channels	ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ
 Merge Channels…	ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ…
+Merge Clipping Mask	କ୍ଲିପିଂ ମାସ୍କ ମିଶାନ୍ତୁ
 Merge Down	ତଳ ସହିତ ମିଶାନ୍ତୁ
 Merge Group	ଗୋଷ୍ଠୀ ମିଶାନ୍ତୁ
 Merge Layers	ଲେୟାର ମିଶାନ୍ତୁ

@@ -103,7 +103,9 @@ void Document::refreshGroupLocks()
     }
 }
 
-std::string Document::copyName(const std::string& name, const std::string& copy) const
+namespace {
+template <class Used>
+std::string numberedCopy(const std::string& name, const std::string& copy, const Used& used)
 {
     if (copy.empty()) return name;
     const std::string mark = " " + copy;
@@ -112,10 +114,20 @@ std::string Document::copyName(const std::string& name, const std::string& copy)
         const std::string rest = name.substr(at + mark.size());
         if (rest.empty() || (rest.size() > 1 && rest[0] == ' ' && rest.find_first_not_of("0123456789", 1) == std::string::npos)) root = name.substr(0, at);
     }
-    const auto used = [this](const std::string& n) { return std::any_of(layers_.begin(), layers_.end(), [&](const Layer& l) { return l.name == n; }); };
     std::string out = root + mark;
     for (int n = 2; used(out); ++n) out = root + mark + " " + std::to_string(n);
     return out;
+}
+} // namespace
+
+std::string Document::copyName(const std::string& name, const std::string& copy) const
+{
+    return numberedCopy(name, copy, [this](const std::string& n) { return std::any_of(layers_.begin(), layers_.end(), [&](const Layer& l) { return l.name == n; }); });
+}
+
+std::string Document::channelCopyName(const std::string& name, const std::string& copy) const
+{
+    return numberedCopy(name, copy, [this](const std::string& n) { return std::any_of(channels.begin(), channels.end(), [&](const AlphaChannel& c) { return c.name == n; }); });
 }
 
 namespace {
@@ -539,24 +551,22 @@ int Document::duplicateLayer(int i)
     return active_;
 }
 
-bool Document::moveBlocks(std::vector<int> tops, int at, int newDepth)
+Document::Placing Document::placeBlocks(std::vector<int> tops, int at, int newDepth)
 {
     const int n = layerCount();
-    if (tops.empty() || at < 0 || at > n || newDepth < 0) return false;
+    if (tops.empty() || at < 0 || at > n || newDepth < 0) return Placing::Refused;
     std::sort(tops.begin(), tops.end());
     std::vector<int> shift(static_cast<size_t>(n), 0);
     std::vector<char> moved(static_cast<size_t>(n), 0);
-    std::vector<ClipGroup> clips;
     for (const int top : tops) {
-        if (top < 0 || top >= n) return false;
+        if (top < 0 || top >= n) return Placing::Refused;
         const int s = subtreeStart(top);
-        if (at > s && at <= top) return false; // dans son propre contenu
+        if (at > s && at <= top) return Placing::Refused; // dans son propre contenu
         for (int k = s; k <= top; ++k) {
-            if (moved[static_cast<size_t>(k)]) return false; // blocs imbriqués
+            if (moved[static_cast<size_t>(k)]) return Placing::Refused; // blocs imbriqués
             moved[static_cast<size_t>(k)] = 1;
             shift[static_cast<size_t>(k)] = newDepth - depth(top);
         }
-        clips.push_back(clipGroupOf(top));
     }
     const std::vector<Layer> before = layers_;
     const int activeBefore = active_;
@@ -576,28 +586,251 @@ bool Document::moveBlocks(std::vector<int> tops, int at, int newDepth)
         }
     }
     const int count = static_cast<int>(block.size());
-    if (std::any_of(tops.begin(), tops.end(), [&](int i) { return layer(i).filterLayer != nullptr; }))
-        restAt = aboveClipping(rest, restAt, newDepth);
     rest.insert(rest.begin() + restAt, std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
     bool same = true;
     for (int k = 0; k < n && same; ++k)
         same = rest[static_cast<size_t>(k)].uid == layers_[static_cast<size_t>(k)].uid && rest[static_cast<size_t>(k)].depth == layers_[static_cast<size_t>(k)].depth;
-    if (same) return false;
-    std::vector<int> sizes;
-    for (const int top : tops) sizes.push_back(top - subtreeStart(top) + 1);
+    if (same) return Placing::Same;
     layers_ = std::move(rest);
     if (!validTree()) {
         layers_ = before;
         active_ = activeBefore;
-        return false;
+        return Placing::Refused;
     }
     active_ = activeMoved ? restAt + activeAt : activeAt >= restAt ? activeAt + count : activeAt;
-    // Écrêtage : chaque bloc posé suit les règles de moveSubtree, du bas vers le haut
-    int placed = restAt - 1;
-    for (size_t b = 0; b < tops.size(); ++b) {
-        placed += sizes[b];
-        settleClipped(placed, clips[b]);
+    return Placing::Moved;
+}
+
+bool Document::moveBlocks(std::vector<int> tops, int at, int newDepth)
+{
+    std::sort(tops.begin(), tops.end());
+    std::vector<uint64_t> uids;
+    for (const int top : tops) {
+        if (top < 0 || top >= layerCount()) return false;
+        uids.push_back(layers_[static_cast<size_t>(top)].uid);
     }
+    const MovingClips before = movingClips(uids);
+    if (placeBlocks(tops, at, newDepth) != Placing::Moved) return false;
+    settleMoved(uids, before);
+    return true;
+}
+
+int Document::indexOfUid(uint64_t uid) const
+{
+    for (int i = 0; i < layerCount(); ++i)
+        if (layers_[static_cast<size_t>(i)].uid == uid) return i;
+    return -1;
+}
+
+Document::MovingClips Document::movingClips(const std::vector<uint64_t>& moving) const
+{
+    const auto among = [&](uint64_t uid) { return std::find(moving.begin(), moving.end(), uid) != moving.end(); };
+    MovingClips out{.moving = moving, .clipped = {}, .left = {}, .groups = {}};
+    for (const uint64_t uid : moving) {
+        const int i = indexOfUid(uid);
+        if (i < 0) continue;
+        if (layers_[static_cast<size_t>(i)].clipped) out.clipped.push_back(uid);
+        ClipGroup g = clipGroupOf(i);
+        if (g.members.size() < 2) continue;
+        if (!g.wasClipped)
+            for (const uint64_t m : g.members)
+                if (!among(m)) out.left.push_back(m);
+        out.groups.emplace_back(uid, std::move(g.members));
+    }
+    return out;
+}
+
+// Un calque filtre posé dans un groupe d'écrêtage passe au-dessus de lui, avec les calques posés juste au-dessus du
+// filtre : le bloc garde son ordre. Rend ceux qui l'ont suivi, du bas vers le haut
+std::vector<uint64_t> Document::liftPastClipped(uint64_t uid, const std::vector<uint64_t>& placed)
+{
+    const int i = indexOfUid(uid);
+    if (i < 0) return {};
+    std::vector<uint64_t> with;
+    int last = i; // le haut du bloc
+    for (int k = siblingAbove(i); k >= 0; k = siblingAbove(k)) {
+        const uint64_t u = layers_[static_cast<size_t>(k)].uid;
+        if (std::find(placed.begin(), placed.end(), u) == placed.end()) break;
+        with.push_back(u);
+        last = k;
+    }
+    const auto clippedAbove = [&](int from) {
+        int top = from;
+        for (int k = siblingAbove(from); k >= 0 && layers_[static_cast<size_t>(k)].clipped; k = siblingAbove(k)) top = k;
+        return top;
+    };
+    const auto rotate = [&](int top, int over) {
+        std::rotate(layers_.begin() + subtreeStart(i), layers_.begin() + top + 1, layers_.begin() + over + 1);
+    };
+    if (const int over = clippedAbove(last); over > last) {
+        rotate(last, over);
+        return with;
+    }
+    if (const int over = clippedAbove(i); over > i) rotate(i, over);
+    return {};
+}
+
+void Document::settleMoved(const std::vector<uint64_t>& placed, const MovingClips& before)
+{
+    const auto has = [](const std::vector<uint64_t>& v, uint64_t uid) { return std::find(v.begin(), v.end(), uid) != v.end(); };
+    const auto groupOf = [&](uint64_t uid) -> const std::vector<uint64_t>& {
+        static const std::vector<uint64_t> none;
+        for (const auto& [u, g] : before.groups)
+            if (u == uid) return g;
+        return none;
+    };
+    const auto at = [&](uint64_t uid) -> Layer& { return layers_[static_cast<size_t>(indexOfUid(uid))]; };
+    // Le calque juste au-dessus est écrêté et ne voyage pas avec son groupe : le calque posé y entre
+    const auto joins = [&](uint64_t uid) {
+        const int above = siblingAbove(indexOfUid(uid));
+        if (above < 0 || !layers_[static_cast<size_t>(above)].clipped) return false;
+        const uint64_t u = layers_[static_cast<size_t>(above)].uid;
+        return !(has(before.moving, u) && has(groupOf(uid), u));
+    };
+    // Un calque écrêté le reste s'il est encore posé sur un groupe d'écrêtage
+    const auto stays = [&](uint64_t uid) {
+        const int below = siblingBelow(indexOfUid(uid));
+        if (!has(before.clipped, uid) || below < 0) return false;
+        const Layer& b = layers_[static_cast<size_t>(below)];
+        return b.clipped || has(groupOf(uid), b.uid);
+    };
+    const uint64_t activeUid = layers_.empty() ? 0 : layers_[static_cast<size_t>(active_.index)].uid;
+    const bool none = active_.none;
+    std::vector<uint64_t> order, arrived;
+    for (const Layer& l : layers_) {
+        if (!has(placed, l.uid)) continue;
+        order.push_back(l.uid);
+        if (l.clipped) arrived.push_back(l.uid);
+    }
+    for (auto it = order.rbegin(); it != order.rend(); ++it) { // du haut vers le bas
+        const uint64_t uid = *it;
+        const bool in = joins(uid);
+        if (!at(uid).filterLayer) {
+            const bool clip = (in || stays(uid)) && !at(uid).background;
+            at(uid).clipped = clip;
+            continue;
+        }
+        if (in) {
+            const std::vector<uint64_t> lifted = liftPastClipped(uid, placed);
+            for (const uint64_t u : lifted) at(u).clipped = has(arrived, u);
+            for (auto k = lifted.rbegin(); k != lifted.rend(); ++k) {
+                const bool clip = !at(*k).filterLayer && !at(*k).background && (joins(*k) || stays(*k));
+                at(*k).clipped = clip;
+            }
+        }
+        at(uid).clipped = false;
+    }
+    for (Layer& l : layers_)
+        if (has(before.left, l.uid) && !has(placed, l.uid)) l.clipped = false;
+    settleClipped(-1, {}); // une suite écrêtée sans rien dessous
+    if (const int i = indexOfUid(activeUid); i >= 0) active_ = i;
+    active_.none = none;
+}
+
+namespace {
+constexpr int kToFront = std::numeric_limits<int>::max(), kToBack = std::numeric_limits<int>::min();
+}
+
+// Le Fond reste en bas, les plans de travail et les cadres gardent leurs calques : avec l'un d'eux, le calque actif bouge
+// seul (PhotoCraft moves_as_block)
+static bool movesAsBlock(const Document& d, const std::vector<int>& blocks)
+{
+    if (blocks.size() < 2) return false;
+    const auto within = [&](int i, auto&& is) {
+        for (int p = d.parentOf(i); p >= 0; p = d.parentOf(p))
+            if (is(d.layer(p))) return p;
+        return -1;
+    };
+    int board = -2;
+    for (const int i : d.selectedLayers()) {
+        const Layer& l = d.layer(i);
+        if (l.background || l.artboard || within(i, [](const Layer& p) { return p.frame; }) >= 0) return false;
+        const int mine = within(i, [](const Layer& p) { return p.artboard.has_value(); });
+        if (board == -2) board = mine;
+        else if (board != mine) return false;
+    }
+    return true;
+}
+
+// Le plus petit groupe qui tient tous ces calques, -1 : le document
+static int commonGroup(const Document& d, const std::vector<int>& blocks)
+{
+    for (int g = d.parentOf(blocks.front()); g >= 0; g = d.parentOf(g))
+        if (std::all_of(blocks.begin(), blocks.end(), [&](int i) { return i < g && i >= d.subtreeStart(g); })) return g;
+    return -1;
+}
+
+bool Document::canArrange(int delta) const
+{
+    if (!hasActive() || delta == 0) return false;
+    const std::vector<int> blocks = selectedBlocks();
+    if (!movesAsBlock(*this, blocks)) {
+        Document d = *this;
+        return d.arrangeOne(blocks.size() == 1 ? blocks.front() : active_.index, delta);
+    }
+    if (delta == 1) return blocks.back() != layerCount() - 1;
+    if (delta != kToBack) return true;
+    const int g = commonGroup(*this, blocks), floor = g >= 0 ? subtreeStart(g) : !layers_.empty() && layers_.front().background;
+    return std::none_of(blocks.begin(), blocks.end(), [&](int i) { return subtreeStart(i) == floor; });
+}
+
+// Le calque actif, ou le groupe choisi avec lui, seul ; le calque actif le reste
+bool Document::arrangeOne(int i, int delta)
+{
+    const uint64_t uid = layers_[static_cast<size_t>(active_.index)].uid;
+    if (!(delta == kToFront || delta == kToBack ? moveLayerToEdge(i, delta > 0) : stepLayer(i, delta))) return false;
+    active_.index = indexOfUid(uid);
+    return true;
+}
+
+bool Document::arrange(int delta)
+{
+    if (!hasActive() || delta == 0) return false;
+    const std::vector<int> blocks = selectedBlocks();
+    if (!movesAsBlock(*this, blocks)) return arrangeOne(blocks.size() == 1 ? blocks.front() : active_.index, delta); // un groupe emporte ses calques choisis
+    if (!canArrange(delta)) return false;
+    int at, d;
+    if (delta == kToFront || delta == kToBack) {
+        const int g = commonGroup(*this, blocks);
+        d = g >= 0 ? depth(g) + 1 : 0;
+        at = delta > 0 ? (g >= 0 ? g : layerCount()) : g >= 0 ? subtreeStart(g) : layers_.front().background;
+    } else if (delta > 0) { // le plus haut mène ; en haut de son groupe il reste, et les autres viennent à lui
+        const int top = blocks.back(), above = siblingAbove(top);
+        d = depth(top);
+        at = (above >= 0 ? above : top) + 1;
+    } else {
+        const int bottom = blocks.front(), below = siblingBelow(bottom);
+        d = depth(bottom);
+        at = subtreeStart(below >= 0 && !layers_[static_cast<size_t>(below)].background ? below : bottom);
+    }
+    const Document old = *this;
+    std::vector<uint64_t> uids;
+    for (const int i : blocks) uids.push_back(layers_[static_cast<size_t>(i)].uid);
+    const Placing placing = placeBlocks(blocks, at, d);
+    if (placing != Placing::Moved) return placing == Placing::Same;
+    // Ceux qui ont quitté leur place : tous sauf les premiers, déjà au bout
+    const auto place = [&](const Document& doc, uint64_t uid) {
+        const int i = doc.indexOfUid(uid), p = doc.parentOf(i), n = delta > 0 ? doc.siblingAbove(i) : doc.siblingBelow(i);
+        return std::pair(p >= 0 ? doc.layer(p).uid : 0, n >= 0 ? doc.layer(n).uid : 0);
+    };
+    std::vector<uint64_t> moved = uids;
+    if (delta > 0) std::reverse(moved.begin(), moved.end());
+    moved.erase(moved.begin(), std::find_if(moved.begin(), moved.end(), [&](uint64_t u) { return place(old, u) != place(*this, u); }));
+    if (moved.empty()) return true;
+    MovingClips before = old.movingClips(uids);
+    const std::vector<uint64_t> lost = old.movingClips(moved).left;
+    std::erase_if(before.left, [&](uint64_t u) { return std::find(lost.begin(), lost.end(), u) == lost.end(); });
+    // Au-dessus d'un filtre du bloc, un calque écrêté est libéré, sauf posé sur un calque de son ancien groupe
+    bool aboveFilter = false;
+    for (size_t k = 1; k < uids.size(); ++k) {
+        aboveFilter |= layers_[static_cast<size_t>(indexOfUid(uids[k - 1]))].filterLayer != nullptr;
+        if (!aboveFilter) continue;
+        const std::vector<uint64_t> members = old.clipGroupOf(old.indexOfUid(uids[k])).members;
+        if (members.size() > 1 && std::find(members.begin(), members.end(), uids[k - 1]) != members.end()) continue;
+        layers_[static_cast<size_t>(indexOfUid(uids[k]))].clipped = false;
+        std::erase(before.clipped, uids[k]);
+    }
+    settleMoved(moved, before);
     return true;
 }
 
@@ -843,6 +1076,62 @@ bool Document::canMergeDown(int i) const
     if (i == 0) return false;
     const Layer& down = layers_[static_cast<size_t>(i - 1)];
     return (down.hasPixels() || down.fill) && depth(i - 1) == depth(i);
+}
+
+bool Document::mergeDownRefused(int i) const
+{
+    if (!canMergeDown(i) || isGroup(i)) return !canMergeDown(i);
+    const Layer &up = layers_[static_cast<size_t>(i)], &down = layers_[static_cast<size_t>(i - 1)];
+    return !up.visible || !down.visible || ((up.locks | down.locks) & LockAll) || (up.text && down.shape);
+}
+
+namespace {
+Rect paintedBounds(const std::vector<Layer>& layers, Rect canvas);
+}
+
+bool Document::canMergeClipping(int i) const
+{
+    if (i < 0 || i >= layerCount()) return false;
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    if (!l.visible || l.clipped || l.group || l.adjustment || l.filterLayer || (l.vmask && !l.shape) || !l.advanced.isDefault()) return false;
+    const int above = siblingAbove(i);
+    return above >= 0 && layers_[static_cast<size_t>(above)].clipped;
+}
+
+// PhotoCraft, merge_clipping_mask : les pixels écrêtés se fondent dans ceux de la base et ce qui en dépasse est perdu. Le
+// mode, l'opacité, le Fond, les effets, les verrous et la couleur de la base restent sur le résultat, son masque est
+// appliqué ; l'image ne change pas. Les calques écrêtés masqués sont abandonnés
+bool Document::mergeClipping(int i)
+{
+    if (!canMergeClipping(i)) return false;
+    int last = i;
+    for (int k = siblingAbove(i); k >= 0 && layers_[static_cast<size_t>(k)].clipped; k = siblingAbove(k)) last = k;
+    std::vector<Layer> part(layers_.begin() + i, layers_.begin() + last + 1);
+    const int d = depth(i);
+    for (Layer& l : part) l.depth -= d;
+    Layer& base = part.front();
+    Layer merged;
+    merged.uid = base.uid;
+    merged.name = base.name;
+    merged.depth = d;
+    merged.blend = base.blend;
+    merged.opacity = base.opacity;
+    merged.fillOpacity = base.fillOpacity;
+    merged.style = base.style;
+    merged.locks = base.locks;
+    merged.color = base.color;
+    merged.link = base.link;
+    merged.background = base.background;
+    base.blend = BlendMode::Normal;
+    base.opacity = base.fillOpacity = 255;
+    base.style.reset();
+    const Rect area = base.background ? bounds() : paintedBounds(part, bounds());
+    merged.pixels = with(std::move(part)).nativePixels(area, false);
+    layers_.erase(layers_.begin() + i, layers_.begin() + last + 1);
+    layers_.insert(layers_.begin() + i, std::move(merged));
+    clearSelected();
+    active_ = i;
+    return true;
 }
 
 Document Document::with(std::vector<Layer> layers) const

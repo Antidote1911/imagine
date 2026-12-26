@@ -284,6 +284,26 @@ bool isColorAdjustment(Adjustment::Kind k)
     return k == K::HueSaturation || k == K::ColorBalance || k == K::Vibrance || k == K::BlackWhite;
 }
 
+// Le calque actif supprimé n'en rend aucun autre actif, que le Pinceau de réglage peindrait : le groupe qui le contenait,
+// ou rien (PhotoCraft #28451)
+void discardVibrance(Document& doc)
+{
+    const Layer* active = doc.activeLayer();
+    const uint64_t uid = active ? active->uid : 0;
+    const int parent = active ? doc.parentOf(doc.active()) : -1;
+    const uint64_t group = parent >= 0 ? doc.layer(parent).uid : 0;
+    const auto at = [&](uint64_t wanted) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).uid == wanted) return i;
+        return -1;
+    };
+    removeAdjustments(doc, isVibrance);
+    if (!uid) return doc.deselectLayers();
+    if (const int i = at(uid); i >= 0) doc.setActive(i);
+    else if (const int g = group ? at(group) : -1; g >= 0) doc.setActive(g);
+    else doc.deselectLayers();
+}
+
 // Passage en 32 bits sans aplatir (PhotoCraft) : ce qu'un réglage Vibrance visible change est fusionné avec lui, dans le
 // calque du bas s'il est de pixels, sinon dans un calque merged
 void mergeVibrance(Document& doc, const std::string& merged)
@@ -492,18 +512,20 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
     }
     Document work = doc;
     if (flatten && mode == ColorMode::Grayscale) flattenNative(work, background);
-    else if (mode != ColorMode::Rgb && losesVibrance(work)) removeAdjustments(work, isVibrance);
+    else if (mode != ColorMode::Rgb && losesVibrance(work)) discardVibrance(work);
     if (!convertToProfile(work, workingProfile(mode), {colorSettings().intent, colorSettings().blackPoint, false})) return false;
     doc = std::move(work);
     return true;
 }
 
-bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::string& background, const std::string& merged)
+bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::string& background, const std::string& merged, bool discard)
 {
     if (doc.color.format.sample == depth) return false;
     if (depth == SampleType::F32 && losesVibrance(doc)) {
         if (flatten) flattenNative(doc, background);
-        else {
+        else if (const auto& l = doc.layers(); discard && std::ranges::none_of(l, [](const Layer& k) { return k.depth > 0 && k.adjustment && isVibrance(k.adjustment->kind); })) {
+            discardVibrance(doc);
+        } else {
             mergeVibrance(doc, merged);
             removeAdjustments(doc, isVibrance);
         }

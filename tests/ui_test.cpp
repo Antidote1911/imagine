@@ -5087,7 +5087,7 @@ private slots:
             QVERIFY(panel->text().contains("400 px x 200 px") && panel->text().contains("Calques : 1"));
             QCOMPARE(Preferences::load().rulerUnit, 6);
             s->selectMask(img::Mask::rect(400, 200, {20, 10, 200, 50}), QStringLiteral("Sélection"));
-            QVERIFY(panel->text().contains("L : 50 H : 25"));
+            QVERIFY(panel->text().contains("L : 50.0% H : 25.0%"));
             s->addLayer();
             w.setTool(Tool::Gradient);
             QVERIFY(panel->text().contains("Calques : 2") && panel->text().contains(toolName(Tool::Gradient)));
@@ -11601,7 +11601,35 @@ private slots:
     {
         QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
         const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("color/skipDiscard")); });
-        for (const char* mode : {"image.mode.cmyk", "image.mode.lab", "image.mode.grayscale"}) {
+        { // Niveaux de gris ne garde que la couche active, après une question (PhotoCraft #29064)
+            MainWindow w;
+            Session* s = w.newDocument(40, 20, true)->session();
+            QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+            for (const bool alpha : {false, true})
+                for (const bool agree : {false, true}) {
+                    s->selectChannel(alpha ? img::alphaBase(s->doc()) : 1, false);
+                    QString asked;
+                    QTimer::singleShot(60, &w, [&] {
+                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                        QVERIFY(box);
+                        asked = box->objectName();
+                        if (!agree) return box->reject();
+                        for (QAbstractButton* b : box->buttons())
+                            if (box->buttonRole(b) == QMessageBox::AcceptRole) return b->click();
+                    });
+                    w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+                    QCOMPARE(asked, QStringLiteral("grayDiscardChannels"));
+                    QCOMPARE(s->doc().color.format.mode, agree ? img::ColorMode::Grayscale : img::ColorMode::Rgb);
+                    if (!agree) {
+                        QCOMPARE(s->alphaTarget(), alpha ? 0 : -1);
+                        continue;
+                    }
+                    QVERIFY(s->doc().channels.empty() && s->alphaTarget() < 0);
+                    s->undo();
+                    QVERIFY(s->doc().channels.size() == 1 && s->alphaTarget() < 0 && s->allColorsTargeted()); // le composite est actif
+                }
+        }
+        for (const char* mode : {"image.mode.cmyk", "image.mode.lab"}) {
             MainWindow w;
             Session* s = w.newDocument(40, 20, true)->session();
             QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
@@ -24187,6 +24215,8 @@ private slots:
         QCOMPARE(made.name, std::string("Calque 1"));
         QCOMPARE(s->history().count(), steps + 1);
         QCOMPARE(label(), QStringLiteral("Nouveau calque Dégradé"));
+        // Le dernier arrêt de couleur est choisi (PhotoCraft #27169)
+        QCOMPARE(canvas->liveGradientSelection(), (CanvasWidget::LiveGradientStop{false, static_cast<int>(s->doc().activeLayer()->fill->stops.size()) - 1, false}));
         QCOMPARE(s->render().pixelColor(50, 100), QColor(Qt::black));
         QCOMPARE(s->render().pixelColor(350, 100), QColor(Qt::white));
         // La case Mode est grisée et dit Dégradé, même avec Dégradé classique choisi (#12008)
@@ -29815,7 +29845,7 @@ private slots:
         QCOMPARE(zoom->text(), QStringLiteral("33,30 %"));
         // Informations du document, au choix
         w.setStatusInfo(MainWindow::StatusInfo::DocumentSizes);
-        QCOMPARE(w.statusInfoText(), QStringLiteral("Doc : 2,3M/2,3M")); // l'arrière-plan seul : 1000 × 800 × 3 des deux côtés
+        QCOMPARE(w.statusInfoText(), QStringLiteral("Doc : 2,3M/0 octet")); // 1000 × 800 × 3 ; l'arrière-plan ne compte pas à droite (PhotoCraft #27842)
         w.setStatusInfo(MainWindow::StatusInfo::DocumentDimensions);
         QCOMPARE(w.statusInfoText(), QStringLiteral("1000 px x 800 px (72 ppp)"));
         w.setStatusInfo(MainWindow::StatusInfo::LayerCount);
@@ -31201,6 +31231,8 @@ private slots:
         const img::BlendCurves& pasted = other->doc().activeLayer()->advanced.curves;
         QVERIFY(pasted && pasted.set().curves[0] == curves.set().curves[0]);
         QCOMPARE(pasted.channels(img::ColorMode::Rgb), to == img::ColorMode::Rgb);
+        s->undo(); // Copier le style, une étape sans effet sur l'image (PhotoCraft #30535)
+        QVERIFY(bool(s->doc().activeLayer()->advanced.curves));
         s->undo();
         QVERIFY(!s->doc().activeLayer()->advanced.curves);
     }
@@ -31836,7 +31868,7 @@ private slots:
         auto* mask = w.command(QStringLiteral("channel.target.layerMask"));
         QVERIFY(load && mask);
         QTRY_VERIFY(!load->isEnabled() && !mask->isEnabled());
-        QVERIFY(w.command(QStringLiteral("channel.load.slot3"))->shortcuts().isEmpty());
+        QCOMPARE(w.command(QStringLiteral("channel.load.slot3"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+3"))); // PhotoCraft #27554
         QVERIFY(s->addMask(Session::MaskKind::RevealAll));
         s->setEditingMask(false);
         QTRY_VERIFY(mask->isEnabled());
@@ -34881,13 +34913,13 @@ private slots:
         // Maj : le calque entre dans le groupe
         click({2}, Qt::ShiftModifier);
         QVERIFY(d.layer(3).group && d.parentOf(2) == 3);
-        QCOMPARE(label(), QStringLiteral("Associer les calques"));
+        QCOMPARE(label(), QStringLiteral("Créer un groupe d'après des calques")); // le bouton du panneau (PhotoCraft #32089)
         s->undo();
         // Plusieurs calques : un groupe fermé qui les prend
         click({1, 2});
         QCOMPARE(d.layerCount(), 5);
         QVERIFY(d.layer(3).group && d.parentOf(1) == 3 && d.parentOf(2) == 3 && !d.layer(3).expanded);
-        QCOMPARE(label(), QStringLiteral("Associer les calques"));
+        QCOMPARE(label(), QStringLiteral("Créer un groupe d'après des calques"));
         s->undo();
         // Ctrl : un groupe vide sous le calque actif, même avec plusieurs calques ; jamais sous l'arrière-plan
         click({3, 2}, Qt::ControlModifier);
@@ -35493,6 +35525,8 @@ private slots:
         press(QMessageBox::Ok);
         QCOMPARE(s->doc().color.format.sample, img::SampleType::F32);
         QCOMPARE(s->doc().layerCount(), layers - 1);
+        QVERIFY(!s->doc().activeLayer()); // aucun calque actif : le calque actif est parti (PhotoCraft #28451)
+        s->setActiveLayer(0);
         // L'aperçu est propre à la vue : l'image ne change pas
         s->fill({100, 100, 100, 255}, {}, QStringLiteral("Remplir"));
         QVERIFY(preview->isEnabled());
@@ -36173,6 +36207,632 @@ private slots:
         const int docs = w.findChildren<CanvasWidget*>().size();
         run(4, true);
         QTRY_COMPARE(w.findChildren<CanvasWidget*>().size(), docs + 1);
+    }
+
+    // Lot 86 : couper, coller et supprimer (PhotoCraft #29616, #29308, #29687, #30495, #30496, #32055, #30544)
+    void layerEditsOfPhotoCraft286()
+    {
+        const auto make = [] {
+            img::Document doc(32, 32);
+            img::Layer back, red;
+            back.name = "Arrière-plan";
+            back.background = true;
+            back.pixels.fillRect({0, 0, 32, 32}, {255, 255, 255, 255});
+            red.name = "rouge";
+            red.pixels.fillRect({0, 0, 32, 32}, {255, 0, 0, 255});
+            doc.restore({back, red}, 1);
+            return doc;
+        };
+        const auto rect = [](Session& s, int x, int y, int w, int h) {
+            std::vector<uint8_t> m(size_t(s.doc().width()) * s.doc().height());
+            for (int j = y; j < y + h; ++j)
+                for (int i = x; i < x + w; ++i) m[size_t(j) * s.doc().width() + i] = 255;
+            s.selectMask(img::Mask::fromBytes(s.doc().width(), s.doc().height(), m.data(), s.doc().width()), QStringLiteral("Rectangle"));
+        };
+        const auto label = [](Session& s) { return QString::fromStdString(s.history().label(s.history().index())); };
+        const img::ToolColor blue{0, 0, 255, 255};
+        for (const int active : {1, 0}) { // un calque, puis l'arrière-plan : la sélection part dans la même étape
+            Session s(make(), QStringLiteral("Ouvrir"));
+            s.setActiveLayer(active);
+            rect(s, 4, 4, 8, 8);
+            const int states = s.history().count();
+            QVERIFY(s.clearSelected(QStringLiteral("Couper"), blue, true));
+            QVERIFY(!s.doc().hasSelection());
+            QCOMPARE(s.history().count(), states + 1);
+            s.undo();
+            QVERIFY(s.doc().hasSelection() && s.doc().layer(active).pixelAt(6, 6).a == 255);
+            QVERIFY(s.clearSelected(QStringLiteral("Effacer"), blue)); // Effacer la garde
+            QVERIFY(s.doc().hasSelection());
+        }
+        {
+            Session s(make(), QStringLiteral("Ouvrir")); // un masque ciblé la garde aussi
+            s.addMask(Session::MaskKind::RevealAll);
+            s.setEditingMask(true);
+            rect(s, 4, 4, 8, 8);
+            QVERIFY(s.clearSelected(QStringLiteral("Couper"), {0, 0, 0, 255}, true));
+            QVERIFY(s.doc().hasSelection());
+            // Une copie d'ailleurs, encre au coin d'une grande marge : posée au centre de la sélection
+            QImage clip(20, 20, QImage::Format_RGBA8888_Premultiplied);
+            clip.fill(Qt::transparent);
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) clip.setPixelColor(i, j, Qt::black);
+            rect(s, 20, 20, 8, 8);
+            s.pasteImage(clip, {{}, QPoint(0, 0), false, false});
+            QCOMPARE(s.doc().selection().bounds(), (img::Rect{22, 22, 4, 4}));
+            QCOMPARE(int(s.doc().activeLayer()->mask->value(23, 23)), 0);
+            QCOMPARE(int(s.doc().activeLayer()->mask->value(21, 21)), 255);
+        }
+        {
+            Session s(make(), QStringLiteral("Ouvrir")); // Coller dedans : un calque affiché, sauf vers un masque
+            QVERIFY(!s.canPasteInto());
+            rect(s, 4, 4, 8, 8);
+            QVERIFY(s.canPasteInto());
+            s.doc().layer(1).visible = false;
+            QVERIFY(!s.canPasteInto());
+        }
+        {
+            Session s(make(), QStringLiteral("Ouvrir")); // Calque par Copier, par Couper : l'aspect du calque d'origine
+            const auto style = [] {
+                img::LayerStyle fx;
+                fx.items.push_back({});
+                return std::make_shared<const img::LayerStyle>(fx);
+            }();
+            s.doc().layer(1).opacity = 204;
+            s.doc().layer(1).blend = img::BlendMode::Multiply;
+            s.doc().layer(1).style = style;
+            s.commit(QStringLiteral("Aspect"));
+            for (const bool cut : {false, true}) {
+                rect(s, 0, 0, 16, 32);
+                QVERIFY(s.layerVia(cut, blue));
+                const img::Layer& l = *s.doc().activeLayer();
+                QVERIFY(l.opacity == 204 && l.blend == img::BlendMode::Multiply && bool(l.style) == !cut);
+                s.undo();
+                s.undo();
+            }
+            QVERIFY(!s.doc().hasSelection());
+            QVERIFY(s.layerVia(true, blue));
+            QVERIFY(s.doc().activeLayer()->opacity == 255 && s.doc().activeLayer()->blend == img::BlendMode::Normal);
+        }
+        // Suppression : la ligne sous la plus haute supprimée, dans les deux ordres de sélection
+        const auto named = [](const char* name, bool group = false, int depth = 0) {
+            img::Layer l;
+            l.name = name;
+            l.group = group;
+            l.depth = depth;
+            return l;
+        };
+        for (const bool group : {false, true}) {
+            img::Document doc = make();
+            doc.restore({named("A"), named("B"), named("C"), named("D", group)}, 3);
+            Session s(std::move(doc), QStringLiteral("Ouvrir"));
+            s.setActiveLayer(1);
+            s.toggleLayerSelected(3);
+            s.removeLayer();
+            QCOMPARE(QString::fromStdString(s.doc().activeLayer()->name), QStringLiteral("C"));
+            QCOMPARE(label(s), QStringLiteral("Supprimer le calque"));
+        }
+        {
+            img::Document doc = make();
+            doc.restore({named("A"), named("B"), named("C", false, 1), named("G", true)}, 2);
+            Session s(std::move(doc), QStringLiteral("Ouvrir"));
+            s.removeLayer(); // seul de son groupe : le groupe devient actif
+            QCOMPARE(QString::fromStdString(s.doc().activeLayer()->name), QStringLiteral("G"));
+            s.removeLayer();
+            QCOMPARE(QString::fromStdString(s.doc().activeLayer()->name), QStringLiteral("B"));
+            QCOMPARE(label(s), QStringLiteral("Supprimer le groupe"));
+            s.setActiveLayer(0);
+            s.removeLayer(); // rien dessous : celui du dessus
+            QCOMPARE(QString::fromStdString(s.doc().activeLayer()->name), QStringLiteral("B"));
+        }
+    }
+
+    // Lot 86 : Correction automatique sur ce que le panneau Couches cible (PhotoCraft #30420)
+    void autoAdjustTargets()
+    {
+        using A = img::AutoLevels;
+        const uint8_t bands[4][3] = {{60, 50, 40}, {100, 85, 70}, {140, 120, 100}, {180, 160, 140}};
+        const auto make = [&] {
+            img::Document doc(40, 10);
+            img::Layer l;
+            for (int k = 0; k < 4; ++k) l.pixels.fillRect({k * 10, 0, 10, 10}, {bands[k][0], bands[k][1], bands[k][2], 255});
+            doc.restore({l}, 0);
+            return doc;
+        };
+        const auto shown = [](Session& s, int k) {
+            const img::Rgba8 c = s.doc().layer(0).pixelAt(k * 10 + 5, 5);
+            return QList<int>{c.r, c.g, c.b};
+        };
+        {
+            Session s(make(), QStringLiteral("Ouvrir")); // le rouge seul : les autres couches restent
+            s.selectChannel(0, false);
+            QVERIFY(s.canAutoAdjust(A::Tone) && s.canAutoAdjust(A::Contrast) && !s.canAutoAdjust(A::Color));
+            QVERIFY(s.autoAdjust(A::Tone));
+            QCOMPARE(shown(s, 0), (QList<int>{0, 50, 40}));
+            QCOMPARE(shown(s, 1), (QList<int>{85, 85, 70}));
+            QCOMPARE(shown(s, 2), (QList<int>{170, 120, 100}));
+            QCOMPARE(shown(s, 3), (QList<int>{255, 160, 140}));
+        }
+        for (const auto& [kind, first, last] : {std::tuple{A::Tone, QList<int>{60, 0, 0}, QList<int>{180, 255, 255}},
+                                                std::tuple{A::Contrast, QList<int>{60, 21, 0}, QList<int>{180, 255, 213}}}) {
+            Session s(make(), QStringLiteral("Ouvrir")); // le vert et le bleu
+            s.selectChannel(1, false);
+            s.selectChannel(2, true);
+            QCOMPARE(int(s.colorTarget()), 6);
+            QVERIFY(s.autoAdjust(kind));
+            QCOMPARE(shown(s, 0), first);
+            QCOMPARE(shown(s, 3), last);
+        }
+        // Une couche alpha, puis un masque : 80 et 160 vont aux deux bouts, l'image reste
+        for (const bool mask : {false, true}) {
+            Session s(make(), QStringLiteral("Ouvrir"));
+            std::vector<uint8_t> plane(400);
+            for (size_t i = 0; i < plane.size(); ++i) plane[i] = i % 40 < 20 ? 80 : 160;
+            const img::Mask values = img::Mask::fromBytes(40, 10, plane.data(), 40);
+            if (mask) {
+                QVERIFY(s.addMask(Session::MaskKind::RevealAll));
+                s.doc().layer(0).mask->pixels.fillRect({0, 0, 20, 10}, {80, 80, 80, 255});
+                s.doc().layer(0).mask->pixels.fillRect({20, 0, 20, 10}, {160, 160, 160, 255});
+                s.setEditingMask(true);
+            } else {
+                s.selectMask(values, QStringLiteral("x"));
+                QVERIFY(s.saveSelection(-1, QStringLiteral("a"), img::Mask::Op::Replace));
+                s.deselect();
+                s.selectChannel(3, false);
+            }
+            QVERIFY(s.canAutoAdjust(A::Tone) && !s.canAutoAdjust(A::Color));
+            QVERIFY(s.autoAdjust(A::Tone));
+            const auto at = [&](int x) { return mask ? int(s.doc().layer(0).mask->value(x, 5)) : int(s.doc().channels[0].plane.value(x, 5)); };
+            QCOMPARE(at(5), 0);
+            QCOMPARE(at(30), 255);
+            QCOMPARE(shown(s, 1), (QList<int>{100, 85, 70}));
+        }
+    }
+
+    // Lot 86 : panneau Couches et historique (PhotoCraft #29057, #29065, #29289, #29522, #31478)
+    void channelsOfPhotoCraft286()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 50, true);
+        Session* s = canvas->session();
+        const auto rect = [&](int l, int t, int r, int b) { s->selectMask(img::Mask::rect(60, 50, {l, t, r - l, b - t}), QStringLiteral("Rectangle")); };
+        rect(10, 10, 30, 30);
+        QVERIFY(s->saveSelection(-1, QStringLiteral("zone"), img::Mask::Op::Replace));
+        s->selectChannel(3, false);
+        ChannelsPanel* panel = nullptr; // fermé, il n'est pas un enfant de la fenêtre
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(panel);
+        if (!panel->isVisible()) w.command(QStringLiteral("window.panel.channels"))->trigger();
+        if (!panel->isVisible())
+            if (auto* dock = qobject_cast<ads::CDockWidget*>(panel->parentWidget())) dock->toggleView(true);
+        QTRY_VERIFY(panel->isVisible());
+        auto* load = panel->findChild<QToolButton*>(QStringLiteral("loadChannel"));
+        auto* keep = panel->findChild<QToolButton*>(QStringLiteral("saveChannel"));
+        QVERIFY(load && keep);
+        const auto click = [&](QToolButton* b, Qt::KeyboardModifiers mods) {
+            QCoreApplication::processEvents();
+            QVERIFY2(b->isEnabled() && b->isVisible() && s->alphaTarget() == 0, qPrintable(QStringLiteral("%1 %2 %3").arg(b->isEnabled()).arg(b->isVisible()).arg(s->alphaTarget())));
+            QTest::mouseClick(b, Qt::LeftButton, mods);
+            QCoreApplication::processEvents();
+        };
+        // Charger : Maj ajoute, Alt soustrait, les deux intersectent
+        for (const auto& [mods, inside] : {std::pair<Qt::KeyboardModifiers, QList<int>>{Qt::NoModifier, {1, 1, 0}},
+                                           std::pair<Qt::KeyboardModifiers, QList<int>>{Qt::ShiftModifier, {1, 1, 1}},
+                                           std::pair<Qt::KeyboardModifiers, QList<int>>{Qt::AltModifier, {0, 0, 1}},
+                                           std::pair<Qt::KeyboardModifiers, QList<int>>{Qt::ShiftModifier | Qt::AltModifier, {0, 1, 0}}}) {
+            rect(20, 15, 45, 35);
+            click(load, mods);
+            const img::Mask& m = s->doc().selection();
+            QCOMPARE((QList<int>{m.at(12, 12) > 127, m.at(25, 20) > 127, m.at(40, 32) > 127}), inside);
+        }
+        // Copies d'une couche : « zone copie », puis « zone copie 2 »
+        QCOMPARE(QString::fromStdString(s->doc().channelCopyName("zone", Session::copySuffix())), QStringLiteral("zone copie"));
+        s->doc().channels.push_back(s->doc().channels[0]);
+        s->doc().channels.back().name = "zone copie";
+        QCOMPARE(QString::fromStdString(s->doc().channelCopyName("zone", Session::copySuffix())), QStringLiteral("zone copie 2"));
+        QCOMPARE(QString::fromStdString(s->doc().channelCopyName("zone copie", Session::copySuffix())), QStringLiteral("zone copie 2"));
+        s->doc().channels.pop_back();
+        // La touche à gauche du 1 : les couleurs reviennent, ou partent quand une autre couche se montre
+        s->setChannelVisible(-1, false);
+        s->setChannelVisible(3, true);
+        QVERIFY(!img::allColorsShown(s->doc()));
+        s->toggleColorChannels();
+        QVERIFY(img::allColorsShown(s->doc()) && s->doc().channels[0].visible);
+        s->toggleColorChannels();
+        QVERIFY(!s->doc().colorShown[0] && !s->doc().colorShown[1] && s->doc().channels[0].visible);
+        s->toggleColorChannels();
+        // Nouvelle couche : Annuler rend la cible d'avant, Rétablir la nouvelle couche
+        s->selectChannel(-1, false);
+        s->deselect();
+        QVERIFY(s->newChannel(QStringLiteral("Alpha neuve")));
+        QCOMPARE(s->alphaTarget(), 1);
+        s->undo();
+        QCOMPARE(s->alphaTarget(), -1);
+        s->redo();
+        QCOMPARE(s->alphaTarget(), 1);
+        s->selectChannel(-1, false);
+        // Ajouter un masque : Rétablir le cible de nouveau
+        s->addLayer();
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QVERIFY(s->editingMask());
+        s->undo();
+        QVERIFY(!s->editingMask());
+        s->redo();
+        QVERIFY(s->editingMask());
+    }
+
+    // Lot 86 : commandes grisées et valeurs montrées (PhotoCraft #27147, #27155, #28417, #30483, #31405, #31406, #31697, #32061)
+    void greyedCommandsOfPhotoCraft286()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(60, 50, true);
+        Session* s = canvas->session();
+        const auto on = [&](const char* id) {
+            QCoreApplication::processEvents();
+            emit s->layersChanged();
+            QCoreApplication::processEvents();
+            return w.command(QLatin1String(id))->isEnabled();
+        };
+        QVERIFY(!on("layer.groupLayers")); // l'arrière-plan seul ne se groupe pas
+        QVERIFY(on("select.colorRange"));
+        s->addLayer();
+        QVERIFY(on("layer.groupLayers"));
+        s->toggleQuickMask();
+        for (const char* id : {"select.colorRange", "select.focusArea", "select.subject", "image.mode.cmyk", "image.autoColor", "image.adjustments.hueSaturation", "edit.copyMerged"})
+            QVERIFY2(!on(id), id);
+        QVERIFY(on("image.adjustments.invert"));
+        s->toggleQuickMask();
+        for (const char* id : {"select.colorRange", "select.focusArea", "image.mode.cmyk"}) QVERIFY2(on(id), id);
+        // Trois calques avec un contenu, sans l'arrière-plan, se répartissent
+        const auto paint = [&](int x) {
+            s->doc().activeLayer()->pixels.fillRect({x, 5, 5, 5}, {255, 0, 0, 255});
+            s->commit(QStringLiteral("x"));
+        };
+        paint(5);
+        s->addLayer();
+        paint(20);
+        s->setLayerSelection({0, 1, 2}, 2);
+        QVERIFY(!s->canDistribute());
+        s->addLayer();
+        paint(45);
+        s->setLayerSelection({1, 2, 3}, 3);
+        QVERIFY(s->canDistribute());
+        QVERIFY(s->distributeLayers(4));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Répartir les centres horizontaux"));
+        // Plusieurs calques : les valeurs du plus haut, quel que soit le dernier cliqué
+        s->doc().layer(1).opacity = 51;
+        s->doc().layer(3).opacity = 204;
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        for (const int active : {1, 3}) {
+            s->setLayerSelection({1, 3}, active);
+            QCoreApplication::processEvents();
+            bool shown = false;
+            for (const auto* box : panel->findChildren<QSpinBox*>()) shown = shown || box->value() == 80;
+            QVERIFY(shown);
+        }
+        // Rapprocher plusieurs calques, puis Inverser
+        s->setLayerSelection({1, 2}, 2);
+        const uint64_t top = s->doc().layer(3).uid;
+        s->arrangeLayers(1, QStringLiteral("Rapprocher"));
+        QCOMPARE(s->doc().layer(1).uid, top);
+        s->undo();
+        QCOMPARE(s->doc().layer(3).uid, top);
+    }
+
+    // Lot 86 : Proportions fixes au bord de l'image (PhotoCraft #27082)
+    void fixedRatioAtTheEdge()
+    {
+        const QRect image(0, 0, 800, 600);
+        for (const auto& [rw, rh] : {std::pair{1., 1.}, std::pair{16., 9.}, std::pair{2., 3.}})
+            for (const auto& [from, to] : {std::pair{QPointF(700, 100), QPointF(900, 300)}, std::pair{QPointF(700, 500), QPointF(900, 700)},
+                                           std::pair{QPointF(-60, 100), QPointF(200, 320)}, std::pair{QPointF(850, 650), QPointF(500, 300)}}) {
+                const QRect got = CanvasWidget::ratioRectInside(from, to, rw, rh, image);
+                QVERIFY(got.width() > 1 && got.height() > 1 && image.contains(got));
+                QVERIFY(std::abs(got.width() - got.height() * rw / rh) <= std::max(rw / rh, 1.));
+            }
+        QCOMPARE(CanvasWidget::ratioRectInside({100, 100}, {150, 120}, 2, 1, image), QRect(100, 100, 50, 25)); // loin du bord : comme avant
+    }
+
+    // Lot 86 : la touche Suppr sur un masque, l'aplatissement et le rognage (PhotoCraft #28363, #26687)
+    void deletedMaskAndTrim()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(60, 50, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({5, 5, 10, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("x"));
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setEditingMask(true);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        canvas->setFocus();
+        QCoreApplication::processEvents();
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QCOMPARE(s->doc().layerCount(), 2);
+        QVERIFY(!s->doc().layer(1).mask);
+        QCoreApplication::processEvents();
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QCOMPARE(s->doc().layerCount(), 1);
+    }
+
+    // Lot 86 : questions, refus et Pipette tenue (PhotoCraft #26687, #27174, #27175, #29093, #30524, #30584, #32063)
+    void askedAndRefusedOfPhotoCraft286()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        // Rogner : Pixels transparents est grisé sous un arrière-plan affiché, et la commande le refuse
+        const auto trim = [&] {
+            bool offered = false;
+            QTimer::singleShot(60, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                offered = dlg->findChild<QRadioButton*>(QStringLiteral("trimTransparent"))->isEnabled();
+                dlg->reject();
+            });
+            w.command(QStringLiteral("image.trim"))->trigger();
+            return offered;
+        };
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({5, 5, 10, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("x"));
+        QVERIFY(!trim());
+        QVERIFY(!s->trim(img::TrimBasis::Transparent, {}));
+        QCOMPARE(s->doc().width(), 200);
+        s->setLayerVisible(0, false);
+        QVERIFY(trim());
+        // Aplatir demande avant de perdre un calque masqué
+        const auto flatten = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(60, &w, [b] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("flattenHiddenAsk"));
+                box->button(b)->click();
+            });
+            w.command(QStringLiteral("layer.flattenImage"))->trigger();
+        };
+        flatten(QMessageBox::Cancel);
+        QCOMPARE(s->doc().layerCount(), 2);
+        flatten(QMessageBox::Ok);
+        QCOMPARE(s->doc().layerCount(), 1);
+        s->undo();
+        s->setLayerVisible(0, true);
+        // Appliquer le masque : le verrou des pixels ne l'empêche pas, Tout verrouiller si
+        s->setActiveLayer(1);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setLayerLocks(1, img::LockAll);
+        QVERIFY(!s->canApplyMask());
+        s->setLayerLocks(1, img::LockPixels);
+        QVERIFY(s->canApplyMask());
+        s->applyMask();
+        QVERIFY(!s->doc().layer(1).mask);
+        s->setLayerLocks(1, 0);
+        // Sans calque actif, un nouveau calque entre dans le groupe ouvert du dessus
+        QVERIFY(s->groupSelected(QStringLiteral("G")));
+        s->setGroupExpanded(2, true);
+        s->deselectLayers();
+        s->addLayer();
+        QCOMPARE(s->doc().parentOf(s->doc().active()), 3);
+        s->undo();
+        s->setGroupExpanded(2, false);
+        s->deselectLayers();
+        s->addLayer();
+        QCOMPARE(s->doc().parentOf(s->doc().active()), -1);
+        // La Pipette tenue : pas de couleurs, et X et Y restent hors de la vue
+        w.setTool(Tool::Eyedropper);
+        auto* info = w.findChild<InfoPanel*>();
+        QVERIFY(info);
+        const auto move = [&](QPoint at, Qt::MouseButtons held) {
+            QMouseEvent e(QEvent::MouseMove, QPointF(at), canvas->mapToGlobal(QPointF(at)), Qt::NoButton, held, {});
+            QApplication::sendEvent(canvas, &e);
+        };
+        const QPoint in = canvas->fromDoc({100.5, 50.5}).toPoint();
+        move(in, Qt::NoButton);
+        QVERIFY2(info->text().contains(QStringLiteral("R : 255")), qPrintable(info->text()));
+        const QString place = QRegularExpression(QStringLiteral("X : \\d+ Y : \\d+")).match(info->text()).captured();
+        QVERIFY(!place.isEmpty());
+        QTest::mousePress(canvas, Qt::LeftButton, {}, in);
+        QVERIFY2(info->text().contains(QStringLiteral("R : –")) && info->text().contains(place), qPrintable(info->text()));
+        move({-40, -40}, Qt::LeftButton);
+        QVERIFY2(info->text().contains(place), qPrintable(info->text()));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, in);
+        QVERIFY2(info->text().contains(QStringLiteral("R : 255")), qPrintable(info->text()));
+    }
+
+    // Lot 86 : un calque que le filtre du panneau Calques masque ne reste pas sélectionné (PhotoCraft #27780)
+    void layerFilterDeselects()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(60, 50, true);
+        Session* s = canvas->session();
+        const auto add = [&](const char* name, int x) {
+            s->addLayer();
+            s->doc().activeLayer()->name = name;
+            s->doc().activeLayer()->pixels.fillRect({x, 5, 10, 10}, {255, 0, 0, 255});
+            s->commit(QStringLiteral("x"));
+        };
+        add("rouge un", 5);
+        add("autre", 20);
+        add("rouge deux", 35);
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        panel->setFilter(LayersPanel::Filter::Name);
+        panel->nameFilter()->setText(QStringLiteral("rouge"));
+        QCoreApplication::processEvents();
+        const int states = s->history().count();
+        s->addLayer(); // « Calque 4 » n'est pas listé : il se crée, puis se désélectionne, sans étape de plus
+        QTRY_VERIFY(s->doc().selectedLayers().empty());
+        QCOMPARE(s->history().count(), states + 1);
+        // Les pas suivent les lignes listées, dans les deux sens, et font le tour
+        s->setActiveLayer(3);
+        QCoreApplication::processEvents();
+        panel->navigate(LayersPanel::Step::Below);
+        QCOMPARE(s->doc().activeOrNone(), 1);
+        panel->navigate(LayersPanel::Step::Below);
+        QCOMPARE(s->doc().activeOrNone(), 3);
+        panel->navigate(LayersPanel::Step::Above);
+        QCOMPARE(s->doc().activeOrNone(), 1);
+        // Un clic dans l'image sur un calque masqué par le filtre ne garde rien
+        s->setActiveLayer(2);
+        QString said;
+        connect(s, &Session::refused, s, [&](const QString& why) { said = why; });
+        QVERIFY(panel->refuseHiddenPick());
+        QVERIFY(s->doc().selectedLayers().empty() && !said.isEmpty());
+        // Un nouveau nom retire le calque de la liste
+        s->setActiveLayer(1);
+        QCoreApplication::processEvents();
+        s->renameLayer(1, QStringLiteral("bleu"));
+        QTRY_VERIFY(s->doc().selectedLayers().empty());
+        // Filtre éteint : rien ne se désélectionne
+        panel->setFilterOn(false);
+        s->addLayer();
+        QCoreApplication::processEvents();
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(1));
+    }
+
+    // Lot 86 : le champ du nom et le menu du panneau Calques (PhotoCraft #28443, #28445, #28448, #31439)
+    void layersPanelNameAndMenu()
+    {
+        QSettings().setValue(QStringLiteral("prefs/simplifiedLayerMenus"), false); // les menus complets
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("prefs/simplifiedLayerMenus")); });
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 50, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({5, 5, 10, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("x"));
+        QCoreApplication::processEvents();
+        const auto ids = [&] {
+            QStringList list;
+            for (const auto& item : w.layersPanelItems()) list << item.id;
+            return list;
+        };
+        QStringList items = ids();
+        for (const char* id : {"layer.delete", "layer.layerStyle.blendingOptions", "layer.new.artboardFromLayers", "layer.new.frameFromLayers",
+                               "layer.smartObjects.convertToSmartObject", "layer.maskAllObjects", "layer.copyCSS", "layer.copySvg"})
+            QVERIFY2(items.contains(QLatin1String(id)), id);
+        for (const char* id : {"layer.delete.hiddenLayers", "layer.layerStyle.clear", "layer.rasterize.layerStyle"})
+            QVERIFY2(!items.contains(QLatin1String(id)), id);
+        s->setLayerLocks(1, img::LockAll);
+        QCoreApplication::processEvents();
+        items = ids();
+        for (const char* id : {"layer.delete", "layer.layerStyle.blendingOptions", "layer.smartObjects.convertToSmartObject"}) QVERIFY2(!items.contains(QLatin1String(id)), id);
+        s->setLayerLocks(1, 0);
+        // Le calque dans un groupe fermé : Renommer l'ouvre
+        QVERIFY(s->groupSelected(QStringLiteral("G")));
+        s->setActiveLayer(1);
+        s->setGroupExpanded(2, false);
+        QCoreApplication::processEvents();
+        auto* panel = w.findChild<LayersPanel*>();
+        // Tab dans une liste du filtre passe au contrôle suivant et laisse les panneaux (PhotoCraft #27802)
+        auto* kinds = panel->findChild<QComboBox*>(QStringLiteral("layerFilterKind"));
+        QVERIFY(kinds && kinds->isVisible());
+        w.activateWindow();
+        kinds->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), kinds);
+        QTest::keyClick(kinds, Qt::Key_Tab);
+        QVERIFY(panel->isVisible());
+        QVERIFY(QApplication::focusWidget() != kinds);
+        canvas->setFocus();
+        auto* list = panel->findChild<QListWidget*>();
+        panel->editActiveName();
+        QVERIFY(s->doc().layer(2).expanded);
+        const auto field = [&] { return list->findChild<QLineEdit*>(); };
+        QTRY_VERIFY(field());
+        QCoreApplication::processEvents(); // les rafraîchissements en attente rendent au champ le nom du calque
+        QVERIFY(field());
+        const int states = s->history().count();
+        field()->setText(QStringLiteral(" Nouveau "));
+        QTest::keyClick(field(), Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClick(field(), Qt::Key_Return, Qt::ControlModifier);
+        QTest::keyClick(field(), Qt::Key_Down);
+        QVERIFY(field() && field()->isVisible());
+        QCOMPARE(s->history().count(), states);
+        QCOMPARE(s->doc().activeOrNone(), 1);
+        QTest::keyClick(field(), Qt::Key_Return);
+        QTRY_COMPARE(QString::fromStdString(s->doc().layer(1).name), QStringLiteral(" Nouveau ")); // les espaces restent (#28440)
+    }
+
+    // Lot 86 : panneau Infos, barre d'état et titre d'onglet (PhotoCraft #18003, #27842, #28561, #29181)
+    void sizesAndTitleOfPhotoCraft286()
+    {
+        {
+            img::Document doc(600, 50); // l'étendue d'un calque se compte par tuiles, comme dans PhotoCraft
+            doc.addLayer("Arrière-plan");
+            doc.layer(0).background = true;
+            Session s(std::move(doc), QStringLiteral("Ouvrir"));
+            s.doc().layer(0).pixels.fillRect({0, 0, 600, 50}, {1, 2, 3, 255});
+            QCOMPARE(s.documentSizes(), (std::pair<qint64, qint64>{600 * 50 * 3, 0}));
+            s.addLayer();
+            s.doc().activeLayer()->pixels.fillRect({10, 10, 20, 10}, {255, 0, 0, 255});
+            QCOMPARE(s.documentSizes().second, qint64(img::kTile * 50 * 4));
+        }
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        w.setStatusInfo(MainWindow::StatusInfo::DocumentSizes);
+        QCOMPARE(w.statusInfoText(), QStringLiteral("Doc : 23,4K/0 octet"));
+        s->selectChannel(0, false);
+        s->selectChannel(1, true);
+        QCoreApplication::processEvents();
+        bool titled = false;
+        for (const auto* bar : w.findChildren<QTabBar*>())
+            for (int i = 0; i < bar->count(); ++i) titled = titled || bar->tabText(i).contains(QStringLiteral("Rouge/8…"));
+        QVERIFY(titled);
+        InfoPanel info;
+        info.setUnit(6, QSizeF(200, 100), 72);
+        info.setAreaSize(QSizeF(50, 50));
+        QStringList texts;
+        for (const auto* l : info.findChildren<QLabel*>()) texts << l->text();
+        QVERIFY(texts.contains(QStringLiteral("25.0%")) && texts.contains(QStringLiteral("50.0%")));
+    }
+
+    // Les pixels du calque actif décident, même masqué ; un groupe n'ajoute que l'étape (PhotoCraft #27012)
+    void focusAreaOfActiveLayer()
+    {
+        img::Document doc(160, 100);
+        const auto half = [](bool left) {
+            img::Layer l;
+            for (int y = 0; y < 100; ++y)
+                for (int x = 0; x < 160; ++x) {
+                    const uint8_t v = (x < 80) == left ? (((x / 2) + (y / 2)) % 2 ? 230 : 25) : static_cast<uint8_t>(80 + y);
+                    l.pixels.fillRect({x, y, 1, 1}, {v, v, v, 255});
+                }
+            return l;
+        };
+        img::Layer group;
+        group.group = true;
+        doc.restore({half(true), half(false), group}, 0);
+        Session s(std::move(doc), QStringLiteral("Ouvrir"));
+        QVERIFY(!s.focusAreaMerged());
+        auto zone = s.focusAreaMask(0.5f, 0, false);
+        QVERIFY(zone && zone->at(30, 50) == 255 && zone->at(130, 50) == 0); // pas l'image fusionnée, où la droite est nette
+        s.doc().layer(1).visible = false;
+        s.setActiveLayer(1);
+        zone = s.focusAreaMask(0.5f, 0, false);
+        QVERIFY(zone && zone->at(30, 50) == 0 && zone->at(130, 50) == 255); // calque masqué lu quand même
+        s.setActiveLayer(2);
+        QVERIFY(s.focusAreaSelectsNothing());
+        QVERIFY(!s.focusAreaMask(0.5f, 0, false));
+        s.focusAreaOfGroup();
+        QCOMPARE(QString::fromStdString(s.history().label(s.history().index())), QStringLiteral("Zone de mise au point"));
+        s.selectMask(img::Mask::all(160, 100), QStringLiteral("x"));
+        QVERIFY(!s.focusAreaSelectsNothing()); // avec une sélection : l'image fusionnée comme avant
+        s.addLayer();
+        QVERIFY(s.focusAreaMerged()); // calque vide et sélection
+        s.deselect();
+        QVERIFY(!s.focusAreaMerged());
     }
 
     void focusAreaBrushes()
@@ -40801,7 +41461,7 @@ private slots:
         QAction* exportCmd = w.command(QStringLiteral("file.export.dataSetsAsFiles"));
         QTRY_VERIFY(define->isEnabled() && sets->isEnabled());
         QVERIFY(!apply->isEnabled() && !import->isEnabled() && !exportCmd->isEnabled());
-        const int states = s->history().count();
+        int states = s->history().count();
 
         // Définir : le texte du calque Titre, la visibilité et les pixels du calque Photo
         bool seen = false;
@@ -40858,7 +41518,22 @@ private slots:
         QVERIFY(v.def("Titre") && v.def("Titre")->layer == titleUid && v.def("Titre")->kind == img::VarKind::Text);
         QVERIFY(v.def("Img") && v.def("Img")->method == img::PixelMethod::Fill && v.def("Img")->align == 0 && v.def("Img")->clip);
         QCOMPARE(v.dataSets.size(), size_t(2));
-        QCOMPARE(s->history().count(), states); // gardées sans nouvel état
+        // Un seul état, que Annuler reprend et qu'un état antérieur ne perd plus (PhotoCraft, #26723)
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modifier les variables"));
+        {
+            const img::Variables kept = s->doc().variables;
+            s->undo();
+            QVERIFY(s->doc().variables.defs.empty());
+            s->redo();
+            QVERIFY(s->doc().variables == kept);
+            // OK sans changement ajoute aussi son état ; Appliquer (sans l'option) n'en ajoute pas
+            s->setVariables(kept);
+            QCOMPARE(s->history().count(), states + 1);
+            s->setVariables(kept, true);
+            QCOMPARE(s->history().count(), states + 2);
+        }
+        states = s->history().count();
         QTRY_VERIFY(apply->isEnabled() && import->isEnabled() && exportCmd->isEnabled());
 
         // Appliquer l'ensemble de données : l'aperçu ne fait pas d'état, Appliquer en fait un
@@ -44614,7 +45289,7 @@ private slots:
         QCOMPARE(img::contentBounds(d.layer(c)).y, 0);
         // Répartir les centres horizontaux : centres 5, 45, 195 → 5, 100, 195
         w.command(QStringLiteral("layer.distribute.horizontalCenters"))->trigger();
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Répartir"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Répartir les centres horizontaux")); // PhotoCraft #30485
         QCOMPARE(img::contentBounds(d.layer(b)).x, 95);
         // Sélection automatique : un clic sur le carré a rend son calque actif et le glisse
         s->setActiveLayer(c);
@@ -74597,6 +75272,187 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Pendant un geste, les calques liés par propriété et les masques dynamiques se montrent déjà tels qu'il les rendra
+    void liveSharedLayers_data()
+    {
+        QTest::addColumn<int>("bits");
+        for (const int bits : {8, 16, 32}) QTest::addRow("%d bits", bits) << bits;
+    }
+    void liveSharedLayers()
+    {
+        QFETCH(int, bits);
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false);
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        CanvasWidget* canvas = w.newDocument(900, 700, false);
+        Session* s = canvas->session();
+        // Deux carrés liés, puis un réglage dont le masque dynamique lit ce qui est dessous
+        s->editLayers([&](img::Document& d) {
+            for (const int x : {20, 520}) {
+                const int i = d.addLayer(x == 20 ? "gauche" : "droite");
+                d.layer(i).pixels.fillRect({0, 0, 300, 300}, {200, 60, 20, 255});
+                d.layer(i).x = x;
+                d.layer(i).y = 40;
+            }
+            const int i = d.addLayer("Réglage");
+            d.layer(i).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+            d.layer(i).mask = img::LayerMask(0);
+            img::setDynamicMask(*d.layer(i).mask, {});
+            return bits == 8 || img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque");
+        }, QStringLiteral("Scène"));
+        const img::Document& d = s->doc();
+        const int top = d.layerCount() - 1, right = top - 1, left = top - 2;
+        canvas->zoomTo(1, QPointF());
+        s->setLayerSelection({left, right}, left);
+        QVERIFY(s->linkByProperty(img::SharePixels | img::ShareOpacity | img::ShareMasks));
+        s->finishLate();
+        s->setLayerSelection({left}, left);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const QRect around(at(500, 30), at(840, 350)); // l'autre calque
+        const auto picture = [&] { return canvas->grab().toImage().copy(around); };
+        const auto settled = [&] { return s->showsLive() && !s->computesLive(); };
+        const auto rest = [&] { return !s->showsLive() && !s->computesLive() && !s->isLate(); };
+        const img::Layer still = d.layer(right), mask = d.layer(top);
+        const auto untouched = [&] {
+            return d.layer(right).pixels.revision() == still.pixels.revision() && d.layer(right).opacity == still.opacity && !d.layer(right).mask == !still.mask &&
+                   d.layer(top).mask->pixels.revision() == mask.mask->pixels.revision();
+        };
+        // Ce que l'enregistrement donnerait maintenant
+        const auto exact = [&] {
+            img::Document made = d;
+            const std::vector<img::Layer>& before = *s->history().layersAt(s->history().index());
+            img::settle(made, &before);
+            img::spreadLinks(made, before);
+            img::refreshFollowers(made);
+            return made;
+        };
+        const QImage idle = picture();
+        const int start = s->history().index();
+
+        // Le trait : l'autre calque et le masque changent avant le relâchement, le document non
+        w.tools().brush = startBrush(60, 1);
+        w.tools().brush.smoothing.amount = 0;
+        w.tools().foreground = QColor(20, 200, 250);
+        w.setTool(Tool::Brush);
+        const auto stroke = [&](bool pressed = true) {
+            if (pressed) QTest::mousePress(canvas, Qt::LeftButton, {}, at(80, 100));
+            for (int k = 1; k <= 5; ++k) QTest::mouseMove(canvas, at(80 + 30 * k, 100 + 30 * k));
+        };
+        stroke();
+        QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+        QTRY_VERIFY(picture() != idle);
+        QVERIFY(untouched() && s->history().index() == start);
+        QTRY_VERIFY(!s->computesLive());
+        {
+            const img::Document made = exact(), shown = s->shownDocument();
+            QVERIFY(shown.layer(right).pixels.sameTiles(d.layer(left).pixels)); // les tuiles déjà peintes
+            if (bits == 8) QVERIFY(sameValues(made.layer(right), shown.layer(right)));
+            for (const QPoint p : {QPoint(600, 120), QPoint(730, 250), QPoint(100, 120), QPoint(560, 300)})
+                QVERIFY(std::abs(int(made.layer(top).mask->value(p.x(), p.y())) - int(shown.layer(top).mask->value(p.x(), p.y()))) <= 1);
+        }
+        const QImage during = picture();
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(d.layer(right).pixels.sameTiles(d.layer(left).pixels) && img::staleDynamicMasks(d).which.empty());
+        if (bits == 8) QTRY_COMPARE(picture(), during);
+        // Annuler juste après, puis Annuler pendant un calcul
+        s->undo();
+        QTRY_COMPARE(picture(), idle);
+        QVERIFY(untouched() && !s->showsLive());
+        stroke();
+        QTRY_VERIFY(s->computesLive() || s->showsLive());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->undo();
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QVERIFY(untouched());
+        QTRY_COMPARE(picture(), idle);
+
+        // La seule couche Rouge visée : l'autre calque garde aussi ses autres couches
+        s->selectChannel(0, false);
+        stroke();
+        const auto red = [&] { return s->shownDocument().layer(right).pixelAt(620, 140); };
+        QTRY_VERIFY_WITH_TIMEOUT(settled() && red().r < 190, 60000);
+        QVERIFY(std::abs(red().g - still.pixelAt(620, 140).g) <= 1 && std::abs(red().b - still.pixelAt(620, 140).b) <= 1);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->undo();
+        s->selectChannel(-1, false);
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QTRY_COMPARE(picture(), idle);
+
+        // L'opacité : avec le geste même, sans attendre un calcul ; puis revenue
+        s->setLayerOpacity(left, 40);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(s->shownDocument().layer(right).opacity), int(d.layer(left).opacity));
+        QTRY_VERIFY(picture() != idle);
+        QVERIFY(untouched());
+        s->setLayerOpacity(left, 100);
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QTRY_COMPARE(picture(), idle);
+
+        // La transformation, abandonnée par Échap puis validée
+        for (const bool valid : {false, true}) {
+            w.setTool(Tool::Move);
+            s->setLayerSelection({left}, left); // Annuler rend aussi les calques choisis
+            QVERIFY(canvas->beginTransform());
+            w.tools().transform.scaleX = w.tools().transform.scaleY = 0.5;
+            emit canvas->transformChanged();
+            QTRY_VERIFY_WITH_TIMEOUT(settled(), 60000);
+            QTRY_VERIFY(img::contentBounds(s->shownDocument().layer(right)).w < 200);
+            QTRY_VERIFY(picture() != idle);
+            QVERIFY(untouched() && s->history().index() == start);
+            const img::Rect live = img::contentBounds(s->shownDocument().layer(right));
+            if (valid) {
+                QVERIFY(canvas->commitTransform());
+                QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+                QCOMPARE(img::contentBounds(d.layer(right)), live);
+                s->undo();
+            } else QTest::keyClick(canvas, Qt::Key_Escape);
+            QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+            QVERIFY(untouched());
+            QTRY_COMPARE(picture(), idle);
+        }
+
+        // Déplacé : le masque dynamique suit la source ; l'autre, qui ne partage pas la place, reste
+        const QPoint from = at(60, 60);
+        const auto live = [&](int x, int y) { return int(s->shownDocument().layer(top).mask->value(x, y)); };
+        s->setLayerSelection({left}, left);
+        QCOMPARE(live(340, 100), 0);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+        QTest::mouseMove(canvas, from + QPoint(20, 0));
+        QTest::mouseMove(canvas, from + QPoint(60, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(live(340, 100) > 60, 60000);
+        QVERIFY(untouched() && s->shownDocument().layer(right).x == still.x);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, from + QPoint(60, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QVERIFY(int(d.layer(top).mask->value(340, 100)) > 60);
+        s->undo();
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+
+        // Verrouillé : il ne reçoit rien. Aucun lien ni masque dynamique : aucun calcul
+        s->editLayers([&](img::Document& e) { return e.layer(right).locks = img::LockAll, img::paintedMask(*e.layer(top).mask), true; }, QStringLiteral("Verrou"));
+        w.setTool(Tool::Brush);
+        s->setActiveLayer(left);
+        stroke();
+        QTRY_VERIFY_WITH_TIMEOUT(!s->computesLive(), 60000);
+        QVERIFY(!s->showsLive());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->setLayerSelection({left, right}, left);
+        QVERIFY(s->linkByProperty(0));
+        s->setLayerSelection({left}, left);
+        QTRY_VERIFY(!s->computesLive());
+        const int runs = s->liveRuns();
+        stroke();
+        QVERIFY(!s->computesLive() && !s->showsLive() && s->liveRuns() == runs);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(230, 250));
+        s->setUnsaved(false);
+    }
+
     // Les filtres dynamiques d'un grand objet lié se calculent après l'état, et l'y rejoignent
     void propertyLinkFilters()
     {
@@ -74629,6 +75485,16 @@ private slots:
         s->redo(); // l'état a reçu le rendu
         QCOMPARE(d.layer(2).smart->filters.size(), size_t(1));
         QVERIFY(d.layer(2).pixelAt(800, 300).r < 60);
+        // Un réglage en cours, comme celui d'une boîte : l'autre objet se montre déjà avec, l'état le reçoit ensuite
+        QTRY_VERIFY(!s->computesLive() && !s->showsLive());
+        QVERIFY(img::editSmartFilters(d.layer(1), d.bounds(), [](img::SmartObject& sm) { sm.filters.clear(); }));
+        emit s->pixelsChanged(s->docRect());
+        QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive(), 60000);
+        const img::Layer shown = s->shownDocument().layer(2);
+        QVERIFY(shown.smart->filters.empty() && shown.pixelAt(800, 300).r == 200 && d.layer(2).smart->filters.size() == 1 && d.layer(2).pixelAt(800, 300).r < 60);
+        s->commit(QStringLiteral("Filtres"));
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate() && !s->showsLive(), 60000);
+        QVERIFY(d.layer(2).smart->filters.empty() && sameValues(d.layer(2), shown));
         s->setUnsaved(false);
     }
 
@@ -75519,7 +76385,7 @@ private slots:
         QVERIFY(!c->cropPending());
         check("86", "120");
         w.setRulerUnit(1);
-        check("0.86", "1.2"); // arrondi au pixel avant la conversion en pouces
+        check("0.860", "1.200"); // arrondi au pixel avant la conversion en pouces
         w.setRulerUnit(0);
         w.setTool(Tool::Brush);
         check("200", "120");
@@ -75548,7 +76414,7 @@ private slots:
         check("160", "100");
         QTest::mouseRelease(c, Qt::LeftButton, {}, at(220, 150));
         w.setRulerUnit(6);
-        check("40", "33.3");
+        check("40.0%", "33.3%");
         w.setRulerUnit(0);
         const QPoint center = at(140, 100);
         QTest::mousePress(c, Qt::LeftButton, Qt::ShiftModifier, center + QPoint(100, 0));

@@ -657,7 +657,7 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& 
     return choice;
 }
 
-std::optional<TrimChoice> askTrim(QWidget* parent)
+std::optional<TrimChoice> askTrim(QWidget* parent, bool transparentOff)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Rogner"));
@@ -668,6 +668,8 @@ std::optional<TrimChoice> askTrim(QWidget* parent)
     auto* topLeft = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Couleur du pixel supérieur gauche"));
     auto* bottomRight = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Couleur du pixel inférieur droit"));
     topLeft->setChecked(true);
+    transparent->setObjectName(QStringLiteral("trimTransparent"));
+    transparent->setEnabled(!transparentOff);
     for (QRadioButton* b : {transparent, topLeft, bottomRight}) basisLayout->addWidget(b);
     layout->addWidget(basis);
     auto* away = new QGroupBox(QCoreApplication::translate("ImageDialogs", "Rogner"));

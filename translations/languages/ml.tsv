@@ -906,6 +906,8 @@ Distance:	ദൂരം:
 Distort	വികലമാക്കുക
 Distortion:	വികലത:
 Distribute	തുല്യമായി വിതരണം ചെയ്യുക
+Distribute Horizontally	തിരശ്ചീനമായി വിതരണം ചെയ്യുക
+Distribute Vertically	ലംബമായി വിതരണം ചെയ്യുക
 Distribute horizontally	തിരശ്ചീനമായി വിതരണം ചെയ്യുക
 Distribute vertically	ലംബമായി വിതരണം ചെയ്യുക
 Distribution	വിതരണം
@@ -1594,6 +1596,7 @@ Layer Style	ലെയർ ശൈലി
 Layer Style…	ലെയർ ശൈലി…
 Layer Via Copy	പകർത്തി പുതിയ ലെയർ
 Layer Via Cut	മുറിച്ച് പുതിയ ലെയർ
+Layer Visibility	ലെയർ ദൃശ്യത
 Layer from Background…	പശ്ചാത്തലത്തിൽ നിന്ന് ലെയർ…
 Layer mask	ലെയർ മാസ്ക്
 Layer:	ലെയർ:
@@ -1801,6 +1804,7 @@ Menus	മെനുകൾ
 Menus…	മെനുകൾ…
 Merge Channels	ചാനലുകൾ ലയിപ്പിക്കുക
 Merge Channels…	ചാനലുകൾ ലയിപ്പിക്കുക…
+Merge Clipping Mask	ക്ലിപ്പിംഗ് മാസ്ക് ലയിപ്പിക്കുക
 Merge Down	താഴേക്ക് ലയിപ്പിക്കുക
 Merge Group	ഗ്രൂപ്പ് ലയിപ്പിക്കുക
 Merge Layers	ലെയറുകൾ ഒന്നിപ്പിക്കുക

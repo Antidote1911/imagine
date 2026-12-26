@@ -125,11 +125,20 @@ float skinTones(const std::array<float, 3>& c, float fuzziness)
     return chroma * dark * bright;
 }
 
-float toneRange(const std::array<float, 3>& c, float lo, float hi, float falloff)
+// Le ton lo..hi est pris en entier ; au-delà, une courbe en S descend à 0 sur share (Tolérance, 0 à 1) de la place qui reste
+// à côté de la borne : lo niveaux dessous, 255 - hi dessus (mesures de PhotoCraft, #26931)
+float toneRange(const std::array<float, 3>& c, float lo, float hi, float share)
 {
-    const float l = std::clamp(0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2], 0.0f, 1.0f) * 255;
-    const float out = l < lo ? lo - l : l > hi ? l - hi : 0;
-    return std::clamp(1 - out / std::max(falloff, 1e-3f), 0.0f, 1.0f);
+    constexpr float onLimit = 1e-3f; // l'arrondi de la somme ne sort pas de la plage un gris posé sur sa borne
+    const float tone = std::clamp(0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2], 0.0f, 1.0f) * 255;
+    float out, room;
+    if (tone < lo - onLimit) out = lo - tone, room = lo;
+    else if (tone > hi + onLimit) out = tone - hi, room = 255 - hi;
+    else return 1;
+    const float width = share * room;
+    if (out >= width) return 0;
+    const float u = 1 - out / width;
+    return u < 0.5f ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
 }
 
 } // namespace
@@ -187,7 +196,7 @@ struct Coverage {
     float match(const Rgb& c, int x, int y) const
     {
         const auto& t = o.tones;
-        const float falloff = std::clamp(t.fuzziness, 0, 100) / 100.0f * 255;
+        const float share = std::clamp(t.fuzziness, 0, 100) / 100.0f;
         switch (o.select) {
         case RangeSelect::Sampled: return sampledCoverage(c, static_cast<float>(x), static_cast<float>(y), o);
         case RangeSelect::Reds: return hueRange(c, 0);
@@ -196,9 +205,9 @@ struct Coverage {
         case RangeSelect::Cyans: return hueRange(c, 180);
         case RangeSelect::Blues: return hueRange(c, 240);
         case RangeSelect::Magentas: return hueRange(c, 300);
-        case RangeSelect::Highlights: return toneRange(c, t.highlights, 255, falloff);
-        case RangeSelect::Midtones: return toneRange(c, std::min(t.midLow, t.midHigh), std::max(t.midLow, t.midHigh), falloff);
-        case RangeSelect::Shadows: return toneRange(c, 0, t.shadows, falloff);
+        case RangeSelect::Highlights: return toneRange(c, t.highlights, 255, share);
+        case RangeSelect::Midtones: return toneRange(c, std::min(t.midLow, t.midHigh), std::max(t.midLow, t.midHigh), share);
+        case RangeSelect::Shadows: return toneRange(c, 0, t.shadows, share);
         case RangeSelect::OutOfGamut: return o.gamutDelta && o.gamutDelta(c) > kGamutThreshold ? 1.f : 0.f;
         case RangeSelect::SkinTones: return skinTones(c, std::min(o.fuzziness, 200.0f));
         }

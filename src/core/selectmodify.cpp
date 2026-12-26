@@ -117,10 +117,35 @@ std::vector<float> distanceTransform(const std::vector<bool>& seeds, int w, int 
 
 enum class Morph { Expand, Contract, Border };
 
+// Les pixels sélectionnés remplissent un seul rectangle
+bool oneRectangle(const Window& w)
+{
+    Rect box;
+    size_t count = 0;
+    for (int y = 0; y < w.r.h; ++y)
+        for (int x = 0; x < w.r.w; ++x)
+            if (w.at(x, y) >= 0.5f) {
+                box = box.united({x, y, 1, 1});
+                ++count;
+            }
+    return count > 0 && count == static_cast<size_t>(box.w) * static_cast<size_t>(box.h);
+}
+
+// Force du cadre à d pixels de l'autre côté du bord d'un rectangle, pour une largeur de 20 px au plus : elle baisse d'un nombre
+// entier de niveaux par pixel ; une largeur impaire n'a qu'un pixel plein, le premier à l'intérieur (PhotoCraft #26935)
+float measuredBorder(float d, int r, bool inside)
+{
+    const bool odd = r % 2 == 1;
+    const float steps = odd && !inside ? d : d - 1, width = static_cast<float>(odd ? r + 1 : r);
+    if (steps >= width) return 0; // le pas arrondi laisserait quelques niveaux au bout de la bande
+    return std::clamp((255 - steps * std::round(255 / width)) / 255, 0.0f, 1.0f);
+}
+
 Mask morphology(const Mask& m, int r, Morph kind, bool atCanvasBounds)
 {
     if (m.empty() || r <= 0) return kind == Morph::Border ? Mask(m.width(), m.height()) : m;
     Window w = readWindow(m, r + 1, kind == Morph::Border || atCanvasBounds);
+    const bool measured = kind == Morph::Border && r <= 20 && oneRectangle(w);
     const size_t n = w.v.size();
     std::vector<bool> seeds(n);
     Window out = w;
@@ -138,7 +163,8 @@ Mask morphology(const Mask& m, int r, Morph kind, bool atCanvasBounds)
             case Morph::Contract: out.v[i] = 1.0f - std::max(1.0f - w.v[i], reach); break;
             case Morph::Border:
                 // 1er passage : les pixels hors sélection, selon leur distance à la sélection ; 2e : l'inverse
-                if ((w.v[i] >= 0.5f) == (pass == 1)) out.v[i] = std::clamp(1.0f - (d[i] - 1.0f) / static_cast<float>(r), 0.0f, 1.0f);
+                if ((w.v[i] >= 0.5f) == (pass == 1))
+                    out.v[i] = measured ? measuredBorder(d[i], r, pass == 1) : std::clamp(1.0f - (d[i] - 1.0f) / static_cast<float>(r), 0.0f, 1.0f);
                 break;
             }
         }
@@ -315,11 +341,75 @@ Mask featherSelection(const Mask& m, float radius, bool atCanvasBounds)
     return writeWindow(w, m.width(), m.height());
 }
 
-Mask strokeBand(const Mask& edge, int width, int location)
+// La plus grande valeur du disque dx² + dy² ≤ reach autour de chaque pixel du document ; w déborde de pad pixels vides. Le
+// disque est un empilement de cordes, et le maximum d'une corde celui des deux plages de longueur 2^k qui la couvrent
+static std::vector<float> largestWithin(std::vector<float> m, int pad, int w, int h, int reach)
+{
+    const auto root = [](int v) {
+        int r = static_cast<int>(std::sqrt(static_cast<double>(v)));
+        while (r * r > v) --r;
+        while ((r + 1) * (r + 1) <= v) ++r;
+        return r;
+    };
+    const int r = root(reach), pw = w + 2 * pad;
+    std::vector<float> out(static_cast<size_t>(w) * h);
+    for (int span = 1; span <= 2 * r + 1; span *= 2) { // m[x] : le plus grand des span pixels à partir de x
+        std::vector<std::pair<int, int>> chords;
+        for (int dy = 0; dy <= r; ++dy)
+            if (const int half = root(reach - dy * dy); 2 * half + 1 >= span && 2 * half + 1 < 2 * span) chords.emplace_back(dy, half);
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            float* o = out.data() + y * static_cast<size_t>(w);
+            for (const auto& [dy, half] : chords)
+                for (const int row : {pad + static_cast<int>(y) - dy, pad + static_cast<int>(y) + dy}) {
+                    const float* first = m.data() + static_cast<size_t>(row) * pw + pad - half;
+                    const float* last = first + 2 * half + 1 - span;
+                    for (int x = 0; x < w; ++x) o[x] = std::max({o[x], first[x], last[x]});
+                }
+        });
+        parallelFor(static_cast<size_t>(h + 2 * pad), [&](size_t y) {
+            float* row = m.data() + y * static_cast<size_t>(pw);
+            for (int x = 0; x + span < pw; ++x) row[x] = std::max(row[x], row[x + span]);
+        });
+    }
+    return out;
+}
+
+Mask strokeBand(const Mask& edge, int width, int location, bool ofLayer)
 {
     width = std::clamp(width, 1, 250);
     const int out = location == 0 ? 0 : location == 2 ? width : width / 2;
     const int in = width - out;
+    bool hard = true;
+    std::vector<uint8_t> line(static_cast<size_t>(edge.width()));
+    for (int y = 0; hard && y < edge.height(); ++y) {
+        edge.readRow(y, 0, edge.width(), line.data());
+        hard = std::all_of(line.begin(), line.end(), [](uint8_t v) { return v == 0 || v == 255; });
+    }
+    // Bord franc : des pixels entiers, le centre à moins de width + 1 d'un pixel sélectionné dehors, de width + ½ d'un pixel
+    // hors de la sélection dedans. Le bord d'un calque transparent par endroits : le contour en a la force (PhotoCraft
+    // #26654), le plus petit entre l'alpha le plus fort à portée dehors et ce qui manque à l'alpha le plus faible dedans
+    if (hard || ofLayer) {
+        const Rect b = edge.bounds();
+        if (b.empty()) return Mask(edge.width(), edge.height());
+        const int pad = std::max(out, in) + 1;
+        const Rect r = Rect{b.x - out - 1, b.y - out - 1, b.w + 2 * out + 2, b.h + 2 * out + 2}.intersected({0, 0, edge.width(), edge.height()});
+        const int pw = r.w + 2 * pad;
+        std::vector<float> v(static_cast<size_t>(pw) * (r.h + 2 * pad));
+        for (int y = 0; y < r.h + 2 * pad; ++y) {
+            const int dy = r.y - pad + y;
+            if (dy < 0 || dy >= edge.height()) continue;
+            edge.readRow(dy, 0, edge.width(), line.data());
+            for (int x = 0; x < pw; ++x)
+                if (const int dx = r.x - pad + x; dx >= 0 && dx < edge.width()) v[static_cast<size_t>(y) * pw + x] = line[static_cast<size_t>(dx)] / 255.0f;
+        }
+        std::vector<float> clear(v.size());
+        std::transform(v.begin(), v.end(), clear.begin(), [](float a) { return 1 - a; });
+        const std::vector<float> grown = largestWithin(std::move(v), pad, r.w, r.h, out * (out + 2));
+        clear = largestWithin(std::move(clear), pad, r.w, r.h, in * (in + 1));
+        Window w{r, grown};
+        for (size_t i = 0; i < w.v.size(); ++i) w.v[i] = std::min(w.v[i], clear[i]);
+        return writeWindow(w, edge.width(), edge.height());
+    }
     Mask band = out > 0 ? expandSelection(edge, out, true) : edge;
     if (in > 0) band.combine(contractRound(edge, in, true), Mask::Op::Subtract);
     else band.combine(edge, Mask::Op::Subtract);

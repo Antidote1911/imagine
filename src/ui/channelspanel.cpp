@@ -5,6 +5,7 @@
 #include "channeldialogs.h"
 #include "colordialogs.h"
 #include "icons.h"
+#include "imagedialogs.h"
 #include "session.h"
 
 #include "core/channels.h"
@@ -16,6 +17,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -23,8 +25,15 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 
 namespace {
+
+img::Mask::Op operationFrom(Qt::KeyboardModifiers mods)
+{
+    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
+    return shift && alt ? img::Mask::Op::Intersect : shift ? img::Mask::Op::Add : alt ? img::Mask::Op::Subtract : img::Mask::Op::Replace;
+}
 
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kShortcutRole = Qt::UserRole + 2;
@@ -241,20 +250,26 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     add_ = button("square-plus", tr("Créer une couche"), "newChannel");
     remove_ = button("trash-2", tr("Supprimer la couche actuelle"), "deleteChannel");
     for (QToolButton* b : {load_, save_, add_, remove_}) foot->addWidget(b);
-    add_->installEventFilter(this);
+    for (QToolButton* b : {load_, save_, add_}) b->installEventFilter(this);
     root->addLayout(foot);
 
+    // Maj, Alt et Maj+Alt ajoutent, soustraient et intersectent, comme sur la vignette d'une ligne (PhotoCraft #29065)
     connect(load_, &QToolButton::clicked, this, [this] {
-        if (session_ && maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
-            session_->selectFromLayer(session_->doc().active(), true);
-            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, recorder::Op::LayerMask}});
-            return;
-        }
-        if (session_ && session_->alphaTarget() >= 0 &&
-            session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, img::Mask::Op::Replace))
-            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, recorder::Op::Target}});
+        if (!session_) return;
+        const img::Mask::Op op = operationFrom(std::exchange(addMods_, {}));
+        if (maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
+            session_->selectFromLayer(session_->doc().active(), true, op);
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
+        } else if (session_->alphaTarget() >= 0 && session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, op)) {
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Target}});
+        } else return;
+        warnIfOutlineHidden(this, session_->doc().selection(), true);
     });
     connect(save_, &QToolButton::clicked, this, [this] {
+        if (std::exchange(addMods_, {}) & Qt::AltModifier) {
+            emit saveSelectionRequested();
+            return;
+        }
         if (session_ && session_->saveSelection(-1, QString(), img::Mask::Op::Replace)) recorder::add({.kind = recorder::Kind::SaveSelection});
     });
     connect(add_, &QToolButton::clicked, this, [this] {
@@ -314,6 +329,25 @@ int ChannelsPanel::alphaOf(int channel) const
     return k >= 0 && k < static_cast<int>(session_->doc().channels.size()) ? k : -1;
 }
 
+// Une nouvelle couche, une touche de couche ou une commande : la liste défile jusqu'à la ligne devenue active. Une autre
+// image, une couche supprimée ou déplacée la laissent où elle est (PhotoCraft #29241)
+void ChannelsPanel::reveal()
+{
+    Shown now{.session = session_, .active = -2, .name = {}, .channels = {}};
+    const int row = targetRow();
+    now.active = channelOfRow(row);
+    for (const img::AlphaChannel& c : session_->doc().channels) now.channels.push_back(c.name);
+    const int k = alphaOf(now.active);
+    if (k >= 0) now.name = now.channels[static_cast<size_t>(k)];
+    const Shown before = std::exchange(shown_, now);
+    if (row < 0 || before.session != now.session || before.active == now.active) return;
+    const auto holds = [](const Shown& s, const std::string& n) { return std::count(s.channels.begin(), s.channels.end(), n); };
+    const bool deleted = now.channels.size() < before.channels.size() && now.active == -1;
+    const bool renumbered = k >= 0 && now.channels != before.channels && now.name == before.name && holds(before, now.name) == 1 && holds(now, now.name) == 1 &&
+                            std::all_of(now.channels.begin(), now.channels.end(), [&](const std::string& n) { return holds(before, n) > 0; });
+    if (!deleted && !renumbered) list_->scrollToItem(list_->item(row));
+}
+
 void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
 {
     if (!session_) return;
@@ -321,12 +355,10 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
     if (c == kMask) {
         // Le masque de fusion : Ctrl + clic en fait la sélection, un clic le cible
         if (mods & Qt::ControlModifier) {
-            const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
-                                     : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
-                                     : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
-                                                                                            : img::Mask::Op::Replace;
+            const img::Mask::Op op = operationFrom(mods);
             session_->selectFromLayer(session_->doc().active(), true, op);
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
+            warnIfOutlineHidden(this, session_->doc().selection(), true);
             return;
         }
         if (session_->alphaTarget() >= 0) session_->selectChannel(-1, false);
@@ -336,10 +368,7 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
     }
     if (mods & Qt::ControlModifier) {
         // Ctrl + clic : sélection d'après la couche (la composite : la luminosité ; une couleur : ses valeurs)
-        const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
-                                 : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
-                                 : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
-                                                                                        : img::Mask::Op::Replace;
+        const img::Mask::Op op = operationFrom(mods);
         const int k = alphaOf(c);
         if (k >= 0) {
             if (session_->loadSelection(Session::SelectionSource::Channel, k, false, op))
@@ -347,6 +376,7 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
         } else if (session_->selectionFromColorChannel(c, op)) {
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Composite, 0, double(c + 1)}});
         }
+        warnIfOutlineHidden(this, session_->doc().selection(), true); // aucun pixel à plus de 50 % (PhotoCraft #29168)
         return;
     }
     const bool add = mods & Qt::ShiftModifier;
@@ -367,6 +397,7 @@ void ChannelsPanel::setShortcutLayout(img::ChannelKeys layout)
 void ChannelsPanel::rebuild()
 {
     building_ = true;
+    const int scrolled = list_->verticalScrollBar()->value();
     list_->clear();
     rows_.clear();
     const bool on = session_ != nullptr;
@@ -426,6 +457,9 @@ void ChannelsPanel::rebuild()
     add_->setEnabled(doc.color.format.mode != img::ColorMode::Bitmap); // PhotoCraft : un bitmap n'a pas d'autre couche
     remove_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
     building_ = false;
+    list_->doItemsLayout();
+    list_->verticalScrollBar()->setValue(scrolled);
+    reveal();
 }
 
 void ChannelsPanel::updateThumbnails() { rebuild(); }
@@ -442,7 +476,7 @@ void ChannelsPanel::scheduleRebuild()
 
 bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
 {
-    if (watched == add_ && (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease))
+    if ((watched == add_ || watched == load_ || watched == save_) && (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease))
         addMods_ = static_cast<QMouseEvent*>(e)->modifiers();
     if (watched != list_->viewport()) return QWidget::eventFilter(watched, e);
     switch (e->type()) {
@@ -512,7 +546,7 @@ void ChannelsPanel::dropAt(QPoint pos)
         return;
     }
     if (over(add_)) {
-        const QString copy = tr("%1 copie").arg(list_->item(row)->text());
+        const QString copy = QString::fromStdString(session_->doc().channelCopyName(list_->item(row)->text().toStdString(), Session::copySuffix()));
         if (!session_->canDuplicateChannel(c)) return;
         // Avant la copie, qui passe devant le masque temporaire et décale son numéro
         recorder::duplicatedChannel(*session_, c, copy.toStdString(), false, recorder::Op::ThisDocument);

@@ -205,6 +205,56 @@ void bandValues(const Document& seen, const DynamicMask& d, Rect r, float* out)
     }
 }
 
+// Ce que vaut un pixel dans un masque de luminosité ou de teintes, d'après ses quatre composantes droites
+class PixelValue {
+public:
+    PixelValue(const DynamicMask& d, bool linear) : d_(d), read_{linear}, lut_(curveSamples(d.curve)) {}
+    float operator()(const float* p) const { return p[3] <= 0.f ? 0.f : d_.kind == Kind::Hue ? choose(p) : curve(read_.luminosity(p)); }
+
+private:
+    float curve(float v) const
+    {
+        const float at = v * 255.f;
+        const int i = std::min(static_cast<int>(at), 254);
+        return clamp01(lut_[static_cast<size_t>(i)] + (lut_[static_cast<size_t>(i) + 1] - lut_[static_cast<size_t>(i)]) * (at - static_cast<float>(i)));
+    }
+    float choose(const float* p) const
+    {
+        const auto [h, s] = read_.hue(p);
+        if (s <= 0.f) return 0.f;
+        const float half = d_.saturation / 2, rich = d_.saturation > 0 ? clamp01((s - half) / half) : 1.f;
+        const float turn = std::abs(h - d_.hue), away = std::min(turn, std::abs(360.f - turn)) - d_.width / 2;
+        return rich * (away <= 0.f ? 1.f : d_.softness > 0 ? clamp01(1.f - away / d_.softness) : 0.f);
+    }
+    const DynamicMask& d_;
+    Reader read_;
+    std::array<float, 256> lut_;
+};
+
+// Pour un document RVB 8 bits vu en réduction : une rangée sur step, d'après l'image de 8 bits, bien plus vite composée
+void reducedValues(const Document& seen, const DynamicMask& d, Rect r, int step, float* out)
+{
+    const PixelValue value(d, false);
+    const int across = (r.w + kTile - 1) / kTile, down = (r.h + kTile - 1) / kTile; // r commence sur une tuile
+    parallelFor(static_cast<size_t>(across) * static_cast<size_t>(down), [&](size_t k) {
+        const Rect tile = Rect{r.x + static_cast<int>(k) % across * kTile, r.y + static_cast<int>(k) / across * kTile, kTile, kTile}.intersected(r);
+        const auto w = static_cast<size_t>(tile.w);
+        std::vector<uint8_t> px(w * static_cast<size_t>(tile.h) * 4);
+        seen.composite(tile, px.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        const auto row = [&](int y) { return out + static_cast<size_t>(tile.y - r.y + y) * static_cast<size_t>(r.w) + static_cast<size_t>(tile.x - r.x); };
+        for (int y = 0; y < tile.h; y += step) {
+            const int end = std::min(y + step, tile.h);
+            const uint8_t* p = &px[static_cast<size_t>(y + (end - y) / 2) * w * 4];
+            float* const to = row(y);
+            for (size_t x = 0; x < w; ++x, p += 4) {
+                const float a = p[3], v[4] = {a > 0 ? p[0] / a : 0, a > 0 ? p[1] / a : 0, a > 0 ? p[2] / a : 0, a / 255};
+                to[x] = value(v);
+            }
+            for (int same = y + 1; same < end; ++same) std::copy_n(to, w, row(same));
+        }
+    });
+}
+
 // Une tuile de masque au repos, à la profondeur du document ; nulle si elle est vide partout
 std::shared_ptr<Tile> grayTileOf(SampleType s, const Rect& tile, const Rect& r, const float* v)
 {
@@ -227,15 +277,16 @@ std::shared_ptr<Tile> grayTileOf(SampleType s, const Rect& tile, const Rect& r, 
 }
 
 // Calcule area (alignée sur les tuiles) dans les pixels du masque ; rend ce qui a vraiment changé, à une tuile près
-Rect render(LayerMask& m, const Document& seen, const DynamicMask& d, Rect area)
+Rect render(LayerMask& m, const Document& seen, const DynamicMask& d, Rect area, const Rect& within, int step)
 {
+    if (d.kind == Kind::Band || seen.filterMargin() >= 0 || !seen.color.format.plainRgb8()) step = 1;
     const SampleType s = seen.color.format.sample;
     if (m.x || m.y || m.outside() != 0 || m.pixels.color() != coverageColor(s)) {
         m.pixels = TileBuffer();
         m.pixels.setFillValue({0, 0, 0, 255});
         m.pixels.setColor(coverageColor(s));
         m.x = m.y = 0;
-        area = seen.bounds();
+        area = within;
     }
     Rect changed;
     if (area == seen.bounds()) // des tuiles hors de la zone de travail, d'avant un recadrage
@@ -247,7 +298,8 @@ Rect render(LayerMask& m, const Document& seen, const DynamicMask& d, Rect area)
     for (int y = area.y; y < area.bottom(); y += rows) {
         const Rect part = Rect{area.x, y, area.w, rows}.intersected(area);
         v.resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h));
-        dynamicMaskValues(seen, d, part, v.data());
+        if (step == 1) dynamicMaskValues(seen, d, part, v.data());
+        else reducedValues(seen, d, part, step, v.data());
         std::vector<Rect> tiles;
         for (int ty = part.y / kTile; ty * kTile < part.bottom(); ++ty)
             for (int tx = part.x / kTile; tx * kTile < part.right(); ++tx) tiles.push_back({tx * kTile, ty * kTile, kTile, kTile});
@@ -380,7 +432,9 @@ StaleMasks staleDynamicMasks(const Document& doc)
     return out;
 }
 
-Rect refreshDynamicMasks(Document& doc)
+Rect refreshDynamicMasks(Document& doc) { return refreshDynamicMasks(doc, doc.bounds()); }
+
+Rect refreshDynamicMasks(Document& doc, const Rect& within, int step)
 {
     Rect dirty;
     // De bas en haut : une source est toujours sous le calque, ou en lui. Plusieurs masques d'un calque ont souvent la même
@@ -394,12 +448,12 @@ Rect refreshDynamicMasks(Document& doc)
         if (frozen(doc, i, source)) return;
         auto& now = sources[static_cast<size_t>(source)];
         if (!now) now = sourceImage(doc, i, source, m.dynamic->seen.get());
-        const Rect area = staleArea(doc, m, *now);
+        const Rect area = staleArea(doc, m, *now).intersected(within);
         if (area.empty()) return;
         auto next = std::make_shared<DynamicMask>(*m.dynamic);
         Layer& at = doc.layer(i);
         LayerMask& to = at.mask->at(k);
-        Rect changed = render(to, *now, *next, area);
+        Rect changed = render(to, *now, *next, area, within, step);
         next->seen = now;
         next->pending = false;
         next->revision = to.pixels.revision();
@@ -490,25 +544,12 @@ void dynamicMaskValues(const Document& seen, const DynamicMask& d, Rect r, float
 {
     if (r.empty()) return;
     if (d.kind == Kind::Band) return bandValues(seen, d, r, out);
-    const Reader read{linearLight(seen.color.format)};
-    const std::array<float, 256> lut = curveSamples(d.curve);
-    const auto curve = [&](float v) {
-        const float at = v * 255.f;
-        const int i = std::min(static_cast<int>(at), 254);
-        return clamp01(lut[static_cast<size_t>(i)] + (lut[static_cast<size_t>(i) + 1] - lut[static_cast<size_t>(i)]) * (at - static_cast<float>(i)));
-    };
-    const auto choose = [&](const float* p) {
-        const auto [h, s] = read.hue(p);
-        if (s <= 0.f) return 0.f;
-        const float half = d.saturation / 2, rich = d.saturation > 0 ? clamp01((s - half) / half) : 1.f;
-        const float turn = std::abs(h - d.hue), away = std::min(turn, std::abs(360.f - turn)) - d.width / 2;
-        return rich * (away <= 0.f ? 1.f : d.softness > 0 ? clamp01(1.f - away / d.softness) : 0.f);
-    };
+    const PixelValue value(d, linearLight(seen.color.format));
     byStrips(seen, r, [&](Rect s, const float* px) {
         eachRow(s.h, [&](size_t y) {
             const float* p = px + y * static_cast<size_t>(s.w) * 4;
             float* to = out + (static_cast<size_t>(s.y - r.y) + y) * static_cast<size_t>(r.w);
-            for (int x = 0; x < s.w; ++x, p += 4) to[x] = p[3] <= 0.f ? 0.f : d.kind == Kind::Hue ? choose(p) : curve(read.luminosity(p));
+            for (int x = 0; x < s.w; ++x, p += 4) to[x] = value(p);
         });
     });
 }

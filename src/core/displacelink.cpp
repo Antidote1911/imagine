@@ -550,21 +550,6 @@ Rect snapped(const Rect& r, int step, int x = 0, int y = 0)
 }
 Rect grown(const Rect& r, int dx, int dy) { return {r.x - dx, r.y - dy, r.w + 2 * dx, r.h + 2 * dy}; }
 
-// Où deux images du même calque diffèrent, à une tuile près
-Rect tilesApart(const Plane& a, const Plane& b)
-{
-    if (a.x != b.x || a.y != b.y) return a.bounds().united(b.bounds());
-    if (a.pixels.revision() == b.pixels.revision()) return {};
-    Rect area;
-    const auto missing = [&](const TileBuffer& from, const TileBuffer& in) {
-        for (const auto& [key, tile] : from.tiles())
-            if (const int x = tileKeyX(key), y = tileKeyY(key); in.tile(x, y) != tile.get()) area = area.united(Rect{a.x + x * kTile, a.y + y * kTile, kTile, kTile});
-    };
-    missing(a.pixels, b.pixels);
-    missing(b.pixels, a.pixels);
-    return area;
-}
-
 // Une carte réduite, posée sur region (un multiple de step)
 struct ReducedMap {
     Rect region;
@@ -775,7 +760,7 @@ struct LiveLinks::Kept {
 LiveLinks::LiveLinks() = default;
 LiveLinks::~LiveLinks() = default;
 
-LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkView& view)
+LiveLinkList LiveLinks::displaced(const Document& base, Document now, const LinkView& view)
 {
     LiveLinkList out;
     if (base.layerCount() != now.layerCount() || view.area.empty() || !hasDisplaceLinks(now) || !fits(now)) return out;
@@ -920,78 +905,6 @@ LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkVi
     }
     std::erase_if(kept_, [&](const auto& k) { return std::ranges::find(used, k->link.uid) == used.end(); });
     return out;
-}
-
-Rect liveLinksArea(const Document& doc, const LiveLinkList& before, const LiveLinkList& after)
-{
-    Rect area;
-    const auto shown = [](const LiveLinkList& list, const Layer& l) -> const LiveLink* {
-        const auto at = std::ranges::find_if(list, [&](const LiveLink& k) { return k.replaces(l); });
-        return at == list.end() ? nullptr : &*at;
-    };
-    for (const Layer& l : doc.layers()) {
-        const LiveLink *a = shown(before, l), *b = shown(after, l);
-        if (!a && !b) continue;
-        if (l.filterLayer) {
-            if ((a ? a->made : l.filterLayer) != (b ? b->made : l.filterLayer)) area = area.united(a && b && b->from == a->made ? b->changed : doc.bounds());
-            continue;
-        }
-        const auto image = [&l](const LiveLink* k) { // un objet que le geste a emmené garde son image d'avant
-            Plane p = k ? k->image : static_cast<const Plane&>(l);
-            if (k) p.x += l.x - k->x, p.y += l.y - k->y;
-            return p;
-        };
-        area = area.united(tilesApart(image(a), image(b)));
-    }
-    return area;
-}
-
-void showLiveLinks(Document& doc, const LiveLinkList& links)
-{
-    for (int i = 0; i < doc.layerCount(); ++i) {
-        Layer& l = doc.layer(i);
-        const auto k = std::ranges::find_if(links, [&](const LiveLink& one) { return one.replaces(l); });
-        if (k == links.end()) continue;
-        if (k->made) l.filterLayer = k->made;
-        else {
-            const int dx = l.x - k->x, dy = l.y - k->y;
-            static_cast<Plane&>(l) = k->image;
-            l.x += dx;
-            l.y += dy;
-        }
-    }
-}
-
-LiveLinkScope::LiveLinkScope(Document& doc, LiveLinkList& links) : doc_(doc)
-{
-    if (links.empty()) return;
-    for (int i = 0; i < doc.layerCount(); ++i) {
-        const Layer& l = std::as_const(doc).layer(i);
-        const auto k = std::ranges::find_if(links, [&](const LiveLink& one) { return one.replaces(l); });
-        if (k != links.end()) shown_.push_back({i, &*k, l.x, l.y});
-    }
-    for (const Shown& s : shown_) {
-        Layer& l = doc_.layer(s.layer);
-        LiveLink& k = *s.link;
-        if (k.made) {
-            std::swap(l.filterLayer, k.made);
-            continue;
-        }
-        std::swap(l.pixels, k.image.pixels);
-        l.x = k.image.x + s.x - k.x; // il a pu bouger depuis ce calcul
-        l.y = k.image.y + s.y - k.y;
-    }
-}
-
-LiveLinkScope::~LiveLinkScope()
-{
-    for (const Shown& s : shown_) {
-        Layer& l = doc_.layer(s.layer);
-        if (s.link->made) std::swap(l.filterLayer, s.link->made);
-        else std::swap(l.pixels, s.link->image.pixels);
-        l.x = s.x;
-        l.y = s.y;
-    }
 }
 
 } // namespace img
