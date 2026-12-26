@@ -11511,10 +11511,6 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
 
     if (tool == Tool::FreeformPen) {
         pathGrab_ = freeformEndAt(pos, mods);
-        if (pathGrab_.sub >= 0 && pathGrab_.part < 0) {
-            drag_ = Drag::None; // extrémité non sélectionnée
-            return;
-        }
         freeformTarget_ = session_->activePath();
         freeformLayer_ = session_->doc().activeOrNone();
         freeformShape_ = tools_->penShape;
@@ -11870,8 +11866,9 @@ CanvasWidget::PathGrab CanvasWidget::penHandleAt(QPointF pos, Qt::KeyboardModifi
     return best;
 }
 
-// En mode Tracé, seul le dernier point d’un sous-tracé ouvert du tracé de travail affiché
-// peut être repris. À distance égale, le point sélectionné prime (PhotoCraft #12836).
+// En mode Tracé, chacun des deux bouts d'un sous-tracé ouvert du tracé de travail affiché peut être repris. Un bout
+// sélectionné, lui ou le segment qu'il termine, passe devant un plus proche ; seul lui change le pointeur (part 0)
+// (PhotoCraft #12836, #33227).
 CanvasWidget::PathGrab CanvasWidget::freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const
 {
     const int active = session_->activePath();
@@ -11879,18 +11876,21 @@ CanvasWidget::PathGrab CanvasWidget::freeformEndAt(QPointF pos, Qt::KeyboardModi
         active >= static_cast<int>(session_->paths().size()) || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
     const auto& target = session_->paths()[static_cast<size_t>(active)];
     if (!target.work) return {};
+    const auto segment = selectedSegment();
     PathGrab hit;
     double best = 5;
     for (int i = 0; i < static_cast<int>(target.path.subpaths.size()); ++i) {
         const auto& sp = target.path.subpaths[static_cast<size_t>(i)];
         if (sp.closed || sp.knots.size() < 2) continue;
         const int last = static_cast<int>(sp.knots.size()) - 1;
-        const auto anchor = sp.knots.back().anchor;
-        const double d = QLineF(pos, fromDoc({anchor.x, anchor.y})).length();
-        const bool selected = pathSel_.contains({i, last});
-        if (d > best || (d == best && hit.sub >= 0 && (!selected || hit.part == 0))) continue;
-        hit = {i, last, selected ? 0 : -1};
-        best = d;
+        for (const int k : {last, 0}) {
+            const auto anchor = sp.knots[static_cast<size_t>(k)].anchor;
+            const double d = QLineF(pos, fromDoc({anchor.x, anchor.y})).length();
+            const int part = pathSel_.contains({i, k}) || segment.contains({i, k}) ? 0 : -1;
+            if (d > 5 || (hit.sub >= 0 && (part < hit.part || (part == hit.part && d >= best)))) continue;
+            hit = {i, k, part};
+            best = d;
+        }
     }
     return hit;
 }
@@ -12013,9 +12013,20 @@ void CanvasWidget::finishFreeform()
     const bool closed = length * scale > 24 && nearEnd(points.front());
     auto stroke = fitFreeform(points, straight, tools_->curveFit, closed);
     auto* path = currentPath();
-    if (pathGrab_.part == 0 && path && *path == pathStart_ && !closed && stroke.knots.size() >= 2 &&
-        !nearEnd(path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.front().anchor)) {
+    // Revenu à son départ, même sans se fermer, ou arrivé à l'autre bout, le trait reste un sous-tracé à part
+    const bool fromFirst = pathGrab_.sub >= 0 && pathGrab_.knot == 0;
+    if (pathGrab_.sub >= 0 && path && *path == pathStart_ && !nearEnd(points.front()) && stroke.knots.size() >= 2 &&
+        !nearEnd((fromFirst ? path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.back() : path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.front()).anchor)) {
         auto& knots = path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots;
+        if (fromFirst) { // le sous-tracé est retourné, et ses points choisis le suivent
+            const int last = static_cast<int>(knots.size()) - 1;
+            std::ranges::reverse(knots);
+            for (img::Knot& k : knots) std::swap(k.in, k.out);
+            std::set<std::pair<int, int>> chosen;
+            for (const auto& [sub, k] : pathSel_) chosen.insert({sub, sub == pathGrab_.sub ? last - k : k});
+            pathSel_ = std::move(chosen);
+            if (pathSegment_ && pathSegment_->first == pathGrab_.sub) pathSegment_->second = last - 1 - pathSegment_->second;
+        }
         knots.back().out = knots.back().anchor;
         knots.back().smooth = false;
         knots.insert(knots.end(), stroke.knots.begin() + 1, stroke.knots.end());

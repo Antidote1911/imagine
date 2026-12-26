@@ -9371,8 +9371,23 @@ private slots:
         QCOMPARE(original.subpaths.front().knots.size(), size_t(2));
         QCOMPARE(original.subpaths.front().knots.back().anchor, (img::PathPoint{180, 100}));
         const int before = s->history().index();
-        drag(at(180, 100), at(270, 50));
-        QCOMPARE(s->history().index(), before);
+        // Le premier point se reprend aussi, et un bout non sélectionné ; le sous-tracé est alors retourné (PhotoCraft #33227)
+        drag(at(40, 100), at(20, 40));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+        {
+            const auto& turned = path().subpaths.front().knots;
+            QCOMPARE(turned.size(), size_t(3));
+            QCOMPARE(turned[0].anchor, (img::PathPoint{180, 100}));
+            QCOMPARE(turned[0].out, original.subpaths.front().knots[1].in);
+            QCOMPARE(turned[1].anchor, (img::PathPoint{40, 100}));
+            QCOMPARE(turned[2].anchor, (img::PathPoint{20, 40}));
+        }
+        s->undo();
+        // Revenu tout près de son départ, le trait reste à part
+        drag(at(180, 100), at(182, 101));
+        QCOMPARE(path().subpaths.size(), size_t(2));
+        s->undo();
         QVERIFY(path() == original);
         QTest::mouseClick(c, Qt::LeftButton, Qt::ControlModifier, at(100, 100));
         QVERIFY(c->pathSelection().count({0, 1}));
