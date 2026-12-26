@@ -19886,6 +19886,43 @@ private slots:
         for (const QString& name : names()) docs[name]->session()->markSaved(QStringLiteral("/tmp/x.png"));
     }
 
+    // Annuler dans Enregistrer sous finit Fermer ; Tout fermer et Quitter redemandent, comme après un échec (PhotoCraft #29996)
+    void closingSaveAsCancelled()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (int k = 0; k < 2; ++k) w.newDocument(8, 8, false)->session()->addLayer();
+        // Enregistrer, puis Annuler dans la boîte ; à la question suivante : Annuler
+        const auto run = [&](const std::function<void()>& command) {
+            QStringList seen;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, &w, [&] {
+                QWidget* top = QApplication::activeModalWidget();
+                if (auto* box = qobject_cast<QMessageBox*>(top)) {
+                    seen << QStringLiteral("question");
+                    box->button(seen.size() == 1 ? QMessageBox::Save : QMessageBox::Cancel)->click();
+                } else if (auto* files = qobject_cast<QFileDialog*>(top)) {
+                    seen << QStringLiteral("fichier");
+                    files->reject();
+                }
+            });
+            timer.start(5);
+            command();
+            return seen;
+        };
+        const QStringList ends{QStringLiteral("question"), QStringLiteral("fichier")}, again = ends + QStringList{QStringLiteral("question")};
+        QCOMPARE(run([&] { w.command(QStringLiteral("file.close"))->trigger(); }), ends);
+        QCOMPARE(run([&] { w.command(QStringLiteral("file.closeAll"))->trigger(); }), again);
+        QCOMPARE(run([&] { w.close(); }), again);
+        QVERIFY(w.isVisible());
+        QCOMPARE(w.documentArea()->count(), 2);
+        for (int i = 0; i < 2; ++i) static_cast<CanvasWidget*>(w.documentArea()->documentAt(i))->session()->markSaved(QStringLiteral("/tmp/x.png"));
+    }
+
     void canvasScrollBars()
     {
         MainWindow w;

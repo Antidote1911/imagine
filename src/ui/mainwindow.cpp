@@ -8063,7 +8063,10 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     else start = startFile(info.path(), info.completeBaseName() + QLatin1Char('.') + suffix);
 
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer sous"), start, filters.join(QStringLiteral(";;")), &filter);
-    if (path.isEmpty()) return false;
+    if (path.isEmpty()) {
+        saveAsCancelled_ = true;
+        return false;
+    }
     if (QFileInfo(path).suffix().isEmpty()) {
         // Pas d'extension saisie : celle du format choisi dans la liste
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
@@ -8173,11 +8176,21 @@ bool MainWindow::closeTab(int index, bool several)
         const bool open = before && before->hasUnfinishedEdit();
         const bool shown = before != canvas && (several || (!area_->isFloating(canvas) && area_->frameCount() == 0 && !open));
         if (shown) tabs_->setCurrentIndex(index);
-        const auto answer = QMessageBox::question(this, tr("Fermer le document"),
-                                                  tr("Enregistrer les modifications de « %1 » ?").arg(canvas->session()->title()),
-                                                  QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
-        if (answer == QMessageBox::Cancel) return false;
-        if (answer == QMessageBox::Save && !save(canvas)) return false;
+        // Un enregistrement qui n'aboutit pas ramène la question ; Annuler dans Enregistrer sous finit la fermeture d'un seul
+        // document, mais Tout fermer, Fermer les autres et Quitter redemandent (PhotoCraft save_as_cancelled, #29996)
+        const QPointer<CanvasWidget> closing(canvas);
+        auto answer = QMessageBox::Save;
+        for (bool saved = false; answer == QMessageBox::Save && !saved;) {
+            answer = QMessageBox::question(this, tr("Fermer le document"), tr("Enregistrer les modifications de « %1 » ?").arg(canvas->session()->title()),
+                                           QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+            if (answer == QMessageBox::Cancel) return false;
+            if (answer != QMessageBox::Save) break;
+            saveAsCancelled_ = false;
+            saved = save(canvas);
+            if (!closing) return true; // un script l'a fermé pendant l'enregistrement
+            if (!saved && saveAsCancelled_ && !several) return false;
+        }
+        index = area_->indexOf(canvas);
         // Ne pas enregistrer rend l'onglet d'avant
         if (answer == QMessageBox::Discard && shown && !several && before)
             if (const int at = area_->indexOf(before); at >= 0) tabs_->setCurrentIndex(at);

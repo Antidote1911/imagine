@@ -524,6 +524,7 @@ private:
     bool saveACopy(CanvasWidget* canvas);
     void runSave(const std::function<bool()>& save); // une commande du menu, et son étape dans le panneau Actions
     bool wrote_ = false;                             // un fichier est écrit
+    bool saveAsCancelled_ = false;                   // Annuler dans la boîte Enregistrer sous
     std::optional<img::atn::Op> savedStep_;          // ce qu'Enregistrer sous ou Enregistrer une copie vient d'écrire
 // Image › Variables et ensembles de données (variablesdialogs.h)
     img::ImageLoader dataSetLoader(Session* s); // les images de remplacement, relatives au dossier du document
