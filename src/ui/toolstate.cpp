@@ -1,5 +1,7 @@
 #include "toolstate.h"
 
+#include "patternpicker.h"
+
 #include "core/layer.h"
 #include "core/smartobject.h"
 #include "core/shapes.h"
@@ -144,6 +146,14 @@ bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* 
     return kind == *entry.kind || (*entry.kind == K::Light && kind == K::BrightnessContrast);
 }
 
+bool adjustmentBrushNeedsMask(const AdjustmentBrushEntry& entry, const img::Layer* active)
+{
+    using K = img::Adjustment::Kind;
+    if (!active || !active->adjustment || active->mask) return false;
+    const K kind = active->adjustment->kind;
+    return kind == *entry.kind || (*entry.kind == K::Light && kind == K::BrightnessContrast);
+}
+
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind)
 {
     if (kind == img::Adjustment::Kind::BrightnessContrast) kind = img::Adjustment::Kind::Light;
@@ -203,6 +213,29 @@ bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
     if (entry < 0 || entry == ab.entry) return false;
     ab.entry = entry;
     return true;
+}
+
+void ToolState::takeStampPattern(const std::string& key)
+{
+    const img::Pattern* found = nullptr;
+    for (const img::PatternGroup& g : PatternLibrary::instance().groups())
+        for (const img::Pattern& p : g.items)
+            if (!found && p.id == key) found = &p;
+    if (!found) found = PatternLibrary::instance().find(key);
+    if (found) patternStampPattern = *found;
+}
+
+void adjustmentBrushColor(ToolState& tools, const img::Layer* active)
+{
+    auto& ab = tools.adjustmentBrush;
+    if (ab.seen == tools.foreground) return;
+    ab.seen = tools.foreground;
+    if (tools.tool != Tool::AdjustmentBrush) return;
+    const bool onMask = ab.entry >= 0 && ab.entry < static_cast<int>(adjustmentBrushEntries().size()) &&
+                        adjustmentBrushPaints(adjustmentBrushEntries()[static_cast<size_t>(ab.entry)], active);
+    const bool black = tools.foreground == QColor(Qt::black), white = tools.foreground == QColor(Qt::white);
+    ab.ownColor = onMask && !black && !white;
+    if (onMask) ab.subtract = black;
 }
 
 namespace {

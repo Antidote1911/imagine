@@ -1217,7 +1217,13 @@ void MainWindow::createBars()
         CanvasWidget* c = currentCanvas();
         const bool typing = (c && c->isEditingText()) || qobject_cast<QLineEdit*>(fw) || qobject_cast<QAbstractSpinBox*>(fw) ||
                             qobject_cast<QTextEdit*>(fw) || qobject_cast<QPlainTextEdit*>(fw);
-        if (typing && fw) {
+        // Dans les listes du filtre des calques, la touche passe au contrôle suivant et laisse les panneaux (PhotoCraft #27802)
+        const auto inFilterRow = [](const QWidget* w) {
+            for (; w; w = w->parentWidget())
+                if (w->objectName() == QLatin1String("layerFilterRow")) return true;
+            return false;
+        };
+        if ((typing && fw) || inFilterRow(fw)) {
             // La touche rendue au champ, sans repasser par ces raccourcis
             for (QShortcut* sc : {tab, shiftTab}) sc->setEnabled(false);
             QKeyEvent press(QEvent::KeyPress, shift ? Qt::Key_Backtab : Qt::Key_Tab, shift ? Qt::ShiftModifier : Qt::NoModifier);
@@ -1242,7 +1248,13 @@ void MainWindow::createBars()
         tools_.background = Qt::white;
         colorsChanged();
     });
-    key("Alt+Backspace", [this] { fillWith(tools_.foreground); });
+    key("Alt+Backspace", [this] {
+        // Rien sur un ton direct ciblé quand le calque actif verrouille ses pixels ; le Pinceau et Edition › Remplir y
+        // peignent (PhotoCraft #28475)
+        if (const Session* s = currentSession(); s && s->spotTarget() && s->doc().color.format.mode != img::ColorMode::Multichannel)
+            if (const img::Layer* l = s->doc().activeLayer(); l && l->pixelsLocked()) return;
+        fillWith(tools_.foreground);
+    });
     key("Ctrl+Backspace", [this] { fillWith(tools_.background); });
     // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
     key("Ctrl+Alt+Backspace", [this] {
@@ -1531,7 +1543,12 @@ void MainWindow::createDocks()
     });
     connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { showPanel(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
-    connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] { setTool(Tool::Brush); });
+    connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] {
+        // Le dernier outil de peinture employé (PhotoCraft #28240) ; le Pinceau si la barre d'outils ne le montre pas
+        const auto& groups = toolBox_->toolbarLayout().groups;
+        const bool shown = std::any_of(groups.begin(), groups.end(), [this](const std::vector<Tool>& g) { return std::ranges::find(g, lastPaintTool_) != g.end(); });
+        setTool(shown ? lastPaintTool_ : Tool::Brush);
+    });
     connect(brushesPanel_, &BrushesPanel::foregroundChanged, this, &MainWindow::colorsChanged);
     connect(brushesPanel_, &BrushesPanel::changed, this, [this] {
         optionsBar_->refresh();
@@ -1540,8 +1557,8 @@ void MainWindow::createDocks()
         if (toolPresetsPanel_) toolPresetsPanel_->mark();
     });
     connect(brushesPanel_, &BrushesPanel::brushSettingsRequested, this, [this] { showPanel(QStringLiteral("brushSettings")); });
-    panelIcons_->addGroup({{QStringLiteral("brushes"), tr("Formes"), QStringLiteral("brush"), brushesPanel_},
-                           {QStringLiteral("brushSettings"), tr("Paramètres de forme"), QStringLiteral("sliders-horizontal"), brushSettingsPanel_}});
+    panelIcons_->addGroup({{QStringLiteral("brushSettings"), tr("Paramètres de forme"), QStringLiteral("sliders-horizontal"), brushSettingsPanel_},
+                           {QStringLiteral("brushes"), tr("Formes"), QStringLiteral("brush"), brushesPanel_}});
     iconsDock_ = new ads::CDockWidget(dm_, tr("Panneaux réduits"));
     iconsDock_->setObjectName(QStringLiteral("panelIcons"));
     iconsDock_->setWidget(panelIcons_, ads::CDockWidget::ForceNoScrollArea);
@@ -1627,6 +1644,15 @@ void MainWindow::createDocks()
         const auto o = askNewChannel(this, start);
         if (o && s->newChannel(*o))
             recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
+    });
+    connect(channelsPanel_, &ChannelsPanel::saveSelectionRequested, this, [this] {
+        const QPointer<Session> s = idleSession();
+        if (!s || !s->doc().hasSelection() || !s->admitChannel()) return;
+        img::AlphaChannel start;
+        start.name = s->nextChannelName().toStdString();
+        const auto o = askNewChannel(this, start);
+        if (o && s && s == idleSession() && s->saveSelection(*o)) // la boîte d'une autre image n'écrit pas dans celle-ci
+            recorder::add({.kind = recorder::Kind::SaveSelection, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
     });
     connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
         Session* s = idleSession();
@@ -2444,7 +2470,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              c.fill = (l->fillOpacity * 100 + 127) / 255;
              c.advanced = l->advanced;
              c.mode = s->doc().color.format.mode;
+             c.resolution = s->doc().resolution;
              styleClipboard_ = c;
+             s->noteStep(tr("Copier le style")); // un état, sans changer le document (PhotoCraft #30535)
              updateActions();
          }}},
         {QStringLiteral("layer.layerStyle.pasteLayerStyle"), {[this] {
@@ -2456,6 +2484,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  for (size_t i = 1; i < c.advanced.blendIf.size(); ++i) c.advanced.blendIf[i] = {};
                  c.advanced.curves = c.advanced.curves.without(false, true);
              }
+             if (c.style)
+                 if (const double percent = img::printedPercent(c.resolution, s->doc().resolution); percent != 100) c.style = img::scaleStyleRounded(*c.style, percent);
              bool any = false;
              for (int i : s->doc().selectedLayers()) {
                  if (!s->canStyle(i)) continue;
@@ -2465,7 +2495,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  s->setStyleState(i, c.style, blend, c.opacity, c.fill, s->doc().light, c.advanced);
                  any = true;
              }
-             if (any) s->commit(tr("Coller le style de calque"));
+             if (any) s->commit(tr("Coller le style"));
          }}},
         {QStringLiteral("layer.layerStyle.clear"), {[this] {
              if (Session* s = idleSession()) s->setLayerStyles(s->doc().selectedLayers(), std::nullopt, tr("Effacer le style de calque"));
@@ -3296,7 +3326,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              s->removeHiddenLayers();
          }}},
         {QStringLiteral("layer.mergeLayers"), {onSession(&Session::mergeDown)}},
-        {QStringLiteral("layer.flattenImage"), {onSession(&Session::flatten)}},
+        {QStringLiteral("layer.flattenImage"), {[this] { flattenImage(); }}},
         {QStringLiteral("layer.mergeVisible"), {[this] {
              Session* s = idleSession();
              if (s && !s->mergeVisible())
@@ -4078,6 +4108,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  }});
     }
     // Les numéros suivent la liste du panneau sans compter le masque de fusion.
+    // La touche à gauche du 1 ; avec le Pinceau et le Crayon, PhotoCraft la garde pour gommer (#29289)
+    h.insert(QStringLiteral("channel.toggleColors"), {[this] {
+                 if (Session* s = currentSession(); s && tools_.tool != Tool::Brush && tools_.tool != Tool::Pencil) s->toggleColorChannels();
+             }});
     h.insert(QStringLiteral("channel.target.layerMask"), {[this] {
                  if (auto* s = idleSession(); s && s->hasMask()) {
                      if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
@@ -5293,6 +5327,14 @@ void MainWindow::setTool(Tool tool)
             if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
+    switch (tool) {
+    case Tool::Brush: case Tool::Pencil: case Tool::MixerBrush: case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp: case Tool::HistoryBrush:
+    case Tool::ArtHistoryBrush: case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge: lastPaintTool_ = tool; break;
+    case Tool::Healing: case Tool::SpotHealing: case Tool::Remove: case Tool::BackgroundEraser: case Tool::ColorReplacement: case Tool::AdjustmentBrush:
+    case Tool::QuickSelection: case Tool::SelectionBrush: lastPaintTool_ = Tool::Brush; break; // non mesurés
+    default: break;
+    }
+    if (tool == Tool::AdjustmentBrush) tools_.adjustmentBrush.seen = tools_.foreground;
     if (!toolKeyDown_) dropOtherToolPreset();
     if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);
     toolBox_->setCurrent(tool);
@@ -5974,6 +6016,7 @@ void MainWindow::syncTextOptions()
 
 void MainWindow::colorsChanged()
 {
+    if (const Session* s = currentSession()) adjustmentBrushColor(tools_, s->doc().activeLayer());
     // Pendant la saisie, la nouvelle couleur de premier plan va aux caractères sélectionnés (PhotoCraft)
     if (CanvasWidget* c = currentCanvas(); c && c->canFormatText() && c->textSelection().first != c->textSelection().second && tools_.foreground != textForeground_) {
         tools_.setTextColor(tools_.foreground);
@@ -6332,6 +6375,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         // Pinceau de réglage : la liste suit le calque de réglage devenu actif
         if (tools_.tool == Tool::AdjustmentBrush && followAdjustmentLayer(tools_, canvas->session()->doc().activeLayer())) optionsBar_->refresh();
     });
+    connect(canvas, &CanvasWidget::layerOpacityTyped, layersPanel_, &LayersPanel::typeOpacity);
     connect(canvas, &CanvasWidget::toolColorsChanged, this, &MainWindow::colorsChanged);
     connect(canvas, &CanvasWidget::textCaretMoved, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
@@ -6666,12 +6710,14 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         else if (!show && statusBar()->currentMessage() == hint) statusBar()->clearMessage();
     });
     connect(canvas, &CanvasWidget::message, this, [this](const QString& text) { statusBar()->showMessage(text, 5000); });
+    connect(canvas, &CanvasWidget::deletePressed, this, &MainWindow::deleteKey);
     connect(canvas, &CanvasWidget::brushResized, this, [this] {
         optionsBar_->refresh();
         if (brushSettingsPanel_) brushSettingsPanel_->refresh();
         if (brushesPanel_) brushesPanel_->refresh();
     });
     connect(canvas, &CanvasWidget::brushRasterizationRequested, this, [this, canvas] { canPaint(canvas->session()); });
+    canvas->refuseHiddenPick = [this, canvas] { return canvas == currentCanvas() && layersPanel_ && layersPanel_->refuseHiddenPick(); };
     connect(canvas, &CanvasWidget::refused, this, [this](const QString& text) {
         auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), text, QMessageBox::Ok, this);
         box->setAttribute(Qt::WA_DeleteOnClose);
@@ -7111,9 +7157,19 @@ bool MainWindow::closeViews(QWidget* kept, bool fromTab)
         else views.push_back({c, {first, -c->session()->property("openRank").toInt(), -i}});
     }
     std::ranges::stable_sort(views, {}, &View::rank);
-    for (const View& v : views)
-        if (v.canvas)
-            if (const int at = area_->indexOf(v.canvas); at >= 0 && !closeTab(at)) return false;
+    // Le contenu ouvert d'un objet dynamique se ferme avant le document qui le porte : l'enregistrer demande ce document
+    // (PhotoCraft)
+    while (!views.empty()) {
+        const auto holds = [&](const View& v) {
+            return v.canvas && std::ranges::any_of(views, [&](const View& o) { return o.canvas && o.canvas != v.canvas && o.canvas->session()->smartParent() == v.canvas->session(); });
+        };
+        auto next = std::ranges::find_if_not(views, holds);
+        if (next == views.end()) next = views.begin();
+        const QPointer<CanvasWidget> canvas = next->canvas;
+        views.erase(next);
+        if (!canvas) continue;
+        if (const int at = area_->indexOf(canvas); at >= 0 && !closeTab(at)) return false;
+    }
     return true;
 }
 
@@ -7904,7 +7960,23 @@ void MainWindow::deleteLayers()
         withContent = *answer;
         actionsPanel_->recordSettings({withContent ? img::atn::kGroupAndContents : img::atn::kGroupOnly});
     }
-    s->removeLayer(withContent);
+    s->removeLayer(withContent, deleteToColors_);
+}
+
+// PhotoCraft, delete_key_command : la touche Suppr sans sélection supprime les calques choisis, de toute sorte ; le masque
+// ciblé d'un calque seul est supprimé à leur place. Une couche ciblée garde Effacer, sauf en mode Masque (#28363), où
+// l'arrière-plan seul reste et où les couches de couleur deviennent actives
+void MainWindow::deleteKey()
+{
+    Session* s = idleSession();
+    if (!s || s->doc().hasSelection() || !s->doc().activeLayer()) return;
+    const bool quick = s->quickMaskTargeted() && s->doc().color.format.mode != img::ColorMode::Multichannel;
+    if (!quick && (s->alphaTarget() >= 0 || !s->allColorsTargeted())) return;
+    const char* id = !quick && s->editingMask() && !s->editingFilterMask() && s->doc().selectedLayers().size() < 2 ? "layer.layerMask.delete" : "layer.delete";
+    QAction* command = commands_.value(QLatin1String(id));
+    if (!command || !command->isEnabled()) return;
+    const QScopedValueRollback toColors(deleteToColors_, quick);
+    command->trigger();
 }
 
 // Contour du tracé : pas sur un calque masqué ni avec plusieurs calques choisis, dont un seul serait peint (PhotoCraft
@@ -8159,7 +8231,7 @@ void MainWindow::cut()
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
     if (!copy(false) && s->colorsTargeted()) return;
-    s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)));
+    s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)), true);
 }
 
 void MainWindow::paste(bool inPlace, int into)
@@ -8179,6 +8251,7 @@ void MainWindow::paste(bool inPlace, int into)
     if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = origin.size() == 3 && origin[2] == clipTag();
+    if (into != 0 && !s->canPasteInto()) return;
     if ((s->colorsTargeted() || (s->editingMask() && !s->editingDynamicMask())) && !canPaint(s)) return; // le collage écrit dans le calque actif
     Session::PastePlacement placement;
     placement.view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height())));
@@ -8220,7 +8293,9 @@ void MainWindow::colorDecontaminate()
     form->addRow(box);
     const auto filter = [&]() -> Session::Filter {
         const float a = static_cast<float>(amount->value()), r = static_cast<float>(radius->value());
-        return [a, r](img::Plane& plane, const img::Rect&, const img::Mask&) { return img::colorDecontaminate(plane, r, a); };
+        return [a, r, mask = s->doc().activeLayer()->mask](img::Plane& plane, const img::Rect& canvas, const img::Mask&) {
+            return img::colorDecontaminate(plane, r, a, mask ? &*mask : nullptr, canvas);
+        };
     };
     const auto update = [&] {
         if (preview->isChecked()) s->previewFilter(filter());
@@ -8384,8 +8459,12 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     case A::Fill: {
         if (!s->pathAt(index) || !canPaint(s)) return;
         PathFillChoice c;
+        const img::ColorMode kind = s->doc().color.format.mode;
+        const bool hard = !s->grayTarget() && (kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap);
         if (dialog) {
-            const auto chosen = askPathFill(this, pathFill_, s->targetHasTransparency());
+            const img::Layer* layer = s->doc().activeLayer();
+            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable(), .hardEdges = hard,
+                                                              .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .subpath = subs.size() == 1});
             if (!chosen) return;
             c = *chosen;
         }
@@ -8404,7 +8483,16 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.mode = c.mode;
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
-        if (!s->fillPath(index, toToolColor(color), o, c.feather, c.antialias, pattern, subs)) return;
+        const bool smooth = c.antialias && !hard;
+        if (c.contents == PathFillChoice::History) {
+            if (const QString why = s->fillPathHistory(index, o, c.feather, smooth, subs); !why.isEmpty()) {
+                QMessageBox::warning(this, tr("Fond du tracé"), why);
+                return;
+            }
+            pathFill_ = dialog ? c : PathFillChoice{};
+            return; // une action n'a pas de code pour ce contenu
+        }
+        if (!s->fillPath(index, toToolColor(color), o, c.feather, smooth, pattern, subs)) return;
         // La boîte rouvre sur le dernier remplissage fait ; le bouton du panneau l'oublie (PhotoCraft #29250)
         pathFill_ = dialog ? c : PathFillChoice{};
         char content = 'f';
@@ -9847,7 +9935,10 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         } else if (!why.isEmpty()) refuse();
         return;
     }
-    s->fill(toToolColor(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
+    img::ToolColor ink = toToolColor(color);
+    if (const int k = s->alphaTarget(); fillContents_ == Gray && k >= 0 && s->doc().channels[static_cast<size_t>(k)].quickMask)
+        ink.light = std::array{img::srgbToLinear(0.5f), img::srgbToLinear(0.5f), img::srgbToLinear(0.5f)}; // la moitié juste en 16 et 32 bits (PhotoCraft #28267)
+    s->fill(ink, options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 
 // Edition › Utiliser comme motif : la zone de la sélection rectangulaire (sinon toute l'image), fusionnée ; la
@@ -10330,7 +10421,7 @@ void MainWindow::chooseToolPreset(int index)
     if (index < 0 || index >= static_cast<int>(presets.size())) return;
     const ToolPreset p = presets[static_cast<size_t>(index)];
     if (!toolInfo(p.tool).done) return;
-    applyToolOptions(tools_, p.tool, p.options);
+    const QString missing = applyToolOptions(tools_, p.tool, p.options);
     tools_.toolPreset = p.name;
     if (p.color) {
         tools_.foreground = *p.color;
@@ -10339,6 +10430,7 @@ void MainWindow::chooseToolPreset(int index)
     setTool(p.tool);
     optionsBar_->refresh();
     brushChanged();
+    if (!missing.isEmpty()) statusBar()->showMessage(missing, 8000);
 }
 
 void MainWindow::createToolPreset()
@@ -10875,6 +10967,7 @@ void MainWindow::currentChanged()
     // Un autre onglet : sa vue revient dans les limites du défilement, zoom et angle gardés, en mode d'affichage standard et
     // hors des mosaïques et des fenêtres flottantes (PhotoCraft #28289)
     CanvasWidget* const from = std::exchange(lastCanvas_, currentCanvas());
+    if (from && from != lastCanvas_ && tools_.tool == Tool::Eraser) ++tools_.lineBreaks; // la Gomme oublie la fin de son trait
     if (from && lastCanvas_ && from != lastCanvas_ && screenMode_ == 0 && area_->frameCount() == 0 && !area_->isFloating(lastCanvas_) && lastCanvas_->isVisible())
         lastCanvas_->keepInEdges();
     diagnostics::record("document.activated", s, &tools_);
@@ -10993,7 +11086,18 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
                    {cmd("select.transformSelection"), cmd("select.modify.border"), cmd("select.modify.smooth"), cmd("select.modify.expand"),
                     cmd("select.modify.contract"), cmd("select.modify.feather"), cmd("select.selectAndMask")});
         b->addCommand(cmd("select.inverse"), "squares-exclude", tr("Inverser la sélection"));
-        b->addCommand(cmd("layer.layerMask.revealSelection"), "circle-dot", tr("Créer un masque à partir de la sélection"));
+        QToolButton* masks = b->addCommand(cmd("layer.layerMask.revealSelection"), "circle-dot", tr("Créer un masque à partir de la sélection"));
+        masks->setObjectName(QStringLiteral("selectionTaskBarMask"));
+        // Un seul calque, sans « Tout verrouiller » : le menu Calque garde sa propre règle (PhotoCraft #29093)
+        const auto one = [this, masks] {
+            const Session* v = currentSession();
+            const img::Layer* l = v ? v->doc().activeLayer() : nullptr;
+            masks->setEnabled(commands_[QStringLiteral("layer.layerMask.revealSelection")]->isEnabled() && v && v->doc().selectedLayers().size() < 2 &&
+                              !(l && l->allLocks() & img::LockAll));
+        };
+        connect(cmd("layer.layerMask.revealSelection"), &QAction::changed, masks, one);
+        connect(c->session(), &Session::layersChanged, masks, one, Qt::QueuedConnection);
+        one();
         // Remplir : trois lignes ouvrent la boîte sur leur contenu, les autres remplissent aussitôt (PhotoCraft #29038)
         QList<QAction*> fills;
         for (const auto& [what, label] : {std::pair{fillwith::ContentAware, tr("Remplissage d'après le contenu…")}, std::pair{fillwith::Custom, tr("Couleur de remplissage…")},
@@ -11521,7 +11625,8 @@ void MainWindow::updateTaskBar()
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
-                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment())) {
+                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || l->artboard ||
+                                                            (l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Pattern))) { // motif et plan de travail aussi (#28375)
             // Un calque vidéo garde la barre d'image, masque ciblé ou non (PhotoCraft #19743)
             // Masque de fusion ciblé d'un calque de pixels ou de réglage seul sélectionné, sans sélection : centrée sous l'image
             kind = QStringLiteral("mask");
@@ -12504,7 +12609,8 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
 }
 
 // Couleur unie n'existe ni en Bitmap ni en Couleurs indexées (PhotoCraft #26631)
-static bool solidFillAllowed(const Session* s)
+// Couleur unie et Dégradé : ni Bitmap ni couleurs indexées, mais Multicouche (PhotoCraft #27115)
+static bool colorFillAllowed(const Session* s)
 {
     return s && s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed;
 }
@@ -12588,7 +12694,7 @@ bool MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
 void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
 {
     Session* s = idleSession();
-    if (!s || (kind == img::FillContent::Kind::Solid && !solidFillAllowed(s))) return;
+    if (!s || (kind != img::FillContent::Kind::Pattern && !colorFillAllowed(s))) return;
     // Noms de Photoshop : « Couleur unie 1 », « Dégradé 1 », « Motif 1 »
     const QString base = kind == img::FillContent::Kind::Solid ? tr("Couleur unie") : kind == img::FillContent::Kind::Gradient ? tr("Dégradé") : tr("Motif");
     QString name = nextLayerName(s->doc(), base);
@@ -12761,7 +12867,8 @@ void MainWindow::editAdjustmentLayer(int index)
     }
     if (const auto& fill = s->doc().layer(index).fill) {
         // Verrouillé : le message vient avant la boîte, pas à sa validation (PhotoCraft)
-        bool locked = s->doc().layer(index).pixelsLocked();
+        // Une couleur unie n'a pas de pixels que « Verrouiller les pixels » garderait (PhotoCraft #27159)
+        bool locked = fill->kind == img::FillContent::Kind::Solid ? bool(s->doc().layer(index).locks & img::LockAll) : s->doc().layer(index).pixelsLocked();
         for (int p = s->doc().parentOf(index); p >= 0; p = s->doc().parentOf(p)) locked = locked || (s->doc().layer(p).locks & img::LockAll);
         if (locked && fill->kind != img::FillContent::Kind::Gradient) {
             QMessageBox::information(this, tr("Imagine"),
@@ -12819,11 +12926,11 @@ QMenu* MainWindow::adjustmentLayerMenu()
         a->setToolTip(why);
     };
     QAction* solid = menu->addAction(tr("Couleur unie…"), this, [this] { newFillLayer(img::FillContent::Kind::Solid, false); });
-    connect(menu, &QMenu::aboutToShow, solid, [this, solid, grey] {
+    QAction* gradient = menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
+    connect(menu, &QMenu::aboutToShow, solid, [this, solid, gradient, grey] {
         const Session* s = currentSession();
-        grey(solid, !s || solidFillAllowed(s) ? QString() : s->layerModeRefusal());
+        for (QAction* a : {solid, gradient}) grey(a, !s || colorFillAllowed(s) ? QString() : s->layerModeRefusal());
     });
-    menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
     menu->addAction(tr("Motif…"), this, [this] { newFillLayer(img::FillContent::Kind::Pattern, false); });
     // Mêmes groupes que le menu de Photoshop
     const int breaks[] = {6, 13};
@@ -13099,7 +13206,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         default: return false;
         }
     }
-    case Kind::SaveSelection: return s->saveSelection(-1, QString::fromStdString(op.text), img::Mask::Op::Replace);
+    case Kind::SaveSelection:
+        if (std::ranges::any_of(op.v, [](double v) { return v != 0; })) { // avec les options de la boîte Nouvelle couche
+            img::AlphaChannel o;
+            o.name = op.text;
+            o.selectedAreas = op.v[0] != 0;
+            o.color = {static_cast<float>(op.v[1]), static_cast<float>(op.v[2]), static_cast<float>(op.v[3])};
+            o.opacity = static_cast<float>(op.v[4] / 100);
+            return s->saveSelection(o);
+        }
+        return s->saveSelection(-1, QString::fromStdString(op.text), img::Mask::Op::Replace);
     case Kind::DuplicateChannel: {
         // La couche ciblée, quelle qu'elle soit
         const unsigned colors = s->colorTarget();
@@ -14249,8 +14365,26 @@ void MainWindow::trimDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    const auto choice = askTrim(this);
+    const auto choice = askTrim(this, s->trimTransparentRefused());
     if (choice) s->trim(choice->basis, choice->sides);
+}
+
+// Aplatir abandonne les calques masqués : la commande demande d'abord, jamais un script (PhotoCraft #30584)
+void MainWindow::flattenImage()
+{
+    Session* s = idleSession();
+    if (!s) return;
+    const bool played = scriptDepth_ > 0 || (actionsPanel_ && actionsPanel_->playing());
+    if (s->doc().layerCount() > 1 && s->hasHiddenLayers() && !played && !QSettings().value(QStringLiteral("layers/skipFlattenHidden")).toBool()) {
+        QMessageBox box(QMessageBox::Warning, tr("Aplatir l'image"), tr("Aplatir l'image abandonne ses calques masqués. L'aplatir quand même ?"),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("flattenHiddenAsk"));
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        if (box.exec() != QMessageBox::Ok) return;
+        if (skip->isChecked()) QSettings().setValue(QStringLiteral("layers/skipFlattenHidden"), true);
+    }
+    s->flatten();
 }
 
 void MainWindow::rotateDialog()
@@ -14613,11 +14747,18 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
 {
     Session* s = currentSession();
     InfoPanel::Sample sample;
+    // La Pipette enfoncée : ses lectures sont vides et, hors de l'image, X et Y gardent leur dernière place (PhotoCraft
+    // #27174, #27175)
+    const CanvasWidget* held = currentCanvas();
+    const bool sampling = held && held->eyedropperHeld();
+    if (sampling && held->hoverOutside()) return;
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
-        sample.color = s->sampleValues(px, tools_.eyedropperSize);
-        sample.entry = img::entryAt(s->doc(), px.x(), px.y());
+        if (!sampling) {
+            sample.color = s->sampleValues(px, tools_.eyedropperSize);
+            sample.entry = img::entryAt(s->doc(), px.x(), px.y());
+        }
     }
     infoPanel_->setPointer(sample);
     updateInfoMeasure();
@@ -14729,9 +14870,36 @@ void MainWindow::greyLayerMenu()
     }
 }
 
+// Les grisages qui passent après tous les autres : le mode Masque, Multicouche et Bitmap, l'arrière-plan seul
+void MainWindow::greyByMode()
+{
+    const Session* s = currentSession();
+    if (!s) return;
+    // Les couleurs, les calques et l'image entière n'ont pas de sens sur un masque : grisés en mode Masque (PhotoCraft #31697)
+    if (s->inQuickMask()) {
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (id.startsWith(QLatin1String("image.mode.")) || id.startsWith(QLatin1String("layer.matting."))) action->setEnabled(false);
+        for (const char* id : {"select.colorRange", "select.focusArea", "select.subject", "select.sky", "image.autoColor", "image.applyImage", "image.calculations",
+                               "image.adjustments.exposure", "image.adjustments.vibrance", "image.adjustments.hueSaturation", "image.adjustments.colorBalance",
+                               "image.adjustments.blackWhite", "image.adjustments.photoFilter", "image.adjustments.channelMixer", "image.adjustments.colorLookup",
+                               "image.adjustments.gradientMap", "image.adjustments.selectiveColor", "image.adjustments.desaturate", "image.adjustments.matchColor",
+                               "edit.copyMerged", "edit.stroke", "edit.contentAwareScale", "edit.puppetWarp", "edit.perspectiveWarp", "layer.createClippingMask",
+                               "layer.mergeLayers"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    }
+    // Multicouche n'a pas d'image composite à lire ; Plage de couleurs reste (PhotoCraft #28417), sauf en Bitmap (#26952)
+    if (s->doc().color.format.mode == img::ColorMode::Multichannel)
+        for (const char* id : {"select.focusArea", "select.subject", "select.sky", "select.selectAndMask"}) commands_[QLatin1String(id)]->setEnabled(false);
+    if (s->doc().color.format.mode == img::ColorMode::Bitmap) commands_[QStringLiteral("select.colorRange")]->setEnabled(false);
+    if (!s->canGroupLayers()) commands_[QStringLiteral("layer.groupLayers")]->setEnabled(false);
+}
+
 void MainWindow::updateActions()
 {
-    const auto last = qScopeGuard([this] { greyLayerMenu(); });
+    const auto last = qScopeGuard([this] {
+        greyByMode();
+        greyLayerMenu();
+    });
     rulerChanged();
     updateInfo();
     applyPasteboards(); // un plan de travail créé ou supprimé
@@ -14742,8 +14910,12 @@ void MainWindow::updateActions()
     optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(),
                                 s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>(),
                                 s && s->doc().color.format.mode == img::ColorMode::Indexed);
-    if (CanvasWidget* c = currentCanvas()) optionsBar_->setGradientTarget(c->liveGradientForced(), c->gradientMaskControls());
-    else optionsBar_->setGradientTarget(false, false);
+    if (CanvasWidget* c = currentCanvas()) {
+        const img::Layer* chosen = c->session()->doc().activeLayer();
+        optionsBar_->setGradientTarget(c->liveGradientForced(), c->gradientMaskControls(),
+                                       chosen && !chosen->shape && chosen->fill && chosen->fill->kind == img::FillContent::Kind::Gradient);
+    }
+    else optionsBar_->setGradientTarget(false, false, false);
     optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     updateChannelShortcuts(s);
@@ -14842,8 +15014,8 @@ void MainWindow::updateActions()
     // Coller sans mise en forme : pendant la saisie d'un texte, avec du texte dans le presse-papiers (PhotoCraft)
     commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(typed);
     // Coller dedans et dehors demandent une sélection
-    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->doc().hasSelection());
-    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->doc().hasSelection());
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->canPasteInto());
+    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto());
     commands_[QStringLiteral("image.crop")]->setEnabled(selected);
     commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
     // Alignement : un calque avec un contenu ; répartition : trois calques
@@ -15022,6 +15194,9 @@ void MainWindow::updateActions()
                            "image.adjustments.shadowsHighlights", "image.adjustments.colorLookup",
                            "image.adjustments.replaceColor", "image.adjustments.matchColor"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
+    commands_[QStringLiteral("image.autoTone")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Tone));
+    commands_[QStringLiteral("image.autoContrast")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Contrast));
+    commands_[QStringLiteral("image.autoColor")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Color));
     for (const char* id : {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer", "image.adjustments.brightnessContrast"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjustHidden(QLatin1String(id) == QLatin1String("image.adjustments.brightnessContrast")) ||
                                                        (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
@@ -15069,7 +15244,7 @@ void MainWindow::updateActions()
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
-        commands_[QStringLiteral("layer.newFillLayer.solidColor")]->setEnabled(solidFillAllowed(s));
+        for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient"}) commands_[QLatin1String(id)]->setEnabled(colorFillAllowed(s));
         for (const auto& entry : filterLayers)
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         for (QToolButton* b : adjustmentButtons_) {
@@ -15128,7 +15303,8 @@ void MainWindow::updateActions()
         // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
         commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
-        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || (active->fill && !(active->locks & img::LockAll)) || // PhotoCraft #27154
+        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && s->doc().selectedLayers().size() < 2 && ( // PhotoCraft #27155
+            active->adjustment || (active->fill && !(active->locks & img::LockAll)) || // PhotoCraft #27154
             (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
         commands_[QStringLiteral("layer.frequencySeparation")]->setEnabled(s && s->canSeparateFrequencies());
         commands_[QStringLiteral("layer.switchFrequency")]->setEnabled(s && img::otherFrequency(s->doc()) >= 0);
@@ -15362,7 +15538,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("layer.new.groupFromLayers")]->setEnabled(layer && std::none_of(picked.begin(), picked.end(), [&](int k) {
         return s->doc().layer(k).background || s->doc().layer(k).artboard;
     }));
-    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer) && !layer->pixelsLocked());
+    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && s->canApplyMask());
     commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
     commands_[QStringLiteral("layer.layerMask.addAnother")]->setEnabled(s && s->canAddExtraMask());
     // Masques dynamiques (Imagine) : premier masque du calque, ou un de plus
@@ -15393,8 +15569,9 @@ void MainWindow::updateActions()
     const bool group = layer && layer->group, inGroup = layer && layer->depth > 0;
     commands_[QStringLiteral("layer.ungroupLayers")]->setEnabled(group || inGroup);
     const bool several = s && s->doc().selectedBlocks().size() > 1;
-    commands_[QStringLiteral("layer.mergeLayers")]->setEnabled(s && (several || s->doc().canMergeDown(s->doc().active())));
+    commands_[QStringLiteral("layer.mergeLayers")]->setEnabled(s && (several || s->doc().canMergeClipping(s->doc().active()) || !s->doc().mergeDownRefused(s->doc().active())));
     commands_[QStringLiteral("layer.mergeLayers")]->setText(several ? tr("Fusionner les calques") : group ? tr("Fusionner le groupe")
+                                                            : s && s->doc().canMergeClipping(s->doc().active()) ? tr("Fusionner le masque d'écrêtage")
                                                                                                          : tr("Fusionner avec le calque inférieur"));
     // Un groupe, ou plusieurs calques : les transformations emportent tous leurs calques, comme Photoshop ; Remplir et
     // l'échelle basée sur le contenu restent pour un calque seul
@@ -15419,6 +15596,10 @@ void MainWindow::updateActions()
             }
             if (s && s->maskTransformTarget()) {
                 a->setEnabled(sid != "edit.contentAwareScale");
+                continue;
+            }
+            if (sid == "edit.contentAwareScale" && layer && !layer->visible) { // un calque masqué n'a rien à montrer (PhotoCraft)
+                a->setEnabled(false);
                 continue;
             }
             a->setEnabled(s && !(group && !s->editingMask()) &&
@@ -15537,7 +15718,7 @@ void MainWindow::updateActions()
             "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
             "edit.transform.flipVertical", "edit.transform.splitWarpCrosswise", "edit.transform.splitWarpHorizontally",
             "edit.transform.splitWarpVertically", "edit.transform.removeWarpSplit",
-            "filter.filterGallery", "filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint", "filter.cameraRaw", "filter.liquify", "image.autoColor", "image.autoContrast", "image.autoTone",
+            "filter.filterGallery", "filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint", "filter.cameraRaw", "filter.liquify",
             "layer.arrange.bringForward", "layer.arrange.bringToFront", "layer.arrange.sendBackward", "layer.arrange.sendToBack",
             "layer.createClippingMask", "layer.delete", "layer.duplicate", "layer.exportAs", "layer.quickExportAsPng", "layer.groupLayers",
             "layer.hideLayers", "layer.lockLayers", "layer.mergeLayers", "layer.new.groupFromLayers", "layer.new.layerViaCopy",
@@ -15577,22 +15758,22 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     // Couche ciblée dans le panneau Couches : « (Alpha 1/8) », « (Calque 1, Rouge/8) »
     const img::DocumentColor& color = s->doc().color;
     const int bits = img::sampleBytes(color.format.sample) * 8;
-    QString target = s->editingMask() ? tr("Masque de fusion") : QString();
+    QString target = s->editingMask() ? tr("Masque de fusion") : QString(), dots;
     if (s->alphaTarget() < 0 && !s->allColorsTargeted()) { // une couche : son nom ; plusieurs : leurs initiales
         const QStringList names = colorChannelNames(s->doc().color.format.mode);
         QStringList some;
         for (int c = 0; c < names.size(); ++c)
             if (s->colorTarget() & 1 << c) some << names[c];
         if (some.size() == 1) target = some[0];
-        else {
-            target.clear();
-            for (const QString& n : some) target += n.left(1).toUpper();
+        else if (!some.isEmpty()) { // la première, suivie de points (PhotoCraft #28561)
+            target = some[0];
+            dots = QStringLiteral("…");
         }
     }
     // « RVB/8 » ; « RVB/8* » : le profil du document n'est pas l'espace de travail
     if (color.format.mode == img::ColorMode::Multichannel && target.isEmpty() && !s->doc().channels.empty()) target = QString::fromStdString(s->doc().channels.front().name);
     const bool mask = s->editingMask();
-    target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits);
+    target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits) + dots;
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     const QString modified = s->isModified() ? QStringLiteral(" *") : QString();
     if (const int k = s->alphaTarget(); k >= 0)
@@ -15614,6 +15795,7 @@ namespace {
 // Taille en mémoire à la façon de Photoshop : « 22,9M », « 512,0K »
 QString psBytes(double bytes)
 {
+    if (bytes <= 0) return MainWindow::tr("0 octet");
     if (bytes >= 1024.0 * 1024 * 1024) return QLocale().toString(bytes / (1024.0 * 1024 * 1024), 'f', 2) + QStringLiteral("G");
     if (bytes >= 1024.0 * 1024) return QLocale().toString(bytes / (1024.0 * 1024), 'f', 1) + QStringLiteral("M");
     return QLocale().toString(bytes / 1024.0, 'f', 1) + QStringLiteral("K");
@@ -15633,17 +15815,8 @@ QString MainWindow::statusInfoText(StatusInfo info) const
     const img::Document& d = c->session()->doc();
     switch (info) {
     case StatusInfo::DocumentSizes: {
-        const double sample = img::sampleBytes(d.color.format.sample), colors = d.color.format.mode == img::ColorMode::Indexed ? 1 : d.color.format.colors();
-        const double flat = static_cast<double>(d.width()) * d.height() * colors * sample; // aplati
-        double layered = 0;
-        // Avec les calques : le contenu de chacun dans le document (RVB pour l'arrière-plan, RVBA sinon) et ses masques
-        for (int i = 0; i < d.layerCount(); ++i) {
-            const img::Layer& l = d.layer(i);
-            const img::Rect b = l.bounds().intersected(d.bounds());
-            layered += static_cast<double>(b.w) * b.h * (l.background ? colors : colors + 1) * sample;
-            if (l.mask) layered += static_cast<double>(d.width()) * d.height() * l.mask->count();
-        }
-        return tr("Doc : %1/%2").arg(psBytes(flat), psBytes(std::max(flat, layered)));
+        const auto [flat, layered] = c->session()->documentSizes();
+        return tr("Doc : %1/%2").arg(psBytes(static_cast<double>(flat)), psBytes(static_cast<double>(layered)));
     }
     case StatusInfo::DocumentProfile: return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
     case StatusInfo::DocumentDimensions:
@@ -17577,13 +17750,17 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
-    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : ownShape ? std::vector<int>() : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
+    // Un sous-tracé pointé : la forme entière, avec le trou qu'un autre y fait (PhotoCraft)
+    std::vector<int> shape;
+    if (pointed >= 0 && path)
+        for (auto [i, end] = path->componentOf(static_cast<size_t>(pointed)); i < end; ++i) shape.push_back(static_cast<int>(i));
+    const std::vector<int> subs = pointed >= 0 ? shape : ownShape ? std::vector<int>() : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
     // Les composants choisis seulement ; tous ensemble, le tracé même (PhotoCraft #29267)
     v.push_back({QString(), tr("Créer une sélection…"), [this, subs = path && subs.size() == path->subpaths.size() ? std::vector<int>() : subs, pointed, current] {
                      if (pointed < 0 || current()) pathAction(PathsPanel::Action::Selection, true, subs);
                  }, has});
     v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
-    const bool one = subs.size() == 1;
+    const bool one = pointed >= 0 || subs.size() == 1;
     v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
                  [this, subs, pointed, current] {
                      if (pointed < 0 || current()) pathAction(PathsPanel::Action::Fill, true, subs);
@@ -17982,7 +18159,11 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     case Tool::Move: { // les calques qui ont un pixel sous le pointeur, du haut vers le bas
         const int x = static_cast<int>(std::floor(docPos.x())), y = static_cast<int>(std::floor(docPos.y()));
         for (int k = d.layerCount() - 1; k >= 0; --k)
-            if (s->hitsLayer(k, {x, y}, Session::LayerPick::Any)) v.push_back({QString(), QString::fromStdString(d.layer(k).name), [s, k] { s->setActiveLayer(k); }, true, d.activeOrNone() == k ? 1 : 0});
+            if (s->hitsLayer(k, {x, y}, Session::LayerPick::Any))
+                v.push_back({QString(), QString::fromStdString(d.layer(k).name), [this, s, k] {
+                                 s->setActiveLayer(k);
+                                 layersPanel_->refuseHiddenPick();
+                             }, true, d.activeOrNone() == k ? 1 : 0});
         if (!v.empty()) { // Isoler les calques finit la liste (PhotoCraft #27740)
             sep();
             cmd("select.isolateLayers");
@@ -19141,6 +19322,33 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     cmd("layer.new.layer");
     cmd("layer.new.group");
     cmd("layer.duplicate", multi ? tr("Dupliquer les calques…") : QString());
+    // Entrées du menu Calque absentes, et non grisées, là où elles ne servent pas (PhotoCraft #31439)
+    const bool none = d.selectedLayers().empty();
+    const bool plainGroup = l && l->group && !l->artboard && !l->frame;
+    const auto offers = [&](std::string_view id) {
+        const QAction* a = commands_.value(QLatin1String(id.data(), static_cast<qsizetype>(id.size())));
+        if (!a || !a->isEnabled()) return false;
+        if (id == "layer.new.frameFromLayers" && !commands_.value(QStringLiteral("layer.new.groupFromLayers"))->isEnabled()) return false;
+        if (id == "layer.delete.hiddenLayers") return true;
+        if (none || !l) return false;
+        const bool css = id == "layer.copyCSS" || id == "layer.copySvg";
+        if (multi) return id != "layer.maskAllObjects" && id != "layer.layerStyle.blendingOptions" && id != "layer.layerStyle.copyLayerStyle" && !css;
+        const bool adjusts = l->adjustment || l->filterLayer;
+        if (id == "layer.new.frameFromLayers") return !plainGroup && !adjusts && !l->text && !l->shape;
+        if (id == "layer.maskAllObjects") return adjusts || (!l->group && !l->fill && !l->text && !l->shape);
+        if (id == "layer.rasterize.layerStyle") return !plainGroup;
+        if (css) return !adjusts && (!plainGroup || (l->visible && d.subtreeStart(i) < i)); // un groupe vide ou masqué n'a rien à copier
+        if (id == "layer.delete" || id == "layer.layerStyle.blendingOptions" || id == "layer.smartObjects.convertToSmartObject") return !(l->locks & img::LockAll);
+        return true;
+    };
+    const auto offer = [&](std::initializer_list<const char*> ids) {
+        const size_t before = v.size();
+        for (const char* id : ids)
+            if (offers(id)) cmd(id);
+        return v.size() > before;
+    };
+    if (offers("layer.delete")) cmd("layer.delete", multi ? tr("Supprimer les calques") : plainGroup ? tr("Supprimer le groupe") : tr("Supprimer le calque"));
+    if (offers("layer.delete.hiddenLayers")) cmd("layer.delete.hiddenLayers", tr("Supprimer les calques masqués"));
     cmd("layer.new.groupFromLayers");
     if (l && l->group) cmd("layer.ungroupLayers");
     if (!(l && (l->adjustment || l->filterLayer))) {
@@ -19158,12 +19366,23 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     cmd("layer.renameLayer");
     cmd("layer.hideLayers"); // son texte dit Masquer ou Afficher
     sep();
+    bool look = offer({"layer.layerStyle.blendingOptions"});
     // Fondre dans la scène : un seul calque de pixels ou objet dynamique, hors arrière-plan
     if (l && !multi && !l->background && !l->group && !l->adjustment && !l->filterLayer && !l->fill && !l->text && !l->shape) {
         cmd("layer.blendIntoScene");
-        sep();
+        look = true;
     }
+    if (look) sep();
     cmd("layer.new.artboard");
+    offer({"layer.new.artboardFromLayers", "layer.new.frameFromLayers"});
+    for (const std::initializer_list<const char*> block :
+         {std::initializer_list<const char*>{"layer.smartObjects.convertToSmartObject", "layer.maskAllObjects"},
+          std::initializer_list<const char*>{"layer.layerStyle.copyLayerStyle", "layer.layerStyle.clear"},
+          std::initializer_list<const char*>{"layer.rasterize.layerStyle"},
+          std::initializer_list<const char*>{"layer.copyCSS", "layer.copySvg"}}) {
+        sep();
+        if (!offer(block)) v.pop_back();
+    }
     return v;
 }
 

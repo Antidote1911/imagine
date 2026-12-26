@@ -1277,6 +1277,117 @@ std::optional<std::tuple<std::vector<bool>, Gmm, Gmm>> backdropPass(const Work& 
 
 } // namespace
 
+namespace {
+
+// Côté droit du contour le plus court regardé, et longueur sur laquelle le contour doit continuer après ses deux bouts
+constexpr int MIN_SIDE = 4;
+
+// Morceau droit du contour d'une région, en pixels de sa boîte : entre les lignes across - 1 et across, de start à end
+struct Side {
+    bool horizontal;
+    int across, start, end;
+};
+
+// Côtés d'au moins MIN_SIDE pixels qui finissent au bord de la boîte ou à un coin dont l'autre côté est aussi long
+std::vector<Side> straightSides(const std::vector<uint8_t>& mask, int w, int h)
+{
+    // Contour entre un pixel et celui d'avant : 0 sans contour, sinon lequel des deux est sélectionné
+    const auto step = [&](bool horizontal, int across, int along) {
+        const int x = horizontal ? along : across, y = horizontal ? across : along;
+        const size_t i = static_cast<size_t>(y) * w + x, before = i - static_cast<size_t>(horizontal ? w : 1);
+        return int(mask[i] > 127) - int(mask[before] > 127);
+    };
+    std::vector<Side> sides;
+    for (const bool horizontal : {true, false}) {
+        const int len = horizontal ? w : h, lines = horizontal ? h : w;
+        const auto corner = [&](int across, int along) {
+            if (along == 0 || along == len) return true;
+            const auto runs = [&](int from, int to, int first) {
+                const int d = step(!horizontal, along, first);
+                if (!d) return false;
+                for (int c = from; c < to; ++c)
+                    if (step(!horizontal, along, c) != d) return false;
+                return true;
+            };
+            const bool after = across + MIN_SIDE <= lines && runs(across, across + MIN_SIDE, across);
+            const bool before = across >= MIN_SIDE && runs(across - MIN_SIDE, across, across - 1);
+            return after != before;
+        };
+        for (int across = 1; across < lines; ++across)
+            for (int start = 0; start < len;) {
+                const int d = step(horizontal, across, start);
+                int end = start + 1;
+                while (end < len && step(horizontal, across, end) == d) ++end;
+                if (d && end - start >= MIN_SIDE && corner(across, start) && corner(across, end)) sides.push_back({horizontal, across, start, end});
+                start = end;
+            }
+    }
+    return sides;
+}
+
+// L'image change-t-elle d'un coup tout le long du côté : le pas du dernier pixel dehors au premier dedans vaut au moins
+// dix fois ce que le pixel suivant ajoute de part et d'autre
+bool isHardStep(const QuickSampler& sampler, Rect canvas, Rect box, const Side& s)
+{
+    const Rect strip = (s.horizontal ? Rect{box.x + s.start, box.y + s.across - 2, s.end - s.start, 4}
+                                     : Rect{box.x + s.across - 2, box.y + s.start, 4, s.end - s.start}).intersected(canvas);
+    const Work im = sample(sampler, strip, 1);
+    // Au bord du document, la ligne à deux pixels répète la plus proche
+    const int first = s.horizontal ? strip.y : strip.x, last = (s.horizontal ? strip.bottom() : strip.right()) - 1;
+    const int at = (s.horizontal ? box.y : box.x) + s.across;
+    const auto px = [&](int along, int line) {
+        const int l = std::clamp(line, first, last) - first;
+        return s.horizontal ? im.px[static_cast<size_t>(l) * im.w + along] : im.px[static_cast<size_t>(along) * im.w + l];
+    };
+    const auto diff = [](const Rgb& a, const Rgb& b) { return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])}); };
+    for (int a = 0; a < s.end - s.start; ++a) {
+        const float edge = diff(px(a, at - 1), px(a, at));
+        const float beside = std::max(diff(px(a, at - 2), px(a, at - 1)), diff(px(a, at), px(a, at + 1)));
+        if (edge <= 0 || beside * 10 > edge) return false;
+    }
+    return true;
+}
+
+// Retire le lissage d'un pixel de finish() le long des côtés droits où l'image passe d'une couleur à l'autre sans pixel
+// entre les deux : la sélection finit juste à l'objet (PhotoCraft #31679). Bords doux, inclinés et courbes restent lissés
+void crispStraightEdges(const QuickSampler& sampler, Rect canvas, QuickRegion& region)
+{
+    const int w = region.bounds.w, h = region.bounds.h;
+    std::vector<uint8_t>& mask = region.coverage;
+    std::vector<Side> sides = straightSides(mask, w, h);
+    std::erase_if(sides, [&](const Side& s) { return !isHardStep(sampler, canvas, region.bounds, s); });
+    if (sides.empty()) return;
+    // Par pixel : son bord du haut (1) ou de gauche (2) est sur un de ces côtés
+    std::vector<uint8_t> hard(mask.size());
+    for (const Side& s : sides)
+        for (int a = s.start; a < s.end; ++a) {
+            if (s.horizontal) hard[static_cast<size_t>(s.across) * w + a] |= 1;
+            else hard[static_cast<size_t>(a) * w + s.across] |= 2;
+        }
+    const auto selected = [&](int x, int y) { return mask[static_cast<size_t>(y) * w + x] > 127; };
+    // Le lissage mêle un pixel à ses 3 × 3 voisins : il part là où tout le contour entre eux est sur des côtés nets
+    const auto onlyHard = [&](int x, int y) {
+        const int x0 = std::max(x - 1, 0), y0 = std::max(y - 1, 0), x1 = std::min(x + 1, w - 1), y1 = std::min(y + 1, h - 1);
+        for (int ny = y0; ny <= y1; ++ny)
+            for (int nx = x0; nx <= x1; ++nx) {
+                const bool v = selected(nx, ny);
+                const uint8_t e = hard[static_cast<size_t>(ny) * w + nx];
+                if (ny != y0 && selected(nx, ny - 1) != v && !(e & 1)) return false;
+                if (nx != x0 && selected(nx - 1, ny) != v && !(e & 2)) return false;
+            }
+        return true;
+    };
+    for (const Side& s : sides)
+        for (int a = std::max(s.start - 1, 0); a < std::min(s.end + 1, s.horizontal ? w : h); ++a)
+            for (const int b : {s.across - 1, s.across}) {
+                const int x = s.horizontal ? a : b, y = s.horizontal ? b : a;
+                // Reste de son côté du milieu : les pixels suivants voient le même contour
+                if (onlyHard(x, y)) mask[static_cast<size_t>(y) * w + x] = selected(x, y) ? 255 : 0;
+            }
+}
+
+} // namespace
+
 std::optional<QuickRegion> selectSubject(const QuickSampler& sampler, int width, int height)
 {
     if (width < 4 || height < 4) return std::nullopt;
@@ -1309,7 +1420,10 @@ std::optional<QuickRegion> selectSubject(const QuickSampler& sampler, int width,
     Gmm fg = models->first, bg = models->second;
     if (auto second = backdropPass(im, low)) std::tie(low, fg, bg) = std::move(*second);
     low = fillHolesByModel(low, im, fg, bg, 0.05f, 0.002f);
-    return finish(sampler, canvas, step, low, w, h, &fg, &bg);
+    auto region = finish(sampler, canvas, step, low, w, h, &fg, &bg);
+    if (!region) return std::nullopt;
+    crispStraightEdges(sampler, canvas, *region);
+    return trimRegion(std::move(*region));
 }
 
 namespace {

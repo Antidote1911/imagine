@@ -236,13 +236,13 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
     px[a] = o[3];
 }
 
-void paintPixelFill(const DocumentColor& c, float* px, const PaintColor& color, float fill, BlendMode mode, bool keepAlpha)
+void paintPixelFill(const DocumentColor& c, float* px, const PaintColor& color, float fill, BlendMode mode, bool keepAlpha, PaintMix mix)
 {
     const auto a = static_cast<size_t>(c.format.colors());
     const float over = color.native[a], ab = px[a];
     if (fill <= 0.f || over <= 0.f || (keepAlpha && ab <= 0.f)) return;
-    const PxF d = pixelToRgba(c.format, px, c.cmyk.get());
-    const Rgb cb{d[0], d[1], d[2]}, cs{color.rgba[0], color.rgba[1], color.rgba[2]};
+    const PxF d = pixelToRgba(c.format, px, c.cmyk.get()), s = mix == PaintMix::Brush ? pixelToRgba(c.format, color.native.data(), c.cmyk.get()) : color.rgba;
+    const Rgb cb{d[0], d[1], d[2]}, cs{s[0], s[1], s[2]};
     const Rgb b = blendExactFill(mode, cb, cs, fill, {});
     PxF o{0, 0, 0, ab};
     if (keepAlpha) { // la couleur que prend un pixel opaque, sous l'alpha d'origine

@@ -772,6 +772,8 @@ Distance:	Afstand:
 Distort	Vervormen
 Distortion:	Vervorming:
 Distribute	Verdelen
+Distribute Horizontally	Horizontaal verdelen
+Distribute Vertically	Verticaal verdelen
 Distribute horizontally	Horizontaal verdelen
 Distribute vertically	Verticaal verdelen
 Distribution	Verdeling
@@ -2054,6 +2056,7 @@ Rename	Hernoemen
 Rename Group…	Groep hernoemen…
 Rename Layer	Laag hernoemen
 Rename Layer…	Laag hernoemen…
+Rename Tool Preset…	Gereedschapsvoorinstelling hernoemen…
 Rename...	Hernoemen…
 Rename…	Hernoemen…
 Render	Renderen

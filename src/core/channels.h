@@ -87,6 +87,10 @@ LayerMask channelFromSelection(const Mask& selection);
 Mask selectionFromColorChannel(const Document& doc, int channel);
 
 // ---------------------------------------------------------------- menu du panneau Couches (PhotoCraft spot.rs)
+// Image › Mode › Niveaux de gris avec une seule couche ciblée (PhotoCraft #29064) : elle devient toute l'image, sans
+// conversion, avec le profil gris de travail ; calques et autres couches partent. color : une couche de couleur, sinon la
+// couche alpha alpha (un ton direct se lit en ton). Faux depuis un mode sans couleurs à perdre ou sans cette couche
+bool extractChannel(Document& doc, int color, int alpha, const std::string& background);
 // Diviser les couches : un document en niveaux de gris par couche de couleur puis par couche alpha, de même
 // profondeur et résolution. Rien si l'image a plus d'un calque ou un groupe (canSplit).
 bool canSplit(const Document& doc);

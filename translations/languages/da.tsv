@@ -798,6 +798,8 @@ Distance:	Afstand:
 Distort	Forvræng
 Distortion:	Forvrængning:
 Distribute	Fordel
+Distribute Horizontally	Fordel vandret
+Distribute Vertically	Fordel lodret
 Distribute horizontally	Fordel vandret
 Distribute vertically	Fordel lodret
 Distribution	Fordeling
@@ -2090,6 +2092,7 @@ Rename	Omdøb
 Rename Group…	Omdøb gruppe…
 Rename Layer	Omdøb lag
 Rename Layer…	Omdøb lag…
+Rename Tool Preset…	Omdøb værktøjsforudindstilling…
 Rename...	Omdøb…
 Rename…	Omdøb…
 Render	Gengiv

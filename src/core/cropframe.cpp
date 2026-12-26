@@ -1,6 +1,7 @@
 #include "cropframe.h"
 
 #include "heal.h"
+#include "pixelkinds.h"
 
 #include <algorithm>
 #include <array>
@@ -328,6 +329,8 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
         if (targets.base >= 0) heldBase = doc.layer(targets.base);
         if (targets.own >= 0) heldOwn = doc.layer(targets.own);
     }
+    // Un calque aux pixels tout à fait opaques ou transparents se prolonge en pixels opaques ; un cadre tourné adoucit ses
+    // bords, ses pixels d'avant décident (PhotoCraft #28489)
     if (turned) {
         const PointD c = turnedAbout({r.x + r.w / 2.0, r.y + r.h / 2.0}, {w0 / 2.0, h0 / 2.0}, -frame.angle);
         rotateDocument(doc, -frame.angle, Resample::Bicubic);

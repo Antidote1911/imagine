@@ -785,6 +785,8 @@ Distance:	Udaljenost:
 Distort	Izobličenje
 Distortion:	Izobličenje:
 Distribute	Raspodeli
+Distribute Horizontally	Raspodeli horizontalno
+Distribute Vertically	Raspodeli vertikalno
 Distribute horizontally	Raspodeli horizontalno
 Distribute vertically	Raspodeli vertikalno
 Distribution	Raspodela
@@ -2074,6 +2076,7 @@ Rename	Preimenuj
 Rename Group…	Preimenuj grupu…
 Rename Layer	Preimenuj sloj
 Rename Layer…	Preimenuj sloj…
+Rename Tool Preset…	Preimenuj šablon alatke…
 Rename...	Preimenuj…
 Rename…	Preimenuj…
 Render	Renderovanje

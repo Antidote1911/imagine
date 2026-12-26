@@ -3,7 +3,8 @@
 // - dilater : distance euclidienne au bord, rayon r entièrement pris, bord adouci d'un pixel ;
 // - contracter : chaque pixel prend la plus petite valeur d'un octogone autour de lui, |dx| et |dy| ≤ r et
 //   |dx| + |dy| ≤ r + r / 2 (mesures de Photoshop) ; un bord adouci garde sa pente, un bord franc reste franc ;
-// - cadre : bande de 2 r centrée sur le bord, pleine au bord et nulle à r pixels de part et d'autre ;
+// - cadre : bande de 2 r centrée sur le bord, pleine au bord et nulle à r pixels de part et d'autre ; autour d'un seul
+//   rectangle et jusqu'à 20 px, des niveaux entiers, et un seul pixel plein pour une largeur impaire ;
 // - lisser : moyenne sur un carré de rayon r, puis seuil à 50 % ;
 // - contour progressif : flou gaussien de sigma = rayon (corrigé sous 1 px), tronqué à 3 sigma.
 // atCanvasBounds : « Appliquer l'effet aux limites de la zone de travail » ; sinon la sélection se prolonge
@@ -26,8 +27,9 @@ Mask featherSelection(const Mask& m, float radius, bool atCanvasBounds);
 
 // Edition › Contour : la bande de width pixels le long du bord de edge (règle de PhotoCraft) ; location 0 :
 // Intérieur, 1 : Centre (le pixel impair à l'intérieur), 2 : Extérieur. Le bord du document compte comme un
-// bord de sélection (Tout sélectionner puis Contour intérieur encadre l'image).
-Mask strokeBand(const Mask& edge, int width, int location);
+// bord de sélection (Tout sélectionner puis Contour intérieur encadre l'image). ofLayer : edge est l'alpha du calque, sans
+// sélection ; un bord transparent à moitié donne un contour à moitié.
+Mask strokeBand(const Mask& edge, int width, int location, bool ofLayer = false);
 
 // true si au moins un pixel est sélectionné à 50 % ou plus (le contour de la sélection est alors visible).
 bool hasVisibleOutline(const Mask& m);

@@ -770,6 +770,8 @@ Distance:	Odległość:
 Distort	Zniekształć
 Distortion:	Zniekształcenie:
 Distribute	Rozmieść równomiernie
+Distribute Horizontally	Rozmieść w poziomie
+Distribute Vertically	Rozmieść w pionie
 Distribute horizontally	Rozmieść w poziomie
 Distribute vertically	Rozmieść w pionie
 Distribution	Rozkład
@@ -2051,6 +2053,7 @@ Rename	Zmień nazwę
 Rename Group…	Zmień nazwę grupy…
 Rename Layer	Zmień nazwę warstwy
 Rename Layer…	Zmień nazwę warstwy…
+Rename Tool Preset…	Zmień nazwę ustawienia wstępnego narzędzia…
 Rename...	Zmień nazwę…
 Rename…	Zmień nazwę…
 Render	Renderowanie

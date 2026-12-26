@@ -728,10 +728,18 @@ void MainWindow::openAsSmartObject(const QString& given)
         doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
-    // Un document sans titre « nom-1 », le numéro suivant tant qu'un document ouvert porte ce nom (règle de PhotoCraft)
+    // Un document sans titre « nom-N » : le numéro après le plus grand des documents sans titre ouverts sous ce nom, sans
+    // reprendre un nom pris (PhotoCraft #28389)
     const QString stem = QFileInfo(path).completeBaseName();
     QString name;
-    for (int n = 1;; ++n) {
+    quint64 first = 1;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (CanvasWidget* other = canvasAt(i); other && other->session()->path().isEmpty() && other->session()->title().startsWith(stem + QLatin1Char('-'))) {
+            bool number = false;
+            const quint64 n = other->session()->title().mid(stem.size() + 1).toULongLong(&number);
+            if (number && n >= first && n < std::numeric_limits<quint64>::max()) first = n + 1;
+        }
+    for (quint64 n = first;; ++n) {
         name = QStringLiteral("%1-%2").arg(stem).arg(n);
         bool used = false;
         for (int i = 0; i < tabs_->count() && !used; ++i)

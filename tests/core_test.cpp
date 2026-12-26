@@ -7153,6 +7153,68 @@ static void testSharedDabs()
     CHECK(was != now);
 }
 
+// Recadrage à contenu pris en compte : un calque aux pixels tout à fait opaques ou transparents se prolonge en pixels opaques,
+// dont le fond ne transparaît pas (PhotoCraft #28489)
+static void testCropFillStaysOpaque()
+{
+    for (const double angle : {0.0, 10.0}) {
+        std::array<Rgba8, 2> seen;
+        for (int below = 0; below < 2; ++below) {
+            Document d(80, 60);
+            d.addLayer("Fond");
+            d.layer(0).background = true;
+            d.layer(0).pixels.fillRect({0, 0, 80, 60}, below ? Rgba8{0, 128, 128, 255} : Rgba8{255, 128, 0, 255});
+            d.addLayer("Blocs");
+            Layer& l = d.layer(1);
+            l.pixels.fillRect({20, 15, 20, 15}, {255, 0, 0, 255});
+            l.pixels.fillRect({40, 15, 20, 15}, {0, 255, 0, 255});
+            l.pixels.fillRect({20, 30, 20, 15}, {0, 0, 255, 255});
+            l.pixels.fillRect({40, 30, 20, 15}, {255, 255, 0, 255});
+            d.setActive(1);
+            CHECK(cropToFrame(d, angle == 0 ? CropFrame{0, 0, 100, 60} : CropFrame{0, 0, 80, 60, angle}, true, true).filled);
+            const Rect area = angle == 0 ? Rect{80, 0, 20, 60} : Rect{0, 0, 4, 4};
+            int partial = 0, opaque = 0;
+            for (int y = area.y; y < area.bottom(); ++y)
+                for (int x = area.x; x < area.right(); ++x) {
+                    const int a = d.layer(1).pixelAt(x, y).a;
+                    partial += a > 0 && a < 255;
+                    opaque += a == 255;
+                }
+            CHECK(partial == 0 && opaque == area.w * area.h);
+            d.composite({area.x + 1, area.y + 1, 1, 1}, reinterpret_cast<uint8_t*>(&seen[static_cast<size_t>(below)]), 4);
+        }
+        CHECK(seen[0] == seen[1]);
+    }
+}
+
+// Formes d'origine « à faible flux » et réglages d'une forme prédéfinie qui porte ceux de l'outil (PhotoCraft #27094, #28235)
+static void testFaintPresets()
+{
+    const auto& presets = builtinBrushPresets();
+    const auto alphaOf = [&](const char* name, float pressure) {
+        BrushSettings current;
+        current.flow = 1;
+        BrushSettings b = pickPreset(*std::ranges::find(presets, name, &BrushPreset::name), current);
+        b.smoothing.amount = 0;
+        Plane plane;
+        BrushStroke stroke(plane, b, {0, 0, 0, 255}, false, {0, 0, 400, 400});
+        stroke.begin(200, 200, pressure);
+        stroke.finish();
+        return static_cast<int>(plane.pixelAt(200, 200).a);
+    };
+    // L'outil à plein flux reste faible : la forme porte sa part de flux
+    const int air = alphaOf("Aérographe flou", 1);
+    CHECK(air > 10 && air < 60);
+    CHECK(alphaOf("Aérographe Flux selon la pression", 1) < 80);
+    BrushPreset own{"Lissée", "", {.size = 20}};
+    own.brush.smoothing.amount = 0.6f;
+    BrushSettings current;
+    current.smoothing.amount = 0.1f;
+    CHECK(pickPreset(own, current).smoothing.amount == 0.1f);
+    own.capturesToolSettings = true;
+    CHECK(pickPreset(own, current).smoothing.amount == 0.6f);
+}
+
 static void testBrushPresets()
 {
     const auto& presets = builtinBrushPresets();
@@ -9663,6 +9725,22 @@ static void testGeometry()
         s.items.push_back({.kind = FxKind::Stroke, .size = 1.4f});
         s.items.push_back({.kind = FxKind::Satin, .distance = 200, .size = 10});
         CHECK(scaleStyleRounded(s, 100).items[1].size == 1.4f);
+        // Coller un style garde sa taille imprimée ; l'arrondi d'un fichier ne compte pas (PhotoCraft #30534)
+        CHECK(printedPercent(72, 72.009) == 100 && printedPercent(72, 71.9956) == 100 && printedPercent(300, 299.9994) == 100);
+        CHECK(std::abs(printedPercent(1, 1.009) - 100.9) < 1e-6 && printedPercent(0, 144) == 100);
+        {
+            LayerStyle p;
+            p.items.resize(2);
+            p.items[0].kind = FxKind::Stroke;
+            p.items[0].size = 3;
+            p.items[1].kind = FxKind::BevelEmboss;
+            p.items[1].size = 5;
+            const double cases[][4] = {{72, 144, 6, 10}, {72, 72, 3, 5}, {72, 300, 13, 21}, {300, 150, 2, 3}};
+            for (const auto& k : cases) {
+                const auto out = scaleStyleRounded(p, printedPercent(k[0], k[1])).items;
+                CHECK(out[0].size == float(k[2]) && out[1].size == float(k[3]));
+            }
+        }
         auto half = scaleStyleRounded(s, 50).items;
         CHECK(half[0].distance == 2 && half[0].size == 4 && half[1].size == 1);
         CHECK(scaleStyleRounded(s, 35).items[2].size == 4);
@@ -10655,6 +10733,96 @@ static void testGroups()
 
     // Fusionner : un calque ne fusionne qu'avec un calque frère ; un groupe devient un calque
     CHECK(!d.canMergeDown(1) && d.canMergeDown(2) && d.canMergeDown(3));
+    { // Fusionner avec le calque inférieur, grisé (PhotoCraft #27146)
+        Document m(8, 8);
+        Layer low, up;
+        low.pixels.fillRect({0, 0, 8, 8}, {255, 0, 0, 255});
+        up.pixels.fillRect({0, 0, 8, 8}, {0, 0, 255, 255});
+        m.restore({low, up}, 1);
+        CHECK(!m.mergeDownRefused(1) && m.mergeDownRefused(0));
+        for (const int k : {0, 1}) {
+            m.layer(k).visible = false;
+            CHECK(m.mergeDownRefused(1));
+            m.layer(k).visible = true;
+            m.layer(k).locks = LockAll;
+            CHECK(m.mergeDownRefused(1));
+            m.layer(k).locks = LockPixels;
+            CHECK(!m.mergeDownRefused(1));
+            m.layer(k).locks = 0;
+        }
+        m.layer(1).text = std::make_shared<const TextContent>();
+        CHECK(!m.mergeDownRefused(1));
+        m.layer(0).shape = true;
+        CHECK(m.mergeDownRefused(1));
+    }
+    // Fusionner le masque d'écrêtage : la base garde effets, Fond et mode, son masque est appliqué, l'image ne change pas
+    // (PhotoCraft #18481, #18936)
+    for (int kase = 0; kase < 4; ++kase) {
+        Document m(50, 40);
+        Layer back, base, over, hidden;
+        back.name = "fond";
+        back.background = true;
+        back.pixels.fillRect({0, 0, 50, 40}, {255, 255, 255, 255});
+        base.name = "rouge";
+        base.pixels.fillRect({5, 5, 30, 25}, {200, 30, 30, 255});
+        over.name = "dessus";
+        over.clipped = true;
+        over.opacity = 180;
+        over.pixels.fillRect({0, 0, 20, 40}, {20, 90, 220, 255});
+        hidden = over;
+        hidden.uid = newLayerUid();
+        hidden.visible = false;
+        if (kase == 1) {
+            Effect e;
+            e.kind = FxKind::DropShadow;
+            LayerStyle fx;
+            fx.items = {e};
+            base.style = std::make_shared<const LayerStyle>(fx);
+            base.fillOpacity = 128;
+            base.blend = BlendMode::Multiply;
+            base.opacity = 200;
+        }
+        if (kase == 2) {
+            LayerMask mask(255);
+            mask.pixels.fillRect({25, 0, 25, 40}, {0, 0, 0, 255});
+            base.mask = mask;
+        }
+        std::vector<Layer> stack{back, base, over, hidden};
+        if (kase == 3) {
+            Layer g;
+            g.group = true;
+            g.blend = BlendMode::PassThrough;
+            for (size_t k = 1; k < 4; ++k) stack[k].depth = 1;
+            stack.push_back(g);
+        }
+        m.restore(stack, 1);
+        const auto image = [&] {
+            std::vector<uint8_t> px(50 * 40 * 4);
+            m.composite(m.bounds(), px.data(), 50 * 4);
+            return px;
+        };
+        const auto before = image();
+        CHECK(m.canMergeClipping(1) && !m.canMergeClipping(2) && !m.canMergeClipping(0));
+        CHECK(m.mergeClipping(1));
+        const auto after = image();
+        int worst = 0;
+        for (size_t k = 0; k < before.size(); ++k) worst = std::max(worst, std::abs(int(before[k]) - after[k]));
+        CHECK(worst <= 1);
+        CHECK(m.layerCount() == (kase == 3 ? 3 : 2) && m.layer(1).name == "rouge" && !m.layer(1).mask && m.layer(1).depth == (kase == 3));
+        CHECK(m.layer(1).uid == base.uid && m.layer(1).style == base.style && m.layer(1).fillOpacity == base.fillOpacity && m.layer(1).blend == base.blend);
+    }
+    {
+        Document m(8, 8); // ce que le résultat ne peut pas porter : la commande ordinaire reste
+        Layer a, b;
+        b.clipped = true;
+        a.advanced.blendClipped = false;
+        m.restore({a, b}, 0);
+        CHECK(!m.canMergeClipping(0));
+        a.advanced = {};
+        a.visible = false;
+        m.restore({a, b}, 0);
+        CHECK(!m.canMergeClipping(0));
+    }
     const std::vector<uint8_t> before = [&] {
         std::vector<uint8_t> px(100 * 100 * 4);
         d.composite(d.bounds(), px.data(), 400);
@@ -10846,6 +11014,27 @@ static void testSelectModify()
     for (int i = 0; i < 8; ++i) bandOk = bandOk && std::abs(band.at(6 + i, 15) - expect[i]) <= 1;
     CHECK(bandOk);
     CHECK(band.at(15, 15) == 0 && band.at(5, 15) == 0);
+    // Autour d'un rectangle, les largeurs jusqu'à 20 px : un seul pixel plein, dedans, pour les impaires (PhotoCraft #26935)
+    {
+        const Mask box = Mask::rect(400, 300, {100, 100, 200, 100});
+        const int steps[20] = {128, 128, 64, 64, 43, 43, 32, 32, 26, 26, 21, 21, 18, 18, 16, 16, 14, 14, 13, 13};
+        for (int width = 1; width <= 20; ++width) {
+            const Mask b = borderSelection(box, width);
+            const bool odd = width % 2 == 1;
+            CHECK(b.at(100, 150) == 255 && b.at(99, 150) == (odd ? 255 - steps[width - 1] : 255));
+            CHECK(b.at(100 - width, 150) > 0 && b.at(99 - width, 150) == 0 && b.at(199, 150) == (width < 100 ? 0 : 255));
+            CHECK(b.at(99 + width, 150) > 0 && b.at(100 + width + (odd ? 1 : 0), 150) == 0);
+            for (int x = 100; x < 99 + std::max(width, 2); ++x) CHECK(b.at(x, 150) - b.at(x + 1, 150) == steps[width - 1]);
+        }
+        const Mask three = borderSelection(box, 3);
+        CHECK(three.at(98, 150) == 127 && three.at(99, 150) == 191 && three.at(101, 150) == 191 && three.at(200, 98) == 127 && three.at(200, 99) == 191);
+        // Une autre forme et plus de 20 px gardent la pente droite
+        Mask hole = box;
+        hole.combine(Mask::rect(400, 300, {200, 140, 20, 20}), Mask::Op::Subtract);
+        const Mask linear = borderSelection(hole, 3), wide = borderSelection(box, 21);
+        CHECK(linear.at(99, 150) == 255 && linear.at(98, 150) == 170 && linear.at(97, 150) == 85);
+        CHECK(wide.at(99, 150) == 255 && wide.at(98, 150) == 243);
+    }
     // Lisser : une poussière isolée disparaît, le rectangle reste
     Mask speck = rect;
     speck.combine(Mask::rect(50, 50, {40, 40, 1, 1}), Mask::Op::Add);
@@ -12606,6 +12795,26 @@ static void testSpatialAdjustments()
     CHECK(blocks.size() == 1 && blocks.front().key == "vibA");
     const auto read = psd::parseAdjustment("vibA", *blocks.front().data, nullptr, ctx);
     CHECK(read && read->temperature == -29 && read->tint == 8 && read->vibrance == 100);
+    // L'ordre de Photoshop, sans les valeurs nulles une fois arrondies (PhotoCraft #28978)
+    const auto keys = [&](float vibrance, float saturation, float temperature, float tint) {
+        Adjustment a = color;
+        a.vibrance = vibrance;
+        a.vibranceSaturation = saturation;
+        a.temperature = temperature;
+        a.tint = tint;
+        const auto one = psd::writeAdjustment(a, ctx);
+        const std::string bytes(one.front().data->begin(), one.front().data->end());
+        std::string order;
+        std::vector<std::pair<size_t, char>> at;
+        for (const auto& [name, letter] : {std::pair{"temperature", 't'}, std::pair{"tint", 'i'}, std::pair{"vibrance", 'v'}, std::pair{"Strt", 's'}})
+            if (const size_t p = bytes.find(name); p != std::string::npos) at.emplace_back(p, letter);
+        std::ranges::sort(at);
+        for (const auto& [p, letter] : at) order += letter;
+        return order;
+    };
+    CHECK(keys(20, -5, 60, -40) == "tivs");
+    CHECK(keys(40, 0, 30, 0) == "tv" && keys(0, 12, 0, 0) == "s");
+    CHECK(keys(0.4f, -0.3f, 0.2f, -0.4f).empty());
     auto truncated = encodeAdjustment(color);
     CHECK(!decodeAdjustment(truncated.data(), truncated.size() - 1));
     Adjustment invalid{.kind = K::Grain};
@@ -17480,6 +17689,7 @@ static void testArtHistoryStrokes()
     {
         // Serré moyen, 12 px, Zone 50
         ArtHistorySettings s{.size = 12, .hardness = 1, .style = ArtStyle::TightMedium, .seed = 0xA7B157E0u ^ 3u};
+        s.spacing = 0.7f; // le pas de ces mesures
         const ArtStrokes g = generate(s, points, light);
         CHECK(g.strokes.size() == 66 && g.dabs.size() == 523);
         const ArtStroke a = g.strokes[1], b = g.strokes.back();
@@ -17491,13 +17701,14 @@ static void testArtHistoryStrokes()
     {
         // Lâche long, pointe douce, pression sur la taille : l'évènement sans pression ne produit rien
         ArtHistorySettings s{.size = 21, .opacity = 0.6f, .area = 30, .style = ArtStyle::LooseLong, .seed = 0xA7B157E0u ^ 13u, .pressureSize = true};
+        s.spacing = 0.7f;
         const ArtStrokes g = generate(s, points, light);
         CHECK(g.strokes.size() == 15 && g.dabs.size() == 213);
         const ArtStroke a = g.strokes[0], b = g.strokes.back();
         CHECK(a.len == 15 && near(a.sigma, 3.32f) && near(g.dabs[a.first].radius, 8.4f));
         CHECK(near(g.dabs[a.first + 14].x, 204.59906f) && near(g.dabs[a.first + 14].y, 35.243088f) && near(g.dabs[a.first + 14].theta, -0.17170718f));
         CHECK(b.len == 13 && near(b.x, 104.72761f) && near(g.dabs[b.first].radius, 4.2f) && near(g.dabs[b.first + 12].y, 159.03532f));
-        painted(s, {{60, 80, {34, 108, 98, 255}}, {100, 75, {39, 94, 132, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {54, 103, 153, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
+        painted(s, {{60, 80, {34, 108, 98, 255}}, {100, 75, {39, 94, 132, 255}}, {130, 88, {40, 90, 140, 255}}, {160, 60, {53, 103, 151, 255}}, {200, 60, {56, 95, 181, 255}}, {180, 100, {40, 90, 140, 255}}, {150, 145, {40, 90, 140, 255}}, {100, 165, {42, 97, 146, 255}}, {30, 30, {40, 90, 140, 255}}});
     }
     // Lâche bouclé, grande pointe, Tolérance 15, pression sur la taille et l'opacité
     painted({.size = 55, .hardness = 1, .area = 120, .tolerance = 0.15f, .style = ArtStyle::LooseCurl, .seed = 0xA7B157E0u ^ 23u, .pressureSize = true, .pressureOpacity = true},
@@ -21378,6 +21589,32 @@ static void testObjectSelection()
     const auto subject = selectSubject(sampler, W, H);
     CHECK(subject && std::abs(area(*subject) - disc) < disc * 0.1);
     CHECK(subject && at(*subject, 100, 90) == 255 && at(*subject, 10, 10) == 0);
+    // Un bord droit et net est pris exactement ; une rampe et une pente gardent leur pixel doux (PhotoCraft #31679)
+    const auto redOnWhite = [](auto cover) {
+        return QuickSampler([cover](Rect box, std::vector<std::array<float, 4>>& out) {
+            out.clear();
+            for (int y = box.y; y < box.bottom(); ++y)
+                for (int x = box.x; x < box.right(); ++x) {
+                    const float c = cover(x, y);
+                    out.push_back({1 + (200 / 255.f - 1) * c, 1 + (30 / 255.f - 1) * c, 1 + (30 / 255.f - 1) * c, 1});
+                }
+        });
+    };
+    const auto exact = selectSubject(redOnWhite([](int x, int y) { return x >= 120 && x < 280 && y >= 80 && y < 220 ? 1.f : 0.f; }), 400, 300);
+    CHECK(exact && exact->bounds == (Rect{120, 80, 160, 140}));
+    CHECK(exact && std::ranges::all_of(exact->coverage, [](uint8_t v) { return v == 255; }));
+    const auto ramp = selectSubject(redOnWhite([](int x, int y) {
+        return std::clamp((std::min({x - 120, 279 - x, y - 80, 219 - y}) + 3) / 6.f, 0.f, 1.f); }), 400, 300);
+    const auto slope = selectSubject(redOnWhite([](int x, int y) { return x >= 120 && x < 280 && y >= 80 + (x - 120) / 10 && y < 220 ? 1.f : 0.f; }), 400, 300);
+    for (const auto* q : {&ramp, &slope}) {
+        CHECK(q->has_value());
+        if (!*q) continue;
+        int soft = 0;
+        for (int x = 140; x < 260; ++x)
+            for (int y = 60; y < 120; ++y)
+                if (at(**q, x, y) > 5 && at(**q, x, y) < 250) { ++soft; break; }
+        CHECK(soft == 120);
+    }
     // Afficher tous les objets : deux disques, le fond et un objet transparent. Une seule lecture de
     // l'image de travail, même quand les points de la grille rencontrent plusieurs fois le même objet.
     int fullReads = 0;
@@ -22203,6 +22440,194 @@ static void testChannelsByMode()
     const Rgba8 now = spot.layer(0).pixelAt(3, 3);
     const float c = was.b / 255.f, over = 0.4f * s.color[2] + 0.6f * c * s.color[2];
     CHECK(spot.channels.empty() && std::abs(now.b - over * 255) < 0.6f && spot.layer(0).pixelAt(60, 3) == right && spot.layer(0).background);
+}
+
+// Calque › Disposition sur plusieurs calques, et glisser de plusieurs calques d'écrêtage (PhotoCraft #30463, #2203)
+static void testArrangeSeveral()
+{
+    using V = std::vector<std::string>;
+    constexpr int front = std::numeric_limits<int>::max(), back = std::numeric_limits<int>::min();
+    const auto words = [](const std::string& s) {
+        std::istringstream in(s);
+        V out;
+        for (std::string w; in >> w;) out.push_back(w);
+        return out;
+    };
+    // Du bas vers le haut : « * » écrêté, « - » dans le groupe qui suit, « / » un groupe, « F » un calque filtre
+    const auto stack = [&](const std::string& spec) {
+        Document d(8, 8);
+        std::vector<Layer> v;
+        for (std::string w : words(spec)) {
+            Layer l;
+            while (w.front() == '-') w.erase(0, 1), ++l.depth;
+            if (w.back() == '*') w.pop_back(), l.clipped = true;
+            if (w.back() == '/') w.pop_back(), l.group = true;
+            l.name = w;
+            l.uid = newLayerUid();
+            if (w == "F") l.filterLayer = std::make_shared<const FilterLayer>(FilterLayer{.kind = FilterLayer::Kind::GaussianBlur, .params = {4, 0, 0}});
+            if (w == "Fond") l.background = true;
+            v.push_back(std::move(l));
+        }
+        d.restore(std::move(v), 0);
+        return d;
+    };
+    const auto names = [](const Document& d) {
+        std::string out;
+        for (int i = 0; i < d.layerCount(); ++i) {
+            const Layer& l = d.layer(i);
+            out += (i ? " " : "") + std::string(static_cast<size_t>(l.depth), '-') + l.name + (l.group ? "/" : "") + (l.clipped ? "*" : "");
+        }
+        return out;
+    };
+    const auto find = [](const Document& d, const std::string& name) {
+        for (int i = 0; i < d.layerCount(); ++i)
+            if (d.layer(i).name == name) return i;
+        return -1;
+    };
+    const auto choose = [&](Document& d, const V& select) { // le dernier est actif
+        for (int i = 0; i < d.layerCount(); ++i) d.layer(i).selected = false;
+        d.setActive(find(d, select.back()));
+        for (const std::string& n : select) d.layer(find(d, n)).selected = true;
+    };
+    const std::string all = "Fond A B C -G2 -G1 Grp/ D E";
+    struct Case { std::string spec; V select; int delta; std::string want; };
+    const std::vector<Case> cases{
+        {all, {"A", "C"}, front, "Fond B -G2 -G1 Grp/ D E A C"},
+        {all, {"B", "D"}, front, "Fond A C -G2 -G1 Grp/ E B D"},
+        {all, {"B", "D"}, back, "Fond B D A C -G2 -G1 Grp/ E"},
+        {all, {"B", "D"}, 1, "Fond A C -G2 -G1 Grp/ E B D"},
+        {all, {"B", "D"}, -1, "Fond B D A C -G2 -G1 Grp/ E"},
+        {all, {"A", "C"}, -1, "Fond A C B -G2 -G1 Grp/ D E"},
+        {all, {"A", "G2"}, front, "Fond B C -G1 Grp/ D E A G2"},
+        {all, {"B", "G1"}, back, "Fond B G1 A C -G2 Grp/ D E"},
+        {all, {"Grp", "G1"}, front, "Fond A B C D E -G2 -G1 Grp/"},
+        {all, {"G1", "Grp"}, -1, "Fond A B -G2 -G1 Grp/ C D E"},
+        {all, {"C", "G1"}, 1, "Fond A B -G2 -C -G1 Grp/ D E"},
+        {all, {"D", "E"}, front, all},
+        {all, {"A", "B"}, -1, all},
+        {all, {"G1", "G2"}, front, all},
+        {all, {"Fond", "B"}, front, "Fond A C -G2 -G1 Grp/ D E B"}, // le calque actif bouge seul
+        // Écrêtage
+        {"Fond A B C* -G2 -G1 Grp/ D E", {"B", "C"}, front, "Fond A -G2 -G1 Grp/ D E B C*"},
+        {"Fond A B C* -G2 -G1 Grp/ D E", {"B", "A"}, -1, "Fond A B C* -G2 -G1 Grp/ D E"},
+        {"Fond A B* C -G2 -G1 Grp/ D E", {"D", "A"}, -1, "Fond A D* B* C -G2 -G1 Grp/ E"},
+        {"Fond A B C* -G2 -G1 Grp/ D E", {"B", "A"}, front, "Fond C -G2 -G1 Grp/ D E A B"},
+        {"Fond A B C -G2 -G1 Grp/ D* E*", {"Grp", "E"}, front, "Fond A B C D -G2 -G1 Grp/ E*"},
+        // Filtre
+        {"Fond A B C F -G2 -G1* Grp/ D E", {"F", "G1"}, 1, "Fond A B C -G2 -F -G1 Grp/ D E"},
+        {"Fond A B C F -G2 -G1* Grp/ D E", {"F", "C", "G1"}, 1, "Fond A B -G2 -C -F -G1 Grp/ D E"},
+        {"Fond F -X -B* --A -D/* -C* Grp/", {"F", "B", "A", "C"}, 1, "Fond -X -D/* -F -B -A -C Grp/"},
+        {"Fond X U* F B V C*", {"C", "B", "F"}, -1, "Fond X U* F B C V"},
+        {"Fond F K L* V A*", {"F", "K", "L", "A"}, -1, "Fond F K L* A V"},
+    };
+    for (const Case& c : cases)
+        for (const bool swapped : {false, true}) {
+            if (swapped && c.select.front() == "Fond") continue;
+            Document d = stack(c.spec);
+            V s = c.select;
+            if (swapped) std::swap(s.front(), s.back());
+            choose(d, s);
+            const bool ok = d.canArrange(c.delta) && d.arrange(c.delta);
+            if (!ok || names(d) != c.want) std::printf("  %s, %s %d : %s\n", c.spec.c_str(), s.front().c_str(), c.delta, names(d).c_str());
+            CHECK(ok && names(d) == c.want && d.validTree() && d.layer(d.active()).name == s.back());
+            CHECK(d.selectedLayers().size() == s.size());
+        }
+    Document d = stack(all);
+    choose(d, {"B", "E"});
+    CHECK(!d.canArrange(1) && !d.arrange(1) && names(d) == all);
+    choose(d, {"A", "C"});
+    CHECK(!d.canArrange(back) && !d.arrange(back) && names(d) == all);
+
+    // Glisser : target, au-dessus
+    struct Drag { std::string spec; V select; std::string target; bool above; std::string want; };
+    for (const Drag& c : std::vector<Drag>{{"B C1* C2* U", {"U"}, "C1", true, "B C1* U* C2*"},
+                                           {"U B C1* C2*", {"U"}, "C1", true, "B C1* U* C2*"},
+                                           {"B C1* C2* U", {"C1"}, "U", true, "B C2* U C1"},
+                                           {"X B C1* C2*", {"C2"}, "B", false, "X C2 B C1*"},
+                                           {"B C1* C2* U V", {"U", "V"}, "C1", true, "B C1* U* V* C2*"},
+                                           {"X B C1* C2* U", {"B", "C1"}, "U", true, "X C2 U B C1*"},
+                                           {"X U* F B V C*", {"F", "B", "C"}, "X", true, "X U* F B C V"}}) {
+        Document m = stack(c.spec);
+        choose(m, c.select);
+        const int t = find(m, c.target);
+        const bool ok = m.moveBlocks(m.selectedBlocks(), t + c.above, 0);
+        if (!ok || names(m) != c.want) std::printf("  glisser %s : %s\n", c.spec.c_str(), names(m).c_str());
+        CHECK(ok && names(m) == c.want);
+    }
+}
+
+// Niveaux de gris avec une seule couche ciblée : elle devient l'image, sans conversion (PhotoCraft #29064)
+static void testExtractChannel()
+{
+    using enum ColorMode;
+    for (const ColorMode mode : {Rgb, Cmyk, Lab}) {
+        Document d(60, 40);
+        Layer back, top;
+        back.background = true;
+        back.pixels.fillRect({0, 0, 60, 40}, {255, 255, 255, 255});
+        back.pixels.fillRect({0, 0, 20, 40}, {200, 90, 30, 255});
+        top.pixels.fillRect({10, 0, 20, 20}, {128, 128, 128, 255});
+        d.restore({back, top}, 1);
+        if (mode != Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+        AlphaChannel a, ink;
+        a.plane = channelFromSelection(Mask::rect(60, 40, {5, 5, 20, 20}));
+        ink = a;
+        ink.spot = true;
+        d.channels = {a, ink};
+        const auto n = static_cast<size_t>(panelColors(d));
+        std::vector<float> tones(60 * 40 * n);
+        channelTones(d, d.bounds(), tones.data());
+        const auto grays = [](const Document& g) {
+            std::vector<float> px(60 * 40 * 2), out;
+            readNative(g.layer(0).pixels, g.color, g.bounds(), px.data());
+            for (size_t i = 0; i < px.size(); i += 2) out.push_back(px[i + 1] == 1 ? px[i] : -1);
+            return out;
+        };
+        const auto lone = [](const Document& g) {
+            return g.color.format.mode == Grayscale && g.layerCount() == 1 && g.channels.empty() && g.layer(0).background && g.color.profile && g.color.profile->space() == IccSpace::Gray;
+        };
+        for (int k = 0; k < static_cast<int>(n); ++k) {
+            Document g = d;
+            CHECK(extractChannel(g, k, -1, "Fond") && lone(g));
+            const std::vector<float> v = grays(g);
+            float worst = 0;
+            for (size_t i = 0; i < v.size(); ++i) worst = std::max(worst, std::abs(v[i] - tones[i * n + static_cast<size_t>(k)]));
+            CHECK(worst < 0.5f / 255);
+        }
+        for (const int k : {0, 1}) { // la couche telle quelle ; un ton direct se lit en ton
+            Document g = d;
+            CHECK(extractChannel(g, -1, k, "Fond") && lone(g));
+            const std::vector<float> v = grays(g);
+            CHECK(v[10 * 60 + 10] == (k ? 0.f : 1.f) && v[0] == (k ? 1.f : 0.f));
+        }
+        Document g = d;
+        CHECK(!extractChannel(g, -1, 2, "Fond") && !extractChannel(g, 9, -1, "Fond") && g.layerCount() == 2);
+        if (mode != Rgb) continue;
+        CHECK(convertDepth(g, SampleType::F32, false, "Fond", "Fusion") && extractChannel(g, -1, 0, "Fond"));
+        CHECK(lone(g) && g.color.profile->linear());
+    }
+    // 32 bits, OK : le réglage Vibrance part, les autres calques restent, aucun autre ne devient actif (#28452, #28451)
+    for (const bool grouped : {false, true}) {
+        Document d(8, 8);
+        Layer low, vibrance, group;
+        low.name = "bas";
+        low.pixels.fillRect({0, 0, 8, 8}, {200, 90, 30, 255});
+        Adjustment adj;
+        adj.kind = Adjustment::Kind::Vibrance;
+        vibrance.adjustment = std::make_shared<const Adjustment>(adj);
+        std::vector<Layer> stack{low, vibrance};
+        if (grouped) {
+            stack[1].depth = 1;
+            group.group = true;
+            stack.push_back(group);
+        }
+        d.restore(stack, 1);
+        Document gray = d;
+        CHECK(convertDepth(d, SampleType::F32, false, "Fond", "Fusion", true));
+        if (!grouped) CHECK(d.layerCount() == 1 && d.layer(0).uid == low.uid && !d.hasActive());
+        CHECK(convertMode(gray, Grayscale, false, "Fond"));
+        CHECK(grouped ? gray.activeLayer() && gray.activeLayer()->group : !gray.hasActive());
+    }
 }
 
 static void testChannels()
@@ -25769,6 +26194,275 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
 }
 
 
+// Sous la pleine force, les huit modes à règle de Fond dosent la couleur du pinceau avant la fusion : valeurs relevées dans
+// l'application de référence (PhotoCraft #31888), pinceau 60, 140, 220 sur 200, 120, 60 sauf mention
+static void testBrushSpecialModes()
+{
+    const auto dab = [](SampleType sample, BlendMode mode, float opacity, float flow, float hardness, Rgba8 paint, Rgba8 base, bool lock) {
+        Plane p;
+        if (sample != SampleType::U8) p.pixels.setColor(std::make_shared<const DocumentColor>(DocumentColor{.format = {ColorMode::Rgb, sample}}));
+        p.pixels.fillRect({0, 0, 200, 200}, base);
+        BrushSettings b{.size = 61, .hardness = hardness, .opacity = opacity, .flow = flow, .pressureSize = false};
+        b.mode = mode;
+        BrushStroke stroke(p, b, paint, false, {0, 0, 200, 200});
+        stroke.setPreserveTransparency(lock);
+        stroke.begin(100.5f, 100.5f, 1);
+        stroke.finish();
+        return p;
+    };
+    const auto near = [](const Plane& p, int x, std::array<int, 3> want) {
+        const Rgba8 c = p.pixels.pixel(x, 100);
+        return std::abs(c.r - want[0]) <= 2 && std::abs(c.g - want[1]) <= 2 && std::abs(c.b - want[2]) <= 2;
+    };
+    const Rgba8 paint{60, 140, 220, 255}, base{200, 120, 60, 255}, gray{100, 100, 100, 255}, dark{60, 140, 20, 255};
+    using enum BlendMode;
+    for (const auto& [mode, want] : std::vector<std::pair<BlendMode, std::array<int, 3>>>{{ColorBurn, {153, 70, 42}}, {ColorDodge, {233, 179, 124}}, {Add, {236, 204, 192}},
+                                                                                         {VividLight, {174, 127, 106}}, {HardMix, {208, 126, 97}}, {Difference, {164, 36, 72}}})
+        for (const SampleType sample : {SampleType::U8, SampleType::U16})
+            for (const bool lock : {false, true}) CHECK(near(dab(sample, mode, 0.6f, 1, 1, paint, base, lock), 100, want));
+    CHECK(near(dab(SampleType::U8, LinearBurn, 0.6f, 1, 1, dark, gray, false), 100, {0, 31, 0}));
+    CHECK(near(dab(SampleType::U8, LinearLight, 0.6f, 1, 1, dark, gray, false), 100, {18, 114, 0}));
+    CHECK(near(dab(SampleType::U8, ColorDodge, 1, 0.5f, 1, paint, base, false), 100, {227, 165, 106}));
+    CHECK(near(dab(SampleType::U8, Difference, 1, 0.5f, 1, paint, base, false), 100, {170, 50, 50}));
+    // Le bord doux montre l'anneau mesuré
+    const Plane soft = dab(SampleType::U8, Difference, 1, 1, 0, paint, base, false);
+    int x = 70;
+    for (const auto& want : {std::array{193, 105, 36}, {187, 90, 13}, {178, 68, 22}, {165, 39, 67}, {153, 10, 113}, {144, 12, 147}, {140, 20, 160}}) {
+        CHECK(near(soft, x, want));
+        x += 5;
+    }
+    // Un pixel à moitié transparent prend la couleur dosée sur son propre alpha
+    const Rgba8 half = dab(SampleType::U8, Difference, 0.6f, 1, 1, paint, {100, 60, 30, 128}, false).pixels.pixel(100, 100);
+    CHECK(std::abs(half.a - 204) <= 2 && std::abs(half.r * 255 / half.a - 125) <= 3 && std::abs(half.g * 255 / half.a - 75) <= 3 && std::abs(half.b * 255 / half.a - 127) <= 3);
+}
+
+// Le gris de la couleur d'arrière-plan que la Gomme peint (PhotoCraft #28504, #28505), son pavé de moins d'un pixel (#28498),
+// et la sélection partielle en Couleurs indexées (#27097)
+static void testEraserLevels()
+{
+    const Rgba8 green{0, 200, 0, 255};
+    const auto grayDoc = [](const char* profile, SampleType sample = SampleType::U8) {
+        DocumentColor c{.format = {ColorMode::Grayscale, sample}};
+        c.profile = IccProfile::builtin(profile);
+        return c;
+    };
+    const auto level = [&](const DocumentColor& c) {
+        const auto o = eraserSwatch(c, green);
+        return o ? static_cast<int>(std::lround(PaintColor::fromTool(c, *o).native[0] * 255)) : -1;
+    };
+    CHECK(level(grayDoc("gray-gamma-2.2")) == 171 && level(grayDoc("dot-gain-20-compat")) == 153);
+    CHECK(level(grayDoc("gray-gamma-2.2", SampleType::U16)) == -1 && !eraserSwatch(DocumentColor{}, green));
+    const auto mask = [&](ColorMode mode, SampleType sample = SampleType::U8) {
+        const auto g = eraserMaskGray(DocumentColor{.format = {mode, sample}}, green);
+        return g ? static_cast<int>(std::lround(*g * 255)) : -1;
+    };
+    CHECK(mask(ColorMode::Cmyk) == 153 && mask(ColorMode::Lab) == 153); // l'espace de travail de gris : Dot Gain 20 %
+    CHECK(mask(ColorMode::Rgb) == -1 && mask(ColorMode::Cmyk, SampleType::U16) == -1);
+
+    // Pavé au-delà de 1600 % : rien, ou un pixel, selon les deux bords
+    CHECK(blockEdge(16, 1) == 1 && blockEdge(32, 1) == 0.5f && blockEdge(1000, 1) == 1.0f / 16);
+    const auto erased = [](std::vector<PointF> path, float edge) {
+        Plane p;
+        p.pixels.fillRect({0, 0, 20, 20}, {0, 0, 0, 255});
+        BrushSettings b;
+        b.square = true;
+        b.size = edge;
+        b.spacing = 1.0f / 16;
+        BrushStroke stroke(p, b, {}, true, {0, 0, 20, 20});
+        stroke.begin(path[0].x, path[0].y, 1);
+        for (size_t i = 1; i < path.size(); ++i) stroke.lineTo(path[i].x, path[i].y, 1);
+        stroke.finish();
+        int n = 0;
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 20; ++x) n += p.pixels.pixel(x, y).a == 0;
+        return n;
+    };
+    CHECK(erased({{5.5f, 5.5f}}, 0.5f) == 1 && erased({{5.05f, 5.5f}}, 0.5f) == 0 && erased({{5.05f, 5.5f}}, 1) == 1);
+    CHECK(erased({{2.5f, 5.5f}, {12.5f, 5.5f}}, 0.5f) == 11);
+
+    // Pointe aplatie du Pinceau en Couleurs indexées : opacité × sélection au seuil de 50 %, puis la couverture entière
+    const auto alpha = [](float opacity, uint8_t selected) {
+        Plane p;
+        BrushSettings b{.size = 20, .hardness = 1, .opacity = opacity, .pressureSize = false};
+        b.roundness = 0.5f;
+        thresholdBrush(b);
+        const Mask sel = Mask::fromBytes(40, 40, std::vector<uint8_t>(1600, selected).data(), 40);
+        BrushStroke stroke(p, b, {0, 0, 0, 255}, false, {0, 0, 40, 40}, sel);
+        stroke.begin(20, 20, 1);
+        return p.pixels.pixel(20, 20).a;
+    };
+    CHECK(alpha(1, 200) == 255 && alpha(1, 100) == 0 && alpha(0.6f, 255) == 255 && alpha(0.6f, 180) == 0);
+}
+
+// Taille pilotée par l'inclinaison : la largeur reste, l'Échelle d'inclinaison allonge la hauteur (PhotoCraft #27096, hauteurs
+// mesurées d'une pointe de 41 px à 200 %)
+static void testPenTiltHeight()
+{
+    BrushSettings b{.size = 41, .hardness = 1, .pressureSize = false};
+    b.shapeDynamics.enabled = true;
+    b.shapeDynamics.size.control = BrushControl::PenTilt;
+    b.shapeDynamics.tiltScale = 2;
+    const auto extents = [](const BrushSettings& s, float tx, float ty) {
+        Plane p;
+        BrushStroke stroke(p, s, {0, 0, 0, 255}, false, {0, 0, 200, 200});
+        PenPose pen;
+        pen.pen = true;
+        pen.tiltX = tx;
+        pen.tiltY = ty;
+        stroke.begin(80.5f, 80.5f, 1, pen);
+        stroke.finish();
+        int x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 200; ++x)
+                if (p.pixelAt(x, y).a > 25) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        return std::pair{x1 - x0 + 1, y1 - y0 + 1};
+    };
+    const std::shared_ptr<const BrushTip> solid = BrushTip::from8(80, 80, std::vector<uint8_t>(6400, 255).data());
+    for (const auto& [tilt, tall] : {std::pair{0.0f, 41}, {10.0f, 51}, {20.0f, 61}, {30.0f, 69}, {45.0f, 83}, {60.0f, 97}, {75.0f, 111}, {89.0f, 125}})
+        for (const auto& [x, y] : {std::pair{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.6f, -0.8f}})
+            for (const bool pencil : {false, true})
+                for (const bool sampled : {false, true}) {
+                    BrushSettings s = b;
+                    s.aliased = pencil;
+                    if (sampled) s.tip = solid;
+                    const auto [w, h] = extents(s, tilt * x, tilt * y);
+                    CHECK(std::abs(w - 41) <= 2 && std::abs(h - tall) <= 3);
+                }
+    BrushSettings s = b;
+    s.shapeDynamics.tiltScale = 0;
+    CHECK(std::abs(extents(s, 45, 0).second - 41) <= 2);
+    s = b;
+    s.shapeDynamics.size.control = BrushControl::PenPressure;
+    CHECK(std::abs(extents(s, 45, 0).second - 41) <= 2);
+    // Un petit Crayon reste un carré plein : son arrondi ne déplace pas la pointe allongée
+    s = b;
+    s.size = 2;
+    s.aliased = true;
+    const auto whole = extents(s, 60, 0);
+    s.roundness = 0.1f;
+    CHECK(extents(s, 60, 0) == whole);
+    // Le pas suit le petit côté de la pointe allongée
+    const auto step = [&](float roundness, float tilt) {
+        BrushSettings r = b;
+        r.size = 40;
+        r.spacing = 0.25f;
+        r.roundness = roundness;
+        Plane p;
+        BrushStroke stroke(p, r, {0, 0, 0, 255}, false, {0, 0, 400, 100});
+        PenPose pen;
+        pen.pen = true;
+        pen.tiltX = tilt;
+        stroke.setPen(pen);
+        return stroke.stepFor(1);
+    };
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    CHECK(near(step(0.4f, 0), 4) && near(step(0.4f, 45), 8) && near(step(0.4f, 90), 10) && near(step(1, 0), 10) && near(step(1, 90), 10));
+}
+
+// Le niveau que le Crayon écrit dans une seule couche de couleur, mesuré par PhotoCraft (#28557), et le gris d'un document
+// monochrome, celui des niveaux de gris (#27177)
+static void testPencilComponentLevel()
+{
+    const ColorSettings kept = colorSettings();
+    ColorSettings gamma = kept;
+    gamma.gray = "gray-gamma-2.2";
+    colorSettings() = gamma;
+    const Rgba8 colors[] = {{220, 30, 30, 255}, {30, 120, 200, 255}, {0, 0, 0, 255}};
+    const auto stored = [](const DocumentColor& c, const Rgba8& color, int component) {
+        Plane p;
+        p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+        BrushStroke stroke(p, {.size = 9, .hardness = 1, .pressureSize = false}, color, false, {0, 0, 20, 20});
+        stroke.setComponentLevel([&](const ToolColor& t) { return pencilComponentLevel(c, t, component); });
+        stroke.begin(10, 10, 1);
+        std::array<float, 5> px{};
+        readNative(p.pixels, c, {10, 10, 1, 1}, px.data());
+        return px[static_cast<size_t>(component)];
+    };
+    DocumentColor c;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (size_t i = 0; i < 3; ++i) {
+            const bool deep = depth == SampleType::U16;
+            c.format = {ColorMode::Lab, depth};
+            const float lab8[] = {87, 102, 0}, lab16[] = {22360, 26162, 0};
+            for (int k = 0; k < 3; ++k) {
+                const float got = stored(c, colors[i], k) * (deep ? k ? 65280.f : 65535.f : 255.f);
+                CHECK(std::abs(got - (deep ? lab16 : lab8)[i]) <= (deep ? 2.f : 0.01f));
+            }
+            c.format = {ColorMode::Cmyk, depth};
+            const float tone8[] = {114, 115, 0};
+            for (int k = 0; k < 4; ++k) {
+                const float steps = (1 - stored(c, colors[i], k)) * 255;
+                CHECK(std::abs(steps - tone8[i]) <= 1.01f && std::abs(steps - std::round(steps)) < 0.01f);
+            }
+        }
+    colorSettings().gray = "dot-gain-20-compat";
+    DocumentColor gray, mono;
+    gray.format = {ColorMode::Grayscale, SampleType::U8};
+    mono.format = {ColorMode::Duotone, SampleType::U8};
+    mono.duotone = std::make_shared<const Duotone>(Duotone{{DuotoneInk{}}, {}});
+    gray.setProfile(IccProfile::builtin("dot-gain-20-compat"));
+    mono.setProfile(IccProfile::builtin("dot-gain-20-compat"));
+    for (const Rgba8& color : {Rgba8{30, 120, 200, 255}, Rgba8{220, 30, 30, 255}, Rgba8{0, 160, 80, 255}, Rgba8{128, 128, 128, 255}})
+        CHECK(pencilDocumentGray(gray, color) && pencilDocumentGray(gray, color) == pencilDocumentGray(mono, color));
+    for (const auto& [color, measured] : {std::pair{Rgba8{30, 120, 200, 255}, 93}, {Rgba8{255, 0, 0, 255}, 107}, {Rgba8{0, 200, 0, 255}, 153}, {Rgba8{128, 128, 128, 255}, 105}, {Rgba8{200, 30, 30, 255}, 82}, {Rgba8{255, 255, 255, 255}, 255}})
+        CHECK(std::abs(*pencilDocumentGray(mono, color) * 255 - static_cast<float>(measured)) <= 1);
+    mono.format.sample = SampleType::U16; // non mesuré
+    CHECK(!pencilDocumentGray(mono, colors[1]));
+    colorSettings().gray = "gray-gamma-2.2";
+    CHECK(!pencilDocumentGray(gray, colors[1]));
+    colorSettings() = kept;
+}
+
+// Pointe et Pas du Pinceau d'historique artistique (PhotoCraft #31944, #31192) : ligne continue au pas ordinaire, touches
+// séparées à un pas large, jamais plus fort que l'Opacité
+static void testArtHistoryTip()
+{
+    const Mask none;
+    Plane white;
+    white.pixels.fillRect({0, 0, 400, 300}, {255, 255, 255, 255});
+    const auto painted = [&](float spacing, float opacity, float roundness = 1, float hardness = 0) {
+        Plane red;
+        red.pixels.fillRect({0, 0, 400, 300}, {255, 0, 0, 255});
+        ArtHistorySettings s{.size = 21, .hardness = hardness, .opacity = opacity, .area = 0, .style = ArtStyle::LooseLong};
+        s.spacing = spacing;
+        s.roundness = roundness;
+        s.across = roundness;
+        ArtHistoryStroke stroke(red, white, s, {0, 0, 400, 300}, none, false);
+        stroke.begin(200, 150);
+        return red;
+    };
+    const auto along = [](const Plane& p) { // le plus fort de chaque anneau autour du clic
+        std::array<int, 80> rings{};
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (const auto r = static_cast<size_t>(std::hypot(static_cast<float>(x) + 0.5f - 200, static_cast<float>(y) + 0.5f - 150)); r < rings.size())
+                    rings[r] = std::max<int>(rings[r], p.pixelAt(x, y).g);
+        return rings;
+    };
+    const Plane full = painted(0.25f, 1), half = painted(0.25f, 0.5f);
+    for (const int v : along(full)) CHECK(v > 229);
+    const auto apart = along(painted(3, 1));
+    CHECK(apart[0] > 204 && apart[2] > 204);
+    for (size_t i = 20; i < 45; ++i) CHECK(apart[i] == 0);
+    CHECK(*std::max_element(apart.begin() + 58, apart.begin() + 68) > 204);
+    int most = 0, off = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 400; ++x) {
+            const int f = full.pixelAt(x, y).g, h = half.pixelAt(x, y).g;
+            most = std::max(most, h);
+            if (std::abs(2 * h - f) > 5) ++off;
+        }
+    CHECK(most > 114 && off == 0);
+    // Une pointe aplatie couvre moins qu'une ronde
+    const auto ink = [](const Plane& p) {
+        int64_t n = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x) n += p.pixelAt(x, y).g;
+        return n;
+    };
+    CHECK(ink(painted(0.25f, 1, 0.2f, 1)) < ink(painted(0.25f, 1, 1, 1)) * 3 / 4);
+}
+
 static void testArtHistoryColorModes()
 {
     const Mask none;
@@ -27543,7 +28237,34 @@ static void testColorRange()
     CHECK(c[0] == 255 && c[1] == 0 && c[2] == 0);
     o.select = img::RangeSelect::Midtones;
     c = img::colorRange(px, 4, 1, 16, o);
-    CHECK(c[2] == 255 && c[0] > 0 && c[0] < 255); // tolérance des tons à 20 %
+    CHECK(c[2] == 255 && c[0] == 0); // tolérance des tons à 20 % : 21 niveaux sous 105, le rouge vaut 76
+    // Tons foncés, moyens et clairs : une courbe en S sur la place à côté de la borne (PhotoCraft #26931)
+    const auto tone = [](img::RangeSelect which, img::ToneLevels t, uint8_t r, uint8_t g, uint8_t b) {
+        img::ColorRangeOptions q;
+        q.select = which;
+        q.tones = t;
+        const uint8_t one[4] = {r, g, b, 255};
+        return static_cast<int>(img::colorRange(one, 1, 1, 4, q)[0]);
+    };
+    const auto near = [](int got, int want, int by) { return std::abs(got - want) <= by; };
+    img::ToneLevels t20, t40;
+    t20.fuzziness = 20, t40.fuzziness = 40;
+    t20.shadows = t40.shadows = 65, t20.highlights = t40.highlights = 190, t20.midLow = t40.midLow = 105, t20.midHigh = t40.midHigh = 150;
+    using enum img::RangeSelect;
+    for (const auto& [v, want] : {std::pair{152, 0}, {160, 22}, {168, 90}, {176, 186}, {184, 243}, {192, 255}})
+        CHECK(near(tone(Highlights, t20, uint8_t(v), uint8_t(v), uint8_t(v)), want, 2));
+    for (const auto& [v, want] : {std::pair{64, 255}, {72, 238}, {80, 176}, {88, 79}, {96, 17}, {104, 0}})
+        CHECK(near(tone(Shadows, t20, uint8_t(v), uint8_t(v), uint8_t(v)), want, 2));
+    for (const auto& [v, want] : {std::pair{64, 0}, {72, 23}, {80, 83}, {88, 172}, {96, 232}, {104, 255}, {152, 254}, {160, 226}, {168, 161}, {176, 73}, {184, 18}, {192, 0}})
+        CHECK(near(tone(Midtones, t40, uint8_t(v), uint8_t(v), uint8_t(v)), want, 2));
+    CHECK(near(tone(Midtones, t40, 141, 85, 54), 241, 5) && near(tone(Shadows, t20, 200, 50, 50), 22, 5) && near(tone(Highlights, t20, 224, 172, 140), 243, 5));
+    for (int v = 1; v < 255; ++v) { // Tolérance 0 : bornes franches et comprises
+        img::ToneLevels hard;
+        hard.fuzziness = 0;
+        hard.highlights = hard.shadows = v;
+        CHECK(tone(Highlights, hard, uint8_t(v), uint8_t(v), uint8_t(v)) == 255 && tone(Highlights, hard, uint8_t(v - 1), uint8_t(v - 1), uint8_t(v - 1)) == 0);
+        CHECK(tone(Shadows, hard, uint8_t(v), uint8_t(v), uint8_t(v)) == 255 && tone(Shadows, hard, uint8_t(v + 1), uint8_t(v + 1), uint8_t(v + 1)) == 0);
+    }
     o.tones = {0, 100, 140, 135, 120}; // bornes centrales croisées
     o.fuzziness = 200; // indépendante des niveaux
     c = img::colorRange(px, 4, 1, 16, o);
@@ -27556,7 +28277,7 @@ static void testColorRange()
     CHECK(c[0] == 0 && c[1] == 255 && c[2] == 0 && c[3] == 0);
     o.tones.fuzziness = 10;
     c = img::colorRange(px, 4, 1, 16, o);
-    CHECK(c[2] == 135); // 12 niveaux sur la pente de 25,5
+    CHECK(c[2] == 10); // 12 niveaux sous 140, sur 10 % de 140 : le bas de la courbe
     o.select = img::RangeSelect::OutOfGamut;
     o.gamutDelta = img::gamutDelta({}, {});
     CHECK(o.gamutDelta);
@@ -27903,6 +28624,60 @@ static void testRefineEdge()
         Plane opaque;
         opaque.pixels.fillRect({0, 0, 60, 20}, {0, 0, 255, 255});
         CHECK(colorDecontaminate(opaque, 4, 100).empty()); // rien de transparent : rien ne change
+        // Un calque opaque détouré par un masque adouci : les couleurs montrées en entier s'étendent à tout le cadre du masque,
+        // chaque pixel prenant celle du plus proche (PhotoCraft #27187)
+        for (const PixelFormat fmt : {PixelFormat{}, PixelFormat{ColorMode::Rgb, SampleType::U16}, PixelFormat{ColorMode::Cmyk, SampleType::U8}}) {
+            Plane bars;
+            bars.pixels.fillRect({0, 0, 200, 200}, {0, 0, 255, 255});
+            bars.pixels.fillRect({0, 0, 130, 200}, {0, 255, 0, 255});
+            bars.pixels.fillRect({0, 0, 70, 200}, {255, 0, 0, 255});
+            if (!fmt.plainRgb8()) {
+                auto color = std::make_shared<DocumentColor>();
+                color->format = fmt;
+                const TileBuffer rgb = bars.pixels;
+                bars.pixels.setColor(color);
+                settle(bars.pixels, nullptr, *color);
+            }
+            const Plane original = bars;
+            const Rgba8 green = bars.pixelAt(100, 100);
+            LayerMask cut = maskFromSelection(featherSelection(Mask::rect(200, 200, {60, 40, 80, 120}), 8, false), true);
+            Rect hidden; // le cadre de ce que le masque ne cache pas tout à fait
+            for (int y = 0; y < 200; ++y)
+                for (int x = 0; x < 200; ++x)
+                    if (cut.value(x, y) > 0) hidden = hidden.united({x, y, 1, 1});
+            CHECK(hidden.x <= 45 && hidden.right() >= 155 && cut.value(hidden.x, hidden.y) == 0);
+            CHECK(!colorDecontaminate(bars, 4, 100, &cut).empty());
+            bool ok = true;
+            for (int y = 0; y < 200; ++y)
+                for (int x = 0; x < 200; ++x) {
+                    const Rgba8 p = bars.pixelAt(x, y), was = original.pixelAt(x, y);
+                    if (cut.value(x, y) < 255 && hidden.contains(x, y))
+                        ok = ok && std::abs(p.r - green.r) < 6 && std::abs(p.g - green.g) < 6 && std::abs(p.b - green.b) < 6 && p.a == 255;
+                    else ok = ok && p == was;
+                }
+            CHECK(ok);
+            // Un bord franc, une densité ou un contour progressif du masque : rien
+            LayerMask other = maskFromSelection(Mask::rect(200, 200, {60, 40, 80, 120}), true);
+            bars = original;
+            CHECK(colorDecontaminate(bars, 4, 100, &other).empty());
+            other = cut;
+            other.density = 0.6f;
+            CHECK(colorDecontaminate(bars, 4, 100, &other).empty());
+            other = cut;
+            other.feather = 5;
+            CHECK(colorDecontaminate(bars, 4, 100, &other).empty() && bars.pixels.sameTiles(original.pixels));
+            // Le même masque inversé dans ses pixels et à la lecture (masques composés)
+            other = cut;
+            other.pixels.setFillValue({255, 255, 255, 255});
+            for (int y = 0; y < 200; ++y)
+                for (int x = 0; x < 200; ++x) {
+                    const uint8_t v = static_cast<uint8_t>(255 - cut.value(x, y));
+                    other.pixels.fillRect({x, y, 1, 1}, {v, v, v, 255});
+                }
+            other.inverted = true;
+            colorDecontaminate(bars, 4, 100, &other, {0, 0, 200, 200});
+            CHECK(std::abs(bars.pixelAt(64, 100).g - green.g) < 6 && std::abs(bars.pixelAt(64, 100).r - green.r) < 6);
+        }
         CHECK(opaque.pixelAt(31, 10) == (Rgba8{0, 0, 255, 255}));
     }
     // Deux fragments très éloignés, à cheval sur des limites de tuiles. Le second n'a de voisin
@@ -28113,6 +28888,42 @@ static void testStrokeBand()
     CHECK(mid.at(18, 30) == 255 && mid.at(21, 30) == 255 && mid.at(17, 30) == 0 && mid.at(22, 30) == 0);
     const img::Mask frame = img::strokeBand(img::Mask::all(60, 60), 2, 0);
     CHECK(frame.at(0, 30) == 255 && frame.at(1, 30) == 255 && frame.at(2, 30) == 0 && frame.at(30, 30) == 0);
+    // Sans sélection, le contour a la force du bord du calque (PhotoCraft #26654)
+    const auto alpha = [](auto f) {
+        std::vector<uint8_t> px(60 * 40);
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 60; ++x) px[static_cast<size_t>(y) * 60 + x] = static_cast<uint8_t>(std::lround(f(x, y) * 255));
+        return img::Mask::fromBytes(60, 40, px.data(), 60);
+    };
+    for (const int percent : {25, 50, 75}) {
+        const int level = static_cast<int>(std::lround(percent * 2.55)), deep = std::min(level, 255 - level);
+        const img::Mask edge = alpha([&](int x, int) { return x >= 20 ? percent / 100.0 : 0.0; });
+        const auto is = [&](int location, std::initializer_list<std::pair<int, int>> want) {
+            const img::Mask band = img::strokeBand(edge, 4, location, true);
+            return std::all_of(want.begin(), want.end(), [&](const auto& p) { return std::abs(band.at(p.first, 20) - p.second) <= 1; });
+        };
+        CHECK(is(1, {{17, 0}, {18, level}, {19, level}, {20, level}, {21, level}, {40, deep}}));
+        CHECK(is(0, {{19, 0}, {20, level}, {23, level}, {24, deep}}));
+        CHECK(is(2, {{15, 0}, {16, level}, {19, level}, {20, deep}}));
+    }
+    // Un bord doux, de 1/8 à 1 : l'alpha final suit a + (1 - a) × la bande
+    const auto ramp = [](int x, int) { return std::clamp((x - 12) / 8.0, 0.0, 1.0); };
+    const img::Mask soft = alpha(ramp);
+    for (const auto& [location, want] : {std::pair{1, std::vector<std::pair<int, int>>{{10, 0}, {11, 32}, {13, 116}, {16, 223}, {19, 235}}},
+                                         {0, {{10, 0}, {11, 0}, {13, 60}, {16, 191}, {19, 243}}}, {2, {{10, 64}, {11, 96}, {13, 171}, {16, 191}, {19, 227}}}}) {
+        const img::Mask band = img::strokeBand(soft, 4, location, true);
+        for (const auto& [x, a] : want) CHECK(std::abs((ramp(x, 0) + (1 - ramp(x, 0)) * band.at(x, 20) / 255.0) * 255 - a) <= 1.5);
+    }
+    // Un disque opaque à un niveau près a le contour du disque opaque
+    const auto disc = [&](double a) { return alpha([a](int x, int y) { return (x - 30) * (x - 30) + (y - 20) * (y - 20) <= 150 ? a : 0.0; }); };
+    for (const int location : {0, 1, 2})
+        for (const int width : {1, 2, 3, 6, 9}) {
+            const img::Mask nearly = img::strokeBand(disc(254 / 255.0), width, location, true), opaque = img::strokeBand(disc(1), width, location, true);
+            bool same = true;
+            for (int y = 0; y < 40; ++y)
+                for (int x = 0; x < 60; ++x) same = same && std::abs(nearly.at(x, y) - opaque.at(x, y)) <= 1 && (opaque.at(x, y) == 0 || opaque.at(x, y) == 255);
+            CHECK(same);
+        }
 }
 
 static void testPencilFiles()
@@ -42731,8 +43542,9 @@ void testLiveLinks()
                     const Layer kept = d.layer(2);
                     const LiveLinkList made = links.compute(d, d, whole);
                     CHECK(made.size() == 1 && d.layer(2).smart == kept.smart && d.layer(2).pixels.revision() == kept.pixels.revision());
-                    const Rect area = liveLinksArea(d, before, made);
-                    CHECK(!area.empty());
+                    const std::vector<Rect> areas = liveLinksArea(d, before, made);
+                    CHECK(areas.size() == 1);
+                    const Rect area = areas.empty() ? Rect{} : areas.front();
                     if (step >= 2 && !below) CHECK(area.w < d.width() || area.h < d.height());
                     Document now = d;
                     showLiveLinks(now, made);
@@ -42768,6 +43580,133 @@ void testLiveLinks()
                 }
                 CHECK(cancelled && links.compute(d, d, whole).size() == 1 && links.compute(rest, rest, whole).empty());
             }
+}
+
+// Pendant un geste, les calques liés par propriété et les masques dynamiques : la même image qu'à l'enregistrement, le document intact
+void testLiveShares()
+{
+    using Kind = DynamicMask::Kind;
+    const auto image = [](const Document& d) {
+        std::vector<uint8_t> px(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+        d.composite(d.bounds(), px.data(), d.width() * 4);
+        return px;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const Kind kind : {Kind::Luminosity, Kind::Hue, Kind::Band}) {
+            // Du bas au haut : la source, un lié écrêté sur elle, un lié dans un groupe, un verrouillé, un masqué, un réglage qui lit le dessous
+            Document d(1100, 800);
+            const auto square = [&](const char* name, int x, int y) {
+                const int i = d.addLayer(name);
+                d.layer(i).pixels.fillRect({0, 0, 300, 300}, {200, 60, 20, 255});
+                d.layer(i).x = x;
+                d.layer(i).y = y;
+                return i;
+            };
+            square("source", 10, 20);
+            square("écrêté", 160, 120);
+            square("groupe", 500, 30);
+            square("verrouillé", 30, 450);
+            square("masqué", 700, 450);
+            const int inverted = d.addLayer("réglage");
+            d.layer(inverted).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
+            LayerMask painted(255); // chacun son masque peint, lié au calque
+            painted.pixels.fillRect({0, 0, 40, 800}, {0, 0, 0, 255});
+            d.layer(0).mask = painted;
+            d.setActive(0);
+            LinkSpread given;
+            CHECK(linkByProperty(d, {0, 1, 2, 3, 4}, ShareAll & ~(ShareSettings | ShareFilters), given));
+            d.layer(1).clipped = true;
+            d.layer(3).locks = LockAll;
+            d.layer(4).visible = false;
+            DynamicMask set;
+            set.kind = kind;
+            set.width = 200;
+            set.fine = 1, set.coarse = 12;
+            d.layer(inverted).mask = LayerMask(0);
+            setDynamicMask(*d.layer(inverted).mask, set);
+            // Un lié qui a un second masque, dynamique, d'après sa propre image
+            LayerMask own(0);
+            setDynamicMask(own, set);
+            for (const int i : {0, 1, 2, 3, 4}) d.layer(i).mask->more.push_back(own);
+            CHECK(d.groupLayers(2, 2, "Groupe") == 3);
+            d.setActive(0);
+            refreshFollowers(d);
+            CHECK(staleDynamicMasks(d).which.empty());
+            const std::vector<Layer> before = d.layers();
+            CHECK(restsAt(d, before) && !sharesImages(d, before) && sharedSettings(d, before).empty());
+
+            LiveLinks links;
+            const LinkView whole{d.bounds(), 1};
+            LiveMoment moment;
+            for (const Layer& l : before)
+                if (l.shared) moment.before.push_back(l);
+            CHECK(links.compute(d, d, whole, moment).empty());
+            LiveLinkList last;
+            Document shown = d;
+            for (int step = 0; step < 6; ++step) {
+                const Document was = d;
+                if (step < 3) d.layer(0).pixels.fillRect({20 + 70 * step, 30 + 60 * step, 50, 40}, {static_cast<uint8_t>(20 + 40 * step), 160, 250, 255});
+                else if (step == 3) d.layer(0).mask->pixels.fillRect({60, 60, 100, 100}, {0, 0, 0, 255});
+                else if (step == 4) d.layer(0).opacity = 120, d.layer(0).blend = BlendMode::Multiply;
+                else d.layer(0).pixels.fillRect({0, 0, 30, 300}, {0, 0, 0, 255});
+                settle(d, &was.layers());
+                const std::vector<uint64_t> kept = [&] {
+                    std::vector<uint64_t> out;
+                    for (const Layer& l : d.layers()) out.push_back(l.pixels.revision()), out.push_back(l.mask ? l.mask->pixels.revision() : 0), out.push_back(l.opacity);
+                    return out;
+                }();
+                CHECK(!restsAt(d, before) && sharesImages(d, before) && sharedSettings(d, before).empty() == (step < 4));
+                LiveLinkList made = sharedSettings(d, before), computed = links.compute(d, d, whole, moment);
+                made.insert(made.end(), computed.begin(), computed.end());
+                CHECK(!computed.empty());
+                Document now = d;
+                showLiveLinks(now, made);
+                Document exact = d;
+                const LinkSpread spread = spreadLinks(exact, before);
+                CHECK(spread.changed && spread.locked == std::vector<uint64_t>{exact.layer(4).uid});
+                refreshFollowers(exact);
+                CHECK(image(now) == image(exact) && image(now) != image(d));
+                if (step < 3) CHECK(now.layer(1).pixels.sameTiles(d.layer(0).pixels)); // les tuiles déjà peintes, pas d'autres
+                // Ce qui change à l'écran est dans les zones annoncées
+                const std::vector<Rect> areas = liveLinksArea(d, last, made);
+                CHECK(!areas.empty());
+                Document old = d;
+                showLiveLinks(old, last);
+                const std::vector<uint8_t> a = image(old), b = image(now);
+                int outside = 0;
+                for (int y = 0; y < d.height(); ++y)
+                    for (int x = 0; x < d.width(); ++x) {
+                        const size_t p = (static_cast<size_t>(y) * static_cast<size_t>(d.width()) + static_cast<size_t>(x)) * 4;
+                        if (!std::equal(&a[p], &a[p] + 4, &b[p]) && std::ranges::all_of(areas, [&](const Rect& r) { return r.intersected({x, y, 1, 1}).empty(); })) ++outside;
+                    }
+                CHECK(outside == 0);
+                {
+                    const LiveLinkScope scope(d, made);
+                    CHECK(image(d) == b);
+                }
+                std::vector<uint64_t> again;
+                for (const Layer& l : d.layers()) again.push_back(l.pixels.revision()), again.push_back(l.mask ? l.mask->pixels.revision() : 0), again.push_back(l.opacity);
+                CHECK(again == kept);
+                last = made;
+                shown = now;
+            }
+            // Un lié déplacé depuis ce calcul garde sa nouvelle place, avec son masque
+            Document moved = d;
+            moved.moveLayerBy(1, 40, 30);
+            Document expected = shown;
+            expected.moveLayerBy(1, 40, 30);
+            showLiveLinks(moved, last);
+            CHECK(moved.layer(1).x == expected.layer(1).x && moved.layer(1).mask->x == expected.layer(1).mask->x && moved.layer(1).mask->x != shown.layer(1).mask->x);
+            // Une partie de l'image, en réduction : le reste ne change pas ; revenu au repos, plus rien
+            LiveLinks reduced;
+            CHECK(!reduced.compute(d, d, {{0, 0, 200, 200}, 4}, moment).empty());
+            d.restore(before, 0);
+            Document back = d;
+            showLiveLinks(back, links.compute(d, d, whole, moment));
+            CHECK(restsAt(d, before) && image(back) == image(d));
+        }
+    CHECK((joinedAreas({{0, 0, 10, 10}, {}, {30, 0, 10, 10}, {5, 0, 30, 5}}) == std::vector<Rect>{{0, 0, 40, 10}}));
 }
 
 void testMockup()
@@ -47600,6 +48539,7 @@ static void testFrequencySeparation()
     X(testChannelShortcuts) \
     X(testChannelsByMode) \
     X(testChannels) \
+    X(testArrangeSeveral) X(testExtractChannel) \
     X(testResizeFilters) \
     X(testGroupFillStroke) \
     X(testImageSizePreview) \
@@ -47673,6 +48613,10 @@ static void testFrequencySeparation()
     X(testSelectionBrush) \
     X(testArtHistory) \
     X(testArtHistoryStrokes) \
+    X(testArtHistoryTip) \
+    X(testPenTiltHeight) X(testPencilComponentLevel) \
+    X(testBrushSpecialModes) \
+    X(testEraserLevels) \
     X(testArtHistoryColorModes) \
     X(testOutlineDraft) \
     X(testMagnetic) \
@@ -47731,6 +48675,8 @@ static void testFrequencySeparation()
     X(testExactDabs) \
     X(testContentBoundsExact) \
     X(testBrushPresets) \
+    X(testFaintPresets) \
+    X(testCropFillStaysOpaque) \
     X(testSymmetry) \
     X(testPathSymmetry) \
     X(testSampledTip) \
@@ -47918,6 +48864,7 @@ static void testFrequencySeparation()
     X(testGradientRatio) \
     X(testDisplaceLinks) \
     X(testLiveLinks) \
+    X(testLiveShares) \
     X(testMockup) \
     X(testFrequencySeparation)
 

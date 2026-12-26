@@ -775,6 +775,8 @@ Distance:	거리:
 Distort	왜곡
 Distortion:	왜곡:
 Distribute	분포
+Distribute Horizontally	가로로 분포
+Distribute Vertically	세로로 분포
 Distribute horizontally	가로로 분포
 Distribute vertically	세로로 분포
 Distribution	분포
@@ -2048,6 +2050,7 @@ Rename	이름 바꾸기
 Rename Group…	그룹 이름 바꾸기…
 Rename Layer	레이어 이름 바꾸기
 Rename Layer…	레이어 이름 바꾸기…
+Rename Tool Preset…	도구 사전 설정 이름 바꾸기…
 Rename...	이름 바꾸기…
 Rename…	이름 바꾸기…
 Render	렌더

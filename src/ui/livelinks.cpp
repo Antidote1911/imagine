@@ -1,12 +1,15 @@
 #include "livelinks.h"
 
 #include "brushpreview.h"
+#include "core/channels.h"
 #include "core/displacelink.h"
+#include "core/dynamicmask.h"
 #include "core/parallel.h"
 #include "session.h"
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <new>
 
 namespace {
@@ -16,6 +19,7 @@ img::Document shownWith(img::Document doc, const img::LiveLinkList& links)
     img::showLiveLinks(doc, links);
     return doc;
 }
+bool quick(const img::LiveLink& k) { return (k.parts & img::kShareQuick) != 0; }
 } // namespace
 
 // Tout ce que lit l'autre fil : des copies, tuiles partagées
@@ -28,7 +32,10 @@ struct Session::LiveJob {
     img::LinkView view;
     img::LiveLinkList before, made;
     std::shared_ptr<img::LiveLinks> links;
-    img::Rect area; // à redessiner
+    img::LiveMoment moment;
+    std::optional<img::Layer> channels; // le calque actif d'avant le trait, dont les couches non ciblées reviendront
+    uint8_t targets = 0;
+    std::vector<img::Rect> areas; // à redessiner
     bool done = false;
     double ms = 0; // ce qu'il a pris
 
@@ -48,27 +55,45 @@ void Session::LiveJob::run()
     }
     for (int i = 0; i < now.layerCount(); ++i)
         if (std::as_const(now).layer(i).smart == document.layer(i).smart) now.layer(i).smart = ready[static_cast<size_t>(i)];
-    made = links->compute(document, std::move(now), view);
-    const img::Rect changed = img::liveLinksArea(document, before, made);
+    if (img::Layer* l = channels ? now.activeLayer() : nullptr) { // comme commit()
+        if (!now.color.format.plainRgb8()) img::settle(l->pixels, &channels->pixels, now.color);
+        img::keepChannels(*l, *channels, targets, now.color);
+    }
+    std::ranges::copy_if(before, std::back_inserter(made), quick);
+    img::LiveLinkList computed = links->compute(document, std::move(now), view, moment);
+    made.insert(made.end(), std::make_move_iterator(computed.begin()), std::make_move_iterator(computed.end()));
+    const std::vector<img::Rect> changed = img::liveLinksArea(document, before, made);
     if (!changed.empty()) {
         const img::Document shown = shownWith(document, made);
-        area = repaintedArea(shown, shown.effectFrames(), shownWith(document, before).effectFrames(), changed);
+        const auto frames = shown.effectFrames(), was = shownWith(document, before).effectFrames();
+        for (const img::Rect& r : changed) areas.push_back(repaintedArea(shown, frames, was, r));
+        areas = img::joinedAreas(std::move(areas));
         for (const auto& p : views.pictures) {
-            const img::Rect r = area.intersected(p->seen);
-            if (!p->composed || r.empty()) continue;
+            if (!p->composed) continue;
             p->tiles.reset(p->look.width, p->look.height);
             p->tiles.setSampled(p->look.sampled);
             if (p->look.filter || p->look.source) p->tiles.setDisplayFilter(p->look.filter, p->look.source);
-            const int side = 1 << p->level, x = r.x >> p->level, y = r.y >> p->level;
-            p->tiles.prepare(shown, p->level, {x, y, ((r.right() + side - 1) >> p->level) - x, ((r.bottom() + side - 1) >> p->level) - y});
+            for (const img::Rect& area : areas) {
+                const img::Rect r = area.intersected(p->seen);
+                if (r.empty()) continue;
+                const int side = 1 << p->level, x = r.x >> p->level, y = r.y >> p->level;
+                p->tiles.prepare(shown, p->level, {x, y, ((r.right() + side - 1) >> p->level) - x, ((r.bottom() + side - 1) >> p->level) - y});
+            }
         }
     }
     done = true;
 }
 
+void Session::noteLinks()
+{
+    hasLinks_ = img::hasDisplaceLinks(doc_);
+    hasShared_ = img::sharesProperties(doc_.layers());
+    hasMasks_ = img::hasDynamicMasks(doc_);
+}
+
 void Session::followLinks()
 {
-    if (!hasLinks_ || !lateLinks_ || liveAsked_) return;
+    if (!(hasLinks_ || hasShared_ || hasMasks_) || !lateLinks_ || liveAsked_) return;
     liveAsked_ = true; // les changements d'un même événement font un seul départ
     QMetaObject::invokeMethod(this, &Session::startLive, Qt::QueuedConnection);
 }
@@ -79,7 +104,12 @@ void Session::startLive()
     if (late_) return; // il rend les cartes exactes de l'état enregistré
     if (liveTransforms_ != floating_.has_value()) dropLive();
     liveTransforms_ = floating_.has_value();
-    if (floating_ ? floating_->outline || floating_->ofPath() : img::staleDisplaceLinks(doc_).empty()) return dropLive();
+    const std::vector<img::Layer>* const before = history_.layersAt(history_.index());
+    if (!before) return;
+    const auto rests = [&] { return hasShared_ || hasMasks_ ? img::restsAt(doc_, *before) : img::staleDisplaceLinks(doc_).empty(); };
+    if (floating_ ? floating_->outline || floating_->ofPath() : rests()) return dropLive();
+    if (hasShared_ && !floating_) showSettings(img::sharedSettings(doc_, *before));
+    if (!hasLinks_ && !hasMasks_ && !floating_ && !img::sharesImages(doc_, *before) && std::ranges::all_of(live_, quick)) return stopLive();
     if (liveJob_ || liveRest_.isActive()) {
         liveAgain_ = true;
         return;
@@ -94,6 +124,7 @@ void Session::startLive()
         level = std::min(level, p->level);
     }
     job->view.step = 1 << level;
+    const bool shares = hasShared_;
     for (const img::Layer& l : std::as_const(doc_).layers()) {
         std::shared_ptr<const img::SmartObject> ready = l.smart;
         if (l.smart && (img::hasDisplaceLink(l) || img::hasMockup(l))) {
@@ -101,9 +132,29 @@ void Session::startLive()
             // Une maquette qui se transforme n'a pas ses filtres prêts
             if (!resolved || (floating_ && img::hasMockup(l))) return dropLive();
             ready = resolved->smart;
+        } else if (l.smart && shares && (l.shared.parts & img::ShareFilters)) {
+            if (const auto resolved = resolvedForLate(l)) ready = resolved->smart;
+            else job->moment.filters = false;
         }
         job->ready.push_back(std::move(ready));
     }
+    if (shares) {
+        for (const img::Layer& l : *before)
+            if (l.shared) job->moment.before.push_back(l);
+        job->moment.moment = linkMoment_;
+        job->moment.moment.transformed = floating_.has_value();
+        auto& together = job->moment.moment.together;
+        if (floating_)
+            for (const img::Layer& l : floating_->originals) together.push_back(l.uid);
+        if (wrapped_)
+            for (const int b : movedBlocks())
+                for (int k = doc_.subtreeStart(b); k <= b; ++k) together.push_back(doc_.layer(k).uid);
+    }
+    if (const img::Layer* l = std::as_const(doc_).activeLayer(); (shares || hasMasks_) && !floating_ && !allColorsTargeted() && alphaTarget() < 0 && l && l->hasPixels())
+        if (const img::Layer* was = history_.currentLayer(l->uid)) {
+            job->channels = *was;
+            job->targets = colorTarget_;
+        }
     job->document = doc_;
     if (floating_) job->floating = *floating_;
     job->before = live_;
@@ -123,6 +174,8 @@ void Session::startLive()
         job->floating.reset();
         job->ready.clear();
         job->before.clear();
+        job->moment = {};
+        job->channels.reset();
         job->links.reset();
         QMetaObject::invokeMethod(this, [this, job = std::move(job)] { liveDone(job); }, Qt::QueuedConnection);
     });
@@ -134,10 +187,16 @@ void Session::liveDone(const std::shared_ptr<LiveJob>& job)
     liveJob_.reset();
     if (!job->done || liveTransforms_ != floating_.has_value()) dropLive();
     else {
+        // Les réglages ont pu changer depuis
+        std::erase_if(job->made, quick);
+        const auto kept = std::ranges::stable_partition(live_, quick).begin();
+        job->made.insert(job->made.begin(), std::make_move_iterator(live_.begin()), std::make_move_iterator(kept));
+        live_.erase(live_.begin(), kept);
         std::swap(live_, job->made);
-        liveArea_ = liveArea_.united(job->area);
+        liveAreas_.insert(liveAreas_.end(), job->areas.begin(), job->areas.end());
+        liveAreas_ = img::joinedAreas(std::move(liveAreas_));
         ++liveRuns_;
-        if (!job->area.empty()) emit liveLinksChanged(job->area, job->views);
+        if (!job->areas.empty()) emit liveLinksChanged(job->areas, job->views);
         // L'image et les tuiles d'avant se libèrent dans l'autre fil
         livePool_.start([job] {
             job->made.clear();
@@ -147,6 +206,21 @@ void Session::liveDone(const std::shared_ptr<LiveJob>& job)
     // Un long calcul laisse la plus grande part de la machine au geste, qui recompose peut-être toute la vue
     constexpr double kFrameMs = 16;
     liveRest_.start(static_cast<int>(std::min((job->ms > kFrameMs ? 2 : 1) * job->ms, 500.0)));
+}
+
+void Session::showSettings(img::LiveLinkList settings)
+{
+    if (settings.empty() && std::ranges::none_of(live_, quick)) return;
+    const std::vector<img::Rect> areas = img::liveLinksArea(doc_, live_, [&] {
+        img::LiveLinkList next = settings;
+        std::ranges::copy_if(live_, std::back_inserter(next), [](const img::LiveLink& k) { return !quick(k); });
+        return next;
+    }());
+    if (areas.empty()) return;
+    std::erase_if(live_, quick);
+    live_.insert(live_.begin(), std::make_move_iterator(settings.begin()), std::make_move_iterator(settings.end()));
+    liveAreas_ = {doc_.bounds()}; // un réglage change le calque entier
+    emit liveLinksChanged(liveAreas_, {});
 }
 
 void Session::stopLive()
@@ -160,12 +234,13 @@ void Session::stopLive()
 void Session::dropLive()
 {
     stopLive();
+    wrapped_ = false;
     if (liveLinks_ || !live_.empty())
         livePool_.start([links = std::exchange(liveLinks_, nullptr), old = std::exchange(live_, {})]() mutable {
             links.reset();
             old.clear();
         });
-    if (const img::Rect r = std::exchange(liveArea_, {}); !r.empty()) emit liveLinksChanged(r, {});
+    if (const auto areas = std::exchange(liveAreas_, {}); !areas.empty()) emit liveLinksChanged(areas, {});
 }
 
 img::Document Session::shownDocument() const { return shownWith(doc_, live_); }

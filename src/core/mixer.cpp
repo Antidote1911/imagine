@@ -10,6 +10,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -70,6 +71,17 @@ std::shared_ptr<const TextureImage> tipTexture(const BrushSettings& b)
     const BrushTexture& t = b.texture;
     auto image = std::make_shared<const TextureImage>(t.pattern, t.scale, t.brightness, t.contrast, t.invert);
     return image->empty() ? nullptr : image;
+}
+
+// Les axes propres de la pointe, largeur puis hauteur : la charge se range dans ce repère, que l'inclinaison l'allonge ou non
+BrushStroke::Dab upright(BrushStroke::Dab d)
+{
+    if (!d.turned) return d;
+    d.radius *= d.roundness;
+    d.roundness = 1 / d.roundness;
+    d.angle -= std::numbers::pi_v<float> / 2;
+    d.turned = false;
+    return d;
 }
 
 // Couverture d'un tampon : pointe ronde ou échantillonnée, Texture à chaque pointe, flux
@@ -186,9 +198,9 @@ bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& rea
     generator.setPen(pen);
     const auto dabs = generator.nextDabs(x, y, pressure);
     if (dabs.empty()) return false;
-    const BrushStroke::Dab d = dabs.front();
     const std::shared_ptr<const TextureImage> texture = tipTexture(b);
-    const Footprint shape(b, d, texture.get());
+    const Footprint shape(b, dabs.front(), texture.get());
+    const BrushStroke::Dab d = upright(dabs.front());
     const float cs = std::cos(d.angle), sn = std::sin(d.angle), minor = std::max(d.radius * d.roundness, 0.5f);
     std::vector<std::array<float, 4>> image;
     image.reserve(4096);
@@ -352,7 +364,8 @@ Rect MixerStroke::dab(const Dab& d)
     if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, d, area, amount, cover);
     forRows(area, cover);
     const auto cell = [&area](int px, int py) { return static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(px - area.x); };
-    const TipFrame frame(d.angle, d.flipX, d.flipY, d.projection);
+    const Dab own = upright(d);
+    const TipFrame frame(own.angle, own.flipX, own.flipY, own.projection);
 
     const Rect local = area.translated(-target_.x, -target_.y);
     std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
@@ -416,7 +429,7 @@ Rect MixerStroke::dab(const Dab& d)
             if (lock_ && under[3] <= 0) continue;
             if (!state_.tip.empty()) {
                 // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
-                const std::array<float, 4> loaded = loadAt(d, frame, px, py);
+                const std::array<float, 4> loaded = loadAt(own, frame, px, py);
                 const float here = wr * loaded[3], sum = here + wp, local = loadStrength * loaded[3] + wp;
                 if (sum <= 1e-6f || local <= 1e-6f) continue;
                 for (int c = 0; c < 3; ++c) laid[c] = (loaded[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum;
@@ -436,7 +449,8 @@ Rect MixerStroke::dab(const Dab& d)
 Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, const std::function<void(int)>& cover)
 {
     const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
-    const TipFrame frame(d.angle, d.flipX, d.flipY, d.projection);
+    const Dab own = upright(d);
+    const TipFrame frame(own.angle, own.flipX, own.flipY, own.projection);
     const std::vector<float>& shape = scratch_->shape;
     const auto width = static_cast<size_t>(area.w);
     const float wet = std::clamp(m_.wet, 0.0f, 1.0f) * d.wet, mix = std::clamp(m_.mix, 0.0f, 1.0f) * d.mix, flow = std::clamp(m_.flow, 0.0f, 1.0f);
@@ -553,7 +567,7 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
                     const int px = part.x + i + target_.x;
                     if (!plain) {
                         // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
-                        const std::array<float, 4> cell = loadAt(d, frame, px, py);
+                        const std::array<float, 4> cell = loadAt(own, frame, px, py);
                         paint = native(cell);
                         if (!mixAt(cell[3])) return false;
                     }

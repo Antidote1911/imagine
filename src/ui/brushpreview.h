@@ -41,11 +41,11 @@ struct PaintPlan {
     enum class Kind { Stroke, Retouch, Heal };
     Kind kind = Kind::Stroke;
     img::BrushSettings brush;
-    std::optional<img::BrushSettings> click; // la forme d'un clic simple, si elle diffère de celle d'un trait
     img::ToolColor color;
     bool erase = false, keepAlpha = false, lab8 = false;
     std::optional<img::Symmetry> symmetry;
     std::function<img::ToolColor(const img::ToolColor&)> target; // BrushStroke::setTargetColor
+    std::function<std::optional<float>(const img::ToolColor&)> level; // BrushStroke::setComponentLevel
     // Ce que l'outil recopie, à l'endroit du clic. reach : la zone de la destination qui le lira (nullptr : toute)
     std::function<img::PixelSource(const img::Rect* reach)> source;
     std::function<void(img::BrushStroke&)> dabs;                    // Tampon de motif, « Impressionniste »

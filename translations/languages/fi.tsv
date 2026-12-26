@@ -802,6 +802,8 @@ Distance:	Etäisyys:
 Distort	Vääristys
 Distortion:	Vääristymä:
 Distribute	Jaa tasaisesti
+Distribute Horizontally	Jaa vaakasuunnassa
+Distribute Vertically	Jaa pystysuunnassa
 Distribute horizontally	Jaa vaakasuunnassa
 Distribute vertically	Jaa pystysuunnassa
 Distribution	Jakauma
@@ -2120,6 +2122,7 @@ Rename	Nimeä uudelleen
 Rename Group…	Nimeä ryhmä uudelleen…
 Rename Layer	Nimeä taso uudelleen
 Rename Layer…	Nimeä taso uudelleen…
+Rename Tool Preset…	Nimeä työkalun esiasetus uudelleen…
 Rename...	Nimeä uudelleen…
 Rename…	Nimeä uudelleen…
 Render	Renderöi

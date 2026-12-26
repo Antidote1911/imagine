@@ -393,6 +393,7 @@ Close All Other Groups	ಇತರ ಎಲ್ಲಾ ಗುಂಪುಗಳನ್ನ�
 Close Others	ಇತರವುಗಳನ್ನು ಮುಚ್ಚಿ
 Close Tab Group	ಟ್ಯಾಬ್ ಗುಂಪನ್ನು ಮುಚ್ಚಿ
 Close This Group	ಈ ಗುಂಪನ್ನು ಮುಚ್ಚಿ
+Closed document	ಡಾಕ್ಯುಮೆಂಟ್ ಮುಚ್ಚಲಾಗಿದೆ
 Cloud	ಕ್ಲೌಡ್
 Clouds	ಮೋಡಗಳು
 Clumped	ಗುಂಪಾಗಿ ಸೇರಿದ
@@ -707,6 +708,8 @@ Displace…	ಸ್ಥಳಾಂತರಿಸಿ…
 Display Text	ಪಠ್ಯವನ್ನು ಪ್ರದರ್ಶಿಸಿ
 Dissolve	ಡಿಸಾಲ್ವ್
 Distance from path:	ಪಾಥ್‌ನಿಂದ ದೂರ:
+Distribute Horizontally	ಅಡ್ಡವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
+Distribute Vertically	ಲಂಬವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
 Distribute horizontally	ಅಡ್ಡವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
 Distribute vertically	ಲಂಬವಾಗಿ ಸಮವಾಗಿ ಹಂಚಿ
 Distribution	ಹಂಚಿಕೆ
@@ -1220,6 +1223,7 @@ Layer Style	ಲೇಯರ್ ಶೈಲಿ
 Layer Style…	ಲೇಯರ್ ಶೈಲಿ…
 Layer Via Copy	ನಕಲಿಸುವ ಮೂಲಕ ಲೇಯರ್
 Layer Via Cut	ಕತ್ತರಿಸುವ ಮೂಲಕ ಲೇಯರ್
+Layer Visibility	ಲೇಯರ್ ಗೋಚರತೆ
 Layer from Background…	ಹಿನ್ನೆಲೆಯಿಂದ ಲೇಯರ್…
 Layer mask	ಲೇಯರ್ ಮಾಸ್ಕ್
 Layers to Files…	ಲೇಯರ್‌ಗಳಿಂದ ಫೈಲ್‌ಗಳು…
@@ -1370,6 +1374,7 @@ Menus	ಮೆನುಗಳು
 Menus…	ಮೆನುಗಳು…
 Merge Channels	ಚಾನಲ್‌ಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ
 Merge Channels…	ಚಾನಲ್‌ಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ…
+Merge Clipping Mask	ಕ್ಲಿಪ್ಪಿಂಗ್ ಮಾಸ್ಕ್ ವಿಲೀನಗೊಳಿಸಿ
 Merge Down	ಕೆಳಗಿನದರೊಂದಿಗೆ ವಿಲೀನಗೊಳಿಸಿ
 Merge Group	ಗುಂಪನ್ನು ವಿಲೀನಗೊಳಿಸಿ
 Merge Shape Components	ಆಕಾರದ ಘಟಕಗಳನ್ನು ವಿಲೀನಗೊಳಿಸಿ
@@ -1825,6 +1830,7 @@ Rename Layer	ಲೇಯರ್ ಮರುಹೆಸರಿಸಿ
 Rename Layers	ಲೇಯರ್‌ಗಳನ್ನು ಮರುಹೆಸರಿಸಿ
 Rename Layer…	ಲೇಯರ್ ಮರುಹೆಸರಿಸಿ…
 Rename Pattern…	ಪ್ಯಾಟರ್ನ್ ಮರುಹೆಸರಿಸಿ…
+Rename Tool Preset…	ಉಪಕರಣ ಪ್ರೀಸೆಟ್ ಮರುಹೆಸರಿಸಿ…
 Render	ರೆಂಡರ್
 Render Video…	ವೀಡಿಯೊ ರೆಂಡರ್ ಮಾಡಿ…
 Render the pattern as paint dabs for an impressionist effect	ಇಂಪ್ರೆಷನಿಸ್ಟ್ ಪರಿಣಾಮಕ್ಕಾಗಿ ಪ್ಯಾಟರ್ನ್ ಅನ್ನು ಬಣ್ಣದ ಹಚ್ಚುಗಳಾಗಿ ರೆಂಡರ್ ಮಾಡಿ
@@ -2320,6 +2326,7 @@ Toggle Last State	ಕೊನೆಯ ಸ್ಥಿತಿಗೆ ಬದಲಿಸಿ
 Toggle the Brush Settings panel	ಬ್ರಶ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳ ಪ್ಯಾನೆಲ್ ತೋರಿಸಿ/ಮರೆಮಾಡಿ
 Toggle the Clone Source panel	ಕ್ಲೋನ್ ಮೂಲ ಪ್ಯಾನೆಲ್ ತೋರಿಸಿ/ಮರೆಮಾಡಿ
 Tool Panel Command	ಉಪಕರಣ ಪ್ಯಾನೆಲ್ ಆದೇಶ
+Tool Preset Name	ಉಪಕರಣ ಪ್ರೀಸೆಟ್ ಹೆಸರು
 Tool Preset Picker	ಉಪಕರಣ ಪ್ರೀಸೆಟ್ ಆಯ್ಕೆಗಾರ
 Tool Presets	ಉಪಕರಣ ಪ್ರೀಸೆಟ್‌ಗಳು
 Toolbar	ಉಪಕರಣ ಪಟ್ಟಿ

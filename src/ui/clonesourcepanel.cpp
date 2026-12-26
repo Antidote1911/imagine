@@ -1,6 +1,7 @@
 #include "clonesourcepanel.h"
 
 #include "icons.h"
+#include "session.h"
 #include "toolstate.h"
 
 #include <QCheckBox>
@@ -83,8 +84,8 @@ CloneSourcePanel::CloneSourcePanel(ToolState* tools, QWidget* parent) : QWidget(
     flips->addWidget(flipH_);
     flips->addWidget(flipV_);
     grid->addLayout(flips, 0, 2, 1, 3);
-    x_ = field(-30000, 30000, 0, tr(" px"), "cloneOffsetX");
-    y_ = field(-30000, 30000, 0, tr(" px"), "cloneOffsetY");
+    x_ = field(-300000, 300000, 0, tr(" px"), "cloneOffsetX");
+    y_ = field(-300000, 300000, 0, tr(" px"), "cloneOffsetY");
     width_ = field(-1000, 1000, 1, QStringLiteral(" %"), "cloneWidth");
     height_ = field(-1000, 1000, 1, QStringLiteral(" %"), "cloneHeight");
     angle_ = field(-360, 360, 1, QStringLiteral("°"), "cloneAngle");
@@ -204,17 +205,18 @@ void CloneSourcePanel::refresh()
         buttons_[i]->setToolTip(slot.source ? tr("Source de duplication : %1 : %2").arg(slot.document, slot.layer) : tr("Source de duplication"));
     }
     if (!s.source)
-        sourceName_->setText(tr("Source : non définie (Alt + clic avec le Tampon de duplication)"));
+        sourceName_->clear(); // seulement où est la source, sans rien dire quand il n'y en a pas (PhotoCraft #27621)
     else if (!s.owner)
-        sourceName_->setText(tr("Source : document fermé"));
+        sourceName_->setText(tr("Document fermé"));
+    else if (const auto* owner = qobject_cast<const Session*>(s.owner.data()); owner && owner->doc().layerCount() == 1)
+        sourceName_->setText(s.document);
     else
-        sourceName_->setText(tr("Source : %1 : %2").arg(s.document, s.layer));
-    // Le décalage est celui du dernier trait (source − destination, comme dans PhotoCraft)
+        sourceName_->setText(tr("%1 : %2").arg(s.document, s.layer));
+    // Le décalage est celui du dernier trait (source − destination, comme dans PhotoCraft), 0 px sans source ; une saisie n'y
+    // change alors rien (#27599)
     const QPointF off = s.offset ? -*s.offset : QPointF();
     x_->setValue(off.x());
     y_->setValue(off.y());
-    x_->setEnabled(s.source && s.offset);
-    y_->setEnabled(s.source && s.offset);
     width_->setValue(s.width);
     height_->setValue(s.height);
     angle_->setValue(s.rotation);
@@ -248,5 +250,6 @@ void CloneSourcePanel::apply()
     c.overlay.autoHide = autoHide_->isChecked();
     c.overlay.invert = invert_->isChecked();
     c.overlay.blend = blend_->currentIndex();
+    if (!s.source || !s.offset) refresh();
     emit changed();
 }

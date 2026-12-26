@@ -125,8 +125,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable
   sans lien, environ 0,4 ms de plus par état avec 2 à 10 calques liés. `.imagine` version 7 seulement si utilisé ; PSD et TIFF avec un avertissement.
   Essais `testPropertyLink*`, `propertyLink*`, `ownGestureSteps`. Sans ce lien, 114 fichiers comparés à ceux d'avant : identiques à l'octet.
+- [x] Calques liés et masques dynamiques en direct, série 272 : pendant un trait, un déplacement, une transformation ou un curseur, les autres calques et les
+  masques montrent déjà le résultat (`src/core/livelink.h`, `src/ui/livelinks.cpp`). Affichage seul ; document et historique changent au relâchement, avec le
+  même résultat. 24 Mpx, trait avec 8 calques liés : 2 à 4 % de plus par mouvement, première mise à jour après 0,05 à 0,13 s. Déplacer une source de
+  24 Mpx : le masque suit 1 à 4 fois par seconde. Essais `testLiveShares`, `liveSharedLayers`, `propertyLinkFilters`. Reste : outils qui ne calculent
+  qu'au relâchement ; affichage OpenGL non vérifié.
 - [x] Historique enregistré dans le `.imagine`, au choix, avec limite de taille, purge et branches (propre à Imagine), série 271
-      (`affinity.md`, 8). Format version 9 seulement quand un historique est présent.
+      (`affinity.md`, 8). Format version 9 seulement quand un historique est présent. Contrôle : 1011 essais ui et `core_test`, 49 essais ASan/UBSan, 4 essais TSan, aucun défaut.
 - [ ] Tranche d'après un calque : le lien se perd à la réouverture d'un `.imagine`.
 - [x] Neuf calques de filtre de plus, série 270 (`affinity.md`, 7) : Cristallisation, Facettes, Fragmentation, Mezzo-tinto, Diffusion, Courbes de
   niveau, Soufflerie, TSL/TSI, Couleurs NTSC ; Cristallisation : points gardés dans une table, résultat identique au bit près. Essais
@@ -142,7 +147,31 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   luminosité et le contraste, couleurs localisées, pipettes de Niveaux en CMJN et Lab, Niveaux enregistré par Auto dans un PSD ou un `.atn`,
   Taille de l'image toujours sur Automatique, titre de la page web, ordre de Tout fermer, calque vide refusé (Flou uniforme, Réduction du bruit),
   filtres coupés sur une image en Couleurs indexées, Purger hors des actions. L'ouverture de Transformer la
-  sélection et de Déformation de la marionnette s'enregistrait à tort comme une étape (virgule oubliée dans la liste des commandes) : corrigé.
+  sélection et de Déformation de la marionnette s'enregistrait à tort comme une étape (virgule oubliée dans la liste des commandes) : corrigé. Contrôle : 1012 essais ui et `core_test`, 36 essais ASan/UBSan, 5 essais TSan, aucun défaut.
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, calques, série 274 :
+      - sélections mesurées : Contour (#26935), Plage de couleurs par tons (#26931), Sélectionner le sujet (#31679), Décontaminer les
+        couleurs avec un masque (#27187), Zone de mise au point sur le calque actif (#27012), Édition › Contour (#26654) ;
+      - Disposition de plusieurs calques (#30463), Fusionner le masque d'écrêtage (#18936), Calque par Copier et Couper (#30544),
+        Coller le style à la taille imprimée (#30534), Rogner (#26687), Aplatir demande (#30584) ;
+      - Niveaux de gris garde la couche active (#29064), Tons et Contraste automatiques sur un masque ou une couche (#30420),
+        rétablir vise la nouvelle couche ou le masque (#29057, #29235, #31478), Ctrl+Alt+3 à 9 (#27554), touche ` (#29289) ;
+      - filtre des calques : un calque caché ne reste pas choisi (#27780) ; commandes, verrous et modes grisés ; noms d'historique ;
+      - panneau Infos, tailles du document et titre d'onglet (#18003, #27842, #28561) ; Vibrance dans un PSD (#28978).
+- [ ] Reste du lot 86 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), calque Lumière (#6543), sources de
+      Calculs, Plume avec Maj, avertissements PDF/X, vignettes au rapport des pixels (#27931).
+- [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
+      - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme
+        refusent, avec un message (#31937) ; les touches de commande sont ignorées pendant un trait (#31184) ;
+      - Forme d'historique artistique avec la pointe choisie, touches de chiffre pour l'opacité, le flux et le lissage, inclinaison du
+        stylet, flux des formes pâles, Fond du tracé avec l'historique, outils prédéfinis, dossiers du panneau Formes ;
+      - un clic choisit le calque à travers masques de groupe et écrêtage (#27052).
+      Contrôle : 1031 essais ui et `core_test` ; 161 essais liés sous ASan/UBSan et 6 sous TSan, aucun défaut.
+- [ ] Reste de la série 275 : contour des pixels exacts sous le Crayon (#27044) ; Correcteur en arrière-plan ; Extraire une couche
+      (#29064) ; couleur et effet d'un outil prédéfini Texte (#31825, #31404) ; Gestionnaire ouvert sur les outils (#26023) ; messages
+      des jeux d'outils abîmés (#28406) et des champs vidés (#28397) ; texte justifié avec tabulations ; Ctrl + chiffre redéfini ;
+      Suppr en mode Masque sans calque choisi ; unités dans Source de duplication ; date des notes d'un PDF.
+- [ ] À voir avec un vrai stylet : inclinaison et pression (série 275).
 - [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
   lus d'un PSD (#27126), Taille de l'image avec réduction du bruit (#14792), Nouveau document (#25926, #26007), Enregistrer sous (#26060, #29163),
   rechargement d'un fichier modifié ailleurs (#21594, #25927), fermeture (#27768, #27772), GIF avec perte (#26483), Camera Raw (#29129, #31103,

@@ -32,7 +32,8 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool);
 // actif restent (règles de PhotoCraft, tool_reset.rs)
 void resetTool(ToolState& tools, Tool tool);
 void resetAllTools(ToolState& tools);
-void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& options);
+// Rend un avis à montrer, vide si tout a été appliqué
+QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& options);
 // L'outil a une couleur de peinture (« Inclure la couleur » est proposé)
 bool toolPaintsColor(Tool tool);
 

@@ -42,7 +42,8 @@ struct TrimChoice {
     img::TrimBasis basis;
     img::TrimSides sides;
 };
-std::optional<TrimChoice> askTrim(QWidget* parent);
+// transparentOff : un Arrière-plan affiché couvre l'image, Pixels transparents est grisé (PhotoCraft #26687)
+std::optional<TrimChoice> askTrim(QWidget* parent, bool transparentOff = false);
 
 // Image › Rotation de l'image › Paramétrée : angle en degrés, positif dans le sens horaire.
 std::optional<double> askRotation(QWidget* parent);

@@ -503,7 +503,10 @@ void History::updateLayers(const Document& before, const Document& made)
     }
 }
 
-void History::updateGroupView(const Document& doc)
+void History::updateGroupView(const Document& doc) { updateView(doc, true); }
+void History::updateTarget(const Document& doc) { updateView(doc, false); }
+
+void History::updateView(const Document& doc, bool groups)
 {
     if (index_ < 0 || index_ >= count()) return;
     auto& state = states_[static_cast<size_t>(index_)];
@@ -514,7 +517,7 @@ void History::updateGroupView(const Document& doc)
         if (state.layers[i].uid != layers[i].uid) return;
     state.active = doc.activeOrNone();
     for (size_t i = 0; i < layers.size(); ++i) {
-        if (layers[i].group) state.layers[i].expanded = layers[i].expanded;
+        if (groups && layers[i].group) state.layers[i].expanded = layers[i].expanded;
         state.layers[i].selected = layers[i].selected;
     }
 }

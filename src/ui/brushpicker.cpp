@@ -2,6 +2,7 @@
 #include "optionsbar.h"
 
 #include "brushespanel.h"
+#include "brushsettingspanel.h"
 #include "icons.h"
 #include "popupresize.h"
 #include "scaledslider.h"
@@ -183,6 +184,8 @@ bool filterPresets(QTreeWidgetItem* parent, const QString& text)
 }
 } // namespace
 
+QSpinBox* newBrushNumber() { return new BrushNumber; }
+
 // Retirer n’a qu’une taille et une glissière, sans bibliothèque ni dureté (PhotoCraft #12547).
 QSpinBox* OptionsBar::removeSizeField()
 {
@@ -267,7 +270,13 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     list->setIndentation(12);
     list->setMinimumSize(160, 115);
     connect(search, &QLineEdit::textChanged, list, [list](const QString& text) {
+        const bool was = list->property("searching").toBool();
+        list->setProperty("searching", true);
         filterPresets(list->invisibleRootItem(), text.trimmed());
+        if (text.trimmed().isEmpty()) {
+            list->setProperty("searching", false);
+            if (was) restoreBrushFolders(list);
+        }
     });
     fillBrushPresetList(list, 120, 30);
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list, [list] { fillBrushPresetList(list, 120, 30); });

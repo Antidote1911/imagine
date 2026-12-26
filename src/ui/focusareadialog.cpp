@@ -230,6 +230,7 @@ void MainWindow::focusArea()
     const int width = s->doc().width(), height = s->doc().height();
     FocusPreview renderer(s->doc());
     std::optional<img::FocusAnalysis> analysis;
+    const bool nothing = s->focusAreaSelectsNothing();
     img::Mask detected, painted, result;
     std::vector<img::SelectionEdit> strokes;
     const auto display = [&] {
@@ -255,13 +256,15 @@ void MainWindow::focusArea()
     };
     const auto compute = [&] {
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        if (!analysis) analysis.emplace(smartSampler(s->doc(), true), width, height);
+        if (!analysis) analysis.emplace(smartSampler(s->doc(), s->focusAreaMerged()), width, height);
         const QSignalBlocker blockRange(range), blockNoise(noise);
         if (noiseAuto->isChecked()) noise->setValue(analysis->suggestedNoise());
         const float level = float(noise->value());
         // Dans la boîte, augmenter la valeur resserre la sélection. Zéro prend toute l'image.
         if (rangeAuto->isChecked()) range->setValue(std::max(.01, 7.5 * (1. - analysis->suggestedRange(level))));
-        if (range->value() == 0) {
+        if (nothing) {
+            detected = img::Mask(width, height);
+        } else if (range->value() == 0) {
             detected = img::Mask::all(width, height);
         } else {
             const auto data = analysis->coverage(float(1. - range->value() / 7.5), level);
@@ -348,6 +351,11 @@ void MainWindow::focusArea()
     emit s->selectionChanged();
     if (!ok) return;
     focusAreaOutput_ = to->currentIndex();
+    // Un groupe n'a pas de pixels à lui : l'étape est notée, rien n'est sélectionné
+    if (nothing && result.empty()) {
+        s->focusAreaOfGroup();
+        return;
+    }
     if (result.empty()) {
         QMessageBox::information(this, tr("Imagine"), tr("Aucune zone nette n'a été trouvée."));
         return;

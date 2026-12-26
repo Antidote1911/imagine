@@ -74,7 +74,7 @@ public:
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {}, bool indexed = false);
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
-    void setGradientTarget(bool forced, bool maskControls);
+    void setGradientTarget(bool forced, bool maskControls, bool fillChosen);
     void popupGradientPreset(QPoint globalPos);
     void focusSelectionBrushOpacity();
     void addAdjustmentBrushControls(class CommandTaskBar* bar);
@@ -598,7 +598,7 @@ private:
     QCheckBox *gradientReverse_ = nullptr, *gradientDither_ = nullptr;
     QComboBox* gradientKind_ = nullptr; // Dégradé ou Dégradé classique
     QWidget *gradientModeLabel_ = nullptr, *gradientOpacityLabel_ = nullptr;
-    bool gradientForced_ = false, gradientMaskControls_ = false;
+    bool gradientForced_ = false, gradientMaskControls_ = false, gradientFillChosen_ = false;
     void syncPathColors();
     void syncGradientCells();
     QToolButton *zoomIn_ = nullptr, *zoomOut_ = nullptr;

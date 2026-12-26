@@ -247,10 +247,20 @@ public:
     // leur ordre, à l'index at (compté avec les blocs en place ; pas dans l'un d'eux), leurs sommets à la profondeur
     // depth, avec les règles d'écrêtage de moveSubtree. Faux si rien ne change ou si la pile serait invalide.
     bool moveBlocks(std::vector<int> tops, int at, int depth);
+    // Calque › Disposition : les calques sélectionnés se déplacent comme un seul bloc (+1, -1, INT_MAX devant, INT_MIN
+    // derrière) ; faux : rien ne peut bouger
+    bool arrange(int delta);
+    bool arrangeOne(int i, int delta);
+    bool canArrange(int delta) const;
     // En avant (+1) ou en arrière (-1) d'un niveau parmi ses frères ; au bord d'un groupe, le calque en sort.
     bool stepLayer(int i, int delta);
     bool moveLayerToEdge(int i, bool top); // premier ou arrière-plan, dans son groupe
     bool canMergeDown(int i) const;  // le calque du dessous est un calque de pixels frère
+    // Fusionner avec le calque inférieur grisé : l'un des deux masqué ou à Tout verrouiller, ou un texte sur une forme
+    bool mergeDownRefused(int i) const;
+    // Fusionner le masque d'écrêtage : une base et les calques qui lui sont écrêtés deviennent un calque
+    bool canMergeClipping(int i) const;
+    bool mergeClipping(int i);
     bool mergeDown(int i);           // fusionne le calque i dans le calque i - 1 ; un groupe devient un calque
     // Un seul calque : l'arrière-plan, blanc là où l'image était transparente ; transparent : la transparence reste, en un
     // calque ordinaire si le document n'a pas d'arrière-plan visible
@@ -295,6 +305,7 @@ public:
     void refreshGroupLocks();
     // « Calque 1 copie », puis « Calque 1 copie 2 » : le premier nom libre ; copy : le mot « copie », ou vide pour garder le nom
     std::string copyName(const std::string& name, const std::string& copy) const;
+    std::string channelCopyName(const std::string& name, const std::string& copy) const; // de même parmi les couches (PhotoCraft #29522)
     // Copie les calques sélectionnés en un bloc au-dessus du plus haut ; les copies deviennent la sélection
     bool duplicateSelected(const std::string& copy);
     // Pose des blocs de calques (profondeur comptée depuis 0) au-dessus du calque actif, et les sélectionne ; les liens
@@ -403,6 +414,17 @@ private:
     ClipGroup clipGroupOf(int i) const;
     void settleClipped(int i, const ClipGroup& before); // i : le calque posé, -1 après une suppression
     int moveBlock(int i, int at, int newDepth);         // moveSubtree sans les règles d'écrêtage
+    // De même pour plusieurs calques déplacés ensemble (PhotoCraft clip_group::Before et settle)
+    struct MovingClips {
+        std::vector<uint64_t> moving, clipped, left; // déplacés ; ceux d'entre eux écrêtés ; ceux qui perdent leur base
+        std::vector<std::pair<uint64_t, std::vector<uint64_t>>> groups;
+    };
+    int indexOfUid(uint64_t uid) const;
+    MovingClips movingClips(const std::vector<uint64_t>& moving) const;
+    void settleMoved(const std::vector<uint64_t>& placed, const MovingClips& before);
+    std::vector<uint64_t> liftPastClipped(uint64_t uid, const std::vector<uint64_t>& placed);
+    enum class Placing { Refused, Same, Moved };
+    Placing placeBlocks(std::vector<int> tops, int at, int newDepth);
     void compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     // La partie de r que peut changer un enfant de la pile (children[k]) avec ses calques écrêtés (jusqu'à end) : dessiner
     // cette partie seule, ou rien si elle est vide, donne exactement les mêmes pixels. native : dans le compositeur flottant

@@ -711,6 +711,8 @@ Distance:	Abstand:
 Distort	Verzerren
 Distortion:	Verzerrung:
 Distribute	Verteilen
+Distribute Horizontally	Horizontal verteilen
+Distribute Vertically	Vertikal verteilen
 Distribute horizontally	Horizontal verteilen
 Distribute vertically	Vertikal verteilen
 Distribution	Verteilung
@@ -1898,6 +1900,7 @@ Rename	Umbenennen
 Rename Group…	Gruppe umbenennen…
 Rename Layer	Ebene umbenennen
 Rename Layer…	Ebene umbenennen…
+Rename Tool Preset…	Werkzeugvorgabe umbenennen…
 Rename...	Umbenennen…
 Rename…	Umbenennen…
 Render	Rendering

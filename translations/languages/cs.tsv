@@ -783,6 +783,8 @@ Distance:	Vzdálenost:
 Distort	Zkreslit
 Distortion:	Zkreslení:
 Distribute	Rozmístit
+Distribute Horizontally	Rozmístit vodorovně
+Distribute Vertically	Rozmístit svisle
 Distribute horizontally	Rozmístit vodorovně
 Distribute vertically	Rozmístit svisle
 Distribution	Rozložení
@@ -2065,6 +2067,7 @@ Rename	Přejmenovat
 Rename Group…	Přejmenovat skupinu…
 Rename Layer	Přejmenovat vrstvu
 Rename Layer…	Přejmenovat vrstvu…
+Rename Tool Preset…	Přejmenovat přednastavení nástroje…
 Rename...	Přejmenovat…
 Rename…	Přejmenovat…
 Render	Vykreslení

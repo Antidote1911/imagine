@@ -808,6 +808,8 @@ Distance:	Distância:
 Distort	Distorcer
 Distortion:	Distorção:
 Distribute	Distribuir
+Distribute Horizontally	Distribuir horizontalmente
+Distribute Vertically	Distribuir verticalmente
 Distribute horizontally	Distribuir horizontalmente
 Distribute vertically	Distribuir verticalmente
 Distribution	Distribuição
@@ -2116,6 +2118,7 @@ Rename	Renomear
 Rename Group…	Renomear grupo…
 Rename Layer	Renomear camada
 Rename Layer…	Renomear camada…
+Rename Tool Preset…	Renomear predefinição de ferramenta…
 Rename...	Renomear…
 Rename…	Renomear…
 Render	Renderizar

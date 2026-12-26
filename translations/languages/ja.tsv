@@ -801,6 +801,8 @@ Distance:	距離:
 Distort	ゆがみ
 Distortion:	ゆがみ:
 Distribute	分布
+Distribute Horizontally	水平方向に分布
+Distribute Vertically	垂直方向に分布
 Distribute horizontally	水平方向に分布
 Distribute vertically	垂直方向に分布
 Distribution	分布
@@ -2105,6 +2107,7 @@ Rename	名前を変更
 Rename Group…	グループ名を変更…
 Rename Layer	レイヤー名を変更
 Rename Layer…	レイヤー名を変更…
+Rename Tool Preset…	ツールプリセット名を変更…
 Rename...	名前を変更…
 Rename…	名前を変更…
 Render	描画

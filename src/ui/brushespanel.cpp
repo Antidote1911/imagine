@@ -82,6 +82,40 @@ QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h)
 
 namespace {
 constexpr int kFolderPath = Qt::UserRole + 1;
+constexpr int kChip = Qt::UserRole + 2; // la couleur enregistrée avec la forme
+
+// Une forme faite avec « Inclure la couleur » finit sa ligne par un carré de cette couleur (PhotoCraft #28238)
+class ColorChipDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::paint(p, option, index);
+        const auto color = index.data(kChip).value<QColor>();
+        if (!color.isValid()) return;
+        const QRect chip = QStyle::alignedRect(option.direction, Qt::AlignRight | Qt::AlignVCenter, {14, 14}, option.rect.adjusted(4, 0, -4, 0));
+        p->save();
+        p->setPen(option.palette.color(QPalette::Mid));
+        p->setBrush(color);
+        p->drawRect(chip.adjusted(0, 0, -1, -1));
+        p->restore();
+    }
+};
+
+// Les dossiers fermés de cette liste, gardés d'une séance à l'autre ; au départ, les quatre groupes intégrés (PhotoCraft #27093)
+QString foldersKey(const QTreeWidget* list) { return QStringLiteral("brushes/closed/") + list->objectName(); }
+
+QStringList closedFolders(const QTreeWidget* list)
+{
+    const QSettings settings;
+    if (settings.contains(foldersKey(list))) return settings.value(foldersKey(list)).toStringList();
+    QStringList out;
+    for (const std::string& group : img::brushPresetGroups()) out << QString::fromStdString(group);
+    return out;
+}
+
+QString folderKey(const QTreeWidgetItem* item) { return item->data(0, kFolderPath).toStringList().join(QChar(0x1f)); }
 
 class BrushList final : public QTreeWidget {
 protected:
@@ -104,9 +138,9 @@ protected:
 
 // Qt gère Entrée et Échap. La bibliothèque valide le nom avant toute modification
 // de la liste. Attendre la fermeture de l'éditeur car changed() recrée les lignes.
-class BrushNameDelegate final : public QStyledItemDelegate {
+class BrushNameDelegate final : public ColorChipDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    using ColorChipDelegate::ColorChipDelegate;
 
     void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
     {
@@ -462,6 +496,7 @@ void BrushLibrary::readSettings()
                 p.capturesToolSettings = m.value(QStringLiteral("capturesTool")).toBool();
                 const QColor foreground(m.value(QStringLiteral("foreground")).toString());
                 if (foreground.isValid()) p.foreground = toRgba8(foreground);
+                p.pattern = m.value(QStringLiteral("pattern")).toString().toStdString();
                 const auto brush = m.value(QStringLiteral("brush")).toMap();
                 brushFromMap(brush, p.brush);
                 p.brush.aliased = m.value(QStringLiteral("aliased")).toBool();
@@ -531,6 +566,7 @@ void BrushLibrary::save() const
         m.insert(QStringLiteral("capturesTool"), p.capturesToolSettings);
         if (const auto& c = p.foreground)
             m.insert(QStringLiteral("foreground"), QColor(c->r, c->g, c->b, c->a).name(QColor::HexArgb));
+        if (!p.pattern.empty()) m.insert(QStringLiteral("pattern"), QString::fromStdString(p.pattern));
         m.insert(QStringLiteral("aliased"), p.brush.aliased);
         img::BrushSettings brush = p.brush;
         // Les formes d’une même bibliothèque partagent souvent une grande pointe. Seule la première en garde les octets.
@@ -898,8 +934,34 @@ void markBrushPreset(QTreeWidget* list, const std::string& name, int rank)
     if (!found) list->clearSelection();
 }
 
+void restoreBrushFolders(QTreeWidget* list)
+{
+    const QSignalBlocker quiet(list);
+    const QStringList closed = closedFolders(list);
+    for (QTreeWidgetItemIterator it(list); *it; ++it)
+        if ((*it)->data(0, kFolderPath).isValid()) (*it)->setExpanded(!closed.contains(folderKey(*it)));
+}
+
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool editable)
 {
+    if (!list->property("foldersKept").toBool()) {
+        list->setProperty("foldersKept", true);
+        if (!editable) list->setItemDelegate(new ColorChipDelegate(list));
+        // Une recherche ouvre les dossiers qui répondent : elle ne change pas ce qui est gardé
+        const auto keep = [list](bool closed) {
+            return [list, closed](const QTreeWidgetItem* item) {
+                if (list->property("searching").toBool()) return;
+                QStringList folders = closedFolders(list);
+                folders.removeAll(folderKey(item));
+                if (closed) folders << folderKey(item);
+                QSettings().setValue(foldersKey(list), folders);
+            };
+        };
+        QObject::connect(list, &QTreeWidget::itemCollapsed, list, keep(true));
+        QObject::connect(list, &QTreeWidget::itemExpanded, list, keep(false));
+    }
+    const QSignalBlocker quiet(list);
+    const QStringList closed = closedFolders(list);
     list->clear();
     const BrushLibrary& lib = BrushLibrary::instance();
     QPixmap pad(iconWidth, iconHeight);
@@ -924,7 +986,7 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
                 folder->setData(0, kFolderPath, path);
                 folder->setFlags(editable ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsEnabled);
                 folder->setIcon(0, icon);
-                folder->setExpanded(true);
+                folder->setExpanded(!closed.contains(folderKey(folder)));
             }
         };
         if (!p.group.empty()) enter(p.group);
@@ -934,5 +996,10 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
         item->setIcon(0, lib.thumbnail(i, iconWidth, iconHeight));
         item->setData(0, Qt::UserRole, i);
         item->setToolTip(0, item->text(0));
+        if (const auto& c = p.foreground) {
+            const QColor color(c->r, c->g, c->b);
+            item->setData(0, kChip, color);
+            item->setData(0, Qt::AccessibleDescriptionRole, BrushesPanel::tr("Couleur enregistrée : %1").arg(color.name()));
+        }
     }
 }

@@ -712,6 +712,8 @@ Distance:	Jarak:
 Distort	Distorsi
 Distortion:	Distorsi:
 Distribute	Distribusi
+Distribute Horizontally	Distribusikan secara horizontal
+Distribute Vertically	Distribusikan secara vertikal
 Distribute horizontally	Distribusikan secara horizontal
 Distribute vertically	Distribusikan secara vertikal
 Dither	Dither
@@ -1874,6 +1876,7 @@ Rename	Ganti Nama
 Rename Group…	Ganti Nama Grup…
 Rename Layer	Ganti Nama Layer
 Rename Layer…	Ganti Nama Layer…
+Rename Tool Preset…	Ganti Nama Preset Alat…
 Rename...	Ganti Nama…
 Rename…	Ganti Nama…
 Render	Render

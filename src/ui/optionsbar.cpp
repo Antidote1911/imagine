@@ -66,6 +66,7 @@
 #include "gradientpicker.h"
 #include "patternpicker.h"
 
+#include <bit>
 #include <cmath>
 
 void widenFields(QWidget* page)
@@ -634,6 +635,7 @@ void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, st
         syncing_ = true;
         const img::SmoothingSettings& s = settings()->smoothing;
         amount->setValue(static_cast<int>(std::lround(s.amount * 100)));
+        amount->setEnabled(settings() != &tools_->brush || s.enabled); // Pinceau : décoché dans Paramètres de forme (PhotoCraft #27463)
         pulled->setChecked(s.pulledString);
         catchUp->setChecked(s.catchUp);
         onEnd->setChecked(s.catchUpOnEnd);
@@ -780,14 +782,17 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
             page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
-            tools_->eraserMode = static_cast<EraserMode>(page.eraserMode->currentIndex());
+            const auto mode = static_cast<EraserMode>(page.eraserMode->currentIndex());
+            if (mode != std::exchange(tools_->eraserMode, mode)) ++tools_->lineBreaks;
             // Pavé : opacité et flux ne comptent pas (grisés, comme dans Photoshop)
             const bool block = tools_->eraserMode == EraserMode::Block;
             page.opacity->setEnabled(!block);
             page.flow->setEnabled(!block);
         }
         if (page.autoErase) tools_->autoErase = page.autoErase->isChecked();
-        if (page.eraseHistory) tools_->eraseToHistory = page.eraseHistory->isChecked();
+        if (page.eraseHistory && page.eraseHistory->isChecked() != std::exchange(tools_->eraseToHistory, page.eraseHistory->isChecked()) &&
+            tools_->eraserMode == EraserMode::Block)
+            ++tools_->lineBreaks; // la prochaine marque part seule
         if (page.aligned) {
             tools_->patternAligned = page.aligned->isChecked();
             tools_->patternImpressionist = page.impressionist->isChecked();
@@ -1163,6 +1168,7 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
             }
             return group;
         };
+        form->addRow(new QLabel(tr("Mode de l'outil de recherche d'objets"))); // PhotoCraft #27214
         objectRefreshMode_ = radios(QStringLiteral("objectRefreshMode"), {tr("Actualisation automatique"), tr("Actualisation manuelle")});
         auto* divider = new QFrame;
         divider->setFrameShape(QFrame::HLine);
@@ -4770,7 +4776,7 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
         const QSignalBlocker block(kind);
         kind->setCurrentIndex(adjBrushKind_->currentIndex());
         sub->setChecked(tools_->adjustmentBrush.subtract);
-        add->setChecked(!tools_->adjustmentBrush.subtract);
+        add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
         object->setChecked(tools_->adjustmentBrush.chooseObject);
         overlay->setChecked(tools_->adjustmentBrush.overlay);
     };
@@ -4817,6 +4823,7 @@ QWidget* OptionsBar::adjustmentBrushPage()
             if (syncing_ || !on) return;
             auto& ab = tools_->adjustmentBrush;
             ab.subtract = i == 0;
+            ab.ownColor = false;
             // Les couleurs du trait suivent tout de suite, comme Photoshop
             tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
             tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
@@ -5053,9 +5060,11 @@ QWidget* OptionsBar::gradientPage()
     gradientPreview_ = new QToolButton;
     gradientPreview_->setObjectName(QStringLiteral("gradientPreview"));
     gradientPreview_->setIconSize(QSize(72, 16));
-    // Comme Photoshop : un clic sur l'aperçu ouvre l'éditeur de dégradé, la flèche le sélecteur
+    // Un clic sur l'aperçu ouvre ou ferme le sélecteur, comme la flèche ; avec une touche, en Dégradé classique ou sur un
+    // calque Dégradé, même masqué ou verrouillé, il ouvre l'éditeur (PhotoCraft #28938)
     gradientPreview_->setPopupMode(QToolButton::MenuButtonPopup);
     connect(gradientPreview_, &QToolButton::clicked, this, [this] {
+        if (!tools_->gradient.classic && !gradientFillChosen_ && QGuiApplication::keyboardModifiers() == Qt::NoModifier) return gradientPreview_->showMenu();
         const img::GradientPreset before = tools_->gradient.preset;
         const auto edited = editGradient(window(), before, tools_->foreground, tools_->background);
         if (!edited) return;
@@ -5161,8 +5170,9 @@ void OptionsBar::syncGradientCells()
     gradientTransparency_->setVisible(classic);
 }
 
-void OptionsBar::setGradientTarget(bool forced, bool maskControls)
+void OptionsBar::setGradientTarget(bool forced, bool maskControls, bool fillChosen)
 {
+    gradientFillChosen_ = fillChosen;
     if (forced == gradientForced_ && maskControls == gradientMaskControls_) return;
     gradientForced_ = forced;
     gradientMaskControls_ = maskControls;
@@ -5470,10 +5480,42 @@ void OptionsBar::refreshMixerLoad()
     mixerLoad_->setIcon(QIcon(QPixmap::fromImage(swatch)));
 }
 
+// Modes que le Crayon perd selon ce qu'il peint, relevés pour ces seuls formats et couches (PhotoCraft #28559, #28570)
+static std::vector<img::BlendMode> pencilGreyedModes(const Session& s)
+{
+    using enum img::BlendMode;
+    static const std::vector<img::BlendMode> mask{DarkerColor, LighterColor, Hue, Saturation, Color, Luminosity, Behind, Clear};
+    static const std::vector<img::BlendMode> lab{Darken, ColorBurn, Lighten, ColorDodge, Difference, Exclusion, Subtract, Divide};
+    static const std::vector<img::BlendMode> light{ColorBurn, LinearBurn, Screen, ColorDodge, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix, Exclusion};
+    const img::PixelFormat f = s.doc().color.format;
+    const bool alpha = s.alphaTarget() >= 0 && !s.inQuickMask(), onMask = s.grayTarget() && s.alphaTarget() < 0;
+    const bool pixels = !s.grayTarget() && !s.colorsTargeted() && s.alphaTarget() < 0;
+    const uint8_t colors = !s.grayTarget() && s.colorsTargeted() ? s.colorTarget() : uint8_t(0);
+    const int count = std::popcount(colors);
+    bool limited = false;
+    const std::vector<img::BlendMode>* also = nullptr;
+    if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::U8) limited = !pixels;
+    else if (f.mode == img::ColorMode::Cmyk && f.sample == img::SampleType::U8) limited = onMask || count == 2;
+    else if (f.mode == img::ColorMode::Lab && f.sample == img::SampleType::U8) {
+        limited = onMask || colors == 1 || colors == 6;
+        if (pixels || colors == 6) also = &lab; // a et b
+    } else if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32 && (onMask || count == 2 || alpha)) limited = true, also = &light;
+    else if (f.mode == img::ColorMode::Grayscale && f.sample == img::SampleType::U8) limited = pixels;
+    else if (f.mode == img::ColorMode::Grayscale && f.sample == img::SampleType::F32 && (onMask || pixels)) limited = true, also = &light;
+    std::vector<img::BlendMode> out = limited ? mask : std::vector<img::BlendMode>();
+    if (pixels) std::erase_if(out, [](img::BlendMode m) { return m == Behind || m == Clear; });
+    if (also) out.insert(out.end(), also->begin(), also->end());
+    return out;
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
+    if (documentTarget_) {
+        const QSignalBlocker block(pencil_.mode); // le mode choisi reste celui de l'outil
+        greyBlendModes(pencil_.mode, pencilGreyedModes(*documentTarget_));
+    }
     pencilTransparency_ = transparency;
     showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
@@ -5745,8 +5787,11 @@ void OptionsBar::refresh()
         const QSignalBlocker b1(adjBrushKind_), b2(adjBrushSize_), b3(adjBrushHardness_), b4(adjBrushPressureSize_), b5(adjBrushChoose_),
             b6(adjBrushOverlay_), b7(adjBrushOpacity_), b8(adjBrushFlow_), b9(adjBrushOps_[0]), b10(adjBrushOps_[1]);
         showAdjustmentBrushKinds();
-        adjBrushOps_[0]->setChecked(ab.subtract);
-        adjBrushOps_[1]->setChecked(!ab.subtract);
+        for (int i = 0; i < 2; ++i) { // aucun des deux pour une couleur ni noire ni blanche
+            adjBrushOps_[i]->setAutoExclusive(false);
+            adjBrushOps_[i]->setChecked(!ab.ownColor && ab.subtract == (i == 0));
+        }
+        for (QToolButton* b : adjBrushOps_) b->setAutoExclusive(true);
         adjBrushSize_->setValue(static_cast<int>(std::lround(ab.brush.size)));
         adjBrushHardness_->setValue(static_cast<int>(std::lround(ab.brush.hardness * 100)));
         adjBrushPreset_->setText(QString::number(adjBrushSize_->value()));

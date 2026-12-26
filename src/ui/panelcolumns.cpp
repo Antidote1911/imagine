@@ -38,7 +38,7 @@ const std::vector<QStringList>& homeGroups()
 {
     static const std::vector<QStringList> groups{{QStringLiteral("navigator"), QStringLiteral("histogram"), QStringLiteral("info")},
                                                  {QStringLiteral("history"), QStringLiteral("actions"), QStringLiteral("layerComps")},
-                                                 {QStringLiteral("brushes"), QStringLiteral("brushSettings")}};
+                                                 {QStringLiteral("brushSettings"), QStringLiteral("brushes")}};
     return groups;
 }
 

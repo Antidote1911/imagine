@@ -15,6 +15,26 @@ BrushDynamic pressure(float minimum = 0)
     return d;
 }
 
+// Une forme intégrée garde le flux de l'outil : sa pâleur est dans son Transfert (PhotoCraft #27094). Un Fondu dont la réponse
+// reste nulle tient le Minimum dès la première touche
+BrushDynamic faintFlow(float amount)
+{
+    BrushDynamic d;
+    d.control = BrushControl::Fade;
+    d.fadeSteps = 1;
+    d.minimum = amount;
+    d.curve = ResponseCurve(CurvePoints{{0.f, 0.f}, {1.f, 0.f}});
+    return d;
+}
+
+// La pression règle le flux, jusqu'à amount à pleine pression
+BrushDynamic faintPressureFlow(float amount)
+{
+    BrushDynamic d = pressure();
+    d.curve = ResponseCurve(CurvePoints{{0.f, 0.f}, {1.f, amount}});
+    return d;
+}
+
 BrushSettings baseBrush()
 {
     BrushSettings base;
@@ -62,17 +82,15 @@ void addGeneral(std::vector<BrushPreset>& out)
     large.spacing = 0.15f;
     round(img::translate("core", "Rond flou grand"), large);
     BrushSettings air = with(base, 80, 0);
-    air.flow = 0.1f;
     air.spacing = 0.1f;
     air.buildUp = true;
     air.buildUpRate = 25;
-    plain(img::translate("core", "Aérographe flou"), air);
+    plain(img::translate("core", "Aérographe flou"), transfer(air, {}, faintFlow(0.1f)));
     BrushSettings airFlow = with(base, 120, 0);
-    airFlow.flow = 0.15f;
     airFlow.spacing = 0.1f;
     airFlow.buildUp = true;
     airFlow.buildUpRate = 30;
-    plain(img::translate("core", "Aérographe Flux selon la pression"), transfer(airFlow, {}, pressure()));
+    plain(img::translate("core", "Aérographe Flux selon la pression"), transfer(airFlow, {}, faintPressureFlow(0.15f)));
     BrushSettings flat = with(base, 28, 1);
     flat.roundness = 0.2f;
     flat.angle = 45;
@@ -253,9 +271,9 @@ void addWet(std::vector<BrushPreset>& out)
     }
     {
         auto& b = make.add(img::translate("core", "Éponge d'encre"), 70, 0.3f, tips::sponge(96, 8));
-        b.flow = 0.6f;
         b.wetEdges = true;
         shape(b, jitter(0.2f), jitter(1));
+        transfer(b, {}, faintFlow(0.6f));
     }
 }
 
@@ -389,8 +407,11 @@ BrushSettings pickPreset(const BrushPreset& preset, const BrushSettings& current
         b.pressureFlow = current.pressureFlow;
         b.pressureOpacity = current.pressureOpacity;
     }
-    // Ce qui appartient à l'outil : lissage, pavé de la gomme, couleur d'arrière-plan
+    // Ce qui appartient à l'outil : lissage, sauf sa force avec les réglages de l'outil (PhotoCraft #28235), pavé de la gomme,
+    // couleur d'arrière-plan
+    const float amount = b.smoothing.amount;
     b.smoothing = current.smoothing;
+    if (preset.capturesToolSettings && !kept(BrushSection::Smoothing)) b.smoothing.amount = amount;
     b.square = current.square;
     b.background = current.background;
     return b;

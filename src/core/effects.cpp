@@ -2632,6 +2632,12 @@ LayerStyle scaleStyle(LayerStyle s, float f)
     return s;
 }
 
+double printedPercent(double from, double to)
+{
+    const double percent = to / from * 100;
+    return std::isfinite(percent) && percent > 0 && std::abs(percent - 100) >= 0.02 ? percent : 100;
+}
+
 LayerStyle scaleStyleRounded(LayerStyle s, double percent)
 {
     if (percent == 100) return s;

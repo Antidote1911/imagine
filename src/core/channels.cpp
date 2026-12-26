@@ -1,6 +1,7 @@
 #include "channels.h"
 
 #include "colormanage.h"
+#include "colormode.h"
 #include "document.h"
 #include "imagefile.h"
 
@@ -486,6 +487,35 @@ std::vector<float> planeValues(const Document& doc, const LayerMask& m)
     return out;
 }
 } // namespace
+
+bool extractChannel(Document& doc, int color, int alpha, const std::string& background)
+{
+    const PixelFormat f = doc.color.format;
+    const bool colors = f.mode == ColorMode::Rgb || f.mode == ColorMode::Cmyk || f.mode == ColorMode::Lab;
+    if (!colors && f.mode != ColorMode::Indexed) return false;
+    std::vector<float> plane;
+    if (color >= 0) {
+        if (!colors || color >= f.colors()) return false;
+        const std::vector<float> px = flatNative(doc);
+        const auto c = static_cast<size_t>(f.channels()), k = static_cast<size_t>(color);
+        plane.resize(px.size() / c);
+        for (size_t i = 0; i < plane.size(); ++i) plane[i] = f.mode == ColorMode::Cmyk ? 1.f - px[i * c + k] : px[i * c + k];
+    } else {
+        if (alpha < 0 || alpha >= static_cast<int>(doc.channels.size())) return false;
+        const AlphaChannel& a = doc.channels[static_cast<size_t>(alpha)];
+        plane = planeValues(doc, a.plane);
+        if (a.spot)
+            for (float& v : plane) v = 1.f - v;
+    }
+    const Document gray = grayDocument(doc, plane, background);
+    doc.color = gray.color;
+    const IccProfilePtr profile = workingProfile(ColorMode::Grayscale);
+    doc.color.setProfile(linearLight(doc.color.format) ? linearVariant(profile) : profile);
+    doc.channels.clear();
+    doc.colorShown.fill(true);
+    doc.restore(gray.layers(), 0, doc.selection());
+    return true;
+}
 
 bool canSplit(const Document& doc)
 {

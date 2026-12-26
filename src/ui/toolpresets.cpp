@@ -3,6 +3,8 @@
 #include "brushespanel.h"
 #include "i18n.h"
 #include "icons.h"
+#include "patternpicker.h"
+#include "shapepicker.h"
 #include "toolsettings.h"
 
 #include <QCheckBox>
@@ -10,7 +12,11 @@
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QCoreApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QPersistentModelIndex>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -52,6 +58,54 @@ void applyPresetBrush(const QVariantMap& options, img::BrushSettings& brush)
         brush.tip = tip;
         brush.tipName = tipName;
     }
+}
+
+// Le dégradé de l'outil, gardé en entier : il reste même effacé du panneau Dégradés
+QVariantList numbers(const auto& values)
+{
+    QVariantList out;
+    for (const float v : values) out.append(double(v));
+    return out;
+}
+
+QVariantMap gradientToMap(const img::GradientPreset& g)
+{
+    QVariantList colors, opacity;
+    for (const auto& c : g.colors) colors.append(QVariant(QVariantList{double(c.location), int(c.source), double(c.rgb[0]), double(c.rgb[1]), double(c.rgb[2])}));
+    for (const auto& [at, alpha] : g.opacity) opacity.append(QVariant(QVariantList{double(at), double(alpha)}));
+    return {{QStringLiteral("name"), QString::fromStdString(g.name)}, {QStringLiteral("colors"), colors}, {QStringLiteral("opacity"), opacity},
+            {QStringLiteral("colorMidpoints"), numbers(g.colorMidpoints)}, {QStringLiteral("opacityMidpoints"), numbers(g.opacityMidpoints)},
+            {QStringLiteral("smoothness"), double(g.smoothness)}};
+}
+
+// Rien pour un dégradé absent ou abîmé : celui de l'outil reste
+std::optional<img::GradientPreset> gradientFromMap(const QVariantMap& m)
+{
+    img::GradientPreset g;
+    g.name = m.value(QStringLiteral("name")).toString().toStdString();
+    bool sound = true;
+    const auto share = [&](const QVariant& v) {
+        bool ok = false;
+        const double d = v.toDouble(&ok);
+        sound = sound && ok && std::isfinite(d) && d >= 0 && d <= 1;
+        return static_cast<float>(d);
+    };
+    for (const QVariant& v : m.value(QStringLiteral("colors")).toList()) {
+        const auto c = v.toList();
+        const int source = c.size() == 5 ? c[1].toInt() : -1;
+        if (source < 0 || source > int(img::GradientPreset::Source::Rgb)) return std::nullopt;
+        g.colors.push_back({share(c[0]), static_cast<img::GradientPreset::Source>(source), {share(c[2]), share(c[3]), share(c[4])}});
+    }
+    for (const QVariant& v : m.value(QStringLiteral("opacity")).toList()) {
+        const auto o = v.toList();
+        if (o.size() != 2) return std::nullopt;
+        g.opacity.emplace_back(share(o[0]), share(o[1]));
+    }
+    for (const QVariant& v : m.value(QStringLiteral("colorMidpoints")).toList()) g.colorMidpoints.push_back(share(v));
+    for (const QVariant& v : m.value(QStringLiteral("opacityMidpoints")).toList()) g.opacityMidpoints.push_back(share(v));
+    g.smoothness = share(m.value(QStringLiteral("smoothness")));
+    if (!sound || g.colors.size() < 2) return std::nullopt;
+    return g;
 }
 
 // Outils dont la forme fait partie des options
@@ -113,6 +167,8 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("allLayers"), tools.bucket.allLayers);
         m.insert(QStringLiteral("opacity"), tools.bucket.opacity);
         m.insert(QStringLiteral("mode"), static_cast<int>(tools.bucket.mode));
+        m.insert(QStringLiteral("usePattern"), tools.bucket.usePattern);
+        if (tools.bucket.usePattern) m.insert(QStringLiteral("pattern"), QString::fromStdString(tools.pattern.name)); // PhotoCraft #31827
         break;
     case Tool::Eyedropper:
     case Tool::ColorSampler:
@@ -168,6 +224,11 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
             m.insert(QStringLiteral("radii"), radii);
         }
         if (tool == Tool::Polygon) m.insert(QStringLiteral("sides"), tools.shape.sides);
+        if (tool == Tool::CustomShape) { // la forme elle-même (PhotoCraft #31830)
+            const img::ShapePreset shape = ToolState::customShape(tools.shape);
+            m.insert(QStringLiteral("shapeName"), QString::fromStdString(shape.name));
+            m.insert(QStringLiteral("shapePath"), QString::fromStdString(img::shapeToText(shape.path)));
+        }
         if (tool == Tool::Line) {
             m.insert(QStringLiteral("weight"), tools.shape.weight);
             m.insert(QStringLiteral("arrowStart"), tools.shape.arrowStart);
@@ -177,15 +238,19 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge:
         m.insert(QStringLiteral("strength"), tools.retouchStrength * 100);
         break;
-    case Tool::Gradient: m.insert(QStringLiteral("gradientType"), static_cast<int>(tools.gradient.type)); break;
+    case Tool::Gradient:
+        m.insert(QStringLiteral("gradientType"), static_cast<int>(tools.gradient.type));
+        m.insert(QStringLiteral("gradient"), gradientToMap(tools.gradient.preset)); // PhotoCraft #31170
+        break;
     case Tool::BackgroundEraser: m.insert(QStringLiteral("sampling"), static_cast<int>(s.retouchSettings(tool).retouch.sampling)); break;
     default: break;
     }
     return m;
 }
 
-void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
+QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
 {
+    QString notice;
     if (hasBrush(tool) && m.contains(QStringLiteral("brush"))) {
         auto& brush = brushOf(tools, tool);
         applyPresetBrush(m, brush);
@@ -238,6 +303,10 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         int mode = static_cast<int>(tools.bucket.mode);
         number("mode", mode, 0, static_cast<int>(img::BlendMode::Clear));
         tools.bucket.mode = static_cast<img::BlendMode>(mode);
+        flag("usePattern", tools.bucket.usePattern);
+        // Un motif qui n'est plus dans la bibliothèque laisse celui en cours
+        if (const auto* pattern = m.contains(QStringLiteral("pattern")) ? PatternLibrary::instance().find(m.value(QStringLiteral("pattern")).toString().toStdString()) : nullptr)
+            tools.pattern = *pattern;
         break;
     }
     case Tool::Eyedropper:
@@ -294,6 +363,17 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
                 real(radii.size() == 4 ? radii[i] : m.value(QStringLiteral("radius")), tools.shape.radii[static_cast<size_t>(i)], 0, 10000);
         }
         if (tool == Tool::Polygon) number("sides", tools.shape.sides, 3, 100);
+        if (tool == Tool::CustomShape && m.contains(QStringLiteral("shapePath"))) {
+            // Trouvée par son tracé : elle a pu changer de nom, et une autre avoir pris le sien ; de plusieurs, celle du nom gardé
+            const QString name = m.value(QStringLiteral("shapeName")).toString();
+            const std::string path = m.value(QStringLiteral("shapePath")).toString().toStdString();
+            const img::ShapePreset* found = nullptr;
+            for (const auto& group : ShapeLibrary::instance().groups())
+                for (const auto& shape : group.items)
+                    if (img::shapeToText(shape.path) == path && (!found || (found->name != name.toStdString() && shape.name == name.toStdString()))) found = &shape;
+            if (found) tools.shape.custom = *found;
+            else notice = QCoreApplication::translate("ToolPresetList", "La forme personnalisée « %1 » de cet outil prédéfini n'est plus dans la bibliothèque. L'outil garde sa forme actuelle.").arg(name);
+        }
         if (tool == Tool::Line) {
             real(m.value(QStringLiteral("weight")), tools.shape.weight, 1, 1000);
             flag("arrowStart", tools.shape.arrowStart);
@@ -306,12 +386,16 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         tools.retouchStrength = percent / 100;
         break;
     }
-    case Tool::Gradient: choice("gradientType", tools.gradient.type, img::GradientType::Diamond); break;
+    case Tool::Gradient:
+        choice("gradientType", tools.gradient.type, img::GradientType::Diamond);
+        if (auto gradient = gradientFromMap(m.value(QStringLiteral("gradient")).toMap())) tools.gradient.preset = std::move(*gradient);
+        break;
     case Tool::BackgroundEraser:
         choice("sampling", tools.retouchSettings(tool).retouch.sampling, img::ReplaceSampling::BackgroundSwatch);
         break;
     default: break;
     }
+    return notice;
 }
 
 void resetTool(ToolState& t, Tool tool)
@@ -775,8 +859,14 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         ToolPresetLibrary::instance().rename(index, item->text());
     });
     if (!compact) {
+        list_->setFocusPolicy(Qt::TabFocus); // après un clic, les touches restent au canevas (PhotoCraft #31171)
         list_->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(list_, &QListWidget::customContextMenuRequested, this, [this](QPoint p) {
+            // Sur une ligne, le clic droit la choisit comme un clic (PhotoCraft #31474)
+            const QListWidgetItem* row = list_->itemAt(p);
+            const QPersistentModelIndex kept = row ? list_->indexFromItem(row) : QModelIndex();
+            if (row) emit chosen(row->data(Qt::UserRole).toInt());
+            if (kept.isValid()) list_->setCurrentRow(kept.row());
             QMenu menu(this);
             fillMenu(menu);
             menu.exec(list_->viewport()->mapToGlobal(p));
@@ -888,6 +978,18 @@ void ToolPresetList::fillMenu(QMenu& menu)
     QAction* remove = menu.addAction(tr("Supprimer l'outil prédéfini"));
     remove->setEnabled(list_->currentItem());
     connect(remove, &QAction::triggered, delete_, &QToolButton::click);
+    QAction* rename = menu.addAction(tr("Renommer l'outil prédéfini…"));
+    rename->setEnabled(list_->currentItem());
+    connect(rename, &QAction::triggered, this, [this] {
+        const QListWidgetItem* item = list_->currentItem();
+        if (!item) return;
+        const int index = item->data(Qt::UserRole).toInt();
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Nom de l'outil prédéfini"), tr("Nom :"), QLineEdit::Normal, item->text(), &ok).trimmed();
+        if (!ok || name.isEmpty() || name == item->text()) return;
+        if (tools_->toolPreset == item->text()) tools_->toolPreset = name;
+        ToolPresetLibrary::instance().rename(index, name);
+    });
     menu.addSeparator();
     auto* reset = menu.addAction(tr("Réinitialiser les outils prédéfinis…"));
     reset->setObjectName(QStringLiteral("resetToolPresets"));

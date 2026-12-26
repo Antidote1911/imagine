@@ -788,6 +788,8 @@ Distance:	Distancia:
 Distort	Distorsionar
 Distortion:	Distorsión:
 Distribute	Distribuir
+Distribute Horizontally	Distribuir horizontalmente
+Distribute Vertically	Distribuir verticalmente
 Distribute horizontally	Distribuir horizontalmente
 Distribute vertically	Distribuir verticalmente
 Distribution	Distribución
@@ -2084,6 +2086,7 @@ Rename	Cambiar nombre
 Rename Group…	Cambiar nombre del grupo…
 Rename Layer	Cambiar nombre de capa
 Rename Layer…	Cambiar nombre de la capa…
+Rename Tool Preset…	Cambiar nombre del ajuste preestablecido…
 Rename...	Cambiar nombre…
 Rename…	Cambiar nombre…
 Render	Interpretar

@@ -770,6 +770,8 @@ Distance:	Απόσταση:
 Distort	Παραμόρφωση
 Distortion:	Παραμόρφωση:
 Distribute	Κατανομή
+Distribute Horizontally	Κατανομή οριζόντια
+Distribute Vertically	Κατανομή κατακόρυφα
 Distribute horizontally	Κατανομή οριζόντια
 Distribute vertically	Κατανομή κατακόρυφα
 Distribution	Κατανομή
@@ -2050,6 +2052,7 @@ Rename	Μετονομασία
 Rename Group…	Μετονομασία ομάδας…
 Rename Layer	Μετονομασία επιπέδου
 Rename Layer…	Μετονομασία επιπέδου…
+Rename Tool Preset…	Μετονομασία προεπιλογής εργαλείου…
 Rename...	Μετονομασία…
 Rename…	Μετονομασία…
 Render	Απόδοση

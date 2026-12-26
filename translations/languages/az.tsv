@@ -788,6 +788,8 @@ Distance:	Məsafə:
 Distort	Təhrif et
 Distortion:	Təhrif:
 Distribute	Yaymaq
+Distribute Horizontally	Üfüqi yaymaq
+Distribute Vertically	Şaquli yaymaq
 Distribute horizontally	Üfüqi yaymaq
 Distribute vertically	Şaquli yaymaq
 Distribution	Paylanma
@@ -2052,6 +2054,7 @@ Rename	Adını dəyiş
 Rename Group…	Qrupun adını dəyişin…
 Rename Layer	Qatın adını dəyiş
 Rename Layer…	Qatın adını dəyiş…
+Rename Tool Preset…	Alətin Əvvəlcədən Adını dəyişdirin…
 Rename...	Adını dəyiş…
 Rename…	Adını dəyiş…
 Render	Render

@@ -685,6 +685,8 @@ Distance:	距离:
 Distort	扭曲
 Distortion:	扭曲:
 Distribute	分布
+Distribute Horizontally	水平分布
+Distribute Vertically	垂直分布
 Distribute horizontally	水平分布
 Distribute vertically	垂直分布
 Dither	仿色
@@ -1821,6 +1823,7 @@ Rename	重命名
 Rename Group…	重命名组…
 Rename Layer	重命名图层
 Rename Layer…	重命名图层…
+Rename Tool Preset…	重命名工具预设…
 Rename...	重命名…
 Rename…	重命名…
 Render	渲染

@@ -64,6 +64,10 @@ struct Target;
 class CanvasWidget : public QWidget {
     Q_OBJECT
 public:
+    std::function<bool()> refuseHiddenPick; // le filtre du panneau Calques masque le calque pris : vrai si rien ne reste sélectionné
+    static QRect ratioRectInside(QPointF start, QPointF cur, double rw, double rh, QRect image);
+    bool eyedropperHeld() const { return drag_ == Drag::Pick && tools_->tool == Tool::Eyedropper; }
+    bool hoverOutside() const { return !QRectF(rect()).contains(hoverAt_); } // un glisser a quitté la vue
     // Ombre portée sous l'image, en pixels de l'écran, mesurée sur PhotoCraft : flou gaussien de 9,5 px, décalée
     // de 9 px vers le bas, 55 % d'opacité au plus ; elle s'arrête à 3 sigmas
     static constexpr double kShadowSigma = 9.5, kShadowOffset = 9, kShadowStrength = 0.55, kShadowReach = 3 * kShadowSigma;
@@ -530,6 +534,7 @@ signals:
     void penEndChanged(bool eraser); // le stylet a été retourné : bout gomme, ou pointe
     void textEditChanged(); // saisie de texte commencée, finie, ou réglages du texte en cours changés
     void shapeDialogRequested(QPointF docPos); // clic sans glisser avec un outil de forme : « Créer un rectangle »…
+    void deletePressed(); // Suppr ou Retour arrière sans sélection, que rien d'autre ne prend : le calque (PhotoCraft)
     void noteCreated(); // l'outil Annotation a posé une note : la fenêtre ouvre le panneau Annotations
     void cloneSourceChanged(); // point source posé ou décalage changé : le panneau Source de duplication se met à jour
     void deleteNoteRequested(int index); // Suppr ou Retour arrière sur la note choisie (outil Annotation)
@@ -578,6 +583,7 @@ signals:
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
+    void layerOpacityTyped(int percent, bool fill); // un chiffre tapé avec un outil sans opacité
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
 protected:
@@ -778,6 +784,14 @@ private:
     bool frameKey(QKeyEvent* e, QPoint delta);
     bool frameTransform_ = false; // la transformation de l'image se valide au relâchement
     void finishAdjustObject();
+    // Touches de chiffre : le premier d'une paire, s'il est assez récent
+    struct FirstDigit {
+        int digit;
+        bool second;
+        qint64 at;
+    };
+    std::optional<FirstDigit> firstDigit_;
+    bool digitKey(const QKeyEvent* e);
     QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin
     int guideAt(QPointF pos) const;
@@ -914,7 +928,7 @@ private:
     void paintBrushResize(QPainter& p);
     void holdShift(bool held);
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
-    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic };
+    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic, Several };
     void refuse(Tool tool, Refusal why);
     bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ
@@ -1374,9 +1388,9 @@ private:
     bool composesApart() const;
     void composeApart();
     void apartDone(const Apart* job);
-    // Les calques qu'une carte de Dispersion lie, en direct pendant un geste
+    // Les calques que change un geste sur un autre, en direct (livelinks.h)
     void askLive(LiveViews& views);
-    void showLiveLinks(const img::Rect& r, const LiveViews& views);
+    void showLiveLinks(const std::vector<img::Rect>& areas, const LiveViews& views);
     void redrawLive();
     bool liveWide_ = false;
     img::Rect liveUnshown_; // arrivé entre deux mouvements : dessiné avec le prochain, ou par ce minuteur si le geste s'arrête
@@ -1476,7 +1490,6 @@ private:
     img::Rect tail_;
     QElapsedTimer tailClock_;
     QTimer tailTimer_; // la fin remise à plus tard : le pointeur peut s'être arrêté juste après la précédente
-    std::function<void()> historyClick_; // Forme d'historique en Couleurs indexées ou Bitmap, Flux réduit : refait en entier un clic simple
     std::shared_ptr<const img::IndexedSource> indexedSource_; // Forme d'historique en Couleurs indexées : les entrées à garder
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
     // pinceau quand le pointeur s'arrête
@@ -1565,6 +1578,12 @@ private:
     bool tapeAlt_ = false;
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
     uint64_t strokeStepsBack_ = 0; // History::stepsBack au départ de ce trait
+    quint64 strokeBreaks_ = 0;     // ToolState::lineBreaks au départ de ce trait
+    // Fins des traits du Pinceau, par état de l'historique : annuler ou rétablir remet la bonne (PhotoCraft #31941)
+    std::vector<std::pair<uint64_t, StrokePoint>> brushEnds_;
+    void noteBrushEnd();
+    std::optional<StrokePoint> lineStart() const; // d'où part la ligne du Maj + clic
+    bool brushesNewLayer() const; // le Pinceau peint un nouveau calque au-dessus du calque actif, au lieu de demander à le pixelliser
     bool strokeContinues() const;
     bool lineStroke_ = false;
     struct StrokeAxis {

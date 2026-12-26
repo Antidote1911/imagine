@@ -105,7 +105,10 @@ void decontaminate(Plane& plane, const Mask& alpha, float radius, float amount);
 
 // Calque › Cache › Décontamination des couleurs… (PhotoCraft) : la même décontamination, l'alpha du calque servant de
 // sélection, même hors du document. Rayon 1 à 100 px, Quantité 0 à 100. Rend la zone modifiée.
-Rect colorDecontaminate(Plane& layer, float radius, float amount);
+// mask : le masque du calque, s'il en a un ; quand tous les pixels du calque sont opaques, c'est lui qui le détoure, et les
+// couleurs qu'il montre en entier s'étendent au reste de son cadre, chaque pixel prenant celle du plus proche (PhotoCraft
+// #27187). Un masque à bord franc, ou réglé en densité ou en contour progressif, ne change rien.
+Rect colorDecontaminate(Plane& layer, float radius, float amount, const LayerMask* mask = nullptr, Rect canvas = {});
 
 // Pinceau de l'espace de travail : trait rond de dureté 0 à 100 (couverture adoucie au-delà du cœur)
 Mask brushMask(const std::vector<PointF>& points, float size, float hardness, int width, int height);

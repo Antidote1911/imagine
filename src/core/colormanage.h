@@ -57,6 +57,21 @@ Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color);
 // 0,30 R + 0,59 V + 0,11 B, au niveau entier en 8 bits (#28555) ; en gris, dans le profil du document ; en CMJN et en Lab,
 // dans l'espace de travail de gris (#28556). Vide où ce n'est pas mesuré : CMJN et Lab 32 bits, autres modes
 std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color);
+// Le gris que le Crayon écrit sur les pixels d'un document en niveaux de gris ou monochrome 8 bits : la couleur passe dans le
+// profil du document (en 32 bits, le gris linéaire), et non au gris de sa luminance (PhotoCraft #17559, #27177). Vide hors de
+// l'espace de gris par défaut, non mesuré
+std::optional<float> pencilDocumentGray(const DocumentColor& c, const ToolColor& color);
+// Ce que le Crayon écrit dans la seule couche de couleur ciblée, component, d'un document CMJN ou Lab, en valeur du document :
+// le gris de pencilMaskGray en encre, par pas de 1/255 à toute profondeur, en CMJN ; en Lab, celui du RVB, tel quel dans L,
+// et à l'échelle de 65280 dans a et b en 16 bits (PhotoCraft #28557). Vide ailleurs, et en 32 bits, non mesuré
+std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColor& color, int component);
+// La couleur d'arrière-plan telle que la Gomme la peint là où elle ne peut pas retirer d'opacité : dans un document 8 bits en
+// gris, ou bichromie d'une ou deux encres, son gris dans le profil du document (0, 200, 0 : 171 en Gamma 2,2, 153 en Dot Gain
+// 20 % ; PhotoCraft #28504, #28503). Vide ailleurs : la couleur de swatchInDocument
+std::optional<Rgba8> eraserSwatch(const DocumentColor& c, Rgba8 color);
+// Le gris (0 à 1) que la Gomme écrit sur le masque d'un document 8 bits en gris, bichromie, CMJN ou Lab : celui de la couleur
+// d'arrière-plan dans l'espace de travail de gris (PhotoCraft #28505). Vide où ce n'est pas mesuré
+std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color);
 // Le gris (0 à 1, en sRVB) que montrent les pastilles de couleur : le niveau 8 bits de la couleur dans l'espace de travail
 // de gris, ou celui qu'elle écrit dans une seule couche de couleur (channel), vu en sRVB (PhotoCraft #18311, #17567).
 // Vide si le profil ne se relie pas au sRVB

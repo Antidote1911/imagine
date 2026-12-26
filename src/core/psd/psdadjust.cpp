@@ -591,10 +591,10 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         return one("curv");
     }
     case Kind::Vibrance: {
+        // Dans l'ordre de Photoshop, sans les valeurs nulles une fois arrondies (PhotoCraft #28978)
         Descriptor d;
-        d.with("vibrance", whole(a.vibrance, -100, 100)).with("Strt", whole(a.vibranceSaturation, -100, 100));
-        if (a.temperature != 0 || a.tint != 0)
-            d.with("temperature", whole(a.temperature, -100, 100)).with("tint", whole(a.tint, -100, 100));
+        for (const auto& [name, v] : {std::pair{"temperature", a.temperature}, std::pair{"tint", a.tint}, std::pair{"vibrance", a.vibrance}, std::pair{"Strt", a.vibranceSaturation}})
+            if (std::round(std::clamp(v, -100.f, 100.f)) != 0) d.with(name, whole(v, -100, 100));
         return {{"8BIM", "vibA", described(d)}};
     }
     case Kind::ColorBalance:

@@ -504,6 +504,7 @@ Close All Other Groups	ଅନ୍ୟ ସମସ୍ତ ଗୋଷ୍ଠୀ ବନ୍
 Close Others	ଅନ୍ୟଗୁଡ଼ିକୁ ବନ୍ଦ କରନ୍ତୁ
 Close Tab Group	ଟ୍ୟାବ ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
 Close This Group	ଏହି ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
+Closed document	ଡକ୍ୟୁମେଣ୍ଟ ବନ୍ଦ ହେଲା
 Cloud	ମେଘ
 Clouds	ମେଘମାଳା
 Clumped	ଗୁଚ୍ଛିତ
@@ -906,6 +907,8 @@ Distance:	ଦୂରତା:
 Distort	ବିକୃତ କରନ୍ତୁ
 Distortion:	ବିକୃତି:
 Distribute	ସମାନ ଭାବେ ବାଣ୍ଟନ୍ତୁ
+Distribute Horizontally	ଆନୁଭୂମିକ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
+Distribute Vertically	ଉଲମ୍ବ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
 Distribute horizontally	ଆନୁଭୂମିକ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
 Distribute vertically	ଉଲମ୍ବ ଭାବେ ବଣ୍ଟନ କରନ୍ତୁ
 Distribution	ବଣ୍ଟନ
@@ -1594,6 +1597,7 @@ Layer Style	ଲେୟାର ଶୈଳୀ
 Layer Style…	ଲେୟାର ଶୈଳୀ…
 Layer Via Copy	କପି ଦ୍ୱାରା ଲେୟାର
 Layer Via Cut	କାଟି ଲେୟାର
+Layer Visibility	ଲେୟାର ଦୃଶ୍ୟମାନତା
 Layer from Background…	ପୃଷ୍ଠଭୂମିରୁ ଲେୟାର…
 Layer mask	ଲେୟାର ମାସ୍କ
 Layer:	ଲେୟାର:
@@ -1801,6 +1805,7 @@ Menus	ମେନୁ
 Menus…	ମେନୁ…
 Merge Channels	ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ
 Merge Channels…	ଚ୍ୟାନେଲ ମିଶାନ୍ତୁ…
+Merge Clipping Mask	କ୍ଲିପିଂ ମାସ୍କ ମିଶାନ୍ତୁ
 Merge Down	ତଳ ସହିତ ମିଶାନ୍ତୁ
 Merge Group	ଗୋଷ୍ଠୀ ମିଶାନ୍ତୁ
 Merge Layers	ଲେୟାର ମିଶାନ୍ତୁ
@@ -2403,6 +2408,7 @@ Rename Layer	ଲେୟାରର ନାମ ବଦଳାନ୍ତୁ
 Rename Layers	ଲେୟାରଗୁଡ଼ିକର ନାମ ବଦଳାନ୍ତୁ
 Rename Layer…	ଲେୟାରର ନାମ ବଦଳାନ୍ତୁ…
 Rename Pattern…	ପ୍ୟାଟର୍ନର ନାମ ବଦଳାନ୍ତୁ…
+Rename Tool Preset…	ଟୁଲ ପ୍ରିସେଟର ନାମ ବଦଳାନ୍ତୁ…
 Rename...	ନାମ ବଦଳାନ୍ତୁ…
 Rename…	ନାମ ବଦଳାନ୍ତୁ…
 Render	ରେଣ୍ଡର କରନ୍ତୁ
@@ -3048,6 +3054,7 @@ Toggle the Brush Settings panel	ବ୍ରଶ ସେଟିଂସ ପ୍ୟାନ�
 Toggle the Clone Source panel	କ୍ଲୋନ ଉତ୍ସ ପ୍ୟାନେଲ ଦେଖାନ୍ତୁ/ଲୁଚାନ୍ତୁ
 Tolerance:	ସହନସୀମା:
 Tool Panel Command	ଟୁଲ ପ୍ୟାନେଲ କମାଣ୍ଡ
+Tool Preset Name	ଟୁଲ ପ୍ରିସେଟର ନାମ
 Tool Preset Picker	ଟୁଲ ପ୍ରିସେଟ ପିକର
 Tool Presets	ଟୁଲ ପ୍ରିସେଟ
 Tool:	ଟୁଲ:

@@ -102,8 +102,8 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     for (const auto signal : {&Session::layersChanged, &Session::historyChanged, &Session::selectionChanged, &Session::sizeChanged, &Session::pathsChanged, &Session::timelineChanged, &Session::layerDropChanged})
         connect(this, signal, this, changed);
     connect(this, &Session::pixelsChanged, this, changed);
-    hasLinks_ = img::hasDisplaceLinks(doc_);
-    connect(this, &Session::historyChanged, this, [this] { hasLinks_ = img::hasDisplaceLinks(doc_); });
+    noteLinks();
+    connect(this, &Session::historyChanged, this, &Session::noteLinks);
     connect(this, &Session::pixelsChanged, this, &Session::followLinks);
     connect(this, &Session::layersChanged, this, &Session::followLinks);
     livePool_.setMaxThreadCount(1);
@@ -486,9 +486,7 @@ bool Session::applyCalculations(const std::vector<float>& values, int result)
     img::AlphaChannel c;
     c.name = nextChannelName().toStdString();
     img::writeCoverage(c.plane.pixels, doc_.color.format.sample, doc_.bounds(), values.data());
-    // Comme Nouvelle couche : la couche devient la cible, seule visible (PhotoCraft #14514)
-    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false);
-    commit(tr("Opérations"));
+    commitNewChannel(std::move(c), tr("Opérations")); // comme Nouvelle couche (PhotoCraft #14514)
     return true;
 }
 
@@ -754,21 +752,20 @@ void Session::syncSamplers()
     emit samplersChanged();
 }
 
+// Taille aplatie, puis avec les calques : ceux de pixels et les objets dynamiques, couleur et transparence, sur leur étendue
+// dans le document ; l'arrière-plan n'y est pas (PhotoCraft #27842)
 std::pair<qint64, qint64> Session::documentSizes() const
 {
-    const qint64 flat = static_cast<qint64>(doc_.width()) * doc_.height() * 3;
-    qint64 layered = flat;
-    if (doc_.layerCount() > 1 || !doc_.hasBackground()) {
-        // Chaque calque de pixels compte pour son étendue (couleur et transparence), son masque pour une couche
-        layered = 0;
-        for (const img::Layer& l : doc_.layers()) {
-            if (l.hasPixels()) {
-                const img::Rect b = l.bounds().intersected(doc_.bounds());
-                layered += static_cast<qint64>(b.w) * b.h * (l.background ? 3 : 4);
-            }
-            if (l.mask) layered += static_cast<qint64>(doc_.width()) * doc_.height() * l.mask->count();
-        }
-        layered = std::max(layered, flat);
+    const img::PixelFormat& f = doc_.color.format;
+    const qint64 w = doc_.width(), h = doc_.height(), sample = img::sampleBytes(f.sample);
+    const bool bitmap = f.mode == img::ColorMode::Bitmap, indexed = f.mode == img::ColorMode::Indexed;
+    const qint64 colors = indexed ? 3 : f.colors(); // l'image indexée se modifie développée en RVB
+    const qint64 flat = bitmap ? (w + 7) / 8 * h : indexed ? w * h : w * h * colors * sample;
+    qint64 layered = 0;
+    for (const img::Layer& l : doc_.layers()) {
+        if (l.background || !l.hasPixels() || l.text || l.shape || l.fill) continue;
+        const img::Rect b = l.bounds().intersected(doc_.bounds());
+        layered += static_cast<qint64>(b.w) * b.h * (colors + 1) * sample;
     }
     return {flat, layered};
 }
@@ -824,16 +821,56 @@ void Session::replaceColors(img::Document doc, const QString& label)
     linkMoment_.whole = true;
     commit(label);
     if (!mode) colorTarget_ = view.color; // le même mode garde ses couches, et la couche ciblée
-    else if (const uint64_t to = history_.stateId(history_.index()); to != from) {
-        const auto gone = [this](uint64_t id) {
-            for (int i = 0; i < history_.count(); ++i)
-                if (history_.stateId(i) == id) return false;
-            return true;
-        };
-        std::erase_if(modeViews_, [&](const ModeView& v) { return gone(v.from) || gone(v.to); });
-        modeViews_.push_back({from, to, view});
-    }
+    else keepView(from, view, false);
     afterRestore(before);
+}
+
+std::optional<std::pair<int, int>> Session::onlyChannelTarget() const
+{
+    using enum img::ColorMode;
+    const img::ColorMode mode = doc_.color.format.mode;
+    if ((mode != Rgb && mode != Cmyk && mode != Lab && mode != Indexed) || inQuickMask()) return {};
+    if (const int k = alphaTarget(); k >= 0) return std::pair{-1, k};
+    if (mode == Indexed || doc_.maskView || !std::has_single_bit(colorTarget())) return {};
+    return std::pair{std::countr_zero(colorTarget()), -1};
+}
+
+void Session::extractChannel(img::Document doc, const QString& label)
+{
+    targetColors();
+    doc_.colorShown.fill(true);
+    for (img::AlphaChannel& a : doc_.channels) a.visible = false;
+    replaceColors(std::move(doc), label);
+}
+
+// Les couches ciblées et montrées avant l'étape qui vient d'être faite, pour l'annuler
+void Session::keepView(uint64_t from, const ChannelView& view, bool deletion)
+{
+    keepStepView({.from = from, .before = view, .deletion = deletion});
+}
+
+void Session::keepStepView(ModeView kept)
+{
+    kept.to = history_.stateId(history_.index());
+    const uint64_t from = kept.from, to = kept.to;
+    if (to == from) return;
+    const auto gone = [this](uint64_t id) {
+        for (int i = 0; i < history_.count(); ++i)
+            if (history_.stateId(i) == id) return false;
+        return true;
+    };
+    std::erase_if(modeViews_, [&](const ModeView& v) { return gone(v.from) || gone(v.to); });
+    modeViews_.push_back(std::move(kept));
+}
+
+// La couche ajoutée devient la cible, seule visible ; annuler rend la vue d'avant, rétablir celle-ci
+void Session::commitNewChannel(img::AlphaChannel channel, const QString& label)
+{
+    const uint64_t from = history_.stateId(history_.index());
+    const ChannelView before = channelView();
+    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(channel)), false);
+    commit(label);
+    keepStepView({.from = from, .before = before, .after = channelView()});
 }
 
 Session::ChannelView Session::channelView() const
@@ -857,6 +894,14 @@ bool Session::pencilMaskTarget() const
     return editingMask() && !editingFilterMask() && !doc_.activeLayer()->group;
 }
 
+// Un gris écrit tel quel dans le document c : light, linéaire, le garde plus fin que 8 bits ; un document 32 bits le stocke ainsi
+static img::ToolColor grayLevel(const img::DocumentColor& c, float gray)
+{
+    const auto level = static_cast<uint8_t>(std::lround(gray * 255));
+    const float light = img::linearLight(c.format) ? gray : img::srgbToLinear(gray);
+    return img::ToolColor{img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+}
+
 static std::optional<img::ToolColor> pencilGray(const img::DocumentColor& color, const img::ToolColor& c)
 {
     const std::optional<float> gray = img::pencilMaskGray(color, c);
@@ -868,8 +913,11 @@ static std::optional<img::ToolColor> pencilGray(const img::DocumentColor& color,
 
 img::ToolColor Session::pencilColor(const img::ToolColor& c) const
 {
-    const std::optional<img::ToolColor> gray = pencilMaskTarget() ? pencilGray(doc_.color, c) : std::nullopt;
-    return gray ? *gray : targetColor(c);
+    if (pencilMaskTarget())
+        if (const std::optional<img::ToolColor> gray = pencilGray(doc_.color, c)) return *gray;
+    if (!grayTarget() && alphaTarget() < 0)
+        if (const std::optional<float> gray = img::pencilDocumentGray(doc_.color, c)) return grayLevel(doc_.color, *gray);
+    return targetColor(c);
 }
 
 std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors() const
@@ -880,6 +928,36 @@ std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors()
         const img::Rgba8 plain = c;
         return gray ? *gray : img::ToolColor(mask ? img::maskGray(plain) : plain);
     };
+}
+
+int Session::singleComponent() const
+{
+    if (grayTarget() || alphaTarget() >= 0 || allColorsTargeted() || !std::has_single_bit(colorTarget())) return -1;
+    return std::countr_zero(colorTarget());
+}
+
+std::function<img::ToolColor(const img::ToolColor&)> Session::pencilComponentColors() const
+{
+    return [color = doc_.color](const img::ToolColor& c) {
+        const std::optional<float> gray = img::pencilMaskGray(color, c);
+        return gray ? grayLevel(color, *gray) : c;
+    };
+}
+
+img::ToolColor Session::eraserColor(const img::ToolColor& c) const
+{
+    const img::Rgba8 plain = c;
+    if (grayTarget()) {
+        // Le masque d'un groupe et un masque filtrant : pas en bichromie, ni sous une sélection (non mesuré ; #28511)
+        const bool apart = editingFilterMask() || (editingMask() && doc_.activeLayer()->group);
+        if (!editingMask() || (apart && (doc_.hasSelection() || doc_.color.format.mode == img::ColorMode::Duotone))) return targetColor(c);
+        const std::optional<float> gray = img::eraserMaskGray(doc_.color, plain);
+        if (!gray) return targetColor(c);
+        const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
+        return img::Rgba8{level, level, level, plain.a};
+    }
+    const std::optional<img::Rgba8> gray = img::eraserSwatch(doc_.color, plain);
+    return gray ? img::ToolColor(*gray) : docColor(c);
 }
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
@@ -1241,6 +1319,7 @@ void Session::commit(const QString& label, img::History::Change change)
     finishLate(); // un état validé par un minuteur, le document déjà changé : le rendu en retard prend l'état d'avant
     if (diagnostics::enabled()) diagnostics::record("history.commit", this, nullptr, {{"kind", int(change)}});
     syncFilterMask();
+    wrapped_ = false;
     toggledFrom_ = -1;
     fresh_ = false;
     if (change == img::History::Change::Visibility && !img::History::visibilityUndoable) {
@@ -1306,7 +1385,15 @@ void Session::commit(const QString& label, img::History::Change change)
     emit committed(QString::fromStdString(name));
     if (backgroundChanged) emit layersChanged();
     if (!linksLater) return dropLive();
-    stopLive(); // ce qu'il a montré reste jusqu'au résultat exact
+    stopLive(); // ce qu'il a montré reste jusqu'au résultat exact, sauf ce que cet état a déjà
+    bool given = false;
+    for (auto k = live_.begin(); k != live_.end();) {
+        const bool here = k->parts && !(k->parts & img::ShareFilters);
+        if (here) k->parts = 0;
+        given = given || here;
+        k = here && !k->masks ? live_.erase(k) : k + 1;
+    }
+    if (given) emit liveLinksChanged(liveAreas_, {});
     startLinks();
 }
 
@@ -1503,6 +1590,12 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     emit historyChanged();
 }
 
+void Session::targetColors()
+{
+    colorTarget_ = kAllColors;
+    alphaTarget_ = -1;
+}
+
 void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen)
 {
     const QSize before = docRect().size();
@@ -1519,12 +1612,22 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     }
     // Un changement de mode annulé rend les couches ciblées et montrées avant lui ; rétabli, il revient à la composite
     const uint64_t now = history_.stateId(history_.index());
-    if (const auto kept = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now; }); kept != modeViews_.end()) {
-        alphaTarget_ = kept->before.alpha;
-        colorTarget_ = kept->before.color;
-        doc_.colorShown = kept->before.shown;
-        for (size_t k = 0; k < doc_.channels.size() && k < kept->before.alphas.size(); ++k) doc_.channels[k].visible = kept->before.alphas[k];
+    const auto show = [this](const ChannelView& v) {
+        alphaTarget_ = v.alpha;
+        colorTarget_ = v.color;
+        doc_.colorShown = v.shown;
+        for (size_t k = 0; k < doc_.channels.size() && k < v.alphas.size(); ++k) doc_.channels[k].visible = v.alphas[k];
+    };
+    const auto undone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.to == left && v.from == now && v.before; });
+    const auto redone = std::ranges::find_if(modeViews_, [&](const ModeView& v) { return v.from == left && v.to == now && (v.after || v.mask); });
+    if (undone != modeViews_.end()) show(*undone->before);
+    else if (redone != modeViews_.end() && redone->after) show(*redone->after);
+    else if (redone != modeViews_.end()) {
+        if (alphaTarget() >= 0 || !allColorsTargeted()) doc_.colorShown.fill(true); // une couche seule se montrait seule
+        if (!inQuickMask()) targetColors();
+        editingMask_ = true;
     } else if (doc_.color.format.mode != was.color.format.mode) changeChannelMode(view, was.color.format.mode);
+    else if (std::ranges::any_of(modeViews_, [&](const ModeView& v) { return v.deletion && v.from == left && v.to == now; })) targetColors();
     const std::optional<img::Rect> area = whole ? std::nullopt : img::paintedArea(was, doc_);
     afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt);
 }
@@ -1621,6 +1724,7 @@ void Session::setActiveLayer(int i, bool reveal)
         emit pixelsChanged(docRect()); // l'incrustation du Pinceau de réglage suit le calque actif
     }
     syncLayerPath();
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1637,9 +1741,18 @@ void Session::syncLayerPath()
     emit pathsChanged();
 }
 
+// Sans calque actif, le groupe ouvert tout en haut de la pile compte pour lui : le nouveau calque y entre (PhotoCraft #32063)
+void Session::anchorNewLayer()
+{
+    if (doc_.hasActive() || !doc_.layerCount()) return;
+    const img::Layer& top = doc_.layer(doc_.layerCount() - 1);
+    if (top.group && top.expanded && !top.artboard && !top.frame) doc_.setActive(doc_.layerCount() - 1);
+}
+
 void Session::beginBrushLayer()
 {
     beforeTargetChange();
+    anchorNewLayer();
     const int index = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     if (!doc_.color.format.plainRgb8()) doc_.layer(index).pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
     doc_.refreshGroupLocks();
@@ -1694,6 +1807,7 @@ void Session::selectLinkedLayers()
     doc_.setActive(active);
     for (int i = 0; i < doc_.layerCount(); ++i)
         if (doc_.layer(i).link == link) doc_.setLayerSelected(i, i != active);
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1723,7 +1837,7 @@ void Session::reverseLayers()
     if (isTransforming() || !doc_.reverseSelected()) return;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Inverser"));
+    commit(tr("Inverser les calques"));
 }
 
 void Session::selectAllLayers(const std::vector<int>* listed)
@@ -1745,6 +1859,7 @@ void Session::selectAllLayers(const std::vector<int>* listed)
     doc_.setActive(active);
     for (int i : picked) doc_.setLayerSelected(i, i != active);
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1762,6 +1877,7 @@ void Session::deselectLayers()
         emit pixelsChanged(docRect());
     }
     syncLayerPath();
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1772,6 +1888,7 @@ void Session::setLayerSelection(const std::vector<int>& layers, int active)
     doc_.setActive(active); // repart d'une sélection vide
     for (const int i : layers)
         if (i >= 0 && i < doc_.layerCount()) doc_.setLayerSelected(i, i != active);
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1798,6 +1915,7 @@ void Session::toggleLayerSelected(int i)
         doc_.setActive(next, true);
     }
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1811,11 +1929,45 @@ void Session::selectLayerRange(int i, const std::vector<int>& rows)
     doc_.setActive(active); // repart d'une sélection vide
     for (auto k = std::min(a, b); k <= std::max(a, b); ++k) doc_.setLayerSelected(*k, *k != active);
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
-void Session::removeLayer(bool withContent)
+// Les lignes du panneau Calques sous i, puis celles du dessus de la plus proche à la plus haute ; sans le contenu des
+// groupes fermés, sauf quand i est lui-même dans l'un d'eux
+static std::vector<uint64_t> deletionNeighbours(const img::Document& doc, int target)
 {
+    const auto rows = [&](bool all) {
+        std::vector<int> out;
+        for (int i = doc.layerCount() - 1; i >= 0; --i) {
+            bool shown = true;
+            for (int p = doc.parentOf(i); p >= 0 && !all; p = doc.parentOf(p)) shown = shown && doc.layer(p).expanded;
+            if (shown) out.push_back(i);
+        }
+        return out;
+    };
+    std::vector<int> order = rows(false);
+    auto at = std::ranges::find(order, target);
+    if (at == order.end()) at = std::ranges::find(order = rows(true), target);
+    std::vector<uint64_t> out;
+    for (auto it = at; it != order.end(); ++it)
+        if (it != at) out.push_back(doc.layer(*it).uid);
+    while (at != order.begin()) out.push_back(doc.layer(*--at).uid);
+    return out;
+}
+
+void Session::removeLayer(bool withContent, bool toColors)
+{
+    if (toColors) {
+        const uint64_t from = history_.stateId(history_.index());
+        const ChannelView view = channelView();
+        removeLayer(withContent);
+        if (history_.stateId(history_.index()) == from) return;
+        keepView(from, view, true);
+        targetColors();
+        emit layersChanged();
+        return;
+    }
     beforeTargetChange();
     if (!withContent && activeIsGroup() && doc_.selectedLayers().size() == 1) {
         const std::vector<uint64_t> bound = img::boundLayers(doc_);
@@ -1828,14 +1980,31 @@ void Session::removeLayer(bool withContent)
     }
     // Du haut vers le bas : supprimer un bloc ne change pas l'index des blocs du dessous
     std::vector<int> blocks = doc_.selectedBlocks();
+    if (blocks.empty()) return;
     const std::vector<uint64_t> bound = img::boundLayers(doc_);
+    // Nom de l'état : Supprimer les calques seulement quand ce sont tous des groupes (PhotoCraft #30495)
+    const bool groups = std::ranges::all_of(blocks, [&](int i) { return doc_.layer(i).group; });
+    const std::vector<uint64_t> next = deletionNeighbours(doc_, blocks.back());
+    const int parent = blocks.size() == 1 ? doc_.parentOf(blocks.front()) : -1;
+    const uint64_t parentUid = parent >= 0 ? doc_.layer(parent).uid : 0;
     bool removed = false;
     for (auto it = blocks.rbegin(); it != blocks.rend(); ++it) removed = doc_.removeLayer(*it) || removed;
     if (!removed) return;
+    // Le calque visible dans le panneau sous le plus haut supprimé devient actif, sinon celui du dessus ; un groupe
+    // qui vient de perdre son seul calque passe avant (PhotoCraft #30496, #32055)
+    const auto rowOf = [&](uint64_t uid) {
+        for (int i = 0; i < doc_.layerCount(); ++i)
+            if (doc_.layer(i).uid == uid) return i;
+        return -1;
+    };
+    int row = parentUid ? rowOf(parentUid) : -1;
+    if (row >= 0 && !doc_.childrenOf(row).empty()) row = -1;
+    for (size_t k = 0; row < 0 && k < next.size(); ++k) row = rowOf(next[k]);
+    if (row >= 0) doc_.setActive(row);
     img::dropUnbound(doc_, bound); // leurs variables partent avec eux, dans le même état
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(blocks.size() > 1 ? tr("Supprimer les calques") : tr("Supprimer le calque"));
+    commit(!groups ? tr("Supprimer le calque") : blocks.size() > 1 ? tr("Supprimer les calques") : tr("Supprimer le groupe"));
 }
 
 bool Session::hasHiddenLayers() const
@@ -2107,6 +2276,7 @@ void Session::newLayer(const QString& name, int color, img::BlendMode mode, int 
 {
     // Le nom proposé par la boîte consomme son numéro, comme un nouveau calque ordinaire
     if (name.isEmpty() || name == nextLayerName()) ++layerCounter_;
+    anchorNewLayer();
     const int at = doc_.addLayer(name.isEmpty() ? tr("Calque %1").arg(layerCounter_).toStdString() : name.toStdString());
     img::Layer& l = doc_.layer(at);
     l.color = static_cast<uint8_t>(color);
@@ -2119,13 +2289,70 @@ void Session::newLayer(const QString& name, int color, img::BlendMode mode, int 
     commit(tr("Nouveau calque"));
 }
 
+namespace {
+// Les plaques CMJN ou Lab choisies seules : chacune tirée à ses propres bouts (Ton), ou toutes à leurs bouts communs
+// (Contraste). Les encres comptent en lumière du papier, comme dans Niveaux
+img::Adjustment autoPlates(const img::Plane& plane, const img::DocumentColor& color, img::Rect area, uint8_t targets, bool common)
+{
+    using Space = img::Adjustment::ToneSpace;
+    const bool ink = color.format.mode == img::ColorMode::Cmyk;
+    const int stride = color.format.channels(), colors = std::min(color.format.colors(), 4);
+    std::array<std::array<int, 256>, 4> hist{};
+    std::array<int, 256> all{};
+    std::vector<float> row(static_cast<size_t>(std::max(area.w, 0)) * static_cast<size_t>(stride));
+    const int step = std::max(1, static_cast<int>(static_cast<int64_t>(area.w) * area.h / 4'000'000));
+    for (int y = area.y; y < area.bottom(); y += step) {
+        img::readNative(plane.pixels, color, {area.x - plane.x, y - plane.y, area.w, 1}, row.data());
+        for (int x = 0; x < area.w; ++x) {
+            const float* px = &row[static_cast<size_t>(x) * static_cast<size_t>(stride)];
+            if (px[stride - 1] <= 0) continue;
+            for (int k = 0; k < colors; ++k) {
+                if (!(targets >> k & 1)) continue;
+                const auto level = static_cast<size_t>(std::lround(255 * std::clamp(ink ? 1 - px[k] : px[k], 0.f, 1.f)));
+                ++hist[static_cast<size_t>(k)][level];
+                ++all[level];
+            }
+        }
+    }
+    img::Adjustment adj{.kind = img::Adjustment::Kind::Levels};
+    adj.toneSpace = ink ? Space::Cmyk : Space::Lab;
+    for (int k = 0; k < colors; ++k)
+        if (targets >> k & 1)
+            (k == 3 ? adj.levelsBlack : adj.levelsChannels[static_cast<size_t>(k)]) =
+                img::autoLevelsChannel({}, common ? all : hist[static_cast<size_t>(k)]);
+    return adj;
+}
+} // namespace
+
+// Ton et Contraste automatiques prennent un masque, une couche ou les couches de couleur choisies, et n'en changent pas
+// d'autres ; Couleur automatique a besoin du composite. Le masque d'un groupe, d'un réglage ou d'un texte les grise :
+// ces calques n'ont pas de pixels (PhotoCraft #30420)
+bool Session::canAutoAdjust(img::AutoLevels kind) const
+{
+    if (!canAdjust() || editingFilterMask()) return false;
+    if (kind == img::AutoLevels::Color && (grayTarget() || !allColorsTargeted())) return false;
+    if (alphaTarget() >= 0 || !editingMask()) return true;
+    const img::Layer* l = doc_.activeLayer();
+    return l && !l->group && l->hasPixels() && !l->text && !l->smart;
+}
+
 bool Session::autoAdjust(img::AutoLevels kind)
 {
     const img::Plane* target = paintTarget();
-    if (!target || !canAdjust()) return false;
+    if (!target || !canAutoAdjust(kind)) return false;
     img::Rect area = doc_.hasSelection() ? doc_.selection().bounds() : doc_.bounds();
     area = area.intersected(doc_.bounds());
-    const img::Adjustment adj = img::autoLevels(img::layerHistograms(*target, area), savedAutoOptions(kind));
+    const uint8_t colors = grayTarget() || allColorsTargeted() ? kAllColors : colorTarget();
+    img::Adjustment adj;
+    const auto& stored = target->pixels.color();
+    if (colors != kAllColors && stored && (stored->format.mode == img::ColorMode::Cmyk || stored->format.mode == img::ColorMode::Lab)) {
+        adj = autoPlates(*target, *stored, area, colors, kind == img::AutoLevels::Contrast);
+    } else {
+        img::ChannelHistograms h = img::layerHistograms(*target, area);
+        for (size_t c = 0; c < h.size(); ++c)
+            if (!(colors >> c & 1)) h[c] = {};
+        adj = img::autoLevels(h, grayTarget() ? img::AutoOptions{.algorithm = kind} : savedAutoOptions(kind));
+    }
     return adjust(adj, kind == img::AutoLevels::Tone       ? tr("Ton automatique")
                        : kind == img::AutoLevels::Contrast ? tr("Contraste automatique")
                                                            : tr("Couleur automatique"));
@@ -2185,7 +2412,7 @@ bool Session::stroke(int width, int location, const img::ToolColor& color, const
     img::Plane* target = paintTarget();
     if (!target || targetLocked() || !canStroke()) return false;
     const img::Mask edge = doc_.hasSelection() ? doc_.selection() : img::selectionFromLayer(*doc_.activeLayer(), doc_.width(), doc_.height());
-    const img::Mask band = img::strokeBand(edge, width, location);
+    const img::Mask band = img::strokeBand(edge, width, location, !doc_.hasSelection());
     img::FillOptions o = options;
     o.fillRule = true;
     if (grayTarget()) o.preserveTransparency = false;
@@ -2291,20 +2518,19 @@ bool Session::duplicateForMove()
     return true;
 }
 
-void Session::moveLayer(int delta)
+void Session::noteStep(const QString& label)
 {
-    if (!doc_.hasActive() || !doc_.stepLayer(doc_.active(), delta)) return;
-    emit layersChanged();
-    emit pixelsChanged(docRect());
-    commit(tr("Ordre des calques"));
+    const bool was = isModified();
+    commit(label);
+    if (!was) setModified(false);
 }
 
-void Session::moveLayerToEdge(bool top)
+void Session::arrangeLayers(int delta, const QString& label)
 {
-    if (!doc_.hasActive() || !doc_.moveLayerToEdge(doc_.active(), top)) return;
+    if (!doc_.arrange(delta)) return;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Ordre des calques"));
+    commit(label);
 }
 
 void Session::moveLayerBlock(int i, int at, int depth)
@@ -2444,6 +2670,11 @@ void Session::mergeDown()
     } else if (activeIsGroup()) {
         if (!doc_.mergeDown(doc_.active())) return;
         label = tr("Fusionner le groupe");
+    } else if (doc_.canMergeClipping(doc_.active())) {
+        if (!doc_.mergeClipping(doc_.active())) return;
+        label = tr("Fusionner le masque d'écrêtage");
+    } else if (doc_.mergeDownRefused(doc_.active())) {
+        return;
     } else if (!doc_.mergeDown(doc_.active())) {
         return;
     }
@@ -2466,8 +2697,16 @@ void Session::newGroup(const QString& name, img::BlendMode mode, int opacity, bo
     commit(tr("Nouveau groupe"));
 }
 
-bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacity, bool fromLayers)
+// Associer les calques demande un autre calque que l'arrière-plan (PhotoCraft #27147)
+bool Session::canGroupLayers() const
 {
+    const std::vector<int> chosen = doc_.selectedLayers();
+    return doc_.hasActive() && std::ranges::any_of(chosen, [this](int i) { return !doc_.layer(i).background; });
+}
+
+bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacity, bool fromLayers, bool footer)
+{
+    if (!canGroupLayers()) return false;
     // Groupe d'après des calques refuse l'arrière-plan, même rejoué par un script (PhotoCraft #14709)
     if (fromLayers)
         for (const int i : doc_.selectedLayers())
@@ -2483,7 +2722,7 @@ bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacit
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(fromLayers ? tr("Créer un groupe d'après des calques") : tr("Associer les calques"));
+    commit(fromLayers || footer ? tr("Créer un groupe d'après des calques") : tr("Associer les calques"));
     return true;
 }
 
@@ -2602,7 +2841,7 @@ bool Session::showOnly(int i)
     }
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(solo ? tr("Afficher ce calque seulement") : tr("Afficher les calques"), img::History::Change::Visibility);
+    commit(tr("Visibilité du calque"), img::History::Change::Visibility);
     return true;
 }
 
@@ -2995,6 +3234,7 @@ void Session::moveActiveLayerBy(int dx, int dy)
     img::Layer* layer = doc_.activeLayer();
     if ((dx == 0 && dy == 0) || !layer || moveLocked(doc_.active())) return;
     QRect dirty = docRect();
+    wrapped_ = wrapMoves_;
     // Un masque délié se déplace seul quand il est la cible ; sinon le calque bouge (avec son masque s'il est lié)
     if (movesVectorMask()) {
         img::mapVectorMask(*layer->vmask, [dx, dy](double x, double y) { return std::pair{x + dx, y + dy}; });
@@ -3830,6 +4070,20 @@ int Session::outerGroup(int i) const
     return i;
 }
 
+// Un calque de couleur unie se voit-il dans area à travers son masque de fusion ? Vrai pour tout autre calque : un calque de
+// pixels compte aussi là où son masque le cache, un dégradé, un motif et un masque vectoriel de même (PhotoCraft #28546)
+static bool showsThroughMask(const img::Layer& l, img::Rect canvas, img::Rect area)
+{
+    if (!l.fill || l.fill->kind != img::FillContent::Kind::Solid || l.vmask || !l.mask || !l.mask->shown()) return true;
+    if (l.mask->any([](const img::LayerMask& m) { return m.enabled && m.density < 1; })) return true;
+    std::vector<float> row(static_cast<size_t>(area.w));
+    for (int y = area.y; y < area.bottom(); ++y) {
+        img::readEffectiveMaskRow(*l.mask, canvas, area.x, y, area.w, row.data());
+        if (std::ranges::any_of(row, [](float v) { return v > 0; })) return true;
+    }
+    return false;
+}
+
 bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
 {
     const QRect r = area.normalized().toAlignedRect();
@@ -3843,7 +4097,7 @@ bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
             const img::Rect& a = doc_.layer(board).artboard->rect;
             b = b.intersected(toQRect(a));
         }
-        if (b.isEmpty() || !b.intersects(r)) continue;
+        if (b.isEmpty() || !b.intersects(r) || !showsThroughMask(l, doc_.bounds(), toRect(b.intersected(r)))) continue;
         const int hit = group ? outerGroup(i) : i;
         if (std::ranges::find(hits, hit) == hits.end()) hits.push_back(hit);
     }
@@ -3855,6 +4109,7 @@ bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
     doc_.setActive(hits.front());
     for (int i : all) doc_.setLayerSelected(i, i != hits.front());
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
     return true;
 }
@@ -3909,49 +4164,36 @@ QRect Session::layerOutline(int i) const
     return toQRect(img::contentBounds(l));
 }
 
-// Ce que les masques d'un calque, de pixels et vectoriel, laissent passer en un point, de 0 à 255
-int Session::maskAt(const img::Layer& l, QPoint p) const
+// Ce que montre à p le calque i, masques compris (0 à 255)
+static int coverageAt(const img::Document& doc, const img::Layer& l, QPoint p)
 {
-    int a = 255;
-    if (l.vmask && l.vmask->enabled) {
+    int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
+    if (a && l.vmask && l.vmask->enabled) {
         const auto aligned = img::alignedShapeMask(l);
         const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
-        a = cov.empty() ? 0 : cov[0];
+        a = a * (cov.empty() ? 0 : cov[0]) / 255;
     }
     if (a && l.mask && l.mask->shown())
-        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc_.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
+        a = a * (l.mask->composed() || l.mask->inverted ? qRound(255 * img::effectiveMaskValue(*l.mask, doc.bounds(), p.x(), p.y())) : l.mask->value(p.x(), p.y())) / 255;
     return a;
 }
 
-// Ce que le calque montre en ce point n'est caché ni par le masque d'un groupe qui le contient, ni par la base sur laquelle
-// lui ou un de ces groupes est écrêté. L'opacité de la base ne compte pas (PhotoCraft #27052)
-bool Session::openAt(int i, QPoint p) const
+// Ce que le calque i peint à p se voit-il ? Les masques des groupes autour de lui le laissent passer et, s'il est écrêté (ou un
+// groupe autour), sa base y a des pixels (PhotoCraft #27052). Un groupe pris pour base compte partout
+static bool showsAt(const img::Document& doc, int i, QPoint p)
 {
-    for (int k = i; k >= 0; k = doc_.parentOf(k)) {
-        const img::Layer& l = doc_.layer(k);
-        if (k != i && maskAt(l, p) == 0) return false;
-        if (!l.clipped) continue;
-        const int parent = doc_.parentOf(k);
-        int base = doc_.subtreeStart(k) - 1;
-        while (base >= 0 && doc_.parentOf(base) == parent && doc_.layer(base).clipped) base = doc_.subtreeStart(base) - 1;
-        if (base < 0 || doc_.parentOf(base) != parent) continue; // une suite sans base se dessine sans écrêtage
-        if (!baseShowsAt(base, p)) return false;
+    for (int k = i; k >= 0; k = doc.parentOf(k)) {
+        if (k != i && !doc.layer(k).artboard && coverageAt(doc, doc.layer(k), p) <= 0) return false;
+        if (!doc.layer(k).clipped) continue;
+        const auto siblings = doc.childrenOf(doc.parentOf(k));
+        auto at = std::find(siblings.begin(), siblings.end(), k);
+        while (at != siblings.begin() && doc.layer(*at).clipped) --at;
+        const img::Layer& base = doc.layer(*at);
+        if (base.clipped || base.group || base.isAdjustment() || base.filterLayer) continue;
+        if (base.fill && !base.shape && !doc.bounds().contains(p.x(), p.y())) return false;
+        if (coverageAt(doc, base, p) <= 0) return false;
     }
     return true;
-}
-
-bool Session::baseShowsAt(int base, QPoint p) const
-{
-    const img::Layer& b = doc_.layer(base);
-    if (!b.visible) return false;
-    if (b.artboard) return b.artboard->rect.contains(p.x(), p.y());
-    if (b.group) {
-        if (maskAt(b, p) == 0) return false;
-        for (int k = doc_.subtreeStart(base); k < base; ++k)
-            if (hitsLayer(k, p, LayerPick::Any)) return true;
-        return false;
-    }
-    return (!b.hasPixels() || b.pixelAt(p.x(), p.y()).a > 0) && maskAt(b, p) > 0;
 }
 
 bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
@@ -3965,12 +4207,10 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
     const int board = img::artboardOf(doc_, i);
     if (board >= 0 && !doc_.layer(board).artboard->rect.contains(p.x(), p.y())) return false;
     if (pick == LayerPick::Movable && doc_.movesInks(i)) return !outside; // l'image est dans les encres
-    int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
-    if (a) a = a * maskAt(l, p) / 255;
-    if (a && !openAt(i, p)) return false; // caché par un groupe ou par sa base (PhotoCraft #27052)
+    int a = coverageAt(doc_, l, p);
     // Un texte se prend aussi entre ses lettres
-    if (a <= 0 && openAt(i, p) && pick != LayerPick::Any && l.text && img::contentBounds(l).contains(p.x(), p.y())) a = 255;
-    return a > 0;
+    if (a <= 0 && pick != LayerPick::Any && l.text && img::contentBounds(l).contains(p.x(), p.y())) a = 255;
+    return a > 0 && showsAt(doc_, i, p);
 }
 
 bool Session::canAlign() const
@@ -3982,7 +4222,8 @@ bool Session::canAlign() const
 
 bool Session::canDistribute() const
 {
-    return doc_.selectedLayers().size() >= 3;
+    const std::vector<int> chosen = doc_.selectedLayers();
+    return chosen.size() >= 3 && std::ranges::none_of(chosen, [this](int i) { return doc_.layer(i).background; }); // PhotoCraft #30483
 }
 
 bool Session::alignLayers(int edge, QString* message)
@@ -4012,18 +4253,35 @@ bool Session::distributeLayers(int kind, QString* message)
     if (!r.moved) return false;
     emit pixelsChanged(docRect());
     emit layersChanged();
-    commit(tr("Répartir"));
+    static const char* labels[8] = {QT_TR_NOOP("Répartir les bords supérieurs"), QT_TR_NOOP("Répartir les centres verticaux"),
+                                    QT_TR_NOOP("Répartir les bords inférieurs"), QT_TR_NOOP("Répartir les bords gauches"),
+                                    QT_TR_NOOP("Répartir les centres horizontaux"), QT_TR_NOOP("Répartir les bords droits"),
+                                    QT_TR_NOOP("Répartir horizontalement"), QT_TR_NOOP("Répartir verticalement")};
+    commit(tr(labels[std::clamp(kind, 0, 7)]));
     return true;
 }
 
 std::optional<img::Mask> Session::focusAreaMask(float range, float noise, bool soften) const
 {
-    // Toujours sur l'image fusionnée, comme PhotoCraft (« sampleAllLayers » vrai par défaut)
-    const auto region = img::focusArea(smartSampler(doc_, true), doc_.width(), doc_.height(), range, noise);
+    if (focusAreaSelectsNothing()) return std::nullopt;
+    const auto region = img::focusArea(smartSampler(doc_, focusAreaMerged()), doc_.width(), doc_.height(), range, noise);
     if (!region) return std::nullopt;
     img::Mask m = regionMask(*region, doc_.width(), doc_.height());
     if (soften) m = img::featherSelection(m, 1.0f, false);
     return m;
+}
+
+bool Session::focusAreaMerged() const
+{
+    if (grayTarget() || !allColorsTargeted()) return true;
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->hasPixels() && doc_.hasSelection() && img::contentBounds(*l).empty();
+}
+
+bool Session::focusAreaSelectsNothing() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->group && !l->artboard && !l->frame && !doc_.hasSelection() && !focusAreaMerged();
 }
 
 bool Session::selectSky()
@@ -4314,26 +4572,35 @@ bool Session::painted(const img::Rect& changed, const QString& label, img::Histo
     return true;
 }
 
-bool Session::clearSelected(const QString& label, const img::ToolColor& background)
+bool Session::clearSelected(const QString& label, const img::ToolColor& background, bool cut)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || targetLocked()) return false;
+    if ((!layer && !grayTarget()) || !doc_.hasSelection() || targetLocked()) return false;
     img::Plane* target = paintTarget();
     if (!target) return false;
     if (grayTarget()) return painted(img::fillColor(*target, doc_.bounds(), targetGray(background), doc_.selection(), {}), label, img::History::Change::Other);
     // Pixels transparents verrouillés, ou couches de couleur ciblées (une couche n'a pas de transparence à elle, PhotoCraft
     // #2698, #2720) : la sélection prend l'arrière-plan
+    img::Rect changed;
     if (layer->transparencyLocked() || colorsTargeted()) {
         img::FillOptions keep;
         keep.preserveTransparency = true;
-        return painted(img::fillColor(*layer, doc_.bounds(), background, doc_.selection(), keep), label, img::History::Change::Other);
+        changed = img::fillColor(*layer, doc_.bounds(), background, doc_.selection(), keep);
+    } else {
+        changed = img::clearPixels(*layer, doc_.bounds(), doc_.selection(), true);
     }
-    return painted(img::clearPixels(*layer, doc_.bounds(), doc_.selection(), true), label, img::History::Change::Other);
+    // Couper les pixels du calque enlève la sélection avec eux ; une couche ou un masque la gardent (PhotoCraft #29616)
+    if (cut && !colorsTargeted() && !changed.empty()) {
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
+    return painted(changed, label, img::History::Change::Other);
 }
 
 // Le rectangle de copie peut entourer les pixels peints d’une marge transparente.
 // Coller en place et les deux collages sous masque gardent ce rectangle tel quel.
-static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked)
+static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked, bool channel = false)
 {
     const QPoint origin = p.origin.value_or(QPoint());
     if (p.inPlace && p.origin) return origin;
@@ -4345,9 +4612,10 @@ static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& 
     if (!selection.isEmpty()) target = selection;
     QRect bounds = cell;
     if (!masked && p.origin) {
-        // Dans le document source, centrer l’encre sur la sélection (#21540).
+        // Dans le document source, centrer l’encre sur la sélection (#21540) ; vers une couche ou un masque, aussi depuis
+        // un autre document (#29308).
         // Ailleurs, n’écarter la marge que sur les axes où la copie déborde (#12522).
-        const bool ink = p.sameDocument && !selection.isEmpty();
+        const bool ink = (p.sameDocument || channel) && !selection.isEmpty();
         const bool x = ink || size.width() > canvas.width(), y = ink || size.height() > canvas.height();
         if (x || y) {
             const QRect painted = toQRect(img::contentBounds(layer)).translated(origin);
@@ -4375,7 +4643,7 @@ void Session::pasteIntoTarget(const QImage& rgba, const PastePlacement& placemen
     img::Layer placed;
     placed.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
     const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
-    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0);
+    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0, true);
     const img::Rect area = img::Rect{at.x(), at.y(), rgba.width(), rgba.height()}.intersected(doc_.bounds());
     if (area.empty()) return;
     img::Plane& target = *paintTarget();
@@ -4444,7 +4712,7 @@ void Session::pasteIntoColors(const QImage& rgba, const PastePlacement& placemen
         return;
     }
     const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
-    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0);
+    const QPoint at = pastePosition(placement, placed, rgba.size(), docRect(), selection, into != 0, true);
     const img::Rect area = img::Rect{at.x(), at.y(), rgba.width(), rgba.height()}.intersected(doc_.bounds());
     if (area.empty()) return;
     img::pasteChannels(*layer, doc_.color, doc_.bounds(), clip, at.x(), at.y(), targets, into != 0 ? &doc_.selection() : nullptr, into > 0);
@@ -4456,6 +4724,14 @@ void Session::pasteIntoColors(const QImage& rgba, const PastePlacement& placemen
     }
     selectPasted(pasted);
     commit(label); // les couches non ciblées et la transparence y reprennent leurs valeurs
+}
+
+bool Session::canPasteInto() const
+{
+    if (!doc_.hasSelection()) return false;
+    if ((grayTarget() && !editingDynamicMask()) || colorsTargeted()) return true;
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->visible;
 }
 
 void Session::pasteImage(const QImage& image, const PastePlacement& placement, int into, const img::PixelClip* exact)
@@ -4506,8 +4782,16 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     o.lab8 = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    img::ToolColor ink = targetColor(color);
+    // Mode Masque d'un document RVB de 16 ou 32 bits : le gris exact de la couleur, 0,30 R + 0,59 V + 0,11 B (PhotoCraft #28216),
+    // et, en Normal, l'opacité au pas de 1/255 sur les pixels entièrement sélectionnés (#28218)
+    if (const int k = alphaTarget(); k >= 0 && !pattern && doc_.channels[static_cast<size_t>(k)].quickMask && doc_.color.format.mode == img::ColorMode::Rgb &&
+                                     doc_.color.format.sample != img::SampleType::U8) {
+        if (const std::optional<img::ToolColor> gray = pencilGray(doc_.color, color)) ink = *gray;
+        if (o.mode == img::BlendMode::Normal && (!doc_.hasSelection() || doc_.selection().sharpRect())) o.opacity = std::round(o.opacity * 255) / 255;
+    }
     const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget())
-                                      : img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o);
+                                      : img::fillColor(*target, doc_.bounds(), ink, doc_.selection(), o);
     return painted(changed, label);
 }
 
@@ -4583,8 +4867,9 @@ bool Session::fillHistoryUsable() const
     return h.hasSource() && h.sourceWidth() == doc_.width() && h.sourceHeight() == doc_.height() && now.mode == then.mode && now.sample == then.sample;
 }
 
-QString Session::fillHistory(const img::FillOptions& options, const QString& label)
+QString Session::fillHistory(const img::FillOptions& options, const QString& label, const img::Mask* area)
 {
+    const img::Mask& where = area ? *area : doc_.selection();
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return tr("La cible ne peut pas être remplie.");
     const img::History& h = history_;
@@ -4614,7 +4899,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     } else if (!src) {
         // Un calque de pixels que la source n'a pas y est transparent ; l'arrière-plan (après Aplatir l'image) y est blanc
         const img::Rgba8 none = layer->background ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 0};
-        painted(img::fillColor(*target, doc_.bounds(), none, doc_.selection(), o), label);
+        painted(img::fillColor(*target, doc_.bounds(), none, where, o), label);
         return {};
     }
     if (!from) return tr("La cible n'existait pas (pixels, masque ou couche) dans cet état d'historique.");
@@ -4622,7 +4907,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
         history_.takeUnreadable();
         return tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé.");
     }
-    painted(img::fillFromPlane(*target, doc_.bounds(), *from, doc_.selection(), o), label);
+    painted(img::fillFromPlane(*target, doc_.bounds(), *from, where, o), label);
     return {};
 }
 
@@ -4997,17 +5282,31 @@ bool Session::selectionFromPath(int index, double feather, bool antialias, img::
     return true;
 }
 
-bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
-                       const std::vector<int>& subs)
+img::Mask Session::pathArea(int index, double feather, bool antialias, const std::vector<int>& subs)
 {
     const auto part = pathForPainting(index, subs);
-    img::Plane* target = paintTarget();
-    if (part.empty() || !target || targetLocked()) return false;
+    if (part.empty()) return {};
     img::Mask area = img::pathMask(part, doc_.width(), doc_.height(), antialias);
     if (feather > 0) area = img::featherSelection(area, static_cast<float>(feather), false);
     // Avec une sélection, seule sa partie est remplie
     if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
+    return area;
+}
+
+QString Session::fillPathHistory(int index, const img::FillOptions& options, double feather, bool antialias, const std::vector<int>& subs)
+{
+    const img::Mask area = pathArea(index, feather, antialias, subs);
+    return area.empty() ? QString() : fillHistory(options, tr("Remplir le tracé"), &area);
+}
+
+bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
+                       const std::vector<int>& subs)
+{
+    const img::Mask area = pathArea(index, feather, antialias, subs);
+    img::Plane* target = paintTarget();
+    if (area.empty() || !target || targetLocked()) return false;
     img::FillOptions o = options;
+    o.fillRule = o.lab8 = o.preserveTransparency; // avec les zones transparentes conservées, comme Edition › Remplir (PhotoCraft #29234)
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget())
@@ -5836,6 +6135,7 @@ bool Session::trim(img::TrimBasis basis, img::TrimSides sides)
 {
     // Aucun côté, ou rien à garder : rien ne se passe ; un contenu qui touche tous les bords laisse un état (PhotoCraft #26690)
     if (!sides.top && !sides.bottom && !sides.left && !sides.right) return false;
+    if (basis == img::TrimBasis::Transparent && trimTransparentRefused()) return false;
     const img::Rect r = img::trimBounds(doc_, basis, sides);
     if (r.empty()) return false;
     crop(toQRect(r), true, tr("Rogner"));
@@ -7897,6 +8197,22 @@ void Session::selectChannel(int c, bool add)
     emit layersChanged(); // le panneau Couches et le titre suivent
 }
 
+// Montre toutes les couches de couleur, ou les masque toutes quand elles se voient avec une couche alpha, le mode Masque ou
+// le masque de fusion. Un masque montré seul passe de la surimpression au gris et retour. La cible ne change pas
+void Session::toggleColorChannels()
+{
+    if (doc_.color.format.mode == img::ColorMode::Multichannel) return;
+    const bool gray = maskView() == 1, all = !gray && img::allColorsShown(doc_);
+    const bool other = std::any_of(doc_.channels.begin(), doc_.channels.end(), [](const img::AlphaChannel& c) { return c.visible; });
+    const bool alone = all && !other;
+    if (alone && !maskView()) return;
+    if (!alone) doc_.colorShown.fill(!all);
+    if (alone || gray) setMaskView(gray ? 2 : 1);
+    fixChannelView();
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+}
+
 void Session::setChannelVisible(int c, bool visible)
 {
     const int base = img::alphaBase(doc_);
@@ -7960,6 +8276,25 @@ bool Session::mergeSpotChannel(int k)
     return true;
 }
 
+// Alt + Mémoriser la sélection : la boîte Nouvelle couche d'abord (PhotoCraft #29065)
+bool Session::saveSelection(const img::AlphaChannel& options)
+{
+    if (!doc_.hasSelection() || !admitChannel()) return false;
+    img::AlphaChannel c;
+    c.name = options.name.empty() ? nextChannelName().toStdString() : options.name;
+    c.color = options.color;
+    c.opacity = options.opacity;
+    c.selectedAreas = options.selectedAreas;
+    img::Mask m = doc_.selection();
+    if (c.selectedAreas) m.invert(); // noire où c'est sélectionné
+    c.plane = img::channelFromSelection(m);
+    insertChannel(std::move(c));
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Mémoriser la sélection"));
+    return true;
+}
+
 bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
 {
     if (!doc_.hasSelection() || (into < 0 && !admitChannel())) return false;
@@ -8020,8 +8355,7 @@ bool Session::newChannel(const QString& name)
     if (!admitChannel()) return false;
     img::AlphaChannel c;
     c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
-    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false); // la nouvelle couche devient la cible
-    commit(tr("Nouvelle couche"));
+    commitNewChannel(std::move(c), tr("Nouvelle couche"));
     return true;
 }
 
@@ -8033,8 +8367,7 @@ bool Session::newChannel(const img::AlphaChannel& options)
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
-    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false);
-    commit(tr("Nouvelle couche"));
+    commitNewChannel(std::move(c), tr("Nouvelle couche"));
     return true;
 }
 
@@ -8281,7 +8614,7 @@ bool Session::addMask(MaskKind kind)
             doc_.layer(i).mask = mask;
         }
     };
-    QString label = tr("Ajouter un masque de fusion");
+    const uint64_t from = history_.stateId(history_.index());
     switch (kind) {
     case MaskKind::RevealAll: give(img::LayerMask(255)); break;
     case MaskKind::HideAll: give(img::LayerMask(0)); break;
@@ -8297,13 +8630,13 @@ bool Session::addMask(MaskKind kind)
     case MaskKind::FromTransparency:
         unlockBackground(*doc_.activeLayer());
         doc_.activeLayer()->mask = img::maskFromTransparency(*doc_.activeLayer());
-        label = tr("Masque d'après la transparence");
         break;
     }
     editingMask_ = true; // le nouveau masque devient la cible
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(label);
+    commit(tr("Ajouter un masque de fusion"));
+    keepStepView({.from = from, .before = std::nullopt, .mask = true});
     return true;
 }
 
@@ -8386,8 +8719,16 @@ bool Session::layerVia(bool cut, img::Rgba8 background)
             img::clearPixels(*layer, doc_.bounds(), sel, true);
         }
     }
+    // L'aspect du calque d'origine : opacité et mode ; ses effets par Copier seulement (PhotoCraft #30544). Sans
+    // sélection, Couper fait toujours un calque ordinaire
+    const uint8_t opacity = sel.empty() ? 255 : layer->opacity;
+    const img::BlendMode blend = sel.empty() ? img::BlendMode::Normal : layer->blend;
+    const auto style = cut ? nullptr : layer->style;
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     img::Layer& l = doc_.layer(at);
+    l.opacity = opacity;
+    l.blend = blend;
+    l.style = style;
     if (exact.pixels.color()) l.pixels = std::move(exact.pixels);
     else l.pixels.writeRect(area, px.data(), area.w * 4);
     if (!sel.empty()) {
@@ -8402,10 +8743,21 @@ bool Session::layerVia(bool cut, img::Rgba8 background)
     return true;
 }
 
+bool Session::canApplyMask() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    if (!layer || !img::canApplyLayerMask(*layer)) return false;
+    img::Layer bare = *layer;
+    if (bare.locks == img::LockPixels) bare.locks = 0;
+    return !bare.pixelsLocked();
+}
+
 void Session::applyMask()
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !img::canApplyLayerMask(*layer) || layer->pixelsLocked()) return;
+    // Le seul verrou des pixels du calque n'empêche pas d'appliquer son masque (PhotoCraft #30524) ; Tout verrouiller et
+    // les verrous d'un groupe, si
+    if (!layer || !canApplyMask()) return;
     img::applyLayerMask(*layer, doc_.bounds());
     editingMask_ = false;
     doc_.maskView = 0;
@@ -9530,9 +9882,10 @@ void Session::cancelText()
     revert();
 }
 
-void Session::setVariables(const img::Variables& v)
+void Session::setVariables(const img::Variables& v, bool even)
 {
-    if (doc_.variables == v) return;
+    const bool changed = !(doc_.variables == v);
+    if (!changed && !even) return;
     // Les valeurs gardées pour un calque absent partent : une nouvelle variable du même nom ne les reprend pas
     std::vector<std::string> stale;
     for (const img::VariableDef& d : doc_.variables.defs)
@@ -9541,7 +9894,7 @@ void Session::setVariables(const img::Variables& v)
             stale.push_back(d.name);
     doc_.variables = v;
     img::dropValues(doc_.variables, stale);
-    amendLast();
+    commit(tr("Modifier les variables")); // un état, que Annuler reprend (PhotoCraft, #26723)
 }
 
 img::ApplyResult Session::applyDataSetNow(int index, const img::ImageLoader& load, QString& error)
@@ -10329,9 +10682,11 @@ bool Session::targetLocked() const
 
 void Session::setSelectedBlend(img::BlendMode mode)
 {
+    const bool several = doc_.selectedLayers().size() > 1;
     bool changed = false;
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);
+        if (l.background && several) continue; // avec d'autres, le Fond reste comme il est (PhotoCraft #31406)
         if ((l.allLocks() & img::LockAll) || l.blend == mode) continue;
         unlockBackground(l);
         l.blend = mode;
@@ -10345,10 +10700,12 @@ void Session::setSelectedBlend(img::BlendMode mode)
 
 void Session::setSelectedOpacity(int percent)
 {
+    const bool several = doc_.selectedLayers().size() > 1;
     const auto v = static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
     bool changed = false, unlocked = false;
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);
+        if (l.background && several) continue; // avec d'autres, le Fond reste comme il est (PhotoCraft #31406)
         if ((l.allLocks() & img::LockAll) || l.opacity == v) continue;
         if (l.background) {
             unlockBackground(l);
@@ -10363,10 +10720,12 @@ void Session::setSelectedOpacity(int percent)
 
 void Session::setSelectedFillOpacity(int percent)
 {
+    const bool several = doc_.selectedLayers().size() > 1;
     const auto v = static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
     bool changed = false, unlocked = false;
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);
+        if (l.background && several) continue; // avec d'autres, le Fond reste comme il est (PhotoCraft #31406)
         if ((l.allLocks() & img::LockAll) || l.group || l.fillOpacity == v) continue;
         if (l.background) {
             unlockBackground(l);

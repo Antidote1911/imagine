@@ -347,7 +347,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
 - Layer › Link by Property…: layers share what you check (pixels, transform, opacity and fill, blend mode, adjustments, smart filters,
-  style, masks). What changes on one changes on the others, in a single history step; each layer keeps its place. When the link is created,
+  style, masks). What changes on one changes on the others, in a single history step; the others already show it
+  during the stroke, transform or adjustment. Each layer keeps its place. When the link is created,
   the active layer gives its values to the others. A locked layer keeps what its lock protects, and the status bar says so. A sign in the
   Layers panel shows the link, its tooltip the properties; the same dialog changes them or unlinks. Layers copied together keep a link of
   their own. The `.imagine` file then needs a version of Imagine that knows these links; a PSD or TIFF keeps each layer's content, without
@@ -393,6 +394,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   even outside the document, until you deselect, switch tools or press Enter; without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - In a Multichannel document, the Move tool moves the background with all its inks.
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
+- Layer › Arrange moves several selected layers together, with their clipped layers and groups
+- Converting to Grayscale with a single active channel keeps only that channel, after a question
+- A layer style pasted into a document of another resolution keeps its printed size
+- A layer hidden by the Layers panel filter does not stay selected
+- Painting: the Art History Brush paints with the chosen tip; number keys set opacity, flow and smoothing;
+  pen tilt lengthens the tip; tool presets keep the custom shape, gradient and pattern; Fill Path accepts the history
+- Undo keeps the layers selected just before the undone step. With several layers selected, the Brush and Eraser ask for a single one
 - Image › Duplicate; Image › Trap (8-bit CMYK, or Multichannel converted from CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
   Both this command and **Decontaminate Colors** in Select and Mask retain the document’s precision,
@@ -435,7 +443,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Dynamic masks: a layer mask computed from the image, which follows it when it changes. Layer › Layer Mask › Dynamic Mask offers
   luminosity (with a curve), a hue range (hue, width, softness, minimum saturation) and a frequency band (fine radius, coarse radius,
   strength). It reads the layer or group, or the layers below; an adjustment, filter or fill layer always reads what is below. It
-  combines with the other masks and is tuned live in the Properties panel. It follows an edit when the gesture ends. It cannot be
+  combines with the other masks and is tuned live in the Properties panel. It follows the edit during the gesture, in steps on a large document, and takes its exact values on release. It cannot be
   painted: Convert to Painted Mask freezes its values. A grayscale image has no hue range. The `.imagine` file keeps its settings (and
   then needs a version of Imagine that knows them); a PSD or TIFF receives its values, with a warning. Its settings,
   like a mask's order, operation and name, are recorded in Imagine actions.
