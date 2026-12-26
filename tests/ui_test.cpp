@@ -12449,6 +12449,38 @@ private slots:
         QCOMPARE(dst.doc().layer(0).pixels.pixel(60, 30), (img::Rgba8{255, 255, 255, 255}));
     }
 
+    // Dégradé classique sur un calque aux pixels verrouillés : une alerte ; la transparence verrouillée se peint (PhotoCraft #32954)
+    void classicGradientLockedPixels()
+    {
+        Session s(img::Document(80, 60), QStringLiteral("Ouvrir"));
+        s.addLayer();
+        s.doc().layer(0).pixels.fillRect({0, 0, 80, 60}, {210, 80, 30, 255});
+        s.commit(QStringLiteral("Calque"));
+        ToolState tools;
+        tools.tool = Tool::Gradient;
+        tools.gradient.classic = true;
+        CanvasWidget canvas(&s, &tools);
+        canvas.resize(400, 300);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QSignalSpy status(&canvas, &CanvasWidget::message), refused(&canvas, &CanvasWidget::refused);
+        const auto drag = [&] {
+            const auto at = [&](double x) { return canvas.fromDoc({x, 20}).toPoint(); };
+            QTest::mousePress(&canvas, Qt::LeftButton, {}, at(20));
+            QTest::mouseMove(&canvas, at(60));
+            QTest::mouseRelease(&canvas, Qt::LeftButton, {}, at(60));
+        };
+        const int states = s.history().count();
+        s.doc().layer(0).locks = img::LockPixels;
+        drag();
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(refused[0][0].toString().contains(QStringLiteral("verrouillé")));
+        QCOMPARE(s.history().count(), states);
+        s.doc().layer(0).locks = img::LockTransparency;
+        drag();
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(s.history().count(), states + 1);
+    }
     void toolsWithoutPixelTarget()
     {
         img::Document doc(80, 60);

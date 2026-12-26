@@ -3403,7 +3403,9 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                            (masked->group || session_->editingFilterMask() || (tools_->eraseToHistory && masked->hasPixels() && !masked->text && !masked->smart && !masked->shape));
     const bool erases = why == Refusal::Group || why == Refusal::Several || closedEye || (why == Refusal::Hidden && raster && !target->visible) ||
                         (why == Refusal::Locked && (!target || (raster && (target->locks & img::LockAll))));
-    const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
+    // Le Dégradé classique alerte sur les pixels verrouillés d'un calque de pixels (PhotoCraft #32954)
+    const bool classic = tool == Tool::Gradient && tools_->gradient.classic && why == Refusal::Locked && raster;
+    const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic) || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
                         (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
