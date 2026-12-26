@@ -437,7 +437,7 @@ add_library(imagine_ui STATIC
     src/ui/findreplace.h src/ui/findreplace.cpp
     src/ui/spellcheck.h src/ui/spellcheck.cpp
     src/ui/spellingdialog.h src/ui/spellingdialog.cpp
-    src/ui/searchdialog.h src/ui/searchdialog.cpp
+    src/ui/searchpanel.h src/ui/searchpanel.cpp
     src/ui/imageprocessor.h src/ui/imageprocessor.cpp
     src/ui/colorpicker.h src/ui/colorpicker.cpp
     src/ui/toolcolor.h src/ui/toolcolor.cpp

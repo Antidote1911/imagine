@@ -99,7 +99,7 @@
 #include "findreplace.h"
 #include "spellcheck.h"
 #include "spellingdialog.h"
-#include "searchdialog.h"
+#include "searchpanel.h"
 #include "historypanel.h"
 #include "panelcommands.h"
 #include "aboutdialog.h"
@@ -88615,122 +88615,93 @@ private slots:
         QVERIFY(!brush.empty());
         for (size_t k = 1; k < brush.size(); ++k) QVERIFY(entries[size_t(brush[k - 1])].enabled || !entries[size_t(brush[k])].enabled);
         QVERIFY(searchMatches(entries, QStringLiteral("zzzz introuvable")).empty());
-        // Ctrl+F, « pinceau », Entrée : l'outil Pinceau
-        w.setTool(Tool::Move);
-        bool done = false;
-        QTimer::singleShot(0, [&] {
-            auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
-            QVERIFY(dlg);
-            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
-            QCOMPARE(dlg->windowTitle(), QStringLiteral("Rechercher"));
-            dlg->setQuery(QStringLiteral("pinceau"));
-            QVERIFY(dlg->resultCount() > 0);
-            QVERIFY(dlg->runCurrent());
-            done = true;
-        });
-        w.command(QStringLiteral("edit.search"))->trigger();
-        QVERIFY(done);
-        QCOMPARE(w.tools().tool, Tool::Brush);
-        // La requête reste à la réouverture, et s'efface quand le document change (PhotoCraft #26538)
-        const auto kept = [&] {
-            QString text;
-            QTimer::singleShot(0, [&] {
-                auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
-                QVERIFY(dlg);
-                text = dlg->findChild<QLineEdit*>(QStringLiteral("searchField"))->text();
-                dlg->reject();
-            });
-            w.command(QStringLiteral("edit.search"))->trigger();
-            return text;
-        };
-        QCOMPARE(kept(), QStringLiteral("pinceau"));
-        QCOMPARE(kept(), QStringLiteral("pinceau"));
-        w.newDocument(50, 50, true);
-        QCOMPARE(kept(), QString());
     }
 
-    // Rechercher : un champ vide montre les dernières commandes, sinon les premières entrées (PhotoCraft, CommandPalette)
-    void searchRecents()
+    // Rechercher : un volet ancré à droite, qui laisse le clavier à l'application (PhotoCraft #26535) ; Échap (#26539) ; Entrée, tous les
+    // résultats et la Sélection rapide (#26540, #26534) ; où se trouve un résultat (#26896)
+    void searchPanel()
     {
-        // Vingt gardées, huit montrées, sans doublon ; celles qui n'ont plus d'entrée sont passées
-        QStringList recents;
-        std::vector<SearchEntry> all(30);
-        for (int k = 0; k < 30; ++k) all[size_t(k)].id = QString::number(k);
-        QCOMPARE(firstEntries(all, recents), (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
-        for (int k = 0; k < 30; ++k) rememberCommand(recents, QString::number(k));
-        rememberCommand(recents, QStringLiteral("25"));
-        rememberCommand(recents, QStringLiteral("disparue"));
-        QCOMPARE(recents.size(), 20);
-        QCOMPARE(firstEntries(all, recents), (std::vector<int>{25, 29, 28, 27, 26, 24, 23, 22}));
-        // Une recherche montre quatre commandes au plus, puis les paramètres prédéfinis (PhotoCraft #26536)
+        const auto forget = [] {
+            for (const char* key : {"prefs/searchQuickSelect", "prefs/searchLocationMarks"}) QSettings().remove(QLatin1String(key));
+        };
+        forget();
+        const auto after = qScopeGuard(forget);
+        // Quatre commandes au plus, puis les paramètres prédéfinis (PhotoCraft #26536)
         std::vector<SearchEntry> named(8);
         for (int k = 0; k < 8; ++k) named[size_t(k)].title = QStringLiteral("Flou %1").arg(k), named[size_t(k)].preset = k > 5;
         QCOMPARE(suggestions(named, QStringLiteral("flou")), (std::vector<int>{0, 1, 2, 3, 6, 7}));
 
         MainWindow w;
-        w.resize(1200, 800);
+        w.resize(1500, 850);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        w.newDocument(100, 80, true);
-        // Les titres montrés quand la boîte s'ouvre ; act y agit avant qu'elle se ferme
-        const auto opened = [&](const std::function<void(SearchDialog*)>& act = {}) {
-            QStringList titles;
-            QTimer::singleShot(0, [&] {
-                auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
-                QVERIFY(dlg);
-                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
-                const auto* list = dlg->findChild<QListWidget*>(QStringLiteral("searchResults"));
-                for (int r = 0; r < list->count(); ++r) titles << list->item(r)->text().section(QStringLiteral("   "), 0, 0).trimmed();
-                if (act) act(dlg);
-            });
-            w.command(QStringLiteral("edit.search"))->trigger();
-            return titles;
-        };
-        const auto title = [&](const QString& id) {
-            for (const SearchEntry& e : w.searchEntries())
-                if (e.id == id) return e.title;
-            return QString();
-        };
-        const QStringList start = opened();
-        QCOMPARE(start.size(), 12); // rien encore, et ouvrir la recherche ne compte pas
-        QCOMPARE(opened(), start);
-        w.command(QStringLiteral("select.all"))->trigger();
-        w.command(QStringLiteral("select.deselect"))->trigger();
-        w.command(QStringLiteral("select.all"))->trigger();
-        const QString all1 = title(QStringLiteral("select.all")), none = title(QStringLiteral("select.deselect"));
-        QStringList seen = opened();
-        QCOMPARE(seen.size(), 2);
-        QVERIFY(seen[0].startsWith(all1) && seen[1].startsWith(none));
-        // Un outil choisi par la recherche compte ; Échap vide d'abord le champ, puis ferme la boîte
-        bool emptied = false, closed = false;
-        opened([](SearchDialog* dlg) {
-            dlg->setQuery(QStringLiteral("outil pinceau"));
-            dlg->runCurrent();
-        });
+        w.activateWindow();
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        canvas->setFocus();
+        QAction* command = w.command(QStringLiteral("edit.search"));
+        const int free = canvas->width();
+        command->trigger();
+        auto* panel = w.findChild<SearchPanel*>();
+        QVERIFY(panel && panel->isVisible() && panel->mapTo(&w, QPoint(panel->width(), 0)).x() >= w.width() - 2);
+        QTRY_VERIFY(canvas->width() < free);
+        QVERIFY(!panel->isAncestorOf(QApplication::focusWidget()));
+        auto* field = panel->findChild<QLineEdit*>(QStringLiteral("searchField"));
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("searchResults"));
+        QVERIFY(list->isHidden()); // rien de tapé, rien à montrer
+        QTest::mouseClick(field, Qt::LeftButton);
+        QTRY_COMPARE(QApplication::focusWidget(), field);
+        w.setTool(Tool::Move);
+        QTest::keyClicks(field, QStringLiteral("outil pinceau"));
+        QVERIFY(list->isVisible() && !panel->showsAll() && panel->resultCount() > 0);
+        QVERIFY(list->item(0)->text().endsWith(QStringLiteral("voir tous les résultats")) && list->currentRow() == 0);
+
+        // Le pointeur sur l'outil : sa case dans la barre d'outils ; une touche l'enlève
+        emit list->itemEntered(list->item(1));
+        auto* place = w.findChild<QLabel*>(QStringLiteral("searchPlace"));
+        QVERIFY(place && place->isVisible() && place->text().startsWith(QStringLiteral("Outil Pinceau")));
+
+        // Entrée : tous les résultats, sans rien lancer ; Retour, puis Échap deux fois
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(!place->isVisible());
+        QVERIFY(panel->isVisible() && panel->showsAll() && w.tools().tool == Tool::Move);
+        QCOMPARE(panel->findChild<QLabel*>(QStringLiteral("searchHeading"))->text(), QStringLiteral("Résultats pour « outil pinceau »"));
+        QTest::mouseClick(panel->findChild<QToolButton*>(QStringLiteral("searchBack")), Qt::LeftButton);
+        QVERIFY(!panel->showsAll());
+        for (const char* left : {"outil pinceau", "", ""}) {
+            QTest::keyClick(field, Qt::Key_Escape);
+            QVERIFY(list->isHidden() && field->text() == QLatin1String(left) && panel->isVisible());
+        }
+
+        // Sélection rapide : Entrée prend le premier, et ferme le volet ; la requête reste, sauf si le document change entre-temps
+        QTest::mouseClick(panel->findChild<QToolButton*>(QStringLiteral("searchSettings")), Qt::LeftButton);
+        auto* quick = panel->findChild<QCheckBox*>(QStringLiteral("searchQuickSelect"));
+        QVERIFY(quick->isVisible() && !quick->isChecked() && panel->findChild<QCheckBox*>(QStringLiteral("searchLocationMarks"))->isChecked());
+        quick->click();
+        QTest::mouseClick(panel->findChild<QPushButton*>(QStringLiteral("searchPreferencesDone")), Qt::LeftButton);
+        QVERIFY(SearchPanel::quickSelect() && field->isVisible());
+        panel->setQuery(QStringLiteral("outil pinceau"));
+        QTest::keyClick(field, Qt::Key_Return);
         QCOMPARE(w.tools().tool, Tool::Brush);
-        seen = opened([&](SearchDialog* dlg) {
-            auto* field = dlg->findChild<QLineEdit*>(QStringLiteral("searchField"));
-            QCOMPARE(field->text(), QStringLiteral("outil pinceau"));
-            QTest::keyClick(field, Qt::Key_Escape);
-            emptied = dlg->isVisible() && field->text().isEmpty();
-            QCOMPARE(dlg->resultCount(), 3);
-            QVERIFY(dlg->findChild<QListWidget*>(QStringLiteral("searchResults"))->item(0)->text().startsWith(QStringLiteral("Outil Pinceau")));
-            QTest::keyClick(field, Qt::Key_Escape);
-            closed = !dlg->isVisible();
-        });
-        QVERIFY(emptied && closed);
-        QCOMPARE(opened([](SearchDialog* dlg) { dlg->setQuery(QString()); }).size(), 3);
-        // Une commande refusée n'a rien lancé : un réglage sur un calque vide
-        w.currentSession()->addLayer();
-        auto* tones = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
-        QTRY_VERIFY(tones->isEnabled());
-        bool alerted = false;
-        QTimer::singleShot(0, &w, [&] {
-            if (auto* dlg = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alerted = true, dlg->reject();
-        });
-        tones->trigger();
-        QVERIFY(alerted);
-        QCOMPARE(opened().size(), 3);
+        QVERIFY(!panel->isVisible());
+        command->trigger();
+        QVERIFY(panel->isVisible() && field->text() == QStringLiteral("outil pinceau"));
+        panel->setQuery(QStringLiteral("taille de l'image"));
+        QVERIFY(panel->resultCount() > 0);
+        w.newDocument(50, 50, true);
+        QCOMPARE(field->text(), QStringLiteral("taille de l'image")); // ouvert, il garde sa recherche
+        command->trigger();
+        QVERIFY(!panel->isVisible());
+        w.newDocument(40, 40, true);
+        command->trigger();
+        QCOMPARE(field->text(), QString());
+
+        // L'accueil le couvre ; Rechercher y ramène l'espace de travail
+        w.command(QStringLiteral("window.home"))->trigger();
+        QVERIFY(!panel->isVisible());
+        command->trigger();
+        QVERIFY(panel->isVisible());
+        QTest::mouseClick(panel->findChild<QToolButton*>(QStringLiteral("searchClose")), Qt::LeftButton);
+        QVERIFY(!panel->isVisible());
     }
 
     // Rechercher : panneaux et paramètres prédéfinis, choisis d'un clic comme dans leur panneau
@@ -88826,21 +88797,18 @@ private slots:
         // Un style, posé d'un clic dans la liste
         s->addLayer();
         bool done = false;
-        QTimer::singleShot(0, [&] {
-            auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
-            QVERIFY(dlg);
-            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
-            auto* list = dlg->findChild<QListWidget*>(QStringLiteral("searchResults"));
-            dlg->setQuery(name(style) + QStringLiteral(" styles"));
-            for (int r = 0; r < list->count(); ++r)
-                if (list->item(r)->text().startsWith(name(style) + QLatin1Char(' ')) && list->item(r)->text().contains(QStringLiteral("Styles ›"))) {
-                    list->scrollToItem(list->item(r));
-                    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(r)).center());
-                    done = !dlg->isVisible();
-                    break;
-                }
-        });
         w.command(QStringLiteral("edit.search"))->trigger();
+        auto* panel = w.findChild<SearchPanel*>();
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("searchResults"));
+        panel->setQuery(name(style) + QStringLiteral(" styles"));
+        for (int r = 0; r < list->count() && !done; ++r)
+            if (list->item(r)->text().startsWith(name(style) + QLatin1Char(' ')) && list->item(r)->text().contains(QStringLiteral("Styles ›"))) {
+                list->scrollToItem(list->item(r));
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(r)).center());
+                done = !panel->isVisible();
+                break;
+            }
         QVERIFY(done);
         QVERIFY(!style.style.items.empty() && s->doc().activeLayer()->style && s->doc().activeLayer()->style->items.size() == style.style.items.size());
     }

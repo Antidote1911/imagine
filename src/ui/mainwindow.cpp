@@ -151,7 +151,7 @@
 #include "printdialog.h"
 #include "fileinfodialog.h"
 #include "findreplace.h"
-#include "searchdialog.h"
+#include "searchpanel.h"
 #include "imageprocessor.h"
 #include "core/scancrop.h"
 #include "core/layercss.h"
@@ -704,11 +704,13 @@ void MainWindow::setHomeVisible(bool visible)
         home_->setHasDocument(tabs_->count() > 0);
         pages_->setCurrentWidget(home_);
         home_->setFocus();
+        showSearch(searchOpen_);
     } else {
         optionsBar_->setVisible(restoreOptions_);
         toolBox_->setVisible(restoreTools_);
         statusBar()->setVisible(screenMode_ == 0);
         pages_->setCurrentWidget(dm_);
+        showSearch(searchOpen_);
         fitIconColumn();
         if (homeHidden_ != 0) {
             panelsHidden_ = std::exchange(homeHidden_, 0);
@@ -1323,7 +1325,10 @@ void MainWindow::createDocks()
         if (pos.y() >= bar.top() && pos.y() <= bar.bottom() && !bar.contains(pos)) emptyTabBarMenu(tabs_->mapToGlobal(pos));
     });
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
-    connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
+    // La requête reste d'une ouverture du volet à l'autre, tant qu'on ne change pas de document entre-temps (PhotoCraft #26538)
+    connect(tabs_, &QTabWidget::currentChanged, this, [this] {
+        if (searchPanel_ && !searchOpen_) searchPanel_->setQuery(QString());
+    });
     connect(area_, &DocumentArea::closeRequested, this, [this](int index) { closeTab(index); });
     connect(area_, &DocumentArea::documentMoved, this, &MainWindow::updateActions);
     connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
@@ -2660,12 +2665,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.export.quickExportAsPng"), {[this] { quickExportPng(currentCanvas()); }}},
         {QStringLiteral("file.export.exportPreferences"), {[this] { openPreferences(int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.export")))); }, false}},
         {QStringLiteral("edit.search"), {[this] {
-             // La requête reste d'une ouverture à l'autre, tant qu'on ne change pas de document (PhotoCraft #26538)
-             SearchDialog dlg(this, searchEntries(), recentCommands_);
-             connect(&dlg, &SearchDialog::picked, this, &MainWindow::noteCommand);
-             dlg.setQuery(searchQuery_);
-             connect(&dlg, &SearchDialog::queryChanged, this, [this](const QString& text) { searchQuery_ = text; });
-             dlg.exec();
+             // Le volet s'ouvre et se ferme ; depuis l'accueil, il s'ouvre dans l'espace de travail (PhotoCraft #26535)
+             const bool home = pages_->currentWidget() == home_;
+             if (home) setHomeVisible(false);
+             showSearch(home || !searchOpen_);
          }, false}},
         {QStringLiteral("edit.checkSpelling"), {[this] {
              // Aussi pendant la saisie d'un texte : ce texte seul
@@ -4944,7 +4947,6 @@ void MainWindow::createMenus()
             if (menu) menu->addAction(panel);
             else addAction(panel); // sans ligne de menu
             commands_.insert(id, panel);
-            connect(panel, &QAction::triggered, this, [this, id] { noteCommand(id); });
             done_.insert(id);
             setCommandKeys(id, keys, alternates);
             continue;
@@ -5014,8 +5016,6 @@ void MainWindow::createMenus()
                     if (panel) panel->endCommand();
                 }
             } end{announced ? actionsPanel_ : nullptr};
-            bool refused = false;
-            const auto remember = qScopeGuard([&] { if (!refused) noteCommand(id); });
             CanvasWidget* c = currentCanvas();
             if (c && c->isEditingText() && !id_keeps_text && !(id == QLatin1String("type.createWorkPath") && c->isTypingMask())) {
                 // Comme dans Photoshop, une commande valide le texte en cours ; Annuler et Rétablir en reprennent les pas
@@ -5034,7 +5034,6 @@ void MainWindow::createMenus()
                 const uint64_t uid = layer >= 0 ? c->session()->doc().layer(layer).uid : 0;
                 c->commitText();
                 if (convert && (!c->session()->doc().activeLayer() || c->session()->doc().activeLayer()->uid != uid)) {
-                    refused = true;
                     return;
                 }
             }
@@ -5066,12 +5065,10 @@ void MainWindow::createMenus()
                     return;
                 }
                 if (!c->commitTransform()) {
-                    refused = true;
                     return;
                 }
             }
             if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) {
-                refused = true;
                 return;
             }
             QElapsedTimer timer;
@@ -5098,10 +5095,7 @@ void MainWindow::createMenus()
         if (commands_.contains(id)) continue; // la ligne reprend une commande des menus
         auto* a = new QAction(row.label(), this);
         addAction(a);
-        connect(a, &QAction::triggered, this, [this, &row] {
-            runPanelCommand(row);
-            noteCommand(QLatin1String(row.id));
-        });
+        connect(a, &QAction::triggered, this, [this, &row] { runPanelCommand(row); });
         commands_.insert(id, a);
         labels_.insert(id, row.label());
         defaultKeys_.insert(id, {});
@@ -19200,10 +19194,100 @@ void MainWindow::startScratch()
     if (!scratch_) scratch_ = new ScratchDisk(this);
 }
 
-// Ouvrir la recherche n'est pas une commande à retrouver, et une action jouée ne compte pas (PhotoCraft)
-void MainWindow::noteCommand(const QString& id)
+// Edition › Rechercher : le volet au bord droit de la fenêtre. Il ne prend pas le clavier ; l'accueil le couvre.
+void MainWindow::showSearch(bool open)
 {
-    if (id != QLatin1String("edit.search") && !(actionsPanel_ && actionsPanel_->playing())) rememberCommand(recentCommands_, id);
+    if (open && !searchPanel_) {
+        searchPanel_ = new SearchPanel([this] { return searchEntries(); });
+        connect(searchPanel_, &SearchPanel::closeRequested, this, [this] { showSearch(false); });
+        connect(searchPanel_, &SearchPanel::pointed, this, &MainWindow::showSearchPlace);
+        searchDock_ = new QDockWidget(this);
+        searchDock_->setObjectName(QStringLiteral("search"));
+        searchDock_->setFeatures(QDockWidget::NoDockWidgetFeatures);
+        searchDock_->setTitleBarWidget(new QWidget);
+        searchDock_->setWidget(searchPanel_);
+        addDockWidget(Qt::RightDockWidgetArea, searchDock_);
+    }
+    searchOpen_ = open;
+    if (!searchDock_) return;
+    const bool shown = open && pages_->currentWidget() != home_, focused = searchDock_->isAncestorOf(QApplication::focusWidget());
+    searchDock_->setVisible(shown);
+    if (!shown && searchPlace_) searchPlace_->hide();
+    if (!shown && focused)
+        if (CanvasWidget* c = currentCanvas()) c->setFocus();
+}
+
+namespace {
+// Montre où se trouve un résultat de la recherche ; l'action suivante l'enlève
+class PlaceNote : public QLabel {
+public:
+    explicit PlaceNote(QWidget* parent) : QLabel(parent)
+    {
+        setObjectName(QStringLiteral("searchPlace"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setTextFormat(Qt::PlainText);
+        setForegroundRole(QPalette::ToolTipText);
+        setBackgroundRole(QPalette::ToolTipBase);
+        setAutoFillBackground(true);
+        setFrameShape(QFrame::Box);
+        setMargin(6);
+    }
+
+protected:
+    void showEvent(QShowEvent* e) override
+    {
+        qApp->installEventFilter(this);
+        QLabel::showEvent(e);
+    }
+    void hideEvent(QHideEvent* e) override
+    {
+        qApp->removeEventFilter(this);
+        QLabel::hideEvent(e);
+    }
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::KeyPress) hide();
+        return false;
+    }
+};
+} // namespace
+
+// Un outil à sa case de la barre d'outils, une commande au titre de son menu (PhotoCraft #26896). Rien pour ce que la fenêtre ne
+// montre pas, ni pour un paramètre prédéfini.
+void MainWindow::showSearchPlace(const SearchEntry& entry)
+{
+    if (searchPlace_) searchPlace_->hide();
+    if (!SearchPanel::locationMarks() || entry.preset) return;
+    QRect place;
+    QString text;
+    const bool tool = entry.id.startsWith(QLatin1String("tool:"));
+    if (tool) {
+        bool front = false;
+        const QToolButton* slot = nullptr;
+        for (const auto& group : toolGroups())
+            for (const Tool t : group)
+                if (entry.id.mid(5) == QLatin1String(toolInfo(t).name)) slot = toolBox_->buttonOf(t, front);
+        if (!slot || !slot->isVisible()) return;
+        place = QRect(slot->mapTo(this, QPoint()), slot->size());
+        text = front ? entry.title : tr("%1 (cliquer et maintenir pour le montrer)").arg(entry.title);
+    } else {
+        if (!menuBar_->isVisible()) return;
+        const QStringList path = entry.where.split(QStringLiteral(" › "));
+        for (QAction* menu : menuBar_->actions())
+            if (QString(menu->text()).remove(QLatin1Char('&')) == path.front()) place = menuBar_->actionGeometry(menu);
+        if (place.isEmpty()) return;
+        place.moveTopLeft(menuBar_->mapTo(this, place.topLeft()));
+        text = entry.where + QStringLiteral(" › ") + QString(entry.title).remove(QChar(0x2026));
+    }
+    if (!searchPlace_) searchPlace_ = new PlaceNote(this);
+    searchPlace_->setText(text);
+    searchPlace_->adjustSize();
+    const QSize size = searchPlace_->size();
+    const QPoint at = tool ? QPoint(place.right() + 8, place.center().y() - size.height() / 2) : QPoint(place.left(), place.bottom() + 6);
+    const int right = searchDock_->isVisible() ? searchDock_->x() : width();
+    searchPlace_->move(std::max(0, std::min(at.x(), right - size.width() - 4)), std::clamp(at.y(), 0, std::max(0, height() - size.height())));
+    searchPlace_->show();
+    searchPlace_->raise();
 }
 
 std::vector<SearchEntry> MainWindow::searchEntries()

@@ -412,6 +412,16 @@ void ToolBox::refreshTips()
     }
 }
 
+QToolButton* ToolBox::buttonOf(Tool tool, bool& front) const
+{
+    for (const Group& g : groups_)
+        if (std::find(g.tools.begin(), g.tools.end(), tool) != g.tools.end()) {
+            front = g.current == tool;
+            return g.button;
+        }
+    return nullptr;
+}
+
 void ToolBox::setCurrent(Tool tool)
 {
     std::erase(recent_, tool);

@@ -16213,6 +16213,10 @@ Do you want to continue?</translation>
         <translation>Add Video Layer</translation>
     </message>
     <message>
+        <source>%1 (cliquer et maintenir pour le montrer)</source>
+        <translation>%1 (click and hold to reveal)</translation>
+    </message>
+    <message>
         <source>Réinitialiser les filtres photo</source>
         <translation>Reset Photo Filters</translation>
     </message>
@@ -27551,7 +27555,7 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
-    <name>SearchDialog</name>
+    <name>SearchPanel</name>
     <message>
         <source>Rechercher</source>
         <translation>Search</translation>
@@ -27561,20 +27565,52 @@ Do you want to continue?</translation>
         <translation>Search Imagine</translation>
     </message>
     <message>
-        <source>Tout</source>
-        <translation>All</translation>
+        <source>Fermer la recherche</source>
+        <translation>Close Search</translation>
     </message>
     <message>
-        <source>Imagine</source>
-        <translation>Imagine</translation>
+        <source>Retour</source>
+        <translation>Back</translation>
     </message>
     <message>
-        <source>Apprentissage</source>
-        <translation>Learn</translation>
+        <source>Repères d&apos;emplacement</source>
+        <translation>Location coach marks</translation>
     </message>
     <message>
-        <source>Stock</source>
-        <translation>Stock</translation>
+        <source>Placez le pointeur sur un outil ou une fonction pour voir où il se trouve dans l&apos;application.</source>
+        <translation>Hold the pointer over a tool or feature to reveal its location in the app.</translation>
+    </message>
+    <message>
+        <source>Sélection rapide</source>
+        <translation>Quick select</translation>
+    </message>
+    <message>
+        <source>Entrée choisit le premier outil ou la première fonction pendant la saisie dans le champ de recherche. Désactivée, Entrée montre tous les résultats.</source>
+        <translation>Press Enter to select the top tool or feature when typing in the search field. When turned off, pressing Enter shows all results.</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>Paramètres de recherche</source>
+        <translation>Search settings</translation>
+    </message>
+    <message>
+        <source>Préférences</source>
+        <translation>Preferences</translation>
+    </message>
+    <message>
+        <source>Résultats pour « %1 »</source>
+        <translation>Results for &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>Trouver des outils, de l&apos;aide et plus encore</source>
+        <translation>Find tools, help, and more</translation>
+    </message>
+    <message>
+        <source>%1 : voir tous les résultats</source>
+        <translation>%1 - see all results</translation>
     </message>
 </context>
 <context>

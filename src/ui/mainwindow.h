@@ -500,9 +500,12 @@ public:
 private:
     ContextTaskBar* buildTaskBar(const QString& kind, CanvasWidget* c);
     QPointer<ContextTaskBar> taskBar_; // enfant de la vue en cours, refaite pour une autre vue ou une autre barre
-    QString searchQuery_; // Edition › Rechercher : gardée tant qu'on reste dans le document
-    QStringList recentCommands_; // les dernières commandes de la séance, montrées par un champ de recherche vide
-    void noteCommand(const QString& id);
+    void showSearch(bool open); // Edition › Rechercher : le volet ancré
+    void showSearchPlace(const struct SearchEntry& entry);
+    class SearchPanel* searchPanel_ = nullptr;
+    class QDockWidget* searchDock_ = nullptr;
+    QLabel* searchPlace_ = nullptr; // où se trouve le résultat sous le pointeur
+    bool searchOpen_ = false;       // même quand l'accueil le couvre
     QString taskBarKind_;
     void syncShapeOptions();
     void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
