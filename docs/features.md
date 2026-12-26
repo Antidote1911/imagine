@@ -737,6 +737,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   contract, feather), grow, similar; the brush and the eraser respect the selection
 - Select › Modify › Contract keeps the slope of a feathered edge. An `.atn` action keeps its "Apply effect at canvas bounds" choice.
 - Polygonal Lasso: a click within 3 px of the first point closes the outline. Ctrl + click closes the outline with the clicked point. With a single vertex, it cancels and deselects.
+- A lasso that loops over itself in the same direction leaves no hole.
 - Lasso and Polygonal Lasso: hold Alt to switch between freehand and straight segments. Space moves the outline while
   drawing; right-click or Backspace removes the last point.
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
@@ -1043,6 +1044,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The command is dimmed when several layers are selected, except on a mask or a channel.
 - Magic Eraser lets you set tolerance and opacity, limit the area to contiguous pixels and sample all layers.
   The Background becomes Layer 0.
+- With Patch and Content-Aware Move, Shift keeps the drag on one axis; the arrow keys nudge the Content-Aware Move selection.
+- Escape ends a Color Replacement stroke and keeps it.
 - Magic Eraser, Background Eraser and Color Replacement leave masks and alpha channels intact.
   In 8-bit RGB, the cursor shows when these targets are unavailable on pixel, adjustment and fill layers.
   Select all color channels to use Color Replacement.
@@ -1310,6 +1313,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   open the menu and hold **Alt**. If an ellipsis appears after the name, click
   to reopen the filter with its last confirmed settings. On a Smart Object, clicking
   OK adds a filter. Cancel leaves the previous filter and its settings intact.
+- In Fibers, Alt + Reset returns to the opening values and pattern. Color Halftone angles run from −360 to 360 degrees.
 - In **Filter › Pixelate › Color Halftone**, choose a maximum radius of 4 to 127 pixels
   and set the screen angle for each channel. In CMYK, the fourth angle affects only
   the black plate. On a mask or a grayscale image, only the first angle is active.
@@ -1533,6 +1537,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   On a Smart Object, double-click the filter to edit it. Actions and Imagine files keep a copy
   of the profile so you can still use it after moving the LCP file.
 - Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers), with the same zoomable preview as other filters
+- A plug-in folder or profile on a dead network share no longer blocks the window; it loads as soon as it answers.
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
   sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins, Plugins ›
   Manage Plugins… (install, enable, uninstall), dialog generated from the manifest with a zoomable before/after preview, Edit › Preferences ›

@@ -118,6 +118,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         verrou (#33323) ;
       - volet de recherche ancré (#26535, #26539, #26540, #26534, #26538, #26896), Tab dans le nom d'un calque (#28444),
         Réinitialiser les filtres photo (#25851).
+- [x] Nouveautés de PhotoCraft jusqu'à 43707e2b7f, pixels, filtres et sélection, série 298 :
+      - Remplacement de couleur (#33307, #33309, #33310) ; Tampon (#33264) ; Pinceau sur les encres (#28471) ;
+      - Déplacement basé sur le contenu (#33336, #33331) ; Lasso (#33243) ; sélection d'un tracé (#29296) ;
+      - commandes selon le mode (#31849, #30194) ; Moyenne (#30048) ; Peinture à l'huile (#31305) ; Flou de champ (#29872) ;
+      - Galerie (#30060) ; Demi-teintes couleur (#27322) ; Fibres (#29844) ; Flou radial d'un PSD (#30154) ;
+      - Rogner et désincliner (#29947) ; Informations (#28223) ; partage réseau mort (#33076).
+- [ ] Informations en mode Masque : la première lecture devrait montrer le masque en noir, comme PhotoCraft.
+- [ ] Profil de travail qui ne répond pas : faire attendre les conversions au lieu de prendre le profil de départ.
 - [ ] Volet de recherche : lecteur d'écran, largeur dans une fenêtre étroite, repère d'un outil supplémentaire ; à voir sur un écran.
 - [ ] Préréglage gardé d'un plan de travail redimensionné (#31352) ; Utilisation de la mémoire (#25957).
 - [ ] Rechercher les couleurs foncées et claires : algorithme de Couleur automatique qui manque.

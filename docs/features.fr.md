@@ -799,6 +799,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pinceau et la gomme respectent la sélection
 - Sélection › Modifier › Contracter garde la pente d'un contour progressif. Une action `.atn` garde son choix « Appliquer l'effet aux limites de la zone de travail ».
 - Lasso polygonal : un clic à 3 px du premier point le ferme. Ctrl + clic ferme le tracé avec le point cliqué. Avec un seul sommet, il annule et désélectionne.
+- Un lasso qui repasse sur lui-même dans le même sens ne laisse pas de trou.
 - Lasso et Lasso polygonal : Alt passe de la main levée aux segments droits, et inversement. Espace déplace le tracé en
   cours ; un clic droit ou Retour arrière retire le dernier point.
 - Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
@@ -1128,6 +1129,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   La commande est grisée quand plusieurs calques sont choisis, sauf sur un masque ou une couche.
 - La Gomme magique règle la tolérance et l’opacité, peut se limiter aux pixels contigus ou échantillonner
   tous les calques. L’arrière-plan devient « Calque 0 ».
+- Avec Pièce et Déplacement basé sur le contenu, Maj limite le glisser à un axe ; les flèches déplacent la sélection de
+  Déplacement basé sur le contenu.
+- Échap arrête un trait de Remplacement de couleur et le garde.
 - La Gomme magique, la Gomme d’arrière-plan et le Remplacement de couleur laissent les masques et les couches
   alpha intacts. En RVB 8 bits, le curseur interdit signale ces cibles sur les calques de pixels, de réglage
   et de remplissage. Pour remplacer une couleur, sélectionnez toutes les composantes de l’image.
@@ -1430,6 +1434,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les réglages, ouvrez le menu puis maintenez **Alt**. Si le nom se termine par
   **…**, cliquez pour retrouver les valeurs validées. Sur un objet dynamique,
   valider ajoute un filtre. Annuler conserve le précédent et ses réglages.
+- Dans Fibres, Alt + Réinitialiser rend les valeurs et le motif de l'ouverture. Les angles de Demi-teintes couleur vont de −360 à
+  360 degrés.
 - Dans **Filtre › Pixellisation › Demi-teintes couleur**, choisissez un rayon maximal
   de 4 à 127 pixels et un angle par couche. En CMJN, le quatrième angle oriente
   uniquement la trame du noir. Sur un masque ou en niveaux de gris, seul le premier
@@ -1667,6 +1673,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Sur un objet dynamique, double-cliquez sur le filtre pour le modifier. Les actions et les fichiers
   Imagine conservent une copie du profil qui reste utilisable si vous déplacez le fichier LCP.
 - Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft), avec le même aperçu zoomable que les autres filtres
+- Un dossier de modules externes ou un profil sur un partage réseau éteint ne bloque plus la fenêtre ; il se charge dès qu'il répond.
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
   deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
   temps) : Filtre › Modules externes, Modules externes › Gérer les modules
