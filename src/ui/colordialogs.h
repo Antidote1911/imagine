@@ -73,8 +73,9 @@ struct ConditionalMode {
 };
 std::optional<ConditionalMode> askConditionalMode(QWidget* parent);
 
-// Profil manquant ou différent de l'espace de travail à l'ouverture ; faux si l'utilisateur annule
-bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc);
+// Profil manquant ou différent de l'espace de travail à l'ouverture ; faux si l'utilisateur annule. modified : la réponse
+// change le document, à enregistrer (attribuer l'espace de travail, ou convertir quand la règle est de garder les profils)
+bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bool* modified = nullptr);
 
 // Fichier .act (palette de 256 couleurs, 768 ou 772 octets), .aco ou .pal (texte JASC ou RIFF) ; vide s'il est illisible
 std::optional<img::ColorTable> readTable(const QByteArray& bytes, const QString& suffix);

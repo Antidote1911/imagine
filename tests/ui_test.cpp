@@ -41628,20 +41628,40 @@ private slots:
         im.setColorSpace(QColorSpace());
         QVERIFY(im.save(path));
         bool seen = false;
-        const auto open = [&](bool accept) {
+        const auto open = [&](bool accept, img::OpenAction action = img::OpenAction::AssignWorking) {
             seen = false;
-            QTimer::singleShot(60, &w, [&, accept] {
+            QTimer::singleShot(60, &w, [&, accept, action] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
                 seen = true;
-                dlg->findChild<QRadioButton*>(QStringLiteral("open%1").arg(static_cast<int>(img::OpenAction::AssignWorking)))->setChecked(true);
+                dlg->findChild<QRadioButton*>(QStringLiteral("open%1").arg(static_cast<int>(action)))->setChecked(true);
                 accept ? dlg->accept() : dlg->reject();
             });
             return w.openFile(path);
         };
+        const auto unsaved = [&] { return w.currentCanvas()->session()->isModified(); };
         QVERIFY(!open(false) && seen);
         QVERIFY(open(true) && seen);
         QVERIFY(w.currentCanvas()->session()->doc().color.profile);
+        // Une réponse qui change le document le laisse à enregistrer (PhotoCraft #30907) : attribuer l'espace de travail, ou
+        // convertir quand la règle est de garder les profils
+        QVERIFY(unsaved());
+        w.currentCanvas()->session()->setUnsaved(false);
+        w.command(QStringLiteral("file.close"))->trigger();
+        QVERIFY(open(true, img::OpenAction::Preserve) && seen && !unsaved());
+        w.command(QStringLiteral("file.close"))->trigger();
+        im.setColorSpace(QColorSpace(QColorSpace::AdobeRgb));
+        QVERIFY(im.save(path));
+        img::colorSettings().askMismatch = true;
+        for (const auto policy : {img::ColorPolicy::Preserve, img::ColorPolicy::Convert}) {
+            img::colorSettings().policyRgb = policy;
+            for (const auto action : {img::OpenAction::Preserve, img::OpenAction::Convert, img::OpenAction::Discard}) {
+                QVERIFY(open(true, action) && seen);
+                QCOMPARE(unsaved(), action == img::OpenAction::Convert && policy == img::ColorPolicy::Preserve);
+                w.currentCanvas()->session()->setUnsaved(false);
+                w.command(QStringLiteral("file.close"))->trigger();
+            }
+        }
         img::colorSettings() = was;
         colorui::saveSettings();
         // Nouveau document : CMJN 16 bits, fond de la couleur imprimable ; Bitmap : 1 bit, pas de transparence

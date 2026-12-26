@@ -7502,6 +7502,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     const documentfonts::Loaded fonts = documentfonts::load(path); // avant la lecture : ses textes les trouvent déjà
     img::Document doc;
     std::optional<img::Document> read; // un .imagine tel quel, que son historique attend
+    bool recolored = false;            // la réponse sur le profil a changé le document
     QFile file(path);
     if (file.open(QIODevice::ReadOnly) && rawio::matches(path, format.toLatin1(), file.peek(65536))) {
         QString error;
@@ -7516,13 +7517,14 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
         file.close();
         if (!readDocument(path, doc, format, nullptr, prefs_.ignoreRotation && !upright, true)) return false;
         if (QFileInfo(path).suffix().compare(QLatin1String(kNativeSuffix), Qt::CaseInsensitive) == 0 && (format.isEmpty() || format == QLatin1String(kNativeSuffix))) read = doc;
-        if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
+        if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc, &recolored)) return false;
     }
     auto* session = openedSession(std::move(doc), path);
     session->setUpright(upright);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
     if (read) session->loadHistory(path, std::move(*read), scratch_ ? scratch_->shared() : nullptr);
+    if (recolored) session->setUnsaved(true); // le fermer demande de l'enregistrer (PhotoCraft #30907)
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
     if (!fonts.notes.isEmpty()) statusBar()->showMessage(fonts.notes.join(QLatin1Char(' ')), 10000);

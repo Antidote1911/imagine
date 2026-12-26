@@ -1315,7 +1315,7 @@ std::optional<ConditionalMode> askConditionalMode(QWidget* parent)
 
 // ---------------------------------------------------------------- à l'ouverture
 
-bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc)
+bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bool* modified)
 {
     // Une conversion sans question part du profil de travail lui-même, jamais de celui qui le remplace
     const img::ColorSettings& set = img::colorSettings();
@@ -1362,6 +1362,7 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc)
         if (b->isChecked()) {
             if (a == img::OpenAction::Convert || a == img::OpenAction::AssignWorking) awaitWorking(doc.color.format.mode);
             img::resolveOpen(doc, a);
+            if (modified) *modified = a == img::OpenAction::AssignWorking || (a == img::OpenAction::Convert && q->suggested == img::OpenAction::Preserve);
         }
     return true;
 }
