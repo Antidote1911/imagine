@@ -50,6 +50,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Effacer le style de calque et ses options de fusion (#30517) ; étoiles de Rechercher une police (#29862) ;
       - documents faits par une commande non enregistrés (#29212) ; noms d'historique (#30570, #31859, #26923, #29021).
 - [ ] À vérifier sur un écran : clavier rendu au texte après un clic ou une boîte, sous Wayland et Windows (série 287).
+- [x] Nouveautés de PhotoCraft jusqu'à eea83cb681, pixels et peinture, série 288 :
+      - Maj + clic après Annuler : une seule touche (#33044, #33103, #33271) ; inclinaison du stylet (#28524) ; Échap garde le trait (#33021) ;
+      - Baguette magique : la couleur sans l'opacité (#33312) ; Correcteur près du bord (#33232) ; Retirer sous la seule pointe (#9987) ;
+      - Déplacement basé sur le contenu et transparence (#33098) ; Densité + (#12659, #12676) ; Trouver les contours (#33286) ;
+      - Tons foncés/Tons clairs à grand Rayon (#26557) ; Correspondance de la couleur (#25763) ; Étendue du Contour d'un biseau (#25685) ;
+      - Camera Raw hors plage refusé (#27257) ; chiffres de la Forme d'historique artistique (#31978) ; boîte Bitmap (#28997) ;
+      - Motif en Bitmap et Couleurs indexées (#25811) ; formes prédéfinies (#28237, #28239, #27447).
+- [ ] Échap pendant un trait au stylet, à l'aérographe ou d'un autre outil : PhotoCraft annule le trait, Imagine le continue (série 288).
+- [ ] Baguette magique : frange du lissage de PhotoCraft, 216 niveaux sur 8 voisins (#11776).
+- [ ] À vérifier sur un écran : ligne Maj + clic avec un vrai stylet (série 288).
 - [x] Nouveautés de PhotoCraft jusqu'à eea83cb681, série 289 :
       - calque masqué : Couper, Effacer, Remplir, Contour et filtres grisés (#10476, #27088) ;
       - Dupliquer le calque libère les calques écrêtés au-dessus (#32898) ; Fusionner les calques visibles avec un seul (#30583) ;

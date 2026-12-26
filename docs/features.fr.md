@@ -1003,6 +1003,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sélectionniez à nouveau plusieurs couches de couleur.
   En 16 bits, le trait est refusé sans modifier le document. Vérifiez le calque et la source d’historique,
   puis utilisez une copie en 8 bits pour peindre.
+- **Baguette magique** : sur un calque, elle prend tous les pixels visibles de la couleur, même à demi transparents.
+- **Échap** pendant un trait de Pinceau ou de Crayon à la souris l'arrête là et le garde.
+- Après **Annuler**, Maj + clic avec le Crayon, la Gomme ou le Tampon de duplication pose une seule touche.
+- Forme d'historique artistique : les chiffres règlent l'opacité.
+- **Biseautage** › Contour : l'Étendue choisit la part du biseau que la courbe couvre.
 - Edition › Remplir › Motif › Script dispose le motif selon un script, avec ses réglages et un aperçu.
 - Préférences › Journal de l'historique écrit une ligne par état dans un fichier texte.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil

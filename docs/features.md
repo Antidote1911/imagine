@@ -926,6 +926,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   restores your previous mode.
   In 16-bit documents the stroke is refused without changing the image. Check the target layer and
   history source, then use an 8-bit copy to paint.
+- **Magic Wand**: on a layer, it takes every visible pixel of the color, even semi-transparent ones.
+- **Esc** during a mouse stroke of the Brush or Pencil stops it there and keeps it.
+- After **Undo**, Shift + click with the Pencil, Eraser or Clone Stamp paints a single dab.
+- Art History Brush: the digit keys set the opacity.
+- **Bevel** › Contour: Range sets how much of the bevel the curve covers.
 - Edit › Fill › Pattern › Script arranges the pattern with a script, with its settings and a preview.
 - Preferences › History Log writes one line per state to a text file.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
