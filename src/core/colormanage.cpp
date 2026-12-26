@@ -490,6 +490,13 @@ std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& col
     return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
 }
 
+std::optional<float> brushQuickMaskGray(const DocumentColor& c, Rgba8 color)
+{
+    if (c.format.mode != ColorMode::Multichannel || c.format.sample != SampleType::U8) return {};
+    const std::optional<float> gray = grayIn(workingProfile(ColorMode::Grayscale), color);
+    return gray ? std::optional(std::round(*gray * 255) / 255) : std::nullopt;
+}
+
 std::optional<float> pencilDocumentGray(const DocumentColor& c, const ToolColor& color)
 {
     const bool mono = c.format.mode == ColorMode::Duotone && c.format.sample == SampleType::U8 && c.duotone && c.duotone->inks.size() == 1;

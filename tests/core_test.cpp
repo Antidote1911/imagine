@@ -47121,6 +47121,24 @@ static void testDisplayColor()
     CHECK(s.r == 172 && s.g == 172 && s.b == 172 && s.a == 255);
     CHECK(swatchInDocument(gray, {30, 30, 200, 255}).r == 61 && swatchInDocument(gray, {140, 140, 140, 255}).r == 140);
     CHECK(swatchInDocument({}, {0, 200, 0, 255}) == (Rgba8{0, 200, 0, 255}));
+    {
+        // Le Pinceau en mode Masque d'un document Multicouche 8 bits : le gris de l'espace de travail (PhotoCraft #28476)
+        DocumentColor inks;
+        inks.format = {ColorMode::Multichannel, SampleType::U8};
+        const std::string kept = colorSettings().gray;
+        const Rgba8 colors[] = {{220, 30, 30, 255}, {0, 200, 0, 255}, {0, 0, 255, 255}, {128, 128, 128, 255}, {0, 0, 0, 255}, {255, 255, 255, 255}};
+        for (const auto& [space, want] : {std::pair{"gray-gamma-2.2", std::array{114, 171, 71, 127, 0, 255}}, {"dot-gain-20-compat", std::array{92, 153, 51, 105, 0, 255}}}) {
+            colorSettings().gray = space;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const auto g = brushQuickMaskGray(inks, colors[i]);
+                CHECK(g && std::abs(std::lround(*g * 255) - want[i]) <= 1);
+            }
+        }
+        colorSettings().gray = kept;
+        CHECK(!brushQuickMaskGray({}, colors[0]));
+        inks.format.sample = SampleType::U16;
+        CHECK(!brushQuickMaskGray(inks, colors[0]));
+    }
     // Deux profils aux mêmes couleurs
     const auto ids = IccProfile::builtinIds();
     std::vector<std::string> order;

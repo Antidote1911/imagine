@@ -4657,6 +4657,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     const bool rawColors = (pencilMask || component >= 0) && tools_->strokeBrush().colorDynamics.enabled;
     const auto targetOf = [this, pencil, componentGray](const QColor& c) {
         if (componentGray) return session_->pencilComponentColors()(toToolColor(c));
+        if (tools_->tool == Tool::Brush) return session_->brushColor(toToolColor(c));
         return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c));
     };
     img::ToolColor color = erases && mask ? session_->eraserColor(toToolColor(tools_->background)) : targetOf(tools_->foreground);

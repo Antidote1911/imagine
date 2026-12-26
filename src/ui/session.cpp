@@ -920,6 +920,13 @@ img::ToolColor Session::pencilColor(const img::ToolColor& c) const
     return targetColor(c);
 }
 
+img::ToolColor Session::brushColor(const img::ToolColor& c) const
+{
+    if (inQuickMask() && alphaTarget() >= 0)
+        if (const std::optional<float> gray = img::brushQuickMaskGray(doc_.color, c)) return grayLevel(doc_.color, *gray);
+    return targetColor(c);
+}
+
 std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors() const
 {
     // Le repli est targetColor : pencilMaskTarget exclut le ton direct

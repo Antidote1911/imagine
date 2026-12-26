@@ -57,6 +57,9 @@ Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color);
 // 0,30 R + 0,59 V + 0,11 B, au niveau entier en 8 bits (#28555) ; en gris, dans le profil du document ; en CMJN et en Lab,
 // dans l'espace de travail de gris (#28556). Vide où ce n'est pas mesuré : CMJN et Lab 32 bits, autres modes
 std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color);
+// Le gris, au niveau entier, que le Pinceau écrit en mode Masque d'un document Multicouche 8 bits : celui de la couleur dans
+// l'espace de travail de gris (#28476). Vide ailleurs
+std::optional<float> brushQuickMaskGray(const DocumentColor& c, Rgba8 color);
 // Le gris que le Crayon écrit sur les pixels d'un document en niveaux de gris ou monochrome 8 bits : la couleur passe dans le
 // profil du document (en 32 bits, le gris linéaire), et non au gris de sa luminance (PhotoCraft #17559, #27177). Vide hors de
 // l'espace de gris par défaut, non mesuré
