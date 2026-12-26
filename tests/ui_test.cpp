@@ -54960,6 +54960,21 @@ private slots:
         type(6);
         QVERIFY(brush.flow == 0.6f && brush.opacity == 1.0f);
         brush.buildUp = false;
+        // La Forme d'historique artistique n'a pas de flux : Maj règle aussi son opacité, et 00 la remet à 100 % (PhotoCraft #31978)
+        w.setTool(Tool::ArtHistoryBrush);
+        const img::BrushSettings& art = w.tools().artHistoryBrush;
+        const float flow = art.flow;
+        type(4);
+        type(5, 300);
+        QCOMPARE(art.opacity, 0.45f);
+        type(3, 1000, Qt::ShiftModifier);
+        QVERIFY(art.opacity == 0.3f && art.flow == flow);
+        for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(), Qt::KeyboardModifiers(Qt::ShiftModifier)}) {
+            type(2);
+            type(0, 1000, mods);
+            type(0, 300, mods);
+            QCOMPARE(art.opacity, 1.0f);
+        }
         w.setTool(Tool::Move);
         d.layer(0).background = false;
         type(5);

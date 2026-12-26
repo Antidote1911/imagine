@@ -16,7 +16,7 @@ DigitTarget digitTarget(const ToolState& t)
 {
     switch (t.tool) {
     case Tool::Brush: case Tool::Eraser: case Tool::CloneStamp: case Tool::HistoryBrush: case Tool::AdjustmentBrush: return DigitTarget::Brush;
-    case Tool::Pencil: return DigitTarget::Pencil;
+    case Tool::Pencil: case Tool::ArtHistoryBrush: return DigitTarget::Pencil; // sans flux : Maj aussi règle l'opacité (PhotoCraft #31978)
     case Tool::Gradient: case Tool::PaintBucket: case Tool::MagicEraser: return DigitTarget::Opacity;
     case Tool::BackgroundEraser: case Tool::ColorReplacement: return DigitTarget::Tolerance;
     case Tool::MixerBrush: return DigitTarget::Mixer;
@@ -83,7 +83,7 @@ bool CanvasWidget::digitKey(const QKeyEvent* e)
         // Avec l'accumulation, les rôles s'échangent ; la gomme en Crayon ou en Pavé n'en a pas
         if (target == DigitTarget::Brush && b.buildUp && !(t.tool == Tool::Eraser && t.eraserMode != EraserMode::Brush)) second = !second;
         if (second && target == DigitTarget::Brush) b.flow = std::max(v, 0.01f);
-        else b.opacity = percent == 0 && (t.tool == Tool::Brush || t.tool == Tool::Pencil) ? 1.0f : std::max(v, 0.01f); // 00 : 100 %
+        else b.opacity = percent == 0 && (t.tool == Tool::Brush || target == DigitTarget::Pencil) ? 1.0f : std::max(v, 0.01f); // 00 : 100 %
         break;
     }
     case DigitTarget::Opacity:
