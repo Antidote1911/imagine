@@ -527,7 +527,16 @@ bool ToolPresetLibrary::saveSet(const QString& path, QString& error) const
     return true;
 }
 
-bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error)
+// Identifiant comparé comme dans PhotoCraft (norm) : sans la casse, les espaces, les tirets ni le mot « tool » à la fin
+static QString toolKey(const QString& id)
+{
+    QString key = id.toLower();
+    key.remove(u' ').remove(u'_').remove(u'-');
+    while (key.endsWith(QLatin1String("tool"))) key.chop(4);
+    return key;
+}
+
+bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error, QStringList* skipped)
 {
     error.clear();
     QFile in(path);
@@ -547,16 +556,24 @@ bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error)
     if (entries.isEmpty()) { error = tr("Ce fichier ne contient aucun outil prédéfini."); return false; }
     if (entries.size() > MaxPresets) { error = tr("La bibliothèque est limitée à 1 000 outils prédéfinis."); return false; }
     std::vector<ToolPreset> next;
+    QStringList unknown;
+    int number = 0;
     for (const auto& entry : entries) {
+        ++number;
         const auto row = entry.toObject();
         ToolPreset p;
         p.name = row.value("name").toString().trimmed();
         const auto id = row.value("tool").toString();
-        const auto it = std::ranges::find_if(catalogTools, [&id](const CatalogTool& tool) { return id == QLatin1String(tool.id); });
+        const auto it = std::ranges::find_if(catalogTools, [key = toolKey(id)](const CatalogTool& tool) { return key == toolKey(QString::fromLatin1(tool.id)); });
         auto options = row.value("options").toObject();
-        if (p.name.isEmpty() || p.name.toUcs4().size() > 255 || it == std::end(catalogTools) || !row.value("options").isObject()) {
-            error = tr("L'outil prédéfini n° %1 est invalide ou inconnu.").arg(next.size() + 1);
+        if (p.name.isEmpty() || p.name.toUcs4().size() > 255 || id.trimmed().isEmpty() || !row.value("options").isObject()) {
+            error = tr("L'outil prédéfini n° %1 est invalide ou inconnu.").arg(number);
             return false;
+        }
+        // PhotoCraft prend le jeu, avec un outil prédéfini qui ne sert pas : ici il est laissé de côté, et nommé
+        if (it == std::end(catalogTools)) {
+            unknown << p.name;
+            continue;
         }
         p.tool = static_cast<Tool>(it - std::begin(catalogTools));
         if (!transfer(p, options, true)) {
@@ -566,7 +583,10 @@ bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error)
         p.sourceOptions = QJsonDocument(options).toJson(QJsonDocument::Compact);
         next.push_back(std::move(p));
     }
-    return installSet(std::move(next), mode, error);
+    if (next.empty()) { error = tr("Ce fichier ne contient que des outils inconnus d'Imagine."); return false; }
+    if (!installSet(std::move(next), mode, error)) return false;
+    if (skipped) *skipped = unknown;
+    return true;
 }
 
 QString ToolPresetLibrary::setName(Set set)

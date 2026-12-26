@@ -30424,6 +30424,10 @@ Do you want to continue?</translation>
 <context>
     <name>ToolPresetLibrary</name>
     <message>
+        <source>Ce fichier ne contient que des outils inconnus d&apos;Imagine.</source>
+        <translation>This file only contains tools unknown to Imagine.</translation>
+    </message>
+    <message>
         <source>Correcteur 30 px</source>
         <translation>Healing 30 px</translation>
     </message>
@@ -30562,6 +30566,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>ToolPresetList</name>
+    <message>
+        <source>Outils prédéfinis laissés de côté, car Imagine ne connaît pas leur outil :</source>
+        <translation>Tool presets left out, because Imagine does not know their tool:</translation>
+    </message>
     <message>
         <source>Outil actif seulement</source>
         <translation>Current Tool Only</translation>

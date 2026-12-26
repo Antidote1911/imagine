@@ -962,6 +962,18 @@ void ToolPresetList::refuse(const QString& title, const QString& path, bool save
     box.exec();
 }
 
+// Le jeu est chargé, sauf ces outils prédéfinis (dix noms au plus)
+void ToolPresetList::tellSkipped(const QString& title, const QStringList& names)
+{
+    if (names.isEmpty()) return;
+    QStringList shown = names.mid(0, 10);
+    if (names.size() > shown.size()) shown << QStringLiteral("…");
+    QMessageBox box(QMessageBox::Warning, title,
+                    tr("Outils prédéfinis laissés de côté, car Imagine ne connaît pas leur outil :") + QLatin1Char('\n') + shown.join(QLatin1Char('\n')), QMessageBox::Ok, this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+}
+
 void ToolPresetList::askLoadSet(bool replace)
 {
     if (replace && !confirmReplacement()) return;
@@ -971,9 +983,13 @@ void ToolPresetList::askLoadSet(bool replace)
     if (path.isEmpty()) return;
     using Mode = ToolPresetLibrary::Mode;
     QString error;
-    if (!ToolPresetLibrary::instance().loadSet(path, replace ? Mode::Replace : Mode::Append, error))
+    QStringList skipped;
+    if (!ToolPresetLibrary::instance().loadSet(path, replace ? Mode::Replace : Mode::Append, error, &skipped)) {
         refuse(title, path, false, error);
-    else QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
+        return;
+    }
+    QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
+    tellSkipped(title, skipped);
 }
 
 void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path)
@@ -996,8 +1012,9 @@ void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path
     }
     auto& lib = ToolPresetLibrary::instance();
     QString error;
-    const bool ok = path.isEmpty() ? lib.resetSet(mode, error, set) : lib.loadSet(path, mode, error);
-    if (ok) return;
+    QStringList skipped;
+    const bool ok = path.isEmpty() ? lib.resetSet(mode, error, set) : lib.loadSet(path, mode, error, &skipped);
+    if (ok) return tellSkipped(title, skipped);
     if (path.isEmpty()) QMessageBox::warning(this, title, error);
     else refuse(title, path, true, error);
 }

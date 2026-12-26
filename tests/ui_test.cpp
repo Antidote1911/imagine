@@ -10679,7 +10679,7 @@ private slots:
         for (const auto& data : std::initializer_list<QByteArray>{
                  "{}", head + "]}", head + first + R"(,{"name":"Sans outil","options":{}}]})",
                  head + first + R"(,{"name":"Vide","tool":"brush","options":{"brush":{"tip":{"sampled":{"width":5000,"height":5000,"data":"AA=="}}}}}]})",
-                 head + first + R"(,{"name":"Inconnu","tool":"noSuchTool","options":{}}]})",
+                 head + R"({"name":"Inconnu","tool":"noSuchTool","options":{}}]})", head + first + R"(,{"name":"Blanc","tool":" ","options":{}}]})",
                  head + (first + ",").repeated(1000) + first + "]}", QByteArray(16 * 1024 * 1024 + 1, ' ')}) {
             QVERIFY(write(data));
             QVERIFY(!lib.loadSet(external, Mode::Replace, error));
@@ -10688,6 +10688,14 @@ private slots:
             QCOMPARE(QSettings().value(QStringLiteral("toolPresets/list")), stored);
         }
         QCOMPARE(changed.count(), 0);
+        // Un outil qu'Imagine ne connaît pas : lui seul est laissé de côté, et nommé ; l'identifiant se lit comme dans PhotoCraft
+        QVERIFY(write(head + first + R"(,{"name":"Inconnu","tool":"noSuchTool","options":{}},{"name":"Gomme","tool":"Eraser_Tool","options":{}}]})"));
+        QStringList skipped;
+        QVERIFY2(lib.loadSet(external, Mode::Replace, error, &skipped), qPrintable(error));
+        QCOMPARE(skipped, QStringList(QStringLiteral("Inconnu")));
+        QCOMPARE(lib.presets().size(), size_t(2));
+        QCOMPARE(lib.presets()[1].tool, Tool::Eraser);
+        lib.remove(1);
         QVERIFY(!lib.saveSet(dir.path(), error));
         QCOMPARE(lib.savedSets(), QStringList({all, base}));
         lib.setSortByTool(true);

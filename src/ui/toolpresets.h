@@ -53,7 +53,8 @@ public:
     enum class Mode { Append, Replace };
     enum class Set { Defaults, PrintSize, TypeSize };
     bool saveSet(const QString& path, QString& error) const;
-    bool loadSet(const QString& path, Mode mode, QString& error);
+    // skipped : les outils prédéfinis laissés de côté, faits pour un outil inconnu
+    bool loadSet(const QString& path, Mode mode, QString& error, QStringList* skipped = nullptr);
     bool resetSet(Mode mode, QString& error, Set set = Set::Defaults);
     static QString setName(Set set);
     static QStringList savedSets();
@@ -104,6 +105,7 @@ private:
     bool askSaveSet();
     void askLoadSet(bool replace);
     void refuse(const QString& title, const QString& path, bool saved, const QString& error);
+    void tellSkipped(const QString& title, const QStringList& names);
     void askResetSet(ToolPresetLibrary::Set set, const QString& path = {});
     bool confirmReplacement();
     ToolState* tools_;
