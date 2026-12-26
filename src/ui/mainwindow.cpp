@@ -5067,12 +5067,22 @@ void MainWindow::createMenus()
         updateActions();
         QAction* a = commands_.value(id);
         const bool refused = mixerSwitchRefused(id); // la raison va dans la barre d'état
+        // Un effet seul de la Galerie de filtres se joue aussi là où la galerie est refusée, comme par son entrée de menu
+        const bool single = std::exchange(singleGalleryStep_, false) && a && !a->isEnabled() && galleryEffects_;
+        if (single) a->setEnabled(true);
         if (!a || !a->isEnabled() || !done_.contains(id)) return false;
         a->trigger();
+        if (single) {
+            if (lastFilter_ && lastFilter_->gallery) lastFilter_->gallery = false;
+            updateActions();
+        }
         if (refused) return false;
         return true;
     };
-    actionsPanel_->runRecorded = [this](const img::ActionStep& step) { return playPhotoshopStep(step); };
+    actionsPanel_->runRecorded = [this](const img::ActionStep& step) {
+        singleGalleryStep_ = step.command == "filter.filterGallery" && !step.dialog && img::gallery::recorded(step.values).size() == 1;
+        return playPhotoshopStep(step);
+    };
     {
         auto* group = new QActionGroup(this);
         for (const char* id : kFontPreviewIds) {

@@ -41911,6 +41911,23 @@ private slots:
             QVERIFY(accept(chrome));
             QVERIFY(!gallery->isEnabled());
             QVERIFY(last->isEnabled()); // un effet seul
+            // Une action aussi joue un effet seul, mais pas une pile
+            auto* panel = w.findChild<ActionsPanel*>();
+            QVERIFY(panel);
+            panel->askContinue = [](const QString&) { return false; };
+            const auto effect = img::gallery::makeEffect(0);
+            const auto step = [](const std::vector<img::gallery::Effect>& stack) {
+                img::ActionStep one{"filter.filterGallery"};
+                one.values = {"-", "l:0#" + img::gallery::encode(stack)};
+                one.hasDialog = true;
+                return one;
+            };
+            const int before = s->history().index();
+            QVERIFY(panel->playSteps({step({effect})}));
+            QCOMPARE(s->history().index(), before + 1);
+            QVERIFY(!gallery->isEnabled() && last->isEnabled());
+            QVERIFY(!panel->playSteps({step({effect, effect})}));
+            QCOMPARE(s->history().index(), before + 1);
             // Un masque est du gris : la galerie y reste
             QVERIFY(s->addMask(Session::MaskKind::RevealAll));
             QVERIFY(s->editingMask());

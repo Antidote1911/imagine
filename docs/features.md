@@ -69,6 +69,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
   **Panel Menus** lets you assign keys to the commands in the panel menus.
 - When the tabs do not fit, a button at the end of the bar lists the documents.
+- When space runs out, background tabs shorten their title.
 - Tool groups open on hover. To turn this off: Preferences › Tools › "Show Tool Groups on Hover in the Toolbar".
 - Use the toolbar arrow to choose one or two columns; the colour swatches are larger in two. Short windows temporarily show extra columns so the bottom buttons stay within reach.
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
@@ -171,6 +172,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Preferences** search can show every setting it finds and outlines the one you choose.
 - The **Preset Manager** also organizes tool presets and contours, and imports Photoshop `.shc` files.
 - Hold Ctrl+Alt at launch (X11 and Windows) to choose the scratch disks before Imagine opens.
+- **Preferences › Scratch Disks** shows the computer's drives and their free space. Tick the ones to use and order them
+  with the arrows; **Add disk…** takes a folder of your choice.
 
 ## Documents, view and navigation
 
@@ -179,6 +182,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`). In full screen, or once `Tab` has
   hidden the panels, move the pointer to the edge to reveal them
+- The Screen Mode button in the toolbar opens a flyout with the three modes.
 - View › Actual Size, Print Size, Fit Layer(s) on Screen; Show › Pixel Grid, Selection Edges, Layer Edges
 - In **Preferences › Units & Rulers**, **Point/Pica Size** counts 72 or 72.27 points per inch in rulers and sizes.
 - Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
@@ -1455,6 +1459,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Cutout traces outlines at each tonal threshold, then fills each shape with its average
   color. Higher Edge Simplicity spaces vertices farther apart and removes small outlines.
   Higher Edge Fidelity retains more corners.
+- The Filter Gallery opens in 8-bit RGB and Grayscale, or on a mask. Elsewhere, turn on the gallery groups in
+  Preferences to open a single effect from the Filter menu. A recorded action also plays a single effect in these modes.
 - In PSD and PSB files, Invert, Levels, Curves and Hue/Saturation stay editable and are recalculated
   when the object's contents change. Shadows/Highlights also retains custom settings, including
   radii, color correction and clipping.
@@ -1500,6 +1506,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Type
 
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
+  center or right, justifies it, or justifies its last line too.
 - **Dynamic Text** (Type › Convert to Dynamic Text › Block) sizes every line to fill the width of its box. The Dynamic Text
   button in the options bar or the task bar turns it on and off. In Properties, set the word and line spacing: the box takes
   the height of the block. PSD files keep the setting. Circle, Arch and Bow are kept, but not drawn yet.
@@ -1661,6 +1669,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Live shapes keep their own radius settings.
 - With Path Selection, Stroke Path strokes only the selected components.
 - **Delete** removes a selected anchor point with its two segments. The Delete Anchor Point tool joins its neighbors.
+- With Add Anchor Point, drag to curve the path; the space bar moves the new point.
 
 ## Automation
 

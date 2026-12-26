@@ -235,7 +235,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Camera Raw : la couleur et le détail repartent de l'image d'après les tons (#32312).
 - [x] Écartés (série 282) : choix du moteur et de la carte graphique (OpenGL seul), profil de l'écran pour la Pipette (elle lit les documents),
   film de Camera Raw (#31103), Température et Teinte en 32 bits et hors RVB (PhotoCraft non plus).
-- [ ] Reste : table des disques (#25980) ; flèche Bas dans le volet des outils ; panneau Réglages grisé pendant une transformation.
+- [x] Changements de PhotoCraft de `a32853ca32` à `3f0f2be1e4`, série 284 :
+      - tracés : Suppr et glisser avec Ajout et Suppression de point (#33040, #33082) ;
+      - texte : Alt+Retour arrière et Alt+Suppr (#28594), alignement au clavier (#28586) ;
+      - Remplacement de couleur et Gomme d'arrière-plan (#33074), rectangles d'une ligne (#33023), Soustraire sans sélection (#33059) ;
+      - un calque qui remplit le canevas n'attire plus (#32908), nom de l'Arrière-plan dupliqué (#32915) ;
+      - Dégradé : noms des étapes (#32949), clic droit (#32952) ; Galerie de filtres grisée selon le mode (#30204), sauf un effet seul, au menu ou dans une action ;
+      - avertissement de gamme en lumière linéaire (#26000), styles de caractères (#27571, #27572) ;
+      - onglets raccourcis (#27806), volet du Mode d'affichage (#32154), coin des sélecteurs (#31320) ;
+      - flèche Bas dans le volet des outils (#28430), panneau Réglages pendant une transformation (#26481), table des disques (#25980).
+- [ ] À voir sur un écran : volet du Mode d'affichage, onglets raccourcis, table des disques (série 284).
+- [ ] À vérifier : table des disques sous Windows ; un PSD de styles de caractères dans Photoshop (série 284).
 - [ ] À voir sur un écran : volet des outils au survol (Wayland, X11, Windows), liste des onglets, panneaux ancrés (série 282).
 - [ ] À vérifier : un `.shc` de Photoshop (série 282).
 - [x] Idées d'Affinity, série 283 (`affinity.md`, 1, 2 et 6) : aperçu du clic pour six outils ou cibles de plus et pour la ligne avec Maj ; calques liés, cartes

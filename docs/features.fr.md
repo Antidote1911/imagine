@@ -75,6 +75,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
 - Quand les onglets ne tiennent pas, un bouton au bout de la barre donne la liste des documents.
+- Quand la place manque, les onglets de derrière raccourcissent leur titre.
 - Les groupes d'outils s'ouvrent au survol. Pour l'éviter : Préférences › Outils › « Afficher les groupes d’outils au survol dans la barre d’outils ».
 - La flèche de la barre d’outils permet de choisir une ou deux colonnes ; à deux, les carrés de couleur sont plus grands. Si la fenêtre est trop basse, des colonnes supplémentaires apparaissent jusqu’à ce que la hauteur suffise.
 - Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
@@ -188,6 +189,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - La recherche des **Préférences** peut montrer tous les réglages trouvés et entoure celui que vous choisissez.
 - Le **Gestionnaire de paramètres prédéfinis** range aussi les outils prédéfinis.
 - Maintenez Ctrl+Alt au lancement (X11 et Windows) pour choisir les disques de travail avant l'ouverture.
+- **Préférences › Disques de travail** montre les disques de l'ordinateur et leur place libre. Cochez ceux à employer et
+  ordonnez-les avec les flèches ; **Ajouter un disque…** prend un dossier de votre choix.
 
 ## Documents, affichage et navigation
 
@@ -210,6 +213,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sur la Main : taille écran
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`). En plein écran, ou
   quand `Tab` a masqué les panneaux, amenez le pointeur au bord pour les faire paraître
+- Le bouton Mode d'affichage de la barre d'outils ouvre un volet avec les trois modes.
 - Affichage › Taille réelle, Taille d'impression, Ajuster le ou les calques à l'écran ; Afficher › Grille de pixels, Contours de la sélection, Contours du calque
 - Dans **Préférences › Unités et règles**, **Taille Point/Pica** compte 72 ou 72,27 points par pouce dans les règles et les tailles.
 - Dans **Préférences › Unités et règles**, choisissez la résolution d'impression et celle de l'écran
@@ -1586,6 +1590,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Découpage suit les contours à chaque niveau de gris, puis calcule la couleur moyenne de
   chaque forme. Augmenter la simplicité des contours espace les sommets et supprime les
   petits contours. Augmenter la fidélité des contours conserve davantage d’angles.
+- La Galerie de filtres s'ouvre en RVB et en niveaux de gris 8 bits, ou sur un masque. Ailleurs, activez les groupes de
+  la galerie dans les Préférences pour ouvrir un effet seul depuis le menu Filtre. Une action enregistrée joue aussi un
+  effet seul dans ces modes.
 - Dans les fichiers PSD et PSB, Négatif, Niveaux, Courbes et Teinte/Saturation restent modifiables
   et se recalculent quand le contenu de l'objet change. Tons foncés/Tons clairs conserve aussi les valeurs
   personnalisées, y compris les rayons, la correction colorimétrique et l’écrêtage.
@@ -1636,6 +1643,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Texte
 
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
+  texte à gauche, au centre, à droite, le justifie ou justifie aussi sa dernière ligne.
 - **Texte dynamique** (Texte › Convertir en texte dynamique › Bloc) donne à chaque ligne le corps qui lui fait remplir la
   largeur du cadre. Le bouton Texte dynamique de la barre d'options ou de la barre des tâches l'active et le désactive. Dans
   Propriétés, réglez l'espacement des mots et l'interligne : le cadre prend la hauteur du bloc. Les PSD gardent ce réglage.
@@ -1806,6 +1815,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   restent en place. Les formes dynamiques gardent leurs propres réglages de rayon.
 - Avec Sélection de tracé, Contour du tracé ne contourne que les composants choisis.
 - Un point de tracé choisi part avec ses deux segments par **Suppr**. L'outil Suppression de point d'ancrage joint ses voisins.
+- Avec Ajout de point d'ancrage, glissez pour courber le tracé ; la barre d'espace déplace le nouveau point.
 
 ## Automatisation
 
