@@ -106,15 +106,15 @@ public:
         if (e->type() == QEvent::MouseMove && dragging) {
             const QPoint at = static_cast<QMouseEvent*>(e)->globalPosition().toPoint();
             place(at - grab);
-            area->showDropMark(area->slotAt(at, this));
+            area->showDropMark(area->dockSlot(at, this, static_cast<QMouseEvent*>(e)->modifiers() & Qt::ControlModifier));
             return true;
         }
         if (e->type() == QEvent::MouseButtonRelease && std::exchange(dragging, false)) {
-            // Lâchée sur une barre d'onglets ou sur une autre fenêtre flottante, elle s'y joint (PhotoCraft #16415) ; un
-            // simple clic ne joint rien
+            // Lâchée sur une barre d'onglets, selon la préférence, ou sur une autre fenêtre flottante, elle s'y joint
+            // (PhotoCraft #16415) ; un simple clic ne joint rien
             area->showDropMark({});
             const QPoint at = static_cast<QMouseEvent*>(e)->globalPosition().toPoint();
-            if (const Slot slot = area->slotAt(at, this); pos() != start && slot.bar) area->dropFrame(this, slot);
+            if (const Slot slot = area->dockSlot(at, this, static_cast<QMouseEvent*>(e)->modifiers() & Qt::ControlModifier); pos() != start && slot.bar) area->dropFrame(this, slot);
         }
         return false;
     }
@@ -372,12 +372,21 @@ void DocumentArea::removeDocument(int index)
     showCurrent();
 }
 
+std::vector<DocumentArea::Foot> DocumentArea::feet() const
+{
+    std::vector<Foot> out;
+    if (rebuilding_) return out; // ils vont disparaître
+    for (QTabWidget* pane : panes_) out.push_back({pane->parentWidget()->findChild<QWidget*>(QStringLiteral("documentFoot"), Qt::FindDirectChildrenOnly), pane->currentWidget()});
+    return out;
+}
+
 void DocumentArea::dropEmptyPanes()
 {
+    emit panesAboutToGo();
     for (QTabWidget* pane : std::vector(panes_)) {
         if (pane->count() > 0) continue;
         std::erase(panes_, pane);
-        QWidget* gone = pane;
+        QWidget* gone = pane->parentWidget(); // le cadre et son pied
         // Un séparateur qui ne sépare plus rien s'en va avec lui
         while (auto* s = qobject_cast<QSplitter*>(gone->parentWidget())) {
             if (s->count() > 1) break;
@@ -387,7 +396,7 @@ void DocumentArea::dropEmptyPanes()
         gone->setParent(nullptr);
         gone->deleteLater();
     }
-    if (panes_.size() > 1) return;
+    if (panes_.size() > 1) return void(emit panesChanged());
     // Un seul cadre : de simples onglets, dans son ordre
     int to = 0;
     for (QTabWidget* pane : panes_)
@@ -424,6 +433,18 @@ DocumentArea::Slot DocumentArea::slotAt(QPoint global, const QWidget* except) co
     for (QTabWidget* pane : panes_)
         if (const Slot s = in(pane); s.bar) return s;
     return {};
+}
+
+// Dans les onglets ancrés, la fenêtre va à leur fin ; sur une autre fenêtre flottante, à la place du pointeur
+DocumentArea::Slot DocumentArea::dockSlot(QPoint global, const FloatFrame* moved, bool reversed) const
+{
+    Slot slot = slotAt(global, moved);
+    if (!slot.bar) return {};
+    for (const QPointer<FloatFrame>& f : floats_)
+        if (f->pane == slot.bar) return slot;
+    if (docking_ == reversed) return {};
+    slot.index = slot.bar->count();
+    return slot;
 }
 
 void DocumentArea::detach(QWidget* view)
@@ -490,7 +511,19 @@ void DocumentArea::settle(QWidget* view)
 void DocumentArea::dropFrame(FloatFrame* f, const Slot& slot)
 {
     QWidget* shown = f->view();
-    insertAt(slot, f->views());
+    // Un document qui a déjà une vue dans cette barre garde sa place : les deux vues restent côte à côte (PhotoCraft #26018)
+    std::vector<QWidget*> last;
+    const bool docked = std::ranges::none_of(floats_, [&](const QPointer<FloatFrame>& p) { return p->pane == slot.bar; });
+    for (QWidget* view : f->views()) {
+        int twin = -1;
+        for (int i = 0; docked && documentOf && i < slot.bar->count(); ++i) {
+            const QWidget* other = slot.bar == tabs_ ? documentAt(i) : slot.bar->widget(i);
+            if (other && other != view && frameOf(other) != f && !(slot.bar == tabs_ && isFloating(other)) && documentOf(other) == documentOf(view)) twin = i;
+        }
+        if (twin < 0) last.push_back(view);
+        else insertAt({slot.bar, twin + 1}, {view});
+    }
+    if (!last.empty()) insertAt(docked ? Slot{slot.bar, slot.bar->count()} : slot, last);
     settle(shown);
 }
 
@@ -611,8 +644,9 @@ bool DocumentArea::tabDragEvent(QObject* watched, QEvent* event)
     return false;
 }
 
-void DocumentArea::setTitle(QWidget* view, const QString& title, const QString& toolTip)
+void DocumentArea::setTitle(QWidget* view, const QString& title)
 {
+    const QString& toolTip = title;
     const int i = indexOf(view);
     if (i < 0) return;
     tabs_->setTabText(i, title);
@@ -742,6 +776,7 @@ std::vector<DocumentArea::Group> DocumentArea::regroup(std::vector<Group> g, int
 void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
 {
     rebuilding_ = true;
+    emit panesAboutToGo();
     customTiles_ = false;
     const int current = tabs_->currentIndex();
     // Les vues reviennent dans leurs pages avant que les cadres soient supprimés
@@ -773,7 +808,18 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
             });
             connect(p, &QTabWidget::tabCloseRequested, this, [this, p](int i) { emit closeRequested(indexOf(p->widget(i))); });
             panes_.push_back(p);
-            return p;
+            auto* cell = new QWidget;
+            cell->setMinimumWidth(80);
+            auto* foot = new QWidget;
+            foot->setObjectName(QStringLiteral("documentFoot"));
+            auto* fl = new QVBoxLayout(foot);
+            fl->setContentsMargins(0, 0, 0, 0);
+            auto* cl = new QVBoxLayout(cell);
+            cl->setContentsMargins(0, 0, 0, 0);
+            cl->setSpacing(0);
+            cl->addWidget(p, 1);
+            cl->addWidget(foot);
+            return cell;
         };
         const auto line = [&](Qt::Orientation o, int k) {
             auto* s = new QSplitter(o);
@@ -879,6 +925,7 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
     tabs_->setCurrentIndex(current);
     rebuilding_ = false;
     showCurrent();
+    emit panesChanged();
 }
 
 void DocumentArea::showCurrent()
@@ -1214,6 +1261,7 @@ bool DocumentArea::eventFilter(QObject* watched, QEvent* event)
             return false;
         }
         if (w->parentWidget() && (dynamic_cast<Page*>(w->parentWidget()) || qobject_cast<QStackedWidget*>(w->parentWidget())) && indexOf(w) >= 0) {
+            if (indexOf(w) != tabs_->currentIndex() && isFloating(w)) emit floatingPressed(w);
             activate(w);
             return false;
         }

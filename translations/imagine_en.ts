@@ -20714,6 +20714,10 @@ Do you want to continue?</translation>
         <source>Ce qui sépare le document de la zone qui l&apos;entoure.</source>
         <translation>How the edge of the document is marked against the area around it.</translation>
     </message>
+    <message>
+        <source>Une fenêtre de document glissée sur la barre d&apos;onglets s&apos;y ancre. Ctrl pendant le glissement fait l&apos;inverse.</source>
+        <translation>A document window dragged onto the tab bar docks there. Ctrl during the drag does the opposite.</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

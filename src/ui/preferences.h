@@ -19,6 +19,7 @@ class QWidget;
 
 struct Preferences {
     // Général
+    bool dockFloatingWindows = true; // une fenêtre flottante glissée sur la barre d'onglets s'y ancre
     bool largeTabs = false; // « Grands onglets » des documents
     bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture » : pour ce lancement, jamais enregistré

@@ -26009,12 +26009,12 @@ private slots:
         frame->move(300, 0);
         drag(title(b), gripAt(b), gripAt(b));
         QVERIFY(area->isFloating(b));
-        // Déplacée ailleurs, elle flotte toujours ; lâchée sur la barre d'onglets, elle s'y ancre à la place du pointeur
+        // Déplacée ailleurs, elle flotte toujours ; lâchée sur la barre d'onglets, elle s'y ancre à la fin (PhotoCraft #26018)
         drag(title(b), gripAt(b), area->mapToGlobal(QPoint(300, 300)));
         QVERIFY(area->isFloating(b));
         drag(title(b), gripAt(b), tabs->tabBar()->mapToGlobal(QPoint(3, 10)));
         QVERIFY(!area->isFloating(b));
-        QCOMPARE(w.canvasAt(0), b);
+        QCOMPARE(w.canvasAt(2), b);
         QCOMPARE(w.currentCanvas(), b);
         QVERIFY(b->isVisible());
         QVERIFY(w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());

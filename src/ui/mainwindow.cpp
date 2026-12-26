@@ -578,14 +578,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     zoomField_->setStyleSheet(QStringLiteral("QLineEdit { background: transparent; }"));
     connect(zoomField_, &QLineEdit::editingFinished, this, [this] {
         // Une valeur tapée puis Entrée : le zoom, comme dans Photoshop (« 50 », « 50 % », « 33,3 »)
-        CanvasWidget* c = currentCanvas();
-        if (!c) return;
-        QString t = zoomField_->text();
-        t.remove(QLatin1Char('%')).replace(QLatin1Char(','), QLatin1Char('.'));
-        bool ok = false;
-        const double v = t.trimmed().toDouble(&ok);
-        if (ok && v > 0) c->zoomTo(std::clamp(v / 100.0, 0.01, 32.0), QPointF(c->rect().center()));
-        updateStatus();
+        setZoomText(currentCanvas(), zoomField_->text());
     });
     infoLabel_ = new QLabel;
     infoLabel_->setObjectName(QStringLiteral("statusInfo"));
@@ -1312,6 +1305,16 @@ void MainWindow::createDocks()
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
     connect(area_, &DocumentArea::closeRequested, this, &MainWindow::closeTab);
     connect(area_, &DocumentArea::documentMoved, this, &MainWindow::updateActions);
+    connect(area_, &DocumentArea::floatingPressed, this, [](QWidget* view) { static_cast<CanvasWidget*>(view)->ignoreActivatingClick(); });
+    connect(area_, &DocumentArea::panesAboutToGo, this, [this] { // statusBar_ ne part pas avec le pied qui la porte
+        if (!statusBar_ || !documents_ || statusBar_->parentWidget() == documents_) return;
+        const bool shown = !statusBar_->isHidden();
+        documents_->layout()->addWidget(statusBar_);
+        statusBar_->setVisible(shown);
+    });
+    connect(area_, &DocumentArea::panesChanged, this, [this] {
+        if (zoomField_) updateStatus();
+    });
 
     auto* central = new ads::CDockWidget(dm_, tr("Documents"));
     central->setObjectName(QStringLiteral("documents"));
@@ -6264,7 +6267,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTabTitle(canvas);
         updateActions();
         updateProperties();
-        if (canvas == currentCanvas()) updateStatus(); // tailles du document, nombre de calques
+        if (canvas == currentCanvas() || area_->frameCount() > 0) updateStatus(); // tailles du document, nombre de calques
     });
     connect(canvas, &CanvasWidget::zoomChanged, this, [this, canvas] {
         if (canvas == currentCanvas() && ToolState::typeTool(tools_.tool) && !canvas->textTarget()) syncTextOptions(); // corps d'un nouveau texte
@@ -7840,7 +7843,10 @@ bool MainWindow::closeTab(int index)
             return true;
         }
     if (canvas->session()->isModified()) {
-        tabs_->setCurrentIndex(index);
+        // L'onglet se montre avant la question, sauf s'il se voit déjà (fenêtre flottante, mosaïque) ou si le document actif
+        // a une modification inachevée, que changer d'onglet terminerait (PhotoCraft #27772)
+        const CanvasWidget* active = currentCanvas();
+        if (active != canvas && area_->frameCount() == 0 && !area_->isFloating(canvas) && !(active && active->hasUnfinishedEdit())) tabs_->setCurrentIndex(index);
         const auto answer = QMessageBox::question(this, tr("Fermer le document"),
                                                   tr("Enregistrer les modifications de « %1 » ?").arg(canvas->session()->title()),
                                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
@@ -14577,7 +14583,7 @@ void MainWindow::updateInfoStatus()
         for (const auto* action : infoButton_->menu()->actions()) {
             const auto info = static_cast<StatusInfo>(action->data().toInt());
             if (info == StatusInfo::DocumentSizes || info == StatusInfo::DocumentProfile || !infoRow(info) || !action->isEnabled()) continue;
-            lines << statusInfoText(info);
+            lines << statusInfoText(info, currentCanvas());
         }
     }
     infoPanel_->setStatusRows(infoRow(StatusInfo::DocumentSizes), infoRow(StatusInfo::DocumentProfile), lines);
@@ -15602,9 +15608,9 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     const QString modified = s->isModified() ? QStringLiteral(" *") : QString();
     if (const int k = s->alphaTarget(); k >= 0)
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified), s->path());
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified));
     else
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified), s->path());
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
     if (canvas == currentCanvas()) updateWindowTitle();
 }
 
@@ -15630,12 +15636,11 @@ QString psBytes(double bytes)
 
 QString MainWindow::statusInfoText() const
 {
-    return statusInfoText(statusInfo_);
+    return statusInfoText(statusInfo_, currentCanvas());
 }
 
-QString MainWindow::statusInfoText(StatusInfo info) const
+QString MainWindow::statusInfoText(StatusInfo info, const CanvasWidget* c) const
 {
-    CanvasWidget* c = currentCanvas();
     if (!c) return QString();
     const img::Document& d = c->session()->doc();
     switch (info) {
@@ -15684,10 +15689,85 @@ QString MainWindow::statusInfoText(StatusInfo info) const
     return QString();
 }
 
+void MainWindow::setZoomText(CanvasWidget* c, const QString& typed)
+{
+    if (!c) return;
+    QString t = typed;
+    t.remove(QLatin1Char('%')).replace(QLatin1Char(','), QLatin1Char('.'));
+    bool ok = false;
+    const double v = t.trimmed().toDouble(&ok);
+    if (ok && v > 0) c->zoomTo(std::clamp(v / 100.0, 0.01, 32.0), QPointF(c->rect().center()));
+    updateStatus();
+}
+
+// Chaque cadre d'une mosaïque a sa barre d'état, et la fenêtre n'en a plus. Celle du document actif, ou du premier cadre
+// quand il flotte, est statusBar_ : elle porte aussi les messages et les tâches en cours.
+void MainWindow::placeStatusBars()
+{
+    const auto feet = area_->feet();
+    size_t main = 0;
+    for (size_t i = 0; i < feet.size(); ++i)
+        if (feet[i].view && feet[i].view == currentCanvas()) main = i;
+    QWidget* home = feet.empty() ? documents_ : feet[main].foot;
+    if (statusBar_->parentWidget() != home) {
+        const bool shown = !statusBar_->isHidden();
+        home->layout()->addWidget(statusBar_);
+        statusBar_->setVisible(shown);
+    }
+    for (PaneStatus& p : paneStatus_)
+        if (p.bar && std::ranges::none_of(feet, [&](const DocumentArea::Foot& f) { return f.foot == p.bar->parentWidget(); })) p.bar->deleteLater();
+    std::vector<PaneStatus> now(feet.size());
+    for (size_t i = 0; i < feet.size(); ++i) {
+        for (const PaneStatus& p : paneStatus_)
+            if (p.bar && p.bar->parentWidget() == feet[i].foot) now[i] = p;
+        if (i != main && !now[i].bar) {
+            PaneStatus& p = now[i];
+            auto* bar = new QStatusBar;
+            bar->setObjectName(QStringLiteral("paneStatus"));
+            bar->setSizeGripEnabled(false);
+            bar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            p.bar = bar;
+            p.zoom = new QLineEdit;
+            p.zoom->setObjectName(QStringLiteral("paneZoom"));
+            p.zoom->setFixedWidth(zoomField_->width());
+            p.zoom->setFrame(false);
+            p.zoom->setStyleSheet(zoomField_->styleSheet());
+            connect(p.zoom, &QLineEdit::editingFinished, this, [this, foot = feet[i].foot, zoom = p.zoom] {
+                for (const DocumentArea::Foot& f : area_->feet())
+                    if (f.foot == foot) setZoomText(static_cast<CanvasWidget*>(f.view), zoom->text());
+            });
+            p.info = new QLabel;
+            p.info->setObjectName(QStringLiteral("paneInfo"));
+            auto* button = new QToolButton;
+            button->setAutoRaise(true);
+            button->setIcon(infoButton_->icon());
+            button->setIconSize(infoButton_->iconSize());
+            button->setPopupMode(QToolButton::InstantPopup);
+            button->setStyleSheet(infoButton_->styleSheet());
+            button->setMenu(infoButton_->menu());
+            bar->addWidget(p.zoom);
+            bar->addWidget(p.info);
+            bar->addWidget(button);
+            feet[i].foot->layout()->addWidget(bar);
+        }
+        if (now[i].bar) now[i].bar->setVisible(i != main && screenMode_ == 0);
+    }
+    paneStatus_ = std::move(now);
+}
+
 void MainWindow::updateStatus()
 {
     CanvasWidget* c = currentCanvas();
-    if (!zoomField_->hasFocus()) zoomField_->setText(c ? tr("%1 %").arg(QLocale().toString(c->zoom() * 100, 'f', 2)) : QString());
+    placeStatusBars();
+    const auto percent = [](const CanvasWidget* v) { return tr("%1 %").arg(QLocale().toString(v->zoom() * 100, 'f', 2)); };
+    if (const auto feet = area_->feet(); feet.size() == paneStatus_.size())
+        for (size_t i = 0; i < feet.size(); ++i) {
+            const auto* view = static_cast<const CanvasWidget*>(feet[i].view);
+            if (!paneStatus_[i].bar || paneStatus_[i].bar->isHidden() || !view) continue;
+            if (!paneStatus_[i].zoom->hasFocus()) paneStatus_[i].zoom->setText(percent(view));
+            paneStatus_[i].info->setText(statusInfoText(statusInfo_, view));
+        }
+    if (!zoomField_->hasFocus()) zoomField_->setText(c ? percent(c) : QString());
     zoomField_->setEnabled(c != nullptr);
     infoLabel_->setText(statusInfoText());
     infoButton_->setVisible(c != nullptr);
@@ -17957,7 +18037,7 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems(QWidget* front)
     v.push_back({consolidate, QString(), [this, consolidate, front = QPointer<QWidget>(front)] {
                      if (front) tabs_->setCurrentIndex(area_->indexOf(front));
                      commands_[consolidate]->trigger();
-                 }, tabs_->count() > 1});
+                 }, tabs_->count() > 1 && (area_->frameCount() > 1 || area_->floatingCount() > 0)}); // rien à regrouper sinon (PhotoCraft #27789)
     v.push_back({});
     cmd("file.new", tr("Nouveau document"));
     cmd("file.open", tr("Ouvrir un document"));
@@ -18333,7 +18413,10 @@ void MainWindow::applyPreferences()
     updateGalleryMenus();
     if (recovery_) recovery_->configure(prefs_);
     if (scratch_) scratch_->configure(prefs_);
-    if (area_) area_->setLargeTabs(prefs_.largeTabs);
+    if (area_) {
+        area_->setLargeTabs(prefs_.largeTabs);
+        area_->setDocking(prefs_.dockFloatingWindows);
+    }
     applyPasteboards();
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
     if (histogramPanel_) histogramPanel_->setCacheLevels(prefs_.cacheLevels);

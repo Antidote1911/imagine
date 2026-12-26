@@ -145,6 +145,8 @@ public:
     QRectF openArea() const; // la vue sans ses règles ni ses barres de défilement
     void fitToWindow(bool enlarge = false);
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
+    bool hasUnfinishedEdit() const; // une modification que changer de document terminerait (PhotoCraft #27772)
+    void setScreenMode(int mode); // 0 standard, 1 plein écran avec menus, 2 plein écran
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
     double placedZoom() const { return fitPending_ ? 1 : zoom_; } // 100 % tant que la vue n'a pas eu sa place
     QSize chromeSize() const; // ce que la vue ajoute autour de l'image entière : barres de défilement, règles, marge

@@ -25,6 +25,9 @@ public:
     explicit DocumentArea(QWidget* parent = nullptr);
     QTabWidget* tabs() const { return tabs_; }
     void setLargeTabs(bool on); // Préférences › Espace de travail › Grands onglets
+    // « Activer l'ancrage des fenêtres de document flottantes » : une fenêtre glissée sur une barre d'onglets s'y ancre ;
+    // Ctrl pendant le glisser fait l'inverse (PhotoCraft #26018)
+    void setDocking(bool on) { docking_ = on; }
 
     // Nouvel onglet, actif : juste après « after », sinon à la suite, dans le cadre ou la fenêtre flottante du document actif ;
     // floating : dans sa propre fenêtre flottante
@@ -35,7 +38,7 @@ public:
     QWidget* frontTab() const;
     int indexOf(const QWidget* view) const;
     int count() const;
-    void setTitle(QWidget* view, const QString& title, const QString& toolTip);
+    void setTitle(QWidget* view, const QString& title); // l'infobulle de l'onglet, que sa largeur coupe, est ce titre en entier (PhotoCraft #27795)
 
     Layout layout() const { return layout_; }
     void arrange(Layout layout); // Tabs : Tout regrouper dans des onglets
@@ -50,6 +53,12 @@ public:
     // les autres se cachent ; ensuite chaque fenêtre revient à sa place et à sa taille (PhotoCraft #16846)
     void setFullScreen(bool on);
     int frameCount() const; // cadres de la mosaïque
+    // Les cadres de la mosaïque : le pied de chacun, vide, où la fenêtre met une barre d'état (PhotoCraft #28304), et sa vue
+    struct Foot {
+        QWidget* foot = nullptr;
+        QWidget* view = nullptr;
+    };
+    std::vector<Foot> feet() const;
     // Des onglets glissés d'un cadre à l'autre : la mosaïque ne correspond plus à une disposition du menu
     bool customized() const { return customTiles_ && frameCount() != frames(layout_); }
     // Glisser un onglet, ou une fenêtre flottante par sa barre de titre : la barre d'onglets au point de l'écran at (sans
@@ -106,6 +115,7 @@ private:
     void detach(QWidget* view); // la vue sort de son cadre ou de sa fenêtre flottante, fermée si elle est vide
     void insertAt(Slot slot, const std::vector<QWidget*>& views); // ces documents dans la barre slot, à partir de sa place
     void dropFrame(FloatFrame* f, const Slot& slot);
+    Slot dockSlot(QPoint global, const FloatFrame* moved, bool reversed) const; // où cette fenêtre glissée se joindrait
     void settle(QWidget* view); // après un dépôt : cette vue active
     QRect documentsRect() const; // la zone sous la barre d'onglets ; toute la zone si rien n'y est ancré
     QSize floatSize(const FloatFrame* f) const; // le document au zoom de sa vue, avec l'habillage de sa fenêtre
@@ -139,6 +149,6 @@ private:
     std::vector<QTabWidget*> panes_;
     std::vector<QPointer<FloatFrame>> floats_;
     Layout layout_ = Layout::Tabs;
-    bool rebuilding_ = false, largeTabs_ = false, customTiles_ = false;
+    bool rebuilding_ = false, largeTabs_ = false, customTiles_ = false, docking_ = true;
     bool fullScreen_ = false, putAway_ = false;
 };

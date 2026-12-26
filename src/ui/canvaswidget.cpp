@@ -476,6 +476,22 @@ QPolygonF CanvasWidget::visibleDocArea() const
     return poly;
 }
 
+bool CanvasWidget::hasUnfinishedEdit() const
+{
+    return isTransforming() || isEditingText() || cropPending() || pquad_ || contentMoveBoxUp() || removeWaiting() > 0 || polygon_ || penSub_ >= 0 ||
+           !freeform_.empty() || pointerBusy();
+}
+
+// Les barres de défilement ne se voient qu'en mode standard (PhotoCraft #31565)
+void CanvasWidget::setScreenMode(int mode)
+{
+    if (std::exchange(screenMode_, mode) == mode) return;
+    hbar_->setVisible(mode == 0);
+    vbar_->setVisible(mode == 0);
+    updateScrollBars();
+    update();
+}
+
 void CanvasWidget::centerOn(QPointF docPoint)
 {
     if (cropPending() && !tools_->crop.classic) docPoint = cropPreviewPoint(crop_, cropShift_, docPoint);

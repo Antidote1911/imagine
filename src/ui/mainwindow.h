@@ -405,6 +405,8 @@ private:
     void greyByMode();
     void updateTabTitle(CanvasWidget* canvas);
     void updateStatus();
+    void placeStatusBars(); // une barre d'état dans chaque cadre d'une mosaïque (PhotoCraft #28304)
+    void setZoomText(CanvasWidget* canvas, const QString& typed);
     void colorsChanged();
     void setTextAntialias(img::TextContent::AntiAlias aa);
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
@@ -748,6 +750,13 @@ private:
     class DocumentArea* area_ = nullptr;
     QWidget* documents_ = nullptr; // area_ et la barre d'état, dans la zone centrale
     class QStatusBar* statusBar_ = nullptr;
+    struct PaneStatus { // la barre d'un cadre qui n'a pas statusBar_
+        QPointer<QWidget> bar;
+        class QLineEdit* zoom = nullptr;
+        class QLabel* info = nullptr;
+    };
+    QHash<CanvasWidget*, double> zoomsBefore_; // zooms des autres vues avant le zoom dynamique qui les entraîne
+    std::vector<PaneStatus> paneStatus_; // comme les cadres de area_
     QTabWidget* tabs_ = nullptr;
     ToolBox* toolBox_ = nullptr;
     QMenuBar* menuBar_ = nullptr;
@@ -983,7 +992,7 @@ private:
     class QLineEdit* zoomField_ = nullptr;
     class QToolButton* infoButton_ = nullptr;
     StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
-    QString statusInfoText(StatusInfo info) const;
+    QString statusInfoText(StatusInfo info, const CanvasWidget* canvas) const;
     bool infoRow(StatusInfo info) const { return infoRows_ & (1 << static_cast<int>(info)); }
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)
     QHash<QString, QAction*> commands_;

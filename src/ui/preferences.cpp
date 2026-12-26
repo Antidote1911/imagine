@@ -325,6 +325,7 @@ Preferences Preferences::load()
 {
     QSettings s;
     Preferences p;
+    p.dockFloatingWindows = s.value(QStringLiteral("prefs/dockFloatingWindows"), p.dockFloatingWindows).toBool();
     p.largeTabs = s.value(QStringLiteral("prefs/largeTabs"), p.largeTabs).toBool();
     p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
@@ -471,6 +472,7 @@ Preferences Preferences::load()
 void Preferences::save() const
 {
     QSettings s;
+    s.setValue(QStringLiteral("prefs/dockFloatingWindows"), dockFloatingWindows);
     s.setValue(QStringLiteral("prefs/largeTabs"), largeTabs);
     s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
@@ -812,7 +814,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* openAsTabs = check(QCoreApplication::translate("Preferences", "Ouvrir les documents sous forme d'onglets"), prefs.openAsTabs);
     openAsTabs->setObjectName(QStringLiteral("prefsOpenAsTabs"));
     workspace->addWidget(openAsTabs);
-    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer l'ancrage des fenêtres de document flottantes"), true, false));
+    auto* docking = check(QCoreApplication::translate("Preferences", "Activer l'ancrage des fenêtres de document flottantes"), prefs.dockFloatingWindows);
+    docking->setObjectName(QStringLiteral("prefsDockFloating"));
+    docking->setToolTip(QCoreApplication::translate("Preferences", "Une fenêtre de document glissée sur la barre d'onglets s'y ancre. Ctrl pendant le glissement fait l'inverse."));
+    workspace->addWidget(docking);
     auto* large = check(QCoreApplication::translate("Preferences", "Grands onglets"), prefs.largeTabs);
     large->setObjectName(QStringLiteral("prefsLargeTabs"));
     if (largeTabs) QObject::connect(large, &QCheckBox::toggled, &dlg, largeTabs);
@@ -2095,6 +2100,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.imageInterpolation = interpolation->currentIndex();
     prefs.createNewLayerWhenBrushing = brushLayer->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();
+    prefs.dockFloatingWindows = docking->isChecked();
     prefs.showTooltips = tooltips->isChecked();
     prefs.quietMode = quiet->isChecked();
     prefs.richTooltips = richSaved;
