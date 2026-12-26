@@ -30577,8 +30577,16 @@ private slots:
         const QPointF center = a->toDoc(QPointF(a->rect().center()));
         QVERIFY(std::abs(center.x() - from.x() / 4000 * 2000) < 1); // la même position relative
         QVERIFY(std::abs(center.y() - from.y() / 500 * 1000) < 1);
+        const auto place = [&] { return a->viewRotation().map(a->fromDoc({1000, 500})); };
+        a->centerOn({900, 450}); // le centre de l'image est visible, hors du milieu : il garde sa place (PhotoCraft #28288)
+        const QPointF kept = place();
         w.command(QStringLiteral("window.arrange.matchRotation"))->trigger();
         QCOMPARE(a->viewAngle(), 30.0);
+        QVERIFY(QLineF(place(), kept).length() < 1e-6 && QLineF(kept, QPointF(a->rect().center())).length() > 100);
+        // Hors de vue, il vient au milieu, même quand l'angle est déjà le bon
+        a->centerOn({0, 0});
+        w.command(QStringLiteral("window.arrange.matchRotation"))->trigger();
+        QVERIFY(QLineF(place(), QRectF(a->rect()).center()).length() < 1e-6);
         // Une petite image reste entière dans la vue, au bord le plus proche
         {
             CanvasWidget* small = w.newDocument(300, 200, true);

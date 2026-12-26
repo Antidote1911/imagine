@@ -4217,7 +4217,21 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
             c->centerOn({axis(srcCenter.x(), srcSize.width(), size.width()), axis(srcCenter.y(), srcSize.height(), size.height())});
             c->keepInEdges(); // PhotoCraft
         }
-        if (rotation) c->setViewAngle(src->viewAngle());
+        if (!rotation) continue;
+        if (location) {
+            c->setViewAngle(src->viewAngle());
+            continue;
+        }
+        // Rotation seule : la vue tourne autour du centre de son image, qui reste à sa place à l'écran. Hors de vue, il
+        // vient au milieu, même quand l'angle est déjà le bon (PhotoCraft #28288)
+        const QPointF image(c->session()->doc().width() / 2.0, c->session()->doc().height() / 2.0);
+        const auto onScreen = [&] { return c->viewRotation().map(c->fromDoc(image)); };
+        const QPointF before = onScreen();
+        const bool visible = !c->awaitsFit() && QRectF(c->rect()).contains(before);
+        if (visible && c->viewAngle() == src->viewAngle()) continue;
+        c->setViewAngle(src->viewAngle());
+        if (visible) c->panBy(before - onScreen());
+        else c->centerOn(image);
     }
 }
 
