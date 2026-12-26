@@ -18839,6 +18839,7 @@ void MainWindow::applyPreferences()
     }
     tools_.wheelZooms = prefs_.wheelZooms;
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
+    toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);
     tools_.animatedZoom = prefs_.animatedZoom;
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;

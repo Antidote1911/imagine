@@ -196,6 +196,7 @@
 #include <QImageWriter>
 #include "optionsbar.h"
 #include "toolbox.h"
+#include "toolflyout.h"
 
 #include <QIcon>
 #include <QAction>
@@ -28725,6 +28726,105 @@ private slots:
         QVERIFY(offered());
     }
 
+    // Le groupe d'outils s'ouvre sous le pointeur, sans prendre le clavier ; la préférence le coupe (PhotoCraft #28430)
+    void toolGroupsOnHover()
+    {
+        ToolState tools;
+        QMainWindow w;
+        auto* bar = new ToolBox(&tools);
+        w.addToolBar(Qt::LeftToolBarArea, bar);
+        w.resize(400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        std::vector<QToolButton*> groups;
+        for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+            if (b->isCheckable() && b != bar->quickMaskButton() && b->isEnabled() && b->menu()) groups.push_back(b);
+        QVERIFY(groups.size() > 2);
+        ToolFlyout* flyout = bar->flyout();
+        const auto enter = [](QWidget* to) {
+            const QPointF at(5, 5);
+            QEnterEvent e(at, at, to->mapToGlobal(at));
+            QCoreApplication::sendEvent(to, &e);
+        };
+        const auto leave = [](QWidget* from) {
+            QEvent e(QEvent::Leave);
+            QCoreApplication::sendEvent(from, &e);
+        };
+        const auto rows = [&] { return flyout->findChildren<QToolButton*>(); };
+        QSignalSpy picked(bar, &ToolBox::toolClicked);
+        enter(groups[0]);
+        QCOMPARE(flyout->openedBy(), groups[0]);
+        QCOMPARE(rows().size(), groups[0]->menu()->actions().size());
+        QVERIFY(!bar->findChild<QTimer*>(QStringLiteral("toolCardTimer"))->isActive()); // pas de carte par-dessus
+        QVERIFY(w.isActiveWindow());
+        // Un autre bouton : son volet remplace le premier ; « … » a le sien
+        leave(groups[0]);
+        enter(groups[1]);
+        QCOMPARE(flyout->openedBy(), groups[1]);
+        leave(groups[1]);
+        enter(bar->extrasButton());
+        QCOMPARE(flyout->openedBy(), bar->extrasButton());
+        leave(bar->extrasButton());
+        enter(groups[1]);
+        // Le pointeur sur le volet le garde ; dehors, il se ferme
+        leave(groups[1]);
+        enter(flyout);
+        QTest::qWait(ToolFlyout::kLeaveDelay + 150);
+        QVERIFY(flyout->isVisible());
+        leave(flyout);
+        QTRY_VERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 0); // survoler ne prend aucun outil
+        // Échap le ferme jusqu'à ce que le pointeur ait quitté le bouton
+        enter(groups[1]);
+        QTest::keyClick(&w, Qt::Key_Escape);
+        QVERIFY(!flyout->isVisible());
+        enter(groups[1]);
+        QVERIFY(!flyout->isVisible());
+        leave(groups[1]);
+        enter(groups[1]);
+        QVERIFY(flyout->isVisible());
+        // Un clic sur le bouton prend son outil et ferme le volet ; un clic sur une entrée prend la sienne
+        QTest::mouseClick(groups[1], Qt::LeftButton);
+        QVERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 1);
+        leave(groups[1]);
+        enter(groups[1]);
+        QToolButton* second = nullptr;
+        for (QToolButton* b : rows())
+            if (b->isEnabled()) second = b;
+        QVERIFY(second);
+        const QString name = second->text();
+        QTest::mouseClick(second, Qt::LeftButton);
+        QVERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 2);
+        QCOMPARE(toolName(picked.last().first().value<Tool>()), name);
+        // Sans la préférence, rien ne s'ouvre
+        leave(groups[1]);
+        bar->setGroupsOnHover(false);
+        enter(groups[1]);
+        QVERIFY(!flyout->isVisible());
+    }
+
+    // Préférences › Outils : la case des groupes au survol, cochée au départ, gardée et appliquée
+    void toolGroupsOnHoverPreference()
+    {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        Preferences prefs;
+        QVERIFY(prefs.toolGroupsOnHover);
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* check = dlg->findChild<QCheckBox*>(QStringLiteral("toolGroupsOnHover"));
+            QVERIFY(check && check->isChecked());
+            check->click();
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.tools")))));
+        prefs.save();
+        QVERIFY(!prefs.toolGroupsOnHover && !Preferences::load().toolGroupsOnHover);
+    }
 
     // Préférences › Performances : la carte trouvée, ou le dessin par le processeur (PhotoCraft #25956)
     void detectedGraphicsProcessor()
@@ -28759,6 +28859,7 @@ private slots:
         for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
             if (b->isCheckable() && b != bar->quickMaskButton()) tool = b;
         QVERIFY(tool);
+        bar->setGroupsOnHover(false); // un volet ouvert sous le pointeur tient lieu de carte
         const QPointF at(5, 5);
         QEnterEvent in(at, at, tool->mapToGlobal(at));
         QCoreApplication::sendEvent(tool, &in);

@@ -1,5 +1,6 @@
 #include "toolbox.h"
 
+#include "toolflyout.h"
 #include "colorwell.h"
 #include "icons.h"
 
@@ -139,6 +140,8 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     extras_->setPopupMode(QToolButton::InstantPopup);
     extras_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
     extras_->setMenu(new QMenu(extras_));
+    extras_->installEventFilter(this);
+    flyout_ = new ToolFlyout(this);
     footerDivider_ = toolDivider(groupsBox_);
     well_ = new ColorWell(tools_, groupsBox_);
     const auto mode = [this](const char* icon, const QString& tip) {
@@ -174,8 +177,15 @@ void ToolBox::setToolbarLayout(const ToolbarLayout& layout)
     rebuild();
 }
 
+void ToolBox::setGroupsOnHover(bool on)
+{
+    groupsOnHover_ = on;
+    if (!on) flyout_->close();
+}
+
 void ToolBox::rebuild()
 {
+    flyout_->close();
     for (Group& g : groups_) {
         delete g.button;
         delete g.divider;
@@ -306,6 +316,15 @@ void ToolBox::arrange()
 
 bool ToolBox::eventFilter(QObject* watched, QEvent* event)
 {
+    // Le volet du groupe s'ouvre dès que le pointeur arrive sur son bouton
+    if (auto* button = qobject_cast<QToolButton*>(watched)) {
+        if (event->type() == QEvent::Enter && groupsOnHover_) flyout_->enter(button, button->menu());
+        else if (event->type() == QEvent::Leave) flyout_->leave(button);
+        if (flyout_->openedBy() == button && (event->type() == QEvent::ToolTip || event->type() == QEvent::HoverMove || event->type() == QEvent::Enter)) {
+            cardTimer_->stop(); // ni carte ni libellé par-dessus le volet
+            return event->type() == QEvent::ToolTip;
+        }
+    }
     // La carte d'un outil attend que le pointeur s'arrête un moment ; un appui ou la sortie du bouton l'annule
     if (auto* button = qobject_cast<QToolButton*>(watched); button && richTooltips) {
         const auto type = event->type();

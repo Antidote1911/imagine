@@ -21062,6 +21062,14 @@ Do you want to continue?</translation>
         <translation>pixels/inch</translation>
     </message>
     <message>
+        <source>Afficher les groupes d’outils au survol dans la barre d’outils</source>
+        <translation>Show Tool Groups on Hover in the Toolbar</translation>
+    </message>
+    <message>
+        <source>Ouvre le groupe d’outils d’un bouton de la barre dès que le pointeur est dessus.</source>
+        <translation>Opens a toolbar button&apos;s group of tools as soon as the pointer is over it.</translation>
+    </message>
+    <message>
         <source>Processeur graphique détecté : %1</source>
         <translation>Detected Graphics Processor: %1</translation>
     </message>
