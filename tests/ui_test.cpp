@@ -75725,6 +75725,28 @@ private slots:
         tones->trigger();
         QVERIFY2(alert.contains(QStringLiteral("le calque actif est vide")), qPrintable(alert));
 
+        // Remplacement de couleur : mêmes refus, sauf sur une seule couche (PhotoCraft #26054)
+        auto* replaced = w.command(QStringLiteral("image.adjustments.replaceColor"));
+        alert.clear();
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+        });
+        QVERIFY(replaced->isEnabled());
+        replaced->trigger();
+        QVERIFY2(alert.contains(QStringLiteral("Remplacement de couleur : le calque actif est vide")), qPrintable(alert));
+        refused(open(Rgb, D::F32));
+        QVERIFY(!replaced->isEnabled());
+        w.currentSession()->selectChannel(0, false);
+        refused(w.currentSession());
+        QVERIFY(replaced->isEnabled());
+        s = open(Rgb, D::U8);
+        refused(s);
+        QVERIFY(replaced->isEnabled());
+        w.command(QStringLiteral("layer.hideLayers"))->trigger();
+        refused(s);
+        QVERIFY(!s->doc().layer(0).visible && !replaced->isEnabled());
+
         // Correction sélective : RVB et CMJN seulement, ni masque, ni une seule couche, ni calque masqué (PhotoCraft #26545)
         auto* selective = w.command(QStringLiteral("image.adjustments.selectiveColor"));
         const auto offered = [&](img::ColorMode mode, D depth) {

@@ -11268,6 +11268,10 @@ Fill: %3%</translation>
         <translation>Could not stroke the path because the target layer is hidden.</translation>
     </message>
     <message>
+        <source>Impossible d'exécuter la commande Remplacement de couleur : le calque actif est vide.</source>
+        <translation>Could not complete the Replace Color command because the active layer is empty.</translation>
+    </message>
+    <message>
         <source>Impossible d'exécuter la commande Correction sélective : le calque actif est vide.</source>
         <translation>Could not complete the Selective Color command because the active layer is empty.</translation>
     </message>

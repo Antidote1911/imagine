@@ -15668,6 +15668,10 @@ void MainWindow::updateActions()
             refuse("image.adjustments.shadowsHighlights", {Indexed, Multichannel});
             if ((f.mode == Rgb && f.sample == img::SampleType::F32) || s->doc().selectedLayers().size() > 1 || (l && !l->smart && !l->visible))
                 commands_[QStringLiteral("image.adjustments.shadowsHighlights")]->setEnabled(false);
+            // Remplacement de couleur : les mêmes refus (PhotoCraft #26054) ; une seule couche de couleur garde la règle commune
+            if (std::popcount(s->colorTarget()) != 1 &&
+                ((f.mode == Rgb && f.sample == img::SampleType::F32) || s->doc().selectedLayers().size() > 1 || (l && l->hasPixels() && !l->smart && !l->visible)))
+                commands_[QStringLiteral("image.adjustments.replaceColor")]->setEnabled(false);
         }
         for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"levels", img::Adjustment::Kind::Levels},
                                           {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},

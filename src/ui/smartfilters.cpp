@@ -46,6 +46,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <bit>
 
 namespace {
 
@@ -208,15 +209,17 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
     const bool hue = id == QLatin1String("image.adjustments.hueSaturation"), lookup = id == QLatin1String("image.adjustments.colorLookup"),
                bright = id == QLatin1String("image.adjustments.brightnessContrast"), mixer = id == QLatin1String("image.adjustments.channelMixer");
     const bool blackWhite = id == QLatin1String("image.adjustments.blackWhite"), shadows = id == QLatin1String("image.adjustments.shadowsHighlights");
+    const bool replace = id == QLatin1String("image.adjustments.replaceColor");
     const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), box = id == QLatin1String("filter.blur.boxBlur");
     // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760)
     const bool painted = box || id == QLatin1String("filter.pixelate.crystallize") || id == QLatin1String("filter.noise.reduceNoise");
-    if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !painted) return false;
+    if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !replace && !painted) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     if (!l || !l->hasPixels() || s->grayTarget()) return false;
     if (blackWhite && (l->smart || s->doc().color.format.mode != img::ColorMode::Rgb)) return false;
-    if ((shadows || selective || painted) && l->smart) return false;
+    if ((shadows || selective || replace || painted) && l->smart) return false;
+    if (replace && std::popcount(s->colorTarget()) == 1) return false; // PhotoCraft #26054
     if (painted && (l->text || !s->allColorsTargeted())) return false;
     if (!img::contentBounds(*l).empty()) return false;
     QMessageBox::warning(this, tr("Imagine"),
@@ -225,6 +228,7 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
                          : hue    ? tr("Impossible d'exécuter la commande Teinte/Saturation : le calque actif est vide.")
                          : lookup ? tr("Impossible d'exécuter la commande Correspondance de couleurs : le calque actif est vide.")
                          : selective ? tr("Impossible d'exécuter la commande Correction sélective : le calque actif est vide.")
+                         : replace ? tr("Impossible d'exécuter la commande Remplacement de couleur : le calque actif est vide.")
                          : box ? tr("Impossible d'exécuter la commande Flou uniforme : la zone sélectionnée est vide.")
                          : painted ? tr("Impossible d'exécuter la commande : la zone sélectionnée est vide.")
                          : bright ? tr("Impossible d'exécuter la commande Luminosité/Contraste : le calque actif est vide.")
