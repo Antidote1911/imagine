@@ -13,6 +13,9 @@ namespace img {
 // rangées en quatre passes (Enregistrer pour le web)
 std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& indices, const std::vector<Rgba8>& palette, int transparent, bool interlaced = false);
 
+// Le rectangle de la première image dans son écran ; faux : ce n'est pas un GIF, ou il n'en a pas
+bool gifFirstFrame(const std::vector<uint8_t>& data, int& x, int& y, int& w, int& h);
+
 // Lecture minimale (pour les tests) : la première image, en indices et palette
 bool decodeGif(const std::vector<uint8_t>& data, int& w, int& h, std::vector<uint8_t>& indices, std::vector<Rgba8>& palette, int& transparent);
 

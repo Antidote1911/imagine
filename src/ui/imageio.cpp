@@ -28,6 +28,8 @@
 #include <QImageReader>
 #include <QtEndian>
 #include <QImageWriter>
+#include <QPainter>
+#include <QRegion>
 #include <QXmlStreamReader>
 
 #include <atomic>
@@ -644,11 +646,19 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             }
         }
     }
-    const QImage image = reader.read();
+    QImage image = reader.read();
     if (image.isNull()) {
         error = reader.errorString();
         return false;
     }
+    // Un GIF dont l'image ne couvre pas l'écran : le reste est transparent, Qt le remplit d'une couleur (PhotoCraft #30999)
+    if (int x = 0, y = 0, w = 0, h = 0; data.startsWith("GIF8") && img::gifFirstFrame(bytesOf(data.first(std::min(data.size(), qsizetype(65536)))), x, y, w, h))
+        if (const QRect all = image.rect(), frame = QRect(x, y, w, h) & all; frame != all) {
+            image.convertTo(QImage::Format_ARGB32_Premultiplied);
+            QPainter p(&image);
+            p.setCompositionMode(QPainter::CompositionMode_Clear);
+            for (const QRect& r : QRegion(all) - frame) p.fillRect(r, Qt::black);
+        }
     if (shown) *shown = image;
     const PngHead png = pngHead(data);
     double dpi = png.type >= 0 ? png.dpi : jpeg ? jpegDpi(data) : 0;
@@ -693,6 +703,16 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         if (!icc.isEmpty())
             if (const img::IccProfilePtr p = img::IccProfile::parse(bytesOf(icc)); p && p->space() == img::IccSpace::Rgb) doc.color.setProfile(p);
         if (dpi > 0) doc.resolution = dpi;
+        // Un GIF à couleur transparente, même inutilisée, ou de plusieurs images n'a pas d'arrière-plan (PhotoCraft #30999)
+        if (data.startsWith("GIF8") && doc.layer(0).background) {
+            QBuffer again;
+            again.setData(data);
+            again.open(QIODevice::ReadOnly);
+            if ((table && table->transparent >= 0) || QImageReader(&again).imageCount() > 1) {
+                doc.layer(0).background = false;
+                doc.layer(0).name = layer;
+            }
+        }
     } else {
         if (!flatOf(image, mode, flat)) {
             error = tr("Image trop grande.");

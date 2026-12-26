@@ -45996,6 +45996,32 @@ private slots:
         QCOMPARE(doc.layerCount(), 6);
     }
 
+    // Un GIF opaque, d'une image, sans couleur transparente, s'ouvre sur l'arrière-plan ; tout autre sur « Calque 0 »
+    // (PhotoCraft #30999)
+    void gifBackground()
+    {
+        QTemporaryDir dir;
+        const auto first = [&](const QByteArray& bytes) {
+            QFile f(dir.filePath(QStringLiteral("a.gif")));
+            if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) return QString();
+            f.close();
+            img::Document doc;
+            QString error;
+            if (!imageio::read(f.fileName(), {}, doc, error)) return error;
+            return QString::fromStdString(doc.layer(0).name) + (doc.layer(0).background ? QStringLiteral(" *") : QString());
+        };
+        const auto still = [](int transparent) {
+            const auto gif = img::encodeGif(8, 8, std::vector<uint8_t>(64, 0), {img::Rgba8{0, 255, 0, 255}, img::Rgba8{9, 9, 9, 255}}, transparent);
+            return QByteArray(reinterpret_cast<const char*>(gif.data()), qsizetype(gif.size()));
+        };
+        QCOMPARE(first(still(-1)), QStringLiteral("Arrière-plan *"));
+        QCOMPARE(first(still(1)), QStringLiteral("Calque 0"));
+        QCOMPARE(first(footageGif()), QStringLiteral("Calque 0"));
+        QByteArray smaller = still(-1);
+        smaller[6] = 9; // une image moins large que le document
+        QCOMPARE(first(smaller), QStringLiteral("Calque 0"));
+    }
+
     // Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm écrits puis rouverts par la fenêtre ; QOI et PCX lus seulement
     // (core/rastercodecs.h, Enregistrer sous de PhotoCraft)
     void openRasterFormats()

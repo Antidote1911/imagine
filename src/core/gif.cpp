@@ -119,6 +119,21 @@ std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& source,
     return out;
 }
 
+bool gifFirstFrame(const std::vector<uint8_t>& d, int& x, int& y, int& w, int& h)
+{
+    if (d.size() < 13 || std::string_view(reinterpret_cast<const char*>(d.data()), 4) != "GIF8") return false;
+    size_t p = 13 + (d[10] & 0x80 ? size_t(3) << ((d[10] & 7) + 1) : 0);
+    while (p + 1 < d.size() && d[p] == 0x21) { // extensions
+        p += 2;
+        while (p < d.size() && d[p]) p += d[p] + 1u;
+        ++p;
+    }
+    if (p + 9 > d.size() || d[p] != 0x2c) return false;
+    const auto u16 = [&](size_t at) { return d[at] | (d[at + 1] << 8); };
+    x = u16(p + 1), y = u16(p + 3), w = u16(p + 5), h = u16(p + 7);
+    return true;
+}
+
 bool decodeGif(const std::vector<uint8_t>& d, int& w, int& h, std::vector<uint8_t>& indices, std::vector<Rgba8>& palette, int& transparent)
 {
     transparent = -1;
