@@ -237,7 +237,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to display square pixels without changing the saved ratio or resampling the image.
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - A custom pixel aspect ratio can be saved without a name.
-- View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
+- View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
@@ -344,7 +344,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Choose tab-delimited text (`.txt`, `.tsv`) or CSV (`.csv`). Both formats include the columns used by the exported rows.
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
   documents. Measurements in 32-bit documents keep values above 1.
-- Use the Count tool (`I`) to place numbered markers in groups. Markers snap to pixel centers. Drag a marker
+- Use the Count tool (`I`) to place numbered markers in groups, where you release the button. Markers snap to
+  pixel centers. Press Escape to cancel placing or moving one. Drag a marker
   to move it or Alt-click to remove it. Adding one turns on View › Show › Count and keeps hidden groups hidden.
   Imagine saves the groups with the document and records changes in History.
 - Count markers keep their coordinates when the image is cropped, resized or rotated.
@@ -445,7 +446,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
-- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one; an artboard copied to another document lands beside what is there and grows its canvas; a single layer can also be copied into an artboard of the same document
+- Layer › Duplicate Layer: name, destination document and chosen artboard, for one or several layers (dimmed in Indexed Color, Bitmap and Multichannel); the source document stays active after a copy to another one; an action finds that document by name and, if it isn't open, makes the copy in the active document; an artboard copied to another document lands beside what is there and grows its canvas; a single layer can also be copied into an artboard of the same document
 - In the Layers panel, **Create New Group** puts the selected layers in the group. Ctrl + click creates an empty group
   below the active layer, Alt + click opens the dialog.
 - Move tool: a press on an artboard's name selects the board and switches to the Artboard tool
@@ -583,7 +584,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     and the density and feathering of a layer or vector mask.
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
   adjustment layer and paints its mask (Add, Subtract), "Choose an object" highlights the object under the pointer and applies the adjustment on click,
-  Overlay shows the painted areas. The contextual task bar offers these controls and opens Properties.
+  Overlay shows the painted areas. The contextual task bar has the adjustment, "Choose an object", the size and Properties;
+  on a masked adjustment layer it also has Add, Subtract, Overlay and "Add new adjustment".
   **Clarity and Dehaze** starts at 50 and 50, **Grain** at 50, in RGB at 8 and 16 bits.
   **Light** starts at +1 EV. Adjust exposure, contrast, highlights, shadows, whites and blacks in Properties.
   Save as `.imagine` to keep Light editable. **Color and vibrance** also offers temperature and tint for white balance.
@@ -722,8 +724,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Prevent auto-nesting into and out of artboards** to keep the layer in its current group or artboard.
   On an artboard, this lock also keeps it from picking up layers as you move it over them. You can still
   move pixels and rearrange layers manually in the panel.
-- **Layer › Lock Layers** applies to the whole selection. Leaving a checkbox in its mixed state preserves
-  the setting for each layer.
+- **Layer › Lock Layers** shows the locks of the topmost selected layer and applies them to the whole
+  selection.
 - **Lock All** prevents adding or changing the layer's effects. You can still copy, paste, clear or hide its style.
 - Layer › New Layer Based Slice creates one slice for each selected layer.
 - The Elliptical Marquee, Ellipse and Line tools also snap to slices.
@@ -1646,8 +1648,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   follows small details in your stroke. A higher value smooths out minor deviations.
   Sharp corners and changes of direction guide anchor placement.
 - The chosen work path stays chosen when a shape layer becomes active.
-- To extend a work path with the **Freeform Pen**, Ctrl-click its last anchor or segment,
-  then draw from that endpoint. Press Escape to cancel the stroke. To close a loop, release
+- To extend a work path with the **Freeform Pen**, draw from its first or last anchor.
+  Press Escape to cancel the stroke. To close a loop, release
   the pointer over the starting point.
 - To add straight segments, hold Alt as you release the mouse button, then click to
   place each point. Right-click or press Backspace to remove the last segment.

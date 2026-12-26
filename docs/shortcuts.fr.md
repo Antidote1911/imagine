@@ -150,7 +150,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 |---|---|
 | Ctrl + Entrée ou Échap, Ctrl + . (saisie d'un texte) | valider, annuler |
 | Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
-| Ctrl + Retour arrière, Ctrl+H, Ctrl+Alt+V (saisie d'un texte) | supprimer le caractère suivant, cacher ou montrer la surbrillance, coller les attributs de texte |
+| Ctrl + Retour arrière, Ctrl+H, Ctrl+Alt+V (saisie d'un texte) | supprimer le caractère suivant (plusieurs de suite s'annulent en une fois), cacher ou montrer la surbrillance, coller les attributs de texte |
+| Échap (outil Compteur, bouton enfoncé) | annuler le repère en cours de pose ou de déplacement |
 | À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
 | Flèches, Maj + flèches (Sélection de tracé) | déplacer les composants choisis de 1 ou 10 px |
 | Entrée, Échap (plume) | terminer le tracé, abandonner |

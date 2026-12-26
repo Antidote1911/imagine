@@ -118,6 +118,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         verrou (#33323) ;
       - volet de recherche ancré (#26535, #26539, #26540, #26534, #26538, #26896), Tab dans le nom d'un calque (#28444),
         Réinitialiser les filtres photo (#25851).
+- [x] Nouveautés de PhotoCraft jusqu'à 43707e2b7f, tracés, texte et interface, série 299 :
+      - Verrouiller les calques (#30761), Masquer les calques (#30569), Aperçu du motif et plans de travail (#32399) ;
+      - Comptage : pose au relâchement, Échap (#33322), numéros de la couleur du groupe (#33359) ;
+      - suite de Ctrl+Retour arrière en une étape (#28597) ; Plume libre, les deux bouts d'un tracé (#33227) ;
+      - Dupliquer le calque dans une action retrouve son document par son nom (#32900) ;
+      - barre des tâches du Pinceau de réglage : Taille et « Ajouter un nouveau réglage » (#31781).
+- [ ] Tout fermer et Quitter : redemander après Annuler dans Enregistrer sous (`6a2f36d591`) ; nom du style dans l'action (#32111).
 - [x] Nouveautés de PhotoCraft jusqu'à 43707e2b7f, pixels, filtres et sélection, série 298 :
       - Remplacement de couleur (#33307, #33309, #33310) ; Tampon (#33264) ; Pinceau sur les encres (#28471) ;
       - Déplacement basé sur le contenu (#33336, #33331) ; Lasso (#33243) ; sélection d'un tracé (#29296) ;

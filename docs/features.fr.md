@@ -259,7 +259,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   carrés sans modifier le rapport enregistré ni rééchantillonner l’image.
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Un format de pixels personnalisé peut être enregistré sans nom.
-- Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
+- Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
@@ -380,7 +380,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
-- L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels. Glissez un repère
+- L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels, à l'endroit où vous relâchez
+  le bouton. Échap annule la pose ou le déplacement. Glissez un repère
   pour le déplacer ou faites Alt + clic pour le supprimer. Un ajout réactive Affichage › Afficher › Comptage
   et laisse les groupes masqués. Imagine conserve les groupes dans le document et les modifications dans l'historique.
   Les repères gardent leurs coordonnées quand l'image est recadrée, redimensionnée ou pivotée.
@@ -488,7 +489,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
-- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif ; un plan de travail copié vers un autre document se place à côté de ce qui s’y trouve et agrandit la zone de travail ; un calque seul se copie aussi dans un plan de travail du même document
+- Calque › Dupliquer le calque : nom, document de destination et plan de travail choisi, un ou plusieurs calques (grisé en Couleurs indexées, Bitmap et Multicouche) ; après une copie vers un autre document, l’original reste actif ; une action retrouve ce document par son nom et, s’il n’est pas ouvert, fait la copie dans le document actif ; un plan de travail copié vers un autre document se place à côté de ce qui s’y trouve et agrandit la zone de travail ; un calque seul se copie aussi dans un plan de travail du même document
 - Dans le panneau Calques, **Créer un groupe** range les calques choisis dans le groupe. Ctrl + clic crée un groupe vide
   sous le calque actif, Alt + clic ouvre la boîte de dialogue.
 - Outil Déplacement : un appui sur le nom d'un plan de travail le sélectionne et passe à l'outil Plan de travail
@@ -633,7 +634,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     d’un trait, le contour d’un cadre ou encore la densité et le contour progressif d’un masque.
 - Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
   le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » surligne l'objet au survol et lui applique le réglage au clic,
-  Incrustation montre les zones peintes. La barre contextuelle reprend ces commandes et ouvre Propriétés.
+  Incrustation montre les zones peintes. La barre contextuelle propose le réglage, « Choisir un objet », la taille
+  et Propriétés ; sur un calque de réglage masqué, elle a aussi Ajouter, Soustraire, Incrustation et « Ajouter un nouveau réglage ».
   **Clarté et correction du voile** démarre à 50 et 50, **Grain** à 50, en RVB 8 et 16 bits.
   **Lumière** démarre à +1 IL. Ajustez l’exposition, le contraste, les tons clairs, les ombres, les blancs et
   les noirs dans Propriétés. Le format `.imagine` conserve ce réglage. **Couleur et vibrance** propose aussi
@@ -782,8 +784,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   activez **Empêcher l’imbrication automatique dans les plans de travail** pour le garder dans son groupe ou
   son plan actuel. Sur un plan de travail, ce verrou empêche aussi de capturer les calques qu’il recouvre.
   Vous pouvez toujours déplacer les pixels et réorganiser les calques à la main dans le panneau.
-- **Calque › Verrouiller les calques** agit sur toute la sélection. Une case laissée dans l’état mixte conserve
-  le réglage de chaque calque.
+- **Calque › Verrouiller les calques** montre les verrous du calque sélectionné le plus haut et les donne à toute
+  la sélection.
 - **Tout verrouiller** empêche d’ajouter ou de modifier les effets du calque. Copier, coller, effacer ou masquer son style
   reste possible.
 - Calque › Nouvelle tranche d'après un calque crée une tranche par calque sélectionné.
@@ -1789,9 +1791,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Une petite valeur suit les détails du geste. Une valeur plus élevée atténue les irrégularités.
   Les sommets marqués et les changements de direction guident le placement des points.
 - Le tracé de travail choisi le reste quand un calque de forme devient actif.
-- Pour prolonger un tracé de travail avec la **Plume libre**, faites Ctrl + clic sur son dernier
-  point ou son dernier segment, puis dessinez depuis cette extrémité. Appuyez sur Échap pour
-  abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.
+- Pour prolonger un tracé de travail avec la **Plume libre**, dessinez depuis son premier
+  ou son dernier point. Appuyez sur Échap pour abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.
 - Pour ajouter des segments droits, maintenez Alt en relâchant le bouton de la souris,
   puis cliquez aux endroits voulus. Un clic droit ou Retour arrière retire le dernier
   segment. Relâchez Alt pour valider l’ensemble du tracé.

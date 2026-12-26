@@ -149,7 +149,8 @@ and the state you reached.
 |---|---|
 | Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
 | Ctrl (typing) | move or transform the box |
-| Ctrl+Backspace, Ctrl+H, Ctrl+Alt+V (typing) | delete the next character, hide or show the highlight, paste type attributes |
+| Ctrl+Backspace, Ctrl+H, Ctrl+Alt+V (typing) | delete the next character (several in a row are undone in one step), hide or show the highlight, paste type attributes |
+| Esc (Count tool, button held) | cancel the marker being placed or moved |
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
 | Enter, Esc (pen) | finish the path, give it up |
