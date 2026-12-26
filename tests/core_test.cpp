@@ -26255,7 +26255,7 @@ static void testActionsAtn()
         plain.subpaths[1].op = PathOp::Join; // le même contour deux fois dans un composant : plein ou vide selon la règle
         for (const Op& o : {atn::pathOp(plain), Op{.kind = K::ShowLayer, .v = {1, 2}, .text = "Ciel"}, Op{.kind = K::ShowLayer, .v = {1, 1}, .text = "Ciel"}, Op{.kind = K::Reorder, .v = {0, 1, 2}, .text = "Ciel"}, Op{.kind = K::EffectVisible, .v = {-1, 0, 1}},
                              Op{.kind = K::Crop, .v = {1, 2, 30, 40, 0, 2}}, Op{.kind = K::PaintStroke, .text = "e30="},
-                             Op{.kind = K::MaskEdit, .v = {Op::MaskNamed, 0, 2}, .text = "Été"}, Op{.kind = K::PropertyLink, .v = {70}}, Op{.kind = K::PropertyLink, .v = {-1}}, Op{.kind = K::FillFrame, .v = {1, 1}, .text = "Cadre"}}) {
+                             Op{.kind = K::MaskEdit, .v = {Op::MaskNamed, 0, 2}, .text = "Été"}, Op{.kind = K::PropertyLink, .v = {70}}, Op{.kind = K::PropertyLink, .v = {-1}}, Op{.kind = K::FillFrame, .v = {1, 1}, .text = "Cadre"}, Op{.kind = K::StylePreset, .v = {1}, .text = "Or"}}) {
             ActionStep s;
             s.command = kActionPhotoshopStep;
             s.values = {atn::value(o)};

@@ -36791,6 +36791,29 @@ private slots:
         QVERIFY(!d.layer(0).background);
         QVERIFY(d.layer(0).style && d.layer(0).style->items.size() == 1);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Appliquer le style"));
+        // Dans une action : l'étape garde le nom du style et le prend dans la bibliothèque, sur les calques choisis (PhotoCraft #32111)
+        {
+            auto* actions = w.findChild<ActionsPanel*>();
+            actions->setSets({img::ActionSet{"Essai", {img::Action{.name = "Décor"}}}});
+            actions->select({0, 0, -1});
+            actions->startRecording();
+            panel->choose(0, 1, false);
+            actions->stop();
+            const auto& steps = actions->sets()[0].actions[0].steps;
+            QCOMPARE(steps.size(), size_t(1));
+            const auto op = img::atn::op(steps[0].values);
+            const std::string name = StyleLibrary::instance().groups()[0].items[1].name;
+            QVERIFY(op && op->kind == img::atn::Op::Kind::StylePreset && op->text == name && op->v[0] == 0);
+            QVERIFY(!steps[0].details.empty() && steps[0].details[0].find(name) != std::string::npos);
+            const int at = s->history().index();
+            s->addLayer();
+            d.setLayerSelected(0, true);
+            d.layer(0).style.reset();
+            QVERIFY(actions->playAction(0, 0));
+            QVERIFY(d.layer(0).style && d.layer(1).style && d.layer(1).style->items.size() == 1);
+            QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Appliquer le style"));
+            s->jumpTo(at);
+        }
         // Maj + clic : ajouté (Contour noir) ; clic : remplacé (Évidé, fond à 0)
         panel->choose(0, 3, true);
         QCOMPARE(d.layer(0).style->items.size(), size_t(2));

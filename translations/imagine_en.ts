@@ -1275,6 +1275,10 @@
         <source>Inverser</source>
         <translation>Invert</translation>
     </message>
+    <message>
+        <source>Appliquer le style</source>
+        <translation>Apply Style</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

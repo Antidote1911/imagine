@@ -188,7 +188,8 @@ struct Op {
         // Calques liés par propriété, d'après les calques sélectionnés : v[0] : les propriétés (SharedProperty), 0 : tout délier,
         // −1 : les calques sélectionnés quittent le lien
         PropertyLink,
-        Last = PropertyLink
+        StylePreset, // style prédéfini de la bibliothèque, sur les calques choisis ; text : son nom ; v[0] : 1 ajouté aux effets
+        Last = StylePreset
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)

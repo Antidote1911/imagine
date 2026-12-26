@@ -1830,9 +1830,8 @@ void MainWindow::createDocks()
     stylesPanel_->setObjectName(QStringLiteral("stylesPanel"));
     connect(stylesPanel_, &StylePicker::chosen, this, [this](const img::StylePreset& preset, bool add) {
         Session* s = idleSession();
-        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-        const img::Layer before = l ? *l : img::Layer();
-        if (s && s->applyStylePreset(preset, add) && l) recorder::add(recorder::look(before, *s->doc().activeLayer()));
+        // L'étape garde le nom du style, comme style.presets.apply de PhotoCraft (#32111)
+        if (s && s->applyStylePreset(preset, add)) recorder::add({.kind = recorder::Kind::StylePreset, .v = {double(add)}, .text = preset.name});
     });
     connect(stylesPanel_, &StylePicker::clearRequested, this, [this] { command(QStringLiteral("layer.layerStyle.clear"))->trigger(); });
     connect(stylesPanel_, &StylePicker::newRequested, this, &MainWindow::newStylePreset);
@@ -14186,6 +14185,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         }
         return s->setLayerStyle(active, *style, tr("Style de calque"));
     }
+    case Kind::StylePreset:
+        for (const img::StyleGroup& g : StyleLibrary::instance().groups())
+            for (const img::StylePreset& p : g.items)
+                if (p.name == op.text) return s->applyStylePreset(p, op.v[0] != 0);
+        return false;
     case Kind::LayerFill: {
         if (!unlocked(active) || d.layer(active).group) return false;
         const auto was = levels(false);

@@ -251,6 +251,7 @@ QString label(const Op& op)
     case Kind::SetLayer: return !op.text.empty() ? ActionsPanel::tr("Renommer le calque") : op.v[1] >= 0 ? ActionsPanel::tr("Mode de fusion") : ActionsPanel::tr("Opacité du calque");
     case Kind::LayerFill: return ActionsPanel::tr("Opacité du fond");
     case Kind::Style: return ActionsPanel::tr("Style de calque");
+    case Kind::StylePreset: return ActionsPanel::tr("Appliquer le style");
     case Kind::LayerColor: return ActionsPanel::tr("Couleur du calque");
     case Kind::Lock: return ActionsPanel::tr("Verrouiller le calque");
     case Kind::MoveTo:
@@ -428,6 +429,7 @@ QStringList details(const Op& op)
         if (!op.text.empty()) out << named();
         if (op.v[0] >= 0) out << ActionsPanel::tr("Filtre : %1").arg(op.v[0] + 1);
         break;
+    case Kind::StylePreset:
     case Kind::FillFrame: out << named(); break;
     case Kind::PropertyLink:
         if (op.v[0] > 0) out << PropertyLinkDialog::names(static_cast<uint16_t>(static_cast<int>(op.v[0]) & img::ShareAll));
