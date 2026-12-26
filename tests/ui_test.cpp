@@ -8282,6 +8282,10 @@ private slots:
         QCOMPARE(lib.names().size(), base + 1);
         QCOMPARE(lib.names().front(), QStringLiteral("Cases"));
         QCOMPARE(lib.groups().back().items.front().id, firstId);
+        // 240 caractères au plus, sans en couper un en deux (PhotoCraft #31613)
+        lib.rename(0, QString::fromUtf8("🎨").repeated(300));
+        QCOMPARE(lib.names().front(), QString::fromUtf8("🎨").repeated(240));
+        lib.rename(0, QStringLiteral("Cases"));
         QString error;
         QVERIFY2(lib.exportFile(path, {base, base - 1}, error), qPrintable(error));
         QFile saved(path);

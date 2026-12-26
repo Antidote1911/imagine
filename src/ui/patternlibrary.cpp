@@ -185,7 +185,9 @@ QStringList PatternLibrary::names() const
 
 void PatternLibrary::rename(int index, const QString& name)
 {
-    const QString text = name.trimmed();
+    // 240 caractères au plus, sans couper un caractère en deux (PhotoCraft #31613)
+    const QList<uint> chars = name.trimmed().toUcs4();
+    const QString text = QString::fromUcs4(reinterpret_cast<const char32_t*>(chars.constData()), std::min<qsizetype>(240, chars.size()));
     if (text.isEmpty()) return;
     for (img::PatternGroup& g : groups_) {
         if (index < static_cast<int>(g.items.size())) {
