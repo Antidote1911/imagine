@@ -2591,6 +2591,18 @@
         <source>Variation du mélange</source>
         <translation>Mix Jitter</translation>
     </message>
+    <message>
+        <source>Afficher le panneau Formes</source>
+        <translation>Show the Brushes panel</translation>
+    </message>
+    <message>
+        <source>Déverrouiller %1 : ses réglages suivront la forme choisie</source>
+        <translation>Unlock %1: its settings will follow the chosen brush</translation>
+    </message>
+    <message>
+        <source>Verrouiller %1 : ses réglages resteront quand une autre forme est choisie</source>
+        <translation>Lock %1: its settings will stay when another brush is chosen</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>
@@ -2677,6 +2689,10 @@
     <message>
         <source>Nouvelle forme prédéfinie…</source>
         <translation>New Brush Preset…</translation>
+    </message>
+    <message>
+        <source>Couleur enregistrée : %1</source>
+        <translation>Stored color: %1</translation>
     </message>
 </context>
 <context>
@@ -37421,6 +37437,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Forme échantillon</source>
         <translation>Sampled Brush</translation>
+    </message>
+    <message>
+        <source>Inclure le motif</source>
+        <translation>Include Pattern</translation>
     </message>
 </context>
 <context>

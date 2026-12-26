@@ -69846,7 +69846,8 @@ private slots:
         spin("dualCount")->setValue(4);
         box("dualBothAxes")->setChecked(true);
         box("dualFlip")->setChecked(true);
-        combo("dualMode")->setCurrentIndex(static_cast<int>(img::MaskMode::ColorBurn));
+        QVERIFY(combo("dualMode")->findData(int(img::MaskMode::Subtract)) < 0 && combo("dualMode")->findData(int(img::MaskMode::Height)) < 0); // PhotoCraft #27450
+        combo("dualMode")->setCurrentIndex(combo("dualMode")->findData(static_cast<int>(img::MaskMode::ColorBurn)));
         QVERIFY(b.dualBrush.size == 20 && b.dualBrush.spacing == 3 && b.dualBrush.scatter == 1.2f && b.dualBrush.count == 4 && b.dualBrush.bothAxes && b.dualBrush.flip &&
                 b.dualBrush.mode == img::MaskMode::ColorBurn);
         if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/forme-double.png"));
@@ -70039,7 +70040,7 @@ private slots:
             QVERIFY(open->isChecked() && !editor->isVisibleTo(panel)); // allumé : la courbe n'est pas droite
             control->setCurrentIndex(control->findText(QStringLiteral("Désactivé")));
             QVERIFY(!open->isVisibleTo(panel) && d.curve.points().size() == 4);
-            QVERIFY(control->findText(QStringLiteral("Rotation")) >= 0);
+            QVERIFY(control->findText(QStringLiteral("Rotation")) < 0); // la Taille ne la propose pas (PhotoCraft #27448)
             control->setCurrentIndex(control->findText(QStringLiteral("Fondu")));
             // Transfert ne propose pas la Rotation, mais garde celle d'une forme importée
             auto* opacity = panel->findChild<QComboBox*>(QStringLiteral("opacityControl"));
@@ -70354,6 +70355,8 @@ private slots:
         w.tools().brush.size = 64;
         w.tools().brush.opacity = 0.5f;
         // Clic sur Rond dur : dureté 100 %, pas de 5 %, taille et opacité gardées
+        QVERIFY(!general->isExpanded()); // les groupes intégrés partent fermés (PhotoCraft #27093)
+        general->setExpanded(true);
         const QRect r = list->visualItemRect(general->child(1));
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, r.center());
         QCOMPARE(w.tools().brush.hardness, 1.0f);
@@ -72221,6 +72224,8 @@ private slots:
     // retient ; puis Créer un groupe et Supprimer
     void brushCreateGroupDelete()
     {
+        QSettings().remove(QStringLiteral("newBrush"));
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("newBrush")); });
         BrushLibrary& lib = BrushLibrary::instance();
         lib.reset();
         const int base = lib.count();
@@ -72250,7 +72255,7 @@ private slots:
             QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Elliptique dur 40 1"));
             tip.tip = t.brush.tip;
             tip.tipName = "Plume";
-            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Plume 40 1"));
+            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Plume 1"));
             // La pointe garde son nom dans les réglages de l'outil
             QTemporaryDir dir;
             QSettings kept(dir.filePath(QStringLiteral("outils.ini")), QSettings::IniFormat);
@@ -72287,14 +72292,22 @@ private slots:
             auto* name = d.findChild<QLineEdit*>(QStringLiteral("newBrushName"));
             auto* ok = d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
             [&] {
-                QCOMPARE(name->text(), QStringLiteral("Forme échantillon 37 1"));
+                QCOMPARE(name->text(), QStringLiteral("Forme échantillon 1")); // sans la taille (PhotoCraft #28227)
                 QVERIFY(!check(d, "newBrushSize")->isChecked() && check(d, "newBrushOptions")->isChecked() && !check(d, "newBrushColor")->isChecked());
+                // Sans nom, une alerte et la boîte reste (#28231)
                 name->setText(QStringLiteral("   "));
-                QVERIFY(!ok->isEnabled() && !ok->toolTip().isEmpty());
-                name->setText(QString::fromStdString(lib.at(0)->name).toUpper());
-                QVERIFY(!ok->isEnabled());
+                bool warned = false;
+                QTimer::singleShot(0, [&] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                        warned = true;
+                        box->accept();
+                    }
+                });
+                ok->click();
+                QVERIFY(warned && d.isVisible());
                 name->setText(QStringLiteral(" Encre "));
-                QVERIFY(ok->isEnabled());
+                QCOMPARE(d.preset().name, std::string(" Encre ")); // ses espaces restent (#28232)
+                name->setText(QStringLiteral("Encre"));
                 check(d, "newBrushOptions")->setChecked(false);
                 QVERIFY(check(d, "newBrushColor")->isHidden()); // montrée seulement avec les réglages de l'outil
             }();
@@ -72306,13 +72319,15 @@ private slots:
         QCOMPARE(t.brushPreset(), std::string("Encre"));
         // Depuis le panneau Formes : une pointe sans nom prend celui de la forme qui la porte ; tout est retenu, puis relu
         QVERIFY(ask(click(panel, "brushesCreate"), [&](NewBrushDialog& d) {
-            [&] { QCOMPARE(d.findChild<QLineEdit*>(QStringLiteral("newBrushName"))->text(), QStringLiteral("Encre 37 1")); }();
+            [&] { QCOMPARE(d.findChild<QLineEdit*>(QStringLiteral("newBrushName"))->text(), QStringLiteral("Encre 1")); }();
+            [&] { QVERIFY(!check(d, "newBrushOptions")->isChecked()); }(); // les cases du dernier OK (#28234)
+            check(d, "newBrushOptions")->setChecked(true);
             check(d, "newBrushSize")->setChecked(true);
             check(d, "newBrushColor")->setChecked(true);
             return true;
         }));
-        QCOMPARE(NewBrushDialog::suggestedName([&] { img::BrushSettings b = t.brush; b.size = 40.4f; return b; }()), QStringLiteral("Encre 40 1"));
-        QCOMPARE(NewBrushDialog::suggestedName(t.brush), QStringLiteral("Encre 37 2"));
+        QCOMPARE(NewBrushDialog::suggestedName([&] { img::BrushSettings b = t.brush; b.size = 40.4f; return b; }()), QStringLiteral("Encre 2"));
+        QCOMPARE(NewBrushDialog::suggestedName(t.brush), QStringLiteral("Encre 2"));
         lib.reload();
         QCOMPARE(lib.count(), base + 2);
         const img::BrushPreset kept = *lib.at(base + 1);
@@ -72355,7 +72370,7 @@ private slots:
         // Supprimer : une forme part aussitôt, un groupe après confirmation ; les outils oublient leur forme
         t.brushPresets[Tool::Eraser] = "Encre";
         list->clearSelection();
-        item(QStringLiteral("Encre 37 1"))->setSelected(true);
+        item(QStringLiteral("Encre 1"))->setSelected(true);
         click(panel, "brushesRemove")();
         QCOMPARE(lib.count(), base + 1);
         QVERIFY(t.brushPreset().empty());
@@ -72547,6 +72562,10 @@ private slots:
         QCOMPARE(w.tools().tool, Tool::Eraser);
         QCOMPARE(w.tools().eraserMode, EraserMode::Brush);
         // Choisir une forme du panneau avec l'outil Main : le Pinceau devient actif ; la Sélection rapide reste
+        w.setTool(Tool::Hand);
+        QVERIFY(panel->choose(name));
+        QCOMPARE(w.tools().tool, Tool::Eraser); // le dernier outil de peinture employé (PhotoCraft #28240)
+        w.setTool(Tool::Brush);
         w.setTool(Tool::Hand);
         QVERIFY(panel->choose(name));
         QCOMPARE(w.tools().tool, Tool::Brush);

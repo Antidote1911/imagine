@@ -9,9 +9,12 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QMessageBox>
 #include <QRegularExpression>
+#include <QSettings>
 
 #include <cmath>
+#include <limits>
 
 namespace {
 constexpr int kMaxName = 240; // unités UTF-16, limite de PhotoCraft
@@ -29,6 +32,20 @@ QString withoutNumbers(const std::string& preset, float size)
     return name;
 }
 
+// Le nom que la bibliothèque donne à la pointe échantillonnée de b ; vide : elle ne l'a pas
+QString libraryTipName(const img::BrushSettings& b)
+{
+    const BrushLibrary& lib = BrushLibrary::instance();
+    for (int i = 0; i < lib.count(); ++i) {
+        const img::BrushPreset& p = *lib.at(i);
+        const auto& tip = p.brush.tip;
+        if (!tip || (tip != b.tip && (tip->width != b.tip->width || tip->height != b.tip->height || tip->data != b.tip->data))) continue;
+        const QString name = QString::fromStdString(p.brush.tipName).trimmed();
+        return name.isEmpty() ? withoutNumbers(p.name, p.brush.size) : name;
+    }
+    return {};
+}
+
 // Le nom de la pointe elle-même (PhotoCraft, tip_display_name) : une pointe ronde se nomme d'après ses réglages. Une pointe
 // échantillonnée sans nom, enregistrée avant que les pointes en aient un, prend celui de la première forme qui l'a.
 QString tipName(const img::BrushSettings& b)
@@ -38,17 +55,9 @@ QString tipName(const img::BrushSettings& b)
         if (b.roundness < 1) return hard ? NewBrushDialog::tr("Elliptique dur") : NewBrushDialog::tr("Elliptique flou");
         return hard ? NewBrushDialog::tr("Rond dur") : NewBrushDialog::tr("Rond flou");
     }
-    const auto own = [](const img::BrushSettings& s) { return QString::fromStdString(s.tipName).trimmed(); };
-    if (const QString name = own(b); !name.isEmpty()) return name;
-    const BrushLibrary& lib = BrushLibrary::instance();
-    for (int i = 0; i < lib.count(); ++i) {
-        const img::BrushPreset& p = *lib.at(i);
-        const auto& tip = p.brush.tip;
-        if (!tip || (tip != b.tip && (tip->width != b.tip->width || tip->height != b.tip->height || tip->data != b.tip->data))) continue;
-        const QString name = own(p.brush);
-        return name.isEmpty() ? withoutNumbers(p.name, p.brush.size) : name;
-    }
-    return NewBrushDialog::tr("Forme échantillon");
+    if (const QString name = QString::fromStdString(b.tipName).trimmed(); !name.isEmpty()) return name;
+    const QString name = libraryTipName(b);
+    return name.isEmpty() ? NewBrushDialog::tr("Forme échantillon") : name;
 }
 } // namespace
 
@@ -75,57 +84,82 @@ NewBrushDialog::NewBrushDialog(ToolState& tools, QWidget* parent) : QDialog(pare
         return c;
     };
     // Cases au départ comme dans Photoshop, d'après PhotoCraft (#19843)
-    size_ = box("newBrushSize", tr("Capturer la taille de la forme dans le paramètre prédéfini"), false);
-    options_ = box("newBrushOptions", tr("Inclure les réglages de l'outil"), true);
-    color_ = box("newBrushColor", tr("Inclure la couleur"), false);
+    // ensuite, celles du dernier OK, avec n'importe quel outil (#28234)
+    const QSettings kept;
+    size_ = box("newBrushSize", tr("Capturer la taille de la forme dans le paramètre prédéfini"), kept.value(QStringLiteral("newBrush/size"), false).toBool());
+    options_ = box("newBrushOptions", tr("Inclure les réglages de l'outil"), kept.value(QStringLiteral("newBrush/options"), true).toBool());
+    color_ = box("newBrushColor", tr("Inclure la couleur"), kept.value(QStringLiteral("newBrush/color"), false).toBool());
+    // Le Tampon de motif garde son motif à la place (#28230)
+    pattern_ = box("newBrushPattern", tr("Inclure le motif"), false);
+    form->setRowVisible(pattern_, tools.tool == Tool::PatternStamp && options_->isChecked());
+    if (tools.tool == Tool::PatternStamp) connect(options_, &QCheckBox::toggled, this, [this, form](bool on) { form->setRowVisible(pattern_, on); });
     // La couleur fait partie des réglages de l'outil : montrée avec eux, en gardant son état. Ces outils n'en ont pas (PhotoCraft #28229)
     switch (tools.tool) {
     case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp: case Tool::HistoryBrush: case Tool::ArtHistoryBrush: case Tool::Blur:
     case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge: form->setRowVisible(color_, false); break;
-    default: connect(options_, &QCheckBox::toggled, this, [this, form](bool on) { form->setRowVisible(color_, on); });
+    default:
+        form->setRowVisible(color_, options_->isChecked());
+        connect(options_, &QCheckBox::toggled, this, [this, form](bool on) { form->setRowVisible(color_, on); });
     }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    ok_ = buttons->button(QDialogButtonBox::Ok);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(name_, &QLineEdit::textChanged, this, &NewBrushDialog::validate);
-    connect(&BrushLibrary::instance(), &BrushLibrary::changed, this, &NewBrushDialog::validate);
-    validate();
 }
 
-void NewBrushDialog::validate()
+// Un nom déjà pris ajoute une deuxième forme (PhotoCraft #28233) ; sans nom, une alerte et la boîte reste (#28231)
+void NewBrushDialog::accept()
 {
-    const QString name = name_->text().trimmed();
-    QString reason;
-    if (name.isEmpty()) reason = tr("Saisissez un nom pour la forme prédéfinie.");
-    else if (BrushLibrary::instance().indexOf(name.toStdString()) >= 0) reason = tr("Une forme prédéfinie porte déjà ce nom.");
-    ok_->setToolTip(reason);
-    ok_->setEnabled(reason.isEmpty());
+    if (name_->text().trimmed().isEmpty()) {
+        QMessageBox::warning(this, windowTitle(), tr("Saisissez un nom pour la forme prédéfinie."));
+        name_->setFocus();
+        return;
+    }
+    QSettings kept;
+    kept.setValue(QStringLiteral("newBrush/size"), size_->isChecked());
+    kept.setValue(QStringLiteral("newBrush/options"), options_->isChecked());
+    if (!color_->isHidden()) kept.setValue(QStringLiteral("newBrush/color"), color_->isChecked());
+    QDialog::accept();
 }
 
 img::BrushPreset NewBrushDialog::preset() const
 {
     img::BrushPreset p;
-    p.name = name_->text().trimmed().toStdString();
+    p.name = name_->text().toStdString(); // ses espaces compris (PhotoCraft #28232)
     p.brush = tools_.activeBrush();
+    // Le nom de la pointe suit la forme, même si celle d'où elle vient disparaît
+    if (p.brush.tip && QString::fromStdString(p.brush.tipName).trimmed().isEmpty())
+        if (const QString name = libraryTipName(p.brush); !name.isEmpty()) p.brush.tipName = name.toStdString();
     p.brush.locks = 0; // les cadenas sont ceux de l'outil
     p.capturesSize = size_->isChecked();
     p.capturesToolSettings = options_->isChecked();
-    if (p.capturesToolSettings && color_->isChecked()) p.foreground = toRgba8(tools_.foreground);
+    if (p.capturesToolSettings && color_->isChecked() && tools_.tool != Tool::PatternStamp) p.foreground = toRgba8(tools_.foreground);
+    if (p.capturesToolSettings && pattern_->isChecked() && tools_.tool == Tool::PatternStamp) {
+        const img::Pattern& pattern = tools_.stampPattern();
+        p.pattern = pattern.id.empty() ? pattern.name : pattern.id;
+    }
     return p;
 }
 
 QString NewBrushDialog::suggestedName(const img::BrushSettings& brush)
 {
     const BrushLibrary& lib = BrushLibrary::instance();
-    const QString tip = tipName(brush);
-    for (int n = 1;; ++n) {
-        const QString end = QStringLiteral(" %1 %2").arg(std::lround(brush.size)).arg(n);
+    const QString tip = tipName(brush), size = brush.tip ? QString() : QStringLiteral(" %1").arg(std::lround(brush.size));
+    const auto numbered = [&](quint64 n) {
+        const QString end = size + QStringLiteral(" %1").arg(n);
         QString start = tip.left(kMaxName - end.size());
         if (start.size() < tip.size() && !start.isEmpty() && start.back().isHighSurrogate()) start.chop(1);
-        if (const QString name = start + end; lib.indexOf(name.toStdString()) < 0) return name;
+        return start + end;
+    };
+    // Une forme compte quand elle porte exactement le nom de son numéro, même raccourci
+    quint64 highest = 0;
+    for (int i = 0; i < lib.count(); ++i) {
+        const QString name = QString::fromStdString(lib.at(i)->name);
+        bool ok = false;
+        const quint64 n = name.section(QLatin1Char(' '), -1).toULongLong(&ok);
+        if (ok && n > highest && n < std::numeric_limits<quint64>::max() && name.compare(numbered(n), Qt::CaseInsensitive) == 0) highest = n;
     }
+    return numbered(highest + 1);
 }
 
 bool NewBrushDialog::ask(ToolState& tools, QWidget* parent)
@@ -133,8 +167,14 @@ bool NewBrushDialog::ask(ToolState& tools, QWidget* parent)
     NewBrushDialog dialog(tools, parent);
     if (dialog.exec() != QDialog::Accepted) return false;
     img::BrushPreset preset = dialog.preset();
-    tools.brushPresets[tools.tool] = preset.name;
-    tools.brushRanks.erase(tools.tool); // le nom est libre
-    BrushLibrary::instance().add(std::move(preset));
+    BrushLibrary& lib = BrushLibrary::instance();
+    img::BrushSettings& own = tools.activeBrush();
+    if (own.tip) own.tipName = preset.brush.tipName; // « Mettre à jour la forme » ne l'effacera pas
+    const std::string name = preset.name;
+    lib.add(std::move(preset));
+    int rank = 0;
+    while (lib.indexOf(name, rank + 1) >= 0) ++rank; // la dernière de ce nom
+    tools.brushPresets[tools.tool] = name;
+    tools.brushRanks[tools.tool] = rank;
     return true;
 }

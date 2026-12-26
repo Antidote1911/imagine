@@ -1540,7 +1540,12 @@ void MainWindow::createDocks()
     });
     connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { showPanel(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
-    connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] { setTool(Tool::Brush); });
+    connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] {
+        // Le dernier outil de peinture employé (PhotoCraft #28240) ; le Pinceau si la barre d'outils ne le montre pas
+        const auto& groups = toolBox_->toolbarLayout().groups;
+        const bool shown = std::any_of(groups.begin(), groups.end(), [this](const std::vector<Tool>& g) { return std::ranges::find(g, lastPaintTool_) != g.end(); });
+        setTool(shown ? lastPaintTool_ : Tool::Brush);
+    });
     connect(brushesPanel_, &BrushesPanel::foregroundChanged, this, &MainWindow::colorsChanged);
     connect(brushesPanel_, &BrushesPanel::changed, this, [this] {
         optionsBar_->refresh();
@@ -1549,8 +1554,8 @@ void MainWindow::createDocks()
         if (toolPresetsPanel_) toolPresetsPanel_->mark();
     });
     connect(brushesPanel_, &BrushesPanel::brushSettingsRequested, this, [this] { showPanel(QStringLiteral("brushSettings")); });
-    panelIcons_->addGroup({{QStringLiteral("brushes"), tr("Formes"), QStringLiteral("brush"), brushesPanel_},
-                           {QStringLiteral("brushSettings"), tr("Paramètres de forme"), QStringLiteral("sliders-horizontal"), brushSettingsPanel_}});
+    panelIcons_->addGroup({{QStringLiteral("brushSettings"), tr("Paramètres de forme"), QStringLiteral("sliders-horizontal"), brushSettingsPanel_},
+                           {QStringLiteral("brushes"), tr("Formes"), QStringLiteral("brush"), brushesPanel_}});
     iconsDock_ = new ads::CDockWidget(dm_, tr("Panneaux réduits"));
     iconsDock_->setObjectName(QStringLiteral("panelIcons"));
     iconsDock_->setWidget(panelIcons_, ads::CDockWidget::ForceNoScrollArea);
@@ -5278,6 +5283,14 @@ void MainWindow::setTool(Tool tool)
             if (CanvasWidget* c = canvasAt(i)) c->session()->dropFloating();
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
+    switch (tool) {
+    case Tool::Brush: case Tool::Pencil: case Tool::MixerBrush: case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp: case Tool::HistoryBrush:
+    case Tool::ArtHistoryBrush: case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge: lastPaintTool_ = tool; break;
+    case Tool::Healing: case Tool::SpotHealing: case Tool::Remove: case Tool::BackgroundEraser: case Tool::ColorReplacement: case Tool::AdjustmentBrush:
+    case Tool::QuickSelection: case Tool::SelectionBrush: lastPaintTool_ = Tool::Brush; break; // non mesurés
+    default: break;
+    }
+    if (tool == Tool::AdjustmentBrush) tools_.adjustmentBrush.seen = tools_.foreground;
     if (!toolKeyDown_) dropOtherToolPreset();
     if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);
     toolBox_->setCurrent(tool);

@@ -7173,6 +7173,35 @@ static void testCropFillStaysOpaque()
         CHECK(seen[0] == seen[1]);
     }
 }
+
+// Formes d'origine « à faible flux » et réglages d'une forme prédéfinie qui porte ceux de l'outil (PhotoCraft #27094, #28235)
+static void testFaintPresets()
+{
+    const auto& presets = builtinBrushPresets();
+    const auto alphaOf = [&](const char* name, float pressure) {
+        BrushSettings current;
+        current.flow = 1;
+        BrushSettings b = pickPreset(*std::ranges::find(presets, name, &BrushPreset::name), current);
+        b.smoothing.amount = 0;
+        Plane plane;
+        BrushStroke stroke(plane, b, {0, 0, 0, 255}, false, {0, 0, 400, 400});
+        stroke.begin(200, 200, pressure);
+        stroke.finish();
+        return static_cast<int>(plane.pixelAt(200, 200).a);
+    };
+    // L'outil à plein flux reste faible : la forme porte sa part de flux
+    const int air = alphaOf("Aérographe flou", 1);
+    CHECK(air > 10 && air < 60);
+    CHECK(alphaOf("Aérographe Flux selon la pression", 1) < 80);
+    BrushPreset own{"Lissée", "", {.size = 20}};
+    own.brush.smoothing.amount = 0.6f;
+    BrushSettings current;
+    current.smoothing.amount = 0.1f;
+    CHECK(pickPreset(own, current).smoothing.amount == 0.1f);
+    own.capturesToolSettings = true;
+    CHECK(pickPreset(own, current).smoothing.amount == 0.6f);
+}
+
 static void testBrushPresets()
 {
     const auto& presets = builtinBrushPresets();
@@ -47921,6 +47950,7 @@ static void testFrequencySeparation()
     X(testExactDabs) \
     X(testContentBoundsExact) \
     X(testBrushPresets) \
+    X(testFaintPresets) \
     X(testCropFillStaysOpaque) \
     X(testSymmetry) \
     X(testPathSymmetry) \

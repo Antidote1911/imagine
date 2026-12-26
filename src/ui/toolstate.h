@@ -637,6 +637,7 @@ struct ToolState {
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;
+    bool penSeen = false; // un stylet a déjà donné une position
     bool createNewLayerWhenBrushing = false; // sur un texte ou un objet dynamique
     bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
     // Préférences › Outils : stylet. Sans la pression, il peint comme une souris ; la courbe la corrige avant toute forme
@@ -979,6 +980,7 @@ struct ToolState {
     }
     // Outil prédéfini choisi en dernier, que ses listes surlignent ; une autre forme de pinceau l'efface (PhotoCraft #25428)
     QString toolPreset;
+    void takeStampPattern(const std::string& key); // le motif de la bibliothèque de cet identifiant ou de ce nom, s'il y est encore
     void pickBrushPreset(const img::BrushPreset& preset, int rank = 0)
     {
         if (brushPreset() != preset.name || brushPresetRank(tool) != rank || activeBrush().tip != preset.brush.tip) toolPreset.clear();
@@ -986,6 +988,7 @@ struct ToolState {
         const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
         if (tool == Tool::Pencil) b.aliased = true; // toute forme est nette avec le Crayon
+        if (tool == Tool::PatternStamp && !preset.pattern.empty()) takeStampPattern(preset.pattern);
         if (const auto& c = preset.foreground) foreground = QColor(c->r, c->g, c->b, c->a);
         if (tool == Tool::Remove) {
             b.shapeDynamics.size.control = img::BrushControl::Off;

@@ -620,6 +620,7 @@ void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, st
         syncing_ = true;
         const img::SmoothingSettings& s = settings()->smoothing;
         amount->setValue(static_cast<int>(std::lround(s.amount * 100)));
+        amount->setEnabled(settings() != &tools_->brush || s.enabled); // Pinceau : décoché dans Paramètres de forme (PhotoCraft #27463)
         pulled->setChecked(s.pulledString);
         catchUp->setChecked(s.catchUp);
         onEnd->setChecked(s.catchUpOnEnd);

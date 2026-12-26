@@ -9259,6 +9259,7 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
     const bool eraser = e->pointerType() == QPointingDevice::PointerType::Eraser;
     const Qt::MouseButton button = e->button();
     const bool barrel = button != Qt::NoButton && button != Qt::LeftButton;
+    if (!std::exchange(tools_->penSeen, true)) emit brushResized(); // l'aperçu de Paramètres de forme en dépend
     if (e->type() == QEvent::TabletMove && e->buttons() == Qt::NoButton) {
         // Survol : la souris équivalente fait entrer et sortir le pointeur des vues et des panneaux, montre la forme et les
         // cibles des outils. Accepté, la vue n'apprenait jamais que le stylet était sur elle.

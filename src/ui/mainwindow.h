@@ -676,6 +676,7 @@ private:
 
     ToolState tools_;
     int symmetryShown_ = -1; // le mode de symétrie que montre la barre d'options, ou -1
+    Tool lastPaintTool_ = Tool::Brush;
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
     ads::CDockManager* dm_ = nullptr;
     QStackedWidget* pages_ = nullptr; // espace de travail et écran d'accueil

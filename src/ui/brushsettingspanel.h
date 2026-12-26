@@ -24,6 +24,9 @@ class QStackedWidget;
 class QToolButton;
 class ToolState;
 
+// Champ entier d'une forme : une saisie hors de la plage est bornée, avec une alerte (brushpicker.cpp)
+QSpinBox* newBrushNumber();
+
 class BrushSettingsPanel : public QWidget {
     Q_OBJECT
 public:
@@ -51,7 +54,7 @@ private:
     QWidget* texturePage();
     QWidget* dualBrushPage();
     QWidget* posePage();
-    QWidget* maskMode(const QString& objectName, std::function<img::MaskMode&(img::BrushSettings&)> mode);
+    QWidget* maskMode(const QString& objectName, std::function<img::MaskMode&(img::BrushSettings&)> mode, bool dual = false);
     QWidget* emptyPage(const QString& note);
     // Un curseur en % (ou en unités) relié à un réglage de la forme
     QWidget* slider(const QString& objectName, const QString& label, int min, int max, const QString& suffix,

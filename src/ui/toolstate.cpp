@@ -1,5 +1,7 @@
 #include "toolstate.h"
 
+#include "patternpicker.h"
+
 #include "core/layer.h"
 #include "core/smartobject.h"
 #include "core/shapes.h"
@@ -213,6 +215,15 @@ bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
     return true;
 }
 
+void ToolState::takeStampPattern(const std::string& key)
+{
+    const img::Pattern* found = nullptr;
+    for (const img::PatternGroup& g : PatternLibrary::instance().groups())
+        for (const img::Pattern& p : g.items)
+            if (!found && p.id == key) found = &p;
+    if (!found) found = PatternLibrary::instance().find(key);
+    if (found) patternStampPattern = *found;
+}
 
 void adjustmentBrushColor(ToolState& tools, const img::Layer* active)
 {
