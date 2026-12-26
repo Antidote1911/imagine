@@ -18926,6 +18926,10 @@ Do you want to continue?</translation>
         <source>Mode de l&apos;outil de recherche d&apos;objets</source>
         <translation>Object Finder Mode</translation>
     </message>
+    <message>
+        <source>Tant que le bouton est enfoncé, un anneau montre la couleur prélevée au-dessus de celle qu&apos;elle remplace.</source>
+        <translation>While the button is held, a ring shows the sampled color above the one it replaces.</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>

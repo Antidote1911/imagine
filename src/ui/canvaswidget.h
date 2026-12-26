@@ -67,7 +67,13 @@ public:
     std::function<bool()> refuseHiddenPick; // le filtre du panneau Calques masque le calque pris : vrai si rien ne reste sélectionné
     static QRect ratioRectInside(QPointF start, QPointF cur, double rw, double rh, QRect image);
     bool eyedropperHeld() const { return drag_ == Drag::Pick && tools_->tool == Tool::Eyedropper; }
-    bool hoverOutside() const { return !QRectF(rect()).contains(hoverAt_); } // un glisser a quitté la vue
+    // Un glisser a quitté la vue, ou passe sur celle d'un autre document qui la couvre (PhotoCraft #27174)
+    bool hoverOutside() const { return pickOther_ || !QRectF(rect()).contains(hoverAt_); }
+    struct SamplingRing { // l'anneau d'échantillonnage : la couleur prélevée au-dessus de celle qu'elle remplace
+        QPointF at; // dans la vue
+        QColor color, before;
+    };
+    std::optional<SamplingRing> samplingRing() const;
     // Ombre portée sous l'image, en pixels de l'écran, mesurée sur PhotoCraft : flou gaussien de 9,5 px, décalée
     // de 9 px vers le bas, 55 % d'opacité au plus ; elle s'arrête à 3 sigmas
     static constexpr double kShadowSigma = 9.5, kShadowOffset = 9, kShadowStrength = 0.55, kShadowReach = 3 * kShadowSigma;
@@ -1015,6 +1021,13 @@ private:
     void paintSelectionTint(QPainter& p, const QRect& exposed);
     bool shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const;
     bool pickFill_ = false;        // Alt avec un outil de forme : la couleur prélevée va aussi au Fond de l'outil
+    void pickStart(QPointF pos, Qt::KeyboardModifiers mods);
+    CanvasWidget* viewUnder(QPointF at) const; // une autre vue, au-dessus de celle-ci au point at de la vue
+    void paintSamplingRing(QPainter& p) const;
+    bool pickOther_ = false;       // la Pipette, glissée, est au-dessus d'une autre vue
+    std::array<QColor, 2> pickBefore_; // premier et arrière-plan d'avant l'appui
+    QColor picked_;                // la dernière couleur prélevée par ce geste
+    QPointF pickAt_;               // dans la vue
     bool pickBackground_ = false;  // Pipette : la couleur prélevée va à l'arrière-plan
     bool gradientStarted_ = false; // Dégradé : le pointeur s'est éloigné de l'appui
     // Dégradé dynamique : le tracé en cours (gradientLive_), le calque qu'il redessine (gradientRedraw_) ou celui qu'il

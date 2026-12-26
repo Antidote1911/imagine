@@ -2685,8 +2685,8 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     case Tool::AdjustmentBrush: // « Choisir un objet » : le curseur de Sélection d'objet (PhotoCraft #17619)
         if (!tools_->adjustmentBrush.chooseObject) return std::nullopt;
         return precise ? paintcursors::cross(ratio) : paintcursors::objectSelection(ratio);
-    case Tool::Eyedropper: // en Précis, la cible de prélèvement
-        if (precise) return paintcursors::sampleTarget(ratio);
+    case Tool::Eyedropper: // en Précis, la cible de prélèvement, que Verr. maj n'enlève pas (PhotoCraft #28262)
+        if (precise || extras_.prefs.otherCursors == 1) return paintcursors::sampleTarget(ratio);
         return std::nullopt;
     case Tool::ColorSampler: case Tool::RedEye: case Tool::Slice:
         if (precise) return paintcursors::cross(ratio);
@@ -3820,9 +3820,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     pickFill_ = shapeAltPicks(pos, mods);
     if (tools_->tool == Tool::Eyedropper || altPicks(tools_->tool, mods) || pickFill_) {
-        pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
+        pickBefore_ = {tools_->foreground, tools_->background};
+        picked_ = {};
         drag_ = Drag::Pick;
-        pick(pos);
+        pickStart(pos, mods);
         if (eyedropperHeld()) emit hoverChanged(toDoc(pos)); // les couleurs du panneau Infos se vident dès l'appui
         return;
     }
@@ -5527,11 +5528,16 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::Pick: {
-        // Pipette : au-delà du bord, chaque mouvement fait défiler d'un pas, sans minuterie (PhotoCraft)
+        // Pipette : au-delà du bord, chaque mouvement fait défiler d'un pas, sans minuterie (PhotoCraft) ; au-dessus d'une
+        // autre vue, elle en prend la couleur, et celle-ci ne défile pas (#27171)
         const QPointF at = viewRotation().map(pos);
+        if (tools_->tool == Tool::Eyedropper && !(mods & Qt::AltModifier) && viewUnder(at)) {
+            pickStart(pos, mods);
+            break;
+        }
         const auto axis = [](double v, double hi) { return v < 0 ? -std::clamp(-v / 2, 1.0, 32.0) : v > hi ? std::clamp((v - hi) / 2, 1.0, 32.0) : 0.0; };
         if (scrollInside(QPointF(axis(at.x(), width()), axis(at.y(), height())))) pos = unrotate(at);
-        pick(pos);
+        pickStart(pos, mods);
         break;
     }
     case Drag::Marquee: {
@@ -8793,6 +8799,71 @@ void CanvasWidget::recordNudge(QPoint by, int flags) const
     recorder::add({.kind = recorder::Kind::Transform, .v = {100, 100, 0, double(by.x()), double(by.y()), double(flags)}}, recorder::Merge::Add);
 }
 
+CanvasWidget* CanvasWidget::viewUnder(QPointF at) const
+{
+    const QWidget* top = window();
+    for (QWidget* w = top->childAt(mapTo(top, at.toPoint())); w; w = w->parentWidget())
+        if (auto* c = qobject_cast<CanvasWidget*>(w)) return c == this ? nullptr : c;
+    return nullptr;
+}
+
+// Un prélèvement du geste en cours. Alt compte à chaque fois : il envoie la couleur à l'arrière-plan (PhotoCraft #27098)
+void CanvasWidget::pickStart(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier);
+    pickAt_ = viewRotation().map(pos);
+    CanvasWidget* other = tools_->tool == Tool::Eyedropper && !pickBackground_ ? viewUnder(pickAt_) : nullptr;
+    pickOther_ = other != nullptr;
+    if (other) {
+        const QPointF d = other->toDoc(other->unrotate(QPointF(other->mapFromGlobal(mapToGlobal(pickAt_.toPoint())))));
+        if (const auto c = other->session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize)) {
+            picked_ = *c;
+            emit colorPicked(*c, false);
+        }
+    } else {
+        pick(pos);
+    }
+    if (tools_->samplingRing) update();
+}
+
+std::optional<CanvasWidget::SamplingRing> CanvasWidget::samplingRing() const
+{
+    if (drag_ != Drag::Pick || !tools_->samplingRing) return std::nullopt;
+    const QColor before = pickBefore_[pickBackground_ ? 1 : 0];
+    // Sans couleur sous le pointeur, l'anneau garde la dernière
+    return SamplingRing{pickAt_, picked_.isValid() ? picked_ : before, before};
+}
+
+// Mesures de PhotoCraft (#27098) : la bande de couleur de 71 à 88,6 points, la bande grise jusqu'à 105,2 ; l'anneau s'arrête
+// aux barres de défilement (#28260)
+void CanvasWidget::paintSamplingRing(QPainter& p) const
+{
+    const auto ring = samplingRing();
+    if (!ring) return;
+    p.save();
+    p.setClipRect(openArea().adjusted(extras_.rulers ? -16 : 0, extras_.rulers ? -16 : 0, 0, 0));
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    const QPointF c = ring->at - QPointF(.5, .5);
+    const auto circle = [&](double r) { return QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r); };
+    const auto half = [&](double from) {
+        QPainterPath path;
+        path.arcMoveTo(circle(88.6), from);
+        path.arcTo(circle(88.6), from, 180);
+        path.arcTo(circle(71), from + 180, -180);
+        path.closeSubpath();
+        return path;
+    };
+    QPainterPath grey;
+    grey.addEllipse(circle(105.2));
+    grey.addEllipse(circle(88.6));
+    p.fillPath(grey, QColor(127, 127, 127));
+    p.setRenderHint(QPainter::Antialiasing, false); // pas de couture entre les deux moitiés
+    p.fillPath(half(0), ring->color);
+    p.fillPath(half(180), ring->before);
+    p.restore();
+}
+
 void CanvasWidget::pick(QPointF pos)
 {
     // Image fusionnée, moyennée sur la « Taille d'échantillonnage » (la même que celle de la baguette magique)
@@ -8805,6 +8876,7 @@ void CanvasWidget::pick(QPointF pos)
         tools_->shape.fillPaint.reset();
         tools_->shape.noFill = false;
     }
+    picked_ = *c;
     emit colorPicked(*c, pickBackground_);
 }
 
@@ -9138,7 +9210,7 @@ void CanvasWidget::releaseAt(QPointF at, Qt::MouseButton button, Qt::MouseButton
     }
     if (drag_ == Drag::Lasso && draft_.isOpen()) currentDoc_ = toDoc(at); // le sommet se pose ici
     mods_ = mods; // Alt au relâchement du lasso
-    const bool sampled = eyedropperHeld();
+    const bool sampled = eyedropperHeld(), ring = drag_ == Drag::Pick;
     if (buttons == Qt::NoButton) pointerRelease();
     if (buttons == Qt::NoButton) activatingPress_ = false;
     if (buttons == Qt::NoButton && std::exchange(pickOther_, false)) update();

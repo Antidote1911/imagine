@@ -4861,6 +4861,73 @@ private slots:
         QDir(dir).removeRecursively();
     }
 
+    // L'anneau d'échantillonnage, Alt suivi pendant le glisser, et la couleur d'une autre vue (PhotoCraft #27098, #28260,
+    // #27171, #27174)
+    void eyedropperRing()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto filled = [&](int width, img::Rgba8 c) {
+            CanvasWidget* v = w.newDocument(width, 300, true);
+            v->session()->fill(c, {}, QStringLiteral("Remplir"));
+            return v;
+        };
+        CanvasWidget *green = filled(400, {0, 200, 0, 255}), *red = filled(410, {200, 0, 0, 255});
+        w.setTool(Tool::Eyedropper);
+        auto* box = w.findChild<QCheckBox*>(QStringLiteral("samplingRing"));
+        QVERIFY(box && box->isEnabled() && box->isChecked());
+        w.tools().foreground = QColor(1, 2, 3);
+        w.tools().background = QColor(4, 5, 6);
+        red->zoomTo(1, QPointF(red->rect().center()));
+        const QPoint c = red->rect().center();
+        const auto move = [&](QWidget* on, QPoint global, Qt::KeyboardModifiers mods) {
+            QMouseEvent e(QEvent::MouseMove, on->mapFromGlobal(global), global, Qt::NoButton, Qt::LeftButton, mods);
+            QCoreApplication::sendEvent(on, &e);
+        };
+        QVERIFY(!red->samplingRing());
+        QTest::mousePress(red, Qt::LeftButton, {}, c);
+        QCOMPARE(w.tools().foreground, QColor(200, 0, 0));
+        auto ring = red->samplingRing();
+        QVERIFY(ring && ring->color == QColor(200, 0, 0) && ring->before == QColor(1, 2, 3));
+        const QImage shown = red->grab().toImage();
+        const auto at = [&](double dx, double dy) { return shown.pixelColor(((QPointF(c) + QPointF(dx, dy)) * shown.devicePixelRatio()).toPoint()); };
+        QCOMPARE(at(0, -80), QColor(200, 0, 0));
+        QCOMPARE(at(0, 80), QColor(1, 2, 3));
+        QCOMPARE(at(97, 0), QColor(127, 127, 127));
+        // Alt pendant le glisser : l'arrière-plan
+        move(red, red->mapToGlobal(c + QPoint(5, 0)), Qt::AltModifier);
+        QCOMPARE(w.tools().background, QColor(200, 0, 0));
+        QCOMPARE(red->samplingRing()->before, QColor(4, 5, 6));
+        QTest::mouseRelease(red, Qt::LeftButton, Qt::AltModifier, c + QPoint(5, 0));
+        QVERIFY(!red->samplingRing());
+        // Sans la case : plus d'anneau
+        box->setChecked(false);
+        QTest::mousePress(red, Qt::LeftButton, {}, c);
+        QVERIFY(!red->samplingRing());
+        QTest::mouseRelease(red, Qt::LeftButton, {}, c);
+        box->setChecked(true);
+        // Glissée au-dessus d'une fenêtre flottante, qui couvre la vue : sa couleur, sans défiler
+        w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(green));
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        w.documentArea()->floatingFrame(green)->setGeometry(20, 60, 300, 300);
+        w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(red));
+        green->zoomTo(4, QPointF(green->rect().center()));
+        const QPoint over = green->mapToGlobal(green->rect().center()), from = red->mapToGlobal(c);
+        QTest::mousePress(red, Qt::LeftButton, {}, c);
+        const QPointF corner = red->fromDoc({0, 0});
+        move(red, from + QPoint(3, 0), {});
+        move(red, over, {});
+        QCOMPARE(w.tools().foreground, QColor(0, 200, 0));
+        QVERIFY(red->hoverOutside());
+        QCOMPARE(red->fromDoc({0, 0}), corner);
+        QCOMPARE(w.currentCanvas(), red);
+        QTest::mouseRelease(red, Qt::LeftButton, {}, red->mapFromGlobal(over));
+        QVERIFY(!red->hoverOutside());
+        w.tools() = ToolState();
+    }
+
     void samplerToolsAndPerspective()
     {
         MainWindow w;
@@ -4886,12 +4953,14 @@ private slots:
         QCOMPARE(tools.wand.sampleSize, 31);
         applyToolOptions(tools, Tool::ColorSampler, preset);
         QCOMPARE(tools.eyedropperSize, 11);
+        tools.samplingRing = false;
         QTemporaryDir dir;
         QSettings prefs(dir.filePath("tools.ini"), QSettings::IniFormat);
         saveToolSettings(prefs, tools);
         ToolState back;
         loadToolSettings(prefs, back);
         QCOMPARE(back.eyedropperSize, 11);
+        QVERIFY(!back.samplingRing);
         QCOMPARE(back.wand.sampleSize, 31);
         prefs.remove("tools/eyedropperSize");
         loadToolSettings(prefs, back);

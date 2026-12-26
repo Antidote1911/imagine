@@ -658,6 +658,7 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("wandContiguous"), t.wand.contiguous);
     settings.setValue(QStringLiteral("wandSampleSize"), t.wand.sampleSize);
     settings.setValue(QStringLiteral("eyedropperSize"), t.eyedropperSize);
+    settings.setValue(QStringLiteral("samplingRing"), t.samplingRing);
     settings.setValue(QStringLiteral("cropDelete"), t.cropDelete);
     settings.setValue(QStringLiteral("cropPreset"), t.crop.save());
     settings.setValue(QStringLiteral("cropView"), QVariant::fromValue(QList<int>{static_cast<int>(t.crop.guide), t.crop.guideShow, t.crop.orientation, t.crop.showCropped,
@@ -728,6 +729,7 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     t.wand.sampleSize = validSampleSize(value("wandSampleSize").toInt());
     // Les versions antérieures gardaient une seule taille pour ces outils.
     t.eyedropperSize = validSampleSize(settings.value(g + QStringLiteral("eyedropperSize"), t.wand.sampleSize).toInt());
+    t.samplingRing = settings.value(g + QStringLiteral("samplingRing"), t.samplingRing).toBool();
     t.zoomScrubby = settings.value(g + QStringLiteral("zoomScrubby"), t.zoomScrubby).toBool();
     t.zoomAllWindows = value("zoomAllWindows").toBool();
     t.zoomResizeWindows = value("zoomResizeWindows").toBool();

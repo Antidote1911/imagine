@@ -5176,7 +5176,16 @@ QWidget* OptionsBar::eyedropperPage()
     eyedropperSize_->setObjectName(QStringLiteral("eyedropperSize"));
     l->addWidget(new QLabel(tr("Échantillon :")));
     l->addWidget(fixedCombo({tr("Tous les calques")}));
-    l->addWidget(fixedCheck(tr("Afficher l'anneau d'échantillonnage")));
+    auto* ring = new QCheckBox(tr("Afficher l'anneau d'échantillonnage"));
+    ring->setObjectName(QStringLiteral("samplingRing"));
+    ring->setToolTip(tr("Tant que le bouton est enfoncé, un anneau montre la couleur prélevée au-dessus de celle qu'elle remplace."));
+    connect(ring, &QCheckBox::toggled, this, [this](bool on) {
+        if (syncing_) return;
+        tools_->samplingRing = on;
+        emit changed();
+    });
+    viewChecks_.emplace_back(ring, &ToolState::samplingRing);
+    l->addWidget(ring);
     l->addStretch();
     return w;
 }

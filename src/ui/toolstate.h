@@ -796,6 +796,7 @@ struct ToolState {
     RedEyeSettings redEye;
     CloneSettings clone;
     WandSettings wand;
+    bool samplingRing = true; // Pipette › Afficher l'anneau d'échantillonnage
     int eyedropperSize = 1; // pipette, panneau Informations et points d’échantillonnage
     QuickSelectSettings quick;
     ObjectSelectSettings object;

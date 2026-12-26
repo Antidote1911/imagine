@@ -117,6 +117,7 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
     case Tool::Eyedropper:
     case Tool::ColorSampler:
         m.insert(QStringLiteral("sampleSize"), tools.eyedropperSize);
+        if (tool == Tool::Eyedropper) m.insert(QStringLiteral("ring"), tools.samplingRing);
         break;
     case Tool::MagicWand:
         m.insert(QStringLiteral("tolerance"), tools.wand.tolerance);
@@ -243,6 +244,7 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
     case Tool::Eyedropper:
     case Tool::ColorSampler:
         tools.eyedropperSize = validSampleSize(m.value("sampleSize").toInt(), tools.eyedropperSize);
+        if (m.contains(QStringLiteral("ring"))) tools.samplingRing = m.value("ring").toBool();
         break;
     case Tool::MagicWand:
         number("tolerance", tools.wand.tolerance, 0, 255);
@@ -358,7 +360,7 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::SelectionBrush: t.selectionBrush = d.selectionBrush; break;
     case Tool::ObjectSelection: selection(), t.object = d.object; break;
     case Tool::QuickSelection: t.quick = d.quick; break;
-    case Tool::Eyedropper:
+    case Tool::Eyedropper: t.samplingRing = d.samplingRing; [[fallthrough]];
     case Tool::ColorSampler: t.eyedropperSize = d.eyedropperSize; break;
     case Tool::MagicWand: selection(), t.wand = d.wand; break;
     case Tool::Crop: t.cropDelete = d.cropDelete, t.crop = d.crop; break;
