@@ -1558,6 +1558,10 @@ void OptionsBar::pathOptionsRows(QFormLayout* form)
         emit changed();
     });
     form->addRow(tr("Épaisseur :"), thickness);
+    styleSyncs_.push_back([this, thickness] { // la même valeur dans l'engrenage de chaque outil
+        const QSignalBlocker b(thickness);
+        if (!thickness->hasFocus()) thickness->setValue(tools_->pathThickness);
+    });
     auto* row = new QHBoxLayout;
     auto* color = new QToolButton;
     color->setObjectName(QStringLiteral("pathColor"));
@@ -1646,6 +1650,24 @@ void OptionsBar::refreshMagneticPen()
     penPressure_->setChecked(m.pressureWidth);
 }
 
+// Engrenage des plumes et des sélections de tracé : ses options, dans un formulaire que l'appelant complète
+QToolButton* OptionsBar::pathOptionsGear(QFormLayout*& form)
+{
+    auto* gear = iconButton("settings", tr("Définir d'autres options de la plume et du tracé"), true);
+    gear->setObjectName(QStringLiteral("pathOptionsGear"));
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(gear);
+    auto* box = new QWidget;
+    form = new QFormLayout(box);
+    form->setContentsMargins(10, 6, 10, 6);
+    pathOptionsRows(form);
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(box);
+    menu->addAction(action);
+    gear->setMenu(menu);
+    return gear;
+}
+
 QWidget* OptionsBar::penPage(Tool tool)
 {
     auto* w = new QWidget;
@@ -1684,13 +1706,8 @@ QWidget* OptionsBar::penPage(Tool tool)
     l->addWidget(shape);
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
-    auto* gear = iconButton("settings", tr("Définir d'autres options de la plume et du tracé"), true);
-    gear->setPopupMode(QToolButton::InstantPopup);
-    auto* menu = new QMenu(gear);
-    auto* box = new QWidget;
-    auto* form = new QFormLayout(box);
-    form->setContentsMargins(10, 6, 10, 6);
-    pathOptionsRows(form);
+    QFormLayout* form = nullptr;
+    QToolButton* gear = pathOptionsGear(form);
     if (tool == Tool::FreeformPen) {
         auto* fit = new QDoubleSpinBox;
         fit->setObjectName(QStringLiteral("curveFit"));
@@ -1736,10 +1753,6 @@ QWidget* OptionsBar::penPage(Tool tool)
         connect(rubber, &QCheckBox::toggled, this, [this](bool on) { tools_->rubberBand = on; });
         form->addRow(QString(), rubber);
     }
-    auto* action = new QWidgetAction(menu);
-    action->setDefaultWidget(box);
-    menu->addAction(action);
-    gear->setMenu(menu);
     l->addWidget(gear);
     if (tool == Tool::Pen) {
         auto* autoAdd = new QCheckBox(tr("Ajout/suppr. auto"));
@@ -2286,9 +2299,10 @@ void OptionsBar::resetTools(bool all)
     emit changed();
 }
 
-void OptionsBar::setShapeSize(std::optional<QSizeF> size, bool line)
+void OptionsBar::setShapeSize(std::optional<QSizeF> size, bool line, bool pathEdited)
 {
-    if (shapeSize_ == size && shapeLine_ == line) return;
+    if (shapeSize_ == size && shapeLine_ == line && shapePathEdited_ == pathEdited) return;
+    shapePathEdited_ = pathEdited;
     shapeSize_ = size;
     shapeLine_ = line;
     refresh();
@@ -2534,7 +2548,7 @@ QCheckBox* OptionsBar::alignEdgesCheck()
         const Tool tool = tools_->tool;
         const bool selection = tool == Tool::PathSelection || tool == Tool::DirectSelection;
         const bool shape = ToolState::pathTool(tool) ? tools_->penShape : tools_->shape.mode == ToolState::ShapeMode::Shape;
-        box->setEnabled(selection ? shapeSize_.has_value() : shape);
+        box->setEnabled(selection ? shapeSize_.has_value() && shapePathEdited_ : shape);
         box->setChecked(tools_->shape.alignEdges);
     });
     return box;
@@ -2550,9 +2564,15 @@ QWidget* OptionsBar::pathSelectPage()
     l->addWidget(fixedCombo({tr("Calques actifs"), tr("Tous les calques")}));
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
-    l->addWidget(iconButton("settings", tr("Définir d'autres options de la plume et du tracé"), false));
+    QFormLayout* form = nullptr;
+    l->addWidget(pathOptionsGear(form));
     l->addWidget(alignEdgesCheck());
-    l->addWidget(fixedCheck(tr("Contraindre les dimensions du tracé")));
+    // Gardée seulement : son effet pendant un glisser n'est pas mesuré (PhotoCraft #13279)
+    auto* constrain = new QCheckBox(tr("Contraindre les dimensions du tracé"));
+    constrain->setObjectName(QStringLiteral("pathConstrainDragging"));
+    connect(constrain, &QCheckBox::clicked, this, [this](bool on) { tools_->constrainPathDragging = on; });
+    styleSyncs_.push_back([this, constrain] { constrain->setChecked(tools_->constrainPathDragging); });
+    l->addWidget(constrain);
     l->addStretch();
     return w;
 }

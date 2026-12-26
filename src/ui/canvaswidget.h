@@ -1939,7 +1939,7 @@ private:
     QString pathLabel_;
     bool pathOnSelected_ = false; // Sélection de tracé : l'appui est tombé sur un composant déjà choisi
     bool pathAdded_ = false; // Ajout de point d'ancrage : le point vient d'être posé
-    bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
+    bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false, pathCopied_ = false, pathStill_ = false;
     bool pathRetract_ = false, pathClosing_ = false, pathPulled_ = false; // Plume : tangente du dernier point reprise, fermeture
     std::vector<img::PathPoint> freeform_;
     std::vector<size_t> freeformStraights_; // indices des points atteints par un segment droit
@@ -1959,6 +1959,7 @@ private:
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
     QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;
+    QPointF alignedPathDelta(QPointF delta, bool locked) const;
     void pathRelease();
     PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
     bool penClosesAt(QPointF pos) const; // un appui de la Plume y ferme le sous-tracé en cours

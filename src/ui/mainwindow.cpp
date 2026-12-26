@@ -6038,7 +6038,7 @@ void MainWindow::syncShapeOptions()
             isLine = true;
         } else if (const auto cb = l->vmask->path.controlBounds()) size = QSizeF((*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]);
     }
-    optionsBar_->setShapeSize(size, isLine);
+    optionsBar_->setShapeSize(size, isLine, !c || c->session()->editedPath() < 0); // ni tracé enregistré, ni tracé de travail visé
     if (l && l->shape) tools_.shape.alignEdges = l->alignEdges;
     if (selection) {
         optionsBar_->refresh();

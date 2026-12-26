@@ -95417,6 +95417,106 @@ private slots:
         QVERIFY(!field("artboardX"));
     }
 
+    // Sélection de tracé : « Aligner les bords » pose les bords sur des pixels entiers, sauf l'axe verrouillé, la diagonale,
+    // une copie et un composant seul (PhotoCraft #13279)
+    void pathSelectionAlignEdges()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 200, false);
+        Session* s = c->session();
+        c->zoomTo(1.0, c->rect().center());
+        auto extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        w.setTool(Tool::PathSelection);
+        const auto box = [&](const char* name) {
+            auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+            return page->findChild<QCheckBox*>(QLatin1String(name));
+        };
+        QVERIFY(box("shapeAlignEdges") && !box("shapeAlignEdges")->isEnabled());
+        const auto put = [&](bool aligned, bool two = false) {
+            img::Layer l;
+            l.shape = true;
+            l.alignEdges = aligned;
+            l.fill = std::make_shared<const img::FillContent>();
+            l.vmask = img::VectorMask{};
+            l.vmask->path = img::livePath(img::liveRect(10.3, 10.6, 60, 40, {}));
+            if (two) l.vmask->path.subpaths.push_back(img::livePath(img::liveRect(110.3, 10.6, 60, 40, {})).subpaths[0]);
+            s->doc().restore({l}, 0, {});
+            s->commit(QStringLiteral("Forme"));
+            emit s->layersChanged();
+            QApplication::processEvents();
+        };
+        const auto drag = [&](QPoint by, Qt::KeyboardModifiers press = {}, Qt::KeyboardModifiers during = {}) {
+            const QPoint from = c->fromDoc(QPointF(30, 30)).toPoint();
+            const auto move = [&](QPoint p, Qt::KeyboardModifiers mods) {
+                QMouseEvent e(QEvent::MouseMove, QPointF(p), QPointF(c->mapToGlobal(p)), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(c, &e);
+            };
+            QTest::mousePress(c, Qt::LeftButton, press, from);
+            move(from + by * 3 + QPoint(9, 9), press | during);
+            move(from + by, press | during);
+            QTest::mouseRelease(c, Qt::LeftButton, press | during, from + by);
+        };
+        const auto edge = [&](size_t sub = 0) {
+            const auto b = img::subpathBounds(s->doc().layer(0).vmask->path.subpaths[sub]);
+            return QPointF(b[0], b[1]);
+        };
+        const auto near = [&](QPointF a, QPointF b) { return std::abs(a.x() - b.x()) < 1e-6 && std::abs(a.y() - b.y()) < 1e-6; };
+        put(false);
+        QVERIFY(box("shapeAlignEdges")->isEnabled() && !box("shapeAlignEdges")->isChecked());
+        drag({3, 7});
+        QVERIFY(near(edge(), {13.3, 17.6}));
+        put(true);
+        QVERIFY(box("shapeAlignEdges")->isChecked());
+        drag({3, 7});
+        QVERIFY(near(edge(), {13, 18}));
+        // Maj pendant le glisser d'un composant déjà choisi : l'axe verrouillé ne bouge pas, la diagonale garde sa course
+        const auto choose = [&] { QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc(QPointF(30, 30)).toPoint()); };
+        put(true);
+        choose();
+        drag({5, 1}, {}, Qt::ShiftModifier);
+        QVERIFY(near(edge(), {15, 10.6}));
+        put(true);
+        choose();
+        drag({6, 6}, {}, Qt::ShiftModifier);
+        QVERIFY(near(edge(), {16.3, 16.6}));
+        // Une copie et un composant seul gardent la course du pointeur
+        put(true);
+        drag({3, 7}, Qt::AltModifier);
+        QCOMPARE(s->doc().layer(0).vmask->path.subpaths.size(), size_t(2));
+        QVERIFY(near(edge(), {10.3, 10.6}) && near(edge(1), {13.3, 17.6}));
+        put(true, true);
+        drag({3, 7});
+        QVERIFY(near(edge(), {13.3, 17.6}) && near(edge(1), {110.3, 10.6}));
+        // Revenu à son départ : aucun état
+        put(false);
+        const int steps = s->history().index();
+        drag({0, 0});
+        QCOMPARE(s->history().index(), steps);
+        // Tracé de travail visé : grisée
+        s->doc().paths.push_back({"Tracé de travail", img::livePath(img::liveRect(20, 20, 30, 30, {})), true});
+        s->setActivePath(0);
+        QApplication::processEvents();
+        QVERIFY(!box("shapeAlignEdges")->isEnabled());
+        // Engrenage : les options de tracé des plumes ; « Contraindre » se garde, Réinitialiser l'outil l'efface
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* gear = page->findChild<QToolButton*>(QStringLiteral("pathOptionsGear"));
+        QVERIFY(gear && gear->isEnabled() && gear->menu());
+        auto* thickness = gear->menu()->findChild<QDoubleSpinBox*>(QStringLiteral("pathThickness"));
+        QVERIFY(thickness);
+        thickness->setValue(3);
+        QCOMPARE(w.tools().pathThickness, 3.0);
+        QVERIFY(box("pathConstrainDragging") && box("pathConstrainDragging")->isEnabled() && !box("pathConstrainDragging")->isChecked());
+        box("pathConstrainDragging")->click();
+        QVERIFY(w.tools().constrainPathDragging);
+        w.findChild<OptionsBar*>()->resetTools(false);
+        QVERIFY(!w.tools().constrainPathDragging && !box("pathConstrainDragging")->isChecked());
+    }
+
     // Cadre et pastilles de rayon des formes sur l'image (PhotoCraft shape_controls)
     void shapeBoxAndCorners()
     {

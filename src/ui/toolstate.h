@@ -687,6 +687,7 @@ struct ToolState {
     // d'ajustement » de la Plume libre (pixels)
     img::PathOp pathOp = img::PathOp::Exclude; // PhotoCraft : « Exclure les formes superposées » au départ
     bool autoAddDelete = true;
+    bool constrainPathDragging = false; // Sélection de tracé et Sélection directe : « Contraindre les dimensions du tracé »
     double curveFit = 2;
     // Options de tracé (engrenage des plumes et des formes, et Préférences › Repères, grille et tranches › Tracé) :
     // épaisseur (0,5 à 8 px, plage de PhotoCraft) et couleur d'affichage des tracés

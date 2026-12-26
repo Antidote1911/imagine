@@ -11092,7 +11092,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     const bool leftSel = std::exchange(penLeftSel_, false); // le point choisi l'est d'un tracé fini, pas d'un clic
     pathMoved_ = false;
     pathNewKnot_ = pathAdded_ = pathRetract_ = pathClosing_ = pathPulled_ = false;
-    pathDuplicate_ = false;
+    pathDuplicate_ = pathCopied_ = pathStill_ = false;
     pathGrab_ = {};
     pathLabel_.clear();
     pathLiveAsk_ = false;
@@ -11455,6 +11455,8 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
 // Sélection de tracé : la course d'un glisser, en pixels entiers (PhotoCraft path_selection_end et snapped_outline).
 // Maj pressée pendant le glisser d'un composant déjà choisi verrouille l'axe, ou la diagonale au petit côté (#13285).
 // Le contour entier d'un tracé enregistré ou d'une forme dynamique seule s'aimante (#19817), pas aux calques verrouillés (#20769).
+// Une forme entière dont le calque aligne ses bords arrive sur des pixels entiers, à gauche et en haut ; sous Maj, l'axe
+// verrouillé ne bouge pas et une diagonale garde sa course (#13279).
 QPointF CanvasWidget::pathSelectionDelta(QPointF d, Qt::KeyboardModifiers mods) const
 {
     if ((mods & Qt::ShiftModifier) && !(pressMods_ & Qt::ShiftModifier) && pathOnSelected_) {
@@ -11462,7 +11464,8 @@ QPointF CanvasWidget::pathSelectionDelta(QPointF d, Qt::KeyboardModifiers mods) 
         if (std::max(x, y) < 2 * lo) d = {std::copysign(lo, d.x()), std::copysign(lo, d.y())};
         else if (x >= y) d.setY(0);
         else d.setX(0);
-        return {std::round(d.x()), std::round(d.y())};
+        d = {std::round(d.x()), std::round(d.y())};
+        return d.x() != 0 && d.y() != 0 ? d : alignedPathDelta(d, true);
     }
     const int active = session_->editedPath();
     bool whole = extras_.snap && !(mods & Qt::ControlModifier) && !pathSel_.empty();
@@ -11493,7 +11496,24 @@ QPointF CanvasWidget::pathSelectionDelta(QPointF d, Qt::KeyboardModifiers mods) 
             if (best) (vertical ? d.rx() : d.ry()) += *best;
         }
     }
-    return {std::round(d.x()), std::round(d.y())};
+    return alignedPathDelta({std::round(d.x()), std::round(d.y())}, false);
+}
+
+QPointF CanvasWidget::alignedPathDelta(QPointF d, bool locked) const
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    if (tools_->tool != Tool::PathSelection || session_->editedPath() != Session::kLayerPath || !l || !l->shape || !l->alignEdges) return d;
+    size_t knots = 0;
+    double left = 1e300, top = 1e300;
+    for (const img::Subpath& sub : pathStart_.subpaths) {
+        knots += sub.knots.size();
+        if (sub.knots.empty()) continue;
+        const auto b = img::subpathBounds(sub);
+        left = std::min(left, b[0]), top = std::min(top, b[1]);
+    }
+    if (knots == 0 || knots != pathSel_.size()) return d; // des composants seulement
+    const auto land = [locked](double edge, double by) { return locked && by == 0 ? by : std::round(edge + by) - edge; };
+    return {land(left, d.x()), land(top, d.y())};
 }
 
 void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
@@ -11527,6 +11547,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     if (pathDuplicate_) {
         // Les sous-tracés choisis restent ; leurs copies, en dernier, deviennent le choix et se déplacent (PhotoCraft)
         pathDuplicate_ = false;
+        pathCopied_ = true;
         std::set<int> subs;
         for (const auto& [si, ki] : pathSel_)
             if (si < static_cast<int>(p->subpaths.size())) subs.insert(si);
@@ -11540,7 +11561,10 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         }
         pathStart_ = *p;
     }
-    if (pathGrab_.part == 3) pathShift_ = delta = pathSelectionDelta(delta, mods);
+    if (pathGrab_.part == 3) {
+        pathShift_ = delta = pathSelectionDelta(delta, mods);
+        pathStill_ = !pathCopied_ && delta.isNull(); // revenu à son départ : aucun état d'historique
+    }
     img::Subpath& s = p->subpaths[static_cast<size_t>(pathGrab_.sub)];
     img::Knot& k = s.knots[static_cast<size_t>(pathGrab_.knot)];
     img::PathPoint at{docPos.x(), docPos.y()};
@@ -11870,8 +11894,8 @@ void CanvasWidget::pathRelease()
             pathMoved_ = false;
         }
     }
-    if (pathMoved_ && !pathLabel_.isEmpty()) session_->pathEdited(pathLabel_);
-    pathMoved_ = false;
+    if (pathMoved_ && !pathStill_ && !pathLabel_.isEmpty()) session_->pathEdited(pathLabel_);
+    pathMoved_ = pathStill_ = false;
     if (std::exchange(pathLent_, false)) { // l'outil de forme ne garde pas de composant choisi
         pathSel_.clear();
         session_->editPath(-1);

@@ -241,6 +241,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("perspectiveGrid", t.perspectiveGrid);
     OPTION("penShape", t.penShape);
     OPTION("penAutoAddDelete", t.autoAddDelete);
+    OPTION("pathConstrainDragging", t.constrainPathDragging);
     OPTION("penCurveFit", t.curveFit, 0.5, 10.0);
     OPTION("penMagnetic", t.penMagnetic);
     OPTION("penMagneticWidth", t.magneticPen.width, 1, 256);

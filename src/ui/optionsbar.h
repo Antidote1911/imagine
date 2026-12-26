@@ -57,7 +57,7 @@ public:
     // L et H des outils de forme : la taille du calque de forme actif (vide : aucun, les champs sont grisés)
     void setHasSelection(bool has);
     // line : la longueur et l'épaisseur d'un trait dynamique, à deux décimales et sans lien (PhotoCraft #13250, #19754)
-    void setShapeSize(std::optional<QSizeF> size, bool line = false);
+    void setShapeSize(std::optional<QSizeF> size, bool line = false, bool pathEdited = true); // pathEdited : le tracé de la forme est visé
     enum class StrokeChange { Color, Width, Style };
 private:
     void pathOptionsRows(class QFormLayout* form); // Options de tracé : épaisseur et couleur
@@ -366,6 +366,7 @@ private:
     QSpinBox *penWidth_ = nullptr, *penContrast_ = nullptr, *penFrequency_ = nullptr;
     void refreshMagneticPen();
     QWidget* pathSelectPage();
+    QToolButton* pathOptionsGear(QFormLayout*& form);
     QCheckBox* alignEdgesCheck();
     // Pages des outils de forme
     struct ShapePage {
@@ -391,6 +392,7 @@ private:
     std::vector<ShapePage> shapePages_;
     std::vector<ShapePage> penShapePages_; // Fond, Contour, L et H des plumes en mode Forme
     std::optional<QSizeF> shapeSize_;
+    bool shapePathEdited_ = true;
     bool shapeLine_ = false;
     // Pages des outils Texte
     struct TypePage {

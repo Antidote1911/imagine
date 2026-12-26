@@ -526,6 +526,7 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::Pen: path(), t.autoAddDelete = d.autoAddDelete, t.rubberBand = d.rubberBand, t.pathThickness = d.pathThickness, t.pathColor = d.pathColor; break;
     case Tool::FreeformPen: path(), t.curveFit = d.curveFit; break;
     case Tool::CurvaturePen: path(); break;
+    case Tool::PathSelection: case Tool::DirectSelection: t.constrainPathDragging = d.constrainPathDragging; break;
     case Tool::Type: case Tool::VerticalType: case Tool::VerticalTypeMask: case Tool::HorizontalTypeMask:
         t.text = d.text;
         t.presetTextColor.reset();
