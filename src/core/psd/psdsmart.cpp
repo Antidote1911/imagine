@@ -8,6 +8,7 @@
 #include "../translate.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <set>
 

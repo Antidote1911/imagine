@@ -90,6 +90,7 @@
 #include "lensfun.h"
 #include "lensdialog.h"
 #include <numbers>
+#include <ranges>
 #include "printdialog.h"
 #include "fileinfodialog.h"
 #include "glyphalternates.h"

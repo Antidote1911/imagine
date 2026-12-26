@@ -206,6 +206,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <numeric>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QWindow>
