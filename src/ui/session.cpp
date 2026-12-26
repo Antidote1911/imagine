@@ -2199,6 +2199,7 @@ void Session::removeLayer(bool withContent, bool toColors)
     const std::vector<uint64_t> next = deletionNeighbours(doc_, blocks.back());
     const int parent = blocks.size() == 1 ? doc_.parentOf(blocks.front()) : -1;
     const uint64_t parentUid = parent >= 0 ? doc_.layer(parent).uid : 0;
+    const bool board = blocks.size() == 1 && doc_.layer(blocks.front()).artboard.has_value();
     bool removed = false;
     for (auto it = blocks.rbegin(); it != blocks.rend(); ++it) removed = doc_.removeLayer(*it) || removed;
     if (!removed) return;
@@ -2216,7 +2217,8 @@ void Session::removeLayer(bool withContent, bool toColors)
     img::dropUnbound(doc_, bound); // leurs variables partent avec eux, dans le même état
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(!groups ? tr("Supprimer le calque") : blocks.size() > 1 ? tr("Supprimer les calques") : tr("Supprimer le groupe"));
+    commit(!groups ? tr("Supprimer le calque") : blocks.size() > 1 ? tr("Supprimer les calques")
+           : board ? tr("Supprimer le plan de travail") : tr("Supprimer le groupe")); // PhotoCraft #30866
 }
 
 bool Session::hasHiddenLayers() const

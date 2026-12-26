@@ -15970,6 +15970,22 @@ private slots:
         QCOMPARE(d.selectedLayers(), std::vector<int>{top});
     }
 
+    // Supprimer un plan de travail le dit (PhotoCraft #30866)
+    void artboardDeletionStep()
+    {
+        Session s(img::Document(40, 40), QStringLiteral("Essai"));
+        s.addLayer();
+        img::Document& d = s.doc();
+        d.addGroup("Plan");
+        d.addLayer("Dedans");
+        const int board = d.parentOf(d.active());
+        d.layer(board).artboard = img::Artboard{{0, 0, 40, 40}, img::Artboard::Background::White};
+        d.setActive(board);
+        s.commit(QStringLiteral("Plan"));
+        s.removeLayer(true);
+        QCOMPARE(s.history().label(s.history().index()), QStringLiteral("Supprimer le plan de travail"));
+    }
+
     // Pixelliser le style de calque de tous les calques choisis, en un état (PhotoCraft #30588)
     void rasterizeStyleOfEverySelectedLayer()
     {

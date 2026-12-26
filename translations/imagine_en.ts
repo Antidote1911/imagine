@@ -29387,6 +29387,10 @@ Do you want to continue?</translation>
         <source>Sélectionner les calques liés</source>
         <translation>Select Linked Layers</translation>
     </message>
+    <message>
+        <source>Supprimer le plan de travail</source>
+        <translation>Delete Artboard</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
