@@ -1663,6 +1663,7 @@ signals:
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();
+    void selectionMade(); // un outil, une couche ou un tracé vient d'en faire une : son contour se montre sans les extras
     void refused(const QString& why); // modification refusée : la barre d'état dit pourquoi
     void historyLost(const QString& why); // celui du fichier n'a pas pu être relu
     void quickMaskEmptied(); // sortie avec un masque tout noir après une entrée avec sélection
@@ -1829,6 +1830,7 @@ private:
     void pasteIntoColors(const QImage& rgba, const PastePlacement& placement, int into, const img::PixelClip* exact, const QString& label);
     void selectPasted(const std::vector<uint8_t>& pasted);
     void setSelection(img::Mask mask, const QString& label);
+    void makeSelection(img::Mask mask, const QString& label); // setSelection, d'un outil, d'une couche ou d'un tracé
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
     struct FadeSource {
         int step;

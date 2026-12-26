@@ -449,6 +449,7 @@ private:
     void divideSelectedSlice();
     void editSliceOptions(); // Options de tranche de la tranche choisie
     ViewExtras shownExtras() const;
+    bool selectionEdgesShown(const Session* s) const;
     void applyExtras();
     QList<QAction*> showItems() const; // cases d'Affichage › Afficher
     void updateShowAllNone();           // Tout et Aucun grisés quand ils ne changeraient rien

@@ -3649,16 +3649,22 @@ void Session::setSelection(img::Mask mask, const QString& label)
     commit(label);
 }
 
+void Session::makeSelection(img::Mask mask, const QString& label)
+{
+    setSelection(std::move(mask), label);
+    if (doc_.hasSelection()) emit selectionMade();
+}
+
 void Session::selectionBrush(img::Mask result)
 {
-    setSelection(std::move(result), tr("Pinceau de sélection"));
+    makeSelection(std::move(result), tr("Pinceau de sélection"));
 }
 
 void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label)
 {
     img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
     result.combine(shape, op);
-    setSelection(std::move(result), label);
+    makeSelection(std::move(result), label);
 }
 
 bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguous, bool antialias, bool allLayers, img::Mask::Op op)
@@ -4654,7 +4660,7 @@ bool Session::quickSelection(const std::vector<QPointF>& points, float size, boo
         img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(w, h);
         result.combine(mask, op);
         result.combine(opaque, img::Mask::Op::Intersect);
-        setSelection(std::move(result), tr("Sélection rapide"));
+        makeSelection(std::move(result), tr("Sélection rapide"));
         return true;
     }
     combineSelection(mask, op, tr("Sélection rapide"));
@@ -5491,7 +5497,7 @@ bool Session::selectionFromPath(int index, double feather, bool antialias, img::
     // Soustraire ou couper sans sélection : il ne reste rien
     if (!doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect)) return false;
     if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
-        setSelection(std::move(shape), tr("Définir une sélection"));
+        makeSelection(std::move(shape), tr("Définir une sélection"));
     } else {
         combineSelection(shape, op, tr("Définir une sélection"));
     }
@@ -9442,7 +9448,7 @@ void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op, int mask)
         deselect();
         return;
     }
-    setSelection(std::move(m), tr("Récupérer la sélection"));
+    makeSelection(std::move(m), tr("Récupérer la sélection"));
 }
 
 void Session::selectFromVectorMask(int i, img::Mask::Op op)

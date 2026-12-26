@@ -3308,6 +3308,34 @@ private slots:
         grid->trigger();
     }
 
+    // Extras décoché cache le contour d'une sélection ; celui d'une sélection faite ensuite se voit, dans son document
+    // seulement, jusqu'au prochain Extras décoché (PhotoCraft #21684)
+    void selectionWithoutExtras()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* other = w.newDocument(100, 100, true);
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        QAction* extras = w.command(QStringLiteral("view.extras"));
+        if (!extras->isChecked()) extras->trigger();
+        const auto select = [&](int at) { c->session()->combineSelection(img::Mask::rect(100, 100, {at, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection")); };
+        select(10);
+        extras->trigger();
+        QVERIFY(!c->extras().selectionEdges);
+        select(20);
+        QVERIFY(c->extras().selectionEdges && !c->extras().guides && !extras->isChecked());
+        QVERIFY(!other->extras().selectionEdges);
+        extras->trigger();
+        extras->trigger();
+        QVERIFY(!c->extras().selectionEdges);
+        // Une commande du menu Sélection ne montre rien
+        c->session()->selectAll();
+        QVERIFY(!c->extras().selectionEdges);
+        extras->trigger();
+        QVERIFY(c->extras().selectionEdges);
+    }
+
     // Gomme : l'angle de la forme entre le lissage et « Effacer de l'historique », vide et grisé en Carré (PhotoCraft #25423)
     void eraserAngle()
     {

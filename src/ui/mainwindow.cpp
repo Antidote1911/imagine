@@ -4663,7 +4663,12 @@ void MainWindow::createMenus()
         toggle("view.extras", &extrasOn_);
         // Extras décoché cache la grille ; affichée ensuite, elle se voit sans les extras (PhotoCraft #18532, #28098)
         connect(panels[QStringLiteral("view.extras")], &QAction::toggled, this, [this](bool on) {
-            if (std::exchange(gridOverExtras_, false) && !on) applyExtras();
+            bool redraw = std::exchange(gridOverExtras_, false);
+            for (CanvasWidget* c : findChildren<CanvasWidget*>()) { // les contours des sélections faites entre-temps aussi (#21684)
+                redraw = redraw || c->session()->property("selectionOverExtras").toBool();
+                c->session()->setProperty("selectionOverExtras", false);
+            }
+            if (redraw && !on) applyExtras();
         });
         toggle("view.rulers", &viewExtras_.rulers);
         toggle("view.show.grid", &viewExtras_.grid);
@@ -5577,6 +5582,13 @@ ViewExtras MainWindow::shownExtras() const
     return e;
 }
 
+// Extras décoché cache le contour des sélections ; celui d'une sélection faite ensuite se voit seul, jusqu'au prochain Extras
+// décoché (PhotoCraft #5597, #21684)
+bool MainWindow::selectionEdgesShown(const Session* s) const
+{
+    return viewExtras_.selectionEdges && (extrasOn_ || s->property("selectionOverExtras").toBool());
+}
+
 void MainWindow::applyExtras()
 {
     updateShowAllNone();
@@ -5588,6 +5600,7 @@ void MainWindow::applyExtras()
     for (CanvasWidget* c : findChildren<CanvasWidget*>()) {
         // Limites des carreaux : un choix par document (PhotoCraft), retenu par sa session
         e.tileBounds = extrasOn_ && !c->session()->property("tileBoundsHidden").toBool();
+        e.selectionEdges = selectionEdgesShown(c->session());
         c->setExtras(e);
         c->setShowSlices(showSlices_ && extrasOn_);
         c->setShowNotes(showNotes_ && extrasOn_);
@@ -6613,7 +6626,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     canvas->setPatternPreview(patternPreview_);
     canvas->setPixelArtPreview(pixelArtPreview_);
     canvas->setShowSlices(showSlices_ && extrasOn_);
-    canvas->setExtras(shownExtras());
+    ViewExtras extras = shownExtras();
+    extras.selectionEdges = selectionEdgesShown(session);
+    canvas->setExtras(extras);
     connect(canvas, &CanvasWidget::guidePlaced, this, [this, canvas](const img::Guide& g, bool fromRuler) {
         if (canvas != currentCanvas()) return;
         if (fromRuler) command(QStringLiteral("view.extras"))->setChecked(true);
@@ -6786,6 +6801,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         });
     connect(session, &Session::samplersChanged, this, [this] { updateInfo(); });
     connect(session, &Session::selectionChanged, this, [this] { updateInfo(); });
+    connect(session, &Session::selectionMade, this, [this, session] {
+        if (extrasOn_ || session->property("selectionOverExtras").toBool()) return;
+        session->setProperty("selectionOverExtras", true);
+        applyExtras();
+    });
     connect(session, &Session::pixelsChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateInfo();
     });
