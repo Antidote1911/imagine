@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "glview.h"
 #include "launchkeys.h"
 
 #include "core/memory.h"
@@ -1380,6 +1381,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     cacheTile->setToolTip(QCoreApplication::translate("Preferences", "Taille des tuiles que la carte graphique affiche : de grandes tuiles conviennent aux grandes images, de petites aux petites images à nombreux calques."));
     gpu->setToolTip(QCoreApplication::translate("Preferences", "Dessine la zone de travail avec la carte graphique, sinon avec le processeur. Prend effet au prochain lancement."));
     auto* gpuBox = new QVBoxLayout;
+    // La carte trouvée (PhotoCraft #25956) ; ni choix de moteur ni de carte : Imagine ne dessine qu'avec OpenGL, et le système choisit la carte
+    const QString card = GlView::description();
+    auto* gpuName = new QLabel(QCoreApplication::translate("Preferences", "Processeur graphique détecté : %1")
+                                   .arg(card.isEmpty() ? QCoreApplication::translate("Preferences", "aucun, l’image est dessinée par le processeur") : card));
+    gpuName->setObjectName(QStringLiteral("detectedGpu"));
+    gpuName->setTextFormat(Qt::PlainText);
+    gpuName->setWordWrap(true);
+    gpuBox->addWidget(gpuName);
     gpuBox->addWidget(gpu);
     auto* gpuNote = new QLabel(QCoreApplication::translate("Preferences", "Prend effet au prochain lancement d'Imagine."));
     gpuNote->setEnabled(false);

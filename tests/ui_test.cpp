@@ -28725,6 +28725,22 @@ private slots:
         QVERIFY(offered());
     }
 
+
+    // Préférences › Performances : la carte trouvée, ou le dessin par le processeur (PhotoCraft #25956)
+    void detectedGraphicsProcessor()
+    {
+        Preferences prefs;
+        QString shown;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            if (auto* label = dlg->findChild<QLabel*>(QStringLiteral("detectedGpu"))) shown = label->text();
+            dlg->reject();
+        });
+        askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.performance"))));
+        const QString card = GlView::description();
+        QVERIFY(shown.contains(card.isEmpty() ? QCoreApplication::translate("Preferences", "aucun, l’image est dessinée par le processeur") : card));
+    }
     // La carte d'un outil attend 1,2 s que le pointeur s'arrête ; un appui l'annule (PhotoCraft #28434)
     void toolCardDelay()
     {

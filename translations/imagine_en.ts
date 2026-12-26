@@ -21061,6 +21061,14 @@ Do you want to continue?</translation>
         <source>pixels/pouce</source>
         <translation>pixels/inch</translation>
     </message>
+    <message>
+        <source>Processeur graphique détecté : %1</source>
+        <translation>Detected Graphics Processor: %1</translation>
+    </message>
+    <message>
+        <source>aucun, l’image est dessinée par le processeur</source>
+        <translation>none, the image is drawn by the processor</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
