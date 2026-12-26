@@ -708,6 +708,8 @@ struct ResultPreview {
         const bool modified = s->isModified();
         const uint64_t changes = s->changes();
         if (!QTest::qWaitFor([&] { return canvas->brushResultShown(); }, 8000)) return QStringLiteral("pas d'aperçu");
+        // Machine chargée : une mise en page tardive déplace la vue sous la souris, et l'aperçu ne suit qu'à l'image suivante
+        if (view(doc) != at) return check(doc, paints, mods);
         const Picture seen = picture();
         const QImage drawn = drawing();
         for (int i = 0; i < before.layerCount(); ++i)
