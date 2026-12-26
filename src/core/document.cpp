@@ -930,13 +930,22 @@ bool Document::stepLayer(int i, int delta)
 bool Document::moveLayerToEdge(int i, bool top)
 {
     if (i < 0 || i >= layerCount()) return false;
-    const int s = subtreeStart(i), count = i - s + 1, parent = parentOf(i);
-    if (top) {
-        const int highest = parent >= 0 ? parent - 1 : layerCount() - 1; // sommet du frère le plus haut
-        return highest != i && moveSubtree(i, highest - count + 1, depth(i)) >= 0;
+    const int s = subtreeStart(i), count = i - s + 1;
+    int holder = parentOf(i); // le groupe au bout duquel il va, -1 : le document
+    if (holder >= 0 && !layer(holder).frame) {
+        // Déjà au bout de son groupe, un calque passe au bout de celui qui l'entoure ; un groupe va tout de suite au bout du
+        // document (PhotoCraft #27025). L'image d'un cadre y reste.
+        const bool atEnd = top ? holder - 1 == i : subtreeStart(holder) == s;
+        if (layer(i).group && !layer(i).frame) holder = -1;
+        else if (atEnd) holder = parentOf(holder);
     }
-    const int lowest = parent >= 0 ? subtreeStart(parent) : 0; // bas du frère le plus bas
-    return lowest != s && moveSubtree(i, lowest, depth(i)) >= 0;
+    const int d = holder >= 0 ? depth(holder) + 1 : 0;
+    if (top) {
+        const int highest = holder >= 0 ? holder - 1 : layerCount() - 1; // sommet du calque le plus haut
+        return (highest != i || d != depth(i)) && moveSubtree(i, highest - count + 1, d) >= 0;
+    }
+    const int lowest = holder >= 0 ? subtreeStart(holder) : 0; // bas du calque le plus bas
+    return (lowest != s || d != depth(i)) && moveSubtree(i, holder < 0 && layers_.front().background ? 1 : lowest, d) >= 0;
 }
 
 bool Document::reverseSelected()

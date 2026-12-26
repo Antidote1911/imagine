@@ -13163,6 +13163,29 @@ static void testClipGroupRules()
         }
         CHECK(shown(d) == m.want);
     }
+    // Au bout de son groupe, un calque en sort d'un cran ; un groupe va d'emblée au bout du document (PhotoCraft #27025)
+    {
+        const auto tree = [] {
+            img::Document t(8, 8);
+            t.addLayer("A");
+            t.addGroup("E");
+            t.addLayer("O");
+            t.addGroup("I");
+            for (const char* n : {"C", "X", "D"}) t.addLayer(n);
+            return t;
+        };
+        img::Document t = tree();
+        const auto place = [&](const char* n) { return std::pair{t.parentOf(at(t, n)), t.depth(at(t, n))}; };
+        CHECK(t.moveLayerToEdge(at(t, "X"), true) && t.parentOf(at(t, "X")) == at(t, "I") && at(t, "X") == at(t, "I") - 1);
+        CHECK(t.moveLayerToEdge(at(t, "X"), true) && place("X") == std::pair(at(t, "E"), 1) && at(t, "X") == at(t, "E") - 1);
+        CHECK(t.moveLayerToEdge(at(t, "X"), true) && place("X") == std::pair(-1, 0) && at(t, "X") == t.layerCount() - 1);
+        CHECK(!t.moveLayerToEdge(at(t, "X"), true) && t.validTree());
+        t = tree();
+        for (const int depth : {2, 1, 0}) CHECK(t.moveLayerToEdge(at(t, "X"), false) && t.depth(at(t, "X")) == depth);
+        CHECK(at(t, "X") == 0 && !t.moveLayerToEdge(0, false));
+        t = tree();
+        CHECK(t.moveLayerToEdge(at(t, "I"), false) && place("I") == std::pair(-1, 0) && t.subtreeStart(at(t, "I")) == 0 && t.validTree());
+    }
     img::Document d = stack("X B C1* C2*");
     CHECK(d.removeLayer(at(d, "B")) && shown(d) == "X C1 C2");
     d = stack("X B C1* C2*");
