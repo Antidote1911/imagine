@@ -23,34 +23,14 @@ constexpr float kSupplyExponent = 0.2357f;
 constexpr float kDryStep = 0.45f;
 constexpr float kDryFade = 170.0f;
 
-// Pixel prémultiplié 8 bits → RVBA droit 0..1
-std::array<float, 4> straight(const uint8_t* p)
+// Un pixel du trait (prémultiplié, 0 à 255) posé dans l'image : mêlé à celui d'avant dans la proportion de la sélection
+void store(uint8_t* p, const float* c) // un pixel entièrement sélectionné
 {
-    const float a = p[3] / 255.0f;
-    if (a <= 0) return {0, 0, 0, 0};
-    return {p[0] / 255.0f / a, p[1] / 255.0f / a, p[2] / 255.0f / a, a};
+    for (int k = 0; k < 4; ++k) p[k] = static_cast<uint8_t>(c[k] + 0.5f);
 }
-
-void store(uint8_t* p, const std::array<float, 4>& c)
+void store(uint8_t* p, const uint8_t* before, const float* c, float selected)
 {
-    const float a = std::clamp(c[3], 0.0f, 1.0f);
-    for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>(std::lround(std::clamp(c[k], 0.0f, 1.0f) * a * 255));
-    p[3] = static_cast<uint8_t>(std::lround(a * 255));
-}
-
-// Source sur destination, en RVBA droit ; transparence verrouillée : seule la couleur bouge
-void over(std::array<float, 4>& dst, const std::array<float, 4>& src, float k, bool lock)
-{
-    const float da = dst[3], sa = src[3] * k;
-    if (sa <= 0) return;
-    if (lock) {
-        for (int c = 0; c < 3; ++c) dst[c] += (src[c] - dst[c]) * sa;
-        return;
-    }
-    const float oa = sa + da * (1 - sa);
-    if (oa > 0)
-        for (int c = 0; c < 3; ++c) dst[c] = (src[c] * sa + dst[c] * da * (1 - sa)) / oa;
-    dst[3] = oa;
+    for (int k = 0; k < 4; ++k) p[k] = static_cast<uint8_t>(before[k] * (1 - selected) + c[k] * selected + 0.5f);
 }
 
 // Le pinceau tel que le mélangeur s'en sert
@@ -179,6 +159,72 @@ private:
 
 } // namespace
 
+// Les tuiles de travail sous un tampon, dans le repère du plan : n flottants par pixel. En RVB 8 bits, le pixel prémultiplié de
+// 0 à 255 ; ailleurs, les valeurs exactes, l'alpha à part
+struct MixerStroke::WorkView {
+    int tx, ty, across;
+    size_t n;
+    std::vector<WorkTile*> tiles;
+    WorkTile& tile(int cx, int cy) const { return *tiles[static_cast<size_t>(cy - ty) * static_cast<size_t>(across) + static_cast<size_t>(cx - tx)]; }
+    float* at(int x, int y) const
+    {
+        const int cx = floorDiv(x, kTile), cy = floorDiv(y, kTile);
+        return tile(cx, cy).px.data() +
+               (static_cast<size_t>(y - cy * kTile) * kTile + static_cast<size_t>(x - cx * kTile)) * n;
+    }
+    // Les pixels [x, right) de la ligne y, tuile par tuile : fn(x, nombre, valeurs)
+    template <class F> void row(int x, int right, int y, F fn) const
+    {
+        for (; x < right;) {
+            const int count = std::min(right, (floorDiv(x, kTile) + 1) * kTile) - x;
+            fn(x, count, at(x, y));
+            x += count;
+        }
+    }
+};
+
+MixerStroke::WorkView MixerStroke::open(Rect r)
+{
+    const DocumentColor* c = before_.color().get();
+    WorkView view{floorDiv(r.x, kTile), floorDiv(r.y, kTile), 0, c ? static_cast<size_t>(c->format.channels()) : 4, {}};
+    view.across = floorDiv(r.right() - 1, kTile) - view.tx + 1;
+    const int down = floorDiv(r.bottom() - 1, kTile) - view.ty + 1;
+    struct Todo {
+        size_t at;
+        std::shared_ptr<const WorkTile> from; // partagée avec une copie du trait ; nullptr : tuile neuve
+    };
+    std::vector<Todo> todo;
+    view.tiles.resize(static_cast<size_t>(view.across) * static_cast<size_t>(down));
+    for (size_t i = 0; i < view.tiles.size(); ++i) {
+        const int cx = view.tx + static_cast<int>(i) % view.across, cy = view.ty + static_cast<int>(i) / view.across;
+        std::shared_ptr<WorkTile>& t = work_[tileKey(cx, cy)];
+        if (!t || t.use_count() > 1) {
+            todo.push_back({i, t});
+            t = std::make_shared<WorkTile>();
+        }
+        view.tiles[i] = t.get();
+    }
+    parallelFor(todo.size(), [&](size_t k) {
+        WorkTile& t = *view.tiles[todo[k].at];
+        if (todo[k].from) {
+            t = *todo[k].from;
+            return;
+        }
+        t.px.assign(static_cast<size_t>(kTile) * kTile * view.n, 0.f);
+        const int cx = view.tx + static_cast<int>(todo[k].at) % view.across, cy = view.ty + static_cast<int>(todo[k].at) / view.across;
+        if (c) {
+            t.before = nativeOf(before_, cx, cy, *c);
+            if (t.before)
+                for (int y = 0; y < kTile; ++y) readNativeRow(*t.before, 0, y, kTile, &t.px[static_cast<size_t>(y) * kTile * view.n]);
+            return;
+        }
+        std::vector<uint8_t> px(static_cast<size_t>(kTile) * kTile * 4);
+        before_.readRect({cx * kTile, cy * kTile, kTile, kTile}, px.data(), kTile * 4);
+        for (size_t i = 0; i < px.size(); ++i) t.px[i] = px[i];
+    });
+    return view;
+}
+
 bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, const BrushSettings& brush, bool solid,
                         std::array<float, 4> foreground, bool loadAfter, float pressure, PenPose pen)
 {
@@ -257,6 +303,9 @@ MixerStroke::MixerStroke(Plane& target, const Plane* sample, const BrushSettings
     : target_(target), sample_(sample), m_(m), state_(state), bounds_(bounds), selection_(selection), lock_(lockTransparency), brush_(mixing(brush)),
       dabs_(target, brush_, Rgba8{}, false, bounds), texture_(tipTexture(brush_))
 {
+    const DocumentColor* c = target.pixels.color().get();
+    if (!c || c->format.sample == SampleType::U8 || !selection.empty()) before_ = target.pixels;
+    else exact_ = true;
 }
 
 Rect MixerStroke::begin(float x, float y, float pressure, PenPose pen)
@@ -368,27 +417,31 @@ Rect MixerStroke::dab(const Dab& d)
     const TipFrame frame(own.angle, own.flipX, own.flipY, own.projection);
 
     const Rect local = area.translated(-target_.x, -target_.y);
-    std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
-    target_.pixels.readRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+    const WorkView work = open(local);
 
     // Humidité : la couleur moyenne sous la forme, pondérée par sa couverture et son alpha, est ramassée
     if (wet > 0) {
         const Pickup got = pickUp(area, [&](int py, Pickup& row) {
-            for (int px = area.x; px < area.right(); ++px) {
-                const float w = mixerPickupWeight(shape[cell(px, py)]);
-                if (w <= 0) continue;
-                std::array<float, 4> c;
-                if (sample_) {
+            const auto add = [&row](float covered, const auto* c) { // un pixel prémultiplié, 0 à 255
+                const float w = mixerPickupWeight(covered), part = w / 255;
+                if (w <= 0) return;
+                for (size_t k = 0; k < 3; ++k) row.color[k] += static_cast<float>(c[k]) * part;
+                row.weight += w;
+                row.alpha += static_cast<float>(c[3]) * part;
+            };
+            const float* covered = &shape[cell(area.x, py)];
+            if (sample_) {
+                for (int px = area.x; px < area.right(); ++px, ++covered) {
+                    if (*covered <= 0) continue;
                     const Rgba8 p = sample_->pixelAt(px, py);
                     const uint8_t raw[4] = {p.r, p.g, p.b, p.a};
-                    c = straight(raw);
-                } else {
-                    c = straight(&buf[cell(px, py) * 4]);
+                    add(*covered, raw);
                 }
-                for (size_t k = 0; k < 3; ++k) row.color[k] += c[k] * w * c[3];
-                row.weight += w;
-                row.alpha += w * c[3];
+                return;
             }
+            work.row(local.x, local.right(), py - target_.y, [&](int, int n, const float* c) {
+                for (int i = 0; i < n; ++i, c += 4) add(*covered++, c);
+            });
         });
         const auto& acc = got.color;
         const float wsum = got.weight, asum = got.alpha;
@@ -415,30 +468,50 @@ Rect MixerStroke::dab(const Dab& d)
     paint[3] = 1;
     const float dep = std::min(strength, 1.0f) * flow;
     if (dep <= 0) return {};
+    std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
     std::atomic<bool> wrote = false;
+    const auto full = [](float v) { return std::clamp(v, 0.0f, 1.0f) * 255; };
+    const float solid[3] = {full(paint[0]), full(paint[1]), full(paint[2])};
     forRows(area, [&](int py) {
-        std::array<float, 4> laid = paint;
-        bool any = false;
-        for (int px = area.x; px < area.right(); ++px) {
-            float k = shape[cell(px, py)] * dep;
-            if (k <= 0) continue;
-            if (!selection_.empty()) k *= selection_.at(px, py) / 255.0f;
-            if (k <= 0) continue;
-            uint8_t* p = &buf[cell(px, py) * 4];
-            std::array<float, 4> under = straight(p);
-            if (lock_ && under[3] <= 0) continue;
-            if (!state_.tip.empty()) {
-                // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
-                const std::array<float, 4> loaded = loadAt(own, frame, px, py);
-                const float here = wr * loaded[3], sum = here + wp, local = loadStrength * loaded[3] + wp;
-                if (sum <= 1e-6f || local <= 1e-6f) continue;
-                for (int c = 0; c < 3; ++c) laid[c] = (loaded[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum;
-                k *= std::min(local, 1.0f) * flow / dep;
-            }
-            over(under, laid, k, lock_);
-            store(p, under);
-            any = true;
+        const size_t line = cell(area.x, py);
+        const Rect row{local.x, py - target_.y, local.w, 1};
+        const std::ptrdiff_t stride = static_cast<std::ptrdiff_t>(area.w) * 4;
+        target_.pixels.readRect(row, &buf[line * 4], stride);
+        thread_local std::vector<uint8_t> chosen, origin; // la sélection, et les pixels d'avant le trait
+        if (!selection_.empty()) {
+            origin.resize(static_cast<size_t>(stride));
+            before_.readRect(row, origin.data(), stride);
+            chosen.resize(static_cast<size_t>(area.w));
+            selection_.readRow(py, area.x, area.w, chosen.data());
         }
+        float laid[3] = {solid[0], solid[1], solid[2]};
+        bool any = false;
+        work.row(local.x, local.right(), row.y, [&](int x, int count, float* w) {
+            for (int i = x - local.x; i < x - local.x + count; ++i, w += 4) {
+                const size_t at = line + static_cast<size_t>(i);
+                float k = shape[at] * dep;
+                if (k <= 0 || (lock_ && w[3] <= 0)) continue;
+                if (!state_.tip.empty()) {
+                    // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
+                    const std::array<float, 4> loaded = loadAt(own, frame, area.x + i, py);
+                    const float here = wr * loaded[3], sum = here + wp, there = loadStrength * loaded[3] + wp;
+                    if (sum <= 1e-6f || there <= 1e-6f) continue;
+                    for (int c = 0; c < 3; ++c) laid[c] = full((loaded[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum);
+                    k *= std::min(there, 1.0f) * flow / dep;
+                }
+                k = std::min(k, 1.0f);
+                // Source sur destination ; transparence verrouillée : seule la couleur bouge
+                const float under = 1 - k, over = lock_ ? k * w[3] / 255 : k;
+                for (int c = 0; c < 3; ++c) w[c] = w[c] * under + laid[c] * over;
+                if (!lock_) w[3] = w[3] * under + 255 * k;
+                // La sélection dose le trait entier, pas chacun de ses tampons
+                const int selected = selection_.empty() ? 255 : chosen[static_cast<size_t>(i)];
+                if (!selected) continue;
+                if (selected == 255) store(&buf[at * 4], w);
+                else store(&buf[at * 4], &origin[static_cast<size_t>(i) * 4], w, static_cast<float>(selected) / 255);
+                any = true;
+            }
+        });
         if (any) wrote = true;
     });
     if (!wrote) return {};
@@ -462,8 +535,10 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
 
     // D'abord la couverture et ce que la forme ramasse, par bandes de lignes
     const Plane& from = sample_ ? *sample_ : target_;
+    std::optional<WorkView> work;
+    if (!exact_) work.emplace(open(local));
     std::optional<NativeRows> seen;
-    if (wet > 0) seen.emplace(from.pixels, c, area.translated(-from.x, -from.y));
+    if (wet > 0 && (exact_ || sample_)) seen.emplace(from.pixels, c, area.translated(-from.x, -from.y));
     std::vector<Pickup> rows(static_cast<size_t>(wet > 0 ? area.h : 0));
     const auto gather = [&](size_t band) {
         thread_local std::vector<float> line;
@@ -472,7 +547,10 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
             cover(py);
             if (wet <= 0) continue;
             line.resize(width * n);
-            seen->read(area.x - from.x, py - from.y, area.w, line.data());
+            if (seen) seen->read(area.x - from.x, py - from.y, area.w, line.data());
+            else
+                work->row(local.x, local.right(), py - target_.y,
+                          [&](int x, int count, const float* p) { std::copy_n(p, static_cast<size_t>(count) * n, &line[static_cast<size_t>(x - local.x) * n]); });
             Pickup& row = rows[static_cast<size_t>(py - area.y)];
             const float *covered = &shape[static_cast<size_t>(py - area.y) * width], *p = line.data();
             for (size_t i = 0; i < width; ++i, p += n) {
@@ -521,7 +599,14 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
         const int tx = tx0 + static_cast<int>(t) % across, ty = ty0 + static_cast<int>(t) / across;
         const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
         std::shared_ptr<const NativePixels> before; // jusqu'à ce que la tuile s'ouvre : seules celles que le tampon change le font
-        {
+        std::shared_ptr<const NativePixels> origin; // sous une sélection : la tuile d'avant le trait
+        thread_local std::vector<float> unpainted;
+        thread_local std::vector<uint8_t> chosen; // la sélection, ligne par ligne
+        if (work) {
+            if (!selection_.empty()) origin = work->tile(tx, ty).before;
+            unpainted.assign(static_cast<size_t>(part.w) * n, 0.f);
+            chosen.assign(static_cast<size_t>(part.w), 255);
+        } else {
             const std::scoped_lock held(creation);
             before = nativeOf(target_.pixels, tx, ty, c);
         }
@@ -547,7 +632,13 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
             while (right > left && covered[right - 1] <= 0) --right;
             if (left == right) continue;
             const int x = part.x - tx * kTile, y = ly - ty * kTile, py = ly + target_.y;
-            if (const NativePixels* now = writer ? &writer->pixels() : before.get()) readNativeRow(*now, x + left, y, right - left, line.data() + static_cast<size_t>(left) * n);
+            float* const kept = work ? work->at(part.x, ly) : nullptr;
+            if (kept) {
+                std::copy_n(kept + static_cast<size_t>(left) * n, static_cast<size_t>(right - left) * n, line.data() + static_cast<size_t>(left) * n);
+                if (!selection_.empty()) selection_.readRow(py, part.x + left + target_.x, right - left, chosen.data() + left);
+                if (origin && std::any_of(chosen.begin() + left, chosen.begin() + right, [](uint8_t v) { return v && v < 255; }))
+                    readNativeRow(*origin, x + left, y, right - left, unpainted.data() + static_cast<size_t>(left) * n);
+            } else if (const NativePixels* now = writer ? &writer->pixels() : before.get()) readNativeRow(*now, x + left, y, right - left, line.data() + static_cast<size_t>(left) * n);
             else std::fill_n(line.data() + static_cast<size_t>(left) * n, static_cast<size_t>(right - left) * n, 0.f);
             int run = left; // les pixels changés depuis celui-ci ne sont pas encore posés
             const auto put = [&](int end) {
@@ -571,15 +662,24 @@ Rect MixerStroke::dabExact(const DocumentColor& c, const Dab& d, Rect area, floa
                         paint = native(cell);
                         if (!mixAt(cell[3])) return false;
                     }
-                    float k = covered[i] * strength * flow;
-                    if (!selection_.empty()) k *= static_cast<float>(selection_.at(px, py)) / 255.0f;
+                    const float k = covered[i] * strength * flow;
                     if (k <= 0) return false;
                     const float under = lock_ ? 1 - k : p[a] * (1 - k), all = lock_ ? 1.0f : k + under;
                     for (size_t q = 0; q < a; ++q) p[q] = (paint[q] * k + p[q] * under) / all;
                     if (!real)
                         for (size_t q = 0; q < a; ++q) p[q] = std::clamp(p[q], 0.0f, 1.0f);
                     if (!lock_) p[a] = all;
-                    return true;
+                    if (!kept) return true;
+                    std::copy_n(p, n, kept + static_cast<size_t>(i) * n);
+                    // La sélection dose le trait entier, pas chacun de ses tampons
+                    const int selected = chosen[static_cast<size_t>(i)];
+                    if (selected && selected < 255) {
+                        const float* const o = unpainted.data() + static_cast<size_t>(i) * n;
+                        const float s = static_cast<float>(selected) / 255, was = lock_ ? 1 - s : o[a] * (1 - s), now = lock_ ? s : p[a] * s;
+                        for (size_t q = 0; q < a; ++q) p[q] = was + now > 0 ? (o[q] * was + p[q] * now) / (was + now) : p[q];
+                        if (!lock_) p[a] = was + now;
+                    }
+                    return selected > 0;
                 };
                 if (!laid()) put(i);
             }

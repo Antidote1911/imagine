@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace img {
@@ -127,6 +128,16 @@ private:
     // cover(ligne) calcule la couverture d'une ligne du tampon
     Rect dabExact(const DocumentColor& c, const Dab& d, Rect area, float amount, const std::function<void(int)>& cover);
 
+    // Le trait se peint en flottants, sans la sélection, sur ses propres tuiles ; le calque reçoit à chaque tampon son mélange
+    // avec les pixels d'avant, dans la proportion de la sélection. Ni l'arrondi ni la sélection ne se répètent ainsi d'un
+    // tampon au suivant (PhotoCraft). Une copie du trait partage ces tuiles et ne recopie que celles qu'elle change.
+    struct WorkTile {
+        std::vector<float> px;
+        std::shared_ptr<const NativePixels> before; // hors RVB 8 bits : la tuile d'avant le trait
+    };
+    struct WorkView;
+    WorkView open(Rect r); // les tuiles sous ce rectangle du plan, prêtes à peindre
+
     Plane& target_;
     const Plane* sample_;
     MixerSettings m_;
@@ -146,6 +157,9 @@ private:
     PenPose pen_{};
     float lastX_ = 0, lastY_ = 0, lastP_ = 1, spacing_ = 1, carry_ = 0, travelled_ = 0;
     double time_ = 0, timeAcc_ = 0;
+    TileBuffer before_; // les pixels d'avant le trait
+    std::unordered_map<uint64_t, std::shared_ptr<WorkTile>> work_;
+    bool exact_ = false; // 16 ou 32 bits sans sélection : le calque tient lui-même les valeurs du trait
     bool hasLast_ = false;
     float dabX_ = 0, dabY_ = 0;
 };

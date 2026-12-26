@@ -19267,6 +19267,51 @@ static void testRetouchVisible()
     CHECK(grey.pixelAt(30, 14).r > 100 && grey.pixelAt(14, 30).r == 100);
 }
 
+// La sélection dose le trait entier du Pinceau mélangeur et non chacun de ses tampons ; en 8 bits, le trait se calcule en flottants
+static void testMixerSelectionOnce()
+{
+    using namespace img;
+    const Rect all{0, 0, 300, 80};
+    const auto paint = [&](bool deep, const Mask& selection, float flow, bool locked) {
+        Plane p;
+        if (deep) {
+            DocumentColor c;
+            c.format.sample = SampleType::U16;
+            p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+        }
+        p.pixels.fillRect(all, {40, 90, 200, 255});
+        p.pixels.fillRect({200, 0, 100, 80}, {60, 30, 90, 128});
+        MixerState st;
+        st.load({0.8f, 0.2f, 0.1f, 1});
+        MixerStroke stroke(p, nullptr, BrushSettings{.size = 40, .hardness = 0.5f, .spacing = 0.05f}, {.wet = 0.4f, .load = 1, .mix = 0.5f, .flow = flow}, st, all, selection, locked);
+        stroke.begin(30, 40);
+        stroke.lineTo(270, 40);
+        std::vector<uint8_t> out(300 * 80 * 4);
+        p.pixels.readRect(all, out.data(), 300 * 4);
+        return out;
+    };
+    const Mask none;
+    std::vector<uint8_t> values(300 * 80);
+    for (size_t i = 0; i < values.size(); ++i) values[i] = static_cast<uint8_t>(i % 3 * 64);
+    const Mask soft = Mask::fromBytes(300, 80, values.data(), 300);
+    for (const bool deep : {false, true})
+        for (const bool locked : {false, true}) {
+            const auto whole = paint(deep, none, 0.5f, locked), part = paint(deep, soft, 0.5f, locked), before = paint(deep, none, 0, locked);
+            int worst = 0, moved = 0;
+            for (size_t i = 0; i < whole.size(); ++i) {
+                const float s = static_cast<float>(i / 4 % 300 % 3 * 64) / 255;
+                worst = std::max(worst, std::abs(part[i] - static_cast<int>(std::lround(static_cast<float>(before[i]) * (1 - s) + static_cast<float>(whole[i]) * s))));
+                moved = std::max(moved, std::abs(whole[i] - before[i]));
+            }
+            CHECK(worst <= 1 && moved > 60);
+        }
+    // Un flux faible : l'arrondi de chaque tampon ne retient plus la couleur en 8 bits
+    const auto flat = paint(false, none, 0.02f, false), deep = paint(true, none, 0.02f, false);
+    int worst = 0;
+    for (size_t i = 0; i < flat.size(); ++i) worst = std::max(worst, std::abs(flat[i] - deep[i]));
+    CHECK(worst <= 1);
+}
+
 static void testMixer()
 {
     const Mask none;
@@ -51433,6 +51478,7 @@ static void testFrequencySeparation()
     X(testRenderArt) \
     X(testPatternStampOptions) \
     X(testRetouchVisible) \
+    X(testMixerSelectionOnce) \
     X(testMixer) \
     X(testSelectionBrush) \
     X(testArtHistory) \
