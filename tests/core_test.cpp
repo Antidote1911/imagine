@@ -24656,6 +24656,24 @@ static void testActionsAtn()
             const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
             CHECK(written.own.empty() && back.size() == 1 && back[0].actions[0].steps[0].command == s.command && back[0].actions[0].steps[0].values == values);
         }
+        // Le nom, l'opacité, le mode et la couleur que l'étape donne au calque, seuls ou ensemble, dans les deux sens
+        for (const bool copy : {true, false})
+            for (const bool all : {true, false}) {
+                Descriptor layer("Lyr "), d;
+                layer.with("Nm  ", Value::str("Copie"));
+                if (all) layer.with("Opct", Value::unit("#Prc", 40)).with("Md  ", Value::enumeration("BlnM", "Mltp")).with("Clr ", Value::enumeration("Clr ", "Rd  "));
+                d.with("Nw  ", Value::obj(layer)).with("Usng", Value::enumeration("ArSl", "Slct"));
+                if (copy) d.with("Cpy ", Value::boolean(true));
+                const ActionStep s = one(item("Mk  ", d));
+                CHECK(s.command == (copy ? "layer.new.layerViaCopy" : "layer.new.layerViaCut") && s.values.size() == 2 && s.values[0] == atn::kSelectedPixels);
+                const auto look = s.values.size() == 2 ? atn::op({s.values[1]}) : std::nullopt;
+                CHECK(look && look->text == "Copie" && look->v[1] == (all ? 40 : -1) && look->v[0] == (all ? double(BlendMode::Multiply) : -1) && look->v[4] == (all ? 1 : -1));
+                ActionStep plain = s;
+                plain.photoshop.clear();
+                atn::Report written;
+                const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {plain}}}}}, written), report);
+                CHECK(written.own.empty() && back.size() == 1 && back[0].actions[0].steps[0].command == s.command && back[0].actions[0].steps[0].values == s.values);
+            }
     }
 
     // Contracter et Étendre gardent le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973, #26985)

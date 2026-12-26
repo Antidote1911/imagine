@@ -1247,8 +1247,16 @@ Mapped newObjectStep(const Descriptor& d, const Descriptor& fresh)
 {
     if (fresh.classId == "Lyr " && only(d, {"Nw  "})) return newLayerStep(fresh);
     // L'évènement nomme les pixels sélectionnés : la copie les prend aussi à une forme (PhotoCraft #27743)
-    if (fresh.classId == "Lyr " && fresh.items.empty() && only(d, {"Nw  ", "Usng", "Cpy "}) && d.enumValue("Usng") == "Slct")
-        return d.flag("Cpy ", false) ? Mapped{stepOf("layer.new.layerViaCopy", {kSelectedPixels})} : Mapped{stepOf("layer.new.layerViaCut")};
+    if (fresh.classId == "Lyr " && only(d, {"Nw  ", "Usng", "Cpy "}) && d.enumValue("Usng") == "Slct") {
+        const char* command = d.flag("Cpy ", false) ? "layer.new.layerViaCopy" : "layer.new.layerViaCut";
+        if (fresh.items.empty()) return d.flag("Cpy ", false) ? Mapped{stepOf(command, {kSelectedPixels})} : Mapped{stepOf(command)};
+        // Le nom, l'opacité, le mode et la couleur donnés au nouveau calque ; -1 : celui d'une copie sans réglage
+        const auto o = optionsOf(fresh);
+        if (!only(fresh, {"Nm  ", "Opct", "Md  ", "Clr "}) || !o) return {};
+        const Op look{.kind = Op::Kind::NewLayer, .v = {fresh.get("Md  ") ? double(o->mode) : -1., fresh.get("Opct") ? percentOf(fresh, "Opct", 100) : -1., 0, 0, fresh.get("Clr ") ? double(o->color) : -1.},
+                      .text = fresh.text("Nm  ").value_or("")};
+        return {stepOf(command, {kSelectedPixels, value(look)})};
+    }
     if (fresh.classId == "AdjL" && only(d, {"Nw  "})) return adjustmentLayerStep(fresh);
     if (fresh.classId == "Dcmn" && only(d, {"Nw  ", "DocI"})) return newDocumentStep(fresh);
     if (fresh.classId == "Chnl" && only(d, {"Nw  "})) {
@@ -2748,9 +2756,16 @@ std::optional<Event> settingsEvent(const ActionStep& s)
     const auto o = op(s.values);
     // Groupe et copie d'un calque, au nom donné ou à celui de Photoshop
     if (s.command == "layer.new.group" && !s.values.empty() && s.values[0] == kGroupBelow) return std::nullopt; // Photoshop le poserait au-dessus
-    if (s.command == "layer.new.layerViaCopy" && !s.values.empty() && s.values[0] == kSelectedPixels) {
-        Descriptor d;
-        d.with("Nw  ", Value::obj(Descriptor("Lyr "))).with("Usng", Value::enumeration("ArSl", "Slct")).with("Cpy ", Value::boolean(true));
+    if ((s.command == "layer.new.layerViaCopy" || s.command == "layer.new.layerViaCut") && !s.values.empty() && s.values[0] == kSelectedPixels) {
+        Descriptor d, layer("Lyr ");
+        if (const auto look = s.values.size() > 1 ? op({s.values[1]}) : std::nullopt; look && look->kind == Op::Kind::NewLayer) {
+            if (!look->text.empty()) layer.with("Nm  ", Value::str(look->text));
+            if (look->v[1] >= 0) layer.with("Opct", Value::unit("#Prc", look->v[1]));
+            if (look->v[0] >= 0) layer.with("Md  ", blendValue(static_cast<BlendMode>(static_cast<int>(look->v[0]))));
+            if (const int k = static_cast<int>(look->v[4]); k >= 0 && k < static_cast<int>(std::size(kLabels))) layer.with("Clr ", Value::enumeration("Clr ", kLabels[k]));
+        }
+        d.with("Nw  ", Value::obj(std::move(layer))).with("Usng", Value::enumeration("ArSl", "Slct"));
+        if (s.command == "layer.new.layerViaCopy") d.with("Cpy ", Value::boolean(true));
         return Event{"Mk  ", "make", "Make", std::move(d)};
     }
     if (s.command == "layer.new.group" || s.command == "layer.duplicate") {

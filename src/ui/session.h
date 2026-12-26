@@ -528,7 +528,14 @@ public:
     // sélection, tout le calque) vont sur un nouveau calque au-dessus, et la sélection est désactivée. Sans
     // sélection, « par Copier » duplique le calque ; une forme seule est copiée entière, encore modifiable, et la
     // sélection reste, sauf si `pixels` demande ses pixels (PhotoCraft #27743). Faux si la zone sélectionnée est vide.
-    bool layerVia(bool cut, img::Rgba8 background, bool pixels = false);
+    // look : ce qu'une action donne au nouveau calque, dans le même état ; -1 ou vide : non donné
+    struct ViaLook {
+        QString name;
+        double opacity = -1; // en %
+        int blend = -1, color = -1;
+    };
+    bool layerVia(bool cut, img::Rgba8 background, bool pixels = false) { return layerVia(cut, background, pixels, ViaLook()); }
+    bool layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look);
     // Fichier › Scripts : rend le nombre de calques supprimés ou de masques aplatis (rien : pas d'état d'historique)
     int deleteEmptyLayers();
     int flattenAllMasks();

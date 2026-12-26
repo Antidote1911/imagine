@@ -9042,8 +9042,14 @@ int Session::flattenAllMasks()
     return n;
 }
 
-bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels)
+bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look)
 {
+    const auto dress = [&look](img::Layer& l) {
+        if (!look.name.isEmpty()) l.name = look.name.toStdString();
+        if (look.opacity >= 0) l.opacity = static_cast<uint8_t>(qRound(std::min(look.opacity, 100.) * 2.55));
+        if (look.blend >= 0) l.blend = static_cast<img::BlendMode>(look.blend);
+        if (look.color >= 0) l.color = static_cast<uint8_t>(look.color);
+    };
     img::Layer* layer = doc_.activeLayer();
     if (!layer) return false;
     const bool wholeShape = doc_.hasSelection() && !cut && !pixels && layer->shape && doc_.selectedLayers().size() == 1;
@@ -9051,6 +9057,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels)
     if ((!doc_.hasSelection() || wholeShape) && !cut) {
         if (!doc_.duplicateSelected(copySuffix())) return false;
         if (wholeShape) doc_.activeLayer()->locks = 0;
+        dress(*doc_.activeLayer());
         emit layersChanged();
         emit pixelsChanged(docRect());
         commit(label);
@@ -9094,6 +9101,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels)
     l.opacity = opacity;
     l.blend = blend;
     l.style = style;
+    dress(l);
     if (exact.pixels.color()) l.pixels = std::move(exact.pixels);
     else l.pixels.writeRect(area, px.data(), area.w * 4);
     if (!sel.empty()) {

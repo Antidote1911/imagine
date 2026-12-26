@@ -14499,7 +14499,11 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     if (step.values[0] == img::atn::kSelectedPixels) { // Calque par Copier d'après les pixels sélectionnés, même d'une forme
         Session* s = idleSession();
         updateActions();
-        return s && commands_.value(QStringLiteral("layer.new.layerViaCopy"))->isEnabled() && s->layerVia(false, {}, true);
+        const bool cut = step.command == "layer.new.layerViaCut";
+        Session::ViaLook look; // le nom, l'opacité, le mode et la couleur que l'étape donne
+        if (const auto o = step.values.size() > 1 ? img::atn::op({step.values[1]}) : std::nullopt; o && o->kind == img::atn::Op::Kind::NewLayer)
+            look = {QString::fromStdString(o->text), o->v[1], static_cast<int>(o->v[0]), std::min(static_cast<int>(o->v[4]), 11)};
+        return s && commands_.value(QString::fromStdString(step.command))->isEnabled() && s->layerVia(cut, s->docColor(toRgba8(tools_.background)), true, look);
     }
     if (step.values[0] == img::atn::kGroupBelow) {
         if (step.dialog) return std::nullopt; // sa boîte s'ouvre

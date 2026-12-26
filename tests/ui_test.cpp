@@ -35897,6 +35897,20 @@ private slots:
         QVERIFY(!d.activeLayer()->shape && !d.hasSelection());
         QCOMPARE(d.activeLayer()->pixels.pixel(20 - d.activeLayer()->x, 20 - d.activeLayer()->y), (img::Rgba8{255, 0, 0, 255}));
         QCOMPARE(d.activeLayer()->pixels.pixel(30 - d.activeLayer()->x, 30 - d.activeLayer()->y).a, 0);
+        // Le nom, l'opacité, le mode et la couleur que l'étape donne au calque, par Copier comme par Couper
+        for (const bool cut : {false, true}) {
+            s->setActiveLayer(0);
+            s->combineSelection(selection, img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            const int steps = s->history().index();
+            const std::string look = img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::NewLayer, .v = {double(img::BlendMode::Multiply), 40, 0, 0, 3}, .text = "Extrait"});
+            QVERIFY(w.findChild<ActionsPanel*>()->playSteps({img::ActionStep{.command = cut ? "layer.new.layerViaCut" : "layer.new.layerViaCopy", .values = {img::atn::kSelectedPixels, look}}}));
+            QCOMPARE(s->history().index(), steps + 1);
+            const img::Layer& l = *d.activeLayer();
+            QCOMPARE(l.name, std::string("Extrait"));
+            QVERIFY(l.opacity == 102 && l.blend == img::BlendMode::Multiply && l.color == 3 && !d.hasSelection());
+            QCOMPARE(l.pixels.pixel(20 - l.x, 20 - l.y), (img::Rgba8{255, 255, 255, 255}));
+            s->undo();
+        }
     }
 
     void moveSelectionOutline()
