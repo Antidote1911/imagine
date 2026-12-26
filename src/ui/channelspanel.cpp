@@ -280,8 +280,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         const bool alt = addMods_ & Qt::AltModifier;
         addMods_ = {};
         if (alt) emit newChannelRequested(); // Alt : la boîte d'abord
-        else if (session_->newChannel(QString())) {
-            const img::AlphaChannel fresh;
+        else if (const img::AlphaChannel fresh = newChannelStart(QString()); session_->newChannel(fresh)) {
             recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(fresh.selectedAreas), fresh.color[0], fresh.color[1], fresh.color[2], std::round(fresh.opacity * 100)}});
         }
     });

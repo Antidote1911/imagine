@@ -8668,6 +8668,7 @@ bool Session::newChannel(const img::AlphaChannel& options)
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
+    if (c.selectedAreas) c.plane = img::LayerMask(255); // rien de sélectionné : blanche (PhotoCraft #17641)
     commitNewChannel(std::move(c), tr("Nouvelle couche"));
     return true;
 }

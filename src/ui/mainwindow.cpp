@@ -1660,20 +1660,18 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::newChannelRequested, this, [this] {
         Session* s = idleSession();
         if (!s || !s->admitChannel()) return;
-        img::AlphaChannel start;
-        start.name = s->nextChannelName().toStdString();
-        const auto o = askNewChannel(this, start);
-        if (o && s->newChannel(*o))
-            recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
+        const auto o = askNewChannel(this, newChannelStart(s->nextChannelName()));
+        if (!o || !s->newChannel(*o)) return;
+        rememberNewChannel(*o);
+        recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
     });
     connect(channelsPanel_, &ChannelsPanel::saveSelectionRequested, this, [this] {
         const QPointer<Session> s = idleSession();
         if (!s || !s->doc().hasSelection() || !s->admitChannel()) return;
-        img::AlphaChannel start;
-        start.name = s->nextChannelName().toStdString();
-        const auto o = askNewChannel(this, start);
-        if (o && s && s == idleSession() && s->saveSelection(*o)) // la boîte d'une autre image n'écrit pas dans celle-ci
-            recorder::add({.kind = recorder::Kind::SaveSelection, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
+        const auto o = askNewChannel(this, newChannelStart(s->nextChannelName()));
+        if (!o || !s || s != idleSession() || !s->saveSelection(*o)) return; // la boîte d'une autre image n'écrit pas dans celle-ci
+        rememberNewChannel(*o);
+        recorder::add({.kind = recorder::Kind::SaveSelection, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
     });
     connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
         Session* s = idleSession();
@@ -6272,6 +6270,7 @@ void MainWindow::channelOptions(int index)
     const bool own = index == s->alphaTarget();
     s->setChannelOptions(index, *o, label);
     if (quick || o->spot) return;
+    rememberNewChannel(*o);
     if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = name});
     recorder::add({.kind = recorder::Kind::ChannelOptions, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
 }

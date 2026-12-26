@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSettings>
 #include <QSet>
 #include <QSpinBox>
 #include <QToolButton>
@@ -220,6 +221,26 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
 std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, false); }
 std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, true); }
 std::optional<img::AlphaChannel> askNewChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, false, true); }
+
+img::AlphaChannel newChannelStart(const QString& name)
+{
+    img::AlphaChannel c;
+    c.name = name.toStdString();
+    const QStringList kept = QSettings().value(QStringLiteral("channels/newChannel")).toStringList();
+    if (kept.size() != 5) return c;
+    c.selectedAreas = kept[0] == QLatin1String("1");
+    for (qsizetype k = 0; k < 3; ++k) c.color[static_cast<size_t>(k)] = std::clamp(kept[k + 1].toFloat(), 0.f, 1.f);
+    c.opacity = std::clamp(kept[4].toFloat(), 0.f, 1.f);
+    return c;
+}
+
+void rememberNewChannel(const img::AlphaChannel& c)
+{
+    QStringList kept{c.selectedAreas ? QStringLiteral("1") : QStringLiteral("0")};
+    for (const float v : c.color) kept << QString::number(v);
+    kept << QString::number(c.opacity);
+    QSettings().setValue(QStringLiteral("channels/newChannel"), kept);
+}
 
 std::optional<DuplicateChannel> askDuplicateChannel(QWidget* parent, const QString& channel, const QStringList& documents, int own)
 {

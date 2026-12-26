@@ -35,6 +35,10 @@ std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::A
 // Nouvelle couche… (menu du panneau, Alt + clic sur « Créer une couche ») : nom, La couleur indique (zones masquées
 // ou sélectionnées), couleur et opacité (PhotoCraft #11451)
 std::optional<img::AlphaChannel> askNewChannel(QWidget* parent, const img::AlphaChannel& start);
+// Une nouvelle couche alpha, par le bouton comme par la boîte, prend La couleur indique, la couleur et l'opacité validées en
+// dernier dans Nouvelle couche ou les Options d'une couche alpha, d'un document et d'un lancement à l'autre (PhotoCraft #27561)
+img::AlphaChannel newChannelStart(const QString& name);
+void rememberNewChannel(const img::AlphaChannel& confirmed);
 // Nouvelle couche de ton direct… : le nom, la couleur et la densité de l'encre
 std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start);
 

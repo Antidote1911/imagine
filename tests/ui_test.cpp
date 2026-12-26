@@ -35122,6 +35122,9 @@ private slots:
     // changer l'ordre ou sur un bouton du bas (PhotoCraft channels_panel, #11451)
     void channelsReorderAndNew()
     {
+        const QString kept = QStringLiteral("channels/newChannel"); // les derniers réglages validés
+        const auto restore = qScopeGuard([&] { QSettings().remove(kept); });
+        QSettings().remove(kept);
         MainWindow w;
         w.resize(1600, 900);
         w.show();
@@ -35161,6 +35164,7 @@ private slots:
         QTest::mouseClick(add, Qt::LeftButton, Qt::AltModifier);
         QTRY_COMPARE(d.channels.size(), size_t(1));
         QVERIFY(d.channels[0].selectedAreas && std::abs(d.channels[0].opacity - 0.7f) < 1e-3f);
+        QCOMPARE(int(d.channels[0].plane.value(5, 5)), 255); // zones sélectionnées, rien de sélectionné : blanche (PhotoCraft #17641)
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouvelle couche"));
         // Un clic simple : tout de suite, sans boîte
         add->click();
@@ -35168,6 +35172,8 @@ private slots:
         QCOMPARE(d.channels.size(), size_t(3));
         QCOMPARE(QString::fromStdString(d.channels[2].name), QStringLiteral("Alpha 3"));
         QCOMPARE(s->alphaTarget(), 2);
+        // Il reprend les réglages validés dans la boîte (PhotoCraft #27561)
+        for (size_t k = 1; k < 3; ++k) QVERIFY(d.channels[k].selectedAreas && std::abs(d.channels[k].opacity - 0.7f) < 1e-3f);
         QTRY_COMPARE(list->count(), 7);
         const auto rowCenter = [&](int row) { return list->visualItemRect(list->item(row)).center(); };
         const auto drag = [&](int row, QPoint to) {
