@@ -15591,6 +15591,14 @@ Do you want to continue?</translation>
         <translation>Auto-Collapse Iconic Panels</translation>
     </message>
     <message>
+        <source>Afficher automatiquement les panneaux masqués</source>
+        <translation>Auto-Show Hidden Panels</translation>
+    </message>
+    <message>
+        <source>Options d&apos;interface…</source>
+        <translation>Interface Options…</translation>
+    </message>
+    <message>
         <source>Message</source>
         <translation>Message</translation>
     </message>

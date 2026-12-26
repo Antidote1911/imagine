@@ -47035,6 +47035,59 @@ private slots:
         w.contextChoice_.clear();
     }
 
+    // Le menu de la bande de tête d'une colonne finit par les réglages de l'espace de travail et la page des Préférences
+    // qui les porte (PhotoCraft #11405, #27840)
+    void columnMenuPreferences()
+    {
+        QSettings().remove(QStringLiteral("window/docks"));
+        QSettings().remove(QStringLiteral("prefs/autoShowHiddenPanels"));
+        const auto reset = qScopeGuard([] { QSettings().remove(QStringLiteral("prefs/autoShowHiddenPanels")); });
+        MainWindow w;
+        w.resize(1400, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(100, 80, true);
+        QWidget* header = nullptr;
+        const auto shown = [&] {
+            for (QWidget* h : w.findChildren<QWidget*>(QStringLiteral("columnHeader")))
+                if (h->isVisible()) header = h;
+            return header != nullptr;
+        };
+        QTRY_VERIFY(shown());
+        const auto choose = [&](const QString& text) {
+            bool found = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu) return;
+                for (QAction* a : menu->actions())
+                    if (a->text() == text) {
+                        found = true;
+                        a->trigger();
+                    }
+                menu->close();
+            });
+            QContextMenuEvent e(QContextMenuEvent::Mouse, QPoint(5, 5), header->mapToGlobal(QPoint(5, 5)));
+            QApplication::sendEvent(header, &e);
+            return found;
+        };
+        QVERIFY(Preferences::load().autoShowHiddenPanels);
+        QVERIFY(choose(QStringLiteral("Afficher automatiquement les panneaux masqués")));
+        QVERIFY(!Preferences::load().autoShowHiddenPanels);
+        QString page;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            watch.stop();
+            if (auto* pages = dlg->findChild<QListWidget*>(QStringLiteral("preferencesPages"))) page = pages->currentItem()->text();
+            dlg->reject();
+        });
+        watch.start(20);
+        QVERIFY(choose(QStringLiteral("Options d'interface…")));
+        QTRY_COMPARE(page, QStringLiteral("Espace de travail"));
+        w.close();
+    }
+
     // Panneaux masqués par Tab ou par le plein écran : le pointeur au bord les fait reparaître sur l'image, qui ne bouge pas
     void hiddenPanelsAtTheEdge()
     {

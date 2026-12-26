@@ -538,6 +538,17 @@ void MainWindow::columnMenu(QPoint at, const QString& label, const std::function
     });
     a->setCheckable(true);
     a->setChecked(prefs_.autoCollapseIconPanels);
+    QAction* show = menu.addAction(tr("Afficher automatiquement les panneaux masqués"), this, [this](bool on) {
+        prefs_.autoShowHiddenPanels = on;
+        prefs_.save();
+        if (chromeAltered_) updateChrome();
+    });
+    show->setCheckable(true);
+    show->setChecked(prefs_.autoShowHiddenPanels);
+    // Les Préférences s'ouvrent à la page des deux réglages d'au-dessus (PhotoCraft #27840)
+    menu.addAction(tr("Options d'interface…"), this, [this] {
+        QTimer::singleShot(0, this, [this] { openPreferences(int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.workspace")))); });
+    });
     menu.exec(at);
 }
 
