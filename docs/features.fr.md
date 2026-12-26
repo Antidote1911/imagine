@@ -452,8 +452,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Pour déplacer une forme, appuyez sur **V** et faites-la glisser. Son fond et son contour
   suivent le tracé bleu. Les flèches déplacent la forme d’un pixel, **Maj + flèche** de dix pixels.
-- Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) et
+- Outil Déplacement avec une sélection : tiré depuis l’intérieur, il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) et
   les garde entiers, même hors du document, jusqu'à la désélection, un changement d'outil ou Entrée ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
+- Tiré depuis l'extérieur de la sélection, l'outil Déplacement prend le calque entier, et la sélection le suit. Alt copie le calque.
+- **Pipette** › Échantillon : Calque actif (la couleur sous son masque), Actif et inférieurs, Tous les calques, avec ou sans les réglages.
+- **Calque par Copier** sur une forme avec une sélection copie la forme entière, encore modifiable.
+- Outil Plan de travail : un clic droit dans un plan liste les calques sous le pointeur, avec leurs groupes.
+- **Effacer le style de calque** remet aussi le mode de fusion, l'opacité et le fond.
 - Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Calque › Disposition déplace plusieurs calques choisis ensemble, avec leurs calques écrêtés et leurs groupes

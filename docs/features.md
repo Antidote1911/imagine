@@ -409,8 +409,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Press **V** and drag a shape to move it. Its fill and stroke follow the blue path.
   The arrow keys move the shape by one pixel. Hold **Shift** to move it by ten pixels.
-- Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them) and keeps them whole,
+- Move tool with a selection: dragged from inside it, moves the selected pixels (Alt duplicates them, arrow keys nudge them) and keeps them whole,
   even outside the document, until you deselect, switch tools or press Enter; without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
+- Dragged from outside the selection, the Move tool takes the whole layer, and the selection follows. Alt copies the layer.
+- **Eyedropper** › Sample: Current Layer (its color under the mask), Current & Below, All Layers, with or without adjustments.
+- **Layer Via Copy** on a shape layer with a selection copies the whole shape, still editable.
+- Artboard tool: right-click inside a board to list the layers under the pointer, with their groups.
+- **Clear Layer Style** also resets the blend mode, opacity and fill.
 - In a Multichannel document, the Move tool moves the background with all its inks.
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Layer › Arrange moves several selected layers together, with their clipped layers and groups

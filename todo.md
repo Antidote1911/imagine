@@ -38,6 +38,20 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
+### Après la version 0.45.0
+
+- [x] Nouveautés de PhotoCraft jusqu'à be38fb56c6, série 287 :
+      - outil Déplacement avec une sélection : dehors, il choisit et déplace les calques entiers et la sélection (#27053) ;
+      - Calque par Copier d'une forme entière (#27743), copie numérotée qui continue le compte (#32914) ;
+      - saisie d'un texte : clavier rendu après un clic (#33033), commandes sur le calque grisées (#32918) ;
+      - outil Plan de travail : plan verrouillé (#33171), calques au clic droit (#33167, #9951) ;
+      - Pipette : liste « Échantillon » (#32943, #32953) ; Retirer refusé en Couleurs indexées (#32973) ;
+      - rangée, colonne et rectangle qui ne laissent rien (#33061) ; Bitmap au plus proche (#28980) ;
+      - Effacer le style de calque et ses options de fusion (#30517) ; étoiles de Rechercher une police (#29862) ;
+      - documents faits par une commande non enregistrés (#29212) ; noms d'historique (#30570, #31859, #26923, #29021).
+- [ ] À vérifier sur un écran : clavier rendu au texte après un clic ou une boîte, sous Wayland et Windows (série 287).
+- [ ] Action « Calque par Copier » avec un nom, une opacité ou un mode : pas lue (série 287).
+
 ### Version 0.45.0
 
 - [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, interface, série 256 :
