@@ -15960,6 +15960,54 @@ static void testRetouch()
             }
     }
     {
+        // Trouver les contours (PhotoCraft #33286) : la peinture faiblit avec l'écart de couleur et s'arrête aux marches franches,
+        // même dans la Tolérance. Un clic, pointe nette de 100 px, valeurs relevées dans Photoshop
+        using C = std::array<int, 3>;
+        const C ground{220, 30, 30};
+        const auto fill = [](img::Layer& l, int x0, int x1, const C& c) {
+            l.pixels.fillRect({x0, 0, x1 - x0, 120}, {static_cast<uint8_t>(c[0]), static_cast<uint8_t>(c[1]), static_cast<uint8_t>(c[2]), 255});
+        };
+        const auto click = [](img::Layer l, float x) {
+            img::BrushSettings tip;
+            tip.size = 100, tip.hardness = 1, tip.spacing = 0.25f, tip.pressureSize = false;
+            img::RetouchSettings rs{.kind = img::RetouchKind::ColorReplace, .mode = img::BlendMode::Color, .finger = {0, 0, 255, 255}};
+            rs.limits = img::ReplaceLimits::FindEdges, rs.tolerance = 0.3f;
+            img::RetouchStroke(l, tip, rs, {0, 0, 500, 120}).begin(x, 60, 1);
+            return l;
+        };
+        const auto near = [](const img::Layer& l, int x, const C& want, int within) {
+            const img::Rgba8 p = l.pixels.pixel(x, 60);
+            return std::abs(p.r - want[0]) <= within && std::abs(p.g - want[1]) <= within && std::abs(p.b - want[2]) <= within;
+        };
+        img::Layer ramp;
+        fill(ramp, 200, 300, ground);
+        for (int x = 300; x < 500; ++x) {
+            const double t = (x - 300) / 199.0;
+            fill(ramp, x, x + 1, {static_cast<int>(std::lround(220 + 35 * t)), static_cast<int>(std::lround(30 + 225 * t)), static_cast<int>(std::lround(30 + 225 * t))});
+        }
+        const img::Layer faded = click(ramp, 320);
+        for (const auto& [x, want] : std::initializer_list<std::pair<int, C>>{{285, {98, 59, 209}}, {326, {94, 91, 252}}, {338, {128, 97, 218}}, {350, {162, 104, 187}}, {362, {189, 111, 163}}, {368, {201, 114, 152}}})
+            CHECK(near(faded, x, want, 8));
+        // Un trait de 4 px : son rouge, ce qu'il devient, ce qui est derrière lui
+        for (const auto& [line, on, behind] : std::initializer_list<std::tuple<int, C, C>>{
+                 {160, {160, 30, 30}, ground}, {190, {162, 36, 78}, ground}, {200, {129, 46, 146}, {189, 37, 75}}, {210, {91, 58, 214}, {119, 54, 178}}}) {
+            img::Layer l;
+            fill(l, 0, 300, ground);
+            fill(l, 148, 152, {line, 30, 30});
+            const int past = behind == ground ? 0 : 12;
+            CHECK(near(click(l, 180), 138, behind, past));
+            const img::Layer left = click(l, 120);
+            CHECK(near(left, 120, {67, 67, 255}, 2) && near(left, 150, on, on[0] == line ? 0 : 12) && near(left, 162, behind, past));
+        }
+        // Un bord adouci sur un pixel arrête, le grain non
+        img::Layer grain;
+        const int noise[5] = {0, 4, 1, 5, 2};
+        for (int x = 0; x < 200; ++x) fill(grain, x, x + 1, {220 - noise[x % 5], 30, 30});
+        for (const auto& [x, r] : {std::pair{147, 205}, {148, 190}, {149, 190}, {150, 190}, {151, 190}, {152, 205}}) fill(grain, x, x + 1, {r, 30, 30});
+        const img::Layer g = click(grain, 120);
+        CHECK(g.pixels.pixel(80, 60).b > 240 && g.pixels.pixel(162, 60).b < 100);
+    }
+    {
         // Remplacement de couleur, bout du trait (PhotoCraft #12524) : un tampon qui tombe juste au bout n'est pas posé ; il
         // l'est dès que le pointeur le dépasse, à sa place, même si le pointeur a tremblé autour
         const auto swept = [](const std::vector<float>& xs) {

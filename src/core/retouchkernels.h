@@ -26,6 +26,12 @@ void connectedWeights(std::vector<float>& w, int bw, int bh, int sx, int sy, boo
 void limitWeights(std::vector<float>& weight, std::vector<float>& reach, int bw, int bh, int sx, int sy, bool barrier);
 // Ne garde que les poids reliés au départ
 void keepConnected(std::vector<float>& weight, int bw, int bh, int sx, int sy);
+// Remplacement de couleur, Rechercher les contours avec Lissage (PhotoCraft #33286). replaceStrength : la force pour un écart d de
+// l'échantillon, pleine jusqu'au dixième de la tolérance (8 niveaux au plus), nulle à la tolérance. limitByEdges borne ces forces
+// à ce qui arrive du départ : chaque marche de couleur traversée affaiblit d'autant ce qui est derrière elle. px : RVBA droit,
+// de 0 à 1, d'avant le trait
+float replaceStrength(float d, float tol);
+void limitByEdges(std::vector<float>& weight, const std::vector<float>& px, int bw, int bh, int sx, int sy, float tol);
 // Rechercher les contours (PhotoCraft #18062) : les pixels atteints depuis le départ par les poids reach sans passer une
 // marche de couleur (un saut nettement plus grand que celui d'avant : d'un aplat vers un contour) ni du bruit (petit
 // saut, pixel loin de la moyenne de ses voisins). colors : nc couches par pixel, alpha : un par pixel, d'avant le trait

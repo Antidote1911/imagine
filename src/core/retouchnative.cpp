@@ -651,8 +651,8 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         else if (s_.sampling == ReplaceSampling::Once && once_) sample = *once_;
         else sample = rgba(baseAt(std::clamp(scx, clip_.x, clip_.right() - 1), std::clamp(scy, clip_.y, clip_.bottom() - 1)).data());
         if (s_.sampling == ReplaceSampling::Once) once_ = sample;
-        const bool soft = s_.antialias && s_.limits != ReplaceLimits::FindEdges;
-        std::vector<float> weight(count, 0.f);
+        const bool byEdges = s_.antialias && s_.limits == ReplaceLimits::FindEdges; // PhotoCraft #33286
+        std::vector<float> weight(count, 0.f), colors(byEdges ? count * 4 : 0);
         each([&](size_t i, int, int, const float*) {
             const float* o = &orig[i * n];
             if (o[a] <= 0) return;
@@ -660,9 +660,12 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             // Plus forte hausse et plus forte baisse : les écarts opposés s'ajoutent (PhotoCraft #33074)
             const auto [low, high] = std::minmax({0.f, p[0] - sample[0], p[1] - sample[1], p[2] - sample[2]});
             const float d = high - low;
-            if (d <= tolerance) weight[i] = soft && tolerance > 0 ? std::clamp(1 - std::pow(d / tolerance, 1.15f), 0.f, 1.f) : 1.f;
+            if (d <= tolerance) weight[i] = byEdges ? replaceStrength(d, tolerance) : s_.antialias && tolerance > 0 ? std::clamp(1 - std::pow(d / tolerance, 1.15f), 0.f, 1.f) : 1.f;
         });
-        if (s_.limits != ReplaceLimits::Discontiguous) keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
+        if (byEdges) {
+            for (size_t i = 0; i < count; ++i) std::ranges::copy(rgba(&orig[i * n]), &colors[i * 4]);
+            limitByEdges(weight, colors, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1), tolerance);
+        } else if (s_.limits != ReplaceLimits::Discontiguous) keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         const PaintColor fg = swatch(s_.finger);
         // Couleur en Lab 8 bits (mesuré) : a et b vont droit vers la couleur. En CMJN 8 et 16 bits, tous les modes se
         // mélangent sur les encres : le noir reste, sauf en Luminosité où il vient de la couleur (PhotoCraft #16876)

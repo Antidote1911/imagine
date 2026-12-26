@@ -179,6 +179,89 @@ void limitWeights(std::vector<float>& weight, std::vector<float>& reach, int bw,
         }
 }
 
+namespace {
+
+// Les écarts d'une couche jusqu'à cette hauteur sont du grain ou l'arrondi d'une rampe, pas une marche (mesuré par PhotoCraft)
+constexpr float kGrain = 5.01f / 255;
+
+float fullStrengthDistance(float tol) { return std::min(tol / 10, 8.0f / 255); }
+
+// De combien la couleur change plus vite de from à son voisin to que de a à b, les deux pixels d'à côté : la plus forte hausse
+// plus la plus forte baisse. Une rampe régulière donne 0, une marche au bord d'un aplat toute sa hauteur
+float stepHeight(const float* a, const float* b, const float* from, const float* to)
+{
+    if (!a || a[3] <= 0 || b[3] <= 0) a = b = from; // un pixel absent ou transparent ne dit rien d'une rampe
+    float rise = 0, drop = 0;
+    for (int c = 0; c < 3; ++c) {
+        const float before = b[c] - a[c], ahead = to[c] - from[c];
+        const float extra = before * ahead > 0 ? std::max(std::abs(ahead) - std::abs(before), 0.0f) : std::abs(ahead);
+        if (extra <= kGrain) continue;
+        float& most = ahead > 0 ? rise : drop;
+        most = std::max(most, extra);
+    }
+    return rise + drop;
+}
+
+} // namespace
+
+float replaceStrength(float d, float tol)
+{
+    const float full = fullStrengthDistance(tol);
+    if (d > tol) return 0;
+    return d <= full ? 1.0f : std::max(1 - (d - full) / (tol - full), 0.0f);
+}
+
+void limitByEdges(std::vector<float>& weight, const std::vector<float>& px, int bw, int bh, int sx, int sy, float tol)
+{
+    const auto w = static_cast<size_t>(bw), h = static_cast<size_t>(bh), start = static_cast<size_t>(sy) * w + static_cast<size_t>(sx);
+    const float range = tol - fullStrengthDistance(tol);
+    std::vector<float> limited(weight.size(), 0.0f), left(weight.size(), 0.0f); // left : la force que chaque pixel transmet encore
+    std::vector<uint8_t> done(weight.size(), 0);
+    // La plus forte d'abord. Un pixel aussi fort que le pixel visité passe par une simple pile : dans un aplat, presque tous
+    std::priority_queue<std::pair<float, size_t>> heap;
+    std::vector<size_t> stack;
+    if (weight[start] > 0) { // le pixel sous le pointeur n'est pas lui-même une barrière
+        limited[start] = weight[start];
+        left[start] = 1;
+        heap.emplace(1.0f, start);
+    }
+    while (!heap.empty()) {
+        stack.push_back(heap.top().second);
+        heap.pop();
+        while (!stack.empty()) {
+            const size_t i = stack.back();
+            stack.pop_back();
+            if (std::exchange(done[i], uint8_t{1})) continue;
+            const size_t x = i % w, y = i / w;
+            // Le voisin à un pas : back pixels derrière i, ahead devant. La pente à comparer est celle des deux pixels d'avant, pour
+            // compter les deux moitiés d'un contour adouci sur un pixel ; au bord du tampon, celle d'après le voisin
+            const auto go = [&](size_t back, size_t ahead, size_t stride, bool forward) {
+                if (ahead == 0) return;
+                const auto at = [&](size_t n, bool on) { return on ? i + n * stride : i - n * stride; };
+                const size_t j = at(1, forward);
+                const float reached = std::min(left[i], weight[j]);
+                if (reached <= 0) return;
+                limited[j] = std::max(limited[j], reached); // la marche n'affaiblit que ce qui la suit
+                if (done[j]) return;
+                const float *a = nullptr, *b = nullptr;
+                if (back >= 2) a = &px[at(2, !forward) * 4], b = &px[at(1, !forward) * 4];
+                else if (ahead >= 2) a = &px[at(1, forward) * 4], b = &px[at(2, forward) * 4];
+                const float step = stepHeight(a, b, &px[i * 4], &px[j * 4]);
+                const float rest = step > 0 ? reached - step / range : reached;
+                if (!(rest > left[j])) return;
+                left[j] = rest;
+                if (rest >= left[i]) stack.push_back(j);
+                else heap.emplace(rest, j);
+            };
+            go(w - 1 - x, x, 1, false);
+            go(x, w - 1 - x, 1, true);
+            go(h - 1 - y, y, w, false);
+            go(y, h - 1 - y, w, true);
+        }
+    }
+    weight = std::move(limited);
+}
+
 void keepConnected(std::vector<float>& weight, int bw, int bh, int sx, int sy)
 {
     std::vector<uint8_t> keep(weight.size(), 0);
@@ -972,22 +1055,26 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             if (s_.sampling == ReplaceSampling::Once) once_ = sample;
         }
         // Poids de correspondance d'après les pixels d'avant le trait : doux sur toute la tolérance (exposant
-        // mesuré 1,15) avec Lissage, sauf « Rechercher les contours »
+        // mesuré 1,15) avec Lissage ; « Rechercher les contours » a sa propre courbe et compte les marches de couleur. Sans
+        // Lissage, elle reste comme Contigu (non mesuré)
         const float tol = share(s_.tolerance) * (s_.pressureTolerance ? share(pressure) : 1.0f);
-        const bool soft = s_.antialias && s_.limits != ReplaceLimits::FindEdges;
-        std::vector<float> weight(static_cast<size_t>(bw) * bh, 0.0f);
+        const bool byEdges = s_.antialias && s_.limits == ReplaceLimits::FindEdges;
+        std::vector<float> weight(static_cast<size_t>(bw) * bh, 0.0f), colors(byEdges ? weight.size() * 4 : 0);
         rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
-                if (cov[static_cast<size_t>(y) * bw + x] <= 0) continue;
+                const size_t i = static_cast<size_t>(y) * bw + x;
+                if (cov[i] <= 0 && !byEdges) continue;
                 float p[4];
                 backdrop(box.x + x, box.y + y, p);
-                if (p[3] <= 0) continue;
+                if (byEdges) std::copy_n(p, 4, &colors[i * 4]);
+                if (cov[i] <= 0 || p[3] <= 0) continue;
                 const float d = spreadDistance(p, sample.data()); // les écarts opposés s'ajoutent (#33074)
                 if (d > tol) continue;
-                weight[static_cast<size_t>(y) * bw + x] = soft && tol > 0 ? std::clamp(1 - std::pow(d / tol, 1.15f), 0.0f, 1.0f) : 1.0f;
+                weight[i] = byEdges ? replaceStrength(d, tol) : s_.antialias && tol > 0 ? std::clamp(1 - std::pow(d / tol, 1.15f), 0.0f, 1.0f) : 1.0f;
             }
         });
-        if (s_.limits != ReplaceLimits::Discontiguous) {
+        if (byEdges) limitByEdges(weight, colors, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1), tol);
+        else if (s_.limits != ReplaceLimits::Discontiguous) {
             // Seule la zone reliée au centre (voisins à 4) est gardée
             keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         }
