@@ -1043,6 +1043,31 @@ std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayo
 
 } // namespace
 
+// Le trait d'union d'une colonne : couché le long d'elle, dans le style de la lettre qui le précède. under : sous une lettre
+// debout, le milieu de son trait est sur l'axe ; une lettre couchée partage sa ligne de base avec lui (PhotoCraft #29154).
+// Rend la mise en page et son écart à l'axe
+static std::pair<std::shared_ptr<TextLayoutInfo>, double> columnHyphen(const img::TextContent& t, const img::CharStyle& style, bool under)
+{
+    img::TextContent item;
+    item.firstStyle() = style;
+    item.tracking = 0;
+    item.firstStyle().openType |= img::CharStyle::RotateRoman;
+    item.text = "-";
+    item.antialias = t.antialias;
+    item.vertical = true;
+    item.m = t.m;
+    item.fractionalWidths = t.fractionalWidths;
+    std::shared_ptr<TextLayoutInfo> hyphen = layoutLines(item, {});
+    if (!under) return {std::move(hyphen), 0};
+    QFont font = hyphen->spans.front().font;
+    font.setUnderline(false);
+    font.setStrikeOut(false);
+    const QFontMetricsF fm(font, device72());
+    QPainterPath ink;
+    ink.addText(QPointF(), layoutFont(font), hyphen->text);
+    return {std::move(hyphen), ink.isEmpty() ? 0 : (fm.ascent() - fm.descent()) / 2 + ink.boundingRect().center().y()};
+}
+
 // Un texte ordinaire ; markers : les marqueurs de liste, par paragraphe
 static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, const std::vector<std::string>& markers)
 {
@@ -1152,8 +1177,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             // Qt justifie ; il laisse la dernière ligne et celles à retour forcé, que Photoshop justifie aussi (sauf la
             // dernière selon le mode) : toutes sont forcées, et celle qui ne doit pas l'être reçoit la largeur de son texte
             if (justified) layout->setFlags(Qt::TextJustificationForced);
-            // Césure (PhotoCraft #8942) : dans un cadre ou une forme ; de droite à gauche, celle des mots d'une langue qui en a.
-            // En colonnes, rien : le texte vertical n'en a pas (PhotoCraft)
+            // Césure (PhotoCraft #8942) : dans un cadre ou une forme ; de droite à gauche, celle des mots d'une langue qui en a
             const std::vector<int> soft = ps.hyphenate && (t.box || area)
                                               ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; })
                                               : std::vector<int>();
@@ -1366,6 +1390,8 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (t.box)
                 for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, para); f.position() >= 0 && f.position() < para.size(); f.toNextBoundary())
                     if (f.isAtBoundary() && f.boundaryReasons().testFlag(QTextBoundaryFinder::BreakOpportunity)) breaks[static_cast<size_t>(f.position())] = true;
+            const std::vector<int> soft = ps.hyphenate && t.box ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; })
+                                                                : std::vector<int>();
             const int paraEnd = offset + static_cast<int>(para.size());
             const double paraLeading = leadingIn(ps, offset, paraEnd), half = most(offset, paraEnd, [](const Span& s) { return s.style.size / 2.0; });
             std::optional<AreaFlow> flow; // les colonnes sont les rangées de la forme tournée
@@ -1399,6 +1425,9 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double room = t.box ? std::max(1.0, slot.width - inset) : 0;
                 const int from = i;
                 newColumn = false;
+                std::vector<double> exactAt{exactY}; // les points d'insertion, sans arrondi
+                std::shared_ptr<TextLayoutInfo> hyphen; // le mot est coupé au bas de la colonne
+                double hyphenAxis = 0, hyphenLength = 0;
                 while (i < para.size() && para[i] != kForcedBreak) {
                     const int next = nextCharacter(para, i);
                     // Romain tourné : le caractère couché le long de la colonne avance de sa largeur (PhotoCraft #16375)
@@ -1407,6 +1436,21 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     if (t.box && exactY + exact > room && info->glyphs.size() > firstCell && !para[i].isSpace()) {
                         int cut = i;
                         while (cut > from && !breaks[static_cast<size_t>(cut)]) --cut;
+                        // Césure : la coupe la plus basse dans le mot, si le trait d'union tient sous elle (PhotoCraft #29154)
+                        for (auto at = std::upper_bound(soft.begin(), soft.end(), i); at != soft.begin() && *std::prev(at) > cut && !hyphen;) {
+                            --at;
+                            const Span& span = info->spanAt(offset + *at - 1);
+                            const auto letter = std::find_if(info->glyphs.rbegin(), info->glyphs.rend(), [&](const auto& g) { return g.start < offset + *at; });
+                            auto [made, axis] = columnHyphen(t, span.style, letter == info->glyphs.rend() || !letter->turned);
+                            const auto& c = made->lines.front().carets;
+                            const double length = std::abs(c.back() - c.front());
+                            const auto n = static_cast<size_t>(*at - from); // au pixel entier, les arrondis des lettres comptent aussi
+                            if (std::max(exactAt[n], l.carets[n]) + length > room + 0.01) continue;
+                            hyphen = std::move(made);
+                            hyphenAxis = axis;
+                            hyphenLength = length;
+                            cut = *at;
+                        }
                         if (cut > from) {
                             i = cut;
                             while (info->glyphs.back().start >= offset + i) info->glyphs.pop_back();
@@ -1418,10 +1462,14 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     double advance = px && !para[i].isSpace() ? std::round(exact / px) * px : exact;
                     if (px && t.box && exactY <= room) advance = std::min(advance, std::max(0.0, room - y));
                     info->glyphs.push_back({QRectF(0, y, 0, advance), offset + i, next - i, turned});
-                    for (; i < next - 1; ++i) l.carets.push_back(y); // au milieu d'un emoji : son début
+                    for (; i < next - 1; ++i) { // au milieu d'un emoji : son début
+                        l.carets.push_back(y);
+                        exactAt.push_back(exactAt.back());
+                    }
                     y += advance;
                     ++i;
                     l.carets.push_back(y);
+                    exactAt.push_back(exactY);
                 }
                 l.end = offset + i;
                 // L'axe de la colonne : à l'interlignage de la précédente, au bord droit d'un cadre pour la première
@@ -1440,7 +1488,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 // Le texte va jusqu'à la dernière lettre : les espaces de fin dépassent
                 size_t cells = info->glyphs.size();
                 while (cells > firstCell && para[info->glyphs[cells - 1].start - offset].isSpace()) --cells;
-                const double extent = cells > firstCell ? info->glyphs[cells - 1].cell.bottom() : t.box ? lead : y;
+                const double extent = (cells > firstCell ? info->glyphs[cells - 1].cell.bottom() : t.box ? lead : y) + hyphenLength;
                 // Colonne justifiée : les espaces entre les mots, celles d'après la dernière tabulation s'il y en a ; sans espace, les
                 // lettres d'une dernière ligne justifiée elle aussi (PhotoCraft #27105)
                 if (const double slack = room - extent; justified && slack > 0 && cells > firstCell && (!last || ps.justify == img::TextContent::Justify::All)) {
@@ -1483,6 +1531,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 if (l.start == offset && marker.layout) {
                     l.marker = marker.layout;
                     l.markerAt = QPointF(column, along);
+                }
+                if (hyphen) {
+                    l.hyphen = std::move(hyphen);
+                    l.hyphenAt = QPointF(column + hyphenAxis, std::min(l.carets.back(), top + room - hyphenLength)); // sous la lettre, dans le cadre
                 }
                 if (l.start == l.end)
                     bounds = bounds.united(QRectF(column - wide / 2, l.origin, wide, QFontMetricsF(info->spanAt(std::max(0, l.start - 1)).font, device72()).height()));

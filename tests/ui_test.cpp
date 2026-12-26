@@ -22607,12 +22607,83 @@ private slots:
         const auto lines = textLines(t);
         for (size_t i = 0; i < info->lines.size(); ++i) QCOMPARE(QString::fromStdString(lines[i].text).endsWith(u'-'), bool(info->lines[i].hyphen));
         QVERIFY(textGlyphs(*info).size() > size_t(info->text.count(QRegularExpression(QStringLiteral("\\S")))));
-        // Sans largeur, ou en colonnes : pas de césure
+        // Sans largeur : pas de césure
         t.box = false;
         QCOMPARE(layoutText(t)->lines.size(), size_t{1});
-        t.box = t.vertical = true;
-        const auto column = layoutText(t); // gardée : la boucle ne prolonge pas la vie d'un temporaire
-        for (const auto& l : column->lines) QVERIFY(!l.hyphen);
+    }
+
+    // En colonnes, un mot se coupe au bas du cadre ; son trait d'union est couché, centré sous la dernière lettre debout, ou sur
+    // la ligne de base des lettres couchées (PhotoCraft #29154)
+    void hyphenatedColumns()
+    {
+        img::TextContent t;
+        t.family = QFontInfo(QFont()).family().toStdString();
+        t.text = "Extraordinary international communication representatives demonstrated considerable understanding.";
+        t.language = "en-US";
+        t.size = 16;
+        t.vertical = t.box = true;
+        t.boxW = 400;
+        const auto points = hyphenation::points(QString::fromStdString(t.text), [](int) { return std::string("en-US"); });
+        int cut = 0;
+        for (const bool turned : {false, true})
+            for (const bool fractional : {true, false})
+                for (const auto justify : {img::TextContent::Justify::None, img::TextContent::Justify::LastLeft})
+                    for (double h = 150; h < 420; h += 27) {
+                        t.openType = turned ? t.openType | img::CharStyle::RotateRoman : t.openType & ~uint32_t(img::CharStyle::RotateRoman);
+                        t.fractionalWidths = fractional;
+                        t.justify = justify;
+                        t.boxH = h;
+                        t.hyphenate = false;
+                        const auto plain = layoutText(t);
+                        for (const auto& l : plain->lines) QVERIFY(!l.hyphen);
+                        t.hyphenate = true;
+                        const auto info = layoutText(t);
+                        if (h > 330) QVERIFY(info->lines.size() <= plain->lines.size()); // plus court, un mot seul ne tient pas : coupé à une syllabe
+                        int at = 0;
+                        for (const auto& l : info->lines) {
+                            QCOMPARE(l.start, at); // aucun caractère perdu ni répété
+                            at = l.end;
+                            if (!l.hyphen) continue;
+                            ++cut;
+                            QVERIFY(std::binary_search(points.begin(), points.end(), l.end));
+                            QVERIFY(l.hyphen->vertical && l.hyphen->glyphs.size() == 1 && l.hyphen->glyphs[0].turned);
+                            QVERIFY2(l.hyphenAt.y() >= l.carets.back() - 1.01 && l.hyphenAt.y() + l.hyphen->glyphs[0].cell.bottom() <= h + 0.02, qPrintable(QStringLiteral("%1 après %2, long %3, cadre %4, au pixel %5").arg(l.hyphenAt.y()).arg(l.carets.back()).arg(l.hyphen->glyphs[0].cell.bottom()).arg(h).arg(!fractional)));
+                        }
+                        QCOMPARE(at, int(info->text.size()));
+                    }
+        QVERIFY2(cut > 40, qPrintable(QString::number(cut)));
+        // Dessiné : un trait plus haut que large, au milieu de la colonne sous une lettre debout
+        t.openType &= ~uint32_t(img::CharStyle::RotateRoman);
+        t.justify = img::TextContent::Justify::None;
+        t.size = 40;
+        t.boxH = 700;
+        const auto info = layoutText(t);
+        QImage out(420, 720, QImage::Format_ARGB32_Premultiplied);
+        out.setDotsPerMeterX(2835); // 72 ppp, comme la mise en page
+        out.setDotsPerMeterY(2835);
+        out.fill(Qt::white);
+        {
+            QPainter p(&out);
+            paintText(p, t, *info);
+        }
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) out.save(dir + QStringLiteral("/cesure-verticale.png"));
+        int drawn = 0;
+        for (int n = 0; n < info->shownLines; ++n) {
+            const auto& l = info->lines[static_cast<size_t>(n)];
+            if (!l.hyphen) continue;
+            const auto letter = std::ranges::find_if(info->glyphs, [&](const auto& g) { return g.start == l.end - 1; });
+            QVERIFY(letter != info->glyphs.end());
+            const double axis = letter->cell.center().x();
+            QRect ink;
+            for (int y = int(std::ceil(l.hyphenAt.y())); y < out.height(); ++y)
+                for (int x = int(axis) - 19; x < int(axis) + 19; ++x)
+                    if (out.rect().contains(x, y) && qGray(out.pixel(x, y)) < 160) ink |= QRect(x, y, 1, 1);
+            QVERIFY(!ink.isEmpty());
+            QVERIFY2(ink.height() > ink.width() && std::abs(ink.x() + ink.width() / 2. - axis) <= 1.5,
+                     qPrintable(QStringLiteral("%1 %2 %3 %4, axe %5").arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height()).arg(axis)));
+            ++drawn;
+        }
+        QVERIFY(drawn > 0);
     }
 
     // Une ligature est un seul dessin : au milieu, une couleur ne la dessine pas deux fois ; une césure sépare ses lettres
