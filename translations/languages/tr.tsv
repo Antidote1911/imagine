@@ -494,6 +494,8 @@ Combine Shapes	Şekilleri Birleştir
 Command	Komut
 Comment:	Yorum:
 Compatibility:	Uyumluluk:
+Compression	Sıkıştırma
+Compression:	Sıkıştırma:
 Concise	Kısa
 Conditional Mode Change	Koşullu Mod Değişikliği
 Conditional Mode Change…	Koşullu Mod Değişikliği…
@@ -648,7 +650,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Geniş Ekran (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL Geniş Ekran (1,46)
 DDS Options	DDS Seçenekleri
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Benek
 Dark	Koyu
 Dark Gray	Koyu gri
@@ -1223,6 +1224,7 @@ Hue/Saturation	Ton/Doygunluk
 Hue/Saturation…	Ton/Doygunluk…
 Hue:	Ton:
 Huge	Devasa
+Hyphenate	Tireleme
 ISO Speed:	ISO Hızı:
 ISO:	ISO:
 Ignore	Yoksay
@@ -1601,6 +1603,7 @@ Modify	Değiştir
 Monitor RGB	Monitör RGB
 Monochromatic	Tek renkli
 Monochrome	Tek renkli
+More Options	Diğer seçenekler
 More Options…	Diğer seçenekler…
 More Points	Daha Fazla Nokta
 More options	Diğer seçenekler
@@ -1780,6 +1783,7 @@ Override Tilt Y	Y Eğimini Geçersiz Kıl
 PRESET DETAILS	ÖN AYAR AYRINTILARI
 Package	Paket
 Package…	Paketle…
+Page:	Sayfa:
 Paint Bucket Tool	Boya Kovası Aracı
 Paint Daubs	Boya Lekeleri
 Paint Overlay	Boya Kaplaması
@@ -2043,6 +2047,7 @@ Release Clipping Mask	Kırpma Maskesini Serbest Bırak
 Relief	Rölyef
 Relink to File	Dosyaya Yeniden Bağla
 Relink to File…	Dosyaya Yeniden Bağla…
+Reload	Yeniden yükle
 Reload Frame	Kareyi Yeniden Yükle
 Remember Settings	Ayarları Hatırla
 Remove All	Tümünü Kaldır
@@ -2439,6 +2444,7 @@ Standard	Standart
 Standard Deviation	Standart Sapma
 Standard Ligatures	Standart Bitişik Harfler
 Standard Screen Mode	Standart Ekran Modu
+Standard:	Standart:
 Star	Yıldız
 Star Ratio	Yıldız oranı
 Star Ratio:	Yıldız Oranı:
@@ -2502,6 +2508,7 @@ Subtract from Sample	Örnekten Çıkar
 Suggestions:	Öneriler:
 Sumi-e	Sumi-e
 Summarize…	Özetle…
+Summary	Özet
 Summation	Toplama
 Superscript	Üst simge
 Surface Blur	Yüzey Bulanıklığı
@@ -2597,6 +2604,7 @@ Tree…	Ağaç…
 Triangle	Üçgen
 Triangle Tool	Üçgen Aracı
 Trim	Kırpma
+Trim:	Kırpma:
 Trim…	Kırp (Kenar)…
 Twirl	Girdap
 Twirl…	Girdap…
@@ -2796,6 +2804,7 @@ on	Açık
 out of memory	Bellek yetersiz
 pixel	Piksel
 pixels	Piksel
+pixels/centimeter	Piksel/Santimetre
 pixels/inch	Piksel/İnç
 plug-ins	Eklentiler
 red	Kırmızı

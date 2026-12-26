@@ -502,6 +502,8 @@ Comment:	Megjegyzés:
 Commit Transform	Alakítás véglegesítése
 Compatibility:	Kompatibilitás:
 Composite	Kompozit
+Compression	Tömörítés
+Compression:	Tömörítés:
 Concise	Tömör
 Conditional Mode Change	Feltételes módváltás
 Conditional Mode Change…	Feltételes módváltás…
@@ -659,7 +661,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC szélesvásznú (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL szélesvásznú (1,46)
 DDS Options	DDS-beállítások
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Pötty
 Dark	Sötét
 Dark Gray	Sötétszürke
@@ -1243,6 +1244,7 @@ Hue/Saturation	Színárnyalat/telítettség
 Hue/Saturation…	Színárnyalat/telítettség…
 Hue:	Színárnyalat:
 Huge	Óriási
+Hyphenate	Elválasztás
 ISO Speed:	ISO-érzékenység:
 ISO:	ISO:
 Ignore	Kihagy
@@ -1625,6 +1627,7 @@ Modify	Módosítás
 Monitor RGB	Monitor-RGB
 Monochromatic	Egyszínű
 Monochrome	Monokróm
+More Options	További beállítások
 More Options…	További beállítások…
 More Points	Több pont
 More options	További beállítások
@@ -1804,6 +1807,7 @@ Override Tilt Y	Y dőlés felülbírálása
 PRESET DETAILS	AZ ELŐBEÁLLÍTÁS RÉSZLETEI
 Package	Csomagolás
 Package…	Csomagolás…
+Page:	Oldal:
 Paint Bucket Tool	Festékesvödör
 Paint Daubs	Festékpacák
 Paint Overlay	Ráfestés
@@ -2069,6 +2073,7 @@ Release Clipping Mask	Vágómaszk feloldása
 Relief	Domborulat
 Relink to File	Újracsatolás fájlhoz
 Relink to File…	Újracsatolás fájlhoz…
+Reload	Újratöltés
 Reload Frame	Képkocka újratöltése
 Remember Settings	Beállítások megjegyzése
 Remove All	Összes eltávolítása
@@ -2470,6 +2475,7 @@ Standard	Szabványos
 Standard Deviation	Szórás
 Standard Ligatures	Normál ligatúrák
 Standard Screen Mode	Normál képernyőmód
+Standard:	Szabványos:
 Star	Csillag
 Star Ratio	Csillagarány
 Star Ratio:	Csillagarány:
@@ -2533,6 +2539,7 @@ Subtract from Sample	Kivonás a mintából
 Suggestions:	Javaslatok:
 Sumi-e	Sumi-e
 Summarize…	Összegzés…
+Summary	Összegzés
 Summation	Összegzés
 Superscript	Felső index
 Surface Blur	Felületi elmosás
@@ -2632,6 +2639,7 @@ Tree…	Fa…
 Triangle	Háromszög
 Triangle Tool	Háromszög
 Trim	Levágás
+Trim:	Levágás:
 Trim…	Levágás…
 Twirl	Örvény
 Twirl…	Örvény…
@@ -2832,6 +2840,7 @@ on	be
 out of memory	Elfogyott a memória
 pixel	Pixel
 pixels	Pixel
+pixels/centimeter	Pixel/centiméter
 pixels/inch	Pixel/hüvelyk
 plug-ins	Bővítmények
 red	Vörös

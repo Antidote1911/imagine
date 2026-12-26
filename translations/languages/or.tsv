@@ -4,6 +4,7 @@
  Vector Mask	ଭେକ୍ଟର ମାସ୍କ
  copy	କପି କରନ୍ତୁ
  files	ଫାଇଲ
+ mm	mm
  pixels	ପିକ୍ସେଲ
  pt	pt
  px	px
@@ -305,6 +306,7 @@ Blade Curvature:	ବ୍ଲେଡ ବକ୍ରତା:
 Blast	ବ୍ଲାଷ୍ଟ
 Bleed	ବ୍ଲିଡ
 Bleed...	ବ୍ଲିଡ...
+Bleed:	ବ୍ଲିଡ:
 Blend	ମିଶ୍ରଣ
 Blend Clipped Layers as Group	କ୍ଲିପ ହୋଇଥିବା ଲେୟାରକୁ ଗୋଷ୍ଠୀ ଭାବେ ମିଶ୍ରଣ କରନ୍ତୁ
 Blend If	ମିଶ୍ରଣ ସର୍ତ୍ତ
@@ -584,6 +586,8 @@ Commit current crop operation	ଚାଲୁଥିବା କ୍ରପ କାର୍
 Common	ସାଧାରଣତଃ ବ୍ୟବହୃତ
 Compatibility:	ସୁସଙ୍ଗତତା:
 Composite	ସଂଯୁକ୍ତ
+Compression	ସଙ୍କୋଚନ
+Compression:	ସଙ୍କୋଚନ:
 Concise	ସଂକ୍ଷିପ୍ତ
 Conditional Mode Change	ସର୍ତ୍ତମୂଳକ ମୋଡ ପରିବର୍ତ୍ତନ
 Conditional Mode Change…	ସର୍ତ୍ତମୂଳକ ମୋଡ ପରିବର୍ତ୍ତନ…
@@ -765,7 +769,6 @@ D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ୱାଇଡସ୍କ୍ରିନ (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL ୱାଇଡସ୍କ୍ରିନ (1.46)
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	ଡ୍ୟାବ
 Danish	ଡେନିଶ
 Dark	ଗାଢ଼
@@ -1433,6 +1436,7 @@ Hue:	ହ୍ୟୁ:
 Huge	ବିଶାଳ
 Huge Pixel Dimensions	ବିଶାଳ ପିକ୍ସେଲ ମାପ
 Hungarian	ହଙ୍ଗେରୀୟ
+Hyphenate	ହାଇଫେନ ଦିଅନ୍ତୁ
 IBM PC	IBM PC
 ICC Profile	ICC ପ୍ରୋଫାଇଲ
 ISO Speed:	ISO ସ୍ପିଡ:
@@ -1864,6 +1868,7 @@ Monitor RGB	ମନିଟର RGB
 Monitor profile:	ମନିଟର ପ୍ରୋଫାଇଲ:
 Monochromatic	ଏକବର୍ଣ୍ଣୀ
 Monochrome	ଏକରଙ୍ଗୀ
+More Options	ଅଧିକ ବିକଳ୍ପ
 More Options…	ଅଧିକ ବିକଳ୍ପ…
 More Points	ଅଧିକ ପଏଣ୍ଟ
 More Properties	ଅଧିକ ଗୁଣଧର୍ମ
@@ -2075,6 +2080,7 @@ Override Tilt X	ଢଳାଣ X ଓଭରରାଇଡ କରନ୍ତୁ
 Override Tilt Y	ଢଳାଣ Y ଓଭରରାଇଡ କରନ୍ତୁ
 Package	ପ୍ୟାକେଜ
 Package…	ପ୍ୟାକେଜ…
+Page:	ପୃଷ୍ଠା:
 Paint Bucket	ପେଣ୍ଟ ବକେଟ
 Paint Bucket Tool	ପେଣ୍ଟ ବକେଟ ଟୁଲ
 Paint Daubs	ପେଣ୍ଟ ଡ୍ୟାବ
@@ -2385,6 +2391,7 @@ Release Clipping Mask	କ୍ଲିପିଂ ମାସ୍କ ମୁକ୍ତ କ�
 Relief	ରିଲିଫ
 Relink to File	ଫାଇଲ ସହ ପୁଣି ଲିଙ୍କ କରନ୍ତୁ
 Relink to File…	ଫାଇଲ ସହ ପୁଣି ଲିଙ୍କ କରନ୍ତୁ…
+Reload	ପୁଣି ଲୋଡ କରନ୍ତୁ
 Reload Frame	ଫ୍ରେମ ପୁଣି ଲୋଡ କରନ୍ତୁ
 Remember to disable the printer's color management in the print settings dialog box.	ମୁଦ୍ରଣ ସେଟିଂସ ଡାଏଲଗରେ ପ୍ରିଣ୍ଟରର ରଙ୍ଗ ପରିଚାଳନା ଅକ୍ଷମ କରିବାକୁ ମନେ ରଖନ୍ତୁ।
 Remember to enable the printer's color management in the print settings dialog box.	ମୁଦ୍ରଣ ସେଟିଂସ ଡାଏଲଗରେ ପ୍ରିଣ୍ଟରର ରଙ୍ଗ ପରିଚାଳନା ସକ୍ଷମ କରିବାକୁ ମନେ ରଖନ୍ତୁ।
@@ -2885,6 +2892,7 @@ Standard	ମାନକ
 Standard Deviation	ମାନକ ବିଚ୍ୟୁତି
 Standard Ligatures	ମାନକ ଲିଗେଚର
 Standard Screen Mode	ମାନକ ସ୍କ୍ରିନ ମୋଡ
+Standard:	ମାନକ:
 Star	ତାରା
 Star Ratio	ତାରା ଅନୁପାତ
 Star Ratio:	ତାରା ଅନୁପାତ:
@@ -2953,6 +2961,7 @@ Subtract from Sample	ନମୁନାରୁ ବିୟୋଗ କରନ୍ତୁ
 Subtract from brushed area	ବ୍ରଶ କରାଯାଇଥିବା କ୍ଷେତ୍ରରୁ ବିୟୋଗ କରନ୍ତୁ
 Subtract from mask areas to remove adjustment from areas of the image	ଛବିର କିଛି କ୍ଷେତ୍ରରୁ ସମାୟୋଜନ ହଟାଇବାକୁ ମାସ୍କ କ୍ଷେତ୍ରରୁ ବିୟୋଗ କରନ୍ତୁ
 Sumi-e	ସୁମି-ଏ
+Summary	ସାରାଂଶ
 Summation	ଯୋଗଫଳ
 Superscript	ସୁପରସ୍କ୍ରିପ୍ଟ
 Suppress Color Profile Warnings	ରଙ୍ଗ ପ୍ରୋଫାଇଲ ଚେତାବନୀ ଦେଖାନ୍ତୁ ନାହିଁ
@@ -3094,6 +3103,7 @@ Triangle	ତ୍ରିଭୁଜ
 Triangle Tool	ତ୍ରିଭୁଜ ଟୁଲ
 Trim	ଟ୍ରିମ କରନ୍ତୁ
 Trim Layers	ଲେୟାର ଟ୍ରିମ କରନ୍ତୁ
+Trim:	ଟ୍ରିମ କରନ୍ତୁ:
 Trim…	ଟ୍ରିମ କରନ୍ତୁ…
 Turkish	ତୁର୍କୀ
 Twirl	ଘୂର୍ଣ୍ଣି
@@ -3246,6 +3256,7 @@ Wetness Jitter	ଆର୍ଦ୍ରତା ଜିଟର
 Wetness:	ଆର୍ଦ୍ରତା:
 While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	ସ୍ମୁଦିଂ ଯୋଗୁଁ ଷ୍ଟ୍ରୋକ ପଏଣ୍ଟର ପଛରେ ରହୁଥିବା ବେଳେ, ଏକ ଲାଇନ ଷ୍ଟ୍ରୋକକୁ ପଏଣ୍ଟର ସହ ଯୋଡ଼େ।
 White	ଧଳା
+White Balance	ଧଳା ସନ୍ତୁଳନ
 White Clip:	ଧଳା କ୍ଲିପ:
 White Intensity	ଧଳା ତୀବ୍ରତା
 White Is High	ଧଳା ହେଉଛି ଉଚ୍ଚ
@@ -3323,6 +3334,7 @@ on	ଚାଲୁ
 out of memory	ମେମୋରୀ ଶେଷ ହୋଇଗଲା
 pixel	ପିକ୍ସେଲ
 pixels	ପିକ୍ସେଲ
+pixels/centimeter	ପିକ୍ସେଲ/ସେଣ୍ଟିମିଟର
 pixels/cm	ପିକ୍ସେଲ/ସେମି
 pixels/inch	ପିକ୍ସେଲ/ଇଞ୍ଚ
 plug-ins	ପ୍ଲଗ-ଇନ

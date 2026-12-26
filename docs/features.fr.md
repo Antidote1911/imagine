@@ -183,6 +183,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les formats de fichier de la boîte Enregistrer (les formats d'Enregistrer sous et d'Enregistrer une copie, dans leur ordre)
 - Chaque espace de travail retient si sa barre d'options est affichée.
 - Préférences › Interface › Bordure : ombre portée, ligne noire d'un pixel ou rien autour de l'image.
+- La recherche des **Préférences** peut montrer tous les réglages trouvés et entoure celui que vous choisissez.
+- Le **Gestionnaire de paramètres prédéfinis** range aussi les outils prédéfinis.
+- Maintenez Ctrl+Alt au lancement (X11 et Windows) pour choisir les disques de travail avant l'ouverture.
 
 ## Documents, affichage et navigation
 
@@ -254,6 +257,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   16 et 32 bits. Les effets d’un calque ne sont pas recalculés quand la peinture ne change pas sa forme.
   En 16 et 32 bits, Flou et le Pinceau mélangeur suivent le pointeur jusqu’à 1000 px.
 - Les pixels semi-transparents se mêlent au damier en lumière linéaire.
+- Chaque volet de document a sa barre d'état.
+- **Zoomer toutes les fenêtres** multiplie le zoom de chaque vue par le même facteur.
+- **Mettre à jour automatiquement les documents ouverts** (Préférences) relit un fichier changé par une autre application ; un
+  document modifié pose d'abord la question.
+- Une préférence rend l'ancienne boîte **Nouveau document**, sur une seule colonne.
 
 ## Modes de couleur, profondeur et profils
 
@@ -367,6 +375,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Importation › Annotations reprend celles d'un PSD ou d'un document Imagine. Le bouton de la barre d'options
   reste enfoncé tant que le panneau est visible.
 - Règles en sept unités (pixels, pouces, centimètres, millimètres, points, picas, pour cent)
+- La **Pipette** glissée sur une autre fenêtre de document en prend la couleur.
 
 ## Calques et groupes
 
@@ -866,6 +875,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Coller** pose la luminosité des pixels dans cette couche du calque actif, sans nouveau calque. **Couper** et
   **Effacer** y mettent la couleur d'arrière-plan. Les autres couches et la transparence ne changent pas. Avec
   plusieurs couches ciblées, chacune garde la sienne ; il en faut autant au collage qu'à la copie.
+- **Calculs** propose aussi les calques sans pixels, par leur masque ou leur transparence.
 
 ## Peinture
 
@@ -1674,6 +1684,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   même nom, Ignorer les garde.
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
   paragraphe (120 % au départ). Un PSD le garde.
+- **Césure** (panneau Paragraphe) coupe les mots en fin de ligne, dans la langue du texte. Pas encore en texte vertical ni de
+  droite à gauche.
 
 ## Tracés et formes
 
@@ -2144,3 +2156,6 @@ assistant.
   aperçu de l'épreuve). Un document CMJN peut aussi s'imprimer en séparations.
 - Calque › Copier SVG : le calque ou le groupe en SVG, formes et textes compris
 - PDF : textes à plusieurs styles gardés en vecteurs
+- Enregistrer en PDF : **PDF/X-1a**, **PDF/X-3** et **PDF/X-4** pour un imprimeur, avec le profil de sortie, la rogne et le fond
+  perdu. La page est aplatie et les tons directs sont laissés de côté, avec un avertissement.
+- GIF : une perte réglable allège le fichier.

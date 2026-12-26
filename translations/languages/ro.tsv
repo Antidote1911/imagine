@@ -493,6 +493,8 @@ Combine Shapes	Combinare forme
 Command	Comandă
 Commit Transform	Confirmare transformare
 Compatibility:	Compatibilitate:
+Compression	Compresie
+Compression:	Compresie:
 Concavity	Concavitate
 Concavity:	Concavitate:
 Concise	Concis
@@ -650,7 +652,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC panoramic (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL panoramic (1,46)
 DDS Options	Opțiuni DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Tamponare
 Dark	Întunecat
 Dark Gray	Gri întunecat
@@ -1220,6 +1221,7 @@ Hue/Saturation	Nuanță/saturație
 Hue/Saturation…	Nuanță/saturație…
 Hue:	Nuanță:
 Huge	Enorm
+Hyphenate	Silabisire
 ISO Speed:	Sensibilitate ISO:
 ISO:	ISO:
 Ignore	Ignorare
@@ -2442,6 +2444,7 @@ Standard	Standard
 Standard Deviation	Deviație standard
 Standard Ligatures	Ligaturi standard
 Standard Screen Mode	Mod ecran standard
+Standard:	Standard:
 Star	Stea
 Star Ratio	Raport stea
 Star Ratio:	Raport stea:
@@ -2614,6 +2617,7 @@ Tree…	Copac…
 Triangle	Triunghi
 Triangle Tool	Instrument Triunghi
 Trim	Ajustare margini
+Trim:	Ajustare margini:
 Trim…	Ajustare margini…
 Twirl	Vârtej
 Twirl…	Vârtej…
@@ -2817,6 +2821,7 @@ on	activat
 out of memory	Memorie insuficientă
 pixel	Pixel
 pixels	Pixeli
+pixels/centimeter	Pixeli/centimetru
 pixels/inch	Pixeli/inch
 plug-ins	Plugin-uri
 red	Roșu

@@ -508,6 +508,8 @@ Command	Kommando
 Commit Transform	Anvend transformering
 Compatibility:	Kompatibilitet:
 Composite	Samlet
+Compression	Komprimering
+Compression:	Komprimering:
 Concise	Kortfattet
 Conditional Mode Change	Betinget tilstandsændring
 Conditional Mode Change…	Betinget tilstandsændring…
@@ -669,7 +671,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Widescreen (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL Widescreen (1.46)
 DDS Options	DDS-indstillinger
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Dup
 Dark	Mørk
 Dark Gray	Mørkegrå
@@ -1251,6 +1252,7 @@ Hue/Saturation	Farvetone/mætning
 Hue/Saturation…	Farvetone/mætning…
 Hue:	Farvetone:
 Huge	Enorm
+Hyphenate	Orddeling
 ISO Speed:	ISO-hastighed:
 ISO:	ISO:
 Ignore	Ignorér
@@ -1632,6 +1634,7 @@ Monitor RGB	Skærm-RGB
 Monitor profile:	Skærmprofil:
 Monochromatic	Monokrom
 Monochrome	Monokrom
+More Options	Flere indstillinger
 More Options…	Flere indstillinger…
 More Points	Flere punkter
 More options	Flere indstillinger
@@ -1810,6 +1813,7 @@ Override Tilt Y	Tilsidesæt hældning Y
 PRESET DETAILS	FORUDINDSTILLINGSDETALJER
 Package	Pakke
 Package…	Pak…
+Page:	Side:
 Paint Bucket Tool	Malerspandsværktøj
 Paint Daubs	Malingsklatter
 Paint Overlay	Malingsoverlejring
@@ -2473,6 +2477,7 @@ Standard	Standard
 Standard Deviation	Standardafvigelse
 Standard Ligatures	Standardligaturer
 Standard Screen Mode	Standardskærmtilstand
+Standard:	Standard:
 Star	Stjerne
 Star Ratio	Stjerneforhold
 Star Ratio:	Stjerneforhold:
@@ -2535,6 +2540,7 @@ Subtract from Sample	Træk fra prøve
 Suggestions:	Forslag:
 Sumi-e	Sumi-e
 Summarize…	Opsummér…
+Summary	Oversigt
 Summation	Sum
 Superscript	Hævet skrift
 Surface Blur	Overfladesløring
@@ -2641,6 +2647,7 @@ Tree…	Træ…
 Triangle	Trekant
 Triangle Tool	Trekantværktøj
 Trim	Trim
+Trim:	Trim:
 Trim…	Trim…
 Twirl	Hvirvel
 Twirl…	Hvirvel…
@@ -2847,6 +2854,7 @@ on	til
 out of memory	Ikke nok hukommelse
 pixel	Pixel
 pixels	Pixels
+pixels/centimeter	Pixels/centimeter
 pixels/inch	Pixels/tomme
 plug-ins	Plug-ins
 red	rød

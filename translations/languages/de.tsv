@@ -460,6 +460,8 @@ Combine Shapes	Formen kombinieren
 Command	Befehl
 Comment:	Kommentar:
 Compatibility:	Kompatibilität:
+Compression	Komprimierung
+Compression:	Komprimierung:
 Concise	Kompakt
 Conditional Mode Change…	Bedingter Moduswechsel…
 Cone	Kegel
@@ -601,7 +603,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Breitbild (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL Breitbild (1,46)
 DDS Options	DDS-Optionen
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Tupfer
 Dark	Dunkel
 Dark Gray	Dunkelgrau
@@ -1131,6 +1132,7 @@ Hue/Saturation	Farbton/Sättigung
 Hue/Saturation…	Farbton/Sättigung…
 Hue:	Farbton:
 Huge	Extrem groß
+Hyphenate	Silbentrennung
 ISO Speed:	ISO-Empfindlichkeit:
 Ignore	Ignorieren
 Ignore All	Alle ignorieren
@@ -1484,6 +1486,7 @@ Modify	Modifizieren
 Monitor RGB	Monitor-RGB
 Monochromatic	Monochrom
 Monochrome	Monochrom
+More Options	Weitere Optionen
 More Options…	Weitere Optionen…
 More Points	Mehr Punkte
 More options	Weitere Optionen
@@ -1644,6 +1647,7 @@ Override Tilt X	Neigung X überschreiben
 Override Tilt Y	Neigung Y überschreiben
 PRESET DETAILS	VORGABENDETAILS
 Package…	Paket…
+Page:	Seite:
 Paint Bucket Tool	Fülleimer-Werkzeug
 Paint Overlay	Übermalung
 Painting	Malen
@@ -1885,6 +1889,7 @@ Relative	Relativ
 Relative Colorimetric	Relativ farbmetrisch
 Release Clipping Mask	Schnittmaske freigeben
 Relink to File…	Mit Datei neu verknüpfen…
+Reload	Neu laden
 Reload Frame	Frame neu laden
 Remember Settings	Einstellungen merken
 Remove All Pins	Alle Pins entfernen
@@ -2245,6 +2250,7 @@ Standard	Standard
 Standard Deviation	Standardabweichung
 Standard Ligatures	Standardligaturen
 Standard Screen Mode	Standard-Bildschirmmodus
+Standard:	Standard:
 Star	Stern
 Star Ratio	Sternverhältnis
 Star Ratio:	Sternverhältnis:
@@ -2298,6 +2304,7 @@ Subtract from Sample	Von der Probe abziehen
 Suggestions:	Vorschläge:
 Sumi-e	Sumi-e
 Summarize…	Zusammenfassen…
+Summary	Übersicht
 Summation	Summe
 Superscript	Hochgestellt
 Surface Blur…	Oberflächenweichzeichner…
@@ -2573,6 +2580,7 @@ off	Aus
 on	Ein
 pixel	Pixel
 pixels	Pixel
+pixels/centimeter	Pixel/Zentimeter
 pixels/inch	Pixel/Zoll
 plug-ins	Plug-ins
 red	Rot

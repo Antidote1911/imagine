@@ -495,6 +495,8 @@ Combine Shapes	ფიგურების შეერთება
 Command	ბრძანება
 Commit Transform	გარდაქმნის დადასტურება
 Compatibility:	თავსებადობა:
+Compression	შეკუმშვა
+Compression:	შეკუმშვა:
 Concise	მოკლე
 Conditional Mode Change	პირობითი რეჟიმის შეცვლა
 Conditional Mode Change…	რეჟიმის პირობითი შეცვლა…
@@ -656,7 +658,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ფართოეკრანიან�
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL ფართოეკრანიანი (1,46)
 DDS Options	DDS-ის პარამეტრები
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	ლაქა
 Dark	ბნელი
 Dark Gray	მუქი ნაცრისფერი
@@ -1225,6 +1226,7 @@ Hue/Saturation	ფერის ტონი/გაჯერება
 Hue/Saturation…	ფერის ტონი/გაჯერება…
 Hue:	ფერის ტონი:
 Huge	უზარმაზარი
+Hyphenate	სიტყვების გადატანა
 ISO Speed:	ISO მგრძნობიარობა:
 ISO:	ISO:
 Ignore	უგულებელყოფა
@@ -1600,6 +1602,7 @@ Monitor RGB	მონიტორის RGB
 Monitor profile:	მონიტორის პროფილი:
 Monochromatic	მონოქრომული
 Monochrome	მონოქრომული
+More Options	მეტი პარამეტრი
 More Options…	მეტი პარამეტრი…
 More Points	მეტი წერტილი
 More options	მეტი პარამეტრი
@@ -2430,6 +2433,7 @@ Standard	სტანდარტული
 Standard Deviation	სტანდარტული გადახრა
 Standard Ligatures	სტანდარტული ლიგატურები
 Standard Screen Mode	ეკრანის სტანდარტული რეჟიმი
+Standard:	სტანდარტული:
 Star	ვარსკვლავი
 Star Ratio	ვარსკვლავის თანაფარდობა
 Star Ratio:	ვარსკვლავის თანაფარდობა:
@@ -2596,6 +2600,7 @@ Tree…	ხე…
 Triangle	სამკუთხედი
 Triangle Tool	სამკუთხედის ხელსაწყო
 Trim	შეკვეცა
+Trim:	შეკვეცა:
 Trim…	შეკვეცა…
 Twirl	გრიგალი
 Twirl…	დაგრეხა…
@@ -2802,6 +2807,7 @@ on	ჩართული
 out of memory	მეხსიერება არ კმარა
 pixel	პიქსელი
 pixels	პიქსელი
+pixels/centimeter	პიქსელი/სანტიმეტრი
 pixels/inch	პიქსელი/დუიმი
 plug-ins	პლაგინები
 red	წითელი

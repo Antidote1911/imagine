@@ -499,6 +499,8 @@ Comment:	Komentář:
 Commit Transform	Potvrdit transformaci
 Compatibility:	Kompatibilita:
 Composite	Kompozitní
+Compression	Komprese
+Compression:	Komprese:
 Concise	Stručný
 Conditional Mode Change	Podmíněná změna režimu
 Conditional Mode Change…	Podmíněná změna režimu…
@@ -658,7 +660,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC širokoúhlý (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL širokoúhlý (1,46)
 DDS Options	Možnosti DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Šmouha
 Dark	Tmavé
 Dark Gray	Tmavě šedá
@@ -1235,6 +1236,7 @@ Hue/Saturation	Odstín/sytost
 Hue/Saturation…	Odstín/sytost…
 Hue:	Odstín:
 Huge	Obrovská
+Hyphenate	Dělení slov
 ISO Speed:	Citlivost ISO:
 ISO:	ISO:
 Ignore	Ignorovat
@@ -1612,6 +1614,7 @@ Monitor RGB	RGB monitoru
 Monitor profile:	Profil monitoru:
 Monochromatic	Monochromatický
 Monochrome	Monochromatický
+More Options	Další možnosti
 More Options…	Další možnosti…
 More Points	Více bodů
 More options	Další možnosti
@@ -1786,6 +1789,7 @@ Override Tilt Y	Přepsat náklon Y
 PRESET DETAILS	PODROBNOSTI PŘEDNASTAVENÍ
 Package	Zabalit
 Package…	Zabalit…
+Page:	Stránka:
 Paint Bucket Tool	Nástroj plechovka barvy
 Paint Daubs	Barevné skvrny
 Paint Overlay	Překryv malby
@@ -2051,6 +2055,7 @@ Release Clipping Mask	Uvolnit ořezovou masku
 Relief	Reliéf
 Relink to File	Znovu propojit se souborem
 Relink to File…	Znovu propojit se souborem…
+Reload	Znovu načíst
 Reload Frame	Znovu načíst snímek
 Remember Settings	Zapamatovat nastavení
 Remove All	Odstranit vše
@@ -2450,6 +2455,7 @@ Standard	Standardní
 Standard Deviation	Směrodatná odchylka
 Standard Ligatures	Standardní ligatury
 Standard Screen Mode	Standardní režim zobrazení
+Standard:	Standardní:
 Star	Hvězda
 Star Ratio	Poměr hvězdy
 Star Ratio:	Poměr hvězdy:
@@ -2511,6 +2517,7 @@ Subtract from Sample	Odebrat ze vzorku
 Suggestions:	Návrhy:
 Sumi-e	Sumi-e
 Summarize…	Shrnout…
+Summary	Souhrn
 Summation	Součet
 Superscript	Horní index
 Surface Blur	Plošné rozostření
@@ -2617,6 +2624,7 @@ Tree…	Strom…
 Triangle	Trojúhelník
 Triangle Tool	Nástroj trojúhelník
 Trim	Odstranit okraje
+Trim:	Odstranit okraje:
 Trim…	Odstranit okraje…
 Twirl	Zvíření
 Twirl…	Zvíření…
@@ -2818,6 +2826,7 @@ on	zapnuto
 out of memory	Nedostatek paměti
 pixel	Pixel
 pixels	Pixely
+pixels/centimeter	Pixely/centimetr
 pixels/inch	Pixely/palec
 plug-ins	Zásuvné moduly
 red	červená

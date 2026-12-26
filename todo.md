@@ -158,7 +158,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - filtre des calques : un calque caché ne reste pas choisi (#27780) ; commandes, verrous et modes grisés ; noms d'historique ;
       - panneau Infos, tailles du document et titre d'onglet (#18003, #27842, #28561) ; Vibrance dans un PSD (#28978).
 - [ ] Reste du lot 86 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), calque Lumière (#6543), sources de
-      Calculs, Plume avec Maj, avertissements PDF/X, vignettes au rapport des pixels (#27931).
+      Calculs, Plume avec Maj, vignettes au rapport des pixels (#27931).
 - [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
       - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme
@@ -184,10 +184,35 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Reste de la série 276 : Exporter sous par plan de travail
       (#18695), compositions vers fichiers (#13949).
 - [ ] À voir sur un écran : poignées de Déplacement, repères de plan, plumes avec Ctrl+Alt (série 276).
-- [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
-  lus d'un PSD (#27126), Taille de l'image avec réduction du bruit (#14792), Nouveau document (#25926, #26007), Enregistrer sous (#26060, #29163),
-  rechargement d'un fichier modifié ailleurs (#21594, #25927), fermeture (#27768, #27772), GIF avec perte (#26483), Camera Raw (#29129, #31103,
-  #32312), évènements de script (#26526, #26530), Étendre dans les actions (#26985), noyau retenu (#27890), Dispersion sur fond blanc.
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, interface, série 277 :
+      - documents : barre d'état par volet (#28304), ancrage des fenêtres flottantes (#26018), titre au survol (#27795) ;
+      - plein écran avec barre de menus (#31565, #31531), avertissement du plein écran (#32420) ;
+      - Zoomer toutes les fenêtres (#27191 à #27193, #28536 à #28539) ;
+      - Pipette : anneau, autre fenêtre de document, Alt (#27098, #27171, #28260, #28262) ;
+      - Calculs : calques sans pixels, Source 2 (#14520) ;
+      - Préférences : recherche, groupes, interpolation (#25898, #26014, #25919) ; carte d'outil après 1,2 s (#28434) ;
+      - Gestionnaire de paramètres prédéfinis : Outils (#26023) ; Rechercher (#26536).
+- [ ] Reste de la série 277 : liste de débordement des onglets (#27808), largeur d'un panneau ancré (#28298), table des disques
+      (#25980), Paramètres avancés du processeur graphique (#25956), type Contours (#26023), profil de l'écran dans la couleur
+      prise hors de l'image, contour progressif nul gardé par outil.
+- [ ] À voir sur un écran : anneau de la Pipette, Pipette vers une autre fenêtre, plein écran avec barre de menus (série 277).
+- [x] Même liste, second lot, série 278 :
+      - fermeture (#27768, #27772), bruit hors bornes (#27299), Dernier filtre et Camera Raw (#27219), dégradé en CMJN (#28529, #28532) ;
+      - Taille de l'image avec réduction du bruit (#14792), rechargement d'un fichier modifié ailleurs (#21594, #25927) ;
+      - Enregistrer sous : les seuls types qui gardent tout le document (#26060) ; ancienne boîte Nouveau document (#25926, #26007) ;
+      - GIF avec perte (#26483), Étendre dans les actions (#26985), évènements de script en double (#26526, #26530) ;
+      - Vibrance, Température et Teinte par la méthode mesurée, ancienne méthode et pipette de balance des blancs ;
+      - césure dans la langue du paragraphe (#8942, #27105), première ligne d'une police sans « d » (#27108) ; le français
+        s'ajoute aux langues de PhotoCraft ;
+      - PDF/X-1a, PDF/X-3 et PDF/X-4, avec profil de sortie, rogne et fond perdu ;
+      - Bitmap avec le motif courant (#29013), Ctrl+Alt au lancement (#25984), Plume avec Ctrl (#24011), Lab sans profil (#27848),
+        noyau décimal (#27929), menu du vide de la barre d'onglets (#27776), espaces de travail de l'utilisateur en tête (#29132).
+- [ ] Reste de la série 278 : une ligature ne se coupe pas ; pas de césure en vertical ni de droite à gauche ; Justifier tout étire
+      les lettres après une tabulation sans espace ; Température et Teinte sans effet en 32 bits et hors RVB ; la Dispersion liée à
+      un calque d'un document CMJN ou Lab lit le rouge et le vert de l'image affichée ; `imagine-cli` écrit toujours un PDF ordinaire et ne refuse
+      pas un type qui perd ; Ctrl+Alt au lancement : X11 et Windows seulement ; #28430, #27419, #29163, Camera Raw (#29129,
+      #31103, #32312).
+- [ ] À vérifier : un PDF/X chez un imprimeur ou dans un contrôle en amont (série 278).
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 
@@ -6072,7 +6097,7 @@ Dans les autres cas, la première est la table composite.
   l’autre côté, « Libérer le texte du tracé » (#218, #12704). Texte sur un tracé lu et écrit en PSD (#7962).
 - Texte dans une forme à contours réunis (`PathOp::Join`, série 173) : le trou reste au texte.
 - Texte vertical : retraits, espaces et justification ; une colonne pleine se coupe entre les mots.
-- Cases Césure retirées. Ctrl+Alt+Maj+H bascule l’attribut.
+- Cases Césure retirées (revenue dans le panneau Paragraphe, série 278). Ctrl+Alt+Maj+H bascule l’attribut.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (682 essais). Vérification mémoire des séries 175 et 176 : aucune erreur, aucun échec.
 
 **Série 177.** Actions, symétrie, menus et Couleurs indexées.
@@ -6815,8 +6840,8 @@ la 0.37.0.
       couleurs sur celle-ci. Le profil de sortie par défaut est ProPhoto. Le fichier XMP est lu sans réécriture
       automatique. Le cadre se règle par les quatre bords et un angle de −45 à +45°. Hors du format
       Imagine, l’objet dynamique conserve le rendu sans la source RAW.
-- [x] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient, série 176. PhotoCraft ne coupe
-      jamais les mots (#6710) : la césure n’est qu’un attribut gardé dans le PSD.
+- [x] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient, série 176. Les mots se
+      coupent depuis la série 278 ; avant, comme dans PhotoCraft (#6710), la césure n’était qu’un attribut gardé dans le PSD.
 - [x] Texte sur un tracé, série 235 : lignes suivantes sur la moitié opposée d'un tracé fermé (#19136), par la commande
       `type.setPathPlacement` seulement, comme dans PhotoCraft ; repères déplacés aux flèches. Export PDF en pixels, copie SVG à
       plat et Déformer le texte sans effet : PhotoCraft fait de même. Essais `testTextPaths`, `textOnPath`, `textOnPathLayout`,

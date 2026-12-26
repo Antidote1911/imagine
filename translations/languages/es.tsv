@@ -503,6 +503,8 @@ Comment:	Comentario:
 Commit Transform	Confirmar transformación
 Compatibility:	Compatibilidad:
 Composite	Compuesto
+Compression	Compresión
+Compression:	Compresión:
 Concise	Conciso
 Conditional Mode Change	Cambio de modo condicional
 Conditional Mode Change…	Cambio de modo condicional…
@@ -660,7 +662,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC panorámico (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL panorámico (1.46)
 DDS Options	Opciones de DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Toque
 Dark	Oscuro
 Dark Gray	Gris oscuro
@@ -1244,6 +1245,7 @@ Hue/Saturation	Tono/saturación
 Hue/Saturation…	Tono/saturación…
 Hue:	Tono:
 Huge	Enorme
+Hyphenate	Separación por sílabas
 ISO Speed:	Sensibilidad ISO:
 ISO:	ISO:
 Ignore	Ignorar
@@ -1626,6 +1628,7 @@ Modify	Modificar
 Monitor RGB	RGB del monitor
 Monochromatic	Monocromático
 Monochrome	Monocromo
+More Options	Más opciones
 More Options…	Más opciones…
 More Points	Más puntos
 More options	Más opciones
@@ -1805,6 +1808,7 @@ Override Tilt Y	Anular inclinación Y
 PRESET DETAILS	DETALLES DEL AJUSTE PREESTABLECIDO
 Package	Empaquetar
 Package…	Empaquetar…
+Page:	Página:
 Paint Bucket Tool	Herramienta Bote de pintura
 Paint Daubs	Manchas de pintura
 Paint Overlay	Superposición de pintura
@@ -2070,6 +2074,7 @@ Release Clipping Mask	Soltar máscara de recorte
 Relief	Relieve
 Relink to File	Volver a vincular al archivo
 Relink to File…	Volver a vincular al archivo…
+Reload	Recargar
 Reload Frame	Recargar fotograma
 Remember Settings	Recordar ajustes
 Remove All	Quitar todo
@@ -2471,6 +2476,7 @@ Standard	Estándar
 Standard Deviation	Desviación estándar
 Standard Ligatures	Ligaduras estándar
 Standard Screen Mode	Modo de pantalla estándar
+Standard:	Estándar:
 Star	Estrella
 Star Ratio	Relación de la estrella
 Star Ratio:	Relación de la estrella:
@@ -2534,6 +2540,7 @@ Subtract from Sample	Restar de la muestra
 Suggestions:	Sugerencias:
 Sumi-e	Sumi-e
 Summarize…	Resumir…
+Summary	Resumen
 Summation	Sumatoria
 Superscript	Superíndice
 Surface Blur	Desenfoque de superficie
@@ -2633,6 +2640,7 @@ Tree…	Árbol…
 Triangle	Triángulo
 Triangle Tool	Herramienta Triángulo
 Trim	Cortar
+Trim:	Cortar:
 Trim…	Cortar…
 Twirl	Remolino
 Twirl…	Remolino…
@@ -2833,6 +2841,7 @@ on	activado
 out of memory	Memoria insuficiente
 pixel	Píxel
 pixels	Píxeles
+pixels/centimeter	Píxeles/centímetro
 pixels/inch	Píxeles/pulgada
 plug-ins	Plugins
 red	Rojos

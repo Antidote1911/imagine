@@ -496,6 +496,8 @@ Command	명령
 Comment:	주석:
 Commit Transform	변형 적용
 Composite	합성
+Compression	압축
+Compression:	압축:
 Concise	간결하게
 Conditional Mode Change	조건부 모드 변경
 Conditional Mode Change…	조건부 모드 변경…
@@ -650,7 +652,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC 와이드스크린 (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL 와이드스크린 (1.46)
 DDS Options	DDS 옵션
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	찍기
 Dark	어둡게
 Dark Gray	진한 회색
@@ -1223,6 +1224,7 @@ Hue/Saturation	색조/채도
 Hue/Saturation…	색조/채도…
 Hue:	색조:
 Huge	매우 크게
+Hyphenate	하이픈 넣기
 ISO Speed:	ISO 감도:
 Ignore	무시
 Ignore All	모두 무시
@@ -1601,6 +1603,7 @@ Modify	수정
 Monitor RGB	모니터 RGB
 Monochromatic	단색
 Monochrome	단색
+More Options	추가 옵션
 More Options…	추가 옵션…
 More Points	점 많게
 More options	추가 옵션
@@ -1772,6 +1775,7 @@ Override Tilt Y	Y축 기울기 재정의
 PRESET DETAILS	사전 설정 세부 정보
 Package	패키지 만들기
 Package…	패키지 만들기…
+Page:	페이지:
 Paint Bucket Tool	페인트 통 도구
 Paint Daubs	페인트 바르기
 Paint Overlay	오버레이 칠하기
@@ -2035,6 +2039,7 @@ Release Clipping Mask	클리핑 마스크 해제
 Relief	양각
 Relink to File	파일에 다시 연결
 Relink to File…	파일에 다시 연결…
+Reload	다시 로드
 Reload Frame	프레임 다시 불러오기
 Remember Settings	설정 기억
 Remove All Pins	모든 핀 제거
@@ -2428,6 +2433,7 @@ Standard	표준
 Standard Deviation	표준 편차
 Standard Ligatures	표준 합자
 Standard Screen Mode	표준 화면 모드
+Standard:	표준:
 Star	별
 Star Ratio	별 비율
 Star Ratio:	별 비율:
@@ -2489,6 +2495,7 @@ Subtract from Sample	샘플에서 빼기
 Suggestions:	제안:
 Sumi-e	수묵화
 Summarize…	요약…
+Summary	요약
 Summation	합계
 Superscript	위 첨자
 Surface Blur	표면 흐림 효과
@@ -2594,6 +2601,7 @@ Tree…	나무…
 Triangle	삼각형
 Triangle Tool	삼각형 도구
 Trim	가장자리 다듬기
+Trim:	가장자리 다듬기:
 Trim…	가장자리 다듬기…
 Twirl	돌리기
 Twirl…	돌리기…
@@ -2786,6 +2794,7 @@ off	꺼짐
 on	켜짐
 pixel	픽셀
 pixels	픽셀
+pixels/centimeter	픽셀/센티미터
 pixels/inch	픽셀/인치
 plug-ins	플러그인
 red	빨강

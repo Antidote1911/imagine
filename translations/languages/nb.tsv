@@ -511,6 +511,8 @@ Comment:	Kommentar:
 Commit Transform	Bekreft transformering
 Compatibility:	Kompatibilitet:
 Composite	Sammensatt
+Compression	Komprimering
+Compression:	Komprimering:
 Concise	Kortfattet
 Conditional Mode Change	Betinget modusendring
 Conditional Mode Change…	Betinget modusendring…
@@ -672,7 +674,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC bredformat (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL bredformat (1,46)
 DDS Options	DDS-alternativer
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Klatt
 Dark	Mørk
 Dark Gray	Mørkegrå
@@ -1257,6 +1258,7 @@ Hue/Saturation	Fargetone/metning
 Hue/Saturation…	Fargetone/metning…
 Hue:	Fargetone:
 Huge	Enorm
+Hyphenate	Orddeling
 ISO Speed:	ISO-hastighet:
 ISO:	ISO:
 Ignore	Ignorer
@@ -1643,6 +1645,7 @@ Monitor RGB	Skjerm-RGB
 Monitor profile:	Skjermprofil:
 Monochromatic	Monokromatisk
 Monochrome	Monokrom
+More Options	Flere alternativer
 More Options…	Flere alternativer…
 More Points	Flere punkter
 More options	Flere alternativer
@@ -1821,6 +1824,7 @@ Override Tilt Y	Overstyr helling Y
 PRESET DETAILS	FORVALGSDETALJER
 Package	Pakke
 Package…	Pakk…
+Page:	Side:
 Paint Bucket Tool	Malingsspann
 Paint Daubs	Maleklatter
 Paint Overlay	Malingsoverlegg
@@ -2087,6 +2091,7 @@ Release Clipping Mask	Frigjør klippemaske
 Relief	Relieff
 Relink to File	Koble til fil på nytt
 Relink to File…	Koble til fil på nytt…
+Reload	Last inn på nytt
 Reload Frame	Last inn ramme på nytt
 Remember Settings	Husk innstillinger
 Remove All	Fjern alle
@@ -2488,6 +2493,7 @@ Standard	Standard
 Standard Deviation	Standardavvik
 Standard Ligatures	Standardligaturer
 Standard Screen Mode	Standard skjermmodus
+Standard:	Standard:
 Star	Stjerne
 Star Ratio	Stjerneforhold
 Star Ratio:	Stjerneforhold:
@@ -2550,6 +2556,7 @@ Subtract from Sample	Trekk fra prøve
 Suggestions:	Forslag:
 Sumi-e	Sumi-e
 Summarize…	Oppsummer…
+Summary	Sammendrag
 Summation	Summering
 Superscript	Hevetekst
 Surface Blur	Overflatesløring
@@ -2657,6 +2664,7 @@ Tree…	Tre…
 Triangle	Trekant
 Triangle Tool	Trekantverktøy
 Trim	Fjern kanter
+Trim:	Fjern kanter:
 Trim…	Fjern kanter…
 Twirl	Virvel
 Twirl…	Virvel…
@@ -2865,6 +2873,7 @@ on	på
 out of memory	Ikke nok minne
 pixel	Piksel
 pixels	Piksler
+pixels/centimeter	Piksler/centimeter
 pixels/inch	Piksler/tomme
 plug-ins	Programtillegg
 red	rød

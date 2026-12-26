@@ -517,6 +517,8 @@ Comment:	تعليق:
 Commit Transform	اعتماد التحويل
 Compatibility:	التوافق:
 Composite	مركب
+Compression	الضغط
+Compression:	الضغط:
 Concavity	التقعر
 Concavity:	التقعر:
 Concise	موجز
@@ -680,7 +682,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC عريض (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL عريض (1.46)
 DDS Options	خيارات DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	لمسة
 Dark	داكن
 Dark Gray	رمادي داكن
@@ -1273,6 +1274,7 @@ Hue/Saturation	درجة اللون/التشبع
 Hue/Saturation…	درجة اللون/التشبع…
 Hue:	درجة اللون:
 Huge	ضخم
+Hyphenate	وصل الكلمات
 ISO Speed:	سرعة ISO:
 ISO:	ISO:
 Ignore	تجاهل
@@ -1665,6 +1667,7 @@ Monitor RGB	RGB الشاشة
 Monitor profile:	ملف تعريف الشاشة:
 Monochromatic	أحادي اللون
 Monochrome	أحادي اللون
+More Options	مزيد من الخيارات
 More Options…	مزيد من الخيارات…
 More Points	نقاط أكثر
 More options	مزيد من الخيارات
@@ -1852,6 +1855,7 @@ Override Tilt Y	تجاوز الإمالة Y
 PRESET DETAILS	تفاصيل الإعداد المسبق
 Package	تجميع الحزمة
 Package…	تجميع الحزمة…
+Page:	صفحة:
 Paint Bucket Tool	أداة دلو الطلاء
 Paint Daubs	لطخات طلاء
 Paint Overlay	تراكب الطلاء
@@ -2121,6 +2125,7 @@ Release Clipping Mask	تحرير قناع القص
 Relief	نقش بارز
 Relink to File	إعادة الربط بملف
 Relink to File…	إعادة الربط بملف…
+Reload	إعادة تحميل
 Reload Frame	إعادة تحميل الإطار
 Remember Settings	تذكر الإعدادات
 Remove All	إزالة الكل
@@ -2544,6 +2549,7 @@ Standard	قياسي
 Standard Deviation	الانحراف المعياري
 Standard Ligatures	حروف مركبة قياسية
 Standard Screen Mode	وضع الشاشة القياسي
+Standard:	قياسي:
 Star	نجمة
 Star Ratio	نسبة النجمة
 Star Ratio:	نسبة النجمة:
@@ -2610,6 +2616,7 @@ Subtract from Sample	طرح من العينة
 Suggestions:	الاقتراحات:
 Sumi-e	سومي-إي
 Summarize…	تلخيص…
+Summary	الملخص
 Summation	المجموع
 Superscript	نص مرتفع
 Surface Blur	تمويه السطح
@@ -2721,6 +2728,7 @@ Tree…	شجرة…
 Triangle	مثلث
 Triangle Tool	أداة المثلث
 Trim	حدود التشذيب
+Trim:	حدود التشذيب:
 Trim…	تشذيب…
 Twirl	دوامة
 Twirl…	دوامة…
@@ -2929,6 +2937,7 @@ on	تشغيل
 out of memory	نفدت الذاكرة
 pixel	بكسل
 pixels	بكسل
+pixels/centimeter	بكسل/سنتيمتر
 pixels/inch	بكسل/بوصة
 plug-ins	المكونات الإضافية
 red	أحمر

@@ -499,6 +499,8 @@ Combine Shapes	Formaları birləşdirin
 Command	Əmr
 Commit Transform	Transformasiyanı həyata keçirin
 Compatibility:	Uyğunluq:
+Compression	Sıxılma
+Compression:	Sıxılma:
 Concise	Qısa
 Conditional Mode Change	Şərti rejimin dəyişdirilməsi
 Conditional Mode Change…	Şərti rejim dəyişikliyi…
@@ -660,7 +662,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Geniş Ekran (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL Geniş Ekran (1.46)
 DDS Options	DDS Seçimləri
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Dab
 Dark	Tünd
 Dark Gray	Tünd Boz
@@ -1233,6 +1234,7 @@ Hue/Saturation	Rəng/Doyma
 Hue/Saturation…	Rəng tonu/doyma…
 Hue:	Rəng tonu:
 Huge	Böyük
+Hyphenate	tire
 ISO Speed:	ISO sürəti:
 ISO:	ISO:
 Ignore	Məhəl qoymayın
@@ -2447,6 +2449,7 @@ Standard	Standart
 Standard Deviation	Standart sapma
 Standard Ligatures	Standart liqaturalar
 Standard Screen Mode	Standart Ekran rejimi
+Standard:	Standart:
 Star	Ulduz
 Star Ratio	Ulduz nisbəti
 Star Ratio:	Ulduz nisbəti:
@@ -2616,6 +2619,7 @@ Tree…	Ağac…
 Triangle	Üçbucaq
 Triangle Tool	Üçbucaq aləti
 Trim	Kəsmə
+Trim:	Kəsmə:
 Trim…	Kənarları kəs…
 Twirl	Burulma
 Twirl…	Burulma…
@@ -2821,6 +2825,7 @@ on	açıq
 out of memory	Yaddaş tükəndi
 pixel	Piksel
 pixels	Piksel
+pixels/centimeter	Piksel/Santimetr
 pixels/inch	Piksel/düym
 plug-ins	Pluginlər
 red	qırmızı

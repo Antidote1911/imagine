@@ -474,6 +474,8 @@ Combine Shapes	வடிவங்களை இணை
 Command	கட்டளை
 Commit Transform	உருமாற்றத்தை உறுதிசெய்
 Compatibility:	இணக்கத்தன்மை:
+Compression	சுருக்கம்
+Compression:	சுருக்கம்:
 Concise	சுருக்கமான
 Conditional Mode Change	நிபந்தனை முறை மாற்றம்
 Conditional Mode Change…	நிபந்தனை முறை மாற்றம்…
@@ -626,7 +628,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC அகலத்திரை (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL அகலத்திரை (1.46)
 DDS Options	DDS விருப்பங்கள்
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dark	கருமை
 Dark Gray	கருஞ்சாம்பல்
 Dark Intensity	கருமை தீவிரம்
@@ -1176,6 +1177,7 @@ Hue/Saturation	சாயல்/செறிவு
 Hue/Saturation…	சாயல்/செறிவு…
 Hue:	சாயல்:
 Huge	பிரம்மாண்டம்
+Hyphenate	இணைப்புக்கோடிடு
 ISO Speed:	ISO வேகம்:
 ISO:	ISO:
 Ignore	புறக்கணி
@@ -2335,6 +2337,7 @@ Standard	நிலையான
 Standard Deviation	திட்ட விலகல்
 Standard Ligatures	நிலையான இணைப்பெழுத்துகள்
 Standard Screen Mode	நிலையான திரை முறை
+Standard:	நிலையான:
 Star	நட்சத்திரம்
 Star Ratio	நட்சத்திர விகிதம்
 Star Ratio:	நட்சத்திர விகிதம்:
@@ -2499,6 +2502,7 @@ Tree…	மரம்…
 Triangle	முக்கோணம்
 Triangle Tool	முக்கோணக் கருவி
 Trim	ஒதுக்கு
+Trim:	ஒதுக்கு:
 Trim…	ஒதுக்கு…
 Twirl	சுழலச்செய்
 Twirl…	சுழலச்செய்…
@@ -2692,6 +2696,7 @@ on	இயக்கம்
 out of memory	நினைவகம் போதவில்லை
 pixel	பிக்சல்
 pixels	பிக்சல்கள்
+pixels/centimeter	பிக்சல்/சென்டிமீட்டர்
 pixels/inch	பிக்சல்/அங்குலம்
 plug-ins	செருகுநிரல்கள்
 red	சிவப்பு

@@ -491,6 +491,8 @@ Combine Shapes	Συνδυασμός σχημάτων
 Command	Εντολή
 Compatibility:	Συμβατότητα:
 Composite	Σύνθετο
+Compression	Συμπίεση
+Compression:	Συμπίεση:
 Concise	Συνοπτικό
 Conditional Mode Change	Αλλαγή λειτουργίας υπό συνθήκη
 Conditional Mode Change…	Αλλαγή λειτουργίας υπό όρους…
@@ -645,7 +647,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ευρεία οθόνη (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL ευρεία οθόνη (1.46)
 DDS Options	Επιλογές DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Πινελιά
 Dark	Σκούρο
 Dark Gray	Σκούρο γκρι
@@ -1220,6 +1221,7 @@ Hue/Saturation	Απόχρωση/Κορεσμός
 Hue/Saturation…	Απόχρωση/Κορεσμός…
 Hue:	Απόχρωση:
 Huge	Τεράστιο
+Hyphenate	Συλλαβισμός
 ISO Speed:	Ευαισθησία ISO:
 Ignore	Παράβλεψη
 Ignore All	Παράβλεψη όλων
@@ -1597,6 +1599,7 @@ Modify	Τροποποίηση
 Monitor RGB	RGB οθόνης
 Monochromatic	Μονόχρωμο
 Monochrome	Μονόχρωμο
+More Options	Περισσότερες επιλογές
 More Options…	Περισσότερες επιλογές…
 More Points	Περισσότερα σημεία
 More options	Περισσότερες επιλογές
@@ -1775,6 +1778,7 @@ Override Tilt Y	Παράκαμψη κλίσης Y
 PRESET DETAILS	ΛΕΠΤΟΜΕΡΕΙΕΣ ΠΡΟΕΠΙΛΟΓΗΣ
 Package	Πακέτο
 Package…	Συσκευασία…
+Page:	Σελίδα:
 Paint Bucket Tool	Κουβάς γεμίσματος (Paint Bucket Tool)
 Paint Daubs	Πινελιές χρώματος
 Paint Overlay	Επικάλυψη βαφής
@@ -2036,6 +2040,7 @@ Release Clipping Mask	Κατάργηση μάσκας αποκοπής
 Relief	Ανάγλυφο
 Relink to File	Επανασύνδεση με αρχείο
 Relink to File…	Επανασύνδεση με αρχείο…
+Reload	Επαναφόρτωση
 Reload Frame	Επαναφόρτωση καρέ
 Remember Settings	Απομνημόνευση ρυθμίσεων
 Remove All	Αφαίρεση όλων
@@ -2431,6 +2436,7 @@ Standard	Τυπικό
 Standard Deviation	Τυπική απόκλιση
 Standard Ligatures	Τυπικά συμπλέγματα χαρακτήρων
 Standard Screen Mode	Τυπική λειτουργία οθόνης
+Standard:	Τυπικό:
 Star	Αστέρι
 Star Ratio	Αναλογία αστεριού
 Star Ratio:	Αναλογία αστεριού:
@@ -2494,6 +2500,7 @@ Subtract from Sample	Αφαίρεση από το δείγμα
 Suggestions:	Προτάσεις:
 Sumi-e	Ιαπωνική ζωγραφική με μελάνι
 Summarize…	Σύνοψη…
+Summary	Σύνοψη
 Summation	Άθροισμα
 Superscript	Εκθέτης
 Surface Blur	Θόλωση επιφάνειας
@@ -2589,6 +2596,7 @@ Tree…	Δέντρο…
 Triangle	Τρίγωνο
 Triangle Tool	Τρίγωνο (Triangle Tool)
 Trim	Περικοπή περιθωρίων
+Trim:	Περικοπή περιθωρίων:
 Trim…	Περικοπή περιθωρίων…
 Twirl	Στροβιλισμός
 Twirl…	Στροβιλισμός…
@@ -2787,6 +2795,7 @@ on	Ενεργό
 out of memory	Ανεπαρκής μνήμη
 pixel	Εικονοστοιχείο
 pixels	Εικονοστοιχεία
+pixels/centimeter	Εικονοστοιχεία/εκατοστό
 pixels/inch	Εικονοστοιχεία/ίντσα
 plug-ins	Πρόσθετα
 red	Κόκκινο

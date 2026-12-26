@@ -491,6 +491,8 @@ Command	Lệnh
 Comment:	Bình luận:
 Compatibility:	Tương thích:
 Composite	Tổng hợp
+Compression	Nén
+Compression:	Nén:
 Concise	Ngắn gọn
 Conditional Mode Change	Đổi chế độ có điều kiện
 Conditional Mode Change…	Đổi chế độ có điều kiện…
@@ -644,7 +646,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Widescreen (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL Widescreen (1.46)
 DDS Options	Tùy chọn DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Chấm
 Dark	Tối
 Dark Gray	Xám đậm
@@ -1213,6 +1214,7 @@ Hue/Saturation	Tông màu/Độ bão hòa
 Hue/Saturation…	Tông màu/Độ bão hòa…
 Hue:	Sắc màu:
 Huge	Cực lớn
+Hyphenate	Ngắt từ
 ISO Speed:	Tốc độ ISO:
 ISO:	ISO:
 Ignore	Bỏ qua
@@ -1587,6 +1589,7 @@ Monitor RGB	RGB màn hình
 Monitor profile:	Hồ sơ màn hình:
 Monochromatic	Đơn sắc
 Monochrome	Đơn sắc
+More Options	Tùy chọn khác
 More Options…	Tùy chọn khác…
 More Points	Nhiều điểm hơn
 More options	Tùy chọn khác
@@ -1760,6 +1763,7 @@ Override Tilt Y	Ghi đè độ nghiêng Y
 PRESET DETAILS	Chi tiết thiết lập sẵn
 Package	Đóng gói
 Package…	Đóng gói…
+Page:	Trang:
 Paint Bucket Tool	Công cụ Tô màu
 Paint Daubs	Vết sơn
 Paint Overlay	Phủ vẽ
@@ -2023,6 +2027,7 @@ Release Clipping Mask	Nhả mặt nạ cắt
 Relief	Phù điêu
 Relink to File	Liên kết lại với tệp
 Relink to File…	Liên kết lại với tệp…
+Reload	Tải lại
 Reload Frame	Tải lại khung
 Remember Settings	Ghi nhớ cài đặt
 Remove All Pins	Xóa mọi ghim
@@ -2416,6 +2421,7 @@ Standard	Chuẩn
 Standard Deviation	Độ lệch chuẩn
 Standard Ligatures	Chữ nối chuẩn
 Standard Screen Mode	Chế độ màn hình chuẩn
+Standard:	Chuẩn:
 Star	Ngôi sao
 Star Ratio	Tỷ lệ sao
 Star Ratio:	Tỷ lệ sao:
@@ -2477,6 +2483,7 @@ Subtract from Sample	Bớt khỏi mẫu
 Suggestions:	Gợi ý:
 Sumi-e	Sumi-e
 Summarize…	Tóm tắt…
+Summary	Tóm tắt
 Summation	Tổng
 Superscript	Chỉ số trên
 Surface Blur	Làm mờ bề mặt
@@ -2571,6 +2578,7 @@ Tree…	Cây…
 Triangle	Tam giác
 Triangle Tool	Công cụ Hình tam giác
 Trim	Cắt bỏ
+Trim:	Cắt bỏ:
 Trim…	Cắt gọn…
 Twirl	Xoáy
 Twirl…	Xoáy…
@@ -2765,6 +2773,7 @@ off	Tắt
 on	Bật
 pixel	Pixel
 pixels	Pixel
+pixels/centimeter	Pixel/centimet
 pixels/inch	Pixel/inch
 plug-ins	Plug-in
 red	Đỏ

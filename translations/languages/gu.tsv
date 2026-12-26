@@ -4,6 +4,7 @@
  Vector Mask	વેક્ટર માસ્ક
  copy	નકલ કરો
  files	ફાઇલો
+ mm	mm
  pixels	પિક્સેલ
  pt	pt
  px	px
@@ -305,6 +306,7 @@ Blade Curvature:	બ્લેડની વક્રતા:
 Blast	ધડાકો
 Bleed	બ્લીડ
 Bleed...	બ્લીડ...
+Bleed:	બ્લીડ:
 Blend	મિશ્ર કરો
 Blend Clipped Layers as Group	ક્લિપ કરેલાં લેયર જૂથ તરીકે મિશ્ર કરો
 Blend If	મિશ્રણની શરત
@@ -584,6 +586,8 @@ Commit current crop operation	હાલની ક્રૉપ કામગીર
 Common	સામાન્ય રીતે વપરાતું
 Compatibility:	સુસંગતતા:
 Composite	સંયુક્ત
+Compression	સંકોચન
+Compression:	સંકોચન:
 Concise	ટૂંકું
 Conditional Mode Change	શરતી મોડ ફેરફાર
 Conditional Mode Change…	શરતી મોડ ફેરફાર…
@@ -765,7 +769,6 @@ D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC વાઇડસ્ક્રીન (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL વાઇડસ્ક્રીન (1.46)
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	થપકો
 Danish	ડેનિશ
 Dark	ઘેરું
@@ -1433,6 +1436,7 @@ Hue:	રંગછટા:
 Huge	વિશાળ
 Huge Pixel Dimensions	વિશાળ પિક્સેલ પરિમાણો
 Hungarian	હંગેરિયન
+Hyphenate	હાઇફન મૂકો
 IBM PC	IBM PC
 ICC Profile	ICC પ્રોફાઇલ
 ISO Speed:	ISO સ્પીડ:
@@ -1864,6 +1868,7 @@ Monitor RGB	મૉનિટર RGB
 Monitor profile:	મૉનિટર પ્રોફાઇલ:
 Monochromatic	એકરંગી
 Monochrome	એકરંગી
+More Options	વધુ વિકલ્પો
 More Options…	વધુ વિકલ્પો…
 More Points	વધુ બિંદુઓ
 More Properties	વધુ ગુણધર્મો
@@ -2075,6 +2080,7 @@ Override Tilt X	નમન X ઓવરરાઇડ કરો
 Override Tilt Y	નમન Y ઓવરરાઇડ કરો
 Package	પૅકેજ
 Package…	પૅકેજ…
+Page:	પાનું:
 Paint Bucket	રંગની ડોલ
 Paint Bucket Tool	રંગની ડોલ સાધન
 Paint Daubs	રંગના થપકા
@@ -2385,6 +2391,7 @@ Release Clipping Mask	ક્લિપિંગ માસ્ક મુક્ત �
 Relief	ઉપસાવ
 Relink to File	ફાઇલ સાથે ફરી લિંક કરો
 Relink to File…	ફાઇલ સાથે ફરી લિંક કરો…
+Reload	ફરી લોડ કરો
 Reload Frame	ફ્રેમ ફરી લોડ કરો
 Remember to disable the printer's color management in the print settings dialog box.	છાપવાનાં સેટિંગ્સના સંવાદ બૉક્સમાં પ્રિન્ટરનું રંગ સંચાલન નિષ્ક્રિય કરવાનું યાદ રાખો.
 Remember to enable the printer's color management in the print settings dialog box.	છાપવાનાં સેટિંગ્સના સંવાદ બૉક્સમાં પ્રિન્ટરનું રંગ સંચાલન સક્રિય કરવાનું યાદ રાખો.
@@ -2885,6 +2892,7 @@ Standard	પ્રમાણભૂત
 Standard Deviation	પ્રમાણિત વિચલન
 Standard Ligatures	પ્રમાણભૂત જોડાક્ષરો
 Standard Screen Mode	પ્રમાણભૂત સ્ક્રીન મોડ
+Standard:	પ્રમાણભૂત:
 Star	તારો
 Star Ratio	તારાનો ગુણોત્તર
 Star Ratio:	તારાનો ગુણોત્તર:
@@ -2953,6 +2961,7 @@ Subtract from Sample	નમૂનામાંથી બાદ કરો
 Subtract from brushed area	બ્રશ કરેલા વિસ્તારમાંથી બાદ કરો
 Subtract from mask areas to remove adjustment from areas of the image	છબીના અમુક વિસ્તારોમાંથી સમાયોજન દૂર કરવા માસ્કના વિસ્તારોમાંથી બાદ કરો
 Sumi-e	સુમી-એ
+Summary	સારાંશ
 Summation	સરવાળો
 Superscript	સુપરસ્ક્રિપ્ટ
 Suppress Color Profile Warnings	રંગ પ્રોફાઇલની ચેતવણીઓ બતાવશો નહીં
@@ -3094,6 +3103,7 @@ Triangle	ત્રિકોણ
 Triangle Tool	ત્રિકોણ સાધન
 Trim	કિનારી કાપો
 Trim Layers	લેયરની કિનારી કાપો
+Trim:	કિનારી કાપો:
 Trim…	કિનારી કાપો…
 Turkish	ટર્કિશ
 Twirl	ઘુમાવો
@@ -3246,6 +3256,7 @@ Wetness Jitter	ભીનાશનું જિટર
 Wetness:	ભીનાશ:
 While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	સ્મૂધિંગને કારણે લસરકો પોઇન્ટરની પાછળ રહે ત્યારે એક લીટી લસરકાને પોઇન્ટર સાથે જોડે છે.
 White	સફેદ
+White Balance	સફેદ સંતુલન
 White Clip:	સફેદ ભાગનું ક્લિપિંગ:
 White Intensity	સફેદની તીવ્રતા
 White Is High	સફેદ એટલે ઉચ્ચ
@@ -3323,6 +3334,7 @@ on	ચાલુ
 out of memory	મેમરી ખૂટી ગઈ
 pixel	પિક્સેલ
 pixels	પિક્સેલ
+pixels/centimeter	પિક્સેલ/સેન્ટિમીટર
 pixels/cm	પિક્સેલ/સેમી
 pixels/inch	પિક્સેલ/ઇંચ
 plug-ins	પ્લગ-ઇન

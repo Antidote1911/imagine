@@ -491,6 +491,8 @@ Combine Shapes	รวมรูปร่าง
 Command	คำสั่ง
 Commit Transform	ยอมรับการเปลี่ยนแปลง
 Compatibility:	ความเข้ากันได้:
+Compression	การบีบอัด
+Compression:	การบีบอัด:
 Concise	กระชับ
 Conditional Mode Change	การเปลี่ยนแปลงโหมดตามเงื่อนไข
 Conditional Mode Change…	การเปลี่ยนโหมดตามเงื่อนไข…
@@ -651,7 +653,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ไวด์สกรีน (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	จอไวด์สกรีน D1/DV PAL (1.46)
 DDS Options	ตัวเลือก ท.บ
-DVCPRO HD 1080 (1.5)	ดีวีซีโปร HD 1080 (1.5)
 Dab	ตบเบาๆ
 Dark	มืด
 Dark Gray	สีเทาเข้ม
@@ -1215,6 +1216,7 @@ Hue/Saturation	ฮิว/ความอิ่มตัว
 Hue/Saturation…	สี/ความอิ่มตัว…
 Hue:	สี:
 Huge	ใหญ่โต
+Hyphenate	ยัติภังค์
 ISO Speed:	ความไวแสง ISO:
 ISO:	ไอเอสโอ:
 Ignore	ไม่สนใจ
@@ -2394,6 +2396,7 @@ Standard	มาตรฐาน
 Standard Deviation	ส่วนเบี่ยงเบนมาตรฐาน
 Standard Ligatures	ลิเกเจอร์มาตรฐาน
 Standard Screen Mode	โหมดหน้าจอมาตรฐาน
+Standard:	มาตรฐาน:
 Star	ดาว
 Star Ratio	อัตราส่วนดาว
 Star Ratio:	อัตราส่วนดาว:
@@ -2558,6 +2561,7 @@ Tree…	ต้นไม้…
 Triangle	สามเหลี่ยม
 Triangle Tool	เครื่องมือสามเหลี่ยม
 Trim	ตัดแต่ง
+Trim:	ตัดแต่ง:
 Trim…	ตัดขอบ…
 Twirl	หมุนวน
 Twirl…	หมุน…
@@ -2762,6 +2766,7 @@ on	บน
 out of memory	หน่วยความจำไม่เพียงพอ
 pixel	พิกเซล
 pixels	พิกเซล
+pixels/centimeter	พิกเซล/เซนติเมตร
 pixels/inch	พิกเซล/นิ้ว
 plug-ins	ปลั๊กอิน
 red	สีแดง

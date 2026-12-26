@@ -166,6 +166,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and Alt+N); Edit › Customize Save Dialog File Formats (the formats Save As and Save a Copy offer, in their order)
 - Each workspace remembers whether its options bar is shown.
 - Preferences › Interface › Border: a drop shadow, a one-pixel black line or nothing around the image.
+- The **Preferences** search can show every setting it finds and outlines the one you choose.
+- The **Preset Manager** also organizes tool presets.
+- Hold Ctrl+Alt at launch (X11 and Windows) to choose the scratch disks before Imagine opens.
 
 ## Documents, view and navigation
 
@@ -230,6 +233,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   32 bits. Layer effects are not computed again when painting leaves the shape of the layer unchanged.
   In 16 and 32 bits, Blur and the Mixer Brush keep up with the pointer up to 1000 px.
 - Translucent pixels are mixed with the checkerboard in linear light.
+- Each document pane has its own status bar.
+- **Zoom All Windows** multiplies the zoom of every view by the same factor.
+- **Automatically Update Open Documents** (Preferences) reads a file again when another application changes it; a modified document asks
+  first.
+- A preference brings back the older, single-column **New Document** dialog.
 
 ## Color modes, bit depth and profiles
 
@@ -328,6 +336,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
   in the notes of a PSD or Imagine document. The options bar button stays pressed while the panel is visible.
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
+- Dragging the **Eyedropper** onto another document window picks its color.
 
 ## Layers and groups
 
@@ -797,6 +806,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Paste** places the pixels' luminosity in that channel of the active layer, without a new layer. **Cut** and
   **Clear** fill it with the background color. The other channels and the transparency do not change. With several
   channels targeted, each keeps its own values; paste into as many channels as you copied.
+- **Calculations** also offers layers without pixels, through their mask or transparency.
 
 ## Painting
 
@@ -1535,6 +1545,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Skip keeps them.
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
   % by default). A PSD keeps it.
+- **Hyphenate** (Paragraph panel) breaks words at the end of a line, in the language of the text. Not yet for vertical or
+  right-to-left type.
 
 ## Paths and shapes
 
@@ -1969,3 +1981,6 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   A CMYK document can also be printed as separations.
 - Layer › Copy SVG: the layer or group as SVG, shapes and type included
 - PDF: type with several styles stays vector
+- Save as PDF: **PDF/X-1a**, **PDF/X-3** and **PDF/X-4** for a print shop, with the output profile, trim and bleed. The page is
+  flattened and spot colors are left out, with a warning.
+- GIF: an adjustable loss makes the file smaller.

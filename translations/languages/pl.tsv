@@ -493,6 +493,8 @@ Command	Polecenie
 Comment:	Komentarz:
 Compatibility:	Zgodność:
 Composite	Kompozyt
+Compression	Kompresja
+Compression:	Kompresja:
 Concise	Zwięzły
 Conditional Mode Change	Warunkowa zmiana trybu
 Conditional Mode Change…	Warunkowa zmiana trybu…
@@ -647,7 +649,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC panoramiczne (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL panoramiczne (1,46)
 DDS Options	Opcje DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Plama
 Dark	Ciemny
 Dark Gray	Ciemnoszary
@@ -1222,6 +1223,7 @@ Hue/Saturation	Odcień/nasycenie
 Hue/Saturation…	Odcień/nasycenie…
 Hue:	Odcień:
 Huge	Ogromny
+Hyphenate	Dziel wyrazy
 ISO Speed:	Czułość ISO:
 ISO:	ISO:
 Ignore	Ignoruj
@@ -1597,6 +1599,7 @@ Modify	Modyfikuj
 Monitor RGB	RGB monitora
 Monochromatic	Monochromatyczny
 Monochrome	Monochromatyczny
+More Options	Więcej opcji
 More Options…	Więcej opcji…
 More Points	Więcej punktów
 More options	Więcej opcji
@@ -1775,6 +1778,7 @@ Override Tilt Y	Zastąp nachylenie Y
 PRESET DETAILS	SZCZEGÓŁY USTAWIENIA WSTĘPNEGO
 Package	Spakuj
 Package…	Spakuj…
+Page:	Strona:
 Paint Bucket Tool	Narzędzie Wiaderko z farbą
 Paint Daubs	Pociągnięcia farbą
 Paint Overlay	Nakładka malowania
@@ -2038,6 +2042,7 @@ Release Clipping Mask	Zwolnij maskę przycinającą
 Relief	Relief
 Relink to File	Połącz ponownie z plikiem
 Relink to File…	Połącz ponownie z plikiem…
+Reload	Wczytaj ponownie
 Reload Frame	Wczytaj klatkę ponownie
 Remember Settings	Zapamiętaj ustawienia
 Remove All Pins	Usuń wszystkie szpilki
@@ -2432,6 +2437,7 @@ Standard	Standardowy
 Standard Deviation	Odchylenie standardowe
 Standard Ligatures	Ligatury standardowe
 Standard Screen Mode	Standardowy tryb ekranu
+Standard:	Standardowy:
 Star	Gwiazda
 Star Ratio	Proporcja gwiazdy
 Star Ratio:	Proporcja gwiazdy:
@@ -2495,6 +2501,7 @@ Subtract from Sample	Odejmij od próbki
 Suggestions:	Sugestie:
 Sumi-e	Sumi-e
 Summarize…	Podsumuj…
+Summary	Podsumowanie
 Summation	Suma
 Superscript	Indeks górny
 Surface Blur	Rozmycie powierzchniowe
@@ -2590,6 +2597,7 @@ Tree…	Drzewo…
 Triangle	Trójkąt
 Triangle Tool	Narzędzie Trójkąt
 Trim	Przytnij krawędzie
+Trim:	Przytnij krawędzie:
 Trim…	Przytnij krawędzie…
 Twirl	Zawirowanie
 Twirl…	Zawirowanie…
@@ -2785,6 +2793,7 @@ off	Wyłączone
 on	On
 pixel	Piksel
 pixels	Piksele
+pixels/centimeter	Pikseli/centymetr
 pixels/inch	Pikseli/cal
 plug-ins	Wtyczki
 red	Czerwony

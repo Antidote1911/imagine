@@ -502,6 +502,8 @@ Command	פקודה
 Comment:	הערה:
 Commit Transform	אשר שינוי צורה
 Compatibility:	תאימות:
+Compression	דחיסה
+Compression:	דחיסה:
 Concavity	קעירות
 Concavity:	קעירות:
 Concise	תמציתי
@@ -664,7 +666,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC מסך רחב (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL מסך רחב (1.46)
 DDS Options	אפשרויות DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	נגיעה (Dab)
 Dark	כהה
 Dark Gray	אפור כהה
@@ -1259,6 +1260,7 @@ Hue/Saturation	גוון/רוויה
 Hue/Saturation…	גוון/רוויה…
 Hue:	גוון:
 Huge	ענקי
+Hyphenate	מקף חלוקה
 ISO Speed:	רגישות ISO:
 ISO:	ISO:
 Ignore	התעלם
@@ -1827,6 +1829,7 @@ Override Tilt Y	דרוס הטיה Y
 PRESET DETAILS	פרטי ערכה קבועה מראש
 Package	אריזה
 Package…	אריזה…
+Page:	עמוד:
 Paint Bucket Tool	כלי דלי צבע
 Paint Daubs	כתמי צבע
 Paint Overlay	שכבת-על צבע
@@ -2521,6 +2524,7 @@ Standard Deviation	סטיית תקן
 Standard Ligatures	ליגטורות תקניות
 Standard Screen Mode	מצב מסך תקני
 Standard Vertical Roman Alignment	יישור תקני של אותיות לטיניות בטקסט אנכי
+Standard:	תקני:
 Star	כוכב
 Star Ratio	יחס כוכב
 Star Ratio:	יחס כוכב:
@@ -2703,6 +2707,7 @@ Tree…	עץ…
 Triangle	משולש
 Triangle Tool	כלי משולש
 Trim	גיזום
+Trim:	גיזום:
 Trim…	גיזום…
 Twirl	סחרור
 Twirl…	סחרור…
@@ -2914,6 +2919,7 @@ on	פעיל
 out of memory	חסר זיכרון
 pixel	פיקסל
 pixels	פיקסלים
+pixels/centimeter	פיקסלים/סנטימטר
 pixels/inch	פיקסלים/אינץ'
 plug-ins	תוספים
 red	אדום

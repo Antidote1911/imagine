@@ -1358,6 +1358,14 @@
         <source>Indisponible dans ce mode de couleur</source>
         <translation>Unavailable in this color mode</translation>
     </message>
+    <message>
+        <source>Balance des blancs</source>
+        <translation>White Balance</translation>
+    </message>
+    <message>
+        <source>Cliquer dans l&apos;image sur ce qui doit être gris</source>
+        <translation>Click in the image on what should be gray</translation>
+    </message>
 </context>
 <context>
     <name>AlignDialogs</name>
@@ -6175,6 +6183,10 @@ Working: %3</translation>
         <source>Ignorer le profil incorporé (sans gestion des couleurs)</source>
         <translation>Discard the embedded profile (don&apos;t color manage)</translation>
     </message>
+    <message>
+        <source>Motif personnalisé :</source>
+        <translation>Custom Pattern:</translation>
+    </message>
 </context>
 <context>
     <name>CropSettings</name>
@@ -8824,6 +8836,10 @@ or drop a file in the window.</translation>
         <source>Mettre à l&apos;échelle les styles</source>
         <translation>Scale Styles</translation>
     </message>
+    <message>
+        <source>Réduire le bruit :</source>
+        <translation>Reduce Noise:</translation>
+    </message>
 </context>
 <context>
     <name>ImageProcessorDialog</name>
@@ -10416,6 +10432,14 @@ Fill: %3%</translation>
     <message>
         <source>Le filtre du panneau Calques masque ce calque : il n&apos;est pas sélectionné.</source>
         <translation>The Layers panel filter hides this layer, so it is not selected.</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Transfert</source>
+        <translation>Transfer</translation>
     </message>
 </context>
 <context>
@@ -15995,6 +16019,10 @@ Do you want to continue?</translation>
         <source>Personnalisée (%1)</source>
         <translation>Custom (%1)</translation>
     </message>
+    <message>
+        <source>Fond du tracé</source>
+        <translation>Fill Path</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -16556,6 +16584,14 @@ Do you want to continue?</translation>
     <message>
         <source>iPad Pro 13 pouces</source>
         <translation>iPad Pro 13&quot;</translation>
+    </message>
+    <message>
+        <source>%1 × %2 %3 à %4 pixels/cm</source>
+        <translation>%1 × %2 %3 at %4 pixels/cm</translation>
+    </message>
+    <message>
+        <source>Icône de %1 pixels</source>
+        <translation>%1-pixel icon</translation>
     </message>
 </context>
 <context>
@@ -19162,6 +19198,14 @@ Do you want to continue?</translation>
         <source>Interlignage auto :</source>
         <translation>Auto Leading:</translation>
     </message>
+    <message>
+        <source>Couper les mots en fin de ligne, dans la langue du texte</source>
+        <translation>Break words at the end of a line, in the language of the text</translation>
+    </message>
+    <message>
+        <source>Césure</source>
+        <translation>Hyphenate</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>
@@ -19404,6 +19448,22 @@ Do you want to continue?</translation>
     <message>
         <source>Le PDF réserve le nom « %1 » : l&apos;encre y porte le nom « %2 ».</source>
         <translation>PDF reserves the name “%1”: the ink is named “%2” in the file.</translation>
+    </message>
+    <message>
+        <source>Couleurs converties de « %1 » vers « %2 ».</source>
+        <translation>Colors converted from &quot;%1&quot; to &quot;%2&quot;.</translation>
+    </message>
+    <message>
+        <source>Le PDF/X laisse de côté les tons directs (%1).</source>
+        <translation>PDF/X leaves out the spot colors (%1).</translation>
+    </message>
+    <message>
+        <source>Les couleurs n&apos;ont pas pu être converties vers le profil de destination.</source>
+        <translation>The colors could not be converted to the destination profile.</translation>
+    </message>
+    <message>
+        <source>Les plans de travail sont réunis sur une seule page.</source>
+        <translation>The artboards are combined on a single page.</translation>
     </message>
 </context>
 <context>
@@ -20878,6 +20938,34 @@ Do you want to continue?</translation>
     <message>
         <source>Afficher les repères des plans de travail inactifs</source>
         <translation>Show Inactive Artboard Guides</translation>
+    </message>
+    <message>
+        <source>Fichier › Nouveau ouvre l&apos;ancienne boîte, sur une seule colonne</source>
+        <translation>File › New opens the older, single-column dialog</translation>
+    </message>
+    <message>
+        <source>Préférences des disques de travail</source>
+        <translation>Scratch Disk Preferences</translation>
+    </message>
+    <message>
+        <source>Relit un document quand une autre application change son fichier ; un document modifié pose d&apos;abord la question.</source>
+        <translation>Reads a document again when another application changes its file; a modified document asks first.</translation>
+    </message>
+    <message>
+        <source>Utiliser l&apos;interface « Nouveau document » héritée</source>
+        <translation>Use Legacy &quot;New Document&quot; Interface</translation>
+    </message>
+    <message>
+        <source>Vous pouvez aussi changer vos disques de travail en maintenant Ctrl+Alt au lancement d&apos;Imagine.</source>
+        <translation>You can also change your scratch disks by holding Ctrl+Alt when Imagine starts.</translation>
+    </message>
+    <message>
+        <source>pixels/centimètre</source>
+        <translation>pixels/centimeter</translation>
+    </message>
+    <message>
+        <source>pixels/pouce</source>
+        <translation>pixels/inch</translation>
     </message>
 </context>
 <context>
@@ -27168,6 +27256,10 @@ Do you want to continue?</translation>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
     </message>
+    <message>
+        <source>Cet événement lance déjà ce script ou cette action.</source>
+        <translation>This event already runs this script or action.</translation>
+    </message>
 </context>
 <context>
     <name>SearchDialog</name>
@@ -29998,6 +30090,10 @@ Do you want to continue?</translation>
     <message>
         <source>  copie </source>
         <translation>  Copy </translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
     </message>
 </context>
 <context>
@@ -39552,6 +39648,162 @@ Data points must be set before measurements can be recorded.</translation>
         <source>%1 : image refusée, elle montre un autre fichier</source>
         <translation>%1: image refused, it shows another file</translation>
     </message>
+    <message>
+        <source>l&apos;image du calque manque dans l&apos;archive ; le calque s&apos;ouvre vide</source>
+        <translation>the layer image is missing from the archive; the layer opens empty</translation>
+    </message>
+    <message>
+        <source>%1 : image trop grande</source>
+        <translation>%1: image too large</translation>
+    </message>
+    <message>
+        <source>les calques décodés dépassent la limite de 1 Gio</source>
+        <translation>the decoded layers exceed the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>des images de calque ne sont pas en PNG comme le veut OpenRaster ; elles ont été lues quand même</source>
+        <translation>some layer images are not PNG as OpenRaster requires; they were read anyway</translation>
+    </message>
+    <message>
+        <source>Calque %1</source>
+        <translation>Layer %1</translation>
+    </message>
+    <message>
+        <source>groupes trop imbriqués</source>
+        <translation>groups nested too deeply</translation>
+    </message>
+    <message>
+        <source>plus de %1 calques</source>
+        <translation>more than %1 layers</translation>
+    </message>
+    <message>
+        <source>position de calque hors limites</source>
+        <translation>layer position out of range</translation>
+    </message>
+    <message>
+        <source>le calque n&apos;a pas d&apos;image ; il s&apos;ouvre vide</source>
+        <translation>the layer has no image; it opens empty</translation>
+    </message>
+    <message>
+        <source>les éléments OpenRaster &lt;%1&gt; ne sont pas pris en charge et ont été passés</source>
+        <translation>OpenRaster &lt;%1&gt; elements are not supported and were skipped</translation>
+    </message>
+    <message>
+        <source> et %1 autres</source>
+        <translation> and %1 more</translation>
+    </message>
+    <message>
+        <source>les calques en 32 bits sont enregistrés en PNG 16 bits</source>
+        <translation>32-bit layers are saved as 16-bit PNG</translation>
+    </message>
+    <message>
+        <source>les couches alpha ne sont pas enregistrées en OpenRaster</source>
+        <translation>alpha channels are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>le profil de couleur n&apos;est pas enregistré en OpenRaster ; les lecteurs supposent sRVB</source>
+        <translation>the color profile is not saved in OpenRaster; readers assume sRGB</translation>
+    </message>
+    <message>
+        <source>les calques en niveaux de gris sont enregistrés en RVB</source>
+        <translation>grayscale layers are saved as RGB</translation>
+    </message>
+    <message>
+        <source>les repères ne sont pas enregistrés en OpenRaster</source>
+        <translation>guides are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les tranches ne sont pas enregistrées en OpenRaster</source>
+        <translation>slices are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les annotations ne sont pas enregistrées en OpenRaster</source>
+        <translation>annotations are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>ce mode de fusion n&apos;a pas d&apos;équivalent OpenRaster ; il est enregistré en Normal</source>
+        <translation>this blend mode has no OpenRaster equivalent; it is saved as Normal</translation>
+    </message>
+    <message>
+        <source>Verrouiller les pixels de l&apos;image est enregistré comme le verrou d&apos;OpenRaster ; il se rouvre en Tout verrouiller</source>
+        <translation>Lock Image Pixels is saved as OpenRaster&apos;s lock; it reopens as Lock All</translation>
+    </message>
+    <message>
+        <source>Verrouiller la position n&apos;est pas enregistré en OpenRaster</source>
+        <translation>Lock Position is not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>OpenRaster n&apos;a pas de masque d&apos;écrêtage ; ces calques sont enregistrés sans</source>
+        <translation>OpenRaster has no clipping mask; these layers are saved without one</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne garde pas les couches exclues de la fusion</source>
+        <translation>OpenRaster does not keep channels excluded from blending</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne garde pas la fusion conditionnelle</source>
+        <translation>OpenRaster does not keep Blend If</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne garde pas les courbes de fusion</source>
+        <translation>OpenRaster does not keep blend curves</translation>
+    </message>
+    <message>
+        <source>les styles de calque ne sont pas enregistrés en OpenRaster</source>
+        <translation>layer styles are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les couleurs des calques ne sont pas enregistrées en OpenRaster</source>
+        <translation>layer colors are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les liens entre calques ne sont pas enregistrés en OpenRaster</source>
+        <translation>layer links are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>l&apos;opacité du fond est combinée à l&apos;opacité du calque</source>
+        <translation>fill opacity is combined with layer opacity</translation>
+    </message>
+    <message>
+        <source>l&apos;opacité du fond est appliquée aux pixels enregistrés</source>
+        <translation>fill opacity is applied to the saved pixels</translation>
+    </message>
+    <message>
+        <source>groupes trop imbriqués</source>
+        <translation>groups nested too deeply</translation>
+    </message>
+    <message>
+        <source>les masques des groupes ne sont pas enregistrés en OpenRaster</source>
+        <translation>group masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>OpenRaster ignore ce calque de filtre. L&apos;image fusionnée garde son effet.</source>
+        <translation>OpenRaster omits this filter layer. The merged image retains its effect.</translation>
+    </message>
+    <message>
+        <source>les calques de réglage ne s&apos;enregistrent pas en OpenRaster et ont été laissés de côté (l&apos;image fusionnée garde leur effet)</source>
+        <translation>adjustment layers cannot be saved in OpenRaster and were left out (the merged image keeps their effect)</translation>
+    </message>
+    <message>
+        <source>les calques de texte, de forme, de remplissage et les objets dynamiques sont enregistrés comme leurs pixels</source>
+        <translation>type, shape and fill layers and Smart Objects are saved as their pixels</translation>
+    </message>
+    <message>
+        <source>les masques de fusion sont appliqués aux pixels du calque</source>
+        <translation>layer masks are applied to the layer pixels</translation>
+    </message>
+    <message>
+        <source>les masques de fusion désactivés ne sont pas enregistrés en OpenRaster</source>
+        <translation>disabled layer masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les masques vectoriels sont appliqués aux pixels du calque</source>
+        <translation>vector masks are applied to the layer pixels</translation>
+    </message>
+    <message>
+        <source>un calque de %1 × %2 est trop grand pour OpenRaster</source>
+        <translation>a %1 × %2 layer is too large for OpenRaster</translation>
+    </message>
 </context>
 <context>
     <name>TimelineTracks</name>
@@ -39838,6 +40090,220 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Tout délier</source>
         <translation>Unlink All</translation>
+    </message>
+</context>
+<context>
+    <name>DiskWatch</name>
+    <message>
+        <source>Fichier modifié</source>
+        <translation>File Changed</translation>
+    </message>
+    <message>
+        <source>Les modifications faites depuis le dernier enregistrement seront perdues.</source>
+        <translation>Changes made since the last save will be lost.</translation>
+    </message>
+    <message>
+        <source>Recharger</source>
+        <translation>Reload</translation>
+    </message>
+    <message>
+        <source>« %1 » a changé sur le disque et ne peut pas être lu : %2</source>
+        <translation>&quot;%1&quot; has changed on disk and cannot be read: %2</translation>
+    </message>
+    <message>
+        <source>« %1 » a changé sur le disque. Le recharger ?</source>
+        <translation>&quot;%1&quot; has changed on disk. Reload it?</translation>
+    </message>
+    <message>
+        <source>« %1 » rechargé : il a changé sur le disque.</source>
+        <translation>&quot;%1&quot; reloaded: it changed on disk.</translation>
+    </message>
+</context>
+<context>
+    <name>PdfOptions</name>
+    <message>
+        <source> mm</source>
+        <translation> mm</translation>
+    </message>
+    <message>
+        <source>%1 (ICC v%2)</source>
+        <translation>%1 (ICC v%2)</translation>
+    </message>
+    <message>
+        <source>%1 demande un profil ICC de version 2 ou 4. Choisissez celui de l&apos;imprimeur comme destination.</source>
+        <translation>%1 needs a version 2 or 4 ICC profile. Choose the print shop&apos;s profile as the destination.</translation>
+    </message>
+    <message>
+        <source>%1 demande un profil ICC de version 2. Choisissez celui de l&apos;imprimeur comme destination, ou enregistrez en PDF/X-4.</source>
+        <translation>%1 needs a version 2 ICC profile. Choose the print shop&apos;s profile as the destination, or save as PDF/X-4.</translation>
+    </message>
+    <message>
+        <source>%1 × %2 mm</source>
+        <translation>%1 × %2 mm</translation>
+    </message>
+    <message>
+        <source>8 bits par couche</source>
+        <translation>8 bits per channel</translation>
+    </message>
+    <message>
+        <source>Aucun : la résolution du document</source>
+        <translation>None: the document&apos;s resolution</translation>
+    </message>
+    <message>
+        <source>Aucun profil CMJN n&apos;est installé. Installez celui de l&apos;imprimeur sur cet ordinateur, puis enregistrez à nouveau.</source>
+        <translation>No CMYK profile is installed. Install the print shop&apos;s profile on this computer, then save again.</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Compatibilité :</source>
+        <translation>Compatibility:</translation>
+    </message>
+    <message>
+        <source>Compression</source>
+        <translation>Compression</translation>
+    </message>
+    <message>
+        <source>Compression :</source>
+        <translation>Compression:</translation>
+    </message>
+    <message>
+        <source>Conversion des couleurs :</source>
+        <translation>Color Conversion:</translation>
+    </message>
+    <message>
+        <source>Convertir vers la destination</source>
+        <translation>Convert to Destination</translation>
+    </message>
+    <message>
+        <source>Destination :</source>
+        <translation>Destination:</translation>
+    </message>
+    <message>
+        <source>Document : %1</source>
+        <translation>Document: %1</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format PDF</source>
+        <translation>Save as PDF</translation>
+    </message>
+    <message>
+        <source>Enregistrer le PDF</source>
+        <translation>Save PDF</translation>
+    </message>
+    <message>
+        <source>Espace de travail CMJN : %1</source>
+        <translation>CMYK working space: %1</translation>
+    </message>
+    <message>
+        <source>Fond perdu :</source>
+        <translation>Bleed:</translation>
+    </message>
+    <message>
+        <source>Garder les couleurs du document</source>
+        <translation>Keep the document&apos;s colors</translation>
+    </message>
+    <message>
+        <source>Général</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>La destination doit être le profil CMJN d&apos;une imprimante, avec ses tables de couleurs.</source>
+        <translation>The destination must be a printer&apos;s CMYK profile, with its color tables.</translation>
+    </message>
+    <message>
+        <source>Le PDF/X laisse de côté les tons directs (%1). Un PDF ordinaire les garde.</source>
+        <translation>PDF/X leaves out the spot colors (%1). An ordinary PDF keeps them.</translation>
+    </message>
+    <message>
+        <source>Le fond perdu que le document contient déjà, de chaque côté. La rogne est la page sans lui.</source>
+        <translation>The bleed the document already contains, on each side. The trim is the page without it.</translation>
+    </message>
+    <message>
+        <source>Le profil du document (%1) est un profil ICC que %2 ne peut pas contenir. Convertissez les couleurs, ou enregistrez en PDF/X-4.</source>
+        <translation>The document&apos;s profile (%1) is an ICC profile that %2 cannot contain. Convert the colors, or save as PDF/X-4.</translation>
+    </message>
+    <message>
+        <source>Le profil du document (%1) ne peut pas décrire ses couleurs. Choisissez-en un autre par Edition › Attribuer un profil, puis enregistrez à nouveau.</source>
+        <translation>The document&apos;s profile (%1) cannot describe its colors. Choose another one with Edit › Assign Profile, then save again.</translation>
+    </message>
+    <message>
+        <source>Les couleurs gardent le profil du document, joint au PDF. L&apos;imprimeur les convertit.</source>
+        <translation>The colors keep the document&apos;s profile, attached to the PDF. The print shop converts them.</translation>
+    </message>
+    <message>
+        <source>Les couleurs n&apos;ont pas pu être converties vers le profil de destination.</source>
+        <translation>The colors could not be converted to the destination profile.</translation>
+    </message>
+    <message>
+        <source>Les couleurs sont converties vers ce profil dans le PDF. Le document ne change pas.</source>
+        <translation>The colors are converted to this profile in the PDF. The document does not change.</translation>
+    </message>
+    <message>
+        <source>Les valeurs d&apos;encre du document sont gardées.</source>
+        <translation>The document&apos;s ink values are kept.</translation>
+    </message>
+    <message>
+        <source>Norme :</source>
+        <translation>Standard:</translation>
+    </message>
+    <message>
+        <source>PDF 1.3</source>
+        <translation>PDF 1.3</translation>
+    </message>
+    <message>
+        <source>PDF 1.4</source>
+        <translation>PDF 1.4</translation>
+    </message>
+    <message>
+        <source>PDF 1.6</source>
+        <translation>PDF 1.6</translation>
+    </message>
+    <message>
+        <source>Page :</source>
+        <translation>Page:</translation>
+    </message>
+    <message>
+        <source>Profondeur :</source>
+        <translation>Depth:</translation>
+    </message>
+    <message>
+        <source>Rogne :</source>
+        <translation>Trim:</translation>
+    </message>
+    <message>
+        <source>Résumé</source>
+        <translation>Summary</translation>
+    </message>
+    <message>
+        <source>Rééchantillonnage :</source>
+        <translation>Downsampling:</translation>
+    </message>
+    <message>
+        <source>Sortie</source>
+        <translation>Output</translation>
+    </message>
+    <message>
+        <source>Un %1 ne peut pas tenir le mode de couleur de ce document. Convertissez-le par Image › Mode, puis enregistrez à nouveau.</source>
+        <translation>A %1 cannot hold this document&apos;s color mode. Convert it with Image › Mode, then save again.</translation>
+    </message>
+    <message>
+        <source>Un PDF ordinaire, pour l&apos;écran ou une imprimante de bureau. Il garde le profil du document et ses tons directs.</source>
+        <translation>An ordinary PDF, for the screen or a desktop printer. It keeps the document&apos;s profile and its spot colors.</translation>
+    </message>
+    <message>
+        <source>Un fichier pour l&apos;imprimeur : une seule page aplatie, avec le profil de sortie, la rogne et le fond perdu.</source>
+        <translation>A file for the print shop: one flattened page, with the output profile, the trim and the bleed.</translation>
+    </message>
+    <message>
+        <source>Un fond perdu de %1 mm ne laisse rien à rogner sur cette page de %2.</source>
+        <translation>A bleed of %1 mm leaves nothing to trim on this page of %2.</translation>
+    </message>
+    <message>
+        <source>ZIP, sans perte</source>
+        <translation>ZIP, lossless</translation>
     </message>
 </context>
 </TS>

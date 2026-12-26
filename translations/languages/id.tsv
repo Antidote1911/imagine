@@ -453,6 +453,8 @@ Command	Perintah
 Comment:	Komentar:
 Compatibility:	Kompatibilitas:
 Composite	Komposit
+Compression	Kompresi
+Compression:	Kompresi:
 Concise	Ringkas
 Conditional Mode Change…	Ubah Mode Bersyarat…
 Cone	Kerucut
@@ -600,7 +602,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Widescreen (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL Widescreen (1.46)
 DDS Options	Opsi DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Cap
 Dark	Gelap
 Dark Gray	Abu-abu gelap
@@ -1116,6 +1117,7 @@ Hue/Saturation	Hue/Saturasi
 Hue/Saturation…	Hue/Saturasi…
 Hue:	Hue:
 Huge	Raksasa
+Hyphenate	Tanda hubung otomatis
 ISO Speed:	Kecepatan ISO:
 ISO:	ISO:
 Ignore	Abaikan
@@ -1456,6 +1458,7 @@ Modifier Keys	Tombol Pengubah
 Modify	Ubah
 Monitor RGB	RGB Monitor
 Monochrome	Monokrom
+More Options	Opsi lainnya
 More Options…	Opsi lainnya…
 More Points	Titik Lebih Banyak
 More options	Opsi lainnya
@@ -1621,6 +1624,7 @@ Override Tilt X	Timpa Kemiringan X
 Override Tilt Y	Timpa Kemiringan Y
 PRESET DETAILS	DETAIL PRESET
 Package…	Paketkan…
+Page:	Halaman:
 Paint Bucket Tool	Alat Paint Bucket
 Paint Overlay	Overlay Cat
 Painting	Melukis
@@ -2218,6 +2222,7 @@ Standard	Standar
 Standard Deviation	Standar Deviasi
 Standard Ligatures	Ligatur Standar
 Standard Screen Mode	Mode Layar Standar
+Standard:	Standar:
 Star	Bintang
 Star Ratio	Rasio bintang
 Star Ratio:	Rasio bintang:
@@ -2272,6 +2277,7 @@ Subtract from Sample	Kurangi dari Sampel
 Suggestions:	Saran:
 Sumi-e	Sumi-e
 Summarize…	Ringkas…
+Summary	Ringkasan
 Summation	Penjumlahan
 Superscript	Superskrip
 Surface Blur…	Surface Blur…
@@ -2533,6 +2539,7 @@ off	Mati
 on	Aktif
 pixel	Piksel
 pixels	Piksel
+pixels/centimeter	Piksel/Sentimeter
 pixels/inch	Piksel/Inci
 plug-ins	Plug-in
 red	Merah

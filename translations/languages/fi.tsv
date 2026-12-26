@@ -510,6 +510,8 @@ Command	Komento
 Commit Transform	Vahvista muunnos
 Compatibility:	Yhteensopivuus:
 Composite	Yhdistelmä
+Compression	Pakkaus
+Compression:	Pakkaus:
 Concavity	Koveruus
 Concavity:	Koveruus:
 Concise	Tiivis
@@ -673,7 +675,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC -laajakuva (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL -laajakuva (1,46)
 DDS Options	DDS-asetukset
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Täplä
 Dark	Tumma
 Dark Gray	Tummanharmaa
@@ -1263,6 +1264,7 @@ Hue/Saturation	Sävy/värikylläisyys
 Hue/Saturation…	Sävy/värikylläisyys…
 Hue:	Sävy:
 Huge	Valtava
+Hyphenate	Tavuta
 ISO Speed:	ISO-herkkyys:
 ISO:	ISO:
 Ignore	Ohita
@@ -1650,6 +1652,7 @@ Monitor RGB	Näytön RGB
 Monitor profile:	Näyttöprofiili:
 Monochromatic	Yksivärinen
 Monochrome	Yksivärinen
+More Options	Lisää vaihtoehtoja
 More Options…	Lisää vaihtoehtoja…
 More Points	Lisää pisteitä
 More options	Lisää vaihtoehtoja
@@ -1837,6 +1840,7 @@ Override Tilt Y	Pakota kallistus Y
 PRESET DETAILS	ESIASETUKSEN TIEDOT
 Package	Paketti
 Package…	Paketoi…
+Page:	Sivu:
 Paint Bucket Tool	Maaliämpäri
 Paint Daubs	Maalitäplät
 Paint Overlay	Maalipeite
@@ -2526,6 +2530,7 @@ Standard	Vakio
 Standard Deviation	Keskihajonta
 Standard Ligatures	Vakioligatuurit
 Standard Screen Mode	Tavallinen näyttötila
+Standard:	Vakio:
 Star	Tähti
 Star Ratio	Tähtisuhde
 Star Ratio:	Tähden suhde:
@@ -2592,6 +2597,7 @@ Subtract from Sample	Vähennä näytteestä
 Suggestions:	Ehdotukset:
 Sumi-e	Sumi-e
 Summarize…	Yhteenveto…
+Summary	Yhteenveto
 Summation	Summa
 Superscript	Yläindeksi
 Surface Blur	Pintasumennus
@@ -2702,6 +2708,7 @@ Tree…	Puu…
 Triangle	Kolmio
 Triangle Tool	Kolmiotyökalu
 Trim	Karsi reunat
+Trim:	Karsi reunat:
 Trim…	Karsi reunat…
 Twirl	Pyörre
 Twirl…	Pyörre…
@@ -2909,6 +2916,7 @@ on	päällä
 out of memory	Muisti loppui
 pixel	Pikseli
 pixels	Pikselit
+pixels/centimeter	Pikseliä/senttimetri
 pixels/inch	Pikseliä/tuuma
 plug-ins	Laajennukset
 red	punainen

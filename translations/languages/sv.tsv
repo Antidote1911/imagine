@@ -509,6 +509,8 @@ Comment:	Kommentar:
 Commit Transform	Verkställ ombildning
 Compatibility:	Kompatibilitet:
 Composite	Komposit
+Compression	Komprimering
+Compression:	Komprimering:
 Concise	Koncis
 Conditional Mode Change	Villkorsstyrt lägesbyte
 Conditional Mode Change…	Villkorsstyrt lägesbyte…
@@ -670,7 +672,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC bredbild (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL bredbild (1,46)
 DDS Options	DDS-alternativ
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Avtryck
 Dark	Mörk
 Dark Gray	Mörkgrå
@@ -1255,6 +1256,7 @@ Hue/Saturation	Nyans/mättnad
 Hue/Saturation…	Nyans/mättnad…
 Hue:	Nyans:
 Huge	Enorm
+Hyphenate	Avstava
 ISO Speed:	ISO-känslighet:
 ISO:	ISO:
 Ignore	Ignorera
@@ -1639,6 +1641,7 @@ Monitor RGB	Bildskärms-RGB
 Monitor profile:	Bildskärmsprofil:
 Monochromatic	Monokromatisk
 Monochrome	Monokrom
+More Options	Fler alternativ
 More Options…	Fler alternativ…
 More Points	Fler punkter
 More options	Fler alternativ
@@ -1817,6 +1820,7 @@ Override Tilt Y	Åsidosätt lutning Y
 PRESET DETAILS	DETALJER FÖR FÖRINSTÄLLNING
 Package	Paketera
 Package…	Paketera…
+Page:	Sida:
 Paint Bucket Tool	Färgpytsverktyg
 Paint Daubs	Färgklickar
 Paint Overlay	Målningsöverlägg
@@ -2083,6 +2087,7 @@ Release Clipping Mask	Frigör klippmask
 Relief	Relief
 Relink to File	Länka om till fil
 Relink to File…	Länka om till fil…
+Reload	Läs in igen
 Reload Frame	Läs in bildruta igen
 Remember Settings	Kom ihåg inställningar
 Remove All	Ta bort alla
@@ -2484,6 +2489,7 @@ Standard	Standard
 Standard Deviation	Standardavvikelse
 Standard Ligatures	Standardligaturer
 Standard Screen Mode	Standardskärmläge
+Standard:	Standard:
 Star	Stjärna
 Star Ratio	Stjärnförhållande
 Star Ratio:	Stjärnförhållande:
@@ -2546,6 +2552,7 @@ Subtract from Sample	Subtrahera från prov
 Suggestions:	Förslag:
 Sumi-e	Sumi-e
 Summarize…	Sammanfatta…
+Summary	Sammanfattning
 Summation	Summa
 Superscript	Upphöjd
 Surface Blur	Ytoskärpa
@@ -2652,6 +2659,7 @@ Tree…	Träd…
 Triangle	Triangel
 Triangle Tool	Triangelverktyg
 Trim	Trimma
+Trim:	Trimma:
 Trim…	Trimma…
 Twirl	Virvel
 Twirl…	Virvel…
@@ -2860,6 +2868,7 @@ on	på
 out of memory	Slut på minne
 pixel	Pixel
 pixels	Pixlar
+pixels/centimeter	Pixlar/centimeter
 pixels/inch	Pixlar/tum
 plug-ins	Plugin-program
 red	röd

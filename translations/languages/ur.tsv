@@ -493,6 +493,8 @@ Combine Shapes	شکلیں یکجا کریں
 Command	کمانڈ
 Commit Transform	ہیئت تبدیلی نافذ کریں
 Compatibility:	مطابقت:
+Compression	کمپریشن
+Compression:	کمپریشن:
 Concavity	مقعریت
 Concavity:	مقعریت:
 Concise	مختصر
@@ -650,7 +652,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC وائیڈ اسکرین (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL وائیڈ اسکرین (1.46)
 DDS Options	DDS اختیارات
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	ڈیب
 Dark	ڈارک
 Dark Gray	گہرا سرمئی
@@ -1220,6 +1221,7 @@ Hue/Saturation	رنگت/اشباع
 Hue/Saturation…	رنگت/اشباع…
 Hue:	رنگت:
 Huge	وسیع
+Hyphenate	ہائیفنیٹ کریں
 ISO Speed:	ISO اسپیڈ:
 ISO:	ISO:
 Ignore	نظرانداز کریں
@@ -2442,6 +2444,7 @@ Standard	معیاری
 Standard Deviation	معیاری انحراف
 Standard Ligatures	معیاری لگیچرز
 Standard Screen Mode	معیاری اسکرین موڈ
+Standard:	معیاری:
 Star	ستارہ
 Star Ratio	ستارہ تناسب
 Star Ratio:	ستارہ تناسب:
@@ -2614,6 +2617,7 @@ Tree…	درخت…
 Triangle	تکون
 Triangle Tool	تکون ٹول
 Trim	تراش
+Trim:	تراش:
 Trim…	تراش…
 Twirl	بل دیں
 Twirl…	بل دیں…
@@ -2817,6 +2821,7 @@ on	آن
 out of memory	میموری ختم
 pixel	پکسل
 pixels	پکسلز
+pixels/centimeter	پکسلز/سینٹی میٹر
 pixels/inch	پکسلز/انچ
 plug-ins	پلگ انز
 red	سرخ

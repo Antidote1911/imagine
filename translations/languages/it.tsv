@@ -532,6 +532,8 @@ Commit Transform	Conferma trasformazione
 Commit current crop operation	Conferma l'operazione di ritaglio corrente
 Compatibility:	Compatibilità:
 Composite	Composito
+Compression	Compressione
+Compression:	Compressione:
 Concavity	Concavità
 Concavity:	Concavità:
 Concise	Conciso
@@ -703,7 +705,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC widescreen (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL widescreen (1,46)
 DDS Options	Opzioni DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Tocco
 Dark	Scuro
 Dark Gray	Grigio scuro
@@ -1314,6 +1315,7 @@ Hue/Saturation	Tonalità/Saturazione
 Hue/Saturation…	Tonalità/Saturazione…
 Hue:	Tonalità:
 Huge	Enorme
+Hyphenate	Sillabazione
 ISO Speed:	Sensibilità ISO:
 ISO:	ISO:
 Ignore	Ignora
@@ -1718,6 +1720,7 @@ Monitor RGB	RGB monitor
 Monitor profile:	Profilo monitor:
 Monochromatic	Monocromatico
 Monochrome	Monocromia
+More Options	Altre opzioni
 More Options…	Altre opzioni…
 More Points	Più punti
 More options	Altre opzioni
@@ -1906,6 +1909,7 @@ Override Tilt Y	Sovrascrivi inclinazione Y
 PRESET DETAILS	DETTAGLI PREDEFINITO
 Package	Crea pacchetto
 Package…	Crea pacchetto…
+Page:	Pagina:
 Paint Bucket Tool	Strumento Secchiello
 Paint Daubs	Macchie di colore
 Paint Overlay	Sovrapposizione pittura
@@ -2182,6 +2186,7 @@ Release Clipping Mask	Rilascia maschera di ritaglio
 Relief	Rilievo
 Relink to File	Ricollega al file
 Relink to File…	Ricollega al file…
+Reload	Ricarica
 Reload Frame	Ricarica fotogramma
 Remember Settings	Ricorda impostazioni
 Remove All	Rimuovi tutto
@@ -2622,6 +2627,7 @@ Standard	Standard
 Standard Deviation	Deviazione standard
 Standard Ligatures	Legature standard
 Standard Screen Mode	Modalità schermo standard
+Standard:	Standard:
 Star	Stella
 Star Ratio	Rapporto stella
 Star Ratio:	Rapporto stella:
@@ -2691,6 +2697,7 @@ Subtract from Sample	Sottrai da campione
 Suggestions:	Suggerimenti:
 Sumi-e	Sumi-e
 Summarize…	Riepiloga…
+Summary	Riepilogo
 Summation	Somma
 Superscript	Apice
 Surface Blur	Sfocatura superficie
@@ -2803,6 +2810,7 @@ Triangle	Triangolo
 Triangle Tool	Strumento Triangolo
 Trim	Elimina bordi
 Trim Layers	Elimina bordi livelli
+Trim:	Elimina bordi:
 Trim…	Elimina bordi…
 Twirl	Vortice
 Twirl…	Vortice…
@@ -3013,6 +3021,7 @@ on	attivo
 out of memory	Memoria insufficiente
 pixel	Pixel
 pixels	Pixel
+pixels/centimeter	Pixel/Centimetro
 pixels/inch	Pixel/Pollice
 plug-ins	Plug-in
 red	rosso

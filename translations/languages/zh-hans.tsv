@@ -434,6 +434,8 @@ Command	命令
 Comment:	注释:
 Compatibility:	兼容性:
 Composite	合成
+Compression	压缩
+Compression:	压缩:
 Concise	简洁
 Conditional Mode Change…	条件模式转换…
 Cone	锥形
@@ -575,7 +577,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC 宽屏 (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL 宽屏 (1.46)
 DDS Options	DDS 选项
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	点涂
 Dark	深色
 Dark Gray	深灰色
@@ -1083,6 +1084,7 @@ Hue/Saturation	色相/饱和度
 Hue/Saturation…	色相/饱和度…
 Hue:	色相:
 Huge	超大
+Hyphenate	连字符断字
 ISO Speed:	ISO 感光度:
 Ignore	忽略
 Ignore All	全部忽略
@@ -1418,6 +1420,7 @@ Modifier Keys	修饰键
 Modify	修改
 Monitor RGB	显示器 RGB
 Monochrome	单色
+More Options	更多选项
 More Options…	更多选项…
 More Points	较多点
 More options	更多选项
@@ -1572,6 +1575,7 @@ Override Tilt X	覆盖 X 倾斜
 Override Tilt Y	覆盖 Y 倾斜
 PRESET DETAILS	预设详细信息
 Package…	打包…
+Page:	页面:
 Paint Bucket Tool	油漆桶工具
 Paint Overlay	绘制叠加层
 Painting	绘画
@@ -1809,6 +1813,7 @@ Relative Colorimetric	相对比色
 Release Clipping Mask	释放剪贴蒙版
 Relief	凸现
 Relink to File…	重新链接到文件…
+Reload	重新加载
 Reload Frame	重新载入帧
 Remember Settings	记住设置
 Remove All Pins	移除所有控制点
@@ -2158,6 +2163,7 @@ Standard	标准
 Standard Deviation	标准差
 Standard Ligatures	标准连字
 Standard Screen Mode	标准屏幕模式
+Standard:	标准:
 Star	星形
 Star Ratio	星形比例
 Star Ratio:	星形比例：
@@ -2210,6 +2216,7 @@ Subtract from Sample	从采样中减去
 Suggestions:	建议：
 Sumi-e	水墨画
 Summarize…	摘要…
+Summary	摘要
 Summation	总和
 Superscript	上标
 Surface Blur…	表面模糊…
@@ -2462,6 +2469,7 @@ off	关闭
 on	开
 pixel	像素
 pixels	像素
+pixels/centimeter	像素/厘米
 pixels/inch	像素/英寸
 plug-ins	插件
 red	红色

@@ -499,6 +499,8 @@ Combine Shapes	Об'єднати фігури
 Command	Команда
 Comment:	Коментар:
 Compatibility:	Сумісність:
+Compression	Стиснення
+Compression:	Стиснення:
 Concise	Стислий
 Conditional Mode Change	Умовна зміна режиму
 Conditional Mode Change…	Умовна зміна режиму…
@@ -653,7 +655,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC широкоформатний (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL широкоформатний (1.46)
 DDS Options	Параметри DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Мазок
 Dark	Темний
 Dark Gray	Темно-сірий
@@ -1229,6 +1230,7 @@ Hue/Saturation	Тон/насиченість
 Hue/Saturation…	Тон/насиченість…
 Hue:	Тон:
 Huge	Величезний
+Hyphenate	Перенесення слів
 ISO Speed:	Чутливість ISO:
 ISO:	ISO:
 Ignore	Ігнорувати
@@ -1604,6 +1606,7 @@ Modify	Змінити
 Monitor RGB	RGB монітора
 Monochromatic	Монохромний
 Monochrome	Монохромний
+More Options	Інші параметри
 More Options…	Інші параметри…
 More Points	Більше точок
 More options	Інші параметри
@@ -1782,6 +1785,7 @@ Override Tilt Y	Перевизначити нахил Y
 PRESET DETAILS	ПАРАМЕТРИ НАБОРУ
 Package	Зібрати пакет
 Package…	Зібрати пакет…
+Page:	Сторінка:
 Paint Bucket Tool	Інструмент «Відро з фарбою»
 Paint Daubs	Мазки фарби
 Paint Overlay	Малювати накладання
@@ -2045,6 +2049,7 @@ Release Clipping Mask	Скасувати відсічну маску
 Relief	Рельєф
 Relink to File	Повторно пов'язати з файлом
 Relink to File…	Повторно пов'язати з файлом…
+Reload	Перезавантажити
 Reload Frame	Перезавантажити кадр
 Remember Settings	Запам'ятати параметри
 Remove All Pins	Вилучити всі шпильки
@@ -2439,6 +2444,7 @@ Standard	Стандартний
 Standard Deviation	Стандартне відхилення
 Standard Ligatures	Стандартні лігатури
 Standard Screen Mode	Стандартний режим екрана
+Standard:	Стандартний:
 Star	Зірка
 Star Ratio	Пропорції зірки
 Star Ratio:	Пропорції зірки:
@@ -2502,6 +2508,7 @@ Subtract from Sample	Відняти від зразка
 Suggestions:	Пропозиції:
 Sumi-e	Сумі-е
 Summarize…	Зведення…
+Summary	Зведення
 Summation	Сума
 Superscript	Надрядковий
 Surface Blur	Розмиття поверхні
@@ -2598,6 +2605,7 @@ Tree…	Дерево…
 Triangle	Трикутник
 Triangle Tool	Інструмент «Трикутник»
 Trim	Обрізати
+Trim:	Обрізати:
 Trim…	Обрізати…
 Twirl	Закручування
 Twirl…	Закручування…
@@ -2792,6 +2800,7 @@ off	Вимкнено
 on	Увімкнено
 pixel	Піксель
 pixels	Пікселі
+pixels/centimeter	Пікселі/сантиметр
 pixels/inch	Пікселі/дюйм
 plug-ins	Плагіни
 red	Червоний

@@ -516,6 +516,8 @@ Comment:	Comentário:
 Commit Transform	Confirmar transformação
 Compatibility:	Compatibilidade:
 Composite	Composto
+Compression	Compressão
+Compression:	Compressão:
 Concavity	Concavidade
 Concavity:	Concavidade:
 Concise	Conciso
@@ -679,7 +681,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC widescreen (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL widescreen (1.46)
 DDS Options	Opções de DDS
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Toque
 Dark	Escuro
 Dark Gray	Cinza-escuro
@@ -1269,6 +1270,7 @@ Hue/Saturation	Matiz/saturação
 Hue/Saturation…	Matiz/saturação…
 Hue:	Matiz:
 Huge	Enorme
+Hyphenate	Hifenizar
 ISO Speed:	Sensibilidade ISO:
 ISO:	ISO:
 Ignore	Ignorar
@@ -1657,6 +1659,7 @@ Monitor RGB	RGB do monitor
 Monitor profile:	Perfil do monitor:
 Monochromatic	Monocromático
 Monochrome	Monocromático
+More Options	Mais opções
 More Options…	Mais opções…
 More Points	Mais pontos
 More options	Mais opções
@@ -1836,6 +1839,7 @@ Override Tilt Y	Substituir inclinação Y
 PRESET DETAILS	DETALHES DA PREDEFINIÇÃO
 Package	Empacotar
 Package…	Empacotar…
+Page:	Página:
 Paint Bucket Tool	Ferramenta Lata de tinta
 Paint Daubs	Manchas de tinta
 Paint Overlay	Sobreposição de pintura
@@ -2102,6 +2106,7 @@ Release Clipping Mask	Liberar máscara de corte
 Relief	Relevo
 Relink to File	Revincular ao arquivo
 Relink to File…	Revincular ao arquivo…
+Reload	Recarregar
 Reload Frame	Recarregar quadro
 Remember Settings	Lembrar configurações
 Remove All	Remover tudo
@@ -2505,6 +2510,7 @@ Standard	Padrão
 Standard Deviation	Desvio padrão
 Standard Ligatures	Ligaduras padrão
 Standard Screen Mode	Modo de tela padrão
+Standard:	Padrão:
 Star	Estrela
 Star Ratio	Proporção da estrela
 Star Ratio:	Proporção da estrela:
@@ -2570,6 +2576,7 @@ Subtract from Sample	Subtrair da amostra
 Suggestions:	Sugestões:
 Sumi-e	Sumi-e
 Summarize…	Resumir…
+Summary	Resumo
 Summation	Somatório
 Superscript	Sobrescrito
 Surface Blur	Desfoque de superfície
@@ -2677,6 +2684,7 @@ Tree…	Árvore…
 Triangle	Triângulo
 Triangle Tool	Ferramenta Triângulo
 Trim	Aparar
+Trim:	Aparar:
 Trim…	Aparar…
 Twirl	Redemoinho
 Twirl…	Torcer…
@@ -2885,6 +2893,7 @@ on	ativado
 out of memory	Memória insuficiente
 pixel	Pixel
 pixels	Pixels
+pixels/centimeter	Pixels/centímetro
 pixels/inch	Pixels/polegada
 plug-ins	Plug-ins
 red	vermelho

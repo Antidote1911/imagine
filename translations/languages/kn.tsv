@@ -1,6 +1,7 @@
 @name	ಕನ್ನಡ
  %	%
  Vector Mask	ವೆಕ್ಟರ್ ಮಾಸ್ಕ್
+ mm	mm
  pixels	ಪಿಕ್ಸೆಲ್‌ಗಳು
  pt	pt
  px	px
@@ -243,6 +244,7 @@ Blade Curvature:	ಬ್ಲೇಡ್ ವಕ್ರತೆ:
 Blast	ಸ್ಫೋಟ
 Bleed	ಬ್ಲೀಡ್
 Bleed...	ಬ್ಲೀಡ್...
+Bleed:	ಬ್ಲೀಡ್:
 Blend	ಮಿಶ್ರಣ
 Blend Clipped Layers as Group	ಕ್ಲಿಪ್ ಮಾಡಿದ ಲೇಯರ್‌ಗಳನ್ನು ಗುಂಪಾಗಿ ಮಿಶ್ರಣ ಮಾಡಿ
 Blend If	ಷರತ್ತಿನ ಮಿಶ್ರಣ
@@ -606,7 +608,6 @@ D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ಅಗಲ ಪರದೆ (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL ಅಗಲ ಪರದೆ (1.46)
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	ಡ್ಯಾಬ್
 Danish	ಡ್ಯಾನಿಶ್
 Dark Intensity	ಗಾಢ ತೀವ್ರತೆ
@@ -1099,6 +1100,7 @@ Hue:	ವರ್ಣ:
 Huge	ಬೃಹತ್
 Huge Pixel Dimensions	ಬೃಹತ್ ಪಿಕ್ಸೆಲ್ ಆಯಾಮಗಳು
 Hungarian	ಹಂಗೇರಿಯನ್
+Hyphenate	ಪದವಿಭಜನೆ ಮಾಡಿ
 IBM PC	IBM PC
 ICC Profile	ICC ಪ್ರೊಫೈಲ್
 ISO Speed:	ISO ವೇಗ:
@@ -1414,6 +1416,7 @@ Modify Selection	ಆಯ್ಕೆಯನ್ನು ಮಾರ್ಪಡಿಸಿ
 Monitor Color	ಮಾನಿಟರ್ ಬಣ್ಣ
 Monitor profile:	ಮಾನಿಟರ್ ಪ್ರೊಫೈಲ್:
 Monochromatic	ಏಕವರ್ಣ
+More Options	ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು
 More Options…	ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು…
 More Points	ಹೆಚ್ಚು ಪಾಯಿಂಟ್‌ಗಳು
 More Properties	ಇನ್ನಷ್ಟು ಗುಣಲಕ್ಷಣಗಳು
@@ -2354,6 +2357,7 @@ Tree…	ಮರ…
 Triangle Tool	ತ್ರಿಕೋನ ಉಪಕರಣ
 Trim	ಟ್ರಿಮ್ ಮಾಡಿ
 Trim Layers	ಲೇಯರ್‌ಗಳನ್ನು ಟ್ರಿಮ್ ಮಾಡಿ
+Trim:	ಟ್ರಿಮ್ ಮಾಡಿ:
 Trim…	ಟ್ರಿಮ್ ಮಾಡಿ…
 Turkish	ಟರ್ಕಿಶ್
 Twirl…	ತಿರುಚಿ…
@@ -2466,6 +2470,7 @@ Wetness Jitter	ಒದ್ದೆತನದ ಜಿಟ್ಟರ್
 Wetness:	ಒದ್ದೆತನ:
 While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	ನಯಗೊಳಿಸುವಿಕೆಯಿಂದ ಸ್ಟ್ರೋಕ್ ಪಾಯಿಂಟರ್‌ನ ಹಿಂದೆ ಉಳಿಯುವಾಗ, ಒಂದು ರೇಖೆಯು ಸ್ಟ್ರೋಕ್ ಅನ್ನು ಪಾಯಿಂಟರ್‌ಗೆ ಜೋಡಿಸುತ್ತದೆ.
 White	ಬಿಳಿ
+White Balance	ಬಿಳಿ ಸಮತೋಲನ
 White Clip:	ಬಿಳಿ ಕ್ಲಿಪ್:
 Whites	ಬಿಳಿ ಭಾಗಗಳು
 Whole Word	ಇಡೀ ಪದ
@@ -2520,6 +2525,7 @@ off	ಆಫ್
 on	ಆನ್
 out of memory	ಮೆಮೊರಿ ಮುಗಿದಿದೆ
 pixels	ಪಿಕ್ಸೆಲ್‌ಗಳು
+pixels/centimeter	ಪಿಕ್ಸೆಲ್‌ಗಳು/ಸೆಂಟಿಮೀಟರ್
 pixels/cm	ಪಿಕ್ಸೆಲ್‌ಗಳು/cm
 pixels/inch	ಪಿಕ್ಸೆಲ್‌ಗಳು/ಇಂಚು
 px	px

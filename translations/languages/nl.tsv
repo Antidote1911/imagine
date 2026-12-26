@@ -492,6 +492,8 @@ Combine Shapes	Vormen combineren
 Command	Opdracht
 Compatibility:	Compatibiliteit:
 Composite	Composiet
+Compression	Compressie
+Compression:	Compressie:
 Concise	Beknopt
 Conditional Mode Change	Voorwaardelijke moduswijziging
 Conditional Mode Change…	Voorwaardelijke moduswijziging…
@@ -646,7 +648,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC breedbeeld (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL breedbeeld (1,46)
 DDS Options	DDS-opties
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Tik
 Dark	Donker
 Dark Gray	Donkergrijs
@@ -1223,6 +1224,7 @@ Hue/Saturation	Kleurtoon/verzadiging
 Hue/Saturation…	Kleurtoon/verzadiging…
 Hue:	Kleurtoon:
 Huge	Enorm
+Hyphenate	Woordafbreking
 ISO Speed:	ISO-waarde:
 ISO:	ISO:
 Ignore	Negeren
@@ -1598,6 +1600,7 @@ Modify	Wijzigen
 Monitor RGB	Monitor-RGB
 Monochromatic	Monochromatisch
 Monochrome	Monochroom
+More Options	Meer opties
 More Options…	Meer opties…
 More Points	Meer punten
 More options	Meer opties
@@ -1777,6 +1780,7 @@ Override Tilt Y	Kanteling Y overschrijven
 PRESET DETAILS	DETAILS VOORINSTELLING
 Package	Verpakken
 Package…	Verpakken…
+Page:	Pagina:
 Paint Bucket Tool	Emmergereedschap
 Paint Daubs	Verfklodders
 Paint Overlay	Verfbedekking
@@ -2435,6 +2439,7 @@ Standard	Standaard
 Standard Deviation	Standaardafwijking
 Standard Ligatures	Standaardligaturen
 Standard Screen Mode	Standaardschermmodus
+Standard:	Standaard:
 Star	Ster
 Star Ratio	Sterverhouding
 Star Ratio:	Sterverhouding:
@@ -2498,6 +2503,7 @@ Subtract from Sample	Van monster aftrekken
 Suggestions:	Suggesties:
 Sumi-e	Sumi-e
 Summarize…	Samenvatten…
+Summary	Samenvatting
 Summation	Optelling
 Superscript	Superscript
 Surface Blur	Oppervlaktevervaging
@@ -2592,6 +2598,7 @@ Tree…	Boom…
 Triangle	Driehoek
 Triangle Tool	Driehoekgereedschap
 Trim	Wegsnijden
+Trim:	Wegsnijden:
 Trim…	Wegsnijden…
 Twirl	Kolk
 Twirl…	Kolk…
@@ -2789,6 +2796,7 @@ on	Aan
 out of memory	Onvoldoende geheugen
 pixel	Pixel
 pixels	Pixels
+pixels/centimeter	Pixels/centimeter
 pixels/inch	Pixels/inch
 plug-ins	Plug-ins
 red	Rood

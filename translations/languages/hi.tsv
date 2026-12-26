@@ -4,6 +4,7 @@
  Vector Mask	वेक्टर मास्क
  copy	कॉपी करें
  files	फ़ाइलें
+ mm	mm
  pixels	पिक्सेल
  pt	pt
  px	px
@@ -305,6 +306,7 @@ Blade Curvature:	ब्लेड वक्रता:
 Blast	तेज़ झोंका
 Bleed	ब्लीड
 Bleed...	ब्लीड...
+Bleed:	ब्लीड:
 Blend	ब्लेंड
 Blend Clipped Layers as Group	क्लिप की गई लेयर्स को समूह के रूप में ब्लेंड करें
 Blend If	ब्लेंड करें यदि
@@ -585,6 +587,8 @@ Commit Transform	रूपांतरण लागू करें
 Commit current crop operation	वर्तमान क्रॉप ऑपरेशन लागू करें
 Common	सामान्य
 Compatibility:	संगतता:
+Compression	संपीड़न
+Compression:	संपीड़न:
 Concise	संक्षिप्त
 Conditional Mode Change	सशर्त मोड परिवर्तन
 Conditional Mode Change…	सशर्त मोड परिवर्तन…
@@ -765,7 +769,6 @@ D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
 D1/DV NTSC Widescreen (1.21)	D1/DV NTSC वाइडस्क्रीन (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL वाइडस्क्रीन (1.46)
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	थपका
 Danish	डेनिश
 Dark	गहरा
@@ -1432,6 +1435,7 @@ Hue:	ह्यू:
 Huge	विशाल
 Huge Pixel Dimensions	बहुत बड़े पिक्सेल आयाम
 Hungarian	हंगेरियाई
+Hyphenate	हाइफ़न लगाएँ
 IBM PC	IBM PC
 ICC Profile	ICC प्रोफ़ाइल
 ISO Speed:	ISO स्पीड:
@@ -1864,6 +1868,7 @@ Monitor RGB	मॉनिटर RGB
 Monitor profile:	मॉनिटर प्रोफ़ाइल:
 Monochromatic	मोनोक्रोमैटिक
 Monochrome	मोनोक्रोम
+More Options	अधिक विकल्प
 More Options…	अधिक विकल्प…
 More Points	अधिक पॉइंट्स
 More Properties	अधिक गुण
@@ -2078,6 +2083,7 @@ Override Tilt X	झुकाव X ओवरराइड
 Override Tilt Y	झुकाव Y ओवरराइड
 Package	पैकेज करें
 Package…	पैकेज…
+Page:	पृष्ठ:
 Paint Bucket	पेंट बकेट
 Paint Bucket Tool	पेंट बकेट टूल
 Paint Daubs	पेंट डॉब्स
@@ -2393,6 +2399,7 @@ Release Clipping Mask	क्लिपिंग मास्क रिलीज�
 Relief	रिलीफ़
 Relink to File	फ़ाइल से फिर से लिंक करें
 Relink to File…	फ़ाइल से फिर से लिंक करें…
+Reload	दोबारा लोड करें
 Reload Frame	फ़्रेम फिर से लोड करें
 Remember Settings	सेटिंग्स याद रखें
 Remember to disable the printer's color management in the print settings dialog box.	प्रिंट सेटिंग्स डायलॉग बॉक्स में प्रिंटर का रंग प्रबंधन अक्षम करना याद रखें।
@@ -2896,6 +2903,7 @@ Standard	मानक
 Standard Deviation	मानक विचलन
 Standard Ligatures	मानक लिगेचर
 Standard Screen Mode	मानक स्क्रीन मोड
+Standard:	मानक:
 Star	तारा
 Star Ratio	तारा अनुपात
 Star Ratio:	तारा अनुपात:
@@ -2964,6 +2972,7 @@ Subtract from Sample	नमूने से घटाएँ
 Subtract from brushed area	ब्रश किए गए क्षेत्र से घटाएँ
 Subtract from mask areas to remove adjustment from areas of the image	इमेज के क्षेत्रों से समायोजन हटाने के लिए मास्क से क्षेत्र घटाएँ
 Sumi-e	सुमी-ए
+Summary	सारांश
 Summation	योग
 Superscript	सुपरस्क्रिप्ट
 Suppress Color Profile Warnings	रंग प्रोफ़ाइल चेतावनियाँ न दिखाएँ
@@ -3105,6 +3114,7 @@ Triangle	त्रिभुज
 Triangle Tool	ट्रायंगल टूल
 Trim	ट्रिम करें
 Trim Layers	लेयर्स ट्रिम करें
+Trim:	ट्रिम करें:
 Trim…	ट्रिम करें…
 Turkish	तुर्की
 Twirl	ट्वर्ल
@@ -3258,6 +3268,7 @@ Wetness Jitter	गीलापन जिटर
 Wetness:	गीलापन:
 While smoothing makes the stroke trail behind the pointer, a line joins the stroke to the pointer.	जब स्मूदिंग के कारण स्ट्रोक पॉइंटर से पीछे रहता है, तब एक लाइन स्ट्रोक को पॉइंटर से जोड़ती है।
 White	सफ़ेद
+White Balance	व्हाइट बैलेंस
 White Clip:	व्हाइट क्लिप:
 White Intensity	सफ़ेद की तीव्रता
 White Is High	सफ़ेद को उच्च मानें
@@ -3339,6 +3350,7 @@ on	चालू
 out of memory	मेमोरी समाप्त
 pixel	पिक्सेल
 pixels	पिक्सेल
+pixels/centimeter	पिक्सेल/सेंटीमीटर
 pixels/cm	पिक्सेल/सेमी
 pixels/inch	पिक्सेल/इंच
 plug-ins	प्लग-इन

@@ -510,6 +510,8 @@ Comment:	Komentar:
 Commit Transform	Potvrdi transformaciju
 Compatibility:	Kompatibilnost:
 Composite	Kompozit
+Compression	Kompresija
+Compression:	Kompresija:
 Concise	Sažeto
 Conditional Mode Change	Uslovna promjena načina
 Conditional Mode Change…	Uslovna promjena načina…
@@ -671,7 +673,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC široki ekran (1,21)
 D1/DV PAL (1.09)	D1/DV PAL (1,09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL široki ekran (1,46)
 DDS Options	DDS opcije
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1,5)
 Dab	Otisak
 Dark	Tamno
 Dark Gray	Tamnosiva
@@ -1256,6 +1257,7 @@ Hue/Saturation	Nijansa/zasićenje
 Hue/Saturation…	Nijansa/zasićenje…
 Hue:	Nijansa:
 Huge	Ogromno
+Hyphenate	Rastavljaj riječi
 ISO Speed:	ISO osjetljivost:
 ISO:	ISO:
 Ignore	Zanemari
@@ -1640,6 +1642,7 @@ Monitor RGB	RGB monitora
 Monitor profile:	Profil monitora:
 Monochromatic	Monohromatski
 Monochrome	Jednobojno
+More Options	Više opcija
 More Options…	Više opcija…
 More Points	Više tačaka
 More options	Više opcija
@@ -1817,6 +1820,7 @@ Override Tilt Y	Zamijeni nagib Y
 PRESET DETAILS	DETALJI PREDLOŠKA
 Package	Paket
 Package…	Paket…
+Page:	Stranica:
 Paint Bucket Tool	Alat kanta za boju
 Paint Daubs	Mrlje boje
 Paint Overlay	Preklop boje
@@ -2080,6 +2084,7 @@ Release Clipping Mask	Oslobodi masku isijecanja
 Relief	Reljef
 Relink to File	Ponovo poveži s datotekom
 Relink to File…	Ponovo poveži s datotekom…
+Reload	Ponovo učitaj
 Reload Frame	Ponovo učitaj sličicu
 Remember Settings	Zapamti postavke
 Remove All	Ukloni sve
@@ -2478,6 +2483,7 @@ Standard	Standardno
 Standard Deviation	Standardna devijacija
 Standard Ligatures	Standardne ligature
 Standard Screen Mode	Standardni način prikaza ekrana
+Standard:	Standardno:
 Star	Zvijezda
 Star Ratio	Omjer zvijezde
 Star Ratio:	Omjer zvijezde:
@@ -2540,6 +2546,7 @@ Subtract from Sample	Oduzmi od uzorka
 Suggestions:	Prijedlozi:
 Sumi-e	Sumi-e
 Summarize…	Sažmi…
+Summary	Sažetak
 Summation	Sumacija
 Superscript	Eksponent
 Surface Blur	Površinsko zamućenje
@@ -2647,6 +2654,7 @@ Tree…	Drvo…
 Triangle	Trougao
 Triangle Tool	Alat trougao
 Trim	Obreži
+Trim:	Obreži:
 Trim…	Obreži…
 Twirl	Kovitlac
 Twirl…	Kovitlac…
@@ -2854,6 +2862,7 @@ on	uključeno
 out of memory	Nema dovoljno memorije
 pixel	Piksel
 pixels	Pikseli
+pixels/centimeter	Piksela/centimetar
 pixels/inch	Piksela/inč
 plug-ins	Dodaci
 red	crvena

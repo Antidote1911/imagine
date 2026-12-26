@@ -515,6 +515,8 @@ Comment:	コメント:
 Commit Transform	変形を確定
 Compatibility:	互換性:
 Composite	コンポジット
+Compression	圧縮
+Compression:	圧縮:
 Concise	簡潔
 Conditional Mode Change	条件付きカラーモード変更
 Conditional Mode Change…	条件付きカラーモード変更…
@@ -673,7 +675,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ワイド (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL ワイド (1.46)
 DDS Options	DDS オプション
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	ダブ
 Dark	ダーク
 Dark Gray	ダークグレー
@@ -1259,6 +1260,7 @@ Hue/Saturation	色相・彩度
 Hue/Saturation…	色相・彩度…
 Hue:	色相:
 Huge	最大
+Hyphenate	ハイフネーション
 ISO Speed:	ISO 感度:
 ISO:	ISO:
 Ignore	無視
@@ -1646,6 +1648,7 @@ Monitor RGB	モニター RGB
 Monitor profile:	モニタープロファイル:
 Monochromatic	モノクロ
 Monochrome	モノクロ
+More Options	その他のオプション
 More Options…	その他のオプション…
 More Points	ポイントを増やす
 More options	その他のオプション
@@ -1825,6 +1828,7 @@ Override Tilt Y	傾き Y を上書き
 PRESET DETAILS	プリセットの詳細
 Package	パッケージ化
 Package…	パッケージ化…
+Page:	ページ:
 Paint Bucket Tool	塗りつぶしツール
 Paint Daubs	絵の具のなすり付け
 Paint Overlay	ペイントオーバーレイ
@@ -2091,6 +2095,7 @@ Release Clipping Mask	クリッピングマスクを解除
 Relief	レリーフ
 Relink to File	ファイルに再リンク
 Relink to File…	ファイルに再リンク…
+Reload	再読み込み
 Reload Frame	フレームを再読み込み
 Remember Settings	設定を保存
 Remove All	すべて削除
@@ -2494,6 +2499,7 @@ Standard	標準
 Standard Deviation	標準偏差
 Standard Ligatures	標準合字
 Standard Screen Mode	標準スクリーンモード
+Standard:	標準:
 Star	星
 Star Ratio	星の比率
 Star Ratio:	星の比率:
@@ -2557,6 +2563,7 @@ Subtract from Sample	サンプルから削除
 Suggestions:	候補:
 Sumi-e	墨絵
 Summarize…	概要…
+Summary	概要
 Summation	総和
 Superscript	上付き
 Surface Blur	ぼかし (表面)
@@ -2664,6 +2671,7 @@ Tree…	木…
 Triangle	三角形
 Triangle Tool	三角形ツール
 Trim	トリミング
+Trim:	トリミング:
 Trim…	トリミング…
 Twirl	渦巻き
 Twirl…	渦巻き…
@@ -2870,6 +2878,7 @@ on	オン
 out of memory	メモリ不足
 pixel	ピクセル
 pixels	ピクセル
+pixels/centimeter	ピクセル/センチメートル
 pixels/inch	ピクセル/インチ
 plug-ins	プラグイン
 red	赤

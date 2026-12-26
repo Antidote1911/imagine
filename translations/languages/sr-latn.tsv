@@ -500,6 +500,8 @@ Command	Komanda
 Comment:	Komentar:
 Commit Transform	Potvrdi transformaciju
 Compatibility:	Kompatibilnost:
+Compression	Kompresija
+Compression:	Kompresija:
 Concise	Sažeto
 Conditional Mode Change	Uslovna promena režima
 Conditional Mode Change…	Uslovna promena režima…
@@ -658,7 +660,6 @@ D1/DV NTSC Widescreen (1.21)	D1/DV NTSC, široki ekran (1.21)
 D1/DV PAL (1.09)	D1/DV PAL (1.09)
 D1/DV PAL Widescreen (1.46)	D1/DV PAL, široki ekran (1.46)
 DDS Options	DDS opcije
-DVCPRO HD 1080 (1.5)	DVCPRO HD 1080 (1.5)
 Dab	Mrlja
 Dark	Tamna
 Dark Gray	Tamnosiva
@@ -1236,6 +1237,7 @@ Hue/Saturation	Nijansa/zasićenost
 Hue/Saturation…	Nijansa/zasićenost…
 Hue:	Nijansa:
 Huge	Ogromna
+Hyphenate	Deljenje reči na slogove
 ISO Speed:	ISO osetljivost:
 ISO:	ISO:
 Ignore	Zanemari
@@ -1618,6 +1620,7 @@ Monitor RGB	RGB monitora
 Monitor profile:	Profil monitora:
 Monochromatic	Jednobojno
 Monochrome	Jednobojno
+More Options	Više opcija
 More Options…	Više opcija…
 More Points	Više tačaka
 More options	Više opcija
@@ -1797,6 +1800,7 @@ Override Tilt Y	Nadjačaj nagib Y
 PRESET DETAILS	DETALJI ŠABLONA
 Package	Spakuj
 Package…	Spakuj…
+Page:	Strana:
 Paint Bucket Tool	Alatka kofica s bojom
 Paint Daubs	Mrlje boje
 Paint Overlay	Preklop za slikanje
@@ -2460,6 +2464,7 @@ Standard	Standardno
 Standard Deviation	Standardna devijacija
 Standard Ligatures	Standardne ligature
 Standard Screen Mode	Standardni režim ekrana
+Standard:	Standardno:
 Star	Zvezda
 Star Ratio	Odnos zvezde
 Star Ratio:	Odnos zvezde:
@@ -2621,6 +2626,7 @@ Tree…	Drvo…
 Triangle	Trougao
 Triangle Tool	Alatka trougao
 Trim	Odseci ivice
+Trim:	Odseci ivice:
 Trim…	Odseci ivice…
 Twirl	Uvrtanje
 Twirl…	Uvrtanje…
@@ -2822,6 +2828,7 @@ on	uključeno
 out of memory	Nema dovoljno memorije
 pixel	Piksel
 pixels	Pikseli
+pixels/centimeter	Piksela/centimetar
 pixels/inch	Piksela/inč
 plug-ins	Dodaci
 red	crvena
