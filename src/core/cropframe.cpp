@@ -1,6 +1,7 @@
 #include "cropframe.h"
 
 #include "heal.h"
+#include "pixelkinds.h"
 
 #include <algorithm>
 #include <array>
@@ -301,6 +302,53 @@ bool paintedIn(const Plane& p, Rect area)
             if (p.pixelAt(x, y).a > 0) return true;
     return false;
 }
+
+// Le plan n'a que des pixels tout à fait opaques ou tout à fait transparents
+bool hardAlpha(const Plane& p)
+{
+    const Rect area = contentBounds(p).translated(-p.x, -p.y);
+    return withPixelKind(p.pixels, [&](auto kind) {
+        using K = decltype(kind);
+        using T = typename K::T;
+        const T full = std::is_same_v<T, float> ? T(1) : T(255);
+        std::vector<T> row(static_cast<size_t>(area.w) * K::n);
+        for (int y = area.y; y < area.bottom(); ++y) {
+            kind.read(p.pixels, {area.x, y, area.w, 1}, row.data());
+            for (size_t i = K::n - 1; i < row.size(); i += K::n)
+                if (row[i] > 0 && row[i] < full) return false;
+        }
+        return true;
+    });
+}
+
+// Les pixels de on (cadre canvas, 0 : non) qui ont une couleur deviennent tout à fait opaques
+void makeOpaque(Plane& p, Rect canvas, const std::vector<uint8_t>& on)
+{
+    withPixelKind(p.pixels, [&](auto kind) {
+        using K = decltype(kind);
+        using T = typename K::T;
+        const T full = std::is_same_v<T, float> ? T(1) : T(255);
+        std::vector<T> row(static_cast<size_t>(canvas.w) * K::n);
+        for (int y = 0; y < canvas.h; ++y) {
+            const Rect line{canvas.x - p.x, canvas.y + y - p.y, canvas.w, 1};
+            kind.read(p.pixels, line, row.data());
+            bool changed = false;
+            for (int x = 0; x < canvas.w; ++x) {
+                T* px = row.data() + static_cast<size_t>(x) * K::n;
+                const T a = px[K::n - 1];
+                if (!on[static_cast<size_t>(y) * canvas.w + x] || a <= 0 || a >= full) continue;
+                for (int k = 0; k < K::n - 1; ++k) {
+                    if constexpr (std::is_same_v<T, float>) px[k] /= a;
+                    else px[k] = static_cast<T>(std::min(255, (px[k] * 255 + a / 2) / a));
+                }
+                px[K::n - 1] = full;
+                changed = true;
+            }
+            if (changed) kind.write(p.pixels, line, row.data());
+        }
+        return 0;
+    });
+}
 } // namespace
 
 CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels, bool contentAware, int layer0)
@@ -328,6 +376,9 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
         if (targets.base >= 0) heldBase = doc.layer(targets.base);
         if (targets.own >= 0) heldOwn = doc.layer(targets.own);
     }
+    // Un calque aux pixels tout à fait opaques ou transparents se prolonge en pixels opaques ; un cadre tourné adoucit ses
+    // bords, ses pixels d'avant décident (PhotoCraft #28489)
+    const bool opaque = contentAware && targets.own >= 0 && hardAlpha(doc.layer(targets.own));
     if (turned) {
         const PointD c = turnedAbout({r.x + r.w / 2.0, r.y + r.h / 2.0}, {w0 / 2.0, h0 / 2.0}, -frame.angle);
         rotateDocument(doc, -frame.angle, Resample::Bicubic);
@@ -392,6 +443,7 @@ CropResult cropToFrame(Document& doc, const CropFrame& frame, bool deletePixels,
                     }
             }
             out.filled |= !contentAwareFill(layer, Mask::fromBytes(r.w, r.h, bytes.data(), r.w), doc.bounds(), BlendMode::Normal, 1, false, true, own ? donors : Rect{}, &unusable).empty();
+            if (own && opaque) makeOpaque(layer, doc.bounds(), bytes);
         }
         return true;
     };

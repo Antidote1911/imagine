@@ -7140,6 +7140,39 @@ static void testSharedDabs()
     CHECK(was != now);
 }
 
+// Recadrage à contenu pris en compte : un calque aux pixels tout à fait opaques ou transparents se prolonge en pixels opaques,
+// dont le fond ne transparaît pas (PhotoCraft #28489)
+static void testCropFillStaysOpaque()
+{
+    for (const double angle : {0.0, 10.0}) {
+        std::array<Rgba8, 2> seen;
+        for (int below = 0; below < 2; ++below) {
+            Document d(80, 60);
+            d.addLayer("Fond");
+            d.layer(0).background = true;
+            d.layer(0).pixels.fillRect({0, 0, 80, 60}, below ? Rgba8{0, 128, 128, 255} : Rgba8{255, 128, 0, 255});
+            d.addLayer("Blocs");
+            Layer& l = d.layer(1);
+            l.pixels.fillRect({20, 15, 20, 15}, {255, 0, 0, 255});
+            l.pixels.fillRect({40, 15, 20, 15}, {0, 255, 0, 255});
+            l.pixels.fillRect({20, 30, 20, 15}, {0, 0, 255, 255});
+            l.pixels.fillRect({40, 30, 20, 15}, {255, 255, 0, 255});
+            d.setActive(1);
+            CHECK(cropToFrame(d, angle == 0 ? CropFrame{0, 0, 100, 60} : CropFrame{0, 0, 80, 60, angle}, true, true).filled);
+            const Rect area = angle == 0 ? Rect{80, 0, 20, 60} : Rect{0, 0, 4, 4};
+            int partial = 0, opaque = 0;
+            for (int y = area.y; y < area.bottom(); ++y)
+                for (int x = area.x; x < area.right(); ++x) {
+                    const int a = d.layer(1).pixelAt(x, y).a;
+                    partial += a > 0 && a < 255;
+                    opaque += a == 255;
+                }
+            CHECK(partial == 0 && opaque == area.w * area.h);
+            d.composite({area.x + 1, area.y + 1, 1, 1}, reinterpret_cast<uint8_t*>(&seen[static_cast<size_t>(below)]), 4);
+        }
+        CHECK(seen[0] == seen[1]);
+    }
+}
 static void testBrushPresets()
 {
     const auto& presets = builtinBrushPresets();
@@ -47667,6 +47700,7 @@ static void testFrequencySeparation()
     X(testExactDabs) \
     X(testContentBoundsExact) \
     X(testBrushPresets) \
+    X(testCropFillStaysOpaque) \
     X(testSymmetry) \
     X(testPathSymmetry) \
     X(testSampledTip) \

@@ -7021,7 +7021,8 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
     outside.addRect(visible.intersected(canvas));
     p.setClipPath(outside, Qt::IntersectClip);
     // L'aire ajoutée montre le fond prévu à la validation, ou le damier de transparence.
-    const bool fill = tools_->cropDelete && !tools_->crop.contentAware && d.hasBackground() && d.layer(0).visible;
+    // Avec « Contenu pris en compte » aussi : ses pixels ne se calculent qu'à la validation (PhotoCraft #28488)
+    const bool fill = tools_->cropDelete && d.hasBackground() && d.layer(0).visible;
     p.setBrushOrigin(offset_);
     QPainterPath added;
     added.addPolygon(frame);

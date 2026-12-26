@@ -1451,8 +1451,12 @@ Adjustment adjustmentBrushStart(Adjustment::Kind kind)
     case K::ColorBalance: a.balance[1] = {20, -15, 15}; break; // tons moyens
     case K::ChannelMixer: a.mixer[0] = {0.8f, 0.1f, 0.1f, 0.05f}; break;
     case K::SelectiveColor: a.selective[0] = {-20, 100, -60, 40}; break; // Rouges, méthode relative
-    default: break; // Noir et blanc, Filtre photo (Réchauffement 85, 25 %), Isohélie (4), Seuil (128), Courbe de transfert
-                    // (noir vers blanc), Négatif : les valeurs par défaut
+    case K::GradientMap: // noir vers blanc, Lisse à 100 % : les gris changent (PhotoCraft #31688)
+        a.gradientSmoothness = 1;
+        a.gradientMethod = GradientMethod::Smooth;
+        break;
+    default: break; // Noir et blanc, Filtre photo (Réchauffement 85, 25 %), Isohélie (4), Seuil (128), Négatif : les
+                    // valeurs par défaut
     }
     return a;
 }
