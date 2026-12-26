@@ -19605,6 +19605,86 @@ private slots:
         w.command(QStringLiteral("view.snap"))->trigger();
     }
 
+    // Chaque autre plan de travail redit la place de départ du calque glissé, depuis ses deux coins ; ces points attirent
+    // et le trait du départ va jusqu'à eux (PhotoCraft #28347)
+    void snapToOtherArtboards()
+    {
+        MainWindow w;
+        w.resize(1500, 1100);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(1000, 700, true);
+        QTRY_VERIFY(c->width() > 500);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        const auto board = [](const char* name, img::Rect r) {
+            img::Layer l;
+            l.group = true;
+            l.name = name;
+            l.artboard = img::Artboard{r, img::Artboard::Background::White};
+            return l;
+        };
+        img::Layer p;
+        p.name = "P";
+        p.depth = 1;
+        p.pixels.fillRect({50, 50, 120, 80}, {51, 102, 255, 255});
+        s->doc().restore({p, board("Un", {0, 0, 400, 400}), board("Deux", {500, 0, 400, 300})}, 0, {});
+        s->commit(QStringLiteral("Plans"));
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        if (QAction* bounds = w.command(QStringLiteral("view.snapTo.documentBounds")); bounds->isChecked()) bounds->trigger();
+        const auto restore = qScopeGuard([&] {
+            if (QAction* bounds = w.command(QStringLiteral("view.snapTo.documentBounds")); !bounds->isChecked()) bounds->trigger();
+            if (QAction* snap = w.command(QStringLiteral("view.snap")); !snap->isChecked()) snap->trigger();
+        });
+        QApplication::processEvents();
+        std::vector<QLineF> lines;
+        const auto drag = [&](int x, int y) { // le coin de P mené là ; où il arrive
+            const auto send = [&](QEvent::Type type, QPointF at) {
+                const QPointF v = c->fromDoc(at);
+                QMouseEvent e(type, v, c->mapToGlobal(v), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+                QApplication::sendEvent(c, &e);
+            };
+            const QPointF from(70, 70), to = from + QPointF(x - 50, y - 50);
+            send(QEvent::MouseButtonPress, from);
+            send(QEvent::MouseMove, (from + to) / 2 + QPointF(30, 30));
+            send(QEvent::MouseMove, to);
+            lines = c->smartGuides();
+            const img::Rect r = img::contentBounds(s->doc().layer(s->doc().active()));
+            send(QEvent::MouseButtonRelease, to);
+            s->undo();
+            return QPoint(r.x, r.y);
+        };
+        const auto reach = [&](bool vertical, double at) {
+            double lo = 1e9, hi = -1e9;
+            for (const QLineF& l : lines)
+                if (vertical ? l.x1() == at && l.x2() == at : l.y1() == at && l.y2() == at) {
+                    lo = std::min({lo, vertical ? l.y1() : l.x1(), vertical ? l.y2() : l.x2()});
+                    hi = std::max({hi, vertical ? l.y1() : l.x1(), vertical ? l.y2() : l.x2()});
+                }
+            return std::pair(lo, hi);
+        };
+        QCOMPARE(drag(554, 113).x(), 550); // le bord gauche sur le point du coin supérieur gauche
+        QCOMPARE(drag(553, 113).x(), 550); // le droit, à 673, sur celui du coin inférieur droit
+        QCOMPARE(drag(240, 52).y(), 50);
+        QCOMPARE(reach(false, 50), std::pair(50., 550.));
+        s->setLayerVisible(2, false);
+        QCOMPARE(drag(554, 113).x(), 554);
+        s->setLayerVisible(2, true);
+        w.command(QStringLiteral("view.snap"))->trigger(); // sans magnétisme, les traits seuls
+        QCOMPARE(drag(554, 113).x(), 554);
+        QCOMPARE(drag(140, 50), QPoint(140, 50));
+        QCOMPARE(reach(false, 50), std::pair(50., 550.));
+        QCOMPARE(reach(false, 130), std::pair(50., 260.));
+        drag(550, 113);
+        QCOMPARE(reach(true, 550), std::pair(50., 193.));
+        QCOMPARE(reach(true, 670), std::pair(30., 193.));
+        c->zoomTo(.9, QRectF(c->rect()).center());
+        drag(140, 50);
+        QVERIFY(reach(false, 50).second < 500); // à 100 % seulement
+    }
+
     // L'Arrière-plan n'est pas une cible de Magnétisme › Calques : les bords et le centre de la zone de travail n'attirent
     // qu'avec Limites du document (PhotoCraft #27922)
     void snapBackgroundIsNoTarget()

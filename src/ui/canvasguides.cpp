@@ -524,6 +524,31 @@ bool CanvasWidget::useEqualGaps() const
     return drag_ == Drag::MoveLayer && extras_.snap && extras_.snapLayers && extras_.smartGuides && !(mods_ & Qt::ControlModifier);
 }
 
+// Où les autres plans de travail affichés redisent la place d'où part le calque ou le groupe glissé seul : son coin supérieur
+// gauche mesuré depuis celui du plan, et son coin inférieur droit depuis le coin inférieur droit du plan. Ces points attirent, à
+// 100 % seulement ; ni un texte, ni un plan glissé, ni un calque hors d'un plan n'en ont (PhotoCraft #28347)
+std::vector<QPointF> CanvasWidget::boardPoints() const
+{
+    std::vector<QPointF> out;
+    if (drag_ != Drag::MoveLayer || tools_->tool != Tool::Move || !extras_.snapLayers || zoom_ != 1 || moveBounds_.empty() || isTransforming()) return out;
+    const img::Document& doc = session_->doc();
+    const std::vector<int> blocks = session_->movedBlocks();
+    if (blocks.size() != 1 || doc.layer(blocks.front()).text) return out;
+    const int home = img::artboardOf(doc, blocks.front());
+    if (home < 0 || home == blocks.front()) return out;
+    const img::Rect& from = doc.layer(home).artboard->rect;
+    const QPointF first(moveBounds_.x - from.x, moveBounds_.y - from.y);
+    const QPointF last(moveBounds_.x + moveBounds_.w - from.x - from.w, moveBounds_.y + moveBounds_.h - from.y - from.h);
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const img::Layer& l = doc.layer(i);
+        if (!l.artboard || i == home || !l.visible) continue;
+        const img::Rect& to = l.artboard->rect;
+        out.push_back(QPointF(to.x, to.y) + first);
+        out.push_back(QPointF(to.x + to.w, to.y + to.h) + last);
+    }
+    return out;
+}
+
 // Les repères commentés du calque glissé sur la place d'où il part, quand un bord ou le centre y tombe juste ; elle n'attire
 // pas (PhotoCraft #27204, #28344). Un seul calque, pas un groupe, glissé avec l'outil Déplacement lui-même. Sans magnétisme, et
 // pour un plan de travail, à 100 % seulement, sans masque ni effet, ni texte ni Arrière-plan (#28343, #28348). Un trait déjà
@@ -546,6 +571,7 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
     }
     const QRectF moved = start.translated(shift);
     constexpr double kExact = 1e-6;
+    const std::vector<QPointF> points = boardPoints();
     for (const bool vertical : {true, false}) {
         const auto stops = [vertical](const QRectF& r) {
             return vertical ? std::array{r.left(), r.center().x(), r.right()} : std::array{r.top(), r.center().y(), r.bottom()};
@@ -564,7 +590,9 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
             const bool drawn = std::any_of(smartGuides_.begin(), smartGuides_.begin() + std::ptrdiff_t(std::min(others, smartGuides_.size())), [&](const QLineF& g) {
                 return vertical ? g.x1() == g.x2() && std::abs(g.x1() - at) < 0.25 : g.y1() == g.y2() && std::abs(g.y1() - at) < 0.25;
             });
-            if (drawn) continue;
+            // Le trait du départ continue jusqu'au point qu'un autre plan de travail en redit
+            const bool repeated = std::ranges::any_of(points, [&](QPointF p) { return std::abs((vertical ? p.x() : p.y()) - at) < kExact; });
+            if (drawn && !repeated) continue;
             const auto a = ends(moved, at), b = ends(start, at);
             double from = std::min(a.first, b.first), to = std::max(a.second, b.second);
             for (const auto& [one, other] : {std::pair(a, b), std::pair(b, a)}) {
@@ -576,6 +604,24 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
             smartGuides_.push_back(vertical ? QLineF(at, from, at, to) : QLineF(from, at, to, at));
         }
     }
+}
+
+// Les traits d'un bord ou du centre de ce qui bouge jusqu'aux points des autres plans de travail
+void CanvasWidget::appendBoardGuides(const QRectF& m)
+{
+    if (mods_ & Qt::ControlModifier) return;
+    constexpr double kExact = 1e-6;
+    for (const QPointF p : boardPoints())
+        for (const bool vertical : {true, false}) {
+            const double at = vertical ? p.x() : p.y(), along = vertical ? p.y() : p.x();
+            const double middle = vertical ? m.center().x() : m.center().y(), half = vertical ? m.center().y() : m.center().x();
+            double lo = vertical ? m.top() : m.left(), hi = vertical ? m.bottom() : m.right();
+            if (std::abs(middle - at) < kExact) lo = hi = half; // par le centre, le trait s'y arrête
+            else if (std::abs((vertical ? m.left() : m.top()) - at) >= kExact && std::abs((vertical ? m.right() : m.bottom()) - at) >= kExact) continue;
+            lo = std::min(lo, along);
+            hi = std::max(hi, along);
+            smartGuides_.push_back(vertical ? QLineF(at, lo, at, hi) : QLineF(lo, at, hi, at));
+        }
 }
 
 // Les deux corrections d'un déplacement. Celle d'un repère ne tient que si le cadre l'atteint encore une fois les deux faites
@@ -675,6 +721,7 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && (mods_ & Qt::ControlModifier)) return delta;
     std::vector<QRectF> neighbours;
     if (useEqualGaps()) appendLayerTargets(neighbours, true);
+    const std::vector<QPointF> points = boardPoints();
     double corrected = 0; // l'écart en largeur déjà trouvé, pour les intervalles égaux de la hauteur
     const auto pull = [&](bool vertical, std::optional<double> other) {
         const double base = vertical ? moveBounds_.x + delta.x() : moveBounds_.y + delta.y();
@@ -686,6 +733,9 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         for (const double edge : {base, base + len, base + len / 2}) // à distance égale, un bord l'emporte sur le centre
             if (const auto t = snapValue(edge, vertical, SnapAll, reaches))
                 if (!best || std::abs(*t - edge) < std::abs(*best)) best = *t - edge;
+        for (const double edge : {base, base + len, base + len / 2})
+            for (const QPointF p : points)
+                if (const double by = (vertical ? p.x() : p.y()) - edge; std::abs(by) <= kSnapPx / zoom_ && (!best || std::abs(by) < std::abs(*best))) best = by;
         if (neighbours.size() >= 2) {
             const QRectF m(moveBounds_.x + delta.x() + (vertical ? 0 : corrected), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
             const auto gaps = equalGaps(m, neighbours, vertical, kGapPx / zoom_);
@@ -718,6 +768,7 @@ void CanvasWidget::updateSmartGuides(QPointF delta)
     if (const size_t before = smartGuides_.size(); extras_.smartGuides) {
         // Un bord de la zone de travail ne cache pas le trait du départ (#28348) : ses traits passent après ceux des calques
         appendStartGuides(delta, before - std::min(before, boundsGuides_));
+        appendBoardGuides(moved);
         if (smartGuides_.size() != before) update();
     }
     alignBoards(delta);
