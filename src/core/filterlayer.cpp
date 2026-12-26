@@ -180,6 +180,25 @@ int FilterLayer::reach() const
     }
 }
 
+bool FilterLayer::local() const
+{
+    if (!valid()) return false;
+    using enum Kind;
+    switch (kind) {
+    case GaussianBlur: return params[0] <= 4;
+    case HighPass: return params[0] < 64;
+    case SurfaceBlur: return params[0] < 10;
+    case SmartSharpen: return remove != SharpenBlur::Lens && !tones[0].fade && !tones[1].fade;
+    case BoxBlur:
+    case Custom:
+    case Displace:
+    case ReduceNoise:
+    case OilPaint:
+    case LensBlur: return false;
+    default: return true;
+    }
+}
+
 FilterLayer FilterLayer::reduced(double scale) const
 {
     FilterLayer out = *this;

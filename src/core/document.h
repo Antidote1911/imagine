@@ -445,6 +445,9 @@ private:
     Rect styleMapsArea(int i, const std::vector<int>& clipRun, Rect all, bool native) const; // la partie de all où calculer les cartes de ses effets
     // La partie de r qu'un calque de réglage peut changer, avec ce qu'il lit autour
     Rect adjustReach(const Layer& l, Rect r, bool native) const;
+    Rect shownReach(const Layer& l, Rect r, bool native) const; // la partie de r que montrent les masques du calque
+    bool readsAround(int i) const; // le résultat du calque i, ou d'un calque de ce groupe, dépend du rectangle où il se calcule
+    bool plainGround() const;      // l'arrière-plan n'a ni masque ni style, ou il n'y en a pas
     size_t compositeChild(const std::vector<int>& children, size_t k, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     void finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out, std::ptrdiff_t stride) const;
     std::vector<uint8_t> knockoutTarget(Rect r) const;

@@ -657,13 +657,12 @@ private:
                     if (layer(i).adjustment) quantize(b);
                     continue;
                 }
-                Buf in(part, halves_);
-                const int dx = part.x - b.rect.x, dy = part.y - b.rect.y;
-                for (int h = 0; h < halves_; ++h)
-                    for (int y = 0; y < part.h; ++y) std::copy_n(b.row(h * b.rect.h + dy + y) + dx, part.w, in.row(h * part.h + y));
-                composite(i, clipped, in, nullptr, scope);
-                for (int h = 0; h < halves_; ++h)
-                    for (int y = 0; y < part.h; ++y) std::copy_n(in.row(h * part.h + y), part.w, b.row(h * b.rect.h + dy + y) + dx);
+                Buf in = cut(b, part);
+                std::optional<Buf> target;
+                if (layer(i).advanced.knockout == 1 && floor) target = cut(*floor, part);
+                else target = knockoutTarget(layer(i), nullptr, part, scope);
+                composite(i, clipped, in, target ? &*target : nullptr, scope);
+                putBack(in, b);
                 if (layer(i).adjustment) quantize(b);
                 continue;
             }
@@ -671,6 +670,21 @@ private:
             composite(i, clipped, b, target ? &*target : nullptr, scope);
             if (layer(i).adjustment) quantize(b);
         }
+    }
+
+    // La partie part d'un tampon, et l'inverse
+    Buf cut(const Buf& b, Rect part) const
+    {
+        Buf in(part, halves_);
+        for (int h = 0; h < halves_; ++h)
+            for (int y = 0; y < part.h; ++y) std::copy_n(b.row(h * b.rect.h + part.y - b.rect.y + y) + (part.x - b.rect.x), part.w, in.row(h * part.h + y));
+        return in;
+    }
+    void putBack(const Buf& in, Buf& b) const
+    {
+        const Rect part = in.rect;
+        for (int h = 0; h < halves_; ++h)
+            for (int y = 0; y < part.h; ++y) std::copy_n(in.row(h * part.h + y), part.w, b.row(h * b.rect.h + part.y - b.rect.y + y) + (part.x - b.rect.x));
     }
 
     std::optional<Buf> knockoutTarget(const Layer& l, const Buf* floor, Rect r, Scope scope)
@@ -999,17 +1013,39 @@ private:
     void filter(int i, const std::vector<int>& clipped, Buf& b)
     {
         const Layer& l = layer(i);
+        // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près. Fusionner si
+        // touche aussi les pixels à demi transparents du reste
+        if (halves_ == 1 && b.rect.x >= 0 && !conditional(l)) {
+            const Rect part = doc_.shownReach(l, b.rect, true);
+            if (part.empty()) return;
+            if (part != b.rect && l.filterLayer->local() && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
+                const int around = l.filterLayer->reach();
+                const Rect wide = Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(b.rect);
+                Buf in = cut(b, part);
+                filterOn(i, clipped, cut(b, wide), in);
+                putBack(in, b);
+                return;
+            }
+        }
+        filterOn(i, clipped, b, b);
+    }
+    // source : ce que lit le filtre, au moins aussi grand que b
+    void filterOn(int i, const std::vector<int>& clipped, const Buf& source, Buf& b)
+    {
+        const Layer& l = layer(i);
         const std::vector<float> m = masks(l, b.rect);
         if (!m.empty() && std::all_of(m.begin(), m.end(), [](float v) { return v <= 0.f; })) return;
         Buf result(b.rect);
         {
             static_assert(sizeof(PxF) == sizeof(float) * 4);
-            std::vector<float> pixels(4 * b.px.size());
-            std::memcpy(pixels.data(), b.px.data(), b.px.size() * sizeof(PxF));
-            l.filterLayer->apply(pixels, b.rect, doc_.color.format.sample, l.x, l.y);
+            std::vector<float> pixels(4 * source.px.size());
+            std::memcpy(pixels.data(), source.px.data(), source.px.size() * sizeof(PxF));
+            l.filterLayer->apply(pixels, source.rect, doc_.color.format.sample, l.x, l.y);
             if (quantum_ > 0)
                 for (float& v : pixels) v = std::clamp(v, 0.f, 1.f);
-            std::memcpy(result.px.data(), pixels.data(), pixels.size() * sizeof(float));
+            const size_t row = static_cast<size_t>(b.rect.w) * sizeof(PxF), from = static_cast<size_t>(b.rect.x - source.rect.x) * 4;
+            for (int y = 0; y < b.rect.h; ++y)
+                std::memcpy(result.row(y), pixels.data() + static_cast<size_t>(b.rect.y - source.rect.y + y) * static_cast<size_t>(source.rect.w) * 4 + from, row);
         }
         // Fusion si évalue le filtre seul, avant les calques qui lui sont écrêtés.
         std::optional<Buf> own, before;

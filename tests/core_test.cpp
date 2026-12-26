@@ -14429,6 +14429,175 @@ static void testStylesAndOptionsCostTheirArea()
     CHECK(margin > 0 && far.filterMarginAt({0, 0, 256, 256}, margin) == margin && far.filterMarginAt({1024, 512, 512, 512}, margin) == 0);
 }
 
+// Masquages, « Les calques transparents définissent la forme » décochée et filtres masqués : chacun ne se calcule que là où il
+// change quelque chose, et donne les mêmes pixels que calculé partout (les deux points lointains de l'essai précédent)
+static void testKnockoutsAndFiltersCostTheirArea()
+{
+    using K = FilterLayer::Kind;
+    const auto make = [](int w, int h, int count, bool everywhere, bool opaque, int only) {
+        Document d(w, h);
+        std::vector<Layer> out;
+        const auto speckle = [&](Layer& l, bool plain) {
+            for (int k = 0; k < 40; ++k) {
+                const int a = plain ? 255 : 40 + (k * 53) % 216;
+                l.pixels.fillRect(plain && !k ? d.bounds() : Rect{(k * 97) % w, (k * 61) % h, w / 5, h / 5},
+                                  {static_cast<uint8_t>((k * 31) % (a + 1)), static_cast<uint8_t>((k * 77) % (a + 1)), static_cast<uint8_t>((k * 13) % (a + 1)), static_cast<uint8_t>(a)});
+            }
+        };
+        Layer ground, second;
+        ground.background = opaque;
+        speckle(ground, opaque);
+        out.push_back(ground);
+        second.opacity = 180;
+        second.blend = BlendMode::Multiply;
+        speckle(second, false);
+        out.push_back(second);
+        const auto shape = [&](int k, int depth) {
+            Layer l;
+            l.depth = depth;
+            Path p = ellipseShape((k * 83) % (w - 60) - 10, (k * 47) % (h - 50), 61.3, 47.6);
+            if (everywhere)
+                for (const double at : {-50.0, 9000.0}) {
+                    Subpath dot;
+                    dot.closed = true;
+                    dot.knots.push_back(Knot::corner(at, at));
+                    p.subpaths.push_back(dot);
+                }
+            l.vmask = VectorMask{p};
+            l.shape = true;
+            FillContent f;
+            f.kind = FillContent::Kind::Gradient;
+            f.align = false;
+            f.stops = {{0.f, {0, 0.2f, 1}}, {1.f, {1, 0.6f, 0.1f * float(k % 9)}}};
+            l.fill = std::make_shared<const FillContent>(f);
+            l.fillOpacity = static_cast<uint8_t>(k % 3 ? 90 : 0);
+            return l;
+        };
+        for (int k = 0; k < count; ++k) {
+            const int what = only >= 0 ? only : k % 6;
+            Layer l = shape(k, 0);
+            if (k % 5 == 3) l.opacity = 150;
+            if (what < 2 || what == 4) l.advanced.knockout = static_cast<uint8_t>(what == 0 ? 2 : 1);
+            if (what == 1 || what == 2) l.advanced.transparencyShapes = false;
+            if (what == 2) l.fillOpacity = 200, l.blend = k % 4 ? BlendMode::ColorBurn : BlendMode::Difference;
+            if (what == 3) {
+                static const std::pair<K, std::array<float, 3>> filters[] = {{K::GaussianBlur, {2.5f, 0, 0}}, {K::GaussianBlur, {9, 0, 0}}, {K::Median, {4, 0, 0}},
+                                                                             {K::Mosaic, {11, 0, 0}}, {K::FindEdges, {}}, {K::UnsharpMask, {150, 2, 3}}};
+                FilterLayer f;
+                f.kind = filters[(k / 6) % 6].first;
+                f.params = filters[(k / 6) % 6].second;
+                l.filterLayer = std::make_shared<const FilterLayer>(f);
+                l.fill.reset();
+                l.shape = false;
+                l.fillOpacity = 255;
+            }
+            if (what == 4 || what == 5) { // un groupe qui masque, ou dont les calques masquent jusqu'à son bas
+                Layer in = shape(k + 3, 1), top = shape(k + 5, 1);
+                in.fillOpacity = 255;
+                top.advanced.knockout = static_cast<uint8_t>(k % 2 + 1);
+                out.push_back(in);
+                out.push_back(top);
+                l.fill.reset();
+                l.shape = false;
+                l.group = true;
+                l.blend = k % 4 == 1 ? BlendMode::PassThrough : BlendMode::Screen;
+                if (k % 3) l.vmask.reset();
+            }
+            out.push_back(l);
+            if (k % 7 == 2 && what != 3) {
+                Layer over = shape(k, 0);
+                over.clipped = true;
+                over.fillOpacity = 255;
+                over.advanced.knockout = 1;
+                out.push_back(over);
+            }
+        }
+        d.restore(std::move(out), 0);
+        return d;
+    };
+    for (const bool opaque : {true, false})
+        for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}})
+            for (const int only : {-1, 4}) {
+                const int count = only < 0 ? 18 : 6;
+                Document quick = make(420, 300, count, false, opaque, only), whole = make(420, 300, count, true, opaque, only);
+                for (Document* d : {&quick, &whole}) {
+                    if (depth != SampleType::U8) CHECK(convertDepth(*d, depth, false, "Fond", "Fusion"));
+                    if (mode != ColorMode::Rgb) CHECK(convertMode(*d, mode, false, "Fond"));
+                }
+                for (const Rect r : {quick.bounds(), Rect{0, 96, 420, 32}, Rect{130, 40, 256, 200}}) {
+                    const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4;
+                    std::vector<uint8_t> a(n), b(n);
+                    quick.composite(r, a.data(), r.w * 4);
+                    whole.composite(r, b.data(), r.w * 4);
+                    CHECK(a == b);
+                    std::vector<float> fa(n), fb(n);
+                    quick.compositeNative(r, fa.data());
+                    whole.compositeNative(r, fb.data());
+                    CHECK(fa == fb);
+                }
+            }
+    // En 8 bits, un masquage de groupe garde la forme de ses calques, même hors de son masque
+    {
+        Document d(200, 100);
+        Layer ground, middle, in, group;
+        ground.background = true;
+        ground.pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        middle.pixels.fillRect(d.bounds(), {200, 0, 0, 255});
+        in.depth = 1;
+        in.pixels.fillRect({0, 0, 150, 100}, {0, 0, 200, 255});
+        group.group = true;
+        group.advanced.knockout = 2;
+        group.vmask = VectorMask{rectShape(20, 20, 40, 40)};
+        d.restore({ground, middle, in, group}, 0);
+        CHECK(near(compositeAt(d, 30, 30), {0, 0, 200, 255}) && near(compositeAt(d, 100, 50), {255, 255, 255, 255}) && near(compositeAt(d, 180, 50), {200, 0, 0, 255}));
+    }
+    // Un filtre local rend les mêmes pixels calculé sur sa seule portée
+    for (int kind = 0; kind < static_cast<int>(K::Count); ++kind) {
+        FilterLayer f;
+        f.kind = static_cast<K>(kind);
+        f.more.assign(FilterLayer::moreCount(f.kind), 0.f);
+        f.params = f.kind == K::MotionBlur || f.kind == K::SurfaceBlur ? std::array{8.f, 12.f, 0.f} : f.kind == K::UnsharpMask || f.kind == K::SmartSharpen ? std::array{120.f, 2.f, 4.f}
+            : f.kind == K::Emboss ? std::array{30.f, 5.f, 120.f} : f.kind == K::SmartBlur ? std::array{4.f, 30.f, 1.f} : std::array{4.f, 0.f, 0.f};
+        if (!f.valid()) f.params = {1, 0, 0};
+        if (!f.valid()) f.params = {};
+        if (!f.local()) continue;
+        const Rect all{5, 9, 150, 110}, part{61, 48, 23, 17};
+        const int around = f.reach();
+        const Rect wide = Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(all);
+        std::vector<float> image(static_cast<size_t>(all.w) * all.h * 4);
+        for (size_t i = 0; i < image.size(); ++i) image[i] = static_cast<float>((i * 7919 + i / 600 * 104729) % 1021) / 1020.f;
+        const auto cut = [](const std::vector<float>& from, Rect r, Rect in) {
+            std::vector<float> o;
+            for (int y = in.y; y < in.bottom(); ++y) {
+                const auto at = from.begin() + ((static_cast<std::ptrdiff_t>(y) - r.y) * r.w + (in.x - r.x)) * 4;
+                o.insert(o.end(), at, at + static_cast<std::ptrdiff_t>(in.w) * 4);
+            }
+            return o;
+        };
+        std::vector<float> small = cut(image, all, wide);
+        f.apply(image, all, SampleType::F32);
+        f.apply(small, wide, SampleType::F32);
+        CHECK(cut(image, all, part) == cut(small, wide, part));
+    }
+    // Le temps de calcul (processeur) suit la surface
+    const auto cost = [](const Document& d) {
+        constexpr int side = 256;
+        std::vector<uint8_t> out(static_cast<size_t>(side) * side * 4);
+        const std::clock_t from = std::clock();
+        for (int y = 0; y < d.height(); y += side)
+            for (int x = 0; x < d.width(); x += side) d.composite(Rect{x, y, side, side}.intersected(d.bounds()), out.data(), side * 4);
+        return static_cast<double>(std::clock() - from);
+    };
+    for (const int only : {0, 1, 2}) {
+        const auto best = [&](bool everywhere) { return std::min(cost(make(1500, 1000, 4, everywhere, true, only)), cost(make(1500, 1000, 4, everywhere, true, only))); };
+        const double quick = best(false), whole = best(true);
+        CHECK(quick * 2 < whole);
+    }
+    const Document far = make(2000, 1200, 1, false, true, 3);
+    const int margin = far.filterMargin();
+    CHECK(margin > 0 && far.filterMarginAt({0, 0, 256, 256}, margin) == margin && far.filterMarginAt({1024, 512, 512, 512}, margin) == 0);
+}
+
 static void testAlignShapeEdges()
 {
     Layer l;
@@ -51066,6 +51235,7 @@ static void testFrequencySeparation()
     X(testAlignShapeEdges) \
     X(testSmallLayersCostTheirArea) \
     X(testStylesAndOptionsCostTheirArea) \
+    X(testKnockoutsAndFiltersCostTheirArea) \
     X(testStrokedPathFrame) \
     X(testShapeStroke8) \
     X(testLinearToolGradient) \

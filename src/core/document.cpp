@@ -1788,10 +1788,44 @@ Rect Document::paintReach(int i, Rect r, bool native, bool alone, bool top) cons
     const bool limits = l.advanced.limits(color.format.mode);
     // En 8 bits, Couches et Fusion si rendent les mêmes octets là où le calque ne peint rien. En profondeur native, un pixel à
     // demi transparent y change au dernier bit : la pile s'en charge pour ses propres calques (NativeCompositor::stack)
-    if (l.advanced.knockout || !l.advanced.transparencyShapes || (native && limits && !alone && (!top || l.adjustment || l.advanced.curves.active(color.format.mode)))) return r;
+    if (native && limits && !alone && (!top || l.adjustment || l.advanced.curves.active(color.format.mode))) return r;
+    // Un masquage ne remplace ce qui est dessous que dans la forme du calque ; la cible est l'arrière-plan
+    if (l.advanced.knockout && (l.adjustment || !plainGround())) return r;
+    // Dans un groupe, des calques écrêtés un à un ramènent partout les valeurs de 32 bits entre 0 et 1 (childReach le voit dans la pile même)
+    if ((l.advanced.knockout || !l.advanced.transparencyShapes) && native && !top && (!l.advanced.blendClipped || (l.group && l.blend == BlendMode::PassThrough))) return r;
+    // En 8 bits, la forme d'un groupe est celle de ses calques, sans ses masques ni les bords de son plan de travail
+    if (l.advanced.knockout && !native && l.group && (l.artboard || l.mask || l.vmask)) return r;
     if (l.adjustment) return alone ? Rect{} : native && !top ? r : adjustReach(l, r, native); // dans un groupe, l'arrondi qui suit un réglage passe partout
     if (l.filterLayer || l.frame || (l.style && l.style->active())) return r;
-    return contentReach(i, r, native, alone);
+    const Rect area = contentReach(i, r, native, alone);
+    if (!l.advanced.knockout || l.advanced.transparencyShapes || area == r) return area;
+    // Sans « Les calques transparents définissent la forme », celle d'un masquage est faite des masques seuls
+    return area.united(shownReach(l, r, native));
+}
+
+bool Document::plainGround() const
+{
+    if (!hasBackground() || layers_.empty()) return true;
+    const Layer& l = layers_.front();
+    return !l.mask && !l.vmask && !l.group && !(l.style && l.style->active());
+}
+
+Rect Document::shownReach(const Layer& l, Rect r, bool native) const
+{
+    const Rect part = maskReach(l, r);
+    if (part.empty() || !l.vmask || !l.vmask->enabled) return part;
+    const std::optional<VectorMask> aligned = alignedShapeMask(l);
+    return vectorReach(aligned ? *aligned : *l.vmask, part, native);
+}
+
+bool Document::readsAround(int i) const
+{
+    for (int k = i; k >= 0 && (k == i || depth(k) > depth(i)); --k) {
+        const Layer& l = layers_[static_cast<size_t>(k)];
+        if (l.visible && (l.filterLayer || (l.adjustment && l.adjustment->spatial()) || (l.style && l.style->active()))) return true;
+        if (l.vmask && l.vmask->enabled && featherSigma(l.vmask->feather) > 0) return true;
+    }
+    return false;
 }
 
 Rect Document::contentReach(int i, Rect r, bool native, bool alone) const
@@ -1892,9 +1926,16 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
             before.resize(static_cast<size_t>(part.w) * part.h * 4);
             for (int y = 0; y < part.h; ++y) std::memcpy(before.data() + static_cast<size_t>(y) * part.w * 4, at + y * stride, static_cast<size_t>(part.w) * 4);
         }
-        if (l.visible && l.opacity > 0 && l.advanced.knockout) { // sur r entier (paintReach)
-            const std::vector<uint8_t> target = l.advanced.knockout == 1 && !floor.empty() ? floor : knockoutTarget(r);
-            knockout(i, r, target.data(), out, stride, [&] { k = compositeChild(children, k, r, out, stride); });
+        if (l.visible && l.opacity > 0 && l.advanced.knockout) {
+            std::vector<uint8_t> target;
+            if (l.advanced.knockout == 1 && !floor.empty()) {
+                const size_t row = static_cast<size_t>(part.w) * 4;
+                target.resize(row * static_cast<size_t>(part.h));
+                for (int y = 0; y < part.h; ++y) std::memcpy(target.data() + static_cast<size_t>(y) * row, floor.data() + (part.y - r.y + y) * ts + static_cast<std::ptrdiff_t>(part.x - r.x) * 4, row);
+            } else {
+                target = knockoutTarget(part);
+            }
+            knockout(i, part, target.data(), at, stride, [&] { k = compositeChild(children, k, part, at, stride); });
         } else {
             k = compositeChild(children, k, part, at, stride);
         }
@@ -2408,16 +2449,21 @@ int Document::filterMarginAt(Rect r, int margin) const
     if (margin <= 0) return margin;
     int clarity = 0;
     const Rect wide = Rect{r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin}.intersected(bounds());
+    bool filtered = false, styled = false;
     for (int i = 0; i < layerCount(); ++i) {
         const Layer& l = layer(i);
         if (!shown(i)) continue;
-        // Un filtre lit toute sa portée ; le flou d'un masque vectoriel dépend du rectangle où il se calcule
-        if (l.filterLayer || (l.vmask && l.vmask->enabled && featherSigma(l.vmask->feather) > 0)) return margin;
+        // Le flou d'un masque vectoriel dépend du rectangle où il se calcule ; un filtre lit toute sa portée, là où ses masques le montrent
+        if (l.vmask && l.vmask->enabled && featherSigma(l.vmask->feather) > 0) return margin;
+        if (l.filterLayer && l.opacity && !shownReach(l, wide, true).empty()) return margin;
+        filtered = filtered || (l.filterLayer && l.opacity);
+        styled = styled || (l.style && l.style->active());
         if (!l.adjustment || !l.adjustment->spatial() || !l.opacity) continue;
         if (l.adjustment->kind == Adjustment::Kind::Light || dehazeReadsImage(l.adjustment->dehaze)) return margin;
         if (!adjustReach(l, wide, true).empty()) clarity += clarityReach(l.adjustment->clarity, l.adjustment->reduced);
     }
-    return std::min(margin, clarity);
+    // Le dernier bit d'un style à demi transparent dépend des pixels du rectangle entier (NativeCompositor::styled)
+    return filtered && styled ? margin : std::min(margin, clarity);
 }
 
 int Document::styleMargin() const
