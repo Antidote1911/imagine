@@ -4723,16 +4723,16 @@ QWidget* OptionsBar::artboardPage()
     gear->setMenu(menu);
     l->addWidget(gear);
     l->addStretch();
-    const auto choose = [this](int width, int height) {
+    const auto choose = [this](int width, int height, const QString& preset = {}) {
         if (syncing_) return;
-        emit artboardSizeChosen(width, height);
+        emit artboardSizeChosen(width, height, preset);
         refreshArtboardPage();
     };
     connect(artboardPreset_, &QComboBox::currentIndexChanged, this, [this, choose] {
         const int k = artboardPreset_->currentData().toInt();
         if (k < 0) return;
         const img::ArtboardPreset& p = img::artboardPresets()[static_cast<size_t>(k)];
-        choose(p.width, p.height);
+        choose(p.width, p.height, QString::fromUtf8(p.name));
     });
     connect(artboardWidth_, &QSpinBox::editingFinished, this, [this, choose] { choose(artboardWidth_->value(), artboardHeight_->value()); });
     connect(artboardHeight_, &QSpinBox::editingFinished, this, [this, choose] { choose(artboardWidth_->value(), artboardHeight_->value()); });

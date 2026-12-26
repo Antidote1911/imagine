@@ -486,11 +486,8 @@ std::vector<Block> Writing::content(const Layer& l)
     if (!l.artboard) {
         dropBlocks(raw, artboardKey);
     } else if (board == raw.end() || readArtboard(*board->data, ctx) != l.artboard) {
-        std::string preset;
-        if (board != raw.end())
-            if (const auto d = versionedPrefix(*board->data)) preset = d->text("artboardPresetName").value_or("");
         dropBlocks(raw, artboardKey);
-        raw.push_back({"8BIM", "artb", share(writeArtboard(*l.artboard, doc_.guides, preset))});
+        raw.push_back({"8BIM", "artb", share(writeArtboard(*l.artboard, doc_.guides))});
     }
     if (out_.freshComps) {
         Bytes meta = layerCompsBlock(out_, l, out_.ids.at(l.uid), find("shmd"));

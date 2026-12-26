@@ -271,6 +271,7 @@ struct Artboard {
     Rect rect;
     Background background = Background::White;
     ToolColor color{255, 255, 255, 255}; // fond « Autre » (non prémultiplié)
+    std::string preset{}; // taille prédéfinie choisie ; redimensionner le plan ne le change pas (PhotoCraft #31352)
     bool operator==(const Artboard&) const = default;
     // Couleur du fond, prémultipliée (alpha 0 : transparent)
     Rgba8 fill() const

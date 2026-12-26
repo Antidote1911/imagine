@@ -35,6 +35,8 @@ struct LayerData {
     bool operator==(const LayerData&) const = default;
 };
 
+std::string artboardPreset(const LayerData& data); // la taille prédéfinie que dit le bloc du plan de travail ; vide : aucune
+
 struct MergedSource;
 
 struct DocumentData {

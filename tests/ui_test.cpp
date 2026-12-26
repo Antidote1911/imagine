@@ -70373,6 +70373,7 @@ private slots:
         });
         const int second = d.active();
         QCOMPARE(d.layer(second).name, std::string("Plan de travail 2"));
+        QCOMPARE(d.layer(second).artboard->preset, std::string("Android 1080p"));
         QVERIFY(d.layer(second).artboard->rect == (img::Rect{300, 0, 360, 640}) && d.layer(second).artboard->background == img::Artboard::Background::Black);
         QCOMPARE(d.width(), 660);
         s->undo();
@@ -97856,7 +97857,14 @@ private slots:
         QCOMPARE(d.layer(1).artboard->rect, (img::Rect{50, 60, 360, 640}));
         QCOMPARE(d.height(), 700);
         QCOMPARE(field("artboardHeight")->value(), 640);
+        // Le nom choisi reste quand la taille change ; une taille saisie n'en donne pas (PhotoCraft #31352)
+        QCOMPARE(d.layer(1).artboard->preset, std::string("Android 1080p"));
+        set("artboardWidth", 400);
+        QCOMPARE(d.layer(1).artboard->rect.w, 400);
+        QCOMPARE(d.layer(1).artboard->preset, std::string("Android 1080p"));
         s->undo();
+        s->undo();
+        QCOMPARE(d.layer(1).artboard->preset, std::string());
         // La barre d'options agit sur la sélection. Propriétés vise seulement le plan actif.
         d.setLayerSelected(2, true);
         emit s->layersChanged();

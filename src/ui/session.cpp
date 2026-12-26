@@ -10022,9 +10022,10 @@ void Session::setArtboardBackground(const img::Artboard& board, int only)
     commit(changed == 1 ? tr("Modifier le plan de travail") : tr("Modifier les plans de travail"));
 }
 
-void Session::setArtboardRect(int i, const QRect& r, bool moveContents)
+void Session::setArtboardRect(int i, const QRect& r, bool moveContents, const std::optional<std::string>& preset)
 {
-    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).artboard || r.isEmpty() || toRect(r) == doc_.layer(i).artboard->rect) return;
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).artboard || r.isEmpty()) return;
+    if (toRect(r) == doc_.layer(i).artboard->rect && (!preset || *preset == doc_.layer(i).artboard->preset)) return;
     const QRect canvas = docRect().united(r);
     if (canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide || doc_.layer(i).positionLocked()) return;
     const QSize before = docRect().size();
@@ -10033,6 +10034,7 @@ void Session::setArtboardRect(int i, const QRect& r, bool moveContents)
         if (old.x != r.x() || old.y != r.y()) doc_.moveLayerBy(i, r.x() - old.x, r.y() - old.y);
     }
     doc_.layer(i).artboard->rect = toRect(r);
+    if (preset) doc_.layer(i).artboard->preset = *preset;
     if (const auto [sx, sy] = img::fitCanvasToArtboards(doc_); sx || sy) mapSamplers([&](QPoint p) { return p + QPoint(sx, sy); });
     geometryChanged(before, tr("Modifier le plan de travail"));
 }

@@ -630,7 +630,7 @@ void PropertiesPanel::artboardBody(QVBoxLayout* v)
             rebuild();
             return;
         }
-        session_->setArtboardRect(session_->doc().active(), QRect(QPoint(r.x, r.y), size));
+        session_->setArtboardRect(session_->doc().active(), QRect(QPoint(r.x, r.y), size), false, sizes->itemText(i).toStdString());
     });
     auto* grid = new QGridLayout;
     const QString labels[] = {tr("L"), tr("H"), tr("X"), tr("Y")};

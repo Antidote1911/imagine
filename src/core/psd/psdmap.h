@@ -121,7 +121,7 @@ void readLayerExtras(Import& in); // ce qui renvoie aux calques : compositions, 
 std::vector<std::string> channelNames(const File& f);
 bool mergedHasAlpha(const File& f);
 std::optional<Artboard> readArtboard(View data, const Context& c);
-Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides, const std::string& preset);
+Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides);
 // Ce que les ressources disent de l'image fusionnée
 struct MergedInfo {
     bool alpha = false; // elle a une couche de transparence

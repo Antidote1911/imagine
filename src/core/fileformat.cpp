@@ -1621,6 +1621,12 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.u8(l.artboard->color.a);
             if (l.artboard->color.light) writeLight(w, *l.artboard->color.light); // à la fin : ignoré par une ancienne version
             w.endChunk(c);
+            // Sa taille prédéfinie, même vide quand un bloc PSD d'origine en dit une autre
+            if (!l.artboard->preset.empty() || l.psd) {
+                c = w.beginChunk("LABP");
+                w.bytes(reinterpret_cast<const uint8_t*>(l.artboard->preset.data()), l.artboard->preset.size());
+                w.endChunk(c);
+            }
         }
         // Style du calque qui précède (une ancienne version ignore le bloc)
         if (l.style) {
@@ -2281,6 +2287,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     uint32_t expectedLayers = 0;
     bool haveHead = false, ended = false;
     std::vector<Layer> layers;
+    std::vector<size_t> boardPresets;       // plans de travail sans bloc LABP
     std::map<size_t, uint32_t> moreMasks; // masques composés annoncés, par rang de calque
     std::map<uint64_t, std::shared_ptr<const RawSource>> rawSources;
     std::map<uint64_t, std::pair<std::shared_ptr<const Document>, uint64_t>> smartContents; // contenu partagé (LSMO)
@@ -2631,6 +2638,12 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 return fail(img::translate("core", "Le fichier est endommagé (plan de travail illisible)."));
             if (c.left() >= 12) a.color.light = readLight(c);
             layers.back().artboard = a;
+            boardPresets.push_back(layers.size() - 1);
+        } else if (is("LABP")) {
+            if (layers.empty() || !layers.back().artboard) return fail(img::translate("core", "Le fichier est endommagé (plan de travail sans groupe)."));
+            const size_t size = c.left();
+            if (const uint8_t* b = c.take(size)) layers.back().artboard->preset.assign(reinterpret_cast<const char*>(b), size);
+            std::erase(boardPresets, layers.size() - 1);
         } else if (is("LADV")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion sans calque)."));
             AdvancedBlending a;
@@ -3322,6 +3335,10 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         for (size_t i = 0; i < layers.size(); ++i) layers[i].uid = layerUids[i];
         for (auto& [rank, l] : keptLayers) r.history->keep(rank, color.format, std::move(l));
     }
+
+    // Un fichier d'avant ce champ n'avait le nom de la taille prédéfinie que dans le bloc du PSD d'origine
+    for (const size_t i : boardPresets)
+        if (layers[i].psd && layers[i].artboard) layers[i].artboard->preset = psd::artboardPreset(*layers[i].psd);
 
     // Liens par propriété : un seul jeu de propriétés par groupe, des numéros qui se suivent
     {

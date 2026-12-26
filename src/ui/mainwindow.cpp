@@ -792,7 +792,7 @@ void MainWindow::createBars()
         if (Session* s = idleSession()) s->setArtboardBackground(tools_.artboard.next);
     });
     // Outil Plan de travail : la taille va au plan choisi (son coin haut gauche reste), sinon au prochain plan
-    connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height) {
+    connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height, const QString& preset) {
         CanvasWidget* c = currentCanvas();
         const int b = c && c->session()->doc().hasActive() ? img::artboardOf(c->session()->doc(), c->session()->doc().active()) : -1;
         if (b < 0) {
@@ -801,7 +801,7 @@ void MainWindow::createBars()
             return;
         }
         const img::Rect r = c->session()->doc().layer(b).artboard->rect;
-        c->session()->setArtboardRect(b, QRect(r.x, r.y, width, height));
+        c->session()->setArtboardRect(b, QRect(r.x, r.y, width, height), false, preset.isEmpty() ? std::nullopt : std::optional(preset.toStdString()));
     });
     connect(optionsBar_, &OptionsBar::zoomActualRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->zoomActual();

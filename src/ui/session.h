@@ -772,7 +772,8 @@ public:
     // transparentes sont remplies d'après le contenu (chaque étape est un état de l'historique)
     bool autoBlend(const img::AutoBlendOptions& options, bool fill, QString& error);
     void setSnapshot(const img::Document& doc) { history_.setSnapshot(doc); }
-    void setArtboardRect(int i, const QRect& r, bool moveContents = false);
+    // preset : la taille prédéfinie choisie ; sans elle, le plan garde le nom de la sienne (PhotoCraft)
+    void setArtboardRect(int i, const QRect& r, bool moveContents = false, const std::optional<std::string>& preset = std::nullopt);
     // Alt + glisser du nom d'un plan de travail (PhotoCraft #25457) : le plan actif, déjà déplacé de moved, reprend sa place
     // et sa copie prend la nouvelle ; fitArtboards en fait un seul état
     void copyMovedArtboard(QPoint moved);

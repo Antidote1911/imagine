@@ -959,6 +959,7 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     c.width = width->value();
     c.height = height->value();
     c.board.background = static_cast<img::Artboard::Background>(background->currentIndex());
+    if (const int k = preset->currentData().toInt(); k >= 0) c.board.preset = img::artboardPresets()[static_cast<size_t>(k)].name;
     c.board.color = toToolColor(other);
     return c;
 }

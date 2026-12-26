@@ -47767,6 +47767,29 @@ void testArtboards()
     std::string error;
     CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
     CHECK(back.layer(c).artboard && back.layer(c).artboard->background == Artboard::Background::Black && back.layer(b).artboard->rect.x == 40);
+
+    // Le nom de la taille prédéfinie reste au plan redimensionné, dans les deux formats (PhotoCraft #31352)
+    d.layer(b).artboard->preset = "iPhone 14";
+    d.layer(b).artboard->rect.w = 25;
+    const auto presets = [&](const std::vector<uint8_t>& file, bool psd) {
+        Document read(1, 1);
+        std::vector<std::string> notes;
+        CHECK(psd ? readPsd(file, read, error, &notes) : decodeDocument(file.data(), file.size(), read, error));
+        return std::pair(read, read.layer(b).artboard->preset + "/" + read.layer(c).artboard->preset);
+    };
+    CHECK(presets(encodeDocument(d), false).second == "iPhone 14/");
+    std::pair<Document, std::string> fromPsd = presets(writePsd(d, error), true);
+    CHECK(fromPsd.second == "iPhone 14/");
+    // Relu du PSD, puis redimensionné et enregistré : le nom, ou son absence choisie, reste
+    fromPsd.first.layer(b).artboard->rect.w = 30;
+    CHECK(presets(encodeDocument(fromPsd.first), false).second == "iPhone 14/");
+    fromPsd.first.layer(b).artboard->preset.clear();
+    std::vector<uint8_t> cleared = encodeDocument(fromPsd.first);
+    CHECK(presets(cleared, false).second == "/");
+    // Un fichier d'avant ce champ : le bloc du PSD d'origine le dit encore
+    for (size_t i = 0; i + 4 <= cleared.size(); ++i)
+        if (std::memcmp(cleared.data() + i, "LABP", 4) == 0) std::memcpy(cleared.data() + i, "XXXX", 4);
+    CHECK(presets(cleared, false).second == "iPhone 14/");
 }
 
 static void testArtboardPassThrough()

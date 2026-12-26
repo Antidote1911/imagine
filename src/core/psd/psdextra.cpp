@@ -1006,10 +1006,19 @@ std::optional<Artboard> readArtboard(View data, const Context& c)
                 if (std::any_of(rgb->begin(), rgb->end(), [](float v) { return v < 0 || v > 1; }))
                     a.color.light = {srgbToLinear((*rgb)[0]), srgbToLinear((*rgb)[1]), srgbToLinear((*rgb)[2])};
             }
+    a.preset = d->text("artboardPresetName").value_or("");
     return a;
 }
 
-Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides, const std::string& preset)
+std::string artboardPreset(const LayerData& data)
+{
+    for (const Block& b : data.blocks)
+        if (b.data && (b.key == "artb" || b.key == "artd" || b.key == "abdd"))
+            if (const auto d = versionedPrefix(*b.data)) return d->text("artboardPresetName").value_or("");
+    return {};
+}
+
+Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides)
 {
     Descriptor rect("classFloatRect");
     rect.with("Top ", Value::dbl(a.rect.y)).with("Left", Value::dbl(a.rect.x)).with("Btom", Value::dbl(a.rect.bottom())).with("Rght", Value::dbl(a.rect.right()));
@@ -1029,7 +1038,7 @@ Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides, const s
     constexpr int kTypes[] = {1, 2, 3, 4};
     Descriptor d("artboard");
     d.with("artboardRect", Value::obj(std::move(rect))).with("guideIndeces", Value::listOf(std::move(inside)));
-    d.with("artboardPresetName", Value::str(preset)).with("Clr ", Value::obj(colorToDesc(color)));
+    d.with("artboardPresetName", Value::str(a.preset)).with("Clr ", Value::obj(colorToDesc(color)));
     d.with("artboardBackgroundType", Value::integer(kTypes[static_cast<size_t>(a.background)]));
     Bytes b = versionedBytes(d);
     if (b.size() % 2) b.push_back(0);

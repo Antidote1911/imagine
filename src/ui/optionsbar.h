@@ -121,7 +121,7 @@ signals:
     void adjustmentBrushRefreshed();
     void adjustmentLayerRequested(int entry); // « Ajouter un nouveau réglage »
     void artboardBackgroundChosen();
-    void artboardSizeChosen(int width, int height); // taille du plan choisi, ou du prochain
+    void artboardSizeChosen(int width, int height, const QString& preset); // taille du plan choisi, ou du prochain ; preset : vide si elle est saisie
     void colorsChanged(); // couleurs de premier plan et d'arrière-plan posées par une option (Pinceau de réglage)
     void zoomActualRequested();
     void fitOnScreenRequested();
