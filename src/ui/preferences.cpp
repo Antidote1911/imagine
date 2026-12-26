@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "glview.h"
 #include "launchkeys.h"
 
 #include "core/memory.h"
@@ -366,6 +367,7 @@ Preferences Preferences::load()
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
     p.showReferencePoint = s.value(QStringLiteral("prefs/showReferencePoint"), p.showReferencePoint).toBool();
+    p.toolGroupsOnHover = s.value(QStringLiteral("prefs/toolGroupsOnHover"), p.toolGroupsOnHover).toBool();
     p.transformationValues = std::clamp(s.value(QStringLiteral("prefs/transformationValues"), p.transformationValues).toInt(), 0, 4);
     p.bundleNudges = s.value(QStringLiteral("prefs/bundleNudges"), p.bundleNudges).toBool();
     p.nudgeBundlePauseMs = std::clamp(s.value(QStringLiteral("prefs/nudgeBundlePauseMs"), p.nudgeBundlePauseMs).toInt(), 100, 10000);
@@ -522,6 +524,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
     s.setValue(QStringLiteral("prefs/transformationValues"), transformationValues);
     s.setValue(QStringLiteral("prefs/showReferencePoint"), showReferencePoint);
+    s.setValue(QStringLiteral("prefs/toolGroupsOnHover"), toolGroupsOnHover);
     s.setValue(QStringLiteral("prefs/bundleNudges"), bundleNudges);
     s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
@@ -1038,6 +1041,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* reference = check(QCoreApplication::translate("Preferences", "Afficher le point de référence lors de l’utilisation de la commande Transformation"), prefs.showReferencePoint);
     reference->setObjectName(QStringLiteral("showReferencePoint"));
     tools->addWidget(reference);
+    auto* hoverGroups = check(QCoreApplication::translate("Preferences", "Afficher les groupes d’outils au survol dans la barre d’outils"), prefs.toolGroupsOnHover);
+    hoverGroups->setObjectName(QStringLiteral("toolGroupsOnHover"));
+    hoverGroups->setToolTip(QCoreApplication::translate("Preferences", "Ouvre le groupe d’outils d’un bouton de la barre dès que le pointeur est dessus."));
+    tools->addWidget(hoverGroups);
     auto* tablet = check(QCoreApplication::translate("Preferences", "Utiliser la pression de la tablette"), prefs.tabletPressure);
     tablet->setObjectName(QStringLiteral("tabletPressure"));
     tablet->setToolTip(QCoreApplication::translate("Preferences", "La pression, l’inclinaison et la rotation du stylet règlent la forme. Décoché, le stylet peint comme une souris."));
@@ -1380,6 +1387,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     cacheTile->setToolTip(QCoreApplication::translate("Preferences", "Taille des tuiles que la carte graphique affiche : de grandes tuiles conviennent aux grandes images, de petites aux petites images à nombreux calques."));
     gpu->setToolTip(QCoreApplication::translate("Preferences", "Dessine la zone de travail avec la carte graphique, sinon avec le processeur. Prend effet au prochain lancement."));
     auto* gpuBox = new QVBoxLayout;
+    // La carte trouvée (PhotoCraft #25956) ; ni choix de moteur ni de carte : Imagine ne dessine qu'avec OpenGL, et le système choisit la carte
+    const QString card = GlView::description();
+    auto* gpuName = new QLabel(QCoreApplication::translate("Preferences", "Processeur graphique détecté : %1")
+                                   .arg(card.isEmpty() ? QCoreApplication::translate("Preferences", "aucun, l’image est dessinée par le processeur") : card));
+    gpuName->setObjectName(QStringLiteral("detectedGpu"));
+    gpuName->setTextFormat(Qt::PlainText);
+    gpuName->setWordWrap(true);
+    gpuBox->addWidget(gpuName);
     gpuBox->addWidget(gpu);
     auto* gpuNote = new QLabel(QCoreApplication::translate("Preferences", "Prend effet au prochain lancement d'Imagine."));
     gpuNote->setEnabled(false);
@@ -2279,6 +2294,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.eraserTipFromBrush = eraserTip->isChecked();
     prefs.transformationValues = values->currentData().toInt();
     prefs.showReferencePoint = reference->isChecked();
+    prefs.toolGroupsOnHover = hoverGroups->isChecked();
     prefs.bundleNudges = bundle->isChecked();
     prefs.nudgeBundlePauseMs = pause->value();
     prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();

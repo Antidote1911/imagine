@@ -1,5 +1,7 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
+#include "contourlibrary.h"
+#include "core/psd/shc.h"
 #include "aligndialogs.h"
 #include "core/vibrancetables.h"
 #include "glview.h"
@@ -195,6 +197,7 @@
 #include <QImageWriter>
 #include "optionsbar.h"
 #include "toolbox.h"
+#include "toolflyout.h"
 
 #include <QIcon>
 #include <QAction>
@@ -18666,6 +18669,43 @@ private slots:
         QCOMPARE(start({5, 300}, Qt::ControlModifier), QPointF(5, 300));
     }
 
+    // Une forme que l'on dessine s'aimante aux repères et au centre du document, ni à ses bords, ni aux autres calques, avec
+    // chaque outil de forme (PhotoCraft #16864, #19816)
+    void shapeDrawSnap()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        b.box(100, 100, 200, 160);
+        b.box(600, 400, 150, 120);
+        ViewExtras e = b.c->extras();
+        e.snap = e.smartGuides = e.snapLayers = e.snapBounds = e.snapGuides = e.guides = true;
+        e.snapGrid = false;
+        b.c->setExtras(e);
+        img::Guide g;
+        g.vertical = true;
+        g.position = 650;
+        b.s->addGuide(g, QStringLiteral("Repère"));
+        for (const Tool t : {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape}) {
+            b.w.setTool(t);
+            b.w.tools().shape.mode = ToolState::ShapeMode::Path;
+            const auto drawn = [&](QPointF from, QPointF to, bool snap) {
+                e.snap = snap;
+                b.c->setExtras(e);
+                b.send(QEvent::MouseButtonPress, from);
+                b.send(QEvent::MouseMove, (from + to) / 2);
+                b.send(QEvent::MouseMove, to);
+                b.send(QEvent::MouseButtonRelease, to);
+                return img::subpathBounds(b.s->doc().paths.back().path.subpaths.back());
+            };
+            const auto free = [&](QPointF from, QPointF to) { return drawn(from, to, true) == drawn(from, to, false); };
+            QVERIFY2(free({104, 300}, {298, 387}), toolInfo(t).icon);
+            QVERIFY2(free({800, 600}, {996, 796}), toolInfo(t).icon);
+            QVERIFY2(drawn({520, 600}, {647, 700}, true) == drawn({520, 600}, {650, 700}, false), toolInfo(t).icon); // le repère, à la fin
+            QVERIFY2(drawn({654, 600}, {800, 700}, true) == drawn({650, 600}, {800, 700}, false), toolInfo(t).icon); // et au début
+            QVERIFY2(drawn({300, 600}, {497, 700}, true) == drawn({300, 600}, {500, 700}, false), toolInfo(t).icon); // le centre du document
+        }
+    }
+
     // Un texte de point s'aimante par les bords de ses lettres, le début de sa ligne de base et le centre du calque, cible ou
     // déplacé (PhotoCraft #19858)
     void typeSnap()
@@ -28761,6 +28801,148 @@ private slots:
         QVERIFY(offered());
     }
 
+    // Le groupe d'outils s'ouvre sous le pointeur, sans prendre le clavier ; la préférence le coupe (PhotoCraft #28430)
+    void toolGroupsOnHover()
+    {
+        ToolState tools;
+        QMainWindow w;
+        auto* bar = new ToolBox(&tools);
+        w.addToolBar(Qt::LeftToolBarArea, bar);
+        w.resize(400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        std::vector<QToolButton*> groups;
+        for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+            if (b->isCheckable() && b != bar->quickMaskButton() && b->isEnabled() && b->menu()) groups.push_back(b);
+        QVERIFY(groups.size() > 2);
+        ToolFlyout* flyout = bar->flyout();
+        const auto enter = [](QWidget* to) {
+            const QPointF at(5, 5);
+            QEnterEvent e(at, at, to->mapToGlobal(at));
+            QCoreApplication::sendEvent(to, &e);
+        };
+        const auto leave = [](QWidget* from) {
+            QEvent e(QEvent::Leave);
+            QCoreApplication::sendEvent(from, &e);
+        };
+        const auto rows = [&] { return flyout->findChildren<QToolButton*>(); };
+        QSignalSpy picked(bar, &ToolBox::toolClicked);
+        enter(groups[0]);
+        QCOMPARE(flyout->openedBy(), groups[0]);
+        QCOMPARE(rows().size(), groups[0]->menu()->actions().size());
+        QVERIFY(!bar->findChild<QTimer*>(QStringLiteral("toolCardTimer"))->isActive()); // pas de carte par-dessus
+        QVERIFY(w.isActiveWindow());
+        // Un autre bouton : son volet remplace le premier ; « … » a le sien
+        leave(groups[0]);
+        enter(groups[1]);
+        QCOMPARE(flyout->openedBy(), groups[1]);
+        leave(groups[1]);
+        enter(bar->extrasButton());
+        QCOMPARE(flyout->openedBy(), bar->extrasButton());
+        leave(bar->extrasButton());
+        enter(groups[1]);
+        // Le pointeur sur le volet le garde ; dehors, il se ferme
+        leave(groups[1]);
+        enter(flyout);
+        QTest::qWait(ToolFlyout::kLeaveDelay + 150);
+        QVERIFY(flyout->isVisible());
+        leave(flyout);
+        QTRY_VERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 0); // survoler ne prend aucun outil
+        // Échap le ferme jusqu'à ce que le pointeur ait quitté le bouton
+        enter(groups[1]);
+        QTest::keyClick(&w, Qt::Key_Escape);
+        QVERIFY(!flyout->isVisible());
+        enter(groups[1]);
+        QVERIFY(!flyout->isVisible());
+        leave(groups[1]);
+        enter(groups[1]);
+        QVERIFY(flyout->isVisible());
+        // Un clic sur le bouton prend son outil et ferme le volet ; un clic sur une entrée prend la sienne
+        QTest::mouseClick(groups[1], Qt::LeftButton);
+        QVERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 1);
+        leave(groups[1]);
+        enter(groups[1]);
+        QToolButton* second = nullptr;
+        for (QToolButton* b : rows())
+            if (b->isEnabled()) second = b;
+        QVERIFY(second);
+        const QString name = second->text();
+        QTest::mouseClick(second, Qt::LeftButton);
+        QVERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 2);
+        QCOMPARE(toolName(picked.last().first().value<Tool>()), name);
+        // Sans la préférence, rien ne s'ouvre
+        leave(groups[1]);
+        bar->setGroupsOnHover(false);
+        enter(groups[1]);
+        QVERIFY(!flyout->isVisible());
+    }
+
+    // Préférences › Outils : la case des groupes au survol, cochée au départ, gardée et appliquée
+    void toolGroupsOnHoverPreference()
+    {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        Preferences prefs;
+        QVERIFY(prefs.toolGroupsOnHover);
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* check = dlg->findChild<QCheckBox*>(QStringLiteral("toolGroupsOnHover"));
+            QVERIFY(check && check->isChecked());
+            check->click();
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.tools")))));
+        prefs.save();
+        QVERIFY(!prefs.toolGroupsOnHover && !Preferences::load().toolGroupsOnHover);
+    }
+
+    // Préférences › Performances : la carte trouvée, ou le dessin par le processeur (PhotoCraft #25956)
+    void detectedGraphicsProcessor()
+    {
+        Preferences prefs;
+        QString shown;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            if (auto* label = dlg->findChild<QLabel*>(QStringLiteral("detectedGpu"))) shown = label->text();
+            dlg->reject();
+        });
+        askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.performance"))));
+        const QString card = GlView::description();
+        QVERIFY(shown.contains(card.isEmpty() ? QCoreApplication::translate("Preferences", "aucun, l’image est dessinée par le processeur") : card));
+    }
+
+    // Chaque bouton du panneau Réglages est grisé avec sa raison, sans document comme dans un mode qui refuse (PhotoCraft #27419)
+    void adjustmentButtonsReason()
+    {
+        MainWindow w;
+        const auto button = [&](img::Adjustment::Kind kind) {
+            return w.panel(QStringLiteral("adjustments"))->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(static_cast<int>(kind)));
+        };
+        QToolButton* balance = button(img::Adjustment::Kind::ColorBalance);
+        QToolButton* levels = button(img::Adjustment::Kind::Levels);
+        QVERIFY(balance && levels);
+        QTRY_VERIFY(!balance->isEnabled() && !levels->isEnabled());
+        QVERIFY(levels->toolTip().contains(MainWindow::tr("Aucun document n’est ouvert.")));
+        Session* s = w.newDocument(20, 20, true)->session();
+        QTRY_VERIFY(balance->isEnabled() && levels->isEnabled());
+        const QString plain = levels->toolTip();
+        QVERIFY(!plain.contains(QLatin1Char('\n')));
+        QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
+        w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        QSettings().remove(QStringLiteral("color/skipDiscard"));
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
+        QTRY_VERIFY(!balance->isEnabled());
+        QVERIFY(balance->toolTip().contains(MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.")));
+        QVERIFY(levels->isEnabled());
+        QCOMPARE(levels->toolTip(), plain);
+    }
+
     // La carte d'un outil attend 1,2 s que le pointeur s'arrête ; un appui l'annule (PhotoCraft #28434)
     void toolCardDelay()
     {
@@ -28779,6 +28961,7 @@ private slots:
         for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
             if (b->isCheckable() && b != bar->quickMaskButton()) tool = b;
         QVERIFY(tool);
+        bar->setGroupsOnHover(false); // un volet ouvert sous le pointeur tient lieu de carte
         const QPointF at(5, 5);
         QEnterEvent in(at, at, tool->mapToGlobal(at));
         QCoreApplication::sendEvent(tool, &in);
@@ -30562,10 +30745,10 @@ private slots:
         QVERIFY(s->doc().activeLayer()->vmask && live() && live()->arrowEnd);
         QVERIFY(std::abs(img::lineAngle(*live()) - 30) < 1e-9);
         QVERIFY(std::abs(img::lineFrameSize(*live())->first - 76.25) < 1e-9);
-        // Le clic s'aimante au centre des pixels peints du premier trait (PhotoCraft #28922)
+        // Le clic ne s'aimante pas au premier trait, dont le centre est à (150,5 ; 100,5) (PhotoCraft #16864)
         const img::Rect painted = img::shapeFrame(s->doc().layer(s->doc().activeOrNone() - 1), s->doc().color.format.sample, s->doc().bounds());
         QVERIFY(painted.contains(150, 100));
-        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(painted.x + painted.w / 2., painted.y + painted.h / 2.));
+        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(150, 100));
         s->undo();
         QVERIFY(live() && *live() == first);
         s->redo();
@@ -42226,6 +42409,35 @@ private slots:
         QCOMPARE(s->doc().activeLayer()->smart->raw->crop.angle, -7.5);
     }
 
+    // Un curseur de couleur ou de détail ne refait ni la lumière ni les tons de l'aperçu (PhotoCraft #32312)
+    void cameraRawKeepsTones()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(300, 100, true)->session();
+        CameraRawDialog d(&w, s);
+        auto* view = d.findChild<CameraRawPreview*>();
+        QVERIFY(view);
+        img::CameraRaw p;
+        p.exposure = -1;
+        p.shadows = 20;
+        p.saturation = 30;
+        view->develop(p, false);
+        QCOMPARE(view->toneRuns(), 1);
+        p.saturation = -10;
+        view->develop(p, false);
+        p.sharpenAmount = 40;
+        view->develop(p, false);
+        QCOMPARE(view->toneRuns(), 1);
+        p.shadows = 10;
+        view->develop(p, false);
+        QCOMPARE(view->toneRuns(), 2);
+        const QImage kept = view->image();
+        CameraRawDialog other(&w, s);
+        auto* fresh = other.findChild<CameraRawPreview*>();
+        fresh->develop(p, false);
+        QCOMPARE(fresh->image(), kept);
+    }
+
     void cameraRawNavigation()
     {
         MainWindow w;
@@ -53006,6 +53218,115 @@ private slots:
 
     // Une fenêtre flottante tient plusieurs documents : rangée d'onglets dès le deuxième (PhotoCraft #19797, #20664), dépôt
     // d'un onglet ou d'une fenêtre sur sa barre de titre ou sa rangée, fermeture, zoom
+    // Un panneau ancré à côté des documents ou dessous commence petit, et ce sont les documents qui font la place (PhotoCraft #28298)
+    void newDockSize()
+    {
+        QSettings().remove(QStringLiteral("window"));
+        MainWindow w;
+        w.resize(1600, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(400, 300, true);
+        auto* dm = w.findChild<ads::CDockManager*>();
+        const auto dock = [&](const char* id) { return dm->findDockWidget(QLatin1String(id)); };
+        const auto size = [&](const char* id) { return dock(id)->dockAreaWidget()->size(); };
+        const auto near = [](int a, int b) { return std::abs(a - b) <= 2; };
+        const auto press = [&] { // un appui note les tailles, comme au début d'un glisser
+            QMouseEvent e(QEvent::MouseButtonPress, {5, 5}, w.statusBar()->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, {});
+            QApplication::sendEvent(w.statusBar(), &e);
+        };
+        QTest::qWait(50);
+        press();
+        const int column = size("layers").width();
+        // À côté : 238 points ; la colonne de droite garde sa largeur
+        dm->addDockWidget(ads::LeftDockWidgetArea, dock("paths"));
+        QTRY_VERIFY2(near(size("paths").width(), std::max(238, dock("paths")->dockAreaWidget()->minimumSizeHint().width())), qPrintable(QString::number(size("paths").width())));
+        QVERIFY2(near(size("layers").width(), column), qPrintable(QStringLiteral("%1 %2").arg(size("layers").width()).arg(column)));
+        // Dessous : 140 points pour Tracés ; un autre panneau prend la part qu'ADS lui donne
+        press();
+        dm->addDockWidget(ads::BottomDockWidgetArea, dock("paths"), dm->centralWidget()->dockAreaWidget());
+        QTRY_VERIFY2(near(size("paths").height(), std::max(140, dock("paths")->dockAreaWidget()->minimumSizeHint().height())), qPrintable(QString::number(size("paths").height())));
+        QVERIFY(near(size("layers").width(), column));
+        press();
+        dm->addDockWidget(ads::BottomDockWidgetArea, dock("channels"));
+        QTRY_VERIFY2(near(size("channels").height(), std::max(140, dock("channels")->dockAreaWidget()->minimumSizeHint().height())), qPrintable(QString::number(size("channels").height())));
+        // Une fenêtre qui flottait déjà garde sa largeur
+        dock("swatches")->setFloating();
+        auto* window = dock("swatches")->dockContainer()->floatingWidget();
+        QTRY_VERIFY(window->isVisible());
+        window->resize(330, 400);
+        QTest::qWait(30);
+        press();
+        dm->addDockWidget(ads::LeftDockWidgetArea, dock("swatches"));
+        QTRY_VERIFY2(near(size("swatches").width(), 330), qPrintable(QString::number(size("swatches").width())));
+        QVERIFY(near(size("layers").width(), column));
+        // Contre un autre panneau, la taille reste celle d'ADS
+        press();
+        const int half = size("layers").height();
+        dm->addDockWidget(ads::BottomDockWidgetArea, dock("gradients"), dock("layers")->dockAreaWidget());
+        QTest::qWait(50);
+        QVERIFY(size("gradients").height() > half / 4);
+        // Montage : bas
+        w.command(QStringLiteral("window.panel.timeline"))->trigger();
+        QTRY_VERIFY(!dock("timeline")->isClosed() && size("timeline").height() > 0);
+        QVERIFY2(size("timeline").height() <= std::max(170, dock("timeline")->dockAreaWidget()->minimumSizeHint().height()), qPrintable(QString::number(size("timeline").height())));
+        QSettings().remove(QStringLiteral("window"));
+    }
+
+    // Une barre d'onglets trop étroite a au bout la liste de ses documents (PhotoCraft #27808)
+    void tabOverflowList()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        QTabWidget* tabs = area->tabs();
+        auto* button = tabs->findChild<QToolButton*>(QStringLiteral("documentOverflow"));
+        QVERIFY(button);
+        std::vector<CanvasWidget*> views;
+        for (int i = 0; i < 2; ++i) views.push_back(w.newDocument(40, 30, true));
+        QTest::qWait(50);
+        QVERIFY(!button->isVisible()); // les deux onglets tiennent
+        while (views.size() < 16) views.push_back(w.newDocument(40, 30, true));
+        QTRY_VERIFY(button->isVisible());
+        QTRY_VERIFY(tabs->tabBar()->geometry().right() < button->x() + 1);
+        views[0]->session()->setUntitledName(QStringLiteral("A & B"));
+        const auto entries = [&] {
+            emit button->menu()->aboutToShow();
+            return button->menu()->actions();
+        };
+        QList<QAction*> list = entries();
+        QCOMPARE(list.size(), 16);
+        QCOMPARE(list[0]->text(), QStringLiteral("A && B"));
+        for (int i = 1; i < 16; ++i) QCOMPARE(list[i]->text(), views[size_t(i)]->session()->title()); // sans zoom ni calque
+        for (int i = 0; i < 16; ++i) QCOMPARE(list[i]->isChecked(), i == 15);
+        list[3]->trigger();
+        QCOMPARE(w.currentCanvas(), views[3]);
+        QVERIFY(entries()[3]->isChecked());
+        // Une seconde vue du même document dans la barre : les deux gardent leur titre entier
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        QApplication::processEvents();
+        list = entries();
+        QCOMPARE(list.size(), 17);
+        QCOMPARE(std::ranges::count_if(list, [](QAction* a) { return a->text().contains(QStringLiteral(" @ ")); }), 2);
+        // Chaque cadre d'une mosaïque a la sienne
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        const auto frames = area->findChildren<QTabWidget*>(QStringLiteral("documentFrame"));
+        QCOMPARE(frames.size(), 2);
+        int listed = 0;
+        for (auto* frame : frames) {
+            auto* own = frame->findChild<QToolButton*>(QStringLiteral("documentOverflow"));
+            QTRY_COMPARE(own->isVisible(), frame->count() > 5);
+            emit own->menu()->aboutToShow();
+            listed += int(own->menu()->actions().size());
+        }
+        QCOMPARE(listed, 17);
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        while (area->count() > 2) area->removeDocument(area->count() - 1);
+        QTRY_VERIFY(!button->isVisible());
+    }
+
     void floatingWindowTabs()
     {
         MainWindow w;
@@ -62810,6 +63131,7 @@ private slots:
         QVERIFY(dir.isValid());
         const uint32_t applied = d.comps.lastApplied;
         const bool shown = d.layer(red).visible;
+        const int before = s->history().index();
         QTimer closer;
         connect(&closer, &QTimer::timeout, &w, [] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
@@ -62833,7 +63155,12 @@ private slots:
         QCOMPARE(first.size(), QSize(200, 100));
         QCOMPARE(first.pixelColor(15, 15), QColor(Qt::red));
         QCOMPARE(second.pixelColor(15, 15), QColor(Qt::white)); // calque caché dans la deuxième
-        // Le document ouvert n'a pas changé
+        // Le document reste sur la dernière composition exportée, un état d'historique pour chacune
+        QCOMPARE(d.comps.lastApplied, d.comps.list.back().id);
+        QCOMPARE(d.layer(red).visible, false);
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        s->undo();
         QCOMPARE(d.comps.lastApplied, applied);
         QCOMPARE(d.layer(red).visible, shown);
         // Supprimer
@@ -62910,13 +63237,15 @@ private slots:
         QCOMPARE(d.guides[0].position, 250.0);
         QVERIFY(!w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->isEnabled());
 
-        // Exporter sous écrit la réunion des plans, sans le vide que le canevas garde autour
+        // Exporter sous montre la réunion des plans, sans le vide que le canevas garde autour, et écrit chaque plan à part
         {
             Session wide(d, QStringLiteral("Plans"));
             wide.doc().setSize(d.width() + 100, d.height() + 40);
+            ExportAsDialog dlg(&w, &wide);
+            QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("exportWidth"))->value(), d.width());
             QImage out;
-            ExportAsDialog(&w, &wide).encoded(1, &out);
-            QCOMPARE(out.size(), QSize(d.width(), d.height()));
+            dlg.encoded(1, &out);
+            QCOMPARE(out.size(), QSize(200, 100));
         }
 
         QTemporaryDir dir;
@@ -75211,6 +75540,41 @@ private slots:
             d->list()->setCurrentRow(0);
             QTest::keyClick(d->list(), Qt::Key_Delete);
             QCOMPARE(static_cast<int>(PatternLibrary::instance().names().size()), patterns - 1);
+            // Contours : les standards ne bougent pas, ceux d'un fichier .shc se renomment et se suppriment (PhotoCraft #26023)
+            ContourLibrary& contours = ContourLibrary::instance();
+            contours.reset();
+            QVERIFY(QTest::qWaitForWindowActive(d));
+            QTest::keyClick(d, Qt::Key_4, Qt::ControlModifier);
+            const int standard = static_cast<int>(img::builtinContours().size());
+            QCOMPARE(d->list()->count(), standard);
+            d->removeAt(1);
+            QVERIFY(!d->renameAt(1, QStringLiteral("Autre")));
+            QVERIFY(!(d->list()->item(1)->flags() & Qt::ItemIsEditable));
+            QCOMPARE(d->list()->count(), standard);
+            QTemporaryDir dir;
+            const img::FxContour wave{"Vague", {{0.f, 0.f}, {51 / 255.f, 1.f}, {1.f, 102 / 255.f}}, false};
+            const auto shc = img::psd::writeShc({wave, {"Vague", {{0.f, 1.f}, {1.f, 0.f}}, true}, {"", {{0.f, 1.f}, {1.f, 1.f}}, true}});
+            QFile file(dir.filePath(QStringLiteral("a.shc")));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(shc.data()), qint64(shc.size())) == qint64(shc.size()));
+            file.close();
+            QString error;
+            QVERIFY2(contours.importFile(file.fileName(), error), qPrintable(error));
+            d->setKind(PresetManagerDialog::Patterns);
+            d->setKind(PresetManagerDialog::Contours);
+            QCOMPARE(d->list()->count(), standard + 3);
+            QCOMPARE(d->list()->item(standard)->text(), QStringLiteral("Vague"));
+            QCOMPARE(d->list()->item(standard + 1)->text(), QStringLiteral("Vague 2")); // des noms uniques
+            QCOMPARE(d->list()->item(standard + 2)->text(), QStringLiteral("Contour"));
+            QVERIFY(d->renameAt(standard + 1, QStringLiteral("vague")));
+            QCOMPARE(d->list()->item(standard + 1)->text(), QStringLiteral("vague 2"));
+            QVERIFY(d->renameAt(standard, QString(300, QLatin1Char('x'))));
+            QCOMPARE(d->list()->item(standard)->text().size(), 255);
+            d->removeAt(standard + 2);
+            contours.reload(); // gardés sur disque
+            QCOMPARE(contours.contours().size(), size_t(2));
+            QCOMPARE(contours.contours()[0].points, wave.points);
+            QVERIFY(!contours.contours()[0].corners && contours.contours()[1].corners);
+            contours.reset();
             // Outils prédéfinis (PhotoCraft #26023)
             ToolPresetLibrary& tools = ToolPresetLibrary::instance();
             const size_t before = tools.presets().size();
@@ -86059,6 +86423,146 @@ private slots:
         QCOMPARE(decoded.data[3], 0);
     }
 
+    // Compositions de calques vers fichiers : les options de chaque type de fichier
+    void layerCompFileOptions()
+    {
+        QSettings().remove(QStringLiteral("export/layerComps"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        Session* s = w.newDocument(40, 30, false)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Essai"));
+        img::newLayerComp(s->doc(), "Vue", "", true, true, true);
+        const auto read = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        LayerCompExportOptions o;
+        o.dir = dir.path();
+        o.prefix = "v";
+        QString error;
+        QStringList warnings;
+        const auto run = [&](const char* format) {
+            o.format = QLatin1String(format);
+            error.clear();
+            warnings.clear();
+            const QStringList files = exportLayerCompsToFiles(s, o, &error, &warnings);
+            return files.size() == 1 ? read(files.front()) : QByteArray();
+        };
+        // BMP : 24 bits sur du blanc, ou 32 bits avec la transparence
+        QByteArray bytes = run("bmp");
+        QVERIFY(bytes.size() > 54 && bytes[28] == 24);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20), QColor(Qt::white));
+        o.options.bmpBits = 32;
+        bytes = run("bmp");
+        QVERIFY(bytes.size() == 122 + 40 * 30 * 4 && bytes[28] == 32);
+        QImage image = QImage::fromData(bytes);
+        QCOMPARE(image.pixelColor(5, 5), QColor(Qt::red));
+        QCOMPARE(image.pixelColor(20, 20).alpha(), 0);
+        // PNG-24 : transparence et entrelacement
+        bytes = run("png");
+        QVERIFY(bytes.size() > 33 && bytes[25] == 6 && bytes[28] == 0);
+        o.options.interlaced24 = true;
+        bytes = run("png");
+        QVERIFY(bytes[25] == 6 && bytes[28] == 1 && bytes.contains("iCCP"));
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20).alpha(), 0);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(5, 5), QColor(Qt::red));
+        o.options.transparency24 = false;
+        bytes = run("png");
+        QVERIFY(bytes[25] == 2 && bytes[28] == 1);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20), QColor(Qt::white));
+        o.options.interlaced24 = false;
+        bytes = run("png");
+        QVERIFY(bytes[25] == 2 && bytes[28] == 0);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20), QColor(Qt::white));
+        // TIFF : les calques et les compositions restent, la compression est celle demandée
+        for (const auto c : {img::TiffCompression::None, img::TiffCompression::Lzw, img::TiffCompression::Jpeg}) {
+            o.tiff = c;
+            bytes = run("tif");
+            QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+            QTemporaryDir copy;
+            QFile f(copy.filePath("a.tif"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+            f.close();
+            img::Document back(1, 1);
+            QVERIFY2(imageio::read(f.fileName(), "tif", back, error), qPrintable(error));
+            QCOMPARE(back.layerCount(), s->doc().layerCount());
+            QCOMPARE(back.comps.list.size(), size_t(1));
+        }
+        // PDF : ZIP par défaut, JPEG sur demande, sauf pour ce qu'une page RVB changerait
+        QVERIFY(!run("pdf").contains("DCTDecode"));
+        o.pdfJpeg = true;
+        o.quality = 12;
+        const auto high = run("pdf");
+        QVERIFY(high.contains("DCTDecode") && warnings.isEmpty());
+        s->doc().color.format.mode = img::ColorMode::Grayscale;
+        QVERIFY(!run("pdf").contains("DCTDecode"));
+        QVERIFY(warnings.join(QString()).contains(QStringLiteral("niveaux de gris")));
+        s->doc().color.format.mode = img::ColorMode::Rgb;
+        // PSD : l'image fusionnée n'est écrite qu'avec Maximiser la compatibilité
+        o.maximize = true;
+        const auto full = run("psd");
+        o.maximize = false;
+        QVERIFY(!full.isEmpty() && run("psd") != full);
+        // Sans le rang, deux noms qui ne diffèrent que par la casse sont refusés avant d'écrire
+        img::newLayerComp(s->doc(), "VUE", "", true, true, true);
+        o.index = false;
+        o.prefix = "sans";
+        QVERIFY(run("bmp").isEmpty() && !error.isEmpty());
+        QVERIFY(QDir(dir.path()).entryList({QStringLiteral("sans*")}).isEmpty());
+
+        // La boîte : les options suivent le type ; une destination absente n'est pas créée et la boîte revient
+        const QString absent = dir.filePath(QStringLiteral("absent"));
+        int shown = 0, alerts = 0;
+        QTimer driver;
+        connect(&driver, &QTimer::timeout, &w, [&] {
+            auto* top = QApplication::activeModalWidget();
+            if (auto* box = qobject_cast<QMessageBox*>(top)) {
+                ++alerts;
+                box->accept();
+                return;
+            }
+            auto* dlg = qobject_cast<QDialog*>(top);
+            if (!dlg || dlg->objectName() != QLatin1String("layerCompsToFilesDialog")) return;
+            auto* dest = dlg->findChild<QLineEdit*>("compsDir");
+            if (shown++) {
+                dest->setText(dir.path());
+                dlg->accept();
+                return;
+            }
+            auto* type = dlg->findChild<QComboBox*>("compsType");
+            const auto visible = [&](const char* name) { return dlg->findChild<QWidget*>(QLatin1String(name))->isVisible(); };
+            type->setCurrentIndex(type->findData(QStringLiteral("pdf")));
+            auto* encoding = dlg->findChild<QComboBox*>("compsEncoding");
+            QVERIFY(visible("compsEncoding") && visible("compsPdfQuality") && !visible("compsQuality") && !visible("compsMaximize"));
+            QVERIFY(!dlg->findChild<QWidget*>("compsPdfQuality")->isEnabled());
+            encoding->setCurrentIndex(1);
+            QVERIFY(dlg->findChild<QWidget*>("compsPdfQuality")->isEnabled());
+            type->setCurrentIndex(type->findData(QStringLiteral("tif")));
+            QVERIFY(visible("compsTiffCompression") && visible("compsTiffQuality") && !visible("compsEncoding"));
+            type->setCurrentIndex(type->findData(QStringLiteral("bmp")));
+            QVERIFY(visible("compsBmpBits") && !visible("compsTiffCompression"));
+            type->setCurrentIndex(type->findData(QStringLiteral("psd")));
+            QVERIFY(visible("compsMaximize") && !visible("compsBmpBits"));
+            type->setCurrentIndex(type->findData(QStringLiteral("png")));
+            QVERIFY(visible("compsPng24Transparency") && visible("compsPng24Interlaced") && !visible("compsPngTransparency"));
+            dest->setText(absent);
+            dlg->accept();
+        });
+        emit s->layersChanged();
+        QTRY_VERIFY(w.command(QStringLiteral("file.export.layerCompsToFiles"))->isEnabled());
+        driver.start(20);
+        w.command(QStringLiteral("file.export.layerCompsToFiles"))->trigger();
+        driver.stop();
+        QCOMPARE(shown, 2);
+        QCOMPARE(alerts, 2); // le dossier absent, puis le message de fin
+        QVERIFY(!QFileInfo::exists(absent));
+        QSettings().remove(QStringLiteral("export/layerComps"));
+    }
+
     void exportLayersAndScales()
     {
         MainWindow w;
@@ -86115,6 +86619,83 @@ private slots:
         QCOMPARE(QImage(dir.filePath(QStringLiteral("logo-2.png"))).size(), QSize(30, 30));
         QCOMPARE(QImage(dir.filePath(QStringLiteral("Logo-1-1.png"))).size(), QSize(40, 61));
         s->markSaved(QStringLiteral("a.png"));
+    }
+
+    // Exporter sous, document à plusieurs plans de travail : la liste à cocher, un fichier par plan (PhotoCraft #18695)
+    void exportArtboards()
+    {
+        QSettings().remove(QStringLiteral("exportAs"));
+        img::Document d(400, 300);
+        for (const auto& [name, r] : {std::pair("Banner", img::Rect{0, 0, 200, 50}), std::pair("Poster", img::Rect{250, 0, 60, 120}), std::pair("Loin", img::Rect{500, 0, 50, 50})}) {
+            d.setActive(img::makeArtboard(d, r, {}, name, false));
+        }
+        d.setSize(400, 300); // « Loin » a agrandi le canevas : il en sort
+        Session s(std::move(d), QStringLiteral("Plans"));
+        QTemporaryDir dir;
+        const auto sizeOf = [&](const char* name) { return QImage(dir.filePath(QString::fromUtf8(name))).size(); };
+        QString state;
+        {
+            ExportAsDialog dlg(nullptr, &s);
+            auto* list = dlg.findChild<QListWidget*>(QStringLiteral("exportBoards"));
+            QVERIFY(list);
+            QCOMPARE(list->count(), 2); // celui qui est hors du canevas n'y est pas
+            QVERIFY(list->item(0)->text().startsWith(QStringLiteral("Poster (60 × 120")) && list->item(0)->checkState() == Qt::Checked);
+            QVERIFY(list->item(1)->text().startsWith(QStringLiteral("Banner (200 × 50")) && list->item(1)->checkState() == Qt::Checked);
+            auto* width = dlg.findChild<QSpinBox*>(QStringLiteral("exportWidth"));
+            QCOMPARE(width->value(), 400); // la réunion des plans, dans le canevas
+            QImage shown;
+            dlg.encoded(1, &shown);
+            QCOMPARE(shown.size(), QSize(60, 120)); // l'aperçu : le premier plan coché
+            QString error;
+            QVERIFY2(dlg.exportTo(dir.path(), &error), qPrintable(error));
+            QCOMPARE(sizeOf("Poster.png"), QSize(60, 120));
+            QCOMPARE(sizeOf("Banner.png"), QSize(200, 50));
+            width->setValue(200); // la moitié de chacun
+            QVERIFY(dlg.exportTo(dir.path(), &error));
+            QCOMPARE(sizeOf("Poster.png"), QSize(30, 60));
+            QCOMPARE(sizeOf("Banner.png"), QSize(100, 25));
+            dlg.findChild<QDoubleSpinBox*>(QStringLiteral("exportScale"))->setValue(100);
+            list->item(0)->setCheckState(Qt::Unchecked);
+            QVERIFY(dlg.exportTo(dir.filePath(QStringLiteral("seul.png")), &error));
+            QCOMPARE(sizeOf("seul.png"), QSize(200, 50));
+            list->item(1)->setCheckState(Qt::Unchecked);
+            for (auto* b : dlg.findChildren<QPushButton*>())
+                if (b->text() == QStringLiteral("Exporter")) QVERIFY(!b->isEnabled());
+            QVERIFY(!dlg.exportTo(dir.path(), &error));
+            // L'étape d'une action retrouve ses plans ; celle d'un plan absent n'écrit rien
+            auto* recorded = dlg.findChild<QLineEdit*>(QStringLiteral("recordedState"));
+            recorded->setText(QStringLiteral(R"({"boards":[["Banner",0]],"scale":100,"sizes":[[1,""]]})"));
+            QVERIFY(list->item(0)->checkState() == Qt::Unchecked && list->item(1)->checkState() == Qt::Checked);
+            recorded->setText(QStringLiteral(R"({"boards":[["Banner",1]],"scale":100,"sizes":[[1,""]]})"));
+            QVERIFY(!dlg.exportTo(dir.filePath(QStringLiteral("rien.png")), &error) && error.contains(QStringLiteral("Banner")));
+            QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("rien.png"))));
+        }
+        {
+            // Une étape d'avant la liste écrit la réunion des plans
+            ExportAsDialog dlg(nullptr, &s);
+            dlg.findChild<QLineEdit*>(QStringLiteral("recordedState"))->setText(QStringLiteral(R"({"scale":100,"sizes":[[1,""]]})"));
+            QVERIFY(dlg.exportTo(dir.filePath(QStringLiteral("tout.png"))));
+            QCOMPARE(sizeOf("tout.png"), QSize(400, 120));
+        }
+        {
+            // Un suffixe trop long, ou deux tailles sans suffixe : rien n'est écrit
+            for (const QString& suffix : {QString(260, QLatin1Char('x')), QString()}) {
+                QTemporaryDir empty;
+                ExportAsDialog dlg(nullptr, &s);
+                dlg.findChild<QToolButton*>(QStringLiteral("addScale"))->click();
+                dlg.findChildren<QLineEdit*>(QStringLiteral("scaleSuffix")).last()->setText(suffix);
+                QString error;
+                QVERIFY(!dlg.exportTo(empty.path(), &error) && !error.isEmpty());
+                QVERIFY(QDir(empty.path()).entryList(QDir::Files).isEmpty());
+            }
+        }
+        QCOMPARE(boardFileStems({QStringLiteral("Logo"), QStringLiteral("logo"), QStringLiteral("a/b"), QStringLiteral("nul"), QStringLiteral(" .")}, 5),
+                 QStringList({QStringLiteral("Logo"), QStringLiteral("logo-1"), QStringLiteral("a_b"), QStringLiteral("nul_"), QStringLiteral("calque")}));
+        const QString wide(90, QChar(0x754c)); // trois octets chacun
+        const QStringList cut = boardFileStems({wide + QLatin1Char('1'), wide + QLatin1Char('2')}, 5);
+        QVERIFY(cut[0].toUtf8().size() <= 195 && cut[1].toUtf8().size() <= 195 && cut[0] != cut[1]);
+        QSettings().remove(QStringLiteral("exportAs"));
+        s.setUnsaved(false);
     }
 
     void saveDuringTransform()
@@ -92253,6 +92834,58 @@ private slots:
         press(0, 140);
         QTRY_VERIFY(!s->editingMask());
         QCOMPARE(s->doc().activeLayer()->mask->count(), 2);
+    }
+
+    // Les réglages d'un PDF/X, et Enregistrer sous qui refuse un type qui perd une partie du document
+    void cliPdfAndLoss()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto run = [&](const QStringList& args) { return imagineCli(dir.path(), args); };
+        QVERIFY(cliImage(60, 40).save(at("a.png")));
+        CliRun r = run({"convert", "a.png", "plain.pdf"});
+        QVERIFY(r.code == 0 && !readBytes(at("plain.pdf")).contains("OutputIntent"));
+        r = run({"convert", "a.png", "none.pdf", "--pdf-standard=none"});
+        QVERIFY(r.code == 0 && !readBytes(at("none.pdf")).contains("OutputIntent"));
+        // Le PDF/X-1a demande un profil ICC de version 2 : l'intégré, marqué 2.1
+        std::vector<uint8_t> icc = img::IccProfile::builtin("coated-cmyk")->bytes();
+        icc[8] = 2, icc[9] = 0x10;
+        QFile profile(at("v2.icc"));
+        QVERIFY(profile.open(QIODevice::WriteOnly) && profile.write(reinterpret_cast<const char*>(icc.data()), qint64(icc.size())) == qint64(icc.size()));
+        profile.close();
+        QCOMPARE(run({"convert", "a.png", "z.pdf", "--pdf-standard=x1a2001", "--pdf-output-profile=coated-cmyk"}).code, 1);
+        r = run({"convert", "a.png", "x1.pdf", "--pdf-standard", "x1a2001", "--pdf-output-profile=v2.icc", "--pdf-bleed-mm=1"});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QByteArray bytes = readBytes(at("x1.pdf"));
+        QVERIFY(bytes.contains("OutputIntent") && bytes.contains("PDF/X-1a:2001") && bytes.contains("TrimBox"));
+        r = run({"convert", "a.png", "x4.pdf", "--pdf-standard=x4-2008", "--pdf-keep-colors"});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(readBytes(at("x4.pdf")).contains("PDF/X-4"));
+        // Réglages sans norme, norme qui convertit toujours, fond perdu hors bornes : erreurs d'usage
+        for (const QStringList& more : {QStringList{"--pdf-bleed-mm=3"}, {"--pdf-standard=none", "--pdf-keep-colors"}, {"--pdf-standard=x1a2001", "--pdf-keep-colors"},
+                                        {"--pdf-standard=x1a2001", "--pdf-bleed-mm=51"}, {"--pdf-standard=x5"}})
+            QCOMPARE(run(QStringList{"convert", "a.png", "z.pdf"} + more).code, 2);
+        // Un profil illisible, un fond perdu qui prend toute la page, un document sans profil CMJN
+        for (const QStringList& more : {QStringList{"--pdf-output-profile=absent.icc"}, {"--pdf-bleed-mm=50"}, {"--pdf-output-profile=document"}})
+            QCOMPARE(run(QStringList{"convert", "a.png", "z.pdf", "--pdf-standard=x1a2001"} + more).code, 1);
+        QVERIFY(!QFileInfo::exists(at("z.pdf")));
+
+        // Un document à calques : un PSD le garde, un PNG non ; une copie et --out s'écrivent comme avant
+        const auto saved = [&](const char* id, const char* name, const QStringList& more = {}) {
+            return run(QStringList{"run", "a.png", "--cmd=file.placeEmbedded", "--params={\"path\":\"a.png\"}", QStringLiteral("--cmd=") + QLatin1String(id),
+                                   QStringLiteral("--params={\"path\":\"%1\"}").arg(QLatin1String(name))} + more);
+        };
+        r = saved("file.saveAs", "calques.png");
+        QVERIFY(r.code == 1 && r.err.contains(QStringLiteral("--allow-loss")) && !QFileInfo::exists(at("calques.png")));
+        QCOMPARE(saved("file.saveAs", "calques.png", {"--allow-loss"}).code, 0);
+        QVERIFY(QFileInfo::exists(at("calques.png")));
+        for (const char* whole : {"calques.psd", "calques.imagine"}) QCOMPARE(saved("file.saveAs", whole).code, 0);
+        QCOMPARE(saved("file.saveAs", "calques.ora").code, 1); // l'objet dynamique y deviendrait des pixels
+        QCOMPARE(saved("file.saveACopy", "copie.png").code, 0);
+        // Une image simple garde tout en PNG
+        for (const char* flat : {"simple.png", "simple.jpg", "simple.bmp", "simple.ppm", "simple.tga", "simple.xpm", "simple.tif"})
+            QCOMPARE(run({"run", "a.png", "--cmd=file.saveAs", QStringLiteral("--params={\"path\":\"%1\"}").arg(QLatin1String(flat))}).code, 0);
+        QCOMPARE(run({"run", "a.png", "--cmd=file.placeEmbedded", "--params={\"path\":\"a.png\"}", "--out=sortie.png"}).code, 0);
     }
 
     // imagine-cli info : l'arbre des calques et ses clés, en une ligne ou mis en forme

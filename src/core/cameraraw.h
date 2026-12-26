@@ -85,6 +85,10 @@ std::string crValidateCurve(const std::vector<std::array<float, 2>>& points);
 // floatDoc, sinon le RVB est borné à 0 … 1 à la fin), comme develop() de PhotoCraft. L'alpha n'est ni lu ni touché
 void cameraRawDevelop(std::vector<float>& px, int w, int h, const CameraRaw& p, const CrInputs& in = {}, bool floatDoc = false);
 
+// Les réglages en deux : ceux des étapes jusqu'à Blancs et Noirs, puis ceux des étapes d'après. Développer avec les premiers
+// (en flottants, sans borner), puis avec les seconds, donne l'image d'un seul développement (PhotoCraft #32312)
+std::pair<CameraRaw, CameraRaw> cameraRawSplit(const CameraRaw& p);
+
 // Auto du panneau Lumière : Exposition, Contraste, Tons clairs, Ombres, Blancs et Noirs d'après l'histogramme de la
 // luminance (px dans l'encodage du document)
 void cameraRawAutoTone(const std::vector<float>& px, CameraRaw& p);

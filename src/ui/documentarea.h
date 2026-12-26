@@ -93,6 +93,7 @@ public:
     };
     std::function<ViewSize(const QWidget*)> viewSize;
     std::function<const void*(const QWidget*)> documentOf; // le même pour les vues d'un même document
+    std::function<QString(const QWidget*)> nameOf;         // le nom du document, sans zoom ni calque
 
 signals:
     void closeRequested(int index);
@@ -109,6 +110,7 @@ protected:
 private:
     class Page;
     class FloatFrame;
+    void addOverflow(QTabWidget* tabs); // le bouton de débordement de cette barre d'onglets
     void dock(QWidget* view);   // la vue revient dans sa page d'onglet
     struct Group { // un cadre : ses documents dans l'ordre de ses onglets, et celui qu'il montre
         std::vector<QWidget*> docs;

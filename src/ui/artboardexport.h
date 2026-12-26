@@ -2,6 +2,7 @@
 // l'export selon les règles de PhotoCraft (core/artboard.h : renderArtboard, artboardFileNames ; core/pdfexport.h).
 #pragma once
 
+#include "core/imagefile.h"
 #include "fileexport.h"
 
 #include <QColor>
@@ -10,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 class QWidget;
@@ -59,10 +61,15 @@ struct LayerCompExportOptions {
     std::vector<uint32_t> comps;
     double quality = 8;
     bool icc = true; // Inclure le profil ICC si le format le permet
+    // PDF : codage JPEG, une page RVB aplatie sur du blanc ; faux : ZIP, sans perte, textes et formes en vecteurs
+    bool pdfJpeg = false;
+    std::optional<bool> maximize; // PSD : Maximiser la compatibilité ; vide : le réglage des Préférences
+    img::TiffCompression tiff = img::TiffCompression::None;
     fileexport::Options options;
 };
 QImage layerCompImage(const Session* s, uint32_t comp);
-QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error);
+// warnings : ce que les fichiers ne gardent pas, une ligne par sorte
+QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error, QStringList* warnings = nullptr);
 // selected : la composition choisie dans le panneau (0 : aucune)
 bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected);
 

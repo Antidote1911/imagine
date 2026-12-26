@@ -1,6 +1,7 @@
 #include "presetmanager.h"
 
 #include "brushespanel.h"
+#include "contourlibrary.h"
 #include "icons.h"
 #include "patternpicker.h"
 #include "shapepicker.h"
@@ -15,6 +16,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QShortcut>
 #include <QToolButton>
 
 #include <algorithm>
@@ -28,7 +30,9 @@ PresetManagerDialog::PresetManagerDialog(QWidget* parent) : QDialog(parent)
     auto* form = new QFormLayout;
     kind_ = new QComboBox;
     kind_->setObjectName(QStringLiteral("presetKind"));
-    kind_->addItems({tr("Formes"), tr("Formes personnalisées"), tr("Motifs"), tr("Outils")}); // Outils : PhotoCraft #26023
+    kind_->addItems({tr("Formes"), tr("Formes personnalisées"), tr("Motifs"), tr("Contours"), tr("Outils")}); // Contours et Outils : PhotoCraft #26023
+    for (int i = 0; i < kind_->count(); ++i)
+        connect(new QShortcut(QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + i)), this), &QShortcut::activated, this, [this, i] { kind_->setCurrentIndex(i); });
     form->addRow(tr("Type de paramètre prédéfini :"), kind_);
     v->addLayout(form);
 
@@ -56,6 +60,7 @@ PresetManagerDialog::PresetManagerDialog(QWidget* parent) : QDialog(parent)
     connect(load_, &QPushButton::clicked, this, [this] {
         if (kind() == Brushes && BrushLibrary::instance().askImport(this)) reload();
         if (kind() == Patterns && PatternLibrary::instance().askImport(this)) reload();
+        if (kind() == Contours && ContourLibrary::instance().askImport(this)) reload();
     });
     QPushButton* done = buttons->addButton(tr("Terminé"), QDialogButtonBox::AcceptRole);
     done->setDefault(true);
@@ -75,7 +80,7 @@ PresetManagerDialog::PresetManagerDialog(QWidget* parent) : QDialog(parent)
     });
     connect(list_, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
         QListWidgetItem* item = list_->itemAt(at);
-        if (!item) return;
+        if (!item || !(item->flags() & Qt::ItemIsEditable)) return;
         list_->setCurrentItem(item);
         QMenu menu(this);
         menu.addAction(tr("Renommer…"), this, [this, item] { list_->editItem(item); });
@@ -127,6 +132,16 @@ void PresetManagerDialog::reload()
         for (const img::PatternGroup& g : PatternLibrary::instance().groups())
             for (const img::Pattern& p : g.items) addItem(QString::fromStdString(p.name), patternIcon(p, icon));
         break;
+    case Contours: {
+        // Les contours standard ne se renomment pas et ne se suppriment pas
+        const size_t standard = img::builtinContours().size();
+        const std::vector<img::FxContour> contours = ContourLibrary::instance().all();
+        for (size_t i = 0; i < contours.size(); ++i) {
+            addItem(QString::fromStdString(contours[i].name), contourIcon(contours[i]));
+            if (i < standard) list_->item(list_->count() - 1)->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        }
+        break;
+    }
     case Tools:
         for (const ToolPreset& p : ToolPresetLibrary::instance().presets()) addItem(p.name, icons::get(QLatin1String(toolInfo(p.tool).icon)));
         break;
@@ -135,9 +150,9 @@ void PresetManagerDialog::reload()
         auto* empty = new QListWidgetItem(tr("Aucun paramètre prédéfini de ce type."), list_);
         empty->setFlags(Qt::NoItemFlags);
     } else list_->setCurrentRow(std::clamp(row, 0, list_->count() - 1));
-    load_->setVisible(kind() == Brushes || kind() == Patterns);
-    load_->setObjectName(kind() == Patterns ? QStringLiteral("presetLoadPatterns") : QStringLiteral("presetLoadBrushes"));
-    load_->setToolTip(kind() == Patterns ? tr("Importer des motifs (.pat)") : tr("Importer des formes (.abr)"));
+    load_->setVisible(kind() != CustomShapes && kind() != Tools);
+    load_->setObjectName(kind() == Contours ? QStringLiteral("presetLoadContours") : kind() == Patterns ? QStringLiteral("presetLoadPatterns") : QStringLiteral("presetLoadBrushes"));
+    load_->setToolTip(kind() == Contours ? tr("Importer des contours (.shc)") : kind() == Patterns ? tr("Importer des motifs (.pat)") : tr("Importer des formes (.abr)"));
     filling_ = false;
 }
 
@@ -152,6 +167,7 @@ bool PresetManagerDialog::renameAt(int index, const QString& name)
     case Patterns:
         if (ok) PatternLibrary::instance().rename(index, name);
         break;
+    case Contours: ok = ContourLibrary::instance().rename(index - static_cast<int>(img::builtinContours().size()), name); break;
     case Tools:
         if (ok) ToolPresetLibrary::instance().rename(index, name);
         break;
@@ -166,6 +182,7 @@ void PresetManagerDialog::removeAt(int index)
     case Brushes: BrushLibrary::instance().remove(index); break;
     case CustomShapes: ShapeLibrary::instance().remove(index); break;
     case Patterns: PatternLibrary::instance().remove(index); break;
+    case Contours: ContourLibrary::instance().remove(index - static_cast<int>(img::builtinContours().size())); break;
     case Tools: ToolPresetLibrary::instance().remove(index); break;
     }
     reload();

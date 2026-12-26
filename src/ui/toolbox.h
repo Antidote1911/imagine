@@ -13,6 +13,7 @@
 #include <vector>
 
 class ColorWell;
+class ToolFlyout;
 class QTimer;
 class QButtonGroup;
 
@@ -46,6 +47,9 @@ public:
     int groupCount() const { return static_cast<int>(groups_.size()); }
     // Info-bulles enrichies (PhotoCraft #17389) : la carte de l'outil (nom, lettre, ce qu'il fait) au lieu du libellé
     static inline bool richTooltips = true;
+    // Préférences › « Afficher les groupes d’outils au survol dans la barre d’outils » (PhotoCraft #28430)
+    void setGroupsOnHover(bool on);
+    ToolFlyout* flyout() const { return flyout_; }
     static QString toolTip(Tool tool); // la carte ou « Outil Pinceau (B) »
     void refreshTips();
     static constexpr int kCardDelay = 1200; // ms d'immobilité avant la carte, plus long que pour un libellé (PhotoCraft #28434)
@@ -86,6 +90,8 @@ private:
     QToolButton* extras_ = nullptr;
     ColorWell* well_;
     QToolButton* quickMask_ = nullptr;
+    ToolFlyout* flyout_;
+    bool groupsOnHover_ = true;
     QTimer* cardTimer_ = nullptr;
     QPointer<QToolButton> cardButton_;
 };

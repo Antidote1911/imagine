@@ -3,6 +3,7 @@
 #include "core/artboard.h"
 #include "core/document.h"
 #include "core/geometry.h"
+#include "core/variables.h"
 #include "core/gif.h"
 #include "core/webexport.h"
 #include "exportsvg.h"
@@ -32,6 +33,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
 #include <QMenu>
@@ -81,7 +83,54 @@ img::Document documentOf(const QImage& image)
     return d;
 }
 
+QString deviceSafe(const QString& name) { return QString::fromStdString(img::portableDeviceName(name.toStdString())); }
+
+bool blank(const QString& name)
+{
+    return std::ranges::all_of(name, [](QChar ch) { return ch.isSpace() || ch == QLatin1Char('.'); });
+}
+
+// Les n premiers octets en UTF-8, sans couper un caractère
+QString headBytes(const QString& name, int n)
+{
+    QByteArray bytes = name.toUtf8();
+    if (n <= 0) return {};
+    if (bytes.size() <= n) return name;
+    while (n > 0 && (static_cast<uchar>(bytes[n]) & 0xC0) == 0x80) --n;
+    return QString::fromUtf8(bytes.left(n));
+}
+
+// Deux noms ne font qu'un fichier là où la casse ne compte pas
+QString fileKey(const QString& name) { return name.normalized(QString::NormalizationForm_C).toCaseFolded(); }
+
 } // namespace
+
+QStringList boardFileStems(const QStringList& names, int reserve)
+{
+    QStringList out;
+    QSet<QString> used;
+    for (const QString& name : names) {
+        QString base = name;
+        for (QChar& ch : base)
+            if (QStringLiteral("<>:\"/\\|?*").contains(ch) || ch.unicode() < 32) ch = QLatin1Char('_');
+        const QString layer = QCoreApplication::translate("Session", "calque");
+        base = blank(base) ? layer : deviceSafe(base);
+        const auto capped = [&](const QString& number) {
+            const int limit = std::max(0, kMaxExportName - reserve - int(number.size()));
+            const auto cut = [&](int n) {
+                const QString head = headBytes(base, n);
+                return deviceSafe((blank(head) ? layer : head) + number);
+            };
+            const QString stem = cut(limit);
+            return stem.toUtf8().size() > limit + number.size() && limit > 0 ? cut(limit - 1) : stem; // « CON » coupé prend un octet de plus
+        };
+        QString stem = capped({});
+        for (int n = 1; used.contains(fileKey(stem)); ++n) stem = capped(QStringLiteral("-%1").arg(n));
+        used.insert(fileKey(stem));
+        out << stem;
+    }
+    return out;
+}
 
 ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : QDialog(parent), session_(session)
 {
@@ -91,6 +140,23 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         Session::LayerAsset document;
         document.name = session->path().isEmpty() ? session->title() : QFileInfo(session->path()).completeBaseName();
         if (!layer) document.image = session->render();
+        // Les plans qui ont une partie dans le canevas, du haut vers le bas du panneau Calques ; un seul : pas de liste
+        const img::Document& doc = session->doc();
+        QHash<QString, int> above;
+        for (int i = doc.layerCount() - 1; !layer && i >= 0; --i) {
+            const img::Layer& l = doc.layer(i);
+            if (!l.artboard || l.depth) continue;
+            const QString name = QString::fromStdString(l.name);
+            const int rank = above[name]++;
+            const img::Rect r = l.artboard->rect.intersected(doc.bounds());
+            if (r.empty()) continue;
+            boards_.push_back({name, rank});
+            assets_.push_back({name, document.image.copy(r.x, r.y, r.w, r.h), -1, {r.x, r.y}});
+        }
+        if (assets_.size() < 2) {
+            boards_.clear();
+            assets_.clear();
+        }
         if (const img::Rect r = img::artboardArea(session->doc()); !layer && !r.empty()) {
             document.origin = {r.x, r.y};
             document.image = document.image.copy(r.x, r.y, r.w, r.h);
@@ -99,9 +165,10 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
             document.image = QImage(1, 1, QImage::Format_RGBA8888_Premultiplied);
             document.image.fill(Qt::transparent);
         }
-        assets_.push_back(std::move(document));
+        whole_ = document;
+        if (assets_.empty()) assets_.push_back(std::move(document));
     }
-    source_ = assets_.front().image;
+    source_ = boards_.empty() ? assets_.front().image : whole_.image;
     QSettings settings;
     auto* main = new QHBoxLayout(this);
 
@@ -134,7 +201,25 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         updatePreview();
     });
     left->addWidget(add, 0, Qt::AlignLeft);
-    left->addStretch();
+    if (!boards_.empty()) {
+        auto* title = new QLabel(tr("Plans de travail"));
+        left->addWidget(title);
+        boardList_ = new QListWidget;
+        boardList_->setObjectName(QStringLiteral("exportBoards"));
+        boardList_->setProperty("actionSkip", true); // l'étape les garde par leur nom, avec le reste de l'état
+        boardList_->setToolTip(tr("Chaque plan de travail coché est écrit dans son propre fichier."));
+        boardList_->setMaximumWidth(260);
+        for (size_t i = 0; i < boards_.size(); ++i) {
+            const QSize size = assets_[i].image.size();
+            auto* item = new QListWidgetItem(tr("%1 (%2 × %3 px)").arg(boards_[i].name).arg(size.width()).arg(size.height()), boardList_);
+            item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            item->setCheckState(Qt::Checked);
+        }
+        left->addWidget(boardList_, 1);
+        connect(boardList_, &QListWidget::itemChanged, this, &ExportAsDialog::boardsTicked);
+    } else {
+        left->addStretch();
+    }
     main->addLayout(left);
 
     // La navigation ne modifie ni les champs enregistrés dans une action ni les fichiers exportés.
@@ -148,7 +233,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     previewLayer_->setObjectName(QStringLiteral("exportPreviewLayer"));
     previewLayer_->setToolTip(tr("Calque à prévisualiser"));
     previewLayer_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    for (const auto& asset : assets_) previewLayer_->addItem(asset.name);
+    for (size_t i = 0; i < assets_.size(); ++i) previewLayer_->addItem(assets_[i].name, int(i));
     previewLayer_->setVisible(assets_.size() > 1);
     top->addWidget(previewLayer_, 1);
     previewScale_ = new QComboBox;
@@ -342,7 +427,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
 
     auto* buttons = new QDialogButtonBox;
     QPushButton* resetAllButton = buttons->addButton(tr("Tout rétablir"), QDialogButtonBox::ResetRole);
-    QPushButton* exportButton = buttons->addButton(tr("Exporter"), QDialogButtonBox::AcceptRole);
+    export_ = buttons->addButton(tr("Exporter"), QDialogButtonBox::AcceptRole);
     buttons->addButton(tr("Annuler"), QDialogButtonBox::RejectRole);
     right->addWidget(buttons);
     main->addLayout(right);
@@ -403,7 +488,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         resetAll();
         later();
     });
-    connect(exportButton, &QPushButton::clicked, this, [this] {
+    connect(export_, &QPushButton::clicked, this, [this] {
         setProperty("playedValues", false); // l'emplacement se redemande
         accept();
     });
@@ -459,11 +544,18 @@ void ExportAsDialog::addRow(double factor, const QString& suffix)
 
 void ExportAsDialog::accept()
 {
-    const QString base = assets_.front().name;
+    const std::vector<size_t> which = chosen();
+    if (which.empty() || !missing_.isEmpty()) {
+        QString error;
+        outputs({}, &error);
+        QMessageBox::warning(this, tr("Exportation impossible"), error);
+        return property("playedValues").toBool() ? reject() : void();
+    }
+    const QString base = boards_.empty() ? assets_.front().name : boardFileStems({boards_[which.front()].name}, 0).front();
     const QString dir = session_->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir"), QDir::homePath()).toString()
                                                    : QFileInfo(session_->path()).path();
     const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
-    const bool played = property("playedValues").toBool() && !target_.isEmpty(), folder = suffixes.size() > 1 || assets_.size() > 1;
+    const bool played = property("playedValues").toBool() && !target_.isEmpty(), folder = suffixes.size() > 1 || which.size() > 1;
     QString target = played ? target_ : QString();
     if (played) {
         if (folder && !QDir().mkpath(target)) target.clear();
@@ -498,6 +590,11 @@ QString ExportAsDialog::state() const
                   {QStringLiteral("webpLossless"), webpLossless_->isChecked()}, {QStringLiteral("webpQuality"), webpQuality_->value()},
                   {QStringLiteral("resample"), resample_->currentData().toInt()}, {QStringLiteral("copyright"), copyright_->isChecked()},
                   {QStringLiteral("srgb"), srgb_->isChecked()}, {QStringLiteral("embed"), embed_->isChecked()}};
+    if (!boards_.empty()) {
+        QJsonArray boards;
+        for (const size_t i : chosen()) boards << QJsonArray{boards_[i].name, boards_[i].above};
+        o.insert(QStringLiteral("boards"), boards);
+    }
     // Une échelle vaut pour tout document ; des pixels saisis restent des pixels
     if (pixelSize_) o.insert(QStringLiteral("width"), width_->value());
     else o.insert(QStringLiteral("scale"), scale_->value());
@@ -514,6 +611,27 @@ void ExportAsDialog::setState(const QString& text)
         if (const int i = box->findData(data); i >= 0) box->setCurrentIndex(i);
     };
     target_ = o.value(QStringLiteral("target")).toString();
+    if (const QJsonArray boards = o.value(QStringLiteral("boards")).toArray(); !boards.isEmpty()) {
+        // Les plans de l'étape, par leur nom et leur rang parmi ceux du même nom ; un plan absent arrête l'étape
+        missing_.clear();
+        std::vector<bool> on(boards_.size(), false);
+        for (const QJsonValue& v : boards) {
+            const Board wanted{v.toArray().at(0).toString(), v.toArray().at(1).toInt()};
+            const auto it = std::ranges::find_if(boards_, [&](const Board& b) { return b.name == wanted.name && b.above == wanted.above; });
+            if (it != boards_.end()) on[size_t(it - boards_.begin())] = true;
+            else missing_ = wanted.name;
+        }
+        if (boardList_) {
+            const QSignalBlocker block(boardList_);
+            for (size_t i = 0; i < on.size(); ++i) boardList_->item(int(i))->setCheckState(on[i] ? Qt::Checked : Qt::Unchecked);
+        }
+        boardsTicked();
+    } else if (!boards_.empty()) { // une étape d'avant la liste : la réunion des plans, dans un seul fichier
+        boards_.clear();
+        assets_ = {whole_};
+        boardList_->hide();
+        boardsTicked();
+    }
     if (const QJsonArray sizes = o.value(QStringLiteral("sizes")).toArray(); !sizes.isEmpty() && sizes.size() <= 100) {
         for (QWidget* row : findChildren<QWidget*>(QStringLiteral("scaleRow"))) {
             row->hide();
@@ -790,14 +908,44 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     return bytes;
 }
 
-QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const { return encodedFrom(assets_.front(), factor, decoded); }
+QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const
+{
+    const std::vector<size_t> which = chosen();
+    return encodedFrom(assets_[which.empty() ? 0 : which.front()], factor, decoded);
+}
+
+std::vector<size_t> ExportAsDialog::chosen() const
+{
+    std::vector<size_t> out;
+    for (size_t i = 0; i < assets_.size(); ++i)
+        if (boards_.empty() || boardList_->item(int(i))->checkState() == Qt::Checked) out.push_back(i);
+    return out;
+}
+
+void ExportAsDialog::boardsTicked()
+{
+    const std::vector<size_t> which = chosen();
+    {
+        const QSignalBlocker block(previewLayer_);
+        previewLayer_->clear();
+        for (const size_t i : which) previewLayer_->addItem(assets_[i].name, int(i));
+    }
+    previewLayer_->setVisible(which.size() > 1);
+    if (export_) export_->setEnabled(!which.empty());
+    updatePreview();
+}
 
 QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double factor, QImage* decoded, QImage* original, QString* error) const
 {
     const QImage& source = asset.image;
     // Un autre calque de la sélection : sa propre taille à l'échelle, ou la taille saisie en pixels
     const bool own = pixelSize_ || source.size() == source_.size();
-    const double iw = own ? width_->value() : std::lround(source.width() * scale_->value() / 100), ih = own ? height_->value() : std::lround(source.height() * scale_->value() / 100);
+    double iw = own ? width_->value() : std::lround(source.width() * scale_->value() / 100), ih = own ? height_->value() : std::lround(source.height() * scale_->value() / 100);
+    if (!boards_.empty()) { // chaque plan garde ses proportions, à l'échelle de la taille saisie
+        const double k = pixelSize_ ? double(width_->value()) / source_.width() : scale_->value() / 100;
+        iw = std::max(1., std::round(source.width() * k));
+        ih = std::max(1., std::round(source.height() * k));
+    }
     const bool follows = canvasW_->value() == width_->value() && canvasH_->value() == height_->value();
     const int w = std::max(1, int(std::lround(iw * factor))), h = std::max(1, int(std::lround(ih * factor)));
     const int cw = follows ? w : std::max(1, int(std::lround(canvasW_->value() * factor))), ch = follows ? h : std::max(1, int(std::lround(canvasH_->value() * factor)));
@@ -867,8 +1015,13 @@ void ExportAsDialog::updatePreview()
         previewScale_->setVisible(sizes.size() > 1);
     }
     const double factor = sizes.isEmpty() ? 1.0 : sizes[choice]->currentData().toDouble();
-    const int layer = previewLayer_->currentIndex();
-    const auto& source = assets_[size_t(std::max(0, layer))];
+    if (previewLayer_->count() == 0) { // aucun plan coché
+        original_->setPicture({}, {});
+        preview_->setPicture({}, {});
+        info_->clear();
+        return;
+    }
+    const auto& source = assets_[size_t(std::max(0, previewLayer_->currentData().toInt()))];
     QImage decoded, before;
     QString error;
     const QByteArray bytes = encodedFrom(source, factor, &decoded, &before, &error);
@@ -901,24 +1054,64 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
     settings.setValue(QStringLiteral("exportAs/embed"), embed_->isChecked());
     settings.setValue(QStringLiteral("exportAs/srgb"), srgb_->isChecked());
     settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
+    const std::vector<Output> files = outputs(target, error);
+    if (files.empty()) return false;
+    const bool folder = files.size() > 1;
+    int written = 0;
+    const auto failed = [&](const QString& why) {
+        if (error) *error = written ? tr("%1\n%n fichier(s) écrit(s) avant l'erreur.", nullptr, written).arg(why) : why;
+        return false;
+    };
+    for (const auto& [asset, factor, path] : files) {
+        QString why;
+        const QByteArray bytes = encodedFrom(assets_[asset], factor, nullptr, nullptr, &why);
+        if (bytes.isEmpty()) return failed(why);
+        if (folder && QFileInfo(path).isSymLink()) QFile::remove(path); // seul le dossier a été choisi : on n'écrit pas au bout d'un lien
+        QSaveFile out(path);
+        if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit())
+            return failed(tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), out.errorString()));
+        ++written;
+    }
+    return true;
+}
+
+std::vector<ExportAsDialog::Output> ExportAsDialog::outputs(const QString& target, QString* error) const
+{
+    const auto fail = [&](const QString& why) {
+        if (error) *error = why;
+        return std::vector<Output>{};
+    };
+    if (!missing_.isEmpty()) return fail(tr("Le plan de travail « %1 » n'est pas dans ce document.").arg(missing_));
     const auto sizes = findChildren<QComboBox*>(QStringLiteral("scaleSize"));
     const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
-    const bool folder = sizes.size() > 1 || assets_.size() > 1;
-    for (const Session::LayerAsset& source : assets_)
+    const std::vector<size_t> which = chosen();
+    if (which.empty()) return fail(tr("Aucun plan de travail n'est coché."));
+    if (which.size() == 1 && sizes.size() == 1)
+        return {{which.front(), sizes[0]->currentData().toDouble(), QFileInfo(target).suffix().isEmpty() ? target + QLatin1Char('.') + suffix() : target}};
+    QStringList stems;
+    if (boards_.empty()) {
+        for (const size_t i : which) stems << assets_[i].name;
+    } else {
+        QStringList names;
+        for (const size_t i : which) names << boards_[i].name;
+        qsizetype longest = 0;
+        for (const QLineEdit* s : suffixes) longest = std::max(longest, s->text().toUtf8().size());
+        stems = boardFileStems(names, int(2 + suffix().size() + longest)); // le point, et l'octet d'un nom de périphérique
+    }
+    std::vector<Output> out;
+    QSet<QString> taken;
+    for (size_t k = 0; k < which.size(); ++k)
         for (int i = 0; i < sizes.size(); ++i) {
-            QString path = target;
-            if (folder) path = QDir(target).filePath(source.name + suffixes.value(i)->text() + QLatin1Char('.') + suffix());
-            else if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + suffix();
-            const QByteArray bytes = encodedFrom(source, sizes[i]->currentData().toDouble(), nullptr, nullptr, error);
-            if (bytes.isEmpty()) return false;
-            if (folder && QFileInfo(path).isSymLink()) QFile::remove(path); // seul le dossier a été choisi : on n'écrit pas au bout d'un lien
-            QSaveFile out(path);
-            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
-                if (error) *error = tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), out.errorString());
-                return false;
+            QString name = stems[qsizetype(k)] + suffixes.value(i)->text() + QLatin1Char('.') + suffix();
+            if (!boards_.empty()) { // rien n'est écrit si un nom ne va pas
+                name = deviceSafe(name);
+                if (name.toUtf8().size() > kMaxExportName) return fail(tr("Le nom de fichier « %1 » serait trop long ; raccourcissez le suffixe.").arg(name));
+                if (taken.contains(fileKey(name))) return fail(tr("Deux tailles donneraient le même fichier « %1 » ; donnez un suffixe à chacune.").arg(name));
+                taken.insert(fileKey(name));
             }
+            out.push_back({which[k], sizes[i]->currentData().toDouble(), QDir(target).filePath(name)});
         }
-    return true;
+    return out;
 }
 
 bool runExportAs(QWidget* parent, Session* session, bool layer)

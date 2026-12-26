@@ -1708,6 +1708,16 @@ void cameraRawAutoTone(const std::vector<float>& px, CameraRaw& p)
     for (float* v : {&p.blacks, &p.whites, &p.shadows, &p.highlights, &p.contrast}) *v = std::round(*v);
 }
 
+std::pair<CameraRaw, CameraRaw> cameraRawSplit(const CameraRaw& p)
+{
+    CameraRaw tone, rest = p;
+    const auto move = [&](auto... field) { (std::swap(tone.*field, rest.*field), ...); };
+    move(&CameraRaw::temperature, &CameraRaw::tint, &CameraRaw::exposure, &CameraRaw::shadowTint, &CameraRaw::calibrationHue, &CameraRaw::calibrationSat,
+         &CameraRaw::dehaze, &CameraRaw::highlights, &CameraRaw::shadows, &CameraRaw::contrast, &CameraRaw::texture, &CameraRaw::clarity,
+         &CameraRaw::whites, &CameraRaw::blacks);
+    return {tone, rest};
+}
+
 void cameraRawDevelop(std::vector<float>& px, int width, int height, const CameraRaw& p, const CrInputs& in, bool floatDoc)
 {
     if (width <= 0 || height <= 0) return;

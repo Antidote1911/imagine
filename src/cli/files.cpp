@@ -6,6 +6,7 @@
 #include "orafile.h"
 #include "pdfsave.h"
 #include "psdfiles.h"
+#include "saveformats.h"
 #include "session.h"
 #include "textrender.h"
 
@@ -171,6 +172,24 @@ QString cutTextWarning(const img::Layer& layer)
 
 QString suffixOf(const QString& path) { return normal(QFileInfo(path).suffix()); }
 
+bool keepsAll(const img::Document& doc, const QString& path, const QString& format)
+{
+    QString suffix = writeSuffix(path, format);
+    if (!canWrite(suffix)) return true; // save dira pourquoi
+    // Les types absents de la boîte Enregistrer sous comptent comme celui de leur famille
+    const img::ColorMode mode = doc.color.format.mode;
+    if ((suffix == QLatin1String("pbm") || suffix == QLatin1String("xbm")) && mode != img::ColorMode::Bitmap) return false;
+    if (suffix == QLatin1String("pgm") && mode != img::ColorMode::Bitmap && mode != img::ColorMode::Grayscale) return false;
+    if (QStringList{"pbm", "xbm", "pgm", "ppm", "pam", "pfm"}.contains(suffix)) suffix = QStringLiteral("pnm");
+    else if (QStringList{"icb", "vda", "vst"}.contains(suffix)) suffix = QStringLiteral("tga");
+    else if (suffix == QLatin1String("xpm")) suffix = QStringLiteral("bmp");
+    else if (suffix == QLatin1String("cur")) suffix = QStringLiteral("ico");
+    for (const QString& id : saveformats::ids())
+        if (const QString f = saveformats::filter(id); f.contains(QStringLiteral("*.%1)").arg(suffix)) || f.contains(QStringLiteral("*.%1 ").arg(suffix)))
+            return saveformats::keeping(doc, {id}).contains(id);
+    return saveformats::keeping(doc, {suffix}).contains(suffix);
+}
+
 bool canWrite(const QString& suffix)
 {
     return isLayered(suffix) || orafile::isSuffix(suffix) || suffix == QLatin1String("pdf") || isJpeg(suffix) || imageio::writableSuffixes().contains(suffix);
@@ -226,7 +245,22 @@ QStringList save(const img::Document& source, const QString& path, const QString
         return notes;
     }
     if (suffix == QLatin1String("pdf")) {
-        const PdfSaveResult pdf = documentToPdf(source);
+        const auto standard = img::pdfXFromId(args.value("pdf-standard").toStdString());
+        PdfSaveResult pdf;
+        if (standard) {
+            img::PdfXOptions x;
+            x.standard = *standard;
+            x.bleedMm = args.value("pdf-bleed-mm").toDouble();
+            x.convert = !args.has("pdf-keep-colors");
+            // Sans profil demandé : celui d'un document CMJN, sinon l'espace de travail (PhotoCraft)
+            const bool own = source.color.format.mode == img::ColorMode::Cmyk && img::documentProfile(source.color);
+            x.output = args.value("pdf-output-profile", own ? QStringLiteral("document") : QStringLiteral("working-cmyk")).toStdString();
+            x.profile = img::pdfXOutput(source, x);
+            if (!x.profile && args.has("pdf-output-profile"))
+                throw fail(x.output == "document" ? text(QT_TRANSLATE_NOOP("cli", "le document n'a pas de profil CMJN"))
+                                                  : text(QT_TRANSLATE_NOOP("cli", "le profil « %1 » ne se lit pas")).arg(args.value("pdf-output-profile")));
+            pdf = documentToPdfX(source, x, QFileInfo(path).completeBaseName());
+        } else pdf = documentToPdf(source);
         if (pdf.bytes.isEmpty()) throw fail(pdf.error);
         if (!documentio::writeBytes(path, pdf.bytes, error)) throw fail(error);
         return pdf.warnings;

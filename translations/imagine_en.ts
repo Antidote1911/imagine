@@ -1678,6 +1678,50 @@
         <source>Choisir le style de la police</source>
         <translation>Select the font style</translation>
     </message>
+    <message>
+        <source>Compression TIFF :</source>
+        <translation>TIFF Compression:</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>JPEG (fond blanc)</source>
+        <translation>JPEG (white background)</translation>
+    </message>
+    <message>
+        <source>Maximiser la compatibilité</source>
+        <translation>Maximize Compatibility</translation>
+    </message>
+    <message>
+        <source>Indiquez une destination.</source>
+        <translation>Enter a destination.</translation>
+    </message>
+    <message>
+        <source>Les tons directs ne sont pas écrits : un PDF en codage JPEG n&apos;en contient pas.</source>
+        <translation>Spot colors are not written: a PDF with JPEG encoding cannot hold them.</translation>
+    </message>
+    <message>
+        <source>Codage ZIP, et non JPEG, pour garder %1.</source>
+        <translation>ZIP encoding, not JPEG, to keep %1.</translation>
+    </message>
+    <message>
+        <source>les couleurs CMJN</source>
+        <translation>the CMYK colors</translation>
+    </message>
+    <message>
+        <source>la page en niveaux de gris</source>
+        <translation>the grayscale page</translation>
+    </message>
+    <message>
+        <source>les couches</source>
+        <translation>the channels</translation>
+    </message>
+    <message>
+        <source>une page par plan de travail</source>
+        <translation>one page per artboard</translation>
+    </message>
 </context>
 <context>
     <name>BatchDialog</name>
@@ -6211,6 +6255,10 @@ ou déposez un fichier dans la fenêtre.</source>
         <translation>Create a document (Ctrl+N), open an image (Ctrl+O)
 or drop a file in the window.</translation>
     </message>
+    <message>
+        <source>Liste des documents</source>
+        <translation>Document List</translation>
+    </message>
 </context>
 <context>
     <name>ExportAsDialog</name>
@@ -6435,6 +6483,44 @@ or drop a file in the window.</translation>
     <message>
         <source>Aperçu indisponible</source>
         <translation>Preview unavailable</translation>
+    </message>
+    <message>
+        <source>Plans de travail</source>
+        <translation>Artboards</translation>
+    </message>
+    <message>
+        <source>Chaque plan de travail coché est écrit dans son propre fichier.</source>
+        <translation>Each checked artboard is written to its own file.</translation>
+    </message>
+    <message>
+        <source>%1 (%2 × %3 px)</source>
+        <translation>%1 (%2 × %3 px)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1
+%n fichier(s) écrit(s) avant l&apos;erreur.</source>
+        <translation>
+            <numerusform>%1
+%n file was written before the error.</numerusform>
+            <numerusform>%1
+%n files were written before the error.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Le plan de travail « %1 » n&apos;est pas dans ce document.</source>
+        <translation>The artboard “%1” is not in this document.</translation>
+    </message>
+    <message>
+        <source>Aucun plan de travail n&apos;est coché.</source>
+        <translation>No artboard is checked.</translation>
+    </message>
+    <message>
+        <source>Le nom de fichier « %1 » serait trop long ; raccourcissez le suffixe.</source>
+        <translation>The file name “%1” would be too long; shorten the suffix.</translation>
+    </message>
+    <message>
+        <source>Deux tailles donneraient le même fichier « %1 » ; donnez un suffixe à chacune.</source>
+        <translation>Two sizes would make the same file “%1”; give each its own suffix.</translation>
     </message>
 </context>
 <context>
@@ -16031,6 +16117,10 @@ Do you want to continue?</translation>
         <source>En savoir plus</source>
         <translation>Learn More</translation>
     </message>
+    <message>
+        <source>Aucun document n’est ouvert.</source>
+        <translation>No document is open.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -20975,6 +21065,22 @@ Do you want to continue?</translation>
         <source>pixels/pouce</source>
         <translation>pixels/inch</translation>
     </message>
+    <message>
+        <source>Afficher les groupes d’outils au survol dans la barre d’outils</source>
+        <translation>Show Tool Groups on Hover in the Toolbar</translation>
+    </message>
+    <message>
+        <source>Ouvre le groupe d’outils d’un bouton de la barre dès que le pointeur est dessus.</source>
+        <translation>Opens a toolbar button&apos;s group of tools as soon as the pointer is over it.</translation>
+    </message>
+    <message>
+        <source>Processeur graphique détecté : %1</source>
+        <translation>Detected Graphics Processor: %1</translation>
+    </message>
+    <message>
+        <source>aucun, l’image est dessinée par le processeur</source>
+        <translation>none, the image is drawn by the processor</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -21029,6 +21135,14 @@ Do you want to continue?</translation>
     <message>
         <source>Outils</source>
         <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Contours</source>
+        <translation>Contours</translation>
+    </message>
+    <message>
+        <source>Importer des contours (.shc)</source>
+        <translation>Import Contours (.shc)</translation>
     </message>
 </context>
 <context>
@@ -26786,6 +26900,10 @@ Do you want to continue?</translation>
     <message>
         <source>Couleur du fond :</source>
         <translation>Background Color:</translation>
+    </message>
+    <message>
+        <source>Profondeur BMP :</source>
+        <translation>BMP Depth:</translation>
     </message>
 </context>
 <context>
@@ -35728,6 +35846,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>son masque désactivé n&apos;est pas enregistré</source>
         <translation>its disabled mask is not saved</translation>
     </message>
+    <message>
+        <source>ce n&apos;est pas un fichier de contours</source>
+        <translation>this is not a contour file</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -39665,6 +39787,54 @@ Data points must be set before measurements can be recorded.</translation>
         <source>« mapBelow » prend ce qui se trouve sous le calque : ne donnez pas d&apos;autre carte</source>
         <translation>&quot;mapBelow&quot; uses what is below the layer: do not pass another map</translation>
     </message>
+    <message>
+        <source>none, x1a2001, x3-2002 ou x4-2008 est attendu</source>
+        <translation>expected none, x1a2001, x3-2002 or x4-2008</translation>
+    </message>
+    <message>
+        <source>un nombre de 0 à 50 est attendu</source>
+        <translation>expected a number from 0 to 50</translation>
+    </message>
+    <message>
+        <source>Écrit un PDF pour l&apos;imprimeur : PDF/X-1a, PDF/X-3 ou PDF/X-4, comme la boîte Enregistrer au format PDF. none (par défaut) écrit un PDF ordinaire</source>
+        <translation>Writes a PDF for the printer: PDF/X-1a, PDF/X-3 or PDF/X-4, like the Save as PDF dialog. none (the default) writes a plain PDF</translation>
+    </message>
+    <message>
+        <source>Le profil CMJN de l&apos;imprimeur, pour --pdf-standard : document, working-cmyk, un profil intégré ou un fichier ICC. Sans elle : celui d&apos;un document CMJN, sinon l&apos;espace de travail CMJN</source>
+        <translation>The printer&apos;s CMYK profile, for --pdf-standard: document, working-cmyk, a built-in profile or an ICC file. Without it: that of a CMYK document, else the CMYK working space</translation>
+    </message>
+    <message>
+        <source>Le fond perdu déjà dans le document, de chaque côté, en millimètres, pour --pdf-standard</source>
+        <translation>The bleed already in the document, on each side, in millimeters, for --pdf-standard</translation>
+    </message>
+    <message>
+        <source>En PDF/X-3 et PDF/X-4, les couleurs gardent le profil du document, que l&apos;imprimeur convertit</source>
+        <translation>In PDF/X-3 and PDF/X-4, the colors keep the document&apos;s profile, for the printer to convert</translation>
+    </message>
+    <message>
+        <source>Permet à --cmd file.saveAs un type qui ne garde pas tout le document. file.saveACopy et --out l&apos;acceptent toujours, avec un avertissement</source>
+        <translation>Lets --cmd file.saveAs write a type that does not keep the whole document. file.saveACopy and --out always accept one, with a warning</translation>
+    </message>
+    <message>
+        <source>--%1 demande --pdf-standard x1a2001, x3-2002 ou x4-2008</source>
+        <translation>--%1 needs --pdf-standard x1a2001, x3-2002 or x4-2008</translation>
+    </message>
+    <message>
+        <source>un PDF/X-1a convertit toutes les couleurs : --pdf-keep-colors demande x3-2002 ou x4-2008</source>
+        <translation>PDF/X-1a converts every color: --pdf-keep-colors needs x3-2002 or x4-2008</translation>
+    </message>
+    <message>
+        <source>le document n&apos;a pas de profil CMJN</source>
+        <translation>the document has no CMYK profile</translation>
+    </message>
+    <message>
+        <source>le profil « %1 » ne se lit pas</source>
+        <translation>the profile “%1” cannot be read</translation>
+    </message>
+    <message>
+        <source>le format « %1 » ne garde pas tout ce document : employez file.saveACopy, ou ajoutez --allow-loss</source>
+        <translation>the “%1” format does not keep all of this document: use file.saveACopy, or add --allow-loss</translation>
+    </message>
 </context>
 <context>
     <name>OpenRaster</name>
@@ -40332,6 +40502,29 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>ZIP, sans perte</source>
         <translation>ZIP, lossless</translation>
+    </message>
+</context>
+<context>
+    <name>ContourLibrary</name>
+    <message>
+        <source>Ce fichier ne contient aucun contour.</source>
+        <translation>This file contains no contour.</translation>
+    </message>
+    <message>
+        <source>La bibliothèque ne garde pas plus de %1 contours.</source>
+        <translation>The library keeps no more than %1 contours.</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Contour</translation>
+    </message>
+    <message>
+        <source>Importer des contours</source>
+        <translation>Import Contours</translation>
+    </message>
+    <message>
+        <source>Contours de Photoshop (*.shc *.SHC)</source>
+        <translation>Photoshop Contours (*.shc *.SHC)</translation>
     </message>
 </context>
 </TS>

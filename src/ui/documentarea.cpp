@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QResizeEvent>
 #include <QScopeGuard>
@@ -15,6 +16,7 @@
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -30,6 +32,62 @@ const QString kFrameStyle = QStringLiteral("#floatingDocument { border: %1; back
 
 constexpr QPoint kCascadeStep(11, 24); // Toutes les fenêtres flottantes et Cascade (PhotoCraft #16892, #28370)
 constexpr QPoint kFloatStep(32, 32);   // une fenêtre de plus (PhotoCraft, size.window.cascade)
+
+// Au bout d'une barre d'onglets trop étroite pour ses onglets : la liste de tous ses documents (PhotoCraft #27808)
+class OverflowButton : public QToolButton {
+public:
+    OverflowButton(QTabWidget* tabs, std::function<void(QMenu*)> fill) : tabs_(tabs)
+    {
+        setObjectName(QStringLiteral("documentOverflow"));
+        setIcon(icons::get(QStringLiteral("chevron-down")));
+        setIconSize({12, 12});
+        setAutoRaise(true);
+        setFocusPolicy(Qt::NoFocus);
+        setPopupMode(QToolButton::InstantPopup);
+        setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+        setToolTip(DocumentArea::tr("Liste des documents"));
+        auto* menu = new QMenu(this);
+        menu->setObjectName(QStringLiteral("documentOverflowMenu"));
+        setMenu(menu);
+        connect(menu, &QMenu::aboutToShow, this, [menu, fill = std::move(fill)] {
+            menu->clear();
+            fill(menu);
+        });
+        hide();
+        tabs->setCornerWidget(this, Qt::TopRightCorner);
+        tabs->tabBar()->installEventFilter(this);
+        tabs->installEventFilter(this);
+    }
+    QSize sizeHint() const override { return isHidden() ? QSize(0, 0) : QSize(22, 20); }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::Paint || e->type() == QEvent::Resize || e->type() == QEvent::LayoutRequest || e->type() == QEvent::Show)
+            if (overflows() == isHidden() && !std::exchange(waiting_, true)) QTimer::singleShot(0, this, [this] { fit(); });
+        return false;
+    }
+
+private:
+    bool overflows() const
+    {
+        const QTabBar* bar = tabs_->tabBar();
+        int width = 0, shown = 0;
+        for (int i = 0; i < bar->count(); ++i)
+            if (bar->isTabVisible(i)) width += bar->tabRect(i).width(), ++shown;
+        return shown > 1 && !bar->isHidden() && width > tabs_->width(); // la largeur sans ce bouton : il ne crée pas le débordement
+    }
+    void fit()
+    {
+        waiting_ = false;
+        if (overflows() != isHidden()) return;
+        setVisible(isHidden());
+        QCoreApplication::postEvent(tabs_, new QEvent(QEvent::LayoutRequest)); // la barre lui laisse ou reprend sa place
+    }
+    QTabWidget* tabs_;
+    bool waiting_ = false;
+};
 } // namespace
 
 // Page d'onglet : accueille la vue du document quand elle est en onglet
@@ -79,6 +137,7 @@ public:
         pane->setTabsClosable(true);
         pane->setMovable(true);
         pane->setTabBarAutoHide(true);
+        area->addOverflow(pane);
         if (area->largeTabs_) pane->tabBar()->setStyleSheet(kLargeTabs);
         l->addWidget(pane, 1);
         grip = new QSizeGrip(this);
@@ -212,6 +271,7 @@ DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
     tabs_->setDocumentMode(true);
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
+    addOverflow(tabs_);
     welcome_ = new QLabel(tr("Créez un document (Ctrl+N), ouvrez une image (Ctrl+O)\nou déposez un fichier dans la fenêtre."));
     welcome_->setAlignment(Qt::AlignCenter);
     welcome_->setEnabled(false);
@@ -243,6 +303,33 @@ DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &DocumentArea::closeRequested);
     qApp->installEventFilter(this); // un clic dans une vue la rend active
     showCurrent();
+}
+
+// Les documents de cette barre, dans l'ordre des onglets : le nom seul, ou le titre entier quand deux vues du même document
+// y sont côte à côte ; le document montré est coché
+void DocumentArea::addOverflow(QTabWidget* tabs)
+{
+    new OverflowButton(tabs, [this, tabs](QMenu* menu) {
+        QHash<const void*, int> views;
+        const auto keyOf = [this](const QWidget* view) { return documentOf ? documentOf(view) : static_cast<const void*>(view); };
+        for (int i = 0; i < tabs->count(); ++i)
+            if (const QWidget* view = viewOfTab(tabs->tabBar(), i); view && tabs->isTabVisible(i)) ++views[keyOf(view)];
+        for (int i = 0; i < tabs->count(); ++i) {
+            QWidget* view = viewOfTab(tabs->tabBar(), i);
+            if (!view || !tabs->isTabVisible(i)) continue;
+            QString text = views.value(keyOf(view)) > 1 || !nameOf ? tabs->tabText(i) : nameOf(view);
+            text.replace(QLatin1Char('&'), QLatin1String("&&"));
+            auto* action = menu->addAction(text, this, [this, view = QPointer<QWidget>(view)] {
+                if (!view || indexOf(view) < 0) return;
+                for (QTabWidget* pane : panes_)
+                    if (pane->indexOf(view) >= 0) pane->setCurrentWidget(view);
+                activate(view);
+                view->setFocus();
+            });
+            action->setCheckable(true);
+            action->setChecked(i == tabs->currentIndex());
+        }
+    });
 }
 
 void DocumentArea::setLargeTabs(bool on)
@@ -831,6 +918,7 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
             p->setTabsClosable(true);
             p->setMovable(true);
             p->setObjectName(QStringLiteral("documentFrame"));
+            addOverflow(p);
             if (largeTabs_) p->tabBar()->setStyleSheet(kLargeTabs);
             connect(p, &QTabWidget::currentChanged, this, [this, p](int i) {
                 if (!rebuilding_ && i >= 0) activate(p->widget(i));

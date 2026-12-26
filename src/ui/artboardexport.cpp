@@ -37,6 +37,8 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QHash>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -617,6 +619,24 @@ bool runArtboardsToPdf(QWidget* parent, Session* s)
     return true;
 }
 
+namespace {
+
+// Ce qu'une page JPEG (RVB 8 bits) changerait et que le codage ZIP garde ; vide : rien (PhotoCraft kept_by_the_pdf_writer)
+QString keptByZipPdf(const img::Document& doc)
+{
+    switch (doc.color.format.mode) {
+    case img::ColorMode::Cmyk: return ArtboardExport::tr("les couleurs CMJN");
+    case img::ColorMode::Grayscale: return ArtboardExport::tr("la page en niveaux de gris");
+    case img::ColorMode::Multichannel: return ArtboardExport::tr("les couches");
+    default: break;
+    }
+    if (std::ranges::any_of(doc.childrenOf(-1), [&](int k) { return doc.layer(k).artboard.has_value(); }))
+        return ArtboardExport::tr("une page par plan de travail");
+    return {};
+}
+
+} // namespace
+
 QImage layerCompImage(const Session* s, uint32_t comp)
 {
     // Le document tel que la composition le montre (une copie : le document ouvert ne change pas)
@@ -629,23 +649,31 @@ QImage layerCompImage(const Session* s, uint32_t comp)
     return image;
 }
 
-QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error)
+QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error, QStringList* warnings)
 {
     const img::LayerComps& comps = s->doc().comps;
     const QString ext = fileexport::suffix(o.format);
+    const auto warn = [&](const QStringList& more) {
+        if (!warnings) return;
+        for (const QString& m : more)
+            if (!warnings->contains(m)) *warnings << m;
+    };
     QStringList files;
     std::vector<std::string> names;
+    QStringList taken; // sans la casse : un disque qui ne la distingue pas n'en garderait qu'un (PhotoCraft)
     for (size_t k = 0; k < comps.list.size(); ++k) {
         const img::LayerComp& c = comps.list[k];
         if (!o.comps.empty() && std::find(o.comps.begin(), o.comps.end(), c.id) == o.comps.end()) continue;
         const std::string name = img::compFileName(o.prefix.toStdString(), o.index ? static_cast<int>(k) : -1, c.name, c.comment,
                                                    ext.toStdString(), ext == QLatin1String("png"));
         // Sans rang, deux compositions du même nom donneraient le même fichier : rien n'est écrit (PhotoCraft)
-        if (std::find(names.begin(), names.end(), name) != names.end()) {
+        const QString key = QString::fromStdString(name).toLower();
+        if (taken.contains(key)) {
             if (error) *error = ArtboardExport::tr("Deux compositions de calques donnent le même nom de fichier « %1 ».").arg(QString::fromStdString(name));
             return {};
         }
         names.push_back(name);
+        taken << key;
     }
     size_t n = 0;
     for (size_t k = 0; k < comps.list.size(); ++k) {
@@ -655,20 +683,63 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
         if (o.format == QLatin1String("psd")) { // le document avec ses calques, dans l'état de la composition
             img::Document comp = s->doc();
             img::applyCompStates(comp, c, false);
+            comp.comps.lastApplied = c.id;
             QString why;
-            if (!psdfiles::write(path, comp, why)) {
+            if (!psdfiles::write(path, comp, why, nullptr, o.maximize, o.icc)) {
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), why);
                 return {};
             }
             files << path;
             continue;
         }
+        if (o.format == QLatin1String("tif")) { // garde les calques et les compositions, comme le PSD (PhotoCraft #13948)
+            img::Document comp = s->doc();
+            img::applyCompStates(comp, c, false);
+            comp.comps.lastApplied = c.id;
+            imageio::WriteOptions settings;
+            settings.embed = o.icc;
+            settings.tiff = o.tiff;
+            if (o.tiff == img::TiffCompression::Jpeg) {
+                settings.tiffTransparency = false;
+                settings.tiffLayout.jpegQuality = std::clamp(static_cast<int>(std::lround(o.quality)), 0, 12);
+            }
+            QString why;
+            QStringList notes;
+            const QByteArray bytes = imageio::write(comp, o.format, settings, why, &notes);
+            warn(notes);
+            QSaveFile out(path);
+            if (bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+                if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? why : out.errorString());
+                return {};
+            }
+            files << path;
+            continue;
+        }
         QImage image = layerCompImage(s, c.id);
-        if (o.format == QLatin1String("pdf")) {
+        if (const QString kept = o.pdfJpeg ? keptByZipPdf(s->doc()) : QString(); o.format == QLatin1String("pdf") && o.pdfJpeg && kept.isEmpty()) {
+            ArtboardExportOptions one;
+            one.pageDpi = s->doc().resolution;
+            one.quality = o.quality;
+            auto profile = imageio::shownProfile(s->doc());
+            if (!o.icc || (profile && profile->space() != img::IccSpace::Rgb)) {
+                imageio::convertToSrgb(image, profile);
+                profile = nullptr;
+            }
+            img::PdfPage page = pdfPage(image, one, false);
+            if (o.icc) page.profile = profile ? profile : img::IccProfile::builtin("srgb");
+            if (std::ranges::any_of(s->doc().channels, [](const img::AlphaChannel& ch) { return ch.spot && !ch.quickMask; }))
+                warn({ArtboardExport::tr("Les tons directs ne sont pas écrits : un PDF en codage JPEG n'en contient pas.")});
+            if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), {std::move(page)}, documentStem(s).toStdString())) {
+                if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
+                return {};
+            }
+        } else if (o.format == QLatin1String("pdf")) {
             // Comme Enregistrer sous : les textes et les formes simples du haut restent en vecteurs
             img::Document comp = s->doc();
             img::applyCompStates(comp, c, false);
             const PdfSaveResult pdf = documentToPdf(comp, o.icc);
+            if (!kept.isEmpty()) warn({ArtboardExport::tr("Codage ZIP, et non JPEG, pour garder %1.").arg(kept)});
+            warn(pdf.warnings);
             QFile out(path);
             if (pdf.bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(pdf.bytes) != pdf.bytes.size()) {
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
@@ -686,7 +757,7 @@ bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
 {
     if (s->doc().comps.list.empty()) return false;
     // La boîte de Photoshop : Destination, Préfixe du nom de fichier, Sélection uniquement, Index, Type de fichier,
-    // Inclure le profil ICC, Qualité
+    // Inclure le profil ICC, puis les options du type choisi, gardées pour chaque type (PhotoCraft #13949)
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("layerCompsToFilesDialog"));
     dlg.setWindowTitle(ArtboardExport::tr("Compositions de calques vers fichiers"));
@@ -719,26 +790,69 @@ bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
     form->addRow(QString(), index);
     const fileexport::FormatFields fields(form, key, QStringLiteral("comps"));
     auto* type = fields.type;
-    auto* quality = qualityBox(settings.value(key + QStringLiteral("Quality"), 8).toInt());
-    auto* qualityLabel = new QLabel(ArtboardExport::tr("Qualité :"));
-    const auto syncQuality = [=] {
-        const QString f = type->currentData().toString();
-        quality->setEnabled(f == QLatin1String("jpg") || f == QLatin1String("pdf"));
-        qualityLabel->setEnabled(quality->isEnabled());
+    // Codage d'un PDF, compression d'un TIFF, qualité du JPEG (une décimale), et compatibilité d'un PSD
+    auto* encoding = new QComboBox;
+    encoding->setObjectName(QStringLiteral("compsEncoding"));
+    encoding->addItem(ArtboardExport::tr("ZIP"), false);
+    encoding->addItem(ArtboardExport::tr("JPEG"), true);
+    encoding->setCurrentIndex(settings.value(key + QStringLiteral("PdfJpeg"), false).toBool() ? 1 : 0);
+    auto* compression = new QComboBox;
+    compression->setObjectName(QStringLiteral("compsTiffCompression"));
+    compression->addItem(ArtboardExport::tr("Sans"), int(img::TiffCompression::None));
+    compression->addItem(QStringLiteral("LZW"), int(img::TiffCompression::Lzw));
+    compression->addItem(QStringLiteral("ZIP"), int(img::TiffCompression::Deflate));
+    const img::Document& doc = s->doc();
+    if (img::supportsTiffJpeg(doc.color.format, doc.width()) && std::ranges::none_of(doc.channels, [](const img::AlphaChannel& c) { return !c.quickMask; }))
+        compression->addItem(ArtboardExport::tr("JPEG (fond blanc)"), int(img::TiffCompression::Jpeg));
+    compression->setCurrentIndex(std::max(0, compression->findData(settings.value(key + QStringLiteral("TiffCompression"), int(img::TiffCompression::None)))));
+    // Une qualité pour chaque type qui en a une
+    QHash<QString, QDoubleSpinBox*> qualities;
+    const auto addQuality = [&](const QString& format, const QString& name) {
+        auto* box = new QDoubleSpinBox;
+        box->setObjectName(name);
+        box->setRange(0, 12);
+        box->setDecimals(1);
+        box->setValue(settings.value(key + (format == QLatin1String("jpg") ? QStringLiteral("Quality") : QStringLiteral("Quality-") + format), 8).toDouble());
+        qualities.insert(format, box);
     };
-    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncQuality);
-    syncQuality();
-    form->addRow(qualityLabel, quality);
+    addQuality(QStringLiteral("jpg"), QStringLiteral("compsQuality"));
+    addQuality(QStringLiteral("pdf"), QStringLiteral("compsPdfQuality"));
+    addQuality(QStringLiteral("tif"), QStringLiteral("compsTiffQuality"));
+    auto* maximize = new QCheckBox(ArtboardExport::tr("Maximiser la compatibilité"));
+    maximize->setObjectName(QStringLiteral("compsMaximize"));
+    maximize->setChecked(settings.value(key + QStringLiteral("Maximize"), true).toBool());
+    form->addRow(ArtboardExport::tr("Codage :"), encoding);
+    form->addRow(ArtboardExport::tr("Compression TIFF :"), compression);
+    for (auto* box : std::as_const(qualities)) form->addRow(ArtboardExport::tr("Qualité :"), box);
+    form->addRow(QString(), maximize);
+    const auto syncType = [=] {
+        const QString f = type->currentData().toString();
+        form->setRowVisible(encoding, f == QLatin1String("pdf"));
+        form->setRowVisible(compression, f == QLatin1String("tif"));
+        form->setRowVisible(maximize, f == QLatin1String("psd"));
+        for (auto it = qualities.begin(); it != qualities.end(); ++it) form->setRowVisible(it.value(), f == it.key());
+        qualities[QStringLiteral("pdf")]->setEnabled(encoding->currentData().toBool());
+        qualities[QStringLiteral("tif")]->setEnabled(compression->currentData().toInt() == int(img::TiffCompression::Jpeg));
+    };
+    for (QComboBox* box : {type, encoding, compression}) QObject::connect(box, &QComboBox::currentIndexChanged, &dlg, syncType);
+    syncType();
     form->addRow(new QLabel(ArtboardExport::tr("Précisez le format et l'emplacement d'enregistrement de chaque composition de calques.")));
     form->addRow(runButtons(dlg));
-    if (dlg.exec() != QDialog::Accepted) return false;
-    const QString dir = dest->text();
-    if (!QDir(dir).exists() && (dir.isEmpty() || !QDir().mkpath(dir))) {
-        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), ArtboardExport::tr("Le dossier « %1 » n'existe pas.").arg(dir));
-        return false;
+    // Une destination absente n'est jamais créée ; la boîte reste ouverte avec ses réglages (PhotoCraft #13953)
+    while (true) {
+        if (dlg.exec() != QDialog::Accepted) return false;
+        if (!dest->text().trimmed().isEmpty() && QDir(dest->text()).exists()) break;
+        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"),
+                             dest->text().trimmed().isEmpty() ? ArtboardExport::tr("Indiquez une destination.") : ArtboardExport::tr("Le dossier « %1 » n'existe pas.").arg(dest->text()));
     }
+    const QString dir = dest->text();
     settings.setValue(key + QStringLiteral("Dir"), dir);
-    settings.setValue(key + QStringLiteral("Quality"), quality->value());
+    settings.setValue(key + QStringLiteral("Quality"), qualities[QStringLiteral("jpg")]->value());
+    settings.setValue(key + QStringLiteral("Quality-pdf"), qualities[QStringLiteral("pdf")]->value());
+    settings.setValue(key + QStringLiteral("Quality-tif"), qualities[QStringLiteral("tif")]->value());
+    settings.setValue(key + QStringLiteral("PdfJpeg"), encoding->currentData());
+    settings.setValue(key + QStringLiteral("TiffCompression"), compression->currentData());
+    settings.setValue(key + QStringLiteral("Maximize"), maximize->isChecked());
     LayerCompExportOptions o;
     o.options = fields.save();
     o.icc = fields.icc->isChecked();
@@ -746,18 +860,28 @@ bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
     o.prefix = prefix->text();
     o.format = type->currentData().toString();
     o.index = index->isChecked();
-    o.quality = quality->value();
+    if (const auto* box = qualities.value(o.format)) o.quality = box->value();
+    o.pdfJpeg = encoding->currentData().toBool();
+    o.tiff = static_cast<img::TiffCompression>(compression->currentData().toInt());
+    o.maximize = maximize->isChecked();
     if (selectedOnly->isChecked() && selected) o.comps = {selected};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
-    const QStringList files = exportLayerCompsToFiles(s, o, &error);
+    QStringList warnings;
+    const QStringList files = exportLayerCompsToFiles(s, o, &error, &warnings);
     QApplication::restoreOverrideCursor();
     if (!error.isEmpty()) {
         QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), error);
         return false;
     }
+    // Comme Photoshop, le document reste sur la dernière composition exportée, un état d'historique pour chacune (PhotoCraft)
+    std::vector<uint32_t> applied = o.comps;
+    if (applied.empty())
+        for (const img::LayerComp& c : s->doc().comps.list) applied.push_back(c.id);
+    for (const uint32_t id : applied)
+        s->editLayers([id](img::Document& d) { return img::applyLayerComp(d, id); }, QCoreApplication::translate("LayerCompsPanel", "Appliquer la composition de calques"), true);
     QMessageBox::information(parent, ArtboardExport::tr("Compositions de calques vers fichiers"),
                              ArtboardExport::tr("Le script Compositions de calques vers fichiers a abouti (%n fichier(s)).", nullptr,
-                                                static_cast<int>(files.size())));
+                                                static_cast<int>(files.size())) + inkNote(warnings));
     return true;
 }

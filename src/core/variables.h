@@ -105,6 +105,9 @@ struct DataExportNaming {
 bool dataSetFileNames(const Variables& vars, const std::string& documentName, const DataExportNaming& naming, std::vector<std::string>& names,
                       std::pair<std::string, std::string>& collision);
 
+// Un nom de périphérique Windows (CON, NUL, COM1…) reçoit un « _ » avant son extension
+std::string portableDeviceName(const std::string& name);
+
 // ---------------------------------------------------------------------------------------------- application
 
 // Une image de remplacement lue : son document (sa composition est l'image), ou une erreur ; missing : le fichier n'existe pas

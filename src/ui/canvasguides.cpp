@@ -433,10 +433,12 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
         const double step = extras_.prefs.gridPixels(extent, session_->doc().resolution) / std::max(1, extras_.prefs.subdivisions);
         consider(std::round(v / step) * step);
     }
-    if ((kinds & SnapBounds) && extras_.snapBounds) {
-        consider(0);
+    if (kinds & (SnapBounds | SnapCenter) && extras_.snapBounds) {
         consider(extent / 2);
-        consider(extent);
+        if (kinds & SnapBounds) {
+            consider(0);
+            consider(extent);
+        }
     }
     if ((kinds & SnapLayers) && extras_.snapLayers)
         for (int i = 0; i < doc.layerCount(); ++i)
@@ -502,8 +504,10 @@ std::vector<img::Rect> CanvasWidget::sliceTargets() const
 QPointF CanvasWidget::snapPoint(QPointF d) const
 {
     if (!extras_.snap) return d;
-    // Rangée et Colonne : les repères et la grille seulement (PhotoCraft #28579)
-    const int kinds = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee ? SnapGuides | SnapGrid : SnapAll;
+    // Rangée et Colonne : les repères et la grille seulement (PhotoCraft #28579). Une forme que l'on dessine : aussi le centre du
+    // document et les tranches, ni ses bords, ni les autres calques (#16864, #19816)
+    const bool row = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
+    const int kinds = row ? SnapGuides | SnapGrid : ToolState::shapeTool(tools_->tool) ? SnapGuides | SnapGrid | SnapCenter | SnapSlices : SnapAll;
     const auto x = snapValue(d.x(), true, kinds, {{d.y(), d.y()}}), y = snapValue(d.y(), false, kinds, {{d.x(), d.x()}});
     return {x.value_or(d.x()), y.value_or(d.y())};
 }

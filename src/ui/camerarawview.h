@@ -28,7 +28,12 @@ class CameraRawPreview : public QWidget
     const QImage& image() const { return proxyImage_.rgb; }
     const std::vector<float>& original() const { return proxy_; }
     void diagnostic(int side);
-    void setGamma(float gamma) { gamma_ = gamma; }
+    void setGamma(float gamma)
+    {
+        gamma_ = gamma;
+        toned_.clear();
+    }
+    int toneRuns() const { return toneRuns_; } // développements de la lumière et des tons, pour les essais
     double zoom() const;
     bool refined() const { return !detail_.rgb.isNull(); }
     int probes() const { return int(points_.size()); }
@@ -79,6 +84,9 @@ class CameraRawPreview : public QWidget
     img::Rect bounds_;
     QSize size_, proxySize_;
     std::vector<float> proxy_, developed_;
+    std::vector<float> toned_; // l'aperçu après la lumière et les tons, tant que leurs réglages ne changent pas
+    img::CameraRaw tonedFor_;
+    int toneRuns_ = 0;
     std::shared_ptr<const img::ColorTransform> toScreen_, toLab_;
     Frame proxyImage_, detail_;
     QImage overlay_;

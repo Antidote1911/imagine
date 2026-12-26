@@ -1,6 +1,6 @@
 // Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis… (boîte de PhotoCraft) : le type de paramètre
-// prédéfini en haut (Formes, Formes personnalisées, Motifs, Outils), la liste de ses éléments, que l'on renomme (double-clic ou
-// menu du clic droit) et supprime (menu, touche Suppr ou corbeille sous la liste) ; Charger… (formes .abr) et Terminé.
+// prédéfini en haut (Formes, Formes personnalisées, Motifs, Contours, Outils ; Ctrl+1 à Ctrl+5), la liste de ses éléments, que l'on renomme (double-clic ou
+// menu du clic droit) et supprime (menu, touche Suppr ou corbeille sous la liste) ; Charger… (formes .abr, motifs .pat, contours .shc) et Terminé.
 #pragma once
 
 #include <QDialog>
@@ -12,7 +12,7 @@ class QPushButton;
 class PresetManagerDialog : public QDialog {
     Q_OBJECT
 public:
-    enum Kind { Brushes, CustomShapes, Patterns, Tools };
+    enum Kind { Brushes, CustomShapes, Patterns, Contours, Tools };
     explicit PresetManagerDialog(QWidget* parent = nullptr);
 
     // Pour les tests et les menus : mêmes opérations que la boîte

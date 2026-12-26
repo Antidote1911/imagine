@@ -53,6 +53,7 @@ struct Preferences {
     // 3 bas gauche, 4 bas droite (PhotoCraft #18999)
     int transformationValues = 2;
     bool showReferencePoint = false; // transformation manuelle : le point de référence est montré
+    bool toolGroupsOnHover = true; // « Afficher les groupes d’outils au survol dans la barre d’outils »
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;
     bool arrowsRotateTip = true;       // ← et → tournent la pointe de la forme

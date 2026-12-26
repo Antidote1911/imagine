@@ -105,6 +105,7 @@
 #include "core/stylepresets.h"
 #include "core/psd/asl.h"
 #include "core/psd/pat.h"
+#include "core/psd/shc.h"
 #include "core/psd/abr.h"
 #include "core/psd/grd.h"
 #include "core/psd/vogk.h"
@@ -1192,6 +1193,32 @@ static void testCameraRaw()
         CHECK((sky(242, 250) - sky(20, 80)) * 255 < 3);
         const float hazy = 0.2126f * (0.4f * t + air * (1 - t)) + 0.7152f * (0.5f * t + air * (1 - t)) + 0.0722f * (0.8f * t + air * (1 - t));
         CHECK(sky(20, 80) < hazy - 0.02f);
+    }
+    // Développer la lumière et les tons, puis le reste, donne les pixels d'un seul développement (PhotoCraft #32312)
+    {
+        const int w = 48, h = 32;
+        Px px(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            px[i * 4] = float(i % w) / w;
+            px[i * 4 + 1] = float(i / w) / h;
+            px[i * 4 + 2] = float(i * 7 % 101) / 101;
+            px[i * 4 + 3] = 1;
+        }
+        CameraRaw p;
+        p.temperature = 15, p.tint = -10, p.exposure = 0.6f, p.shadowTint = 20, p.dehaze = 25;
+        p.calibrationHue[0] = 20, p.calibrationSat[1] = 30;
+        p.highlights = -40, p.shadows = 50, p.contrast = 25, p.whites = 40, p.blacks = -20, p.texture = 30, p.clarity = 40;
+        p.vibrance = 20, p.saturation = 30, p.curveLights = 20, p.hslHue[1] = 20, p.gradeShadows.sat = 15;
+        p.sharpenAmount = 60, p.noiseLuminance = 30, p.noiseColor = 30, p.vignetteAmount = -30, p.grainAmount = 25;
+        for (const bool floating : {false, true}) {
+            Px whole = px, parts = px;
+            cameraRawDevelop(whole, w, h, p, {}, floating);
+            const auto [tone, rest] = cameraRawSplit(p);
+            CHECK(!tone.isIdentity() && !rest.isIdentity() && tone.vibrance == 0 && rest.exposure == 0);
+            cameraRawDevelop(parts, w, h, tone, {}, true);
+            cameraRawDevelop(parts, w, h, rest, {}, floating);
+            CHECK(whole == parts);
+        }
     }
     // Courbes par points venues de l'extérieur
     {
@@ -28276,6 +28303,34 @@ static void testExactStacks()
     CHECK(near(v({2, 5}, StackStat::Summation), 7));
 }
 
+// Contours de Photoshop (.shc) : aller-retour, version 1, fichiers coupés
+static void testShc()
+{
+    using namespace img::psd;
+    const img::FxContour cone{"Cône", {{0.f, 0.f}, {128 / 255.f, 1.f}, {1.f, 0.f}}, true};
+    const Bytes bytes = writeShc({cone});
+    const ShcRead back = readShc(bytes);
+    CHECK(back.error.empty() && back.contours.size() == 1);
+    CHECK(back.contours[0].name == cone.name && back.contours[0].points == cone.points && back.contours[0].corners);
+    // Version 1 : pas de caractère lisse, et un nom dont le compte oublie le zéro final
+    Writer w;
+    w.tag("8BFS");
+    w.u16(1);
+    for (const uint32_t v : {1u, 1u, 2u}) w.u32(v);
+    for (const int v : {int('O'), int('K'), 0, 2, 0, 0, 255, 255}) w.u16(static_cast<uint16_t>(v));
+    w.u32(0);
+    w.u32(255);
+    const ShcRead old = readShc(w.out);
+    CHECK(old.contours.size() == 1 && old.contours[0].name == "OK" && !old.contours[0].corners && old.contours[0].points.size() == 2);
+    for (size_t cut = 0; cut < bytes.size(); ++cut) {
+        const ShcRead part = readShc(View(bytes).first(cut));
+        CHECK(!part.error.empty() && part.contours.empty());
+    }
+    Bytes other = bytes;
+    other[3] = 'X';
+    CHECK(!readShc(other).error.empty());
+}
+
 static void testPat()
 {
     using namespace img::psd;
@@ -49168,6 +49223,7 @@ static void testFrequencySeparation()
     X(testExactClipMatteSeams) \
     X(testExactPatterns) \
     X(testPat) \
+    X(testShc) \
     X(testExactPatternLayers) \
     X(testExactSmartObjects) \
     X(testExactStacks) \

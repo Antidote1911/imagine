@@ -14,6 +14,7 @@
 #include "measurementlogpanel.h"
 #include "propertiespanel.h"
 #include "propertylinkdialog.h"
+#include "docksizes.h"
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
@@ -638,6 +639,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         workspace_ = QStringLiteral("essentials");
     setWorkspaceLocked(settings.value(QStringLiteral("workspace/locked"), false).toBool());
     refreshWorkspaceMenu();
+    new DockSizes(dm_);
     fitIconColumn();
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
     createHome();
@@ -1291,6 +1293,7 @@ void MainWindow::createDocks()
         return DocumentArea::ViewSize{QSizeF(d.width(), d.height()), canvas->placedZoom(), canvas->chromeSize()};
     };
     area_->documentOf = [](const QWidget* view) -> const void* { return static_cast<const CanvasWidget*>(view)->session(); };
+    area_->nameOf = [](const QWidget* view) { return static_cast<const CanvasWidget*>(view)->session()->title(); };
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
@@ -1910,7 +1913,7 @@ void MainWindow::createDocks()
     connect(timeline, &ads::CDockWidget::viewToggled, this, [this](bool open) {
         if (!open) timelinePanel_->stop();
     });
-    if (auto* split = qobject_cast<QSplitter*>(timelineArea->parentWidget())) split->setSizes({10'000, timelinePanel_->sizeHint().height()});
+    if (auto* split = qobject_cast<QSplitter*>(timelineArea->parentWidget())) split->setSizes({10'000, std::max(154, timelinePanel_->minimumSizeHint().height())}); // PhotoCraft #28298
     timeline->toggleView(false);
     // Formes : panneau flottant, fermé par défaut ; un clic choisit la forme de l'outil Forme personnalisée
     auto* shapes = new ShapePicker;
@@ -12683,6 +12686,7 @@ QWidget* MainWindow::adjustmentsPanel()
             button->setIconSize(QSize(18, 18));
             button->setAutoRaise(true);
             button->setToolTip(tr("Créer un calque de réglage %1").arg(tr(b.tip)));
+            button->setProperty("adjustmentTip", button->toolTip());
             button->setObjectName(QStringLiteral("adjust-%1").arg(static_cast<int>(b.kind)));
             const K kind = b.kind;
             button->setProperty("adjustmentKind", int(kind));
@@ -15372,7 +15376,11 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         for (QToolButton* b : adjustmentButtons_) {
             const auto kind = static_cast<img::Adjustment::Kind>(b->property("adjustmentKind").toInt());
-            b->setEnabled(!s || adjustmentLayerRefusal(f, kind).isEmpty());
+            // Grisé avec sa raison, sans document aussi (PhotoCraft #27419) ; l'info-bulle d'origine revient ensuite
+            const QString why = s ? adjustmentLayerRefusal(f, kind) : tr("Aucun document n’est ouvert.");
+            b->setEnabled(why.isEmpty());
+            const QString tip = b->property("adjustmentTip").toString();
+            b->setToolTip(why.isEmpty() ? tip : tip + QLatin1Char('\n') + why);
         }
         // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
         refuse("file.export.saveForWebLegacy", {Multichannel});
@@ -18845,6 +18853,7 @@ void MainWindow::applyPreferences()
     }
     tools_.wheelZooms = prefs_.wheelZooms;
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
+    toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);
     tools_.animatedZoom = prefs_.animatedZoom;
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
