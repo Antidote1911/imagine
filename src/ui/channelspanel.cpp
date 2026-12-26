@@ -474,7 +474,7 @@ void ChannelsPanel::rebuild()
     load_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
     save_->setEnabled(doc.hasSelection());
     add_->setEnabled(doc.color.format.mode != img::ColorMode::Bitmap); // PhotoCraft : un bitmap n'a pas d'autre couche
-    remove_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
+    remove_->setEnabled(session_->alphaTarget() >= 0 ? session_->canDeleteChannel(session_->alphaTarget()) : maskTarget);
     building_ = false;
     list_->doItemsLayout();
     list_->verticalScrollBar()->setValue(scrolled);
@@ -634,7 +634,7 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
             }
             const std::string name = session_->doc().channels[static_cast<size_t>(k)].name;
             if (session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = name});
-        })->setEnabled(k >= 0 || mask);
+        })->setEnabled(k >= 0 ? session_->canDeleteChannel(k) : mask);
         menu.addSeparator();
         menu.addAction(tr("Nouvelle couche…"), this, [this] { emit newChannelRequested(); })->setEnabled(add_->isEnabled());
         menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());

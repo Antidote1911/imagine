@@ -656,6 +656,8 @@ public:
     // La copie seule, inversée ou non, et sa réception ici, venue d'un document de même taille
     std::optional<img::AlphaChannel> channelCopy(int c, const QString& name, bool invert) const;
     bool receiveChannel(img::AlphaChannel channel);
+    // Un document Multicouche garde sa dernière couche ; le mode Masque ne compte pas (PhotoCraft #28412)
+    bool canDeleteChannel(int k) const;
     bool deleteChannel(int k);
     bool setChannelOptions(int k, const img::AlphaChannel& options, const QString& label); // nom, couleur, opacité
     QString nextChannelName() const;              // « Alpha 1 », « Alpha 2 »…

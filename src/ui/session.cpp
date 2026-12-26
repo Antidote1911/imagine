@@ -8848,9 +8848,16 @@ bool Session::duplicateChannel(int c, const QString& name)
     return copy && receiveChannel(std::move(*copy));
 }
 
-bool Session::deleteChannel(int k)
+bool Session::canDeleteChannel(int k) const
 {
     if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
+    if (doc_.color.format.mode != img::ColorMode::Multichannel || doc_.channels[static_cast<size_t>(k)].quickMask) return true;
+    return std::ranges::count_if(doc_.channels, [](const img::AlphaChannel& c) { return !c.quickMask; }) > 1;
+}
+
+bool Session::deleteChannel(int k)
+{
+    if (!canDeleteChannel(k)) return false;
     if (doc_.channels[static_cast<size_t>(k)].quickMask) {
         toggleQuickMask(); // la corbeille du panneau Couches rend la sélection, comme Q (#19852)
         return true;

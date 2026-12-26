@@ -82308,6 +82308,8 @@ private slots:
         QVERIFY(s.deleteChannel(1));
         QCOMPARE(s.alphaTarget(), 0); // sinon la dernière
         QVERIFY(s.doc().channels[0].visible);
+        QVERIFY(!s.canDeleteChannel(0) && !s.deleteChannel(0)); // la seule encre reste (PhotoCraft #28412)
+        QCOMPARE(names(), QStringLiteral("C"));
         s.setChannelVisible(base, false);
         QVERIFY(s.doc().channels[0].visible);
         s.toggleQuickMask();
