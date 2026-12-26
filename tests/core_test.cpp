@@ -15489,6 +15489,23 @@ static void testFilters()
     img::offset(o2, 4, 1, 1, 0, img::Undefined::Wrap, none);
     img::offset(o3, 4, 1, 1, 0, img::Undefined::Repeat, none);
     CHECK(o1[3] == 0 && o1[4] == off[0] && o2[0] == off[12] && o3[0] == off[0] && o3[4] == off[0]);
+    // Sous une sélection, la Translation déplace toute la zone de travail ; la sélection ne fait que masquer (PhotoCraft #31289)
+    for (const auto u : {img::Undefined::Wrap, img::Undefined::Repeat, img::Undefined::Fill}) {
+        img::Layer whole;
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 40; ++x) whole.pixels.fillRect({x, y, 1, 1}, {static_cast<uint8_t>(x * 6), static_cast<uint8_t>(y * 12), 0, 255});
+        img::Layer part = whole;
+        const img::Layer before = whole;
+        const auto move = [&](img::Layer& l, const img::Mask& sel) {
+            img::applyFilter(l, {0, 0, 40, 20}, sel, false, [&](FloatImage& px, int w, int h, int, int) { img::offset(px, w, h, 5, 2, u, none); }, false, img::FilterReach::Canvas);
+        };
+        move(whole, {});
+        move(part, img::Mask::rect(40, 20, {10, 5, 20, 10}));
+        bool same = part.pixels.pixel(10, 5) == before.pixels.pixel(5, 3); // un pixel pris hors de la sélection
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 40; ++x) same = same && part.pixels.pixel(x, y) == (x >= 10 && x < 30 && y >= 5 && y < 15 ? whole : before).pixels.pixel(x, y);
+        CHECK(same);
+    }
     // Mosaïque : cellules alignées sur le document
     FloatImage mos = flat(4, 1, 0, 0, 0);
     mos[0] = 1;
