@@ -12182,6 +12182,65 @@ static void testShadowsHighlights()
         const std::pair<int, int> want[] = {{92, 16370}, {98, 14439}, {99, 12146}, {100, 30891}, {101, 30403}, {102, 30146}, {108, 29979}};
         for (const auto& [x, v] : want) CHECK(std::abs(im[12 * w + x][0] * 32768 - v) / 32768 * 255 < 6);
     }
+    // Rayon aussi grand que l'image ou plus (PhotoCraft #26557) : les valeurs de Photoshop sur l'image de 512 × 256, à l'échelle
+    // 1 ou 2, au lieu de glisser vers la simple moyenne
+    {
+        const auto levels = [](int scale, const ShadowsHighlights& p) {
+            static constexpr int greys[8] = {0, 16, 48, 80, 128, 176, 224, 255};
+            static constexpr int colours[8][3] = {{60, 20, 20}, {20, 60, 20}, {40, 40, 90}, {120, 60, 30}, {200, 60, 60}, {60, 200, 60}, {220, 200, 120}, {230, 180, 200}};
+            static constexpr int points[12][2] = {{176, 160}, {216, 160}, {248, 160}, {256, 160}, {264, 160}, {336, 160}, {96, 96}, {160, 96}, {224, 96}, {288, 96}, {352, 96}, {416, 96}};
+            const int w = 512 * scale, h = 256 * scale;
+            std::vector<std::array<float, 4>> im(static_cast<size_t>(w) * static_cast<size_t>(h));
+            for (size_t i = 0; i < im.size(); ++i) {
+                const int x = static_cast<int>(i % static_cast<size_t>(w)) / scale, y = static_cast<int>(i / static_cast<size_t>(w)) / scale;
+                const int grey = y < 64 ? x / 2 : y < 128 ? greys[x / 64] : x < 256 ? 40 : 200;
+                for (size_t c = 0; c < 3; ++c) im[i][c] = static_cast<float>(y < 192 ? grey : colours[x / 64][c]) / 255.0f;
+                im[i][3] = 1;
+            }
+            img::shadowsHighlightsPixels(im, w, h, p);
+            std::array<int, 12> out{};
+            for (size_t k = 0; k < 12; ++k) out[k] = static_cast<int>(std::lround(im[static_cast<size_t>((points[k][1] * w + points[k][0]) * scale)][0] * 255));
+            return out;
+        };
+        struct Case {
+            int scale;
+            float shadows, highlights; // rayon de celui des deux qui est à 100 %
+            int within;
+            std::array<int, 12> want;
+        };
+        const Case cases[] = {
+            {1, 30, 0, 4, {129, 118, 94, 208, 204, 201, 83, 138, 137, 144, 179, 224}},   {1, 100, 0, 4, {105, 94, 84, 208, 205, 202, 71, 122, 125, 143, 179, 224}},
+            {1, 1000, 0, 4, {106, 106, 104, 207, 202, 202, 67, 115, 126, 147, 181, 225}}, {1, 2500, 0, 3, {109, 108, 108, 207, 202, 202, 67, 115, 127, 147, 181, 225}},
+            {2, 1000, 0, 4, {105, 102, 100, 207, 203, 202, 65, 114, 125, 145, 181, 225}}, {1, 0, 2500, 4, {39, 39, 39, 171, 138, 137, 16, 46, 75, 109, 128, 157}}};
+        for (const Case& c : cases) {
+            ShadowsHighlights p;
+            p.shadowAmount = c.shadows > 0 ? 100 : 0, p.highlightAmount = c.highlights > 0 ? 100 : 0;
+            if (c.shadows > 0) p.shadowRadius = c.shadows;
+            if (c.highlights > 0) p.highlightRadius = c.highlights;
+            const auto got = levels(c.scale, p);
+            for (size_t k = 0; k < 12; ++k) CHECK(std::abs(got[k] - c.want[k]) <= c.within);
+        }
+        // Une image unie, même d'un pixel de large, ne dépend pas du Rayon
+        for (const auto& [w, h] : {std::pair{1, 1}, {2, 1}, {1, 7}, {300, 3}}) {
+            std::array<float, 2> got{};
+            for (size_t k = 0; k < 2; ++k) {
+                std::vector<std::array<float, 4>> im(static_cast<size_t>(w * h), {0.2f, 0.2f, 0.2f, 1});
+                img::shadowsHighlightsPixels(im, w, h, {.shadowAmount = 100, .shadowRadius = k ? 2500.0f : 0.0f});
+                got[k] = im[0][0];
+            }
+            CHECK(std::abs(got[0] - got[1]) < 0.01f);
+        }
+        // D'un calcul à l'autre, un petit pas du Rayon ne fait pas de saut
+        const auto four = [](float radius) {
+            std::vector<std::array<float, 4>> im{{0.2f, 0.2f, 0.2f, 1}, {0.8f, 0.8f, 0.8f, 1}, {0.2f, 0.2f, 0.2f, 1}, {0.8f, 0.8f, 0.8f, 1}};
+            img::shadowsHighlightsPixels(im, 2, 2, {.shadowAmount = 100, .shadowTone = 100, .shadowRadius = radius, .blackClip = 0, .whiteClip = 0});
+            return im;
+        };
+        for (const auto& [below, above] : {std::pair{0.4376f, 0.4378f}, {0.8752f, 0.8754f}}) {
+            const auto a = four(below), b = four(above);
+            for (size_t i = 0; i < 4; ++i) CHECK(std::abs(a[i][0] - b[i][0]) < 0.02f);
+        }
+    }
     // Virage HDR (tests de PhotoCraft) : une rampe reste croissante et va jusqu'au blanc ; une courbe inversée
     // inverse les tons
     {

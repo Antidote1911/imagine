@@ -1701,56 +1701,185 @@ void gaussBlurImpl(std::vector<float>& buf, int w, int h, int n, float sigma)
     });
 }
 
-// Luminosité de voisinage qui respecte les bords (filtre bilatéral par niveaux, Durand et Dorsey)
+// Un axe de l'image, divisé en cases de la grille réduite
+struct GridAxis {
+    struct Between {
+        size_t from, to;
+        float share; // de la seconde
+    };
+    std::vector<size_t> ends;     // le pixel après le dernier de chaque case
+    std::vector<Between> between; // par pixel, les deux cases entre lesquelles sa valeur s'interpole
+
+    // Des cases de d pixels
+    static GridAxis even(size_t n, size_t d)
+    {
+        GridAxis axis;
+        const size_t cells = (n + d - 1) / d;
+        for (size_t k = 1; k <= cells; ++k) axis.ends.push_back(std::min(k * d, n));
+        axis.between.reserve(n);
+        for (size_t x = 0; x < n; ++x) {
+            const float f = std::clamp((static_cast<float>(x) + 0.5f) / static_cast<float>(d) - 0.5f, 0.0f, static_cast<float>(cells - 1)), whole = std::floor(f);
+            const auto k = static_cast<size_t>(whole);
+            axis.between.push_back({k, std::min(k + 1, cells - 1), f - whole});
+        }
+        return axis;
+    }
+
+    // Pour une gaussienne qui déborde largement de l'image : le premier et le dernier pixel ont chacun leur case, car ils valent
+    // pour tout ce qui est au-dehors
+    static GridAxis withBorders(size_t n, float sigma)
+    {
+        GridAxis axis;
+        const size_t d = std::clamp<size_t>(static_cast<size_t>(sigma) / 4, 1, std::max<size_t>(n / 32, 1));
+        axis.ends.push_back(1);
+        for (size_t x = 1; x + 1 < n; x += d) axis.ends.push_back(std::min(x + d, n - 1));
+        if (n > 1) axis.ends.push_back(n);
+        const std::vector<size_t> centres = axis.doubledCentres();
+        const size_t last = centres.size() - 1;
+        axis.between.reserve(n);
+        for (size_t x = 0, k = 0; x < n; ++x) {
+            while (k < last && centres[k + 1] <= 2 * x) ++k;
+            const size_t next = std::min(k + 1, last);
+            axis.between.push_back({k, next, next > k ? static_cast<float>(2 * x - centres[k]) / static_cast<float>(centres[next] - centres[k]) : 0.0f});
+        }
+        return axis;
+    }
+
+    // Deux fois le centre de chaque case : un nombre entier de pixels
+    std::vector<size_t> doubledCentres() const
+    {
+        std::vector<size_t> out;
+        size_t start = 0;
+        for (const size_t end : ends) out.push_back(start + end - 1), start = end;
+        return out;
+    }
+
+    struct Kernel {
+        size_t first; // la première case qu'atteint la gaussienne autour de celle-ci
+        std::vector<float> weights;
+    };
+    // Les cases du bord comptent aussi pour les pixels au-delà d'elles, qui répètent le bord
+    std::vector<Kernel> kernels(float sigma) const
+    {
+        const std::vector<size_t> centres = doubledCentres();
+        const size_t last = centres.size() - 1;
+        const auto reach = static_cast<size_t>(std::ceil(8 * sigma)); // 4 σ, en demi-pixels
+        std::vector<double> gauss(centres[last] + reach + 3);
+        for (size_t i = 0; i < gauss.size(); ++i) {
+            const double u = static_cast<double>(i) / static_cast<double>(sigma);
+            gauss[i] = std::exp(-0.125 * u * u);
+        }
+        std::vector<double> tail = gauss; // la somme de gauss depuis chaque rang, d'un pixel entier à l'autre
+        for (size_t i = tail.size() - 2; i-- > 0;) tail[i] += tail[i + 2];
+        std::vector<Kernel> out;
+        out.reserve(centres.size());
+        for (const size_t o : centres) {
+            Kernel k{0, {}};
+            while (centres[k.first] + reach < o) ++k.first;
+            for (size_t i = k.first; i <= last && centres[i] <= o + reach; ++i) {
+                double w = gauss[o > centres[i] ? o - centres[i] : centres[i] - o];
+                if (i == 0) w += tail[o + 2];
+                if (i == last) w += tail[centres[last] - o + 2];
+                k.weights.push_back(static_cast<float>(w));
+            }
+            out.push_back(std::move(k));
+        }
+        return out;
+    }
+};
+
+// Floute la grille des couples (luminosité pondérée, poids) par les noyaux de ses colonnes, puis de ses lignes
+void blurWithBorders(std::vector<float>& grid, const std::vector<GridAxis::Kernel>& columns, const std::vector<GridAxis::Kernel>& rows)
+{
+    const size_t w = columns.size(), h = rows.size();
+    std::vector<float> across(grid.size(), 0.0f);
+    for (size_t y = 0; y < h; ++y)
+        for (size_t x = 0; x < w; ++x) {
+            float sum = 0, weight = 0;
+            const float* cell = &grid[2 * (y * w + columns[x].first)];
+            for (const float k : columns[x].weights) sum += cell[0] * k, weight += cell[1] * k, cell += 2;
+            across[2 * (y * w + x)] = sum;
+            across[2 * (y * w + x) + 1] = weight;
+        }
+    std::fill(grid.begin(), grid.end(), 0.0f);
+    for (size_t y = 0; y < h; ++y) {
+        float* const out = &grid[2 * y * w];
+        const float* from = &across[2 * rows[y].first * w];
+        for (const float k : rows[y].weights) {
+            for (size_t i = 0; i < 2 * w; ++i) out[i] += from[i] * k;
+            from += 2 * w;
+        }
+    }
+}
+
+// La moyenne de lum sous une gaussienne de sigma, pondérée par la ressemblance à guide (filtre bilatéral par niveaux, Durand et
+// Dorsey). borders : poids exacts, et cases à part pour le bord, pour une gaussienne à peu près aussi large que l'image
+std::vector<float> edgeAwareAverage(const std::vector<float>& lum, const std::vector<float>& guide, int w, int h, float sigma, bool borders)
+{
+    constexpr int kLevels = 17;
+    const int d = std::max(static_cast<int>(std::floor(sigma / 4)), 1);
+    const auto axis = [&](int n) { return borders ? GridAxis::withBorders(static_cast<size_t>(n), sigma) : GridAxis::even(static_cast<size_t>(n), static_cast<size_t>(d)); };
+    const GridAxis columns = axis(w), rows = axis(h);
+    std::vector<GridAxis::Kernel> across, down;
+    if (borders) across = columns.kernels(sigma), down = rows.kernels(sigma);
+    const size_t width = static_cast<size_t>(w), rw = columns.ends.size(), rh = rows.ends.size(), cells = rw * rh;
+    const float step = 1.0f / (kLevels - 1);
+    std::vector<float> avg(kLevels * cells);
+    parallelFor(kLevels, [&](size_t k) {
+        const float g = static_cast<float>(k) * step; // un voisin ne compte plus à un écart de 1
+        std::vector<float> buf(2 * cells, 0.0f);
+        const float* l = lum.data();
+        for (size_t cy = 0, y = 0; cy < rh; ++cy)
+            for (; y < rows.ends[cy]; ++y) {
+                float* c = &buf[2 * cy * rw];
+                for (size_t cx = 0, x = 0; cx < rw; ++cx, c += 2)
+                    for (; x < columns.ends[cx]; ++x, ++l) {
+                        const float wgt = std::max(1 - std::abs(*l - g), 0.0f);
+                        c[0] += wgt * *l;
+                        c[1] += wgt;
+                    }
+            }
+        if (borders) blurWithBorders(buf, across, down);
+        else gaussBlurImpl(buf, static_cast<int>(rw), static_cast<int>(rh), 2, sigma / static_cast<float>(d));
+        for (size_t i = 0; i < cells; ++i) avg[k * cells + i] = buf[2 * i + 1] > 1e-6f ? buf[2 * i] / buf[2 * i + 1] : g;
+    });
+    std::vector<float> out(lum.size());
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const GridAxis::Between& v = rows.between[y];
+        for (size_t x = 0; x < width; ++x) {
+            const GridAxis::Between& u = columns.between[x];
+            const auto at = [&](size_t k) {
+                const float* a = &avg[k * cells];
+                const float top = a[v.from * rw + u.from] + (a[v.from * rw + u.to] - a[v.from * rw + u.from]) * u.share;
+                const float bot = a[v.to * rw + u.from] + (a[v.to * rw + u.to] - a[v.to * rw + u.from]) * u.share;
+                return top + (bot - top) * v.share;
+            };
+            const float t = std::min(std::clamp(guide[y * width + x], 0.0f, 1.0f) / step, kLevels - 1 - 1e-4f);
+            const auto k = static_cast<size_t>(std::floor(t));
+            const float f = t - static_cast<float>(k);
+            out[y * width + x] = at(k) * (1 - f) + at(k + 1) * f;
+        }
+    });
+    return out;
+}
+
+// Luminosité de voisinage qui respecte les bords
 std::vector<float> neighbourhood(const std::vector<float>& lum, int w, int h, float radius)
 {
-    constexpr float kSpatial = 1.1424f, kGuide = 1.3559f, kRange = 1.0152f;
-    constexpr int kLevels = 17;
+    constexpr float kSpatial = 1.1424f, kGuide = 1.3559f;
     std::vector<float> guide = lum;
     gaussBlurImpl(guide, w, h, 1, kGuide);
     const float sigma = kSpatial * radius;
     if (sigma < 0.3f) return guide;
-    const int d = std::max(static_cast<int>(std::floor(sigma / 4)), 1);
-    const int rw = (w + d - 1) / d, rh = (h + d - 1) / d;
-    const size_t cells = static_cast<size_t>(rw) * rh;
-    const float step = 1.0f / (kLevels - 1);
-    std::vector<float> avg(kLevels * cells);
-    parallelFor(kLevels, [&](size_t k) {
-        const float g = k * step;
-        std::vector<float> buf(2 * cells, 0.0f);
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                const float l = lum[static_cast<size_t>(y) * w + x];
-                const float wgt = std::max(1 - std::abs(l - g) / kRange, 0.0f);
-                const size_t c = 2 * (static_cast<size_t>(y / d) * rw + x / d);
-                buf[c] += wgt * l;
-                buf[c + 1] += wgt;
-            }
-        gaussBlurImpl(buf, rw, rh, 2, sigma / d);
-        for (size_t i = 0; i < cells; ++i) avg[k * cells + i] = buf[2 * i + 1] > 1e-6f ? buf[2 * i] / buf[2 * i + 1] : g;
-    });
-    std::vector<float> out(lum.size());
-    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        const int y = static_cast<int>(yy);
-        const float fy = std::clamp((y + 0.5f) / d - 0.5f, 0.0f, static_cast<float>(rh - 1));
-        const int y0 = static_cast<int>(std::floor(fy)), y1 = std::min(y0 + 1, rh - 1);
-        const float ty = fy - y0;
-        for (int x = 0; x < w; ++x) {
-            const float fx = std::clamp((x + 0.5f) / d - 0.5f, 0.0f, static_cast<float>(rw - 1));
-            const int x0 = static_cast<int>(std::floor(fx)), x1 = std::min(x0 + 1, rw - 1);
-            const float tx = fx - x0;
-            const auto at = [&](int k) {
-                const float* a = &avg[k * cells];
-                const float top = a[y0 * rw + x0] + (a[y0 * rw + x1] - a[y0 * rw + x0]) * tx;
-                const float bot = a[y1 * rw + x0] + (a[y1 * rw + x1] - a[y1 * rw + x0]) * tx;
-                return top + (bot - top) * ty;
-            };
-            const float t = std::min(std::clamp(guide[static_cast<size_t>(y) * w + x], 0.0f, 1.0f) / step, kLevels - 1 - 1e-4f);
-            const int k = static_cast<int>(std::floor(t));
-            const float f = t - k;
-            out[static_cast<size_t>(y) * w + x] = at(k) * (1 - f) + at(k + 1) * f;
-        }
-    });
+    // Au-delà de l'image, ses pixels du bord se répètent. Une gaussienne à peu près aussi large que l'image voit surtout ceux-là :
+    // il leur faut des cases à eux et des poids exacts, sinon le résultat glisse vers la simple moyenne (PhotoCraft #26557). Du
+    // quart à la moitié du petit côté, un calcul passe à l'autre peu à peu, sans saut d'un Rayon au suivant
+    const float wide = std::clamp(4 * sigma / static_cast<float>(std::min(w, h)) - 1, 0.0f, 1.0f);
+    std::vector<float> out = edgeAwareAverage(lum, guide, w, h, sigma, wide == 1);
+    if (wide > 0 && wide < 1) {
+        const std::vector<float> exact = edgeAwareAverage(lum, guide, w, h, sigma, true);
+        for (size_t i = 0; i < out.size(); ++i) out[i] += (exact[i] - out[i]) * wide;
+    }
     return out;
 }
 
