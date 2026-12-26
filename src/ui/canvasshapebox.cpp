@@ -202,12 +202,22 @@ void CanvasWidget::shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods)
         update();
         return;
     }
-    // Un coin garde les proportions, le long de sa diagonale ; un côté étire son axe ; Alt : autour du centre
+    // Un côté étire son axe ; Alt : autour du centre. Le coin d'un seul calque de forme suit le pointeur, Maj garde les
+    // proportions (PhotoCraft #33299) ; celui de plusieurs calques ou d'un trait les garde toujours, le long de sa diagonale
     const QRectF& b = d.box.bounds;
     const QPointF h = boxHandle(b, d.part), a = alt ? b.center() : boxHandle(b, (d.part + 4) % 8), v = h - a;
     const bool snaps = extras_.snap && !(mods & Qt::ControlModifier);
     double sx = 1, sy = 1;
-    if (d.part % 2 == 0) {
+    if (d.part % 2 == 0 && d.box.layers.size() == 1 && !d.box.line && !(mods & Qt::ShiftModifier)) {
+        const QPointF to = h + (at - d.press);
+        const auto stretch = [&](double from, double span, double value, bool vertical) {
+            if (std::abs(span) < 1e-9) return 1.0;
+            if (const auto t = snaps ? snapValue(value, vertical, SnapAll) : std::nullopt) value = *t;
+            return std::clamp((value - from) / span, kMinScale, kMaxScale);
+        };
+        sx = stretch(a.x(), v.x(), to.x(), true);
+        sy = stretch(a.y(), v.y(), to.y(), false);
+    } else if (d.part % 2 == 0) {
         const double len2 = QPointF::dotProduct(v, v);
         double k = len2 > 1e-12 ? QPointF::dotProduct(h + (at - d.press) - a, v) / len2 : 1;
         if (snaps) {

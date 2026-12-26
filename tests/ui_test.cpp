@@ -93889,7 +93889,7 @@ private slots:
         put(img::liveRect(100, 100, 200, 100, {}));
         w.setTool(Tool::PathSelection);
         const int steps = s->history().index();
-        // Un clic sur une poignée ne change rien ; un côté étire un axe, un coin garde les proportions, en un état
+        // Un clic sur une poignée ne change rien ; un côté étire un axe, en un état
         QTest::mouseClick(c, Qt::LeftButton, {}, at({300, 150}));
         QCOMPARE(s->history().index(), steps);
         drag({300, 150}, {400, 170});
@@ -93897,8 +93897,18 @@ private slots:
         QCOMPARE(s->history().index(), steps + 1);
         QCOMPARE(QString::fromStdString(s->history().label(steps + 1)), QStringLiteral("Transformer le tracé"));
         s->undo();
-        drag({300, 200}, {400, 250});
+        // Le coin suit le pointeur ; Maj garde les proportions (PhotoCraft #33299)
+        drag({300, 200}, {400, 220});
+        QVERIFY(live() && std::abs(live()->rect[2] - 300) < 1e-6 && std::abs(live()->rect[3] - 120) < 1e-6);
+        s->undo();
+        drag({300, 200}, {400, 250}, Qt::ShiftModifier);
         QVERIFY(live() && std::abs(live()->rect[2] - 300) < 1e-6 && std::abs(live()->rect[3] - 150) < 1e-6);
+        s->undo();
+        drag({300, 200}, {400, 220}, Qt::ShiftModifier);
+        QVERIFY(live() && std::abs(live()->rect[2] - 2 * live()->rect[3]) < 1e-6);
+        s->undo();
+        drag({300, 200}, {320, 230}, Qt::AltModifier); // autour du centre
+        QVERIFY(live() && std::abs(live()->rect[0] - 80) < 1e-6 && std::abs(live()->rect[1] - 70) < 1e-6 && std::abs(live()->rect[2] - 240) < 1e-6);
         s->undo();
         drag({300, 150}, {320, 150}, Qt::AltModifier); // autour du centre
         QVERIFY(live() && live()->rect == (std::array<double, 4>{80, 100, 240, 100}));
