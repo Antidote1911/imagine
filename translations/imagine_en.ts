@@ -19583,6 +19583,14 @@ Do you want to continue?</translation>
         <source>Les plans de travail sont réunis sur une seule page.</source>
         <translation>The artboards are combined on a single page.</translation>
     </message>
+    <message>
+        <source>Un PDF de plans de travail ne garde pas les annotations.</source>
+        <translation>A PDF of artboards does not keep notes.</translation>
+    </message>
+    <message>
+        <source>Un PDF/X ne garde pas les annotations.</source>
+        <translation>A PDF/X does not keep notes.</translation>
+    </message>
 </context>
 <context>
     <name>PluginPreview</name>

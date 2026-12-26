@@ -76878,6 +76878,26 @@ private slots:
         QVERIFY(!w.importNotes(empty));
         QVERIFY(told);
         QVERIFY(target->doc().notes.empty());
+        // Enregistré en PDF, le document y laisse ses annotations : importables, et jamais dessinées dans l'image rouverte ;
+        // un PDF de plans de travail les laisse de côté et le dit (PhotoCraft #11796)
+        if (img::pdfImportAvailable()) {
+            src->doc().color.setProfile(img::IccProfile::builtin("srgb"));
+            const PdfSaveResult saved = documentToPdf(src->doc());
+            QVERIFY(saved.error.isEmpty() && saved.bytes.contains("/Subtype /Text"));
+            const QString pdf = dir.filePath(QStringLiteral("notes.pdf"));
+            QFile file(pdf);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(saved.bytes) == saved.bytes.size());
+            file.close();
+            QVERIFY(w.importNotes(pdf));
+            QCOMPARE(target->doc().notes.size(), size_t(1));
+            QCOMPARE(target->doc().notes[0].text, std::string("Bonjour"));
+            QVERIFY(std::abs(target->doc().notes[0].position.x - 20) < 0.1 && std::abs(target->doc().notes[0].position.y - 10) < 0.1);
+            QVERIFY(w.openFile(pdf));
+            const img::Document& back = w.currentSession()->doc();
+            std::vector<uint8_t> px(static_cast<size_t>(back.width()) * static_cast<size_t>(back.height()) * 4);
+            back.composite(back.bounds(), px.data(), back.width() * 4);
+            QVERIFY(std::ranges::all_of(px, [](uint8_t v) { return v >= 254; }));
+        }
     }
 
     // Fichier › Ouvrir les parties EXR… (PhotoCraft) : la boîte liste les parties, la première en couleurs cochée ;

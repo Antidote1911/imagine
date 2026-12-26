@@ -58,6 +58,8 @@ namespace {
 using namespace pdfsyntax;
 
 // Écriture la plus courte qui redonne le même nombre, sans exposant
+constexpr double kNoteIcon = 20; // côté de l'icône d'une annotation, en points
+
 std::string num(double v)
 {
     char buf[400];
@@ -285,6 +287,9 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         kids += (k ? " " : "") + std::to_string(first[k]) + " 0 R";
     }
     const size_t firstProfile = fontObject + 3 + (labels ? 1 : 0);
+    // Les annotations viennent après tout le reste : sans elles, le fichier ne change pas d'un octet
+    size_t nextNote = firstProfile + profiles.size() + (plates ? 1 : 0) + (title.empty() ? 0 : 1);
+    std::vector<std::string> notes;
     // L'espace de couleur d'une page : son profil, sinon celui du périphérique
     const auto device = [](int channels) { return std::string(channels == 1 ? "/DeviceGray" : channels == 4 ? "/DeviceCMYK" : "/DeviceRGB"); };
     const auto space = [&](const PdfImagePage& p) {
@@ -303,10 +308,31 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         for (size_t s = 0; s < p.plates.size(); ++s) images += " /Sp" + std::to_string(s) + " " + std::to_string(page + 2 + !p.px.empty() + s) + " 0 R";
         const double scale = p.sheet ? 1 : 72.0 / std::max(1.0, p.dpi);
         const double w = p.sheet ? p.sheet->width : p.width * scale, h = p.sheet ? p.sheet->height : p.height * scale;
+        std::string annots;
+        if (!p.sheet && p.height > 0) {
+            // Placées par la hauteur telle qu'elle est écrite, arrondie : relues par elle, elles reviennent où elles étaient
+            const double high = std::round(h * 100) / 100, unit = high / p.height;
+            for (const Note& n : p.notes) {
+                const double left = n.position.x * unit, top = high - n.position.y * unit;
+                if (!std::isfinite(left) || !std::isfinite(top)) continue;
+                const std::string at = std::to_string(nextNote), popup = std::to_string(nextNote + 1);
+                nextNote += 2;
+                std::string words = n.text;
+                std::ranges::replace(words, '\n', '\r'); // un PDF sépare les paragraphes par un retour chariot
+                const auto level = [](uint8_t v) { return fixed(v / 255.0, 3); };
+                notes.push_back("<< /Type /Annot /Subtype /Text /Rect [" + fixed(left, 3) + " " + fixed(top - kNoteIcon, 3) + " " + fixed(left + kNoteIcon, 3) + " " +
+                                fixed(top, 3) + "] /Contents <FEFF" + utf16Hex(utf32(words)) + "> /T <FEFF" + utf16Hex(utf32(n.author)) + "> /C [" + level(n.color.r) + " " +
+                                level(n.color.g) + " " + level(n.color.b) + "] /Name /Comment /F 28 /Open false /Popup " + popup + " 0 R >>");
+                // La fenêtre du texte : 240 × 140 pixels, à droite de l'icône et 20 pixels plus bas (PhotoCraft)
+                notes.push_back("<< /Type /Annot /Subtype /Popup /Parent " + at + " 0 R /Rect [" + fixed(left + 20 * unit, 3) + " " + fixed(top - 160 * unit, 3) + " " +
+                                fixed(left + 260 * unit, 3) + " " + fixed(top - 20 * unit, 3) + "] /F 28 /Open false >>");
+                annots += (annots.empty() ? "" : " ") + at + " 0 R " + popup + " 0 R";
+            }
+        }
         object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + fixed(w, 2) + " " + fixed(h, 2) + "] /Resources << /XObject <<" + images + " >> /Font << /FSelect " +
                std::to_string(fontObject) + " 0 R >>" + (p.plates.empty() ? std::string() : " /ExtGState << /GS0 " + std::to_string(firstProfile + profiles.size()) + " 0 R >>") +
                (p.profile ? " /ColorSpace << /CS0 " + space(p) + " >>" : std::string()) + " >> /Contents " + std::to_string(page + 1) +
-               " 0 R >>");
+               " 0 R" + (annots.empty() ? std::string() : " /Annots [" + annots + "]") + " >>");
         // Une page blanche explicite : tous les lecteurs montrent du papier
         std::string content = "q ";
         if (p.sheet && !p.sheet->background.empty()) color(content, p.sheet->background, false, p.profile != nullptr);
@@ -358,6 +384,7 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     if (plates) object(kPdfOverprint);
     if (!title.empty()) object("<< /Title <FEFF" + utf16Hex(utf32(title)) + "> >>");
     const size_t info = title.empty() ? 0 : offsets.size();
+    for (const std::string& n : notes) object(n);
     const size_t xref = pdf.size();
     const std::string size = std::to_string(offsets.size() + 1);
     pdf += "xref\n0 " + size + "\n0000000000 65535 f \n";

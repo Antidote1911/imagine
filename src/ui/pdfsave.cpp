@@ -199,6 +199,7 @@ PdfSaveResult documentToPdfX(const img::Document& doc, const img::PdfXOptions& o
     r.warnings << PdfSave::tr("Le PDF est aplati : les calques, les masques modifiables et la transparence ne sont pas gardés.");
     if (std::ranges::any_of(doc.childrenOf(-1), [&](int k) { return doc.layer(k).artboard.has_value(); }))
         r.warnings << PdfSave::tr("Les plans de travail sont réunis sur une seule page.");
+    if (!doc.notes.empty()) r.warnings << PdfSave::tr("Un PDF/X ne garde pas les annotations.");
     QStringList inks;
     for (const img::AlphaChannel& c : doc.channels)
         if (c.spot && !c.quickMask) inks << QString::fromStdString(c.name);
@@ -251,6 +252,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
             return r;
         }
         r.warnings << PdfSave::tr("Chaque plan de travail donne une page ; ses textes et ses formes deviennent des pixels.");
+        if (!doc.notes.empty()) r.warnings << PdfSave::tr("Un PDF de plans de travail ne garde pas les annotations.");
     } else {
         // Du haut vers le bas, jusqu'au premier calque qui dépend de ce qu'il a dessous
         img::Document backdrop = doc;
@@ -282,6 +284,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
         }
         img::PdfImagePage page = pageOf(backdrop, backdrop.bounds(), embed);
         page.vectors = std::move(vectors);
+        page.notes = doc.notes;
         pages.push_back(std::move(page));
     }
     std::string xmp = img::documentXmp(doc);

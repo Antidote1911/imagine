@@ -6,6 +6,7 @@
 #pragma once
 
 #include "color.h"
+#include "document.h"
 #include "layer.h"
 
 #include <array>
@@ -16,8 +17,6 @@
 #include <vector>
 
 namespace img {
-
-class Document;
 
 struct PdfPathElement {
     enum class Kind : uint8_t { Move, Line, Cubic, Close };
@@ -85,6 +84,7 @@ struct PdfImagePage {
     std::string label;                 // étiquette de page (UTF-8) ; vide : le numéro
     std::vector<PdfVectorLayer> vectors; // du bas vers le haut
     std::vector<PdfPlate> plates;        // la première imprimée dessous
+    std::vector<Note> notes;             // annotations de texte, à leur place dans l'image ; ignorées avec une feuille
 };
 
 // Police de sélection : au plus 255 caractères différents

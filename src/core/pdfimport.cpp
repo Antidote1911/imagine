@@ -141,6 +141,7 @@ namespace {
     X(FPDFAnnot_GetSubtype) \
     X(FPDFAnnot_HasKey) \
     X(FPDFAnnot_SetAP) \
+    X(FPDFAnnot_SetFlags) \
     X(FPDFPage_CloseAnnot) \
     X(FPDFPage_GetAnnot) \
     X(FPDFPage_GetAnnotCount) \
@@ -224,6 +225,7 @@ struct Closer {
     void operator()(FPDF_DOCUMENT d) const { fn.FPDF_CloseDocument(d); }
     void operator()(FPDF_PAGE p) const { fn.FPDF_ClosePage(p); }
     void operator()(FPDF_BITMAP b) const { fn.FPDFBitmap_Destroy(b); }
+    void operator()(FPDF_ANNOTATION a) const { fn.FPDFPage_CloseAnnot(a); }
 };
 template <class T> using Owned = std::unique_ptr<std::remove_pointer_t<T>, Closer>;
 
@@ -277,8 +279,7 @@ bool readPdfNotes(const uint8_t* data, size_t size, std::vector<Note>& notes, do
     };
     const int count = std::min(fn.FPDFPage_GetAnnotCount(page.get()), 100000);
     for (int i = 0; i < count; ++i) {
-        const std::unique_ptr<std::remove_pointer_t<FPDF_ANNOTATION>, void (*)(FPDF_ANNOTATION)> annot(
-            fn.FPDFPage_GetAnnot(page.get(), i), [](FPDF_ANNOTATION a) { fn.FPDFPage_CloseAnnot(a); });
+        const Owned<FPDF_ANNOTATION> annot(fn.FPDFPage_GetAnnot(page.get(), i));
         if (!annot || fn.FPDFAnnot_GetSubtype(annot.get()) != FPDF_ANNOT_TEXT) continue;
         if (fn.FPDFAnnot_GetFlags(annot.get()) & (FPDF_ANNOT_FLAG_HIDDEN | FPDF_ANNOT_FLAG_NOVIEW) || fn.FPDFAnnot_HasKey(annot.get(), "State")) continue;
         FS_RECTF r{};
@@ -397,6 +398,12 @@ PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptio
                   h = static_cast<int>(pagePixels(sizes[static_cast<size_t>(k)].second, dpi));
         const Owned<FPDF_PAGE> page(fn.FPDF_LoadPage(pdf.get(), number - 1));
         std::vector<uint8_t> px(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+        // Une note sans dessin à elle n'est pas de l'image : PDFium en inventerait l'icône ; elle s'importe à part (readPdfNotes)
+        for (int i = 0, n = page ? std::min(fn.FPDFPage_GetAnnotCount(page.get()), 100000) : 0; i < n; ++i) {
+            const Owned<FPDF_ANNOTATION> annot(fn.FPDFPage_GetAnnot(page.get(), i));
+            const FPDF_ANNOTATION_SUBTYPE type = annot ? fn.FPDFAnnot_GetSubtype(annot.get()) : FPDF_ANNOT_UNKNOWN;
+            if ((type == FPDF_ANNOT_TEXT || type == FPDF_ANNOT_POPUP) && !fn.FPDFAnnot_HasKey(annot.get(), "AP")) fn.FPDFAnnot_SetFlags(annot.get(), FPDF_ANNOT_FLAG_HIDDEN);
+        }
         // Fond transparent : ce que la page ne peint pas reste vide
         const Owned<FPDF_BITMAP> bitmap(page ? fn.FPDFBitmap_CreateEx(w, h, FPDFBitmap_BGRA, px.data(), w * 4) : nullptr);
         if (!bitmap) return fail(fill(translate("core", "La page %1 du PDF n'a pas pu être lue."), {std::to_string(number)}));

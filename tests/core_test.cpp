@@ -9978,6 +9978,33 @@ static void testPdfNotes()
     CHECK(notes[0].position.x == 20 && notes[0].position.y == 10);
     bool outside = false;
     CHECK(placeNotes(notes, 400, 200, height, outside) && !outside && notes[0].position.x == 40 && notes[0].position.y == 20);
+    // Écrites à l'enregistrement, elles se relisent telles quelles, à toute résolution et à côté d'un profil et d'un titre
+    // (PhotoCraft pdf/notes_tests.rs) ; sans elles, le fichier ne change pas
+    for (const double dpi : {72.0, 300.0, 350.0}) {
+        PdfImagePage page;
+        page.width = 600, page.height = 10 * static_cast<int>(dpi / 72);
+        page.dpi = dpi;
+        page.px.assign(static_cast<size_t>(page.width * page.height * 3), 255);
+        page.profile = IccProfile::builtin("srgb");
+        const std::string plain = documentPdf({page}, "<x/>", "Été");
+        CHECK(plain.find("/Annot") == std::string::npos);
+        page.notes = {{.author = "Bo Ström", .color = {51, 153, 255, 255}, .text = "línea 2 ✓\nsecond line", .position = {292, 7}}, {.position = {582, 3}}};
+        const std::string out = documentPdf({page}, "<x/>", "Été");
+        std::vector<Note> got;
+        double high = 0;
+        bool out_ = false;
+        CHECK(readPdfNotes(reinterpret_cast<const uint8_t*>(out.data()), out.size(), got, high) && placeNotes(got, page.width, page.height, high, out_));
+        CHECK(got.size() == 2 && !out_);
+        for (size_t i = 0; i < got.size() && i < page.notes.size(); ++i) {
+            CHECK(got[i].text == page.notes[i].text && got[i].author == page.notes[i].author && got[i].color == page.notes[i].color);
+            CHECK(std::abs(got[i].position.x - page.notes[i].position.x) < 0.1 && std::abs(got[i].position.y - page.notes[i].position.y) < 0.1);
+        }
+        CHECK(pdfPageCount(reinterpret_cast<const uint8_t*>(out.data()), out.size()) == 1);
+        // Chaque objet est là où la table le dit
+        const size_t xref = std::stoul(out.substr(out.rfind("startxref\n") + 10)), rows = out.find(" f \n", xref) + 4;
+        const size_t count = std::stoul(out.substr(out.find("/Size ", xref) + 6));
+        for (size_t k = 1; k < count; ++k) CHECK(out.compare(std::stoul(out.substr(rows + 20 * (k - 1), 10)), std::to_string(k).size() + 7, std::to_string(k) + " 0 obj\n") == 0);
+    }
 }
 
 static void testProjectionBounds()
