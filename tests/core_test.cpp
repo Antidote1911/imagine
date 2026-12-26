@@ -16273,6 +16273,28 @@ static void testFilters()
     CHECK(sb[1 * 4] < 0.25f && sb[4 * 4] < 0.3f && sb[5 * 4] > 0.85f);
     img::smartBlur(sbEdge, 10, 1, 2, 25, 2, img::SmartBlurMode::EdgeOnly);
     CHECK(sbEdge[4 * 4] == 1 && sbEdge[2 * 4] == 0);
+    // Un contour a un pixel de large, à gauche ou au-dessus ; Incrustation le pose sur l'image floutée (PhotoCraft #31986, #31987)
+    CHECK(sbEdge[5 * 4] == 0);
+    for (const bool down : {false, true}) {
+        const int w = down ? 3 : 20, h = down ? 20 : 3;
+        FloatImage steps = flat(w, h, 0.5f, 0.5f, 0.5f); // 0,40 et 0,47 en alternance, puis un bord franc à 10
+        for (int i = 0; i < w * h; ++i) {
+            const int k = down ? i / w : i % w;
+            for (int c = 0; c < 3; ++c) steps[static_cast<size_t>(i * 4 + c)] = k >= 10 ? 0.9f : k % 2 ? 0.47f : 0.4f;
+        }
+        FloatImage lines = steps, over = steps, soft = steps;
+        img::smartBlur(lines, w, h, 3, 25, 0, img::SmartBlurMode::EdgeOnly);
+        img::smartBlur(over, w, h, 3, 25, 0, img::SmartBlurMode::OverlayEdge);
+        img::smartBlur(soft, w, h, 3, 25, 0, img::SmartBlurMode::Normal);
+        bool thin = true, blurred = true;
+        for (int i = 0; i < w * h; ++i) {
+            const bool edge = (down ? i / w : i % w) == 9;
+            const auto p = static_cast<size_t>(i) * 4;
+            thin = thin && lines[p] == (edge ? 1.f : 0.f);
+            blurred = blurred && over[p] == (edge ? 1.f : soft[p]);
+        }
+        CHECK(thin && blurred && std::abs(soft[static_cast<size_t>(down ? 4 * w : 4) * 4] - 0.4f) > 0.01f);
+    }
     // L'alpha reste tel quel (PhotoCraft #31988)
     FloatImage faded = flat(10, 1, 0.5f, 0.5f, 0.5f);
     for (int x = 0; x < 10; ++x) faded[x * 4 + 3] = static_cast<float>(x) / 9;
@@ -29768,7 +29790,7 @@ static void testExactFilters()
     smartBlur(c2, k2, {ColorMode::Cmyk, SampleType::U16}, 3, 1, 1, 40, 2, SmartBlurMode::Normal);
     CHECK(near(k2[0], .1f) && near(k2[8], .9f) && c2[0] > .2f && near(c2[8], .2f));
     smartBlur(cmy, black, {ColorMode::Cmyk, SampleType::U16}, 3, 1, 1, 40, 2, SmartBlurMode::EdgeOnly);
-    CHECK(near(black[8], 0) && near(cmy[8], 0) && black[0] + cmy[0] > .9f);
+    CHECK(near(black[4], 0) && near(cmy[4], 0) && black[0] + cmy[0] > .9f && black[8] + cmy[8] > .9f); // le contour est à gauche du bord
     // Flou de l'objectif : sans borne à 1, et l'éclaircie retire de l'encre
     FloatImage hot(5 * 5 * 4, 4), none;
     for (size_t i = 3; i < hot.size(); i += 4) hot[i] = 1;

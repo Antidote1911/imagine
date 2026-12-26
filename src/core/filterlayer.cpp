@@ -158,7 +158,7 @@ int FilterLayer::reach() const
         return reach;
     }
     case Mosaic: return static_cast<int>(a) - 1;
-    case SmartBlur: return more[0] == 0 ? static_cast<int>(std::ceil(a)) : 1;
+    case SmartBlur: return more[0] == 1 ? 1 : static_cast<int>(std::ceil(a)); // Contour seul lit un voisin
     case Custom: return 2;
     case ColorHalftone: return static_cast<int>(std::ceil(1.5f * a)) + 2; // d'un pixel au centre de son point, puis à ses cinq prélèvements
     case Pointillize: return static_cast<int>(std::ceil(0.8f * a)) + 2;   // le plus grand point

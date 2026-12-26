@@ -2163,10 +2163,14 @@ void smartBlurOn(FloatImage& px, FloatImage* black, const std::array<float, 4>& 
                 std::copy_n(c.data(), 3, o);
                 if (k) k[0] = k[1] = k[2] = c[3];
             };
-            if (mode != SmartBlurMode::Normal) {
-                const bool edge = differs(at(x + 1, y)) || differs(at(x, y + 1)) || differs(at(x - 1, y)) || differs(at(x, y - 1));
-                if (edge) paint(white);
-                else if (mode == SmartBlurMode::EdgeOnly) paint(dark);
+            // Un contour d'un pixel de large : celui dont le voisin de droite ou du dessous diffère, en blanc, sur du noir ou sur
+            // l'image floutée (PhotoCraft #31986, #31987)
+            if (mode != SmartBlurMode::Normal && (differs(at(x + 1, y)) || differs(at(x, y + 1)))) {
+                paint(white);
+                continue;
+            }
+            if (mode == SmartBlurMode::EdgeOnly) {
+                paint(dark);
                 continue;
             }
             float acc[4] = {}, accInk = 0;
