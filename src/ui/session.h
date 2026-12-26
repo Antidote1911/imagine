@@ -965,8 +965,11 @@ public:
     bool setClippingPath(int index, double flatness);
     int clippingPath() const; // le rang du tracé de détourage, ou -1
     // Sélection d'après le tracé (« Définir une sélection »)
-    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op);
+    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs = {});
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
+    img::Mask pathArea(int index, double feather, bool antialias, const std::vector<int>& subs); // vide : rien à remplir
+    // Avec l'état source du panneau Historique ; rend la raison d'un refus
+    QString fillPathHistory(int index, const img::FillOptions& options, double feather, bool antialias, const std::vector<int>& subs = {});
     bool fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
                   const std::vector<int>& subs = {}); // subs : seuls ces composants (vide : tout le tracé)
     img::Path pathForPainting(int index, const std::vector<int>& subs);
@@ -1050,7 +1053,7 @@ public:
     // Edition › Remplir, contenu « Historique » (règles de PhotoCraft) : la cible (calque, masque ou couche alpha) prend
     // dans la sélection ce qu'elle était dans la source de la Forme d'historique. Un calque que la source n'a pas y est
     // transparent (l'arrière-plan : blanc, #17465). Rend la raison d'un refus, vide si c'est fait.
-    QString fillHistory(const img::FillOptions& options, const QString& label);
+    QString fillHistory(const img::FillOptions& options, const QString& label, const img::Mask* area = nullptr); // area : au lieu de la sélection
     bool fillHistoryUsable() const; // une source de la taille, du mode et de la profondeur du document (#17464)
     // Options d'historique (menu du panneau Historique), gardées dans les réglages
     enum class HistoryOption { FirstSnapshot, SnapshotOnSave, NonLinear, NewSnapshotDialog, VisibilityUndoable };

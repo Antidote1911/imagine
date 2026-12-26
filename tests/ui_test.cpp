@@ -16720,6 +16720,9 @@ private slots:
             emit panel->actionRequested(PathsPanel::Action::Fill, true);
             if (accept) s->undo();
         };
+        // Un tracé sans surface ne remplit rien : ici, un triangle
+        s->pathAt(index)->subpaths = {{true, {img::Knot::corner(40, 35), img::Knot::corner(104, 35), img::Knot::corner(104, 65)}}};
+        s->commit(QStringLiteral("Triangle"));
         fill(0, 1, true);
         fill(1, 0, false);
         fill(1, 1, false);
@@ -16728,7 +16731,7 @@ private slots:
         fill(0, 0, false);
         t.clone.slot().source.reset();
         QVERIFY(!canvas->strokePath(part, Tool::CloneStamp, false));
-        QCOMPARE(s->history().index(), step);
+        QCOMPARE(s->history().index(), step + 1);
         QVERIFY(!canvas->isStroking());
     }
 

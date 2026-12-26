@@ -1251,7 +1251,13 @@ void MainWindow::createBars()
         tools_.background = Qt::white;
         colorsChanged();
     });
-    key("Alt+Backspace", [this] { fillWith(tools_.foreground); });
+    key("Alt+Backspace", [this] {
+        // Rien sur un ton direct ciblé quand le calque actif verrouille ses pixels ; le Pinceau et Edition › Remplir y
+        // peignent (PhotoCraft #28475)
+        if (const Session* s = currentSession(); s && s->spotTarget() && s->doc().color.format.mode != img::ColorMode::Multichannel)
+            if (const img::Layer* l = s->doc().activeLayer(); l && l->pixelsLocked()) return;
+        fillWith(tools_.foreground);
+    });
     key("Ctrl+Backspace", [this] { fillWith(tools_.background); });
     // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
     key("Ctrl+Alt+Backspace", [this] {
@@ -8313,7 +8319,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathSelection_ = *chosen;
         }
-        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op)) return;
+        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op, subs)) return;
         record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
         if (dialog && index != Session::kLayerPath) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
         break;
@@ -8321,8 +8327,12 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     case A::Fill: {
         if (!s->pathAt(index) || !canPaint(s)) return;
         PathFillChoice c;
+        const img::ColorMode kind = s->doc().color.format.mode;
+        const bool hard = !s->grayTarget() && (kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap);
         if (dialog) {
-            const auto chosen = askPathFill(this, pathFill_, s->targetHasTransparency());
+            const img::Layer* layer = s->doc().activeLayer();
+            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable(), .hardEdges = hard,
+                                                              .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .subpath = subs.size() == 1});
             if (!chosen) return;
             c = *chosen;
         }
@@ -8341,7 +8351,16 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.mode = c.mode;
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
-        if (!s->fillPath(index, toToolColor(color), o, c.feather, c.antialias, pattern, subs)) return;
+        const bool smooth = c.antialias && !hard;
+        if (c.contents == PathFillChoice::History) {
+            if (const QString why = s->fillPathHistory(index, o, c.feather, smooth, subs); !why.isEmpty()) {
+                QMessageBox::warning(this, tr("Fond du tracé"), why);
+                return;
+            }
+            pathFill_ = dialog ? c : PathFillChoice{};
+            return; // une action n'a pas de code pour ce contenu
+        }
+        if (!s->fillPath(index, toToolColor(color), o, c.feather, smooth, pattern, subs)) return;
         // La boîte rouvre sur le dernier remplissage fait ; le bouton du panneau l'oublie (PhotoCraft #29250)
         pathFill_ = dialog ? c : PathFillChoice{};
         char content = 'f';
@@ -9784,7 +9803,10 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         } else if (!why.isEmpty()) refuse();
         return;
     }
-    s->fill(toToolColor(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
+    img::ToolColor ink = toToolColor(color);
+    if (const int k = s->alphaTarget(); fillContents_ == Gray && k >= 0 && s->doc().channels[static_cast<size_t>(k)].quickMask)
+        ink.light = std::array{img::srgbToLinear(0.5f), img::srgbToLinear(0.5f), img::srgbToLinear(0.5f)}; // la moitié juste en 16 et 32 bits (PhotoCraft #28267)
+    s->fill(ink, options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 
 // Edition › Utiliser comme motif : la zone de la sélection rectangulaire (sinon toute l'image), fusionnée ; la
@@ -17464,10 +17486,16 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({});
     v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
     v.push_back({});
-    v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
+    // Sélection directe : la forme entière qui porte les points choisis, avec le trou qu'un sous-tracé y fait (PhotoCraft)
+    std::vector<int> shape;
+    if (pointed >= 0 && path)
+        for (auto [i, end] = path->componentOf(static_cast<size_t>(pointed)); i < end; ++i) shape.push_back(static_cast<int>(i));
+    v.push_back({QString(), tr("Créer une sélection…"), [this, shape, current] {
+                     if (shape.empty() || current()) pathAction(PathsPanel::Action::Selection, true, shape);
+                 }, has});
     v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
-    const std::vector<int> subs = pointed >= 0 ? std::vector<int>{pointed} : ownShape ? std::vector<int>() : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
-    const bool one = subs.size() == 1;
+    const std::vector<int> subs = pointed >= 0 ? shape : ownShape ? std::vector<int>() : tool == Tool::PathSelection && s->editedPath() == target ? canvas->selectedComponents() : std::vector<int>();
+    const bool one = pointed >= 0 || subs.size() == 1;
     v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
                  [this, subs, pointed, current] {
                      if (pointed < 0 || current()) pathAction(PathsPanel::Action::Fill, true, subs);

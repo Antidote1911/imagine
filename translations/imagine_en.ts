@@ -26478,6 +26478,10 @@ Do you want to continue?</translation>
         <source>Source de la carte :</source>
         <translation>Map Source:</translation>
     </message>
+    <message>
+        <source>Fond du sous-tracé</source>
+        <translation>Fill Subpath</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

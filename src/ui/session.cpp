@@ -4459,8 +4459,16 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     o.lab8 = true;
     if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    img::ToolColor ink = targetColor(color);
+    // Mode Masque d'un document RVB de 16 ou 32 bits : le gris exact de la couleur, 0,30 R + 0,59 V + 0,11 B (PhotoCraft #28216),
+    // et, en Normal, l'opacité au pas de 1/255 sur les pixels entièrement sélectionnés (#28218)
+    if (const int k = alphaTarget(); k >= 0 && !pattern && doc_.channels[static_cast<size_t>(k)].quickMask && doc_.color.format.mode == img::ColorMode::Rgb &&
+                                     doc_.color.format.sample != img::SampleType::U8) {
+        if (const std::optional<img::ToolColor> gray = pencilGray(doc_.color, color)) ink = *gray;
+        if (o.mode == img::BlendMode::Normal && (!doc_.hasSelection() || doc_.selection().sharpRect())) o.opacity = std::round(o.opacity * 255) / 255;
+    }
     const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget())
-                                      : img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o);
+                                      : img::fillColor(*target, doc_.bounds(), ink, doc_.selection(), o);
     return painted(changed, label);
 }
 
@@ -4536,8 +4544,9 @@ bool Session::fillHistoryUsable() const
     return h.hasSource() && h.sourceWidth() == doc_.width() && h.sourceHeight() == doc_.height() && now.mode == then.mode && now.sample == then.sample;
 }
 
-QString Session::fillHistory(const img::FillOptions& options, const QString& label)
+QString Session::fillHistory(const img::FillOptions& options, const QString& label, const img::Mask* area)
 {
+    const img::Mask& where = area ? *area : doc_.selection();
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return tr("La cible ne peut pas être remplie.");
     const img::History& h = history_;
@@ -4567,7 +4576,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     } else if (!src) {
         // Un calque de pixels que la source n'a pas y est transparent ; l'arrière-plan (après Aplatir l'image) y est blanc
         const img::Rgba8 none = layer->background ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 0};
-        painted(img::fillColor(*target, doc_.bounds(), none, doc_.selection(), o), label);
+        painted(img::fillColor(*target, doc_.bounds(), none, where, o), label);
         return {};
     }
     if (!from) return tr("La cible n'existait pas (pixels, masque ou couche) dans cet état d'historique.");
@@ -4575,7 +4584,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
         history_.takeUnreadable();
         return tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé.");
     }
-    painted(img::fillFromPlane(*target, doc_.bounds(), *from, doc_.selection(), o), label);
+    painted(img::fillFromPlane(*target, doc_.bounds(), *from, where, o), label);
     return {};
 }
 
@@ -4922,22 +4931,6 @@ void Session::deletePath(int index, const QString& label)
     pathEdited(label.isEmpty() ? tr("Supprimer le tracé") : label, true, false);
 }
 
-bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op)
-{
-    const img::Path* p = pathAt(index);
-    if (!p || p->empty()) return false;
-    img::Mask shape = img::pathMask(*p, doc_.width(), doc_.height(), antialias);
-    if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
-    // Soustraire ou couper sans sélection : il ne reste rien
-    if (!doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect)) return false;
-    if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
-        setSelection(std::move(shape), tr("Définir une sélection"));
-    } else {
-        combineSelection(shape, op, tr("Définir une sélection"));
-    }
-    return true;
-}
-
 // Les composants subs d'un tracé (vide : tous) ; le premier combine toujours
 static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
 {
@@ -4950,17 +4943,47 @@ static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
     return part;
 }
 
-bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
-                       const std::vector<int>& subs)
+bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs)
+{
+    const img::Path* p = pathAt(index);
+    if (!p || p->empty()) return false;
+    img::Mask shape = img::pathMask(pathPart(*p, subs), doc_.width(), doc_.height(), antialias);
+    if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
+    // Soustraire ou couper sans sélection : il ne reste rien
+    if (!doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect)) return false;
+    if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
+        setSelection(std::move(shape), tr("Définir une sélection"));
+    } else {
+        combineSelection(shape, op, tr("Définir une sélection"));
+    }
+    return true;
+}
+
+img::Mask Session::pathArea(int index, double feather, bool antialias, const std::vector<int>& subs)
 {
     const auto part = pathForPainting(index, subs);
-    img::Plane* target = paintTarget();
-    if (part.empty() || !target || targetLocked()) return false;
+    if (part.empty()) return {};
     img::Mask area = img::pathMask(part, doc_.width(), doc_.height(), antialias);
     if (feather > 0) area = img::featherSelection(area, static_cast<float>(feather), false);
     // Avec une sélection, seule sa partie est remplie
     if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
+    return area;
+}
+
+QString Session::fillPathHistory(int index, const img::FillOptions& options, double feather, bool antialias, const std::vector<int>& subs)
+{
+    const img::Mask area = pathArea(index, feather, antialias, subs);
+    return area.empty() ? QString() : fillHistory(options, tr("Remplir le tracé"), &area);
+}
+
+bool Session::fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
+                       const std::vector<int>& subs)
+{
+    const img::Mask area = pathArea(index, feather, antialias, subs);
+    img::Plane* target = paintTarget();
+    if (area.empty() || !target || targetLocked()) return false;
     img::FillOptions o = options;
+    o.fillRule = o.lab8 = o.preserveTransparency; // avec les zones transparentes conservées, comme Edition › Remplir (PhotoCraft #29234)
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget())

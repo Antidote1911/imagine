@@ -45,13 +45,21 @@ struct PathFillChoice {
     double feather = 0;
     bool antialias = true;
 };
-std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice& last, bool transparency);
+struct PathFillLimits {
+    bool transparency = true; // la cible a une transparence
+    bool history = false;     // l'état source du panneau Historique peut remplir
+    bool hardEdges = false;   // Couleurs indexées, Bitmap : pas de bord lissé (PhotoCraft #29249)
+    bool forced = false;      // pixels transparents verrouillés : case cochée et grisée
+    bool subpath = false;     // un seul composant : « Fond du sous-tracé » (#29254)
+};
+std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice& last, const PathFillLimits& limits);
 
 // « Contour du tracé » : Outil, Simuler la pression
 struct PathStrokeChoice {
-    static constexpr std::array tools = {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::BackgroundEraser, Tool::CloneStamp,
-                                         Tool::PatternStamp, Tool::Healing, Tool::SpotHealing, Tool::HistoryBrush, Tool::Blur, Tool::Sharpen,
-                                         Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::ColorReplacement, Tool::MixerBrush};
+    // Dans l'ordre de PhotoCraft (#29351)
+    static constexpr std::array tools = {Tool::Pencil, Tool::Brush, Tool::Eraser, Tool::BackgroundEraser, Tool::CloneStamp, Tool::PatternStamp,
+                                         Tool::MixerBrush, Tool::Healing, Tool::SpotHealing, Tool::HistoryBrush, Tool::Smudge, Tool::Blur,
+                                         Tool::Sharpen, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::ColorReplacement};
     static bool accepts(Tool t) { return std::find(tools.begin(), tools.end(), t) != tools.end(); }
     Tool tool = Tool::Brush;
     bool simulatePressure = false;
