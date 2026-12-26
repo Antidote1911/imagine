@@ -3846,6 +3846,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  updateActions();
              }});
     h.insert(QStringLiteral("view.patternPreview"), {[this] {
+                 if (!patternPreview_ && patternPreviewRefused()) return;
                  patternPreview_ = !patternPreview_;
                  for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setPatternPreview(patternPreview_);
                  updateActions();
@@ -16056,6 +16057,7 @@ void MainWindow::updateActions()
             QAction* pattern = commands_[QStringLiteral("view.patternPreview")];
             pattern->setCheckable(true);
             pattern->setChecked(patternPreview_);
+            pattern->setEnabled(c && (patternPreview_ || !patternPreviewRefused()));
             // Limites des carreaux : rien à montrer sans l'Aperçu du motif ; cochée par document (PhotoCraft)
             QAction* tiles = commands_[QStringLiteral("view.show.patternPreviewTileBounds")];
             tiles->setCheckable(true);
@@ -16397,6 +16399,13 @@ bool MainWindow::greyedWhileTyping(const QString& id)
         const QLatin1String n(name);
         return row.startsWith(n) && (row.size() == n.size() || row[n.size()] == QLatin1Char('.'));
     });
+}
+
+// Aperçu du motif : impossible à mettre en marche devant des plans de travail (PhotoCraft #32399)
+bool MainWindow::patternPreviewRefused() const
+{
+    const Session* s = currentSession();
+    return s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
 }
 
 bool MainWindow::galleryRefused(const Session* s)

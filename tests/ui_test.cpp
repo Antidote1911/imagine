@@ -39100,6 +39100,20 @@ private slots:
         QVERIFY(!other->patternPreview() && !canvas->patternPreview() && !s->wrapMoves());
         QApplication::processEvents();
         QVERIFY(!tiles->isEnabled()); // rien à montrer sans l'Aperçu du motif
+
+        // Grisé devant des plans de travail ; déjà en marche, il s'éteint encore (PhotoCraft #32399)
+        Session* boards = other->session();
+        QVERIFY(boards->makeArtboard({0, 0, 40, 40}, QStringLiteral("Plan")) >= 0);
+        QTRY_VERIFY(!pattern->isEnabled());
+        boards->undo();
+        QTRY_VERIFY(pattern->isEnabled());
+        pattern->trigger();
+        boards->redo();
+        QCoreApplication::processEvents();
+        QVERIFY(pattern->isEnabled() && pattern->isChecked());
+        pattern->trigger();
+        QTRY_VERIFY(!pattern->isEnabled());
+        QVERIFY(!other->patternPreview());
     }
 
     // Pages de Paramètres de forme utiles à l'outil, cadres polygonaux pleins, Seuil rétabli
