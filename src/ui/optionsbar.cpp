@@ -3299,17 +3299,14 @@ QWidget* OptionsBar::transformPage()
         return [this, horizontal](TransformState& t, double v) {
             double s = v / 100;
             if (std::fabs(s) < 1e-3) s = s < 0 ? -1e-3 : 1e-3;
-            double& mine = horizontal ? t.scaleX : t.scaleY;
-            double& other = horizontal ? t.scaleY : t.scaleX;
-            if (transformLink_->isChecked() && mine != 0) other *= s / mine; // proportions gardées
-            mine = s;
+            t.resize(horizontal, s, transformLink_->isChecked());
         };
     };
     connect(transformW_, &QDoubleSpinBox::valueChanged, this, edited(scale(true)));
     connect(transformH_, &QDoubleSpinBox::valueChanged, this, edited(scale(false)));
-    connect(transformAngle_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.angle = v; }));
-    connect(transformSkewX_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.skewX = v; }));
-    connect(transformSkewY_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.skewY = v; }));
+    connect(transformAngle_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.turnTo(v); }));
+    connect(transformSkewX_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.skewTo(v, t.skewY); }));
+    connect(transformSkewY_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.skewTo(t.readout().skewX, v); }));
     connect(transformLink_, &QToolButton::toggled, this, [this](bool on) {
         if (!syncing_) tools_->transform.link = on;
     });
@@ -6206,12 +6203,17 @@ void OptionsBar::refresh()
     referenceShown_->setChecked(tools_->showReferencePoint);
     referenceGrid_->setEnabled(tools_->showReferencePoint);
     const int anchor = t.active ? t.anchor() : -1;
-    referenceAnchors_->button(anchor < 0 ? 4 : anchor)->setChecked(true); // posé ailleurs : le centre (PhotoCraft)
-    transformW_->setValue(t.scaleX * 100);
-    transformH_->setValue(t.scaleY * 100);
-    transformAngle_->setValue(t.angle);
-    transformSkewX_->setValue(t.skewX);
-    transformSkewY_->setValue(t.skewY);
+    // Posé ailleurs que sur les neuf places : aucune case, et le positionnement relatif est grisé (PhotoCraft #28333)
+    referenceAnchors_->setExclusive(false);
+    for (QAbstractButton* b : referenceAnchors_->buttons()) b->setChecked(referenceAnchors_->id(b) == (t.active ? anchor : 4));
+    referenceAnchors_->setExclusive(true);
+    transformRelative_->setEnabled(!t.active || anchor >= 0);
+    const TransformState::Readout shown = t.readout();
+    transformW_->setValue(shown.scaleX * 100);
+    transformH_->setValue(shown.scaleY * 100);
+    transformAngle_->setValue(shown.angle);
+    transformSkewX_->setValue(shown.skewX);
+    transformSkewY_->setValue(shown.skewY);
     transformLink_->setChecked(t.link);
     {
         // RVB 32 bits : les trois bicubiques fixes sont grisés, et un tel choix mémorisé se montre en Bilinéaire sans

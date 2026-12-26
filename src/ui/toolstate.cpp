@@ -10,6 +10,7 @@
 #include "shortcutsdialog.h"
 
 #include <cmath>
+#include <numbers>
 
 #include <QCoreApplication>
 #include <QFontDatabase>
@@ -704,6 +705,90 @@ int TransformState::anchor() const
         if (std::hypot(d.x(), d.y()) < near) return i;
     }
     return -1;
+}
+
+TransformState::Readout TransformState::readout() const
+{
+    if (!quad || box.width() <= 0 || box.height() <= 0) return {scaleX, scaleY, angle, skewX, skewY};
+    const QPointF u = ((*quad)[1] - (*quad)[0]) / box.width(), v = ((*quad)[3] - (*quad)[0]) / box.height();
+    // Le côté haut suit l'angle plus l'inclinaison verticale, qu'on garde ; le côté gauche donne la hauteur et l'inclinaison
+    double turned = std::atan2(u.y(), u.x()) - qDegreesToRadians(skewY);
+    double sx = std::hypot(u.x(), u.y()) * std::cos(qDegreesToRadians(skewY));
+    const double cs = std::cos(turned), sn = std::sin(turned);
+    const double gx = v.x() * cs + v.y() * sn;
+    double sy = -v.x() * sn + v.y() * cs;
+    const double lean = std::abs(sy) < 1e-12 ? 0 : qRadiansToDegrees(std::atan(gx / sy));
+    // Reflétée, elle se lit par la largeur ou la hauteur négative qui laisse l'angle le plus près de zéro
+    const double other = std::remainder(turned + std::numbers::pi, 2 * std::numbers::pi);
+    turned = std::remainder(turned, 2 * std::numbers::pi);
+    if (sy < 0 && std::abs(other) < std::abs(turned)) sx = -sx, sy = -sy, turned = other;
+    return {sx, sy, qRadiansToDegrees(turned), lean, skewY};
+}
+
+void TransformState::resize(bool horizontal, double factor, bool linked)
+{
+    const Readout now = readout();
+    const double mine = horizontal ? now.scaleX : now.scaleY;
+    const double k = mine != 0 ? factor / mine : 1;
+    if (!quad) {
+        if (linked && mine != 0) (horizontal ? scaleY : scaleX) *= k; // proportions gardées
+        (horizontal ? scaleX : scaleY) = factor;
+        return;
+    }
+    if (mine == 0) return;
+    if (linked && k > 0) { // la même échelle partout garde la forme
+        const QPointF c = pivot();
+        for (QPointF& p : *quad) p = c + (p - c) * k;
+        return;
+    }
+    // Un seul côté : le long des axes de la boîte, à travers sa perspective
+    const auto h = homography();
+    if (!h) return;
+    const QPointF c = reference();
+    const double kx = horizontal ? k : linked ? std::abs(k) : 1, ky = horizontal ? (linked ? std::abs(k) : 1) : k;
+    std::array<QPointF, 4> to;
+    const std::array<QPointF, 4> corners{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
+    for (size_t i = 0; i < 4; ++i) {
+        const auto [x, y] = h->apply(c.x() + (corners[i].x() - c.x()) * kx, c.y() + (corners[i].y() - c.y()) * ky);
+        if (!std::isfinite(x) || !std::isfinite(y)) return;
+        to[i] = {x, y};
+    }
+    quad = to;
+}
+
+void TransformState::turnTo(double degrees)
+{
+    if (quad) {
+        const double turn = qDegreesToRadians(degrees - readout().angle), cs = std::cos(turn), sn = std::sin(turn);
+        const QPointF c = pivot();
+        for (QPointF& p : *quad) {
+            const QPointF d = p - c;
+            p = c + QPointF(d.x() * cs - d.y() * sn, d.x() * sn + d.y() * cs);
+        }
+    } else angle = degrees;
+}
+
+void TransformState::skewTo(double x, double y)
+{
+    if (quad) {
+        // La carte linéaire des anciens côtés vers les nouveaux, à échelle et angle égaux
+        TransformState from, to;
+        const Readout now = readout();
+        from.scaleX = to.scaleX = now.scaleX, from.scaleY = to.scaleY = now.scaleY, from.angle = to.angle = now.angle;
+        from.skewX = now.skewX, from.skewY = now.skewY, to.skewX = x, to.skewY = y;
+        double a[4], b[4];
+        from.linear(a, true);
+        to.linear(b, true);
+        const double det = a[0] * a[3] - a[1] * a[2];
+        if (std::abs(det) < 1e-12) return;
+        const QPointF c = pivot();
+        for (QPointF& p : *quad) {
+            const QPointF d = p - c;
+            const double u = (d.x() * a[3] - d.y() * a[1]) / det, v = (d.y() * a[0] - d.x() * a[2]) / det;
+            p = c + QPointF(b[0] * u + b[1] * v, b[2] * u + b[3] * v);
+        }
+    } else skewX = x;
+    skewY = y; // en coins libres aussi : la barre lit la boîte avec elle
 }
 
 void TransformState::movePivotTo(QPointF to)

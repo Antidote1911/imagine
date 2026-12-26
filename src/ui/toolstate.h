@@ -583,6 +583,15 @@ struct TransformState {
     // Les neuf places de la grille (0 en haut à gauche, 4 le centre, 8 en bas à droite) ; -1 : ailleurs
     QPointF anchorPoint(int i) const { return {box.left() + box.width() * (i % 3) / 2, box.top() + box.height() * (i / 3) / 2}; }
     int anchor() const;
+    // Taille (facteurs), angle et inclinaisons montrés par la barre. En coins libres, lus sur le côté haut et le côté gauche ;
+    // la saisie agit alors sur les coins, autour du point de référence (PhotoCraft, BoxState::parts)
+    struct Readout {
+        double scaleX = 1, scaleY = 1, angle = 0, skewX = 0, skewY = 0;
+    };
+    Readout readout() const;
+    void resize(bool horizontal, double factor, bool linked); // lié, une boîte déformée garde sa forme (#28334)
+    void turnTo(double degrees);
+    void skewTo(double x, double y);
     void movePivotTo(QPointF to); // X et Y de la barre d'options : la boîte se déplace, le point arrive là
     // Matrices : rotation × inclinaison (2 × 2, sans échelle) et transformation complète.
     void linear(double m[4], bool withScale) const;

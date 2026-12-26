@@ -94409,10 +94409,19 @@ private slots:
         // Montré, il se saisit, et s'aimante aux neuf points de la boîte
         shown->click();
         QVERIFY(w.tools().showReferencePoint && grid->isEnabled());
+        // Posé ailleurs que sur les neuf places : aucune case, positionnement relatif grisé (PhotoCraft #28333)
+        const auto places = [&] {
+            int checked = 0;
+            for (int k = 0; k < 9; ++k) checked += w.findChild<QToolButton*>(QStringLiteral("referenceAnchor%1").arg(k))->isChecked();
+            return checked;
+        };
+        auto* relative = w.findChild<QAbstractButton*>(QStringLiteral("transformRelative"));
+        QVERIFY(places() == 0 && !relative->isEnabled());
         QVERIFY(Preferences::load().showReferencePoint);
         drag(at(123, 113), at(181, 101));
         QCOMPARE(t.reference(), QPointF(180, 100));
         QVERIFY(w.findChild<QToolButton*>(QStringLiteral("referenceAnchor2"))->isChecked());
+        QVERIFY(places() == 1 && relative->isEnabled());
         QVERIFY(t.isIdentity());
         // La grille ; X et Y absolus puis relatifs
         click("referenceAnchor0");
@@ -94455,6 +94464,19 @@ private slots:
         QVERIFY(near((*t.quad)[0], {60, 100}) && near(t.pivot(), {220, 180}));
         t.preset(img::Turn::Rotate180); // autour du point
         QVERIFY(near((*t.quad)[2], {220, 180}) && near((*t.quad)[0], {380, 260}, 2));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+
+        // En coins libres, L, H et l'angle disent la boîte, et la changent (PhotoCraft #28334)
+        begin();
+        t.link = false;
+        t.quad = {{QPointF(100, 100), QPointF(100, 180), QPointF(20, 180), QPointF(20, 100)}}; // 80 × 40 tourné de 90°, deux fois plus haut
+        emit canvas->transformChanged();
+        QVERIFY(std::abs(fields()[2]->value() - 100) < 1e-6 && std::abs(fields()[3]->value() - 200) < 1e-6 && std::abs(fields()[4]->value() - 90) < 1e-6);
+        const QPointF centre = t.pivot();
+        fields()[2]->setValue(50);
+        QVERIFY(near((*t.quad)[0], {100, 120}, 1e-6) && near((*t.quad)[2], {20, 160}, 1e-6) && near(t.pivot(), centre, 1e-6));
+        fields()[4]->setValue(0);
+        QVERIFY(near((*t.quad)[0], {40, 100}, 1e-6) && near((*t.quad)[1], {80, 100}, 1e-6) && near((*t.quad)[2], {80, 180}, 1e-6));
         QTest::keyClick(canvas, Qt::Key_Escape);
 
         // Répéter une rotation autour d'un point posé hors de la boîte : le même point de l'image
