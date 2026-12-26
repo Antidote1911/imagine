@@ -19092,9 +19092,14 @@ private slots:
                     if (mode == img::ColorMode::Bitmap) QCOMPARE(on("edit.freeTransform"), 0);
                     s->doc().color.format.mode = rgb;
                 }
-            w.setTool(Tool::RectMarquee);
+            // Comptage : le menu de la sélection, celui du calque sans elle (PhotoCraft #33357)
+            w.setTool(Tool::Count);
+            QCOMPARE(on("select.deselect"), 1);
+            QCOMPARE(on("layer.delete"), -1);
             QVERIFY(run(w.canvasContextItems({10, 10}), QStringLiteral("Désélectionner")));
             QVERIFY(d.selection().empty());
+            QCOMPARE(on("select.deselect"), -1);
+            QVERIFY(on("layer.delete") >= 0);
         }
         // Outil Déplacement : les calques sous le pointeur, celui choisi devient actif
         w.setTool(Tool::Move);

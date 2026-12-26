@@ -18678,8 +18678,9 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     case Tool::Line: case Tool::EllipseShape: case Tool::Rectangle: case Tool::Triangle: case Tool::Polygon: case Tool::Star: return shapeContextItems(docPos);
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::Lasso: case Tool::PolygonLasso: case Tool::MagneticLasso: case Tool::ObjectSelection: case Tool::QuickSelection:
-    case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: {
-        if (d.selection().empty() && tool == Tool::Type) { // hors d'un texte : le menu du calque
+    case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: case Tool::Count: {
+        // Texte hors d'un texte et Comptage : le menu du calque sans sélection (PhotoCraft #33357)
+        if (d.selection().empty() && (tool == Tool::Type || tool == Tool::Count)) {
             cmd("layer.layerStyle.blendingOptions");
             sep();
             cmd("layer.duplicate");
