@@ -16587,6 +16587,76 @@ static void testSharedEffectMaps()
             }
 }
 
+// Étendue de l'élément Contour d'un biseau (PhotoCraft #25685) : colonne x = 200 d'un rectangle orange sur du gris, relevée dans
+// Photoshop
+static void testBevelContourRange()
+{
+    using namespace img;
+    const CurvePoints cone{{0.f, 0.f}, {0.172f, 0.477f}, {0.195f, 0.555f}, {0.266f, 0.711f}, {0.383f, 0.922f}, {0.43f, 0.969f}, {0.477f, 0.992f}, {0.523f, 0.992f}, {0.57f, 0.969f},
+                           {0.664f, 0.859f}, {0.703f, 0.789f}, {0.742f, 0.711f}, {0.836f, 0.477f}, {0.859f, 0.398f}, {0.914f, 0.266f}, {0.945f, 0.156f}, {0.977f, 0.078f}, {1.f, 0.f}};
+    const CurvePoints cove{{0.f, 0.258f}, {0.344f, 0.289f}, {0.383f, 0.297f}, {0.477f, 0.352f}, {0.57f, 0.43f}, {0.617f, 0.484f}, {0.664f, 0.57f}, {0.703f, 0.711f}, {0.742f, 0.906f},
+                           {0.75f, 1.f}, {1.f, 1.f}};
+    const CurvePoints round{{0.f, 0.f}, {0.07f, 0.18f}, {0.195f, 0.445f}, {0.266f, 0.555f}, {0.383f, 0.703f}, {0.523f, 0.828f}, {0.617f, 0.883f}, {0.773f, 0.945f}, {1.f, 1.f}};
+    const auto rows = [](const CurvePoints& points, float range, BevelStyle style, BevelTechnique technique) {
+        Document d(400, 300);
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 400, 300}, {128, 128, 128, 255});
+        const int at = d.addLayer("Forme");
+        d.layer(at).pixels.fillRect({100, 75, 200, 150}, {255, 128, 0, 255});
+        Effect e = defaultEffect(FxKind::BevelEmboss);
+        e.style = style, e.technique = technique, e.depth = 1, e.size = 7, e.soften = 0;
+        e.blend = BlendMode::Screen, e.opacity = 0.5f, e.color = {1, 1, 1};
+        e.shadowBlend = BlendMode::Multiply, e.shadowOpacity = 0.5f, e.shadowColor = {0, 0, 0};
+        e.bevelContour = true, e.bevelRange = range;
+        if (!points.empty()) e.bevelContourCurve.name = "essai", e.bevelContourCurve.points = points, e.bevelContourCurve.corners = true;
+        LayerStyle st;
+        st.items.push_back(e);
+        d.layer(at).style = std::make_shared<const LayerStyle>(st);
+        std::vector<uint8_t> px(300 * 4);
+        d.composite({200, 0, 1, 300}, px.data(), 4);
+        return px;
+    };
+    struct Case {
+        CurvePoints points;
+        float range;
+        BevelStyle style;
+        BevelTechnique technique;
+        int within, y;
+        std::vector<std::array<int, 3>> want;
+    };
+    constexpr std::array<int, 3> G{128, 128, 128}, O{255, 128, 0}, S{127, 64, 0};
+    const auto grey = [](int v) { return std::array{v, v, v}; };
+    const auto lit = [](int b) { return std::array{255, static_cast<int>(std::lround(128 + b * 127 / 255.0)), b}; }; // Superposition blanche
+    const auto inner = BevelStyle::InnerBevel, outer = BevelStyle::OuterBevel;
+    const auto smooth = BevelTechnique::Smooth, chisel = BevelTechnique::ChiselHard;
+    const std::vector<Case> cases{
+        {{}, 0.5f, inner, smooth, 2, 75, {lit(102), lit(102), lit(102), lit(98), lit(88), lit(65), lit(26)}},
+        {{}, 0.5f, inner, smooth, 2, 218, {{227, 114, 0}, {170, 85, 0}, S, S, S, S, S}},
+        {cone, 1, inner, smooth, 7, 75, {{143, 72, 0}, S, S, S, S, {132, 66, 0}, {212, 106, 0}}},
+        {cone, 0.5f, inner, smooth, 2, 75, {lit(86), lit(102), S, S, S, S, {170, 85, 0}}},
+        {cone, 0.5f, inner, smooth, 2, 218, {lit(65), lit(102), lit(101), lit(100), lit(95), S, S}},
+        {cove, 0.5f, inner, smooth, 3, 75, {lit(36), lit(84), lit(98), lit(101), O, O, O}},
+        {cove, 0.5f, inner, smooth, 3, 218, {O, O, O, S, S, {132, 66, 0}, {215, 108, 0}}},
+        {round, 0, inner, smooth, 2, 75, {lit(64), lit(64), lit(64), lit(64), lit(64), lit(64), lit(67)}},
+        {round, 0, inner, smooth, 2, 218, {S, S, S, S, S, S, S}},
+        {cone, 0.5f, inner, chisel, 2, 65, {G, G, G, G, G, G, G, G, G, G, {255, 177, 98}, {255, 178, 101}, {255, 178, 100}, {254, 127, 0}, S, S}},
+        {cone, 0.5f, outer, chisel, 5, 65, {G, grey(179), grey(177), grey(178), grey(178), grey(131), grey(64), grey(64), grey(64), grey(64), O, O, O, O, O, O}},
+        {cone, 1, outer, chisel, 6, 65, {G, grey(170), grey(179), grey(178), grey(178), grey(177), grey(174), grey(167), grey(153), grey(129), O, O, O, O, O, O}},
+        {{}, 0.2f, BevelStyle::Emboss, smooth, 6, 65, {G, G, G, G, G, G, grey(139), grey(157), grey(169), grey(175), {255, 175, 95}, {255, 169, 82}, {255, 157, 59}, {255, 139, 23}, O, O}}};
+    for (size_t n = 0; n < cases.size(); ++n) {
+        const Case& c = cases[n];
+        const auto px = rows(c.points, c.range, c.style, c.technique);
+        for (size_t i = 0; i < c.want.size(); ++i)
+            for (size_t k = 0; k < 3; ++k) {
+                const int got = px[(static_cast<size_t>(c.y) + i) * 4 + k];
+                if (std::abs(got - c.want[i][k]) > c.within) std::printf("biseau %zu, y %zu, couche %zu : %d au lieu de %d\n", n, static_cast<size_t>(c.y) + i, k, got, c.want[i][k]);
+                CHECK(std::abs(got - c.want[i][k]) <= c.within);
+            }
+        if (c.style == inner)
+            for (const int y : {70, 74, 225, 229}) CHECK(px[static_cast<size_t>(y) * 4] == 128); // rien hors de la forme
+    }
+}
+
 // Cartes des effets refaites autour des seuls pixels que change un trait : l'image du calcul entier, quand le trait grandit ou
 // rétrécit le calque, change ses bords francs en bords lissés, ou laisse autour de lui des valeurs trop faibles pour son cadre
 static void testEffectMapsUpdate()
@@ -51077,6 +51147,7 @@ static void testFrequencySeparation()
     X(testHealingPasses) \
     X(testStyleWhilePainting) \
     X(testSharedEffectMaps) \
+    X(testBevelContourRange) \
     X(testEffectMapsUpdate) \
     X(testHeal) \
     X(testInpaint) \

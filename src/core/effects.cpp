@@ -628,6 +628,37 @@ Lut contourLut(const FxContour& c)
     return l;
 }
 
+// Table de l'élément Contour d'un biseau, selon son Étendue (rien : pas de contour ; PhotoCraft #25685). Le contour suit un
+// profil qui passe le bord du calque à mi-hauteur : un biseau externe en gravit la moitié basse, un interne la moitié haute.
+// L'Étendue est la part de ce profil que couvre le contour, comptée depuis le bout du biseau : au-delà il reste plat pour un
+// biseau externe, il continue à sa première pente pour un interne. Un estampage, qui couvre les deux moitiés, l'ignore.
+// Le relief Lisse est ce profil ; la rampe d'un ciseau n'en est qu'une moitié, y est placée puis étirée du double. Une table
+// interne part de 0 : rien ne monte hors de la forme
+Lut bevelContourLut(const Effect& b)
+{
+    constexpr float kSteps = kLutLen - 1, kMinRange = 1.f / 255, kMaxSlope = 64;
+    if (!b.bevelContour) return std::nullopt;
+    const Lut base = contourLut(b.bevelContourCurve);
+    std::vector<float> out(kLutLen);
+    const float range = std::isfinite(b.bevelRange) ? std::clamp(b.bevelRange, kMinRange, 1.f) : 1.f;
+    const bool emboss = b.style == BevelStyle::Emboss || b.style == BevelStyle::PillowEmboss, half = b.technique != BevelTechnique::Smooth;
+    if (emboss || (range >= 0.999f && (!half || !base))) {
+        if (base) return base;
+        for (int k = 0; k < kLutLen; ++k) out[static_cast<size_t>(k)] = static_cast<float>(k) / kSteps;
+        return out;
+    }
+    const bool outer = b.style == BevelStyle::OuterBevel;
+    const float y0 = base ? (*base)[0] : 0, slope0 = base ? std::clamp(((*base)[1] - (*base)[0]) * kSteps, -kMaxSlope, kMaxSlope) : 1;
+    const auto eval = [&](float v) {
+        const float w = !half ? v : outer ? v / 2 : 0.5f + v / 2, u = outer ? w / range : 1 - (1 - w) / range;
+        const float y = u < 0 ? y0 + slope0 * u : base ? lutAt(*base, u) : std::min(u, 1.f);
+        return half ? 2 * y : y;
+    };
+    const float start = outer ? 0 : eval(0);
+    for (int k = 0; k < kLutLen; ++k) out[static_cast<size_t>(k)] = eval(static_cast<float>(k) / kSteps) - start;
+    return out;
+}
+
 Map applyLut(Map m, const Lut& l)
 {
     if (!l) return m;
@@ -1067,14 +1098,7 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
         });
         if (soft && g.paint == BevelPaint::Both) tent(h, g.chiselSoft);
     }
-    if (b.bevelContour) {
-        Lut l = contourLut(b.bevelContourCurve);
-        if (!l) {
-            l = std::vector<float>(kLutLen);
-            for (int k = 0; k < kLutLen; ++k) (*l)[static_cast<size_t>(k)] = static_cast<float>(k) / (kLutLen - 1);
-        }
-        h = applyLut(std::move(h), l);
-    }
+    h = applyLut(std::move(h), bevelContourLut(b));
     if (b.texture && b.pattern.valid()) {
         const float unit = std::abs(b.depth) > 1e-6f ? std::max(std::abs(g.depth / b.depth), 1e-3f) : std::max(g.width, 1.f);
         const float k = b.textureDepth / unit;
@@ -2024,7 +2048,7 @@ bool mapsVanish(const std::vector<Effect>& effects)
         switch (e.kind) {
         case FxKind::DropShadow: return fromZero(contourLut(e.contour));
         case FxKind::OuterGlow: return fromZero(glowPaintLut(e, false));
-        case FxKind::BevelEmboss: return e.style == BevelStyle::InnerBevel || (!e.texture && (!e.bevelContour || fromZero(contourLut(e.bevelContourCurve))));
+        case FxKind::BevelEmboss: return e.style == BevelStyle::InnerBevel || (!e.texture && fromZero(bevelContourLut(e)));
         default: return true;
         }
     });
