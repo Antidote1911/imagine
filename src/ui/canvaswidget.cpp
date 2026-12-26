@@ -10440,7 +10440,16 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     }
     const auto told = qScopeGuard([this] { emit pathSelectionChanged(); });
     if (tool == Tool::PathSelection || direct) {
-        const PathGrab g = direct ? pathHit(pos, true) : componentAt(pos);
+        PathGrab g = direct ? pathHit(pos, true) : componentAt(pos);
+        // Ctrl avec la Plume saisit aussi la sortie du point d'avant, qu'elle montre (PhotoCraft #24011)
+        if (direct && g.part != 1 && g.part != 2 && p)
+            for (const PathGrab& shown : penHandles()) {
+                const img::Knot& k = p->subpaths[static_cast<size_t>(shown.sub)].knots[static_cast<size_t>(shown.knot)];
+                const img::PathPoint& at = shown.part == 1 ? k.in : k.out;
+                if (QLineF(fromDoc(QPointF(at.x, at.y)), pos).length() > 5) continue;
+                g = shown;
+                break;
+            }
         if (g.part < 0) {
             // Clic dans le vide : plus aucun point choisi ; la Sélection directe commence un rectangle
             if (!(mods & Qt::ShiftModifier)) pathSel_.clear();

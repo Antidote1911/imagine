@@ -45089,6 +45089,56 @@ private slots:
         QVERIFY(knots()[0].in == knots()[0].anchor && knots()[0].out == (P{90, 50}));
     }
 
+    // Ctrl + glisser sur une tangente que la Plume montre (Sélection directe le temps du geste) : le tracé continue (PhotoCraft #24011)
+    void penCtrlDragsShownHandle_data()
+    {
+        QTest::addColumn<QPoint>("from");
+        QTest::addColumn<int>("knot");
+        QTest::addColumn<bool>("out");
+        QTest::newRow("sortie du dernier point") << QPoint(180, 140) << 1 << true;
+        QTest::newRow("entrée du dernier point") << QPoint(140, 60) << 1 << false;
+        QTest::newRow("sortie du point d'avant") << QPoint(80, 60) << 0 << true;
+    }
+    void penCtrlDragsShownHandle()
+    {
+        QFETCH(QPoint, from);
+        QFETCH(int, knot);
+        QFETCH(bool, out);
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::Pen);
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m = {}) {
+            if (m & Qt::ControlModifier) QTest::keyPress(c, Qt::Key_Control);
+            QTest::mousePress(c, Qt::LeftButton, m, a);
+            QMouseEvent e(QEvent::MouseMove, b, c->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, m);
+            QApplication::sendEvent(c, &e);
+            QTest::mouseRelease(c, Qt::LeftButton, m, b);
+            if (m & Qt::ControlModifier) QTest::keyRelease(c, Qt::Key_Control);
+            QTest::qWait(QApplication::doubleClickInterval() + 20);
+        };
+        drag(at(60, 100), at(80, 60));
+        drag(at(160, 100), at(180, 140));
+        const QPoint to = from + QPoint(0, 12);
+        drag(at(from.x(), from.y()), at(to.x(), to.y()), Qt::ControlModifier);
+        drag(at(260, 180), at(260, 180));
+        const img::Path& path = s->paths().front().path;
+        QCOMPARE(path.subpaths.size(), size_t(1));
+        const auto& knots = path.subpaths.front().knots;
+        QCOMPARE(knots.size(), size_t(3));
+        const img::Knot& k = knots[static_cast<size_t>(knot)];
+        const img::PathPoint moved = out ? k.out : k.in;
+        QCOMPARE(QPointF(moved.x, moved.y), QPointF(to));
+        QCOMPARE(QPointF(knots[2].anchor.x, knots[2].anchor.y), QPointF(260, 180));
+    }
+
     // Plume de courbure : un clic choisit le bout d'un tracé ouvert, le suivant le continue ; les points repris gardent leurs
     // tangentes (PhotoCraft #10726, the_curvature_pen_carries_on_an_open_path)
     void curvaturePenResumesOpenPath()

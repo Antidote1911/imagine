@@ -15562,7 +15562,10 @@ QString MainWindow::statusInfoText(StatusInfo info) const
         }
         return tr("Doc : %1/%2").arg(psBytes(flat), psBytes(std::max(flat, layered)));
     }
-    case StatusInfo::DocumentProfile: return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
+    case StatusInfo::DocumentProfile:
+        // Lab n'a pas besoin de profil : sans lui, il n'est pas « non marqué » (PhotoCraft #27848)
+        if (!d.color.profile && d.color.format.mode == img::ColorMode::Lab) return colorui::modeAndDepth(d.color);
+        return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
     case StatusInfo::DocumentDimensions:
         return tr("%1 px x %2 px (%3 ppp)").arg(d.width()).arg(d.height()).arg(QLocale().toString(d.resolution, 'f', d.resolution == std::floor(d.resolution) ? 0 : 2));
     case StatusInfo::MeasurementScale: {
