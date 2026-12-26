@@ -16266,7 +16266,10 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     // Couche ciblée dans le panneau Couches : « (Alpha 1/8) », « (Calque 1, Rouge/8) »
     const img::DocumentColor& color = s->doc().color;
     const int bits = img::sampleBytes(color.format.sample) * 8;
-    QString target = s->editingMask() ? tr("Masque de fusion") : QString(), dots;
+    // Le masque filtrant d'un objet dynamique porte son nom, sauf en 32 bits ; plusieurs calques choisis, sans masque ni couche
+    // ciblés, n'en nomment aucun (PhotoCraft #28512)
+    QString target = s->editingFilterMask() ? (bits < 32 ? tr("Masque filtrant") : QString()) : s->editingMask() ? tr("Masque de fusion") : QString(), dots;
+    const bool several = s->doc().selectedLayers().size() > 1 && !s->editingMask() && s->allColorsTargeted();
     if (s->alphaTarget() < 0 && !s->allColorsTargeted()) { // une couche : son nom ; plusieurs : leurs initiales
         const QStringList names = colorChannelNames(s->doc().color.format.mode);
         QStringList some;
@@ -16287,7 +16290,8 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     if (const int k = s->alphaTarget(); k >= 0)
         area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified));
     else
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
+        area_->setTitle(canvas, several ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
+                                        : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified));
     if (canvas == currentCanvas()) updateWindowTitle();
 }
 

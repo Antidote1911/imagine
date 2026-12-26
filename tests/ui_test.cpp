@@ -14952,6 +14952,38 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Le titre de l'onglet : le masque filtrant ciblé, et aucun nom quand plusieurs calques sont choisis (PhotoCraft #28512)
+    void tabTitleFilterMask()
+    {
+        for (const auto sample : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            w.show();
+            Session* s = w.newDocument(60, 40, false)->session();
+            QVERIFY(s->fill({200, 40, 40, 255}, {}, QStringLiteral("Remplir")));
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            w.command(QStringLiteral("filter.blur.average"))->trigger();
+            QTRY_VERIFY(!s->isLate());
+            QVERIFY(s->doc().activeLayer()->smart && s->doc().activeLayer()->smart->filterMask);
+            s->doc().color.format.sample = sample;
+            QTabWidget* tabs = w.findChild<QTabWidget*>();
+            const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+            const QString depth = QString::number(img::sampleBytes(sample) * 8);
+            s->setEditingFilterMask(true);
+            const QString named = title();
+            QCOMPARE(named.contains(QStringLiteral(", Masque filtrant/") + depth + QLatin1Char(')')), sample != img::SampleType::F32);
+            QVERIFY(!named.contains(QStringLiteral("Masque de fusion")));
+            s->setEditingFilterMask(false);
+            QVERIFY(title().contains(QStringLiteral(", RVB/") + depth));
+            s->addLayer();
+            const int top = s->doc().active();
+            s->setLayerSelection({top - 1, top}, top);
+            QVERIFY(title().contains(QStringLiteral("(RVB/") + depth));
+            s->setLayerSelection({top}, top);
+            QVERIFY(title().contains(QStringLiteral(", RVB/") + depth));
+            s->setUnsaved(false);
+        }
+    }
+
     // Hors du RVB : les pixels prennent leurs valeurs exactes, ou une entrée de la table, au clic
     void brushResultPreviewModes_data()
     {

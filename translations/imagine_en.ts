@@ -16192,6 +16192,14 @@ Do you want to continue?</translation>
         <source>Convertir l&apos;objet dynamique en objet lié</source>
         <translation>Convert Smart Object to Linked</translation>
     </message>
+    <message>
+        <source>Masque filtrant</source>
+        <translation>Filter Mask</translation>
+    </message>
+    <message>
+        <source>%1 @ %2 % (%3)%4</source>
+        <translation>%1 @ %2% (%3)%4</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
