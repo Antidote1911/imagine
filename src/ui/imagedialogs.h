@@ -48,11 +48,8 @@ std::optional<TrimChoice> askTrim(QWidget* parent, bool transparentOff = false);
 // Image › Rotation de l'image › Paramétrée : angle en degrés, positif dans le sens horaire.
 std::optional<double> askRotation(QWidget* parent);
 
-// Un verrou laissé dans l’état mixte garde sa valeur propre sur chaque calque.
-struct LockChoice {
-    uint8_t mask = 0, values = 0;
-};
-std::optional<LockChoice> askLocks(QWidget* parent, const img::Document& doc);
+// La boîte montre les verrous du calque sélectionné le plus haut ; les cinq cases rendues valent pour tous (PhotoCraft #30761).
+std::optional<uint8_t> askLocks(QWidget* parent, const img::Document& doc);
 
 // Boîtes de Sélection › Modifier : une valeur en pixels, et pour certaines la case « Appliquer l'effet aux
 // limites de la zone de travail ».

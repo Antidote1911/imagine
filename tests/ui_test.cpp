@@ -98159,7 +98159,7 @@ private slots:
         s->commitMove(QStringLiteral("Déplacement"), true);
         QVERIFY(img::artboardOf(d, d.active()) >= 0);
         QVERIFY(d.validTree());
-        // La boîte de dialogue agit en une étape sur la sélection. Un verrou mixte intact reste mixte.
+        // La boîte montre les verrous du calque sélectionné le plus haut, et OK les donne à tous en une étape (PhotoCraft #30761).
         auto* other = w.newDocument(32, 32, true);
         s = other->session();
         s->addLayer();
@@ -98170,13 +98170,15 @@ private slots:
         s->doc().setLayerSelected(1, true);
         emit s->layersChanged();
         const int count = s->history().count();
+        bool topmost = true; // le calque 3 n'a pas de verrou
         const auto dialog = [&](bool apply) {
-            QTimer::singleShot(0, &w, [apply] {
+            QTimer::singleShot(0, &w, [&topmost, apply] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
                 auto* nesting = dlg->findChild<QCheckBox*>(QStringLiteral("lockAutoNest"));
                 auto* all = dlg->findChild<QCheckBox*>(QStringLiteral("lockAll"));
                 QVERIFY(nesting && all && nesting->isEnabled());
+                for (const QCheckBox* box : dlg->findChildren<QCheckBox*>()) topmost = topmost && box->checkState() == Qt::Unchecked;
                 all->click();
                 QVERIFY(!nesting->isEnabled());
                 all->click();
@@ -98187,10 +98189,11 @@ private slots:
             w.command(QStringLiteral("layer.lockLayers"))->trigger();
         };
         dialog(false);
+        QVERIFY(topmost);
         QCOMPARE(s->history().count(), count);
         dialog(true);
         QCOMPARE(s->history().count(), count + 1);
-        QCOMPARE(s->doc().layer(1).locks, img::LockAutoNest | img::LockPosition);
+        QCOMPARE(s->doc().layer(1).locks, img::LockAutoNest);
         QCOMPARE(s->doc().layer(2).locks, 0);
         QCOMPARE(s->doc().layer(3).locks, img::LockAutoNest);
         QCOMPARE(w.tools().tool, Tool::Move);

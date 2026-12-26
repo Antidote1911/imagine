@@ -3009,7 +3009,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.lockLayers"), {[this] {
              Session* s = idleSession();
              if (!s || !s->doc().activeLayer()) return;
-             if (const auto locks = askLocks(this, s->doc())) s->setSelectedLocks(locks->mask, locks->values);
+             if (const auto locks = askLocks(this, s->doc())) s->setSelectedLocks(0xff, *locks);
          }}},
         {QStringLiteral("layer.layerMask.revealAll"), {[this] { addMask(int(Session::MaskKind::RevealAll)); }}},
         {QStringLiteral("layer.layerMask.hideAll"), {[this] { addMask(int(Session::MaskKind::HideAll)); }}},
