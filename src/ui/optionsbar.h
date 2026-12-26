@@ -77,7 +77,7 @@ public:
     void setGradientTarget(bool forced, bool maskControls, bool fillChosen);
     void popupGradientPreset(QPoint globalPos);
     void focusSelectionBrushOpacity();
-    void addAdjustmentBrushControls(class CommandTaskBar* bar);
+    void addAdjustmentBrushControls(class CommandTaskBar* bar, bool masked); // masked : un calque de réglage masqué est actif
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
@@ -119,6 +119,7 @@ signals:
     void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();
     void adjustmentBrushRefreshed();
+    void adjustmentLayerRequested(int entry); // « Ajouter un nouveau réglage »
     void artboardBackgroundChosen();
     void artboardSizeChosen(int width, int height); // taille du plan choisi, ou du prochain
     void colorsChanged(); // couleurs de premier plan et d'arrière-plan posées par une option (Pinceau de réglage)

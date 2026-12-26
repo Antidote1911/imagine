@@ -57583,6 +57583,76 @@ private slots:
         QVERIFY(told.count() > 0 && told.last()[0].toString().contains(QStringLiteral("masque de fusion")));
     }
 
+    // Barre des tâches du Pinceau de réglage : Taille, et « Ajouter un nouveau réglage » sur un calque de réglage masqué (PhotoCraft #31781)
+    void adjustmentBrushTaskBar()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(160, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        w.setTool(Tool::AdjustmentBrush);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("adjustmentBrush"));
+        auto* size = w.taskBar()->findChild<QSpinBox*>("adjustmentTaskSize");
+        QVERIFY(size && size->value() == 100);
+        size->setValue(37);
+        QCOMPARE(w.tools().adjustmentBrush.brush.size, 37.0f);
+        w.tools().adjustmentBrush.brush.size = 52;
+        w.findChild<OptionsBar*>()->refresh();
+        QCOMPARE(size->value(), 52);
+
+        const auto fresh = [&] { return w.taskBar()->findChild<QToolButton*>("adjustmentTaskNew"); };
+        QVERIFY(!fresh());
+        QVERIFY(canvas->addAdjustmentBrushLayer(15)); // Isohélie
+        QTRY_VERIFY(fresh());
+        const auto left = [&](const char* name) { return w.taskBar()->findChild<QWidget*>(QLatin1String(name))->x(); };
+        const char* order[] = {"adjustmentTaskKind", "adjustmentTaskObject", "adjustmentTaskSubtract", "adjustmentTaskAdd", "adjustmentTaskSize", "adjustmentTaskOverlay", "adjustmentTaskNew"};
+        QTRY_VERIFY(std::ranges::is_sorted(order, {}, left));
+        w.taskBar()->findChild<QToolButton*>("adjustmentTaskSubtract")->click();
+
+        // Un second calque du même réglage, en une étape, sans rien de peint ; Soustraire et ses couleurs restent
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto sets = panel->sets();
+        const auto restore = qScopeGuard([&] {
+            panel->stop();
+            panel->setSets(sets);
+        });
+        panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Réglage"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        const auto pick = [&](const QString& name) {
+            QMenu* menu = fresh()->menu();
+            emit menu->aboutToShow();
+            for (QAction* a : menu->actions())
+                if (a->text() == name) return a;
+            return static_cast<QAction*>(nullptr);
+        };
+        const int steps = s->history().index();
+        QVERIFY(pick(QStringLiteral("Isohélie"))->isChecked() && !pick(QStringLiteral("Seuil"))->isChecked());
+        pick(QStringLiteral("Isohélie"))->trigger();
+        panel->stop();
+        QCOMPARE(s->history().index(), steps + 1);
+        QCOMPARE(s->history().label(steps + 1), QStringLiteral("Nouveau calque Isohélie"));
+        QVERIFY(d.layerCount() == 3 && d.activeLayer()->name == "Isohélie 2" && s->editingMask());
+        QCOMPARE(d.activeLayer()->mask->value(80, 40), uint8_t(0));
+        QVERIFY(w.tools().adjustmentBrush.subtract && w.tools().foreground == QColor(Qt::black) && w.tools().background == QColor(Qt::white));
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(d.layerCount() == 4 && d.activeLayer()->adjustment->kind == img::Adjustment::Kind::Posterize);
+        QCOMPARE(d.activeLayer()->mask->value(80, 40), uint8_t(0));
+        // La sélection devient le masque ; la liste suit
+        s->combineSelection(img::Mask::rect(160, 80, {0, 0, 20, 80}), img::Mask::Op::Replace, QStringLiteral("essai"));
+        pick(QStringLiteral("Seuil"))->trigger();
+        QVERIFY(d.activeLayer()->mask->value(5, 40) == 255 && d.activeLayer()->mask->value(80, 40) == 0 && !d.hasSelection());
+        QCOMPARE(w.taskBar()->findChild<QComboBox*>("adjustmentTaskKind")->currentText(), QStringLiteral("Seuil"));
+        // Grisé là où le mode du document refuse le calque
+        s->doc().color.format.mode = img::ColorMode::Grayscale;
+        QVERIFY(!pick(QStringLiteral("Teinte/Saturation"))->isEnabled() && pick(QStringLiteral("Niveaux"))->isEnabled());
+        s->doc().color.format.mode = img::ColorMode::Rgb;
+    }
+
     void adjustmentBrush()
     {
         MainWindow w;
@@ -57620,9 +57690,8 @@ private slots:
         QCOMPARE(kind->currentText(), QStringLiteral("Lumière"));
         QTRY_COMPARE(w.taskBarKind(), QStringLiteral("adjustmentBrush"));
         auto* local = w.taskBar()->findChild<QComboBox*>("adjustmentTaskKind");
-        auto* localSub = w.taskBar()->findChild<QToolButton*>("adjustmentTaskSubtract");
-        auto* localOverlay = w.taskBar()->findChild<QToolButton*>("adjustmentTaskOverlay");
-        QVERIFY(local && localSub && localOverlay);
+        // Sans calque de réglage masqué, la barre des tâches n'a ni Soustraire ni incrustation (PhotoCraft #31781)
+        QVERIFY(local && !w.taskBar()->findChild<QToolButton*>("adjustmentTaskSubtract") && !w.taskBar()->findChild<QToolButton*>("adjustmentTaskOverlay"));
         QCOMPARE(local->currentIndex(), kind->currentIndex());
         local->setCurrentIndex(local->findText(QStringLiteral("Niveaux")));
         QCOMPARE(kind->currentText(), QStringLiteral("Niveaux"));
@@ -57655,6 +57724,8 @@ private slots:
         QCOMPARE(label(), QStringLiteral("Pinceau de réglage"));
         QCOMPARE(maskAt(1, 30, 50), uint8_t(255));
         // Soustraire : noir sur blanc, le trait retire le réglage
+        QTRY_VERIFY(w.taskBar()->findChild<QToolButton*>("adjustmentTaskSubtract"));
+        auto* localSub = w.taskBar()->findChild<QToolButton*>("adjustmentTaskSubtract");
         localSub->click();
         QVERIFY(subtract->isChecked() && localSub->isChecked());
         QCOMPARE(w.tools().foreground, QColor(Qt::black));
@@ -57689,7 +57760,8 @@ private slots:
         // Incrustation : les zones révélées du masque actif teintées (affichage seulement)
         auto* overlay = w.findChild<QCheckBox*>(QStringLiteral("adjustmentBrushOverlay"));
         QVERIFY(overlay);
-        localOverlay->click();
+        QTRY_VERIFY(w.taskBar()->findChild<QToolButton*>("adjustmentTaskOverlay"));
+        w.taskBar()->findChild<QToolButton*>("adjustmentTaskOverlay")->click();
         QVERIFY(overlay->isChecked());
         QVERIFY(d.maskTint && !img::viewIsPlain(d));
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {

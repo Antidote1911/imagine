@@ -690,7 +690,7 @@ public:
     void commitFilterLayer(img::Document edited, bool created, const QString& label);
     // Outil Pinceau de réglage (règles de PhotoCraft) : le calque de réglage qu'un trait crée au-dessus du calque actif,
     // son masque d'après la sélection (retirée) ou noir, masque ciblé ; sans état d'historique (le trait le garde)
-    int newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName);
+    int newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName, bool commitNow = false);
     // « Choisir un objet » : l'objet sous le point (clic) ou dans le rectangle, trouvé sur l'image fusionnée, passe dans
     // le masque (255, ou 0 avec Soustraire) du calque de réglage actif (intoActive) ou d'un nouveau calque (masque noir,
     // sélection laissée) ; sans objet trouvé, un état « Pinceau de réglage » sans changement, comme Photoshop

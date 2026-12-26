@@ -4932,8 +4932,9 @@ void OptionsBar::refreshFramePage()
 
 // Pinceau de réglage, dans l'ordre de Photoshop (relevé par PhotoCraft) : Réglage, Soustraire et Ajouter, forme,
 // pression pour la taille, « Choisir un objet », Incrustation, Opacité, pression pour l'opacité, Flux, aérographe
-// Les deux barres partagent la liste et les commandes, y compris les couleurs d’ajout et de soustraction.
-void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
+// Les deux barres partagent la liste et les commandes, y compris les couleurs d’ajout et de soustraction. Sur un calque de réglage
+// masqué, celle des tâches a aussi Soustraire, Ajouter, l'incrustation et « Ajouter un nouveau réglage » (PhotoCraft #31781)
+void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar, bool masked)
 {
     auto* kind = new QComboBox;
     kind->setObjectName("adjustmentTaskKind");
@@ -4952,23 +4953,61 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
         connect(b, &QToolButton::clicked, original, &QAbstractButton::click);
         return b;
     };
-    auto* sub = button("adjustmentTaskSubtract", "minus", adjBrushOps_[0]);
-    auto* add = button("adjustmentTaskAdd", "plus", adjBrushOps_[1]);
     auto* object = button("adjustmentTaskObject", "square-dashed-mouse-pointer", adjBrushChoose_);
-    auto* overlay = button("adjustmentTaskOverlay", "eye", adjBrushOverlay_);
-    const auto sync = [this, kind, sub, add, object, overlay] {
-        const QSignalBlocker block(kind);
+    auto* sub = masked ? button("adjustmentTaskSubtract", "minus", adjBrushOps_[0]) : nullptr;
+    auto* add = masked ? button("adjustmentTaskAdd", "plus", adjBrushOps_[1]) : nullptr;
+    auto* size = new QSpinBox;
+    size->setObjectName(QStringLiteral("adjustmentTaskSize"));
+    size->setAccessibleName(tr("Taille :"));
+    size->setToolTip(tr("Taille"));
+    size->setRange(adjBrushSize_->minimum(), adjBrushSize_->maximum());
+    size->setSuffix(tr(" px"));
+    size->setKeyboardTracking(false);
+    bar->addWidget(size);
+    connect(size, &QSpinBox::valueChanged, adjBrushSize_, &QSlider::setValue);
+    auto* overlay = masked ? button("adjustmentTaskOverlay", "eye", adjBrushOverlay_) : nullptr;
+    if (masked) {
+        auto* fresh = bar->addText(tr("Ajouter un nouveau réglage"), QStringLiteral("adjustmentTaskNew"), "square-plus");
+        auto* menu = new QMenu(fresh);
+        for (const AdjustmentBrushEntry& e : adjustmentBrushEntries()) {
+            const int entry = static_cast<int>(&e - adjustmentBrushEntries().data());
+            QAction* a = menu->addAction(QCoreApplication::translate("Tools", e.label), this, [this, entry] { emit adjustmentLayerRequested(entry); });
+            a->setData(entry);
+            a->setCheckable(true);
+            if (e.separatorAfter) menu->addSeparator();
+        }
+        // Grisés : les calques que le mode du document refuse ; coché : le réglage du calque actif
+        connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+            const img::Document* d = documentTarget_ ? &documentTarget_->doc() : nullptr;
+            const img::Layer* active = d ? d->activeLayer() : nullptr;
+            const int now = active && active->adjustment ? adjustmentBrushEntryOf(active->adjustment->kind) : -1;
+            for (QAction* a : menu->actions()) {
+                if (a->isSeparator()) continue;
+                const int entry = a->data().toInt();
+                a->setChecked(entry == now);
+                a->setEnabled(d && adjustmentBrushOffered(adjustmentBrushEntries()[static_cast<size_t>(entry)], d->color.format));
+            }
+        });
+        fresh->setMenu(menu);
+        fresh->setPopupMode(QToolButton::InstantPopup);
+    }
+    const auto sync = [this, kind, sub, add, object, overlay, size] {
+        const QSignalBlocker block(kind), quiet(size);
         kind->setCurrentIndex(adjBrushKind_->currentIndex());
-        sub->setChecked(tools_->adjustmentBrush.subtract);
-        add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
+        size->setValue(adjBrushSize_->value());
         object->setChecked(tools_->adjustmentBrush.chooseObject);
         object->setEnabled(adjBrushChoose_->isEnabled());
+        if (!sub) return;
+        sub->setChecked(tools_->adjustmentBrush.subtract);
+        add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
         overlay->setChecked(tools_->adjustmentBrush.overlay);
     };
     connect(this, &OptionsBar::changed, bar, sync);
     connect(this, &OptionsBar::adjustmentBrushRefreshed, bar, sync);
-    connect(add, &QToolButton::clicked, bar, sync);
-    connect(sub, &QToolButton::clicked, bar, sync);
+    if (masked) {
+        connect(add, &QToolButton::clicked, bar, sync);
+        connect(sub, &QToolButton::clicked, bar, sync);
+    }
     sync();
 }
 

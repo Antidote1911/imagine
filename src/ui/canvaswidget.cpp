@@ -5260,6 +5260,26 @@ bool CanvasWidget::adjustmentBrushPrepare()
     return true;
 }
 
+bool CanvasWidget::addAdjustmentBrushLayer(int entry)
+{
+    const auto& entries = adjustmentBrushEntries();
+    const img::PixelFormat format = session_->doc().color.format;
+    if (entry < 0 || entry >= static_cast<int>(entries.size()) || format.mode == img::ColorMode::Indexed) return false;
+    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(entry)];
+    if (!e.kind || !adjustmentBrushOffered(e, format)) return false;
+    auto& ab = tools_->adjustmentBrush;
+    // Le masque devient la cible ; les couleurs et le sens choisis restent ceux du prochain trait
+    const auto kept = std::tuple(tools_->foreground, tools_->background, ab.subtract, ab.ownColor);
+    const QString base = QCoreApplication::translate("Tools", e.label);
+    session_->newAdjustmentBrushLayer(adjustmentBrushLayer(e, format), numberedLayerName(session_->doc(), base), base, true);
+    ab.entry = entry;
+    ab.followed = session_->doc().activeLayer()->uid;
+    std::tie(tools_->foreground, tools_->background, ab.subtract, ab.ownColor) = kept;
+    emit toolColorsChanged();
+    emit toolOptionsChanged();
+    return true;
+}
+
 void CanvasWidget::finishAdjustObject()
 {
     auto& ab = tools_->adjustmentBrush;

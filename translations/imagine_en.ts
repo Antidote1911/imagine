@@ -19324,6 +19324,10 @@ Do you want to continue?</translation>
         <source>Tous les calques sans réglage</source>
         <translation>All Layers, No Adjustments</translation>
     </message>
+    <message>
+        <source>Ajouter un nouveau réglage</source>
+        <translation>Add new adjustment</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>

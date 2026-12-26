@@ -978,6 +978,7 @@ private:
     std::vector<std::string> smartFilterExtras() const;
     // Calques de réglage : création (ask : boîte « Nouveau calque », comme le menu de Photoshop ; sans, comme le
     // bouton du panneau Calques), puis la boîte du réglage sur le nouveau calque ; modification d'un calque
+    void addBrushAdjustment(int entry); // barre du Pinceau de réglage, « Ajouter un nouveau réglage »
     void newAdjustmentLayer(img::Adjustment::Kind kind, bool ask);
     void newLayerDialog(); // Calque › Nouveau › Calque… : la boîte Nouveau calque
     void fadeDialog();     // Edition › Atténuer…

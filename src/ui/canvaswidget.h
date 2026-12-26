@@ -226,6 +226,8 @@ public:
     std::optional<QSizeF> perspectiveInfoSize() const; // pendant un glisser, celle d'avant ; rien pour un quadrilatère inapplicable
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
+    // « Ajouter un nouveau réglage » de la barre du Pinceau de réglage : le calque de cette entrée, encore sans rien de peint ; faux s'il est refusé
+    bool addAdjustmentBrushLayer(int entry);
     bool isTypingMask() const { return text_ && text_->mask; } // sans calque dans le document
     void takeTextEdit(); // reprend la saisie commencée dans une autre vue du même document
     QString infoHint() const; // aide de l'outil actif dans le panneau Informations

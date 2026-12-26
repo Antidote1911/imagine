@@ -785,6 +785,7 @@ void MainWindow::createBars()
         });
     });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
+    connect(optionsBar_, &OptionsBar::adjustmentLayerRequested, this, &MainWindow::addBrushAdjustment);
     connect(optionsBar_, &OptionsBar::mixerCommand, this, [this](const QString& id) { commands_[id]->trigger(); });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
     connect(optionsBar_, &OptionsBar::artboardBackgroundChosen, this, [this] {
@@ -11749,7 +11750,8 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         bar = b;
     } else if (kind == QLatin1String("adjustmentBrush")) {
         auto* b = new CommandTaskBar(QStringLiteral("adjustmentTaskBar"), c);
-        optionsBar_->addAdjustmentBrushControls(b);
+        const img::Layer* l = c->session()->doc().activeLayer();
+        optionsBar_->addAdjustmentBrushControls(b, l && l->adjustment && l->mask);
         auto* props = b->addText({}, "adjustmentTaskProperties", "sliders-horizontal");
         props->setToolTip(tr("Propriétés"));
         props->setAccessibleName(props->toolTip());
@@ -11908,6 +11910,7 @@ void MainWindow::updateTaskBar()
         } else if (tools_.tool == Tool::AdjustmentBrush) {
             kind = QStringLiteral("adjustmentBrush");
             context = QStringLiteral("adjustmentBrush %1").arg(quintptr(s));
+            if (const img::Layer* l = d.activeLayer(); l && l->adjustment && l->mask) build = QStringLiteral("masked"); // d'autres commandes (PhotoCraft #31781)
             anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
         } else if (const img::Layer* sl = d.activeLayer();
                    chosen.empty() && sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && !sl->positionLocked() && (d.parentOf(d.active()) < 0 || d.shown(d.parentOf(d.active()))) && sl->vmask->path.controlBounds() &&
@@ -13006,6 +13009,20 @@ void MainWindow::updateAdjustmentButtons()
 static bool fillLayerAllowed(const Session* s)
 {
     return s && s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed;
+}
+
+void MainWindow::addBrushAdjustment(int entry)
+{
+    Session* s = idleSession();
+    if (!s || !currentCanvas()) return;
+    const bool selected = s->doc().hasSelection();
+    if (!currentCanvas()->addAdjustmentBrushLayer(entry)) return;
+    // Dans une action : la commande du menu, puis son masque inversé en noir si aucune sélection ne le remplit
+    const img::Adjustment& made = *s->doc().activeLayer()->adjustment;
+    if (const AdjustmentLayerKind* k = adjustmentLayerKind(made.kind)) {
+        recorder::command((std::string("layer.newAdjustmentLayer.") + k->command).c_str(), {img::smartAdjustmentValue(made)});
+        if (!selected) recorder::command("image.adjustments.invert");
+    }
 }
 
 void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)

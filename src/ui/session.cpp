@@ -9693,7 +9693,7 @@ int Session::newAdjustmentLayer(const img::Adjustment& adj, const QString& name,
                            opacityPercent, commitNow, byPath);
 }
 
-int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName)
+int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName, bool commitNow)
 {
     const bool selected = doc_.hasSelection();
     const int at = newAdjustmentLayer(adj, name, kindName, img::BlendMode::Normal, 100, false);
@@ -9701,6 +9701,7 @@ int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& 
         doc_.layer(at).mask = img::LayerMask(0); // rien n'est révélé avant le trait
         emit pixelsChanged(docRect());
     }
+    if (commitNow) commit(tr("Nouveau calque %1").arg(kindName));
     return at;
 }
 
