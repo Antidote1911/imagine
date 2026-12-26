@@ -6384,6 +6384,14 @@ void CanvasWidget::pointerRelease()
         }
         return;
     }
+    if (std::exchange(pathMissed_, false) && (drag_ == Drag::PathMarquee || drag_ == Drag::None) && tools_->tool == Tool::DirectSelection &&
+        QLineF(fromDoc(pressDoc_), lastPos_).length() <= 6) {
+        drag_ = Drag::None;
+        clickOtherShape(fromDoc(pressDoc_));
+        emit pathSelectionChanged();
+        update();
+        return;
+    }
     if (drag_ == Drag::PathMarquee) {
         drag_ = Drag::None;
         emit pathSelectionChanged();
@@ -10834,25 +10842,62 @@ void CanvasWidget::lentPathCancel()
 
 // Le calque de forme visible le plus haut dont le contour (à 6 points d'écran près) ou l'intérieur est en d. L'intérieur est
 // celui d'un sous-tracé, ouvert ou non : un trou en fait partie (PhotoCraft pick_shape_at)
-int CanvasWidget::shapeLayerAt(QPointF d) const
+int CanvasWidget::shapeLayerAt(QPointF d, bool outline) const
 {
     const img::Document& doc = session_->doc();
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const img::Layer& l = doc.layer(i);
         if (!l.shape || !l.vmask || !doc.shown(i)) continue;
-        QPainterPath outline;
+        QPainterPath edges;
         for (const img::Subpath& s : l.vmask->path.subpaths) {
             QPolygonF poly;
             for (const img::PathPoint& q : img::flatten(s, 0.25)) poly << QPointF(q.x, q.y);
             if (l.fill && poly.containsPoint(d, Qt::OddEvenFill)) return i;
-            outline.addPolygon(poly);
-            if (s.closed) outline.closeSubpath();
+            edges.addPolygon(poly);
+            if (s.closed) edges.closeSubpath();
         }
+        if (!outline) continue;
         QPainterPathStroker near;
         near.setWidth(12 / std::max(zoom_, 0.01));
-        if (near.createStroke(outline).contains(d)) return i;
+        if (near.createStroke(edges).contains(d)) return i;
     }
     return -1;
+}
+
+// Clic de la Sélection directe hors des tracés qu'elle modifie : la forme d'un autre calque sous le pointeur, par son contour ou
+// par son intérieur (pas un trou), rend ce calque actif, sans état d'historique. Le point ou le segment cliqué reste choisi, et
+// un tracé enregistré choisi laisse la place, sauf quand le clic est aussi dans lui (PhotoCraft #33489)
+void CanvasWidget::clickOtherShape(QPointF pos)
+{
+    const img::Document& doc = session_->doc();
+    const QPointF d = toDoc(pos);
+    int hit = -1;
+    for (int i = doc.layerCount() - 1; i >= 0 && hit < 0; --i)
+        if (const img::Layer& l = doc.layer(i); l.shape && l.vmask && doc.shown(i) && pathHit(l.vmask->path, pos, false).part >= 0) hit = i;
+    const bool edge = hit >= 0;
+    if (!edge) {
+        hit = shapeLayerAt(d, false);
+        if (hit < 0 || !img::componentInside(doc.layer(hit).vmask->path, {d.x(), d.y()}, true)) return;
+    }
+    const img::Layer& l = doc.layer(hit);
+    if (hit == doc.activeOrNone() || l.pixelsLocked() || (l.locks == img::LockPosition && !l.groupLocks)) return;
+    const img::Path* target = session_->pathAt(session_->activePath());
+    const bool both = !edge && session_->activePath() >= 0 && target && img::componentInside(*target, {d.x(), d.y()}, false);
+    pathSel_.clear();
+    session_->setActiveLayer(hit);
+    if (both) return;
+    session_->setActivePath(-1);
+    session_->aimLayerPath();
+    if (const PathGrab g = pathHit(pos, true); edge && currentPath() && (g.part == 0 || g.part == 4)) {
+        const int n = static_cast<int>(currentPath()->subpaths[static_cast<size_t>(g.sub)].knots.size());
+        pathSel_ = {{g.sub, g.knot}};
+        if (g.part == 4) {
+            pathSel_.insert({g.sub, (g.knot + 1) % n});
+            pathSegment_ = std::pair{g.sub, g.knot};
+        }
+    }
+    emit pathSelectionChanged();
+    update();
 }
 
 // Le sous-tracé dont des points sont choisis, −1 si aucun ne l'est : la Sélection directe n'a ses lignes de point que sur un
@@ -11256,6 +11301,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     pathLabel_.clear();
     pathLiveAsk_ = false;
     pathSegment_.reset();
+    pathMissed_ = false;
     drag_ = Drag::PathEdit;
     // Ctrl avec une Plume : la Sélection directe, le temps du clic
     const bool direct = tool == Tool::DirectSelection || ((tool == Tool::Pen || tool == Tool::FreeformPen || tool == Tool::CurvaturePen ||
@@ -11302,6 +11348,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             // Clic dans le vide : plus aucun point choisi ; la Sélection directe commence un rectangle
             if (!(mods & Qt::ShiftModifier)) pathSel_.clear();
             drag_ = tool == Tool::DirectSelection && (p || session_->shownWorkPath(true) >= 0) ? Drag::PathMarquee : tool == Tool::PathSelection && !direct ? Drag::PathClick : Drag::None;
+            pathMissed_ = tool == Tool::DirectSelection && penSub_ < 0;
             pathMarqueeBase_ = pathSel_;
             pathMarqueeTarget_ = session_->editedPath();
             currentDoc_ = docPos;

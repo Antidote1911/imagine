@@ -204,7 +204,7 @@ public:
     // Sélection directe : un point montré sous le pointeur, dans le seul sous-tracé dont des points sont choisis. Le menu
     // ne porte alors que sur lui (PhotoCraft #13210) ; −1 sinon
     int pointMenuSubpath(QPointF docPos) const;
-    int shapeLayerAt(QPointF docPos) const;
+    int shapeLayerAt(QPointF docPos, bool outline = true) const;
     // Outil Rectangle : le clic droit ouvre le menu des formes à cet endroit (PhotoCraft #27746)
     bool rectangleMenuAt(QPointF docPos) const;
     std::vector<int> selectedComponents() const;      // composants du tracé dont un point est choisi
@@ -1935,6 +1935,7 @@ private:
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
     int pathMarqueeTarget_ = -1; // le tracé de ces points
+    bool pathMissed_ = false;    // l'appui de la Sélection directe n'a touché aucun tracé modifiable
     std::set<std::pair<int, int>> pathSel_;
     int pathSelOf_ = -1; // le tracé que les outils modifiaient au dernier changement
     // Segment choisi par un clic de la Sélection directe (sous-tracé, point de départ) : Suppr le retire seul
@@ -1986,6 +1987,7 @@ private:
     QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;
     QPointF alignedPathDelta(QPointF delta, bool locked) const;
     void pathRelease();
+    void clickOtherShape(QPointF pos);
     PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
     bool penClosesAt(QPointF pos) const; // un appui de la Plume y ferme le sous-tracé en cours
     PathGrab penEndAt(QPointF pos, Qt::KeyboardModifiers mods) const; // l'extrémité ouverte qu'un appui de la Plume reprendrait

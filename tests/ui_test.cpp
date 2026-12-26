@@ -18840,6 +18840,38 @@ private slots:
         QApplication::sendEvent(canvas, &move);
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(150, 110));
         QCOMPARE(canvas->pathSelection(), (std::set<std::pair<int, int>>{{1, 0}, {1, 1}, {2, 0}, {2, 1}}));
+        // Un clic de Sélection directe sur la forme d'un autre calque, par son bord ou dedans, rend ce calque actif sans état
+        // d'historique ; un trou, le vide et un rectangle tiré n'y changent rien (PhotoCraft #33489)
+        {
+            s->newShapeLayer({{square(10, 10, 60), square(30, 30, 20)}}, {255, 0, 0, 255}, QStringLiteral("G1"));
+            s->doc().activeLayer()->vmask->path.rule = img::FillRule::EvenOdd;
+            s->doc().activeLayer()->vmask->path.subpaths[1].op = img::PathOp::Join;
+            s->newShapeLayer({{square(120, 20, 40)}}, {0, 0, 255, 255}, QStringLiteral("G2"));
+            const int right = s->doc().active(), left = right - 1, states = s->history().index();
+            s->setActivePath(0);
+            click(12, 40);
+            QVERIFY(s->doc().active() == left && s->activePath() == Session::kLayerPath);
+            click(140, 40);
+            QCOMPARE(s->doc().active(), right);
+            click(40, 40); // le trou
+            QCOMPARE(s->doc().active(), right);
+            click(180, 110); // le vide
+            QCOMPARE(s->doc().active(), right);
+            click(10, 40); // le bord : ses deux points restent choisis
+            QCOMPARE(s->doc().active(), left);
+            QCOMPARE(canvas->pathSelection().size(), size_t(2));
+            s->doc().layer(right).locks = img::LockAll;
+            click(140, 40);
+            QCOMPARE(s->doc().active(), left);
+            s->doc().layer(right).locks = 0;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(110, 10));
+            QMouseEvent far(QEvent::MouseMove, QPointF(at(140, 40)), canvas->mapToGlobal(QPointF(at(140, 40))), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &far);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(140, 40));
+            QVERIFY(s->doc().active() == left && s->history().index() == states);
+            s->undo();
+            s->undo();
+        }
         // Calques de forme : un clic de Sélection de tracé les choisit ; copier puis coller remplissage et contour
         img::ShapeStroke line;
         line.width = 3;
