@@ -181,7 +181,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - repères par plan de travail (#26787, #27081), place de départ (#28344), poignées de Déplacement (#28324) ;
       - texte : vrais gras et italique (#28584), styles (#27586, #27590, #31495), première ligne sans « d » (#27108) ;
       - Dupliquer vers un plan de travail (#27138), annotations d'un PDF (#11796), tracé de détourage non ASCII (#29188).
-- [ ] Reste de la série 276 : styles de texte perdus sans avertissement dans un PSD (#27569), Exporter sous par plan de travail
+- [ ] Reste de la série 276 : Exporter sous par plan de travail
       (#18695), compositions vers fichiers (#13949).
 - [ ] À voir sur un écran : poignées de Déplacement, repères de plan, plumes avec Ctrl+Alt (série 276).
 - [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
