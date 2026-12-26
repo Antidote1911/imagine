@@ -74039,6 +74039,46 @@ private slots:
         filter->trigger();
     }
 
+    // Mode Masque d'un document RVB 32 bits : la cellule CMJN du panneau Informations lit le masque en noir (PhotoCraft #28223)
+    void quickMaskInk()
+    {
+        for (const auto depth : {img::SampleType::F32, img::SampleType::U8}) {
+            img::Document d(32, 32);
+            d.color.format = {img::ColorMode::Rgb, depth};
+            d.addLayer("Fond");
+            d.layer(0).pixels.fillRect({0, 0, 32, 32}, {200, 30, 30, 255});
+            QTemporaryDir dir;
+            const QString path = dir.filePath(QStringLiteral("masque.imagine"));
+            QString error;
+            QVERIFY(Session(std::move(d), QStringLiteral("masque")).writeNative(path, error));
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w) && w.openFile(path));
+            Session* s = w.currentSession();
+            auto* canvas = w.currentCanvas();
+            auto* panel = w.findChild<InfoPanel*>();
+            const auto at = [&](QPointF p) {
+                QTest::mouseMove(canvas, canvas->fromDoc({2, 2}).toPoint());
+                QTest::mouseMove(canvas, canvas->fromDoc(p).toPoint());
+                [&] { QTRY_VERIFY(panel->text().contains(QStringLiteral("X : 17 Y : 17"))); }(); // l'affichage suit au prochain tour
+                return panel->text();
+            };
+            const QString before = at({16.5, 16.5});
+            s->toggleQuickMask();
+            QVERIFY(s->inQuickMask());
+            s->doc().channels.back().plane.pixels.fillRect({8, 8, 16, 16}, {64, 64, 64, 255});
+            if (depth == img::SampleType::U8) {
+                QCOMPARE(at({16.5, 16.5}), before);
+                continue;
+            }
+            QVERIFY(at({16.5, 16.5}) != before);
+            QVERIFY2(panel->text().contains(QStringLiteral("75%")), qPrintable(panel->text()));
+            const auto ink = s->quickMaskInk({2, 2});
+            QVERIFY(ink && *ink == 0);
+        }
+    }
+
     // Fibres : Alt + Réinitialiser rend les valeurs et le motif de l'ouverture (PhotoCraft #29844)
     void fibersReset()
     {

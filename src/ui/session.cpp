@@ -796,6 +796,19 @@ std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const
     return sampleArea(doc_, p, size, true);
 }
 
+std::optional<float> Session::quickMaskInk(QPoint p) const
+{
+    const img::PixelFormat f = doc_.color.format;
+    if (f.mode != img::ColorMode::Rgb || f.sample != img::SampleType::F32 || !docRect().contains(p)) return std::nullopt;
+    for (const img::AlphaChannel& c : doc_.channels) {
+        if (!c.quickMask) continue;
+        float v = 1;
+        img::readMaskRow(c.plane, p.x(), p.y(), 1, &v);
+        if (v >= 0 && v <= 1) return 1 - v;
+    }
+    return std::nullopt;
+}
+
 std::optional<img::Plane> Session::paintTargetBeforePreview()
 {
     const img::Plane* target = paintTarget();
