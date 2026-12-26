@@ -14575,6 +14575,40 @@ static void testAdvancedBlending()
         CHECK(std::abs(px(3).r - 64) <= 1 && std::abs(px(3).g - 64) <= 1 && std::abs(px(3).b - 128) <= 1);
     }
     {
+        // Un par un : curseurs et couches n'agissent que sur leur propre calque, en 8 bits comme en 16 bits
+        const auto image = [&](int kase, bool deep) {
+            img::Document d(10, 4);
+            d.addLayer("Fond");
+            d.layer(0).pixels.fillRect({0, 0, 5, 4}, {100, 100, 100, 255});
+            d.layer(0).pixels.fillRect({5, 0, 5, 4}, {200, 200, 200, 255});
+            const int base = d.addLayer("Base");
+            d.layer(base).pixels.fillRect({0, 0, 3, 4}, {60, 60, 60, 255});
+            d.layer(base).pixels.fillRect({6, 0, 4, 4}, {90, 90, 90, 128});
+            d.layer(base).advanced.blendClipped = false;
+            const int red = d.addLayer("Rouge");
+            d.layer(red).pixels.fillRect({0, 0, 10, 4}, {220, 30, 90, 255});
+            CHECK(d.setClipped(red, true));
+            auto& top = d.layer(red).advanced;
+            if (kase == 1) top.blendIf[0][1].black[0] = top.blendIf[0][1].black[1] = 128;  // le dessous de l'écrêté : rien sur le sombre
+            if (kase == 2) top.blendIf[1][0].white[0] = 200, top.blendIf[1][0].white[1] = 240;  // sa propre couche rouge, à moitié
+            if (kase == 3) top.excluded = 1;
+            if (kase == 4) d.layer(base).advanced.blendIf[0][1].white[0] = d.layer(base).advanced.blendIf[0][1].white[1] = 150; // la base seule
+            if (kase == 5) d.layer(base).advanced.excluded = 2;
+            if (deep) CHECK(img::convertDepth(d, img::SampleType::U16, false, "Fond", "Fusion"));
+            std::vector<uint8_t> shown(10 * 4 * 4);
+            d.composite(d.bounds(), shown.data(), 40);
+            return shown;
+        };
+        const auto plain = image(0, false);
+        for (int kase = 0; kase < 6; ++kase) {
+            const auto a = image(kase, false), b = image(kase, true);
+            int worst = 0;
+            for (size_t i = 0; i < a.size(); ++i) worst = std::max(worst, std::abs(int(a[i]) - b[i]));
+            CHECK(worst <= (kase == 2 ? 2 : 1)); // un point scindé : une rampe un peu différente en 8 bits
+            CHECK((kase == 0) == (a == plain));
+        }
+    }
+    {
         // Masquage (règle de PhotoCraft) : fond blanc, calque bleu, puis un groupe en passe-transmission avec un
         // calque vert et, au-dessus, un carré rouge à 0 % de fond qui perce
         img::Document d(10, 4);
@@ -22371,6 +22405,55 @@ static void testSlices()
     Document e(1, 1);
     std::string error;
     CHECK(decodeDocument(file.data(), file.size(), e, error) && e.slices == d.slices);
+
+    // D'après un calque : le lien suit le calque dans le fichier, dont les identifiants changent à l'ouverture
+    d.addLayer("Suivi");
+    d.layer(1).pixels.fillRect({10, 20, 30, 40}, {255, 0, 0, 255});
+    d.addLayer("Dessus");
+    d.layer(2).pixels.fillRect({0, 0, 5, 5}, {0, 0, 255, 255});
+    Slice follows = user;
+    follows.id = 2;
+    follows.origin = Slice::Origin::Layer;
+    follows.layerUid = d.layer(1).uid;
+    d.slices = {user, follows};
+    updateLayerSlices(d);
+    const auto reopen = [&](const std::vector<uint8_t>& bytes) {
+        Document out(1, 1);
+        CHECK(decodeDocument(bytes.data(), bytes.size(), out, error));
+        return out;
+    };
+    const std::vector<uint8_t> linked = encodeDocument(d);
+    CHECK(linked[8] == file[8]); // une ancienne version l'ouvre aussi
+    Document again = reopen(reopen(linked).layer(1).uid ? encodeDocument(reopen(linked)) : linked);
+    CHECK(again.slices.size() == 2 && again.slices[0] == user && again.slices[1].layerUid == again.layer(1).uid && again.layer(1).uid != d.layer(1).uid);
+    again.moveLayerBy(1, 7, 3);
+    updateLayerSlices(again);
+    CHECK(again.slices[1].rect == (Rect{17, 23, 30, 40}));
+    // Un fichier d'avant n'a que l'identifiant d'une autre session : le seul calque qui remplit la tranche, sinon aucun
+    const auto oldFile = [&](uint64_t uid) {
+        std::vector<uint8_t> bytes = linked;
+        const std::string tag = "SLIC";
+        const auto at = static_cast<size_t>(std::search(bytes.begin(), bytes.end(), tag.begin(), tag.end()) - bytes.begin()) + 12;
+        size_t p = at + 4 + 4 + 1 + 1 + 8 + 16; // la première tranche, jusqu'à ses textes
+        for (const std::string* t : {&user.name, &user.url, &user.target, &user.message, &user.alt, &user.cellText}) p += 4 + t->size();
+        p += 8 + 4 + 1 + 1;
+        CHECK(bytes[p] == 2 && bytes[p + 7] == 0x80);
+        for (size_t i = 0; i < 8; ++i) bytes[p + i] = static_cast<uint8_t>(uid >> (8 * i));
+        return bytes;
+    };
+    again = reopen(oldFile(987654321));
+    CHECK(again.slices[1].layerUid == again.layer(1).uid && again.slices[1].rect == (Rect{10, 20, 30, 40}));
+    d.layer(2).pixels.fillRect({0, 0, 5, 5}, {0, 0, 0, 0});
+    d.layer(2).pixels.fillRect({10, 20, 30, 40}, {0, 0, 255, 255});
+    d.layer(2).pixels.pruneEmpty();
+    CHECK(contentBounds(d.layer(2)) == contentBounds(d.layer(1)));
+    const std::vector<uint8_t> two = encodeDocument(d);
+    std::vector<uint8_t> unsure = two;
+    const std::vector<uint8_t> mark{2, 0, 0, 0, 0, 0, 0, 0x80};
+    const auto place = std::search(unsure.begin(), unsure.end(), mark.begin(), mark.end());
+    CHECK(place != unsure.end());
+    if (place != unsure.end()) *(place + 7) = 0;
+    CHECK(reopen(unsure).slices[1].layerUid == 0 && reopen(two).slices[1].layerUid != 0);
 }
 
 // Place des copies vers un autre document de 200 × 100, valeurs de PhotoCraft (#22431, layer_duplicate_off_canvas.rs)
@@ -44108,6 +44191,31 @@ void testDisplaceLinks()
         if (depth != SampleType::F32) CHECK(std::abs(corner(d, 2).first - 100) <= 1);
         // L'état d'avant porte encore sa carte et ses pixels
         CHECK(corner(first, 2) == moved && staleDisplaceLinks(first).empty());
+        // En CMJN et en Lab, les couches du document : cyan et magenta inversés, L et a (PhotoCraft #29500)
+        if (depth != SampleType::F32)
+            for (const ColorMode mode : {ColorMode::Cmyk, ColorMode::Lab}) {
+                Document m(40, 8);
+                m.addLayer("Fond");
+                m.addLayer("Carte");
+                m.layer(1).pixels.fillRect({0, 0, 10, 8}, {255, 255, 255, 255});
+                m.layer(1).pixels.fillRect({10, 0, 10, 8}, {0, 0, 0, 255});
+                m.layer(1).pixels.fillRect({20, 0, 10, 8}, {200, 40, 90, 255}); // le reste est vide
+                if (depth != SampleType::U8) CHECK(convertDepth(m, depth, false, "Fond", "Fusion"));
+                CHECK(convertMode(m, mode, false, "Fond"));
+                const auto map = displaceMapOf(m);
+                CHECK(map && map->valid());
+                if (!map) continue;
+                const auto n = static_cast<size_t>(m.color.format.channels());
+                std::vector<float> own(40 * 8 * n);
+                m.compositeChannels(m.bounds(), own.data(), false);
+                for (const size_t x : {5u, 15u, 25u})
+                    for (size_t c = 0; c < 2; ++c) {
+                        const float v = own[x * n + c];
+                        CHECK(std::abs(map->shift(x, static_cast<int>(c)) - (mode == ColorMode::Cmyk ? 127 - v * 255 : v * 255 - 128)) < 1.2f);
+                    }
+                CHECK(map->shift(35, 0) == 0 && map->shift(35, 1) == 0);
+                if (mode == ColorMode::Lab) CHECK(map->shift(5, 0) > 126 && std::abs(map->shift(5, 1)) < 0.6f && map->shift(25, 1) > 30);
+            }
         // L'objet passe sur la carte, qui reste en place
         d = first;
         d.moveLayerBy(2, 7, 3);

@@ -34,6 +34,7 @@ constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // composés, la 4 les masques dynamiques, la 5 les plages de fusion par courbes, la 6 les liens par propriété, la 7 les filtres
 // ajoutés après la Dispersion, la 8 l'historique, la 9 les filtres de plus de trois réglages. Un fichier porte la plus petite version qui suffit à le lire.
 constexpr uint32_t kVersion = 11;
+constexpr uint64_t kSliceRank = uint64_t{1} << 63;
 constexpr uint32_t kVersionWithHistory = 9; // au moins, pour un document qui garde son historique
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
@@ -2095,7 +2096,9 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.endChunk(c);
     }
 
-    // Tranches (une ancienne version ignore le bloc) : identifiant, origine, calque suivi, type, rectangle, textes
+    // Tranches (une ancienne version ignore le bloc) : identifiant, origine, calque suivi, type, rectangle, textes. Le calque
+    // est donné par son rang plus un sous kSliceRank : ses identifiants changent à chaque ouverture. Une ancienne version n'y
+    // reconnaît aucun calque. Un état de l'historique garde l'identifiant, écrit avec ses calques
     if (!doc.slices.empty()) {
         c = w.beginChunk("SLIC");
         w.u32(static_cast<uint32_t>(doc.slices.size()));
@@ -2103,8 +2106,10 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.u32(sl.id);
             w.u8(static_cast<uint8_t>(sl.origin));
             w.u8(static_cast<uint8_t>(sl.kind));
-            w.u32(static_cast<uint32_t>(sl.layerUid & 0xffffffffu));
-            w.u32(static_cast<uint32_t>(sl.layerUid >> 32));
+            const int rank = w.history || sl.origin != Slice::Origin::Layer ? -1 : layerIndex(doc, sl.layerUid);
+            const uint64_t followed = rank < 0 ? sl.layerUid : kSliceRank | static_cast<uint64_t>(rank + 1);
+            w.u32(static_cast<uint32_t>(followed & 0xffffffffu));
+            w.u32(static_cast<uint32_t>(followed >> 32));
             w.i32(sl.rect.x);
             w.i32(sl.rect.y);
             w.i32(sl.rect.w);
@@ -3278,6 +3283,19 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.sourceJpegQuality = sourceJpegQuality;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);
+    // Tranches d'après un calque : le rang devient son uid. Un ancien fichier n'a que l'identifiant d'une autre session : le calque
+    // suivi est le seul dont le contenu remplit la tranche ; s'il n'y en a pas un seul, elle reste en place
+    for (Slice& s : slices) {
+        if (r.history || s.origin != Slice::Origin::Layer) continue;
+        const uint64_t rank = s.layerUid & kSliceRank ? s.layerUid & ~kSliceRank : 0;
+        const bool old = !(s.layerUid & kSliceRank);
+        s.layerUid = rank && rank <= static_cast<uint64_t>(doc.layerCount()) ? doc.layer(static_cast<int>(rank - 1)).uid : 0;
+        if (!old) continue;
+        int found = 0;
+        for (const Layer& l : doc.layers())
+            if (contentBounds(l) == s.rect && ++found == 1) s.layerUid = l.uid;
+        if (found != 1) s.layerUid = 0;
+    }
     doc.slices = std::move(slices);
     doc.guides = std::move(guides);
     // Compositions : les rangs des calques deviennent leurs uid ; un rang hors des calques est oublié

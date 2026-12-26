@@ -1818,8 +1818,8 @@ void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t st
         }
         // Couches et Fusion si (Options de fusion) : appliquées au calque avec ses calques écrêtés, d'après ce
         // qui était dessous (règles de PhotoCraft)
-        // Calques écrêtés fusionnés un à un : les courbes d'un calque n'agissent que sur lui, comme en profondeur native (compositeChild)
-        const bool alone = !l.advanced.blendClipped && !l.adjustment && end > k + 1 && l.advanced.curves.active(color.format.mode);
+        // Calques écrêtés fusionnés un à un : ces options n'agissent que sur leur propre calque, comme en profondeur native (compositeChild)
+        const bool alone = !l.advanced.blendClipped && !l.adjustment && end > k + 1;
         const bool advanced = !alone && l.visible && l.opacity > 0 && ((l.advanced.excluded & 7) || l.advanced.limits(color.format.mode));
         std::vector<uint8_t> before;
         if (advanced) {
@@ -2031,10 +2031,10 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
         const auto keep = [&] {
             for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + y * ts, out + y * stride, static_cast<size_t>(ts));
         };
-        const bool curved = l.advanced.curves.active(color.format.mode);
-        if (curved) keep();
+        const auto limited = [&](const Layer& of) { return (of.advanced.excluded & 7) || of.advanced.limits(color.format.mode); };
+        if (limited(l)) keep();
         drawLayer(i, r, out, stride, l.opacity, l.blend);
-        if (curved) finishAdvanced(i, r, before.data(), out, stride);
+        if (limited(l)) finishAdvanced(i, r, before.data(), out, stride);
         drawLayer(i, r, shape.data(), ts, 255, BlendMode::Normal, false);
         for (size_t c = first; c < end; ++c) {
             const int ci = children[c];
@@ -2042,7 +2042,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
             if (!cl.visible || cl.opacity == 0) continue;
             keep();
             drawLayer(ci, r, out, stride, cl.opacity, cl.blend);
-            if (cl.advanced.curves.active(color.format.mode)) finishAdvanced(ci, r, before.data(), out, stride);
+            if (limited(cl)) finishAdvanced(ci, r, before.data(), out, stride);
             for (int y = 0; y < r.h; ++y) {
                 uint8_t* o = out + y * stride;
                 const uint8_t* b = before.data() + y * ts;

@@ -292,17 +292,23 @@ std::shared_ptr<const DisplaceMap> displaceMapOf(const Document& doc)
     }
     // Par grandes bandes de tuiles : l'image entière en flottants prendrait seize octets par pixel
     const int rows = std::max(1, (1 << 22) / w / kTile) * kTile;
-    FloatImage strip(static_cast<size_t>(w) * static_cast<size_t>(std::min(rows, h)) * 4);
+    // CMJN : cyan et magenta inversés ; Lab : L et a, dont le neutre devient le zéro de la carte (PhotoCraft native_map, #29500)
+    const bool cmyk = doc.color.format.mode == ColorMode::Cmyk, lab = doc.color.format.mode == ColorMode::Lab;
+    const size_t channels = cmyk || lab ? static_cast<size_t>(doc.color.format.channels()) : 4;
+    const float neutral = lab && sample != SampleType::U8 ? 0.5f - 128 / 255.f : 0.f;
+    FloatImage strip(static_cast<size_t>(w) * static_cast<size_t>(std::min(rows, h)) * channels);
     for (int y = 0; y < h; y += rows) {
         const int count = std::min(rows, h - y);
-        doc.compositeNative({0, y, w, count}, strip.data());
+        if (!cmyk && !lab) doc.compositeNative({0, y, w, count}, strip.data());
+        else doc.compositeChannels({0, y, w, count}, strip.data(), false);
         parallelFor(static_cast<size_t>(count), [&](size_t row) {
-            const float* p = strip.data() + row * static_cast<size_t>(w) * 4;
-            for (size_t i = (static_cast<size_t>(y) + row) * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i, p += 4)
+            const float* p = strip.data() + row * static_cast<size_t>(w) * channels;
+            for (size_t i = (static_cast<size_t>(y) + row) * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i, p += channels)
                 for (size_t c = 0; c < 2; ++c) {
-                    if (sample == SampleType::U8) map->planes[c][i] = mapLevel8(p[c], p[3]);
-                    else if (sample == SampleType::U16) map->words[c][i] = mapLevel16(p[c], p[3]);
-                    else map->floats[c][i] = mapValue(p[c], p[3]);
+                    const float v = cmyk ? 1 - p[c] : c ? p[c] + neutral : p[c], a = p[channels - 1];
+                    if (sample == SampleType::U8) map->planes[c][i] = mapLevel8(v, a);
+                    else if (sample == SampleType::U16) map->words[c][i] = mapLevel16(v, a);
+                    else map->floats[c][i] = mapValue(v, a);
                 }
         });
     }

@@ -4,8 +4,9 @@
 //
 // Règles :
 // - la carte couvre la zone de travail, un pixel pour un pixel : rouge décale horizontalement, vert verticalement, à la
-//   précision du document (niveau 128 en 8 bits, 32 768 en 16 bits, la moitié en 32 bits : aucun décalage). CMJN et Lab
-//   sont lus en RVB ; un document en niveaux de gris décale sur les deux axes ;
+//   précision du document (niveau 128 en 8 bits, 32 768 en 16 bits, la moitié en 32 bits : aucun décalage). Un document
+//   CMJN décale par son cyan et son magenta inversés, un document Lab par L et a (PhotoCraft #29500) ; un document en
+//   niveaux de gris décale sur les deux axes ;
 // - le calque choisi compte même masqué : son œil ne change rien. Son opacité, ses masques, son style et sa place
 //   comptent ; là où il est transparent, rien n'est décalé. Dans un groupe choisi, l'œil des calques contenus compte ;
 // - « sous le calque » : ce que montrent les calques plus bas dans la pile, seuls ;
