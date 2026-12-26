@@ -12481,6 +12481,36 @@ private slots:
         QCOMPARE(refused.count(), 1);
         QCOMPARE(s.history().count(), states + 1);
     }
+
+    // Densité − et + sur les encres d'un document Multicouche : + en met, − en retire (PhotoCraft #33245)
+    void toneToolsOnInks()
+    {
+        for (const img::SampleType depth : {img::SampleType::U8, img::SampleType::U16})
+            for (const Tool tool : {Tool::Burn, Tool::Dodge}) {
+                img::Document doc(80, 60);
+                doc.addLayer("Calque");
+                doc.layer(0).pixels.fillRect({0, 0, 80, 60}, {200, 150, 120, 255});
+                if (depth != img::SampleType::U8) QVERIFY(img::convertDepth(doc, depth, false, "", ""));
+                img::convertToMultichannel(doc, {"C", "M", "J", "N", "Alpha"}, "Arrière-plan");
+                Session s(std::move(doc), QStringLiteral("Ouvrir"));
+                s.selectChannel(img::alphaBase(s.doc()) + 1, false);
+                QVERIFY(s.spotTarget());
+                ToolState tools;
+                tools.tool = tool;
+                tools.retouchSettings(tool).brush.size = 20;
+                CanvasWidget canvas(&s, &tools);
+                canvas.resize(400, 300);
+                canvas.show();
+                QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+                const auto ink = [&](int x) { return int(s.doc().channels[1].plane.value(x, 20)); };
+                const int before = ink(40);
+                QVERIFY(before > 20 && before < 235);
+                QTest::mouseClick(&canvas, Qt::LeftButton, {}, canvas.fromDoc({40, 20}).toPoint());
+                QVERIFY2(tool == Tool::Burn ? ink(40) > before : ink(40) < before, qPrintable(QStringLiteral("%1 -> %2").arg(before).arg(ink(40))));
+                QCOMPARE(ink(75), before);
+            }
+    }
+
     void toolsWithoutPixelTarget()
     {
         img::Document doc(80, 60);

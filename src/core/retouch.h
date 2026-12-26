@@ -49,6 +49,7 @@ struct RetouchSettings {
     // Vibrance y ont la réponse mesurée de Photoshop sur un gris (PhotoCraft)
     bool altSwap = false; // Densité prise à l'autre outil par Alt : ses courbes sont plus fortes sans « Protéger les tons »
     bool singleChannel = false;
+    bool ink = false; // Densité − et + sur un ton direct ou une encre Multicouche, qui gardent l'encre : elles agissent sur son ton (PhotoCraft #33245)
     // Remplacement de couleur : mode (Teinte, Saturation, Couleur, Luminosité) dans mode, couleur de premier
     // plan dans finger ; les pixels proches de l'échantillon (d'avant le trait) prennent la couleur
     ReplaceSampling sampling = ReplaceSampling::Continuous;

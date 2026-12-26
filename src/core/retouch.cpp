@@ -779,6 +779,10 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         const auto swaps = [&](float e) { return s_.altSwap && !s_.protectTones && !s_.singleChannel && e > 0 && altSwapToneCurve(0.5f, e, s_.range, burn); };
         const bool swapped = swaps(s_.exposure), swappedLimit = burn && swaps(1);
         const retouch::StrokeCells cells(cov_, box.translated(-ox, -oy));
+        const auto flip = [ink = s_.ink](float* v) {
+            if (ink)
+                for (int c = 0; c < 3; ++c) v[c] = 1 - v[c];
+        };
         rows([&](int y) {
             for (int x = 0; x < bw; ++x) {
                 const float k = cov[static_cast<size_t>(y) * bw + x];
@@ -802,10 +806,12 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                     // d’un passage à 100 % sur le pixel d’origine (#12665).
                     if (!timed) continue;
                     prev = 1;
+                    flip(px);
                     toned(px, t);
                     float limit[4];
                     if (burn) {
                         backdrop(box.x + x, box.y + y, limit);
+                        flip(limit);
                         if (swappedLimit)
                             for (int c = 0; c < 3; ++c) limit[c] = altSwapToneCurve(limit[c], 1, s_.range, true).value_or(limit[c]);
                         else dodgeBurn(limit, 1, s_.range, true, s_.protectTones);
@@ -814,13 +820,16 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                         const float next = px[c] + (t[c] - px[c]) * k;
                         px[c] = burn ? std::clamp(next, std::min(limit[c], px[c]), std::max(limit[c], px[c])) : next;
                     }
+                    flip(px);
                     continue;
                 }
                 prev = nk;
                 float o[4];
                 backdrop(box.x + x, box.y + y, o);
+                flip(o);
                 toned(o, t);
                 for (int c = 0; c < 3; ++c) px[c] = o[c] + (t[c] - o[c]) * nk;
+                flip(px);
                 px[3] = o[3];
             }
         });

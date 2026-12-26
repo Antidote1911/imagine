@@ -420,7 +420,9 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
         const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
         const auto toned = [&](const float* px, float k, float* o, const float* original = nullptr) {
-            const PxF v = rgba(px);
+            PxF v = rgba(px);
+            if (s_.ink)
+                for (size_t i = 0; i < 3; ++i) v[i] = 1 - v[i];
             float t[3] = {v[0], v[1], v[2]};
             if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(v[0], burn);
             else if (linear && !original)
@@ -430,9 +432,15 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             for (size_t i = 0; i < 3; ++i) t[i] = v[i] + (t[i] - v[i]) * k;
             if (original) {
                 auto limit = rgba(original);
+                if (s_.ink)
+                    for (size_t i = 0; i < 3; ++i) limit[i] = 1 - limit[i];
                 if (real) dodgeBurnFloat(limit.data(), 1, s_.range, true, s_.protectTones);
                 else dodgeBurn(limit.data(), 1, s_.range, true, s_.protectTones);
                 for (size_t i = 0; i < 3; ++i) t[i] = std::clamp(t[i], std::min(limit[i], v[i]), std::max(limit[i], v[i]));
+            }
+            if (s_.ink) {
+                if (std::equal(t, t + 3, v.begin())) return; // un pixel que rien ne change garde sa valeur exacte
+                for (float& q : t) q = 1 - q;
             }
             putRgb(c, o, t);
         };
