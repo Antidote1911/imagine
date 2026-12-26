@@ -63696,6 +63696,14 @@ private slots:
         cmd("layer.smartObjects.convertToSmartObject")->trigger();
         const int layer = s->doc().active();
         const auto before = s->render();
+        // La mise à l'échelle d'une texture se lit en pour cent (PhotoCraft #30060)
+        modal([](QDialog* dlg) {
+            auto* box = dlg->findChild<QComboBox*>("galleryFilter");
+            box->setCurrentText(QStringLiteral("Placage de texture"));
+            emit box->activated(box->currentIndex());
+            QCOMPARE(dlg->findChild<QSpinBox*>("gallery_scaling")->text(), QStringLiteral("100 %"));
+        });
+        cmd("filter.filterGallery")->trigger();
         modal([](QDialog* dlg) {
             auto* box = dlg->findChild<QComboBox*>("galleryFilter");
             QVERIFY(box);

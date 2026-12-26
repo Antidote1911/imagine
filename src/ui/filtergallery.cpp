@@ -788,6 +788,7 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
                 spin->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));
                 spin->setRange(static_cast<int>(p.min), static_cast<int>(p.max));
                 spin->setValue(static_cast<int>(std::lround(e.get(key))));
+                if (key == "scaling") spin->setSuffix(QStringLiteral(" %")); // PhotoCraft #30060
                 auto* slider = new QSlider(Qt::Horizontal);
                 slider->setRange(spin->minimum(), spin->maximum());
                 slider->setValue(spin->value());
