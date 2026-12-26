@@ -47441,6 +47441,34 @@ static void testDisplayColor()
             if (worst > 4 || wrong) std::printf("  %s : %d au point %zu (%d %d %d au lieu de %d %d %d), %d avertissements faux\n", name.c_str(), worst, at, px[at * 4], px[at * 4 + 1], px[at * 4 + 2], want[at * 4], want[at * 4 + 1], want[at * 4 + 2], wrong);
             CHECK(worst <= 4 && wrong <= 1); // 64 et 191 sur 255 : à côté des points de la table
         }
+    // L'opacité de l'avertissement se mélange en lumière linéaire en RVB 8 bits (mesures de Photoshop, PhotoCraft #26000)
+    {
+        const auto shown = [](const DocumentColor& c, std::array<uint8_t, 3> color, float opacity, bool green) {
+            ViewColor v;
+            v.gamutWarning = true;
+            v.gamutColor = color;
+            v.gamutOpacity = opacity;
+            std::array<uint8_t, 4> px{0, uint8_t(green ? 255 : 0), uint8_t(green ? 0 : 255), 255};
+            displayFilter(c, v)(px.data(), 1, 1, 4);
+            return std::array<int, 3>{px[0], px[1], px[2]};
+        };
+        const auto near = [](std::array<int, 3> a, std::array<int, 3> b) { return std::abs(a[0] - b[0]) <= 1 && std::abs(a[1] - b[1]) <= 1 && std::abs(a[2] - b[2]) <= 1; };
+        struct Case {
+            std::array<uint8_t, 3> color;
+            float opacity;
+            std::array<int, 3> blue, green;
+        };
+        for (const Case& c : {Case{{153, 153, 153}, 0.5f, {111, 111, 212}, {111, 212, 111}}, {{153, 153, 153}, 0.37f, {96, 96, 224}, {96, 224, 96}},
+                              {{255, 0, 255}, 0.5f, {188, 0, 255}, {188, 188, 188}}, {{255, 0, 255}, 0.01f, {25, 0, 255}, {25, 254, 25}},
+                              {{153, 153, 153}, 1.f, {153, 153, 153}, {153, 153, 153}}}) {
+            CHECK(near(shown({}, c.color, c.opacity, false), c.blue));
+            CHECK(near(shown({}, c.color, c.opacity, true), c.green));
+        }
+        // En 16 bits, le mélange reste celui des valeurs
+        DocumentColor deep;
+        deep.format.sample = SampleType::U16;
+        CHECK(near(shown(deep, {153, 153, 153}, 0.5f, false), {77, 77, 204}));
+    }
     // Couleurs non imprimables d'une image : les mêmes pixels
     {
         const std::string want = modeCases().at("gamut").body;

@@ -205,13 +205,32 @@ struct Cube { // 33³ couleurs de l'écran et part de la couleur d'avertissement
     }
 };
 
-// La couleur d'avertissement posée sur une couleur non imprimable
-std::array<uint8_t, 3> warned(const std::array<float, 4>& c, const ViewColor& view)
+// La couleur d'avertissement posée sur une couleur non imprimable. light : mélangée en lumière linéaire
+std::array<uint8_t, 3> warned(const std::array<float, 4>& c, const ViewColor& view, bool light = false)
 {
     std::array<uint8_t, 3> o;
     const float a = c[3] * view.gamutOpacity;
-    for (size_t i = 0; i < 3; ++i) o[i] = to8(c[i] + (static_cast<float>(view.gamutColor[i]) / 255.f - c[i]) * a);
+    for (size_t i = 0; i < 3; ++i) {
+        const float over = static_cast<float>(view.gamutColor[i]) / 255.f;
+        if (light && a > 0) o[i] = to8(linearToSrgb(srgbToLinear(c[i]) + (srgbToLinear(over) - srgbToLinear(c[i])) * a));
+        else o[i] = to8(c[i] + (over - c[i]) * a);
+    }
     return o;
+}
+
+// L'écran montre les valeurs sRVB telles quelles, à un demi-niveau près
+bool monitorIsSrgb(const IccProfilePtr& mon)
+{
+    const auto t = ColorTransform::make(IccProfile::builtin("srgb"), mon, RenderingIntent::RelativeColorimetric, true);
+    constexpr int n = 9;
+    for (int i = 0; t && i < n * n * n; ++i) {
+        const float v[3] = {static_cast<float>(i % n) / (n - 1), static_cast<float>(i / n % n) / (n - 1), static_cast<float>(i / n / n) / (n - 1)};
+        float o[4];
+        t->fast(v, o);
+        for (int k = 0; k < 3; ++k)
+            if (std::abs(o[k] - v[k]) > 0.5f / 255) return false;
+    }
+    return true;
 }
 
 DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
@@ -270,8 +289,10 @@ DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
         };
     }
     const auto cube = std::make_shared<const Cube>(color, delta);
-    return [cube, view](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
-        mapPixels(px, w, h, stride, [&](uint8_t r, uint8_t g, uint8_t b) { return warned(cube->at(r, g, b), view); });
+    // Sous 100 %, l'avertissement se mélange en lumière linéaire en RVB 8 bits sur un écran sRVB, seul cas mesuré (PhotoCraft #26000)
+    const bool light = view.gamutWarning && view.gamutOpacity < 1 && c.format.mode == ColorMode::Rgb && c.format.sample == SampleType::U8 && monitorIsSrgb(mon);
+    return [cube, view, light](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
+        mapPixels(px, w, h, stride, [&](uint8_t r, uint8_t g, uint8_t b) { return warned(cube->at(r, g, b), view, light); });
     };
 }
 } // namespace
