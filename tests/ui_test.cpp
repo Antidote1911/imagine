@@ -66035,7 +66035,7 @@ private slots:
             dlg->findChild<QDoubleSpinBox*>()->setValue(1);
         });
         w.editSmartFilter(layer, 0);
-        QCOMPARE(label(s), QStringLiteral("Modifier le filtre dynamique"));
+        QCOMPARE(label(s), QStringLiteral("Modifier l'effet de filtre ( Flou gaussien )")); // PhotoCraft #31665
         QCOMPARE(active().smart->filters.size(), size_t(1));
         QVERIFY(hasValue(active().smart->filters[0].values, "s:1"));
         QVERIFY(s->render() != blurred);
@@ -66215,7 +66215,7 @@ private slots:
                 QVERIFY(canvas->commitTransform());
             };
             change();
-            QCOMPARE(label(), QStringLiteral("Modifier le filtre dynamique"));
+            QCOMPARE(label(), QStringLiteral("Modifier l'effet de filtre ( %1 )").arg(QString::fromStdString(active().smart->filters[0].name)));
             QCOMPARE(active().smart->filters.size(), size_t(1));
             QVERIFY(active().smart->filters[0].values != kept);
             QVERIFY(s->render() != first);
@@ -66613,7 +66613,7 @@ private slots:
             QCOMPARE(s->render(), first);
             QCOMPARE(active().smart->filters[0].values.at(0), kept);
             QVERIFY(open(c.change, true, [&] { w.editSmartFilter(layer, 0); }));
-            QCOMPARE(label(), QStringLiteral("Modifier le filtre dynamique"));
+            QCOMPARE(label(), QStringLiteral("Modifier l'effet de filtre ( %1 )").arg(QString::fromStdString(active().smart->filters[0].name)));
             QCOMPARE(active().smart->filters.size(), size_t(1));
             QVERIFY2(s->render() != first, c.id);
             QVERIFY(active().smart->filters[0].values.at(0) != kept);
@@ -66765,7 +66765,7 @@ private slots:
             dlg->accept();
         });
         w.editSmartFilter(layer, 0);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Paramètres de la maquette"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier l'effet de filtre ( Paramètres de la maquette )"));
         const img::Mockup& set = *s->doc().layer(layer).smart->filters[0].mockup;
         QVERIFY(set.settings.depth == 200 && set.settings.lighting == 100 && set.inputs);
         QVERIFY(s->render() != converted);

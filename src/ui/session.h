@@ -323,6 +323,7 @@ public:
     bool canLinkLayers() const { return doc_.selectedLayers().size() >= 2 || selectedLayersLinked(); }
     void toggleLinkLayers();
     void selectLinkedLayers(); // Calque › Sélectionner les calques liés
+    static QString filterEditLabel(QString name); // l'étape de la modification d'un filtre dynamique
     // Calques liés par propriété (core/propertylink.h) : les calques sélectionnés et ceux du groupe du calque actif
     std::vector<int> propertyLinkLayers() const { return img::propertyLinkTargets(doc_); }
     bool canLinkByProperty() const;

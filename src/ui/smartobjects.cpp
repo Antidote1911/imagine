@@ -250,7 +250,7 @@ bool MainWindow::mockupSettings(int layer, int index)
     const bool ok = dlg.exec() == QDialog::Accepted;
     restore();
     if (!ok || set == start->settings) return false;
-    return s->editSmartFilters(layer, tr("Paramètres de la maquette"), settingsOf);
+    return s->editSmartFilters(layer, Session::filterEditLabel(tr("Paramètres de la maquette")), settingsOf);
 }
 
 void MainWindow::newSmartObjectViaCopy()

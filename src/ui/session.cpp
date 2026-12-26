@@ -11624,11 +11624,19 @@ bool Session::endSmartPreview(bool keep, const QString& label)
 }
 
 // Le nom et les réglages du filtre, gardés avec lui (sans changer le rendu)
+// Le filtre modifié est nommé dans l'étape (PhotoCraft #31665)
+QString Session::filterEditLabel(QString name)
+{
+    if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+    return tr("Modifier l'effet de filtre ( %1 )").arg(name);
+}
+
 void Session::keepSmartFilter(const QString& label, int replace, const std::vector<std::string>& values)
 {
     img::Layer& l = doc_.layer(doc_.active());
     auto sm = std::make_shared<img::SmartObject>(*l.smart);
     const int k = replace >= 0 && replace < static_cast<int>(sm->filters.size()) ? replace : static_cast<int>(sm->filters.size()) - 1;
+    const bool vibrance = k >= 0 && sm->filters[static_cast<size_t>(k)].command == "image.adjustments.vibrance";
     if (k >= 0) {
         img::SmartFilter& f = sm->filters[static_cast<size_t>(k)];
         QString name = label;
@@ -11638,7 +11646,7 @@ void Session::keepSmartFilter(const QString& label, int replace, const std::vect
     }
     l.smart = std::move(sm);
     emit layersChanged();
-    commit(replace >= 0 ? tr("Modifier le filtre dynamique") : label);
+    commit(replace >= 0 ? filterEditLabel(vibrance ? tr("Couleur et vibrance") : label) : label);
 }
 
 bool Session::editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit)

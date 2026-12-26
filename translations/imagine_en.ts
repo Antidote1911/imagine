@@ -28987,10 +28987,6 @@ Do you want to continue?</translation>
         <translation>Background from Layer</translation>
     </message>
     <message>
-        <source>Modifier le filtre dynamique</source>
-        <translation>Edit Smart Filter</translation>
-    </message>
-    <message>
         <source>Groupe %1</source>
         <translation>Group %1</translation>
     </message>
@@ -29390,6 +29386,14 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer le plan de travail</source>
         <translation>Delete Artboard</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;effet de filtre ( %1 )</source>
+        <translation>Edit Filter Effect ( %1 )</translation>
+    </message>
+    <message>
+        <source>Couleur et vibrance</source>
+        <translation>Color and Vibrance</translation>
     </message>
 </context>
 <context>
