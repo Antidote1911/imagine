@@ -33401,7 +33401,7 @@ private slots:
         if (!bar->isVisible()) toggle->trigger();
         s->addLayer();
         s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
-        w.setTool(Tool::Move);
+        w.setTool(Tool::RectMarquee);
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         const auto press = [&] {
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
@@ -49084,7 +49084,7 @@ private slots:
         // (PhotoCraft #31565, #31531)
         auto* scroll = canvas->findChild<QScrollBar*>(QStringLiteral("canvasHScroll"));
         QVERIFY(!w.statusBar()->isVisible() && !scroll->isVisible());
-        w.setTool(Tool::Move);
+        w.setTool(Tool::RectMarquee); // Déplacement garde la sélection (PhotoCraft #28387)
         canvas->session()->selectAll();
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(w.screenMode(), 1);
@@ -55824,6 +55824,140 @@ private slots:
         click(20, 40);
         QCOMPARE(d.layerCount(), layers + 1);
         QVERIFY(!d.layer(d.active()).text && !clear(20, 40));
+    }
+
+    // Densité − et +, Gomme d'arrière-plan, Goutte d'eau, Tampon, Forme d'historique artistique : ce qui les arrête ou non
+    void toneToolRefusals()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y)); };
+        const auto tip = [&](Tool tool) {
+            w.setTool(tool);
+            img::BrushSettings& b = w.tools().activeBrush();
+            b = {.size = 6, .hardness = 1};
+            b.smoothing.amount = 0;
+        };
+        d.layer(0).pixels.fillRect({0, 0, 100, 60}, {128, 128, 128, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto value = [&](int x, int y) { return int(d.layer(0).pixelAt(x, y).r); };
+
+        // Densité − : après une annulation, Maj + clic ne pose qu'un tampon (#33522) ; Densité + trace encore la ligne
+        for (const Tool tool : {Tool::Dodge, Tool::Burn}) {
+            tip(tool);
+            click(10, 30);
+            click(10, 10);
+            s->undo();
+            click(80, 30, Qt::ShiftModifier);
+            QVERIFY(value(80, 30) != 128);
+            QCOMPARE(value(45, 20) != 128 || value(45, 30) != 128, tool == Tool::Burn);
+            while (value(80, 30) != 128) s->undo();
+        }
+        // Sous un groupe masqué, elles peignent les pixels du calque ; son œil, ou Alt, les arrête (#33248, #33523)
+        s->addLayer();
+        d.layer(1).pixels.fillRect({0, 0, 100, 60}, {128, 128, 128, 255});
+        s->commit(QStringLiteral("Remplir"));
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        int group = -1, inside = -1;
+        for (int i = 0; i < d.layerCount(); ++i) (d.layer(i).group ? group : inside) = i == 0 ? inside : i;
+        QVERIFY(group > 0 && inside > 0);
+        d.layer(group).visible = false;
+        s->setActiveLayer(inside);
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        for (const Tool tool : {Tool::Dodge, Tool::Burn}) {
+            tip(tool);
+            const int step = s->history().index();
+            click(20, 20);
+            QCOMPARE(s->history().index(), step + 1);
+            QCOMPARE(refused.count(), 0);
+            click(20, 20, Qt::AltModifier);
+            d.layer(inside).visible = false;
+            click(20, 20);
+            d.layer(inside).visible = true;
+            QCOMPARE(s->history().index(), step + 1);
+            QCOMPARE(refused.count(), 2);
+            refused.clear();
+        }
+        d.layer(group).visible = true;
+
+        // Gomme d'arrière-plan : une alerte quand plusieurs calques sont choisis (#33251)
+        tip(Tool::BackgroundEraser);
+        d.layer(0).selected = d.layer(inside).selected = true;
+        int step = s->history().index();
+        click(50, 40);
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(refused[0][0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
+        QCOMPARE(s->history().index(), step);
+        refused.clear();
+        d.layer(0).selected = false;
+        s->setActiveLayer(inside);
+
+        // Échap : le trait de la Goutte d'eau et du Tampon s'arrête là et reste (#33408, #33270)
+        d.layer(inside).pixels.fillRect({0, 0, 100, 60}, {0, 0, 0, 255});
+        for (int x = 0; x < 100; x += 4) d.layer(inside).pixels.fillRect({x, 0, 2, 60}, {255, 255, 255, 255});
+        s->commit(QStringLiteral("Bandes"));
+        for (const Tool tool : {Tool::Blur, Tool::CloneStamp}) {
+            tip(tool);
+            w.tools().activeBrush().buildUp = tool == Tool::CloneStamp;
+            if (tool == Tool::CloneStamp) click(11, 10, Qt::AltModifier);
+            const img::TileBuffer before = d.layer(inside).pixels;
+            step = s->history().index();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 40));
+            QTest::mouseMove(canvas, at(40, 40));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!canvas->isStroking());
+            QTest::mouseMove(canvas, at(80, 40));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 40));
+            QCOMPARE(s->history().index(), step + 1);
+            const auto changed = [&](int from, int to) {
+                for (int x = from; x < to; ++x)
+                    if (!(before.pixel(x, 40) == d.layer(inside).pixels.pixel(x, 40))) return true;
+                return false;
+            };
+            QVERIFY(changed(18, 32) && !changed(55, 95));
+            s->undo();
+        }
+
+        // Échap sans rien en cours : Déplacement et Déplacement basé sur le contenu gardent la sélection (#28387, #33338)
+        s->selectAll();
+        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove}) {
+            w.setTool(tool);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(d.hasSelection());
+        }
+        s->deselect();
+
+        // Pinceau de réglage : Alt + clic prélève la couleur, « Choisir un objet » choisi ou non (#31615)
+        d.layer(inside).pixels.fillRect({0, 0, 100, 60}, {200, 40, 20, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::AdjustmentBrush);
+        const int layers = d.layerCount();
+        for (const bool choose : {true, false}) {
+            w.tools().adjustmentBrush.chooseObject = choose;
+            w.tools().foreground = Qt::black;
+            click(30, 30, Qt::AltModifier);
+            QCOMPARE(w.tools().foreground, QColor(200, 40, 20));
+            QCOMPARE(w.tools().adjustmentBrush.chooseObject, choose);
+            QCOMPARE(d.layerCount(), layers);
+        }
+        w.tools().adjustmentBrush.chooseObject = false;
+
+        // Forme d'historique artistique en mode Masque : une alerte, la source n'a pas de masque (#32243)
+        tip(Tool::ArtHistoryBrush);
+        s->toggleQuickMask();
+        refused.clear();
+        step = s->history().index();
+        click(30, 30);
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(refused[0][0].toString().contains(QStringLiteral("couche correspondante")));
+        QCOMPARE(s->history().index(), step);
     }
 
     // Petites règles de peinture relevées dans PhotoCraft : touches pendant un trait, rectangle de sélection des calques, tons

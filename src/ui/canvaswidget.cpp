@@ -10666,7 +10666,7 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
 }
 
 // Échap sans rien en cours (PhotoCraft) : la vue redevient droite, sinon le plein écran finit, sinon la sélection est
-// retirée (le Pinceau et le Pinceau de sélection la gardent)
+// retirée (le Pinceau, le Pinceau de sélection, Déplacement et Déplacement basé sur le contenu la gardent : #17609, #20341, #28387, #33338)
 bool CanvasWidget::idleEscape()
 {
     if (viewAngle_ != 0) {
@@ -10677,7 +10677,8 @@ bool CanvasWidget::idleEscape()
         emit standardScreenRequested();
         return true;
     }
-    if (!session_->doc().hasSelection() || tools_->tool == Tool::Brush || tools_->tool == Tool::SelectionBrush) return false;
+    if (!session_->doc().hasSelection() || tools_->tool == Tool::Brush || tools_->tool == Tool::SelectionBrush || tools_->tool == Tool::Move ||
+        tools_->tool == Tool::ContentAwareMove) return false;
     session_->deselect();
     return true;
 }
