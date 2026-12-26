@@ -9806,7 +9806,8 @@ bool Session::canAdjust(bool layerCopy) const
 {
     const img::Layer* layer = doc_.activeLayer();
     if (layerCopy) return layer && layer->hasPixels() && !layer->text && !layer->smart && !grayTarget() && allColorsTargeted() && !targetLocked();
-    if (allInks()) return false; // une seule couche à la fois
+    // Toutes les encres ensemble : seulement les filtres qui les prennent (PhotoCraft #27246)
+    if (allInks()) return inkFilter_;
     if (alphaTarget() >= 0) return true;
     // Un objet dynamique n'est pas modifiable directement : seul son masque l'est
     if (layer && layer->smart && !grayTarget()) return capturing_ || (smartFilterPending() && smartFilterTarget());
@@ -11287,6 +11288,7 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
         previewFilter(filter);
         return endPreview(true, label, true);
     }
+    if (allInks()) return eachInk([&] { return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label); });
     return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
 }
 
@@ -11323,6 +11325,23 @@ void Session::previewFilter(const Filter& filter)
     }
     if (smartFilterPreview(filter)) return;
     if (!canAdjust()) return;
+    if (allInks()) {
+        // Un aperçu de toutes les encres : chacune repart de ses pixels d'avant
+        const img::Rect shown = preview_ ? preview_->shown : img::Rect{};
+        if (preview_) restoreInks();
+        else {
+            preview_ = Preview{paintTarget()->pixels, {}};
+            for (const img::AlphaChannel& c : doc_.channels) inksBefore_.push_back(c.plane.pixels);
+        }
+        img::Rect changed;
+        eachInk([&] {
+            changed = changed.united(filter(*paintTarget(), doc_.bounds(), doc_.selection()));
+            return true;
+        });
+        emit pixelsChanged(toQRect(shown.united(changed)));
+        preview_->shown = changed;
+        return;
+    }
     img::Plane& target = *paintTarget();
     if (!preview_) preview_ = Preview{target.pixels, {}};
     else target.pixels = preview_->pixels; // repart des pixels d'avant (tuiles partagées : sans copie)
@@ -11333,7 +11352,7 @@ void Session::previewFilter(const Filter& filter)
 
 std::optional<img::Plane> Session::beginLivePreview()
 {
-    if (capturing_ || smartFilterPending() || !canAdjust()) return std::nullopt;
+    if (capturing_ || smartFilterPending() || !canAdjust() || allInks()) return std::nullopt;
     if (!previewing()) diagnostics::record("filter.preview", this);
     if (!preview_) preview_ = Preview{paintTarget()->pixels, {}};
     return paintTargetBeforePreview();
@@ -11361,6 +11380,11 @@ img::Document Session::documentBeforePreview()
     }
     img::Plane* target = preview_ ? paintTarget() : nullptr;
     if (!target) return doc_;
+    if (!inksBefore_.empty()) {
+        img::Document d = doc_;
+        for (size_t k = 0; k < std::min(d.channels.size(), inksBefore_.size()); ++k) d.channels[k].plane.pixels = inksBefore_[k];
+        return d;
+    }
     // Tuiles partagées : l'échange ne copie rien
     std::swap(target->pixels, preview_->pixels);
     img::Document d = doc_;
@@ -11407,7 +11431,13 @@ void Session::hidePreview()
         return;
     }
     target->pixels = preview_->pixels;
+    restoreInks();
     emit pixelsChanged(toQRect(preview_->shown));
+}
+
+void Session::restoreInks()
+{
+    for (size_t k = 0; k < std::min(doc_.channels.size(), inksBefore_.size()); ++k) doc_.channels[k].plane.pixels = inksBefore_[k];
 }
 
 bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
@@ -11420,6 +11450,8 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
     const img::Rect shown = preview_->shown;
     if (!target || !keep || shown.empty()) {
         if (target) target->pixels = preview_->pixels;
+        restoreInks();
+        inksBefore_.clear();
         preview_.reset();
         emit pixelsChanged(toQRect(shown));
         return false;
@@ -11439,6 +11471,7 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
         doc_.layer(copy).name = name.toStdString();
     }
     preview_.reset();
+    inksBefore_.clear();
     return painted(shown, label);
 }
 

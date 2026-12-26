@@ -85086,6 +85086,65 @@ private slots:
         QCOMPARE(ink(100, 80), all(255 - 81));
     }
 
+    // Huit filtres prennent toutes les encres en un seul état (PhotoCraft #27246)
+    void allInksFilters()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        for (const char* id : {"filter.blur.boxBlur", "filter.blur.gaussianBlur", "filter.blur.motionBlur", "filter.blur.radialBlur", "filter.blur.shapeBlur",
+                               "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch"})
+            QVERIFY2(w.command(QLatin1String(id))->isEnabled(), id);
+        QVERIFY(!w.command(QStringLiteral("filter.noise.median"))->isEnabled());
+        s->doc().setSelection(img::Mask::rect(60, 40, {0, 0, 30, 40}));
+        QVERIFY(s->fill(toToolColor(Qt::black), {}, QStringLiteral("Remplir")));
+        s->deselect();
+        const auto ink = [&](size_t k) { return int(d.channels[k].plane.value(29, 20)); };
+        QCOMPARE(ink(2), 255);
+        const int step = s->history().index();
+        bool shown = false;
+        const auto answer = [&](bool ok) {
+            QTimer::singleShot(0, &w, [&, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTRY_VERIFY(ink(0) < 255);
+                shown = ink(1) == ink(0) && ink(2) == ink(0);
+                ok ? dlg->accept() : dlg->reject();
+            });
+            w.command(QStringLiteral("filter.blur.boxBlur"))->trigger();
+        };
+        answer(false);
+        QVERIFY(shown);
+        QCOMPARE(ink(0), 255);
+        QCOMPARE(ink(2), 255);
+        QCOMPARE(s->history().index(), step);
+        answer(true);
+        QCOMPARE(s->history().index(), step + 1);
+        const int once = ink(0);
+        QVERIFY(once < 255);
+        QCOMPARE(ink(1), once);
+        QCOMPARE(ink(2), once);
+        const auto row = [&](size_t k) {
+            QList<int> v;
+            for (int x = 0; x < 60; ++x) v += d.channels[k].plane.value(x, 20);
+            return v;
+        };
+        const QList<int> first = row(0);
+        QVERIFY(!w.command(QStringLiteral("edit.fade"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("filter.noise.median"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(s->history().index(), step + 2);
+        QVERIFY(row(0) != first);
+        QCOMPARE(row(1), row(0));
+        QCOMPARE(row(2), row(0));
+        s->undo();
+        s->undo();
+        QCOMPARE(ink(2), 255);
+    }
+
     // Vignettes des calques de pixels : à la largeur des pixels tant que la correction du format est active (PhotoCraft #27931)
     void layerThumbnailsFollowPixelAspect()
     {

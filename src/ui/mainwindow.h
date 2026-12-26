@@ -956,6 +956,7 @@ private:
     void repeatFilter();
     void renderClouds(bool difference);
     std::optional<LastFilter> lastFilter_;
+    bool filtersInks(const QString& command) const;
     std::shared_ptr<const LastDisplacement> initialDisplacement_;
     std::optional<img::json::Value> displaceMap_;
     // Commandes de menu faites, par identifiant ; la commande du menu Filtre en cours et la dernière (avec ses réglages)

@@ -649,6 +649,8 @@ public:
     // La couche que désigne la cible, quand une commande n'en prend qu'une : aucune pour toutes les encres ensemble
     int alphaRow() const { return allInks() ? -1 : alphaTarget(); }
     int inkCount() const { return static_cast<int>(std::ranges::count_if(doc_.channels, &img::AlphaChannel::spot)); }
+    // Un des filtres qui prennent toutes les encres s'exécute (MainWindow) ; tout autre réglage ou filtre demande une seule couche
+    void setInkFilter(bool on) { inkFilter_ = on; }
     // Une action sur chaque encre ciblée, l'une après l'autre, en un seul état de l'historique ; vrai : l'une d'elles a changé.
     // Avec une seule cible, edit est appelé une fois
     template <class F>
@@ -1818,6 +1820,9 @@ private:
     bool dataSetPreview_ = false; // Appliquer l'ensemble de données : l'aperçu est montré
     img::ApplyResult applyDataSetNow(int index, const img::ImageLoader& load, QString& error); // document d'avant l'aplatissement de Virage HDR
     std::optional<Preview> preview_;
+    std::vector<img::TileBuffer> inksBefore_; // aperçu d'un filtre sur toutes les encres : les couches d'avant
+    void restoreInks();
+    bool inkFilter_ = false; // la commande en cours est un filtre qui prend toutes les encres
     // Aperçu d'un filtre dynamique : l'objet d'avant
     struct SmartPreview {
         std::shared_ptr<const img::SmartObject> smart;

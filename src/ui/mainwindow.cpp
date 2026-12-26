@@ -5078,6 +5078,14 @@ void MainWindow::createMenus()
                     return;
                 }
             }
+            // Filtre sur toutes les encres d'un document Multicouche
+            const QPointer<Session> filtered = filtersInks(commandId) ? currentSession() : nullptr;
+            if (filtered) filtered->setInkFilter(true);
+            const auto filterDone = qScopeGuard([&] {
+                if (!filtered) return;
+                filtered->setInkFilter(false);
+                updateActions(); // l'état du filtre a rafraîchi les menus quand il était encore permis
+            });
             if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) {
                 return;
             }
@@ -12190,6 +12198,18 @@ void MainWindow::purge(int what)
     updateActions();
 }
 
+// Les filtres que PhotoCraft applique à toutes les encres d'un document Multicouche en un seul état (#27246)
+static constexpr const char* kInkFilters[] = {"filter.blur.boxBlur", "filter.blur.gaussianBlur", "filter.blur.motionBlur", "filter.blur.radialBlur",
+                                              "filter.blur.shapeBlur", "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch"};
+
+// command est l'un d'eux, ou Dernier filtre qui répète l'un d'eux
+bool MainWindow::filtersInks(const QString& command) const
+{
+    const bool again = command == QLatin1String("filter.lastFilter") && lastFilter_ && lastFilter_->name == lastFilterName_;
+    const QString& id = again ? lastFilterCommand_ : command;
+    return std::ranges::any_of(kInkFilters, [&](const char* k) { return id == QLatin1String(k); });
+}
+
 bool MainWindow::displaceWith(const QString& mapPath)
 {
     Session* s = idleSession();
@@ -15963,6 +15983,8 @@ void MainWindow::updateActions()
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+    if (s && s->allInks())
+        for (const char* id : kInkFilters) commands_[QLatin1String(id)]->setEnabled(true);
     // Contours plus nets et Flou intérieur (Despeckle) : pas sur les pixels d'un document RVB 32 bits (PhotoCraft #30251, #30194)
     const bool noEdges = s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample == img::SampleType::F32 && !s->grayTarget();
     bool lastRefused = false;
@@ -15980,7 +16002,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
         s && lastFilter_ && (rawMode || !lastFilter_->rgbOrGray) &&
         !lastRefused &&
-        (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
+        (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy) || (s->allInks() && !lastFilter_->layerCopy && filtersInks(QStringLiteral("filter.lastFilter")))));
     for (QAction* a : pluginActions_) {
         const bool copy = a->property("layerCopy").toBool();
         a->setEnabled(s && (s->canAdjust(copy) || (!copy && smartTarget)));
