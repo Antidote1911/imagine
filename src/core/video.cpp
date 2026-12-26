@@ -103,7 +103,8 @@ void growDuration(Timeline& t, int frames)
 }
 
 // Retouche du calque vidéo actif à la tête de lecture, puis affichage de son image
-std::string editVideo(Document& doc, const std::function<std::string(VideoData&, size_t)>& edit)
+// seek, s'il est rempli par edit : l'image où aller avant de l'afficher, pour que le trait suivant la peigne (PhotoCraft #30673)
+std::string editVideo(Document& doc, const std::function<std::string(VideoData&, size_t)>& edit, const std::optional<int>* seek = nullptr)
 {
     Layer* l = doc.activeLayer();
     if (!l || !isVideo(*l)) return translate("core", "Sélectionnez un calque vidéo.");
@@ -112,7 +113,10 @@ std::string editVideo(Document& doc, const std::function<std::string(VideoData&,
     if (std::string error = edit(v, doc.timeline ? static_cast<size_t>(doc.timeline->current) : 0); !error.empty()) return error;
     const int n = v.count();
     l->video = std::make_shared<const VideoData>(std::move(v));
-    if (doc.timeline) growDuration(*doc.timeline, n);
+    if (doc.timeline) {
+        growDuration(*doc.timeline, n);
+        if (seek && *seek) doc.timeline->current = **seek;
+    }
     syncVideo(doc);
     return {};
 }
@@ -292,6 +296,7 @@ bool setTimelineProps(Document& doc, const TimelineProps& p)
 
 std::string videoCommand(Document& doc, VideoCommand command)
 {
+    std::optional<int> seek;
     return editVideo(doc, [&](VideoData& v, size_t cur) -> std::string {
         const auto room = [&] {
             const size_t n = std::max(v.frames.size(), v.originals ? v.originals->size() : 0);
@@ -307,6 +312,7 @@ std::string videoCommand(Document& doc, VideoCommand command)
             const size_t at = std::min(cur + 1, v.frames.size());
             insert(v.frames, at, blankFrame());
             if (v.originals) insert(*v.originals, at, blankFrame());
+            seek = static_cast<int>(at);
             break;
         }
         case VideoCommand::Duplicate: {
@@ -314,6 +320,7 @@ std::string videoCommand(Document& doc, VideoCommand command)
             if (!room()) return frameLimit();
             if (v.originals) insert(*v.originals, cur + 1, original(cur));
             insert(v.frames, cur + 1, VideoFrame(v.frames[cur]));
+            seek = static_cast<int>(cur) + 1;
             break;
         }
         case VideoCommand::Delete:
@@ -332,7 +339,7 @@ std::string videoCommand(Document& doc, VideoCommand command)
         case VideoCommand::ShowAltered: v.showAltered = !v.showAltered; break;
         }
         return {};
-    });
+    }, &seek);
 }
 
 std::string addBlankVideoLayer(Document& doc, const std::string& baseName)

@@ -79067,12 +79067,22 @@ private slots:
         const auto shown = [&] { return s->doc().activeLayer()->pixelAt(3, 3); };
         const img::Rgba8 red{255, 0, 0, 255}, none{};
         paint(red);
+        // La tête de lecture va sur l'image ajoutée (PhotoCraft #30673)
         cmd("insertBlankFrame")->trigger();
         QCOMPARE(video().count(), 2);
         QCOMPARE(s->doc().timeline->duration, 2);
+        QCOMPARE(s->doc().timeline->current, 1);
+        QCOMPARE(shown(), none);
+        s->undo();
+        QCOMPARE(s->doc().timeline->current, 0);
+        QCOMPARE(shown(), red);
+        s->redo();
+        QCOMPARE(s->doc().timeline->current, 1);
+        QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 0); }));
         QCOMPARE(shown(), red);
         cmd("duplicateFrame")->trigger();
         QCOMPARE(video().count(), 3);
+        QCOMPARE(s->doc().timeline->current, 1);
         QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 1); }));
         QCOMPARE(shown(), red);
         QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 2); }));
@@ -79254,6 +79264,7 @@ private slots:
         Session* s = w.newDocument(8, 4, false)->session();
         w.command(QStringLiteral("layer.videoLayers.newBlankVideoLayer"))->trigger();
         w.command(QStringLiteral("layer.videoLayers.insertBlankFrame"))->trigger();
+        QVERIFY(s->changeTimeline([](img::Document& d) { return img::setTimelineFrame(d, 0); }));
         s->doc().activeLayer()->pixels.fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
         s->commit(QStringLiteral("Remplir"));
         for (int i = 0; i < s->doc().layerCount(); ++i)

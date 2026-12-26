@@ -31990,9 +31990,9 @@ static void testVideoLayers()
     const auto paint = [&](uint8_t v) { d.activeLayer()->pixels.fillRect({0, 0, 16, 16}, {v, 0, 0, 255}); };
     paint(10);
     CHECK(videoCommand(d, VideoCommand::InsertBlank).empty() && d.activeLayer()->video->count() == 2 && d.timeline->duration == 2 && d.timeline->workEnd == 2);
-    CHECK(red() == 10 && setTimelineFrame(d, 1) && red() == 0); // la retouche de l'image 1 est rangée
+    CHECK(d.timeline->current == 1 && red() == 0); // la tête va sur l'image ajoutée (PhotoCraft #30673) ; la retouche de l'image 1 est rangée
     paint(20);
-    CHECK(videoCommand(d, VideoCommand::Duplicate).empty() && setTimelineFrame(d, 2) && red() == 20 && setTimelineFrame(d, 0) && red() == 10);
+    CHECK(videoCommand(d, VideoCommand::Duplicate).empty() && d.timeline->current == 2 && red() == 20 && setTimelineFrame(d, 0) && red() == 10);
     CHECK(videoCommand(d, VideoCommand::Delete).empty() && d.activeLayer()->video->count() == 2 && red() == 20 && d.timeline->duration == 3); // la durée ne diminue pas
     CHECK(videoCommand(d, VideoCommand::Restore).empty() && red() == 0 && setTimelineFrame(d, 1) && red() == 20);
     CHECK(setTimelineFrame(d, 2) && red() == 20); // au-delà du plan : sa dernière image
