@@ -48865,8 +48865,22 @@ private slots:
         more2->actions()[2]->trigger(); // Charger comme sélection : un masque blanc sélectionne tout
         QVERIFY(s->doc().hasSelection());
         QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
-        // Cadre rectangulaire au niveau supérieur, choisi seul, sans sélection : la barre du cadre, sous lui
+        // Le masque ciblé d'un groupe aussi (PhotoCraft #28518)
         w.command(QStringLiteral("select.deselect"))->trigger();
+        {
+            const int at = s->history().index();
+            s->setEditingMask(false);
+            QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+            QVERIFY(s->doc().activeLayer()->group && s->addMask(Session::MaskKind::RevealAll));
+            QVERIFY(s->editingMask());
+            w.updateTaskBar();
+            QCOMPARE(w.taskBarKind(), QStringLiteral("mask"));
+            s->setEditingMask(false);
+            w.updateTaskBar();
+            QVERIFY(w.taskBarKind() != QStringLiteral("mask"));
+            s->jumpTo(at);
+        }
+        // Cadre rectangulaire au niveau supérieur, choisi seul, sans sélection : la barre du cadre, sous lui
         const int f = s->makeFrame(img::rectShape(30, 30, 100, 60), std::nullopt, QStringLiteral("Cadre 1"), -1);
         s->setActiveLayer(f);
         w.updateTaskBar();
@@ -63797,6 +63811,22 @@ private slots:
         QVERIFY(d.layer(1).artboard && d.layer(1).artboard->rect == (img::Rect{0, 0, 200, 100}));
         QCOMPARE(label(), QStringLiteral("Nouveau plan de travail"));
         QVERIFY(w.command(QStringLiteral("view.show.artboardNames"))->isEnabled());
+        {
+            // Un clic sur le nom d'un plan de travail masqué vise son masque ; la couche de couleur choisie s'en va
+            // (PhotoCraft #28376)
+            const int at = s->history().index();
+            auto* layers = w.findChild<LayersPanel*>();
+            layers->fillNameClicked(1);
+            QVERIFY(!s->editingMask()); // sans masque
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            s->setEditingMask(false);
+            s->selectChannel(0, false);
+            QVERIFY(!s->allColorsTargeted() && !s->editingMask());
+            layers->fillNameClicked(1);
+            QVERIFY(s->editingMask() && s->allColorsTargeted());
+            s->setEditingMask(false);
+            s->jumpTo(at);
+        }
         run("layer.new.artboard", [](QDialog* dlg) {
             dlg->findChild<QComboBox*>(QStringLiteral("artboardDialogPreset"))->setCurrentIndex(4); // Android 1080p
             dlg->findChild<QComboBox*>(QStringLiteral("artboardDialogBackground"))->setCurrentIndex(1); // Noir
