@@ -30,6 +30,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 
@@ -369,8 +370,9 @@ bool sameFormat(const Span& a, const Span& b)
     return a.font == b.font && a.shift == b.shift && !((a.style.styles ^ b.style.styles) & img::CharStyle::FauxBold);
 }
 
-// Styles du paragraphe [offset, offset + longueur[ en formats de Qt
-QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QString& para, int offset, bool spaced, bool aliased)
+// Styles du paragraphe [offset, offset + longueur[ en formats de Qt ; cuts : les endroits, dans le paragraphe, où un mot se
+// coupe au milieu d'une ligature, que Qt sépare entre deux formats
+QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QString& para, int offset, bool spaced, bool aliased, const std::set<int>& cuts)
 {
     QList<QTextLayout::FormatRange> out;
     const int size = static_cast<int>(para.size());
@@ -407,6 +409,17 @@ QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QStr
             i = next;
         }
     }
+    for (const int at : cuts)
+        for (qsizetype k = 0; k < out.size(); ++k) {
+            QTextLayout::FormatRange tail = out[k];
+            if (tail.start >= at || tail.start + tail.length <= at) continue;
+            tail.length += tail.start - at;
+            tail.start = at;
+            tail.format.setProperty(QTextFormat::UserProperty, at); // deux formats égaux se rejoindraient
+            out[k].length = at - out[k].start;
+            out.insert(k + 1, tail);
+            break;
+        }
     return out;
 }
 
@@ -626,6 +639,16 @@ QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset)
     return run;
 }
 
+// Les caractères où commence un dessin : dans une ligature, le premier seul. Indices du texte du paragraphe.
+std::vector<bool> clusterStarts(const QTextLine& line, qsizetype size)
+{
+    std::vector<bool> starts(static_cast<size_t>(size) + 1);
+    for (const QGlyphRun& run : line.glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes))
+        for (const qsizetype i : run.stringIndexes())
+            if (i >= 0 && i <= size) starts[static_cast<size_t>(i)] = true;
+    return starts;
+}
+
 } // namespace
 
 namespace {
@@ -726,8 +749,9 @@ int graphemes(const QString& s)
 
 // La coupe la plus loin dans le mot où la ligne s'arrête, si ses lettres et leur trait d'union tiennent dans room (PhotoCraft
 // layout/hyphen.rs) ; rien : la ligne garde sa coupe. La ligne passée est recomposée comme elle était.
+// inside : reçoit une coupe qui tiendrait mais tombe dans une ligature, sauf si uncut l'a déjà ; le paragraphe est à refaire
 std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayoutInfo& info, QTextLayout& layout, QTextLine& line, const QString& para, const std::vector<int>& soft,
-                                       int offset, double room, const QTextOption& opt)
+                                       int offset, double room, const QTextOption& opt, const std::set<int>& uncut, std::optional<int>& inside)
 {
     const int start = line.textStart(), end = start + line.textLength(), size = static_cast<int>(para.size());
     if (soft.empty() || end >= size || para[end - 1] == kForcedBreak) return std::nullopt;
@@ -782,7 +806,11 @@ std::optional<HyphenBreak> hyphenBreak(const img::TextContent& t, const TextLayo
         if (x + out.width > room + 0.01) continue;
         out.columns = graphemes(para.mid(start, at - start));
         out.apply(layout, line, room, plain);
-        if (line.textStart() + line.textLength() == at) return out; // une ligature ne se coupe pas : le point d'avant
+        if (line.textStart() + line.textLength() == at) return out;
+        if (!uncut.contains(at)) {
+            inside = at;
+            break;
+        }
     }
     layout.setTextOption(opt);
     line.setLineWidth(was);
@@ -866,8 +894,12 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             else if (t.box) baseline = most(from, to, [](const Span& s) { return firstAscent(s.style, s.font); });
         };
         bool firstParagraph = true;
+        // Un mot peut se couper au milieu d'une ligature (PhotoCraft) : le paragraphe est refait avec ses lettres séparées là,
+        // et là seulement. Une coupe qui ne finit pas sa ligne, une fois les lettres séparées, est refusée : la ligature revient.
+        std::set<int> cuts, uncut;
         for (qsizetype pi = 0; pi < paragraphs.size(); ++pi) {
             const QString& para = paragraphs[pi];
+            const auto before = std::tuple(baseline, firstParagraph, info->lines.size(), areaShown, bounds);
             const img::ParaStyle& ps = t.paraAt(static_cast<size_t>(pi));
             const auto marker = markerFor(static_cast<size_t>(pi));
             using D = img::ParaStyle::Direction;
@@ -883,7 +915,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 flow.emplace(*area, info->lines.empty() ? area->bounds()[1] + up : baseline + paraLeading, up, down, paraLeading, info->spanAt(offset).style.size);
             }
             auto layout = spaced ? std::make_unique<QTextLayout>(para, layoutFont(info->font)) : std::make_unique<QTextLayout>(para, info->font, device72());
-            layout->setFormats(formatsOf(*info, para, offset, spaced, t.antialias == img::TextContent::AntiAlias::None));
+            layout->setFormats(formatsOf(*info, para, offset, spaced, t.antialias == img::TextContent::AntiAlias::None, cuts));
             QTextOption opt;
             opt.setWrapMode(area ? QTextOption::WordWrap : t.box ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::NoWrap);
             const bool justified = t.box && ps.justify != img::TextContent::Justify::None;
@@ -900,9 +932,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             const std::vector<int> soft = ps.hyphenate && (t.box || area) && !rtl
                                               ? hyphenation::points(typedParagraphs[pi], [&](int i) { return info->spanAt(offset + i).style.language; })
                                               : std::vector<int>();
+            std::optional<int> inside;
             layout->beginLayout();
             int qtLine = 0;
-            for (;;) {
+            while (!inside) {
                 QTextLine line = layout->createLine();
                 if (!line.isValid()) break;
                 // Retraits : à gauche, à droite ; celui de première ligne, du côté où elle commence (PhotoCraft #11111)
@@ -916,7 +949,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     if (place) {
                         line.setLineWidth(std::max(1.0, place->width - inset));
                         const double need = line.naturalTextWidth() + inset;
-                        if (need > place->width + 0.5 && !hyphenBreak(t, *info, *layout, line, para, soft, offset, place->width - inset, opt)) {
+                        if (need > place->width + 0.5 && !hyphenBreak(t, *info, *layout, line, para, soft, offset, place->width - inset, opt, uncut, inside)) {
                             if (flow->fitsLater(need)) place = flow->next(need);
                             else if (flow->fitsSomewhere(need)) place.reset();
                         }
@@ -931,7 +964,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double left = slot.x + ps.indentLeft + (rtl ? 0 : first);
                 const double room = t.box ? std::max(1.0, slot.width - inset) : 0;
                 line.setLineWidth(t.box ? room : 1e7);
-                if (!soft.empty()) cut = hyphenBreak(t, *info, *layout, line, para, soft, offset, room, opt);
+                if (!soft.empty()) cut = hyphenBreak(t, *info, *layout, line, para, soft, offset, room, opt, uncut, inside);
                 const double hyphenWidth = cut ? cut->width : 0;
                 const auto setWidth = [&](double w) {
                     if (cut) cut->apply(*layout, line, w, opt);
@@ -1006,6 +1039,31 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 info->lines.push_back(std::move(l));
             }
             layout->endLayout();
+            bool again = false;
+            if (inside) {
+                again = true;
+                if (!cuts.insert(*inside).second) {
+                    uncut.insert(*inside);
+                    cuts.erase(*inside);
+                }
+            } else {
+                for (auto at = cuts.begin(); at != cuts.end();) {
+                    const bool ends = std::any_of(info->lines.begin() + static_cast<std::ptrdiff_t>(std::get<2>(before)), info->lines.end(), [&](const auto& l) { return l.end == offset + *at; });
+                    if (!ends) {
+                        uncut.insert(*at);
+                        again = true;
+                    }
+                    at = ends ? std::next(at) : cuts.erase(at);
+                }
+            }
+            if (again) {
+                std::tie(baseline, firstParagraph, std::ignore, areaShown, bounds) = before;
+                info->lines.resize(std::get<2>(before));
+                --pi;
+                continue;
+            }
+            cuts.clear();
+            uncut.clear();
             if (layout->lineCount() == 0) { // paragraphe vide : une ligne vide pour le point d'insertion
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};
                 if (!area) {
@@ -1724,16 +1782,23 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                 painter.restore();
                 continue;
             }
-            // Sinon plage par plage : Qt ne dessine que des lignes entières
+            // Sinon plage par plage : Qt ne dessine que des lignes entières. Une ligature à cheval sur deux plages garde le
+            // style de sa première lettre (PhotoCraft) au lieu d'être dessinée dans chacune
+            const auto starts = clusterStarts(line, l.layout->text().size());
+            const auto entire = [&](int i) {
+                while (i < l.end && !starts[static_cast<size_t>(i - l.start + line.textStart())]) ++i;
+                return i;
+            };
             for (const Span* s : parts) {
                 if (vanished(s->style)) continue;
-                const int from = std::max(l.start, s->start);
+                const int from = entire(std::max(l.start, s->start)), to = entire(std::min(l.end, s->end));
+                if (from >= to) continue;
                 painter.save();
                 painter.setTransform(lean(*s), true);
                 painter.setPen(colorOf(s->style));
                 painter.setFont(s->font);
                 const auto flags = QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes;
-                for (const QGlyphRun& raw : line.glyphRuns(from - l.start + line.textStart(), std::min(l.end, s->end) - from, flags)) {
+                for (const QGlyphRun& raw : line.glyphRuns(from - l.start + line.textStart(), to - from, flags)) {
                     const auto run = positionedRun(info, raw, l.start - line.textStart());
                     const QPointF at(0, -s->shift);
                     const bool emoji = bitmapFont(run.rawFont()); // drawGlyphRun() ne les dessine pas

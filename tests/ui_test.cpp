@@ -20575,6 +20575,74 @@ private slots:
         for (const auto& l : column->lines) QVERIFY(!l.hyphen);
     }
 
+    // Une ligature est un seul dessin : au milieu, une couleur ne la dessine pas deux fois ; une césure sépare ses lettres
+    // là où la ligne finit, et nulle part ailleurs (PhotoCraft)
+    void ligatureCut()
+    {
+        img::TextContent t;
+        t.size = 40;
+        t.text = "ff";
+        for (const char* family : {"DejaVu Serif", "DejaVu Sans", "Liberation Serif", "Noto Serif", "Calibri", "Gabriola"}) {
+            t.family = family;
+            if (textGlyphs(*layoutText(t)).size() == 1) break;
+        }
+        if (textGlyphs(*layoutText(t)).size() != 1) QSKIP("Aucune police à ligature ff");
+        const auto drawn = [](const img::TextContent& c) {
+            QImage out(160, 80, QImage::Format_ARGB32_Premultiplied);
+            out.fill(Qt::white);
+            QPainter p(&out);
+            p.translate(10, 55);
+            paintText(p, c, *layoutText(c));
+            return out;
+        };
+        for (const bool fractional : {true, false}) {
+            t.fractionalWidths = fractional;
+            t.text = "offre";
+            // La deuxième lettre rouge : la ligature garde le noir de la première
+            img::TextContent red = t;
+            red.restyle(2, 3, [](img::CharStyle& s) { s.color = {1, 0, 0}; });
+            QCOMPARE(drawn(red), drawn(t));
+            // La première rouge : toute la ligature
+            img::TextContent one = t, both = t;
+            one.restyle(1, 2, [](img::CharStyle& s) { s.color = {1, 0, 0}; });
+            both.restyle(1, 3, [](img::CharStyle& s) { s.color = {1, 0, 0}; });
+            QCOMPARE(drawn(one), drawn(both));
+            QVERIFY(drawn(one) != drawn(t));
+        }
+        t.size = 20;
+        t.box = t.hyphenate = true;
+        t.boxH = 1000;
+        t.language = "en-US";
+        t.text = "ab difficult office difficult\nab difficult";
+        int inside = 0, kept = 0;
+        for (const bool fractional : {true, false})
+            for (double w = 40; w < 260; w += 5) {
+                t.fractionalWidths = fractional;
+                t.boxW = w;
+                const auto info = layoutText(t);
+                int at = 0;
+                for (const auto& l : info->lines) {
+                    QVERIFY(l.start == at || info->text[at] == u'\n');
+                    at = l.end;
+                    const bool halves = l.end < info->text.size() && info->text[l.end - 1] == u'f' && info->text[l.end] == u'f';
+                    inside += halves && l.hyphen;
+                    QVERIFY2(l.hyphen ? l.hyphenAt.x() + l.hyphen->lines.front().carets.back() <= w + 1 : true, qPrintable(QString::number(w)));
+                }
+                QCOMPARE(at, int(info->text.size()));
+                // Un mot entier dans sa ligne garde sa ligature
+                for (const auto& l : info->lines) {
+                    const QString line = info->text.mid(l.start, l.end - l.start);
+                    if (const auto k = line.indexOf(QStringLiteral("ff")); k >= 0) {
+                        size_t glyphs = 0;
+                        for (const auto& g : l.layout->lineAt(l.qtLine).glyphRuns()) glyphs += size_t(g.glyphIndexes().size());
+                        QVERIFY(glyphs < size_t(line.size()));
+                        ++kept;
+                    }
+                }
+            }
+        QVERIFY2(inside > 20 && kept > 100, qPrintable(QStringLiteral("%1 %2").arg(inside).arg(kept)));
+    }
+
     // La case Césure du panneau Paragraphe (PhotoCraft hyphenate_checkbox_tests)
     void hyphenateCheckbox()
     {
