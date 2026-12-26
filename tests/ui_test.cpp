@@ -17052,6 +17052,90 @@ private slots:
         s->doc().color.format.sample = img::SampleType::U8;
     }
 
+    // Ajout et Suppression de point d'ancrage : Suppr, glisser et barre d'espace (PhotoCraft #33040, #12707, #33082)
+    void anchorToolKeysAndDrag()
+    {
+        MainWindow w;
+        w.resize(1600, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(600, 600, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        canvas->zoomActual();
+        Session* s = canvas->session();
+        s->addLayer();
+        const int layers = s->doc().layerCount();
+        img::Subpath square;
+        square.closed = true;
+        square.knots = {img::Knot::corner(100, 300), img::Knot::corner(300, 300), img::Knot::corner(300, 500), img::Knot::corner(100, 500)};
+        s->newPath(QStringLiteral("T"));
+        s->pathAt(0)->subpaths = {square};
+        s->pathEdited(QStringLiteral("essai"));
+        const auto at = [&](QPointF p) { return canvas->fromDoc(p).toPoint(); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto knots = [&]() -> const std::vector<img::Knot>& { return s->paths()[0].path.subpaths[0].knots; };
+        for (const Tool t : {Tool::AddAnchorPoint, Tool::DeleteAnchorPoint}) {
+            s->setActivePath(0);
+            w.setTool(t);
+            const int before = s->history().index();
+            // Un segment choisi par Ctrl + clic s'en va seul : le tracé s'ouvre, ses quatre points restent
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ControlModifier, at({200, 300}));
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(s->doc().layerCount() == layers && s->paths().size() == 1);
+            QVERIFY(!s->paths()[0].path.subpaths[0].closed && knots().size() == 4);
+            s->undo();
+            // Rien de choisi : le tracé visé, jamais le calque
+            QTest::keyClick(canvas, Qt::Key_Backspace);
+            QVERIFY(s->paths().empty() && s->doc().layerCount() == layers);
+            QVERIFY(s->history().index() == before + 1 && label() == "Supprimer le tracé");
+            s->undo();
+        }
+        // Un glisser tire les tangentes du nouveau point, qui reste sur le segment ; un seul état
+        s->setActivePath(0);
+        w.setTool(Tool::AddAnchorPoint);
+        const auto near = [](img::PathPoint p, double x, double y) { return std::hypot(p.x - x, p.y - y) <= 1.0; };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(from));
+            QTest::mouseMove(canvas, at(from + (to - from) / 2));
+            QMouseEvent move(QEvent::MouseMove, QPointF(at(to)), canvas->mapToGlobal(QPointF(at(to))), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(to));
+        };
+        const int before = s->history().index();
+        drag({200, 500}, {200, 560}, {});
+        QVERIFY(knots().size() == 5 && knots()[3].smooth);
+        QVERIFY(near(knots()[3].anchor, 200, 500) && near(knots()[3].out, 200, 560) && near(knots()[3].in, 200, 440));
+        QVERIFY(s->history().index() == before + 1 && label() == "Ajouter un point d'ancrage");
+        s->undo();
+        QCOMPARE(knots().size(), size_t(4));
+        drag({200, 500}, {270, 540}, Qt::ShiftModifier); // Maj : à 45°, au plus petit des deux écarts
+        QVERIFY(near(knots()[3].anchor, 200, 500) && near(knots()[3].out, 240, 540) && near(knots()[3].in, 160, 460));
+        s->undo();
+        // Un simple clic garde le point tel que l'ajout le pose
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at({200, 500}));
+        QVERIFY(knots().size() == 5 && near(knots()[3].anchor, 200, 500) && QLineF(knots()[3].out.x, knots()[3].out.y, 200, 500).length() < 80);
+        s->undo();
+        // Barre d'espace pendant le glisser : le point se déplace avec ses tangentes
+        for (const bool spaceUpFirst : {true, false}) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at({300, 400}));
+            QTest::mouseMove(canvas, at({340, 400}));
+            QTest::keyPress(canvas, Qt::Key_Space);
+            QTest::mouseMove(canvas, at({340, 440}));
+            double end = 340;
+            if (spaceUpFirst) {
+                QTest::keyRelease(canvas, Qt::Key_Space);
+                QTest::mouseMove(canvas, at({352, 440}));
+                end = 352;
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at({end, 440}));
+            if (!spaceUpFirst) QTest::keyRelease(canvas, Qt::Key_Space);
+            QCOMPARE(knots().size(), size_t(5));
+            QVERIFY(near(knots()[2].anchor, 300, 440) && near(knots()[2].out, end, 440) && near(knots()[2].in, 600 - end, 440));
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+        }
+    }
+
     void pathKeysAndMenus()
     {
         MainWindow w;

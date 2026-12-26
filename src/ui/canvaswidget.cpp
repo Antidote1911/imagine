@@ -10614,12 +10614,19 @@ bool CanvasWidget::clearsWorkPath() const
            session_->allColorsTargeted() && penSub_ < 0 && pathSel_.empty() && !session_->editingMask() && !session_->editingVectorMask();
 }
 
+// Un segment cliqué s'y choisit seul, et Suppr y retire le segment ou le tracé visé
+static bool picksSegments(Tool t)
+{
+    return t == Tool::DirectSelection || t == Tool::AddAnchorPoint || t == Tool::DeleteAnchorPoint;
+}
+
 bool CanvasWidget::deletableTargetPath() const
 {
     const int active = session_->toolPath();
     if (penSub_ >= 0 || !pathSel_.empty() || session_->isTransforming() || !showTargetPath_ || !session_->pathAt(active)) return false;
     const Tool t = tools_->tool;
-    if (t == Tool::DirectSelection) return active >= 0 || !session_->doc().activeLayer()->shape;
+    // Ajout et Suppression de point suivent la Sélection directe (PhotoCraft #33040)
+    if (picksSegments(t)) return active >= 0 || !session_->doc().activeLayer()->shape;
     if (active < 0) return false;
     return t == Tool::PathSelection ||
            (session_->paths()[static_cast<size_t>(active)].work && (t == Tool::Pen || t == Tool::FreeformPen || t == Tool::CurvaturePen));
@@ -10640,9 +10647,9 @@ bool CanvasWidget::deleteSelectedPathParts()
 {
     img::Path* p = currentPath();
     if (!p || pathSel_.empty()) return false;
-    // Sélection directe sur un segment cliqué : le segment seul s'en va, ses points restent (PhotoCraft delete_segment ;
+    // Un segment cliqué (Sélection directe, ou Ctrl avec Ajout et Suppression de point) : le segment seul s'en va, ses points restent (PhotoCraft delete_segment ;
     // l'état d'historique garde le nom que PhotoCraft lui donne)
-    if (tools_->tool == Tool::DirectSelection && pathSegment_) {
+    if (picksSegments(tools_->tool) && pathSegment_) {
         const auto [si, ki] = *pathSegment_;
         if (!selectedSegment().empty()) {
             if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return true;
@@ -10768,7 +10775,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     img::PathPoint at{docPos.x(), docPos.y()};
     const bool leftSel = std::exchange(penLeftSel_, false); // le point choisi l'est d'un tracé fini, pas d'un clic
     pathMoved_ = false;
-    pathNewKnot_ = pathRetract_ = pathClosing_ = pathPulled_ = false;
+    pathNewKnot_ = pathAdded_ = pathRetract_ = pathClosing_ = pathPulled_ = false;
     pathDuplicate_ = false;
     pathGrab_ = {};
     pathLabel_.clear();
@@ -10857,7 +10864,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             // Un segment : ses deux points ; Suppr le retire seul (PhotoCraft delete_segment)
             const int n = static_cast<int>(knots.size());
             pathSel_ = {{g.sub, g.knot}, {g.sub, (g.knot + 1) % n}};
-            if (tool == Tool::DirectSelection) pathSegment_ = std::pair{g.sub, g.knot};
+            if (picksSegments(tool)) pathSegment_ = std::pair{g.sub, g.knot};
             pathLabel_ = tr("Faire glisser le segment");
         } else {
             pathLabel_ = tr("Faire glisser la tangente");
@@ -11019,6 +11026,11 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             pathSel_ = {{g.sub, static_cast<int>(k)}};
             pathLabel_ = tr("Ajouter un point d'ancrage");
             pathMoved_ = true;
+            if (tool == Tool::AddAnchorPoint) { // un glisser tire les tangentes du nouveau point (PhotoCraft #12707)
+                pathAdded_ = pathNewKnot_ = true;
+                pathGrab_.part = 2;
+                currentDoc_ = docPos;
+            }
             session_->pathEdited(pathLabel_, false);
             update();
             return;
@@ -11175,11 +11187,22 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     img::Path* p = currentPath();
     if (!p || pathGrab_.sub < 0 || pathGrab_.sub >= static_cast<int>(p->subpaths.size())) return;
     if (pathGrab_.knot < 0 || pathGrab_.knot >= static_cast<int>(p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) return;
+    if (pathAdded_) {
+        // Barre d'espace : le point posé et ses tangentes suivent le pointeur (PhotoCraft #33082)
+        const QPointF step = docPos - std::exchange(currentDoc_, docPos);
+        if (spaceDown_ && !step.isNull()) {
+            img::Knot& knot = p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)];
+            for (img::PathPoint* q : {&knot.anchor, &knot.in, &knot.out}) q->x += step.x(), q->y += step.y();
+            pressDoc_ += step;
+            session_->pathEdited(pathLabel_, false);
+            update();
+        }
+    }
     QPointF delta = docPos - pressDoc_;
     const double travel = QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length();
     if (travel < 2 && !pathMoved_) return;
-    if ((pathRetract_ || pathClosing_) && !pathPulled_ && travel < 3) return; // un clic, malgré un léger tremblement
-    pathPulled_ = pathRetract_ || pathClosing_;
+    if ((pathRetract_ || pathClosing_ || pathAdded_) && !pathPulled_ && travel < 3) return; // un clic, malgré un léger tremblement
+    pathPulled_ = pathRetract_ || pathClosing_ || pathAdded_;
     pathMoved_ = true;
     if (pathDuplicate_) {
         // Les sous-tracés choisis restent ; leurs copies, en dernier, deviennent le choix et se déplacent (PhotoCraft)
@@ -11222,7 +11245,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         k.out = constrain(k.anchor, at);
     } else if (pathNewKnot_) {
         // Le point posé : on en tire la tangente de sortie, l'entrée suit à l'opposé (Alt : elle reste)
-        k.out = constrain(k.anchor, at);
+        k.out = !pathAdded_ ? constrain(k.anchor, at) : mods & Qt::ShiftModifier ? penShifted(k.anchor, at) : at;
         if (!(mods & Qt::AltModifier)) k.in = {2 * k.anchor.x - k.out.x, 2 * k.anchor.y - k.out.y};
         k.smooth = !(mods & Qt::AltModifier);
     } else if (pathGrab_.part == 1 || pathGrab_.part == 2) {
@@ -11515,7 +11538,7 @@ void CanvasWidget::pathRelease()
         return;
     }
     drag_ = Drag::None;
-    pathNewKnot_ = false;
+    pathNewKnot_ = pathAdded_ = false;
     if (pathMoved_ && !pathLabel_.isEmpty() && pathLiveAsk_) {
         // Sélection directe sur une forme dynamique : Non remet le tracé d'avant le glisser
         pathLiveAsk_ = false;
@@ -11821,7 +11844,7 @@ void CanvasWidget::paintPaths(QPainter& p)
             p.setBrush(Qt::NoBrush);
         }
         // Un segment cliqué par la Sélection directe : ses deux points sont choisis mais restent creux, comme dans Photoshop
-        const auto segment = tools_->tool == Tool::DirectSelection ? selectedSegment() : std::set<std::pair<int, int>>{};
+        const auto segment = picksSegments(tools_->tool) ? selectedSegment() : std::set<std::pair<int, int>>{};
         for (int si = 0; si < static_cast<int>(path->subpaths.size()); ++si) {
             const auto& knots = path->subpaths[static_cast<size_t>(si)].knots;
             for (int ki = 0; ki < static_cast<int>(knots.size()); ++ki) {

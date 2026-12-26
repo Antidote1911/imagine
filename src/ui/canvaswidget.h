@@ -1880,6 +1880,7 @@ private:
     void dropLiveShape();
     QString pathLabel_;
     bool pathOnSelected_ = false; // Sélection de tracé : l'appui est tombé sur un composant déjà choisi
+    bool pathAdded_ = false; // Ajout de point d'ancrage : le point vient d'être posé
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
     bool pathRetract_ = false, pathClosing_ = false, pathPulled_ = false; // Plume : tangente du dernier point reprise, fermeture
     std::vector<img::PathPoint> freeform_;
