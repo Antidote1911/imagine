@@ -48680,6 +48680,8 @@ private slots:
         }));
         QCOMPARE(w.findChildren<CanvasWidget*>().size(), docs + 1);
         const img::Document& made = w.currentCanvas()->session()->doc();
+        QVERIFY(QRegularExpression(QStringLiteral("^Sans titre \\d+$")).match(w.currentCanvas()->session()->title()).hasMatch() && w.currentCanvas()->session()->title() != s->title()); // PhotoCraft #31891
+        QCOMPARE(w.currentCanvas()->session()->history().label(0), QStringLiteral("Sélectionner et masquer"));
         QCOMPARE(made.layerCount(), 1);
         QVERIFY(made.layer(0).mask);
         QCOMPARE(made.layer(0).mask->value(10, 60), uint8_t(255));

@@ -8572,6 +8572,7 @@ void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMa
     QApplication::restoreOverrideCursor();
     if (doc) {
         auto* session = new Session(std::move(*doc), tr("Sélectionner et masquer"));
+        session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_)); // PhotoCraft #31891
         session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         addCanvas(session);
     }
