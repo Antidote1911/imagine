@@ -7411,12 +7411,12 @@ void CanvasWidget::endCropDrag()
     update();
 }
 
-void CanvasWidget::setCrop(std::optional<img::CropFrame> frame, QPointF shift)
+void CanvasWidget::setCrop(std::optional<img::CropFrame> frame, QPointF shift, bool fitted)
 {
     cropHiddenAt_ = {};
     cropSteps_.resize(cropStep_ + 1);
     cropShift_ = tools_->crop.classic ? QPointF() : shift;
-    if (frame) cropSteps_.push_back(CropStep{*frame, cropShift_});
+    if (frame) cropSteps_.push_back(CropStep{*frame, cropShift_, fitted});
     else cropSteps_.push_back(std::nullopt);
     ++cropStep_;
     cropEdited_ = frame.has_value();
@@ -7461,7 +7461,7 @@ void CanvasWidget::refitCrop()
     // Le cadre de départ suit seul ; L x H x Résolution en fait un recadrage en attente
     if (cropEdited_ || sized) {
         const img::CropFrame next = img::cropAtRatio(cropFrame(), tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution));
-        if (!cropEdited_ || !(next == crop_)) setCrop(next, cropEdited_ ? cropShift_ : QPointF());
+        if (!cropEdited_ || !(next == crop_)) setCrop(next, cropEdited_ ? cropShift_ : QPointF(), !cropDrawn());
     } else emit cropMoved();
     updateCursorShape();
     update();
@@ -7473,7 +7473,7 @@ void CanvasWidget::swapCrop()
     const QSize size = session_->docRect().size();
     const img::CropFrame turned = cropFrame().swapped();
     tools_->crop.swap(size);
-    if (cropEdited_) setCrop(turned, cropShift_);
+    if (cropEdited_) setCrop(turned, cropShift_, !cropDrawn());
     else emit cropMoved();
     emit toolOptionsChanged();
     update();

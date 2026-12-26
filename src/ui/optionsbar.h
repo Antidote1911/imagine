@@ -336,6 +336,7 @@ private:
 
     ToolState* tools_;
     QStackedWidget* stack_;
+    QToolButton* home_ = nullptr;
     QToolButton* toolIcon_;
     class ToolPresetList* toolPresets_ = nullptr;
     BrushPage brush_, pencil_, eraser_, history_, patternStamp_, artHistory_;
@@ -414,6 +415,7 @@ private:
 public:
     void setSliceState(int userSelected, bool autoSelected, bool guides);
     void setAlignState(bool align, bool distribute, bool autoAlign); // tranches choisies : nombre de tranches utilisateur, tranche automatique
+    void setFrameBusy(bool on); // Accueil et Outils prédéfinis, grisés pendant une saisie, une transformation ou un recadrage
     void setTextEditing(bool on); // boutons ✓ et annuler de la saisie de texte
     // Texte › Taille de l'aperçu de la police : 0 petite, 1 moyenne, 2 grande, 3 très grande, 4 énorme
     void setFontPreviewSize(int size);

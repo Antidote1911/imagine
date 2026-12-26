@@ -6588,6 +6588,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateInfoHint();
         syncTextOptions();
         optionsBar_->setTextEditing(canvas->isEditingText());
+        updateAdjustmentButtons();
         propertiesPanel_->refreshText(canvas->isEditingText());
         updateActions();
         updateTaskBar();
@@ -13062,6 +13063,7 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
 void MainWindow::updateAdjustmentButtons()
 {
     const CanvasWidget* c = currentCanvas();
+    optionsBar_->setFrameBusy(c && (c->isTransforming() || c->isEditingText() || c->cropDrawn()));
     const QString busy = !c ? tr("Aucun document n’est ouvert.")
                          : c->isTransforming() || c->contentMoveBoxUp() ? tr("Validez ou annulez d'abord la transformation en cours.")
                          : c->cropPending() ? tr("Validez ou annulez d'abord le recadrage en cours.")

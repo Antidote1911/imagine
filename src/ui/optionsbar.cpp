@@ -472,12 +472,12 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     setMovable(false);
     setFixedHeight(36);
 
-    auto* home = iconButton("house", tr("Accueil"), true);
-    home->setObjectName(QStringLiteral("homeButton"));
-    home->setAccessibleName(home->toolTip());
-    addWidget(home);
+    home_ = iconButton("house", tr("Accueil"), true);
+    home_->setObjectName(QStringLiteral("homeButton"));
+    home_->setAccessibleName(home_->toolTip());
+    addWidget(home_);
     addWidget(separator());
-    connect(home, &QToolButton::clicked, this, &OptionsBar::homeRequested);
+    connect(home_, &QToolButton::clicked, this, &OptionsBar::homeRequested);
 
     toolIcon_ = iconButton("brush", tr("Sélecteur d'outils prédéfinis"), true);
     toolIcon_->setObjectName(QStringLiteral("toolPresetPicker"));
@@ -2101,6 +2101,15 @@ void OptionsBar::setSliceState(int userSelected, bool autoSelected, bool guides)
     for (QWidget* b : sliceUserButtons_) b->setEnabled(userSelected == 1);
     slicePromote_->setEnabled(autoSelected);
     for (int i = 0; i < 12; ++i) sliceAlign_[i]->setEnabled(userSelected >= (i < 6 ? 2 : 3));
+}
+
+// Comme Photoshop, rien de la barre ne quitte une modification en cours (PhotoCraft #31225)
+void OptionsBar::setFrameBusy(bool on)
+{
+    if (on == !home_->isEnabled()) return;
+    home_->setEnabled(!on);
+    toolIcon_->setEnabled(!on);
+    if (on) toolIcon_->menu()->close();
 }
 
 void OptionsBar::setTextEditing(bool on)

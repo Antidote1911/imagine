@@ -86494,6 +86494,64 @@ private slots:
         check("–", "–");
     }
 
+    // Accueil et le sélecteur d'outils prédéfinis sont grisés pendant une saisie, une transformation et un cadre dessiné, pas
+    // pour un cadre seulement mis aux proportions choisies (PhotoCraft #31225)
+    void optionsBarDuringEdits()
+    {
+        MainWindow w;
+        w.resize(1400, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 300, false);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({50, 50, 100, 100}, {200, 30, 30, 255});
+        s->commit(QStringLiteral("Rouge"));
+        auto* home = w.findChild<QToolButton*>(QStringLiteral("homeButton"));
+        auto* picker = w.findChild<QToolButton*>(QStringLiteral("toolPresetPicker"));
+        QVERIFY(home && picker);
+        const auto grey = [&] { return !home->isEnabled() && !picker->isEnabled(); };
+        const auto live = [&] { return home->isEnabled() && picker->isEnabled(); };
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, at(a.x(), a.y()));
+            QTest::mouseMove(c, at((a.x() + b.x()) / 2, (a.y() + b.y()) / 2));
+            QTest::mouseMove(c, at(b.x(), b.y()));
+            QTest::mouseRelease(c, Qt::LeftButton, {}, at(b.x(), b.y()));
+        };
+        QVERIFY(live());
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(c->isTransforming() && grey());
+        c->cancelTransform();
+        QVERIFY(live());
+        w.setTool(Tool::Type);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(200, 200));
+        QVERIFY(c->isEditingText() && grey());
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->isEditingText() && live());
+        // Recadrage : une taille choisie seule ne grise rien ; un cadre dessiné, si, et une proportion choisie ensuite n'y change rien
+        w.setTool(Tool::Crop);
+        QVERIFY(live());
+        auto& crop = w.tools().crop;
+        crop.ratio = CropSettings::Size;
+        crop.width = {200, 0};
+        crop.height = {100, 0};
+        c->refitCrop();
+        QVERIFY(c->cropPending() && live());
+        drag({120, 110}, {240, 180});
+        QVERIFY(c->cropDrawn() && grey());
+        crop.height = {200, 0};
+        c->refitCrop();
+        QVERIFY(grey());
+        QVERIFY(c->stepCrop(-1) && grey());
+        QVERIFY(c->stepCrop(-1) && c->cropPending() && live());
+        QVERIFY(c->stepCrop(1) && grey());
+        c->cancelCrop();
+        QVERIFY(live());
+        crop.clear();
+        s->setUnsaved(false);
+    }
+
     // Filtre › Divers dans l'ordre de PhotoCraft (#30328) : Passe-haut avant TSL/TSI
     void otherFiltersOrder()
     {

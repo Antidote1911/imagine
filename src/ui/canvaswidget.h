@@ -183,6 +183,8 @@ public:
     img::CropFrame cropFrame() const;
     QRect cropRect() const;
     bool cropPending() const { return tools_->tool == Tool::Crop && cropEdited_; }
+    // Un cadre dessiné ou modifié, pas seulement mis aux proportions ou à la taille choisies dans la barre (PhotoCraft #31225)
+    bool cropDrawn() const { return cropPending() && !(cropSteps_[cropStep_] && cropSteps_[cropStep_]->fitted); }
     // Cadre abandonné ou appliqué : caché jusqu'au prochain appui, réglage ou changement de taille (PhotoCraft #27080)
     bool cropHidden() const;
     int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
@@ -1243,7 +1245,7 @@ private:
     int cropPartAt(QPointF pos) const;
     void dragCrop(QPointF docPos, Qt::KeyboardModifiers mods);
     void endCropDrag();
-    void setCrop(std::optional<img::CropFrame> frame, QPointF shift = {}); // un pas de plus dans l'historique du cadre
+    void setCrop(std::optional<img::CropFrame> frame, QPointF shift = {}, bool fitted = false); // un pas de plus dans l'historique du cadre
     bool cropKey(QKeyEvent* e);
     // Coins 0 à 3 puis intérieur, poignées des quatre côtés et extérieur du quadrilatère.
     enum PerspectivePart { PerspectiveMove = 4, PerspectiveEdge = 5, PerspectiveTurn = 9 };
@@ -1889,6 +1891,7 @@ private:
     struct CropStep {
         img::CropFrame frame;
         QPointF shift;
+        bool fitted = false; // seulement mis aux proportions ou à la taille choisies, sans avoir été dessiné
     };
     std::vector<std::optional<CropStep>> cropSteps_{std::nullopt}; // vide : cadre de départ
     size_t cropStep_ = 0;
