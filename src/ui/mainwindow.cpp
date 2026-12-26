@@ -8065,24 +8065,35 @@ QString MainWindow::strokePathRefusal(const Session* s) const
     return l && !l->visible ? tr("Impossible de tracer le contour : le calque cible est masqué.") : QString();
 }
 
+// La question des outils de peinture sur un texte ou un objet dynamique. En savoir plus ouvre la documentation et laisse le
+// document tel quel (PhotoCraft #28508)
+bool MainWindow::askRasterize(const QString& question)
+{
+    QMessageBox box(QMessageBox::Question, tr("Imagine"), question, QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("rasterizeBox"));
+    box.setDefaultButton(QMessageBox::Ok);
+    const QAbstractButton* more = box.addButton(tr("En savoir plus"), QMessageBox::HelpRole);
+    box.exec();
+    if (box.clickedButton() == more)
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Antidote1911/imagine/blob/HEAD/docs/") +
+                                       (i18n::english() ? QStringLiteral("features.md") : QStringLiteral("features.fr.md"))));
+    return box.clickedButton() == box.button(QMessageBox::Ok);
+}
+
 bool MainWindow::canPaint(Session* s)
 {
     if (s->alphaTarget() >= 0) return true; // une couche alpha ou le mode Masque : le calque actif n'est pas touché (PhotoCraft edits_channel)
     const img::Layer* layer = s->doc().activeLayer();
     if (layer && layer->text && !s->editingMask()) {
         // Comme dans Photoshop : le texte doit devenir des pixels avant d'être peint
-        if (QMessageBox::question(this, tr("Imagine"), tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"),
-                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
-            return false;
+        if (!askRasterize(tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"))) return false;
         s->rasterizePart(Session::RasterizePart::Text);
         layer = s->doc().activeLayer();
     }
     if (layer && layer->smart && !s->editingMask()) {
         // Comme le texte : un objet dynamique doit devenir des pixels avant d'être peint (message de PhotoCraft)
-        if (QMessageBox::question(this, tr("Imagine"),
-                                  tr("Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. "
-                                     "Pixelliser l'objet dynamique ?"),
-                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+        if (!askRasterize(tr("Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. "
+                             "Pixelliser l'objet dynamique ?")))
             return false;
         s->rasterizePart(Session::RasterizePart::SmartObject);
         layer = s->doc().activeLayer();

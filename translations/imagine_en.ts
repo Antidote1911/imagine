@@ -16023,6 +16023,10 @@ Do you want to continue?</translation>
         <source>Fond du tracé</source>
         <translation>Fill Path</translation>
     </message>
+    <message>
+        <source>En savoir plus</source>
+        <translation>Learn More</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

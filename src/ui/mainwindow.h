@@ -647,6 +647,7 @@ private:
     void transformStateChanged();
     void fillWith(const QColor& color);
     bool canPaint(Session* s);
+    bool askRasterize(const QString& question);
     QString strokePathRefusal(const Session* s) const;
     bool canTransform(Session* s, bool again = false, int mode = 0); // sinon, dit pourquoi ; again : Transformer à nouveau
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)

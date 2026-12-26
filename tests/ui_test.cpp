@@ -200,6 +200,7 @@
 #include <QApplication>
 #include <QCompleter>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDialog>
 
 #include <functional>
@@ -753,6 +754,15 @@ static CanvasWidget* resultPreviewDocument(MainWindow& w, int depth, QSize size 
     s->commit(QStringLiteral("Fond"));
     return canvas;
 }
+
+// Reçoit les adresses à la place du navigateur
+class HelpPages : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> seen;
+public slots:
+    void open(const QUrl& url) { seen << url; }
+};
 
 class UiTest : public QObject {
     Q_OBJECT
@@ -50499,6 +50509,45 @@ private slots:
         QVERIFY(d.activeLayer()->text->box && std::abs(d.activeLayer()->text->boxW - 100) < 1);
         const img::Rect para = img::contentBounds(*d.activeLayer());
         QVERIFY(para.x >= 8 && para.x + para.w <= 115 && para.h > 30); // plusieurs lignes dans le cadre
+        {
+            // Peindre sur un texte ou un objet dynamique : OK, En savoir plus ou Annuler ; En savoir plus ouvre la documentation
+            // et laisse le document tel quel (PhotoCraft #28508)
+            HelpPages pages;
+            QDesktopServices::setUrlHandler(QStringLiteral("https"), &pages, "open");
+            const int index = s->history().index();
+            const auto ask = [&](bool more) {
+                bool asked = false;
+                QTimer::singleShot(0, &w, [&] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (!box) return;
+                    asked = box->buttons().size() == 3 && box->button(QMessageBox::Ok) && box->button(QMessageBox::Cancel);
+                    for (QAbstractButton* b : box->buttons())
+                        if (b == box->button(QMessageBox::Cancel) ? !more : more && b->text().remove(QLatin1Char('&')) == QStringLiteral("En savoir plus")) return b->click();
+                    box->reject();
+                });
+                emit canvas->brushRasterizationRequested();
+                return asked && s->history().index() == index;
+            };
+            QVERIFY(ask(false) && pages.seen.isEmpty());
+            QVERIFY(ask(true) && d.activeLayer()->text);
+            QCOMPARE(pages.seen.size(), 1);
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+            QVERIFY(d.activeLayer()->smart);
+            const int smart = s->history().index();
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                for (QAbstractButton* b : box->buttons())
+                    if (b->text().remove(QLatin1Char('&')) == QStringLiteral("En savoir plus")) return b->click();
+                box->reject();
+            });
+            emit canvas->brushRasterizationRequested();
+            QCOMPARE(pages.seen.size(), 2);
+            QVERIFY(d.activeLayer()->smart && s->history().index() == smart);
+            QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+            s->undo();
+            QVERIFY(d.activeLayer()->text);
+        }
         // Convertir en forme : un calque de forme de la couleur du texte
         w.command(QStringLiteral("type.convertToShape"))->trigger();
         QVERIFY(d.activeLayer()->shape && !d.activeLayer()->text);
