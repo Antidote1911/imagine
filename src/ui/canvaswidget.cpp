@@ -10056,8 +10056,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau et la Gomme sans accumulation
-    // et le Crayon, la Goutte d'eau et le Tampon de duplication (PhotoCraft #31976, #17608, #33021, #33097, #33408, #33270)
+    // et le Crayon, la Goutte d'eau, le Tampon de duplication et le Remplacement de couleur, qui n'a pas d'aérographe (PhotoCraft
+    // #31976, #17608, #33021, #33097, #33408, #33270, #33310)
     const auto keeps = [this] {
+        if (retouch_ && tools_->tool == Tool::ColorReplacement) return true;
         if (retouch_) return tools_->tool == Tool::Blur && !(pressMods_ & Qt::AltModifier); // Alt en fait la Netteté, non mesurée
         if (!stroke_ || heal_) return false;
         if (tools_->tool == Tool::CloneStamp) return true; // l'aérographe n'y fait rien

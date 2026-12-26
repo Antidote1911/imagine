@@ -50985,7 +50985,7 @@ private slots:
         row("Forme d'historique", Tool::HistoryBrush);
         row("Pinceau mélangeur", Tool::MixerBrush);
         row("Pinceau mélangeur lissé", Tool::MixerBrush, "lissé");
-        row("Remplacement de couleur", Tool::ColorReplacement);
+        row("Remplacement de couleur au stylet", Tool::ColorReplacement, "stylet");
         row("Densité +", Tool::Burn);
         row("Goutte d'eau au stylet", Tool::Blur, "stylet");
         row("Doigt", Tool::Smudge);
@@ -56702,13 +56702,14 @@ private slots:
         d.layer(0).selected = false;
         s->setActiveLayer(inside);
 
-        // Échap : le trait de la Goutte d'eau et du Tampon s'arrête là et reste (#33408, #33270)
-        d.layer(inside).pixels.fillRect({0, 0, 100, 60}, {0, 0, 0, 255});
-        for (int x = 0; x < 100; x += 4) d.layer(inside).pixels.fillRect({x, 0, 2, 60}, {255, 255, 255, 255});
+        // Échap : le trait de la Goutte d'eau, du Tampon et du Remplacement de couleur s'arrête là et reste (#33408, #33270, #33310)
+        d.layer(inside).pixels.fillRect({0, 0, 100, 60}, {80, 60, 60, 255});
+        for (int x = 0; x < 100; x += 4) d.layer(inside).pixels.fillRect({x, 0, 2, 60}, {200, 190, 190, 255});
         s->commit(QStringLiteral("Bandes"));
-        for (const Tool tool : {Tool::Blur, Tool::CloneStamp}) {
+        w.tools().foreground = Qt::blue;
+        for (const Tool tool : {Tool::Blur, Tool::CloneStamp, Tool::ColorReplacement}) {
             tip(tool);
-            w.tools().activeBrush().buildUp = tool == Tool::CloneStamp;
+            w.tools().activeBrush().buildUp = tool != Tool::Blur;
             if (tool == Tool::CloneStamp) click(11, 10, Qt::AltModifier);
             const img::TileBuffer before = d.layer(inside).pixels;
             step = s->history().index();
