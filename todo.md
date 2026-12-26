@@ -100,6 +100,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       couches de couleur, une pour un masque, une couche alpha, un ton direct ou une encre, une pour le mode Masque. X, D, la
       Pipette et les panneaux agissent sur celle qui se voit ; la Courbe de transfert et Arrière-plan d'après un calque gardent
       celle de l'image.
+- [x] Nouveautés de PhotoCraft jusqu'à 49e8d8b9f3, pixels et calques, série 295 :
+      - Densité : passages cumulés, sélection partielle, Maj + clic, chiffres (#12681, #12664, #33522, #33261) ;
+      - pointes rondes fines (#28482, #31954) ; Remplacement de couleur (#33306) ; Gomme d'arrière-plan (#33262, #33251) ;
+      - effacement automatique du Crayon (#32220) ; peinture dans un groupe masqué (#33248, #33523) ; Pinceau de réglage (#31615) ;
+      - Forme d'historique artistique (#32243) ; Échap (#33270, #33408, #28387, #33338) ; Retirer en attente (#33029) ;
+      - filtres (#30223, #30327, #31758, #27284, #30251) ; calques de réglage selon le mode (#25658, #25615, #26555) ;
+      - vidéo (#30672, #30673, #31250) ; noms des couches alpha (#31187) ; calques liés (#30580) ; ordre et groupes (#27025) ;
+      - étapes nommées (#30866, #31665) ; Pixelliser le style (#30589) ; formes et motifs (#28241, #28352, #31613).
+- [ ] Rechercher les couleurs foncées et claires : algorithme de Couleur automatique qui manque.
+- [ ] Flou par moyenne et sept autres filtres sur toutes les encres d'un Multicouche (#27246), après la ligne suivante (#19850).
 - [ ] Toutes les encres d'un Multicouche ciblées ensemble (#28469) : Imagine n'en cible qu'une, donc sans leur paire à part.
 - [ ] Lire Sélectionner et masquer dans un `.atn` (#31892). Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte.
 - [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, tracés, texte et interface, série 294 :

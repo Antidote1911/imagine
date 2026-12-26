@@ -586,6 +586,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Light** starts at +1 EV. Adjust exposure, contrast, highlights, shadows, whites and blacks in Properties.
   Save as `.imagine` to keep Light editable. **Color and vibrance** also offers temperature and tint for white balance.
   The list greys the adjustments the image mode or bit depth does not accept.
+- With the Adjustment Brush, Alt+click picks a color.
 - Fill layers: Solid Color, Gradient (five styles, angle, scale, align with layer) and Pattern (angle, scale, link
   with layer, snap to origin; drag on the image to move a linked pattern while its dialog is open); Layer › Rasterize
 - Gradient tool: in Gradient mode (the default) a drag lays a Gradient fill layer (an empty selected pixel layer becomes
@@ -812,6 +813,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A tool preset set with a tool unknown to Imagine loads without that tool, and a message names it.
 - **Mixer Brush**: a soft-edged selection weighs the whole stroke, and a low flow stays accurate in 8 bits.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
+- A new alpha channel takes the number after the highest one.
+- Bring to Front and Send to Back move the layer out of its group, one level at a time.
 - Alpha channels, spot channels and Quick Mask follow every change to the whole image: image and canvas size, crop, straighten,
   perspective crop, rotation and flip. A crop keeps the part that falls outside, so **Image › Reveal All** brings it back
 - Channels panel › **Duplicate Channel…**: the name, the destination document (this one, an open document of the same size, or a
@@ -1005,6 +1008,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Remove tool, paint over an object or around it to replace it with its surroundings.
   Type a size from 1 to 5,000 px or click the arrow to open the slider.
   The pen pressure toggle controls size independently of other tools.
+- While Remove strokes are waiting, menus and tool letters are held: Enter applies, Escape cancels, `Ctrl+Z` takes back the last
+  stroke.
+- Dodge and Burn build up with each pass of a stroke, up to the effect of one pass at 100%. With Burn, the digit keys set the
+  exposure.
+- A 1 px round tip paints whole pixels. Escape keeps a mouse stroke of the Clone Stamp or Blur.
 - Spot Healing Brush: the stroke is filled from around it (Content-Aware, Create Texture or Proximity Match)
   and blended in. In Content-Aware mode, a single click on an opaque texture continues its pattern
   when it repeats exactly around the repair.

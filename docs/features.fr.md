@@ -637,6 +637,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les noirs dans Propriétés. Le format `.imagine` conserve ce réglage. **Couleur et vibrance** propose aussi
   la température et la teinte de la balance des blancs.
   La liste grise les réglages que le mode ou la profondeur de l’image n’acceptent pas.
+- Avec le Pinceau de réglage, Alt + clic prélève une couleur.
 - Calques de remplissage : Couleur unie, Dégradé (cinq styles, angle, échelle, aligner sur le calque) et Motif (angle,
   échelle, lier au calque, aligner sur l'origine ; un glisser sur l'image déplace le motif lié pendant que sa boîte est
   ouverte) ; Calque › Pixellisation
@@ -875,6 +876,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un jeu d'outils prédéfinis qui contient un outil inconnu d'Imagine se charge sans cet outil, et un message le nomme.
 - **Pinceau mélangeur** : une sélection à bord flou dose le trait entier, et un flux faible reste précis en 8 bits.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
+- Une nouvelle couche alpha prend le numéro qui suit le plus haut.
+- Premier plan et Arrière-plan font sortir le calque de son groupe, un niveau à la fois.
 - Les couches alpha, les tons directs et le mode Masque suivent tout ce qui change l'image entière : taille de l'image et de la zone
   de travail, recadrage, redressement, recadrage en perspective, rotation et symétrie. Un recadrage garde ce qui sort du cadre :
   **Image › Tout faire apparaître** le ramène
@@ -1086,6 +1089,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec l’outil Retirer, peignez sur un objet ou entourez-le pour le remplacer par son entourage.
   Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
   Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
+- Tant que des traits de l'outil Retirer attendent, les menus et les lettres d'outil sont retenus : Entrée applique, Échap annule,
+  `Ctrl+Z` reprend le dernier trait.
+- Densité − et Densité + s'accumulent à chaque passage d'un même trait, jusqu'à l'effet d'un passage à 100 %. Avec Densité +, les
+  chiffres règlent l'exposition.
+- Une pointe ronde de 1 px peint des pixels entiers. Échap garde un trait commencé à la souris avec le Tampon ou le Flou.
 - Correcteur localisé : le trait est rempli d'après son entourage (contenu pris en compte, création de texture
   ou correspondance de l'approximation) et fondu dans l'image.
   En mode Contenu pris en compte, un clic sur une texture opaque régulière prolonge le motif quand il se répète
