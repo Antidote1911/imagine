@@ -10547,13 +10547,13 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
                     fail(tr("le calque est vide"));
                     continue;
                 }
-                // La taille du calque d'abord, puis celle de la variante
+                // La taille écrite dans le nom du calque l'emporte sur l'échelle de la variante (PhotoCraft #29966)
                 const double w0 = image.width(), h0 = image.height();
                 double k = spec.scale.value_or(1), tw = w0 * k, th = h0 * k;
                 if (spec.width && spec.height) tw = *spec.width, th = *spec.height;
                 else if (spec.width) tw = *spec.width, th = h0 * *spec.width / w0;
                 else if (spec.height) tw = w0 * *spec.height / h0, th = *spec.height;
-                k = v.scale.value_or(1);
+                k = spec.scale || spec.width || spec.height ? 1 : v.scale.value_or(1);
                 tw *= k;
                 th *= k;
                 if (v.width && v.height) tw = *v.width, th = *v.height;

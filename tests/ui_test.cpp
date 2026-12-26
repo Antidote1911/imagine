@@ -80216,6 +80216,9 @@ private slots:
         QVERIFY(QFile::exists(dir2.filePath(QStringLiteral("bas/rouge.png"))));
         QCOMPARE(QImage(dir2.filePath(QStringLiteral("bas/rouge.png"))).size(), QSize(5, 3));
         QCOMPARE(QImage(dir2.filePath(QStringLiteral("rouge@2x.png"))).size(), QSize(20, 12));
+        // « 200% grand.jpg » a sa propre taille : les variantes ne la changent pas (PhotoCraft #29966)
+        QCOMPARE(QImage(dir2.filePath(QStringLiteral("bas/grand.jpg"))).size(), QSize(20, 12));
+        QCOMPARE(QImage(dir2.filePath(QStringLiteral("grand@2x.jpg"))).size(), QSize(20, 12));
         // Deux calques qui écrivent le même fichier : le plus haut le garde
         s->renameLayer(s->doc().active(), QStringLiteral("Calque"));
         s->doc().layer(s->doc().active() - 1).pixels.fillRect({0, 0, 4, 4}, {0, 0, 255, 255});
