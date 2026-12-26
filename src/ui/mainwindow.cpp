@@ -4214,6 +4214,7 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
     int n = 0;
     for (img::Document& page : pages) {
         auto* session = new Session(std::move(page), tr("Planche contact II"));
+        session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         session->setUntitledName(QStringLiteral("ContactSheet-%1").arg(++n, 3, 10, QLatin1Char('0')));
         addCanvas(session);
     }
@@ -8456,6 +8457,7 @@ void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMa
     QApplication::restoreOverrideCursor();
     if (doc) {
         auto* session = new Session(std::move(*doc), tr("Sélectionner et masquer"));
+        session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         addCanvas(session);
     }
 }
@@ -9343,6 +9345,7 @@ void MainWindow::calculationsDialog()
     for (float& v : values) v = 1.f - v;
     img::writeCoverage(ink.plane.pixels, doc.color.format.sample, doc.bounds(), values.data());
     auto* session = new Session(std::move(doc), tr("Opérations"));
+    session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     addCanvas(session);
 }
@@ -9458,6 +9461,7 @@ void MainWindow::cropAndStraightenPhotos()
     const QString source = QFileInfo(s->title()).completeBaseName().isEmpty() ? s->title() : QFileInfo(s->title()).completeBaseName();
     for (size_t k = 0; k < photos.size(); ++k) {
         auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
+        session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         session->setUntitledName(tr("%1 copie %2").arg(source).arg(k + 1));
         addCanvas(session);
     }
@@ -9663,6 +9667,7 @@ void MainWindow::duplicateImage()
     copy.clearSelection(); // la sélection ne suit pas, comme dans Photoshop
     if (merged->isChecked() && merged->isEnabled()) copy.flatten(tr("Arrière-plan").toStdString());
     auto* session = new Session(std::move(copy), tr("Dupliquer l'image"));
+    session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     session->setUntitledName(name->text().trimmed().isEmpty() ? tr("%1 copie").arg(source) : name->text().trimmed());
     addCanvas(session);
 }
@@ -17200,6 +17205,7 @@ CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& er
         for (int i = 0; blended && i <= last; ++i) r.doc->setLayerSelected(i, true);
     }
     auto* session = new Session(std::move(*r.doc), !blended ? tr("Déplacement") : filled ? tr("Remplir") : tr("Fusion automatique des calques"));
+    session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     if (r.before) session->setSnapshot(*r.before);
     session->setUntitledName(tr("Panorama sans titre %1").arg(++panoramaCounter_));
     if (warning && r.unplaced > 0) *warning = tr("Certaines images n'ont pas pu être alignées automatiquement.");
@@ -17276,6 +17282,7 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
         }
     }
     auto* session = new Session(std::move(stack), stat ? tr("Statistiques") : tr("Charger les calques"));
+    session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     return addCanvas(session);
 }
@@ -19901,6 +19908,7 @@ CanvasWidget* MainWindow::mergeToHdr(std::vector<HdrSourceImage> sources, bool a
     const std::string background = tr("Arrière-plan").toStdString();
     img::Document doc = img::documentFromFlat(flat, background, background);
     auto* session = new Session(std::move(doc), tr("Fusion HDR Pro"));
+    session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     session->setUntitledName(tr("Sans titre_HDR%1").arg(++untitledCounter_));
     return addCanvas(session);
 }

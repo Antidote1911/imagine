@@ -728,6 +728,7 @@ void MainWindow::openAsSmartObject(const QString& given)
         doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
+    session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
     // Un document sans titre « nom-N » : le numéro après le plus grand des documents sans titre ouverts sous ce nom, sans
     // reprendre un nom pris (PhotoCraft #28389)
     const QString stem = QFileInfo(path).completeBaseName();

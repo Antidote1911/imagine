@@ -31021,6 +31021,7 @@ private slots:
         QCOMPARE(w.contactSheet(st), 2);
         Session* page = w.currentSession();
         QCOMPARE(page->title(), QStringLiteral("ContactSheet-002"));
+        QVERIFY(page->isModified()); // jamais enregistré (PhotoCraft #29212)
         QCOMPARE(page->doc().layerCount(), 2); // Arrière-plan et c
         QCOMPARE(QString::fromStdString(page->doc().layer(1).name), QStringLiteral("c"));
         const int side = 147; // 80 × 80 agrandi au cadre
@@ -36510,6 +36511,7 @@ private slots:
             QTRY_VERIFY(w.currentSession() != s);
             QCOMPARE(w.currentSession()->doc().layerCount(), layers);
             QVERIFY(w.currentSession()->title().endsWith(QStringLiteral(" copie")));
+            QVERIFY(w.currentSession()->isModified()); // jamais enregistré (PhotoCraft #29212)
             whenDialog(QStringLiteral("Dupliquer l'image"), [](QDialog* dlg) {
                 dlg->findChild<QCheckBox*>(QStringLiteral("duplicateMerged"))->setChecked(true);
                 dlg->accept();
@@ -36598,6 +36600,16 @@ private slots:
             QVERIFY(d.hasSelection());
             s->undo();
             s->undo();
+            // Nouveau document : jamais enregistré (PhotoCraft #29212)
+            whenDialog(QStringLiteral("Opérations"), [](QDialog* dlg) {
+                dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(1);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("image.calculations"))->trigger();
+            QVERIFY(w.currentSession() != s && w.currentSession()->isModified());
+            w.currentSession()->setUnsaved(false);
+            w.findChild<QTabWidget*>(QStringLiteral("documentTabs"))->setCurrentIndex(w.documentArea()->indexOf(canvas));
+            QTRY_COMPARE(w.currentSession(), s);
             QCOMPARE(d.channels.size(), channels);
         }
         // Sélection › Plage de couleurs… : Tons clairs sur un document blanc → tout est sélectionné
@@ -83105,6 +83117,7 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
         Session* last = w.currentSession();
         QVERIFY(last != s && last->title().endsWith(QStringLiteral(" copie 2")));
+        QVERIFY(last->isModified()); // jamais enregistré (PhotoCraft #29212)
         QVERIFY(std::abs(last->doc().width() - 200) <= 4 && std::abs(last->doc().height() - 120) <= 4);
         QVERIFY(last->doc().layer(0).background);
         QCOMPARE(last->doc().resolution, 600.);
@@ -83514,7 +83527,10 @@ private slots:
             QVERIFY(c->session()->doc().color.format.sample == SampleType::U16);
             QVERIFY(exact(c->session()->doc(), smart ? 0 : 1));
         }
+        // Un document fait par une commande n'a jamais été enregistré (PhotoCraft #29212)
+        QVERIFY(w.currentSession()->isModified());
         w.openAsSmartObject(deep);
+        QVERIFY(w.currentSession()->isModified());
         const img::Document& o = w.currentSession()->doc();
         QVERIFY(o.layer(0).smart && o.color.format.sample == SampleType::U16 && exact(o, 0));
     }

@@ -378,6 +378,7 @@ void MainWindow::focusArea()
         img::Document doc(s->doc().width(), s->doc().height());
         doc.restore({std::move(layer)}, 0);
         auto* session = new Session(std::move(doc), tr("Zone de mise au point"));
+        session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         session->setUntitledName(tr("Sans titre"));
         addCanvas(session);
         return;
