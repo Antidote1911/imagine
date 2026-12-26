@@ -42206,6 +42206,35 @@ private slots:
         QCOMPARE(s->doc().activeLayer()->smart->raw->crop.angle, -7.5);
     }
 
+    // Un curseur de couleur ou de détail ne refait ni la lumière ni les tons de l'aperçu (PhotoCraft #32312)
+    void cameraRawKeepsTones()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(300, 100, true)->session();
+        CameraRawDialog d(&w, s);
+        auto* view = d.findChild<CameraRawPreview*>();
+        QVERIFY(view);
+        img::CameraRaw p;
+        p.exposure = -1;
+        p.shadows = 20;
+        p.saturation = 30;
+        view->develop(p, false);
+        QCOMPARE(view->toneRuns(), 1);
+        p.saturation = -10;
+        view->develop(p, false);
+        p.sharpenAmount = 40;
+        view->develop(p, false);
+        QCOMPARE(view->toneRuns(), 1);
+        p.shadows = 10;
+        view->develop(p, false);
+        QCOMPARE(view->toneRuns(), 2);
+        const QImage kept = view->image();
+        CameraRawDialog other(&w, s);
+        auto* fresh = other.findChild<CameraRawPreview*>();
+        fresh->develop(p, false);
+        QCOMPARE(fresh->image(), kept);
+    }
+
     void cameraRawNavigation()
     {
         MainWindow w;

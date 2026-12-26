@@ -1194,6 +1194,32 @@ static void testCameraRaw()
         const float hazy = 0.2126f * (0.4f * t + air * (1 - t)) + 0.7152f * (0.5f * t + air * (1 - t)) + 0.0722f * (0.8f * t + air * (1 - t));
         CHECK(sky(20, 80) < hazy - 0.02f);
     }
+    // Développer la lumière et les tons, puis le reste, donne les pixels d'un seul développement (PhotoCraft #32312)
+    {
+        const int w = 48, h = 32;
+        Px px(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            px[i * 4] = float(i % w) / w;
+            px[i * 4 + 1] = float(i / w) / h;
+            px[i * 4 + 2] = float(i * 7 % 101) / 101;
+            px[i * 4 + 3] = 1;
+        }
+        CameraRaw p;
+        p.temperature = 15, p.tint = -10, p.exposure = 0.6f, p.shadowTint = 20, p.dehaze = 25;
+        p.calibrationHue[0] = 20, p.calibrationSat[1] = 30;
+        p.highlights = -40, p.shadows = 50, p.contrast = 25, p.whites = 40, p.blacks = -20, p.texture = 30, p.clarity = 40;
+        p.vibrance = 20, p.saturation = 30, p.curveLights = 20, p.hslHue[1] = 20, p.gradeShadows.sat = 15;
+        p.sharpenAmount = 60, p.noiseLuminance = 30, p.noiseColor = 30, p.vignetteAmount = -30, p.grainAmount = 25;
+        for (const bool floating : {false, true}) {
+            Px whole = px, parts = px;
+            cameraRawDevelop(whole, w, h, p, {}, floating);
+            const auto [tone, rest] = cameraRawSplit(p);
+            CHECK(!tone.isIdentity() && !rest.isIdentity() && tone.vibrance == 0 && rest.exposure == 0);
+            cameraRawDevelop(parts, w, h, tone, {}, true);
+            cameraRawDevelop(parts, w, h, rest, {}, floating);
+            CHECK(whole == parts);
+        }
+    }
     // Courbes par points venues de l'extérieur
     {
         const std::vector<std::vector<std::array<float, 2>>> bad{{{128, 128}},

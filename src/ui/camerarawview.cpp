@@ -434,11 +434,20 @@ void CameraRawPreview::develop(const img::CameraRaw& settings, bool before)
     ++generation_;
     detail_ = {};
     failed_ = false;
-    developed_ = proxy_;
     img::CrInputs in;
     in.encodingGamma = gamma_;
     in.pixelScale = float(proxySize_.width()) / float(size_.width());
-    img::cameraRawDevelop(developed_, proxySize_.width(), proxySize_.height(), settings_, in, floating_);
+    // Un curseur de couleur, de détail ou d'effet repart de l'image d'après les tons (PhotoCraft #32312)
+    const auto [tone, rest] = img::cameraRawSplit(settings_);
+    const bool split = !tone.isIdentity() && !rest.isIdentity();
+    if (split && (toned_.empty() || tonedFor_ != tone)) {
+        toned_ = proxy_;
+        img::cameraRawDevelop(toned_, proxySize_.width(), proxySize_.height(), tone, in, true); // seule la dernière étape borne à 0 … 1
+        tonedFor_ = tone;
+        ++toneRuns_;
+    }
+    developed_ = split ? toned_ : proxy_;
+    img::cameraRawDevelop(developed_, proxySize_.width(), proxySize_.height(), split ? rest : settings_, in, floating_);
     proxyImage_ = frame(developed_, proxySize_, toScreen_);
     histogram_->analyze();
     delay_.start(120);
