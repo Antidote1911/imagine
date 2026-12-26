@@ -43845,6 +43845,11 @@ private slots:
         QVERIFY(place && place->first == QPoint(100, 0) && std::abs(place->second.rotate - 90) < 1e-3 && place->second.scaleX == 100);
         QTRY_VERIFY_WITH_TIMEOUT(canvas->contentMovePreviewShown(), 20000);
         QVERIFY(red(145, 52) && red(145, 58) && !red(139, 55) && !red(151, 55)); // le bord de la pièce, fondu, compté à part
+        // Une lettre d'outil, seule ou avec Maj, laisse l'outil et la boîte (PhotoCraft #33347)
+        for (const auto& [key, mods] : {std::pair(Qt::Key_B, Qt::KeyboardModifiers()), std::pair(Qt::Key_J, Qt::KeyboardModifiers(Qt::ShiftModifier))}) {
+            QTest::keyClick(canvas, key, mods);
+            QVERIFY(w.tools().tool == Tool::ContentAwareMove && canvas->contentMoveBoxUp());
+        }
         // ✓ : le déplacement exact, un seul état ; la barre arrive debout, la sélection a suivi
         apply->click();
         QVERIFY(!canvas->contentMoveBoxUp());

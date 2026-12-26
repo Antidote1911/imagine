@@ -125,6 +125,7 @@ QString toolAbout(Tool tool); // une ligne sur ce que fait l'outil (info-bulles 
 // lettre forment un groupe que Maj + lettre parcourt (règle de PhotoCraft)
 char toolKey(Tool tool);
 QStringList toolBindings(Tool tool); // lettre principale, suivie des autres lettres dans l'ordre de saisie
+bool defaultToolLetter(char key); // un outil a cette lettre, et ses lettres sont celles d'origine
 void setToolBindings(const std::map<Tool, QStringList>& changes);
 // Enregistre des lettres ; celles d'origine ne sont pas gardées
 void setToolKeys(const std::map<Tool, char>& keys);

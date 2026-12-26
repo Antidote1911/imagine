@@ -309,6 +309,11 @@ QStringList toolBindings(Tool tool)
     return it == keys.end() ? defaultToolKeys(tool) : it->second;
 }
 
+bool defaultToolLetter(char key)
+{
+    return std::ranges::any_of(kTools, [&](const ToolInfo& i) { return i.done && i.key == key && toolBindings(i.tool) == defaultToolKeys(i.tool); });
+}
+
 char toolKey(Tool tool)
 {
     const auto list = toolBindings(tool);

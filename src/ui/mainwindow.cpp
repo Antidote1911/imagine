@@ -11093,6 +11093,9 @@ void MainWindow::activateToolKey(char key, bool shift)
     // Laisser le trait en cours à l’outil qui l’a commencé.
     if (canvas && canvas->pointerBusy()) return;
     if (removeHolds()) return; // un autre outil abandonnerait les traits
+    // La boîte d'une pièce déposée garde les lettres d'origine : changer d'outil abandonnerait le déplacement. Une lettre donnée
+    // par l'utilisateur agit (PhotoCraft #33347)
+    if (canvas && canvas->contentMoveBoxUp() && (shift || defaultToolLetter(key))) return;
     const Tool before = tools_.tool;
     auto held = std::move(heldTool_);
     heldTool_.reset();
