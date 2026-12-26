@@ -116,7 +116,7 @@ public:
     // Partie du document visible dans la vue (quatre coins, en pixels du document) ; panneau Navigation
     QPolygonF visibleDocArea() const;
     void centerOn(QPointF docPoint);
-    void zoomToRect(const QRectF& box); // zone du document sans marge, ou un cran de plus pour un point
+    void zoomToRect(const QRectF& box, bool fill = false); // fill : la vue remplie, au lieu de tout montrer // zone du document sans marge, ou un cran de plus pour un point
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
     bool playTape(const std::string& text); // le trait d'un Op::PaintStroke
@@ -148,6 +148,8 @@ public:
     bool hasUnfinishedEdit() const; // une modification que changer de document terminerait (PhotoCraft #27772)
     void setScreenMode(int mode); // 0 standard, 1 plein écran avec menus, 2 plein écran
     bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
+    bool awaitsFit() const { return fitPending_; } // pas encore montrée : elle s'ouvrira ajustée
+    void ignoreActivatingClick() { activatingPress_ = true; } // l'appui en cours active la fenêtre flottante : son clic ne zoome pas (PhotoCraft #27193)
     double placedZoom() const { return fitPending_ ? 1 : zoom_; } // 100 % tant que la vue n'a pas eu sa place
     QSize chromeSize() const; // ce que la vue ajoute autour de l'image entière : barres de défilement, règles, marge
     void openAtActualSize(); // une vue qui s'ouvre à 100 % (Nouvelle fenêtre), pas ajustée à l'écran
@@ -541,7 +543,11 @@ signals:
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
     void guideSelectionChanged();
     void zoomChanged(double zoom);
-    void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom : « Zoom toutes fenêtres », fenêtres flottantes
+    void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom de cette seule vue : « Redimensionner les fenêtres »
+    // « Zoom toutes fenêtres », ou Maj à l'appui avec Ctrl ou Alt et la Main (PhotoCraft #27191, #28538) : les autres vues suivent
+    void zoomScaled(double factor);                  // un palier
+    void zoomScrubbed(double factor, bool first);    // zoom dynamique, depuis le zoom d'avant le geste ; first : il commence
+    void zoomFramed(const QRectF& part, bool fill);  // le rectangle tracé, dans le document
     void panned(QPointF screenDelta); // défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
     void viewAngleChanged(double degrees);
     void canvasPressed();
@@ -1441,6 +1447,9 @@ private:
     void zoomPressAt(QPointF pos, Qt::KeyboardModifiers mods, bool out);
     void zoomMove(QPointF pos);
     void zoomRelease();
+    void emitZoomUsed(double before);
+    bool zoomAll_ = false;          // les autres vues suivent ce geste : l'appui en décide
+    bool activatingPress_ = false;
     void zoomToolAt(double zoom, QPointF anchor); // zoom de l'outil, qui prévient la fenêtre
     bool fitPending_ = true;
     bool openActual_ = false;

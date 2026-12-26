@@ -6274,14 +6274,38 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTabTitle(canvas);
         updateStatus();
     });
-    // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents, sans changer la taille d'aucune
-    // fenêtre (PhotoCraft #27192) ; « Redimensionner les fenêtres » ajuste sinon la fenêtre flottante
+    // Outil Zoom, « Redimensionner les fenêtres » : la fenêtre flottante suit
     connect(canvas, &CanvasWidget::zoomToolUsed, this, [this, canvas] {
-        if (tools_.zoomAllWindows) {
-            for (int i = 0; i < tabs_->count(); ++i)
-                if (auto* c = canvasAt(i); c && c != canvas) c->zoomTo(canvas->zoom(), QPointF(c->rect().center()));
-        } else if (tools_.zoomResizeWindows) {
-            fitWindowToZoom(canvas);
+        if (tools_.zoomResizeWindows && !tools_.zoomAllWindows) fitWindowToZoom(canvas);
+    });
+    // « Zoom toutes fenêtres » : les autres vues, onglets cachés compris, sont multipliées par le facteur de celle-ci, chacune
+    // autour de son centre et dans ses bornes, sans changer la taille d'aucune fenêtre (PhotoCraft #27191, #27192, #28537).
+    // Celle qui n'a pas encore été montrée s'ouvrira ajustée ; celles que le plein écran range ne bougent pas.
+    const auto others = [this, canvas] {
+        std::vector<CanvasWidget*> out;
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (auto* c = canvasAt(i); c && c != canvas && !c->awaitsFit() && !(area_->isFloating(c) && !area_->floatingFrame(c))) out.push_back(c);
+        return out;
+    };
+    connect(canvas, &CanvasWidget::zoomScaled, this, [others](double factor) {
+        for (CanvasWidget* c : others()) c->zoomTo(c->zoom() * factor, QPointF(c->rect().center()));
+    });
+    connect(canvas, &CanvasWidget::zoomScrubbed, this, [this, others](double factor, bool first) {
+        const auto views = others();
+        if (first) {
+            zoomsBefore_.clear();
+            for (CanvasWidget* c : views) zoomsBefore_.insert(c, c->zoom());
+            return;
+        }
+        for (CanvasWidget* c : views)
+            if (const auto it = zoomsBefore_.constFind(c); it != zoomsBefore_.cend()) c->zoomTo(*it * factor, QPointF(c->rect().center()));
+    });
+    connect(canvas, &CanvasWidget::zoomFramed, this, [canvas, others](const QRectF& part, bool fill) { // la même part de chaque document
+        const img::Document& from = canvas->session()->doc();
+        for (CanvasWidget* c : others()) {
+            const img::Document& to = c->session()->doc();
+            const double x = static_cast<double>(to.width()) / from.width(), y = static_cast<double>(to.height()) / from.height();
+            c->zoomToRect(QRectF(part.x() * x, part.y() * y, part.width() * x, part.height() * y), fill);
         }
     });
     // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant

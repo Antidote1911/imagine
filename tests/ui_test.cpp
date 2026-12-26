@@ -5751,7 +5751,7 @@ private slots:
         QVERIFY(canvas->zoom() > 1.05);
         QVERIFY(canvas->zoom() != 2.0);
 
-        // Sans zoom dynamique : le rectangle tracé remplit la vue ; Maj fait de même avec le zoom dynamique
+        // Sans zoom dynamique : le rectangle tracé remplit la vue ; avec le zoom dynamique, Maj la remplit
         for (bool shift : {false, true}) {
             w.tools().zoomScrubby = shift;
             canvas->zoomActual();
@@ -5761,7 +5761,7 @@ private slots:
             QTest::mouseMove(canvas, (a + b) / 2);
             QTest::mouseMove(canvas, b);
             QTest::mouseRelease(canvas, Qt::LeftButton, mods, b);
-            QVERIFY(std::abs(canvas->zoom() - std::min(canvas->width() / 100.0, canvas->height() / 50.0)) < 0.05);
+            QVERIFY(std::abs(canvas->zoom() - (shift ? std::max(canvas->width() / 100.0, canvas->height() / 50.0) : std::min(canvas->width() / 100.0, canvas->height() / 50.0))) < 0.05);
             QVERIFY(QLineF(canvas->toDoc(QRectF(canvas->rect()).center()), QPointF(150, 125)).length() < 1);
         }
         w.tools().zoomScrubby = true;
@@ -5775,15 +5775,17 @@ private slots:
         QVERIFY(QLineF(canvas->toDoc(QRectF(canvas->rect()).center()), QPointF(170, 130)).length() < 1);
         w.tools().zoomClickedToCenter = false;
 
-        // « Zoom toutes fenêtres » : l'autre document prend le même zoom
+        // « Zoom toutes fenêtres » : l'autre document est multiplié par le même facteur
         w.tools().zoomAllWindows = true;
         canvas->zoomActual();
+        other->zoomTo(0.5, QPointF(other->rect().center()));
         QTest::mouseClick(canvas, Qt::LeftButton, {}, c);
-        QCOMPARE(other->zoom(), 2.0);
+        QCOMPARE(other->zoom(), other->awaitsFit() ? 0.5 : 1.0);
+        const double kept = other->zoom();
         w.tools().zoomAllWindows = false;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, c);
         QCOMPARE(canvas->zoom(), 3.0);
-        QCOMPARE(other->zoom(), 2.0);
+        QCOMPARE(other->zoom(), kept);
 
         // Outil Zoom momentané : Ctrl + Espace zoome, Alt + Espace dézoome, sans changer d'outil
         w.setTool(Tool::Brush);
@@ -26115,13 +26117,242 @@ private slots:
         w.tools().zoomResizeWindows = true;
         w.tools().zoomAllWindows = true;
         b->zoomTo(0.5, QPointF(b->rect().center()));
-        emit b->zoomToolUsed();
+        const double was = a->zoom();
+        emit b->zoomScaled(0.5);
         QCOMPARE(area->floatingFrame(b)->size(), size);
-        QCOMPARE(a->zoom(), 0.5);
+        QCOMPARE(a->zoom(), was / 2);
         w.tools().zoomAllWindows = false;
         emit b->zoomToolUsed();
         QVERIFY(area->floatingFrame(b)->size() != size);
         w.tools().zoomResizeWindows = false;
+    }
+
+    // Fermer un onglet modifié qui n'est pas l'actif : il se montre avant la question, sauf si le document actif a une
+    // modification inachevée (PhotoCraft #27772) ; l'infobulle d'un onglet est son titre entier (#27795) ; « Tout regrouper
+    // dans des onglets » n'a rien à faire dans une seule barre (#27789)
+    void closeInactiveTab()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        CanvasWidget *a = w.newDocument(100, 80, true), *b = w.newDocument(120, 80, true), *c = w.newDocument(140, 80, true);
+        for (CanvasWidget* v : {a, b, c}) {
+            v->session()->addLayer();
+            QVERIFY(v->session()->isModified());
+        }
+        CanvasWidget* asked = nullptr;
+        const auto close = [&](CanvasWidget* view) {
+            asked = nullptr;
+            QTimer::singleShot(0, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked = w.currentCanvas();
+                box->button(QMessageBox::Cancel)->click();
+            });
+            emit w.documentArea()->closeRequested(w.documentArea()->indexOf(view));
+        };
+        close(a);
+        QCOMPARE(asked, a);
+        QCOMPARE(w.currentCanvas(), a);
+        a->session()->fill({255, 0, 0, 255}, {}, QStringLiteral("Remplir"));
+        QVERIFY(a->beginTransform());
+        close(b);
+        QCOMPARE(asked, a);
+        QVERIFY(a->isTransforming() && w.currentCanvas() == a);
+        a->cancelTransform();
+        QTabWidget* tabs = w.documentArea()->tabs();
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(tabs->tabToolTip(i), tabs->tabText(i));
+            QVERIFY(tabs->tabText(i).contains(w.canvasAt(i)->session()->title()));
+        }
+        const auto gather = [&] {
+            for (const auto& item : w.tabContextItems())
+                if (item.id == QLatin1String("window.arrange.consolidateAllToTabs")) return item.enabled;
+            return false;
+        };
+        QVERIFY(!gather());
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QVERIFY(gather());
+        // Un document flottant ou d'une mosaïque se voit déjà : la question ne change pas le document actif
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        w.command(QStringLiteral("window.arrange.threeUpVertical"))->trigger();
+        QVERIFY(gather());
+        CanvasWidget* active = w.currentCanvas();
+        close(active == b ? c : b);
+        QCOMPARE(asked, active);
+    }
+
+    // « Activer l'ancrage des fenêtres de document flottantes », et Ctrl pendant le glisser, qui l'inverse (PhotoCraft #26018)
+    void dockFloatingPreference()
+    {
+        Preferences().save();
+        const auto clean = qScopeGuard([] { Preferences().save(); });
+        for (const bool docks : {true, false}) {
+            Preferences p;
+            p.dockFloatingWindows = docks;
+            p.save();
+            MainWindow w;
+            w.resize(1400, 900);
+            w.show();
+            DocumentArea* area = w.documentArea();
+            CanvasWidget *a = w.newDocument(100, 80, true), *b = w.newDocument(120, 80, true);
+            w.newDocument(140, 80, true);
+            for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(Qt::NoModifier), Qt::KeyboardModifiers(Qt::ControlModifier)}) {
+                area->tabs()->setCurrentIndex(area->indexOf(a));
+                w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+                QVERIFY(area->isFloating(a));
+                area->floatingFrame(a)->move(300, 200);
+                const QPoint grip(30, 8), from = area->floatingFrame(a)->mapToGlobal(grip), to = area->tabs()->tabBar()->mapToGlobal(QPoint(3, 10));
+                QWidget* title = area->floatingFrame(a)->childAt(grip);
+                const auto send = [&](QEvent::Type type, QPoint at) {
+                    QMouseEvent e(type, title->mapFromGlobal(at), at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                                  type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+                    QCoreApplication::sendEvent(title, &e);
+                };
+                send(QEvent::MouseButtonPress, from);
+                send(QEvent::MouseMove, (from + to) / 2);
+                send(QEvent::MouseMove, to);
+                send(QEvent::MouseButtonRelease, to);
+                QCoreApplication::processEvents();
+                const bool docked = docks != bool(mods);
+                QCOMPARE(!area->isFloating(a), docked);
+                if (docked) QCOMPARE(area->indexOf(a), 2); // à la fin, même lâchée au début
+                w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+                area->tabs()->tabBar()->moveTab(area->indexOf(a), 0);
+                QCOMPARE(area->indexOf(b), 1);
+            }
+        }
+    }
+
+    // Chaque cadre d'une mosaïque a sa barre d'état, et la fenêtre n'en a plus dessous ; celle du document actif porte les
+    // messages (PhotoCraft #28304)
+    void statusBarPerPane()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        DocumentArea* area = w.documentArea();
+        CanvasWidget *a = w.newDocument(300, 200, true), *b = w.newDocument(400, 200, true);
+        QWidget* single = w.statusBar()->parentWidget();
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        const auto cellOf = [&](QWidget* view) -> QWidget* {
+            for (QTabWidget* f : area->findChildren<QTabWidget*>(QStringLiteral("documentFrame")))
+                if (f->indexOf(view) >= 0) return f->parentWidget();
+            return nullptr;
+        };
+        for (CanvasWidget* active : {a, b}) {
+            area->tabs()->setCurrentIndex(area->indexOf(active));
+            CanvasWidget* other = active == a ? b : a;
+            QVERIFY(cellOf(active)->isAncestorOf(w.statusBar()) && w.statusBar()->isVisible());
+            auto* bar = cellOf(other)->findChild<QStatusBar*>(QStringLiteral("paneStatus"));
+            QVERIFY(bar && bar->isVisible());
+            other->zoomTo(0.5, QPointF(other->rect().center()));
+            active->zoomTo(0.25, QPointF(active->rect().center()));
+            auto* zoom = bar->findChild<QLineEdit*>(QStringLiteral("paneZoom"));
+            QVERIFY(zoom->text().startsWith(QStringLiteral("50")));
+            zoom->setText(QStringLiteral("200"));
+            emit zoom->editingFinished();
+            QCOMPARE(other->zoom(), 2.0);
+            QCOMPARE(active->zoom(), 0.25);
+            QVERIFY(bar->findChild<QLabel*>(QStringLiteral("paneInfo"))->text().startsWith(QStringLiteral("Doc : ")));
+        }
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.grab().save(out + QStringLiteral("/barres-etat.png"));
+        // Le document actif flotte : la barre du premier cadre. Un cadre disparaît : une seule barre, sous la fenêtre
+        w.newDocument(100, 100, true);
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QCOMPARE(area->frameCount(), 2);
+        QVERIFY(area->isAncestorOf(w.statusBar()) && w.statusBar()->isVisible());
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(w.statusBar()->parentWidget(), single);
+        QVERIFY(w.statusBar()->isVisible());
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        while (area->count() > 1) area->removeDocument(0);
+        QCOMPARE(area->frameCount(), 0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(w.statusBar()->parentWidget(), single);
+    }
+
+    // Zoom toutes fenêtres (PhotoCraft #27191, #28537, #28538) : le même facteur, la même part ; la Main avec Ctrl ou Alt
+    // (#28536) ; le clic qui active une fenêtre flottante ne la zoome pas (#27193)
+    void zoomAllWindows()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget *hidden = w.newDocument(600, 400, true), *other = w.newDocument(300, 200, true), *canvas = w.newDocument(600, 300, true);
+        DocumentArea* area = w.documentArea();
+        for (CanvasWidget* v : {hidden, other, canvas}) {
+            area->tabs()->setCurrentIndex(area->indexOf(v));
+            QTRY_VERIFY(!v->awaitsFit());
+        }
+        w.setTool(Tool::Zoom);
+        const auto set = [&](double z, double o) {
+            canvas->zoomTo(z, QPointF(canvas->rect().center()));
+            other->zoomTo(o, QPointF(other->rect().center()));
+            hidden->zoomTo(1, QPointF(hidden->rect().center()));
+        };
+        const auto drag = [&](Qt::KeyboardModifiers mods, QPoint by) {
+            const QPoint from = canvas->rect().center();
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            for (int i = 1; i <= 4 && !by.isNull(); ++i) {
+                const QPoint at = from + by * i / 4;
+                QMouseEvent e(QEvent::MouseMove, QPointF(at), QPointF(canvas->mapToGlobal(at)), Qt::NoButton, Qt::LeftButton, mods);
+                QCoreApplication::sendEvent(canvas, &e);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, from + by);
+        };
+        const auto near = [](double x, double y) { return std::abs(x / y - 1) < 1e-3; };
+        w.tools().zoomAllWindows = true;
+        set(1, 0.3);
+        drag({}, {});
+        QCOMPARE(canvas->zoom(), 2.0);
+        QVERIFY(near(other->zoom(), 0.6) && near(hidden->zoom(), 2));
+        // Zoom dynamique : en direct, depuis les zooms d'avant ; une vue bornée revient à sa place
+        set(1, 0.3);
+        drag({}, {150, 0});
+        QVERIFY(canvas->zoom() > 1.5 && near(other->zoom(), 0.3 * canvas->zoom()));
+        // Le rectangle remplit chaque vue de la même part de son document
+        w.tools().zoomScrubby = false;
+        set(1, 1);
+        drag({}, {120, 60});
+        QVERIFY(near(canvas->zoom(), std::max(canvas->width() / 120.0, canvas->height() / 60.0)));
+        QVERIFY(near(other->zoom(), std::max(other->width() / 60.0, other->height() / 40.0)));
+        const QPointF seen = canvas->toDoc(QRectF(canvas->rect()).center()), there = other->toDoc(QRectF(other->rect()).center());
+        QVERIFY(std::abs(seen.x() / 600 - there.x() / 300) < 0.01 && std::abs(seen.y() / 300 - there.y() / 200) < 0.01);
+        // Sans l'option : l'outil Zoom avec Maj ne zoome que sa vue
+        w.tools().zoomAllWindows = false;
+        set(1, 1);
+        drag(Qt::ShiftModifier, {});
+        QVERIFY(canvas->zoom() > 1 && other->zoom() == 1);
+        // La Main : Ctrl trace le rectangle, Alt dézoome d'un palier au relâchement ; Maj entraîne les autres vues
+        w.setTool(Tool::Hand);
+        set(1, 1);
+        drag(Qt::ControlModifier, {120, 60});
+        QVERIFY(near(canvas->zoom(), std::min(canvas->width() / 120.0, canvas->height() / 60.0)) && other->zoom() == 1);
+        set(1, 1);
+        drag(Qt::AltModifier, {120, 60});
+        QCOMPARE(canvas->zoom(), 2.0 / 3);
+        QCOMPARE(other->zoom(), 1.0);
+        set(1, 0.9);
+        drag(Qt::AltModifier | Qt::ShiftModifier, {});
+        QVERIFY(near(canvas->zoom(), 2.0 / 3) && near(other->zoom(), 0.6));
+        w.tools().zoomScrubby = true;
+        set(1, 0.3);
+        drag(Qt::ControlModifier | Qt::ShiftModifier, {150, 0});
+        QVERIFY(canvas->zoom() > 1.5 && near(other->zoom(), 0.3 * canvas->zoom()));
+        // Fenêtre flottante : le premier clic l'active, le second la zoome
+        w.setTool(Tool::Zoom);
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        area->tabs()->setCurrentIndex(area->indexOf(other));
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+        QCOMPARE(w.currentCanvas(), canvas);
+        QCOMPARE(canvas->zoom(), 1.0);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+        QCOMPARE(canvas->zoom(), 2.0);
+        w.tools() = ToolState();
     }
 
     void arrangeDocuments()

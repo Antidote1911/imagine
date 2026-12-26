@@ -144,7 +144,7 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
         return w >= 2 && h >= 2 ? size(w, h) : ReadoutRows{};
     }
     case Drag::Zoom: {
-        if (zoomGesture_ != ZoomGesture::Marquee) return {};
+        if (zoomGesture_ != ZoomGesture::Marquee || zoomOutGesture_) return {};
         // Les côtés tels que la vue les montre, même tournée
         const QRectF r = QRectF(fromDoc(zoomStartDoc_), fromDoc(zoomEndDoc_)).normalized();
         return size(std::round(QLineF(toDoc(r.topLeft()), toDoc(r.topRight())).length()), std::round(QLineF(toDoc(r.topLeft()), toDoc(r.bottomLeft())).length()));

@@ -84,6 +84,9 @@ public:
 signals:
     void closeRequested(int index);
     void openRequested();
+    void floatingPressed(QWidget* view); // un appui dans cette vue rend active sa fenêtre flottante
+    void panesAboutToGo(); // des cadres vont être supprimés avec le contenu de leur pied
+    void panesChanged();    // les cadres ont changé
     void documentMoved(); // un document a changé de cadre, est devenu flottant ou a été ancré, à la souris
 
 protected:
