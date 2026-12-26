@@ -8817,6 +8817,13 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathStroke_ = *chosen;
         }
+        // Sans point source, la raison et le geste qui le pose, au lieu de rien (PhotoCraft #29338)
+        const bool cloning = c.tool == Tool::CloneStamp || (c.tool == Tool::Healing && !tools_.heal.usePattern);
+        if (cloning && !tools_.clone.slot().source) {
+            QMessageBox::information(this, tr("Imagine"),
+                                     tr("Aucun point source n'est défini. Cliquez dans l'image en appuyant sur Alt, avec le Tampon de duplication ou le Correcteur, pour en définir un."));
+            return;
+        }
         if (auto* canvas = currentCanvas(); canvas && canvas->strokePath(s->pathForPainting(index, subs), c.tool, c.simulatePressure))
             record({.kind = Op::Kind::StrokePath, .v = {double(c.tool), double(c.simulatePressure)}});
         break;

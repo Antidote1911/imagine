@@ -16252,6 +16252,10 @@ Do you want to continue?</translation>
         <source>Ciblez une seule couche du document Multicouche pour la transformer.</source>
         <translation>Target a single channel of the Multichannel document to transform it.</translation>
     </message>
+    <message>
+        <source>Aucun point source n&apos;est défini. Cliquez dans l&apos;image en appuyant sur Alt, avec le Tampon de duplication ou le Correcteur, pour en définir un.</source>
+        <translation>No source point has been defined. Alt-click in the image with the Clone Stamp or the Healing Brush to define one.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

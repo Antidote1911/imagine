@@ -19358,6 +19358,23 @@ private slots:
         s->undo();
         fill(0, 0, false);
         t.clone.slot().source.reset();
+        // Contour du tracé au Tampon ou au Correcteur sans point source : une alerte dit comment le poser (PhotoCraft #29338)
+        for (const Tool tool : {Tool::CloneStamp, Tool::Healing}) {
+            QString told;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* combo = dlg->findChild<QComboBox*>(QStringLiteral("pathStrokeTool"));
+                combo->setCurrentIndex(combo->findData(int(tool)));
+                QTimer::singleShot(0, &w, [&] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) told = box->text(), box->accept();
+                });
+                dlg->accept();
+            });
+            emit panel->actionRequested(PathsPanel::Action::Stroke, true);
+            QVERIFY2(told.contains(QStringLiteral("point source")) && told.contains(QStringLiteral("Alt")), qPrintable(told));
+        }
+        w.setTool(Tool::Eraser);
         QVERIFY(!canvas->strokePath(part, Tool::CloneStamp, false));
         QCOMPARE(s->history().index(), step + 1);
         QVERIFY(!canvas->isStroking());
