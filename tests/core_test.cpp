@@ -27893,6 +27893,94 @@ static void testDepthLinks()
         CHECK(wide[399] == 0.f && wide[400] == 1.f);
         const std::vector<float> small = d.layer(at).filterLayer->reduced(0.5).depth->read({0, 0, W / 2, H / 2}, 0, 0);
         CHECK(small[74] == 0.f && small[75] == 1.f);
+        // L'image tourne : une carte sans source tourne avec elle, à sa place même déplacée ou agrandie ; une carte qui a la sienne la relit
+        const auto depthOf = [&](const Document& doc) { return doc.layer(at).filterLayer->depth->read(doc.bounds(), doc.layer(at).x, doc.layer(at).y); };
+        for (const int way : {0, 1, 2}) {
+            Document orphan = gone;
+            orphan.channels.clear();
+            LayerMask corner(0);
+            corner.pixels.fillRect({120, 5, 70, 20}, {255, 255, 255, 255});
+            FilterLayer f = *orphan.layer(at).filterLayer;
+            DepthLink link = *f.depth;
+            link.source = way ? Source::Frozen : Source::Alpha;
+            link.values = corner;
+            f.depth = std::make_shared<const DepthLink>(std::move(link));
+            orphan.layer(at).filterLayer = std::make_shared<const FilterLayer>(std::move(f));
+            if (way == 1) orphan.layer(at).x += 17, orphan.layer(at).y -= 3;
+            if (way == 2) resizeDocument(orphan, W * 2, H * 3, Resample::Nearest);
+            const std::vector<float> was = depthOf(orphan);
+            const int w = orphan.width(), h = orphan.height();
+            CHECK(std::ranges::count(was, 1.f) > 500 && std::ranges::count(was, 0.f) > 500);
+            for (const Turn turn : {Turn::Rotate180, Turn::Rotate90Cw, Turn::Rotate90Ccw, Turn::FlipHorizontal, Turn::FlipVertical}) {
+                Document turned = orphan;
+                turnDocument(turned, turn);
+                CHECK(refreshDepthLinks(turned).empty());
+                const std::vector<float> now = depthOf(turned);
+                int wrong = 0;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const auto [tx, ty] = turn == Turn::Rotate180 ? std::pair{w - 1 - x, h - 1 - y}
+                            : turn == Turn::Rotate90Cw                ? std::pair{h - 1 - y, x}
+                            : turn == Turn::Rotate90Ccw               ? std::pair{y, w - 1 - x}
+                            : turn == Turn::FlipHorizontal            ? std::pair{w - 1 - x, y}
+                                                                      : std::pair{x, h - 1 - y};
+                        wrong += now[static_cast<size_t>(ty) * static_cast<size_t>(turned.width()) + static_cast<size_t>(tx)] != was[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+                    }
+                CHECK(wrong == 0);
+            }
+            Document slanted = orphan, back2 = orphan;
+            rotateDocument(slanted, 90, Resample::Bilinear);
+            turnDocument(back2, Turn::Rotate90Cw);
+            CHECK(slanted.width() == h && depthOf(slanted) == depthOf(back2));
+            rotateDocument(slanted, 30, Resample::Bilinear);
+            const std::vector<float> after = depthOf(slanted);
+            const double full = static_cast<double>(std::ranges::count(was, 1.f));
+            CHECK(std::abs(std::accumulate(after.begin(), after.end(), 0.) / full - 1) < 0.02);
+        }
+        {
+            Document turned = m; // le masque du porteur, qui tourne
+            turnDocument(turned, Turn::FlipHorizontal);
+            refreshDepthLinks(turned);
+            CHECK(turned.layer(at).filterLayer->depth->source == Source::Mask && depthOf(turned)[0] == 1.f && depthOf(turned)[W - 1] == 0.f);
+        }
+
+        // Pendant un trait qui peint la source, l'affichage seul la suit, là où elle change
+        for (const bool alphaSource : {true, false}) {
+            Document stroke = alphaSource ? d : m;
+            LiveLinks live;
+            const LinkView view{stroke.bounds(), 1};
+            CHECK(!staleDepthLinks(stroke) && live.compute(stroke, stroke, view).empty());
+            LiveLinkList shown;
+            for (int step = 0; step < 3; ++step) {
+                LayerMask& painted = alphaSource ? stroke.channels[0].plane : *stroke.layer(1).mask;
+                std::vector<float> v(20 * 10, 0.5f);
+                writeCoverage(painted.pixels, sample, {130 + 30 * step - painted.x, 10 - painted.y, 20, 10}, v.data());
+                const std::shared_ptr<const FilterLayer> kept = stroke.layer(at).filterLayer;
+                LiveLinkList made = live.compute(stroke, stroke, view);
+                CHECK(staleDepthLinks(stroke) && made.size() == 1 && stroke.layer(at).filterLayer == kept);
+                const std::vector<Rect> areas = liveLinksArea(stroke, shown, made);
+                CHECK(areas.size() == 1);
+                Document exact = stroke, now = stroke;
+                const std::vector<uint8_t> earlier = [&] {
+                    Document was = stroke;
+                    showLiveLinks(was, shown);
+                    return image(was);
+                }();
+                CHECK(!refreshDepthLinks(exact).empty() && !staleDepthLinks(exact));
+                showLiveLinks(now, made);
+                const std::vector<uint8_t> px = image(now);
+                CHECK(px == image(exact));
+                bool outside = false; // rien ne change hors de la zone annoncée
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                        for (int c = 0; c < 4; ++c) {
+                            const size_t p = (static_cast<size_t>(y) * W + static_cast<size_t>(x)) * 4 + static_cast<size_t>(c);
+                            outside = outside || (px[p] != earlier[p] && (areas.empty() || areas[0].intersected({x, y, 1, 1}).empty()));
+                        }
+                CHECK(!outside && px != earlier);
+                shown = std::move(made);
+            }
+        }
         // Un objet dynamique n'a pas les couches du document
         Document smart = d;
         smart.setActive(at);

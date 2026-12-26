@@ -2966,6 +2966,78 @@ private slots:
         QVERIFY(!blurred(60) && blurred(240));
         s->setUnsaved(false);
     }
+    // Pendant le trait qui peint la carte de profondeur, les vues la suivent déjà ; le document et l'historique attendent le relâchement
+    void lensDepthDuringStroke()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.resize(1300, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        for (const bool channel : {true, false}) {
+            CanvasWidget* canvas = w.newDocument(900, 400, false);
+            Session* s = canvas->session();
+            int blur = -1, bearer = -1;
+            s->editLayers([&](img::Document& d) {
+                for (int x = 0; x < 900; x += 12) d.layer(0).pixels.fillRect({x, 0, 6, 400}, {200, 0, 0, 255});
+                img::AlphaChannel alpha;
+                alpha.name = "Profondeur";
+                alpha.plane.pixels.fillRect({0, 0, 900, 400}, {0, 0, 0, 255});
+                d.channels.push_back(alpha);
+                bearer = d.addLayer("Porteur");
+                d.layer(bearer).mask.emplace(0);
+                img::FilterLayer f{.kind = img::FilterLayer::Kind::LensBlur, .params = {9, 3, 0}};
+                f.more = {0, 2, 0, 0, 0, 255, 0, 0, 0};
+                f.depth = img::depthLink(d, channel ? img::DepthLink::Source::Alpha : img::DepthLink::Source::Mask, "Profondeur", d.layer(bearer).uid, 0, 0);
+                blur = d.addLayer("Flou", std::make_shared<const img::FilterLayer>(std::move(f)));
+                return true;
+            }, QStringLiteral("Scène"));
+            canvas->zoomTo(1, QPointF());
+            if (channel) s->selectChannel(img::alphaBase(s->doc()), false);
+            else {
+                s->setActiveLayer(bearer);
+                s->setEditingMask(true);
+            }
+            QCOMPARE(s->alphaTarget(), channel ? 0 : -1);
+            const auto pixels = [](const img::Document& d) {
+                std::vector<uint8_t> px(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+                d.composite(d.bounds(), px.data(), static_cast<std::ptrdiff_t>(d.width()) * 4);
+                return px;
+            };
+            const std::vector<uint8_t> idle = pixels(s->doc());
+            const std::shared_ptr<const img::FilterLayer> rest = s->doc().layer(blur).filterLayer;
+            const int start = s->history().index();
+            w.setTool(Tool::Brush);
+            w.tools().brush = startBrush(60, 1);
+            w.tools().foreground = Qt::white;
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(200, 200));
+            QTest::mouseMove(canvas, at(300, 200));
+            for (const int to : {400, 600}) {
+                QTest::mouseMove(canvas, at(to, 200));
+                QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive() && [&] {
+                    img::Document exact = s->doc();
+                    img::refreshDepthLinks(exact);
+                    return pixels(s->shownDocument()) == pixels(exact);
+                }(), 60000);
+                QVERIFY(pixels(s->shownDocument()) != idle);
+                QVERIFY(s->doc().layer(blur).filterLayer == rest);
+                QCOMPARE(s->history().index(), start);
+            }
+            const std::vector<uint8_t> during = pixels(s->shownDocument());
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(600, 200));
+            QCOMPARE(s->history().index(), start + 1);
+            QTRY_VERIFY(!s->showsLive() && !s->computesLive());
+            QVERIFY(s->doc().layer(blur).filterLayer != rest && !img::staleDepthLinks(s->doc()));
+            QVERIFY(pixels(s->doc()) == during);
+            s->undo();
+            QTRY_VERIFY(!s->showsLive() && !s->computesLive());
+            QVERIFY(pixels(s->doc()) == idle);
+            s->setUnsaved(false);
+        }
+    }
 
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK
     // garde un état d'historique).

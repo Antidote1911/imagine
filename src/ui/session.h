@@ -1264,7 +1264,7 @@ public:
     void followLinks();
     bool showsLive() const { return !live_.empty(); }
     bool computesLive() const { return liveJob_ || liveAgain_ || liveAsked_; }
-    bool followsLinks() const { return lateLinks_ && (hasLinks_ || hasShared_ || hasMasks_); }
+    bool followsLinks() const { return lateLinks_ && (hasLinks_ || hasShared_ || hasMasks_ || hasDepths_); }
     // Les gestes que le document ne reçoit qu'à leur fin, tels que cette fin les rendra ; vides s'ils ne changent rien
     LiveGesture gradientGesture(QPointF from, QPointF to, const img::GradientOptions& options);
     LiveGesture puppetGesture(const img::PuppetWarp& w, img::Resample method) const;
@@ -1815,7 +1815,7 @@ private:
     void startLinks();
     // Les mêmes calques pendant un geste, pour les vues seulement (livelinks.cpp)
     struct LiveJob;
-    bool hasLinks_ = false, hasShared_ = false, hasMasks_ = false; // cartes de Dispersion, propriétés liées, masques dynamiques
+    bool hasLinks_ = false, hasShared_ = false, hasMasks_ = false, hasDepths_ = false; // cartes de Dispersion, propriétés liées, masques dynamiques, cartes de profondeur
     void noteLinks();
     bool wrapped_ = false; // le geste déplace des calques en les faisant revenir par le bord opposé
     bool liveAsked_ = false, liveAgain_ = false, liveTransforms_ = false;

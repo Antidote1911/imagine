@@ -1,7 +1,9 @@
 #include "livelink.h"
 
+#include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
+#include "filterlayer.h"
 #include "layermask.h"
 #include "parallel.h"
 #include "smartobject.h"
@@ -168,11 +170,36 @@ LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkVi
             out.push_back(std::move(k));
             followed = followed || i != unseen;
         }
-        if (unseen >= 0 && !followed) return {}; // rien ne suit ce calque : les vues ne changent pas
+        LiveLinkList depths;
+        followDepths(base, now, depths);
+        if (unseen >= 0 && !followed && depths.empty()) return {}; // rien ne suit ce calque : les vues ne changent pas
         out.insert(out.end(), std::make_move_iterator(links.begin()), std::make_move_iterator(links.end()));
+        out.insert(out.end(), std::make_move_iterator(depths.begin()), std::make_move_iterator(depths.end()));
         return out;
     }
-    return displaced(base, std::move(now), view);
+    followDepths(base, now, out);
+    LiveLinkList links = displaced(base, std::move(now), view);
+    out.insert(out.end(), std::make_move_iterator(links.begin()), std::make_move_iterator(links.end()));
+    return out;
+}
+
+void LiveLinks::followDepths(const Document& base, const Document& now, LiveLinkList& out)
+{
+    LiveLinkList used;
+    for (int i = 0; i < now.layerCount(); ++i) {
+        const Layer &was = base.layer(i), &l = now.layer(i);
+        if (!hasDepthLink(was) || was.filterLayer != l.filterLayer) continue;
+        cancellationPoint();
+        LiveLink k{was.uid, was.smart, was.filterLayer, was.x, was.y, {}, followedDepth(now, l)};
+        if (!k.made) continue;
+        const auto before = std::ranges::find_if(depths_, [&](const LiveLink& one) { return one.replaces(was); });
+        k.from = before == depths_.end() ? was.filterLayer : before->made;
+        k.changed = depthChange(*k.from, *k.made, now.bounds());
+        if (before != depths_.end() && k.changed.empty()) k.made = before->made, k.from = before->from, k.changed = before->changed; // la même image
+        used.push_back(k);
+        out.push_back(std::move(k));
+    }
+    depths_ = std::move(used);
 }
 
 struct LiveLinks::KeptRender {
@@ -356,7 +383,7 @@ std::vector<Rect> liveLinksArea(const Document& doc, const LiveLinkList& before,
                 return at == list.end() ? nullptr : &*at;
             };
             const LiveLink *a = made(before), *b = made(after);
-            if ((a ? a->made : l.filterLayer) != (b ? b->made : l.filterLayer)) areas.push_back(a && b && b->from == a->made ? b->changed : doc.bounds());
+            if ((a ? a->made : l.filterLayer) != (b ? b->made : l.filterLayer)) areas.push_back(b && b->from == (a ? a->made : l.filterLayer) ? b->changed : doc.bounds());
         }
         const Layer p = shownLayer(l, before, false), q = shownLayer(l, after, false);
         bool all = !sameSeenSettings(p, q) || p.mask.has_value() != q.mask.has_value() || (p.mask && p.mask->count() != q.mask->count());

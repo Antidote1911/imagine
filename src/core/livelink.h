@@ -1,5 +1,5 @@
-// Ce qu'un geste change d'autre que son calque, avant sa fin : les calques à carte de Dispersion liée (displacelink.h), les calques liés
-// par propriété (propertylink.h) et les masques dynamiques (dynamicmask.h).
+// Ce qu'un geste change d'autre que son calque, avant sa fin : les calques à carte de Dispersion liée (displacelink.h), les cartes de
+// profondeur (depthlink.h), les calques liés par propriété (propertylink.h) et les masques dynamiques (dynamicmask.h).
 #pragma once
 
 #include "document.h"
@@ -62,10 +62,12 @@ public:
 
 private:
     LiveLinkList displaced(const Document& base, Document now, const LinkView& view); // les cartes de Dispersion seules (displacelink.cpp)
+    void followDepths(const Document& base, const Document& now, LiveLinkList& out); // les cartes de profondeur
     void giveFilters(const Document& base, Document& now, const std::vector<std::pair<uint64_t, uint64_t>>& pairs, uint64_t refiltered);
     void refreshMasks(Document& now, const LinkView& view);
     struct Kept;
     std::vector<std::unique_ptr<Kept>> kept_;
+    LiveLinkList depths_; // les calques à carte de profondeur du calcul précédent
     struct KeptFilters { // les filtres de from rendus sur to
         uint64_t uid;
         std::shared_ptr<const SmartObject> from, to;

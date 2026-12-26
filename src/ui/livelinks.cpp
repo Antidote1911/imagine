@@ -2,6 +2,7 @@
 
 #include "brushpreview.h"
 #include "core/channels.h"
+#include "core/depthlink.h"
 #include "core/displacelink.h"
 #include "core/dynamicmask.h"
 #include "core/parallel.h"
@@ -89,11 +90,12 @@ void Session::noteLinks()
     hasLinks_ = img::hasDisplaceLinks(doc_);
     hasShared_ = img::sharesProperties(doc_.layers());
     hasMasks_ = img::hasDynamicMasks(doc_);
+    hasDepths_ = img::hasDepthLinks(doc_);
 }
 
 void Session::followLinks()
 {
-    if (!(hasLinks_ || hasShared_ || hasMasks_) || !lateLinks_ || liveAsked_) return;
+    if (!(hasLinks_ || hasShared_ || hasMasks_ || hasDepths_) || !lateLinks_ || liveAsked_) return;
     liveAsked_ = true; // les changements d'un même événement font un seul départ
     QMetaObject::invokeMethod(this, &Session::startLive, Qt::QueuedConnection);
 }
@@ -113,10 +115,11 @@ void Session::startLive()
     const img::Layer* const painted = hasShared_ && !floating_ && !dropPreview_ && editingFilterMask() ? doc_.activeLayer() : nullptr;
     const bool masking = painted && painted->smart->filterMask && (painted->shared.parts & img::ShareFilterMask) &&
                          filterMaskWork_->pixels.revision() != painted->smart->filterMask->pixels.revision();
-    const auto rests = [&] { return !masking && !unseen && (hasShared_ || hasMasks_ ? img::restsAt(doc, *before) : img::staleDisplaceLinks(doc).empty()); };
+    const auto rests = [&] { return !masking && !unseen && !(hasDepths_ && img::staleDepthLinks(doc)) &&
+                                      (hasShared_ || hasMasks_ ? img::restsAt(doc, *before) : img::staleDisplaceLinks(doc).empty()); };
     if (floating_ ? floating_->outline || floating_->ofPath() : rests()) return dropLive();
     if (hasShared_ && !floating_) showSettings(img::sharedSettings(doc, *before));
-    if (!masking && !hasLinks_ && !hasMasks_ && !floating_ && !unseen && !img::sharesImages(doc, *before) && std::ranges::all_of(live_, quick)) return stopLive();
+    if (!masking && !hasLinks_ && !hasMasks_ && !hasDepths_ && !floating_ && !unseen && !img::sharesImages(doc, *before) && std::ranges::all_of(live_, quick)) return stopLive();
     if (liveJob_ || liveRest_.isActive()) {
         liveAgain_ = true;
         return;

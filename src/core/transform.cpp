@@ -1,5 +1,6 @@
 #include "transform.h"
 
+#include "depthlink.h"
 #include "smartobject.h"
 
 #include "fill.h"
@@ -512,6 +513,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
         static_cast<Plane&>(l) = std::move(p);
         p = static_cast<Plane&&>(transformedLayer(l, m, method));
     });
+    turnDepthLinks(doc, layers, [&](LayerMask& one) { transformMask(one, m, method); });
     Mask selection;
     if (doc.hasSelection()) selection = transformedMask(doc.selection(), m, Resample::Bilinear, b.w, b.h);
     doc.setSize(b.w, b.h);

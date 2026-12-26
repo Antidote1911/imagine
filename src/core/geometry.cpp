@@ -1,6 +1,7 @@
 #include "geometry.h"
 
 #include "artboard.h"
+#include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
 #include "smartobject.h"
@@ -1013,6 +1014,11 @@ void turnDocument(Document& doc, Turn turn)
         static_cast<Plane&>(l) = std::move(p);
         apply(l);
         p = std::move(static_cast<Plane&>(l));
+    });
+    turnDepthLinks(doc, layers, [&](LayerMask& m) {
+        Layer l = maskAsLayer(m);
+        apply(l);
+        setMaskFromLayer(m, l);
     });
     Mask selection;
     if (doc.hasSelection()) {

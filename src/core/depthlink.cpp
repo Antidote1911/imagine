@@ -123,43 +123,115 @@ std::shared_ptr<const DepthLink> depthLink(const Document& doc, DepthLink::Sourc
     return std::make_shared<const DepthLink>(std::move(link));
 }
 
+namespace {
+bool movedSince(const DepthLink& link, const Layer& l) { return link.x != l.x || link.y != l.y || link.scaleX != 1 || link.scaleY != 1; }
+
+// La source de link a-t-elle changé depuis ? Son rang dans les couches, ou son calque
+struct Source {
+    const AlphaChannel* channel = nullptr;
+    const Layer* layer = nullptr;
+    bool stale = false;
+};
+Source sourceOf(const Document& doc, const Layer& l, const DepthLink& link)
+{
+    Source s;
+    if (link.source == DepthLink::Source::Alpha) {
+        const int k = depthChannel(doc, link);
+        if (k < 0) return s;
+        s.channel = &doc.channels[static_cast<size_t>(k)];
+        s.stale = movedSince(link, l) || s.channel->name != link.channel || !sameOne(s.channel->plane, link.values);
+    } else if (link.source == DepthLink::Source::Mask) {
+        const Layer* from = layerOf(doc, link.layer);
+        if (!from || !from->mask) return s;
+        s.layer = from;
+        s.stale = movedSince(link, l) || !link.seen || !sameMask(*from->mask, *link.seen);
+    }
+    return s;
+}
+} // namespace
+
+std::shared_ptr<const FilterLayer> followedDepth(const Document& doc, const Layer& l)
+{
+    if (!hasDepthLink(l)) return nullptr;
+    const Source from = sourceOf(doc, l, *l.filterLayer->depth);
+    if (!from.stale) return nullptr;
+    DepthLink link = *l.filterLayer->depth;
+    if (from.channel) {
+        link.channel = from.channel->name;
+        link.values = from.channel->plane;
+    } else {
+        link.seen = std::make_shared<const LayerMask>(*from.layer->mask);
+        link.values = mergedMask(*from.layer->mask, doc.bounds());
+    }
+    link.x = l.x;
+    link.y = l.y;
+    link.scaleX = link.scaleY = 1;
+    FilterLayer f = *l.filterLayer;
+    f.depth = std::make_shared<const DepthLink>(std::move(link));
+    return std::make_shared<const FilterLayer>(std::move(f));
+}
+
+bool staleDepthLinks(const Document& doc)
+{
+    return std::ranges::any_of(doc.layers(), [&](const Layer& l) { return hasDepthLink(l) && sourceOf(doc, l, *l.filterLayer->depth).stale; });
+}
+
+Rect depthChange(const FilterLayer& before, const FilterLayer& after, Rect bounds)
+{
+    const DepthLink &a = *before.depth, &b = *after.depth;
+    const bool moved = a.x != b.x || a.y != b.y || a.scaleX != b.scaleX || a.scaleY != b.scaleY;
+    const Rect area = moved ? bounds : changedArea(a.values, b.values, bounds);
+    if (area.empty()) return {};
+    const int reach = after.reach();
+    return Rect{area.x - reach, area.y - reach, area.w + 2 * reach, area.h + 2 * reach}.intersected(bounds);
+}
+
 Rect refreshDepthLinks(Document& doc)
 {
     Rect dirty;
     for (int i = 0; i < doc.layerCount(); ++i) {
-        if (!hasDepthLink(std::as_const(doc).layer(i))) continue;
-        Layer& l = doc.layer(i);
-        const LayerMask before = l.filterLayer->depth->values;
-        bool moved = false;
-        const bool changed = editLink(l, [&](DepthLink& link) {
-            moved = link.x != l.x || link.y != l.y || link.scaleX != 1 || link.scaleY != 1;
-            if (link.source == DepthLink::Source::Alpha) {
-                const int k = depthChannel(doc, link);
-                if (k < 0) return false;
-                const AlphaChannel& c = doc.channels[static_cast<size_t>(k)];
-                if (!moved && c.name == link.channel && sameOne(c.plane, link.values)) return false;
-                link.channel = c.name;
-                link.values = c.plane;
-            } else if (link.source == DepthLink::Source::Mask) {
-                const Layer* from = layerOf(doc, link.layer);
-                if (!from || !from->mask || (!moved && link.seen && sameMask(*from->mask, *link.seen))) return false;
-                link.seen = std::make_shared<const LayerMask>(*from->mask);
-                link.values = mergedMask(*from->mask, doc.bounds());
-            } else {
-                return false;
-            }
-            link.x = l.x;
-            link.y = l.y;
-            link.scaleX = link.scaleY = 1;
-            return true;
-        });
-        if (!changed) continue;
-        const Rect area = moved ? doc.bounds() : changedArea(before, l.filterLayer->depth->values, doc.bounds());
-        if (area.empty()) continue;
-        const int reach = l.filterLayer->reach();
-        dirty = dirty.united(Rect{area.x - reach, area.y - reach, area.w + 2 * reach, area.h + 2 * reach}.intersected(doc.bounds()));
+        std::shared_ptr<const FilterLayer> made = followedDepth(doc, std::as_const(doc).layer(i));
+        if (!made) continue;
+        dirty = dirty.united(depthChange(*std::as_const(doc).layer(i).filterLayer, *made, doc.bounds()));
+        doc.layer(i).filterLayer = std::move(made);
     }
     return dirty;
+}
+
+void turnDepthLinks(const Document& doc, std::vector<Layer>& layers, const std::function<void(LayerMask&)>& map)
+{
+    for (size_t i = 0; i < layers.size() && i < doc.layers().size(); ++i) {
+        const Layer& was = doc.layers()[i];
+        if (!hasDepthLink(was)) continue;
+        const Source from = sourceOf(doc, was, *was.filterLayer->depth);
+        if (from.channel || from.layer) continue;
+        Layer& l = layers[i];
+        editLink(l, [&](DepthLink& link) {
+            if (link.scaleX != 1 || link.scaleY != 1) {
+                // Agrandie ou réduite, elle s'écrit d'abord à la taille de l'image
+                const Rect b = link.values.pixels.bounds().translated(link.values.x, link.values.y);
+                const auto low = [](int v, double s) { return static_cast<int>(std::floor(v * s)) - 1; };
+                const auto high = [](int v, double s) { return static_cast<int>(std::ceil(v * s)) + 1; };
+                const int dx = was.x - link.x, dy = was.y - link.y;
+                const Rect area = Rect{low(b.x, link.scaleX) + dx, low(b.y, link.scaleY) + dy, high(b.right(), link.scaleX) - low(b.x, link.scaleX),
+                                       high(b.bottom(), link.scaleY) - low(b.y, link.scaleY)};
+                LayerMask full(link.values.outside());
+                if (!b.empty()) {
+                    const std::vector<float> v = link.read(area, was.x, was.y);
+                    writeCoverage(full.pixels, doc.color.format.sample, area, v.data());
+                }
+                link.values = std::move(full);
+                link.scaleX = link.scaleY = 1;
+            } else {
+                link.values.x += was.x - link.x;
+                link.values.y += was.y - link.y;
+            }
+            map(link.values);
+            link.x = l.x;
+            link.y = l.y;
+            return true;
+        });
+    }
 }
 
 void remapDepthLinks(std::vector<Layer>& layers, const std::unordered_map<uint64_t, uint64_t>& ids)
