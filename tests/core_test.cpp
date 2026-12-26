@@ -25306,12 +25306,13 @@ static void testActionsAtn()
         if (d) psd::writeDescriptor(w, *d);
         return w.out;
     };
-    const auto ref = [](const char* kind, std::initializer_list<const char*> ids) {
+    const auto ref = [](const char* kind, std::initializer_list<const char*> ids, const char* name = nullptr) {
         Writer w;
         w.u32(1);
         w.tag(kind);
         psd::writeUnicode(w, "", true);
         for (const char* id : ids) w.u32(0), w.tag(id);
+        if (name) psd::writeUnicode(w, name, true);
         Value v;
         v.type = Value::Type::Reference;
         v.raw = w.out;
@@ -26157,6 +26158,7 @@ static void testActionsAtn()
             played({{.kind = K::ShowLayer, .v = {on}}}, event);
             played({{.kind = K::ShowChannel, .v = {on}, .text = "Alpha 1"}}, event);
         }
+        played({{.kind = K::StylePreset, .text = "Été"}}, "ASty");
         played({{.kind = K::SetLayer, .v = {-1, -1}, .text = "Nom"}}, "setd");
         played({{.kind = K::SetLayer, .v = {35, -1}}}, "setd");
         played({{.kind = K::SetLayer, .v = {-1, double(BlendMode::Screen)}}}, "setd");
@@ -26289,6 +26291,21 @@ static void testActionsAtn()
         atn::Report written;
         const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {behind}}}}}, written), report);
         CHECK(written.own.size() == 1 && back.size() == 1 && back[0].actions[0].steps[0] == behind);
+    }
+
+    // Appliquer un style de Photoshop : par son nom, au code ou au nom de l'évènement. Ajouté aux effets, il reste à Imagine
+    {
+        for (const char* event : {"ASty", "applyStyle"}) {
+            const auto s = one(item(event, object().with("null", ref("name", {"Styl"}, "Or")).with("T   ", ref("Enmr", {"Lyr ", "Ordn", "Trgt"}))));
+            const auto o = atn::op(s.values);
+            CHECK(s.command == kActionPhotoshopStep && o && o->kind == atn::Op::Kind::StylePreset && o->text == "Or" && o->v[0] == 0);
+        }
+        CHECK(one(item("ASty", object().with("null", ref("Enmr", {"Styl", "Ordn", "Trgt"})))).values.empty());
+        CHECK(one(item("ASty", object().with("null", ref("name", {"Styl"}, "Or")).with("autre", Value::boolean(true)))).values.empty());
+        ActionStep added{std::string(kActionPhotoshopStep), "Appliquer le style", true, false, false, {atn::value(atn::Op{.kind = atn::Op::Kind::StylePreset, .v = {1}, .text = "Or"})}, {}};
+        atn::Report written;
+        const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {added}}}}}, written), report);
+        CHECK(written.own.size() == 1 && back.size() == 1 && back[0].actions[0].steps[0].values == added.values);
     }
 
     // Une commande que Photoshop n'a pas : écrite pour Imagine, signalée, relue entière

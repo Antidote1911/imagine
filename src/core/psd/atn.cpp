@@ -393,7 +393,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"},
+    {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"},
 };
 
 std::string codeOf(const Item& it)
@@ -1887,6 +1887,11 @@ Mapped map(const Item& it)
         return {stepOf(kActionStopCommand, {d.flag("Cntn", false) ? "1" : "0", message})};
     }
     if (code == "autoCutout" && only(d, {"sampleAllLayers"})) return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.subject")} : playable({.kind = Op::Kind::Subject}); // la commande prend tous les calques
+    if (code == "ASty") { // un clic dans le panneau Styles : le style, par son nom, sur les calques choisis
+        const auto style = refOf(d, "null");
+        if (!style || style->kind != "name" || style->classId != "Styl" || !only(d, {"null", "T   "}) || (d.get("T   ") && !is(refOf(d, "T   "), "Lyr "))) return {};
+        return playable({.kind = Op::Kind::StylePreset, .text = style->value});
+    }
     if (code == "refineSelectionEdge" || code == "smartBrushWorkspace") {
         const bool brush = code == "smartBrushWorkspace";
         const auto& keys = kRefineKeys[brush];
@@ -2485,6 +2490,9 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
     case K::ShowLayer:
         return Event{o.v[0] != 0 ? "Shw " : "Hd  ", o.v[0] != 0 ? "show" : "hide", o.v[0] != 0 ? "Show" : "Hide",
                      std::move(Descriptor().with("null", Value::listOf({o.text.empty() ? targetRef("Lyr ") : nameRef("Lyr ", o.text)})))};
+    case K::StylePreset:
+        if (o.v[0] != 0) return std::nullopt; // ajouté aux effets : la clé de Photoshop n'est pas connue
+        return Event{"ASty", "applyStyle", "Apply Style", std::move(Descriptor().with("null", nameRef("Styl", o.text)).with("T   ", targetRef("Lyr ")))};
     case K::SelectAndMask: {
         const auto s = selectAndMask(o);
         if (!s) return std::nullopt;
