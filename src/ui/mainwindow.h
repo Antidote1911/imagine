@@ -406,6 +406,7 @@ private:
     void watchLinks(Session* session);
     void currentChanged();
     void updateActions();
+    void watchTextKeys(CanvasWidget* canvas);
     void greyLayerMenu();
     void greyByMode();
     void updateTabTitle(CanvasWidget* canvas);
@@ -920,6 +921,7 @@ private:
     bool galleryEffects_ = false; // les effets de la galerie ouverts par leur nom sont possibles
     bool singleGalleryStep_ = false; // l'étape d'action à jouer est un effet seul de la galerie
     static bool galleryRefused(const Session* s);
+    static bool greyedWhileTyping(const QString& id); // commandes sur le calque entier, grisées pendant la saisie d'un texte (PhotoCraft #32918)
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
     bool pluginFailed(Session* s, int indexBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error);
     QMenu* filterMenu_ = nullptr;
@@ -1025,10 +1027,12 @@ private:
     QHash<QString, QString> labels_;      // libellé de chaque commande
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)
     QMenu* recentMenu_ = nullptr;
+    QMenu* layerMenu_ = nullptr; // Calque : ses sous-menus se grisent pendant la saisie d'un texte
     QMenu* transformMenu_ = nullptr; // Édition › Transformation, « Transformation des points » quand des points sont choisis
     QString transformMenuTitle_;
     QMenu *openTypeMenu_ = nullptr, *numeralsMenu_ = nullptr, *stylisticSetsMenu_ = nullptr;
     QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
+    QObject* textKeys_ = nullptr;         // rend le clavier au texte saisi après un clic sur un contrôle
     QObject* enterHold_ = nullptr;        // Entrée gardée par Propriétés pendant une transformation ouverte
     QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)
     Preferences prefs_;

@@ -185,6 +185,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QComboBox>
+#include <utility>
 #include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -4863,6 +4864,7 @@ void MainWindow::createMenus()
         if (id == QLatin1String("type.openType.standardLigatures")) openTypeMenu_ = menu;
         if (id == QLatin1String("edit.transform.scale")) transformMenu_ = menu, transformMenuTitle_ = menu->title();
         if (id == QLatin1String("type.openType.numerals.default")) numeralsMenu_ = menu;
+        if (id == QLatin1String("layer.renameLayer")) layerMenu_ = menu;
         if (id == QLatin1String("type.openType.stylisticSets.set1")) stylisticSetsMenu_ = menu;
         // Une commande présente dans deux menus (Raccourcis clavier…) est la même action
         if (QAction* twice = commands_.value(id)) {
@@ -6471,6 +6473,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateOpenTypeActions();
     });
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
+        watchTextKeys(canvas);
         if (canvas != currentCanvas()) return;
         updateInfoHint();
         syncTextOptions();
@@ -14441,6 +14444,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
 
 std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
 {
+    // Une action valide le texte en cours avant une commande que la saisie grise
+    if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && greyedWhileTyping(QString::fromStdString(step.command))) c->commitText();
     if (step.values.empty() && !step.dialog) {
         // Photoshop la passe sans rien dire (PhotoCraft, noop_step)
         if (Session* s = idleSession(); s && step.command == "select.deselect" && !s->doc().hasSelection()) return true;
@@ -14836,7 +14841,89 @@ private:
     QPointer<PropertiesPanel> panel_;
 };
 
+// Pendant la saisie d'un texte, un clic sur un contrôle ne garde pas le clavier, où les lettres choisiraient un outil : une
+// fois le bouton relâché et ce qu'il a ouvert refermé, elles vont de nouveau dans le texte. Un champ qui prend des lettres
+// le garde jusqu'à Entrée ou Échap, un contrôle atteint par Tab le garde aussi (PhotoCraft #33033)
+class TextKeys final : public QObject {
+public:
+    TextKeys(CanvasWidget* canvas, QObject* parent) : QObject(parent), canvas_(canvas) { qApp->installEventFilter(this); }
+    CanvasWidget* canvas() const { return canvas_; }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        switch (e->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: pressed_ = true; break;
+        case QEvent::MouseButtonRelease: later(); break;
+        case QEvent::Hide:
+            if (!o->isWidgetType() || !static_cast<QWidget*>(o)->isWindow()) break;
+            // Une liste refermée rend le clavier, même celle d'un champ
+            if (o->inherits("QComboBoxPrivateContainer")) listClosed_ = true;
+            later();
+            break;
+        case QEvent::KeyPress: {
+            const int key = static_cast<QKeyEvent*>(e)->key();
+            const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+            auto* field = QApplication::focusWidget();
+            if ((!enter && key != Qt::Key_Escape) || !takesLetters(field) || (enter && holdsLines(field))) break;
+            leaving_ = field;
+            later();
+            break;
+        }
+        default: break;
+        }
+        return false;
+    }
+
+private:
+    static bool holdsLines(const QWidget* w) { return qobject_cast<const QTextEdit*>(w) || qobject_cast<const QPlainTextEdit*>(w); }
+    static bool takesLetters(const QWidget* w)
+    {
+        const auto* list = qobject_cast<const QComboBox*>(w);
+        return qobject_cast<const QLineEdit*>(w) || qobject_cast<const QAbstractSpinBox*>(w) || holdsLines(w) || (list && list->isEditable());
+    }
+    void later()
+    {
+        if (!std::exchange(waiting_, true)) QTimer::singleShot(0, this, [this] {
+            waiting_ = false;
+            settle();
+        });
+    }
+    void settle()
+    {
+        if (!canvas_ || !canvas_->isEditingText() || QApplication::mouseButtons() != Qt::NoButton) return;
+        if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) return; // au retour, sa fermeture le dira
+        QWidget* now = QApplication::focusWidget();
+        if (now && !now->isVisible()) now = nullptr; // le champ d'une boîte qui vient de se fermer
+        const bool left = leaving_ && leaving_ == now, back = std::exchange(listClosed_, false);
+        leaving_ = nullptr;
+        if (!std::exchange(pressed_, false) && !left) return;
+        if (now == canvas_ || qobject_cast<CanvasWidget*>(now)) return;
+        if (now && (qobject_cast<QDialog*>(now->window()) || (takesLetters(now) && !left && !back))) return;
+        if (now && now->window() != canvas_->window()) canvas_->activateWindow();
+        canvas_->setFocus(Qt::OtherFocusReason);
+    }
+    QPointer<CanvasWidget> canvas_;
+    QPointer<QWidget> leaving_; // le champ quitté par Entrée ou Échap
+    bool pressed_ = false, waiting_ = false, listClosed_ = false;
+};
+
 } // namespace
+
+void MainWindow::watchTextKeys(CanvasWidget* canvas)
+{
+    auto* keys = static_cast<TextKeys*>(textKeys_);
+    const bool mine = keys && keys->canvas() == canvas;
+    if (canvas->isEditingText()) {
+        if (mine) return;
+        delete keys;
+        textKeys_ = new TextKeys(canvas, this);
+    } else if (mine) {
+        keys->deleteLater(); // l'événement en cours peut passer par lui
+        textKeys_ = nullptr;
+    }
+}
 
 // Pendant la transformation, la barre d'options montre ses valeurs ; les panneaux Calques et Historique sont
 // bloqués, comme dans Photoshop.
@@ -15077,12 +15164,24 @@ static constexpr std::pair<const char*, img::FxKind> kStyleCommands[] = {
 void MainWindow::greyLayerMenu()
 {
     const CanvasWidget* c = currentCanvas();
-    if (!c || !c->isTransforming() || c->isPuppetWarping() || c->isPerspectiveWarping()) return;
-    for (const MenuEntry& e : kMenus) {
-        const std::string_view path(e.hidden() ? e.pathEn + 1 : e.pathEn);
-        if (path != "Layer" && !path.starts_with("Layer/")) continue;
-        if (QAction* a = commands_.value(QLatin1String(e.id))) a->setEnabled(false);
-    }
+    const bool transforming = c && c->isTransforming() && !c->isPuppetWarping() && !c->isPerspectiveWarping(), typing = c && c->isEditingText();
+    if (transforming)
+        for (const MenuEntry& e : kMenus) {
+            const std::string_view path(e.hidden() ? e.pathEn + 1 : e.pathEn);
+            if (path != "Layer" && !path.starts_with("Layer/")) continue;
+            if (QAction* a = commands_.value(QLatin1String(e.id))) a->setEnabled(false);
+        }
+    // Pendant la saisie d'un texte, les commandes sur le calque entier, et les sous-menus qui n'ont plus rien d'autre
+    // (PhotoCraft #32918)
+    if (typing)
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (greyedWhileTyping(id)) action->setEnabled(false);
+    if (!layerMenu_) return;
+    const std::function<bool(const QMenu*)> live = [&](const QMenu* menu) {
+        return std::ranges::any_of(menu->actions(), [&](const QAction* a) { return a->menu() ? live(a->menu()) : !a->isSeparator() && a->isEnabled(); });
+    };
+    for (QAction* a : layerMenu_->actions())
+        if (a->menu()) a->setEnabled(!typing || live(a->menu()));
 }
 
 // Les grisages qui passent après tous les autres : le mode Masque, Multicouche et Bitmap, l'arrière-plan seul
@@ -15979,6 +16078,21 @@ void MainWindow::updateActions()
         }
     }
     updateTaskBar(); // la barre dépend de la sélection, du calque et de l'outil
+}
+
+// Nouveau, Style de calque, Créer un masque d'écrêtage et Pixelliser restent actifs ; ce qui suit Répartir n'a pas été mesuré
+bool MainWindow::greyedWhileTyping(const QString& id)
+{
+    static constexpr const char* kRows[] = {
+        "copyCSS", "copySvg", "duplicate", "delete", "quickExportAsPng", "exportAs", "renameLayer", "smartFilter", "newFillLayer", "newAdjustmentLayer",
+        "newFilterLayer", "blendIntoScene", "layerContentOptions", "layerMask", "maskAllObjects", "vectorMask", "smartObjects", "videoLayers",
+        "groupLayers", "ungroupLayers", "hideLayers", "arrange", "combineShapes", "align", "distribute"};
+    if (!id.startsWith(QLatin1String("layer."))) return false;
+    const QStringView row = QStringView(id).mid(6);
+    return std::ranges::any_of(kRows, [row](const char* name) {
+        const QLatin1String n(name);
+        return row.startsWith(n) && (row.size() == n.size() || row[n.size()] == QLatin1Char('.'));
+    });
 }
 
 bool MainWindow::galleryRefused(const Session* s)

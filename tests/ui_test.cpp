@@ -23759,6 +23759,148 @@ private slots:
         QCOMPARE(d.selectedLayers(), (std::vector<int>{a, b, c, pixels}));
     }
 
+    // Pendant la saisie d'un texte : les commandes sur le calque entier grisées (PhotoCraft #32918), un texte neuf converti prend
+    // le nom de ses mots (#32899)
+    void typingGreysLayerCommands()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(320, 240, true);
+        QTRY_VERIFY(canvas->width() > 300);
+        Session* s = canvas->session();
+        const auto act = [&](const char* id) { return w.command(QString::fromLatin1(id)); };
+        w.tools().textPrefs.placeholder = false;
+        int line = 0;
+        const auto type = [&](const QString& text) { // sous les textes déjà posés
+            w.setTool(Tool::Type);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 40. * ++line}).toPoint());
+            QTest::keyClicks(canvas, text);
+        };
+        const auto submenu = [&](const QString& title) -> QAction* {
+            for (const QAction* top : w.menuBar()->actions())
+                if (top->text() == QStringLiteral("Calque"))
+                    for (QAction* a : top->menu()->actions())
+                        if (a->menu() && a->text() == title) return a;
+            return nullptr;
+        };
+        const auto check = [&](bool editing) {
+            for (const char* id : {"layer.duplicate", "layer.delete", "layer.renameLayer", "layer.newFillLayer.solidColor", "layer.newAdjustmentLayer.levels",
+                                   "layer.layerMask.revealAll", "layer.smartObjects.convertToSmartObject", "layer.arrange.sendBackward", "layer.hideLayers"})
+                if (act(id)->isEnabled() == editing) return QLatin1String(id);
+            for (const char* id : {"layer.new.layer", "layer.layerStyle.blendingOptions", "layer.createClippingMask", "layer.rasterize.type", "type.convertToShape"})
+                if (!act(id)->isEnabled()) return QLatin1String(id);
+            for (const char* title : {"Nouveau calque de remplissage", "Nouveau calque de réglage", "Masque de fusion", "Objets dynamiques", "Disposition", "Alignement"})
+                if (!submenu(QString::fromUtf8(title)) || submenu(QString::fromUtf8(title))->isEnabled() != (!editing)) return QLatin1String(title);
+            for (const char* title : {"Nouveau", "Style de calque", "Pixellisation"})
+                if (!submenu(QString::fromUtf8(title)) || !submenu(QString::fromUtf8(title))->isEnabled()) return QLatin1String(title);
+            return QLatin1String();
+        };
+        s->addLayer(); // Disposition a de quoi faire
+        type(QStringLiteral("Bonjour"));
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(check(true), QLatin1String());
+        canvas->commitText();
+        QCOMPARE(check(false), QLatin1String());
+        for (const char* id : {"type.convertToShape", "type.rasterizeTypeLayer", "layer.rasterize.type"}) {
+            s->addLayer();
+            type(QStringLiteral("Salut"));
+            QVERIFY(canvas->isEditingText());
+            act(id)->trigger();
+            QVERIFY(!canvas->isEditingText() && !s->doc().activeLayer()->text);
+            QCOMPARE(s->doc().activeLayer()->name, std::string("Salut"));
+        }
+        // Une action qui commence par une de ces commandes valide d'abord la saisie
+        s->addLayer();
+        type(QStringLiteral("Action"));
+        const int layers = s->doc().layerCount();
+        w.findChild<ActionsPanel*>()->playSteps({img::ActionStep{.command = "layer.hideLayers"}});
+        QVERIFY(!canvas->isEditingText() && s->doc().layerCount() == layers && !s->doc().activeLayer()->visible);
+    }
+
+    // Les lettres tapées après un clic sur un contrôle vont dans le texte, pas aux outils (PhotoCraft #33033)
+    void typingTakesKeysBack()
+    {
+        MainWindow w;
+        w.resize(1700, 900);
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        CanvasWidget* canvas = w.newDocument(320, 240, true);
+        QTRY_VERIFY(canvas->width() > 300);
+        w.tools().textPrefs.placeholder = false;
+        w.setTool(Tool::Type);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 60}).toPoint());
+        QVERIFY(canvas->isEditingText() && canvas->hasFocus());
+        auto* bar = w.findChild<OptionsBar*>();
+        const auto shown = [&](const char* name) -> QWidget* {
+            for (auto* one : bar->findChildren<QWidget*>(QLatin1String(name)))
+                if (one->isVisible()) return one;
+            return nullptr;
+        };
+        const auto letters = [&](const QString& more) { // dans le contrôle qui a le clavier
+            const QString before = QString::fromStdString(canvas->editedContent()->text);
+            QTest::keyClicks(QApplication::focusWidget(), more);
+            return QString::fromStdString(canvas->editedContent()->text) == before + more;
+        };
+        // Un bouton, même s'il prend le clavier au clic
+        auto* centre = qobject_cast<QToolButton*>(shown("textAlign1"));
+        QVERIFY(centre);
+        centre->setFocusPolicy(Qt::StrongFocus);
+        QTest::mouseClick(centre, Qt::LeftButton);
+        QCOMPARE(w.tools().textAlign(), 1);
+        QTRY_VERIFY(canvas->hasFocus());
+        QVERIFY(letters(QStringLiteral("m")));
+        // Un champ garde les lettres jusqu'à Entrée
+        auto* size = qobject_cast<QComboBox*>(shown("textSize"));
+        QVERIFY(size);
+        QTest::mouseClick(size->lineEdit(), Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QVERIFY(!canvas->hasFocus() && size->hasFocus());
+        size->lineEdit()->selectAll();
+        QTest::keyClicks(size, QStringLiteral("20"));
+        QTest::keyClick(size, Qt::Key_Return);
+        QTRY_VERIFY(canvas->hasFocus());
+        QVERIFY(letters(QStringLiteral("b")));
+        // Une liste refermée rend le clavier
+        auto* smooth = qobject_cast<QComboBox*>(shown("textAntialias"));
+        QVERIFY(smooth);
+        smooth->setFocus(Qt::MouseFocusReason);
+        QTest::mousePress(smooth, Qt::LeftButton);
+        QTRY_VERIFY(smooth->view()->isVisible());
+        QTest::mouseRelease(smooth->view()->window(), Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QVERIFY(!canvas->hasFocus());
+        smooth->hidePopup();
+        QTRY_VERIFY(canvas->hasFocus());
+        QVERIFY(letters(QStringLiteral("p")));
+        // Le Sélecteur de couleurs aussi, une fois au premier plan
+        QTimer::singleShot(200, &w, [] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            d->accept();
+        });
+        auto* colour = shown("textColor");
+        QVERIFY(colour);
+        colour->setFocusPolicy(Qt::StrongFocus);
+        QTest::mouseClick(colour, Qt::LeftButton);
+        w.activateWindow(); // offscreen ne rend pas le premier plan à la fenêtre
+        QTRY_VERIFY(canvas->hasFocus());
+        QVERIFY(letters(QStringLiteral("v")));
+        // Un contrôle atteint par Tab garde le clavier
+        centre->setFocus(Qt::TabFocusReason);
+        QCoreApplication::processEvents();
+        QTest::keyClick(centre, Qt::Key_Space);
+        QCoreApplication::processEvents();
+        QVERIFY(centre->hasFocus());
+        // La saisie finie, un clic ne le rend plus
+        canvas->commitText();
+        QTest::mouseClick(centre, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QVERIFY(centre->hasFocus());
+    }
+
     // Un cadre trop plein, choisi sans être actif, pose aussi la question avant de perdre du texte (PhotoCraft #27881)
     void convertSelectedTextsOverflow()
     {
