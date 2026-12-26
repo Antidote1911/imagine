@@ -1695,12 +1695,12 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
     pathsPanel_ = new PathsPanel;
-    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) {
+    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog, int operation) {
         // Contour du tracé : les composants choisis avec Sélection de tracé, s'il y en a, sinon tout le tracé (PhotoCraft e2005ee944)
         const Session* s = currentSession();
         const CanvasWidget* c = currentCanvas();
         const bool part = a == PathsPanel::Action::Stroke && s && c && tools_.tool == Tool::PathSelection && s->editedPath() == s->targetPath();
-        pathAction(a, dialog, part ? c->selectedComponents() : std::vector<int>());
+        pathAction(a, dialog, part ? c->selectedComponents() : std::vector<int>(), operation);
     });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
@@ -8489,7 +8489,7 @@ void MainWindow::fillWith(const QColor& color)
 
 // Edition › Remplir : contenu, mode, opacité, « Conserver les zones transparentes », comme dans Photoshop.
 // Commandes du panneau Tracés (boutons, menu du panneau, double-clic)
-void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs)
+void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs, int operation)
 {
     using A = PathsPanel::Action;
     Session* s = idleSession();
@@ -8587,7 +8587,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (!s->pathAt(index)) return;
         PathSelectionChoice c{0, true, img::Mask::Op::Replace};
         if (dialog) {
-            const auto chosen = askPathSelection(this, pathSelection_, s->doc().hasSelection());
+            PathSelectionChoice start = pathSelection_;
+            if (operation >= 0) start.op = static_cast<img::Mask::Op>(operation);
+            const auto chosen = askPathSelection(this, start, s->doc().hasSelection());
             if (!chosen) return;
             c = pathSelection_ = *chosen;
         }

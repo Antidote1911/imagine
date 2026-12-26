@@ -42045,6 +42045,46 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Alt + clic sur « Récupérer le tracé comme sélection » : la boîte propose Soustraire, avec Maj Intersection ; Maj + Ctrl +
+    // Alt charge le tracé tout de suite (PhotoCraft #29278)
+    void pathButtonOperations()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(100, 100, true)->session();
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = {img::Subpath{.closed = true, .knots = {img::Knot::corner(20, 20), img::Knot::corner(60, 20), img::Knot::corner(60, 60), img::Knot::corner(20, 60)}}};
+        s->pathEdited(QStringLiteral("Tracé"));
+        auto* button = w.panel(QStringLiteral("paths"))->findChild<QToolButton*>(QStringLiteral("pathSelection"));
+        const auto load = [&](Qt::KeyboardModifiers mods) {
+            s->combineSelection(img::Mask::rect(100, 100, {0, 0, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            s->setActivePath(0); // le tracé récupéré n'est plus choisi
+            QString asked;
+            QTimer poll;
+            connect(&poll, &QTimer::timeout, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                poll.stop();
+                for (const auto* b : dlg->findChildren<QRadioButton*>())
+                    if (b->isChecked()) asked = b->text();
+                dlg->accept();
+            });
+            poll.start(10);
+            QTest::mouseClick(button, Qt::LeftButton, mods);
+            QTest::keyRelease(&w, Qt::Key_Alt);
+            return asked;
+        };
+        const auto at = [&](int x, int y) { return s->doc().hasSelection() && s->doc().selection().at(x, y) == 255; };
+        QCOMPARE(load(Qt::AltModifier), QStringLiteral("Soustraire de la sélection"));
+        QVERIFY(at(10, 10) && !at(30, 30) && !at(50, 50));
+        QCOMPARE(load(Qt::AltModifier | Qt::ShiftModifier), QStringLiteral("Intersection avec la sélection"));
+        QVERIFY(!at(10, 10) && at(30, 30) && !at(50, 50));
+        QCOMPARE(load(Qt::AltModifier | Qt::ShiftModifier | Qt::ControlModifier), QString());
+        QVERIFY(!at(10, 10) && at(30, 30) && at(50, 50));
+        s->setUnsaved(false);
+    }
+
     // Tracés (PhotoCraft) : Tracé de détourage…, Transformation libre du tracé, suppression d'un seul segment, tangentes du
     // dernier point après la Plume, symétrie d'après un tracé
     void pathExtras()

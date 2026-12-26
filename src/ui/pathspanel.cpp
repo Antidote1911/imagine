@@ -145,7 +145,18 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     for (const auto& [b, a] : buttons) {
         foot->addWidget(b);
         const Action action = a;
-        connect(b, &QToolButton::clicked, this, [this, action] { emit actionRequested(action, altHeld()); });
+        connect(b, &QToolButton::clicked, this, [this, action] {
+            bool dialog = altHeld();
+            int operation = -1;
+            if (action == Action::Selection && dialog) {
+                // Alt propose Soustraire, Maj + Alt Intersection ; Maj + Ctrl + Alt charge sans boîte (PhotoCraft #29278)
+                const Qt::KeyboardModifiers mods = QApplication::keyboardModifiers();
+                const bool shift = mods & Qt::ShiftModifier;
+                if (shift && (mods & Qt::ControlModifier)) dialog = false;
+                else operation = static_cast<int>(shift ? img::Mask::Op::Intersect : img::Mask::Op::Subtract);
+            }
+            emit actionRequested(action, dialog, operation);
+        });
     }
     root->addWidget(footer);
     rebuild();
