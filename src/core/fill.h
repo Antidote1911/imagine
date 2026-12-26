@@ -88,9 +88,12 @@ Mask bucketRegion(int w, int h, int seedX, int seedY, int tolerance, bool contig
 // (des écarts de même sens comptent une fois, des écarts opposés s'ajoutent ; RVB 32 bits, CMJN 8 bits) ; HalvedPairs,
 // chaque composante dans la tolérance et chaque demi-écart (R − G) / 2, (G − B) / 2, (B − R) / 2 (division entière vers
 // le bas) à moins de sa moitié (RVB 8 et 16 bits, #18064).
+// anyOpacity (Baguette sur les pixels d'un calque, PhotoCraft #33312) : un pixel visible prend tout pixel visible de sa couleur,
+// quelle que soit l'opacité, et un pixel transparent seulement des pixels transparents.
 enum class WandDistance : uint8_t { LargestChannel, Spread, HalvedPairs };
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
-                const uint8_t* reference = nullptr, const Mask* within = nullptr, WandDistance distance = WandDistance::LargestChannel);
+                const uint8_t* reference = nullptr, const Mask* within = nullptr, WandDistance distance = WandDistance::LargestChannel,
+                bool anyOpacity = false);
 // Lissage de la Gomme magique en RVB 8 bits (PhotoCraft #11996) : la région (sans lissage) garde ses pixels ; chaque
 // pixel hors région voisin (8 voisins) d'un pixel de la région est pris en partie, d'après son écart à la couleur cliquée
 void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region);

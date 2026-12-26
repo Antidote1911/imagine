@@ -2050,12 +2050,22 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(120, 10));
         QCOMPARE(d.selection().at(190, 90), uint8_t(255));
         QCOMPARE(d.selection().at(30, 50), uint8_t(0));
-        // Taille d'échantillonnage : à la limite rouge/transparent, la moyenne 5 x 5 n'est ni l'un ni l'autre
+        // Taille d'échantillonnage : à la limite rouge/transparent, la moyenne 5 x 5 garde la couleur, et le transparent ne se
+        // prend que cliqué (#33312) ; à la limite de deux couleurs, elle n'est ni l'une ni l'autre
         w.tools().wand.allLayers = false;
         w.tools().wand.tolerance = 10;
         w.tools().wand.sampleSize = 5;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(99, 50));
+        QCOMPARE(d.selection().bounds(), (img::Rect{0, 0, 100, 100}));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 50));
+        QCOMPARE(d.selection().at(99, 50), uint8_t(0));
+        QCOMPARE(d.selection().at(120, 50), uint8_t(255));
+        d.layer(1).pixels.fillRect({100, 40, 10, 20}, {0, 255, 0, 255});
+        s->pixelsChanged(QRect(100, 40, 10, 20));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(99, 50));
         QVERIFY(!d.hasSelection() || d.selection().empty());
+        d.layer(1).pixels.fillRect({100, 40, 10, 20}, {0, 0, 0, 0});
+        s->pixelsChanged(QRect(100, 40, 10, 20));
         // Rien de sélectionné : un avertissement, avec « Ne plus afficher » (PhotoCraft #11781)
         const auto alert = [&] { return w.findChild<QMessageBox*>(QStringLiteral("wandNoPixels")); };
         QVERIFY(alert() && alert()->text() == QStringLiteral("Aucun pixel n'est sélectionné.") && !alert()->checkBox()->isChecked());
@@ -2127,6 +2137,15 @@ private slots:
             QVERIFY(s->magicWand(QPoint(2, 2), 1, 0, false, false, false, img::Mask::Op::Replace));
             QCOMPARE(e.selection().at(15, 5), uint8_t(255));
             s->selectChannel(-1, false);
+            // Sur les pixels du calque, l'opacité ne compte pas ; avec tous les calques, l'image composite les distingue (#33312)
+            e.layer(top).pixels.fillRect({0, 0, 10, 10}, {40, 60, 200, 255});
+            e.layer(top).pixels.fillRect({10, 0, 10, 10}, {16, 24, 78, 100}); // la même couleur à 39 %
+            s->pixelsChanged(QRect(0, 0, 20, 10));
+            QVERIFY(s->magicWand(QPoint(2, 2), 1, 10, false, false, false, img::Mask::Op::Replace));
+            QCOMPARE(e.selection().at(15, 5), uint8_t(255));
+            QCOMPARE(e.selection().at(25, 95), uint8_t(0));
+            QVERIFY(s->magicWand(QPoint(2, 2), 1, 10, false, false, true, img::Mask::Op::Replace));
+            QCOMPARE(e.selection().at(15, 5), uint8_t(0));
             s->deselect();
         }
 

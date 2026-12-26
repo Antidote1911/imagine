@@ -697,10 +697,12 @@ Mask bucketRegion(int w, int h, int seedX, int seedY, int tolerance, bool contig
 }
 
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
-                const uint8_t* reference, const Mask* within, WandDistance distance)
+                const uint8_t* reference, const Mask* within, WandDistance distance, bool anyOpacity)
 {
     if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
     const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
+    // Sur les pixels d'un calque, la moyenne ne donne que la couleur : visible ou non se lit au pixel cliqué
+    if (anyOpacity && reference && (at(seedX, seedY)[3] == 0 || reference[3] == 0)) reference = nullptr;
     int target[4];
     straight(reference ? reference : at(seedX, seedY), target);
     // Règle de la baguette (PhotoCraft, MatchRule::Wand) : couleurs non prémultipliées, la composante RGB qui
@@ -709,6 +711,14 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
         int p[4];
         straight(at(x, y), p);
         if (p[3] == 0 && target[3] == 0) return 0;
+        if (anyOpacity) {
+            if ((p[3] == 0) != (target[3] == 0)) return 256; // hors région et sans lissage
+            // Une couleur gardée prémultipliée n'est sue qu'à 127,5 / alpha près, plus l'arrondi : cet écart-là ne compte pas
+            const auto unsure = [](int a) { return a < 255 ? 127.5f / static_cast<float>(a) + 0.5f : 0.0f; };
+            int most = 0;
+            for (int c = 0; c < 3; ++c) most = std::max(most, std::abs(p[c] - target[c]));
+            return std::max(0, static_cast<int>(std::ceil(static_cast<float>(most) - unsure(p[3]) - unsure(target[3]) - 1e-3f)));
+        }
         int d = std::abs(p[3] - target[3]);
         if (distance == WandDistance::Spread && p[3] == 255 && target[3] == 255) {
             int hi = 0, lo = 0;

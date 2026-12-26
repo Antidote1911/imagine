@@ -11348,6 +11348,29 @@ static void testWandRegion()
     img[(5 * 40 + 35) * 4 + 1] = 200; // vert caché, alpha 0 (impossible en prémultiplié, mais toléré)
     const Mask clear = wandRegion(img.data(), 40, 10, 40 * 4, 30, 5, 0, true, false);
     CHECK((clear.bounds() == Rect{20, 0, 20, 10}));
+    // Baguette sur les pixels d'un calque (PhotoCraft #33312) : l'opacité ne compte pas entre pixels visibles, et le transparent
+    // ne prend que le transparent. Quatre plages de 10 px, (51, 128, 128) à 100, 50 et 10 % puis une autre couleur, et du vide
+    {
+        std::vector<uint8_t> patches(50 * 10 * 4, 0);
+        const int alphas[5] = {255, 128, 26, 128, 0};
+        for (int y = 0; y < 10; ++y)
+            for (int x = 0; x < 50; ++x) {
+                const int a = alphas[x / 10];
+                uint8_t* p = &patches[static_cast<size_t>(y * 50 + x) * 4];
+                p[0] = static_cast<uint8_t>(((x / 10 == 3 ? 204 : 51) * a + 127) / 255);
+                p[1] = p[2] = static_cast<uint8_t>((128 * a + 127) / 255);
+                p[3] = static_cast<uint8_t>(a);
+            }
+        const auto taken = [&](int patch, int tolerance, bool anyOpacity) {
+            const Mask m = wandRegion(patches.data(), 50, 10, 50 * 4, patch * 10 + 5, 5, tolerance, false, false, nullptr, nullptr, WandDistance::LargestChannel, anyOpacity);
+            std::string out;
+            for (int k = 0; k < 5; ++k) out += m.at(k * 10 + 5, 5) ? '1' : '0';
+            return out;
+        };
+        for (const int tolerance : {0, 32})
+            for (const int patch : {0, 2}) CHECK(taken(patch, tolerance, true) == "11100");
+        CHECK(taken(4, 32, true) == "00001" && taken(0, 32, false) == "10000");
+    }
     // Limité à la sélection en cours (soustraire, intersection) : la région ne la quitte pas
     const Mask within = Mask::rect(40, 10, {0, 0, 5, 10});
     CHECK((wandRegion(img.data(), 40, 10, 40 * 4, 2, 2, 32, true, false, nullptr, &within).bounds() == Rect{0, 0, 5, 10}));

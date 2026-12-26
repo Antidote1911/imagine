@@ -3674,7 +3674,8 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
     QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
     sample.fill(Qt::transparent);
     // Comme dans Photoshop : le calque actif (un groupe n'a pas de pixels : l'image fusionnée), ou tous les calques
-    if (allLayers || !layer || layer->group) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
+    const bool merged = allLayers || !layer || layer->group;
+    if (merged) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
     // Une seule couche RVB ciblée : la baguette compare cette composante, alpha gardé (PhotoCraft b040a945d8)
     const uint8_t target = colorTarget();
@@ -3689,7 +3690,8 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
     img::averageSample(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), sampleSize, reference);
     const bool within = doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect);
     const img::Mask region = img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
-                                             contiguous, antialias, sampleSize > 1 ? reference : nullptr, within ? &doc_.selection() : nullptr);
+                                             contiguous, antialias, sampleSize > 1 ? reference : nullptr, within ? &doc_.selection() : nullptr,
+                                             img::WandDistance::LargestChannel, !merged);
     if (region.empty() && op != img::Mask::Op::Intersect && op != img::Mask::Op::Replace) return false;
     combineSelection(region, op, tr("Baguette magique"));
     return true;
