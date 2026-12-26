@@ -137,23 +137,32 @@ void connectedWeights(std::vector<float>& w, int bw, int bh, int sx, int sy, boo
         std::priority_queue<std::pair<float, size_t>> heap;
         best[si] = std::numeric_limits<float>::infinity();
         heap.push({best[si], si});
+        // Un pixel aussi fort que le pixel visité passe par une simple pile : dans un aplat, presque tous
+        std::vector<size_t> stack;
         while (!heap.empty()) {
-            const auto [level, i] = heap.top();
+            const auto [top, first] = heap.top();
             heap.pop();
-            if (done[i] || level < best[i]) continue;
-            done[i] = 1;
-            const int x = static_cast<int>(i % bw), y = static_cast<int>(i / bw);
-            const auto visit = [&](size_t j) {
-                if (done[j] || w[j] <= 0) return;
-                const float v = barrier ? std::min(level, w[j]) : 1.0f;
-                if (v <= best[j]) return;
-                best[j] = v;
-                heap.push({v, j});
-            };
-            if (x > 0) visit(i - 1);
-            if (x + 1 < bw) visit(i + 1);
-            if (y > 0) visit(i - static_cast<size_t>(bw));
-            if (y + 1 < bh) visit(i + static_cast<size_t>(bw));
+            if (done[first] || top < best[first]) continue;
+            stack.push_back(first);
+            while (!stack.empty()) {
+                const size_t i = stack.back();
+                stack.pop_back();
+                if (std::exchange(done[i], uint8_t{1})) continue;
+                const float level = best[i];
+                const int x = static_cast<int>(i % bw), y = static_cast<int>(i / bw);
+                const auto visit = [&](size_t j) {
+                    if (done[j] || w[j] <= 0) return;
+                    const float v = barrier ? std::min(level, w[j]) : 1.0f;
+                    if (v <= best[j]) return;
+                    best[j] = v;
+                    if (v >= level) stack.push_back(j);
+                    else heap.push({v, j});
+                };
+                if (x > 0) visit(i - 1);
+                if (x + 1 < bw) visit(i + 1);
+                if (y > 0) visit(i - static_cast<size_t>(bw));
+                if (y + 1 < bh) visit(i + static_cast<size_t>(bw));
+            }
         }
     }
     w = std::move(best);
@@ -287,6 +296,14 @@ void keepConnected(std::vector<float>& weight, int bw, int bh, int sx, int sy)
     }
     for (size_t i = 0; i < weight.size(); ++i)
         if (!keep[i]) weight[i] = 0;
+}
+
+void limitByWeakest(std::vector<float>& weight, int bw, int bh, int sx, int sy)
+{
+    const size_t start = static_cast<size_t>(sy) * static_cast<size_t>(bw) + static_cast<size_t>(sx);
+    const float centre = weight[start];
+    connectedWeights(weight, bw, bh, sx, sy, true);
+    weight[start] = centre;
 }
 
 std::vector<uint8_t> nearSideOfEdges(const std::vector<float>& reach, const std::vector<float>& colors, const std::vector<float>& alpha, int nc, int bw,
@@ -1072,6 +1089,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             }
         });
         if (byEdges) limitByEdges(weight, colors, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1), tol);
+        else if (s_.limits == ReplaceLimits::Contiguous) limitByWeakest(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         else if (s_.limits != ReplaceLimits::Discontiguous) {
             // Seule la zone reliée au centre (voisins à 4) est gardée
             keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));

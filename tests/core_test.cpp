@@ -16669,6 +16669,27 @@ static void testRetouch()
         CHECK(g.pixels.pixel(80, 60).b > 240 && g.pixels.pixel(162, 60).b < 100);
     }
     {
+        // Contigu (PhotoCraft #33309) : derrière un trait qui ressemble en partie, le rouge n'est pas remplacé plus fort que ce
+        // trait ; s'il s'arrête sous la pointe, on le contourne. Bleus relevés dans Photoshop
+        const struct { uint8_t line; int end; img::ReplaceLimits limits; int on, behind; } cases[] = {
+            {160, 40, img::ReplaceLimits::Contiguous, 82, 82},    {190, 40, img::ReplaceLimits::Contiguous, 175, 175}, {200, 40, img::ReplaceLimits::Contiguous, 206, 206},
+            {210, 40, img::ReplaceLimits::Contiguous, 236, 236},  {190, 25, img::ReplaceLimits::Contiguous, 175, 255}, {190, 40, img::ReplaceLimits::Discontiguous, 175, 255}};
+        for (const bool deep : {false, true})
+            for (const auto& c : cases) {
+                img::Document d(60, 40);
+                d.addLayer("Aplat");
+                d.layer(0).pixels.fillRect({0, 0, 60, 40}, {220, 30, 30, 255});
+                d.layer(0).pixels.fillRect({28, 0, 4, c.end}, {c.line, 30, 30, 255});
+                if (deep) CHECK(img::convertDepth(d, img::SampleType::U16, false, "Fond", "Fusion"));
+                img::BrushSettings tip;
+                tip.size = 30, tip.hardness = 1, tip.pressureSize = false;
+                img::RetouchSettings rs{.kind = img::RetouchKind::ColorReplace, .mode = img::BlendMode::Color, .finger = {0, 0, 255, 255}};
+                rs.limits = c.limits, rs.tolerance = 0.3f;
+                img::RetouchStroke(d.layer(0), tip, rs, {0, 0, 60, 40}).begin(20, 20, 1);
+                for (const auto& [x, want] : {std::pair{12, 255}, {20, 255}, {30, c.on}, {33, c.behind}}) CHECK(std::abs(d.layer(0).pixels.pixel(x, 20).b - want) <= 6);
+            }
+    }
+    {
         // Remplacement de couleur, bout du trait (PhotoCraft #12524) : un tampon qui tombe juste au bout n'est pas posé ; il
         // l'est dès que le pointeur le dépasse, à sa place, même si le pointeur a tremblé autour
         const auto swept = [](const std::vector<float>& xs) {
