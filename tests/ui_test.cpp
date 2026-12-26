@@ -32017,6 +32017,11 @@ private slots:
             QVERIFY2(on("layer.newAdjustmentLayer.colorLookup") == lookup, at);
             if (mode == M::Rgb) QVERIFY2(on("filter.sharpen.sharpenEdges") == edges, at);
             QVERIFY2(on("layer.videoLayers.newBlankVideoLayer") == video, at);
+            // Sujet, Ciel, Étendre et Généraliser (#31849)
+            w.command(QStringLiteral("select.all"))->trigger();
+            QTRY_VERIFY2(on("select.modify.border"), at);
+            for (const char* id : {"select.subject", "select.sky"}) QVERIFY2(on(id) == (mode != M::Indexed && mode != M::Bitmap), at);
+            for (const char* id : {"select.grow", "select.similar"}) QVERIFY2(on(id) == (mode != M::Bitmap), at);
         }
     }
 

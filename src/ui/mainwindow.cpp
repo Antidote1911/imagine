@@ -15447,7 +15447,12 @@ void MainWindow::greyByMode()
     // Multicouche n'a pas d'image composite à lire ; Plage de couleurs reste (PhotoCraft #28417), sauf en Bitmap (#26952)
     if (s->doc().color.format.mode == img::ColorMode::Multichannel)
         for (const char* id : {"select.focusArea", "select.subject", "select.sky", "select.selectAndMask"}) commands_[QLatin1String(id)]->setEnabled(false);
-    if (s->doc().color.format.mode == img::ColorMode::Bitmap) commands_[QStringLiteral("select.colorRange")]->setEnabled(false);
+    // Sujet et Ciel ne lisent ni les couleurs indexées ni le Bitmap ; Étendre et Généraliser, pas le Bitmap (PhotoCraft #31849)
+    if (const img::ColorMode mode = s->doc().color.format.mode; mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap) {
+        for (const char* id : {"select.subject", "select.sky"}) commands_[QLatin1String(id)]->setEnabled(false);
+        if (mode == img::ColorMode::Bitmap)
+            for (const char* id : {"select.colorRange", "select.grow", "select.similar"}) commands_[QLatin1String(id)]->setEnabled(false);
+    }
     if (!s->canGroupLayers()) commands_[QStringLiteral("layer.groupLayers")]->setEnabled(false);
 }
 
