@@ -11478,6 +11478,68 @@ static void testAdjustments()
     a.reverse = false;
     a.gradientStops = {{0, {1, 0, 0}}, {1, {1, 1, 0}}};
     CHECK((run(a, {255, 255, 255, 255}) == Rgba8{255, 255, 0, 255}) && (run(a, {0, 0, 0, 255}) == Rgba8{255, 0, 0, 255}));
+    {
+        // Simuler en 8 bits (PhotoCraft #14700) : bruit fixe dosé par la pente, au compte des écarts relevé par PhotoCraft sur
+        // une rampe de 256 × 6, noir → blanc en lumière linéaire
+        Adjustment g;
+        g.kind = K::GradientMap;
+        g.gradientStops.clear();
+        for (int k = 0; k <= 96; ++k) {
+            const float t = static_cast<float>(k) / 96, v = t <= .0031308f ? t * 12.92f : 1.055f * std::pow(t, 1 / 2.4f) - .055f;
+            g.gradientStops.push_back({t, {v, v, v}});
+        }
+        Adjustment dithered = g;
+        dithered.dither = true;
+        const AdjustmentRows plainRows(g), noisyRows(dithered);
+        std::vector<Rgba8> plain, noisy;
+        const auto ramp = [](int x, int y) {
+            const auto u = static_cast<uint8_t>(x), back = static_cast<uint8_t>(255 - x);
+            const std::array<Rgba8, 6> row{{{u, u, u, 255}, {u, 0, 0, 255}, {0, u, 0, 255}, {0, 0, u, 255}, {255, u, 0, 255}, {u, back, 128, 255}}};
+            return row[static_cast<size_t>(y)];
+        };
+        for (int y = 0; y < 6; ++y)
+            for (int x = 0; x < 256; ++x) plain.push_back(ramp(x, y));
+        noisy = plain;
+        for (int y = 0; y < 6; ++y) {
+            plainRows.apply(&plain[static_cast<size_t>(y) * 256].r, 256, 0, y);
+            noisyRows.apply(&noisy[static_cast<size_t>(y) * 256].r, 256, 0, y);
+        }
+        std::array<int, 16> counts{};
+        for (size_t i = 0; i < plain.size(); ++i) ++counts[static_cast<size_t>(std::min(std::abs(plain[i].r - noisy[i].r), 15))];
+        const std::array<int, 6> want{700, 672, 121, 23, 16, 4};
+        // Un peu plus large que ses 10 % : la luminosité se lit ici au niveau entier
+        for (size_t i = 0; i < 6; ++i) CHECK(std::abs(counts[i] - want[i]) <= std::max(want[i] / 7, 4));
+        CHECK(std::accumulate(counts.begin() + 6, counts.end(), 0) == 0);
+        // Le même bruit à partir de n'importe quelle tuile
+        std::vector<Rgba8> part;
+        for (int x = 37; x < 101; ++x) part.push_back(ramp(x, 2));
+        noisyRows.apply(&part[0].r, 64, 37, 2);
+        CHECK(std::equal(part.begin(), part.end(), noisy.begin() + 2 * 256 + 37));
+        // Ni saut ni baisse d'amplitude quand la pente croît
+        float before = gradientMapNoiseAmplitude(0);
+        for (int i = 1; i <= 6000; ++i) {
+            const float v = gradientMapNoiseAmplitude(static_cast<float>(i) * .001f);
+            CHECK(v >= before - 1e-5f && v - before < .01f);
+            before = v;
+        }
+        // En CMJN 8 bits, le même bruit ; en Lab, en gris, en 16 et 32 bits, le tramage ordonné, à un demi-niveau au plus
+        const auto spread = [&](ColorMode mode, SampleType depth) {
+            DocumentColor c;
+            c.format = {mode, depth};
+            const NativeAdjustment p(g, c, NativeAdjustment::Use::Layer), n(dithered, c, NativeAdjustment::Use::Layer);
+            float worst = 0;
+            for (int x = 0; x < 256; ++x) {
+                float a[4] = {.02f, .02f, .02f, 1}, b[4] = {.02f, .02f, .02f, 1};
+                p.rgba(a, 1, x, 3);
+                n.rgba(b, 1, x, 3);
+                worst = std::max(worst, std::abs(a[0] - b[0]) * 255);
+            }
+            return worst;
+        };
+        CHECK(spread(ColorMode::Rgb, SampleType::U8) > 2);
+        CHECK(spread(ColorMode::Rgb, SampleType::U16) < .51f && spread(ColorMode::Rgb, SampleType::F32) < .51f);
+        CHECK(spread(ColorMode::Grayscale, SampleType::U8) < .51f && spread(ColorMode::Lab, SampleType::U8) < .51f);
+    }
     // Correction sélective (règle mesurée par PhotoCraft) : Neutres Cyan +50 en absolu assombrit le rouge
     // d'un gris 64 de 32 niveaux ; en relatif, un blanc pur ne change pas
     a = {};

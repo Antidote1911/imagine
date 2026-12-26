@@ -712,10 +712,19 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     case K::GradientMap: {
         auto stops = bakeGradientColors(a.gradientStops, a.gradientMidpoints, a.gradientSmoothness, a.gradientMethod);
         const bool gray = f.colors() == 1 && !hdr; // un gris prend la clarté de la couleur du dégradé
-        pixel_ = [stops = std::move(stops), gray, lab, reverse = a.reverse, dither = a.dither](const Rgb& v, int x, int y) {
+        const bool noise = stored == SampleType::U8 && !gray && !lab; // les autres gardent le tramage ordonné (PhotoCraft #14700)
+        pixel_ = [stops = std::move(stops), gray, lab, noise, reverse = a.reverse, dither = a.dither](const Rgb& v, int x, int y) {
             float t = lab ? clamp01(labOf(v)[0]) : lum(v);
             if (reverse) t = 1 - t;
             Rgb o = gradientAt(stops, t);
+            if (dither && noise) {
+                const float lo = std::max(t - 1.f / 255, 0.f), hi = std::min(t + 1.f / 255, 1.f), span = std::max(hi - lo, 1e-6f);
+                const Rgb a = gradientAt(stops, lo), b = gradientAt(stops, hi);
+                float slope = 0;
+                for (size_t i = 0; i < 3; ++i) slope = std::max(slope, std::abs(b[i] - a[i]) / span);
+                const float d = gradientMapNoise(x, y) * gradientMapNoiseAmplitude(slope) / 255;
+                return each(o, [d](float v) { return clamp01(v + d); });
+            }
             if (gray) {
                 const float g = labToSrgb({srgbToLab(o)[0], 0, 0})[0];
                 o = {g, g, g};

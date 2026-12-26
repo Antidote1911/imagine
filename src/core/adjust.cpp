@@ -391,6 +391,27 @@ float vibranceReduced(float v, float t, float mx)
     return t * (1 - a / 4) * (1 - a + a * t * (1 + t) / 2) * (1 + v * shadow * shadow);
 }
 
+float gradientMapNoise(int x, int y)
+{
+    uint32_t h = static_cast<uint32_t>(x) * 0x8da6b343u ^ static_cast<uint32_t>(y) * 0xd8163841u ^ 0x9e3779b9u;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12;
+    const float a = static_cast<float>(h & 0xffff) / 65536 - 0.5f, b = static_cast<float>(h >> 16) / 65536 - 0.5f;
+    return a + 0.38f * b;
+}
+
+float gradientMapNoiseAmplitude(float slope)
+{
+    // Droites entre des points relevés : deux pixels voisins de part et d'autre d'un point ont le même grain
+    static constexpr float kKnots[8][2] = {{0, 0.50f}, {0.50f, 1.425f}, {1, 2.12f}, {1.45f, 2.39f}, {1.75f, 3.60f}, {2.20f, 3.70f}, {2.454f, 3.70f}, {4.05f, 8.29f}};
+    const float s = std::max(slope, 0.f);
+    for (int i = 0; i < 7; ++i)
+        if (s < kKnots[i + 1][0])
+            return kKnots[i][1] + (kKnots[i + 1][1] - kKnots[i][1]) * (s - kKnots[i][0]) / (kKnots[i + 1][0] - kKnots[i][0]);
+    return kKnots[7][1];
+}
+
 namespace {
 
 void vibranceLinear(float c[3], float v)
@@ -457,6 +478,7 @@ struct Prepared {
     float filter[3][3]{}; // Filtre photo : matrice en lumière linéaire
     vibrancetable::Plan measured; // Vibrance : table mesurée d'un document RVB
     std::array<std::array<float, 3>, 256> map{}; // Courbe de transfert de dégradé : couleur par niveau de luminosité
+    std::array<float, 256> mapNoise{}; // et l'amplitude du bruit de « Simuler », selon la pente à ce niveau
 
     // layer : pour un calque de réglage, et non une commande
     explicit Prepared(const Adjustment& a, bool layer = false) : adj(&a)
@@ -550,6 +572,12 @@ struct Prepared {
                 }
                 map[i] = o;
             }
+            for (int i = 0; i < 256; ++i) {
+                const int lo = std::max(i - 1, 0), hi = std::min(i + 1, 255);
+                float slope = 0;
+                for (int c = 0; c < 3; ++c) slope = std::max(slope, std::abs(map[hi][c] - map[lo][c]) * 255 / static_cast<float>(hi - lo));
+                mapNoise[i] = gradientMapNoiseAmplitude(slope) / 255;
+            }
             break;
         }
         case K::HueSaturation:
@@ -560,15 +588,16 @@ struct Prepared {
         }
     }
 
-    // Avec la position dans le document : le tramage de « Simuler » (matrice de Bayer 4 × 4, ±0,5 niveau)
+    // Avec la position dans le document : le tramage de « Simuler », en bruit dosé par la pente pour la Courbe de transfert
+    // de dégradé, en matrice de Bayer 4 × 4 (±0,5 niveau) pour la Correspondance de couleurs
     Rgba8 operator()(Rgba8 p, int x, int y) const
     {
         const bool dithered = adj->dither && (adj->kind == Adjustment::Kind::GradientMap || adj->kind == Adjustment::Kind::ColorLookup);
         if (!dithered) return (*this)(p);
-        static constexpr float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-        const float d = ((kBayer[(y & 3) * 4 + (x & 3)] + 0.5f) / 16 - 0.5f) / 255;
         if (adj->kind == Adjustment::Kind::ColorLookup) {
             if (!adj->lut) return p;
+            static constexpr float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+            const float d = ((kBayer[(y & 3) * 4 + (x & 3)] + 0.5f) / 16 - 0.5f) / 255;
             const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
             float o[3];
             sampleColorLookup(*adj, c, o);
@@ -576,6 +605,7 @@ struct Prepared {
         }
         const int l = std::clamp(static_cast<int>(std::lround(0.3f * p.r + 0.59f * p.g + 0.11f * p.b)), 0, 255);
         const auto& o = map[l];
+        const float d = gradientMapNoise(x, y) * mapNoise[l];
         return {toByte(o[0] + d), toByte(o[1] + d), toByte(o[2] + d), p.a};
     }
 
