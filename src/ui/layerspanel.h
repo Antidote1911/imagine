@@ -36,6 +36,7 @@ class LayersPanel : public QWidget {
     Q_OBJECT
 public:
     explicit LayersPanel(QWidget* parent = nullptr);
+    void typeOpacity(int percent, bool fill); // touches de chiffre de la vue
     void setSession(Session* session);
     void refresh() { rebuild(); } // état venu d'ailleurs (fichier lié disparu)
     // Menu du bouton « Créer un calque de remplissage ou de réglage » (fourni par la fenêtre)

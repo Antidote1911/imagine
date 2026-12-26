@@ -97,6 +97,9 @@ img::Adjustment adjustmentBrushLayer(const AdjustmentBrushEntry& entry, const im
 // Un trait peint-il dans le masque du calque actif au lieu d'en créer un ? Lumière prend aussi, dans tout document, un calque
 // Luminosité/Contraste, dont les valeurs restent
 bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* active);
+// Le calque actif est de ce réglage mais sans masque : un second au-dessus l'appliquerait deux fois, le trait est refusé
+// (PhotoCraft #31669)
+bool adjustmentBrushNeedsMask(const AdjustmentBrushEntry& entry, const img::Layer* active);
 // Rang de l'entrée d'un réglage, ou -1
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind);
 // L'entrée est-elle proposée (non grisée) dans un document de format f ? Relevés de PhotoCraft (enabled_in) : Couleur et
@@ -113,6 +116,8 @@ int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f);
 // rend vrai si l'entrée a changé
 struct ToolState;
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
+// La couleur de premier plan a changé (X, D, nuancier…) pendant le Pinceau de réglage
+void adjustmentBrushColor(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);
 QString toolAbout(Tool tool); // une ligne sur ce que fait l'outil (info-bulles enrichies)
 // Lettre de l'outil : celle que l'utilisateur lui a donnée (0 : aucune), sinon celle d'origine. Les outils d'une même
@@ -826,6 +831,10 @@ struct ToolState {
         img::BrushSettings brush = denseBrush(100, 0);
         int entry = 0; // Lumière
         bool subtract = false, chooseObject = false, overlay = false;
+        // Sur le masque d'un calque existant, le trait peint la couleur de premier plan ; noire, elle vaut Soustraire (PhotoCraft
+        // #31172). ownColor : une couleur choisie depuis, ni noire ni blanche ; seen : la dernière vue
+        bool ownColor = false;
+        QColor seen;
         uint64_t followed = 0; // calque déjà suivi par la liste (identifiant), pour qu'un choix fait ensuite tienne
     } adjustmentBrush;
     struct SelectionBrushSettings {

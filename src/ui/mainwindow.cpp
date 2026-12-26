@@ -5926,6 +5926,7 @@ void MainWindow::syncTextOptions()
 
 void MainWindow::colorsChanged()
 {
+    if (const Session* s = currentSession()) adjustmentBrushColor(tools_, s->doc().activeLayer());
     // Pendant la saisie, la nouvelle couleur de premier plan va aux caractères sélectionnés (PhotoCraft)
     if (CanvasWidget* c = currentCanvas(); c && c->canFormatText() && c->textSelection().first != c->textSelection().second && tools_.foreground != textForeground_) {
         tools_.setTextColor(tools_.foreground);
@@ -6284,6 +6285,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         // Pinceau de réglage : la liste suit le calque de réglage devenu actif
         if (tools_.tool == Tool::AdjustmentBrush && followAdjustmentLayer(tools_, canvas->session()->doc().activeLayer())) optionsBar_->refresh();
     });
+    connect(canvas, &CanvasWidget::layerOpacityTyped, layersPanel_, &LayersPanel::typeOpacity);
     connect(canvas, &CanvasWidget::toolColorsChanged, this, &MainWindow::colorsChanged);
     connect(canvas, &CanvasWidget::textCaretMoved, this, [this, canvas] {
         if (canvas != currentCanvas()) return;

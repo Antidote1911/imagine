@@ -458,6 +458,7 @@ add_library(imagine_ui STATIC
     src/ui/brushpreview.cpp
     src/ui/canvasbrushpreview.cpp
     src/ui/canvasgestures.cpp
+    src/ui/canvasdigits.cpp
     src/ui/canvasreadout.cpp
     src/ui/canvasgradient.cpp
     src/ui/canvasobjectfinder.cpp

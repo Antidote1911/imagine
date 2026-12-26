@@ -564,6 +564,7 @@ signals:
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
+    void layerOpacityTyped(int percent, bool fill); // un chiffre tapé avec un outil sans opacité
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
 protected:
@@ -763,6 +764,14 @@ private:
     bool frameKey(QKeyEvent* e, QPoint delta);
     bool frameTransform_ = false; // la transformation de l'image se valide au relâchement
     void finishAdjustObject();
+    // Touches de chiffre : le premier d'une paire, s'il est assez récent
+    struct FirstDigit {
+        int digit;
+        bool second;
+        qint64 at;
+    };
+    std::optional<FirstDigit> firstDigit_;
+    bool digitKey(const QKeyEvent* e);
     QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin
     int guideAt(QPointF pos) const;

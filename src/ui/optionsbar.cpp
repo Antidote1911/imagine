@@ -4735,7 +4735,7 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
         const QSignalBlocker block(kind);
         kind->setCurrentIndex(adjBrushKind_->currentIndex());
         sub->setChecked(tools_->adjustmentBrush.subtract);
-        add->setChecked(!tools_->adjustmentBrush.subtract);
+        add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
         object->setChecked(tools_->adjustmentBrush.chooseObject);
         overlay->setChecked(tools_->adjustmentBrush.overlay);
     };
@@ -4782,6 +4782,7 @@ QWidget* OptionsBar::adjustmentBrushPage()
             if (syncing_ || !on) return;
             auto& ab = tools_->adjustmentBrush;
             ab.subtract = i == 0;
+            ab.ownColor = false;
             // Les couleurs du trait suivent tout de suite, comme Photoshop
             tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
             tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
@@ -5742,8 +5743,11 @@ void OptionsBar::refresh()
         const QSignalBlocker b1(adjBrushKind_), b2(adjBrushSize_), b3(adjBrushHardness_), b4(adjBrushPressureSize_), b5(adjBrushChoose_),
             b6(adjBrushOverlay_), b7(adjBrushOpacity_), b8(adjBrushFlow_), b9(adjBrushOps_[0]), b10(adjBrushOps_[1]);
         showAdjustmentBrushKinds();
-        adjBrushOps_[0]->setChecked(ab.subtract);
-        adjBrushOps_[1]->setChecked(!ab.subtract);
+        for (int i = 0; i < 2; ++i) { // aucun des deux pour une couleur ni noire ni blanche
+            adjBrushOps_[i]->setAutoExclusive(false);
+            adjBrushOps_[i]->setChecked(!ab.ownColor && ab.subtract == (i == 0));
+        }
+        for (QToolButton* b : adjBrushOps_) b->setAutoExclusive(true);
         adjBrushSize_->setValue(static_cast<int>(std::lround(ab.brush.size)));
         adjBrushHardness_->setValue(static_cast<int>(std::lround(ab.brush.hardness * 100)));
         adjBrushPreset_->setText(QString::number(adjBrushSize_->value()));

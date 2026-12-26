@@ -4924,12 +4924,20 @@ bool CanvasWidget::adjustmentBrushPrepare()
     const int used = adjustmentBrushEntryIn(ab.entry, session_->doc().color.format);
     if (used < 0 || used >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(used)].kind) return false;
     const AdjustmentBrushEntry& e = entries[static_cast<size_t>(used)];
-    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop)
-    tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
-    tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
-    emit toolColorsChanged();
-    ab.brush.mode = img::BlendMode::Normal;
     const img::Layer* active = session_->doc().activeLayer();
+    if (adjustmentBrushNeedsMask(e, active)) {
+        emit message(tr("Le calque de réglage actif n'a pas de masque de fusion à peindre. Ajoutez-en un d'abord."));
+        return false;
+    }
+    if (!adjustmentBrushPaints(e, active)) ab.ownColor = false;
+    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop) ; une autre couleur
+    // choisie sur le masque du calque peint son gris et reste (PhotoCraft #31172)
+    if (!ab.ownColor) {
+        tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
+        tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
+        emit toolColorsChanged();
+    }
+    ab.brush.mode = img::BlendMode::Normal;
     // Un masque dynamique ne se peint pas : le trait fait son propre calque
     if (adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic) {
         session_->setEditingMask(true);
@@ -4957,6 +4965,10 @@ void CanvasWidget::finishAdjustObject()
     const QRect box(QPoint(static_cast<int>(std::floor(r.left())), static_cast<int>(std::floor(r.top()))),
                     QPoint(static_cast<int>(std::ceil(r.right())) - 1, static_cast<int>(std::ceil(r.bottom())) - 1));
     const img::Layer* active = session_->doc().activeLayer();
+    if (adjustmentBrushNeedsMask(e, active)) {
+        emit message(tr("Le calque de réglage actif n'a pas de masque de fusion à peindre. Ajoutez-en un d'abord."));
+        return;
+    }
     const bool into = adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic;
     const QString base = QCoreApplication::translate("Tools", e.label);
     const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, adjustmentBrushLayer(e, session_->doc().color.format),
@@ -9702,6 +9714,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         session_->dropFloating(); // Entrée pose les pixels déplacés (PhotoCraft)
         return;
     }
+    if (digitKey(e)) return;
     QWidget::keyPressEvent(e);
 }
 

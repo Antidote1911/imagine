@@ -49606,6 +49606,55 @@ private slots:
         QCOMPARE(combination->currentText(), QStringLiteral("Humide, mélange important"));
     }
 
+    // Les chiffres règlent l'opacité de l'outil, Maj son flux, Alt son lissage, et l'opacité des calques pour un outil qui n'en a pas
+    void digitKeys()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        canvas->setFocus();
+        img::Document& d = canvas->session()->doc();
+        quint64 time = 10000;
+        const auto type = [&](int digit, quint64 wait = 1000, Qt::KeyboardModifiers mods = {}) {
+            time += wait;
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_0 + digit, mods);
+            press.setTimestamp(time);
+            QApplication::sendEvent(canvas, &press);
+        };
+        w.setTool(Tool::Brush);
+        img::BrushSettings& brush = w.tools().brush;
+        type(4);
+        QCOMPARE(brush.opacity, 0.4f);
+        type(5, 300); // aussitôt après : 45 %
+        QCOMPARE(brush.opacity, 0.45f);
+        type(7, 300); // la paire est finie
+        QCOMPARE(brush.opacity, 0.7f);
+        type(3, 800); // trop tard pour 73
+        QCOMPARE(brush.opacity, 0.3f);
+        type(0);
+        QCOMPARE(brush.opacity, 1.0f);
+        type(2, 1000, Qt::ShiftModifier);
+        QVERIFY(brush.opacity == 1.0f && brush.flow == 0.2f);
+        type(5, 1000, Qt::AltModifier);
+        QVERIFY(brush.smoothing.amount == 0.5f && brush.opacity == 1.0f && brush.flow == 0.2f);
+        brush.buildUp = true; // les rôles s'échangent
+        type(6);
+        QVERIFY(brush.flow == 0.6f && brush.opacity == 1.0f);
+        brush.buildUp = false;
+        w.setTool(Tool::Move);
+        d.layer(0).background = false;
+        type(5);
+        QCOMPARE(int(d.layer(0).opacity), 127); // 50 %
+        type(3, 1000, Qt::ShiftModifier);
+        QCOMPARE(int(d.layer(0).fillOpacity), 76); // 30 %
+        QCOMPARE(brush.opacity, 1.0f);
+        w.setTool(Tool::Gradient);
+        type(8);
+        QCOMPARE(w.tools().gradient.opacity, 80);
+    }
 
     // Où part un trait droit (Maj + clic), et ce que refusent le Pinceau et la Gomme (PhotoCraft #31941, #28494, #31937, #31702)
     void brushLineAndRefusals()
@@ -49711,6 +49760,44 @@ private slots:
             QVERIFY(now[0] == was[0] && now[2] == was[2]);
         }
     }
+
+    // Pinceau de réglage : un calque de réglage sans masque refuse, et la couleur choisie par l'utilisateur peint son gris
+    // (PhotoCraft #31669, #31172)
+    void adjustmentBrushColors()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto click = [&](double x, double y) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x, y}).toPoint()); };
+        w.setTool(Tool::AdjustmentBrush);
+        w.tools().adjustmentBrush.brush = {.size = 10, .hardness = 1};
+        w.tools().adjustmentBrush.brush.smoothing.amount = 0;
+        click(20.5, 20.5);
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.layer(1).mask->value(20, 20), uint8_t(255));
+        w.tools().foreground = QColor(128, 128, 128);
+        emit w.toolBox()->colorWell()->changed();
+        click(50.5, 20.5);
+        QCOMPARE(d.layerCount(), 2);
+        QVERIFY(std::abs(int(d.layer(1).mask->value(50, 20)) - 128) <= 1);
+        QCOMPARE(w.tools().foreground, QColor(128, 128, 128));
+        // Sans masque : un message, rien ne change
+        d.layer(1).mask.reset();
+        s->setEditingMask(false);
+        s->commit(QStringLiteral("Supprimer le masque"));
+        const int step = s->history().index();
+        QSignalSpy told(canvas, &CanvasWidget::message);
+        click(70.5, 20.5);
+        QCOMPARE(s->history().index(), step);
+        QCOMPARE(d.layerCount(), 2);
+        QVERIFY(told.count() > 0 && told.last()[0].toString().contains(QStringLiteral("masque de fusion")));
+    }
+
     void adjustmentBrush()
     {
         MainWindow w;

@@ -1487,6 +1487,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     widenFields(this);
 }
 
+void LayersPanel::typeOpacity(int percent, bool fill)
+{
+    QSpinBox* field = fill ? fill_ : opacity_;
+    if (field->value() != percent) return field->setValue(percent);
+    emit field->valueChanged(percent); // plusieurs calques choisis : les autres peuvent différer
+}
+
 // L'œil d'un filtre dynamique, ou de tous (−1), dans une action
 void LayersPanel::recordFilterEye(const img::Document& doc, int layer, int filter, bool on)
 {
