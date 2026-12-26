@@ -8587,7 +8587,8 @@ void MainWindow::layerVia(bool cut)
     Session* s = idleSession();
     if (!s) return;
     if (!s->layerVia(cut, s->docColor(toRgba8(tools_.background))) && (s->doc().hasSelection() || cut))
-        QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
+        QMessageBox::warning(this, QStringLiteral("Imagine"), s->viaLocked(cut) ? tr("Impossible : le calque « %1 » est verrouillé.").arg(QString::fromStdString(s->doc().activeLayer()->name))
+                                                                                : tr("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
 }
 
 void MainWindow::fillWith(const QColor& color)

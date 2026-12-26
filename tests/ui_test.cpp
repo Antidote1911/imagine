@@ -41763,6 +41763,15 @@ private slots:
                 s.undo();
             }
             QVERIFY(!s.doc().hasSelection());
+            // Tout verrouiller refuse la copie de pixels sélectionnés, pas celle du calque entier (PhotoCraft #30556)
+            s.doc().layer(1).locks = img::LockAll;
+            QVERIFY(s.layerVia(false, blue) && s.doc().activeLayer()->locks == 0);
+            s.undo();
+            rect(s, 0, 0, 16, 32);
+            s.doc().layer(1).locks = img::LockAll; // Annuler l'a rendu à l'état commis
+            QVERIFY(!s.layerVia(false, blue) && s.viaLocked(false));
+            s.doc().layer(1).locks = 0;
+            s.deselect();
             // Le nom de l'état : plusieurs calques et un groupe se dupliquent (PhotoCraft #30551)
             const auto label = [&] { return s.history().label(s.history().index()); };
             QVERIFY(s.layerVia(false, blue));

@@ -537,6 +537,7 @@ public:
         double opacity = -1; // en %
         int blend = -1, color = -1;
     };
+    bool viaLocked(bool cut) const; // Calque par Copier refusé : le calque verrouille tout
     bool layerVia(bool cut, img::Rgba8 background, bool pixels = false) { return layerVia(cut, background, pixels, ViaLook()); }
     bool layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look);
     // Fichier › Scripts : rend le nombre de calques supprimés ou de masques aplatis (rien : pas d'état d'historique)

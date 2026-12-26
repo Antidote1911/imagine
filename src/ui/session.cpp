@@ -9246,6 +9246,14 @@ int Session::flattenAllMasks()
     return n;
 }
 
+// Copier des pixels sélectionnés demande un calque sans Tout verrouiller à lui ; le verrou d'un groupe parent ne compte pas
+// (PhotoCraft #30556)
+bool Session::viaLocked(bool cut) const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    return !cut && doc_.hasSelection() && layer && (layer->locks & img::LockAll);
+}
+
 bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLook& look)
 {
     const auto dress = [&look](img::Layer& l) {
@@ -9262,7 +9270,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
     const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : several ? tr("Dupliquer les calques") : group ? tr("Dupliquer le calque") : tr("Calque par Copier");
     if ((!doc_.hasSelection() || wholeShape) && !cut) {
         if (!doc_.duplicateSelected(copySuffix())) return false;
-        if (wholeShape) doc_.activeLayer()->locks = 0;
+        for (const int i : doc_.selectedLayers()) doc_.layer(i).locks = 0; // la copie n'est pas verrouillée (PhotoCraft)
         dress(*doc_.activeLayer());
         emit layersChanged();
         emit pixelsChanged(docRect());
@@ -9276,7 +9284,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
         img::rasterizeShapeStroke(*drawn, doc_.bounds());
         layer = &*drawn;
     }
-    if (!layer->hasPixels() || (cut && layer->pixelsLocked())) return false;
+    if (!layer->hasPixels() || (cut && layer->pixelsLocked()) || viaLocked(cut)) return false;
     const img::Mask sel = doc_.selection();
     const img::Rect area = (sel.empty() ? layer->bounds() : sel.bounds()).intersected(doc_.bounds());
     if (area.empty()) return false;
