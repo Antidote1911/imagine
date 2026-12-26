@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 class BrushMenu final : public QMenu {
@@ -365,8 +366,9 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const int rank = tools_->brushPresetRank(t);
         markBrushPreset(list, initial, rank);
         const QPersistentModelIndex selected(list->currentIndex());
-        menu->restore = [this, list, t, initial, rank, selected, saved = tools_->activeBrush(), toolPreset = tools_->toolPreset] {
+        menu->restore = [this, list, t, initial, rank, selected, saved = tools_->activeBrush(), toolPreset = tools_->toolPreset, mode = tools_->eraserMode] {
             if (tools_->tool != t) return;
+            if (t == Tool::Eraser && mode != std::exchange(tools_->eraserMode, mode)) ++tools_->lineBreaks;
             tools_->activeBrush() = saved;
             if (initial.empty()) tools_->brushPresets.erase(t);
             else tools_->brushPresets[t] = initial;

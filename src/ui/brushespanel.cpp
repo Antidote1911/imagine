@@ -497,6 +497,7 @@ void BrushLibrary::readSettings()
                 const QColor foreground(m.value(QStringLiteral("foreground")).toString());
                 if (foreground.isValid()) p.foreground = toRgba8(foreground);
                 p.pattern = m.value(QStringLiteral("pattern")).toString().toStdString();
+                if (m.contains(QStringLiteral("eraserPencil"))) p.eraserPencil = m.value(QStringLiteral("eraserPencil")).toBool();
                 const auto brush = m.value(QStringLiteral("brush")).toMap();
                 brushFromMap(brush, p.brush);
                 p.brush.aliased = m.value(QStringLiteral("aliased")).toBool();
@@ -567,6 +568,7 @@ void BrushLibrary::save() const
         if (const auto& c = p.foreground)
             m.insert(QStringLiteral("foreground"), QColor(c->r, c->g, c->b, c->a).name(QColor::HexArgb));
         if (!p.pattern.empty()) m.insert(QStringLiteral("pattern"), QString::fromStdString(p.pattern));
+        if (p.eraserPencil) m.insert(QStringLiteral("eraserPencil"), *p.eraserPencil);
         m.insert(QStringLiteral("aliased"), p.brush.aliased);
         img::BrushSettings brush = p.brush;
         // Les formes d’une même bibliothèque partagent souvent une grande pointe. Seule la première en garde les octets.

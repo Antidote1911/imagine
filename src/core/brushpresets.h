@@ -20,6 +20,7 @@ struct BrushPreset {
     std::vector<std::string> folder{};  // sous-dossiers de la bibliothèque, du parent vers l’enfant
     std::string pattern{};              // « Inclure le motif » : celui du Tampon de motif, par identifiant ou par nom (PhotoCraft #28230)
     std::optional<Rgba8> foreground{};  // couleur droite d'un outil prédéfini converti avec sa couleur
+    std::optional<bool> eraserPencil{}; // faite avec la Gomme et ses réglages : son mode, Crayon ou Pinceau (PhotoCraft #28241)
 };
 
 const std::vector<BrushPreset>& builtinBrushPresets();

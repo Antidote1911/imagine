@@ -1051,6 +1051,10 @@ struct ToolState {
         if (tool == Tool::Pencil) b.aliased = true; // toute forme est nette avec le Crayon
         if (tool == Tool::PatternStamp && !preset.pattern.empty()) takeStampPattern(preset.pattern);
         if (const auto& c = preset.foreground) foreground = QColor(c->r, c->g, c->b, c->a);
+        if (tool == Tool::Eraser && preset.eraserPencil && preset.capturesToolSettings) {
+            const EraserMode mode = *preset.eraserPencil ? EraserMode::Pencil : EraserMode::Brush;
+            if (mode != std::exchange(eraserMode, mode)) ++lineBreaks;
+        }
         if (tool == Tool::Remove) {
             b.shapeDynamics.size.control = img::BrushControl::Off;
             b.pressureSize = pressure; // seul le bouton de la barre d’options pilote la taille sur cet outil

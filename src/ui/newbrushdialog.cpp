@@ -138,6 +138,7 @@ img::BrushPreset NewBrushDialog::preset() const
         const img::Pattern& pattern = tools_.stampPattern();
         p.pattern = pattern.id.empty() ? pattern.name : pattern.id;
     }
+    if (p.capturesToolSettings && tools_.tool == Tool::Eraser && tools_.eraserMode != EraserMode::Block) p.eraserPencil = tools_.eraserMode == EraserMode::Pencil;
     return p;
 }
 

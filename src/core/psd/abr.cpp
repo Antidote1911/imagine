@@ -694,7 +694,7 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
         d.with("toolOptions", Value::obj(Descriptor("PbTl").with("brushPreset", Value::boolean(true)).with("flow", Value::integer(wholePercent(paint.flow)))));
         report.faint = true;
     }
-    report.unsupportedTool |= b.aliased || b.square || (b.buildUp && b.buildUpRate != 10);
+    report.unsupportedTool |= b.aliased || b.square || (b.buildUp && b.buildUpRate != 10) || p.eraserPencil;
     const auto curved = [](bool on, std::initializer_list<const BrushDynamic*> all) {
         return on && std::any_of(all.begin(), all.end(), [](const BrushDynamic* v) { return v->control != BrushControl::Off && !v->curve.linear(); });
     };

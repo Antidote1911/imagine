@@ -80194,6 +80194,43 @@ private slots:
         lib.reset();
     }
 
+    // Une forme faite avec la Gomme et ses réglages en rend le mode (PhotoCraft #28241)
+    void eraserModeInABrushPreset()
+    {
+        QSettings().remove(QStringLiteral("newBrush"));
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("newBrush")); });
+        ToolState t;
+        t.tool = Tool::Eraser;
+        t.eraserMode = EraserMode::Pencil;
+        img::BrushPreset kept;
+        {
+            NewBrushDialog d(t);
+            d.findChild<QLineEdit*>(QStringLiteral("newBrushName"))->setText(QStringLiteral("Gomme nette"));
+            d.findChild<QCheckBox*>(QStringLiteral("newBrushOptions"))->setChecked(true);
+            kept = d.preset();
+            QCOMPARE(kept.eraserPencil, std::optional(true));
+            d.findChild<QCheckBox*>(QStringLiteral("newBrushOptions"))->setChecked(false);
+            QVERIFY(!d.preset().eraserPencil);
+        }
+        BrushLibrary& lib = BrushLibrary::instance();
+        lib.reset();
+        lib.add(kept);
+        lib.reload(); // le fichier de la bibliothèque le garde
+        const img::BrushPreset read = *lib.at(lib.count() - 1);
+        lib.reset();
+        QCOMPARE(read.name, std::string("Gomme nette"));
+        QCOMPARE(read.eraserPencil, std::optional(true));
+        for (const EraserMode mode : {EraserMode::Brush, EraserMode::Block}) {
+            t.eraserMode = mode;
+            t.pickBrushPreset(read);
+            QCOMPARE(t.eraserMode, EraserMode::Pencil);
+        }
+        t.tool = Tool::Brush; // un autre outil la prend sans toucher à la gomme
+        t.eraserMode = EraserMode::Brush;
+        t.pickBrushPreset(read);
+        QCOMPARE(t.eraserMode, EraserMode::Brush);
+    }
+
     // Boîte Nouvelle forme prédéfinie (PhotoCraft, brush_preset_dialog.rs) : nom proposé, noms refusés, ce que la forme
     // retient ; puis Créer un groupe et Supprimer
     void newBrushPresetPlace()
