@@ -10,6 +10,7 @@
 namespace img {
 
 struct Displacement; // filter.h
+struct DepthLink;    // depthlink.h
 enum class SampleType : uint8_t;
 
 enum class SharpenBlur : uint8_t { Gaussian, Lens, Motion };
@@ -44,6 +45,8 @@ struct FilterLayer {
     // Dispersion : la carte et son lien vers un calque (échelles dans params) ; vide : ce qui se trouve sous le calque. La
     // place de la carte se compte depuis celle du calque.
     std::shared_ptr<const Displacement> displacement;
+    // Flou de l'objectif : sa carte de profondeur, une couche alpha ou un masque du document
+    std::shared_ptr<const DepthLink> depth;
 
     // La suite de params, pour les filtres de plus de trois réglages (moreCount), dans l'ordre :
     // Flou optimisé : rayon, seuil, qualité, mode ; Personnalisé : échelle, décalage, 25 coefficients par lignes
@@ -51,7 +54,7 @@ struct FilterLayer {
     // Pointillisme : cellule, couleur du fond (RVB affiché, de 0 à 1)
     // Réduction du bruit : intensité, détails, couleur, accentuation, JPEG, Avancé, puis intensité et détails de chaque couche
     // Peinture à l'huile : stylisation, propreté, échelle, poils, éclairage, angle, brillance
-    // Flou de l'objectif : rayon, forme (0 : triangle), courbure, rotation, source (1 : transparence), distance focale,
+    // Flou de l'objectif : rayon, forme (0 : triangle), courbure, rotation, source (1 : transparence, 2 : depth), distance focale,
     // inverser, luminosité, seuil, bruit, gaussien, monochromatique
     std::vector<float> more{};
     static size_t moreCount(Kind kind);

@@ -175,6 +175,11 @@ LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkVi
     return displaced(base, std::move(now), view);
 }
 
+struct LiveLinks::KeptRender {
+    uint64_t uid;
+    FilterMaskRender render;
+};
+
 void LiveLinks::giveFilters(const Document& base, Document& now, const std::vector<std::pair<uint64_t, uint64_t>>& pairs, uint64_t refiltered)
 {
     std::vector<KeptFilters> used;
@@ -182,6 +187,21 @@ void LiveLinks::giveFilters(const Document& base, Document& now, const std::vect
         cancellationPoint();
         const int from = layerIndex(now, pair.first), to = layerIndex(now, pair.second);
         if (from < 0 || to < 0) continue;
+        std::optional<LayerMask> mask = pair.first == refiltered ? dueFilterMask(now, from, to) : std::nullopt;
+        if (mask && hasMockup(now.layer(to))) mask.reset();
+        if (mask) { // le masque filtrant se peint : l'autre objet n'a que lui à redoser
+            Layer& l = now.layer(to);
+            changeSmartFilters(l, now.bounds(), [](SmartObject&) {}); // déplacé depuis son dernier rendu, il repart de sa place
+            auto at = std::ranges::find_if(renders_, [&](const auto& k) { return k->uid == pair.second; });
+            if (at != renders_.end() && !(*at)->render.fits(l, now.bounds())) renders_.erase(at), at = renders_.end();
+            if (at == renders_.end()) {
+                auto fresh = std::make_shared<KeptRender>(pair.second, FilterMaskRender(l, now.bounds()));
+                fresh->render.prepare();
+                at = renders_.insert(renders_.end(), std::move(fresh));
+            }
+            l = (*at)->render.render(std::move(l), std::move(*mask));
+            continue;
+        }
         if (pair.first == refiltered || pair.second == refiltered) { // d'autres filtres à chaque calcul
             shareFilters(now, pair);
             continue;

@@ -1,5 +1,6 @@
 #include "propertylink.h"
 #include "adjust.h"
+#include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
 #include "fill.h"
@@ -42,7 +43,7 @@ bool sharable(const Layer& a, const Layer& b, SharedProperty part)
     case ShareBlend: return !a.artboard && !b.artboard;
     case ShareSettings:
         if (a.adjustment && b.adjustment) return a.adjustment->kind == b.adjustment->kind;
-        if (a.filterLayer && b.filterLayer) return a.filterLayer->kind == b.filterLayer->kind && !hasDisplaceLink(a) && !hasDisplaceLink(b);
+        if (a.filterLayer && b.filterLayer) return a.filterLayer->kind == b.filterLayer->kind && !hasDisplaceLink(a) && !hasDisplaceLink(b) && !hasDepthLink(a) && !hasDepthLink(b);
         return a.fill && b.fill;
     case ShareFilters:
     case ShareFilterMask: return a.smart && b.smart;
@@ -430,6 +431,19 @@ std::vector<int> propertyLinkTargets(const Document& doc)
             if (std::ranges::find(out, i) == out.end()) out.push_back(i);
     std::ranges::sort(out);
     return out;
+}
+
+std::optional<LayerMask> dueFilterMask(const Document& doc, int from, int to)
+{
+    if (from == to || !doc.layer(from).smart || !doc.layer(to).smart) return std::nullopt;
+    const FiltersDue due = filtersDue(doc, from, to);
+    std::optional<LayerMask> mask = due.mask && !due.list ? filterMaskOf(doc.layer(from)) : std::nullopt;
+    if (mask) {
+        const Shift by = objectOffset(doc.layer(from), doc.layer(to));
+        mask->x += by.x;
+        mask->y += by.y;
+    }
+    return mask;
 }
 
 bool shareFilters(Document& doc, const std::pair<uint64_t, uint64_t>& fromTo, bool render)

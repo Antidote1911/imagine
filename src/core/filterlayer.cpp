@@ -1,5 +1,6 @@
 #include "filterlayer.h"
 
+#include "depthlink.h"
 #include "displacelink.h"
 #include "filter.h"
 #include "parallel.h"
@@ -69,7 +70,7 @@ bool FilterLayer::valid() const
     const auto [a, b, c] = params;
     const auto integer = [](float v, float lo, float hi) { return v >= lo && v <= hi && v == std::floor(v); };
     const auto within = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
-    if (kind >= Count || more.size() != moreCount(kind) || (displacement && kind != Displace) || (!seeded() && seed)) return false;
+    if (kind >= Count || more.size() != moreCount(kind) || (displacement && kind != Displace) || (depth != nullptr) != (kind == LensBlur && more[1] == 2) || (!seeded() && seed)) return false;
     if (kind != SmartSharpen && (tones != SharpenTones{} || remove != SharpenBlur::Gaussian)) return false;
     if (remove > SharpenBlur::Motion || angle < -180 || angle > 180 || (remove != SharpenBlur::Motion && angle != 0)) return false;
     switch (kind) {
@@ -106,7 +107,7 @@ bool FilterLayer::valid() const
         return within(a, 0.1f, 10) && within(b, 0, 10) && within(c, 0.1f, 10) && within(more[0], 0, 10) && integer(more[1], 0, 1) && within(more[2], -180, 180) &&
             within(more[3], 0, 10);
     case LensBlur:
-        return within(a, 0, 100) && integer(b, 0, 5) && within(c, 0, 100) && within(more[0], 0, 360) && integer(more[1], 0, 1) && within(more[2], 0, 255) &&
+        return within(a, 0, 100) && integer(b, 0, 5) && within(c, 0, 100) && within(more[0], 0, 360) && integer(more[1], 0, 2) && within(more[2], 0, 255) &&
             integer(more[3], 0, 1) && within(more[4], 0, 100) && within(more[5], 0, 255) && within(more[6], 0, 100) && integer(more[7], 0, 1) && integer(more[8], 0, 1);
     default: return a == 0 && b == 0 && c == 0;
     }
@@ -247,6 +248,7 @@ FilterLayer FilterLayer::reduced(double scale) const
     case LensBlur:
         a *= k;
         out.more[6] *= k;
+        if (depth) out.depth = reducedDepth(*depth, scale);
         break;
     default: break; // sans longueur, ou d'un motif qui n'a de sens qu'en pleine taille
     }
@@ -323,7 +325,7 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
         l.blades = static_cast<int>(b) + 3;
         l.curvature = c;
         l.rotation = more[0];
-        l.depth = more[1] != 0 ? LensSpec::Depth::Transparency : LensSpec::Depth::None;
+        l.depth = more[1] == 1 ? LensSpec::Depth::Transparency : depth ? LensSpec::Depth::Map : LensSpec::Depth::None;
         l.focal = more[2];
         l.invert = more[3] != 0;
         l.brightness = more[4];
@@ -333,7 +335,8 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
         l.mono = more[8] != 0;
         l.seed = seed;
         std::vector<float> black; // sans couche noire : les valeurs au-delà du blanc restent, en 32 bits
-        lensBlur(px, black, {ColorMode::Rgb, sample}, w, h, area.x, area.y, l);
+        const std::vector<float> map = depth ? depth->read(area, x, y) : std::vector<float>();
+        lensBlur(px, black, {ColorMode::Rgb, sample}, w, h, area.x, area.y, l, depth ? &map : nullptr);
         break;
     }
     case Count: break;

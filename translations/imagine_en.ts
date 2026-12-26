@@ -26937,6 +26937,14 @@ Do you want to continue?</translation>
         <source>Profondeur BMP :</source>
         <translation>BMP Depth:</translation>
     </message>
+    <message>
+        <source>Masque du calque « %1 »</source>
+        <translation>Mask of layer &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>Dernière carte lue</source>
+        <translation>Last depth map read</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

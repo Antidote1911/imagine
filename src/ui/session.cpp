@@ -4,6 +4,7 @@
 #include "autooptions.h"
 #include "diagnostics.h"
 
+#include "core/depthlink.h"
 #include "core/displacelink.h"
 #include "core/dynamicmask.h"
 #include "core/memory.h"
@@ -94,6 +95,7 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
     img::adoptDynamicMasks(doc_);  // de même, l'image que suivent les masques dynamiques
     img::adoptDisplaceLinks(doc_); // et les calques que suivent les cartes de Dispersion
+    img::refreshDepthLinks(doc_);
     for (auto signal : {&Session::historyChanged, &Session::titleChanged, &Session::layersChanged, &Session::pathsChanged, &Session::selectionChanged})
         connect(this, signal, this, &Session::endNudges);
     liveFilterMaskTimer_.setSingleShot(true);
@@ -1463,6 +1465,8 @@ void Session::commit(const QString& label, img::History::Change change)
     img::dropLostSymmetry(doc_); // le tracé de la symétrie de peinture supprimé, ou sans plus aucun axe
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
+    // Le flou de l'objectif d'un calque de filtre suit la couche ou le masque qui lui sert de carte
+    if (const img::Rect r = img::refreshDepthLinks(doc_); !r.empty()) emit pixelsChanged(toQRect(r));
     // Les masques dynamiques et les cartes de Dispersion prises dans le document suivent leurs calques : dans cet état, ou
     // juste après lui
     bool linksLater = false;
@@ -11039,7 +11043,7 @@ void Session::setHistoryLimit(int states)
 // Les cartes de Dispersion prises dans l'arrière-plan suivent le calque qu'il devient, et l'inverse
 static void retargetLinks(img::Document& doc, uint64_t from, uint64_t to)
 {
-    if (!img::hasDisplaceLinks(doc)) return;
+    if (!img::hasDisplaceLinks(doc) && !img::hasDepthLinks(doc)) return;
     std::vector<img::Layer> layers = doc.layers();
     img::remapDisplaceLinks(layers, {{from, to}});
     for (int i = 0; i < doc.layerCount(); ++i) doc.layer(i) = std::move(layers[static_cast<size_t>(i)]);

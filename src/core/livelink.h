@@ -44,7 +44,7 @@ struct LiveMoment {
     std::vector<Layer> before; // ces calques dans l'état d'historique précédent ; vide : rien à transmettre
     LinkMoment moment = {};
     bool filters = true; // les filtres dynamiques liés sont prêts pour cet autre fil
-    // Le geste change les filtres dynamiques de cet objet, que base ne connaît pas encore
+    // Le geste change les filtres dynamiques ou le masque filtrant de cet objet, que base ne connaît pas encore
     uint64_t refiltered = 0;
     // Les vues ne montrent pas ce que le geste fait de ce calque : il est rendu avec les autres, ses pixels et ses masques seuls
     uint64_t unseen = 0;
@@ -73,6 +73,8 @@ private:
         Layer made;
     };
     std::vector<KeptFilters> filters_;
+    struct KeptRender; // un objet qui reçoit un masque filtrant pendant qu'on le peint : ses filtres se calculent une fois
+    std::vector<std::shared_ptr<KeptRender>> renders_;
     struct KeptMask { // un masque dynamique à jour dans area
         uint64_t uid;
         int rank;

@@ -1,6 +1,7 @@
 #include "smartobject.h"
 
 #include "colormanage.h"
+#include "depthlink.h"
 #include "displacelink.h"
 #include "propertylink.h"
 #include "fill.h"
@@ -1178,6 +1179,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     sub.resolution = doc.resolution;
     const int count = static_cast<int>(inner.size());
     freezeBelowLinks(inner); // le dessous n'est plus le même
+    freezeDepthLinks(inner);
     settlePropertyLinks(inner);
     sub.restore(std::move(inner), count - 1);
     // Tout ce que les calques montrent, même hors de la zone de travail, et la portée de leurs styles

@@ -11,7 +11,9 @@
 #include "shapepicker.h"
 
 #include "core/channels.h"
+#include "core/depthlink.h"
 #include "core/displacelink.h"
+#include "core/dynamicmask.h"
 #include "core/fileformat.h"
 #include "core/frequency.h"
 #include "core/geometry.h"
@@ -108,6 +110,8 @@ struct FilterLayerEdit {
     };
     std::shared_ptr<std::optional<Shown>> shown = std::make_shared<std::optional<Shown>>();
     QPointer<CanvasWidget> view = nullptr; // la vue qui montre l'aperçu
+    std::function<void()> loaded = {};    // les champs montrent le réglage : à compléter avec ce qui n'est pas un nombre
+    std::function<void()> settled = {};   // de même après leur lecture
 
     // L'image sous le calque et ce qui la montre filtrée ; partial : le calque ne fait que filtrer, sous son masque
     LiveTarget target(CanvasWidget* canvas) const
@@ -236,6 +240,7 @@ struct FilterLayerEdit {
                 else if (qobject_cast<QGroupBox*>(w)) // un choix : le rang du bouton coché
                     if (const auto buttons = w->findChildren<QRadioButton*>(); v >= 0 && v < static_cast<float>(buttons.size())) buttons[static_cast<int>(v)]->setChecked(true);
             }
+            if (loaded) loaded();
         }
         const auto read = [&] {
             size_t i = 0;
@@ -255,6 +260,7 @@ struct FilterLayerEdit {
                         if (buttons[k]->isChecked()) v = static_cast<float>(k);
                 }
             }
+            if (settled) settled();
             trial.layer(index).filterLayer = std::make_shared<const img::FilterLayer>(filter);
         };
         auto* const canvas = qobject_cast<CanvasWidget*>(imagepick::view());
@@ -1757,6 +1763,12 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     return r;
 }
 
+static bool sameDepthSource(const img::Document& doc, const img::DepthLink& a, const img::DepthLink& b)
+{
+    if (a.source != b.source || a.source == img::DepthLink::Source::Frozen) return false;
+    return a.source == img::DepthLink::Source::Mask ? a.layer == b.layer : img::depthChannel(doc, a) == img::depthChannel(doc, b);
+}
+
 static std::optional<LastFilter> configureLensBlur(QWidget* parent, Session* session, CanvasWidget* view, FilterLayerEdit* layer)
 {
     // La boîte de Photoshop, dans son ordre : Aperçu, Carte de profondeur (Source, Distance focale du flou,
@@ -1767,9 +1779,35 @@ static std::optional<LastFilter> configureLensBlur(QWidget* parent, Session* ses
     // Garder les tuiles d'origine. Une seule carte à la fois est dépliée, à sa précision native.
     const auto original = session->paintTargetBeforePreview();
     std::vector<std::pair<QString, img::LayerMask>> maps;
-    // Un calque de filtre ne garde pas d'image : la carte y est seulement la transparence de ce qui est sous lui
-    if (const img::Layer* l = doc.activeLayer(); !layer && l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), img::mergedMask(*l->mask, doc.bounds()));
-    for (const img::AlphaChannel& c : layer ? std::vector<img::AlphaChannel>() : doc.channels) maps.emplace_back(QString::fromStdString(c.name), c.plane);
+    // Un calque de filtre suit sa carte, tant qu'elle est dans le document : une couche alpha, son masque ou celui d'un autre calque
+    std::vector<std::shared_ptr<const img::DepthLink>> links;
+    if (layer) {
+        const img::Document& in = layer->trial;
+        const img::Layer& own = in.layer(layer->index);
+        const std::shared_ptr<const img::DepthLink> now = layer->filter.depth;
+        const auto add = [&](const QString& name, img::DepthLink::Source from, const std::string& channel, uint64_t uid) {
+            if (auto link = img::depthLink(in, from, channel, uid, own.x, own.y)) {
+                if (now && sameDepthSource(in, *link, *now)) link = now; // la même : rien ne change
+                maps.emplace_back(name, link->values);
+                links.push_back(std::move(link));
+            }
+        };
+        const auto usable = [](const img::Layer& l) { return l.mask && !img::hasDynamicMask(l); };
+        if (usable(own)) add(QObject::tr("Masque de fusion"), img::DepthLink::Source::Mask, {}, own.uid);
+        for (const img::AlphaChannel& c : in.channels)
+            if (!c.quickMask) add(QString::fromStdString(c.name), img::DepthLink::Source::Alpha, c.name, 0);
+        for (int i = in.layerCount() - 1; i >= 0; --i)
+            if (const img::Layer& l = in.layer(i); i != layer->index && usable(l)) add(QObject::tr("Masque du calque « %1 »").arg(QString::fromStdString(l.name)), img::DepthLink::Source::Mask, {}, l.uid);
+        if (now && std::ranges::find(links, now) == links.end()) {
+            img::LayerMask shown(0); // à la place où le calque la lit
+            img::writeCoverage(shown.pixels, in.color.format.sample, in.bounds(), now->read(in.bounds(), own.x, own.y).data());
+            maps.emplace_back(QObject::tr("Dernière carte lue"), std::move(shown));
+            links.push_back(now);
+        }
+    } else {
+        if (const img::Layer* l = doc.activeLayer(); l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), img::mergedMask(*l->mask, doc.bounds()));
+        for (const img::AlphaChannel& c : doc.channels) maps.emplace_back(QString::fromStdString(c.name), c.plane);
+    }
     std::shared_ptr<std::vector<float>> depthMap;
     int loaded = -1;
     const auto readDepth = [&](int src) {
@@ -1913,6 +1951,17 @@ static std::optional<LastFilter> configureLensBlur(QWidget* parent, Session* ses
         });
     };
     dlg.setPreviewFilter([&] { return makeFilter(session, build(true)); });
+    if (layer) {
+        layer->loaded = [&] {
+            if (!layer->filter.depth) return;
+            source->setCurrentIndex(2 + static_cast<int>(std::ranges::find(links, layer->filter.depth) - links.begin()));
+        };
+        layer->settled = [&] {
+            const int src = source->currentIndex();
+            layer->filter.depth = src >= 2 ? links[static_cast<size_t>(src - 2)] : nullptr;
+            layer->filter.more[1] = static_cast<float>(std::min(src, 2));
+        };
+    }
     const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [&] { return build(false); }, layer,
                              {radius, shape, curvature, rotation, source, focal, invert, brightness, threshold, noise, gaussian, mono});
     if (r) {

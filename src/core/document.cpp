@@ -5,6 +5,7 @@
 #include "pixelkinds.h"
 #include "blendnative.h"
 #include "clarity.h"
+#include "depthlink.h"
 #include "displacelink.h"
 #include "propertylink.h"
 #include "dynamicmask.h"
@@ -168,6 +169,7 @@ bool Document::insertLayers(std::vector<Layer> copies, int into)
     clearSelected();
     // Venu d'un autre document, un objet ne suit plus ce qui se trouvait sous lui
     if (std::ranges::any_of(copies, hasDisplaceLink) && std::ranges::none_of(copies, [&](const Layer& l) { return layerIndex(*this, l.uid) >= 0; })) freezeBelowLinks(copies);
+    if (std::ranges::any_of(copies, hasDepthLink) && std::ranges::none_of(copies, [&](const Layer& l) { return layerIndex(*this, l.uid) >= 0; })) freezeDepthLinks(copies);
     if (grayOnly(color)) paintHueMasks(copies);
     std::unordered_map<uint64_t, uint64_t> ids;
     for (Layer& l : copies) {

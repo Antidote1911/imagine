@@ -78,6 +78,8 @@ struct LinkSpread {
 // Copie sur les calques liés ce qui a changé depuis before, les calques de l'état d'historique précédent
 LinkSpread spreadLinks(Document& doc, const std::vector<Layer>& before, const LinkMoment& moment = {});
 // Les filtres du premier calque et leur masque, selon ce que partage leur lien, passent au second ; render : le rendu avec
+// Si le lien ne doit donner que le masque filtrant : ce masque, à la place de l'autre objet
+std::optional<LayerMask> dueFilterMask(const Document& doc, int from, int to);
 bool shareFilters(Document& doc, const std::pair<uint64_t, uint64_t>& fromTo, bool render = true);
 
 // Lie ces calques, dont le calque actif, qui donne ses valeurs ; chacun quitte son ancien groupe. parts est réduit à commonParts.

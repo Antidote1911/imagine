@@ -1,4 +1,5 @@
 #include "history.h"
+#include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
 #include "parallel.h"
@@ -209,7 +210,7 @@ std::optional<Document> History::copyDocument(const Document& current, int i, bo
     if (copy.comps.lastState) remapComp(*copy.comps.lastState);
     for (auto& def : copy.variables.defs) remap(def.layer);
     for (auto& slice : copy.slices) remap(slice.layerUid);
-    if (hasDisplaceLinks(copy)) {
+    if (hasDisplaceLinks(copy) || hasDepthLinks(copy)) {
         std::vector<Layer> layers = copy.layers();
         remapDisplaceLinks(layers, ids);
         for (int k = 0; k < copy.layerCount(); ++k) copy.layer(k) = std::move(layers[static_cast<size_t>(k)]);
@@ -1341,6 +1342,10 @@ struct History::AwayTiles {
         for (const Layer& l : layers) {
             add(l.pixels);
             if (l.mask) l.mask->each([&](const LayerMask& m) { add(m.pixels); });
+            if (hasDepthLink(l) && seen.insert(l.filterLayer->depth.get()).second) {
+                add(l.filterLayer->depth->values.pixels);
+                if (l.filterLayer->depth->seen) l.filterLayer->depth->seen->each([&](const LayerMask& m) { add(m.pixels); });
+            }
             if (!l.smart || !seen.insert(l.smart.get()).second) continue;
             if (l.smart->filterMask) add(l.smart->filterMask->pixels);
             if (l.smart->contents && seen.insert(l.smart->contents.get()).second) add(l.smart->contents->layers(), l.smart->contents->channels);

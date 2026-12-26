@@ -109,10 +109,14 @@ void Session::startLive()
     const img::Document& doc = dropPreview_ ? *dropPreview_ : doc_; // glisser dans la pile : l'ordre que montrent les vues
     bool unseen = false;
     if (!floating_ && !dropPreview_) emit liveGestureAsked(unseen);
-    const auto rests = [&] { return !unseen && (hasShared_ || hasMasks_ ? img::restsAt(doc, *before) : img::staleDisplaceLinks(doc).empty()); };
+    // Le masque filtrant d'un objet lié se peint dans une copie, que l'objet ne reçoit qu'au relâchement
+    const img::Layer* const painted = hasShared_ && !floating_ && !dropPreview_ && editingFilterMask() ? doc_.activeLayer() : nullptr;
+    const bool masking = painted && painted->smart->filterMask && (painted->shared.parts & img::ShareFilterMask) &&
+                         filterMaskWork_->pixels.revision() != painted->smart->filterMask->pixels.revision();
+    const auto rests = [&] { return !masking && !unseen && (hasShared_ || hasMasks_ ? img::restsAt(doc, *before) : img::staleDisplaceLinks(doc).empty()); };
     if (floating_ ? floating_->outline || floating_->ofPath() : rests()) return dropLive();
     if (hasShared_ && !floating_) showSettings(img::sharedSettings(doc, *before));
-    if (!hasLinks_ && !hasMasks_ && !floating_ && !unseen && !img::sharesImages(doc, *before) && std::ranges::all_of(live_, quick)) return stopLive();
+    if (!masking && !hasLinks_ && !hasMasks_ && !floating_ && !unseen && !img::sharesImages(doc, *before) && std::ranges::all_of(live_, quick)) return stopLive();
     if (liveJob_ || liveRest_.isActive()) {
         liveAgain_ = true;
         return;
@@ -154,8 +158,19 @@ void Session::startLive()
                 for (int k = doc_.subtreeStart(b); k <= b; ++k) together.push_back(doc_.layer(k).uid);
     }
     job->moment.refiltered = job->views.gesture.filters;
+    if (masking && !job->views.gesture && job->moment.filters) {
+        img::LayerMask mask = *filterMaskWork_;
+        mask.pixels.setColor(img::coverageColor(doc_.color.format.sample));
+        job->moment.refiltered = painted->uid;
+        job->views.gesture.apply = [i = doc_.active(), smart = job->ready[static_cast<size_t>(doc_.active())], mask = std::move(mask)](img::Document& d) mutable {
+            img::Layer& l = d.layer(i);
+            img::fitCoverage(mask.pixels, d.color.format.sample, &smart->filterMask->pixels);
+            l.smart = std::move(smart);
+            img::changeSmartFilters(l, d.bounds(), [&](img::SmartObject& sm) { sm.filterMask = std::move(mask); });
+        };
+    }
     if (job->views.gesture.unseen) job->moment.unseen = doc_.activeLayer()->uid;
-    if (const img::Layer* l = std::as_const(doc_).activeLayer(); (shares || hasMasks_ || unseen) && !floating_ && !dropPreview_ && !allColorsTargeted() && alphaTarget() < 0 && l && l->hasPixels())
+    if (const img::Layer* l = std::as_const(doc_).activeLayer(); (shares || hasMasks_ || unseen) && !masking && !floating_ && !dropPreview_ && !allColorsTargeted() && alphaTarget() < 0 && l && l->hasPixels())
         if (const img::Layer* was = history_.currentLayer(l->uid)) {
             job->channels = *was;
             job->targets = colorTarget_;

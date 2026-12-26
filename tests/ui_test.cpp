@@ -75,6 +75,7 @@
 #include "core/renderart.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
+#include "core/depthlink.h"
 #include "core/displacelink.h"
 #include "core/filterlayer.h"
 #include "exportdialog.h"
@@ -2847,12 +2848,97 @@ private slots:
         suffix = QStringLiteral("blur.lensBlur");
         QVERIFY(revise([](QDialog* dlg) {
             auto* source = dlg->findChild<QComboBox*>(QStringLiteral("lensDepth"));
-            QCOMPARE(source->count(), 2); // pas de masque ni de couche alpha : le calque n'en garderait pas l'image
+            QCOMPARE(source->count(), 3); // le masque du calque même ; ni couche alpha, ni autre masque
             source->setCurrentIndex(1);
             dlg->findChild<QComboBox*>(QStringLiteral("lensShape"))->setCurrentIndex(0);
             dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lensFocal"))->setValue(77);
         }));
         QVERIFY(filter().params[1] == 0 && filter().more[1] == 1 && filter().more[2] == 77 && filter().seed);
+    }
+
+    // Le Flou de l'objectif d'un calque de filtre prend sa carte de profondeur dans une couche alpha ou un masque, et la suit
+    void filterLayerDepth()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 40, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        for (int x = 0; x < 300; x += 6) d.layer(0).pixels.fillRect({x, 0, 3, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Rayures"));
+        img::AlphaChannel alpha;
+        alpha.name = "Profondeur";
+        alpha.plane.pixels.fillRect({150, 0, 150, 40}, {255, 255, 255, 255});
+        d.channels.push_back(alpha);
+        s->commit(QStringLiteral("Couche"));
+        s->addLayer();
+        d.activeLayer()->mask.emplace(0);
+        d.activeLayer()->mask->pixels.fillRect({200, 0, 100, 40}, {255, 255, 255, 255});
+        d.activeLayer()->name = "Porteur";
+        s->commit(QStringLiteral("Masque"));
+        const auto blurred = [&](int x) {
+            uint8_t px[4 * 4] = {};
+            d.composite({x / 6 * 6 + 1, 20, 4, 1}, px, 16);
+            return std::abs(px[1] - px[13]) < 200; // d'une rayure au blanc
+        };
+        QStringList names;
+        const auto edit = [&](const char* command, const QString& source, bool ok = true) {
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                opened = true;
+                auto* list = dlg->findChild<QComboBox*>(QStringLiteral("lensDepth"));
+                names.clear();
+                for (int i = 0; i < list->count(); ++i) names << list->itemText(i);
+                names << list->currentText();
+                if (!source.isEmpty()) list->setCurrentIndex(list->findText(source));
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lensFocal"))->setValue(0);
+                if (ok) dlg->accept();
+                else dlg->reject();
+            });
+            w.command(QLatin1String(command))->trigger();
+            return opened;
+        };
+        QVERIFY(edit("layer.newFilterLayer.blur.lensBlur", QStringLiteral("Profondeur")));
+        QCOMPARE(names, (QStringList{QStringLiteral("Aucun(e)"), QStringLiteral("Transparence"), QStringLiteral("Masque de fusion"), QStringLiteral("Profondeur"),
+                                     QStringLiteral("Masque du calque « Porteur »"), QStringLiteral("Aucun(e)")}));
+        const int at = d.active();
+        const auto link = [&] { return d.layer(at).filterLayer->depth; };
+        QVERIFY(link() && link()->source == img::DepthLink::Source::Alpha && d.layer(at).filterLayer->more[1] == 2);
+        QVERIFY(!blurred(60) && blurred(240));
+        // Rouverte, la boîte montre la source ; OK sans rien changer ne change rien
+        int state = s->history().index();
+        QVERIFY(edit("layer.layerContentOptions", {}));
+        QCOMPARE(names.last(), QStringLiteral("Profondeur"));
+        QCOMPARE(s->history().index(), state);
+        // La couche peinte : l'image suit, l'annulation aussi
+        d.channels[0].plane.pixels.fillRect({0, 0, 300, 40}, {0, 0, 0, 255});
+        QSignalSpy drawn(s, &Session::pixelsChanged);
+        s->commit(QStringLiteral("Pinceau"));
+        QVERIFY(!blurred(60) && !blurred(240) && !drawn.isEmpty());
+        s->undo();
+        QVERIFY(!blurred(60) && blurred(240));
+        QVERIFY(edit("layer.layerContentOptions", QStringLiteral("Masque du calque « Porteur »")));
+        QVERIFY(link()->source == img::DepthLink::Source::Mask && !blurred(170) && blurred(240));
+        s->undo();
+        QVERIFY(link()->source == img::DepthLink::Source::Alpha && blurred(170));
+        // Son propre masque
+        QVERIFY(edit("layer.layerContentOptions", QStringLiteral("Masque de fusion")));
+        QVERIFY(link()->source == img::DepthLink::Source::Mask && link()->layer == d.layer(at).uid && blurred(60) && blurred(240));
+        s->undo();
+        // Couche supprimée : la carte reste, et la boîte la propose
+        d.channels.clear();
+        s->commit(QStringLiteral("Supprimer la couche"));
+        QVERIFY(!blurred(60) && blurred(240));
+        state = s->history().index();
+        QVERIFY(edit("layer.layerContentOptions", {}));
+        QCOMPARE(names.last(), QStringLiteral("Dernière carte lue"));
+        QCOMPARE(s->history().index(), state);
+        QVERIFY(!blurred(60) && blurred(240));
+        s->setUnsaved(false);
     }
 
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK
@@ -79667,7 +79753,7 @@ private slots:
         };
         QVERIFY(alike());
 
-        // Un trait sur le masque filtrant : l'autre objet le reçoit au relâchement
+        // Un trait sur le masque filtrant : l'autre objet le montre pendant le trait, et le reçoit au relâchement
         s->setEditingFilterMask(true);
         QVERIFY(s->editingFilterMask());
         w.tools().brush = startBrush(80, 1);
@@ -79677,11 +79763,18 @@ private slots:
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         const img::Layer bent = d.layer(2);
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(300, 450));
+        QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive(), 60000);
+        const img::Layer begun = s->shownDocument().layer(2);
+        QVERIFY(!sameValues(begun, bent) && sameValues(d.layer(2), bent));
         QTest::mouseMove(canvas, at(360, 480));
+        QTRY_VERIFY_WITH_TIMEOUT(!sameValues(s->shownDocument().layer(2), begun) && !s->computesLive(), 60000);
+        const img::Layer dosed = s->shownDocument().layer(2);
+        QCOMPARE(s->history().index(), start + 1);
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360, 480));
         QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
         QCOMPARE(s->history().index(), start + 2);
         QVERIFY(!sameValues(d.layer(2), bent) && alike());
+        QVERIFY(sameValues(d.layer(2), dosed)); // ce que le trait montrait
         QCOMPARE(int(img::placedFilterMask(d.layer(2)).value(960, 480)), 0);
         s->setEditingFilterMask(false);
         s->undo();

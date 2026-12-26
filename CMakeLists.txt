@@ -209,7 +209,7 @@ add_library(imagine_core STATIC
     src/core/smartadjustment.h src/core/smartadjustment.cpp
     src/core/smartwarp.h src/core/smartwarp.cpp
     src/core/mockup.h src/core/mockup.cpp
-    src/core/displacelink.h src/core/displacelink.cpp src/core/livelink.h src/core/livelink.cpp
+    src/core/displacelink.h src/core/displacelink.cpp src/core/depthlink.h src/core/depthlink.cpp src/core/livelink.h src/core/livelink.cpp
     src/core/dynamicmask.h src/core/dynamicmask.cpp
     src/core/propertylink.h src/core/propertylink.cpp
     src/core/blendcurves.h src/core/blendcurves.cpp

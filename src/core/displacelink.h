@@ -55,11 +55,12 @@ Rect takeRefreshed(std::vector<Layer>& layers, const Document& before, const Doc
 // À l'ouverture d'un fichier : les cartes enregistrées sont celles des calques tels qu'ils sont
 void adoptDisplaceLinks(Document& doc);
 
+// Ces deux-là suivent aussi les cartes de profondeur (depthlink.h)
 void remapDisplaceLinks(std::vector<Layer>& layers, const std::unordered_map<uint64_t, uint64_t>& ids);
 // Lecture d'un fichier : les liens y donnent le rang du calque plus un. Faux : un rang hors de la pile
 bool resolveDisplaceRanks(std::vector<Layer>& layers);
 void freezeBelowLinks(std::vector<Layer>& layers);
-void scaleDisplaceLinks(Document& doc, double sx, double sy); // Taille de l'image
+void scaleDisplaceLinks(Document& doc, double sx, double sy); // de même : Taille de l'image
 
 // Pour un format qui ne connaît pas le lien (PSD, TIFF) : la carte de 8 bits que le filtre étire sur tout ce qu'il lit.
 // Rend les calques changés

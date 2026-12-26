@@ -1,6 +1,7 @@
 #include "fileformat.h"
 #include "psd/psddata.h"
 
+#include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
 #include "propertylink.h"
@@ -32,8 +33,9 @@ namespace {
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés, la 4 les masques dynamiques, la 5 les plages de fusion par courbes, la 6 les liens par propriété, la 7 les filtres
-// ajoutés après la Dispersion, la 8 l'historique, la 9 les filtres de plus de trois réglages. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 11;
+// ajoutés après la Dispersion, la 8 l'historique, la 9 les filtres de plus de trois réglages, la 10 le lien
+// d'un masque filtrant, la 11 la carte de profondeur d'un Flou de l'objectif en calque de filtre. Un fichier porte la plus petite version qui suffit à le lire.
+constexpr uint32_t kVersion = 12;
 constexpr uint64_t kSliceRank = uint64_t{1} << 63;
 constexpr uint32_t kVersionWithHistory = 9; // au moins, pour un document qui garde son historique
 
@@ -1275,6 +1277,7 @@ std::optional<BlendCurves> readBlendCurves(Reader& c)
 // La version d'un document est la plus ancienne qui le montre juste
 uint32_t versionOf(const Document& doc)
 {
+    if (std::ranges::any_of(doc.layers(), hasDepthLink)) return 12;
     uint32_t version = sharesProperties(doc.layers()) ? 7 : hasBlendCurves(doc) ? 6 : 1;
     if (version == 7 && std::ranges::any_of(doc.layers(), [](const Layer& l) { return l.shared && (l.shared.parts & ShareFilterMask); })) return 11;
     for (const Layer& l : doc.layers()) {
@@ -1835,6 +1838,23 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
                 writeDisplaceLink(w, doc, *l.filterLayer->displacement, isStale);
                 w.endChunk(c);
             }
+            if (l.filterLayer->depth) {
+                const DepthLink& link = *l.filterLayer->depth;
+                const int channel = depthChannel(doc, link), layer = link.source == DepthLink::Source::Mask ? layerIndex(doc, link.layer) : -1;
+                const int rank = channel >= 0 ? channel + 1 : layer >= 0 && doc.layer(layer).mask ? layer + 1 : 0;
+                c = w.beginChunk("LFDP");
+                w.u8(static_cast<uint8_t>(rank ? link.source : DepthLink::Source::Frozen));
+                w.u32(static_cast<uint32_t>(rank));
+                if (!rank) {
+                    w.i32(link.x);
+                    w.i32(link.y);
+                    w.f64(link.scaleX);
+                    w.f64(link.scaleY);
+                    writeLayerMask(w, link.values);
+                }
+                w.endChunk(c);
+                if (!rank) writeCoverageTiles(w, "LFDN", link.values.pixels, doc.color.format.sample);
+            }
             if (l.filterLayer->remove != SharpenBlur::Gaussian) {
                 c = w.beginChunk("LSRM");
                 w.u8(static_cast<uint8_t>(l.filterLayer->remove));
@@ -2378,13 +2398,16 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 at = plainTiles.shared(std::move(at));
             });
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
-        } else if (is("LMNT") || is("LMNX") || is("ACNT") || is("LSFN")) {
-            const bool more = is("LMNX"), mask = more || is("LMNT"), filter = is("LSFN");
+        } else if (is("LMNT") || is("LMNX") || is("ACNT") || is("LSFN") || is("LFDN")) {
+            const bool more = is("LMNX"), mask = more || is("LMNT"), filter = is("LSFN"), depth = is("LFDN");
             if (more && (layers.empty() || !layers.back().mask || layers.back().mask->more.empty())) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
-            if (filter ? layers.empty() || !layers.back().smart || !layers.back().smart->filterMask : mask ? layers.empty() || !layers.back().mask : channels.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
+            if (depth ? layers.empty() || !hasDepthLink(layers.back()) : filter ? layers.empty() || !layers.back().smart || !layers.back().smart->filterMask : mask ? layers.empty() || !layers.back().mask : channels.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
             SmartObject sm;
             if (filter) sm = *layers.back().smart;
-            TileBuffer& px = filter ? sm.filterMask->pixels : more ? layers.back().mask->more.back().pixels : mask ? layers.back().mask->pixels : channels.back().plane.pixels;
+            FilterLayer lens;
+            DepthLink map;
+            if (depth) lens = *layers.back().filterLayer, map = *lens.depth;
+            TileBuffer& px = depth ? map.values.pixels : filter ? sm.filterMask->pixels : more ? layers.back().mask->more.back().pixels : mask ? layers.back().mask->pixels : channels.back().plane.pixels;
             px.setColor(coverageColor(color.format.sample));
             const std::shared_ptr<const DocumentColor>& exact = coverageColor(color.format.sample);
             const uint32_t tiles = exact ? c.u32() : 0;
@@ -2399,6 +2422,10 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             px.packGray();
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));
             if (filter) layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+            if (depth) {
+                lens.depth = std::make_shared<const DepthLink>(std::move(map));
+                layers.back().filterLayer = std::make_shared<const FilterLayer>(std::move(lens));
+            }
         } else if (is("LAYR")) {
             if (!haveHead) return fail(img::translate("core", "Le fichier est endommagé (en-tête manquant)."));
             Layer l;
@@ -2872,7 +2899,11 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             filter.seed = c.u32();
             filter.more.resize(FilterLayer::moreCount(filter.kind));
             for (float& v : filter.more) v = static_cast<float>(c.f64());
-            if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !filter.valid() ||
+            // La carte d'un Flou de l'objectif est dans le bloc suivant (LFDP)
+            const bool mapped = version >= 12 && filter.kind == FilterLayer::Kind::LensBlur && filter.more[1] == 2;
+            FilterLayer without = filter;
+            if (mapped) without.more[1] = 0;
+            if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !(mapped ? without : filter).valid() ||
                 (filter.kind == FilterLayer::Kind::Displace && version < 3) || (filter.kind > FilterLayer::Kind::Displace && version < 8) ||
                 (filter.kind > FilterLayer::Kind::NtscColors && version < 10))
                 return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
@@ -2887,6 +2918,30 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             d.vertical = static_cast<int>(filter.params[1]);
             if (!readDisplaceLink(c, d) || d.link->source == DisplaceLink::Source::Below) return bad();
             filter.displacement = std::make_shared<const Displacement>(std::move(d));
+            layers.back().filterLayer = std::make_shared<const FilterLayer>(std::move(filter));
+        } else if (is("LFDP")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible).")); };
+            if (layers.empty() || !layers.back().filterLayer || layers.back().filterLayer->depth) return bad();
+            FilterLayer filter = *layers.back().filterLayer;
+            DepthLink link;
+            const uint8_t source = c.u8();
+            link.layer = c.u32();
+            if (!c.ok() || source > static_cast<uint8_t>(DepthLink::Source::Mask)) return bad();
+            link.source = static_cast<DepthLink::Source>(source);
+            if (link.source == DepthLink::Source::Frozen) {
+                link.layer = 0;
+                link.x = c.i32();
+                link.y = c.i32();
+                link.scaleX = c.f64();
+                link.scaleY = c.f64();
+                const auto fits = [](double v) { return v >= 1e-6 && v <= 1e6; };
+                std::string why;
+                if (!c.ok() || std::abs(static_cast<int64_t>(link.x)) > kMaxCoord || std::abs(static_cast<int64_t>(link.y)) > kMaxCoord || !fits(link.scaleX) || !fits(link.scaleY)) return bad();
+                if (!readLayerMask(c, link.values, why)) return fail(why);
+                exactTiles(link.values.pixels, coverageColor(color.format.sample));
+            }
+            filter.depth = std::make_shared<const DepthLink>(std::move(link));
+            if (!filter.valid()) return bad();
             layers.back().filterLayer = std::make_shared<const FilterLayer>(std::move(filter));
         } else if (is("LSTN") || is("LSRM")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible).")); };
@@ -3236,7 +3291,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     }
     if (!r.ok() || !ended) return fail(img::translate("core", "Le fichier est tronqué."));
     for (const Layer& l : layers)
-        if (l.filterLayer && (l.group || l.background || l.clipped || l.adjustment || l.fill || l.smart || l.text || l.shape || !l.pixels.bounds().empty()))
+        if (l.filterLayer && (!l.filterLayer->valid() || l.group || l.background || l.clipped || l.adjustment || l.fill || l.smart || l.text || l.shape || !l.pixels.bounds().empty()))
             return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
     for (const auto& [layer, n] : moreMasks)
         if (!layers[layer - 1].mask || layers[layer - 1].mask->more.size() != n) return fail(img::translate("core", "Le fichier est endommagé (masques composés illisibles)."));
@@ -3271,6 +3326,10 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         l.smart = std::make_shared<const SmartObject>(std::move(sm));
     }
     if (grayOnly(color)) paintHueMasks(layers);
+    if (r.history)
+        for (AlphaChannel& a : channels) exactTiles(a.plane.pixels, coverageColor(color.format.sample));
+    // Cartes de profondeur : le rang de la couche ou du calque dont le masque sert
+    if (!resolveDepthRanks(layers, channels, {0, 0, width, height})) return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
@@ -3316,8 +3375,6 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.variables = std::move(variables);
     doc.timeline = timeline;
     doc.textStyles = std::move(textStyles);
-    if (r.history)
-        for (AlphaChannel& a : channels) exactTiles(a.plane.pixels, coverageColor(color.format.sample));
     doc.channels = std::move(channels);
     doc.light = light;
     doc.resolution = resolution;

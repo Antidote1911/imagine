@@ -1,5 +1,7 @@
 #include "displacelink.h"
 
+#include "depthlink.h"
+
 #include "dynamicmask.h"
 #include "effects.h"
 #include "filterlayer.h"
@@ -461,6 +463,7 @@ void remapDisplaceLinks(std::vector<Layer>& layers, const std::unordered_map<uin
             d.link->layer = it->second;
             return true;
         });
+    remapDepthLinks(layers, ids);
 }
 
 bool resolveDisplaceRanks(std::vector<Layer>& layers)
@@ -497,6 +500,7 @@ void scaleDisplaceLinks(Document& doc, double sx, double sy)
             d.link->frame = {x, y, std::max(1, edge(r.right(), sx) - x), std::max(1, edge(r.bottom(), sy) - y)};
             return true;
         });
+    scaleDepthLinks(doc, sx, sy);
 }
 
 std::vector<int> embedDisplaceMaps(Document& doc)

@@ -55,6 +55,7 @@
 #include "core/smartadjustment.h"
 #include "core/smartwarp.h"
 #include "core/smartobject.h"
+#include "core/depthlink.h"
 #include "core/displacelink.h"
 #include "core/dynamicmask.h"
 #include "core/propertylink.h"
@@ -26866,6 +26867,169 @@ static void testBlurGalleryMotion()
     }
 }
 
+// Flou de l'objectif en calque de filtre : sa carte de profondeur est une couche alpha ou le masque d'un calque, qu'il suit
+static void testDepthLinks()
+{
+    using Source = DepthLink::Source;
+    const int W = 300, H = 40;
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d(W, H);
+        d.color.format.sample = sample;
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        for (int x = 0; x < W; x += 6) d.layer(0).pixels.fillRect({x, 0, 3, H}, {0, 200, 40, 255});
+        settle(d, nullptr);
+        // À gauche au point, à droite tout au loin
+        const auto map = [&](int from) {
+            LayerMask m(0);
+            std::vector<float> v(static_cast<size_t>(W) * H, 0.f);
+            for (int y = 0; y < H; ++y)
+                for (int x = from; x < W; ++x) v[static_cast<size_t>(y) * W + static_cast<size_t>(x)] = 1.f;
+            writeCoverage(m.pixels, sample, d.bounds(), v.data());
+            return m;
+        };
+        AlphaChannel alpha;
+        alpha.name = "Profondeur";
+        alpha.plane = map(150);
+        d.channels.push_back(alpha);
+        d.addLayer("Porteur");
+        d.layer(1).mask = map(200);
+        const uint64_t bearer = d.layer(1).uid;
+        const auto lens = [&](std::shared_ptr<const DepthLink> link) {
+            FilterLayer f{.kind = FilterLayer::Kind::LensBlur, .params = {8, 3, 0}};
+            f.more = {0, static_cast<float>(link ? 2 : 0), 0, 0, 0, 255, 0, 0, 0};
+            f.depth = std::move(link);
+            return std::make_shared<const FilterLayer>(std::move(f));
+        };
+        const int at = d.addLayer("Flou", lens(depthLink(d, Source::Alpha, "Profondeur", 0, 0, 0)));
+        const auto image = [](const Document& doc) {
+            std::vector<uint8_t> px(static_cast<size_t>(doc.width()) * static_cast<size_t>(doc.height()) * 4);
+            doc.composite(doc.bounds(), px.data(), static_cast<std::ptrdiff_t>(doc.width()) * 4);
+            return px;
+        };
+        const auto flat = [&](const std::vector<uint8_t>& px, int x) { // les rayures se voient-elles encore là ?
+            const size_t p = (static_cast<size_t>(20) * W + static_cast<size_t>(x)) * 4;
+            return std::abs(px[p] - px[p + 12]) < 200;
+        };
+        CHECK(d.layer(at).filterLayer->valid() && hasDepthLinks(d));
+        CHECK(!FilterLayer(*lens(nullptr)).depth && lens(nullptr)->valid());
+        FilterLayer lost = *d.layer(at).filterLayer;
+        lost.depth = nullptr;
+        CHECK(!lost.valid());
+        // Le même calcul que le filtre ordinaire avec cette carte
+        const std::vector<uint8_t> first = image(d);
+        CHECK(!flat(first, 60) && flat(first, 240));
+        if (sample == SampleType::U8) {
+            Document plain(W, H);
+            plain.addLayer("Fond");
+            plain.layer(0).pixels = d.layer(0).pixels;
+            const std::vector<uint8_t> source = image(plain);
+            std::vector<float> px(source.size()), depth(static_cast<size_t>(W) * H);
+            for (size_t i = 0; i < px.size(); ++i) px[i] = static_cast<float>(source[i]) / 255.f;
+            for (int y = 0; y < H; ++y) readMaskRow(d.channels[0].plane, 0, y, W, depth.data() + static_cast<size_t>(y) * W);
+            LensSpec l;
+            l.radius = 8;
+            l.blades = 6;
+            l.depth = LensSpec::Depth::Map;
+            l.focal = 0;
+            l.threshold = 255;
+            std::vector<float> black;
+            lensBlur(px, black, {ColorMode::Rgb, sample}, W, H, 0, 0, l, &depth);
+            int worst = 0;
+            for (size_t i = 0; i < px.size(); ++i) worst = std::max(worst, std::abs(static_cast<int>(std::lround(std::clamp(px[i], 0.f, 1.f) * 255)) - first[i]));
+            CHECK(worst <= 1);
+        }
+        CHECK(refreshDepthLinks(d).empty()); // rien n'a changé
+
+        // La couche change : la carte la suit, là seulement où elle a changé
+        const Document before = d;
+        d.channels[0].plane = map(290);
+        const Rect dirty = refreshDepthLinks(d);
+        CHECK(!dirty.empty() && flat(image(before), 240) && !flat(image(d), 240) && refreshDepthLinks(d).empty());
+        d.channels[0].name = "Autre nom"; // renommée, puis changée
+        refreshDepthLinks(d);
+        CHECK(d.layer(at).filterLayer->depth->channel == "Autre nom");
+        d.channels[0].plane = map(150);
+        CHECK(!refreshDepthLinks(d).empty() && image(d) == first);
+
+        // Dans le fichier : le lien, version 12 ; sans lui, la version d'avant
+        std::string why;
+        const std::vector<uint8_t> bytes = encodeDocument(d);
+        CHECK(bytes[8] == 12);
+        Document back(1, 1);
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, why));
+        CHECK(refreshDepthLinks(back).empty() && back.layer(at).filterLayer->depth && back.layer(at).filterLayer->depth->source == Source::Alpha && image(back) == first);
+        back.channels[0].plane = map(290);
+        CHECK(!refreshDepthLinks(back).empty() && !flat(image(back), 240));
+        std::vector<uint8_t> old = bytes;
+        old[8] = 11;
+        CHECK(!decodeDocument(old.data(), old.size(), back, why));
+        Document none = d;
+        none.layer(at).filterLayer = lens(nullptr);
+        CHECK(encodeDocument(none)[8] == 10);
+
+        // Couche supprimée : la dernière carte reste, dans le fichier aussi, et suit le calque déplacé
+        Document gone = d;
+        gone.channels.clear();
+        CHECK(refreshDepthLinks(gone).empty() && image(gone) == first);
+        const std::vector<uint8_t> frozen = encodeDocument(gone);
+        CHECK(frozen[8] == 12 && decodeDocument(frozen.data(), frozen.size(), back, why));
+        CHECK(back.layer(at).filterLayer->depth->source == Source::Frozen && image(back) == first);
+
+        // Le masque d'un calque
+        Document m = d;
+        m.layer(at).filterLayer = lens(depthLink(m, Source::Mask, {}, bearer, 0, 0));
+        const std::vector<uint8_t> masked = image(m);
+        CHECK(masked != first && !flat(masked, 170) && flat(masked, 240));
+        m.layer(1).mask->enabled = false; // un masque désactivé compte aussi
+        refreshDepthLinks(m);
+        CHECK(image(m) == masked);
+        const std::vector<uint8_t> linked = encodeDocument(m);
+        CHECK(decodeDocument(linked.data(), linked.size(), back, why));
+        CHECK(back.layer(at).filterLayer->depth->layer == back.layer(1).uid && image(back) == masked && refreshDepthLinks(back).empty());
+        back.layer(1).mask = map(290);
+        CHECK(!refreshDepthLinks(back).empty() && !flat(image(back), 240));
+        // Copié avec son calque, il suit la copie ; seul dans un autre document, il garde sa carte
+        Document other(W, H);
+        other.color = m.color;
+        other.addLayer("Fond");
+        other.layer(0).pixels = m.layer(0).pixels;
+        CHECK(other.insertLayers({m.layer(1), m.layer(at)}));
+        CHECK(other.layer(2).filterLayer->depth->source == Source::Mask && other.layer(2).filterLayer->depth->layer == other.layer(1).uid);
+        Document apart(W, H);
+        apart.color = m.color;
+        apart.addLayer("Fond");
+        apart.layer(0).pixels = m.layer(0).pixels;
+        CHECK(apart.insertLayers({m.layer(at)}));
+        CHECK(apart.layer(1).filterLayer->depth->source == Source::Frozen && image(apart) == masked);
+        // Taille de l'image : la carte gardée suit
+        resizeDocument(apart, W * 2, H * 2, Resample::Nearest);
+        CHECK(apart.layer(1).filterLayer->depth->scaleX == 2);
+        const std::vector<float> wide = apart.layer(1).filterLayer->depth->read(apart.bounds(), 0, 0);
+        CHECK(wide[399] == 0.f && wide[400] == 1.f);
+        const std::vector<float> small = d.layer(at).filterLayer->reduced(0.5).depth->read({0, 0, W / 2, H / 2}, 0, 0);
+        CHECK(small[74] == 0.f && small[75] == 1.f);
+        // Un objet dynamique n'a pas les couches du document
+        Document smart = d;
+        smart.setActive(at);
+        smart.setLayerSelected(0, true);
+        if (convertToSmartObject(smart)) {
+            const int k = smart.active();
+            const Document& in = *smart.layer(k).smart->contents;
+            for (const Layer& l : in.layers())
+                if (l.filterLayer) CHECK(l.filterLayer->depth->source == Source::Frozen);
+        }
+        // Un bloc abîmé est refusé
+        const auto chunk = std::search(frozen.begin(), frozen.end(), "LFDP", "LFDP" + 4);
+        CHECK(chunk != frozen.end());
+        std::vector<uint8_t> bad = bytes;
+        const auto rank = std::search(bad.begin(), bad.end(), "LFDP", "LFDP" + 4);
+        CHECK(rank != bad.end());
+        std::fill(rank, rank + 4, 'X'); // plus de carte
+        CHECK(!decodeDocument(bad.data(), bad.size(), back, why));
+    }
+}
+
 static void testLensBlur()
 {
     // Un point blanc sur du noir, carré (4 lames) de rayon 4 : une tache carrée ; avec une carte de profondeur
@@ -49789,6 +49953,7 @@ static void testFrequencySeparation()
     X(testBlurGalleryEffects) \
     X(testBlurGalleryMotion) \
     X(testLensBlur) \
+    X(testDepthLinks) \
     X(testFilterReach) \
     X(testExactFilters) \
     X(testTrap) \
