@@ -612,6 +612,9 @@ struct ToolState {
     int artArea = 50, artTolerance = 0;
     bool eraseToHistory = false;       // gomme : « Effacer de l'historique »
     EraserMode eraserMode = EraserMode::Brush;
+    // Compte ce qui fait oublier la fin du dernier trait (Maj + clic) : un autre mode de Gomme, « Effacer de l'historique »
+    // changé en mode Carré, un autre document montré avec la Gomme (PhotoCraft #28494, #28525)
+    quint64 lineBreaks = 0;
     QColor foreground = Qt::black;
     QColor background = Qt::white;
     bool zoomOut = false; // outil Zoom : mode zoom arrière

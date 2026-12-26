@@ -78,6 +78,8 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
     const auto before = session_->paintTarget()->pixels;
     const bool background = layer->background;
     const QScopedValueRollback keepEnd(strokeEnd_);
+    const QScopedValueRollback keepSteps(strokeStepsBack_);
+    const QScopedValueRollback keepBreaks(strokeBreaks_);
     const QScopedValueRollback keepChain(autoEraseChain_);
     // Chaque point porte sa pression, simulée ou pleine : une Pose du pinceau ne la remplace que si sa case est cochée
     const QScopedValueRollback<img::PenPose> keepPose(pose_, img::PenPose{.pen = true});
@@ -156,6 +158,8 @@ bool CanvasWidget::playTape(const std::string& text)
     applyToolOptions(local, local.tool, options);
     local.activeBrush().smoothing.enabled = false; // les points le sont déjà
     const QScopedValueRollback keepEnd(strokeEnd_);
+    const QScopedValueRollback keepSteps(strokeStepsBack_);
+    const QScopedValueRollback keepBreaks(strokeBreaks_);
     const QScopedValueRollback keepPose(pose_);
     const QScopedValueRollback<ToolState*> keepTool(tools_, &local);
     const QScopedValueRollback<std::optional<double>> keepClock(playedMs_, 0);

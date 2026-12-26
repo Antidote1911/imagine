@@ -3847,6 +3847,30 @@
         <source>le masque choisi est calculé d&apos;après l&apos;image (convertissez-le en masque peint)</source>
         <translation>the chosen mask is computed from the image (convert it to a painted mask)</translation>
     </message>
+    <message>
+        <source>plusieurs calques sont sélectionnés</source>
+        <translation>several layers are selected</translation>
+    </message>
+    <message>
+        <source>La Gomme magique ne fonctionne pas sur les couches. Quittez le mode Masque, puis cliquez à nouveau.</source>
+        <translation>The Magic Eraser does not work on channels. Leave Quick Mask, then click again.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;effacer de l&apos;historique, car l&apos;état source ne contient pas de couche correspondante.</source>
+        <translation>Cannot erase to history because the source state has no matching channel.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;effacer de l&apos;historique, car l&apos;état source ne contient pas de masque correspondant.</source>
+        <translation>Cannot erase to history because the source state has no matching mask.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;effacer de l&apos;historique, car l&apos;état source ne contient pas de calque correspondant.</source>
+        <translation>Cannot erase to history because the source state has no matching layer.</translation>
+    </message>
+    <message>
+        <source>Le calque de réglage actif n&apos;a pas de masque de fusion à peindre. Ajoutez-en un d&apos;abord.</source>
+        <translation>The active adjustment layer has no layer mask to paint. Add one first.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

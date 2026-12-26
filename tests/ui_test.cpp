@@ -12108,7 +12108,7 @@ private slots:
             QCoreApplication::processEvents();
             QVERIFY(!box->isEnabled());
             QVERIFY(w.tools().eraseToHistory); // la coche reste
-            QSignalSpy said(canvas, &CanvasWidget::message);
+            QSignalSpy said(canvas, &CanvasWidget::refused); // une alerte (PhotoCraft #28514)
             int states = s->history().count();
             w.tools().eraseToHistory = false;
             QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(70, 30));
@@ -49607,6 +49607,72 @@ private slots:
     }
 
 
+    // Où part un trait droit (Maj + clic), et ce que refusent le Pinceau et la Gomme (PhotoCraft #31941, #28494, #31937, #31702)
+    void brushLineAndRefusals()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto clear = [&](int x, int y) { return d.layer(d.active()).pixels.pixel(x, y).a == 0; };
+        w.setTool(Tool::Brush);
+        w.tools().brush = {.size = 5, .hardness = 1};
+        w.tools().brush.smoothing.amount = 0;
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y)); };
+        click(10, 10);
+        click(10, 50);
+        s->undo();
+        click(50, 10, Qt::ShiftModifier); // du premier trait, le seul encore en vigueur
+        QVERIFY(!clear(30, 10) && clear(30, 30));
+        s->undo();
+        s->undo();
+        click(50, 30, Qt::ShiftModifier); // plus aucun trait : un seul tampon
+        QVERIFY(clear(30, 20) && clear(30, 30) && !clear(50, 30));
+
+        // La Gomme repart de rien dès que son mode change
+        d.layer(0).pixels.fillRect({0, 0, 100, 60}, {200, 0, 0, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::Eraser);
+        w.tools().eraser = {.size = 5, .hardness = 1};
+        w.tools().eraser.smoothing.amount = 0;
+        click(10, 10);
+        ++w.tools().lineBreaks;
+        click(50, 10, Qt::ShiftModifier);
+        QVERIFY(clear(10, 10) && !clear(30, 10) && clear(50, 10));
+        click(50, 40, Qt::ShiftModifier);
+        QVERIFY(clear(50, 25));
+
+        // Plusieurs calques choisis : une alerte, rien de peint
+        s->addLayer();
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        const int step = s->history().index();
+        for (const Tool tool : {Tool::Brush, Tool::Eraser}) {
+            w.setTool(tool);
+            d.layer(0).selected = d.layer(1).selected = true;
+            click(20, 40);
+        }
+        QCOMPARE(refused.count(), 2);
+        QVERIFY(refused[0][0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
+        QCOMPARE(s->history().index(), step);
+
+        // Un calque de texte verrouillé, avec « Créer un nouveau calque lors du tracé au pinceau »
+        w.setTool(Tool::Brush);
+        d.layer(0).selected = false;
+        s->setActiveLayer(1);
+        d.layer(1).text = std::make_shared<img::TextContent>();
+        d.layer(1).locks = img::LockAll;
+        w.tools().createNewLayerWhenBrushing = true;
+        const int layers = d.layerCount();
+        click(20, 40);
+        QCOMPARE(d.layerCount(), layers + 1);
+        QVERIFY(!d.layer(d.active()).text && !clear(20, 40));
+    }
+
     // Le Crayon sur une seule couche de couleur : un niveau de gris, les autres couches intactes (PhotoCraft #28557)
     void pencilOneComponent()
     {
@@ -50044,7 +50110,7 @@ private slots:
             QVERIFY(forbidden(Tool::Pencil));
             const int at = s->doc().active();
             s->setLayerLocks(at, img::LockAll);
-            QVERIFY(forbidden(Tool::Brush));
+            QCOMPARE(forbidden(Tool::Brush), !smart); // le nouveau calque n'est pas verrouillé (PhotoCraft #31702)
             s->setLayerLocks(at, 0);
             w.tools().createNewLayerWhenBrushing = false;
             s->doc().activeLayer()->visible = false;
@@ -74101,7 +74167,7 @@ private slots:
         QVERIFY(hint(1).contains(QStringLiteral("droite")) && hint(2).isEmpty());
 
         // Un trait sur l'un : une étape, les mêmes tuiles, chacun à sa place ; annulé et rétabli d'un coup
-        s->setActiveLayer(1);
+        s->setLayerSelection({1}, 1);
         w.tools().foreground = QColor(0, 0, 255);
         w.tools().brush.size = 20;
         w.tools().brush.hardness = 1;

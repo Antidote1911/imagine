@@ -766,14 +766,17 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
             page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
-            tools_->eraserMode = static_cast<EraserMode>(page.eraserMode->currentIndex());
+            const auto mode = static_cast<EraserMode>(page.eraserMode->currentIndex());
+            if (mode != std::exchange(tools_->eraserMode, mode)) ++tools_->lineBreaks;
             // Pavé : opacité et flux ne comptent pas (grisés, comme dans Photoshop)
             const bool block = tools_->eraserMode == EraserMode::Block;
             page.opacity->setEnabled(!block);
             page.flow->setEnabled(!block);
         }
         if (page.autoErase) tools_->autoErase = page.autoErase->isChecked();
-        if (page.eraseHistory) tools_->eraseToHistory = page.eraseHistory->isChecked();
+        if (page.eraseHistory && page.eraseHistory->isChecked() != std::exchange(tools_->eraseToHistory, page.eraseHistory->isChecked()) &&
+            tools_->eraserMode == EraserMode::Block)
+            ++tools_->lineBreaks; // la prochaine marque part seule
         if (page.aligned) {
             tools_->patternAligned = page.aligned->isChecked();
             tools_->patternImpressionist = page.impressionist->isChecked();

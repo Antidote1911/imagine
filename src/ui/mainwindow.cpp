@@ -10785,6 +10785,7 @@ void MainWindow::currentChanged()
     // Un autre onglet : sa vue revient dans les limites du défilement, zoom et angle gardés, en mode d'affichage standard et
     // hors des mosaïques et des fenêtres flottantes (PhotoCraft #28289)
     CanvasWidget* const from = std::exchange(lastCanvas_, currentCanvas());
+    if (from && from != lastCanvas_ && tools_.tool == Tool::Eraser) ++tools_.lineBreaks; // la Gomme oublie la fin de son trait
     if (from && lastCanvas_ && from != lastCanvas_ && screenMode_ == 0 && area_->frameCount() == 0 && !area_->isFloating(lastCanvas_) && lastCanvas_->isVisible())
         lastCanvas_->keepInEdges();
     diagnostics::record("document.activated", s, &tools_);

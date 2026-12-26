@@ -2161,15 +2161,50 @@ QPixmap CanvasWidget::brushPointer(QPoint* topLeft) const
 
 // Fin du trait d'où part la ligne du Maj + clic. En mode Carré, la Gomme l'oublie après un pas en arrière dans l'historique,
 // même refait ou suivi d'autres étapes ; les autres modes et outils la gardent (PhotoCraft #28495)
-bool CanvasWidget::strokeContinues() const
+// Un trait en cours prend les touches des commandes et n'en fait rien : Suppr, Annuler ou une lettre d'outil changeraient ce
+// qui est sous lui. Restent Échap, la barre d'espace, les touches de modification et les pas de taille et de dureté de la
+// forme (PhotoCraft #31184)
+static bool heldByStroke(const QKeyEvent& e)
 {
-    return strokeEnd_ && (tools_->tool != Tool::Eraser || tools_->eraserMode != EraserMode::Block || strokeStepsBack_ == session_->history().stepsBack());
+    switch (e.key()) {
+    case Qt::Key_Escape: case Qt::Key_Space: case Qt::Key_Shift: case Qt::Key_Control: case Qt::Key_Alt: case Qt::Key_AltGr: case Qt::Key_Meta:
+    case Qt::Key_BracketLeft: case Qt::Key_BracketRight: case Qt::Key_BraceLeft: case Qt::Key_BraceRight: return false;
+    default: return true;
+    }
+}
+
+bool CanvasWidget::strokeContinues() const { return lineStart().has_value(); }
+
+std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
+{
+    if (!strokeEnd_ || strokeBreaks_ != tools_->lineBreaks) return std::nullopt;
+    const img::History& h = session_->history();
+    if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
+    if (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block) return std::nullopt;
+    if (tools_->tool != Tool::Brush) return strokeEnd_;
+    // Le Pinceau repart du dernier trait encore en vigueur ; sans trait, le clic pose un seul tampon
+    for (int i = h.index(); i >= 0; --i)
+        if (const auto it = std::ranges::find(brushEnds_, h.stateId(i), &std::pair<uint64_t, StrokePoint>::first); it != brushEnds_.end()) return it->second;
+    return std::nullopt;
+}
+
+// Un trait du Pinceau vient de former l'état courant
+void CanvasWidget::noteBrushEnd()
+{
+    const img::History& h = session_->history();
+    if (!strokeEnd_ || h.index() < 0) return;
+    std::erase_if(brushEnds_, [&](const auto& end) {
+        for (int i = 0; i < h.count(); ++i)
+            if (h.stateId(i) == end.first) return end.first == h.stateId(h.index());
+        return true;
+    });
+    brushEnds_.emplace_back(h.stateId(h.index()), *strokeEnd_);
 }
 
 std::optional<QLineF> CanvasWidget::linePreview() const
 {
     if (!shiftHeld_ || !strokeContinues() || drag_ != Drag::None || !hover_ || !tools_->painting() || tools_->tool == Tool::ArtHistoryBrush) return std::nullopt;
-    const QLineF line(fromDoc(strokeEnd_->at), lastPos_);
+    const QLineF line(fromDoc(lineStart()->at), lastPos_);
     if (line.length() < 2) return std::nullopt; // PhotoCraft (StraightLinePreview) : rien sous 2 points d'écran
     return line;
 }
@@ -2191,6 +2226,15 @@ std::pair<bool, bool> CanvasWidget::pixelLocks() const
         pixels = pixels || ((l.locks & img::LockPixels) && !l.artboard);
     }
     return {all, pixels};
+}
+
+// « Créer un nouveau calque lors du tracé au pinceau » : le verrou du calque, qui reste tel quel, ne compte pas ; celui d'un
+// groupe autour, si, le nouveau calque y serait aussi (PhotoCraft #31702)
+bool CanvasWidget::brushesNewLayer() const
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    return tools_->tool == Tool::Brush && tools_->createNewLayerWhenBrushing && l && (l->text || l->smart) && !session_->grayTarget() &&
+           !session_->editingFilterMask() && !(l->groupLocks & (img::LockAll | img::LockPixels));
 }
 
 // Un verrou empêche-t-il l'outil de peindre les pixels du calque actif ? Dans tous les modes : Tout verrouiller sur le calque ou
@@ -2255,7 +2299,7 @@ bool CanvasWidget::paintCursorBlocked() const
         const img::Layer* active = d.activeLayer();
         const bool pixels = active && !session_->grayTarget() && !session_->editingFilterMask() && d.shown(d.active());
         // Les autres outils de peinture non plus (#28274) ; ceux qui n'y sont pas n'ont pas été relevés
-        if (pixels && active->text)
+        if (pixels && active->text && !brushesNewLayer())
             switch (tool) {
             case Tool::Brush: case Tool::PaintBucket: case Tool::Pencil: case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp:
             case Tool::Healing: case Tool::SpotHealing: case Tool::Remove: case Tool::MixerBrush: case Tool::HistoryBrush: case Tool::BackgroundEraser:
@@ -2263,11 +2307,7 @@ bool CanvasWidget::paintCursorBlocked() const
             default: break;
             }
         // Le Pinceau garde sa pointe là où il peint un nouveau calque au-dessus d'un objet dynamique
-        const auto newLayer = [&] {
-            const auto [all, locked] = pixelLocks();
-            return tool == Tool::Brush && active->smart && tools_->createNewLayerWhenBrushing && !all && !locked;
-        };
-        if (pixels && (active->smart || (active->fill && !active->shape)) && d.selectedLayers().size() == 1 && !newLayer())
+        if (pixels && (active->smart || (active->fill && !active->shape)) && d.selectedLayers().size() == 1 && !brushesNewLayer())
             switch (tool) {
             case Tool::Brush: case Tool::Pencil: case Tool::Eraser: case Tool::PaintBucket: case Tool::CloneStamp: case Tool::HistoryBrush:
             case Tool::Blur: case Tool::Dodge: case Tool::Smudge: case Tool::SpotHealing: case Tool::MixerBrush: case Tool::BackgroundEraser:
@@ -3156,6 +3196,7 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                            : why == Refusal::TargetGroup ? tr("la cible est un groupe")
                            : why == Refusal::Content     ? tr("le contenu du calque n'est pas directement modifiable")
                            : why == Refusal::NoLayer     ? tr("aucun calque n'est sélectionné")
+                           : why == Refusal::Several     ? tr("plusieurs calques sont sélectionnés")
                            : why == Refusal::Dynamic     ? tr("le masque choisi est calculé d'après l'image (convertissez-le en masque peint)")
                                                          : tr("les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe");
     QString name = toolName(tool);
@@ -3168,7 +3209,12 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // verrouillé par son groupe, il garde la barre d'état (#28506)
     const img::Layer* target = session_->grayTarget() ? nullptr : session_->doc().activeLayer();
     const bool raster = target && target->hasPixels() && !target->text && !target->smart && !target->shape;
-    const bool erases = why == Refusal::Group || (why == Refusal::Hidden && raster && !target->visible) ||
+    // Sur un masque : l'œil éteint du calque, pour le masque d'un groupe, le masque filtrant (#28516) et, avec « Effacer de
+    // l'historique », celui d'un calque de pixels (#28522)
+    const img::Layer* masked = session_->editingMask() ? session_->doc().activeLayer() : nullptr;
+    const bool closedEye = why == Refusal::Hidden && masked && !masked->visible &&
+                           (masked->group || session_->editingFilterMask() || (tools_->eraseToHistory && masked->hasPixels() && !masked->text && !masked->smart && !masked->shape));
+    const bool erases = why == Refusal::Group || why == Refusal::Several || closedEye || (why == Refusal::Hidden && raster && !target->visible) ||
                         (why == Refusal::Locked && (!target || (raster && (target->locks & img::LockAll))));
     const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
                         (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
@@ -4113,6 +4159,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
         return;
     }
+    // Plusieurs calques choisis ne donnent ni au Pinceau ni à la Gomme un calque à peindre ; une couche alpha, le mode Masque et
+    // un masque filtrant se peignent quand même (PhotoCraft #31937, #28517)
+    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
+        session_->doc().selectedLayers().size() > 1) {
+        refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
+        return;
+    }
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
@@ -4140,12 +4193,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             return;
         }
     // Calque masqué (une couche alpha ciblée n'en a pas), puis verrous
-    if ((tools_->painting() || fills) && session_->alphaTarget() < 0 && !session_->doc().shown(session_->doc().active())) {
+    // La Gomme ordinaire peint le masque d'un groupe ou un masque filtrant sous un groupe masqué : seul l'œil du calque compte
+    // (PhotoCraft #28515)
+    const bool ownEye = (eraserTip || tools_->tool == Tool::Eraser) && !takesHistory(mods, eraserTip) && layer->visible &&
+                        (session_->editingFilterMask() || (layer->group && session_->editingMask()));
+    if ((tools_->painting() || fills) && session_->alphaTarget() < 0 && !ownEye && !session_->doc().shown(session_->doc().active())) {
         refuse(tools_->tool, Refusal::Hidden);
         return;
     }
     if ((tools_->painting() || fills) && session_->editingDynamicMask()) return emit brushRasterizationRequested(); // le convertir en masque peint ?
-    if ((tools_->painting() || fills) && session_->targetLocked()) {
+    if ((tools_->painting() || fills) && session_->targetLocked() && (eraserTip || !brushesNewLayer())) {
         refuse(tools_->tool, Refusal::Locked);
         return;
     }
@@ -4167,6 +4224,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::MagicEraser) {
+        if (session_->inQuickMask()) { // PhotoCraft #31477
+            emit refused(tr("La Gomme magique ne fonctionne pas sur les couches. Quittez le mode Masque, puis cliquez à nouveau."));
+            return;
+        }
         if (session_->grayTarget()) {
             emit message(tr("La gomme magique ne peut pas effacer un masque ou une couche alpha."));
             return;
@@ -4204,7 +4265,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (!tools_->painting()) return;
     if (strokeContinues() && (mods & Qt::ShiftModifier) && !(mods & Qt::AltModifier) && tools_->tool != Tool::ArtHistoryBrush) {
         // Maj + clic : le trait part de la fin du précédent et va droit au clic
-        const StrokePoint from = *strokeEnd_;
+        const StrokePoint from = *lineStart();
         strokeEnd_.reset();
         {
             const QScopedValueRollback<bool> connecting(connecting_, true);
@@ -4440,6 +4501,13 @@ std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Laye
     HistoryInk ink;
     if (!art) ink.indexed = session_->historyIndexedSource(erases, &remapped);
     if (!src && !remapped) {
+        if (erases && !quiet) { // une alerte, qui distingue ce qui manque (PhotoCraft #28514, #28521)
+            const bool mask = session_->editingFilterMask() || (session_->editingMask() && h.sourceLayer(layer.uid));
+            emit refused(session_->alphaTarget() >= 0 ? tr("Impossible d'effacer de l'historique, car l'état source ne contient pas de couche correspondante.")
+                         : mask                       ? tr("Impossible d'effacer de l'historique, car l'état source ne contient pas de masque correspondant.")
+                                                      : tr("Impossible d'effacer de l'historique, car l'état source ne contient pas de calque correspondant."));
+            return {};
+        }
         const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer.uid));
         if (!quiet) emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
                                      : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
@@ -4611,6 +4679,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     strokeEnd_ = StrokePoint{docPos, pressure};
     strokeStepsBack_ = session_->history().stepsBack();
+    strokeBreaks_ = tools_->lineBreaks;
     if (tools_->retouching() && !eraserTip) {
         const PaintPlan plan = retouchPlan(*layer, mods);
         const Tool tool = retouchTool(mods);
@@ -5175,6 +5244,7 @@ void CanvasWidget::finishPaint(bool commit)
         // Une action enregistrée ou jouée attend chaque étape
         if (recorder::on() || playedMs_) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
         else session_->commitStroke(strokeLabel_);
+        if (tools_->tool == Tool::Brush && !strokeErases_ && !playedMs_) noteBrushEnd();
         recordTape();
     } else {
         session_->endLiveFilterMask();
@@ -8532,6 +8602,10 @@ bool CanvasWidget::event(QEvent* e)
         }
     }
     if (e->type() == QEvent::Show || e->type() == QEvent::Hide) syncObjectFinder();
+    if (e->type() == QEvent::ShortcutOverride && drag_ == Drag::Paint && heldByStroke(*static_cast<QKeyEvent*>(e))) {
+        e->accept(); // la touche vient ici, où elle ne fait rien
+        return true;
+    }
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
         return true;
@@ -9263,6 +9337,7 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if (drag_ == Drag::Paint && heldByStroke(*e)) return e->accept();
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
         return;
@@ -9288,6 +9363,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
     }
+    if (e->key() == Qt::Key_Alt && !e->isAutoRepeat() && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block && session_->historyHasActiveLayer())
+        ++tools_->lineBreaks; // Alt inverse « Effacer de l'historique » : la prochaine marque part seule (PhotoCraft #28494)
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, true);
         syncObjectFinder();
