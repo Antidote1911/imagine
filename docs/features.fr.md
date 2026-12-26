@@ -867,6 +867,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Sélection › Récupérer la sélection…** peut utiliser la luminosité de l’image composite ou une composante
   de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
   enregistrée ou le mode Masque.
+- **Échap** pendant un trait l'abandonne, sans étape d'historique. Le Pinceau sans accumulation et le Crayon, à la souris, et la
+  Forme d'historique artistique gardent le leur.
+- Un jeu d'outils prédéfinis qui contient un outil inconnu d'Imagine se charge sans cet outil, et un message le nomme.
+- **Pinceau mélangeur** : une sélection à bord flou dose le trait entier, et un flux faible reste précis en 8 bits.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Les couches alpha, les tons directs et le mode Masque suivent tout ce qui change l'image entière : taille de l'image et de la zone
   de travail, recadrage, redressement, recadrage en perspective, rotation et symétrie. Un recadrage garde ce qui sort du cadre :

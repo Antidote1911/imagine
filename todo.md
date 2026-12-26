@@ -57,8 +57,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Tons foncés/Tons clairs à grand Rayon (#26557) ; Correspondance de la couleur (#25763) ; Étendue du Contour d'un biseau (#25685) ;
       - Camera Raw hors plage refusé (#27257) ; chiffres de la Forme d'historique artistique (#31978) ; boîte Bitmap (#28997) ;
       - Motif en Bitmap et Couleurs indexées (#25811) ; formes prédéfinies (#28237, #28239, #27447).
-- [ ] Échap pendant un trait au stylet, à l'aérographe ou d'un autre outil : PhotoCraft annule le trait, Imagine le continue (série 288).
-- [ ] Baguette magique : frange du lissage de PhotoCraft, 216 niveaux sur 8 voisins (#11776).
+- [x] Écarts avec PhotoCraft, série 291 :
+      - Baguette magique et Pot de peinture : région entière et 8 voisins adoucis sur 216 niveaux (#11776), bord doux d'un effacement
+        repris par le Pot (#11354). Essai `testWandFringe` ;
+      - Échap abandonne le trait en cours, sans étape d'historique, sauf au Pinceau sans accumulation et au Crayon à la souris et à la
+        Forme d'historique artistique. Essais `escapeDropsStroke`, `escapeKeepsPendingHealing` ;
+      - jeux d'outils prédéfinis de PhotoCraft : un outil inconnu est sauté et nommé. Essai `toolPresetFiles` ;
+      - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
+      - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
+- [ ] Baguette magique : tolérance mesurée sur les couches Lab et CMJN 8 bits (#11785). Pot hors RVB : alpha dans la tolérance.
+- [ ] Calque d'index transparent : traits d'arrière-plan (#20026) et ligne « Index » en italique (#16763).
+- [ ] À vérifier avec un vrai stylet : Échap pendant un trait (série 291).
 - [ ] À vérifier sur un écran : ligne Maj + clic avec un vrai stylet (série 288).
 - [x] Nouveautés de PhotoCraft jusqu'à eea83cb681, série 289 :
       - calque masqué : Couper, Effacer, Remplir, Contour et filtres grisés (#10476, #27088) ;
@@ -1485,8 +1494,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
       la symétrie d'après un calque n'est écrite dans aucun fichier
 - [x] Paramètres de forme : Créer une forme, courbes de réponse et Pinceau mélangeur, série 180.
-- [ ] Pinceau mélangeur en 8 bits : arrondi et sélection appliqués à chaque tampon, écart possible sur un bord de sélection flou.
-- [ ] Jeux PhotoCraft. Les identifiants d'outils inconnus d'Imagine entraînent le refus du fichier entier.
+- [x] Pinceau mélangeur en 8 bits : calcul en flottants, sélection appliquée une fois au trait, série 291.
+- [ ] Jeux PhotoCraft. Un outil inconnu d'Imagine est laissé de côté et nommé (série 291).
       Seuls les réglages pris en charge dans la barre d'options sont appliqués.
 - [ ] Menus des panneaux. « Réduire » reste grisé car ADS ne réduit pas une zone à sa barre d’onglets.
       Dans Calques, distinguer le calque d’index transparent.
