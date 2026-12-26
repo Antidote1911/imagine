@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <limits>
 
 namespace img {
 
@@ -149,6 +150,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
     const auto n = static_cast<size_t>(c->format.channels());
     const bool dissolve = o.mode == BlendMode::Dissolve;
     const bool inBlend = o.fillRule && mix == PaintMix::Fill && fillIsSpecial(o.mode) && c->format.sample != SampleType::F32;
+    const bool belowZero = o.belowZero && o.mode == BlendMode::Subtract && c->format.sample == SampleType::F32;
     // Une couleur opaque qui remplace tout : les tuiles entières en partagent une seule
     std::shared_ptr<Tile> whole;
     if (solid && o.mode == BlendMode::Normal && opacity >= 1 && !o.preserveTransparency && solid->rgba[3] >= 1) {
@@ -199,7 +201,9 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
                 }
                 if (k <= 0 || s.rgba[3] <= 0) continue;
                 for (size_t i = 0; i < n; ++i) px[i] = readSample(p, c->format.sample, static_cast<int>(i));
-                if (inBlend && k < 1) paintPixelFill(*c, px.data(), s, k, o.mode, o.preserveTransparency);
+                if (belowZero && k >= 1 && s.rgba[3] >= 1) // la simple différence, bornée pour que des remplissages répétés restent finis
+                    for (size_t i = 0; i + 1 < n; ++i) px[i] = std::clamp(px[i] - s.native[i], -std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
+                else if (inBlend && k < 1) paintPixelFill(*c, px.data(), s, k, o.mode, o.preserveTransparency);
                 else paintPixel(*c, px.data(), s, k, o.mode, o.preserveTransparency, mix);
                 if (bitmap) px[0] = px[0] >= 0.5f ? 1.f : 0.f;
                 for (size_t i = 0; i < n; ++i) writeSample(p, c->format.sample, static_cast<int>(i), px[i]);

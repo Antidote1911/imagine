@@ -15794,6 +15794,53 @@ private slots:
         QVERIFY(!s.doc().layer(base).style);
     }
 
+    // Remplir dans le mode Masque : la grille de 0 à 32768 en 16 bits, les valeurs négatives en 32 bits (PhotoCraft #28220, #28221)
+    void quickMaskFillPrecision()
+    {
+        const auto open = [](img::SampleType depth) {
+            img::Document d(8, 8);
+            d.addLayer("Calque");
+            if (depth != img::SampleType::U8) img::convertDepth(d, depth, false, "", "");
+            return d;
+        };
+        const auto picked = [&](img::SampleType depth, img::Rgba8 color) {
+            Session s(open(depth), QStringLiteral("Essai"));
+            s.toggleQuickMask();
+            s.fill(color, {}, QStringLiteral("Remplir"));
+            s.toggleQuickMask();
+            return int(s.doc().selection().at(4, 4));
+        };
+        QCOMPARE(picked(img::SampleType::U8, {255, 0, 0, 255}), 77);
+        QCOMPARE(picked(img::SampleType::U16, {255, 0, 0, 255}), 76);
+        QCOMPARE(picked(img::SampleType::U16, {200, 30, 30, 255}), 81);
+        QCOMPARE(picked(img::SampleType::U16, {30, 30, 200, 255}), 49);
+        QCOMPARE(picked(img::SampleType::U16, {0, 255, 0, 255}), 150);
+        QCOMPARE(picked(img::SampleType::U16, {191, 191, 191, 255}), 191);
+        Session alpha(open(img::SampleType::U8), QStringLiteral("Essai")); // sur une couche alpha, le gris de la couleur, pas son rouge
+        QVERIFY(alpha.newChannel(QStringLiteral("Alpha 1")));
+        alpha.fill(img::Rgba8{255, 0, 0, 255}, {}, QStringLiteral("Remplir"));
+        QCOMPARE(int(alpha.doc().channels.back().plane.value(4, 4)), 76);
+        for (const img::SampleType depth : {img::SampleType::F32, img::SampleType::U16}) {
+            Session s(open(depth), QStringLiteral("Essai"));
+            s.selectAll();
+            s.toggleQuickMask();
+            const auto value = [&] {
+                float v[2] = {};
+                const img::TileBuffer& b = s.doc().channels.back().plane.pixels;
+                img::readNative(b, *b.color(), {4, 4, 1, 1}, v);
+                return v[0];
+            };
+            img::FillOptions less;
+            less.mode = img::BlendMode::Subtract;
+            for (int k = 0; k < 2; ++k) s.fill({191, 191, 191, 255}, less, QStringLiteral("Remplir"));
+            QVERIFY(std::abs(value() - (depth == img::SampleType::F32 ? 1 - 2 * 191 / 255.f : 0.f)) < 1e-4f);
+            QSignalSpy emptied(&s, &Session::quickMaskEmptied);
+            s.toggleQuickMask();
+            QCOMPARE(emptied.count(), 1);
+            QVERIFY(!s.doc().hasSelection());
+        }
+    }
+
     // Rangée et Colonne : les repères et la grille attirent, pas les calques (PhotoCraft #28579). Un repère du plan de travail
     // actif ne court que sur lui ; celui d'un autre plan ne se montre qu'avec la préférence (#26787, #27081)
     void artboardGuidesAndSingleRowSnap()

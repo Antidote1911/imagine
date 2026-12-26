@@ -5096,10 +5096,18 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     img::ToolColor ink = targetColor(color);
     // Mode Masque d'un document RVB de 16 ou 32 bits : le gris exact de la couleur, 0,30 R + 0,59 V + 0,11 B (PhotoCraft #28216),
-    // et, en Normal, l'opacité au pas de 1/255 sur les pixels entièrement sélectionnés (#28218)
-    if (const int k = alphaTarget(); k >= 0 && !pattern && doc_.channels[static_cast<size_t>(k)].quickMask && doc_.color.format.mode == img::ColorMode::Rgb &&
-                                     doc_.color.format.sample != img::SampleType::U8) {
-        if (const std::optional<img::ToolColor> gray = pencilGray(doc_.color, color)) ink = *gray;
+    // sur la grille de 0 à 32768 en 16 bits (#28220) ; Soustraction garde les valeurs négatives en 32 bits (#28221) ; et, en Normal,
+    // l'opacité au pas de 1/255 sur les pixels entièrement sélectionnés (#28218)
+    const bool quick = alphaTarget() >= 0 && !pattern && inQuickMask() && doc_.color.format.mode == img::ColorMode::Rgb;
+    if (quick && doc_.color.format.sample == img::SampleType::U8) { // le rouge pur y donne 77, les moitiés montent (PhotoCraft #17485)
+        const img::Rgba8 c = color;
+        const auto level = static_cast<uint8_t>((30u * c.r + 59u * c.g + 11u * c.b + 50u) / 100u);
+        ink = img::Rgba8{level, level, level, 255};
+    } else if (quick) {
+        const bool deep = doc_.color.format.sample == img::SampleType::U16;
+        if (deep) ink = grayLevel(doc_.color, img::quickMaskGray16(img::codedRgb(color)));
+        else if (const std::optional<img::ToolColor> gray = pencilGray(doc_.color, color)) ink = *gray;
+        o.belowZero = !deep;
         if (o.mode == img::BlendMode::Normal && (!doc_.hasSelection() || doc_.selection().sharpRect())) o.opacity = std::round(o.opacity * 255) / 255;
     }
     const img::Rect changed = pattern ? img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget())

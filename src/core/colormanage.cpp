@@ -498,6 +498,13 @@ std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color)
     return grayIn(working, color);
 }
 
+float quickMaskGray16(const std::array<float, 3>& srgb)
+{
+    const auto level = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.f, 1.f) * 32768.f)); };
+    const uint32_t w = (30 * level(srgb[0]) + 59 * level(srgb[1]) + 11 * level(srgb[2]) + 50) / 100;
+    return static_cast<float>((w * 65535 + 16384) / 32768) / 65535.f; // en entiers : le gris 128 est tout près d'un demi-niveau
+}
+
 std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color)
 {
     const std::array<float, 3> v = codedRgb(color);

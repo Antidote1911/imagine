@@ -785,7 +785,12 @@ public:
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();
     img::ToolColor targetColor(const img::ToolColor& c) const { return grayTarget() || spotTarget() ? img::ToolColor(targetColor(static_cast<const img::Rgba8&>(c))) : docColor(c); }
-    img::Rgba8 targetColor(img::Rgba8 straight) const { return editingMask() || spotTarget() ? targetGray(straight) : grayTarget() ? straight : docColor(straight); }
+    img::Rgba8 targetColor(img::Rgba8 straight) const
+    {
+        if (editingMask() || spotTarget()) return targetGray(straight);
+        if (!grayTarget()) return docColor(straight);
+        return doc_.color.format.sample == img::SampleType::U8 ? targetGray(straight) : straight; // plus fin, la couche la convertit elle-même
+    }
     // Gris d'une couleur dans la cible ; une couche de ton direct garde de l'encre : le noir en met, le blanc l'enlève
     img::Rgba8 targetGray(img::Rgba8 straight) const
     {
