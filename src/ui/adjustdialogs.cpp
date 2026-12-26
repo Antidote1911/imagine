@@ -1536,9 +1536,7 @@ img::ChannelHistograms autoHistograms(AdjustDialog& dlg, Session* s)
     img::ChannelHistograms h{};
     if (dlg.editingLayer()) {
         belowPixels(s, dlg.editedLayer(), [&](int r, int g, int b) {
-            ++h[0][static_cast<size_t>(r)];
-            ++h[1][static_cast<size_t>(g)];
-            ++h[2][static_cast<size_t>(b)];
+            h.add(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b));
         });
         return h;
     }
@@ -1549,8 +1547,18 @@ img::ChannelHistograms autoHistograms(AdjustDialog& dlg, Session* s)
     return img::layerHistograms(*target, area);
 }
 
+// « Rechercher les couleurs claires et foncées » compare des couleurs entières : un masque ou une seule couche n'en a pas (PhotoCraft #28043)
+bool autoSeesColors(AdjustDialog& dlg, const Session* s) { return dlg.editingLayer() || (!s->grayTarget() && s->allColorsTargeted()); }
+
+img::AutoOptions autoOptionsFor(AdjustDialog& dlg, const Session* s, bool levels = false)
+{
+    img::AutoOptions o = savedAutoOptions({}, levels);
+    if (o.algorithm == img::AutoLevels::DarkLight && !autoSeesColors(dlg, s)) o.algorithm = img::AutoLevels::Tone;
+    return o;
+}
+
 // La boîte de Photoshop ; changed est appelé à chaque réglage (le résultat suit en direct)
-std::optional<img::AutoOptions> askAutoOptions(QWidget* parent, img::AutoOptions o, const std::function<void(const img::AutoOptions&)>& changed)
+std::optional<img::AutoOptions> askAutoOptions(AdjustDialog* parent, const Session* session, img::AutoOptions o, const std::function<void(const img::AutoOptions&)>& changed)
 {
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("autoOptions"));
@@ -1563,13 +1571,14 @@ std::optional<img::AutoOptions> askAutoOptions(QWidget* parent, img::AutoOptions
     auto* group = new QButtonGroup(&dlg);
     const QString names[4] = {QObject::tr("Améliorer le contraste monochrome"), QObject::tr("Améliorer le contraste par couche"),
                               QObject::tr("Rechercher les couleurs claires et foncées"), QObject::tr("Améliorer la luminosité et le contraste")};
-    const img::AutoLevels kinds[4] = {img::AutoLevels::Contrast, img::AutoLevels::Tone, img::AutoLevels::Color, img::AutoLevels::BrightnessContrast};
+    const img::AutoLevels kinds[4] = {img::AutoLevels::Contrast, img::AutoLevels::Tone, img::AutoLevels::DarkLight, img::AutoLevels::BrightnessContrast};
     for (int k = 0; k < 4; ++k) {
         auto* r = new QRadioButton(names[k]);
         r->setObjectName(QStringLiteral("autoAlgorithm%1").arg(k));
         group->addButton(r, k);
         al->addWidget(r);
         r->setChecked(kinds[k] == o.algorithm);
+        r->setEnabled(kinds[k] != img::AutoLevels::DarkLight || autoSeesColors(*parent, session));
     }
     auto* snap = new QCheckBox(QObject::tr("Aligner les tons moyens neutres"));
     snap->setObjectName(QStringLiteral("autoSnapNeutral"));
@@ -1806,20 +1815,20 @@ bool runLevels(QWidget* parent, Session* session)
     auto* optionsButton = new QPushButton(QObject::tr("Options…"));
     optionsButton->setObjectName(QStringLiteral("levelsAutoOptions"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, optionsButton);
-    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] {
+    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         if (state->toneSpace != Adjustment::ToneSpace::Rgb) {
             // CMJN et Lab : la couche affichée seule, d'après son histogramme (PhotoCraft)
             current() = img::autoLevelsChannel(current(), hist[static_cast<size_t>(channel->currentData().toInt())]);
             channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
             edited();
         } else if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
-        else applyAuto(savedAutoOptions({}, bytes));
+        else applyAuto(autoOptionsFor(dlg, session, bytes));
     });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         const img::Adjustment before = *state;
         auto* names = presets->findChild<QComboBox*>(QStringLiteral("levelsPreset"));
         const int initial = names->currentIndex();
-        if (!askAutoOptions(&dlg, savedAutoOptions({}, bytes), applyAuto)) {
+        if (!askAutoOptions(&dlg, session, autoOptionsFor(dlg, session, bytes), applyAuto)) {
             names->setCurrentIndex(initial);
             applyPreset(before);
         }
@@ -2015,13 +2024,13 @@ bool runCurves(QWidget* parent, Session* session)
     auto* optionsButton = new QPushButton(QObject::tr("Options…"));
     optionsButton->setObjectName(QStringLiteral("curvesAutoOptions"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, optionsButton);
-    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] {
+    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
-        else applyAuto(savedAutoOptions());
+        else applyAuto(autoOptionsFor(dlg, session));
     });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         const img::Adjustment before = *state;
-        if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {
+        if (!askAutoOptions(&dlg, session, autoOptionsFor(dlg, session), applyAuto)) {
             *state = before;
             channel->currentIndexChanged(channel->currentIndex());
             edited();

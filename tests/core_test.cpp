@@ -32117,8 +32117,54 @@ static void testMeasuredFilters()
     }
 }
 
+static void testAutoDarkLight()
+{
+    // Les dix couleurs mesurées dans Photoshop, à deux niveaux près (PhotoCraft auto_dark_light_tests.rs, #28043)
+    using C = std::array<int, 3>;
+    const auto strip = [](int half, int i) { return half == 0 ? C{60 + 6 * i, 50 + 5 * i, 30 + 4 * i} : i == 8 ? C{130, 110, 100} : C{70 + 5 * i, 70 + 5 * i, 70 + 5 * i}; };
+    const auto ends = [](const std::vector<C>& colors, int each = 20) {
+        img::Document d(static_cast<int>(colors.size()), each);
+        d.addLayer("L");
+        for (int x = 0; x < d.width(); ++x) {
+            const C& c = colors[static_cast<size_t>(x)];
+            d.layer(0).pixels.fillRect({x, 0, 1, each}, {static_cast<uint8_t>(c[0]), static_cast<uint8_t>(c[1]), static_cast<uint8_t>(c[2]), 255});
+        }
+        return img::autoLevels(d.layer(0), d.bounds(), img::AutoLevels::DarkLight).levelsChannels;
+    };
+    const auto stretched = [](const C& c, const auto& to) {
+        C out;
+        for (size_t k = 0; k < 3; ++k) out[k] = static_cast<int>(std::lround(std::clamp((static_cast<float>(c[k]) / 255 - to[k].inBlack) / (to[k].inWhite - to[k].inBlack), 0.f, 1.f) * 255));
+        return out;
+    };
+    std::vector<C> all;
+    for (int half = 0; half < 2; ++half)
+        for (int i = 0; i < 17; ++i) all.push_back(strip(half, i));
+    const auto found = ends(all);
+    for (const auto& [half, i, want] : {std::tuple{0, 0, C{0, 0, 0}}, {0, 4, C{64, 48, 32}}, {0, 8, C{128, 95, 63}}, {0, 12, C{191, 143, 95}}, {0, 16, C{255, 191, 127}},
+                                        {1, 0, C{27, 48, 79}}, {1, 4, C{80, 95, 119}}, {1, 8, C{186, 143, 138}}, {1, 12, C{186, 191, 198}}, {1, 16, C{239, 238, 237}}}) {
+        const C got = stretched(strip(half, i), found);
+        for (size_t k = 0; k < 3; ++k) CHECK(std::abs(got[k] - want[k]) <= 2);
+    }
+    for (const auto& c : found) CHECK(c.gamma == 1);
+    // La plus foncée et la plus claire deviennent neutres, et le rouge le plus vif n'est pas coupé
+    const auto neutral = ends({{20, 25, 45}, {90, 80, 85}, {200, 190, 150}, {230, 60, 60}, {100, 120, 110}, {60, 70, 90}});
+    CHECK((stretched({20, 25, 45}, neutral) == C{0, 0, 0}));
+    const C light = stretched({200, 190, 150}, neutral);
+    CHECK(std::abs(light[0] - light[1]) <= 1 && std::abs(light[1] - light[2]) <= 1);
+    CHECK(std::lround(neutral[0].inWhite * 255) == 230);
+    // Une couche presque plate entre les deux couleurs garde ses bouts, sans retenir les autres
+    const auto flat = ends({{20, 25, 45}, {200, 210, 46}, {100, 100, 40}, {100, 100, 250}});
+    CHECK(stretched({200, 210, 46}, flat)[0] == 255 && std::lround(flat[2].inBlack * 255) == 40 && std::lround(flat[2].inWhite * 255) == 250);
+    // Une seule luminosité, une seule couleur, rien : des bouts encore valables
+    const auto same = ends({{128, 128, 128}, {150, 118, 121}});
+    CHECK(std::lround(same[0].inBlack * 255) == 128 && std::lround(same[0].inWhite * 255) == 150 && std::lround(same[1].inBlack * 255) == 118);
+    for (const C& c : {C{0, 0, 0}, C{255, 255, 255}, C{102, 51, 230}})
+        for (const auto& one : ends({c})) CHECK(one.inWhite - one.inBlack >= 1.99f / 255);
+}
+
 static void testAutoLevels()
 {
+    testAutoDarkLight();
     // Améliorer la luminosité et le contraste : la ligne composite seule (PhotoCraft levels_auto_brightness_contrast_tests.rs)
     {
         img::Document d(17, 1);

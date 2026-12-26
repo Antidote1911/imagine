@@ -76525,6 +76525,28 @@ private slots:
         w.command(QStringLiteral("image.adjustments.curves"))->trigger();
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Courbes"));
         s->undo();
+        // Rechercher les couleurs claires et foncées : le choix enregistré avant cet algorithme portait le numéro de Couleur automatique
+        QSettings().setValue(QStringLiteral("adjust/autoAlgorithm"), int(img::AutoLevels::Color));
+        for (const bool whole : {true, false}) {
+            if (!whole) s->selectChannel(0, false);
+            QTimer::singleShot(0, [&, whole] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto closeAnyway = qScopeGuard([dlg] { dlg->reject(); });
+                QTimer::singleShot(0, dlg, [&, whole] {
+                    auto* options = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(options && options->objectName() == QStringLiteral("autoOptions"));
+                    const auto* choice = options->findChild<QRadioButton*>(QStringLiteral("autoAlgorithm2"));
+                    QCOMPARE(choice->isChecked(), whole); // une seule couche n'a pas de couleurs à comparer
+                    QCOMPARE(choice->isEnabled(), whole);
+                    options->reject();
+                });
+                QTest::mouseClick(dlg->findChild<QPushButton*>(QStringLiteral("levelsAuto")), Qt::LeftButton, Qt::AltModifier);
+            });
+            w.command(QStringLiteral("image.adjustments.levels"))->trigger();
+        }
+        s->selectChannel(-1, false);
+        QSettings().setValue(QStringLiteral("adjust/autoAlgorithm"), int(img::AutoLevels::Tone));
         w.command(QStringLiteral("image.autoTone"))->trigger();
         QCOMPARE(left(), (img::Rgba8{40, 40, 40, 255}));
         QCOMPARE(right(), (img::Rgba8{255, 255, 255, 255}));

@@ -23,7 +23,9 @@ inline img::AutoOptions savedAutoOptions(std::optional<img::AutoLevels> command 
     } else {
         if (levels) o.algorithm = img::AutoLevels::BrightnessContrast;
         const int algorithm = settings.value(QStringLiteral("autoAlgorithm"), static_cast<int>(o.algorithm)).toInt();
-        o.algorithm = static_cast<img::AutoLevels>(std::clamp(algorithm, 0, 3));
+        o.algorithm = static_cast<img::AutoLevels>(std::clamp(algorithm, 0, 4));
+        // Ce choix de la boîte a d'abord été enregistré comme celui de Couleur automatique
+        if (o.algorithm == img::AutoLevels::Color) o.algorithm = img::AutoLevels::DarkLight;
         o.snapNeutral = settings.value(QStringLiteral("autoSnapNeutral"), o.snapNeutral).toBool();
     }
     const auto clip = [&](const QString& key, float fallback) {

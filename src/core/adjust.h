@@ -232,10 +232,12 @@ Rect applyAdjustment(Plane& layer, const Rect& docBounds, const Adjustment& adj,
 // calque dans area. Ton : chaque couche étirée seule ; Contraste : les mêmes points pour les trois couches (la
 // couleur reste) ; Couleur : comme Ton, puis le gamma de chaque couche amène sa médiane sur la médiane moyenne.
 // BrightnessContrast (Auto de Niveaux par défaut, PhotoCraft #25741) : la ligne composite seule, la dominante reste.
-enum class AutoLevels { Tone, Contrast, Color, BrightnessContrast };
+// DarkLight (« Rechercher les couleurs claires et foncées », PhotoCraft #28043) : la couleur la plus foncée et la plus claire
+// deviennent neutres, sans couper aucune couche.
+enum class AutoLevels { Tone, Contrast, Color, BrightnessContrast, DarkLight };
 Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind);
 // « Options de correction automatique des couleurs » de Photoshop (boutons Auto de Niveaux et de Courbes) :
-// l'algorithme (Contrast : contraste monochrome, Tone : contraste par couche, Color : couleurs claires et
+// l'algorithme (Contrast : contraste monochrome, Tone : contraste par couche, DarkLight : couleurs claires et
 // foncées), « Aligner les tons moyens neutres », l'écrêtage des ombres et des tons clairs (en %) et les couleurs
 // cibles (0 à 1)
 struct AutoOptions {
@@ -244,7 +246,14 @@ struct AutoOptions {
     float shadowClip = 0.1f, highlightClip = 0.1f;
     std::array<float, 3> shadow{0, 0, 0}, midtone{0.5f, 0.5f, 0.5f}, highlight{1, 1, 1};
 };
-using ChannelHistograms = std::array<std::array<uint64_t, 256>, 3>;
+struct ChannelHistograms : std::array<std::array<uint64_t, 256>, 3> {
+    struct Luma {
+        uint64_t count = 0;
+        std::array<uint64_t, 3> sums{};
+    };
+    std::array<Luma, 256> lumas{}; // par niveau de luminance : les pixels et la somme de leurs couleurs
+    void add(uint8_t r, uint8_t g, uint8_t b);
+};
 ChannelHistograms layerHistograms(const Plane& layer, const Rect& area);
 Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o);
 LevelsChannel autoBrightnessContrast(const ChannelHistograms& h);

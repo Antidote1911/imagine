@@ -1344,6 +1344,17 @@ float medianOf(const std::array<uint64_t, 256>& h)
 }
 } // namespace
 
+void ChannelHistograms::add(uint8_t r, uint8_t g, uint8_t b)
+{
+    const std::array<uint8_t, 3> c{r, g, b};
+    Luma& l = lumas[(299u * r + 587u * g + 114u * b + 500) / 1000];
+    ++l.count;
+    for (size_t k = 0; k < 3; ++k) {
+        ++(*this)[k][c[k]];
+        l.sums[k] += c[k];
+    }
+}
+
 ChannelHistograms layerHistograms(const Plane& layer, const Rect& area)
 {
     // Histogramme des couleurs non prémultipliées ; les pixels transparents ne comptent pas
@@ -1353,7 +1364,7 @@ ChannelHistograms layerHistograms(const Plane& layer, const Rect& area)
         for (int y = area.y; y < area.bottom(); ++y) {
             readRgba(layer.pixels, color.get(), {area.x - layer.x, y - layer.y, area.w, 1}, line.data());
             for (size_t i = 0; i < line.size(); i += 4)
-                for (size_t c = 0; line[i + 3] > 0 && c < 3; ++c) ++h[c][toByte(line[i + c])];
+                if (line[i + 3] > 0) h.add(toByte(line[i]), toByte(line[i + 1]), toByte(line[i + 2]));
         }
         return h;
     }
@@ -1363,7 +1374,8 @@ ChannelHistograms layerHistograms(const Plane& layer, const Rect& area)
         for (int x = 0; x < area.w; ++x) {
             const uint8_t* p = row.data() + static_cast<size_t>(x) * 4;
             if (!p[3]) continue;
-            for (int c = 0; c < 3; ++c) ++h[static_cast<size_t>(c)][static_cast<size_t>(std::min(255, (p[c] * 255 + p[3] / 2) / p[3]))];
+            const auto straight = [p](int c) { return static_cast<uint8_t>(std::min(255, (p[c] * 255 + p[3] / 2) / p[3])); };
+            h.add(straight(0), straight(1), straight(2));
         }
     }
     return h;
@@ -1401,6 +1413,59 @@ LevelsChannel autoBrightnessContrast(const ChannelHistograms& h)
     return row;
 }
 
+// Les entrées de chaque couche pour DarkLight. La couleur la plus foncée et la plus claire sont les moyennes du niveau de
+// luminance le plus bas et du plus haut, écrêtage fait. Les bouts de chaque couche sont sur la droite qui les joint, allongée d'un
+// même facteur pour les trois jusqu'à contenir toutes leurs valeurs. Une couche sans une telle droite, ou presque plate, garde
+// ses propres bouts (PhotoCraft dark_light, #28043)
+static std::array<std::pair<float, float>, 3> darkLightEnds(const ChannelHistograms& h, double shadowClip, double highlightClip)
+{
+    using Bins = std::optional<std::pair<int, int>>;
+    const auto bins = [&](const std::array<uint64_t, 256>& c) -> Bins {
+        uint64_t total = 0;
+        for (const uint64_t v : c) total += v;
+        const auto low = static_cast<uint64_t>(static_cast<double>(total) * shadowClip), high = static_cast<uint64_t>(static_cast<double>(total) * highlightClip);
+        int lo = 0, hi = 255;
+        for (uint64_t acc = 0; lo < 255 && acc + c[static_cast<size_t>(lo)] <= low; ++lo) acc += c[static_cast<size_t>(lo)];
+        for (uint64_t acc = 0; hi > 0 && acc + c[static_cast<size_t>(hi)] <= high; --hi) acc += c[static_cast<size_t>(hi)];
+        return total > 0 && lo < hi ? Bins({lo, hi}) : std::nullopt;
+    };
+    // Niveaux garde deux niveaux entre le noir et le blanc
+    const auto apart = [](float black, float white) {
+        white = std::min(std::max(white, black + 2 / 255.f), 1.f);
+        return std::pair(std::min(black, white - 2 / 255.f), white);
+    };
+    std::array<Bins, 3> own;
+    std::array<std::pair<float, float>, 3> ends;
+    for (size_t c = 0; c < 3; ++c) {
+        own[c] = bins(h[c]);
+        ends[c] = own[c] ? apart(static_cast<float>(own[c]->first) / 255, static_cast<float>(own[c]->second) / 255) : std::pair(0.f, 1.f);
+    }
+    std::array<uint64_t, 256> luma{};
+    for (size_t i = 0; i < 256; ++i) luma[i] = h.lumas[i].count;
+    const Bins reach = bins(luma);
+    if (!reach) return ends;
+    const auto &dark = h.lumas[static_cast<size_t>(reach->first)], &light = h.lumas[static_cast<size_t>(reach->second)];
+    if (!dark.count || !light.count) return ends;
+    const auto mean = [](const ChannelHistograms::Luma& l, size_t c) { return static_cast<float>(l.sums[c]) / static_cast<float>(l.count); };
+    constexpr float kMaxFactor = 4;
+    float below = 1, above = 1;
+    std::array<bool, 3> follows{};
+    for (size_t c = 0; c < 3; ++c) {
+        const float d = mean(dark, c), l = mean(light, c), gap = l - d;
+        if (!own[c] || gap <= 0) continue;
+        const float down = (l - static_cast<float>(own[c]->first)) / gap, up = (static_cast<float>(own[c]->second) - d) / gap;
+        follows[c] = std::max(down, up) <= kMaxFactor;
+        if (follows[c]) below = std::max(below, down), above = std::max(above, up);
+    }
+    const auto level = [](float v) { return std::clamp(std::round(v), 0.f, 255.f) / 255; };
+    for (size_t c = 0; c < 3; ++c)
+        if (follows[c]) {
+            const float d = mean(dark, c), l = mean(light, c);
+            ends[c] = apart(level(l - below * (l - d)), level(d + above * (l - d)));
+        }
+    return ends;
+}
+
 Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
 {
     const double shadowClip = std::clamp(o.shadowClip, 0.0f, 9.99f) / 100.0, highlightClip = std::clamp(o.highlightClip, 0.0f, 9.99f) / 100.0;
@@ -1419,6 +1484,9 @@ Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
             for (size_t i = 0; i < 256; ++i) all[i] += c[i];
         const auto [lo, hi] = points(all);
         for (LevelsChannel& p : adj.levelsChannels) p.inBlack = lo, p.inWhite = hi;
+    } else if (o.algorithm == AutoLevels::DarkLight) {
+        const auto ends = darkLightEnds(h, shadowClip, highlightClip);
+        for (size_t c = 0; c < 3; ++c) std::tie(adj.levelsChannels[c].inBlack, adj.levelsChannels[c].inWhite) = ends[c];
     } else {
         for (size_t c = 0; c < 3; ++c) std::tie(adj.levelsChannels[c].inBlack, adj.levelsChannels[c].inWhite) = points(h[c]);
     }
