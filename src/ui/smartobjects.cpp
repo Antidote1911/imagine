@@ -887,7 +887,7 @@ void MainWindow::convertToLinked(const QString& given)
             }
             return false;
         },
-        tr("Convertir en objet lié"));
+        tr("Convertir l'objet dynamique en objet lié"));
 }
 
 void MainWindow::revealLinkedFile()

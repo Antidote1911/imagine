@@ -1948,7 +1948,7 @@ void Session::toggleSelectedLayersVisible()
     if (!changed) return;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(show ? tr("Afficher les calques") : tr("Masquer les calques"), img::History::Change::Visibility);
+    commit(tr("Visibilité du calque"), img::History::Change::Visibility); // montrer comme masquer, un calque ou plusieurs (PhotoCraft #30570)
 }
 
 void Session::reverseLayers()
@@ -2989,7 +2989,7 @@ void Session::setLayerVisible(int i, bool visible)
     doc_.layer(i).visible = visible;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(visible ? tr("Afficher le calque") : tr("Masquer le calque"), img::History::Change::Visibility);
+    commit(tr("Visibilité du calque"), img::History::Change::Visibility);
 }
 
 void Session::setLayerBlend(int i, img::BlendMode mode)
@@ -7582,7 +7582,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
             doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
             emit selectionChanged();
             emit pixelsChanged(docRect());
-            commit(label.isEmpty() ? tr("Transformer la sélection") : label);
+            commit(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label);
         } else {
             emit selectionChanged();
             emit pixelsChanged(f.rect);
@@ -7696,7 +7696,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit selectionChanged();
         emit pixelsChanged(docRect());
-        commit(label.isEmpty() ? tr("Transformer la sélection") : label);
+        commit(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label);
         return;
     }
     if (!f.members.empty()) {
@@ -7856,7 +7856,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit selectionChanged();
         emit pixelsChanged(docRect());
-        commit(label.isEmpty() ? tr("Transformer la sélection") : label);
+        commit(label.isEmpty() ? tr("Transformation manuelle de la sélection") : label);
         return;
     }
     if (!f.members.empty()) {

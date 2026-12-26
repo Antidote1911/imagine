@@ -35343,8 +35343,18 @@ private slots:
             for (int i = 1; i < d.layerCount(); ++i) QVERIFY(!d.layer(i).visible);
             QVERIFY(d.layer(0).visible);
             QTRY_COMPARE(hide->text(), QStringLiteral("Afficher les calques"));
+            // Montrer ou masquer, un calque ou plusieurs : la même étape (PhotoCraft #30570)
+            const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+            QCOMPARE(label(), QStringLiteral("Visibilité du calque"));
             hide->trigger();
             for (int i = 1; i < d.layerCount(); ++i) QVERIFY(d.layer(i).visible);
+            QCOMPARE(label(), QStringLiteral("Visibilité du calque"));
+            for (const bool on : {false, true}) {
+                s->setLayerVisible(0, on);
+                QCOMPARE(label(), QStringLiteral("Visibilité du calque"));
+            }
+            s->undo();
+            s->undo();
             s->undo();
             s->undo();
         }
@@ -48262,7 +48272,7 @@ private slots:
         t.scaleX = t.scaleY = 2; // autour du centre (20, 20) : 0..40
         canvas->commitTransform();
         QVERIFY(!canvas->isTransforming());
-        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Transformer la sélection"));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Transformation manuelle de la sélection")); // PhotoCraft #31859
         QCOMPARE(int(d.selection().at(2, 2)), 255);
         QCOMPARE(int(d.selection().at(38, 38)), 255);
         QCOMPARE(int(d.selection().at(45, 20)), 0);
@@ -64197,6 +64207,7 @@ private slots:
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("bord.png"));
         w.convertToLinked(path);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Convertir l'objet dynamique en objet lié"));
         QVERIFY(QFile::remove(path));
         const int count = s->history().count();
         QTimer::singleShot(0, &w, [] {
