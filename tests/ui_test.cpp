@@ -44928,7 +44928,14 @@ private slots:
         QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->family), otherFamily);
         QCOMPARE(s->history().count(), states);
         // L'étoile : une famille favorite, gardée dans les réglages
-        d->toggleFavorite(other);
+        // Chaque étoile est un interrupteur au nom de sa police (PhotoCraft #29862)
+        const auto star = [&] { return d->findChild<QToolButton*>(QStringLiteral("matchFontStar%1").arg(other)); };
+        QVERIFY(star() && star()->isCheckable() && !star()->isChecked() && star()->width() >= 24 && star()->height() >= 24);
+        QCOMPARE(star()->accessibleName(), QStringLiteral("Favori : ") + d->rows()[static_cast<size_t>(other)].name);
+        QCOMPARE(star()->toolTip(), star()->accessibleName());
+        star()->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(star() && star()->isChecked());
         QVERIFY(d->rows()[static_cast<size_t>(other)].favorite);
         QVERIFY(QSettings().value(QStringLiteral("type/favoriteFonts")).toStringList().contains(otherFamily));
         // Favorites seulement : la recherche ne garde que cette famille

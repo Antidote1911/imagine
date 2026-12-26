@@ -491,7 +491,12 @@ void MatchFontDialog::showRows()
         star->setObjectName(QStringLiteral("matchFontStar%1").arg(i));
         star->setText(row.favorite ? QStringLiteral("★") : QStringLiteral("☆"));
         star->setAutoRaise(true);
-        star->setToolTip(tr("Favori"));
+        // Un interrupteur au nom de sa police, plus large que le signe (PhotoCraft #29862)
+        star->setCheckable(true);
+        star->setChecked(row.favorite);
+        star->setMinimumSize(24, 24);
+        star->setToolTip(tr("Favori : %1").arg(row.name));
+        star->setAccessibleName(star->toolTip());
         const int index = static_cast<int>(i);
         connect(star, &QToolButton::clicked, this, [this, index] { toggleFavorite(index); });
         l->addWidget(star);
