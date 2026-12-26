@@ -5733,6 +5733,15 @@ static bool greyInRgb32(QComboBox* combo, const Session& s, bool pencil)
     return !kept;
 }
 
+// Sur une encre d'un Multicouche ou un ton direct d'un document RVB, le Pinceau perd les huit modes qui demandent de la couleur ou
+// de la transparence ; les tons directs des autres modes et les autres outils n'ont pas été mesurés (PhotoCraft #28471)
+static bool brushOnInk(const Session& s)
+{
+    const img::ColorMode mode = s.doc().color.format.mode;
+    if (s.inQuickMask() || s.alphaTarget() < 0 || (mode != img::ColorMode::Multichannel && mode != img::ColorMode::Rgb)) return false;
+    return s.doc().channels[static_cast<size_t>(s.alphaTarget())].spot;
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
@@ -5740,6 +5749,7 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     bool pencilNormal = false;
     if (documentTarget_) {
         greyInRgb32(brush_.mode, *documentTarget_, false);
+        if (brushOnInk(*documentTarget_)) setPaintModesEnabled(brush_.mode, false, false);
         pencilNormal = greyInRgb32(pencil_.mode, *documentTarget_, true);
     }
     if (documentTarget_) {

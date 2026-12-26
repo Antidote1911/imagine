@@ -56975,6 +56975,29 @@ private slots:
         w.setTool(Tool::Brush);
         QTRY_VERIFY(!offers(img::BlendMode::Behind));
         QVERIFY(!offers(img::BlendMode::Clear) && !offers(img::BlendMode::Screen) && offers(img::BlendMode::Multiply));
+
+        // Sur un ton direct d'un document RVB et sur une encre d'un Multicouche, le Pinceau perd huit modes ; pas sur une couche
+        // alpha ordinaire (#28471)
+        CanvasWidget* plate = w.newDocument(20, 20, true);
+        const auto greyed = [&] {
+            QList<img::BlendMode> out;
+            for (const img::BlendMode m : {img::BlendMode::Behind, img::BlendMode::Clear, img::BlendMode::DarkerColor, img::BlendMode::LighterColor, img::BlendMode::Hue,
+                                           img::BlendMode::Saturation, img::BlendMode::Color, img::BlendMode::Luminosity})
+                if (!offers(m)) out << m;
+            return out.size();
+        };
+        img::AlphaChannel spot;
+        spot.name = "Or", spot.spot = true;
+        QVERIFY(plate->session()->newSpotChannel(spot));
+        plate->session()->selectChannel(img::alphaBase(plate->session()->doc()), false);
+        QTRY_COMPARE(greyed(), 8);
+        QVERIFY(offers(img::BlendMode::Multiply));
+        plate->session()->doc().channels[0].spot = false;
+        plate->session()->commit(QStringLiteral("Couche alpha"));
+        QTRY_VERIFY(offers(img::BlendMode::Hue) && offers(img::BlendMode::Color));
+        img::convertToMultichannel(plate->session()->doc(), {"C", "M", "J", "Alpha"}, "Fond");
+        plate->session()->commit(QStringLiteral("Mode"));
+        QTRY_COMPARE(greyed(), 8);
         {
             // Opacité et Flux : le signe décimal de la région se garde, l'autre et les lettres se perdent (#28391)
             QSpinBox* opacity = nullptr;
