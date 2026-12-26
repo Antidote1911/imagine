@@ -2434,6 +2434,8 @@ bool CanvasWidget::paintCursorBlocked() const
     // non mesuré pour la Netteté et le Doigt
     if ((tool == Tool::Dodge || tool == Tool::Burn || tool == Tool::Sponge || tool == Tool::Blur || tool == Tool::ArtHistoryBrush) &&
         (mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap)) return true;
+    // Retirer refuse les pixels d'une image en couleurs indexées ; ses autres cibles et modes n'ont pas été mesurés (#32973)
+    if (tool == Tool::Remove && mode == img::ColorMode::Indexed && !session_->grayTarget()) return true;
     if (tool != Tool::HistoryBrush && tool != Tool::BackgroundEraser && tool != Tool::MagicEraser && tool != Tool::ColorReplacement) return false;
     const auto& doc = session_->doc();
     const auto format = doc.color.format;
@@ -3431,7 +3433,7 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
         why = indexed ? fromIndexed : bitmap ? fromBitmap : QString();
         break;
-    case Tool::Healing: case Tool::SpotHealing: case Tool::Patch:
+    case Tool::Healing: case Tool::SpotHealing: case Tool::Patch: case Tool::Remove: // (#32973)
     case Tool::PatternStamp: why = indexed ? fromIndexed : QString(); break; // un motif ne garde pas de table des couleurs
     case Tool::SelectionBrush:
     case Tool::ArtHistoryBrush: why = bitmap ? fromBitmap : QString(); break; // le reste dépend de l'état source (pointerPress)

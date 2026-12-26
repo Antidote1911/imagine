@@ -38515,6 +38515,19 @@ private slots:
                 w.setTool(t);
                 QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, t != Tool::Sharpen);
             }
+            {
+                // Retirer aussi, avec l'alerte à l'appui ; une couche alpha reste permise (PhotoCraft #32973)
+                w.setTool(Tool::Remove);
+                QCOMPARE(canvas->cursor().shape(), Qt::ForbiddenCursor);
+                const int at = s->history().index();
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 20.5}).toPoint());
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                QCOMPARE(box->text(), QStringLiteral("Impossible d'utiliser l'outil Retirer, car il ne fonctionne pas avec les images en couleurs indexées (convertissez l'image en couleurs RVB)."));
+                box->accept();
+                QCOMPARE(s->history().index(), at);
+                QCOMPARE(canvas->removeWaiting(), 0);
+            }
             // Crayon : l'opacité est un interrupteur à 50 % en couleurs indexées, jamais un mélange (#25530)
             w.setTool(Tool::Pencil);
             const auto pencil = w.tools().pencil;
