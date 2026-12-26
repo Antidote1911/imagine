@@ -20726,6 +20726,14 @@ Do you want to continue?</translation>
         <source>Une fenêtre de document glissée sur la barre d&apos;onglets s&apos;y ancre. Ctrl pendant le glissement fait l&apos;inverse.</source>
         <translation>A document window dragged onto the tab bar docks there. Ctrl during the drag does the opposite.</translation>
     </message>
+    <message>
+        <source>Pour tirer le meilleur du processeur graphique, choisissez au moins 2 niveaux de cache.</source>
+        <translation>Set Cache Levels to 2 or higher for optimum GPU performance.</translation>
+    </message>
+    <message>
+        <source>Plus d&apos;options</source>
+        <translation>More Options</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

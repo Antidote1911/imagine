@@ -56343,6 +56343,22 @@ private slots:
             emit completer->activated(m->index(1, 0));
             QCOMPARE(list->currentItem()->text(), QStringLiteral("Repères, grille et tranches"));
             QCOMPARE(search->text(), QStringLiteral("subdiv"));
+            // Le réglage choisi est entouré jusqu'à la recherche suivante ; « voir tous les résultats » les montre tous, avec
+            // leur page et leur infobulle (PhotoCraft #25898)
+            const auto marked = [dlg] { return dlg->findChild<QFrame*>(QStringLiteral("prefsFound")); };
+            QVERIFY(marked() && marked()->isVisible());
+            search->clear();
+            QTest::keyClicks(search, QStringLiteral("niveaux de c"));
+            QVERIFY(!marked());
+            auto* results = dlg->findChild<QListWidget*>(QStringLiteral("prefsSearchResults"));
+            QVERIFY(results && !results->isVisible());
+            emit completer->activated(m->index(0, 0));
+            QVERIFY(results->isVisible());
+            QCOMPARE(results->count(), 1);
+            QVERIFY(results->item(0)->text().startsWith(QStringLiteral("Niveaux de cache  —  Performances\nRéduction que")));
+            emit results->itemClicked(results->item(0));
+            QVERIFY(!results->isVisible() && marked());
+            QCOMPARE(list->currentItem()->text(), QStringLiteral("Performances"));
             // Au plus sept réglages, ceux qui commencent par le texte d'abord
             search->clear();
             QTest::keyClicks(search, QStringLiteral("a"));

@@ -36,6 +36,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QToolButton>
 #include <QRadioButton>
 #include <QSet>
@@ -266,27 +267,36 @@ QWidget* notYet()
 struct SettingHit {
     QString label;
     int page = 0;
+    QWidget* at = nullptr; // surligné quand le réglage est choisi
+    QString help{};        // son infobulle, ou celle de la commande que le libellé nomme
 };
 
 std::vector<SettingHit> settingLabels(QStackedWidget* stack)
 {
     std::vector<SettingHit> out;
-    const auto add = [&out](QString text, int page) {
+    const auto add = [&out](QString text, int page, QWidget* at) {
         text.remove(QLatin1Char('&'));
         text = text.trimmed();
         while (text.endsWith(QLatin1Char(':'))) text = text.chopped(1).trimmed();
         if (text.isEmpty() || text.size() > 60) return;
         for (const SettingHit& h : out)
             if (h.page == page && h.label == text) return;
-        out.push_back({text, page});
+        QString help = at->toolTip();
+        if (auto* form = qobject_cast<QFormLayout*>(at->parentWidget() ? at->parentWidget()->layout() : nullptr); help.isEmpty() && form) {
+            int row = -1;
+            QFormLayout::ItemRole role{};
+            form->getWidgetPosition(at, &row, &role);
+            if (auto* item = row >= 0 && role == QFormLayout::LabelRole ? form->itemAt(row, QFormLayout::FieldRole) : nullptr; item && item->widget()) help = item->widget()->toolTip();
+        }
+        out.push_back({text, page, at, help});
     };
     for (int k = 0; k < stack->count(); ++k) {
         QWidget* w = stack->widget(k);
         if (w->findChild<QLabel*>(QStringLiteral("prefsNotYet"))) continue;
         for (QWidget* c : w->findChildren<QWidget*>()) {
-            if (auto* l = qobject_cast<QLabel*>(c); l && !l->wordWrap() && !l->text().contains(QLatin1Char('<'))) add(l->text(), k);
-            else if (auto* b = qobject_cast<QAbstractButton*>(c); b && (qobject_cast<QCheckBox*>(b) || qobject_cast<QRadioButton*>(b))) add(b->text(), k);
-            else if (auto* g = qobject_cast<QGroupBox*>(c)) add(g->title(), k);
+            if (auto* l = qobject_cast<QLabel*>(c); l && !l->wordWrap() && !l->text().contains(QLatin1Char('<'))) add(l->text(), k, l);
+            else if (auto* b = qobject_cast<QAbstractButton*>(c); b && (qobject_cast<QCheckBox*>(b) || qobject_cast<QRadioButton*>(b))) add(b->text(), k, b);
+            else if (auto* g = qobject_cast<QGroupBox*>(c)) add(g->title(), k, g);
         }
     }
     return out;
@@ -294,7 +304,7 @@ std::vector<SettingHit> settingLabels(QStackedWidget* stack)
 
 // Les réglages proposés pour text : au plus sept, ceux qui commencent par le texte d'abord, chaque part dans l'ordre
 // alphabétique
-std::vector<SettingHit> settingSuggestions(const std::vector<SettingHit>& all, const QString& text)
+std::vector<SettingHit> settingSuggestions(const std::vector<SettingHit>& all, const QString& text, size_t most = 7)
 {
     std::vector<SettingHit> starts, inside;
     const QString t = text.trimmed();
@@ -307,7 +317,7 @@ std::vector<SettingHit> settingSuggestions(const std::vector<SettingHit>& all, c
     std::stable_sort(starts.begin(), starts.end(), order);
     std::stable_sort(inside.begin(), inside.end(), order);
     starts.insert(starts.end(), inside.begin(), inside.end());
-    if (starts.size() > 7) starts.resize(7);
+    if (starts.size() > most) starts.resize(most);
     return starts;
 }
 
@@ -713,6 +723,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     interpolation->addItem(QCoreApplication::translate("Preferences", "Bicubique automatique"), 0);
     interpolation->setCurrentIndex(interpolation->findData(prefs.imageInterpolation));
     general->addRow(QCoreApplication::translate("Preferences", "Interpolation de l'image :"), interpolation);
+    for (int i = 0; i < general->rowCount(); ++i) // de même largeur (PhotoCraft #26366)
+        if (auto* item = general->itemAt(i, QFormLayout::FieldRole))
+            if (auto* box = qobject_cast<QComboBox*>(item->widget())) box->setFixedWidth(250);
     auto* generalOptions = new QVBoxLayout;
     auto* autoHome = check(QCoreApplication::translate("Preferences", "Afficher automatiquement l'écran d'accueil"), prefs.autoShowHome);
     autoHome->setObjectName(QStringLiteral("prefsAutoShowHome"));
@@ -825,8 +838,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     large->setObjectName(QStringLiteral("prefsLargeTabs"));
     if (largeTabs) QObject::connect(large, &QCheckBox::toggled, &dlg, largeTabs);
     workspace->addWidget(large);
-    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace)}));
+    auto* moreWorkspace = new QVBoxLayout;
+    moreWorkspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace), group(QCoreApplication::translate("Preferences", "Plus d'options"), moreWorkspace)}));
 
     // Notifications (PhotoCraft #17388, #17389, #17390) : la ligne d'introduction, les alertes système, le seul réglage
     // des info-bulles, puis le mode silencieux avec, sous lui, les info-bulles enrichies
@@ -1235,6 +1249,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     optimize->addStretch();
     cache->addRow(new QLabel(QCoreApplication::translate("Preferences", "Optimiser les niveaux et la taille du cache pour :")));
     cache->addRow(optimize);
+    auto* levelsNote = new QLabel(QCoreApplication::translate("Preferences", "Pour tirer le meilleur du processeur graphique, choisissez au moins 2 niveaux de cache."));
+    levelsNote->setObjectName(QStringLiteral("cacheLevelsNote"));
+    levelsNote->setWordWrap(true);
+    levelsNote->setEnabled(false);
+    cache->addRow(levelsNote);
     auto* gpu = check(QCoreApplication::translate("Preferences", "Utiliser le processeur graphique"), prefs.useGpu);
     // Info-bulles (PhotoCraft #25968)
     history->setToolTip(QCoreApplication::translate("Preferences", "Nombre d'annulations que chaque document garde dans le panneau Historique. Prend effet aussitôt."));
@@ -1998,6 +2017,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     // La saisie ne laisse dans la liste que les pages qui ont un réglage (ou un titre) qui la contient ; les suggestions
     // proposent « voir tous les résultats » puis au plus sept réglages : un choix montre la page du réglage et garde le
     // texte saisi. Précédent et Suivant (Alt+P, Alt+N) effacent la recherche et parcourent toutes les pages.
+    // « Voir tous les résultats » les montre à la place de la page, chacun avec sa page et son infobulle ; le réglage choisi
+    // est entouré jusqu'à la page ou la recherche suivante (PhotoCraft #25898).
     auto* search = new QLineEdit;
     search->setObjectName(QStringLiteral("prefsSearch"));
     search->setPlaceholderText(QCoreApplication::translate("Preferences", "Rechercher dans les préférences"));
@@ -2020,51 +2041,96 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         const QString t = text.trimmed();
         for (int k = 0; k < list->count(); ++k) list->item(k)->setHidden(!t.isEmpty() && !pageMatches(k, t));
     };
-    const auto showPage = [list](int k) {
-        if (k >= 0 && k < list->count() && !list->item(k)->isHidden()) list->setCurrentRow(k);
+    auto* results = new QListWidget;
+    results->setObjectName(QStringLiteral("prefsSearchResults"));
+    results->setWordWrap(true);
+    stack->addWidget(results);
+    const auto mark = std::make_shared<QPointer<QFrame>>();
+    const auto unmark = [mark] { delete mark->data(); };
+    const auto showPage = [list, stack, unmark](int k) {
+        if (k < 0 || k >= list->count() || list->item(k)->isHidden()) return;
+        list->setCurrentRow(k);
+        stack->setCurrentIndex(k); // la ligne pouvait déjà être choisie, sous les résultats
+        unmark();
     };
+    const auto showSetting = [showPage, mark](const SettingHit& h) {
+        showPage(h.page);
+        if (!h.at || !h.at->parentWidget()) return;
+        for (QWidget* p = h.at->parentWidget(); p; p = p->parentWidget())
+            if (auto* area = qobject_cast<QScrollArea*>(p)) area->ensureWidgetVisible(h.at);
+        if (QLayout* l = h.at->parentWidget()->layout()) l->activate();
+        auto* frame = new QFrame(h.at->parentWidget());
+        frame->setObjectName(QStringLiteral("prefsFound"));
+        frame->setAttribute(Qt::WA_TransparentForMouseEvents);
+        frame->setStyleSheet(QStringLiteral("QFrame#prefsFound { border: 2px solid #3a8ee6; border-radius: 3px; background: transparent; }"));
+        frame->setGeometry(h.at->geometry().adjusted(-3, -2, 3, 2));
+        frame->show();
+        *mark = frame;
+    };
+    const auto showResults = [&settings, results, stack, unmark](const QString& text) {
+        unmark();
+        results->clear();
+        for (const SettingHit& h : settingSuggestions(settings, text, settings.size())) {
+            auto* item = new QListWidgetItem(h.label + QStringLiteral("  —  ") + QCoreApplication::translate("Preferences", kPages[h.page].title) +
+                                                 (h.help.isEmpty() ? QString() : QLatin1Char('\n') + h.help),
+                                             results);
+            for (size_t i = 0; i < settings.size(); ++i)
+                if (settings[i].at == h.at) item->setData(Qt::UserRole, static_cast<int>(i));
+        }
+        stack->setCurrentWidget(results);
+    };
+    const auto pick = [&settings, showSetting](QListWidgetItem* item) { showSetting(settings[static_cast<size_t>(item->data(Qt::UserRole).toInt())]); };
+    QObject::connect(results, &QListWidget::itemActivated, &dlg, pick);
+    QObject::connect(results, &QListWidget::itemClicked, &dlg, pick);
+    QObject::connect(list, &QListWidget::itemClicked, &dlg, [showPage, list](QListWidgetItem* item) { showPage(list->row(item)); });
+    QObject::connect(list, &QListWidget::currentRowChanged, &dlg, unmark);
+    constexpr int kHitRole = Qt::UserRole + 3;
     QObject::connect(search, &QLineEdit::textEdited, &dlg, [=, &settings](const QString& text) {
         filterPages(text);
         suggestions->clear();
         const QString t = text.trimmed();
+        unmark();
+        if (stack->currentWidget() == results) {
+            if (t.isEmpty()) stack->setCurrentIndex(list->currentRow());
+            else showResults(t);
+        }
         if (t.isEmpty()) {
             completer->popup()->hide();
             return;
         }
-        const auto add = [&](const QString& label, int page) {
+        const auto add = [&](const QString& label, int page, int hit = -1) {
             auto* item = new QStandardItem(label);
             item->setData(text, Qt::UserRole + 1);
             item->setData(page, kPageRole);
+            item->setData(hit, kHitRole);
             item->setEditable(false);
             suggestions->appendRow(item);
         };
         const std::vector<SettingHit> hits = settingSuggestions(settings, t);
         if (hits.empty()) add(QCoreApplication::translate("Preferences", "Aucun résultat pour « %1 »").arg(t), -2);
         else add(QCoreApplication::translate("Preferences", "%1 - voir tous les résultats").arg(t), -1);
-        for (const SettingHit& h : hits) add(h.label, h.page);
+        for (const SettingHit& h : hits) {
+            const auto at = std::ranges::find(settings, h.at, &SettingHit::at);
+            add(h.label, h.page, static_cast<int>(at - settings.begin()));
+        }
         completer->complete();
         completer->popup()->setCurrentIndex(suggestions->index(0, 0));
     });
-    QObject::connect(completer, qOverload<const QModelIndex&>(&QCompleter::activated), &dlg, [=](const QModelIndex& index) {
+    QObject::connect(completer, qOverload<const QModelIndex&>(&QCompleter::activated), &dlg, [=, &settings](const QModelIndex& index) {
         const int page = index.data(kPageRole).toInt();
         if (page == -2) { // aucun résultat : rien ne change, la liste reste
             QTimer::singleShot(0, completer, [completer] { completer->complete(); });
             return;
         }
-        if (page >= 0) showPage(page);
-        else
-            for (int k = 0; k < list->count(); ++k)
-                if (!list->item(k)->isHidden()) {
-                    showPage(k);
-                    break;
-                }
+        if (page >= 0) showSetting(settings[static_cast<size_t>(index.data(kHitRole).toInt())]);
+        else showResults(search->text().trimmed());
     });
-    const auto step = [list, search, completer](int delta) {
+    const auto step = [list, search, completer, showPage](int delta) {
         const int from = list->currentRow();
         completer->popup()->hide();
         search->clear();
         for (int k = 0; k < list->count(); ++k) list->item(k)->setHidden(false);
-        list->setCurrentRow(std::clamp(from + delta, 0, list->count() - 1));
+        showPage(std::clamp(from + delta, 0, list->count() - 1));
     };
     QObject::disconnect(previous, &QPushButton::clicked, list, nullptr);
     QObject::disconnect(next, &QPushButton::clicked, list, nullptr);
