@@ -1851,7 +1851,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     });
     const auto applySize = [this, size = page.size] {
         if (syncing_ || size->currentText() == textSizeText()) return;
-        const auto entry = tools_->textUnits.readSize(size);
+        const auto entry = tools_->textUnits.readSize(size, true);
         if (entry.points) tools_->setTextSize(*entry.points);
         refresh();
         if (entry.points) emit textOptionsChanged();

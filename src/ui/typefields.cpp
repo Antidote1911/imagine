@@ -79,9 +79,10 @@ std::optional<double> Units::readLength(const QComboBox* box) const
     return points;
 }
 
-SizeEntry Units::readSize(const QComboBox* box) const
+SizeEntry Units::readSize(const QComboBox* box, bool cents) const
 {
-    const auto points = readLength(box);
+    auto points = readLength(box);
+    if (points && cents && kind == 0) points = std::round(*points * 100) / 100;
     if (points && *points >= 0.01 && *points <= 1296) return {points, {}};
 
     const QString minimum = format(0.01);

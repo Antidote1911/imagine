@@ -66,6 +66,7 @@
 #include "textstylespanel.h"
 #include "actionspanel.h"
 #include "batchdialog.h"
+#include "typefields.h"
 #include "typetaskbar.h"
 #include "core/smartadjustment.h"
 #include "core/renderart.h"
@@ -47810,6 +47811,18 @@ private slots:
             QCOMPARE(alerts, kept == 60 ? 0 : 1);
         }
         QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->text), QStringLiteral("Lorem")); // Entrée n'écrit pas dans le texte
+        {
+            // Le corps de la barre d'options s'arrondit au centième avant le contrôle des bornes (PhotoCraft #28398)
+            QComboBox box;
+            box.setEditable(true);
+            const auto read = [&](double v, int kind) {
+                box.setEditText(QLocale().toString(v, 'f', 3));
+                return TypeFields::Units{kind, 72}.readSize(&box, true);
+            };
+            QCOMPARE(read(12.345, 0).points.value(), 12.35);
+            QVERIFY(read(0.006, 0).points == 0.01 && read(0.006, 0).warning.isEmpty() && !read(0, 0).warning.isEmpty());
+            QCOMPARE(read(12.345, 1).points.value(), 12.345);
+        }
         canvas->setFocus();
         bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->click();
         QCOMPARE(s->doc().activeLayer()->text->align, img::TextContent::Align::Center);
@@ -49598,6 +49611,28 @@ private slots:
         QTest::keyClicks(canvas, QStringLiteral("z"));
         QCOMPARE(text().styleAt(1).size, 30.f);
         key(Qt::Key_Backspace, {});
+        // Les touches de style y vont aussi aux seuls caractères tapés ensuite (PhotoCraft #28585)
+        {
+            using S = img::CharStyle;
+            const std::pair<QList<Qt::Key>, uint8_t> cases[] = {{{Qt::Key_B}, S::FauxBold}, {{Qt::Key_I}, S::FauxItalic}, {{Qt::Key_U}, S::Underline},
+                                                            {{Qt::Key_K}, S::AllCaps}, {{Qt::Key_Slash}, S::Strikethrough},
+                                                            {{Qt::Key_B, Qt::Key_U}, uint8_t(S::FauxBold | S::Underline)}, {{Qt::Key_B, Qt::Key_B}, uint8_t(0)}};
+            const img::TextContent before = text();
+            for (const auto& [keys, styles] : cases) {
+                canvas->setTextCaret(1);
+                for (const Qt::Key k : keys) key(k, ctrl | shift);
+                QVERIFY(text() == before);
+                QCOMPARE(w.tools().text.styles, styles);
+                QTest::keyClicks(canvas, QStringLiteral("zz"));
+                QCOMPARE(text().styleAt(0).styles, uint8_t(0));
+                QCOMPARE(text().styleAt(1).styles, styles);
+                QCOMPARE(text().styleAt(2).styles, styles);
+                QCOMPARE(text().styleAt(3).styles, uint8_t(0));
+                key(Qt::Key_Backspace, {});
+                key(Qt::Key_Backspace, {});
+                QVERIFY(text() == before);
+            }
+        }
         // Crénage de la paire, à partir de celui de la police (Inter resserre AV)
         canvas->setTextCaret(1);
         const int metric = pairKerning(*layoutText(text()), canvas->editedText(), 0);

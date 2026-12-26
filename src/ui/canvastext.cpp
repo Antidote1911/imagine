@@ -1339,7 +1339,10 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
         case Qt::Key_Slash: bit = S::Strikethrough; break;
         default: return false;
         }
-        if (bare) return true;
+        if (bare) {
+            pendTextStyle(bit);
+            return true;
+        }
         if (const std::string face = bit == S::FauxBold || bit == S::FauxItalic ? realStyleFor(bit == S::FauxBold) : std::string(); !face.empty())
             editText([&](img::TextContent& t, size_t a, size_t b) {
                 if (a == b) a = 0, b = t.text.size();
@@ -1437,6 +1440,24 @@ std::string CanvasWidget::realStyleFor(bool bold) const
     const QString family = c.family.empty() ? QFontInfo(font).family() : QString::fromStdString(c.family);
     if (!c.variations.empty() || !QRawFont::fromFont(font).fontTable("fvar").isEmpty()) return {};
     return toggledFontStyle(QFontDatabase::styles(family), c.style, bold);
+}
+
+// Au point d'insertion : le style s'inverse pour les seuls caractères tapés ensuite (PhotoCraft #28585)
+void CanvasWidget::pendTextStyle(uint8_t bit)
+{
+    using S = img::CharStyle;
+    const double scale = text_->t.shownScale();
+    const S& inherited = text_->t.styleAt(bytes(text_->s, text_->caret > 0 ? previousCharacter(text_->s, text_->caret) : 0));
+    S now = inherited;
+    if (const img::CharPatch* p = pendingStyle()) p->apply(now, scale);
+    img::CharPatch change;
+    change.styles = bit == S::AllCaps ? S::AllCaps | S::SmallCaps : bit;
+    change.value.styles = now.styles & bit ? 0 : bit;
+    setPendingStyle(change);
+    S next = inherited;
+    text_->pending->apply(next, scale);
+    if (next == inherited) text_->pending.reset(); // revenu à ce qu'il hérite : la frappe rejoint ses voisins
+    showTextOptions();
 }
 
 void CanvasWidget::toggleTextStyle(uint8_t bit)
