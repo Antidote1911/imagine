@@ -311,6 +311,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         const img::Plane* target = session_->paintTarget();
         if (!target) return;
         heal_->before = *target;
+        if (strokeUndo_) strokeUndo_->mark = session_->strokeMark();
         if (heal_->sourceOf) heal_->source = heal_->sourceOf(heal_->before);
         if (heal_->spot) return;
         heal_->pending = heal_->mask.bounds().intersected(session_->doc().bounds());
@@ -4332,6 +4333,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
 
+    if (tools_->painting())
+        strokeUndo_ = StrokeUndo{session_->strokeMark(), strokeEnd_, strokeStepsBack_, strokeBreaks_, autoEraseChain_,
+                                 tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, tools_->clone.slot().offset, tools_->heal.offset};
+    const auto unused = qScopeGuard([this] { if (drag_ != Drag::Paint) strokeUndo_.reset(); });
     if (tools_->tool == Tool::AdjustmentBrush) {
         // Pinceau de réglage : « Choisir un objet » prend un clic ou un rectangle ; sinon le trait peint le masque d'un
         // calque de réglage (le suivant du même réglage, ou un nouveau)
@@ -4504,6 +4509,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             strokeEnd_ = from;
             return;
         }
+        if (strokeUndo_) strokeUndo_->end = from;
         lineStroke_ = true;
         strokeLast_ = docPos;
         paintSegment(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_);
@@ -5454,6 +5460,7 @@ void CanvasWidget::finishPaint(bool commit)
 {
     const auto freed = qScopeGuard([this] { session_->holdHeals(false); });
     diagnostics::record("paint.finish", session_, tools_);
+    strokeUndo_.reset();
     const auto endPaint = qScopeGuard([this] { diagnostics::record("paint.end", session_, tools_); });
     dropTail();
     if (smoother_) {
@@ -5564,6 +5571,11 @@ void CanvasWidget::finishPaint(bool commit)
     } else {
         session_->endLiveFilterMask();
     }
+    settleSymmetryAlert();
+}
+
+void CanvasWidget::settleSymmetryAlert()
+{
     if (auto* box = symmetryAlert_.data()) {
         symmetryAlert_.clear();
         // La souris ou le stylet a fini son trait. La boîte peut maintenant prendre le focus.
@@ -9765,6 +9777,49 @@ void CanvasWidget::repaintTap(const PenTap& tap)
     beginPaint(layer, tap.at, tap.peak, tap.mods, tap.eraser);
 }
 
+// Échap pendant un trait que PhotoCraft ne garde pas (stylet, aérographe, Gomme, retouches, duplication, Pinceau mélangeur…) :
+// le document, l'outil et le départ du Maj + clic redeviennent ce qu'ils étaient avant l'appui
+void CanvasWidget::cancelStroke()
+{
+    drag_ = Drag::None;
+    for (QTimer* timer : {&airTimer_, &artTimer_, &smoothTimer_, &tailTimer_, &healPreview_}) timer->stop();
+    smoother_.reset();
+    mirrorSmoother_.reset();
+    underTail_.reset();
+    tail_ = {};
+    mixerWaits_ = false;
+    mixerLate_.clear();
+    mixer_.reset();
+    mixerSample_.reset();
+    art_.reset();
+    artHold_.reset();
+    indexedSource_.reset();
+    stroke_.reset();
+    jointStroke_.reset();
+    retouch_.reset();
+    const bool removing = heal_ && heal_->remove; // Retirer n'a rien peint ; ses traits en attente restent
+    heal_.reset();
+    penTap_.reset();
+    tape_.reset();
+    if (auto undo = std::exchange(strokeUndo_, std::nullopt)) {
+        if (!removing) session_->restoreStroke(std::move(undo->mark));
+        strokeEnd_ = undo->end;
+        strokeStepsBack_ = undo->stepsBack;
+        strokeBreaks_ = undo->breaks;
+        autoEraseChain_ = undo->chain;
+        if (undo->load) tools_->mixerState = std::move(*undo->load);
+        tools_->clone.slot().offset = undo->cloneOffset;
+        tools_->heal.offset = undo->healOffset;
+    }
+    if (cloneOffset_) emit cloneSourceChanged();
+    cloneOffset_.reset();
+    session_->holdHeals(false); // ceux d'avant prennent leur place
+    settleSymmetryAlert();
+    updateCursorShape();
+    update();
+    emit toolOptionsChanged();
+}
+
 // Fin d'un trait au stylet. Qt donne la position du relâchement sans mouvement avant lui : le trait va jusque-là, à la
 // pression du dernier point, celle du relâchement étant déjà nulle (PhotoCraft)
 void CanvasWidget::penStrokeEnd(QPointF pos, Qt::KeyboardModifiers mods)
@@ -9946,10 +10001,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau sans accumulation et le
     // Crayon (PhotoCraft #31976, #17608, #33021)
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint &&
-        (art_ || (stroke_ && !pose_.pen && !strokeErases_ && (tools_->tool == Tool::Pencil || (tools_->tool == Tool::Brush && !stroke_->settings().buildUp))))) {
+        (art_ || (stroke_ && !penDown_ && !strokeErases_ && (tools_->tool == Tool::Pencil || (tools_->tool == Tool::Brush && !stroke_->settings().buildUp))))) {
         pointerRelease();
         return;
     }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint) return cancelStroke();
     if (e->key() == Qt::Key_Escape && drag_ == Drag::ShapeBox) {
         shapeBoxCancel();
         return;

@@ -49764,6 +49764,187 @@ private slots:
 
     // Correcteurs : la réparation se calcule à part. Le trait suivant n'attend pas, et annuler, enregistrer ou fermer pendant le
     // calcul trouve tous les traits dans l'historique, avec les pixels d'un calcul sur place
+    // Échap pendant un trait que PhotoCraft ne garde pas (stylet, aérographe, et les outils autres que le Pinceau, le Crayon et la
+    // Forme d'historique artistique) : le document redevient celui d'avant l'appui, sans étape, et le relâchement ne fait rien
+    void escapeDropsStroke_data()
+    {
+        QTest::addColumn<Tool>("tool");
+        QTest::addColumn<QString>("how");
+        const auto row = [](const char* name, Tool tool, const char* how = "") { QTest::newRow(name) << tool << QString::fromUtf8(how); };
+        row("Pinceau au stylet", Tool::Brush, "stylet");
+        row("Crayon au stylet", Tool::Pencil, "stylet");
+        row("Pinceau, aérographe", Tool::Brush, "aérographe");
+        row("Pinceau lissé au stylet", Tool::Brush, "stylet lissé");
+        row("Pinceau sur un texte : son calque neuf", Tool::Brush, "stylet texte");
+        row("Pinceau au stylet, couche alpha", Tool::Brush, "stylet alpha");
+        row("Pinceau au stylet, masque", Tool::Brush, "stylet masque");
+        row("Pinceau au stylet, 16 bits", Tool::Brush, "stylet 16");
+        row("Gomme", Tool::Eraser);
+        row("Gomme d'arrière-plan sur l'Arrière-plan", Tool::BackgroundEraser, "fond");
+        row("Tampon de duplication", Tool::CloneStamp);
+        row("Tampon de motif", Tool::PatternStamp);
+        row("Forme d'historique", Tool::HistoryBrush);
+        row("Pinceau mélangeur", Tool::MixerBrush);
+        row("Pinceau mélangeur lissé", Tool::MixerBrush, "lissé");
+        row("Remplacement de couleur", Tool::ColorReplacement);
+        row("Densité +", Tool::Burn);
+        row("Goutte d'eau", Tool::Blur);
+        row("Doigt", Tool::Smudge);
+        row("Correcteur", Tool::Healing);
+        row("Correcteur localisé", Tool::SpotHealing);
+        row("Retirer", Tool::Remove);
+        row("Pinceau de réglage", Tool::AdjustmentBrush);
+    }
+    void escapeDropsStroke()
+    {
+        QFETCH(Tool, tool);
+        QFETCH(QString, how);
+        const auto is = [&](const char* word) { return how.contains(QString::fromUtf8(word)); };
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        img::Document doc(200, 120);
+        doc.addLayer("Photo");
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 200; ++x) doc.layer(0).pixels.fillRect({x, y, 1, 1}, {static_cast<uint8_t>(60 + (x * 37 + y * 11) % 130), static_cast<uint8_t>(90 + (x * 5 + y * 53) % 90), 40, 255});
+        if (is("16")) QVERIFY(img::convertDepth(doc, img::SampleType::U16, false, "Arrière-plan", "Calque"));
+        doc.layer(0).background = is("fond");
+        CanvasWidget* canvas = w.addDocument(std::move(doc), {});
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        QVERIFY(s->fill(img::Rgba8{200, 120, 60, 128}, {}, QStringLiteral("Remplir")));
+        img::Document& d = s->doc();
+        if (is("texte")) {
+            d.layer(0).text = std::make_shared<img::TextContent>();
+            w.tools().createNewLayerWhenBrushing = true;
+        }
+        if (is("alpha")) {
+            d.channels.push_back({});
+            d.channels.back().plane = img::LayerMask(0);
+            s->selectChannel(img::alphaBase(d), false);
+        }
+        if (is("masque")) {
+            d.layer(0).mask = img::LayerMask(255);
+            s->setEditingMask(true);
+        }
+        w.setTool(tool);
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::green;
+        if (is("masque") || is("alpha")) w.tools().foreground = is("alpha") ? Qt::white : Qt::black;
+        img::BrushSettings& b = tool == Tool::AdjustmentBrush ? w.tools().adjustmentBrush.brush : w.tools().activeBrush();
+        b.size = 24;
+        b.smoothing.enabled = is("lissé");
+        b.smoothing.amount = is("lissé") ? 0.8f : 0;
+        b.buildUp = is("aérographe");
+        CloneSlot& slot = w.tools().clone.slot();
+        slot.owner = s;
+        slot.source = QPointF(150, 90);
+        slot.offset.reset();
+        w.tools().heal.offset.reset();
+        w.tools().heal.usePattern = false;
+        const auto load = w.tools().mixerState.reservoir;
+        canvas->setFocus();
+
+        const bool pen = is("stylet");
+        const auto send = [&](QEvent::Type type, double x) {
+            const QPoint at = canvas->fromDoc({x, 40}).toPoint();
+            const bool up = type == QEvent::TabletRelease;
+            if (pen) {
+                QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), at, canvas->mapToGlobal(QPointF(at)), up ? 0 : 0.8, 0, 0, 0, 0, 0, {},
+                                   type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton, up ? Qt::NoButton : Qt::LeftButton);
+                QApplication::sendEvent(canvas, &event);
+            } else if (type == QEvent::TabletPress) QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+            else if (up) QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+            else QTest::mouseMove(canvas, at);
+        };
+        const auto shown = [&] {
+            std::vector<uint8_t> px(200 * 120 * 4);
+            d.composite(d.bounds(), px.data(), 200 * 4);
+            return px;
+        };
+        const img::Document before = d;
+        const std::vector<uint8_t> picture = shown();
+        const int step = s->history().index(), states = s->history().count(), active = d.active();
+        const bool modified = s->isModified();
+        const auto intact = [&] {
+            const std::optional<img::Rect> area = img::paintedArea(before, d);
+            return area && area->empty() && d.active() == active && d.layer(0).background == before.layer(0).background && d.layer(0).name == before.layer(0).name &&
+                   shown() == picture && s->history().index() == step && s->history().count() == states && s->isModified() == modified;
+        };
+        QVERIFY(intact());
+        const auto draw = [&] {
+            send(QEvent::TabletPress, 30);
+            QVERIFY(canvas->isStroking());
+            for (const double x : {50, 80, 110}) send(QEvent::TabletMove, x);
+            QVERIFY(canvas->isStroking());
+        };
+        draw();
+        if (tool != Tool::Remove) QTRY_VERIFY(!intact()); // le trait est bien dans le document (l'aperçu du Correcteur a un minuteur)
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isStroking());
+        QVERIFY(intact());
+        QVERIFY(!slot.offset && !w.tools().heal.offset && w.tools().mixerState.reservoir == load);
+        QCOMPARE(canvas->removeWaiting(), 0);
+        send(QEvent::TabletMove, 150);
+        send(QEvent::TabletRelease, 150);
+        QTest::qWait(60); // aérographe, lissage, aperçu : plus rien n'avance
+        QVERIFY(intact());
+        // Le trait suivant se peint et fait son étape
+        draw();
+        send(QEvent::TabletRelease, 110);
+        s->finishLate();
+        QCOMPARE(s->history().index(), step + 1);
+        QVERIFY(shown() != picture || tool == Tool::HistoryBrush || is("alpha")); // une couche alpha ne change pas l'image
+        s->undo();
+        QVERIFY(shown() == picture);
+    }
+
+    // Le trait d'un Correcteur abandonné par-dessus un autre qui se répare encore : celui-là prend sa place, le second ne laisse rien
+    void escapeKeepsPendingHealing()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        img::Document doc(1600, 1000);
+        doc.addLayer("Photo");
+        for (int y = 0; y < 1000; y += 8)
+            for (int x = 0; x < 1600; x += 8) doc.layer(0).pixels.fillRect({x, y, 8, 8}, {static_cast<uint8_t>(60 + (x * 37 + y * 11) % 130), static_cast<uint8_t>(90 + (x * 5 + y * 53) % 90), 40, 255});
+        CanvasWidget* canvas = w.addDocument(std::move(doc), {});
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->fitToWindow();
+        Session* s = canvas->session();
+        w.setTool(Tool::SpotHealing);
+        w.tools().spotHeal.brush = {.size = 90, .hardness = 0.5f};
+        w.tools().spotHeal.brush.smoothing.enabled = false;
+        w.tools().spotHeal.allLayers = false;
+        canvas->setFocus();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto stroke = [&](double y) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(400, y));
+            for (int x = 500; x <= 1200; x += 100) QTest::mouseMove(canvas, at(x, y));
+        };
+        stroke(200);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(1200, 200));
+        stroke(260);
+        QVERIFY(canvas->isStroking());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(1200, 260));
+        s->finishLate();
+        QCOMPARE(s->history().index(), 1); // le premier trait seul
+        const img::Document kept = s->doc();
+        s->undo();
+        s->redo();
+        const std::optional<img::Rect> area = img::paintedArea(kept, s->doc());
+        QVERIFY(area && area->empty()); // le document est bien cet état, sans rien du second
+        const img::Rect touched = [&] {
+            s->undo();
+            return img::paintedArea(kept, s->doc()).value_or(img::Rect{});
+        }();
+        QVERIFY(!touched.empty());
+    }
+
     void healingRunsApart_data()
     {
         QTest::addColumn<bool>("spot");

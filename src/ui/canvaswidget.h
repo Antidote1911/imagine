@@ -1642,6 +1642,20 @@ private:
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
     uint64_t strokeStepsBack_ = 0; // History::stepsBack au départ de ce trait
     quint64 strokeBreaks_ = 0;     // ToolState::lineBreaks au départ de ce trait
+    // Tout ce qu'un trait change, d'avant l'appui : Échap le rend
+    struct StrokeUndo {
+        Session::StrokeMark mark;
+        std::optional<StrokePoint> end;
+        uint64_t stepsBack = 0;
+        quint64 breaks = 0;
+        std::optional<AutoEraseChain> chain;
+        std::optional<img::MixerState> load;
+        decltype(CloneSlot::offset) cloneOffset;
+        decltype(HealSettings::offset) healOffset;
+    };
+    std::optional<StrokeUndo> strokeUndo_;
+    void cancelStroke();
+    void settleSymmetryAlert();
     // Fins des traits du Pinceau, par état de l'historique : annuler ou rétablir remet la bonne (PhotoCraft #31941)
     std::vector<std::pair<uint64_t, StrokePoint>> brushEnds_;
     void noteBrushEnd();

@@ -430,6 +430,21 @@ void Session::holdHeals(bool on)
     if (!on && idle) finishHeals();
 }
 
+void Session::restoreStroke(StrokeMark mark)
+{
+    endLiveFilterMask();
+    const bool whole = doc_.maskView || doc_.maskTint || alphaTarget() >= 0 || jointAlpha() >= 0;
+    const std::optional<img::Rect> area = whole ? std::nullopt : img::paintedArea(doc_, mark.doc);
+    doc_ = std::move(mark.doc);
+    filterMaskWork_ = std::move(mark.filterMask);
+    filterMaskDirty_ = mark.filterMaskDirty;
+    editingMask_ = mark.editingMask;
+    layerCounter_ = mark.layerCounter;
+    if (!area) emit layersChanged();
+    if (!area || !area->empty()) emit pixelsChanged(area ? toQRect(*area) : docRect());
+    followLinks();
+}
+
 void Session::finishHeals()
 {
     if (!heals_) return;

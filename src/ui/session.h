@@ -1258,6 +1258,15 @@ public:
     bool healing() const { return heals_ != nullptr; }
     // Un autre trait des mêmes outils se peint : rien ne change sous lui
     void holdHeals(bool on);
+    // Le document d'avant un trait, calque ajouté par l'appui compris : Échap le rend tel quel, sans étape d'historique
+    struct StrokeMark {
+        img::Document doc;
+        std::optional<img::LayerMask> filterMask;
+        bool filterMaskDirty = false, editingMask = false;
+        int layerCounter = 0;
+    };
+    StrokeMark strokeMark() const { return {doc_, filterMaskWork_, filterMaskDirty_, editingMask_, layerCounter_}; }
+    void restoreStroke(StrokeMark mark);
     std::function<bool(QObject*, QEvent*)> healChains; // cet appui commence un tel trait
     // Un geste change peut-être ce que suit une carte de Dispersion, un masque dynamique ou un calque lié par propriété : les vues
     // montrent son effet dès qu'il est calculé, dans un autre fil. Sans rien de tel, rien à faire
