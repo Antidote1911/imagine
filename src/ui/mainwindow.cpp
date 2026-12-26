@@ -20158,6 +20158,7 @@ bool MainWindow::recordMeasurements()
         ruler = img::RulerLine{{r.start.x(), r.start.y()}, {r.end.x(), r.end.y()}, {}};
         if (r.protractor) ruler->protractor = img::RulerPoint{r.protractor->x(), r.protractor->y()};
     }
+    const auto rows = static_cast<int>(measureLog_.rows.size());
     const std::string error = measureLog_.record(s->doc(), s->title().toStdString(),
                                                  QDateTime::currentDateTime().toString(Qt::ISODate).toStdString(), ruler, source);
     if (!error.empty()) {
@@ -20167,6 +20168,7 @@ bool MainWindow::recordMeasurements()
     // Comme Photoshop : le panneau Journal des mesures s'ouvre et montre la nouvelle ligne
     if (ads::CDockWidget* d = docks_.value(QStringLiteral("measurementLog")); d && d->isClosed()) showPanel(QStringLiteral("measurementLog"));
     measureLogPanel_->refresh();
+    measureLogPanel_->selectFrom(rows); // les nouvelles lignes seules : Exporter et Supprimer agissent sur elles (PhotoCraft #30802)
     return true;
 }
 

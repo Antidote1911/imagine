@@ -24649,6 +24649,13 @@ private slots:
         QVERIFY(QSettings().value(QStringLiteral("analysis/dataPoints")).toStringList().contains(QStringLiteral("perimeter")));
         QVERIFY(w.recordMeasurements());
         QVERIFY(!log.rows.back().values.contains(img::DataPoint::Area));
+        // Les mesures qui viennent d'être ajoutées sont choisies, et elles seules ; un enregistrement refusé n'y touche pas (#30802)
+        {
+            const auto ids = panel->selectedIds();
+            QCOMPARE(panel->table()->rowCount(), 6);
+            QCOMPARE(ids.size(), size_t(3));
+            for (size_t i = 0; i < 3; ++i) QVERIFY(std::ranges::find(ids, log.rows[3 + i].id) != ids.end());
+        }
         // Supprimer les mesures sélectionnées, puis exporter en CSV
         panel->table()->selectRow(0);
         panel->findChild<QToolButton*>(QStringLiteral("measurementLogDelete"))->click();

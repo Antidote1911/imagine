@@ -152,6 +152,14 @@ void MeasurementLogPanel::refresh()
     saveJournal();
 }
 
+void MeasurementLogPanel::selectFrom(int row)
+{
+    if (row >= table_->rowCount() || table_->columnCount() == 0) return;
+    table_->clearSelection();
+    table_->setCurrentCell(row, 0, QItemSelectionModel::NoUpdate);
+    table_->setRangeSelected({row, 0, table_->rowCount() - 1, table_->columnCount() - 1}, true);
+}
+
 std::vector<uint64_t> MeasurementLogPanel::selectedIds() const
 {
     std::vector<uint64_t> ids;
