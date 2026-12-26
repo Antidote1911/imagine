@@ -9938,7 +9938,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
         return;
     }
-    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint && art_) { // le trait s'arrête au pointeur et reste (PhotoCraft #31976)
+    // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau sans accumulation et le
+    // Crayon (PhotoCraft #31976, #17608, #33021)
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint &&
+        (art_ || (stroke_ && !pose_.pen && !strokeErases_ && (tools_->tool == Tool::Pencil || (tools_->tool == Tool::Brush && !stroke_->settings().buildUp))))) {
         pointerRelease();
         return;
     }

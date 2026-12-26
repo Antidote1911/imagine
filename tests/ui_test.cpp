@@ -55074,6 +55074,26 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_X);
         QCOMPARE(w.tools().foreground, QColor(Qt::blue));
 
+        // Échap pendant un trait à la souris : il s'arrête là et reste, en une étape ; la suite du geste ne peint rien (#17608, #33021)
+        for (const Tool tool : {Tool::Brush, Tool::Pencil}) {
+            w.setTool(tool);
+            w.tools().pencil = {.size = 5, .hardness = 1};
+            w.tools().foreground = tool == Tool::Pencil ? Qt::green : Qt::blue;
+            const auto painted = [&](int x) { return d.layer(d.active()).pixelAt(x, 50) == img::Rgba8{0, uint8_t(tool == Tool::Pencil ? 255 : 0), uint8_t(tool == Tool::Pencil ? 0 : 255), 255}; };
+            const int before = s->history().index();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 50));
+            QTest::mouseMove(canvas, at(30, 50));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!canvas->isStroking());
+            QCOMPARE(s->history().index(), before + 1);
+            QTest::mouseMove(canvas, at(80, 50));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 50));
+            QVERIFY(painted(10) && painted(28) && !painted(60) && !painted(80));
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+        }
+        w.setTool(Tool::Brush);
+
         // Une couleur unie ne se prend que là où son masque la montre ; un calque de pixels, aussi où il est caché (#28546)
         const int fill = s->newFillLayer({.kind = img::FillContent::Kind::Solid, .color = {1, 0, 0}}, QStringLiteral("Uni"), QStringLiteral("Uni"), img::BlendMode::Normal, 100, false);
         QVERIFY(fill >= 0);
