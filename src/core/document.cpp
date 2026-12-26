@@ -1428,6 +1428,19 @@ bool Document::stampVisible(std::string name)
     return true;
 }
 
+bool Document::mergedVisible() const
+{
+    int visible = 0, all = 0;
+    for (int i = 0; i < layerCount(); ++i) {
+        const Layer& l = layers_[static_cast<size_t>(i)];
+        if (l.depth > 0) continue;
+        ++all;
+        if (l.visible) ++visible;
+        if (l.visible && l.group) return false;
+    }
+    return visible == 1 && all > 1;
+}
+
 bool Document::mergeVisible()
 {
     std::vector<int> leaves;

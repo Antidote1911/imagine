@@ -2983,6 +2983,10 @@ bool Session::showOnly(int i)
 
 bool Session::mergeVisible()
 {
+    if (doc_.mergedVisible()) { // le calque reste tel quel, un réglage ou un texte compris ; l'étape seule s'ajoute
+        commit(tr("Fusionner les calques visibles"));
+        return true;
+    }
     if (!doc_.mergeVisible()) return false;
     emit layersChanged();
     emit pixelsChanged(docRect());

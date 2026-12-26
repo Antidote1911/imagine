@@ -30657,6 +30657,16 @@ static void testMergeVisible()
     one.addLayer("Masqué");
     one.layer(1).visible = false;
     CHECK(!one.mergeVisible());
+    // Seul visible parmi des masqués : la commande reste proposée (PhotoCraft #30583) ; pas un calque unique, ni un groupe
+    CHECK(one.mergedVisible());
+    one.layer(1).visible = true;
+    CHECK(!one.mergedVisible());
+    CHECK(one.mergeVisible() && !one.mergedVisible());
+    img::Document folder(2, 2);
+    folder.addLayer("Masqué");
+    folder.addGroup("Groupe");
+    for (int i = 0; i < folder.layerCount(); ++i) folder.layer(i).visible = folder.layer(i).group;
+    CHECK(!folder.mergedVisible());
     // Sans arrière-plan : le résultat garde la transparence et le nom du plus bas des calques visibles
     img::Document t(4, 4);
     t.addLayer("Bas");

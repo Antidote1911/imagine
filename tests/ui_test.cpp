@@ -35889,6 +35889,20 @@ private slots:
         s->undo();
         QCOMPARE(d.layerCount(), count);
         s->undo(); // la visibilité
+        {
+            // Un seul calque visible : une étape, et rien ne change (PhotoCraft #30583)
+            const int start = s->history().index();
+            const std::vector<img::Layer> was = d.layers();
+            for (int i = 0; i + 1 < d.layerCount(); ++i) s->setLayerVisible(i, false);
+            const int steps = s->history().index();
+            QVERIFY(w.command(QStringLiteral("layer.mergeVisible"))->isEnabled());
+            w.command(QStringLiteral("layer.mergeVisible"))->trigger();
+            QCOMPARE(s->history().index(), steps + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(steps + 1)), QStringLiteral("Fusionner les calques visibles"));
+            QCOMPARE(d.layerCount(), count);
+            QCOMPARE(d.layer(count - 1).name, was.back().name);
+            while (s->history().index() > start) s->undo();
+        }
         // Nouveau groupe : la couleur choisie, sans état de plus
         const int before = s->history().index();
         whenDialog(QStringLiteral("Nouveau groupe"), [&](QDialog* dlg) {

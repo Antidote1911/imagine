@@ -272,6 +272,8 @@ public:
     // d'entre eux (son nom, sa place, ses verrous) ; les calques masqués restent. Faux s'il y a moins de deux
     // calques visibles.
     bool mergeVisible();
+    // Un seul calque visible, hors de tout groupe, parmi des calques masqués : la commande n'a rien à changer (PhotoCraft #30583)
+    bool mergedVisible() const;
     // Tampon des calques visibles : leur image dans le calque actif s'il est vide, sinon dans un calque neuf au-dessus
     bool stampVisible(std::string name);
 
