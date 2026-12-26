@@ -27689,7 +27689,7 @@ static void testOilPaint()
         px[i + 3] = 1;
     }
     img::OilSpec o;
-    o.bristleDetail = 0;
+    o.shine = 0;
     img::oilPaint(px, w, h, 0, 0, o);
     CHECK(std::abs(px[(5 * w + 7) * 4] - 0.8f) < 0.01f && std::abs(px[(5 * w + 7) * 4 + 2] - 0.2f) < 0.01f && px[(5 * w + 7) * 4 + 3] == 1);
     // Moitié noire, moitié blanche : le relief change le blanc près du bord, l'alpha reste
@@ -27699,6 +27699,33 @@ static void testOilPaint()
     img::OilSpec d;
     img::oilPaint(px, w, h, 0, 0, d);
     CHECK(px.size() == static_cast<size_t>(w * h * 4) && px[(8 * w + 20) * 4 + 3] == 1);
+    // Brillance règle tout le relief, aussi fort dans chaque couche (PhotoCraft #31305 : moyenne et écart type relevés dans Photoshop)
+    const auto relief = [](std::array<float, 3> color, float shine, float detail) {
+        img::FloatImage flat(160 * 120 * 4, 1);
+        for (size_t i = 0; i < flat.size(); ++i)
+            if (i % 4 < 3) flat[i] = color[i % 4] / 255;
+        img::OilSpec s;
+        s.stylization = 4, s.cleanliness = 2.3f, s.scale = 0.8f, s.bristleDetail = detail, s.shine = shine;
+        img::oilPaint(flat, 160, 120, 0, 0, s);
+        for (float& v : flat) v = std::clamp(v, 0.f, 1.f) * 255;
+        return flat;
+    };
+    const struct { float gray, shine, detail, mean, deviation; } measured[] = {{255, 1.3f, 10, 244.1f, 16.9f}, {128, 1.3f, 10, 128.6f, 13.4f}, {255, 1.3f, 0, 248.6f, 10.3f}, {255, 10, 10, 200.7f, 72.6f}};
+    for (const auto& m : measured) {
+        const img::FloatImage lit = relief({m.gray, m.gray, m.gray}, m.shine, m.detail);
+        double sum = 0, squares = 0;
+        for (size_t i = 0; i < lit.size(); i += 4) sum += lit[i], squares += double(lit[i]) * lit[i];
+        const double mean = sum / (160 * 120), deviation = std::sqrt(squares / (160 * 120) - mean * mean), within = 2 + m.deviation * 0.12;
+        CHECK(std::abs(mean - m.mean) < within && std::abs(deviation - m.deviation) < within);
+    }
+    const img::FloatImage red = relief({200, 50, 50}, 4, 10);
+    int lit = 0;
+    for (size_t i = 0; i < red.size(); i += 4) {
+        if (red[i] >= 254.5f || red[i + 1] <= 0.5f) continue;
+        CHECK(std::abs(red[i] - 200 - (red[i + 1] - 50)) < 1.01f);
+        lit += std::abs(red[i] - 200) > 10;
+    }
+    CHECK(lit > 1000);
 }
 
 static void testExtrude()

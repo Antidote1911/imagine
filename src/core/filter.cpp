@@ -2585,7 +2585,7 @@ namespace {
 
 // ink : l'encre noire d'un document CMJN, dont les quatre couches font ensemble l'intensité et le relief ; lab : seule la
 // clarté est éclairée
-void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0, int y0, const OilSpec& spec)
+void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, int x0, int y0, const OilSpec& spec)
 {
     if (w <= 0 || h <= 0) return;
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
@@ -2689,10 +2689,13 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0
     const float hm = std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
     for (float& v : half) v /= hm;
     const float amp = std::clamp(spec.bristleDetail, 0.0f, 10.0f) / 10, shine = std::clamp(spec.shine, 0.0f, 10.0f) / 10;
+    // En RVB, Brillance règle tout le relief, qui éclaire chaque couche d'autant ; hauteurs ajustées aux mesures de PhotoCraft (#31305)
+    const bool rgb = mode == ColorMode::Rgb, lab = mode == ColorMode::Lab;
+    const float colorHeight = rgb ? 4.0f : 2.0f, bristleHeight = rgb ? 7.5f + 4.5f * amp : 6 * amp;
     const auto height = [&](int x, int y) {
         const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
         const float sum = col[i * 4] + col[i * 4 + 1] + col[i * 4 + 2];
-        return (ink ? 1 - (sum + colInk[i]) / 4 : sum / 3) * 2 + bristle[i] * amp * 6;
+        return (ink ? 1 - (sum + colInk[i]) / 4 : sum / 3) * colorHeight + bristle[i] * bristleHeight;
     };
     const float flatSpec = std::pow(half[2], 40.0f);
     FloatImage out(n * 4);
@@ -2706,9 +2709,17 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0
             for (int c = 0; c < 3; ++c) v[c] = alpha > 1e-6f ? v[c] / alpha : 0;
             k = alpha > 1e-6f ? k / alpha : 0;
             v[3] = src[i * 4 + 3];
-            if (spec.lighting) {
-                const float hx = height(std::min(x + 1, w - 1), y) - height(std::max(x - 1, 0), y);
-                const float hy = height(x, std::min(y + 1, h - 1)) - height(x, std::max(y - 1, 0));
+            const auto slopes = [&] {
+                return std::pair{height(std::min(x + 1, w - 1), y) - height(std::max(x - 1, 0), y), height(x, std::min(y + 1, h - 1)) - height(x, std::max(y - 1, 0))};
+            };
+            if (spec.lighting && rgb) {
+                // La lumière croît avec la luminosité de la couleur, jusqu'au double ou au noir ; nulle sans brillance
+                const auto [hx, hy] = slopes();
+                const float slope = -(hx * std::cos(a) - hy * std::sin(a)) * shine;
+                const float gain = (v[0] + v[1] + v[2]) / 3 * slope / std::sqrt(1 + slope * slope);
+                for (int c = 0; c < 3; ++c) v[c] += gain;
+            } else if (spec.lighting) {
+                const auto [hx, hy] = slopes();
                 const float nv[3] = {-hx * 0.5f, -hy * 0.5f, 1};
                 const float m = std::sqrt(nv[0] * nv[0] + nv[1] * nv[1] + 1);
                 const float ndl = (nv[0] * light[0] + nv[1] * light[1] + nv[2] * light[2]) / m;
@@ -2731,11 +2742,11 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0
 
 } // namespace
 
-void oilPaint(FloatImage& px, int w, int h, int x0, int y0, const OilSpec& spec) { oilPaintOn(px, nullptr, false, w, h, x0, y0, spec); }
+void oilPaint(FloatImage& px, int w, int h, int x0, int y0, const OilSpec& spec) { oilPaintOn(px, nullptr, ColorMode::Rgb, w, h, x0, y0, spec); }
 
 void oilPaint(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0, const OilSpec& spec)
 {
-    oilPaintOn(px, black.empty() ? nullptr : &black, c.format.mode == ColorMode::Lab, w, h, x0, y0, spec);
+    oilPaintOn(px, black.empty() ? nullptr : &black, c.format.mode, w, h, x0, y0, spec);
 }
 
 } // namespace img
