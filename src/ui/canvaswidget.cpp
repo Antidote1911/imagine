@@ -3676,7 +3676,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             boardMove_ = board;
             boardMoved_ = {};
             boardLabel_ = true;
-            boardCopy_ = false;
+            boardCopy_ = boardLocked_ = false;
             moveBounds_ = doc.layer(board).artboard->rect;
             pressDoc_ = toDoc(pos);
             drag_ = Drag::BoardMove;
@@ -5943,7 +5943,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (!moveBounds_.empty() && (!boardMoved_.isNull() || QLineF(fromDoc(pressDoc_), pos).length() >= 2)) d = snapMove(d);
         QPoint to(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
         if (mods & Qt::ShiftModifier) (std::abs(to.x()) >= std::abs(to.y()) ? to.ry() : to.rx()) = 0; // Maj : un seul axe
-        if (to != boardMoved_) {
+        if (boardLocked_) {
+            boardMoved_ = to;
+        } else if (to != boardMoved_) {
             if (session_->doc().activeOrNone() != boardMove_) session_->setActiveLayer(boardMove_);
             session_->moveActiveLayerBy(to.x() - boardMoved_.x(), to.y() - boardMoved_.y());
             boardMoved_ = to;
@@ -6336,7 +6338,9 @@ void CanvasWidget::pointerRelease()
         return;
     }
     if (was == Drag::BoardMove) {
-        if (!boardMoved_.isNull()) {
+        if (boardLocked_) {
+            if (!boardMoved_.isNull()) emit refused(tr("Impossible de déplacer le plan de travail, car il est verrouillé."));
+        } else if (!boardMoved_.isNull()) {
             if (boardCopy_) session_->copyMovedArtboard(boardMoved_);
             session_->fitArtboards(tr("Déplacement"));
         }

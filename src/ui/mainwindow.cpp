@@ -18602,14 +18602,38 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                     if (it.id == QLatin1String(id)) it.enabled = false;
         return v;
     }
+    case Tool::Artboard: // dans un plan de travail seulement, la même liste (PhotoCraft #33167)
+        if (canvas->isTransforming() || QApplication::keyboardModifiers() != Qt::NoModifier || img::artboardAt(d, docPos.x(), docPos.y()) < 0) return v;
+        [[fallthrough]];
     case Tool::Move: { // les calques qui ont un pixel sous le pointeur, du haut vers le bas
         const int x = static_cast<int>(std::floor(docPos.x())), y = static_cast<int>(std::floor(docPos.y()));
-        for (int k = d.layerCount() - 1; k >= 0; --k)
-            if (s->hitsLayer(k, {x, y}, Session::LayerPick::Any))
-                v.push_back({QString(), QString::fromStdString(d.layer(k).name), [this, s, k] {
-                                 s->setActiveLayer(k);
-                                 layersPanel_->refuseHiddenPick();
-                             }, true, d.activeOrNone() == k ? 1 : 0});
+        // Avant chaque calque, le plan de travail et les groupes qui le contiennent, du plus grand au plus petit, chacun un cran
+        // plus à droite ; un plan sans calque sous le pointeur y est aussi (PhotoCraft #9951)
+        std::vector<int> listed;
+        const auto add = [&](int k) {
+            if (std::ranges::count(listed, k)) return;
+            listed.push_back(k);
+            int level = 0;
+            for (int p = d.parentOf(k); p >= 0; p = d.parentOf(p)) level += d.layer(p).artboard || !d.layer(p).frame;
+            v.push_back({QString(), QString(4 * level, QLatin1Char(' ')) + QString::fromStdString(d.layer(k).name), [this, s, k] {
+                             s->setActiveLayer(k);
+                             layersPanel_->refuseHiddenPick();
+                         }, true, d.activeOrNone() == k ? 1 : 0});
+        };
+        for (int k = d.layerCount() - 1; k >= 0; --k) {
+            const img::Layer& l = d.layer(k);
+            const bool board = l.artboard && d.shown(k) && l.artboard->rect.contains(x, y);
+            if (board) {
+                // Un groupe suit son contenu dans la liste des calques, qui se lit ici du haut vers le bas : le plan vient d'abord
+                add(k);
+            } else if (s->hitsLayer(k, {x, y}, Session::LayerPick::Any)) {
+                std::vector<int> parents;
+                for (int p = d.parentOf(k); p >= 0; p = d.parentOf(p))
+                    if (d.layer(p).artboard || !d.layer(p).frame) parents.insert(parents.begin(), p);
+                for (const int p : parents) add(p);
+                add(k);
+            }
+        }
         if (!v.empty()) { // Isoler les calques finit la liste (PhotoCraft #27740)
             sep();
             cmd("select.isolateLayers");

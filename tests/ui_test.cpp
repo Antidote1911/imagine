@@ -93630,6 +93630,98 @@ private slots:
         }
     }
 
+    // Outil Plan de travail : un plan verrouillé reste et le dit (PhotoCraft #33171) ; clic droit dans un plan : ses calques, avec
+    // leurs groupes, comme l'outil Déplacement (#33167, #9951)
+    void artboardLockedAndLayerList()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(600, 400, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        const auto filled = [](const char* name, img::Rect r, int depth) {
+            img::Layer l;
+            l.name = name;
+            l.depth = depth;
+            l.pixels.fillRect(r, {125, 0, 0, 255});
+            return l;
+        };
+        img::Layer folder, board;
+        folder.group = board.group = true;
+        folder.name = "Dossier";
+        folder.depth = 1;
+        board.name = "Plan";
+        board.artboard = img::Artboard{{100, 100, 160, 100}, img::Artboard::Background::White};
+        d.restore({filled("Bleu", {110, 110, 60, 60}, 2), filled("Rouge", {110, 110, 60, 60}, 2), folder, board, filled("Libre", {400, 50, 100, 100}, 0)}, 3, {});
+        s->commit(QStringLiteral("Plan"));
+        emit s->layersChanged();
+        w.setTool(Tool::Artboard);
+        auto extras = c->extras();
+        extras.snap = extras.smartGuides = false;
+        c->setExtras(extras);
+        c->zoomTo(1.0, c->rect().center());
+        // La liste : le plan, ses groupes et ses calques, puis Isoler les calques ; rien hors des plans
+        const auto labels = [&](QPointF at) {
+            QStringList l;
+            for (const auto& it : w.canvasContextItems(at)) l << (it.id.isEmpty() ? it.label : it.id);
+            return l;
+        };
+        const QStringList want{QStringLiteral("Plan"), QStringLiteral("    Dossier"), QStringLiteral("        Rouge"), QStringLiteral("        Bleu"), QString(), QStringLiteral("select.isolateLayers")};
+        QCOMPARE(labels({130, 130}), want);
+        QCOMPARE(labels({240, 190}), (QStringList{QStringLiteral("Plan"), QString(), QStringLiteral("select.isolateLayers")}));
+        QVERIFY(labels({450, 100}).isEmpty());
+        w.setTool(Tool::Move);
+        QCOMPARE(labels({130, 130}), want);
+        QCOMPARE(labels({450, 100}).first(), QStringLiteral("Libre"));
+        w.setTool(Tool::Artboard);
+        auto items = w.canvasContextItems({130, 130});
+        items[2].run();
+        QCOMPARE(d.activeLayer()->name, std::string("Rouge"));
+        s->setActiveLayer(3);
+        // Verrouillé : poignée, étiquette, contenu et flèche
+        s->setLayerLocks(3, img::LockAll);
+        const img::Rect was = d.layer(3).artboard->rect;
+        const int index = s->history().index();
+        const auto drag = [&](QPointF from, QPoint by, bool back = false) {
+            const auto send = [&](QEvent::Type type, QPointF at) {
+                QMouseEvent e(type, at, c->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+                QApplication::sendEvent(c, &e);
+            };
+            send(QEvent::MouseButtonPress, from);
+            send(QEvent::MouseMove, from + QPointF(by) / 2);
+            send(QEvent::MouseMove, back ? from : from + QPointF(by));
+            send(QEvent::MouseButtonRelease, back ? from : from + QPointF(by));
+        };
+        const auto alert = [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            const QString text = box ? box->text() : QString();
+            if (box) box->accept();
+            return text;
+        };
+        const QString resize = QStringLiteral("Impossible de redimensionner le plan de travail, car il est verrouillé.");
+        const QString move = QStringLiteral("Impossible de déplacer le plan de travail, car il est verrouillé.");
+        drag(c->fromDoc({260, 150}), {30, 20});
+        QCOMPARE(alert(), resize);
+        drag(c->fromDoc({260, 150}), {30, 20}, true); // revenue à sa place : rien à dire
+        QCOMPARE(alert(), QString());
+        drag(c->fromDoc({100, 100}) + QPointF(8, -8), {30, 20});
+        QCOMPARE(alert(), move);
+        drag(c->fromDoc({130, 130}), {30, 20});
+        QCOMPARE(alert(), move);
+        QTest::keyClick(c, Qt::Key_Right);
+        QCOMPARE(alert(), QStringLiteral("Impossible de décaler le plan de travail, car il est verrouillé."));
+        QTest::keyClick(c, Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(alert(), resize);
+        QCOMPARE(d.layer(3).artboard->rect, was);
+        QCOMPARE(s->history().index(), index);
+        s->setLayerLocks(3, 0);
+        drag(c->fromDoc({260, 150}), {30, 20});
+        QCOMPARE(alert(), QString());
+        QCOMPARE(d.layer(3).artboard->rect, (img::Rect{100, 100, 190, 100}));
+    }
+
     void moveToolArtboardLabel()
     {
         MainWindow w;

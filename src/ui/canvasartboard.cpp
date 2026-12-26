@@ -105,7 +105,7 @@ int CanvasWidget::artboardPartAt(QPointF pos) const
     const QRectF r = onScreen(*this, pixels(layer.artboard->rect));
     int hit = -1;
     double best = 1e9;
-    for (int part = layer.positionLocked() ? firstPlus : 0; part < 12; ++part) {
+    for (int part = 0; part < 12; ++part) {
         const double distance = QLineF(pos, handle(r, part)).length();
         if (distance <= (part < firstPlus ? 6.0 : plusRadius + 2) && distance < best) {
             hit = part;
@@ -298,11 +298,9 @@ void CanvasWidget::paintArtboards(QPainter& p)
     }
     if (tool && chosen >= 0 && drag_ != Drag::BoardMove && drag_ != Drag::Shape) {
         p.setRenderHint(QPainter::Antialiasing);
-        if (!d.layer(chosen).positionLocked()) {
-            p.setBrush(Qt::white);
-            p.setPen(QPen(accent, 1.2));
-            for (int part = 0; part < firstPlus; ++part) p.drawRect(QRectF(handle(selected, part) - QPointF(3, 3), QSizeF(6, 6)));
-        }
+        p.setBrush(Qt::white);
+        p.setPen(QPen(accent, 1.2));
+        for (int part = 0; part < firstPlus; ++part) p.drawRect(QRectF(handle(selected, part) - QPointF(3, 3), QSizeF(6, 6)));
         if (drag_ != Drag::Artboard || boardDrag_.part >= firstPlus) {
             const int hot = hover_ ? artboardPartAt(lastPos_) : -1;
             for (int part = firstPlus; part < 12; ++part) {
@@ -357,7 +355,7 @@ void CanvasWidget::artboardPress(QPointF pos, Qt::KeyboardModifiers mods)
             return;
         }
         session_->setActiveLayer(b);
-        if (d.layer(b).positionLocked()) return;
+        boardLocked_ = d.layer(b).positionLocked();
         boardMove_ = b;
         boardMoved_ = {};
         boardLabel_ = label >= 0;
@@ -398,7 +396,10 @@ void CanvasWidget::artboardRelease()
     if (layer.uid != boardDrag_.uid || boardDrag_.from != pixels(layer.artboard->rect)) return;
     if (boardDrag_.part >= firstPlus) {
         if (artboardPartAt(lastPos_) == boardDrag_.part) addArtboardBeside(b, boardDrag_.part - firstPlus, boardDrag_.copy);
-    } else if (!layer.positionLocked()) {
+    } else if (layer.positionLocked()) {
+        // Une poignée revenue à sa place ne demande rien (PhotoCraft #33171)
+        if (boardDrag_.preview != boardDrag_.from) emit refused(tr("Impossible de redimensionner le plan de travail, car il est verrouillé."));
+    } else {
         const QRect canvas = session_->docRect().united(boardDrag_.preview);
         if (canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide)
             emit message(tr("Le plan de travail dépasserait la taille maximale du document."));
@@ -420,7 +421,7 @@ void CanvasWidget::addArtboardBeside(int board, int side, bool copy)
 bool CanvasWidget::artboardKey(QKeyEvent* e, QPoint delta)
 {
     if (e->key() == Qt::Key_Escape && (drag_ == Drag::Artboard || drag_ == Drag::Shape || drag_ == Drag::BoardMove)) {
-        if (drag_ == Drag::BoardMove && !boardMoved_.isNull() && boardMove_ == activeArtboard())
+        if (drag_ == Drag::BoardMove && !boardLocked_ && !boardMoved_.isNull() && boardMove_ == activeArtboard())
             session_->moveActiveLayerBy(-boardMoved_.x(), -boardMoved_.y());
         boardMove_ = -1;
         drag_ = Drag::None;
@@ -438,8 +439,12 @@ bool CanvasWidget::artboardKey(QKeyEvent* e, QPoint delta)
     }
     if (delta.isNull()) return false;
     const auto& layer = session_->doc().layer(b);
-    if (layer.positionLocked()) return true;
     const bool resize = e->modifiers() & Qt::AltModifier;
+    if (layer.positionLocked()) {
+        emit refused(resize ? tr("Impossible de redimensionner le plan de travail, car il est verrouillé.")
+                            : tr("Impossible de décaler le plan de travail, car il est verrouillé."));
+        return true;
+    }
     const QRect r = pixels(layer.artboard->rect);
     const QRect next = resize ? r.adjusted(0, 0, delta.x(), delta.y()) : r.translated(delta);
     const QRect canvas = session_->docRect().united(next);
