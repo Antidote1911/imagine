@@ -310,8 +310,12 @@ void transferCrop(Fields& o)
         const QString ratio = o.file.value("crop_ratio").toString();
         if (ratio == "whr") {
             crop.ratio = CropSettings::Size;
-            crop.width = CropSettings::parseLength(o.file.value("crop_width").toString(), 0);
-            crop.height = CropSettings::parseLength(o.file.value("crop_height").toString(), 0);
+            const auto length = [&](const char* key) {
+                const CropLength l = CropSettings::parseLength(o.file.value(key).toString(), 0);
+                return l.value > 0 && l.value <= 1e9 ? l : CropLength{};
+            };
+            crop.width = length("crop_width");
+            crop.height = length("crop_height");
             crop.resolution = o.file.value("crop_resolution").toString().replace(',', '.').toDouble();
             if (!std::isfinite(crop.resolution) || crop.resolution < 0 || crop.resolution > 1e9) o.valid = false;
             crop.perCentimeter = o.file.value("crop_resolution_unit").toString() == "px/cm";

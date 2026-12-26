@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 
 namespace {
 
@@ -1363,18 +1364,16 @@ double lengthPixels(const CropLength& l, double dpi)
     const double perUnit[6] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / points, dpi / (points / 12)};
     return l.value * perUnit[std::clamp(l.unit, 0, 5)];
 }
-QString lengthNumber(const CropLength& l)
-{
-    // La borne de 0,003 pouce vaut 0,00762 cm ou 0,0762 mm.
-    return trimmed(l.value, l.unit == 2 ? 5 : l.unit == 3 ? 4 : 3);
-}
+// Une borne de 0,003 pouce vaut 0,00762 cm ou 0,0762 mm
+int lengthDecimals(int unit) { return unit == 2 ? 5 : unit == 3 ? 4 : 3; }
+QString lengthNumber(const CropLength& l) { return trimmed(l.value, lengthDecimals(l.unit)); }
 double side3(double v) { return std::round(v * 1000) / 1000; }
 } // namespace
 
 std::optional<CropSettings::Target> CropSettings::target(double dpi) const
 {
     if (ratio != Size || width.value <= 0 || height.value <= 0) return std::nullopt;
-    const double ppi = resolution * (perCentimeter ? 2.54 : 1), at = ppi > 0 ? ppi : dpi;
+    const double ppi = fieldPpi(), at = ppi > 0 ? ppi : dpi;
     return Target{lengthPixels(width, at), lengthPixels(height, at), ppi};
 }
 
@@ -1423,20 +1422,18 @@ void CropSettings::frontImage(QSize document, double dpi)
     resolution = std::round((perCentimeter ? dpi / 2.54 : dpi) * 100) / 100;
 }
 
-std::pair<double, double> CropLength::limits() const
+std::pair<double, double> CropLength::limits(double ppi) const
 {
-    if (unit == 0) return {0.01, 1e9};
-    // De 0,003 à 1 000 pouces, dans l'unité de la saisie (#19770).
-    const double perInch = 1 / lengthPixels({1, unit}, 1);
-    // Cinq décimales suffisent dans toutes les unités. Éviter qu'un arrondi binaire
-    // place la valeur affichée (par exemple 0,018 pc) juste sous la borne.
-    const double low = std::round(0.003 * perInch * 1e5) / 1e5;
-    return {low, 1000 * perInch};
+    // De 1 à 300 000 pixels à la résolution du champ, 72 px/in quand il est vide (PhotoCraft #27137), arrondis comme le
+    // champ les montre : 0,003 à 1 000 pouces à 300 px/in
+    const double perUnit = lengthPixels({1, unit}, ppi > 0 ? ppi : 72), step = std::pow(10, lengthDecimals(unit));
+    return {std::round(1 / perUnit * step) / step, std::round(300000 / perUnit * step) / step};
 }
 
-CropLength CropSettings::parseLength(const QString& text, int unit, bool* clipped)
+double CropSettings::fieldPpi() const { return resolution * (perCentimeter ? 2.54 : 1); }
+
+CropLength CropSettings::parseLength(const QString& text, int unit)
 {
-    if (clipped) *clipped = false;
     QString t = text.trimmed().toLower();
     if (t.endsWith(QLatin1String("po"))) t = t.chopped(2) + QLatin1String("in");
     for (int u = 0; u < 6; ++u)
@@ -1447,12 +1444,7 @@ CropLength CropSettings::parseLength(const QString& text, int unit, bool* clippe
         }
     bool ok = false;
     const double v = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-    if (!ok || !std::isfinite(v)) return {};
-    CropLength length{v, unit};
-    const auto [low, high] = length.limits();
-    length.value = std::clamp(v, low, high);
-    if (clipped) *clipped = v != length.value;
-    return length;
+    return ok && std::isfinite(v) ? CropLength{v, unit} : CropLength{std::numeric_limits<double>::quiet_NaN(), unit};
 }
 
 QString CropSettings::unitSuffix(int unit)

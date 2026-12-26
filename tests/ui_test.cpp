@@ -83911,33 +83911,50 @@ private slots:
         QCOMPARE(crop.ratio, CropSettings::Free);
         QCOMPARE(crop.sideHeight, 0.);
         emit bar->activated(bar->findText(QStringLiteral("L x H x Résolution")));
-        type(width, QStringLiteral("0.001 in"), 1);
-        QCOMPARE(crop.width, (CropLength{0.003, 1}));
-        type(width, QStringLiteral("2000"), 1);
+        // De 1 à 300 000 pixels à la Résolution, à 72 px/in sans elle ; trop court : la longueur d'avant (#27137)
+        const auto says = [&](const char* low, const char* high, bool restored) {
+            const QString text = warnings.join(' ');
+            return text.contains(QLatin1String(low)) && text.contains(QLatin1String(high)) && text.contains(QStringLiteral("dernière valeur valide")) == restored;
+        };
+        type(dpi, QStringLiteral("300"), 0);
+        type(width, QStringLiteral("0.001 in"), 1); // un champ vide : un pixel
+        QCOMPARE(crop.width, (CropLength{1, 0}));
+        QVERIFY(says("1 px", "300000 px", true));
+        type(width, QStringLiteral("2000 in"), 1);
         QCOMPARE(crop.width, (CropLength{1000, 1}));
+        QVERIFY(says(QLocale().decimalPoint() == QLatin1String(",") ? "0,003 in" : "0.003 in", "1000 in", false));
         type(width, QStringLiteral("12,345"), 0);
         QCOMPARE(crop.width, (CropLength{12.345, 1}));
+        type(width, QStringLiteral("0.001"), 1);
+        QCOMPARE(crop.width, (CropLength{12.345, 1}));
+        QVERIFY(says(QLocale().decimalPoint() == QLatin1String(",") ? "0,003 in" : "0.003 in", "1000 in", true));
+        type(width, QStringLiteral("0.003"), 0);
+        type(height, QStringLiteral("25.4 cm"), 0);
         type(height, QStringLiteral("0,001 cm"), 1);
-        QCOMPARE(crop.height.value, 0.00762);
-        QCOMPARE(crop.height.unit, 2);
-        QCOMPARE(height->text(), QStringLiteral("0.00762 cm"));
+        QCOMPARE(crop.height, (CropLength{25.4, 2}));
         type(height, QStringLiteral("3000"), 1);
-        QCOMPARE(crop.height.value, 2540.);
+        QCOMPARE(crop.height, (CropLength{2540, 2}));
         type(height, QStringLiteral("25.4 cm"), 0);
         type(height, QStringLiteral("invalide"), 1);
         QCOMPARE(crop.height, (CropLength{25.4, 2}));
         QVERIFY(warnings.join(' ').contains(QStringLiteral("dernière valeur valide")));
         type(height, QStringLiteral("30000 mm"), 1);
-        QCOMPARE(crop.height.value, 25400.);
-        type(height, QStringLiteral("-4 pt"), 1);
-        QCOMPARE(crop.height.value, 0.216);
-        type(height, QStringLiteral("0,018 pc"), 0);
-        QCOMPARE(crop.height.value, 0.018);
-        type(height, QStringLiteral("6000 pc"), 0);
+        QCOMPARE(crop.height, (CropLength{25400, 3}));
         type(height, QStringLiteral("0 px"), 1);
-        QCOMPARE(crop.height, (CropLength{0.01, 0}));
-        type(height, QStringLiteral("1000000001 px"), 1);
-        QCOMPARE(crop.height.value, 1e9);
+        QCOMPARE(crop.height, (CropLength{25400, 3}));
+        type(height, QStringLiteral("300001 px"), 1);
+        QCOMPARE(crop.height, (CropLength{300000, 0}));
+        type(dpi, QStringLiteral("150"), 0);
+        type(width, QStringLiteral("2500 in"), 1);
+        QCOMPARE(crop.width, (CropLength{2000, 1}));
+        type(dpi, {}, 0);
+        type(width, QStringLiteral("4000 in"), 0);
+        QCOMPARE(crop.width, (CropLength{4000, 1}));
+        type(width, QStringLiteral("4500 in"), 1);
+        QCOMPARE(crop.width, (CropLength{4166.667, 1}));
+        type(width, QStringLiteral("100 px"), 0);
+        type(height, QStringLiteral("100 px"), 0);
+        crop.height.value = 1e9; // un ancien réglage prédéfini : contrôlé à la validation
         type(dpi, QStringLiteral("1000000001"), 1);
         QCOMPARE(crop.resolution, 1e9);
         // À la validation on contrôle les pixels et la résolution en px/in avant toute conversion en entier.

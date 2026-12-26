@@ -351,7 +351,7 @@ struct ObjectSelectSettings {
 struct CropLength {
     double value = 0; // 0 : champ vide
     int unit = 0;     // px, in, cm, mm, pt, pc (Preferences::unitPixels)
-    std::pair<double, double> limits() const; // bornes de saisie dans l'unité du champ
+    std::pair<double, double> limits(double ppi) const; // bornes de saisie dans l'unité du champ ; ppi 0 : 72
     bool operator==(const CropLength&) const = default;
 };
 struct CropSettings {
@@ -384,7 +384,8 @@ struct CropSettings {
     bool swap(QSize document);  // touche X ; faux sans proportions
     void frontImage(QSize document, double dpi);
     QString presetName() const; // « 4 x 5 in 300 ppp », « 2 : 3 » ; vide s'il n'y a rien à garder
-    static CropLength parseLength(const QString& text, int unit, bool* clipped = nullptr);
+    double fieldPpi() const; // le champ Résolution en px/in, 0 : vide
+    static CropLength parseLength(const QString& text, int unit); // valeur NaN : saisie illisible
     static QString unitSuffix(int unit);
     static QString lengthText(const CropLength& length);
     QStringList save() const; // réglage prédéfini : proportions et champs

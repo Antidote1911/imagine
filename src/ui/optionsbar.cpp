@@ -2702,12 +2702,18 @@ QWidget* OptionsBar::cropPage()
             QString warning;
             if (!resolution && c.ratio == CropSettings::Size) {
                 CropLength& target = f == cropWidth_ ? c.width : c.height;
-                bool clipped = false;
-                const CropLength typed = CropSettings::parseLength(text, target.unit, &clipped);
-                const bool valid = typed.value > 0 || text.isEmpty();
-                if (valid) target = typed;
+                // Trop longue : la plus grande longueur, dans l'unité tapée. Trop courte ou illisible : celle d'avant, un pixel
+                // dans un champ vide (PhotoCraft #27137)
+                CropLength typed = CropSettings::parseLength(text, target.unit);
+                const auto [least, most] = typed.limits(c.fieldPpi());
+                const bool valid = typed.value >= least || text.isEmpty();
+                const bool clipped = typed.value > most;
+                if (clipped) typed.value = most;
+                if (text.isEmpty()) target = {};
+                else if (valid) target = typed;
+                else if (target.value <= 0) target = {1, 0};
                 if (!valid || clipped) {
-                    const auto [low, high] = target.limits();
+                    const auto [low, high] = target.limits(c.fieldPpi());
                     warning = cropFieldWarning(valid, low, high, CropSettings::unitSuffix(target.unit));
                 }
             } else {
