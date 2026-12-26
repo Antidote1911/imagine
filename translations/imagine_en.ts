@@ -20785,6 +20785,10 @@ Do you want to continue?</translation>
         <source>Aucun paramètre prédéfini de ce type.</source>
         <translation>No presets of this type.</translation>
     </message>
+    <message>
+        <source>Outils</source>
+        <translation>Tools</translation>
+    </message>
 </context>
 <context>
     <name>PrintDialog</name>

@@ -4,6 +4,7 @@
 #include "icons.h"
 #include "patternpicker.h"
 #include "shapepicker.h"
+#include "toolpresets.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -27,7 +28,7 @@ PresetManagerDialog::PresetManagerDialog(QWidget* parent) : QDialog(parent)
     auto* form = new QFormLayout;
     kind_ = new QComboBox;
     kind_->setObjectName(QStringLiteral("presetKind"));
-    kind_->addItems({tr("Formes"), tr("Formes personnalisées"), tr("Motifs")});
+    kind_->addItems({tr("Formes"), tr("Formes personnalisées"), tr("Motifs"), tr("Outils")}); // Outils : PhotoCraft #26023
     form->addRow(tr("Type de paramètre prédéfini :"), kind_);
     v->addLayout(form);
 
@@ -126,6 +127,9 @@ void PresetManagerDialog::reload()
         for (const img::PatternGroup& g : PatternLibrary::instance().groups())
             for (const img::Pattern& p : g.items) addItem(QString::fromStdString(p.name), patternIcon(p, icon));
         break;
+    case Tools:
+        for (const ToolPreset& p : ToolPresetLibrary::instance().presets()) addItem(p.name, icons::get(QLatin1String(toolInfo(p.tool).icon)));
+        break;
     }
     if (list_->count() == 0) {
         auto* empty = new QListWidgetItem(tr("Aucun paramètre prédéfini de ce type."), list_);
@@ -148,6 +152,9 @@ bool PresetManagerDialog::renameAt(int index, const QString& name)
     case Patterns:
         if (ok) PatternLibrary::instance().rename(index, name);
         break;
+    case Tools:
+        if (ok) ToolPresetLibrary::instance().rename(index, name);
+        break;
     }
     reload();
     return ok;
@@ -159,6 +166,7 @@ void PresetManagerDialog::removeAt(int index)
     case Brushes: BrushLibrary::instance().remove(index); break;
     case CustomShapes: ShapeLibrary::instance().remove(index); break;
     case Patterns: PatternLibrary::instance().remove(index); break;
+    case Tools: ToolPresetLibrary::instance().remove(index); break;
     }
     reload();
 }

@@ -73353,6 +73353,19 @@ private slots:
             d->list()->setCurrentRow(0);
             QTest::keyClick(d->list(), Qt::Key_Delete);
             QCOMPARE(static_cast<int>(PatternLibrary::instance().names().size()), patterns - 1);
+            // Outils prédéfinis (PhotoCraft #26023)
+            ToolPresetLibrary& tools = ToolPresetLibrary::instance();
+            const size_t before = tools.presets().size();
+            tools.add({QStringLiteral("Zzz mon pinceau"), Tool::Brush, {}, {}});
+            d->setKind(PresetManagerDialog::Tools);
+            QCOMPARE(d->list()->count(), int(before + 1));
+            const auto mine = d->list()->findItems(QStringLiteral("Zzz mon pinceau"), Qt::MatchExactly);
+            QCOMPARE(mine.size(), 1);
+            QVERIFY(d->renameAt(d->list()->row(mine[0]), QStringLiteral("Zzz autre")));
+            const auto renamed = d->list()->findItems(QStringLiteral("Zzz autre"), Qt::MatchExactly);
+            QCOMPARE(renamed.size(), 1);
+            d->removeAt(d->list()->row(renamed[0]));
+            QCOMPARE(tools.presets().size(), before);
             checked = true;
             d->accept();
         });
