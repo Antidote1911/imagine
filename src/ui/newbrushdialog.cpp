@@ -171,10 +171,11 @@ bool NewBrushDialog::ask(ToolState& tools, QWidget* parent)
     img::BrushSettings& own = tools.activeBrush();
     if (own.tip) own.tipName = preset.brush.tipName; // « Mettre à jour la forme » ne l'effacera pas
     const std::string name = preset.name;
-    lib.add(std::move(preset));
     int rank = 0;
-    while (lib.indexOf(name, rank + 1) >= 0) ++rank; // la dernière de ce nom
+    while (lib.indexOf(name, rank) >= 0) ++rank; // la dernière de ce nom
+    // Choisie avant d'être ajoutée : les listes, qui se refont alors, défilent jusqu'à elle (PhotoCraft #28239)
     tools.brushPresets[tools.tool] = name;
     tools.brushRanks[tools.tool] = rank;
+    lib.add(std::move(preset));
     return true;
 }

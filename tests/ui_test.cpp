@@ -78460,6 +78460,71 @@ private slots:
 
     // Boîte Nouvelle forme prédéfinie (PhotoCraft, brush_preset_dialog.rs) : nom proposé, noms refusés, ce que la forme
     // retient ; puis Créer un groupe et Supprimer
+    void newBrushPresetPlace()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(300, 200, true);
+        ToolState& t = w.tools();
+        auto* panel = w.findChild<BrushesPanel*>();
+        auto* settings = w.findChild<BrushSettingsPanel*>();
+        QVERIFY(panel && settings);
+        // Nouvelle forme prédéfinie est grisée quand l'outil n'a pas de forme prédéfinie à lui, et suit l'outil et le mode de la
+        // Gomme (PhotoCraft #28237)
+        const auto live = [&] {
+            QString out;
+            for (const auto& [in, id] : {std::pair<QWidget*, const char*>{panel, "brushesCreate"}, {settings, "brushSettingsCreate"}})
+                out += QString::number(in->findChild<QToolButton*>(QLatin1String(id))->isEnabled());
+            QMenu brushes, options;
+            panel->fillMenu(brushes);
+            settings->fillMenu(options);
+            for (const auto& [menu, id] : {std::pair<QMenu*, const char*>{&brushes, "brushesNew"}, {&options, "brushSettingsNew"}})
+                for (const QAction* a : menu->actions())
+                    if (a->objectName() == QLatin1String(id)) out += QString::number(a->isEnabled());
+            return out;
+        };
+        const auto erase = [&](EraserMode m) {
+            w.setTool(Tool::Eraser);
+            for (QComboBox* mode : w.findChild<OptionsBar*>()->findChildren<QComboBox*>()) // la liste Mode de sa barre
+                if (mode->count() == 3 && mode->itemText(2) == QStringLiteral("Carré")) mode->setCurrentIndex(static_cast<int>(m));
+            return t.eraserMode == m ? live() : QStringLiteral("mode");
+        };
+        for (const auto& [tool, enabled] : {std::pair{Tool::Brush, true}, {Tool::Move, false}, {Tool::Smudge, true}, {Tool::QuickSelection, false}, {Tool::CloneStamp, true},
+                                            {Tool::SpotHealing, false}, {Tool::ColorReplacement, false}, {Tool::Remove, false}, {Tool::HistoryBrush, true}}) {
+            w.setTool(tool);
+            QCOMPARE(live(), enabled ? QStringLiteral("1111") : QStringLiteral("0000"));
+        }
+        QCOMPARE(erase(EraserMode::Brush), QStringLiteral("1111"));
+        QCOMPARE(erase(EraserMode::Block), QStringLiteral("0000"));
+        QCOMPARE(erase(EraserMode::Pencil), QStringLiteral("1111"));
+
+        // Une forme créée depuis le menu du panneau y est choisie, et la liste défile jusqu'à elle (PhotoCraft #28239)
+        w.setTool(Tool::Brush);
+        QTreeWidget* list = panel->list();
+        list->resize(200, 120);
+        list->scrollToTop();
+        BrushLibrary& lib = BrushLibrary::instance();
+        const int base = lib.count();
+        QTimer::singleShot(0, [&] {
+            auto* d = qobject_cast<NewBrushDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            d->findChild<QLineEdit*>(QStringLiteral("newBrushName"))->setText(QStringLiteral("Toute neuve"));
+            d->accept();
+        });
+        QMenu menu;
+        panel->fillMenu(menu);
+        for (QAction* a : menu.actions())
+            if (a->objectName() == QStringLiteral("brushesNew")) a->trigger();
+        QCOMPARE(lib.count(), base + 1);
+        QVERIFY(list->currentItem());
+        QCOMPARE(list->currentItem()->text(0), QStringLiteral("Toute neuve"));
+        if (list->isVisible()) QVERIFY(list->viewport()->rect().intersects(list->visualItemRect(list->currentItem())));
+        lib.remove(base);
+        QSettings().remove(QStringLiteral("newBrush"));
+    }
+
     void brushCreateGroupDelete()
     {
         QSettings().remove(QStringLiteral("newBrush"));
