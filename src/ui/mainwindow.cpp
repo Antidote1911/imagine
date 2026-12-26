@@ -15382,12 +15382,14 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
     // #27174, #27175)
     const CanvasWidget* held = currentCanvas();
     const bool sampling = held && held->eyedropperHeld();
+    sample.quickMask = s && s->inQuickMask();
     if (sampling && held->hoverOutside()) return;
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
         if (!sampling) {
             sample.color = s->sampleValues(px, tools_.eyedropperSize);
+            sample.mask = s->quickMaskValue(px);
             // Mode Masque d'un document RVB 32 bits : la cellule CMJN lit le masque en noir seul (PhotoCraft #28223)
             if (const auto ink = sample.color ? s->quickMaskInk(px) : std::nullopt) {
                 sample.color->cmyk = {0, 0, 0, *ink};
@@ -15860,6 +15862,7 @@ void MainWindow::updateActions()
         quick->setCheckable(true);
         quick->setChecked(s && s->inQuickMask());
         toolBox_->quickMaskButton()->setChecked(s && s->inQuickMask());
+        infoPanel_->setQuickMask(s && s->inQuickMask());
         toolBox_->colorWell()->update(); // ses gris suivent le mode et la couche visée
         toolBox_->quickMaskButton()->setEnabled(s != nullptr);
         bool anyStyle = false, anyShown = false;

@@ -26,9 +26,12 @@ public:
         std::optional<img::Readout> color; // vide : hors de l'image
         std::optional<QPointF> position;
         std::optional<int> entry; // Couleurs indexées : l'entrée de la table des couleurs
+        bool quickMask = false;    // mode Masque : la première lecture n'a que le masque, mask (de 0 à 1 ; vide : hors de l'image)
+        std::optional<float> mask{};
     };
     // Pointeur : couleur lue et position dans le document (vides hors de l'image)
     void setPointer(const Sample& s);
+    void setQuickMask(bool on); // mode Masque ouvert ou fermé, sans attendre le pointeur
     void showColorHint(bool visible);
     void setToolHint(const QString& text);
     void setStatusRows(bool sizes, bool profile, const QStringList& extra);
@@ -101,6 +104,8 @@ private:
     void addDepths(QMenu& menu);
     std::optional<img::Readout> pointer_;
     std::optional<int> entry_;
+    bool quickMask_ = false;
+    std::optional<float> mask_;
     bool indexed_ = false; // une ligne « Idx » sous la première lecture
     std::vector<std::optional<img::Readout>> samplerColors_;
     std::vector<int> samplerModes_;

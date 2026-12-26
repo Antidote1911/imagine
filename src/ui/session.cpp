@@ -796,17 +796,21 @@ std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const
     return sampleArea(doc_, p, size, true);
 }
 
+std::optional<float> Session::quickMaskValue(QPoint p) const
+{
+    const auto c = std::ranges::find_if(doc_.channels, &img::AlphaChannel::quickMask);
+    if (c == doc_.channels.end() || !docRect().contains(p)) return std::nullopt;
+    float v = 1;
+    img::readMaskRow(c->plane, p.x(), p.y(), 1, &v);
+    return v;
+}
+
 std::optional<float> Session::quickMaskInk(QPoint p) const
 {
     const img::PixelFormat f = doc_.color.format;
-    if (f.mode != img::ColorMode::Rgb || f.sample != img::SampleType::F32 || !docRect().contains(p)) return std::nullopt;
-    for (const img::AlphaChannel& c : doc_.channels) {
-        if (!c.quickMask) continue;
-        float v = 1;
-        img::readMaskRow(c.plane, p.x(), p.y(), 1, &v);
-        if (v >= 0 && v <= 1) return 1 - v;
-    }
-    return std::nullopt;
+    if (f.mode != img::ColorMode::Rgb || f.sample != img::SampleType::F32) return std::nullopt;
+    const auto v = quickMaskValue(p);
+    return v && *v >= 0 && *v <= 1 ? std::optional(1 - *v) : std::nullopt;
 }
 
 std::optional<img::Plane> Session::paintTargetBeforePreview()

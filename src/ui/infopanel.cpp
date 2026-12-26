@@ -309,7 +309,14 @@ void InfoPanel::fillReadouts()
             }
         }
         auto values = readout(pointer_, modes_[k], depth_);
-        if (indexed_ && k == 0) values.emplace_back(tr("Idx :"), entry_ ? QString::number(*entry_) : kDash); // PhotoCraft #17538
+        // Mode Masque : la couche seule, en noir (0 masqué, 255 sélectionné ; PhotoCraft #17797) ; un autre mode choisi reste
+        if (const bool masked = quickMask_ && k == 0 && (modes_[k] == Actual || modes_[k] == Rgb); masked) {
+            const auto shown = [this](float v) {
+                if (depth_ == Bits32) return QString::number(v, 'f', 4);
+                return QString::number(std::lround(std::clamp(v, 0.f, 1.f) * (depth_ == Bits16 ? 32768 : 255)));
+            };
+            values = {{tr("N :"), mask_ ? shown(*mask_) : kDash}};
+        } else if (indexed_ && k == 0) values.emplace_back(tr("Idx :"), entry_ ? QString::number(*entry_) : kDash); // PhotoCraft #17538
         int row = 0;
         for (const auto& [name, value] : values) {
             g->addWidget(new QLabel(name), row, 1);
@@ -323,9 +330,19 @@ void InfoPanel::fillReadouts()
     }
 }
 
+void InfoPanel::setQuickMask(bool on)
+{
+    if (quickMask_ == on) return;
+    quickMask_ = on;
+    mask_.reset();
+    fillReadouts();
+}
+
 void InfoPanel::setPointer(const Sample& s)
 {
-    if (s.color || pointer_) {
+    if (s.color || pointer_ || s.mask || s.quickMask != quickMask_) {
+        quickMask_ = s.quickMask;
+        mask_ = s.mask;
         pointer_ = s.color;
         entry_ = s.entry;
         fillReadouts();

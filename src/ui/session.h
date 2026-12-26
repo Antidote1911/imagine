@@ -151,6 +151,7 @@ public:
     std::optional<QColor> pickChannel(QPoint p, int size, img::SampleLayers from, bool& aimed) const;
     // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
     std::optional<img::Readout> sampleValues(QPoint p, int size) const;
+    std::optional<float> quickMaskValue(QPoint p) const; // le masque du mode Masque, 1 sélectionné ; vide : hors de ce mode ou de l'image
     std::optional<float> quickMaskInk(QPoint p) const; // 1 − masque du mode Masque en RVB 32 bits ; vide : autre cas, ou valeur hors de 0 à 1
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les
     // pixels du calque actif d'avant l'aperçu)

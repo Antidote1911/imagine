@@ -74683,8 +74683,15 @@ private slots:
             s->toggleQuickMask();
             QVERIFY(s->inQuickMask());
             s->doc().channels.back().plane.pixels.fillRect({8, 8, 16, 16}, {64, 64, 64, 255});
+            // La première lecture : le masque seul, en noir ; sans lui, le rouge, le vert et le bleu (#17797)
+            QVERIFY(before.contains(QStringLiteral("R : ")) && !before.contains(QStringLiteral("N : 64")));
+            const QString masked = at({16.5, 16.5});
+            QVERIFY2(masked.contains(QStringLiteral("N : 64")) && !masked.contains(QStringLiteral("R : ")), qPrintable(masked));
             if (depth == img::SampleType::U8) {
-                QCOMPARE(at({16.5, 16.5}), before);
+                const auto inks = [](const QString& text) { return text.mid(text.indexOf(QStringLiteral("C : "))); };
+                QCOMPARE(inks(masked), inks(before)); // les encres restent celles de l'image
+                s->toggleQuickMask();
+                QVERIFY(at({16.5, 16.5}).startsWith(before.left(before.indexOf(QStringLiteral("C : ")))));
                 continue;
             }
             QVERIFY(at({16.5, 16.5}) != before);
