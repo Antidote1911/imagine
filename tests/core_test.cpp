@@ -27994,6 +27994,21 @@ static void testBlurGallery()
     img::FloatImage f = stripes();
     img::fieldBlur(f, w, h, {img::FieldPin{0.05f, 0.5f, 0}, img::FieldPin{0.95f, 0.5f, 15}});
     CHECK(sharp(f, 6, 40) && blurred(f, 114, 40) && blurred(f, 115, 40));
+    // Entre deux épingles, le flou varie régulièrement et reste constant au-delà (PhotoCraft #29872, sur 255, relevé dans Photoshop)
+    {
+        const auto ramp = [](std::vector<img::FieldPin> pins, int x, int y) {
+            img::FloatImage px(400 * 300 * 4, 1);
+            img::GalleryTrace trace{std::vector<float>(400 * 300, 1), std::vector<float>(400 * 300, 0), 1.2f}; // 2 de flou : 1,2 d'écart type
+            for (auto& p : pins) p.x /= 400, p.y /= 300;
+            img::fieldBlur(px, 400, 300, pins, {}, &trace);
+            return trace.soft[static_cast<size_t>(y * 400 + x)] * 255;
+        };
+        const std::vector<img::FieldPin> level{{50, 150, 0}, {350, 150, 2}};
+        for (const auto& [x, want] : {std::pair{25, 0}, {75, 22}, {100, 42}, {200, 127}, {300, 213}, {375, 255}}) CHECK(std::abs(ramp(level, x, 150) - static_cast<float>(want)) <= 3);
+        CHECK(std::abs(ramp({{100, 150, 0}, {300, 150, 2}}, 175, 50) - 96) <= 3);  // 100 px au-dessus
+        const float same = ramp({{200, 150, 1}, {200, 150, 2}}, 40, 60);
+        CHECK(same >= 127 && same <= 255);
+    }
     // Rotation : hors de l'ellipse rien ne change ; en bas du cercle les rayures verticales sont mêlées
     img::FloatImage s = stripes();
     img::spinBlur(s, w, h, {img::SpinPin{0.5f, 0.5f, 0.3f, 0.3f, 0, 60}});

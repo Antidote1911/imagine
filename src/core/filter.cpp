@@ -3629,8 +3629,15 @@ void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins, 
         smax = std::max(smax, gallerySigma(p.blur));
         pts.push_back({canvas.x + p.x * static_cast<float>(canvas.w), canvas.y + p.y * static_cast<float>(canvas.h), gallerySigma(p.blur)});
     }
-    // Moyenne des flous des épingles pondérée par l'inverse du carré de la distance
+    // Entre deux épingles, le flou varie régulièrement de l'une à l'autre et reste constant au-delà (PhotoCraft #29872) ; sinon,
+    // moyenne des flous pondérée par l'inverse du carré de la distance
     variableBlur(px, w, h, smax, [&](float x, float y) {
+        if (pts.size() == 2) {
+            const auto [ax, ay, from] = pts[0];
+            const auto [bx, by, to] = pts[1];
+            const float dx = bx - ax, dy = by - ay, along = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy);
+            return from + (to - from) * (std::isfinite(along) ? std::clamp(along, 0.0f, 1.0f) : 0.5f); // au même endroit : à mi-chemin
+        }
         float ws = 0, s = 0;
         for (const auto& [ax, ay, sg] : pts) {
             const float wt = 1 / ((x - ax) * (x - ax) + (y - ay) * (y - ay) + 1);
