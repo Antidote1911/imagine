@@ -505,7 +505,7 @@ RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const Ret
 float RetouchStroke::radiusFor(float pressure) const { return std::max(0.5f, b_.size * 0.5f * (b_.pressureSize ? pressure : 1.0f)); }
 float RetouchStroke::stepFor(float pressure) const
 {
-    return dynamics_ ? dynamics_->stepFor(pressure) : std::max(0.5f, 2 * radiusFor(pressure) * b_.spacing);
+    return dynamics_ ? dynamics_->stepFor(pressure) : std::max(onePixelTip(b_) ? 1.0f : 0.5f, 2 * radiusFor(pressure) * b_.spacing);
 }
 
 // Gomme d'arrière-plan, pression la plus légère : un trait dont aucune pointe n'atteint un demi-pixel n'efface rien ;
@@ -667,7 +667,8 @@ void RetouchStroke::prepareDetail(Rect box, float moved, float radius)
 Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool timed)
 {
     const float cx = tipDab.x, cy = tipDab.y, r = tipDab.radius, tipAngle = tipDab.angle;
-    const RoundTip tip(cx, cy, r, b_.hardness, tipAngle, tipDab.roundness, false, tipDab.projection);
+    RoundTip tip(cx, cy, r, b_.hardness, tipAngle, tipDab.roundness, false, tipDab.projection);
+    if (!tipDab.tall && onePixelTip(b_)) tip.makeSquare();
     std::optional<SampledTip> bitmap;
     if (b_.tip) bitmap.emplace(*b_.tip, cx, cy, r, tipDab.roundness, TipFrame(tipAngle, tipDab.flipX, tipDab.flipY, tipDab.projection), false);
     const Rect box = (bitmap ? bitmap->box() : tip.box()).intersected(clip_);

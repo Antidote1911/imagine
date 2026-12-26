@@ -268,6 +268,7 @@ public:
     float at(int x, int y) const;    // 0 à 1
     float depth(int x, int y) const; // distance au centre rapportée au bord : 0 au centre, 1 au bord
     Rect box() const;                // pixels que la pointe peut toucher
+    void makeSquare() { square_ = true; } // onePixelTip : un carré d'un pixel, partagé selon l'aire entre les pixels qu'il touche
 
 private:
     friend class BrushStroke;
@@ -279,8 +280,14 @@ private:
     bool plain_; // cercle : la rotation ne change rien
     TipProfile profile_;
     bool small_;
+    bool square_ = false;
     bool hardEllipse_; // ellipse nette : bord d'un pixel le long des deux axes (PhotoCraft #18101)
 };
+
+// Pointe ronde lissée réglée sur 1 px : à toute dureté, chaque tampon est un carré d'un pixel, et les tampons sont à un pixel au moins
+// l'un de l'autre. La taille réglée décide, pas celle que la pression amincit ; une pointe projetée, ou que l'inclinaison étire,
+// reste ronde (PhotoCraft #31954)
+bool onePixelTip(const BrushSettings& b);
 
 // Morceau de l'état d'un trait, partagé avec ses copies jusqu'à sa prochaine écriture : copier un trait ne copie pas ses
 // tuiles

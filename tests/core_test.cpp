@@ -8007,6 +8007,61 @@ static void testToneBuildUp()
     }
 }
 
+// Pointe ronde de 1 px (PhotoCraft #31954, alphas mesurés) et pression à la place de l'inclinaison (#28482)
+static void testOnePixelTip()
+{
+    using Rows = std::array<std::array<int, 5>, 5>;
+    const auto alphas = [](BrushSettings b, std::vector<std::array<float, 2>> path, PenPose pen = {}, float pressure = 1) {
+        Layer l;
+        BrushStroke s(l, b, Rgba8{0, 0, 0, 255}, false, {0, 0, 24, 24});
+        s.begin(path[0][0], path[0][1], pressure, pen);
+        for (size_t i = 1; i < path.size(); ++i) s.lineTo(path[i][0], path[i][1], pressure, pen);
+        Rows out;
+        for (int y = 0; y < 5; ++y)
+            for (int x = 0; x < 5; ++x) out[static_cast<size_t>(y)][static_cast<size_t>(x)] = l.pixels.pixel(8 + x, 8 + y).a;
+        return out;
+    };
+    const auto close = [](const Rows& got, const Rows& want) {
+        for (size_t y = 0; y < 5; ++y)
+            for (size_t x = 0; x < 5; ++x)
+                if (std::abs(got[y][x] - want[y][x]) > 2) return false;
+        return true;
+    };
+    BrushSettings b;
+    b.size = 1, b.spacing = .25f, b.pressureSize = false, b.smoothing.enabled = false;
+    for (const float hardness : {0.f, .5f, 1.f}) {
+        b.hardness = hardness;
+        Rows one{}, shared{};
+        one[2][2] = 255;
+        shared[1][1] = 15, shared[1][2] = 64, shared[2][1] = 33, shared[2][2] = 143;
+        CHECK(close(alphas(b, {{10.5f, 10.5f}}), one) && close(alphas(b, {{10.31f, 10.19f}}), shared));
+    }
+    for (const float spacing : {.01f, .25f, 1.f}) { // plus serrés qu'un pixel, les tampons rempliraient la seconde rangée
+        b.spacing = spacing;
+        Rows line{};
+        line[2].fill(204), line[3].fill(51);
+        CHECK(close(alphas(b, {{2.5f, 10.7f}, {18.5f, 10.7f}}), line));
+    }
+    b.shapeDynamics.enabled = true;
+    b.shapeDynamics.size.control = BrushControl::PenTilt;
+    b.shapeDynamics.tiltScale = 2;
+    const PenPose lean{.tiltX = 90, .pen = true};
+    CHECK(alphas(b, {{10.5f, 10.5f}}, {.pen = true})[1][2] == 0 && alphas(b, {{10.5f, 10.5f}}, lean)[1][2] > 25); // l'inclinaison l'étire encore
+    const auto tap = [&](bool pressure, float roundness, float tilt) {
+        BrushSettings t = b;
+        t.size = 41, t.hardness = 1, t.pressureSize = pressure, t.roundness = roundness;
+        Layer l;
+        BrushStroke s(l, t, Rgba8{0, 0, 0, 255}, false, {0, 0, 160, 160});
+        s.begin(80.5f, 80.5f, .5f, {.tiltX = tilt, .pen = true});
+        std::array<int, 2> size{};
+        for (int i = 0; i < 160; ++i) size[0] += l.pixels.pixel(i, 80).a >= 128, size[1] += l.pixels.pixel(80, i).a >= 128;
+        return size;
+    };
+    const auto upright = tap(true, 1, 0);
+    CHECK(upright[0] == upright[1] && std::abs(upright[0] - 21) <= 1 && tap(true, 1, 45) == upright && tap(true, 1, 75) == upright);
+    CHECK(tap(false, 1, 45)[1] > tap(false, 1, 45)[0] && tap(true, .5f, 45)[1] > tap(true, .5f, 0)[1]); // sans pression, ou plate : étirée
+}
+
 // Gomme d'arrière-plan et Densité − (PhotoCraft : bg_erase_semi_transparent_hotspot_tests.rs,
 // bg_erase_tolerance_pressure_tests.rs, bg_eraser_spacing_half_tip_tests.rs, dodge_airbrush_tests.rs)
 static void testBackgroundEraserRules()
@@ -51701,6 +51756,7 @@ static void testFrequencySeparation()
     X(testSmallDabsAndDither) \
     X(testBackgroundEraserRules) \
     X(testToneBuildUp) \
+    X(testOnePixelTip) \
     X(testBrushDynamics) \
     X(testBrushTextureDualPose) \
     X(testSmoothing) \

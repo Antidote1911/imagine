@@ -324,13 +324,18 @@ float BrushStroke::smallDabCeiling(float pressure, float baseDiameter, float dia
 
 float BrushStroke::radiusFor(float pressure) const { return std::max(baseDiameter(pressure) * 0.5f, 0.5f); }
 
+bool onePixelTip(const BrushSettings& b)
+{
+    return b.size <= 1 && !b.aliased && !b.square && !b.tip && !(b.shapeDynamics.enabled && b.shapeDynamics.brushProjection);
+}
+
 // Distance jusqu'au tampon suivant : le petit axe de la pointe (sans gigue) fois l'espacement (step_len_for)
 float BrushStroke::stepFor(float pressure) const
 {
     if (s_.square && s_.size < 1) return std::max(s_.size * s_.spacing, 1.0f / 32); // un demi-pixel sauterait des pixels couverts
     const float d = std::max(1.0f, baseDiameter(pressure));
     const float axis = !s_.spacingEnabled || s_.square ? d : d * std::min(std::clamp(s_.roundness, 0.01f, 1.0f) * tiltHeight(), 1.0f);
-    return std::max(0.5f, axis * std::max(0.01f, s_.spacing));
+    return std::max(onePixelTip(s_) && tiltHeight() == 1 ? 1.0f : 0.5f, axis * std::max(0.01f, s_.spacing));
 }
 
 std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressure, float direction)
@@ -579,6 +584,7 @@ float RoundTip::at(int x, int y) const { return value(x, y); }
 [[gnu::always_inline]] inline float RoundTip::value(int x, int y) const
 {
     const float dx = static_cast<float>(x) + 0.5f - cx_, dy = static_cast<float>(y) + 0.5f - cy_;
+    if (square_) return std::max(1 - std::abs(dx), 0.0f) * std::max(1 - std::abs(dy), 0.0f);
     const float d = distance(dx, dy), reach = std::max(profile_.reach, rm_);
     if (hardEllipse_) {
         // Distance signée au bord au premier ordre, en pixels du document : la distance radiale comprimée étirerait
@@ -1413,7 +1419,8 @@ Rect BrushStroke::dab(const Dab& dd)
     const auto* rim = plainPencil ? pencilRim(exact_.get(), 2 * r, s_.hardness) : nullptr;
     const bool fine = dd.shoulder > 0;
     const FineTip fineTip{cx, cy, dd.core, dd.shoulder};
-    const RoundTip round(cx, cy, r, s_.hardness, dd.angle, dd.roundness, erase_ && s_.buildUp, dd.projection);
+    RoundTip round(cx, cy, r, s_.hardness, dd.angle, dd.roundness, erase_ && s_.buildUp, dd.projection);
+    if (!dd.tall && !dual_ && onePixelTip(s_)) round.makeSquare();
     std::optional<SampledTip> bitmap;
     if (sampled)
         bitmap.emplace(*s_.tip, cx, cy, std::max(r, 0.5f), dd.roundness, frame,
