@@ -18523,8 +18523,8 @@ private slots:
         }
     }
 
-    // La sélection attire les tracés, les repères et les calques entiers, sauf une sélection en cours de tracé (PhotoCraft
-    // #28094) et ce qui la déplace (#6290) ; un cadre de recadrage de perspective ne commence que sur les bords du document
+    // La sélection attire les repères et les calques entiers, sauf une sélection ou une forme en cours de tracé (PhotoCraft
+    // #28094, #32891) et ce qui la déplace (#6290) ; un cadre de recadrage de perspective ne commence que sur les bords du document
     void selectionSnap()
     {
         MoveBench b;
@@ -18540,7 +18540,7 @@ private slots:
             b.send(QEvent::MouseMove, to);
             b.send(QEvent::MouseButtonRelease, to);
         };
-        // Une forme : au bord et au centre
+        // Une forme commence où l'on appuie, près du bord comme du centre
         select();
         b.w.setTool(Tool::Rectangle);
         b.w.tools().shape.mode = ToolState::ShapeMode::Path;
@@ -18550,8 +18550,8 @@ private slots:
             const auto [x0, y0, x1, y1] = img::subpathBounds(p.subpaths.back());
             return QRectF(QPointF(x0, y0), QPointF(x1, y1));
         };
-        QCOMPARE(drawn({404, 604}, {700, 700}).topLeft(), QPointF(400, 600));
-        QCOMPARE(drawn({304, 554}, {620, 720}).topLeft(), QPointF(300, 550));
+        QCOMPARE(drawn({404, 604}, {700, 700}).topLeft(), QPointF(404, 604));
+        QCOMPARE(drawn({304, 554}, {620, 720}).topLeft(), QPointF(304, 554));
         // Un rectangle de sélection s'arrête où est le pointeur
         for (const Tool t : {Tool::RectMarquee, Tool::EllipseMarquee}) {
             select();
