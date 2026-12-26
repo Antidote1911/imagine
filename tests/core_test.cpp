@@ -19723,7 +19723,15 @@ static void testDuplicateAndGroup()
     };
     d.restore({add("a"), add("b"), add("c")}, 1);
     CHECK(d.copyName("a", "") == "a" && d.copyName("a copie 7", "") == "a copie 7");
-    CHECK(d.copyName("a", "copie") == "a copie" && d.copyName("a copie 7", "copie") == "a copie" && d.copyName("a copie x", "copie") == "a copie x copie");
+    CHECK(d.copyName("a", "copie") == "a copie" && d.copyName("a copie x", "copie") == "a copie x copie");
+    // Une copie numérotée continue le compte, même si un numéro plus petit est libre (PhotoCraft #32914)
+    CHECK(d.copyName("a copie 7", "copie") == "a copie 8" && d.copyName("a copie 02", "copie") == "a copie 3" && d.copyName("b copie", "copie") == "b copie");
+    CHECK(d.copyName("Dessus copy 4", "copy") == "Dessus copy 5" && d.copyName("Copywriting", "copy") == "Copywriting copy");
+    CHECK(d.copyName("C copie 18446744073709551615", "copie") == "C copie"); // plus de numéro : le compte recommence
+    CHECK(d.copyName("C copie 18446744073709551614", "copie") == "C copie 18446744073709551615");
+    d.layer(0).name = "C copie 18446744073709551615";
+    CHECK(d.copyName("C copie 18446744073709551614", "copie") == "C copie");
+    d.layer(0).name = "a";
     CHECK(d.duplicateSelected("copie") && names(d) == "a b b copie c " && d.active() == 2);
     CHECK(d.duplicateSelected("copie") && d.layer(3).name == "b copie 2");
     // Plusieurs calques : un bloc au-dessus du plus haut ; deux copies d'un même lien ont un lien à elles

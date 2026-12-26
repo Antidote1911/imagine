@@ -19,7 +19,13 @@
 #include "translate.h"
 
 #include <atomic>
+#include <charconv>
 #include <chrono>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <system_error>
 #include <cstring>
 #include <algorithm>
 #include <iterator>
@@ -105,30 +111,43 @@ void Document::refreshGroupLocks()
 }
 
 namespace {
+// « nom copie », puis « nom copie 2 »… ; `countsOn` : une copie déjà numérotée continue son compte, même si un numéro plus
+// petit est libre
 template <class Used>
-std::string numberedCopy(const std::string& name, const std::string& copy, const Used& used)
+std::string numberedCopy(const std::string& name, const std::string& copy, bool countsOn, const Used& used)
 {
     if (copy.empty()) return name;
     const std::string mark = " " + copy;
     std::string root = name;
+    std::optional<uint64_t> number;
     if (const size_t at = name.rfind(mark); at != std::string::npos) {
         const std::string rest = name.substr(at + mark.size());
-        if (rest.empty() || (rest.size() > 1 && rest[0] == ' ' && rest.find_first_not_of("0123456789", 1) == std::string::npos)) root = name.substr(0, at);
+        if (rest.empty() || (rest.size() > 1 && rest[0] == ' ' && rest.find_first_not_of("0123456789", 1) == std::string::npos)) {
+            root = name.substr(0, at);
+            uint64_t n = 0;
+            if (rest.size() > 1 && std::from_chars(rest.data() + 1, rest.data() + rest.size(), n).ec == std::errc()) number = n;
+        }
     }
-    std::string out = root + mark;
-    for (int n = 2; used(out); ++n) out = root + mark + " " + std::to_string(n);
+    root += mark;
+    // Plus de numéro au-dessus : le compte recommence
+    if (countsOn && number)
+        for (uint64_t n = *number; n++ < std::numeric_limits<uint64_t>::max();)
+            if (std::string out = root + " " + std::to_string(n); !used(out)) return out;
+    std::string out = root;
+    for (uint64_t n = 2; used(out); ++n) out = root + " " + std::to_string(n);
     return out;
 }
 } // namespace
 
+// Une copie numérotée continue le compte (PhotoCraft #32914)
 std::string Document::copyName(const std::string& name, const std::string& copy) const
 {
-    return numberedCopy(name, copy, [this](const std::string& n) { return std::any_of(layers_.begin(), layers_.end(), [&](const Layer& l) { return l.name == n; }); });
+    return numberedCopy(name, copy, true, [this](const std::string& n) { return std::any_of(layers_.begin(), layers_.end(), [&](const Layer& l) { return l.name == n; }); });
 }
 
 std::string Document::channelCopyName(const std::string& name, const std::string& copy) const
 {
-    return numberedCopy(name, copy, [this](const std::string& n) { return std::any_of(channels.begin(), channels.end(), [&](const AlphaChannel& c) { return c.name == n; }); });
+    return numberedCopy(name, copy, false, [this](const std::string& n) { return std::any_of(channels.begin(), channels.end(), [&](const AlphaChannel& c) { return c.name == n; }); });
 }
 
 namespace {
