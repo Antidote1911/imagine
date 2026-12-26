@@ -295,8 +295,8 @@ constexpr std::pair<const char*, double> kPixelAspects[] = {
     {"view.pixelAspectRatio.d1DvNtscWidescreen", 1.2121},
     {"view.pixelAspectRatio.hdv1080", 1.3333},
     {"view.pixelAspectRatio.d1DvPalWidescreen", 1.4587},
-    {"view.pixelAspectRatio.dvcproHd1080", 1.5},
     {"view.pixelAspectRatio.anamorphic2To1", 2.0},
+    {"view.pixelAspectRatio.dvcproHd1080", 1.5},
 };
 
 // Formats d'enregistrement : le format d'Imagine garde les calques, les autres enregistrent l'image aplatie.
