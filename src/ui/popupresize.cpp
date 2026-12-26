@@ -6,7 +6,6 @@
 #include <QPainter>
 #include <QScreen>
 #include <QSettings>
-#include <QStyleOptionSizeGrip>
 #include <QWidgetAction>
 
 namespace {
@@ -32,11 +31,7 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         if (!wide_ || !high_) return;
-        QStyleOptionSizeGrip opt;
-        opt.initFrom(this);
-        opt.corner = Qt::BottomRightCorner;
-        QPainter p(this);
-        style()->drawControl(QStyle::CE_SizeGrip, &opt, &p, this);
+        paintResizeCorner(this);
     }
 
 private:
@@ -47,6 +42,15 @@ private:
 };
 
 } // namespace
+
+void paintResizeCorner(QWidget* corner)
+{
+    QPainter p(corner);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(corner->palette().color(QPalette::WindowText), 1.2));
+    const qreal x = corner->width() - 2, y = corner->height() - 2;
+    for (const qreal d : {8., 4.}) p.drawLine(QPointF(x - d, y), QPointF(x, y - d));
+}
 
 PopupResizer::PopupResizer(QMenu* menu, QWidgetAction* action, QWidget* content, const QString& key, QSize start, QSize least)
     : QObject(menu), action_(action), content_(content), key_(key), start_(start), least_(least)

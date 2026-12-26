@@ -11,6 +11,9 @@ class QMenu;
 class QWidget;
 class QWidgetAction;
 
+// La marque d'un coin qui change la taille d'un sélecteur : deux traits en biais, de la couleur du texte (PhotoCraft #31320)
+void paintResizeCorner(QWidget* corner);
+
 class PopupResizer : public QObject {
     Q_OBJECT
 public:

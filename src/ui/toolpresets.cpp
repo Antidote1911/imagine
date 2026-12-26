@@ -4,6 +4,7 @@
 #include "i18n.h"
 #include "icons.h"
 #include "patternpicker.h"
+#include "popupresize.h"
 #include "shapepicker.h"
 #include "toolsettings.h"
 
@@ -26,7 +27,6 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
-#include <QStyleOption>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -786,14 +786,7 @@ protected:
         emit list_->resized();
     }
     void mouseReleaseEvent(QMouseEvent*) override { QSettings().setValue(QStringLiteral("toolPresets/pickerSize"), list_->size()); }
-    void paintEvent(QPaintEvent*) override
-    {
-        QStyleOptionSizeGrip opt;
-        opt.initFrom(this);
-        opt.corner = Qt::BottomRightCorner;
-        QPainter p(this);
-        style()->drawControl(QStyle::CE_SizeGrip, &opt, &p, this);
-    }
+    void paintEvent(QPaintEvent*) override { paintResizeCorner(this); }
 
 private:
     ToolPresetList* list_;

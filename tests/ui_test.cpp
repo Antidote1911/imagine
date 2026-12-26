@@ -10478,6 +10478,27 @@ private slots:
             picker->menu()->popup(w.mapToGlobal(QPoint(20, 60)));
             QWidget* grip = list->findChild<QWidget*>(QStringLiteral("toolPresetGrip"));
             const QSize before = list->size();
+            {
+                // La poignée se voit : un trait net sur le fond (contraste d'au moins 3), hors de la liste et de la case (PhotoCraft #31320)
+                const QImage face = list->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                const auto light = [](QColor c) {
+                    const auto f = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+                    return 0.2126 * f(c.redF()) + 0.7152 * f(c.greenF()) + 0.0722 * f(c.blueF());
+                };
+                const QRect corner(grip->mapTo(list, QPoint()), grip->size());
+                const double ground = light(face.pixelColor(corner.left(), corner.top()));
+                double best = 1;
+                for (int y = corner.top(); y <= corner.bottom(); ++y)
+                    for (int x = corner.left(); x <= corner.right(); ++x) {
+                        const double l = light(face.pixelColor(x, y));
+                        best = std::max(best, (std::max(l, ground) + 0.05) / (std::min(l, ground) + 0.05));
+                    }
+                QVERIFY2(best >= 3, qPrintable(QString::number(best)));
+                for (const char* name : {"toolPresetList", "toolPresetCurrentOnly"}) {
+                    const auto* other = list->findChild<QWidget*>(QLatin1String(name));
+                    QVERIFY(!QRect(other->mapTo(list, QPoint()), other->size()).intersects(corner));
+                }
+            }
             QTest::mousePress(grip, Qt::LeftButton, {}, QPoint(5, 5));
             QTest::mouseMove(grip, QPoint(45, 35));
             QMouseEvent move(QEvent::MouseMove, QPointF(45, 35), grip->mapToGlobal(QPointF(45, 35)), Qt::NoButton, Qt::LeftButton, {});
