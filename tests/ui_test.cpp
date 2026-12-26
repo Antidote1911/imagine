@@ -97793,6 +97793,12 @@ private slots:
                     if (!(*it)->isHidden()) found << (*it)->text(0);
                 QVERIFY(found.contains(QStringLiteral("Fusionner les calques")) && !found.contains(QStringLiteral("Copier")));
                 // Respecter la casse : « calques » trouve encore, « fusionner » sans majuscule non
+                // Un chemin recopié, avec ses « › » (PhotoCraft #27030)
+                dlg->findChild<QLineEdit*>(QStringLiteral("menusSearch"))->setText(QStringLiteral("Calque › Fusionner les calques"));
+                bool pasted = false;
+                for (QTreeWidgetItem* it : menus->findItems(QStringLiteral("Fusionner les calques"), Qt::MatchExactly | Qt::MatchRecursive)) pasted = pasted || !it->isHidden();
+                QVERIFY(pasted);
+                dlg->findChild<QLineEdit*>(QStringLiteral("menusSearch"))->setText(QStringLiteral("calques fusionner"));
                 const auto listed = [&] {
                     int n = 0;
                     for (QTreeWidgetItemIterator it(menus, QTreeWidgetItemIterator::NoChildren); *it; ++it) n += !(*it)->isHidden();

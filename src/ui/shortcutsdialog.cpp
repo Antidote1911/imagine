@@ -472,6 +472,14 @@ public:
     }
 };
 
+// Un chemin recopié se cherche avec ses « › », qui ne font que séparer ses parties (PhotoCraft #27030)
+QStringList searchWords(const QString& text)
+{
+    QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    words.removeAll(QStringLiteral("›"));
+    return words;
+}
+
 // Recherche dans les deux onglets : chaque mot doit figurer dans le chemin ou le libellé de la commande.
 bool filterCommands(QTreeWidgetItem* item, const QString& path, const QStringList& words, Qt::CaseSensitivity cs)
 {
@@ -668,7 +676,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     const auto filterKeys = [tree, keySearch, keyCase, kind, empty, &entries] {
         const int area = kind->currentIndex();
         tree->setCurrentItem(nullptr); // une commande filtrée ne reçoit plus les boutons de modification
-        const auto words = keySearch->text().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const auto words = searchWords(keySearch->text());
         const auto cs = keyCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
         bool any = false;
         for (int i = 0; i < tree->topLevelItemCount(); ++i) {
@@ -1065,9 +1073,8 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* matchCase = new QCheckBox(QCoreApplication::translate("ShortcutsDialog", "Respecter la casse"));
     matchCase->setObjectName(QStringLiteral("menusMatchCase"));
     const auto find = [menuTree, panelTree, search, matchCase] {
-        const QString text = search->text();
         const Qt::CaseSensitivity cs = matchCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
-        const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const QStringList words = searchWords(search->text());
         for (QTreeWidget* t : {menuTree, panelTree})
             for (int k = 0; k < t->topLevelItemCount(); ++k) filterCommands(t->topLevelItem(k), {}, words, cs);
     };
