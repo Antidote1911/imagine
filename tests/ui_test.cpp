@@ -63303,7 +63303,10 @@ private slots:
         for (int set = 0; set < 6; ++set)
             for (int a = 0; a < 6; ++a) {
                 w.newDocument(40, 30, true);
-                w.currentCanvas()->session()->addLayer();
+                Session* s = w.currentCanvas()->session();
+                s->addLayer();
+                s->doc().activeLayer()->pixels.fillRect({5, 5, 20, 15}, {200, 60, 30, 255}); // Nuages par différence refuse un calque vide (PhotoCraft #32197)
+                s->commit(QStringLiteral("Pinceau"));
                 panel->askContinue = [&](const QString&) { return false; };
                 QVERIFY2(panel->playAction(set, a), panel->sets()[size_t(set)].actions[size_t(a)].name.c_str());
                 using enum img::ColorMode;
@@ -78024,12 +78027,18 @@ private slots:
         s->setEditingMask(false);
         refused(s);
         QVERIFY(selective->isEnabled());
-        // Calque vide : Correction sélective et cinq filtres (#27719, #27243, #31760, #30223) alertent sans ouvrir leur boîte
+        // Calque vide : Correction sélective et vingt-quatre filtres (#27719, #27243, #31760, #30223, #32197) alertent sans ouvrir leur boîte
+        const char* why18 = "commande : la zone sélectionnée est vide";
         s->doc().layer(0).pixels.clear();
         const int states = s->history().count();
         for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "commande : la zone sélectionnée est vide"},
                                       {"filter.pixelate.facet", "commande : la zone sélectionnée est vide"}, {"filter.pixelate.fragment", "commande : la zone sélectionnée est vide"},
-                                      {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"}}) {
+                                      {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"},
+                                      {"filter.blur.radialBlur", why18}, {"filter.blur.smartBlur", why18}, {"filter.distort.pinch", why18}, {"filter.distort.ripple", why18},
+                                      {"filter.distort.spherize", why18}, {"filter.distort.twirl", why18}, {"filter.distort.wave", why18}, {"filter.distort.zigZag", why18},
+                                      {"filter.noise.median", why18}, {"filter.other.hsbHsl", why18}, {"filter.pixelate.mezzotint", why18}, {"filter.pixelate.pointillize", why18},
+                                      {"filter.render.differenceClouds", why18}, {"filter.render.lensFlare", why18}, {"filter.sharpen.unsharpMask", why18}, {"filter.stylize.tiles", why18},
+                                      {"filter.stylize.wind", why18}, {"filter.video.ntscColors", why18}}) {
             alert.clear();
             QTimer::singleShot(0, &w, [&] {
                 if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();

@@ -39,6 +39,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -212,8 +213,17 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
     const bool blackWhite = id == QLatin1String("image.adjustments.blackWhite"), shadows = id == QLatin1String("image.adjustments.shadowsHighlights");
     const bool replace = id == QLatin1String("image.adjustments.replaceColor");
     const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), box = id == QLatin1String("filter.blur.boxBlur");
-    // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760, #30223)
-    const bool painted = box || id == QLatin1String("filter.pixelate.crystallize") || id == QLatin1String("filter.pixelate.facet") || id == QLatin1String("filter.pixelate.fragment") || id == QLatin1String("filter.noise.reduceNoise");
+    // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760, #30223, #32197)
+    static const QSet<QString> needPixels{
+        QStringLiteral("filter.blur.radialBlur"),     QStringLiteral("filter.blur.smartBlur"),           QStringLiteral("filter.distort.pinch"),
+        QStringLiteral("filter.distort.ripple"),      QStringLiteral("filter.distort.spherize"),         QStringLiteral("filter.distort.twirl"),
+        QStringLiteral("filter.distort.wave"),        QStringLiteral("filter.distort.zigZag"),           QStringLiteral("filter.noise.median"),
+        QStringLiteral("filter.noise.reduceNoise"),   QStringLiteral("filter.other.hsbHsl"),             QStringLiteral("filter.pixelate.crystallize"),
+        QStringLiteral("filter.pixelate.facet"),      QStringLiteral("filter.pixelate.fragment"),        QStringLiteral("filter.pixelate.mezzotint"),
+        QStringLiteral("filter.pixelate.pointillize"), QStringLiteral("filter.render.differenceClouds"), QStringLiteral("filter.render.lensFlare"),
+        QStringLiteral("filter.sharpen.unsharpMask"), QStringLiteral("filter.stylize.tiles"),            QStringLiteral("filter.stylize.wind"),
+        QStringLiteral("filter.video.ntscColors")};
+    const bool painted = box || needPixels.contains(id);
     if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !replace && !painted) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
