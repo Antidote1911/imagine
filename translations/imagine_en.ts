@@ -29527,6 +29527,14 @@ Do you want to continue?</translation>
         <source>Le remplissage d&apos;après le contenu ne va pas dans toutes les couches d&apos;un document Multicouche : ciblez une couche.</source>
         <translation>Content-Aware Fill cannot go into all channels of a Multichannel document: target a channel.</translation>
     </message>
+    <message>
+        <source>Modification de la densité du masque vectoriel</source>
+        <translation>Vector Mask Density Change</translation>
+    </message>
+    <message>
+        <source>Modification du contour progressif du masque vectoriel</source>
+        <translation>Vector Mask Feather Change</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

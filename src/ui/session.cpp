@@ -9531,6 +9531,8 @@ bool Session::setVectorMaskProperties(float density, float feather, bool validat
     feather = std::clamp(feather, 0.f, 1000.f);
     const bool changed = layer->vmask->density != density || layer->vmask->feather != feather;
     if (changed) {
+        vectorDensityEdit_ |= layer->vmask->density != density;
+        vectorFeatherEdit_ |= layer->vmask->feather != feather;
         layer->vmask->density = density;
         layer->vmask->feather = feather;
         maskEditPending_ = true;
@@ -9546,8 +9548,13 @@ bool Session::commitMaskEdit()
     if (!maskEditPending_) return false;
     maskEditPending_ = false;
     emit layersChanged();
-    // Libellés de PhotoCraft (« Edit Layer Mask », « Edit Vector Mask »)
-    commit(vectorMaskEdit_ ? tr("Modifier le masque vectoriel") : tr("Modifier le masque de fusion"));
+    // Libellés de PhotoCraft (« Edit Layer Mask », « Edit Vector Mask ») ; celui d'un masque vectoriel ou d'une forme nomme
+    // la propriété changée (PhotoCraft #31389, #31396)
+    const bool density = std::exchange(vectorDensityEdit_, false), feather = std::exchange(vectorFeatherEdit_, false);
+    commit(!vectorMaskEdit_    ? tr("Modifier le masque de fusion")
+           : density && !feather ? tr("Modification de la densité du masque vectoriel")
+           : feather && !density ? tr("Modification du contour progressif du masque vectoriel")
+                                 : tr("Modifier le masque vectoriel"));
     return true;
 }
 

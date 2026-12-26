@@ -1793,6 +1793,7 @@ private:
     int outerGroup(int i) const;
     bool maskEditPending_ = false; // densité ou contour progressif du masque changés, pas encore validés
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel
+    bool vectorDensityEdit_ = false, vectorFeatherEdit_ = false; // lequel des deux, pour nommer l'étape
     int selectedNote_ = -1;
     bool imageAssets_ = false;
     bool upright_ = false;

@@ -24228,12 +24228,26 @@ private slots:
             QCOMPARE(refine->findChildren<QPushButton*>().size(), 3);
             vd->setValue(30);
             QCOMPARE(s->doc().activeLayer()->vmask->density, 0.3f);
+            const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+            QCOMPARE(label(), QStringLiteral("Modification de la densité du masque vectoriel")); // la propriété nomme l'étape (#31389)
             QApplication::processEvents();
             auto* vf = p->findChild<QDoubleSpinBox*>(QStringLiteral("vectorMaskFeatherField"));
             QVERIFY(vf);
             vf->setValue(2.5);
             QCOMPARE(s->doc().activeLayer()->vmask->feather, 2.5f);
-            QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modifier le masque vectoriel"));
+            QCOMPARE(label(), QStringLiteral("Modification du contour progressif du masque vectoriel"));
+            s->setVectorMaskProperties(0.6f, 5, true);
+            QCOMPARE(label(), QStringLiteral("Modifier le masque vectoriel")); // les deux à la fois
+            s->setVectorMaskProperties(0.5f, 5, true);
+            QCOMPARE(label(), QStringLiteral("Modification de la densité du masque vectoriel"));
+            // De même pour la forme d'un calque de forme (#31396)
+            img::Path shape;
+            shape.subpaths.push_back({true, {img::Knot::corner(10, 10), img::Knot::corner(60, 10), img::Knot::corner(40, 50)}});
+            s->newShapeLayer(shape, {0, 255, 0, 255}, QStringLiteral("Forme"));
+            s->setVectorMaskProperties(1, 3, true);
+            QCOMPARE(label(), QStringLiteral("Modification du contour progressif du masque vectoriel"));
+            s->undo();
+            s->undo();
         }
         // Calque de texte
         img::TextContent t;
