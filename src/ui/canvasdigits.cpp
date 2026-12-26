@@ -10,7 +10,7 @@
 #include <QKeyEvent>
 
 namespace {
-enum class DigitTarget { Brush, Pencil, Opacity, Tolerance, Mixer, Layer, None };
+enum class DigitTarget { Brush, Pencil, Opacity, Tolerance, Mixer, Layer, Exposure, None };
 
 DigitTarget digitTarget(const ToolState& t)
 {
@@ -20,6 +20,7 @@ DigitTarget digitTarget(const ToolState& t)
     case Tool::Gradient: case Tool::PaintBucket: case Tool::MagicEraser: return DigitTarget::Opacity;
     case Tool::BackgroundEraser: case Tool::ColorReplacement: return DigitTarget::Tolerance;
     case Tool::MixerBrush: return DigitTarget::Mixer;
+    case Tool::Burn: return DigitTarget::Exposure; // Densité − n'a pas de touches (PhotoCraft #33261)
     default: return t.painting() ? DigitTarget::None : DigitTarget::Layer; // leur nombre est une intensité, une exposition ou une tolérance
     }
 }
@@ -93,6 +94,9 @@ bool CanvasWidget::digitKey(const QKeyEvent* e)
         break;
     case DigitTarget::Tolerance:
         if (!second && percent) t.retouchSettings(t.tool).retouch.tolerance = v;
+        break;
+    case DigitTarget::Exposure:
+        if (!second && percent) t.retouchSettings(t.tool).retouch.exposure = v;
         break;
     case DigitTarget::Mixer: (second ? t.mixer.flow : t.mixer.wet) = v; break;
     case DigitTarget::Layer: {

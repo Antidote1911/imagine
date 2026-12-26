@@ -55734,6 +55734,22 @@ private slots:
         w.setTool(Tool::Gradient);
         type(8);
         QCOMPARE(w.tools().gradient.opacity, 80);
+        // Densité + : les chiffres règlent l'exposition ; Densité − n'a pas de touches (PhotoCraft #33261)
+        w.setTool(Tool::Burn);
+        float& exposure = w.tools().retouchSettings(Tool::Burn).retouch.exposure;
+        type(3);
+        QCOMPARE(exposure, 0.3f);
+        type(0);
+        QCOMPARE(exposure, 1.0f);
+        type(4);
+        type(5, 300);
+        QCOMPARE(exposure, 0.45f);
+        type(6, 1000, Qt::ShiftModifier);
+        QCOMPARE(exposure, 0.45f);
+        w.setTool(Tool::Dodge);
+        w.tools().retouchSettings(Tool::Dodge).retouch.exposure = 0.5f;
+        type(3);
+        QCOMPARE(w.tools().retouchSettings(Tool::Dodge).retouch.exposure, 0.5f);
     }
 
     // Annuler rend les calques choisis juste avant l'étape, non ceux de l'étape d'avant (PhotoCraft #1356)
