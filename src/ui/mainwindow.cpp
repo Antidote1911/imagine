@@ -15773,6 +15773,8 @@ void MainWindow::updateActions()
             for (const img::Layer& l : s->doc().layers()) anyFill = anyFill || l.fill;
         commands_[QStringLiteral("layer.rasterize.fillContent")]->setEnabled(active && active->fill);
         // Calques vidéo : créer demande un document, le reste un calque vidéo actif ; Rendu vidéo, autre chose que l'arrière-plan
+        commands_[QStringLiteral("layer.videoLayers.newBlankVideoLayer")]->setEnabled(
+            s && s->doc().color.format.mode != img::ColorMode::Indexed && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #30672
         for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
                                "restoreAllFrames", "reloadFrame", "rasterize"})
             commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));

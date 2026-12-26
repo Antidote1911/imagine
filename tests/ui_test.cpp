@@ -31265,6 +31265,33 @@ private slots:
         QCOMPARE(levels->toolTip(), plain);
     }
 
+    // Ce qu'un mode refuse est grisé : calques Courbe de transfert de dégradé et Correspondance de couleurs, Contours plus
+    // nets, calque vidéo vide (PhotoCraft #25658, #25615, #30251, #30672)
+    void commandsRefusedByTheMode()
+    {
+        using M = img::ColorMode;
+        using D = img::SampleType;
+        QTemporaryDir dir;
+        MainWindow w;
+        for (const auto& [mode, depth, map, lookup, edges, video] :
+             {std::tuple{M::Rgb, D::U8, true, true, true, true}, {M::Rgb, D::F32, false, true, false, true}, {M::Grayscale, D::U8, true, false, true, true},
+              {M::Cmyk, D::U8, true, true, true, true}, {M::Lab, D::U8, true, true, true, true}, {M::Indexed, D::U8, false, false, false, false},
+              {M::Bitmap, D::U8, false, false, false, false}}) {
+            img::Document d(16, 16);
+            d.color.format = {mode, depth};
+            d.addLayer("Calque");
+            const QString path = dir.filePath(QStringLiteral("mode-%1-%2.imagine").arg(int(mode)).arg(int(depth)));
+            QString error;
+            QVERIFY(Session(std::move(d), QStringLiteral("mode")).writeNative(path, error) && w.openFile(path));
+            const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+            const QByteArray at = QByteArray::number(int(mode)) + '/' + QByteArray::number(int(depth));
+            QTRY_VERIFY2(on("layer.newAdjustmentLayer.gradientMap") == map, at);
+            QVERIFY2(on("layer.newAdjustmentLayer.colorLookup") == lookup, at);
+            if (mode == M::Rgb) QVERIFY2(on("filter.sharpen.sharpenEdges") == edges, at);
+            QVERIFY2(on("layer.videoLayers.newBlankVideoLayer") == video, at);
+        }
+    }
+
     // Ajout de bruit monochromatique en Lab : seule la clarté change ; a ciblée seule le reçoit (PhotoCraft #27284)
     void monochromaticNoiseInLab()
     {
