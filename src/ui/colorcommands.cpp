@@ -121,8 +121,9 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
     }
     if (flatten) actionsPanel_->recordSettings({img::atn::kModeFlatten});
     const WaitCursor wait;
-    img::Document doc = s->doc();
-    if (img::convertMode(doc, mode, flatten, tr("Arrière-plan").toStdString())) s->replaceColors(std::move(doc), modeStepLabel(mode));
+    const QString label = modeStepLabel(mode);
+    s->changeWhole(label, [mode, flatten, name = tr("Arrière-plan").toStdString()](img::Document& doc) { return img::convertMode(doc, mode, flatten, name); },
+                   [s, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
 }
 
 void MainWindow::changeDepth(SampleType depth)
@@ -136,8 +137,10 @@ void MainWindow::changeDepth(SampleType depth)
         flatten = *f;
     }
     const WaitCursor wait;
-    img::Document doc = s->doc();
-    if (img::convertDepth(doc, depth, flatten, tr("Arrière-plan").toStdString(), tr("Calque 1").toStdString(), !flatten)) s->replaceColors(std::move(doc), tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32));
+    const QString label = tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32);
+    s->changeWhole(label, [depth, flatten, back = tr("Arrière-plan").toStdString(), merged = tr("Calque 1").toStdString()](img::Document& doc) {
+        return img::convertDepth(doc, depth, flatten, back, merged, !flatten);
+    }, [s, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
 }
 
 void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
@@ -164,9 +167,12 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
                  Session* s = idleSession();
                  if (!s || !s->admitMode(ColorMode::Multichannel)) return;
                  const WaitCursor wait;
-                 img::Document doc = s->doc();
-                 img::convertToMultichannel(doc, {tr("Cyan").toStdString(), tr("Magenta").toStdString(), tr("Jaune").toStdString(), tr("Noir").toStdString(), tr("Alpha").toStdString()}, tr("Arrière-plan").toStdString());
-                 s->replaceColors(std::move(doc), tr("Multicouche"));
+                 const QString label = tr("Multicouche");
+                 const img::InkNames names{tr("Cyan").toStdString(), tr("Magenta").toStdString(), tr("Jaune").toStdString(), tr("Noir").toStdString(), tr("Alpha").toStdString()};
+                 s->changeWhole(label, [names, back = tr("Arrière-plan").toStdString()](img::Document& doc) {
+                     img::convertToMultichannel(doc, names, back);
+                     return true;
+                 }, [s, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
              }});
     h.insert(QStringLiteral("edit.assignProfile"), onSession(colorui::runAssignProfile));
     h.insert(QStringLiteral("edit.convertToProfile"), onSession(colorui::runConvertProfile));

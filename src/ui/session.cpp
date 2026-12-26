@@ -70,6 +70,8 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
+#include <chrono>
 #include <mutex>
 
 namespace {
@@ -1476,6 +1478,19 @@ void Session::nudge(const QString& target, int pauseMs, const std::function<void
 
 void Session::commit(const QString& label, img::History::Change change)
 {
+    // Un calcul du document entier est parti du document d'avant ce changement : il se refait après lui
+    std::unique_ptr<Late> overtaken;
+    if (late_ && late_->whole && !late_->cancel) {
+        cancelLate();
+        overtaken = std::move(late_);
+        overtaken->thread.join();
+        watchGestures();
+    }
+    const auto again = qScopeGuard([this, &overtaken] {
+        if (!overtaken) return;
+        const Later later(this);
+        changeWhole(overtaken->whole->label, overtaken->whole->work, overtaken->whole->keep);
+    });
     finishLate(); // un état validé par un minuteur, le document déjà changé : le rendu en retard prend l'état d'avant
     if (diagnostics::enabled()) diagnostics::record("history.commit", this, nullptr, {{"kind", int(change)}});
     syncFilterMask();
@@ -3290,14 +3305,16 @@ bool Session::applyStylePreset(const img::StylePreset& preset, bool add)
     return true;
 }
 
-bool Session::createStyleLayers()
+void Session::createStyleLayers()
 {
     const int i = doc_.active();
-    if (!doc_.hasActive() || !canStyle(i) || doc_.createStyleLayers(i) == 0) return false;
-    emit pixelsChanged(docRect());
-    emit layersChanged();
-    commit(tr("Créer des calques"));
-    return true;
+    if (!doc_.hasActive() || !canStyle(i)) return;
+    changeWhole(tr("Créer des calques"), [i](img::Document& doc) { return doc.createStyleLayers(i) != 0; }, [this](img::Document made) {
+        doc_ = std::move(made);
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+        commit(tr("Créer des calques"));
+    });
 }
 
 bool Session::setEffectVisible(int i, int effect, bool visible)
@@ -6223,42 +6240,58 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     const bool sameRes = resolution <= 0 || std::abs(resolution - doc_.resolution) < 1e-6;
     if (width < 1 || height < 1 || (sameSize && sameRes)) return;
     // La ligne de la Règle part, rééchantillonnage ou résolution seule ; l'échelle de mesure et le journal restent (PhotoCraft #16575)
-    if (doc_.ruler) {
+    const auto clearRuler = [this] {
+        if (!doc_.ruler) return;
         doc_.ruler.reset();
         emit rulerCleared();
-    }
-    if (resolution > 0) doc_.resolution = resolution;
+    };
     if (sameSize) { // la résolution seule : rien ne change dans les pixels
+        clearRuler();
+        doc_.resolution = resolution;
         commit(tr("Taille de l'image"));
         return;
     }
-    const QSize before = docRect().size();
     // Couleurs indexées et Bitmap ne gardent que leurs couleurs : toujours au plus proche (PhotoCraft #14791)
     if (doc_.color.format.mode == img::ColorMode::Indexed || doc_.color.format.mode == img::ColorMode::Bitmap) method = img::Resample::Nearest;
-    img::resizeDocument(doc_, width, height, method, scaleStyles, noise);
-    mapSamplers([&](QPoint p) {
-        return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
+    changeWhole(tr("Taille de l'image"), [=](img::Document& doc) {
+        if (resolution > 0) doc.resolution = resolution;
+        img::resizeDocument(doc, width, height, method, scaleStyles, noise);
+        return true;
+    }, [=, this](img::Document made) {
+        clearRuler();
+        made.ruler.reset();
+        const QSize before = docRect().size();
+        doc_ = std::move(made);
+        mapSamplers([&](QPoint p) {
+            return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
+        });
+        geometryChanged(before, tr("Taille de l'image"), true);
     });
-    geometryChanged(before, tr("Taille de l'image"), true);
 }
 
 void Session::turn(img::Turn turn)
 {
-    const QSize before = docRect().size();
-    img::turnDocument(doc_, turn);
-    const int w = before.width(), h = before.height();
-    mapSamplers([&](QPoint p) {
-        switch (turn) {
-        case img::Turn::Rotate180: return QPoint(w - 1 - p.x(), h - 1 - p.y());
-        case img::Turn::Rotate90Cw: return QPoint(h - 1 - p.y(), p.x());
-        case img::Turn::Rotate90Ccw: return QPoint(p.y(), w - 1 - p.x());
-        case img::Turn::FlipHorizontal: return QPoint(w - 1 - p.x(), p.y());
-        case img::Turn::FlipVertical: return QPoint(p.x(), h - 1 - p.y());
-        }
-        return p;
-    });
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
-    geometryChanged(before, flip ? tr("Symétrie de la zone de travail") : tr("Rotation de l'image"), true);
+    const QString label = flip ? tr("Symétrie de la zone de travail") : tr("Rotation de l'image");
+    changeWhole(label, [turn](img::Document& doc) {
+        img::turnDocument(doc, turn);
+        return true;
+    }, [=, this](img::Document made) {
+        const QSize before = docRect().size();
+        doc_ = std::move(made);
+        const int w = before.width(), h = before.height();
+        mapSamplers([&](QPoint p) {
+            switch (turn) {
+            case img::Turn::Rotate180: return QPoint(w - 1 - p.x(), h - 1 - p.y());
+            case img::Turn::Rotate90Cw: return QPoint(h - 1 - p.y(), p.x());
+            case img::Turn::Rotate90Ccw: return QPoint(p.y(), w - 1 - p.x());
+            case img::Turn::FlipHorizontal: return QPoint(w - 1 - p.x(), p.y());
+            case img::Turn::FlipVertical: return QPoint(p.x(), h - 1 - p.y());
+            }
+            return p;
+        });
+        geometryChanged(before, label, true);
+    });
 }
 
 std::optional<QRectF> Session::loneTextFrame() const
@@ -6417,10 +6450,15 @@ void Session::revealAll()
 void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
 {
     if (std::fmod(degrees, 360.0) == 0) return;
-    const QSize before = docRect().size();
-    img::rotateDocument(doc_, degrees, img::withoutVariants(method));
-    if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
-    geometryChanged(before, tr("Rotation de l'image"), true);
+    changeWhole(tr("Rotation de l'image"), [=](img::Document& doc) {
+        img::rotateDocument(doc, degrees, img::withoutVariants(method));
+        if (doc.hasBackground()) img::fillBehind(doc.layer(0), doc.bounds(), fill);
+        return true;
+    }, [this](img::Document made) {
+        const QSize before = docRect().size();
+        doc_ = std::move(made);
+        geometryChanged(before, tr("Rotation de l'image"), true);
+    });
 }
 
 bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt)
@@ -11498,18 +11536,25 @@ bool Session::startLate(std::unique_ptr<Late> late)
 void Session::launchLate(std::unique_ptr<Late> late)
 {
     Late* const job = late.get();
+    job->id = ++lateId_;
     late_ = std::move(late);
     watchGestures();
     job->thread = std::thread([this, job] {
         try {
             const img::CancelScope scope(&job->cancel);
-            job->made = job->render();
+            if (job->whole) {
+                job->whole->changed = job->whole->work(job->whole->made);
+                job->whole->done = true;
+            } else {
+                job->made = job->render();
+            }
         } catch (const img::Cancelled&) {
         } catch (const std::bad_alloc&) {
         }
-        QMetaObject::invokeMethod(this, [this, job] {
-            if (late_.get() == job) finishLate();
+        QMetaObject::invokeMethod(this, [this, id = job->id] {
+            if (late_ && late_->id == id) finishLate();
         }, Qt::QueuedConnection);
+        job->ended.set_value();
     });
 }
 
@@ -11521,6 +11566,16 @@ void Session::finishLate()
     const std::unique_ptr<Late> late = std::move(late_);
     watchGestures();
     late->thread.join();
+    if (late->whole) {
+        Late::Whole& whole = *late->whole;
+        if (late->cancel) return;
+        if (whole.shown) emit wholeEnded();
+        // L'état a changé entre-temps, ou la mémoire a manqué avec les deux documents : tout refaire sur place
+        const QScopedValueRollback here(later_, false);
+        if (!whole.done || whole.state != history_.stateId(history_.index())) changeWhole(whole.label, whole.work, whole.keep);
+        else if (whole.changed) whole.keep(std::move(whole.made));
+        return;
+    }
     if (late->linked) {
         if (late->linkedDone) keepLinks(*late->linkedBefore, *late->linked);
         else refreshLinks(); // la mémoire a manqué, avec l'autre document en plus
@@ -11533,6 +11588,47 @@ void Session::finishLate()
         else late->again(i);
         return;
     }
+}
+
+bool Session::readyApart(img::Document& doc) const
+{
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        if (!doc.layer(i).smart || doc.layer(i).smart->filters.empty()) continue;
+        auto l = resolvedForLate(doc.layer(i));
+        if (!l) return false;
+        doc.layer(i) = std::move(*l);
+    }
+    return true;
+}
+
+void Session::changeWhole(const QString& label, WholeWork work, std::function<void(img::Document)> keep)
+{
+    finishLate();
+    img::Document made = doc_;
+    if (!later_ || !bigEnoughForLate() || !readyApart(made)) {
+        if (work(made)) keep(std::move(made));
+        return;
+    }
+    auto late = std::make_unique<Late>();
+    late->whole = std::make_unique<Late::Whole>();
+    late->whole->label = label;
+    late->whole->work = std::move(work);
+    late->whole->keep = std::move(keep);
+    late->whole->made = std::move(made);
+    late->whole->state = history_.stateId(history_.index());
+    const std::future<void> ended = late->ended.get_future();
+    launchLate(std::move(late));
+    // Un calcul court se finit ici, comme avant
+    if (ended.wait_for(std::chrono::milliseconds(wholeWaitMs)) == std::future_status::ready) return finishLate();
+    late_->whole->shown = true;
+    emit wholeStarted(label);
+}
+
+void Session::cancelLate()
+{
+    if (!late_ || !late_->whole || late_->cancel) return;
+    late_->cancel = true; // son fil s'arrête au prochain point d'arrêt ; finishLate le ramasse
+    emit wholeEnded();
 }
 
 void Session::dropLate()
@@ -11564,6 +11660,12 @@ Session::~Session()
 // n'attend pas
 bool Session::eventFilter(QObject* watched, QEvent* event)
 {
+    // La boîte qui dit l'avancement d'un calcul du document entier est la seule à recevoir des gestes : son bouton ne l'attend pas
+    if (late_ && late_->whole && event->type() != QEvent::Quit)
+        if (const QWidget* modal = QApplication::activeModalWidget()) {
+            const auto* widget = qobject_cast<QWidget*>(watched);
+            if (!widget || widget->window() == modal) return QObject::eventFilter(watched, event);
+        }
     // La fenêtre reçoit l'appui avant le widget qu'il vise, et lui seul sait s'il commence un autre trait
     if (heals_ && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::TabletPress) &&
         (!watched->isWidgetType() || (healChains && healChains(watched, event))))

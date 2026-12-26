@@ -4,6 +4,7 @@
 #include "effects.h"
 #include "dynamicmask.h"
 #include "layermask.h"
+#include "parallel.h"
 
 #include <vector>
 #include <span>
@@ -214,6 +215,7 @@ void singleLayer(Document& doc, ColorMode mode, const std::vector<RgbaF>& px, co
     doc.color.duotone.reset();
     std::vector<uint8_t> row(static_cast<size_t>(doc.width()) * 4);
     for (int y = 0; y < doc.height(); ++y) {
+        if (y % 64 == 0) cancellationPoint();
         for (size_t x = 0; x < static_cast<size_t>(doc.width()); ++x) {
             const RgbaF& p = px[static_cast<size_t>(y) * static_cast<size_t>(doc.width()) + x];
             const uint8_t a = to8(p[3]);
@@ -935,6 +937,7 @@ void convertToMultichannel(Document& doc, const InkNames& names, const std::stri
     std::vector<AlphaChannel> channels;
     std::vector<float> density(static_cast<size_t>(doc.width()) * static_cast<size_t>(doc.height()));
     for (const Ink& ink : list) {
+        cancellationPoint();
         AlphaChannel c;
         c.name = ink.name;
         c.color = ink.color;

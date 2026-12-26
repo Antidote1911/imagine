@@ -1,6 +1,7 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
 #include "contourlibrary.h"
+#include "core/applyimage.h"
 #include "core/psd/shc.h"
 #include "aligndialogs.h"
 #include "core/vibrancetables.h"
@@ -63897,6 +63898,256 @@ private slots:
         open(*w, 1100);
         run(edges);
         w.reset();
+    }
+
+    // Taille, rotation, mode et profondeur d'un grand document : calculés dans un autre fil quand ils durent (PhotoCraft #30071)
+    void wholeDocumentApart()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([wait = Session::wholeWaitMs] {
+            QSettings().clear();
+            Session::wholeWaitMs = wait;
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto w = std::make_unique<MainWindow>();
+        w->resize(1200, 800);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        const auto open = [&] {
+            CanvasWidget* canvas = w->newDocument(900, 700, false);
+            canvas->session()->editLayers(
+                [](img::Document& d) {
+                    const int i = d.addLayer("Motif");
+                    for (int y = 0; y < 700; y += 9)
+                        for (int x = 0; x < 900; x += 11) d.layer(i).pixels.fillRect({x, y, 11, 9}, {uint8_t(x / 4), uint8_t(y / 3), uint8_t(x * y % 251), 255});
+                    return true;
+                },
+                QStringLiteral("Test"));
+            return canvas;
+        };
+        const auto run = [&](const QString& id) { w->command(id)->trigger(); };
+        const auto progress = [&] { return w->findChild<QProgressDialog*>(QStringLiteral("wholeProgress")); };
+        const auto same = [](const img::Document& a, const img::Document& b) {
+            if (a.bounds() != b.bounds() || !(a.color.format == b.color.format) || a.layerCount() != b.layerCount()) return false;
+            for (int i = 0; i < a.layerCount(); ++i) {
+                const auto n = static_cast<size_t>(a.color.format.channels());
+                std::vector<float> x(static_cast<size_t>(a.width()) * static_cast<size_t>(a.height()) * n), y(x.size());
+                img::readNative(a.layer(i).pixels, a.color, a.bounds().translated(-a.layer(i).x, -a.layer(i).y), x.data());
+                img::readNative(b.layer(i).pixels, b.color, b.bounds().translated(-b.layer(i).x, -b.layer(i).y), y.data());
+                if (x != y) return false;
+            }
+            return true;
+        };
+        CanvasWidget* canvas = open();
+        Session* s = canvas->session();
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        const QString lab = QStringLiteral("image.mode.lab"), sixteen = QStringLiteral("image.mode.bits16"), turn = QStringLiteral("image.imageRotation.90cw");
+        const img::Document start = s->doc();
+        const int first = s->history().index();
+        // Le calcul est court : fini avant de rendre la main, sans boîte
+        Session::wholeWaitMs = 60000;
+        for (const QString& id : {sixteen, lab, turn}) run(id);
+        QVERIFY(!s->isLate() && !progress());
+        QCOMPARE(s->history().index(), first + 3);
+        const img::Document wanted = s->doc();
+        QCOMPARE(wanted.bounds(), (img::Rect{0, 0, 700, 900}));
+        s->jumpTo(first);
+        QVERIFY(same(s->doc(), start));
+        // Il dure : le document reste celui d'avant, une boîte le dit, et le résultat est le même au bit près
+        Session::wholeWaitMs = 0;
+        for (const QString& id : {sixteen, lab, turn}) {
+            const img::Document before = s->doc();
+            const int at = s->history().index();
+            run(id);
+            QVERIFY(s->isLate());
+            QVERIFY(progress() && progress()->isVisible() && progress()->isModal());
+            QVERIFY(same(s->doc(), before));
+            QCOMPARE(s->history().index(), at);
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+            QCOMPARE(s->history().index(), at + 1);
+            QTRY_VERIFY(!progress());
+        }
+        QVERIFY(same(s->doc(), wanted));
+        s->jumpTo(first);
+        {
+            const Session::Later later(s);
+            s->resizeImage(1350, 1050, img::Resample::Bicubic);
+            QVERIFY(s->isLate());
+            s->finishLate();
+            const img::Document made = s->doc();
+            s->jumpTo(first);
+            Session::wholeWaitMs = 60000;
+            s->resizeImage(1350, 1050, img::Resample::Bicubic);
+            QVERIFY(same(s->doc(), made) && made.width() == 1350);
+            s->jumpTo(first);
+            Session::wholeWaitMs = 0;
+        }
+        {
+            // Créer des calques d'après un style : de même
+            img::LayerStyle style;
+            style.items.push_back(img::Effect{});
+            s->setLayerStyle(1, style, QStringLiteral("Style"));
+            s->setActiveLayer(1);
+            img::Document made = s->doc();
+            QVERIFY(made.createStyleLayers(1) > 0);
+            run(QStringLiteral("layer.layerStyle.createLayer"));
+            QVERIFY(s->isLate() && s->doc().layerCount() == 2);
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+            QVERIFY(same(s->doc(), made) && made.layerCount() > 2);
+            s->jumpTo(first);
+        }
+        // Annuler, de la boîte : le document et son historique sont ceux d'avant
+        for (const bool key : {false, true}) {
+            const int count = s->history().count();
+            QTRY_VERIFY(!progress()); // celle d'avant
+            run(lab);
+            QVERIFY(progress());
+            if (key) QTest::keyClick(progress(), Qt::Key_Escape);
+            else progress()->findChild<QPushButton*>()->click();
+            QVERIFY(same(s->doc(), start));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+            QTRY_VERIFY(!progress());
+            QCOMPARE(s->history().index(), first);
+            QVERIFY(same(s->doc(), start));
+            QCOMPARE(s->history().count(), count);
+        }
+        // La commande suivante, Annuler du menu, attend le résultat
+        run(sixteen);
+        run(QStringLiteral("edit.undo"));
+        QVERIFY(!s->isLate() && same(s->doc(), start));
+        QCOMPARE(s->history().index(), first);
+        // Un changement venu d'ailleurs pendant le calcul est gardé, et le calcul se refait sur lui
+        run(sixteen);
+        s->renameLayer(1, QStringLiteral("Autre"));
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCOMPARE(s->history().index(), first + 2);
+        QCOMPARE(label(), QStringLiteral("16 bits/couche"));
+        QCOMPARE(s->doc().layer(1).name, std::string("Autre"));
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+        // Enregistré pendant le calcul : le fichier a le résultat
+        const QString path = dir.filePath(QStringLiteral("mode.imagine"));
+        s->markSaved(path);
+        run(lab);
+        QVERIFY(s->isLate());
+        run(QStringLiteral("file.save"));
+        QVERIFY(!s->isLate());
+        QFile saved(path);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray bytes = saved.readAll();
+        img::Document back(1, 1);
+        std::string error;
+        QVERIFY2(img::decodeDocument(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()), back, error), error.c_str());
+        QVERIFY(back.color.format.mode == img::ColorMode::Lab && same(back, s->doc()));
+        // Un autre onglet devient actif : le résultat va à son document
+        const int at = s->history().index();
+        run(turn);
+        QVERIFY(s->isLate());
+        CanvasWidget* other = open();
+        QVERIFY(w->currentCanvas() == other);
+        const int theirs = other->session()->history().index();
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+        QCOMPARE(s->history().index(), at + 1);
+        QCOMPARE(s->doc().width(), 700);
+        QCOMPARE(other->session()->history().index(), theirs);
+        QCOMPARE(other->session()->doc().width(), 900);
+        // Couleurs indexées : l'aperçu se calcule à part, OK garde son résultat
+        s = other->session();
+        img::Document indexed = s->doc();
+        img::IndexedOptions options;
+        options.palette = img::PaletteKind::Selective;
+        options.colors = 12;
+        options.forced = img::ForcedColors::BlackWhite;
+        options.dither = img::DitherKind::Diffusion;
+        options.amount = .75f;
+        QVERIFY(img::convertToIndexed(indexed, options, "Index", "Fond"));
+        for (const bool early : {false, true}) {
+            const int before = s->history().index();
+            QTimer::singleShot(0, w.get(), [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QSpinBox*>(QStringLiteral("colors"))->setValue(12);
+                if (!early) QTRY_VERIFY_WITH_TIMEOUT(s->doc().color.format.mode == img::ColorMode::Indexed, 60000);
+                dlg->accept();
+            });
+            run(QStringLiteral("image.mode.indexedColor"));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isLate(), 60000);
+            QCOMPARE(s->history().index(), before + 1);
+            QVERIFY(same(s->doc(), indexed) && s->doc().color.table->colors == indexed.color.table->colors);
+            s->undo();
+            QCOMPARE(s->doc().color.format.mode, img::ColorMode::Rgb);
+        }
+        // Fermer l'onglet, puis la fenêtre, pendant le calcul
+        QPointer<Session> gone = s;
+        s->markSaved(dir.filePath(QStringLiteral("x.png")));
+        run(turn);
+        QVERIFY(gone->isLate());
+        QTimer::singleShot(0, w.get(), [] {
+            for (QWidget* top : QApplication::topLevelWidgets())
+                if (auto* box = qobject_cast<QMessageBox*>(top); box && box->isVisible())
+                    if (auto* no = box->button(QMessageBox::Discard)) no->click();
+        });
+        run(QStringLiteral("file.close"));
+        QTRY_VERIFY(!gone);
+        open();
+        run(turn);
+        w.reset();
+    }
+
+    // Appliquer une image sur un grand document : aperçu et OK calculés dans un autre fil (PhotoCraft #30071)
+    void applyImageApart()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(900, 700, false)->session();
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                for (int y = 0; y < 700; y += 9)
+                    for (int x = 0; x < 900; x += 11) d.layer(i).pixels.fillRect({x, y, 11, 9}, {uint8_t(x / 8), uint8_t(y / 9), uint8_t(x * y % 127), 128});
+                img::AlphaChannel half;
+                half.name = "Moitié";
+                half.plane = img::channelFromSelection(img::Mask::rect(900, 700, {0, 0, 450, 700}));
+                d.channels.push_back(std::move(half));
+                return img::convertDepth(d, img::SampleType::U16, false, "Fond", "Calque");
+            },
+            QStringLiteral("Test"));
+        const int at = s->history().index();
+        const auto values = [&](const img::Plane& p) {
+            std::vector<float> v(size_t(900) * 700 * 4);
+            img::readNative(p.pixels, s->doc().color, s->doc().bounds().translated(-p.x, -p.y), v.data());
+            return v;
+        };
+        const std::vector<float> before = values(s->doc().layer(1));
+        img::Plane wanted = s->doc().layer(1);
+        const std::vector<float> weight = img::grayPlane(s->doc(), -1, img::kSourceAlpha, false);
+        img::applyImage(wanted, s->doc().color, s->doc().bounds(), {}, img::sourcePlanes(s->doc(), -1, 0, false), 900, {}, .6f, false, &weight);
+        QVERIFY(values(wanted) != before);
+        // 0 : OK sitôt le dernier réglage ; 1 : une fois l'aperçu montré ; 2 : Aperçu décoché ; 3 : Annuler pendant le calcul
+        for (int how = 0; how < 4; ++how) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(60);
+                auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("channelMaskChannel"));
+                dlg->findChild<QCheckBox*>(QStringLiteral("channelMask"))->setChecked(true);
+                channel->setCurrentIndex(channel->findText(QStringLiteral("Moitié")));
+                QVERIFY(values(s->doc().layer(1)) == before); // rien n'a été calculé ici
+                if (how == 1) QTRY_VERIFY(values(s->doc().layer(1)) == values(wanted));
+                if (how == 2)
+                    for (QCheckBox* box : dlg->findChildren<QCheckBox*>())
+                        if (box->text() == QStringLiteral("Aperçu")) box->setChecked(false);
+                dlg->findChild<QDialogButtonBox*>()->button(how == 3 ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok)->click();
+            });
+            w.command(QStringLiteral("image.applyImage"))->trigger();
+            QCOMPARE(s->history().index(), how == 3 ? at : at + 1);
+            QVERIFY(values(s->doc().layer(1)) == (how == 3 ? before : values(wanted)));
+            if (how < 3) s->undo();
+            QVERIFY(values(s->doc().layer(1)) == before);
+        }
     }
 
     // Trait sur le masque filtrant d'un grand objet dynamique : les filtres se calculent hors du fil de l'interface, une seule fois.

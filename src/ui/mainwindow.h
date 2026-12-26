@@ -625,6 +625,7 @@ private:
     // Menu Image
     Session* idleSession() const; // session courante, sauf pendant un tracé
     void imageSizeDialog();
+    void showWholeProgress(Session* session, const QString& label);
     bool playPhotoshopOp(const img::atn::Op& op);
     bool playPhotoshopTransform(Session* s, const img::atn::Op& op);
     std::vector<std::string> actionValues(const img::ActionStep& step) const; // valeurs à poser dans la boîte de l'étape

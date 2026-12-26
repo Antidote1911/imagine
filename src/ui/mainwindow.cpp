@@ -141,6 +141,7 @@
 #include "diskwatch.h"
 #include "scratchdisk.h"
 #include "liquifydialog.h"
+#include "livepreview.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
 #include "matchfontdialog.h"
@@ -208,8 +209,10 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <mutex>
 #include <numeric>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QMenuBar>
@@ -6683,6 +6686,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         warnNoPixels(QStringLiteral("wandNoPixels"), QStringLiteral("magicWand/skipNoPixels"));
     });
     connect(canvas->session(), &Session::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
+    connect(canvas->session(), &Session::wholeStarted, this, [this, session = canvas->session()](const QString& label) { showWholeProgress(session, label); });
     connect(canvas->session(), &Session::historyLost, this, [this, session = canvas->session()](const QString& why) {
         auto* told = new QMessageBox(QMessageBox::Warning, tr("Historique perdu"),
                                      tr("L'historique enregistré avec « %1 » n'a pas pu être relu. Le document lui-même est entier.").arg(session->title()) + QStringLiteral("\n\n") +
@@ -8936,13 +8940,6 @@ struct ChannelMaskGroup {
         saved.restoreLayer(layer);
         saved.restoreChannel(channel);
     }
-    // La couche choisie (0 à 1), ou rien si la case est décochée
-    std::shared_ptr<const std::vector<float>> plane() const
-    {
-        if (!on->isChecked()) return nullptr;
-        const Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
-        return std::make_shared<const std::vector<float>>(img::grayPlane(src->doc(), layer->currentData().toInt(), channel->currentData().toInt(), invert->isChecked()));
-    }
 };
 
 } // namespace
@@ -9067,7 +9064,6 @@ void MainWindow::applyImageDialog()
     root->addWidget(blendBox);
     root->addWidget(previewBox);
     root->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     invert->setChecked(last.invert);
     if (const int i = mode->findData(last.mode); i >= 0) mode->setCurrentIndex(i);
@@ -9083,43 +9079,70 @@ void MainWindow::applyImageDialog()
         b.offset = static_cast<float>(offset->value());
         return b;
     };
-    std::shared_ptr<const img::SourcePlanes> source;
-    std::optional<std::tuple<const Session*, int, int, bool>> read;
+    // L'aperçu change le calque, qui peut être sa propre source : les sources se lisent dans les documents d'avant lui, une fois
+    // par choix, dans le fil du calcul
+    QHash<const Session*, std::shared_ptr<const img::Document>> snapshots;
+    const auto snapshot = [&](const Session* from) {
+        auto& copy = snapshots[from];
+        if (!copy) copy = std::make_shared<const img::Document>(from->doc());
+        return copy;
+    };
+    snapshot(s);
+    struct Source {
+        img::CalculationSource from;
+        std::once_flag read;
+        img::SourcePlanes planes;                 // sur un calque
+        std::vector<std::array<float, 3>> single; // sur un masque ou une couche alpha
+        std::vector<float> weight;                // « Masque… »
+    };
+    const auto chosen = [&](std::shared_ptr<Source>& kept, const Session* from, const QComboBox* l, const QComboBox* c, const QCheckBox* inverted) {
+        const img::CalculationSource now{snapshot(from), l->currentData().toInt(), c->currentData().toInt(), inverted->isChecked()};
+        if (kept && kept->from == now) return kept;
+        kept = std::make_shared<Source>();
+        kept->from = now;
+        return kept;
+    };
+    std::shared_ptr<Source> sourceKept, maskKept;
     const auto filter = [&]() -> Session::Filter {
-        const Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
-        // L'aperçu change le calque, qui peut être sa propre source : elle se lit sans lui, une fois par choix
-        const std::tuple key{src, layer->currentData().toInt(), channel->currentData().toInt(), invert->isChecked()};
-        if (!read || *read != key) {
-            s->hidePreview();
-            const auto& [from, l, c, inverted] = key;
-            source = std::make_shared<const img::SourcePlanes>(gray ? img::SourcePlanes{img::ColorMode::Grayscale, false, {img::maskSource(from->doc(), l, c, inverted)}}
-                                                                    : img::sourcePlanes(from->doc(), l, c, inverted));
-            read = key;
-        }
+        const auto source = chosen(sourceKept, sources[static_cast<size_t>(std::max(0, document->currentIndex()))], layer, channel, invert);
         img::ApplyBlend b = blending();
         if (!wholeTarget && b.mode == img::BlendMode::DarkerColor) b.mode = img::BlendMode::Darken;
         if (!wholeTarget && b.mode == img::BlendMode::LighterColor) b.mode = img::BlendMode::Lighten;
         const float op = static_cast<float>(opacity->value()) / 100.0f;
-        if (mask.on->isChecked()) s->hidePreview(); // la couche du masque aussi
-        const auto weight = mask.plane();
+        const auto weight = mask.on->isChecked() ? chosen(maskKept, mask.sources[static_cast<size_t>(std::max(0, mask.document->currentIndex()))], mask.layer, mask.channel, mask.invert) : nullptr;
+        const auto weights = [weight]() -> const std::vector<float>* {
+            if (!weight) return nullptr;
+            std::call_once(weight->read, [&f = *weight] { f.weight = img::grayPlane(*f.from.doc, f.from.layer, f.from.channel, f.from.invert); });
+            return &weight->weight;
+        };
         const bool keep = gray || preserve->isChecked() || s->doc().activeLayer()->transparencyLocked() || s->doc().activeLayer()->background;
         const int w = s->doc().width();
         if (gray) {
-            auto planes = std::make_shared<std::vector<std::array<float, 3>>>(source->planes[0].size());
-            for (size_t i = 0; i < planes->size(); ++i) (*planes)[i].fill(source->planes[0][i]);
-            return [planes, b, op, keep, w, ink = s->spotTarget(), weight](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
-                return img::applyImage(plane, area, sel, *planes, w, b, op, keep, weight.get(), true, ink);
+            return [source, b, op, keep, w, ink = s->spotTarget(), weights](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
+                std::call_once(source->read, [&f = *source] {
+                    const std::vector<float> one = img::maskSource(*f.from.doc, f.from.layer, f.from.channel, f.from.invert);
+                    f.single.resize(one.size());
+                    for (size_t i = 0; i < one.size(); ++i) f.single[i].fill(one[i]);
+                });
+                return img::applyImage(plane, area, sel, source->single, w, b, op, keep, weights(), true, ink);
             };
         }
-        return [planes = source, color = s->doc().color, b, op, keep, w, weight](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
-            return img::applyImage(plane, color, area, sel, *planes, w, b, op, keep, weight.get());
+        return [source, color = s->doc().color, b, op, keep, w, weights](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
+            std::call_once(source->read, [&f = *source] { f.planes = img::sourcePlanes(*f.from.doc, f.from.layer, f.from.channel, f.from.invert); });
+            return img::applyImage(plane, color, area, sel, source->planes, w, b, op, keep, weights());
         };
+    };
+    LivePreview live(&dlg, s, currentCanvas());
+    const auto show = [&] {
+        const Session::Filter full = filter();
+        if (!live.request({full})) s->previewFilter(full);
     };
     update = [&] {
         const bool addSub = mode->currentData().toInt() >= 1000;
         for (QWidget* widget : std::initializer_list<QWidget*>{scaleLabel, scale, offsetLabel, offset}) widget->setVisible(addSub);
-        if (previewBox->isChecked()) s->previewFilter(filter());
-        else s->hidePreview();
+        if (previewBox->isChecked()) return show();
+        live.stop();
+        s->hidePreview();
     };
     connect(document, &QComboBox::currentIndexChanged, &dlg, [&] {
         last.source.remember(layer, channel);
@@ -9131,9 +9154,26 @@ void MainWindow::applyImageDialog()
     connect(opacity, &QSpinBox::valueChanged, &dlg, update);
     connect(offset, &QSpinBox::valueChanged, &dlg, update);
     connect(scale, &QDoubleSpinBox::valueChanged, &dlg, update);
+    // OK attend le résultat complet sans bloquer la fenêtre ; Annuler reste possible
+    bool closing = false;
+    connect(&live, &LivePreview::idle, &dlg, [&] {
+        if (closing) dlg.accept();
+    });
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        if (closing) return;
+        if (!previewBox->isChecked()) show();
+        if (!live.started() || live.settled()) return dlg.accept();
+        closing = true;
+        for (QWidget* box : std::initializer_list<QWidget*>{sourceBox, blendBox, previewBox, buttons->button(QDialogButtonBox::Ok)}) box->setEnabled(false);
+        dlg.setCursor(Qt::BusyCursor);
+        live.hurry();
+    });
     update();
-    if (dlg.exec() == QDialog::Accepted) {
-        s->previewFilter(filter());
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    const bool complete = live.complete(); // l'aperçu des derniers réglages est le résultat
+    live.stop();
+    if (accepted) {
+        if (!complete) s->previewFilter(filter());
         s->endPreview(true, tr("Appliquer une image"));
         last.target = s;
         last.source.remember(layer, channel);
@@ -14573,6 +14613,25 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     if (!s->canAdjust()) return false;
     s->adjust(*adjustment, tr(k->name)); // faux aussi quand le réglage ne change rien
     return true;
+}
+
+// Le calcul se fait à part : la fenêtre se redessine, et rien d'autre ne touche au document avant le résultat ou Annuler (Échap)
+void MainWindow::showWholeProgress(Session* session, const QString& label)
+{
+    auto* progress = new QProgressDialog(label, tr("Annuler"), 0, 0, this);
+    progress->setObjectName(QStringLiteral("wholeProgress"));
+    progress->setWindowTitle(tr("Imagine"));
+    progress->setWindowModality(Qt::ApplicationModal);
+    connect(progress, &QProgressDialog::canceled, session, &Session::cancelLate);
+    connect(progress, &QDialog::rejected, session, &Session::cancelLate); // Échap peut fermer la boîte sans passer par le bouton
+    const auto end = [progress, session] {
+        progress->disconnect(session);
+        progress->hide();
+        progress->deleteLater();
+    };
+    connect(session, &Session::wholeEnded, progress, end);
+    connect(session, &QObject::destroyed, progress, &QObject::deleteLater);
+    progress->show();
 }
 
 void MainWindow::imageSizeDialog()

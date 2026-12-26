@@ -141,6 +141,7 @@ std::vector<Vec3> medianCut(const std::vector<Weighted>& pts, size_t n)
     std::vector<Box> boxes;
     boxes.emplace_back(pts);
     while (boxes.size() < n) {
+        cancellationPoint();
         size_t bi = 0;
         for (size_t i = 1; i < boxes.size(); ++i)
             if (boxes[i].score > boxes[bi].score) bi = i;
@@ -413,6 +414,7 @@ std::vector<uint8_t> quantize(std::vector<RgbaF>& px, int width, const std::vect
     // Floyd et Steinberg (1976) : l'erreur passe à droite et sur la ligne d'après (décalée d'une case)
     std::vector<Vec3> cur(w + 2, Vec3{}), next(w + 2, Vec3{});
     for (size_t y = 0; y < h; ++y) {
+        if (y % 64 == 0) cancellationPoint();
         std::swap(cur, next);
         std::fill(next.begin(), next.end(), Vec3{});
         for (size_t x = 0; x < w; ++x) {

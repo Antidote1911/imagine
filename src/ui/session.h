@@ -454,7 +454,7 @@ public:
     bool rasterizeStyle();
     // Fichier › Scripts › Aplatir tous les effets de calque : rend le nombre de calques aplatis
     int flattenAllEffects();
-    bool createStyleLayers();
+    void createStyleLayers();
     // Panneau Styles : le style sur les calques sélectionnés (add : ajouté à leurs effets, Maj + clic)
     bool applyStylePreset(const img::StylePreset& preset, bool add); // Calque › Style de calque › Créer un calque, sur le calque actif // Calque › Pixellisation › Style de calque : les effets dans les pixels du calque actif
     // Effet effect du calque i affiché ou masqué (œil du panneau Calques) ; effect −1 : tous (Effets)
@@ -1236,6 +1236,16 @@ public:
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
     // Attend ce rendu, ou l'historique qui se relit, et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
+    // Une commande qui refait le document entier : work, sur une copie, puis keep reçoit cette copie dans le fil de l'interface.
+    // Demandée d'une fenêtre (Later) et plus longue que wholeWaitMs, elle finit dans un autre fil : wholeStarted est émis, le
+    // document reste tel quel jusqu'au résultat, et cancelLate l'abandonne. work ne lit pas la session ; faux : rien ne change
+    using WholeWork = std::function<bool(img::Document&)>;
+    void changeWhole(const QString& label, WholeWork work, std::function<void(img::Document)> keep);
+    void cancelLate(); // un tel calcul seulement ; sans attendre
+    inline static int wholeWaitMs = 300;
+    bool bigEnoughForLate() const; // sinon, tout se calcule sur place
+    // Les filtres dynamiques de doc reconstruits, ce que seule l'interface sait faire ; faux : doc ne se calcule que dans son fil
+    bool readyApart(img::Document& doc) const;
     // Un trait des Correcteurs, réparé dans un autre fil : l'image garde son aperçu, et son état d'historique suit quand il est
     // prêt. Un trait des mêmes outils peut commencer sans l'attendre ; il se répare après lui, sur son résultat. Tout le reste
     // passe par finishLate, qui les attend : annuler, enregistrer ou fermer les trouve dans l'historique.
@@ -1647,6 +1657,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // pendant un rendu à part
 
 signals:
+    void wholeStarted(const QString& label); // changeWhole continue dans un autre fil
+    void wholeEnded();
     void healed(); // les traits réparés à part sont dans le calque
     void textViewChanged(); // elle a changé, ou son texte
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
@@ -1778,7 +1790,19 @@ private:
         // Cartes de Dispersion liées : le document à refaire, à la place d'un seul calque
         std::optional<img::Document> linked, linkedBefore;
         bool linkedDone = false;
+        struct Whole {
+            QString label;
+            WholeWork work;
+            std::function<void(img::Document)> keep;
+            img::Document made;
+            uint64_t state = 0; // l'état d'où il part
+            bool done = false, changed = false, shown = false;
+        };
+        std::unique_ptr<Whole> whole;
+        std::promise<void> ended;
+        uint64_t id = 0;
     };
+    uint64_t lateId_ = 0;
     // Les objets et calques de filtre dont la carte suit un calque changé sont refaits, dans cet état d'historique ; un grand
     // document les reçoit après l'état, d'un autre fil
     bool lateLinks_ = false;
@@ -1812,7 +1836,6 @@ private:
     std::unique_ptr<Late> late_;
     bool later_ = false;
     void showSmartFilters(int i, const img::Layer& made); // ce rendu à la place du calque
-    bool bigEnoughForLate() const;
     bool startLate(std::unique_ptr<Late> late); // faux : à calculer sur place
     std::optional<img::Layer> resolvedForLate(img::Layer l) const;
     void keepSmartFilter(const QString& label, int replace, const std::vector<std::string>& values);

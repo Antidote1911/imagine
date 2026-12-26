@@ -4,6 +4,7 @@
 
 #include "adjustdialogs.h"
 #include "core/geometry.h"
+#include "core/parallel.h"
 #include "patternpicker.h"
 #include "session.h"
 
@@ -21,15 +22,21 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <future>
+#include <memory>
 
 using img::ColorMode;
 using img::IccSpace;
@@ -77,6 +84,8 @@ QCheckBox* check(const QString& text, const char* name, bool on)
 class ModeDialog : public QDialog {
 public:
     using Make = std::function<bool(img::Document&)>; // faux : rien à changer
+    // Relève les réglages de la boîte et rend le calcul, qui ne lit plus qu'eux : il se fait dans un autre fil
+    using Prepare = std::function<Session::WholeWork()>;
     ModeDialog(QWidget* parent, Session* s, const QString& title) : QDialog(parent), session_(s), original_(s->doc()), form(new QFormLayout)
     {
         setWindowTitle(title);
@@ -113,10 +122,85 @@ public:
         session_->replaceColors(std::move(doc), label);
         return true;
     }
+    // De même, sans attendre le calcul sur un grand document. made : ce qu'a rendu celui des réglages montrés, sur eux ou non.
+    // confirm : à OK, une question de plus ; vide, rien ne se fait
+    bool run(const QString& label, Prepare prepare, std::function<void(bool)> made, const std::function<Session::WholeWork()>& confirm = {})
+    {
+        prepare_ = std::move(prepare);
+        told_ = std::move(made);
+        changed();
+        const bool ok = exec() == QDialog::Accepted;
+        const bool fresh = !timer_.isActive(); // les réglages d'OK sont ceux du dernier calcul
+        timer_.stop();
+        if (shown_) session_->previewDocument(original_);
+        const std::shared_ptr<Job> job = std::exchange(job_, nullptr);
+        if (job && (!ok || !fresh || confirm)) job->cancel = true;
+        if (!ok) return false;
+        Session::WholeWork work = confirm ? confirm() : prepare_();
+        if (!work) return false;
+        if (job && !job->cancel) // le calcul de l'aperçu, fini ou non
+            work = [job, work = std::move(work)](img::Document& doc) {
+                try {
+                    while (job->ended.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) img::cancellationPoint();
+                } catch (const img::Cancelled&) {
+                    job->cancel = true;
+                    throw;
+                }
+                if (!job->finished) return work(doc);
+                doc = job->doc;
+                return job->made;
+            };
+        session_->changeWhole(label, std::move(work), [s = session_, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
+        return true;
+    }
 
 private:
+    struct Job {
+        std::atomic<bool> cancel{false};
+        img::Document doc;
+        bool made = false, finished = false; // finished : ni abandonné ni à court de mémoire
+        std::shared_future<void> ended;
+    };
+    void start(const Session::WholeWork& work, img::Document doc)
+    {
+        auto job = std::make_shared<Job>();
+        job_ = job;
+        job->doc = std::move(doc);
+        auto ended = std::make_shared<std::promise<void>>();
+        job->ended = ended->get_future().share();
+        QThreadPool::globalInstance()->start([job, ended, work, box = QPointer<ModeDialog>(this)] {
+            try {
+                const img::CancelScope scope(&job->cancel);
+                job->made = work(job->doc);
+                job->finished = true;
+            } catch (const img::Cancelled&) {
+            } catch (const std::bad_alloc&) {
+            }
+            ended->set_value();
+            QMetaObject::invokeMethod(qApp, [job, box] {
+                if (box && box->job_ == job && job->finished) box->give(job->doc, job->made);
+            }, Qt::QueuedConnection);
+        });
+    }
+    void give(const img::Document& doc, bool made)
+    {
+        if (told_) told_(made);
+        if (!preview_->isChecked() || (!made && !shown_)) return;
+        session_->previewDocument(made ? doc : original_);
+        shown_ = made;
+    }
     void show()
     {
+        if (prepare_ && preview_->isChecked()) { // il s'affiche quand il est prêt ; l'image d'avant reste jusque-là
+            if (job_) std::exchange(job_, nullptr)->cancel = true;
+            const Session::WholeWork work = prepare_();
+            if (!work) return;
+            img::Document doc = original_;
+            if (session_->bigEnoughForLate() && session_->readyApart(doc)) return start(work, std::move(doc));
+            const bool made = work(doc);
+            give(doc, made);
+            return;
+        }
         if (!preview_->isChecked()) {
             if (shown_) session_->previewDocument(original_);
             shown_ = false;
@@ -131,6 +215,9 @@ private:
     Session* session_;
     img::Document original_;
     Make make_;
+    Prepare prepare_;
+    std::function<void(bool)> told_;
+    std::shared_ptr<Job> job_; // le calcul des derniers réglages, en cours ou fini
     QCheckBox* preview_;
     QDialogButtonBox* buttons_;
     QTimer timer_;
@@ -363,7 +450,7 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
     }
     for (QSpinBox* b : {count, amount}) watch(d, b, &QSpinBox::valueChanged);
     watch(d, transparency, &QCheckBox::toggled);
-    const auto make = [&](img::Document& doc) {
+    const auto prepare = [&]() -> Session::WholeWork {
         img::IndexedOptions o;
         o.palette = static_cast<img::PaletteKind>(palette->currentData().toInt());
         o.colors = count->value();
@@ -382,13 +469,12 @@ bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors)
         case 7: o.matte = rgb(other->color().red(), other->color().green(), other->color().blue()); break;
         default: break;
         }
-        std::string error;
-        const bool done = img::convertToIndexed(doc, o, Couleur::tr("Index").toStdString(), backgroundName().toStdString(), &error);
-        refused->setText(done ? QString() : Couleur::tr("L'image a plus de 256 couleurs : la palette exacte ne suffit pas."));
-        d.ok()->setEnabled(done || o.palette != img::PaletteKind::Exact);
-        return done;
+        return [o, index = Couleur::tr("Index").toStdString(), background = backgroundName().toStdString()](img::Document& doc) { return img::convertToIndexed(doc, o, index, background); };
     };
-    return d.run(Couleur::tr("Couleurs indexées"), make, make);
+    return d.run(Couleur::tr("Couleurs indexées"), prepare, [&](bool done) {
+        refused->setText(done ? QString() : Couleur::tr("L'image a plus de 256 couleurs : la palette exacte ne suffit pas."));
+        d.ok()->setEnabled(done || static_cast<img::PaletteKind>(palette->currentData().toInt()) != img::PaletteKind::Exact);
+    });
 }
 
 // ---------------------------------------------------------------- Table des couleurs
@@ -849,32 +935,35 @@ bool runConvertProfile(QWidget* parent, Session* s)
     d.form->addRow(QString(), flatten);
     for (QComboBox* b : {profile, intent}) watch(d, b, &QComboBox::currentIndexChanged);
     for (QCheckBox* b : {bpc, dither, flatten}) watch(d, b, &QCheckBox::toggled);
-    const auto convert = [&](img::Document& doc, bool flat, bool discard) {
-        const img::IccProfilePtr p = img::resolveProfile(specOf(profile));
-        if (!p) return false;
-        if (flat) img::flattenNative(doc, backgroundName().toStdString());
-        if (discard) img::discardColorAdjustments(doc);
-        // Le document est déjà dans ce profil, aux mêmes couleurs : rien à convertir
-        if (const img::IccProfilePtr own = img::embeddedProfile(doc.color); own && doc.color.format.mode != ColorMode::Indexed && img::sameColors(own, p)) return flat || discard;
-        return img::convertToProfile(doc, p, {intentOf(intent), bpc->isChecked(), dither->isChecked()});
+    const auto convert = [&](bool flat, bool discard) -> Session::WholeWork {
+        return [p = img::resolveProfile(specOf(profile)), name = backgroundName().toStdString(), flat, discard,
+                o = img::ConvertOptions{intentOf(intent), bpc->isChecked(), dither->isChecked()}](img::Document& doc) {
+            if (!p) return false;
+            if (flat) img::flattenNative(doc, name);
+            if (discard) img::discardColorAdjustments(doc);
+            // Le document est déjà dans ce profil, aux mêmes couleurs : rien à convertir
+            if (const img::IccProfilePtr own = img::embeddedProfile(doc.color); own && doc.color.format.mode != ColorMode::Indexed && img::sameColors(own, p)) return flat || discard;
+            return img::convertToProfile(doc, p, o);
+        };
     };
-    const auto preview = [&](img::Document& doc) { return convert(doc, flatten->isChecked(), false); };
-    const auto apply = [&](img::Document& doc) {
+    const auto preview = [&] { return convert(flatten->isChecked(), false); };
+    const auto apply = [&]() -> Session::WholeWork {
+        const img::Document& doc = start;
         bool flat = flatten->isChecked(), discard = false;
         const img::IccProfilePtr p = img::resolveProfile(specOf(profile));
         // Un profil CMJN demande une couche de plus qu'un RVB (PhotoCraft #29077)
-        if (p && p->space() == IccSpace::Cmyk && doc.color.format.mode != ColorMode::Cmyk && !s->admitMode(ColorMode::Cmyk)) return false;
+        if (p && p->space() == IccSpace::Cmyk && doc.color.format.mode != ColorMode::Cmyk && !s->admitMode(ColorMode::Cmyk)) return {};
         if (p && p->space() == IccSpace::Gray && !flat && doc.color.format == img::PixelFormat{} && img::hasColorAdjustments(doc)) {
             QMessageBox box(QMessageBox::Warning, Couleur::tr("Imagine"), Couleur::tr("Le changement de mode va supprimer un calque de réglage. Changer de mode quand même ?"), QMessageBox::Ok | QMessageBox::Cancel, parent);
             const QAbstractButton* all = box.addButton(Couleur::tr("Aplatir"), QMessageBox::ActionRole);
             const int answer = box.exec();
             if (box.clickedButton() == all) flat = true;
             else if (answer == QMessageBox::Ok) discard = true;
-            else return false;
+            else return {};
         }
-        return convert(doc, flat, discard);
+        return convert(flat, discard);
     };
-    return d.run(Couleur::tr("Convertir en profil"), preview, apply);
+    return d.run(Couleur::tr("Convertir en profil"), preview, {}, apply);
 }
 
 // ---------------------------------------------------------------- Couleurs…
