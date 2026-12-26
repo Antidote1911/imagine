@@ -248,11 +248,12 @@ float BrushStroke::unflooredDiameter(float pressure) const
 }
 
 // Taille pilotée par l'inclinaison : la hauteur de la pointe, avant son angle, est multipliée par 1 + échelle × inclinaison / 90°,
-// quel que soit le sens où le stylet penche ; la largeur reste (PhotoCraft #27096)
+// quel que soit le sens où le stylet penche ; la largeur reste (PhotoCraft #27096). La pression de la barre d'options remplace cette
+// commande et son échelle ; une pointe plate ou échantillonnée, non mesurée, s'allonge toujours (#28482)
 float BrushStroke::tiltHeight() const
 {
     const ShapeDynamics& sd = s_.shapeDynamics;
-    if (!sd.enabled || sd.size.control != BrushControl::PenTilt) return 1;
+    if (!sd.enabled || sd.size.control != BrushControl::PenTilt || (s_.pressureSize && s_.roundness >= 1 && !s_.tip && !s_.square)) return 1;
     const float k = 1 + std::clamp(sd.tiltScale, 0.0f, 2.0f) * std::clamp(std::hypot(pen_.tiltX, pen_.tiltY), 0.0f, 90.0f) / 90;
     return std::isfinite(k) ? k : 1;
 }
