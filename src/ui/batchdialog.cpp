@@ -1,4 +1,5 @@
 #include "batchdialog.h"
+#include "startfolder.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -164,7 +165,7 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         QString start = outputDir_;
         if (droplet_ && !QFileInfo(start).isDir()) {
             start = QFileInfo(outputDir_).absolutePath();
-            if (outputDir_.isEmpty() || !QFileInfo(start).isDir()) start = QSettings().value(QStringLiteral("files/lastDir")).toString();
+            if (outputDir_.isEmpty() || !QFileInfo(start).isDir()) start = lastFolder();
         }
         const QString d = QFileDialog::getExistingDirectory(this, droplet_ ? tr("Choisissez un dossier pour la sortie du droplet…") : tr("Choisir un dossier de destination"), start);
         if (d.isEmpty()) return;

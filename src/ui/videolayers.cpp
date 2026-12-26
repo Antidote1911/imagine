@@ -7,6 +7,7 @@
 #include "footage.h"
 #include "imageio.h"
 #include "session.h"
+#include "startfolder.h"
 #include "timelinepanel.h"
 
 #include <QApplication>
@@ -25,7 +26,7 @@
 #include <QStatusBar>
 
 namespace {
-QString lastDir() { return QSettings().value(QStringLiteral("files/lastDir")).toString(); }
+QString lastDir() { return lastFolder(); }
 void keepDir(const QString& path) { QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath()); }
 } // namespace
 

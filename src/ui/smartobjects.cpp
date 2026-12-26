@@ -18,6 +18,7 @@
 #include "colorpicker.h"
 #include "imageio.h"
 #include "rawopen.h"
+#include "startfolder.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -65,7 +66,7 @@ QString openFilters()
 
 QString lastDir()
 {
-    return QSettings().value(QStringLiteral("files/lastDir")).toString();
+    return lastFolder();
 }
 
 // Le calque actif s'il est un objet dynamique

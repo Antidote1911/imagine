@@ -196,6 +196,7 @@
 #include "preferences.h"
 #include "saveformats.h"
 #include "saveoptions.h"
+#include "startfolder.h"
 
 #include <QImageWriter>
 #include "optionsbar.h"
@@ -320,7 +321,12 @@
 #include "core/pngtext.h"
 #include "documentio.h"
 #include "psdfiles.h"
+#include <QElapsedTimer>
+#include <atomic>
+#include <chrono>
 #include <csignal>
+#include <memory>
+#include <thread>
 #ifdef Q_OS_LINUX
 #include <sys/resource.h>
 #endif
@@ -3354,6 +3360,29 @@ private slots:
         const img::Rect r = s.doc().layer(board).artboard->rect;
         QCOMPARE(r.w, 100);
         QCOMPARE(s.doc().selection().bounds(), r);
+    }
+
+    // Le dossier de départ d'une boîte de fichiers : un partage qui tarde compte comme absent
+    void startFolderWaits()
+    {
+        using namespace std::chrono_literals;
+        QVERIFY(answersWithin(30s, [] { return true; }));
+        QVERIFY(!answersWithin(30s, [] { return false; }));
+        const auto gate = std::make_shared<std::atomic<bool>>(false);
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(!answersWithin(50ms, [gate] {
+            while (!*gate) std::this_thread::sleep_for(5ms);
+            return true;
+        }));
+        QVERIFY(clock.elapsed() < 20000);
+        *gate = true;
+        QTemporaryDir dir;
+        const QString gone = dir.filePath(QStringLiteral("parti"));
+        QCOMPARE(startFolder(dir.path()), dir.path());
+        QCOMPARE(startFolder(gone), QString());
+        QCOMPARE(startFile(dir.path(), QStringLiteral("a.png")), dir.filePath(QStringLiteral("a.png")));
+        QCOMPARE(startFile(gone, QStringLiteral("a.png")), QStringLiteral("a.png"));
     }
 
     // Gomme : l'angle de la forme entre le lissage et « Effacer de l'historique », vide et grisé en Carré (PhotoCraft #25423)

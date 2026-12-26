@@ -1,4 +1,5 @@
 #include "mergehdr.h"
+#include "startfolder.h"
 
 #include "core/color.h"
 #include "curveeditor.h"
@@ -265,7 +266,7 @@ HdrSourcesDialog::HdrSourcesDialog(QWidget* parent, bool hasDocuments, std::func
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(browse_, &QPushButton::clicked, this, [this] {
-        const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
+        const QString dir = lastFolder();
         if (use_->currentIndex() == 1) {
             const QString folder = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier"), dir);
             if (!folder.isEmpty()) addFolder(folder);

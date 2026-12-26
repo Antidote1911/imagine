@@ -385,6 +385,7 @@ target_include_directories(imagine_webp SYSTEM PRIVATE ${WEBP_INCLUDE_DIR})
 target_link_libraries(imagine_webp PRIVATE Qt6::Gui imagine_core ${WEBPDEMUX_LIBRARY} ${WEBPMUX_LIBRARY} ${WEBP_LIBRARY})
 
 add_library(imagine_ui STATIC
+    src/ui/startfolder.h  src/ui/startfolder.cpp
     src/ui/theme.h        src/ui/theme.cpp
     src/ui/titlebar.h     src/ui/titlebar.cpp
     src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp

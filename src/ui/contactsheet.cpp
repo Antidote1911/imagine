@@ -1,4 +1,5 @@
 #include "contactsheet.h"
+#include "startfolder.h"
 
 #include "core/colormanage.h"
 #include "core/colormode.h"
@@ -475,7 +476,7 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     connect(use, &QComboBox::currentIndexChanged, this, refreshSource);
     connect(subfolders, &QCheckBox::toggled, this, refreshSource);
     connect(choose, &QPushButton::clicked, this, [=, this] {
-        const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
+        const QString dir = lastFolder();
         if (use->currentIndex() == 1) {
             const QString f = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier"), settings_.folder.isEmpty() ? dir : settings_.folder);
             if (!f.isEmpty()) settings_.folder = f;
@@ -729,7 +730,7 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     });
     const QString filter = tr("Réglages de planche contact (*.xml)");
     connect(loadButton, &QPushButton::clicked, this, [this, filter] {
-        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), QSettings().value(QStringLiteral("files/lastDir")).toString(), filter);
+        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), lastFolder(), filter);
         if (path.isEmpty()) return;
         QFile f(path);
         gather_();
@@ -738,7 +739,7 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
         else QMessageBox::warning(this, windowTitle(), tr("« %1 » n'est pas un fichier de réglages de Planche contact II.").arg(QFileInfo(path).fileName()));
     });
     connect(saveButton, &QPushButton::clicked, this, [this, filter] {
-        QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), QDir(QSettings().value(QStringLiteral("files/lastDir")).toString()).filePath(tr("Planche contact II.xml")), filter);
+        QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), QDir(lastFolder()).filePath(tr("Planche contact II.xml")), filter);
         if (path.isEmpty()) return;
         if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".xml");
         gather_();

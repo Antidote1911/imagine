@@ -117,6 +117,7 @@
 #include "core/exif.h"
 #include "guidedialogs.h"
 #include "layerstyledialog.h"
+#include "startfolder.h"
 #include "stylepicker.h"
 #include "channelspanel.h"
 #include "channeldialogs.h"
@@ -3864,7 +3865,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      filters << QStringLiteral("%1 (*)").arg(f.toUpper());
                      formats << f;
                  }
-                 QFileDialog dlg(this, tr("Ouvrir sous"), QSettings().value(QStringLiteral("files/lastDir")).toString());
+                 QFileDialog dlg(this, tr("Ouvrir sous"), lastFolder());
                  dlg.setFileMode(QFileDialog::ExistingFile);
                  dlg.setNameFilters(filters);
                  dlg.setObjectName(QStringLiteral("openAsDialog"));
@@ -3953,7 +3954,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
                  if (dlg.exec() != QDialog::Accepted) return;
-                 const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
+                 const QString dir = lastFolder();
                  const QString file = QFileDialog::getSaveFileName(this, tr("Exporter les tracés vers un fichier"),
                                                                    QDir(dir).filePath(QFileInfo(s->title()).completeBaseName() + QStringLiteral(".ai")),
                                                                    tr("Adobe Illustrator (*.ai)"));
@@ -7504,7 +7505,7 @@ void MainWindow::openDialog()
     for (const QString& ext : presetPanels.keys())
         patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toUpper();
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai") << QStringLiteral("*.eps");
-    const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
+    const QString dir = lastFolder();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
                                                             tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
     for (const QString& p : paths) openFile(p);
@@ -7736,7 +7737,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
                          : s->path().isEmpty() ? QString(s->title()).replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")), QStringLiteral("_")) : QFileInfo(s->path()).completeBaseName();
     if (assets.size() > 1) {
         // Plusieurs calques : un fichier chacun, sous son nom, dans un dossier ; un fichier qui existe est gardé
-        if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), QSettings().value(QStringLiteral("files/lastDir")).toString());
+        if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), lastFolder());
         if (path.isEmpty()) return false;
         QSet<QString> reserved;
         for (const Session::LayerAsset& a : assets) reserved.insert(a.name.toCaseFolded());
@@ -7766,7 +7767,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     }
     if (path.isEmpty()) {
         const QString dir = s->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir")).toString() : QFileInfo(s->path()).path();
-        path = QFileDialog::getSaveFileName(this, tr("Exportation rapide au format %1").arg(format), dir + QLatin1Char('/') + base + QLatin1Char('.') + e.format,
+        path = QFileDialog::getSaveFileName(this, tr("Exportation rapide au format %1").arg(format), startFile(dir, base + QLatin1Char('.') + e.format),
                                             QStringLiteral("%1 (*.%2)").arg(format, e.format));
         if (path.isEmpty()) return false;
         if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + e.format;
@@ -7841,7 +7842,7 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter, wanted = suffix;
     const QStringList filters = saveformats::dialogFilters(wanted, &filter);
-    const QString start = dir + QLatin1Char('/') + (prefs_.doNotAppendCopy ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted;
+    const QString start = startFile(dir, (prefs_.doNotAppendCopy ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted);
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
     if (QFileInfo(path).suffix().isEmpty()) {
@@ -7944,7 +7945,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     s->finishLate();
     // Format proposé : celui du fichier s'il garde tout le document, sinon le format à calques d'Imagine
     QString start = s->path();
-    if (start.isEmpty()) start = QSettings().value(QStringLiteral("files/lastDir")).toString() + QLatin1Char('/') + s->title();
+    if (start.isEmpty()) start = startFile(QSettings().value(QStringLiteral("files/lastDir")).toString(), s->title());
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
     const bool layeredTiff = (suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc());
@@ -7960,7 +7961,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
     // (PhotoCraft #26060)
     const QStringList filters = saveformats::dialogFilters(suffix, &filter, fromSave ? nullptr : &s->doc());
     if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
-    else start = info.path() + QLatin1Char('/') + info.completeBaseName() + QLatin1Char('.') + suffix;
+    else start = startFile(info.path(), info.completeBaseName() + QLatin1Char('.') + suffix);
 
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer sous"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
@@ -10165,7 +10166,7 @@ bool MainWindow::openExrParts(const QString& given)
 {
     QString path = given.isEmpty() ? openExrPartsPath_ : given;
     if (path.isEmpty())
-        path = QFileDialog::getOpenFileName(this, tr("Ouvrir les parties EXR"), QSettings().value(QStringLiteral("files/lastDir")).toString(), tr("OpenEXR (*.exr);;Tous les fichiers (*)"));
+        path = QFileDialog::getOpenFileName(this, tr("Ouvrir les parties EXR"), lastFolder(), tr("OpenEXR (*.exr);;Tous les fichiers (*)"));
     if (path.isEmpty()) return false;
     const auto refuse = [&](const QString& why) {
         QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
@@ -10257,7 +10258,7 @@ bool MainWindow::importNotes(const QString& given)
     if (!s) return false;
     QString path = given;
     if (path.isEmpty())
-        path = QFileDialog::getOpenFileName(this, tr("Importer des annotations"), QSettings().value(QStringLiteral("files/lastDir")).toString(),
+        path = QFileDialog::getOpenFileName(this, tr("Importer des annotations"), lastFolder(),
                                             tr("Annotations (*.pdf *.psd *.psb *.%1);;Tous les fichiers (*)").arg(QLatin1String(kNativeSuffix)));
     if (path.isEmpty()) return false;
     // Une source illisible ou sans annotation : l'alerte de Photoshop
@@ -16882,7 +16883,7 @@ void MainWindow::exportColorLookupDialog()
     const auto checked = selected();
     if (checked.isEmpty()) return;
     // Un seul nom, avec ou sans suffixe. Les points du nom de base sont conservés.
-    const QDir dir(settings.value(QStringLiteral("files/lastDir")).toString());
+    const QDir dir(lastFolder());
     auto name = QFileInfo(description->text()).fileName();
     if (name.isEmpty()) name = defaultName;
     const auto suffix = QFileInfo(name).suffix();
@@ -17520,7 +17521,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         item->setToolTip(path);
     };
     QObject::connect(browse, &QPushButton::clicked, &dlg, [&] {
-        const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
+        const QString dir = lastFolder();
         if (use->currentIndex() == 1) {
             const QString folder = QFileDialog::getExistingDirectory(&dlg, tr("Choisir un dossier"), dir);
             if (folder.isEmpty()) return;

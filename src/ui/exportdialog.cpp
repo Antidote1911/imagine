@@ -1,4 +1,5 @@
 #include "exportdialog.h"
+#include "startfolder.h"
 
 #include "core/artboard.h"
 #include "core/document.h"
@@ -560,10 +561,10 @@ void ExportAsDialog::accept()
     if (played) {
         if (folder && !QDir().mkpath(target)) target.clear();
     } else if (!folder) {
-        target = QFileDialog::getSaveFileName(this, tr("Exporter"), dir + QLatin1Char('/') + base + suffixes[0]->text() + QLatin1Char('.') + suffix(),
+        target = QFileDialog::getSaveFileName(this, tr("Exporter"), startFile(dir, base + suffixes[0]->text() + QLatin1Char('.') + suffix()),
                                               QStringLiteral("%1 (*.%2)").arg(format_->currentText(), suffix()));
     } else {
-        target = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), dir);
+        target = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), startFolder(dir));
     }
     if (target.isEmpty()) return played ? reject() : void();
     QString error;
