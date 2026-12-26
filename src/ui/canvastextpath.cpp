@@ -277,6 +277,8 @@ void CanvasWidget::paintTextPath(QPainter& p)
     const auto marks = textPathMarks();
     const img::TextContent* t = text_ ? &text_->t : marks ? session_->doc().layer(marks->layer).text.get() : nullptr;
     if (!t || !t->shape) return;
+    syncTextMarks();
+    const bool line = t->inArea() || !text_ || !text_->marks; // cachée par Extras pendant la saisie ; le contour d'une zone reste
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setBrush(Qt::NoBrush);
@@ -284,7 +286,7 @@ void CanvasWidget::paintTextPath(QPainter& p)
     if (t->inArea()) pen.setStyle(Qt::DashLine);
     p.setPen(pen);
     const QTransform m = matrixOf(*t);
-    for (const img::Subpath& s : t->shape->path.subpaths) {
+    if (line) for (const img::Subpath& s : t->shape->path.subpaths) {
         QPolygonF poly;
         for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_ * t->shownScale(), 0.01))) poly << fromDoc(m.map(point(q)));
         if (s.closed) p.drawPolygon(poly);

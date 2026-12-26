@@ -238,6 +238,7 @@ public:
     void pastePlainText();             // Coller sans mise en forme
     bool canPasteTextAttributes() const;
     void pasteTextAttributes();        // Coller les attributs de texte
+    void toggleTextMarks();            // Extras pendant la saisie : la surbrillance et la ligne sous le texte
     void showAlternatesForSelection(); // Afficher les variantes pour la sélection
     bool selectionInOneLine() const;
     // Dernier caractère non blanc de la sélection, dont les variantes se montrent, et son style ; vide : pas de sélection
@@ -985,7 +986,14 @@ private:
         // Police, corps… choisis au point d'insertion, sans sélection : pour les seuls caractères tapés là
         std::optional<img::CharPatch> pending;
         int pendingAt = 0;
+        // Extras pendant la saisie : la sélection sans surbrillance et le texte de ce moment, dont la ligne se cache
+        struct HiddenMarks {
+            std::optional<std::pair<int, int>> selection;
+            QString text;
+        };
+        std::optional<HiddenMarks> marks;
     };
+    void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
     std::optional<float> textSize_; // corps choisi dans ce document
     std::optional<TextEdit> text_;

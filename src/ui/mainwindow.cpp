@@ -4691,7 +4691,18 @@ void MainWindow::createMenus()
         };
         toggle("view.extras", &extrasOn_);
         // Extras décoché cache la grille ; affichée ensuite, elle se voit sans les extras (PhotoCraft #18532, #28098)
-        connect(panels[QStringLiteral("view.extras")], &QAction::toggled, this, [this](bool on) {
+        const auto editing = [this] {
+            CanvasWidget* c = currentCanvas();
+            return c && c->isEditingText() ? c : nullptr;
+        };
+        connect(panels[QStringLiteral("view.extras")], &QAction::triggered, this, [editing, extras = panels[QStringLiteral("view.extras")]](bool on) {
+            CanvasWidget* c = editing();
+            if (!c) return;
+            extras->setChecked(!on); // pendant la saisie, la commande est celle du texte (PhotoCraft #28589)
+            c->toggleTextMarks();
+        });
+        connect(panels[QStringLiteral("view.extras")], &QAction::toggled, this, [this, editing](bool on) {
+            if (editing()) return;
             bool redraw = std::exchange(gridOverExtras_, false);
             for (CanvasWidget* c : findChildren<CanvasWidget*>()) { // les contours des sélections faites entre-temps aussi (#21684)
                 redraw = redraw || c->session()->property("selectionOverExtras").toBool();

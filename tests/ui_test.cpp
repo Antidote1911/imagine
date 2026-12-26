@@ -19946,6 +19946,71 @@ private slots:
 
     // La place de départ d'un calque glissé montre un repère commenté quand le même bord ou le centre y tombe juste, sans
     // attirer ; pas de trait du bas sur le haut (PhotoCraft #25408, #27204, #28344)
+    // Saisie de texte : touches d'effacement (PhotoCraft #28593, #28596), Coller les attributs (#28244), Extras (#28589) ;
+    // Transformation grisée sous une sélection (#29669) ; aperçu d'un objet dynamique (#28340)
+    void textLot108()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::Type);
+        w.tools().text.size = 40;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 120}).toPoint());
+        QVERIFY(canvas->isEditingText());
+        QTest::keyClicks(canvas, QStringLiteral("un deux trois"));
+        canvas->setTextCaret(3);
+        QTest::keyClick(canvas, Qt::Key_Backspace, Qt::ControlModifier);
+        QVERIFY(canvas->editedText() == QStringLiteral("un eux trois") && canvas->textCaret() == 3);
+        QTest::keyClick(canvas, Qt::Key_Delete, Qt::ControlModifier);
+        for (const Qt::Key key : {Qt::Key_Backspace, Qt::Key_Delete}) {
+            QTest::keyClick(canvas, key, Qt::ControlModifier | Qt::ShiftModifier);
+            canvas->setTextSelection(0, 2);
+            QTest::keyClick(canvas, key, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(canvas->editedText(), QStringLiteral("un eux trois"));
+            canvas->setTextCaret(3);
+        }
+        canvas->setTextSelection(0, 2);
+        img::TextContent copied = canvas->selectedText();
+        copied.restyle([](img::CharStyle& st) { st.size = 33; });
+        const std::vector<uint8_t> blob = img::encodeText(copied);
+        auto* data = new QMimeData;
+        data->setText(QStringLiteral("un"));
+        data->setData(QStringLiteral("application/x-imagine-text"), QByteArray(reinterpret_cast<const char*>(blob.data()), static_cast<qsizetype>(blob.size())));
+        QApplication::clipboard()->setMimeData(data);
+        QTest::keyClick(canvas, Qt::Key_V, Qt::ControlModifier | Qt::AltModifier);
+        QVERIFY(canvas->isEditingText() && !QApplication::activeModalWidget());
+        QCOMPARE(canvas->selectedText().styleAt(0).size, 33.0f);
+        QApplication::clipboard()->clear();
+        // Extras : la surbrillance s'en va et revient, la commande reste cochée
+        QAction* extras = w.command(QStringLiteral("view.extras"));
+        const bool on = extras->isChecked();
+        canvas->setTextSelection(3, 6);
+        canvas->setTextSelection(0, 12);
+        const auto lit = [&] { // la couleur sous le premier mot, juste sous le haut du cadre
+            const QImage im = canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            int count = 0;
+            for (int y = 0; y < im.height(); y += 2)
+                for (int x = 0; x < im.width(); x += 2) count += im.pixelColor(x, y) != QColor(Qt::white);
+            return count;
+        };
+        const int before = lit();
+        extras->trigger();
+        const int hidden = lit();
+        QVERIFY(hidden < before && extras->isChecked() == on);
+        canvas->setTextSelection(0, 6); // une autre sélection se remontre
+        QVERIFY(lit() > hidden);
+        canvas->setTextSelection(0, 12);
+        extras->trigger();
+        extras->trigger();
+        QCOMPARE(lit(), before);
+        canvas->commitText();
+
+    }
+
     // Trait : L, H et Épaisseur prennent une longueur avec son unité (PhotoCraft #28400)
     void lineFieldUnits()
     {

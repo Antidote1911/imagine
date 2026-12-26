@@ -1586,6 +1586,11 @@ bool CanvasWidget::textKey(QKeyEvent* e)
         return true;
     }
     if (textStyleKey(e)) return true;
+    // Ctrl + Alt + V : Coller les attributs de texte, pas le Point de fuite (PhotoCraft #28244)
+    if (e->key() == Qt::Key_V && (e->modifiers() & ~Qt::KeypadModifier) == (Qt::ControlModifier | Qt::AltModifier)) {
+        if (!text_->mask) pasteTextAttributes();
+        return true;
+    }
     switch (e->key()) {
     case Qt::Key_Escape: // Ctrl + . annule toujours
         if (text_->mask || tools_->textPrefs.escCommits) commitText();
@@ -1599,6 +1604,7 @@ bool CanvasWidget::textKey(QKeyEvent* e)
     case Qt::Key_Backspace:
     case Qt::Key_Delete: {
         // Alt seul : le mot, sans passer un saut de paragraphe ; rien quand du texte est choisi (PhotoCraft #28594)
+        if (ctrl && shift) return true; // rien, même avec une sélection (PhotoCraft #28596)
         const bool word = (e->modifiers() & Qt::AltModifier) && !(e->modifiers() & Qt::ControlModifier);
         if (word && a != b) return true;
         if (a != b) {
@@ -1606,6 +1612,7 @@ bool CanvasWidget::textKey(QKeyEvent* e)
             return true;
         }
         const bool back = e->key() == Qt::Key_Backspace;
+        if (ctrl && !back) return true; // Ctrl + Suppr : rien au point d'insertion (PhotoCraft #28593)
         if (back && !ctrl && !word && !text_->t.lists.empty() && (a == 0 || s[a - 1] == QLatin1Char('\n'))) {
             const size_t paragraph = text_->t.paragraphAt(bytes(s, a));
             if (text_->t.listAt(paragraph) != img::TextContent::List::None) {
@@ -1615,7 +1622,8 @@ bool CanvasWidget::textKey(QKeyEvent* e)
                 return true;
             }
         }
-        int to = back ? (ctrl || word ? wordLeft(a) : previousCharacter(s, a)) : (ctrl || word ? wordRight(a) : nextCharacter(s, a));
+        // Ctrl + Retour arrière supprime le caractère qui suit (PhotoCraft #28593)
+        int to = back ? (ctrl ? nextCharacter(s, a) : word ? wordLeft(a) : previousCharacter(s, a)) : (word ? wordRight(a) : nextCharacter(s, a));
         if (word && back) {
             for (int i = a - 1; i >= to; --i)
                 if (paragraphEnd(s[i])) to = std::min(i + 1, a - 1);
@@ -1903,6 +1911,27 @@ void CanvasWidget::revealText(const img::TextContent& t, const TextLayoutInfo& l
     if (QRectF(0, 0, session_->doc().width(), session_->doc().height()).contains(box)) keepInEdges();
 }
 
+// Extras (Ctrl + H) pendant la saisie : la surbrillance de la sélection et la ligne sous le texte se cachent, puis se
+// remontrent ; Affichage › Extras ne change pas. Le point d'insertion et le cadre restent (PhotoCraft #28589)
+void CanvasWidget::toggleTextMarks()
+{
+    if (!text_) return;
+    syncTextMarks();
+    const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
+    if (text_->marks && (a == b || text_->marks->selection)) text_->marks.reset();
+    else text_->marks = TextEdit::HiddenMarks{std::pair(a, b), text_->s};
+    update();
+}
+
+// Une autre sélection remontre sa surbrillance, un autre texte la ligne aussi ; la mise en forme ne remontre rien
+void CanvasWidget::syncTextMarks()
+{
+    if (!text_ || !text_->marks) return;
+    auto& marks = *text_->marks;
+    if (marks.text != text_->s) text_->marks.reset();
+    else if (marks.selection && *marks.selection != std::pair(std::min(text_->anchor, text_->caret), std::max(text_->anchor, text_->caret))) marks.selection.reset();
+}
+
 void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     if (drag_ == Drag::TextBox) {
@@ -1929,6 +1958,8 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         }
     }
     // Une autre vue du document tient la saisie : celle-ci en montre le voile et le contour seulement (PhotoCraft #16897)
+    syncTextMarks();
+    const bool line = !text_ || !text_->marks;
     const CanvasWidget* from = text_ ? this : textView();
     if (!from || !from->text_ || !from->textLayout_) return;
     const bool own = from == this;
@@ -1969,7 +2000,8 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     p.setTransform(m, true);
     const auto& layout = own && familyPreview_.layout ? *familyPreview_.layout : *from->textLayout_;
     // Sélection du texte
-    const int a = own ? std::min(edit.anchor, edit.caret) : 0, b = own ? std::max(edit.anchor, edit.caret) : 0;
+    const bool lit = own && !(edit.marks && edit.marks->selection);
+    const int a = lit ? std::min(edit.anchor, edit.caret) : 0, b = lit ? std::max(edit.anchor, edit.caret) : 0;
     const auto bent = textWarp(edit.t, layout); // la sélection et le point d'insertion suivent les lettres (PhotoCraft #9701)
     for (const QPolygonF& r : textRangeShapes(layout, a, b, bent)) {
         QPainterPath area;
@@ -1986,7 +2018,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         p.setBrush(Qt::NoBrush);
         if (!edit.t.shape) p.drawRect(QRectF(0, 0, edit.t.boxW, edit.t.boxH)); // la forme : paintTextPath()
         thin.setStyle(Qt::SolidLine);
-    } else if (!edit.t.shape) {
+    } else if (!edit.t.shape && line) {
         thin.setColor(QColor(0, 120, 215));
         p.setPen(thin);
         for (const auto& l : layout.lines) {
