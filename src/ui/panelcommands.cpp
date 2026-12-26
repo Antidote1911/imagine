@@ -147,6 +147,8 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.properties.addMask", "properties", "MainWindow", "Ajouter le masque à la sélection"},
         {"panel.properties.subtractMask", "properties", "MainWindow", "Soustraire le masque de la sélection"},
         {"panel.properties.intersectMask", "properties", "MainWindow", "Intersection du masque avec la sélection"},
+        // Avec un calque Filtre photo
+        {"panel.properties.resetPhotoFilters", "properties", "MainWindow", "Réinitialiser les filtres photo"},
 
         {"panel.styles.gridView", "styles", "StylePicker", "Vue en grille"},
         {"panel.styles.listView", "styles", "StylePicker", "Vue en liste"},

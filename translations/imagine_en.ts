@@ -16212,6 +16212,10 @@ Do you want to continue?</translation>
         <source>Ajouter un calque vidéo</source>
         <translation>Add Video Layer</translation>
     </message>
+    <message>
+        <source>Réinitialiser les filtres photo</source>
+        <translation>Reset Photo Filters</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

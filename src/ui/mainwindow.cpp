@@ -1731,8 +1731,14 @@ void MainWindow::createDocks()
     // properties_masks_flyout)
     panelRows_.insert(QStringLiteral("properties"), [this](QMenu& m) {
         Session* s = currentSession();
-        if (!s || !s->editingMask() || s->editingFilterMask() || s->doc().active() < 0) return;
+        if (!s || s->doc().active() < 0) return;
         const int i = s->doc().active();
+        // Un Filtre photo, tant que le panneau montre ses réglages et non son masque, rend ses réglages de départ (PhotoCraft #25851)
+        if (const auto& a = s->doc().layer(i).adjustment; a && a->kind == img::Adjustment::Kind::PhotoFilter && propertiesPanel_->adjustmentShown()) {
+            m.addAction(tr("Réinitialiser les filtres photo"), propertiesPanel_, &PropertiesPanel::restoreAdjustment);
+            return;
+        }
+        if (!s->editingMask() || s->editingFilterMask()) return;
         m.addAction(tr("Options du masque de fusion…"), this, [this] { maskDisplayOptions(); });
         m.addSeparator();
         m.addAction(tr("Ajouter le masque à la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Add); });

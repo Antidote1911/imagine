@@ -986,6 +986,21 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
     updateAdjustmentRow();
 }
 
+bool PropertiesPanel::adjustmentShown() const { return session_ && !maskPage_ && !session_->vectorMaskShown(); }
+
+void PropertiesPanel::restoreAdjustment()
+{
+    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!l || !l->adjustment || !start_ || start_->first != l->uid) return;
+    if (editor_) editor_->flush();
+    const int i = session_->doc().active();
+    if (img::encodeAdjustment(*session_->doc().layer(i).adjustment) == img::encodeAdjustment(start_->second)) return;
+    const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
+    session_->setLayerAdjustment(i, start_->second);
+    session_->commit(tr("Modifier le calque %1").arg(title));
+    AdjustDialog::recordAdjustment(session_->doc(), i);
+}
+
 void PropertiesPanel::updateAdjustmentRow()
 {
     const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;

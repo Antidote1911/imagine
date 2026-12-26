@@ -20024,6 +20024,44 @@ private slots:
         QVERIFY(!frame({700, 100}, {760, 160}));
     }
 
+    // Menu du panneau Propriétés d'un Filtre photo : ses réglages de départ, en un seul état d'historique (PhotoCraft #25851)
+    void photoFilterMenu()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::Adjustment a{.kind = img::Adjustment::Kind::PhotoFilter};
+        s->newAdjustmentLayer(a, QStringLiteral("Filtre photo 1"), QStringLiteral("Filtre photo"));
+        const int layer = s->doc().active();
+        const std::vector<uint8_t> start = img::encodeAdjustment(*s->doc().layer(layer).adjustment);
+        const auto rows = [&] {
+            QMenu menu;
+            w.panelMenuRows(QStringLiteral("properties"), menu);
+            QStringList names;
+            for (QAction* row : menu.actions()) names << row->text();
+            return names;
+        };
+        QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustReset")));
+        QCOMPARE(rows(), QStringList{QStringLiteral("Réinitialiser les filtres photo")});
+        QAction* reset = w.command(QStringLiteral("panel.properties.resetPhotoFilters"));
+        QVERIFY(reset);
+        const int before = s->history().count();
+        reset->trigger();
+        QCOMPARE(s->history().count(), before); // rien à rendre
+        img::Adjustment changed = *s->doc().layer(layer).adjustment;
+        changed.density = 0.8f;
+        s->setLayerAdjustment(layer, changed);
+        s->commit(QStringLiteral("essai"));
+        QCoreApplication::processEvents();
+        reset->trigger();
+        QCOMPARE(img::encodeAdjustment(*s->doc().layer(layer).adjustment), start);
+        QCOMPARE(s->history().count(), before + 2);
+        s->setActiveLayer(0);
+        QVERIFY(rows().isEmpty());
+    }
+
     // Tab dans le champ du nom d'un calque (PhotoCraft #28444)
     void layerNameTab()
     {

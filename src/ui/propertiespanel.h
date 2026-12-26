@@ -53,6 +53,8 @@ public:
     // Construit dans host les commandes du calque de réglage index (la boîte du réglage, sans OK ni Annuler)
     using AdjustmentEditor = std::function<void(QWidget* host, int index)>;
     void setAdjustmentEditor(AdjustmentEditor e) { adjustmentEditor_ = std::move(e); }
+    bool adjustmentShown() const; // d'un calque de réglage : ses commandes, pas un masque
+    void restoreAdjustment(); // le réglage qu'avait le calque actif quand le panneau l'a montré, en un seul état d'historique
     AdjustDialog* adjustmentEditor() const; // pour les tests
 
     // Pour les tests
