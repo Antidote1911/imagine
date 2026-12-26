@@ -20264,6 +20264,40 @@ private slots:
         QCOMPARE(preview(), img::Resample::BicubicAutomatic);
     }
 
+    // Une suite de Ctrl + Retour arrière s'annule d'un coup ; une pause ou un point d'insertion déplacé la coupe (PhotoCraft #28597)
+    void deleteRunIsOneUndo()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        w.setTool(Tool::Type);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({40, 120}).toPoint());
+        QTest::keyClicks(canvas, QStringLiteral("abcdefgh"));
+        canvas->setTextCaret(0);
+        const auto erase = [&](int times) {
+            for (int i = 0; i < times; ++i) QTest::keyClick(canvas, Qt::Key_Backspace, Qt::ControlModifier);
+        };
+        erase(3);
+        QCOMPARE(canvas->editedText(), QStringLiteral("defgh"));
+        canvas->textUndo();
+        QCOMPARE(canvas->editedText(), QStringLiteral("abcdefgh"));
+        canvas->textRedo();
+        QCOMPARE(canvas->editedText(), QStringLiteral("defgh"));
+        erase(1);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QTest::keyClick(canvas, Qt::Key_Left);
+        erase(1);
+        QTest::qWait(1600);
+        erase(1);
+        for (const char* text : {"gh", "fgh", "efgh", "defgh", "abcdefgh"}) {
+            QCOMPARE(canvas->editedText(), QLatin1String(text));
+            canvas->textUndo();
+        }
+    }
+
     // Trait : L, H et Épaisseur prennent une longueur avec son unité (PhotoCraft #28400)
     void lineFieldUnits()
     {

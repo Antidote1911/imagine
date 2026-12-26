@@ -989,6 +989,7 @@ private:
             int caret, anchor;
         };
         std::vector<State> undo, redo;
+        QElapsedTimer deleting; // dernier Ctrl + Retour arrière d'une suite, qu'Annuler rend d'un coup
         // Police, corps… choisis au point d'insertion, sans sélection : pour les seuls caractères tapés là
         std::optional<img::CharPatch> pending;
         int pendingAt = 0;

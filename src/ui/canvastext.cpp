@@ -688,6 +688,7 @@ void CanvasWidget::textCaretTo(int index, bool extend)
     if (index > 0 && index < text_->s.size())
         if (const int from = previousCharacter(text_->s, index); nextCharacter(text_->s, from) != index) index = from;
     closeGlyphAlternates();
+    text_->deleting.invalidate();
     text_->caret = index;
     if (!extend) text_->anchor = text_->caret;
     caretOn_ = true;
@@ -906,6 +907,7 @@ void CanvasWidget::pushTextUndo()
     const bool first = text_->undo.empty() || !text_->redo.empty();
     text_->undo.push_back({text_->t, text_->caret, text_->anchor});
     text_->redo.clear();
+    text_->deleting.invalidate();
     if (first) emit textEditChanged(); // commandes Annuler et Rétablir
 }
 
@@ -913,6 +915,7 @@ void CanvasWidget::textUndo()
 {
     if (!text_) return;
     if (text_->undo.empty()) return cancelText();
+    text_->deleting.invalidate();
     const QString before = text_->s;
     TextEdit::State last = std::move(text_->undo.back());
     text_->undo.pop_back();
@@ -931,6 +934,7 @@ void CanvasWidget::textUndo()
 void CanvasWidget::textRedo()
 {
     if (!canRedoText()) return;
+    text_->deleting.invalidate();
     TextEdit::State next = std::move(text_->redo.back());
     text_->redo.pop_back();
     text_->undo.push_back({text_->t, text_->caret, text_->anchor});
@@ -1632,7 +1636,10 @@ bool CanvasWidget::textKey(QKeyEvent* e)
                 if (paragraphEnd(s[i])) to = std::max(i, a + 1);
         }
         if (to == a) return true;
-        pushTextUndo();
+        // Une suite de Ctrl + Retour arrière est une seule étape ; une pause d'une seconde et demie l'arrête (PhotoCraft #28597)
+        const bool run = ctrl && back;
+        if (!run || !text_->deleting.isValid() || text_->deleting.hasExpired(1500)) pushTextUndo();
+        if (run) text_->deleting.start();
         const bool pending = pendingStyle(); // la police choisie au point d'insertion le suit
         replaceText(std::min(a, to), std::max(a, to), QString());
         text_->caret = text_->anchor = std::min(a, to);
