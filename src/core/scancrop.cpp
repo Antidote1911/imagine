@@ -216,14 +216,18 @@ std::vector<FoundPhoto> findPhotosByRow(int w, int h, const std::function<const 
         const double inset = k;
         out.push_back({center, std::max(wd - 2 * inset, 1.0), std::max(ht - 2 * inset, 1.0), ang, static_cast<double>(c.size()) / total});
     }
-    // Ordre de lecture : rangées par centre (bandes d'un tiers de la plus petite photo), puis x
-    double band = std::numeric_limits<double>::max();
-    for (const auto& p : out) band = std::min(band, std::min(p.width, p.height));
-    band = std::max(band, 1.0) / 3;
-    std::sort(out.begin(), out.end(), [band](const FoundPhoto& a, const FoundPhoto& b) {
-        const double ra = std::floor(a.center[1] / band), rb = std::floor(b.center[1] / band);
-        return ra != rb ? ra < rb : a.center[0] < b.center[0];
-    });
+    // La photo dont un coin est le plus haut vient en premier ; à la même hauteur, à un pixel près de la copie de travail,
+    // de gauche à droite (PhotoCraft #29947)
+    const auto top = [](const FoundPhoto& p) {
+        const double a = p.angle * std::numbers::pi / 180;
+        return p.center[1] - (std::abs(std::sin(a)) * p.width + std::abs(std::cos(a)) * p.height) / 2;
+    };
+    std::stable_sort(out.begin(), out.end(), [&](const FoundPhoto& a, const FoundPhoto& b) { return top(a) < top(b); });
+    for (auto from = out.begin(); from != out.end();) {
+        const auto end = std::find_if(from + 1, out.end(), [&, limit = top(*from) + static_cast<double>(k)](const FoundPhoto& p) { return top(p) >= limit; });
+        std::stable_sort(from, end, [](const FoundPhoto& a, const FoundPhoto& b) { return a.center[0] < b.center[0]; });
+        from = end;
+    }
     return out;
 }
 

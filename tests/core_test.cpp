@@ -20490,6 +20490,29 @@ static void testScanCrop()
         CHECK(std::abs(found[i].width - truth[i].width) < 6 && std::abs(found[i].height - truth[i].height) < 6);
     }
     CHECK(findPhotos(w, h, std::vector<std::array<float, 4>>(static_cast<size_t>(w * h), {1, 1, 1, 1})).empty());
+    // Numéros selon le bord supérieur, puis de gauche à droite (PhotoCraft #29947) : bord gauche, bord supérieur, taille, angle
+    using Placed = std::array<int, 5>;
+    for (const auto& photos : {std::vector<Placed>{{400, 50, 150, 100, 0}, {50, 100, 150, 100, 0}},
+                               {{400, 50, 150, 450, 0}, {50, 100, 150, 100, 0}},
+                               {{50, 50, 150, 450, 0}, {400, 100, 150, 100, 0}},
+                               {{400, 95, 150, 100, 0}, {50, 100, 150, 100, 0}},
+                               {{30, 80, 100, 300, 0}, {200, 80, 150, 100, 0}, {420, 80, 200, 200, 0}, {250, 420, 150, 100, 0}},
+                               {{400, 100, 200, 100, 15}, {50, 90, 150, 100, 0}}}) {
+        std::vector<std::array<float, 4>> page(700 * 600, {.95f, .95f, .95f, 1});
+        const auto middle = [](const Placed& p) { return std::array{p[0] + p[2] / 2.0, p[1] + p[3] / 2.0}; };
+        for (const Placed& p : photos) {
+            const double a = p[4] * std::numbers::pi / 180;
+            for (int i = 0; i < 700 * 600; ++i) {
+                const double dx = i % 700 + .5 - middle(p)[0], dy = i / 700 + .5 - middle(p)[1];
+                if (std::abs(std::cos(a) * dx + std::sin(a) * dy) < p[2] / 2.0 && std::abs(std::cos(a) * dy - std::sin(a) * dx) < p[3] / 2.0)
+                    page[size_t(i)] = {.2f, .3f, .4f, 1};
+            }
+        }
+        const auto order = findPhotos(700, 600, page);
+        CHECK(order.size() == photos.size());
+        for (size_t i = 0; i < std::min(order.size(), photos.size()); ++i)
+            CHECK(std::abs(order[i].center[0] - middle(photos[i])[0]) < 4 && std::abs(order[i].center[1] - middle(photos[i])[1]) < 4);
+    }
     // Découpe : chaque photo redressée, opaque, à sa taille
     std::vector<uint8_t> merged(static_cast<size_t>(w * h) * 4);
     for (size_t i = 0; i < px.size(); ++i)
