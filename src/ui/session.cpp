@@ -5179,6 +5179,13 @@ int Session::targetPath() const
     return work < 0 && hasLayerPath() ? kLayerPath : work;
 }
 
+bool Session::turnsWorkPath() const
+{
+    const int i = chosenPath();
+    return i >= 0 && doc_.paths[static_cast<size_t>(i)].work && doc_.paths[static_cast<size_t>(i)].path.controlBounds() && !floating_ && !doc_.hasSelection() &&
+           !grayTarget() && !editingVectorMask() && (img::panelColors(doc_) < 2 || allColorsTargeted());
+}
+
 int Session::toolPath() const
 {
     const img::Layer* l = doc_.activeLayer();
@@ -6973,7 +6980,7 @@ void Session::endPathTransform(const Floating& f, const std::function<void(img::
     }
     emit pathsChanged();
     // Un état « Transformer le tracé » (PhotoCraft path.transform), seulement si le tracé a changé
-    if (map && !(path == f.pathBefore)) commit(!label.isEmpty() ? label : f.knots.empty() ? tr("Transformer le tracé") : tr("Transformer les points"));
+    if (map && !(path == f.pathBefore)) commit(!label.isEmpty() ? label : !f.label.isEmpty() ? f.label : f.knots.empty() ? tr("Transformer le tracé") : tr("Transformer les points"));
 }
 
 static bool fixedTransformMask(const img::Document& doc, int index)

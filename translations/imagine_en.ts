@@ -3987,6 +3987,10 @@
         <source>Impossible de redimensionner le plan de travail, car il est verrouillé.</source>
         <translation>Could not resize the artboard because it is locked.</translation>
     </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Rotate</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

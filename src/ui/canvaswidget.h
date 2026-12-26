@@ -345,6 +345,9 @@ public:
     // Édition › Transformation des points › Rotation et Symétrie : les points choisis seuls, autour du centre de leur
     // cadre. Faux si aucun point n'est choisi : le préréglage vaut alors pour le tracé ou le calque.
     bool turnPathPoints(img::Turn turn);
+    // Édition › Transformation › Rotation et Symétrie, le tracé de travail choisi dans le panneau : lui seul, quel que soit
+    // l'outil, autour du centre de son cadre (PhotoCraft #29734). Faux s'il n'est pas visé
+    bool turnWorkPath(img::Turn turn);
     // La question des formes dynamiques est ouverte : les commandes qui changent le document attendent la réponse
     static bool liveShapeQuestionOpen() { return liveQuestions_ > 0; }
     bool isTransforming() const { return session_->isTransforming(); }

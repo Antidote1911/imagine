@@ -13192,8 +13192,8 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
     }
     if (refusesHiddenTransform()) return;
     // Un tracé visé par la Sélection de tracé ou directe tourne ou se reflète seul, en un état « Transformer le tracé »
-    if (CanvasWidget* c = currentCanvas(); c && !c->isStroking() && c->pathTransformTarget()) {
-        if (!c->turnPathPoints(turn) && c->beginTransform()) {
+    if (CanvasWidget* c = currentCanvas(); c && !c->isStroking() && (c->pathTransformTarget() || c->session()->turnsWorkPath())) {
+        if (!c->turnPathPoints(turn) && !c->turnWorkPath(turn) && c->beginTransform()) {
             tools_.transform.preset(turn);
             c->commitTransform();
         }
@@ -15953,6 +15953,11 @@ void MainWindow::updateActions()
                                "edit.transform.perspective", "edit.transform.warp", "edit.transform.rotate180", "edit.transform.rotate90Cw",
                                "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal", "edit.transform.flipVertical"})
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(true);
+    // Le tracé de travail choisi dans le panneau tourne et se reflète seul avec tout outil (PhotoCraft #29734)
+    const bool workTurns = s && currentCanvas() && !currentCanvas()->isTransforming() && s->turnsWorkPath();
+    if (workTurns)
+        for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal", "edit.transform.flipVertical"})
+            commands_[QLatin1String(id)]->setEnabled(true);
     if (QAction* a = commands_.value(QStringLiteral("edit.freeTransform"))) {
         if (!a->property("plainText").isValid()) a->setProperty("plainText", a->text());
         const CanvasWidget* c = currentCanvas();
@@ -15986,7 +15991,7 @@ void MainWindow::updateActions()
             const bool repeats = sid == "edit.transform.again";
             const bool turns = sid != "edit.transform.rotate" && (sid.starts_with("edit.transform.rotate") || sid.starts_with("edit.transform.flip"));
             // Le tracé visé se transforme seul, malgré les verrous ; masqué, l'objet garde ses rotations et symétries grisées
-            if (repeats ? hidden || again : pathTarget ? hidden && turns : hidden || locked) commands_[QLatin1String(id)]->setEnabled(false);
+            if (repeats ? hidden || again : pathTarget || (turns && workTurns) ? hidden && turns : hidden || locked) commands_[QLatin1String(id)]->setEnabled(false);
         }
         if (!pathTarget && s->lockedArtboardTarget()) commands_[QStringLiteral("edit.freeTransform")]->setEnabled(false);
         // Transformer à nouveau : l'arrière-plan seul demande une sélection (PhotoCraft #29741)

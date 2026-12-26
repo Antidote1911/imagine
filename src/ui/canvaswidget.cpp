@@ -7707,6 +7707,19 @@ bool CanvasWidget::turnPathPoints(img::Turn turn)
     return true;
 }
 
+bool CanvasWidget::turnWorkPath(img::Turn turn)
+{
+    if (isTransforming() || !session_->turnsWorkPath()) return false;
+    const auto frame = session_->pathAt(session_->activePath())->controlBounds();
+    if (!beginTransform(TransformMode::Free, false, true)) return true;
+    tools_->transform.start(QRectF(QPointF((*frame)[0], (*frame)[1]), QPointF((*frame)[2], (*frame)[3])));
+    tools_->transform.preset(turn);
+    // Le nom de l'étape : Rotation, comme pour un calque ; celui d'une symétrie n'a pas été mesuré
+    if (turn != img::Turn::FlipHorizontal && turn != img::Turn::FlipVertical) session_->nameTransform(tr("Rotation"));
+    commitTransform();
+    return true;
+}
+
 img::Path CanvasWidget::pathTransformPreview() const
 {
     if (!session_->transformingPath()) return {};

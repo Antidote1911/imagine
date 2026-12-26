@@ -862,6 +862,9 @@ public:
     // Panneau Tracés et outils Plume. Le tracé choisi n'entre pas dans l'historique ; les modifications, si.
     const std::vector<img::NamedPath>& paths() const { return doc_.paths; }
     int activePath() const { return doc_.activePath; }
+    // Le tracé de travail est choisi, sans sélection et sans masque ni couche visé : Rotation et Symétrie le prennent (PhotoCraft #29734)
+    bool turnsWorkPath() const;
+    void nameTransform(const QString& label) { if (floating_) floating_->label = label; } // l'étape de la transformation en cours d'un tracé
     // Celui qui est choisi dans le panneau Tracés : comme activePath(), sauf que la forme d'un calque de forme devenu actif se
     // montre et se modifie sans y être choisie, −1 alors (PhotoCraft selected_path)
     int chosenPath() const;
@@ -1942,6 +1945,7 @@ private:
         bool inPlace = false;  // un groupe dont le contenu se fond dans les calques de dessous : l'aperçu recompose la pile
         int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
         img::Path pathBefore;
+        QString label;         // nom de l'étape d'un tracé transformé ; vide : le sien
         std::optional<img::Symmetry> symmetry; // Transformer la symétrie : celle d'avant ; pathBefore : ce que la boîte montre
         std::vector<std::pair<int, int>> knots; // Transformation manuelle des points : ceux qui suivent la boîte
         bool ofPath() const { return path != -1 || symmetry; } // kLayerPath compris : les points du calque actif

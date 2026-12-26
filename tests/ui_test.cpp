@@ -41991,6 +41991,60 @@ private slots:
         QCOMPARE(s->history().index(), steps);
     }
 
+    // Rotation et Symétrie prennent le tracé de travail choisi, avec tout outil, et la symétrie de peinture le suit
+    // (PhotoCraft #29734) ; un tracé enregistré, une sélection ou une couche visée les laissent au calque
+    void workPathTurns()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(200, 200, false)->session();
+        s->addLayer();
+        img::Document& d = s->doc();
+        const int layer = d.active();
+        d.layer(layer).pixels.fillRect({0, 0, 20, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        const auto corner = [&] { return d.layer(layer).pixels.pixel(5 - d.layer(layer).x, 5 - d.layer(layer).y).a == 255; };
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        s->combineSelection(img::Mask::rect(200, 200, {50, 40, 60, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")))->findChild<QToolButton*>(QStringLiteral("pathFromSelection"))->click();
+        s->deselect();
+        QVERIFY(s->chosenPath() == 0 && s->paths()[0].work);
+        s->pathAt(0)->subpaths = {img::Subpath{.knots = {img::Knot::corner(50, 40), img::Knot::corner(50, 100)}}};
+        s->pathEdited(QStringLiteral("Tracé"));
+        QVERIFY(s->makeSymmetryPath(0));
+        s->setActivePath(0);
+        const auto knot = [&](size_t k) { return s->paths()[0].path.subpaths.at(0).knots.at(k).anchor; };
+        const auto is = [](img::PathPoint p, double x, double y) { return std::hypot(p.x - x, p.y - y) < 1e-6; };
+        w.setTool(Tool::Brush);
+        run("edit.transform.rotate90Cw");
+        QCOMPARE(label(), QStringLiteral("Rotation"));
+        QVERIFY(is(knot(0), 80, 70) && is(knot(1), 20, 70) && corner());
+        const auto symmetry = s->symmetry();
+        QVERIFY(symmetry && !symmetry->axis.empty());
+        for (const auto& line : symmetry->axis) QVERIFY(std::abs(line[1] - 70) < 1e-6 && std::abs(line[3] - 70) < 1e-6);
+        run("edit.transform.flipHorizontal");
+        QCOMPARE(label(), QStringLiteral("Transformer le tracé"));
+        QVERIFY(is(knot(0), 20, 70) && corner());
+        s->undo();
+        s->undo();
+        QVERIFY(is(knot(0), 50, 40));
+        // Une sélection : ses pixels
+        s->combineSelection(img::Mask::rect(200, 200, {0, 0, 40, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(!s->turnsWorkPath());
+        s->deselect();
+        QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+        QVERIFY(!s->turnsWorkPath());
+        s->selectChannel(-1, false);
+        // Enregistré, il laisse Rotation au calque
+        s->savePath(0, QStringLiteral("Tracé 1"));
+        s->setActivePath(0);
+        run("edit.transform.rotate90Cw");
+        QVERIFY(is(knot(0), 50, 40));
+        s->setUnsaved(false);
+    }
+
     // Tracés (PhotoCraft) : Tracé de détourage…, Transformation libre du tracé, suppression d'un seul segment, tangentes du
     // dernier point après la Plume, symétrie d'après un tracé
     void pathExtras()
