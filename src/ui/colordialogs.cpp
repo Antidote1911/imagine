@@ -561,6 +561,9 @@ bool runColorTable(QWidget* parent, Session* s)
 bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
 {
     ModeDialog d(parent, s, Couleur::tr("Bitmap"));
+    // La méthode de la dernière boîte, même annulée, et la Sortie du dernier OK, en pixels par pouce (PhotoCraft #28997)
+    const QSettings kept;
+    const QString methodKey = QStringLiteral("dialogs/bitmapMethod"), outputKey = QStringLiteral("dialogs/bitmapOutput");
     const double ppi = s->doc().resolution;
     auto* output = new QDoubleSpinBox;
     output->setObjectName(QStringLiteral("resolution"));
@@ -569,7 +572,7 @@ bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
     unit->addItems({Couleur::tr("pixels/pouce"), Couleur::tr("pixels/cm")});
     const auto scale = [unit] { return unit->currentIndex() ? 2.54 : 1.0; };
     output->setRange(1, 30000);
-    output->setValue(ppi);
+    output->setValue(kept.value(outputKey, ppi).toDouble());
     auto* outRow = new QHBoxLayout;
     outRow->addWidget(output, 1);
     outRow->addWidget(unit);
@@ -578,7 +581,7 @@ bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
     auto* method = new QComboBox;
     method->setObjectName(QStringLiteral("method"));
     for (const char* n : {QT_TRANSLATE_NOOP("Couleur", "Seuil 50 %"), QT_TRANSLATE_NOOP("Couleur", "Simulation par motif"), QT_TRANSLATE_NOOP("Couleur", "Simulation par diffusion"), QT_TRANSLATE_NOOP("Couleur", "Trame de demi-teintes"), QT_TRANSLATE_NOOP("Couleur", "Motif personnalisé")}) method->addItem(Couleur::tr(n));
-    method->setCurrentIndex(2);
+    method->setCurrentIndex(std::clamp(kept.value(methodKey, 2).toInt(), 0, method->count() - 1));
     d.form->addRow(Couleur::tr("Utiliser :"), method);
     auto* screen = new QGroupBox(Couleur::tr("Trame de demi-teintes"));
     auto* sf = new QFormLayout(screen);
@@ -668,7 +671,13 @@ bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
         img::convertToBitmap(doc, b, backgroundName().toStdString());
         return true;
     };
-    return d.run(Couleur::tr("Bitmap"), [&](img::Document& doc) { return make(doc, false); }, [&](img::Document& doc) { return make(doc, true); });
+    const bool done = d.run(Couleur::tr("Bitmap"), [&](img::Document& doc) { return make(doc, false); }, [&](img::Document& doc) { return make(doc, true); });
+    if (!d.property("recordedValues").toBool()) { // l'étape d'une action n'est pas un choix fait au menu
+        QSettings st;
+        st.setValue(methodKey, method->currentIndex());
+        if (d.result() == QDialog::Accepted) st.setValue(outputKey, output->value() * scale());
+    }
+    return done;
 }
 
 // ---------------------------------------------------------------- Bichromie

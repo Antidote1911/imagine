@@ -39538,6 +39538,40 @@ private slots:
             QCOMPARE(w.currentSession(), s);
         }
         {
+            // La méthode choisie reste même quand la boîte est annulée, la Sortie seulement après OK (PhotoCraft #28997)
+            QSettings().remove(QStringLiteral("dialogs/bitmapMethod"));
+            QSettings().remove(QStringLiteral("dialogs/bitmapOutput"));
+            CanvasWidget* view = w.newDocument(8, 8, true);
+            view->session()->doc().resolution = 72;
+            w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+            // Ce que montre la boîte, puis ce qu'on y règle ; fermée par OK, Annuler ou Échap
+            const auto visit = [&](int method, double output, const std::function<void(QDialog*)>& close) {
+                std::pair<int, double> shown{-1, 0};
+                QTimer::singleShot(0, &w, [&] {
+                    auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!d) return;
+                    auto* use = d->findChild<QComboBox*>(QStringLiteral("method"));
+                    auto* out = d->findChild<QDoubleSpinBox*>(QStringLiteral("resolution"));
+                    shown = {use->currentIndex(), out->value()};
+                    use->setCurrentIndex(method);
+                    out->setValue(output);
+                    close(d);
+                });
+                w.command(QStringLiteral("image.mode.bitmap"))->trigger();
+                return shown;
+            };
+            using Shown = std::pair<int, double>;
+            QCOMPARE(visit(3, 150, [](QDialog* d) { d->reject(); }), (Shown{2, 72}));
+            QCOMPARE(visit(1, 144, [](QDialog* d) { d->accept(); }), (Shown{3, 72}));
+            view->session()->undo();
+            QCOMPARE(visit(0, 150, [](QDialog* d) { QTest::keyClick(d, Qt::Key_Escape); }), (Shown{1, 144}));
+            QCOMPARE(visit(0, 72, [](QDialog* d) { d->reject(); }), (Shown{0, 144}));
+            view->session()->setUnsaved(false);
+            QVERIFY(w.closeDocumentView(view));
+            QSettings().remove(QStringLiteral("dialogs/bitmapOutput"));
+            QCOMPARE(w.currentSession(), s);
+        }
+        {
             // Motif personnalisé : toujours là, grisé ailleurs, et il part du motif courant (PhotoCraft #29013)
             const img::Pattern first = w.tools().pattern;
             const auto& groups = PatternLibrary::instance().groups();
