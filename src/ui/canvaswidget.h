@@ -518,8 +518,6 @@ public:
     bool liveGradientForced() const; // un calque Dégradé choisi : retouché quel que soit le mode (#12008)
     bool gradientMaskControls() const; // un masque de fusion ciblé (hors calque Dégradé) : Mode et Opacité restent
     int liveGradientLayer() const;   // le calque Dégradé dont la ligne est montrée, ou -1
-    // Le style, Inverser ou Simuler de la barre d'options modifient le calque Dégradé choisi, un état chacun
-    void liveGradientOptionsEdited(bool style, bool reverse, bool dither);
     using LiveGradientStop = Session::GradientStop;
     bool gradientOpacityStops() const { return tools_->gradientOpacityStops; }
     void setGradientOpacityStops(bool on);

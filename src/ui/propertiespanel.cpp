@@ -1782,7 +1782,7 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
         connect(b, &QToolButton::clicked, this, [this, index, edit, i] {
             const img::Document& d = session_->doc();
             const img::Rect frame = img::fillFrame(d.layer(index), d.bounds());
-            // Comme dans la barre d'options : le début et la fin restent où ils sont
+            // Le début et la fin restent où ils sont
             edit(tr("Modifier le style de dégradé"), [frame, i](img::FillContent& f) {
                 const img::GradientLine line = img::gradientHandles(f, frame);
                 f.style = static_cast<img::GradientType>(i);

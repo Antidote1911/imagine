@@ -26650,21 +26650,35 @@ private slots:
         s->undo();
         s->undo();
 
-        // Barre d'options : Inverser et le style modifient le calque choisi, un état chacun
-        bar->findChild<QCheckBox*>(QStringLiteral("gradientReverse"))->click();
-        QCOMPARE(label(), QStringLiteral("Inversion du dégradé activée"));
-        QVERIFY(s->doc().layer(1).fill->reverse);
-        bar->findChild<QCheckBox*>(QStringLiteral("gradientReverse"))->click();
-        QCOMPARE(label(), QStringLiteral("Inversion du dégradé désactivée"));
-        bar->findChild<QToolButton*>(QStringLiteral("gradientStyle1"))->click();
+        // Barre d'options : Inverser, Simuler et le style règlent le prochain dégradé, le calque choisi ne change pas (PhotoCraft
+        // #32948) ; ses réglages sont dans Propriétés
+        {
+            const img::FillContent was = *s->doc().layer(1).fill;
+            const int steps = s->history().index();
+            for (const char* box : {"gradientReverse", "gradientDither"}) bar->findChild<QCheckBox*>(QLatin1String(box))->click();
+            bar->findChild<QToolButton*>(QStringLiteral("gradientStyle1"))->click();
+            QVERIFY(w.tools().gradient.reverse && w.tools().gradient.type == img::GradientType::Radial);
+            QCOMPARE(s->history().index(), steps);
+            const img::FillContent& now = *s->doc().layer(1).fill;
+            QVERIFY(now.style == was.style && now.reverse == was.reverse && now.dither == was.dither);
+            for (const char* box : {"gradientReverse", "gradientDither"}) bar->findChild<QCheckBox*>(QLatin1String(box))->click();
+            bar->findChild<QToolButton*>(QStringLiteral("gradientStyle0"))->click();
+        }
+        const auto styleOf = [&](int style) {
+            const QString name = QStringLiteral("propertiesGradientStyle%1").arg(style);
+            if (!QTest::qWaitFor([&] { return w.findChild<PropertiesPanel*>()->findChild<QToolButton*>(name) != nullptr; })) return false;
+            w.findChild<PropertiesPanel*>()->findChild<QToolButton*>(name)->click();
+            return true;
+        };
+        QVERIFY(styleOf(1));
         QCOMPARE(label(), QStringLiteral("Modifier le style de dégradé"));
         QCOMPARE(s->doc().layer(1).fill->style, img::GradientType::Radial);
         QVERIFY(QLineF(canvas->liveGradientPoint(1), QPointF(at(300, 150))).length() < 1.5); // les points restent
         // Radial : le centre tiré déplace tout le dégradé (#17502)
         drag(at(100, 150), at(100, 150) + QPoint(0, 30));
         QCOMPARE(label(), QStringLiteral("Déplacer le dégradé"));
-        bar->findChild<QToolButton*>(QStringLiteral("gradientStyle0"))->click();
-        for (int k = 0; k < 3; ++k) s->undo();
+        for (int k = 0; k < 2; ++k) s->undo();
+        QCOMPARE(s->doc().layer(1).fill->style, img::GradientType::Linear);
 
         // Maj + glisser depuis la ligne : un nouveau calque Dégradé (#17500)
         drag(at(200, 150), at(200, 250), Qt::ShiftModifier);
@@ -58860,8 +58874,9 @@ private slots:
             QTest::mouseClick(canvas, Qt::LeftButton, {}, (from + way * 0.3 + aside).toPoint()); // un arrêt de plus
             QCOMPARE(d.activeLayer()->fill->stops.size(), size_t(3));
             drag(at(20, 20), at(60, 130)); // redessiné
-            w.tools().gradient.type = img::GradientType::Radial;
-            canvas->liveGradientOptionsEdited(true, false, false);
+            const QString radial = QStringLiteral("propertiesGradientStyle1");
+            QTRY_VERIFY(w.propertiesPanel()->findChild<QToolButton*>(radial));
+            w.propertiesPanel()->findChild<QToolButton*>(radial)->click();
             const auto all = ops();
             QCOMPARE(all.size(), size_t(5));
             for (const auto& op : all) QCOMPARE(int(op.kind), int(Kind::GradientEdit));

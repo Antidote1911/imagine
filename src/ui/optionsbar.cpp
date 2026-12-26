@@ -5181,8 +5181,7 @@ QWidget* OptionsBar::gradientPage()
         connect(b, &QToolButton::toggled, this, [this, i](bool on) {
             if (syncing_ || !on) return;
             tools_->gradient.type = static_cast<img::GradientType>(i);
-            emit changed();
-            emit gradientOptionsEdited(true, false, false);
+            emit changed(); // le prochain dégradé seulement : le calque actif garde les siens (PhotoCraft #32948)
         });
     }
     l->addWidget(separator());
@@ -5211,7 +5210,6 @@ QWidget* OptionsBar::gradientPage()
     const auto apply = [this] {
         if (syncing_) return;
         GradientSettings& g = tools_->gradient;
-        const bool reverse = g.reverse != gradientReverse_->isChecked(), dither = g.dither != gradientDither_->isChecked();
         g.mode = blendModeOf(gradientMode_);
         g.opacity = gradientOpacity_->value();
         g.reverse = gradientReverse_->isChecked();
@@ -5220,7 +5218,6 @@ QWidget* OptionsBar::gradientPage()
         g.method = static_cast<img::GradientMethod>(gradientMethod_->currentData().toInt());
         refresh();
         emit changed();
-        if (reverse || dither) emit gradientOptionsEdited(false, reverse, dither);
     };
     connect(gradientMode_, &QComboBox::currentIndexChanged, this, apply);
     connect(gradientOpacity_, &QSpinBox::valueChanged, this, apply);

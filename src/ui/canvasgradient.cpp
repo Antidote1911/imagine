@@ -841,38 +841,6 @@ bool CanvasWidget::liveKey(QKeyEvent* e)
     return false;
 }
 
-// Barre d'options : le style, Inverser ou Simuler modifient le calque Dégradé choisi, un état chacun (PhotoCraft,
-// options_changed ; noms #17495)
-void CanvasWidget::liveGradientOptionsEdited(bool style, bool reverse, bool dither)
-{
-    const int layer = liveGradientLayer();
-    if (layer < 0 || !(style || reverse || dither)) return;
-    const img::Layer& l = session_->doc().layer(layer);
-    if (l.pixelsLocked()) {
-        refuse(Tool::Gradient, Refusal::Locked);
-        return;
-    }
-    const GradientSettings& g = tools_->gradient;
-    img::FillContent f = *l.fill;
-    const img::Rect frame = img::fillFrame(l, session_->doc().bounds());
-    const bool styleChanged = style && f.style != g.type, reverseChanged = reverse && f.reverse != g.reverse, ditherChanged = dither && f.dither != g.dither;
-    if (styleChanged) {
-        // Un style changé garde le début et la fin où ils sont
-        const img::GradientLine line = img::gradientHandles(f, frame);
-        f.style = g.type;
-        img::placeGradient(f, frame, line.start, line.end);
-    }
-    if (reverseChanged) f.reverse = g.reverse;
-    if (ditherChanged) f.dither = g.dither;
-    if (!styleChanged && !reverseChanged && !ditherChanged) return;
-    const int count = int(styleChanged) + int(reverseChanged) + int(ditherChanged);
-    const QString name = count > 1         ? label("Modifier le remplissage en dégradé")
-                         : styleChanged    ? label("Modifier le style de dégradé")
-                         : reverseChanged  ? (f.reverse ? label("Inversion du dégradé activée") : label("Inversion du dégradé désactivée"))
-                                           : label("Modifier le remplissage en dégradé");
-    liveGradientCommit(layer, f, name);
-}
-
 // Une étape du panneau Actions : un nouveau calque Dégradé, ou les réglages changés du calque Dégradé actif (PhotoCraft,
 // gradient.fill.create et gradient.fill.set)
 bool CanvasWidget::playGradient(const img::atn::Op& op)

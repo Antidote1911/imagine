@@ -119,8 +119,6 @@ signals:
     void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();
     void adjustmentBrushRefreshed();
-    // Dégradé : le style, Inverser ou Simuler ont changé (mode Dégradé : ils modifient le calque Dégradé choisi)
-    void gradientOptionsEdited(bool style, bool reverse, bool dither);
     void artboardBackgroundChosen();
     void artboardSizeChosen(int width, int height); // taille du plan choisi, ou du prochain
     void colorsChanged(); // couleurs de premier plan et d'arrière-plan posées par une option (Pinceau de réglage)

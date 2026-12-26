@@ -767,9 +767,6 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
     connect(optionsBar_, &OptionsBar::mixerCommand, this, [this](const QString& id) { commands_[id]->trigger(); });
-    connect(optionsBar_, &OptionsBar::gradientOptionsEdited, this, [this](bool style, bool reverse, bool dither) {
-        if (CanvasWidget* c = currentCanvas()) c->liveGradientOptionsEdited(style, reverse, dither); // mode Dégradé
-    });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
     connect(optionsBar_, &OptionsBar::artboardBackgroundChosen, this, [this] {
         if (Session* s = idleSession()) s->setArtboardBackground(tools_.artboard.next);
