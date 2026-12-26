@@ -82772,6 +82772,149 @@ private slots:
         }
     }
 
+    // Une colonne ne s'arrête qu'à une bande de 30 pixels des documents, dont les cadres reviennent à leur place ; celle des
+    // calques descend à 208 pixels, toutes les commandes de l'en-tête restant entières (PhotoCraft #28299)
+    void docksLeaveAStrip()
+    {
+        QSettings().remove(QStringLiteral("window"));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (int i = 0; i < 6; ++i) w.newDocument(400, 300, true);
+        auto* manager = w.findChild<ads::CDockManager*>();
+        const auto dock = [&](const char* id) { return manager->findDockWidget(QLatin1String(id)); };
+        auto* page = w.findChild<QWidget*>(QStringLiteral("documentsPage"));
+        QVERIFY(manager && page && dock("layers"));
+        // Le séparateur, dans ce sens, qui a les documents d'un côté et ce panneau de l'autre
+        const auto split = [&](QWidget* panel, Qt::Orientation o) -> QSplitter* {
+            for (QWidget* p = panel; p; p = p->parentWidget())
+                if (auto* s = qobject_cast<QSplitter*>(p); s && s->orientation() == o && s->isAncestorOf(page)) return s;
+            return nullptr;
+        };
+        const auto drag = [&](QSplitter* s, QWidget* panel, QPoint by) {
+            int at = 0;
+            while (at < s->count() && !s->widget(at)->isAncestorOf(panel)) ++at;
+            QSplitterHandle* handle = s->handle(at);
+            const QPoint from = handle->rect().center();
+            QTest::mousePress(handle, Qt::LeftButton, {}, from);
+            const QPoint start = handle->mapToGlobal(from);
+            for (int k = 1; k <= 4; ++k) {
+                QTest::mouseMove(handle, handle->mapFromGlobal(start + by * k / 4));
+                QApplication::processEvents();
+            }
+            QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->mapFromGlobal(start + by));
+            QTest::qWait(30);
+        };
+        const auto frames = [&] {
+            QList<QRect> out;
+            for (QTabWidget* f : w.findChildren<QTabWidget*>(QStringLiteral("documentFrame"))) out << QRect(f->mapTo(&w, QPoint()), f->size());
+            std::sort(out.begin(), out.end(), [](const QRect& a, const QRect& b) { return std::pair(a.y(), a.x()) < std::pair(b.y(), b.x()); });
+            return out;
+        };
+        const auto same = [](const QList<QRect>& a, const QList<QRect>& b) {
+            if (a.size() != b.size()) return false;
+            for (int i = 0; i < a.size(); ++i)
+                if (std::max({std::abs(a[i].left() - b[i].left()), std::abs(a[i].top() - b[i].top()), std::abs(a[i].right() - b[i].right()),
+                              std::abs(a[i].bottom() - b[i].bottom())}) > 2)
+                    return false;
+            return true;
+        };
+
+        w.command(QStringLiteral("window.arrange.sixUp"))->trigger();
+        QTest::qWait(30);
+        const QList<QRect> placed = frames();
+        QCOMPARE(placed.size(), 6);
+        QWidget* layers = dock("layers")->widget();
+        QSplitter* beside = split(layers, Qt::Horizontal);
+        QVERIFY(beside);
+        const int width = page->width();
+        drag(beside, layers, {-2000, 0});
+        QVERIFY2(page->width() > 0 && page->width() < 45, qPrintable(QString::number(page->width())));
+        QCOMPARE(frames().size(), 6);
+        drag(beside, layers, {width - page->width(), 0});
+        QCOMPARE(page->width(), width);
+        QVERIFY(same(frames(), placed));
+
+        // Au-dessous des documents
+        manager->addDockWidget(ads::BottomDockWidgetArea, dock("paths"), manager->centralWidget()->dockAreaWidget());
+        QTest::qWait(50);
+        QWidget* paths = dock("paths")->widget();
+        QSplitter* under = split(paths, Qt::Vertical);
+        QVERIFY(under);
+        const QList<QRect> above = frames();
+        const int height = page->height();
+        drag(under, paths, {0, -2000});
+        QVERIFY2(page->height() > 0 && page->height() < 45, qPrintable(QString::number(page->height())));
+        QCOMPARE(frames().size(), 6);
+        drag(under, paths, {0, height - page->height()});
+        QCOMPARE(page->height(), height);
+        QVERIFY(same(frames(), above));
+
+        // L'en-tête des calques : chaque commande entière, à l'écart des autres
+        const auto controls = [&] {
+            QList<QWidget*> out;
+            QWidget* list = layers->findChild<QListWidget*>();
+            const int top = list->mapTo(layers, QPoint()).y();
+            for (QWidget* c : layers->findChildren<QWidget*>()) {
+                if (!c->isVisible() || list->isAncestorOf(c) || qobject_cast<QComboBox*>(c->parentWidget()) || qobject_cast<QAbstractSpinBox*>(c->parentWidget())) continue;
+                if (qobject_cast<QComboBox*>(c) || qobject_cast<QSpinBox*>(c) || qobject_cast<QToolButton*>(c) || (qobject_cast<QLabel*>(c) && c->mapTo(layers, QPoint()).y() < top)) out << c;
+            }
+            return out;
+        };
+        const auto whole = [&](const char* when) {
+            const QList<QWidget*> all = controls();
+            QVERIFY2(all.size() >= (layers->findChild<QComboBox*>(QStringLiteral("layerFilterKind"))->currentIndex() ? 20 : 25), when);
+            for (int i = 0; i < all.size(); ++i) {
+                const QRect r(all[i]->mapTo(layers, QPoint()), all[i]->size());
+                const QByteArray what = QByteArray(when) + ' ' + all[i]->metaObject()->className() + ' ' + all[i]->objectName().toUtf8() + ' ' + QByteArray::number(r.x()) + ' ' + QByteArray::number(r.width());
+                QVERIFY2(layers->rect().contains(r), what.constData());
+                // Une liste peut abréger son choix ; un bouton ou un intitulé a toute sa place
+                if (!qobject_cast<QComboBox*>(all[i])) QVERIFY2(r.width() >= std::min(all[i]->sizeHint().width(), all[i]->maximumWidth()), what.constData());
+                else QVERIFY2(r.width() >= 90, what.constData());
+                for (int j = i + 1; j < all.size(); ++j)
+                    QVERIFY2(!r.intersects(QRect(all[j]->mapTo(layers, QPoint()), all[j]->size())), what.constData());
+            }
+        };
+        const auto y = [&](const char* name) {
+            auto* c = layers->findChild<QWidget*>(QLatin1String(name));
+            return c->mapTo(layers, c->rect().center()).y();
+        };
+        whole("au départ");
+        for (const char* id : {"color", "swatches", "gradients", "patterns", "properties", "adjustments"}) dock(id)->toggleView(false);
+        QTest::qWait(50);
+        QVERIFY(dock("channels")->dockAreaWidget() == dock("layers")->dockAreaWidget());
+        beside = split(layers, Qt::Horizontal);
+        const auto narrow = [&](int to) { drag(beside, layers, {layers->width() - to, 0}); };
+        narrow(340);
+        QCOMPARE(layers->width(), 340);
+        whole("large");
+        QVERIFY(std::abs(y("fill") - y("lockAutoNest")) < 6 && std::abs(y("layerFilterKind") - y("layerFilterSwitch")) < 6);
+        const int listTop = layers->findChild<QListWidget*>()->y();
+        narrow(100);
+        QVERIFY2(layers->width() > 195 && layers->width() < 215, qPrintable(QString::number(layers->width())));
+        whole("étroite");
+        QVERIFY(y("fill") > y("lockAutoNest") + 15);
+        QVERIFY(layers->findChild<QListWidget*>()->y() > listTop + 60); // les trois lignes en deviennent six
+        for (int kind = 1; kind < 10; ++kind) { // chaque filtre, dont la commande est passée dessous
+            layers->findChild<QComboBox*>(QStringLiteral("layerFilterKind"))->setCurrentIndex(kind);
+            QApplication::processEvents();
+            whole("filtre");
+        }
+        layers->findChild<QComboBox*>(QStringLiteral("layerFilterKind"))->setCurrentIndex(0);
+        narrow(340);
+        whole("élargie");
+        QCOMPARE(layers->findChild<QListWidget*>()->y(), listTop);
+        QVERIFY(std::abs(y("fill") - y("lockAutoNest")) < 6);
+        // Les autres onglets de la colonne tiennent aussi dans cette largeur
+        narrow(100);
+        dock("channels")->setAsCurrentTab();
+        QTest::qWait(30);
+        QVERIFY(dock("channels")->widget()->width() < 215);
+        for (QToolButton* b : dock("channels")->widget()->findChildren<QToolButton*>())
+            if (b->isVisible()) QVERIFY(QRect(QPoint(), dock("channels")->widget()->size()).contains(QRect(b->mapTo(dock("channels")->widget(), QPoint()), b->size())));
+    }
+
     void viewTiles()
     {
         MainWindow w;

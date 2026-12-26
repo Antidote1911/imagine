@@ -1350,7 +1350,10 @@ void MainWindow::createDocks()
     auto* host = new QVBoxLayout(documentsHost_);
     host->setContentsMargins(0, 0, 0, 0);
     host->addWidget(documents_);
+    // Les panneaux peuvent prendre presque toute la place : il reste une bande de 30 pixels (PhotoCraft #28299)
+    documentsHost_->setMinimumSize(30, 30);
     central->setWidget(documentsHost_, ads::CDockWidget::ForceNoScrollArea);
+    central->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
     edgeTimer_ = new QTimer(this);
     edgeTimer_->setInterval(50);
     connect(edgeTimer_, &QTimer::timeout, this, [this] {
@@ -1365,7 +1368,9 @@ void MainWindow::createDocks()
         d->setObjectName(QLatin1String(id));
         d->setWidget(content, ads::CDockWidget::ForceNoScrollArea);
         d->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
-        content->setMinimumSize(std::max(content->minimumWidth(), 250), std::max(content->minimumHeight(), 100));
+        // La colonne des calques, des couches et des tracés va plus bas que les autres (PhotoCraft #28299)
+        const bool narrow = d->objectName() == QLatin1String("layers") || d->objectName() == QLatin1String("channels") || d->objectName() == QLatin1String("paths");
+        content->setMinimumSize(std::max(content->minimumWidth(), narrow ? LayersPanel::kLeastWidth : 250), std::max(content->minimumHeight(), 100));
         docks_.insert(QLatin1String(id), d);
         return d;
     };

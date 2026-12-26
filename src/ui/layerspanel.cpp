@@ -892,6 +892,68 @@ QToolButton* smallButton(const char* icon, const QString& tip, bool enabled)
 
 } // namespace
 
+// La colonne descend à 208 pixels (PhotoCraft #28299). Une ligne de l'en-tête dont les commandes ne tiennent plus entières
+// côte à côte passe sur deux lignes, et revient sur une dès qu'elle a la place.
+void LayersPanel::stackHeader()
+{
+    constexpr int kLeastKind = 90;
+    const auto needs = [](std::initializer_list<const QWidget*> widgets, int gap) {
+        int width = -gap;
+        for (const QWidget* w : widgets) width += gap + (w->minimumWidth() > 0 ? w->minimumWidth() : w->sizeHint().width());
+        return width;
+    };
+    const QMargins m = header_->layout()->contentsMargins();
+    const int room = width() - m.left() - m.right();
+    int kinds = 0, locks = 0;
+    for (const QToolButton* b : kindButtons_) kinds += b->sizeHint().width();
+    for (const QToolButton* b : locks_) locks += b->sizeHint().width();
+
+    const auto move = [](QHBoxLayout* from, QHBoxLayout* to, std::initializer_list<QWidget*> widgets) {
+        for (QWidget* w : widgets) {
+            from->removeWidget(w);
+            to->addWidget(w);
+        }
+    };
+    // La liste du type se rétrécit avant que la ligne ne se coupe en deux
+    const int kindRoom = room - kinds - filterSwitch_->sizeHint().width() - 2 * filterLine_->spacing();
+    filterKind_->setMinimumWidth(std::clamp(kindRoom, kLeastKind, std::max(kLeastKind, filterKind_->sizeHint().width())));
+    if (const bool stack = kindRoom < kLeastKind; stack == (filterMore_->count() == 0)) {
+        if (stack) {
+            move(filterLine_, filterMore_, {filterPages_});
+            filterLine_->setStretchFactor(filterKind_, 1);
+        } else {
+            filterMore_->removeWidget(filterPages_);
+            filterLine_->insertWidget(1, filterPages_, 1);
+            filterLine_->setStretchFactor(filterKind_, 0);
+        }
+    }
+    // Le champ reste à droite, sous celui de la ligne d'avant
+    const auto field = [&move](bool stack, QHBoxLayout* line, QHBoxLayout* more, QWidget* label, QWidget* box) {
+        if (stack != (more->count() == 0)) return;
+        if (stack) {
+            more->addStretch();
+            move(line, more, {label, box});
+        } else {
+            move(more, line, {label, box});
+            delete more->takeAt(0);
+        }
+    };
+    field(needs({blend_, opacityLabel_, opacity_}, blendLine_->spacing()) > room, blendLine_, blendMore_, opacityLabel_, opacity_);
+    field(needs({lockLabel_, fillLabel_, fill_}, lockLine_->spacing()) + locks + lockLine_->spacing() > room, lockLine_, fillMore_, fillLabel_, fill_);
+
+    int buttons = 0, count = 0;
+    for (int i = 0; i < footLine_->count(); ++i)
+        if (const QWidget* w = footLine_->itemAt(i)->widget()) buttons += w->sizeHint().width(), ++count;
+    const QMargins f = footLine_->contentsMargins();
+    if (count > 1) footLine_->setSpacing(std::clamp((width() - f.left() - f.right() - buttons) / (count - 1), 0, footGap_));
+}
+
+void LayersPanel::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (event->size().width() != event->oldSize().width()) stackHeader();
+}
+
 LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
 {
     const QSettings settings;
@@ -912,15 +974,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     // droite active ou désactive le filtrage.
     filterRow_ = new QWidget;
     filterRow_->setObjectName(QStringLiteral("layerFilterRow"));
-    auto* filter = new QHBoxLayout(filterRow_);
-    filter->setContentsMargins(0, 0, 0, 0);
+    auto* filterLines = new QVBoxLayout(filterRow_);
+    filterLines->setContentsMargins(0, 0, 0, 0);
+    filterLines->setSpacing(4);
+    auto* filter = filterLine_ = new QHBoxLayout;
     filter->setSpacing(2);
+    filterLines->addLayout(filter);
+    filterLines->addLayout(filterMore_ = new QHBoxLayout); // vide tant que tout tient sur une ligne
     filterKind_ = new QComboBox;
     filterKind_->setObjectName(QStringLiteral("layerFilterKind"));
     for (const QString& k : {tr("Type"), tr("Nom"), tr("Effet"), tr("Mode"), tr("Attribut"), tr("Couleur"), tr("Objet dynamique"), tr("Sélectionné"),
                              tr("Plan de travail"), tr("Groupe")})
         filterKind_->addItem(k);
     filterKind_->setItemIcon(0, icons::get(QStringLiteral("search")));
+    filterKind_->view()->setMinimumWidth(filterKind_->sizeHint().width()); // le menu garde ses intitulés entiers
     filter->addWidget(filterKind_);
     filterPages_ = new QStackedWidget;
     filterPages_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -1025,23 +1092,27 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     filterRow_->setVisible(QSettings().value(QStringLiteral("layers/showFilters"), true).toBool());
 
     // Ligne 2 : mode de fusion et opacité. Ordre et groupes du menu de Photoshop.
-    auto* blendRow = new QHBoxLayout;
+    auto* blendRow = blendLine_ = new QHBoxLayout;
     blend_ = new QComboBox;
     blend_->setObjectName(QStringLiteral("layerBlendMode"));
     blend_->setToolTip(tr("Définir le mode de fusion du calque"));
     fillBlendModes(blend_);
+    blend_->setMinimumWidth(96);
     opacity_ = new QSpinBox;
     opacity_->setRange(0, 100);
     opacity_->setSuffix(QStringLiteral(" %"));
     opacity_->setFixedWidth(64);
     blendRow->addWidget(blend_, 1);
-    blendRow->addWidget(new QLabel(tr("Opacité :")));
+    blendRow->addWidget(opacityLabel_ = new QLabel(tr("Opacité :")));
     blendRow->addWidget(opacity_);
     head->addLayout(blendRow);
+    head->addLayout(blendMore_ = new QHBoxLayout);
 
     // Ligne 3 : verrous et fond
-    auto* lockRow = new QHBoxLayout;
-    lockRow->addWidget(new QLabel(tr("Verrou :")));
+    auto* lockRow = lockLine_ = new QHBoxLayout;
+    lockRow->addWidget(lockLabel_ = new QLabel(tr("Verrou :")));
+    auto* lockButtons = new QHBoxLayout; // boutons accolés, comme dans PhotoCraft
+    lockButtons->setSpacing(0);
     locks_[0] = smallButton("grid-2x2", tr("Verrouiller les pixels transparents"), true);
     locks_[1] = smallButton("brush", tr("Verrouiller les pixels de l'image"), true);
     locks_[2] = smallButton("move", tr("Verrouiller la position"), true);
@@ -1050,10 +1121,11 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     locks_[4] = smallButton("lock", tr("Tout verrouiller"), true);
     for (QToolButton* b : locks_) {
         b->setCheckable(true);
-        lockRow->addWidget(b);
+        lockButtons->addWidget(b);
     }
+    lockRow->addLayout(lockButtons);
     lockRow->addStretch();
-    lockRow->addWidget(new QLabel(tr("Fond :")));
+    lockRow->addWidget(fillLabel_ = new QLabel(tr("Fond :")));
     fill_ = new QSpinBox;
     fill_->setRange(0, 100);
     fill_->setValue(100);
@@ -1062,6 +1134,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     fill_->setObjectName(QStringLiteral("fill"));
     lockRow->addWidget(fill_);
     head->addLayout(lockRow);
+    head->addLayout(fillMore_ = new QHBoxLayout);
     root->addWidget(header_);
 
     // Qt ne déplace aucune ligne quand seul le retrait change. La session traite donc tous les
@@ -1304,7 +1377,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
 
     // Boutons du bas, dans l'ordre de Photoshop
     footer_ = new QWidget;
-    auto* foot = new QHBoxLayout(footer_);
+    auto* foot = footLine_ = new QHBoxLayout(footer_);
     foot->setContentsMargins(6, 2, 6, 4);
     foot->addStretch();
     link_ = smallButton("link", tr("Lier les calques"), true);
@@ -1329,6 +1402,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     foot->addWidget(add);
     foot->addWidget(remove);
     root->addWidget(footer_);
+    footGap_ = foot->spacing();
+    int locks = lockLabel_->sizeHint().width() + lockRow->spacing();
+    for (const QToolButton* b : locks_) locks += b->sizeHint().width();
+    setMinimumWidth(std::max(kLeastWidth, locks + 12));
 
     opacityCommit_ = new QTimer(this);
     opacityCommit_->setSingleShot(true);

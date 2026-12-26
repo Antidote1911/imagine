@@ -36,6 +36,7 @@ class LayersPanel : public QWidget {
     Q_OBJECT
 public:
     explicit LayersPanel(QWidget* parent = nullptr);
+    static constexpr int kLeastWidth = 208; // largeur minimale de la colonne (PhotoCraft LAYERS_COLUMN_MIN)
     void typeOpacity(int percent, bool fill); // touches de chiffre de la vue
     void setSession(Session* session);
     void refresh() { rebuild(); } // état venu d'ailleurs (fichier lié disparu)
@@ -116,6 +117,7 @@ public:
     bool dropLayers(int row, QPoint pos, bool copy); // dans la liste, y compris à la même place avec un autre retrait
 
 protected:
+    void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override; // calques déposés sur les boutons du bas, pointeur sorti de la liste
 
 signals:
@@ -179,6 +181,12 @@ public:
     static constexpr const char* kLayersMime = "application/x-imagine-layers"; // calques glissés hors du panneau
 private:
     QWidget *header_, *footer_, *filterRow_;
+    void stackHeader();
+    // Les lignes de l'en-tête, et celles qui en reçoivent la fin dans une colonne étroite (vides sinon)
+    class QHBoxLayout *filterLine_ = nullptr, *filterMore_ = nullptr, *blendLine_ = nullptr, *blendMore_ = nullptr, *lockLine_ = nullptr,
+                      *fillMore_ = nullptr, *footLine_ = nullptr;
+    class QLabel *opacityLabel_ = nullptr, *lockLabel_ = nullptr, *fillLabel_ = nullptr;
+    int footGap_ = 0;
     QTimer* opacityCommit_;
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
     QToolButton* locks_[5] = {}; // transparence, image, position, imbrication automatique, tout
