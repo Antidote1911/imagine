@@ -28764,6 +28764,36 @@ private slots:
         l.mask.emplace(0);
         l.mask->pixels.fillRect({10, 10, 20, 40}, {255, 255, 255, 255});
         s->commit(QStringLiteral("Masque"));
+    // Accents et jambages d'une légende entre la vignette et le bas de la case (PhotoCraft 97b9e5b6a2)
+    void contactSheetTallCaption()
+    {
+        ContactSheetSettings st;
+        st.units = 3;
+        st.width = st.height = 400;
+        st.resolution = 72;
+        st.columns = st.rows = 1;
+        st.autoSpacing = false;
+        st.vertical = 60;
+        st.flatten = false;
+        st.fontSize = 60;
+        const ContactSheetLayout l = contactSheetLayout(st);
+        const auto pages = makeContactSheets({{QStringLiteral("ÉÅjg"), QStringLiteral("a"), {}, [](img::Document& d) {
+                                                   d = img::Document(20, 20);
+                                                   d.addLayer("a");
+                                                   d.layer(0).pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+                                                   return true;
+                                               }}}, st);
+        QCOMPARE(int(pages.size()), 1);
+        for (const img::Layer& layer : pages[0].layers())
+            if (layer.text) {
+                const img::Rect ink = img::contentBounds(layer);
+                QVERIFY(!ink.empty());
+                QVERIFY2(ink.y >= l.vs + l.boxH - 1 && ink.bottom() <= l.cellH + 1, qPrintable(QStringLiteral("%1 %2").arg(ink.y).arg(ink.bottom())));
+                return;
+            }
+        QFAIL("pas de légende");
+    }
+
         QVERIFY(c->beginTransform());
         QCOMPARE(w.tools().transform.box, QRectF(10, 10, 60, 40));
         c->cancelTransform();
@@ -82147,6 +82177,29 @@ private slots:
             QVERIFY(dlg->findChild<QWidget*>(QStringLiteral("exportPreview"))->isVisible());
             QVERIFY(dlg->findChild<QLabel*>(QStringLiteral("exportInfo"))->text().contains(QStringLiteral("80 × 60")));
             if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+        // Modifier… : le texte attend Imprimer ou Terminé ; Annuler le laisse, et des blancs autour ne changent rien
+        const std::string first = s->doc().info.description;
+        const auto type = [](PrintDialog& dlg, const QString& text) {
+            QTimer::singleShot(0, [text] {
+                auto* box = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                box->setTextValue(text);
+                box->accept();
+            });
+            dlg.findChild<QPushButton*>(QStringLiteral("printEditDescription"))->click();
+        };
+        type(printer, QStringLiteral("Autre texte"));
+        QCOMPARE(s->doc().info.description, first);
+        printer.reject();
+        QCOMPARE(s->doc().info.description, first);
+        PrintDialog again(&w, s);
+        type(again, QStringLiteral("  %1\n").arg(QString::fromStdString(first)));
+        again.done(2);
+        QCOMPARE(s->doc().info.description, first);
+        PrintDialog last(&w, s);
+        type(last, QStringLiteral("Autre texte"));
+        last.done(2);
+        QCOMPARE(s->doc().info.description, std::string("Autre texte"));
                 dlg->grab().save(shots + QStringLiteral("/exporter-sous.png"));
             // PNG avec transparence, à 50 %
             dlg->findChild<QDoubleSpinBox*>(QStringLiteral("exportScale"))->setValue(50);

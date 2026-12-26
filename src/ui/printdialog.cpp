@@ -735,14 +735,18 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     cornerCrop_ = check(tr("Repères de coupe aux angles"), QStringLiteral("printCornerCrop"), o.settings.marks.cornerCrop);
     centerCrop_ = check(tr("Repères de coupe au centre"), QStringLiteral("printCenterCrop"), o.settings.marks.centerCrop);
     registration_ = check(tr("Repères de montage"), QStringLiteral("printRegistration"), o.settings.marks.registration);
-    // Description : le texte de Fichier › Informations ; Modifier… ouvre cette boîte
+    // Description : le texte de Fichier › Informations. Celui de Modifier… reste dans cette boîte jusqu'à Imprimer ou Terminé
+    pendingDescription_ = descriptionOf(session);
     description_ = check(tr("Description"), QStringLiteral("printDescription"), o.description);
-    description_->setEnabled(!session->doc().info.description.empty());
+    description_->setEnabled(!pendingDescription_.isEmpty());
     auto* editDescription = new QPushButton(tr("Modifier…"));
     editDescription->setObjectName(QStringLiteral("printEditDescription"));
     connect(editDescription, &QPushButton::clicked, this, [this] {
-        runFileInfo(this, session_);
-        description_->setEnabled(!session_->doc().info.description.empty());
+        bool ok = false;
+        const QString text = QInputDialog::getMultiLineText(this, tr("Modifier la description"), tr("Description :"), pendingDescription_, &ok);
+        if (!ok) return;
+        pendingDescription_ = text;
+        description_->setEnabled(!text.isEmpty());
         updatePreview();
     });
     labels_ = check(tr("Etiquettes"), QStringLiteral("printLabels"), o.labels);
@@ -1003,7 +1007,7 @@ QImage PrintDialog::pagePreview() const
         p.setRenderHint(QPainter::Antialiasing);
         p.scale(k, k);
         const QImage image = shownImage(o, o.background);
-        paintPrintPage(p, paper, image, *layout, o, labelOf(session_), descriptionOf(session_));
+        paintPrintPage(p, paper, image, *layout, o, labelOf(session_), pendingDescription_);
     }
     return page;
 }
@@ -1044,6 +1048,18 @@ void PrintDialog::updatePreview()
         p.drawRect(shown.rect().adjusted(0, 0, -1, -1));
     }
     preview_->setPixmap(shown);
+}
+
+// Imprimer et Terminé écrivent la description modifiée, Annuler la laisse ; des blancs autour ne sont pas une modification
+// (PhotoCraft, Print › Edit Description)
+void PrintDialog::done(int result)
+{
+    if (result != QDialog::Rejected && pendingDescription_.trimmed() != descriptionOf(session_).trimmed()) {
+        img::Document::FileInfo info = session_->doc().info;
+        info.description = pendingDescription_.toStdString();
+        session_->setFileInfo(info);
+    }
+    QDialog::done(result);
 }
 
 bool runPrint(QWidget* parent, Session* session)

@@ -71,6 +71,7 @@ public:
     PrintDialog(QWidget* parent, Session* session);
     PrintOptions options() const;
     QImage pagePreview() const; // la feuille telle qu'elle est montrée
+    void done(int result) override;
 
 private:
     void updatePreview();
@@ -96,6 +97,7 @@ private:
     double bleed_ = 0;  // Fond perdu, en points
     double border_ = 0; // Contour, en points
     QColor background_ = Qt::white;
+    QString pendingDescription_;
     bool syncing_ = false;
 };
 
