@@ -4810,6 +4810,7 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
         sub->setChecked(tools_->adjustmentBrush.subtract);
         add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
         object->setChecked(tools_->adjustmentBrush.chooseObject);
+        object->setEnabled(adjBrushChoose_->isEnabled());
         overlay->setChecked(tools_->adjustmentBrush.overlay);
     };
     connect(this, &OptionsBar::changed, bar, sync);
@@ -5473,6 +5474,14 @@ void OptionsBar::setDocumentTarget(Session* session)
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
     showArtHistoryMode();
     showAdjustmentBrushKinds();
+    // « Choisir un objet » demande un calque actif ; sans lui, il s'éteint et un trait peint un nouveau calque (PhotoCraft #28456)
+    const bool choose = !session || session->doc().hasActive();
+    if (adjBrushChoose_->isEnabled() != choose || (!choose && tools_->adjustmentBrush.chooseObject)) {
+        adjBrushChoose_->setEnabled(choose);
+        if (!choose) adjBrushChoose_->setChecked(false);
+        if (!choose) tools_->adjustmentBrush.chooseObject = false;
+        emit adjustmentBrushRefreshed();
+    }
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
 }
 

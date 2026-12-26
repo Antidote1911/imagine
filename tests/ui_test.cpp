@@ -52046,6 +52046,18 @@ private slots:
         QVERIFY(d.layer(2).adjustment->kind == img::Adjustment::Kind::Curves);
         s->setActiveLayer(1);
         QCOMPARE(kind->currentText(), QStringLiteral("Niveaux"));
+        {
+            // Sans calque actif, « Choisir un objet » s'éteint et se grise dans les deux barres (PhotoCraft #28456)
+            auto* object = w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushChooseObject"));
+            object->click();
+            QVERIFY(w.tools().adjustmentBrush.chooseObject);
+            s->deselectLayers();
+            QTRY_VERIFY(!object->isEnabled());
+            QVERIFY(!w.tools().adjustmentBrush.chooseObject && !object->isChecked());
+            if (auto* task = w.findChild<QToolButton*>(QStringLiteral("adjustmentTaskObject"))) QVERIFY(!task->isEnabled() && !task->isChecked());
+            s->setActiveLayer(1);
+            QTRY_VERIFY(object->isEnabled());
+        }
         // Incrustation : les zones révélées du masque actif teintées (affichage seulement)
         auto* overlay = w.findChild<QCheckBox*>(QStringLiteral("adjustmentBrushOverlay"));
         QVERIFY(overlay);
