@@ -499,6 +499,9 @@ struct TransformState {
     void resetWarp();   // la grille plane d'un carreau sur la boîte
     bool leaveWarp();
     bool makeWarp(); // passe en déformation, depuis la transformation du moment
+    // Les pixels qui dépassent d'une boîte plus petite qu'eux (calque vidéo encadré par le canevas) : la grille les prend aussi
+    QRectF content;
+    QRectF warpFrame() const { return placed ? placed->frame : content.united(box); }
 
     // Edition › Déformation de la marionnette : les épingles et les options de la barre ; épingles choisies ; pas
     // annulables propres à la déformation (Ctrl+Z et Ctrl+Maj+Z pendant qu'elle est ouverte, comme dans Photoshop)

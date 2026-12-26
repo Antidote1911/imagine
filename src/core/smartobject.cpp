@@ -858,6 +858,69 @@ P2 through(const Homography& h, P2 p)
     const auto [x, y] = h.apply(p[0], p[1]);
     return {x, y};
 }
+// Un réajustement, pas la grille de quelqu'un : plus fine que le menu n'en propose, ou les 4 × 4 carreaux réguliers sur tout
+// le contenu dont part l'enregistrement en PSD
+bool fittedGrid(const Warp& w, const Box& contents)
+{
+    if (w.style != WarpStyle::Custom || !w.mesh || !w.mesh->valid() || !w.corners.empty()) return false; // un fichier ne garde pas les points d'angle
+    const auto& [us, vs, points] = *w.mesh;
+    if (us.size() > 6 || vs.size() > 6) return true;
+    const std::vector<double> quarters{0, 0.25, 0.5, 0.75, 1};
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6 * (1 + std::abs(b)); };
+    return std::ranges::equal(us, quarters, near) && std::ranges::equal(vs, quarters, near) && std::ranges::equal(w.bounds, contents, near);
+}
+
+// La grille régulière la plus grossière, jusqu'à 5 × 5 carreaux, qui sur la boîte b du document pose le contenu (c, avant
+// la déformation w) placé par place là où w le pose, à un pixel près. Seul le contenu compte : au-delà, w ne dit rien de
+// la grille dont elle vient (PhotoCraft even_grid). Rien s'il n'y en a pas
+std::optional<Warp> evenGrid(const Warp& w, const Homography& place, const Box& c, const Box& b)
+{
+    constexpr int kSamples = 32;
+    constexpr double kTolerance = 1;
+    const double bw = b[2] - b[0], bh = b[3] - b[1];
+    if (!(bw > 0 && bh > 0)) return std::nullopt;
+    std::vector<std::pair<P2, P2>> samples;
+    const auto sample = [&](std::vector<std::pair<P2, P2>>& into, double x, double y) {
+        const P2 p = through(place, {x, y}), at{(p[0] - b[0]) / bw, (p[1] - b[1]) / bh};
+        // Les coins transparents du contenu sortent d'une boîte prise sur ses pixels : aucune grille ne les atteint
+        if (!(at[0] >= 0 && at[0] <= 1 && at[1] >= 0 && at[1] <= 1)) return;
+        const auto [tx, ty] = w.map(x, y);
+        into.emplace_back(at, through(place, {tx, ty}));
+    };
+    for (int j = 0; j <= kSamples; ++j)
+        for (int i = 0; i <= kSamples; ++i) sample(samples, c[0] + (c[2] - c[0]) * i / kSamples, c[1] + (c[3] - c[1]) * j / kSamples);
+    // Un carreau étroit peut tomber entre ces points : la grille se vérifie aussi dans chacun
+    std::vector<std::pair<P2, P2>> checked = samples;
+    const auto quarters = [](const std::vector<double>& k) {
+        std::vector<double> out;
+        for (size_t i = 0; i + 1 < k.size(); ++i)
+            for (const double q : {0.25, 0.5, 0.75}) out.push_back(k[i] + q * (k[i + 1] - k[i]));
+        return out;
+    };
+    const Box& s = w.bounds;
+    for (const double v : quarters(w.mesh->vs))
+        for (const double u : quarters(w.mesh->us)) {
+            const double x = s[0] + u * (s[2] - s[0]), y = s[1] + v * (s[3] - s[1]);
+            if (x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]) sample(checked, x, y);
+        }
+    std::vector<std::pair<size_t, size_t>> grids;
+    for (size_t rows = 1; rows <= 5; ++rows)
+        for (size_t cols = 1; cols <= 5; ++cols) grids.emplace_back(cols, rows);
+    std::ranges::stable_sort(grids, {}, [](const auto& g) { return std::pair{g.first * g.second, std::max(g.first, g.second) - std::min(g.first, g.second)}; });
+    for (const auto& [cols, rows] : grids) {
+        auto mesh = BezierMesh::identity(b, cols, rows).fittedTo(samples);
+        if (!mesh || !std::ranges::all_of(checked, [&](const auto& one) {
+                const P2 got = mesh->eval(one.first[0], one.first[1]);
+                return std::hypot(got[0] - one.second[0], got[1] - one.second[1]) <= kTolerance;
+            }))
+            continue;
+        Warp out;
+        out.bounds = b;
+        out.mesh = std::move(mesh);
+        return out;
+    }
+    return std::nullopt;
+}
 } // namespace
 
 std::optional<StoredWarp> storedWarp(const Layer& l)
@@ -909,11 +972,41 @@ std::optional<StoredWarp> storedWarp(const Layer& l)
     out.plain = BezierMesh::fit([&b](double s, double v) { return P2{b[0] + s * (b[2] - b[0]), b[1] + v * (b[3] - b[1])}; },
                                 grid ? w.mesh->us : one, grid ? w.mesh->vs : one);
     for (P2& p : out.plain.points) p = through(t, p);
-    out.flat = l;
-    sm.steps.resize(last->first);
-    if (!out.overSource) appendStep(sm.steps, t);
-    out.flat.smart = std::make_shared<const SmartObject>(std::move(sm));
-    renderSmartObject(out.flat);
+    const auto flatten = [&l](SmartObject object, size_t steps, const Homography* placed) {
+        Layer flat = l;
+        object.steps.resize(steps);
+        if (placed) appendStep(object.steps, *placed);
+        flat.smart = std::make_shared<const SmartObject>(std::move(object));
+        renderSmartObject(flat);
+        return flat;
+    };
+    if (out.overSource) {
+        // La grille fine d'un fichier : celle dont elle vient, sur la boîte droite des pixels qu'elle déforme
+        Homography before;
+        bool alone = true;
+        for (size_t k = 0; k < last->first; ++k) {
+            const auto* h = std::get_if<Homography>(&sm.steps[k]);
+            alone = alone && h && h->m[1] == 0 && h->m[3] == 0 && h->m[6] == 0 && h->m[7] == 0;
+            if (alone) before = *h * before;
+        }
+        const P2 c0 = through(before, {0, 0}), c1 = through(before, {double(sm.contents->width()), double(sm.contents->height())});
+        const Box c{std::min(c0[0], c1[0]), std::min(c0[1], c1[1]), std::max(c0[0], c1[0]), std::max(c0[1], c1[1])};
+        if (alone && fittedGrid(w, c)) {
+            Layer flat = flatten(sm, last->first, &t);
+            const Rect r = contentBounds(flat);
+            const Box box{double(r.x), double(r.y), double(r.x + r.w), double(r.y + r.h)};
+            if (auto grid = r.empty() ? std::nullopt : evenGrid(w, t, c, box)) {
+                out.warp = std::move(*grid);
+                out.box = box;
+                out.overSource = false;
+                out.flat = std::move(flat);
+                out.plain = BezierMesh::fit([&box](double s, double v) { return P2{box[0] + s * (box[2] - box[0]), box[1] + v * (box[3] - box[1])}; },
+                                            out.warp.mesh->us, out.warp.mesh->vs);
+                return out;
+            }
+        }
+    }
+    out.flat = flatten(std::move(sm), last->first, out.overSource ? nullptr : &t);
     return out;
 }
 

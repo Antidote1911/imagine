@@ -30,6 +30,9 @@ struct BezierMesh {
 
     static BezierMesh identity(Box bounds, size_t cols, size_t rows);
     static BezierMesh fit(const std::function<P2(double, double)>& f, std::vector<double> us, std::vector<double> vs);
+    // Cette grille, ses points déplacés pour envoyer la position normalisée de chaque échantillon sur sa cible, aux moindres
+    // carrés ; un point que les échantillons ne tiennent pas reste où il est. Rien si aucune grille finie n'en sort
+    std::optional<BezierMesh> fittedTo(const std::vector<std::pair<P2, P2>>& samples) const;
     size_t nx() const { return 3 * (us.size() - 1) + 1; }
     size_t ny() const { return 3 * (vs.size() - 1) + 1; }
     bool valid() const;

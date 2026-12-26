@@ -3511,12 +3511,19 @@ void CanvasWidget::endLayerMarquee()
 {
     drag_ = Drag::None;
     // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
-    if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
+    if (const QPointF p = layerMarqueePress_; !layerMarqueeLeft_ && !layerMarqueeAdd_ &&
                                       (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
         session_->deselectLayers();
     recorder::selection(session_->doc(), recorder::Picked{layerMarqueeFrom_, layerMarqueeActive_});
     updateCursorShape();
     update();
+    emit layerMarqueeChanged();
+}
+
+std::optional<QSizeF> CanvasWidget::layerMarqueeSize() const
+{
+    if (drag_ != Drag::LayerMarquee) return std::nullopt;
+    return QSizeF(std::abs(currentDoc_.x() - pressDoc_.x()), std::abs(currentDoc_.y() - pressDoc_.y()));
 }
 
 std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
@@ -3525,7 +3532,7 @@ std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
     if (loneBackground_ && (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee)) {
         const img::Document& doc = session_->doc();
         if (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != loneBackground_) return std::nullopt; // il a changé depuis l'appui
-        return LayerDrag{pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
+        return LayerDrag{drag_ == Drag::LayerMarquee ? layerMarqueePress_ : pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
     }
     if (drag_ == Drag::MoveLayer && !moveBefore_.empty()) return LayerDrag{pressDoc_};
     if (drag_ == Drag::MoveSelected && !session_->grayTarget()) return LayerDrag{pressDoc_, session_->liftedLayer().has_value()};
@@ -3542,7 +3549,8 @@ void CanvasWidget::abandonLayerDrag()
     moved_ = {};
     duplicatePending_ = false;
     if (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee) {
-        drag_ = Drag::None;
+        const bool marquee = std::exchange(drag_, Drag::None) == Drag::LayerMarquee;
+        if (marquee) emit layerMarqueeChanged();
         // Le rectangle de la sélection automatique l'a désélectionné : il redevient le calque choisi, comme un calque qu'elle prend
         if (loneBackground_ && session_->doc().selectedLayers() != std::vector<int>{0}) session_->setActiveLayer(0);
     }
@@ -3609,8 +3617,11 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         layerMarqueeClears_ = clears;
         layerMarqueeFrom_ = session_->doc().selectedLayers();
         layerMarqueeActive_ = session_->doc().activeOrNone();
+        layerMarqueePress_ = pressDoc_;
+        layerMarqueeLeft_ = false;
         drag_ = Drag::LayerMarquee;
         update();
+        emit layerMarqueeChanged();
     };
     // Sélection automatique : le calque sous le pointeur devient actif. Ctrl l'inverse le temps du clic dans l'outil
     // Déplacement ; quand c'est Ctrl qui donne l'outil, l'option est prise telle quelle (PhotoCraft)
@@ -5585,9 +5596,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         const QPointF from = lastPos_;
         const Qt::KeyboardModifiers pressed = pressMods_;
         drag_ = Drag::None;
-        pressOpens_ = true;
-        emit freeTransformRequested();
-        pressOpens_ = false;
+        {
+            const QScopedValueRollback press(pressOpens_, true), controls(controlsOpen_, true);
+            emit freeTransformRequested();
+        }
         if (!isTransforming()) return;
         pointerPress(from, pressure, Qt::LeftButton, pressed, false);
         if (drag_ == Drag::None) return;
@@ -5728,7 +5740,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     case Drag::LayerMarquee: {
         const QPointF was = std::exchange(currentDoc_, toDoc(pos));
-        if (currentDoc_ != was) pickMarqueeLayers();
+        // Barre d'espace seule : le cadre se déplace avec le pointeur, à sa taille, et les calques suivent (PhotoCraft #28545)
+        if (spaceDown_ && !(mods & (Qt::ShiftModifier | Qt::AltModifier))) pressDoc_ += currentDoc_ - was;
+        layerMarqueeLeft_ = layerMarqueeLeft_ || currentDoc_ != layerMarqueePress_;
+        if (currentDoc_ != was) {
+            pickMarqueeLayers();
+            emit layerMarqueeChanged();
+        }
         update();
         break;
     }
@@ -6012,7 +6030,10 @@ void CanvasWidget::pointerRelease()
         // Un simple clic sur une poignée ou dans la bande de rotation ouvre la boîte telle quelle, à tout zoom (PhotoCraft #26897) ;
         // des pixels qui flottent, eux, attendent un glisser
         drag_ = Drag::None;
-        if (moveControl_ != 8 && !session_->hasFloatingPixels()) emit freeTransformRequested();
+        if (moveControl_ != 8 && !session_->hasFloatingPixels()) {
+            const QScopedValueRollback controls(controlsOpen_, true);
+            emit freeTransformRequested();
+        }
         return;
     }
     if (drag_ == Drag::Transform) {
@@ -7521,9 +7542,14 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         if (const img::Layer* l = session_->doc().activeLayer(); l && l->artboard) tools_->transform.zero = QPointF(l->artboard->rect.x, l->artboard->rect.y);
     } else {
         const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
+        const std::optional<QRectF> video = controlsOpen_ && !outline && !placement ? videoControlsFrame() : std::nullopt;
         if (!session_->beginTransform(outline, placement.has_value(), false, !keepFilters && !placement)) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
         tools_->transform.start(placement.value_or(QRectF(frame.value_or(session_->floatingBox()))));
+        if (video) {
+            tools_->transform.start(*video);
+            tools_->transform.content = QRectF(session_->floatingBox());
+        }
         if (session_->transformingSmartObject())
             if (const auto b = session_->smartBox(session_->doc().activeOrNone())) tools_->transform.place(b->first, b->second);
     }
@@ -10615,11 +10641,7 @@ bool CanvasWidget::deleteSelectedPathParts()
         for (const auto& [si, ki] : pathSel_) subs.insert(si);
         img::eraseSubpaths(*p, [&](size_t i) { return subs.contains(static_cast<int>(i)); });
     } else {
-        for (auto it = pathSel_.rbegin(); it != pathSel_.rend(); ++it) {
-            const auto [si, ki] = *it;
-            if (si < static_cast<int>(p->subpaths.size())) img::deleteKnot(p->subpaths[static_cast<size_t>(si)], static_cast<size_t>(ki));
-        }
-        img::dropEmptySubpaths(*p);
+        img::deleteKnotsAndSegments(*p, pathSel_);
     }
     pathSel_.clear();
     penEnd(!p->empty());
@@ -11793,6 +11815,18 @@ void CanvasWidget::paintPaths(QPainter& p)
     p.restore();
 }
 
+// Options de transf. sur un seul calque vidéo vide à l'origine, dont l'image montrée a des pixels : tout le canevas (PhotoCraft
+// #27189). Pas avec une sélection, des calques liés ou un métrage
+std::optional<QRectF> CanvasWidget::videoControlsFrame() const
+{
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    if (!l || !img::isVideo(*l) || !l->video->path.empty() || doc.selectedLayers().size() != 1 || doc.hasSelection() || session_->hasFloatingPixels() ||
+        session_->maskTransformTarget() || !session_->transformMembers().empty() || img::contentBounds(*l).empty())
+        return std::nullopt;
+    return QRectF(session_->docRect());
+}
+
 std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
 {
     // La boîte que la Transformation manuelle ouvrirait sur les calques choisis, à l'écran (PhotoCraft transform_controls.rs)
@@ -11829,6 +11863,7 @@ std::optional<std::array<QPointF, 4>> CanvasWidget::moveControlsBox() const
             return out;
         }
     if (const auto frame = session_->loneTextBox()) r = *frame; // la boîte de Transformation manuelle
+    if (const auto video = videoControlsFrame()) r = *video;
     return std::array<QPointF, 4>{fromDoc(r.topLeft()), fromDoc(r.topRight()), fromDoc(r.bottomRight()), fromDoc(r.bottomLeft())};
 }
 

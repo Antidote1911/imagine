@@ -16027,6 +16027,10 @@ Do you want to continue?</translation>
         <source>Fond du tracé</source>
         <translation>Fill Path</translation>
     </message>
+    <message>
+        <source>En savoir plus</source>
+        <translation>Learn More</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -29089,6 +29093,10 @@ Do you want to continue?</translation>
         <source>Arrière-plan</source>
         <comment>disposition</comment>
         <translation>Send to Back</translation>
+    </message>
+    <message>
+        <source>Nouvelles tranches d&apos;après des calques</source>
+        <translation>New Slices From Layers</translation>
     </message>
 </context>
 <context>

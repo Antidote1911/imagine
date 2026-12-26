@@ -2830,12 +2830,17 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
 }
 
 // Clic sur le nom d'un calque de dégradé : son masque redevient la cible, comme à la création (PhotoCraft, target_on_click) ;
-// les autres remplissages visent toujours le leur
+// les autres remplissages visent toujours le leur. Sur celui d'un plan de travail masqué, son masque aussi
 void LayersPanel::fillNameClicked(int i)
 {
     if (!session_ || i < 0 || i != session_->doc().activeOrNone()) return;
     const img::Layer& l = session_->doc().layer(i);
     if (l.fill && l.mask && !l.shape && l.fill->kind == img::FillContent::Kind::Gradient) session_->setEditingMask(true);
+    // Un plan de travail masqué vise son masque ; la couche de couleur choisie s'en va avant lui (PhotoCraft #28376)
+    if (l.artboard && l.mask) {
+        if (session_->alphaTarget() < 0 && !session_->allColorsTargeted() && !session_->maskView()) session_->selectChannel(-1, false);
+        session_->setEditingMask(true);
+    }
 }
 
 // Clic droit sur « Filtres dynamiques » ou sur un filtre : le menu de Photoshop

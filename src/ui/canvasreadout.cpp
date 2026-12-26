@@ -138,7 +138,10 @@ CanvasWidget::ReadoutRows CanvasWidget::readoutRows() const
         const QRect r = marqueeRect();
         return size(std::max(0, r.width()), std::max(0, r.height()));
     }
-    case Drag::LayerMarquee: return size(std::abs(currentDoc_.x() - pressDoc_.x()), std::abs(currentDoc_.y() - pressDoc_.y()));
+    case Drag::LayerMarquee: {
+        const QSizeF box = layerMarqueeSize().value_or(QSizeF());
+        return size(box.width(), box.height());
+    }
     case Drag::AdjustObject: {
         const double w = std::abs(objEnd_.x() - objStart_.x()), h = std::abs(objEnd_.y() - objStart_.y());
         return w >= 2 && h >= 2 ? size(w, h) : ReadoutRows{};

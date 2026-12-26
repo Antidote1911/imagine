@@ -2783,8 +2783,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.saveACopy"), {[this] { runSave([this] { return saveACopy(currentCanvas()); }); }}},
         {QStringLiteral("file.revert"), {[this] { revert(); }}},
         {QStringLiteral("edit.toggleLastState"), {onSession(&Session::toggleLastState)}},
-        {QStringLiteral("history.stepForward"), {onSession(&Session::redo)}},
-        {QStringLiteral("history.stepBackward"), {onSession(&Session::undo)}},
+        {QStringLiteral("history.stepForward"), {onSession(&Session::stepForward)}},
+        {QStringLiteral("history.stepBackward"), {onSession(&Session::stepBack)}},
         {QStringLiteral("file.save"), {[this] { runSave([this] { return save(currentCanvas()); }); }}},
         {QStringLiteral("file.saveAll"), {[this] { saveAll(); }}},
         {QStringLiteral("file.saveAs"), {[this] { runSave([this] { return saveAs(currentCanvas()); }); }}},
@@ -4217,7 +4217,21 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
             c->centerOn({axis(srcCenter.x(), srcSize.width(), size.width()), axis(srcCenter.y(), srcSize.height(), size.height())});
             c->keepInEdges(); // PhotoCraft
         }
-        if (rotation) c->setViewAngle(src->viewAngle());
+        if (!rotation) continue;
+        if (location) {
+            c->setViewAngle(src->viewAngle());
+            continue;
+        }
+        // Rotation seule : la vue tourne autour du centre de son image, qui reste à sa place à l'écran. Hors de vue, il
+        // vient au milieu, même quand l'angle est déjà le bon (PhotoCraft #28288)
+        const QPointF image(c->session()->doc().width() / 2.0, c->session()->doc().height() / 2.0);
+        const auto onScreen = [&] { return c->viewRotation().map(c->fromDoc(image)); };
+        const QPointF before = onScreen();
+        const bool visible = !c->awaitsFit() && QRectF(c->rect()).contains(before);
+        if (visible && c->viewAngle() == src->viewAngle()) continue;
+        c->setViewAngle(src->viewAngle());
+        if (visible) c->panBy(before - onScreen());
+        else c->centerOn(image);
     }
 }
 
@@ -6713,9 +6727,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::hoverChanged, this, [this, canvas](std::optional<QPointF> at) {
         if (canvas == currentCanvas()) updateInfoPointer(at);
     });
-    connect(canvas, &CanvasWidget::cropMoved, this, [this, canvas] {
-        if (canvas == currentCanvas()) updateInfoSize();
-    });
+    for (auto signal : {&CanvasWidget::cropMoved, &CanvasWidget::layerMarqueeChanged})
+        connect(canvas, signal, this, [this, canvas] {
+            if (canvas == currentCanvas()) updateInfoSize();
+        });
     // La boîte de transformation a sa propre aide : elle suit aussi son ouverture et sa fermeture au clavier
     for (auto signal : {&CanvasWidget::infoHintChanged, &CanvasWidget::transformChanged})
         connect(canvas, signal, this, [this, canvas] {
@@ -8050,24 +8065,35 @@ QString MainWindow::strokePathRefusal(const Session* s) const
     return l && !l->visible ? tr("Impossible de tracer le contour : le calque cible est masqué.") : QString();
 }
 
+// La question des outils de peinture sur un texte ou un objet dynamique. En savoir plus ouvre la documentation et laisse le
+// document tel quel (PhotoCraft #28508)
+bool MainWindow::askRasterize(const QString& question)
+{
+    QMessageBox box(QMessageBox::Question, tr("Imagine"), question, QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("rasterizeBox"));
+    box.setDefaultButton(QMessageBox::Ok);
+    const QAbstractButton* more = box.addButton(tr("En savoir plus"), QMessageBox::HelpRole);
+    box.exec();
+    if (box.clickedButton() == more)
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Antidote1911/imagine/blob/HEAD/docs/") +
+                                       (i18n::english() ? QStringLiteral("features.md") : QStringLiteral("features.fr.md"))));
+    return box.clickedButton() == box.button(QMessageBox::Ok);
+}
+
 bool MainWindow::canPaint(Session* s)
 {
     if (s->alphaTarget() >= 0) return true; // une couche alpha ou le mode Masque : le calque actif n'est pas touché (PhotoCraft edits_channel)
     const img::Layer* layer = s->doc().activeLayer();
     if (layer && layer->text && !s->editingMask()) {
         // Comme dans Photoshop : le texte doit devenir des pixels avant d'être peint
-        if (QMessageBox::question(this, tr("Imagine"), tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"),
-                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
-            return false;
+        if (!askRasterize(tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"))) return false;
         s->rasterizePart(Session::RasterizePart::Text);
         layer = s->doc().activeLayer();
     }
     if (layer && layer->smart && !s->editingMask()) {
         // Comme le texte : un objet dynamique doit devenir des pixels avant d'être peint (message de PhotoCraft)
-        if (QMessageBox::question(this, tr("Imagine"),
-                                  tr("Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. "
-                                     "Pixelliser l'objet dynamique ?"),
-                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+        if (!askRasterize(tr("Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. "
+                             "Pixelliser l'objet dynamique ?")))
             return false;
         s->rasterizePart(Session::RasterizePart::SmartObject);
         layer = s->doc().activeLayer();
@@ -11705,8 +11731,8 @@ void MainWindow::updateTaskBar()
             }
         } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
                                                            !s->inQuickMask() && d.selectedLayers().size() == 1 &&
-                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || l->artboard ||
-                                                            (l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Pattern))) { // motif et plan de travail aussi (#28375)
+                                                           ((l->hasPixels() && !l->text && !l->smart && !img::isVideo(*l)) || l->isAdjustment() || (l->group && !l->frame) ||
+                                                            (l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Pattern))) { // motif, plan de travail (#28375) et groupe (#28518) aussi
             // Un calque vidéo garde la barre d'image, masque ciblé ou non (PhotoCraft #19743)
             // Masque de fusion ciblé d'un calque de pixels ou de réglage seul sélectionné, sans sélection : centrée sous l'image
             kind = QStringLiteral("mask");
@@ -14518,7 +14544,7 @@ void MainWindow::startTransform(int mode, bool controls)
                                                                                          : tr("Transformation impossible : des calques liés sont verrouillés."));
         return;
     }
-    if (!convertVideoForTransform()) return;
+    if (!controls && !convertVideoForTransform()) return; // les poignées transforment son image telle quelle (PhotoCraft #27189)
     // Un groupe ou plusieurs calques : tous leurs calques se transforment
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         // La Déformation ne prend qu'un calque (PhotoCraft #18500, #25371) : la commande est grisée, le raccourci ne fait rien
@@ -14899,6 +14925,8 @@ void MainWindow::updateInfoSize()
     } else if (s && s->doc().hasSelection()) {
         const img::Rect b = s->doc().selection().bounds();
         size = QSizeF(b.w, b.h);
+    } else if (c && c->session() == s) {
+        size = c->layerMarqueeSize(); // le cadre de l'outil Déplacement qui choisit des calques (PhotoCraft #28548)
     }
     infoPanel_->setAreaSize(size);
 }
@@ -15058,7 +15086,7 @@ void MainWindow::updateActions()
         case Toggle::Redo: label = tr("Rétablir %1").arg(QString::fromStdString(s->history().label(s->history().index() + 1))); break;
         }
         toggle->setText(label.replace(u'&', QStringLiteral("&&")));
-    } else toggle->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
+    } else toggle->setEnabled(s && !s->undoOrRedoLast() && (s->history().canUndo() || s->history().canRedo()));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
@@ -15261,7 +15289,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("file.generate.imageAssets")]->setChecked(s && s->imageAssets());
     {
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-        commands_[QStringLiteral("layer.newLayerBasedSlice")]->setEnabled(l && l->hasPixels() && !img::contentBounds(*l).intersected(s->doc().bounds()).empty());
+        commands_[QStringLiteral("layer.newLayerBasedSlice")]->setEnabled(l && l->hasPixels() && s->canSliceLayer(*l) && !img::contentBounds(*l).intersected(s->doc().bounds()).empty());
     }
     if (s) {
         int user = 0;
