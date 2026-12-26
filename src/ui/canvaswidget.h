@@ -1759,6 +1759,9 @@ public:
     size_t magneticAnchors() const { return magnetic_ ? magnetic_->anchors().size() : 0; }
 private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
+    bool lineMarquee() const; // rangée ou colonne d'un pixel
+    bool lineSelected(const QRect& line) const;
+    bool outlineDragged_ = false; // le contour a bougé depuis l'appui
     bool outlineTool() const;
     std::vector<img::Layer> moveBefore_; // les calques à l'appui de l'outil Déplacement, pour abandonner le geste
     int moveActive_ = -1;

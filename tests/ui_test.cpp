@@ -1326,8 +1326,8 @@ private slots:
         w.setTool(Tool::SingleColumnMarquee);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 20));
         QCOMPARE(bounds(), QRect(50, 0, 1, 300));
-        // Glisser : la colonne suit le pointeur et se pose au relâchement
-        drag(at(50, 20), at(120, 80));
+        // Glisser hors de la sélection : la colonne suit le pointeur et se pose au relâchement
+        drag(at(70, 20), at(120, 80));
         QCOMPARE(bounds(), QRect(120, 0, 1, 300));
 
         // L prend le premier outil du groupe, le Pinceau de sélection (ordre de PhotoCraft) ; Maj + L passe au Lasso
@@ -18600,6 +18600,99 @@ private slots:
             QCOMPARE(drag(moving, k.dx, k.dy), k.want);
             while (s->history().index() > start) s->undo();
         }
+    }
+
+    // Rangée, colonne et Soustraire (PhotoCraft #33023, #18174, #33059, #18176)
+    void lineMarqueeMovesAndSubtractStarts()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        QTRY_VERIFY(c->width() > 300);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        ViewExtras extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        const auto at = [&](QPointF p) { return c->fromDoc(p); };
+        const auto send = [&](QEvent::Type type, QPointF docPos) {
+            const QPointF p = at(docPos);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        const auto drag = [&](QPointF from, QPointF to) {
+            send(QEvent::MouseButtonPress, from);
+            if (from != to) send(QEvent::MouseMove, to);
+            send(QEvent::MouseButtonRelease, to);
+        };
+        const auto bounds = [&] {
+            const img::Rect r = s->doc().selection().bounds();
+            return QRect(r.x, r.y, r.w, r.h);
+        };
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        for (const Tool tool : {Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
+            const bool row = tool == Tool::SingleRowMarquee;
+            w.setTool(tool);
+            const auto line = [&](int k) { return row ? QRect(0, k, 300, 1) : QRect(k, 0, 1, 200); };
+            const auto point = [&](double k) { return row ? QPointF(150.5, k) : QPointF(k, 100.5); };
+            const auto select = [&](int k) {
+                s->combineSelection(img::Mask::rect(300, 200, {line(k).x(), line(k).y(), line(k).width(), line(k).height()}), img::Mask::Op::Replace, QStringLiteral("essai"));
+            };
+            // Un glisser depuis la ligne choisie la déplace ; un pixel à côté, il en pose une autre
+            for (const double press : {69.5, 70.5, 71.5}) {
+                select(70);
+                const int before = s->history().index();
+                drag(point(press), point(press) + QPointF(30, 20));
+                if (press == 70.5) QCOMPARE(bounds(), row ? QRect(30, 90, 270, 1) : QRect(100, 20, 1, 180));
+                else QCOMPARE(bounds(), line(static_cast<int>(press) + (row ? 20 : 30)));
+                QCOMPARE(s->history().index(), before + 1);
+            }
+            // Un clic sur la ligne choisie désélectionne, en un état ; un glisser revenu à son départ garde tout
+            select(70);
+            int before = s->history().index();
+            drag(point(70.5), point(70.5));
+            QVERIFY(!s->doc().hasSelection());
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+            QCOMPARE(bounds(), line(70));
+            send(QEvent::MouseButtonPress, point(70.5));
+            send(QEvent::MouseMove, point(110.5));
+            send(QEvent::MouseMove, point(70.5));
+            send(QEvent::MouseButtonRelease, point(70.5));
+            QCOMPARE(bounds(), line(70));
+            // Une ligne qui traverse la sélection sans être choisie en entier se pose
+            s->combineSelection(img::Mask::rect(300, 200, {100, 60, 80, 60}), img::Mask::Op::Replace, QStringLiteral("essai"));
+            drag(point(110.5), point(110.5));
+            QCOMPARE(bounds(), line(110));
+            // Intersection sans sélection : une nouvelle
+            s->deselect();
+            w.tools().selectionOp = img::Mask::Op::Intersect;
+            drag(point(40.5), point(40.5));
+            QCOMPARE(bounds(), line(40));
+            w.tools().selectionOp = img::Mask::Op::Replace;
+        }
+        // Soustraire sans sélection : une nouvelle, et l'option reste
+        for (const Tool tool : {Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleColumnMarquee}) {
+            s->deselect();
+            w.setTool(tool);
+            w.tools().selectionOp = img::Mask::Op::Subtract;
+            drag({20.0, 10.0}, {60.0, 40.0});
+            QCOMPARE(bounds(), tool == Tool::SingleColumnMarquee ? QRect(60, 0, 1, 200) : QRect(20, 10, 40, 30));
+            QCOMPARE(w.tools().selectionOp, img::Mask::Op::Subtract);
+            QVERIFY(label() != QStringLiteral("Désélectionner"));
+        }
+        w.tools().selectionOp = img::Mask::Op::Replace;
+        // La Pipette garde la couleur d'un calque de réglage choisi, et ne prend pas un gris (#32923)
+        s->deselect();
+        s->doc().layer(0).pixels.fillRect({0, 0, 300, 200}, {255, 0, 0, 255});
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        s->setEditingMask(false);
+        w.setTool(Tool::Eyedropper);
+        drag({150.0, 100.0}, {150.0, 100.0});
+        QCOMPARE(w.tools().foreground.rgb(), QColor(0, 255, 255).rgb());
     }
 
     void smartGuideDistances()

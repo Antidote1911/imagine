@@ -2593,7 +2593,7 @@ static QCursor outlineCursor()
 
 bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
 {
-    if (!outlineTool() || polygon_ || opFor(mods) != img::Mask::Op::Replace || !session_->doc().hasSelection()) return false;
+    if ((!outlineTool() && !lineMarquee()) || polygon_ || opFor(mods) != img::Mask::Op::Replace || !session_->doc().hasSelection()) return false;
     const img::Document& doc = session_->doc();
     const int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
     return doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128;
@@ -3999,6 +3999,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         outlineStart_ = session_->doc().selection();
         moveBounds_ = outlineStart_.bounds();
         moved_ = {};
+        outlineDragged_ = false;
+        currentDoc_ = snapPoint(docPos);
         drag_ = Drag::MoveOutline;
         updateCursorShape();
         return;
@@ -5904,6 +5906,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
         else session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
         moved_ = total;
+        outlineDragged_ = outlineDragged_ || !total.isNull();
         break;
     }
     case Drag::None:
@@ -5955,7 +5958,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         updateCursorShape();
     if ((tools_->tool == Tool::Count || (ToolState::typeTool(tools_->tool) && !text_) || (outlineTool() && !(mods & Qt::ControlModifier))) && drag_ == Drag::None) updateCursorShape();
     // Un repère survolé avec Ctrl garde son curseur
-    else if ((otherCursorFollows() || outlineTool()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
+    else if ((otherCursorFollows() || outlineTool() || lineMarquee()) && drag_ == Drag::None && !spaceDown_ && cursor().shape() != Qt::SplitHCursor && cursor().shape() != Qt::SplitVCursor) updateCursorShape();
     // Alt tenu avec un outil de forme : la Pipette vient et part avec les pixels à prélever
     else if (ToolState::shapeTool(tools_->tool) && (mods & Qt::AltModifier) && drag_ == Drag::None && !spaceDown_) updateCursorShape();
     syncObjectFinder();
@@ -6396,6 +6399,10 @@ void CanvasWidget::pointerRelease()
         if (!moved_.isNull()) {
             session_->endMoveOutline();
             recordMove(moved_, recorder::Op::Outline);
+        } else if (lineMarquee() && !outlineDragged_) { // un clic, pas un glisser revenu à son départ
+            dragOp_ = img::Mask::Op::Replace;
+            if (lineSelected(marqueeRect())) dropSelection();
+            else finishMarquee();
         }
         outlineStart_ = {};
         break;
@@ -6506,6 +6513,18 @@ void CanvasWidget::finishObjectSelect()
         }
         recorder::add({.kind = recorder::Kind::ObjectSelect, .v = {double(objOp_), double(flags)}, .text = img::atn::pointsText(at)});
     }
+}
+
+bool CanvasWidget::lineMarquee() const { return tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee; }
+
+// Une rangée ou une colonne déjà choisie en entier : un clic dessus désélectionne (PhotoCraft #18174)
+bool CanvasWidget::lineSelected(const QRect& line) const
+{
+    const img::Mask& mask = session_->doc().selection();
+    for (int y = line.top(); y <= line.bottom(); ++y)
+        for (int x = line.left(); x <= line.right(); ++x)
+            if (mask.at(x, y) < 128) return false;
+    return true;
 }
 
 bool CanvasWidget::outlineTool() const
@@ -6688,6 +6707,9 @@ void CanvasWidget::finishMarquee()
         if (dragOp_ == img::Mask::Op::Replace) dropSelection();
         return;
     }
+    // Rien de sélectionné : Soustraire fait une nouvelle sélection (PhotoCraft #33059), et Intersection aussi pour une rangée ou
+    // une colonne (#18176)
+    if (!doc.hasSelection() && (dragOp_ == img::Mask::Op::Subtract || (dragOp_ == img::Mask::Op::Intersect && lineMarquee()))) dragOp_ = img::Mask::Op::Replace;
     const img::Mask shape = tools_->tool == Tool::EllipseMarquee
                                 ? img::Mask::ellipse(doc.width(), doc.height(), static_cast<float>(r.x()), static_cast<float>(r.y()),
                                                      static_cast<float>(r.x() + r.width()), static_cast<float>(r.y() + r.height()), tools_->selectionSettings().antialias)
