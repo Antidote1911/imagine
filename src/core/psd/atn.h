@@ -39,6 +39,8 @@ inline constexpr const char* kGroupAndContents = "x:group=1";
 inline constexpr const char* kGroupOnly = "x:group=0";
 // Nouveau groupe posé sous le calque actif (Ctrl + clic sur le bouton du panneau)
 inline constexpr const char* kGroupBelow = "x:below";
+// Calque par Copier qui prend les pixels sélectionnés d'une forme au lieu de la forme entière (PhotoCraft #27743)
+inline constexpr const char* kSelectedPixels = "x:pixels";
 inline constexpr const char* kModeFlatten = "x:flatten"; // changer de mode en aplatissant l'image
 
 // Taille de l'image et Taille de la zone de travail dépendent du document où l'action se joue : leurs réglages sont gardés

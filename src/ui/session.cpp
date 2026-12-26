@@ -8963,17 +8963,26 @@ int Session::flattenAllMasks()
     return n;
 }
 
-bool Session::layerVia(bool cut, img::Rgba8 background)
+bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer) return false;
-    const QString label = cut ? tr("Calque par Couper") : tr("Calque par Copier");
-    if (!doc_.hasSelection() && !cut) {
+    const bool wholeShape = doc_.hasSelection() && !cut && !pixels && layer->shape && doc_.selectedLayers().size() == 1;
+    const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : tr("Calque par Copier");
+    if ((!doc_.hasSelection() || wholeShape) && !cut) {
         if (!doc_.duplicateSelected(copySuffix())) return false;
+        if (wholeShape) doc_.activeLayer()->locks = 0;
         emit layersChanged();
         emit pixelsChanged(docRect());
         commit(label);
         return true;
+    }
+    std::optional<img::Layer> drawn; // une forme n'a pas de pixels à elle : ceux qu'elle montre
+    if (layer->shape && !cut) {
+        drawn = *layer;
+        if (drawn->fill) img::rasterizeFill(*drawn, doc_.bounds());
+        img::rasterizeShapeStroke(*drawn, doc_.bounds());
+        layer = &*drawn;
     }
     if (!layer->hasPixels() || (cut && layer->pixelsLocked())) return false;
     const img::Mask sel = doc_.selection();

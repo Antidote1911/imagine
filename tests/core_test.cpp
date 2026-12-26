@@ -24608,6 +24608,26 @@ static void testActionsAtn()
         }
     }
 
+    {
+        // Calque par Copier : l'évènement qui nomme les pixels sélectionnés garde cette sorte de copie (PhotoCraft #27743)
+        const auto make = [&](bool copy) {
+            Descriptor d;
+            d.with("Nw  ", Value::obj(Descriptor("Lyr "))).with("Usng", Value::enumeration("ArSl", "Slct"));
+            if (copy) d.with("Cpy ", Value::boolean(true));
+            return one(item("Mk  ", d));
+        };
+        CHECK(make(true).command == "layer.new.layerViaCopy" && make(true).values == std::vector<std::string>{atn::kSelectedPixels});
+        CHECK(make(false).command == "layer.new.layerViaCut" && make(false).values.empty());
+        for (const auto& values : {std::vector<std::string>{atn::kSelectedPixels}, {}}) {
+            ActionStep s;
+            s.command = "layer.new.layerViaCopy";
+            s.values = values;
+            atn::Report written;
+            const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+            CHECK(written.own.empty() && back.size() == 1 && back[0].actions[0].steps[0].command == s.command && back[0].actions[0].steps[0].values == values);
+        }
+    }
+
     // Contracter et Étendre gardent le choix « aux limites de la zone de travail » dans les deux sens (PhotoCraft #26973, #26985)
     for (const char* command : {"select.modify.contract", "select.modify.expand"})
     for (const auto& values : {std::vector<std::string>{"s:7", "b:1"}, {"s:7", "b:0"}, {"s:7"}}) {

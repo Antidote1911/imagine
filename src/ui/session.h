@@ -519,8 +519,9 @@ public:
     static const char* maskOpIcon(img::MaskOp op);
     // Calque › Nouveau › Calque par Copier / par Couper (règles de PhotoCraft) : les pixels sélectionnés (sans
     // sélection, tout le calque) vont sur un nouveau calque au-dessus, et la sélection est désactivée. Sans
-    // sélection, « par Copier » duplique le calque. Faux si la zone sélectionnée est vide.
-    bool layerVia(bool cut, img::Rgba8 background);
+    // sélection, « par Copier » duplique le calque ; une forme seule est copiée entière, encore modifiable, et la
+    // sélection reste, sauf si `pixels` demande ses pixels (PhotoCraft #27743). Faux si la zone sélectionnée est vide.
+    bool layerVia(bool cut, img::Rgba8 background, bool pixels = false);
     // Fichier › Scripts : rend le nombre de calques supprimés ou de masques aplatis (rien : pas d'état d'historique)
     int deleteEmptyLayers();
     int flattenAllMasks();

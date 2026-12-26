@@ -14464,6 +14464,11 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         changeMode(to->second, false, true);
         return true;
     }
+    if (step.values[0] == img::atn::kSelectedPixels) { // Calque par Copier d'après les pixels sélectionnés, même d'une forme
+        Session* s = idleSession();
+        updateActions();
+        return s && commands_.value(QStringLiteral("layer.new.layerViaCopy"))->isEnabled() && s->layerVia(false, {}, true);
+    }
     if (step.values[0] == img::atn::kGroupBelow) {
         if (step.dialog) return std::nullopt; // sa boîte s'ouvre
         Session* s = idleSession();
@@ -18572,8 +18577,10 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                          if (QAction* a = commands_.value(QStringLiteral("paths.makeWorkPath"))) a->trigger();
                      }, commands_.contains(QStringLiteral("paths.makeWorkPath")) && commands_[QStringLiteral("paths.makeWorkPath")]->isEnabled()});
         sep();
-        cmd("layer.new.layerViaCopy");
-        cmd("layer.new.layerViaCut");
+        // Les quatre rectangles et ellipses disent la forme, quand elle est seule choisie (PhotoCraft #27743)
+        const bool shape = tools_.marquee() && d.activeLayer() && d.activeLayer()->shape && d.selectedLayers().size() == 1;
+        cmd("layer.new.layerViaCopy", shape ? tr("Calque de forme par Copier") : QString());
+        cmd("layer.new.layerViaCut", shape ? tr("Calque de forme par Couper") : QString());
         cmd("layer.new.layer");
         sep();
         if (tool == Tool::Type && d.activeLayer() && d.activeLayer()->text) v.push_back({QString(), tr("Transformation manuelle"), {}, false}); // grisée, comme dans PhotoCraft

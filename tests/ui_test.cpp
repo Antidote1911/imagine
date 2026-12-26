@@ -35269,6 +35269,50 @@ private slots:
         for (CanvasWidget* c : {canvas, other}) c->session()->setUnsaved(false);
     }
 
+    // Calque par Copier sur une forme avec une sélection : la forme entière, encore modifiable (PhotoCraft #27743)
+    void shapeLayerViaCopy()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(64, 64, true)->session();
+        img::Document& d = s->doc();
+        const int shape = s->newShapeLayer(img::rectShape(10, 10, 40, 40), {255, 0, 0, 255}, QStringLiteral("Carré"));
+        s->commit(QStringLiteral("Forme"));
+        const std::string name = d.layer(shape).name;
+        const img::Mask selection = img::Mask::rect(64, 64, {15, 15, 10, 10});
+        s->combineSelection(selection, img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const auto labels = [&](Tool tool) {
+            w.setTool(tool);
+            QStringList out;
+            for (const auto& it : w.canvasContextItems({20, 20}))
+                if (it.id.startsWith(QStringLiteral("layer.new.layerVia"))) out << (it.label.isEmpty() ? w.command(it.id)->text() : it.label);
+            return out;
+        };
+        const QStringList plain{QStringLiteral("Calque par Copier"), QStringLiteral("Calque par Couper")};
+        const QStringList named{QStringLiteral("Calque de forme par Copier"), QStringLiteral("Calque de forme par Couper")};
+        for (Tool t : {Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) QCOMPARE(labels(t), named);
+        QCOMPARE(labels(Tool::Lasso), plain);
+        d.layer(shape).locks = img::LockPosition;
+        const int before = s->history().index();
+        w.command(QStringLiteral("layer.new.layerViaCopy"))->trigger();
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(before + 1)), named[0]);
+        QCOMPARE(d.active(), shape + 1);
+        QVERIFY(d.activeLayer()->shape && d.activeLayer()->name == name + " copie" && !d.activeLayer()->locks);
+        QVERIFY(d.activeLayer()->bounds() == d.layer(shape).bounds());
+        QVERIFY(d.hasSelection() && d.selection().bounds() == selection.bounds());
+        // Plusieurs calques choisis : les pixels du calque actif, et les noms ordinaires
+        s->setLayerSelection({shape, shape + 1}, shape + 1);
+        QCOMPARE(labels(Tool::RectMarquee), plain);
+        s->setLayerSelection({shape}, shape);
+        // L'étape d'une action qui nomme les pixels sélectionnés les prend aussi à la forme
+        QVERIFY(w.findChild<ActionsPanel*>()->playSteps({img::ActionStep{.command = "layer.new.layerViaCopy", .values = {img::atn::kSelectedPixels}}}));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), plain[0]);
+        QVERIFY(!d.activeLayer()->shape && !d.hasSelection());
+        QCOMPARE(d.activeLayer()->pixels.pixel(20 - d.activeLayer()->x, 20 - d.activeLayer()->y), (img::Rgba8{255, 0, 0, 255}));
+        QCOMPARE(d.activeLayer()->pixels.pixel(30 - d.activeLayer()->x, 30 - d.activeLayer()->y).a, 0);
+    }
+
     void moveSelectionOutline()
     {
         MainWindow w;

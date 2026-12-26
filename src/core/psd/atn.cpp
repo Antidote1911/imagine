@@ -1246,6 +1246,9 @@ Mapped newDocumentStep(const Descriptor& d)
 Mapped newObjectStep(const Descriptor& d, const Descriptor& fresh)
 {
     if (fresh.classId == "Lyr " && only(d, {"Nw  "})) return newLayerStep(fresh);
+    // L'évènement nomme les pixels sélectionnés : la copie les prend aussi à une forme (PhotoCraft #27743)
+    if (fresh.classId == "Lyr " && fresh.items.empty() && only(d, {"Nw  ", "Usng", "Cpy "}) && d.enumValue("Usng") == "Slct")
+        return d.flag("Cpy ", false) ? Mapped{stepOf("layer.new.layerViaCopy", {kSelectedPixels})} : Mapped{stepOf("layer.new.layerViaCut")};
     if (fresh.classId == "AdjL" && only(d, {"Nw  "})) return adjustmentLayerStep(fresh);
     if (fresh.classId == "Dcmn" && only(d, {"Nw  ", "DocI"})) return newDocumentStep(fresh);
     if (fresh.classId == "Chnl" && only(d, {"Nw  "})) {
@@ -2745,6 +2748,11 @@ std::optional<Event> settingsEvent(const ActionStep& s)
     const auto o = op(s.values);
     // Groupe et copie d'un calque, au nom donné ou à celui de Photoshop
     if (s.command == "layer.new.group" && !s.values.empty() && s.values[0] == kGroupBelow) return std::nullopt; // Photoshop le poserait au-dessus
+    if (s.command == "layer.new.layerViaCopy" && !s.values.empty() && s.values[0] == kSelectedPixels) {
+        Descriptor d;
+        d.with("Nw  ", Value::obj(Descriptor("Lyr "))).with("Usng", Value::enumeration("ArSl", "Slct")).with("Cpy ", Value::boolean(true));
+        return Event{"Mk  ", "make", "Make", std::move(d)};
+    }
     if (s.command == "layer.new.group" || s.command == "layer.duplicate") {
         const bool group = s.command == "layer.new.group", named = !s.values.empty() && s.values[0].starts_with("l:");
         Descriptor d;
