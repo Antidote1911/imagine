@@ -4878,6 +4878,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     plan.erase = erases && !mask && !keepAlpha && !history;
     plan.keepAlpha = keepAlpha;
     plan.lab8 = pencil && !mask && session_->allColorsTargeted();
+    plan.channelMultiply = pencil && !mask && !session_->allColorsTargeted() && std::popcount(session_->colorTarget()) > 1 && (dc.format.mode == img::ColorMode::Cmyk || dc.format.mode == img::ColorMode::Lab) &&
+                           dc.format.sample != img::SampleType::F32;
     if (dynamicGray) plan.target = componentGray ? session_->pencilComponentColors() : session_->pencilMaskColors();
     if (component >= 0 && !componentGray) {
         plan.level = [color = dc, component, raw = toToolColor(tools_->foreground), one = !brush.colorDynamics.enabled](const img::ToolColor& c) {

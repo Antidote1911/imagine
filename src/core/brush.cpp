@@ -958,6 +958,8 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const PaintColor&
         if (px[n - 1] <= 0) std::fill_n(px, n, 0.f);
     } else if (replace_ && source_ && !preserve_ && s_.mode == BlendMode::Normal) {
         mixPixel(*exact_, px, color.native.data(), k);
+    } else if (channelMultiply_ && s_.mode == BlendMode::Multiply) {
+        paintPixelMultiply(*exact_, px, color, k, preserve_);
     } else {
         // Sous la pleine force, les huit modes à règle de Fond dosent la couleur avant la fusion ; un document 32 bits estompe la
         // fusion finie (PhotoCraft #31888)

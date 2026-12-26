@@ -43,6 +43,9 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& src, float 
 // Remplir et Contour dans un des huit modes à règle de Fond : fill (opacité × couverture, sous 1) entre dans le mélange ;
 // keepAlpha : l'alpha de px reste, la couleur est celle que prendrait un pixel opaque (PhotoCraft #27894)
 void paintPixelFill(const DocumentColor& c, float* px, const PaintColor& src, float fill, BlendMode mode, bool keepAlpha, PaintMix mix = PaintMix::Fill);
+// Produit du Crayon sur plusieurs couches ciblées d'un document CMJN ou Lab : les valeurs mêmes des couches se mélangent, sans
+// passer par le RVB (PhotoCraft #28564)
+void paintPixelMultiply(const DocumentColor& c, float* px, const PaintColor& src, float k, bool keepAlpha);
 // px va vers to (alpha compris), en prémultiplié
 void mixPixel(const DocumentColor& c, float* px, const float* to, float k);
 

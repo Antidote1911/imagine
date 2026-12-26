@@ -55797,6 +55797,60 @@ private slots:
         }
     }
 
+    // Crayon en Produit sur plusieurs couches d'un document CMJN ou Lab : leurs valeurs mêmes se mélangent (PhotoCraft #28564)
+    void pencilChannelMultiply()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const QColor warm(200, 100, 50), blue(30, 120, 200);
+        struct Case {
+            img::ColorMode mode;
+            img::SampleType sample;
+            QColor fill;
+            int first, clicks;
+            std::vector<double> want; // sur 255 ; mesuré en Lab
+        };
+        for (const Case& k : {Case{img::ColorMode::Lab, img::SampleType::U8, warm, 1, 2, {237, 227}}, {img::ColorMode::Lab, img::SampleType::U16, warm, 1, 2, {236.1, 226.5}},
+                              {img::ColorMode::Lab, img::SampleType::U8, blue, 1, 1, {192, 110}}, {img::ColorMode::Lab, img::SampleType::U8, warm, 0, 1, {67, 215}},
+                              {img::ColorMode::Cmyk, img::SampleType::U8, warm, 0, 2, {}}, {img::ColorMode::Cmyk, img::SampleType::U16, warm, 0, 2, {}}}) {
+            CanvasWidget* canvas = w.newDocument(40, 40, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            if (k.sample != img::SampleType::U8) QVERIFY(img::convertDepth(d, k.sample, false, "Fond", "Fond"));
+            QVERIFY(img::convertMode(d, k.mode, false, "Fond"));
+            s->commit(QStringLiteral("Mode"));
+            const auto put = [&](const QColor& c) {
+                s->fill(s->docColor(toToolColor(c)), {}, QStringLiteral("Remplir"));
+                std::array<float, 5> v{};
+                img::readNative(d.layer(0).pixels, d.color, {20, 20, 1, 1}, v.data());
+                return v;
+            };
+            const auto color = put(QColor(220, 30, 30)), was = put(k.fill);
+            s->selectChannel(k.first, false);
+            s->selectChannel(k.first + 1, true);
+            w.setTool(Tool::Pencil);
+            w.tools().pencil = {.size = 9, .hardness = 1};
+            w.tools().pencil.smoothing.amount = 0;
+            w.tools().pencil.mode = img::BlendMode::Multiply;
+            w.tools().foreground = QColor(220, 30, 30);
+            for (int i = 0; i < k.clicks; ++i) QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20.5, 20.5 + i}).toPoint());
+            std::array<float, 5> now{};
+            img::readNative(d.layer(0).pixels, d.color, {20, 20, 1, 1}, now.data());
+            for (size_t c = 0; c < static_cast<size_t>(d.color.format.colors()); ++c) {
+                const size_t at = c - static_cast<size_t>(k.first);
+                if (c < static_cast<size_t>(k.first) || at > 1) QCOMPARE(now[c], was[c]);
+                else {
+                    const double want = k.want.empty() ? 255 * (1 - (1 - was[c]) * std::pow(1 - color[c], k.clicks)) : k.want[at];
+                    QVERIFY2(std::abs(now[c] * 255 - want) <= 2, qPrintable(QStringLiteral("couche %1 : %2 au lieu de %3").arg(c).arg(now[c] * 255).arg(want)));
+                }
+            }
+        }
+        w.tools().pencil.mode = img::BlendMode::Normal;
+    }
+
     // Pinceau de réglage : un calque de réglage sans masque refuse, et la couleur choisie par l'utilisateur peint son gris
     // (PhotoCraft #31669, #31172)
     void adjustmentBrushColors()
