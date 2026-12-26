@@ -4390,9 +4390,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
         return;
     }
-    // Plusieurs calques choisis ne donnent ni au Pinceau ni à la Gomme un calque à peindre ; une couche alpha, le mode Masque et
-    // un masque filtrant se peignent quand même (PhotoCraft #31937, #28517)
-    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
+    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan un calque à peindre ; une
+    // couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33251)
+    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
         session_->doc().selectedLayers().size() > 1) {
         refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
         return;
@@ -4427,8 +4427,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     // Calque masqué (une couche alpha ciblée n'en a pas), puis verrous
     // La Gomme ordinaire peint le masque d'un groupe ou un masque filtrant sous un groupe masqué : seul l'œil du calque compte
     // (PhotoCraft #28515)
-    const bool ownEye = (eraserTip || tools_->tool == Tool::Eraser) && !takesHistory(mods, eraserTip) && layer->visible &&
-                        (session_->editingFilterMask() || (layer->group && session_->editingMask()));
+    const bool erasesMask = (eraserTip || tools_->tool == Tool::Eraser) && !takesHistory(mods, eraserTip) && layer->visible &&
+                            (session_->editingFilterMask() || (layer->group && session_->editingMask()));
+    // Densité − et + de même sur les pixels d'un calque de pixels, sans Alt (PhotoCraft #33248, #33523)
+    const bool tones = !eraserTip && (tools_->tool == Tool::Dodge || tools_->tool == Tool::Burn) && !(mods & Qt::AltModifier) && layer->visible &&
+                       !session_->grayTarget() && layer->hasPixels() && !layer->text && !layer->smart && !layer->shape && !layer->fill;
+    const bool ownEye = erasesMask || tones;
     if ((tools_->painting() || fills) && session_->alphaTarget() < 0 && !ownEye && !session_->doc().shown(session_->doc().active())) {
         refuse(tools_->tool, Refusal::Hidden);
         return;
