@@ -15585,6 +15585,37 @@ static void testRetouch()
         CHECK(c.pixels.pixel(27, 10).b > c.pixels.pixel(27, 10).r && c.pixels.pixel(23, 10).r == 128);
     }
     {
+        // Tolérance : des composantes qui bougent en sens opposés s'ajoutent (PhotoCraft #33074, valeurs mesurées)
+        using C = std::array<int, 3>;
+        const C gray{120, 120, 120}, red{200, 40, 40};
+        const struct { float tolerance; C swatch, patch, want; } cases[] = {
+            {30, gray, {170, 170, 170}, {167, 167, 201}}, {30, gray, {190, 190, 190}, {189, 189, 196}}, {30, gray, {170, 145, 120}, {158, 142, 170}},
+            {30, gray, {150, 90, 120}, {137, 91, 151}},   {30, gray, {156, 84, 120}, {152, 85, 129}},   {30, gray, {100, 160, 100}, {105, 151, 136}},
+            {30, gray, {145, 70, 145}, {143, 70, 148}},   {30, gray, {165, 75, 120}, {165, 75, 120}},   {30, gray, {180, 100, 120}, {180, 100, 120}},
+            {30, gray, {180, 60, 120}, {180, 60, 120}},   {30, gray, {120, 190, 105}, {120, 190, 105}}, {100, red, {80, 160, 40}, {82, 157, 53}},
+            {100, red, {70, 170, 40}, {70, 170, 40}}};
+        for (const bool deep : {false, true})
+            for (const auto& c : cases) {
+                const auto rgba = [](const C& v) { return img::Rgba8{static_cast<uint8_t>(v[0]), static_cast<uint8_t>(v[1]), static_cast<uint8_t>(v[2]), 255}; };
+                img::Document d(60, 60);
+                d.addLayer("Aplat");
+                d.layer(0).pixels.fillRect({0, 0, 60, 60}, rgba(c.patch));
+                if (deep) CHECK(img::convertDepth(d, img::SampleType::U16, false, "Fond", "Fusion"));
+                img::BrushSettings tip;
+                tip.size = 40;
+                tip.hardness = 1;
+                tip.pressureSize = false;
+                img::RetouchSettings rs{.kind = img::RetouchKind::ColorReplace, .mode = img::BlendMode::Color, .finger = {0, 0, 255, 255}};
+                rs.sampling = img::ReplaceSampling::BackgroundSwatch;
+                rs.swatch = rgba(c.swatch);
+                rs.tolerance = c.tolerance / 100;
+                img::RetouchStroke(d.layer(0), tip, rs, {0, 0, 60, 60}).begin(30, 30, 1);
+                const img::Rgba8 got = d.layer(0).pixels.pixel(30, 30);
+                const int within = c.want == c.patch ? (deep ? 1 : 0) : 4;
+                CHECK(std::abs(got.r - c.want[0]) <= within && std::abs(got.g - c.want[1]) <= within && std::abs(got.b - c.want[2]) <= within);
+            }
+    }
+    {
         // Remplacement de couleur, bout du trait (PhotoCraft #12524) : un tampon qui tombe juste au bout n'est pas posé ; il
         // l'est dès que le pointeur le dépasse, à sa place, même si le pointeur a tremblé autour
         const auto swept = [](const std::vector<float>& xs) {

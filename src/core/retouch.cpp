@@ -106,7 +106,7 @@ void blendRgb(BlendMode mode, const float* backdrop, const float* source, float*
     for (int c = 0; c < 3; ++c) out[c] = dst[c] / 255.0f;
 }
 
-// Gomme d'arrière-plan (règles de PhotoCraft) : écart = plus forte hausse + plus forte baisse des composantes
+// Gomme d'arrière-plan et Remplacement de couleur (règles de PhotoCraft) : écart = plus forte hausse + plus forte baisse des composantes
 float spreadDistance(const float* a, const float* b)
 {
     float up = 0, down = 0;
@@ -946,7 +946,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 float p[4];
                 backdrop(box.x + x, box.y + y, p);
                 if (p[3] <= 0) continue;
-                const float d = std::max({std::abs(p[0] - sample[0]), std::abs(p[1] - sample[1]), std::abs(p[2] - sample[2])});
+                const float d = spreadDistance(p, sample.data()); // les écarts opposés s'ajoutent (#33074)
                 if (d > tol) continue;
                 weight[static_cast<size_t>(y) * bw + x] = soft && tol > 0 ? std::clamp(1 - std::pow(d / tol, 1.15f), 0.0f, 1.0f) : 1.0f;
             }

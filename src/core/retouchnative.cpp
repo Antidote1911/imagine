@@ -657,7 +657,9 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             const float* o = &orig[i * n];
             if (o[a] <= 0) return;
             const PxF p = rgba(o);
-            const float d = std::max({std::abs(p[0] - sample[0]), std::abs(p[1] - sample[1]), std::abs(p[2] - sample[2])});
+            // Plus forte hausse et plus forte baisse : les écarts opposés s'ajoutent (PhotoCraft #33074)
+            const auto [low, high] = std::minmax({0.f, p[0] - sample[0], p[1] - sample[1], p[2] - sample[2]});
+            const float d = high - low;
             if (d <= tolerance) weight[i] = soft && tolerance > 0 ? std::clamp(1 - std::pow(d / tolerance, 1.15f), 0.f, 1.f) : 1.f;
         });
         if (s_.limits != ReplaceLimits::Discontiguous) keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
