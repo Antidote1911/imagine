@@ -4474,6 +4474,8 @@ private slots:
         QCOMPARE(s->history().count(), states + 1);
 
         QVERIFY(s->editingMask() && d.layer(1).mask && d.layer(1).mask->outside() == 255);
+        QCOMPARE(w.tools().foreground, QColor(Qt::white)); // la cible est le masque du calque
+        w.tools().foreground = Qt::black;
 
         // Dégradé par le bouton du panneau (pas de boîte « Nouveau calque ») : radial, du premier plan (noir) à la
         // transparence (PhotoCraft ef3ee0b022) ; le centre est noir, le coin montre le calque bleu
@@ -14646,6 +14648,8 @@ private slots:
         // Masque de fusion, couche alpha, mode Masque
         QVERIFY(s->addMask(Session::MaskKind::RevealAll));
         QVERIFY(s->editingMask());
+        tools.foreground = QColor(230, 40, 90); // les masques ont leurs couleurs
+        tools.background = QColor(20, 160, 220);
         QVERIFY(same("Masque"));
         brush(Tool::Pencil, 20);
         QVERIFY(same("Crayon sur le masque"));
@@ -14664,6 +14668,7 @@ private slots:
         s->setEditingMask(false);
         brush(Tool::Brush, 40);
         s->toggleQuickMask();
+        tools.foreground = QColor(230, 40, 90); // le mode Masque aussi
         QVERIFY(same("Mode Masque"));
         s->toggleQuickMask();
         // Vue tournée
@@ -56309,6 +56314,14 @@ private slots:
         w.command(QStringLiteral("layer.new.backgroundFromLayer"))->trigger();
         QVERIFY(d.layer(0).background);
         QCOMPARE(d.layer(0).pixels.pixel(30, 20), (img::Rgba8{255, 255, 0, 255}));
+        // Une forme masquée garde les couleurs de l'image tant que son masque n'est pas choisi
+        QVERIFY(s->newShapeLayer(img::rectShape(10, 10, 20, 20), img::Rgba8{0, 0, 255, 255}, QStringLiteral("Forme")) >= 0);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QCOMPARE(w.tools().colorPair, ToolState::ColorPair::Mask);
+        s->setEditingMask(false);
+        QCOMPARE(w.tools().foreground, green);
+        s->setEditingMask(true);
+        QCOMPARE(w.tools().foreground, black);
     }
 
     void adjustmentBrushColors()
@@ -65210,6 +65223,8 @@ private slots:
         // Les filtres sont prêts avant la fin du trait : il s'applique aussitôt, sans les refaire
         *runs = 0;
         s->setEditingFilterMask(true);
+        QCOMPARE(w->tools().foreground, QColor(Qt::white)); // les couleurs des masques
+        w->tools().foreground = Qt::black;
         QTRY_COMPARE(int(*runs), 1);
         const QImage plain = s->render();
         const int start = s->history().index();
@@ -97698,8 +97713,9 @@ private slots:
         img::Adjustment adj{.kind = img::Adjustment::Kind::GradientMap};
         adj.gradientStops = {{0.0f, {0, 0, 0}}, {1.0f, {1, 1, 1}}};
         s->newAdjustmentLayer(adj, QStringLiteral("Dégradé"), QStringLiteral("Dégradé"));
-        w.tools().foreground = Qt::red;
-        w.tools().background = Qt::blue;
+        // Les couleurs de l'image, même quand celles du masque se voient
+        QCOMPARE(w.tools().foreground, QColor(Qt::white));
+        w.tools().setPairColors(ToolState::ColorPair::Pixels, {Qt::red, Qt::blue});
         QToolButton* reset = nullptr;
         QTRY_VERIFY((reset = w.findChild<QToolButton*>(QStringLiteral("adjustReset"))));
         reset->click();

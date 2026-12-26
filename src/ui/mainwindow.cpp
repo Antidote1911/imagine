@@ -6132,7 +6132,7 @@ void MainWindow::syncColorPair()
 {
     using Pair = ToolState::ColorPair;
     const Session* s = currentSession();
-    if (!tools_.showColorPair(!s ? Pair::Pixels : s->inQuickMask() ? Pair::QuickMask : s->grayTarget() ? Pair::Mask : Pair::Pixels)) return;
+    if (!tools_.showColorPair(!s ? Pair::Pixels : s->inQuickMask() ? Pair::QuickMask : s->maskColors() ? Pair::Mask : Pair::Pixels)) return;
     textForeground_ = tools_.foreground; // personne n'a choisi de couleur : le texte garde les siennes
     tools_.adjustmentBrush.seen = {};    // Ajouter ou Soustraire suit la couleur du masque (PhotoCraft #31172)
     colorsChanged();
