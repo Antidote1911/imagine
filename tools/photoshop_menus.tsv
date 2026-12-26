@@ -842,11 +842,11 @@ Window/Arrange	Match All		window.arrange.matchAll
 Window/Arrange	---		---
 Window/Arrange	New Window		window.arrange.newWindowForDocument
 Window/Workspace	Essentials		window.workspace.essentials
-Window/Workspace	Photography		window.workspace.photography
-Window/Workspace	Painting		window.workspace.painting
-Window/Workspace	Pixel Art		window.workspace.pixelArt
 Window/Workspace	Graphic and Web		window.workspace.graphicAndWeb
 Window/Workspace	Motion		window.workspace.motion
+Window/Workspace	Painting		window.workspace.painting
+Window/Workspace	Photography		window.workspace.photography
+Window/Workspace	Pixel Art		window.workspace.pixelArt
 Window/Workspace	---		---
 Window/Workspace	Reset Workspace		workspace.reset
 Window/Workspace	New Workspace…		workspace.new

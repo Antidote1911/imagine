@@ -30090,11 +30090,18 @@ private slots:
         QVERIFY(nothingToDelete()); // l'espace actif ne se supprime pas
         QVERIFY(!w.deleteWorkspace(QStringLiteral("Retouche")));
         QMenu* menu = nullptr;
-        for (QObject* o : w.command(QStringLiteral("window.workspace.motion"))->associatedObjects())
+        for (QObject* o : w.command(QStringLiteral("window.workspace.pixelArt"))->associatedObjects())
             if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
         QVERIFY(menu);
         const QList<QAction*> items = menu->actions();
-        const qsizetype at = items.indexOf(w.command(QStringLiteral("window.workspace.motion")));
+        const qsizetype at = items.indexOf(w.command(QStringLiteral("window.workspace.pixelArt")));
+        // Les indispensables d'abord, puis l'ordre alphabétique (PhotoCraft #27190)
+        qsizetype previous = -1;
+        for (const char* id : {"essentials", "graphicAndWeb", "motion", "painting", "photography", "pixelArt"}) {
+            const qsizetype here = items.indexOf(w.command(QStringLiteral("window.workspace.") + QLatin1String(id)));
+            QVERIFY(here > previous);
+            previous = here;
+        }
         QCOMPARE(items.value(at + 1)->text(), QStringLiteral("Retouche"));
         QVERIFY(items.value(at + 1)->isChecked());
         QVERIFY(!w.command(QStringLiteral("window.workspace.photography"))->isChecked());
@@ -30109,7 +30116,7 @@ private slots:
         QVERIFY(w.command(QStringLiteral("workspace.delete"))->isEnabled());
         QVERIFY(w.deleteWorkspace(QStringLiteral("Retouche")));
         QVERIFY(w.customWorkspaces().isEmpty());
-        QCOMPARE(menu->actions().value(at + 1)->text(), QString()); // le séparateur suit de nouveau Animation
+        QCOMPARE(menu->actions().value(at + 1)->text(), QString()); // le séparateur suit de nouveau Pixel Art
         // Verrouiller
         w.command(QStringLiteral("workspace.lock"))->trigger();
         QVERIFY(w.workspaceLocked());

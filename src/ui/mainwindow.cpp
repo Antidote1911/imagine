@@ -305,8 +305,8 @@ const char* kPathMime = "application/x-imagine-path";     // composants de trac�
 const char* kOriginMime = "application/x-imagine-origin"; // position d'une copie dans son document, pour « Coller en place »
 constexpr int kMaxSide = 30000;
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
-const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("photography"), QStringLiteral("painting"),
-                                        QStringLiteral("pixelArt"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion")};
+const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion"),
+                                        QStringLiteral("painting"), QStringLiteral("photography"), QStringLiteral("pixelArt")};
 constexpr int kLayoutVersion = 15; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
 
 // Arborescence des menus de Photoshop, en français et en anglais (tools/gen_menus.py).
@@ -4449,7 +4449,7 @@ void MainWindow::setWorkspaceLocked(bool locked)
 // Coche l'espace actif, met son nom dans « Réinitialiser », place les espaces de l'utilisateur après les prédéfinis
 void MainWindow::refreshWorkspaceMenu()
 {
-    QAction* last = commands_.value(QStringLiteral("window.workspace.motion"));
+    QAction* last = commands_.value(QStringLiteral("window.workspace.pixelArt"));
     if (!last) return;
     QMenu* menu = nullptr; // le sous-menu Espace de travail, où l'action est placée
     for (QObject* o : last->associatedObjects())
