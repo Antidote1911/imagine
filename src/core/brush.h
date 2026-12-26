@@ -53,7 +53,7 @@ struct ShapeDynamics {
     BrushDynamic angle;     // gigue : fraction de ±180°
     BrushDynamic roundness; // minimum : Arrondi minimal
     bool flipXJitter = false, flipYJitter = false;
-    float tiltScale = 0;          // Échelle d'inclinaison (0 à 2) : la taille pilotée par l'inclinaison aplatit aussi la pointe
+    float tiltScale = 0;          // Échelle d'inclinaison (0 à 2) : l'inclinaison qui pilote la taille allonge la hauteur de la pointe
     bool brushProjection = false; // Projection du pinceau : l'inclinaison écrase la pointe, la rotation la tourne
     bool operator==(const ShapeDynamics&) const = default;
 };
@@ -151,6 +151,10 @@ struct BrushSettings {
     // Crayon sur les pixels d'un document en Couleurs indexées ou Bitmap : couverture × opacité × sélection est un
     // interrupteur ; sous 50 % le pixel ne change pas, à partir de 50 % il prend toute la couleur (PhotoCraft #25530)
     bool opacitySwitch = false;
+    // Cette opacité × la sélection est un interrupteur à 50 % : dessous, le pixel ne change pas, à partir de là il se peint à sa
+    // seule couverture, comme à pleine opacité sans sélection. Pour les pointes que thresholdBrush laisse sans opacitySwitch et
+    // la Gomme en Couleurs indexées (PhotoCraft #27097)
+    std::optional<float> selectionSwitch{};
     // Un trait net dont la pression règle la taille garde une largeur minimale (Crayon) ; coupé par thresholdBrush
     bool pressureFloor = true;
     std::shared_ptr<const BrushTip> tip{}; // pointe échantillonnée ; nulle : pointe ronde
@@ -359,6 +363,9 @@ public:
     // Dynamique de la couleur : la couleur tirée des deux couleurs choisies passe par target, comme le gris que le Crayon
     // écrit sur un masque
     void setTargetColor(std::function<ToolColor(const ToolColor&)> target) { targetColor_ = std::move(target); }
+    // Crayon sur une seule couche de couleur : la valeur que toutes les couches prennent à la place de la couleur, en Normal
+    // et en Fondu (pencilComponentLevel) ; l'appelant rend ensuite les autres couches
+    void setComponentLevel(std::function<std::optional<float>(const ToolColor&)> level) { componentLevel_ = std::move(level); }
     // Tampon de duplication, Forme d'historique : la couleur de chaque pixel vient de source (RGBA prémultiplié,
     // lu aux coordonnées du document du pixel peint) au lieu de la couleur donnée au constructeur
     // replace (Forme d'historique) : le pixel va vers la source, alpha compris (une source transparente efface)
@@ -380,6 +387,8 @@ public:
         ToolColor color{};
         bool enlarged = false; // Crayon : la pression donnait moins que la largeur minimale
         bool pressureSized = false; // la taille réduite par la pression garde le disque ordinaire
+        bool tall = false; // hauteur allongée par l'inclinaison : l'arrondi peut dépasser 1 (forme échantillonnée)
+        bool turned = false; // ellipse plus haute que large, rendue couchée : grand axe d'abord, angle tourné d'un quart de tour
         bool flipX = false, flipY = false; // retournements de la pointe, gigue comprise
         float depth = 1;                   // Texture à chaque pointe : sa profondeur
         TipProjection projection{};
@@ -419,6 +428,7 @@ private:
     float radiusFor(float pressure) const;
     float baseDiameter(float pressure) const;
     float unflooredDiameter(float pressure) const;
+    float tiltHeight() const;
     bool lightEraser(float pressure) const;
     bool fineEraserDab(float pressure, float baseDiameter, Dab& d) const;
     float smallDabCeiling(float pressure, float baseDiameter, float diameter) const;
@@ -437,6 +447,7 @@ private:
     bool erase_;
     bool lab8_ = false;
     std::function<ToolColor(const ToolColor&)> targetColor_;
+    std::function<std::optional<float>(const ToolColor&)> componentLevel_;
     bool preserve_ = false;
     Rect clip_;
     Mask selection_;

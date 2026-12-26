@@ -398,6 +398,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Converting to Grayscale with a single active channel keeps only that channel, after a question
 - A layer style pasted into a document of another resolution keeps its printed size
 - A layer hidden by the Layers panel filter does not stay selected
+- Painting: the Art History Brush paints with the chosen tip; number keys set opacity, flow and smoothing;
+  pen tilt lengthens the tip; tool presets keep the custom shape, gradient and pattern; Fill Path accepts the history
+- Undo keeps the layers selected just before the undone step. With several layers selected, the Brush and Eraser ask for a single one
+- A **transform** that only moves pixels lands on whole pixels.
+- **Import Notes** also reads PDF files.
+- Artboard guides show only on their artboard; a preference shows those of inactive artboards.
+- Right-clicking with the **Slice** tool combines, divides and orders slices.
+- **Ctrl+Shift+B** and **Ctrl+Shift+I** use the font's real bold and italic when it has them.
+- A layer duplicated to another document goes to the artboard it overlaps.
 - Image › Duplicate; Image › Trap (8-bit CMYK, or Multichannel converted from CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
   Both this command and **Decontaminate Colors** in Select and Mask retain the document’s precision,

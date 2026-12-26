@@ -1,5 +1,7 @@
 #include "toolstate.h"
 
+#include "patternpicker.h"
+
 #include "core/layer.h"
 #include "core/smartobject.h"
 #include "core/shapes.h"
@@ -144,6 +146,14 @@ bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* 
     return kind == *entry.kind || (*entry.kind == K::Light && kind == K::BrightnessContrast);
 }
 
+bool adjustmentBrushNeedsMask(const AdjustmentBrushEntry& entry, const img::Layer* active)
+{
+    using K = img::Adjustment::Kind;
+    if (!active || !active->adjustment || active->mask) return false;
+    const K kind = active->adjustment->kind;
+    return kind == *entry.kind || (*entry.kind == K::Light && kind == K::BrightnessContrast);
+}
+
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind)
 {
     if (kind == img::Adjustment::Kind::BrightnessContrast) kind = img::Adjustment::Kind::Light;
@@ -203,6 +213,29 @@ bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
     if (entry < 0 || entry == ab.entry) return false;
     ab.entry = entry;
     return true;
+}
+
+void ToolState::takeStampPattern(const std::string& key)
+{
+    const img::Pattern* found = nullptr;
+    for (const img::PatternGroup& g : PatternLibrary::instance().groups())
+        for (const img::Pattern& p : g.items)
+            if (!found && p.id == key) found = &p;
+    if (!found) found = PatternLibrary::instance().find(key);
+    if (found) patternStampPattern = *found;
+}
+
+void adjustmentBrushColor(ToolState& tools, const img::Layer* active)
+{
+    auto& ab = tools.adjustmentBrush;
+    if (ab.seen == tools.foreground) return;
+    ab.seen = tools.foreground;
+    if (tools.tool != Tool::AdjustmentBrush) return;
+    const bool onMask = ab.entry >= 0 && ab.entry < static_cast<int>(adjustmentBrushEntries().size()) &&
+                        adjustmentBrushPaints(adjustmentBrushEntries()[static_cast<size_t>(ab.entry)], active);
+    const bool black = tools.foreground == QColor(Qt::black), white = tools.foreground == QColor(Qt::white);
+    ab.ownColor = onMask && !black && !white;
+    if (onMask) ab.subtract = black;
 }
 
 namespace {
@@ -445,6 +478,18 @@ void TransformState::start(const QRectF& sourceBox)
     y = box.center().y();
 }
 
+void TransformState::startPath(const std::array<double, 4>& b)
+{
+    const auto span = [](double lo, double hi) {
+        return hi - lo >= 1 ? std::pair{lo, hi} : std::pair{std::floor(lo), std::max(std::ceil(hi), std::floor(lo) + 1)};
+    };
+    const auto [x0, x1] = span(b[0], b[2]);
+    const auto [y0, y1] = span(b[1], b[3]);
+    start(QRectF(QPointF(x0, y0), QPointF(x1, y1)));
+    const QPointF middle((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
+    if (middle != box.center()) setReference(middle);
+}
+
 // Échelle, angle et inclinaison horizontale d'une application affine ; faux si elle écrase la boîte
 static bool affineParts(const img::Homography& h, TransformState& t)
 {
@@ -494,8 +539,17 @@ bool TransformState::place(const QRectF& source, const img::Homography& pose)
         t.y = c.y();
     } else {
         t.quad = corners;
-        t.scaleX = std::hypot(corners[1].x() - corners[0].x(), corners[1].y() - corners[0].y()) / source.width();
-        t.scaleY = std::hypot(corners[3].x() - corners[0].x(), corners[3].y() - corners[0].y()) / source.height();
+        // Taille et angle d'après les côtés les plus longs, point de référence à la moyenne des quatre coins, qui n'est pas
+        // le croisement des diagonales (PhotoCraft #25396, #28332)
+        const auto longer = [](QPointF a, QPointF b) { return std::hypot(b.x(), b.y()) > std::hypot(a.x(), a.y()) + 1e-9 ? b : a; };
+        const QPointF u = longer(corners[1] - corners[0], corners[2] - corners[3]), v = longer(corners[3] - corners[0], corners[2] - corners[1]);
+        const double w = std::hypot(u.x(), u.y());
+        t.scaleX = w / source.width();
+        t.scaleY = (u.x() * v.y() - u.y() * v.x()) / w / source.height();
+        t.angle = std::atan2(u.y(), u.x()) * 180 / 3.14159265358979323846;
+        const QPointF mean = (corners[0] + corners[1] + corners[2] + corners[3]) / 4;
+        const auto [px, py] = inverse->apply(mean.x(), mean.y());
+        if (std::isfinite(px) && std::isfinite(py)) t.ref = QPointF(px, py);
     }
     *this = std::move(t);
     return true;

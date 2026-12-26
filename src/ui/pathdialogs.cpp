@@ -1,5 +1,6 @@
 #include "pathdialogs.h"
 #include "colorpicker.h"
+#include "icons.h"
 
 #include "blendcombo.h"
 #include "core/pathcorners.h"
@@ -195,11 +196,11 @@ std::optional<PathSelectionChoice> askPathSelection(QWidget* parent, const PathS
     return PathSelectionChoice{feather->value(), antialias->isChecked(), static_cast<img::Mask::Op>(group->checkedId())};
 }
 
-std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice& last, bool transparency)
+std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice& last, const PathFillLimits& limits)
 {
     using C = PathFillChoice;
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Fond du tracé"));
+    dlg.setWindowTitle(limits.subpath ? QObject::tr("Fond du sous-tracé") : QObject::tr("Fond du tracé"));
     auto* root = new QVBoxLayout(&dlg);
     auto* top = new QFormLayout;
     auto* contents = new QComboBox;
@@ -216,8 +217,8 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     contents->addItem(QObject::tr("50 % gris"), C::Gray);
     contents->addItem(QObject::tr("Blanc"), C::White);
     if (auto* model = qobject_cast<QStandardItemModel*>(contents->model()))
-        for (const int c : {C::ContentAware, C::History}) model->item(contents->findData(c))->setEnabled(false); // pas encore faits
-    contents->setCurrentIndex(std::max(0, contents->findData(last.contents)));
+        for (const auto& [c, on] : {std::pair(C::ContentAware, false), std::pair(C::History, limits.history)}) model->item(contents->findData(c))->setEnabled(on);
+    contents->setCurrentIndex(last.contents == C::History && !limits.history ? 0 : std::max(0, contents->findData(last.contents)));
     QColor custom = last.custom;
     QObject::connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() != C::Custom) return;
@@ -230,25 +231,28 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     auto* bf = new QFormLayout(blend);
     auto* mode = new QComboBox;
     fillBlendModes(mode, true, true);
-    setPaintModesEnabled(mode, transparency, true);
+    setPaintModesEnabled(mode, limits.transparency, true);
     selectBlendMode(mode, last.mode);
     auto* opacity = new QSpinBox;
     opacity->setRange(1, 100);
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setValue(last.opacity);
     auto* preserve = new QCheckBox(QObject::tr("Conserver les zones transparentes"));
-    preserve->setChecked(last.preserve);
+    preserve->setObjectName(QStringLiteral("pathFillPreserve"));
+    preserve->setChecked(last.preserve || limits.forced);
+    preserve->setEnabled(!limits.forced);
     bf->addRow(QObject::tr("Mode :"), mode);
     bf->addRow(QObject::tr("Opacité :"), opacity);
     bf->addRow(QString(), preserve);
     root->addWidget(blend);
     QDoubleSpinBox* feather;
     QCheckBox* antialias;
-    root->addWidget(renderGroup(feather, antialias, last.feather, last.antialias));
+    root->addWidget(renderGroup(feather, antialias, last.feather, last.antialias && !limits.hardEdges));
+    antialias->setEnabled(!limits.hardEdges);
     root->addWidget(okCancel(dlg));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return PathFillChoice{contents->currentData().toInt(), custom,       blendModeOf(mode), opacity->value(), preserve->isChecked(),
-                          feather->value(),                antialias->isChecked()};
+    return PathFillChoice{contents->currentData().toInt(), custom,       blendModeOf(mode), opacity->value(), limits.forced ? last.preserve : preserve->isChecked(),
+                          feather->value(),                limits.hardEdges ? last.antialias : antialias->isChecked()};
 }
 
 std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last)
@@ -258,7 +262,7 @@ std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeC
     auto* form = new QFormLayout(&dlg);
     auto* tool = new QComboBox;
     tool->setObjectName(QStringLiteral("pathStrokeTool"));
-    for (auto t : PathStrokeChoice::tools) tool->addItem(toolShortName(t), static_cast<int>(t));
+    for (auto t : PathStrokeChoice::tools) tool->addItem(icons::get(QLatin1String(toolInfo(t).icon)), toolShortName(t), static_cast<int>(t));
     tool->setCurrentIndex(std::max(0, tool->findData(static_cast<int>(last.tool))));
     auto* simulate = new QCheckBox(QObject::tr("Simuler la pression"));
     simulate->setChecked(last.simulatePressure);

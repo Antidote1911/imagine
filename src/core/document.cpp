@@ -3516,11 +3516,11 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
         for (PointF& p : g.points) mapF(p);
 }
 
-bool placeNotes(std::vector<Note>& notes, int width, int height, int sourceHeight, bool& outside)
+bool placeNotes(std::vector<Note>& notes, int width, int height, double sourceHeight, bool& outside)
 {
     outside = false;
-    if (sourceHeight <= 0) return false;
-    const double scale = static_cast<double>(height) / sourceHeight;
+    if (!std::isfinite(sourceHeight) || sourceHeight <= 0) return false;
+    const double scale = height / sourceHeight;
     for (Note& n : notes) {
         n.position = {static_cast<float>(n.position.x * scale), static_cast<float>(n.position.y * scale)};
         outside |= !(n.position.x >= 0 && n.position.x < width && n.position.y >= 0 && n.position.y < height);

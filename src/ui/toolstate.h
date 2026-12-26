@@ -97,6 +97,9 @@ img::Adjustment adjustmentBrushLayer(const AdjustmentBrushEntry& entry, const im
 // Un trait peint-il dans le masque du calque actif au lieu d'en créer un ? Lumière prend aussi, dans tout document, un calque
 // Luminosité/Contraste, dont les valeurs restent
 bool adjustmentBrushPaints(const AdjustmentBrushEntry& entry, const img::Layer* active);
+// Le calque actif est de ce réglage mais sans masque : un second au-dessus l'appliquerait deux fois, le trait est refusé
+// (PhotoCraft #31669)
+bool adjustmentBrushNeedsMask(const AdjustmentBrushEntry& entry, const img::Layer* active);
 // Rang de l'entrée d'un réglage, ou -1
 int adjustmentBrushEntryOf(img::Adjustment::Kind kind);
 // L'entrée est-elle proposée (non grisée) dans un document de format f ? Relevés de PhotoCraft (enabled_in) : Couleur et
@@ -113,6 +116,8 @@ int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f);
 // rend vrai si l'entrée a changé
 struct ToolState;
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
+// La couleur de premier plan a changé (X, D, nuancier…) pendant le Pinceau de réglage
+void adjustmentBrushColor(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);
 QString toolAbout(Tool tool); // une ligne sur ce que fait l'outil (info-bulles enrichies)
 // Lettre de l'outil : celle que l'utilisateur lui a donnée (0 : aucune), sinon celle d'origine. Les outils d'une même
@@ -146,6 +151,13 @@ inline img::BrushSettings penBrush(float size, float hardness, float smoothing =
     b.shapeDynamics.enabled = true;
     b.shapeDynamics.size.control = img::BrushControl::PenPressure;
     b.shapeDynamics.roundness.minimum = 0.25f;
+    return b;
+}
+// Le Pinceau et la Gomme partent aussi d'une Échelle d'inclinaison de 200 % (PhotoCraft #28527)
+inline img::BrushSettings tiltBrush(float size, float hardness, float smoothing = 0.1f)
+{
+    img::BrushSettings b = penBrush(size, hardness, smoothing);
+    b.shapeDynamics.tiltScale = 2;
     return b;
 }
 inline img::BrushSettings mixerStartBrush()
@@ -518,6 +530,10 @@ struct TransformState {
     bool casSkin = false;
 
     void start(const QRectF& sourceBox);
+    // La boîte d'un tracé (gauche, haut, droite, bas) : un côté de moins d'un pixel s'ouvre sur les pixels entiers autour de
+    // lui, avec le point de référence au milieu du tracé, pour qu'il tourne et se reflète sur sa ligne (PhotoCraft #27075)
+    void startPath(const std::array<double, 4>& bounds);
+    QPointF zero; // d'où comptent X et Y dans la barre : le coin du plan de travail actif pour un tracé (PhotoCraft #28379)
     // Objet dynamique seul : la boîte est le cadre de son contenu (box, en pixels du contenu) et la transformation son
     // placement. Elle s'ouvre donc tournée avec l'objet, échelle et angle comptés depuis le contenu (PhotoCraft, Placed).
     struct Placed {
@@ -585,8 +601,8 @@ struct ToolState {
     const img::Pattern& stampPattern() const { return patternStampPattern ? *patternStampPattern : pattern; }
     bool patternAligned = true, patternImpressionist = false;
     int patternScale = 100, patternAngle = 0; // % (1 à 1000) et degrés (−180 à 180)
-    img::BrushSettings brush = penBrush(13, 0); // chaque outil garde ses réglages
-    img::BrushSettings eraser = penBrush(13, 1, 0); // gomme : sans lissage au départ
+    img::BrushSettings brush = tiltBrush(13, 0); // chaque outil garde ses réglages
+    img::BrushSettings eraser = tiltBrush(13, 1, 0); // gomme : sans lissage au départ
     img::BrushSettings pencil = pencilStartBrush();
     bool autoErase = false;            // crayon : « Effacement automatique »
     bool ignoreSymmetry = false; // Contour du tracé : sans la symétrie de peinture du document (Session::symmetry)
@@ -605,6 +621,9 @@ struct ToolState {
     int artArea = 50, artTolerance = 0;
     bool eraseToHistory = false;       // gomme : « Effacer de l'historique »
     EraserMode eraserMode = EraserMode::Brush;
+    // Compte ce qui fait oublier la fin du dernier trait (Maj + clic) : un autre mode de Gomme, « Effacer de l'historique »
+    // changé en mode Carré, un autre document montré avec la Gomme (PhotoCraft #28494, #28525)
+    quint64 lineBreaks = 0;
     QColor foreground = Qt::black;
     QColor background = Qt::white;
     bool zoomOut = false; // outil Zoom : mode zoom arrière
@@ -622,6 +641,7 @@ struct ToolState {
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;
+    bool penSeen = false; // un stylet a déjà donné une position
     bool createNewLayerWhenBrushing = false; // sur un texte ou un objet dynamique
     bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
     // Préférences › Outils : stylet. Sans la pression, il peint comme une souris ; la courbe la corrige avant toute forme
@@ -817,6 +837,10 @@ struct ToolState {
         img::BrushSettings brush = denseBrush(100, 0);
         int entry = 0; // Lumière
         bool subtract = false, chooseObject = false, overlay = false;
+        // Sur le masque d'un calque existant, le trait peint la couleur de premier plan ; noire, elle vaut Soustraire (PhotoCraft
+        // #31172). ownColor : une couleur choisie depuis, ni noire ni blanche ; seen : la dernière vue
+        bool ownColor = false;
+        QColor seen;
         uint64_t followed = 0; // calque déjà suivi par la liste (identifiant), pour qu'un choix fait ensuite tienne
     } adjustmentBrush;
     struct SelectionBrushSettings {
@@ -961,6 +985,7 @@ struct ToolState {
     }
     // Outil prédéfini choisi en dernier, que ses listes surlignent ; une autre forme de pinceau l'efface (PhotoCraft #25428)
     QString toolPreset;
+    void takeStampPattern(const std::string& key); // le motif de la bibliothèque de cet identifiant ou de ce nom, s'il y est encore
     void pickBrushPreset(const img::BrushPreset& preset, int rank = 0)
     {
         if (brushPreset() != preset.name || brushPresetRank(tool) != rank || activeBrush().tip != preset.brush.tip) toolPreset.clear();
@@ -968,6 +993,7 @@ struct ToolState {
         const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
         if (tool == Tool::Pencil) b.aliased = true; // toute forme est nette avec le Crayon
+        if (tool == Tool::PatternStamp && !preset.pattern.empty()) takeStampPattern(preset.pattern);
         if (const auto& c = preset.foreground) foreground = QColor(c->r, c->g, c->b, c->a);
         if (tool == Tool::Remove) {
             b.shapeDynamics.size.control = img::BrushControl::Off;

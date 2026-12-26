@@ -320,7 +320,7 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     contents.clearSelection();
     auto c = std::make_shared<const img::Document>(std::move(contents));
     const uint64_t id = child->smartContentsId();
-    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
+    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c, false, tools_.imageInterpolation) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
         QMessageBox::information(this, tr("Imagine"), tr("L'objet dynamique d'origine n'existe plus : enregistrez ce contenu dans un fichier."));
         child->setSmartParent(nullptr, 0);
@@ -724,6 +724,7 @@ void MainWindow::openAsSmartObject(const QString& given)
         // Dans le mode, la profondeur et le profil du fichier ; une image indexée, en bichromie ou multicouche, en RVB
         using img::ColorMode;
         if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
+        doc.guides = c->guides; // ses repères viennent avec lui (PhotoCraft #28388)
         doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));

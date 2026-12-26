@@ -21,7 +21,10 @@ Rect contentBounds(const Plane& layer);
 Rect coverageBounds(const Plane& mask);
 // Ce que montrent des calques copiés, dans doc : leurs pixels sous leurs masques, un groupe par ses enfants visibles. Une
 // copie glissée se centre sur lui ; la zone de travail si rien ne se voit
-Rect copiedBounds(const Document& doc, const std::vector<int>& blocks);
+Rect copiedBounds(const Document& doc, const std::vector<int>& blocks, bool orCanvas = true); // orCanvas : le canevas s'il n'y a rien à voir
+// Le plan de travail le plus haut qui prend plus d'un dixième de la largeur et de la hauteur de bounds, et pas verrouillé ; les
+// plans masqués ne comptent pas. -1 : aucun (PhotoCraft #27138)
+int artboardTaking(const Document& doc, const Rect& bounds);
 // Copie des calques blocks (chacun avec son contenu, dans doc) vers un autre document de zone target : le déplacement qui les
 // centre si rien n'en tomberait sur elle, sinon nul. Un calque de remplissage ou de réglage a la place que lui donnent les
 // masques qui le limitent (PhotoCraft #22431). origin : l'origine du plan de travail qui les reçoit, ajoutée au déplacement ;
@@ -71,7 +74,8 @@ void turnDocument(Document& doc, Turn turn);
 // Rotation ou symétrie d'un calque autour du centre de son contenu.
 // about : le cadre commun autour duquel tourner (plusieurs calques, ou le contenu d'un groupe, tournent ensemble
 // comme dans Photoshop) ; sans lui, le cadre du contenu du calque
-void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr);
+// preference : Interpolation de l'image, avec laquelle un objet dynamique est redessiné
+void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr, std::optional<Resample> preference = {});
 // Le cadre de transformation d'un calque : ses pixels, sinon le tracé d'un calque de forme, sinon le masque d'un calque
 // de réglage (vide s'il n'y a rien). Son masque de fusion ne le coupe pas : la boîte contient aussi les pixels cachés
 // (PhotoCraft #28490)

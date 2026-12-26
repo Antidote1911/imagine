@@ -53,14 +53,20 @@ constexpr SectionInfo kSections[] = {
     {QT_TRANSLATE_NOOP("BrushSettingsPanel", "Protéger la texture"), true},
 };
 
-// La section sert à l'outil actif (PhotoCraft #25421, #27445) : aucune pour le Déplacement ; ni Forme double, ni Couleur, ni
+// Aucun réglage du panneau ne sert : le Déplacement ne peint pas (PhotoCraft #27445), le Remplacement de couleur et le
+// Correcteur localisé ne prennent que la pointe de leur barre d'options (#28358)
+bool noBrushSettings(Tool tool) { return tool == Tool::Move || tool == Tool::ColorReplacement || tool == Tool::SpotHealing; }
+
+// La section sert à l'outil actif (PhotoCraft #25421, #27445) : aucune pour ceux de noBrushSettings ; ni Forme double, ni Couleur, ni
 // Bruit, ni Bords humides pour le Pinceau mélangeur ; ni Couleur, ni Bords humides pour la Gomme, ni Aérographe non plus en
 // Crayon, et aucune en Carré ; ni Couleur, ni Lissage pour le Tampon de duplication ; pas de Bords humides pour le Crayon, ni
 // pour le Pinceau dans un document Bitmap.
 bool sectionUsable(const ToolState& tools, int index, bool bitmap)
 {
     switch (tools.tool) {
-    case Tool::Move: return false;
+    case Tool::Move:
+    case Tool::ColorReplacement:
+    case Tool::SpotHealing: return false;
     case Tool::MixerBrush: return index != 4 && index != 5 && index != 8 && index != 9;
     case Tool::Eraser:
         if (tools.eraserMode == EraserMode::Block) return false;
@@ -75,7 +81,7 @@ bool sectionUsable(const ToolState& tools, int index, bool bitmap)
 // Sa case paraît décochée quel que soit le réglage, qui est gardé pour un outil ou un mode qui s'en sert
 bool sectionCleared(const ToolState& tools, int index)
 {
-    if (tools.tool == Tool::Move) return true;
+    if (noBrushSettings(tools.tool)) return true;
     if (tools.tool != Tool::Eraser || tools.eraserMode == EraserMode::Brush) return false;
     return tools.eraserMode == EraserMode::Block || index == 10;
 }
@@ -123,6 +129,11 @@ public:
 
     bool editorEvent(QEvent* e, QAbstractItemModel* model, const QStyleOptionViewItem& option, const QModelIndex& index) override
     {
+        if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseButtonDblClick)
+            if (const auto* m = static_cast<QMouseEvent*>(e); m->button() == Qt::RightButton) { // comme un clic (PhotoCraft #27464)
+                QMouseEvent left(m->type(), m->position(), m->globalPosition(), Qt::LeftButton, m->buttons(), m->modifiers(), m->pointingDevice());
+                return editorEvent(&left, model, option, index);
+            }
         if (index.row() > 0 && (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseButtonDblClick)) {
             const auto* m = static_cast<QMouseEvent*>(e);
             if (m->button() == Qt::LeftButton && lockRect(option).contains(m->position().toPoint())) {
@@ -186,6 +197,7 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
     auto* brushes = new QPushButton(tr("Formes"));
     brushes->setObjectName(QStringLiteral("brushSettingsBrushes"));
     connect(brushes, &QPushButton::clicked, this, &BrushSettingsPanel::brushesRequested);
+    brushes->setToolTip(tr("Afficher le panneau Formes"));
     left->addWidget(brushes);
     sections_ = new QListWidget;
     sections_->setObjectName(QStringLiteral("brushSettingsSections"));
@@ -315,7 +327,7 @@ void BrushSettingsPanel::refresh()
         if (i > 0) {
             const bool locked = b.locked(sectionOf(i));
             item->setData(kLocked, locked);
-            item->setToolTip(locked ? tr("Verrouillée : ses réglages restent quand une autre forme est choisie") : QString());
+            item->setToolTip((locked ? tr("Déverrouiller %1 : ses réglages suivront la forme choisie") : tr("Verrouiller %1 : ses réglages resteront quand une autre forme est choisie")).arg(tr(kSections[i].name)));
         }
     }
     enablePage();
@@ -338,26 +350,25 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     auto* row = new QHBoxLayout;
     row->addWidget(new QLabel(label));
     row->addStretch(1);
-    auto* spin = new QSpinBox;
+    QSpinBox* spin = newBrushNumber(); // une valeur hors de la plage ouvre l'alerte de la barre d'options (PhotoCraft #27456)
     spin->setObjectName(objectName);
     spin->setRange(min, max);
     spin->setSuffix(suffix);
-    spin->setKeyboardTracking(false);
     row->addWidget(spin);
     g->addLayout(row);
-    auto* s = new ScaledSlider(max == 5000 || max == 2500 ? TrackScale::BrushSize : TrackScale::Linear);
+    auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
     s->setRange(min, max);
     g->addWidget(s);
     connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
     connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);
     connect(spin, &QSpinBox::valueChanged, this, [this, set](int value) { edit([&](img::BrushSettings& b) { set(b, value); }); });
     // La Gomme en Carré ne se sert ni de la taille ni du pas des deux pointes : leurs champs restent vides, la valeur est
-    // gardée pour les autres modes (PhotoCraft #26585) ; avec le Déplacement, qui ne peint pas, tous les champs (#27445)
+    // gardée pour les autres modes (PhotoCraft #26585) ; avec un outil de noBrushSettings, tous les champs
     const bool ofTip = objectName == QStringLiteral("tipSize") || objectName == QStringLiteral("tipSpacing") || objectName == QStringLiteral("dualSize") ||
                        objectName == QStringLiteral("dualSpacing");
     readers_.push_back([this, spin, s, get, suffix, ofTip] {
         const QSignalBlocker b1(spin), b2(s);
-        const bool blank = tools_->tool == Tool::Move || (ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block);
+        const bool blank = noBrushSettings(tools_->tool) || (ofTip && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block);
         const int value = blank ? spin->minimum() : get(tools_->activeBrush());
         spin->setSpecialValueText(blank ? QStringLiteral(" ") : QString());
         spin->setSuffix(blank ? QString() : suffix);
@@ -401,7 +412,7 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
     }
     for (const auto& [text, c] : items) box->addItem(text, static_cast<int>(c));
     row->addWidget(box, 1);
-    auto* steps = new QSpinBox;
+    QSpinBox* steps = newBrushNumber();
     steps->setObjectName(objectName + QStringLiteral("Steps"));
     steps->setRange(1, 9999);
     steps->setToolTip(tr("Nombre de pas du fondu"));
@@ -457,7 +468,7 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
             refresh();
         });
     }
-    readers_.push_back([this, box, steps, dynamic, overridden, warning, objectName, rotation, curve, shape, graph] {
+    readers_.push_back([this, box, steps, dynamic, overridden, warning, objectName, offered = box->count(), curve, shape, graph] {
         const QSignalBlocker b1(box), b2(steps);
         img::BrushDynamic& d = dynamic(tools_->activeBrush());
         // Pris par le bouton de pression : Pression de la plume montrée, le réglage enregistré reste
@@ -466,12 +477,12 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
         warning->setVisible(over);
         box->setEnabled(!over && !removeSize);
         const img::BrushControl shown = over ? img::BrushControl::PenPressure : d.control;
-        // La Rotation d'une forme importée reste montrée là où la liste ne la propose pas
-        if (!rotation) {
-            const int at = box->findData(static_cast<int>(img::BrushControl::Rotation));
-            if (shown == img::BrushControl::Rotation && at < 0) box->addItem(tr("Rotation"), static_cast<int>(img::BrushControl::Rotation));
-            else if (shown != img::BrushControl::Rotation && at >= 0) box->removeItem(at);
-        }
+        // Un pilotage enregistré que la liste ne propose pas y reste montré
+        const std::pair<QString, img::BrushControl> others[] = {{tr("Rotation"), img::BrushControl::Rotation}, {tr("Direction initiale"), img::BrushControl::InitialDirection},
+                                                                {tr("Direction"), img::BrushControl::Direction}};
+        while (box->count() > offered) box->removeItem(offered);
+        for (const auto& [text, c] : others)
+            if (shown == c && box->findData(static_cast<int>(c)) < 0) box->addItem(text, static_cast<int>(c));
         box->setCurrentIndex(std::max(0, box->findData(static_cast<int>(shown))));
         steps->setValue(d.fadeSteps);
         steps->setEnabled(!over && d.control == img::BrushControl::Fade);
@@ -523,7 +534,7 @@ QWidget* BrushSettingsPanel::tipPage()
     v->addLayout(flips);
     v->addWidget(slider(QStringLiteral("tipAngle"), tr("Angle"), -180, 180, QStringLiteral("°"), [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.angle)); },
                         [](img::BrushSettings& b, int x) { b.angle = static_cast<float>(x); }));
-    v->addWidget(slider(QStringLiteral("tipRoundness"), tr("Arrondi"), 1, 100, QStringLiteral(" %"),
+    v->addWidget(slider(QStringLiteral("tipRoundness"), tr("Arrondi"), 0, 100, QStringLiteral(" %"),
                         [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.roundness * 100)); },
                         [](img::BrushSettings& b, int x) { b.roundness = static_cast<float>(x) / 100.0f; }));
     v->addWidget(slider(QStringLiteral("tipHardness"), tr("Dureté"), 0, 100, QStringLiteral(" %"),
@@ -549,7 +560,7 @@ QWidget* BrushSettingsPanel::shapeDynamicsPage()
                         [pct](const img::BrushSettings& b) { return pct(b.shapeDynamics.size.jitter); },
                         [](img::BrushSettings& b, int x) { b.shapeDynamics.size.jitter = static_cast<float>(x) / 100.0f; }));
     v->addWidget(control(QStringLiteral("sizeControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.shapeDynamics.size; },
-                         [this] { return pencilPressureSize(); }));
+                         [this] { return pencilPressureSize(); }, false)); // sans Rotation (PhotoCraft #27448)
     QWidget* sizeMinimum = slider(QStringLiteral("sizeMinimum"), tr("Diamètre minimal"), 0, 100, QStringLiteral(" %"),
                                   [pct](const img::BrushSettings& b) { return pct(b.shapeDynamics.size.minimum); },
                                   [](img::BrushSettings& b, int x) { b.shapeDynamics.size.minimum = static_cast<float>(x) / 100.0f; });
@@ -700,7 +711,7 @@ QWidget* BrushSettingsPanel::transferPage()
 }
 
 // Liste Mode des pages Texture et Forme double
-QWidget* BrushSettingsPanel::maskMode(const QString& objectName, std::function<img::MaskMode&(img::BrushSettings&)> mode)
+QWidget* BrushSettingsPanel::maskMode(const QString& objectName, std::function<img::MaskMode&(img::BrushSettings&)> mode, bool dual)
 {
     auto* w = new QWidget;
     auto* row = new QHBoxLayout(w);
@@ -708,13 +719,19 @@ QWidget* BrushSettingsPanel::maskMode(const QString& objectName, std::function<i
     row->addWidget(new QLabel(tr("Mode :")));
     auto* box = new QComboBox;
     box->setObjectName(objectName);
-    for (const QString& name : {tr("Produit"), tr("Soustraction"), tr("Obscurcir"), tr("Incrustation"), tr("Densité couleur -"), tr("Densité couleur +"),
-                                tr("Densité linéaire +"), tr("Mélange maximal"), tr("Hauteur linéaire"), tr("Hauteur")}) box->addItem(name);
+    // La Forme double ne propose ni Soustraction ni Hauteur ; une forme qui les a enregistrées les garde (PhotoCraft #27450)
+    const QStringList names{tr("Produit"), tr("Soustraction"), tr("Obscurcir"), tr("Incrustation"), tr("Densité couleur -"), tr("Densité couleur +"),
+                            tr("Densité linéaire +"), tr("Mélange maximal"), tr("Hauteur linéaire"), tr("Hauteur")};
+    for (int i = 0; i < names.size(); ++i)
+        if (!dual || (static_cast<img::MaskMode>(i) != img::MaskMode::Subtract && static_cast<img::MaskMode>(i) != img::MaskMode::Height)) box->addItem(names[i], i);
     row->addWidget(box, 1);
-    connect(box, &QComboBox::currentIndexChanged, this, [this, mode](int i) { edit([&](img::BrushSettings& b) { mode(b) = static_cast<img::MaskMode>(i); }); });
-    readers_.push_back([this, box, mode] {
+    connect(box, &QComboBox::currentIndexChanged, this, [this, mode, box] { edit([&](img::BrushSettings& b) { mode(b) = static_cast<img::MaskMode>(box->currentData().toInt()); }); });
+    readers_.push_back([this, box, mode, names, offered = box->count()] {
         const QSignalBlocker b(box);
-        box->setCurrentIndex(static_cast<int>(mode(tools_->activeBrush())));
+        const int stored = static_cast<int>(mode(tools_->activeBrush()));
+        while (box->count() > offered) box->removeItem(offered);
+        if (box->findData(stored) < 0) box->addItem(names[stored], stored);
+        box->setCurrentIndex(box->findData(stored));
     });
     return w;
 }
@@ -767,7 +784,7 @@ QWidget* BrushSettingsPanel::texturePage()
         for (QTreeWidgetItemIterator it(picker); *it; ++it)
             if ((*it)->data(0, Qt::UserRole + 1).toByteArray() == id) (*it)->setSelected(true);
     });
-    v->addWidget(slider(QStringLiteral("textureScale"), tr("Échelle"), 0, 1000, QStringLiteral(" %"), [](const img::BrushSettings& b) { return percent(b.texture.scale); },
+    v->addWidget(slider(QStringLiteral("textureScale"), tr("Échelle"), 1, 1000, QStringLiteral(" %"), [](const img::BrushSettings& b) { return percent(b.texture.scale); },
                         [](img::BrushSettings& b, int x) { b.texture.scale = static_cast<float>(x) / 100.0f; }));
     v->addWidget(slider(QStringLiteral("textureBrightness"), tr("Luminosité"), -150, 150, QString(),
                         [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.texture.brightness * 150)); },
@@ -804,7 +821,7 @@ QWidget* BrushSettingsPanel::dualBrushPage()
 {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
-    v->addWidget(maskMode(QStringLiteral("dualMode"), [](img::BrushSettings& b) -> img::MaskMode& { return b.dualBrush.mode; }));
+    v->addWidget(maskMode(QStringLiteral("dualMode"), [](img::BrushSettings& b) -> img::MaskMode& { return b.dualBrush.mode; }, true));
     v->addWidget(check(QStringLiteral("dualFlip"), tr("Symétrie"), [](const img::BrushSettings& b) { return b.dualBrush.flip; },
                        [](img::BrushSettings& b, bool on) { b.dualBrush.flip = on; }));
     auto* tips = new QListWidget;
@@ -848,7 +865,7 @@ QWidget* BrushSettingsPanel::dualBrushPage()
         });
         refresh();
     });
-    v->addWidget(slider(QStringLiteral("dualSize"), tr("Taille"), 1, 2500, tr(" px"), [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.dualBrush.size)); },
+    v->addWidget(slider(QStringLiteral("dualSize"), tr("Taille"), 1, 5000, tr(" px"), [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.dualBrush.size)); },
                         [](img::BrushSettings& b, int x) { b.dualBrush.size = static_cast<float>(x); }));
     v->addWidget(slider(QStringLiteral("dualSpacing"), tr("Pas"), 1, 1000, QStringLiteral(" %"), [](const img::BrushSettings& b) { return percent(b.dualBrush.spacing); },
                         [](img::BrushSettings& b, int x) { b.dualBrush.spacing = static_cast<float>(x) / 100.0f; }));
@@ -895,7 +912,7 @@ QWidget* BrushSettingsPanel::posePage()
 void BrushSettingsPanel::updatePreview()
 {
     if (!preview_) return;
-    if (tools_->tool == Tool::Move) return preview_->clear(); // il ne peint pas : pas de trait à montrer (PhotoCraft #27445)
+    if (noBrushSettings(tools_->tool)) return preview_->clear(); // pas de trait à montrer
     const int w = std::max(120, preview_->width() - 4), h = 64;
     img::BrushSettings b = tools_->strokeBrush();
     const float k = std::min(1.0f, 36.0f / b.size);
@@ -905,6 +922,22 @@ void BrushSettingsPanel::updatePreview()
     b.seed = 1;
     b.opacity = 1;
     b.mode = img::BlendMode::Normal;
+    if (tools_->tool == Tool::Pencil) { // ni flux ni bords humides
+        b.flow = 1;
+        b.transfer.flow = {};
+        b.wetEdges = false;
+    }
+    // Sans stylet, un trait de souris a la pression entière : la taille qui la suit reste égale (PhotoCraft #27465)
+    if (!tools_->penSeen && !b.pose.enabled) {
+        img::BrushDynamic& size = b.shapeDynamics.size;
+        if (b.pressureSize) {
+            b.pressureSize = false;
+            size.control = img::BrushControl::Off;
+        } else if (b.shapeDynamics.enabled && size.control == img::BrushControl::PenPressure) {
+            const float full = size.curve.eval(1);
+            size.curve = img::ResponseCurve(img::CurvePoints{{0, full}, {1, full}});
+        }
+    }
     img::Plane plane;
     img::BrushStroke stroke(plane, b, {230, 230, 230, 255}, false, {0, 0, w, h});
     const int n = 60;

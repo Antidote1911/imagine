@@ -441,6 +441,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Convertir en Niveaux de gris avec une seule couche active ne garde que cette couche, après une question
 - Un style de calque collé dans un document d'une autre résolution garde sa taille imprimée
 - Un calque que le filtre du panneau Calques cache ne reste pas sélectionné
+- Peinture : la Forme d'historique artistique peint avec la pointe choisie ; les touches de chiffre règlent l'opacité, le flux et le lissage ;
+  l'inclinaison du stylet allonge la pointe ; les outils prédéfinis gardent la forme personnalisée, le dégradé et le motif ;
+  Fond du tracé accepte l'historique
+- Annuler garde les calques choisis juste avant l'étape annulée. Avec plusieurs calques choisis, le Pinceau et la Gomme demandent d'en choisir un seul
+- Une **transformation** qui ne fait que déplacer des pixels arrive sur des pixels entiers.
+- **Importer des annotations** lit aussi les fichiers PDF.
+- Les repères d'un plan de travail ne se montrent que sur lui ; une préférence montre ceux des plans inactifs.
+- Le clic droit de l'outil **Tranche** combine, divise et ordonne les tranches.
+- **Ctrl+Maj+B** et **Ctrl+Maj+I** prennent le vrai gras et le vrai italique de la police quand elle les a.
+- Un calque dupliqué vers un autre document va au plan de travail qu'il recouvre.
 - Image › Dupliquer ; Image › Recouvrement (CMJN et Multicouche issu du CMJN, 8 bits : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
 - **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
   calque reste intacte. La commande et l’option **Décontaminer les couleurs** de Sélectionner et masquer

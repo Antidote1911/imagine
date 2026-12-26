@@ -352,10 +352,13 @@ QCursor iconAt(const QString& icon, QPointF tip, qreal ratio, Mark mark)
     });
 }
 
-QCursor arrow(bool hollow, qreal ratio)
+QCursor arrow(bool hollow, qreal ratio, Mark mark)
 {
-    return kept(hollow ? QStringLiteral("fleche-creuse") : QStringLiteral("fleche-pleine"), QRect(-2, -2, 16, 24), ratio,
-                [&](QPainter& p) { paintArrow(p, hollow); });
+    const QString key = hollow ? QStringLiteral("fleche-creuse/%1") : QStringLiteral("fleche-pleine/%1");
+    return kept(key.arg(static_cast<int>(mark)), mark == Mark::None ? QRect(-2, -2, 16, 24) : QRect(-2, -2, 25, 25), ratio, [&](QPainter& p) {
+        paintMark(p, {16, 16}, mark, Qt::white, Qt::black);
+        paintArrow(p, hollow);
+    });
 }
 
 QCursor objectSelection(qreal ratio)

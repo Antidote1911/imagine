@@ -21,6 +21,7 @@
 #include "theme.h"
 
 #include <QBoxLayout>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -65,6 +66,7 @@
 #include "gradientpicker.h"
 #include "patternpicker.h"
 
+#include <bit>
 #include <cmath>
 
 void widenFields(QWidget* page)
@@ -96,6 +98,20 @@ void widenFields(QWidget* page)
 }
 
 namespace {
+
+// Des décimales au besoin, sans zéros à la fin
+class ShortSpin : public QDoubleSpinBox {
+public:
+    using QDoubleSpinBox::QDoubleSpinBox;
+    QString textFromValue(double v) const override
+    {
+        QString text = QDoubleSpinBox::textFromValue(v);
+        if (decimals() == 0) return text;
+        while (text.endsWith(QLatin1Char('0'))) text.chop(1);
+        if (!text.isEmpty() && !text.back().isDigit()) text.chop(1);
+        return text;
+    }
+};
 
 // Liste des polices comme celle de Photoshop : le nom de la famille dans la police de l'interface, puis « Exemple »
 // dans la police elle-même, à la taille choisie dans Texte › Taille de l'aperçu de la police
@@ -619,6 +635,7 @@ void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, st
         syncing_ = true;
         const img::SmoothingSettings& s = settings()->smoothing;
         amount->setValue(static_cast<int>(std::lround(s.amount * 100)));
+        amount->setEnabled(settings() != &tools_->brush || s.enabled); // Pinceau : décoché dans Paramètres de forme (PhotoCraft #27463)
         pulled->setChecked(s.pulledString);
         catchUp->setChecked(s.catchUp);
         onEnd->setChecked(s.catchUpOnEnd);
@@ -765,14 +782,17 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
             page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
-            tools_->eraserMode = static_cast<EraserMode>(page.eraserMode->currentIndex());
+            const auto mode = static_cast<EraserMode>(page.eraserMode->currentIndex());
+            if (mode != std::exchange(tools_->eraserMode, mode)) ++tools_->lineBreaks;
             // Pavé : opacité et flux ne comptent pas (grisés, comme dans Photoshop)
             const bool block = tools_->eraserMode == EraserMode::Block;
             page.opacity->setEnabled(!block);
             page.flow->setEnabled(!block);
         }
         if (page.autoErase) tools_->autoErase = page.autoErase->isChecked();
-        if (page.eraseHistory) tools_->eraseToHistory = page.eraseHistory->isChecked();
+        if (page.eraseHistory && page.eraseHistory->isChecked() != std::exchange(tools_->eraseToHistory, page.eraseHistory->isChecked()) &&
+            tools_->eraserMode == EraserMode::Block)
+            ++tools_->lineBreaks; // la prochaine marque part seule
         if (page.aligned) {
             tools_->patternAligned = page.aligned->isChecked();
             tools_->patternImpressionist = page.impressionist->isChecked();
@@ -2260,7 +2280,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
     form->setContentsMargins(10, 6, 10, 6);
     pathOptionsRows(form);
     const auto spin = [&](const QString& name, double lo, double hi, const QString& suffix) {
-        auto* sp = new QDoubleSpinBox;
+        auto* sp = new ShortSpin;
         sp->setObjectName(name);
         sp->setRange(lo, hi);
         sp->setDecimals(0);
@@ -2329,6 +2349,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         radiusIcon->setToolTip(tr("Définir le rayon des angles arrondis"));
         l->addWidget(radiusIcon);
         page.radius = spin(QStringLiteral("shapeRadius"), 0, 10000, tr(" px"));
+        page.radius->setDecimals(3); // PhotoCraft #28399
         l->addWidget(page.radius);
     }
     if (tool == Tool::Polygon || tool == Tool::Star) {
@@ -2367,6 +2388,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
     if (tool == Tool::Line) {
         l->addWidget(new QLabel(tr("Épaisseur :")));
         page.weight = spin(QStringLiteral("shapeWeight"), 1, 1000, tr(" px"));
+        page.weight->setDecimals(3);
         l->addWidget(page.weight);
     }
     l->addWidget(alignEdgesCheck());
@@ -2566,6 +2588,7 @@ QWidget* OptionsBar::cropPage()
     cropPreset_->view()->setMinimumWidth(240);
     l->addWidget(cropPreset_);
     connect(cropPreset_, &QComboBox::activated, this, &OptionsBar::cropPresetChosen);
+    cropPreset_->view()->viewport()->installEventFilter(this);
     const auto field = [&](const char* name, const QString& tip, int width) {
         auto* f = new QLineEdit;
         f->setObjectName(QLatin1String(name));
@@ -2849,6 +2872,27 @@ void OptionsBar::setCropState(bool background, const QString& refusal, bool sele
     if (cropPreset_) syncCrop();
 }
 
+// La liste se ferme après un court clignotement, puis Qt rend le clavier au menu déroulant : le canevas le reçoit ensuite
+// (un appui qui n'a rien choisi, comme sur un séparateur, la laisse ouverte : on n'attend plus)
+void OptionsBar::giveCanvasFocus(int tries)
+{
+    QTimer::singleShot(10, this, [this, tries] {
+        if (cropPreset_->view()->isVisible()) {
+            if (tries > 0) giveCanvasFocus(tries - 1);
+            return;
+        }
+        if (tools_->tool == Tool::Crop && !QApplication::activeModalWidget()) emit canvasFocusRequested();
+    });
+}
+
+// Une ligne choisie à la souris dans la liste rend le clavier au canevas : Entrée applique le recadrage au lieu de rouvrir
+// la liste. Un choix au clavier laisse la barre utilisable au clavier (PhotoCraft #27078)
+bool OptionsBar::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonRelease && cropPreset_ && watched == cropPreset_->view()->viewport()) giveCanvasFocus();
+    return QWidget::eventFilter(watched, event);
+}
+
 void OptionsBar::cropPresetChosen(int index)
 {
     const int id = cropPreset_->itemData(index).toInt();
@@ -2957,7 +3001,7 @@ QWidget* OptionsBar::transformPage()
         return f;
     };
     constexpr double big = 1e7;
-    transformX_ = field(tr("X :"), tr(" px"), -big, big, 1, 76);
+    transformX_ = field(tr("X :"), tr(" px"), -big, big, 2, 76);
     transformRelative_ = iconButton("triangle", tr("Utiliser le positionnement relatif pour le point de référence"), true);
     transformRelative_->setObjectName(QStringLiteral("transformRelative"));
     transformRelative_->setCheckable(true);
@@ -2968,7 +3012,7 @@ QWidget* OptionsBar::transformPage()
         emit changed();
         refresh();
     });
-    transformY_ = field(tr("Y :"), tr(" px"), -big, big, 1, 76);
+    transformY_ = field(tr("Y :"), tr(" px"), -big, big, 2, 76);
     transformW_ = field(tr("L :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
     transformW_->setObjectName(QStringLiteral("transformWidth"));
     transformLink_ = iconButton("link", tr("Conserver les proportions"), true);
@@ -3059,10 +3103,10 @@ QWidget* OptionsBar::transformPage()
         };
     };
     connect(transformX_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
-        t.movePivotTo({v + (tools_->transformRelative ? t.referenceStart().x() : 0), t.pivot().y()});
+        t.movePivotTo({v + (tools_->transformRelative ? t.referenceStart() : t.zero).x(), t.pivot().y()});
     }));
     connect(transformY_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
-        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.referenceStart().y() : 0)});
+        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.referenceStart() : t.zero).y()});
     }));
     const auto scale = [this](bool horizontal) {
         return [this, horizontal](TransformState& t, double v) {
@@ -4732,7 +4776,7 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
         const QSignalBlocker block(kind);
         kind->setCurrentIndex(adjBrushKind_->currentIndex());
         sub->setChecked(tools_->adjustmentBrush.subtract);
-        add->setChecked(!tools_->adjustmentBrush.subtract);
+        add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
         object->setChecked(tools_->adjustmentBrush.chooseObject);
         overlay->setChecked(tools_->adjustmentBrush.overlay);
     };
@@ -4779,6 +4823,7 @@ QWidget* OptionsBar::adjustmentBrushPage()
             if (syncing_ || !on) return;
             auto& ab = tools_->adjustmentBrush;
             ab.subtract = i == 0;
+            ab.ownColor = false;
             // Les couleurs du trait suivent tout de suite, comme Photoshop
             tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
             tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
@@ -5015,9 +5060,11 @@ QWidget* OptionsBar::gradientPage()
     gradientPreview_ = new QToolButton;
     gradientPreview_->setObjectName(QStringLiteral("gradientPreview"));
     gradientPreview_->setIconSize(QSize(72, 16));
-    // Comme Photoshop : un clic sur l'aperçu ouvre l'éditeur de dégradé, la flèche le sélecteur
+    // Un clic sur l'aperçu ouvre ou ferme le sélecteur, comme la flèche ; avec une touche, en Dégradé classique ou sur un
+    // calque Dégradé, même masqué ou verrouillé, il ouvre l'éditeur (PhotoCraft #28938)
     gradientPreview_->setPopupMode(QToolButton::MenuButtonPopup);
     connect(gradientPreview_, &QToolButton::clicked, this, [this] {
+        if (!tools_->gradient.classic && !gradientFillChosen_ && QGuiApplication::keyboardModifiers() == Qt::NoModifier) return gradientPreview_->showMenu();
         const img::GradientPreset before = tools_->gradient.preset;
         const auto edited = editGradient(window(), before, tools_->foreground, tools_->background);
         if (!edited) return;
@@ -5123,8 +5170,9 @@ void OptionsBar::syncGradientCells()
     gradientTransparency_->setVisible(classic);
 }
 
-void OptionsBar::setGradientTarget(bool forced, bool maskControls)
+void OptionsBar::setGradientTarget(bool forced, bool maskControls, bool fillChosen)
 {
+    gradientFillChosen_ = fillChosen;
     if (forced == gradientForced_ && maskControls == gradientMaskControls_) return;
     gradientForced_ = forced;
     gradientMaskControls_ = maskControls;
@@ -5441,10 +5489,42 @@ void OptionsBar::refreshMixerLoad()
     mixerLoad_->setIcon(QIcon(QPixmap::fromImage(swatch)));
 }
 
+// Modes que le Crayon perd selon ce qu'il peint, relevés pour ces seuls formats et couches (PhotoCraft #28559, #28570)
+static std::vector<img::BlendMode> pencilGreyedModes(const Session& s)
+{
+    using enum img::BlendMode;
+    static const std::vector<img::BlendMode> mask{DarkerColor, LighterColor, Hue, Saturation, Color, Luminosity, Behind, Clear};
+    static const std::vector<img::BlendMode> lab{Darken, ColorBurn, Lighten, ColorDodge, Difference, Exclusion, Subtract, Divide};
+    static const std::vector<img::BlendMode> light{ColorBurn, LinearBurn, Screen, ColorDodge, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix, Exclusion};
+    const img::PixelFormat f = s.doc().color.format;
+    const bool alpha = s.alphaTarget() >= 0 && !s.inQuickMask(), onMask = s.grayTarget() && s.alphaTarget() < 0;
+    const bool pixels = !s.grayTarget() && !s.colorsTargeted() && s.alphaTarget() < 0;
+    const uint8_t colors = !s.grayTarget() && s.colorsTargeted() ? s.colorTarget() : uint8_t(0);
+    const int count = std::popcount(colors);
+    bool limited = false;
+    const std::vector<img::BlendMode>* also = nullptr;
+    if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::U8) limited = !pixels;
+    else if (f.mode == img::ColorMode::Cmyk && f.sample == img::SampleType::U8) limited = onMask || count == 2;
+    else if (f.mode == img::ColorMode::Lab && f.sample == img::SampleType::U8) {
+        limited = onMask || colors == 1 || colors == 6;
+        if (pixels || colors == 6) also = &lab; // a et b
+    } else if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32 && (onMask || count == 2 || alpha)) limited = true, also = &light;
+    else if (f.mode == img::ColorMode::Grayscale && f.sample == img::SampleType::U8) limited = pixels;
+    else if (f.mode == img::ColorMode::Grayscale && f.sample == img::SampleType::F32 && (onMask || pixels)) limited = true, also = &light;
+    std::vector<img::BlendMode> out = limited ? mask : std::vector<img::BlendMode>();
+    if (pixels) std::erase_if(out, [](img::BlendMode m) { return m == Behind || m == Clear; });
+    if (also) out.insert(out.end(), also->begin(), also->end());
+    return out;
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
+    if (documentTarget_) {
+        const QSignalBlocker block(pencil_.mode); // le mode choisi reste celui de l'outil
+        greyBlendModes(pencil_.mode, pencilGreyedModes(*documentTarget_));
+    }
     pencilTransparency_ = transparency;
     showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
@@ -5716,8 +5796,11 @@ void OptionsBar::refresh()
         const QSignalBlocker b1(adjBrushKind_), b2(adjBrushSize_), b3(adjBrushHardness_), b4(adjBrushPressureSize_), b5(adjBrushChoose_),
             b6(adjBrushOverlay_), b7(adjBrushOpacity_), b8(adjBrushFlow_), b9(adjBrushOps_[0]), b10(adjBrushOps_[1]);
         showAdjustmentBrushKinds();
-        adjBrushOps_[0]->setChecked(ab.subtract);
-        adjBrushOps_[1]->setChecked(!ab.subtract);
+        for (int i = 0; i < 2; ++i) { // aucun des deux pour une couleur ni noire ni blanche
+            adjBrushOps_[i]->setAutoExclusive(false);
+            adjBrushOps_[i]->setChecked(!ab.ownColor && ab.subtract == (i == 0));
+        }
+        for (QToolButton* b : adjBrushOps_) b->setAutoExclusive(true);
         adjBrushSize_->setValue(static_cast<int>(std::lround(ab.brush.size)));
         adjBrushHardness_->setValue(static_cast<int>(std::lround(ab.brush.hardness * 100)));
         adjBrushPreset_->setText(QString::number(adjBrushSize_->value()));
@@ -5890,7 +5973,7 @@ void OptionsBar::refresh()
     gradientPreview_->setToolTip(tr("Cliquez pour modifier le dégradé (%1)").arg(QString::fromStdString(tools_->gradient.preset.name)));
     gradientPicker_->setColors(tools_->foreground, tools_->background);
     const TransformState& t = tools_->transform;
-    const QPointF place = t.pivot() - (tools_->transformRelative ? t.referenceStart() : QPointF());
+    const QPointF place = t.pivot() - (tools_->transformRelative ? t.referenceStart() : t.zero);
     transformX_->setValue(place.x());
     transformY_->setValue(place.y());
     transformRelative_->setChecked(tools_->transformRelative);

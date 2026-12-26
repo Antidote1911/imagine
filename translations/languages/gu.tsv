@@ -1,4 +1,5 @@
 @name	ગુજરાતી
+  Copy 	નકલ કરો
  %	%
  Vector Mask	વેક્ટર માસ્ક
  copy	નકલ કરો
@@ -504,6 +505,7 @@ Close All Other Groups	બીજાં બધાં જૂથો બંધ ક�
 Close Others	બીજાને બંધ કરો
 Close Tab Group	ટૅબ જૂથ બંધ કરો
 Close This Group	આ જૂથ બંધ કરો
+Closed document	દસ્તાવેજ બંધ કર્યો
 Cloud	ક્લાઉડ
 Clouds	વાદળો
 Clumped	ગઠ્ઠાદાર
@@ -2407,6 +2409,7 @@ Rename Layer	લેયરનું નામ બદલો
 Rename Layers	લેયરનાં નામ બદલો
 Rename Layer…	લેયરનું નામ બદલો…
 Rename Pattern…	પૅટર્નનું નામ બદલો…
+Rename Tool Preset…	સાધન પ્રીસેટનું નામ બદલો…
 Rename...	નામ બદલો…
 Rename…	નામ બદલો…
 Render	રેન્ડર કરો
@@ -2736,6 +2739,7 @@ Show Font Names in English	ફૉન્ટનાં નામ અંગ્રે
 Show Grid	ગ્રિડ બતાવો
 Show Group	જૂથ બતાવો
 Show Guides	ગાઇડ બતાવો
+Show Inactive Artboard Guides	નિષ્ક્રિય આર્ટબોર્ડની ગાઇડ બતાવો
 Show Layer Bounds on Hover	પોઇન્ટર રાખતાં લેયરની સીમા બતાવો
 Show Layer Mask Badges	લેયર માસ્કનાં ચિહ્ન બતાવો
 Show Layers	લેયર બતાવો
@@ -3052,6 +3056,7 @@ Toggle the Brush Settings panel	બ્રશનાં સેટિંગ્સ �
 Toggle the Clone Source panel	ક્લોન સ્રોત પૅનલ બતાવો/છુપાવો
 Tolerance:	સહનસીમા:
 Tool Panel Command	સાધન પૅનલનો આદેશ
+Tool Preset Name	સાધન પ્રીસેટનું નામ
 Tool Preset Picker	સાધન પ્રીસેટ પસંદગીકાર
 Tool Presets	સાધન પ્રીસેટ
 Tool:	સાધન:

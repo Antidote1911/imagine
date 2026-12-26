@@ -116,7 +116,7 @@ SampledTip::SampledTip(const BrushTip& tip, float cx, float cy, float radius, fl
     : frame_(frame), mips_(tip.mips()), data_(tip.data.data()), lw_(tip.width), lh_(tip.height), cx_(cx), cy_(cy), w_(static_cast<float>(tip.width)),
       h_(static_cast<float>(tip.height)), hotX_(w_ / 2), hotY_(h_ / 2), levelX_(1), levelY_(1)
 {
-    const float side = std::max(w_, h_), ro = std::min(std::max(roundness, 0.5f / radius), 1.0f);
+    const float side = std::max(w_, h_), ro = std::min(std::max(roundness, 0.5f / radius), 3.0f); // au-delà de 1, une pointe allongée par l'inclinaison
     inverse_ = side / (2 * radius);
     measured = measured && mips_->binary;
     if (measured && !mips_->tent.empty() && 2 * radius < side) {
@@ -127,7 +127,7 @@ SampledTip::SampledTip(const BrushTip& tip, float cx, float cy, float radius, fl
         hotX_ = std::floor(w_ / 2) + 0.5f;
         hotY_ = std::floor(h_ / 2) + 0.5f;
     }
-    if (const int level = mips_->levelFor(tip, 2 * radius * std::max(ro, 0.25f)); level > 0) {
+    if (const int level = mips_->levelFor(tip, 2 * radius * std::clamp(ro, 0.25f, 1.0f)); level > 0) {
         const TipMips::Level& l = mips_->reduced[static_cast<size_t>(level - 1)];
         data_ = l.data.data();
         lw_ = l.w;
@@ -137,7 +137,7 @@ SampledTip::SampledTip(const BrushTip& tip, float cx, float cy, float radius, fl
     }
     inverseY_ = inverse_ / ro;
     // La boîte de la pointe tournée ; une pointe projetée garde le carré qui la contient à tout angle
-    float rx = radius * std::numbers::sqrt2_v<float>, ry = rx;
+    float rx = radius * std::numbers::sqrt2_v<float> * std::max(ro, 1.0f), ry = rx;
     if (!frame.projected()) {
         const float u = (std::max(hotX_, w_ - hotX_) + 1) / inverse_, v = (std::max(hotY_, h_ - hotY_) + 1) / inverseY_;
         rx = u * std::abs(frame.cs()) + v * std::abs(frame.sn());

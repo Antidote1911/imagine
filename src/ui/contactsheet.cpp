@@ -411,6 +411,14 @@ std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSourc
                     const int ti = page.addLayer(src.name.toStdString());
                     page.layer(ti).text = std::make_shared<const img::TextContent>(t);
                     renderTextLayer(page.layer(ti));
+                    // Accents et jambages restent entre la vignette et le bas de la case quand ils y tiennent (PhotoCraft 97b9e5b6a2)
+                    const img::Rect ink = img::contentBounds(page.layer(ti));
+                    const double lowest = y0 + l.boxH - ink.y, highest = y0 - l.vs + l.cellH - ink.bottom();
+                    if (!t.box && !ink.empty() && lowest <= highest && (lowest > 0 || highest < 0)) {
+                        t.m[5] += std::clamp(0.0, lowest, highest);
+                        page.layer(ti).text = std::make_shared<const img::TextContent>(t);
+                        renderTextLayer(page.layer(ti));
+                    }
                 }
             }
             if (s.flatten) {

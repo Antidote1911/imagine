@@ -520,6 +520,7 @@ public:
     bool setVectorMaskProperties(float density, float feather, bool validate); // même chose, masque vectoriel
     void setMaskLinked(bool on, int layer = -1, int mask = -1);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible
+    bool maskChosen() const { return editingMask_ && hasMask(); } // la vignette du masque elle-même, pas le masque d'un réglage par défaut
     bool editingMask() const { return alphaTarget() < 0 && (((editingMask_ || activeIsAdjustment()) && hasMask()) || editingFilterMask()); }
     // Masque filtrant (filtres dynamiques) de l'objet dynamique actif, cible des outils et des filtres
     bool editingFilterMask() const;
@@ -540,7 +541,13 @@ public:
     // ailleurs. Après une nouvelle conversion en Couleurs indexées, l'arrière-plan de la source peint celui du document :
     // chaque pixel garde son entrée et en prend la couleur dans la table actuelle (PhotoCraft #17840). remapped le dit.
     std::shared_ptr<const img::IndexedSource> historyIndexedSource(bool erase, bool* remapped = nullptr) const;
-    bool historyHasActiveLayer() const { return historyPaintSource(true) != nullptr; }
+    bool historyHasActiveLayer() const
+    {
+        // Les pixels d'un document passé en Bitmap ne reviennent pas d'une source d'un autre mode (PhotoCraft #27167)
+        const auto bitmap = img::ColorMode::Bitmap;
+        if (!grayTarget() && doc_.color.format.mode == bitmap && history_.hasSource() && history_.sourceFormat().mode != bitmap) return false;
+        return historyPaintSource(true) != nullptr;
+    }
     // Le calque de la source d'historique qui peint layer : le même calque ; à défaut, sur les pixels du calque, le seul
     // calque d'une source qui n'en a qu'un (PhotoCraft #12620) : toujours pour Effacer de l'historique, pour la Forme
     // d'historique (et l'artistique) quand ce calque est un calque de pixels et que la source a le mode et la profondeur
@@ -741,10 +748,16 @@ public:
     bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
     // Couleur que pose le Crayon : sur le masque d'un calque, une couche alpha ou en mode Masque, le gris de pencilMaskGray, à
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
+    // La couleur d'arrière-plan telle que la Gomme la peint, sur un masque (gray) ou sur des pixels qui gardent leur opacité
+    img::ToolColor eraserColor(const img::ToolColor& c) const;
     bool pencilMaskTarget() const;
     img::ToolColor pencilColor(const img::ToolColor& c) const;
     // La même, sur pencilMaskTarget, sans plus rien lire de la session : un autre fil peut l'appeler
     std::function<img::ToolColor(const img::ToolColor&)> pencilMaskColors() const;
+    // La seule couche de couleur ciblée d'un calque, sinon -1. Le Crayon y écrit un niveau de gris : en RVB la couleur de
+    // pencilComponentColors, en CMJN et en Lab la valeur d'img::pencilComponentLevel (PhotoCraft #17566, #28557)
+    int singleComponent() const;
+    std::function<img::ToolColor(const img::ToolColor&)> pencilComponentColors() const;
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
     img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits
@@ -968,8 +981,11 @@ public:
     bool setClippingPath(int index, double flatness);
     int clippingPath() const; // le rang du tracé de détourage, ou -1
     // Sélection d'après le tracé (« Définir une sélection »)
-    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op);
+    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs = {}); // subs : ces composants seuls
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
+    img::Mask pathArea(int index, double feather, bool antialias, const std::vector<int>& subs); // vide : rien à remplir
+    // Avec l'état source du panneau Historique ; rend la raison d'un refus
+    QString fillPathHistory(int index, const img::FillOptions& options, double feather, bool antialias, const std::vector<int>& subs = {});
     bool fillPath(int index, const img::ToolColor& color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
                   const std::vector<int>& subs = {}); // subs : seuls ces composants (vide : tout le tracé)
     img::Path pathForPainting(int index, const std::vector<int>& subs);
@@ -1053,7 +1069,7 @@ public:
     // Edition › Remplir, contenu « Historique » (règles de PhotoCraft) : la cible (calque, masque ou couche alpha) prend
     // dans la sélection ce qu'elle était dans la source de la Forme d'historique. Un calque que la source n'a pas y est
     // transparent (l'arrière-plan : blanc, #17465). Rend la raison d'un refus, vide si c'est fait.
-    QString fillHistory(const img::FillOptions& options, const QString& label);
+    QString fillHistory(const img::FillOptions& options, const QString& label, const img::Mask* area = nullptr); // area : au lieu de la sélection
     bool fillHistoryUsable() const; // une source de la taille, du mode et de la profondeur du document (#17464)
     // Options d'historique (menu du panneau Historique), gardées dans les réglages
     enum class HistoryOption { FirstSnapshot, SnapshotOnSave, NonLinear, NewSnapshotDialog, VisibilityUndoable };
@@ -1228,6 +1244,7 @@ public:
     // Ce que la sélection automatique peut prendre : tout ; ce qui n'est pas entièrement verrouillé (Déplacement donné par
     // Ctrl) ; ce qui peut bouger (outil Déplacement)
     enum class LayerPick { Any, Unlocked, Movable };
+    bool hitsLayer(int i, QPoint p, LayerPick pick) const;
     // Le calque visible le plus haut qui a un pixel non transparent en p (group : son groupe le plus extérieur) ;
     // -1 s'il n'y en a pas
     int layerAt(QPoint p, bool group, LayerPick pick = LayerPick::Any) const;
@@ -1259,7 +1276,11 @@ public:
     bool setSliceOptions(uint32_t id, const img::Slice& options);
     uint32_t layerBasedSlice();                                        // Calque › Nouvelle tranche d'après un calque
     enum class SliceOrder { Front, Forward, Backward, Back };
-    bool reorderSlice(uint32_t id, SliceOrder order);
+    bool reorderSlice(uint32_t id, SliceOrder order); // parmi les tranches utilisateur
+    // Combiner les tranches : les deux tranches utilisateur choisies deviennent leur cadre commun, à la place et avec les
+    // options de celle du dessous (PhotoCraft #26579)
+    bool canCombineSlices() const;
+    bool combineSlices();
     // Diviser la tranche : coupures intérieures, en pixels depuis le bord gauche (xs) et le bord haut (ys)
     bool divideSlice(uint32_t id, const std::vector<int>& xs, const std::vector<int>& ys);
     std::optional<std::vector<img::Slice>> dividedSlices(uint32_t id, const std::vector<int>& xs, const std::vector<int>& ys) const;
@@ -1419,6 +1440,7 @@ public:
     // calques ou dans un groupe ; None : pas d'avis
     enum class FilterNotice { None, One, Several, Group };
     FilterNotice transformFilterNotice() const;
+    std::function<img::Resample()> imageInterpolation; // Préférences › Interpolation de l'image, donnée par la vue
     std::function<img::ToolColor()> backgroundColor; // couleur d'arrière-plan du moment, donnée par la vue
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
@@ -1428,6 +1450,11 @@ public:
     // L'arrière-plan choisi avec d'autres calques : la boîte, les rotations et les symétries le refusent, verrouillé
     // (PhotoCraft #11101, #28315) ; Transformer à nouveau l'emporte, lié ou choisi, et il devient un calque (#28318)
     bool backgroundAmong() const;
+    // Un calque que seul un lien emporte est verrouillé en position, ou est l'arrière-plan (seul compté : backgroundOnly),
+    // alors qu'aucun calque choisi ne l'est lui-même (PhotoCraft #28317)
+    bool linkedHeld(bool backgroundOnly) const;
+    // Un plan de travail visé seul, sans sélection : la Transformation manuelle est grisée (PhotoCraft)
+    bool lockedArtboardTarget() const;
     bool againTakesBackground() const;
     bool beginTransformWithBackground(); // tous ces calques entiers, quelle que soit la sélection
     // Parmi eux, ceux qu'une sélection de pixels limite : les calques de pixels, de réglage et de remplissage choisis
@@ -1494,10 +1521,14 @@ public:
     const QImage& floatingClipBase() const { return floating_->clipBase; }
     const std::vector<QImage>& floatingClipped() const { return floating_->clipped; }
     const img::Layer& floatingLayer() const { return floating_->original; } // opacité et visibilité pour l'aperçu
-    // chosen : method a été choisie pour cette transformation, un objet dynamique la garde sans ses variantes (PhotoCraft)
-    void endTransform(const img::Affine* m, img::Resample method, const QString& label = {}, bool chosen = false);
+    // Un objet dynamique se redessine avec l'Interpolation de l'image des Préférences, quelle que soit method (PhotoCraft #28338)
+    void endTransform(const img::Affine* m, img::Resample method, const QString& label = {});
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
-    void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {}, bool chosen = false);
+    void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {});
+    // Où arrive une boîte de pixels seulement déplacée : sur des pixels entiers, les moitiés vers le haut, pour garder les
+    // valeurs (PhotoCraft #28955). Rien pour une échelle, une rotation, ou dès qu'un texte, une forme, un objet dynamique ou un
+    // cadre suit : tous gardent alors le même décalage.
+    std::optional<img::Affine> landing(const img::Homography& h) const;
     // hardOutline : contour net des calques de pixels (warpedLayerMesh)
     // La déformation enregistrée de l'objet dynamique qui se transforme, à rouvrir ; rien s'il n'en a pas, ou si un masque
     // lié l'a suivie. showStoredWarp choisit ce que montre l'aperçu : l'objet avec elle, ou les pixels qu'elle déforme.
@@ -1577,7 +1608,6 @@ private:
     QString nudgeTarget_;
     QElapsedTimer nudgeAt_;
     bool pickable(int i, LayerPick pick) const;
-    bool hitsLayer(int i, QPoint p, LayerPick pick) const;
     int outerGroup(int i) const;
     bool maskEditPending_ = false; // densité ou contour progressif du masque changés, pas encore validés
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel
@@ -1824,6 +1854,7 @@ private:
     std::vector<int> samplerModes_;
 
     struct Floating {
+        bool asPixels = false; // rien que des pixels ou un masque : un simple déplacement arrive sur des pixels entiers
         bool shape = false; // calque de forme : le tracé se transforme
         bool outline = false; // Transformer la sélection : seul le contour
         bool fixedMask = false; // le masque reste aux coordonnées du document pendant le déplacement des pixels
@@ -1878,6 +1909,11 @@ private:
     void endSmartWarp(Floating f, std::string value);
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
+    std::optional<img::Resample> drawnMethod() const; // avec quoi un objet dynamique se dessine à neuf
+    bool indexedPixels() const; // Couleurs indexées : la table n'a pas les mélanges d'un lissage (PhotoCraft #27070)
+    // La sélection qui prend les pixels d'une transformation. En Couleurs indexées, un pixel part entier s'il est au moins à
+    // moitié sélectionné, et reste sinon.
+    img::Mask liftingSelection(bool pixels = true) const;
     bool beginTransformMany(const std::vector<int>& members, bool whole, bool blank, bool bare);
     // Ce que la transformation fait à la partie choisie d'un calque limité : ses pixels, son masque, son masque vectoriel,
     // qui suit entier ; puis la sélection

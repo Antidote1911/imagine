@@ -1,4 +1,5 @@
 @name	ଓଡ଼ିଆ
+  Copy 	କପି କରନ୍ତୁ
  %	%
  Vector Mask	ଭେକ୍ଟର ମାସ୍କ
  copy	କପି କରନ୍ତୁ
@@ -504,6 +505,7 @@ Close All Other Groups	ଅନ୍ୟ ସମସ୍ତ ଗୋଷ୍ଠୀ ବନ୍
 Close Others	ଅନ୍ୟଗୁଡ଼ିକୁ ବନ୍ଦ କରନ୍ତୁ
 Close Tab Group	ଟ୍ୟାବ ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
 Close This Group	ଏହି ଗୋଷ୍ଠୀ ବନ୍ଦ କରନ୍ତୁ
+Closed document	ଡକ୍ୟୁମେଣ୍ଟ ବନ୍ଦ ହେଲା
 Cloud	ମେଘ
 Clouds	ମେଘମାଳା
 Clumped	ଗୁଚ୍ଛିତ
@@ -2407,6 +2409,7 @@ Rename Layer	ଲେୟାରର ନାମ ବଦଳାନ୍ତୁ
 Rename Layers	ଲେୟାରଗୁଡ଼ିକର ନାମ ବଦଳାନ୍ତୁ
 Rename Layer…	ଲେୟାରର ନାମ ବଦଳାନ୍ତୁ…
 Rename Pattern…	ପ୍ୟାଟର୍ନର ନାମ ବଦଳାନ୍ତୁ…
+Rename Tool Preset…	ଟୁଲ ପ୍ରିସେଟର ନାମ ବଦଳାନ୍ତୁ…
 Rename...	ନାମ ବଦଳାନ୍ତୁ…
 Rename…	ନାମ ବଦଳାନ୍ତୁ…
 Render	ରେଣ୍ଡର କରନ୍ତୁ
@@ -2736,6 +2739,7 @@ Show Font Names in English	ଫଣ୍ଟ ନାମ ଇଂରାଜୀରେ ଦ�
 Show Grid	ଗ୍ରିଡ ଦେଖାନ୍ତୁ
 Show Group	ଗୋଷ୍ଠୀ ଦେଖାନ୍ତୁ
 Show Guides	ଗାଇଡ ଦେଖାନ୍ତୁ
+Show Inactive Artboard Guides	ନିଷ୍କ୍ରିୟ ଆର୍ଟବୋର୍ଡର ଗାଇଡ ଦେଖାନ୍ତୁ
 Show Layer Bounds on Hover	ପଏଣ୍ଟର ରଖିଲେ ଲେୟାର ସୀମା ଦେଖାନ୍ତୁ
 Show Layer Mask Badges	ଲେୟାର ମାସ୍କ ବ୍ୟାଜ ଦେଖାନ୍ତୁ
 Show Layers	ଲେୟାର ଦେଖାନ୍ତୁ
@@ -3052,6 +3056,7 @@ Toggle the Brush Settings panel	ବ୍ରଶ ସେଟିଂସ ପ୍ୟାନ�
 Toggle the Clone Source panel	କ୍ଲୋନ ଉତ୍ସ ପ୍ୟାନେଲ ଦେଖାନ୍ତୁ/ଲୁଚାନ୍ତୁ
 Tolerance:	ସହନସୀମା:
 Tool Panel Command	ଟୁଲ ପ୍ୟାନେଲ କମାଣ୍ଡ
+Tool Preset Name	ଟୁଲ ପ୍ରିସେଟର ନାମ
 Tool Preset Picker	ଟୁଲ ପ୍ରିସେଟ ପିକର
 Tool Presets	ଟୁଲ ପ୍ରିସେଟ
 Tool:	ଟୁଲ:

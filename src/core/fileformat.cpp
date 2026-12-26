@@ -1656,7 +1656,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.u32(static_cast<uint32_t>(sm.linkedPath.size()));
             w.bytes(sm.linkedPath.data(), sm.linkedPath.size());
             // Les anciens lecteurs ramènent 255 à Bicubique, le rendu par défaut.
-            w.u8(sm.method ? static_cast<uint8_t>(*sm.method) : 255);
+            w.u8(sm.method ? static_cast<uint8_t>(*sm.method) : sm.drawn ? static_cast<uint8_t>(16 + static_cast<int>(*sm.drawn)) : 255); // 16 et plus : la préférence du dernier dessin
             w.u8(sm.stackMode ? static_cast<uint8_t>(static_cast<int>(*sm.stackMode) + 1) : 0);
             w.i32(sm.originX);
             w.i32(sm.originY);
@@ -2625,7 +2625,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 return true;
             };
             if (!text(sm.fileName) || !text(sm.linkedPath)) return bad();
-            if (const uint8_t method = c.u8(); method != 255) sm.method = static_cast<Resample>(std::min<uint8_t>(method, 2));
+            if (const uint8_t method = c.u8(); method != 255) (method >= 16 ? sm.drawn : sm.method) = static_cast<Resample>(std::min<uint8_t>(method % 16, 2));
             if (const uint8_t st = c.u8(); st > 0 && st <= 11) sm.stackMode = static_cast<StackStat>(st - 1);
             sm.originX = c.i32();
             sm.originY = c.i32();

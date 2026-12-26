@@ -5,6 +5,7 @@
 // qui part d'un endroit encore proche de la source.
 #pragma once
 
+#include "brushtip.h"
 #include "layer.h"
 #include "mask.h"
 #include "pixelsource.h"
@@ -38,6 +39,13 @@ struct ArtHistorySettings {
     BlendMode mode = BlendMode::Normal;
     bool white = false; // toutes les couches de couleur d'un calque : la Tolérance accepte aussi un départ proche du blanc
     bool gray = false; // masque ou couche alpha : une seule composante compte dans la Tolérance
+    // La pointe des touches (PhotoCraft #31944) ; elle garde son angle le long du trait
+    float roundness = 1, angle = 0; // 0,01..1 ; degrés, sens inverse des aiguilles d'une montre
+    bool flipX = false, flipY = false;
+    std::shared_ptr<const BrushTip> tip; // pointe échantillonnée ; nulle : calculée
+    // Pas entre les touches d'un trait, en part de la largeur dont il se compte (le petit axe d'une pointe aplatie, ou 1 ;
+    // PhotoCraft #31192)
+    float spacing = 0.25f, across = 1;
 };
 
 struct ArtPoint {
@@ -110,13 +118,13 @@ public:
     void add(ArtPoint p, ArtStrokes& out);   // un trait par point posé jusqu'à p
 
 private:
+    float dabStep() const; // écart des touches d'un appui entier
     void trace(uint32_t idx, float x, float y, std::array<float, 2> heading, std::array<float, 2> fallback, float pressure, ArtStrokes& out);
     ArtHistorySettings s_;
     ArtLight light_;
     ArtWalker walk_;
     float turnSign_ = 1;
     uint32_t anchors_ = 1;
-    size_t dabs_ = 0;
 };
 
 // Points posés le long du chemin, sans peindre : sert aux essais
@@ -145,7 +153,9 @@ private:
     bool heldBack(const ArtDab& start) const;     // la Tolérance retient le trait qui part de là
     std::optional<Pixel> colourOf(const ArtStroke& s) const;
     std::optional<float> lightAt(float x, float y) const;
-    void compose(const Painted& s, const ArtDab& d, int y, int x0, int x1, float* row, uint8_t* touched) const;
+    Rect dabBox(const ArtDab& d) const;
+    void coverDab(const ArtDab& d, Rect box, float* cover) const; // ajoute la touche à la couverture du trait
+    void compose(const Painted& s, float strength, int y, int from, int to, float* cover, float* p, uint8_t* touched) const;
 
     Plane& target_;
     Plane source_;

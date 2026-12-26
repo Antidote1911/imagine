@@ -160,6 +160,30 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Reste du lot 86 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), calque Lumière (#6543), sources de
       Calculs, Plume avec Maj, avertissements PDF/X, vignettes au rapport des pixels (#27931).
 - [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
+      - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme
+        refusent, avec un message (#31937) ; les touches de commande sont ignorées pendant un trait (#31184) ;
+      - Forme d'historique artistique avec la pointe choisie, touches de chiffre pour l'opacité, le flux et le lissage, inclinaison du
+        stylet, flux des formes pâles, Fond du tracé avec l'historique, outils prédéfinis, dossiers du panneau Formes ;
+      - un clic choisit le calque à travers masques de groupe et écrêtage (#27052).
+      Contrôle : 1031 essais ui et `core_test` ; 161 essais liés sous ASan/UBSan et 6 sous TSan, aucun défaut.
+- [ ] Reste de la série 275 : contour des pixels exacts sous le Crayon (#27044) ; Correcteur en arrière-plan ; Extraire une couche
+      (#29064) ; couleur et effet d'un outil prédéfini Texte (#31825, #31404) ; Gestionnaire ouvert sur les outils (#26023) ; messages
+      des jeux d'outils abîmés (#28406) et des champs vidés (#28397) ; texte justifié avec tabulations ; Ctrl + chiffre redéfini ;
+      Suppr en mode Masque sans calque choisi ; unités dans Source de duplication ; date des notes d'un PDF.
+- [ ] À voir avec un vrai stylet : inclinaison et pression (série 275).
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, géométrie, série 276 :
+      - transformation : pixels entiers (#28955), bords nets à toute profondeur (#28926), calques liés verrouillés (#28317), X et Y
+        depuis l'origine de la règle (#28379), valeurs près du pointeur (#28336) ;
+      - recadrage d'après le contenu, clavier rendu au canevas (#27078), Informations du recadrage de perspective (#27203) ;
+      - tranches : ordre, combinaison, division (#26575, #26582, #28142, #28147) ;
+      - tracés : pression simulée (#29320), plumes avec Ctrl+Alt (#25463), sélection par composants (#29267) ;
+      - repères par plan de travail (#26787, #27081), place de départ (#28344), poignées de Déplacement (#28324) ;
+      - texte : vrais gras et italique (#28584), styles (#27586, #27590, #31495), première ligne sans « d » (#27108) ;
+      - Dupliquer vers un plan de travail (#27138), annotations d'un PDF (#11796), tracé de détourage non ASCII (#29188).
+- [ ] Reste de la série 276 : styles de texte perdus sans avertissement dans un PSD (#27569), Exporter sous par plan de travail
+      (#18695), compositions vers fichiers (#13949).
+- [ ] À voir sur un écran : poignées de Déplacement, repères de plan, plumes avec Ctrl+Alt (série 276).
 - [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
   lus d'un PSD (#27126), Taille de l'image avec réduction du bruit (#14792), Nouveau document (#25926, #26007), Enregistrer sous (#26060, #29163),
   rechargement d'un fichier modifié ailleurs (#21594, #25927), fermeture (#27768, #27772), GIF avec perte (#26483), Camera Raw (#29129, #31103,

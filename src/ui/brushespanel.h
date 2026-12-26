@@ -96,6 +96,8 @@ private:
 // Remplit une liste (panneau Formes, sélecteur de la barre d'options) : groupes intégrés, puis formes de
 // l'utilisateur ; chaque élément porte son numéro (BrushLibrary::at) dans Qt::UserRole
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool editable = false);
+// Les dossiers ouverts ou fermés comme ils sont gardés, après une recherche
+void restoreBrushFolders(QTreeWidget* list);
 
 // Marque dans une de ces listes la forme nommée, ou aucune
 void markBrushPreset(QTreeWidget* list, const std::string& name, int rank = 0);

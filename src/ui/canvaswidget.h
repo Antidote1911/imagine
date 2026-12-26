@@ -161,9 +161,20 @@ public:
     void openAtActualSize(); // une vue qui s'ouvre à 100 % (Nouvelle fenêtre), pas ajustée à l'écran
     void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
     void panBy(QPointF screenDelta); // défilement, en pixels de l'écran (« Défilement de toutes les fenêtres »)
+    std::optional<QRectF> shownTransformBox() const;
+    QRect fittedArea() const;
+    void fitOnScreen(); // la commande Ajuster à l'écran, avec la boîte de transformation
     void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
     void fitArtboardToWindow(); // Affichage › Ajuster le plan de travail à l'écran
-    bool guideShown(const img::Guide& g) const; // repère de la zone de travail ou de plan de travail affiché
+    struct Reach {
+        double lo, hi;
+    };
+    struct GuidePlace {
+        QColor color;
+        bool dashed;
+        std::optional<Reach> span; // la longueur du plan de travail ; rien : toute la vue
+    };
+    std::optional<GuidePlace> guidePlace(const img::Guide& g) const; // comment un repère se dessine ; rien s'il est masqué
     void fitRectToWindow(const img::Rect& box, bool enlarge, double margin); // le rectangle du document au centre, au plus grand zoom qui le montre
     void toolChanged();
     void refreshObjectFinder();
@@ -212,6 +223,7 @@ public:
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
     void commitShape(const img::Path& shape, std::optional<img::LiveShape> live = std::nullopt); // live : la forme dynamique des outils de forme
     QSize perspectiveSize() const;
+    std::optional<QSizeF> perspectiveInfoSize() const; // pendant un glisser, celle d'avant ; rien pour un quadrilatère inapplicable
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
     bool isTypingMask() const { return text_ && text_->mask; } // sans calque dans le document
@@ -278,7 +290,8 @@ public:
     void clearTextStyleOverrides(bool paragraph);
     bool hasTextSelection() const { return text_ && text_->caret != text_->anchor; }
     img::TextContent selectedText() const; // les caractères sélectionnés et leurs styles ; sans sélection, celui d'avant le point d'insertion
-    void toggleTextStyle(uint8_t bit); // Faux gras… (CharStyle::Style) : à la sélection, sinon à tout le texte
+    void toggleTextStyle(uint8_t bit);
+    std::string realStyleFor(bool bold) const; // Faux gras… (CharStyle::Style) : à la sélection, sinon à tout le texte
     void copyText(bool cut);
     void pasteStyledText(); // avec ses styles s'il vient d'un texte d'imagine
     void deleteSelectedText();
@@ -548,6 +561,7 @@ signals:
     void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
     void guideSelectionChanged();
+    void guidePlaced(const img::Guide& guide, bool fromRuler); // posé depuis une règle, ou déplacé
     void zoomChanged(double zoom);
     void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom de cette seule vue : « Redimensionner les fenêtres »
     // « Zoom toutes fenêtres », ou Maj à l'appui avec Ctrl ou Alt et la Main (PhotoCraft #27191, #28538) : les autres vues suivent
@@ -583,6 +597,7 @@ signals:
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
+    void layerOpacityTyped(int percent, bool fill); // un chiffre tapé avec un outil sans opacité
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
 protected:
@@ -615,7 +630,8 @@ private:
     std::optional<QRectF> selectionTarget() const; // la sélection en cours, si elle attire le geste (PhotoCraft #6290, #28094)
     QPointF perspectiveStart(QPointF press, Qt::KeyboardModifiers mods) const; // où commence un cadre de recadrage de perspective
     bool snapSkips(int layer) const; // calques écartés des cibles pendant le geste
-    std::optional<QRectF> snapStartBox() const; // la place de départ du calque glissé, si elle l'attire (PhotoCraft #25408)
+    void appendStartGuides(QPointF delta, size_t others); // les traits sur la place de départ du calque glissé (PhotoCraft #28344)
+    size_t boundsGuides_ = 0; // combien des derniers repères commentés sont ceux de la zone de travail
     std::vector<int> movedLayers() const; // ceux que le geste déplace, le contenu des groupes et les calques liés compris
     std::vector<img::Rect> sliceTargets() const; // les tranches qui attirent l'outil actif (PhotoCraft #27954, #27955)
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
@@ -782,6 +798,14 @@ private:
     bool frameKey(QKeyEvent* e, QPoint delta);
     bool frameTransform_ = false; // la transformation de l'image se valide au relâchement
     void finishAdjustObject();
+    // Touches de chiffre : le premier d'une paire, s'il est assez récent
+    struct FirstDigit {
+        int digit;
+        bool second;
+        qint64 at;
+    };
+    std::optional<FirstDigit> firstDigit_;
+    bool digitKey(const QKeyEvent* e);
     QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin
     int guideAt(QPointF pos) const;
@@ -790,7 +814,7 @@ private:
     void guideRelease(QPointF pos);
     bool guideVerticalNow() const;
     double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
-    std::optional<double> snapValue(double v, bool vertical, int kinds) const;
+    std::optional<double> snapValue(double v, bool vertical, int kinds, const std::vector<Reach>& along = {}) const;
     QPointF snapMove(QPointF delta) const;
     bool useEqualGaps() const;
     void appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const;
@@ -835,6 +859,9 @@ public:
     {
         const bool cursors = e.prefs.otherCursors != extras_.prefs.otherCursors;
         extras_ = e;
+        // Un repère qui ne se dessine plus ne reste pas choisi (PhotoCraft #26787)
+        const auto& guides = session_->doc().guides;
+        if (std::erase_if(selectedGuides_, [&](int i) { return !e.guides || size_t(i) >= guides.size() || !guidePlace(guides[size_t(i)]); })) emit guideSelectionChanged();
         if (cursors) updateCursorShape(); // les curseurs de peinture, eux, suivent à chaque image
         update();
     }
@@ -879,7 +906,10 @@ private:
     bool moveShowsHead(Qt::KeyboardModifiers held) const; // la pointe de flèche pleine, avec Ctrl
     bool moveShowsArrow() const;                // la flèche simple de l'outil Déplacement, au dernier point survolé
     // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
+    static constexpr int kMoveControlTurn = 9; // la bande de rotation, autour de la boîte
     int moveControlAt(QPointF pos) const;
+    bool onMoveControlsLine(QPointF pos) const;
+    QPointF transformGrab_; // de l'appui à la poignée prise par sa bande, dans le document
     int moveControl_ = -1; // la poignée appuyée, avant le premier mouvement
     void paintMoveControls(QPainter& p);
     bool objectControlsHidden_ = false;
@@ -912,7 +942,7 @@ private:
     void paintBrushResize(QPainter& p);
     void holdShift(bool held);
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
-    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic };
+    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic, Several };
     void refuse(Tool tool, Refusal why);
     bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ
@@ -1185,6 +1215,7 @@ private:
     // Coins 0 à 3 puis intérieur, poignées des quatre côtés et extérieur du quadrilatère.
     enum PerspectivePart { PerspectiveMove = 4, PerspectiveEdge = 5, PerspectiveTurn = 9 };
     int perspectivePartAt(QPointF pos) const;
+    QSize sizeOfPerspective(const img::Quad& quad) const;
     void perspectiveCursor(QPointF pos);
     void dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods);
     bool perspectiveKey(QKeyEvent* e);
@@ -1483,7 +1514,6 @@ private:
     img::Rect tail_;
     QElapsedTimer tailClock_;
     QTimer tailTimer_; // la fin remise à plus tard : le pointeur peut s'être arrêté juste après la précédente
-    std::function<void()> historyClick_; // Forme d'historique en Couleurs indexées ou Bitmap, Flux réduit : refait en entier un clic simple
     std::shared_ptr<const img::IndexedSource> indexedSource_; // Forme d'historique en Couleurs indexées : les entrées à garder
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
     // pinceau quand le pointeur s'arrête
@@ -1572,6 +1602,12 @@ private:
     bool tapeAlt_ = false;
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
     uint64_t strokeStepsBack_ = 0; // History::stepsBack au départ de ce trait
+    quint64 strokeBreaks_ = 0;     // ToolState::lineBreaks au départ de ce trait
+    // Fins des traits du Pinceau, par état de l'historique : annuler ou rétablir remet la bonne (PhotoCraft #31941)
+    std::vector<std::pair<uint64_t, StrokePoint>> brushEnds_;
+    void noteBrushEnd();
+    std::optional<StrokePoint> lineStart() const; // d'où part la ligne du Maj + clic
+    bool brushesNewLayer() const; // le Pinceau peint un nouveau calque au-dessus du calque actif, au lieu de demander à le pixelliser
     bool strokeContinues() const;
     bool lineStroke_ = false;
     struct StrokeAxis {

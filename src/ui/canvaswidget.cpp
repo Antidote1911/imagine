@@ -200,6 +200,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
     session->backgroundColor = [tools] { return toToolColor(tools->background); };
+    session->imageInterpolation = [tools] { return tools->imageInterpolation; };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
     connect(&CapsLock::instance(), &CapsLock::changed, this, [this] {
@@ -818,7 +819,8 @@ void CanvasWidget::askLive(LiveViews& views)
     const auto h = t.docProjection();
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
-    if (h && (!t.held || grid)) views.transform = {*h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
+    const auto landed = h && !grid ? session_->landing(*h) : std::nullopt;
+    if (h && (!t.held || grid)) views.transform = {landed ? img::homographyOf(*landed) : *h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
 }
 
 void CanvasWidget::showLiveLinks(const std::vector<img::Rect>& areas, const LiveViews& views)
@@ -2187,15 +2189,50 @@ QPixmap CanvasWidget::brushPointer(QPoint* topLeft) const
 
 // Fin du trait d'où part la ligne du Maj + clic. En mode Carré, la Gomme l'oublie après un pas en arrière dans l'historique,
 // même refait ou suivi d'autres étapes ; les autres modes et outils la gardent (PhotoCraft #28495)
-bool CanvasWidget::strokeContinues() const
+// Un trait en cours prend les touches des commandes et n'en fait rien : Suppr, Annuler ou une lettre d'outil changeraient ce
+// qui est sous lui. Restent Échap, la barre d'espace, les touches de modification et les pas de taille et de dureté de la
+// forme (PhotoCraft #31184)
+static bool heldByStroke(const QKeyEvent& e)
 {
-    return strokeEnd_ && (tools_->tool != Tool::Eraser || tools_->eraserMode != EraserMode::Block || strokeStepsBack_ == session_->history().stepsBack());
+    switch (e.key()) {
+    case Qt::Key_Escape: case Qt::Key_Space: case Qt::Key_Shift: case Qt::Key_Control: case Qt::Key_Alt: case Qt::Key_AltGr: case Qt::Key_Meta:
+    case Qt::Key_BracketLeft: case Qt::Key_BracketRight: case Qt::Key_BraceLeft: case Qt::Key_BraceRight: return false;
+    default: return true;
+    }
+}
+
+bool CanvasWidget::strokeContinues() const { return lineStart().has_value(); }
+
+std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
+{
+    if (!strokeEnd_ || strokeBreaks_ != tools_->lineBreaks) return std::nullopt;
+    const img::History& h = session_->history();
+    if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
+    if (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block) return std::nullopt;
+    if (tools_->tool != Tool::Brush) return strokeEnd_;
+    // Le Pinceau repart du dernier trait encore en vigueur ; sans trait, le clic pose un seul tampon
+    for (int i = h.index(); i >= 0; --i)
+        if (const auto it = std::ranges::find(brushEnds_, h.stateId(i), &std::pair<uint64_t, StrokePoint>::first); it != brushEnds_.end()) return it->second;
+    return std::nullopt;
+}
+
+// Un trait du Pinceau vient de former l'état courant
+void CanvasWidget::noteBrushEnd()
+{
+    const img::History& h = session_->history();
+    if (!strokeEnd_ || h.index() < 0) return;
+    std::erase_if(brushEnds_, [&](const auto& end) {
+        for (int i = 0; i < h.count(); ++i)
+            if (h.stateId(i) == end.first) return end.first == h.stateId(h.index());
+        return true;
+    });
+    brushEnds_.emplace_back(h.stateId(h.index()), *strokeEnd_);
 }
 
 std::optional<QLineF> CanvasWidget::linePreview() const
 {
     if (!shiftHeld_ || !strokeContinues() || drag_ != Drag::None || !hover_ || !tools_->painting() || tools_->tool == Tool::ArtHistoryBrush) return std::nullopt;
-    const QLineF line(fromDoc(strokeEnd_->at), lastPos_);
+    const QLineF line(fromDoc(lineStart()->at), lastPos_);
     if (line.length() < 2) return std::nullopt; // PhotoCraft (StraightLinePreview) : rien sous 2 points d'écran
     return line;
 }
@@ -2217,6 +2254,15 @@ std::pair<bool, bool> CanvasWidget::pixelLocks() const
         pixels = pixels || ((l.locks & img::LockPixels) && !l.artboard);
     }
     return {all, pixels};
+}
+
+// « Créer un nouveau calque lors du tracé au pinceau » : le verrou du calque, qui reste tel quel, ne compte pas ; celui d'un
+// groupe autour, si, le nouveau calque y serait aussi (PhotoCraft #31702)
+bool CanvasWidget::brushesNewLayer() const
+{
+    const img::Layer* l = session_->doc().activeLayer();
+    return tools_->tool == Tool::Brush && tools_->createNewLayerWhenBrushing && l && (l->text || l->smart) && !session_->grayTarget() &&
+           !session_->editingFilterMask() && !(l->groupLocks & (img::LockAll | img::LockPixels));
 }
 
 // Un verrou empêche-t-il l'outil de peindre les pixels du calque actif ? Dans tous les modes : Tout verrouiller sur le calque ou
@@ -2281,7 +2327,7 @@ bool CanvasWidget::paintCursorBlocked() const
         const img::Layer* active = d.activeLayer();
         const bool pixels = active && !session_->grayTarget() && !session_->editingFilterMask() && d.shown(d.active());
         // Les autres outils de peinture non plus (#28274) ; ceux qui n'y sont pas n'ont pas été relevés
-        if (pixels && active->text)
+        if (pixels && active->text && !brushesNewLayer())
             switch (tool) {
             case Tool::Brush: case Tool::PaintBucket: case Tool::Pencil: case Tool::Eraser: case Tool::CloneStamp: case Tool::PatternStamp:
             case Tool::Healing: case Tool::SpotHealing: case Tool::Remove: case Tool::MixerBrush: case Tool::HistoryBrush: case Tool::BackgroundEraser:
@@ -2289,11 +2335,7 @@ bool CanvasWidget::paintCursorBlocked() const
             default: break;
             }
         // Le Pinceau garde sa pointe là où il peint un nouveau calque au-dessus d'un objet dynamique
-        const auto newLayer = [&] {
-            const auto [all, locked] = pixelLocks();
-            return tool == Tool::Brush && active->smart && tools_->createNewLayerWhenBrushing && !all && !locked;
-        };
-        if (pixels && (active->smart || (active->fill && !active->shape)) && d.selectedLayers().size() == 1 && !newLayer())
+        if (pixels && (active->smart || (active->fill && !active->shape)) && d.selectedLayers().size() == 1 && !brushesNewLayer())
             switch (tool) {
             case Tool::Brush: case Tool::Pencil: case Tool::Eraser: case Tool::PaintBucket: case Tool::CloneStamp: case Tool::HistoryBrush:
             case Tool::Blur: case Tool::Dodge: case Tool::Smudge: case Tool::SpotHealing: case Tool::MixerBrush: case Tool::BackgroundEraser:
@@ -2450,6 +2492,17 @@ QString CanvasWidget::infoHint() const
         if (out) return tr("Cliquez pour réduire l’affichage. Alt et Ctrl donnent accès à d’autres options.");
         return tr("Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.");
     }
+    case Tool::PerspectiveCrop: { // PhotoCraft #27203
+        const QString space = QLatin1Char('\n') + tr("La barre d’espace donne accès aux outils de navigation.");
+        if (!pquad_ && !pclicks_.empty()) return {};
+        if (!pquad_ || pquadPart_ == -2)
+            return tr("Tracez un cadre, ou cliquez ses quatre coins, pour choisir la zone à garder.") + QLatin1Char('\n') + tr("Maj, Alt et Ctrl donnent accès à d’autres options.");
+        if (!hover_ && drag_ == Drag::None) return {};
+        const int part = drag_ == Drag::None ? perspectivePartAt(lastPos_) : pquadPart_;
+        if (part == PerspectiveMove) return tr("Faites glisser pour déplacer la zone de recadrage. Entrée recadre, Échap annule.") + space;
+        if (part == PerspectiveTurn) return tr("Faites glisser pour faire pivoter la zone de recadrage. Entrée recadre, Échap annule.") + space;
+        return tr("Faites glisser pour déformer la zone de recadrage. Entrée recadre, Échap annule.") + space;
+    }
     case Tool::Type:
         if (text_) {
             if (tools_->textPrefs.escCommits) return tr("Cliquez hors du texte ou appuyez sur Échap pour valider. Ctrl + . annule la saisie.");
@@ -2587,6 +2640,8 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
     // La croix du système ne porte pas de signe : avec un signe, c'est la croix ouverte
     // Un outil de forme avec Ctrl : la flèche pleine de la Sélection de tracé, pendant tout son glisser (PhotoCraft #25464)
     if (pathLent_ || (drag_ == Drag::None && lendsPathSelection(held))) return precise ? paintcursors::cross(ratio) : paintcursors::arrow(false, ratio);
+    // Sélection de tracé, Ctrl + Alt : la flèche creuse et son signe plus partout (PhotoCraft #27213)
+    if (tool == Tool::PathSelection && ctrl && alt && !(held & Qt::ShiftModifier)) return precise ? paintcursors::cross(ratio) : paintcursors::arrow(true, ratio, Mark::Add);
     const auto cross = [&](Mark mark) { return mark == Mark::None ? QCursor(Qt::CrossCursor) : paintcursors::crossWithMark(mark, ratio); };
     switch (tool) {
     case Tool::Ruler: return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
@@ -2706,6 +2761,15 @@ bool CanvasWidget::otherCursorFollows() const
     }
 }
 
+// Remplacement de couleur sur un calque de pixels lui-même tout verrouillé : l'interdiction ne se montre que sur l'image, à
+// côté la flèche simple (PhotoCraft #27166)
+static bool replacesBesideImage(const img::Document& d, const ToolState& tools, bool gray, QPointF at)
+{
+    const img::Layer* l = d.activeLayer();
+    return tools.tool == Tool::ColorReplacement && !gray && l && l->hasPixels() && !l->text && !l->shape && !l->smart && (l->locks & img::LockAll) &&
+           (at.x() < 0 || at.y() < 0 || at.x() >= d.width() || at.y() >= d.height());
+}
+
 void CanvasWidget::updateCursorShape()
 {
     brushPointer_ = false;
@@ -2725,7 +2789,8 @@ void CanvasWidget::updateCursorShape()
              // Alt + clic y prélève aussi une couleur (PhotoCraft #20043)
              (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (held & Qt::AltModifier) && !(held & Qt::ControlModifier)))) {
         if ((held & Qt::ShiftModifier) && !ToolState::shapeTool(tools_->tool)) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
-        else if (precise) setCursor(paintcursors::cross(devicePixelRatioF()));
+        // Précis choisi dans les préférences : la cible de la Pipette ; la croix quand c'est Verr. maj (PhotoCraft #28263)
+        else if (precise) setCursor(extras_.prefs.otherCursors == 1 ? paintcursors::sampleTarget(devicePixelRatioF()) : paintcursors::cross(devicePixelRatioF()));
         else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     } else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
@@ -2777,7 +2842,7 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::MixerBrush && drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier))
         setCursor(precise ? paintcursors::cross(devicePixelRatioF()) : paintcursors::sampleTarget(devicePixelRatioF()));
     else if (quickMove_) setCursor(outlineCursor());
-    else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
+    else if (paintCursorBlocked()) setCursor(replacesBesideImage(session_->doc(), *tools_, session_->grayTarget(), toDoc(lastPos_)) ? Qt::ArrowCursor : Qt::ForbiddenCursor);
     else if (const auto own = otherCursor(precise, held)) setCursor(*own);
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     else if (tools_->tool == Tool::ColorSampler) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
@@ -3069,6 +3134,37 @@ void CanvasWidget::fitToWindow(bool enlarge)
     fitRectToWindow(session_->doc().bounds(), enlarge, 0); // à l'ouverture, ne pas dépasser 100 % ; la commande agrandit (PhotoCraft #27039)
 }
 
+// Ce qu'Ajuster à l'écran montre : le document, avec la boîte de transformation ouverte ou celle de l'outil Déplacement, un pixel
+// autour (PhotoCraft #27773)
+std::optional<QRectF> CanvasWidget::shownTransformBox() const
+{
+    QPolygonF quad;
+    if (const TransformState& t = tools_->transform; isTransforming()) {
+        if (t.warp || t.puppet || t.perspective) return std::nullopt;
+        for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(c);
+        if (t.quad) quad = QPolygonF({(*t.quad)[0], (*t.quad)[1], (*t.quad)[2], (*t.quad)[3]});
+    } else if (tools_->tool == Tool::Move && tools_->move.transformControls) {
+        const auto box = moveControlsBox();
+        if (!box) return std::nullopt;
+        for (const QPointF& c : *box) quad << toDoc(c);
+    } else return std::nullopt;
+    return quad.boundingRect();
+}
+
+QRect CanvasWidget::fittedArea() const
+{
+    QRect area(0, 0, session_->doc().width(), session_->doc().height());
+    if (const auto box = shownTransformBox()) area = area.united(box->adjusted(-1, -1, 1, 1).toAlignedRect());
+    return area;
+}
+
+void CanvasWidget::fitOnScreen()
+{
+    const QRect a = fittedArea();
+    // 18 pixels d'écran autour : les poignées dépassent à demi
+    fitRectToWindow({a.x(), a.y(), a.width(), a.height()}, true, shownTransformBox() ? 18 / devicePixelRatioF() : 0);
+}
+
 void CanvasWidget::fitLayersToWindow()
 {
     const img::Document& doc = session_->doc();
@@ -3199,6 +3295,7 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                            : why == Refusal::TargetGroup ? tr("la cible est un groupe")
                            : why == Refusal::Content     ? tr("le contenu du calque n'est pas directement modifiable")
                            : why == Refusal::NoLayer     ? tr("aucun calque n'est sélectionné")
+                           : why == Refusal::Several     ? tr("plusieurs calques sont sélectionnés")
                            : why == Refusal::Dynamic     ? tr("le masque choisi est calculé d'après l'image (convertissez-le en masque peint)")
                                                          : tr("les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe");
     QString name = toolName(tool);
@@ -3211,7 +3308,12 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // verrouillé par son groupe, il garde la barre d'état (#28506)
     const img::Layer* target = session_->grayTarget() ? nullptr : session_->doc().activeLayer();
     const bool raster = target && target->hasPixels() && !target->text && !target->smart && !target->shape;
-    const bool erases = why == Refusal::Group || (why == Refusal::Hidden && raster && !target->visible) ||
+    // Sur un masque : l'œil éteint du calque, pour le masque d'un groupe, le masque filtrant (#28516) et, avec « Effacer de
+    // l'historique », celui d'un calque de pixels (#28522)
+    const img::Layer* masked = session_->editingMask() ? session_->doc().activeLayer() : nullptr;
+    const bool closedEye = why == Refusal::Hidden && masked && !masked->visible &&
+                           (masked->group || session_->editingFilterMask() || (tools_->eraseToHistory && masked->hasPixels() && !masked->text && !masked->smart && !masked->shape));
+    const bool erases = why == Refusal::Group || why == Refusal::Several || closedEye || (why == Refusal::Hidden && raster && !target->visible) ||
                         (why == Refusal::Locked && (!target || (raster && (target->locks & img::LockAll))));
     const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content && why != Refusal::Group) ||
                         (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
@@ -3314,8 +3416,15 @@ std::optional<QCursor> CanvasWidget::standInCursor(bool precise, Qt::KeyboardMod
 // L'appui de l'outil Déplacement
 bool CanvasWidget::moveTakesPixels() const
 {
+    // Plusieurs calques, un texte, une forme, un objet dynamique, un groupe, ou un réglage dont la vignette est ciblée se déplacent
+    // en entier (PhotoCraft #27066, moves_selected_pixels_with)
     const img::Layer* l = session_->doc().activeLayer();
-    return l && (session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll));
+    if (!l || (l->allLocks() & (img::LockPosition | img::LockAll))) return false;
+    if (session_->hasFloatingPixels()) return true;
+    if (!session_->doc().hasSelection()) return false;
+    if (session_->alphaTarget() >= 0 || session_->doc().movesInks(session_->doc().activeOrNone())) return true;
+    if (session_->doc().selectedLayers().size() > 1) return false;
+    return session_->maskChosen() || (l->hasPixels() && !l->text && !l->shape && !l->smart && !l->group);
 }
 
 // Un plan masqué, verrouillé ou l'un de plusieurs plans sélectionnés n'a pas d'étiquette à presser : l'outil Déplacement
@@ -3509,7 +3618,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     // sélection automatique (PhotoCraft #24802)
     const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background && !doc.movesInks(0) && session_->moveLocked(0) &&
                           !doc.hasSelection() && session_->docRect().contains(at);
-    if (!movesPixels() && !converts && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
+    if (!movesPixels() && !converts && !(!standIn && onMoveControlsLine(pos)) && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
         int hit = session_->layerAt(at, tools_->move.autoGroup, standIn ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
         if (const int shown = standIn || tools_->move.autoGroup || mods != Qt::NoModifier ? -1 : cycledLayer(at); shown >= 0) hit = shown; // montré par [ ou ]
         // Rien à prendre : un rectangle qui choisira des calques
@@ -3566,7 +3675,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     moveCopies_ = mods & Qt::AltModifier;
     moveDuplicated_ = false;
     // Une pièce qui flotte peut être sortie tout entière du document : il n'y a alors plus de sélection
-    if (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels())) {
+    if (movesPixels() && (session_->doc().hasSelection() || (!moveCopies_ && session_->hasFloatingPixels()))) {
         // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop. Ceux qui flottent encore
         // continuent, sans être recoupés
         moveResumes_ = !moveCopies_ && session_->resumeMoveSelected();
@@ -3620,6 +3729,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
         return;
     }
     transformDragged_ = false;
+    transformGrab_ = {};
     transformPart_ = transformPartAt(pos, mods);
     // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
     // tourne (PhotoCraft)
@@ -3954,7 +4064,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             int selected = 0;
             for (int i = 0; i < d.layerCount(); ++i) selected += d.isSelected(i) ? 1 : 0;
             const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
-            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
+            // Pas pour le Trait sur une forme inversée : l'inversion porterait aussi sur lui (PhotoCraft)
+            const bool inverted = tools_->tool == Tool::Line && l && l->vmask && l->vmask->inverted;
+            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && !inverted && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
                 shapePressOp_ = shift && alt ? img::PathOp::Intersect : shift ? img::PathOp::Combine : img::PathOp::Subtract;
         }
         drag_ = Drag::Shape;
@@ -4160,6 +4272,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
         return;
     }
+    // Plusieurs calques choisis ne donnent ni au Pinceau ni à la Gomme un calque à peindre ; une couche alpha, le mode Masque et
+    // un masque filtrant se peignent quand même (PhotoCraft #31937, #28517)
+    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
+        session_->doc().selectedLayers().size() > 1) {
+        refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
+        return;
+    }
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
@@ -4187,12 +4306,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             return;
         }
     // Calque masqué (une couche alpha ciblée n'en a pas), puis verrous
-    if ((tools_->painting() || fills) && session_->alphaTarget() < 0 && !session_->doc().shown(session_->doc().active())) {
+    // La Gomme ordinaire peint le masque d'un groupe ou un masque filtrant sous un groupe masqué : seul l'œil du calque compte
+    // (PhotoCraft #28515)
+    const bool ownEye = (eraserTip || tools_->tool == Tool::Eraser) && !takesHistory(mods, eraserTip) && layer->visible &&
+                        (session_->editingFilterMask() || (layer->group && session_->editingMask()));
+    if ((tools_->painting() || fills) && session_->alphaTarget() < 0 && !ownEye && !session_->doc().shown(session_->doc().active())) {
         refuse(tools_->tool, Refusal::Hidden);
         return;
     }
     if ((tools_->painting() || fills) && session_->editingDynamicMask()) return emit brushRasterizationRequested(); // le convertir en masque peint ?
-    if ((tools_->painting() || fills) && session_->targetLocked()) {
+    if ((tools_->painting() || fills) && session_->targetLocked() && (eraserTip || !brushesNewLayer())) {
         refuse(tools_->tool, Refusal::Locked);
         return;
     }
@@ -4214,6 +4337,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::MagicEraser) {
+        if (session_->inQuickMask()) { // PhotoCraft #31477
+            emit refused(tr("La Gomme magique ne fonctionne pas sur les couches. Quittez le mode Masque, puis cliquez à nouveau."));
+            return;
+        }
         if (session_->grayTarget()) {
             emit message(tr("La gomme magique ne peut pas effacer un masque ou une couche alpha."));
             return;
@@ -4251,7 +4378,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (!tools_->painting()) return;
     if (strokeContinues() && (mods & Qt::ShiftModifier) && !(mods & Qt::AltModifier) && tools_->tool != Tool::ArtHistoryBrush) {
         // Maj + clic : le trait part de la fin du précédent et va droit au clic
-        const StrokePoint from = *strokeEnd_;
+        const StrokePoint from = *lineStart();
         strokeEnd_.reset();
         {
             const QScopedValueRollback<bool> connecting(connecting_, true);
@@ -4487,6 +4614,13 @@ std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Laye
     HistoryInk ink;
     if (!art) ink.indexed = session_->historyIndexedSource(erases, &remapped);
     if (!src && !remapped) {
+        if (erases && !quiet) { // une alerte, qui distingue ce qui manque (PhotoCraft #28514, #28521)
+            const bool mask = session_->editingFilterMask() || (session_->editingMask() && h.sourceLayer(layer.uid));
+            emit refused(session_->alphaTarget() >= 0 ? tr("Impossible d'effacer de l'historique, car l'état source ne contient pas de couche correspondante.")
+                         : mask                       ? tr("Impossible d'effacer de l'historique, car l'état source ne contient pas de masque correspondant.")
+                                                      : tr("Impossible d'effacer de l'historique, car l'état source ne contient pas de calque correspondant."));
+            return {};
+        }
         const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer.uid));
         if (!quiet) emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
                                      : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
@@ -4516,9 +4650,16 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
     // couleurs choisies, puis chaque résultat prend ce gris (PhotoCraft #28555, #28556)
     const bool pencil = tools_->tool == Tool::Pencil && !erases, pencilMask = pencil && session_->pencilMaskTarget();
-    const bool dynamicGray = pencilMask && tools_->strokeBrush().colorDynamics.enabled;
-    const auto targetOf = [this, pencil](const QColor& c) { return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c)); };
-    img::ToolColor color = targetOf(erases && mask ? tools_->background : tools_->foreground);
+    // Une seule couche de couleur : le Crayon y met aussi un niveau de gris, sauf avec l'effacement automatique (#28557)
+    const int component = pencil && !tools_->autoErase ? session_->singleComponent() : -1;
+    const bool componentGray = component >= 0 && session_->doc().color.format.mode == img::ColorMode::Rgb;
+    const bool dynamicGray = (pencilMask || componentGray) && tools_->strokeBrush().colorDynamics.enabled;
+    const bool rawColors = (pencilMask || component >= 0) && tools_->strokeBrush().colorDynamics.enabled;
+    const auto targetOf = [this, pencil, componentGray](const QColor& c) {
+        if (componentGray) return session_->pencilComponentColors()(toToolColor(c));
+        return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c));
+    };
+    img::ToolColor color = erases && mask ? session_->eraserColor(toToolColor(tools_->background)) : targetOf(tools_->foreground);
     bool toBackground = false;
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
@@ -4549,8 +4690,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     }
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     const bool keepAlpha = !mask && layer.transparencyLocked();
-    const img::ToolColor paint = keepAlpha && erases ? session_->docColor(toToolColor(tools_->background))
-                                 : dynamicGray             ? toToolColor(toBackground ? tools_->background : tools_->foreground)
+    const img::ToolColor paint = keepAlpha && erases ? session_->eraserColor(toToolColor(tools_->background))
+                                 : rawColors               ? toToolColor(toBackground ? tools_->background : tools_->foreground)
                                                            : color;
     // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
     img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
@@ -4564,7 +4705,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         brush.square = true;
         brush.size = img::blockEdge(zoom_, devicePixelRatioF());
         brush.pressureSize = brush.pressureFlow = false;
-        brush.spacing = std::max(0.01f, 1 / brush.size); // pixel par pixel : bords droits, carré entier au bout (#17666)
+        // Pixel par pixel : bords droits, carré entier au bout (#17666) ; sous un pixel, un pixel d'écran (#28498)
+        brush.spacing = brush.size < 1 ? 1.0f / 16 : std::max(0.01f, 1 / brush.size);
     }
     // Couleurs indexées, table sans entrée transparente : la gomme qui peint l'arrière-plan est un interrupteur à 50 %
     // d'opacité, à bord net et sans lissage (sinon les bords prendraient d'autres entrées de la table) ; flux sous 100 %
@@ -4572,7 +4714,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     const img::DocumentColor& dc = session_->doc().color;
     if (erases && keepAlpha && !history && tools_->eraserMode != EraserMode::Block && dc.format.mode == img::ColorMode::Indexed && dc.table &&
         dc.table->transparent < 0 && brush.flow >= 1) {
-        brush.opacity = brush.opacity < 0.5f ? 0.0f : 1.0f;
+        brush.selectionSwitch = std::exchange(brush.opacity, 1.0f);
         brush.hardness = 1;
         brush.aliased = true;
     }
@@ -4583,6 +4725,9 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         const bool unmeasured = brush.mode == img::BlendMode::Dissolve || (bitmap && (brush.mode == img::BlendMode::Darken || brush.mode == img::BlendMode::Lighten));
         brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
     }
+    // L'opacité du Crayon va par pas de 1/255 à toute profondeur : 50 % vaut 128/255 (PhotoCraft #28565) ; un interrupteur la
+    // compare telle quelle
+    if (pencil && !brush.opacitySwitch) brush.opacity = std::round(brush.opacity * 255) / 255;
     // Pinceau dans les mêmes modes : Produit (et Obscurcir et Derrière en Couleurs indexées) peint comme Normal, et le trait
     // agit au seuil de 50 % (PhotoCraft #17602, #17604, #19259)
     if (tools_->tool == Tool::Brush && !erases && !mask && session_->allColorsTargeted() &&
@@ -4593,32 +4738,27 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         img::thresholdBrush(brush);
     }
     // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
-    // pixels entiers de la source au-dessus. Un clic simple ignore un flux sous 100 % ; un trait garde alors le mélange, faute
-    // de mesure (PhotoCraft #17837)
-    std::optional<img::BrushSettings> whole;
+    // pixels entiers de la source au-dessus. Le flux est ignoré, au clic comme dans un trait (PhotoCraft #17837, #27100)
     if (history && !erases && !mask && brush.mode != img::BlendMode::Dissolve &&
         (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
-        whole = brush;
-        whole->aliased = true;
-        whole->hardness = 1;
-        whole->opacitySwitch = true;
-        if (brush.flow >= 1) brush = *std::exchange(whole, std::nullopt);
-        else whole->flow = 1;
+        brush.aliased = brush.opacitySwitch = true;
+        brush.hardness = brush.flow = 1;
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = seed;
-    brush.background = dynamicGray ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
+    brush.background = rawColors ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
     PaintPlan plan;
-    if (whole) {
-        whole->seed = brush.seed;
-        whole->background = brush.background;
-        plan.click = std::move(whole);
-    }
     plan.color = paint;
     plan.erase = erases && !mask && !keepAlpha && !history;
     plan.keepAlpha = keepAlpha;
     plan.lab8 = pencil && !mask && session_->allColorsTargeted();
-    if (dynamicGray) plan.target = session_->pencilMaskColors();
+    if (dynamicGray) plan.target = componentGray ? session_->pencilComponentColors() : session_->pencilMaskColors();
+    if (component >= 0 && !componentGray) {
+        plan.level = [color = dc, component, raw = toToolColor(tools_->foreground), one = !brush.colorDynamics.enabled](const img::ToolColor& c) {
+            return img::pencilComponentLevel(color, one ? raw : c, component);
+        };
+        plan.sourceKey = QStringLiteral("couche %1 %2").arg(component).arg(tools_->foreground.name());
+    }
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
     if (tools_->symmetryTool()) plan.symmetry = activeSymmetry();
     // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer
@@ -4652,6 +4792,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     strokeEnd_ = StrokePoint{docPos, pressure};
     strokeStepsBack_ = session_->history().stepsBack();
+    strokeBreaks_ = tools_->lineBreaks;
     if (tools_->retouching() && !eraserTip) {
         const PaintPlan plan = retouchPlan(*layer, mods);
         const Tool tool = retouchTool(mods);
@@ -4792,7 +4933,6 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
     std::optional<HistoryInk> ink;
     indexedSource_.reset();
-    historyClick_ = {};
     if (art || takesHistory(mods, eraserTip)) {
         const img::Document& doc = session_->doc();
         const img::PixelFormat now = doc.color.format;
@@ -4815,6 +4955,13 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = tools_->artStyle;
             a.gray = !pixels;
+            a.roundness = std::clamp(b.roundness, 0.01f, 1.0f);
+            a.angle = b.angle;
+            a.flipX = b.flipX;
+            a.flipY = b.flipY;
+            a.tip = b.tip;
+            a.spacing = b.spacing;
+            a.across = b.spacingEnabled ? a.roundness : 1;
             a.white = pixels && session_->allColorsTargeted();
             a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(0xA7B157E0u ^ static_cast<uint32_t>(std::max(session_->history().index(), 0))));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
@@ -4834,18 +4981,6 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     mirrorAxis_.reset();
     if (plan.symmetry && plan.symmetry->mode == img::SymmetryMode::Path) mirrorAxis_ = plan.symmetry;
     const bool buildUp = plan.brush.buildUp;
-    if (plan.click) {
-        // On ne sait qu'au relâchement que le trait n'a eu qu'un point : le clic repart alors des pixels d'avant
-        historyClick_ = [this, plan = std::move(plan), before = destination->pixels, docPos, pressure, pose = pose_] {
-            img::Plane* target = session_->paintTarget();
-            if (!target) return;
-            const img::Rect old = stroke_->touched();
-            target->pixels = before;
-            stroke_.emplace(*target, *plan.click, plan.color, false, session_->doc().bounds(), session_->doc().selection());
-            plan.dress(*stroke_);
-            session_->notifyPixels(toQRect(old.united(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose))));
-        };
-    }
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
@@ -4902,12 +5037,20 @@ bool CanvasWidget::adjustmentBrushPrepare()
     const int used = adjustmentBrushEntryIn(ab.entry, session_->doc().color.format);
     if (used < 0 || used >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(used)].kind) return false;
     const AdjustmentBrushEntry& e = entries[static_cast<size_t>(used)];
-    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop)
-    tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
-    tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
-    emit toolColorsChanged();
-    ab.brush.mode = img::BlendMode::Normal;
     const img::Layer* active = session_->doc().activeLayer();
+    if (adjustmentBrushNeedsMask(e, active)) {
+        emit message(tr("Le calque de réglage actif n'a pas de masque de fusion à peindre. Ajoutez-en un d'abord."));
+        return false;
+    }
+    if (!adjustmentBrushPaints(e, active)) ab.ownColor = false;
+    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop) ; une autre couleur
+    // choisie sur le masque du calque peint son gris et reste (PhotoCraft #31172)
+    if (!ab.ownColor) {
+        tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
+        tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
+        emit toolColorsChanged();
+    }
+    ab.brush.mode = img::BlendMode::Normal;
     // Un masque dynamique ne se peint pas : le trait fait son propre calque
     if (adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic) {
         session_->setEditingMask(true);
@@ -4935,6 +5078,10 @@ void CanvasWidget::finishAdjustObject()
     const QRect box(QPoint(static_cast<int>(std::floor(r.left())), static_cast<int>(std::floor(r.top()))),
                     QPoint(static_cast<int>(std::ceil(r.right())) - 1, static_cast<int>(std::ceil(r.bottom())) - 1));
     const img::Layer* active = session_->doc().activeLayer();
+    if (adjustmentBrushNeedsMask(e, active)) {
+        emit message(tr("Le calque de réglage actif n'a pas de masque de fusion à peindre. Ajoutez-en un d'abord."));
+        return;
+    }
     const bool into = adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic;
     const QString base = QCoreApplication::translate("Tools", e.label);
     const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, adjustmentBrushLayer(e, session_->doc().color.format),
@@ -5175,7 +5322,6 @@ void CanvasWidget::finishPaint(bool commit)
     artTimer_.stop();
     artHold_.reset();
     art_.reset();
-    if (const auto click = std::exchange(historyClick_, {}); click && stroke_ && commit) click();
     if (stroke_) showPaintChange(stroke_->finish());
     if (const auto from = std::exchange(indexedSource_, nullptr); from && stroke_ && commit) {
         img::Document& doc = session_->doc();
@@ -5223,6 +5369,7 @@ void CanvasWidget::finishPaint(bool commit)
         // Une action enregistrée ou jouée attend chaque étape
         if (recorder::on() || playedMs_) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
         else session_->commitStroke(strokeLabel_);
+        if (tools_->tool == Tool::Brush && !strokeErases_ && !playedMs_) noteBrushEnd();
         recordTape();
     } else {
         session_->endLiveFilterMask();
@@ -5239,7 +5386,6 @@ void CanvasWidget::finishPaint(bool commit)
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
-    historyClick_ = {}; // un deuxième point : ce n'est plus un clic
     const img::Rect changed = mixer_ ? mixerStep([=](img::MixerStroke& m) { return m.lineTo(x, y, p, pose); }) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
@@ -5445,6 +5591,14 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (!isTransforming()) return;
         pointerPress(from, pressure, Qt::LeftButton, pressed, false);
         if (drag_ == Drag::None) return;
+        if (moveControl_ < 8 || moveControl_ == kMoveControlTurn) { // la bande va plus loin que la poignée de la boîte ouverte
+            const TransformState& t = tools_->transform;
+            transformPart_ = moveControl_ == kMoveControlTurn ? int(TransformRotate) : moveControl_;
+            if (transformPart_ < 8 && !t.warp) {
+                transformGrab_ = t.map(boxHandle(t.box, transformPart_)) - pressDoc_;
+                pressDoc_ += transformGrab_;
+            }
+        }
     }
     switch (drag_) {
     case Drag::EditBox: return; // traité plus haut
@@ -5855,9 +6009,10 @@ void CanvasWidget::pointerRelease()
     }
     if (birdsEye_) endBirdsEye(true);
     if (drag_ == Drag::MoveControl) {
-        // Un simple clic sur un coin ouvre la boîte telle quelle, à 100 % dans une vue droite ; les autres cas attendent un glisser
+        // Un simple clic sur une poignée ou dans la bande de rotation ouvre la boîte telle quelle, à tout zoom (PhotoCraft #26897) ;
+        // des pixels qui flottent, eux, attendent un glisser
         drag_ = Drag::None;
-        if (moveControl_ < 8 && moveControl_ % 2 == 0 && std::abs(zoom_ - 1) < 1e-6 && !viewTransformed()) emit freeTransformRequested();
+        if (moveControl_ != 8 && !session_->hasFloatingPixels()) emit freeTransformRequested();
         return;
     }
     if (drag_ == Drag::Transform) {
@@ -7085,7 +7240,8 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
     outside.addRect(visible.intersected(canvas));
     p.setClipPath(outside, Qt::IntersectClip);
     // L'aire ajoutée montre le fond prévu à la validation, ou le damier de transparence.
-    const bool fill = tools_->cropDelete && !tools_->crop.contentAware && d.hasBackground() && d.layer(0).visible;
+    // Avec « Contenu pris en compte » aussi : ses pixels ne se calculent qu'à la validation (PhotoCraft #28488)
+    const bool fill = tools_->cropDelete && d.hasBackground() && d.layer(0).visible;
     p.setBrushOrigin(offset_);
     QPainterPath added;
     added.addPolygon(frame);
@@ -7359,7 +7515,8 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         transformedPoints_ = std::exchange(pathSel_, {});
         pathSegment_.reset();
         emit pathSelectionChanged();
-        tools_->transform.start(QRectF(QPointF((*cb)[0], (*cb)[1]), QPointF(std::max((*cb)[2], (*cb)[0] + 1), std::max((*cb)[3], (*cb)[1] + 1))));
+        tools_->transform.startPath(*cb);
+        if (const img::Layer* l = session_->doc().activeLayer(); l && l->artboard) tools_->transform.zero = QPointF(l->artboard->rect.x, l->artboard->rect.y);
     } else {
         const std::optional<QRect> frame = outline ? std::nullopt : session_->loneTextBox();
         if (!session_->beginTransform(outline, placement.has_value(), false, !keepFilters && !placement)) return false;
@@ -7383,12 +7540,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
 bool CanvasWidget::beginSymmetryTransform()
 {
     if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->beginSymmetryTransform()) return false;
-    const auto cb = *session_->pathBeforeTransform().controlBounds();
-    // Un axe droit a une boîte d'un pixel, centrée sur lui : elle le fait tourner sur sa propre ligne (PhotoCraft)
-    const auto widened = [](double lo, double hi) { return hi - lo < 1 ? std::pair{(lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5} : std::pair{lo, hi}; };
-    const auto [x0, x1] = widened(cb[0], cb[2]);
-    const auto [y0, y1] = widened(cb[1], cb[3]);
-    tools_->transform.start(QRectF(QPointF(x0, y0), QPointF(x1, y1)));
+    tools_->transform.startPath(*session_->pathBeforeTransform().controlBounds());
     transformMode_ = TransformMode::Free;
     cropEdited_ = false;
     warpClick_.reset();
@@ -7521,11 +7673,11 @@ bool CanvasWidget::commitTransform()
             const auto& n = h->m;
             const img::Affine m{n[0], n[3], n[1], n[4], n[2], n[5]};
             recordTransform(*h, method);
-            session_->endTransform(&m, method, {}, true);
+            session_->endTransform(&m, method);
             if (remembered) tools_->lastTransform = t.overDocument();
         } else if (h && !t.isIdentity()) {
             recordTransform(*h, method);
-            session_->endTransformProjective(*h, method, {}, true);
+            session_->endTransformProjective(*h, method);
             if (remembered) tools_->lastTransform = t.overDocument();
         } else {
             session_->endTransform(nullptr, method);
@@ -7533,7 +7685,7 @@ bool CanvasWidget::commitTransform()
     } else {
         const img::Affine m = t.matrix();
         if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, method);
-        session_->endTransform(&m, method, {}, true);
+        session_->endTransform(&m, method);
         if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
     session_->finishPlacement(true);
@@ -7716,6 +7868,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         dragWarp(mouse);
         return;
     }
+    mouse += transformGrab_;
     if (transformPart_ == TransformPivot) {
         dragPivot(mouse);
         return;
@@ -7915,6 +8068,8 @@ void CanvasWidget::dragWarp(QPointF mouse)
         } else {
             return;
         }
+    } else if (transformPart_ == TransformMove) {
+        t.nudgeWarp(d[0], d[1]); // dans un style : toute la déformation se déplace, et le style reste (PhotoCraft #29968)
     } else {
         return;
     }
@@ -8426,6 +8581,8 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         const auto& n = h->m;
         world = QTransform(n[0], n[3], n[6], n[1], n[4], n[7], n[2], n[5], n[8]);
     }
+    if (const auto landed = session_->landing({{world.m11(), world.m21(), world.m31(), world.m12(), world.m22(), world.m32(), world.m13(), world.m23(), world.m33()}}))
+        world = QTransform::fromTranslate(landed->tx, landed->ty);
     const img::Layer& layer = session_->floatingLayer();
     const bool overlay = !session_->transformingOutline() && layer.visible && !maskedPreview_.shown;
     if (t.held) {
@@ -8604,6 +8761,10 @@ bool CanvasWidget::event(QEvent* e)
         }
     }
     if (e->type() == QEvent::Show || e->type() == QEvent::Hide) syncObjectFinder();
+    if (e->type() == QEvent::ShortcutOverride && drag_ == Drag::Paint && heldByStroke(*static_cast<QKeyEvent*>(e))) {
+        e->accept(); // la touche vient ici, où elle ne fait rien
+        return true;
+    }
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
         return true;
@@ -8764,13 +8925,13 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
 void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
-        l && session_->moveLocked(session_->doc().active()) && !((session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
+        l && session_->moveLocked(session_->doc().active()) && !moveTakesPixels()) {
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }
     img::Layer* layer = session_->doc().activeLayer();
     if (!layer || !session_->doc().shown(session_->doc().active()) || drag_ != Drag::None) return;
-    if (session_->doc().hasSelection() || session_->hasFloatingPixels()) { // les pixels sélectionnés, comme dans Photoshop
+    if (moveTakesPixels()) { // les pixels sélectionnés, comme dans Photoshop
         // La mise en mouvement actualise déjà la sélection. Elle fait partie du même appui.
         session_->nudge(QStringLiteral("pixels/%1").arg(layer->uid), nudgePause(), [&] {
             // Une copie laisse la pièce où elle est (PhotoCraft, float_selected)
@@ -9275,7 +9436,6 @@ void CanvasWidget::repaintTap(const PenTap& tap)
     if (!target || !layer) return;
     airTimer_.stop();
     healPreview_.stop();
-    historyClick_ = {};
     stroke_.reset();
     retouch_.reset();
     heal_.reset();
@@ -9317,6 +9477,7 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
     const bool eraser = e->pointerType() == QPointingDevice::PointerType::Eraser;
     const Qt::MouseButton button = e->button();
     const bool barrel = button != Qt::NoButton && button != Qt::LeftButton;
+    if (!std::exchange(tools_->penSeen, true)) emit brushResized(); // l'aperçu de Paramètres de forme en dépend
     if (e->type() == QEvent::TabletMove && e->buttons() == Qt::NoButton) {
         // Survol : la souris équivalente fait entrer et sortir le pointeur des vues et des panneaux, montre la forme et les
         // cibles des outils. Accepté, la vue n'apprenait jamais que le stylet était sur elle.
@@ -9407,6 +9568,7 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if (drag_ == Drag::Paint && heldByStroke(*e)) return e->accept();
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
         return;
@@ -9432,6 +9594,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
     }
+    if (e->key() == Qt::Key_Alt && !e->isAutoRepeat() && tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block && session_->historyHasActiveLayer())
+        ++tools_->lineBreaks; // Alt inverse « Effacer de l'historique » : la prochaine marque part seule (PhotoCraft #28494)
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, true);
         syncObjectFinder();
@@ -9471,6 +9635,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (isPerspectiveWarping() && drag_ == Drag::PerspectiveWarp) {
         if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint && art_) { // le trait s'arrête au pointeur et reste (PhotoCraft #31976)
+        pointerRelease();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::ShapeBox) {
@@ -9765,6 +9933,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         session_->dropFloating(); // Entrée pose les pixels déplacés (PhotoCraft)
         return;
     }
+    if (digitKey(e)) return;
     if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat() && drag_ == Drag::None &&
         !isTransforming() && !isEditingText() && !session_->doc().hasSelection()) {
         emit deletePressed();
@@ -10129,9 +10298,14 @@ CanvasWidget::PathGrab CanvasWidget::componentAt(const img::Path& p, bool layer,
     return part ? PathGrab{static_cast<int>(part->first), 0, 3} : PathGrab{};
 }
 
-// Maj en plus n'a pas été mesurée par PhotoCraft : l'appui reste celui de l'outil de forme
+// Maj en plus n'a pas été mesurée par PhotoCraft : l'appui reste celui de l'outil. Ctrl prête la Sélection de tracé à un outil
+// de forme, Ctrl + Alt à une plume ou un outil de point qui n'est pas en train de dessiner (PhotoCraft #25463)
 bool CanvasWidget::lendsPathSelection(Qt::KeyboardModifiers mods) const
 {
+    const Tool t = tools_->tool;
+    if (ToolState::pathTool(t) && t != Tool::PathSelection && t != Tool::DirectSelection)
+        return penSubpath() < 0 && !magnetic_ && drag_ != Drag::Freeform &&
+               (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier)) == (Qt::ControlModifier | Qt::AltModifier);
     return ToolState::shapeTool(tools_->tool) && (mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier)) == Qt::ControlModifier;
 }
 
@@ -11671,10 +11845,40 @@ int CanvasWidget::moveControlAt(QPointF pos) const
     const auto box = moveControlsBox();
     if (!box) return -1;
     const auto pts = controlPoints(*box);
+    const bool pivot = tools_->showReferencePoint && QLineF(pos, pts[8]).length() <= 5;
+    // Bandes mesurées, en pixels d'écran à tout zoom, d'une boîte droite de plus de 47 pixels (PhotoCraft #28324, #28325) : hors
+    // de la boîte le coin jusqu'à 7,5, le côté de 0,5 à 10,5, puis la rotation jusqu'à 23,5 ; dedans, 11 autour d'un coin ou du
+    // milieu d'un côté. La ligne et le reste de la boîte sont à l'outil Déplacement.
+    const QRectF r(pts[0], pts[4]);
+    const double px = devicePixelRatioF();
+    if (viewRotation().isIdentity() && pts[0].y() == pts[2].y() && pts[0].x() == pts[6].x() && r.width() * px > 47 && r.height() * px > 47) {
+        const auto around = [&](size_t i, double reach) { return std::max(std::abs(pos.x() - pts[i].x()), std::abs(pos.y() - pts[i].y())) * px <= reach; };
+        const double dx = std::max(r.left() - pos.x(), pos.x() - r.right()) * px, dy = std::max(r.top() - pos.y(), pos.y() - r.bottom()) * px;
+        for (size_t i = 0; i < 8; i += 2)
+            if (around(i, 7.5)) return int(i);
+        if (dx <= 0.5 && dy <= 0.5) {
+            for (size_t i = 0; i < 8; ++i)
+                if (around(i, 11)) return int(i);
+            return pivot ? 8 : -1;
+        }
+        const double out = std::max(dx, dy);
+        if (out <= 10.5 && dx <= 0.5) return pos.y() < r.top() ? 1 : 5;
+        if (out <= 10.5 && dy <= 0.5) return pos.x() < r.left() ? 7 : 3;
+        return out <= 23.5 ? kMoveControlTurn : -1;
+    }
     for (int i = 0; i < 8; ++i)
         if (std::abs(pos.x() - pts[static_cast<size_t>(i)].x()) <= 5 && std::abs(pos.y() - pts[static_cast<size_t>(i)].y()) <= 5) return i;
     // Le point de référence, au centre : le tirer ouvre la transformation et le déplace, pas le calque (PhotoCraft)
-    return tools_->showReferencePoint && QLineF(pos, pts[8]).length() <= 5 ? 8 : -1;
+    return pivot ? 8 : -1;
+}
+// La ligne d'une boîte droite, à un demi-pixel d'écran près : un glisser qui y commence déplace ce qu'elle entoure, quel que
+// soit le pixel dessous (PhotoCraft #28324)
+bool CanvasWidget::onMoveControlsLine(QPointF pos) const
+{
+    const auto r = tools_->move.transformControls && viewRotation().isIdentity() ? moveControlsRect() : std::nullopt;
+    if (!r) return false;
+    const double reach = 0.5 / devicePixelRatioF();
+    return r->adjusted(-reach, -reach, reach, reach).contains(pos) && !r->adjusted(reach, reach, -reach, -reach).contains(pos);
 }
 
 void CanvasWidget::setPanelHover(int layer)

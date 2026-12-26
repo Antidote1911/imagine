@@ -2591,6 +2591,18 @@
         <source>Variation du mélange</source>
         <translation>Mix Jitter</translation>
     </message>
+    <message>
+        <source>Afficher le panneau Formes</source>
+        <translation>Show the Brushes panel</translation>
+    </message>
+    <message>
+        <source>Déverrouiller %1 : ses réglages suivront la forme choisie</source>
+        <translation>Unlock %1: its settings will follow the chosen brush</translation>
+    </message>
+    <message>
+        <source>Verrouiller %1 : ses réglages resteront quand une autre forme est choisie</source>
+        <translation>Lock %1: its settings will stay when another brush is chosen</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>
@@ -2677,6 +2689,10 @@
     <message>
         <source>Nouvelle forme prédéfinie…</source>
         <translation>New Brush Preset…</translation>
+    </message>
+    <message>
+        <source>Couleur enregistrée : %1</source>
+        <translation>Stored color: %1</translation>
     </message>
 </context>
 <context>
@@ -3848,6 +3864,50 @@
         <translation>the chosen mask is computed from the image (convert it to a painted mask)</translation>
     </message>
     <message>
+        <source>Tracez un cadre, ou cliquez ses quatre coins, pour choisir la zone à garder.</source>
+        <translation>Drag a box, or click its four corners, to set the area to keep.</translation>
+    </message>
+    <message>
+        <source>Maj, Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Shift, Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déplacer la zone de recadrage. Entrée recadre, Échap annule.</source>
+        <translation>Drag to move the crop area. Enter applies the crop; Escape cancels it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour faire pivoter la zone de recadrage. Entrée recadre, Échap annule.</source>
+        <translation>Drag to rotate the crop area. Enter applies the crop; Escape cancels it.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déformer la zone de recadrage. Entrée recadre, Échap annule.</source>
+        <translation>Drag to skew the crop area. Enter applies the crop; Escape cancels it.</translation>
+    </message>
+    <message>
+        <source>plusieurs calques sont sélectionnés</source>
+        <translation>several layers are selected</translation>
+    </message>
+    <message>
+        <source>La Gomme magique ne fonctionne pas sur les couches. Quittez le mode Masque, puis cliquez à nouveau.</source>
+        <translation>The Magic Eraser does not work on channels. Leave Quick Mask, then click again.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;effacer de l&apos;historique, car l&apos;état source ne contient pas de couche correspondante.</source>
+        <translation>Cannot erase to history because the source state has no matching channel.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;effacer de l&apos;historique, car l&apos;état source ne contient pas de masque correspondant.</source>
+        <translation>Cannot erase to history because the source state has no matching mask.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;effacer de l&apos;historique, car l&apos;état source ne contient pas de calque correspondant.</source>
+        <translation>Cannot erase to history because the source state has no matching layer.</translation>
+    </message>
+    <message>
+        <source>Le calque de réglage actif n&apos;a pas de masque de fusion à peindre. Ajoutez-en un d&apos;abord.</source>
+        <translation>The active adjustment layer has no layer mask to paint. Add one first.</translation>
+    </message>
+    <message>
         <source>Cliquez pour sélectionner les pixels voisins de couleur proche, ou faites glisser un contour de sélection pour le déplacer. Maj, Alt et Ctrl donnent accès à d’autres options.</source>
         <translation>Click to select neighboring pixels of a similar color, or drag a selection outline to move it. Shift, Alt and Ctrl add options.</translation>
     </message>
@@ -4562,6 +4622,14 @@
     <message>
         <source>Source : %1 : %2</source>
         <translation>Source: %1: %2</translation>
+    </message>
+    <message>
+        <source>Document fermé</source>
+        <translation>Closed document</translation>
+    </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
     </message>
 </context>
 <context>
@@ -10338,6 +10406,14 @@ or drop a file in the window.</translation>
         <translation>%1, dynamic</translation>
     </message>
     <message>
+        <source>Mode de fusion : %1
+Opacité : %2 %
+Fond : %3 %</source>
+        <translation>Blend mode: %1
+Opacity: %2%
+Fill: %3%</translation>
+    </message>
+    <message>
         <source>Le filtre du panneau Calques masque ce calque : il n&apos;est pas sélectionné.</source>
         <translation>The Layers panel filter hides this layer, so it is not selected.</translation>
     </message>
@@ -13092,8 +13168,8 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>No subject found.</translation>
     </message>
     <message>
-        <source>Modifier la fonction OpenType</source>
-        <translation>Edit OpenType Feature</translation>
+        <source>Définir le style de caractère</source>
+        <translation>Set Character Style</translation>
     </message>
     <message>
         <source>Symétrie radiale</source>
@@ -15809,6 +15885,71 @@ Do you want to continue?</translation>
     <message>
         <source>Purger</source>
         <translation>Purge</translation>
+    </message>
+    <message>
+        <source>Transformation impossible : le calque est verrouillé.</source>
+        <translation>Could not transform: the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Annotations (*.pdf *.psd *.psb *.%1);;Tous les fichiers (*)</source>
+        <translation>Notes (*.pdf *.psd *.psb *.%1);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>Rotation impossible : des calques liés sont verrouillés.</source>
+        <translation>Could not rotate: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Symétrie impossible : des calques liés sont verrouillés.</source>
+        <translation>Could not flip: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;exécuter la commande Transformation manuelle : des calques liés sont verrouillés.</source>
+        <translation>Could not complete the Free Transform command: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Transformation impossible : des calques liés sont verrouillés.</source>
+        <translation>Could not transform: linked layers are locked.</translation>
+    </message>
+    <message>
+        <source>Supprimer la tranche</source>
+        <translation>Delete Slice</translation>
+    </message>
+    <message>
+        <source>Supprimer les tranches</source>
+        <translation>Delete Slices</translation>
+    </message>
+    <message>
+        <source>Modifier les options de tranche…</source>
+        <translation>Edit Slice Options…</translation>
+    </message>
+    <message>
+        <source>Convertir en tranche utilisateur</source>
+        <translation>Promote to User Slice</translation>
+    </message>
+    <message>
+        <source>Combiner les tranches</source>
+        <translation>Combine Slices</translation>
+    </message>
+    <message>
+        <source>Diviser la tranche…</source>
+        <translation>Divide Slice…</translation>
+    </message>
+    <message>
+        <source>Premier plan</source>
+        <translation>Bring to Front</translation>
+    </message>
+    <message>
+        <source>En avant</source>
+        <translation>Bring Forward</translation>
+    </message>
+    <message>
+        <source>En arrière</source>
+        <translation>Send Backward</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <comment>tranche</comment>
+        <translation>Send to Back</translation>
     </message>
     <message>
         <source>0 octet</source>
@@ -20734,6 +20875,10 @@ Do you want to continue?</translation>
         <source>Plus d&apos;options</source>
         <translation>More Options</translation>
     </message>
+    <message>
+        <source>Afficher les repères des plans de travail inactifs</source>
+        <translation>Show Inactive Artboard Guides</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -21079,6 +21224,14 @@ Do you want to continue?</translation>
     <message>
         <source>Pensez à désactiver la gestion des couleurs de l&apos;imprimante dans la boîte de dialogue des paramètres d&apos;impression.</source>
         <translation>Remember to disable the printer&apos;s color management in the print settings dialog box.</translation>
+    </message>
+    <message>
+        <source>Modifier la description</source>
+        <translation>Edit Description</translation>
+    </message>
+    <message>
+        <source>Description :</source>
+        <translation>Description:</translation>
     </message>
 </context>
 <context>
@@ -26515,6 +26668,10 @@ Do you want to continue?</translation>
         <translation>Map Source:</translation>
     </message>
     <message>
+        <source>Fond du sous-tracé</source>
+        <translation>Fill Subpath</translation>
+    </message>
+    <message>
         <source>Bitmap</source>
         <translation>Bitmap</translation>
     </message>
@@ -28732,6 +28889,30 @@ Do you want to continue?</translation>
         <translation>Branch %1</translation>
     </message>
     <message>
+        <source>Modifier les options de tranche</source>
+        <translation>Edit Slice Options</translation>
+    </message>
+    <message>
+        <source>Mettre la tranche au premier plan</source>
+        <translation>Bring Slice to Front</translation>
+    </message>
+    <message>
+        <source>Avancer la tranche</source>
+        <translation>Bring Slice Forward</translation>
+    </message>
+    <message>
+        <source>Reculer la tranche</source>
+        <translation>Send Slice Backward</translation>
+    </message>
+    <message>
+        <source>Mettre la tranche à l&apos;arrière-plan</source>
+        <translation>Send Slice to Back</translation>
+    </message>
+    <message>
+        <source>Combiner les tranches</source>
+        <translation>Combine Slices</translation>
+    </message>
+    <message>
         <source>Fusionner le masque d&apos;écrêtage</source>
         <translation>Merge Clipping Mask</translation>
     </message>
@@ -29810,6 +29991,14 @@ Do you want to continue?</translation>
         <source>Interlignage auto :</source>
         <translation>Auto Leading:</translation>
     </message>
+    <message>
+        <source>Cliquez pour appliquer, double-cliquez pour les options de style</source>
+        <translation>Click to apply, double-click for style options</translation>
+    </message>
+    <message>
+        <source>  copie </source>
+        <translation>  Copy </translation>
+    </message>
 </context>
 <context>
     <name>ToolBox</name>
@@ -30106,6 +30295,22 @@ Do you want to continue?</translation>
     <message>
         <source>Réinitialiser tous les outils</source>
         <translation>Reset All Tools</translation>
+    </message>
+    <message>
+        <source>La forme personnalisée « %1 » de cet outil prédéfini n&apos;est plus dans la bibliothèque. L&apos;outil garde sa forme actuelle.</source>
+        <translation>The custom shape &quot;%1&quot; of this tool preset is no longer in the library. The tool keeps its current shape.</translation>
+    </message>
+    <message>
+        <source>Renommer l&apos;outil prédéfini…</source>
+        <translation>Rename Tool Preset…</translation>
+    </message>
+    <message>
+        <source>Nom de l&apos;outil prédéfini</source>
+        <translation>Tool Preset Name</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
     </message>
 </context>
 <context>
@@ -37547,6 +37752,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Forme échantillon</source>
         <translation>Sampled Brush</translation>
+    </message>
+    <message>
+        <source>Inclure le motif</source>
+        <translation>Include Pattern</translation>
     </message>
 </context>
 <context>

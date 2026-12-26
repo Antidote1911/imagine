@@ -1038,8 +1038,8 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         method->addItem(tr("Au plus proche"), static_cast<int>(img::Resample::Nearest));
         method->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
         method->addItem(tr("Bicubique"), static_cast<int>(img::Resample::Bicubic));
-        // Sans choix enregistré, Bicubique est le rendu par défaut, mais le choisir crée bien un état.
-        method->setPlaceholderText(tr("Bicubique"));
+        // Sans choix enregistré, la liste montre avec quoi l'objet a été dessiné, mais le choisir crée bien un état.
+        method->setPlaceholderText(method->itemText(method->findData(static_cast<int>(l.smart->sampling()))));
         method->setCurrentIndex(l.smart->method ? method->findData(static_cast<int>(*l.smart->method)) : -1);
         form->addRow(tr("Interpolation :"), method);
         row->setEnabled(!s->isTransforming() && img::canSetSmartInterpolation(l));

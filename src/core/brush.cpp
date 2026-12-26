@@ -7,6 +7,7 @@
 #include <cstring>
 #include <mutex>
 #include <numbers>
+#include <utility>
 
 namespace img {
 
@@ -238,11 +239,22 @@ float BrushStroke::unflooredDiameter(float pressure) const
     float f = 1;
     const ShapeDynamics& sd = s_.shapeDynamics;
     if (s_.pressureSize) f = std::clamp(pressure, 0.0f, 1.0f);
-    else if (sd.enabled && sd.size.control != BrushControl::Off) {
+    else if (sd.enabled && sd.size.control != BrushControl::Off && sd.size.control != BrushControl::PenTilt) {
+        // L'inclinaison ne réduit pas la taille : elle allonge la pointe (tiltHeight)
         const float mn = std::clamp(sd.size.minimum, 0.0f, 1.0f);
         f = mn + (1 - mn) * controlValue(sd.size, pressure);
     }
     return s_.size * f;
+}
+
+// Taille pilotée par l'inclinaison : la hauteur de la pointe, avant son angle, est multipliée par 1 + échelle × inclinaison / 90°,
+// quel que soit le sens où le stylet penche ; la largeur reste (PhotoCraft #27096)
+float BrushStroke::tiltHeight() const
+{
+    const ShapeDynamics& sd = s_.shapeDynamics;
+    if (!sd.enabled || sd.size.control != BrushControl::PenTilt) return 1;
+    const float k = 1 + std::clamp(sd.tiltScale, 0.0f, 2.0f) * std::clamp(std::hypot(pen_.tiltX, pen_.tiltY), 0.0f, 90.0f) / 90;
+    return std::isfinite(k) ? k : 1;
 }
 
 // Crayon net dont la pression règle la taille : la trace garde une largeur minimale, 3 pixels au plus et la moitié
@@ -314,8 +326,9 @@ float BrushStroke::radiusFor(float pressure) const { return std::max(baseDiamete
 // Distance jusqu'au tampon suivant : le petit axe de la pointe (sans gigue) fois l'espacement (step_len_for)
 float BrushStroke::stepFor(float pressure) const
 {
+    if (s_.square && s_.size < 1) return std::max(s_.size * s_.spacing, 1.0f / 32); // un demi-pixel sauterait des pixels couverts
     const float d = std::max(1.0f, baseDiameter(pressure));
-    const float axis = !s_.spacingEnabled || s_.square ? d : d * std::clamp(s_.roundness, 0.01f, 1.0f);
+    const float axis = !s_.spacingEnabled || s_.square ? d : d * std::min(std::clamp(s_.roundness, 0.01f, 1.0f) * tiltHeight(), 1.0f);
     return std::max(0.5f, axis * std::max(0.01f, s_.spacing));
 }
 
@@ -356,8 +369,6 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
                 if (!sd.brushProjection) angle = -angle;
             }
             const float tilt = std::clamp(std::hypot(pen_.tiltX, pen_.tiltY), 0.0f, 90.0f);
-            if (sd.size.control == BrushControl::PenTilt && sd.tiltScale > 0)
-                roundness = std::clamp(roundness * (1 - std::clamp(sd.tiltScale, 0.0f, 2.0f) * 0.5f * tilt / 90), 0.01f, 1.0f);
             if (sd.brushProjection) {
                 angle += pen_.rotation;
                 if (tilt > 0) d.projection = {std::atan2(-pen_.tiltY, pen_.tiltX), std::max(std::cos(tilt * std::numbers::pi_v<float> / 180), 0.05f)};
@@ -399,6 +410,19 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
         opacity *= fine ? d.opacity : smallDabCeiling(pressure, baseD, diameter);
         d.angle = angle * std::numbers::pi_v<float> / 180;
         d.roundness = roundness;
+        // La hauteur allongée s'arrête à la plus grande taille de forme
+        if (const float height = std::min(tiltHeight(), std::max(5000 / (diameter * roundness), 1.0f)); height > 1 && !s_.square) {
+            d.tall = true;
+            const long across = std::lround(2 * d.radius);
+            const float ro = s_.aliased && !s_.tip && across >= 2 && across <= 3 ? 1.0f : std::min(std::max(roundness, 0.5f / d.radius), 1.0f);
+            d.roundness = ro * height;
+            if (!s_.tip && d.roundness > 1) { // une ellipse plus haute que large : la même, couchée et tournée d'un quart de tour
+                d.turned = true;
+                d.radius *= d.roundness;
+                d.roundness = 1 / d.roundness;
+                d.angle += std::numbers::pi_v<float> / 2;
+            }
+        }
         if (const BrushTexture& tx = s_.texture; tx.enabled && tx.eachTip) {
             d.depth = std::clamp(tx.depth, 0.0f, 1.0f);
             if (tx.depthJitter.active()) {
@@ -489,7 +513,8 @@ float blockEdge(double zoom, double displayScale)
     const auto at = [&](double step) { return displayScale == 1 && std::abs(zoom - step) < 5e-5; };
     if (at(1.0 / 3)) return kBlockEdgeAtOneThird;
     if (at(2.0 / 3)) return 23.5f; // un demi-pixel sous 24 : l'arrondi de chaque bord donne 23 ou 24
-    const auto edge = static_cast<float>(std::clamp(16 / zoom, 1.0, 5000.0));
+    const auto edge = static_cast<float>(std::clamp(16 / zoom, 1.0 / 16, 5000.0));
+    if (std::abs(edge - 1) < 1e-5f) return 1; // l'arrondi d'un zoom de 1600 % ne fait pas manquer un clic
     return edge == kBlockEdgeAtOneThird ? std::nextafter(edge, 5000.0f) : edge;
 }
 
@@ -582,13 +607,17 @@ Rect RoundTip::box() const
 void thresholdBrush(BrushSettings& b)
 {
     if (b.mode == BlendMode::Dissolve) return;
-    b.opacity = b.flow = b.opacity < 0.5f ? 0.0f : 1.0f;
+    b.flow = b.opacity < 0.5f ? 0.0f : 1.0f;
+    if (b.opacity < 0.5f) b.opacity = 0;
     b.hardness = 1;
     const ShapeDynamics& sd = b.shapeDynamics;
     // Un arrondi minimal de 100 % tient la commande et la gigue d'arrondi au cercle entier
     const bool squashed = sd.enabled && ((sd.roundness.active() && sd.roundness.minimum < 1) || sd.brushProjection ||
                                          (sd.size.control == BrushControl::PenTilt && sd.tiltScale > 0));
-    if (b.tip || b.square || b.roundness < 1 || squashed || b.dualBrush.enabled || b.texture.enabled || b.wetEdges) return;
+    if (b.tip || b.square || b.roundness < 1 || squashed || b.dualBrush.enabled || b.texture.enabled || b.wetEdges) {
+        b.selectionSwitch = std::exchange(b.opacity, 1.0f); // la pointe garde sa forme de pleine opacité
+        return;
+    }
     b.aliased = b.opacitySwitch = true;
     b.pressureFloor = false; // mesurée pour le Crayon seulement
 }
@@ -912,6 +941,7 @@ float BrushStroke::covered(int x, int y) const
     const unsigned sel = selection_.empty() ? 255u : selection_.at(x, y);
     const float k = static_cast<float>(strongest) / 65535.0f *
                     std::clamp(s_.opacity, 0.0f, 1.0f) * static_cast<float>(sel) / 255.0f;
+    if (s_.selectionSwitch) return *s_.selectionSwitch * static_cast<float>(sel) / 255.0f < 0.5f ? 0.0f : static_cast<float>(strongest) / 65535.0f;
     if (s_.opacitySwitch) return k < 0.5f ? 0.0f : 1.0f;
     if (s_.mode == BlendMode::Dissolve) return brushNoise(x, y, s_.seed) < k ? 1.0f : 0.0f;
     return k;
@@ -927,7 +957,10 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const PaintColor&
     } else if (replace_ && source_ && !preserve_ && s_.mode == BlendMode::Normal) {
         mixPixel(*exact_, px, color.native.data(), k);
     } else {
-        paintPixel(*exact_, px, color, k, s_.mode, preserve_, PaintMix::Brush);
+        // Sous la pleine force, les huit modes à règle de Fond dosent la couleur avant la fusion ; un document 32 bits estompe la
+        // fusion finie (PhotoCraft #31888)
+        if (k < 1 && fillIsSpecial(s_.mode) && exact_->format.sample != SampleType::F32) paintPixelFill(*exact_, px, color, k, s_.mode, preserve_, PaintMix::Brush);
+        else paintPixel(*exact_, px, color, k, s_.mode, preserve_, PaintMix::Brush);
     }
     // Même bruit d'un demi-niveau que le trait RVB, en 8 bits par couche seulement
     if (exact_->format.sample == SampleType::U8 && !s_.aliased && !s_.square && px[n - 1] > 0) {
@@ -1035,6 +1068,8 @@ void BrushStroke::convertColor(const ToolColor& color)
     if (!exact_ || (painted_ && *painted_ == color)) return;
     painted_ = color;
     paint_ = dabPaint(*exact_, color);
+    if (componentLevel_ && (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Dissolve))
+        if (const std::optional<float> level = componentLevel_(color)) std::fill_n(paint_.native.begin(), exact_->format.colors(), *level);
     if (lab8_ && s_.mode == BlendMode::Normal && !mixing_) lab8Levels(*exact_, paint_);
 }
 
@@ -1063,7 +1098,8 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
 {
     const int docX = x + layer_.x, docY = y + layer_.y, lx = x - t.tx * kTile, ly = y - t.ty * kTile;
     if (strokeTexture_) k = textureCombine(s_.texture.mode, k, texture_->at(docX, docY), std::clamp(s_.texture.depth, 0.0f, 1.0f), plainTip_);
-    k = k * opacity_ * static_cast<float>(sel) / 255.0f;
+    if (s_.selectionSwitch) k = *s_.selectionSwitch * static_cast<float>(sel) / 255.0f < 0.5f ? 0.0f : k;
+    else k = k * opacity_ * static_cast<float>(sel) / 255.0f;
     if (s_.opacitySwitch) k = k < 0.5f ? 0.0f : 1.0f;
     const bool dissolve = !erase_ && s_.mode == BlendMode::Dissolve; // Fondu : des pixels entiers, tirés par trait
     if (dissolve) k = brushNoise(docX, docY, s_.seed) < k ? 1.0f : 0.0f;
@@ -1113,6 +1149,12 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
         col = {straight(p.r), straight(p.g), straight(p.b), p.a};
     }
     if (!erase_ && s_.mode != BlendMode::Normal && !dissolve) {
+        if (k < 1 && fillIsSpecial(s_.mode)) { // la force du trait entre dans la fusion, comme le Fond d'un calque (PhotoCraft #31888)
+            const uint8_t whole[4] = {mul255(col.r, col.a), mul255(col.g, col.a), mul255(col.b, col.a), col.a};
+            std::memcpy(px, bp, 4);
+            blendPixelFill(px, whole, std::clamp(k + noise / 255, 0.0f, 1.0f), s_.mode, preserve_);
+            return;
+        }
         // Autre mode : la couleur, à la couverture du trait, fusionnée sur le calque d'origine
         const unsigned sa = mul255(col.a, to8(k * 255));
         const uint8_t src[4] = {static_cast<uint8_t>(mul255(col.r, sa)), static_cast<uint8_t>(mul255(col.g, sa)),
@@ -1325,13 +1367,14 @@ Rect BrushStroke::dab(const Dab& dd)
     // Carré de la gomme Pavé, en pixels entiers du document
     double bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
     if (s_.square) {
-        const double e = std::max(1.0, static_cast<double>(s_.size));
+        // Au-delà de 1600 %, un pavé de moins d'un pixel ne couvre que là où ses deux bords s'arrondissent à part (#28498)
+        const double e = std::max(1.0 / 16, static_cast<double>(s_.size)), least = e < 1 ? 0 : 1;
         // À 33,33 % : 23 pixels de part et d'autre du pixel sous le milieu du pixel d'écran, 1,5 pixel après le point
         const bool third = s_.size == kBlockEdgeAtOneThird;
         const double before = third ? 22 : e * 7 / 16, after = third ? 25 : e * 9 / 16;
-        const auto span = [before, after](double v, double& lo, double& hi) {
+        const auto span = [before, after, least](double v, double& lo, double& hi) {
             lo = std::floor(v - before + 0.5);
-            hi = std::max(std::floor(v + after + 0.5), lo + 1);
+            hi = std::max(std::floor(v + after + 0.5), lo + least);
         };
         span(cx, bx0, bx1);
         span(cy, by0, by1);
@@ -1341,8 +1384,8 @@ Rect BrushStroke::dab(const Dab& dd)
         // Centre sur la grille : au milieu d'un pixel pour un diamètre impair, sur un coin pour un pair ; une ellipse
         // élargie par la largeur minimale se cale séparément sur chaque côté de sa boîte (aliased_dab_center)
         float w = 2 * r, h = 2 * r;
-        if (dd.enlarged && dd.roundness < 1) {
-            const float k = std::min(std::max(dd.roundness, 0.5f / r), 1.0f);
+        if ((dd.enlarged || dd.tall) && dd.roundness != 1 && !dd.projection.active()) {
+            const float k = std::min(std::max(dd.roundness, 0.5f / r), dd.tall ? 3.0f : 1.0f);
             w = 2 * r * std::hypot(frame.cs(), k * frame.sn());
             h = 2 * r * std::hypot(frame.sn(), k * frame.cs());
         }
@@ -1356,7 +1399,7 @@ Rect BrushStroke::dab(const Dab& dd)
     const bool tiny = s_.aliased && !sampled && across >= 2 && across <= 3;
     const float ro = tiny ? 1.0f : std::min(std::max(dd.roundness, 0.5f / r), 1.0f);
     const float rm = tiny ? r : std::max(r * ro, 0.5f);
-    const bool thin = s_.aliased && !sampled && ro < 1 && r > 1.5f && r * ro < 1.5f && measuredThinTip(2 * r, dd.roundness, dd.angle);
+    const bool thin = s_.aliased && !sampled && !dd.tall && ro < 1 && r > 1.5f && r * ro < 1.5f && measuredThinTip(2 * r, dd.roundness, dd.angle);
     const bool plainPencil = s_.aliased && !sampled && !s_.square && dd.roundness >= 1 && dd.angle == 0 && !dd.pressureSized && !dd.enlarged && !dd.projection.active();
     const auto* rim = plainPencil ? pencilRim(exact_.get(), 2 * r, s_.hardness) : nullptr;
     const bool fine = dd.shoulder > 0;
@@ -1373,7 +1416,7 @@ Rect BrushStroke::dab(const Dab& dd)
     const bool tipTexture = texture_ && s_.texture.eachTip;
     const bool noisy = s_.noise, wet = s_.wetEdges, mixing = mixing_, dual = dual_;
     const float opacity = opacity_;
-    const bool plain = !s_.square && !s_.aliased && !exact_ && !dabColor_ && !noisy && !mixing && !dual && !texture_ && !preserve_ && !s_.opacitySwitch &&
+    const bool plain = !s_.square && !s_.aliased && !exact_ && !dabColor_ && !noisy && !mixing && !dual && !texture_ && !preserve_ && !s_.opacitySwitch && !s_.selectionSwitch &&
                        (erase_ || (s_.mode == BlendMode::Normal && !source_));
     const Rect box = (fine ? fineTip.box() : sampled ? bitmap->box() : soft ? round.box() : Rect{static_cast<int>(std::floor(cx - reach - 1)), static_cast<int>(std::floor(cy - reach - 1)),
                           static_cast<int>(std::ceil(2 * reach + 3)), static_cast<int>(std::ceil(2 * reach + 3))})

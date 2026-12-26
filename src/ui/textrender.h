@@ -32,6 +32,10 @@ QString defaultFontFamily();
 // Le nom d'une police que cet ordinateur n'a pas : sa famille, ou la famille et le style quand la famille est installée sans
 // ce style, ni un autre de même graisse et de même inclinaison (PhotoCraft #10142) ; vide : elle est là
 QString missingTextFont(const img::CharStyle& style);
+// Style de la famille que Ctrl + Maj + B (bold) ou I donne à style ; vide : la famille n'en a pas, ou la graisse ne change pas
+std::string toggledFontStyle(const QStringList& styles, const std::string& style, bool bold);
+// Première ligne de base d'un cadre pour une police sans « d », de corps size et de hauteur de capitale cap (0 : non déclarée)
+double firstLineWithoutD(double size, double cap);
 QStringList missingTextFonts(const img::TextContent& text); // sans doublons, dans l'ordre du texte
 void replaceTextFamily(img::CharStyle& style, const std::string& family);
 QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);

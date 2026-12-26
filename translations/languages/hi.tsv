@@ -1,4 +1,5 @@
 @name	हिन्दी
+  Copy 	कॉपी करें
  %	%
  Vector Mask	वेक्टर मास्क
  copy	कॉपी करें
@@ -502,6 +503,7 @@ Close All Other Groups	अन्य सभी समूह बंद करे�
 Close Others	अन्य सभी बंद करें
 Close Tab Group	टैब समूह बंद करें
 Close This Group	यह समूह बंद करें
+Closed document	बंद दस्तावेज़
 Cloud	बादल
 Clouds	बादल
 Clumped	गुच्छेदार
@@ -2416,6 +2418,7 @@ Rename Layer	लेयर का नाम बदलें
 Rename Layers	लेयर्स का नाम बदलें
 Rename Layer…	लेयर का नाम बदलें…
 Rename Pattern…	पैटर्न का नाम बदलें…
+Rename Tool Preset…	टूल प्रीसेट का नाम बदलें…
 Rename...	नाम बदलें…
 Rename…	नाम बदलें…
 Render	रेंडर
@@ -2747,6 +2750,7 @@ Show Font Names in English	फ़ॉन्ट के नाम अंग्र�
 Show Grid	ग्रिड दिखाएँ
 Show Group	समूह दिखाएँ
 Show Guides	गाइड्स दिखाएँ
+Show Inactive Artboard Guides	निष्क्रिय आर्टबोर्ड की गाइड्स दिखाएँ
 Show Layer Bounds on Hover	होवर पर लेयर की सीमाएँ दिखाएँ
 Show Layer Mask Badges	लेयर मास्क बैज दिखाएँ
 Show Layers	लेयर्स दिखाएँ
@@ -3063,6 +3067,7 @@ Toggle the Brush Settings panel	ब्रश सेटिंग्स पैन�
 Toggle the Clone Source panel	क्लोन सोर्स पैनल टॉगल करें
 Tolerance:	टॉलरेंस:
 Tool Panel Command	टूल पैनल कमांड
+Tool Preset Name	टूल प्रीसेट का नाम
 Tool Preset Picker	टूल प्रीसेट पिकर
 Tool Presets	टूल प्रीसेट्स
 Tool:	टूल:

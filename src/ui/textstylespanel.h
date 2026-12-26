@@ -51,7 +51,8 @@ public:
     void closeOptions();
     QWidget* options() const { return options_; }
     void duplicateSelected();
-    void fillMenu(QMenu& menu); // lignes du menu du panneau (PhotoCraft, TextStylesPanel::panel_rows)
+    void fillMenu(QMenu& menu);
+    std::function<void(QMenu&)> menuTail; // Styles de caractères : les commandes de la fenêtre ajoutées à la fin du menu // lignes du menu du panneau (PhotoCraft, TextStylesPanel::panel_rows)
 
 signals:
     void toolTextChanged(); // les réglages de l'outil Texte ont pris un style
@@ -78,4 +79,5 @@ private:
     std::optional<std::string> open_;             // style dont les options sont ouvertes
     bool filling_ = false;
     QToolButton *clear_ = nullptr, *redefine_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
+    bool redefinable_ = false; // le texte visé a partout le même style nommé
 };

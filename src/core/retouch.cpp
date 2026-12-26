@@ -17,6 +17,9 @@
 
 namespace img {
 
+// Une part de 0 à 1 ; une valeur qui n'est pas un nombre fini compte pour 0 (PhotoCraft)
+static float share(float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; }
+
 namespace retouch {
 
 float luma(const float c[3]) { return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]; }
@@ -857,7 +860,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             sampled = hotspot();
         }
         if (!sampled) break;
-        float tol = std::clamp(s_.tolerance, 0.0f, 1.0f) * (s_.pressureTolerance ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f);
+        float tol = share(s_.tolerance) * (s_.pressureTolerance ? share(pressure) : 1.0f);
         // Point chaud semi-transparent : un pixel plus de deux fois plus opaque que l'échantillon s'en écarte d'autant
         const float sampleAlpha = s_.protectForeground ? 1.0f : (*sampled)[3];
         const auto matchDistance = [&](const float* c) { return std::max(spreadDistance(c, sampled->data()), c[3] - 2 * sampleAlpha); };
@@ -934,7 +937,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         }
         // Poids de correspondance d'après les pixels d'avant le trait : doux sur toute la tolérance (exposant
         // mesuré 1,15) avec Lissage, sauf « Rechercher les contours »
-        const float tol = std::clamp(s_.tolerance, 0.0f, 1.0f) * (s_.pressureTolerance ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f);
+        const float tol = share(s_.tolerance) * (s_.pressureTolerance ? share(pressure) : 1.0f);
         const bool soft = s_.antialias && s_.limits != ReplaceLimits::FindEdges;
         std::vector<float> weight(static_cast<size_t>(bw) * bh, 0.0f);
         rows([&](int y) {

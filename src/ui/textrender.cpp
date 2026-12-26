@@ -106,6 +106,16 @@ double largestSize(const TextLayoutInfo& info)
     return s;
 }
 
+// Hauteur de capitale que la police déclare (table OS/2, à partir de la version 2), en part du corps ; 0 : non déclarée
+double statedCapHeight(const QFont& font)
+{
+    const QRawFont raw = QRawFont::fromFont(font);
+    const QByteArray os2 = raw.fontTable("OS/2");
+    const auto at = [&](qsizetype i) { return static_cast<int16_t>(static_cast<uint8_t>(os2[i]) << 8 | static_cast<uint8_t>(os2[i + 1])); };
+    if (os2.size() < 90 || at(0) < 2 || raw.unitsPerEm() <= 0) return 0;
+    return std::max<double>(at(88), 0) / raw.unitsPerEm();
+}
+
 // Hauteur du haut du « d » au-dessus de la ligne de base : la première ligne d'un cadre le pose contre le bord du haut
 // (PhotoCraft), l'échelle verticale ne comptant pas
 double firstAscent(const img::CharStyle& t, const QFont& font)
@@ -114,6 +124,11 @@ double firstAscent(const img::CharStyle& t, const QFont& font)
     const QFontMetricsF fm(font, device72());
     plain.setCapitalization(QFont::MixedCase);
     const double h = -QFontMetricsF(plain, device72()).tightBoundingRect(QStringLiteral("d")).top();
+    // Une police sans « d » (symboles) : la moitié du corps et de sa hauteur de capitale déclarée, ou 0,88 corps (PhotoCraft #27108)
+    if (!QRawFont::fromFont(font).supportsCharacter(QLatin1Char('d'))) {
+        const double size = plain.pointSizeF();
+        return firstLineWithoutD(size, statedCapHeight(font) * size) / std::max(0.01, t.vscale / 100.0);
+    }
     return (h > 0 ? h : fm.ascent() * 0.75) / std::max(0.01, t.vscale / 100.0);
 }
 
@@ -209,6 +224,23 @@ bool drawsStyle(const QString& family, const QString& style)
 }
 
 } // namespace
+
+std::string toggledFontStyle(const QStringList& styles, const std::string& style, bool bold)
+{
+    QString weight = style.empty() ? QStringLiteral("regular") : QString::fromStdString(style).trimmed().toLower();
+    bool italic = false;
+    if (weight == u"italic") weight = QStringLiteral("regular"), italic = true;
+    else if (weight.endsWith(u" italic")) weight.chop(7), italic = true;
+    if (!bold) italic = !italic;
+    else if (weight == u"bold") weight = QStringLiteral("regular");
+    else if (weight == u"regular" || weight == u"light" || weight == u"semilight") weight = QStringLiteral("bold");
+    else return {};
+    const QString wanted = !italic ? weight : weight == u"regular" ? QStringLiteral("italic") : weight + QStringLiteral(" italic");
+    const auto it = std::ranges::find_if(styles, [&](const QString& s) { return s.trimmed().toLower() == wanted; });
+    return it == styles.end() ? std::string() : it->toStdString();
+}
+
+double firstLineWithoutD(double size, double cap) { return cap > 0 ? (size + cap) / 2 : size * 0.88; }
 
 QString missingTextFont(const img::CharStyle& style)
 {

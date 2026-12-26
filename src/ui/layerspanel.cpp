@@ -1502,6 +1502,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     widenFields(this);
 }
 
+void LayersPanel::typeOpacity(int percent, bool fill)
+{
+    QSpinBox* field = fill ? fill_ : opacity_;
+    if (field->value() != percent) return field->setValue(percent);
+    emit field->valueChanged(percent); // plusieurs calques choisis : les autres peuvent différer
+}
+
 // L'œil d'un filtre dynamique, ou de tous (−1), dans une action
 void LayersPanel::recordFilterEye(const img::Document& doc, int layer, int filter, bool on)
 {
@@ -1614,7 +1621,7 @@ bool LayersPanel::passes(int i) const
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
         return false;
     }
-    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text().trimmed(), Qt::CaseInsensitive);
+    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text(), Qt::CaseInsensitive); // les espaces comptent (PhotoCraft #27829)
     case Filter::Effect: {
         if (!l.style) return false;
         const auto kind = static_cast<img::FxKind>(effectFilter_->currentIndex());
@@ -2351,6 +2358,13 @@ void LayersPanel::rebuild()
             const QString why = tr("Ce calque utilise une police qui n'est pas installée.");
             item->setToolTip(why);
             item->setData(Qt::AccessibleDescriptionRole, why);
+        } else {
+            // Le mode, l'opacité et le fond de cette ligne, quel que soit le calque actif (PhotoCraft #32059)
+            const int mode = blend_->findData(static_cast<int>(l.blend));
+            item->setToolTip(tr("Mode de fusion : %1\nOpacité : %2 %\nFond : %3 %")
+                                 .arg(mode >= 0 ? blend_->itemText(mode) : l.group ? tr("Transfert") : tr("Normal"))
+                                 .arg(qRound(l.opacity * 100 / 255.0))
+                                 .arg(qRound(l.fillOpacity * 100 / 255.0)));
         }
         item->setData(kBackgroundRole, l.background);
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));

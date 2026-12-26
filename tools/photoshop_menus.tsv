@@ -115,8 +115,8 @@ Edit/Transform	Rotate		edit.transform.rotate
 Edit/Transform	Skew		edit.transform.skew
 Edit/Transform	Distort		edit.transform.distort
 Edit/Transform	Perspective		edit.transform.perspective
-Edit/Transform	Warp		edit.transform.warp
 Edit/Transform	---		---
+Edit/Transform	Warp		edit.transform.warp
 Edit/Transform	Split Warp Horizontally		edit.transform.splitWarpHorizontally
 Edit/Transform	Split Warp Vertically		edit.transform.splitWarpVertically
 Edit/Transform	Split Warp Crosswise		edit.transform.splitWarpCrosswise

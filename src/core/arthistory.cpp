@@ -42,8 +42,8 @@ StyleParams params(ArtStyle s)
 }
 
 constexpr uint32_t kMaxDabs = 4096;                  // points posés le long d'un chemin
-constexpr size_t kMaxGeneratedDabs = kMaxDabs * 64;  // touches d'un geste
 constexpr uint32_t kMaxBurst = 150;                  // traits d'une rafale
+constexpr uint32_t kMaxStrokeDabs = kMaxDabs * 64 / kMaxBurst; // touches d'un trait
 constexpr float kFullBurstRatio = 5;                 // Zone / pointe à partir duquel la rafale est entière
 constexpr float kLengthJitter = 0.08f;               // la longueur varie d'autant d'un trait à l'autre
 constexpr float kMeasuredTip = 40.0f;                // plus grande pointe mesurée
@@ -98,15 +98,18 @@ std::array<float, 2> orient(std::array<float, 2> d, std::array<float, 2> along)
     return d;
 }
 
-Rect dabRect(const ArtDab& d)
+Rect dabRect(const ArtDab& d, float reach = 1)
 {
-    const float r = d.radius + 1;
+    const float r = d.radius * reach + 1;
     const int x0 = static_cast<int>(std::floor(d.x - r)), y0 = static_cast<int>(std::floor(d.y - r));
     return {x0, y0, static_cast<int>(std::ceil(d.x + r)) - x0, static_cast<int>(std::ceil(d.y + r)) - y0};
 }
 
-// Couverture de la touche sur les n pixels de la ligne y à partir de x, multipliée par k0
-void coverRow(const ArtDab& d, int x, int y, int n, float hardness, float k0, float* out)
+// Ajoute la couverture k d'une touche à celle du trait : des touches qui se recouvrent restent à l'opacité de la forme
+void build(float& c, float k) { c += (1 - c) * k; }
+
+// Couverture de la touche ronde sur les n pixels de la ligne y à partir de x
+void coverRow(const ArtDab& d, int x, int y, int n, float hardness, float* out)
 {
     const float r = d.radius, inner = r * std::clamp(hardness, 0.0f, 1.0f), dy = static_cast<float>(y) + 0.5f - d.y, dy2 = dy * dy;
     const bool soft = r - inner >= 1e-3f;
@@ -116,20 +119,41 @@ void coverRow(const ArtDab& d, int x, int y, int n, float hardness, float k0, fl
     for (int i = 0; i < n; ++i) {
         const float dx = static_cast<float>(x + i) + 0.5f - d.x, d2 = dx * dx + dy2;
         if (d2 <= full2) {
-            out[i] = k0;
+            out[i] = 1;
             continue;
         }
-        if (d2 >= outer2) {
-            out[i] = 0;
-            continue;
-        }
+        if (d2 >= outer2) continue;
         const float dist = std::sqrt(d2);
         float k = std::clamp(r + 0.5f - dist, 0.0f, 1.0f);
         if (soft && dist > inner) {
             const float t = std::min((dist - inner) / (r - inner), 1.0f);
             k *= 1 - t * t * (3 - 2 * t);
         }
-        out[i] = k * k0;
+        build(out[i], k);
+    }
+}
+
+// La même pour une pointe calculée aplatie : le même profil du centre au bord, et un bord d'un pixel tout autour
+void coverFlatRow(const ArtDab& d, int x, int y, int n, float hardness, float roundness, float sn, float cs, float* out)
+{
+    const float r = d.radius, dy = static_cast<float>(y) + 0.5f - d.y, shorter = std::min(std::max(r * roundness, 0.5f), r);
+    const float inner = std::clamp(hardness, 0.0f, 1.0f);
+    for (int i = 0; i < n; ++i) {
+        const float dx = static_cast<float>(x + i) + 0.5f - d.x;
+        if (dx * dx + dy * dy >= (r + 0.5f) * (r + 0.5f)) continue;
+        const float u = (dx * cs - dy * sn) / r, v = (dx * sn + dy * cs) / shorter; // le long et en travers du grand axe
+        const float q = std::sqrt(u * u + v * v);                                    // 0 au centre, 1 au bord
+        if (q <= 0) {
+            out[i] = 1;
+            continue;
+        }
+        const float slope = std::sqrt(u * u / (r * r) + v * v / (shorter * shorter)) / q; // de combien q croît par pixel
+        float k = std::clamp(0.5f - (q - 1) / slope, 0.0f, 1.0f);
+        if (q > inner && (1 - inner) * r >= 1e-3f) {
+            const float t = std::min((q - inner) / (1 - inner), 1.0f);
+            k *= 1 - t * t * (3 - 2 * t);
+        }
+        build(out[i], k);
     }
 }
 
@@ -299,6 +323,13 @@ ArtGenerator::ArtGenerator(const ArtHistorySettings& s, ArtLight light)
 {
 }
 
+float ArtGenerator::dabStep() const
+{
+    // Un pixel au moins, et assez pour que le plus long trait garde un nombre raisonnable de touches
+    const float longest = artStrokeLength(s_.size, s_.style) * (1 + kLengthJitter);
+    return std::max({s_.spacing * s_.across * s_.size, 1.0f, longest / static_cast<float>(kMaxStrokeDabs - 2)});
+}
+
 void ArtGenerator::trace(uint32_t idx, float x, float y, std::array<float, 2> heading, std::array<float, 2> fallback, float pressure, ArtStrokes& out)
 {
     // Avec la pression sur la taille, le trait d'un appui léger est le trait entier réduit : ses touches, leur écart, sa
@@ -309,39 +340,47 @@ void ArtGenerator::trace(uint32_t idx, float x, float y, std::array<float, 2> he
     const float scale = s_.pressureSize ? pressure : 1.0f, tip = s_.size * scale;
     const float reach = std::max(0.5f * s_.size, 4.0f);
     const float len = artStrokeLength(s_.size, s_.style) * scale * (1 + kLengthJitter * signed01(s_.seed, idx, 9));
-    const float step = std::max(0.7f * s_.size, 1.0f) * scale;
+    // La route tourne tous les 70 % de la pointe entière ; les touches s'y posent au pas de la pointe
+    const float step = std::max(0.7f * s_.size, 1.0f) * scale, every = dabStep() * scale;
     ArtStroke stroke{x, y, out.dabs.size(), 0, 0.15f * tip + 0.8f};
     ArtDab d{x, y, 0, tip * 0.5f, s_.pressureOpacity && s_.hardness == 1 ? pressure : 1.0f};
     if (d.radius <= 0 || d.pressure <= 0) return; // un évènement sans pression ne peint rien
-    const auto push = [&] {
-        if (dabs_ >= kMaxGeneratedDabs) return false;
-        ++dabs_;
-        out.dabs.push_back(d);
-        return true;
-    };
     const auto start = levelDirection(light_, x, y, reach);
     std::array<float, 2> dir = start ? orient(*start, heading) : fallback;
     float angle = std::atan2(dir[1], dir[0]);
     d.theta = angle;
-    bool room = push();
-    float walked = 0;
-    for (uint32_t k = 1; room && walked + 1e-3f < len; ++k) {
+    out.dabs.push_back(d);
+    float walked = 0, last = 0; // chemin parcouru, et où en est la dernière touche
+    for (uint32_t k = 1; walked + 1e-3f < len; ++k) {
         const float dist = std::min(step, len - walked);
+        float theta;
         if (style.turn != 0) {
             // Une boucle part le long de la ligne de niveau, puis tourne toujours du même côté
-            angle += turnSign_ * style.turn * dist / len;
-            d.theta = angle;
+            theta = angle += turnSign_ * style.turn * dist / len;
         } else {
-            if (const auto level = levelDirection(light_, d.x, d.y, reach)) {
+            if (const auto level = levelDirection(light_, x, y, reach)) {
                 dir = orient(*level, dir);
                 angle = std::atan2(dir[1], dir[0]);
             }
-            d.theta = angle + style.wiggle * signed01(s_.seed, idx, 10 + k);
+            theta = angle + style.wiggle * signed01(s_.seed, idx, 10 + k);
         }
-        d.x += dist * std::cos(d.theta);
-        d.y += dist * std::sin(d.theta);
+        const float cs = std::cos(theta), sn = std::sin(theta);
+        d.theta = theta;
+        while (last + every <= walked + dist) {
+            last += every;
+            d.x = x + (last - walked) * cs;
+            d.y = y + (last - walked) * sn;
+            out.dabs.push_back(d);
+        }
+        x += dist * cs;
+        y += dist * sn;
         walked += dist;
-        room = push();
+    }
+    // Des touches qui se touchent font une ligne, qui court sur toute la longueur ; séparées, elles gardent leur écart
+    if (every <= std::max(tip * s_.across, scale) && len - last > 1e-3f * len) {
+        d.x = x;
+        d.y = y;
+        out.dabs.push_back(d);
     }
     stroke.len = out.dabs.size() - stroke.first;
     if (stroke.len > 0) out.strokes.push_back(stroke);
@@ -524,7 +563,7 @@ Rect ArtHistoryStroke::paint(const ArtStrokes& g)
     for (const ArtStroke& s : g.strokes) {
         const std::span<const ArtDab> dabs(g.dabs.data() + s.first, s.len);
         Rect box{};
-        for (const ArtDab& d : dabs) box = box.united(dabRect(d));
+        for (const ArtDab& d : dabs) box = box.united(dabBox(d));
         box = box.intersected(bounds_);
         if (box.empty() || heldBack(dabs.front())) continue;
         const std::optional<Pixel> colour = colourOf(s);
@@ -541,37 +580,53 @@ Rect ArtHistoryStroke::paint(const ArtStrokes& g)
     return changed;
 }
 
-// Une touche sur les pixels x0 … x1 - 1 de la ligne y ; row et touched commencent au pixel x0
-void ArtHistoryStroke::compose(const Painted& s, const ArtDab& d, int y, int x0, int x1, float* row, uint8_t* touched) const
+// Les pixels qu'une touche peut couvrir : les coins d'une pointe échantillonnée dépassent le rayon
+Rect ArtHistoryStroke::dabBox(const ArtDab& d) const { return dabRect(d, s_.tip ? std::numbers::sqrt2_v<float> : 1.0f); }
+
+void ArtHistoryStroke::coverDab(const ArtDab& d, Rect box, float* cover) const
 {
-    const float dy = static_cast<float>(y) + 0.5f - d.y, r = d.radius + 0.5f;
-    if (std::abs(dy) >= r) return;
-    const float half = std::sqrt(r * r - dy * dy) + 1;
-    const int from = std::max(x0, static_cast<int>(std::floor(d.x - half))), to = std::min(x1, static_cast<int>(std::ceil(d.x + half)));
+    const Rect r = dabBox(d).intersected(box);
+    if (r.empty()) return;
+    const auto row = [&](int y) { return cover + static_cast<size_t>(y - box.y) * static_cast<size_t>(box.w) + (r.x - box.x); };
+    const float radians = s_.angle * kPi / 180;
+    if (s_.tip) {
+        const SampledTip tip(*s_.tip, d.x, d.y, d.radius, s_.roundness, TipFrame(radians, s_.flipX, s_.flipY, {}), false);
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int i = 0; i < r.w; ++i) build(row(y)[i], tip.at(r.x + i, y));
+    } else if (s_.roundness < 1) {
+        const float sn = std::sin(radians), cs = std::cos(radians);
+        for (int y = r.y; y < r.bottom(); ++y) coverFlatRow(d, r.x, y, r.w, s_.hardness, s_.roundness, sn, cs, row(y));
+    } else {
+        for (int y = r.y; y < r.bottom(); ++y) coverRow(d, r.x, y, r.w, s_.hardness, row(y));
+    }
+}
+
+// La couverture d'un trait entier, posée d'un coup sur les pixels from … to - 1 de la ligne y ; p et touched commencent à from
+void ArtHistoryStroke::compose(const Painted& s, float strength, int y, int from, int to, float* cover, float* p, uint8_t* touched) const
+{
+    while (from < to && cover[0] <= 0) ++from, ++cover, ++touched, p += alpha_ + 1;
+    while (to > from && cover[to - from - 1] <= 0) --to;
     if (from >= to) return;
     const int count = to - from;
-    std::array<float, kTile> cover;
-    coverRow(d, from, y, count, s_.hardness, std::clamp(s_.opacity * d.pressure, 0.0f, 1.0f), cover.data());
+    for (int i = 0; i < count; ++i) cover[i] *= strength;
     if (!selection_.empty()) {
         std::array<uint8_t, kTile> kept;
         selection_.readRow(y, from, count, kept.data());
         for (size_t i = 0; i < static_cast<size_t>(count); ++i) cover[i] *= static_cast<float>(kept[i]) / 255.0f;
     }
     const size_t n = alpha_ + 1;
-    float* p = row + static_cast<size_t>(from - x0) * n;
-    touched += from - x0;
     if (!color_) {
         const std::array<float, 4> c{s.colour[0], s.colour[1], s.colour[2], s.colour[3]};
         if (!lock_ && s_.mode != BlendMode::Darken && s_.mode != BlendMode::Lighten) {
             for (int i = 0; i < count; ++i, p += 4) {
-                const float k = cover[static_cast<size_t>(i)], keep = 1 - c[3] * k;
+                const float k = cover[i], keep = 1 - c[3] * k;
                 touched[i] |= k > 0;
                 for (size_t q = 0; q < 4; ++q) p[q] = c[q] * k + p[q] * keep;
             }
             return;
         }
         for (int i = 0; i < count; ++i, p += 4) {
-            const float k = cover[static_cast<size_t>(i)], da = p[3];
+            const float k = cover[i], da = p[3];
             if (k <= 0 || (lock_ && da <= 0)) continue;
             std::array<float, 4> sp = c;
             const float sa = c[3] * k;
@@ -595,7 +650,7 @@ void ArtHistoryStroke::compose(const Painted& s, const ArtDab& d, int y, int x0,
     }
     const size_t a = alpha_;
     for (int i = 0; i < count; ++i, p += n) {
-        const float k = cover[static_cast<size_t>(i)];
+        const float k = cover[i];
         if (k <= 0 || (lock_ && p[a] <= 0)) continue;
         Pixel sp = s.colour;
         if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten) {
@@ -629,7 +684,7 @@ Rect ArtHistoryStroke::paint(std::span<const Painted> strokes)
     for (const Painted& s : strokes) {
         all = all.united(s.box);
         for (const ArtDab& d : s.dabs) {
-            const Rect r = dabRect(d).intersected(bounds_);
+            const Rect r = dabBox(d).intersected(bounds_);
             work += static_cast<double>(r.w) * r.h;
         }
     }
@@ -642,7 +697,7 @@ Rect ArtHistoryStroke::paint(std::span<const Painted> strokes)
             Rect r{};
             for (const Painted& s : strokes)
                 if (!s.box.intersected(tile).empty())
-                    for (const ArtDab& d : s.dabs) r = r.united(dabRect(d).intersected(tile));
+                    for (const ArtDab& d : s.dabs) r = r.united(dabBox(d).intersected(tile));
             if (!r.empty()) parts.push_back({tx, ty, r, {}, {}, {}, {}});
         }
     const size_t n = alpha_ + 1;
@@ -675,14 +730,17 @@ Rect ArtHistoryStroke::paint(std::span<const Painted> strokes)
                 target_.pixels.readRect(band.translated(-target_.x, -target_.y), &p.bytes[first * 4], p.r.w * 4);
                 for (size_t i = 0; i < area * 4; ++i) px[i] = static_cast<float>(p.bytes[first * 4 + i]) / 255.0f;
             }
+            std::vector<float> cover;
             for (const Painted& s : strokes) {
-                if (s.box.intersected(band).empty()) continue;
-                for (const ArtDab& d : s.dabs) {
-                    const Rect r = dabRect(d).intersected(band);
-                    for (int y = r.y; y < r.bottom(); ++y) {
-                        const size_t i = static_cast<size_t>(y - p.r.y) * w;
-                        compose(s, d, y, p.r.x, p.r.right(), &p.px[i * n], &p.touched[i]);
-                    }
+                const Rect box = s.box.intersected(band);
+                if (box.empty()) continue;
+                cover.assign(static_cast<size_t>(box.w) * static_cast<size_t>(box.h), 0.0f);
+                for (const ArtDab& d : s.dabs) coverDab(d, box, cover.data());
+                // Un trait a une seule pression, celle de son évènement
+                const float strength = std::clamp(s_.opacity * s.dabs.front().pressure, 0.0f, 1.0f);
+                for (int y = box.y; y < box.bottom(); ++y) {
+                    const size_t i = static_cast<size_t>(y - p.r.y) * w + static_cast<size_t>(box.x - p.r.x);
+                    compose(s, strength, y, box.x, box.right(), &cover[static_cast<size_t>(y - box.y) * static_cast<size_t>(box.w)], &p.px[i * n], &p.touched[i]);
                 }
             }
             if (!color_)

@@ -102,7 +102,11 @@ struct SmartObject {
     // Position du calque au dernier rendu : un déplacement entier du calque (outil Déplacement, recadrage…) décale
     // le placement d'autant sans rien recalculer
     int originX = 0, originY = 0;
-    std::optional<Resample> method; // sans choix explicite, le rendu est bicubique
+    std::optional<Resample> method; // choix explicite (Propriétés) : il l'emporte sur la préférence Interpolation de l'image
+    // La préférence avec laquelle l'objet a été dessiné à neuf (transformé, contenu enregistré) pour la dernière fois. Les autres
+    // rendus la reprennent : la changer ensuite ne touche pas aux pixels (PhotoCraft #28338).
+    std::optional<Resample> drawn;
+    Resample sampling() const { return method ? *method : drawn.value_or(Resample::Bicubic); }
     std::optional<StackStat> stackMode; // Mode d'empilement : les calques du contenu combinés pixel par pixel
     // Filtres dynamiques, du premier appliqué au dernier ; tous désactivés par Désactiver les filtres dynamiques
     std::vector<SmartFilter> filters;
@@ -134,8 +138,9 @@ std::optional<Layer> withoutSmartFilters(const Layer& l);
 bool canSetSmartInterpolation(const Layer& l);
 bool setSmartInterpolation(Layer& l, Resample method);
 // Ajoute une transformation au placement et refait le rendu ; faux si le calque n'est pas un objet dynamique
-// method : l'interpolation que prend l'objet, celle choisie dans la transformation (vide : il garde la sienne)
-bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {}, std::optional<Resample> method = {});
+// preference : l'interpolation de l'image des Préférences, avec laquelle il est dessiné à neuf sauf choix explicite (vide :
+// il garde celle de son dernier dessin)
+bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {}, std::optional<Resample> preference = {});
 bool warpSmartObject(Layer& l, const Warp& w);
 // La dernière déformation enregistrée de l'objet, rouverte pour être modifiée (PhotoCraft, smart_warp_doc_space) : la
 // grille est dans le document. Sous un placement qui ne fait qu'agrandir et déplacer, un style et un cylindre gardent
@@ -226,7 +231,7 @@ bool loneSmartContents(const Layer& l); // le contenu n'a qu'un calque
 // Le contenu c remplace celui de toutes les occurrences de contentsId (Modifier le contenu puis Enregistrer,
 // Remplacer le contenu) ; keepPlacement : le placement est gardé tel quel (sinon, un nouveau contenu d'une autre taille
 // est étiré au cadre de l'ancien, qui garde sa position, sa rotation et sa taille). Rend le nombre d'occurrences changées.
-int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement = true);
+int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement = true, std::optional<Resample> preference = {});
 // Un objet dynamique du document entier contents (Ouvrir en tant qu'objet dynamique, Importer et incorporer), nommé
 // name, pour un document au format host (nullptr : RVB 8 bits), placé par placement (identité : à 100 %, en (0, 0)) ; linkedPath : objet lié à ce fichier
 Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement = {},

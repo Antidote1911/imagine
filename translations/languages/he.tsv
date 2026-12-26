@@ -1,4 +1,5 @@
 @name	עברית
+  Copy 	העתק
  Vector Mask	מסכת וקטור
  copy	העתק
  files	קבצים
@@ -2111,6 +2112,7 @@ Rename	שנה שם
 Rename Group…	שנה שם קבוצה…
 Rename Layer	שנה שם שכבה
 Rename Layer…	שנה שם שכבה…
+Rename Tool Preset…	שנה שם ערכת כלי…
 Rename...	שנה שם…
 Rename…	שנה שם…
 Render	עיבוד (Render)
@@ -2389,6 +2391,7 @@ Show Extras Options…	הצג אפשרויות תוספות…
 Show Font Names in English	הצג שמות גופנים באנגלית
 Show Grid	הצג רשת
 Show Guides	הצג קווים מנחים
+Show Inactive Artboard Guides	הצג קווים מנחים של לוחות ציור לא פעילים
 Show Layer Mask Badges	הצג תגי מסכת שכבה
 Show Layers	הצג שכבות
 Show Mask	הצג מסכה

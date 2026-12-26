@@ -15,11 +15,20 @@
 #include <limits>
 #include <numbers>
 
-QSize CanvasWidget::perspectiveSize() const
+std::optional<QSizeF> CanvasWidget::perspectiveInfoSize() const
 {
-    if (!pquad_) return {};
+    const img::Quad& q = drag_ != Drag::None && pquadPart_ >= 0 ? pquadStart_ : *pquad_;
+    const QSize size = sizeOfPerspective(q);
+    if (!img::convexQuadAnyWinding(q) || size.isEmpty()) return std::nullopt;
+    return QSizeF(size);
+}
+
+QSize CanvasWidget::perspectiveSize() const { return pquad_ ? sizeOfPerspective(*pquad_) : QSize(); }
+
+QSize CanvasWidget::sizeOfPerspective(const img::Quad& quad) const
+{
     // Champs L et H de la barre d'options ; vides, la taille vient de la perspective ; un seul garde les proportions
-    const auto [fw, fh] = img::quadFreeSize(*pquad_, {session_->doc().width() / 2.0, session_->doc().height() / 2.0});
+    const auto [fw, fh] = img::quadFreeSize(quad, {session_->doc().width() / 2.0, session_->doc().height() / 2.0});
     double w = tools_->perspectiveWidth, h = tools_->perspectiveHeight;
     if (w > 0 && h <= 0) h = w * fh / fw;
     else if (h > 0 && w <= 0) w = h * fw / fh;
