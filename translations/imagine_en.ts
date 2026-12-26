@@ -29352,6 +29352,10 @@ Do you want to continue?</translation>
         <source>Transformation manuelle de la sélection</source>
         <translation>Free Transform Selection</translation>
     </message>
+    <message>
+        <source>Sélectionner la zone de travail</source>
+        <translation>Select Canvas</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

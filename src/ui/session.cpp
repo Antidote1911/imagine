@@ -4696,7 +4696,11 @@ void Session::growSelection(int tolerance, bool allLayers, bool contiguous)
 
 void Session::selectAll()
 {
-    setSelection(img::Mask::all(doc_.width(), doc_.height()), tr("Tout sélectionner"));
+    // Le calque actif dans un plan de travail, ou ce plan : lui seul, s'il touche encore le canevas (PhotoCraft #10258)
+    const int board = doc_.hasActive() ? img::artboardOf(doc_, doc_.active()) : -1;
+    const img::Rect r = board >= 0 ? doc_.layer(board).artboard->rect.intersected(doc_.bounds()) : img::Rect{};
+    if (!r.empty()) setSelection(img::Mask::rect(doc_.width(), doc_.height(), r), tr("Tout sélectionner"));
+    else setSelection(img::Mask::all(doc_.width(), doc_.height()), tr("Sélectionner la zone de travail")); // (#31841)
 }
 
 void Session::deselect()

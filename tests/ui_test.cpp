@@ -3336,6 +3336,26 @@ private slots:
         QVERIFY(c->extras().selectionEdges);
     }
 
+    // Tout sélectionner : le nom de l'étape, et le plan de travail actif seul (PhotoCraft #31841, #10258)
+    void selectAllCanvasOrArtboard()
+    {
+        Session s(img::Document(400, 300), QStringLiteral("Sélection"));
+        s.doc().addLayer("Calque");
+        const auto label = [&] { return QString::fromStdString(s.history().label(s.history().index())); };
+        s.selectAll();
+        QCOMPARE(label(), QStringLiteral("Sélectionner la zone de travail"));
+        QCOMPARE(s.doc().selection().bounds(), (img::Rect{0, 0, 400, 300}));
+        s.deselect();
+        const int board = s.makeArtboard(QRect(50, 40, 100, 80), QStringLiteral("Plan 1"));
+        QVERIFY(board >= 0);
+        s.setActiveLayer(board);
+        s.selectAll();
+        QCOMPARE(label(), QStringLiteral("Tout sélectionner"));
+        const img::Rect r = s.doc().layer(board).artboard->rect;
+        QCOMPARE(r.w, 100);
+        QCOMPARE(s.doc().selection().bounds(), r);
+    }
+
     // Gomme : l'angle de la forme entre le lissage et « Effacer de l'historique », vide et grisé en Carré (PhotoCraft #25423)
     void eraserAngle()
     {
