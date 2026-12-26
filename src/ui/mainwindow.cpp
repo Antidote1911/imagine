@@ -2783,8 +2783,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.saveACopy"), {[this] { runSave([this] { return saveACopy(currentCanvas()); }); }}},
         {QStringLiteral("file.revert"), {[this] { revert(); }}},
         {QStringLiteral("edit.toggleLastState"), {onSession(&Session::toggleLastState)}},
-        {QStringLiteral("history.stepForward"), {onSession(&Session::redo)}},
-        {QStringLiteral("history.stepBackward"), {onSession(&Session::undo)}},
+        {QStringLiteral("history.stepForward"), {onSession(&Session::stepForward)}},
+        {QStringLiteral("history.stepBackward"), {onSession(&Session::stepBack)}},
         {QStringLiteral("file.save"), {[this] { runSave([this] { return save(currentCanvas()); }); }}},
         {QStringLiteral("file.saveAll"), {[this] { saveAll(); }}},
         {QStringLiteral("file.saveAs"), {[this] { runSave([this] { return saveAs(currentCanvas()); }); }}},
@@ -15061,7 +15061,7 @@ void MainWindow::updateActions()
         case Toggle::Redo: label = tr("Rétablir %1").arg(QString::fromStdString(s->history().label(s->history().index() + 1))); break;
         }
         toggle->setText(label.replace(u'&', QStringLiteral("&&")));
-    } else toggle->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
+    } else toggle->setEnabled(s && !s->undoOrRedoLast() && (s->history().canUndo() || s->history().canRedo()));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);

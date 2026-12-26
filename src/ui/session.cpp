@@ -348,7 +348,7 @@ void Session::purgeStoredHistory()
     finishLate();
     if (isTransforming()) return;
     history_.purgeStored(doc_);
-    toggledFrom_ = -1;
+    undoOrRedoLast_ = false;
     fadeBlocked_ = true;
     saveSnapshot_.reset();
     setModified(true);
@@ -359,7 +359,6 @@ bool Session::switchBranch(int i)
 {
     finishLate();
     if (isTransforming() || i < 0 || i >= history_.branchCount()) return false;
-    toggledFrom_ = -1;
     const uint64_t to = history_.branchId(i);
     stepHistory([this, i] { return history_.switchBranch(i, doc_); });
     if (history_.currentBranchId() != to) return false;
@@ -772,23 +771,19 @@ std::pair<qint64, qint64> Session::documentSizes() const
 
 void Session::toggleLastState()
 {
+    finishLate();
     if (history_.isCleared()) {
-        undo();
+        stepBack();
         return;
     }
     if (legacyUndo_) {
         stepHistory([this] { return history_.toggleLegacy(doc_); }, false);
         return;
     }
-    if (canToggleBack()) {
-        const int to = toggledFrom_;
-        toggledFrom_ = -1;
-        jumpTo(to);
-    } else if (history_.canUndo()) {
-        // Retenu avant le saut : les actions se mettent à jour pendant celui-ci
-        toggledFrom_ = history_.index();
-        stepHistory([this] { return history_.undo(doc_); }, false);
-    }
+    // Après Annuler ou Rétablir du menu Édition, il n'y a plus de dernier état tant que rien de neuf ne s'est passé (PhotoCraft #29663)
+    if (undoOrRedoLast_) return;
+    if (history_.canRedo()) stepHistory([this] { return history_.redo(doc_); }, false);
+    else if (history_.canUndo()) stepHistory([this] { return history_.undo(doc_); }, false);
 }
 
 void Session::replaceDocument(img::Document doc, const QString& label)
@@ -1269,7 +1264,7 @@ bool Session::purgeUndo()
 {
     finishHistory();
     if (isTransforming() || !history_.purgeUndo()) return false;
-    toggledFrom_ = -1;
+    undoOrRedoLast_ = false;
     fadeBlocked_ = true;
     emit historyChanged();
     return true;
@@ -1285,7 +1280,7 @@ bool Session::deleteHistoryFrom(int index)
         reportUnreadable();
         return false;
     }
-    toggledFrom_ = -1;
+    undoOrRedoLast_ = false;
     // Supprimer une ligne antérieure en mode non linéaire décale le rang du document sans le modifier.
     if (history_.stateId(history_.index()) != current) afterRestore(before);
     else emit historyChanged();
@@ -1296,7 +1291,7 @@ bool Session::purgeHistory(bool panel)
 {
     finishHistory();
     if (isTransforming() || !history_.purgeAll(panel)) return false;
-    toggledFrom_ = -1;
+    undoOrRedoLast_ = false;
     fadeBlocked_ = true;
     emit historyChanged();
     return true;
@@ -1320,7 +1315,7 @@ void Session::commit(const QString& label, img::History::Change change)
     if (diagnostics::enabled()) diagnostics::record("history.commit", this, nullptr, {{"kind", int(change)}});
     syncFilterMask();
     wrapped_ = false;
-    toggledFrom_ = -1;
+    undoOrRedoLast_ = false;
     fresh_ = false;
     if (change == img::History::Change::Visibility && !img::History::visibilityUndoable) {
         // Le même état a changé depuis le dernier enregistrement. L'œil d'un autre calque
@@ -1596,7 +1591,7 @@ void Session::targetColors()
     alphaTarget_ = -1;
 }
 
-void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen)
+void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen, bool command)
 {
     const QSize before = docRect().size();
     const std::optional<bool> work = keepWorkChosen ? workChosen() : std::nullopt;
@@ -1605,11 +1600,11 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     const img::Document was = doc_;
     const ChannelView view = channelView();
     const uint64_t left = history_.stateId(history_.index());
-    if (!step()) {
-        toggledFrom_ = -1;
+    if (!step()) { // rien n'a bougé : Basculer vers le dernier état garde ce qu'il avait
         reportUnreadable();
         return;
     }
+    undoOrRedoLast_ = command;
     // Un changement de mode annulé rend les couches ciblées et montrées avant lui ; rétabli, il revient à la composite
     const uint64_t now = history_.stateId(history_.index());
     const auto show = [this](const ChannelView& v) {
@@ -1646,31 +1641,34 @@ bool Session::readHistorySource(bool erase)
     return ok;
 }
 
-void Session::undo()
+void Session::undo() { moveBack(true); }
+void Session::redo() { moveForward(true); }
+void Session::stepBack() { moveBack(false); }
+void Session::stepForward() { moveForward(false); }
+
+void Session::moveBack(bool command)
 {
     finishLate();
-    toggledFrom_ = -1;
     if (history_.isCleared()) {
         // Le document n'a pas changé, uniquement les lignes et la source du panneau.
         history_.undo(doc_);
+        undoOrRedoLast_ = command;
         emit historyChanged();
         return;
     }
-    stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_); });
+    stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_); }, true, command);
 }
 
-void Session::redo()
+void Session::moveForward(bool command)
 {
     finishLate();
-    toggledFrom_ = -1;
-    stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_); });
+    stepHistory([this] { return legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_); }, true, command);
 }
 
 void Session::jumpTo(int index)
 {
     finishLate();
     if (index == history_.index()) return; // le panneau Historique se remet sur l'état actuel
-    if (index != toggledFrom_) toggledFrom_ = -1;
     stepHistory([this, index] { return history_.jumpTo(index, doc_); });
 }
 

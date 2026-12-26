@@ -4784,6 +4784,28 @@ private slots:
         QCOMPARE(s->render().pixelColor(5, 5), QColor(Qt::red));
         w.command(QStringLiteral("edit.toggleLastState"))->trigger();
         QCOMPARE(s->render().pixelColor(5, 5), QColor(Qt::blue));
+        {
+            // Grisé après Annuler et Rétablir du menu Édition, jusqu'à du nouveau ; les pas du panneau Historique le laissent
+            // proposé (PhotoCraft #29663)
+            QAction* toggle = w.command(QStringLiteral("edit.toggleLastState"));
+            QVERIFY(toggle->isEnabled());
+            w.command(QStringLiteral("edit.undo"))->trigger();
+            QTRY_VERIFY(!toggle->isEnabled());
+            w.command(QStringLiteral("edit.redo"))->trigger();
+            QTRY_VERIFY(!toggle->isEnabled());
+            s->toggleLastState();
+            QCOMPARE(s->render().pixelColor(5, 5), QColor(Qt::blue));
+            s->stepBack();
+            QCOMPARE(s->render().pixelColor(5, 5), QColor(Qt::red));
+            QTRY_VERIFY(toggle->isEnabled());
+            toggle->trigger();
+            QCOMPARE(s->render().pixelColor(5, 5), QColor(Qt::blue));
+            QTRY_VERIFY(toggle->isEnabled());
+            s->undo();
+            QTRY_VERIFY(!toggle->isEnabled());
+            s->jumpTo(s->history().index() + 1); // un état choisi dans le panneau
+            QTRY_VERIFY(toggle->isEnabled());
+        }
         // Version précédente : le fichier est relu, en un état d'historique qu'on peut annuler
         QVERIFY(w.command(QStringLiteral("file.revert"))->isEnabled());
         w.command(QStringLiteral("file.revert"))->trigger();

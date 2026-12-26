@@ -209,7 +209,10 @@ public:
     // Edition › Basculer vers le dernier état : entre l'état actuel et le précédent
     void setLegacyUndo(bool on) { legacyUndo_ = on; }
     void toggleLastState();
-    bool canToggleBack() const { return toggledFrom_ == history_.index() + 1 && toggledFrom_ < history_.count(); }
+    // Les pas du panneau Historique et de Basculer vers le dernier état : celui-ci reste proposé après eux
+    void stepBack();
+    void stepForward();
+    bool undoOrRedoLast() const { return undoOrRedoLast_; }
     // Le document entier est remplacé (Version précédente), en un état d'historique
     void replaceDocument(img::Document doc, const QString& label);
     // Image › Mode et profils : comme replaceDocument ; un autre mode cible l'image entière, sauf couche alpha
@@ -1747,10 +1750,13 @@ private:
     bool endSmartPreview(bool keep, const QString& label);
     // workChosen : ce que workChosen() disait avant. area : où l'image a changé ; sans elle, partout
     void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {});
-    void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true); // un pas dans l'historique, puis afterRestore
+    void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true, bool command = false); // un pas dans l'historique, puis afterRestore ; command : Annuler ou Rétablir du menu Édition
     std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est
     bool legacyUndo_ = false;
-    int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
+    // Annuler ou Rétablir du menu Édition est le dernier changement de l'historique : pas de dernier état à reprendre (PhotoCraft #29663)
+    bool undoOrRedoLast_ = false;
+    void moveBack(bool command);
+    void moveForward(bool command);
     bool fadeBlocked_ = false; // Purge ou changement de visibilité de la cible hors historique
     void geometryChanged(QSize before, const QString& label, bool whole = false); // whole : le document entier, chaque calque a son résultat
     void setModified(bool m);
