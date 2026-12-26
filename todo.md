@@ -38,7 +38,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.44.0
+### Version 0.45.0
 
 - [x] Nouveautés de PhotoCraft de `8514f6e448` à `3d27be07e0`, interface, série 256 :
       - transformations bicubiques filtrées par axe, aperçu à sa place dans la pile, points d'angle de la déformation gardés dans le
@@ -273,6 +273,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Flou de l'objectif en calque : carte de profondeur prise dans un masque ou une couche alpha.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
+
+- Contrôle avant publication de la 0.45.0 : 1101 essais ui et `core_test` ; 1568 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut,
+  19 minutes ; 72 sous ThreadSanitizer, aucun conflit (`testPsdLarge` y mesure la mémoire de l'outil). Sous Windows, `std::clock` compte le temps écoulé :
+  un essai de vitesse y demande une marge large.
 
 ### Version 0.44.0
 
