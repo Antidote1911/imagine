@@ -2108,7 +2108,8 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
             copies.back().depth -= from.depth(i);
             if (copies.back().background) { // il devient un calque ordinaire de ce document (PhotoCraft)
                 copies.back().locks = 0;
-                copies.back().name = nextLayerName().toStdString();
+                // La boîte Dupliquer le calque lui laisse son nom, aussi avec d'autres calques (#32915) ; pas un glisser
+                if (!artboard) copies.back().name = nextLayerName().toStdString();
             }
         }
     }

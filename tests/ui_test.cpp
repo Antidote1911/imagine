@@ -24580,6 +24580,39 @@ private slots:
         QCOMPARE(fresh->doc().layer(0).locks, s->doc().layer(0).locks);
     }
 
+    // L'Arrière-plan dupliqué avec un autre calque vers un document ouvert : un calque ordinaire, sans verrou, qui garde
+    // son nom (PhotoCraft #32915) ; un glisser lui donne toujours un nom de calque
+    void duplicateBackgroundAmongLayers()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(64, 64, false));
+        Session* target = w.currentSession();
+        QVERIFY(w.newDocument(64, 64, true));
+        Session* s = w.currentSession();
+        const std::string own = s->doc().layer(0).name;
+        s->addLayer();
+        s->renameLayer(1, QStringLiteral("Encre"));
+        s->setLayerSelection({0, 1}, 1);
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+        const int count = target->doc().layerCount();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"))->setCurrentIndex(0);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("layer.duplicate"))->trigger();
+        QCOMPARE(target->doc().layerCount(), count + 2);
+        const img::Layer& copy = target->doc().layer(count);
+        QCOMPARE(copy.name, own);
+        QVERIFY(!copy.background);
+        QCOMPARE(copy.allLocks(), 0);
+        QCOMPARE(target->doc().layer(count + 1).name, std::string("Encre"));
+        QVERIFY(target->receiveLayers(s->doc(), {}));
+        QVERIFY(target->doc().layer(count + 2).name != own);
+    }
+
     void duplicateLayerDialog()
     {
         MainWindow w;
