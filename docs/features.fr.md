@@ -504,7 +504,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   connaît) ; un PSD reçoit un seul masque, au même résultat, avec un avertissement.
 - Masques dynamiques : un masque de fusion calculé d'après l'image, qui la suit quand elle change. Calque › Masque de fusion › Masque
   dynamique propose la luminosité (avec une courbe), une plage de teintes (teinte, largeur, adoucissement, saturation minimale) et une
-  bande de fréquences (rayon fin, rayon large, intensité). Il lit le calque ou le groupe, ou les calques en dessous ; un calque de
+  bande de fréquences (rayon fin, rayon large, intensité). La courbe montre l'histogramme de l'image lue. Prélever la teinte, puis un
+  clic dans l'image, centre la plage sur la couleur cliquée ; sur une couleur terne, la saturation minimale descend pour l'inclure. Il lit le calque ou le groupe, ou les calques en dessous ; un calque de
   réglage, de filtre ou de remplissage lit toujours ce qui est dessous. Il se combine avec les autres masques et se règle en direct dans
   le panneau Propriétés. Il suit la retouche pendant le geste, par étapes sur un grand document, et prend ses valeurs exactes au relâchement. On ne le peint pas : Convertir en masque peint fige ses valeurs. Une
   image en niveaux de gris n'a pas de plage de teintes. Le fichier `.imagine` garde ses réglages (il demande alors une version d'Imagine

@@ -239,6 +239,18 @@ float featherSigma(float px)
     return std::min(std::sqrt(f * f + std::min(f, 1.f) / 6.f), 1000.f);
 }
 
+// Lignes en colonnes : par carrés, qui tiennent dans le cache, et par bandes réparties sur les cœurs
+static void transposePlane(const float* from, int w, int h, float* to)
+{
+    constexpr int kSide = 64;
+    parallelFor(static_cast<size_t>((w + kSide - 1) / kSide), [&](size_t band) {
+        const int x0 = static_cast<int>(band) * kSide, x1 = std::min(x0 + kSide, w);
+        for (int y0 = 0; y0 < h; y0 += kSide)
+            for (int x = x0; x < x1; ++x)
+                for (int y = y0; y < std::min(y0 + kSide, h); ++y) to[static_cast<size_t>(x) * h + y] = from[static_cast<size_t>(y) * w + x];
+    });
+}
+
 void featherPlane(std::vector<float>& v, int w, int h, float sigma)
 {
     BoxPass p;
@@ -250,14 +262,12 @@ void featherPlane(std::vector<float>& v, int w, int h, float sigma)
         paddedLine(v.data() + y * static_cast<size_t>(w), w, halo, padded, scratch, p);
     });
     std::vector<float> t(v.size());
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) t[static_cast<size_t>(x) * h + y] = v[static_cast<size_t>(y) * w + x];
+    transposePlane(v.data(), w, h, t.data());
     parallelFor(static_cast<size_t>(w), [&](size_t x) {
         std::vector<float> padded, scratch;
         paddedLine(t.data() + x * static_cast<size_t>(h), h, halo, padded, scratch, p);
     });
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) v[static_cast<size_t>(y) * w + x] = t[static_cast<size_t>(x) * h + y];
+    transposePlane(t.data(), h, w, v.data());
 }
 
 void readOwnMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out)

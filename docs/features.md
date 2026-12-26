@@ -452,12 +452,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Compound masks: a layer, a group or an adjustment, filter or fill layer can have up to 64 layer masks. Layer › Layer Mask › Add
   Another Mask starts from the selection when there is one. Each mask is added to the previous ones, subtracted from them, intersected
   or excluded; it can be enabled, inverted without changing its pixels, linked, renamed and reordered, and has its own density and
-  feather. The Layers panel gives it a row under the layer and the Properties panel lists it; tools paint the chosen mask. The
+  feather. The Layers panel gives it a row under the layer, the Properties panel lists it, and the Channels panel has a row for each one;
+  tools paint the chosen mask. `imagine-cli info` describes them. The
   `.imagine` file keeps them (and then needs a version of Imagine that knows them); a PSD receives a single mask with the same result,
   with a warning.
 - Dynamic masks: a layer mask computed from the image, which follows it when it changes. Layer › Layer Mask › Dynamic Mask offers
   luminosity (with a curve), a hue range (hue, width, softness, minimum saturation) and a frequency band (fine radius, coarse radius,
-  strength). It reads the layer or group, or the layers below; an adjustment, filter or fill layer always reads what is below. It
+  strength). The curve shows the histogram of the image being read. Pick Hue, then a click in the image, centers the range on the
+  clicked color; a dull color also lowers the minimum saturation so that it is included. It reads the layer or group, or the layers below; an adjustment, filter or fill layer always reads what is below. It
   combines with the other masks and is tuned live in the Properties panel. It follows the edit during the gesture, in steps on a large document, and takes its exact values on release. It cannot be
   painted: Convert to Painted Mask freezes its values. A grayscale image has no hue range. The `.imagine` file keeps its settings (and
   then needs a version of Imagine that knows them); a PSD or TIFF receives its values, with a warning. Its settings,

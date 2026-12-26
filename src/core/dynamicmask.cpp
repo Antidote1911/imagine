@@ -502,6 +502,62 @@ Rect takeRefreshedMasks(std::vector<Layer>& layers, const Document& before, cons
     return dirty;
 }
 
+std::optional<std::pair<float, float>> dynamicMaskHueAt(const Document& doc, int i, const DynamicMask& d, int x, int y, int size)
+{
+    if (!dynamicMaskRefusal(doc, i, d).empty() || !doc.bounds().contains(x, y)) return std::nullopt;
+    const auto seen = sourceImage(doc, i, sourceOf(doc.layer(i), d), nullptr);
+    const int side = std::max(size, 1);
+    const Rect r = Rect{x - side / 2, y - side / 2, side, side}.intersected(doc.bounds());
+    std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+    seen->compositeNative(r, px.data());
+    std::array<double, 3> sum{};
+    double weight = 0;
+    for (size_t k = 0; k < px.size(); k += 4) {
+        const double a = clamp01(px[k + 3]);
+        if (a <= 0) continue;
+        for (size_t c = 0; c < 3; ++c) sum[c] += a * px[k + c];
+        weight += a;
+    }
+    if (!(weight > 0)) return std::nullopt;
+    const std::array<float, 3> mean{static_cast<float>(sum[0] / weight), static_cast<float>(sum[1] / weight), static_cast<float>(sum[2] / weight)};
+    const auto found = Reader{linearLight(seen->color.format)}.hue(mean.data());
+    if (!(found.second > 1e-4f)) return std::nullopt; // l'arrondi d'un gris
+    return found;
+}
+
+std::array<int, 256> dynamicMaskHistogram(const Document& doc, int i, const DynamicMask& d)
+{
+    std::array<int, 256> out{};
+    if (!dynamicMaskRefusal(doc, i, d).empty()) return out;
+    const auto seen = sourceImage(doc, i, sourceOf(doc.layer(i), d), nullptr);
+    const Reader read{linearLight(seen->color.format)};
+    const auto add = [&](const float* px, size_t count) {
+        for (size_t k = 0; k < count; ++k, px += 4)
+            if (px[3] > 0.f) ++out[static_cast<size_t>(std::lround(read.luminosity(px) * 255.f))];
+    };
+    constexpr int kSide = 1024;
+    if (areaOf(doc.bounds()) <= static_cast<int64_t>(kSide) * kSide) {
+        byStrips(*seen, doc.bounds(), [&](Rect s, const float* px) { add(px, static_cast<size_t>(areaOf(s))); });
+        return out;
+    }
+    // Un filtre lit ses voisins : moins de carrés, plus grands
+    const int cells = seen->filterMargin() >= 0 ? 4 : 16, side = kSide / cells;
+    const auto starts = [&](int length) {
+        const int n = std::clamp(length / side, 1, cells);
+        std::vector<int> at;
+        for (int k = 0; k < n; ++k) at.push_back(static_cast<int>((2 * int64_t{k} + 1) * length / (2 * n)) - side / 2);
+        return at;
+    };
+    std::vector<float> px(static_cast<size_t>(side) * static_cast<size_t>(side) * 4);
+    for (const int y : starts(doc.height()))
+        for (const int x : starts(doc.width())) {
+            const Rect r = Rect{x, y, side, side}.intersected(doc.bounds());
+            seen->compositeNative(r, px.data());
+            add(px.data(), static_cast<size_t>(areaOf(r)));
+        }
+    return out;
+}
+
 void adoptDynamicMasks(Document& doc)
 {
     eachDynamic(doc, [&](int i, int k) {

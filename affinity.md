@@ -61,7 +61,8 @@ Des masques recalculés quand l'image change, à combiner avec les précédents.
 - [x] Recalcul de la seule zone changée, au relâchement ; aperçu en direct des réglages ; conversion en masque peint.
 - [x] Fichier `.imagine` (version 5 si utilisé), PSD et TIFF avec les valeurs calculées et un avertissement.
 - [x] Suivre la source pendant le trait, le déplacement, la transformation ou un curseur, comme la Dispersion.
-- [ ] Bande de fréquences plus rapide au curseur sur un grand document ; pipette de teinte ; histogramme sous la courbe.
+- [x] Pipette de teinte et histogramme sous la courbe (série 279).
+- [x] Bande de fréquences environ deux fois plus rapide sur un grand document (série 279).
 - [x] Réglages d'un masque dynamique enregistrés dans les actions.
 
 ## 5. Plages de fusion par courbes

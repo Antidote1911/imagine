@@ -22152,6 +22152,18 @@ Do you want to continue?</translation>
         <source>Intensité :</source>
         <translation>Strength:</translation>
     </message>
+    <message>
+        <source>Prélever la teinte</source>
+        <translation>Pick Hue</translation>
+    </message>
+    <message>
+        <source>Cliquer dans l&apos;image sur la couleur à choisir</source>
+        <translation>Click in the image on the color to select</translation>
+    </message>
+    <message>
+        <source>Pas de teinte à cet endroit : l&apos;image y est grise ou transparente.</source>
+        <translation>No hue at this point: the image is gray or transparent there.</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>

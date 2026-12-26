@@ -213,6 +213,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       pas un type qui perd ; Ctrl+Alt au lancement : X11 et Windows seulement ; #28430, #27419, #29163, Camera Raw (#29129,
       #31103, #32312).
 - [ ] À vérifier : un PDF/X chez un imprimeur ou dans un contrôle en amont (série 278).
+- [x] Masques (idées d'Affinity, `affinity.md` §3 et §4), série 279 :
+      - panneau Couches : une ligne par masque de fusion du calque actif ; `imagine-cli info` décrit les masques multiples,
+        inversés ou dynamiques ;
+      - masque dynamique : pipette de teinte, qui lit l'image du masque (ce calque ou ceux du dessous) à la taille
+        d'échantillonnage de la Pipette, et histogramme de la luminosité lue sous la courbe (au plus un million de pixels) ;
+      - bande de fréquences environ deux fois plus rapide sur 24 Mpx : transposition du flou répartie sur les cœurs.
+      Essais `testDynamicMasks`, `dynamicMaskPanels`, `channelRowPerMask`, `cliInfo`.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

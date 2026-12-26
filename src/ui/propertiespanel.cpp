@@ -22,6 +22,7 @@
 #include "colorpicker.h"
 
 #include "icons.h"
+#include "imagepick.h"
 #include "session.h"
 
 #include "core/frame.h"
@@ -54,6 +55,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace {
 
@@ -2333,6 +2335,17 @@ void PropertiesPanel::dynamicMaskFields(QVBoxLayout* sec)
         show.push_back([curve](const img::DynamicMask& d) {
             if (curve->points() != d.curve && !(d.curve.empty() && curve->points() == img::CurvePoints{{0, 0}, {1, 1}})) curve->setPoints(d.curve);
         });
+        // L'histogramme de ce que lit le masque, refait un peu après un changement de l'image
+        auto* later = new QTimer(curve);
+        later->setSingleShot(true);
+        connect(later, &QTimer::timeout, curve, [this, curve, read = std::weak_ptr<const img::Document>()]() mutable {
+            if (!session_ || !session_->hasMask() || !session_->chosenMask()->dynamic) return;
+            const img::DynamicMask& d = *session_->chosenMask()->dynamic;
+            if (d.seen && read.lock() == d.seen) return;
+            read = d.seen;
+            curve->setHistogram(img::dynamicMaskHistogram(session_->doc(), session_->doc().active(), d), QColor(150, 150, 150));
+        });
+        show.push_back([later](const img::DynamicMask&) { later->start(150); });
         sec->addWidget(curve, 0, Qt::AlignHCenter);
     }
 
@@ -2395,6 +2408,51 @@ void PropertiesPanel::dynamicMaskFields(QVBoxLayout* sec)
         row("dynamicMaskGain", tr("Intensité :"), QStringLiteral(" ×"), D::kMaxGain, 1, TrackScale::Cube, 1, &D::gain);
     }
     sec->addLayout(grid);
+    if (now.kind == D::Kind::Hue) {
+        // Pipette : la teinte cliquée devient le centre de la plage ; une couleur terne abaisse la saturation minimale pour être choisie
+        auto* pick = new QToolButton;
+        pick->setObjectName(QStringLiteral("dynamicMaskPick"));
+        pick->setIcon(icons::get(QStringLiteral("pipette")));
+        pick->setText(tr("Prélever la teinte"));
+        pick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        pick->setCheckable(true);
+        pick->setEnabled(enabled);
+        pick->setToolTip(tr("Cliquer dans l'image sur la couleur à choisir"));
+        const auto armed = std::make_shared<bool>(false);
+        connect(pick, &QToolButton::toggled, this, [this, armed, edit, self = QPointer<QToolButton>(pick)](bool on) {
+            if (!on) {
+                if (*armed) imagepick::stop();
+                return;
+            }
+            // start() peut finir aussitôt, sans image à montrer
+            *armed = true;
+            imagepick::start(
+                this,
+                [this, edit](QPoint p, Qt::KeyboardModifiers) {
+                    if (!session_ || !session_->hasMask() || !session_->chosenMask()->dynamic) return;
+                    const auto found = img::dynamicMaskHueAt(session_->doc(), session_->doc().active(), *session_->chosenMask()->dynamic, p.x(), p.y(), imagepick::sampleSize());
+                    if (!found) {
+                        emit session_->refused(tr("Pas de teinte à cet endroit : l'image y est grise ou transparente."));
+                        return;
+                    }
+                    edit([&](img::DynamicMask& d) {
+                        d.hue = std::round(found->first);
+                        d.saturation = std::min(d.saturation, std::floor(found->second * 100) / 100);
+                    }, true);
+                },
+                [armed, self] {
+                    if (!std::exchange(*armed, false) || !self) return;
+                    const QSignalBlocker block(self.data());
+                    self->setChecked(false);
+                });
+        });
+        // Le panneau refait pour un autre masque ou un autre calque : le clic ne le concernerait plus
+        connect(pick, &QObject::destroyed, this, [armed] {
+            // Le bouton est à moitié détruit : la fin de la prise ne doit plus y toucher
+            if (std::exchange(*armed, false)) imagepick::stop();
+        });
+        sec->addWidget(pick, 0, Qt::AlignLeft);
+    }
     auto* convert = new QHBoxLayout;
     commandButton(convert, "layer.layerMask.paintDynamic", nullptr);
     sec->addLayout(convert);

@@ -76448,6 +76448,38 @@ private slots:
         s->undo();
         QTRY_COMPARE(hue->value(), 0); // le même curseur suit l'annulation
         QCOMPARE(field("dynamicMaskHueField")->value(), 0.0);
+        // Pipette : le clic donne sa teinte à la plage, en une étape ; un gris n'en a pas ; un autre masque choisi la désarme
+        {
+            auto* pick = w.findChild<QToolButton*>(QStringLiteral("dynamicMaskPick"));
+            QVERIFY(pick && pick->isEnabled());
+            const auto on = [&](int x, int y) { return canvas->mapToGlobal(canvas->fromDoc({x + .5, y + .5}).toPoint()); };
+            s->undo(); // la plage d'origine, puis une teinte et une saturation où le rouge n'est pas
+            hue->setValue(200);
+            field("dynamicMaskSaturationField")->setValue(100);
+            QTRY_COMPARE(int(s->chosenMask()->value(50, 50)), 0);
+            const int before = s->history().index();
+            pick->click();
+            QVERIFY(imagepick::active());
+            imagepick::clickAt(on(50, 50));
+            QTRY_COMPARE(s->history().index(), before + 1);
+            QCOMPARE(s->chosenMask()->dynamic->hue, 0.f);
+            QCOMPARE(s->chosenMask()->dynamic->saturation, 1.f);
+            QCOMPARE(int(s->chosenMask()->value(50, 50)), 255);
+            QTRY_COMPARE(hue->value(), 0);
+            QSignalSpy refused(s, &Session::refused);
+            imagepick::clickAt(on(200, 50));
+            QCOMPARE(refused.count(), 1);
+            QCOMPARE(s->history().index(), before + 1);
+            QVERIFY(imagepick::active() && pick->isChecked());
+            shot("dynamique-pipette.png");
+            pick->click();
+            QVERIFY(!imagepick::active());
+            pick->click();
+            QVERIFY(imagepick::active());
+            s->chooseMask(0);
+            QTRY_VERIFY(!w.findChild<QToolButton*>(QStringLiteral("dynamicMaskPick")));
+            QTRY_VERIFY(!imagepick::active());
+        }
         // Luminosité : la courbe, un point tiré à la souris, une étape au relâchement ; le point reste choisi
         s->chooseMask(0);
         const auto curveOf = [&] { return w.findChild<QWidget*>(QStringLiteral("dynamicMaskCurve")); };
@@ -76463,6 +76495,7 @@ private slots:
         QTRY_COMPARE(s->history().index(), at + 1);
         QTest::qWait(20);
         QVERIFY(curve && curve == curveOf());
+        QTRY_COMPARE(static_cast<CurveEditor*>(curve.data())->histogram()[255], 150 * 200); // le blanc de l'image
         shot("dynamique-luminosite.png");
         QTest::keyClick(curve, Qt::Key_Delete);
         QTRY_COMPARE(s->history().index(), at + 2);

@@ -20,6 +20,7 @@
 
 #include "document.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -92,6 +93,11 @@ void paintHueMasks(std::vector<Layer>& layers);              // document passé 
 
 // Les valeurs du masque sur le rectangle r de la zone de travail, une par pixel, d'après la source seen
 void dynamicMaskValues(const Document& seen, const DynamicMask& d, Rect r, float* out);
+// Pipette : la teinte (degrés) et l'écart des composantes de la moyenne d'un carré de size pixels centré en x, y, dans l'image que lit
+// un masque du calque i ainsi réglé ; rien si elle y est transparente, ou grise
+std::optional<std::pair<float, float>> dynamicMaskHueAt(const Document& doc, int i, const DynamicMask& d, int x, int y, int size = 1);
+// Histogramme de la luminosité que lit ce masque, avant sa courbe. Au-delà d'un million de pixels, des carrés répartis sur l'image
+std::array<int, 256> dynamicMaskHistogram(const Document& doc, int i, const DynamicMask& d);
 // Où l'image de now peut différer de celle de old ; vide sans valeur : partout
 std::optional<Rect> seenChange(const Document& old, const Document& now);
 

@@ -31898,6 +31898,30 @@ static void testDynamicMasks()
             }
             CHECK(maskAt(d, 0, 5, 35) == 0 && maskAt(d, 0, 400, 5) == 0); // transparent, hors de la zone de travail
         }
+        {
+            // Pipette de teinte et histogramme : l'image même, sans le masque ni l'opacité du calque
+            Document d = make(depth);
+            d.layer(0).mask = dynamicMask(hue);
+            refreshDynamicMasks(d);
+            d.layer(0).opacity = 100;
+            for (const auto& [k, want] : {std::pair(0, 0.), std::pair(2, 60.), std::pair(3, 120.), std::pair(5, 240.), std::pair(6, 300.)}) {
+                const auto at = dynamicMaskHueAt(d, 0, hue, spot(k), 5);
+                CHECK(at && std::abs(at->first - want) < .5 && at->second > .99f);
+            }
+            const auto dull = dynamicMaskHueAt(d, 0, hue, spot(10), 5);
+            CHECK(dull && std::abs(dull->second - 12 / 255.) < .003);
+            CHECK(!dynamicMaskHueAt(d, 0, hue, spot(8), 5) && !dynamicMaskHueAt(d, 0, hue, 5, 35)); // gris, transparent
+            CHECK(!dynamicMaskHueAt(d, 0, hue, -1, 5) && !dynamicMaskHueAt(d, 0, hue, 300, 5));
+            CHECK(dynamicMaskHueAt(d, 0, hue, 0, 0, 101)->first < .5f); // au coin, ce qui déborde ne compte pas
+            DynamicMask below = light;
+            below.source = Source::Below;
+            CHECK(!dynamicMaskHueAt(d, 0, below, 5, 5) && (dynamicMaskHistogram(d, 0, below) == std::array<int, 256>())); // rien dessous
+            const std::array<int, 256> h = dynamicMaskHistogram(d, 0, light);
+            int total = 0;
+            for (const int n : h) total += n;
+            CHECK(total == 288 * 30);
+            CHECK(h[76] + h[77] >= 244 * 30 && h[0] == 4 * 30 && h[255] == 4 * 30 && h[128] >= 4 * 30); // rouge 30 %, noir, blanc, gris
+        }
         // Une marche de 0 à 1 en x = 150 : la différence de deux gaussiennes, à l'approximation des trois boîtes près
         Document d(300, 40);
         d.addLayer("marche");

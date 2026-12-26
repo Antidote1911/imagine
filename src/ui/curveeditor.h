@@ -61,6 +61,7 @@ public:
         update();
         changed_();
     }
+    const std::array<int, 256>& histogram() const { return hist_; }
     void setHistogram(const std::array<int, 256>& h, const QColor& c)
     {
         hist_ = h;
