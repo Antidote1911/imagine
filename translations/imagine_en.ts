@@ -21280,6 +21280,10 @@ Do you want to continue?</translation>
         <source>Roue chromatique (grande)</source>
         <translation>Hue Wheel (Large)</translation>
     </message>
+    <message>
+        <source>Utilisation de la mémoire</source>
+        <translation>Memory Usage</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>
@@ -40867,6 +40871,49 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu&apos;Imagine peut prendre en ce moment sur cet ordinateur.</source>
         <translation>Reopening this file would need about %1 of memory for its pixels, more than the %2 Imagine can take on this computer right now.</translation>
+    </message>
+</context>
+<context>
+    <name>MemoryUsage</name>
+    <message>
+        <source>RAM disponible : %1 Mo</source>
+        <translation>Available RAM: %1 MB</translation>
+    </message>
+    <message>
+        <source>Plage idéale : %1-%2 Mo</source>
+        <translation>Ideal Range: %1-%2 MB</translation>
+    </message>
+    <message>
+        <source>Laisser Imagine utiliser :</source>
+        <translation>Let Imagine Use:</translation>
+    </message>
+    <message>
+        <source>La mémoire qu&apos;Imagine peut prendre au plus pour les documents ouverts, leur historique et ses caches. Au-delà, d&apos;anciens états d&apos;historique passent sur le disque de travail. Prend effet aussitôt ; rien n&apos;est réservé d&apos;avance.</source>
+        <translation>The most memory Imagine may take for open documents, their history and its caches. Beyond it, older history states move to the scratch disk. Takes effect at once; nothing is reserved in advance.</translation>
+    </message>
+    <message>
+        <source>%1 Mo (%2 %)</source>
+        <translation>%1 MB (%2%)</translation>
+    </message>
+    <message>
+        <source>Utiliser moins de mémoire</source>
+        <translation>Use Less Memory</translation>
+    </message>
+    <message>
+        <source>Baisse la quantité de 1 % de la RAM disponible.</source>
+        <translation>Lowers the amount by 1% of the available RAM.</translation>
+    </message>
+    <message>
+        <source>Utiliser plus de mémoire</source>
+        <translation>Use More Memory</translation>
+    </message>
+    <message>
+        <source>Augmente la quantité de 1 % de la RAM disponible.</source>
+        <translation>Raises the amount by 1% of the available RAM.</translation>
+    </message>
+    <message>
+        <source>Mo (%1 %)</source>
+        <translation>MB (%1%)</translation>
     </message>
 </context>
 </TS>

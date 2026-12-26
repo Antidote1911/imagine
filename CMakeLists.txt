@@ -493,6 +493,7 @@ add_library(imagine_ui STATIC
     src/ui/filebands.h    src/ui/filebands.cpp
     src/ui/recovery.h     src/ui/recovery.cpp
     src/ui/scratchdisk.h  src/ui/scratchdisk.cpp
+    src/ui/memoryusage.h  src/ui/memoryusage.cpp
     src/ui/scratchtable.h  src/ui/scratchtable.cpp
     src/ui/jpegwriter.h   src/ui/jpegwriter.cpp
     src/ui/glview.h       src/ui/glview.cpp

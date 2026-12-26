@@ -136,6 +136,7 @@
 #include "layerspanel.h"
 #include "updater.h"
 #include "mainwindow.h"
+#include "memoryusage.h"
 #include "filterdialogs.h"
 #include "pluginpreview.h"
 #include "brushsettingspanel.h"
@@ -19884,6 +19885,51 @@ private slots:
         QCOMPARE(answers(menu("file.close")), QStringList{});
         QCOMPARE(shown(), QStringLiteral("K1"));
         for (const QString& name : names()) docs[name]->session()->markSaved(QStringLiteral("/tmp/x.png"));
+    }
+
+    // Utilisation de la mémoire : une quantité, son pourcentage, − et +, une barre (PhotoCraft #25957 et ses essais)
+    void memoryUsageRows()
+    {
+        const auto rows = [](int ram, int percent) {
+            auto* field = new QSpinBox;
+            field->setRange(MemoryUsage::kLeast, ram);
+            return std::make_unique<MemoryUsage>(ram, percent, field);
+        };
+        const auto amount = [](const auto& m) { return m->template findChild<QSpinBox*>(QStringLiteral("prefsMemoryAmount")); };
+        const auto bar = [](const auto& m) { return m->template findChild<QSlider*>(QStringLiteral("prefsMemoryBar")); };
+        const auto button = [](const auto& m, const char* id) { return m->template findChild<QToolButton*>(QLatin1String(id)); };
+        auto m = rows(12082, 70);
+        QStringList lines;
+        for (const QLabel* l : m->findChildren<QLabel*>()) lines << l->text();
+        for (const char* line : {"RAM disponible : 12082 Mo", "Plage idéale : 6645-8699 Mo", "Mo (70 %)"}) QVERIFY2(lines.contains(QString::fromUtf8(line)), line);
+        QCOMPARE(amount(m)->value(), 8457);
+        // Une quantité saisie reste, son pourcentage est gardé ; les boutons vont de 1 % en 1 %
+        amount(m)->setValue(6000);
+        QVERIFY(amount(m)->value() == 6000 && m->percent() == 49);
+        for (const auto& [id, mb] : {std::pair{"prefsMemoryMore", 6120}, std::pair{"prefsMemoryMore", 6241}, std::pair{"prefsMemoryLess", 6120}}) {
+            button(m, id)->click();
+            QCOMPARE(amount(m)->value(), mb);
+        }
+        // Les bouts : la plus petite quantité, puis tout l'ordinateur
+        bar(m)->setValue(0);
+        QVERIFY(amount(m)->value() == 96 && m->percent() == 1 && !button(m, "prefsMemoryLess")->isEnabled() && button(m, "prefsMemoryMore")->isEnabled());
+        bar(m)->setValue(100);
+        QVERIFY(amount(m)->value() == 12082 && m->percent() == 100 && !button(m, "prefsMemoryMore")->isEnabled());
+        // Un pourcentage gardé redonne le même ; une flèche sur la barre en change un, aussi depuis la plus petite quantité
+        for (const int ram : {4000, 12082, 16303, 130163})
+            for (int p = 1; p <= 100; ++p) QCOMPARE(MemoryUsage::percentOf(MemoryUsage::wholeMb(ram * p / 100.0), ram), p);
+        for (const auto& [ram, first] : {std::pair{8192, 2}, std::pair{12082, 1}, std::pair{19200, 1}}) {
+            auto one = rows(ram, 34);
+            const auto key = [&](Qt::Key k, int expected) {
+                QTest::keyClick(bar(one), k);
+                return one->percent() == expected && amount(one)->value() == MemoryUsage::wholeMb(ram * expected / 100.0);
+            };
+            QVERIFY(key(Qt::Key_Left, 33) && key(Qt::Key_Right, 34) && key(Qt::Key_Right, 35));
+            amount(one)->setValue(ram * 497 / 1000);
+            QVERIFY(one->percent() == 49 && key(Qt::Key_Right, 50));
+            bar(one)->setValue(0);
+            QVERIFY(amount(one)->value() == 96 && key(Qt::Key_Right, first));
+        }
     }
 
     // Annuler dans Enregistrer sous finit Fermer ; Tout fermer et Quitter redemandent, comme après un échec (PhotoCraft #29996)
@@ -92168,9 +92214,9 @@ private slots:
             auto* limit = dlg->findChild<QSpinBox*>(QStringLiteral("scratchLimit"));
             QCOMPARE(limit->value(), 0);
             limit->setValue(4096);
-            auto* memory = dlg->findChild<QSpinBox*>(QStringLiteral("prefsMemoryPercent"));
-            QVERIFY(memory->value() == 70 && memory->minimum() == 1 && memory->maximum() == 95);
-            memory->setValue(40);
+            auto* memory = dlg->findChild<MemoryUsage*>();
+            QVERIFY(memory && memory->percent() == 70);
+            dlg->findChild<QSlider*>(QStringLiteral("prefsMemoryBar"))->setValue(40);
         });
         Preferences p = Preferences::load();
         QVERIFY(p.memoryPercent == 40 && p.scratchLimitMb == 4096 && p.scratchFolders == Preferences().scratchFolders);

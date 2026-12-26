@@ -1,6 +1,7 @@
 #include "preferences.h"
 #include "glview.h"
 #include "launchkeys.h"
+#include "memoryusage.h"
 
 #include "core/memory.h"
 #include "scratchdisk.h"
@@ -423,7 +424,7 @@ Preferences Preferences::load()
             if (f.size() > 2 && f[1] == QLatin1Char('|')) p.scratchFolders.append({f.mid(2), f[0] == QLatin1Char('1')});
     }
     p.scratchLimitMb = std::max(0, s.value(QStringLiteral("prefs/scratchLimitMb"), p.scratchLimitMb).toInt());
-    p.memoryPercent = std::clamp(s.value(QStringLiteral("prefs/memoryPercent"), p.memoryPercent).toInt(), 1, 95);
+    p.memoryPercent = std::clamp(s.value(QStringLiteral("prefs/memoryPercent"), p.memoryPercent).toInt(), 1, 100);
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.cacheLevels = std::clamp(s.value(QStringLiteral("prefs/cacheLevels"), p.cacheLevels).toInt(), 1, img::kMaxHistogramLevel);
     if (const int size = s.value(QStringLiteral("prefs/cacheTileSize")).toInt(); std::ranges::find(kCacheTileSizes, size) != kCacheTileSizes.end()) p.cacheTileSize = size;
@@ -1305,22 +1306,25 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Exportation rapide"), quick), group(QCoreApplication::translate("Preferences", "Exporter sous"), exportAs)}));
 
     // Performances
-    // Utilisation de la mémoire (PhotoCraft, Memory Usage Percent)
-    auto* memoryPercent = new WholeField(1, 95, prefs.memoryPercent);
-    memoryPercent->setObjectName(QStringLiteral("prefsMemoryPercent"));
-    memoryPercent->setToolTip(QCoreApplication::translate("Preferences", "La part de la mémoire de l'ordinateur qu'Imagine peut prendre. Au-delà, d'anciens états d'historique passent sur le disque de travail. Prend effet aussitôt."));
-    auto* memoryRow = new QWidget;
-    auto* memoryLine = new QHBoxLayout(memoryRow);
-    memoryLine->setContentsMargins(0, 0, 0, 0);
-    memoryLine->addWidget(memoryPercent);
-    memoryLine->addWidget(new QLabel(QStringLiteral("%")));
-    memoryLine->addStretch();
+    // Utilisation de la mémoire (PhotoCraft memory_usage_rows) ; quand la mémoire de l'ordinateur est inconnue, le pourcentage seul
+    const int ram = static_cast<int>(std::min<uint64_t>(img::measureMemory().total >> 20, std::numeric_limits<int>::max()));
     auto* memoryBox = new QFormLayout;
-    memoryBox->addRow(QCoreApplication::translate("Preferences", "Utilisation de la mémoire :"), memoryRow);
-    if (const auto ram = img::measureMemory().total; ram > 0) {
-        auto* installed = new QLabel(QCoreApplication::translate("Preferences", "Mémoire disponible pour Imagine : %1 Go").arg(QLocale().toString(static_cast<double>(ram) / (1u << 30), 'f', 1)));
-        installed->setEnabled(false);
-        memoryBox->addRow(QString(), installed);
+    MemoryUsage* memoryUsage = nullptr;
+    WholeField* memoryPercent = nullptr;
+    if (ram > MemoryUsage::kLeast) {
+        memoryUsage = new MemoryUsage(ram, prefs.memoryPercent, new WholeField(MemoryUsage::kLeast, ram, ram));
+        memoryBox->addRow(memoryUsage);
+    } else {
+        memoryPercent = new WholeField(1, 100, prefs.memoryPercent);
+        memoryPercent->setObjectName(QStringLiteral("prefsMemoryPercent"));
+        memoryPercent->setToolTip(QCoreApplication::translate("Preferences", "La part de la mémoire de l'ordinateur qu'Imagine peut prendre. Au-delà, d'anciens états d'historique passent sur le disque de travail. Prend effet aussitôt."));
+        auto* memoryRow = new QWidget;
+        auto* memoryLine = new QHBoxLayout(memoryRow);
+        memoryLine->setContentsMargins(0, 0, 0, 0);
+        memoryLine->addWidget(memoryPercent);
+        memoryLine->addWidget(new QLabel(QStringLiteral("%")));
+        memoryLine->addStretch();
+        memoryBox->addRow(QCoreApplication::translate("Preferences", "Utilisation de la mémoire :"), memoryRow);
     }
     auto* history = spin(1, 1000, prefs.historyStates);
     auto* cache = new QFormLayout;
@@ -1391,7 +1395,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* diagnosticNote = new QLabel(QCoreApplication::translate("Preferences", "Conserve localement les 100 derniers événements techniques, sans image, nom de fichier ni texte saisi. Aucun envoi automatique. Consultez les rapports dans Aide › Rapports de plantage."));
     diagnosticNote->setWordWrap(true);
     diagnosticBox->addWidget(diagnosticNote);
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Mémoire"), memoryBox),
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Utilisation de la mémoire"), memoryBox),
                            group(QCoreApplication::translate("Preferences", "Historique et cache"), cache),
                            group(QCoreApplication::translate("Preferences", "Paramètres du processeur graphique"), gpuBox),
                            group(QCoreApplication::translate("Preferences", "Diagnostic"), diagnosticBox)}));
@@ -2316,7 +2320,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.pdfLastPage = pdfLast->value();
     prefs.scratchFolders = disks->folders();
     prefs.scratchLimitMb = scratchLimit->value();
-    prefs.memoryPercent = memoryPercent->value();
+    prefs.memoryPercent = memoryUsage ? memoryUsage->percent() : memoryPercent->value();
     prefs.historyStates = history->value();
     prefs.cacheLevels = cacheLevels->value();
     prefs.cacheTileSize = cacheTile->currentData().toInt();
