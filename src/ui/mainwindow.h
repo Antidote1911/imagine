@@ -396,6 +396,7 @@ private:
     void changeMode(img::ColorMode mode, bool ask, bool flatten = false, bool askChannel = false);
     void changeDepth(img::SampleType depth);
     std::optional<bool> askLosesAdjustment();
+    void changeDepth(img::SampleType depth, std::optional<bool> flatten); // le choix fait ; vide : les réglages perdus se fondent dans l'image
     img::ViewColor gamutLook(img::ViewColor v) const;
     void colorSettingsChanged();
     CanvasWidget* addCanvas(Session* session, const CanvasWidget* after = nullptr);

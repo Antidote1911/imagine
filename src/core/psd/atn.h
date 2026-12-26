@@ -44,6 +44,7 @@ inline constexpr const char* kGroupBelow = "x:below";
 // (-1 : non donné)
 inline constexpr const char* kSelectedPixels = "x:pixels";
 inline constexpr const char* kModeFlatten = "x:flatten"; // changer de mode en aplatissant l'image
+inline constexpr const char* kModeDiscard = "x:discard"; // 32 bits/couche : les réglages que ce mode ne garde pas partent, les autres calques restent
 
 // Taille de l'image et Taille de la zone de travail dépendent du document où l'action se joue : leurs réglages sont gardés
 // dans les valeurs de l'étape.

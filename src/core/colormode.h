@@ -31,13 +31,16 @@ bool convertLayers(std::vector<Layer>& layers, std::pair<int, int> size, const D
 bool hasColorAdjustments(const Document& doc);
 void discardColorAdjustments(Document& doc);
 
-// Image › Mode › Niveaux de gris, RVB, CMJN, Lab. flatten (seulement vers le gris) : aplatit d'abord. Faux si le document
-// est déjà dans ce mode. background : nom de l'arrière-plan créé.
+// Image › Mode › Niveaux de gris, RVB, CMJN, Lab. flatten (vers le gris, le CMJN et le Lab) : aplatit d'abord, même dans un
+// document déjà dans ce mode. Faux si rien ne change. background : nom de l'arrière-plan créé.
 bool convertMode(Document& doc, ColorMode mode, bool flatten, const std::string& background);
-// Un document RVB 8 bits avec un réglage Vibrance perd ce calque en passant en gris, CMJN, Lab ou 32 bits
-bool losesVibrance(const Document& doc);
-// Image › Mode › 8, 16, 32 bits par couche ; merged : nom du calque fusionné sous un réglage Vibrance. discard (32 bits, OK
-// de la question) : ce réglage part et les autres calques restent, sauf s'il est dans un groupe (PhotoCraft #28452)
+// Un document RVB 8 bits perd certains calques de réglage en passant en gris, CMJN, Lab ou 32 bits ; lesquels dépend du mode
+// d'arrivée (mesuré, PhotoCraft #28454). Dans un groupe, seule la Vibrance part.
+enum class LossyMode : uint8_t { Grayscale, Cmyk, Lab, Bits32 };
+bool losesAdjustments(const Document& doc, LossyMode to);
+// Image › Mode › 8, 16, 32 bits par couche ; merged : nom du calque où se fondent les réglages que le 32 bits ne garde pas.
+// discard (OK de la question) : ces réglages partent et les autres calques restent, sauf une Vibrance dans un groupe
+// (PhotoCraft #28452)
 bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::string& background, const std::string& merged, bool discard = false);
 
 // Image › Mode › Couleurs indexées

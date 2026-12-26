@@ -2182,7 +2182,8 @@ Mapped map(const Item& it)
         if (const Descriptor* table = d.obj("T   "); table && table->classId == "IndC") // Couleurs indexées, palette Exacte : pas d'autre réglage
             return only(d, {"T   "}) && only(*table, {"Plt "}) && table->enumValue("Plt ") == "Exct" ? playable({.kind = Op::Kind::IndexedExact}) : Mapped{};
         const char* mode = to && (to->type == Value::Type::Enum || to->type == Value::Type::Class) ? lookup(kModes, to->id) : nullptr;
-        if (flatten && (!mode || mode == std::string_view("multichannel"))) return {};
+        // Seuls les gris, le CMJN et le Lab aplatissent d'abord (PhotoCraft #28453)
+        if (flatten && (!mode || (mode != std::string_view("grayscale") && mode != std::string_view("cmyk") && mode != std::string_view("lab")))) return {};
         return mode ? Mapped{stepOf(std::string("image.mode.") + mode, flatten ? std::vector<std::string>{kModeFlatten} : std::vector<std::string>())} : Mapped{};
     }
     if (it.event == kFitEvent) { // Fichier › Automatisation › Adapter l'image
@@ -2949,6 +2950,8 @@ std::optional<Event> eventOf(const ActionStep& s)
     if (const char* what = lookupBack(kPurges, after("edit.purge."))) return Event{"Prge", "purge", "Purge", std::move(Descriptor().with("null", Value::enumeration("PrgI", what)))};
     if (const auto mode = after("image.mode."); !mode.empty()) {
         if (mode.starts_with("bits")) {
+            // Photoshop n'écrit pas le choix fait pour les calques ; sans lui, l'étape rejouerait autre chose (PhotoCraft)
+            if (!s.values.empty()) return std::nullopt;
             int depth = 0;
             std::from_chars(mode.data() + 4, mode.data() + mode.size(), depth);
             return Event{"CnvM", "convertMode", "Convert Mode", std::move(Descriptor().with("Dpth", Value::integer(depth)))};

@@ -32,7 +32,7 @@ struct WaitCursor {
 
 } // namespace
 
-// Le réglage Vibrance n'existe qu'en RVB 8 bits : OK le supprime, Aplatir garde son effet. Vide : annulé
+// Certains réglages ne passent pas d'un document RVB 8 bits à un autre mode : OK les supprime, Aplatir garde son effet. Vide : annulé
 std::optional<bool> MainWindow::askLosesAdjustment()
 {
     QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Le changement de mode va supprimer un calque de réglage. Changer de mode quand même ?"), QMessageBox::Ok | QMessageBox::Cancel, this);
@@ -90,12 +90,17 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
         if (img::extractChannel(doc, only->first, only->second, tr("Arrière-plan").toStdString())) s->extractChannel(std::move(doc), tr("Extraire la couche"));
         return;
     }
+    const bool lossy = mode == ColorMode::Grayscale ? img::losesAdjustments(s->doc(), img::LossyMode::Grayscale)
+                     : mode == ColorMode::Cmyk      ? img::losesAdjustments(s->doc(), img::LossyMode::Cmyk)
+                                                    : mode == ColorMode::Lab && img::losesAdjustments(s->doc(), img::LossyMode::Lab);
+    if (ask && lossy) { // PhotoCraft #28453, #28454
+        const std::optional<bool> f = askLosesAdjustment();
+        if (!f) return;
+        flatten = *f;
+    }
     if (ask && mode == ColorMode::Grayscale && loses) {
         // Couleurs jetées : aplatir d'abord ? puis la question des couleurs, qu'on peut ne plus montrer
-        if (img::losesVibrance(s->doc())) {
-            const std::optional<bool> f = askLosesAdjustment();
-            if (!f) return;
-            flatten = *f;
+        if (lossy) {
         } else if (s->doc().layerCount() > 1) {
             QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Le changement de mode peut changer l'aspect des calques. Aplatir l'image avant de changer de mode ?"), QMessageBox::Cancel, this);
             QPushButton* yes = box.addButton(tr("Aplatir"), QMessageBox::AcceptRole);
@@ -130,16 +135,23 @@ void MainWindow::changeDepth(SampleType depth)
 {
     Session* s = idleSession();
     if (!s || s->doc().color.format.sample == depth) return;
-    bool flatten = false;
-    if (depth == SampleType::F32 && img::losesVibrance(s->doc())) {
-        const std::optional<bool> f = askLosesAdjustment();
-        if (!f) return;
-        flatten = *f;
+    std::optional<bool> flatten;
+    if (!actionsPanel_->playing() && depth == SampleType::F32 && img::losesAdjustments(s->doc(), img::LossyMode::Bits32)) {
+        flatten = askLosesAdjustment();
+        if (!flatten) return;
+        actionsPanel_->recordSettings({*flatten ? img::atn::kModeFlatten : img::atn::kModeDiscard});
     }
+    changeDepth(depth, flatten);
+}
+
+void MainWindow::changeDepth(SampleType depth, std::optional<bool> flatten)
+{
+    Session* s = idleSession();
+    if (!s || s->doc().color.format.sample == depth) return;
     const WaitCursor wait;
     const QString label = tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32);
     s->changeWhole(label, [depth, flatten, back = tr("Arrière-plan").toStdString(), merged = tr("Calque 1").toStdString()](img::Document& doc) {
-        return img::convertDepth(doc, depth, flatten, back, merged, !flatten);
+        return img::convertDepth(doc, depth, flatten.value_or(false), back, merged, flatten.has_value() && !*flatten);
     }, [s, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
 }
 

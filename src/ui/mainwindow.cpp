@@ -14534,6 +14534,12 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         }
     }
     if (step.values.empty() || !step.values[0].starts_with("x:")) return std::nullopt;
+    if (step.command == "image.mode.bits32" && (step.values[0] == img::atn::kModeFlatten || step.values[0] == img::atn::kModeDiscard)) {
+        updateActions();
+        if (!idleSession() || !commands_.value(QStringLiteral("image.mode.bits32"))->isEnabled()) return false;
+        changeDepth(img::SampleType::F32, step.values[0] == img::atn::kModeFlatten);
+        return true;
+    }
     if (step.values[0] == img::atn::kModeFlatten) {
         const std::pair<const char*, img::ColorMode> modes[] = {{"image.mode.grayscale", img::ColorMode::Grayscale}, {"image.mode.rgb", img::ColorMode::Rgb}, {"image.mode.cmyk", img::ColorMode::Cmyk}, {"image.mode.lab", img::ColorMode::Lab}};
         const auto to = std::ranges::find(modes, step.command, [](const auto& m) { return std::string_view(m.first); });

@@ -24232,6 +24232,56 @@ static void testExtractChannel()
     }
 }
 
+// Les réglages que jette chaque mode depuis un document RVB 8 bits (PhotoCraft #28454) ; dans un groupe, ils restent
+static void testModeDiscardedAdjustments()
+{
+    using K = Adjustment::Kind;
+    const std::pair<K, const char*> measured[] = { // gris, CMJN, Lab, 32 bits
+        {K::BrightnessContrast, "...."}, {K::Vibrance, "xxxx"}, {K::ClarityDehaze, "xxxx"}, {K::Levels, ".xx."}, {K::Curves, ".xx."}, {K::Exposure, ".xx."},
+        {K::HueSaturation, "xxx."}, {K::ColorBalance, "x.x."}, {K::BlackWhite, "xxx."}, {K::PhotoFilter, "x..."}, {K::ChannelMixer, "xxx."}, {K::ColorLookup, "xxx."},
+        {K::SelectiveColor, "x.x."}, {K::Invert, "...x"}, {K::Posterize, "...x"}, {K::Threshold, "...x"}, {K::GradientMap, "...x"}};
+    std::vector<Layer> stack(1);
+    stack[0].pixels.fillRect({0, 0, 4, 4}, {200, 90, 30, 255});
+    const auto add = [&](K kind, int depth) {
+        Layer l;
+        l.adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = kind});
+        l.depth = depth;
+        stack.push_back(l);
+    };
+    for (const auto& [kind, marks] : measured) add(kind, 0);
+    add(K::Invert, 1);
+    add(K::HueSaturation, 1);
+    Layer group;
+    group.group = true;
+    group.visible = false;
+    stack.push_back(group);
+    Document source(4, 4);
+    source.restore(stack, 0);
+    const ColorMode modes[] = {ColorMode::Grayscale, ColorMode::Cmyk, ColorMode::Lab, ColorMode::Rgb};
+    const LossyMode lossy[] = {LossyMode::Grayscale, LossyMode::Cmyk, LossyMode::Lab, LossyMode::Bits32};
+    for (size_t to = 0; to < 4; ++to) {
+        std::vector<K> kept;
+        for (const auto& [kind, marks] : measured)
+            if (marks[to] == '.') kept.push_back(kind);
+        kept.insert(kept.end(), {K::Invert, K::HueSaturation});
+        CHECK(losesAdjustments(source, lossy[to]));
+        Document d = source;
+        CHECK(to == 3 ? convertDepth(d, SampleType::F32, false, "Fond", "Fusion", true) : convertMode(d, modes[to], false, "Fond"));
+        std::vector<K> left;
+        for (const Layer& l : d.layers())
+            if (l.adjustment) left.push_back(l.adjustment->kind);
+        CHECK(left == kept);
+        CHECK(!losesAdjustments(d, lossy[to]));
+        // Aplatir d'abord (#28453)
+        Document flat = source;
+        CHECK(to == 3 ? convertDepth(flat, SampleType::F32, true, "Fond", "Fusion") : convertMode(flat, modes[to], true, "Fond"));
+        CHECK(flat.layerCount() == 1 && flat.layer(0).background);
+    }
+    Document deep = source;
+    CHECK(convertDepth(deep, SampleType::U16, false, "Fond", "Fusion") && deep.layerCount() == source.layerCount());
+    CHECK(!losesAdjustments(deep, LossyMode::Cmyk));
+}
+
 static void testChannels()
 {
     // Couche alpha d'après une sélection, puis sélection d'après la couche
@@ -25201,6 +25251,11 @@ static void testActionsAtn()
         const auto indexed = [&](Descriptor table) { return item("CnvM", object().with("T   ", Value::obj(std::move(table)))); };
         CHECK(op(indexed(std::move(Descriptor("IndC").with("Plt ", Value::enumeration("ClrP", "Exct"))))).kind == Op::Kind::IndexedExact);
         CHECK(one(indexed(std::move(Descriptor("IndC").with("Plt ", Value::enumeration("ClrP", "Exct")).with("Dthr", Value::enumeration("Dthr", "Dfsn"))))).values.empty());
+        // Aplatir en changeant de mode : gris, CMJN et Lab seulement (PhotoCraft #28453)
+        for (const auto& [mode, id] : {std::pair{"Grys", "image.mode.grayscale"}, {"CMYM", "image.mode.cmyk"}, {"LbCM", "image.mode.lab"}, {"RGBM", ""}}) {
+            const ActionStep step = one(item("CnvM", object().with("T   ", Value::enumeration("Md  ", mode)).with("Fltt", Value::boolean(true))));
+            CHECK(*id ? step.command == id && step.values == std::vector<std::string>{atn::kModeFlatten} : step.values.empty() && step.command != "image.mode.rgb");
+        }
 
         // Ajout de bruit : l'ancienne quantité, sur 255
         const auto noise = [&](const char* key, Value v) { return one(item("AdNs", object().with("Dstr", Value::enumeration("Dstr", "Gsn ")).with(key, std::move(v)).with("Mnch", Value::boolean(true)))); };
@@ -25542,6 +25597,14 @@ static void testActionsAtn()
             native("image.canvasSize", {atn::value(z)}, "CnvS");
         CHECK(atn::resolve(atn::CanvasSize{.width = 72, .hasWidth = true, .points = true, .anchorX = -1, .anchorY = -1}, 100, 50, 300) == (Rect{0, 0, 300, 50}));
         CHECK(atn::resolve(atn::CanvasSize{.width = 3, .hasWidth = true, .relative = true}, 100, 50) == (Rect{-1, 0, 103, 50}));
+        for (const auto& [command, choice] : {std::pair{"image.mode.cmyk", atn::kModeFlatten}, {"image.mode.lab", atn::kModeFlatten}, {"image.mode.bits32", atn::kModeFlatten}, {"image.mode.bits32", atn::kModeDiscard}}) {
+            ActionStep s; // le 32 bits n'écrit pas le choix : l'étape reste celle d'Imagine
+            s.command = command;
+            s.values = {choice};
+            atn::Report written;
+            const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+            CHECK(written.own.empty() == (std::string_view(command) != "image.mode.bits32") && back.size() == 1 && back[0].actions[0].steps[0].values == s.values);
+        }
         native("layer.new.layer", {atn::value(Op{.kind = Op::Kind::NewLayer, .v = {double(BlendMode::Overlay), 45, 1, 1, 3}, .text = "Été"}), "l:Été"}, "Mk  ");
         native("layer.new.layer", {atn::value(Op{.kind = Op::Kind::NewLayer, .v = {0, 100}})}, "Mk  ");
         for (const std::vector<std::string>& v : {std::vector<std::string>{}, {"l:Été"}}) {
@@ -33791,8 +33854,8 @@ static void testDynamicMaskRefresh()
             d.addLayer("flou");
             d.layer(1).filterLayer = std::make_shared<const FilterLayer>(FilterLayer{.kind = FilterLayer::Kind::GaussianBlur, .params = {4, 0, 0}});
             d.addLayer("réglage");
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g")); // le 32 bits jette un Négatif déjà là
             d.layer(2).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
-            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
             DynamicMask set;
             set.kind = kind;
             set.width = 90;
@@ -46095,8 +46158,8 @@ void testLiveShares()
             square("verrouillé", 30, 450);
             square("masqué", 700, 450);
             const int inverted = d.addLayer("réglage");
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g")); // le 32 bits jette un Négatif déjà là
             d.layer(inverted).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
-            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "f", "g"));
             LayerMask painted(255); // chacun son masque peint, lié au calque
             painted.pixels.fillRect({0, 0, 40, 800}, {0, 0, 0, 255});
             d.layer(0).mask = painted;
@@ -49150,7 +49213,7 @@ static void testModeLayerColors()
     Document v(20, 20);
     v.addLayer("a");
     v.layer(0).pixels.fillRect(v.bounds(), {200, 90, 40, 255});
-    CHECK(!losesVibrance(v) && !hasColorAdjustments(v));
+    CHECK(!losesAdjustments(v, LossyMode::Bits32) && !hasColorAdjustments(v));
     // Multicouche : le fichier garde les encres
     Document m = modeDocument();
     convertToMultichannel(m, {"C", "M", "J", "N", "Alpha"}, "Fond");
@@ -51292,7 +51355,7 @@ static void testFrequencySeparation()
 }
 
 #define CORE_TESTS(X) \
-    X(testVibranceTables) X(testArtboardSelectionRules) \
+    X(testModeDiscardedAdjustments) X(testVibranceTables) X(testArtboardSelectionRules) \
     X(testMeasuredFilters) \
     X(testSnapshotWhilePainting) \
     X(testTranslate) \

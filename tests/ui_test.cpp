@@ -60456,6 +60456,59 @@ private slots:
         panel->setSets(ActionsPanel::defaultSets());
     }
 
+    // Un réglage que le mode ne garde pas : la question en CMJN, Lab et 32 bits ; la réponse est dans l'étape (PhotoCraft #28453)
+    void modeStepsKeepTheAdjustmentChoice_data()
+    {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<bool>("flatten");
+        QTest::newRow("cmyk") << QStringLiteral("image.mode.cmyk") << true;
+        QTest::newRow("lab") << QStringLiteral("image.mode.lab") << false;
+        QTest::newRow("bits32") << QStringLiteral("image.mode.bits32") << true;
+        QTest::newRow("bits32 garder") << QStringLiteral("image.mode.bits32") << false;
+    }
+    void modeStepsKeepTheAdjustmentChoice()
+    {
+        QFETCH(QString, command);
+        QFETCH(bool, flatten);
+        MainWindow w;
+        w.show();
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Mode"}}}});
+        const auto fresh = [&] {
+            Session* s = w.newDocument(40, 30, true)->session();
+            s->addLayer();
+            for (const auto kind : {img::Adjustment::Kind::HueSaturation, img::Adjustment::Kind::Invert})
+                s->newAdjustmentLayer({.kind = kind}, QStringLiteral("Réglage"), QStringLiteral("Réglage"));
+            return s;
+        };
+        Session* first = fresh();
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        int boxes = 0;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            ++boxes;
+            if (!flatten) return box->button(QMessageBox::Ok)->click();
+            for (QAbstractButton* b : box->buttons())
+                if (b->text() == QStringLiteral("Aplatir")) return b->click();
+        });
+        answer.start(5);
+        w.command(command)->trigger();
+        panel->stop();
+        QCOMPARE(boxes, 1);
+        QCOMPARE(first->doc().layerCount(), flatten ? 1 : 3);
+        Session* second = fresh();
+        boxes = 0;
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(boxes, 0);
+        QCOMPARE(second->doc().layerCount(), first->doc().layerCount());
+        QVERIFY(second->doc().color.format == first->doc().color.format);
+        for (Session* s : {first, second}) s->setUnsaved(false);
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
     // Actions Photoshop (.atn) : chargées, jouées, arrêtées à l'étape sans équivalent, réécrites
     void photoshopActions()
     {

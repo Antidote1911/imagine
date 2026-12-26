@@ -265,22 +265,51 @@ void singleNative(Document& doc, const DocumentColor& to, const std::vector<floa
     fitMasks(doc);
 }
 
+// kind : fonction de la sorte de réglage et de « dans un groupe »
 template <class F> bool anyAdjustment(const Document& doc, const F& kind)
 {
     for (const Layer& l : doc.layers())
-        if (l.adjustment && kind(l.adjustment->kind)) return true;
+        if (l.adjustment && kind(l.adjustment->kind, l.depth > 0)) return true;
     return false;
 }
 template <class F> void removeAdjustments(Document& doc, const F& kind)
 {
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
-        if (const Layer& l = doc.layer(i); !l.adjustment || !kind(l.adjustment->kind)) continue;
+        if (const Layer& l = doc.layer(i); !l.adjustment || !kind(l.adjustment->kind, l.depth > 0)) continue;
         if (doc.layerCount() == 1) doc.addLayer(doc.layer(i).name); // la pile garde un calque
         doc.removeLayer(i);
     }
 }
-bool isVibrance(Adjustment::Kind k) { return k == Adjustment::Kind::Vibrance; }
-bool isColorAdjustment(Adjustment::Kind k)
+// Les sortes que Photoshop jette en passant à ce mode, y compris certaines qu'on peut y créer ensuite (PhotoCraft #28454)
+bool discards(LossyMode to, Adjustment::Kind k)
+{
+    using K = Adjustment::Kind;
+    const bool gray = to == LossyMode::Grayscale, cmyk = to == LossyMode::Cmyk, lab = to == LossyMode::Lab, bits32 = to == LossyMode::Bits32;
+    switch (k) {
+    case K::Vibrance:
+    case K::ClarityDehaze: return true;
+    case K::HueSaturation:
+    case K::BlackWhite:
+    case K::ChannelMixer:
+    case K::ColorLookup: return !bits32;
+    case K::ColorBalance:
+    case K::SelectiveColor: return gray || lab;
+    case K::Levels:
+    case K::Curves:
+    case K::Exposure: return cmyk || lab;
+    case K::PhotoFilter: return gray;
+    case K::Invert:
+    case K::Posterize:
+    case K::Threshold:
+    case K::GradientMap: return bits32;
+    default: return false;
+    }
+}
+auto discardedBy(LossyMode to)
+{
+    return [to](Adjustment::Kind k, bool grouped) { return grouped ? k == Adjustment::Kind::Vibrance : discards(to, k); };
+}
+bool isColorAdjustment(Adjustment::Kind k, bool)
 {
     using K = Adjustment::Kind;
     return k == K::HueSaturation || k == K::ColorBalance || k == K::Vibrance || k == K::BlackWhite;
@@ -288,7 +317,7 @@ bool isColorAdjustment(Adjustment::Kind k)
 
 // Le calque actif supprimé n'en rend aucun autre actif, que le Pinceau de réglage peindrait : le groupe qui le contenait,
 // ou rien (PhotoCraft #28451)
-void discardVibrance(Document& doc)
+template <class F> void discardAdjustments(Document& doc, const F& kind)
 {
     const Layer* active = doc.activeLayer();
     const uint64_t uid = active ? active->uid : 0;
@@ -299,20 +328,21 @@ void discardVibrance(Document& doc)
             if (doc.layer(i).uid == wanted) return i;
         return -1;
     };
-    removeAdjustments(doc, isVibrance);
+    removeAdjustments(doc, kind);
     if (!uid) return doc.deselectLayers();
     if (const int i = at(uid); i >= 0) doc.setActive(i);
     else if (const int g = group ? at(group) : -1; g >= 0) doc.setActive(g);
     else doc.deselectLayers();
 }
 
-// Passage en 32 bits sans aplatir (PhotoCraft) : ce qu'un réglage Vibrance visible change est fusionné avec lui, dans le
-// calque du bas s'il est de pixels, sinon dans un calque merged
-void mergeVibrance(Document& doc, const std::string& merged)
+// Passage en 32 bits sans aplatir (PhotoCraft) : ce que change un réglage visible que ce mode ne garde pas est fusionné avec
+// lui, dans le calque du bas s'il est de pixels, sinon dans un calque merged
+void mergeForFloat(Document& doc, const std::string& merged)
 {
+    const auto lost = discardedBy(LossyMode::Bits32);
     int top = -1;
     for (int i = 0; i < doc.layerCount(); ++i)
-        if (const Layer& l = doc.layer(i); l.adjustment && isVibrance(l.adjustment->kind) && doc.shown(i)) top = i;
+        if (const Layer& l = doc.layer(i); l.adjustment && lost(l.adjustment->kind, l.depth > 0) && doc.shown(i)) top = i;
     if (top < 0) return;
     while (doc.parentOf(top) >= 0) top = doc.parentOf(top); // son groupe part avec lui
     while (top + 1 < doc.layerCount() && doc.layer(top + 1).clipped) ++top;
@@ -461,16 +491,16 @@ bool convertLayers(std::vector<Layer>& layers, std::pair<int, int> size, const D
 bool hasColorAdjustments(const Document& doc) { return anyAdjustment(doc, isColorAdjustment); }
 void discardColorAdjustments(Document& doc) { removeAdjustments(doc, isColorAdjustment); }
 
-bool losesVibrance(const Document& doc)
+bool losesAdjustments(const Document& doc, LossyMode to)
 {
-    return doc.color.format == PixelFormat{ColorMode::Rgb, SampleType::U8} && anyAdjustment(doc, isVibrance);
+    return doc.color.format == PixelFormat{ColorMode::Rgb, SampleType::U8} && anyAdjustment(doc, discardedBy(to));
 }
 
 bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::string& background)
 {
     const ColorMode mode = targetMode(wanted), from = doc.color.format.mode;
     if (from == mode) {
-        if (mode != ColorMode::Grayscale || !flatten) return false;
+        if (mode == ColorMode::Rgb || !flatten) return false;
         flattenNative(doc, background);
         return true;
     }
@@ -513,8 +543,11 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
         return true;
     }
     Document work = doc;
-    if (flatten && mode == ColorMode::Grayscale) flattenNative(work, background);
-    else if (mode != ColorMode::Rgb && losesVibrance(work)) discardVibrance(work);
+    if (mode != ColorMode::Rgb) { // un passage en RVB n'aplatit ni ne jette rien
+        const LossyMode to = mode == ColorMode::Grayscale ? LossyMode::Grayscale : mode == ColorMode::Cmyk ? LossyMode::Cmyk : LossyMode::Lab;
+        if (flatten) flattenNative(work, background);
+        else if (losesAdjustments(work, to)) discardAdjustments(work, discardedBy(to));
+    }
     if (!convertToProfile(work, workingProfile(mode), {colorSettings().intent, colorSettings().blackPoint, false})) return false;
     doc = std::move(work);
     return true;
@@ -523,13 +556,14 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
 bool convertDepth(Document& doc, SampleType depth, bool flatten, const std::string& background, const std::string& merged, bool discard)
 {
     if (doc.color.format.sample == depth) return false;
-    if (depth == SampleType::F32 && losesVibrance(doc)) {
+    if (depth == SampleType::F32 && losesAdjustments(doc, LossyMode::Bits32)) {
+        const auto lost = discardedBy(LossyMode::Bits32);
         if (flatten) flattenNative(doc, background);
-        else if (const auto& l = doc.layers(); discard && std::ranges::none_of(l, [](const Layer& k) { return k.depth > 0 && k.adjustment && isVibrance(k.adjustment->kind); })) {
-            discardVibrance(doc);
-        } else {
-            mergeVibrance(doc, merged);
-            removeAdjustments(doc, isVibrance);
+        else if (discard) discardAdjustments(doc, [&](Adjustment::Kind k, bool grouped) { return !grouped && lost(k, grouped); });
+        // Sans choix, tous ; après OK, la seule Vibrance d'un groupe, pas mesurée
+        if (losesAdjustments(doc, LossyMode::Bits32)) {
+            mergeForFloat(doc, merged);
+            removeAdjustments(doc, lost);
         }
     }
     const DocumentColor from = doc.color;
