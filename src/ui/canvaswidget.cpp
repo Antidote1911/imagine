@@ -12025,11 +12025,12 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         // personnalisée ne percent qu'elle, et les pointes d'un trait coupent le calque avec lui (PhotoCraft)
         std::optional<img::Path> one;
         if (joins && shape.subpaths.size() > 1 && (tools_->tool == Tool::CustomShape || tools_->tool == Tool::Line)) {
-            one = img::asOneComponent(shape, tools_->tool == Tool::Line && l->vmask ? l->vmask->path.rule : shape.rule);
+            one = img::asOneComponent(shape, l->vmask ? l->vmask->path.rule : shape.rule); // la règle du calque remplira le composant (#13469)
             const bool line = tools_->tool == Tool::Line;
             if (!one && (!line || joins == img::PathOp::Intersect)) {
                 emit message(line ? tr("Ce trait ne peut pas être intersecté d'un bloc avec le calque de forme : choisissez Nouveau calque.")
-                                  : tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque."));
+                             : shapePressOp_ ? tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque et commencez le glisser sans Maj ni Alt.")
+                                             : tr("Cette forme personnalisée ne peut pas s'ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque."));
                 break;
             }
         }

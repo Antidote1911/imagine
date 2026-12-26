@@ -95417,6 +95417,32 @@ private slots:
         QVERIFY(!field("artboardX"));
     }
 
+    // Une forme dont le premier contour est joint prend quand même l'opération de l'appui (PhotoCraft #13469)
+    void joinedCustomShapeKeepsOp()
+    {
+        MainWindow w;
+        w.resize(1350, 820);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(200, 150, false);
+        auto* s = c->session();
+        s->newShapeLayer(img::livePath(img::liveRect(20, 20, 100, 100, {})), {230, 20, 10, 255}, QStringLiteral("Rectangle"));
+        img::Path pair = img::livePath(img::liveRect(0, 0, 40, 40, {}));
+        pair.subpaths.push_back(img::livePath(img::liveRect(60, 0, 40, 40, {})).subpaths[0]);
+        pair.subpaths[0].op = img::PathOp::Join;
+        w.setTool(Tool::CustomShape);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        w.tools().shape.custom = img::ShapePreset{"Paire", pair};
+        const auto at = [&](QPointF p) { return c->fromDoc(p).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, Qt::AltModifier, at({40, 40}));
+        QTest::mouseMove(c, at({80, 70}));
+        QTest::mouseMove(c, at({100, 80}));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at({100, 80}));
+        const auto& subs = s->doc().activeLayer()->vmask->path.subpaths;
+        QCOMPARE(subs.size(), size_t(3));
+        QVERIFY(subs[1].op == img::PathOp::Subtract && subs[2].op == img::PathOp::Join);
+    }
+
     // Sélection de tracé : « Aligner les bords » pose les bords sur des pixels entiers, sauf l'axe verrouillé, la diagonale,
     // une copie et un composant seul (PhotoCraft #13279)
     void pathSelectionAlignEdges()

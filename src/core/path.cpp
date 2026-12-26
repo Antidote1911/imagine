@@ -604,8 +604,14 @@ std::optional<Path> asOneComponent(const Path& outline, FillRule rule)
         return pathCoverage(p, {0, 0, side, side});
     };
     const auto before = cover(outline), after = cover(joined);
-    for (size_t i = 0; i < before.size(); ++i)
-        if (std::abs(before[i] - after[i]) > 0.5f) return std::nullopt;
+    // Aucun pixel ne change de côté, et l'écart total reste sous un millième : une bande fine compte aussi (#13469)
+    double gap = 0;
+    for (size_t i = 0; i < before.size(); ++i) {
+        const float d = std::abs(before[i] - after[i]);
+        if (d > 0.5f) return std::nullopt;
+        gap += d;
+    }
+    if (gap > side * side / 1000.0) return std::nullopt;
     return joined;
 }
 

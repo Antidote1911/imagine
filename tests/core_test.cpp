@@ -22356,6 +22356,11 @@ static void testJoinedSubpaths()
     CHECK(!asOneComponent(*parseShape("O 45 50 45 ! O 66 40 38"), FillRule::NonZero));
     CHECK(!asOneComponent(*parseShape("O 45 50 45 & O 66 40 38"), FillRule::NonZero));
     CHECK(!asOneComponent(rectShape(0, 0, 9, 9), FillRule::NonZero));
+    // Une bande fine soustraite au loin, sous la moitié de chaque pixel de la comparaison : elle compte quand même (#13469)
+    Path strip = rectShape(0, 0, 100, 100);
+    strip.subpaths.push_back(rectShape(299, 0, 1, 300).subpaths[0]);
+    strip.subpaths[1].op = PathOp::Subtract;
+    CHECK(!asOneComponent(strip, FillRule::NonZero));
     // L'anneau, comme un seul composant, est soustrait, intersecté ou exclu avec son trou
     const auto with = [&](PathOp op) {
         Path p = rectShape(0, 0, 100, 60);

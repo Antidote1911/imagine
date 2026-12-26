@@ -10521,8 +10521,10 @@ bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QStr
 {
     img::Layer* l = doc_.activeLayer();
     if (!l || !l->vmask || shape.empty()) return false;
-    for (img::Subpath s : shape.subpaths) {
-        if (s.op != img::PathOp::Join) s.op = op; // un contour joint suit son composant
+    for (size_t i = 0; i < shape.subpaths.size(); ++i) {
+        img::Subpath s = shape.subpaths[i];
+        // Un contour joint suit son composant ; le premier n'en a pas ici : joint, il rejoindrait le dernier du calque (#13469)
+        if (i == 0 || s.op != img::PathOp::Join) s.op = op;
         l->vmask->path.subpaths.push_back(std::move(s));
     }
     showShapePath();
