@@ -491,6 +491,7 @@ struct Tree {
             Value f = Value::object(), values = Value::array();
             f.set("command", MainWindow::filterLayerCommand(l.filterLayer->kind).toStdString());
             for (float x : l.filterLayer->params) values.items().push_back(num(x));
+            for (float x : l.filterLayer->more) values.items().push_back(num(x));
             f.set("params", values); // les champs de sa boîte, dans l'ordre
             if (l.filterLayer->displacement) setDisplaceMap(f, l.filterLayer->displacement->link);
             else if (l.filterLayer->kind == img::FilterLayer::Kind::Displace) f.set("mapBelow", true);

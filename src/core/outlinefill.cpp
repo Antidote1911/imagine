@@ -39,7 +39,7 @@ Mask outlineBand(const Mask& inside, int width, int location)
         for (int x = 0; hard && x < inside.tilesX(); ++x)
             if (const auto* t = inside.tile(x, y))
                 hard = std::none_of(t->v.begin(), t->v.end(), [](uint8_t v) { return v && v < 255; });
-    const Mask outer = out ? expandSelection(inside, out, true) : inside;
+    const Mask outer = out ? expandRound(inside, out, true) : inside;
     const Mask inner = in ? contractRound(inside, in, true) : inside;
     const int w = inside.width(), h = inside.height();
     std::vector<uint8_t> v(static_cast<size_t>(w) * h);

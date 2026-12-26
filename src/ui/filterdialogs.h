@@ -19,7 +19,7 @@ class QWidget;
 class CanvasWidget;
 
 // Calque de filtre autonome : création (index négatif) ou édition de ses paramètres.
-void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index = -1);
+void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index = -1, const QColor& background = Qt::white);
 
 // Séparation de fréquences du calque actif : boîte à deux volets, puis le groupe des deux calques ; faux si annulée
 bool runFrequencySeparation(QWidget* parent, Session* session);

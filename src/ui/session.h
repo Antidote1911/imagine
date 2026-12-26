@@ -755,6 +755,7 @@ public:
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
     // La couleur d'arrière-plan telle que la Gomme la peint, sur un masque (gray) ou sur des pixels qui gardent leur opacité
     img::ToolColor eraserColor(const img::ToolColor& c) const;
+    img::ToolColor brushColor(const img::ToolColor& c) const; // celle du Pinceau : targetColor, sauf en mode Masque d'un document Multicouche
     bool pencilMaskTarget() const;
     img::ToolColor pencilColor(const img::ToolColor& c) const;
     // La même, sur pencilMaskTarget, sans plus rien lire de la session : un autre fil peut l'appeler

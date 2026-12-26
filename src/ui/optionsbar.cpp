@@ -215,9 +215,41 @@ QToolButton* iconButton(const char* icon, const QString& tip, bool enabled)
     return b;
 }
 
+// Opacité et Flux des pinceaux : la virgule ou le point de la région se tape et s'arrondit (5,5 donne 6 %), l'autre signe et
+// les lettres se perdent (PhotoCraft #17610, #28391)
+class PercentSpin : public QSpinBox {
+public:
+    using QSpinBox::QSpinBox;
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const auto v = typed(text);
+        if (!v) return QSpinBox::validate(text, pos);
+        return *v >= minimum() && *v <= maximum() ? QValidator::Acceptable : QValidator::Intermediate;
+    }
+    int valueFromText(const QString& text) const override
+    {
+        const auto v = typed(text);
+        return v ? *v : QSpinBox::valueFromText(text);
+    }
+
+private:
+    // La valeur d'un texte qui a le signe décimal de la région et rien d'autre que des chiffres
+    std::optional<int> typed(QString text) const
+    {
+        const QString mark = locale().decimalPoint(), unit = suffix().trimmed();
+        text = text.trimmed();
+        if (text.endsWith(unit)) text = text.chopped(unit.size()).trimmed();
+        if (text.count(mark) != 1 || text.size() < 2) return std::nullopt;
+        text.replace(mark, QLatin1String("."));
+        for (const QChar c : std::as_const(text))
+            if (c != QLatin1Char('.') && !(c >= QLatin1Char('0') && c <= QLatin1Char('9'))) return std::nullopt;
+        return static_cast<int>(std::lround(std::min(text.toDouble(), 1e6)));
+    }
+};
+
 QSpinBox* percent(int value, bool enabled = true)
 {
-    auto* s = new QSpinBox;
+    auto* s = new PercentSpin;
     s->setRange(1, 100);
     s->setValue(value);
     s->setSuffix(QStringLiteral(" %"));
@@ -1819,7 +1851,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     });
     const auto applySize = [this, size = page.size] {
         if (syncing_ || size->currentText() == textSizeText()) return;
-        const auto entry = tools_->textUnits.readSize(size);
+        const auto entry = tools_->textUnits.readSize(size, true);
         if (entry.points) tools_->setTextSize(*entry.points);
         refresh();
         if (entry.points) emit textOptionsChanged();
@@ -4778,6 +4810,7 @@ void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
         sub->setChecked(tools_->adjustmentBrush.subtract);
         add->setChecked(!tools_->adjustmentBrush.subtract && !tools_->adjustmentBrush.ownColor);
         object->setChecked(tools_->adjustmentBrush.chooseObject);
+        object->setEnabled(adjBrushChoose_->isEnabled());
         overlay->setChecked(tools_->adjustmentBrush.overlay);
     };
     connect(this, &OptionsBar::changed, bar, sync);
@@ -5441,6 +5474,14 @@ void OptionsBar::setDocumentTarget(Session* session)
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
     showArtHistoryMode();
     showAdjustmentBrushKinds();
+    // « Choisir un objet » demande un calque actif ; sans lui, il s'éteint et un trait peint un nouveau calque (PhotoCraft #28456)
+    const bool choose = !session || session->doc().hasActive();
+    if (adjBrushChoose_->isEnabled() != choose || (!choose && tools_->adjustmentBrush.chooseObject)) {
+        adjBrushChoose_->setEnabled(choose);
+        if (!choose) adjBrushChoose_->setChecked(false);
+        if (!choose) tools_->adjustmentBrush.chooseObject = false;
+        emit adjustmentBrushRefreshed();
+    }
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
 }
 
@@ -5517,15 +5558,34 @@ static std::vector<img::BlendMode> pencilGreyedModes(const Session& s)
     return out;
 }
 
+// Un document RVB 32 bits retire au Pinceau et au Crayon les modes que lui retire aussi un calque, et Derrière et Effacer, que
+// le Crayon garde sur les pixels d'un calque (PhotoCraft #11815, #28568). Le mode déjà choisi reste montré et se peint
+static bool greyInRgb32(QComboBox* combo, const Session& s, bool pencil)
+{
+    using enum img::BlendMode;
+    if (s.doc().color.format.mode != img::ColorMode::Rgb || s.doc().color.format.sample != img::SampleType::F32) return false;
+    const bool pixels = !s.grayTarget() && !s.colorsTargeted() && s.alphaTarget() < 0, kept = pencil && pixels;
+    auto* model = qobject_cast<QStandardItemModel*>(combo->model());
+    for (const img::BlendMode m : {ColorBurn, LinearBurn, Screen, ColorDodge, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix, Exclusion, Behind, Clear})
+        if (!(kept && (m == Behind || m == Clear)))
+            if (auto* item = model ? model->item(combo->findData(static_cast<int>(m))) : nullptr) item->setEnabled(false);
+    return !kept;
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
+    bool pencilNormal = false;
+    if (documentTarget_) {
+        greyInRgb32(brush_.mode, *documentTarget_, false);
+        pencilNormal = greyInRgb32(pencil_.mode, *documentTarget_, true);
+    }
     if (documentTarget_) {
         const QSignalBlocker block(pencil_.mode); // le mode choisi reste celui de l'outil
         greyBlendModes(pencil_.mode, pencilGreyedModes(*documentTarget_));
     }
-    pencilTransparency_ = transparency;
+    pencilTransparency_ = transparency && !pencilNormal;
     showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
     setPaintModesEnabled(cloneMode_, transparency, colour);

@@ -217,13 +217,20 @@ struct FilterLayerEdit {
         if (view && *shown && (*shown)->filter == filter) view->showReady((*shown)->pixels, (*shown)->covered, false);
     }
 
-    void run(AdjustDialog& dlg, const std::function<FilterFn()>& fn, std::initializer_list<QWidget*> controls)
+    void run(AdjustDialog& dlg, const std::function<FilterFn()>& fn, const std::vector<QWidget*>& controls)
     {
         if (!creating) {
             size_t i = 0;
             for (QWidget* w : controls) {
-                const float v = filter.params.at(i++);
+                if (auto* swatch = dynamic_cast<ColorSwatch*>(w)) { // une couleur prend trois réglages
+                    std::array<float, 3> c{};
+                    for (float& x : c) x = filter.setting(i++);
+                    swatch->setColor(QColor::fromRgbF(c[0], c[1], c[2]));
+                    continue;
+                }
+                const float v = filter.setting(i++);
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) field->setValue(v);
+                else if (auto* whole = qobject_cast<QSpinBox*>(w)) whole->setValue(static_cast<int>(v));
                 else if (auto* combo = qobject_cast<QComboBox*>(w)) combo->setCurrentIndex(static_cast<int>(v));
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) button->setChecked(v != 0);
                 else if (qobject_cast<QGroupBox*>(w)) // un choix : le rang du bouton coché
@@ -233,8 +240,13 @@ struct FilterLayerEdit {
         const auto read = [&] {
             size_t i = 0;
             for (QWidget* w : controls) {
-                float& v = filter.params.at(i++);
+                if (auto* swatch = dynamic_cast<ColorSwatch*>(w)) {
+                    for (const float x : rgbOf(swatch->color())) filter.setting(i++) = x;
+                    continue;
+                }
+                float& v = filter.setting(i++);
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) v = static_cast<float>(field->value());
+                else if (auto* whole = qobject_cast<QSpinBox*>(w)) v = static_cast<float>(whole->value());
                 else if (auto* combo = qobject_cast<QComboBox*>(w)) v = static_cast<float>(combo->currentIndex());
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) v = button->isChecked() ? 1.f : 0.f;
                 else if (qobject_cast<QGroupBox*>(w)) {
@@ -307,7 +319,7 @@ int scaledRadius(int radius, double scale) { return std::max(1, static_cast<int>
 
 // Ouvre la boîte (aperçu par fn()) ; à OK, rend le filtre appliqué
 std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const QString& name, const std::function<Fn()>& fn,
-                                    FilterLayerEdit* layer = nullptr, std::initializer_list<QWidget*> controls = {})
+                                    FilterLayerEdit* layer = nullptr, const std::vector<QWidget*>& controls = {})
 {
     if (layer) {
         layer->run(dlg, fn, controls);
@@ -1221,7 +1233,7 @@ std::optional<LastFilter> runWind(QWidget* parent, Session* session)
     return configureWind(parent, session, nullptr);
 }
 
-std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureOilPaint(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     // La boîte de Photoshop : Pinceau (Stylisation, Propreté, Échelle, Détail des poils), Éclairage (Angle,
     // Brillance) ; valeurs par défaut de PhotoCraft
@@ -1255,7 +1267,7 @@ std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session)
             return Fn([o](img::FloatImage& px, int w, int h, int x0, int y0) { img::oilPaint(px, w, h, x0, y0, o); }, kLayer,
                       {img::FilterSamples::Together, [o](Px& px, Px& black, const DocColor& c, int w, int h, int x0, int y0) { img::oilPaint(px, black, c, w, h, x0, y0, o); }, {}});
         }, 64, kFullSizeOnly);
-    });
+    }, layer, {stylization, cleanliness, scale, bristle, lighting, angle, shine});
     if (r) {
         remember(QStringLiteral("oilStylization"), stylization->value());
         remember(QStringLiteral("oilCleanliness"), cleanliness->value());
@@ -1266,6 +1278,11 @@ std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session)
         remember(QStringLiteral("oilShine"), shine->value());
     }
     return r;
+}
+
+std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session)
+{
+    return configureOilPaint(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runExtrude(QWidget* parent, Session* session)
@@ -1350,7 +1367,7 @@ std::optional<img::DenoiseSpec> decodeDenoisePreset(const QByteArray& data)
     return d;
 }
 
-std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureReduceNoise(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     const auto title = QObject::tr("Réduction du bruit");
     AdjustDialog dlg(parent, session, title);
@@ -1361,7 +1378,7 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
     auto* advanced = new QRadioButton(QObject::tr("Avancé"));
     advanced->setObjectName("denoiseAdvanced");
     basic->setChecked(true);
-    const bool rgb = session->doc().color.format.mode == img::ColorMode::Rgb && !session->editingMask();
+    const bool rgb = layer || (session->doc().color.format.mode == img::ColorMode::Rgb && !session->editingMask());
     advanced->setEnabled(rgb);
     if (!rgb) advanced->setToolTip(QObject::tr("Les réglages par couche nécessitent une image RVB."));
     modesRow->addWidget(basic);
@@ -1466,7 +1483,8 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
         if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
             QMessageBox::warning(&dlg, title, QObject::tr("Impossible d'écrire %1").arg(path));
     });
-    dlg.showPane({}, true); // la boîte de Photoshop : l'aperçu à gauche
+    if (layer) basic->setChecked(true); // Avancé n'est coché que si le calque l'est
+    dlg.showPane(layer ? std::function<img::Document()>([layer] { return layer->before; }) : nullptr, true); // la boîte de Photoshop : l'aperçu à gauche
     dlg.resize(880, 550);
     const auto r = runFilter(dlg, session, title, [read] {
         const auto d = read();
@@ -1481,7 +1499,7 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
                            img::reduceNoise(px, w, h, x0, y0, s, c.format.mode == img::ColorMode::Lab);
                        }, img::ColorMode::Cmyk});
         }, 40);
-    });
+    }, layer, {strength, preserve, color, sharpen, jpeg, advanced, amount[0], keep[0], amount[1], keep[1], amount[2], keep[2]});
     if (r) {
         remember("denoiseStrength", strength->value());
         remember("denoisePreserve", preserve->value());
@@ -1491,6 +1509,11 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
         if (rgb) remember("denoiseChannels", encodeDenoisePreset(read()));
     }
     return r;
+}
+
+std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
+{
+    return configureReduceNoise(parent, session, nullptr);
 }
 
 img::Layer beforeSmartFilters(const img::Layer& layer)
@@ -1734,7 +1757,7 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasWidget* view)
+static std::optional<LastFilter> configureLensBlur(QWidget* parent, Session* session, CanvasWidget* view, FilterLayerEdit* layer)
 {
     // La boîte de Photoshop, dans son ordre : Aperçu, Carte de profondeur (Source, Distance focale du flou,
     // Inverser), Ouverture (Forme, Rayon, Courbure de la lame, Rotation), Spéculaires (Luminosité, Seuil), Bruit
@@ -1744,8 +1767,9 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
     // Garder les tuiles d'origine. Une seule carte à la fois est dépliée, à sa précision native.
     const auto original = session->paintTargetBeforePreview();
     std::vector<std::pair<QString, img::LayerMask>> maps;
-    if (const img::Layer* l = doc.activeLayer(); l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), img::mergedMask(*l->mask, doc.bounds()));
-    for (const img::AlphaChannel& c : doc.channels) maps.emplace_back(QString::fromStdString(c.name), c.plane);
+    // Un calque de filtre ne garde pas d'image : la carte y est seulement la transparence de ce qui est sous lui
+    if (const img::Layer* l = doc.activeLayer(); !layer && l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), img::mergedMask(*l->mask, doc.bounds()));
+    for (const img::AlphaChannel& c : layer ? std::vector<img::AlphaChannel>() : doc.channels) maps.emplace_back(QString::fromStdString(c.name), c.plane);
     std::shared_ptr<std::vector<float>> depthMap;
     int loaded = -1;
     const auto readDepth = [&](int src) {
@@ -1774,6 +1798,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
     sr->addWidget(accurate);
     sr->addStretch();
     dlg.addRow(speed);
+    speed->setVisible(!layer); // l'aperçu d'un calque suit déjà le zoom
     auto* source = new QComboBox;
     source->setObjectName(QStringLiteral("lensDepth"));
     source->addItem(QObject::tr("Aucun(e)"));
@@ -1818,7 +1843,13 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
         if (src <= 0) dlg.centerPane(p); // sans carte de profondeur, un clic place l'aperçu
         if (src <= 0 || !doc.bounds().contains(p.x(), p.y())) return;
         float depth = 0;
-        if (src == 1) {
+        if (src == 1 && layer) {
+            img::Document below = layer->trial;
+            below.layer(layer->index).visible = false;
+            uint8_t px[4] = {};
+            below.composite({p.x(), p.y(), 1, 1}, px, 4);
+            depth = px[3] / 255.f;
+        } else if (src == 1) {
             if (!original) return;
             depth = original->pixelAt(p.x(), p.y()).a / 255.f;
         } else {
@@ -1841,7 +1872,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
         QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     for (QAbstractButton* b : std::initializer_list<QAbstractButton*>{invert, gaussian, mono})
         QObject::connect(b, &QAbstractButton::toggled, &dlg, &AdjustDialog::changed);
-    const uint32_t seed = filterSeed();
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const auto build = [&](bool preview) {
         img::LensSpec l;
         if (preview && faster->isChecked() && view && doc.filterMargin() < 0)
@@ -1882,7 +1913,8 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
         });
     };
     dlg.setPreviewFilter([&] { return makeFilter(session, build(true)); });
-    const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [&] { return build(false); });
+    const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [&] { return build(false); }, layer,
+                             {radius, shape, curvature, rotation, source, focal, invert, brightness, threshold, noise, gaussian, mono});
     if (r) {
         remember(QStringLiteral("lensBlades"), shape->currentIndex() + 3);
         remember(QStringLiteral("lensRadius"), radius->value());
@@ -1895,6 +1927,11 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
         remember(QStringLiteral("lensMono"), mono->isChecked() ? 1 : 0);
     }
     return r;
+}
+
+std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasWidget* view)
+{
+    return configureLensBlur(parent, session, view, nullptr);
 }
 
 struct LastDisplacement {
@@ -2334,7 +2371,7 @@ std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureCustom(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Personnalisé"));
     // Grille 5 × 5 des coefficients (0 : sans effet)
@@ -2421,6 +2458,8 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
             QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Impossible d'écrire %1").arg(path));
     });
+    std::vector<QWidget*> settings{scale, offset};
+    settings.insert(settings.end(), cells.begin(), cells.end());
     const auto r = runFilter(dlg, session, QObject::tr("Personnalisé"), [cells, scale, offset] {
         std::array<float, 25> k{};
         for (size_t i = 0; i < 25; ++i) k[i] = static_cast<float>(cells[i]->value());
@@ -2429,7 +2468,7 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
             return Fn([k, sc, off](img::FloatImage& px, int w, int h, int, int) { img::customKernel(px, w, h, k, sc, off, true); }, kLayer,
                       img::perChannel([k, sc, off](Px& px, int w, int h, int, int, int) { img::customKernel(px, w, h, k, sc, off); }, true));
         }, 3, kFullSizeOnly);
-    });
+    }, layer, settings);
     if (r) {
         QList<QVariant> list;
         for (QSpinBox* f : cells) list << f->value();
@@ -2438,6 +2477,11 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
         remember(QStringLiteral("customOffset"), offset->value());
     }
     return r;
+}
+
+std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
+{
+    return configureCustom(parent, session, nullptr);
 }
 
 static std::optional<LastFilter> configureHsbHsl(QWidget* parent, Session* session, FilterLayerEdit* layer)
@@ -2482,13 +2526,23 @@ std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session)
     return configureCrystallize(parent, session, nullptr);
 }
 
-std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, const QColor& background)
+static std::optional<LastFilter> configurePointillize(QWidget* parent, Session* session, const QColor& background, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Pointillisme"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 3, 300, remembered(QStringLiteral("pointillizeCell"), 5), 0, QString());
-    const uint32_t seed = filterSeed();
-    const std::array<float, 3> bg = rgbOf(background);
-    const auto r = runFilter(dlg, session, QObject::tr("Pointillisme"), [cell, seed, bg] {
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
+    // Le calque garde sa couleur : celle de l'arrière-plan à sa création, à changer ici
+    ColorSwatch* ground = nullptr;
+    std::vector<QWidget*> settings{cell};
+    if (layer) {
+        const auto c = [&](size_t i) { return layer->filter.setting(i); };
+        ground = new ColorSwatch(QColor::fromRgbF(c(1), c(2), c(3)), [&dlg] { dlg.changed(); });
+        ground->setObjectName(QStringLiteral("pointillizeGround"));
+        dlg.addRow(QObject::tr("Couleur du fond :"), ground);
+        settings.push_back(ground);
+    }
+    const auto r = runFilter(dlg, session, QObject::tr("Pointillisme"), [cell, seed, ground, background] {
+        const std::array<float, 3> bg = rgbOf(ground ? ground->color() : background);
         const double size = cell->value();
         return scalable([size, seed, bg](double scale) {
             const float c = static_cast<float>(size * scale);
@@ -2500,9 +2554,14 @@ std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, cons
                            if (!black.empty()) img::pointillize(black, w, h, x0, y0, c, seed, ink, true);
                        }, {}});
         }, static_cast<int>(std::ceil(2 * size)) + 2, 2.5 / size);
-    });
+    }, layer, settings);
     if (r) remember(QStringLiteral("pointillizeCell"), cell->value());
     return r;
+}
+
+std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, const QColor& background)
+{
+    return configurePointillize(parent, session, background, nullptr);
 }
 
 static std::optional<LastFilter> configureMezzotint(QWidget* parent, Session* session, FilterLayerEdit* layer)
@@ -2532,7 +2591,7 @@ std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
     return configureMezzotint(parent, session, nullptr);
 }
 
-std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureColorHalftone(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Demi-teintes couleur"));
     auto* radius = new QSpinBox;
@@ -2547,7 +2606,8 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
     const int defaults[4] = {108, 162, 90, 45};
     std::array<QSpinBox*, 4> angles{};
     const auto format = session->doc().color.format;
-    const auto names = colorChannelNames(session->grayTarget() || format.colors() == 1 ? img::ColorMode::Grayscale
+    const auto names = colorChannelNames(layer ? img::ColorMode::Rgb // un calque de filtre travaille en RVB
+                                         : session->grayTarget() || format.colors() == 1 ? img::ColorMode::Grayscale
                                          : format.mode == img::ColorMode::Cmyk ? img::ColorMode::Cmyk : img::ColorMode::Rgb);
     for (int c = 0; c < 4; ++c) {
         auto* f = new QSpinBox;
@@ -2584,12 +2644,17 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
             };
             return Fn([r, a](Px& px, int w, int h, int x0, int y0) { img::colorHalftone(px, w, h, r, a.data(), x0, y0); }, kLayer, exact);
         }, 2 * radius->value() + 4, 4.0 / rv);
-    });
+    }, layer, {radius, angles[0], angles[1], angles[2], angles[3]});
     if (r) {
         remember(QStringLiteral("halftoneRadius"), radius->value());
         for (int c = 0; c < 4; ++c) remember(QStringLiteral("halftoneAngle%1").arg(c + 1), angles[static_cast<size_t>(c)]->value());
     }
     return r;
+}
+
+std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
+{
+    return configureColorHalftone(parent, session, nullptr);
 }
 
 namespace {
@@ -2764,7 +2829,7 @@ std::optional<LastFilter> runZigZag(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runSmartBlur(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureSmartBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou optimisé"));
     QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon"), 0.1, 100, remembered(QStringLiteral("smartBlurRadius"), 3), 1);
@@ -2790,7 +2855,7 @@ std::optional<LastFilter> runSmartBlur(QWidget* parent, Session* session)
                            img::smartBlur(px, black, c.format, w, h, r, t, q, m);
                        }});
         }, static_cast<int>(2 * rv) + 8, 1.0 / std::max(1.f, rv));
-    });
+    }, layer, {radius, threshold, quality, mode});
     if (r) {
         remember(QStringLiteral("smartBlurRadius"), radius->value());
         remember(QStringLiteral("smartBlurThreshold"), threshold->value());
@@ -2798,6 +2863,11 @@ std::optional<LastFilter> runSmartBlur(QWidget* parent, Session* session)
         remember(QStringLiteral("smartBlurMode"), mode->currentIndex());
     }
     return r;
+}
+
+std::optional<LastFilter> runSmartBlur(QWidget* parent, Session* session)
+{
+    return configureSmartBlur(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QColor& foreground, const QColor& background)
@@ -3421,7 +3491,7 @@ bool runFrequencySeparation(QWidget* parent, Session* session)
     return done;
 }
 
-void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index)
+void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index, const QColor& background)
 {
     using enum img::FilterLayer::Kind;
     const img::Document before = session->doc();
@@ -3429,6 +3499,11 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
     if (!creating && (index >= before.layerCount() || !before.layer(index).filterLayer)) return;
     img::FilterLayer filter = creating ? img::FilterLayer{kind} : *before.layer(index).filterLayer;
     if (creating && filter.seeded()) filter.seed = QRandomGenerator::global()->generate();
+    if (creating) {
+        filter.more.resize(img::FilterLayer::moreCount(kind));
+        if (kind == Pointillize)
+            for (size_t i = 0; const float v : rgbOf(background)) filter.setting(++i) = v;
+    }
     img::Document trial = before;
     if (creating) {
         index = trial.addLayer(name.toStdString(), std::make_shared<const img::FilterLayer>(filter));
@@ -3457,6 +3532,13 @@ void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind ki
     case TraceContour: configureTraceContour(parent, session, &edit); break;
     case Wind: configureWind(parent, session, &edit); break;
     case HsbHsl: configureHsbHsl(parent, session, &edit); break;
+    case SmartBlur: configureSmartBlur(parent, session, &edit); break;
+    case Custom: configureCustom(parent, session, &edit); break;
+    case ColorHalftone: configureColorHalftone(parent, session, &edit); break;
+    case Pointillize: configurePointillize(parent, session, background, &edit); break;
+    case ReduceNoise: configureReduceNoise(parent, session, &edit); break;
+    case OilPaint: configureOilPaint(parent, session, &edit); break;
+    case LensBlur: configureLensBlur(parent, session, nullptr, &edit); break;
     case Displace:
         if (const QString refusal = configureDisplaceLayer(parent, session, edit); !refusal.isEmpty()) QMessageBox::warning(parent, QObject::tr("Imagine"), refusal);
         break;

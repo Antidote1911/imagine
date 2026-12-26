@@ -291,6 +291,7 @@ public:
     bool hasTextSelection() const { return text_ && text_->caret != text_->anchor; }
     img::TextContent selectedText() const; // les caractères sélectionnés et leurs styles ; sans sélection, celui d'avant le point d'insertion
     void toggleTextStyle(uint8_t bit);
+    void pendTextStyle(uint8_t bit);
     std::string realStyleFor(bool bold) const; // Faux gras… (CharStyle::Style) : à la sélection, sinon à tout le texte
     void copyText(bool cut);
     void pasteStyledText(); // avec ses styles s'il vient d'un texte d'imagine

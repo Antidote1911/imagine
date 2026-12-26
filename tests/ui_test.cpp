@@ -66,6 +66,7 @@
 #include "textstylespanel.h"
 #include "actionspanel.h"
 #include "batchdialog.h"
+#include "typefields.h"
 #include "typetaskbar.h"
 #include "core/smartadjustment.h"
 #include "core/renderart.h"
@@ -2722,7 +2723,9 @@ private slots:
             QStringLiteral("other.minimum"), QStringLiteral("other.maximum"), QStringLiteral("distort.displace"),
             QStringLiteral("pixelate.facet"), QStringLiteral("pixelate.fragment"), QStringLiteral("pixelate.crystallize"), QStringLiteral("pixelate.mezzotint"),
             QStringLiteral("stylize.diffuse"), QStringLiteral("stylize.traceContour"), QStringLiteral("stylize.wind"), QStringLiteral("other.hsbHsl"),
-            QStringLiteral("video.ntscColors")
+            QStringLiteral("video.ntscColors"),
+            QStringLiteral("blur.smartBlur"), QStringLiteral("other.custom"), QStringLiteral("pixelate.colorHalftone"), QStringLiteral("pixelate.pointillize"),
+            QStringLiteral("noise.reduceNoise"), QStringLiteral("stylize.oilPaint"), QStringLiteral("blur.lensBlur")
         };
         QCOMPARE(commands.size(), int(img::FilterLayer::Kind::Count));
         for (int i = 0; i < commands.size(); ++i) {
@@ -2780,6 +2783,64 @@ private slots:
         w.command(QStringLiteral("layer.layerContentOptions"))->trigger();
         const auto changed = d.layer(1).filterLayer;
         QVERIFY(changed && changed->params[0] == 2 && changed->params[1] == 1 && changed->seed == wind->seed);
+        s->undo();
+        s->undo();
+
+        QString suffix;
+        // Plus de trois réglages : chacun se relit dans sa commande et se modifie seul. La boîte est d'abord lue, puis réglée.
+        const auto revise = [&](const std::function<void(QDialog*)>& set) {
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                opened = true;
+                set(dlg);
+                dlg->accept();
+            });
+            w.command(d.layerCount() == 1 ? QStringLiteral("layer.newFilterLayer.") + suffix : QStringLiteral("layer.layerContentOptions"))->trigger();
+            return opened;
+        };
+        const auto filter = [&] { return *d.layer(1).filterLayer; };
+        suffix = QStringLiteral("other.custom");
+        QVERIFY(revise([](QDialog* dlg) {
+            for (int i = 0; i < 25; ++i) dlg->findChild<QSpinBox*>(QStringLiteral("kernel%1").arg(i))->setValue(i - 12);
+            dlg->findChild<QSpinBox*>(QStringLiteral("kernel25"))->setValue(7);
+            dlg->findChild<QSpinBox*>(QStringLiteral("kernel26"))->setValue(128);
+        }));
+        QVERIFY(filter().params == (std::array<float, 3>{7, 128, -12}) && filter().more.front() == -11 && filter().more.back() == 12);
+        QVERIFY(revise([](QDialog* dlg) { dlg->findChild<QSpinBox*>(QStringLiteral("kernel24"))->setValue(99); }));
+        QVERIFY(filter().params == (std::array<float, 3>{7, 128, -12}) && filter().more.front() == -11 && filter().more.back() == 99);
+        s->undo();
+        s->undo();
+        suffix = QStringLiteral("pixelate.pointillize");
+        w.tools().background = QColor(0, 51, 255);
+        QVERIFY(revise([](QDialog*) {}));
+        QVERIFY(filter().params[1] == 0 && std::abs(filter().params[2] - 0.2f) < 1e-4f && filter().more[0] == 1);
+        w.tools().background = Qt::white; // le calque garde la sienne
+        const uint32_t dots = filter().seed;
+        QVERIFY(revise([](QDialog* dlg) { static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("pointillizeGround")))->setColor(QColor(255, 51, 255)); }));
+        QVERIFY(filter().params[1] == 1 && std::abs(filter().params[2] - 0.2f) < 1e-4f && filter().seed == dots && dots);
+        s->undo();
+        s->undo();
+        suffix = QStringLiteral("noise.reduceNoise");
+        QVERIFY(revise([](QDialog* dlg) {
+            dlg->findChild<QRadioButton*>(QStringLiteral("denoiseAdvanced"))->setChecked(true);
+            dlg->findChild<QSpinBox*>(QStringLiteral("denoiseAmount2"))->setValue(8);
+        }));
+        QVERIFY(filter().more[2] == 1 && filter().more[7] == 8 && filter().more[8] == 60);
+        QVERIFY(revise([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>(QStringLiteral("denoiseSharpen"))->setValue(80); }));
+        QVERIFY(filter().more[0] == 80 && filter().more[2] == 1 && filter().more[7] == 8);
+        s->undo();
+        s->undo();
+        suffix = QStringLiteral("blur.lensBlur");
+        QVERIFY(revise([](QDialog* dlg) {
+            auto* source = dlg->findChild<QComboBox*>(QStringLiteral("lensDepth"));
+            QCOMPARE(source->count(), 2); // pas de masque ni de couche alpha : le calque n'en garderait pas l'image
+            source->setCurrentIndex(1);
+            dlg->findChild<QComboBox*>(QStringLiteral("lensShape"))->setCurrentIndex(0);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lensFocal"))->setValue(77);
+        }));
+        QVERIFY(filter().params[1] == 0 && filter().more[1] == 1 && filter().more[2] == 77 && filter().seed);
     }
 
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK
@@ -11245,8 +11306,22 @@ private slots:
         QCOMPARE(panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneOffsetX"))->value(), -50.0);
         s->undo();
         // L à 200 % : la source est lue deux fois moins loin ; en +14, on lit 27 (bleu)
-        panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneWidth"))->setValue(200);
+        auto* width = panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneWidth"));
+        auto* height = panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneHeight"));
+        auto* link = panel->findChild<QToolButton*>(QStringLiteral("cloneLink"));
+        QVERIFY(height && link && link->isChecked()); // liées au départ, et égales (PhotoCraft #27606)
+        link->click();
+        width->setValue(70);
+        height->setValue(120);
+        QCOMPARE(c.slot().width, 70.0);
+        QCOMPARE(c.slot().height, 120.0);
+        link->click(); // lier donne à la hauteur la valeur de la largeur
+        QCOMPARE(c.slot().height, 70.0);
+        height->setValue(60);
+        QCOMPARE(c.slot().width, 60.0);
+        width->setValue(200);
         QCOMPARE(c.slot().width, 200.0);
+        QCOMPARE(c.slot().height, 200.0);
         c.slot().source = QPointF(20, 30);
         img::Rgba8 got{};
         {
@@ -47921,6 +47996,18 @@ private slots:
             QCOMPARE(alerts, kept == 60 ? 0 : 1);
         }
         QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->text), QStringLiteral("Lorem")); // Entrée n'écrit pas dans le texte
+        {
+            // Le corps de la barre d'options s'arrondit au centième avant le contrôle des bornes (PhotoCraft #28398)
+            QComboBox box;
+            box.setEditable(true);
+            const auto read = [&](double v, int kind) {
+                box.setEditText(QLocale().toString(v, 'f', 3));
+                return TypeFields::Units{kind, 72}.readSize(&box, true);
+            };
+            QCOMPARE(read(12.345, 0).points.value(), 12.35);
+            QVERIFY(read(0.006, 0).points == 0.01 && read(0.006, 0).warning.isEmpty() && !read(0, 0).warning.isEmpty());
+            QCOMPARE(read(12.345, 1).points.value(), 12.345);
+        }
         canvas->setFocus();
         bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->click();
         QCOMPARE(s->doc().activeLayer()->text->align, img::TextContent::Align::Center);
@@ -49723,6 +49810,28 @@ private slots:
         QTest::keyClicks(canvas, QStringLiteral("z"));
         QCOMPARE(text().styleAt(1).size, 30.f);
         key(Qt::Key_Backspace, {});
+        // Les touches de style y vont aussi aux seuls caractères tapés ensuite (PhotoCraft #28585)
+        {
+            using S = img::CharStyle;
+            const std::pair<QList<Qt::Key>, uint8_t> cases[] = {{{Qt::Key_B}, S::FauxBold}, {{Qt::Key_I}, S::FauxItalic}, {{Qt::Key_U}, S::Underline},
+                                                            {{Qt::Key_K}, S::AllCaps}, {{Qt::Key_Slash}, S::Strikethrough},
+                                                            {{Qt::Key_B, Qt::Key_U}, uint8_t(S::FauxBold | S::Underline)}, {{Qt::Key_B, Qt::Key_B}, uint8_t(0)}};
+            const img::TextContent before = text();
+            for (const auto& [keys, styles] : cases) {
+                canvas->setTextCaret(1);
+                for (const Qt::Key k : keys) key(k, ctrl | shift);
+                QVERIFY(text() == before);
+                QCOMPARE(w.tools().text.styles, styles);
+                QTest::keyClicks(canvas, QStringLiteral("zz"));
+                QCOMPARE(text().styleAt(0).styles, uint8_t(0));
+                QCOMPARE(text().styleAt(1).styles, styles);
+                QCOMPARE(text().styleAt(2).styles, styles);
+                QCOMPARE(text().styleAt(3).styles, uint8_t(0));
+                key(Qt::Key_Backspace, {});
+                key(Qt::Key_Backspace, {});
+                QVERIFY(text() == before);
+            }
+        }
         // Crénage de la paire, à partir de celui de la police (Inter resserre AV)
         canvas->setTextCaret(1);
         const int metric = pairKerning(*layoutText(text()), canvas->editedText(), 0);
@@ -51967,6 +52076,41 @@ private slots:
         };
         QTRY_VERIFY(!offers(img::BlendMode::Hue));
         QVERIFY(offers(img::BlendMode::Multiply) && offers(img::BlendMode::Behind));
+
+        // En RVB 32 bits, le Crayon garde Derrière et Effacer sur les pixels d'un calque, le Pinceau non (#28568)
+        CanvasWidget* light = w.newDocument(20, 20, true);
+        QVERIFY(img::convertDepth(light->session()->doc(), img::SampleType::F32, false, "Fond", "Fusion"));
+        light->session()->addLayer();
+        light->session()->commit(QStringLiteral("Mode"));
+        QTRY_VERIFY(!offers(img::BlendMode::Screen));
+        QVERIFY(offers(img::BlendMode::Behind) && offers(img::BlendMode::Clear) && offers(img::BlendMode::Multiply));
+        w.setTool(Tool::Brush);
+        QTRY_VERIFY(!offers(img::BlendMode::Behind));
+        QVERIFY(!offers(img::BlendMode::Clear) && !offers(img::BlendMode::Screen) && offers(img::BlendMode::Multiply));
+        {
+            // Opacité et Flux : le signe décimal de la région se garde, l'autre et les lettres se perdent (#28391)
+            QSpinBox* opacity = nullptr;
+            for (auto* box : w.findChild<OptionsBar*>()->findChildren<QSpinBox*>())
+                if (!opacity && box->isVisible() && box->suffix() == QStringLiteral(" %")) opacity = box;
+            QVERIFY(opacity);
+            const auto typed = [&](const QLocale& region, const QString& text) {
+                opacity->setLocale(region);
+                opacity->setValue(50);
+                opacity->setFocus();
+                opacity->selectAll();
+                QTest::keyClicks(opacity, text);
+                QTest::keyClick(opacity, Qt::Key_Return);
+                return opacity->value();
+            };
+            const QLocale comma(QLocale::French, QLocale::France), dot(QLocale::English, QLocale::UnitedStates);
+            QCOMPARE(typed(comma, QStringLiteral("5,5")), 6);
+            QCOMPARE(typed(comma, QStringLiteral("5.5")), 55);
+            QCOMPARE(typed(dot, QStringLiteral("5.5")), 6);
+            QCOMPARE(typed(dot, QStringLiteral("5,5")), 55);
+            QCOMPARE(typed(comma, QStringLiteral("a7b")), 7);
+            QCOMPARE(w.tools().brush.opacity, 0.07f);
+            opacity->setValue(100);
+        }
     }
 
     // Ce que garde un outil prédéfini : le dégradé, le motif du Pot de peinture, la forme personnalisée
@@ -52189,6 +52333,18 @@ private slots:
         QVERIFY(d.layer(2).adjustment->kind == img::Adjustment::Kind::Curves);
         s->setActiveLayer(1);
         QCOMPARE(kind->currentText(), QStringLiteral("Niveaux"));
+        {
+            // Sans calque actif, « Choisir un objet » s'éteint et se grise dans les deux barres (PhotoCraft #28456)
+            auto* object = w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushChooseObject"));
+            object->click();
+            QVERIFY(w.tools().adjustmentBrush.chooseObject);
+            s->deselectLayers();
+            QTRY_VERIFY(!object->isEnabled());
+            QVERIFY(!w.tools().adjustmentBrush.chooseObject && !object->isChecked());
+            if (auto* task = w.findChild<QToolButton*>(QStringLiteral("adjustmentTaskObject"))) QVERIFY(!task->isEnabled() && !task->isChecked());
+            s->setActiveLayer(1);
+            QTRY_VERIFY(object->isEnabled());
+        }
         // Incrustation : les zones révélées du masque actif teintées (affichage seulement)
         auto* overlay = w.findChild<QCheckBox*>(QStringLiteral("adjustmentBrushOverlay"));
         QVERIFY(overlay);
@@ -71135,7 +71291,7 @@ private slots:
         QCOMPARE(refused(open(Rgb, D::U8)), QStringList());
         QCOMPARE(refused(open(Rgb, D::U16)), QStringList());
         QCOMPARE(refused(open(Rgb, D::F32)), (QStringList{"vibrance", "invert", "threshold"}));
-        QCOMPARE(refused(open(Grayscale, D::U8)), (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer"}));
+        QCOMPARE(refused(open(Grayscale, D::U8)), (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer", "blackWhite"}));
         {
             // Le menu du panneau Calques grise les mêmes et dit pourquoi (PhotoCraft #26481)
             QMenu* menu = w.findChild<LayersPanel*>()->adjustmentMenu();
@@ -71147,10 +71303,10 @@ private slots:
                 greyed += !a->isEnabled();
                 QCOMPARE(a->toolTip().contains(QStringLiteral("mode colorimétrique")), !a->isEnabled());
             }
-            QCOMPARE(greyed, 4);
+            QCOMPARE(greyed, 5);
         }
-        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance"}));
-        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer"}));
+        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "blackWhite"}));
+        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "blackWhite"}));
 
         auto* tones = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
         auto* solid = w.command(QStringLiteral("layer.newFillLayer.solidColor"));
@@ -88857,7 +89013,7 @@ private slots:
         QCOMPARE(int(grays.size()), 5);
         QCOMPARE(w.findChildren<CanvasWidget*>().size(), open + 4);
         titles.sort();
-        QCOMPARE(titles, (QStringList{QStringLiteral("encres_C"), QStringLiteral("encres_J"), QStringLiteral("encres_M"), QStringLiteral("encres_N"), QStringLiteral("encres_Ton direct 1")}));
+        QCOMPARE(titles, (QStringList{QStringLiteral("encres_Cyan"), QStringLiteral("encres_Jaune"), QStringLiteral("encres_Magenta"), QStringLiteral("encres_Noir"), QStringLiteral("encres_Ton direct 1")}));
         QTRY_COMPARE(names(), QStringList{QStringLiteral("Gris")});
         // Fusionner en RVB : les trois premiers, deux choix identiques refusés
         QTimer::singleShot(0, [] {

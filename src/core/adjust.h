@@ -189,6 +189,11 @@ Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, con
 std::array<float, 3> srgbToLab(const float c[3]);
 std::array<float, 3> labToSrgb(const float lab[3]);
 
+// « Simuler » d'une Courbe de transfert de dégradé 8 bits (PhotoCraft #14700) : bruit fixe de -0,69 à 0,69 par pixel du
+// document, et son amplitude en niveaux selon la pente du dégradé (niveaux de sortie par niveau d'entrée)
+float gradientMapNoise(int x, int y);
+float gradientMapNoiseAmplitude(float slope);
+
 // Le réglage préparé une fois (tables), puis appliqué à des lignes de pixels prémultipliés en place ; docX, docY :
 // position du premier pixel dans le document (tramage)
 struct PreparedAdjustment;

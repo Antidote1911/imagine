@@ -30,6 +30,7 @@ struct FilterLayer {
         Emboss, FindEdges, Solarize, HighPass, Minimum, Maximum,
         Displace,
         Facet, Fragment, Crystallize, Mezzotint, Diffuse, TraceContour, Wind, HsbHsl, NtscColors,
+        SmartBlur, Custom, ColorHalftone, Pointillize, ReduceNoise, OilPaint, LensBlur,
         Count
     };
     Kind kind = Kind::Blur;
@@ -43,6 +44,19 @@ struct FilterLayer {
     // Dispersion : la carte et son lien vers un calque (échelles dans params) ; vide : ce qui se trouve sous le calque. La
     // place de la carte se compte depuis celle du calque.
     std::shared_ptr<const Displacement> displacement;
+
+    // La suite de params, pour les filtres de plus de trois réglages (moreCount), dans l'ordre :
+    // Flou optimisé : rayon, seuil, qualité, mode ; Personnalisé : échelle, décalage, 25 coefficients par lignes
+    // Demi-teintes couleur : rayon, angles des quatre couches (la dernière ne sert pas en RVB)
+    // Pointillisme : cellule, couleur du fond (RVB affiché, de 0 à 1)
+    // Réduction du bruit : intensité, détails, couleur, accentuation, JPEG, Avancé, puis intensité et détails de chaque couche
+    // Peinture à l'huile : stylisation, propreté, échelle, poils, éclairage, angle, brillance
+    // Flou de l'objectif : rayon, forme (0 : triangle), courbure, rotation, source (1 : transparence), distance focale,
+    // inverser, luminosité, seuil, bruit, gaussien, monochromatique
+    std::vector<float> more{};
+    static size_t moreCount(Kind kind);
+    float& setting(size_t i) { return i < params.size() ? params[i] : more.at(i - params.size()); }
+    float setting(size_t i) const { return i < params.size() ? params[i] : more.at(i - params.size()); }
 
     bool operator==(const FilterLayer&) const = default;
     bool configurable() const;

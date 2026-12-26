@@ -27,7 +27,8 @@ struct Units {
     QString format(double points) const;
     void choices(QComboBox* box, int first, double maximum) const;
     std::optional<double> readLength(const QComboBox* box) const;
-    SizeEntry readSize(const QComboBox* box) const;
+    // cents : au centième de point avant le contrôle des bornes, comme le montre la barre d'options (PhotoCraft #28398)
+    SizeEntry readSize(const QComboBox* box, bool cents = false) const;
     SizeEntry outOfRange(double points = 0, double low = 0.01, double high = 1296) const; // la borne la plus proche et son alerte
     bool operator==(const Units&) const = default;
 };

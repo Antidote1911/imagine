@@ -6293,6 +6293,41 @@ static void testSymmetry()
         CHECK(off == 0);
         CHECK(*std::ranges::max_element(right) > 0);
     }
+    {
+        // Le Crayon en Forme double : un pixel peint ou non, même avec une seconde pointe douce (PhotoCraft #33045)
+        const auto painted = [&](MaskMode mode, float opacity) {
+            BrushSettings p;
+            p.size = 40;
+            p.hardness = 1;
+            p.aliased = true;
+            p.spacing = 0.25f;
+            p.opacity = opacity;
+            p.dualBrush.enabled = true;
+            p.dualBrush.size = 25;
+            p.dualBrush.hardness = 0;
+            p.dualBrush.spacing = 0.25f;
+            p.dualBrush.mode = mode;
+            Plane plane;
+            BrushStroke s(plane, p, {0, 0, 0, 255}, false, {0, 0, 260, 60});
+            s.begin(30.5f, 30.5f, 1);
+            s.lineTo(230.5f, 30.5f, 1);
+            int count = 0, level = -1;
+            for (int y = 0; y < 60; ++y)
+                for (int x = 0; x < 260; ++x) {
+                    const int a = plane.pixels.pixel(x, y).a;
+                    if (!a) continue;
+                    if (level < 0) level = a;
+                    CHECK(a == level);
+                    ++count;
+                }
+            CHECK(std::abs(level - opacity * 255) <= 1);
+            return count;
+        };
+        const int multiply = painted(MaskMode::Multiply, 1);
+        CHECK(std::abs(multiply / 4304.0 - 1) < 0.1); // 4304 pixels dans Photoshop
+        CHECK(multiply < painted(MaskMode::ColorBurn, 1));
+        CHECK(painted(MaskMode::Multiply, 0.3f) == multiply);
+    }
     // D'après un tracé en coude : les points reflétés, et le trait droit entre eux ; de même par mirrorTo
     Path elbow;
     Subpath corner;
@@ -10961,11 +10996,48 @@ static void testBackground()
 static void testSelectModify()
 {
     const Mask rect = Mask::rect(50, 50, {10, 10, 10, 10});
-    // Dilater de 2 : deux pixels de plus de chaque côté, coins arrondis
+    // Dilater de 2 : deux pixels de plus de chaque côté, coins coupés à 45 degrés sans gris
     const Mask big = expandSelection(rect, 2, false);
     CHECK((big.bounds() == Rect{8, 8, 14, 14}));
     CHECK(big.at(8, 15) == 255 && big.at(7, 15) == 0);
-    CHECK(big.at(8, 8) > 0 && big.at(8, 8) < 128);
+    CHECK(big.at(8, 8) == 0 && big.at(9, 8) == 255 && big.at(8, 9) == 255);
+    {
+        // Comptes de pixels relevés par PhotoCraft (#26982), et la règle appliquée pixel par pixel sur des valeurs quelconques
+        const Mask box = Mask::rect(400, 300, {100, 100, 200, 100}), dot = Mask::rect(400, 300, {200, 150, 1, 1});
+        const auto counts = [](const Mask& m) {
+            std::pair<int, int> n{};
+            for (int y = 0; y < m.height(); ++y)
+                for (int x = 0; x < m.width(); ++x) n.first += m.at(x, y) >= 128, n.second += m.at(x, y) > 0 && m.at(x, y) < 255;
+            return n;
+        };
+        for (const auto& [r, n] : {std::pair{1, 20604}, {2, 21212}, {3, 21832}, {4, 22452}, {5, 23088}, {7, 24372}, {10, 26340}, {15, 29788}, {25, 37188}, {50, 58700}})
+            CHECK((counts(expandSelection(box, r, true)) == std::pair{n, 0}));
+        CHECK(counts(expandSelection(dot, 1, true)).first == 9 && counts(expandSelection(dot, 3, true)).first == 45);
+        std::vector<uint8_t> v(41 * 33);
+        uint32_t seed = 11;
+        for (uint8_t& p : v) {
+            seed = seed * 1664525 + 1013904223;
+            p = (seed >> 24) < 6 ? static_cast<uint8_t>(seed >> 8) : static_cast<uint8_t>((seed >> 16) % 9);
+        }
+        const Mask noisy = Mask::fromBytes(41, 33, v.data(), 41);
+        for (const bool bounds : {false, true})
+            for (int r = 1; r <= 9; ++r) {
+                const Mask out = expandSelection(noisy, r, bounds);
+                bool same = true;
+                for (int y = 0; y < 33; ++y)
+                    for (int x = 0; x < 41; ++x) {
+                        int most = 0;
+                        for (int dy = -r; dy <= r; ++dy)
+                            for (int dx = -r; dx <= r; ++dx) {
+                                if (std::abs(dx) + std::abs(dy) > r + (r + 1) / 2) continue;
+                                const bool inside = x + dx >= 0 && y + dy >= 0 && x + dx < 41 && y + dy < 33;
+                                if (inside || !bounds) most = std::max(most, int(noisy.at(std::clamp(x + dx, 0, 40), std::clamp(y + dy, 0, 32))));
+                            }
+                        same = same && out.at(x, y) == most;
+                    }
+                CHECK(same);
+            }
+    }
     // Contracter de 2
     const Mask small = contractSelection(rect, 2, false);
     CHECK((small.bounds() == Rect{12, 12, 6, 6}));
@@ -11499,6 +11571,68 @@ static void testAdjustments()
     a.reverse = false;
     a.gradientStops = {{0, {1, 0, 0}}, {1, {1, 1, 0}}};
     CHECK((run(a, {255, 255, 255, 255}) == Rgba8{255, 255, 0, 255}) && (run(a, {0, 0, 0, 255}) == Rgba8{255, 0, 0, 255}));
+    {
+        // Simuler en 8 bits (PhotoCraft #14700) : bruit fixe dosé par la pente, au compte des écarts relevé par PhotoCraft sur
+        // une rampe de 256 × 6, noir → blanc en lumière linéaire
+        Adjustment g;
+        g.kind = K::GradientMap;
+        g.gradientStops.clear();
+        for (int k = 0; k <= 96; ++k) {
+            const float t = static_cast<float>(k) / 96, v = t <= .0031308f ? t * 12.92f : 1.055f * std::pow(t, 1 / 2.4f) - .055f;
+            g.gradientStops.push_back({t, {v, v, v}});
+        }
+        Adjustment dithered = g;
+        dithered.dither = true;
+        const AdjustmentRows plainRows(g), noisyRows(dithered);
+        std::vector<Rgba8> plain, noisy;
+        const auto ramp = [](int x, int y) {
+            const auto u = static_cast<uint8_t>(x), back = static_cast<uint8_t>(255 - x);
+            const std::array<Rgba8, 6> row{{{u, u, u, 255}, {u, 0, 0, 255}, {0, u, 0, 255}, {0, 0, u, 255}, {255, u, 0, 255}, {u, back, 128, 255}}};
+            return row[static_cast<size_t>(y)];
+        };
+        for (int y = 0; y < 6; ++y)
+            for (int x = 0; x < 256; ++x) plain.push_back(ramp(x, y));
+        noisy = plain;
+        for (int y = 0; y < 6; ++y) {
+            plainRows.apply(&plain[static_cast<size_t>(y) * 256].r, 256, 0, y);
+            noisyRows.apply(&noisy[static_cast<size_t>(y) * 256].r, 256, 0, y);
+        }
+        std::array<int, 16> counts{};
+        for (size_t i = 0; i < plain.size(); ++i) ++counts[static_cast<size_t>(std::min(std::abs(plain[i].r - noisy[i].r), 15))];
+        const std::array<int, 6> want{700, 672, 121, 23, 16, 4};
+        // Un peu plus large que ses 10 % : la luminosité se lit ici au niveau entier
+        for (size_t i = 0; i < 6; ++i) CHECK(std::abs(counts[i] - want[i]) <= std::max(want[i] / 7, 4));
+        CHECK(std::accumulate(counts.begin() + 6, counts.end(), 0) == 0);
+        // Le même bruit à partir de n'importe quelle tuile
+        std::vector<Rgba8> part;
+        for (int x = 37; x < 101; ++x) part.push_back(ramp(x, 2));
+        noisyRows.apply(&part[0].r, 64, 37, 2);
+        CHECK(std::equal(part.begin(), part.end(), noisy.begin() + 2 * 256 + 37));
+        // Ni saut ni baisse d'amplitude quand la pente croît
+        float before = gradientMapNoiseAmplitude(0);
+        for (int i = 1; i <= 6000; ++i) {
+            const float v = gradientMapNoiseAmplitude(static_cast<float>(i) * .001f);
+            CHECK(v >= before - 1e-5f && v - before < .01f);
+            before = v;
+        }
+        // En CMJN 8 bits, le même bruit ; en Lab, en gris, en 16 et 32 bits, le tramage ordonné, à un demi-niveau au plus
+        const auto spread = [&](ColorMode mode, SampleType depth) {
+            DocumentColor c;
+            c.format = {mode, depth};
+            const NativeAdjustment p(g, c, NativeAdjustment::Use::Layer), n(dithered, c, NativeAdjustment::Use::Layer);
+            float worst = 0;
+            for (int x = 0; x < 256; ++x) {
+                float a[4] = {.02f, .02f, .02f, 1}, b[4] = {.02f, .02f, .02f, 1};
+                p.rgba(a, 1, x, 3);
+                n.rgba(b, 1, x, 3);
+                worst = std::max(worst, std::abs(a[0] - b[0]) * 255);
+            }
+            return worst;
+        };
+        CHECK(spread(ColorMode::Rgb, SampleType::U8) > 2);
+        CHECK(spread(ColorMode::Rgb, SampleType::U16) < .51f && spread(ColorMode::Rgb, SampleType::F32) < .51f);
+        CHECK(spread(ColorMode::Grayscale, SampleType::U8) < .51f && spread(ColorMode::Lab, SampleType::U8) < .51f);
+    }
     // Correction sélective (règle mesurée par PhotoCraft) : Neutres Cyan +50 en absolu assombrit le rouge
     // d'un gris 64 de 32 niveaux ; en relatif, un blanc pur ne change pas
     a = {};
@@ -13442,6 +13576,10 @@ static void testGrainLayer()
 static void testFilterLayers()
 {
     using K = FilterLayer::Kind;
+    const auto with = [](FilterLayer f, std::vector<float> more) {
+        f.more = std::move(more);
+        return f;
+    };
     const std::vector<FilterLayer> filters = {
         {K::Blur}, {K::BlurMore}, {K::GaussianBlur, {7.3f}}, {K::BoxBlur, {7}}, {K::MotionBlur, {23, 16}}, {K::SurfaceBlur, {2, 35}},
         {K::Sharpen}, {K::SharpenMore}, {K::SharpenEdges}, {K::UnsharpMask, {230, 1.7f, 4}}, {K::SmartSharpen, {120, 0.8f, 32}},
@@ -13455,11 +13593,26 @@ static void testFilterLayers()
         {K::Displace, {40, -25}},
         {K::Facet}, {K::Fragment}, {K::Crystallize, {7}, 4321}, {K::Crystallize, {60}, 99}, {K::Mezzotint, {2}, 77}, {K::Mezzotint, {6}, 78}, {K::Mezzotint, {9}, 79},
         {K::Diffuse, {0}, 5}, {K::Diffuse, {1}, 6}, {K::Diffuse, {2}, 7}, {K::Diffuse, {3}, 8}, {K::TraceContour, {100, 0}}, {K::TraceContour, {180, 1}},
-        {K::Wind, {0, 0}, 11}, {K::Wind, {1, 1}, 12}, {K::Wind, {2, 0}, 13}, {K::HsbHsl, {0, 1}}, {K::HsbHsl, {2, 0}}, {K::NtscColors}
+        {K::Wind, {0, 0}, 11}, {K::Wind, {1, 1}, 12}, {K::Wind, {2, 0}, 13}, {K::HsbHsl, {0, 1}},
+        {K::HsbHsl, {2, 0}}, {K::NtscColors},
+        with({K::SmartBlur, {6.5f, 40, 2}}, {0}), with({K::SmartBlur, {20, 25, 0}}, {1}), with({K::SmartBlur, {3, 25, 1}}, {2}),
+        with({K::Custom, {4, 3, 0}}, {0, -1, 0, 0, 0, -1, -2, -1, 0, -1, -2, 20, -2, -1, 0, -1, -2, -1, 0, 0, 0, -1, 0, 0}),
+        with({K::ColorHalftone, {4, 108, 162}}, {90, 45}), with({K::ColorHalftone, {11, -20, 400}}, {33, 0}),
+        with({K::Pointillize, {5, 1, 0.5f}, 41}, {0.25f}), with({K::Pointillize, {37, 0, 0}, 42}, {0}),
+        with({K::ReduceNoise, {6, 60, 45}}, {25, 0, 0, 0, 60, 0, 60, 0, 60}), with({K::ReduceNoise, {10, 0, 100}}, {100, 1, 1, 10, 20, 4, 60, 0, 60}),
+        with({K::OilPaint, {4, 5, 1}}, {5, 1, -60, 1}), with({K::OilPaint, {10, 10, 10}}, {10, 1, 45, 10}), with({K::OilPaint, {0.1f, 0, 0.1f}}, {0, 0, 0, 0}),
+        with({K::LensBlur, {15, 3, 0}, 43}, {0, 0, 0, 0, 0, 255, 0, 0, 0}), with({K::LensBlur, {7, 0, 40}, 44}, {30, 1, 90, 1, 50, 200, 12, 1, 0}),
+        with({K::LensBlur, {0, 5, 0}, 45}, {0, 0, 0, 0, 0, 255, 30, 0, 1})
     };
     for (const FilterLayer& bad : {FilterLayer{K::Count}, FilterLayer{K::Facet, {1}}, FilterLayer{K::Fragment, {}, 3}, FilterLayer{K::Crystallize, {301}},
                                    FilterLayer{K::Mezzotint, {10}}, FilterLayer{K::Diffuse, {4}}, FilterLayer{K::TraceContour, {256}}, FilterLayer{K::Wind, {3}},
-                                   FilterLayer{K::HsbHsl, {0, 3}}, FilterLayer{K::NtscColors, {0, 0, 1}}})
+                                   FilterLayer{K::HsbHsl, {0, 3}}, FilterLayer{K::NtscColors, {0, 0, 1}},
+                                   // les réglages de plus sont tous là, entiers où il le faut et dans leurs bornes
+                                   FilterLayer{K::SmartBlur, {3, 25, 2}}, with({K::SmartBlur, {3, 25, 2}}, {3}), with({K::SmartBlur, {3, 25, 2}}, {0, 0}), with({K::Blur}, {0}),
+                                   with({K::Pointillize, {5, 1, 1}}, {1.1f}), with({K::ColorHalftone, {4, 108.5f, 162}}, {90, 45}), with({K::Custom, {0, 0, 0}}, std::vector<float>(24)),
+                                   with({K::OilPaint, {4, 5, 1}}, {5, 2, -60, 1}), with({K::OilPaint, {4, 5, 1}, 7}, {5, 1, -60, 1}),
+                                   with({K::LensBlur, {15, 3, 0}}, {0, 2, 0, 0, 0, 255, 0, 0, 0}),
+                                   with({K::ReduceNoise, {6, 60, 45}}, {25, 0, 0, 0, 60, 0, 60, 0, std::numeric_limits<float>::quiet_NaN()})})
         CHECK(!bad.valid());
     const auto ptr = [](FilterLayer f) { return std::make_shared<const FilterLayer>(f); };
     const auto native = [](const Document& d, Rect r) {
@@ -13506,10 +13659,10 @@ static void testFilterLayers()
             CHECK(matches(d.bounds()));
             CHECK(matches({kTile - 3, 4, 8, 8}));
             const auto bytes = encodeDocument(d);
-            CHECK(bytes[8] == (f.kind > K::Displace ? 8 : f.kind == K::Displace ? 3 : 2));
+            CHECK(bytes[8] == (f.kind > K::NtscColors ? 10 : f.kind > K::Displace ? 8 : f.kind == K::Displace ? 3 : 2));
             if (f.kind > K::Displace) { // une version plus ancienne n'a pas pu l'écrire
                 auto old = bytes;
-                old[8] = 7;
+                old[8] = f.kind > K::NtscColors ? 9 : 7;
                 Document refused(1, 1);
                 std::string why;
                 CHECK(!decodeDocument(old.data(), old.size(), refused, why));
@@ -37270,6 +37423,13 @@ static void testStoredHistory()
         // Ni plus ni moins que le document d'avant, à la version près
         const auto alone = encodeDocument(d);
         CHECK(file.size() > alone.size() && file[8] == 9 && std::equal(alone.begin() + 12, alone.end(), file.begin() + 12));
+        {
+            Document dotted = d; // un filtre plus récent que l'historique demande sa propre version
+            FilterLayer dots{.kind = FilterLayer::Kind::Pointillize, .params = {5, 1, 1}};
+            dots.more = {1};
+            dotted.addLayer("Points", std::make_shared<const FilterLayer>(dots));
+            CHECK(encodeDocument(dotted)[8] == 10 && encoded(dotted, h, kRoom)[8] == 10);
+        }
         CHECK(saved.bytes == file.size() - alone.size() - 12 && !findHistory(memorySource(alone)));
         // Chaque tuile une seule fois : bien moins que des fichiers à part
         size_t apart = 0;
@@ -41503,16 +41663,24 @@ void testReducedPile()
 {
     using namespace img;
     using Kind = FilterLayer::Kind;
-    const std::pair<Kind, std::array<float, 3>> all[] = {
+    const struct {
+        Kind kind;
+        std::array<float, 3> params;
+        std::vector<float> more;
+    } all[] = {
         {Kind::Blur, {}}, {Kind::BlurMore, {}}, {Kind::GaussianBlur, {12}}, {Kind::BoxBlur, {9}}, {Kind::MotionBlur, {30, 24}}, {Kind::SurfaceBlur, {8, 20}},
         {Kind::Sharpen, {}}, {Kind::SharpenMore, {}}, {Kind::SharpenEdges, {}}, {Kind::UnsharpMask, {120, 9, 3}}, {Kind::SmartSharpen, {150, 6, 10}},
         {Kind::AddNoise, {20, 1, 0}}, {Kind::Despeckle, {}}, {Kind::Median, {8}}, {Kind::DustAndScratches, {6, 10}}, {Kind::Mosaic, {16}},
         {Kind::Emboss, {135, 8, 100}}, {Kind::FindEdges, {}}, {Kind::Solarize, {}}, {Kind::HighPass, {14}}, {Kind::Minimum, {6, 0}}, {Kind::Maximum, {6, 1}},
         {Kind::Facet, {}}, {Kind::Fragment, {}}, {Kind::Crystallize, {40}}, {Kind::Mezzotint, {3}}, {Kind::Diffuse, {1}}, {Kind::TraceContour, {90, 1}},
-        {Kind::Wind, {1, 0}}, {Kind::HsbHsl, {1, 2}}, {Kind::NtscColors, {}}};
-    for (const auto& [kind, params] : all)
+        {Kind::Wind, {1, 0}}, {Kind::HsbHsl, {1, 2}}, {Kind::NtscColors, {}},
+        {Kind::SmartBlur, {8, 25, 2}, {0}}, {Kind::ColorHalftone, {8, 108, 162}, {90, 45}}, {Kind::Pointillize, {12, 1, 1}, {1}},
+        {Kind::ReduceNoise, {6, 60, 45}, {25, 1, 1, 8, 60, 3, 60, 0, 60}}, {Kind::OilPaint, {4, 5, 1}, {5, 1, -60, 1}},
+        {Kind::LensBlur, {15, 3, 0}, {0, 1, 40, 0, 10, 200, 5, 0, 0}}};
+    for (const auto& [kind, params, more] : all)
         for (const double scale : {1.0, 0.5, 0.25, 1 / 64.0}) {
-            const FilterLayer f{.kind = kind, .params = params};
+            FilterLayer f{.kind = kind, .params = params};
+            f.more = more;
             CHECK(f.valid());
             const FilterLayer small = f.reduced(scale);
             CHECK(small.valid() && small.reach() <= std::max(3, f.reach() + 1));
@@ -47032,6 +47200,24 @@ static void testDisplayColor()
     CHECK(s.r == 172 && s.g == 172 && s.b == 172 && s.a == 255);
     CHECK(swatchInDocument(gray, {30, 30, 200, 255}).r == 61 && swatchInDocument(gray, {140, 140, 140, 255}).r == 140);
     CHECK(swatchInDocument({}, {0, 200, 0, 255}) == (Rgba8{0, 200, 0, 255}));
+    {
+        // Le Pinceau en mode Masque d'un document Multicouche 8 bits : le gris de l'espace de travail (PhotoCraft #28476)
+        DocumentColor inks;
+        inks.format = {ColorMode::Multichannel, SampleType::U8};
+        const std::string kept = colorSettings().gray;
+        const Rgba8 colors[] = {{220, 30, 30, 255}, {0, 200, 0, 255}, {0, 0, 255, 255}, {128, 128, 128, 255}, {0, 0, 0, 255}, {255, 255, 255, 255}};
+        for (const auto& [space, want] : {std::pair{"gray-gamma-2.2", std::array{114, 171, 71, 127, 0, 255}}, {"dot-gain-20-compat", std::array{92, 153, 51, 105, 0, 255}}}) {
+            colorSettings().gray = space;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const auto g = brushQuickMaskGray(inks, colors[i]);
+                CHECK(g && std::abs(std::lround(*g * 255) - want[i]) <= 1);
+            }
+        }
+        colorSettings().gray = kept;
+        CHECK(!brushQuickMaskGray({}, colors[0]));
+        inks.format.sample = SampleType::U16;
+        CHECK(!brushQuickMaskGray(inks, colors[0]));
+    }
     // Deux profils aux mêmes couleurs
     const auto ids = IccProfile::builtinIds();
     std::vector<std::string> order;

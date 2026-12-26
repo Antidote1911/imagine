@@ -2003,6 +2003,13 @@ constexpr struct {
     {"stylize.wind", img::FilterLayer::Kind::Wind},
     {"other.hsbHsl", img::FilterLayer::Kind::HsbHsl},
     {"video.ntscColors", img::FilterLayer::Kind::NtscColors},
+    {"blur.smartBlur", img::FilterLayer::Kind::SmartBlur},
+    {"other.custom", img::FilterLayer::Kind::Custom},
+    {"pixelate.colorHalftone", img::FilterLayer::Kind::ColorHalftone},
+    {"pixelate.pointillize", img::FilterLayer::Kind::Pointillize},
+    {"noise.reduceNoise", img::FilterLayer::Kind::ReduceNoise},
+    {"stylize.oilPaint", img::FilterLayer::Kind::OilPaint},
+    {"blur.lensBlur", img::FilterLayer::Kind::LensBlur},
 };
 } // namespace
 
@@ -4114,7 +4121,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      if (!s) return;
                      QString base = labels_.value(QStringLiteral("filter.") + suffix);
                      base.remove(QChar(0x2026)).replace(QStringLiteral("&&"), QStringLiteral("&"));
-                     runFilterLayer(this, s, kind, nextLayerName(s->doc(), base));
+                     runFilterLayer(this, s, kind, nextLayerName(s->doc(), base), -1, tools_.background);
                  }});
     }
     // Les numéros suivent la liste du panneau sans compter le masque de fusion.
@@ -6797,10 +6804,11 @@ void MainWindow::splitChannels()
 {
     Session* s = idleSession();
     if (!s || !img::canSplit(s->doc())) return;
-    // Noms des nouveaux documents : « photo_R », « photo_Alpha 1 » (PhotoCraft)
+    // Noms des nouveaux documents : « photo_Rouge », « photo_Alpha 1 » (PhotoCraft #27575) ; en Bichromie, non mesurée, la première lettre
     QStringList names;
-    if (s->doc().color.format.mode != img::ColorMode::Multichannel)
-        for (const QString& n : colorChannelNames(s->doc().color.format.mode == img::ColorMode::Indexed ? img::ColorMode::Rgb : s->doc().color.format.mode)) names << n.left(1).toUpper();
+    const img::ColorMode mode = s->doc().color.format.mode;
+    if (mode != img::ColorMode::Multichannel)
+        for (const QString& n : colorChannelNames(mode == img::ColorMode::Indexed ? img::ColorMode::Rgb : mode)) names << (mode == img::ColorMode::Duotone ? n.left(1).toUpper() : n);
     for (const img::AlphaChannel& c : s->doc().channels) names << QString::fromStdString(c.name);
     std::vector<img::Document> docs = img::splitChannels(s->doc(), tr("Arrière-plan").toStdString());
     const QString base = s->title();
@@ -12705,6 +12713,7 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
     case K::ColorBalance: refused = in({Grayscale, Indexed, Bitmap, Multichannel}); break;       // #25598
     case K::Vibrance: refused = rgb32 || in({Grayscale, Cmyk, Lab, Indexed, Bitmap, Multichannel}); break; // #26728
     case K::ChannelMixer: refused = in({Grayscale, Lab}); break;                                 // #25590
+    case K::BlackWhite: refused = in({Cmyk, Grayscale, Lab, Indexed, Bitmap, Multichannel}); break; // #25553
     case K::Exposure: refused = in({Cmyk, Lab, Bitmap, Indexed}); break;                         // #25639
     case K::Threshold:                                                                           // #26656
     case K::Invert: refused = rgb32 || in({Bitmap, Indexed, Multichannel}); break;
@@ -15354,7 +15363,7 @@ void MainWindow::updateActions()
         for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"levels", img::Adjustment::Kind::Levels},
                                           {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
-                                          {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
+                                          {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());

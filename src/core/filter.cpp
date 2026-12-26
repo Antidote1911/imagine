@@ -2625,13 +2625,18 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0
     const int steps = static_cast<int>(std::ceil(len / step));
     FloatImage col(n * 4);
     std::vector<float> bristle(n), colInk(ink ? n : 0);
-    const auto roundIndex = [](float v, int count) { return std::clamp(static_cast<int>(std::lround(v)), 0, count - 1); };
-    const auto sample = [&](float x, float y, float* acc, float& accInk, float k) {
-        x = std::clamp(x, 0.0f, static_cast<float>(w - 1));
-        y = std::clamp(y, 0.0f, static_cast<float>(h - 1));
-        const int xa = static_cast<int>(x), ya = static_cast<int>(y);
+    // La touche se compte depuis son pixel : les mêmes arrondis où que commence la zone lue, donc sans couture entre les
+    // tuiles d'un calque de filtre
+    const auto nearest = [](float v) { return static_cast<int>(std::floor(v + 0.5f)); };
+    const auto split = [](int at, float d, int count) {
+        const float whole = std::floor(d);
+        const int i = at + static_cast<int>(whole);
+        return i < 0 ? std::pair{0, 0.0f} : i >= count - 1 ? std::pair{count - 1, 0.0f} : std::pair{i, d - whole};
+    };
+    const auto sample = [&](int x, int y, float dx, float dy, float* acc, float& accInk, float k) {
+        const auto [xa, ax] = split(x, dx, w);
+        const auto [ya, ay] = split(y, dy, h);
         const int xb = std::min(xa + 1, w - 1), yb = std::min(ya + 1, h - 1);
-        const float ax = x - xa, ay = y - ya;
         const float w00 = (1 - ax) * (1 - ay) * k, w10 = ax * (1 - ay) * k, w01 = (1 - ax) * ay * k, w11 = ax * ay * k;
         const auto at = [&](int xx, int yy) { return (static_cast<size_t>(yy) * static_cast<size_t>(w) + static_cast<size_t>(xx)) * 4; };
         const size_t i00 = at(xa, ya), i10 = at(xb, ya), i01 = at(xa, yb), i11 = at(xb, yb);
@@ -2643,11 +2648,11 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0
         for (int x = 0; x < w; ++x) {
             float acc[4] = {}, accInk = 0;
             float wsum = 1, nsum = hash01(x0 + x, y0 + y, 71, 0);
-            sample(static_cast<float>(x), static_cast<float>(y), acc, accInk, 1);
+            sample(x, y, 0, 0, acc, accInk, 1);
             for (const float dir : {1.0f, -1.0f}) {
-                float qx = static_cast<float>(x), qy = static_cast<float>(y), px = 0, py = 0;
+                float qx = 0, qy = 0, px = 0, py = 0;
                 for (int k = 1; k <= steps; ++k) {
-                    auto [tx, ty] = tangent[static_cast<size_t>(roundIndex(qy, h)) * static_cast<size_t>(w) + static_cast<size_t>(roundIndex(qx, w))];
+                    auto [tx, ty] = tangent[static_cast<size_t>(std::clamp(y + nearest(qy), 0, h - 1)) * static_cast<size_t>(w) + static_cast<size_t>(std::clamp(x + nearest(qx), 0, w - 1))];
                     if (k == 1) {
                         tx *= dir;
                         ty *= dir;
@@ -2660,9 +2665,9 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0
                     qx += tx * step;
                     qy += ty * step;
                     const float wk = 1 - static_cast<float>(k) / static_cast<float>(steps + 1);
-                    sample(qx, qy, acc, accInk, wk);
+                    sample(x, y, qx, qy, acc, accInk, wk);
                     wsum += wk;
-                    nsum += wk * hash01(x0 + static_cast<int>(std::lround(qx)), y0 + static_cast<int>(std::lround(qy)), 71, 0);
+                    nsum += wk * hash01(x0 + x + nearest(qx), y0 + y + nearest(qy), 71, 0);
                 }
             }
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
@@ -2925,7 +2930,7 @@ void boxBlurN(std::vector<float>& v, int w, int h, int n, int r)
     std::vector<float> tmp(v.size());
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const size_t row = yy * static_cast<size_t>(w);
-        std::vector<float> acc(static_cast<size_t>(n), 0.0f);
+        std::vector<double> acc(static_cast<size_t>(n), 0.0); // comme boxLine : l'arrondi ne dépend pas du début de la zone
         for (int d = -r; d <= r; ++d) {
             const size_t xi = static_cast<size_t>(std::clamp(d, 0, w - 1));
             for (int c = 0; c < n; ++c) acc[static_cast<size_t>(c)] += v[(row + xi) * static_cast<size_t>(n) + static_cast<size_t>(c)];
@@ -2939,7 +2944,7 @@ void boxBlurN(std::vector<float>& v, int w, int h, int n, int r)
     });
     parallelFor(static_cast<size_t>(w), [&](size_t xx) {
         const auto at = [&](int y, int c) { return (static_cast<size_t>(y) * static_cast<size_t>(w) + xx) * static_cast<size_t>(n) + static_cast<size_t>(c); };
-        std::vector<float> acc(static_cast<size_t>(n), 0.0f);
+        std::vector<double> acc(static_cast<size_t>(n), 0.0); // comme boxLine : l'arrondi ne dépend pas du début de la zone
         for (int d = -r; d <= r; ++d)
             for (int c = 0; c < n; ++c) acc[static_cast<size_t>(c)] += tmp[at(std::clamp(d, 0, h - 1), c)];
         for (int y = 0; y < h; ++y) {
