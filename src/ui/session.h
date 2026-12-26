@@ -1063,7 +1063,7 @@ public:
     bool setClippingPath(int index, double flatness);
     int clippingPath() const; // le rang du tracé de détourage, ou -1
     // Sélection d'après le tracé (« Définir une sélection »)
-    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs = {}); // subs : ces composants seuls
+    bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs = {}, const QString& label = {}); // subs : ces composants seuls
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
     img::Mask pathArea(int index, double feather, bool antialias, const std::vector<int>& subs); // vide : rien à remplir
     // Avec l'état source du panneau Historique ; rend la raison d'un refus

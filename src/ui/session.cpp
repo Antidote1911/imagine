@@ -5627,7 +5627,7 @@ static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
     return part;
 }
 
-bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs)
+bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op, const std::vector<int>& subs, const QString& label)
 {
     const img::Path* p = pathAt(index);
     if (!p || p->empty()) return false;
@@ -5635,10 +5635,11 @@ bool Session::selectionFromPath(int index, double feather, bool antialias, img::
     feather = std::clamp(feather, 0.0, 250.0); // un script ou une action peut en donner un autre (PhotoCraft #29296)
     if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
     // Sans sélection, rien à combiner : chaque opération sélectionne le tracé (#29296)
+    const QString step = label.isEmpty() ? tr("Définir une sélection") : label;
     if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
-        makeSelection(std::move(shape), tr("Définir une sélection"));
+        makeSelection(std::move(shape), step);
     } else {
-        combineSelection(shape, op, tr("Définir une sélection"));
+        combineSelection(shape, op, step);
     }
     return true;
 }

@@ -32286,6 +32286,34 @@ private slots:
         QVERIFY(made(1000, Op::Replace) == made(250, Op::Replace));
     }
 
+    // Le nom de l'état : « Modification de la sélection » pour les quatre opérations de la boîte (PhotoCraft #29288)
+    void makeSelectionHistoryName()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(120, 80, false)->session();
+        img::NamedPath path;
+        path.path.subpaths.resize(1);
+        for (const auto& [x, y] : {std::pair{30.0, 20.0}, {90.0, 20.0}, {90.0, 60.0}, {30.0, 60.0}}) path.path.subpaths[0].knots.push_back(img::Knot::corner(x, y));
+        path.path.subpaths[0].closed = true;
+        s->doc().paths.push_back(path);
+        s->setActivePath(0);
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        using Op = img::Mask::Op;
+        for (const Op op : {Op::Replace, Op::Add, Op::Subtract, Op::Intersect}) {
+            s->setActivePath(0);
+            s->selectMask(img::Mask::rect(120, 80, {10, 10, 50, 30}), QStringLiteral("Sélection"));
+            QTimer::singleShot(0, qApp, [op] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                dlg->findChild<QButtonGroup*>()->button(int(op))->setChecked(true);
+                dlg->accept();
+            });
+            w.findChild<QPushButton*>(QStringLiteral("pathMakeSelection"))->click();
+            QCOMPARE(label(), QStringLiteral("Modification de la sélection"));
+        }
+        QVERIFY(s->selectionFromPath(0, 0, true, Op::Add)); // sans la boîte
+        QCOMPARE(label(), QStringLiteral("Définir une sélection"));
+    }
+
     // Ajout de bruit monochromatique en Lab : seule la clarté change ; a ciblée seule le reçoit (PhotoCraft #27284)
     void monochromaticNoiseInLab()
     {

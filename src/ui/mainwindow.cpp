@@ -8698,7 +8698,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathSelection_ = *chosen;
         }
-        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op, subs)) return;
+        // La boîte donne « Modification de la sélection » pour ses quatre opérations (PhotoCraft #29288)
+        if (!s->selectionFromPath(index, c.feather, c.antialias, c.op, subs, dialog ? Session::tr("Modification de la sélection") : QString())) return;
         record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
         if (dialog && index != Session::kLayerPath && subs.empty()) s->forgetPath(); // comme Ctrl + Entrée (PhotoCraft #6079)
         break;
