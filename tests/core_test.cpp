@@ -9271,7 +9271,7 @@ static void testFills()
     // Trait gris : avec le lissage, il est pris en partie ; sans, pas du tout
     for (int y = 0; y < 30; ++y)
         for (int c = 0; c < 3; ++c) im[(static_cast<size_t>(y) * 40 + 20) * 4 + static_cast<size_t>(c)] = 128;
-    CHECK(floodRegion(im.data(), 40, 30, 160, 5, 5, 32, true, true).at(20, 5) == 128);
+    CHECK(floodRegion(im.data(), 40, 30, 160, 5, 5, 32, true, true).at(20, 5) == 143); // 95 niveaux au-delà, sur 216
     CHECK(floodRegion(im.data(), 40, 30, 160, 5, 5, 32, true, false).at(20, 5) == 0);
 
     // Dégradé : positions pour chaque forme
@@ -11309,12 +11309,67 @@ static void testTiledBucket()
     };
     const Mask point = bucketRegion(100000, 85000, 70000, 60000, 0, true, true, BucketRule::Color, isolated);
     CHECK((point.bounds() == Rect{70000, 60000, 1, 1}));
-    CHECK(readPixels <= 1 + kTile * kTile);
+    CHECK(readPixels <= 1 + kTile * kTile + 9); // la couleur, la tuile, les voisins du bord
     const auto blank = [](Rect r, uint8_t* out, std::ptrdiff_t pitch) {
         for (int y = 0; y < r.h; ++y) std::memset(out + y * pitch, 0, static_cast<size_t>(r.w) * 4);
     };
     const Mask all = bucketRegion(2 * kTile, kTile, 0, 0, 0, true, false, BucketRule::Color, blank);
     CHECK(all.sharpRect() && all.bounds() == all.extent() && all.tile(0, 0) == all.tile(1, 0));
+}
+
+// Lissage de la baguette et du pot, mesures de PhotoCraft (#11776, #11354) : région entière, un pixel adouci autour
+static void testWandFringe()
+{
+    const int w = 60, h = 14;
+    // Rampe de gris 100, 105… 145 par bandes de 5 px, rangées 2 à 11, sur du vide ou du blanc
+    const auto ramp = [&](uint8_t around) {
+        std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4, around);
+        for (int y = 2; y < 12; ++y)
+            for (int x = 5; x < 55; ++x) {
+                uint8_t* p = &px[static_cast<size_t>(y * w + x) * 4];
+                p[0] = p[1] = p[2] = static_cast<uint8_t>(100 + 5 * ((x - 5) / 5));
+                p[3] = 255;
+            }
+        return px;
+    };
+    const std::vector<uint8_t> clear = ramp(0), white = ramp(255);
+    const auto read = [&](Rect r, uint8_t* out, std::ptrdiff_t pitch) {
+        for (int y = 0; y < r.h; ++y) std::memcpy(out + y * pitch, &clear[static_cast<size_t>((y + r.y) * w + r.x) * 4], static_cast<size_t>(r.w) * 4);
+    };
+    for (const bool contiguous : {true, false})
+        for (int kind = 0; kind < 5; ++kind) {
+            const auto region = [&](int tolerance, bool aa) {
+                if (kind < 2) return wandRegion(clear.data(), w, h, w * 4, 7, 7, tolerance, contiguous, aa, nullptr, nullptr, WandDistance::LargestChannel, kind == 1);
+                if (kind == 2) return bucketRegion(clear.data(), w, h, w * 4, 7, 7, tolerance, contiguous, aa);
+                return bucketRegion(w, h, 7, 7, tolerance, contiguous, aa, kind == 3 ? BucketRule::Color : BucketRule::Wand, read);
+            };
+            CHECK((region(32, false).bounds() == Rect{5, 2, 35, 10}));
+            const Mask m = region(32, true);
+            CHECK((m.bounds() == Rect{5, 2, 36, 10})); // rien dans le vide autour
+            CHECK(m.at(39, 7) == 255 && m.at(40, 2) == 251 && m.at(40, 11) == 251 && m.at(41, 7) == 0);
+            CHECK(region(10, true).at(20, 7) == 249);
+        }
+    // Sur l'image fusionnée, le blanc autour est à 123 niveaux au-delà, coins compris
+    const Mask m = wandRegion(white.data(), w, h, w * 4, 7, 7, 32, true, true);
+    for (const auto& [x, y] : {std::pair{20, 1}, std::pair{20, 12}, std::pair{4, 7}, std::pair{4, 1}}) CHECK(m.at(x, y) == 110);
+    CHECK(m.at(40, 7) == 251 && m.at(20, 7) == 255 && m.at(3, 7) == 0);
+    // Opacité (#33312) : sur les pixels d'un calque, un voisin à demi transparent est adouci par sa seule couleur
+    uint8_t half[8] = {100, 100, 100, 255, 70, 70, 70, 128}; // (139 ou 140) à 50 %
+    CHECK(wandRegion(half, 2, 1, 8, 0, 0, 10, true, true, nullptr, nullptr, WandDistance::LargestChannel, true).at(1, 0) > 220);
+    CHECK(std::abs(wandRegion(half, 2, 1, 8, 0, 0, 10, true, true).at(1, 0) - 111) <= 2);
+    // Pot : cliquer sur le transparent remplit son bord doux dans sa propre transparence, sauf en mode Effacer ou verrouillé
+    uint8_t rim[8 * 4] = {};
+    for (int x = 4; x < 8; ++x) std::fill_n(rim + x * 4, 4, static_cast<uint8_t>(x == 4 ? 187 : 255));
+    const auto row = [&](Rect r, uint8_t* out, std::ptrdiff_t) { std::memcpy(out, rim + r.x * 4, static_cast<size_t>(r.w) * 4); };
+    for (const bool contiguous : {true, false}) {
+        const auto at4 = [&](BucketRule rule, bool aa) { return bucketRegion(8, 1, 1, 0, 32, contiguous, aa, rule, row).at(4, 0); };
+        CHECK(at4(BucketRule::Color, true) == 68 && at4(BucketRule::Color, false) == 0);
+        CHECK(at4(BucketRule::Clear, true) == 0 && at4(BucketRule::Locked, true) == 0 && at4(BucketRule::Wand, true) == 0);
+    }
+    Plane layer;
+    for (int x = 4; x < 8; ++x) layer.pixels.fillRect({x, 0, 1, 1}, {255, 255, 255, static_cast<uint8_t>(x == 4 ? 187 : 255)});
+    fillColor(layer, {0, 0, 8, 1}, {255, 255, 255, 255}, bucketRegion(8, 1, 1, 0, 32, true, true, BucketRule::Color, row), {});
+    CHECK(layer.pixelAt(3, 0).a == 255 && layer.pixelAt(4, 0).a == 205); // 204 mesuré sur Photoshop
 }
 
 static void testWandRegion()
@@ -51399,6 +51454,7 @@ static void testFrequencySeparation()
     X(testSelectModify) \
     X(testTiledBucket) \
     X(testWandRegion) \
+    X(testWandFringe) \
     X(testPencilOutline) \
     X(testPencilRim) \
     X(testPencilAndBlock) \

@@ -82487,7 +82487,7 @@ private slots:
             QCOMPARE(layer.pixelAt(t + 22, 43).r, 255);
             QCOMPARE(layer.pixelAt(t + 12, 43), before);
             const auto edge = layer.pixelAt(t, 43);
-            if (allLayers) QCOMPARE(edge.a, 175);
+            if (allLayers) QCOMPARE(edge.a, 172); // 70 niveaux au-delà de la tolérance, sur 216
             else QVERIFY(edge.r > 112 && edge.r < 255);
             QCOMPARE(s.history().count(), states + 1);
             s.undo();
