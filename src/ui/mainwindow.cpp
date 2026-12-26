@@ -1420,7 +1420,9 @@ void MainWindow::createDocks()
     });
     connect(layersPanel_, &LayersPanel::contextMenuRequested, this, [this](int layer, LayersPanel::MenuPart part, QPoint global) {
         const auto items = layerContextItems(layer, static_cast<int>(part));
-        if (part != LayersPanel::MenuPart::Layer || layer < 0) {
+        const img::Document* d = currentCanvas() ? &currentCanvas()->session()->doc() : nullptr;
+        // Les menus réduits n'ont pas les couleurs (PhotoCraft)
+        if (part != LayersPanel::MenuPart::Layer || layer < 0 || (d && d->selectedLayers().size() < 2 && !bareLayerItems(*d, layer).empty())) {
             execContextMenu(items, global);
             return;
         }
@@ -17964,8 +17966,13 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         mockup();
         return v;
     }
-    if (!multi)
+    if (!multi) {
+        if (auto items = bareLayerItems(d, i); !items.empty()) {
+            if (!l.background) items.insert(items.end(), {{}, {QStringLiteral("layer.copyCSS")}, {QStringLiteral("layer.copySvg")}});
+            return items;
+        }
         if (auto items = simplifiedLayerItems(i); !items.empty()) return items;
+    }
     // Ligne d'un calque (ou de plusieurs calques sans groupe)
     if (l.background && !multi) {
         cmd("layer.new.layerFromBackground");
@@ -19888,6 +19895,18 @@ void MainWindow::addContextItems(QMenu& menu, const std::vector<ContextItem>& it
     }
 }
 
+std::vector<MainWindow::ContextItem> MainWindow::bareLayerItems(const img::Document& d, int layer)
+{
+    if (layer < 0 || layer >= d.layerCount() || d.layer(layer).group) return {};
+    const img::ColorMode mode = d.color.format.mode;
+    const bool background = d.layer(layer).background, exports = mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap;
+    if (mode == img::ColorMode::Indexed ? background : !background || (mode != img::ColorMode::Bitmap && mode != img::ColorMode::Multichannel)) return {};
+    std::vector<ContextItem> v;
+    if (exports) v = {{QStringLiteral("layer.quickExportAsPng")}, {QStringLiteral("layer.exportAs")}, {}};
+    v.push_back({QStringLiteral("layer.new.artboardFromLayers")});
+    return v;
+}
+
 std::vector<MainWindow::ContextItem> MainWindow::simplifiedLayerItems(int layer)
 {
     CanvasWidget* canvas = currentCanvas();
@@ -19927,8 +19946,12 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     const int i = d.activeOrNone();
     const img::Layer* l = i >= 0 && i < d.layerCount() ? &d.layer(i) : nullptr;
     const bool multi = d.selectedLayers().size() > 1;
-    if (!multi && l)
+    if (!multi && l) {
+        // Le menu du panneau ne se réduit que pour le calque d'index (PhotoCraft)
+        if (d.color.format.mode == img::ColorMode::Indexed)
+            if (auto items = bareLayerItems(d, i); !items.empty()) return items;
         if (auto items = simplifiedLayerItems(i); !items.empty()) return items;
+    }
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     if (l && l->background) {

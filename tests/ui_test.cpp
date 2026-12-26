@@ -18678,6 +18678,45 @@ private slots:
         }
     }
 
+    // Calque d'index transparent, arrière-plan d'un document Bitmap ou Multicouche : les menus courts de PhotoCraft (#18165, #20029)
+    void bareLayerMenus()
+    {
+        const QString key = QStringLiteral("prefs/simplifiedLayerMenus");
+        const auto forget = qScopeGuard([&] { QSettings().remove(key); });
+        QSettings().setValue(key, false);
+        const QStringList exports{QStringLiteral("layer.quickExportAsPng"), QStringLiteral("layer.exportAs"), QString(), QStringLiteral("layer.new.artboardFromLayers")};
+        MainWindow w;
+        const auto ids = [](const std::vector<MainWindow::ContextItem>& items) {
+            QStringList out;
+            for (const auto& i : items) out << i.id;
+            return out;
+        };
+        const auto open = [&](bool transparent, auto&& convert) {
+            img::Document doc(40, 30);
+            doc.addLayer("Photo");
+            doc.layer(0).pixels.fillRect({0, 0, transparent ? 20 : 40, 30}, {200, 40, 90, 255});
+            doc.layer(0).background = !transparent;
+            convert(doc);
+            return w.addDocument(std::move(doc), {})->session();
+        };
+        const auto row = [&] { return ids(w.layerContextItems(0, int(LayersPanel::MenuPart::Layer))); };
+        const auto indexed = [](img::Document& d) { QVERIFY(img::convertToIndexed(d, img::IndexedOptions{}, "Index", "Fond")); };
+        Session* s = open(true, indexed);
+        QVERIFY(s->doc().color.table->transparent >= 0 && !s->doc().layer(0).background);
+        QCOMPARE(row(), exports + QStringList({QString(), QStringLiteral("layer.copyCSS"), QStringLiteral("layer.copySvg")}));
+        QCOMPARE(ids(w.layersPanelItems()), exports);
+        // Couleurs indexées sans transparence : l'arrière-plan garde le menu ordinaire
+        s = open(false, indexed);
+        QVERIFY(s->doc().layer(0).background);
+        QCOMPARE(row().first(), QStringLiteral("layer.new.layerFromBackground"));
+        QCOMPARE(ids(w.layersPanelItems()).first(), QStringLiteral("layer.new.layerFromBackground"));
+        for (const img::ColorMode mode : {img::ColorMode::Bitmap, img::ColorMode::Multichannel}) {
+            open(false, [&](img::Document& d) { d.color.format.mode = mode; });
+            QCOMPARE(row(), mode == img::ColorMode::Bitmap ? exports : exports.mid(3));
+            QVERIFY(ids(w.layersPanelItems()).contains(QStringLiteral("layer.flattenImage")));
+        }
+    }
+
     void contextMenus()
     {
         QSettings().setValue(QStringLiteral("prefs/simplifiedLayerMenus"), false); // les menus complets
