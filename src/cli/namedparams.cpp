@@ -1322,6 +1322,11 @@ img::ActionStep cameraRaw(const QString& id, const Given& g)
         const img::CrField& f = fields.at(name);
         *f.value = static_cast<float>(std::clamp(v, double(f.min), double(f.max)));
     };
+    // Une valeur d'une liste ou d'une roue hors de sa plage est refusée, comme celle d'un réglage (PhotoCraft #27257)
+    const auto within = [](const img::CrField& f, const QString& name, double v) {
+        if (v < double(f.min) || v > double(f.max))
+            throw refused(name, text(QT_TRANSLATE_NOOP("cli", "un nombre de %1 à %2, et non %3")).arg(numberText(f.min), numberText(f.max), numberText(v)));
+    };
     for (const auto& [name, field] : fields)
         if (g.knows(name.c_str()) && g.has(name.c_str())) put(name, g.number(name.c_str()));
     // Des listes : un nombre par plage de teintes, par couleur primaire ou par séparation
@@ -1329,10 +1334,18 @@ img::ActionStep cameraRaw(const QString& id, const Given& g)
                                                                   {"calibrationHue", "calibrationHue", 3}, {"calibrationSat", "calibrationSat", 3}};
     for (const auto& [name, field, count] : lists)
         if (const auto v = numbersOf(g.get(QLatin1String(name)), name, count))
-            for (size_t i = 0; i < count; ++i) put(field + std::to_string(i), (*v)[i]);
+            for (size_t i = 0; i < count; ++i) {
+                const std::string at = field + std::to_string(i);
+                if (std::string_view(name) != "curveSplits") within(fields.at(at), QStringLiteral("%1[%2]").arg(QLatin1String(name)).arg(i), (*v)[i]);
+                put(at, (*v)[i]);
+            }
     for (const char* name : {"gradeShadows", "gradeMidtones", "gradeHighlights", "gradeGlobal"})
         if (const Value* wheel = objectOf(g, name))
-            for (const auto& [key, field] : {std::pair{"hue", "Hue"}, {"sat", "Sat"}, {"lum", "Lum"}}) put(std::string(name) + field, part(*wheel, key, 0, -1e6, 1e6));
+            for (const auto& [key, field] : {std::pair{"hue", "Hue"}, {"sat", "Sat"}, {"lum", "Lum"}}) {
+                const double v = part(*wheel, key, 0, -1e6, 1e6);
+                if (std::string_view(key) != "hue") within(fields.at(std::string(name) + field), QStringLiteral("%1.%2").arg(QLatin1String(name), QLatin1String(key)), v);
+                put(std::string(name) + field, v);
+            }
     for (const img::CrCurve& c : img::crCurves(p)) {
         const QString name = str(c.name);
         const Value* v = g.get(name);

@@ -97162,6 +97162,11 @@ private slots:
             {"filter.gallery.grain", R"({"grainType":"nope"})", "« grainType » demande regular|soft"},
             {"filter.blur.shapeBlur", R"({"shapeName":"nope"})", "aucune forme personnalisée nommée « nope »"},
             {"filter.cameraRaw", R"({"hslHue":[1]})", "« hslHue » demande une liste de 8 nombres"},
+            // Hors de leur plage, une valeur de liste ou de roue se refuse aussi (PhotoCraft #27257)
+            {"filter.cameraRaw", R"({"hslLum":[0,0,0,0,0,0,0,200]})", "« hslLum[7] » demande un nombre de -100 à 100, et non 200"},
+            {"filter.cameraRaw", R"({"calibrationSat":[0,-100.5,0]})", "« calibrationSat[1] » demande un nombre de -100 à 100"},
+            {"filter.cameraRaw", R"({"gradeShadows":{"sat":-1}})", "« gradeShadows.sat » demande un nombre de 0 à 100, et non -1"},
+            {"filter.cameraRaw", R"({"gradeGlobal":{"lum":101}})", "« gradeGlobal.lum » demande un nombre de -100 à 100, et non 101"},
             {"filter.cameraRaw", R"({"pointCurve":[[9,0],[3,4]]})", "« pointCurve » demande de 2 à 16 points"},
         };
         for (const auto& [id, params, why] : refused) {
