@@ -86964,6 +86964,10 @@ private slots:
                     QVERIFY(action && !action->isEnabled());
                     action = w.findChild<QAction*>(QStringLiteral("filter.gallery.coloredPencil"));
                 }
+                if (m.mode == ColorMode::Rgb && m.sample == SampleType::F32 && QLatin1String(f.id) == QLatin1String("filter.sharpen.sharpenEdges")) {
+                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30251
+                    continue;
+                }
                 QVERIFY2(action && action->isEnabled(), f.id);
                 action->trigger();
                 QVERIFY2(closed, f.id);

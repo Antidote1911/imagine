@@ -15749,6 +15749,9 @@ void MainWindow::updateActions()
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+    // Contours plus nets : pas sur les pixels d'un document RVB 32 bits (PhotoCraft #30251)
+    const bool noEdges = s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample == img::SampleType::F32 && !s->grayTarget();
+    if (noEdges) commands_[QStringLiteral("filter.sharpen.sharpenEdges")]->setEnabled(false);
     // Le développement RAW ne prend que le RVB et le gris ; dit avant de proposer de pixelliser un texte (PhotoCraft #27219)
     const bool rawMode = s && (s->doc().color.format.mode == img::ColorMode::Rgb || s->doc().color.format.mode == img::ColorMode::Grayscale);
     commands_[QStringLiteral("filter.cameraRaw")]->setEnabled(rawMode);
@@ -15757,6 +15760,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("filter.adaptiveWideAngle")]->setEnabled(false);
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
         s && lastFilter_ && (rawMode || !lastFilter_->rgbOrGray) &&
+        !(noEdges && lastFilterCommand_ == QLatin1String("filter.sharpen.sharpenEdges") && lastFilter_->name == lastFilterName_) &&
         (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
     for (QAction* a : pluginActions_) {
         const bool copy = a->property("layerCopy").toBool();
