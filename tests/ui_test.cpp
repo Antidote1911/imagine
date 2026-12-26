@@ -20024,6 +20024,57 @@ private slots:
         QVERIFY(!frame({700, 100}, {760, 160}));
     }
 
+    // Tab dans le champ du nom d'un calque (PhotoCraft #28444)
+    void layerNameTab()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        Session* s = w.newDocument(60, 50, true)->session();
+        for (int k = 0; k < 3; ++k) s->addLayer(); // 0 : l'Arrière-plan
+        s->setLayerVisible(2, false);
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        const auto field = [&]() -> QLineEdit* {
+            for (auto* f : list->findChildren<QLineEdit*>())
+                if (f->isVisible()) return f;
+            return nullptr;
+        };
+        const auto settle = [] {
+            QCoreApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+        };
+        s->setActiveLayer(3);
+        settle();
+        panel->editActiveName();
+        QTRY_VERIFY(field());
+        settle();
+        field()->setText(QStringLiteral("Haut"));
+        QTest::keyClick(field(), Qt::Key_Tab);
+        settle();
+        QCOMPARE(QString::fromStdString(s->doc().layer(3).name), QStringLiteral("Haut"));
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{1}); // le calque masqué est passé
+        QTRY_VERIFY(field() && field()->text() == QString::fromStdString(s->doc().layer(1).name));
+        QTest::keyClick(field(), Qt::Key_Tab);
+        settle();
+        QVERIFY(s->doc().selectedLayers() == std::vector<int>{0} && !field()); // l'Arrière-plan, sans champ
+        s->setActiveLayer(1);
+        settle();
+        panel->editActiveName();
+        QTRY_VERIFY(field());
+        settle();
+        QTest::keyClick(field(), Qt::Key_Backtab, Qt::ShiftModifier);
+        settle();
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{3});
+        QTRY_VERIFY(field());
+        QTest::keyClick(field(), Qt::Key_Backtab, Qt::ShiftModifier);
+        settle();
+        QVERIFY(s->doc().selectedLayers() == std::vector<int>{0} && !field());
+    }
+
     // Saisie de texte : touches d'effacement (PhotoCraft #28593, #28596), Coller les attributs (#28244), Extras (#28589) ;
     // Transformation grisée sous une sélection (#29669) ; aperçu d'un objet dynamique (#28340)
     void textLot108()

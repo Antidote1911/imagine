@@ -1146,6 +1146,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         QPersistentModelIndex pressedSelection;
         int layerThumb = -1;
     protected:
+        // Tab et Maj+Tab valident le nom ; le calque voisin est alors choisi, son champ ouvert (PhotoCraft #28444)
+        void closeEditor(QWidget* editor, QAbstractItemDelegate::EndEditHint hint) override
+        {
+            const bool next = hint == QAbstractItemDelegate::EditNextItem, previous = hint == QAbstractItemDelegate::EditPreviousItem;
+            QListWidget::closeEditor(editor, next || previous ? QAbstractItemDelegate::NoHint : hint);
+            if (next || previous) panel->nameNeighbour(next);
+        }
         QPersistentModelIndex maskPress_;
         QPoint maskOrigin_;
         bool maskAlone_ = false;
@@ -2319,6 +2326,25 @@ void LayersPanel::editActiveName()
     list_->setCurrentItem(item, QItemSelectionModel::NoUpdate);
     list_->scrollToItem(item);
     list_->editItem(item);
+}
+
+// Le prochain calque affiché de la liste, du haut vers le bas ou l'inverse. L'Arrière-plan est choisi sans champ, et Maj+Tab
+// depuis le haut y va ; au bout d'une liste sans Arrière-plan, le calque renommé reste choisi.
+void LayersPanel::nameNeighbour(bool down)
+{
+    if (!session_) return;
+    const img::Document& doc = session_->doc();
+    const int active = doc.activeOrNone(), count = list_->count();
+    if (active < 0) return;
+    int row = 0;
+    while (row < count && layerIndexOfRow(row) != active) ++row;
+    int next = -1;
+    for (row += down ? 1 : -1; next < 0 && row >= 0 && row < count; row += down ? 1 : -1)
+        if (const int i = layerIndexOfRow(row); i >= 0 && i != active && doc.shown(i)) next = i;
+    if (next < 0 && !down && active != 0 && doc.layer(0).background && doc.shown(0)) next = 0;
+    if (next < 0) return;
+    target(next);
+    if (!doc.layer(next).background) editActiveName();
 }
 
 QVariantList LayersPanel::filterState() const

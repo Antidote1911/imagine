@@ -47,6 +47,7 @@ public:
     void setStyleMenu(class QMenu* menu);
     // Calque › Renommer le calque… : le nom du calque actif passe en édition dans la liste
     void editActiveName();
+    void nameNeighbour(bool down); // Tab dans le champ du nom
 
     // Ce qu'un clic sur une vignette demande (voir plus haut).
     enum class Click { LayerThumb, MaskThumb, VectorMaskThumb, VectorMaskProperties, MaskToggle, VectorMaskToggle, Link, VectorMaskLink, SelectPixels, SelectMask, SelectVectorMask, Expand, ExpandAll, Toggle, Range,
