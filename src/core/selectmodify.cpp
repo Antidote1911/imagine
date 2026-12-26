@@ -1,6 +1,7 @@
 #include "selectmodify.h"
 
 #include "parallel.h"
+#include "refineedge.h"
 #include "selectioncoverage.h"
 
 #include <algorithm>
@@ -286,7 +287,15 @@ Mask erodeOctagon(const Mask& m, int r, bool atCanvasBounds)
 
 } // namespace
 
-Mask expandSelection(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Expand, atCanvasBounds); }
+Mask expandSelection(const Mask& m, int radius, bool atCanvasBounds)
+{
+    if (m.empty() || radius <= 0) return m;
+    Window w = readWindow(m, radius + 1, atCanvasBounds);
+    w.v = morph(w.v, w.r.w, w.r.h, std::min(radius, w.r.w + w.r.h), true); // ⌈r/2⌉ carrés puis ⌊r/2⌋ croix : l'octogone mesuré
+    return writeWindow(w, m.width(), m.height());
+}
+
+Mask expandRound(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Expand, atCanvasBounds); }
 
 Mask contractSelection(const Mask& m, int radius, bool atCanvasBounds) { return erodeOctagon(m, radius, atCanvasBounds); }
 

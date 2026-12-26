@@ -10940,11 +10940,48 @@ static void testBackground()
 static void testSelectModify()
 {
     const Mask rect = Mask::rect(50, 50, {10, 10, 10, 10});
-    // Dilater de 2 : deux pixels de plus de chaque côté, coins arrondis
+    // Dilater de 2 : deux pixels de plus de chaque côté, coins coupés à 45 degrés sans gris
     const Mask big = expandSelection(rect, 2, false);
     CHECK((big.bounds() == Rect{8, 8, 14, 14}));
     CHECK(big.at(8, 15) == 255 && big.at(7, 15) == 0);
-    CHECK(big.at(8, 8) > 0 && big.at(8, 8) < 128);
+    CHECK(big.at(8, 8) == 0 && big.at(9, 8) == 255 && big.at(8, 9) == 255);
+    {
+        // Comptes de pixels relevés par PhotoCraft (#26982), et la règle appliquée pixel par pixel sur des valeurs quelconques
+        const Mask box = Mask::rect(400, 300, {100, 100, 200, 100}), dot = Mask::rect(400, 300, {200, 150, 1, 1});
+        const auto counts = [](const Mask& m) {
+            std::pair<int, int> n{};
+            for (int y = 0; y < m.height(); ++y)
+                for (int x = 0; x < m.width(); ++x) n.first += m.at(x, y) >= 128, n.second += m.at(x, y) > 0 && m.at(x, y) < 255;
+            return n;
+        };
+        for (const auto& [r, n] : {std::pair{1, 20604}, {2, 21212}, {3, 21832}, {4, 22452}, {5, 23088}, {7, 24372}, {10, 26340}, {15, 29788}, {25, 37188}, {50, 58700}})
+            CHECK((counts(expandSelection(box, r, true)) == std::pair{n, 0}));
+        CHECK(counts(expandSelection(dot, 1, true)).first == 9 && counts(expandSelection(dot, 3, true)).first == 45);
+        std::vector<uint8_t> v(41 * 33);
+        uint32_t seed = 11;
+        for (uint8_t& p : v) {
+            seed = seed * 1664525 + 1013904223;
+            p = (seed >> 24) < 6 ? static_cast<uint8_t>(seed >> 8) : static_cast<uint8_t>((seed >> 16) % 9);
+        }
+        const Mask noisy = Mask::fromBytes(41, 33, v.data(), 41);
+        for (const bool bounds : {false, true})
+            for (int r = 1; r <= 9; ++r) {
+                const Mask out = expandSelection(noisy, r, bounds);
+                bool same = true;
+                for (int y = 0; y < 33; ++y)
+                    for (int x = 0; x < 41; ++x) {
+                        int most = 0;
+                        for (int dy = -r; dy <= r; ++dy)
+                            for (int dx = -r; dx <= r; ++dx) {
+                                if (std::abs(dx) + std::abs(dy) > r + (r + 1) / 2) continue;
+                                const bool inside = x + dx >= 0 && y + dy >= 0 && x + dx < 41 && y + dy < 33;
+                                if (inside || !bounds) most = std::max(most, int(noisy.at(std::clamp(x + dx, 0, 40), std::clamp(y + dy, 0, 32))));
+                            }
+                        same = same && out.at(x, y) == most;
+                    }
+                CHECK(same);
+            }
+    }
     // Contracter de 2
     const Mask small = contractSelection(rect, 2, false);
     CHECK((small.bounds() == Rect{12, 12, 6, 6}));
