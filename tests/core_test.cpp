@@ -32735,12 +32735,194 @@ static void testPropertyLinks()
     const LinkSpread waiting = spreadLinks(late, before, m);
     CHECK(waiting.filters == std::vector({std::pair(late.layer(1).uid, late.layer(0).uid)}) && late.layer(0).smart->filters.empty());
     CHECK(shareFilters(late, waiting.filters[0]) && late.layer(0).pixelAt(20, 30) == Rgba8({0, 200, 0, 255}));
-    // Un filtre réglé à une place du document reste sur son objet
-    before = o.layers();
-    f.command = "filter.liquify";
-    CHECK(changeSmartFilters(o.layer(1), o.bounds(), [&](SmartObject& sm) { sm.filters.push_back(f); }));
-    CHECK(spreadLinks(o, before).fixed && o.layer(0).smart->filters.size() == 1);
-    CHECK(!(commonParts(o, {0, 1}) & ShareFilters));
+}
+
+// Les filtres réglés à une place du document et le masque filtrant gardent leur place sur chaque objet lié
+static void testPropertyLinkPlacedFilters()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d(300, 200);
+        for (const int x : {10, 160}) { // le second à 150 pixels à droite et 40 plus bas
+            d.addLayer("objet");
+            const int y = x == 10 ? 20 : 60;
+            d.activeLayer()->pixels.fillRect({x, y, 100, 100}, {250, 250, 250, 255});
+            d.activeLayer()->pixels.fillRect({x + 30, y + 30, 20, 20}, {200, 30, 30, 255});
+        }
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "", ""));
+        for (const int i : {0, 1}) {
+            d.setActive(i);
+            CHECK(convertToSmartObject(d));
+        }
+        CHECK((commonParts(d, {0, 1}) & (ShareFilters | ShareFilterMask)) == (ShareFilters | ShareFilterMask));
+        d.setActive(0);
+        CHECK(linkAll(d, ShareFilters | ShareFilterMask));
+        const auto alike = [&] { // la même image, au déplacement près
+            const Plane &a = d.layer(0), &b = d.layer(1);
+            return contentBounds(d.layer(0)).translated(150, 40) == contentBounds(d.layer(1)) && [&] {
+                for (int y = 0; y < 140; y += 3)
+                    for (int x = 0; x < 140; x += 3)
+                        if (!(a.pixelAt(x, y) == b.pixelAt(x + 150, y + 40))) return false;
+                return true;
+            }();
+        };
+        CHECK(alike());
+
+        // Une perspective, réglée dans le document ; les deux objets la reçoivent chacun à sa place
+        const auto perspective = [](double corner) {
+            PerspectivePlane plane;
+            plane.src = plane.dst = {{{10, 20}, {110, 20}, {110, 120}, {10, 120}}};
+            plane.dst[2] = {corner, 100};
+            SmartFilter f;
+            f.command = kPerspectiveFilter;
+            f.name = "Déformation de perspective";
+            f.values = {perspectiveValue({{plane}, Resample::Bilinear})};
+            f.fn = recordedWarpFilter(f);
+            return f;
+        };
+        std::vector<Layer> before = d.layers();
+        CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) { sm.filters.push_back(perspective(80)); }));
+        LinkSpread s = spreadLinks(d, before);
+        CHECK(s.changed && !s.fixed && d.layer(1).smart->filters.size() == 1 && filterMove(d.layer(1).smart->filters[0].values) == (std::array{150, 40}));
+        CHECK(alike() && !(d.layer(1).pixelAt(255, 155) == Rgba8({250, 250, 250, 255})));
+        CHECK(!spreadLinks(d, d.layers()).changed);
+
+        // Déplacé puis refait : rien n'a changé. Un réglage de plus revient au premier, sans le décalage
+        before = d.layers();
+        d.layer(1).x += 7;
+        CHECK(editSmartFilters(d.layer(1), d.bounds(), [](SmartObject&) {}));
+        CHECK(!spreadLinks(d, before).changed);
+        d.layer(1).x -= 7;
+        before = d.layers();
+        CHECK(editSmartFilters(d.layer(1), d.bounds(), [&](SmartObject& sm) { sm.filters[0].opacity = 128; }));
+        CHECK(spreadLinks(d, before).changed && d.layer(0).smart->filters[0].opacity == 128 && filterMove(d.layer(0).smart->filters[0].values) == (std::array{0, 0}));
+        CHECK(alike());
+
+        // Le masque filtrant, seul puis avec les filtres
+        before = d.layers();
+        const auto paint = [&](int i, Rect r) {
+            return editSmartFilters(d.layer(i), d.bounds(), [&](SmartObject& sm) {
+                LayerMask m = sm.filterMask.value_or(LayerMask(255));
+                m.pixels.fillRect(r.translated(-m.x, -m.y), {0, 0, 0, 255});
+                fitCoverage(m.pixels, depth);
+                sm.filterMask = std::move(m);
+            });
+        };
+        CHECK(paint(0, {0, 0, 60, 200}));
+        LinkMoment later;
+        later.laterFilters = true;
+        Document waiting = d;
+        CHECK(spreadLinks(d, before).changed && d.layer(1).smart->filterMask && alike());
+        const LinkSpread due = spreadLinks(waiting, before, later);
+        CHECK(due.filters.size() == 1 && shareFilters(waiting, due.filters[0]) && nativeOf(waiting) == nativeOf(d));
+        const LayerMask m = placedFilterMask(d.layer(1));
+        CHECK(m.value(205, 100) == 0 && m.value(215, 100) == 255);
+        before = d.layers();
+        CHECK(paint(1, {240, 0, 60, 200})); // l'autre sens
+        CHECK(spreadLinks(d, before).changed && placedFilterMask(d.layer(0)).value(95, 50) == 0 && placedFilterMask(d.layer(0)).value(85, 50) == 255 && alike());
+
+        // Enregistré, relu : le lien et la version ; sans ce partage, la version d'avant
+        std::string error;
+        const std::vector<uint8_t> file = encodeDocument(d);
+        CHECK(file[8] == 11);
+        Document read;
+        CHECK(decodeDocument(file.data(), file.size(), read, error) && read.layer(1).shared.parts == (ShareFilters | ShareFilterMask) && nativeOf(read) == nativeOf(d));
+        Document old = d;
+        for (const int i : {0, 1}) old.layer(i).shared.parts = ShareFilters;
+        CHECK(encodeDocument(old)[8] == 7);
+        // Un lien d'avant : le masque reste à chacun
+        before = old.layers();
+        const LayerMask kept = placedFilterMask(old.layer(1));
+        CHECK(editSmartFilters(old.layer(0), old.bounds(), [](SmartObject& sm) { sm.filterMask.reset(); }));
+        CHECK(!spreadLinks(old, before).changed && placedFilterMask(old.layer(1)).pixels.sameTiles(kept.pixels));
+
+        // Une autre échelle : le filtre placé reste sur son objet, et on le dit ; un filtre ordinaire passe encore
+        Document big = d;
+        before = big.layers();
+        CHECK(transformSmartObject(big.layer(1), homographyOf(Affine{1.5, 0, 0, 1.5, 0, 0})));
+        CHECK(!spreadLinks(big, before).changed);
+        before = big.layers();
+        const std::vector<std::string> values = big.layer(1).smart->filters[0].values;
+        CHECK(editSmartFilters(big.layer(0), big.bounds(), [&](SmartObject& sm) { sm.filters[0] = perspective(60); }));
+        s = spreadLinks(big, before);
+        CHECK(s.fixed && big.layer(1).smart->filters[0].values == values && !(commonParts(big, {0, 1}) & ShareFilters));
+
+        // Un ancien document où l'autre objet avait déjà sa propre liste : elle n'est pas perdue
+        CHECK(changeSmartFilters(old.layer(1), old.bounds(), [&](SmartObject& sm) { sm.filters = {perspective(40)}; }));
+        before = old.layers();
+        CHECK(editSmartFilters(old.layer(0), old.bounds(), [](SmartObject& sm) { sm.filters[0].opacity = 90; }));
+        CHECK(spreadLinks(old, before).fixed && old.layer(1).smart->filters[0].opacity == 255);
+    }
+}
+
+// Une carte de Dispersion liée et une maquette, partagées : chaque objet les lit à sa place, sans dépendre de lui-même
+static void testPropertyLinkMaps()
+{
+    using Source = DisplaceLink::Source;
+    Document d(200, 120);
+    d.addLayer("Carte");
+    d.layer(0).pixels.fillRect({0, 0, 100, 120}, {228, 128, 0, 255});
+    d.layer(0).pixels.fillRect({100, 0, 100, 120}, {28, 128, 0, 255});
+    for (const int x : {40, 130}) {
+        d.addLayer("objet");
+        d.activeLayer()->pixels.fillRect({x, 40, 20, 20}, {250, 0, 0, 255});
+        CHECK(convertToSmartObject(d));
+    }
+    CHECK(linkByProperty(d, {1, 2}, ShareFilters, *std::make_unique<LinkSpread>()));
+    const auto follow = [&](int i, Source source, uint64_t layer) {
+        SmartFilter f;
+        f.command = "filter.distort.displace";
+        f.name = "Dispersion";
+        f.displacement = Displacement{nullptr, 20, 0, true, false, displaceLink(d, i, source, layer)};
+        return editSmartFilters(d.layer(i), d.bounds(), [&](SmartObject& sm) { sm.filters = {f}; });
+    };
+    const Rect plain = contentBounds(d.layer(2));
+    std::vector<Layer> before = d.layers();
+    CHECK(follow(1, Source::Layer, d.layer(0).uid));
+    CHECK(spreadLinks(d, before).changed);
+    refreshFollowers(d);
+    CHECK(staleDisplaceLinks(d).empty() && d.layer(2).smart->filters.size() == 1 && d.layer(2).smart->filters[0].displacement->link->layer == d.layer(0).uid);
+    // La carte pousse à gauche dans sa moitié gauche, à droite dans l'autre
+    const int left = contentBounds(d.layer(1)).x - 40, right = contentBounds(d.layer(2)).x - plain.x;
+    CHECK(left * right < 0);
+    CHECK(!spreadLinks(d, d.layers()).changed);
+    // Un objet ne devient pas sa propre carte
+    before = d.layers();
+    CHECK(follow(1, Source::Layer, d.layer(2).uid));
+    CHECK(spreadLinks(d, before).fixed && d.layer(2).smart->filters[0].displacement->link->layer == d.layer(0).uid);
+
+    // Une maquette, faite sur un objet et reçue par l'autre avec sa propre carte
+    Document m(160, 80);
+    m.addLayer("Fond");
+    for (int x = 0; x < 160; ++x) m.layer(0).pixels.fillRect({x, 0, 1, 80}, {static_cast<uint8_t>(120 + 100 * std::sin(x / 6.0)), 120, 110, 255});
+    for (const int x : {20, 100}) {
+        m.addLayer("objet");
+        m.activeLayer()->pixels.fillRect({x, 20, 40, 40}, {30, 120, 230, 255});
+        CHECK(convertToSmartObject(m));
+    }
+    Mockup set;
+    set.base = m.layer(0).uid;
+    set.frame = m.bounds();
+    set.pending = true;
+    LinkSpread given;
+    m.setActive(1);
+    CHECK(linkByProperty(m, {1, 2}, ShareFilters, given));
+    before = m.layers();
+    SmartFilter f;
+    f.command = "mockup";
+    f.mockup = std::make_shared<const Mockup>(set);
+    CHECK(changeSmartFilters(m.layer(1), m.bounds(), [&](SmartObject& sm) { sm.filters = {f}; }));
+    refreshMockups(m);
+    LinkMoment later;
+    later.laterFilters = true;
+    const LinkSpread s = spreadLinks(m, before, later);
+    CHECK(s.changed && s.filters.empty() && m.layer(2).smart->filters.size() == 1 && m.layer(2).smart->filters[0].mockup->pending);
+    refreshMockups(m);
+    const Mockup &a = *m.layer(1).smart->filters[0].mockup, &b = *m.layer(2).smart->filters[0].mockup;
+    CHECK(!b.pending && b.base == a.base && b.settings == a.settings && b.mapX == a.mapX);
+    CHECK(!(m.layer(2).pixelAt(120, 40) == Rgba8({30, 120, 230, 255})));
+    CHECK(!spreadLinks(m, m.layers()).changed);
+    // Le fond ne peut pas recevoir la maquette qui le lit
+    CHECK(!(commonParts(m, {0, 1}) & ShareFilters));
 }
 
 static void testPropertyLinkMasks()
@@ -49493,6 +49675,8 @@ static void testFrequencySeparation()
     X(testDynamicMaskGeometry) \
     X(testDynamicMaskFiles) \
     X(testPropertyLinks) \
+    X(testPropertyLinkPlacedFilters) \
+    X(testPropertyLinkMaps) \
     X(testPropertyLinkMasks) \
     X(testPropertyLinkGroups) \
     X(testPropertyLinkFiles) \

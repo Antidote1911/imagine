@@ -9,6 +9,7 @@
 #include "core/pyramid.h"
 #include "core/warp.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -34,8 +35,18 @@ struct LiveTransform {
     bool hardOutline = false;
 };
 
+// Un geste que le document ne porte pas encore : cette copie du document le reçoit, dans un autre fil
+struct LiveGesture {
+    std::function<void(img::Document&)> apply;
+    // Les vues ne montrent pas son calque (dégradé classique : la ligne seule) : il se montre avec ceux qui le suivent
+    bool unseen = false;
+    uint64_t filters = 0; // l'objet dont il change les filtres dynamiques
+    explicit operator bool() const { return static_cast<bool>(apply); }
+};
+
 // Ce que les vues répondent à Session::liveViewsWanted
 struct LiveViews {
     std::vector<std::shared_ptr<LivePicture>> pictures;
     std::optional<LiveTransform> transform;
+    LiveGesture gesture; // ou un autre geste
 };

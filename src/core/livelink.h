@@ -5,6 +5,7 @@
 #include "document.h"
 #include "propertylink.h"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -43,6 +44,10 @@ struct LiveMoment {
     std::vector<Layer> before; // ces calques dans l'état d'historique précédent ; vide : rien à transmettre
     LinkMoment moment = {};
     bool filters = true; // les filtres dynamiques liés sont prêts pour cet autre fil
+    // Le geste change les filtres dynamiques de cet objet, que base ne connaît pas encore
+    uint64_t refiltered = 0;
+    // Les vues ne montrent pas ce que le geste fait de ce calque : il est rendu avec les autres, ses pixels et ses masques seuls
+    uint64_t unseen = 0;
 };
 
 // D'un calcul à l'autre, garde ce que le geste ne change pas. Un seul appel à la fois, dans n'importe quel fil ; abandonné
@@ -57,13 +62,14 @@ public:
 
 private:
     LiveLinkList displaced(const Document& base, Document now, const LinkView& view); // les cartes de Dispersion seules (displacelink.cpp)
-    void giveFilters(const Document& base, Document& now, const std::vector<std::pair<uint64_t, uint64_t>>& pairs);
+    void giveFilters(const Document& base, Document& now, const std::vector<std::pair<uint64_t, uint64_t>>& pairs, uint64_t refiltered);
     void refreshMasks(Document& now, const LinkView& view);
     struct Kept;
     std::vector<std::unique_ptr<Kept>> kept_;
     struct KeptFilters { // les filtres de from rendus sur to
         uint64_t uid;
         std::shared_ptr<const SmartObject> from, to;
+        std::array<int, 4> places; // des deux calques : un filtre réglé à une place les suit
         Layer made;
     };
     std::vector<KeptFilters> filters_;

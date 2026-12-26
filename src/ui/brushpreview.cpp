@@ -5,6 +5,7 @@
 #include "core/nativepixels.h"
 #include "core/parallel.h"
 #include "core/pixelsource.h"
+#include "core/smartobject.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,7 +28,7 @@ bool PaintPlan::same(const PaintPlan& o) const
 {
     return kind == o.kind && brush == o.brush && color == o.color && erase == o.erase && keepAlpha == o.keepAlpha && lab8 == o.lab8 &&
            symmetry == o.symmetry && replace == o.replace && sourceKey == o.sourceKey && retouch == o.retouch && seesAll == o.seesAll && healMode == o.healMode &&
-           healReplace == o.healReplace;
+           healReplace == o.healReplace && unlocks == o.unlocks && spot == o.spot && mixer == o.mixer && mixerState == o.mixerState && art == o.art && from == o.from;
 }
 
 img::Rect repaintedArea(const img::Document& now, const std::vector<img::Document::EffectFrame>& frames, const std::vector<img::Document::EffectFrame>& was, const img::Rect& changed)
@@ -47,14 +48,31 @@ img::Rect repaintedArea(const img::Document& now, const std::vector<img::Documen
 
 namespace brushpreview {
 
+// Un trou plus long que cela se remplit en plusieurs secondes : le Correcteur localisé n'en montre rien
+constexpr int kSpotSide = 600;
+
 // Ce que le clic peut lire autour de lui, large : la pointe, sa diffusion et le voisinage d'une retouche. Sans symétrie, que les
 // outils qui lisent toute l'image n'ont pas
 static img::Rect readAround(const Job& job)
 {
     const img::BrushSettings& b = job.plan.brush;
     const double half = std::min(b.size * (1.0 + (b.scattering.enabled ? b.scattering.scatter.jitter : 0)) + 64, 1e6);
-    const int x = static_cast<int>(std::floor(job.x - half)), y = static_cast<int>(std::floor(job.y - half)), side = static_cast<int>(2 * half) + 2;
-    return {x, y, side, side};
+    const auto around = [half](double cx, double cy) {
+        const int x = static_cast<int>(std::floor(cx - half)), y = static_cast<int>(std::floor(cy - half)), side = static_cast<int>(2 * half) + 2;
+        return img::Rect{x, y, side, side};
+    };
+    const img::Rect here = around(job.x, job.y);
+    return job.plan.from ? here.united(around(job.plan.from->x, job.plan.from->y)) : here;
+}
+
+// Le clic, ou la ligne qui part de la fin du trait précédent, comme CanvasWidget::pointerPress
+template <class Stroke> static img::Rect lay(Stroke& stroke, const Job& job)
+{
+    if (!job.plan.from) return stroke.begin(job.x, job.y, 1, job.pose);
+    const PaintPlan::From& f = *job.plan.from;
+    const img::Rect first = stroke.begin(f.x, f.y, f.pressure, job.pose);
+    img::cancellationPoint();
+    return first.united(stroke.lineTo(job.x, job.y, 1, job.pose));
 }
 
 static img::Rect paint(img::Plane& target, const img::Document& doc, const Job& job)
@@ -64,24 +82,52 @@ static img::Rect paint(img::Plane& target, const img::Document& doc, const Job& 
     if (plan.kind == PaintPlan::Kind::Retouch) {
         img::RetouchStroke stroke(target, plan.brush, plan.retouch, all, doc.selection(), plan.keepAlpha);
         if (plan.seesAll) stroke.setVisible(img::mergedPart(*job.document, reach));
-        return stroke.begin(job.x, job.y, 1, job.pose);
+        return lay(stroke, job);
     }
     if (plan.kind == PaintPlan::Kind::Heal) {
         // Le pinceau ne peint que la couverture, comme CanvasWidget::finishPaint
         const img::Plane before = target;
         img::Plane mask;
         img::BrushStroke stroke(mask, plan.brush, plan.color, false, all, doc.selection());
-        if (stroke.begin(job.x, job.y, 1, job.pose).united(stroke.finish()).empty()) return {};
+        if (lay(stroke, job).united(stroke.finish()).empty()) return {};
         return img::healStroke(target, before, mask, plan.source(&reach), plan.healMode, plan.healReplace, plan.keepAlpha, all, 0);
+    }
+    if (plan.kind == PaintPlan::Kind::Spot) {
+        const img::Plane before = target;
+        img::Plane mask;
+        img::BrushStroke stroke(mask, plan.brush, plan.color, false, all, doc.selection());
+        const img::Rect hole = lay(stroke, job).intersected(all);
+        if (hole.empty() || std::max(hole.w, hole.h) > kSpotSide) return {};
+        img::cancellationPoint();
+        // Ce que lit img::samplingWindow autour du trou, au plus
+        const int side = static_cast<int>(4 * std::sqrt(std::max(hole.w, 50) * static_cast<double>(std::max(hole.h, 50)))) + 2;
+        const img::Rect read = img::Rect{hole.x - side, hole.y - side, hole.w + 2 * side, hole.h + 2 * side}.intersected(all);
+        const img::PixelSource seen = img::PixelSource::of(plan.seesAll ? img::mergedPart(*job.document, read) : before);
+        return img::spotHeal(target, before, mask, seen, plan.spot, plan.brush.size, plan.healMode, plan.healReplace, plan.keepAlpha, all, !plan.from);
+    }
+    if (plan.kind == PaintPlan::Kind::Mixer) {
+        img::MixerState load = plan.mixerState;
+        std::optional<img::Plane> seen;
+        if (plan.seesAll) seen = img::mergedPart(*job.document, reach);
+        img::MixerStroke stroke(target, seen ? &*seen : nullptr, plan.brush, plan.mixer, load, all, doc.selection(), plan.keepAlpha);
+        return lay(stroke, job);
+    }
+    if (plan.kind == PaintPlan::Kind::Art) {
+        img::ArtHistoryStroke stroke(target, *plan.artSource, plan.art, all, doc.selection(), plan.keepAlpha);
+        return stroke.begin(job.x, job.y, 1);
     }
     img::BrushStroke stroke(target, plan.brush, plan.color, plan.erase, all, doc.selection());
     plan.dress(stroke, &reach);
-    const img::Rect first = stroke.begin(job.x, job.y, 1, job.pose);
+    const img::Rect first = lay(stroke, job);
     return first.united(stroke.finish());
 }
 
+// Le document où l'appui peint
+static const img::Document& pressed(const Job& job) { return job.target.prepared ? *job.target.prepared : *job.document; }
+
 img::Rect click(img::Document& doc, const Job& job)
 {
+    if (job.target.prepared) doc = *job.target.prepared;
     img::Layer* const layer = doc.activeLayer();
     const Target& to = job.target;
     img::Rect changed;
@@ -91,28 +137,38 @@ img::Rect click(img::Document& doc, const Job& job)
         changed = paint(plane, doc, job);
     } else if (!layer) {
         return {};
+    } else if (to.filterMask) {
+        // Seul le dosage des filtres change, comme Session::applyFilterMask
+        to.ready.get();
+        img::LayerMask mask = *to.filterMask;
+        changed = paint(mask, doc, job);
+        if (changed.empty() || !layer->smart || !layer->smart->filterMask) return {};
+        img::fitCoverage(mask.pixels, doc.color.format.sample, &layer->smart->filterMask->pixels);
+        return to.filters->show(*layer, mask, changed);
     } else {
         if (to.mask && !layer->mask) return {};
+        if (job.plan.unlocks) layer->background = false;
         changed = paint(to.mask ? static_cast<img::Plane&>(*doc.chosenMask()) : *layer, doc, job);
     }
     if (changed.empty()) return {};
     img::cancellationPoint();
+    const img::Document& was = pressed(job);
     // Ce que fait ensuite Session::commit : les couches non visées reviennent, les pixels prennent leurs valeurs exactes
     const auto keepOthers = [&] {
         if (!to.allColors && to.channel < 0 && layer && layer->hasPixels())
-            changed = changed.united(img::keepChannels(*layer, *job.document->activeLayer(), to.colors, doc.color));
+            changed = changed.united(img::keepChannels(*layer, *was.activeLayer(), to.colors, doc.color));
     };
     if (job.plan.indexed && layer) {
         // Les entrées de la table que la Forme d'historique reprend, comme CanvasWidget::finishPaint
         const auto& now = *layer;
-        const img::Layer& before = *job.document->activeLayer();
+        const img::Layer& before = *was.activeLayer();
         img::recordPaintedIndices(doc.color, doc.bounds(), now, before, *job.plan.indexed, [&](int x, int y) { return now.pixelAt(x, y) != before.pixelAt(x, y); }, changed);
     }
     const bool plain = doc.color.format.plainRgb8();
     if (plain) keepOthers();
-    changed = changed.united(img::settle(doc, &job.document->layers(), &job.document->channels));
+    changed = changed.united(img::settle(doc, &was.layers(), &was.channels));
     if (!plain) keepOthers();
-    return changed;
+    return changed.united(to.preparedArea);
 }
 
 std::shared_ptr<const Result> run(const Job& job)
@@ -124,12 +180,12 @@ std::shared_ptr<const Result> run(const Job& job)
     {
         // Une petite pointe se peint aussi vite d'un seul fil, et laisse les autres cœurs au dessin
         std::optional<img::SerialScope> alone;
-        if (job.plan.brush.size <= 128 && !job.plan.symmetry) alone.emplace();
+        if (job.plan.brush.size <= 128 && !job.plan.symmetry && !job.plan.from && job.plan.kind != PaintPlan::Kind::Spot && job.plan.kind != PaintPlan::Kind::Art && !job.target.filterMask) alone.emplace();
         result->changed = click(doc, job);
     }
     if (result->changed.empty()) return result;
     img::cancellationPoint();
-    result->repainted = repaintedArea(doc, doc.effectFrames(), job.document->effectFrames(), result->changed);
+    result->repainted = repaintedArea(doc, doc.effectFrames(), pressed(job).effectFrames(), result->changed);
     const img::Rect r = result->repainted;
     // La même zone au niveau montré, chaque pixel réduit touché pris en entier
     const int side = 1 << job.level;

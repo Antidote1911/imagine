@@ -132,14 +132,20 @@ LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkVi
     LiveLinkList out;
     if (base.layerCount() != now.layerCount() || view.area.empty()) return out;
     const bool masks = hasDynamicMasks(now), maps = hasDisplaceLinks(now);
-    if (!moment.before.empty() || masks) {
+    const int unseen = moment.unseen ? layerIndex(base, moment.unseen) : -1;
+    if (!moment.before.empty() || masks || unseen >= 0) {
         Document moved = now;
+        if (unseen >= 0) {
+            Layer& l = moved.layer(unseen);
+            static_cast<Plane&>(l) = base.layer(unseen);
+            l.mask = base.layer(unseen).mask;
+        }
         if (!moment.before.empty()) {
             settlePropertyLinks(now);
             LinkMoment m = moment.moment;
             m.laterFilters = true;
             const LinkSpread spread = spreadLinks(now, moment.before, m);
-            if (moment.filters) giveFilters(base, now, spread.filters);
+            if (moment.filters) giveFilters(base, now, spread.filters, moment.refiltered);
         }
         LiveLinkList links;
         if (masks) refreshMasks(now, view);
@@ -151,6 +157,7 @@ LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkVi
                         if (k.made) d->layer(i).filterLayer = k.made;
                         else static_cast<Plane&>(d->layer(i)) = k.image;
         if (masks && !links.empty()) refreshMasks(now, view); // ce que lit un masque a changé ; une chaîne plus longue attend la fin du geste
+        bool followed = std::ranges::any_of(links, [&](const LiveLink& k) { return k.uid != moment.unseen; });
         for (int i = 0; i < now.layerCount(); ++i) {
             const Layer &was = base.layer(i), &l = std::as_const(now).layer(i);
             LiveLink k{was.uid, was.smart, was.filterLayer, was.x, was.y, {}, nullptr};
@@ -159,27 +166,34 @@ LiveLinkList LiveLinks::compute(const Document& base, Document now, const LinkVi
             if (!k.parts && !k.masks) continue;
             k.given = l;
             out.push_back(std::move(k));
+            followed = followed || i != unseen;
         }
+        if (unseen >= 0 && !followed) return {}; // rien ne suit ce calque : les vues ne changent pas
         out.insert(out.end(), std::make_move_iterator(links.begin()), std::make_move_iterator(links.end()));
         return out;
     }
     return displaced(base, std::move(now), view);
 }
 
-void LiveLinks::giveFilters(const Document& base, Document& now, const std::vector<std::pair<uint64_t, uint64_t>>& pairs)
+void LiveLinks::giveFilters(const Document& base, Document& now, const std::vector<std::pair<uint64_t, uint64_t>>& pairs, uint64_t refiltered)
 {
     std::vector<KeptFilters> used;
     for (const auto& pair : pairs) {
         cancellationPoint();
         const int from = layerIndex(now, pair.first), to = layerIndex(now, pair.second);
         if (from < 0 || to < 0) continue;
+        if (pair.first == refiltered || pair.second == refiltered) { // d'autres filtres à chaque calcul
+            shareFilters(now, pair);
+            continue;
+        }
         const std::shared_ptr<const SmartObject> source = base.layer(from).smart, target = base.layer(to).smart;
-        const auto at = std::ranges::find_if(filters_, [&](const KeptFilters& k) { return k.uid == pair.second && k.from == source && k.to == target; });
+        const std::array places{base.layer(from).x, base.layer(from).y, base.layer(to).x, base.layer(to).y};
+        const auto at = std::ranges::find_if(filters_, [&](const KeptFilters& k) { return k.uid == pair.second && k.from == source && k.to == target && k.places == places; });
         if (at != filters_.end()) {
             now.layer(to).smart = at->made.smart;
             static_cast<Plane&>(now.layer(to)) = at->made;
             used.push_back(*at);
-        } else if (shareFilters(now, pair)) used.push_back({pair.second, source, target, now.layer(to)});
+        } else if (shareFilters(now, pair)) used.push_back({pair.second, source, target, places, now.layer(to)});
     }
     filters_ = std::move(used);
 }
@@ -262,7 +276,7 @@ bool sharesImages(const Document& doc, const std::vector<Layer>& before)
 {
     return anyShared(doc, before, [](const Layer& a, const Layer& b) {
         if ((b.shared.parts & SharePixels) && a.pixels.revision() != b.pixels.revision() && !a.pixels.sameTiles(b.pixels)) return true;
-        if ((b.shared.parts & ShareFilters) && a.smart != b.smart) return true;
+        if ((b.shared.parts & (ShareFilters | ShareFilterMask)) && a.smart != b.smart) return true;
         if (!(b.shared.parts & ShareMasks)) return false;
         LiveLink k;
         Layer at = a; // un déplacement emporte les masques liés

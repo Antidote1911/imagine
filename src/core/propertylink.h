@@ -18,8 +18,11 @@
 // - Opacité : opacité et fond (un groupe n'a pas de fond). Mode : « Transfert », propre aux groupes, devient « Normal » ailleurs ;
 // - Réglages : calques de réglage ou de filtre de même sorte (sans carte de Dispersion liée), ou calques de remplissage et de forme (leur
 //   remplissage) ;
-// - Filtres dynamiques : la liste entière, sans le masque filtrant ; une liste où un filtre est réglé à une place du document
-//   (Fluidité, marionnette, maquette, carte liée…) n'est pas partagée ;
+// - Filtres dynamiques : la liste entière. Un filtre réglé à une place du document (Fluidité, marionnette…) garde sa place par rapport
+//   à l'objet : les deux objets doivent avoir la même échelle et la même rotation. Une maquette et une carte liée lisent les mêmes
+//   calques, à la place de chaque objet, sans jamais faire dépendre un objet de lui-même. Sinon rien n'est copié, et l'appelant le
+//   signale ; de même pour un objet qui avait déjà reçu à part une telle liste ;
+// - Masque filtrant : une propriété à part, qu'un ancien lien n'a pas. Il garde sa place par rapport à l'objet ;
 // - Style : effets et fusion avancée. Masques : masques de fusion, et masque vectoriel sauf celui d'une forme. Un masque lié à son
 //   calque garde sa place par rapport à lui ;
 // - verrous : un calque ne reçoit pas ce que ses verrous (ou ceux de ses groupes) protègent, et l'appelant le signale ;
@@ -46,7 +49,8 @@ enum SharedProperty : uint16_t {
     ShareFilters = 32,
     ShareStyle = 64,
     ShareMasks = 128,
-    ShareAll = 255,
+    ShareFilterMask = 256, // fichier de version 11
+    ShareAll = 511,
 };
 
 bool hasPropertyLinks(const std::vector<Layer>& layers);
@@ -68,12 +72,12 @@ struct LinkSpread {
     bool settings = false; // autre chose que des pixels a changé
     bool changed = false;
     std::vector<uint64_t> locked; // calques que leurs verrous ont gardés tels quels (uid)
-    bool fixed = false;           // des filtres réglés à une place du document n'ont pas été copiés
+    bool fixed = false;           // des filtres réglés à une place du document n'ont pas pu être copiés
     std::vector<std::pair<uint64_t, uint64_t>> filters; // du calque, vers le calque
 };
 // Copie sur les calques liés ce qui a changé depuis before, les calques de l'état d'historique précédent
 LinkSpread spreadLinks(Document& doc, const std::vector<Layer>& before, const LinkMoment& moment = {});
-// Les filtres du premier calque passent au second ; render : le rendu avec
+// Les filtres du premier calque et leur masque, selon ce que partage leur lien, passent au second ; render : le rendu avec
 bool shareFilters(Document& doc, const std::pair<uint64_t, uint64_t>& fromTo, bool render = true);
 
 // Lie ces calques, dont le calque actif, qui donne ses valeurs ; chacun quitte son ancien groupe. parts est réduit à commonParts.

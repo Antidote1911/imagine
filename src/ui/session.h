@@ -274,6 +274,15 @@ public:
     // Un trait commence sur la cible. Sur un masque filtrant, l'image suit alors le trait, dès que les filtres sont calculés ;
     // s'ils ne le sont pas avant la fin, elle change après. À n'appeler que pour un outil qui ne lit pas l'image pendant son trait
     void beginLiveFilterMask();
+    // Le masque filtrant tel que les outils l'ont peint, sans le dire modifié ; rien s'il n'est pas la cible
+    std::optional<img::LayerMask> filterMaskPainted() const;
+    // Pour l'aperçu du prochain clic : les filtres calculés de cet objet, ou à calculer en attendant ready dans n'importe quel fil. Vide
+    // tant qu'ils ne sont pas prêts sur un grand document, ou si seule l'interface sait les calculer
+    struct FilterMaskFilters {
+        std::shared_ptr<const img::FilterMaskRender> render;
+        std::shared_future<void> ready;
+    };
+    FilterMaskFilters filterMaskFilters();
     void endLiveFilterMask();
     void commit(const QString& label, img::History::Change change = img::History::Change::Other);
     // La même chose à la fin d'un geste de l'utilisateur. Sur le masque filtrant d'un grand objet dont les filtres se calculent encore,
@@ -1196,6 +1205,12 @@ public:
     void followLinks();
     bool showsLive() const { return !live_.empty(); }
     bool computesLive() const { return liveJob_ || liveAgain_ || liveAsked_; }
+    bool followsLinks() const { return lateLinks_ && (hasLinks_ || hasShared_ || hasMasks_); }
+    // Les gestes que le document ne reçoit qu'à leur fin, tels que cette fin les rendra ; vides s'ils ne changent rien
+    LiveGesture gradientGesture(QPointF from, QPointF to, const img::GradientOptions& options);
+    LiveGesture puppetGesture(const img::PuppetWarp& w, img::Resample method) const;
+    LiveGesture perspectiveGesture(const std::vector<img::PerspectivePlane>& planes, img::Resample method) const;
+    LiveGesture contentAwareGesture(QRect dst, const QImage& scaled, img::Rgba8 background) const;
     int liveRuns() const { return liveRuns_; } // pour les essais
     img::Document shownDocument() const; // une copie du document avec ces calques
     [[nodiscard]] img::LiveLinkScope showLive(const img::Document& doc); // de même, sans copie, le temps de composer
@@ -1571,7 +1586,7 @@ public:
     bool contentAwareInPlace() const;
     // Le document avec scaled étiré sur dst à la place des pixels du calque : ses masques, son mode, son style et les
     // calques qui le couvrent agissent (PhotoCraft #17296)
-    img::Document contentAwareDocument(QRect dst, const QImage& scaled, img::Rgba8 background) const;
+    img::Document contentAwareDocument(QRect dst, const QImage& scaled, img::Rgba8 background) const { return contentAwareDocument(doc_, *floating_, dst, scaled, background); }
 
     QPointer<QObject> textView; // la vue (CanvasWidget) où l'on tape du texte, une seule par document
 
@@ -1585,6 +1600,7 @@ signals:
     void firstLayerEffect(uint64_t uid);
     void clippingPreviewChanged(img::ClippingPreview mode);
     void liveViewsWanted(LiveViews& views); // ce que montre chaque vue
+    void liveGestureAsked(bool& unseen); // une vue tient-elle un geste que le document ne reçoit qu'à sa fin ?
     void liveLinksChanged(const std::vector<img::Rect>& areas, const LiveViews& views); // les calques liés en direct se montrent autrement
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
@@ -1676,6 +1692,7 @@ private:
     struct FilterRender {
         img::FilterMaskRender render;
         std::atomic<bool> cancel{false};
+        bool anywhere = false;          // se calcule dans n'importe quel fil
         std::shared_future<void> ready; // en dernier : détruit d'abord, il attend le calcul
         FilterRender(const img::Layer& l, const img::Rect& canvas) : render(l, canvas) {}
         ~FilterRender() { cancel = true; }
@@ -1918,6 +1935,7 @@ private:
     // un calque ordinaire (PhotoCraft #28099)
     bool staysBackground(const img::Layer& l, const Floating& f) const { return l.background && f.hole && !f.selection.empty(); }
     void endSmartWarp(Floating f, std::string value);
+    void endBent(const Floating& f, const std::function<std::optional<img::Rect>(img::Layer&)>& bend, const QString& label);
     void vacate(img::Layer& l, const Floating& f) const; // retire de l la partie qui se transforme
     void renderClipGroup(Floating& f) const;
     std::optional<img::Resample> drawnMethod() const; // avec quoi un objet dynamique se dessine à neuf
@@ -1938,6 +1956,13 @@ private:
     void endSymmetryTransform(const Floating& f, const std::function<void(img::Path&)>* map);
     void endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label);
     std::optional<Floating> floating_;
+    static img::Document contentAwareDocument(const img::Document& doc, const Floating& f, QRect dst, const QImage& scaled, img::Rgba8 background);
+    // Le calque d'avant, passé par le maillage ou les plans, et la place de ce qui a bougé ; vide : rien ne bouge
+    static std::optional<img::Rect> bendPuppet(img::Layer& layer, const Floating& f, const img::PuppetWarp& w, img::Resample method);
+    static std::optional<img::Rect> bendPerspective(img::Layer& layer, const Floating& f, const std::vector<img::PerspectivePlane>& planes, img::Resample method);
+    static img::SmartFilter warpFilter(const Floating& f, std::string value);
+    LiveGesture smartWarpGesture(std::string value) const;
+    std::optional<img::GradientOptions> gradientOptions(const img::GradientOptions& options) const; // pour la cible ; vide : elle refuse
     static img::Document transformPreview(const img::Document& doc, const Floating& f, const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline);
     // La symétrie retirée par « Désactiver la symétrie », propre au document : le nom de son tracé, ou son calque
     struct LastSymmetry {

@@ -3,6 +3,7 @@
 // l'historique et la pyramide n'en savent rien ; le pointeur n'attend jamais.
 #include "canvaswidget.h"
 
+#include "blendcombo.h"
 #include "brushpreview.h"
 #include "core/nativepixels.h"
 #include "core/parallel.h"
@@ -13,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QRandomGenerator>
+#include <QScopedValueRollback>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -77,6 +79,10 @@ struct CanvasWidget::BrushPreview {
     const void* patternPixels = nullptr; // de l'original
     QString sourceKey;
     std::shared_ptr<LazySource> source;
+    // Pinceau de réglage : le document avec le calque que l'appui créera, refait quand le document ou le réglage change
+    std::shared_ptr<const img::Document> prepared, preparedFrom;
+    int preparedEntry = -1;
+    int grain = 0; // la graine de son calque Grain, que l'appui reprend
 };
 
 CanvasWidget::BrushPreview& CanvasWidget::brushPreview()
@@ -124,8 +130,8 @@ bool CanvasWidget::brushPreviewWanted() const
 {
     if (!extras_.prefs.brushResultPreview || !hover_ || !isVisible() || drag_ != Drag::None || spaceDown_ || penDown_ || text_ || editBox_ || camBox_ || birdsEye_ || !tools_->painting()) return false;
     const Tool t = tools_->tool;
-    // Leur résultat dépend du geste entier ou d'un long calcul, ou l'appui change le document
-    if (t == Tool::SpotHealing || t == Tool::Remove || t == Tool::MixerBrush || t == Tool::ArtHistoryBrush || t == Tool::BackgroundEraser || t == Tool::AdjustmentBrush) return false;
+    if (t == Tool::Remove) return false; // son résultat dépend du geste entier et d'un long calcul
+    if (t == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject) return false; // le clic cherche un objet
     if (isTransforming() || session_->showsLive() || session_->previewing() || session_->layerDropPreview() || frameDrag_.shown || familyPreview_.shown || maskedPreview_.shown ||
         clippingPreview_ != img::ClippingPreview::None || pictureLate())
         return false;
@@ -134,14 +140,74 @@ bool CanvasWidget::brushPreviewWanted() const
     if (mods & Qt::ControlModifier) return false; // Déplacement, repères ou réglage de la forme
     // Alt prélève une couleur ou un point source ; il change la gomme, la Forme d'historique et les retouches
     if ((mods & Qt::AltModifier) && !(t == Tool::Eraser || t == Tool::HistoryBrush || (tools_->retouching() && t != Tool::ColorReplacement))) return false;
-    if ((mods & Qt::ShiftModifier) && !(mods & Qt::AltModifier) && strokeContinues()) return false; // Maj + clic : une ligne
     return !rulerAt(lastPos_) && showsBrush();
+}
+
+bool CanvasWidget::lineWaits() const
+{
+    const Qt::KeyboardModifiers mods = brushPreview_ ? brushPreview_->mods : mods_;
+    return (mods & Qt::ShiftModifier) && !(mods & Qt::AltModifier) && tools_->tool != Tool::ArtHistoryBrush && strokeContinues();
+}
+
+int CanvasWidget::takePreviewGrain() { return brushPreview_ ? std::exchange(brushPreview_->grain, 0) : 0; }
+
+// Ce que fait adjustmentBrushPrepare, sur une copie
+std::optional<PaintPlan> CanvasWidget::previewAdjustment(const img::Document& doc, brushpreview::Target& target)
+{
+    BrushPreview& p = brushPreview();
+    const auto& ab = tools_->adjustmentBrush;
+    const img::PixelFormat format = doc.color.format;
+    const img::Layer* active = doc.activeLayer();
+    if (target.channel >= 0 || format.mode == img::ColorMode::Indexed) return {};
+    const auto& entries = adjustmentBrushEntries();
+    int entry = ab.entry; // la liste suit le calque actif (followAdjustmentLayer)
+    if (active && active->adjustment && ab.followed != active->uid)
+        if (const int own = adjustmentBrushEntryOf(active->adjustment->kind); own >= 0) entry = own;
+    if (entry >= 0 && entry < static_cast<int>(entries.size()) && adjustmentBrushUnavailable(entries[static_cast<size_t>(entry)], format)) return {};
+    entry = adjustmentBrushEntryIn(entry, format);
+    if (entry < 0 || entry >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(entry)].kind) return {};
+    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(entry)];
+    if (adjustmentBrushNeedsMask(e, active)) return {};
+    const bool paints = adjustmentBrushPaints(e, active);
+    target.mask = true;
+    target.allColors = true;
+    const img::Document* on = &doc;
+    if (!paints || doc.chosenMask()->dynamic) {
+        if (!p.prepared || p.preparedFrom != p.document || p.preparedEntry != entry) {
+            auto made = std::make_shared<img::Document>(doc);
+            img::Layer& l = made->layer(made->addLayer(std::string()));
+            img::Adjustment adjustment = adjustmentBrushLayer(e, format);
+            if (adjustment.kind == img::Adjustment::Kind::Grain && !adjustment.grainSeed) {
+                adjustment.grainSeed = p.grain;
+                img::assignGrainSeed(adjustment);
+                p.grain = adjustment.grainSeed;
+            }
+            l.adjustment = std::make_shared<const img::Adjustment>(std::move(adjustment));
+            l.mask = made->hasSelection() ? img::maskFromSelection(made->selection(), true) : img::LayerMask(0);
+            made->clearSelection();
+            p.prepared = std::move(made);
+            p.preparedFrom = p.document;
+            p.preparedEntry = entry;
+        }
+        target.prepared = p.prepared;
+        if (doc.hasSelection()) target.preparedArea = doc.bounds(); // elle devient le masque
+        on = p.prepared.get();
+    }
+    if (!on->shown(on->active()) || (on->activeLayer()->allLocks() & img::LockAll)) return {};
+    const bool own = paints && ab.ownColor;
+    const auto gray = [&](const QColor& c) { return img::ToolColor(session_->targetGray(static_cast<const img::Rgba8&>(toToolColor(c)))); };
+    PaintPlan plan;
+    plan.color = gray(own ? tools_->foreground : ab.subtract ? QColor(Qt::black) : QColor(Qt::white));
+    plan.brush = tools_->strokeBrush();
+    plan.brush.mode = img::BlendMode::Normal;
+    plan.brush.seed = previewSeed(false);
+    plan.brush.background = gray(own ? tools_->background : ab.subtract ? QColor(Qt::white) : QColor(Qt::black));
+    return plan;
 }
 
 // Les refus de pointerPress et de beginPaint, sans leurs messages. doc : la copie du document
 std::optional<PaintPlan> CanvasWidget::previewPlan(const img::Document& doc, QPointF at, brushpreview::Target& target)
 {
-    if (session_->editingFilterMask()) return {};
     const Tool tool = tools_->tool;
     const bool gray = session_->grayTarget();
     static const img::Layer none;
@@ -150,16 +216,31 @@ std::optional<PaintPlan> CanvasWidget::previewPlan(const img::Document& doc, QPo
     target.mask = target.channel < 0 && session_->editingMask();
     target.colors = session_->colorTarget();
     target.allColors = session_->allColorsTargeted();
+    if (tool == Tool::AdjustmentBrush) return previewAdjustment(doc, target);
     if (!layer && target.channel >= 0) layer = &none;
     if (!layer || (!gray && !layer->hasPixels())) return {};
     if (!gray && !formatRefusal(tool, doc.color.format).isEmpty() && !(tool == Tool::PatternStamp && ownPalette())) return {};
-    if (target.channel < 0 && !doc.shown(doc.active())) return {};
+    const bool filterMask = session_->editingFilterMask();
+    if ((tool == Tool::Brush || tool == Tool::Eraser) && target.channel < 0 && !filterMask && doc.selectedLayers().size() > 1) return {};
+    // La Gomme se contente de l'œil du calque sur le masque d'un groupe et sur un masque filtrant, comme pointerPress
+    const bool ownEye = tool == Tool::Eraser && !takesHistory(brushPreview().mods, false) && layer->visible && (filterMask || (layer->group && target.mask));
+    if (target.channel < 0 && !ownEye && !doc.shown(doc.active())) return {};
     if (session_->targetLocked()) return {};
     if (tool == Tool::Brush && !gray && (layer->text || layer->smart)) return {}; // un calque de plus, ou une question
     img::Plane destination;
     if (target.channel >= 0) {
         destination = doc.channels[static_cast<size_t>(target.channel)].plane;
         destination.pixels.setColor(img::coverageColor(doc.color.format.sample));
+    } else if (filterMask) {
+        const Session::FilterMaskFilters filters = session_->filterMaskFilters();
+        if (!filters.render) return {};
+        auto mask = std::make_shared<const img::LayerMask>(*session_->filterMaskPainted());
+        destination = *mask;
+        target.mask = false;
+        target.allColors = true;
+        target.filterMask = std::move(mask);
+        target.filters = filters.render;
+        target.ready = filters.ready;
     } else if (target.mask) {
         if (!layer->mask) return {};
         destination = *doc.chosenMask();
@@ -168,7 +249,51 @@ std::optional<PaintPlan> CanvasWidget::previewPlan(const img::Document& doc, QPo
     }
     const Qt::KeyboardModifiers mods = brushPreview().mods;
     if (tool == Tool::ColorReplacement && (gray || !target.allColors)) return {};
-    if (tools_->retouching()) return retouchPlan(*layer, mods);
+    if (tools_->retouching()) {
+        PaintPlan plan = retouchPlan(*layer, mods);
+        plan.unlocks = tool == Tool::BackgroundEraser;
+        if (plan.unlocks && gray) return {};
+        return plan;
+    }
+    if (tool == Tool::SpotHealing) {
+        const SpotHealSettings& sh = tools_->spotHeal;
+        PaintPlan plan;
+        plan.kind = PaintPlan::Kind::Spot;
+        plan.brush = sh.brush;
+        plan.brush.mode = img::BlendMode::Normal;
+        plan.color = img::Rgba8{255, 255, 255, 255};
+        plan.keepAlpha = !gray && layer->transparencyLocked();
+        plan.seesAll = sh.allLayers;
+        plan.spot = sh.type;
+        plan.healMode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !gray);
+        plan.healReplace = sh.replace;
+        return plan;
+    }
+    if (tool == Tool::MixerBrush) {
+        PaintPlan plan;
+        plan.kind = PaintPlan::Kind::Mixer;
+        plan.brush = tools_->mixerBrush;
+        plan.brush.seed = previewSeed(false);
+        plan.keepAlpha = !gray && layer->transparencyLocked();
+        plan.seesAll = tools_->mixerSampleAll;
+        plan.mixer = tools_->mixer;
+        plan.mixerState = tools_->mixerState;
+        plan.mixerState.beginStroke(session_->mixerColor(toToolColor(tools_->foreground)));
+        return plan;
+    }
+    if (tool == Tool::ArtHistoryBrush) {
+        std::optional<HistoryInk> ink = historyInk(*layer, true, false, true);
+        if (!ink) return {};
+        const img::History& h = session_->history();
+        PaintPlan plan;
+        plan.kind = PaintPlan::Kind::Art;
+        plan.brush.size = tools_->artHistoryBrush.size;
+        plan.keepAlpha = !gray && layer->transparencyLocked();
+        plan.art = artSettings();
+        plan.artSource = std::make_shared<const img::Plane>(std::move(ink->snap));
+        plan.sourceKey = QStringLiteral("%1/%2/%3").arg(h.sourceStateIndex()).arg(h.sourceSnapshotIndex()).arg(session_->changes());
+        return plan;
+    }
     if (tool == Tool::CloneStamp || tool == Tool::Healing) return clonePlan(*layer, destination, at, true);
     std::optional<HistoryInk> ink;
     if (takesHistory(mods, false)) {
@@ -223,6 +348,8 @@ void CanvasWidget::holdBrushPreview()
     brushPreview_->document.reset(); // le trait n'a pas à partager ses tuiles
     brushPreview_->sourceKey.clear();
     brushPreview_->source.reset();
+    brushPreview_->prepared.reset();
+    brushPreview_->preparedFrom.reset();
 }
 
 void CanvasWidget::followBrushPreview(QEvent* e)
@@ -289,8 +416,14 @@ void CanvasWidget::startBrushPreview()
     }
     Key key;
     key.at = toDoc(lastPos_);
-    std::optional<PaintPlan> plan = previewPlan(*p.document, key.at, key.target);
+    const std::optional<StrokePoint> from = lineWaits() ? lineStart() : std::nullopt;
+    std::optional<PaintPlan> plan;
+    {
+        const QScopedValueRollback<bool> connecting(connecting_, from.has_value());
+        plan = previewPlan(*p.document, from ? from->at : key.at, key.target);
+    }
     if (!plan) return hideBrushPreview();
+    if (from) plan->from = PaintPlan::From{static_cast<float>(from->at.x()), static_cast<float>(from->at.y()), static_cast<float>(from->pressure)};
     key.plan = std::move(*plan);
     key.document = changes;
     key.tiles = pyramid_.stamp();

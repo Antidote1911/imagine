@@ -26,7 +26,9 @@ constexpr Property kProperties[] = {
     {img::ShareSettings, "settings", QT_TRANSLATE_NOOP("PropertyLinkDialog", "Réglages"),
      QT_TRANSLATE_NOOP("PropertyLinkDialog", "Calques de réglage ou de filtre de même sorte, ou calques de remplissage.")},
     {img::ShareFilters, "filters", QT_TRANSLATE_NOOP("PropertyLinkDialog", "Filtres dynamiques"),
-     QT_TRANSLATE_NOOP("PropertyLinkDialog", "Objets dynamiques seulement, sans le masque filtrant.")},
+     QT_TRANSLATE_NOOP("PropertyLinkDialog", "Objets dynamiques seulement. Un filtre réglé à une place, comme Fluidité, garde sa place sur chaque objet : ils doivent avoir la même échelle et la même rotation.")},
+    {img::ShareFilterMask, "filterMask", QT_TRANSLATE_NOOP("PropertyLinkDialog", "Masque filtrant"),
+     QT_TRANSLATE_NOOP("PropertyLinkDialog", "Objets dynamiques seulement. Le masque garde sa place sur chaque objet.")},
     {img::ShareStyle, "style", QT_TRANSLATE_NOOP("PropertyLinkDialog", "Style de calque"), nullptr},
     {img::ShareMasks, "masks", QT_TRANSLATE_NOOP("PropertyLinkDialog", "Masques"), nullptr},
 };
@@ -57,7 +59,7 @@ PropertyLinkDialog::PropertyLinkDialog(const Session& session, QWidget* parent) 
     root->addWidget(others);
 
     // Partager les pixels, les filtres ou les masques remplace ceux des autres calques : à demander
-    const uint16_t start = linked ? active.shared.parts : possible & ~(img::SharePixels | img::ShareFilters | img::ShareMasks);
+    const uint16_t start = linked ? active.shared.parts : possible & ~(img::SharePixels | img::ShareFilters | img::ShareFilterMask | img::ShareMasks);
     for (const Property& p : kProperties) {
         auto* box = new QCheckBox(tr(p.name));
         box->setObjectName(QStringLiteral("propertyLink.") + QLatin1String(p.key));

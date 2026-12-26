@@ -1431,7 +1431,7 @@ void Session::shareProperties(bool later)
             emit layersChanged();
         }
     }
-    if (spread.fixed) emit refused(tr("Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) : les calques liés gardent leurs propres filtres."));
+    if (spread.fixed) emit refused(tr("Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) ne vont pas aux objets liés d'une autre échelle ou rotation, ni à ceux qui ont déjà les leurs : ils gardent leurs propres filtres."));
     warnLocked(spread.locked);
 }
 
@@ -5668,23 +5668,10 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
     return painted(dirty, tr("Gomme magique"));
 }
 
-bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& options)
+std::optional<img::GradientOptions> Session::gradientOptions(const img::GradientOptions& options) const
 {
-    img::Plane* layer = paintTarget();
-    if (!layer || from == to || targetLocked()) return false;
-    const img::PointF a{static_cast<float>(from.x()), static_cast<float>(from.y())}, b{static_cast<float>(to.x()), static_cast<float>(to.y())};
+    if (targetLocked()) return std::nullopt;
     img::GradientOptions o = options;
-    if (spotTarget()) { // de l'encre : le dégradé se pose sur son ton (img::fillGradientInk)
-        o.from = img::maskGray(o.from);
-        o.to = img::maskGray(o.to);
-        for (auto& [t, c] : o.stops) {
-            const auto level = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
-            if (c[0] != c[1] || c[1] != c[2]) c[0] = c[1] = c[2] = static_cast<float>(img::maskGray({level(c[0]), level(c[1]), level(c[2]), 255}).r) / 255.f;
-            c[3] = 1.f;
-        }
-        o.fill.preserveTransparency = false;
-        return painted(img::fillGradientInk(*layer, doc_.bounds(), a, b, o, doc_.selection(), doc_.color.format.sample), tr("Dégradé"));
-    }
     o.from = targetColor(o.from);
     o.to = targetColor(o.to);
     if (grayTarget()) // masque : les arrêts passent en gris, opaques
@@ -5699,7 +5686,49 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
         }
     if (grayTarget()) o.fill.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.fill.preserveTransparency = true;
-    return painted(img::fillGradient(*layer, doc_.bounds(), a, b, o, doc_.selection()), tr("Dégradé"));
+    return o;
+}
+
+LiveGesture Session::gradientGesture(QPointF from, QPointF to, const img::GradientOptions& options)
+{
+    // Une couche ou un masque filtrant ne changent rien à ce que suivent les liens
+    const img::Layer* layer = std::as_const(doc_).activeLayer();
+    const bool mask = editingMask();
+    if (!layer || from == to || alphaTarget() >= 0 || editingFilterMask() || !(mask ? layer->mask.has_value() : layer->hasPixels())) return {};
+    std::optional<img::GradientOptions> o = gradientOptions(options);
+    if (!o) return {};
+    const img::PointF a{static_cast<float>(from.x()), static_cast<float>(from.y())}, b{static_cast<float>(to.x()), static_cast<float>(to.y())};
+    return {[a, b, mask, o = std::move(*o)](img::Document& d) {
+                if (mask) {
+                    img::fillGradient(*d.chosenMask(), d.bounds(), a, b, o, d.selection());
+                    return;
+                }
+                img::Layer& l = *d.activeLayer();
+                const img::TileBuffer before = l.pixels;
+                img::fillGradient(l, d.bounds(), a, b, o, d.selection());
+                if (!d.color.format.plainRgb8()) img::settle(l.pixels, &before, d.color); // comme commit()
+            },
+            true};
+}
+
+bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& options)
+{
+    img::Plane* layer = paintTarget();
+    if (!layer || from == to || targetLocked()) return false;
+    const img::PointF a{static_cast<float>(from.x()), static_cast<float>(from.y())}, b{static_cast<float>(to.x()), static_cast<float>(to.y())};
+    if (spotTarget()) { // de l'encre : le dégradé se pose sur son ton (img::fillGradientInk)
+        img::GradientOptions o = options;
+        o.from = img::maskGray(o.from);
+        o.to = img::maskGray(o.to);
+        for (auto& [t, c] : o.stops) {
+            const auto level = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
+            if (c[0] != c[1] || c[1] != c[2]) c[0] = c[1] = c[2] = static_cast<float>(img::maskGray({level(c[0]), level(c[1]), level(c[2]), 255}).r) / 255.f;
+            c[3] = 1.f;
+        }
+        o.fill.preserveTransparency = false;
+        return painted(img::fillGradientInk(*layer, doc_.bounds(), a, b, o, doc_.selection(), doc_.color.format.sample), tr("Dégradé"));
+    }
+    return painted(img::fillGradient(*layer, doc_.bounds(), a, b, *gradientOptions(options), doc_.selection()), tr("Dégradé"));
 }
 
 // ---------------------------------------------------------------- dégradé déposé sur l'image
@@ -7852,6 +7881,38 @@ void Session::maskSmartWarp(QImage& preview, const QRectF& rect) const
     }
 }
 
+img::SmartFilter Session::warpFilter(const Floating& f, std::string value)
+{
+    img::SmartFilter filter;
+    filter.command = f.smartCommand.toStdString();
+    filter.values = {std::move(value)};
+    if (filter.command == img::kPerspectiveFilter) // l'élément du PSD reprendra les nouveaux plans
+        for (const std::string& v : f.smartOpened)
+            if (v.starts_with("x:psd=")) filter.values.push_back(v);
+    return filter;
+}
+
+// L'objet avec ce filtre, tel qu'endSmartWarp le laisse
+LiveGesture Session::smartWarpGesture(std::string value) const
+{
+    const Floating& f = *floating_;
+    if (value.empty()) return {};
+    img::SmartFilter filter = warpFilter(f, std::move(value));
+    filter.fn = img::recordedWarpFilter(filter);
+    std::function<img::Layer()> render = smartEditRender(f.original, [&](img::SmartObject& sm) {
+        if (f.smartReplace < 0) { // comme smartRender()
+            if (sm.filters.empty() && !sm.filterMask) sm.filterMask = doc_.hasSelection() ? img::maskFromSelection(doc_.selection(), true) : img::LayerMask(255);
+            return sm.filters.push_back(filter);
+        }
+        img::SmartFilter& at = sm.filters[static_cast<size_t>(f.smartReplace)];
+        at.values = filter.values;
+        at.fn = filter.fn;
+        at.visible = true;
+    });
+    if (!render) return {};
+    return {[render = std::move(render), i = f.layer](img::Document& d) { d.layer(i) = render(); }, false, f.original.uid};
+}
+
 // value vide : rien à poser. Le masque de fusion et le masque vectoriel de l'objet restent en place (PhotoCraft)
 void Session::endSmartWarp(Floating f, std::string value)
 {
@@ -7861,17 +7922,66 @@ void Session::endSmartWarp(Floating f, std::string value)
     emit pixelsChanged(before.united(toQRect(layer.bounds())));
     emit selectionChanged();
     if (value.empty()) return;
-    img::SmartFilter filter;
-    filter.command = f.smartCommand.toStdString();
-    filter.values = {std::move(value)};
-    if (filter.command == img::kPerspectiveFilter) // l'élément du PSD reprendra les nouveaux plans
-        for (const std::string& v : f.smartOpened)
-            if (v.starts_with("x:psd=")) filter.values.push_back(v);
+    const img::SmartFilter filter = warpFilter(f, std::move(value));
     const QString label = filter.command == img::kPuppetFilter ? tr("Déformation de la marionnette") : tr("Déformation de perspective");
     beginSmartFilter(f.smartCommand, f.smartReplace, label);
     setSmartFilterValues(filter.values);
     applyFilterNow(img::recordedWarpFilter(filter), label);
     endSmartFilter();
+}
+
+std::optional<img::Rect> Session::bendPuppet(img::Layer& layer, const Floating& f, const img::PuppetWarp& w, img::Resample method)
+{
+    layer = f.original;
+    const img::PuppetSolution bent = w.isIdentity() ? img::PuppetSolution() : img::solvePuppet(f.source, w);
+    if (bent.mesh.tris.empty()) return std::nullopt;
+    const img::Layer moved = img::meshWarpedLayer(f.source, img::puppetVertices(bent.mesh, bent.deformed), img::puppetTriangles(bent.mesh, bent.order), method);
+    if (f.selection.empty()) {
+        layer.pixels = moved.pixels;
+        layer.x = moved.x;
+        layer.y = moved.y;
+        if (layer.vmask && layer.vmask->linked) img::bendPath(layer.vmask->path, img::puppetPointMap(bent.mesh, bent.deformed));
+    } else {
+        // Les pixels sélectionnés seuls ; la sélection reste où elle est (PhotoCraft)
+        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
+        img::compositeOver(layer, moved);
+    }
+    // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)
+    if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::puppetWarpLayerMask(one, bent.mesh, bent.deformed, bent.order, method); });
+    return moved.bounds();
+}
+
+std::optional<img::Rect> Session::bendPerspective(img::Layer& layer, const Floating& f, const std::vector<img::PerspectivePlane>& planes, img::Resample method)
+{
+    layer = f.original;
+    const auto map = img::PerspectiveMap::make(planes);
+    if (!map || img::perspectiveIdentity(planes)) return std::nullopt;
+    const img::Layer moved = img::perspectiveWarpedLayer(f.source, *map, method);
+    if (f.selection.empty()) {
+        layer.pixels = moved.pixels;
+        layer.x = moved.x;
+        layer.y = moved.y;
+        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::perspectiveWarpLayerMask(one, *map, method); }); // les masques liés suivent
+        if (layer.vmask && layer.vmask->linked) img::bendPath(layer.vmask->path, [&map](double x, double y) { return map->map(x, y); });
+    } else {
+        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
+        img::compositeOver(layer, moved);
+    }
+    return moved.bounds();
+}
+
+LiveGesture Session::puppetGesture(const img::PuppetWarp& w, img::Resample method) const
+{
+    if (!floating_ || w.isIdentity()) return {};
+    if (!floating_->smartCommand.isEmpty()) return smartWarpGesture(img::puppetValue({w, method}));
+    return {[f = *floating_, w, method](img::Document& d) { bendPuppet(d.layer(f.layer), f, w, method); }};
+}
+
+LiveGesture Session::perspectiveGesture(const std::vector<img::PerspectivePlane>& planes, img::Resample method) const
+{
+    if (!floating_ || planes.empty() || img::perspectiveIdentity(planes)) return {};
+    if (!floating_->smartCommand.isEmpty()) return smartWarpGesture(img::perspectiveValue({planes, method}));
+    return {[f = *floating_, planes, method](img::Document& d) { bendPerspective(d.layer(f.layer), f, planes, method); }};
 }
 
 void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
@@ -7885,34 +7995,7 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
         endSmartWarp(std::move(f), std::move(value));
         return;
     }
-    img::Layer& layer = doc_.layer(f.layer);
-    const QRect before = toQRect(layer.bounds()).united(f.rect);
-    layer = f.original;
-    const img::PuppetSolution bent = w.isIdentity() ? img::PuppetSolution() : img::solvePuppet(f.source, w);
-    if (bent.mesh.tris.empty()) {
-        emit pixelsChanged(before);
-        emit selectionChanged();
-        return;
-    }
-    const img::Layer moved = img::meshWarpedLayer(f.source, img::puppetVertices(bent.mesh, bent.deformed), img::puppetTriangles(bent.mesh, bent.order), method);
-    if (f.selection.empty()) {
-        layer.pixels = moved.pixels;
-        layer.x = moved.x;
-        layer.y = moved.y;
-        if (layer.vmask && layer.vmask->linked) {
-            img::bendPath(layer.vmask->path, img::puppetPointMap(bent.mesh, bent.deformed));
-            emit pathsChanged();
-        }
-    } else {
-        // Les pixels sélectionnés seuls ; la sélection reste où elle est (PhotoCraft)
-        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
-        img::compositeOver(layer, moved);
-    }
-    // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)
-    if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::puppetWarpLayerMask(one, bent.mesh, bent.deformed, bent.order, method); });
-    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
-    emit selectionChanged();
-    commit(tr("Déformation de la marionnette"));
+    endBent(f, [&](img::Layer& layer) { return bendPuppet(layer, f, w, method); }, tr("Déformation de la marionnette"));
 }
 
 void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& planes, img::Resample method)
@@ -7927,32 +8010,18 @@ void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& 
         endSmartWarp(std::move(f), std::move(value));
         return;
     }
+    endBent(f, [&](img::Layer& layer) { return bendPerspective(layer, f, planes, method); }, tr("Déformation de perspective"));
+}
+
+void Session::endBent(const Floating& f, const std::function<std::optional<img::Rect>(img::Layer&)>& bend, const QString& label)
+{
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
-    layer = f.original;
-    const auto map = img::PerspectiveMap::make(planes);
-    if (!map || img::perspectiveIdentity(planes)) {
-        emit pixelsChanged(before);
-        emit selectionChanged();
-        return;
-    }
-    const img::Layer moved = img::perspectiveWarpedLayer(f.source, *map, method);
-    if (f.selection.empty()) {
-        layer.pixels = moved.pixels;
-        layer.x = moved.x;
-        layer.y = moved.y;
-        if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::perspectiveWarpLayerMask(one, *map, method); }); // les masques liés suivent
-        if (layer.vmask && layer.vmask->linked) {
-            img::bendPath(layer.vmask->path, [&map](double x, double y) { return map->map(x, y); });
-            emit pathsChanged();
-        }
-    } else {
-        img::clearPixels(layer, f.selection.bounds(), f.selection, true);
-        img::compositeOver(layer, moved);
-    }
-    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
+    const std::optional<img::Rect> moved = bend(layer);
+    if (moved && f.selection.empty() && layer.vmask && layer.vmask->linked) emit pathsChanged();
+    emit pixelsChanged(moved ? before.united(toQRect(*moved)).united(toQRect(layer.bounds())) : before);
     emit selectionChanged();
-    commit(tr("Déformation de perspective"));
+    if (moved) commit(label);
 }
 
 void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background)
@@ -8052,18 +8121,18 @@ bool Session::contentAwareInPlace() const
     return false;
 }
 
-img::Document Session::contentAwareDocument(QRect dst, const QImage& scaled, img::Rgba8 background) const
+img::Document Session::contentAwareDocument(const img::Document& doc, const Floating& f, QRect dst, const QImage& scaled, img::Rgba8 background)
 {
-    img::Document out = doc_;
-    img::Layer& layer = out.layer(floating_->layer);
-    layer = floating_->original;
-    if (dst.isEmpty() || dst == floating_->rect) return out;
+    img::Document out = doc;
+    img::Layer& layer = out.layer(f.layer);
+    layer = f.original;
+    if (dst.isEmpty() || dst == f.rect) return out;
     // Comme endContentAwareScale : la place laissée est vidée, puis le résultat remplace les pixels
-    const img::Rect region = toRect(floating_->rect);
+    const img::Rect region = toRect(f.rect);
     if (layer.background) layer.pixels.fillRect(region.translated(-layer.x, -layer.y), background);
-    else img::clearPixels(layer, region, img::Mask::rect(doc_.width(), doc_.height(), region));
-    const int margin = doc_.styleMargin();
-    const QRect part = dst.intersected(docRect().adjusted(-margin, -margin, margin, margin));
+    else img::clearPixels(layer, region, img::Mask::rect(doc.width(), doc.height(), region));
+    const int margin = doc.styleMargin();
+    const QRect part = dst.intersected(toQRect(doc.bounds()).adjusted(-margin, -margin, margin, margin));
     if (part.isEmpty()) return out;
     QImage image(part.size(), QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
@@ -8073,6 +8142,12 @@ img::Document Session::contentAwareDocument(QRect dst, const QImage& scaled, img
     p.end();
     layer.pixels.writeRect(toRect(part).translated(-layer.x, -layer.y), image.constBits(), image.bytesPerLine());
     return out;
+}
+
+LiveGesture Session::contentAwareGesture(QRect dst, const QImage& scaled, img::Rgba8 background) const
+{
+    if (!floating_ || floating_->maskOnly || !floating_->members.empty() || dst.isEmpty() || dst == floating_->rect) return {};
+    return {[f = *floating_, dst, scaled, background](img::Document& d) { d = contentAwareDocument(d, f, dst, scaled, background); }};
 }
 
 // ---------------------------------------------------------------- couches
@@ -11285,6 +11360,7 @@ const std::shared_ptr<Session::FilterRender>& Session::filterRenderFor(int i)
     filterRender_.reset();
     const auto resolved = resolvedForLate(doc_.layer(i));
     filterRender_ = std::make_shared<FilterRender>(resolved ? *resolved : doc_.layer(i), doc_.bounds());
+    filterRender_->anywhere = resolved.has_value();
     // Un filtre que seule l'interface sait reconstruire se calcule ici, à la première demande
     filterRender_->ready = std::async(resolved && bigEnoughForLate() ? std::launch::async : std::launch::deferred, [r = filterRender_.get()] {
         const img::CancelScope scope(&r->cancel);
@@ -11367,6 +11443,23 @@ void Session::beginLiveFilterMask()
         filterRender_.reset();
     }
     liveFilterMaskSlow_ = 0;
+}
+
+std::optional<img::LayerMask> Session::filterMaskPainted() const
+{
+    if (!editingFilterMask()) return std::nullopt;
+    img::LayerMask m = *filterMaskWork_;
+    m.pixels.setColor(img::coverageColor(doc_.color.format.sample));
+    return m;
+}
+
+Session::FilterMaskFilters Session::filterMaskFilters()
+{
+    if (!editingFilterMask() || late_ || !filterMaskWork_->enabled) return {};
+    const std::shared_ptr<FilterRender>& filters = filterRenderFor(doc_.active());
+    const std::future_status status = filters->ready.wait_for(std::chrono::seconds(0));
+    if (status == std::future_status::timeout || (status == std::future_status::deferred && !filters->anywhere)) return {};
+    return {std::shared_ptr<const img::FilterMaskRender>(filters, &filters->render), filters->ready};
 }
 
 void Session::endLiveFilterMask()

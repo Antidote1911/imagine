@@ -1207,6 +1207,7 @@ private:
     void nudgeLayer(int dx, int dy, bool duplicate = false);
     bool nudgeComponents(QPoint delta);
     int nudgePause() const { return tools_->bundleNudges ? tools_->nudgeBundlePauseMs : 0; }
+    img::GradientOptions gradientOptions() const; // du dégradé classique
     QPointF gradientEnd() const; // fin du tracé du dégradé, contrainte à 45° avec Maj
     bool event(QEvent*) override;
 
@@ -1636,6 +1637,7 @@ private:
         std::shared_ptr<const img::IndexedSource> indexed;
     };
     bool takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) const;
+    img::ArtHistorySettings artSettings() const; // Forme d'historique artistique ; la graine est celle du prochain trait
     std::optional<HistoryInk> historyInk(const img::Layer& layer, bool art, bool erases, bool quiet);
     PaintPlan strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history, quint64 seed, bool quiet);
     std::function<img::PixelSource(const img::Rect*)> patternInk(const img::Pattern& pattern, const img::PatternPlacement& place, const std::shared_ptr<const img::DocumentColor>& exact, bool mask,
@@ -1654,6 +1656,9 @@ private:
     void brushPreviewDone(const std::shared_ptr<const brushpreview::Result>& result, double ms);
     void updateShown(const img::Rect& r); // la zone r du document est à redessiner
     std::optional<PaintPlan> previewPlan(const img::Document& doc, QPointF at, brushpreview::Target& target);
+    std::optional<PaintPlan> previewAdjustment(const img::Document& doc, brushpreview::Target& target); // Pinceau de réglage
+    bool lineWaits() const; // Maj : le clic tracerait une ligne depuis la fin du trait précédent
+    int takePreviewGrain(); // la graine du calque Grain que l'aperçu montrait, ou 0
     std::shared_ptr<const brushpreview::Result> shownBrushPreview(int level) const;
     quint64 previewSeed(bool take); // la graine du prochain trait ; take : il part
     std::shared_ptr<const img::Pattern> previewPattern(const img::Pattern& pattern);

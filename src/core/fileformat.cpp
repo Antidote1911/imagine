@@ -33,7 +33,7 @@ constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés, la 4 les masques dynamiques, la 5 les plages de fusion par courbes, la 6 les liens par propriété, la 7 les filtres
 // ajoutés après la Dispersion, la 8 l'historique, la 9 les filtres de plus de trois réglages. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 10;
+constexpr uint32_t kVersion = 11;
 constexpr uint32_t kVersionWithHistory = 9; // au moins, pour un document qui garde son historique
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
@@ -1275,6 +1275,7 @@ std::optional<BlendCurves> readBlendCurves(Reader& c)
 uint32_t versionOf(const Document& doc)
 {
     uint32_t version = sharesProperties(doc.layers()) ? 7 : hasBlendCurves(doc) ? 6 : 1;
+    if (version == 7 && std::ranges::any_of(doc.layers(), [](const Layer& l) { return l.shared && (l.shared.parts & ShareFilterMask); })) return 11;
     for (const Layer& l : doc.layers()) {
         if (l.filterLayer && l.filterLayer->kind > FilterLayer::Kind::NtscColors) return 10;
         if (l.filterLayer && l.filterLayer->kind > FilterLayer::Kind::Displace) version = 8;

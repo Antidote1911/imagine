@@ -46,6 +46,7 @@ struct ArtHistorySettings {
     // Pas entre les touches d'un trait, en part de la largeur dont il se compte (le petit axe d'une pointe aplatie, ou 1 ;
     // PhotoCraft #31192)
     float spacing = 0.25f, across = 1;
+    bool operator==(const ArtHistorySettings&) const = default;
 };
 
 struct ArtPoint {
