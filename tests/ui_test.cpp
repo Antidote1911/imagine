@@ -34020,6 +34020,32 @@ private slots:
         s->markSaved({});
     }
 
+    // Un masque vectoriel sans tracé chargé comme sélection : toute la zone de travail, même « Tout masquer » (PhotoCraft
+    // #31394) ; combiné à une sélection, il garde ses valeurs
+    void emptyVectorMaskSelection()
+    {
+        using Op = img::Mask::Op;
+        for (const int kind : {0, 1}) {
+            Session s(img::Document(40, 30), QStringLiteral("Ouvrir"));
+            s.addLayer();
+            QVERIFY(s.addVectorMask(kind));
+            const int at = s.doc().active();
+            const auto bounds = [&] { return s.doc().hasSelection() ? s.doc().selection().bounds() : img::Rect{}; };
+            for (const Op op : {Op::Replace, Op::Add, Op::Subtract, Op::Intersect}) {
+                s.deselect();
+                s.selectFromVectorMask(at, op);
+                QCOMPARE(bounds(), (img::Rect{0, 0, 40, 30}));
+            }
+            const auto left = [&] { s.selectMask(img::Mask::rect(40, 30, {0, 0, 20, 30}), QStringLiteral("Rectangle")); };
+            left();
+            s.selectFromVectorMask(at);
+            QCOMPARE(bounds(), (img::Rect{0, 0, 40, 30}));
+            left();
+            s.selectFromVectorMask(at, Op::Add);
+            QCOMPARE(bounds(), (kind == 1 ? img::Rect{0, 0, 20, 30} : img::Rect{0, 0, 40, 30}));
+        }
+    }
+
     // Un calque de remplissage ou de réglage créé avec un tracé choisi est masqué par lui (PhotoCraft #1419, takes_path_mask)
     void fillMaskedByPath()
     {

@@ -9686,6 +9686,12 @@ void Session::selectFromVectorMask(int i, img::Mask::Op op)
     shape.feather = 0;
     const std::vector<uint8_t> v = img::vectorMaskCoverage(shape, doc_.bounds(), doc_.bounds());
     img::Mask m = img::Mask::fromBytes(doc_.width(), doc_.height(), v.data(), doc_.width());
+    // Un masque sans tracé, même « Tout masquer », sélectionne toute la zone de travail ; combiné à une sélection, il garde
+    // ses valeurs (PhotoCraft #31394)
+    if (shape.path.empty() && (op == img::Mask::Op::Replace || !doc_.hasSelection())) {
+        m = img::Mask::rect(doc_.width(), doc_.height(), doc_.bounds());
+        op = img::Mask::Op::Replace;
+    }
     if (op != img::Mask::Op::Replace) combineSelection(m, op, tr("Modification de la sélection"));
     else if (m.empty()) deselect();
     else setSelection(std::move(m), tr("Modification de la sélection"));
