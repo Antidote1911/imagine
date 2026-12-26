@@ -1533,7 +1533,7 @@ private:
     static void holdSpace(CanvasWidget* view); // nullptr : la barre d'espace est relâchée
     Qt::KeyboardModifiers hintMods_;
     QString zoomPressHint_;
-    bool strokeErases_ = false;
+    bool strokeErases_ = false, strokeFromHistory_ = false;
     std::optional<img::BrushStroke> stroke_;
     std::optional<img::BrushStroke> jointStroke_; // le même trait sur la couche alpha ciblée avec les couleurs
     // Un pas du trait, et le même sur cette couche

@@ -5095,6 +5095,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
     std::optional<HistoryInk> ink;
     indexedSource_.reset();
+    strokeFromHistory_ = !art && takesHistory(mods, eraserTip);
     if (art || takesHistory(mods, eraserTip)) {
         ink = historyInk(*layer, art, strokeErases_, false);
         if (!ink) return;
@@ -10000,10 +10001,14 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
         return;
     }
-    // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau sans accumulation et le
-    // Crayon (PhotoCraft #31976, #17608, #33021)
-    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint &&
-        (art_ || (stroke_ && !penDown_ && !strokeErases_ && (tools_->tool == Tool::Pencil || (tools_->tool == Tool::Brush && !stroke_->settings().buildUp))))) {
+    // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau et la Gomme sans accumulation
+    // et le Crayon (PhotoCraft #31976, #17608, #33021, #33097)
+    const auto keeps = [this] {
+        const bool airless = !stroke_->settings().buildUp;
+        if (tools_->tool == Tool::Eraser) return !strokeFromHistory_ && (airless || tools_->eraserMode != EraserMode::Brush); // Crayon et Pavé n'ont pas d'aérographe
+        return !strokeErases_ && (tools_->tool == Tool::Pencil || (tools_->tool == Tool::Brush && airless));
+    };
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Paint && (art_ || (stroke_ && !penDown_ && keeps()))) {
         pointerRelease();
         return;
     }

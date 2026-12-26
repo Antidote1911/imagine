@@ -55623,6 +55623,32 @@ private slots:
             QCOMPARE(s->history().index(), before + 1);
             s->undo();
         }
+        // La Gomme aussi ; en Crayon, l'aérographe resté coché ne compte pas (#33097)
+        const int plain = s->history().index();
+        s->addLayer();
+        s->fill({0, 0, 255, 255}, {}, QStringLiteral("Remplir"));
+        w.setTool(Tool::Eraser);
+        for (const EraserMode mode : {EraserMode::Brush, EraserMode::Pencil}) {
+            w.tools().eraserMode = mode;
+            w.tools().eraser = {.size = 5, .hardness = 1};
+            w.tools().eraser.smoothing.amount = 0;
+            w.tools().eraser.buildUp = mode == EraserMode::Pencil;
+            const auto left = [&](int x) { return int(d.layer(d.active()).pixelAt(x, 50).a); };
+            const int before = s->history().index();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 50));
+            QTest::mouseMove(canvas, at(30, 50));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!canvas->isStroking());
+            QCOMPARE(s->history().index(), before + 1);
+            QTest::mouseMove(canvas, at(80, 50));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 50));
+            QVERIFY(left(10) == 0 && left(28) == 0 && left(60) == 255 && left(80) == 255);
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+        }
+        w.tools().eraserMode = EraserMode::Brush;
+        w.tools().eraser.buildUp = false;
+        while (s->history().index() > plain) s->undo();
         w.setTool(Tool::Brush);
 
         // Une couleur unie ne se prend que là où son masque la montre ; un calque de pixels, aussi où il est caché (#28546)
