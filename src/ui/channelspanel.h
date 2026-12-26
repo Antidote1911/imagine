@@ -56,13 +56,16 @@ private:
     void rebuild();
     void scheduleRebuild();
     void updateThumbnails();
-    // −1 composite, 0.. les couleurs, kMask la ligne du masque de fusion, img::alphaBase + k la couche alpha k
+    // −1 composite, 0.. les couleurs, kMask la ligne d'un masque de fusion, img::alphaBase + k la couche alpha k
     static constexpr int kMask = Session::kMaskChannel;
     int targetRow() const; // la ligne ciblée, si elle est seule : celle du menu du panneau
     int channelOfRow(int row) const { return row >= 0 && row < static_cast<int>(rows_.size()) ? rows_[static_cast<size_t>(row)] : -2; }
+    int maskOfRow(int row) const { return channelOfRow(row) == kMask ? row - firstMask_ : -1; } // rang du masque composé de la ligne
+    bool aimMask(int k); // choisit ce masque et le vise ; faux : il n'existe plus
     int alphaOf(int channel) const; // numéro de la couche alpha ; −1 : ce n'en est pas une
     std::vector<int> rows_;
     bool maskRow_ = false;
+    int firstMask_ = 0; // ligne du premier masque du calque actif ; les autres la suivent
     img::ChannelKeys layout_{};
 
     QPointer<Session> session_;

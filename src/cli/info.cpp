@@ -1,6 +1,7 @@
 #include "info.h"
 
 #include "core/adjust.h"
+#include "core/dynamicmask.h"
 #include "core/filter.h"
 #include "core/filterlayer.h"
 #include "core/geometry.h"
@@ -409,6 +410,28 @@ Value textDetail(const img::TextContent& t, Value v)
     return v;
 }
 
+Value masks(const img::LayerMask& first)
+{
+    static const char* const ops[] = {"add", "subtract", "intersect", "exclude"};
+    static const char* const kinds[] = {"luminosity", "hue", "frequencyBand"};
+    static const char* const sources[] = {"layer", "below"};
+    std::vector<Value> out;
+    first.each([&](const img::LayerMask& m) {
+        Value v = Value::object();
+        v.set("name", m.name.empty() ? Value() : Value(m.name));
+        v.set("operation", named(ops, static_cast<size_t>(m.op)));
+        v.set("enabled", m.enabled);
+        v.set("inverted", m.inverted);
+        v.set("linked", m.linked);
+        v.set("density", rounded(m.density, 4));
+        v.set("feather", rounded(m.feather, 4));
+        v.set("dynamic", m.dynamic ? named(kinds, static_cast<size_t>(m.dynamic->kind)) : Value());
+        if (m.dynamic) v.set("source", named(sources, static_cast<size_t>(m.dynamic->source)));
+        out.push_back(std::move(v));
+    });
+    return Value::array(std::move(out));
+}
+
 struct Tree {
     const img::Document& doc;
     bool detail;
@@ -430,6 +453,8 @@ struct Tree {
         v.set("clipped", l.clipped);
         v.set("hasMask", l.mask.has_value());
         v.set("hasVectorMask", l.vmask.has_value());
+        // Masques composés ou dynamiques, propres à Imagine : absent pour un masque ordinaire
+        if (l.mask && (l.mask->count() > 1 || l.mask->inverted || l.mask->dynamic || l.mask->op != img::MaskOp::Intersect)) v.set("masks", masks(*l.mask));
         v.set("vectorMaskEnabled", l.vmask ? Value(l.vmask->enabled) : Value());
         v.set("bounds", l.hasPixels() ? rect(img::contentBounds(l)) : Value());
         v.set("selected", doc.isSelected(i) && doc.hasActive());

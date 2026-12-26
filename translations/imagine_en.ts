@@ -4005,6 +4005,10 @@
         <source>Options du mode Masque…</source>
         <translation>Quick Mask Options…</translation>
     </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
+    </message>
 </context>
 <context>
     <name>CharacterPanel</name>

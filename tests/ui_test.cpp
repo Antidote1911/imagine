@@ -91708,6 +91708,58 @@ private slots:
         QCOMPARE(convert("absent.png", "z.png", {QStringLiteral("--quality"), QStringLiteral("-1")}), 2);
     }
 
+    // Panneau Couches : une ligne par masque composé du calque actif ; un clic choisit et vise le sien
+    void channelRowPerMask()
+    {
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->renameLayer(0, QStringLiteral("Mer"));
+        s->selectMask(img::Mask::rect(60, 40, {0, 0, 40, 40}), QStringLiteral("Sélection"));
+        QVERIFY(s->addMask(Session::MaskKind::RevealSelection));
+        ChannelsPanel* panel = nullptr; // le panneau peut flotter hors de la fenêtre
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("channelList"));
+        const auto names = [&] {
+            QStringList out;
+            for (int i = 4; i < list->count(); ++i) out << list->item(i)->text();
+            return out;
+        };
+        QTRY_COMPARE(names(), QStringList{QStringLiteral("Mer Masque")});
+        s->selectMask(img::Mask::rect(60, 40, {20, 0, 40, 40}), QStringLiteral("Sélection"));
+        QVERIFY(s->addExtraMask());
+        QTRY_COMPARE(names(), (QStringList{QStringLiteral("Mer : Masque 1"), QStringLiteral("Mer : Masque 2")}));
+        QCOMPARE(s->doc().chosenMaskIndex(), 1);
+        const auto press = [&](int row, int x, Qt::KeyboardModifiers mods = {}) {
+            list->scrollToItem(list->item(row));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, mods, QPoint(x, list->visualItemRect(list->item(row)).center().y()));
+        };
+        press(4, 140);
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 0);
+        QVERIFY(s->editingMask());
+        // Ctrl + clic : la sélection d'après ce masque seul
+        press(5, 140, Qt::ControlModifier);
+        QTRY_VERIFY(s->doc().hasSelection());
+        QVERIFY(s->doc().selection().at(50, 5) == 255 && s->doc().selection().at(10, 5) == 0);
+        // L'œil d'un autre masque : la vue montre celui-ci
+        press(4, 8);
+        QTRY_COMPARE(s->maskView(), 2);
+        QCOMPARE(s->doc().chosenMaskIndex(), 0);
+        press(5, 8);
+        QTRY_COMPARE(s->doc().chosenMaskIndex(), 1);
+        QCOMPARE(s->maskView(), 2);
+        press(5, 8);
+        QTRY_COMPARE(s->maskView(), 0);
+        // Le composite rend la cible au calque
+        press(0, 140);
+        QTRY_VERIFY(!s->editingMask());
+        QCOMPARE(s->doc().activeLayer()->mask->count(), 2);
+    }
+
     // imagine-cli info : l'arbre des calques et ses clés, en une ligne ou mis en forme
     void cliInfo()
     {
@@ -91728,6 +91780,17 @@ private slots:
         doc.layer(inner).style = style;
         doc.setActive(0);
         const int levels = doc.addLayer("niveaux");
+        // Masques composés : le premier peint, le second dynamique
+        auto& stack = doc.layer(levels).mask.emplace();
+        img::LayerMask sky(255);
+        sky.op = img::MaskOp::Subtract;
+        sky.name = "Ciel";
+        sky.density = .5f;
+        img::DynamicMask hue;
+        hue.kind = img::DynamicMask::Kind::Hue;
+        hue.source = img::DynamicMask::Source::Below;
+        img::setDynamicMask(sky, hue);
+        stack.more.push_back(std::move(sky));
         auto adjustment = std::make_shared<img::Adjustment>();
         adjustment->kind = img::Adjustment::Kind::Levels;
         adjustment->levelsMaster.inBlack = 10 / 255.f;
@@ -91764,6 +91827,16 @@ private slots:
         const QJsonObject in = folder.value(QLatin1String("children")).toArray().first().toObject();
         QVERIFY(in.value(QLatin1String("blend")).toString() == QLatin1String("Multiply") && in.value(QLatin1String("hasMask")).toBool());
         QVERIFY(qAbs(in.value(QLatin1String("opacity")).toDouble() - 0.502) < 0.001);
+        QVERIFY(!in.contains(QLatin1String("masks"))); // un masque ordinaire se dit comme avant
+        const QJsonArray masks = curve.value(QLatin1String("masks")).toArray();
+        QCOMPARE(masks.size(), 2);
+        QVERIFY(masks[0].toObject().value(QLatin1String("dynamic")).isNull() && masks[0].toObject().value(QLatin1String("name")).isNull());
+        const QJsonObject sky2 = masks[1].toObject();
+        QCOMPARE(sky2.value(QLatin1String("name")).toString(), QStringLiteral("Ciel"));
+        QCOMPARE(sky2.value(QLatin1String("operation")).toString(), QStringLiteral("subtract"));
+        QCOMPARE(sky2.value(QLatin1String("dynamic")).toString(), QStringLiteral("hue"));
+        QCOMPARE(sky2.value(QLatin1String("source")).toString(), QStringLiteral("below"));
+        QCOMPARE(sky2.value(QLatin1String("density")).toDouble(), 0.5);
         const QJsonObject fx = in.value(QLatin1String("effects")).toObject();
         QCOMPARE(fx.value(QLatin1String("items")).toArray().first().toObject().value(QLatin1String("kind")).toString(), QStringLiteral("Drop Shadow"));
         QVERIFY(!fx.contains(QLatin1String("data")));

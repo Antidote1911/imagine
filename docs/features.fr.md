@@ -500,7 +500,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   fusion. Calque › Masque de fusion › Ajouter un masque de plus part de la sélection s'il y en a une. Chaque masque s'ajoute aux
   précédents, s'en soustrait, les croise ou les exclut ; il s'active, s'inverse sans changer ses pixels, se lie, se renomme et change de
   place, et a sa densité et son contour progressif. Le panneau Calques lui donne une ligne sous le calque, le panneau Propriétés une
-  liste ; les outils peignent le masque choisi. Le fichier `.imagine` les garde (il demande alors une version d'Imagine qui les
+  liste, et le panneau Couches une ligne pour chacun ; les outils peignent le masque choisi. `imagine-cli info` les décrit. Le fichier `.imagine` les garde (il demande alors une version d'Imagine qui les
   connaît) ; un PSD reçoit un seul masque, au même résultat, avec un avertissement.
 - Masques dynamiques : un masque de fusion calculé d'après l'image, qui la suit quand elle change. Calque › Masque de fusion › Masque
   dynamique propose la luminosité (avec une courbe), une plage de teintes (teinte, largeur, adoucissement, saturation minimale) et une

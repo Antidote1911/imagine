@@ -204,7 +204,10 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
                 const bool visible = it->data(kVisibleRole).toBool();
                 // Œil du masque : la surimpression, ou l'image ; celui du composite sur le masque seul en gris : la
                 // surimpression (PhotoCraft)
-                if (c == kMask) session_->setMaskView(visible ? 0 : 2);
+                if (c == kMask) {
+                    if (!visible && maskOfRow(row) != session_->doc().chosenMaskIndex() && !aimMask(maskOfRow(row))) return; // la vue montre le masque choisi
+                    session_->setMaskView(visible ? 0 : 2);
+                }
                 else if (c == -1 && session_->maskView() == 1) session_->setMaskView(2);
                 else {
                     session_->setChannelVisible(c, !visible);
@@ -213,7 +216,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
                                          : recorder::Op{.kind = recorder::Kind::ColorChannel, .v = {double(c), double(!visible)}});
                 }
             } else if (dbl && thumb && c == kMask) {
-                emit maskOptionsRequested();
+                if (aimMask(maskOfRow(row))) emit maskOptionsRequested();
             } else if (dbl && alphaOf(c) >= 0 && (thumb || session_->doc().channels[static_cast<size_t>(alphaOf(c))].quickMask)) {
                 emit optionsRequested(alphaOf(c));
             } else if (!dbl) {
@@ -349,6 +352,17 @@ void ChannelsPanel::reveal()
     if (!deleted && !renumbered) list_->scrollToItem(list_->item(row));
 }
 
+bool ChannelsPanel::aimMask(int k)
+{
+    if (!session_->hasMask() || k < 0 || k >= session_->doc().activeLayer()->mask->count()) return false;
+    if (session_->alphaTarget() >= 0) session_->selectChannel(-1, false);
+    const bool other = k != session_->doc().chosenMaskIndex();
+    session_->chooseMask(k);
+    if (other) recorder::maskEdit(recorder::Op::MaskChosen, 0, k);
+    else recorder::add({.kind = recorder::Kind::TargetMask, .v = {1}});
+    return true;
+}
+
 void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
 {
     if (!session_) return;
@@ -357,14 +371,14 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
         // Le masque de fusion : Ctrl + clic en fait la sélection, un clic le cible
         if (mods & Qt::ControlModifier) {
             const img::Mask::Op op = operationFrom(mods);
+            const int k = maskOfRow(row);
+            if (k != session_->doc().chosenMaskIndex() && !aimMask(k)) return;
             session_->selectFromLayer(session_->doc().active(), true, op);
             recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
             warnIfOutlineHidden(this, session_->doc().selection(), true);
             return;
         }
-        if (session_->alphaTarget() >= 0) session_->selectChannel(-1, false);
-        session_->setEditingMask(true);
-        recorder::add({.kind = recorder::Kind::TargetMask, .v = {1}});
+        aimMask(maskOfRow(row));
         return;
     }
     if (mods & Qt::ControlModifier) {
@@ -432,15 +446,20 @@ void ChannelsPanel::rebuild()
         it->setData(kShortcutRole, shortcut(c + 3));
         if (!samples.rgb.empty()) it->setData(Qt::DecorationRole, imageThumbnail(samples, c, doc.color));
     }
-    if (maskRow_) {
-        auto* it = new QListWidgetItem(tr("%1 Masque").arg(QString::fromStdString(active->name)), list_);
+    firstMask_ = list_->count();
+    const int masks = maskRow_ ? active->mask->count() : 0;
+    for (int m = 0; m < masks; ++m) { // masques composés : une ligne chacun, nommée comme dans le panneau Calques
+        const img::LayerMask& mask = active->mask->at(m);
+        const QString layer = QString::fromStdString(active->name);
+        const bool chosen = m == doc.chosenMaskIndex();
+        auto* it = new QListWidgetItem(masks == 1 ? tr("%1 Masque").arg(layer) : tr("%1 : %2").arg(layer, Session::maskName(mask, m)), list_);
         rows_.push_back(kMask);
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
         it->setData(kItalicRole, true);
-        it->setData(kVisibleRole, session_->maskView() != 0);
-        it->setData(kTargetRole, maskTarget);
-        it->setData(kShortcutRole, QStringLiteral("\\")); // le masque en surimpression (PhotoCraft #29107)
-        it->setData(Qt::DecorationRole, maskThumbnail(doc, *active->mask));
+        it->setData(kVisibleRole, chosen && session_->maskView() != 0);
+        it->setData(kTargetRole, chosen && maskTarget);
+        if (chosen) it->setData(kShortcutRole, QStringLiteral("\\")); // le masque en surimpression (PhotoCraft #29107)
+        it->setData(Qt::DecorationRole, maskThumbnail(doc, mask));
     }
     for (size_t k = 0; k < doc.channels.size(); ++k) {
         const img::AlphaChannel& a = doc.channels[k];
@@ -542,13 +561,15 @@ void ChannelsPanel::dropAt(QPoint pos)
     // Sur un bouton du bas, comme dans Photoshop
     const std::string dragged = k >= 0 ? session_->doc().channels[static_cast<size_t>(k)].name : std::string();
     if (over(remove_)) {
-        if (c == kMask) emit deleteMaskRequested();
-        else if (k >= 0 && session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = dragged});
+        if (c == kMask) {
+            if (aimMask(maskOfRow(row))) emit deleteMaskRequested();
+        } else if (k >= 0 && session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = dragged});
         return;
     }
     if (over(add_)) {
         const QString copy = QString::fromStdString(session_->doc().channelCopyName(list_->item(row)->text().toStdString(), Session::copySuffix()));
         if (!session_->canDuplicateChannel(c)) return;
+        if (c == kMask && maskOfRow(row) != session_->doc().chosenMaskIndex() && !aimMask(maskOfRow(row))) return; // la copie vient du masque choisi
         // Avant la copie, qui passe devant le masque temporaire et décale son numéro
         recorder::duplicatedChannel(*session_, c, copy.toStdString(), false, recorder::Op::ThisDocument);
         session_->duplicateChannel(c, copy);
@@ -600,12 +621,16 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         const int c = row >= 0 ? channelOfRow(row) : -2;
         const int k = alphaOf(c); // couche alpha ou de ton direct
         const bool mask = c == kMask;
+        const int rank = maskOfRow(row);
         const QString name = row >= 0 ? list_->item(row)->text() : QString();
-        menu.addAction(tr("Dupliquer la couche…"), this, [this, c, name] { emit duplicateRequested(c, name); })
+        menu.addAction(tr("Dupliquer la couche…"), this, [this, c, name, rank] {
+            if (rank >= 0 && rank != session_->doc().chosenMaskIndex() && !aimMask(rank)) return;
+            emit duplicateRequested(c, name);
+        })
             ->setEnabled(row >= 0 && session_->canDuplicateChannel(c));
-        menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
+        menu.addAction(tr("Supprimer la couche"), this, [this, k, mask, rank] {
             if (mask) {
-                emit deleteMaskRequested();
+                if (aimMask(rank)) emit deleteMaskRequested();
                 return;
             }
             const std::string name = session_->doc().channels[static_cast<size_t>(k)].name;
@@ -617,9 +642,9 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
         menu.addSeparator();
         // Sur la ligne du mode Masque, l'entrée porte le nom de la boîte qu'elle ouvre (PhotoCraft #28366)
         const bool quick = k >= 0 && session_->doc().channels[static_cast<size_t>(k)].quickMask;
-        menu.addAction(quick ? tr("Options du mode Masque…") : tr("Options de couche…"), this, [this, k, mask] {
-            if (mask) emit maskOptionsRequested();
-            else emit optionsRequested(k);
+        menu.addAction(quick ? tr("Options du mode Masque…") : tr("Options de couche…"), this, [this, k, mask, rank] {
+            if (mask && aimMask(rank)) emit maskOptionsRequested();
+            else if (!mask) emit optionsRequested(k);
         })->setEnabled(k >= 0 || mask);
         // Fin du menu du panneau de Photoshop
         menu.addSeparator();

@@ -49,7 +49,8 @@ Jusqu'à 64 masques de fusion par calque, et un masque vectoriel.
 - [x] Groupes, calques de réglage, de filtre et de remplissage ; enregistrement `.imagine` ; résultat fusionné en PSD.
 - [x] Actions : le choix du masque, l'opération, l'inversion, l'ordre, le nom, l'œil et le chaînon. Densité et contour progressif : pas encore.
 - [x] Importation Affinity : tous les masques de pixels d'un calque, jusqu'à 64.
-- [ ] Panneau Couches : une ligne par masque ; `imagine-cli info` : le détail des masques.
+- [x] Panneau Couches : une ligne par masque, qui le choisit et le vise ; `imagine-cli info` : `masks`, pour un calque à plusieurs masques,
+  à masque inversé ou dynamique (série 279).
 
 ## 4. Masques dynamiques
 
