@@ -1199,8 +1199,9 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 // Ligne justifiée : elle remplit la largeur ; la dernière suit le mode de justification
                 const bool tail = last && ps.justify == img::TextContent::Justify::All;
                 const bool fills = justified && (tail || (!last && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' '))));
-                // Qt compte les espaces de fin d'une ligne de droite à gauche
-                const bool own = fills && !vanished(*info) && rtl;
+                // Ces lignes-là ne laissent pas Qt les justifier : il élargit aussi les espaces d'avant une tabulation, étire les
+                // lettres qui la suivent, et compte les espaces de fin d'une ligne de droite à gauche
+                const bool own = fills && !vanished(*info) && (rtl || para.mid(line.textStart(), line.textLength()).trimmed().contains(u'\t'));
                 const bool stretched = fills && !own;
                 double width = stretched ? room - hyphenWidth : line.naturalTextWidth();
                 if (justified && !stretched) setWidth(std::min(room - hyphenWidth, width + 0.05));
@@ -1439,13 +1440,20 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 size_t cells = info->glyphs.size();
                 while (cells > firstCell && para[info->glyphs[cells - 1].start - offset].isSpace()) --cells;
                 const double extent = cells > firstCell ? info->glyphs[cells - 1].cell.bottom() : t.box ? lead : y;
-                // Colonne justifiée : les espaces entre les mots, ou les lettres d'une dernière ligne justifiée elle aussi (PhotoCraft)
+                // Colonne justifiée : les espaces entre les mots, celles d'après la dernière tabulation s'il y en a ; sans espace, les
+                // lettres d'une dernière ligne justifiée elle aussi (PhotoCraft #27105)
                 if (const double slack = room - extent; justified && slack > 0 && cells > firstCell && (!last || ps.justify == img::TextContent::Justify::All)) {
                     const auto space = [&](size_t g) { return para[info->glyphs[g].start - offset] == QLatin1Char(' '); };
                     size_t inked = firstCell, spaces = 0;
                     while (inked < cells && para[info->glyphs[inked].start - offset].isSpace()) ++inked;
-                    for (size_t g = inked; g < cells; ++g) spaces += space(g);
-                    const bool letters = last && (!px || !spaces);
+                    size_t field = cells;
+                    while (field > inked && para[info->glyphs[field - 1].start - offset] != QLatin1Char('\t')) --field;
+                    while (para[info->glyphs[field].start - offset].isSpace()) ++field;
+                    for (size_t g = field; g < cells; ++g) spaces += space(g);
+                    if (spaces) inked = field;
+                    else
+                        for (size_t g = inked; g < field; ++g) spaces += space(g);
+                    const bool letters = last && !spaces;
                     const double step = letters ? (cells - firstCell > 1 ? slack / static_cast<double>(cells - firstCell - 1) : 0) : spaces ? slack / static_cast<double>(spaces) : 0;
                     double grown = 0;
                     for (size_t g = firstCell; g < info->glyphs.size(); ++g) {

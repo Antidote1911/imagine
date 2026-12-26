@@ -21187,6 +21187,43 @@ private slots:
                     QVERIFY(std::abs(moved->lines[k].base - base->lines[k].base) < 0.01);
                 }
             }
+        // Tabulation (PhotoCraft #27105) : les espaces qui suivent la dernière grandissent, sinon ceux d'avant, et les lettres
+        // d'une ligne sans aucun espace seulement, la tabulation comprise
+        for (const bool vertical : {false, true})
+            for (const bool fractional : {true, false}) {
+                img::TextContent p = t;
+                p.vertical = vertical;
+                p.fractionalWidths = fractional;
+                const double length = vertical ? p.boxH : p.boxW;
+                const auto growth = [&](const char* text) { // de combien l'avance de chaque caractère grandit
+                    p.text = text;
+                    p.justify = img::TextContent::Justify::None;
+                    const auto plain = layoutText(p);
+                    p.justify = img::TextContent::Justify::All;
+                    const auto full = layoutText(p);
+                    const auto &a = plain->lines[0].carets, &b = full->lines[0].carets;
+                    std::vector<double> out;
+                    for (size_t i = 0; i + 1 < b.size(); ++i) out.push_back((b[i + 1] - b[i]) - (a[i + 1] - a[i]));
+                    out.push_back(b.back() - length);
+                    return out;
+                };
+                const auto check = [&](const char* text, const std::vector<int>& grows) {
+                    const auto g = growth(text);
+                    QVERIFY2(std::abs(g.back()) < 2, text); // Qt garde de la place au dépassement de la dernière lettre
+                    for (size_t i = 0; i + 1 < g.size(); ++i) {
+                        const bool wide = std::ranges::find(grows, int(i)) != grows.end();
+                        QVERIFY2(wide ? g[i] > 10 : std::abs(g[i]) < 1.1, qPrintable(QStringLiteral("%1, %2 : %3 (%4 %5)").arg(QString::fromUtf8(text)).arg(i).arg(g[i]).arg(vertical).arg(fractional)));
+                        if (wide) QVERIFY2(std::abs(g[i] - g[size_t(grows[0])]) < 1.6, text);
+                    }
+                };
+                check("ab cd\tef", {2});
+                check("ab cd\tef gh", {8});
+                check("a b c\tef", {1, 3});
+                check("ab\tcd", {0, 1, 2, 3});
+                check("ab cd\t ef gh", {9});
+                check("ab cd ef", {2, 5});
+                check("ab cd\tef\u2028xx yy", {2});
+            }
         // Un seul mot : rien à élargir ; dernière ligne à droite, puis tout justifié
         t.text = "one\u2028three four";
         QVERIFY(right(*layoutText(t), 0) < 100);
