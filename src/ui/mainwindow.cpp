@@ -10439,6 +10439,9 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
                     image = s->renderLayerAlone(index, true);
                 }
                 if (image.isNull()) {
+                    // Un calque de pixels sans un seul pixel ni effet ne demande rien (PhotoCraft #29972)
+                    const img::Layer& l = doc.layer(index);
+                    if (l.hasPixels() && !l.smart && !l.text && !l.shape && !(l.style && l.style->active()) && img::contentBounds(l).empty()) continue;
                     fail(tr("le calque est vide"));
                     continue;
                 }

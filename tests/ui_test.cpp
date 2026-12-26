@@ -78067,6 +78067,16 @@ private slots:
         QStringList errors;
         QStringList files = w.generateImageAssets(s, dir.path(), &errors);
         QCOMPARE(files.size(), qsizetype(2));
+        QCOMPARE(errors, QStringList()); // un calque vide ne demande rien (PhotoCraft #29972) ; avec un effet, ou hors de l'image, il est signalé
+        const int last = s->doc().active();
+        s->doc().layer(last).pixels.fillRect({500, 500, 10, 6}, {255, 0, 0, 255});
+        w.generateImageAssets(s, dir.path(), &errors);
+        QCOMPARE(errors.size(), qsizetype(1));
+        s->doc().layer(last).pixels.clear();
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items.emplace_back();
+        s->doc().layer(last).style = style;
+        w.generateImageAssets(s, dir.path(), &errors);
         QCOMPARE(errors.size(), qsizetype(1));
         QVERIFY(errors[0].startsWith(QStringLiteral("vide.gif")));
         QImage red(dir.filePath(QStringLiteral("rouge.png")));
