@@ -2514,7 +2514,7 @@ bool CanvasWidget::shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const
     if (tools_->shape.mode != ToolState::ShapeMode::Shape) return false;
     if (const img::Layer* l = session_->doc().activeLayer(); l && l->shape) return false;
     const QPointF d = toDoc(pos);
-    return session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize).has_value();
+    return session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize, tools_->eyedropperLayers).has_value();
 }
 
 // Aides du panneau Informations relevées dans PhotoCraft (panels/info.rs). Une aide vide
@@ -9215,7 +9215,7 @@ void CanvasWidget::pickStart(QPointF pos, Qt::KeyboardModifiers mods)
     pickOther_ = other != nullptr;
     if (other) {
         const QPointF d = other->toDoc(other->unrotate(QPointF(other->mapFromGlobal(mapToGlobal(pickAt_.toPoint())))));
-        if (const auto c = other->session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize)) {
+        if (const auto c = other->session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize, tools_->eyedropperLayers)) {
             picked_ = *c;
             emit colorPicked(*c, false);
         }
@@ -9265,9 +9265,12 @@ void CanvasWidget::paintSamplingRing(QPainter& p) const
 
 void CanvasWidget::pick(QPointF pos)
 {
-    // Image fusionnée, moyennée sur la « Taille d'échantillonnage » (la même que celle de la baguette magique)
+    // Les calques de « Échantillon », moyennés sur la « Taille » ; la Pipette y lit le masque visé (PhotoCraft)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
-    const std::optional<QColor> c = session_->pickColor(d, tools_->eyedropperSize);
+    const img::SampleLayers from = tools_->eyedropperLayers;
+    std::optional<QColor> c;
+    if (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)) c = session_->pickMask(d, tools_->eyedropperSize);
+    if (!c) c = session_->pickColor(d, tools_->eyedropperSize, from);
     if (!c) return;
     if (pickFill_) {
         // Un dégradé ou l'absence de fond cède la place à la couleur prélevée (PhotoCraft)

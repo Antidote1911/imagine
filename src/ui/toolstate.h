@@ -20,6 +20,7 @@
 #include "core/outlinefill.h"
 #include "core/brushpresets.h"
 #include "core/pattern.h"
+#include "core/readout.h"
 #include "core/retouch.h"
 #include "core/adjust.h"
 #include "toolcolor.h"
@@ -378,6 +379,10 @@ struct CropSettings {
     static const std::vector<CropSettings>& presets(); // réglages prédéfinis de Photoshop, dans l'ordre du menu
     bool samePreset(const CropSettings& o) const;
 };
+inline img::SampleLayers validSampleLayers(int which)
+{
+    return which >= 0 && which <= static_cast<int>(img::SampleLayers::AllNoAdjustments) ? static_cast<img::SampleLayers>(which) : img::SampleLayers::All;
+}
 inline int validSampleSize(int size, int fallback = 1)
 {
     switch (size) {
@@ -833,6 +838,7 @@ struct ToolState {
     CloneSettings clone;
     WandSettings wand;
     bool samplingRing = true; // Pipette › Afficher l'anneau d'échantillonnage
+    img::SampleLayers eyedropperLayers = img::SampleLayers::All; // Pipette › Échantillon, et l'Alt + clic des outils de peinture
     int eyedropperSize = 1; // pipette, panneau Informations et points d’échantillonnage
     QuickSelectSettings quick;
     ObjectSelectSettings object;

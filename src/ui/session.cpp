@@ -692,7 +692,7 @@ QImage Session::thumbnail(int maxSide) const
 
 namespace {
 // Une même lecture dans les couches du document pour la Pipette et le panneau Informations.
-std::optional<img::Readout> sampleArea(const img::Document& doc, QPoint p, int size, bool allLayers)
+std::optional<img::Readout> sampleArea(const img::Document& doc, QPoint p, int size, bool allLayers = true)
 {
     if (!QRect(0, 0, doc.width(), doc.height()).contains(p)) return std::nullopt;
     const int half = std::max(size, 1) / 2;
@@ -714,14 +714,28 @@ std::optional<QColor> Session::sampleColor(QPoint p, int size, bool allLayers) c
     return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]), level(value->alpha));
 }
 
-std::optional<QColor> Session::pickColor(QPoint p, int size) const
+std::optional<QColor> Session::pickColor(QPoint p, int size, img::SampleLayers from) const
 {
-    if (img::linearLight(doc_.color.format)) {
-        const auto value = sampleArea(doc_, p, size, true);
-        return value ? std::optional(lightColor(value->linear)) : std::nullopt;
-    }
-    const auto c = sampleColor(p, size);
-    return c ? std::optional(QColor(c->red(), c->green(), c->blue())) : std::nullopt;
+    std::optional<img::Document> shown;
+    if (from != img::SampleLayers::All && !(shown = img::sampledDocument(doc_, from))) return std::nullopt;
+    const auto value = sampleArea(shown ? *shown : doc_, p, size);
+    if (!value) return std::nullopt;
+    if (img::linearLight(doc_.color.format)) return lightColor(value->linear);
+    const auto level = [](float v) { return qRound(v * 255.f); };
+    return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]));
+}
+
+std::optional<QColor> Session::pickMask(QPoint p, int size) const
+{
+    const img::LayerMask* mask = editingMask() && !editingFilterMask() ? doc_.chosenMask() : nullptr;
+    if (!mask || !docRect().contains(p)) return std::nullopt;
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc_.bounds());
+    double sum = 0;
+    for (int y = r.y; y < r.bottom(); ++y)
+        for (int x = r.x; x < r.right(); ++x) sum += mask->value(x, y);
+    const int level = qRound(sum / (double(r.w) * r.h));
+    return QColor(level, level, level);
 }
 
 std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const

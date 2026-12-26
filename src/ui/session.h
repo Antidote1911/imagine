@@ -143,7 +143,9 @@ public:
     // fusionnée, ou seulement le calque actif. Vide hors du document ou sur des pixels transparents.
     std::optional<QColor> sampleColor(QPoint p, int size, bool allLayers = true) const;
     // La couleur d'outil que donne la Pipette : opaque, et les valeurs mêmes d'un document 32 bits
-    std::optional<QColor> pickColor(QPoint p, int size) const;
+    std::optional<QColor> pickColor(QPoint p, int size, img::SampleLayers from = img::SampleLayers::All) const;
+    // La valeur du masque visé, en gris : ce que lit la Pipette sur « Calque actif » et « Actif et inférieurs »
+    std::optional<QColor> pickMask(QPoint p, int size) const;
     // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
     std::optional<img::Readout> sampleValues(QPoint p, int size) const;
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les

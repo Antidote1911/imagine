@@ -5230,6 +5230,81 @@ private slots:
         QCOMPARE(s.path(), QStringLiteral("/tmp/essai.png"));
     }
 
+    // Pipette › Échantillon : les calques lus ; « Calque actif » donne la couleur sous le masque (PhotoCraft #32943, #32953)
+    void eyedropperSampleLayers()
+    {
+        using From = img::SampleLayers;
+        img::Document doc(20, 10);
+        const auto fill = [&](const char* name, img::Rgba8 c) {
+            const int k = doc.addLayer(name);
+            doc.layer(k).pixels.fillRect({0, 0, 20, 10}, c);
+            return k;
+        };
+        fill("Bas", {10, 20, 30, 255});
+        const int middle = fill("Milieu", {200, 100, 0, 255});
+        fill("Haut", {0, 0, 250, 255});
+        img::Layer& l = doc.layer(middle);
+        l.mask = img::LayerMask(0);
+        l.mask->feather = 3;
+        l.opacity = 128;
+        l.fillOpacity = 60;
+        l.blend = img::BlendMode::Multiply;
+        l.visible = false;
+        doc.setActive(middle);
+        Session s(std::move(doc), QStringLiteral("Échantillon"));
+        const auto pick = [&](From from) { return s.pickColor({5, 5}, 3, from).value_or(QColor()); };
+        QCOMPARE(pick(From::Current), QColor(200, 100, 0));
+        QCOMPARE(pick(From::All), QColor(0, 0, 250));
+        QCOMPARE(pick(From::CurrentAndBelow), QColor(10, 20, 30));
+        // Sous un réglage : lu avec lui, ou sans
+        s.doc().layer(2).visible = false;
+        s.doc().setActive(2);
+        img::Adjustment invert;
+        invert.kind = img::Adjustment::Kind::Invert;
+        s.newAdjustmentLayer(invert, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        QCOMPARE(pick(From::All), QColor(245, 235, 225));
+        QCOMPARE(pick(From::AllNoAdjustments), QColor(10, 20, 30));
+        QCOMPARE(pick(From::CurrentAndBelowNoAdjustments), QColor(10, 20, 30));
+        QVERIFY(!pick(From::Current).isValid());
+        s.deselectLayers();
+        QVERIFY(!pick(From::Current).isValid() && !pick(From::CurrentAndBelow).isValid() && pick(From::All).isValid());
+
+        // Dans la fenêtre : la liste de la barre d'options, ses réglages gardés, et le masque visé
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* own = c->session();
+        own->addLayer();
+        own->fill({0, 200, 0, 255}, {}, QStringLiteral("Remplir"));
+        own->addMask(Session::MaskKind::HideAll);
+        own->setEditingMask(false);
+        w.setTool(Tool::Eyedropper);
+        auto* list = w.findChild<QComboBox*>(QStringLiteral("eyedropperLayers"));
+        QVERIFY(list && list->isEnabled() && list->count() == 5);
+        const auto click = [&](From from) {
+            list->setCurrentIndex(list->findData(static_cast<int>(from)));
+            w.tools().foreground = QColor(1, 2, 3);
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({50, 40}).toPoint());
+            return w.tools().foreground;
+        };
+        QCOMPARE(click(From::Current), QColor(0, 200, 0));
+        QCOMPARE(click(From::All), QColor(255, 255, 255));
+        own->setEditingMask(true);
+        QCOMPARE(click(From::Current), QColor(0, 0, 0));
+        QTemporaryDir dir;
+        QSettings prefs(dir.filePath("tools.ini"), QSettings::IniFormat);
+        saveToolSettings(prefs, w.tools());
+        ToolState back;
+        loadToolSettings(prefs, back);
+        QVERIFY(back.eyedropperLayers == From::Current);
+        const auto preset = captureToolOptions(back, Tool::Eyedropper);
+        resetTool(back, Tool::Eyedropper);
+        QVERIFY(back.eyedropperLayers == From::All);
+        applyToolOptions(back, Tool::Eyedropper, preset);
+        QVERIFY(back.eyedropperLayers == From::Current);
+        w.setTool(Tool::Move);
+    }
+
     void samplerMeanLevels()
     {
         img::Document doc(2, 1);

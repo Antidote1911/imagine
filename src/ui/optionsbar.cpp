@@ -5302,7 +5302,19 @@ QWidget* OptionsBar::eyedropperPage()
     l->addWidget(eyedropperSize_ = sampleSizeCombo());
     eyedropperSize_->setObjectName(QStringLiteral("eyedropperSize"));
     l->addWidget(new QLabel(tr("Échantillon :")));
-    l->addWidget(fixedCombo({tr("Tous les calques")}));
+    eyedropperLayers_ = new QComboBox;
+    eyedropperLayers_->setObjectName(QStringLiteral("eyedropperLayers"));
+    using From = img::SampleLayers;
+    for (const auto& [label, which] : {std::pair{tr("Calque actif"), From::Current}, std::pair{tr("Actif et inférieurs"), From::CurrentAndBelow},
+                                       std::pair{tr("Tous les calques"), From::All}, std::pair{tr("Tous les calques sans réglage"), From::AllNoAdjustments},
+                                       std::pair{tr("Actif et inférieurs sans réglage"), From::CurrentAndBelowNoAdjustments}})
+        eyedropperLayers_->addItem(label, static_cast<int>(which));
+    connect(eyedropperLayers_, &QComboBox::currentIndexChanged, this, [this] {
+        if (syncing_) return;
+        tools_->eyedropperLayers = validSampleLayers(eyedropperLayers_->currentData().toInt());
+        emit changed();
+    });
+    l->addWidget(eyedropperLayers_);
     auto* ring = new QCheckBox(tr("Afficher l'anneau d'échantillonnage"));
     ring->setObjectName(QStringLiteral("samplingRing"));
     ring->setToolTip(tr("Tant que le bouton est enfoncé, un anneau montre la couleur prélevée au-dessus de celle qu'elle remplace."));
@@ -5979,6 +5991,7 @@ void OptionsBar::refresh()
     const WandSettings& w = tools_->wand;
     wandSample_->setCurrentIndex(std::max(0, wandSample_->findData(w.sampleSize)));
     for (QComboBox* c : {eyedropperSize_, samplerSize_}) c->setCurrentIndex(std::max(0, c->findData(tools_->eyedropperSize)));
+    eyedropperLayers_->setCurrentIndex(std::max(0, eyedropperLayers_->findData(static_cast<int>(tools_->eyedropperLayers))));
     wandTolerance_->setValue(w.tolerance);
     wand_.antialias->setChecked(w.antialias);
     wandContiguous_->setChecked(w.contiguous);

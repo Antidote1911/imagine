@@ -1,11 +1,14 @@
 #include "readout.h"
 
 #include "colormanage.h"
+#include "document.h"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 namespace img {
 
@@ -139,6 +142,43 @@ std::optional<Readout> averageReadout(const DocumentColor& c, const float* px, s
     mean[colors] = static_cast<float>(alpha / static_cast<double>(n));
     if (c.format.sample != SampleType::F32) mean[colors] = std::round(mean[colors] * levels) / levels;
     return readoutOf(c, mean);
+}
+
+std::optional<Document> sampledDocument(const Document& doc, SampleLayers which)
+{
+    const int active = doc.activeOrNone();
+    if (which == SampleLayers::Current) {
+        if (active < 0) return std::nullopt;
+        std::vector<Layer> solo;
+        for (int k = doc.subtreeStart(active); k <= active; ++k) {
+            solo.push_back(doc.layer(k));
+            solo.back().depth -= doc.depth(active);
+        }
+        Layer& l = solo.back();
+        l.clipped = false;
+        l.opacity = l.fillOpacity = 255;
+        l.blend = BlendMode::Normal;
+        if (!l.group) {
+            l.visible = true;
+            // Le masque laisse tout voir mais reste : un calque de remplissage cadre son dégradé ou son motif d'après lui
+            if (l.mask) {
+                l.mask->more.clear();
+                l.mask->op = MaskOp::Intersect;
+                l.mask->density = l.mask->feather = 0;
+            }
+        }
+        Document out = doc;
+        out.restore(std::move(solo), active - doc.subtreeStart(active));
+        return out;
+    }
+    const bool below = which == SampleLayers::CurrentAndBelow || which == SampleLayers::CurrentAndBelowNoAdjustments;
+    if (below && active < 0) return std::nullopt;
+    Document out = doc;
+    if (below) out.hideLayersAbove(active);
+    if (which == SampleLayers::AllNoAdjustments || which == SampleLayers::CurrentAndBelowNoAdjustments)
+        for (int k = 0; k < out.layerCount(); ++k)
+            if (out.layer(k).isAdjustment() || out.layer(k).filterLayer) out.layer(k).visible = false;
+    return out;
 }
 
 } // namespace img

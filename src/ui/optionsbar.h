@@ -472,7 +472,7 @@ private:
     QWidget *move_, *bucket_, *gradient_, *eyedropper_, *hand_, *zoom_, *empty_;
     QWidget* rotate_ = nullptr;
     QWidget* sampler_ = nullptr;
-    QComboBox *eyedropperSize_ = nullptr, *samplerSize_ = nullptr;
+    QComboBox *eyedropperSize_ = nullptr, *samplerSize_ = nullptr, *eyedropperLayers_ = nullptr;
     QWidget* colorSamplerPage();
     QComboBox* sampleSizeCombo(bool wand = false);
     QDoubleSpinBox* rotateAngle_ = nullptr;

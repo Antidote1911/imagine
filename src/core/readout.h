@@ -43,4 +43,12 @@ Readout readoutOfRgb(const std::array<float, 3>& rgb, float alpha = 1, const Cmy
 // Moyenne de n pixels, pesée par leur alpha ; vide si tout est transparent
 std::optional<Readout> averageReadout(const DocumentColor& c, const float* px, size_t n);
 
+class Document;
+// Pipette › Échantillon : les calques qu'elle lit. L'ordre est celui des réglages enregistrés
+enum class SampleLayers { All, Current, CurrentAndBelow, CurrentAndBelowNoAdjustments, AllNoAdjustments };
+// Le document qui montre ces calques ; vide sans calque actif quand il en faut un. « Calque actif » le montre seul, comme
+// s'il était l'unique calque : la couleur sous son masque, sans son opacité ni son mode, même masqué ; un groupe garde son
+// masque et, masqué, ne donne rien (PhotoCraft #32943, #32953)
+std::optional<Document> sampledDocument(const Document& doc, SampleLayers which);
+
 } // namespace img
