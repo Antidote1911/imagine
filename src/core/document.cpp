@@ -3683,8 +3683,7 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
         p = {static_cast<float>(x), static_cast<float>(y)};
     };
     for (Note& n : doc.notes) mapF(n.position);
-    for (CountGroup& g : doc.countGroups)
-        for (PointF& p : g.points) mapF(p);
+    // Les repères de comptage gardent leurs coordonnées dans le document (PhotoCraft #11762, #33353)
 }
 
 bool placeNotes(std::vector<Note>& notes, int width, int height, double sourceHeight, bool& outside)

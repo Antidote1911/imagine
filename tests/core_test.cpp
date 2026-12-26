@@ -9748,6 +9748,22 @@ static void testGeometry()
     cropDocument(d, {-50, -50, 500, 400}, true);
     CHECK(d.width() == 500 && compositeAt(d, 10, 10).a == 0 && (compositeAt(d, 110, 80) == blue));
 
+    // Les repères de comptage gardent leurs coordonnées, les repères suivent l'image (PhotoCraft #11762, #33353)
+    {
+        const std::vector<PointF> points{{4, 6}, {350, 280}};
+        const auto keeps = [&](auto&& change) {
+            Document c = make();
+            c.guides.push_back({true, 120});
+            c.countGroups.push_back({});
+            c.countGroups[0].points = points;
+            change(c);
+            return c.countGroups[0].points == points && c.guides[0].position != 120;
+        };
+        CHECK(keeps([](Document& c) { cropDocument(c, {40, 10, 200, 150}, true); }));
+        CHECK(keeps([](Document& c) { turnDocument(c, Turn::FlipHorizontal); }));
+        CHECK(keeps([](Document& c) { turnDocument(c, Turn::Rotate180); }));
+    }
+
     // Symétries et rotations du document
     d = make();
     turnDocument(d, Turn::FlipHorizontal);
