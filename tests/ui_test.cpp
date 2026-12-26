@@ -88613,7 +88613,7 @@ private slots:
         QCOMPARE(int(grays.size()), 5);
         QCOMPARE(w.findChildren<CanvasWidget*>().size(), open + 4);
         titles.sort();
-        QCOMPARE(titles, (QStringList{QStringLiteral("encres_C"), QStringLiteral("encres_J"), QStringLiteral("encres_M"), QStringLiteral("encres_N"), QStringLiteral("encres_Ton direct 1")}));
+        QCOMPARE(titles, (QStringList{QStringLiteral("encres_Cyan"), QStringLiteral("encres_Jaune"), QStringLiteral("encres_Magenta"), QStringLiteral("encres_Noir"), QStringLiteral("encres_Ton direct 1")}));
         QTRY_COMPARE(names(), QStringList{QStringLiteral("Gris")});
         // Fusionner en RVB : les trois premiers, deux choix identiques refusés
         QTimer::singleShot(0, [] {

@@ -6782,10 +6782,11 @@ void MainWindow::splitChannels()
 {
     Session* s = idleSession();
     if (!s || !img::canSplit(s->doc())) return;
-    // Noms des nouveaux documents : « photo_R », « photo_Alpha 1 » (PhotoCraft)
+    // Noms des nouveaux documents : « photo_Rouge », « photo_Alpha 1 » (PhotoCraft #27575) ; en Bichromie, non mesurée, la première lettre
     QStringList names;
-    if (s->doc().color.format.mode != img::ColorMode::Multichannel)
-        for (const QString& n : colorChannelNames(s->doc().color.format.mode == img::ColorMode::Indexed ? img::ColorMode::Rgb : s->doc().color.format.mode)) names << n.left(1).toUpper();
+    const img::ColorMode mode = s->doc().color.format.mode;
+    if (mode != img::ColorMode::Multichannel)
+        for (const QString& n : colorChannelNames(mode == img::ColorMode::Indexed ? img::ColorMode::Rgb : mode)) names << (mode == img::ColorMode::Duotone ? n.left(1).toUpper() : n);
     for (const img::AlphaChannel& c : s->doc().channels) names << QString::fromStdString(c.name);
     std::vector<img::Document> docs = img::splitChannels(s->doc(), tr("Arrière-plan").toStdString());
     const QString base = s->title();
