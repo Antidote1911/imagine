@@ -51789,6 +51789,41 @@ private slots:
         };
         QTRY_VERIFY(!offers(img::BlendMode::Hue));
         QVERIFY(offers(img::BlendMode::Multiply) && offers(img::BlendMode::Behind));
+
+        // En RVB 32 bits, le Crayon garde Derrière et Effacer sur les pixels d'un calque, le Pinceau non (#28568)
+        CanvasWidget* light = w.newDocument(20, 20, true);
+        QVERIFY(img::convertDepth(light->session()->doc(), img::SampleType::F32, false, "Fond", "Fusion"));
+        light->session()->addLayer();
+        light->session()->commit(QStringLiteral("Mode"));
+        QTRY_VERIFY(!offers(img::BlendMode::Screen));
+        QVERIFY(offers(img::BlendMode::Behind) && offers(img::BlendMode::Clear) && offers(img::BlendMode::Multiply));
+        w.setTool(Tool::Brush);
+        QTRY_VERIFY(!offers(img::BlendMode::Behind));
+        QVERIFY(!offers(img::BlendMode::Clear) && !offers(img::BlendMode::Screen) && offers(img::BlendMode::Multiply));
+        {
+            // Opacité et Flux : le signe décimal de la région se garde, l'autre et les lettres se perdent (#28391)
+            QSpinBox* opacity = nullptr;
+            for (auto* box : w.findChild<OptionsBar*>()->findChildren<QSpinBox*>())
+                if (!opacity && box->isVisible() && box->suffix() == QStringLiteral(" %")) opacity = box;
+            QVERIFY(opacity);
+            const auto typed = [&](const QLocale& region, const QString& text) {
+                opacity->setLocale(region);
+                opacity->setValue(50);
+                opacity->setFocus();
+                opacity->selectAll();
+                QTest::keyClicks(opacity, text);
+                QTest::keyClick(opacity, Qt::Key_Return);
+                return opacity->value();
+            };
+            const QLocale comma(QLocale::French, QLocale::France), dot(QLocale::English, QLocale::UnitedStates);
+            QCOMPARE(typed(comma, QStringLiteral("5,5")), 6);
+            QCOMPARE(typed(comma, QStringLiteral("5.5")), 55);
+            QCOMPARE(typed(dot, QStringLiteral("5.5")), 6);
+            QCOMPARE(typed(dot, QStringLiteral("5,5")), 55);
+            QCOMPARE(typed(comma, QStringLiteral("a7b")), 7);
+            QCOMPARE(w.tools().brush.opacity, 0.07f);
+            opacity->setValue(100);
+        }
     }
 
     // Ce que garde un outil prédéfini : le dégradé, le motif du Pot de peinture, la forme personnalisée
