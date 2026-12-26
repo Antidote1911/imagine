@@ -11896,6 +11896,13 @@ Fill: %3%</translation>
             <numerusform>%n layers flattened.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%n base(s) d'écrêtage laissée(s) telle(s) quelle(s).</source>
+        <translation>
+            <numerusform>%n clipping base left as it is.</numerusform>
+            <numerusform>%n clipping bases left as they are.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Aucun effet de calque à aplatir.</source>
         <translation>No layer effects to flatten.</translation>

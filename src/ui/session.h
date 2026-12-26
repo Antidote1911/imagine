@@ -452,8 +452,9 @@ public:
     bool clearLayerStyles(const std::vector<int>& layers);
     bool setGlobalLight(img::GlobalLight light, const QString& label);
     bool rasterizeStyle();
-    // Fichier › Scripts › Aplatir tous les effets de calque : rend le nombre de calques aplatis
-    int flattenAllEffects();
+    // Fichier › Scripts › Aplatir tous les effets de calque : rend le nombre de calques aplatis ; kept : les bases d'écrêtage laissées telles quelles (PhotoCraft #30004)
+    int flattenAllEffects(int* kept = nullptr);
+    bool canBakeStyle(int i) const; // Pixelliser le style de calque s'applique à ce calque
     void createStyleLayers();
     // Panneau Styles : le style sur les calques sélectionnés (add : ajouté à leurs effets, Maj + clic)
     bool applyStylePreset(const img::StylePreset& preset, bool add); // Calque › Style de calque › Créer un calque, sur le calque actif // Calque › Pixellisation › Style de calque : les effets dans les pixels du calque actif
@@ -954,7 +955,8 @@ public:
     bool combineShapes(std::optional<img::PathOp> op, const QString& label, bool* open = nullptr);
     bool canCombineShapes(bool merge = false) const;
 private:
-    img::TileBuffer bakeStyled(const img::Layer& l) const; // le calque et ses effets, en pixels du document
+    // Le calque et ses effets, en pixels du document. whole : avec ses masques, son opacité et ce que Fusionner si lit de lui-même
+    img::TileBuffer bakeStyled(const img::Layer& l, bool whole = false) const;
 public:
     // Filtre › Rendu › Flamme, Cadre photo, Arbre (règle de PhotoCraft) : les primitives posées sur le calque de
     // pixels actif, dans la sélection, ou sur un nouveau calque nommé layerName si le calque actif n'a pas de

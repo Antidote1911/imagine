@@ -2796,8 +2796,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("file.scripts.flattenAllLayerEffects"), {[this] {
              if (Session* s = idleSession()) {
-                 const int n = s->flattenAllEffects();
-                 statusBar()->showMessage(n ? tr("%n calque(s) aplati(s).", nullptr, n) : tr("Aucun effet de calque à aplatir."), 6000);
+                 int kept = 0;
+                 const int n = s->flattenAllEffects(&kept);
+                 QString text = n || kept ? tr("%n calque(s) aplati(s).", nullptr, n) : tr("Aucun effet de calque à aplatir.");
+                 if (kept) text += QLatin1Char(' ') + tr("%n base(s) d'écrêtage laissée(s) telle(s) quelle(s).", nullptr, kept);
+                 statusBar()->showMessage(text, 6000);
              }
          }}},
         {QStringLiteral("file.scripts.flattenAllMasks"), {[this] {
@@ -15484,8 +15487,7 @@ void MainWindow::updateActions()
         }));
         commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
         commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
-            const img::Layer& one = s->doc().layer(i);
-            return s->canStyle(i) && one.style && !one.style->items.empty() && one.hasPixels() && !one.text;
+            return s->canBakeStyle(i);
         }));
         commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group);
         commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));

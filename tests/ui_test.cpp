@@ -15730,6 +15730,70 @@ private slots:
         QCOMPARE(s.history().count(), steps + 1);
     }
 
+    // Pixelliser le style laisse un calque Normal à 100 %, masques compris, même pour un texte (PhotoCraft #30587)
+    void rasterizeStyleLeavesAPlainLayer()
+    {
+        Session s(img::Document(60, 40), QStringLiteral("Essai"));
+        s.addLayer();
+        const auto styled = [&](bool text) {
+            img::Layer& l = *s.doc().activeLayer();
+            l.pixels.fillRect({10, 10, 40, 20}, {0, 0, 255, 255});
+            if (text) l.text = std::make_shared<img::TextContent>();
+            auto style = std::make_shared<img::LayerStyle>();
+            style->items = {img::defaultEffect(img::FxKind::ColorOverlay)};
+            style->items[0].color = {1, 0, 0};
+            style->items[0].blend = img::BlendMode::Normal;
+            style->items[0].opacity = 1;
+            l.style = style;
+            l.blend = img::BlendMode::Multiply;
+            l.opacity = 128;
+            l.fillOpacity = 0;
+            l.advanced.knockout = 1;
+            l.mask.emplace(255);
+            l.mask->pixels.fillRect({10, 10, 20, 20}, {0, 0, 0, 255});
+            s.commit(QStringLiteral("Style"));
+        };
+        for (const bool text : {false, true}) {
+            styled(text);
+            QVERIFY(s.canBakeStyle(s.doc().active()));
+            QVERIFY(s.rasterizeStyle());
+            const img::Layer& l = *s.doc().activeLayer();
+            QVERIFY(!l.style && !l.text && !l.mask && l.advanced.knockout == 0);
+            QVERIFY(l.blend == img::BlendMode::Normal && l.opacity == 255 && l.fillOpacity == 255);
+            const img::Rgba8 in = l.pixels.pixel(40, 20);
+            QCOMPARE((std::vector<int>{in.r, in.g, in.b, in.a}), (std::vector<int>{128, 0, 0, 128}));
+            QCOMPARE(int(l.pixels.pixel(15, 20).a), 0); // masqué
+            s.addLayer();
+        }
+    }
+
+    // Aplatir tous les effets laisse une base d'écrêtage que des calques visibles prennent pour forme (PhotoCraft #30004)
+    void flattenAllEffectsKeepsClippingBases()
+    {
+        Session s(img::Document(40, 40), QStringLiteral("Essai"));
+        for (int i = 0; i < 3; ++i) {
+            s.addLayer();
+            img::Layer& l = *s.doc().activeLayer();
+            l.pixels.fillRect({10, 10, 10, 10}, {255, 0, 0, 255});
+            if (i == 1) l.clipped = true;
+            else {
+                auto style = std::make_shared<img::LayerStyle>();
+                style->items = {img::defaultEffect(img::FxKind::Stroke)};
+                l.style = style;
+            }
+        }
+        s.commit(QStringLiteral("Calques"));
+        const int base = s.doc().active() - 2;
+        int kept = 0;
+        QCOMPARE(s.flattenAllEffects(&kept), 1);
+        QCOMPARE(kept, 1);
+        QVERIFY(s.doc().layer(base).style && !s.doc().layer(base + 2).style);
+        s.doc().layer(base + 1).visible = false;
+        QCOMPARE(s.flattenAllEffects(&kept), 1);
+        QCOMPARE(kept, 0);
+        QVERIFY(!s.doc().layer(base).style);
+    }
+
     // Rangée et Colonne : les repères et la grille attirent, pas les calques (PhotoCraft #28579). Un repère du plan de travail
     // actif ne court que sur lui ; celui d'un autre plan ne se montre qu'avec la préférence (#26787, #27081)
     void artboardGuidesAndSingleRowSnap()

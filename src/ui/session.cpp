@@ -3212,17 +3212,30 @@ bool Session::setGlobalLight(img::GlobalLight light, const QString& label)
     return true;
 }
 
-img::TileBuffer Session::bakeStyled(const img::Layer& l) const
+img::TileBuffer Session::bakeStyled(const img::Layer& l, bool whole) const
 {
     // Le calque seul avec son style, sur un document transparent ; son masque de fusion reste à part, son masque
     // vectoriel aussi, sauf pour un calque de forme dont il est la forme
     img::Document t(doc_.width(), doc_.height());
     t.addLayer("tmp");
     img::Layer copy = l;
-    copy.mask.reset();
-    if (!l.shape) copy.vmask.reset();
-    copy.opacity = 255;
-    copy.blend = img::BlendMode::Normal;
+    if (whole) {
+        // Ce qui dépend des calques du dessous n'a plus d'effet ; Fondu n'en dépend pas : sa trame passe dans les pixels
+        img::AdvancedBlending& a = copy.advanced;
+        a.excluded = 0;
+        a.knockout = 0;
+        for (auto& range : a.blendIf) range[1] = {};
+        if (a.curves) {
+            img::BlendCurveSet set = a.curves.set();
+            for (auto& curve : set.curves) curve[img::BlendCurveSet::Below] = {};
+            a.curves = img::BlendCurves(std::move(set));
+        }
+    } else {
+        copy.mask.reset();
+        if (!l.shape) copy.vmask.reset();
+        copy.opacity = 255;
+    }
+    if (!whole || l.blend != img::BlendMode::Dissolve) copy.blend = img::BlendMode::Normal;
     copy.visible = true;
     copy.clipped = false;
     copy.background = false;
@@ -3248,22 +3261,57 @@ img::TileBuffer Session::bakeStyled(const img::Layer& l) const
     return pixels;
 }
 
+// Le contenu du calque et ses effets sont dans ses pixels, à la taille du document
+static void becomePixels(img::Layer& l)
+{
+    l.x = l.y = 0;
+    l.shape = l.alignEdges = false;
+    l.stroke.reset();
+    l.fill.reset();
+    l.fillRendering.reset();
+    l.text.reset();
+    l.smart.reset();
+    l.video.reset();
+    l.style.reset();
+    l.fillOpacity = 255;
+}
+
+bool Session::canBakeStyle(int i) const
+{
+    if (!canStyle(i)) return false;
+    const img::Layer& l = doc_.layer(i);
+    return l.style && !l.style->items.empty() && !l.group && !l.filterLayer;
+}
+
 bool Session::rasterizeStyle()
 {
     // Chaque calque choisi qui a un style ; avec eux, les formes sans style deviennent aussi des pixels (PhotoCraft #30588)
     const std::vector<int> chosen = doc_.selectedLayers();
-    const auto styled = [this](int i) {
-        const img::Layer& l = doc_.layer(i);
-        return canStyle(i) && l.style && l.hasPixels() && !l.text;
-    };
+    const auto styled = [this](int i) { return canBakeStyle(i); };
     if (!doc_.hasActive() || std::ranges::none_of(chosen, styled)) return false;
+    const img::ColorMode mode = doc_.color.format.mode;
+    // Ailleurs, Fusionner si et Couches n'ont jamais agi : le calque les garde
+    const bool applied = mode == img::ColorMode::Rgb || doc_.color.format.colors() == 1;
+    bool shapes = false;
     for (const int i : chosen) {
         img::Layer& l = doc_.layer(i);
         if (styled(i)) {
-            l.pixels = bakeStyled(l);
-            l.x = l.y = 0;
-            l.style.reset();
-            l.fillOpacity = 255;
+            // Il reste un calque Normal à 100 %, dont un contour extérieur garde sa couleur (PhotoCraft #30587)
+            shapes = shapes || l.shape || l.vmask;
+            l.pixels = bakeStyled(l, true);
+            becomePixels(l);
+            l.mask.reset();
+            l.vmask.reset();
+            l.opacity = 255;
+            l.blend = img::BlendMode::Normal;
+            img::AdvancedBlending& a = l.advanced;
+            if (applied) {
+                a.blendIf = {};
+                a.excluded = 0;
+            }
+            if (a.curves.active(mode)) a.curves = {};
+            a.knockout = 0;
+            a.blendInterior = a.maskHidesEffects = a.vmaskHidesEffects = false;
         } else if (l.shape && (!l.style || l.style->items.empty())) {
             img::rasterizeFill(l, doc_.bounds());
             img::rasterizeShapeStroke(l, doc_.bounds());
@@ -3271,27 +3319,38 @@ bool Session::rasterizeStyle()
     }
     emit pixelsChanged(docRect());
     emit layersChanged();
+    if (shapes) emit pathsChanged();
     commit(tr("Pixelliser le style de calque"));
     return true;
 }
 
-int Session::flattenAllEffects()
+int Session::flattenAllEffects(int* kept)
 {
+    if (kept) *kept = 0;
     if (isTransforming()) return 0;
     int n = 0;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         img::Layer& l = doc_.layer(i);
         if (!l.style || l.group || l.adjustment || l.filterLayer) continue;
+        // Ses effets agrandiraient la forme où les calques du dessus sont écrêtés (PhotoCraft #30004)
+        const auto holdsClipped = [&] {
+            if (l.clipped) return false;
+            for (int k = i + 1; k < doc_.layerCount() && doc_.layer(k).depth >= l.depth; ++k) {
+                if (doc_.layer(k).depth > l.depth) continue; // l'intérieur d'un groupe
+                if (!doc_.layer(k).clipped) return false;
+                if (doc_.layer(k).visible) return true;
+            }
+            return false;
+        };
+        if (l.style->active() && holdsClipped()) {
+            if (kept) ++*kept;
+            continue;
+        }
         // Règle de PhotoCraft : le contenu (texte, forme, remplissage compris) devient des pixels avec ses effets ;
         // les masques restent sur le calque
         l.pixels = bakeStyled(l);
-        l.x = l.y = 0;
         if (l.shape) l.vmask.reset();
-        l.shape = false;
-        l.fill.reset();
-        l.text.reset();
-        l.style.reset();
-        l.fillOpacity = 255;
+        becomePixels(l);
         ++n;
     }
     if (!n) return 0;
