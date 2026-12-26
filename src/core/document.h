@@ -281,6 +281,9 @@ public:
     bool isGroup(int i) const { return layers_[static_cast<size_t>(i)].group; }
     int depth(int i) const { return layers_[static_cast<size_t>(i)].depth; }
     int parentOf(int i) const;         // -1 : niveau supérieur
+    // Les réglages et filtres placés plus haut qui agissent sur un calque inséré juste au-dessus de i : ceux de sa pile et des
+    // piles qui la contiennent, non écrêtés ou écrêtés avec lui, et ceux des groupes en passe-transmission
+    std::vector<int> actingAbove(int i) const;
     int subtreeStart(int i) const;     // index le plus bas du bloc du calque i
     std::vector<int> childrenOf(int group) const; // enfants directs, du bas vers le haut ; -1 : niveau supérieur
     bool shown(int i) const;           // le calque et tous ses groupes sont visibles

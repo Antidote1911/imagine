@@ -2040,6 +2040,43 @@ bool Document::clippedGroupPassesThrough(int i) const
     return holdsAdjustment(i);
 }
 
+// PhotoCraft, adjustments_reaching_above (#32979)
+std::vector<int> Document::actingAbove(int i) const
+{
+    std::vector<int> out;
+    const auto at = [this](int k) -> const Layer& { return layers_[static_cast<size_t>(k)]; };
+    // Un groupe non écrêté dont le contenu se pose directement sur ce qui est dessous
+    const auto passes = [&](const std::vector<int>& stack, size_t j) {
+        const Layer& g = at(stack[j]);
+        if (!g.group || g.artboard || g.frame || g.blend != BlendMode::PassThrough || g.fillOpacity < 255 || (g.style && g.style->active()) || g.advanced.limits(color.format.mode)) return false;
+        bool base = false; // d'un groupe d'écrêtage visible
+        for (size_t k = j + 1; k < stack.size() && at(stack[k]).clipped; ++k) base = base || at(stack[k]).visible;
+        const std::vector<int> inside = childrenOf(stack[j]);
+        return std::none_of(inside.begin(), inside.end(), [&](int c) { return at(c).visible && (at(c).filterLayer || (base && at(c).adjustment)); });
+    };
+    const std::function<void(int)> within = [&](int g) {
+        const std::vector<int> stack = childrenOf(g);
+        for (size_t j = 0; j < stack.size(); ++j) {
+            const Layer& l = at(stack[j]);
+            if (l.clipped) continue;
+            if (l.adjustment || l.filterLayer) out.push_back(stack[j]);
+            else if (passes(stack, j)) within(stack[j]);
+        }
+    };
+    for (int k = i; k >= 0; k = parentOf(k)) {
+        const std::vector<int> stack = childrenOf(parentOf(k));
+        bool run = true; // écrêté avec le nouveau calque
+        for (size_t j = static_cast<size_t>(std::find(stack.begin(), stack.end(), k) - stack.begin()) + 1; j < stack.size(); ++j) {
+            const Layer& l = at(stack[j]);
+            run = run && l.clipped;
+            if (l.clipped && !run) continue;
+            if (l.adjustment || l.filterLayer) out.push_back(stack[j]);
+            else if (l.clipped ? clippedGroupPassesThrough(stack[j]) : passes(stack, j)) within(stack[j]);
+        }
+    }
+    return out;
+}
+
 // Le contenu d'un calque (src, sans marge) posé dans son mode, à son opacité
 static void blendRows(const Layer& l, uint8_t* out, std::ptrdiff_t stride, const uint8_t* src, Rect r)
 {

@@ -2391,24 +2391,29 @@ Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove&
     return out.empty() ? Mask() : out;
 }
 
-Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const PixelSource& sample, const Mask& selection,
-                   bool keepAlpha, Rect canvas)
+namespace {
+// La zone que remplissent les traits, dans une fenêtre qui laisse de quoi échantillonner autour
+struct Removal {
+    Rect win;
+    std::vector<uint8_t> hole;
+    std::vector<float> weight; // couverture de la sélection
+    bool any = false, rest = false; // des pixels à remplir ; d'autres autour
+};
+
+Removal removalOf(const std::vector<RemoveArea>& strokes, const Mask& selection, Rect canvas)
 {
+    Removal out;
     Rect bounds;
     for (const RemoveArea& s : strokes)
         if (!s.subtract) bounds = bounds.united(tightBounds(s.mask, canvas));
-    if (bounds.empty()) return {};
+    if (bounds.empty()) return out;
     const int ext = std::max(bounds.w, bounds.h);
     const int margin = std::clamp(ext * 3 / 4, 32, 512);
-    const Rect win = Rect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}.intersected(canvas);
+    const Rect win = out.win = Rect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}.intersected(canvas);
     const int w = win.w, h = win.h;
     const size_t n = static_cast<size_t>(w) * h;
-    const Canvas px(layer);
-    const int ch = static_cast<int>(px.channels());
-    std::vector<float> img(n * px.channels());
-    px.read(sample, layer, win, img.data());
-    std::vector<uint8_t> hole(n, 0);
-    bool any = false;
+    std::vector<uint8_t>& hole = out.hole;
+    hole.assign(n, 0);
     const auto stamp = [&](bool subtract, uint8_t value) {
         for (const RemoveArea& s : strokes) {
             if (s.subtract != subtract) continue;
@@ -2446,17 +2451,42 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const P
     }
     // La pointe seule, bord adouci compris : rien ne change au-delà (PhotoCraft #9987)
     stamp(true, 0); // les traits soustraits
-    std::vector<float> weight(n, 1.0f);
-    bool rest = false;
+    out.weight.assign(n, 1.0f);
     for (size_t i = 0; i < n; ++i) {
-        if (!selection.empty()) weight[i] = selection.at(win.x + static_cast<int>(i % w), win.y + static_cast<int>(i / w)) / 255.0f;
-        hole[i] = hole[i] && weight[i] > 0;
-        any = any || hole[i];
-        rest = rest || !hole[i];
+        if (!selection.empty()) out.weight[i] = selection.at(win.x + static_cast<int>(i % w), win.y + static_cast<int>(i / w)) / 255.0f;
+        hole[i] = hole[i] && out.weight[i] > 0;
+        out.any = out.any || hole[i];
+        out.rest = out.rest || !hole[i];
     }
-    if (!any || !rest) return {}; // rien à changer, ou rien autour pour remplir
-    const std::vector<float> filled = completeRemoval(w, h, ch, img, hole, 0x0052e30e);
-    return replacePixels(layer, win, filled, hole, keepAlpha, &weight);
+    return out;
+}
+} // namespace
+
+Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const PixelSource& sample, const Mask& selection,
+                   bool keepAlpha, Rect canvas)
+{
+    const Removal r = removalOf(strokes, selection, canvas);
+    if (!r.any || !r.rest) return {}; // rien à changer, ou rien autour pour remplir
+    const Canvas px(layer);
+    const int ch = static_cast<int>(px.channels());
+    std::vector<float> img(r.hole.size() * px.channels());
+    px.read(sample, layer, r.win, img.data());
+    const std::vector<float> filled = completeRemoval(r.win.w, r.win.h, ch, img, r.hole, 0x0052e30e);
+    return replacePixels(layer, r.win, filled, r.hole, keepAlpha, &r.weight);
+}
+
+bool removalSeesOwnPixels(const Plane& layer, const std::vector<RemoveArea>& strokes, const Mask& selection, Rect canvas)
+{
+    const Removal r = removalOf(strokes, selection, canvas);
+    if (!r.any) return true;
+    const Canvas px(layer);
+    const size_t ch = px.channels();
+    std::vector<float> img(r.hole.size() * ch);
+    px.read(PixelSource::of(layer), layer, r.win, img.data());
+    const std::vector<uint8_t> near = dilate(r.win.w, r.win.h, r.hole, 8);
+    for (size_t i = 0; i < near.size(); ++i)
+        if (near[i] && !(img[i * ch + ch - 1] > 0)) return false;
+    return true;
 }
 
 const char* const kCafNothingToSample = "Rien à échantillonner : la zone d'échantillonnage n'a aucun pixel utilisable hors de la zone de remplissage.";

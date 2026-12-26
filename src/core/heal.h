@@ -108,6 +108,9 @@ struct RemoveArea {
 };
 Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const PixelSource& sample, const Mask& selection,
                    bool keepAlpha, Rect canvas);
+// Le calque a-t-il des pixels à lui partout dans ce que ces traits remplissent et 8 pixels autour ? Sinon le remplissage
+// copierait du transparent (PhotoCraft #32979)
+bool removalSeesOwnPixels(const Plane& layer, const std::vector<RemoveArea>& strokes, const Mask& selection, Rect canvas);
 
 // Outil Pièce (règle de PhotoCraft) : la sélection, glissée de (dx, dy). Source : la zone sélectionnée est réparée
 // avec la texture de l'endroit où elle a été glissée ; destination : la sélection est dupliquée là et y répare.

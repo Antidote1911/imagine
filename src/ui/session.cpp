@@ -6718,13 +6718,22 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
         sample = img::PixelSource::of(*target);
     }
     const img::Mask selection = doc_.hasSelection() ? doc_.selection() : img::Mask{};
+    // Un calque transparent autour du trait, comme le résultat du trait d'avant : le nouveau calque se remplit d'après ce qui se
+    // voit, sans les réglages placés au-dessus, qui agiront sur lui. Un calque sans aucun pixel ne donne rien (PhotoCraft #32979)
+    if (settings.newLayer && !settings.allLayers && !gray && !layer->smart && !img::contentBounds(*target).empty() &&
+        !img::removalSeesOwnPixels(*target, strokes, selection, doc_.bounds())) {
+        img::Document below = doc_;
+        for (const int i : doc_.actingAbove(doc_.active())) below.layer(i).visible = false;
+        sample = img::PixelSource::of(img::mergedPlane(below));
+    }
     if (gray || !(settings.newLayer || layer->smart))
         return painted(img::removeStrokes(*target, strokes, sample, selection, !gray && layer->transparencyLocked(), doc_.bounds()),
                        toolName(Tool::Remove));
     img::Plane result;
     if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
     const img::Rect changed = img::removeStrokes(result, strokes, sample, selection, false, doc_.bounds());
-    if (changed.empty()) return false;
+    // Rien à voir autour : pas de calque vide ; un objet dynamique qui lit tous les calques ajoute le sien quand même
+    if (changed.empty() || (!(layer->smart && settings.allLayers) && img::contentBounds(result).empty())) return false;
     // Nom libre : « … », puis « … 1 », « … 2 »
     const auto taken = [this](const QString& name) {
         return std::any_of(doc_.layers().begin(), doc_.layers().end(), [&](const img::Layer& l) { return QString::fromStdString(l.name) == name; });

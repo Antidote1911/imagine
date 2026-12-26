@@ -13028,6 +13028,38 @@ static void testClippedGroups()
     px = build(BlendMode::PassThrough, 255, true); // un masquage dans le groupe laisse voir la base
     CHECK(near(px[0], red) && near(px[1], inverted));
 
+    // Ce qui agit sur un calque inséré au-dessus de « cible » : les réglages non écrêtés ou écrêtés avec elle, et ceux des
+    // groupes en passe-transmission (PhotoCraft #32979)
+    {
+        Document d(8, 8);
+        const auto add = [&](const char* name, bool adjust, bool clipped = false) {
+            d.setActive(d.layerCount() - 1);
+            const int i = d.addLayer(name);
+            if (adjust) d.layer(i).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+            d.layer(i).clipped = clipped;
+            return i;
+        };
+        const auto group = [&](const char* inside, BlendMode mode, bool clipped) {
+            const int i = add(inside, true), g = d.groupLayers(i, i, "Groupe");
+            d.layer(g).blend = mode;
+            d.layer(g).clipped = clipped;
+        };
+        add("dessous", true);
+        const int target = add("cible", false);
+        add("écrêté", true, true);
+        group("groupe écrêté", BlendMode::PassThrough, true);
+        group("groupe écrêté isolé", BlendMode::Normal, true);
+        add("dessus", true);
+        group("groupe", BlendMode::PassThrough, false);
+        group("groupe isolé", BlendMode::Normal, false);
+        add("autre base", false);
+        add("écrêté ailleurs", true, true);
+        group("groupe écrêté ailleurs", BlendMode::PassThrough, true);
+        std::string names;
+        for (const int i : d.actingAbove(target)) names += d.layer(i).name + "|";
+        CHECK(names == "écrêté|groupe écrêté|dessus|groupe|");
+    }
+
     // Le même calque, écrêté ou non, sur une base opaque
     const auto same = [](const std::function<void(Layer&)>& set) {
         Rgba8 out[2];

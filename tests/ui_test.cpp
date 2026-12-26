@@ -11971,6 +11971,49 @@ private slots:
         w.close();
     }
 
+    // Retirer sur un nouveau calque, le résultat d'avant actif : le trait suivant se remplit d'après l'image visible, sans le
+    // réglage du dessus, et rien autour ne donne pas de calque (PhotoCraft #32979)
+    void removeOnTheResultLayer()
+    {
+        img::Document doc(200, 64);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect({0, 0, 200, 64}, {192, 192, 192, 255});
+        for (int x : {40, 180}) doc.layer(0).pixels.fillRect({x, 28, 6, 6}, {16, 16, 16, 255});
+        const auto stroke = [](Session& s, int x, bool all = false) {
+            img::RemoveArea a;
+            a.mask.pixels.fillRect({x - 6, 25, 18, 12}, {255, 255, 255, 255});
+            RemoveSettings r;
+            r.newLayer = true;
+            r.allLayers = all;
+            return s.removeStrokes({a}, r);
+        };
+        for (const bool invert : {false, true}) {
+            Session s(img::Document(doc), QStringLiteral("Essai"));
+            s.doc().setActive(0);
+            QVERIFY(stroke(s, 40));
+            QCOMPARE(s.doc().active(), 1);
+            if (invert) {
+                const int at = s.doc().addLayer("Négatif");
+                s.doc().layer(at).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+                s.doc().setActive(1);
+            }
+            QVERIFY(stroke(s, 180));
+            QCOMPARE(s.doc().active(), 2);
+            const img::Rgba8 filled = s.doc().activeLayer()->pixels.pixel(183, 31);
+            QVERIFY(filled.a == 255 && std::abs(filled.r - 192) <= 4);
+        }
+        // Une image transparente autour des objets : ni calque ni état
+        img::Document clear(200, 64);
+        clear.addLayer("Objets");
+        for (int x : {40, 180}) clear.layer(0).pixels.fillRect({x, 28, 6, 6}, {16, 16, 16, 255});
+        Session s(std::move(clear), QStringLiteral("Essai"));
+        s.doc().setActive(0);
+        const int states = s.history().index();
+        for (const bool all : {false, true}) QVERIFY(!stroke(s, 40, all));
+        QCOMPARE(s.doc().layerCount(), 1);
+        QCOMPARE(s.history().index(), states);
+    }
+
     // Tant que des traits de l'outil Retirer attendent, rien ne change l'image dessous ni ne les abandonne (PhotoCraft #33029)
     void removeWaitingHoldsTheMenus()
     {
