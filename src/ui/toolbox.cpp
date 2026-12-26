@@ -10,7 +10,9 @@
 #include <QResizeEvent>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 
 #include <algorithm>
 #include <set>
@@ -149,6 +151,12 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     };
     quickMask_ = mode("circle-dot", {});
     quickMask_->installEventFilter(this);
+    cardTimer_ = new QTimer(this);
+    cardTimer_->setObjectName(QStringLiteral("toolCardTimer"));
+    cardTimer_->setSingleShot(true);
+    connect(cardTimer_, &QTimer::timeout, this, [this] {
+        if (cardButton_ && cardButton_->isVisible() && cardButton_->isEnabled()) QToolTip::showText(QCursor::pos(), cardButton_->toolTip(), cardButton_);
+    });
     quickMask_->setObjectName(QStringLiteral("quickMask"));
     quickMask_->setCheckable(true); // l'état et le clic passent par la commande Sélection › Mode Masque
     screenMode_ = mode("monitor", tr("Mode d'affichage (F)"));
@@ -298,6 +306,18 @@ void ToolBox::arrange()
 
 bool ToolBox::eventFilter(QObject* watched, QEvent* event)
 {
+    // La carte d'un outil attend que le pointeur s'arrête un moment ; un appui ou la sortie du bouton l'annule
+    if (auto* button = qobject_cast<QToolButton*>(watched); button && richTooltips) {
+        const auto type = event->type();
+        const bool tool = std::ranges::any_of(groups_, [&](const Group& g) { return g.button == button; });
+        if (tool && type == QEvent::ToolTip) return true;
+        if (tool && (type == QEvent::Enter || type == QEvent::HoverMove)) {
+            cardButton_ = button;
+            if (!QToolTip::isVisible()) cardTimer_->start(kCardDelay);
+        } else if (type == QEvent::Leave || type == QEvent::MouseButtonPress || type == QEvent::Hide) {
+            cardTimer_->stop();
+        }
+    }
     if (watched == groupsBox_ && event->type() == QEvent::Resize &&
         static_cast<QResizeEvent*>(event)->oldSize().height() != groupsBox_->height())
         arrange();

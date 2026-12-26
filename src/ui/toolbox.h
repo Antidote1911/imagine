@@ -6,12 +6,14 @@
 
 #include "toolstate.h"
 
+#include <QPointer>
 #include <QToolBar>
+#include <QToolButton>
 
 #include <vector>
 
 class ColorWell;
-class QToolButton;
+class QTimer;
 class QButtonGroup;
 
 // Disposition de la barre : les groupes de haut en bas, puis les outils supplémentaires
@@ -46,6 +48,7 @@ public:
     static inline bool richTooltips = true;
     static QString toolTip(Tool tool); // la carte ou « Outil Pinceau (B) »
     void refreshTips();
+    static constexpr int kCardDelay = 1200; // ms d'immobilité avant la carte, plus long que pour un libellé (PhotoCraft #28434)
     QToolButton* extrasButton() const { return extras_; }
 
 signals:
@@ -83,4 +86,6 @@ private:
     QToolButton* extras_ = nullptr;
     ColorWell* well_;
     QToolButton* quickMask_ = nullptr;
+    QTimer* cardTimer_ = nullptr;
+    QPointer<QToolButton> cardButton_;
 };

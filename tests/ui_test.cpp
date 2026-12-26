@@ -28037,6 +28037,44 @@ private slots:
         QDir(shortcutSetsFolder()).removeRecursively();
     }
 
+    // La carte d'un outil attend 1,2 s que le pointeur s'arrête ; un appui l'annule (PhotoCraft #28434)
+    void toolCardDelay()
+    {
+        ToolState tools;
+        QMainWindow w;
+        auto* bar = new ToolBox(&tools);
+        w.addToolBar(Qt::LeftToolBarArea, bar);
+        w.resize(400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QToolTip::hideText();
+        QTRY_VERIFY(!QToolTip::isVisible());
+        auto* timer = bar->findChild<QTimer*>(QStringLiteral("toolCardTimer"));
+        QVERIFY(timer);
+        QToolButton* tool = nullptr;
+        for (auto* b : bar->extrasButton()->parentWidget()->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+            if (b->isCheckable() && b != bar->quickMaskButton()) tool = b;
+        QVERIFY(tool);
+        const QPointF at(5, 5);
+        QEnterEvent in(at, at, tool->mapToGlobal(at));
+        QCoreApplication::sendEvent(tool, &in);
+        QVERIFY(timer->isActive());
+        QCOMPARE(timer->interval(), 1200);
+        QHelpEvent help(QEvent::ToolTip, at.toPoint(), tool->mapToGlobal(at.toPoint())); // celle de Qt, plus tôt, ne montre rien
+        QCoreApplication::sendEvent(tool, &help);
+        QVERIFY(!QToolTip::isVisible());
+        timer->start(0);
+        QTRY_VERIFY(QToolTip::isVisible());
+        QCOMPARE(QToolTip::text(), tool->toolTip());
+        QToolTip::hideText();
+        QTRY_VERIFY(!QToolTip::isVisible());
+        QCoreApplication::sendEvent(tool, &in);
+        QVERIFY(timer->isActive());
+        QTest::mousePress(tool, Qt::LeftButton);
+        QVERIFY(!timer->isActive());
+        QTest::mouseRelease(tool, Qt::LeftButton);
+    }
+
     void toolbarColumns()
     {
         const QString key = QStringLiteral("toolbar/columns");
