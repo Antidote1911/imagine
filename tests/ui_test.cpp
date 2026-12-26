@@ -12180,6 +12180,19 @@ private slots:
         width->setValue(200);
         QCOMPARE(c.slot().width, 200.0);
         QCOMPARE(c.slot().height, 200.0);
+        // L et H vont de 1 à 400 % : une valeur tapée au-delà prend le bout le plus proche (PhotoCraft #27601)
+        link->click();
+        for (QDoubleSpinBox* f : {width, height})
+            for (const auto& [typed, kept] : {std::pair("5000", 400.0), std::pair("0", 1.0), std::pair("-50", 1.0), std::pair("0,5", 1.0), std::pair("33.33", 33.3), std::pair("", 33.3)}) {
+                f->setFocus();
+                f->selectAll();
+                QTest::keyClick(f, Qt::Key_Delete);
+                QTest::keyClicks(f, QLatin1String(typed));
+                QTest::keyClick(f, Qt::Key_Return);
+                QCOMPARE(f == width ? c.slot().width : c.slot().height, kept);
+            }
+        link->click();
+        width->setValue(200);
         c.slot().source = QPointF(20, 30);
         img::Rgba8 got{};
         {

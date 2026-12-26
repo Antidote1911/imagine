@@ -79,6 +79,32 @@ private:
     mutable int unit_ = 0;
 };
 
+// L et H : de 1 à 400 % ; une valeur tapée au-delà va au bout le plus proche au lieu d'être refusée touche par touche (PhotoCraft #27601)
+class ScaleField : public QDoubleSpinBox {
+public:
+    explicit ScaleField(const char* name)
+    {
+        setRange(1, 400);
+        setDecimals(1);
+        setSuffix(QStringLiteral(" %"));
+        setObjectName(QLatin1String(name));
+        setKeyboardTracking(false);
+        setFixedWidth(92);
+    }
+    double valueFromText(const QString& text) const override { return std::clamp(std::round(parse(text).value_or(value()) * 10) / 10, minimum(), maximum()); }
+    QValidator::State validate(QString& text, int&) const override { return parse(text) ? QValidator::Acceptable : QValidator::Intermediate; }
+
+private:
+    static std::optional<double> parse(const QString& text)
+    {
+        QString t = text.trimmed();
+        if (t.endsWith(QLatin1Char('%'))) t.chop(1);
+        bool ok = false;
+        const double v = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        return ok && std::isfinite(v) ? std::optional(v) : std::nullopt;
+    }
+};
+
 QDoubleSpinBox* field(double min, double max, int decimals, const QString& suffix, const char* name)
 {
     auto* f = new QDoubleSpinBox;
@@ -144,8 +170,8 @@ CloneSourcePanel::CloneSourcePanel(ToolState* tools, QWidget* parent) : QWidget(
         f->setKeyboardTracking(false);
         f->setFixedWidth(92);
     }
-    width_ = field(-1000, 1000, 1, QStringLiteral(" %"), "cloneWidth");
-    height_ = field(-1000, 1000, 1, QStringLiteral(" %"), "cloneHeight");
+    width_ = new ScaleField("cloneWidth");
+    height_ = new ScaleField("cloneHeight");
     angle_ = field(-360, 360, 1, QStringLiteral("°"), "cloneAngle");
     angle_->setWrapping(true);
     grid->addWidget(new QLabel(tr("X :")), 1, 0);
