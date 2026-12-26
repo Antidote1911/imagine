@@ -48339,6 +48339,17 @@ void testPsdStylesWithoutText()
     CHECK(flat.color.format.mode == ColorMode::Bitmap && told(flat) == Told(1, 1));
     TextContent t;
     t.text = "Oui";
+    { // une couleur gardée dans un document en gris en ressort grise, comme elle y était montrée (PhotoCraft #27090)
+        Document g(40, 30);
+        g.addLayer("Oui");
+        CHECK(convertMode(g, ColorMode::Grayscale, false, "Fond"));
+        t.color = {1, 0, 0};
+        g.layer(0).text = std::make_shared<const TextContent>(t);
+        CHECK(convertMode(g, ColorMode::Rgb, false, "Fond"));
+        const auto c = g.layer(0).text->color;
+        CHECK(std::abs(c[0] - c[1]) < 0.01f && std::abs(c[1] - c[2]) < 0.01f);
+        t.color = {};
+    }
     d.layer(d.addLayer("Oui")).text = std::make_shared<const TextContent>(t);
     CHECK(told(d) == Told(0, 0));
 }
