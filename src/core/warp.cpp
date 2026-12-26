@@ -378,6 +378,54 @@ BezierMesh BezierMesh::fit(const std::function<P2(double, double)>& f, std::vect
     return {std::move(us), std::move(vs), std::move(points)};
 }
 
+std::optional<BezierMesh> BezierMesh::fittedTo(const std::vector<std::pair<P2, P2>>& samples) const
+{
+    if (!valid() || samples.empty()) return std::nullopt;
+    const size_t n = points.size(), wide = nx();
+    const auto local = [](const std::vector<double>& k, double s) {
+        const size_t i = static_cast<size_t>(std::lower_bound(k.begin() + 1, k.end() - 1, s) - (k.begin() + 1));
+        const double a = (s - k[i]) / (k[i + 1] - k[i]), b = 1 - a;
+        return std::pair{i, std::array{b * b * b, 3 * a * b * b, 3 * a * a * b, a * a * a}};
+    };
+    // Les équations normales du déplacement de chaque point ; la petite diagonale tient ceux qu'aucun échantillon n'atteint
+    std::vector<double> m(n * n, 0.0);
+    std::vector<P2> d(n, P2{0, 0});
+    for (size_t k = 0; k < n; ++k) m[k * n + k] = 1e-7 * static_cast<double>(samples.size());
+    for (const auto& [at, to] : samples) {
+        const auto [pi, wu] = local(us, std::clamp(at[0], 0.0, 1.0));
+        const auto [pj, wv] = local(vs, std::clamp(at[1], 0.0, 1.0));
+        std::array<std::pair<size_t, double>, 16> reach;
+        for (size_t k = 0; k < 16; ++k) reach[k] = {(3 * pj + k / 4) * wide + 3 * pi + k % 4, wv[k / 4] * wu[k % 4]};
+        const P2 now = eval(at[0], at[1]);
+        for (const auto& [r, wr] : reach) {
+            d[r][0] += wr * (to[0] - now[0]);
+            d[r][1] += wr * (to[1] - now[1]);
+            for (const auto& [c, wc] : reach) m[r * n + c] += wr * wc;
+        }
+    }
+    // Cholesky : m devient son facteur inférieur, puis deux descentes triangulaires
+    for (size_t j = 0; j < n; ++j)
+        for (size_t i = j; i < n; ++i) {
+            double v = m[i * n + j];
+            for (size_t k = 0; k < j; ++k) v -= m[i * n + k] * m[j * n + k];
+            if (i == j && !(v > 0)) return std::nullopt;
+            m[i * n + j] = i == j ? std::sqrt(v) : v / m[j * n + j];
+        }
+    BezierMesh out = *this;
+    for (size_t axis = 0; axis < 2; ++axis) {
+        for (size_t i = 0; i < n; ++i) {
+            for (size_t k = 0; k < i; ++k) d[i][axis] -= m[i * n + k] * d[k][axis];
+            d[i][axis] /= m[i * n + i];
+        }
+        for (size_t i = n; i-- > 0;) {
+            for (size_t k = i + 1; k < n; ++k) d[i][axis] -= m[k * n + i] * d[k][axis];
+            d[i][axis] /= m[i * n + i];
+        }
+        for (size_t i = 0; i < n; ++i) out.points[i][axis] += d[i][axis];
+    }
+    return out.valid() ? std::optional(std::move(out)) : std::nullopt;
+}
+
 bool BezierMesh::valid() const
 {
     const auto knotsOk = [](const std::vector<double>& k) {

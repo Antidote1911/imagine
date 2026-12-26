@@ -86268,6 +86268,55 @@ private slots:
             canvas->cancelTransform();
         }
 
+        // Déformé sur l'objet tourné, puis enregistré en PSD et relu : la même grille de 3 × 3, droite, et la même image
+        // (PhotoCraft #10325, #27072)
+        {
+            layer() = start;
+            QVERIFY(img::transformSmartObject(layer(), poses[1]));
+            s->commit(QStringLiteral("tourné"));
+            QVERIFY(warpCommand());
+            QVERIFY(!t.stored);
+            t.warp = img::resizeWarp(*t.warp, 3);
+            const size_t row = t.warp->mesh->nx();
+            for (const size_t p : {3 * row + 3, 6 * row + 6}) // deux points opposés du carreau du milieu, avec leurs poignées
+                for (const size_t q : {p - row, p - 1, p, p + 1, p + row}) t.warp->mesh->points[q][0] += p < 4 * row ? 14 : -14, t.warp->mesh->points[q][1] += p < 4 * row ? -12 : 12;
+            const img::Warp made = *t.warp;
+            canvas->commitTransform();
+            const QImage before = image(layer());
+            std::string error;
+            const auto bytes = img::writePsd(s->doc(), error);
+            QVERIFY2(!bytes.empty(), error.c_str());
+            img::Document read;
+            QVERIFY2(img::readPsd(bytes, read, error), error.c_str());
+            s->replaceDocument(std::move(read), QStringLiteral("relu"));
+            QVERIFY(layer().smart);
+            QVERIFY(apart(image(layer()), before) <= 24);
+            const QImage kept = image(layer());
+            const int steps = s->history().count();
+            QVERIFY(warpCommand());
+            QVERIFY(t.stored && !t.stored->overSource);
+            QCOMPARE(t.warp->mesh->us.size(), size_t(4));
+            QCOMPARE(t.warp->mesh->vs.size(), size_t(4));
+            for (size_t i = 0; i < 4; ++i) QVERIFY(std::abs(t.warp->bounds[i] - made.bounds[i]) <= 1);
+            for (const double u : {0.35, 0.5, 0.65})
+                for (const double v : {0.35, 0.5, 0.65}) {
+                    const auto a = made.mesh->eval(u, v), b = t.warp->mesh->eval(u, v);
+                    QVERIFY2(std::hypot(a[0] - b[0], a[1] - b[1]) < 2, qPrintable(QStringLiteral("%1 %2").arg(a[0] - b[0]).arg(a[1] - b[1])));
+                }
+            canvas->commitTransform(); // sans y toucher : rien ne change
+            QCOMPARE(s->history().count(), steps);
+            QCOMPARE(apart(image(layer()), kept), 0);
+            // Une retouche garde la place de l'objet
+            const img::Rect was = img::contentBounds(layer());
+            QVERIFY(warpCommand());
+            for (auto& p : t.warp->mesh->points) p[0] += 10;
+            canvas->commitTransform();
+            const img::Rect now = img::contentBounds(layer());
+            QVERIFY2(std::abs(now.x - was.x - 10) <= 2 && std::abs(now.y - was.y) <= 2 && std::abs(now.w - was.w) <= 3 && std::abs(now.h - was.h) <= 3,
+                     qPrintable(QStringLiteral("%1 %2 %3 %4 → %5 %6 %7 %8").arg(was.x).arg(was.y).arg(was.w).arg(was.h).arg(now.x).arg(now.y).arg(now.w).arg(now.h)));
+            QCOMPARE(warps(), 1);
+        }
+
         // Transformation manuelle puis Déformation par le bouton : la même grille ; boîte déjà déplacée, une nouvelle
         layer() = start;
         QVERIFY(img::warpSmartObject(layer(), img::Warp{.style = img::WarpStyle::Flag, .bend = 30, .bounds = {100, 80, 180, 120}}));
