@@ -112,6 +112,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   quiet mode (Preferences > Notifications)
 - Preferences › General › Image Interpolation: the starting method for Free Transform, Image Rotation, Crop
   and Perspective Crop. Image Size always opens on Automatic.
+- **Preferences › General › HUD Color Picker**: choose a hue strip or a hue wheel, in several sizes.
+- An opaque GIF with a single frame opens on the Background; others open on a layer.
 - In Edit › Keyboard Shortcuts, select a menu command and click **Add Shortcut**. You can add up to
   eight alternatives to its primary shortcut. Click a combination to edit or remove it.
   **Use Default** restores all shortcuts for that command. F2, F3 and F4 also cut, copy and paste.
@@ -422,6 +424,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Dragged from outside the selection, the Move tool takes the whole layer, and the selection follows. Alt copies the layer.
 - **Eyedropper** › Sample: Current Layer (its color under the mask), Current & Below, All Layers, with or without adjustments.
 - **Layer Via Copy** on a shape layer with a selection copies the whole shape, still editable.
+- **Layer Via Copy** doesn't copy selected pixels from a layer with Lock All. Without a selection, the whole layer is
+  copied, without its locks.
 - Artboard tool: right-click inside a board to list the layers under the pointer, with their groups.
 - **Clear Layer Style** also resets the blend mode, opacity and fill.
 - In a Multichannel document, the Move tool moves the background with all its inks.
@@ -495,6 +499,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In 8-bit RGB documents, a 17 × 15 grid of samples per pixel smooths vector mask edges and strokes
   on shape layers and frames. Mask density and feathering are applied after smoothing.
   In 16-bit and 32-bit documents, masks retain intermediate shades.
+- `Ctrl`-click a vector mask without a path to select the whole canvas.
 - Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
 - Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
 - Blend curves: Layer Style › Blending Options sets how much of a layer shows according to its own image values, or to what lies below,
@@ -1015,6 +1020,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Remove tool, paint over an object or around it to replace it with its surroundings.
   Type a size from 1 to 5,000 px or click the arrow to open the slider.
   The pen pressure toggle controls size independently of other tools.
+- With the Remove tool and "Create new layer", each following stroke fills from the visible picture.
 - While Remove strokes are waiting, menus and tool letters are held: Enter applies, Escape cancels, `Ctrl+Z` takes back the last
   stroke.
 - Dodge and Burn build up with each pass of a stroke, up to the effect of one pass at 100%. With Burn, the digit keys set the
@@ -1630,6 +1636,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   several anchors. The arrow keys move the selected anchors and their handles
   by 1 px, or by 10 px with **Shift**. Clicking a segment alone does not select
   its anchors for keyboard movement.
+- Click another layer's shape with **Direct Selection** to make that layer active.
 - Open **Panel Options…** in the **Paths** panel menu to hide thumbnails or
   choose small, medium or large previews. **Ctrl-click** a thumbnail to load
   the path as a selection.
@@ -2029,6 +2036,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - File › Generate › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
   (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
   layer for variants) are written into a `<document>-assets` folder, now and on every save
+- Image Assets: a layer with its own size keeps it in every variant. A "?" in a file name becomes "_".
 - File › Export › Save for Web (Legacy): Original, Optimized, 2-Up and 4-Up previews with file size and download time; GIF, PNG-8, PNG-24, JPEG, WebP and WBMP; presets, colour table, matte, metadata, image size; slices with an HTML page
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
 - Image › Variables (Define, Data Sets) and Image › Apply Data Set (with preview): a layer's visibility, text or pixels (method, alignment, clipping; a smart object gets the image as its contents) bound to sets of values; File › Import › Variable Data Sets (CSV or tab-separated, Automatic, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16 encodings); File › Export › Data Sets as Files (one PSD per set, file naming tokens, Unix compatibility) (PhotoCraft's rules)

@@ -118,6 +118,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         verrou (#33323) ;
       - volet de recherche ancré (#26535, #26539, #26540, #26534, #26538, #26896), Tab dans le nom d'un calque (#28444),
         Réinitialiser les filtres photo (#25851).
+- [x] Nouveautés de PhotoCraft jusqu'à 3689aef5ae, série 300 :
+      - Niveaux de gris : dégradés (#32934), passage depuis une bichromie (#29017) ;
+      - Flou optimisé : contours d'un pixel (#31986, #31987) ; Densité + et Protéger les tons (#12663) ;
+      - Retirer sur un nouveau calque (#32979) ; sélecteur de couleurs HUD : bandes, roues et teinte gardée (#25923) ;
+      - tons directs : titre du sélecteur (#32133), numéro du nom (#32124) ; GIF opaque sur l'Arrière-plan (#30999) ;
+      - sélections : nom de l'état (#29288), documents de Sélectionner et masquer (#31891), masque vectoriel sans tracé (#31394) ;
+      - Sélection directe sur la forme d'un autre calque (#33489) ; lettres d'outil et Déplacement basé sur le contenu (#33347) ;
+      - calques : Tout faire apparaître (#30442), Calque par Copier (#30551, #30556), Remplacer le métrage (#31792) ;
+      - Fichiers d'image : « ? » dans un nom (#29970), taille propre dans les variantes (#29966).
 - [x] Nouveautés de PhotoCraft jusqu'à 43707e2b7f, tracés, texte et interface, série 299 :
       - Verrouiller les calques (#30761), Masquer les calques (#30569), Aperçu du motif et plans de travail (#32399) ;
       - Comptage : pose au relâchement, Échap (#33322), numéros de la couleur du groupe (#33359) ;

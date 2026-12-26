@@ -121,6 +121,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   (Préférences › Notifications)
 - Préférences › Général › Interpolation de l’image : méthode de départ de Transformation manuelle,
   Rotation de l’image, Recadrage et Recadrage en perspective. Taille de l’image s’ouvre toujours sur Automatique.
+- **Préférences › Général › Sélecteur de couleurs HUD** : choisissez une bande de teinte ou une roue chromatique, en plusieurs tailles.
+- Un GIF opaque d'une seule image s'ouvre sur l'Arrière-plan ; les autres s'ouvrent sur un calque.
 - Dans Édition › Raccourcis clavier, sélectionnez une commande de menu, puis cliquez sur
   **Ajouter un raccourci**. Vous pouvez ajouter jusqu’à huit combinaisons à la touche principale.
   Cliquez sur une combinaison pour la modifier ou la supprimer. **Utiliser par défaut** rétablit
@@ -463,6 +465,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Tiré depuis l'extérieur de la sélection, l'outil Déplacement prend le calque entier, et la sélection le suit. Alt copie le calque.
 - **Pipette** › Échantillon : Calque actif (la couleur sous son masque), Actif et inférieurs, Tous les calques, avec ou sans les réglages.
 - **Calque par Copier** sur une forme avec une sélection copie la forme entière, encore modifiable.
+- **Calque par Copier** ne copie pas de pixels sélectionnés d'un calque où Tout verrouiller est actif. Sans sélection, le
+  calque entier est copié, sans ses verrous.
 - Outil Plan de travail : un clic droit dans un plan liste les calques sous le pointeur, avec leurs groupes.
 - **Effacer le style de calque** remet aussi le mode de fusion, l'opacité et le fond.
 - Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
@@ -541,6 +545,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et les contours des calques de forme et des cadres.
   La densité et le contour progressif s’appliquent après ce lissage. Les documents 16 et
   32 bits conservent les nuances intermédiaires du masque.
+- `Ctrl`+clic sur un masque vectoriel sans tracé sélectionne toute la zone de travail.
 - Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
 - Fusion avancée : couches, masquage (aucun, faible, fort), fusion conditionnelle avec curseurs scindés, et les cinq options de groupe (effets intérieurs, calques écrêtés, forme définie par la transparence, masques qui masquent les effets)
 - Courbes de fusion : Style de calque › Options de fusion dose l'opacité d'un calque selon la valeur de son image, ou de ce qui se trouve
@@ -1096,6 +1101,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec l’outil Retirer, peignez sur un objet ou entourez-le pour le remplacer par son entourage.
   Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
   Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
+- Avec Retirer et « Créer un nouveau calque », chaque trait suivant se remplit d'après l'image visible.
 - Tant que des traits de l'outil Retirer attendent, les menus et les lettres d'outil sont retenus : Entrée applique, Échap annule,
   `Ctrl+Z` reprend le dernier trait.
 - Densité − et Densité + s'accumulent à chaque passage d'un même trait, jusqu'à l'effet d'un passage à 100 %. Avec Densité +, les
@@ -1772,6 +1778,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   rectangle autour de plusieurs points. Les flèches déplacent ces ancrages
   et leurs tangentes de 1 px, ou de 10 px avec **Maj**. Un clic sur un segment
   seul ne suffit pas pour le déplacer au clavier.
+- Un clic de la **Sélection directe** sur la forme d'un autre calque rend ce calque actif.
 - Dans le menu du panneau **Tracés**, ouvrez **Options de panneau…** pour
   masquer les vignettes ou choisir une petite, moyenne ou grande vignette.
   **Ctrl + clic** sur une vignette charge le tracé comme sélection.
@@ -2205,6 +2212,7 @@ assistant.
   nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,
   maintenant puis à chaque enregistrement
+- Fichiers d'image : un calque qui a sa propre taille la garde dans toutes les variantes. Un « ? » dans un nom devient « _ ».
 - Fichier › Exportation › Enregistrer pour le web (hérité) : aperçus Original, Optimisé, 2 et 4 vignettes avec poids et temps de téléchargement ; GIF, PNG-8, PNG-24, JPEG, WebP et WBMP ; paramètres prédéfinis, table des couleurs, cache, métadonnées, taille de l'image ; tranches avec page HTML
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
 - Image › Variables (Définir, Ensembles de données) et Image › Appliquer l'ensemble de données (avec aperçu) : la visibilité, le texte ou les pixels d'un calque (méthode, alignement, écrêtage ; un objet dynamique reçoit l'image comme contenu) liés à des ensembles de valeurs ; Fichier › Importation › Ensembles de données variables (CSV ou tabulations, codages Automatique, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16) ; Fichier › Exportation › Ensembles de données sous forme de fichiers (un PSD par ensemble, nom de fichier à jetons, compatibilité Unix) (règles de PhotoCraft)
