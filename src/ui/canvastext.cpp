@@ -16,7 +16,10 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QFutureWatcher>
+#include <QRawFont>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMimeData>
@@ -1336,7 +1339,13 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
         case Qt::Key_Slash: bit = S::Strikethrough; break;
         default: return false;
         }
-        if (!bare) toggleTextStyle(bit);
+        if (bare) return true;
+        if (const std::string face = bit == S::FauxBold || bit == S::FauxItalic ? realStyleFor(bit == S::FauxBold) : std::string(); !face.empty())
+            editText([&](img::TextContent& t, size_t a, size_t b) {
+                if (a == b) a = 0, b = t.text.size();
+                t.restyle(a, b, [&](S& c) { c.style = face; });
+            });
+        else toggleTextStyle(bit);
         return true;
     }
     if (m == (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier) && e->key() == Qt::Key_H) {
@@ -1411,6 +1420,23 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
         });
     }
     return true;
+}
+
+// Ctrl + Maj + B et I : le vrai style de la famille quand elle l'a (PhotoCraft #28584). Italique va et vient à la même
+// graisse ; Regular et les graisses légères deviennent Bold, Bold redevient Regular. Vide : le faux style (sélection
+// mélangée, autre graisse, style absent de la famille ou police variable)
+std::string CanvasWidget::realStyleFor(bool bold) const
+{
+    if (!text_ || text_->mask) return {};
+    auto [from, to] = textBytes();
+    if (from == to) from = 0, to = text_->t.text.size();
+    const img::CharStyle& c = text_->t.styleAt(from);
+    for (const img::CharRun& r : text_->t.runs)
+        if (r.start > from && r.start < to && (r.style.family != c.family || r.style.style != c.style)) return {};
+    const QFont font = textFont(c, text_->t.antialias, text_->t.vertical);
+    const QString family = c.family.empty() ? QFontInfo(font).family() : QString::fromStdString(c.family);
+    if (!c.variations.empty() || !QRawFont::fromFont(font).fontTable("fvar").isEmpty()) return {};
+    return toggledFontStyle(QFontDatabase::styles(family), c.style, bold);
 }
 
 void CanvasWidget::toggleTextStyle(uint8_t bit)

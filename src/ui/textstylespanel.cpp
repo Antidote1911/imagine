@@ -49,7 +49,10 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
     list_->setObjectName(paragraph ? QStringLiteral("paragraphStylesList") : QStringLiteral("characterStylesList"));
     layout->addWidget(list_, 1);
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        applyStyle(item->data(kNameRole).toString().toStdString(), QApplication::keyboardModifiers() & Qt::AltModifier);
+        // Hors d'une saisie, Alt + clic sur un style de caractère ne fait rien à un calque de texte (PhotoCraft #27583)
+        const bool alt = QApplication::keyboardModifiers() & Qt::AltModifier;
+        if (alt && !paragraph_ && !(editing_.text && editing_.text()) && !textLayers().empty()) return refresh();
+        applyStyle(item->data(kNameRole).toString().toStdString(), alt);
     });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { editOptions(item->data(kNameRole).toString().toStdString()); });
     buildOptions();
@@ -132,6 +135,7 @@ void TextStylesPanel::refresh()
         auto* item = new QListWidgetItem(shown + (used == name && overridden ? QStringLiteral("+") : QString()), list_);
         item->setData(kNameRole, QString::fromStdString(name));
         item->setToolTip(name.empty() && !paragraph_ ? tr("Aucun style de caractère")
+                      : !paragraph_                  ? tr("Cliquez pour appliquer, double-cliquez pour les options de style")
                                                      : tr("Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style"));
         if (used == name) list_->setCurrentItem(item);
     };
@@ -139,7 +143,8 @@ void TextStylesPanel::refresh()
     for (const img::TextStyle& s : paragraph_ ? styles.paragraph : styles.character) add(s.name, QString::fromStdString(s.name));
     const bool doc = session_ != nullptr;
     clear_->setEnabled(overridden);
-    redefine_->setEnabled(doc && !targets.empty() && used && (paragraph_ || !used->empty()));
+    redefinable_ = doc && !targets.empty() && used && (paragraph_ || !used->empty());
+    redefine_->setEnabled(redefinable_ && (paragraph_ || overridden)); // PhotoCraft #27586
     new_->setEnabled(doc);
     delete_->setEnabled(doc && !selectedName().empty());
     showOptions();
@@ -624,7 +629,8 @@ void TextStylesPanel::duplicateSelected()
     const QString base = name.empty() ? tr("Style de paragraphe de base") : QString::fromStdString(name);
     std::string made;
     const auto duplicate = [&](img::Document& d) {
-        made = img::duplicateTextStyle(d, paragraph_, name, tr("%1 copie").arg(base).toStdString());
+        made = paragraph_ ? img::duplicateTextStyle(d, true, name, base.toStdString(), tr("  copie ").toStdString())
+                          : img::duplicateTextStyle(d, false, name, tr("%1 copie").arg(base).toStdString());
         return !made.empty();
     };
     if (paragraph_) session_->editTextStyles(duplicate, tr("Dupliquer le style"));
@@ -636,14 +642,27 @@ void TextStylesPanel::duplicateSelected()
 void TextStylesPanel::fillMenu(QMenu& menu)
 {
     const bool picked = session_ && list_->currentItem() && (!selectedName().empty() || paragraph_);
-    menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
-    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefine_->isEnabled());
-    if (!paragraph_) menu.addAction(tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_);
-    menu.addSeparator();
+    if (paragraph_) {
+        menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
+        menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefine_->isEnabled());
+        menu.addSeparator();
+        menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
+        menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
+        menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
+        menu.addAction(tr("Options de style…"), this, [this] { editOptions(selectedName()); })->setEnabled(picked);
+        return;
+    }
+    // Styles de caractères : l'ordre et les groupes de Photoshop (PhotoCraft #27590)
+    const bool typing = editing_.text && editing_.text();
     menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
+    menu.addAction(tr("Options de style…"), this, [this] { editOptions(selectedName()); })->setEnabled(picked);
+    menu.addSeparator();
     menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
     menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
-    menu.addAction(tr("Options de style…"), this, [this] { editOptions(selectedName()); })->setEnabled(picked);
-    // PhotoCraft le montre sans rien faire (son moteur ne sait pas encore quels styles sont inutilisés)
-    menu.addAction(tr("Sélectionner tous les styles inutilisés"))->setEnabled(false);
+    // Au menu, même sans remplacement ; jamais pendant une saisie (PhotoCraft #27586)
+    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefinable_ && !typing);
+    menu.addAction(tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_);
+    menu.addSeparator();
+    menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
+    if (menuTail) menuTail(menu);
 }

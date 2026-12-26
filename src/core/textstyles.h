@@ -68,8 +68,10 @@ bool setTextStyle(Document& doc, bool paragraph, const std::string& name, const 
 // Supprimer : les calques qui l'utilisaient gardent leur aspect, sans style
 bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name);
 // Dupliquer (PhotoCraft, type.*Style.duplicate) : la copie, nommée copyName (« copyName 1 »… s'il est pris), juste après
-// sa source ; name vide en paragraphe : le style de paragraphe de base. Rend le nom de la copie, vide si name est inconnu.
-std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName);
+// sa source. En paragraphe (#31495), en fin de liste et nommée copyName + suffix + 1 ; ce nom pris est allongé à son tour,
+// avec le numéro suivant. name vide en paragraphe : le style de paragraphe de base. Rend le nom de la copie, vide si name est
+// inconnu.
+std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName, const std::string& suffix = {});
 
 // Texte › Enregistrer / Charger les styles de texte par défaut (PhotoCraft #27923) : les styles nommés de from dont le nom
 // manque dans own, et leur ajout à to. Un style de même nom reste comme il est

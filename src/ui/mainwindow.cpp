@@ -1826,6 +1826,10 @@ void MainWindow::createDocks()
         });
         if (dialog.exec() == QDialog::Accepted && !dialog.selectedFiles().isEmpty()) exportMeasurements(dialog.selectedFiles().front(), ids);
     });
+    characterStylesPanel_->menuTail = [this](QMenu& m) {
+        m.addSeparator();
+        for (const char* id : {"type.loadDefaultTypeStyles", "type.saveDefaultTypeStyles"}) m.addAction(commands_.value(QLatin1String(id)));
+    };
     ads::CDockWidget* logDock = dock("measurementLog", tr("Journal des mesures"), measureLogPanel_);
     dm_->addDockWidgetFloating(logDock);
     logDock->toggleView(false);
@@ -3533,7 +3537,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      tr("Remplacer les polices"));
              }});
     // Texte › Enregistrer / Charger les styles de texte par défaut (PhotoCraft #27923) : les styles nommés du document, gardés
-    // tant qu'Imagine est ouvert, puis ajoutés à un autre. Aucun calque ne change, il n'y a pas d'étape d'historique et une
+    // d'un lancement à l'autre, puis ajoutés à un autre. Aucun calque ne change, il n'y a pas d'étape d'historique et une
     // saisie en cours continue. Le texte à venir et les nouveaux documents n'en dépendent pas
     h.insert(QStringLiteral("type.saveDefaultTypeStyles"), {[this] {
                  const Session* s = idleSession();
@@ -3546,10 +3550,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (!s) return;
                  const int saved = static_cast<int>(defaultTypeStyles_.character.size() + defaultTypeStyles_.paragraph.size());
                  QString text;
+                 const std::vector<uint8_t> kept = img::encodeTextStyles(defaultTypeStyles_); // et au prochain lancement (PhotoCraft #28284)
+                 QSettings().setValue(QStringLiteral("type/defaultStyles"), QByteArray(reinterpret_cast<const char*>(kept.data()), static_cast<qsizetype>(kept.size())));
                  if (saved == 0) {
                      text = tr("Aucun style de texte chargé : aucun style de texte par défaut n'est enregistré.");
                  } else if (std::ranges::none_of(s->doc().layers(), [](const img::Layer& l) { return l.text != nullptr; })) {
                      text = tr("Aucun style de texte chargé : le document n'a pas de calque de texte.");
+                 if (const QByteArray kept = QSettings().value(QStringLiteral("type/defaultStyles")).toByteArray(); !kept.isEmpty())
+                     if (auto styles = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(kept.constData()), static_cast<size_t>(kept.size()))) defaultTypeStyles_ = std::move(*styles);
                  } else {
                      const img::TextStyles added = s->loadTextStyles(defaultTypeStyles_);
                      const int n = static_cast<int>(added.character.size() + added.paragraph.size());
@@ -5718,7 +5726,7 @@ void MainWindow::updateOpenTypeActions()
 void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change)
 {
     change(tools_.text);
-    applyTextOptions(tr("Modifier la fonction OpenType"));
+    applyTextOptions(tr("Définir le style de caractère"));
 }
 
 std::vector<std::tuple<const img::TextContent*, size_t, size_t>> MainWindow::openTypeTargets() const

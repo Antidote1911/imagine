@@ -289,7 +289,17 @@ bool redefineTextStyle(Document& doc, bool paragraph, const std::string& name, c
         s->paras.add(paragraphOverrides(doc.textStyles, p));
     } else {
         c.charStyle = name;
-        s->chars.add(styleOverrides(doc.textStyles, c, p.paraStyle));
+        CharPatch over = styleOverrides(doc.textStyles, c, p.paraStyle);
+        // Un texte aux caractères tous pareils donne aussi au style ses réglages de base, même ceux qu'il tient du paragraphe
+        // (PhotoCraft #27586) ; un style qui ne change rien n'en prend aucun
+        const auto runs = from.charRuns();
+        if (!over.empty() && std::ranges::all_of(runs, [&](const CharRun& r) { return r.style == runs.front().style; })) {
+            CharPatch stated;
+            stated.fields = CharPatch::Family | CharPatch::FontStyle | CharPatch::Size | CharPatch::Leading | CharPatch::Kern | CharPatch::Tracking | CharPatch::Color;
+            stated.value = c;
+            s->chars.add(stated);
+        }
+        s->chars.add(over);
     }
     if (now == doc.textStyles) return false;
     setStyles(doc, std::move(now));
@@ -319,20 +329,27 @@ bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name)
     return true;
 }
 
-std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName)
+std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName, const std::string& suffix)
 {
     auto& list = listOf(doc.textStyles, paragraph);
     TextStyle copy;
-    auto at = list.begin();
+    auto at = list.end();
     if (name.empty() && paragraph) {
         copy = doc.textStyles.basic;
     } else {
         const auto it = std::find_if(list.begin(), list.end(), [&](const TextStyle& s) { return s.name == name; });
         if (it == list.end()) return {};
         copy = *it;
-        at = it + 1;
+        if (!paragraph) at = it + 1;
     }
-    copy.name = findTextStyle(doc.textStyles, paragraph, copyName) ? nextTextStyleName(doc.textStyles, paragraph, copyName) : copyName;
+    copy.name = copyName;
+    if (paragraph) {
+        int n = 0;
+        do copy.name += suffix + std::to_string(++n);
+        while (findTextStyle(doc.textStyles, paragraph, copy.name));
+    } else if (findTextStyle(doc.textStyles, paragraph, copyName)) {
+        copy.name = nextTextStyleName(doc.textStyles, paragraph, copyName);
+    }
     const std::string made = copy.name;
     list.insert(at, std::move(copy));
     return made;

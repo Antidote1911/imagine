@@ -21331,6 +21331,11 @@ static void testObjectSelection()
         out.clear();
         for (int y = box.y; y < box.bottom(); ++y)
             for (int x = box.x; x < box.right(); ++x) {
+    // De paragraphe : en fin de liste ; un nom pris est allongé à son tour (PhotoCraft #31495)
+    CHECK(createTextStyle(doc, true, "Titre", red) && createTextStyle(doc, true, "Corps", red));
+    CHECK(duplicateTextStyle(doc, true, "Titre", "Titre", "  copie ") == "Titre  copie 1" && doc.textStyles.paragraph.back().name == "Titre  copie 1");
+    CHECK(duplicateTextStyle(doc, true, "Titre", "Titre", "  copie ") == "Titre  copie 1  copie 2");
+    CHECK(deleteTextStyle(doc, true, "Titre  copie 1  copie 2") && deleteTextStyle(doc, true, "Titre  copie 1") && deleteTextStyle(doc, true, "Corps") && deleteTextStyle(doc, true, "Titre"));
                 const auto in = [&](int cx, int cy) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= 23 * 23; };
                 using Pixel = std::array<float, 4>;
                 out.push_back(in(50, 50) ? Pixel{1, 0, 0, 1} : in(150, 145) ? Pixel{0, 0, 1, 1} :
