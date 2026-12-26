@@ -14215,12 +14215,20 @@ static void testStylesAndOptionsCostTheirArea()
             }
     // Le temps de calcul (processeur) suit la surface : très loin de celui du même document calculé partout
     const auto cost = [](const Document& d) {
-        std::vector<uint8_t> out(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+        // Par tuiles, comme les vues : loin de sa forme, un calque à effets ne coûte alors rien
+        constexpr int side = 256;
+        std::vector<uint8_t> out(static_cast<size_t>(side) * side * 4);
         const std::clock_t from = std::clock();
-        d.composite(d.bounds(), out.data(), d.width() * 4);
+        for (int y = 0; y < d.height(); y += side)
+            for (int x = 0; x < d.width(); x += side) d.composite(Rect{x, y, side, side}.intersected(d.bounds()), out.data(), side * 4);
         return static_cast<double>(std::clock() - from);
     };
-    for (const int only : {0, 1, 2, 3}) CHECK(cost(make(1500, 1000, 16, false, true, only)) * 2 < cost(make(1500, 1000, 16, true, true, only)));
+    for (const int only : {0, 1, 2, 3}) {
+        // Le meilleur de deux passages : sous Windows, std::clock compte aussi ce que les autres programmes prennent
+        const auto best = [&](bool everywhere) { return std::min(cost(make(1500, 1000, 4, everywhere, true, only)), cost(make(1500, 1000, 4, everywhere, true, only))); };
+        const double quick = best(false), whole = best(true);
+        CHECK(quick * 2 < whole);
+    }
     // La marge d'un réglage qui lit ses voisins : autour de lui seulement
     const Document far = make(2000, 1200, 1, false, true, 5);
     const int margin = far.filterMargin();
