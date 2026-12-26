@@ -514,6 +514,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
         p = static_cast<Plane&&>(transformedLayer(l, m, method));
     });
     turnDepthLinks(doc, layers, [&](LayerMask& one) { transformMask(one, m, method); });
+    for (AlphaChannel& c : doc.channels) transformMask(c.plane, m, method);
     Mask selection;
     if (doc.hasSelection()) selection = transformedMask(doc.selection(), m, Resample::Bilinear, b.w, b.h);
     doc.setSize(b.w, b.h);

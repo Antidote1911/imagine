@@ -49902,6 +49902,70 @@ static void testExactAdjustments()
     CHECK(edge[12] > 3 && held[12] == 1);
 }
 
+// Les couches alpha, les tons directs et le mode Masque suivent toute l'image, comme un masque de fusion (PhotoCraft)
+static void testChannelsFollowImage()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d(120, 80);
+        d.color = depth == SampleType::U8 ? DocumentColor{} : exactDocument({ColorMode::Rgb, depth}, {{.2f, .4f, .6f, 1}}).color;
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 120, 80}, {50, 100, 150, 255});
+        LayerMask plane(0), veil(255);
+        plane.pixels.fillRect({10, 5, 30, 20}, {255, 255, 255, 255});
+        plane.pixels.fillRect({40, 5, 10, 20}, {90, 90, 90, 255});
+        veil.pixels.fillRect({70, 40, 20, 30}, {0, 0, 0, 255});
+        d.layer(0).mask = plane;
+        for (int k = 0; k < 3; ++k) {
+            AlphaChannel c;
+            c.name = std::to_string(k);
+            c.plane = k == 1 ? veil : plane;
+            c.quickMask = k == 1;
+            c.spot = k == 2;
+            d.channels.push_back(std::move(c));
+        }
+        settle(d, nullptr);
+        const auto at = [](const Document& doc, int k, int x, int y) { return static_cast<int>(doc.channels[static_cast<size_t>(k)].plane.value(x, y)); };
+        // Les mêmes valeurs que le masque du calque, partout dans l'image
+        const auto asMask = [&](const Document& doc) {
+            for (int y = 0; y < doc.height(); ++y)
+                for (int x = 0; x < doc.width(); ++x)
+                    if (at(doc, 0, x, y) != doc.layer(0).mask->value(x, y) || at(doc, 2, x, y) != at(doc, 0, x, y)) return false;
+            return true;
+        };
+        CHECK(asMask(d) && at(d, 0, 10, 5) == 255 && at(d, 0, 45, 10) == 90 && at(d, 1, 75, 50) == 0);
+
+        Document t = d;
+        turnDocument(t, Turn::FlipHorizontal);
+        CHECK(asMask(t) && at(t, 0, 109, 5) == 255 && at(t, 0, 10, 5) == 0 && at(t, 1, 44, 50) == 0 && at(t, 1, 75, 50) == 255);
+        t = d;
+        turnDocument(t, Turn::Rotate90Cw); // (x, y) → (79 − y, x)
+        CHECK(asMask(t) && at(t, 0, 74, 10) == 255 && at(t, 0, 74, 9) == 0 && at(t, 1, 29, 75) == 0);
+        t = d;
+        rotateDocument(t, 180, Resample::Bilinear);
+        CHECK(asMask(t) && at(t, 0, 109, 74) == 255 && at(t, 1, 44, 29) == 0);
+        t = d;
+        rotateDocument(t, 30, Resample::Bicubic);
+        CHECK(asMask(t) && at(t, 1, 0, 0) == 255 && at(t, 0, 0, 0) == 0);
+        t = d;
+        resizeDocument(t, 240, 40, Resample::Bicubic);
+        CHECK(asMask(t) && at(t, 0, 30, 6) == 255 && at(t, 0, 90, 6) == 90 && at(t, 1, 160, 27) == 0 && at(t, 1, 100, 27) == 255);
+        t = d;
+        CHECK(perspectiveCrop(t, {{{0, 0}, {120, 10}, {110, 80}, {5, 70}}}, 100, 60));
+        CHECK(asMask(t) && at(t, 1, 0, 0) == 255);
+        // Recadrer les décale sans couper ce qui sort du cadre : il revient avec Tout faire apparaître
+        for (const bool erase : {false, true}) {
+            t = d;
+            cropDocument(t, {30, 10, 50, 40}, erase);
+            CHECK(asMask(t) && at(t, 0, 0, 0) == 255 && at(t, 0, 15, 0) == 90 && at(t, 0, 25, 0) == 0 && at(t, 1, 45, 35) == 0);
+            cropDocument(t, {-30, -10, 120, 80}, false);
+            CHECK(at(t, 0, 10, 5) == 255 && at(t, 1, 75, 60) == 0);
+        }
+        t = d;
+        resizeCanvas(t, {-20, -10, 200, 120});
+        CHECK(asMask(t) && at(t, 0, 30, 15) == 255 && at(t, 0, 29, 15) == 0 && at(t, 1, 0, 0) == 255);
+    }
+}
+
 // Transformations, recadrages, déplacements : mêmes calculs qu'en 8 bits, sur les valeurs exactes
 static void testExactGeometry()
 {
@@ -51123,6 +51187,7 @@ static void testFrequencySeparation()
     X(testBlurGalleryMotion) \
     X(testLensBlur) \
     X(testDepthLinks) \
+    X(testChannelsFollowImage) \
     X(testFilterReach) \
     X(testExactFilters) \
     X(testTrap) \

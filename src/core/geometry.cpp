@@ -812,6 +812,12 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
         for (int y = 0; y < r.h; ++y) doc.selection().readRow(r.y + y, r.x, r.w, m.at(0, y));
         selection = Mask::fromBytes(r.w, r.h, m.px.data(), r.w);
     }
+    // Les couches alpha et le mode Masque suivent, avec leurs pixels hors du cadre : seuls ceux des calques et des masques
+    // se suppriment (PhotoCraft translate_doc)
+    for (AlphaChannel& c : doc.channels) {
+        c.plane.x -= r.x;
+        c.plane.y -= r.y;
+    }
     doc.setSize(r.w, r.h);
     doc.restore(std::move(layers), doc.activeOrNone(), std::move(selection));
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x - r.x, y - r.y}; });
@@ -906,6 +912,13 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
             resize(l, method, true);
             p = std::move(static_cast<Plane&>(l));
         });
+    for (AlphaChannel& c : doc.channels) {
+        if (clip && !c.visible && !c.spot) continue; // un aperçu ne montre que celles-ci
+        Layer d = maskAsLayer(c.plane);
+        resize(d, Resample::Bilinear, false);
+        setMaskFromLayer(c.plane, d);
+    }
+    if (cancel && cancel->load(std::memory_order_relaxed)) return;
     doc.setSize(width, height);
     doc.restore(std::move(layers), doc.activeOrNone(), Mask{}); // la sélection tombe, comme dans Photoshop (PhotoCraft d6475da125)
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x * sx, y * sy}; });
@@ -1020,6 +1033,11 @@ void turnDocument(Document& doc, Turn turn)
         apply(l);
         setMaskFromLayer(m, l);
     });
+    for (AlphaChannel& c : doc.channels) {
+        Layer l = maskAsLayer(c.plane);
+        apply(l);
+        setMaskFromLayer(c.plane, l);
+    }
     Mask selection;
     if (doc.hasSelection()) {
         const Buffer m = turned(readMask(doc.selection()), turn);

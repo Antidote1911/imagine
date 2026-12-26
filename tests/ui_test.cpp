@@ -37082,6 +37082,38 @@ private slots:
         QTRY_VERIFY(!alert());
     }
 
+    // Couche alpha et mode Masque suivent toute l'image, et reviennent avec Annuler
+    void channelsFollowImage()
+    {
+        Session s(img::Document(120, 80), QStringLiteral("Nouveau"));
+        const auto rect = [&](const QRect& r) { s.combineSelection(img::Mask::rect(120, 80, {r.x(), r.y(), r.width(), r.height()}), img::Mask::Op::Replace, QStringLiteral("Rectangle")); };
+        rect({10, 5, 30, 20});
+        QVERIFY(s.saveSelection(-1, QStringLiteral("Zone"), img::Mask::Op::Replace));
+        rect({70, 40, 20, 30});
+        s.toggleQuickMask();
+        QVERIFY(s.inQuickMask());
+        const auto at = [&](size_t k) { return toQRect(img::selectionFromChannel(s.doc().channels[k], s.doc().width(), s.doc().height()).bounds()); };
+        const auto places = [&](const QRect& zone, const QRect& veil) { return s.doc().channels.size() == 2 && at(0) == zone && at(1) == veil; };
+        QVERIFY(places({10, 5, 30, 20}, {70, 40, 20, 30}));
+        s.turn(img::Turn::FlipHorizontal);
+        QTRY_VERIFY(places({80, 5, 30, 20}, {30, 40, 20, 30}));
+        s.undo();
+        QTRY_VERIFY(places({10, 5, 30, 20}, {70, 40, 20, 30}));
+        s.resizeImage(240, 160, img::Resample::Nearest);
+        QTRY_COMPARE(s.doc().width(), 240);
+        QVERIFY(at(0).contains(QRect(22, 12, 56, 36)) && QRect(18, 8, 64, 44).contains(at(0)));
+        s.undo();
+        QTRY_COMPARE(s.doc().width(), 120);
+        s.crop({5, 5, 100, 70}, true, QStringLiteral("Recadrage"));
+        QVERIFY(places({5, 0, 30, 20}, {65, 35, 20, 30}));
+        s.undo();
+        QVERIFY(places({10, 5, 30, 20}, {70, 40, 20, 30}));
+        s.turn(img::Turn::Rotate180);
+        QTRY_VERIFY(places({80, 55, 30, 20}, {30, 10, 20, 30}));
+        s.toggleQuickMask(); // la sélection rendue est celle qui a tourné
+        QCOMPARE(toQRect(s.doc().selection().bounds()), QRect(30, 10, 20, 30));
+    }
+
     void quickMaskChannelTrash()
     {
         MainWindow w;

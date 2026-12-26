@@ -868,6 +868,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
   enregistrée ou le mode Masque.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
+- Les couches alpha, les tons directs et le mode Masque suivent tout ce qui change l'image entière : taille de l'image et de la zone
+  de travail, recadrage, redressement, recadrage en perspective, rotation et symétrie. Un recadrage garde ce qui sort du cadre :
+  **Image › Tout faire apparaître** le ramène
 - Panneau Couches › **Dupliquer la couche…** : le nom, le document de destination (celui-ci, un document ouvert de même taille
   ou un nouveau en niveaux de gris) et Inverser. Elle sert aussi pour une couche de couleur, le gris et le masque temporaire, et
   chaque copie s’enregistre dans les actions.

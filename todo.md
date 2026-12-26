@@ -75,7 +75,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       défonce, « Transparence crée la forme » désactivée et filtres masqués limités à leur zone, au bit près. Essais `wholeDocumentApart`, `applyImageApart`,
       `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
 - [ ] Encore calculés en entier : masques vectoriels progressifs et filtres à somme glissante (le dernier bit dépend du rectangle), filtres avec « Fusionner si », Lumière.
-- [ ] Les couches alpha ne suivent pas Taille de l'image ni la symétrie (rotation et recadrage à vérifier), à la différence de PhotoCraft.
+- [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
+      `testChannelsFollowImage`, `channelsFollowImage`.
 - [ ] En 8 bits, la forme d'un groupe en défonce ignore les masques du groupe, à la différence du 16 et du 32 bits.
 - [ ] À voir sur un écran : en-tête des Calques empilé, boîte de progression des commandes Image (série 290).
 
