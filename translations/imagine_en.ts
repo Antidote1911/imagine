@@ -3995,6 +3995,10 @@
         <source>Cette forme personnalisée ne peut pas s&apos;ajouter à un calque de forme avec une opération de tracé : choisissez Nouveau calque et commencez le glisser sans Maj ni Alt.</source>
         <translation>This custom shape cannot be added to a shape layer with a path operation: choose New Layer and start the drag without Shift or Alt.</translation>
     </message>
+    <message>
+        <source>Supprimer la sélection</source>
+        <translation>Delete Selection</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

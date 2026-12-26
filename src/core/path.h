@@ -149,7 +149,8 @@ void deleteKnot(Subpath& s, size_t i);
 // s'y rejoignent, là où l'outil Suppression de point d'ancrage joint ses voisins. Un sous-tracé fermé s'ouvre là et commence
 // au point suivant ; un sous-tracé ouvert perd un segment du bout, ou se coupe en deux. Les autres points gardent leurs
 // tangentes. Un sous-tracé qui perd tous ses points disparaît.
-void deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots);
+// Rend les sous-tracés (rang après) où il reste des points de ceux qui en ont perdu, moitiés comprises.
+std::vector<int> deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots);
 // Suppr sur un segment choisi avec la Sélection directe (PhotoCraft delete_segment) : retire le segment qui part du
 // point k du sous-tracé sub et garde tous les points. Un sous-tracé fermé s'ouvre là (il commence à la fin du segment
 // et finit au point k) ; un sous-tracé ouvert se coupe en deux, sauf s'il agit par une autre opération que Combiner

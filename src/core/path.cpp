@@ -440,8 +440,9 @@ void deleteKnot(Subpath& s, size_t i)
     if (s.knots.size() < 2) s.closed = false;
 }
 
-void deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots)
+std::vector<int> deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots)
 {
+    std::vector<char> touched(p.subpaths.size());
     // Du dernier au premier : seuls les points qui restent à retirer dans un sous-tracé qui vient de s'ouvrir changent de rang
     int opened = -1;
     size_t shift = 0;
@@ -452,6 +453,7 @@ void deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots)
         const size_t k = static_cast<size_t>(ki) + (opened == si ? shift : 0);
         if (k >= s.knots.size()) continue;
         const auto at = s.knots.begin() + static_cast<std::ptrdiff_t>(k);
+        touched[static_cast<size_t>(si)] = 1;
         if (s.closed) {
             opened = si;
             shift = s.knots.size() - 1 - k;
@@ -466,9 +468,18 @@ void deleteKnotsAndSegments(Path& p, const std::set<std::pair<int, int>>& knots)
             rest.knots.assign(at + 1, s.knots.end());
             s.knots.erase(at, s.knots.end());
             p.subpaths.insert(p.subpaths.begin() + si + 1, std::move(rest));
+            touched.insert(touched.begin() + si + 1, 1);
         }
     }
+    std::vector<int> left;
+    int kept = 0;
+    for (size_t i = 0; i < p.subpaths.size(); ++i) {
+        if (p.subpaths[i].knots.empty()) continue;
+        if (touched[i]) left.push_back(kept);
+        ++kept;
+    }
     dropEmptySubpaths(p);
+    return left;
 }
 
 namespace {

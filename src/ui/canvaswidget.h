@@ -1955,6 +1955,9 @@ private:
     img::Path* currentPath() const;
     void aimPath(QPointF pos, Tool tool, bool direct, Qt::KeyboardModifiers mods);
     void aimMarquee(const QRectF& box);
+    std::vector<int> convertedShapes() const; // les autres calques de forme choisis dont la Conversion de point prend le tracé, du haut vers le bas
+    bool pathLocked() const;
+    bool pathRefused(); // pathLocked, dit dans la barre d'état
     // L'autre tracé que l'outil montre et peut modifier, derrière currentPath() : le tracé de travail non choisi, ou le tracé
     // choisi pendant que l'outil modifie celui de travail
     const img::Path* otherPath(Qt::KeyboardModifiers mods) const;

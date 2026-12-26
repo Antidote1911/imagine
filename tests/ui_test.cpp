@@ -18803,6 +18803,159 @@ private slots:
         QVERIFY(!s->doc().hasSelection());
     }
 
+    // Conversion de point : Suppr et clic dans le vide (PhotoCraft #33113), chaque forme choisie (#33381) ; forme verrouillée (#33485) ;
+    // Suppr de nouveau (#33084) ; menu et pointeur de la Plume (#27734, #27211)
+    void pathToolsLot108_data()
+    {
+        QTest::addColumn<QString>("part");
+        for (const char* part : {"convert", "delete", "menu", "cursor", "shapes", "locked"}) QTest::newRow(part) << QString::fromLatin1(part);
+    }
+
+    void pathToolsLot108()
+    {
+        QFETCH(QString, part);
+        MainWindow w;
+        w.resize(1600, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(800, 600, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        canvas->zoomActual();
+        Session* s = canvas->session();
+        s->addLayer();
+        const int layers = s->doc().layerCount();
+        const auto path = [](std::vector<std::pair<double, double>> points, bool closed) {
+            img::Subpath q;
+            q.closed = closed;
+            for (const auto& [x, y] : points) q.knots.push_back(img::Knot::corner(x, y));
+            return q;
+        };
+        const img::Subpath square = path({{100, 300}, {300, 300}, {300, 500}, {100, 500}}, true);
+        const std::vector<img::Subpath> three{square, path({{400, 300}, {500, 300}, {600, 300}, {700, 300}}, false), path({{400, 450}, {700, 450}}, false)};
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y)); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto subs = [&]() -> const std::vector<img::Subpath>& { return s->paths()[0].path.subpaths; };
+        const auto target = [&](std::vector<img::Subpath> parts) {
+            if (s->paths().empty()) s->newPath(QStringLiteral("T"));
+            s->pathAt(0)->subpaths = std::move(parts);
+            s->pathEdited(QStringLiteral("essai"));
+            s->setActivePath(0);
+        };
+        using Chosen = std::set<std::pair<int, int>>;
+
+        if (part == "convert") { // Suppr sur un segment choisi, puis après un clic dans le vide : le tracé, jamais le calque
+            target(three);
+            w.setTool(Tool::ConvertPoint);
+            click(200, 300, Qt::ControlModifier);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(s->doc().layerCount() == layers && !subs()[0].closed && subs()[0].knots.size() == 4);
+            target(three);
+            click(300, 300);
+            QCOMPARE(canvas->pathSelection(), (Chosen{{0, 1}}));
+            click(350, 560);
+            QVERIFY(canvas->pathSelection().empty() && s->activePath() == 0);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(s->paths().empty() && s->doc().layerCount() == layers && label() == QStringLiteral("Supprimer le tracé"));
+        } else if (part == "delete") { // Suppr de nouveau : le reste du sous-tracé, puis le tracé
+            for (const Tool t : {Tool::DirectSelection, Tool::AddAnchorPoint}) {
+                target(three);
+                w.setTool(t);
+                click(300, 500, Qt::ControlModifier);
+                const int before = s->history().index();
+                QTest::keyClick(canvas, Qt::Key_Delete);
+                QCOMPARE(canvas->pathSelection(), (Chosen{{0, 0}, {0, 1}, {0, 2}}));
+                QCOMPARE(label(), QStringLiteral("Supprimer le point d'ancrage"));
+                QTest::keyClick(canvas, Qt::Key_Delete);
+                QVERIFY(subs().size() == 2 && subs()[0].knots.size() == 4 && canvas->pathSelection().empty());
+                QVERIFY(label() == QStringLiteral("Supprimer la sélection") && s->history().index() == before + 2);
+                QTest::keyClick(canvas, Qt::Key_Delete);
+                QVERIFY(s->paths().empty() && s->doc().layerCount() == layers);
+            }
+            // Des points de deux sous-tracés, dont un se coupe : le troisième reste
+            target(three);
+            w.setTool(Tool::DirectSelection);
+            click(300, 500);
+            click(500, 300, Qt::ShiftModifier);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(subs().size() == 4 && canvas->pathSelection().size() == 6);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(subs().size() == 1 && subs()[0].knots[0].anchor.y == 450);
+        } else if (part == "menu") { // Plume, tracé ouvert : un bout se retire, un autre point en ajoute un juste avant lui
+            target({path({{100, 100}, {400, 100}, {400, 300}}, false)});
+            const auto find = [&](double x, double y, const char* row) -> std::optional<MainWindow::ContextItem> {
+                for (const auto& it : w.canvasContextItems({x, y}))
+                    if (it.label == QString::fromUtf8(row)) return it;
+                return std::nullopt;
+            };
+            w.tools().penShape = false;
+            w.setTool(Tool::Pen);
+            QVERIFY(find(100, 100, "Supprimer le point d'ancrage") && find(250, 100, "Ajouter un point d'ancrage"));
+            QVERIFY(!find(400, 100, "Supprimer le point d'ancrage"));
+            find(400, 100, "Ajouter un point d'ancrage")->run();
+            QCOMPARE(subs()[0].knots.size(), size_t(4));
+            QVERIFY(subs()[0].knots[2].anchor == (img::PathPoint{400, 100}) && std::abs(subs()[0].knots[1].anchor.x - 399.5) < 1e-6);
+            QVERIFY(!canvas->pathSelection().empty() && !find(250, 100, "Ajouter un point d'ancrage")); // un point est choisi
+            w.tools().penShape = true;
+        } else if (part == "cursor") { // Ctrl : la flèche creuse hors du tracé, celle du système dessus
+            target({path({{100, 100}, {400, 100}}, false)});
+            const auto hover = [&](double x, double y, Qt::KeyboardModifiers mods) {
+                const QPointF p = canvas->fromDoc({x, y});
+                QEnterEvent enter(p, p, canvas->mapToGlobal(p));
+                QApplication::sendEvent(canvas, &enter);
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+                QApplication::sendEvent(canvas, &move);
+                if (mods) QTest::keyPress(canvas, Qt::Key_Control, mods); // le pointeur suit les touches tenues
+                const QCursor shown = canvas->cursor();
+                if (mods) QTest::keyRelease(canvas, Qt::Key_Control);
+                return shown;
+            };
+            const QCursor hollow = paintcursors::arrow(true, canvas->devicePixelRatioF());
+            for (const Tool t : {Tool::Pen, Tool::CurvaturePen, Tool::FreeformPen}) {
+                w.setTool(t);
+                QVERIFY2(hover(200, 400, Qt::ControlModifier) == hollow, toolInfo(t).name);
+                QVERIFY2(hover(200, 100, Qt::ControlModifier) == QCursor(Qt::ArrowCursor), toolInfo(t).name);
+                QVERIFY2(hover(200, 400, {}) != hollow, toolInfo(t).name);
+            }
+        } else {
+            s->newShapeLayer({{path({{500, 100}, {700, 100}, {700, 250}, {500, 250}}, true)}}, {255, 0, 0, 255}, QStringLiteral("F1"));
+            for (img::Knot& k : s->doc().activeLayer()->vmask->path.subpaths[0].knots) k.in.x -= 20, k.out.x += 20, k.smooth = true;
+            s->newShapeLayer({{square}}, {0, 0, 255, 255}, QStringLiteral("F2"));
+            const int upper = s->doc().active(), lower = upper - 1;
+            if (part == "shapes") { // chaque calque de forme choisi, sans toucher à la sélection des calques
+                s->setLayerSelection({lower, upper}, upper);
+                w.setTool(Tool::ConvertPoint);
+                click(700, 250);
+                QVERIFY(!s->doc().layer(lower).vmask->path.subpaths[0].knots[2].smooth);
+                QCOMPARE(label(), QStringLiteral("Convertir le point d'ancrage"));
+                QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{lower, upper}));
+                return;
+            }
+            // Position verrouillée : la Sélection directe choisit encore, rien ne change et la barre d'état dit pourquoi
+            s->setLayerLocks(upper, img::LockPosition);
+            const img::Path kept = s->doc().layer(upper).vmask->path;
+            w.setTool(Tool::DirectSelection);
+            const int before = s->history().index();
+            const auto refused = [&] {
+                const bool said = w.statusBar()->currentMessage() == QStringLiteral("Impossible d'utiliser l'outil Sélection directe, car le calque est verrouillé.");
+                w.statusBar()->clearMessage();
+                return said && s->doc().layer(upper).vmask->path == kept && s->history().index() == before && s->doc().layerCount() == layers + 2;
+            };
+            w.statusBar()->clearMessage();
+            click(300, 500);
+            QVERIFY(canvas->pathSelection().size() == 1 && w.statusBar()->currentMessage().isEmpty());
+            for (const Qt::Key key : {Qt::Key_Right, Qt::Key_Delete}) {
+                QTest::keyClick(canvas, key);
+                QVERIFY(refused());
+            }
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(300, 500));
+            QTest::mouseMove(canvas, at(330, 520));
+            QTest::mouseMove(canvas, at(340, 530));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(340, 530));
+            QVERIFY(refused());
+        }
+    }
+
     // Le dialogue exécute chacun des dix-sept vrais outils avec sa propre forme (PhotoCraft #16182).
     void pathStrokeTools()
     {
