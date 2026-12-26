@@ -669,6 +669,7 @@ public:
     bool deleteChannel(int k);
     bool setChannelOptions(int k, const img::AlphaChannel& options, const QString& label); // nom, couleur, opacité
     QString nextChannelName() const;              // « Alpha 1 », « Alpha 2 »…
+    static std::optional<qulonglong> alphaNumber(const QString& name); // le N de « Alpha N », sinon rien
     QString nextSpotName() const;                 // « Ton direct 1 »…
     // Nouvelle couche de ton direct : l'encre de options là où c'est sélectionné ; la cible ne change pas
     bool newSpotChannel(const img::AlphaChannel& options);

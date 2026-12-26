@@ -210,7 +210,8 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     root->addLayout(left, 1);
     buttons(dlg, root);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    if (name && !name->text().trimmed().isEmpty()) out.name = name->text().trimmed().toStdString();
+    // Effacé, le nom d'une couche alpha redevient automatique ; un ton direct garde le sien (PhotoCraft #31187)
+    if (name && ((name->text().isEmpty() && !newSpot && !start.spot) || !name->text().trimmed().isEmpty())) out.name = name->text().trimmed().toStdString();
     out.selectedAreas = selected->isChecked();
     out.spot = newSpot || spot->isChecked();
     out.opacity = opacity->value() / 100.f;

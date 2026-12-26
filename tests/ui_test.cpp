@@ -15871,6 +15871,74 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Une couche sans nom prend « Alpha N », un de plus que le plus haut (PhotoCraft #31187)
+    void alphaChannelNames()
+    {
+        const auto next = [](const QStringList& names) {
+            img::Document d(8, 8);
+            d.addLayer("Fond");
+            for (const QString& n : names) d.channels.emplace_back().name = n.toStdString();
+            Session s(std::move(d), QStringLiteral("Essai"));
+            return s.nextChannelName();
+        };
+        const auto list = [](std::initializer_list<const char*> names) {
+            QStringList out;
+            for (const char* n : names) out << QString::fromUtf8(n);
+            return out;
+        };
+        QCOMPARE(next({}), QStringLiteral("Alpha 1"));
+        QCOMPARE(next(list({"Alpha 2", "Alpha 3"})), QStringLiteral("Alpha 4"));
+        QCOMPARE(next(list({"Alpha 20"})), QStringLiteral("Alpha 21"));
+        QCOMPARE(next(list({"Alpha 09"})), QStringLiteral("Alpha 10"));
+        QCOMPARE(next(list({"alpha 5", "Alpha  6", "Alpha +7", "Alpha 8 copie", "Alpha ", "Alpha"})), QStringLiteral("Alpha 1"));
+        QCOMPARE(next(list({"Alpha 99999999999999999999999", "Alpha 2"})), QStringLiteral("Alpha 3"));
+        QCOMPARE(next(list({"Alpha 18446744073709551614"})), QStringLiteral("Alpha 18446744073709551615"));
+        QCOMPARE(next(list({"Alpha 18446744073709551615", "Alpha 1"})), QStringLiteral("Alpha 2")); // au bout des nombres : le plus petit libre
+    }
+
+    // Un « Alpha N » tapé, ou un nom effacé, donne le nom automatique ; un autre nom reste (PhotoCraft #31187)
+    void alphaNamesFromTheDialog()
+    {
+        QSettings().remove(QStringLiteral("channels/newChannel"));
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("channels/newChannel")); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(16, 16, true)->session();
+        ChannelsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(panel);
+        if (!panel->isVisible()) w.command(QStringLiteral("window.panel.channels"))->trigger();
+        if (!panel->isVisible())
+            if (auto* dock = qobject_cast<ads::CDockWidget*>(panel->parentWidget())) dock->toggleView(true);
+        QTRY_VERIFY(panel->isVisible());
+        auto* add = panel->findChild<QToolButton*>(QStringLiteral("newChannel"));
+        QVERIFY(add);
+        bool asked = false;
+        const auto type = [&](const QString& text) {
+            asked = false;
+            QTimer::singleShot(0, &w, [&asked, text] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                auto* name = dlg ? dlg->findChild<QLineEdit*>(QStringLiteral("channelName")) : nullptr;
+                asked = name;
+                if (name) name->setText(text);
+                if (dlg) dlg->accept();
+            });
+        };
+        for (const auto& [typed, kept] : {std::pair{"Alpha 7", "Alpha 1"}, {"Ciel", "Ciel"}, {"", "Alpha 2"}}) {
+            type(QString::fromUtf8(typed));
+            QTest::mouseClick(add, Qt::LeftButton, Qt::AltModifier);
+            QVERIFY(asked);
+            QCOMPARE(QString::fromStdString(s->doc().channels.back().name), QString::fromUtf8(kept));
+        }
+        type(QString()); // Options de couche : effacé là aussi
+        w.channelOptions(1);
+        QVERIFY(asked);
+        QCOMPARE(QString::fromStdString(s->doc().channels[1].name), QStringLiteral("Alpha 3"));
+        s->setUnsaved(false);
+    }
+
     // Pixelliser le style de calque de tous les calques choisis, en un état (PhotoCraft #30588)
     void rasterizeStyleOfEverySelectedLayer()
     {

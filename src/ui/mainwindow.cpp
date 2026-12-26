@@ -1668,7 +1668,8 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::newChannelRequested, this, [this] {
         Session* s = idleSession();
         if (!s || !s->admitChannel()) return;
-        const auto o = askNewChannel(this, newChannelStart(s->nextChannelName()));
+        auto o = askNewChannel(this, newChannelStart(s->nextChannelName()));
+        if (o && Session::alphaNumber(QString::fromStdString(o->name))) o->name.clear(); // « Alpha N » : le nom automatique (PhotoCraft #31187)
         if (!o || !s->newChannel(*o)) return;
         rememberNewChannel(*o);
         recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
@@ -1676,7 +1677,8 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::saveSelectionRequested, this, [this] {
         const QPointer<Session> s = idleSession();
         if (!s || !s->doc().hasSelection() || !s->admitChannel()) return;
-        const auto o = askNewChannel(this, newChannelStart(s->nextChannelName()));
+        auto o = askNewChannel(this, newChannelStart(s->nextChannelName()));
+        if (o && Session::alphaNumber(QString::fromStdString(o->name))) o->name.clear();
         if (!o || !s || s != idleSession() || !s->saveSelection(*o)) return; // la boîte d'une autre image n'écrit pas dans celle-ci
         rememberNewChannel(*o);
         recorder::add({.kind = recorder::Kind::SaveSelection, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
@@ -6319,8 +6321,9 @@ void MainWindow::channelOptions(int index)
     if (!s || index < 0 || index >= static_cast<int>(s->doc().channels.size())) return;
     const auto& channel = s->doc().channels[static_cast<size_t>(index)];
     const bool quick = channel.quickMask, selected = channel.selectedAreas;
-    const auto o = askChannelOptions(this, channel);
+    auto o = askChannelOptions(this, channel);
     if (!o || !s || s != idleSession()) return;
+    if (o->name.empty() && !quick) o->name = s->nextChannelName().toStdString(); // nom effacé (PhotoCraft #31187)
     QString label = tr("Options de couche");
     if (quick) {
         tools_.quickMaskOptions.color = o->color;

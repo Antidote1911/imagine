@@ -54,7 +54,9 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <map>
+#include <optional>
 #include <tuple>
 
 #include "actionrecorder.h"
@@ -8712,7 +8714,24 @@ QString freeChannelName(const img::Document& doc, const QString& pattern)
     }
 }
 } // namespace
-QString Session::nextChannelName() const { return freeChannelName(doc_, tr("Alpha %1")); }
+// « Alpha N » : un de plus que le plus haut numéro ; au bout des nombres, le plus petit libre (PhotoCraft #31187)
+QString Session::nextChannelName() const
+{
+    const QString pattern = tr("Alpha %1");
+    qulonglong highest = 0;
+    for (const img::AlphaChannel& c : doc_.channels)
+        if (const auto n = alphaNumber(QString::fromStdString(c.name))) highest = std::max(highest, *n);
+    return highest < std::numeric_limits<qulonglong>::max() ? pattern.arg(highest + 1) : freeChannelName(doc_, pattern);
+}
+// Le numéro d'un nom automatique, « Alpha 09 » compris ; trop grand pour 64 bits, il ne compte pas
+std::optional<qulonglong> Session::alphaNumber(const QString& name)
+{
+    const QString before = tr("Alpha %1").section(QStringLiteral("%1"), 0, 0);
+    if (!name.startsWith(before) || !std::ranges::all_of(name.mid(before.size()), [](QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9'); })) return std::nullopt;
+    bool ok = false;
+    const qulonglong n = name.mid(before.size()).toULongLong(&ok);
+    return ok ? std::optional(n) : std::nullopt;
+}
 QString Session::nextSpotName() const { return freeChannelName(doc_, tr("Ton direct %1")); }
 
 int Session::insertChannel(img::AlphaChannel channel)
