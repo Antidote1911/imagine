@@ -5100,7 +5100,7 @@ void Session::pasteIntoColors(const QImage& rgba, const PastePlacement& placemen
 bool Session::canPasteInto() const
 {
     if (!doc_.hasSelection()) return false;
-    if ((grayTarget() && !editingDynamicMask()) || colorsTargeted()) return true;
+    if ((grayTarget() && !allInks() && !editingDynamicMask()) || colorsTargeted()) return true;
     const img::Layer* l = doc_.activeLayer();
     return l && l->visible;
 }
@@ -5112,13 +5112,15 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     const QString label = into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : placement.inPlace ? tr("Coller en place") : tr("Coller");
     if (into != 0 && !doc_.hasSelection()) into = 0;
     if (editingMask() && maskLocked()) return;
+    // Toutes les encres ciblées tiennent lieu de composite : le collage fait un calque, comme dans PhotoCraft
+    const bool gray = grayTarget() && !allInks();
     // Le calque collé entrerait avec un masque dans un groupe tout verrouillé, qui le refuse (PhotoCraft)
-    if (into != 0 && !grayTarget() && !colorsTargeted() && doc_.hasActive() && (doc_.activeLayer()->groupLocks & img::LockAll)) {
+    if (into != 0 && !gray && !colorsTargeted() && doc_.hasActive() && (doc_.activeLayer()->groupLocks & img::LockAll)) {
         emit refused(tr("Impossible de coller : le groupe du calque est verrouillé."));
         return;
     }
     // Un masque dynamique ne reçoit pas de pixels : le collage fait un calque, comme sans masque choisi
-    if (grayTarget() && !editingDynamicMask() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
+    if (gray && !editingDynamicMask() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
     if (colorsTargeted()) return pasteIntoColors(rgba, placement, into, exact, label);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     img::Layer& layer = doc_.layer(at);

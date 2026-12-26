@@ -85265,6 +85265,54 @@ private slots:
         QCOMPARE(ink(100, 80), all(255 - 81));
     }
 
+    // Coller avec toutes les encres ciblées fait un calque et laisse les encres ; une seule encre ciblée reçoit le collage (PhotoCraft)
+    void allInksPaste()
+    {
+        MainWindow w;
+        const auto red = [] {
+            QImage image(10, 8, QImage::Format_ARGB32);
+            image.fill(QColor(200, 40, 30));
+            return image;
+        };
+        for (const char* depth : {"image.mode.bits8", "image.mode.bits16"}) {
+            Session* s = w.newDocument(60, 40, true)->session();
+            const img::Document& d = s->doc();
+            w.command(QLatin1String(depth))->trigger();
+            w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+            QVERIFY(s->allInks());
+            QPoint at(30, 20); // un point du collage, posé au milieu de la vue
+            const auto inks = [&] { return QList<int>{d.channels[0].plane.value(at.x(), at.y()), d.channels[1].plane.value(at.x(), at.y()), d.channels[2].plane.value(at.x(), at.y())}; };
+            const QList<int> none{0, 0, 0};
+            QApplication::clipboard()->setImage(red());
+            QTRY_VERIFY(w.command(QStringLiteral("edit.paste"))->isEnabled());
+            const int step = s->history().index(), layers = d.layerCount();
+            w.command(QStringLiteral("edit.paste"))->trigger();
+            QCOMPARE(s->history().index(), step + 1);
+            QCOMPARE(d.layerCount(), layers + 1);
+            at = {d.activeLayer()->x + 5, d.activeLayer()->y + 4};
+            QCOMPARE(inks(), none);
+            QVERIFY(s->allInks());
+            const QColor seen = s->render().pixelColor(at);
+            QVERIFY(std::abs(seen.red() - 200) <= 1 && std::abs(seen.green() - 40) <= 1 && std::abs(seen.blue() - 30) <= 1);
+            s->undo();
+            QCOMPARE(d.layerCount(), layers);
+            // Coller dedans : un calque masqué
+            s->selectMask(img::Mask::rect(60, 40, {25, 16, 5, 8}), QStringLiteral("Sélection"));
+            QTRY_VERIFY(w.command(QStringLiteral("edit.pasteSpecial.pasteInto"))->isEnabled());
+            w.command(QStringLiteral("edit.pasteSpecial.pasteInto"))->trigger();
+            QCOMPARE(d.layerCount(), layers + 1);
+            QVERIFY(d.activeLayer()->mask);
+            at = {27, 20};
+            QCOMPARE(inks(), none);
+            s->undo();
+            // Une seule encre, au milieu de la sélection
+            s->selectChannel(img::alphaBase(d) + 1, false);
+            w.command(QStringLiteral("edit.paste"))->trigger();
+            QCOMPARE(d.layerCount(), layers);
+            QVERIFY(inks()[0] == 0 && inks()[1] > 0 && inks()[2] == 0);
+        }
+    }
+
     // Huit filtres prennent toutes les encres en un seul état (PhotoCraft #27246)
     void allInksFilters()
     {
