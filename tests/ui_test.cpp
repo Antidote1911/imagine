@@ -52336,6 +52336,45 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Enregistrer pendant un tracé à la Plume de courbure écrit ce qui est dessiné, et le dessin continue (PhotoCraft #33131)
+    void curvatureDrawingIsSaved()
+    {
+        QTemporaryDir dir;
+        for (const bool shapes : {false, true}) {
+            MainWindow w;
+            w.resize(1430, 900);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* c = w.newDocument(320, 220, true);
+            auto* s = c->session();
+            c->zoomActual();
+            c->centerOn({160, 110});
+            w.setTool(Tool::CurvaturePen);
+            w.tools().penShape = shapes;
+            const auto click = [&](double x, double y) { QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({x, y}).toPoint()); };
+            click(20, 150);
+            click(100, 40);
+            click(180, 150);
+            s->markSaved(dir.filePath(QStringLiteral("trace%1.imagine").arg(shapes)));
+            s->setUnsaved(true);
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(!s->isModified());
+            const auto knots = [shapes](const img::Document& d) {
+                const img::Path& p = shapes ? d.activeLayer()->vmask->path : d.paths.at(0).path;
+                return p.subpaths.at(0).knots.size();
+            };
+            img::Document read;
+            QString why;
+            QVERIFY2(Session::readNative(s->path(), read, why), qPrintable(why));
+            QCOMPARE(knots(read), size_t(3));
+            const int layers = s->doc().layerCount();
+            click(260, 60);
+            QCOMPARE(knots(s->doc()), size_t(4));
+            QCOMPARE(s->doc().layerCount(), layers);
+            s->setUnsaved(false);
+        }
+    }
+
     // Plume de courbure : un clic choisit le bout d'un tracé ouvert, le suivant le continue ; les points repris gardent leurs
     // tangentes (PhotoCraft #10726, the_curvature_pen_carries_on_an_open_path)
     void curvaturePenResumesOpenPath()
