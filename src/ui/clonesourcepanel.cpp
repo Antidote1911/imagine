@@ -160,25 +160,17 @@ CloneSourcePanel::CloneSourcePanel(ToolState* tools, QWidget* parent) : QWidget(
     v->addStretch();
 
     for (QDoubleSpinBox* f : {x_, y_, width_, height_, angle_}) connect(f, &QDoubleSpinBox::valueChanged, this, &CloneSourcePanel::apply);
-    // L et H liés : l'autre suit dans le même rapport
-    connect(width_, &QDoubleSpinBox::valueChanged, this, [this](double w) {
+    // L et H liés : l'autre prend la même valeur, et lier donne à H celle de L (PhotoCraft #27606)
+    const auto follow = [this](QDoubleSpinBox* other, double value) {
         if (syncing_ || !link_->isChecked()) return;
-        const CloneSlot& s = tools_->clone.slot();
-        if (std::abs(s.width) < 1e-9) return;
         syncing_ = true;
-        height_->setValue(s.height * w / s.width);
+        other->setValue(value);
         syncing_ = false;
         apply();
-    });
-    connect(height_, &QDoubleSpinBox::valueChanged, this, [this](double h) {
-        if (syncing_ || !link_->isChecked()) return;
-        const CloneSlot& s = tools_->clone.slot();
-        if (std::abs(s.height) < 1e-9) return;
-        syncing_ = true;
-        width_->setValue(s.width * h / s.height);
-        syncing_ = false;
-        apply();
-    });
+    };
+    connect(width_, &QDoubleSpinBox::valueChanged, this, [this, follow](double w) { follow(height_, w); });
+    connect(height_, &QDoubleSpinBox::valueChanged, this, [this, follow](double h) { follow(width_, h); });
+    connect(link_, &QToolButton::toggled, this, [this, follow] { follow(height_, width_->value()); });
     for (QToolButton* b : {link_, flipH_, flipV_}) connect(b, &QToolButton::toggled, this, &CloneSourcePanel::apply);
     for (QCheckBox* c : {show_, clipped_, autoHide_, invert_}) connect(c, &QCheckBox::toggled, this, &CloneSourcePanel::apply);
     connect(opacity_, &QSpinBox::valueChanged, this, &CloneSourcePanel::apply);

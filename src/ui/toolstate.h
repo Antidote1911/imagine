@@ -212,7 +212,7 @@ struct CloneSlot {
     double width = 100, height = 100;  // L et H, en %
     double rotation = 0;               // degrés, sens inverse des aiguilles d'une montre à l'écran
     bool flipH = false, flipV = false;
-    bool linked = false;               // « Conserver les proportions »
+    bool linked = true;                // « Conserver les proportions » : L et H égales (PhotoCraft #27606)
     bool identity() const { return std::abs(width - 100) < 1e-9 && std::abs(height - 100) < 1e-9 && std::abs(std::remainder(rotation, 360.0)) < 1e-9 && !flipH && !flipV; }
     // Matrice destination → source (2 × 2, par lignes) : l'inverse de « échelle puis rotation »
     std::array<double, 4> matrix() const;

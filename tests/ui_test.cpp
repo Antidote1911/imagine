@@ -11213,8 +11213,22 @@ private slots:
         QCOMPARE(panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneOffsetX"))->value(), -50.0);
         s->undo();
         // L à 200 % : la source est lue deux fois moins loin ; en +14, on lit 27 (bleu)
-        panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneWidth"))->setValue(200);
+        auto* width = panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneWidth"));
+        auto* height = panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneHeight"));
+        auto* link = panel->findChild<QToolButton*>(QStringLiteral("cloneLink"));
+        QVERIFY(height && link && link->isChecked()); // liées au départ, et égales (PhotoCraft #27606)
+        link->click();
+        width->setValue(70);
+        height->setValue(120);
+        QCOMPARE(c.slot().width, 70.0);
+        QCOMPARE(c.slot().height, 120.0);
+        link->click(); // lier donne à la hauteur la valeur de la largeur
+        QCOMPARE(c.slot().height, 70.0);
+        height->setValue(60);
+        QCOMPARE(c.slot().width, 60.0);
+        width->setValue(200);
         QCOMPARE(c.slot().width, 200.0);
+        QCOMPARE(c.slot().height, 200.0);
         c.slot().source = QPointF(20, 30);
         img::Rgba8 got{};
         {
