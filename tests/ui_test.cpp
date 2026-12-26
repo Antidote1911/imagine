@@ -12299,7 +12299,7 @@ private slots:
         // Masque d'après la transparence : grisé quand les pixels ou la transparence sont verrouillés, sauf l'arrière-plan (#30514)
         Session* s = canvas->session();
         QAction* mask = w.command(QStringLiteral("layer.layerMask.fromTransparency"));
-        w.command(QStringLiteral("layer.new.layer"))->trigger();
+        s->addLayer(); // la commande ouvre une boîte
         for (const auto& [lock, on] : {std::pair{0u, true}, {unsigned(img::LockPixels), false}, {unsigned(img::LockTransparency), false}, {unsigned(img::LockPosition), true}}) {
             s->setLayerLocks(s->doc().active(), static_cast<uint8_t>(lock));
             QApplication::processEvents();

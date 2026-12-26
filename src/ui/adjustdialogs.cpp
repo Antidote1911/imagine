@@ -2175,13 +2175,12 @@ bool runVibrance(QWidget* parent, Session* session)
     QCheckBox* legacy = nullptr;
     if (dlg.embedded()) {
         auto* row = new QWidget;
-        auto* line = new QHBoxLayout(row);
+        auto* line = new QVBoxLayout(row);
         line->setContentsMargins(0, 0, 0, 0);
         legacy = new QCheckBox(QObject::tr("Utiliser l'ancienne version"));
         legacy->setObjectName(QStringLiteral("vibranceLegacy"));
         legacy->setChecked(init.legacy);
         line->addWidget(legacy);
-        line->addStretch(1);
         line->addWidget(dlg.whiteBalancePicker([=, &dlg](const std::array<float, 3>& c) {
             const auto found = img::vibrancetable::whiteBalance(c, Adjustment{.kind = Adjustment::Kind::Vibrance, .legacy = legacy->isChecked(), .vibrance = float(vibrance->value()), .vibranceSaturation = float(saturation->value())});
             if (!found) return;
@@ -2189,7 +2188,7 @@ bool runVibrance(QWidget* parent, Session* session)
             temperature->setValue(found->first);
             tint->setValue(found->second);
             dlg.changed();
-        }));
+        }), 0, Qt::AlignLeft);
         dlg.addRow(row);
         QObject::connect(legacy, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     }
