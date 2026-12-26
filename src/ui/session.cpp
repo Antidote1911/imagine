@@ -725,16 +725,49 @@ std::optional<QColor> Session::pickColor(QPoint p, int size, img::SampleLayers f
     return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]));
 }
 
+namespace {
+std::optional<QColor> samplePlane(const img::Document& doc, const img::LayerMask& plane, QPoint p, int size)
+{
+    if (!QRect(0, 0, doc.width(), doc.height()).contains(p)) return std::nullopt;
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc.bounds());
+    double sum = 0;
+    for (int y = r.y; y < r.bottom(); ++y)
+        for (int x = r.x; x < r.right(); ++x) sum += plane.value(x, y);
+    const int level = qRound(sum / (double(r.w) * r.h));
+    return QColor(level, level, level);
+}
+} // namespace
+
 std::optional<QColor> Session::pickMask(QPoint p, int size) const
 {
     const img::LayerMask* mask = editingMask() && !editingFilterMask() ? doc_.chosenMask() : nullptr;
-    if (!mask || !docRect().contains(p)) return std::nullopt;
-    const int half = std::max(size, 1) / 2;
-    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc_.bounds());
-    double sum = 0;
-    for (int y = r.y; y < r.bottom(); ++y)
-        for (int x = r.x; x < r.right(); ++x) sum += mask->value(x, y);
-    const int level = qRound(sum / (double(r.w) * r.h));
+    return mask ? samplePlane(doc_, *mask, p, size) : std::nullopt;
+}
+
+std::optional<QColor> Session::pickChannel(QPoint p, int size, img::SampleLayers from, bool& aimed) const
+{
+    aimed = false;
+    if (const int k = alphaTarget(); k >= 0) {
+        const img::AlphaChannel& c = doc_.channels[static_cast<size_t>(k)];
+        aimed = !c.spot; // un ton direct garde de l'encre, pas un ton
+        return aimed ? samplePlane(doc_, c.plane, p, size) : std::nullopt;
+    }
+    const unsigned colors = colorTarget();
+    if (img::panelColors(doc_) < 2 || std::popcount(colors) != 1 || maskView() || editingFilterMask()) return std::nullopt;
+    aimed = true;
+    std::optional<img::Document> shown;
+    if (from != img::SampleLayers::All && !(shown = img::sampledDocument(doc_, from))) return std::nullopt;
+    const auto value = sampleArea(shown ? *shown : doc_, p, size);
+    if (!value) return std::nullopt;
+    const auto c = static_cast<size_t>(std::countr_zero(colors));
+    float tone = 0;
+    switch (doc_.color.format.mode) {
+    case img::ColorMode::Cmyk: tone = 1.f - value->cmyk[c]; break;
+    case img::ColorMode::Lab: tone = c == 0 ? value->lab[0] / 100.f : (value->lab[c] + 128.f) / 255.f; break;
+    default: tone = value->rgb[c]; break;
+    }
+    const int level = std::clamp(qRound(tone * 255.f), 0, 255);
     return QColor(level, level, level);
 }
 

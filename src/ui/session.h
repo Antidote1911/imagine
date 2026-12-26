@@ -146,6 +146,9 @@ public:
     std::optional<QColor> pickColor(QPoint p, int size, img::SampleLayers from = img::SampleLayers::All) const;
     // La valeur du masque visé, en gris : ce que lit la Pipette sur « Calque actif » et « Actif et inférieurs »
     std::optional<QColor> pickMask(QPoint p, int size) const;
+    // La couche visée au lieu de l'image, en gris, quel que soit « Échantillon » : mode Masque, couche alpha (PhotoCraft
+    // #32957) ou une seule couche de couleur, en tons (#32967). aimed : une couche est visée ; un ton direct ne l'est pas
+    std::optional<QColor> pickChannel(QPoint p, int size, img::SampleLayers from, bool& aimed) const;
     // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
     std::optional<img::Readout> sampleValues(QPoint p, int size) const;
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les

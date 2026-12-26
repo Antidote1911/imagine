@@ -9230,7 +9230,12 @@ void CanvasWidget::pickStart(QPointF pos, Qt::KeyboardModifiers mods)
     pickOther_ = other != nullptr;
     if (other) {
         const QPointF d = other->toDoc(other->unrotate(QPointF(other->mapFromGlobal(mapToGlobal(pickAt_.toPoint())))));
-        if (const auto c = other->session_->pickColor({static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))}, tools_->eyedropperSize, tools_->eyedropperLayers)) {
+        const QPoint p(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
+        bool aimed = false;
+        auto c = other->session_->pickChannel(p, tools_->eyedropperSize, tools_->eyedropperLayers, aimed);
+        if (!aimed) c = other->session_->pickColor(p, tools_->eyedropperSize, tools_->eyedropperLayers);
+        if (!c && !other->session_->docRect().contains(p)) c = pickShown();
+        if (c) {
             picked_ = *c;
             emit colorPicked(*c, false);
         }
@@ -9242,7 +9247,7 @@ void CanvasWidget::pickStart(QPointF pos, Qt::KeyboardModifiers mods)
 
 std::optional<CanvasWidget::SamplingRing> CanvasWidget::samplingRing() const
 {
-    if (drag_ != Drag::Pick || !tools_->samplingRing) return std::nullopt;
+    if (drag_ != Drag::Pick || !tools_->samplingRing || pickingShown_) return std::nullopt;
     const QColor before = pickBefore_[pickBackground_ ? 1 : 0];
     // Sans couleur sous le pointeur, l'anneau garde la dernière
     return SamplingRing{pickAt_, picked_.isValid() ? picked_ : before, before};
@@ -9278,14 +9283,34 @@ void CanvasWidget::paintSamplingRing(QPainter& p) const
     p.restore();
 }
 
+// La couleur que montre la fenêtre sous le pointeur, hors de l'image : la zone de travail telle qu'elle est dessinée et,
+// pour la Pipette elle-même, le reste de la fenêtre (PhotoCraft #11755, #28261) ; l'Alt d'un outil de peinture ne sort pas de
+// la vue (#32951), et celui d'un outil de forme n'y prend rien
+std::optional<QColor> CanvasWidget::pickShown()
+{
+    if (pickFill_ || (tools_->tool != Tool::Eyedropper && !openArea().contains(pickAt_))) return std::nullopt;
+    QWidget* top = window();
+    const QPoint at = mapTo(top, QPoint(qFloor(pickAt_.x()), qFloor(pickAt_.y())));
+    if (!top->rect().contains(at)) return std::nullopt;
+    QImage dot(1, 1, QImage::Format_RGB32);
+    pickingShown_ = true; // sans l'anneau, qui couvrirait la couleur
+    top->render(&dot, QPoint(), QRegion(QRect(at, QSize(1, 1))));
+    pickingShown_ = false;
+    return dot.pixelColor(0, 0);
+}
+
 void CanvasWidget::pick(QPointF pos)
 {
     // Les calques de « Échantillon », moyennés sur la « Taille » ; la Pipette y lit le masque visé (PhotoCraft)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
     const img::SampleLayers from = tools_->eyedropperLayers;
-    std::optional<QColor> c;
-    if (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)) c = session_->pickMask(d, tools_->eyedropperSize);
-    if (!c) c = session_->pickColor(d, tools_->eyedropperSize, from);
+    bool aimed = false;
+    std::optional<QColor> c = session_->pickChannel(d, tools_->eyedropperSize, from, aimed);
+    if (!aimed) {
+        if (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)) c = session_->pickMask(d, tools_->eyedropperSize);
+        if (!c) c = session_->pickColor(d, tools_->eyedropperSize, from);
+    }
+    if (!c && !session_->docRect().contains(d)) c = pickShown();
     if (!c) return;
     if (pickFill_) {
         // Un dégradé ou l'absence de fond cède la place à la couleur prélevée (PhotoCraft)

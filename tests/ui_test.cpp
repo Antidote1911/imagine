@@ -5169,6 +5169,130 @@ private slots:
         w.tools() = ToolState();
     }
 
+    // Pipette hors de l'image : la couleur que la fenêtre montre ; un outil de peinture, avec Alt, ne sort pas de la vue
+    // (PhotoCraft #28261, #32951)
+    void eyedropperOutside()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        QTRY_VERIFY(c->width() > 300);
+        c->zoomTo(1, QPointF(c->rect().center()));
+        const QPoint out = c->fromDoc({-60, 40}).toPoint();
+        QVERIFY(c->openArea().contains(out));
+        const auto seen = [&](QPoint global) {
+            const QImage shot = w.grab().toImage();
+            return shot.pixelColor((QPointF(w.mapFromGlobal(global)) * shot.devicePixelRatio()).toPoint());
+        };
+        w.setTool(Tool::Eyedropper);
+        QApplication::processEvents();
+        const QColor around = seen(c->mapToGlobal(out));
+        const auto reset = [&] {
+            w.tools().foreground = QColor(1, 2, 3);
+            w.tools().background = QColor(4, 5, 6);
+        };
+        reset();
+        QTest::mouseClick(c, Qt::LeftButton, {}, out);
+        QCOMPARE(w.tools().foreground, around);
+        QCOMPARE(w.tools().background, QColor(4, 5, 6));
+        reset();
+        QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, out);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(w.tools().foreground, QColor(1, 2, 3));
+        QCOMPARE(w.tools().background, around);
+        // Glissée jusque sur le nuancier des outils : un autre endroit de la fenêtre
+        w.tools().foreground = QColor(250, 40, 10);
+        w.toolBox()->colorWell()->update();
+        const QPoint well = w.toolBox()->colorWell()->mapToGlobal(QPoint(8, 8));
+        const auto slide = [&](Qt::KeyboardModifiers mods) {
+            QTest::mousePress(c, Qt::LeftButton, mods, c->fromDoc({50, 40}).toPoint());
+            const QColor inside = w.tools().foreground;
+            QMouseEvent move(QEvent::MouseMove, QPointF(c->mapFromGlobal(well)), QPointF(well), Qt::NoButton, Qt::LeftButton, mods);
+            QCoreApplication::sendEvent(c, &move);
+            QTest::mouseRelease(c, Qt::LeftButton, mods, c->mapFromGlobal(well));
+            QTest::keyRelease(c, Qt::Key_Alt);
+            return std::pair(inside, w.tools().foreground);
+        };
+        w.tools().background = QColor(4, 5, 6);
+        const auto first = slide({});
+        QCOMPARE(first.first, QColor(255, 255, 255));
+        QCOMPARE(first.second, seen(well)); // le nuancier montre alors le blanc prélevé
+        // Pinceau avec Alt : la zone de travail, mais pas le reste de la fenêtre
+        w.setTool(Tool::Brush);
+        reset();
+        QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, out);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(w.tools().foreground, around);
+        const QPoint bar = w.findChild<OptionsBar*>()->mapToGlobal(QPoint(3, 3));
+        QTest::mousePress(c, Qt::LeftButton, Qt::AltModifier, c->fromDoc({50, 40}).toPoint());
+        QMouseEvent move(QEvent::MouseMove, QPointF(c->mapFromGlobal(bar)), QPointF(bar), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+        QCoreApplication::sendEvent(c, &move);
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::AltModifier, c->mapFromGlobal(bar));
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(w.tools().foreground, QColor(255, 255, 255));
+        w.tools() = ToolState();
+    }
+
+    // Pipette sur une couche visée : la valeur du masque ou de la couche alpha (PhotoCraft #32957), le ton d'une seule couche de
+    // couleur (#32967) ; un ton direct et l'image composite gardent la couleur
+    void eyedropperChannels()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        s->fill({10, 200, 90, 255}, {}, QStringLiteral("Remplir"));
+        w.setTool(Tool::Eyedropper);
+        const auto click = [&] {
+            w.tools().foreground = QColor(1, 2, 3);
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({50, 40}).toPoint());
+            return w.tools().foreground;
+        };
+        const auto gray = [](int v) { return QColor(v, v, v); };
+        QCOMPARE(click(), QColor(10, 200, 90));
+        const int tones[] = {10, 200, 90};
+        for (int k = 0; k < 3; ++k) {
+            s->selectChannel(k, false);
+            QCOMPARE(click(), gray(tones[k]));
+        }
+        s->selectChannel(0, true); // deux couches : la couleur
+        QCOMPARE(click(), QColor(10, 200, 90));
+        s->selectChannel(-1, false);
+        s->toggleQuickMask();
+        QCOMPARE(click(), gray(255));
+        s->toggleQuickMask();
+        QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+        s->doc().channels.back().plane = img::LayerMask(77);
+        QCOMPARE(click(), gray(77));
+        s->doc().channels.back().spot = true;
+        QCOMPARE(click(), QColor(10, 200, 90));
+        s->doc().channels.back().spot = false;
+        s->selectChannel(-1, false);
+        QCOMPARE(click(), QColor(10, 200, 90));
+        s->setUnsaved(false);
+        // CMJN : le ton de l'encre, clair là où elle manque ; Lab : L, puis a et b autour du gris moyen
+        for (const img::ColorMode mode : {img::ColorMode::Cmyk, img::ColorMode::Lab}) {
+            img::Document doc(20, 20);
+            doc.addLayer("Fond");
+            doc.layer(0).pixels.fillRect({0, 0, 20, 20}, {10, 200, 90, 255});
+            QVERIFY(img::convertMode(doc, mode, false, "Fond"));
+            Session own(std::move(doc), QStringLiteral("Couches"));
+            const auto values = own.sampleValues({5, 5}, 1);
+            QVERIFY(values);
+            for (int k = 0; k < (mode == img::ColorMode::Cmyk ? 4 : 3); ++k) {
+                own.selectChannel(k, false);
+                bool aimed = false;
+                const auto got = own.pickChannel({5, 5}, 1, img::SampleLayers::All, aimed);
+                const size_t n = static_cast<size_t>(k);
+                const double tone = mode == img::ColorMode::Cmyk ? 1 - values->cmyk[n] : k == 0 ? values->lab[0] / 100 : (values->lab[n] + 128) / 255;
+                QVERIFY(aimed && got && got->red() == got->blue() && std::abs(got->red() - tone * 255) <= 1);
+            }
+        }
+    }
+
     void samplerToolsAndPerspective()
     {
         MainWindow w;

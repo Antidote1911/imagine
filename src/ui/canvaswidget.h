@@ -1065,6 +1065,7 @@ private:
     CanvasWidget* viewUnder(QPointF at) const; // une autre vue, au-dessus de celle-ci au point at de la vue
     void paintSamplingRing(QPainter& p) const;
     bool pickOther_ = false;       // la Pipette, glissée, est au-dessus d'une autre vue
+    bool pickingShown_ = false;    // la fenêtre se dessine pour la Pipette, sans l'anneau
     std::array<QColor, 2> pickBefore_; // premier et arrière-plan d'avant l'appui
     QColor picked_;                // la dernière couleur prélevée par ce geste
     QPointF pickAt_;               // dans la vue
@@ -1352,6 +1353,7 @@ private:
     std::optional<img::P2> warpClick_;              // dernier clic sur la grille (document)
     QCursor transformCursor(int part) const;
     void pick(QPointF pos);
+    std::optional<QColor> pickShown();
     void onPixelsChanged(const QRect& r);
     void updateCursorShape();
     std::optional<QCursor> otherCursor(bool precise, Qt::KeyboardModifiers held) const;
