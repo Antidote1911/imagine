@@ -4756,8 +4756,12 @@ std::optional<CanvasWidget::HistoryInk> CanvasWidget::historyInk(const img::Laye
             return {};
         }
         const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer.uid));
-        if (!quiet) emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
-                                     : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
+        if (quiet) return {};
+        const QString text = (missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
+                                             : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who);
+        // La Forme d'historique artistique alerte, sauf sur une couche alpha enregistrée (PhotoCraft #18337, #32243)
+        if (art && (session_->alphaTarget() < 0 || session_->inQuickMask())) emit refused(text);
+        else emit message(text);
         return {};
     }
     if (src) ink.snap = *src;
