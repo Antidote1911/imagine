@@ -25,6 +25,29 @@ using Rgb = std::array<float, 3>;
 // Force d'un tampon telle qu'un passage totalise environ e, quel que soit l'espacement
 float perDab(float e, float spacing) { return 1 - std::pow(1 - std::clamp(e, 0.f, 1.f), std::clamp(spacing, 0.01f, 1.f)); }
 
+// Remplacement de couleur en Lab (PhotoCraft #11922, #33307) : une couleur (L de 0 à 100 ; a et b de −128 à 127) recolorée par une
+// autre. La force d'une couleur est le plus grand de |a| et |b|. Teinte : la direction a, b de la couleur, à la force du pixel ;
+// Saturation : l'inverse ; Couleur : ses a et b ; Luminosité : son L. Une couleur neutre (a et b sous un demi-pas) n'a pas de
+// direction : un pixel neutre le reste en Saturation ; en Teinte, elle rend le pixel neutre à 8 bits et met a et b à sa force à 16
+Rgb blendLab(BlendMode mode, bool eightBits, const Rgb& px, const Rgb& fg)
+{
+    const auto strength = [](const Rgb& c) { return std::max(std::abs(c[1]), std::abs(c[2])); };
+    const auto atStrength = [&](const Rgb& c, float to) -> std::optional<Rgb> {
+        const float from = strength(c);
+        if (from < (eightBits ? 0.5f : 0.5f * 255 / 65535)) return std::nullopt;
+        return Rgb{px[0], c[1] * to / from, c[2] * to / from};
+    };
+    switch (mode) {
+    case BlendMode::Hue: {
+        const float to = strength(px), none = eightBits ? 0 : to;
+        return atStrength(fg, to).value_or(Rgb{px[0], none, none});
+    }
+    case BlendMode::Saturation: return atStrength(px, strength(fg)).value_or(px);
+    case BlendMode::Luminosity: return {fg[0], px[1], px[2]};
+    default: return {px[0], fg[1], fg[2]};
+    }
+}
+
 // Densité, tons moyens à 50 % en RVB 32 bits : mesurée sur les valeurs linéaires, chaque couche pour elle
 float linearMidtones(float v, float e, bool burn)
 {
@@ -676,12 +699,16 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         } else if (s_.limits == ReplaceLimits::Contiguous) limitByWeakest(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         else if (s_.limits != ReplaceLimits::Discontiguous) keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         const PaintColor fg = swatch(s_.finger);
-        // Couleur en Lab 8 bits (mesuré) : a et b vont droit vers la couleur. En CMJN 8 et 16 bits, tous les modes se
+        // En Lab 8 et 16 bits, tous les modes travaillent sur L, a et b (blendLab). En CMJN 8 et 16 bits, ils se
         // mélangent sur les encres : le noir reste, sauf en Luminosité où il vient de la couleur (PhotoCraft #16876)
-        const bool lab = s_.mode == BlendMode::Color && f.sample == SampleType::U8 && f.mode == ColorMode::Lab, inks = f.mode == ColorMode::Cmyk && !real;
+        const bool lab = f.mode == ColorMode::Lab && !real, inks = f.mode == ColorMode::Cmyk && !real;
+        const auto units = [](const auto& v) { return Rgb{v[0] * 100, v[1] * 255 - 128, v[2] * 255 - 128}; };
+        const Rgb fgLab = units(fg.native);
         const auto recolor = [&](float* px, float k) {
             if (lab) {
-                for (int q = 1; q < 3; ++q) px[q] += (fg.native[static_cast<size_t>(q)] - px[q]) * k;
+                const Rgb b = blendLab(s_.mode, f.sample == SampleType::U8, units(px), fgLab);
+                px[0] += (b[0] / 100 - px[0]) * k;
+                for (size_t q = 1; q < 3; ++q) px[q] += ((b[q] + 128) / 255 - px[q]) * k;
                 return;
             }
             if (inks) {

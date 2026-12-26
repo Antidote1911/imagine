@@ -29712,6 +29712,49 @@ static void testExactRetouch()
             }
     }
 
+    // Remplacement de couleur en Lab (PhotoCraft #33307) : un clic sur trois couleurs, valeurs Lab relevées dans Photoshop
+    {
+        using Lab = std::array<float, 3>;
+        const auto click = [&](SampleType depth, BlendMode mode, Rgba8 fg, const auto& px) {
+            Document d = exactDocument({ColorMode::Lab, depth}, {{px[0], px[1], px[2], 1}}, 48, 48);
+            RetouchSettings r{.kind = RetouchKind::ColorReplace, .mode = mode, .finger = fg};
+            r.tolerance = .3f;
+            retouch(d, r, false);
+            const auto v = at(d, 20);
+            return Lab{v[0] * 100, v[1] * 255 - 128, v[2] * 255 - 128};
+        };
+        const auto close = [](const Lab& got, const Lab& want, float within) {
+            return std::abs(got[0] - want[0]) <= within && std::abs(got[1] - want[1]) <= within && std::abs(got[2] - want[2]) <= within;
+        };
+        struct Row {
+            SampleType depth;
+            BlendMode mode;
+            Lab want[3];
+        };
+        const Row rows[] = {{SampleType::U8, BlendMode::Hue, {{48.2f, 41, -69}, {64.3f, 34, -57}, {34.1f, 51, -85}}},
+                            {SampleType::U8, BlendMode::Saturation, {{48.2f, 112, 86}, {64.3f, -111, 94}, {33.7f, 53, -111}}},
+                            {SampleType::U8, BlendMode::Luminosity, {{29.4f, 70, 52}, {29.4f, -57, 48}, {29.4f, 40, -84}}},
+                            {SampleType::U16, BlendMode::Color, {{48.18f, 68.77f, -111.94f}, {64.39f, 68.77f, -111.94f}, {34.09f, 68.77f, -111.94f}}},
+                            {SampleType::U16, BlendMode::Hue, {{48.18f, 42.49f, -69.17f}, {64.39f, 34.77f, -56.62f}, {34.09f, 52, -84.65f}}},
+                            {SampleType::U16, BlendMode::Saturation, {{48.18f, 111.94f, 84.62f}, {64.39f, -111.93f, 94.85f}, {34.09f, 52.72f, -111.93f}}},
+                            {SampleType::U16, BlendMode::Luminosity, {{29.41f, 69.17f, 52.29f}, {29.41f, -56.62f, 47.98f}, {29.41f, 39.87f, -84.65f}}}};
+        const Rgba8 patches[3] = {{220, 30, 30, 255}, {30, 180, 60, 255}, {40, 60, 220, 255}}, blue{0, 0, 255, 255}, white{255, 255, 255, 255};
+        for (const Row& row : rows)
+            for (size_t i = 0; i < 3; ++i) {
+                const Document d = exactDocument({ColorMode::Lab, row.depth}, {{0, 0, 0, 1}}, 8, 8);
+                const auto px = PaintColor::fromSrgb(d.color, {patches[i].r / 255.f, patches[i].g / 255.f, patches[i].b / 255.f, 1}).native;
+                CHECK(close(click(row.depth, row.mode, blue, px), row.want[i], row.depth == SampleType::U8 ? 3.f : 1.f));
+            }
+        // Couleurs neutres
+        const struct { SampleType depth; BlendMode mode; Rgba8 fg; Lab px, want; } neutral[] = {
+            {SampleType::U8, BlendMode::Hue, white, {48.18f, 69, 52}, {48.18f, 0, 0}},
+            {SampleType::U16, BlendMode::Hue, white, {48.18f, 69.17f, 52.29f}, {48.18f, 69.17f, 69.17f}},
+            {SampleType::U8, BlendMode::Saturation, blue, {50, 0, 0}, {50, 0, 0}},
+            {SampleType::U16, BlendMode::Saturation, blue, {50, 0, 0}, {50, 0, 0}},
+            {SampleType::U16, BlendMode::Saturation, blue, {50, .2f, 0}, {50, 111.94f, 0}}};
+        for (const auto& c : neutral) CHECK(close(click(c.depth, c.mode, c.fg, std::array{c.px[0] / 100, (c.px[1] + 128) / 255, (c.px[2] + 128) / 255}), c.want, 1));
+    }
+
     for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray}) {
         const auto n = static_cast<size_t>(f.channels());
         std::vector<float> b{.301f, .402f, .503f, .604f}, a{.702f, .603f, .404f, .205f};
