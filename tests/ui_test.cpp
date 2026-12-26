@@ -15939,6 +15939,37 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Lier à un calque déjà lié rejoint son lien ; Sélectionner les calques liés est une étape qui ne modifie pas le document
+    void linkedLayersJoinAndSelect()
+    {
+        Session s(img::Document(40, 40), QStringLiteral("Essai"));
+        for (int i = 0; i < 4; ++i) s.addLayer();
+        img::Document& d = s.doc();
+        const int top = d.layerCount() - 1;
+        s.setLayerSelection({top - 1, top}, top);
+        s.toggleLinkLayers();
+        const uint32_t link = d.layer(top).link;
+        QVERIFY(link != 0);
+        s.setLayerSelection({top - 2, top}, top);
+        s.toggleLinkLayers();
+        for (int i = top - 2; i <= top; ++i) QCOMPARE(d.layer(i).link, link);
+        QCOMPARE(d.layer(top - 3).link, 0u);
+        s.setLayerSelection({top}, top);
+        s.setUnsaved(false);
+        s.markSaved(QStringLiteral("/tmp/essai.imagine"));
+        QVERIFY(!s.isModified());
+        const int step = s.history().index();
+        s.selectLinkedLayers(); // PhotoCraft #30580
+        QCOMPARE(d.selectedLayers().size(), size_t(3));
+        QCOMPARE(s.history().index(), step + 1);
+        QCOMPARE(s.history().label(step + 1), QStringLiteral("Sélectionner les calques liés"));
+        QVERIFY(!s.isModified());
+        s.selectLinkedLayers(); // déjà choisis : rien de plus
+        QCOMPARE(s.history().index(), step + 1);
+        s.undo();
+        QCOMPARE(d.selectedLayers(), std::vector<int>{top});
+    }
+
     // Pixelliser le style de calque de tous les calques choisis, en un état (PhotoCraft #30588)
     void rasterizeStyleOfEverySelectedLayer()
     {

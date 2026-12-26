@@ -2014,11 +2014,13 @@ void Session::selectLinkedLayers()
     if (!a || !a->link) return;
     const uint32_t link = a->link;
     const int active = doc_.active();
+    const std::vector<int> before = doc_.selectedLayers();
     doc_.setActive(active);
     for (int i = 0; i < doc_.layerCount(); ++i)
         if (doc_.layer(i).link == link) doc_.setLayerSelected(i, i != active);
-    history_.updateTarget(doc_);
     emit layersChanged();
+    // Une étape, sans que le document compte comme modifié (PhotoCraft #30580)
+    if (doc_.selectedLayers() != before) noteStep(tr("Sélectionner les calques liés"));
 }
 
 bool Session::selectedLayersHidden() const

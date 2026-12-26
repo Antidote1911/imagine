@@ -29383,6 +29383,10 @@ Do you want to continue?</translation>
         <source>Sélectionner la zone de travail</source>
         <translation>Select Canvas</translation>
     </message>
+    <message>
+        <source>Sélectionner les calques liés</source>
+        <translation>Select Linked Layers</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
