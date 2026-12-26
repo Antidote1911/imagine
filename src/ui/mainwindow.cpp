@@ -14188,7 +14188,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         for (qsizetype k = 0; k + 1 < parts.size(); k += 2)
             points.push_back({static_cast<float>(length(parts[k].toDouble(), op.v[1], d.width())), static_cast<float>(length(parts[k + 1].toDouble(), op.v[1], d.height()))});
         if (points.size() < 3) return false;
-        const img::Mask shape = soft(img::Mask::polygon(d.width(), d.height(), points, op.v[2] != 0), op.v[3]);
+        const img::Mask shape = soft(img::Mask::polygon(d.width(), d.height(), points, op.v[2] != 0, img::Mask::Rule::Lasso), op.v[3]);
         if (static_cast<int>(op.v[0]) == Op::Replace) s->selectMask(shape, tr("Lasso polygonal"));
         else s->combineSelection(shape, combine(op.v[0]), tr("Lasso polygonal"));
         return true;

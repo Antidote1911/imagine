@@ -1108,7 +1108,7 @@ Mask applyOne(const Mask& base, const SelectionEdit& e, int w, int h, const std:
         return combine(quickSelect(samplerFor(e.sampleAllLayers), w, h, pts, e.size), op);
     }
     case T::Brush: return paint(base, brushMask(e.points, e.size, e.hardness, w, h), e.add, w, h);
-    case T::Lasso: return paint(base, Mask::polygon(w, h, e.points, true), e.add, w, h);
+    case T::Lasso: return paint(base, Mask::polygon(w, h, e.points, true, Mask::Rule::Lasso), e.add, w, h);
     case T::Object: {
         const QuickSampler sampler = samplerFor(e.sampleAllLayers);
         if (e.objectRect) {

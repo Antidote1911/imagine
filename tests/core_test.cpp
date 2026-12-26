@@ -165,6 +165,7 @@
 #include "core/retouch.h"
 #include "core/fill.h"
 #include "core/outlinefill.h"
+#include "core/selectioncoverage.h"
 #include "core/movepixels.h"
 #include "core/geometry.h"
 #include "core/measure.h"
@@ -9158,6 +9159,30 @@ static void testSelection()
     const Mask tri = Mask::polygon(300, 200, {{10, 10}, {110, 10}, {10, 110}}, false);
     CHECK(tri.at(20, 20) == 255 && tri.at(100, 100) == 0 && tri.at(10, 10) == 255);
     CHECK(Mask::polygon(300, 200, {{0, 0}, {10, 10}}, true).empty()); // pas assez de points
+    {
+        // Lasso (PhotoCraft #33243) : un contour qui fait deux tours ne laisse pas de trou ; une boucle en sens contraire, si
+        std::vector<PointF> twice{{1, 1}, {19, 1}, {19, 19}, {1, 19}, {1, 1}, {5, 5}, {15, 5}, {15, 15}, {5, 15}, {5, 5}};
+        for (const bool smooth : {false, true}) {
+            const Mask full = Mask::polygon(20, 20, twice, smooth, Mask::Rule::Lasso);
+            CHECK(full.at(3, 10) == 255 && full.at(10, 10) == 255 && Mask::polygon(20, 20, twice, smooth).at(10, 10) == 0);
+        }
+        const auto points = [&] {
+            std::vector<std::array<double, 2>> out;
+            for (const PointF& p : twice) out.push_back({p.x, p.y});
+            return out;
+        };
+        CHECK(polygonCoverage({0, 0, 20, 20}, twice, true)[210] == 1 && polygonMask({0, 0, 20, 20}, points())[210] == 1);
+        Document d(20, 20);
+        d.addLayer("Calque");
+        OutlineFillOptions fill;
+        fill.style = OutlineFillOptions::Style::Fill;
+        outlineFill(d.layer(0), d, twice, {255, 0, 0, 255}, {}, fill);
+        CHECK(d.layer(0).pixels.pixel(10, 10).r == 255 && d.layer(0).pixels.pixel(3, 10).r == 255);
+        std::reverse(twice.begin() + 5, twice.end());
+        CHECK(Mask::polygon(20, 20, twice, true, Mask::Rule::Lasso).at(10, 10) == 0 && polygonMask({0, 0, 20, 20}, points())[210] == 0);
+        const Mask eight = Mask::polygon(20, 20, {{1, 1}, {19, 19}, {19, 1}, {1, 19}}, true, Mask::Rule::Lasso);
+        CHECK(eight.at(4, 10) == 255 && eight.at(16, 10) == 255);
+    }
 
     // Le pinceau ne peint que dans la sélection
     Document d(300, 200);

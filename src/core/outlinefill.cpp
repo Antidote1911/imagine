@@ -142,7 +142,7 @@ OutlineResult outlineFill(Plane& target, const Document& doc, const std::vector<
     std::vector<PointF> path;
     path.reserve(points.size());
     for (const PointF& p : points) path.push_back({p.x - float(window.x), p.y - float(window.y)});
-    const Mask inside = Mask::polygon(window.w, window.h, path, o.antialias);
+    const Mask inside = Mask::polygon(window.w, window.h, path, o.antialias, Mask::Rule::Lasso);
     if (inside.empty()) return {};
     const auto region = [&](const Mask& shape) {
         return clipped(feather > 0 ? featherSelection(shape, feather, true) : shape, window, doc, o.paint);

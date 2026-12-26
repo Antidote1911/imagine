@@ -6991,7 +6991,7 @@ void CanvasWidget::finishLasso()
     pts.reserve(outline.size());
     for (const QPointF& p : outline) pts.push_back(toPointF(p));
     if (tools_->tool == Tool::OutlineFill) return paintOutline(pts);
-    const img::Mask shape = img::Mask::polygon(doc.width(), doc.height(), pts, tools_->selectionSettings().antialias);
+    const img::Mask shape = img::Mask::polygon(doc.width(), doc.height(), pts, tools_->selectionSettings().antialias, img::Mask::Rule::Lasso);
     if (shape.empty()) {
         if (dragOp_ == img::Mask::Op::Replace) dropSelection();
         return;

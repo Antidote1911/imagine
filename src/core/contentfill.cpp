@@ -491,19 +491,21 @@ std::vector<uint8_t> polygonMask(Rect area, const std::vector<std::array<double,
     const int w = std::max(area.w, 0), h = std::max(area.h, 0);
     std::vector<uint8_t> out(static_cast<size_t>(w) * h, 0);
     if (pts.size() < 3) return out;
-    std::vector<double> xs;
+    std::vector<std::pair<double, int>> xs;
     for (int row = 0; row < h; ++row) {
         const double cy = area.y + row + 0.5;
         xs.clear();
         for (size_t i = 0; i < pts.size(); ++i) {
             const auto a = pts[i], b = pts[(i + 1) % pts.size()];
-            if ((a[1] <= cy) != (b[1] <= cy)) xs.push_back(a[0] + (cy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            if ((a[1] <= cy) != (b[1] <= cy)) xs.emplace_back(a[0] + (cy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]), a[1] < b[1] ? 1 : -1);
         }
         std::sort(xs.begin(), xs.end());
-        for (size_t i = 0; i + 1 < xs.size(); i += 2) {
+        int turns = 0;
+        for (size_t i = 0; i + 1 < xs.size(); ++i) {
+            if (!(turns += xs[i].second)) continue; // un contour qui se recouvre ne laisse pas de trou (PhotoCraft #33243)
             // Centres x + 0,5 dans [xs[i], xs[i + 1][
             const auto col = [&](double v) { return static_cast<int>(std::clamp<long long>(static_cast<long long>(std::ceil(v - 0.5)) - area.x, 0, w)); };
-            const int x0 = col(xs[i]), x1 = std::max(x0, col(xs[i + 1]));
+            const int x0 = col(xs[i].first), x1 = std::max(x0, col(xs[i + 1].first));
             std::fill(out.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(row) * w + x0), out.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(row) * w + x1), 1);
         }
     }

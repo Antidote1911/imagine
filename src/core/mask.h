@@ -56,8 +56,10 @@ public:
     static Mask rect(int width, int height, Rect r);
     // Ellipse inscrite dans le rectangle (x0, y0)-(x1, y1), en coordonnées du document.
     static Mask ellipse(int width, int height, float x0, float y0, float x1, float y1, bool antialias);
-    // Polygone fermé (règle pair-impair, comme le lasso de Photoshop).
-    static Mask polygon(int width, int height, const std::vector<PointF>& points, bool antialias);
+    // Polygone fermé. Pair-impair : ce qu'il entoure deux fois est un trou ; Lasso : tout ce qu'il entoure est pris, sauf ce qu'une
+    // boucle en sens contraire annule (PhotoCraft #33243).
+    enum class Rule { EvenOdd, Lasso };
+    static Mask polygon(int width, int height, const std::vector<PointF>& points, bool antialias, Rule rule = Rule::EvenOdd);
 
     // Masque à partir de valeurs contiguës (une ligne tous les stride octets).
     static Mask fromBytes(int width, int height, const uint8_t* data, std::ptrdiff_t stride);

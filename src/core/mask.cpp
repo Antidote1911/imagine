@@ -263,15 +263,23 @@ template <class Spans, class Store> void rasterizeRows(Rect box, bool antialias,
     }
 }
 
-auto polygonSpans(const std::vector<PointF>& pts)
+auto polygonSpans(const std::vector<PointF>& pts, Mask::Rule rule)
 {
-    return [&pts](float y, std::vector<float>& xs) {
+    return [&pts, rule, cuts = std::vector<std::pair<float, int>>()](float y, std::vector<float>& xs) mutable {
+        cuts.clear();
         for (size_t i = 0; i < pts.size(); ++i) {
             const PointF a = pts[i], b = pts[(i + 1) % pts.size()];
             if ((a.y <= y) == (b.y <= y)) continue; // l'arête ne coupe pas cette ligne
-            xs.push_back(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x));
+            cuts.emplace_back(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x), rule == Mask::Rule::EvenOdd || a.y < b.y ? 1 : -1);
         }
-        std::sort(xs.begin(), xs.end());
+        std::sort(cuts.begin(), cuts.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        int turns = 0;
+        const auto inside = [&] { return rule == Mask::Rule::EvenOdd ? turns % 2 != 0 : turns != 0; };
+        for (const auto& [x, way] : cuts) {
+            const bool was = inside();
+            turns += way;
+            if (was != inside()) xs.push_back(x);
+        }
     };
 }
 
@@ -282,7 +290,7 @@ std::vector<float> polygonCoverage(Rect window, const std::vector<PointF>& point
     if (window.empty()) return {};
     std::vector<float> result(static_cast<size_t>(window.w) * window.h);
     if (points.size() >= 3)
-        rasterizeRows(window, antialias, polygonSpans(points), [&](int y, const std::vector<float>& acc) {
+        rasterizeRows(window, antialias, polygonSpans(points, Mask::Rule::Lasso), [&](int y, const std::vector<float>& acc) {
             float* dst = result.data() + static_cast<size_t>(y - window.y) * window.w;
             std::transform(acc.begin(), acc.end(), dst, [](float x) { return std::min(x, 1.f); });
         });
@@ -362,7 +370,7 @@ Mask Mask::ellipse(int width, int height, float x0, float y0, float x1, float y1
     });
 }
 
-Mask Mask::polygon(int width, int height, const std::vector<PointF>& pts, bool antialias)
+Mask Mask::polygon(int width, int height, const std::vector<PointF>& pts, bool antialias, Rule rule)
 {
     if (pts.size() < 3) return Mask(width, height);
     float x0 = pts[0].x, x1 = x0, y0 = pts[0].y, y1 = y0;
@@ -375,7 +383,7 @@ Mask Mask::polygon(int width, int height, const std::vector<PointF>& pts, bool a
     const auto clampInt = [](float v) { return static_cast<int>(std::clamp(v, -1e7f, 1e7f)); };
     const Rect box{clampInt(std::floor(x0)), clampInt(std::floor(y0)), clampInt(std::ceil(x1) - std::floor(x0)) + 1,
                    clampInt(std::ceil(y1) - std::floor(y0)) + 1};
-    return rasterize(width, height, box, antialias, polygonSpans(pts));
+    return rasterize(width, height, box, antialias, polygonSpans(pts, rule));
 }
 
 std::vector<Edge> outline(const Mask& mask)
