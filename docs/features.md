@@ -250,7 +250,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Color modes, bit depth and profiles
 
 - Image › Mode: Bitmap, Grayscale, Duotone, Indexed Color, RGB, CMYK, Lab and Multichannel; 8, 16 and 32 bits per channel;
-  Color Table; the exact values are kept in the document, not just an RGB copy, layer masks and alpha channels included
+  Color Table; the exact values are kept in the document, not just an RGB copy, layer masks and alpha channels included.
+  When the new mode cannot keep some adjustment layers, Imagine asks whether to discard them or flatten the image; an action records the choice
 - Merging, adjustments, transforms, fills, gradients, brush, eraser, retouching tools, filters, type, shapes, smart
   objects and WebAssembly plug-ins are computed in the mode and depth of the document; only Filter Factory filters still
   go through 8 bits: see [todo.md](../todo.md)
@@ -341,6 +342,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Use the Count tool (`I`) to place numbered markers in groups. Markers snap to pixel centers. Drag a marker
   to move it or Alt-click to remove it. Adding one turns on View › Show › Count and keeps hidden groups hidden.
   Imagine saves the groups with the document and records changes in History.
+- Count markers keep their coordinates when the image is cropped, resized or rotated.
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
   in the notes of a PSD or Imagine document. The options bar button stays pressed while the panel is visible.
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
@@ -802,8 +804,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the other channels and transparency, just like the finished stroke.
 - **Select › Load Selection…** can use the composite image’s brightness or an individual colour channel
   even with no layer selected. On a lone Background layer, save a channel or enter Quick Mask first.
-- **Esc** during a stroke drops it, with no history step. The Brush without build-up and the Pencil, with the mouse, and the Art
-  History Brush keep theirs.
+- **Esc** during a stroke drops it, with no history step. The Brush and Eraser without build-up and the Pencil, with the mouse,
+  and the Art History Brush keep theirs.
 - A tool preset set with a tool unknown to Imagine loads without that tool, and a message names it.
 - **Mixer Brush**: a soft-edged selection weighs the whole stroke, and a low flow stays accurate in 8 bits.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
@@ -905,6 +907,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Turn it off to find similar colors throughout the image. **All Layers** samples the composite.
   A selection limits where the paint goes. Imagine reads tiles without keeping a full copy of the
   image in memory.
+- In Indexed Color and Bitmap, committed horizontal point type is painted into the image with hard edges, and its letters stay selected.
 - In Indexed Color, the Paint Bucket offers **Threshold** and **Dissolve**. In Threshold mode,
   foreground color fills the region at 50% opacity and above. Below 50%, the click creates a history
   step without changing the pixels. Convert the image to RGB before clearing pixels.
@@ -1663,7 +1666,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select **Align Edges** in the options bar to fit a shape’s rendered
   edges to whole pixels. The fill and stroke move together. The original
   anchor points and dimensions stay intact. Clear the option to restore
-  the original rendering.
+  the original rendering. With it on, Path Selection drops a whole moved shape on whole pixels.
 - Open **Stroke Options › More Options…** to set up to 32 dash and gap
   pairs. Lengths are multiples of the stroke width. On a 4 px stroke, a dash
   of 3.5 measures 14 px. For dots, use round caps and a dash length of zero.

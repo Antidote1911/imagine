@@ -50200,7 +50200,8 @@ private slots:
         row("Pinceau au stylet, couche alpha", Tool::Brush, "stylet alpha");
         row("Pinceau au stylet, masque", Tool::Brush, "stylet masque");
         row("Pinceau au stylet, 16 bits", Tool::Brush, "stylet 16");
-        row("Gomme", Tool::Eraser);
+        row("Gomme au stylet", Tool::Eraser, "stylet");
+        row("Gomme, aérographe", Tool::Eraser, "aérographe");
         row("Gomme d'arrière-plan sur l'Arrière-plan", Tool::BackgroundEraser, "fond");
         row("Tampon de duplication", Tool::CloneStamp);
         row("Tampon de motif", Tool::PatternStamp);

@@ -60,7 +60,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Écarts avec PhotoCraft, série 291 :
       - Baguette magique et Pot de peinture : région entière et 8 voisins adoucis sur 216 niveaux (#11776), bord doux d'un effacement
         repris par le Pot (#11354). Essai `testWandFringe` ;
-      - Échap abandonne le trait en cours, sans étape d'historique, sauf au Pinceau sans accumulation et au Crayon à la souris et à la
+      - Échap abandonne le trait en cours, sans étape d'historique, sauf au Pinceau et à la Gomme sans accumulation et au Crayon à la souris, et à la
         Forme d'historique artistique. Essais `escapeDropsStroke`, `escapeKeepsPendingHealing` ;
       - jeux d'outils prédéfinis de PhotoCraft : un outil inconnu est sauté et nommé. Essai `toolPresetFiles` ;
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
@@ -88,6 +88,24 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
 - [ ] À voir sur un écran : en-tête des Calques empilé, boîte de progression des commandes Image (série 290).
+- [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, pixels et couches, série 293 :
+      - changement de mode : réglages perdus, question en CMJN, Lab et 32 bits, choix gardé dans l'action (#28453, #28454) ;
+      - Flou optimisé sans toucher à l'alpha (#31988) ; PBM en mode Bitmap (#31000) ; montage de 5 s (#32228) ;
+      - dernière encre d'un Multicouche gardée (#28412) ; Pixelliser le style et Aplatir tous les effets (#30587, #30004) ;
+      - Crayon en Produit sur plusieurs couches (#28564) ; gris du mode Masque et des couches alpha (#28220, #28221) ;
+      - Gomme et Échap (#33097) ; Retirer sous un masque choisi (#32972) ; Dégradé classique verrouillé (#32954) ;
+      - Densité sur tons directs et encres (#33245) ; Remplacement de couleur (#26054) ; Maximum en script (#30774) ;
+      - fichiers d'image et calque vide (#29972) ; Options d'aperçu 32 bits dans les actions (#27409).
+- [ ] Paires de couleurs par cible (#28469, avec #2166 et #17490) : Imagine n'a qu'une paire pour toute l'application ; à décider.
+- [ ] Lire Sélectionner et masquer dans un `.atn` (#31892). Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte.
+- [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, tracés, texte et interface, série 294 :
+      - Sélection de tracé : Aligner les bords, engrenage, Contraindre (#13279) ; forme personnalisée en plusieurs parties (#13469) ;
+      - texte : lissage du dernier calque actif (#28616), peint en Couleurs indexées et Bitmap (#12041, #17918, #28617), nom (#32910) ;
+      - Recadrage selon la Résolution (#27137) ; Comptage (#11762, #33353, #33357) ; Source de duplication (#27601) ;
+      - repères commentés entre plans de travail (#28347) ; titre de l'onglet (#28512) ; chemin recopié dans la recherche des menus
+        (#27030) ; Rattacher au fichier (#31763).
+- [ ] Texte peint en Couleurs indexées ou Bitmap : pas enregistré dans les actions.
+- [ ] À voir sur un écran : traits de la place de départ dans les autres plans de travail (série 294).
 
 ### Version 0.45.0
 
@@ -6993,7 +7011,7 @@ la 0.37.0.
 - [x] Tracés : le tracé de travail reste choisi quand une forme devient active, série 227. Essai `workPathStaysChosen`.
 - [x] Pilotage externe de PhotoCraft : `imagine-cli serve` et `mcp`, `imagine --control`, série 215.
 - [ ] Pilotage externe, non porté : réglage des Préférences qui ouvre le port à chaque lancement, tâches de fond, boîtes et
-      clavier pilotés, pression du stylet, `ui.set`.
+      clavier pilotés, pression du stylet.
 - [x] Les 33 autres langues de PhotoCraft, série 206.
 - [ ] Langues : 2 400 à 2 840 textes sur 7 200 environ traduits (535 en hindi), le reste en anglais. Un seul des 34 textes à
       pluriel est dans les catalogues (24 langues). Qt n'a pas de
@@ -7006,7 +7024,7 @@ la 0.37.0.
       `imaginePresets` et `imagineSection` sont aussi disponibles pour les autres modules WebAssembly.
 - [ ] WebAssembly. Le délai est vérifié entre les bandes. WAMR ne peut pas interrompre un appel
       en cours et limite chaque appel à 2³¹ − 1 instructions. L’aperçu affiche le calque seul dans la boîte.
-      Les filtres dynamiques et les actions restent à prendre en charge pour ces modules.
+      Les actions restent à prendre en charge pour ces modules (filtres dynamiques : série 250).
 - [ ] Filter Factory. `rst` suit FilterFoundry, qui ne reproduit pas Filter Factory (images rst_1 à rst_6 différentes ;
       l'algorithme n'est pas connu) ; les filtres autonomes protégés de FilterFoundry (ressource OBFS chiffrée) ne
       sont pas lus ; les arguments d'une fonction sont évalués de gauche à droite (l'ordre de Filter Factory,

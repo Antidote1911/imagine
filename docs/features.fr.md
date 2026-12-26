@@ -275,7 +275,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Image › Mode : Bitmap, Niveaux de gris, Bichromie, Couleurs indexées, RVB, CMJN, Lab et Multicouche ; 8, 16 et 32 bits par
   couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB, masques de
-  fusion et couches alpha compris
+  fusion et couches alpha compris. Si le nouveau mode ne garde pas certains calques de réglage, Imagine demande s'il faut les
+  supprimer ou aplatir l'image ; une action enregistre ce choix
 - Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme, outils de retouche, filtres, texte,
   formes, objets dynamiques et modules WebAssembly sont calculés dans le mode et la profondeur du document ; seuls les
   filtres Filter Factory passent encore par 8 bits : voir [todo.md](../todo.md)
@@ -379,6 +380,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels. Glissez un repère
   pour le déplacer ou faites Alt + clic pour le supprimer. Un ajout réactive Affichage › Afficher › Comptage
   et laisse les groupes masqués. Imagine conserve les groupes dans le document et les modifications dans l'historique.
+  Les repères gardent leurs coordonnées quand l'image est recadrée, redimensionnée ou pivotée.
 - Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document ; Fichier ›
   Importation › Annotations reprend celles d'un PSD ou d'un document Imagine. Le bouton de la barre d'options
   reste enfoncé tant que le panneau est visible.
@@ -867,8 +869,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Sélection › Récupérer la sélection…** peut utiliser la luminosité de l’image composite ou une composante
   de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
   enregistrée ou le mode Masque.
-- **Échap** pendant un trait l'abandonne, sans étape d'historique. Le Pinceau sans accumulation et le Crayon, à la souris, et la
-  Forme d'historique artistique gardent le leur.
+- **Échap** pendant un trait l'abandonne, sans étape d'historique. Le Pinceau et la Gomme sans accumulation et le Crayon, à la souris,
+  et la Forme d'historique artistique gardent le leur.
 - Un jeu d'outils prédéfinis qui contient un outil inconnu d'Imagine se charge sans cet outil, et un message le nomme.
 - **Pinceau mélangeur** : une sélection à bord flou dose le trait entier, et un flux faible reste précis en 8 bits.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
@@ -980,6 +982,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Décochez cette option pour chercher les couleurs proches dans toute l’image. **Tous les calques**
   échantillonne l’image fusionnée. La sélection limite la peinture. Imagine lit les pixels par tuiles
   sans garder une copie complète de l’image en mémoire.
+- En Couleurs indexées et en Bitmap, un texte de point horizontal validé est peint dans l'image, à bords nets, et ses lettres restent sélectionnées.
 - En couleurs indexées, le Pot de peinture propose **Seuil** et **Fondu**. En mode Seuil, une couleur
   de premier plan remplit la région dès 50 % d’opacité. En dessous, le clic reste dans l’historique
   sans modifier les pixels. Pour effacer des pixels, convertissez d’abord l’image en RVB.
@@ -1808,7 +1811,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Cochez **Aligner les bords** dans la barre d’options pour caler le rendu
   d’une forme sur les pixels. Le fond et le contour s’ajustent ensemble.
   La forme garde ses points d’ancrage et ses dimensions exactes. Décochez
-  l’option pour retrouver le rendu aux coordonnées d’origine.
+  l’option pour retrouver le rendu aux coordonnées d’origine. Avec l’option, la Sélection de tracé pose une forme déplacée
+  entière sur des pixels entiers.
 - Dans **Options du contour › Plus d'options…**, réglez de 1 à 32 paires
   de tirets et d’espaces. Les valeurs sont des multiples de l’épaisseur du
   contour. Avec un contour de 4 px, un tiret de 3,5 mesure 14 px. Pour obtenir
