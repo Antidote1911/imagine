@@ -40639,4 +40639,11 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Photoshop Contours (*.shc *.SHC)</translation>
     </message>
 </context>
+<context>
+    <name>PsdFiles</name>
+    <message>
+        <source>Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu&apos;Imagine peut prendre en ce moment sur cet ordinateur.</source>
+        <translation>Reopening this file would need about %1 of memory for its pixels, more than the %2 Imagine can take on this computer right now.</translation>
+    </message>
+</context>
 </TS>

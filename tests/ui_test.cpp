@@ -65482,6 +65482,27 @@ private slots:
         }
     }
 
+    // Un PSD que la mémoire de l'ordinateur ne laisserait pas rouvrir : l'enregistrement le dit (PhotoCraft #11697)
+    void psdReopeningWarning()
+    {
+        QTemporaryDir dir;
+        const auto reset = qScopeGuard([] { psdfiles::setReadBudget(0); });
+        img::Document doc(300, 200), back(1, 1);
+        doc.addLayer("a");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {200, 30, 30, 255});
+        const QString path = dir.filePath(QStringLiteral("grand.psd"));
+        QString error;
+        QStringList notes;
+        QVERIFY2(psdfiles::write(path, doc, error, &notes), qPrintable(error));
+        QCOMPARE(notes, QStringList());
+        QVERIFY2(psdfiles::read(path, back, error), qPrintable(error));
+        psdfiles::setReadBudget(100000);
+        QVERIFY2(psdfiles::write(path, doc, error, &notes), qPrintable(error));
+        QCOMPARE(notes.size(), 1);
+        QVERIFY2(notes.first().startsWith(QStringLiteral("Rouvrir ce fichier demanderait")), qPrintable(notes.first()));
+        QVERIFY(!psdfiles::read(path, back, error)); // l'ouverture le refuse bien
+    }
+
     void psdFiles()
     {
         QTemporaryDir dir;

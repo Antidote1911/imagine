@@ -39,6 +39,7 @@ struct PsdWriteOptions {
     } thumbnail;
     std::string xmp; // Fichier › Informations ; vide : celui du fichier d'origine
     int depth = 0;
+    uint64_t* reopening = nullptr; // rend le PsdReadOptions::pixelBudget qu'il faudra pour rouvrir le fichier écrit
 };
 
 // Les premiers octets sont-ils ceux d'un PSD ou d'un PSB ?

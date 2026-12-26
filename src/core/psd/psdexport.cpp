@@ -1231,6 +1231,7 @@ bool writePsd(const Document& source, const PsdSink& sink, std::string& error, s
             big = out.file.header.big;
             Output file(sink, big ? UINT64_MAX : kMaxPsdSize - kSizeMargin);
             writeFile(file, out.file);
+            if (options.reopening) *options.reopening = pixelMemory(out.file);
             return true;
         } catch (const PsdError&) {
             if (big) throw; // une section de plus de 4 Go : seul le PSB la tient

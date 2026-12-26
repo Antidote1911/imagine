@@ -18,10 +18,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QLocale>
 
 namespace psdfiles {
 
 namespace {
+
+uint64_t fixedBudget = 0;
 
 // Image du document entier en petit (160 px au plus, sur du blanc), comme celle de PhotoCraft
 img::PsdWriteOptions::Thumbnail thumbnail(const img::Document& doc)
@@ -78,6 +81,16 @@ void tell(QStringList* notes, const std::vector<std::string>& warnings)
 
 } // namespace
 
+void setReadBudget(uint64_t bytes) { fixedBudget = bytes; }
+
+uint64_t readBudget()
+{
+    if (fixedBudget) return fixedBudget;
+    // Les pixels peuvent prendre les trois quarts de la mémoire libre, comme une grande image JPEG
+    const uint64_t free = imageio::availableMemory(), least = img::PsdReadOptions().pixelBudget;
+    return free && sizeof(void*) == 8 ? std::max(least, free - free / 4) : least;
+}
+
 img::PsdReadOptions layerReadOptions()
 {
     img::PsdReadOptions options;
@@ -106,8 +119,7 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
     const QDateTime metadata = file.fileTime(QFileDevice::FileMetadataChangeTime);
     // Lu par morceaux, de plusieurs fils : un document de plusieurs gigaoctets ne passe pas entier en mémoire
     auto options = layerReadOptions();
-    // Les pixels peuvent prendre les trois quarts de la mémoire libre, comme une grande image JPEG
-    if (const uint64_t free = imageio::availableMemory(); free && sizeof(void*) == 8) options.pixelBudget = std::max(options.pixelBudget, free - free / 4);
+    options.pixelBudget = readBudget();
     options.unchanged = [&] {
         return modified == file.fileTime(QFileDevice::FileModificationTime) && metadata == file.fileTime(QFileDevice::FileMetadataChangeTime);
     };
@@ -139,6 +151,8 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     if (preview.value_or(prefs.imagePreviews != 1)) options.thumbnail = thumbnail(doc);
     // Le paquet du fichier d'origine, avec les seuls champs que Fichier › Informations a changés
     options.xmp = img::documentXmp(doc);
+    uint64_t reopening = 0;
+    options.reopening = &reopening;
     std::string why;
     std::vector<std::string> warnings;
     const bool ok = filebands::save(path, error, [&](const img::FileSink& sink) {
@@ -148,6 +162,12 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     });
     if (!ok) return false;
     tell(notes, warnings);
+    // Un fichier qu'Imagine refuserait de rouvrir : le dire maintenant (PhotoCraft #11697)
+    if (const uint64_t budget = readBudget(); notes && reopening > budget) {
+        const QLocale locale;
+        *notes << QCoreApplication::translate("PsdFiles", "Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu'Imagine peut prendre en ce moment sur cet ordinateur.")
+                      .arg(locale.formattedDataSize(static_cast<qint64>(reopening)), locale.formattedDataSize(static_cast<qint64>(budget)));
+    }
     return true;
 }
 

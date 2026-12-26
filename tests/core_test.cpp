@@ -37473,6 +37473,29 @@ static void testPsdDamaged()
     CHECK(!readPsd(readFixture("psd/ressources.psd"), d, error, nullptr, tight));
 }
 
+// La mémoire annoncée à l'écriture est celle que l'ouverture demandera, à l'octet près (PhotoCraft #11697)
+static void testPsdReopeningMemory()
+{
+    using namespace img;
+    std::string error;
+    for (const char* name : {"psd/multicouche.psd", "psd/indexe.psd", "psd/ressources.psd", "psd/gen_rgb8.psb", "psd/objet_style.psd"})
+        for (const bool big : {false, true}) {
+            Document d(1, 1);
+            CHECK(readPsd(readFixture(name), d, error));
+            uint64_t need = 0;
+            PsdWriteOptions options;
+            options.big = big;
+            options.reopening = &need;
+            const auto bytes = writePsd(d, error, nullptr, options);
+            CHECK(!bytes.empty() && need > 0);
+            PsdReadOptions read;
+            read.pixelBudget = need;
+            CHECK(readPsd(bytes, d, error, nullptr, read));
+            read.pixelBudget = need - 1;
+            CHECK(!readPsd(bytes, d, error, nullptr, read));
+        }
+}
+
 // Remet à zéro le pic de mémoire du programme (Linux) ; faux ailleurs, où il ne se mesure pas
 static bool resetMemoryPeak()
 {
@@ -50678,6 +50701,7 @@ static void testFrequencySeparation()
     X(testPsdKeptMerged) \
     X(testPsdRleOverflow) \
     X(testPsdDamaged) \
+    X(testPsdReopeningMemory) \
     X(testPsdStreamed) \
     X(testFilesByBands) \
     X(testCopyFile) \

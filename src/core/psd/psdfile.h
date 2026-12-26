@@ -155,6 +155,7 @@ enum class ReadMode { Document, MergedOnly };
 File parseFile(View data, ReadMode mode = ReadMode::Document);
 // source reste à garder tant que le File sert : les pixels n'y sont lus qu'à la demande
 File parseFile(const PsdSource& source, ReadMode mode = ReadMode::Document);
+uint64_t pixelMemory(const File& f); // que ses pixels prendront une fois ouverts (psdimport.cpp)
 Bytes writeFile(const File& f);
 class Output;
 void writeFile(Output& out, const File& f);

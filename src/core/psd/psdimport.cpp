@@ -72,9 +72,11 @@ bool mergedNeeded(const File& f)
 
 bool zipped(uint16_t compression) { return compression == static_cast<uint16_t>(Compression::Zip) || compression == static_cast<uint16_t>(Compression::ZipPrediction); }
 
+} // namespace
+
 // Mémoire des pixels, d'après les seuls en-têtes : un petit fichier peut annoncer des calques immenses (PhotoCraft,
 // psd_budget). Les motifs ont leur propre plafond (parsePatterns).
-uint64_t estimate(const File& f)
+uint64_t pixelMemory(const File& f)
 {
     const Header& h = f.header;
     const uint64_t sample = static_cast<uint64_t>(h.depth + 7) / 8;
@@ -109,6 +111,8 @@ uint64_t estimate(const File& f)
     }
     return kept + work;
 }
+
+namespace {
 
 class Reading {
 public:
@@ -882,7 +886,7 @@ static void noteAside(Import& in)
         in.warn(arg(translate("core", "Des données du document en ordre Intel n'ont pas pu être lues et ne seront pas enregistrées (%1)."), keys(in.file.aside)));
 }
 
-uint64_t pixelsNeeded(View data) { return estimate(parseFile(data)); }
+uint64_t pixelsNeeded(View data) { return pixelMemory(parseFile(data)); }
 
 bool mergedHasAlpha(const File& f)
 {
@@ -966,7 +970,7 @@ template <class Data> static bool readDocument(const Data& data, Document& doc, 
     std::vector<std::string> notes;
     try {
         const File file = parseFile(data);
-        const uint64_t need = estimate(file);
+        const uint64_t need = pixelMemory(file);
         if (need > options.pixelBudget) throw PsdError(translate("core", "les pixels du fichier demandent trop de mémoire"));
         Document d(file.header.width, file.header.height);
         Import in{file, d, {}, options, notes, options.pixelBudget - need, {}, false, {}};
