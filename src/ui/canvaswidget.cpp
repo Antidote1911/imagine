@@ -2911,7 +2911,11 @@ void CanvasWidget::updateCursorShape()
     else if (const auto stand = tools_->tool != Tool::Move && drag_ == Drag::None && moveStandIn(held) ? standInCursor(precise, held) : std::nullopt) setCursor(*stand);
     else if (tools_->tool == Tool::Move)
         setCursor(paintcursors::arrowWithIcon(QLatin1String(toolInfo(Tool::Move).icon), devicePixelRatioF())); // la pointe de la flèche vise (PhotoCraft #16819)
-    else if (tools_->tool == Tool::Count) setCursor(countCursor(countAt(lastPos_).has_value(), mods_ & Qt::AltModifier));
+    else if (tools_->tool == Tool::Count) {
+        // Pendant le glisser, le pointeur garde le sens de l'appui
+        const bool held = drag_ == Drag::Count;
+        setCursor(countCursor(held ? countDrag_.first >= 0 : countAt(lastPos_).has_value(), !held && (mods_ & Qt::AltModifier)));
+    }
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
     else if (tools_->tool == Tool::Frame) frameCursor(lastPos_);
     else if (tools_->tool == Tool::PerspectiveCrop && drag_ == Drag::None) perspectiveCursor(lastPos_);
@@ -4324,14 +4328,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             updateCursorShape();
             return;
         }
-        if (hit) {
-            countDrag_ = *hit;
+        if (hit || !(mods & Qt::AltModifier)) { // le repère neuf se pose au relâchement, là où est le pointeur (PhotoCraft #33322)
+            countDrag_ = hit.value_or(std::pair{-1, -1});
             drag_ = Drag::Count;
-            return;
-        }
-        if (!(mods & Qt::AltModifier)) {
-            session_->addCount(countPixel(docPos));
-            emit showCountsRequested();
+            lastPos_ = pos;
         }
         updateCursorShape();
         return;
@@ -6562,7 +6562,11 @@ void CanvasWidget::pointerRelease()
         noteDrag_ = -1;
         break;
     case Drag::Count:
-        session_->moveCount(countDrag_.first, countDrag_.second, countPixel(toDoc(lastPos_)));
+        if (countDrag_.first >= 0) session_->moveCount(countDrag_.first, countDrag_.second, countPixel(toDoc(lastPos_)));
+        else {
+            session_->addCount(countPixel(toDoc(lastPos_)));
+            emit showCountsRequested();
+        }
         countDrag_ = {-1, -1};
         updateCursorShape();
         break;
@@ -9169,7 +9173,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -9458,9 +9462,7 @@ void CanvasWidget::paintCounts(QPainter& p)
             p.drawEllipse(c, radius, radius);
             const QPointF at = c + QPointF(radius + 2, -1 - descent);
             const QString number = QString::number(i + 1);
-            p.setPen(QColor(0, 0, 0, 153));
-            p.drawText(at + QPointF(1, 1), number);
-            p.setPen(QColor(138, 191, 255));
+            p.setPen(color); // la couleur du groupe, sans ombre (PhotoCraft #33359)
             p.drawText(at, number);
         }
     }
@@ -10091,6 +10093,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         drag_ = Drag::None;
         updateCursorShape();
         update();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Count) { // ni repère posé ni repère déplacé (PhotoCraft #33322)
+        drag_ = Drag::None;
+        countDrag_ = {-1, -1};
+        updateCursorShape();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Patch) {

@@ -1163,7 +1163,7 @@ public:
         update();
     }
 private:
-    std::pair<int, int> countDrag_{-1, -1};
+    std::pair<int, int> countDrag_{-1, -1}; // {-1, -1} : un repère neuf, posé au relâchement
     img::Mask::Op quickOp_ = img::Mask::Op::Replace;
     bool paintCursorBlocked() const;
     std::pair<bool, bool> pixelLocks() const; // Tout verrouiller, Verrouiller les pixels : sur le calque actif ou un groupe autour

@@ -9952,6 +9952,22 @@ private slots:
         click({104.2, 74.6}, Qt::AltModifier);
         QCOMPARE(s->countTotal(), 1);
         QCOMPARE(groups[0].points[0], (img::PointF{111.5f, 74.5f}));
+        // Un repère neuf se pose au relâchement, là où est le pointeur, en une étape ; Échap y renonce, comme à un
+        // déplacement (PhotoCraft #33322)
+        const int steps = s->history().index();
+        send(QEvent::MouseButtonPress, {20.5, 20.5});
+        QCOMPARE(s->countTotal(), 1);
+        send(QEvent::MouseButtonRelease, {40.8, 30.2});
+        QCOMPARE(s->countTotal(), 2);
+        QCOMPARE(groups[0].points[1], (img::PointF{40.5f, 30.5f}));
+        QCOMPARE(s->history().index(), steps + 1);
+        for (const QPointF from : {QPointF(20.5, 60.5), QPointF(40.5, 30.5)}) {
+            send(QEvent::MouseButtonPress, from);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            send(QEvent::MouseButtonRelease, {60.5, 80.5});
+            QCOMPARE(s->history().index(), steps + 1);
+        }
+        s->undo();
         send(QEvent::MouseMove, {150.0, 74.5});
         const auto add = canvas->cursor().pixmap().cacheKey();
         send(QEvent::MouseMove, {111.5, 74.5});
@@ -9975,14 +9991,16 @@ private slots:
         const QPoint centre = canvas->fromDoc({111.5, 74.5}).toPoint();
         const auto image = render();
         QCOMPARE(image.pixelColor(centre), QColor(Qt::red));
-        bool blue = false, shadow = false;
+        bool number = false;
+        int other = 0;
         for (int y = -32; y < 0; ++y)
             for (int x = 5; x < 32; ++x) {
                 const auto color = image.pixelColor(centre + QPoint(x, y));
-                blue |= color.alpha() > 200 && color.blue() > color.red();
-                shadow |= color.alpha() > 40 && color.blue() == 0 && color.red() == 0;
+                number |= color.alpha() > 200 && color.red() > 200;
+                other += color.alpha() > 40 && (color.blue() > 8 || color.red() < 200);
             }
-        QVERIFY(blue && shadow);
+        QVERIFY(number); // de la couleur du groupe, sans ombre (PhotoCraft #33359)
+        QCOMPARE(other, 0);
         show->trigger();
         QCOMPARE(render().pixelColor(centre).alpha(), 0);
         s->editCountGroup([](img::CountGroup& g) { g.visible = false; }, QStringLiteral("Masquer"));
