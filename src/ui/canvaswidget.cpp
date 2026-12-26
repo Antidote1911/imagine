@@ -4493,6 +4493,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         strokeEnd_.reset();
         {
             const QScopedValueRollback<bool> connecting(connecting_, true);
+            // La ligne part avec l'inclinaison où le stylet a fini, comme avec sa pression ; la rotation est celle du clic (PhotoCraft #28524)
+            const QScopedValueRollback<img::PenPose> pose(pose_);
+            pose_.tiltX = from.tiltX;
+            pose_.tiltY = from.tiltY;
             pointerPress(fromDoc(from.at), from.pressure, button, mods & ~Qt::ShiftModifier, eraserTip);
         }
         lastPos_ = pos;
@@ -4934,7 +4938,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         emit message(tr("Le remplacement de couleur nécessite toutes les composantes de l'image composite."));
         return;
     }
-    strokeEnd_ = StrokePoint{docPos, pressure};
+    strokeEnd_ = StrokePoint{docPos, pressure, pose_.tiltX, pose_.tiltY};
     strokeStepsBack_ = session_->history().stepsBack();
     strokeBreaks_ = tools_->lineBreaks;
     if (tools_->retouching() && !eraserTip) {
@@ -5665,7 +5669,7 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
 {
     if (art_ && artHold_) {
         artHold({x, y, p});
-        strokeEnd_ = StrokePoint{QPointF(x, y), p};
+        strokeEnd_ = StrokePoint{QPointF(x, y), p, pose.tiltX, pose.tiltY};
         return;
     }
     dropTail();
@@ -5679,7 +5683,7 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
     if (mixer_) session_->notifyPixels(toQRect(mixerStep([ms](img::MixerStroke& m) { return m.advanceTime(ms); })));
     if (heal_ && heal_->remove) update(); // l'incrustation grandit avec le trait
-    strokeEnd_ = StrokePoint{QPointF(x, y), p};
+    strokeEnd_ = StrokePoint{QPointF(x, y), p, pose.tiltX, pose.tiltY};
     if (cloneOffset_) update();
 }
 

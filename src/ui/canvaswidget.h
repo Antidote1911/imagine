@@ -1603,6 +1603,7 @@ private:
     struct StrokePoint {
         QPointF at;
         double pressure = 1;
+        float tiltX = 0, tiltY = 0; // l'inclinaison du stylet, 0 pour une souris
     };
     // « Effacement automatique » du Crayon : une suite de Maj + clics garde la couleur du premier trait, tant que la cible,
     // les couleurs et les échantillons ne changent pas (PhotoCraft, PencilAutoEraseChain)

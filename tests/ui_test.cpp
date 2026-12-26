@@ -75919,9 +75919,9 @@ private slots:
         if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/pose.png"));
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(150.5, 50.5));
         QVERIFY(alpha(158, 50) == 255 && alpha(164, 50) == 0);
-        const auto pen = [&](double x, double y, float pressure, float tiltX) {
+        const auto pen = [&](double x, double y, float pressure, float tiltX, Qt::KeyboardModifiers mods = {}) {
             for (QEvent::Type type : {QEvent::TabletPress, QEvent::TabletRelease}) {
-                QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), at(x, y), canvas->mapToGlobal(at(x, y)), pressure, tiltX, 0, 0, 0, 0, {},
+                QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), at(x, y), canvas->mapToGlobal(at(x, y)), pressure, tiltX, 0, 0, 0, 0, mods,
                                    Qt::LeftButton, type == QEvent::TabletPress ? Qt::LeftButton : Qt::NoButton);
                 QApplication::sendEvent(canvas, &event);
             }
@@ -75937,6 +75937,10 @@ private slots:
         b.shapeDynamics.roundness.control = img::BrushControl::PenTilt;
         pen(50.5, 140.5, 1, 60);
         QVERIFY(alpha(50, 140) == 255 && alpha(50, 156) == 0);
+        // La ligne du Maj + clic part avec l'inclinaison où le stylet a fini, droite ici, et finit avec celle du clic (PhotoCraft #28524)
+        pen(60.5, 40.5, 1, 0);
+        pen(200.5, 40.5, 1, 60, Qt::ShiftModifier);
+        QVERIFY(alpha(90, 54) == 255 && alpha(200, 56) == 0);
         // Echelle d'inclinaison : seulement quand l'inclinaison pilote la taille
         panel->refresh();
         QVERIFY(!spin("tiltScale")->isEnabled());
