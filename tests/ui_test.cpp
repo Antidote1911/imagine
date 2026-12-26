@@ -231,6 +231,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QScopeGuard>
@@ -661,11 +662,24 @@ static img::Document copyProbe(int n)
     return d;
 }
 
+// Le curseur du système reste où un essai précédent l'a mis : quand une boîte se ferme, Qt en tire un survol tardif de la vue.
+// Seul le survol que l'essai envoie lui-même passe
+class SystemPointerMute : public QObject {
+public:
+    explicit SystemPointerMute(QObject* view) { view->installEventFilter(this); }
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        return !own && (e->type() == QEvent::MouseMove || e->type() == QEvent::Enter || e->type() == QEvent::Leave || e->type() == QEvent::HoverMove);
+    }
+    bool own = false;
+};
+
 // L'image de la vue, tuile par tuile, et de quoi survoler et cliquer sans passer par le curseur du système
 struct ResultPreview {
     MainWindow& w;
     CanvasWidget* canvas;
     Session* s = canvas->session();
+    std::shared_ptr<SystemPointerMute> mute = std::make_shared<SystemPointerMute>(canvas);
     using Picture = std::map<quint64, std::vector<uint8_t>>;
     Picture picture() const
     {
@@ -688,11 +702,19 @@ struct ResultPreview {
     {
         const bool press = type == QEvent::MouseButtonPress;
         QMouseEvent e(type, p, canvas->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, press ? Qt::LeftButton : Qt::NoButton, mods);
+        const QScopedValueRollback<bool> own(mute->own, true);
         QCoreApplication::sendEvent(canvas, &e);
     }
     void enter(QPointF p) const
     {
         QEnterEvent e(p, p, canvas->mapToGlobal(p));
+        const QScopedValueRollback<bool> own(mute->own, true);
+        QCoreApplication::sendEvent(canvas, &e);
+    }
+    void leave() const
+    {
+        QEvent e(QEvent::Leave);
+        const QScopedValueRollback<bool> own(mute->own, true);
         QCoreApplication::sendEvent(canvas, &e);
     }
     QPointF view(QPointF doc) const { return canvas->viewRotation().map(canvas->fromDoc(doc)); }
@@ -708,8 +730,6 @@ struct ResultPreview {
         const bool modified = s->isModified();
         const uint64_t changes = s->changes();
         if (!QTest::qWaitFor([&] { return canvas->brushResultShown(); }, 8000)) return QStringLiteral("pas d'aperçu");
-        // Machine chargée : une mise en page tardive déplace la vue sous la souris, et l'aperçu ne suit qu'à l'image suivante
-        if (view(doc) != at) return check(doc, paints, mods);
         const Picture seen = picture();
         const QImage drawn = drawing();
         for (int i = 0; i < before.layerCount(); ++i)
@@ -14678,8 +14698,7 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return canvas->brushResultShown(); }, 3000));
         {
             const ResultPreview::Picture shown = t.picture();
-            QEvent leave(QEvent::Leave);
-            QCoreApplication::sendEvent(canvas, &leave);
+            t.leave();
             QVERIFY(shown == t.picture());
         }
         // Pinceau mélangeur : la charge ne bouge pas avant le clic
@@ -14890,8 +14909,7 @@ private slots:
         t.enter(at);
         t.send(QEvent::MouseMove, at + QPointF(1, 0));
         const ResultPreview::Picture plain = [&] {
-            QEvent leave(QEvent::Leave);
-            QCoreApplication::sendEvent(canvas, &leave);
+            t.leave();
             return t.picture();
         }();
         const auto shows = [&] {
@@ -14906,8 +14924,7 @@ private slots:
         };
         QVERIFY(shows());
         // Le pointeur sort
-        QEvent leave(QEvent::Leave);
-        QCoreApplication::sendEvent(canvas, &leave);
+        t.leave();
         QVERIFY(!canvas->brushResultShown() && t.picture() == plain);
         QVERIFY(stays());
         // Un panoramique, puis un clic : rien avant que le pointeur bouge
