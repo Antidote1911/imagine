@@ -2874,8 +2874,8 @@ void CanvasWidget::updateCursorShape()
     else if ((spaceDown_ || tools_->tool == Tool::Hand) && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
     else if (drag_ == Drag::None && !isTransforming() && (altPicks(tools_->tool, held) || shapeAltPicks(lastPos_, held) ||
-             // Alt + clic y prélève aussi une couleur (PhotoCraft #20043)
-             (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (held & Qt::AltModifier) && !(held & Qt::ControlModifier)))) {
+             // Alt + clic y prélève aussi une couleur (PhotoCraft #20043, #31615)
+             (tools_->tool == Tool::AdjustmentBrush && (held & Qt::AltModifier) && !(held & Qt::ControlModifier)))) {
         if ((held & Qt::ShiftModifier) && !ToolState::shapeTool(tools_->tool)) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
         // Précis choisi dans les préférences : la cible de la Pipette ; la croix quand c'est Verr. maj (PhotoCraft #28263)
         else if (precise) setCursor(extras_.prefs.otherCursors == 1 ? paintcursors::sampleTarget(devicePixelRatioF()) : paintcursors::cross(devicePixelRatioF()));
@@ -4342,8 +4342,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (tools_->tool == Tool::AdjustmentBrush) {
         // Pinceau de réglage : « Choisir un objet » prend un clic ou un rectangle ; sinon le trait peint le masque d'un
         // calque de réglage (le suivant du même réglage, ou un nouveau)
-        if (tools_->adjustmentBrush.chooseObject && (mods & Qt::AltModifier)) {
-            // Alt + clic : prélève la couleur de premier plan (le gris du masque s'il est ciblé) et le bouton reste (PhotoCraft #20043)
+        if ((mods & Qt::AltModifier) && !(mods & Qt::ControlModifier)) {
+            // Alt + clic : prélève la couleur de premier plan (le gris du masque s'il est ciblé), avec ou sans « Choisir un objet »,
+            // qui reste tel quel (PhotoCraft #20043, #31615)
             const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
             if (session_->editingMask() && !session_->editingFilterMask() && session_->docRect().contains(at)) {
                 const int gray = session_->chosenMask()->value(at.x(), at.y());
