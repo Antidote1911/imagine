@@ -37,6 +37,7 @@ namespace paintcursors {
 // Écarts et longueurs de PhotoCraft
 inline constexpr double kCentreArm = 3;     // bras de la croix au centre d'une pointe
 inline constexpr double kSmallTip = 3;      // une pointe plus étroite reçoit quatre bras autour d'elle
+inline constexpr double kSmallRoundTip = 5; // de même en Pointe normale pour une pointe ronde, sans angle ni aplatissement
 inline constexpr double kSmallTipGap = 5;   // vide entre la petite pointe et ses bras
 inline constexpr double kSmallTipArm = 5;   // longueur de ces bras
 inline constexpr double kSmallTipDot = 0.5; // rayon du plus petit point montré

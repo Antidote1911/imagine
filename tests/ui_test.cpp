@@ -13935,9 +13935,9 @@ private slots:
         QVERIFY(alphaAt(3) < 40 && alphaAt(7) > 200 && alphaAt(-7) > 200 && alphaAt(0, 7) > 200 && alphaAt(0, -7) > 200);
         QVERIFY(alphaAt(12) < 40);
         shot("petite-pointe");
-        // La limite, en points d'écran (PhotoCraft #25432) : une pointe douce passe aux bras à 3 points de taille en Pointe
-        // normale, à 3 points d'anneau tracé en Pointe pleine taille (2 px à 100 %) ; une pointe nette de 3 points garde
-        // son anneau
+        // La limite, en points d'écran : en Pointe normale, une pointe ronde, douce ou nette, passe aux bras sous 5 points de
+        // taille (PhotoCraft #28576) ; aplatie, sous 3. En Pointe pleine taille, une douce y passe à 3 points d'anneau tracé
+        // (2 px à 100 %) et une nette de 3 points garde son anneau (#25432)
         {
             const double before = canvas->zoom();
             const auto arms = [&](int painting, double size, float hardness, double at) {
@@ -13948,12 +13948,16 @@ private slots:
                 return alphaAt(9) > 200 && alphaAt(-9) > 200 && alphaAt(0, 9) > 200;
             };
             QVERIFY(arms(2, 3, 0, 1));
-            QVERIFY(!arms(2, 4, 0, 1) && !arms(2, 5, 0, 1));
+            QVERIFY(arms(2, 4, 0, 1) && !arms(2, 5, 0, 1));
+            QVERIFY(arms(2, 6, 1, 0.5) && arms(2, 8, 1, 0.5) && !arms(2, 10, 1, 0.5) && arms(2, 1, 1, 3) && !arms(2, 2, 1, 3));
+            b.roundness = 0.5f;
+            QVERIFY(!arms(2, 4, 1, 1));
+            b.roundness = 1;
             QVERIFY(arms(3, 2, 0, 1));
             QVERIFY(!arms(3, 3, 0, 1));
             QVERIFY(!arms(2, 3, 0, 2) && !arms(3, 2, 0, 2));
             QVERIFY(arms(2, 6, 0, 0.5) && arms(3, 4, 0, 0.5));
-            QVERIFY(!arms(2, 3, 1, 1) && !arms(3, 3, 1, 1));
+            QVERIFY(arms(2, 3, 1, 1) && arms(2, 4, 1, 1) && !arms(2, 5, 1, 1) && !arms(3, 3, 1, 1));
             QVERIFY(arms(2, 2, 1, 1));
             canvas->zoomTo(before, mid);
             b.hardness = 1;

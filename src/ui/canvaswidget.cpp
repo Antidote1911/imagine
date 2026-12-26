@@ -1971,10 +1971,13 @@ QPainterPath CanvasWidget::brushCursorOutline(double& diameter, bool full, doubl
     diameter = block ? 16.0 : std::max(2 * paintcursors::kSmallTipDot, (ring ? 2 * ringRadius : tipPlace.size) * zoom_);
     double radius = diameter / 2;
     // La taille de la forme décide, pas seulement l'anneau : celui d'une pointe douce est bien en dedans d'elle
-    // Une pointe ronde douce passe aux quatre bras dès 3 points, limite comprise (3 px en Pointe normale, 2 px en Pointe
-    // pleine taille à 100 %) ; une pointe nette de 3 points garde son anneau (PhotoCraft #25432)
+    // En Pointe normale, une pointe ronde, douce ou nette, passe aux quatre bras sous 5 points de taille (PhotoCraft #28576).
+    // En Pointe pleine taille, une pointe douce y passe dès 3 points d'anneau, limite comprise (2 px à 100 %) ; une pointe nette
+    // de 3 points garde son anneau (PhotoCraft #25432)
     const double reach = std::max(radius, b.size * zoom_ / 2);
-    small = !block && (ring && b.hardness < 1 ? reach <= paintcursors::kSmallTip / 2 + 1e-6 : reach < paintcursors::kSmallTip / 2);
+    small = !block && (ring && upright && !full ? b.size * zoom_ < paintcursors::kSmallRoundTip - 1e-6
+                       : ring && b.hardness < 1 ? reach <= paintcursors::kSmallTip / 2 + 1e-6
+                                                : reach < paintcursors::kSmallTip / 2);
     extent = radius;
     QTransform place;
     QPainterPath outline;
