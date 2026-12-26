@@ -74,6 +74,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
+- Quand les onglets ne tiennent pas, un bouton au bout de la barre donne la liste des documents.
+- Les groupes d'outils s'ouvrent au survol. Pour l'éviter : Préférences › Outils › « Afficher les groupes d’outils au survol dans la barre d’outils ».
 - La flèche de la barre d’outils permet de choisir une ou deux colonnes ; à deux, les carrés de couleur sont plus grands. Si la fenêtre est trop basse, des colonnes supplémentaires apparaissent jusqu’à ce que la hauteur suffise.
 - Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
@@ -946,6 +948,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les courbes de réponse ne sont pas gardées dans ce format.
 - Le panneau Formes propose aussi les groupes Formes sèches, Formes humides et Formes à effets spéciaux.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
+  Il gère aussi les contours et importe les fichiers `.shc` de Photoshop.
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Texture, Forme double, Dynamique de la couleur, Transfert et Pose du pinceau, avec un aperçu du trait.
   Le cadenas d'une section garde ses réglages quand vous changez de forme. Protéger la texture garde le même motif d'une forme à l'autre.
   Le bouton de courbe à côté de **Contrôle** règle la réponse à la pression, à l'inclinaison ou au fondu.
@@ -1896,10 +1899,15 @@ prend ses valeurs de départ. Les complétions et les pages de manuel sont insta
     imagine-cli run photo.png --cmd filter.blur.gaussianBlur --params '{"radius":2}' --out flou.png
     imagine-cli run photo.png --cmd filter.filterGallery --params '{"list":true}'
     imagine-cli batch --actions web.atn --action Réduire --in photos --out web --format jpg
+    imagine-cli convert affiche.psd affiche.pdf --pdf-standard x4-2008 --pdf-bleed-mm 3
 
-L'avant-dernière ligne montre les effets de la Galerie de filtres ; chacun se joue aussi par `filter.gallery.EFFET`.
+`--params '{"list":true}'` montre les effets de la Galerie de filtres ; chacun se joue aussi par `filter.gallery.EFFET`.
 
 Avec l'AppImage, un lien nommé `imagine-cli` vers le fichier lance la ligne de commande.
+
+Pour un PDF/X, `--pdf-output-profile` choisit le profil de l'imprimeur et `--pdf-keep-colors` garde celui du document.
+Dans `imagine-cli run`, `file.saveAs` refuse un type qui ne garde pas tout le document. Ajoutez `--allow-loss`, ou employez
+`file.saveACopy`.
 
 ### Piloter Imagine depuis un autre programme
 
@@ -2104,6 +2112,7 @@ assistant.
   compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
   pointeur et le glisser déplace les deux vues ensemble. « 100 % » montre les pixels du fichier.
   Un double-clic ajuste l’image à la vue. Ces commandes ne modifient pas l’exportation.
+  Dans un document à plusieurs plans de travail, cochez ceux à écrire. Chacun a son fichier, à son nom.
 - En **WebP**, décochez **Sans perte** pour régler la qualité de 1 à 100.
   Le réglage 100 peut encore modifier les couleurs. Utilisez **Sans perte** pour
   les conserver. L’aperçu montre le fichier relu à la taille choisie.
@@ -2135,6 +2144,8 @@ assistant.
 - Dans **Fichier › Exportation**, les commandes **Calques vers fichiers**, **Compositions de calques vers
   fichiers** et **Plans de travail vers fichiers** proposent BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 et PNG-24.
   Chaque commande mémorise ses réglages de format.
+  **Compositions de calques vers fichiers** règle aussi la transparence et l'entrelacement du PNG-24, le BMP en 24 ou 32 bits,
+  le codage ZIP ou JPEG du PDF et la compatibilité du PSD.
   - **PNG-8** écrit un fichier `.png` avec une palette de 256 couleurs au maximum. Vous pouvez activer
     l’entrelacement et la transparence. Les pixels à moins de 50 % d’opacité deviennent alors transparents.
     Les autres sont mélangés à du blanc. Sans transparence, le fond est blanc. Un document en Couleurs indexées

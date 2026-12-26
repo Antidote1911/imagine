@@ -181,8 +181,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - repères par plan de travail (#26787, #27081), place de départ (#28344), poignées de Déplacement (#28324) ;
       - texte : vrais gras et italique (#28584), styles (#27586, #27590, #31495), première ligne sans « d » (#27108) ;
       - Dupliquer vers un plan de travail (#27138), annotations d'un PDF (#11796), tracé de détourage non ASCII (#29188).
-- [ ] Reste de la série 276 : Exporter sous par plan de travail
-      (#18695), compositions vers fichiers (#13949).
 - [ ] À voir sur un écran : poignées de Déplacement, repères de plan, plumes avec Ctrl+Alt (série 276).
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, interface, série 277 :
       - documents : barre d'état par volet (#28304), ancrage des fenêtres flottantes (#26018), titre au survol (#27795) ;
@@ -192,9 +190,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Calculs : calques sans pixels, Source 2 (#14520) ;
       - Préférences : recherche, groupes, interpolation (#25898, #26014, #25919) ; carte d'outil après 1,2 s (#28434) ;
       - Gestionnaire de paramètres prédéfinis : Outils (#26023) ; Rechercher (#26536).
-- [ ] Reste de la série 277 : liste de débordement des onglets (#27808), largeur d'un panneau ancré (#28298), table des disques
-      (#25980), Paramètres avancés du processeur graphique (#25956), type Contours (#26023), profil de l'écran dans la couleur
-      prise hors de l'image, contour progressif nul gardé par outil.
 - [ ] À voir sur un écran : anneau de la Pipette, Pipette vers une autre fenêtre, plein écran avec barre de menus (série 277).
 - [x] Même liste, second lot, série 278 :
       - fermeture (#27768, #27772), bruit hors bornes (#27299), Dernier filtre et Camera Raw (#27219), dégradé en CMJN (#28529, #28532) ;
@@ -208,10 +203,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Bitmap avec le motif courant (#29013), Ctrl+Alt au lancement (#25984), Plume avec Ctrl (#24011), Lab sans profil (#27848),
         noyau décimal (#27929), menu du vide de la barre d'onglets (#27776), espaces de travail de l'utilisateur en tête (#29132).
 - [ ] Reste de la série 278 : une ligature ne se coupe pas ; pas de césure en vertical ni de droite à gauche ; Justifier tout étire
-      les lettres après une tabulation sans espace ; Température et Teinte sans effet en 32 bits et hors RVB ; la Dispersion liée à
-      un calque d'un document CMJN ou Lab lit le rouge et le vert de l'image affichée ; `imagine-cli` écrit toujours un PDF ordinaire et ne refuse
-      pas un type qui perd ; Ctrl+Alt au lancement : X11 et Windows seulement ; #28430, #27419, #29163, Camera Raw (#29129,
-      #31103, #32312).
+      les lettres après une tabulation sans espace ; la Dispersion liée à un calque d'un document CMJN ou Lab lit le rouge et le
+      vert de l'image affichée ; Ctrl+Alt au lancement : X11 et Windows seulement.
 - [ ] À vérifier : un PDF/X chez un imprimeur ou dans un contrôle en amont (série 278).
 - [x] Masques (idées d'Affinity, `affinity.md` §3 et §4), série 279 :
       - panneau Couches : une ligne par masque de fusion du calque actif ; `imagine-cli info` décrit les masques multiples,
@@ -232,7 +225,19 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Faire correspondre la rotation garde la place de chaque image (#28288) ;
       - En savoir plus dans la question de pixellisation (#28508).
 - [ ] Déformation d'un fichier de PhotoCraft faite sur une autre boîte que celle des pixels : boîte non retrouvée.
-- [ ] Formes : elles s'aimantent encore aux autres calques et aux bords du document (PhotoCraft #16864, #19816 : non).
+- [x] Restes des séries 276 à 278, série 282 :
+      - Exporter sous : plans de travail à cocher, un fichier pour chacun (#18695) ;
+      - Compositions de calques vers fichiers : options de chaque type (#13949, #13948, #13953) ;
+      - liste des onglets qui débordent (#27808), taille d'un panneau ancré (#28298), type Contours et fichiers .shc (#26023) ;
+      - `imagine-cli` : PDF/X, et `file.saveAs` refuse une perte sans `--allow-loss` ;
+      - une forme dessinée ne s'aimante ni aux calques ni aux bords (#16864, #19816) ;
+      - groupes d'outils au survol (#28430), raisons du panneau Réglages (#27419), carte graphique nommée (#25956) ;
+      - Camera Raw : la couleur et le détail repartent de l'image d'après les tons (#32312).
+- [x] Écartés (série 282) : choix du moteur et de la carte graphique (OpenGL seul), profil de l'écran pour la Pipette (elle lit les documents),
+  film de Camera Raw (#31103), Température et Teinte en 32 bits et hors RVB (PhotoCraft non plus).
+- [ ] Reste : table des disques (#25980) ; flèche Bas dans le volet des outils ; panneau Réglages grisé pendant une transformation.
+- [ ] À voir sur un écran : volet des outils au survol (Wayland, X11, Windows), liste des onglets, panneaux ancrés (série 282).
+- [ ] À vérifier : un `.shc` de Photoshop (série 282).
 - [ ] À vérifier : un PSD de Photoshop avec une déformation sur un objet dynamique tourné (série 280).
 - [x] PhotoCraft, peinture (`286535521e` à `a32853ca32`), série 281 : bruit de la Courbe de transfert de dégradé dosé par la pente en 8 bits, Noir et blanc
   refusé hors RVB, Dilater en octogone, Crayon net avec une Forme double, modes de fusion du Pinceau et du Crayon en RVB 32 bits, gris du mode Masque en

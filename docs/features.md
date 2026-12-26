@@ -68,6 +68,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
   **Panel Menus** lets you assign keys to the commands in the panel menus.
+- When the tabs do not fit, a button at the end of the bar lists the documents.
+- Tool groups open on hover. To turn this off: Preferences › Tools › "Show Tool Groups on Hover in the Toolbar".
 - Use the toolbar arrow to choose one or two columns; the colour swatches are larger in two. Short windows temporarily show extra columns so the bottom buttons stay within reach.
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
@@ -167,7 +169,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Each workspace remembers whether its options bar is shown.
 - Preferences › Interface › Border: a drop shadow, a one-pixel black line or nothing around the image.
 - The **Preferences** search can show every setting it finds and outlines the one you choose.
-- The **Preset Manager** also organizes tool presets.
+- The **Preset Manager** also organizes tool presets and contours, and imports Photoshop `.shc` files.
 - Hold Ctrl+Alt at launch (X11 and Windows) to choose the scratch disks before Imagine opens.
 
 ## Documents, view and navigation
@@ -1743,10 +1745,15 @@ default values. Shell completions and man pages are installed on Linux.
     imagine-cli run photo.png --cmd filter.blur.gaussianBlur --params '{"radius":2}' --out soft.png
     imagine-cli run photo.png --cmd filter.filterGallery --params '{"list":true}'
     imagine-cli batch --actions web.atn --action Resize --in photos --out web --format jpg
+    imagine-cli convert poster.psd poster.pdf --pdf-standard x4-2008 --pdf-bleed-mm 3
 
-The line before last lists the Filter Gallery effects; each one can also be run as `filter.gallery.EFFECT`.
+`--params '{"list":true}'` lists the Filter Gallery effects; each one can also be run as `filter.gallery.EFFECT`.
 
 With the AppImage, a link named `imagine-cli` to the file runs the command line.
+
+For a PDF/X, `--pdf-output-profile` picks the printer's profile and `--pdf-keep-colors` keeps the document's.
+In `imagine-cli run`, `file.saveAs` refuses a type that does not keep the whole document. Add `--allow-loss`, or use
+`file.saveACopy`.
 
 ### Driving Imagine from another program
 
@@ -1932,6 +1939,7 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   the image before compression with the decoded file at the same dimensions. Scroll to zoom around
   the pointer and drag to pan both views together. Use 100% to inspect individual pixels or double-click
   to fit. Navigating the preview does not change the exported files.
+  In a document with several artboards, tick the ones to write. Each gets its own file, named after it.
 - For **WebP**, clear **Lossless** to set the quality from 1 to 100. Quality 100
   can still change colours. Use **Lossless** to preserve them. The preview decodes
   the file at the chosen output size.
@@ -1961,6 +1969,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   Exporting data sets shows progress, can be cancelled and reports missing images.
 - Under **File › Export**, **Layers to Files**, **Layer Comps to Files** and **Artboards to Files** support
   BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 and PNG-24. Each command remembers its own format settings.
+  **Layer Comps to Files** also sets PNG-24 transparency and interlacing, 24- or 32-bit BMP, ZIP or JPEG encoding for PDF,
+  and PSD compatibility.
   - **PNG-8** writes a `.png` file with up to 256 palette entries. Interlacing and transparency are optional.
     With transparency on, pixels below 50% opacity become transparent and the rest blend with white.
     With transparency off, all pixels blend with white. An Indexed Color document keeps its color table.
