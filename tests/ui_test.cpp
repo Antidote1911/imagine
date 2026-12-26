@@ -34002,6 +34002,24 @@ private slots:
         s->markSaved({});
     }
 
+    // Tout faire apparaître : grisé quand l'arrière-plan est le seul calque ; une étape d'action le lance (PhotoCraft #30442)
+    void revealAllOnBackground()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(40, 30, true)->session();
+        QCOMPARE(s->doc().layerCount(), 1);
+        s->doc().layer(0).background = true;
+        emit s->layersChanged();
+        QAction* reveal = w.command(QStringLiteral("image.revealAll"));
+        QTRY_VERIFY(!reveal->isEnabled());
+        auto* actions = w.findChild<ActionsPanel*>();
+        actions->askContinue = [](const QString&) { return false; };
+        QVERIFY(actions->playSteps({img::ActionStep{.command = "image.revealAll"}}));
+        s->addLayer();
+        QTRY_VERIFY(reveal->isEnabled());
+        s->markSaved({});
+    }
+
     // Un calque de remplissage ou de réglage créé avec un tracé choisi est masqué par lui (PhotoCraft #1419, takes_path_mask)
     void fillMaskedByPath()
     {
