@@ -672,6 +672,7 @@ private:
         double at, lo, hi;
     };
     std::vector<SnapStop> snapStops(const img::Layer& l, bool vertical) const;
+    bool fillsCanvas(const img::Layer& l, const QRectF& r) const; // magnétisme activé, et r couvre tout le canevas
     bool snapsTo(int layer) const; // ce calque, ou ce plan de travail, est une cible
     std::optional<QRectF> snapObject(const img::Layer& l) const; // son cadre, pour les intervalles égaux
     QPointF snapMovedType(QPointF delta) const;

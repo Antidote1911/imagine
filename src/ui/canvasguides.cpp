@@ -365,6 +365,11 @@ std::optional<QRectF> CanvasWidget::snapObject(const img::Layer& l) const
     return b.empty() ? std::nullopt : std::optional(QRectF(b.x, b.y, b.w, b.h));
 }
 
+bool CanvasWidget::fillsCanvas(const img::Layer& l, const QRectF& r) const
+{
+    return extras_.snap && !l.artboard && r == QRectF(session_->docRect());
+}
+
 std::vector<CanvasWidget::SnapStop> CanvasWidget::snapStops(const img::Layer& l, bool vertical) const
 {
     const auto object = snapObject(l);
@@ -373,6 +378,8 @@ std::vector<CanvasWidget::SnapStop> CanvasWidget::snapStops(const img::Layer& l,
     const auto side = [vertical](QRectF q) { return vertical ? std::array{q.left(), q.right(), q.top(), q.bottom()} : std::array{q.top(), q.bottom(), q.left(), q.right()}; };
     const auto [a, b, lo, hi] = side(r);
     const TypeGuides* t = typeGuidesOf(l);
+    // Un calque qui remplit le canevas : ses bords sont ceux du canevas, à « Limites du document » (PhotoCraft #32908)
+    if (!t && fillsCanvas(l, r)) return {{(a + b) / 2, lo, hi}};
     if (!t) return {{a, lo, hi}, {(a + b) / 2, lo, hi}, {b, lo, hi}};
     std::vector<SnapStop> out{{a, lo, hi}, {b, lo, hi}};
     out.push_back(vertical ? SnapStop{t->origin.x(), t->origin.y(), std::max(r.bottom(), t->origin.y())} : SnapStop{t->origin.y(), t->origin.x(), std::max(r.right(), t->origin.x())});
@@ -808,19 +815,21 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
         for (const bool horizontal : {true, false})
             if (const auto gaps = equalGaps(m, targets, horizontal, 0)) smartGaps_.insert(smartGaps_.end(), gaps->marks.begin(), gaps->marks.end());
     }
+    const size_t layersEnd = targets.size();
     if (const auto r = selectionTarget()) targets.push_back(*r);
     std::vector<QLineF> bounds;
     const size_t boundsAt = targets.size();
     if (!extras_.snap || extras_.snapBounds) targets.emplace_back(0, 0, doc.width(), doc.height());
     for (size_t n = 0; n < targets.size(); ++n) {
         const QRectF& t = targets[n];
+        const bool whole = extras_.snap && n < layersEnd && t == QRectF(session_->docRect()); // ses bords ne sont pas des cibles
         for (const bool vertical : {true, false}) {
             const double ms[3] = {vertical ? m.left() : m.top(), vertical ? m.center().x() : m.center().y(), vertical ? m.right() : m.bottom()};
             const double ts[3] = {vertical ? t.left() : t.top(), vertical ? t.center().x() : t.center().y(), vertical ? t.right() : t.bottom()};
             for (int i = 0; i < (ms[0] == ms[2] ? 1 : 3); ++i)
                 for (int j = 0; j < (ts[0] == ts[2] ? 1 : 3); ++j) {
                     const double a = ms[i], b = ts[j];
-                    if (std::abs(a - b) > 0.25) continue;
+                    if (std::abs(a - b) > 0.25 || (whole && j != 1)) continue;
                     // Trait le long de l'autre axe, des deux objets réunis
                     const double lo = vertical ? std::min(m.top(), t.top()) : std::min(m.left(), t.left());
                     const double hi = vertical ? std::max(m.bottom(), t.bottom()) : std::max(m.right(), t.right());

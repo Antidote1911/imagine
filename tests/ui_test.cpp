@@ -18542,6 +18542,66 @@ private slots:
         QVERIFY(middle);
     }
 
+    // Un calque qui remplit le canevas n'attire pas par ses bords, qui sont ceux du canevas (PhotoCraft #32908)
+    void snapFullLayerIsNoEdge()
+    {
+        MainWindow w;
+        w.resize(1500, 1100);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(1000, 800, false);
+        QTRY_VERIFY(c->width() > 500);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        s->doc().layer(0).background = true;
+        s->commit(QStringLiteral("Arrière-plan"));
+        const auto box = [&](int x, int y, int width, int height) {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(238, 238, 238));
+            s->pasteImage(image, QPoint(x, y));
+            return s->doc().active();
+        };
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        QAction* bounds = w.command(QStringLiteral("view.snapTo.documentBounds"));
+        const auto onBounds = [&](bool on) {
+            if (bounds->isChecked() != on) bounds->trigger();
+        };
+        const auto restore = qScopeGuard([&] { onBounds(true); });
+        const auto drag = [&](int moving, double dx, double dy) {
+            const auto send = [&](QEvent::Type type, QPointF docPos) {
+                const QPointF p = c->fromDoc(docPos);
+                QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+                QApplication::sendEvent(c, &e);
+            };
+            const QPointF from(675, 460);
+            send(QEvent::MouseButtonPress, from);
+            send(QEvent::MouseMove, from + QPointF(dx / 2, dy / 2));
+            send(QEvent::MouseMove, from + QPointF(dx, dy));
+            send(QEvent::MouseButtonRelease, from + QPointF(dx, dy));
+            const auto a = img::contentBounds(s->doc().layer(moving));
+            return QPoint(a.x, a.y);
+        };
+        struct Case {
+            QRect other;
+            bool onBounds;
+            double dx, dy;
+            QPoint want;
+        };
+        const QRect full(0, 0, 1000, 800), partial(550, 300, 450, 500);
+        for (const Case& k : {Case{full, false, 246, 0, {846, 400}}, Case{full, false, -604, 0, {-4, 400}}, Case{full, false, 0, -404, {600, -4}},
+                              Case{full, true, 246, 0, {850, 400}}, Case{partial, false, 246, 0, {850, 400}}}) {
+            const int start = s->history().index();
+            box(k.other.x(), k.other.y(), k.other.width(), k.other.height());
+            const int moving = box(600, 400, 150, 120);
+            onBounds(k.onBounds);
+            QApplication::processEvents();
+            QCOMPARE(drag(moving, k.dx, k.dy), k.want);
+            while (s->history().index() > start) s->undo();
+        }
+    }
+
     void smartGuideDistances()
     {
         MainWindow w;
