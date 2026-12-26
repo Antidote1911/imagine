@@ -79507,9 +79507,10 @@ private slots:
         w.close();
     }
 
-    void blockEraserLine()
+    void lineAfterUndo()
     {
-        // En mode Carré, un pas en arrière dans l'historique défait la ligne du Maj + clic (PhotoCraft #28495)
+        // Un pas en arrière dans l'historique défait la ligne du Maj + clic de la Gomme, du Crayon et du Tampon de duplication
+        // (PhotoCraft #28495, #33044, #33103, #33271)
         MainWindow w;
         w.resize(1400, 900);
         w.show();
@@ -79522,24 +79523,51 @@ private slots:
         s->commit(QStringLiteral("Remplir"));
         w.setTool(Tool::Eraser);
         w.tools().eraser.size = 20;
-        const auto joins = [&](EraserMode mode, const std::function<void()>& between) {
-            w.tools().eraserMode = mode;
+        const auto trace = [&](const std::function<bool(int, int)>& painted, const std::function<void()>& between) {
             const int step = s->history().index();
             const auto click = [&](double x, Qt::KeyboardModifiers mods) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 50.75}).toPoint()); };
             click(60.75, {});
             between();
             click(340.75, Qt::ShiftModifier);
-            const bool line = s->doc().activeLayer()->pixelAt(200, 50).a == 0;
-            const bool mark = s->doc().activeLayer()->pixelAt(340, 50).a == 0;
+            const bool line = painted(200, 50), mark = painted(340, 50);
             s->jumpTo(step);
             return mark ? QString::number(line) : QStringLiteral("rien");
+        };
+        const auto joins = [&](EraserMode mode, const std::function<void()>& between) {
+            w.tools().eraserMode = mode;
+            return trace([&](int x, int y) { return s->doc().activeLayer()->pixelAt(x, y).a == 0; }, between);
         };
         QCOMPARE(joins(EraserMode::Block, [] {}), QStringLiteral("1"));
         QCOMPARE(joins(EraserMode::Block, [&] { s->selectAll(); }), QStringLiteral("1"));
         QCOMPARE(joins(EraserMode::Block, [&] { s->undo(); }), QStringLiteral("0"));
         QCOMPARE(joins(EraserMode::Block, [&] { s->undo(); s->redo(); }), QStringLiteral("0"));
         QCOMPARE(joins(EraserMode::Block, [&] { s->selectAll(); s->undo(); s->redo(); }), QStringLiteral("0"));
-        QCOMPARE(joins(EraserMode::Brush, [&] { s->undo(); }), QStringLiteral("1"));
+        for (const EraserMode mode : {EraserMode::Brush, EraserMode::Pencil}) {
+            QCOMPARE(joins(mode, [] {}), QStringLiteral("1"));
+            QCOMPARE(joins(mode, [&] { s->undo(); }), QStringLiteral("0"));
+        }
+        w.setTool(Tool::Pencil);
+        w.tools().pencil = {.size = 20, .hardness = 1};
+        w.tools().foreground = Qt::blue;
+        const auto blue = [&](int x, int y) { return s->doc().activeLayer()->pixelAt(x, y).b == 255; };
+        QCOMPARE(trace(blue, [] {}), QStringLiteral("1"));
+        QCOMPARE(trace(blue, [&] { s->undo(); }), QStringLiteral("0"));
+        QCOMPARE(trace(blue, [&] { s->undo(); s->redo(); }), QStringLiteral("0"));
+        // Le Tampon lit une bande bleue, 40 px plus haut
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 400, 25}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Bande"));
+        w.setTool(Tool::CloneStamp);
+        CloneSettings& clone = w.tools().clone;
+        clone.brush = {.size = 20, .hardness = 1};
+        clone.aligned = true;
+        const auto sampled = [&](const std::function<void()>& between) {
+            clone.slot() = {};
+            clone.slot().source = QPointF(60.75, 10.75);
+            clone.slot().owner = s;
+            return trace(blue, between);
+        };
+        QCOMPARE(sampled([] {}), QStringLiteral("1"));
+        QCOMPARE(sampled([&] { s->undo(); }), QStringLiteral("0"));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }

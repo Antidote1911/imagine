@@ -2271,8 +2271,6 @@ QPixmap CanvasWidget::brushPointer(QPoint* topLeft) const
     return cursor().pixmap();
 }
 
-// Fin du trait d'où part la ligne du Maj + clic. En mode Carré, la Gomme l'oublie après un pas en arrière dans l'historique,
-// même refait ou suivi d'autres étapes ; les autres modes et outils la gardent (PhotoCraft #28495)
 // Un trait en cours prend les touches des commandes et n'en fait rien : Suppr, Annuler ou une lettre d'outil changeraient ce
 // qui est sous lui. Restent Échap, la barre d'espace, les touches de modification et les pas de taille et de dureté de la
 // forme (PhotoCraft #31184)
@@ -2287,12 +2285,15 @@ static bool heldByStroke(const QKeyEvent& e)
 
 bool CanvasWidget::strokeContinues() const { return lineStart().has_value(); }
 
+// Fin du trait d'où part la ligne du Maj + clic. Le Crayon, la Gomme et le Tampon de duplication l'oublient après un pas en
+// arrière dans l'historique, même refait ou suivi d'autres étapes ; les autres outils la gardent (PhotoCraft #28495, #33044,
+// #33103, #33271)
 std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
 {
     if (!strokeEnd_ || strokeBreaks_ != tools_->lineBreaks) return std::nullopt;
     const img::History& h = session_->history();
     if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
-    if (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block) return std::nullopt;
+    if (tools_->tool == Tool::Pencil || tools_->tool == Tool::Eraser || tools_->tool == Tool::CloneStamp) return std::nullopt;
     if (tools_->tool != Tool::Brush) return strokeEnd_;
     // Le Pinceau repart du dernier trait encore en vigueur ; sans trait, le clic pose un seul tampon
     for (int i = h.index(); i >= 0; --i)
