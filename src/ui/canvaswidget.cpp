@@ -4413,9 +4413,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
         return;
     }
-    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan un calque à peindre ; une
-    // couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33251)
-    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
+    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication un
+    // calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517,
+    // #33251, #33264)
+    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
         session_->doc().selectedLayers().size() > 1) {
         refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
         return;

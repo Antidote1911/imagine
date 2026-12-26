@@ -56687,15 +56687,18 @@ private slots:
         }
         d.layer(group).visible = true;
 
-        // Gomme d'arrière-plan : une alerte quand plusieurs calques sont choisis (#33251)
-        tip(Tool::BackgroundEraser);
-        d.layer(0).selected = d.layer(inside).selected = true;
+        // Gomme d'arrière-plan et Tampon : une alerte quand plusieurs calques sont choisis (#33251, #33264)
         int step = s->history().index();
-        click(50, 40);
-        QCOMPARE(refused.count(), 1);
-        QVERIFY(refused[0][0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
-        QCOMPARE(s->history().index(), step);
-        refused.clear();
+        for (const Tool tool : {Tool::BackgroundEraser, Tool::CloneStamp}) {
+            tip(tool);
+            if (tool == Tool::CloneStamp) click(11, 10, Qt::AltModifier);
+            d.layer(0).selected = d.layer(inside).selected = true;
+            click(50, 40);
+            QCOMPARE(refused.count(), 1);
+            QVERIFY(refused[0][0].toString().contains(QStringLiteral("plusieurs calques sont sélectionnés")));
+            QCOMPARE(s->history().index(), step);
+            refused.clear();
+        }
         d.layer(0).selected = false;
         s->setActiveLayer(inside);
 
