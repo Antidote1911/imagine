@@ -40,6 +40,8 @@ struct StoredHistory {
     std::vector<StoredSnapshot> snapshots;
     std::optional<uint64_t> openSnapshot, sourceState, sourceSnapshot, keptSource;
 
+    bool spilled = false; // des tuiles attendent sur le disque de travail (Tile::away) : adopt s'en charge, rien d'autre ne les lit
+
     // Les rangs et les identifiants se tiennent : History peut s'en servir tel quel
     bool valid() const;
 };

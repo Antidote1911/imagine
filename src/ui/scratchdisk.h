@@ -51,6 +51,7 @@ public:
         intptr_t handle = -1;   // du dernier fichier qui a servi, pour les essais
     };
     const Stats& stats() const { return stats_; }
+    std::shared_ptr<img::SharedScratch> shared() const { return scratch_; } // pour l'historique d'un fichier qu'on ouvre
     // Pour les essais : ce que le programme tient, et ce que le disque a de libre
     std::function<img::MemorySample()> measure = img::measureMemory;
     void setCeiling(uint64_t bytes); // à la place du pourcentage ; IMAGINE_MEMORY_MB fait de même
@@ -74,7 +75,7 @@ private:
     std::vector<Session*> sessions() const; // le document au premier plan en dernier
 
     MainWindow* w_;
-    img::ScratchStore store_; // dans le fil de pool_ seulement
+    std::shared_ptr<img::SharedScratch> scratch_ = std::make_shared<img::SharedScratch>(); // jamais pris dans le fil de l'interface
     QStringList folders_;
     int percent_ = 70;
     uint64_t limit_ = 0, ceiling_ = 0;

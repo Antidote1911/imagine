@@ -84,7 +84,7 @@ bool ScratchDisk::working() const
 ScratchDisk::~ScratchDisk()
 {
     stop_ = true;
-    store_.leaving = true;
+    scratch_->store.leaving = true;
     pool_.waitForDone();
 }
 
@@ -99,7 +99,10 @@ void ScratchDisk::configure(const Preferences& prefs)
         told_ = false; // un autre réglage : un refus se dit de nouveau
         std::vector<std::filesystem::path> paths;
         for (const QString& f : folders) paths.emplace_back(f.toStdU16String());
-        pool_.start([this, paths = std::move(paths), limit] { store_.configure(paths, limit); });
+        pool_.start([scratch = scratch_, paths = std::move(paths), limit] {
+            const std::lock_guard held(scratch->lock);
+            scratch->store.configure(paths, limit);
+        });
         searched_.clear();
         timer_.start(kSettleMs);
     }
@@ -191,23 +194,29 @@ void ScratchDisk::run()
     pool_.start([this, job] {
         for (size_t i = 0; i < job->tiles.size() && !stop_; ++i) {
             if (job->places[i]) continue;
+            const std::lock_guard held(scratch_->lock);
+            img::ScratchStore& store = scratch_->store;
             try {
-                job->places[i] = job->tiles[i].write(store_);
+                job->places[i] = job->tiles[i].write(store);
             } catch (const std::bad_alloc&) {
                 break;
             }
             if (!job->places[i]) {
-                job->refusal = store_.refusal();
-                job->error = QString::fromLocal8Bit(store_.error());
-                job->folder = QString::fromStdU16String(store_.folder().u16string());
-                job->retry = std::max<qint64>(store_.retryIn().count(), 100);
+                job->refusal = store.refusal();
+                job->error = QString::fromLocal8Bit(store.error());
+                job->folder = QString::fromStdU16String(store.folder().u16string());
+                job->retry = std::max<qint64>(store.retryIn().count(), 100);
                 break;
             }
             ++job->written;
         }
-        store_.trim();
-        job->used = store_.used();
-        if (store_.file()) job->handle = store_.file()->handle();
+        {
+            const std::lock_guard held(scratch_->lock);
+            img::ScratchStore& store = scratch_->store;
+            store.trim();
+            job->used = store.used();
+            if (store.file()) job->handle = store.file()->handle();
+        }
         QMetaObject::invokeMethod(this, [this, job] { finished(job); }, Qt::QueuedConnection);
     });
 }

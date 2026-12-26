@@ -160,6 +160,18 @@ private:
     std::vector<uint8_t> blob_, packed_;
 };
 
+// Le même disque pour ce qui libère la mémoire et pour l'historique qu'un fichier rend (decodeHistory) : un fil à la fois, chacun son tour
+class SharedScratch {
+public:
+    ScratchStore store; // sous le verrou, sauf leaving
+    std::mutex lock;
+    std::shared_ptr<const SpilledTile> put(const Tile& t)
+    {
+        const std::lock_guard held(lock);
+        return store.put(t);
+    }
+};
+
 // Un bloc LZ4 ; unpack est faux si le bloc est abîmé ou ne fait pas exactement out.size()
 void packBlock(std::span<const uint8_t> in, std::vector<uint8_t>& out); // ajoute à out
 bool unpackBlock(std::span<const uint8_t> in, std::span<uint8_t> out);

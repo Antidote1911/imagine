@@ -1075,8 +1075,10 @@ public:
     bool historyStored() const { return history_.isStored(); }
     void setHistoryStored(bool on);
     // À l'ouverture de path, dont read est le document tel que decodeDocument l'a rendu : relit son historique, s'il en a un, dans un
-    // autre fil. Il prend sa place dès qu'il est prêt, ou au premier geste, qui l'attend (finishLate)
-    void loadHistory(const QString& path, img::Document read);
+    // autre fil. Il prend sa place dès qu'il est prêt, ou au premier geste, qui l'attend (finishLate). Trop grand pour la mémoire, il
+    // met ses états éloignés sur le disque de travail (scratch, s'il y en a un)
+    void loadHistory(const QString& path, img::Document read, std::shared_ptr<img::SharedScratch> scratch = nullptr);
+    inline static uint64_t historyRoom = 0; // pour les essais : la mémoire permise à un historique relu, à la place de celle mesurée
     bool loadingHistory() const { return historyLoad_ != nullptr; }
     void purgeStoredHistory(); // ne laisse que l'état courant ; définitif
     bool switchBranch(int i);

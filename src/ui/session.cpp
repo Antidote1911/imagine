@@ -294,7 +294,7 @@ void Session::setHistoryStored(bool on)
     emit historyChanged();
 }
 
-void Session::loadHistory(const QString& path, img::Document read)
+void Session::loadHistory(const QString& path, img::Document read, std::shared_ptr<img::SharedScratch> scratch)
 {
     if (historyLoad_ || history_.count() != 1) return;
     auto input = std::make_shared<filebands::Input>(path);
@@ -306,13 +306,13 @@ void Session::loadHistory(const QString& path, img::Document read)
     historyLoad_ = std::make_unique<HistoryLoad>();
     HistoryLoad* const job = historyLoad_.get();
     const img::MemorySample memory = img::measureMemory();
-    const uint64_t room = memory.available ? memory.available / 2 : uint64_t{4} << 30;
+    const uint64_t room = historyRoom ? historyRoom : memory.available ? memory.available / 2 : uint64_t{4} << 30;
     watchGestures();
-    job->thread = std::thread([this, job, room, place = *place, input = std::move(input), read = std::move(read)]() mutable {
+    job->thread = std::thread([this, job, room, place = *place, input = std::move(input), read = std::move(read), scratch = std::move(scratch)]() mutable {
         std::string why;
         try {
             const img::CancelScope scope(&job->cancel);
-            if (!img::decodeHistory(input->source(), place, read, job->history, room, why)) job->error = input->failure().isEmpty() ? QString::fromStdString(why) : input->failure();
+            if (!img::decodeHistory(input->source(), place, read, job->history, room, why, scratch.get())) job->error = input->failure().isEmpty() ? QString::fromStdString(why) : input->failure();
         } catch (const img::Cancelled&) {
         }
         input.reset(); // Windows ne remplace pas un fichier ouvert

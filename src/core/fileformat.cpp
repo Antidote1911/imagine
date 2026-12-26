@@ -493,10 +493,14 @@ private:
 // Relit la table et rend ce que ses rangs désignent, chaque chose une seule fois
 class HistoryReader {
 public:
-    HistoryReader(const FileSource& file, const HistoryPlace& place, const Document& opened, uint64_t room);
+    HistoryReader(const FileSource& file, const HistoryPlace& place, const Document& opened, uint64_t room, SharedScratch* scratch);
     // Lit la table et toutes les tuiles ; faux : abîmé, ou trop grand (tooBig)
     bool open(std::string& error);
     bool states(StoredHistory& out, std::string& error);
+    // La part de la mémoire que prennent les tuiles : 2, toutes ; 1, la moitié ; 0, rien. Les autres vont sur le disque de travail
+    int share = 2;
+    bool spilled = false; // des tuiles y sont parties
+    bool full() const { return full_; }
 
     std::shared_ptr<Tile> tile(uint32_t rank) const { return rank < tiles_.size() ? tiles_[rank] : nullptr; }
     // Un masque sans cette tuile l'a perdue parce qu'elle était vide : give n'est alors pas appelé
@@ -540,6 +544,17 @@ public:
         return true;
     }
     bool spend(const Layer& l) { return spend(1024 + 64 * static_cast<uint64_t>(l.pixels.tiles().size())); } // une copie du calque
+    // Une tuile que la lecture même doit voir, ou que History ne relirait pas : elle quitte le disque de travail
+    bool wake(Tile& t)
+    {
+        if (!t.away) return true;
+        const auto& raw = t.away->raw;
+        return spend(uint64_t{raw[0]} + raw[1] + raw[2] + raw[3]) && fetchPixels(t);
+    }
+    bool wake(const TileBuffer& b)
+    {
+        return std::ranges::all_of(b.tiles(), [this](const auto& one) { return wake(*one.second); });
+    }
     static std::string tooBig() { return img::translate("core", "L'historique de ce fichier demande plus de mémoire que cet ordinateur ne peut lui en donner."); }
 
 private:
@@ -555,6 +570,7 @@ private:
     const HistoryPlace place_;
     const Document& opened_;
     DocumentParts parts_;
+    SharedScratch* const scratch_;
     uint64_t room_;
     bool full_ = false;
     std::vector<uint8_t> table_;
@@ -1204,7 +1220,7 @@ std::shared_ptr<const VideoData> readVideo(Reader& c, const DocumentColor& color
     for (uint32_t i = 0; i < tileCount; ++i) {
         if (c.history) {
             auto known = c.history->tile(c.u32());
-            if (!known) return nullptr;
+            if (!known || !c.history->wake(*known)) return nullptr;
             tiles.push_back(exactAs(std::move(known), color.format.plainRgb8() ? nullptr : &color));
             continue;
         }
@@ -2311,8 +2327,12 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     const auto exactTiles = [&](TileBuffer& b, const std::shared_ptr<const DocumentColor>& as) {
         if (!r.history) return;
         std::vector<std::pair<uint64_t, std::shared_ptr<Tile>>> other;
-        for (const auto& [k, t] : b.tiles())
+        for (const auto& [k, t] : b.tiles()) {
+            // Partie sur le disque avec les valeurs exactes d'un autre format : il faut son image
+            const bool apart = t->away && t->away->raw[SpilledTile::Native] && !(as && t->away->format == as->format);
+            if (apart && !r.history->wake(*t)) return r.fail();
             if (auto fit = exactAs(t, as.get()); fit != t) other.emplace_back(k, std::move(fit));
+        }
         for (auto& [k, t] : other) b.setTile(tileKeyX(k), tileKeyY(k), std::move(t));
         b.setColor(as);
     };
@@ -2589,6 +2609,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 return t;
             }, [&](int tx, int ty, std::shared_ptr<Tile> t) { shown.pixels.pixels.setTile(tx, ty, r.history ? std::move(t) : plainTiles.shared(std::move(t))); });
             if (!good || !c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
+            if (r.history && !r.history->wake(shown.pixels.pixels)) return fail(HistoryReader::tooBig());
             exactTiles(shown.pixels.pixels, pixelColor());
             if (!color.format.plainRgb8()) shown.pixels.pixels.setColor(std::make_shared<const DocumentColor>(color));
             layers.back().fillRendering = std::make_shared<const Layer::FillRendering>(std::move(shown));
@@ -3328,7 +3349,16 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     if (grayOnly(color)) paintHueMasks(layers);
     if (r.history)
         for (AlphaChannel& a : channels) exactTiles(a.plane.pixels, coverageColor(color.format.sample));
-    // Cartes de profondeur : le rang de la couche ou du calque dont le masque sert
+    // Cartes de profondeur : le rang de la couche ou du calque dont le masque sert. Des masques composés se réunissent ici
+    if (r.history)
+        for (const Layer& l : layers) {
+            const DepthLink* link = hasDepthLink(l) ? l.filterLayer->depth.get() : nullptr;
+            if (!link || link->source != DepthLink::Source::Mask || link->layer < 1 || link->layer > layers.size() || !layers[link->layer - 1].mask) continue;
+            const LayerMask& mask = *layers[link->layer - 1].mask;
+            bool read = true;
+            if (mask.composed() || mask.inverted) mask.each([&](const LayerMask& m) { read = read && r.history->wake(m.pixels); });
+            if (!read) return fail(HistoryReader::tooBig());
+        }
     if (!resolveDepthRanks(layers, channels, {0, 0, width, height})) return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
@@ -3864,8 +3894,8 @@ void writeHistory(Writer& w, const Document& doc, const StoredHistory& h, uint64
     saved.bytes = w.pos() - chunk;
 }
 
-HistoryReader::HistoryReader(const FileSource& file, const HistoryPlace& place, const Document& opened, uint64_t room)
-    : file_(file), place_(place), opened_(opened), room_(room)
+HistoryReader::HistoryReader(const FileSource& file, const HistoryPlace& place, const Document& opened, uint64_t room, SharedScratch* scratch)
+    : file_(file), place_(place), opened_(opened), scratch_(scratch), room_(room)
 {
     parts_.add(opened);
 }
@@ -3929,6 +3959,7 @@ bool HistoryReader::open(std::string& error)
     masks_.resize(tiles);
     isMask_.resize(tiles);
     std::vector<uint32_t> here; // à lire dans ce bloc
+    uint64_t pixels = 0;        // ce que prendront leurs tuiles, sans les sélections
     for (uint32_t i = 0; i < tiles; ++i) {
         HistoryWriter::TileAt& a = table[i];
         const uint8_t flags = t.u8();
@@ -3965,13 +3996,34 @@ bool HistoryReader::open(std::string& error)
         const uint32_t px = a.raw[SpilledTile::Px], native = a.raw[SpilledTile::Native], proxy = a.raw[SpilledTile::Proxy], gray = a.raw[SpilledTile::Gray];
         if (a.grayBytes != 1 && a.grayBytes != 2 && a.grayBytes != 4) return bad();
         const bool grayOnly = gray == kTilePixels * a.grayBytes && !px && !native && !proxy;
-        const bool pixels = px == kTilePixels * 4 && !gray && (!native || native == kTilePixels * static_cast<size_t>(a.format.pixelBytes())) && (!proxy || (native && proxy == kTilePixels * 4));
-        if (a.mask ? !grayOnly || a.grayBytes != 1 : !grayOnly && !pixels) return bad();
-        if (!spend(raw + 256)) {
+        const bool image = px == kTilePixels * 4 && !gray && (!native || native == kTilePixels * static_cast<size_t>(a.format.pixelBytes())) && (!proxy || (native && proxy == kTilePixels * 4));
+        if (a.mask ? !grayOnly || a.grayBytes != 1 : !grayOnly && !image) return bad();
+        if (!spend(256 + (a.mask ? raw : 0))) {
             error = tooBig();
             return false;
         }
+        if (!a.mask) pixels += raw;
         here.push_back(i);
+    }
+    // Trop pour la mémoire : la moitié de la place aux premières, celles des états proches du courant (writeHistory), et les autres
+    // sur le disque de travail. Les sélections, légères, restent
+    std::vector<uint8_t> away;
+    if (pixels > room_) share = std::min(share, 1);
+    if (share == 2) spend(pixels);
+    else if (!scratch_) {
+        full_ = true;
+        error = tooBig();
+        return false;
+    } else {
+        away.resize(tiles);
+        uint64_t most = share == 1 ? room_ / 2 : 0;
+        for (const uint32_t i : here) {
+            const HistoryWriter::TileAt& a = table[i];
+            const uint64_t raw = uint64_t{a.raw[0]} + a.raw[1] + a.raw[2] + a.raw[3];
+            if (a.mask) continue;
+            if (raw > most) most = 0, away[i] = 1;
+            else most -= raw, spend(raw);
+        }
     }
     const uint32_t pieces = t.u32();
     if (!t.ok() || pieces > t.left() / 20) return bad();
@@ -4064,6 +4116,22 @@ bool HistoryReader::open(std::string& error)
         });
         if (!memory) throw std::bad_alloc();
         if (!good) return bad();
+        if (away.empty()) continue;
+        LoosePixels loose;
+        for (size_t i = 0; i < count; ++i) {
+            const uint32_t rank = here[from + i];
+            if (!away[rank]) continue;
+            cancellationPoint();
+            std::shared_ptr<const SpilledTile> put = scratch_->put(*tiles_[rank]);
+            if (!put) { // ni la mémoire ni le disque
+                full_ = false; // un autre partage n'y ferait rien
+                error = tooBig();
+                return false;
+            }
+            takePixels(*tiles_[rank], std::move(put), loose);
+            spilled = true;
+        }
+        loose.release();
     }
     return true;
 }
@@ -4293,11 +4361,24 @@ std::optional<HistoryPlace> findHistory(const FileSource& source)
     return HistoryPlace{}; // coupé avant lui
 }
 
-bool decodeHistory(const FileSource& source, const HistoryPlace& place, const Document& opened, StoredHistory& history, uint64_t room, std::string& error)
+bool decodeHistory(const FileSource& source, const HistoryPlace& place, const Document& opened, StoredHistory& history, uint64_t room, std::string& error, SharedScratch* scratch)
 {
     try {
-        HistoryReader h(source, place, opened, room);
-        return h.open(error) && h.states(history, error);
+        // Ce qui n'est pas des pixels ne se compte qu'à la lecture : s'il ne tient pas, recommencer avec plus de tuiles sur le disque
+        for (int share = 2;;) {
+            HistoryReader h(source, place, opened, room, scratch);
+            h.share = share;
+            StoredHistory read;
+            const bool ok = h.open(error) && h.states(read, error);
+            if (ok) {
+                history = std::move(read);
+                history.spilled = h.spilled;
+                return true;
+            }
+            share = h.share - 1;
+            if (!scratch || !h.full() || share < 0) return false;
+            error.clear();
+        }
     } catch (const std::bad_alloc&) {
         error = HistoryReader::tooBig();
     } catch (const std::length_error&) {

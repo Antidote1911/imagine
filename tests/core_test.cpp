@@ -38150,6 +38150,58 @@ static void testStoredHistory()
         // La mémoire permise est comptée avant d'être prise
         const Opened tight = open(file, 1 << 20);
         CHECK(tight.document && !tight.stored && !tight.error.empty());
+        // Trop grand pour elle : le reste sur le disque de travail, et chaque état revient tel quel
+        {
+            SharedScratch disk;
+            disk.store.space = [](const std::filesystem::path&) { return std::nullopt; };
+            disk.store.configure({dir}, 0);
+            const auto source = memorySource(file);
+            const auto place = findHistory(source);
+            Document doc;
+            std::string error;
+            CHECK(decodeDocument(source, doc, error));
+            uint64_t low = 1 << 20, need = uint64_t{1} << 32; // la mémoire qu'il demande sans disque
+            while (need - low > (64u << 10)) {
+                const uint64_t mid = (low + need) / 2;
+                StoredHistory whole;
+                (decodeHistory(source, *place, doc, whole, mid, error) ? need : low) = mid;
+                CHECK(!whole.spilled);
+            }
+            for (const uint64_t room : {low, need * 3 / 4}) {
+                CHECK(decodeDocument(source, doc, error));
+                StoredHistory part;
+                error.clear();
+                CHECK(decodeHistory(source, *place, doc, part, room, error, &disk));
+                CHECK(part.spilled && part.valid() && disk.store.used() > 0);
+                History into;
+                into.reset(doc, "Ouvrir");
+                CHECK(into.adopt(std::move(part)) && into.index() == 4);
+                for (const Layer& l : *into.layersAt(4)) // le courant est le document
+                    for (const auto& [k, t] : l.pixels.tiles()) CHECK(!t->away);
+                CHECK(encoded(doc, into, kRoom).size() <= file.size());
+                Document walk = doc;
+                for (int i = 0; i < into.snapshotCount(); ++i) {
+                    const auto shot = into.copyDocument(walk, i, true);
+                    CHECK(shot && shot->layerCount() > 0);
+                }
+                for (int i = 0; i < into.count(); ++i) CHECK((i == into.index() || into.jumpTo(i, walk)) && picture(walk) == expected[static_cast<size_t>(i)]);
+                CHECK(into.switchBranch(0, walk) && picture(walk) == expected[6 + 6]);
+            }
+            CHECK(disk.store.used() == 0); // rien ne reste après eux
+            // Aucun disque : refusé, comme sans lui ; abandonné en route, il ne laisse rien
+            SharedScratch none;
+            StoredHistory lost;
+            CHECK(!decodeHistory(source, *place, doc, lost, low, error, &none) && !error.empty());
+            std::atomic<bool> cancel = true;
+            const CancelScope scope(&cancel);
+            bool stopped = false;
+            try {
+                decodeHistory(source, *place, doc, lost, low, error, &disk);
+            } catch (const Cancelled&) {
+                stopped = true;
+            }
+            CHECK(stopped && disk.store.used() == 0);
+        }
         // Des tuiles parties sur le disque de travail : le même fichier, et elles y restent
         before.reset(); // il les retiendrait
         spill(h);
@@ -38181,11 +38233,77 @@ static void testStoredHistory()
             setTimelineFrame(d, k);
             h.updateTimeline(d);
             d.activeLayer()->pixels.fillRect({0, 0, 16 + k, 16}, {static_cast<uint8_t>(90 + k), 0, 0, 255});
+            for (int n = 0; n < 3; ++n) paint(d.layer(0).pixels, false);
             h.push(d, "Pinceau");
         }
         const auto expected = pictures(h.store());
         Opened o = open(encoded(d, h, kRoom));
         CHECK(o.stored && pictures(o.history) == expected);
+        SharedScratch disk;
+        disk.store.space = [](const std::filesystem::path&) { return std::nullopt; };
+        disk.store.configure({dir}, 0);
+        const auto file = encoded(d, h, kRoom);
+        const FileSource source = memorySource(file);
+        bool some = false;
+        for (uint64_t room = 1 << 18; room < 1 << 23; room += 1 << 18) { // ses images quittent aussitôt le disque
+            StoredHistory part;
+            std::string why;
+            if (!decodeHistory(source, *findHistory(source), o.doc, part, room, why, &disk)) continue;
+            History into;
+            Document walk = o.doc;
+            into.reset(walk, "Ouvrir");
+            some = some || part.spilled;
+            CHECK(into.adopt(std::move(part)));
+            for (int i = 0; i < into.count(); ++i) CHECK((i == into.index() || into.jumpTo(i, walk)) && picture(walk) == expected[static_cast<size_t>(i)]);
+        }
+        CHECK(some);
+    }
+    {
+        // Des masques composés servent de carte de profondeur : la lecture les réunit, même partis sur le disque
+        Document d(300, 200);
+        d.addLayer("Fond");
+        d.addLayer("Porteur");
+        d.layer(1).mask.emplace(0);
+        d.layer(1).mask->more.emplace_back(255);
+        d.layer(1).mask->inverted = true;
+        paint(d.layer(1).mask->more[0].pixels, true);
+        FilterLayer lens{.kind = FilterLayer::Kind::LensBlur, .params = {4, 3, 0}};
+        lens.more = {0, 2, 0, 0, 0, 255, 0, 0, 0};
+        lens.depth = depthLink(d, DepthLink::Source::Mask, {}, d.layer(1).uid, 0, 0);
+        d.addLayer("Flou", std::make_shared<const FilterLayer>(lens));
+        History h;
+        h.reset(d, "Ouvrir");
+        h.setStored(true);
+        for (int k = 0; k < 5; ++k) {
+            paint(d.layer(1).mask->pixels, true);
+            paint(d.layer(0).pixels, false);
+            refreshDepthLinks(d);
+            h.push(d, "Pinceau");
+        }
+        const auto expected = pictures(h.store());
+        SharedScratch disk;
+        disk.store.space = [](const std::filesystem::path&) { return std::nullopt; };
+        disk.store.configure({dir}, 0);
+        const auto file = encoded(d, h, kRoom);
+        const FileSource source = memorySource(file);
+        Document doc;
+        std::string why;
+        CHECK(file[8] == 12 && decodeDocument(source, doc, why));
+        bool some = false;
+        for (uint64_t room = 1 << 18; room < 1 << 23; room += 1 << 18) {
+            StoredHistory part;
+            if (!decodeHistory(source, *findHistory(source), doc, part, room, why, &disk)) continue;
+            History into;
+            Document walk = doc;
+            into.reset(walk, "Ouvrir");
+            some = some || part.spilled;
+            CHECK(into.adopt(std::move(part)));
+            for (int i = 0; i < into.count(); ++i) {
+                CHECK((i == into.index() || into.jumpTo(i, walk)) && picture(walk) == expected[static_cast<size_t>(i)]);
+                CHECK(refreshDepthLinks(walk).empty());
+            }
+        }
+        CHECK(some);
     }
     {
         // Un fichier abîmé ou coupé n'importe où : jamais d'arrêt, et le document s'ouvre tant qu'il est entier

@@ -40485,6 +40485,52 @@ private slots:
             MainWindow w;
             QVERIFY(w.openFile(path));
         }
+        {
+            // Plus grand que la mémoire permise : les états éloignés vont sur le disque de travail, sinon l'historique est perdu
+            const QString file = dir.filePath(QStringLiteral("immense.imagine"));
+            std::vector<std::vector<uint8_t>> states;
+            {
+                MainWindow w;
+                auto* canvas = w.newDocument(600, 300, true);
+                Session* s = canvas->session();
+                s->setHistoryStored(true);
+                uint32_t seed = 9;
+                states.push_back(img::encodeDocument(s->doc()));
+                for (int k = 0; k < 8; ++k) {
+                    for (uint8_t& v : s->doc().activeLayer()->pixels.writable(k % 3, 0).px) v = uint8_t((seed = seed * 1664525u + 1013904223u) >> 24) | 128;
+                    s->commit(QStringLiteral("Bruit"));
+                    states.push_back(img::encodeDocument(s->doc()));
+                }
+                QVERIFY(w.writeFile(canvas, file, false));
+            }
+            const auto forget = qScopeGuard([] {
+                Session::historyRoom = 0;
+                QSettings().remove(QStringLiteral("prefs/scratchDisks"));
+            });
+            QSettings().setValue(QStringLiteral("prefs/scratchDisks"), QStringList{QStringLiteral("1|") + dir.filePath(QStringLiteral("travail"))});
+            Session::historyRoom = 900000;
+            for (const bool disk : {false, true}) {
+                MainWindow w;
+                if (disk) w.startScratch();
+                QVERIFY(w.openFile(file));
+                Session* s = w.currentSession();
+                QTRY_VERIFY(!s->loadingHistory());
+                auto* told = w.findChild<QMessageBox*>(QStringLiteral("historyLost"));
+                QCOMPARE(told != nullptr, !disk);
+                if (told) told->close();
+                QCOMPARE(s->history().count(), disk ? 9 : 1);
+                if (!disk) continue;
+                int away = 0;
+                for (const auto& [k, t] : s->history().layersAt(0)->front().pixels.tiles()) away += t->away != nullptr;
+                QVERIFY(away > 0 && !s->isModified());
+                for (int i = 8; i-- > 0;) {
+                    s->undo();
+                    QCOMPARE(s->history().index(), i);
+                    QVERIFY(img::encodeDocument(s->doc()) == states[size_t(i)]);
+                }
+                s->setUnsaved(false);
+            }
+        }
     }
 
     void historyOptions()

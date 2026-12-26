@@ -7395,7 +7395,7 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
     session->setUpright(upright);
     layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
-    if (read) session->loadHistory(path, std::move(*read));
+    if (read) session->loadHistory(path, std::move(*read), scratch_ ? scratch_->shared() : nullptr);
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
     if (!fonts.notes.isEmpty()) statusBar()->showMessage(fonts.notes.join(QLatin1Char(' ')), 10000);

@@ -1004,6 +1004,7 @@ bool History::adopt(StoredHistory h)
     sourceSnapshot_ = h.sourceSnapshot;
     keptSource_ = h.keptSource;
     stored_ = true;
+    spilled_ = spilled_ || h.spilled;
     kept_.clear();
     restartColdTiles();
     trim();

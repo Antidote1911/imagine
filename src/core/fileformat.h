@@ -99,7 +99,10 @@ struct HistoryPlace {
 };
 std::optional<HistoryPlace> findHistory(const FileSource& source);
 // opened : le document que decodeDocument vient de rendre de ce fichier, sans modification ; ses tuiles et les identifiants de ses
-// calques servent aux états. room : la mémoire que l'historique peut prendre. Faux et error : abîmé, ou trop grand
-bool decodeHistory(const FileSource& source, const HistoryPlace& place, const Document& opened, StoredHistory& history, uint64_t room, std::string& error);
+// calques servent aux états. room : la mémoire que l'historique peut prendre ; au-delà, les tuiles des états les plus éloignés vont
+// dans scratch. Faux et error : abîmé, ou trop grand
+class SharedScratch; // tilescratch.h
+bool decodeHistory(const FileSource& source, const HistoryPlace& place, const Document& opened, StoredHistory& history, uint64_t room, std::string& error,
+                   SharedScratch* scratch = nullptr);
 
 } // namespace img

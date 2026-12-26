@@ -12,6 +12,7 @@
 #include "newdocdialog.h"
 #include "orafile.h"
 #include "policy.h"
+#include "scratchdisk.h"
 #include "session.h"
 #include "wire.h"
 
@@ -297,7 +298,7 @@ Value Desk::open(const Value& params)
     if (native) read = doc;
     CanvasWidget* c = w.addDocument(std::move(doc), model ? QString() : file, QFileInfo(file).completeBaseName());
     c->session()->setProperty(kWriteBack, writeBack);
-    if (read) c->session()->loadHistory(file, std::move(*read)); // le fichier réécrit le garde
+    if (read) c->session()->loadHistory(file, std::move(*read), w.scratch() ? w.scratch()->shared() : nullptr); // le fichier réécrit le garde
     return tell(warnings);
 }
 
