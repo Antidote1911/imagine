@@ -1148,6 +1148,8 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
                                   {QObject::tr("Normal"), QObject::tr("Obscurcir seulement"), QObject::tr("Eclaircir seulement"), QObject::tr("Anisotrope")},
                                   static_cast<int>(remembered(QStringLiteral("diffuseMode"), 0)));
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
+    const bool ordinary = !layer && dlg.ordinary();
+    if (ordinary) dlg.previewBox()->setChecked(remembered(QStringLiteral("diffusePreview"), 1) != 0); // celle du dernier OK (PhotoCraft #29475)
     const auto r = runFilter(dlg, session, QObject::tr("Diffusion"), [mode, seed] {
         const auto m = static_cast<img::DiffuseMode>(mode.index());
         return scalable([m, seed](double) {
@@ -1156,6 +1158,7 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
         }, 1, kFullSizeOnly);
     }, layer, {mode.group});
     if (r) remember(QStringLiteral("diffuseMode"), mode.index());
+    if (r && ordinary) remember(QStringLiteral("diffusePreview"), dlg.previewBox()->isChecked());
     return r;
 }
 

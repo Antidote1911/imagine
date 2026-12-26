@@ -28075,6 +28075,34 @@ private slots:
         QTest::mouseRelease(tool, Qt::LeftButton);
     }
 
+    // Diffusion s'ouvre avec la case Aperçu du dernier OK ; Annuler ne la retient pas (PhotoCraft #29475)
+    void diffusePreview()
+    {
+        const auto forget = [] { QSettings().remove(QStringLiteral("filter/diffusePreview")); };
+        forget();
+        const auto clean = qScopeGuard(forget);
+        MainWindow w;
+        w.newDocument(40, 30, true);
+        const auto open = [&](bool set, bool accept) {
+            bool was = false;
+            QTimer::singleShot(0, [&, set, accept] {
+                auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                was = dlg->previewBox()->isChecked();
+                dlg->previewBox()->setChecked(set);
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+            w.command(QStringLiteral("filter.stylize.diffuse"))->trigger();
+            return was;
+        };
+        QVERIFY(open(false, false));
+        QVERIFY(open(false, true));
+        QVERIFY(!open(true, false));
+        QVERIFY(!open(true, true));
+        QVERIFY(open(true, false));
+    }
+
     void toolbarColumns()
     {
         const QString key = QStringLiteral("toolbar/columns");
