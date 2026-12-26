@@ -2597,6 +2597,19 @@ static void testPathExtras()
         CHECK(clipResources(strictPsd(imported, error)) == std::vector<psd::Bytes>{other});
         imported.paths[1].clipping = false;
         CHECK(clipResources(strictPsd(imported, error)).empty());
+        // Un autre programme écrit « ? » à la place des lettres hors de l'ASCII : le nom complet du bloc « pths » le retrouve
+        // (PhotoCraft #29188) ; deux noms possibles n'en choisissent aucun
+        for (const bool twice : {false, true}) {
+            Document named = d;
+            named.paths[0].name = "D\xc3\xa9tour\xe5\xb1\xb1";
+            named.paths[1].name = twice ? "D\xc3\xa8tour\xe5\xb7\x9d" : "Autre";
+            psd::File other = psd::parseFile(strictPsd(named, error));
+            for (psd::Resource& r : other.resources)
+                if (r.id == 2999) r.data = std::make_shared<psd::Bytes>(psd::Bytes{7, 'D', '?', 't', 'o', 'u', 'r', '?', 0, 1, 0, 0});
+            Document read;
+            CHECK(readPsd(psd::writeFile(other), read, error));
+            CHECK(read.paths.size() == 2 && read.paths[0].clipping == !twice && !read.paths[1].clipping);
+        }
     }
 }
 

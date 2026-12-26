@@ -751,6 +751,45 @@ std::string clippingName(const Bytes& b)
     return fromMacRoman(View(b).subspan(1, b[0]));
 }
 
+// Les noms Unicode du bloc « pths » pour les tracés lus, dans leur ordre ; vide : inconnu
+std::vector<std::string> pathFullNames(const File& file, size_t count, const std::vector<size_t>& ordinals)
+{
+    std::vector<std::string> names(count);
+    const Block* block = file.block("pths");
+    const auto paths = block ? versionedPrefix(*block->data) : std::nullopt;
+    const auto* entries = paths ? paths->list("pathList") : nullptr;
+    for (size_t i = 0; entries && i < std::min(count, ordinals.size()); ++i)
+        if (ordinals[i] < entries->size())
+            if (const auto* entry = (*entries)[ordinals[i]].desc()) names[i] = entry->text("pathUnicodeName").value_or(std::string());
+    return names;
+}
+
+// Le tracé dont le nom complet répond au nom court d'un autre programme (PhotoCraft #29188) : « ? » y tient lieu de tout
+// caractère hors de l'ASCII, et à défaut un octet hors de l'ASCII aussi, son sens dépendant de la page de codes de ce
+// programme. Un seul nom doit convenir
+std::optional<size_t> clippingByFullName(const Bytes& b, const std::vector<std::string>& names)
+{
+    if (b.empty() || b.size() < 1u + b[0]) return std::nullopt;
+    const View raw = View(b).subspan(1, b[0]);
+    for (const bool anyByte : {false, true}) {
+        std::optional<size_t> found;
+        int count = 0;
+        for (size_t i = 0; i < names.size(); ++i) {
+            size_t n = 0; // caractères lus
+            bool fits = !names[i].empty();
+            for (size_t k = 0; k < names[i].size() && n < 255 && fits; ++n) {
+                const auto c = static_cast<uint8_t>(names[i][k]);
+                do ++k;
+                while (k < names[i].size() && (static_cast<uint8_t>(names[i][k]) & 0xC0) == 0x80);
+                fits = n < raw.size() && (c < 0x80 ? raw[n] == c : raw[n] == '?' || (anyByte && raw[n] >= 0x80));
+            }
+            if (fits && n == raw.size()) found = i, ++count;
+        }
+        if (count == 1) return found;
+    }
+    return std::nullopt;
+}
+
 // La flèche suit le nom en Pascal, sans octet de remplissage : 16.16 non signé ; absente, 0 (celle de l'imprimante)
 double clippingFlatness(const Bytes& b)
 {
@@ -1048,11 +1087,14 @@ void readDocumentExtras(Import& in)
     std::stable_partition(doc.paths.begin(), doc.paths.end(), [](const NamedPath& p) { return !p.work; });
     // Tracé de détourage (ressource 2999, gardée telle quelle) : le tracé enregistré qu'il nomme, et sa flèche (la
     // dernière ressource l'emporte, comme dans PhotoCraft)
+    const std::vector<std::string> fullNames = pathFullNames(in.file, doc.paths.size(), pathOrdinals);
     for (const Resource& r : in.file.resources)
         if (r.id == kClipping) {
             const std::string name = clippingName(*r.data);
             for (NamedPath& p : doc.paths) p.clipping = false;
-            const auto it = std::find_if(doc.paths.begin(), doc.paths.end(), [&](const NamedPath& p) { return !p.work && p.name == name; });
+            auto it = std::find_if(doc.paths.begin(), doc.paths.end(), [&](const NamedPath& p) { return !p.work && p.name == name; });
+            if (it == doc.paths.end())
+                if (const auto k = clippingByFullName(*r.data, fullNames)) it = doc.paths.begin() + static_cast<std::ptrdiff_t>(*k);
             if (it != doc.paths.end()) {
                 it->clipping = true;
                 it->flatness = clippingFlatness(*r.data);

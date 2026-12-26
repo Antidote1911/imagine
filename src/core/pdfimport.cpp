@@ -12,6 +12,8 @@
 #include <mutex>
 
 #ifdef IMAGINE_PDFIUM
+#include <fpdf_annot.h>
+#include <fpdf_edit.h>
 #include <fpdf_formfill.h>
 #include <fpdf_progressive.h>
 #include <fpdfview.h>
@@ -110,6 +112,7 @@ PdfImportResult importEps(const uint8_t* data, size_t size, const PdfImportOptio
 
 bool pdfImportAvailable() { return false; }
 int pdfPageCount(const uint8_t*, size_t) { return 0; }
+bool readPdfNotes(const uint8_t*, size_t, std::vector<Note>&, double&) { return false; }
 
 PdfImportResult importPdf(const uint8_t*, size_t, const PdfImportOptions&, const std::function<bool(float)>&)
 {
@@ -131,6 +134,18 @@ namespace {
     X(FPDFBitmap_Destroy) \
     X(FPDFDOC_ExitFormFillEnvironment) \
     X(FPDFDOC_InitFormFillEnvironment) \
+    X(FPDFAnnot_GetColor) \
+    X(FPDFAnnot_GetFlags) \
+    X(FPDFAnnot_GetRect) \
+    X(FPDFAnnot_GetStringValue) \
+    X(FPDFAnnot_GetSubtype) \
+    X(FPDFAnnot_HasKey) \
+    X(FPDFAnnot_SetAP) \
+    X(FPDFPage_CloseAnnot) \
+    X(FPDFPage_GetAnnot) \
+    X(FPDFPage_GetAnnotCount) \
+    X(FPDFPage_GetRotation) \
+    X(FPDF_GetPageBoundingBox) \
     X(FPDF_CloseDocument) \
     X(FPDF_ClosePage) \
     X(FPDF_FFLDraw) \
@@ -237,6 +252,73 @@ int pdfPageCount(const uint8_t* data, size_t size)
     if (!pdfium() || size > static_cast<size_t>(std::numeric_limits<int>::max())) return 0;
     const Owned<FPDF_DOCUMENT> pdf(fn.FPDF_LoadMemDocument64(data, size, nullptr));
     return pdf ? std::max(0, fn.FPDF_GetPageCount(pdf.get())) : 0;
+}
+
+bool readPdfNotes(const uint8_t* data, size_t size, std::vector<Note>& notes, double& pageHeight)
+{
+    const std::lock_guard lock(pdfMutex);
+    if (!pdfium() || size > static_cast<size_t>(std::numeric_limits<int>::max())) return false;
+    const Owned<FPDF_DOCUMENT> pdf(fn.FPDF_LoadMemDocument64(data, size, nullptr));
+    if (!pdf) return false;
+    const Owned<FPDF_PAGE> page(fn.FPDF_LoadPage(pdf.get(), 0));
+    FS_RECTF box{};
+    if (!page || !fn.FPDF_GetPageBoundingBox(page.get(), &box)) return false;
+    const double w = double(box.right) - box.left, h = double(box.top) - box.bottom;
+    const int turn = fn.FPDFPage_GetRotation(page.get());
+    pageHeight = turn & 1 ? w : h;
+    const auto shown = [&](double px, double py) { // tourné dans le sens horaire par /Rotate
+        const double a = px - box.left, b = box.top - py;
+        switch (turn) {
+        case 1: return std::pair{h - b, a};
+        case 2: return std::pair{w - a, h - b};
+        case 3: return std::pair{b, w - a};
+        default: return std::pair{a, b};
+        }
+    };
+    const int count = std::min(fn.FPDFPage_GetAnnotCount(page.get()), 100000);
+    for (int i = 0; i < count; ++i) {
+        const std::unique_ptr<std::remove_pointer_t<FPDF_ANNOTATION>, void (*)(FPDF_ANNOTATION)> annot(
+            fn.FPDFPage_GetAnnot(page.get(), i), [](FPDF_ANNOTATION a) { fn.FPDFPage_CloseAnnot(a); });
+        if (!annot || fn.FPDFAnnot_GetSubtype(annot.get()) != FPDF_ANNOT_TEXT) continue;
+        if (fn.FPDFAnnot_GetFlags(annot.get()) & (FPDF_ANNOT_FLAG_HIDDEN | FPDF_ANNOT_FLAG_NOVIEW) || fn.FPDFAnnot_HasKey(annot.get(), "State")) continue;
+        FS_RECTF r{};
+        if (!fn.FPDFAnnot_GetRect(annot.get(), &r)) continue;
+        const auto [ax, ay] = shown(r.left, r.top);
+        const auto [bx, by] = shown(r.right, r.bottom);
+        const auto text = [&](const char* key) {
+            const unsigned long bytes = fn.FPDFAnnot_GetStringValue(annot.get(), key, nullptr, 0);
+            std::u16string s(bytes / 2, u'\0'); // zéro final compris
+            if (s.size() < 2 || bytes > (64ul << 20)) return std::string();
+            fn.FPDFAnnot_GetStringValue(annot.get(), key, reinterpret_cast<FPDF_WCHAR*>(s.data()), bytes);
+            s.pop_back();
+            std::string out;
+            for (size_t k = 0; k < s.size(); ++k) {
+                char32_t c = s[k];
+                if (c >= 0xD800 && c < 0xDC00 && k + 1 < s.size() && s[k + 1] >= 0xDC00 && s[k + 1] < 0xE000) c = 0x10000 + ((c - 0xD800) << 10) + (s[++k] - 0xDC00);
+                else if (c >= 0xD800 && c < 0xE000) c = 0xFFFD;
+                if (c == U'\r') { // une fin de ligne par retour chariot
+                    if (k + 1 < s.size() && s[k + 1] == u'\n') continue;
+                    c = U'\n';
+                }
+                if (c < 0x80) out += static_cast<char>(c);
+                else if (c < 0x800) out += {static_cast<char>(0xC0 | c >> 6), static_cast<char>(0x80 | (c & 63))};
+                else if (c < 0x10000) out += {static_cast<char>(0xE0 | c >> 12), static_cast<char>(0x80 | (c >> 6 & 63)), static_cast<char>(0x80 | (c & 63))};
+                else out += {static_cast<char>(0xF0 | c >> 18), static_cast<char>(0x80 | (c >> 12 & 63)), static_cast<char>(0x80 | (c >> 6 & 63)), static_cast<char>(0x80 | (c & 63))};
+            }
+            return out;
+        };
+        Note note{.author = text("T"), .text = text("Contents")};
+        note.position = {static_cast<float>(std::min(ax, bx)), static_cast<float>(std::min(ay, by))};
+        unsigned int cr = 0, cg = 0, cb = 0, ca = 0;
+        // PDFium ne donne pas la couleur d'une annotation qui a son propre dessin : il est ôté de cette copie en mémoire
+        if (fn.FPDFAnnot_HasKey(annot.get(), "C")) {
+            fn.FPDFAnnot_SetAP(annot.get(), FPDF_ANNOT_APPEARANCEMODE_NORMAL, nullptr);
+            if (fn.FPDFAnnot_GetColor(annot.get(), FPDFANNOT_COLORTYPE_Color, &cr, &cg, &cb, &ca))
+                note.color = {static_cast<uint8_t>(cr), static_cast<uint8_t>(cg), static_cast<uint8_t>(cb), 255};
+        }
+        notes.push_back(std::move(note));
+    }
+    return true;
 }
 
 PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress)

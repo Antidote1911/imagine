@@ -42,6 +42,10 @@ struct PdfImportResult {
 bool pdfImportAvailable();
 // Nombre de pages sans les rendre, ou 0 si le PDF est illisible.
 int pdfPageCount(const uint8_t* data, size_t size);
+// Les annotations de texte de la première page (PhotoCraft #11796) : positions en points depuis le coin haut gauche de la page
+// telle qu'elle s'affiche, et la hauteur de cette page. Faux : PDF illisible. Les annotations masquées et les états de
+// révision (/State) n'en sont pas
+bool readPdfNotes(const uint8_t* data, size_t size, std::vector<Note>& notes, double& pageHeight);
 struct PdfPageRange {
     int first, count, requested;
 };

@@ -9907,18 +9907,25 @@ bool MainWindow::importNotes(const QString& given)
     QString path = given;
     if (path.isEmpty())
         path = QFileDialog::getOpenFileName(this, tr("Importer des annotations"), QSettings().value(QStringLiteral("files/lastDir")).toString(),
-                                            tr("Annotations (*.psd *.psb *.%1);;Tous les fichiers (*)").arg(QLatin1String(kNativeSuffix)));
+                                            tr("Annotations (*.pdf *.psd *.psb *.%1);;Tous les fichiers (*)").arg(QLatin1String(kNativeSuffix)));
     if (path.isEmpty()) return false;
     // Une source illisible ou sans annotation : l'alerte de Photoshop
     img::Document source;
     QString failure;
-    if (!readDocument(path, source, {}, &failure) || source.notes.empty()) {
+    double height = 0;
+    // Un PDF : les annotations de texte de sa première page (PhotoCraft #11796)
+    QByteArray pdf;
+    if (QFile file(path); file.open(QIODevice::ReadOnly) && file.peek(1024).contains("%PDF-")) pdf = file.readAll();
+    const bool read = !pdf.isEmpty() ? img::readPdfNotes(reinterpret_cast<const uint8_t*>(pdf.constData()), static_cast<size_t>(pdf.size()), source.notes, height)
+                                     : readDocument(path, source, {}, &failure);
+    if (pdf.isEmpty()) height = source.height();
+    if (!read || source.notes.empty()) {
         QMessageBox::information(this, tr("Importer des annotations"), tr("Aucune annotation n'a été importée."));
         return false;
     }
     bool outside = false;
     std::vector<img::Note> notes = std::move(source.notes);
-    if (!img::placeNotes(notes, s->doc().width(), s->doc().height(), source.height(), outside)) {
+    if (!img::placeNotes(notes, s->doc().width(), s->doc().height(), height, outside)) {
         QMessageBox::information(this, tr("Importer des annotations"), tr("Aucune annotation n'a été importée."));
         return false;
     }
