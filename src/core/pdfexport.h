@@ -18,10 +18,14 @@ struct PdfPage {
     // Facultatif : la transparence (un octet par pixel), écrite en masque doux ; les couleurs sont alors déjà sur du
     // blanc (/Matte) : un lecteur qui ignore le masque montre une page blanche
     std::vector<uint8_t> alpha;
-    IccProfilePtr profile; // RVB, incorporé (ICCBased) ; nullptr : RVB du périphérique
+    IccProfilePtr profile; // RVB, incorporé (ICCBased) s'il peut l'être ; nullptr : RVB du périphérique
     double dpi = 72; // la page mesure pixels / dpi × 72 points
     std::vector<PdfPlate> plates; // les tons directs, en surimpression par-dessus l'image ; la première imprimée dessous
 };
+
+// Les octets de ce profil qu'une page RVB peut incorporer : un profil de couleurs RVB des versions 2 ou 4, coupé à la taille qu'il
+// déclare, dont chaque balise tient dans cette taille. Vide sinon : la page reste en RVB du périphérique (PhotoCraft #13653)
+std::vector<uint8_t> pdfRgbProfile(const IccProfilePtr& p);
 
 // Écrit les pages dans l'ordre donné, avec ce paquet de métadonnées s'il y en a un. Faux si le fichier ne peut pas être écrit ou si une page est vide.
 bool writeImagePdf(const std::string& path, const std::vector<PdfPage>& pages, const std::string& title = {}, const std::string& xmp = {});

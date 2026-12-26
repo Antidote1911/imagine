@@ -1,5 +1,7 @@
 #include "pdfexport.h"
 
+#include "pdfx.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -49,14 +51,49 @@ std::string textString(const std::string& utf8)
     return out + ">";
 }
 
+uint32_t be32(const std::vector<uint8_t>& b, std::size_t at)
+{
+    return static_cast<uint32_t>(b[at]) << 24 | static_cast<uint32_t>(b[at + 1]) << 16 | static_cast<uint32_t>(b[at + 2]) << 8 | b[at + 3];
+}
+
+// La version du PDF qui connaît cette révision ICC (ISO 32000-1, table 67 ; ISO 32000-2, table 66)
+const char* pdfVersionFor(const std::vector<uint8_t>& icc)
+{
+    if (icc.empty()) return "1.4";
+    const int major = icc[8], minor = icc[9] >> 4;
+    if (major == 2) return minor == 3 || minor == 4 ? "1.5" : "1.4";
+    return minor == 0 ? "1.5" : minor == 1 ? "1.6" : minor == 2 ? "1.7" : "2.0";
+}
+
 } // namespace
+
+std::vector<uint8_t> pdfRgbProfile(const IccProfilePtr& p)
+{
+    if (!p || p->bytes().size() < 132) return {};
+    const std::vector<uint8_t>& all = p->bytes();
+    const std::size_t size = be32(all, 0);
+    if (size < 132 || size > all.size()) return {};
+    // Le moteur de couleur lit comme XYZ un espace de connexion inconnu, et laisse de côté une balise abîmée : le lecteur du
+    // PDF, lui, reçoit les octets d'origine
+    const std::string pcs(all.begin() + 20, all.begin() + 24);
+    if (pcs != "XYZ " && pcs != "Lab ") return {};
+    const uint32_t tags = be32(all, 128);
+    if (tags > (size - 132) / 12) return {};
+    for (uint32_t i = 0; i < tags; ++i)
+        if (uint64_t{be32(all, 136 + i * std::size_t{12})} + be32(all, 140 + i * std::size_t{12}) > size) return {};
+    if ((all[8] != 2 && all[8] != 4) || !describesColor(p, ColorMode::Rgb)) return {};
+    return {all.begin(), all.begin() + static_cast<std::ptrdiff_t>(size)};
+}
 
 std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title, const std::string& xmp)
 {
     if (pages.empty()) return {};
-    // Un profil ICC de la version 4 demande un PDF 1.7
-    const bool recent = std::any_of(pages.begin(), pages.end(), [](const PdfPage& p) { return p.profile && p.profile->bytes().size() > 8 && p.profile->bytes()[8] >= 4; });
-    std::string pdf = std::string(recent ? "%PDF-1.7" : "%PDF-1.4") + "\n%\xE2\xE3\xCF\xD3\n";
+    // Le profil du document, le même pour toutes les pages
+    std::vector<uint8_t> profile;
+    for (const PdfPage& p : pages)
+        if (profile = pdfRgbProfile(p.profile); !profile.empty()) break;
+    const std::string version = pdfVersionFor(profile);
+    std::string pdf = "%PDF-" + version + "\n%\xE2\xE3\xCF\xD3\n";
     std::vector<std::size_t> offsets(1, 0); // objet 0 : l'entrée libre de la table
     const auto begin = [&](int id) {
         if (static_cast<std::size_t>(id) >= offsets.size()) offsets.resize(static_cast<std::size_t>(id) + 1, 0);
@@ -71,14 +108,11 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
     };
     // Objets : 1 catalogue, 2 arbre des pages, 3 informations ; puis par page : page, contenu, image, masque
     const int perPage = 4;
-    // Le profil du document, le même pour toutes les pages, est l'objet suivant
-    IccProfilePtr profile;
-    for (const PdfPage& p : pages)
-        if (p.profile && p.profile->space() == IccSpace::Rgb) profile = p.profile;
+    // Le profil est l'objet suivant
     const int profileId = 4 + static_cast<int>(pages.size()) * perPage;
-    const std::string rgb = profile ? "[/ICCBased " + std::to_string(profileId) + " 0 R]" : "/DeviceRGB";
+    const std::string rgb = !profile.empty() ? "[/ICCBased " + std::to_string(profileId) + " 0 R]" : "/DeviceRGB";
     // Viennent après lui, s'il y en a : les tons directs de chaque page, leur surimpression, puis les métadonnées
-    int next = profileId + (profile ? 1 : 0);
+    int next = profileId + (profile.empty() ? 0 : 1);
     std::vector<int> firstPlate;
     bool plates = false;
     for (const PdfPage& p : pages) {
@@ -141,7 +175,7 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
             stream(firstPlate[p] + static_cast<int>(s), " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace " + pdfInkSpace(pg.plates[s], names[s]) +
                                                             " /BitsPerComponent 8 /Filter /FlateDecode", deflate(pg.plates[s].px.data(), pg.plates[s].px.size()));
     }
-    if (profile) stream(profileId, " /N 3 /Alternate /DeviceRGB /Filter /FlateDecode", deflate(profile->bytes().data(), profile->bytes().size()));
+    if (!profile.empty()) stream(profileId, " /N 3 /Alternate /DeviceRGB /Filter /FlateDecode", deflate(profile.data(), profile.size()));
     if (plates) {
         begin(overprint);
         pdf += std::string(kPdfOverprint) + "\nendobj\n";
@@ -154,7 +188,13 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
         std::snprintf(buf, sizeof buf, "%010zu 00000 n \n", offsets[k]);
         pdf += buf;
     }
-    pdf += "trailer\n<</Size " + std::to_string(offsets.size()) + " /Root 1 0 R /Info 3 0 R>>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
+    // Le PDF 2.0 demande un identifiant : les deux sont égaux dans un fichier neuf
+    std::string id;
+    if (version == "2.0") {
+        const std::string hex = pdfFileId(reinterpret_cast<const uint8_t*>(pdf.data()), pdf.size(), {}, 0);
+        id = " /ID [<" + hex + "> <" + hex + ">]";
+    }
+    pdf += "trailer\n<</Size " + std::to_string(offsets.size()) + " /Root 1 0 R /Info 3 0 R" + id + ">>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
     return pdf;
 }
 

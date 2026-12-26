@@ -1722,6 +1722,10 @@
         <source>une page par plan de travail</source>
         <translation>one page per artboard</translation>
     </message>
+    <message>
+        <source>Le profil ICC du document n&apos;a pas pu être incorporé au PDF.</source>
+        <translation>The document&apos;s ICC profile could not be embedded in the PDF.</translation>
+    </message>
 </context>
 <context>
     <name>BatchDialog</name>

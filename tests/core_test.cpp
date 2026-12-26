@@ -46285,6 +46285,52 @@ void testArtboardExport()
     CHECK(imagePdf({bad}).empty() && imagePdf({}).empty());
 }
 
+// Le profil d'une page d'image : la version du PDF le suit, et un profil qui ne décrit pas du RVB est laissé de côté
+// (PhotoCraft artboards_to_pdf_icc_tests.rs, #13653)
+void testImagePdfProfile()
+{
+    using Bytes = std::vector<uint8_t>;
+    const Bytes srgb = IccProfile::builtin("srgb")->bytes();
+    const auto patched = [&](size_t at, Bytes with) {
+        Bytes b = srgb;
+        std::ranges::copy(with, b.begin() + static_cast<std::ptrdiff_t>(at));
+        return b;
+    };
+    const auto text = [](const char* s) { return Bytes(s, s + 4); };
+    const auto pdf = [](const IccProfilePtr& p) {
+        PdfPage page;
+        page.width = page.height = 1;
+        page.rgb = {1, 2, 3};
+        page.profile = p;
+        return imagePdf({page, page});
+    };
+    for (const auto& [major, minor, version] : {std::tuple{2, 0x10, "1.4"}, {2, 0x20, "1.4"}, {2, 0x40, "1.5"}, {4, 0x00, "1.5"}, {4, 0x10, "1.6"}, {4, 0x20, "1.7"}, {4, 0x30, "2.0"}, {4, 0x40, "2.0"}}) {
+        const IccProfilePtr p = IccProfile::parse(patched(8, {static_cast<uint8_t>(major), static_cast<uint8_t>(minor)}));
+        const std::string out = pdf(p);
+        CHECK(p && pdfRgbProfile(p) == p->bytes() && out.starts_with(std::string("%PDF-") + version + "\n"));
+        CHECK(out.find("/ICCBased") != std::string::npos && (out.find("/ID [<") != std::string::npos) == (std::string_view(version) == "2.0"));
+    }
+    // Des octets après la taille déclarée ne sont pas du profil
+    Bytes padded = srgb;
+    padded.insert(padded.end(), 40, 7);
+    if (const IccProfilePtr p = IccProfile::parse(padded)) CHECK(pdfRgbProfile(p) == srgb);
+    // Une balise passée au-delà de la fin, le moteur de couleur la laisse de côté mais lit le reste
+    size_t entry = 132;
+    while (entry + 12 < srgb.size() && std::string(srgb.begin() + static_cast<std::ptrdiff_t>(entry), srgb.begin() + static_cast<std::ptrdiff_t>(entry) + 4) != "cprt") entry += 12;
+    const auto end = static_cast<uint32_t>(srgb.size() + 4);
+    const Bytes outside = patched(entry, {'g', 'a', 'm', 't', static_cast<uint8_t>(end >> 24), static_cast<uint8_t>(end >> 16), static_cast<uint8_t>(end >> 8), static_cast<uint8_t>(end)});
+    Bytes header(srgb.begin(), srgb.begin() + 132);
+    std::ranges::copy(Bytes{0, 0, 0, 132}, header.begin());
+    std::ranges::fill(header.begin() + 128, header.end(), uint8_t{0});
+    CHECK(IccProfile::parse(outside) && IccProfile::parse(patched(12, text("abst"))) && IccProfile::parse(patched(20, text("nope"))));
+    for (const Bytes& b : {outside, header, patched(8, {5, 0}), patched(8, {6, 0}), patched(12, text("link")), patched(12, text("abst")), patched(12, text("nmcl")), patched(12, text("nope")), patched(20, text("nope")),
+                           IccProfile::builtin("sgray")->bytes(), IccProfile::builtin("coated-cmyk")->bytes()}) {
+        const IccProfilePtr p = IccProfile::parse(b);
+        const std::string out = pdf(p);
+        CHECK(pdfRgbProfile(p).empty() && out.starts_with("%PDF-1.4\n") && out.find("ICCBased") == std::string::npos && out.find("/ColorSpace /DeviceRGB") != std::string::npos);
+    }
+}
+
 // PDF/X (PhotoCraft io::pdf::pdfx) : identité, condition de sortie, zones de page, couleurs, et ce qu'il refuse
 void testPdfX()
 {
@@ -50523,6 +50569,7 @@ static void testFrequencySeparation()
     X(testPuppetThinShapes) \
     X(testPerspectiveWarp) \
     X(testArtboards) \
+    X(testImagePdfProfile) \
     X(testArtboardPassThrough) \
     X(testArtboardBeside) \
     X(testDuplicatedBoards) \

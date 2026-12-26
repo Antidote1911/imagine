@@ -65061,6 +65061,32 @@ private slots:
         QVERIFY(bytes.startsWith("%PDF") && bytes.contains("/Count 2") && bytes.contains("/DCTDecode"));
         const QByteArray media = "/MediaBox [0 0 " + QByteArray::number(std::round(200 * 72000.0 / d.resolution) / 1000) + ' ';
         QVERIFY2(bytes.contains(media), media.constData()); // à la résolution du document
+        {
+            // Le profil du document décrit les pages et choisit la version du PDF ; un profil qu'un PDF ne peut pas tenir est dit (PhotoCraft #13653)
+            const auto before = d.color.profile;
+            ArtboardExportOptions o;
+            o.dir = dir.path();
+            const auto exported = [&](std::vector<uint8_t> icc, bool include, QStringList& notes) {
+                d.color.setProfile(img::IccProfile::parse(icc));
+                o.prefix = QStringLiteral("profil");
+                o.icc = include;
+                notes.clear();
+                QFile file(exportArtboardsToPdf(w.currentSession(), o, nullptr, &notes).value(0));
+                return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+            };
+            const std::vector<uint8_t> p3 = img::IccProfile::builtin("display-p3")->bytes();
+            std::vector<uint8_t> abstract = p3;
+            std::copy_n("abst", 4, abstract.begin() + 12);
+            QStringList notes;
+            QByteArray out = exported(p3, true, notes);
+            QVERIFY(out.startsWith("%PDF-2.0") && out.contains("/ICCBased") && out.contains("/ID [<") && notes.isEmpty());
+            out = exported(abstract, true, notes);
+            QVERIFY(out.startsWith("%PDF-1.4") && !out.contains("/ICCBased"));
+            QCOMPARE(notes, QStringList{QStringLiteral("Le profil ICC du document n'a pas pu être incorporé au PDF.")});
+            out = exported(abstract, false, notes);
+            QVERIFY(out.startsWith("%PDF-1.4") && notes.isEmpty());
+            d.color.setProfile(before);
+        }
         if (img::pdfImportAvailable()) {
             // Inverser l'ordre des pages ; une destination absente n'est pas créée et garde la boîte ouverte
             const QString missing = dir.filePath(QStringLiteral("absent"));

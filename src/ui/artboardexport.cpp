@@ -252,6 +252,8 @@ QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& 
     if (o.reverse) std::reverse(boards.begin(), boards.end());
     // Inclure l'arrière-plan décoché : la page reçoit un masque doux, transparente là où le plan est vide
     std::vector<img::PdfPage> pages;
+    const img::IccProfilePtr profile = o.icc ? imageio::shownProfile(s->doc()) : nullptr;
+    const bool tag = !img::pdfRgbProfile(profile).empty();
     for (int b : boards) {
         const img::Layer& l = s->doc().layer(b);
         // Seul le fond blanc d'un plan visible et non vide se laisse de côté (PhotoCraft)
@@ -260,13 +262,16 @@ QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& 
         if (one.pageDpi <= 0) one.pageDpi = s->doc().resolution;
         pages.push_back(pdfPage(artboardImage(s, b, one), one, !one.background));
         // Les pages sont en RVB : seul un profil RVB du document les décrit
-        if (const auto p = o.icc ? imageio::shownProfile(s->doc()) : nullptr; p && p->space() == img::IccSpace::Rgb) pages.back().profile = p;
+        if (tag) pages.back().profile = profile;
         pages.back().plates = boardPlates(s->doc(), l.artboard->rect, o.name.enabled);
     }
     QStringList files;
     if (pages.empty()) return files;
     const std::string xmp = img::xmpWithPlates({}, pages.front().plates); // les mêmes encres sur chaque page
-    if (warnings) *warnings << pdfInkWarnings(pages.front().plates);
+    if (warnings) {
+        *warnings << pdfInkWarnings(pages.front().plates);
+        if (o.icc && s->doc().color.profile && !tag) *warnings << ArtboardExport::tr("Le profil ICC du document n'a pas pu être incorporé au PDF.");
+    }
     const auto write = [&](const QString& path, const std::vector<img::PdfPage>& some, const QString& title) {
         if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), some, title.toStdString(), xmp)) {
             if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
@@ -721,7 +726,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
             one.pageDpi = s->doc().resolution;
             one.quality = o.quality;
             auto profile = imageio::shownProfile(s->doc());
-            if (!o.icc || (profile && profile->space() != img::IccSpace::Rgb)) {
+            if (!o.icc || (profile && img::pdfRgbProfile(profile).empty())) { // un profil que le PDF ne peut pas tenir : pixels convertis
                 imageio::convertToSrgb(image, profile);
                 profile = nullptr;
             }

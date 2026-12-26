@@ -6,6 +6,7 @@
 #include "color.h"
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +28,10 @@ bool pdfXTakesIcc(PdfXStandard s, int major);
 bool pdfXKeepsIccColor(PdfXStandard s);
 
 int iccMajor(const IccProfile& p);
+// Ce profil décrit-il les couleurs de ce mode ? Un lien entre appareils ou un profil abstrait n'a pas d'espace de couleur à lui
+bool describesColor(const IccProfilePtr& p, ColorMode mode);
+// 32 chiffres hexadécimaux tirés des pixels, des valeurs d'Info et de l'heure (deux passes FNV-1a)
+std::string pdfFileId(const uint8_t* data, size_t size, std::initializer_list<std::string_view> info, uint64_t salt);
 // Le profil d'une imprimante, avec ses tables dans les deux sens : ce qu'une condition de sortie demande
 bool pdfXTakesOutput(const IccProfilePtr& p);
 

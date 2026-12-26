@@ -39,14 +39,6 @@ bool readsColors(const IccProfilePtr& p)
     return ColorTransform::make(p, IccProfile::builtin("lab-d50"), RenderingIntent::RelativeColorimetric, false) != nullptr;
 }
 
-// Un lien entre appareils ou un profil abstrait n'a pas d'espace de couleur à lui
-bool describesColor(const IccProfilePtr& p, ColorMode mode)
-{
-    if (!p || p->space() != spaceOf(mode)) return false;
-    const std::string_view c = profileClass(*p);
-    return (c == "scnr" || c == "mntr" || c == "prtr" || c == "spac") && readsColors(p);
-}
-
 bool converts(const PdfXOptions& o) { return o.convert || !pdfXKeepsIccColor(o.standard); }
 
 // Le nombre tel que le fichier l'écrit, au centième de point
@@ -98,24 +90,6 @@ std::string cleanTitle(const std::string& title)
     }
     const size_t first = out.find_first_not_of(' ');
     return first == std::string::npos ? "Untitled" : out.substr(first, out.find_last_not_of(' ') - first + 1);
-}
-
-// 32 chiffres hexadécimaux tirés des pixels, des valeurs d'Info et de l'heure (deux passes FNV-1a)
-std::string fileId(const uint8_t* data, size_t size, std::initializer_list<std::string_view> info, uint64_t salt)
-{
-    const auto pass = [&](uint64_t seed) {
-        uint64_t h = seed ^ salt;
-        const auto add = [&](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
-        for (std::string_view s : info) {
-            for (char c : s) add(static_cast<uint8_t>(c));
-            add(0);
-        }
-        for (size_t i = 0; i < size; ++i) add(data[i]);
-        return h;
-    };
-    char out[40];
-    std::snprintf(out, sizeof out, "%016llx%016llx", static_cast<unsigned long long>(pass(0xcbf29ce484222325ull)), static_cast<unsigned long long>(pass(0x84222325cbf29ce4ull)));
-    return out;
 }
 
 struct Written {
@@ -187,6 +161,30 @@ bool pdfXTakesIcc(PdfXStandard s, int major) { return major == 2 || (major == 4 
 bool pdfXKeepsIccColor(PdfXStandard s) { return s != PdfXStandard::X1a2001; }
 int iccMajor(const IccProfile& p) { return p.bytes().size() > 8 ? p.bytes()[8] : 0; }
 
+bool describesColor(const IccProfilePtr& p, ColorMode mode)
+{
+    if (!p || p->space() != spaceOf(mode)) return false;
+    const std::string_view c = profileClass(*p);
+    return (c == "scnr" || c == "mntr" || c == "prtr" || c == "spac") && readsColors(p);
+}
+
+std::string pdfFileId(const uint8_t* data, size_t size, std::initializer_list<std::string_view> info, uint64_t salt)
+{
+    const auto pass = [&](uint64_t seed) {
+        uint64_t h = seed ^ salt;
+        const auto add = [&](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
+        for (std::string_view s : info) {
+            for (char c : s) add(static_cast<uint8_t>(c));
+            add(0);
+        }
+        for (size_t i = 0; i < size; ++i) add(data[i]);
+        return h;
+    };
+    char out[40];
+    std::snprintf(out, sizeof out, "%016llx%016llx", static_cast<unsigned long long>(pass(0xcbf29ce484222325ull)), static_cast<unsigned long long>(pass(0x84222325cbf29ce4ull)));
+    return out;
+}
+
 bool pdfXTakesOutput(const IccProfilePtr& p)
 {
     return p && p->space() == IccSpace::Cmyk && profileClass(*p) == "prtr" && p->isOutputCapable() && readsColors(p);
@@ -253,7 +251,7 @@ PdfXResult documentPdfX(const Document& doc, const PdfXOptions& o, const std::st
     const IccProfilePtr tagged = to ? nullptr : source;
     const PageBoxes page = boxes(doc, o.bleedMm);
     const std::string name = cleanTitle(title), condition = text(output->description()), when = std::to_string(output->hash());
-    const std::string id = fileId(image.px.data(), image.px.size(), {name, pdfXId(o.standard), output->description(), fixed(o.bleedMm, 4), when}, static_cast<uint64_t>(seconds));
+    const std::string id = pdfFileId(image.px.data(), image.px.size(), {name, pdfXId(o.standard), output->description(), fixed(o.bleedMm, 4), when}, static_cast<uint64_t>(seconds));
     const Written date = dates(seconds);
     const bool x4 = o.standard == PdfXStandard::X4;
 
