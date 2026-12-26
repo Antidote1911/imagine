@@ -36766,6 +36766,35 @@ private slots:
         QTRY_VERIFY(list->isPersistentEditorOpen(list->currentItem()) || list->findChild<QLineEdit*>());
     }
 
+    // Le nom tapé est gardé quand un clic sur un autre onglet cache le panneau Calques (PhotoCraft #28439)
+    void typedLayerNameKeptByPanelTab()
+    {
+        MainWindow w;
+        w.resize(1500, 950);
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        Session* s = w.newDocument(64, 64, true)->session();
+        s->addLayer();
+        ads::CDockWidget* dock = w.findChild<ads::CDockWidget*>(QStringLiteral("layers"));
+        QVERIFY(dock && dock->dockAreaWidget() && dock->dockAreaWidget()->openDockWidgetsCount() > 1);
+        dock->setAsCurrentTab();
+        ads::CDockWidget* other = nullptr;
+        for (ads::CDockWidget* one : dock->dockAreaWidget()->openedDockWidgets())
+            if (one != dock) other = one;
+        QApplication::processEvents();
+        w.command(QStringLiteral("layer.renameLayer"))->trigger();
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QTRY_VERIFY(list->findChild<QLineEdit*>());
+        auto* field = list->findChild<QLineEdit*>();
+        QTRY_VERIFY(field->isVisible() && field->hasFocus());
+        field->selectAll();
+        QTest::keyClicks(field, QStringLiteral("Fond du ciel"));
+        QTest::mouseClick(other->tabWidget(), Qt::LeftButton);
+        QTRY_VERIFY(other->isCurrentTab());
+        QTRY_COMPARE(s->doc().activeLayer()->name, std::string("Fond du ciel"));
+    }
+
     void viewCommands()
     {
         MainWindow w;
