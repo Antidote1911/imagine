@@ -30,7 +30,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   propres fichiers ne sont jamais touchés. Après la première copie, seules les parties modifiées sont écrites. Le contenu
   d’un objet dynamique ouvert à part retrouve son document quand les deux sont récupérés.
 - Quand la mémoire manque, les anciens états d’historique passent sur un disque de travail et reviennent quand vous en avez
-  besoin. Un très grand historique enregistré dans un fichier s'ouvre de la même façon. **Préférences › Performances** règle la part de mémoire utilisable ; **Disques de travail** choisit les dossiers
+  besoin. Un très grand historique enregistré dans un fichier s'ouvre de la même façon. **Préférences › Performances** règle la quantité de mémoire utilisable, en Mo et en pourcentage de la RAM, et montre la plage idéale ; **Disques de travail** choisit les dossiers
   et la taille maximale du fichier d’échange. Si le premier disque est plein, inaccessible ou ne répond pas, le suivant de
   la liste sert. La taille maximale vaut pour chaque disque.
 - **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
@@ -86,7 +86,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
-- Couleurs de premier plan et d'arrière-plan propres à chaque cible, comme dans PhotoCraft : l'image, les masques et les couches (alpha, tons directs, encres), le mode Masque. Elles reviennent quand la cible revient ; `D` donne blanc et noir sur un masque ou une couche. Celles du mode Masque ne sont pas gardées d'un lancement à l'autre
+- Couleurs de premier plan et d'arrière-plan propres à chaque cible, comme dans PhotoCraft : l'image, les masques et une couche seule (alpha, ton direct, encre), toutes les encres d'un document Multicouche, le mode Masque. Elles reviennent quand la cible revient ; `D` donne blanc et noir sur un masque ou une couche, noir et blanc sur l'image ou toutes les encres. Celles du mode Masque et de toutes les encres ne sont pas gardées d'un lancement à l'autre.
+- Dans un document Multicouche, la composite cible toutes les encres : peinture, retouches, remplissages et huit filtres (flous par moyenne, gaussien, directionnel, radial, de forme et de surface, Dispersion, Pincement) agissent sur chacune, en une seule étape. Les réglages, les transformations et les autres filtres demandent une seule couche. Coller y ajoute un calque ; avec une seule encre ciblée, le collage va dans cette encre.
+- Avec Tout fermer, Fermer les autres et Quitter, Annuler dans Enregistrer sous ramène la question du document au lieu d'arrêter la fermeture.
+- Une action qui applique un style garde son nom et le prend dans le panneau Styles à la lecture. L'étape échoue si le style n'y est plus. Dans un `.atn`, elle est écrite comme l'évènement de Photoshop, sauf pour un style ajouté aux effets.
+- Un plan de travail redimensionné garde le nom de sa taille prédéfinie, dans les fichiers PSD et `.imagine` aussi.
+- En mode Masque, la première lecture du panneau Informations donne la valeur du masque, sur une seule ligne N.
+- Les étapes Sélectionner et masquer d'un fichier `.atn` se jouent sans ouvrir l'espace de travail.
+- Si un profil de travail est sur un partage qui ne répond pas, une conversion attend le fichier au lieu d'utiliser un autre profil.
 - Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom.
   Une nouvelle bibliothèque contient 21 préréglages, dont une sélection carrée, un recadrage qui conserve
   les pixels et un dégradé radial. Chaque préréglage conserve les options qu'il ne précise pas. Par exemple,
@@ -1361,7 +1368,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Correspondance de la couleur, Remplacement de couleur, Négatif, Isohélie,
   Seuil, Désaturation, Egaliser (formules mesurées sur Photoshop, reprises de PhotoCraft) ; pipettes de point noir, gris et
   blanc de Niveaux et Courbes, qui prélèvent sur l'image, depuis la boîte comme depuis le panneau Propriétés ;
-  Auto et Options de correction automatique des couleurs (algorithme, dont Améliorer la luminosité et le contraste ; tons moyens neutres, couleurs cibles et
+  Auto et Options de correction automatique des couleurs (algorithme, dont Rechercher les couleurs claires et foncées et Améliorer la luminosité et le contraste ; tons moyens neutres, couleurs cibles et
   écrêtage) ; Auto de Noir et blanc ; Remplacement de couleur avec ajout et soustraction d'échantillons et
   couleurs localisées ; Courbes au crayon (dessin, Maj pour un segment droit, Lisser, retour aux points) ;
   Tab et Maj + Tab masquent les panneaux ; contour des calques de forme (couleur, épaisseur, trait plein, tirets ou points, intérieur, centre ou

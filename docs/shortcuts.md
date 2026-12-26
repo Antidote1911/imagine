@@ -95,7 +95,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 
 | Key | Action |
 |---|---|
-| Ctrl+2 | Target the composite channel |
+| Ctrl+2 | Target the composite channel (every ink in a Multichannel document) |
 | Ctrl+3 through Ctrl+9 | Target the color channels, then the alpha channels in panel order |
 | Ctrl+Alt+2 | Load the composite image’s luminosity as a selection |
 | Ctrl+Alt+3 through Ctrl+Alt+9 | Load a channel as a selection |

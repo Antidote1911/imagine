@@ -118,6 +118,19 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         verrou (#33323) ;
       - volet de recherche ancré (#26535, #26539, #26540, #26534, #26538, #26896), Tab dans le nom d'un calque (#28444),
         Réinitialiser les filtres photo (#25851).
+- [x] Restes du todo, série 301 :
+      - toutes les encres d'un Multicouche ciblées ensemble, avec leur paire de couleurs (#28469, #19850, #17479, #17684) ; Flou par moyenne et sept autres
+        filtres sur toutes les encres (#27246) ;
+      - Rechercher les couleurs claires et foncées (#28043) ;
+      - Tout fermer et Quitter redemandent après Annuler dans Enregistrer sous (#29996) ; nom du style dans l'action (#32111), écrite
+        comme l'évènement de Photoshop dans un `.atn` ; coller avec toutes les encres d'un Multicouche ciblées fait un calque ;
+      - Informations en mode Masque (#17797) ; préréglage gardé d'un plan de travail (#31352) ; Utilisation de la mémoire (#25957) ;
+      - Sélectionner et masquer lu dans un `.atn` (#31892) ; conversions en attente d'un profil de travail muet.
+- [ ] Multicouche : aperçu des huit filtres hors du fil de la fenêtre ; calques posés sur les encres, comme PhotoCraft, au lieu des encres imprimées sur
+      les calques (le rendu des `.imagine` existants est en jeu) ; Remplir, Gomme et filtres sur un calque choisi.
+- [ ] Enregistrer Sélectionner et masquer dans une action au format de Photoshop.
+- [ ] Appliquer le style dans un `.atn` : vérifier l'évènement `ASty` avec un fichier de Photoshop, et trouver la clé de « ajouter aux effets ».
+- [ ] Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte. (reste de la ligne #31892)
 - [x] Nouveautés de PhotoCraft jusqu'à 3689aef5ae, série 300 :
       - Niveaux de gris : dégradés (#32934), passage depuis une bichromie (#29017) ;
       - Flou optimisé : contours d'un pixel (#31986, #31987) ; Densité + et Protéger les tons (#12663) ;
@@ -133,21 +146,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - suite de Ctrl+Retour arrière en une étape (#28597) ; Plume libre, les deux bouts d'un tracé (#33227) ;
       - Dupliquer le calque dans une action retrouve son document par son nom (#32900) ;
       - barre des tâches du Pinceau de réglage : Taille et « Ajouter un nouveau réglage » (#31781).
-- [ ] Tout fermer et Quitter : redemander après Annuler dans Enregistrer sous (`6a2f36d591`) ; nom du style dans l'action (#32111).
 - [x] Nouveautés de PhotoCraft jusqu'à 43707e2b7f, pixels, filtres et sélection, série 298 :
       - Remplacement de couleur (#33307, #33309, #33310) ; Tampon (#33264) ; Pinceau sur les encres (#28471) ;
       - Déplacement basé sur le contenu (#33336, #33331) ; Lasso (#33243) ; sélection d'un tracé (#29296) ;
       - commandes selon le mode (#31849, #30194) ; Moyenne (#30048) ; Peinture à l'huile (#31305) ; Flou de champ (#29872) ;
       - Galerie (#30060) ; Demi-teintes couleur (#27322) ; Fibres (#29844) ; Flou radial d'un PSD (#30154) ;
       - Rogner et désincliner (#29947) ; Informations (#28223) ; partage réseau mort (#33076).
-- [ ] Informations en mode Masque : la première lecture devrait montrer le masque en noir, comme PhotoCraft.
-- [ ] Profil de travail qui ne répond pas : faire attendre les conversions au lieu de prendre le profil de départ.
 - [ ] Volet de recherche : lecteur d'écran, largeur dans une fenêtre étroite, repère d'un outil supplémentaire ; à voir sur un écran.
-- [ ] Préréglage gardé d'un plan de travail redimensionné (#31352) ; Utilisation de la mémoire (#25957).
-- [ ] Rechercher les couleurs foncées et claires : algorithme de Couleur automatique qui manque.
-- [ ] Flou par moyenne et sept autres filtres sur toutes les encres d'un Multicouche (#27246), après la ligne suivante (#19850).
-- [ ] Toutes les encres d'un Multicouche ciblées ensemble (#28469) : Imagine n'en cible qu'une, donc sans leur paire à part.
-- [ ] Lire Sélectionner et masquer dans un `.atn` (#31892). Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte.
 - [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, tracés, texte et interface, série 294 :
       - Sélection de tracé : Aligner les bords, engrenage, Contraindre (#13279) ; forme personnalisée en plusieurs parties (#13469) ;
       - texte : lissage du dernier calque actif (#28616), peint en Couleurs indexées et Bitmap (#12041, #17918, #28617), nom (#32910) ;

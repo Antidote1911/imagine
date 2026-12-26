@@ -28,7 +28,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   After the first copy, only the parts that changed are written. Smart object contents opened on their own find their
   parent document again when both are recovered.
 - When memory runs short, old history states move to a scratch disk and come back when you need them.
-  A very large history saved in a file opens the same way. **Preferences › Performance** sets how much memory Imagine may use; **Scratch Disks** sets the folders and the largest file size. If the
+  A very large history saved in a file opens the same way. **Preferences › Performance** sets how much memory Imagine may use, in MB and as a share of the RAM, and shows the ideal range; **Scratch Disks** sets the folders and the largest file size. If the
   first disk is full, unavailable or not responding, the next one in the list is used. The size limit applies to each disk.
 - **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
   This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
@@ -80,9 +80,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
-- Each kind of target keeps its own foreground and background colors, as in PhotoCraft: the image; masks and
-  channels (alpha, spot, inks); and Quick Mask. They come back with the target. `D` gives white and black on a
-  mask or a channel. Quick Mask colors last until you quit.
+- Each kind of target keeps its own foreground and background colors, as in PhotoCraft: the image; masks and any single channel (alpha, spot, ink); all the inks of a Multichannel document; Quick Mask. They come back with the target. `D` gives white and black on a mask or a channel, black and white on the image or on all inks. The Quick Mask and all-inks colors are not kept between sessions.
+- In a Multichannel document, the composite targets every ink: painting, retouching, fills and eight filters (Box, Gaussian, Motion, Radial, Shape and Surface Blur, Displace, Pinch) work on each of them in one step. Adjustments, transforms and the other filters need a single channel. Pasting adds a layer; with a single ink targeted, the paste goes into that ink.
+- With Close All, Close Others and Exit, Cancel in Save As brings the document's question back instead of stopping the whole close.
+- An action that applies a style keeps its name and takes it from the Styles panel when it plays. The step fails if the style is gone. In an `.atn` file it is written as Photoshop's own event, except for a style added to the existing effects.
+- A resized artboard keeps the name of its preset size, in PSD and `.imagine` files too.
+- In Quick Mask mode, the first readout of the Info panel gives the value of the mask on a single K line.
+- Select and Mask steps from an `.atn` file play without opening the workspace.
+- If a working profile is on a share that does not respond, a conversion waits for the file instead of using another profile.
 - Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name.
   A new library starts with 21 presets, including Square Selection, Crop Keeping Pixels and Radial Gradient.
   Each preset changes only the options it stores. For example, Fill All Matching Pixels turns off Contiguous
@@ -1248,7 +1253,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Color Lookup (.cube, .3dl, .look, built-in looks, LUT folder in Preferences › File Handling), HDR Toning, Match Color, Replace Color, Invert, Posterize, Threshold,
   Desaturate, Equalize (formulas measured on Photoshop, from PhotoCraft); Levels and Curves black, gray and white point
   eyedroppers that sample the image, from the dialog as from the Properties panel; Auto and Auto Color Correction
-  Options (algorithm, including Enhance Brightness and Contrast; snap neutral midtones, target colors and clipping); Black & White Auto; Replace Color with
+  Options (algorithm, including Find Dark & Light Colors and Enhance Brightness and Contrast; snap neutral midtones, target colors and clipping); Black & White Auto; Replace Color with
   Add/Subtract from Sample and Localized Color Clusters; Curves pencil mode (draw, Shift for straight segments,
   Smooth, back to points); Tab / Shift+Tab hide the panels; shape layer strokes (color, width, solid/dashed/dotted, inside/center/outside, caps
   and corners); Gradient Editor (presets, smoothness, color and opacity
