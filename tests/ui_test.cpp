@@ -32657,6 +32657,17 @@ private slots:
         QTRY_COMPARE(columns(), 2);
         QTRY_VERIFY(fits());
         capture(QStringLiteral("/outils-deux-colonnes.png"));
+        {
+            // Le mode Masque a sa rangée, au début ; le mode d'affichage la suivante, dans l'axe de la même colonne (#32153)
+            auto* screen = rail->findChild<QToolButton*>(QStringLiteral("screenMode"));
+            const QToolButton* first = nullptr;
+            for (auto* b : rail->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+                if (b->isCheckable() && b != bar->quickMaskButton() && (!first || b->x() < first->x())) first = b;
+            QVERIFY(screen && first);
+            QCOMPARE(bar->quickMaskButton()->x(), first->x());
+            QCOMPARE(screen->x(), first->x());
+            QVERIFY(screen->y() > bar->quickMaskButton()->geometry().bottom());
+        }
         QVERIFY(well->large() && well->width() > small.width() * 1.3 && well->width() < small.width() * 1.7);
         QVERIFY(rail->rect().contains(well->geometry()) && std::abs(well->geometry().center().x() - rail->rect().center().x()) <= 1);
         QVERIFY(well->geometry().bottom() < bar->quickMaskButton()->y());

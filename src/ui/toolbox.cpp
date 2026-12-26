@@ -323,11 +323,11 @@ void ToolBox::arrange()
             center(quickMask_);
             center(screenMode_);
         } else {
-            if (place) {
-                quickMask_->move((width - 2 * pitch + 1) / 2, y);
-                screenMode_->move(quickMask_->x() + pitch, y);
+            // Le mode Masque a sa rangée, le mode d'affichage la suivante, au début des colonnes d'outils (PhotoCraft #32153)
+            for (QToolButton* button : {quickMask_, screenMode_}) {
+                if (place) button->move(left, y);
+                y += button->height() + 1;
             }
-            y += quickMask_->height() + 1;
         }
         if (place && groupsBox_->width() != width) groupsBox_->setFixedWidth(width);
         return y - 1;
