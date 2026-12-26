@@ -349,7 +349,7 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
     });
 }
 
-void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool mono, uint32_t seed, int first)
+void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool mono, uint32_t seed, int first, bool lightness)
 {
     // La quantité est une part de l'étendue : ± la quantité (uniforme), ou l'écart type (gaussien) (PhotoCraft #27279)
     const float a = std::max(0.0f, amount) / 100;
@@ -366,7 +366,7 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
             };
             if (mono) {
                 const float v = value(0);
-                for (int c = 0; c < 3; ++c) p[c] += v;
+                for (int c = 0; c < (lightness ? 1 : 3); ++c) p[c] += v;
             } else {
                 for (int c = 0; c < 3; ++c) p[c] += value(static_cast<uint32_t>(first + c));
             }

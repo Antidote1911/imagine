@@ -87,8 +87,9 @@ void averageColor(FloatImage& px, int w, int h, const std::vector<uint8_t>* weig
 // Contours plus nets : 100 %, 0,8, seuil 6)
 void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float threshold, bool unbounded = false);
 // Ajout de bruit : quantité en %, uniforme ou gaussien, monochromatique ; bruit fonction de la position dans le
-// document (x0, y0 : coin de l'image) et de la graine
-void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed, int first = 0);
+// document (x0, y0 : coin de l'image) et de la graine. lightness : monochromatique, il ne touche que la première couche (L du Lab)
+void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed, int first = 0,
+              bool lightness = false);
 // Médiane sur un disque de rayon radius (chaque couche à part). Avec un seuil (Antipoussière), sur un carré : un pixel prend
 // la médiane de toutes ses couches si l'une s'en écarte de plus de threshold niveaux, sinon il les garde toutes.
 // black : l'encre noire du CMJN, qui compte avec les autres ; separate : chaque couche décide seule (Multicouche)

@@ -509,14 +509,19 @@ static std::optional<LastFilter> configureAddNoise(QWidget* parent, Session* ses
     QObject::connect(mono, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     // Un nouveau bruit à chaque application, stable pendant l'aperçu
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
+    // En Lab, monochromatique ne change que la clarté ; sans L parmi les couches ciblées, a ou b le reçoit (PhotoCraft #27284)
+    const bool bright = session->colorTarget() & 1;
     const auto r = runFilter(dlg, session, QObject::tr("Ajout de bruit"), [=] {
         const float a = static_cast<float>(amount->value());
         const bool g = gaussian->isChecked(), m = mono->isChecked();
         // Réduit, le bruit s'atténue comme la moyenne des pixels qu'il remplace
-        return scalable([a, g, m, seed](double scale) {
+        return scalable([a, g, m, seed, bright](double scale) {
             const float v = a * static_cast<float>(scale);
             return Fn([v, g, m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::addNoise(px, w, h, x0, y0, v, g, m, seed); }, kLayer,
-                      img::perChannel([v, g, m, seed](Px& px, int w, int h, int x0, int y0, int first) { img::addNoise(px, w, h, x0, y0, v, g, m, seed, first); }, false));
+                      {img::FilterSamples::Together, [v, g, m, seed, bright](Px& px, Px& black, const DocColor& c, int w, int h, int x0, int y0) {
+                           img::addNoise(px, w, h, x0, y0, v, g, m, seed, 0, bright && c.format.mode == img::ColorMode::Lab);
+                           if (!black.empty()) img::addNoise(black, w, h, x0, y0, v, g, m, seed, 3);
+                       }});
         }, 0);
     }, layer, {amount, gaussian, mono});
     if (r) {

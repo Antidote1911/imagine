@@ -30306,6 +30306,11 @@ static void testExactFilterModes()
     };
     const auto own = noise(false), same = noise(true);
     CHECK(!near(own[0] - .2f, own[3] - .5f, 1e-3f) && near(same[0] - .2f, same[3] - .5f) && !near(same[0], .2f, 1e-4f));
+    // En Lab, le bruit monochromatique ne touche que la clarté (PhotoCraft #27284)
+    const auto light = run(lab, {.5f, .6f, .4f, 1}, {.5f, .6f, .4f, 1}, {FilterSamples::Together, [](FloatImage& px, FloatImage&, const DocumentColor&, int w, int h, int x0, int y0) {
+        addNoise(px, w, h, x0, y0, 10, false, true, 5, 0, true);
+    }, {}})[7];
+    CHECK(!near(light[0], .5f, 1e-4f) && near(light[1], .6f) && near(light[2], .4f));
     // Mezzo-tinto : encres pures ; en Lab, par le RVB (les couches a et b ne sont pas des intensités)
     const FilterExact mezzo = perChannel([](FloatImage& px, int w, int h, int x0, int y0, int first) { mezzotint(px, w, h, x0, y0, MezzotintType::FineDots, 3, first); }, false, ColorMode::Lab);
     for (const auto& p : run(cmyk, dark, pale, mezzo)) CHECK((p[0] == 0 || p[0] == 1) && (p[3] == 0 || p[3] == 1));

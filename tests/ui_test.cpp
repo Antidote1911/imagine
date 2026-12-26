@@ -31265,6 +31265,48 @@ private slots:
         QCOMPARE(levels->toolTip(), plain);
     }
 
+    // Ajout de bruit monochromatique en Lab : seule la clarté change ; a ciblée seule le reçoit (PhotoCraft #27284)
+    void monochromaticNoiseInLab()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(16, 16, false)->session();
+        w.command(QStringLiteral("image.mode.lab"))->trigger();
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Lab);
+        s->fill(img::Rgba8{120, 90, 60, 255}, {}, QStringLiteral("Remplir"));
+        const auto read = [&] {
+            std::vector<float> v(16 * 16 * 4);
+            img::readNative(s->doc().layer(0).pixels, s->doc().color, s->doc().bounds(), v.data());
+            return v;
+        };
+        const auto changed = [&](const std::vector<float>& was) {
+            const std::vector<float> now = read();
+            std::array<int, 3> n{};
+            for (size_t i = 0; i < now.size(); ++i)
+                if (i % 4 < 3) n[i % 4] += now[i] != was[i];
+            return n;
+        };
+        const auto noise = [&] {
+            QTimer::singleShot(0, &w, [] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                for (auto* box : dlg->findChildren<QCheckBox*>())
+                    if (box->text() == QStringLiteral("Monochromatique")) box->setChecked(true);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("filter.noise.addNoise"))->trigger();
+        };
+        const std::vector<float> start = read();
+        noise();
+        std::array<int, 3> n = changed(start);
+        QVERIFY(n[0] > 100 && n[1] == 0 && n[2] == 0);
+        s->undo();
+        s->selectChannel(1, false);
+        noise();
+        n = changed(start);
+        QVERIFY(n[0] == 0 && n[1] > 100 && n[2] == 0);
+        s->setUnsaved(false);
+    }
+
     // La carte d'un outil attend 1,2 s que le pointeur s'arrête ; un appui l'annule (PhotoCraft #28434)
     void toolCardDelay()
     {
