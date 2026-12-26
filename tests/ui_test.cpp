@@ -23896,6 +23896,31 @@ private slots:
             QCOMPARE(fill()->aspectRatio, 1.f);
             QCOMPARE(s->history().count(), count + 1);
             drag(handle(), at(400, 200));
+        // Vers la zone de travail d'un document à plans : le calque reste où il est et va au plan qui prend plus d'un dixième de sa
+        // largeur et de sa hauteur (PhotoCraft #27138) ; ni un plan masqué, ni un plan verrouillé
+        {
+            const auto landed = [](img::Rect at, bool hidden, bool locked) {
+                Session source(img::Document(600, 400), QStringLiteral("Source"));
+                source.addLayer();
+                source.doc().activeLayer()->pixels.fillRect(at, {0, 90, 0, 255});
+                img::Document d(300, 100);
+                d.addLayer("Plan");
+                d.layer(0).group = true;
+                d.layer(0).artboard = img::Artboard{};
+                d.layer(0).artboard->rect = {0, 0, 100, 100};
+                d.layer(0).visible = !hidden;
+                d.layer(0).locks = locked ? img::LockPosition : 0;
+                Session dest(std::move(d), QStringLiteral("Cible"));
+                if (!dest.receiveLayers(source.doc(), {}, uint64_t(0))) return std::tuple(-2, 0);
+                const int k = dest.doc().active();
+                return std::tuple(img::artboardOf(dest.doc(), k), img::contentBounds(dest.doc().layer(k)).x);
+            };
+            QCOMPARE(landed({89, 10, 100, 40}, false, false), std::tuple(1, 89));
+            QCOMPARE(landed({90, 10, 100, 40}, false, false), std::tuple(-1, 90)); // un dixième juste ne suffit pas
+            QCOMPARE(landed({500, 10, 40, 40}, false, false), std::tuple(-1, 500)); // hors du canevas : ni centré ni rangé
+            QCOMPARE(landed({20, 10, 40, 40}, true, false), std::tuple(-1, 20));
+            QCOMPARE(landed({20, 10, 40, 40}, false, true), std::tuple(-1, 20));
+        }
             if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
                 c->grab().save(dir + QStringLiteral("/degrade-ellipse-%1.png").arg(int(style)));
             for (auto other : {img::GradientType::Linear, img::GradientType::Angle, img::GradientType::Reflected}) {

@@ -1972,6 +1972,19 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     // zone de travail (PhotoCraft #28104)
     const auto within = artboard ? img::sharedArtboardOrigin(from, blocks) : std::pair{0, 0};
     auto [dx, dy] = img::copyOffset(from, blocks, target, {ox, oy}, artboard && *artboard, within);
+    // Zone de travail, aucun plan ne contenant le calque actif : un seul calque de contenu garde sa place sans être centré, et va
+    // en haut du plan qui prend plus d'un dixième de sa largeur et de sa hauteur (PhotoCraft #27138)
+    if (artboard && !*artboard && board < 0 && boards.empty() && blocks.size() == 1 && !landing) {
+        const img::Layer& one = from.layer(blocks.front());
+        const bool content = one.visible && !one.group && !one.adjustment && !one.filterLayer && (!one.fill || one.shape);
+        const bool here = std::ranges::any_of(doc_.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+        const img::Rect shown = content && here ? img::copiedBounds(from, blocks, false) : img::Rect{};
+        if (!shown.empty() && img::canShift(from, blocks.front(), -int64_t(within.first), -int64_t(within.second))) {
+            dx = -within.first;
+            dy = -within.second;
+            board = img::artboardTaking(doc_, shown.translated(dx, dy));
+        }
+    }
     if (landing) {
         QPointF by;
         if (landing->kind == LayerLanding::Kind::Offset) by = landing->at;

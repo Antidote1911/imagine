@@ -724,6 +724,7 @@ void MainWindow::openAsSmartObject(const QString& given)
         // Dans le mode, la profondeur et le profil du fichier ; une image indexée, en bichromie ou multicouche, en RVB
         using img::ColorMode;
         if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
+        doc.guides = c->guides; // ses repères viennent avec lui (PhotoCraft #28388)
         doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));

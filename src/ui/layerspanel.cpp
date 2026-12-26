@@ -1599,7 +1599,7 @@ bool LayersPanel::passes(int i) const
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
         return false;
     }
-    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text().trimmed(), Qt::CaseInsensitive);
+    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text(), Qt::CaseInsensitive); // les espaces comptent (PhotoCraft #27829)
     case Filter::Effect: {
         if (!l.style) return false;
         const auto kind = static_cast<img::FxKind>(effectFilter_->currentIndex());

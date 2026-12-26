@@ -1341,7 +1341,7 @@ std::pair<CopyPlace, Rect> copyPlace(const Document& doc, int i, Rect target, bo
 }
 } // namespace
 
-Rect copiedBounds(const Document& doc, const std::vector<int>& blocks)
+Rect copiedBounds(const Document& doc, const std::vector<int>& blocks, bool orCanvas)
 {
     // Les masques viennent avec la copie, liés ou non : ils limitent tous ce qui s'en voit
     Document linked = doc;
@@ -1355,7 +1355,20 @@ Rect copiedBounds(const Document& doc, const std::vector<int>& blocks)
     for (const int i : blocks)
         if (!linked.layer(i).filterLayer)
             if (const auto [place, r] = copyPlace(linked, i, linked.bounds(), false); place != CopyPlace::Stationary) all = all.united(r);
-    return all.empty() ? doc.bounds() : all;
+    return all.empty() && orCanvas ? doc.bounds() : all;
+}
+
+int artboardTaking(const Document& doc, const Rect& bounds)
+{
+    const auto takes = [](int64_t a, int64_t size, int64_t b, int64_t length) { return 10 * (std::min(a + size, b + length) - std::max(a, b)) > size; };
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        const Layer& l = doc.layer(i);
+        if (!l.artboard || doc.parentOf(i) >= 0 || !l.visible) continue;
+        const Rect& r = l.artboard->rect;
+        if (!takes(bounds.x, bounds.w, r.x, r.w) || !takes(bounds.y, bounds.h, r.y, r.h)) continue;
+        return l.locks & (LockTransparency | LockPixels | LockPosition | LockAll | LockAutoNest) ? -1 : i;
+    }
+    return -1;
 }
 
 std::pair<int, int> sharedArtboardOrigin(const Document& doc, const std::vector<int>& blocks)
