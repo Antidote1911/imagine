@@ -6,6 +6,7 @@
 #include "../heal.h"
 #include "../perspectivewarp.h"
 #include "../puppet.h"
+#include "../refineedge.h"
 #include "../scriptedpattern.h"
 #include "../warp.h"
 
@@ -189,7 +190,8 @@ struct Op {
         // −1 : les calques sélectionnés quittent le lien
         PropertyLink,
         StylePreset, // style prédéfini de la bibliothèque, sur les calques choisis ; text : son nom ; v[0] : 1 ajouté aux effets
-        Last = StylePreset
+        SelectAndMask, // Sélectionner et masquer (Amélioration du contour) ; text : selectAndMaskOp
+        Last = SelectAndMask
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
@@ -291,6 +293,15 @@ std::optional<AdvancedBlending> blendOptions(const Op& o);
 Op scriptFillOp(const ScriptedPattern& fill, const std::string& pattern, double opacity, double mode, bool preserve);
 std::optional<ScriptedPattern> scriptFill(const Op& o); // ses réglages ; le motif : parted(text).first
 std::optional<Path> path(const Op& o);
+// Sélectionner et masquer (PhotoCraft select.refineEdge, #31892) ; output : le rang de Session::RefineOutput, −1 : non dite
+struct SelectAndMask {
+    RefineParams params;
+    bool decontaminate = false, allLayers = false;
+    float amount = 100;
+    int output = -1;
+};
+Op selectAndMaskOp(const SelectAndMask& s);
+std::optional<SelectAndMask> selectAndMask(const Op& o); // rien : illisible
 // Source d'une opération : « t » la couche ciblée, « m » et son rang une couleur de l'image fusionnée, « c » et son nom une
 // couche alpha
 struct CalculationInput {

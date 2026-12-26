@@ -25410,6 +25410,27 @@ static void testActionsAtn()
             const auto e = atn::op(s.values);
             CHECK(s.command == "edit.contentAwareFill" && e && e->v[0] == -1 && !atn::contentFill(*e) && fresh(s.values));
         }
+        // Sélectionner et masquer (PhotoCraft #31892) : les deux écritures de Photoshop, les alias de sortie, et l'identifiant
+        // canonique à l'enregistrement ; une sortie inconnue garde l'étape telle quelle
+        for (const auto& [id, output, canonical] : std::initializer_list<std::tuple<const char*, int, const char*>>{
+                 {"selectionOutputToSelection", 0, "refineEdgeOutputSelection"},
+                 {"selectionOutputToUserMask", 1, "refineEdgeOutputUserMask"},
+                 {"selectionOutputToNewDocument", 4, "refineEdgeOutputNewDocument"},
+                 {"refineEdgeOutputNewLayer", 2, "refineEdgeOutputNewLayer"},
+                 {"refineEdgeOutputNewLayerWithMask", 3, "refineEdgeOutputNewLayerWithMask"},
+                 {"refineEdgeOutputNewDocumentWithMask", 5, "refineEdgeOutputNewDocumentWithMask"}})
+            for (const char* event : {"smartBrushWorkspace", "refineSelectionEdge"}) {
+                const ActionStep s = one(item(event, object().with("refineEdgeOutput", pick("refineEdgeOutput", id)).with("inconnu", Value::integer(1))));
+                const auto o = atn::op(s.values);
+                const auto read = o ? atn::selectAndMask(*o) : std::nullopt;
+                CHECK(s.command == kActionPhotoshopStep && read && read->output == output);
+                ActionStep fresh = s;
+                fresh.photoshop.clear();
+                const auto bytes = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {fresh}}}}}, report);
+                const std::string_view key = canonical;
+                CHECK(!std::ranges::search(bytes, key, [](auto c, char k) { return static_cast<char>(c) == k; }).empty());
+            }
+        CHECK(one(item("smartBrushWorkspace", object().with("refineEdgeOutput", pick("refineEdgeOutput", "refineEdgeOutputToMars")))).values.empty());
         // Un réglage absent, en trop ou inconnu : l'étape de Photoshop est gardée telle quelle
         Descriptor partial = caf, more = caf, strange = caf;
         partial.items.pop_back();

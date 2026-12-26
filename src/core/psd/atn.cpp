@@ -756,6 +756,16 @@ int modeOf(const Descriptor& d, int absent)
     return m ? static_cast<int>(*m) : -2;
 }
 
+// Sélectionner et masquer : les noms récents des sorties, en dernier, se lisent seulement (PhotoCraft #31892)
+constexpr std::pair<const char*, int> kRefineOutputs[] = {
+    {"refineEdgeOutputSelection", 0}, {"refineEdgeOutputUserMask", 1}, {"refineEdgeOutputNewLayer", 2}, {"refineEdgeOutputNewLayerWithMask", 3},
+    {"refineEdgeOutputNewDocument", 4}, {"refineEdgeOutputNewDocumentWithMask", 5},
+    {"selectionOutputToSelection", 0}, {"selectionOutputToUserMask", 1}, {"selectionOutputToNewDocument", 4}};
+// Les clés de l'ancien évènement (refineSelectionEdge), puis de celui d'aujourd'hui (smartBrushWorkspace)
+constexpr const char* kRefineKeys[2][8] = {
+    {"refineEdgeBorderRadius", "refineEdgeSmooth", "refineEdgeFeatherRadius", "refineEdgeBorderContrast", "refineEdgeChoke", "refineEdgeDeconAmount", "refineEdgeAutoRadius", "refineEdgeDecontaminate"},
+    {"smartBrushRadius", "smartBrushSmooth", "smartBrushFeather", "smartBrushContrast", "smartBrushShiftEdge", "smartBrushDeconAmount", "smartBrushUseSmartRadius", "smartBrushDecontaminate"}};
+
 Mapped playable(const std::vector<Op>& all)
 {
     std::vector<std::string> values;
@@ -1877,6 +1887,29 @@ Mapped map(const Item& it)
         return {stepOf(kActionStopCommand, {d.flag("Cntn", false) ? "1" : "0", message})};
     }
     if (code == "autoCutout" && only(d, {"sampleAllLayers"})) return d.flag("sampleAllLayers", false) ? Mapped{stepOf("select.subject")} : playable({.kind = Op::Kind::Subject}); // la commande prend tous les calques
+    if (code == "refineSelectionEdge" || code == "smartBrushWorkspace") {
+        const bool brush = code == "smartBrushWorkspace";
+        const auto& keys = kRefineKeys[brush];
+        SelectAndMask s;
+        const auto number = [&](size_t k, float& v, float lo, float hi) {
+            if (const double n = num(d, keys[k], v); std::isfinite(n)) v = std::clamp(static_cast<float>(n), lo, hi);
+        };
+        number(0, s.params.radius, 0, 250);
+        number(1, s.params.smooth, 0, 100);
+        number(2, s.params.feather, 0, 1000);
+        number(3, s.params.contrast, 0, 100);
+        number(4, s.params.shiftEdge, -100, 100);
+        number(5, s.amount, 0, 100);
+        s.params.smartRadius = d.flag(keys[6], false);
+        s.decontaminate = d.flag(keys[7], false);
+        s.allLayers = brush && d.flag("sampleAllLayers", false);
+        if (const std::string to = d.enumValue("refineEdgeOutput"); !to.empty()) {
+            const auto at = std::ranges::find(kRefineOutputs, to, [](const auto& p) { return std::string_view(p.first); });
+            if (at == std::end(kRefineOutputs)) return {};
+            s.output = at->second;
+        }
+        return playable(selectAndMaskOp(s));
+    }
     if (code == kContentFillEvent) return contentFillStep(d);
     if (code == kPerspectiveWarpEvent) return perspectiveWarpStep(d);
     if (code == "Ply ") {
@@ -2452,6 +2485,21 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
     case K::ShowLayer:
         return Event{o.v[0] != 0 ? "Shw " : "Hd  ", o.v[0] != 0 ? "show" : "hide", o.v[0] != 0 ? "Show" : "Hide",
                      std::move(Descriptor().with("null", Value::listOf({o.text.empty() ? targetRef("Lyr ") : nameRef("Lyr ", o.text)})))};
+    case K::SelectAndMask: {
+        const auto s = selectAndMask(o);
+        if (!s) return std::nullopt;
+        // L'ancien évènement n'a pas Échantillonner tous les calques
+        const auto& keys = kRefineKeys[s->allLayers];
+        const auto px = [](double v) { return Value::unit("#Pxl", v); };
+        Descriptor d;
+        d.with(keys[0], px(s->params.radius)).with(keys[6], Value::boolean(s->params.smartRadius));
+        d.with(keys[1], Value::integer(static_cast<int32_t>(std::lround(s->params.smooth)))).with(keys[2], px(s->params.feather));
+        d.with(keys[3], prc(s->params.contrast)).with(keys[4], prc(s->params.shiftEdge));
+        d.with(keys[7], Value::boolean(s->decontaminate)).with(keys[5], prc(s->amount));
+        if (s->output >= 0) d.with("refineEdgeOutput", Value::enumeration("refineEdgeOutput", kRefineOutputs[s->output].first));
+        if (s->allLayers) d.with("sampleAllLayers", Value::boolean(true));
+        return Event{"", s->allLayers ? "smartBrushWorkspace" : "refineSelectionEdge", "Select and Mask", std::move(d)};
+    }
     case K::DeleteLayer: return Event{"Dlt ", "delete", "Delete", std::move(Descriptor().with("null", nameRef("Lyr ", o.text)))};
     case K::MoveTo: return Event{"move", "move", "Move", std::move(on("Lyr ").with("T   ", reference({{"indx", "Lyr ", "", "", static_cast<uint32_t>(std::max(o.v[0], 0.0))}})).with("Adjs", Value::boolean(false)).with("Vrsn", Value::integer(5)))};
     case K::SetAdjustment: {
@@ -3231,6 +3279,26 @@ static std::optional<std::vector<double>> numbersOf(const std::string& text)
         n.push_back(x);
     }
     return n;
+}
+
+Op selectAndMaskOp(const SelectAndMask& s)
+{
+    const RefineParams& p = s.params;
+    return {.kind = Op::Kind::SelectAndMask, .text = numbersText({p.radius, p.smooth, p.feather, p.contrast, p.shiftEdge, s.amount, double(p.smartRadius), double(s.decontaminate), double(s.allLayers), double(s.output)})};
+}
+
+std::optional<SelectAndMask> selectAndMask(const Op& o)
+{
+    const auto n = numbersOf(o.text);
+    if (o.kind != Op::Kind::SelectAndMask || !n || n->size() != 10) return std::nullopt;
+    const auto at = [&](size_t k, double lo, double hi) { return static_cast<float>(std::clamp((*n)[k], lo, hi)); };
+    SelectAndMask s;
+    s.params = {.radius = at(0, 0, 250), .smartRadius = (*n)[6] != 0, .smooth = at(1, 0, 100), .feather = at(2, 0, 1000), .contrast = at(3, 0, 100), .shiftEdge = at(4, -100, 100)};
+    s.amount = at(5, 0, 100);
+    s.decontaminate = (*n)[7] != 0;
+    s.allLayers = (*n)[8] != 0;
+    s.output = static_cast<int>(at(9, -1, 5));
+    return s;
 }
 
 Op contentFillOp(const CafRequest& rq, bool sampleAll, int output)

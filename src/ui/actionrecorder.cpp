@@ -251,6 +251,7 @@ QString label(const Op& op)
     case Kind::SetLayer: return !op.text.empty() ? ActionsPanel::tr("Renommer le calque") : op.v[1] >= 0 ? ActionsPanel::tr("Mode de fusion") : ActionsPanel::tr("Opacité du calque");
     case Kind::LayerFill: return ActionsPanel::tr("Opacité du fond");
     case Kind::Style: return ActionsPanel::tr("Style de calque");
+    case Kind::SelectAndMask: return ActionsPanel::tr("Sélectionner et masquer");
     case Kind::StylePreset: return ActionsPanel::tr("Appliquer le style");
     case Kind::LayerColor: return ActionsPanel::tr("Couleur du calque");
     case Kind::Lock: return ActionsPanel::tr("Verrouiller le calque");

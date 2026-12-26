@@ -1276,6 +1276,10 @@
         <translation>Invert</translation>
     </message>
     <message>
+        <source>Sélectionner et masquer</source>
+        <translation>Select and Mask</translation>
+    </message>
+    <message>
         <source>Appliquer le style</source>
         <translation>Apply Style</translation>
     </message>

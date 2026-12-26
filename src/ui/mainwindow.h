@@ -550,6 +550,7 @@ private:
     // targetMask : le masque de fusion est amélioré (ouvert depuis lui)
     void colorDecontaminate(); // Calque › Cache › Décontamination des couleurs…
     void selectAndMask(bool needsSelection, std::optional<bool> targetMask = std::nullopt);
+    bool refineSelection(const std::function<bool(std::optional<img::Document>*)>& refine); // le document qu'elle rend s'ouvre
     QWidget* adjustmentsPanel();
 public:
     // Réglages des outils lus au démarrage et enregistrés à la fermeture (les tests l'arrêtent : chaque fenêtre y part

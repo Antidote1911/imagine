@@ -8594,9 +8594,15 @@ void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMa
     Session::RefineEdgeOptions o;
     // Un masque de fusion ciblé est ce qui est amélioré
     if (!runSelectMask(this, s, targetMask.value_or(s->editingMask()), &o)) return;
+    refineSelection([&](std::optional<img::Document>* doc) { return s->selectAndMask(o, doc); });
+}
+
+// Le résultat de la boîte, ou d'une étape d'action ; faux : rien à améliorer
+bool MainWindow::refineSelection(const std::function<bool(std::optional<img::Document>*)>& refine)
+{
     QApplication::setOverrideCursor(Qt::WaitCursor);
     std::optional<img::Document> doc;
-    s->selectAndMask(o, &doc);
+    const bool done = refine(&doc);
     QApplication::restoreOverrideCursor();
     if (doc) {
         auto* session = new Session(std::move(*doc), tr("Sélectionner et masquer"));
@@ -8604,6 +8610,7 @@ void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMa
         session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
         addCanvas(session);
     }
+    return done;
 }
 
 void MainWindow::layerVia(bool cut)
@@ -14331,6 +14338,17 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         return true;
     }
     case Kind::Subject: selectSubject(false); return true;
+    case Kind::SelectAndMask: {
+        const auto r = img::atn::selectAndMask(op);
+        if (!r || active < 0 || !s->canSelectAndMask()) return false;
+        Session::RefineEdgeOptions o;
+        o.params = r->params;
+        o.decontaminate = r->decontaminate;
+        o.amount = r->amount;
+        o.sampleAllLayers = r->allLayers;
+        if (r->output >= 0) o.output = static_cast<Session::RefineOutput>(r->output);
+        return refineSelection([&](std::optional<img::Document>* doc) { return s->selectAndMask(o, doc); });
+    }
     case Kind::ConvertProfile: {
         const img::IccProfilePtr profile = img::resolveProfile(op.text);
         if (!profile) return false;

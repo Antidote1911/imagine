@@ -48730,6 +48730,30 @@ private slots:
             else cmd->trigger();
             return seen;
         };
+        // Une étape lue dans un .atn se joue sans la boîte : décalage du contour, sortie en masque de fusion (PhotoCraft #31892)
+        {
+            img::atn::SelectAndMask r;
+            r.params.shiftEdge = 50;
+            r.params.feather = 4;
+            r.output = 1;
+            auto* actions = w.findChild<ActionsPanel*>();
+            const auto play = [&] { return actions->playSteps({{.command = std::string(img::kActionPhotoshopStep), .values = {img::atn::value(img::atn::selectAndMaskOp(r))}}}); };
+            const int at = s->history().index();
+            Session::RefineEdgeOptions same;
+            same.params = r.params;
+            same.output = Session::RefineOutput::LayerMask;
+            QVERIFY(s->selectAndMask(same));
+            const auto mask = s->doc().activeLayer()->mask;
+            QVERIFY(mask);
+            s->jumpTo(at);
+            QVERIFY(!s->doc().activeLayer()->mask);
+            QVERIFY(play());
+            const auto& played = s->doc().activeLayer()->mask;
+            QVERIFY(played);
+            for (int y = 0; y < 120; ++y)
+                for (int x = 0; x < 200; ++x) QVERIFY(played->pixelAt(x, y) == mask->pixelAt(x, y));
+            s->jumpTo(at);
+        }
         const int states = s->history().index();
         // La disposition de Photoshop : outils, barre d'options, Propriétés
         QVERIFY(run([&](SelectMaskDialog* d) {
