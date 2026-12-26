@@ -89802,6 +89802,27 @@ private slots:
         QTest::mouseClick(line, Qt::LeftButton, {}, QPoint(8, line->height() / 2));
         drag(line, 20);
         QCOMPARE(spin->value(), 190);
+        // Dans une barre d'options, glisser sur le libellé laisse le champ en édition, tout choisi (PhotoCraft #27194)
+        QToolBar bar;
+        auto* row = new QWidget;
+        auto* rowLayout = new QHBoxLayout(row);
+        auto* name = new QLabel(QStringLiteral("Opacité"));
+        auto* opacity = new QSpinBox;
+        opacity->setRange(1, 100);
+        opacity->setValue(20);
+        rowLayout->addWidget(name);
+        rowLayout->addWidget(opacity);
+        bar.addWidget(row);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowActive(&bar));
+        drag(name, 5);
+        QCOMPARE(opacity->value(), 25);
+        QTRY_VERIFY(opacity->hasFocus());
+        QTest::keyClick(opacity, Qt::Key_Up);
+        QCOMPARE(opacity->value(), 26);
+        drag(name, 1 + 4);
+        QTest::keyClicks(opacity, QStringLiteral("7"));
+        QCOMPARE(opacity->value(), 7);
         // Pas d'un pixel : un centième sur une plage courte
         QDoubleSpinBox gamma;
         gamma.setRange(0.1, 9.99);

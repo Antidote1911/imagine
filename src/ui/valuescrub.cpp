@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSlider>
+#include <QToolBar>
 
 #include <algorithm>
 #include <cmath>
@@ -289,7 +290,14 @@ bool ValueScrub::eventFilter(QObject* object, QEvent* event)
         const bool scrubbed = active_, label = qobject_cast<QLabel*>(object);
         QPointer<QWidget> f = field_;
         finish(false);
-        if (scrubbed) return true;
+        // Dans la barre d'options, glisser sur le libellé laisse aussi le champ en édition : la molette, les flèches et la
+        // frappe continuent depuis la valeur obtenue (PhotoCraft #27194)
+        const auto inOptions = [&] {
+            for (const QWidget* p = f; p; p = p->parentWidget())
+                if (qobject_cast<const QToolBar*>(p)) return true;
+            return false;
+        };
+        if (scrubbed && !(label && f && inOptions())) return true;
         editing_ = f;
         if (label) { // un clic sur le libellé met le champ en édition, tout choisi
             f->setFocus(Qt::MouseFocusReason);
