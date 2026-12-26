@@ -77645,9 +77645,17 @@ private slots:
         panel->showSection(4);
         QVERIFY(b.dualBrush.enabled && shown() != before);
         auto* tips = panel->findChild<QListWidget*>(QStringLiteral("dualTips"));
-        QCOMPARE(tips->count(), BrushLibrary::instance().count());
+        // Chaque pointe une seule fois (PhotoCraft #28352)
+        QVERIFY(tips->count() > 9 && tips->count() < BrushLibrary::instance().count());
+        for (int i = 1; i < tips->count(); ++i) // ni voisines ni lointaines, deux lignes ne donnent la même pointe
+            for (int k = 0; k < i; ++k) {
+                if (tips->item(i)->data(Qt::UserRole + 1).toBool() || tips->item(k)->data(Qt::UserRole + 1).toBool()) continue;
+                const img::BrushSettings &one = BrushLibrary::instance().at(tips->item(i)->data(Qt::UserRole).toInt())->brush,
+                                         &two = BrushLibrary::instance().at(tips->item(k)->data(Qt::UserRole).toInt())->brush;
+                QVERIFY(one.tip != two.tip || one.size != two.size || one.hardness != two.hardness || one.angle != two.angle || one.roundness != two.roundness || one.spacing != two.spacing);
+            }
         emit tips->itemClicked(tips->item(9));
-        const img::BrushSettings& source = BrushLibrary::instance().at(9)->brush;
+        const img::BrushSettings& source = BrushLibrary::instance().at(tips->item(9)->data(Qt::UserRole).toInt())->brush;
         QVERIFY(b.dualBrush.size == source.size && b.dualBrush.angle == source.angle && b.dualBrush.roundness == source.roundness && b.dualBrush.spacing == source.spacing);
         spin("dualSize")->setValue(20);
         spin("dualSpacing")->setValue(300);
