@@ -593,11 +593,12 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             found = hotspot();
         }
         if (!found) break;
-        // Écart : plus forte hausse et plus forte baisse des couches du document
-        const auto spread = [a](const float* p, const float* q) {
+        // Écart : plus forte hausse et plus forte baisse des couches du document ; en Lab, le plus grand écart d'une seule couche
+        // (PhotoCraft #33262)
+        const auto spread = [a, lab = f.mode == ColorMode::Lab](const float* p, const float* q) {
             float up = 0, down = 0;
             for (size_t i = 0; i < a; ++i) up = std::max(up, p[i] - q[i]), down = std::max(down, q[i] - p[i]);
-            return up + down;
+            return lab ? std::max(up, down) : up + down;
         };
         const float sampleAlpha = s_.protectForeground || real ? 1.f : sampled[a];
         const auto distance = [&](const float* p) { return std::max(spread(p, sampled.data()), p[a] - 2 * sampleAlpha); };
