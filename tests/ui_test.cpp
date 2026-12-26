@@ -31259,6 +31259,9 @@ private slots:
         s->commit(QStringLiteral("Masque"));
         s->setEditingMask(true);
         visit();
+        // Un Filtre photo : la sienne
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::PhotoFilter}, QStringLiteral("Filtre"), QStringLiteral("Filtre photo"));
+        visit();
         QStringList missing;
         for (const PanelCommand& c : panelCommands())
             if (!found.contains(QLatin1String(c.id))) missing << QLatin1String(c.id);
