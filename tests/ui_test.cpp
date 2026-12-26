@@ -49722,6 +49722,59 @@ private slots:
         QVERIFY(!d.layer(d.active()).text && !clear(20, 40));
     }
 
+    // Ce que garde un outil prédéfini : le dégradé, le motif du Pot de peinture, la forme personnalisée
+    void toolPresetContents()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(40, 40, true);
+        auto& lib = ToolPresetLibrary::instance();
+        while (!lib.presets().empty()) lib.remove(0);
+        const auto save = [&](Tool tool, const char* name) {
+            w.setTool(tool);
+            w.toolPresetName_ = QString::fromLatin1(name);
+            w.createToolPreset();
+            for (size_t i = 0; i < lib.presets().size(); ++i)
+                if (lib.presets()[i].name == QLatin1String(name)) return static_cast<int>(i);
+            return -1;
+        };
+        const img::GradientPreset mine{"Mien", {{0, img::GradientPreset::Source::Rgb, {1, 0, 0}}, {0.5f, img::GradientPreset::Source::Background, {}}, {1, img::GradientPreset::Source::Rgb, {0, 0, 1}}}, {{0, 1}, {1, 0.25f}}, {0.3f}, {}, 0.5f};
+        const img::GradientPreset start = w.tools().gradient.preset;
+        w.tools().gradient.preset = mine;
+        const int gradient = save(Tool::Gradient, "G");
+        w.tools().gradient.preset = start;
+        w.chooseToolPreset(gradient);
+        QVERIFY(w.tools().gradient.preset == mine);
+
+        const auto& patterns = PatternLibrary::instance().groups().front().items;
+        QVERIFY(patterns.size() > 1);
+        w.tools().pattern = patterns[1];
+        w.tools().bucket.usePattern = true;
+        const int bucket = save(Tool::PaintBucket, "P");
+        w.tools().pattern = patterns[0];
+        w.tools().bucket.usePattern = false;
+        w.chooseToolPreset(bucket);
+        QVERIFY(w.tools().bucket.usePattern && w.tools().pattern.name == patterns[1].name);
+
+        const auto& shapes = ShapeLibrary::instance().groups().front().items;
+        QVERIFY(shapes.size() > 1);
+        w.tools().shape.custom = shapes[1];
+        const int shape = save(Tool::CustomShape, "F");
+        w.tools().shape.custom = shapes[0];
+        w.chooseToolPreset(shape);
+        QCOMPARE(w.tools().shape.custom->name, shapes[1].name);
+        // Une forme absente de la bibliothèque : l'outil garde la sienne et le dit
+        w.tools().shape.custom = img::ShapePreset{"Inconnue", *img::parseShape("M 0 0 L 100 0 L 100 12.3 Z")};
+        const int lost = save(Tool::CustomShape, "I");
+        w.tools().shape.custom = shapes[0];
+        w.chooseToolPreset(lost);
+        QCOMPARE(w.tools().shape.custom->name, shapes[0].name);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Inconnue")));
+        while (!lib.presets().empty()) lib.remove(0);
+    }
+
     // Le Crayon sur une seule couche de couleur : un niveau de gris, les autres couches intactes (PhotoCraft #28557)
     void pencilOneComponent()
     {

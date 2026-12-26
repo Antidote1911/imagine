@@ -29997,6 +29997,22 @@ Do you want to continue?</translation>
         <source>Réinitialiser tous les outils</source>
         <translation>Reset All Tools</translation>
     </message>
+    <message>
+        <source>La forme personnalisée « %1 » de cet outil prédéfini n&apos;est plus dans la bibliothèque. L&apos;outil garde sa forme actuelle.</source>
+        <translation>The custom shape &quot;%1&quot; of this tool preset is no longer in the library. The tool keeps its current shape.</translation>
+    </message>
+    <message>
+        <source>Renommer l&apos;outil prédéfini…</source>
+        <translation>Rename Tool Preset…</translation>
+    </message>
+    <message>
+        <source>Nom de l&apos;outil prédéfini</source>
+        <translation>Tool Preset Name</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
 </context>
 <context>
     <name>ToolState</name>

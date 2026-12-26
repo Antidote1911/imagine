@@ -10260,7 +10260,7 @@ void MainWindow::chooseToolPreset(int index)
     if (index < 0 || index >= static_cast<int>(presets.size())) return;
     const ToolPreset p = presets[static_cast<size_t>(index)];
     if (!toolInfo(p.tool).done) return;
-    applyToolOptions(tools_, p.tool, p.options);
+    const QString missing = applyToolOptions(tools_, p.tool, p.options);
     tools_.toolPreset = p.name;
     if (p.color) {
         tools_.foreground = *p.color;
@@ -10269,6 +10269,7 @@ void MainWindow::chooseToolPreset(int index)
     setTool(p.tool);
     optionsBar_->refresh();
     brushChanged();
+    if (!missing.isEmpty()) statusBar()->showMessage(missing, 8000);
 }
 
 void MainWindow::createToolPreset()
