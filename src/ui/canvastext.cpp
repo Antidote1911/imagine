@@ -1321,6 +1321,20 @@ void CanvasWidget::stepTextSize(int by)
     textSize_ = tools_->textDefault.size = tools_->text.size;
 }
 
+// Ctrl + Maj + L, C, R, J et F : à gauche, au centre, à droite, justifié, tout justifié
+static std::optional<std::pair<img::ParaStyle::Align, img::ParaStyle::Justify>> alignKey(int key)
+{
+    using P = img::ParaStyle;
+    switch (key) {
+    case Qt::Key_L: return std::pair{P::Align::Left, P::Justify::None};
+    case Qt::Key_C: return std::pair{P::Align::Center, P::Justify::None};
+    case Qt::Key_R: return std::pair{P::Align::Right, P::Justify::None};
+    case Qt::Key_J: return std::pair{P::Align::Left, P::Justify::LastLeft};
+    case Qt::Key_F: return std::pair{P::Align::Left, P::Justify::All};
+    default: return {};
+    }
+}
+
 bool CanvasWidget::textStyleKey(QKeyEvent* e)
 {
     // Touches de mise en forme de Photoshop, pendant la saisie. Haut et Bas, Gauche et Droite échangent leurs rôles en
@@ -1330,6 +1344,11 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
     const auto [from, to] = textBytes();
     const bool bare = from == to && !text_->s.isEmpty();
     if (m == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        // Aligner ou justifier tous les paragraphes, où que soit le point d'insertion (PhotoCraft #28586)
+        if (const auto as = alignKey(e->key())) {
+            editText([&](img::TextContent& t, size_t, size_t) { t.restyleParagraphs([&](img::ParaStyle& p) { std::tie(p.align, p.justify) = *as; }); });
+            return true;
+        }
         uint8_t bit = 0;
         switch (e->key()) {
         case Qt::Key_K: bit = S::AllCaps; break;
@@ -1500,6 +1519,7 @@ bool CanvasWidget::textOverride(QKeyEvent* e) const
     const Qt::KeyboardModifiers m = e->modifiers();
     if (sizeKey(e) != 0) return true;
     if (!(m & Qt::ControlModifier) || (m & Qt::AltModifier)) return true;
+    if ((m & Qt::ShiftModifier) && alignKey(e->key())) return true;
     if (m & Qt::ShiftModifier) // Capitales, Souligné, Faux gras, Faux italique, Barré
         for (int key : {Qt::Key_K, Qt::Key_U, Qt::Key_B, Qt::Key_I, Qt::Key_Slash})
             if (e->key() == key) return true;
@@ -1550,12 +1570,15 @@ bool CanvasWidget::textKey(QKeyEvent* e)
         return true;
     case Qt::Key_Backspace:
     case Qt::Key_Delete: {
+        // Alt seul : le mot, sans passer un saut de paragraphe ; rien quand du texte est choisi (PhotoCraft #28594)
+        const bool word = (e->modifiers() & Qt::AltModifier) && !(e->modifiers() & Qt::ControlModifier);
+        if (word && a != b) return true;
         if (a != b) {
             insertText(QString());
             return true;
         }
         const bool back = e->key() == Qt::Key_Backspace;
-        if (back && !ctrl && !text_->t.lists.empty() && (a == 0 || s[a - 1] == QLatin1Char('\n'))) {
+        if (back && !ctrl && !word && !text_->t.lists.empty() && (a == 0 || s[a - 1] == QLatin1Char('\n'))) {
             const size_t paragraph = text_->t.paragraphAt(bytes(s, a));
             if (text_->t.listAt(paragraph) != img::TextContent::List::None) {
                 pushTextUndo();
@@ -1564,7 +1587,14 @@ bool CanvasWidget::textKey(QKeyEvent* e)
                 return true;
             }
         }
-        const int to = back ? (ctrl ? wordLeft(a) : previousCharacter(s, a)) : (ctrl ? wordRight(a) : nextCharacter(s, a));
+        int to = back ? (ctrl || word ? wordLeft(a) : previousCharacter(s, a)) : (ctrl || word ? wordRight(a) : nextCharacter(s, a));
+        if (word && back) {
+            for (int i = a - 1; i >= to; --i)
+                if (paragraphEnd(s[i])) to = std::min(i + 1, a - 1);
+        } else if (word) {
+            for (int i = a; i < to; ++i)
+                if (paragraphEnd(s[i])) to = std::max(i, a + 1);
+        }
         if (to == a) return true;
         pushTextUndo();
         const bool pending = pendingStyle(); // la police choisie au point d'insertion le suit

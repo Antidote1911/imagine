@@ -50191,6 +50191,76 @@ private slots:
         QVERIFY(d.activeLayer()->text->text.find("cinq") == std::string::npos && d.activeLayer()->text->text.starts_with("un"));
     }
 
+    // Alt + Retour arrière et Alt + Suppr : un mot (PhotoCraft #28594) ; Ctrl + Maj + L, C, R, J et F : l'alignement (#28586)
+    void typeWordAndAlignKeys()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::Type);
+        img::TextContent t = ToolState::startText();
+        t.m = {1, 0, 0, 1, 40, 100};
+        t.size = 24;
+        const struct { int start; Qt::Key key; int presses; const char* expected; } cases[] = {
+            {4, Qt::Key_Delete, 1, "ONE |THREE\nFOUR FIVE SIX"},      {5, Qt::Key_Backspace, 1, "ONE |WO THREE\nFOUR FIVE SIX"},
+            {5, Qt::Key_Delete, 1, "ONE T|THREE\nFOUR FIVE SIX"},     {5, Qt::Key_Delete, 2, "ONE T|\nFOUR FIVE SIX"},
+            {7, Qt::Key_Backspace, 1, "ONE | THREE\nFOUR FIVE SIX"},  {7, Qt::Key_Delete, 1, "ONE TWO|THREE\nFOUR FIVE SIX"},
+            {7, Qt::Key_Backspace, 2, "| THREE\nFOUR FIVE SIX"},      {8, Qt::Key_Backspace, 1, "ONE |THREE\nFOUR FIVE SIX"},
+            {9, Qt::Key_Delete, 1, "ONE TWO T|\nFOUR FIVE SIX"},      {13, Qt::Key_Delete, 1, "ONE TWO THREE|FOUR FIVE SIX"},
+            {14, Qt::Key_Backspace, 1, "ONE TWO THREE|FOUR FIVE SIX"}, {0, Qt::Key_Backspace, 1, "|ONE TWO THREE\nFOUR FIVE SIX"}};
+        for (const auto& c : cases) {
+            t.text = "ONE TWO THREE\nFOUR FIVE SIX";
+            const int layer = s->newTextLayer(t);
+            s->commitText(QStringLiteral("t"));
+            QVERIFY(canvas->editTextLayer(layer));
+            canvas->setTextCaret(c.start);
+            for (int i = 0; i < c.presses; ++i) QTest::keyClick(canvas, c.key, Qt::AltModifier);
+            QVERIFY(canvas->isEditingText());
+            QTest::keyClicks(canvas, QStringLiteral("|"));
+            QCOMPARE(canvas->editedText(), QString::fromUtf8(c.expected));
+            canvas->commitText();
+        }
+        // Du texte choisi : ces touches n'y font rien
+        t.text = "One Two\nFour\n";
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        QVERIFY(canvas->editTextLayer(layer));
+        canvas->setTextCaret(0);
+        for (int i = 0; i < 3; ++i) QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(canvas, Qt::Key_Backspace, Qt::AltModifier);
+        QCOMPARE(canvas->editedText(), QStringLiteral("One Two\nFour\n"));
+
+        using P = img::ParaStyle;
+        const int layers = s->doc().layerCount(), steps = s->history().index();
+        const struct { Qt::Key key; int caret; P::Align align; P::Justify justify; } aligns[] = {
+            {Qt::Key_C, 2, P::Align::Center, P::Justify::None},   {Qt::Key_R, 10, P::Align::Right, P::Justify::None},
+            {Qt::Key_J, 0, P::Align::Left, P::Justify::LastLeft}, {Qt::Key_F, 9, P::Align::Left, P::Justify::All},
+            {Qt::Key_L, 13, P::Align::Left, P::Justify::None}};
+        for (const auto& a : aligns) {
+            canvas->setTextCaret(a.caret);
+            for (int press = 0; press < 2; ++press) { // une seconde fois ne change plus rien
+                QTest::keyClick(canvas, a.key, Qt::ControlModifier | Qt::ShiftModifier);
+                QVERIFY(canvas->isEditingText() && !QApplication::activeModalWidget());
+                const std::vector<P> all = s->doc().activeLayer()->text->paraStyles();
+                QVERIFY(all.size() == 3 && std::ranges::all_of(all, [&](const P& p) { return p.align == a.align && p.justify == a.justify; }));
+            }
+        }
+        QVERIFY(s->doc().layerCount() == layers && s->history().index() == steps);
+        canvas->commitText();
+        // Le style choisi au point d'insertion survit à la touche
+        QVERIFY(canvas->editTextLayer(layer));
+        canvas->setTextCaret(3);
+        QTest::keyClick(canvas, Qt::Key_U, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(canvas, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClicks(canvas, QStringLiteral("x"));
+        QVERIFY(s->doc().activeLayer()->text->styleAt(3).styles & img::CharStyle::Underline);
+        canvas->commitText();
+    }
+
     // Boîte de transformation et rotations d'un calque de texte (PhotoCraft f0dc5d1977, f6321efd8d, 1215a9559d)
     // Réglages d'une sélection, du point d'insertion et de tout le texte ; barre et panneau ; presse-papiers avec styles
     void typeRangeEditing()
