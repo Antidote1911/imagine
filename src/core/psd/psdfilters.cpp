@@ -253,9 +253,11 @@ std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descripto
             if (!pos || pos->classId != "Pnt " || pos->items.size() != 2) return {};
             const auto* x = pos->get("Hrzn");
             const auto* y = pos->get("Vrtc");
-            const auto valid = [](const Value* v) { return v && v->type == Value::Type::Double && v->number >= 0 && v->number <= 1; };
+            const auto valid = [](const Value* v) { return v && v->type == Value::Type::Double && std::isfinite(v->number); };
             if (!valid(x) || !valid(y)) return {};
-            out.push_back("l:[" + numberText(x->number) + "," + numberText(y->number) + "]");
+            // Un centre hors de l'image rend flou depuis le point le plus proche au-dedans (PhotoCraft #30154)
+            const auto inside = [](const Value* v) { return numberText(std::clamp(v->number, 0.0, 1.0)); };
+            out.push_back("l:[" + inside(x) + "," + inside(y) + "]");
         } else if (f.kind == 'b') {
             const Value* v = d.get(f.key);
             if (!v || v->type != Value::Type::Boolean) return std::nullopt;

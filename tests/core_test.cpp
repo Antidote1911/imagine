@@ -41390,8 +41390,18 @@ static void testPsdSmartFilters()
         auto invalid = point;
         invalid.set("Hrzn", psd::Value::integer(0));
         unknown(invalid);
-        invalid.set("Hrzn", psd::Value::dbl(-0.2));
-        unknown(invalid);
+        // Un centre hors de l'image reste modifiable, ramené au bord (PhotoCraft #30154)
+        {
+            auto outside = point;
+            outside.set("Hrzn", psd::Value::dbl(-0.2));
+            outside.set("Vrtc", psd::Value::dbl(1.5));
+            auto far = *item;
+            auto fx = params;
+            fx.set("Cntr", psd::Value::obj(outside));
+            far.set("Fltr", psd::Value::obj(std::move(fx)));
+            const auto kept = psd::filterFromItem(far);
+            CHECK(kept.command == blur.command && !kept.values.empty() && kept.values.back() == "l:[0,1]");
+        }
         invalid = point;
         invalid.with("Autr", psd::Value::dbl(0.5));
         unknown(invalid);
