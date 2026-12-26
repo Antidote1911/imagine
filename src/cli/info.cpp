@@ -462,7 +462,7 @@ struct Tree {
         if (l.shared) { // propre à Imagine : absent sans lien
             static constexpr std::pair<uint16_t, const char*> parts[] = {{img::SharePixels, "pixels"}, {img::ShareTransform, "transform"}, {img::ShareOpacity, "opacity"},
                                                                          {img::ShareBlend, "blend"}, {img::ShareSettings, "settings"}, {img::ShareFilters, "smartFilters"},
-                                                                         {img::ShareStyle, "style"}, {img::ShareMasks, "masks"}};
+                                                                         {img::ShareFilterMask, "smartFilterMask"}, {img::ShareStyle, "style"}, {img::ShareMasks, "masks"}};
             Value shared = Value::array();
             for (const auto& [bit, name] : parts)
                 if (l.shared.parts & bit) shared.items().push_back(name);

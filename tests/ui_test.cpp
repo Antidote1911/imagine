@@ -77967,6 +77967,98 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Déformation gardée en filtre et masque filtrant : partagés, chacun à la place de son objet, et montrés pendant le geste
+    void propertyLinkPlacedFilters()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QSettings().setValue(QStringLiteral("prefs/brushResultPreview"), false);
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.command(QStringLiteral("view.snap"))->trigger();
+        CanvasWidget* canvas = w.newDocument(1200, 800, true);
+        Session* s = canvas->session();
+        const img::Document& d = s->doc();
+        for (const int x : {100, 700}) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({x, 200, 300, 300}, {200, 60, 20, 255});
+            s->commit(QStringLiteral("Carré"));
+            w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        }
+        s->setLayerSelection({1, 2}, 1);
+        bool opened = false;
+        QTimer::singleShot(20, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            for (const char* key : {"filters", "filterMask"}) {
+                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("propertyLink.") + QLatin1String(key));
+                QVERIFY(box && box->isEnabled() && !box->isChecked()); // ils remplacent ceux des autres : à demander
+                box->setChecked(true);
+            }
+            opened = true;
+            dlg->accept();
+        });
+        w.command(QStringLiteral("layer.linkByProperty"))->trigger();
+        QVERIFY(opened);
+        s->finishLate();
+        QVERIFY((d.layer(2).shared.parts & (img::ShareFilters | img::ShareFilterMask)) == (img::ShareFilters | img::ShareFilterMask));
+        s->setLayerSelection({1}, 1);
+        const img::Layer other = d.layer(2);
+        const int start = s->history().index();
+        const auto rest = [&] { return !s->isLate() && !s->showsLive() && !s->computesLive(); };
+        QVERIFY(canvas->beginPerspectiveWarp());
+        img::PerspectivePlane plane;
+        plane.src = plane.dst = {{{100, 200}, {400, 200}, {400, 500}, {100, 500}}};
+        auto& t = *w.tools().transform.perspective;
+        t.planes = {plane};
+        t.warping = true;
+        for (const double x : {380., 320.}) { // deux réglages de suite : le dernier compte
+            t.planes[0].dst[2] = {x, 420};
+            emit canvas->transformChanged();
+            QTRY_VERIFY_WITH_TIMEOUT(s->showsLive() && !s->computesLive(), 60000);
+        }
+        const img::Layer shown = s->shownDocument().layer(2);
+        QVERIFY(!sameValues(shown, d.layer(2)) && sameValues(d.layer(2), other));
+        QCOMPARE(s->history().index(), start);
+        QVERIFY(canvas->commitTransform());
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(d.layer(2).smart->filters.size(), size_t(1));
+        QVERIFY(sameValues(d.layer(2), shown));
+        const auto alike = [&] {
+            for (int y = 190; y < 510; y += 10)
+                for (int x = 90; x < 410; x += 10)
+                    if (!(d.layer(1).pixelAt(x, y) == d.layer(2).pixelAt(x + 600, y))) return false;
+            return true;
+        };
+        QVERIFY(alike());
+
+        // Un trait sur le masque filtrant : l'autre objet le reçoit au relâchement
+        s->setEditingFilterMask(true);
+        QVERIFY(s->editingFilterMask());
+        w.tools().brush = startBrush(80, 1);
+        w.tools().brush.smoothing.amount = 0;
+        w.tools().foreground = Qt::black;
+        w.setTool(Tool::Brush);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const img::Layer bent = d.layer(2);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(300, 450));
+        QTest::mouseMove(canvas, at(360, 480));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360, 480));
+        QTRY_VERIFY_WITH_TIMEOUT(rest(), 60000);
+        QCOMPARE(s->history().index(), start + 2);
+        QVERIFY(!sameValues(d.layer(2), bent) && alike());
+        QCOMPARE(int(img::placedFilterMask(d.layer(2)).value(960, 480)), 0);
+        s->setEditingFilterMask(false);
+        s->undo();
+        QVERIFY(sameValues(d.layer(2), bent));
+        s->undo();
+        QVERIFY(sameValues(d.layer(2), other));
+        s->setUnsaved(false);
+    }
+
     // Les filtres dynamiques d'un grand objet lié se calculent après l'état, et l'y rejoignent
     void propertyLinkFilters()
     {

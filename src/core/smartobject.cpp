@@ -56,6 +56,13 @@ std::array<int, 2> filterMove(const std::vector<std::string>& values)
     return {};
 }
 
+void moveFilter(std::vector<std::string>& values, int dx, int dy)
+{
+    const auto [x, y] = filterMove(values);
+    std::erase_if(values, [](const std::string& v) { return v.starts_with(kMoved); });
+    if (x + dx || y + dy) values.push_back(kMoved + std::to_string(x + dx) + ',' + std::to_string(y + dy));
+}
+
 bool workableFrame(const Rect& frame, const Rect& canvas)
 {
     const int64_t area = int64_t(frame.w) * frame.h;
@@ -110,13 +117,6 @@ void appendStep(std::vector<std::variant<Homography, Warp>>& steps, const Homogr
             return;
         }
     steps.emplace_back(snapped(h));
-}
-
-void moveFilter(std::vector<std::string>& values, int dx, int dy)
-{
-    const auto [x, y] = filterMove(values);
-    std::erase_if(values, [](const std::string& v) { return v.starts_with(kMoved); });
-    if (x + dx || y + dy) values.push_back(kMoved + std::to_string(x + dx) + ',' + std::to_string(y + dy));
 }
 
 // Le décalage entier du calque depuis le dernier rendu rejoint le placement
@@ -1056,6 +1056,31 @@ std::optional<Homography> smartPose(const Layer& l)
         total = *h * total;
     }
     return total;
+}
+
+std::optional<std::array<int, 2>> smartShift(const Layer& from, const Layer& to)
+{
+    if (!from.smart || !to.smart) return std::nullopt;
+    auto a = folded(from).steps, b = folded(to).steps;
+    // La dernière homographie de chacun, puis les étapes d'avant, qui doivent être les mêmes
+    const auto last = [](std::vector<std::variant<Homography, Warp>>& steps) {
+        Homography h;
+        if (!steps.empty())
+            if (const auto* one = std::get_if<Homography>(&steps.back())) {
+                h = *one;
+                steps.pop_back();
+            }
+        return h;
+    };
+    const Homography p = last(a), q = last(b);
+    const bool same = std::ranges::equal(a, b, [](const auto& s, const auto& t) {
+        if (s.index() != t.index()) return false;
+        const auto* h = std::get_if<Homography>(&s);
+        return h ? h->m == std::get<Homography>(t).m : std::get<Warp>(s) == std::get<Warp>(t);
+    });
+    const auto back = same ? p.inverted() : std::nullopt;
+    const auto by = back ? wholeShift(snapped(q * *back)) : std::nullopt;
+    return by ? std::optional(std::array{by->first, by->second}) : std::nullopt;
 }
 
 bool resetSmartTransform(Layer& l)

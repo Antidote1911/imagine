@@ -27606,8 +27606,8 @@ Do you want to continue?</translation>
         <translation>Locked linked layers, left unchanged: %1</translation>
     </message>
     <message>
-        <source>Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) : les calques liés gardent leurs propres filtres.</source>
-        <translation>Some filters are set at a place in the document (Liquify, mockup, linked map…): the linked layers keep their own filters.</translation>
+        <source>Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) ne vont pas aux objets liés d&apos;une autre échelle ou rotation, ni à ceux qui ont déjà les leurs : ils gardent leurs propres filtres.</source>
+        <translation>Filters set at a place in the document (Liquify, mockup, linked map…) are not given to linked objects with a different scale or rotation, or that already have their own: these keep their own filters.</translation>
     </message>
     <message>
         <source>Un cadre ne prend qu&apos;un calque de pixels ou un objet dynamique.</source>
@@ -40100,8 +40100,16 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Adjustment or filter layers of the same kind, or fill layers.</translation>
     </message>
     <message>
-        <source>Objets dynamiques seulement, sans le masque filtrant.</source>
-        <translation>Smart objects only, without the filter mask.</translation>
+        <source>Objets dynamiques seulement. Un filtre réglé à une place, comme Fluidité, garde sa place sur chaque objet : ils doivent avoir la même échelle et la même rotation.</source>
+        <translation>Smart objects only. A filter set at a place, such as Liquify, keeps its place on each object: they must have the same scale and rotation.</translation>
+    </message>
+    <message>
+        <source>Masque filtrant</source>
+        <translation>Filter Mask</translation>
+    </message>
+    <message>
+        <source>Objets dynamiques seulement. Le masque garde sa place sur chaque objet.</source>
+        <translation>Smart objects only. The mask keeps its place on each object.</translation>
     </message>
     <message>
         <source>Ces calques ne peuvent pas partager cette propriété.</source>

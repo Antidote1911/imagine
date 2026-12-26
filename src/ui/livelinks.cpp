@@ -135,7 +135,7 @@ void Session::startLive()
             // Une maquette qui se transforme n'a pas ses filtres prêts
             if (!resolved || (floating_ && img::hasMockup(l))) return dropLive();
             ready = resolved->smart;
-        } else if (l.smart && shares && (l.shared.parts & img::ShareFilters)) {
+        } else if (l.smart && shares && (l.shared.parts & (img::ShareFilters | img::ShareFilterMask))) {
             if (const auto resolved = resolvedForLate(l)) ready = resolved->smart;
             else job->moment.filters = false;
         }

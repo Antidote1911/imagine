@@ -1431,7 +1431,7 @@ void Session::shareProperties(bool later)
             emit layersChanged();
         }
     }
-    if (spread.fixed) emit refused(tr("Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) : les calques liés gardent leurs propres filtres."));
+    if (spread.fixed) emit refused(tr("Des filtres réglés à une place du document (Fluidité, maquette, carte liée…) ne vont pas aux objets liés d'une autre échelle ou rotation, ni à ceux qui ont déjà les leurs : ils gardent leurs propres filtres."));
     warnLocked(spread.locked);
 }
 

@@ -64,6 +64,7 @@ struct SmartFilter {
 // gardé avec leurs réglages (« x:moved=dx,dy »)
 bool followsMoves(const SmartFilter& f);
 std::array<int, 2> filterMove(const std::vector<std::string>& values);
+void moveFilter(std::vector<std::string>& values, int dx, int dy); // un déplacement de plus
 // La boîte d'un de ces filtres peut s'ouvrir à la place gardée : pas un cadre démesuré d'un fichier abîmé ou d'un objet emmené très
 // loin, qui remplirait la mémoire
 bool workableFrame(const Rect& frame, const Rect& canvas);
@@ -165,6 +166,9 @@ bool resetSmartTransform(Layer& l);
 bool smartTransformIsIdentity(const Layer& l);
 // Le placement du contenu dans le document en une homographie ; vide s'il passe par une déformation
 std::optional<Homography> smartPose(const Layer& l);
+// Du placement de from à celui de to, quand ce n'est qu'un déplacement en pixels entiers ; vide si l'échelle, la rotation ou une
+// déformation diffèrent
+std::optional<std::array<int, 2>> smartShift(const Layer& from, const Layer& to);
 // L'homographie d'une application affine donnée par l'image de trois points
 Homography homographyOf(const Affine& m);
 

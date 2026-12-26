@@ -187,12 +187,13 @@ void LiveLinks::giveFilters(const Document& base, Document& now, const std::vect
             continue;
         }
         const std::shared_ptr<const SmartObject> source = base.layer(from).smart, target = base.layer(to).smart;
-        const auto at = std::ranges::find_if(filters_, [&](const KeptFilters& k) { return k.uid == pair.second && k.from == source && k.to == target; });
+        const std::array places{base.layer(from).x, base.layer(from).y, base.layer(to).x, base.layer(to).y};
+        const auto at = std::ranges::find_if(filters_, [&](const KeptFilters& k) { return k.uid == pair.second && k.from == source && k.to == target && k.places == places; });
         if (at != filters_.end()) {
             now.layer(to).smart = at->made.smart;
             static_cast<Plane&>(now.layer(to)) = at->made;
             used.push_back(*at);
-        } else if (shareFilters(now, pair)) used.push_back({pair.second, source, target, now.layer(to)});
+        } else if (shareFilters(now, pair)) used.push_back({pair.second, source, target, places, now.layer(to)});
     }
     filters_ = std::move(used);
 }
@@ -275,7 +276,7 @@ bool sharesImages(const Document& doc, const std::vector<Layer>& before)
 {
     return anyShared(doc, before, [](const Layer& a, const Layer& b) {
         if ((b.shared.parts & SharePixels) && a.pixels.revision() != b.pixels.revision() && !a.pixels.sameTiles(b.pixels)) return true;
-        if ((b.shared.parts & ShareFilters) && a.smart != b.smart) return true;
+        if ((b.shared.parts & (ShareFilters | ShareFilterMask)) && a.smart != b.smart) return true;
         if (!(b.shared.parts & ShareMasks)) return false;
         LiveLink k;
         Layer at = a; // un déplacement emporte les masques liés

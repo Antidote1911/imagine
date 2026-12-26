@@ -8,6 +8,7 @@
 #include "psd/psd.h"
 #include "smartobject.h"
 #include "effects.h"
+#include "mockup.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,14 +44,15 @@ bool sharable(const Layer& a, const Layer& b, SharedProperty part)
         if (a.adjustment && b.adjustment) return a.adjustment->kind == b.adjustment->kind;
         if (a.filterLayer && b.filterLayer) return a.filterLayer->kind == b.filterLayer->kind && !hasDisplaceLink(a) && !hasDisplaceLink(b);
         return a.fill && b.fill;
-    case ShareFilters: return a.smart && b.smart;
+    case ShareFilters:
+    case ShareFilterMask: return a.smart && b.smart;
     case ShareStyle: return !a.adjustment && !b.adjustment;
     case ShareMasks: return !framed(a) && !framed(b);
     default: return false;
     }
 }
 
-constexpr SharedProperty kParts[] = {SharePixels, ShareTransform, ShareOpacity, ShareBlend, ShareSettings, ShareFilters, ShareStyle, ShareMasks};
+constexpr SharedProperty kParts[] = {SharePixels, ShareTransform, ShareOpacity, ShareBlend, ShareSettings, ShareFilters, ShareFilterMask, ShareStyle, ShareMasks};
 
 bool locked(const Layer& l, SharedProperty part)
 {
@@ -66,10 +68,112 @@ bool samePixels(const TileBuffer& a, const TileBuffer& b)
     return a.revision() == b.revision() || (a.fillValue() == b.fillValue() && a.sameTiles(b));
 }
 
-bool sameFilters(const SmartObject& a, const SmartObject& b)
+Shift shiftOf(const std::array<int, 2>& by) { return {by[0], by[1]}; }
+
+bool sameMockup(const std::shared_ptr<const Mockup>& a, const std::shared_ptr<const Mockup>& b)
 {
-    return a.filtersEnabled == b.filtersEnabled &&
-           std::ranges::equal(a.filters, b.filters, [](const SmartFilter& f, const SmartFilter& g) { return f.sameSettings(g); });
+    if (a == b || !a || !b) return a == b;
+    return a->settings == b->settings && a->scaleX == b->scaleX && a->scaleY == b->scaleY && a->base == b->base && a->depthLayer == b->depthLayer; // la carte suit l'objet
+}
+
+// Le même réglage. La carte d'un lien vivant ne compte pas : chaque objet a la sienne
+bool sameDisplacement(const std::optional<Displacement>& a, const std::optional<Displacement>& b)
+{
+    if (!a || !b || !a->link || !b->link) return a == b;
+    using Source = DisplaceLink::Source;
+    return a->horizontal == b->horizontal && a->vertical == b->vertical && a->wrap == b->wrap && a->link->source == b->link->source &&
+           (a->link->source == Source::Below || a->link->layer == b->link->layer) && (a->link->source != Source::Frozen || a->map == b->map);
+}
+
+// Les mêmes filtres, à la même place de l'objet. Les réglages d'un objet qui a changé d'échelle ou de rotation l'ont suivi
+bool sameFilters(const Layer& a, const Layer& b)
+{
+    const SmartObject &p = *a.smart, &q = *b.smart;
+    if (p.filtersEnabled != q.filtersEnabled || p.filters.size() != q.filters.size()) return false;
+    std::optional<std::optional<std::array<int, 2>>> by;
+    for (size_t k = 0; k < p.filters.size(); ++k) {
+        const SmartFilter &f = p.filters[k], &g = q.filters[k];
+        if (f.command != g.command || f.name != g.name || f.blend != g.blend || f.opacity != g.opacity || f.visible != g.visible || !sameMockup(f.mockup, g.mockup) ||
+            !sameDisplacement(f.displacement, g.displacement))
+            return false;
+        if (!followsMoves(f)) {
+            if (f.values != g.values) return false;
+            continue;
+        }
+        if (!by) by = smartShift(a, b);
+        if (!*by) continue;
+        std::vector<std::string> values = smartFilterValues(a, static_cast<int>(k));
+        moveFilter(values, (**by)[0], (**by)[1]);
+        if (values != smartFilterValues(b, static_cast<int>(k))) return false;
+    }
+    return true;
+}
+
+// La liste de a peut-elle passer à b ?
+bool filtersFit(const Document& doc, int a, int b)
+{
+    for (const SmartFilter& f : doc.layer(a).smart->filters) {
+        if (followsMoves(f) && !smartShift(doc.layer(a), doc.layer(b))) return false;
+        if (f.displacement && f.displacement->link && f.displacement->link->source != DisplaceLink::Source::Frozen &&
+            !displaceRefusal(doc, b, f.displacement->link->source, f.displacement->link->layer).empty())
+            return false;
+        if (!f.mockup) continue;
+        for (const uint64_t uid : {f.mockup->base, f.mockup->depthLayer}) {
+            const int i = uid ? layerIndex(doc, uid) : -1;
+            if (i < 0) continue; // sans elle, la carte reste celle qu'on a
+            const int first = doc.subtreeStart(i);
+            if ((b >= first && b <= i) || layersDependOn(doc, first, i + 1, b)) return false;
+        }
+    }
+    return true;
+}
+
+// La liste de a, à la place de b
+std::vector<SmartFilter> filtersFor(const Document& doc, int a, int b)
+{
+    const Layer &from = doc.layer(a), &to = doc.layer(b);
+    const std::vector<SmartFilter>& had = to.smart->filters;
+    std::vector<SmartFilter> out = from.smart->filters;
+    const auto by = smartShift(from, to);
+    for (size_t k = 0; k < out.size(); ++k) {
+        SmartFilter& f = out[k];
+        if (followsMoves(f)) {
+            f.values = smartFilterValues(from, static_cast<int>(k));
+            if (by) moveFilter(f.values, (*by)[0], (*by)[1]);
+        }
+        if (f.mockup) {
+            if (k < had.size() && sameMockup(f.mockup, had[k].mockup)) f.mockup = had[k].mockup;
+            else {
+                Mockup m = *f.mockup;
+                m.pending = true; // à refaire à cette place : refreshMockups
+                f.mockup = std::make_shared<const Mockup>(std::move(m));
+            }
+        }
+        if (f.displacement && f.displacement->link && f.displacement->link->source != DisplaceLink::Source::Frozen) {
+            if (k < had.size() && had[k].displacement && sameDisplacement(f.displacement, had[k].displacement)) f.displacement = had[k].displacement;
+            else if (auto link = displaceLink(doc, b, f.displacement->link->source, f.displacement->link->layer)) {
+                f.displacement->link = std::move(link);
+                f.displacement->map = nullptr;
+            }
+        }
+    }
+    return out;
+}
+
+// Le masque filtrant de b, à la même place de l'objet que dans a
+std::optional<LayerMask> filterMaskOf(const Layer& l) { return l.smart->filterMask ? std::optional(placedFilterMask(l)) : std::nullopt; }
+Shift objectOffset(const Layer& a, const Layer& b)
+{
+    if (const auto by = smartShift(a, b)) return shiftOf(*by);
+    const Rect f = contentBounds(a), g = contentBounds(b);
+    return {g.x - f.x, g.y - f.y};
+}
+bool sameFilterMask(const Layer& was, const Layer& now, Shift by)
+{
+    const std::optional<LayerMask> a = filterMaskOf(was), b = filterMaskOf(now);
+    if (!a || !b) return !a && !b;
+    return a->enabled == b->enabled && a->density == b->density && a->feather == b->feather && a->inverted == b->inverted && samePixels(a->pixels, b->pixels) &&
+           (b->pixels.tiles().empty() || (b->x == a->x + by.x && b->y == a->y + by.y));
 }
 
 // Le déplacement du calque de was à now, si rien d'autre n'a bougé
@@ -133,7 +237,9 @@ bool changed(const Layer& was, const Layer& now, SharedProperty part)
     case ShareSettings:
         // Partagés, on les remplace sans les modifier : le même pointeur, la même valeur
         return was.adjustment != now.adjustment || was.filterLayer != now.filterLayer || was.fill != now.fill || was.fillRendering != now.fillRendering;
-    case ShareFilters: return was.smart != now.smart && was.smart && now.smart && !sameFilters(*was.smart, *now.smart);
+    case ShareFilters: return was.smart != now.smart && was.smart && now.smart && !sameFilters(was, now);
+    case ShareFilterMask: // il suit l'objet déplacé ; agrandi ou tourné, il reste en place
+        return was.smart != now.smart && was.smart && now.smart && !sameFilterMask(was, now, shiftOf(smartShift(was, now).value_or(std::array{0, 0})));
     case ShareStyle: return was.style != now.style || was.advanced != now.advanced;
     case ShareMasks: {
         const Shift s = movedBy(was, now);
@@ -247,11 +353,25 @@ void copyMasks(Document& doc, int from, int to, Shift mask, Shift vector)
     if (b.vmask) translateVectorMask(*b.vmask, vector.x, vector.y);
 }
 
+// Ce que le lien de ces deux objets partage, et qui diffère encore
+struct FiltersDue {
+    bool list = false, mask = false;
+};
+FiltersDue filtersDue(const Document& doc, int from, int to)
+{
+    const Layer &a = doc.layer(from), &b = doc.layer(to);
+    const uint16_t parts = a.shared && a.shared == b.shared ? a.shared.parts : uint16_t(ShareFilters);
+    return {(parts & ShareFilters) && !sameFilters(a, b) && filtersFit(doc, from, to), (parts & ShareFilterMask) && !sameFilterMask(a, b, objectOffset(a, b))};
+}
+
 void copyFilters(Document& doc, int from, int to, bool later, LinkSpread& out)
 {
     const std::pair pair{doc.layer(from).uid, doc.layer(to).uid};
-    if (sameFilters(*doc.layer(from).smart, *doc.layer(to).smart)) return;
-    if (later) out.filters.push_back(pair);
+    if (std::ranges::find(out.filters, pair) != out.filters.end()) return;
+    const FiltersDue due = filtersDue(doc, from, to);
+    if (!due.list && !due.mask) return;
+    // refreshMockups, qui place une maquette, vient aussitôt après
+    if (later && !hasMockup(doc.layer(from)) && !hasMockup(doc.layer(to))) out.filters.push_back(pair);
     else if (!shareFilters(doc, pair)) return;
     out.settings = out.changed = true;
 }
@@ -283,7 +403,7 @@ uint16_t commonParts(const Document& doc, const std::vector<int>& layers)
         bool all = true;
         for (size_t k = 0; k < layers.size() && all; ++k) {
             all = sharable(doc.layer(layers.front()), doc.layer(layers[k]), part);
-            if (part == ShareFilters && all) all = !placedFilters(*doc.layer(layers[k]).smart);
+            if (part == ShareFilters && all) all = filtersFit(doc, layers.front(), layers[k]) && filtersFit(doc, layers[k], layers.front());
             // Un calque et son groupe se déplacent déjà ensemble
             if (part == ShareTransform)
                 for (int p = doc.parentOf(layers[k]); p >= 0 && all; p = doc.parentOf(p)) all = std::ranges::find(layers, p) == layers.end();
@@ -316,10 +436,22 @@ bool shareFilters(Document& doc, const std::pair<uint64_t, uint64_t>& fromTo, bo
 {
     const int from = layerIndex(doc, fromTo.first), to = layerIndex(doc, fromTo.second);
     if (from < 0 || to < 0 || from == to || !doc.layer(from).smart || !doc.layer(to).smart) return false;
-    const std::shared_ptr<const SmartObject> source = doc.layer(from).smart;
+    const FiltersDue due = filtersDue(doc, from, to);
+    if (!due.list && !due.mask) return false;
+    const bool enabled = doc.layer(from).smart->filtersEnabled;
+    std::vector<SmartFilter> filters = due.list ? filtersFor(doc, from, to) : std::vector<SmartFilter>();
+    std::optional<LayerMask> mask = due.mask ? filterMaskOf(doc.layer(from)) : std::nullopt;
+    if (mask) {
+        const Shift by = objectOffset(doc.layer(from), doc.layer(to));
+        mask->x += by.x;
+        mask->y += by.y;
+    }
     const auto edit = [&](SmartObject& sm) {
-        sm.filters = source->filters;
-        sm.filtersEnabled = source->filtersEnabled;
+        if (due.list) {
+            sm.filters = filters;
+            sm.filtersEnabled = enabled;
+        }
+        if (due.mask) sm.filterMask = mask;
     };
     return render ? editSmartFilters(doc.layer(to), doc.bounds(), edit) : changeSmartFilters(doc.layer(to), doc.bounds(), edit);
 }
@@ -368,10 +500,6 @@ LinkSpread spreadLinks(Document& doc, const std::vector<Layer>& before, const Li
             if (from < 0) continue;
             const Layer source = doc.layer(from); // copie légère : la pile change ensuite
             const Layer& sourceWas = *wasOf(from);
-            if (part == ShareFilters && placedFilters(*source.smart)) {
-                out.fixed = true;
-                continue;
-            }
             const Shift own = movedBy(sourceWas, source);
             for (size_t k = 0; k < members.size(); ++k) {
                 const int i = members[k];
@@ -394,7 +522,8 @@ LinkSpread spreadLinks(Document& doc, const std::vector<Layer>& before, const Li
                     continue;
                 }
                 if (jointly && (part == SharePixels || part == ShareMasks)) continue;
-                if (part == ShareFilters && placedFilters(*doc.layer(i).smart)) {
+                // Une liste réglée à une place, que l'objet avait à lui (un ancien fichier ne la partageait pas), n'est pas perdue
+                if (part == ShareFilters && (!filtersFit(doc, from, i) || (placedFilters(*was.smart) && !sameFilters(sourceWas, was)))) {
                     out.fixed = true;
                     continue;
                 }
@@ -413,7 +542,8 @@ LinkSpread spreadLinks(Document& doc, const std::vector<Layer>& before, const Li
                     b.y = source.y + by.y;
                     break;
                 }
-                case ShareFilters: copyFilters(doc, from, i, moment.laterFilters, out); continue;
+                case ShareFilters:
+                case ShareFilterMask: copyFilters(doc, from, i, moment.laterFilters, out); continue;
                 case ShareMasks: {
                     Shift m = maskOffset(sourceWas, was, images), v = vectorOffset(sourceWas, was, images);
                     // Le calque s'est aussi déplacé : son masque lié l'a suivi, pas celui de l'autre
@@ -445,13 +575,21 @@ bool linkByProperty(Document& doc, const std::vector<int>& layers, uint16_t part
     uint32_t next = 1;
     for (const Layer& l : doc.layers()) next = std::max(next, l.shared.group + 1);
     const Layer source = doc.layer(from);
+    std::vector<char> joined;
     for (const int i : layers) {
-        const bool together = now && doc.layer(i).shared == now;
+        joined.push_back(now && doc.layer(i).shared == now);
         doc.layer(i).shared = {next, parts};
+    }
+    for (size_t at = 0; at < layers.size(); ++at) {
+        const int i = layers[at];
+        const bool together = joined[at];
         if (i == from) continue;
         for (const SharedProperty part : kParts) {
             if (!(parts & part) || part == ShareTransform || (part == ShareMasks && masksRefused(doc, i, source))) continue;
-            if (!changed(source, doc.layer(i), part)) continue;
+            if (part == ShareFilters || part == ShareFilterMask) {
+                const FiltersDue due = filtersDue(doc, from, i);
+                if (!(part == ShareFilters ? due.list : due.mask)) continue;
+            } else if (!changed(source, doc.layer(i), part)) continue;
             Layer& b = doc.layer(i);
             const bool kept = together && (now.parts & part); // un lien déjà en place garde la place de chacun
             if (locked(b, part)) {
@@ -471,8 +609,9 @@ bool linkByProperty(Document& doc, const std::vector<int>& layers, uint16_t part
                     b.x += g.x + g.w / 2 - (f.x + f.w / 2);
                     b.y += g.y + g.h / 2 - (f.y + f.h / 2);
                 }
-            } else if (part == ShareFilters) {
+            } else if (part == ShareFilters || part == ShareFilterMask) {
                 copyFilters(doc, from, i, laterFilters, given);
+                continue;
             } else if (part == ShareMasks) {
                 const bool images = parts & SharePixels;
                 const Shift by = images ? imageOffset(source, b) : Shift{};

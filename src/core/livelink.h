@@ -5,6 +5,7 @@
 #include "document.h"
 #include "propertylink.h"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -68,6 +69,7 @@ private:
     struct KeptFilters { // les filtres de from rendus sur to
         uint64_t uid;
         std::shared_ptr<const SmartObject> from, to;
+        std::array<int, 4> places; // des deux calques : un filtre réglé à une place les suit
         Layer made;
     };
     std::vector<KeptFilters> filters_;
