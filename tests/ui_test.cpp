@@ -74726,6 +74726,27 @@ private slots:
 
         auto* tones = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
         auto* solid = w.command(QStringLiteral("layer.newFillLayer.solidColor"));
+        {
+            // Motif n'existe ni en Bitmap ni en Couleurs indexées, comme Couleur unie et Dégradé (PhotoCraft #25811) ; le menu du
+            // panneau Calques le grise aussi
+            auto* pattern = w.command(QStringLiteral("layer.newFillLayer.pattern"));
+            QMenu* menu = w.findChild<LayersPanel*>()->adjustmentMenu();
+            const auto live = [&](Session* of) {
+                refused(of);
+                emit menu->aboutToShow();
+                const auto actions = menu->actions();
+                const auto row = std::find_if(actions.begin(), actions.end(), [](const QAction* a) { return a->text() == QStringLiteral("Motif…"); });
+                return QStringLiteral("%1%2").arg(pattern->isEnabled()).arg(row != actions.end() && (*row)->isEnabled());
+            };
+            Session* gray = open(Grayscale, D::U8);
+            QCOMPARE(live(gray), QStringLiteral("11"));
+            gray->doc().color.format.mode = img::ColorMode::Indexed;
+            QCOMPARE(live(gray), QStringLiteral("00"));
+            gray->doc().color.format.mode = img::ColorMode::Bitmap;
+            QCOMPARE(live(gray), QStringLiteral("00"));
+            gray->doc().color.format.mode = img::ColorMode::Grayscale;
+            QCOMPARE(live(gray), QStringLiteral("11"));
+        }
         refused(open(Rgb, D::F32));
         QVERIFY(!tones->isEnabled() && solid->isEnabled());
         Session* s = open(Rgb, D::U8);

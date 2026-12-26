@@ -12842,9 +12842,8 @@ void MainWindow::updateAdjustmentButtons()
     }
 }
 
-// Couleur unie n'existe ni en Bitmap ni en Couleurs indexées (PhotoCraft #26631)
-// Couleur unie et Dégradé : ni Bitmap ni couleurs indexées, mais Multicouche (PhotoCraft #27115)
-static bool colorFillAllowed(const Session* s)
+// Couleur unie, Dégradé et Motif : ni Bitmap ni couleurs indexées, mais Multicouche (PhotoCraft #26631, #27115, #25811)
+static bool fillLayerAllowed(const Session* s)
 {
     return s && s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed;
 }
@@ -12928,7 +12927,7 @@ bool MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
 void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
 {
     Session* s = idleSession();
-    if (!s || (kind != img::FillContent::Kind::Pattern && !colorFillAllowed(s))) return;
+    if (!fillLayerAllowed(s)) return;
     // Noms de Photoshop : « Couleur unie 1 », « Dégradé 1 », « Motif 1 »
     const QString base = kind == img::FillContent::Kind::Solid ? tr("Couleur unie") : kind == img::FillContent::Kind::Gradient ? tr("Dégradé") : tr("Motif");
     QString name = nextLayerName(s->doc(), base);
@@ -13161,11 +13160,11 @@ QMenu* MainWindow::adjustmentLayerMenu()
     };
     QAction* solid = menu->addAction(tr("Couleur unie…"), this, [this] { newFillLayer(img::FillContent::Kind::Solid, false); });
     QAction* gradient = menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
-    connect(menu, &QMenu::aboutToShow, solid, [this, solid, gradient, grey] {
+    QAction* pattern = menu->addAction(tr("Motif…"), this, [this] { newFillLayer(img::FillContent::Kind::Pattern, false); });
+    connect(menu, &QMenu::aboutToShow, solid, [this, solid, gradient, pattern, grey] {
         const Session* s = currentSession();
-        for (QAction* a : {solid, gradient}) grey(a, !s || colorFillAllowed(s) ? QString() : s->layerModeRefusal());
+        for (QAction* a : {solid, gradient, pattern}) grey(a, !s || fillLayerAllowed(s) ? QString() : s->layerModeRefusal());
     });
-    menu->addAction(tr("Motif…"), this, [this] { newFillLayer(img::FillContent::Kind::Pattern, false); });
     // Mêmes groupes que le menu de Photoshop
     const int breaks[] = {6, 13};
     int i = 0;
@@ -15603,7 +15602,8 @@ void MainWindow::updateActions()
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
-        for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient"}) commands_[QLatin1String(id)]->setEnabled(colorFillAllowed(s));
+        for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient", "layer.newFillLayer.pattern"})
+            commands_[QLatin1String(id)]->setEnabled(fillLayerAllowed(s));
         for (const auto& entry : filterLayers)
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
