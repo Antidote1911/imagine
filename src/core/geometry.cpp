@@ -241,7 +241,8 @@ Taps tapsFor(int o, double scale, const Filter& f, Span edge, Span centers)
     if (scale == 1.0) {
         add(edge.clamp(o), 1);
     } else if (f.kind == Filter::Nearest) {
-        add(edge.clamp(static_cast<int>(std::floor((o + 0.5) / scale))), 1);
+        // Un centre pile entre deux pixels prend le second, même quand le quotient tombe un rien en dessous (PhotoCraft #28980)
+        add(edge.clamp(static_cast<int>(std::floor((o + 0.5) / scale + 1e-9))), 1);
     } else if (f.kind == Filter::Bilinear && scale < 0.5) {
         const auto [a, b] = covered(o, scale);
         spread(a, b, 1);

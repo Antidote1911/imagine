@@ -38611,7 +38611,40 @@ private slots:
         run(QStringLiteral("image.mode.duotone"), [](QDialog* d) { d->findChild<QComboBox*>(QStringLiteral("type"))->setCurrentIndex(1); });
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Duotone);
         QCOMPARE(s->doc().color.duotone->inks.size(), size_t(2));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Bichromie"));
+        // Changer les encres d'un document déjà en bichromie est une autre étape (PhotoCraft #29021)
+        run(QStringLiteral("image.mode.duotone"), [](QDialog* d) { d->findChild<QComboBox*>(QStringLiteral("type"))->setCurrentIndex(2); });
+        QCOMPARE(s->doc().color.duotone->inks.size(), size_t(3));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Options de bichromie"));
         w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        {
+            // Résolution de sortie : chaque pixel est celui du dessous, avant le seuil (PhotoCraft #28980)
+            struct Case { int w, h; double ppi; int nw, nh; };
+            for (const Case& k : {Case{192, 128, 36, 96, 64}, {192, 128, 100, 267, 178}, {192, 128, 144, 384, 256}, {122, 80, 100, 169, 111}}) {
+                CanvasWidget* view = w.newDocument(k.w, k.h, true);
+                Session* t = view->session();
+                t->doc().resolution = 72;
+                const auto light = [](int x, int y) { return (x * 7 + y * 5 + x * y) % 3 != 0; };
+                for (int y = 0; y < k.h; ++y)
+                    for (int x = 0; x < k.w; ++x)
+                        if (!light(x, y)) t->doc().layer(0).pixels.fillRect({x, y, 1, 1}, {0, 0, 0, 255});
+                t->commit(QStringLiteral("essai"));
+                w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+                run(QStringLiteral("image.mode.bitmap"), [&](QDialog* d) {
+                    d->findChild<QDoubleSpinBox*>(QStringLiteral("resolution"))->setValue(k.ppi);
+                    d->findChild<QComboBox*>(QStringLiteral("method"))->setCurrentIndex(0);
+                });
+                QCOMPARE(t->doc().color.format.mode, img::ColorMode::Bitmap);
+                QCOMPARE(QSize(t->doc().width(), t->doc().height()), QSize(k.nw, k.nh));
+                int wrong = 0;
+                for (int y = 0; y < k.nh; ++y)
+                    for (int x = 0; x < k.nw; ++x) wrong += (t->doc().layer(0).pixelAt(x, y).r > 127) != light((2 * x + 1) * k.w / (2 * k.nw), (2 * y + 1) * k.h / (2 * k.nh));
+                QCOMPARE(wrong, 0);
+                t->setUnsaved(false);
+                QVERIFY(w.closeDocumentView(view));
+            }
+            QCOMPARE(w.currentSession(), s);
+        }
         {
             // Motif personnalisé : toujours là, grisé ailleurs, et il part du motif courant (PhotoCraft #29013)
             const img::Pattern first = w.tools().pattern;

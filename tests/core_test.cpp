@@ -9804,6 +9804,14 @@ static void testGeometry()
     resizeDocument(d, 800, 600, Resample::Nearest);
     CHECK((compositeAt(d, 120, 60) == blue) && (compositeAt(d, 121, 61) == blue) && (compositeAt(d, 122, 60) == red));
     CHECK((compositeAt(d, 0, 0) == white) && (compositeAt(d, 799, 599) == white));
+    {
+        // Au plus proche : un centre pile entre deux pixels prend le second, sans dépendre de l'arrondi (PhotoCraft #28980)
+        Document line(28, 1);
+        line.addLayer("ligne");
+        for (int x = 0; x < 28; ++x) line.layer(0).pixels.fillRect({x, 0, 1, 1}, {static_cast<uint8_t>(x * 9), 0, 0, 255});
+        resizeDocument(line, 18, 1, Resample::Nearest);
+        for (int x = 0; x < 18; ++x) CHECK(line.layer(0).pixelAt(x, 0).r == (2 * x + 1) * 28 / 36 * 9);
+    }
     d = make();
     resizeDocument(d, 800, 600, Resample::Bilinear);
     CHECK((compositeAt(d, 799, 599) == white) && (compositeAt(d, 200, 100) == red)); // pas de frange au bord du document

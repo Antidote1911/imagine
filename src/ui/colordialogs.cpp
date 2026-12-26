@@ -645,7 +645,7 @@ bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
         const double out = std::abs(output->value() * scale() - ppi) < 1e-3 ? ppi : output->value() * scale();
         if (resample && out != ppi) {
             const auto side = [&](int v) { return std::max(1, static_cast<int>(std::lround(v * out / ppi))); };
-            img::resizeDocument(doc, side(doc.width()), side(doc.height()), img::Resample::Bicubic);
+            img::resizeDocument(doc, side(doc.width()), side(doc.height()), img::Resample::Nearest); // au plus proche (PhotoCraft #28980)
             doc.resolution = out;
         }
         img::BitmapScreen b;
@@ -758,7 +758,8 @@ bool runDuotone(QWidget* parent, Session* s)
     QObject::connect(type, &QComboBox::currentIndexChanged, &d, enable);
     watch(d, type, &QComboBox::currentIndexChanged);
     const auto make = [&](img::Document& doc) { return img::setDuotone(doc, {inks.begin(), inks.begin() + type->currentIndex() + 1}); };
-    return d.run(Couleur::tr("Bichromie"), make, make);
+    // Changer les encres d'un document déjà en bichromie : l'étape prend le nom de la boîte (PhotoCraft #29021)
+    return d.run(s->doc().color.format.mode == ColorMode::Duotone ? Couleur::tr("Options de bichromie") : Couleur::tr("Bichromie"), make, make);
 }
 
 // ---------------------------------------------------------------- Attribuer un profil, Convertir en profil
