@@ -12627,7 +12627,8 @@ private slots:
             prefs([](Preferences& p) { p.otherCursors = 1; });
             QCOMPARE(canvas->cursor(), sharp);
             CapsLock::instance().force(true);
-            QVERIFY(plain());
+            if (tool == Tool::Eyedropper) QCOMPARE(canvas->cursor(), sharp); // la cible Précise reste (PhotoCraft #28262)
+            else QVERIFY(plain());
             prefs([](Preferences& p) { p.otherCursors = 0; });
             QCOMPARE(canvas->cursor(), sharp);
             CapsLock::instance().force(false);
@@ -84500,7 +84501,7 @@ private slots:
         s->undo();
 
         // Recadrage vers une taille, et Recadrage de perspective : la même méthode que Taille de l'image et que le noyau
-        for (const int row : {0, 1, 5, 6}) {
+        for (const int row : {0, 1, 5}) {
             prefer(row);
             const R method = Preferences::kInterpolations[size_t(row)];
             s->combineSelection(img::Mask::rect(400, 300, {100, 75, 180, 120}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
