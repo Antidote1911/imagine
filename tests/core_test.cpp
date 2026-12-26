@@ -16354,6 +16354,14 @@ static void testFilters()
     FloatImage three{1, 0, 0, 1, 0, 0, 1, 0.5f, 0, 0, 0, 0};
     img::averageColor(three, 3, 1, nullptr);
     CHECK(std::abs(three[0] - 0.5f) < 1e-6f && std::abs(three[6] - 0.5f) < 1e-6f && three[3] == 1 && three[7] == 0.5f);
+    // Sélection adoucie : les pixels au moins à moitié pris font la couleur, à poids égal ; sans eux, tous selon leur part (#30048)
+    const std::vector<uint8_t> halves{64, 128, 255}, below{51, 102, 0};
+    for (const auto& [weights, want] : {std::pair{&halves, .5f}, std::pair{&below, 2.f / 3}}) {
+        FloatImage soft = flat(3, 1, 1, 1, 1);
+        soft[weights == &halves ? 4 : 0] = 0;
+        img::averageColor(soft, 3, 1, weights);
+        CHECK(std::abs(soft[0] - want) < 1e-6f);
+    }
     // Sur un calque, dosé par la sélection : seule la moitié gauche change
     img::Layer l;
     l.pixels.fillRect({0, 0, 10, 10}, {0, 0, 0, 255});

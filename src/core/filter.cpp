@@ -316,17 +316,24 @@ void blurMore(FloatImage& px, int w, int h)
 
 void averageColor(FloatImage& px, int w, int h, const std::vector<uint8_t>* weights)
 {
-    // Couleur moyenne (pondérée par la sélection seule : un pixel à demi transparent compte autant qu'un opaque, règle
-    // de PhotoCraft), posée sur tous les pixels ; l'alpha ne change pas. Un pixel transparent n'a pas de couleur ici.
+    // Couleur moyenne des pixels au moins à moitié sélectionnés, à poids égal : le bord adouci d'une sélection dose la couleur sans la
+    // choisir (PhotoCraft #30048) ; s'il n'y en a aucun, tous comptent selon leur sélection. Posée sur tous les pixels ; l'alpha ne
+    // change pas et ne pèse pas (un pixel à demi transparent compte autant qu'un opaque). Un pixel transparent n'a pas de couleur ici.
+    const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+    const bool half = weights && [&] {
+        for (size_t i = 0; i < count; ++i)
+            if ((*weights)[i] >= 128 && px[i * 4 + 3] > 0) return true;
+        return false;
+    }();
     double sum[3] = {}, total = 0;
-    for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
-        const double k = px[i * 4 + 3] <= 0 ? 0.0 : weights ? (*weights)[i] / 255.0 : 1.0;
-        for (int c = 0; c < 3; ++c) sum[c] += px[i * 4 + c] * k;
+    for (size_t i = 0; i < count; ++i) {
+        const double k = px[i * 4 + 3] <= 0 ? 0.0 : !weights ? 1.0 : half ? double((*weights)[i] >= 128) : (*weights)[i] / 255.0;
+        for (int c = 0; c < 3; ++c) sum[c] += px[i * 4 + static_cast<size_t>(c)] * k;
         total += k;
     }
     if (total <= 0) return;
-    for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i)
-        for (int c = 0; c < 3; ++c) px[i * 4 + c] = static_cast<float>(sum[c] / total);
+    for (size_t i = 0; i < count; ++i)
+        for (size_t c = 0; c < 3; ++c) px[i * 4 + c] = static_cast<float>(sum[c] / total);
 }
 
 void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float threshold, bool unbounded)
