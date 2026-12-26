@@ -15264,7 +15264,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("file.generate.imageAssets")]->setChecked(s && s->imageAssets());
     {
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-        commands_[QStringLiteral("layer.newLayerBasedSlice")]->setEnabled(l && l->hasPixels() && !img::contentBounds(*l).intersected(s->doc().bounds()).empty());
+        commands_[QStringLiteral("layer.newLayerBasedSlice")]->setEnabled(l && l->hasPixels() && s->canSliceLayer(*l) && !img::contentBounds(*l).intersected(s->doc().bounds()).empty());
     }
     if (s) {
         int user = 0;

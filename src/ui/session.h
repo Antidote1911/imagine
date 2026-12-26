@@ -1276,7 +1276,9 @@ public:
     // Les options d'une tranche automatique en font une tranche utilisateur, en une seule étape
     uint32_t promoteSlice(const img::Slice& options);
     bool setSliceOptions(uint32_t id, const img::Slice& options);
-    uint32_t layerBasedSlice();                                        // Calque › Nouvelle tranche d'après un calque
+    // Calque › Nouvelle tranche d'après un calque : une par calque sélectionné ; rend celle du calque actif
+    uint32_t layerBasedSlice();
+    bool canSliceLayer(const img::Layer& l) const; // ni l'Arrière-plan, ni un calque qui a déjà la sienne
     enum class SliceOrder { Front, Forward, Backward, Back };
     bool reorderSlice(uint32_t id, SliceOrder order); // parmi les tranches utilisateur
     // Combiner les tranches : les deux tranches utilisateur choisies deviennent leur cadre commun, à la place et avec les

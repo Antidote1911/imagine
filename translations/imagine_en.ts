@@ -29074,6 +29074,10 @@ Do you want to continue?</translation>
         <comment>disposition</comment>
         <translation>Send to Back</translation>
     </message>
+    <message>
+        <source>Nouvelles tranches d&apos;après des calques</source>
+        <translation>New Slices From Layers</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

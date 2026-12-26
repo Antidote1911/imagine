@@ -3941,21 +3941,40 @@ bool Session::setSliceOptions(uint32_t id, const img::Slice& options)
     return false;
 }
 
+bool Session::canSliceLayer(const img::Layer& l) const
+{
+    return !l.background && std::ranges::none_of(doc_.slices, [&](const img::Slice& o) { return o.origin == img::Slice::Origin::Layer && o.layerUid == l.uid; });
+}
+
 uint32_t Session::layerBasedSlice()
 {
+    const auto rect = [this](const img::Layer& l) { return img::contentBounds(l).intersected(doc_.bounds()); };
     const img::Layer* l = doc_.activeLayer();
-    if (!l) return 0;
-    const img::Rect b = img::contentBounds(*l).intersected(doc_.bounds());
-    if (b.empty()) return 0;
-    img::Slice s;
-    for (const img::Slice& o : doc_.slices) s.id = std::max(s.id, o.id);
-    ++s.id;
-    s.origin = img::Slice::Origin::Layer;
-    s.layerUid = l->uid;
-    s.rect = b;
-    doc_.slices.push_back(s);
-    commitSlices(tr("Nouvelle tranche d'après un calque"));
-    return s.id;
+    if (!l || !canSliceLayer(*l) || rect(*l).empty()) return 0;
+    // Le calque actif d'abord, puis chaque autre calque sélectionné ; si l'un d'eux ne peut pas en avoir, le calque actif seul
+    // (PhotoCraft #30563)
+    std::vector<int> from{doc_.active()};
+    for (const int i : doc_.selectedLayers()) {
+        if (i == doc_.active()) continue;
+        if (!canSliceLayer(doc_.layer(i)) || rect(doc_.layer(i)).empty()) {
+            from.resize(1);
+            break;
+        }
+        from.push_back(i);
+    }
+    uint32_t id = 0;
+    for (const img::Slice& o : doc_.slices) id = std::max(id, o.id);
+    const uint32_t first = id + 1;
+    for (const int i : from) {
+        img::Slice s;
+        s.id = ++id;
+        s.origin = img::Slice::Origin::Layer;
+        s.layerUid = doc_.layer(i).uid;
+        s.rect = rect(doc_.layer(i));
+        doc_.slices.push_back(s);
+    }
+    commitSlices(from.size() > 1 ? tr("Nouvelles tranches d'après des calques") : tr("Nouvelle tranche d'après un calque"));
+    return first;
 }
 
 bool Session::reorderSlice(uint32_t id, SliceOrder order)

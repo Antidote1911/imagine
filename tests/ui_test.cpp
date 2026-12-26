@@ -47071,6 +47071,47 @@ private slots:
         d.moveLayerBy(d.active(), 5, 0);
         s->commit(QStringLiteral("Déplacement"));
         QCOMPARE(d.slices.back().rect.x, 35);
+        QVERIFY(!w.command(QStringLiteral("layer.newLayerBasedSlice"))->isEnabled()); // une seule par calque
+        // Plusieurs calques sélectionnés : une tranche chacun, en une étape, celle du calque actif d'abord (PhotoCraft #30563)
+        {
+            const size_t count = d.slices.size();
+            const auto painted = [&](int x) {
+                s->addLayer();
+                std::vector<uint8_t> px(8 * 8 * 4, 255);
+                d.activeLayer()->pixels.writeRect({x, 10, 8, 8}, px.data(), 32);
+                s->commit(QStringLiteral("Peinture"));
+                return d.active();
+            };
+            const int left = painted(4), right = painted(20);
+            s->toggleLayerSelected(left);
+            s->setActiveLayer(right);
+            if (!d.isSelected(left)) s->toggleLayerSelected(left);
+            const int top = d.active();
+            QCOMPARE(d.selectedLayers(), (std::vector<int>{left, right}));
+            const int step = s->history().index();
+            w.command(QStringLiteral("layer.newLayerBasedSlice"))->trigger();
+            QCOMPARE(d.slices.size(), count + 2);
+            QCOMPARE(d.slices[count].layerUid, d.layer(top).uid);
+            QCOMPARE(d.slices[count + 1].layerUid, d.layer(top == left ? right : left).uid);
+            QCOMPARE(s->history().index(), step + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(step + 1)), QStringLiteral("Nouvelles tranches d'après des calques"));
+            s->undo();
+            QCOMPARE(d.slices.size(), count);
+            // Un calque qui en a déjà une parmi les autres : le calque actif seul
+            s->setActiveLayer(0);
+            s->setActiveLayer(left);
+            QVERIFY(s->layerBasedSlice() != 0);
+            s->setActiveLayer(right);
+            s->toggleLayerSelected(left);
+            if (d.active() != right) s->toggleLayerSelected(right), s->toggleLayerSelected(right);
+            QCOMPARE(d.active(), right);
+            QVERIFY(s->layerBasedSlice() != 0);
+            QCOMPARE(d.slices.size(), count + 2);
+            QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Nouvelle tranche d'après un calque"));
+            s->undo();
+            s->undo();
+            QCOMPARE(d.slices.size(), count);
+        }
         // Effacer les tranches, et l'annulation les rend
         w.command(QStringLiteral("view.clearSlices"))->trigger();
         QVERIFY(d.slices.empty());
