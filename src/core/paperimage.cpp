@@ -52,7 +52,7 @@ std::vector<double> paperColor(const DocumentColor& c, const std::array<float, 3
     return {v[0], v[1], v[2]};
 }
 
-PaperImage paperImage(const Document& doc, Rect r, const ColorTransformPtr& to)
+PaperImage paperImage(const Document& doc, Rect r, const ColorTransformPtr& to, bool cleanPaper)
 {
     const DocumentColor& c = doc.color;
     const int own = paperChannels(c);
@@ -111,7 +111,8 @@ PaperImage paperImage(const Document& doc, Rect r, const ColorTransformPtr& to)
                 if (!std::equal(v, v + 4, last)) {
                     float t[4] = {};
                     to->fast(v, t);
-                    for (size_t k = 0; k < count; ++k) converted[k] = byte(t[k]);
+                    const bool white = cleanPaper && std::all_of(v, v + n, [](float c) { return c >= 1.f; });
+                    for (size_t k = 0; k < count; ++k) converted[k] = white ? 0 : byte(t[k]);
                     std::copy_n(v, 4, last);
                 }
                 std::copy_n(converted, count, d);

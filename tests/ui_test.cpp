@@ -28,6 +28,7 @@
 #include "core/jp2file.h"
 #include "core/jxlfile.h"
 #include "core/pdfwriter.h"
+#include "pdfoptions.h"
 #include "pdfsave.h"
 #include "krafile.h"
 #include "affinityfile.h"
@@ -38881,6 +38882,91 @@ private slots:
                 }
             }
         }
+    }
+
+    // La boîte « Enregistrer au format PDF » : la norme de l'imprimeur, ce qui l'empêche, et la réponse gardée par une action
+    void pdfForPrint()
+    {
+        QSettings().remove(QStringLiteral("saveOptions"));
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("saveOptions")); });
+        img::Document d(300, 150);
+        d.resolution = 300;
+        d.addLayer("Fond");
+        d.layer(0).pixels.fillRect({0, 0, 300, 150}, {200, 40, 60, 255});
+        img::AlphaChannel ink;
+        ink.name = "Vernis";
+        ink.spot = true;
+        d.channels = {ink};
+        imageio::WriteOptions o;
+        bool opened = false;
+        const auto ask = [&](std::function<void(QDialog*)> fill, bool accept = true) {
+            opened = false;
+            QTimer::singleShot(0, qApp, [&opened, fill, accept] {
+                auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!box) return;
+                opened = box->objectName() == QLatin1String("pdfOptions");
+                fill(box);
+                accept ? box->accept() : box->reject();
+            });
+            return saveoptions::ask(nullptr, d, QStringLiteral("pdf"), 90, o);
+        };
+        const auto combo = [](QDialog* box, const char* name) { return box->findChild<QComboBox*>(QLatin1String(name)); };
+        const auto label = [](QDialog* box, const char* name) { return box->findChild<QLabel*>(QLatin1String(name))->text(); };
+        // Au départ, un PDF ordinaire : aucune norme, rien à régler
+        QVERIFY(ask([&](QDialog* box) {
+            QCOMPARE(combo(box, "pdfStandard")->currentData().toString(), QStringLiteral("none"));
+            QCOMPARE(label(box, "pdfCompatibility"), QStringLiteral("PDF 1.4"));
+            QVERIFY(!combo(box, "pdfConversion")->isEnabled() && !box->findChild<QDoubleSpinBox*>(QStringLiteral("pdfBleed"))->isEnabled());
+            QVERIFY(label(box, "pdfNotice").isEmpty());
+        }));
+        QVERIFY(opened && !o.pdfX);
+        // PDF/X-4 vers l'espace de travail (version 4), 3 mm de fond perdu ; les tons directs sont annoncés perdus
+        QVERIFY(ask([&](QDialog* box) {
+            auto* ok = box->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            auto* destination = combo(box, "pdfDestination");
+            destination->setCurrentIndex(destination->findData(QStringLiteral("working-cmyk")));
+            combo(box, "pdfStandard")->setCurrentIndex(1);
+            QVERIFY(!ok->isEnabled() && !label(box, "pdfNotice").isEmpty()); // PDF/X-1a : il faut un profil de version 2
+            QVERIFY(!combo(box, "pdfConversion")->isEnabled());
+            combo(box, "pdfStandard")->setCurrentIndex(3);
+            QVERIFY(ok->isEnabled() && combo(box, "pdfConversion")->isEnabled() && label(box, "pdfNotice").contains(QStringLiteral("Vernis")));
+            auto* bleed = box->findChild<QDoubleSpinBox*>(QStringLiteral("pdfBleed"));
+            bleed->setValue(7); // la page a 12,7 mm de haut
+            QVERIFY(!ok->isEnabled());
+            bleed->setValue(3);
+            QVERIFY(ok->isEnabled());
+            QVERIFY(!label(box, "pdfSumTrim").isEmpty());
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                for (int k = 0; k < 4; ++k) {
+                    box->findChild<QListWidget*>(QStringLiteral("pdfSections"))->setCurrentRow(k);
+                    box->grab().save(shots + QStringLiteral("/pdfx-%1.png").arg(k));
+                }
+        }));
+        QVERIFY(o.pdfX && o.pdfX->standard == img::PdfXStandard::X4 && o.pdfX->convert && o.pdfX->bleedMm == 3 && o.pdfX->output == "working-cmyk");
+        const PdfSaveResult pdf = documentToPdfX(d, *o.pdfX, QStringLiteral("carte"));
+        QVERIFY(pdf.error.isEmpty() && pdf.bytes.startsWith("%PDF-1.6") && pdf.bytes.contains("/TrimBox [8.50 8.50 63.50 27.50]") && pdf.bytes.contains("/Title (carte)"));
+        QVERIFY(pdf.warnings.size() == 3 && pdf.warnings[1].contains(QStringLiteral("Vernis")));
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            QFile f(shots + QStringLiteral("/pdfx4.pdf"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(pdf.bytes) == pdf.bytes.size());
+        }
+        // L'étape d'une action garde la réponse ; un fichier qui n'est pas un profil du système est refusé
+        const QString kept = saveoptions::answers(o, false);
+        imageio::WriteOptions back;
+        QVERIFY(saveoptions::setAnswers(back, kept) && back.pdfX && back.pdfX->standard == img::PdfXStandard::X4 && back.pdfX->bleedMm == 3 && back.pdfX->output == "working-cmyk");
+        QCOMPARE(documentToPdfX(d, *back.pdfX, QStringLiteral("carte")).bytes.size(), pdf.bytes.size());
+        QVERIFY(!pdfoptions::fromText(QStringLiteral("x4-2008|1|3|/etc/passwd")) && !pdfoptions::fromText(QStringLiteral("x4-2008|1|99|working-cmyk")));
+        QVERIFY(!pdfoptions::fromText(QStringLiteral("x9|1|3|working-cmyk")) && !pdfoptions::fromText(QStringLiteral("x4-2008|1|nan|working-cmyk")));
+        // La boîte suivante part de cette réponse ; Annuler ne change rien
+        QVERIFY(!ask([&](QDialog* box) {
+            QCOMPARE(combo(box, "pdfStandard")->currentData().toString(), QStringLiteral("x4-2008"));
+            QCOMPARE(box->findChild<QDoubleSpinBox*>(QStringLiteral("pdfBleed"))->value(), 3.0);
+        }, false));
+        QVERIFY(o.pdfX);
+        // Un mode que le PDF/X ne tient pas
+        QVERIFY(img::convertMode(d, img::ColorMode::Lab, true, "Fond"));
+        const PdfSaveResult lab = documentToPdfX(d, *o.pdfX, {});
+        QVERIFY(lab.bytes.isEmpty() && !lab.error.isEmpty());
     }
 
     // Options JPEG, Options TIFF, Options Targa et Options DDS (PhotoCraft format_prompts) : Fichier › Enregistrer les

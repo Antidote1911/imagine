@@ -6,9 +6,11 @@
 #include "core/document.h"
 #include "core/paperimage.h"
 #include "core/pdfwriter.h"
+#include "pdfoptions.h"
 #include "textrender.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QGlyphRun>
 #include <QPainterPath>
 #include <QRawFont>
@@ -182,6 +184,27 @@ QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed)
     img::PdfImagePage page = pageOf(doc, r, embed);
     const std::string xmp = img::xmpWithPlates({}, page.plates);
     return QByteArray::fromStdString(img::documentPdf({std::move(page)}, xmp));
+}
+
+PdfSaveResult documentToPdfX(const img::Document& doc, const img::PdfXOptions& options, const QString& title)
+{
+    PdfSaveResult r;
+    const img::PdfXResult x = img::documentPdfX(doc, options, title.toStdString(), QDateTime::currentSecsSinceEpoch());
+    if (x.bytes.empty()) {
+        r.error = pdfoptions::problem(doc, options);
+        if (r.error.isEmpty()) r.error = PdfSave::tr("Les couleurs n'ont pas pu être converties vers le profil de destination.");
+        return r;
+    }
+    r.bytes = QByteArray::fromStdString(x.bytes);
+    r.warnings << PdfSave::tr("Le PDF est aplati : les calques, les masques modifiables et la transparence ne sont pas gardés.");
+    if (std::ranges::any_of(doc.childrenOf(-1), [&](int k) { return doc.layer(k).artboard.has_value(); }))
+        r.warnings << PdfSave::tr("Les plans de travail sont réunis sur une seule page.");
+    QStringList inks;
+    for (const img::AlphaChannel& c : doc.channels)
+        if (c.spot && !c.quickMask) inks << QString::fromStdString(c.name);
+    if (!inks.isEmpty()) r.warnings << PdfSave::tr("Le PDF/X laisse de côté les tons directs (%1).").arg(inks.join(QStringLiteral(", ")));
+    if (!x.to.empty()) r.warnings << PdfSave::tr("Couleurs converties de « %1 » vers « %2 ».").arg(QString::fromStdString(x.from), QString::fromStdString(x.to));
+    return r;
 }
 
 PdfSaveResult documentToPdf(const img::Document& doc, bool embed)

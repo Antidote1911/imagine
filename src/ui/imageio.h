@@ -6,6 +6,7 @@
 
 #include "core/imagefile.h"
 #include "core/nativepixels.h"
+#include "core/pdfx.h"
 #include "core/quantize.h"
 #include "core/rastercodecs.h"
 
@@ -56,6 +57,7 @@ struct WriteOptions {
     int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
     // Enregistrer une copie › Calques et Couches alpha (PhotoCraft layers et alphaChannels, #19865) ; l'étape les garde à part
     bool copyLayers = true, copyAlpha = true;
+    std::optional<img::PdfXOptions> pdfX; // PDF : la norme demandée par l'imprimeur ; vide : un PDF ordinaire
 };
 bool tiffCanKeepLayers(const img::Document& doc);
 // Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé

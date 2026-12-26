@@ -214,7 +214,8 @@ add_library(imagine_core STATIC
     src/core/propertylink.h src/core/propertylink.cpp
     src/core/blendcurves.h src/core/blendcurves.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
-    src/core/pdfwriter.h src/core/pdfwriter.cpp
+    src/core/pdfwriter.h src/core/pdfwriter.cpp src/core/pdfsyntax.h
+    src/core/pdfx.h src/core/pdfx.cpp
     src/core/pdfimport.h src/core/pdfimport.cpp
     src/core/layercomps.h src/core/layercomps.cpp
     src/core/textstyles.h src/core/textstyles.cpp
@@ -492,6 +493,7 @@ add_library(imagine_ui STATIC
     src/ui/preferences.h src/ui/preferences.cpp
     src/ui/saveformats.h src/ui/saveformats.cpp
     src/ui/saveoptions.h src/ui/saveoptions.cpp
+    src/ui/pdfoptions.h src/ui/pdfoptions.cpp
     src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
     src/ui/panelcommands.h src/ui/panelcommands.cpp

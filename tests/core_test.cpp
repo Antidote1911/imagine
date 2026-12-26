@@ -76,6 +76,7 @@
 #include "core/frame.h"
 #include "core/pdfexport.h"
 #include "core/pdfimport.h"
+#include "core/pdfx.h"
 #include "core/pdfwriter.h"
 #include "core/postscript.h"
 #include "core/postscriptfont.h"
@@ -44104,6 +44105,133 @@ void testArtboardExport()
     CHECK(imagePdf({bad}).empty() && imagePdf({}).empty());
 }
 
+// PDF/X (PhotoCraft io::pdf::pdfx) : identité, condition de sortie, zones de page, couleurs, et ce qu'il refuse
+void testPdfX()
+{
+    const auto patched = [](const char* id, size_t at, std::vector<uint8_t> with) {
+        std::vector<uint8_t> b = IccProfile::builtin(id)->bytes();
+        std::ranges::copy(with, b.begin() + static_cast<std::ptrdiff_t>(at));
+        return IccProfile::parse(b);
+    };
+    // Les profils intégrés sont de version 4 : les mêmes, marqués 2.1
+    const IccProfilePtr v4 = IccProfile::builtin("coated-cmyk"), v2 = patched("coated-cmyk", 8, {2, 0x10}), srgb2 = patched("srgb", 8, {2, 0x10});
+    CHECK(v2 && srgb2 && iccMajor(*v4) == 4 && iccMajor(*v2) == 2 && pdfXTakesOutput(v4) && pdfXTakesOutput(v2) && !pdfXTakesOutput(srgb2));
+    for (PdfXStandard s : kPdfXStandards) CHECK(pdfXFromId(pdfXId(s)) == s);
+    CHECK(pdfXFromId("X4") == PdfXStandard::X4 && pdfXFromId("x3") == PdfXStandard::X3_2002 && !pdfXFromId("x5"));
+
+    const auto make = [](ColorMode m, std::vector<float> v, int w = 4, int h = 2) {
+        Document d(w, h);
+        d.addLayer("Fond");
+        d.color.format.mode = m;
+        d.layer(0).pixels.fillRect({0, 0, w, h}, {static_cast<uint8_t>(v[0]), static_cast<uint8_t>(v[1]), static_cast<uint8_t>(v[2]), 255});
+        return d;
+    };
+    const auto options = [&](PdfXStandard s, bool convert = true, double points = 0) {
+        PdfXOptions o;
+        o.standard = s, o.convert = convert, o.bleedMm = points * 25.4 / 72, o.profile = v2;
+        return o;
+    };
+    const auto has = [](const std::string& pdf, std::string_view what) { return pdf.find(what) != std::string::npos; };
+    // Le flux de l'objet dont le dictionnaire contient mark, décompressé
+    const auto stream = [](const std::string& pdf, std::string_view mark) {
+        const size_t at = pdf.find(mark), length = pdf.find("/Length ", at), from = pdf.find("stream\n", at) + 7;
+        const uLong size = std::stoul(pdf.substr(length + 8));
+        std::vector<uint8_t> out(8 << 20);
+        uLongf n = static_cast<uLongf>(out.size());
+        if (uncompress(out.data(), &n, reinterpret_cast<const Bytef*>(pdf.data() + from), size) != Z_OK) n = 0;
+        out.resize(n);
+        return out;
+    };
+    // Chaque entrée de la table xref tombe sur son objet
+    const auto sound = [](const std::string& pdf) {
+        const size_t xref = std::stoul(pdf.substr(pdf.rfind("startxref\n") + 10));
+        if (pdf.compare(xref, 4, "xref") != 0) return false;
+        const size_t count = std::stoul(pdf.substr(xref + 7)), first = pdf.find(" f \n", xref) + 4;
+        for (size_t k = 1; k < count; ++k)
+            if (const std::string head = std::to_string(k) + " 0 obj\n"; pdf.compare(std::stoul(pdf.substr(first + (k - 1) * 20, 10)), head.size(), head) != 0) return false;
+        return true;
+    };
+
+    // PDF/X-1a : PDF 1.3, les encres seules, la rogne dans le fond perdu, et le blanc sans encre
+    Document paper = make(ColorMode::Rgb, {255, 255, 255}, 300, 150);
+    paper.resolution = 300;
+    PdfXResult r = documentPdfX(paper, options(PdfXStandard::X1a2001, false, 9), "out", 0);
+    CHECK(r.bytes.starts_with("%PDF-1.3\n") && sound(r.bytes) && !r.from.empty() && r.to == v2->description());
+    CHECK(has(r.bytes, "/GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001)") && has(r.bytes, "/Trapped /False"));
+    CHECK(has(r.bytes, "/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom)") && has(r.bytes, "/DestOutputProfile 6 0 R"));
+    CHECK(has(r.bytes, "/MediaBox [0 0 72.00 36.00] /BleedBox [0 0 72.00 36.00] /TrimBox [9.00 9.00 63.00 27.00]"));
+    CHECK(has(r.bytes, "/ColorSpace /DeviceCMYK") && !has(r.bytes, "/ICCBased") && !has(r.bytes, "/DeviceRGB") && !has(r.bytes, "/Font") && !has(r.bytes, "/RegistryName"));
+    CHECK(has(r.bytes, "/Info 7 0 R /ID [<") && stream(r.bytes, "/N 4 /Filter") == v2->bytes());
+    const std::vector<uint8_t> blank = stream(r.bytes, "/Subtype /Image");
+    CHECK(blank.size() == 300u * 150u * 4u && std::ranges::all_of(blank, [](uint8_t v) { return v == 0; }));
+
+    // PDF/X-3 : les couleurs gardent le profil du document, joint entier ; converties, il n'y est plus
+    Document red = make(ColorMode::Rgb, {255, 0, 0});
+    red.color.profile = srgb2;
+    r = documentPdfX(red, options(PdfXStandard::X3_2002, false), "a", 0);
+    CHECK(sound(r.bytes) && r.from.empty() && has(r.bytes, "/GTS_PDFXVersion (PDF/X-3:2002) >>") && has(r.bytes, "/ColorSpace [/ICCBased 8 0 R]"));
+    CHECK(has(r.bytes, "/N 3 /Alternate /DeviceRGB") && !has(r.bytes, "/ColorSpace /DeviceRGB") && !has(r.bytes, "/Metadata"));
+    CHECK(stream(r.bytes, "/N 3 /Alternate") == srgb2->bytes());
+    const std::vector<uint8_t> px = stream(r.bytes, "/Subtype /Image");
+    CHECK(px.size() == 24 && px[0] == 255 && px[1] == 0 && px[2] == 0);
+    r = documentPdfX(red, options(PdfXStandard::X3_2002), "a", 0);
+    CHECK(sound(r.bytes) && has(r.bytes, "/ColorSpace /DeviceCMYK") && !has(r.bytes, "/ICCBased") && !r.from.empty());
+
+    // PDF/X-4 : PDF 1.6, les profils de version 4, et un XMP qui s'accorde avec Info
+    red.color.profile = IccProfile::builtin("srgb");
+    PdfXOptions x4 = options(PdfXStandard::X4, false);
+    x4.profile = v4;
+    r = documentPdfX(red, x4, "Plakat Köln & Co", 1'760'000'000);
+    CHECK(r.bytes.starts_with("%PDF-1.6\n") && sound(r.bytes) && has(r.bytes, "/GTS_PDFXVersion (PDF/X-4) >>") && has(r.bytes, "/Metadata 9 0 R"));
+    CHECK(has(r.bytes, "/CreationDate (D:20251009085320+00'00') /ModDate (D:20251009085320+00'00')") && has(r.bytes, "<xmp:CreateDate>2025-10-09T08:53:20+00:00</xmp:CreateDate>"));
+    CHECK(has(r.bytes, "<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>") && has(r.bytes, ">Plakat Köln &amp; Co</rdf:li>") && has(r.bytes, "/Title <FEFF0050006C0061006B006100740020004B00F6006C006E"));
+    CHECK(has(documentPdfX(red, x4, "Plakat\tTour\xEF\xBF\xBELive\n", 0).bytes, "/Title (Plakat Tour Live)"));
+    CHECK(has(documentPdfX(red, x4, " ", 0).bytes, "/Title (Untitled)") && has(documentPdfX(red, x4, "a (b)", 0).bytes, "/Title (a \\(b\\))"));
+    CHECK(documentPdfX(red, x4, "a", 5).bytes == documentPdfX(red, x4, "a", 5).bytes && documentPdfX(red, x4, "a", 5).bytes != documentPdfX(red, x4, "b", 5).bytes);
+
+    // Un gris sort en encre noire ; il garde son profil si on le demande
+    Document gray = make(ColorMode::Grayscale, {128, 128, 128});
+    CHECK(has(documentPdfX(gray, options(PdfXStandard::X1a2001), "g", 0).bytes, "/ColorSpace /DeviceGray"));
+    gray.color.profile = patched("sgray", 8, {2, 0x10});
+    r = documentPdfX(gray, options(PdfXStandard::X3_2002, false), "g", 0);
+    CHECK(has(r.bytes, "/N 1 /Alternate /DeviceGray") && stream(r.bytes, "/N 1 /Alternate") == gray.color.profile->bytes());
+
+    // Un CMJN déjà dans la condition garde ses nombres, converti ou non ; d'une autre condition, il se convertit
+    Document inks(4, 2);
+    inks.addLayer("Fond");
+    CHECK(convertMode(inks, ColorMode::Cmyk, true, "Fond"));
+    inks.color.profile = v2, inks.color.cmyk = cmykSpaceFor(v2);
+    for (PdfXStandard s : kPdfXStandards)
+        for (bool convert : {true, false}) {
+            r = documentPdfX(inks, options(s, convert), "c", 0);
+            CHECK(sound(r.bytes) && r.from.empty() && has(r.bytes, "/ColorSpace /DeviceCMYK"));
+        }
+    PdfXOptions own = options(PdfXStandard::X1a2001);
+    own.profile = nullptr, own.output = "document";
+    CHECK(pdfXProblem(inks, own) == PdfXProblem::None && pdfXKeepsNumbers(inks, own) && pdfXProblem(red, own) == PdfXProblem::NoOutput);
+    inks.color.profile = v4, inks.color.cmyk = cmykSpaceFor(v4);
+    CHECK(!documentPdfX(inks, options(PdfXStandard::X1a2001), "c", 0).from.empty());
+
+    // Ce qui ne s'écrit pas
+    const auto problem = [&](const Document& d, PdfXStandard s, const IccProfilePtr& to, bool convert = true, double bleed = 0) {
+        PdfXOptions o = options(s, convert, bleed);
+        o.profile = to;
+        CHECK(documentPdfX(d, o, "n", 0).bytes.empty() == (pdfXProblem(d, o) != PdfXProblem::None));
+        return pdfXProblem(d, o);
+    };
+    const Document rgb = make(ColorMode::Rgb, {10, 20, 30});
+    CHECK(problem(rgb, PdfXStandard::X1a2001, v4) == PdfXProblem::OutputVersion && problem(rgb, PdfXStandard::X4, v4) == PdfXProblem::None);
+    CHECK(problem(rgb, PdfXStandard::X4, patched("coated-cmyk", 8, {3, 0})) == PdfXProblem::OutputVersion);
+    CHECK(problem(rgb, PdfXStandard::X4, srgb2) == PdfXProblem::OutputKind && problem(rgb, PdfXStandard::X4, patched("coated-cmyk", 12, {'s', 'p', 'a', 'c'})) == PdfXProblem::OutputKind);
+    CHECK(problem(rgb, PdfXStandard::X1a2001, v2, true, 1) == PdfXProblem::NoTrim); // 4 × 2 points : 1 point de chaque côté ne laisse rien
+    CHECK(problem(red, PdfXStandard::X3_2002, v2, false) == PdfXProblem::SourceVersion && problem(red, PdfXStandard::X3_2002, v2) == PdfXProblem::None);
+    Document linked = red;
+    linked.color.profile = patched("srgb", 12, {'l', 'i', 'n', 'k'});
+    if (linked.color.profile) CHECK(problem(linked, PdfXStandard::X4, v2, false) == PdfXProblem::Source);
+    Document lab = rgb;
+    CHECK(convertMode(lab, ColorMode::Lab, true, "Fond") && problem(lab, PdfXStandard::X4, v2) == PdfXProblem::Mode);
+}
+
 // Enregistrer en PDF et relire (règles de PhotoCraft)
 void testPdf()
 {
@@ -48053,6 +48181,7 @@ static void testFrequencySeparation()
     X(testArtboardAndFrameCommands) \
     X(testArtboardExport) \
     X(testPdf) \
+    X(testPdfX) \
     X(testPostScript) \
     X(testPostScriptFonts) \
     X(testPostScriptReplacement) \

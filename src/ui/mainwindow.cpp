@@ -7369,7 +7369,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     };
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String("pdf")) {
-        const PdfSaveResult pdf = documentToPdf(s->doc());
+        const PdfSaveResult pdf = options && options->pdfX ? documentToPdfX(s->doc(), *options->pdfX, QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName())
+                                                           : documentToPdf(s->doc());
         if (pdf.bytes.isEmpty()) return refuse(pdf.error);
         QString error;
         if (!documentio::writeBytes(path, pdf.bytes, error)) return refuse(error);

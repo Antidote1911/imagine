@@ -3,6 +3,7 @@
 #include "document.h"
 #include "effects.h"
 #include "paperimage.h"
+#include "pdfsyntax.h"
 #include "readout.h"
 #include "xmp.h"
 
@@ -14,16 +15,7 @@
 
 namespace img {
 
-namespace {
-
-// Écriture la plus courte qui redonne le même nombre, sans exposant
-std::string num(double v)
-{
-    char buf[400];
-    if (v == 0) v = 0; // pas de « -0 »
-    const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::fixed);
-    return {buf, r.ptr};
-}
+namespace pdfsyntax {
 
 std::string fixed(double v, int decimals)
 {
@@ -57,6 +49,21 @@ std::string utf16Hex(const std::u32string& text)
         out += buf;
     }
     return out;
+}
+
+} // namespace pdfsyntax
+
+namespace {
+
+using namespace pdfsyntax;
+
+// Écriture la plus courte qui redonne le même nombre, sans exposant
+std::string num(double v)
+{
+    char buf[400];
+    if (v == 0) v = 0; // pas de « -0 »
+    const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::fixed);
+    return {buf, r.ptr};
 }
 
 // Un nom du PDF : les délimiteurs, l'espace et les octets hors de l'ASCII en #xx

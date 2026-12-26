@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/pdfwriter.h"
+#include "core/pdfx.h"
 
 #include <QByteArray>
 #include <QString>
@@ -29,6 +30,8 @@ img::PdfImagePage pdfPageOf(img::PaperImage image, double dpi, bool embed = true
 QStringList pdfInkWarnings(const std::vector<img::PdfPlate>& plates);
 // embed faux : sans le profil ICC du document
 PdfSaveResult documentToPdf(const img::Document& doc, bool embed = true);
+// Le même document en PDF/X, pour l'imprimeur ; title : son nom
+PdfSaveResult documentToPdfX(const img::Document& doc, const img::PdfXOptions& options, const QString& title);
 // Le rectangle r de l'image aplatie, seul : une page de pixels, dans le mode du document, et ses tons directs ; sans autres
 // métadonnées que la description de ces encres
 QByteArray imageToPdf(const img::Document& doc, img::Rect r, bool embed = true);
