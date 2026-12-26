@@ -7327,7 +7327,21 @@ private slots:
         const auto image = s->render();
         QCOMPARE(source->count(), 3);
         QVERIFY(source->model()->flags(source->model()->index(2, 0)).testFlag(Qt::ItemIsEnabled));
+        // Les niveaux relevés s'en vont avec une autre source et l'actualisation sans cache ; une autre couche les garde (#30367)
+        {
+            const QString none = panel->statsText();
+            panel->inspect(100, 200);
+            const QString some = panel->statsText();
+            QVERIFY(some != none && some.contains(QStringLiteral("100..200")));
+            panel->setChannel(1);
+            QVERIFY(panel->statsText().contains(QStringLiteral("100..200")));
+            panel->setChannel(0);
+            panel->findChild<QToolButton*>(QStringLiteral("histogramRefresh"))->click();
+            QVERIFY(!panel->statsText().contains(QStringLiteral("100..200")));
+            panel->inspect(100, 200);
+        }
         panel->setSource(2);
+        QVERIFY(!panel->statsText().contains(QStringLiteral("100..200")));
         QCOMPARE(count(0), 1024u);
         QCOMPARE(count(128), 0u);
         QTRY_VERIFY(graph->geometry().bottom() < source->mapTo(panel, QPoint()).y());

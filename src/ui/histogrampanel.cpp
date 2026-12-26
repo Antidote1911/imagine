@@ -203,6 +203,7 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
     connect(source_, &QComboBox::currentIndexChanged, this, [this](int index) {
         preferredSource_ = static_cast<img::HistSource>(index);
         QSettings().setValue(QStringLiteral("histogram/source"), index);
+        clearRange(); // les niveaux relevés étaient ceux de l'autre source ; changer de couche les garde (PhotoCraft #30367)
         refreshNow();
     });
     listChannels(mode_); // petits graphiques
@@ -333,6 +334,7 @@ void HistogramPanel::setCacheLevels(int levels)
 void HistogramPanel::uncachedRefresh()
 {
     exact_ = true;
+    clearRange(); // PhotoCraft #30367
     refreshNow();
 }
 
