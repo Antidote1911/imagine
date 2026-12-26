@@ -4017,6 +4017,49 @@ private slots:
         QVERIFY(!d.layer(empty).mask);
     }
 
+    // Dupliquer le calque : les calques écrêtés au-dessus de la copie ne s'écrêtent plus à elle (PhotoCraft #32898)
+    void duplicateReleasesClipped()
+    {
+        // Un nom par calque, de bas en haut ; * : écrêté
+        const auto stack = [](const char* names) {
+            img::Document doc(20, 20);
+            for (const QString& n : QString::fromLatin1(names).split(QLatin1Char(' '))) {
+                const int k = doc.addLayer(QString(n).remove(QLatin1Char('*')).toStdString());
+                doc.layer(k).clipped = n.endsWith(QLatin1Char('*'));
+            }
+            return doc;
+        };
+        const auto shown = [](const img::Document& d) {
+            QStringList out;
+            for (int i = 0; i < d.layerCount(); ++i) out << QString::fromStdString(d.layer(i).name) + (d.layer(i).clipped ? QStringLiteral("*") : QString());
+            return out.join(QLatin1Char(' '));
+        };
+        const auto duplicated = [&](const std::vector<int>& chosen) {
+            Session s(stack("B C1* C2*"), QStringLiteral("Écrêtage"));
+            s.setLayerSelection(chosen, chosen.back());
+            const int before = s.history().index();
+            if (!s.duplicateLayer() || s.history().index() != before + 1) return QStringLiteral("refusé");
+            const QString out = shown(s.doc());
+            s.undo();
+            return shown(s.doc()) == QStringLiteral("B C1* C2*") ? out : QStringLiteral("annulé en ") + shown(s.doc());
+        };
+        QCOMPARE(duplicated({0}), QStringLiteral("B B copie C1 C2"));
+        QCOMPARE(duplicated({1}), QStringLiteral("B C1* C1 copie* C2"));
+        QCOMPARE(duplicated({2}), QStringLiteral("B C1* C2* C2 copie*"));
+        QCOMPARE(duplicated({0, 1}), QStringLiteral("B C1* B copie C1 copie* C2"));
+        QCOMPARE(duplicated({0, 1, 2}), QStringLiteral("B C1* C2* B copie C1 copie* C2 copie*"));
+        // Vers un autre document : la boîte Dupliquer le calque libère de même, un glisser non
+        const img::Document from = stack("T U*");
+        for (const bool dialog : {true, false}) {
+            Session to(stack("B C1* C2*"), QStringLiteral("Cible"));
+            to.setLayerSelection({0}, 0);
+            img::Document source = from;
+            for (int i = 0; i < 2; ++i) source.setLayerSelected(i, true);
+            QVERIFY(to.receiveLayers(source, QString(), dialog ? std::optional<uint64_t>(0) : std::nullopt));
+            QCOMPARE(shown(to.doc()), dialog ? QStringLiteral("B T U* C1 C2") : QStringLiteral("B T U* C1* C2*"));
+        }
+    }
+
     void expandNewEffects()
     {
         const auto name = QStringLiteral("layers/expandNewEffects");

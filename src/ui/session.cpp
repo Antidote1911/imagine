@@ -2213,6 +2213,7 @@ bool Session::duplicateLayer(const QString& name, uint64_t board, QString* error
         img::moveArtboard(doc_, doc_.active(), by->first, by->second);
         editingMask_ = false;
     } else if (!doc_.duplicateSelected(copySuffix())) return false;
+    doc_.releaseAbove(doc_.active());
     if (auto& l = doc_.layer(doc_.active()); n == 1 && !name.isEmpty() && l.name != name.toStdString()) {
         l.name = name.toStdString();
         noteTypedName(l);
@@ -2331,6 +2332,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     const bool numbered = std::ranges::any_of(copies, [next = nextLayerName().toStdString()](const img::Layer& l) { return l.name == next; });
     if (!doc_.insertLayers(std::move(copies), board >= 0 && !onBoard ? board : -1)) return false;
     if (numbered) ++layerCounter_;
+    if (artboard) doc_.releaseAbove(doc_.active()); // la boîte, pas un glisser
     if (const img::TextStyles was = doc_.textStyles; img::addMissingTextStyles(doc_.textStyles, styles), !(doc_.textStyles == was)) emit textStylesChanged(was);
     // Ce qui tomberait hors du canevas est centré sur lui (PhotoCraft)
     if (shifts) {

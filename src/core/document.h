@@ -311,6 +311,9 @@ public:
     std::string channelCopyName(const std::string& name, const std::string& copy) const; // de même parmi les couches (PhotoCraft #29522)
     // Copie les calques sélectionnés en un bloc au-dessus du plus haut ; les copies deviennent la sélection
     bool duplicateSelected(const std::string& copy);
+    // Dupliquer le calque libère les calques écrêtés juste au-dessus de la copie i, qui garde son propre écrêtage : ils
+    // s'écrêteraient à elle (PhotoCraft #32898). La copie d'un plan de travail n'y change rien
+    void releaseAbove(int i);
     // Pose des blocs de calques (profondeur comptée depuis 0) au-dessus du calque actif, et les sélectionne ; les liens
     // des calques deviennent les leurs. into : le groupe ou plan de travail qui les reçoit, en haut de son contenu
     bool insertLayers(std::vector<Layer> layers, int into = -1);

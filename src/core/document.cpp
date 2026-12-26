@@ -241,6 +241,12 @@ bool Document::duplicateSelected(const std::string& copy)
     return true;
 }
 
+void Document::releaseAbove(int i)
+{
+    if (i < 0 || i >= layerCount() || layers_[static_cast<size_t>(i)].artboard) return;
+    for (int k = siblingAbove(i); k >= 0 && layers_[static_cast<size_t>(k)].clipped; k = siblingAbove(k)) layers_[static_cast<size_t>(k)].clipped = false;
+}
+
 std::vector<int> Document::selectedLayers() const
 {
     std::vector<int> out;
