@@ -78760,7 +78760,8 @@ private slots:
         create->click();
         QVERIFY(s->doc().timeline && s->isModified());
         const auto frame = [&] { return s->doc().timeline->current; };
-        QCOMPARE(s->doc().timeline->duration, 30);
+        QCOMPARE(s->doc().timeline->duration, 150); // cinq secondes (PhotoCraft #32228)
+        s->changeTimeline([](img::Document& d) { return d.timeline->duration = 30, true; }); // une seule, pour la suite
         QVERIFY(button("timelinePlay")->isVisible());
         QCOMPARE(text("timelineFrame"), QStringLiteral("Image 1 / 30"));
         QCOMPARE(text("timelineFps"), QStringLiteral("30 i/s"));
@@ -81921,10 +81922,11 @@ private slots:
                 d.layer(i).y = 40;
             }
             const int i = d.addLayer("Réglage");
+            if (bits != 8 && !img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque")) return false; // le 32 bits jette un Négatif déjà là
             d.layer(i).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
             d.layer(i).mask = img::LayerMask(0);
             img::setDynamicMask(*d.layer(i).mask, {});
-            return bits == 8 || img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque");
+            return true;
         }, QStringLiteral("Scène"));
         const img::Document& d = s->doc();
         const int top = d.layerCount() - 1, right = top - 1, left = top - 2;
@@ -82103,12 +82105,13 @@ private slots:
                 d.layer(i).y = 40;
             }
             const int i = d.addLayer("Réglage");
+            const int over = d.addLayer("Dessus");
+            d.layer(over).pixels.fillRect({100, 500, 300, 100}, {250, 250, 250, 255});
+            if (bits != 8 && !img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque")) return false; // le 32 bits jette un Négatif déjà là
             d.layer(i).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
             d.layer(i).mask = img::LayerMask(0);
             img::setDynamicMask(*d.layer(i).mask, {});
-            const int over = d.addLayer("Dessus");
-            d.layer(over).pixels.fillRect({100, 500, 300, 100}, {250, 250, 250, 255});
-            return bits == 8 || img::convertDepth(d, bits == 16 ? img::SampleType::U16 : img::SampleType::F32, false, "Arrière-plan", "Calque");
+            return true;
         }, QStringLiteral("Scène"));
         const img::Document& d = s->doc();
         const int over = d.layerCount() - 1, top = over - 1, right = top - 1, left = right - 1;
