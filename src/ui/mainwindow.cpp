@@ -5474,7 +5474,7 @@ void MainWindow::applyExtras()
     updateShowAllNone();
     if (propertiesPanel_) {
         propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
-        propertiesPanel_->interpolation = prefs_.interpolation() == img::Resample::PreserveDetails ? img::Resample::Bicubic : prefs_.interpolation();
+        propertiesPanel_->interpolation = prefs_.interpolation();
     }
     ViewExtras e = shownExtras();
     for (CanvasWidget* c : findChildren<CanvasWidget*>()) {

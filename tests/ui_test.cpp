@@ -84189,10 +84189,10 @@ private slots:
                 QVERIFY(menu && menu->isEnabled());
                 QStringList entries;
                 for (int i = 0; i < menu->count(); ++i) entries << menu->itemText(i);
-                QCOMPARE(entries, (QStringList{QStringLiteral("Bicubique automatique"), QStringLiteral("Au plus proche (contours nets)"), QStringLiteral("Bilinéaire"),
+                QCOMPARE(entries, (QStringList{QStringLiteral("Au plus proche (contours nets)"), QStringLiteral("Bilinéaire"),
                                                QStringLiteral("Bicubique (dégradés lisses)"), QStringLiteral("Bicubique plus lisse (agrandissement)"),
-                                               QStringLiteral("Bicubique plus net (réduction)"), QStringLiteral("Conserver les détails (agrandissement)")}));
-                menu->setCurrentIndex(row);
+                                               QStringLiteral("Bicubique plus net (réduction)"), QStringLiteral("Bicubique automatique")}));
+                menu->setCurrentIndex(menu->findData(row));
                 if (accept) dlg->accept();
             });
             w.command(QStringLiteral("edit.preferences.general"))->trigger();
@@ -84205,11 +84205,15 @@ private slots:
                     if (a.pixelAt(x, y) != b.pixelAt(x, y)) return false;
             return true;
         };
+        // « Conserver les détails », offert avant PhotoCraft #25919, devient Automatique
+        QSettings().setValue(QStringLiteral("prefs/imageInterpolation"), 6);
+        QVERIFY(Preferences::load().interpolation() == R::BicubicAutomatic);
+        QSettings().remove(QStringLiteral("prefs/imageInterpolation"));
         prefer(1, false); // annulée : rien ne change
         QVERIFY(Preferences::load().interpolation() == R::BicubicAutomatic && t.method == R::BicubicAutomatic);
 
         // Rotation de l'image de 30° (PhotoCraft, paint_in_rotate_canvas_interpolation_pref.rs) : le bord d'un rectangle vert
-        // est net en Au plus proche ; les trois variantes et Conserver les détails sont le Bicubique
+        // est net en Au plus proche ; les trois variantes sont le Bicubique
         s->doc().layer(0).pixels.fillRect({174, 100, 100, 160}, {0, 255, 0, 255});
         s->notifyPixels(QRect(0, 0, 400, 300));
         s->commit(QStringLiteral("Rectangle"));
@@ -84236,7 +84240,7 @@ private slots:
         QVERIFY(soft(cubic) > 0);
         prefer(2);
         QVERIFY(rotated() != cubic && soft(rotated()) > 0);
-        for (const int row : {0, 4, 5, 6}) {
+        for (const int row : {0, 4, 5}) {
             prefer(row);
             QCOMPARE(rotated(), cubic);
         }
@@ -84258,7 +84262,7 @@ private slots:
             if (count != (mode == img::ColorMode::Rgb ? 7 : 2)) return R(-1);
             return R(method);
         };
-        for (int row = 0; row < 7; ++row) {
+        for (int row = 0; row < 6; ++row) {
             prefer(row);
             for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Indexed, img::ColorMode::Bitmap}) QVERIFY(opened(mode) == R::Automatic);
         }
@@ -84266,7 +84270,7 @@ private slots:
         // Transformation manuelle : la méthode de départ suit la préférence, tant que rien n'est choisi dans la barre
         auto* menu = w.findChild<QComboBox*>(QStringLiteral("transformMethod"));
         QVERIFY(canvas->beginTransform());
-        QCOMPARE(menu->currentText(), QStringLiteral("Bicubique")); // Conserver les détails n'y est pas
+        QCOMPARE(menu->currentText(), QStringLiteral("Bicubique plus net"));
         canvas->cancelTransform();
         prefer(4);
         s->addLayer();
