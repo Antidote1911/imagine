@@ -14,7 +14,9 @@ namespace fileexport {
 
 struct Options {
     bool transparency = true, interlaced = false; // PNG-8
+    bool transparency24 = true, interlaced24 = false; // PNG-24
     int tgaBits = 32; // 24 sur fond blanc, 32 avec la transparence
+    int bmpBits = 24; // 24 sur fond blanc, 32 avec la transparence
 };
 
 class FormatFields {
@@ -26,8 +28,8 @@ public:
 
 private:
     QString key_;
-    QComboBox* bits_;
-    QCheckBox *transparency_, *interlaced_;
+    QComboBox *bits_, *bmpBits_;
+    QCheckBox *transparency_, *interlaced_, *transparency24_, *interlaced24_;
 };
 
 // Les deux types de PNG partagent l'extension .png, y compris pour le calcul des noms de compositions.

@@ -62654,6 +62654,7 @@ private slots:
         QVERIFY(dir.isValid());
         const uint32_t applied = d.comps.lastApplied;
         const bool shown = d.layer(red).visible;
+        const int before = s->history().index();
         QTimer closer;
         connect(&closer, &QTimer::timeout, &w, [] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
@@ -62677,7 +62678,12 @@ private slots:
         QCOMPARE(first.size(), QSize(200, 100));
         QCOMPARE(first.pixelColor(15, 15), QColor(Qt::red));
         QCOMPARE(second.pixelColor(15, 15), QColor(Qt::white)); // calque caché dans la deuxième
-        // Le document ouvert n'a pas changé
+        // Le document reste sur la dernière composition exportée, un état d'historique pour chacune
+        QCOMPARE(d.comps.lastApplied, d.comps.list.back().id);
+        QCOMPARE(d.layer(red).visible, false);
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        s->undo();
         QCOMPARE(d.comps.lastApplied, applied);
         QCOMPARE(d.layer(red).visible, shown);
         // Supprimer
@@ -85903,6 +85909,146 @@ private slots:
         QCOMPARE(QSize(decoded.width, decoded.height), QSize(20, 15));
         QCOMPARE(decoded.layout, img::RasterImage::Layout::Rgba);
         QCOMPARE(decoded.data[3], 0);
+    }
+
+    // Compositions de calques vers fichiers : les options de chaque type de fichier
+    void layerCompFileOptions()
+    {
+        QSettings().remove(QStringLiteral("export/layerComps"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        Session* s = w.newDocument(40, 30, false)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Essai"));
+        img::newLayerComp(s->doc(), "Vue", "", true, true, true);
+        const auto read = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        LayerCompExportOptions o;
+        o.dir = dir.path();
+        o.prefix = "v";
+        QString error;
+        QStringList warnings;
+        const auto run = [&](const char* format) {
+            o.format = QLatin1String(format);
+            error.clear();
+            warnings.clear();
+            const QStringList files = exportLayerCompsToFiles(s, o, &error, &warnings);
+            return files.size() == 1 ? read(files.front()) : QByteArray();
+        };
+        // BMP : 24 bits sur du blanc, ou 32 bits avec la transparence
+        QByteArray bytes = run("bmp");
+        QVERIFY(bytes.size() > 54 && bytes[28] == 24);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20), QColor(Qt::white));
+        o.options.bmpBits = 32;
+        bytes = run("bmp");
+        QVERIFY(bytes.size() == 122 + 40 * 30 * 4 && bytes[28] == 32);
+        QImage image = QImage::fromData(bytes);
+        QCOMPARE(image.pixelColor(5, 5), QColor(Qt::red));
+        QCOMPARE(image.pixelColor(20, 20).alpha(), 0);
+        // PNG-24 : transparence et entrelacement
+        bytes = run("png");
+        QVERIFY(bytes.size() > 33 && bytes[25] == 6 && bytes[28] == 0);
+        o.options.interlaced24 = true;
+        bytes = run("png");
+        QVERIFY(bytes[25] == 6 && bytes[28] == 1 && bytes.contains("iCCP"));
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20).alpha(), 0);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(5, 5), QColor(Qt::red));
+        o.options.transparency24 = false;
+        bytes = run("png");
+        QVERIFY(bytes[25] == 2 && bytes[28] == 1);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20), QColor(Qt::white));
+        o.options.interlaced24 = false;
+        bytes = run("png");
+        QVERIFY(bytes[25] == 2 && bytes[28] == 0);
+        QCOMPARE(QImage::fromData(bytes).pixelColor(20, 20), QColor(Qt::white));
+        // TIFF : les calques et les compositions restent, la compression est celle demandée
+        for (const auto c : {img::TiffCompression::None, img::TiffCompression::Lzw, img::TiffCompression::Jpeg}) {
+            o.tiff = c;
+            bytes = run("tif");
+            QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+            QTemporaryDir copy;
+            QFile f(copy.filePath("a.tif"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+            f.close();
+            img::Document back(1, 1);
+            QVERIFY2(imageio::read(f.fileName(), "tif", back, error), qPrintable(error));
+            QCOMPARE(back.layerCount(), s->doc().layerCount());
+            QCOMPARE(back.comps.list.size(), size_t(1));
+        }
+        // PDF : ZIP par défaut, JPEG sur demande, sauf pour ce qu'une page RVB changerait
+        QVERIFY(!run("pdf").contains("DCTDecode"));
+        o.pdfJpeg = true;
+        o.quality = 12;
+        const auto high = run("pdf");
+        QVERIFY(high.contains("DCTDecode") && warnings.isEmpty());
+        s->doc().color.format.mode = img::ColorMode::Grayscale;
+        QVERIFY(!run("pdf").contains("DCTDecode"));
+        QVERIFY(warnings.join(QString()).contains(QStringLiteral("niveaux de gris")));
+        s->doc().color.format.mode = img::ColorMode::Rgb;
+        // PSD : l'image fusionnée n'est écrite qu'avec Maximiser la compatibilité
+        o.maximize = true;
+        const auto full = run("psd");
+        o.maximize = false;
+        QVERIFY(!full.isEmpty() && run("psd") != full);
+        // Sans le rang, deux noms qui ne diffèrent que par la casse sont refusés avant d'écrire
+        img::newLayerComp(s->doc(), "VUE", "", true, true, true);
+        o.index = false;
+        o.prefix = "sans";
+        QVERIFY(run("bmp").isEmpty() && !error.isEmpty());
+        QVERIFY(QDir(dir.path()).entryList({QStringLiteral("sans*")}).isEmpty());
+
+        // La boîte : les options suivent le type ; une destination absente n'est pas créée et la boîte revient
+        const QString absent = dir.filePath(QStringLiteral("absent"));
+        int shown = 0, alerts = 0;
+        QTimer driver;
+        connect(&driver, &QTimer::timeout, &w, [&] {
+            auto* top = QApplication::activeModalWidget();
+            if (auto* box = qobject_cast<QMessageBox*>(top)) {
+                ++alerts;
+                box->accept();
+                return;
+            }
+            auto* dlg = qobject_cast<QDialog*>(top);
+            if (!dlg || dlg->objectName() != QLatin1String("layerCompsToFilesDialog")) return;
+            auto* dest = dlg->findChild<QLineEdit*>("compsDir");
+            if (shown++) {
+                dest->setText(dir.path());
+                dlg->accept();
+                return;
+            }
+            auto* type = dlg->findChild<QComboBox*>("compsType");
+            const auto visible = [&](const char* name) { return dlg->findChild<QWidget*>(QLatin1String(name))->isVisible(); };
+            type->setCurrentIndex(type->findData(QStringLiteral("pdf")));
+            auto* encoding = dlg->findChild<QComboBox*>("compsEncoding");
+            QVERIFY(visible("compsEncoding") && visible("compsPdfQuality") && !visible("compsQuality") && !visible("compsMaximize"));
+            QVERIFY(!dlg->findChild<QWidget*>("compsPdfQuality")->isEnabled());
+            encoding->setCurrentIndex(1);
+            QVERIFY(dlg->findChild<QWidget*>("compsPdfQuality")->isEnabled());
+            type->setCurrentIndex(type->findData(QStringLiteral("tif")));
+            QVERIFY(visible("compsTiffCompression") && visible("compsTiffQuality") && !visible("compsEncoding"));
+            type->setCurrentIndex(type->findData(QStringLiteral("bmp")));
+            QVERIFY(visible("compsBmpBits") && !visible("compsTiffCompression"));
+            type->setCurrentIndex(type->findData(QStringLiteral("psd")));
+            QVERIFY(visible("compsMaximize") && !visible("compsBmpBits"));
+            type->setCurrentIndex(type->findData(QStringLiteral("png")));
+            QVERIFY(visible("compsPng24Transparency") && visible("compsPng24Interlaced") && !visible("compsPngTransparency"));
+            dest->setText(absent);
+            dlg->accept();
+        });
+        emit s->layersChanged();
+        QTRY_VERIFY(w.command(QStringLiteral("file.export.layerCompsToFiles"))->isEnabled());
+        driver.start(20);
+        w.command(QStringLiteral("file.export.layerCompsToFiles"))->trigger();
+        driver.stop();
+        QCOMPARE(shown, 2);
+        QCOMPARE(alerts, 2); // le dossier absent, puis le message de fin
+        QVERIFY(!QFileInfo::exists(absent));
+        QSettings().remove(QStringLiteral("export/layerComps"));
     }
 
     void exportLayersAndScales()

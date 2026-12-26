@@ -1678,6 +1678,50 @@
         <source>Choisir le style de la police</source>
         <translation>Select the font style</translation>
     </message>
+    <message>
+        <source>Compression TIFF :</source>
+        <translation>TIFF Compression:</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>JPEG (fond blanc)</source>
+        <translation>JPEG (white background)</translation>
+    </message>
+    <message>
+        <source>Maximiser la compatibilité</source>
+        <translation>Maximize Compatibility</translation>
+    </message>
+    <message>
+        <source>Indiquez une destination.</source>
+        <translation>Enter a destination.</translation>
+    </message>
+    <message>
+        <source>Les tons directs ne sont pas écrits : un PDF en codage JPEG n&apos;en contient pas.</source>
+        <translation>Spot colors are not written: a PDF with JPEG encoding cannot hold them.</translation>
+    </message>
+    <message>
+        <source>Codage ZIP, et non JPEG, pour garder %1.</source>
+        <translation>ZIP encoding, not JPEG, to keep %1.</translation>
+    </message>
+    <message>
+        <source>les couleurs CMJN</source>
+        <translation>the CMYK colors</translation>
+    </message>
+    <message>
+        <source>la page en niveaux de gris</source>
+        <translation>the grayscale page</translation>
+    </message>
+    <message>
+        <source>les couches</source>
+        <translation>the channels</translation>
+    </message>
+    <message>
+        <source>une page par plan de travail</source>
+        <translation>one page per artboard</translation>
+    </message>
 </context>
 <context>
     <name>BatchDialog</name>
@@ -26820,6 +26864,10 @@ Do you want to continue?</translation>
     <message>
         <source>Bitmap</source>
         <translation>Bitmap</translation>
+    </message>
+    <message>
+        <source>Profondeur BMP :</source>
+        <translation>BMP Depth:</translation>
     </message>
 </context>
 <context>
