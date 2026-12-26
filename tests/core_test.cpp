@@ -21442,6 +21442,9 @@ static void testImageAssetNames()
     CHECK(a[2].file == "photo.jpg" && a[2].quality == 80);
     const auto b = parseAssetName("?x100 thumb.jpg50%", 72);
     CHECK(b.size() == 1 && !b[0].width && b[0].height == 100.0 && b[0].quality == 50);
+    // Un « ? » qui n'est pas une taille devient un trait de soulignement (PhotoCraft #29970)
+    const auto q = parseAssetName("auto ?x20 h.png, ?x20 u?.png", 72);
+    CHECK(q.size() == 2 && q[0].file == "auto _x20 h.png" && !q[0].height && q[1].file == "u_.png" && q[1].height == 20.0);
     const auto c = parseAssetName("1in x 2cm label.gif", 300);
     CHECK(c.size() == 1 && c[0].width == 300.0 && std::abs(*c[0].height - 236.22) < 0.01);
     CHECK(parseAssetName("Layer 1", 72).empty() && parseAssetName("notes.txt", 72).empty() && parseAssetName("x.jpgq", 72).empty());

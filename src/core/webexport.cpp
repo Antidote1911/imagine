@@ -820,7 +820,10 @@ std::vector<AssetSpec> parseAssetName(const std::string& name, double dpi)
         } else {
             continue;
         }
-        spec.file = stem + "." + outExt;
+        // Un « ? » qui n'est pas une taille fait partie du nom, et tous les systèmes ne l'acceptent pas (PhotoCraft #29970)
+        std::string named = stem;
+        std::ranges::replace(named, '?', '_');
+        spec.file = named + "." + outExt;
         spec.scale = size.scale;
         spec.width = size.width;
         spec.height = size.height;
