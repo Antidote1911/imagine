@@ -3975,6 +3975,18 @@
         <source>Cliquez pour sélectionner les pixels voisins de couleur proche, ou faites glisser un contour de sélection pour le déplacer. Maj, Alt et Ctrl donnent accès à d’autres options.</source>
         <translation>Click to select neighboring pixels of a similar color, or drag a selection outline to move it. Shift, Alt and Ctrl add options.</translation>
     </message>
+    <message>
+        <source>Impossible de décaler le plan de travail, car il est verrouillé.</source>
+        <translation>Could not nudge the artboard because it is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer le plan de travail, car il est verrouillé.</source>
+        <translation>Could not move the artboard because it is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de redimensionner le plan de travail, car il est verrouillé.</source>
+        <translation>Could not resize the artboard because it is locked.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -16149,6 +16161,18 @@ Do you want to continue?</translation>
         <source>Validez ou annulez d&apos;abord le recadrage en cours.</source>
         <translation>Commit or cancel the current crop first.</translation>
     </message>
+    <message>
+        <source>Calque de forme par Copier</source>
+        <translation>Shape Layer Via Copy</translation>
+    </message>
+    <message>
+        <source>Calque de forme par Couper</source>
+        <translation>Shape Layer Via Cut</translation>
+    </message>
+    <message>
+        <source>Convertir l&apos;objet dynamique en objet lié</source>
+        <translation>Convert Smart Object to Linked</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -16215,6 +16239,10 @@ Do you want to continue?</translation>
     <message>
         <source>Aucune police favorite trouvée</source>
         <translation>No favorite font found</translation>
+    </message>
+    <message>
+        <source>Favori : %1</source>
+        <translation>Favorite: %1</translation>
     </message>
 </context>
 <context>
@@ -19236,6 +19264,14 @@ Do you want to continue?</translation>
     <message>
         <source>Tant que le bouton est enfoncé, un anneau montre la couleur prélevée au-dessus de celle qu&apos;elle remplace.</source>
         <translation>While the button is held, a ring shows the sampled color above the one it replaces.</translation>
+    </message>
+    <message>
+        <source>Actif et inférieurs sans réglage</source>
+        <translation>Current &amp; Below, No Adjustments</translation>
+    </message>
+    <message>
+        <source>Tous les calques sans réglage</source>
+        <translation>All Layers, No Adjustments</translation>
     </message>
 </context>
 <context>
@@ -29299,6 +29335,18 @@ Do you want to continue?</translation>
     <message>
         <source>Dessiner un dégradé sur le masque</source>
         <translation>Draw gradient on mask</translation>
+    </message>
+    <message>
+        <source>Calque de forme par Copier</source>
+        <translation>Shape Layer Via Copy</translation>
+    </message>
+    <message>
+        <source>Effacer le style de calque</source>
+        <translation>Clear Layer Style</translation>
+    </message>
+    <message>
+        <source>Transformation manuelle de la sélection</source>
+        <translation>Free Transform Selection</translation>
     </message>
 </context>
 <context>
