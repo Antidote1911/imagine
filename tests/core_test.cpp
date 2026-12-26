@@ -105,6 +105,7 @@
 #include "core/stylepresets.h"
 #include "core/psd/asl.h"
 #include "core/psd/pat.h"
+#include "core/psd/shc.h"
 #include "core/psd/abr.h"
 #include "core/psd/grd.h"
 #include "core/psd/vogk.h"
@@ -28122,6 +28123,34 @@ static void testExactStacks()
     CHECK(near(v({2, 5}, StackStat::Summation), 7));
 }
 
+// Contours de Photoshop (.shc) : aller-retour, version 1, fichiers coupés
+static void testShc()
+{
+    using namespace img::psd;
+    const img::FxContour cone{"Cône", {{0.f, 0.f}, {128 / 255.f, 1.f}, {1.f, 0.f}}, true};
+    const Bytes bytes = writeShc({cone});
+    const ShcRead back = readShc(bytes);
+    CHECK(back.error.empty() && back.contours.size() == 1);
+    CHECK(back.contours[0].name == cone.name && back.contours[0].points == cone.points && back.contours[0].corners);
+    // Version 1 : pas de caractère lisse, et un nom dont le compte oublie le zéro final
+    Writer w;
+    w.tag("8BFS");
+    w.u16(1);
+    for (const uint32_t v : {1u, 1u, 2u}) w.u32(v);
+    for (const int v : {int('O'), int('K'), 0, 2, 0, 0, 255, 255}) w.u16(static_cast<uint16_t>(v));
+    w.u32(0);
+    w.u32(255);
+    const ShcRead old = readShc(w.out);
+    CHECK(old.contours.size() == 1 && old.contours[0].name == "OK" && !old.contours[0].corners && old.contours[0].points.size() == 2);
+    for (size_t cut = 0; cut < bytes.size(); ++cut) {
+        const ShcRead part = readShc(View(bytes).first(cut));
+        CHECK(!part.error.empty() && part.contours.empty());
+    }
+    Bytes other = bytes;
+    other[3] = 'X';
+    CHECK(!readShc(other).error.empty());
+}
+
 static void testPat()
 {
     using namespace img::psd;
@@ -48981,6 +49010,7 @@ static void testFrequencySeparation()
     X(testExactClipMatteSeams) \
     X(testExactPatterns) \
     X(testPat) \
+    X(testShc) \
     X(testExactPatternLayers) \
     X(testExactSmartObjects) \
     X(testExactStacks) \

@@ -21116,6 +21116,14 @@ Do you want to continue?</translation>
         <source>Outils</source>
         <translation>Tools</translation>
     </message>
+    <message>
+        <source>Contours</source>
+        <translation>Contours</translation>
+    </message>
+    <message>
+        <source>Importer des contours (.shc)</source>
+        <translation>Import Contours (.shc)</translation>
+    </message>
 </context>
 <context>
     <name>PrintDialog</name>
@@ -35814,6 +35822,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>son masque désactivé n&apos;est pas enregistré</source>
         <translation>its disabled mask is not saved</translation>
     </message>
+    <message>
+        <source>ce n&apos;est pas un fichier de contours</source>
+        <translation>this is not a contour file</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -40466,6 +40478,29 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>ZIP, sans perte</source>
         <translation>ZIP, lossless</translation>
+    </message>
+</context>
+<context>
+    <name>ContourLibrary</name>
+    <message>
+        <source>Ce fichier ne contient aucun contour.</source>
+        <translation>This file contains no contour.</translation>
+    </message>
+    <message>
+        <source>La bibliothèque ne garde pas plus de %1 contours.</source>
+        <translation>The library keeps no more than %1 contours.</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Contour</translation>
+    </message>
+    <message>
+        <source>Importer des contours</source>
+        <translation>Import Contours</translation>
+    </message>
+    <message>
+        <source>Contours de Photoshop (*.shc *.SHC)</source>
+        <translation>Photoshop Contours (*.shc *.SHC)</translation>
     </message>
 </context>
 </TS>

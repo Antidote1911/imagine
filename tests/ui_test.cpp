@@ -1,5 +1,7 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
+#include "contourlibrary.h"
+#include "core/psd/shc.h"
 #include "aligndialogs.h"
 #include "core/vibrancetables.h"
 #include "glview.h"
@@ -75172,6 +75174,41 @@ private slots:
             d->list()->setCurrentRow(0);
             QTest::keyClick(d->list(), Qt::Key_Delete);
             QCOMPARE(static_cast<int>(PatternLibrary::instance().names().size()), patterns - 1);
+            // Contours : les standards ne bougent pas, ceux d'un fichier .shc se renomment et se suppriment (PhotoCraft #26023)
+            ContourLibrary& contours = ContourLibrary::instance();
+            contours.reset();
+            QVERIFY(QTest::qWaitForWindowActive(d));
+            QTest::keyClick(d, Qt::Key_4, Qt::ControlModifier);
+            const int standard = static_cast<int>(img::builtinContours().size());
+            QCOMPARE(d->list()->count(), standard);
+            d->removeAt(1);
+            QVERIFY(!d->renameAt(1, QStringLiteral("Autre")));
+            QVERIFY(!(d->list()->item(1)->flags() & Qt::ItemIsEditable));
+            QCOMPARE(d->list()->count(), standard);
+            QTemporaryDir dir;
+            const img::FxContour wave{"Vague", {{0.f, 0.f}, {51 / 255.f, 1.f}, {1.f, 102 / 255.f}}, false};
+            const auto shc = img::psd::writeShc({wave, {"Vague", {{0.f, 1.f}, {1.f, 0.f}}, true}, {"", {{0.f, 1.f}, {1.f, 1.f}}, true}});
+            QFile file(dir.filePath(QStringLiteral("a.shc")));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(shc.data()), qint64(shc.size())) == qint64(shc.size()));
+            file.close();
+            QString error;
+            QVERIFY2(contours.importFile(file.fileName(), error), qPrintable(error));
+            d->setKind(PresetManagerDialog::Patterns);
+            d->setKind(PresetManagerDialog::Contours);
+            QCOMPARE(d->list()->count(), standard + 3);
+            QCOMPARE(d->list()->item(standard)->text(), QStringLiteral("Vague"));
+            QCOMPARE(d->list()->item(standard + 1)->text(), QStringLiteral("Vague 2")); // des noms uniques
+            QCOMPARE(d->list()->item(standard + 2)->text(), QStringLiteral("Contour"));
+            QVERIFY(d->renameAt(standard + 1, QStringLiteral("vague")));
+            QCOMPARE(d->list()->item(standard + 1)->text(), QStringLiteral("vague 2"));
+            QVERIFY(d->renameAt(standard, QString(300, QLatin1Char('x'))));
+            QCOMPARE(d->list()->item(standard)->text().size(), 255);
+            d->removeAt(standard + 2);
+            contours.reload(); // gardés sur disque
+            QCOMPARE(contours.contours().size(), size_t(2));
+            QCOMPARE(contours.contours()[0].points, wave.points);
+            QVERIFY(!contours.contours()[0].corners && contours.contours()[1].corners);
+            contours.reset();
             // Outils prédéfinis (PhotoCraft #26023)
             ToolPresetLibrary& tools = ToolPresetLibrary::instance();
             const size_t before = tools.presets().size();

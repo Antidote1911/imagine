@@ -126,7 +126,7 @@ add_library(imagine_core STATIC
     src/core/psd/psdstyle.h src/core/psd/psdpixels.h src/core/psd/psdplanes.h src/core/psd/psdplanes.cpp src/core/psd/asl.h
     src/core/psd/psdfile.cpp src/core/psd/descriptor.cpp src/core/psd/psdstyle.cpp src/core/psd/psdadjust.cpp
     src/core/psd/psdvector.cpp src/core/psd/psdpixels.cpp src/core/psd/psdimport.cpp src/core/psd/psdexport.cpp
-    src/core/psd/psdframe.cpp src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdtextpath.h src/core/psd/psdtextpath.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp src/core/psd/grd.h src/core/psd/grd.cpp src/core/psd/atn.h src/core/psd/atn.cpp src/core/psd/vogk.h src/core/psd/vogk.cpp
+    src/core/psd/psdframe.cpp src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdtextpath.h src/core/psd/psdtextpath.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp src/core/psd/grd.h src/core/psd/grd.cpp src/core/psd/shc.h src/core/psd/shc.cpp src/core/psd/atn.h src/core/psd/atn.cpp src/core/psd/vogk.h src/core/psd/vogk.cpp
     src/core/color.h src/core/color.cpp src/core/iccdata.h ${CMAKE_BINARY_DIR}/iccdata.cpp
     src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp
@@ -527,6 +527,7 @@ add_library(imagine_ui STATIC
     src/ui/histogrampanel.h src/ui/histogrampanel.cpp
     src/ui/gradienttaskbar.h src/ui/gradienttaskbar.cpp
     src/ui/gradientpicker.h src/ui/gradientpicker.cpp src/ui/gradienteditor.h src/ui/gradienteditor.cpp
+    src/ui/contourlibrary.h src/ui/contourlibrary.cpp
     src/ui/patternpicker.h src/ui/patternpicker.cpp src/ui/patternlibrary.cpp
     src/ui/shapepicker.h src/ui/shapepicker.cpp
     src/ui/presetpanel.h src/ui/presetpanel.cpp

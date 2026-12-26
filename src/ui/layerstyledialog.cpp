@@ -12,6 +12,7 @@
 #include "patternpicker.h"
 #include "stylepicker.h"
 
+#include "contourlibrary.h"
 #include "core/gradientpresets.h"
 
 #include <QButtonGroup>
@@ -80,44 +81,6 @@ QString kindName(FxKind k) { return QString::fromStdString(img::effectName(k)); 
 
 QColor toQColor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
 std::array<float, 3> fromQColor(const QColor& q) { return {static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())}; }
-
-// Petit aperçu d'un contour
-QIcon contourIcon(const img::FxContour& c)
-{
-    QPixmap pm(28, 28);
-    pm.fill(Qt::white);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing);
-    QPainterPath path;
-    for (int k = 0; k <= 26; ++k) {
-        const float x = k / 26.f;
-        float y = x;
-        if (!c.linear()) {
-            // Même lecture que le rendu : segments droits pour les contours prédéfinis
-            img::CurvePoints pts = c.points;
-            std::sort(pts.begin(), pts.end());
-            y = pts.back().second;
-            if (x <= pts.front().first) y = pts.front().second;
-            else
-                for (size_t i = 1; i < pts.size(); ++i)
-                    if (x <= pts[i].first) {
-                        const float u = pts[i].first > pts[i - 1].first ? (x - pts[i - 1].first) / (pts[i].first - pts[i - 1].first) : 0;
-                        y = pts[i - 1].second + (pts[i].second - pts[i - 1].second) * u;
-                        break;
-                    }
-        }
-        const QPointF pt(1 + k, 27 - y * 26);
-        if (k == 0) path.moveTo(pt);
-        else path.lineTo(pt);
-    }
-    QPainterPath fill = path;
-    fill.lineTo(27, 27);
-    fill.lineTo(1, 27);
-    p.fillPath(fill, QColor(90, 90, 90));
-    p.setPen(QPen(Qt::black, 1));
-    p.drawPath(path);
-    return QIcon(pm);
-}
 
 QIcon swatchIcon(const QColor& c)
 {
@@ -1039,7 +1002,7 @@ void LayerStyleDialog::buildPages()
         const int row = g->rowCount();
         auto* c = new QComboBox;
         c->setIconSize({28, 28});
-        const std::vector<img::FxContour> contours = img::builtinContours();
+        const std::vector<img::FxContour> contours = ContourLibrary::instance().all();
         for (const img::FxContour& k : contours) c->addItem(contourIcon(k), QString::fromStdString(k.name));
         auto* line = new QHBoxLayout;
         line->addWidget(c);
