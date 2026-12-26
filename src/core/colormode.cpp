@@ -434,7 +434,7 @@ bool convertToProfile(Document& doc, const IccProfilePtr& profile, const Convert
     if (!dst) return false;
     to.setProfile(dst);
 
-    const bool inks = from.format.mode == ColorMode::Duotone && from.duotone && !from.duotone->inks.empty() && to.format.mode != ColorMode::Grayscale;
+    const bool inks = from.format.mode == ColorMode::Duotone && from.duotone && !from.duotone->inks.empty() && (o.printed || to.format.mode != ColorMode::Grayscale);
     const ColorTransformPtr t = ColorTransform::make(inks ? IccProfile::builtin("srgb") : documentProfile(from), dst, o.intent, o.blackPoint);
     if (!t) return false;
     const bool exact = from.format.sample == SampleType::F32; // sans borne : les tons au-dessus du blanc restent
@@ -548,7 +548,9 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
         if (flatten) flattenNative(work, background);
         else if (losesAdjustments(work, to)) discardAdjustments(work, discardedBy(to));
     }
-    if (!convertToProfile(work, workingProfile(mode), {colorSettings().intent, colorSettings().blackPoint, false})) return false;
+    // Image › Mode › Niveaux de gris prend les couleurs imprimées d'une bichromie (PhotoCraft #29017) ; Convertir en profil et
+    // l'ouverture d'un fichier gardent le gris sous les encres
+    if (!convertToProfile(work, workingProfile(mode), {colorSettings().intent, colorSettings().blackPoint, false, true})) return false;
     doc = std::move(work);
     return true;
 }

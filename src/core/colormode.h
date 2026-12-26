@@ -19,6 +19,7 @@ struct ConvertOptions {
     RenderingIntent intent = RenderingIntent::RelativeColorimetric;
     bool blackPoint = true;
     bool dither = false; // Simulation : seulement vers 8 bits, depuis 8 bits
+    bool printed = false; // une bichromie qui passe en gris donne le gris de ses couleurs imprimées, et non celui sous les encres
 };
 // Pixels et couleurs convertis du profil du document vers profile ; le document prend son mode et ce profil
 bool convertToProfile(Document& doc, const IccProfilePtr& profile, const ConvertOptions& o);

@@ -49639,8 +49639,35 @@ static void testColorModes()
                     }
                 CHECK(same);
             }
-            CHECK(convertMode(d, mode, false, ""));
-            CHECK(sameAsCase(d, name + m, step));
+            if (mode != ColorMode::Grayscale) {
+                CHECK(convertMode(d, mode, false, ""));
+                CHECK(sameAsCase(d, name + m, step));
+                continue;
+            }
+            // Vers le gris : celui des couleurs imprimées, et non le gris sous les encres (PhotoCraft #29017)
+            std::vector<float> under(static_cast<size_t>(kModeW * kModeH) * 2), gray(under.size());
+            readNative(d.layer(0).pixels, d.color, d.bounds(), under.data());
+            const auto t = ColorTransform::make(IccProfile::builtin("srgb"), workingProfile(ColorMode::Grayscale), colorSettings().intent, colorSettings().blackPoint);
+            Document kept = d;
+            const auto d0 = d.color.duotone;
+            CHECK(convertMode(d, mode, false, "") && d.color.format.mode == ColorMode::Grayscale && !d.color.duotone);
+            readNative(d.layer(0).pixels, d.color, d.bounds(), gray.data());
+            float worst = 0;
+            for (size_t i = 0; i < under.size(); i += 2) {
+                if (under[i + 1] <= 0) continue;
+                const auto printed = d0->render(under[i]);
+                float want[4];
+                t->exact(printed.data(), want);
+                worst = std::max(worst, std::abs(gray[i] - want[0]));
+            }
+            CHECK(worst <= 2 / 255.f);
+            // Convertir en profil garde le gris sous les encres
+            CHECK(convertToProfile(kept, workingProfile(ColorMode::Grayscale), {}));
+            readNative(kept.layer(0).pixels, kept.color, kept.bounds(), gray.data());
+            worst = 0;
+            for (size_t i = 0; i < under.size(); i += 2)
+                if (under[i + 1] > 0) worst = std::max(worst, std::abs(gray[i] - under[i]));
+            CHECK(worst <= 1 / 255.f);
         }
     // Multicouche
     const InkNames names{"Cyan", "Magenta", "Yellow", "Black", "Alpha"};
