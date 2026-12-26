@@ -216,6 +216,7 @@ Average	Promedio
 Background	Fondo
 Background (default)	Fondo (predeterminado)
 Background Color	Color de fondo
+Background Color:	Color de fondo:
 Background Contents	Contenido del fondo
 Background Eraser Tool	Herramienta Borrador de fondos
 Background Level	Nivel de fondo
@@ -1405,6 +1406,7 @@ Layout:	Diseño:
 Leading:	Interlínea:
 Leaf Color:	Color de las hojas:
 Learn	Aprender
+Learn More	Más información
 Leave as is (don't color manage)	Dejar como está (no gestionar el color)
 Leaves Amount:	Cantidad de hojas:
 Leaves Size:	Tamaño de las hojas:

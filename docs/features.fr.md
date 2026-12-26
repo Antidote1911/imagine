@@ -560,11 +560,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Calques de filtre
 
-- Dans **Calque › Nouveau calque de filtre**, choisissez un des 32 filtres. Un filtre agit sur les calques visibles
+- Dans **Calque › Nouveau calque de filtre**, choisissez un des 39 filtres. Un filtre agit sur les calques visibles
   en dessous de lui dans le document ou dans son groupe. Les pixels d’origine restent intacts.
 - La sélection devient le masque du filtre. Peignez sur le masque pour limiter l’effet ou réglez son opacité,
   son mode de fusion et ses options de fusion. Un filtre dans un groupe en mode Passe-transmission isole ce groupe.
-- Les 21 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
+- Les 28 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
   **Calque › Options de contenu de calque** pour les modifier. Les 11 autres s’appliquent dès le clic.
 - Cristallisation, Mezzo-tinto, Diffusion, Soufflerie et Ajout de bruit gardent le même motif aléatoire, même après
   réouverture du fichier.
@@ -575,6 +575,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Déformation › Calque Dispersion…** déplace les pixels du dessous d’après leurs propres couleurs, ou d’après un calque ou
   un groupe choisi dans « Source de la carte ». L’effet suit ce calque pendant le geste, même masqué ; sur un
   grand document, il se met à jour moins souvent.
+- Flou optimisé, Personnalisé, Demi-teintes couleur, Pointillisme, Réduction du bruit, Peinture à l'huile et Flou de l'objectif gardent tous leurs
+  réglages. Pointillisme et Flou de l'objectif gardent aussi leur motif aléatoire.
+  Pointillisme prend la couleur d'arrière-plan à la création ; changez-la ensuite dans sa boîte. Flou de l'objectif accepte comme source de
+  profondeur la transparence des calques du dessous, pas un masque ni une couche alpha.
 
 ## Calques de réglage et de remplissage
 

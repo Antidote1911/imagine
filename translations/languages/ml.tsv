@@ -263,6 +263,7 @@ Average	ശരാശരി
 BGR	BGR
 Background	പശ്ചാത്തലം
 Background Color	പശ്ചാത്തല നിറം
+Background Color:	പശ്ചാത്തല നിറം:
 Background Contents	പശ്ചാത്തല ഉള്ളടക്കം
 Background Eraser Tool	പശ്ചാത്തല മായ്ക്കൽ ഉപകരണം
 Background Level	പശ്ചാത്തല ലെവൽ
@@ -1614,6 +1615,7 @@ Layout:	ലേഔട്ട്:
 Leading:	ലെഡിംഗ്:
 Leaf Color:	ഇലയുടെ നിറം:
 Learn	പഠിക്കുക
+Learn More	കൂടുതലറിയുക
 Leaves Amount:	ഇലകളുടെ അളവ്:
 Leaves Size:	ഇലകളുടെ വലുപ്പം:
 Left	ഇടത്

@@ -218,6 +218,7 @@ Average	Gennemsnit
 Background	Baggrund
 Background (default)	Baggrund (standard)
 Background Color	Baggrundsfarve
+Background Color:	Baggrundsfarve:
 Background Contents	Baggrundsindhold
 Background Eraser Tool	Baggrundsviskelæderværktøj
 Background Level	Baggrundsniveau
@@ -1410,6 +1411,7 @@ Layout	Layout
 Layout:	Layout:
 Leading:	Linjeafstand:
 Leaf Color:	Bladfarve:
+Learn More	Få mere at vide
 Leave as is (don't color manage)	Lad være som det er (brug ikke farvestyring)
 Leaves Amount:	Bladmængde:
 Leaves Size:	Bladstørrelse:

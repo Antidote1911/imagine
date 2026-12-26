@@ -234,6 +234,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Déformation d'un fichier de PhotoCraft faite sur une autre boîte que celle des pixels : boîte non retrouvée.
 - [ ] Formes : elles s'aimantent encore aux autres calques et aux bords du document (PhotoCraft #16864, #19816 : non).
 - [ ] À vérifier : un PSD de Photoshop avec une déformation sur un objet dynamique tourné (série 280).
+- [x] PhotoCraft, peinture (`286535521e` à `a32853ca32`), série 281 : bruit de la Courbe de transfert de dégradé dosé par la pente en 8 bits, Noir et blanc
+  refusé hors RVB, Dilater en octogone, Crayon net avec une Forme double, modes de fusion du Pinceau et du Crayon en RVB 32 bits, gris du mode Masque en
+  Multicouche, Source de duplication liée, noms entiers de Diviser les couches, touches de style au point d'insertion, corps au centième, signe décimal
+  d'Opacité et de Flux, « Choisir un objet » éteint sans calque.
+- [x] Sept calques de filtre de plus, série 281 (`affinity.md`, 7) : Flou optimisé, Personnalisé, Demi-teintes couleur, Pointillisme, Réduction du bruit,
+  Peinture à l'huile, Flou de l'objectif. Version 10 du fichier pour un document qui s'en sert. Essais `testFilterLayers`, `testReducedPile`,
+  `filterLayerMenu`.
+- [ ] Flou de l'objectif en calque : carte de profondeur prise dans un masque ou une couche alpha.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

@@ -224,6 +224,7 @@ Average	Среднее
 Background	Фон
 Background (default)	Фон (по умолчанию)
 Background Color	Цвет фона
+Background Color:	Цвет фона:
 Background Contents	Содержимое фона
 Background Eraser Tool	Фоновый ластик
 Background Level	Уровень фона
@@ -1424,6 +1425,7 @@ Layout:	Макет:
 Leading:	Интерлиньяж:
 Leaf Color:	Цвет листьев:
 Learn	Обучение
+Learn More	Подробнее
 Leave as is (don't color manage)	Оставить как есть (без управления цветом)
 Leaves Amount:	Количество листьев:
 Leaves Size:	Размер листьев:

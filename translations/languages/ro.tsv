@@ -209,6 +209,7 @@ Average	Medie
 Background	Fundal
 Background (default)	Fundal (implicit)
 Background Color	Culoare de fundal
+Background Color:	Culoare de fundal:
 Background Contents	Conținut fundal
 Background Eraser Tool	Instrument Radieră de fundal
 Background Level	Nivel fundal
@@ -1374,6 +1375,7 @@ Layout:	Aranjament:
 Leading:	Interlinie:
 Leaf Color:	Culoare foi:
 Learn	Învățare
+Learn More	Aflați mai multe
 Leave as is (don't color manage)	Lăsare ca este (fără gestionarea culorii)
 Leaves Amount:	Cantitate foi:
 Leaves Size:	Dimensiune foi:

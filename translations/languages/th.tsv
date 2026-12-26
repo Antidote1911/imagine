@@ -207,6 +207,7 @@ Average	เฉลี่ย
 Background	พื้นหลัง
 Background (default)	พื้นหลัง (ค่าเริ่มต้น)
 Background Color	สีพื้นหลัง
+Background Color:	สีพื้นหลัง:
 Background Contents	เนื้อหาพื้นหลัง
 Background Eraser Tool	เครื่องมือยางลบพื้นหลัง
 Background Level	ระดับพื้นหลัง
@@ -1367,6 +1368,7 @@ Layout	เค้าโครง
 Layout:	เค้าโครง:
 Leading:	เป็นผู้นำ:
 Leaf Color:	สีใบ:
+Learn More	เรียนรู้เพิ่มเติม
 Leave as is (don't color manage)	ปล่อยไว้เหมือนเดิม (อย่าจัดการสี)
 Leaves Amount:	จำนวนใบ:
 Leaves Size:	ขนาดใบ:

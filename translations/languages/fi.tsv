@@ -220,6 +220,7 @@ Average	Keskiarvo
 Background	Tausta
 Background (default)	Tausta (oletus)
 Background Color	Taustaväri
+Background Color:	Taustaväri:
 Background Contents	Taustan sisältö
 Background Eraser Tool	Taustapyyhekumi
 Background Level	Taustavärin taso
@@ -1425,6 +1426,7 @@ Layout:	Asettelu:
 Leading:	Riviväli:
 Leaf Color:	Lehden väri:
 Learn	Opi
+Learn More	Lisätietoja
 Leave as is (don't color manage)	Jätä ennalleen (ei värinhallintaa)
 Leaves Amount:	Lehtien määrä:
 Leaves Size:	Lehtien koko:

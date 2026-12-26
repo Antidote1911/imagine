@@ -215,6 +215,7 @@ Average	Prosek
 Background	Pozadina
 Background (default)	Pozadina (podrazumevano)
 Background Color	Boja pozadine
+Background Color:	Boja pozadine:
 Background Contents	Sadržaj pozadine
 Background Eraser Tool	Alatka gumica za pozadinu
 Background Level	Nivo pozadine
@@ -1397,6 +1398,7 @@ Layout:	Raspored:
 Leading:	Prored:
 Leaf Color:	Boja lista:
 Learn	Učenje
+Learn More	Saznajte više
 Leave as is (don't color manage)	Ostavi kako jeste (bez upravljanja bojama)
 Leaves Amount:	Količina lišća:
 Leaves Size:	Veličina lišća:

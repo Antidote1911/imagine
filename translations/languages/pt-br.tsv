@@ -225,6 +225,7 @@ Average	Média
 Background	Plano de fundo
 Background (default)	Plano de fundo (padrão)
 Background Color	Cor de fundo
+Background Color:	Cor de fundo:
 Background Contents	Conteúdo do plano de fundo
 Background Eraser Tool	Ferramenta Borracha de plano de fundo
 Background Level	Nível do plano de fundo
@@ -1434,6 +1435,7 @@ Layout:	Layout:
 Leading:	Entrelinha:
 Leaf Color:	Cor da folha:
 Learn	Aprender
+Learn More	Saiba mais
 Leave as is (don't color manage)	Deixar como está (não gerenciar cores)
 Leaves Amount:	Quantidade de folhas:
 Leaves Size:	Tamanho das folhas:

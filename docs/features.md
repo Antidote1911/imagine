@@ -512,11 +512,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Filter layers
 
-- Choose one of 32 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
+- Choose one of 39 filters under **Layer › New Filter Layer**. The filter works on the visible layers below
   it in the document or in its group. The source pixels stay intact.
 - A selection becomes the filter mask. Paint on the mask to limit the effect or change the layer’s opacity,
   blend mode and blending options. A filter layer in a Pass Through group isolates that group.
-- The 21 adjustable filters have live previews. Double-click the thumbnail or choose
+- The 28 adjustable filters have live previews. Double-click the thumbnail or choose
   **Layer › Layer Content Options** to change the settings. The other 11 apply immediately.
 - Crystallize, Mezzotint, Diffuse, Wind and Add Noise keep the same random pattern, even after the file is reopened.
 - Filter layers work at 8, 16 and 32 bits per channel. Save in `.imagine` to keep them editable.
@@ -526,6 +526,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Distort › Displace Layer…** moves the pixels below according to their own colors, or to a layer or group chosen
   under Map Source. The effect follows that layer during the gesture, even while it is hidden; on a large
   document it updates less often.
+- Smart Blur, Custom, Color Halftone, Pointillize, Reduce Noise, Oil Paint and Lens Blur keep all their settings. Pointillize takes the
+  background color when you create the layer; change it later in its dialog. Lens Blur can use the transparency of the layers below as its
+  depth source, but not a mask or an alpha channel.
 
 ## Adjustment and fill layers
 

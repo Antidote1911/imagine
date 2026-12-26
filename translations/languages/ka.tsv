@@ -208,6 +208,7 @@ Average	გასაშუალოება
 Background	ფონი
 Background (default)	ფონი (ნაგულისხმევი)
 Background Color	ფონის ფერი
+Background Color:	ფონის ფერი:
 Background Contents	ფონის შიგთავსი
 Background Eraser Tool	ფონის საშლელის ხელსაწყო
 Background Level	ფონის დონე
@@ -1380,6 +1381,7 @@ Layout:	განლაგება:
 Leading:	სტრიქონთა დაშორება:
 Leaf Color:	ფოთლის ფერი:
 Learn	სწავლა
+Learn More	დაწვრილებით
 Leave as is (don't color manage)	დატოვება როგორც არის (ფერების მართვის გარეშე)
 Leaves Amount:	ფოთლების რაოდენობა:
 Leaves Size:	ფოთლების ზომა:

@@ -226,6 +226,7 @@ Average	متوسط
 Background	الخلفية
 Background (default)	الخلفية (الافتراضية)
 Background Color	لون الخلفية
+Background Color:	لون الخلفية:
 Background Contents	محتويات الخلفية
 Background Eraser Tool	أداة ممحاة الخلفية
 Background Level	مستوى الخلفية
@@ -1439,6 +1440,7 @@ Layout:	التخطيط:
 Leading:	تباعد الأسطر:
 Leaf Color:	لون الورقة:
 Learn	تعلّم
+Learn More	معرفة المزيد
 Leave as is (don't color manage)	الإبقاء كما هو (عدم إدارة الألوان)
 Leaves Amount:	كمية الأوراق:
 Leaves Size:	حجم الأوراق:
