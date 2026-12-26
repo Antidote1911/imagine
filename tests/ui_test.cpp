@@ -18819,7 +18819,7 @@ private slots:
     void pathToolsLot108_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"convert", "delete", "menu", "cursor", "shapes", "locked"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"convert", "tremor", "delete", "menu", "cursor", "shapes", "locked"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
 
     void pathToolsLot108()
@@ -18855,7 +18855,23 @@ private slots:
         };
         using Chosen = std::set<std::pair<int, int>>;
 
-        if (part == "convert") { // Suppr sur un segment choisi, puis après un clic dans le vide : le tracé, jamais le calque
+        if (part == "tremor") { // un clic qui tremble d'un pixel sur un point lisse en fait un sommet, en un état ; tiré plus loin, il garde des tangentes
+            std::vector<img::Subpath> smooth{square};
+            img::Knot& k = smooth[0].knots[1];
+            k.in.x -= 40, k.out.x += 40, k.smooth = true;
+            w.setTool(Tool::ConvertPoint);
+            for (const int far : {1, 30}) {
+                target(smooth);
+                const int before = s->history().index();
+                QTest::mousePress(canvas, Qt::LeftButton, {}, at(300, 300));
+                QMouseEvent move(QEvent::MouseMove, at(300, 300 + far), canvas->mapToGlobal(at(300, 300 + far)), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+                QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(300, 300 + far));
+                const img::Knot& now = subs()[0].knots[1];
+                QCOMPARE(now.in == now.anchor && now.out == now.anchor && !now.smooth, far == 1);
+                QCOMPARE(s->history().index(), before + 1);
+            }
+        } else if (part == "convert") { // Suppr sur un segment choisi, puis après un clic dans le vide : le tracé, jamais le calque
             target(three);
             w.setTool(Tool::ConvertPoint);
             click(200, 300, Qt::ControlModifier);

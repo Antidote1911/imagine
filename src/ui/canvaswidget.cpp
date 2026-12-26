@@ -11216,7 +11216,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     img::PathPoint at{docPos.x(), docPos.y()};
     const bool leftSel = std::exchange(penLeftSel_, false); // le point choisi l'est d'un tracé fini, pas d'un clic
     pathMoved_ = false;
-    pathNewKnot_ = pathAdded_ = pathRetract_ = pathClosing_ = pathPulled_ = false;
+    pathNewKnot_ = pathAdded_ = pathRetract_ = pathClosing_ = pathPulled_ = pathConverted_ = false;
     pathDuplicate_ = pathCopied_ = pathStill_ = false;
     pathGrab_ = {};
     pathLabel_.clear();
@@ -11417,6 +11417,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         if (g.part == 0) {
             // Clic : le point devient un sommet, un état d'historique s'il ne l'était pas ; glisser en tire des tangentes lisses
             pathMoved_ = k.smooth || !(k.in == k.anchor) || !(k.out == k.anchor);
+            pathConverted_ = true;
             k.in = k.out = k.anchor;
             k.smooth = false;
             pathNewKnot_ = true;
@@ -11674,13 +11675,13 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     }
     QPointF delta = docPos - pressDoc_;
     const double travel = QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length();
-    if (travel < 2 && !pathMoved_) return;
+    if (travel < 2 && (!pathMoved_ || (pathConverted_ && !pathPulled_))) return;
     if ((pathRetract_ || pathClosing_ || pathAdded_) && !pathPulled_ && travel < 3) return; // un clic, malgré un léger tremblement
     if (!pathMoved_ && pathRefused()) {
         drag_ = Drag::None;
         return;
     }
-    pathPulled_ = pathRetract_ || pathClosing_ || pathAdded_;
+    pathPulled_ = pathRetract_ || pathClosing_ || pathAdded_ || pathConverted_;
     pathMoved_ = true;
     if (pathDuplicate_) {
         // Les sous-tracés choisis restent ; leurs copies, en dernier, deviennent le choix et se déplacent (PhotoCraft)
