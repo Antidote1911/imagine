@@ -11818,6 +11818,55 @@ private slots:
         QVERIFY(d.layer(0).pixels.pixel(10, 10) == (img::Rgba8{200, 180, 120, 255}));
     }
 
+    // Retirer remplit les pixels du calque dont le masque est choisi, et laisse ce masque (PhotoCraft #32972)
+    void removeUnderTheMask()
+    {
+        MainWindow w;
+        w.resize(1500, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 60, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        Session* s = canvas->session();
+        s->addLayer();
+        img::Layer& l = *s->doc().activeLayer();
+        l.pixels.fillRect({0, 0, 80, 60}, {200, 180, 120, 255});
+        l.pixels.fillRect({38, 20, 4, 20}, {20, 20, 20, 255});
+        l.mask.emplace(255);
+        l.mask->pixels.fillRect({36, 18, 8, 24}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Calque"));
+        s->setEditingMask(true);
+        w.setTool(Tool::Remove);
+        w.tools().remove.brush.size = 12;
+        const auto stroke = [&] {
+            const auto at = [&](double y) { return canvas->fromDoc({40, y}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(16));
+            QTest::mouseMove(canvas, at(30));
+            QTest::mouseMove(canvas, at(44));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(44));
+        };
+        const auto filled = [&] {
+            const img::Layer& now = *s->doc().activeLayer();
+            const img::Rgba8 p = now.pixels.pixel(40, 30);
+            return std::abs(p.r - 200) <= 6 && now.mask->value(40, 30) == 0 && now.mask->value(5, 5) == 255;
+        };
+        stroke();
+        QVERIFY(filled() && s->editingMask());
+        s->undo();
+        s->setEditingMask(true);
+        w.tools().remove.afterEach = false; // les traits qui attendent Entrée aussi
+        stroke();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(filled());
+        w.tools().remove.afterEach = true;
+        // Le masque montré seul reste la cible
+        s->undo();
+        s->setEditingMask(true);
+        s->setMaskView(1);
+        stroke();
+        QCOMPARE(int(s->doc().activeLayer()->pixels.pixel(40, 30).r), 20);
+    }
+
     // « Supprimer après chaque trait » décoché : les traits attendent Entrée ; Alt ou « Soustraire » en retire, Annuler
     // reprend le dernier, Échap les abandonne ; « Créer un nouveau calque » (PhotoCraft #12543 à #12546, #12549)
     void removeWaitingStrokes()

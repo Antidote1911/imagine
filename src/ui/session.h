@@ -760,6 +760,14 @@ public:
     bool toggleClipping();
     // La cible des outils peut-elle devenir transparente ? Non pour un masque, l'arrière-plan ou des pixels
     // transparents verrouillés (« Derrière » et « Effacer » sont alors grisés, comme dans Photoshop).
+    // L'outil Retirer remplit les pixels d'un calque dont le masque n'est que choisi : ni montré seul, ni celui d'un autre genre de
+    // calque (PhotoCraft #32972)
+    bool removeFillsPixels() const
+    {
+        if (!editingMask() || alphaTarget() >= 0 || editingFilterMask() || maskView() == 1) return false;
+        const img::Layer& l = *doc_.activeLayer();
+        return l.hasPixels() && !l.text && !l.shape && !l.smart && !l.video;
+    }
     bool targetHasTransparency() const
     {
         if (doc_.layerCount() == 0) return false;

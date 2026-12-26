@@ -6674,9 +6674,9 @@ img::PixelSource Session::imageSampler() const
 bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings)
 {
     img::Layer* layer = doc_.activeLayer();
-    img::Plane* target = paintTarget();
-    if (!target || targetLocked()) return false;
-    const bool gray = grayTarget();
+    const bool under = removeFillsPixels(), gray = grayTarget() && !under;
+    img::Plane* target = under ? layer : paintTarget();
+    if (!target || (under ? layer->pixelsLocked() : targetLocked())) return false;
     img::PixelSource sample;
     if (settings.allLayers && !gray) {
         sample = imageSampler();

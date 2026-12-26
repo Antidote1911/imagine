@@ -4416,7 +4416,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                                                                       : Refusal::Group);
         return;
     }
-    if ((tools_->painting() || fills) && !session_->grayTarget())
+    const bool removes = tools_->tool == Tool::Remove && !eraserTip && session_->removeFillsPixels(); // les pixels, pas le masque choisi
+    if ((tools_->painting() || fills) && (!session_->grayTarget() || removes))
         if (const QString why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty() && !(tools_->tool == Tool::PatternStamp && ownPalette())) {
             emit refused(why);
             return;
@@ -4430,8 +4431,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         refuse(tools_->tool, Refusal::Hidden);
         return;
     }
-    if ((tools_->painting() || fills) && session_->editingDynamicMask()) return emit brushRasterizationRequested(); // le convertir en masque peint ?
-    if ((tools_->painting() || fills) && session_->targetLocked() && (eraserTip || !brushesNewLayer())) {
+    if ((tools_->painting() || fills) && !removes && session_->editingDynamicMask()) return emit brushRasterizationRequested(); // le convertir en masque peint ?
+    if ((tools_->painting() || fills) && (removes ? layer->pixelsLocked() : session_->targetLocked()) && (eraserTip || !brushesNewLayer())) {
         refuse(tools_->tool, Refusal::Locked);
         return;
     }
