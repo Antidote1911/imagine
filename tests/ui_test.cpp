@@ -73977,13 +73977,13 @@ private slots:
         };
         const auto source = read();
         std::vector<float> previous;
-        for (const int angle : {45, -10000}) {
+        for (const int angle : {45, -360}) {
             modal([&](QDialog* dlg) {
                 auto* black = dlg->findChild<QSpinBox*>("halftoneAngle4");
                 QVERIFY(black && black->isEnabled());
                 QVERIFY(black->accessibleName().contains(QObject::tr("Noir")));
-                QCOMPARE(black->minimum(), -10000);
-                QCOMPARE(black->maximum(), 10000);
+                QCOMPARE(black->minimum(), -360); // PhotoCraft #27322
+                QCOMPARE(black->maximum(), 360);
                 black->setValue(angle);
                 if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
                     dlg->grab().save(dest + QStringLiteral("/trame.png"));
@@ -74006,15 +74006,37 @@ private slots:
         }
         modal([](QDialog* dlg) {
             auto* black = dlg->findChild<QSpinBox*>("halftoneAngle4");
-            QCOMPARE(black->value(), -10000);
+            QCOMPARE(black->value(), -360);
             for (auto* b : dlg->findChildren<QPushButton*>())
                 if (b->text() == QObject::tr("Par défaut")) b->click();
             QCOMPARE(black->value(), 45);
             dlg->reject();
         });
         filter->trigger();
-        QCOMPARE(prefs.value(QStringLiteral("halftoneAngle4")).toInt(), -10000);
+        QCOMPARE(prefs.value(QStringLiteral("halftoneAngle4")).toInt(), -360);
         QVERIFY(read() == source);
+        // Des angles enregistrés plus loin (filtre dynamique, action) restent tels quels tant qu'on n'y touche pas
+        modal([](QDialog* dlg) {
+            std::vector<std::string> values, details, kept;
+            ActionsPanel::captureDialog(dlg, values, details);
+            const auto at = std::ranges::find(values, std::string("s:108")), end = values.end();
+            QVERIFY(at != end);
+            *at = "s:400";
+            *(at + 1) = "s:-400";
+            ActionsPanel::applyDialog(dlg, values);
+            auto *first = dlg->findChild<QSpinBox*>("halftoneAngle1"), *second = dlg->findChild<QSpinBox*>("halftoneAngle2");
+            dlg->findChild<QSpinBox*>("halftoneRadius")->setValue(12);
+            QCOMPARE(first->value(), 400);
+            QCOMPARE(second->value(), -400);
+            ActionsPanel::captureDialog(dlg, kept, details);
+            QVERIFY(std::ranges::count(kept, std::string("s:400")) == 1 && std::ranges::count(kept, std::string("s:-400")) == 1);
+            first->setValue(20);
+            QCOMPARE(first->maximum(), 360);
+            second->setValue(-390);
+            QCOMPARE(second->value(), -360);
+            dlg->reject();
+        });
+        filter->trigger();
     }
 
     void smartSharpenRemove()

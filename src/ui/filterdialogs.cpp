@@ -1,5 +1,6 @@
 #include "filterdialogs.h"
 
+#include "actionspanel.h"
 #include "adjustdialogs.h"
 #include "angledial.h"
 #include "canvaswidget.h"
@@ -234,7 +235,7 @@ struct FilterLayerEdit {
                 }
                 const float v = filter.setting(i++);
                 if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) field->setValue(v);
-                else if (auto* whole = qobject_cast<QSpinBox*>(w)) whole->setValue(static_cast<int>(v));
+                else if (auto* whole = qobject_cast<QSpinBox*>(w)) ActionsPanel::setRecorded(whole, static_cast<int>(v));
                 else if (auto* combo = qobject_cast<QComboBox*>(w)) combo->setCurrentIndex(static_cast<int>(v));
                 else if (auto* button = qobject_cast<QAbstractButton*>(w)) button->setChecked(v != 0);
                 else if (qobject_cast<QGroupBox*>(w)) // un choix : le rang du bouton coché
@@ -2666,7 +2667,13 @@ static std::optional<LastFilter> configureColorHalftone(QWidget* parent, Session
     for (int c = 0; c < 4; ++c) {
         auto* f = new QSpinBox;
         f->setObjectName(QStringLiteral("halftoneAngle%1").arg(c + 1));
-        f->setRange(-10000, 10000);
+        // Un tour de part et d'autre (PhotoCraft #27322) ; un angle enregistré plus loin par un filtre dynamique, un calque de
+        // filtre ou une action reste tant qu'on n'y touche pas
+        f->setRange(-360, 360);
+        f->setProperty(ActionsPanel::kRecordedLimit, 10000);
+        QObject::connect(f, &QSpinBox::valueChanged, f, [f](int v) {
+            if (std::abs(v) <= 360 || v != f->property(ActionsPanel::kRecordedValue).toInt()) f->setRange(-360, 360);
+        });
         f->setValue(static_cast<int>(remembered(QStringLiteral("halftoneAngle%1").arg(c + 1), defaults[c])));
         const bool active = c < names.size();
         const auto text = active ? QObject::tr("Couche %1 (%2) :").arg(c + 1).arg(names[c]) : QObject::tr("Couche %1 :").arg(c + 1);

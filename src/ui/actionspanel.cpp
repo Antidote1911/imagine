@@ -901,6 +901,15 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
 
 void ActionsPanel::accept(QDialog* d) { acceptDialog(d); }
 
+void ActionsPanel::setRecorded(QSpinBox* field, int value)
+{
+    if (const int limit = field->property(kRecordedLimit).toInt(); value >= -limit && value <= limit && limit > 0) {
+        field->setProperty(kRecordedValue, value);
+        field->setRange(std::min(field->minimum(), value), std::max(field->maximum(), value));
+    }
+    field->setValue(value);
+}
+
 void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& values)
 {
     d->setProperty("recordedValues", true);
@@ -934,6 +943,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
             if (kind != QLatin1Char('s')) return;
             s->setProperty(kProposedValue, QVariant()); // une valeur enregistrée vaut telle quelle
             if (qobject_cast<QDoubleSpinBox*>(s)) s->setProperty("value", x.toDouble());
+            else if (auto* whole = qobject_cast<QSpinBox*>(s)) setRecorded(whole, x.toInt());
             else s->setProperty("value", x.toInt());
         } else if (auto* c = qobject_cast<QComboBox*>(w)) {
             if (kind != QLatin1Char('c')) return;

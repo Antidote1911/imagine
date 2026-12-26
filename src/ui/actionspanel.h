@@ -21,6 +21,7 @@
 #include <optional>
 
 class QLabel;
+class QSpinBox;
 class QStackedWidget;
 class QToolButton;
 class QTreeWidget;
@@ -135,6 +136,10 @@ public:
     static bool keepsProposed(const QWidget* field);
     static void captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details);
     static void applyDialog(QDialog* d, const std::vector<std::string>& values);
+    // Pose une valeur enregistrée. Un champ qui porte kRecordedLimit s'ouvre jusque-là pour la garder telle quelle
+    static constexpr const char* kRecordedLimit = "recordedLimit";
+    static constexpr const char* kRecordedValue = "recordedValue";
+    static void setRecorded(QSpinBox* field, int value);
     static void accept(QDialog* d); // le bouton OK de la boîte, sinon accept()
 
 signals:
