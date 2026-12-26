@@ -384,9 +384,58 @@ size_t insertKnot(Subpath& s, size_t seg, double t)
     return at;
 }
 
+namespace {
+// Jusqu'à ce sin² de leur angle (environ 20°, ou 20° de l'opposé), deux tangentes comptent comme parallèles (PhotoCraft #33144)
+constexpr double kParallelSin2 = 0.12;
+
+// Ajuste le segment de a à b, qui remplace les deux qui se rejoignaient au point retiré d, pour garder à peu près leur forme
+// (PhotoCraft #33144) : la tangente qui part de a et celle qui arrive à b changent de longueur dans leur propre direction, ou
+// se retournent. De directions différentes, elles prennent les longueurs qui font passer le milieu du segment par d ;
+// (presque) parallèles, celle de la tangente déplacée de l'écart entre l'ancien milieu et d. Une tangente rentrée le reste ;
+// rien ne change si l'une sortait des ±1 000 000 px
+void fitJoin(Knot& a, PathPoint d, Knot& b)
+{
+    const auto dot = [](PathPoint p, PathPoint q) { return p.x * q.x + p.y * q.y; };
+    const auto cross = [](PathPoint p, PathPoint q) { return p.x * q.y - p.y * q.x; };
+    const auto arm = [](PathPoint h, PathPoint k) {
+        const PathPoint v{h.x - k.x, h.y - k.y};
+        return std::hypot(v.x, v.y) < 1e-9 ? PathPoint{0, 0} : v;
+    };
+    const PathPoint u = arm(a.out, a.anchor), v = arm(b.in, b.anchor);
+    const auto middle = [](double p, double q, double r, double s) { return (p + 3 * q + 3 * r + s) / 8; };
+    const PathPoint gap{d.x - middle(a.anchor.x, a.out.x, b.in.x, b.anchor.x), d.y - middle(a.anchor.y, a.out.y, b.in.y, b.anchor.y)};
+    const double det = cross(u, v);
+    double gu = 0, gv = 0; // ce que chaque tangente gagne, en fois sa longueur
+    if (det * det > kParallelSin2 * dot(u, u) * dot(v, v)) {
+        gu = cross(gap, v) / (0.375 * det); // 3/8 : le poids de chaque tangente au milieu
+        gv = cross(u, gap) / (0.375 * det);
+    } else {
+        const auto grow = [&](PathPoint h) {
+            const PathPoint moved{h.x + gap.x, h.y + gap.y};
+            const double len = std::hypot(h.x, h.y), scale = len > 0 ? std::hypot(moved.x, moved.y) / len : 1;
+            return (dot(moved, h) < 0 ? -scale : scale) - 1;
+        };
+        gu = grow(u);
+        gv = grow(v);
+    }
+    const auto fitted = [](PathPoint k, PathPoint h, double g) {
+        const PathPoint by{(1 + g) * h.x, (1 + g) * h.y};
+        return std::hypot(by.x, by.y) < 1e-9 ? k : PathPoint{k.x + by.x, k.y + by.y};
+    };
+    const PathPoint out = fitted(a.anchor, u, gu), in = fitted(b.anchor, v, gv);
+    for (const double c : {out.x, out.y, in.x, in.y})
+        if (!(std::abs(c) <= 1e6)) return;
+    a.out = out;
+    b.in = in;
+}
+} // namespace
+
 void deleteKnot(Subpath& s, size_t i)
 {
-    if (i >= s.knots.size()) return;
+    const size_t n = s.knots.size();
+    if (i >= n) return;
+    // Au bout d'un tracé ouvert il n'y a qu'un voisin, et d'un tracé fermé de deux points le même des deux côtés
+    if (n > 2 && (s.closed || (i > 0 && i + 1 < n))) fitJoin(s.knots[(i + n - 1) % n], s.knots[i].anchor, s.knots[(i + 1) % n]);
     s.knots.erase(s.knots.begin() + static_cast<std::ptrdiff_t>(i));
     if (s.knots.size() < 2) s.closed = false;
 }

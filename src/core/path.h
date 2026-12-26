@@ -143,7 +143,7 @@ std::optional<std::pair<size_t, double>> splitBesideAnchor(const Subpath& s, siz
 std::optional<std::pair<size_t, size_t>> componentInside(const Path& path, PathPoint p, bool openToo);
 // Ajoute un point lisse sur le segment seg au paramètre t, sans changer la courbe (de Casteljau) ; rend son indice
 size_t insertKnot(Subpath& s, size_t seg, double t);
-// Retire le point i ; ses voisins gardent leurs tangentes extérieures
+// Retire le point i ; ses voisins gardent leurs tangentes extérieures, et celles qui se font face gardent à peu près la courbe
 void deleteKnot(Subpath& s, size_t i);
 // Suppr sur des points choisis (PhotoCraft delete_anchor_and_segments, #12703) : chacun s'en va avec les deux segments qui
 // s'y rejoignent, là où l'outil Suppression de point d'ancrage joint ses voisins. Un sous-tracé fermé s'ouvre là et commence

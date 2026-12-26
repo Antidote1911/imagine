@@ -21038,6 +21038,36 @@ static void testPaths()
         }
         deleteKnot(split, 1);
         CHECK(split.knots.size() == 2);
+        // Supprimer un point garde à peu près la courbe : les tangentes qui se font face s'ajustent (cas de PhotoCraft #33144)
+        struct Join {
+            PathPoint a, out, d, in, b, newOut, newIn;
+        };
+        for (const Join& j : {Join{{100, 450}, {100, 350}, {250, 300}, {400, 350}, {400, 450}, {100, 275}, {400, 275}},
+                              Join{{100, 450}, {100, 350}, {200, 300}, {400, 350}, {400, 450}, {100, 268}, {400, 268}},
+                              Join{{100, 450}, {100, 350}, {250, 300}, {400, 450}, {400, 450}, {100, 237.5}, {400, 450}},
+                              Join{{220, 530}, {220, 490}, {280, 570}, {340, 490}, {340, 530}, {220, 560}, {340, 560}},
+                              Join{{30, 150}, {37.015, 110.62}, {80, 90}, {142.985, 110.62}, {150, 150}, {42.26, 81.17}, {137.39, 79.23}},
+                              Join{{30, 150}, {37.083, 110.632}, {80, 90}, {142.917, 110.632}, {150, 150}, {31.06, 144.1}, {122.27, -4.1}},
+                              Join{{100, 450}, {150, 350}, {300, 450}, {450, 350}, {500, 450}, {100, 450}, {500, 450}}}) {
+            const auto close = [](PathPoint p, PathPoint q) { return std::abs(p.x - q.x) < 0.1 && std::abs(p.y - q.y) < 0.1; };
+            Subpath bend;
+            bend.knots = {Knot::corner(j.a.x, j.a.y), Knot::corner(j.d.x, j.d.y), Knot::corner(j.b.x, j.b.y)};
+            bend.knots[0].out = j.out;
+            bend.knots[2].in = j.in;
+            const Subpath whole = bend;
+            deleteKnot(bend, 1);
+            CHECK(bend.knots.size() == 2 && close(bend.knots[0].out, j.newOut) && close(bend.knots[1].in, j.newIn));
+            CHECK(bend.knots[0].in == whole.knots[0].in && bend.knots[1].out == whole.knots[2].out);
+            // Au bout d'un tracé ouvert, le voisin ne change pas ; fermé, le bout a deux voisins
+            Subpath end = whole;
+            deleteKnot(end, 0);
+            CHECK(end.knots[0] == whole.knots[1] && end.knots[1] == whole.knots[2]);
+            Subpath ring;
+            ring.closed = true;
+            ring.knots = {whole.knots[1], whole.knots[2], whole.knots[0]};
+            deleteKnot(ring, 0);
+            CHECK(close(ring.knots[1].out, j.newOut) && close(ring.knots[0].in, j.newIn));
+        }
         // Segment droit : le point ajouté est un sommet, là où le paramètre place le point de la courbe
         Subpath line;
         line.knots = {Knot::corner(0, 0), Knot::corner(10, 0)};
