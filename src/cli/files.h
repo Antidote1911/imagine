@@ -39,6 +39,8 @@ QString cutTextWarning(const img::Layer& layer);
 QString suffixOf(const QString& path);
 bool canWrite(const QString& suffix);
 QString writeSuffix(const QString& path, const QString& format); // le format qu'écrira save
+// Le format garde-t-il tout le document ? La règle d'Enregistrer sous (PhotoCraft save_as_keeps, #26060)
+bool keepsAll(const img::Document& doc, const QString& path, const QString& format);
 QString lossyNotice();
 // Les images qu'un traitement ouvre dans un dossier, dans l'ordre de leurs noms
 QStringList imagesIn(const QString& dir);

@@ -52,6 +52,13 @@ QString checkJpeg(const QString& v)
 {
     return oneOf(v, {"baseline", "optimized", "progressive"}, QT_TRANSLATE_NOOP("cli", "baseline, optimized ou progressive est attendu"));
 }
+QString checkPdf(const QString& v) { return oneOf(v, {"none", "x1a2001", "x3-2002", "x4-2008"}, QT_TRANSLATE_NOOP("cli", "none, x1a2001, x3-2002 ou x4-2008 est attendu")); }
+QString checkBleed(const QString& v)
+{
+    bool ok = false;
+    const double mm = v.toDouble(&ok);
+    return ok && mm >= 0 && mm <= 50 ? QString() : text(QT_TRANSLATE_NOOP("cli", "un nombre de 0 à 50 est attendu"));
+}
 QString checkMetadata(const QString& v) { return oneOf(v, {"all", "none", "scrub"}, QT_TRANSLATE_NOOP("cli", "all, none ou scrub est attendu")); }
 
 // Comment une image s'écrit : convert, run et batch
@@ -70,6 +77,10 @@ const std::vector<Option>& exportOptions()
         {"dds-mipmaps", nullptr, QT_TRANSLATE_NOOP("cli", "Écrit aussi toutes les mipmaps d'une texture DDS")},
         {"jpeg-format", "baseline|optimized|progressive", QT_TRANSLATE_NOOP("cli", "Balayages d'un JPEG, comme dans Options JPEG : baseline (par défaut), optimized ou progressive"), checkJpeg},
         {"no-maximize-compatibility", nullptr, QT_TRANSLATE_NOOP("cli", "Un PSD ou PSB à calques garde l'image blanche de Photoshop à la place de l'image fusionnée (Maximiser la compatibilité désactivé) : fichier plus petit, mais les programmes qui ne lisent que l'image fusionnée la voient blanche")},
+        {"pdf-standard", "none|x1a2001|x3-2002|x4-2008", QT_TRANSLATE_NOOP("cli", "Écrit un PDF pour l'imprimeur : PDF/X-1a, PDF/X-3 ou PDF/X-4, comme la boîte Enregistrer au format PDF. none (par défaut) écrit un PDF ordinaire"), checkPdf},
+        {"pdf-output-profile", "PROFILE", QT_TRANSLATE_NOOP("cli", "Le profil CMJN de l'imprimeur, pour --pdf-standard : document, working-cmyk, un profil intégré ou un fichier ICC. Sans elle : celui d'un document CMJN, sinon l'espace de travail CMJN")},
+        {"pdf-bleed-mm", "0-50", QT_TRANSLATE_NOOP("cli", "Le fond perdu déjà dans le document, de chaque côté, en millimètres, pour --pdf-standard"), checkBleed},
+        {"pdf-keep-colors", nullptr, QT_TRANSLATE_NOOP("cli", "En PDF/X-3 et PDF/X-4, les couleurs gardent le profil du document, que l'imprimeur convertit")},
         {"metadata", "all|none|scrub", QT_TRANSLATE_NOOP("cli", "Métadonnées d'un export aplati : all (par défaut) les garde ; none retire l'XMP et les textes ; scrub retire aussi l'EXIF et demande un format aplati"), checkMetadata},
     };
     return all;
@@ -177,6 +188,7 @@ const std::vector<Command>& commands()
              {"params", "JSON", QT_TRANSLATE_NOOP("cli", "Les réglages JSON du --cmd qui précède, une fois par commande : par leur nom ({\"radius\": 2}), ou la liste des valeurs de sa boîte"), checkJson, true},
              {"out", "FILE", QT_TRANSLATE_NOOP("cli", "Enregistre le résultat dans ce fichier")},
              {"in-place", nullptr, QT_TRANSLATE_NOOP("cli", "Permet à --out de remplacer un fichier source")},
+             {"allow-loss", nullptr, QT_TRANSLATE_NOOP("cli", "Permet à --cmd file.saveAs un type qui ne garde pas tout le document. file.saveACopy et --out l'acceptent toujours, avec un avertissement")},
          })},
         {"batch", QT_TRANSLATE_NOOP("cli", "Applique une liste d'actions à toutes les images d'un dossier"),
          QT_TRANSLATE_NOOP("cli", "Le fichier d'actions est un ensemble du panneau Actions (.json), un fichier d'actions de Photoshop (.atn), un droplet, ou une liste d'étapes JSON : [id, réglages], {\"command\": id, \"params\": réglages} ou un identifiant seul ; les réglages sont ceux de run. --action choisit l'action d'un ensemble qui en a plusieurs ; ses étapes peuvent en jouer d'autres."),
@@ -317,6 +329,14 @@ int parse(const QStringList& line, Args& args, QString& out, QString& err)
             if (!args.has(needed)) missing << QStringLiteral("--%1 <%2>").arg(QLatin1String(needed), QLatin1String(qstrcmp(needed, "actions") ? "DIR" : "FILE"));
     if (run && args.steps.isEmpty() && !args.has("out")) missing << QStringLiteral("<--cmd <ID>|--out <FILE>>");
     if (!missing.isEmpty()) return refuse(text(QT_TRANSLATE_NOOP("cli", "ces arguments requis manquent : %1")).arg(missing.join(QLatin1String(", "))));
+    // Les réglages d'un PDF/X n'ont de sens qu'avec sa norme
+    const QString standard = args.value("pdf-standard");
+    if (standard.isEmpty() || standard == QLatin1String("none")) {
+        for (const char* needs : {"pdf-output-profile", "pdf-bleed-mm", "pdf-keep-colors"})
+            if (args.has(needs)) return refuse(text(QT_TRANSLATE_NOOP("cli", "--%1 demande --pdf-standard x1a2001, x3-2002 ou x4-2008")).arg(QLatin1String(needs)));
+    } else if (standard == QLatin1String("x1a2001") && args.has("pdf-keep-colors")) {
+        return refuse(text(QT_TRANSLATE_NOOP("cli", "un PDF/X-1a convertit toutes les couleurs : --pdf-keep-colors demande x3-2002 ou x4-2008")));
+    }
     const auto excludes = [&](const char* option, const char* shown) {
         return refuse(text(QT_TRANSLATE_NOOP("cli", "l'argument « %1 » ne peut pas être employé avec « %2 »")).arg(QLatin1String(option), QLatin1String(shown)));
     };

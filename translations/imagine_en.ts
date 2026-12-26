@@ -39747,6 +39747,54 @@ Data points must be set before measurements can be recorded.</translation>
         <source>« mapBelow » prend ce qui se trouve sous le calque : ne donnez pas d&apos;autre carte</source>
         <translation>&quot;mapBelow&quot; uses what is below the layer: do not pass another map</translation>
     </message>
+    <message>
+        <source>none, x1a2001, x3-2002 ou x4-2008 est attendu</source>
+        <translation>expected none, x1a2001, x3-2002 or x4-2008</translation>
+    </message>
+    <message>
+        <source>un nombre de 0 à 50 est attendu</source>
+        <translation>expected a number from 0 to 50</translation>
+    </message>
+    <message>
+        <source>Écrit un PDF pour l&apos;imprimeur : PDF/X-1a, PDF/X-3 ou PDF/X-4, comme la boîte Enregistrer au format PDF. none (par défaut) écrit un PDF ordinaire</source>
+        <translation>Writes a PDF for the printer: PDF/X-1a, PDF/X-3 or PDF/X-4, like the Save as PDF dialog. none (the default) writes a plain PDF</translation>
+    </message>
+    <message>
+        <source>Le profil CMJN de l&apos;imprimeur, pour --pdf-standard : document, working-cmyk, un profil intégré ou un fichier ICC. Sans elle : celui d&apos;un document CMJN, sinon l&apos;espace de travail CMJN</source>
+        <translation>The printer&apos;s CMYK profile, for --pdf-standard: document, working-cmyk, a built-in profile or an ICC file. Without it: that of a CMYK document, else the CMYK working space</translation>
+    </message>
+    <message>
+        <source>Le fond perdu déjà dans le document, de chaque côté, en millimètres, pour --pdf-standard</source>
+        <translation>The bleed already in the document, on each side, in millimeters, for --pdf-standard</translation>
+    </message>
+    <message>
+        <source>En PDF/X-3 et PDF/X-4, les couleurs gardent le profil du document, que l&apos;imprimeur convertit</source>
+        <translation>In PDF/X-3 and PDF/X-4, the colors keep the document&apos;s profile, for the printer to convert</translation>
+    </message>
+    <message>
+        <source>Permet à --cmd file.saveAs un type qui ne garde pas tout le document. file.saveACopy et --out l&apos;acceptent toujours, avec un avertissement</source>
+        <translation>Lets --cmd file.saveAs write a type that does not keep the whole document. file.saveACopy and --out always accept one, with a warning</translation>
+    </message>
+    <message>
+        <source>--%1 demande --pdf-standard x1a2001, x3-2002 ou x4-2008</source>
+        <translation>--%1 needs --pdf-standard x1a2001, x3-2002 or x4-2008</translation>
+    </message>
+    <message>
+        <source>un PDF/X-1a convertit toutes les couleurs : --pdf-keep-colors demande x3-2002 ou x4-2008</source>
+        <translation>PDF/X-1a converts every color: --pdf-keep-colors needs x3-2002 or x4-2008</translation>
+    </message>
+    <message>
+        <source>le document n&apos;a pas de profil CMJN</source>
+        <translation>the document has no CMYK profile</translation>
+    </message>
+    <message>
+        <source>le profil « %1 » ne se lit pas</source>
+        <translation>the profile “%1” cannot be read</translation>
+    </message>
+    <message>
+        <source>le format « %1 » ne garde pas tout ce document : employez file.saveACopy, ou ajoutez --allow-loss</source>
+        <translation>the “%1” format does not keep all of this document: use file.saveACopy, or add --allow-loss</translation>
+    </message>
 </context>
 <context>
     <name>OpenRaster</name>

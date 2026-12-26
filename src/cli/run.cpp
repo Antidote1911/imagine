@@ -240,6 +240,8 @@ std::optional<Value> direct(Context& c, const QString& id, const Value& params)
             const img::Document* doc = c.player.document();
             if (!doc) throw Error{text(QT_TRANSLATE_NOOP("cli", "aucun document ouvert"))};
             if (!c.input.isEmpty()) refuseOverwriting(c.args, c.input, path);
+            if (saveAs && !c.args.has("allow-loss") && !keepsAll(*doc, path, p.string("format")))
+                throw Error{text(QT_TRANSLATE_NOOP("cli", "le format « %1 » ne garde pas tout ce document : employez file.saveACopy, ou ajoutez --allow-loss")).arg(writeSuffix(path, p.string("format")))};
             c.warnings.say(save(*doc, path, p.string("format"), c.args));
             if (saveAs) w.currentSession()->markSaved(path);
         } else {

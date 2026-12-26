@@ -92324,6 +92324,58 @@ private slots:
         QCOMPARE(s->doc().activeLayer()->mask->count(), 2);
     }
 
+    // Les réglages d'un PDF/X, et Enregistrer sous qui refuse un type qui perd une partie du document
+    void cliPdfAndLoss()
+    {
+        QTemporaryDir dir;
+        const auto at = [&](const char* n) { return dir.filePath(QLatin1String(n)); };
+        const auto run = [&](const QStringList& args) { return imagineCli(dir.path(), args); };
+        QVERIFY(cliImage(60, 40).save(at("a.png")));
+        CliRun r = run({"convert", "a.png", "plain.pdf"});
+        QVERIFY(r.code == 0 && !readBytes(at("plain.pdf")).contains("OutputIntent"));
+        r = run({"convert", "a.png", "none.pdf", "--pdf-standard=none"});
+        QVERIFY(r.code == 0 && !readBytes(at("none.pdf")).contains("OutputIntent"));
+        // Le PDF/X-1a demande un profil ICC de version 2 : l'intégré, marqué 2.1
+        std::vector<uint8_t> icc = img::IccProfile::builtin("coated-cmyk")->bytes();
+        icc[8] = 2, icc[9] = 0x10;
+        QFile profile(at("v2.icc"));
+        QVERIFY(profile.open(QIODevice::WriteOnly) && profile.write(reinterpret_cast<const char*>(icc.data()), qint64(icc.size())) == qint64(icc.size()));
+        profile.close();
+        QCOMPARE(run({"convert", "a.png", "z.pdf", "--pdf-standard=x1a2001", "--pdf-output-profile=coated-cmyk"}).code, 1);
+        r = run({"convert", "a.png", "x1.pdf", "--pdf-standard", "x1a2001", "--pdf-output-profile=v2.icc", "--pdf-bleed-mm=1"});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QByteArray bytes = readBytes(at("x1.pdf"));
+        QVERIFY(bytes.contains("OutputIntent") && bytes.contains("PDF/X-1a:2001") && bytes.contains("TrimBox"));
+        r = run({"convert", "a.png", "x4.pdf", "--pdf-standard=x4-2008", "--pdf-keep-colors"});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY(readBytes(at("x4.pdf")).contains("PDF/X-4"));
+        // Réglages sans norme, norme qui convertit toujours, fond perdu hors bornes : erreurs d'usage
+        for (const QStringList& more : {QStringList{"--pdf-bleed-mm=3"}, {"--pdf-standard=none", "--pdf-keep-colors"}, {"--pdf-standard=x1a2001", "--pdf-keep-colors"},
+                                        {"--pdf-standard=x1a2001", "--pdf-bleed-mm=51"}, {"--pdf-standard=x5"}})
+            QCOMPARE(run(QStringList{"convert", "a.png", "z.pdf"} + more).code, 2);
+        // Un profil illisible, un fond perdu qui prend toute la page, un document sans profil CMJN
+        for (const QStringList& more : {QStringList{"--pdf-output-profile=absent.icc"}, {"--pdf-bleed-mm=50"}, {"--pdf-output-profile=document"}})
+            QCOMPARE(run(QStringList{"convert", "a.png", "z.pdf", "--pdf-standard=x1a2001"} + more).code, 1);
+        QVERIFY(!QFileInfo::exists(at("z.pdf")));
+
+        // Un document à calques : un PSD le garde, un PNG non ; une copie et --out s'écrivent comme avant
+        const auto saved = [&](const char* id, const char* name, const QStringList& more = {}) {
+            return run(QStringList{"run", "a.png", "--cmd=file.placeEmbedded", "--params={\"path\":\"a.png\"}", QStringLiteral("--cmd=") + QLatin1String(id),
+                                   QStringLiteral("--params={\"path\":\"%1\"}").arg(QLatin1String(name))} + more);
+        };
+        r = saved("file.saveAs", "calques.png");
+        QVERIFY(r.code == 1 && r.err.contains(QStringLiteral("--allow-loss")) && !QFileInfo::exists(at("calques.png")));
+        QCOMPARE(saved("file.saveAs", "calques.png", {"--allow-loss"}).code, 0);
+        QVERIFY(QFileInfo::exists(at("calques.png")));
+        for (const char* whole : {"calques.psd", "calques.imagine"}) QCOMPARE(saved("file.saveAs", whole).code, 0);
+        QCOMPARE(saved("file.saveAs", "calques.ora").code, 1); // l'objet dynamique y deviendrait des pixels
+        QCOMPARE(saved("file.saveACopy", "copie.png").code, 0);
+        // Une image simple garde tout en PNG
+        for (const char* flat : {"simple.png", "simple.jpg", "simple.bmp", "simple.ppm", "simple.tga", "simple.xpm", "simple.tif"})
+            QCOMPARE(run({"run", "a.png", "--cmd=file.saveAs", QStringLiteral("--params={\"path\":\"%1\"}").arg(QLatin1String(flat))}).code, 0);
+        QCOMPARE(run({"run", "a.png", "--cmd=file.placeEmbedded", "--params={\"path\":\"a.png\"}", "--out=sortie.png"}).code, 0);
+    }
+
     // imagine-cli info : l'arbre des calques et ses clés, en une ligne ou mis en forme
     void cliInfo()
     {
