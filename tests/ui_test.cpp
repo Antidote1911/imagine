@@ -53935,6 +53935,60 @@ private slots:
         QSettings().remove(QStringLiteral("window"));
     }
 
+    // Faute de place, les onglets de derrière raccourcissent leur titre, l'actif garde le sien, et la liste de débordement ne
+    // vient qu'après ; une fenêtre flottante garde ses titres entiers (PhotoCraft #27806)
+    void tabsShortenFirst()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        QTabWidget* tabs = area->tabs();
+        auto* button = tabs->findChild<QToolButton*>(QStringLiteral("documentOverflow"));
+        QVERIFY(button);
+        for (int i = 0; i < 2; ++i) w.newDocument(40, 30, true);
+        QTest::qWait(50);
+        const int whole = tabs->tabBar()->tabRect(0).width();
+        QCOMPARE(tabs->tabBar()->tabRect(1).width(), whole); // les deux tiennent : titres entiers
+        const auto check = [&](const QTabWidget* t) {
+            const QTabBar* bar = t->tabBar();
+            for (int i = 0; i < bar->count(); ++i) {
+                const int width = bar->tabRect(i).width();
+                if (i == bar->currentIndex() ? width < whole : width >= whole) return false;
+                const QWidget* close = bar->tabButton(i, QTabBar::RightSide);
+                if (!close || !bar->tabRect(i).contains(close->geometry())) return false; // la croix reste
+            }
+            return true;
+        };
+        while (whole * tabs->count() <= tabs->width()) w.newDocument(40, 30, true);
+        w.newDocument(40, 30, true);
+        QTRY_VERIFY(check(tabs));
+        QVERIFY(!button->isVisible());
+        QVERIFY(tabs->tabBar()->tabRect(tabs->count() - 1).right() < tabs->width());
+        // Un autre document devient l'actif : c'est lui qui retrouve son titre entier
+        tabs->setCurrentIndex(1);
+        QTRY_VERIFY(check(tabs));
+        // Une fenêtre flottante
+        const int count = tabs->count();
+        w.command(QStringLiteral("window.arrange.floatAllInWindows"))->trigger();
+        QCOMPARE(tabs->count(), count);
+        for (int i = 0; i < 4; ++i) w.newDocument(40, 30, true); // ils rejoignent la fenêtre du document actif
+        QTest::qWait(50);
+        int seen = 0;
+        for (const QTabWidget* t : area->findChildren<QTabWidget*>(QStringLiteral("floatingTabs"))) {
+            if (t->count() < 2) continue;
+            ++seen;
+            for (int i = 0; i < t->count(); ++i) QVERIFY(t->tabBar()->tabRect(i).width() >= whole - 2);
+        }
+        QVERIFY(seen > 0);
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        // Raccourcis, ils ne tiennent plus tous : la liste paraît
+        while (tabs->count() < 20) w.newDocument(40, 30, true);
+        QTRY_VERIFY(button->isVisible());
+        QVERIFY(check(tabs));
+    }
+
     // Une barre d'onglets trop étroite a au bout la liste de ses documents (PhotoCraft #27808)
     void tabOverflowList()
     {

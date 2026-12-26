@@ -33,6 +33,28 @@ const QString kFrameStyle = QStringLiteral("#floatingDocument { border: %1; back
 constexpr QPoint kCascadeStep(11, 24); // Toutes les fenêtres flottantes et Cascade (PhotoCraft #16892, #28370)
 constexpr QPoint kFloatStep(32, 32);   // une fenêtre de plus (PhotoCraft, size.window.cascade)
 
+// Onglets des documents : faute de place, ceux de derrière raccourcissent leur titre et gardent leur bouton de fermeture ;
+// l'actif garde le sien entier. Aux fenêtres flottantes, tous le gardent (PhotoCraft #27806)
+class ShrinkingTabBar : public QTabBar {
+public:
+    ShrinkingTabBar() { setElideMode(Qt::ElideRight); }
+
+protected:
+    QSize minimumTabSizeHint(int index) const override
+    {
+        const QSize whole = tabSizeHint(index);
+        if (index == currentIndex()) return whole;
+        return {std::min(whole.width(), kLeast), whole.height()};
+    }
+
+private:
+    static constexpr int kLeast = 96;
+};
+class ShrinkingTabs : public QTabWidget {
+public:
+    ShrinkingTabs() { setTabBar(new ShrinkingTabBar); }
+};
+
 // Au bout d'une barre d'onglets trop étroite pour ses onglets : la liste de tous ses documents (PhotoCraft #27808)
 class OverflowButton : public QToolButton {
 public:
@@ -266,7 +288,7 @@ public:
 
 DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
 {
-    tabs_ = new QTabWidget;
+    tabs_ = new ShrinkingTabs;
     tabs_->setObjectName(QStringLiteral("documentTabs"));
     tabs_->setDocumentMode(true);
     tabs_->setTabsClosable(true);
@@ -913,7 +935,7 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset, bool byRows)
         int nFrames = frames(layout_);
         if (nFrames == 0) nFrames = n; // Tout en mosaïque, Mosaïque : un cadre par document
         const auto pane = [this] {
-            auto* p = new QTabWidget;
+            auto* p = new ShrinkingTabs;
             p->setDocumentMode(true);
             p->setTabsClosable(true);
             p->setMovable(true);
