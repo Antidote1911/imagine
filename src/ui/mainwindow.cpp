@@ -12910,6 +12910,8 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
     case K::Invert: refused = rgb32 || in({Bitmap, Indexed, Multichannel}); break;
     case K::ClarityDehaze:
     case K::Grain: refused = in({Bitmap, Indexed, Multichannel}); break;
+    case K::GradientMap: refused = rgb32 || in({Bitmap, Indexed, Multichannel}); break;          // #25658
+    case K::ColorLookup: refused = in({Grayscale, Indexed, Multichannel, Bitmap}); break;        // #25615
     default: break;
     }
     return refused ? MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.") : QString();
@@ -15720,7 +15722,7 @@ void MainWindow::updateActions()
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
                                           {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
-                                          {"grain", img::Adjustment::Kind::Grain}})
+                                          {"grain", img::Adjustment::Kind::Grain}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
         for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient", "layer.newFillLayer.pattern"})
             commands_[QLatin1String(id)]->setEnabled(fillLayerAllowed(s));

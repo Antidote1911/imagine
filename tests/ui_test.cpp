@@ -76177,8 +76177,8 @@ private slots:
         };
         QCOMPARE(refused(open(Rgb, D::U8)), QStringList());
         QCOMPARE(refused(open(Rgb, D::U16)), QStringList());
-        QCOMPARE(refused(open(Rgb, D::F32)), (QStringList{"vibrance", "invert", "threshold"}));
-        QCOMPARE(refused(open(Grayscale, D::U8)), (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer", "blackWhite"}));
+        QCOMPARE(refused(open(Rgb, D::F32)), (QStringList{"vibrance", "invert", "threshold", "gradientMap"}));
+        QCOMPARE(refused(open(Grayscale, D::U8)), (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer", "blackWhite", "colorLookup"}));
         {
             // Le menu du panneau Calques grise les mêmes et dit pourquoi (PhotoCraft #26481)
             QMenu* menu = w.findChild<LayersPanel*>()->adjustmentMenu();
@@ -76190,7 +76190,7 @@ private slots:
                 greyed += !a->isEnabled();
                 QCOMPARE(a->toolTip().contains(QStringLiteral("mode colorimétrique")), !a->isEnabled());
             }
-            QCOMPARE(greyed, 5);
+            QCOMPARE(greyed, 6);
         }
         QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "blackWhite"}));
         QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "blackWhite"}));
