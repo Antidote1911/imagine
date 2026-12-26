@@ -716,6 +716,8 @@ float gridCell(double v, double offset)
 double gridOffset(float diameter) { return std::max(1L, std::lround(diameter)) % 2 == 1 ? 0.5 : 0.0; }
 } // namespace
 
+float pencilCenter(double v, float diameter) { return gridCell(v, gridOffset(diameter)); }
+
 // Une petite pointe nette dont les tampons se suivent à un pixel au plus avance pixel par pixel
 bool BrushStroke::pixelGrid() const { return s_.aliased && !s_.square && s_.size * std::max(s_.spacing, 0.01f) <= 1; }
 
@@ -1393,8 +1395,8 @@ Rect BrushStroke::dab(const Dab& dd)
             w = 2 * r * std::hypot(frame.cs(), k * frame.sn());
             h = 2 * r * std::hypot(frame.sn(), k * frame.cs());
         }
-        cx = std::lround(std::max(w, 1.0f)) % 2 == 1 ? gridCell(cx, 0.5) : std::round(cx);
-        cy = std::lround(std::max(h, 1.0f)) % 2 == 1 ? gridCell(cy, 0.5) : std::round(cy);
+        cx = std::lround(std::max(w, 1.0f)) % 2 == 1 ? gridCell(cx, 0.5) : gridCell(cx, 0);
+        cy = std::lround(std::max(h, 1.0f)) % 2 == 1 ? gridCell(cy, 0.5) : gridCell(cy, 0);
         flow = 1;
     }
     // Axes d'une pointe nette : 2 et 3 pixels restent ronds, une ellipse garde au moins un pixel de large (dab_axes) ;

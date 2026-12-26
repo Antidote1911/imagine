@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <array>
+#include <functional>
 
 struct ToolState;
 class QCheckBox;
@@ -20,6 +21,7 @@ class CloneSourcePanel : public QWidget {
     Q_OBJECT
 public:
     explicit CloneSourcePanel(ToolState* tools, QWidget* parent = nullptr);
+    std::function<double()> resolution; // du document en cours, pour les longueurs de X et Y ; vide : 72 ppp
     void refresh(); // les champs d'après la source active
 
 signals:

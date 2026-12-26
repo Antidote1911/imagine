@@ -9402,8 +9402,8 @@ static void testBrushCursor()
             CHECK(shown({.cursor = cursor, .noCursorWhilePainting = true, .capsLock = true, .stroking = true}) != B::Hidden);
         }
         CHECK(shown({.onlyCrosshairWhilePainting = true, .noCursorWhilePainting = true, .stroking = true}) == B::Precise);
-        // Une pointe en pixels entiers dont la croix centrale est demandée ne montre que la croix
-        CHECK(shown({.aliased = true, .centre = true}) == B::Cross);
+        // Le Carré dont la croix centrale est demandée ne montre que la croix
+        CHECK(shown({.aliased = true, .centre = true}) == B::NormalRing); // le Crayon garde son contour (#27044)
         CHECK(shown({.block = true, .centre = true}) == B::Cross);
         CHECK(shown({.centre = true}) == B::NormalRing);
         CHECK(shown({.cursor = P::Standard, .aliased = true, .centre = true}) == B::Icon);
@@ -11282,6 +11282,65 @@ static void testWandRegion()
 }
 
 // Nombre de pixels du contour mesuré pour le Crayon et la gomme en mode Crayon (PhotoCraft #17698, #17699).
+// Le contour du Crayon tient exactement les pixels qu'un tampon peint, à toute profondeur (PhotoCraft #27044)
+static void testPencilOutline()
+{
+    auto ringTip = std::make_shared<BrushTip>();
+    ringTip->width = ringTip->height = 24;
+    ringTip->data.resize(24 * 24);
+    for (int y = 0; y < 24; ++y)
+        for (int x = 0; x < 24; ++x) {
+            const double d = std::hypot(x - 11.5, y - 11.5) / 12;
+            ringTip->data[static_cast<size_t>(24 * y + x)] = d >= 0.35 && d < 0.85 ? 65535 : 0;
+        }
+    std::vector<BrushSettings> brushes;
+    for (const float size : {1.f, 2.f, 2.6f, 3.f, 4.f, 4.4f, 5.f, 9.f, 13.f, 17.f, 30.f}) brushes.emplace_back().size = size;
+    brushes.push_back({.size = 17, .hardness = 0});
+    brushes.push_back({.size = 9, .angle = 30, .roundness = 0.5f, .flipX = true});
+    brushes.push_back({.size = 9, .angle = 45, .roundness = 0.01f});
+    brushes.push_back({.size = 12, .tip = ringTip});
+    const auto holds = [](const std::vector<std::vector<std::array<int, 2>>>& rings, int x, int y) {
+        int sides = 0;
+        for (const auto& ring : rings)
+            for (size_t i = 0; i < ring.size(); ++i) {
+                const auto &a = ring[i], &b = ring[(i + 1) % ring.size()];
+                sides += a[0] == b[0] && a[0] > x && std::min(a[1], b[1]) <= y && y < std::max(a[1], b[1]);
+            }
+        return sides % 2 == 1;
+    };
+    int wrong = 0;
+    for (BrushSettings b : brushes)
+        for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            std::shared_ptr<DocumentColor> color;
+            if (sample != SampleType::U8) {
+                color = std::make_shared<DocumentColor>();
+                color->format = {ColorMode::Rgb, sample, false};
+            }
+            const auto rings = pencilOutline(b, color);
+            CHECK(!rings.empty());
+            for (const auto& [px, py] : {std::pair{20.3f, 15.6f}, {-7.5f, 3.f}}) {
+                Plane plane;
+                if (color) plane.pixels.setColor(color);
+                BrushSettings pencil = b;
+                pencil.aliased = true;
+                pencil.pressureSize = false;
+                BrushStroke stroke(plane, pencil, Rgba8{0, 0, 0, 255}, false, {-40, -40, 100, 100});
+                stroke.begin(px, py, 1);
+                stroke.finish();
+                const int dx = static_cast<int>(std::lround(pencilCenter(px, b.size) - pencilCenter(0, b.size)));
+                const int dy = static_cast<int>(std::lround(pencilCenter(py, b.size) - pencilCenter(0, b.size)));
+                for (int y = -25; y < 45; ++y)
+                    for (int x = -30; x < 45; ++x) wrong += holds(rings, x - dx, y - dy) != (plane.pixels.pixel(x, y).a > 0);
+            }
+        }
+    CHECK(wrong == 0);
+    for (const float size : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1.f, 0.f, 501.f, 1e9f}) CHECK(pencilOutline({.size = size}, nullptr).empty());
+    auto blank = std::make_shared<BrushTip>();
+    blank->width = blank->height = 8;
+    blank->data.resize(64);
+    CHECK(pencilOutline({.size = 9, .tip = blank}, nullptr).empty());
+}
+
 static void testPencilRim()
 {
     const auto count = [](int size, float hardness, SampleType depth = SampleType::U8, bool erase = false,
@@ -49901,6 +49960,7 @@ static void testFrequencySeparation()
     X(testSelectModify) \
     X(testTiledBucket) \
     X(testWandRegion) \
+    X(testPencilOutline) \
     X(testPencilRim) \
     X(testPencilAndBlock) \
     X(testAdjustments) \

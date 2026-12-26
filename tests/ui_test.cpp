@@ -710,6 +710,7 @@ struct ResultPreview {
         const Picture pressed = picture();
         send(QEvent::MouseButtonRelease, at, mods);
         QCoreApplication::processEvents();
+        if (!QTest::qWaitFor([&] { return !s->healing(); }, 20000)) return QStringLiteral("la réparation ne finit pas"); // un grand raccord se calcule dans un autre fil
         if (canvas->brushResultShown()) return QStringLiteral("aperçu gardé après le clic");
         const Picture clicked = picture();
         const QImage redrawn = drawing();
@@ -9668,6 +9669,255 @@ private slots:
         settings.remove(QStringLiteral("tools"));
     }
 
+    // Outil prédéfini Texte : il garde la couleur du texte sans toucher au premier plan, et choisi avec un calque de texte
+    // actif, il décrit le prochain texte (PhotoCraft #31825, #31404)
+    void typePresetColorAndNextText()
+    {
+        QSettings().remove(QStringLiteral("toolPresets"));
+        auto& lib = ToolPresetLibrary::instance();
+        QString error;
+        QVERIFY(lib.resetSet(ToolPresetLibrary::Mode::Replace, error));
+        const auto restore = qScopeGuard([&] { lib.resetSet(ToolPresetLibrary::Mode::Replace, error); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        auto* s = canvas->session();
+        auto& t = w.tools();
+        w.setTool(Tool::Type);
+        const auto foreground = [&](const QColor& c) {
+            t.foreground = c;
+            emit canvas->toolColorsChanged();
+        };
+        foreground(Qt::red);
+        t.setTextSize(33);
+        emit canvas->toolColorsChanged();
+        QCOMPARE(t.text.size, 33.f);
+        ToolPreset p;
+        p.name = QStringLiteral("Titre rouge");
+        p.tool = Tool::Type;
+        p.options = captureToolOptions(t, Tool::Type);
+        QVERIFY(p.options.contains(QStringLiteral("textColor")));
+        lib.add(p);
+        const auto index = [&](const QString& name) {
+            for (size_t i = 0; i < lib.presets().size(); ++i)
+                if (lib.presets()[i].name == name) return static_cast<int>(i);
+            return -1;
+        };
+        // Un calque de texte bleu, à 20 points
+        foreground(Qt::blue);
+        QCOMPARE(t.textColor(), QColor(Qt::blue));
+        img::TextContent blue = t.text;
+        blue.text = "Bleu";
+        blue.size = 20;
+        blue.m = {1, 0, 0, 1, 40, 60};
+        const int at = s->newTextLayer(blue, false);
+        s->setActiveLayer(at);
+        emit canvas->toolColorsChanged();
+        QCOMPARE(t.text.size, 20.f);
+        const auto kept = *s->doc().layer(at).text;
+        const auto step = s->history().index();
+        w.chooseToolPreset(index(p.name));
+        QCOMPARE(t.text.size, 33.f);
+        QCOMPARE(t.textColor(), QColor(Qt::red));
+        QCOMPARE(t.foreground, QColor(Qt::blue));
+        QVERIFY(*s->doc().layer(at).text == kept);
+        QCOMPARE(s->history().index(), step);
+        // Le prochain texte prend l'outil prédéfini, pas le calque actif
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({200, 200}).toPoint());
+        QTRY_VERIFY(canvas->isEditingText());
+        QTest::keyClicks(canvas, QStringLiteral("Titre"));
+        w.setTool(Tool::Move); // valide la saisie
+        QTRY_VERIFY(!canvas->isEditingText());
+        const auto* made = s->doc().activeLayer();
+        QVERIFY(made && made->text && s->doc().active() != at);
+        QCOMPARE(made->text->size, 33.f);
+        QCOMPARE(codedColor(made->text->firstStyle().color), QColor(Qt::red));
+        QCOMPARE(t.foreground, QColor(Qt::blue));
+        // Choisir un calque montre de nouveau le sien
+        s->setActiveLayer(at);
+        QTRY_COMPARE(t.text.size, 20.f);
+        // Une nouvelle couleur de premier plan finit celle de l'outil prédéfini, même si l'ancienne revient
+        w.chooseToolPreset(index(p.name));
+        QCOMPARE(t.textColor(), QColor(Qt::red));
+        foreground(Qt::green);
+        QCOMPARE(t.textColor(), QColor(Qt::green));
+        foreground(Qt::blue);
+        QCOMPARE(t.textColor(), QColor(Qt::blue));
+        // Le fichier de PhotoCraft garde la couleur ; abîmée, elle est laissée de côté
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("Texte.pcpresets"));
+        QVERIFY2(lib.saveSet(path, error), qPrintable(error));
+        QVERIFY2(lib.loadSet(path, ToolPresetLibrary::Mode::Replace, error), qPrintable(error));
+        QCOMPARE(lib.presets()[static_cast<size_t>(index(p.name))].options.value(QStringLiteral("textColor")).toList().size(), 4);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto raw = file.readAll();
+        file.close();
+        const auto from = raw.indexOf("\"type_color\"");
+        QVERIFY(from > 0);
+        const auto end = raw.indexOf(']', from);
+        raw.replace(from, end - from + 1, "\"type_color\":[0,1]");
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(raw);
+        file.close();
+        QVERIFY2(lib.loadSet(path, ToolPresetLibrary::Mode::Replace, error), qPrintable(error));
+        QVERIFY(!lib.presets()[static_cast<size_t>(index(p.name))].options.contains(QStringLiteral("textColor")));
+    }
+
+    // Menu Outils prédéfinis : le Gestionnaire s'ouvre sur les outils, et un jeu refusé est nommé (PhotoCraft #26023, #28406)
+    void toolPresetMenuManagerAndRefusal()
+    {
+        QSettings().remove(QStringLiteral("toolPresets"));
+        auto& lib = ToolPresetLibrary::instance();
+        QString error;
+        QVERIFY(lib.resetSet(ToolPresetLibrary::Mode::Replace, error));
+        const auto restore = qScopeGuard([] { QSettings().remove(QStringLiteral("toolPresets")); });
+        QTemporaryDir dir;
+        const auto plain = dir.filePath(QStringLiteral("Croquis.pcpresets"));
+        QVERIFY2(lib.saveSet(plain, error), qPrintable(error));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* panel = qobject_cast<ToolPresetList*>(w.panel(QStringLiteral("toolPresets")));
+        QVERIFY(panel);
+        QMenu menu;
+        panel->fillMenu(menu);
+        auto* manager = menu.findChild<QAction*>(QStringLiteral("toolPresetManager"));
+        QVERIFY(manager);
+        int kind = -1;
+        QTimer::singleShot(0, [&] {
+            auto* d = qobject_cast<PresetManagerDialog*>(QApplication::activeModalWidget());
+            if (!d) return;
+            kind = d->findChild<QComboBox*>(QStringLiteral("presetKind"))->currentIndex();
+            d->reject();
+        });
+        manager->trigger();
+        QCOMPARE(kind, int(PresetManagerDialog::Tools));
+        // Un jeu enregistré du menu, abîmé puis effacé
+        QAction* saved = nullptr;
+        for (auto* a : menu.actions())
+            if (a->text() == QStringLiteral("Croquis")) saved = a;
+        QVERIFY(saved);
+        const auto refusal = [&] {
+            QString text;
+            int seen = 0;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, &timer, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                if (++seen == 1) { // Ajouter
+                    for (auto* b : box->buttons())
+                        if (box->buttonRole(b) == QMessageBox::ActionRole) b->click();
+                } else {
+                    text = box->text();
+                    box->accept();
+                }
+            });
+            timer.start(20);
+            saved->trigger();
+            return text;
+        };
+        const auto count = lib.presets().size();
+        {
+            QFile file(plain);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("{}");
+        }
+        const auto damaged = refusal();
+        QVERIFY2(damaged.contains(QStringLiteral("Croquis.pcpresets")) && damaged.contains(QStringLiteral("n'est pas un jeu")), qPrintable(damaged));
+        QVERIFY(QFile::remove(plain));
+        const auto gone = refusal();
+        QVERIFY2(gone.contains(QStringLiteral("Croquis")) && gone.contains(QStringLiteral("introuvable")), qPrintable(gone));
+        QCOMPARE(lib.presets().size(), count);
+    }
+
+    // Un champ vidé puis validé garde sa valeur et le dit une fois (PhotoCraft #28397)
+    void emptiedOptionFieldsAlert()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        QVERIFY(w.newDocument(100, 100, true));
+        w.tools().brush.smoothing.enabled = true; // sinon son champ est grisé
+        auto* bar = w.findChild<OptionsBar*>();
+        bar->refresh();
+        const auto check = [&](Tool tool, const char* name, const char* low, const char* high, bool leave) -> QString {
+            w.setTool(tool);
+            w.activateWindow(); // l'alerte d'avant l'avait prise
+            if (!QTest::qWaitForWindowActive(&w)) return QStringLiteral("inactive");
+            QAbstractSpinBox* box = nullptr;
+            for (auto* b : bar->findChildren<QAbstractSpinBox*>(QLatin1String(name)))
+                if (b->isVisible()) box = b;
+            if (!box) return QStringLiteral("absent");
+            const QString before = box->text();
+            box->setFocus();
+            box->selectAll();
+            QTest::keyClick(box, Qt::Key_Backspace);
+            if (leave) w.currentCanvas()->setFocus();
+            else QTest::keyClick(box, Qt::Key_Return);
+            QCoreApplication::processEvents();
+            const auto alerts = w.findChildren<QMessageBox*>(QStringLiteral("emptiedFieldAlert"));
+            if (alerts.size() != 1) return QStringLiteral("%1 alertes").arg(alerts.size());
+            const QString text = alerts[0]->text();
+            alerts[0]->accept();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            w.currentCanvas()->setFocus();
+            QCoreApplication::processEvents();
+            if (!w.findChildren<QMessageBox*>(QStringLiteral("emptiedFieldAlert")).isEmpty()) return QStringLiteral("deux fois");
+            if (box->text() != before) return box->text();
+            return text.contains(QStringLiteral("entre %1 et %2").arg(QLatin1String(low), QLatin1String(high))) ? QString() : text;
+        };
+        for (const bool leave : {false, true}) {
+            QCOMPARE(check(Tool::Brush, "smoothing", "0", "100", leave), QString());
+            QCOMPARE(check(Tool::Rectangle, "shapeStrokeWidth", "0", "1000", leave), QString());
+            QCOMPARE(check(Tool::Rectangle, "shapeRadius", "0", "10000", leave), QString());
+            QCOMPARE(check(Tool::Line, "shapeWeight", "1", "1000", leave), QString());
+            QCOMPARE(check(Tool::Polygon, "shapeSides", "3", "100", leave), QString());
+        }
+    }
+
+    // Source de duplication : X et Y prennent une longueur avec son unité, que le champ garde (PhotoCraft #27599)
+    void cloneOffsetUnits()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(200, 100, true);
+        canvas->session()->doc().resolution = 254; // 100 px par centimètre
+        auto* panel = qobject_cast<CloneSourcePanel*>(w.panel(QStringLiteral("cloneSource")));
+        QVERIFY(panel);
+        auto& slot = w.tools().clone.slot();
+        slot.source = QPointF(20, 16);
+        slot.offset = QPointF(0, 0);
+        panel->refresh();
+        auto* x = panel->findChild<QDoubleSpinBox*>(QStringLiteral("cloneOffsetX"));
+        const auto type = [&](const char* text) {
+            x->selectAll();
+            QTest::keyClicks(x, QLatin1String(text));
+            QTest::keyClick(x, Qt::Key_Return);
+        };
+        const std::tuple<const char*, double, const char*> steps[] = {
+            {"12.6", 13, "13 px"}, {"1 cm", 100, "1 cm"}, {"7", 700, "7 cm"}, {"0,5", 50, nullptr}, {"-2 mm", -20, "-2 mm"}, {"50 px", 50, "50 px"}, {"12", 12, "12 px"}};
+        for (const auto& [typed, pixels, shown] : steps) {
+            type(typed);
+            QCOMPARE(x->value(), pixels);
+            QCOMPARE(slot.offset->x(), -pixels);
+            if (shown) QCOMPARE(x->text(), QLatin1String(shown));
+        }
+        type("abc"); // pas une longueur : la valeur reste
+        QCOMPARE(x->value(), 12.0);
+        // Une longueur qui ne tombe pas sur un pixel est gardée, même quand un autre réglage change
+        canvas->session()->doc().resolution = 72;
+        type("1 cm");
+        QVERIFY(std::abs(x->value() - 72 / 2.54) < 1e-5);
+        panel->findChild<QToolButton*>(QStringLiteral("cloneFlipH"))->click();
+        QVERIFY(std::abs(slot.offset->x() + 72 / 2.54) < 1e-5);
+    }
+
     void defaultToolPresets()
     {
         MainWindow w;
@@ -12478,7 +12728,8 @@ private slots:
             // Et rien dans la vue elle-même
             const QImage shown = canvas->grab().toImage();
             w.setTool(Tool::Hand);
-            QCOMPARE(shown, canvas->grab().toImage());
+            if (tool == Tool::Pencil) QVERIFY(shown != canvas->grab().toImage()); // sauf les pixels que remplirait le Crayon (#27044)
+            else QCOMPARE(shown, canvas->grab().toImage());
             w.setTool(tool);
             send(QEvent::MouseButtonPress, mid, Qt::LeftButton);
             send(QEvent::MouseMove, mid + QPoint(30, 0), Qt::LeftButton);
@@ -12496,6 +12747,72 @@ private slots:
         // Un autre outil retrouve son curseur
         w.setTool(Tool::RectMarquee);
         QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+    }
+
+    // Le Crayon entoure dans la vue les pixels qu'un clic remplit ; son pointeur n'est qu'une croix (PhotoCraft #27044)
+    void pencilOutlinesFilledPixels()
+    {
+        const auto capsOff = qScopeGuard([] { CapsLock::instance().force(std::nullopt); });
+        CapsLock::instance().force(false);
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(40, 30, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomTo(16, QPointF(canvas->width() / 2.0, canvas->height() / 2.0));
+        canvas->centerOn({20, 15});
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}); };
+        const auto move = [&](QPointF p) {
+            QMouseEvent e(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(canvas, &e);
+        };
+        w.setTool(Tool::Hand);
+        const QPointF start = at(20.5, 15.5);
+        QEnterEvent enter(start, start, canvas->mapToGlobal(start));
+        QCoreApplication::sendEvent(canvas, &enter);
+        const QImage bare = canvas->grab().toImage();
+        const qreal ratio = bare.devicePixelRatio();
+        // Un côté de pixel est marqué quand la vue y diffère de l'image nue
+        const auto marked = [&](const QImage& im, double x, double y) {
+            const QPoint c = (at(x, y) * ratio).toPoint();
+            return im.pixel(c) != bare.pixel(c);
+        };
+        for (const bool eraser : {false, true}) {
+            w.setTool(eraser ? Tool::Eraser : Tool::Pencil);
+            w.tools().eraserMode = EraserMode::Pencil;
+            img::BrushSettings& b = eraser ? w.tools().eraser : w.tools().pencil;
+            b = img::BrushSettings{};
+            b.size = 5; // un disque : les quatre coins de son carré restent vides
+            move(at(20.2, 15.8));
+            QImage shown = canvas->grab().toImage();
+            QVERIFY(marked(shown, 20.5, 13) && marked(shown, 18, 15.5) && marked(shown, 23, 15.5) && marked(shown, 20.5, 18));
+            QVERIFY(marked(shown, 18.5, 14) && marked(shown, 19, 13.5) && !marked(shown, 18.5, 13));
+            // Dans le même pixel, le contour ne bouge pas ; au suivant, il avance d'un pixel entier
+            move(at(20.9, 15.1));
+            QCOMPARE(canvas->grab().toImage(), shown);
+            move(at(21.1, 15.1));
+            shown = canvas->grab().toImage();
+            QVERIFY(marked(shown, 24, 15.5) && marked(shown, 19, 15.5) && !marked(shown, 18, 15.5));
+            // Le pointeur : une croix, à sa place exacte
+            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            QVERIFY(canvas->cursor().pixmap().width() <= 24 * ratio);
+            QPoint corner;
+            QVERIFY(!canvas->brushPointer(&corner).isNull());
+        }
+        // Un autre curseur, ou la sortie de la vue, retire le contour
+        w.setTool(Tool::Brush);
+        move(at(20.2, 15.8));
+        w.setTool(Tool::Hand);
+        QCOMPARE(canvas->grab().toImage(), bare);
+        w.setTool(Tool::Pencil);
+        move(at(20.2, 15.8));
+        QVERIFY(canvas->grab().toImage() != bare);
+        ViewExtras e = canvas->extras();
+        e.prefs.paintingCursor = static_cast<int>(img::PaintingCursor::Precise);
+        canvas->setExtras(e);
+        move(at(20.2, 15.8));
+        QCOMPARE(canvas->grab().toImage(), bare);
     }
 
     // Préférences › Curseurs : ce que montre le pointeur des outils de peinture et des autres outils, Verr. maj comprise
@@ -12770,20 +13087,28 @@ private slots:
             b.hardness = 1;
             cursor(2);
         }
-        // Un Crayon de 2 pixels est un carré, de 8 un disque
+        // Le Crayon : une croix, ses pixels sont peints dans la vue (#27044) ; trop petits pour l'écran, l'anneau et la croix
         w.setTool(Tool::Pencil);
-        w.tools().activeBrush().size = 2;
-        canvas->zoomTo(16, mid);
-        send(QEvent::MouseMove, mid, Qt::NoButton);
-        QVERIFY(alphaAt(15, 15) > 100 || alphaAt(16, 16) > 100);
         w.tools().activeBrush().size = 8;
         canvas->zoomTo(4, mid);
         send(QEvent::MouseMove, mid, Qt::NoButton);
-        QVERIFY(alphaAt(15, 15) < 40 && alphaAt(16, 16) < 40 && alphaAt(16, 0) > 100);
-        // Avec la croix dans la pointe, une pointe en pixels entiers ne montre que la croix
+        QVERIFY(alphaAt(0) > 200 && alphaAt(2) > 200 && alphaAt(16) <= 0);
+        w.tools().activeBrush().size = 64;
+        canvas->zoomTo(0.5 / ratio, mid);
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        QVERIFY(alphaAt(0) > 200 && alphaAt(int(16 / ratio)) > 100);
+        canvas->zoomTo(4, mid);
+        w.tools().activeBrush().size = 8;
+        send(QEvent::MouseMove, mid, Qt::NoButton);
+        // La croix dans la pointe est demandée : seul le Carré de la Gomme la montre à la place de son contour
         prefs([](Preferences& p) { p.showCrosshairInBrushTip = true; });
+        QCOMPARE(canvas->brushPointerKind(), B::NormalRing);
+        w.setTool(Tool::Eraser);
+        w.tools().eraserMode = EraserMode::Block;
+        send(QEvent::MouseMove, mid, Qt::NoButton);
         QCOMPARE(canvas->brushPointerKind(), B::Cross);
         QCOMPARE(canvas->cursor(), paintcursors::cross(ratio));
+        w.tools().eraserMode = EraserMode::Brush;
         prefs([](Preferences& p) { p.showCrosshairInBrushTip = false; });
 
         // Maj après un trait : sans pointe au pointeur (Standard), l'aperçu de la ligne montre aussi l'empreinte de la forme
@@ -35355,6 +35680,24 @@ private slots:
         button->click();
         QVERIFY(!s->inQuickMask());
         QCOMPARE(button->toolTip(), tip);
+        {
+            // Suppr dans le masque, sans aucun calque choisi (PhotoCraft)
+            button->click();
+            s->deselectLayers();
+            QVERIFY(!s->doc().activeLayer());
+            s->combineSelection(img::Mask::rect(120, 80, {10, 10, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+            const auto value = [&] { return channel().plane.value(15, 15); };
+            w.tools().foreground = Qt::white;
+            w.tools().background = Qt::black;
+            const auto was = value();
+            w.command(QStringLiteral("edit.clear"))->trigger();
+            QVERIFY(was != value());
+            QVERIFY(!QApplication::activeModalWidget());
+            s->deselect();
+            s->setActiveLayer(0);
+            button->click();
+            QVERIFY(!s->inQuickMask());
+        }
 
         // Geste complet : le premier clic bascule le mode, le second le laisse actif et ouvre la boîte.
         const auto open = [&](bool apply) {
@@ -47776,6 +48119,159 @@ private slots:
         const img::PathPoint moved = out ? k.out : k.in;
         QCOMPARE(QPointF(moved.x, moved.y), QPointF(to));
         QCOMPARE(QPointF(knots[2].anchor.x, knots[2].anchor.y), QPointF(260, 180));
+    }
+
+    // Correcteurs : la réparation se calcule à part. Le trait suivant n'attend pas, et annuler, enregistrer ou fermer pendant le
+    // calcul trouve tous les traits dans l'historique, avec les pixels d'un calcul sur place
+    void healingRunsApart_data()
+    {
+        QTest::addColumn<bool>("spot");
+        QTest::newRow("Correcteur") << false;
+        QTest::newRow("Correcteur localisé") << true;
+    }
+    void healingRunsApart()
+    {
+        QFETCH(bool, spot);
+        const Tool tool = spot ? Tool::SpotHealing : Tool::Healing;
+        const auto picture = [] {
+            img::Document doc(1600, 1000);
+            doc.addLayer("Photo");
+            std::vector<uint8_t> row(1600 * 4);
+            for (int y = 0; y < 1000; ++y) {
+                for (int x = 0; x < 1600; ++x) {
+                    const uint32_t n = (static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u) * 1274126177u >> 27;
+                    uint8_t* p = &row[static_cast<size_t>(x) * 4];
+                    p[0] = static_cast<uint8_t>(90 + x / 16 + int(n)), p[1] = static_cast<uint8_t>(120 + y / 12 + int(n) / 2), p[2] = static_cast<uint8_t>(60 + (x + y) / 30), p[3] = 255;
+                }
+                doc.layer(0).pixels.writeRect({0, y, 1600, 1}, row.data(), 1600 * 4);
+            }
+            return doc;
+        };
+        const auto pixels = [](const img::Document& d) {
+            std::vector<uint8_t> px(1600 * 1000 * 4);
+            d.layer(0).pixels.readRect({0, 0, 1600, 1000}, px.data(), 1600 * 4);
+            return px;
+        };
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("soin.imagine"));
+        // waits : chaque trait est attendu avant le suivant, donc calculé sur le résultat du précédent
+        const auto play = [&](bool waits, const std::function<void(MainWindow&, CanvasWidget*, Session*, const std::vector<int>&)>& check) {
+            MainWindow w;
+            w.resize(1240, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.addDocument(picture(), path);
+            Session* s = canvas->session();
+            QTRY_VERIFY(canvas->width() > 100);
+            canvas->fitToWindow();
+            w.setTool(tool);
+            img::BrushSettings b;
+            b.size = 90;
+            b.hardness = 0.5f;
+            b.pressureSize = false;
+            b.smoothing.enabled = false;
+            w.tools().spotHeal.brush = w.tools().heal.brush = b;
+            w.tools().spotHeal.allLayers = false;
+            w.tools().heal.usePattern = false;
+            w.tools().heal.sample = CloneSample::Current;
+            CloneSlot& slot = w.tools().clone.slot();
+            slot.owner = s;
+            slot.source = QPointF(300, 700);
+            w.tools().heal.aligned = true;
+            w.tools().heal.offset.reset();
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            std::vector<int> steps;
+            for (const double y : {200.0, 260.0, 320.0}) { // chaque trait recouvre une part du précédent
+                QTest::mousePress(canvas, Qt::LeftButton, {}, at(400, y));
+                for (int x = 500; x <= 1200; x += 100) QTest::mouseMove(canvas, at(x, y));
+                QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(1200, y));
+                steps.push_back(s->history().index());
+                if (waits) s->finishLate();
+            }
+            check(w, canvas, s, steps);
+            s->finishLate();
+        };
+        std::vector<uint8_t> expected, first;
+        play(true, [&](MainWindow&, CanvasWidget*, Session* s, const std::vector<int>&) {
+            QCOMPARE(s->history().index(), 3);
+            expected = pixels(s->doc());
+            s->undo();
+            s->undo();
+            first = pixels(s->doc());
+        });
+        QVERIFY(!expected.empty() && first != expected);
+        // Sans attendre : le même résultat, trois états
+        play(false, [&](MainWindow&, CanvasWidget*, Session* s, const std::vector<int>& steps) {
+            QCOMPARE(steps, (std::vector<int>{0, 0, 0})); // aucun des appuis n'a attendu
+            QVERIFY(s->healing());
+            QTRY_VERIFY_WITH_TIMEOUT(!s->healing(), 60000);
+            QCOMPARE(s->history().index(), 3);
+            QVERIFY(pixels(s->doc()) == expected);
+        });
+        // Annuler pendant le calcul : le dernier trait seul est annulé, et Rétablir le rend
+        play(false, [&](MainWindow&, CanvasWidget* canvas, Session* s, const std::vector<int>&) {
+            QVERIFY(s->healing());
+            QTest::keyClick(canvas, Qt::Key_Z, Qt::ControlModifier);
+            QVERIFY(!s->healing());
+            QCOMPARE(s->history().index(), 2);
+            s->undo();
+            QVERIFY(pixels(s->doc()) == first);
+            s->redo();
+            s->redo();
+            QVERIFY(pixels(s->doc()) == expected);
+        });
+        // Un état demandé au milieu d'un trait : ce trait continue sur le résultat des précédents
+        play(false, [&](MainWindow&, CanvasWidget* canvas, Session* s, const std::vector<int>&) {
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(400, 450));
+            QTest::mouseMove(canvas, at(700, 450));
+            QVERIFY(s->healing());
+            s->finishLate();
+            QCOMPARE(s->history().index(), 3);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(700, 450));
+            s->finishLate();
+            QCOMPARE(s->history().index(), 4);
+            const std::vector<uint8_t> px = pixels(s->doc());
+            QVERIFY(std::equal(px.begin(), px.begin() + 1600 * 4 * 380, expected.begin())); // les trois premiers, intacts
+            QVERIFY(px != expected);
+        });
+        // Un autre outil les attend : son trait se pose sur leur résultat
+        play(false, [&](MainWindow& w, CanvasWidget* canvas, Session* s, const std::vector<int>&) {
+            QVERIFY(s->healing());
+            w.setTool(Tool::Brush);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({800, 900}).toPoint());
+            QVERIFY(!s->healing());
+            QCOMPARE(s->history().index(), 3);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({800, 900}).toPoint());
+            QCOMPARE(s->history().index(), 4);
+        });
+        // Enregistrer pendant le calcul : le fichier a les trois traits
+        play(false, [&](MainWindow& w, CanvasWidget*, Session* s, const std::vector<int>&) {
+            QVERIFY(s->healing());
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(!s->healing());
+            QCOMPARE(s->history().index(), 3);
+            QTRY_VERIFY_WITH_TIMEOUT(!s->isModified(), 30000);
+        });
+        img::Document saved;
+        std::string error;
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray bytes = f.readAll();
+        QVERIFY(img::decodeDocument(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()), saved, error));
+        QVERIFY(pixels(saved) == expected);
+        // Fermer pendant le calcul : le document est modifié, et la fermeture le demande
+        play(false, [&](MainWindow& w, CanvasWidget*, Session* s, const std::vector<int>&) {
+            QVERIFY(s->healing());
+            bool asked = false;
+            QTimer::singleShot(0, &w, [&] {
+                asked = QApplication::activeModalWidget() != nullptr;
+                if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) box->reject();
+            });
+            w.command(QStringLiteral("file.close"))->trigger();
+            QVERIFY(asked);
+            QCOMPARE(s->history().index(), 3);
+        });
     }
 
     // Pendant le tracé, Ctrl + Maj + glisser ne déplace que le point pressé, pas le bout que la Plume montre choisi (PhotoCraft #24011)

@@ -404,6 +404,14 @@ void transferOptions(Fields& o, Tool tool)
         o.field("textSize", "type_size");
         o.text("textFamily", "type_font");
         o.text("textStyle", "type_style");
+        if (o.reading) {
+            // Une couleur absente ou abîmée laisse celle du prochain texte (PhotoCraft #31825)
+            const auto color = o.file.value("type_color").toArray();
+            if (color.size() == 4 && std::ranges::all_of(color, [](const QJsonValue& v) { return v.isDouble() && std::abs(v.toDouble()) <= 1000; }))
+                o.local.insert("textColor", color.toVariantList());
+        } else if (o.local.contains("textColor")) {
+            o.file.insert("type_color", QJsonArray::fromVariantList(o.local.value("textColor").toList()));
+        }
         break;
     case Tool::Rectangle:
     case Tool::EllipseShape:

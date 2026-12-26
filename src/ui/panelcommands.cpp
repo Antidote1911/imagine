@@ -176,6 +176,7 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.toolPresets.showCurrent", "toolPresets", "ToolPresetList", "Afficher les outils prédéfinis de l'outil actif"},
         {"panel.toolPresets.resetTool", "toolPresets", "ToolPresetList", "Réinitialiser l'outil"},
         {"panel.toolPresets.resetAllTools", "toolPresets", "ToolPresetList", "Réinitialiser tous les outils"},
+        {"panel.toolPresets.manager", "toolPresets", "ToolPresetList", "Gestionnaire des paramètres prédéfinis…"},
         {"panel.toolPresets.printSize", "toolPresets", "ToolPresetLibrary", "Formats d'impression"},
         {"panel.toolPresets.typeSize", "toolPresets", "ToolPresetLibrary", "Tailles de texte"},
     };

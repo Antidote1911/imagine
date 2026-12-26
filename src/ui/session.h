@@ -1215,6 +1215,19 @@ public:
     bool isLate() const { return late_ != nullptr; } // un tel rendu est en cours
     // Attend ce rendu, ou l'historique qui se relit, et l'applique. Tout ce qui lit ou change le document pour de bon passe par ici ; un clic ou une touche aussi
     void finishLate();
+    // Un trait des Correcteurs, réparé dans un autre fil : l'image garde son aperçu, et son état d'historique suit quand il est
+    // prêt. Un trait des mêmes outils peut commencer sans l'attendre ; il se répare après lui, sur son résultat. Tout le reste
+    // passe par finishLate, qui les attend : annuler, enregistrer ou fermer les trouve dans l'historique.
+    struct Heal {
+        QString label;
+        img::Rect area;                          // ce que l'aperçu et la réparation touchent
+        std::function<void(img::Plane&)> repair; // le calque d'avant le trait devient celui d'après
+    };
+    void startHeal(img::Plane before, Heal heal); // before : si aucun trait n'attend
+    bool healing() const { return heals_ != nullptr; }
+    // Un autre trait des mêmes outils se peint : rien ne change sous lui
+    void holdHeals(bool on);
+    std::function<bool(QObject*, QEvent*)> healChains; // cet appui commence un tel trait
     // Un geste change peut-être ce que suit une carte de Dispersion, un masque dynamique ou un calque lié par propriété : les vues
     // montrent son effet dès qu'il est calculé, dans un autre fil. Sans rien de tel, rien à faire
     void followLinks();
@@ -1609,6 +1622,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // pendant un rendu à part
 
 signals:
+    void healed(); // les traits réparés à part sont dans le calque
     void textViewChanged(); // elle a changé, ou son texte
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
     void pixelsChanged(const QRect& r);
@@ -1824,6 +1838,9 @@ private:
         QString error;
     };
     std::unique_ptr<HistoryLoad> historyLoad_;
+    struct HealQueue;
+    std::unique_ptr<HealQueue> heals_;
+    void finishHeals();
     void finishHistory();
     void watchGestures(); // tant que l'un ou l'autre est en cours
     QString path_, untitled_;

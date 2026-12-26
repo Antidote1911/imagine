@@ -30610,6 +30610,18 @@ Do you want to continue?</translation>
         <source>Nom :</source>
         <translation>Name:</translation>
     </message>
+    <message>
+        <source>Gestionnaire des paramètres prédéfinis…</source>
+        <translation>Preset Manager…</translation>
+    </message>
+    <message>
+        <source>Le jeu « %1 » n&apos;a pas pu être chargé : son fichier est introuvable.</source>
+        <translation>The “%1” set could not be loaded: its file was not found.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être chargé.</source>
+        <translation>“%1” could not be loaded.</translation>
+    </message>
 </context>
 <context>
     <name>ToolState</name>

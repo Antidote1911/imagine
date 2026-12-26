@@ -4,6 +4,7 @@
 #include "pyramid.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace img {
@@ -225,10 +226,79 @@ double brushOutlineWidth(int weight)
     return widths[std::clamp(weight, 0, 3)];
 }
 
+namespace {
+// Le contour des pixels remplis d'une zone de w × h, dont le coin est en (x0, y0) : un point par virage. Là où deux pixels ne se
+// touchent que par un coin, chaque anneau tourne pour rester sur le sien (PhotoCraft, pixel_rings)
+std::vector<std::vector<std::array<int, 2>>> pixelRings(const std::vector<uint8_t>& on, int w, int h, int x0, int y0)
+{
+    constexpr size_t kMaxCorners = 1 << 14;
+    static constexpr int dirs[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}; // est, sud, ouest, nord
+    const auto filled = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && on[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]; };
+    const auto corner = [&](int x, int y) { return static_cast<size_t>(y) * static_cast<size_t>(w + 1) + static_cast<size_t>(x); };
+    std::vector<uint8_t> ways(corner(w, h) + 1); // les côtés qui partent de chaque coin
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (!filled(x, y)) continue;
+            if (!filled(x, y - 1)) ways[corner(x, y)] |= 1;
+            if (!filled(x + 1, y)) ways[corner(x + 1, y)] |= 2;
+            if (!filled(x, y + 1)) ways[corner(x + 1, y + 1)] |= 4;
+            if (!filled(x - 1, y)) ways[corner(x, y + 1)] |= 8;
+        }
+    std::vector<std::vector<std::array<int, 2>>> rings;
+    size_t corners = 0;
+    for (int sy = 0; sy <= h; ++sy)
+        for (int sx = 0; sx <= w; ++sx)
+            while (const unsigned left = ways[corner(sx, sy)]) {
+                const int first = std::countr_zero(left);
+                int x = sx, y = sy, k = first;
+                std::vector<std::array<int, 2>> ring;
+                do {
+                    ways[corner(x, y)] &= static_cast<uint8_t>(~(1u << k));
+                    x += dirs[k][0], y += dirs[k][1];
+                    unsigned here = ways[corner(x, y)];
+                    if (x == sx && y == sy) here |= 1u << first;
+                    const int next = std::popcount(here) == 1 ? std::countr_zero(here) : (k + 1) % 4;
+                    if (!(here >> next & 1)) return {};
+                    if (next != k) ring.push_back({x0 + x, y0 + y});
+                    k = next;
+                } while (x != sx || y != sy || k != first);
+                corners += ring.size();
+                if (corners > kMaxCorners) return {};
+                rings.push_back(std::move(ring));
+            }
+    return rings;
+}
+} // namespace
+
+std::vector<std::vector<std::array<int, 2>>> pencilOutline(const BrushSettings& b, const std::shared_ptr<const DocumentColor>& color)
+{
+    if (!(b.size > 0) || b.size > 500) return {}; // au-delà, l'anneau lisse est à moins d'un pixel des marches
+    BrushSettings s;
+    s.size = b.size;
+    s.hardness = b.hardness;
+    s.tip = b.tip;
+    s.angle = b.angle;
+    s.roundness = b.roundness;
+    s.flipX = b.flipX;
+    s.flipY = b.flipY;
+    s.aliased = true;
+    s.pressureSize = false;
+    Plane plane;
+    if (color) plane.pixels.setColor(color);
+    const int reach = static_cast<int>(std::ceil(b.size * (b.tip ? 0.75f : 0.5f))) + 3;
+    const Rect all{-reach, -reach, 2 * reach, 2 * reach};
+    BrushStroke stroke(plane, s, Rgba8{0, 0, 0, 255}, false, all);
+    const Rect area = stroke.begin(0, 0, 1).united(stroke.finish()).intersected(all);
+    if (area.empty()) return {};
+    std::vector<uint8_t> on(static_cast<size_t>(area.w) * static_cast<size_t>(area.h));
+    for (int y = 0; y < area.h; ++y)
+        for (int x = 0; x < area.w; ++x) on[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = plane.pixels.pixel(area.x + x - plane.x, area.y + y - plane.y).a > 0;
+    return pixelRings(on, area.w, area.h, area.x, area.y);
+}
+
 BrushPointer brushPointer(const BrushPointerState& s)
 {
     if (s.stroking && s.noCursorWhilePainting && !s.onlyCrosshairWhilePainting && !s.capsLock) return BrushPointer::Hidden;
-    const bool pixels = s.aliased || s.block;
     const bool swap = s.capsLock && !s.block && !(s.aliased && s.cursor == PaintingCursor::Precise);
     PaintingCursor cursor = s.cursor;
     if (swap) {
@@ -238,7 +308,7 @@ BrushPointer brushPointer(const BrushPointerState& s)
     if (cursor == PaintingCursor::Precise) return BrushPointer::Precise;
     if (cursor == PaintingCursor::Standard) return BrushPointer::Icon;
     if (s.stroking && s.onlyCrosshairWhilePainting) return BrushPointer::Precise;
-    if (pixels && s.centre) return BrushPointer::Cross;
+    if (s.block && s.centre) return BrushPointer::Cross;
     return cursor == PaintingCursor::FullSizeTip ? BrushPointer::FullRing : BrushPointer::NormalRing;
 }
 

@@ -69,6 +69,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QScopedValueRollback>
+#include <mutex>
 
 namespace {
 // Comme dans Photoshop (et PhotoCraft) : avant une modification que l'arrière-plan ne peut pas recevoir
@@ -340,7 +341,115 @@ void Session::finishHistory()
 void Session::watchGestures()
 {
     qApp->removeEventFilter(this);
-    if (late_ || historyLoad_) qApp->installEventFilter(this);
+    if (late_ || historyLoad_ || heals_) qApp->installEventFilter(this);
+}
+
+struct Session::HealQueue {
+    std::thread thread;
+    std::mutex mutex;
+    uint64_t layer = 0;
+    img::Plane at;                                    // après le dernier trait réparé ; au fil tant qu'il tourne
+    std::vector<Heal> works;                          // sous le verrou, comme la suite
+    std::vector<std::optional<img::TileBuffer>> made; // nul : la mémoire a manqué
+    bool running = false, held = false;
+    std::atomic<bool> drop{false};
+    ~HealQueue()
+    {
+        drop = true;
+        if (thread.joinable()) thread.join();
+    }
+};
+
+void Session::startHeal(img::Plane before, Heal heal)
+{
+    constexpr size_t kMost = 16; // chacun garde le calque d'après lui
+    if (heals_ && heals_->works.size() >= kMost) finishHeals();
+    if (!heals_) {
+        finishLate();
+        heals_ = std::make_unique<HealQueue>();
+        heals_->layer = doc_.activeLayer()->uid;
+        heals_->at = std::move(before);
+        watchGestures();
+    }
+    HealQueue* const q = heals_.get();
+    q->held = false;
+    {
+        const std::lock_guard lock(q->mutex);
+        q->works.push_back(std::move(heal));
+        if (q->running) return;
+        q->running = true;
+    }
+    if (q->thread.joinable()) q->thread.join();
+    q->thread = std::thread([this, q] {
+        for (;;) {
+            const Heal* work = nullptr;
+            Heal copy;
+            {
+                const std::lock_guard lock(q->mutex);
+                if (q->made.size() == q->works.size() || q->drop) {
+                    q->running = false;
+                    break;
+                }
+                copy = q->works[q->made.size()];
+                work = &copy;
+            }
+            std::optional<img::TileBuffer> made;
+            try {
+                img::Plane next = q->at;
+                work->repair(next);
+                q->at = next;
+                made = std::move(next.pixels);
+            } catch (const std::bad_alloc&) {
+            }
+            const std::lock_guard lock(q->mutex);
+            q->made.push_back(std::move(made));
+            if (!q->made.back()) { // la suite partirait d'un mauvais calque : tout se finit sur place
+                q->running = false;
+                break;
+            }
+        }
+        QMetaObject::invokeMethod(this, [this, q] {
+            if (heals_.get() == q) holdHeals(q->held);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Session::holdHeals(bool on)
+{
+    if (!heals_) return;
+    heals_->held = on;
+    bool idle = false;
+    {
+        const std::lock_guard lock(heals_->mutex);
+        idle = !heals_->running;
+    }
+    if (!on && idle) finishHeals();
+}
+
+void Session::finishHeals()
+{
+    if (!heals_) return;
+    const std::unique_ptr<HealQueue> q = std::move(heals_);
+    watchGestures();
+    if (q->thread.joinable()) q->thread.join();
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        img::Layer& layer = doc_.layer(i);
+        if (layer.uid != q->layer) continue;
+        img::Rect area;
+        for (size_t k = 0; k < q->works.size(); ++k) {
+            if (k < q->made.size() && q->made[k]) layer.pixels = std::move(*q->made[k]);
+            else {
+                layer.pixels = q->at.pixels;
+                q->works[k].repair(layer);
+                q->at.pixels = layer.pixels;
+            }
+            area = area.united(q->works[k].area);
+            if (k + 1 == q->works.size() && !area.empty()) emit pixelsChanged(QRect(area.x, area.y, area.w, area.h));
+            commit(q->works[k].label, img::History::Change::PixelEdit);
+        }
+        break;
+    }
+    emit healed();
 }
 
 void Session::purgeStoredHistory()
@@ -11296,6 +11405,7 @@ void Session::launchLate(std::unique_ptr<Late> late)
 void Session::finishLate()
 {
     finishHistory();
+    finishHeals();
     if (!late_) return;
     const std::unique_ptr<Late> late = std::move(late_);
     watchGestures();
@@ -11323,6 +11433,7 @@ void Session::dropLate()
         historyLoad_.reset();
         watchGestures();
     }
+    heals_.reset();
     if (!late_) return;
     late_->cancel = true;
     if (filterRender_) filterRender_->cancel = true; // il l'attend peut-être
@@ -11342,6 +11453,10 @@ Session::~Session()
 // n'attend pas
 bool Session::eventFilter(QObject* watched, QEvent* event)
 {
+    // La fenêtre reçoit l'appui avant le widget qu'il vise, et lui seul sait s'il commence un autre trait
+    if (heals_ && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::TabletPress) &&
+        (!watched->isWidgetType() || (healChains && healChains(watched, event))))
+        return QObject::eventFilter(watched, event);
     switch (event->type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick:

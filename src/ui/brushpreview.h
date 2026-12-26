@@ -53,6 +53,7 @@ struct PaintPlan {
     std::function<std::optional<float>(const img::ToolColor&)> level; // BrushStroke::setComponentLevel
     // Ce que l'outil recopie, à l'endroit du clic. reach : la zone de la destination qui le lira (nullptr : toute)
     std::function<img::PixelSource(const img::Rect* reach)> source;
+    std::function<img::PixelSource(const img::Plane&)> sourceOf;    // Correcteur : la source, lue dans le calque tel qu'il sera alors
     std::function<void(img::BrushStroke&)> dabs;                    // Tampon de motif, « Impressionniste »
     bool replace = false;                                           // BrushStroke::setSource
     QString sourceKey;                                              // ce dont la source dépend, le document mis à part

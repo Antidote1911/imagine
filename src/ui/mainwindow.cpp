@@ -811,9 +811,11 @@ void MainWindow::createBars()
             return;
         }
         // Sans texte : la couleur choisie devient la couleur de premier plan, comme dans Photoshop
+        const bool chosen = tools_.textChange().fields & img::CharPatch::Color; // pas la couleur d'un outil prédéfini
         const QColor color = codedColor(tools_.text.color);
+        if (chosen) tools_.presetTextColor.reset();
         applyTextOptions();
-        if (color != tools_.foreground) {
+        if (chosen && color != tools_.foreground) {
             tools_.foreground = color;
             colorsChanged();
         }
@@ -1941,6 +1943,7 @@ void MainWindow::createDocks()
     shapesDock->toggleView(false);
     // Source de duplication : panneau flottant, fermé par défaut
     cloneSourcePanel_ = new CloneSourcePanel(&tools_);
+    cloneSourcePanel_->resolution = [this] { return currentSession() ? currentSession()->doc().resolution : 72.; };
     connect(cloneSourcePanel_, &CloneSourcePanel::changed, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->update();
     });
@@ -1953,6 +1956,7 @@ void MainWindow::createDocks()
     toolPresetsPanel_->setObjectName(QStringLiteral("toolPresetsPanel"));
     connect(toolPresetsPanel_, &ToolPresetList::chosen, this, &MainWindow::chooseToolPreset);
     connect(toolPresetsPanel_, &ToolPresetList::createRequested, this, &MainWindow::createToolPreset);
+    connect(toolPresetsPanel_, &ToolPresetList::managerRequested, this, [this] { presetManager(PresetManagerDialog::Tools); });
     connect(toolPresetsPanel_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? optionsBar_->askResetTools() : optionsBar_->resetTools(false); });
     ads::CDockWidget* presetsDock = dock("toolPresets", tr("Outils prédéfinis"), toolPresetsPanel_);
     dm_->addDockWidgetFloating(presetsDock);
@@ -6079,6 +6083,7 @@ void MainWindow::colorsChanged()
         tools_.setTextColor(tools_.foreground);
         c->applyTextOptions();
     }
+    if (tools_.foreground != textForeground_) tools_.presetTextColor.reset();
     textForeground_ = tools_.foreground;
     syncTextOptions();
     toolBox_->colorWell()->update();
@@ -10115,9 +10120,10 @@ void MainWindow::migratePresets()
                                               .arg(tools));
 }
 
-void MainWindow::presetManager()
+void MainWindow::presetManager(int kind)
 {
     PresetManagerDialog dialog(this);
+    dialog.setKind(static_cast<PresetManagerDialog::Kind>(kind));
     dialog.exec();
 }
 
@@ -10563,13 +10569,19 @@ void MainWindow::chooseToolPreset(int index)
     if (index < 0 || index >= static_cast<int>(presets.size())) return;
     const ToolPreset p = presets[static_cast<size_t>(index)];
     if (!toolInfo(p.tool).done) return;
+    // Un calque de texte actif garde sa mise en forme : l'outil prédéfini est pour le prochain texte (PhotoCraft #31404)
+    CanvasWidget* canvas = currentCanvas();
+    const bool newText = canvas && !canvas->isEditingText() && canvas->textTarget() && (p.tool == Tool::Type || p.tool == Tool::VerticalType);
+    if (newText) tools_.showTextDefaults(tools_.textDefault.size);
     const QString missing = applyToolOptions(tools_, p.tool, p.options);
+    if (newText) canvas->holdTextPreset();
     tools_.toolPreset = p.name;
     if (p.color) {
         tools_.foreground = *p.color;
         colorsChanged();
     }
     setTool(p.tool);
+    if (ToolState::typeTool(p.tool)) syncTextOptions();
     optionsBar_->refresh();
     brushChanged();
     if (!missing.isEmpty()) statusBar()->showMessage(missing, 8000);
@@ -15925,6 +15937,9 @@ void MainWindow::updateActions()
             "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow", "layer.layerStyle.copyLayerStyle", "select.isolateLayers"};
         for (const char* id : kNeedLayer)
             if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(false);
+        // Suppr ne vise pas toujours le calque : une couche alpha ou le masque temporaire, une note, un tracé
+        const bool note = tools_.tool == Tool::Note && s->selectedNote() >= 0;
+        commands_[QStringLiteral("edit.clear")]->setEnabled((selected && s->alphaTarget() >= 0) || note || currentCanvas()->clearsWorkPath());
     }
     // Calque › Nouveau dans les modes sans calques, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028).
     // Nouveau calque reste actif en Bitmap et Multicouche, où il dit pourquoi il refuse ; les plans de travail d'après

@@ -775,6 +775,19 @@ struct ToolState {
     std::vector<std::string> textChosenAxes; // de même pour les axes de police variable
     img::TextContent textDefault = text; // réglages de l'outil, pour un nouveau texte (la couleur est celle de premier plan)
     bool textIsDefault = true;           // text montre textDefault
+    // Couleur d'un nouveau texte posée par un outil prédéfini Texte : la couleur de premier plan ne change pas, et la prochaine
+    // la remplace (PhotoCraft #31825)
+    std::optional<QColor> presetTextColor;
+    QColor newTextColor() const { return presetTextColor.value_or(foreground); }
+    // Outil prédéfini Texte choisi avec un calque de texte actif : il décrit le prochain texte, pas ce calque. Les réglages
+    // montrés restent ceux de l'outil tant que le calque actif et sa mise en forme ne changent pas (PhotoCraft #31404)
+    struct ChosenType {
+        const void* session = nullptr;
+        uint64_t layer = 0;
+        std::vector<int> selected;
+        img::TextContent text;
+    };
+    std::optional<ChosenType> chosenType;
     // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
     // others : les autres calques de texte choisis ; bottom : le plus bas de tous
     // paragraphs : les octets des paragraphes visés, quand ce ne sont pas ceux des caractères (point d'insertion)

@@ -1146,7 +1146,7 @@ void ToolState::showTextDefaults(float size)
 {
     text = textDefault;
     text.size = size;
-    text.color = toolRgb(foreground, true);
+    text.color = toolRgb(newTextColor(), true);
     text.inks.reset();
     textMixed = {};
     paraMixed = paraChosen = 0;

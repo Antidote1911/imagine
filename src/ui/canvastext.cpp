@@ -1061,8 +1061,29 @@ bool CanvasWidget::textTarget() const
     return l && l->text; // avec tout outil, un masque de texte compris (PhotoCraft)
 }
 
+void CanvasWidget::holdTextPreset()
+{
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    if (text_ || !l || !l->text) return tools_->chosenType.reset();
+    tools_->chosenType = {session_, l->uid, doc.selectedLayers(), *l->text};
+}
+
+bool CanvasWidget::presetForNewText() const
+{
+    const auto& held = tools_->chosenType;
+    if (!held || held->session != session_ || text_) return false;
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    if (!l || !l->text || l->uid != held->layer || doc.selectedLayers() != held->selected) return false;
+    img::TextContent now = *l->text;
+    now.m = held->text.m; // déplacer ou transformer le calque ne change pas sa mise en forme
+    return now == held->text;
+}
+
 const img::Layer* CanvasWidget::newTextModel() const
 {
+    if (presetForNewText()) return nullptr;
     // Un clic de l'outil Texte : calque de texte de point horizontal actif, hors de tout groupe ; du Masque horizontal :
     // calque de texte horizontal (PhotoCraft)
     const img::Document& doc = session_->doc();
@@ -1105,7 +1126,8 @@ void CanvasWidget::showTextOptions()
             p->apply(tools_->text);
             tools_->textShown = tools_->text;
         }
-    } else if (textTarget()) {
+    } else if (textTarget() && !presetForNewText()) {
+        tools_->chosenType.reset();
         showLayerTextOptions(*tools_, session_->doc());
     } else {
         // Un réglage choisi sans calque de texte est celui de l'outil

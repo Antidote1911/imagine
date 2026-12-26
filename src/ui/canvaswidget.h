@@ -282,6 +282,8 @@ public:
     std::optional<spell::Misspelling> spellingAt(QPointF docPos) const;
     void previewTextFamily(const QString& family); // famille vide : rétablir les pixels du document
     void showTextOptions(); // met dans ToolState les réglages du point d'insertion, de la sélection, du calque ou de l'outil
+    bool presetForNewText() const; // l'outil prédéfini Texte choisi passe avant le calque de texte actif (ToolState::chosenType)
+    void holdTextPreset();
     bool textTarget() const; // un texte reçoit les réglages : saisie en cours, ou calque de texte actif
     float newTextSize() const; // corps d'un nouveau texte : celui choisi dans ce document, sinon d'après le zoom
     bool canFormatText() const { return text_ && !text_->mask; }
@@ -1382,6 +1384,21 @@ private:
     bool sampleTargetCursor() const;
     void paintBrushRing(QPainter& painter, const RingKey& ring, QPointF at) const;
     void syncBrushPointer(QPointF pos);
+    // Les pixels que remplirait un clic du Crayon ou de la Gomme en mode Crayon (PhotoCraft #27044), peints dans la vue : ils
+    // avancent par pixels du document. En unités du document ; vide quand ils ne se distinguent pas de l'anneau
+    QPainterPath pencilFootprint(QPointF pos);
+    void setFootprint(QPainterPath path);
+    QRect footprintRect() const;
+    void paintFootprint(QPainter& p) const;
+    QPainterPath footprint_;
+    struct PencilShape {
+        std::weak_ptr<const img::BrushTip> tip;
+        float size = 0, hardness = 0, angle = 0, roundness = 1;
+        bool flipX = false, flipY = false, sampled = false;
+        std::shared_ptr<const img::DocumentColor> color;
+        QPainterPath outline;
+    };
+    std::optional<PencilShape> pencilShape_; // les derniers pixels cherchés
     RingKey ringKey_;
     bool brushPointer_ = false; // le pointeur est celui de la pointe
     bool ringPainted_ = false;
@@ -1676,6 +1693,8 @@ private:
     img::Rect paintStep(float x, float y, float p, const img::PenPose& pose = {});
     void showPaintChange(img::Rect changed);
     void previewHealing();
+    bool healsApart() const;                 // la réparation peut se faire dans un autre fil
+    bool healChains(const QEvent* e) const;  // cet appui commence un trait qui peut suivre ceux qui se réparent encore
     img::Rect applyHealing(img::Plane& target, img::Rect clip, int previewCells);
     void finishPaint(bool commit);
     void paintSegment(float x, float y, float p, const img::PenPose& pose); // prolonge le trait jusqu'à (x, y)
@@ -1698,11 +1717,14 @@ private:
     struct Heal {
         img::Plane before, mask;
         img::PixelSource source; // Correcteur : la source ; Correcteur localisé : l'image lue
+        // La même, lue dans ce calque-là : celui d'après les traits qui se réparent encore ; nulle quand elle dépend de l'image
+        std::function<img::PixelSource(const img::Plane&)> sourceOf{};
         std::optional<img::BrushStroke> coverage;
         bool spot = false;
         bool remove = false; // outil Retirer : le trait peint mask, montré en incrustation
         bool singlePoint = true; // Correcteur localisé : un seul clic peut prolonger un carreau périodique
         img::Rect pending{}, previewed{}; // partie récente du masque, puis pixels à rafraîchir au relâchement
+        QPointF low{1e9, 1e9}, high{-1e9, -1e9}; // l'étendue des points du trait
     };
     QTimer healPreview_;
     std::optional<Heal> heal_;

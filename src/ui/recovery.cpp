@@ -411,7 +411,7 @@ void Recovery::saveNow()
 // Rien d'en cours sur ce document : son contenu est celui de l'état d'historique courant, avec ce qui ne s'y inscrit pas
 bool Recovery::quiet(const Session* s) const
 {
-    if (s->previewing() || s->isTransforming() || w_->forcedSession_ || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
+    if (s->previewing() || s->healing() || s->isTransforming() || w_->forcedSession_ || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
     return std::ranges::none_of(w_->viewsOf(s), [](const CanvasWidget* c) {
         return c->isStroking() || c->isEditingText() || c->isPuppetWarping() || c->isPerspectiveWarping() || c->contentMoveBoxUp();
     });

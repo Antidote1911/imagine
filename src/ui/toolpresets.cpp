@@ -212,6 +212,10 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("textSize"), tools.text.size);
         m.insert(QStringLiteral("textFamily"), QString::fromStdString(tools.text.family));
         m.insert(QStringLiteral("textStyle"), QString::fromStdString(tools.text.style));
+        {
+            const QColor c = tools.newTextColor(); // PhotoCraft #31825
+            m.insert(QStringLiteral("textColor"), QVariantList{c.redF(), c.greenF(), c.blueF(), c.alphaF()});
+        }
         break;
     case Tool::Rectangle:
     case Tool::EllipseShape:
@@ -352,6 +356,10 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
             real(m.value(QStringLiteral("textSize")), size, 0.01, 1296);
             tools.setTextSize(size);
         }
+        // Un outil prédéfini d'avant, sans couleur, ou une couleur abîmée laissent celle du prochain texte
+        if (const auto c = m.value(QStringLiteral("textColor")).toList();
+            c.size() == 4 && std::ranges::all_of(c, [](const QVariant& v) { return v.canConvert<double>() && std::abs(v.toDouble()) <= 1000; }))
+            tools.presetTextColor = QColor::fromRgbF(c[0].toFloat(), c[1].toFloat(), c[2].toFloat(), std::clamp(c[3].toFloat(), 0.f, 1.f));
         break;
     case Tool::Rectangle:
     case Tool::EllipseShape:
@@ -507,7 +515,11 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::Pen: path(), t.autoAddDelete = d.autoAddDelete, t.rubberBand = d.rubberBand, t.pathThickness = d.pathThickness, t.pathColor = d.pathColor; break;
     case Tool::FreeformPen: path(), t.curveFit = d.curveFit; break;
     case Tool::CurvaturePen: path(); break;
-    case Tool::Type: case Tool::VerticalType: case Tool::VerticalTypeMask: case Tool::HorizontalTypeMask: t.text = d.text; break;
+    case Tool::Type: case Tool::VerticalType: case Tool::VerticalTypeMask: case Tool::HorizontalTypeMask:
+        t.text = d.text;
+        t.presetTextColor.reset();
+        t.chosenType.reset();
+        break;
     case Tool::Rectangle: case Tool::EllipseShape: case Tool::Triangle: case Tool::Polygon: case Tool::Star: case Tool::Line: case Tool::CustomShape: {
         const auto custom = t.shape.custom;
         t.shape = d.shape;
@@ -928,6 +940,17 @@ bool ToolPresetList::confirmReplacement()
     return choice == QMessageBox::No || (choice == QMessageBox::Yes && askSaveSet());
 }
 
+// Un jeu refusé : l'alerte le nomme, puis dit pourquoi (PhotoCraft #28406)
+void ToolPresetList::refuse(const QString& title, const QString& path, bool saved, const QString& error)
+{
+    const QString text = saved && !QFileInfo::exists(path)
+        ? tr("Le jeu « %1 » n'a pas pu être chargé : son fichier est introuvable.").arg(QFileInfo(path).completeBaseName())
+        : tr("« %1 » n'a pas pu être chargé.").arg(QFileInfo(path).fileName()) + QLatin1Char('\n') + error;
+    QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+}
+
 void ToolPresetList::askLoadSet(bool replace)
 {
     if (replace && !confirmReplacement()) return;
@@ -938,7 +961,7 @@ void ToolPresetList::askLoadSet(bool replace)
     using Mode = ToolPresetLibrary::Mode;
     QString error;
     if (!ToolPresetLibrary::instance().loadSet(path, replace ? Mode::Replace : Mode::Append, error))
-        QMessageBox::warning(this, title, error);
+        refuse(title, path, false, error);
     else QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
 }
 
@@ -963,7 +986,9 @@ void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path
     auto& lib = ToolPresetLibrary::instance();
     QString error;
     const bool ok = path.isEmpty() ? lib.resetSet(mode, error, set) : lib.loadSet(path, mode, error);
-    if (!ok) QMessageBox::warning(this, title, error);
+    if (ok) return;
+    if (path.isEmpty()) QMessageBox::warning(this, title, error);
+    else refuse(title, path, true, error);
 }
 
 void ToolPresetList::fillMenu(QMenu& menu)
@@ -1020,6 +1045,10 @@ void ToolPresetList::fillMenu(QMenu& menu)
     menu.addSeparator();
     connect(menu.addAction(tr("Réinitialiser l'outil")), &QAction::triggered, this, [this] { emit resetRequested(false); });
     connect(menu.addAction(tr("Réinitialiser tous les outils")), &QAction::triggered, this, [this] { emit resetRequested(true); });
+    menu.addSeparator();
+    auto* manager = menu.addAction(tr("Gestionnaire des paramètres prédéfinis…")); // ouvert sur les outils (PhotoCraft #26023)
+    manager->setObjectName(QStringLiteral("toolPresetManager"));
+    connect(manager, &QAction::triggered, this, &ToolPresetList::managerRequested);
     menu.addSeparator();
     for (const auto set : {Set::PrintSize, Set::TypeSize}) {
         auto* entry = menu.addAction(ToolPresetLibrary::setName(set));

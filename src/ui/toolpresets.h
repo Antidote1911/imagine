@@ -97,11 +97,13 @@ signals:
     void resized();            // sélecteur agrandi ou réduit par son coin
     void resetRequested(bool all); // « Réinitialiser l'outil », « Réinitialiser tous les outils »
     void createRequested();    // « Créer un outil prédéfini »
+    void managerRequested();   // « Gestionnaire des paramètres prédéfinis… »
 
 private:
     void askConvertAll();
     bool askSaveSet();
     void askLoadSet(bool replace);
+    void refuse(const QString& title, const QString& path, bool saved, const QString& error);
     void askResetSet(ToolPresetLibrary::Set set, const QString& path = {});
     bool confirmReplacement();
     ToolState* tools_;

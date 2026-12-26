@@ -1,6 +1,7 @@
 #include "clonesourcepanel.h"
 
 #include "icons.h"
+#include "preferences.h"
 #include "session.h"
 #include "toolstate.h"
 
@@ -14,7 +15,9 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace {
 
@@ -27,6 +30,54 @@ QToolButton* toolButton(const char* icon, const QString& tip, bool checkable)
     b->setAutoRaise(true);
     return b;
 }
+
+// X et Y : la valeur est en pixels ; une longueur se tape avec son unité, que le champ garde ensuite (PhotoCraft #27599)
+class OffsetField : public QDoubleSpinBox {
+public:
+    explicit OffsetField(const std::function<double()>& resolution) : resolution_(resolution) { setDecimals(6); }
+    QString textFromValue(double v) const override
+    {
+        const int digits = unit_ == 0 ? 0 : 3;
+        QString text = locale().toString(v / scale(unit_), 'f', digits);
+        while (digits && text.endsWith(QLatin1Char('0'))) text.chop(1);
+        if (!text.isEmpty() && !text.back().isDigit()) text.chop(1);
+        if (text == QLatin1String("-0")) text = QStringLiteral("0");
+        return text + CropSettings::unitSuffix(unit_);
+    }
+    double valueFromText(const QString& text) const override
+    {
+        // Le texte montré, pas retapé : la valeur exacte, sans l'arrondi de l'affichage
+        if (text == textFromValue(value())) return value();
+        const auto read = parse(text);
+        if (!read) return value();
+        const auto [number, unit] = *read;
+        unit_ = unit;
+        return std::clamp(unit == 0 ? std::round(number) : number * scale(unit), minimum(), maximum());
+    }
+    QValidator::State validate(QString& text, int&) const override { return parse(text) ? QValidator::Acceptable : QValidator::Intermediate; }
+    void stepBy(int steps) override { setValue(value() + steps * scale(unit_)); }
+
+private:
+    double scale(int unit) const { return Preferences::unitPixels(unit, 0, resolution_ ? resolution_() : 72); }
+    std::optional<std::pair<double, int>> parse(const QString& text) const
+    {
+        QString t = text.trimmed().toLower();
+        int unit = unit_;
+        if (t.endsWith(QLatin1String("po"))) t = t.chopped(2) + QLatin1String("in");
+        for (int u = 0; u < 6; ++u)
+            if (const QString suffix = CropSettings::unitSuffix(u).trimmed(); t.endsWith(suffix)) {
+                unit = u;
+                t.chop(suffix.size());
+                break;
+            }
+        bool ok = false;
+        const double v = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        if (!ok || !std::isfinite(v)) return std::nullopt;
+        return std::pair(v, unit);
+    }
+    const std::function<double()>& resolution_;
+    mutable int unit_ = 0;
+};
 
 QDoubleSpinBox* field(double min, double max, int decimals, const QString& suffix, const char* name)
 {
@@ -84,8 +135,15 @@ CloneSourcePanel::CloneSourcePanel(ToolState* tools, QWidget* parent) : QWidget(
     flips->addWidget(flipH_);
     flips->addWidget(flipV_);
     grid->addLayout(flips, 0, 2, 1, 3);
-    x_ = field(-300000, 300000, 0, tr(" px"), "cloneOffsetX");
-    y_ = field(-300000, 300000, 0, tr(" px"), "cloneOffsetY");
+    x_ = new OffsetField(resolution);
+    y_ = new OffsetField(resolution);
+    x_->setObjectName(QStringLiteral("cloneOffsetX"));
+    y_->setObjectName(QStringLiteral("cloneOffsetY"));
+    for (QDoubleSpinBox* f : {x_, y_}) {
+        f->setRange(-300000, 300000);
+        f->setKeyboardTracking(false);
+        f->setFixedWidth(92);
+    }
     width_ = field(-1000, 1000, 1, QStringLiteral(" %"), "cloneWidth");
     height_ = field(-1000, 1000, 1, QStringLiteral(" %"), "cloneHeight");
     angle_ = field(-360, 360, 1, QStringLiteral("°"), "cloneAngle");

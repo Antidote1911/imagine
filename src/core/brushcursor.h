@@ -4,12 +4,15 @@
 #include "magnetic.h"
 #include "color.h"
 
+#include <array>
+#include <memory>
 #include <vector>
 
 namespace img {
 
 struct BrushSettings;
 struct BrushTip;
+struct DocumentColor;
 class Pyramid;
 
 // Contours fermés centrés sur la pointe, en unités du rayon : à 50 % de couverture (Pointe normale), ou autour de tout
@@ -23,6 +26,13 @@ struct SampledTipPlace {
     double dx = 0, dy = 0;
 };
 SampledTipPlace sampledTipPlace(const BrushSettings& b, SampleType sample);
+
+// Les pixels entiers qu'un tampon du Crayon remplit (PhotoCraft #27044), autour de l'origine : anneaux fermés de coins de pixel,
+// les pixels remplis à droite. Posé en (x, y), le tampon remplit les mêmes, décalés de pencilCenter(x) - pencilCenter(0).
+// La forme vient du trait lui-même : pointe, taille, arrondi, angle, retournements et bords mesurés ; ce qui change d'un tampon à
+// l'autre (dynamique, dispersion, texture, forme double) n'y est pas. Vide pour une pointe qui ne remplit rien, de plus de
+// 500 pixels ou trop découpée. color : le format des pixels peints, nul en RVB 8 bits.
+std::vector<std::vector<std::array<int, 2>>> pencilOutline(const BrushSettings& b, const std::shared_ptr<const DocumentColor>& color);
 
 // Lit uniquement les tuiles d'affichage déjà préparées. Le gris du damier est donné de 0 à 255.
 bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double checkerGray);
@@ -55,8 +65,8 @@ struct BrushPointerState {
 };
 // Règles de PhotoCraft (brush_cursor.rs et BrushCursor::painted), dans l'ordre : pas de curseur pendant la peinture ;
 // Verr. maj échange Précis et Pointe normale, et donne la croix précise aux autres réglages, sauf au Carré de la Gomme
-// et, sous Précis, au Crayon et à la Gomme en mode Crayon (#17697) ; seulement la croix pendant la peinture ; une pointe
-// en pixels entiers (Crayon, Carré) dont la croix centrale est demandée ne montre que la croix.
+// et, sous Précis, au Crayon et à la Gomme en mode Crayon (#17697) ; seulement la croix pendant la peinture  ; le Carré
+// dont la croix centrale est demandée ne montre que la croix, le Crayon garde son contour (#27044).
 BrushPointer brushPointer(const BrushPointerState& s);
 
 } // namespace img

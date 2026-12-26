@@ -305,10 +305,21 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     for (auto signal : {&CanvasWidget::viewChanged, &CanvasWidget::transformChanged})
         connect(this, signal, this, [this] { syncObjectFinder(); });
     connect(session_, &Session::layersChanged, this, [this] { syncObjectFinder(); });
+    connect(session_, &Session::healed, this, [this] {
+        // Un trait se peignait par-dessus leurs aperçus : il repart de leur résultat
+        if (!heal_ || heal_->remove || drag_ != Drag::Paint) return;
+        const img::Plane* target = session_->paintTarget();
+        if (!target) return;
+        heal_->before = *target;
+        if (heal_->sourceOf) heal_->source = heal_->sourceOf(heal_->before);
+        if (heal_->spot) return;
+        heal_->pending = heal_->mask.bounds().intersected(session_->doc().bounds());
+        if (!heal_->pending.empty()) healPreview_.start();
+    });
     const auto paintCursor = [this] {
         if (!tools_->painting() && tools_->tool != Tool::MagicEraser) return;
         updateCursorShape();
-        if (tools_->painting()) update(brushCursorRect(lastPos_));
+        if (tools_->painting()) update(brushCursorRect(lastPos_) | footprintRect());
     };
     connect(session_, &Session::historyChanged, this, [this, paintCursor] {
         if (tools_->tool == Tool::HistoryBrush) paintCursor();
@@ -1629,6 +1640,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     else if (hover_ && brushPointer_ && ringPainted_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) {
         paintBrushRing(p, ringKey_, lastPos_); // tenu à jour au début de ce passage
     }
+    if (hover_ && brushPointer_ && !footprint_.isEmpty() && showsBrush() && drag_ != Drag::Pan && !spaceDown_) paintFootprint(p);
     if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() && !session_->symmetryHidden() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
         p.save();
@@ -2101,10 +2113,7 @@ img::BrushPointer CanvasWidget::brushPointerKind() const
     s.block = eraser && tools_->eraserMode == EraserMode::Block;
     s.aliased = tools_->tool == Tool::Pencil || (eraser && tools_->eraserMode == EraserMode::Pencil);
     s.centre = brushTipCentre();
-    const img::BrushPointer kind = img::brushPointer(s);
-    // Une cellule trop petite pour se voir garde ses quatre bras au lieu de la croix
-    if (kind == img::BrushPointer::Cross && !s.block && tools_->strokeBrush().size * zoom_ < paintcursors::kSmallTip) return img::BrushPointer::NormalRing;
-    return kind;
+    return img::brushPointer(s);
 }
 
 void CanvasWidget::paintBrushRing(QPainter& p, const RingKey& ring, QPointF at) const
@@ -2129,6 +2138,60 @@ void CanvasWidget::paintBrushRing(QPainter& p, const RingKey& ring, QPointF at) 
 
 // Le pointeur est le curseur du système tant que sa taille le permet : il suit alors la souris sans attendre l'image
 // suivante. Au-delà, l'anneau est peint dans la vue et le curseur du système disparaît. Jamais les deux ensemble.
+QPainterPath CanvasWidget::pencilFootprint(QPointF pos)
+{
+    const bool eraser = tools_->tool == Tool::Eraser;
+    if (tools_->tool != Tool::Pencil && !(eraser && tools_->eraserMode == EraserMode::Pencil)) return {};
+    // Sous un pixel d'écran par pixel du document, les marches ne se voient pas
+    if (zoom_ * std::min(1.0, viewStretch()) * devicePixelRatioF() < 0.99) return {};
+    const img::BrushSettings& b = eraser ? tools_->eraser : tools_->strokeBrush();
+    const img::PixelFormat format = session_->doc().color.format;
+    const img::Layer* layer = session_->doc().activeLayer();
+    const auto color = session_->grayTarget() ? img::coverageColor(format.sample) : layer ? layer->pixels.color() : nullptr;
+    const PencilShape* held = pencilShape_ ? &*pencilShape_ : nullptr;
+    if (!held || held->tip.lock() != b.tip || held->sampled != bool(b.tip) || held->size != b.size || held->hardness != b.hardness || held->angle != b.angle ||
+        held->roundness != b.roundness || held->flipX != b.flipX || held->flipY != b.flipY || held->color != color) {
+        PencilShape made{b.tip, b.size, b.hardness, b.angle, b.roundness, b.flipX, b.flipY, bool(b.tip), color, {}};
+        for (const auto& ring : img::pencilOutline(b, color)) {
+            made.outline.moveTo(ring.front()[0], ring.front()[1]);
+            for (size_t i = 1; i < ring.size(); ++i) made.outline.lineTo(ring[i][0], ring[i][1]);
+            made.outline.closeSubpath();
+        }
+        pencilShape_ = std::move(made);
+    }
+    const QPointF at = toDoc(pos);
+    const auto step = [&](double v) { return double(img::pencilCenter(v, b.size)) - double(img::pencilCenter(0, b.size)); };
+    return pencilShape_->outline.translated(step(at.x()), step(at.y()));
+}
+
+QRect CanvasWidget::footprintRect() const
+{
+    if (footprint_.isEmpty()) return {};
+    const QRectF box = footprint_.boundingRect();
+    return QRectF(fromDoc(box.topLeft()), fromDoc(box.bottomRight())).normalized().toAlignedRect().adjusted(-4, -4, 4, 4);
+}
+
+void CanvasWidget::setFootprint(QPainterPath path)
+{
+    if (path == footprint_) return;
+    if (!footprint_.isEmpty()) update(footprintRect());
+    footprint_ = std::move(path);
+    if (!footprint_.isEmpty()) update(footprintRect());
+}
+
+void CanvasWidget::paintFootprint(QPainter& p) const
+{
+    // Une vue droite garde chaque côté sur des pixels d'écran entiers
+    const double ratio = devicePixelRatioF();
+    QPainterPath shown = footprint_;
+    for (int i = 0; i < shown.elementCount(); ++i) {
+        QPointF at = fromDoc({shown.elementAt(i).x, shown.elementAt(i).y});
+        if (!viewTransformed()) at = {(std::floor(at.x() * ratio) + 0.5) / ratio, (std::floor(at.y() * ratio) + 0.5) / ratio};
+        shown.setElementPositionAt(i, at.x(), at.y());
+    }
+    paintcursors::paintRing(p, shown, ringKey_.halo, ringKey_.dark);
+}
+
 void CanvasWidget::syncBrushPointer(QPointF pos)
 {
     // « Choisir un objet » s'allume et s'éteint dans la barre d'options, ou seul après un objet : la pointe suit
@@ -2136,12 +2199,13 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
         updateCursorShape();
         return;
     }
-    if (!brushPointer_) return;
+    if (!brushPointer_) return setFootprint({});
     if (drag_ == Drag::BrushResize) {
         // L'aperçu de la taille est peint à l'endroit de l'appui ; le Pinceau montre à côté la flèche du système, les autres
         // outils la cachent (PhotoCraft #25363)
         const Qt::CursorShape shape = tools_->tool == Tool::Brush ? Qt::ArrowCursor : Qt::BlankCursor;
         if (cursor().shape() != shape) setCursor(shape);
+        setFootprint({});
         ringKey_ = {};
         return;
     }
@@ -2153,6 +2217,7 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
     if (target || (kind != img::BrushPointer::NormalRing && kind != img::BrushPointer::FullRing)) {
         // Icône, croix ou rien : toujours un curseur du système, sans rapport avec la taille de la pointe
         key.tool = static_cast<int>(tools_->tool);
+        setFootprint({});
         if (ringKey_ == key) return;
         if (std::exchange(ringPainted_, false)) update(); // l'anneau peint dans la vue s'en va
         if (target) setCursor(paintcursors::sampleTarget(key.ratio));
@@ -2165,13 +2230,19 @@ void CanvasWidget::syncBrushPointer(QPointF pos)
     }
     updateBrushTone(pos);
     key.halo = img::brushOutlineWidth(extras_.prefs.brushTipOutline);
-    key.outline = brushCursorOutline(key.diameter, kind == img::BrushPointer::FullRing, key.halo, key.extent, key.small);
+    const bool pencil = tools_->tool == Tool::Pencil || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Pencil);
+    QPainterPath pixels = pencilFootprint(pos);
+    // Le pointeur du Crayon n'est que sa croix : ses pixels, dans la vue, avancent d'un pixel entier à la fois
+    if (pixels.isEmpty()) key.outline = brushCursorOutline(key.diameter, kind == img::BrushPointer::FullRing, key.halo, key.extent, key.small);
     const QTransform view = viewRotation();
     key.view = QTransform(view.m11(), view.m12(), view.m21(), view.m22(), 0, 0);
     key.dark = darkBrushCursor_;
     key.mark = brushCursorMark();
-    key.centre = brushTipCentre();
-    if (ringKey_ == key) return;
+    key.centre = pencil || brushTipCentre();
+    const bool same = ringKey_ == key;
+    if (!same) ringKey_.halo = key.halo, ringKey_.dark = key.dark;
+    setFootprint(std::move(pixels));
+    if (same) return;
     const QRectF box = key.view.map(key.outline).boundingRect();
     const double marks = key.small ? key.extent + paintcursors::kSmallTipGap + paintcursors::kSmallTipArm : 5.0;
     const int half = static_cast<int>(std::ceil(std::max({-box.left(), box.right(), -box.top(), box.bottom(), marks}))) + 3;
@@ -4540,6 +4611,7 @@ std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const 
         // Motif répété depuis l'origine du document (« Aligné ») ou depuis le début du trait
         const img::PatternPlacement place{.x = aligned ? 0 : std::floor(docPos.x()), .y = aligned ? 0 : std::floor(docPos.y())};
         plan.source = patternInk(tools_->pattern, place, destination.pixels.color(), mask, quiet, &plan.sourceKey);
+        plan.sourceOf = [source = plan.source](const img::Plane&) { return source(nullptr); };
     } else {
         const QPointF off = aligned && kept ? *kept : docPos - *slot.source, anchor = *slot.source + off;
         if (offset) *offset = off;
@@ -4562,6 +4634,8 @@ std::optional<PaintPlan> CanvasWidget::clonePlan(const img::Layer& layer, const 
             const img::Rect from = cloneReach(how, anchor, *reach);
             return cloneMapping(read(&from), how, anchor);
         };
+        if (sourceSession != session_) plan.sourceOf = [source = plan.source](const img::Plane&) { return source(nullptr); };
+        else if (sample == CloneSample::Current) plan.sourceOf = [how, anchor](const img::Plane& p) { return cloneMapping(PixelReader::of(p), how, anchor); };
         if (quiet) {
             const auto m = slot.matrix();
             plan.sourceKey = QStringLiteral("%1/%2/%3/%4/").arg(quintptr(sourceSession)).arg(sourceSession->changes()).arg(int(sample)).arg(ignoreAdjustments) +
@@ -4877,7 +4951,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             removeLive();
             img::BrushSettings shape = tools_->remove.brush;
             shape.mode = img::BlendMode::Normal;
-            heal_.emplace(Heal{img::Plane{}, img::Plane{}, {}, std::nullopt, false, true});
+            heal_.emplace(Heal{img::Plane{}, img::Plane{}, {}, {}, std::nullopt, false, true});
             strokeErases_ = false;
             stroke_.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds());
             drag_ = Drag::Paint;
@@ -4890,7 +4964,10 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         PixelReader sample = allLayers ? session_->imageSampler() : PixelReader::of(*destination);
         img::BrushSettings shape = sh.brush;
         shape.mode = img::BlendMode::Normal;
-        heal_.emplace(Heal{*destination, img::Plane{}, std::move(sample), std::nullopt, true, false});
+        session_->holdHeals(true);
+        heal_.emplace(Heal{*destination, img::Plane{}, std::move(sample), {}, std::nullopt, true, false});
+        heal_->low = heal_->high = docPos;
+        if (!allLayers) heal_->sourceOf = [](const img::Plane& p) { return PixelReader::of(p); };
         heal_->coverage.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
         heal_->coverage->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_);
         img::BrushSettings preview = shape;
@@ -4921,7 +4998,9 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         strokeLabel_ = healing ? tr("Correcteur") : tr("Tampon de duplication");
         if (healing) {
             // Le pinceau ne peint que la couverture. L’aperçu et le raccord final lisent la même source figée.
-            heal_.emplace(Heal{*destination, img::Plane{}, plan->source(nullptr), std::nullopt});
+            session_->holdHeals(true);
+            heal_.emplace(Heal{*destination, img::Plane{}, plan->source(nullptr), plan->sourceOf, std::nullopt});
+            heal_->low = heal_->high = docPos;
             stroke_.emplace(heal_->mask, brush, plan->color, false, session_->doc().bounds(), session_->doc().selection());
         } else {
             stroke_.emplace(*destination, brush, plan->color, false, session_->doc().bounds(), session_->doc().selection());
@@ -5330,8 +5409,31 @@ void CanvasWidget::previewHealing()
     if (!changed.empty()) session_->notifyPixels(toQRect(changed));
 }
 
+bool CanvasWidget::healsApart() const
+{
+    // Une petite réparation ne se sent pas ; une action enregistrée ou jouée attend chaque étape
+    constexpr double kSmall = 128 * 128;
+    if (session_->healing() || !heal_->sourceOf) return heal_->sourceOf != nullptr;
+    const double size = heal_->spot ? tools_->spotHeal.brush.size : tools_->heal.brush.size;
+    const QSizeF reach(heal_->high.x() - heal_->low.x() + size, heal_->high.y() - heal_->low.y() + size);
+    return reach.width() * reach.height() > kSmall && !session_->grayTarget() && !recorder::on() && !playedMs_;
+}
+
+bool CanvasWidget::healChains(const QEvent* e) const
+{
+    const Tool t = tools_->tool;
+    if (drag_ != Drag::None || spaceDown_ || session_->grayTarget() || recorder::on() || static_cast<const QSinglePointEvent*>(e)->button() != Qt::LeftButton ||
+        (static_cast<const QInputEvent*>(e)->modifiers() & ~Qt::KeypadModifier))
+        return false;
+    if (e->type() == QEvent::TabletPress && static_cast<const QTabletEvent*>(e)->pointerType() == QPointingDevice::PointerType::Eraser) return false;
+    if (t == Tool::SpotHealing) return !tools_->spotHeal.allLayers;
+    // La source prise dans l'image composée dépend du trait qui se répare
+    return t == Tool::Healing && (tools_->heal.usePattern || tools_->heal.sample == CloneSample::Current || tools_->clone.slot().owner != session_);
+}
+
 void CanvasWidget::finishPaint(bool commit)
 {
+    const auto freed = qScopeGuard([this] { session_->holdHeals(false); });
     diagnostics::record("paint.finish", session_, tools_);
     const auto endPaint = qScopeGuard([this] { diagnostics::record("paint.end", session_, tools_); });
     dropTail();
@@ -5389,23 +5491,47 @@ void CanvasWidget::finishPaint(bool commit)
             cloneOffset_.reset();
             return;
         }
+        const img::Layer* layer = session_->doc().activeLayer();
+        const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
+        const img::Rect bounds = session_->doc().bounds();
+        // Tout ce qu'il faut pour réparer le calque d'avant le trait, dans ce fil ou un autre
+        std::function<void(img::Plane&, const img::PixelSource&)> repair;
+        img::Rect area = heal_->mask.bounds().intersected(bounds);
         if (heal_->spot) {
-            const img::Layer* layer = session_->doc().activeLayer();
-            const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
             const SpotHealSettings& sh = tools_->spotHeal;
             const img::BlendMode mode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-            // L'aperçu du trait s'efface, valeurs exactes comprises
-            const img::Rect all = heal_->mask.bounds().intersected(session_->doc().bounds());
-            target->pixels = heal_->before.pixels;
-            img::spotHeal(*target, heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
-                          session_->doc().bounds(), heal_->singlePoint);
-            session_->notifyPixels(toQRect(all));
+            repair = [mask = heal_->mask, type = sh.type, size = sh.brush.size, mode, replace = sh.replace, keepAlpha, bounds, one = heal_->singlePoint](img::Plane& p, const img::PixelSource& source) {
+                const img::Plane before = p;
+                img::spotHeal(p, before, mask, source, type, size, mode, replace, keepAlpha, bounds, one);
+            };
         } else {
-            // Le raccord définitif repart intégralement des pixels d’origine, même en 16 et 32 bits.
-            if (!heal_->previewed.empty()) target->pixels = heal_->before.pixels;
-            const auto changed = applyHealing(*target, session_->doc().bounds(), 0);
-            session_->notifyPixels(toQRect(changed.united(heal_->previewed)));
+            const HealSettings& h = tools_->heal;
+            const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
+            repair = [mask = heal_->mask, mode, replace = h.replace, keepAlpha, bounds](img::Plane& p, const img::PixelSource& source) {
+                const img::Plane before = p;
+                img::healStroke(p, before, mask, source, mode, replace, keepAlpha, bounds, 0);
+            };
+            area = area.united(heal_->previewed);
         }
+        if (commit && healsApart()) {
+            // L'aperçu reste à l'écran jusqu'au résultat, et le trait suivant n'attend pas
+            session_->healChains = [this](QObject* watched, QEvent* e) { return watched == this && healChains(e); };
+            session_->startHeal(std::move(heal_->before), {strokeLabel_, area, [repair, sourceOf = heal_->sourceOf](img::Plane& p) { repair(p, sourceOf(p)); }});
+            heal_.reset();
+            if (cloneOffset_) update();
+            cloneOffset_.reset();
+            recordTape();
+            return;
+        }
+        if (session_->healing()) { // celui-ci suit leur résultat
+            session_->finishLate();
+            heal_->before = *target;
+            if (heal_->sourceOf) heal_->source = heal_->sourceOf(heal_->before);
+        }
+        // Le raccord définitif repart intégralement des pixels d'origine, valeurs exactes comprises.
+        target->pixels = heal_->before.pixels;
+        repair(*target, heal_->source);
+        session_->notifyPixels(toQRect(area));
         heal_.reset();
     }
     if (cloneOffset_) update();
@@ -5432,6 +5558,10 @@ void CanvasWidget::finishPaint(bool commit)
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
     const img::Rect changed = mixer_ ? mixerStep([=](img::MixerStroke& m) { return m.lineTo(x, y, p, pose); }) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : eachStroke([&](img::BrushStroke& s) { return s.lineTo(x, y, p, pose); });
+    if (heal_) {
+        heal_->low = {std::min<double>(heal_->low.x(), x), std::min<double>(heal_->low.y(), y)};
+        heal_->high = {std::max<double>(heal_->high.x(), x), std::max<double>(heal_->high.y(), y)};
+    }
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
         heal_->coverage->lineTo(x, y, p, pose);

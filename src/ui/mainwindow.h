@@ -540,7 +540,7 @@ public:
     void definePattern();
     void defineBrushPreset();
     void migratePresets(); // Edition › Paramètres prédéfinis › Migrer les paramètres prédéfinis
-    void presetManager(); // Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis…
+    void presetManager(int kind = 0); // PresetManagerDialog::Kind ; Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis…
     void chooseToolPreset(int index);  // l'outil et ses options ; sa couleur avec « Inclure la couleur »
     void createToolPreset();           // boîte « Nouvel outil prédéfini »
     QString toolPresetName_;           // tests : nom donné sans ouvrir la boîte

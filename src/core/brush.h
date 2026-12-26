@@ -200,6 +200,8 @@ constexpr float kBlockEdgeAtOneThird = 47.0f + 1.0f / 1024.0f;
 // Côté du carré à un zoom donné (points d'écran par pixel du document) : 16 / zoom, sauf aux 33,33 % et 66,67 % d'un écran
 // sans mise à l'échelle, où il suit la mesure (47, puis 23 ou 24 pixels selon la position)
 float blockEdge(double zoom, double displayScale);
+// Le centre sur la grille d'un tampon du Crayon posé en v : le milieu du pixel pour un diamètre impair, un coin pour un pair
+float pencilCenter(double v, float diameter);
 
 // La forme suit la mesure des Bords humides de PhotoCraft (#17316, #17439) : pointe ronde simple, sans dynamique ni réglage
 // qui change sa couverture

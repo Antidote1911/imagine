@@ -247,6 +247,44 @@ private:
     }
 };
 
+// Un champ vidé puis validé garde sa valeur, et une alerte le dit (PhotoCraft #28397). Qt rétablit la valeur sans rien dire :
+// le vide se voit avant lui, à Entrée ou à la perte du clavier
+class EmptiedAlert : public QObject {
+public:
+    EmptiedAlert(QAbstractSpinBox* box, bool previous) : QObject(box), box_(box), previous_(previous) { box->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        const auto key = e->type() == QEvent::KeyPress ? static_cast<QKeyEvent*>(e)->key() : 0;
+        if (key != Qt::Key_Return && key != Qt::Key_Enter && e->type() != QEvent::FocusOut) return false;
+        const auto* whole = qobject_cast<QSpinBox*>(box_);
+        const auto* real = qobject_cast<QDoubleSpinBox*>(box_);
+        if (!box_->isVisible() || !(whole ? whole->cleanText() : real->cleanText()).trimmed().isEmpty()) return false;
+        QLocale locale;
+        locale.setNumberOptions(QLocale::OmitGroupSeparator);
+        const auto number = [&](double v) { return locale.toString(v, 'g', 12); };
+        const char* text = !whole   ? "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée."
+                         : previous_ ? "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie."
+                                     : "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.";
+        const QString message = QCoreApplication::translate("OptionsBar", text)
+                                    .arg(number(whole ? whole->minimum() : real->minimum()), number(whole ? whole->maximum() : real->maximum()));
+        QTimer::singleShot(0, box_, [box = box_, message] {
+            auto* alert = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), message, QMessageBox::Ok, box->window());
+            alert->setAttribute(Qt::WA_DeleteOnClose);
+            alert->setObjectName(QStringLiteral("emptiedFieldAlert"));
+            alert->open();
+        });
+        if (whole) const_cast<QSpinBox*>(whole)->setValue(whole->value()); // le champ montre de nouveau sa valeur : une seule alerte
+        else const_cast<QDoubleSpinBox*>(real)->setValue(real->value());
+        return false;
+    }
+
+private:
+    QAbstractSpinBox* box_;
+    bool previous_;
+};
+
 QSpinBox* percent(int value, bool enabled = true)
 {
     auto* s = new PercentSpin;
@@ -758,6 +796,10 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     if (!history && !stamp) { // PhotoCraft : ni lissage ni symétrie dans la barre du Tampon de motif
         l->addWidget(new QLabel(tr("Lissage :")));
         smoothingControls(l, QStringLiteral("smoothing"), [settings] { return settings; });
+        if (settings == &tools_->brush) { // le Pinceau seul (PhotoCraft #28397)
+            new EmptiedAlert(page.flow, false);
+            new EmptiedAlert(w->findChild<QSpinBox*>(QStringLiteral("smoothing")), false);
+        }
     }
     if (tool == Tool::Brush || pencil) l->addWidget(angleField([settings] { return settings; }));
     if (eraser) { // l'angle, vide et grisé en Carré (PhotoCraft #25423)
@@ -2056,6 +2098,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         tools_->shape.strokeWidth = v;
         emit shapeStrokeChanged(StrokeChange::Width);
     });
+    new EmptiedAlert(page.strokeWidth, false);
     so->addWidget(page.strokeWidth);
     // Type du contour : les trois traits prédéfinis, l'alignement, les extrémités et les angles
     page.strokeType = new QToolButton;
@@ -2382,6 +2425,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         l->addWidget(radiusIcon);
         page.radius = spin(QStringLiteral("shapeRadius"), 0, 10000, tr(" px"));
         page.radius->setDecimals(3); // PhotoCraft #28399
+        if (tool == Tool::Rectangle) new EmptiedAlert(page.radius, false);
         l->addWidget(page.radius);
     }
     if (tool == Tool::Polygon || tool == Tool::Star) {
@@ -2393,6 +2437,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         page.sides->setObjectName(QStringLiteral("shapeSides"));
         page.sides->setRange(3, tool == Tool::Star ? 20 : 100); // une étoile a de 3 à 20 branches
         connect(page.sides, &QSpinBox::valueChanged, this, [this] { readShapePages(); });
+        if (tool == Tool::Polygon) new EmptiedAlert(page.sides, true);
         l->addWidget(page.sides);
     }
     if (tool == Tool::CustomShape) {
@@ -2420,6 +2465,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
     if (tool == Tool::Line) {
         l->addWidget(new QLabel(tr("Épaisseur :")));
         page.weight = spin(QStringLiteral("shapeWeight"), 1, 1000, tr(" px"));
+        new EmptiedAlert(page.weight, false);
         page.weight->setDecimals(3);
         l->addWidget(page.weight);
     }
