@@ -535,7 +535,13 @@ public:
     // ailleurs. Après une nouvelle conversion en Couleurs indexées, l'arrière-plan de la source peint celui du document :
     // chaque pixel garde son entrée et en prend la couleur dans la table actuelle (PhotoCraft #17840). remapped le dit.
     std::shared_ptr<const img::IndexedSource> historyIndexedSource(bool erase, bool* remapped = nullptr) const;
-    bool historyHasActiveLayer() const { return historyPaintSource(true) != nullptr; }
+    bool historyHasActiveLayer() const
+    {
+        // Les pixels d'un document passé en Bitmap ne reviennent pas d'une source d'un autre mode (PhotoCraft #27167)
+        const auto bitmap = img::ColorMode::Bitmap;
+        if (!grayTarget() && doc_.color.format.mode == bitmap && history_.hasSource() && history_.sourceFormat().mode != bitmap) return false;
+        return historyPaintSource(true) != nullptr;
+    }
     // Le calque de la source d'historique qui peint layer : le même calque ; à défaut, sur les pixels du calque, le seul
     // calque d'une source qui n'en a qu'un (PhotoCraft #12620) : toujours pour Effacer de l'historique, pour la Forme
     // d'historique (et l'artistique) quand ce calque est un calque de pixels et que la source a le mode et la profondeur
@@ -728,10 +734,16 @@ public:
     bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
     // Couleur que pose le Crayon : sur le masque d'un calque, une couche alpha ou en mode Masque, le gris de pencilMaskGray, à
     // la précision du document ; ailleurs (masque de groupe ou filtrant, ton direct), targetColor
+    // La couleur d'arrière-plan telle que la Gomme la peint, sur un masque (gray) ou sur des pixels qui gardent leur opacité
+    img::ToolColor eraserColor(const img::ToolColor& c) const;
     bool pencilMaskTarget() const;
     img::ToolColor pencilColor(const img::ToolColor& c) const;
     // La même, sur pencilMaskTarget, sans plus rien lire de la session : un autre fil peut l'appeler
     std::function<img::ToolColor(const img::ToolColor&)> pencilMaskColors() const;
+    // La seule couche de couleur ciblée d'un calque, sinon -1. Le Crayon y écrit un niveau de gris : en RVB la couleur de
+    // pencilComponentColors, en CMJN et en Lab la valeur d'img::pencilComponentLevel (PhotoCraft #17566, #28557)
+    int singleComponent() const;
+    std::function<img::ToolColor(const img::ToolColor&)> pencilComponentColors() const;
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
     img::ToolColor docColor(const img::ToolColor& c) const; // ses valeurs mêmes en 32 bits

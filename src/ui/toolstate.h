@@ -148,6 +148,13 @@ inline img::BrushSettings penBrush(float size, float hardness, float smoothing =
     b.shapeDynamics.roundness.minimum = 0.25f;
     return b;
 }
+// Le Pinceau et la Gomme partent aussi d'une Échelle d'inclinaison de 200 % (PhotoCraft #28527)
+inline img::BrushSettings tiltBrush(float size, float hardness, float smoothing = 0.1f)
+{
+    img::BrushSettings b = penBrush(size, hardness, smoothing);
+    b.shapeDynamics.tiltScale = 2;
+    return b;
+}
 inline img::BrushSettings mixerStartBrush()
 {
     img::BrushSettings b = startBrush(35, 0);
@@ -585,8 +592,8 @@ struct ToolState {
     const img::Pattern& stampPattern() const { return patternStampPattern ? *patternStampPattern : pattern; }
     bool patternAligned = true, patternImpressionist = false;
     int patternScale = 100, patternAngle = 0; // % (1 à 1000) et degrés (−180 à 180)
-    img::BrushSettings brush = penBrush(13, 0); // chaque outil garde ses réglages
-    img::BrushSettings eraser = penBrush(13, 1, 0); // gomme : sans lissage au départ
+    img::BrushSettings brush = tiltBrush(13, 0); // chaque outil garde ses réglages
+    img::BrushSettings eraser = tiltBrush(13, 1, 0); // gomme : sans lissage au départ
     img::BrushSettings pencil = pencilStartBrush();
     bool autoErase = false;            // crayon : « Effacement automatique »
     bool ignoreSymmetry = false; // Contour du tracé : sans la symétrie de peinture du document (Session::symmetry)

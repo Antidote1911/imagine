@@ -11956,7 +11956,7 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(past, 12));
         QVERIFY(d.layer(0).pixels.pixel(int(past), 12) == was);
 
-        // Flux réduit : un clic simple l'ignore, un trait garde le mélange
+        // Un flux réduit est ignoré, au clic comme dans un trait (PhotoCraft #27100)
         w.tools().historyBrush.opacity = 1;
         w.tools().historyBrush.flow = 0.1f;
         w.tools().historyBrush.smoothing.amount = 0;
@@ -11969,7 +11969,8 @@ private slots:
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(past, 12));
         QTest::mouseMove(canvas, at(past + 6, 12));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(past + 6, 12));
-        QVERIFY(d.layer(0).pixels.pixel(int(past), 12) != (img::Rgba8{0, 255, 0, 255}));
+        QCOMPARE(int(d.color.indices->at(int(past), 12)), 1);
+        QCOMPARE(int(d.color.indices->at(int(past) + 6, 12)), 1);
         s->undo();
 
         // Deux entrées de la même couleur restent distinctes : panneau Informations, PNG et GIF
@@ -49605,6 +49606,45 @@ private slots:
         QCOMPARE(combination->currentText(), QStringLiteral("Humide, mélange important"));
     }
 
+
+    // Le Crayon sur une seule couche de couleur : un niveau de gris, les autres couches intactes (PhotoCraft #28557)
+    void pencilOneComponent()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        for (const auto& [mode, sample, level] : {std::tuple{img::ColorMode::Rgb, img::SampleType::U8, 102 / 255.0}, {img::ColorMode::Rgb, img::SampleType::U16, 26162 / 65535.0},
+                                                 {img::ColorMode::Rgb, img::SampleType::F32, 0.3992}, {img::ColorMode::Lab, img::SampleType::U16, 26162 / 65280.0}}) {
+            CanvasWidget* canvas = w.newDocument(40, 40, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            if (sample != img::SampleType::U8) QVERIFY(img::convertDepth(d, sample, false, "Fond", "Fond"));
+            if (mode != img::ColorMode::Rgb) QVERIFY(img::convertMode(d, mode, false, "Fond"));
+            s->commit(QStringLiteral("Mode"));
+            const auto px = [&] {
+                std::array<float, 5> v{};
+                const std::shared_ptr<const img::DocumentColor> c = d.layer(0).pixels.color();
+                if (c) img::readNative(d.layer(0).pixels, *c, {20, 20, 1, 1}, v.data());
+                else {
+                    const img::Rgba8 p = d.layer(0).pixels.pixel(20, 20);
+                    v = {float(p.r) / 255, float(p.g) / 255, float(p.b) / 255, 1, 0};
+                }
+                return v;
+            };
+            const auto was = px();
+            s->selectChannel(1, false);
+            w.setTool(Tool::Pencil);
+            w.tools().pencil = {.size = 9, .hardness = 1};
+            w.tools().pencil.smoothing.amount = 0;
+            w.tools().foreground = QColor(30, 120, 200);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20.5, 20.5}).toPoint());
+            const auto now = px();
+            QVERIFY2(std::abs(now[1] - level) < 2e-4, qPrintable(QStringLiteral("%1 au lieu de %2").arg(now[1]).arg(level)));
+            QVERIFY(now[0] == was[0] && now[2] == was[2]);
+        }
+    }
     void adjustmentBrush()
     {
         MainWindow w;

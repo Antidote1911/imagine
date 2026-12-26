@@ -4469,9 +4469,16 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
     // couleurs choisies, puis chaque résultat prend ce gris (PhotoCraft #28555, #28556)
     const bool pencil = tools_->tool == Tool::Pencil && !erases, pencilMask = pencil && session_->pencilMaskTarget();
-    const bool dynamicGray = pencilMask && tools_->strokeBrush().colorDynamics.enabled;
-    const auto targetOf = [this, pencil](const QColor& c) { return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c)); };
-    img::ToolColor color = targetOf(erases && mask ? tools_->background : tools_->foreground);
+    // Une seule couche de couleur : le Crayon y met aussi un niveau de gris, sauf avec l'effacement automatique (#28557)
+    const int component = pencil && !tools_->autoErase ? session_->singleComponent() : -1;
+    const bool componentGray = component >= 0 && session_->doc().color.format.mode == img::ColorMode::Rgb;
+    const bool dynamicGray = (pencilMask || componentGray) && tools_->strokeBrush().colorDynamics.enabled;
+    const bool rawColors = (pencilMask || component >= 0) && tools_->strokeBrush().colorDynamics.enabled;
+    const auto targetOf = [this, pencil, componentGray](const QColor& c) {
+        if (componentGray) return session_->pencilComponentColors()(toToolColor(c));
+        return pencil ? session_->pencilColor(toToolColor(c)) : session_->targetColor(toToolColor(c));
+    };
+    img::ToolColor color = erases && mask ? session_->eraserColor(toToolColor(tools_->background)) : targetOf(tools_->foreground);
     bool toBackground = false;
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
@@ -4502,8 +4509,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     }
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     const bool keepAlpha = !mask && layer.transparencyLocked();
-    const img::ToolColor paint = keepAlpha && erases ? session_->docColor(toToolColor(tools_->background))
-                                 : dynamicGray             ? toToolColor(toBackground ? tools_->background : tools_->foreground)
+    const img::ToolColor paint = keepAlpha && erases ? session_->eraserColor(toToolColor(tools_->background))
+                                 : rawColors               ? toToolColor(toBackground ? tools_->background : tools_->foreground)
                                                            : color;
     // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
     img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
@@ -4517,7 +4524,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         brush.square = true;
         brush.size = img::blockEdge(zoom_, devicePixelRatioF());
         brush.pressureSize = brush.pressureFlow = false;
-        brush.spacing = std::max(0.01f, 1 / brush.size); // pixel par pixel : bords droits, carré entier au bout (#17666)
+        // Pixel par pixel : bords droits, carré entier au bout (#17666) ; sous un pixel, un pixel d'écran (#28498)
+        brush.spacing = brush.size < 1 ? 1.0f / 16 : std::max(0.01f, 1 / brush.size);
     }
     // Couleurs indexées, table sans entrée transparente : la gomme qui peint l'arrière-plan est un interrupteur à 50 %
     // d'opacité, à bord net et sans lissage (sinon les bords prendraient d'autres entrées de la table) ; flux sous 100 %
@@ -4525,7 +4533,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     const img::DocumentColor& dc = session_->doc().color;
     if (erases && keepAlpha && !history && tools_->eraserMode != EraserMode::Block && dc.format.mode == img::ColorMode::Indexed && dc.table &&
         dc.table->transparent < 0 && brush.flow >= 1) {
-        brush.opacity = brush.opacity < 0.5f ? 0.0f : 1.0f;
+        brush.selectionSwitch = std::exchange(brush.opacity, 1.0f);
         brush.hardness = 1;
         brush.aliased = true;
     }
@@ -4536,6 +4544,9 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         const bool unmeasured = brush.mode == img::BlendMode::Dissolve || (bitmap && (brush.mode == img::BlendMode::Darken || brush.mode == img::BlendMode::Lighten));
         brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
     }
+    // L'opacité du Crayon va par pas de 1/255 à toute profondeur : 50 % vaut 128/255 (PhotoCraft #28565) ; un interrupteur la
+    // compare telle quelle
+    if (pencil && !brush.opacitySwitch) brush.opacity = std::round(brush.opacity * 255) / 255;
     // Pinceau dans les mêmes modes : Produit (et Obscurcir et Derrière en Couleurs indexées) peint comme Normal, et le trait
     // agit au seuil de 50 % (PhotoCraft #17602, #17604, #19259)
     if (tools_->tool == Tool::Brush && !erases && !mask && session_->allColorsTargeted() &&
@@ -4546,32 +4557,27 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         img::thresholdBrush(brush);
     }
     // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
-    // pixels entiers de la source au-dessus. Un clic simple ignore un flux sous 100 % ; un trait garde alors le mélange, faute
-    // de mesure (PhotoCraft #17837)
-    std::optional<img::BrushSettings> whole;
+    // pixels entiers de la source au-dessus. Le flux est ignoré, au clic comme dans un trait (PhotoCraft #17837, #27100)
     if (history && !erases && !mask && brush.mode != img::BlendMode::Dissolve &&
         (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
-        whole = brush;
-        whole->aliased = true;
-        whole->hardness = 1;
-        whole->opacitySwitch = true;
-        if (brush.flow >= 1) brush = *std::exchange(whole, std::nullopt);
-        else whole->flow = 1;
+        brush.aliased = brush.opacitySwitch = true;
+        brush.hardness = brush.flow = 1;
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = seed;
-    brush.background = dynamicGray ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
+    brush.background = rawColors ? toToolColor(tools_->background) : session_->targetColor(toToolColor(tools_->background));
     PaintPlan plan;
-    if (whole) {
-        whole->seed = brush.seed;
-        whole->background = brush.background;
-        plan.click = std::move(whole);
-    }
     plan.color = paint;
     plan.erase = erases && !mask && !keepAlpha && !history;
     plan.keepAlpha = keepAlpha;
     plan.lab8 = pencil && !mask && session_->allColorsTargeted();
-    if (dynamicGray) plan.target = session_->pencilMaskColors();
+    if (dynamicGray) plan.target = componentGray ? session_->pencilComponentColors() : session_->pencilMaskColors();
+    if (component >= 0 && !componentGray) {
+        plan.level = [color = dc, component, raw = toToolColor(tools_->foreground), one = !brush.colorDynamics.enabled](const img::ToolColor& c) {
+            return img::pencilComponentLevel(color, one ? raw : c, component);
+        };
+        plan.sourceKey = QStringLiteral("couche %1 %2").arg(component).arg(tools_->foreground.name());
+    }
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
     if (tools_->symmetryTool()) plan.symmetry = activeSymmetry();
     // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer
@@ -4745,7 +4751,6 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
     std::optional<HistoryInk> ink;
     indexedSource_.reset();
-    historyClick_ = {};
     if (art || takesHistory(mods, eraserTip)) {
         const img::Document& doc = session_->doc();
         const img::PixelFormat now = doc.color.format;
@@ -4794,18 +4799,6 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     mirrorAxis_.reset();
     if (plan.symmetry && plan.symmetry->mode == img::SymmetryMode::Path) mirrorAxis_ = plan.symmetry;
     const bool buildUp = plan.brush.buildUp;
-    if (plan.click) {
-        // On ne sait qu'au relâchement que le trait n'a eu qu'un point : le clic repart alors des pixels d'avant
-        historyClick_ = [this, plan = std::move(plan), before = destination->pixels, docPos, pressure, pose = pose_] {
-            img::Plane* target = session_->paintTarget();
-            if (!target) return;
-            const img::Rect old = stroke_->touched();
-            target->pixels = before;
-            stroke_.emplace(*target, *plan.click, plan.color, false, session_->doc().bounds(), session_->doc().selection());
-            plan.dress(*stroke_);
-            session_->notifyPixels(toQRect(old.united(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose))));
-        };
-    }
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_)));
@@ -5135,7 +5128,6 @@ void CanvasWidget::finishPaint(bool commit)
     artTimer_.stop();
     artHold_.reset();
     art_.reset();
-    if (const auto click = std::exchange(historyClick_, {}); click && stroke_ && commit) click();
     if (stroke_) showPaintChange(stroke_->finish());
     if (const auto from = std::exchange(indexedSource_, nullptr); from && stroke_ && commit) {
         img::Document& doc = session_->doc();
@@ -5199,7 +5191,6 @@ void CanvasWidget::finishPaint(bool commit)
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
-    historyClick_ = {}; // un deuxième point : ce n'est plus un clic
     const img::Rect changed = mixer_ ? mixerStep([=](img::MixerStroke& m) { return m.lineTo(x, y, p, pose); }) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
@@ -9141,7 +9132,6 @@ void CanvasWidget::repaintTap(const PenTap& tap)
     if (!target || !layer) return;
     airTimer_.stop();
     healPreview_.stop();
-    historyClick_ = {};
     stroke_.reset();
     retouch_.reset();
     heal_.reset();

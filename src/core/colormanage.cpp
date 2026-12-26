@@ -434,6 +434,38 @@ std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& 
     return ColorTransform::make(IccProfile::builtin("srgb"), IccProfile::builtin("sgray"));
 }
 
+static std::optional<float> grayIn(const IccProfilePtr& to, Rgba8 color)
+{
+    const auto t = ColorTransform::make(IccProfile::builtin("srgb"), to);
+    if (!t) return {};
+    const float v[3] = {static_cast<float>(color.r) / 255.f, static_cast<float>(color.g) / 255.f, static_cast<float>(color.b) / 255.f};
+    float out[4] = {};
+    t->exact(v, out);
+    return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
+}
+
+std::optional<Rgba8> eraserSwatch(const DocumentColor& c, Rgba8 color)
+{
+    const bool inks = c.format.mode == ColorMode::Duotone && c.duotone && (c.duotone->inks.size() == 1 || c.duotone->inks.size() == 2);
+    if (c.format.sample != SampleType::U8 || (c.format.mode != ColorMode::Grayscale && !inks)) return {};
+    const auto gray = grayIn(documentProfile(c), color);
+    if (!gray) return {};
+    float px[5] = {*gray, 1};
+    Rgba8 o = proxyPixel(c, px);
+    keepInk(c, o, px);
+    o.a = color.a;
+    return o;
+}
+
+std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color)
+{
+    using enum ColorMode;
+    if (c.format.sample != SampleType::U8 || (c.format.mode != Grayscale && c.format.mode != Duotone && c.format.mode != Cmyk && c.format.mode != Lab)) return {};
+    const IccProfilePtr working = workingProfile(Grayscale);
+    if (c.format.mode == Grayscale && (sameColors(working, IccProfile::builtin("dot-gain-20-compat")) || !sameColors(working, documentProfile(c)))) return {};
+    return grayIn(working, color);
+}
+
 std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color)
 {
     const std::array<float, 3> v = codedRgb(color);
@@ -456,6 +488,34 @@ std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& col
     float out[4] = {};
     t->exact(v.data(), out);
     return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
+}
+
+std::optional<float> pencilDocumentGray(const DocumentColor& c, const ToolColor& color)
+{
+    const bool mono = c.format.mode == ColorMode::Duotone && c.format.sample == SampleType::U8 && c.duotone && c.duotone->inks.size() == 1;
+    if (c.format.mode != ColorMode::Grayscale && !mono) return {};
+    const IccProfilePtr dot = IccProfile::builtin("dot-gain-20-compat");
+    if (!sameColors(workingProfile(ColorMode::Grayscale), dot) || !sameColors(documentProfile(c), dot)) return {};
+    const auto t = ColorTransform::make(IccProfile::builtin("srgb"), c.format.sample == SampleType::F32 ? linearGray() : dot);
+    if (!t) return {};
+    float out[4] = {};
+    t->exact(codedRgb(color).data(), out);
+    return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
+}
+
+std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColor& color, int component)
+{
+    if (c.format.sample == SampleType::F32) return {};
+    if (c.format.mode == ColorMode::Cmyk) {
+        const std::optional<float> gray = pencilMaskGray(c, color);
+        return gray ? std::optional(1 - std::round(*gray * 255) / 255) : std::nullopt;
+    }
+    if (c.format.mode != ColorMode::Lab) return {};
+    DocumentColor rgb;
+    rgb.format = {ColorMode::Rgb, c.format.sample};
+    const std::optional<float> luma = pencilMaskGray(rgb, color);
+    if (!luma || component == 0 || c.format.sample == SampleType::U8) return luma;
+    return std::min(*luma * (65535.f / 65280.f), 1.f);
 }
 
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)

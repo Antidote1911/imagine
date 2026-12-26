@@ -1454,7 +1454,6 @@ private:
     img::Rect tail_;
     QElapsedTimer tailClock_;
     QTimer tailTimer_; // la fin remise à plus tard : le pointeur peut s'être arrêté juste après la précédente
-    std::function<void()> historyClick_; // Forme d'historique en Couleurs indexées ou Bitmap, Flux réduit : refait en entier un clic simple
     std::shared_ptr<const img::IndexedSource> indexedSource_; // Forme d'historique en Couleurs indexées : les entrées à garder
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
     // pinceau quand le pointeur s'arrête

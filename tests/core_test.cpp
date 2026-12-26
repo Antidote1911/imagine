@@ -25712,6 +25712,224 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
 }
 
 
+// Sous la pleine force, les huit modes à règle de Fond dosent la couleur du pinceau avant la fusion : valeurs relevées dans
+// l'application de référence (PhotoCraft #31888), pinceau 60, 140, 220 sur 200, 120, 60 sauf mention
+static void testBrushSpecialModes()
+{
+    const auto dab = [](SampleType sample, BlendMode mode, float opacity, float flow, float hardness, Rgba8 paint, Rgba8 base, bool lock) {
+        Plane p;
+        if (sample != SampleType::U8) p.pixels.setColor(std::make_shared<const DocumentColor>(DocumentColor{.format = {ColorMode::Rgb, sample}}));
+        p.pixels.fillRect({0, 0, 200, 200}, base);
+        BrushSettings b{.size = 61, .hardness = hardness, .opacity = opacity, .flow = flow, .pressureSize = false};
+        b.mode = mode;
+        BrushStroke stroke(p, b, paint, false, {0, 0, 200, 200});
+        stroke.setPreserveTransparency(lock);
+        stroke.begin(100.5f, 100.5f, 1);
+        stroke.finish();
+        return p;
+    };
+    const auto near = [](const Plane& p, int x, std::array<int, 3> want) {
+        const Rgba8 c = p.pixels.pixel(x, 100);
+        return std::abs(c.r - want[0]) <= 2 && std::abs(c.g - want[1]) <= 2 && std::abs(c.b - want[2]) <= 2;
+    };
+    const Rgba8 paint{60, 140, 220, 255}, base{200, 120, 60, 255}, gray{100, 100, 100, 255}, dark{60, 140, 20, 255};
+    using enum BlendMode;
+    for (const auto& [mode, want] : std::vector<std::pair<BlendMode, std::array<int, 3>>>{{ColorBurn, {153, 70, 42}}, {ColorDodge, {233, 179, 124}}, {Add, {236, 204, 192}},
+                                                                                         {VividLight, {174, 127, 106}}, {HardMix, {208, 126, 97}}, {Difference, {164, 36, 72}}})
+        for (const SampleType sample : {SampleType::U8, SampleType::U16})
+            for (const bool lock : {false, true}) CHECK(near(dab(sample, mode, 0.6f, 1, 1, paint, base, lock), 100, want));
+    CHECK(near(dab(SampleType::U8, LinearBurn, 0.6f, 1, 1, dark, gray, false), 100, {0, 31, 0}));
+    CHECK(near(dab(SampleType::U8, LinearLight, 0.6f, 1, 1, dark, gray, false), 100, {18, 114, 0}));
+    CHECK(near(dab(SampleType::U8, ColorDodge, 1, 0.5f, 1, paint, base, false), 100, {227, 165, 106}));
+    CHECK(near(dab(SampleType::U8, Difference, 1, 0.5f, 1, paint, base, false), 100, {170, 50, 50}));
+    // Le bord doux montre l'anneau mesuré
+    const Plane soft = dab(SampleType::U8, Difference, 1, 1, 0, paint, base, false);
+    int x = 70;
+    for (const auto& want : {std::array{193, 105, 36}, {187, 90, 13}, {178, 68, 22}, {165, 39, 67}, {153, 10, 113}, {144, 12, 147}, {140, 20, 160}}) {
+        CHECK(near(soft, x, want));
+        x += 5;
+    }
+    // Un pixel à moitié transparent prend la couleur dosée sur son propre alpha
+    const Rgba8 half = dab(SampleType::U8, Difference, 0.6f, 1, 1, paint, {100, 60, 30, 128}, false).pixels.pixel(100, 100);
+    CHECK(std::abs(half.a - 204) <= 2 && std::abs(half.r * 255 / half.a - 125) <= 3 && std::abs(half.g * 255 / half.a - 75) <= 3 && std::abs(half.b * 255 / half.a - 127) <= 3);
+}
+
+// Le gris de la couleur d'arrière-plan que la Gomme peint (PhotoCraft #28504, #28505), son pavé de moins d'un pixel (#28498),
+// et la sélection partielle en Couleurs indexées (#27097)
+static void testEraserLevels()
+{
+    const Rgba8 green{0, 200, 0, 255};
+    const auto grayDoc = [](const char* profile, SampleType sample = SampleType::U8) {
+        DocumentColor c{.format = {ColorMode::Grayscale, sample}};
+        c.profile = IccProfile::builtin(profile);
+        return c;
+    };
+    const auto level = [&](const DocumentColor& c) {
+        const auto o = eraserSwatch(c, green);
+        return o ? static_cast<int>(std::lround(PaintColor::fromTool(c, *o).native[0] * 255)) : -1;
+    };
+    CHECK(level(grayDoc("gray-gamma-2.2")) == 171 && level(grayDoc("dot-gain-20-compat")) == 153);
+    CHECK(level(grayDoc("gray-gamma-2.2", SampleType::U16)) == -1 && !eraserSwatch(DocumentColor{}, green));
+    const auto mask = [&](ColorMode mode, SampleType sample = SampleType::U8) {
+        const auto g = eraserMaskGray(DocumentColor{.format = {mode, sample}}, green);
+        return g ? static_cast<int>(std::lround(*g * 255)) : -1;
+    };
+    CHECK(mask(ColorMode::Cmyk) == 153 && mask(ColorMode::Lab) == 153); // l'espace de travail de gris : Dot Gain 20 %
+    CHECK(mask(ColorMode::Rgb) == -1 && mask(ColorMode::Cmyk, SampleType::U16) == -1);
+
+    // Pavé au-delà de 1600 % : rien, ou un pixel, selon les deux bords
+    CHECK(blockEdge(16, 1) == 1 && blockEdge(32, 1) == 0.5f && blockEdge(1000, 1) == 1.0f / 16);
+    const auto erased = [](std::vector<PointF> path, float edge) {
+        Plane p;
+        p.pixels.fillRect({0, 0, 20, 20}, {0, 0, 0, 255});
+        BrushSettings b;
+        b.square = true;
+        b.size = edge;
+        b.spacing = 1.0f / 16;
+        BrushStroke stroke(p, b, {}, true, {0, 0, 20, 20});
+        stroke.begin(path[0].x, path[0].y, 1);
+        for (size_t i = 1; i < path.size(); ++i) stroke.lineTo(path[i].x, path[i].y, 1);
+        stroke.finish();
+        int n = 0;
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 20; ++x) n += p.pixels.pixel(x, y).a == 0;
+        return n;
+    };
+    CHECK(erased({{5.5f, 5.5f}}, 0.5f) == 1 && erased({{5.05f, 5.5f}}, 0.5f) == 0 && erased({{5.05f, 5.5f}}, 1) == 1);
+    CHECK(erased({{2.5f, 5.5f}, {12.5f, 5.5f}}, 0.5f) == 11);
+
+    // Pointe aplatie du Pinceau en Couleurs indexées : opacité × sélection au seuil de 50 %, puis la couverture entière
+    const auto alpha = [](float opacity, uint8_t selected) {
+        Plane p;
+        BrushSettings b{.size = 20, .hardness = 1, .opacity = opacity, .pressureSize = false};
+        b.roundness = 0.5f;
+        thresholdBrush(b);
+        const Mask sel = Mask::fromBytes(40, 40, std::vector<uint8_t>(1600, selected).data(), 40);
+        BrushStroke stroke(p, b, {0, 0, 0, 255}, false, {0, 0, 40, 40}, sel);
+        stroke.begin(20, 20, 1);
+        return p.pixels.pixel(20, 20).a;
+    };
+    CHECK(alpha(1, 200) == 255 && alpha(1, 100) == 0 && alpha(0.6f, 255) == 255 && alpha(0.6f, 180) == 0);
+}
+
+// Taille pilotée par l'inclinaison : la largeur reste, l'Échelle d'inclinaison allonge la hauteur (PhotoCraft #27096, hauteurs
+// mesurées d'une pointe de 41 px à 200 %)
+static void testPenTiltHeight()
+{
+    BrushSettings b{.size = 41, .hardness = 1, .pressureSize = false};
+    b.shapeDynamics.enabled = true;
+    b.shapeDynamics.size.control = BrushControl::PenTilt;
+    b.shapeDynamics.tiltScale = 2;
+    const auto extents = [](const BrushSettings& s, float tx, float ty) {
+        Plane p;
+        BrushStroke stroke(p, s, {0, 0, 0, 255}, false, {0, 0, 200, 200});
+        PenPose pen;
+        pen.pen = true;
+        pen.tiltX = tx;
+        pen.tiltY = ty;
+        stroke.begin(80.5f, 80.5f, 1, pen);
+        stroke.finish();
+        int x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 200; ++x)
+                if (p.pixelAt(x, y).a > 25) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        return std::pair{x1 - x0 + 1, y1 - y0 + 1};
+    };
+    const std::shared_ptr<const BrushTip> solid = BrushTip::from8(80, 80, std::vector<uint8_t>(6400, 255).data());
+    for (const auto& [tilt, tall] : {std::pair{0.0f, 41}, {10.0f, 51}, {20.0f, 61}, {30.0f, 69}, {45.0f, 83}, {60.0f, 97}, {75.0f, 111}, {89.0f, 125}})
+        for (const auto& [x, y] : {std::pair{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.6f, -0.8f}})
+            for (const bool pencil : {false, true})
+                for (const bool sampled : {false, true}) {
+                    BrushSettings s = b;
+                    s.aliased = pencil;
+                    if (sampled) s.tip = solid;
+                    const auto [w, h] = extents(s, tilt * x, tilt * y);
+                    CHECK(std::abs(w - 41) <= 2 && std::abs(h - tall) <= 3);
+                }
+    BrushSettings s = b;
+    s.shapeDynamics.tiltScale = 0;
+    CHECK(std::abs(extents(s, 45, 0).second - 41) <= 2);
+    s = b;
+    s.shapeDynamics.size.control = BrushControl::PenPressure;
+    CHECK(std::abs(extents(s, 45, 0).second - 41) <= 2);
+    // Un petit Crayon reste un carré plein : son arrondi ne déplace pas la pointe allongée
+    s = b;
+    s.size = 2;
+    s.aliased = true;
+    const auto whole = extents(s, 60, 0);
+    s.roundness = 0.1f;
+    CHECK(extents(s, 60, 0) == whole);
+    // Le pas suit le petit côté de la pointe allongée
+    const auto step = [&](float roundness, float tilt) {
+        BrushSettings r = b;
+        r.size = 40;
+        r.spacing = 0.25f;
+        r.roundness = roundness;
+        Plane p;
+        BrushStroke stroke(p, r, {0, 0, 0, 255}, false, {0, 0, 400, 100});
+        PenPose pen;
+        pen.pen = true;
+        pen.tiltX = tilt;
+        stroke.setPen(pen);
+        return stroke.stepFor(1);
+    };
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    CHECK(near(step(0.4f, 0), 4) && near(step(0.4f, 45), 8) && near(step(0.4f, 90), 10) && near(step(1, 0), 10) && near(step(1, 90), 10));
+}
+
+// Le niveau que le Crayon écrit dans une seule couche de couleur, mesuré par PhotoCraft (#28557), et le gris d'un document
+// monochrome, celui des niveaux de gris (#27177)
+static void testPencilComponentLevel()
+{
+    const ColorSettings kept = colorSettings();
+    ColorSettings gamma = kept;
+    gamma.gray = "gray-gamma-2.2";
+    colorSettings() = gamma;
+    const Rgba8 colors[] = {{220, 30, 30, 255}, {30, 120, 200, 255}, {0, 0, 0, 255}};
+    const auto stored = [](const DocumentColor& c, const Rgba8& color, int component) {
+        Plane p;
+        p.pixels.setColor(std::make_shared<const DocumentColor>(c));
+        BrushStroke stroke(p, {.size = 9, .hardness = 1, .pressureSize = false}, color, false, {0, 0, 20, 20});
+        stroke.setComponentLevel([&](const ToolColor& t) { return pencilComponentLevel(c, t, component); });
+        stroke.begin(10, 10, 1);
+        std::array<float, 5> px{};
+        readNative(p.pixels, c, {10, 10, 1, 1}, px.data());
+        return px[static_cast<size_t>(component)];
+    };
+    DocumentColor c;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (size_t i = 0; i < 3; ++i) {
+            const bool deep = depth == SampleType::U16;
+            c.format = {ColorMode::Lab, depth};
+            const float lab8[] = {87, 102, 0}, lab16[] = {22360, 26162, 0};
+            for (int k = 0; k < 3; ++k) {
+                const float got = stored(c, colors[i], k) * (deep ? k ? 65280.f : 65535.f : 255.f);
+                CHECK(std::abs(got - (deep ? lab16 : lab8)[i]) <= (deep ? 2.f : 0.01f));
+            }
+            c.format = {ColorMode::Cmyk, depth};
+            const float tone8[] = {114, 115, 0};
+            for (int k = 0; k < 4; ++k) {
+                const float steps = (1 - stored(c, colors[i], k)) * 255;
+                CHECK(std::abs(steps - tone8[i]) <= 1.01f && std::abs(steps - std::round(steps)) < 0.01f);
+            }
+        }
+    colorSettings().gray = "dot-gain-20-compat";
+    DocumentColor gray, mono;
+    gray.format = {ColorMode::Grayscale, SampleType::U8};
+    mono.format = {ColorMode::Duotone, SampleType::U8};
+    mono.duotone = std::make_shared<const Duotone>(Duotone{{DuotoneInk{}}, {}});
+    gray.setProfile(IccProfile::builtin("dot-gain-20-compat"));
+    mono.setProfile(IccProfile::builtin("dot-gain-20-compat"));
+    for (const Rgba8& color : {Rgba8{30, 120, 200, 255}, Rgba8{220, 30, 30, 255}, Rgba8{0, 160, 80, 255}, Rgba8{128, 128, 128, 255}})
+        CHECK(pencilDocumentGray(gray, color) && pencilDocumentGray(gray, color) == pencilDocumentGray(mono, color));
+    for (const auto& [color, measured] : {std::pair{Rgba8{30, 120, 200, 255}, 93}, {Rgba8{255, 0, 0, 255}, 107}, {Rgba8{0, 200, 0, 255}, 153}, {Rgba8{128, 128, 128, 255}, 105}, {Rgba8{200, 30, 30, 255}, 82}, {Rgba8{255, 255, 255, 255}, 255}})
+        CHECK(std::abs(*pencilDocumentGray(mono, color) * 255 - static_cast<float>(measured)) <= 1);
+    mono.format.sample = SampleType::U16; // non mesuré
+    CHECK(!pencilDocumentGray(mono, colors[1]));
+    colorSettings().gray = "gray-gamma-2.2";
+    CHECK(!pencilDocumentGray(gray, colors[1]));
+    colorSettings() = kept;
+}
 
 // Pointe et Pas du Pinceau d'historique artistique (PhotoCraft #31944, #31192) : ligne continue au pas ordinaire, touches
 // séparées à un pas large, jamais plus fort que l'Opacité
@@ -47642,6 +47860,9 @@ static void testFrequencySeparation()
     X(testArtHistory) \
     X(testArtHistoryStrokes) \
     X(testArtHistoryTip) \
+    X(testPenTiltHeight) X(testPencilComponentLevel) \
+    X(testBrushSpecialModes) \
+    X(testEraserLevels) \
     X(testArtHistoryColorModes) \
     X(testOutlineDraft) \
     X(testMagnetic) \

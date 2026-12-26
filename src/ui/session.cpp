@@ -857,6 +857,14 @@ bool Session::pencilMaskTarget() const
     return editingMask() && !editingFilterMask() && !doc_.activeLayer()->group;
 }
 
+// Un gris écrit tel quel dans le document c : light, linéaire, le garde plus fin que 8 bits ; un document 32 bits le stocke ainsi
+static img::ToolColor grayLevel(const img::DocumentColor& c, float gray)
+{
+    const auto level = static_cast<uint8_t>(std::lround(gray * 255));
+    const float light = img::linearLight(c.format) ? gray : img::srgbToLinear(gray);
+    return img::ToolColor{img::Rgba8{level, level, level, 255}, std::array{light, light, light}};
+}
+
 static std::optional<img::ToolColor> pencilGray(const img::DocumentColor& color, const img::ToolColor& c)
 {
     const std::optional<float> gray = img::pencilMaskGray(color, c);
@@ -868,8 +876,11 @@ static std::optional<img::ToolColor> pencilGray(const img::DocumentColor& color,
 
 img::ToolColor Session::pencilColor(const img::ToolColor& c) const
 {
-    const std::optional<img::ToolColor> gray = pencilMaskTarget() ? pencilGray(doc_.color, c) : std::nullopt;
-    return gray ? *gray : targetColor(c);
+    if (pencilMaskTarget())
+        if (const std::optional<img::ToolColor> gray = pencilGray(doc_.color, c)) return *gray;
+    if (!grayTarget() && alphaTarget() < 0)
+        if (const std::optional<float> gray = img::pencilDocumentGray(doc_.color, c)) return grayLevel(doc_.color, *gray);
+    return targetColor(c);
 }
 
 std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors() const
@@ -880,6 +891,36 @@ std::function<img::ToolColor(const img::ToolColor&)> Session::pencilMaskColors()
         const img::Rgba8 plain = c;
         return gray ? *gray : img::ToolColor(mask ? img::maskGray(plain) : plain);
     };
+}
+
+int Session::singleComponent() const
+{
+    if (grayTarget() || alphaTarget() >= 0 || allColorsTargeted() || !std::has_single_bit(colorTarget())) return -1;
+    return std::countr_zero(colorTarget());
+}
+
+std::function<img::ToolColor(const img::ToolColor&)> Session::pencilComponentColors() const
+{
+    return [color = doc_.color](const img::ToolColor& c) {
+        const std::optional<float> gray = img::pencilMaskGray(color, c);
+        return gray ? grayLevel(color, *gray) : c;
+    };
+}
+
+img::ToolColor Session::eraserColor(const img::ToolColor& c) const
+{
+    const img::Rgba8 plain = c;
+    if (grayTarget()) {
+        // Le masque d'un groupe et un masque filtrant : pas en bichromie, ni sous une sélection (non mesuré ; #28511)
+        const bool apart = editingFilterMask() || (editingMask() && doc_.activeLayer()->group);
+        if (!editingMask() || (apart && (doc_.hasSelection() || doc_.color.format.mode == img::ColorMode::Duotone))) return targetColor(c);
+        const std::optional<float> gray = img::eraserMaskGray(doc_.color, plain);
+        if (!gray) return targetColor(c);
+        const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
+        return img::Rgba8{level, level, level, plain.a};
+    }
+    const std::optional<img::Rgba8> gray = img::eraserSwatch(doc_.color, plain);
+    return gray ? img::ToolColor(*gray) : docColor(c);
 }
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }

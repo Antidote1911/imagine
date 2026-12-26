@@ -14,6 +14,7 @@ void PaintPlan::dress(img::BrushStroke& stroke, const img::Rect* reach) const
     stroke.setPreserveTransparency(keepAlpha);
     stroke.setLab8Levels(lab8);
     if (target) stroke.setTargetColor(target);
+    if (level) stroke.setComponentLevel(level);
     if (symmetry) {
         stroke.setMirrors(symmetry->mirrors());
         if (symmetry->mode == img::SymmetryMode::Path) stroke.setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
@@ -24,7 +25,7 @@ void PaintPlan::dress(img::BrushStroke& stroke, const img::Rect* reach) const
 
 bool PaintPlan::same(const PaintPlan& o) const
 {
-    return kind == o.kind && brush == o.brush && click == o.click && color == o.color && erase == o.erase && keepAlpha == o.keepAlpha && lab8 == o.lab8 &&
+    return kind == o.kind && brush == o.brush && color == o.color && erase == o.erase && keepAlpha == o.keepAlpha && lab8 == o.lab8 &&
            symmetry == o.symmetry && replace == o.replace && sourceKey == o.sourceKey && retouch == o.retouch && seesAll == o.seesAll && healMode == o.healMode &&
            healReplace == o.healReplace;
 }
@@ -73,7 +74,7 @@ static img::Rect paint(img::Plane& target, const img::Document& doc, const Job& 
         if (stroke.begin(job.x, job.y, 1, job.pose).united(stroke.finish()).empty()) return {};
         return img::healStroke(target, before, mask, plan.source(&reach), plan.healMode, plan.healReplace, plan.keepAlpha, all, 0);
     }
-    img::BrushStroke stroke(target, plan.click ? *plan.click : plan.brush, plan.color, plan.erase, all, doc.selection());
+    img::BrushStroke stroke(target, plan.brush, plan.color, plan.erase, all, doc.selection());
     plan.dress(stroke, &reach);
     const img::Rect first = stroke.begin(job.x, job.y, 1, job.pose);
     return first.united(stroke.finish());

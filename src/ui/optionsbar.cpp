@@ -65,6 +65,7 @@
 #include "gradientpicker.h"
 #include "patternpicker.h"
 
+#include <bit>
 #include <cmath>
 
 void widenFields(QWidget* page)
@@ -5431,10 +5432,42 @@ void OptionsBar::refreshMixerLoad()
     mixerLoad_->setIcon(QIcon(QPixmap::fromImage(swatch)));
 }
 
+// Modes que le Crayon perd selon ce qu'il peint, relevés pour ces seuls formats et couches (PhotoCraft #28559, #28570)
+static std::vector<img::BlendMode> pencilGreyedModes(const Session& s)
+{
+    using enum img::BlendMode;
+    static const std::vector<img::BlendMode> mask{DarkerColor, LighterColor, Hue, Saturation, Color, Luminosity, Behind, Clear};
+    static const std::vector<img::BlendMode> lab{Darken, ColorBurn, Lighten, ColorDodge, Difference, Exclusion, Subtract, Divide};
+    static const std::vector<img::BlendMode> light{ColorBurn, LinearBurn, Screen, ColorDodge, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix, Exclusion};
+    const img::PixelFormat f = s.doc().color.format;
+    const bool alpha = s.alphaTarget() >= 0 && !s.inQuickMask(), onMask = s.grayTarget() && s.alphaTarget() < 0;
+    const bool pixels = !s.grayTarget() && !s.colorsTargeted() && s.alphaTarget() < 0;
+    const uint8_t colors = !s.grayTarget() && s.colorsTargeted() ? s.colorTarget() : uint8_t(0);
+    const int count = std::popcount(colors);
+    bool limited = false;
+    const std::vector<img::BlendMode>* also = nullptr;
+    if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::U8) limited = !pixels;
+    else if (f.mode == img::ColorMode::Cmyk && f.sample == img::SampleType::U8) limited = onMask || count == 2;
+    else if (f.mode == img::ColorMode::Lab && f.sample == img::SampleType::U8) {
+        limited = onMask || colors == 1 || colors == 6;
+        if (pixels || colors == 6) also = &lab; // a et b
+    } else if (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32 && (onMask || count == 2 || alpha)) limited = true, also = &light;
+    else if (f.mode == img::ColorMode::Grayscale && f.sample == img::SampleType::U8) limited = pixels;
+    else if (f.mode == img::ColorMode::Grayscale && f.sample == img::SampleType::F32 && (onMask || pixels)) limited = true, also = &light;
+    std::vector<img::BlendMode> out = limited ? mask : std::vector<img::BlendMode>();
+    if (pixels) std::erase_if(out, [](img::BlendMode m) { return m == Behind || m == Clear; });
+    if (also) out.insert(out.end(), also->begin(), also->end());
+    return out;
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
+    if (documentTarget_) {
+        const QSignalBlocker block(pencil_.mode); // le mode choisi reste celui de l'outil
+        greyBlendModes(pencil_.mode, pencilGreyedModes(*documentTarget_));
+    }
     pencilTransparency_ = transparency;
     showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
