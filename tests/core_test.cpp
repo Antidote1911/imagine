@@ -21981,6 +21981,46 @@ static void testPaths()
         const Mask rb = pathMask(r, 40, 40);
         CHECK(rb.at(8, 8) == 255 && rb.at(20, 20) == 0);
         CHECK(traceSelection(Mask(), 2).empty());
+        // Tracé de travail (#29302) : peu de points d'ancrage, sur des pixels entiers, les côtés droits près du contour
+        const auto drawn = [](const std::vector<PathPoint>& points, bool soft) {
+            Path shape;
+            Subpath s;
+            s.closed = true;
+            for (const PathPoint& q : points) s.knots.push_back(Knot::corner(q.x, q.y));
+            shape.subpaths.push_back(std::move(s));
+            return pathMask(shape, 400, 300, soft);
+        };
+        const auto off = [](PathPoint p, const std::vector<PathPoint>& shape) {
+            double best = 1e9;
+            for (size_t i = 0; i < shape.size(); ++i) {
+                const PathPoint a = shape[i], b = shape[(i + 1) % shape.size()];
+                const double dx = b.x - a.x, dy = b.y - a.y, t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy), 0.0, 1.0);
+                best = std::min(best, std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+            }
+            return best;
+        };
+        std::vector<PathPoint> star, comb{{150, 140}, {100, 140}, {100, 50}, {104, 50}, {104, 100}}, decagon;
+        for (int i = 0; i < 10; ++i) {
+            const double a = std::numbers::pi * (i / 5.0 - 0.5), r = i % 2 ? 40 : 100;
+            star.push_back({200 + r * std::cos(a), 150 + r * std::sin(a)});
+            decagon.push_back({200 + 100 * std::cos(a), 150 + 100 * std::sin(a)});
+        }
+        for (int i = 1; i < 5; ++i)
+            for (const PathPoint q : {PathPoint{0, 100}, PathPoint{0, 50}, PathPoint{4, 50}, PathPoint{4, 100}}) comb.push_back({100 + 10.0 * i + q.x, q.y});
+        comb.push_back({150, 100});
+        struct Outline { std::vector<PathPoint> shape; size_t least, most; };
+        for (const Outline& o : {Outline{{{100, 60}, {300, 60}, {200, 240}}, 3, 5}, Outline{{{200, 50}, {300, 150}, {200, 250}, {100, 150}}, 4, 5},
+                                 Outline{star, 10, 12}, Outline{comb, 22, 24}, Outline{decagon, 1, 20}, Outline{{{40, 30}, {141, 30}, {141, 32}, {40, 32}}, 4, 4}})
+            for (const bool soft : {true, false}) {
+                if (!soft && o.least == 10) continue; // à bord franc, les pointes de l'étoile s'en détachent en pixels isolés
+                const Path outline = traceOutline(drawn(o.shape, soft), 2);
+                CHECK(outline.subpaths.size() == 1);
+                const auto& knots = outline.subpaths[0].knots;
+                CHECK(knots.size() >= o.least && knots.size() <= o.most);
+                CHECK(std::all_of(knots.begin(), knots.end(), [](const Knot& n) { return n.anchor.x == std::floor(n.anchor.x) && n.anchor.y == std::floor(n.anchor.y); }));
+                const auto points = flatten(outline.subpaths[0], 0.1);
+                CHECK(std::all_of(points.begin(), points.end(), [&](PathPoint q) { return off(q, o.shape) <= 2.0; }));
+            }
         // Aires franches qui se touchent par un coin (#29322) : séparées si rien d'autre ne les joint, dans les deux diagonales
         const auto boxes = [](Mask m, std::initializer_list<std::pair<int, int>> corners, Mask::Op op) {
             for (const auto& [x, y] : corners) m.combine(Mask::rect(30, 30, {x, y, 10, 10}), op);

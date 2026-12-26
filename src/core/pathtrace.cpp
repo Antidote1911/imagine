@@ -3,6 +3,7 @@
 // 2. sommets là où la direction tourne de plus de 60° sur ±1,5 px ;
 // 3. chaque morceau entre deux sommets est ajusté par des courbes de Bézier (P. J. Schneider, « An Algorithm for
 //    Automatically Fitting Digitized Curves », Graphics Gems, 1990), coupé au pire point jusqu'à la tolérance.
+// Un tracé de travail (traceOutline) a peu de points d'ancrage, sur des pixels entiers, et des côtés droits (#29302).
 // Le premier contour combine, les suivants excluent : c'est l'aire pair-impair des contours emboîtés.
 #include "path.h"
 
@@ -15,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <tuple>
+#include <utility>
 
 namespace img {
 
@@ -33,6 +35,9 @@ P norm(P a)
 }
 
 constexpr double kMaskTurn = 60.0, kFreehandTurn = 80.0;
+// Contour d'une sélection : portée la plus courte où se voit un sommet, angle d'un sommet vu de plus loin (une marche d'un pixel
+// y tourne moins), rotation la plus grande d'un segment
+constexpr double kMaskWindow = 1.5, kOutlineTurn = 40.0, kOutlineSegmentTurn = 100.0;
 
 using EdgeId = std::tuple<int, int, int>; // (x, y, 0 : bord horizontal, 1 : vertical)
 
@@ -392,7 +397,7 @@ Bez freeHandles(std::span<const P> pts, const std::vector<double>& u, std::optio
     return bounded(add(a, mul(*tangent, alpha)), mul(sub(s, mul(*tangent, ab * alpha)), 1 / bb));
 }
 
-std::optional<Bez> fitPiece(std::span<const P> points, std::optional<P> tangent, double tolerance)
+std::optional<Bez> fitPiece(std::span<const P> points, std::optional<P> tangent, double tolerance, double maxTurn)
 {
     if (points.size() == 2) return thirds(points.front(), points.back(), tangent);
     auto u = chordParams(points);
@@ -412,7 +417,7 @@ std::optional<Bez> fitPiece(std::span<const P> points, std::optional<P> tangent,
         if (prev) turn += std::abs(std::atan2(prev->first * d.second - prev->second * d.first, dot(*prev, d)));
         prev = d;
     }
-    if (turn * 180 / std::numbers::pi > std::min(75 * tolerance, 150.0)) return std::nullopt;
+    if (turn * 180 / std::numbers::pi > maxTurn) return std::nullopt;
     return curve;
 }
 
@@ -443,25 +448,28 @@ std::vector<size_t> turningPoints(std::span<const P> pts, double tolerance)
     return result;
 }
 
-void fitRun(std::span<const P> points, double tolerance, double window, std::vector<Bez>& curves)
+double segmentDistance(P p, P from, P to)
+{
+    const P delta = sub(to, from);
+    const double squared = dot(delta, delta), t = squared > 1e-18 ? std::clamp(dot(sub(p, from), delta) / squared, 0.0, 1.0) : 0;
+    return len(sub(p, add(from, mul(delta, t))));
+}
+
+bool straight(std::span<const P> points, P from, P to, double tolerance)
+{
+    return std::all_of(points.begin(), points.end(), [&](P p) { return segmentDistance(p, from, to) <= tolerance; });
+}
+
+void fitRun(std::span<const P> points, double tolerance, double window, double maxTurn, std::vector<Bez>& curves)
 {
     const size_t n = points.size();
-    const P from = points.front(), to = points.back(), delta = sub(to, from);
-    const double squared = dot(delta, delta);
-    if (std::all_of(points.begin(), points.end(), [&](P p) {
-            const double t = squared > 1e-18 ? std::clamp(dot(sub(p, from), delta) / squared, 0.0, 1.0) : 0;
-            return len(sub(p, add(from, mul(delta, t)))) <= tolerance;
-        })) {
-        const P third = mul(delta, 1.0 / 3);
-        curves.push_back({from, add(from, third), sub(to, third), to});
-        return;
-    }
+    if (n < 2) return;
     const auto turns = turningPoints(points, tolerance);
     std::vector<double> arc(n);
     for (size_t i = 1; i < n; ++i) arc[i] = arc[i - 1] + len(sub(points[i], points[i - 1]));
     std::optional<P> tangent;
     for (size_t a = 0; a + 1 < n;) {
-        const auto fit = [&](size_t b) { return fitPiece(points.subspan(a, b - a + 1), tangent, tolerance); };
+        const auto fit = [&](size_t b) { return fitPiece(points.subspan(a, b - a + 1), tangent, tolerance, maxTurn); };
         // Chercher la plus longue portion admissible par pas doublés puis par dichotomie.
         size_t good = a + 1, bad = n;
         for (size_t step = 2; good + 1 < n; step *= 2) {
@@ -510,6 +518,178 @@ void fitRun(std::span<const P> points, double tolerance, double window, std::vec
     }
 }
 
+// Sélection → tracé de travail (PhotoCraft fit_outline, #29302)
+
+P whole(P p) { return {std::round(p.first), std::round(p.second)}; }
+
+// Sommets du contour vus sur `window` px de chaque côté, sans les courbures d'une petite forme ronde : elles tournent moitié
+// moins sur moitié moins de chemin, un sommet autant
+std::vector<size_t> outlineCorners(const std::vector<P>& lp, double window)
+{
+    if (window <= kMaskWindow) return corners(lp, window, true, kMaskTurn);
+    const auto turn = [&](size_t i, double w) {
+        const P before = sub(lp[i], walk(lp, i, w, false)), after = sub(walk(lp, i, w, true), lp[i]);
+        return std::acos(std::clamp(dot(norm(before), norm(after)), -1.0, 1.0));
+    };
+    std::vector<size_t> found = corners(lp, window, true, kOutlineTurn);
+    std::erase_if(found, [&](size_t i) { return turn(i, window * 0.5) < 0.7 * turn(i, window); });
+    return found;
+}
+
+// Le milieu du premier morceau du contour aussi haut que possible ; la boucle peut commencer au milieu de ce morceau
+size_t topmost(const std::vector<P>& lp)
+{
+    const size_t n = lp.size();
+    double top = lp[0].second;
+    for (const P& p : lp) top = std::min(top, p.second);
+    const auto level = [&](size_t i) { return lp[i].second <= top + 1e-6; };
+    size_t start = 0, after = 0, before = 0;
+    while (start < n && !level(start)) ++start;
+    while (start + after < n && level(start + after)) ++after;
+    if (start == 0)
+        while (before < n && level(n - 1 - before)) ++before;
+    return (start + n - before + (before + after) / 2) % n;
+}
+
+// Deux fois l'aire signée
+double polygonArea(const std::vector<P>& lp)
+{
+    double sum = 0;
+    for (size_t i = 0; i < lp.size(); ++i) {
+        const P a = lp[i], b = lp[(i + 1) % lp.size()];
+        sum += a.first * b.second - b.first * a.second;
+    }
+    return sum;
+}
+
+double segmentsArea(const std::vector<Bez>& segs)
+{
+    std::vector<P> points;
+    for (const Bez& s : segs)
+        for (int i = 0; i < 8; ++i) points.push_back(bezier(s, i / 8.0));
+    return polygonArea(points);
+}
+
+PathPoint toPoint(P p) { return {p.first, p.second}; }
+
+// Le contour des pixels eux-mêmes, angle par angle
+Subpath pixelPolygon(std::vector<P> grid)
+{
+    // Plusieurs pas autour d'un même angle le répètent, aussi de la fin au début (une valeur d'exactement un demi)
+    grid.erase(std::unique(grid.begin(), grid.end()), grid.end());
+    while (grid.size() > 1 && grid.front() == grid.back()) grid.pop_back();
+    Subpath s;
+    s.closed = true;
+    const size_t n = grid.size();
+    for (size_t i = 0; i < n; ++i) {
+        const P a = sub(grid[i], grid[(i + n - 1) % n]), b = sub(grid[(i + 1) % n], grid[i]);
+        if (a.first * b.second != a.second * b.first || dot(a, b) < 0) s.knots.push_back(Knot::corner(grid[i].first, grid[i].second));
+    }
+    return s;
+}
+
+// Donne une même direction au raccord d'un contour lisse. Si la courbe devait y bouger de plus de `most` px, c'est un angle
+// obtus : il reste, et la réponse est fausse.
+bool smoothSeam(std::vector<Bez>& segs, double most)
+{
+    if (segs.empty()) return true;
+    const P leave = sub(segs.front()[1], segs.front()[0]), arrive = sub(segs.back()[3], segs.back()[2]);
+    const P along = norm(add(norm(leave), norm(arrive)));
+    if (len(along) <= 0) return true;
+    const auto moved = [&](P handle) { return len(sub(mul(along, len(handle)), handle)) * 4 / 9; }; // au plus 4/9 du chemin d'une poignée
+    if (std::max(moved(leave), moved(arrive)) > most) return false;
+    segs.front()[1] = add(segs.front()[0], mul(along, len(leave)));
+    segs.back()[2] = sub(segs.back()[3], mul(along, len(arrive)));
+    return true;
+}
+
+// Le sous-tracé fermé des segments. Un segment que les pixels entiers laissent sans longueur s'en va, et donne son sommet au suivant.
+Subpath closedSubpath(const std::vector<Bez>& segs, const std::vector<bool>& cornerAtStart)
+{
+    std::vector<std::pair<const Bez*, bool>> kept;
+    bool dropped = false;
+    for (size_t i = 0; i < segs.size(); ++i) {
+        if (segs[i][0] == segs[i][3]) dropped = dropped || cornerAtStart[i];
+        else kept.emplace_back(&segs[i], std::exchange(dropped, false) || cornerAtStart[i]);
+    }
+    if (!kept.empty()) kept.front().second = kept.front().second || dropped;
+    Subpath s;
+    s.closed = true;
+    for (size_t i = 0; i < kept.size(); ++i) {
+        const Bez &seg = *kept[i].first, &last = *kept[(i + kept.size() - 1) % kept.size()].first;
+        s.knots.push_back({toPoint(seg[0]), toPoint(last[2]), toPoint(seg[1]), !kept[i].second});
+    }
+    return s;
+}
+
+// Les sommets cherchés sur `window` px ; rien quand l'aire change de plus d'un quart. `grid` : l'angle de pixel de chaque pas.
+std::optional<Subpath> fitOutlineWindow(const std::vector<P>& lp, const std::vector<P>& grid, double tol, double window)
+{
+    const size_t n = lp.size();
+    const std::vector<size_t> found = outlineCorners(lp, window);
+    std::vector<std::pair<size_t, P>> ends;
+    for (const size_t i : found) {
+        // L'angle de pixel voisin qui dépasse le plus
+        const P a = walk(lp, i, window, false), b = walk(lp, i, window, true), before = grid[(i + n - 1) % n], after = grid[i];
+        const auto reach = [&](P v) { return len(sub(v, a)) + len(sub(v, b)); };
+        ends.emplace_back(i, reach(after) > reach(before) ? after : before);
+    }
+    if (ends.empty()) {
+        const size_t top = topmost(lp);
+        ends.emplace_back(top, whole(lp[top]));
+    }
+    // Autour de pixels à bord franc, la boucle passe jusqu'à un demi-pixel à côté du contour qu'ils représentent
+    const auto onHalf = [](double v) { return v * 2 == std::trunc(v * 2); };
+    const bool hard = std::all_of(lp.begin(), lp.end(), [&](P p) { return onHalf(p.first) && onHalf(p.second); });
+    const double fitTol = std::max(tol * 0.5, hard ? 0.6 : 0.05);
+    std::vector<Bez> segs;
+    std::vector<bool> cornerAtStart;
+    std::vector<P> pts;
+    for (size_t k = 0; k < ends.size(); ++k) {
+        const P a = ends[k].second, b = ends[(k + 1) % ends.size()].second;
+        const size_t start = ends[k].first, steps = (ends[(k + 1) % ends.size()].first + n - start - 1) % n + 1, before = segs.size();
+        pts.clear();
+        for (size_t j = 0; j <= steps; ++j) pts.push_back(lp[(start + j) % n]);
+        if (!found.empty() && straight(pts, a, b, std::max(tol * 0.5, 0.75))) {
+            segs.push_back({a, a, b, b});
+        } else {
+            fitRun(pts, fitTol, kMaskWindow, kOutlineSegmentTurn, segs);
+            for (size_t i = before; i < segs.size(); ++i) { // les points d'ancrage sur des pixels entiers, avec leurs poignées
+                Bez& s = segs[i];
+                const P from = i == before ? a : whole(s[0]), to = i + 1 == segs.size() ? b : whole(s[3]);
+                s = {from, add(s[1], sub(from, s[0])), add(s[2], sub(to, s[3])), to};
+            }
+        }
+        for (size_t i = before; i < segs.size(); ++i) cornerAtStart.push_back(i == before && !found.empty());
+    }
+    if (found.empty() && !cornerAtStart.empty()) cornerAtStart.front() = !smoothSeam(segs, std::max(tol * 0.5, 0.5));
+    const double kept = segmentsArea(segs), area = polygonArea(grid);
+    Subpath fit = closedSubpath(segs, cornerAtStart);
+    if (!(std::abs(kept - area) <= std::abs(area) * 0.25) || fit.knots.size() < 2) return std::nullopt;
+    return fit;
+}
+
+// Une recherche large des sommets passe les marches d'un bord franc mais manque ceux d'une partie plus étroite qu'elle : de plus
+// étroites sont essayées aussi, et le moins de points d'ancrage l'emporte. Une forme trop mince garde le contour de ses pixels.
+Subpath fitOutline(const std::vector<P>& lp, double tol)
+{
+    const size_t n = lp.size();
+    std::vector<P> grid(n);
+    double round = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const P next = lp[(i + 1) % n], middle = mul(add(lp[i], next), 0.5);
+        grid[i] = {std::floor(middle.first + 0.5), std::floor(middle.second + 0.5)};
+        round += len(sub(next, lp[i]));
+    }
+    std::optional<Subpath> best;
+    for (double window = std::max(std::min(2 * tol, round / 8), kMaskWindow);; window = std::max(window * 0.5, kMaskWindow)) {
+        if (auto fit = fitOutlineWindow(lp, grid, tol, window); fit && (!best || fit->knots.size() < best->knots.size())) best = std::move(fit);
+        if (window <= kMaskWindow) break;
+    }
+    Subpath pixels = pixelPolygon(std::move(grid));
+    return best && best->knots.size() <= pixels.knots.size() ? std::move(*best) : pixels;
+}
+
 } // namespace
 
 Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool closed)
@@ -543,7 +723,9 @@ Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool
     std::vector<Bez> curves;
     for (size_t end : cuts) {
         curves.clear();
-        fitRun(std::span<const P>(lp).subspan(start, end - start + 1), tolerance, window, curves);
+        const auto run = std::span<const P>(lp).subspan(start, end - start + 1);
+        if (straight(run, run.front(), run.back(), tolerance)) curves.push_back(thirds(run.front(), run.back(), std::nullopt));
+        else fitRun(run, tolerance, window, std::min(75 * tolerance, 150.0), curves);
         for (size_t i = 0; i < curves.size(); ++i) {
             const Bez& curve = curves[i];
             if (s.knots.empty()) s.knots.push_back(Knot::corner(curve[0].first, curve[0].second));
@@ -573,18 +755,29 @@ Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool
     return s;
 }
 
-Path traceSelection(const Mask& selection, double tolerance)
+template <class F> static Path traceLoops(const Mask& selection, F fit)
 {
     Path p;
     if (selection.empty()) return p;
     const int w = selection.width(), h = selection.height();
     const auto loops = contours(selection, w, h);
     for (size_t i = 0; i < loops.size(); ++i) {
-        Subpath s = fitClosed(loops[i], std::max(tolerance * 0.5, 0.05), 1.5);
+        Subpath s = fit(loops[i]);
         s.op = i == 0 ? PathOp::Combine : PathOp::Exclude;
         if (!s.knots.empty()) p.subpaths.push_back(std::move(s));
     }
     return p;
+}
+
+Path traceSelection(const Mask& selection, double tolerance)
+{
+    return traceLoops(selection, [&](const std::vector<P>& lp) { return fitClosed(lp, std::max(tolerance * 0.5, 0.05), kMaskWindow); });
+}
+
+Path traceOutline(const Mask& selection, double tolerance)
+{
+    tolerance = std::isfinite(tolerance) ? std::clamp(tolerance, 0.1, 100.0) : 2.0;
+    return traceLoops(selection, [&](const std::vector<P>& lp) { return fitOutline(lp, tolerance); });
 }
 
 } // namespace img

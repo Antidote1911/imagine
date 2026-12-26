@@ -5822,7 +5822,7 @@ bool Session::convertTextsToShapes(const std::vector<int>& layers)
 bool Session::workPathFromSelection(double tolerance)
 {
     if (!doc_.hasSelection()) return false;
-    img::Path p = img::traceSelection(doc_.selection(), tolerance);
+    img::Path p = img::traceOutline(doc_.selection(), tolerance);
     if (p.empty()) return false;
     for (size_t i = 0; i < doc_.paths.size(); ++i)
         if (doc_.paths[i].work) {
