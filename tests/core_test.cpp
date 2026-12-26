@@ -17160,6 +17160,26 @@ static void testContentMoveTransform()
         const img::Mask after = img::contentMoveSelection(sel, d.bounds(), move);
         CHECK(after.at(108, 33) > 0 && after.at(28, 33) == 0);
     }
+    // Des pixels transparents dans le calque (PhotoCraft #33098) : le trou et la bande de fusion ne les recopient pas
+    for (const bool inside : {true, false}) {
+        img::Document d(170, 140);
+        d.addLayer("calque");
+        d.layer(0).pixels.fillRect(inside ? img::Rect{24, 14, 120, 100} : img::Rect{44, 14, 100, 100}, {128, 128, 255, 255});
+        d.layer(0).pixels.fillRect({40, 40, 8, 8}, {0, 0, 0, 255});
+        const img::Mask sel = img::Mask::rect(170, 140, {24, 24, 40, 40});
+        CHECK(!img::contentAwareMove(d.layer(0), sel, d.bounds(), {.dx = 70, .dy = 40}, false).empty());
+        bool blue = true, clear = false;
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 40; ++x) {
+                const auto isBlue = [](img::Rgba8 p, int within) { return p.a == 255 && std::abs(p.r - 128) <= within && std::abs(p.g - 128) <= within && p.b >= 255 - within; };
+                const img::Rgba8 hole = d.layer(0).pixels.pixel(24 + x, 24 + y);
+                clear = clear || hole.a == 0;
+                blue = blue && isBlue(hole, 12);
+                if (x < 16 || x >= 24 || y < 16 || y >= 24) blue = blue && isBlue(d.layer(0).pixels.pixel(94 + x, 64 + y), 2); // autour du carré arrivé
+            }
+        if (inside) CHECK(blue);
+        else CHECK(clear); // le trou touche le bord du calque : il ne se remplit pas en entier
+    }
     // Tourné de 90° autour de son centre, puis déplacé ; Étendre garde l'original (…coarse_preview_handles_transform…)
     const auto withObject = [&](int x, int y) -> std::array<float, 4> {
         if (x >= 20 && x < 32 && y >= 26 && y < 38) return {0.05f, 0.1f, 0.9f, 1.0f};

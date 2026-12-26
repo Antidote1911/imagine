@@ -521,7 +521,7 @@ ColorFit ColorFit::amount(int color)
 }
 
 std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, uint64_t seed,
-                                   const std::vector<uint8_t>* source, const std::atomic<bool>* cancel)
+                                   const std::vector<uint8_t>* source, const std::atomic<bool>* cancel, int alpha)
 {
     const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
     if (cancelled()) return {};
@@ -530,6 +530,7 @@ std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float
     o.seed = seed;
     o.fit = fit;
     o.source = source;
+    o.unadapted = alpha;
     bool whole = true; // toute la fenêtre hors du trou sert de source
     if (source)
         for (size_t i = 0; i < hole.size() && whole; ++i) whole = hole[i] || (*source)[i];
@@ -543,7 +544,29 @@ std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float
     }
     std::vector<float> out = completeContent(w, h, ch, img, hole, o);
     if (cancelled()) return {};
-    return out.empty() ? membraneFill(w, h, ch, img, hole) : out;
+    if (!out.empty()) return out;
+    if (alpha >= 0 && source) {
+        // La membrane remettrait dans le trou les pixels transparents écartés
+        std::vector<double> sum(static_cast<size_t>(ch), 0.0);
+        size_t count = 0;
+        bool clear = false;
+        for (size_t i = 0; i < hole.size(); ++i) {
+            if (hole[i]) continue;
+            const float* p = &img[i * static_cast<size_t>(ch)];
+            const bool visible = p[alpha] > 0 && std::isfinite(p[alpha]);
+            clear = clear || !visible;
+            if (!visible || !(*source)[i]) continue;
+            for (size_t c = 0; c < sum.size(); ++c) sum[c] += p[c];
+            ++count;
+        }
+        if (clear && count > 0) {
+            out = img;
+            for (size_t i = 0; i < hole.size(); ++i)
+                for (size_t c = 0; hole[i] && c < sum.size(); ++c) out[i * sum.size() + c] = static_cast<float>(sum[c] / static_cast<double>(count));
+            return out;
+        }
+    }
+    return membraneFill(w, h, ch, img, hole);
 }
 
 std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole,

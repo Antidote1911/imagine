@@ -46,8 +46,9 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
                                    const CompleteOptions& options, const FillProgress& progress = {});
 
 // Le remplissage d'après le contenu des commandes : avec l'adaptation par défaut et toute la fenêtre pour source, des
-// pièces de 11 × 11 (elles gardent la phase des bandes) ; membrane s'il n'y a rien à recopier.
+// pièces de 11 × 11 (elles gardent la phase des bandes) ; membrane s'il n'y a rien à recopier. alpha : la couche de couverture
+// quand source écarte des pixels transparents ; elle n'est pas adaptée, et la moyenne des pixels permis remplace la membrane.
 std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, uint64_t seed,
-                                   const std::vector<uint8_t>* source = nullptr, const std::atomic<bool>* cancel = nullptr);
+                                   const std::vector<uint8_t>* source = nullptr, const std::atomic<bool>* cancel = nullptr, int alpha = -1);
 
 } // namespace img

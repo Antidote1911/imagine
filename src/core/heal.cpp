@@ -2007,6 +2007,52 @@ std::vector<float> resampleContent(const std::vector<float>& src, Rect from, siz
     return out;
 }
 
+// Les pixels transparents d'un calque et le Déplacement basé sur le contenu (PhotoCraft #33098). px : ch couches, l'alpha en dernier
+bool visibleAt(const std::vector<float>& px, size_t ch, size_t i)
+{
+    const float a = px[(i + 1) * ch - 1];
+    return a > 0 && std::isfinite(a);
+}
+
+// Combien de pixels marks marque, et combien d'entre eux sont transparents
+std::pair<size_t, size_t> countClear(const std::vector<float>& px, size_t ch, const std::vector<uint8_t>& marks)
+{
+    size_t all = 0, clear = 0;
+    for (size_t i = 0; i < marks.size(); ++i)
+        if (marks[i]) ++all, clear += !visibleAt(px, ch, i);
+    return {all, clear};
+}
+
+// La couronne de r pixels juste autour de shape
+std::vector<uint8_t> outerRing(int w, int h, const std::vector<uint8_t>& shape, int r)
+{
+    std::vector<uint8_t> out(shape.size());
+    for (size_t i = 0; i < out.size(); ++i) out[i] = !shape[i];
+    const std::vector<uint8_t> away = erode(w, h, out, r);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = !shape[i] && !away[i];
+    return out;
+}
+
+// La forme tient-elle dans les pixels visibles du calque : un huitième d'elle au plus et moins des trois quarts des pixels qui
+// l'entourent sont transparents ? Plus loin du bord, ou autour d'un objet seul, un remplissage opaque ajouterait ce qui n'y était pas
+bool withinLayer(int w, int h, const std::vector<float>& px, size_t ch, const std::vector<uint8_t>& shape)
+{
+    const auto [inside, insideClear] = countClear(px, ch, shape);
+    const auto [around, aroundClear] = countClear(px, ch, outerRing(w, h, shape, 1));
+    return insideClear * 8 <= inside && aroundClear * 4 < around * 3;
+}
+
+// Retire de source, les pixels à recopier dans hole, ceux qui sont transparents : recopiés, ils trouent le remplissage et tirent
+// les autres vers la couleur cachée sous eux. Faux s'il n'y en avait aucun
+bool skipTransparent(const std::vector<float>& px, size_t ch, const std::vector<uint8_t>& hole, std::vector<uint8_t>& source)
+{
+    bool clear = false;
+    for (size_t i = 0; i < hole.size(); ++i) clear = clear || (source[i] && !hole[i] && !visibleAt(px, ch, i));
+    if (clear)
+        for (size_t i = 0; i < source.size(); ++i) source[i] = source[i] && visibleAt(px, ch, i);
+    return clear;
+}
+
 } // namespace
 
 ContentMoveCheck checkContentMove(const Mask& selection, Rect canvas, const ContentMove& move)
@@ -2042,6 +2088,23 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     const std::shared_ptr<const DocumentColor> exact = layer.pixels.color();
     const float top = exact && exact->format.sample == SampleType::F32 ? std::numeric_limits<float>::max() : 1.0f;
     Rect changed;
+    // L'ancienne place, jugée avant que le contenu y retombe en partie
+    const Rect leaving = Rect{area.x - 1, area.y - 1, area.w + 2, area.h + 2}.intersected(canvas);
+    bool opaqueHole = false;
+    if (!move.extend) {
+        const size_t n = static_cast<size_t>(leaving.w) * leaving.h;
+        std::vector<float> was(n * ch);
+        std::vector<uint8_t> shape(n);
+        for (int y = 0; y < leaving.h; ++y) {
+            if (stopped()) return {};
+            for (int x = 0; x < leaving.w; ++x) {
+                const size_t i = static_cast<size_t>(y) * leaving.w + x;
+                read(leaving.x + x, leaving.y + y, &was[i * ch]);
+                shape[i] = chosen(leaving.x + x, leaving.y + y);
+            }
+        }
+        opaqueHole = withinLayer(leaving.w, leaving.h, was, ch, shape);
+    }
     // Le contenu à sa nouvelle place : son milieu est recopié, la bande du bord refaite d'après l'entourage et ce
     // milieu, sans jamais puiser dans l'ancienne place
     {
@@ -2084,11 +2147,17 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         const std::vector<float>& kept = bandColour.empty() ? content : bandColour;
         const int bandWidth = contentMoveBand(move.structure, std::min(bx1 - bx0, by1 - by0));
         const std::vector<uint8_t> core = erode(w, h, moved, bandWidth);
-        std::vector<uint8_t> ring(n);
-        for (size_t i = 0; i < n; ++i) ring[i] = !moved[i];
-        const std::vector<uint8_t> away = erode(w, h, ring, 6);
-        for (size_t i = 0; i < n; ++i) ring[i] = !away[i] && !moved[i];
-        const std::array<float, 4> shift = middleShift(ch, content, img, ring, move.color);
+        const std::array<float, 4> shift = middleShift(ch, content, img, outerRing(w, h, moved, 6), move.color);
+        // La bande ne recopie que des pixels visibles là où le calque continue sur les 7 pixels d'une pièce ; plus près de son
+        // bord, il resterait trop peu à comparer. Un contenu en partie vide se mêle encore à tout, pour que la bande n'encadre
+        // pas le vide
+        const auto opaqueBand = [&] {
+            const auto [all, clear] = countClear(content, ch, moved);
+            if (clear * 8 > all) return false;
+            std::vector<uint8_t> around = outerRing(w, h, moved, 7);
+            for (size_t i = 0; i < n; ++i) around[i] = around[i] && allowed[i];
+            return countClear(img, ch, around).second == 0;
+        }();
         std::vector<uint8_t> band(n);
         bool any = false;
         for (size_t i = 0; i < n; ++i) {
@@ -2099,7 +2168,9 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
             img[i * ch + alpha] = content[i * ch + alpha];
         }
         if (any) {
-            const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(ch), img, band, ColorFit::amount(move.color), kMoveSeed, &allowed, cancel);
+            const bool skips = opaqueBand && skipTransparent(img, ch, band, allowed);
+            const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(ch), img, band, ColorFit::amount(move.color), kMoveSeed, &allowed, cancel,
+                                                              skips ? static_cast<int>(alpha) : -1);
             if (filled.empty() || stopped()) return {};
             // Structure 3 et plus : la bande garde une part du contenu, 8 % par pixel de profondeur
             std::vector<int> depth(n, 0);
@@ -2145,7 +2216,8 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         }
     }
     if (!any) return finish(changed);
-    const auto filled = fillFromContent(win.w, win.h, int(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed, cancel);
+    const bool skips = opaqueHole && skipTransparent(img, ch, hole, allowed);
+    const auto filled = fillFromContent(win.w, win.h, int(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed, cancel, skips ? static_cast<int>(alpha) : -1);
     if (filled.empty() || stopped()) return {};
     return finish(changed.united(replacePixels(work, win, filled, hole, keepAlpha)));
 }
