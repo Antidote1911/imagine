@@ -59827,7 +59827,7 @@ private slots:
         QCOMPARE(d.layer(p).artboard->background, img::Artboard::Background::Black);
         QCOMPARE(d.width(), 370);
         QCOMPARE(d.height(), 650);
-        add->click();
+        QVERIFY(!w.tools().artboard.adding && !add->isChecked()); // un seul plan par appui sur le bouton (PhotoCraft #33160)
         auto* gear = w.findChild<QToolButton*>(QStringLiteral("artboardOptions"));
         QVERIFY(gear && gear->menu() && gear->menu()->actions().size() == 4);
         for (int k = 0; k < 4; ++k) {

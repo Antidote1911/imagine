@@ -369,7 +369,10 @@ void CanvasWidget::artboardPress(QPointF pos, Qt::KeyboardModifiers mods)
     if (tools_->artboard.adding) {
         const QSize size = tools_->artboard.board.value_or(QSize(tools_->artboard.width, tools_->artboard.height));
         const QRect rect(QPoint(qFloor(point.x()), qFloor(point.y())), size);
+        // Un plan posé, l'outil revient à son geste ordinaire ; un refus laisse le bouton enfoncé (PhotoCraft #33160)
+        const int before = d.layerCount();
         session_->makeArtboard(rect, QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString())), tools_->artboard.next);
+        if (session_->doc().layerCount() != before) tools_->artboard.adding = false;
         emit toolOptionsChanged();
         return;
     }
