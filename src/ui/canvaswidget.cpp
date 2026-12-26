@@ -6409,7 +6409,7 @@ void CanvasWidget::pointerRelease()
     case Drag::Gradient: {
         update();
         if (!gradientStarted_) break;
-        const bool filled = session_->gradient(pressDoc_, gradientEnd(), gradientOptions());
+        const bool filled = session_->gradient(pressDoc_, gradientEnd(), gradientOptions(), tools_->gradient.classic);
         session_->followLinks(); // refusé, il ne laisse rien de ce que montraient les vues
         if (filled && recorder::on()) {
             const GradientSettings& g = tools_->gradient;

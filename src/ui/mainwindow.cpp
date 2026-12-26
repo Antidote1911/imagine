@@ -6701,6 +6701,14 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas != currentCanvas()) return;
         // Outils de peinture : le sélecteur de formes prédéfinies, comme dans Photoshop
         const Tool t = tools_.tool;
+        // Outil Dégradé : ses paramètres prédéfinis, dans l'image et autour ; sinon rien dans l'image (PhotoCraft #12013, #17508, #32952)
+        if (t == Tool::Gradient && !canvas->isTransforming()) {
+            if (gradientRightClickPicks()) {
+                optionsBar_->popupGradientPreset(global);
+                return;
+            }
+            if (!pasteboardMenuAt(at)) return;
+        }
         if (pasteboardMenuAt(at)) {
             execContextMenu(canvasContextItems(at), global);
             return;
@@ -11858,6 +11866,24 @@ void MainWindow::setPasteboardChoice(int choice)
     prefs_.pasteboard[static_cast<size_t>(pasteboardSlot(currentSession()))] = choice;
     prefs_.save();
     applyPasteboards();
+}
+
+// Clic droit du Dégradé dans l'image : ses paramètres prédéfinis, là où l'outil peut dessiner
+bool MainWindow::gradientRightClickPicks() const
+{
+    const CanvasWidget* canvas = currentCanvas();
+    if (!canvas) return false;
+    const Session* s = canvas->session();
+    const img::Document& d = s->doc();
+    const img::PixelFormat& f = d.color.format;
+    using M = img::ColorMode;
+    const img::Layer* l = d.activeLayer();
+    if ((f.mode != M::Rgb && f.mode != M::Cmyk && f.mode != M::Grayscale) || (f.sample != img::SampleType::U8 && f.sample != img::SampleType::U16) || !l) return false;
+    const int at = d.active();
+    const bool mask = s->editingMask() && !s->editingFilterMask();
+    const bool target = s->alphaTarget() < 0 && !s->inQuickMask() && !s->editingVectorMask() && s->allColorsTargeted() && (!s->editingMask() || (mask && l->fill));
+    if (target && img::artboardOf(d, at) < 0) return !canvas->liveGradientForced(); // un calque Dégradé se retouche sur l'image
+    return l->hasPixels() && !l->text && !l->shape && !l->smart && !l->fill && d.shown(at) && (l->background || l->allLocks() == 0);
 }
 
 // Hors de l'image, le clic droit donne les couleurs du tour (outils et règle de PhotoCraft)

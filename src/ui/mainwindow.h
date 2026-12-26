@@ -454,6 +454,7 @@ private:
     void applyPasteboards();
     void setPasteboardChoice(int choice);
     bool pasteboardMenuAt(QPointF docPos) const;
+    bool gradientRightClickPicks() const; // clic droit de l'outil Dégradé : ses paramètres prédéfinis
     std::pair<bool, bool> heldGuideKinds() const;
     std::pair<bool, bool> onlyGuideKind() const;
     void revealGuides(const std::vector<img::Guide>& placed);

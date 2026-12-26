@@ -5712,8 +5712,16 @@ LiveGesture Session::gradientGesture(QPointF from, QPointF to, const img::Gradie
             true};
 }
 
-bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& options)
+bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& options, bool classic)
 {
+    // Le nom de l'étape suit la cible, et le mode de l'outil sur un masque de fusion (PhotoCraft #12014, #32949)
+    const auto step = [&] {
+        if (quickMaskTargeted() || spotTarget()) return tr("Dessiner un dégradé classique");
+        if (alphaTarget() >= 0) return tr("Dégradé");
+        if (!editingMask()) return tr("Dessiner un dégradé classique");
+        if (editingFilterMask()) return tr("Dégradé");
+        return classic ? tr("Dessiner un dégradé classique sur le masque") : tr("Dessiner un dégradé sur le masque");
+    };
     img::Plane* layer = paintTarget();
     if (!layer || from == to || targetLocked()) return false;
     const img::PointF a{static_cast<float>(from.x()), static_cast<float>(from.y())}, b{static_cast<float>(to.x()), static_cast<float>(to.y())};
@@ -5727,9 +5735,9 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
             c[3] = 1.f;
         }
         o.fill.preserveTransparency = false;
-        return painted(img::fillGradientInk(*layer, doc_.bounds(), a, b, o, doc_.selection(), doc_.color.format.sample), tr("Dégradé"));
+        return painted(img::fillGradientInk(*layer, doc_.bounds(), a, b, o, doc_.selection(), doc_.color.format.sample), step());
     }
-    return painted(img::fillGradient(*layer, doc_.bounds(), a, b, *gradientOptions(options), doc_.selection()), tr("Dégradé"));
+    return painted(img::fillGradient(*layer, doc_.bounds(), a, b, *gradientOptions(options), doc_.selection()), step());
 }
 
 // ---------------------------------------------------------------- dégradé déposé sur l'image

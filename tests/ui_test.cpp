@@ -1712,7 +1712,7 @@ private slots:
         // Méthode Lisse par défaut : 99 au milieu (mesure de PhotoCraft), tramage compris
         const int mid = s->render().pixelColor(200, 250).red();
         QVERIFY(mid > 92 && mid < 106);
-        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Dégradé"));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Dessiner un dégradé classique"));
         // Un clic sans tracé ne fait rien
         const int after = s->history().count();
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 10));
@@ -25641,13 +25641,13 @@ private slots:
             QCOMPARE(s->doc().layer(1).fill->stops[1].first, 1.0f);
         }
 
-        // Dégradé classique : sur un calque de pixels, les pixels sont peints, un état « Dégradé »
+        // Dégradé classique : sur un calque de pixels, les pixels sont peints, un état « Dessiner un dégradé classique »
         w.tools().gradient.classic = true;
         s->setActiveLayer(0);
         bar->refresh();
         QVERIFY(!canvas->liveGradientMode());
         drag(at(0, 150), at(400, 150));
-        QCOMPARE(label(), QStringLiteral("Dégradé"));
+        QCOMPARE(label(), QStringLiteral("Dessiner un dégradé classique"));
         QCOMPARE(s->doc().layerCount(), 2);
         QVERIFY(!bar->findChild<QCheckBox*>(QStringLiteral("gradientTransparency"))->isHidden()); // (la barre peut la reporter dans son menu de débordement)
         w.tools().gradient.classic = false;
@@ -41650,6 +41650,42 @@ private slots:
         checkDrop({18, 40}, 3);
     }
 
+    // Clic droit du Dégradé : ses paramètres prédéfinis, aussi en 16 bits, CMJN et Niveaux de gris ; rien en Lab ni en 32
+    // bits, ni sur un calque masqué d'un plan de travail (PhotoCraft #12013, #17508, #32952)
+    void gradientRightClickPicker()
+    {
+        for (const auto& [mode, depth, picks] : {std::tuple{"", 8, true}, {"", 16, true}, {"", 32, false}, {"cmyk", 8, true}, {"grayscale", 16, true}, {"lab", 8, false}}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            CanvasWidget* canvas = w.newDocument(100, 80, true);
+            Session* s = canvas->session();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            s->doc().color.format.mode = *mode ? QLatin1String(mode) == QLatin1String("cmyk") ? img::ColorMode::Cmyk
+                                                 : QLatin1String(mode) == QLatin1String("lab") ? img::ColorMode::Lab
+                                                                                               : img::ColorMode::Grayscale
+                                               : img::ColorMode::Rgb;
+            s->doc().color.format.sample = depth == 8 ? img::SampleType::U8 : depth == 16 ? img::SampleType::U16 : img::SampleType::F32;
+            w.setTool(Tool::Gradient);
+            const auto click = [&](QPointF at) {
+                w.contextChoice_ = QStringLiteral("\x01"); // un menu qui s'ouvrirait se ferme sans choix
+                w.lastContextLabels_.clear();
+                emit canvas->contextMenuRequested(at, canvas->mapToGlobal(canvas->fromDoc({30, 30}).toPoint()));
+                auto* popup = QApplication::activePopupWidget();
+                const bool picker = popup && popup->findChild<GradientPicker*>();
+                if (popup) popup->close();
+                return picker;
+            };
+            QVERIFY2(click({30, 30}) == picks, qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(mode)).arg(depth)));
+            QVERIFY(w.lastContextLabels_.isEmpty()); // aucun autre menu dans l'image
+            if (!picks) {
+                click({-5, 40});
+                QVERIFY(!w.lastContextLabels_.isEmpty()); // autour, celui de la table de montage
+            }
+            w.setTool(Tool::Move);
+        }
+    }
+
     // Dégradé sur un masque de fusion : niveaux de gris de la méthode (PhotoCraft #17547, #17548) ; dégradé du panneau
     // Dégradés déposé sur l'image (PhotoCraft 1a67d02b95)
     void gradientDropAndMaskLevels()
@@ -41683,7 +41719,8 @@ private slots:
         for (const bool classic : {true, false}) {
             w.tools().gradient.classic = classic;
             drag(at(100, 150), at(300, 150));
-            QCOMPARE(label(), QStringLiteral("Dégradé"));
+            // L'étape porte le nom du mode de l'outil (PhotoCraft #32949, #12014)
+            QCOMPARE(label(), classic ? QStringLiteral("Dessiner un dégradé classique sur le masque") : QStringLiteral("Dessiner un dégradé sur le masque"));
             QVERIFY2(std::abs(level(200) - 77) <= 4, qPrintable(QString::number(level(200))));
             QVERIFY(level(50) == 0 && level(350) == 255);
         }
@@ -41708,6 +41745,16 @@ private slots:
         w.tools().gradient.method = img::GradientMethod::Smooth;
         drag(at(100, 150), at(300, 150));
         QVERIFY(std::abs(static_cast<int>(s->doc().activeLayer()->pixelAt(200, 150).r) - 99) <= 4);
+        QCOMPARE(label(), QStringLiteral("Dessiner un dégradé classique"));
+        // En mode Masque, dans les deux modes de l'outil (PhotoCraft #12014, #32949)
+        for (const bool classic : {true, false}) {
+            w.tools().gradient.classic = classic;
+            s->toggleQuickMask();
+            drag(at(100, 150), at(300, 150));
+            QCOMPARE(label(), QStringLiteral("Dessiner un dégradé classique"));
+            s->undo();
+            s->toggleQuickMask();
+        }
         w.setTool(Tool::Move);
         while (s->doc().layerCount() > 1) s->undo();
 
@@ -91011,7 +91058,7 @@ private slots:
         // Dégradé sur le masque : du noir à gauche au blanc à droite
         w.setTool(Tool::Gradient);
         drag(at(0, 200), at(400, 200));
-        QCOMPARE(label(), QStringLiteral("Dégradé"));
+        QCOMPARE(label(), QStringLiteral("Dessiner un dégradé sur le masque"));
         QVERIFY(pixel(5, 150).green() >= 240);  // presque caché : le blanc du fond (le dégradé est « simulé »)
         QVERIFY(pixel(395, 150).green() <= 15); // presque visible : le rouge
         s->undo();

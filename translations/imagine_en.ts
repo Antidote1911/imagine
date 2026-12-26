@@ -29220,6 +29220,18 @@ Do you want to continue?</translation>
         <source>Nouvelles tranches d&apos;après des calques</source>
         <translation>New Slices From Layers</translation>
     </message>
+    <message>
+        <source>Dessiner un dégradé classique</source>
+        <translation>Draw classic gradient</translation>
+    </message>
+    <message>
+        <source>Dessiner un dégradé classique sur le masque</source>
+        <translation>Draw classic gradient on mask</translation>
+    </message>
+    <message>
+        <source>Dessiner un dégradé sur le masque</source>
+        <translation>Draw gradient on mask</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

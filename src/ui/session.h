@@ -1331,7 +1331,7 @@ public:
     // Gomme magique (règle de PhotoCraft) : efface la zone de la baguette autour de at ; l'arrière-plan devient
     // d'abord « Calque 0 » ; pixels transparents verrouillés (ou masque) : peint la couleur d'arrière-plan
     bool magicEraser(QPoint at, int tolerance, bool antialias, bool contiguous, bool allLayers, int opacity, img::Rgba8 background);
-    bool gradient(QPointF from, QPointF to, const img::GradientOptions& options);
+    bool gradient(QPointF from, QPointF to, const img::GradientOptions& options, bool classic = true); // classic : le mode de l'outil, pour le nom de l'étape
     // Dégradé prédéfini déposé sur l'image (panneau Dégradés, PhotoCraft 1a67d02b95) au pixel p du document : le calque visible
     // le plus haut sous le point le prend (forme : son fond ; calque de remplissage : son dégradé ; texte : une Incrustation en
     // dégradé ; pixels : un calque Dégradé au-dessus, écrêté) ; sinon un calque Dégradé au-dessus du calque actif. Rend le
