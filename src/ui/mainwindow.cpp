@@ -381,7 +381,8 @@ img::GlobalLight newDocumentLight()
 // l'affichage, les panneaux, l'espace de travail ni l'aide, que Photoshop n'enregistre pas non plus)
 bool actionRecordable(const QString& id)
 {
-    for (const char* zoom : {"view.fitOnScreen", "view.actualPixels", "view.zoomIn", "view.zoomOut", "view.clearGuides"})
+    for (const char* zoom : {"view.fitOnScreen", "view.actualPixels", "view.zoomIn", "view.zoomOut", "view.clearGuides",
+                             "view.thirtyTwoBitPreviewOptions"}) // PhotoCraft #27409
         if (id == QLatin1String(zoom)) return true;
     for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins.",
                                "edit.purge."}) // Purger ne laisse pas d'étape ; une étape déjà enregistrée se joue encore (PhotoCraft #29705)

@@ -78036,6 +78036,50 @@ private slots:
         QCOMPARE(s->doc().layer(0).pixelAt(3, 3), (img::Rgba8{55, 245, 245, 255}));
     }
 
+    // Options d'aperçu 32 bits : une étape d'action avec ses trois réglages, rejouée sur un autre document (PhotoCraft #27409)
+    void hdrPreviewActionStep()
+    {
+        MainWindow w;
+        const auto open = [&](bool deep) {
+            Session* s = w.newDocument(20, 16, true)->session();
+            if (deep) w.command(QStringLiteral("image.mode.bits32"))->trigger();
+            return s;
+        };
+        QCOMPARE(open(true)->doc().color.format.sample, img::SampleType::F32);
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Aperçu"}}}});
+        panel->select({0, 0, -1});
+        const auto answer = [&](bool ok) {
+            QTimer::singleShot(0, &w, [ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("exposure"))->setValue(2);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("gamma"))->setValue(1.5);
+                ok ? dlg->accept() : dlg->reject();
+            });
+            w.command(QStringLiteral("view.thirtyTwoBitPreviewOptions"))->trigger();
+        };
+        panel->startRecording();
+        answer(false);
+        answer(true);
+        panel->stop();
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(steps[0].label), QStringLiteral("Options d'aperçu 32 bits"));
+        open(true);
+        const auto shown = [&] { return w.currentCanvas()->viewColor().hdr; };
+        QCOMPARE(shown().exposure, 0.f);
+        QVERIFY(panel->playAction(0, 0));
+        QVERIFY(!shown().highlights && shown().exposure == 2.f && shown().gamma == 1.5f);
+        // Un document qui n'est pas en 32 bits : la lecture s'arrête, son aperçu ne change pas
+        open(false);
+        QString refusal;
+        panel->askContinue = [&](const QString& why) { return refusal = why, false; };
+        QVERIFY(!panel->playAction(0, 0));
+        QVERIFY(!refusal.isEmpty());
+        QCOMPARE(shown().exposure, 0.f);
+    }
+
     // Fichier › Générer › Fichiers d'image (PhotoCraft) : avec « Activer le générateur », les calques nommés comme des
     // fichiers sont écrits (taille, format, variantes « default »), maintenant puis à chaque enregistrement
     void imageAssets()
