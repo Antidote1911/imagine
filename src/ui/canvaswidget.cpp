@@ -7653,19 +7653,23 @@ double safeScale(double v)
 
 std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools_->ignoreSymmetry ? std::nullopt : session_->symmetry(); }
 
+// Les outils dont la Transformation manuelle des points prend les points choisis (PhotoCraft #16902, #33087)
+static bool transformsPoints(Tool t) { return t == Tool::DirectSelection || t == Tool::AddAnchorPoint; }
+
 bool CanvasWidget::pathTransformTarget() const
 {
-    if (tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) return false;
+    if (tools_->tool != Tool::PathSelection && !transformsPoints(tools_->tool)) return false;
     const int active = session_->toolPath();
     // Le tracé du calque actif se transforme avec le calque, sauf quand des points y sont choisis (#16902)
-    const bool points = tools_->tool == Tool::DirectSelection && active == session_->editedPath() && !pathSegment_ && !pathSel_.empty();
+    const bool points = transformsPoints(tools_->tool) && active == session_->editedPath() && !pathSegment_ && !pathSel_.empty();
+    if (tools_->tool == Tool::AddAnchorPoint && !points) return false; // sans point choisi, son Ctrl+T vise le calque (PhotoCraft #33087)
     const img::Path* p = active >= 0 || (active == Session::kLayerPath && points) ? session_->pathAt(active) : nullptr;
     return p && showTargetPath_ && p->controlBounds().has_value();
 }
 
 std::vector<std::pair<int, int>> CanvasWidget::pathTransformKnots() const
 {
-    if (tools_->tool != Tool::DirectSelection || pathSegment_ || !pathTransformTarget() || session_->toolPath() != session_->editedPath()) return {};
+    if (!transformsPoints(tools_->tool) || pathSegment_ || !pathTransformTarget() || session_->toolPath() != session_->editedPath()) return {};
     const img::Path* p = currentPath();
     for (const auto& [s, k] : pathSel_)
         if (s < 0 || k < 0 || s >= static_cast<int>(p->subpaths.size()) || k >= static_cast<int>(p->subpaths[static_cast<size_t>(s)].knots.size())) return {};

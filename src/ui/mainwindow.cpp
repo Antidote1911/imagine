@@ -18243,9 +18243,10 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                               (tool == Tool::Pen && canvas->penSubpath() < 0 && std::ranges::none_of(s->paths(), &img::NamedPath::work)))});
     v.push_back({});
     // Le calque de forme se transforme avec son tracé ; le tracé de travail ou enregistré choisi, seul
-    v.push_back({QString(), pointed >= 0 ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
-                 [this, canvas, s, pointed, current] {
-                     if (pointed >= 0) { // les points choisis seuls, comme Ctrl+T
+    const bool points = pointed >= 0 || (tool == Tool::AddAnchorPoint && !canvas->pathTransformKnots().empty()); // (PhotoCraft #33087)
+    v.push_back({QString(), points ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
+                 [this, canvas, s, points, current] {
+                     if (points) { // les points choisis seuls, comme Ctrl+T
                          if (current()) commands_[QStringLiteral("edit.freeTransform")]->trigger();
                          return;
                      }

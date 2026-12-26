@@ -42135,6 +42135,19 @@ private slots:
                     std::abs(now[3].anchor.x - 50) < 1e-6);
             s->undo();
             QVERIFY(s->paths()[0].path == was);
+            // L'outil Ajout de point d'ancrage aussi, avec des points choisis (PhotoCraft #33087) ; sans, le calque
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({170, 45}).toPoint());
+            w.setTool(Tool::AddAnchorPoint);
+            QCOMPARE(canvas->pathSelection().size(), size_t(1));
+            QVERIFY(canvas->pathTransformTarget());
+            QCOMPARE(free->text().remove(QLatin1Char('&')), QStringLiteral("Transformation manuelle des points"));
+            free->trigger();
+            w.tools().transform.x += 10;
+            canvas->commitTransform();
+            QCOMPARE(label(), QStringLiteral("Transformer les points"));
+            QVERIFY(std::abs(s->paths()[0].path.subpaths[0].knots[1].anchor.x - 180) < 1e-6 && std::abs(s->paths()[0].path.subpaths[0].knots[2].anchor.x - 170) < 1e-6);
+            s->undo();
+            QVERIFY(s->paths()[0].path == was);
             w.setTool(Tool::PathSelection);
         }
         // Rotation et symétrie du menu Édition : le tracé, autour du centre de son cadre
