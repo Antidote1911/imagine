@@ -1630,8 +1630,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Live shapes stay editable. Preferences › Tools can group successive arrow presses into one undo step.
   The default interval is five seconds. The setting also applies to layers, selected pixels and selection outlines.
 - With a shape tool, hold `Ctrl` to use the Path Selection tool.
-- A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it and
+- A shape selected with Path Selection or a shape tool shows its box on the canvas. Drag the handles to resize it (**Shift** on a corner keeps the proportions) and
   the round widgets to round its corners, with **Alt** for a single rectangle corner.
+- The **Eyedropper** also takes the color of what surrounds the image. In Quick Mask mode, on an alpha channel or a single color channel, it reads its value as gray.
+- A hidden layer cannot be filled, cleared or filtered: show it first. Copy still works.
+- Inside an artboard, **Select All** takes that artboard only.
+- Paths panel: **Alt+click** on "Load Path as Selection" proposes to subtract, **Shift+Alt** to intersect.
+- The work path chosen in the panel rotates and flips on its own with Edit › Transform.
+- The **Gradient** options bar sets the next gradient; change a layer's gradient in **Properties**.
 - The anchor points you transform can belong to several subpaths, a shape or a vector mask. Rotate and Flip also apply
   to those points only.
 - With Direct Selection, pick anchor points and choose **Free Transform** (`Ctrl+T`) to transform only those points.

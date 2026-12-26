@@ -1775,7 +1775,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vaut aussi pour les déplacements de calques, de pixels sélectionnés et de contours de sélection.
 - Avec un outil de forme, maintenez `Ctrl` pour utiliser Sélection de tracé.
 - Une forme choisie avec Sélection de tracé ou un outil de forme montre son cadre sur l’image. Glissez les poignées
-  pour changer sa taille, les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
+  pour changer sa taille (**Maj** sur un coin garde les proportions), les pastilles pour arrondir les coins, avec **Alt** pour un seul coin d’un rectangle.
+- La **Pipette** prend aussi la couleur de ce qui entoure l'image. En mode Masque, sur une couche alpha ou une seule couche de couleur, elle en lit la valeur en gris.
+- Un calque masqué ne se remplit pas, ne s'efface pas et ne se filtre pas : affichez-le d'abord. Copier reste possible.
+- Dans un plan de travail, **Tout sélectionner** ne prend que ce plan.
+- Panneau Tracés : **Alt + clic** sur « Récupérer le tracé comme sélection » propose de soustraire, **Maj + Alt** l'intersection.
+- Le tracé de travail choisi dans le panneau tourne et se reflète seul avec Édition › Transformation.
+- La barre d'options du **Dégradé** règle le prochain dégradé ; ceux d'un calque se changent dans **Propriétés**.
 - Les points d’ancrage à transformer peuvent appartenir à plusieurs sous-tracés, à une forme ou à un masque vectoriel.
   Rotation et Symétrie s’y limitent aussi.
 - Avec Sélection directe, choisissez des points d’ancrage puis **Transformation manuelle** (`Ctrl+T`) pour ne

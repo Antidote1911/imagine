@@ -50,7 +50,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Effacer le style de calque et ses options de fusion (#30517) ; étoiles de Rechercher une police (#29862) ;
       - documents faits par une commande non enregistrés (#29212) ; noms d'historique (#30570, #31859, #26923, #29021).
 - [ ] À vérifier sur un écran : clavier rendu au texte après un clic ou une boîte, sous Wayland et Windows (série 287).
-- [ ] Action « Calque par Copier » avec un nom, une opacité ou un mode : pas lue (série 287).
+- [x] Nouveautés de PhotoCraft jusqu'à eea83cb681, série 289 :
+      - calque masqué : Couper, Effacer, Remplir, Contour et filtres grisés (#10476, #27088) ;
+      - Dupliquer le calque libère les calques écrêtés au-dessus (#32898) ; Fusionner les calques visibles avec un seul (#30583) ;
+      - nouvelle couche aux derniers réglages validés (#27561) ;
+      - Pipette hors de l'image (#28261, #32951), sur un masque ou une couche (#32957, #32967) ;
+      - tracés : point supprimé (#33144), points transformés (#33087), Rotation et Symétrie (#29734), Alt + clic du panneau (#29278) ;
+      - coin libre d'une forme (#33299) ; barre d'options du Dégradé (#32948) ; axes d'une police quittée (#27104, en partie) ;
+      - contour d'une sélection sans les extras (#21684) ; Tout sélectionner (#31841, #10258) ; nuancier en bichromie (#28507) ;
+      - dossier de départ sur un partage réseau éteint ; action « Calque par Copier » avec un nom, une opacité ou un mode.
+- [ ] Police variable : graisses et chasses absentes de la famille fixe (#27104, série 289) ; il faut une police pour le vérifier.
+- [ ] À vérifier sur un écran : Pipette hors de l'image, avec OpenGL (série 289).
 
 ### Version 0.45.0
 
