@@ -41763,6 +41763,22 @@ private slots:
                 s.undo();
             }
             QVERIFY(!s.doc().hasSelection());
+            // Le nom de l'état : plusieurs calques et un groupe se dupliquent (PhotoCraft #30551)
+            const auto label = [&] { return s.history().label(s.history().index()); };
+            QVERIFY(s.layerVia(false, blue));
+            QCOMPARE(label(), QStringLiteral("Calque par Copier"));
+            s.undo();
+            s.setLayerSelection({0, 1}, 1);
+            QVERIFY(s.layerVia(false, blue));
+            QCOMPARE(label(), QStringLiteral("Dupliquer les calques"));
+            s.undo();
+            s.setLayerSelection({1}, 1);
+            QVERIFY(s.groupSelected(QStringLiteral("Groupe")));
+            QVERIFY(s.doc().activeLayer()->group && s.layerVia(false, blue));
+            QCOMPARE(label(), QStringLiteral("Dupliquer le calque"));
+            s.undo();
+            s.undo();
+            s.setLayerSelection({1}, 1);
             QVERIFY(s.layerVia(true, blue));
             QVERIFY(s.doc().activeLayer()->opacity == 255 && s.doc().activeLayer()->blend == img::BlendMode::Normal);
         }

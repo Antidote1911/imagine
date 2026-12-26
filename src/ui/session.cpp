@@ -9257,7 +9257,9 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
     img::Layer* layer = doc_.activeLayer();
     if (!layer) return false;
     const bool wholeShape = doc_.hasSelection() && !cut && !pixels && layer->shape && doc_.selectedLayers().size() == 1;
-    const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : tr("Calque par Copier");
+    // Plusieurs calques, ou un groupe, se dupliquent : l'état porte ce nom (PhotoCraft #30551)
+    const bool several = doc_.selectedLayers().size() > 1, group = layer->group && !layer->artboard && !layer->frame;
+    const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : several ? tr("Dupliquer les calques") : group ? tr("Dupliquer le calque") : tr("Calque par Copier");
     if ((!doc_.hasSelection() || wholeShape) && !cut) {
         if (!doc_.duplicateSelected(copySuffix())) return false;
         if (wholeShape) doc_.activeLayer()->locks = 0;
