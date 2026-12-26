@@ -29372,6 +29372,9 @@ private slots:
         QTest::keyClick(&w, Qt::Key_Down);
         const int top = held();
         QVERIFY(top >= 0 && w.isActiveWindow());
+        // Elle se voit : un autre fond que les entrées voisines
+        const auto ground = [&](int i) { return rows()[i]->grab().toImage().pixelColor(rows()[i]->width() / 2, 3); };
+        QVERIFY(ground(top) != ground(top + 1));
         QTest::keyClick(&w, Qt::Key_Down);
         QVERIFY(held() >= 0 && held() != top);
         QTest::keyClick(&w, Qt::Key_Up);

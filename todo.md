@@ -244,7 +244,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - avertissement de gamme en lumière linéaire (#26000), styles de caractères (#27571, #27572) ;
       - onglets raccourcis (#27806), volet du Mode d'affichage (#32154), coin des sélecteurs (#31320) ;
       - flèche Bas dans le volet des outils (#28430), panneau Réglages pendant une transformation (#26481), table des disques (#25980).
-- [ ] À voir sur un écran : volet du Mode d'affichage, onglets raccourcis, table des disques (série 284).
+- [ ] À voir sur un écran : table des disques (série 284). Volet du Mode d'affichage, onglets raccourcis et clavier du volet essayés dans un
+  compositeur sans écran, sous Wayland et X11 ; pas sous Windows.
 - [ ] À vérifier : table des disques sous Windows ; un PSD de styles de caractères dans Photoshop (série 284).
 - [ ] À voir sur un écran : volet des outils au survol (Wayland, X11, Windows), liste des onglets, panneaux ancrés (série 282).
 - [ ] À vérifier : un `.shc` de Photoshop (série 282).
