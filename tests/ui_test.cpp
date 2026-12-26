@@ -18593,6 +18593,43 @@ private slots:
         QCOMPARE(start({5, 300}, Qt::ControlModifier), QPointF(5, 300));
     }
 
+    // Une forme que l'on dessine s'aimante aux repères et au centre du document, ni à ses bords, ni aux autres calques, avec
+    // chaque outil de forme (PhotoCraft #16864, #19816)
+    void shapeDrawSnap()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        b.box(100, 100, 200, 160);
+        b.box(600, 400, 150, 120);
+        ViewExtras e = b.c->extras();
+        e.snap = e.smartGuides = e.snapLayers = e.snapBounds = e.snapGuides = e.guides = true;
+        e.snapGrid = false;
+        b.c->setExtras(e);
+        img::Guide g;
+        g.vertical = true;
+        g.position = 650;
+        b.s->addGuide(g, QStringLiteral("Repère"));
+        for (const Tool t : {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape}) {
+            b.w.setTool(t);
+            b.w.tools().shape.mode = ToolState::ShapeMode::Path;
+            const auto drawn = [&](QPointF from, QPointF to, bool snap) {
+                e.snap = snap;
+                b.c->setExtras(e);
+                b.send(QEvent::MouseButtonPress, from);
+                b.send(QEvent::MouseMove, (from + to) / 2);
+                b.send(QEvent::MouseMove, to);
+                b.send(QEvent::MouseButtonRelease, to);
+                return img::subpathBounds(b.s->doc().paths.back().path.subpaths.back());
+            };
+            const auto free = [&](QPointF from, QPointF to) { return drawn(from, to, true) == drawn(from, to, false); };
+            QVERIFY2(free({104, 300}, {298, 387}), toolInfo(t).icon);
+            QVERIFY2(free({800, 600}, {996, 796}), toolInfo(t).icon);
+            QVERIFY2(drawn({520, 600}, {647, 700}, true) == drawn({520, 600}, {650, 700}, false), toolInfo(t).icon); // le repère, à la fin
+            QVERIFY2(drawn({654, 600}, {800, 700}, true) == drawn({650, 600}, {800, 700}, false), toolInfo(t).icon); // et au début
+            QVERIFY2(drawn({300, 600}, {497, 700}, true) == drawn({300, 600}, {500, 700}, false), toolInfo(t).icon); // le centre du document
+        }
+    }
+
     // Un texte de point s'aimante par les bords de ses lettres, le début de sa ligne de base et le centre du calque, cible ou
     // déplacé (PhotoCraft #19858)
     void typeSnap()
@@ -30489,10 +30526,10 @@ private slots:
         QVERIFY(s->doc().activeLayer()->vmask && live() && live()->arrowEnd);
         QVERIFY(std::abs(img::lineAngle(*live()) - 30) < 1e-9);
         QVERIFY(std::abs(img::lineFrameSize(*live())->first - 76.25) < 1e-9);
-        // Le clic s'aimante au centre des pixels peints du premier trait (PhotoCraft #28922)
+        // Le clic ne s'aimante pas au premier trait, dont le centre est à (150,5 ; 100,5) (PhotoCraft #16864)
         const img::Rect painted = img::shapeFrame(s->doc().layer(s->doc().activeOrNone() - 1), s->doc().color.format.sample, s->doc().bounds());
         QVERIFY(painted.contains(150, 100));
-        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(painted.x + painted.w / 2., painted.y + painted.h / 2.));
+        QCOMPARE(QPointF(live()->from[0], live()->from[1]), QPointF(150, 100));
         s->undo();
         QVERIFY(live() && *live() == first);
         s->redo();

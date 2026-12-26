@@ -625,7 +625,8 @@ protected:
 private:
     enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox, ShapeBox, TextPath, MoveControl, PathClick };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
-    enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapSelection = 32, SnapAll = 63 };
+    enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapSelection = 32, SnapAll = 63,
+                    SnapCenter = 64 }; // SnapCenter : le centre du document, sans ses bords (SnapBounds les prend tous)
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
     bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false;
     QPointF guideAt_;
