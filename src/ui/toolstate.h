@@ -932,6 +932,13 @@ struct ToolState {
     }
     // L'outil a une forme dans la barre d'options (choisir une forme avec un autre outil passe au Pinceau)
     bool hasBrush() const { return painting() || tool == Tool::QuickSelection || tool == Tool::SelectionBrush; }
+    // Une forme prédéfinie peut naître de l'outil (PhotoCraft #28237) : ni la Gomme en Pavé, un carré fixe, ni les outils à
+    // forme ronde de la barre
+    bool hasBrushPreset() const
+    {
+        if (tool == Tool::Eraser) return eraserMode != EraserMode::Block;
+        return painting() && tool != Tool::Healing && tool != Tool::SpotHealing && tool != Tool::BackgroundEraser && tool != Tool::ColorReplacement && tool != Tool::Remove;
+    }
     // Une pointe échantillonnée sert à l'outil ; sinon Définir une forme passe au Pinceau (PhotoCraft #18237)
     bool takesSampledTip() const
     {

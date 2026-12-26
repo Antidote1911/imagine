@@ -334,7 +334,7 @@ void BrushSettingsPanel::refresh()
     for (const auto& r : readers_) r();
     const int preset = currentPreset();
     update_->setEnabled(preset >= 0);
-    create_->setEnabled(tools_->hasBrush());
+    create_->setEnabled(tools_->hasBrushPreset());
     updateTool_->setChecked(preset >= 0 && BrushLibrary::instance().at(preset)->capturesToolSettings);
     syncing_ = false;
     updatePreview();
@@ -972,7 +972,7 @@ void BrushSettingsPanel::fillMenu(QMenu& menu)
 {
     auto* create = menu.addAction(tr("Nouvelle forme prédéfinie…"), this, [this] { NewBrushDialog::ask(*tools_, this); });
     create->setObjectName(QStringLiteral("brushSettingsNew"));
-    create->setEnabled(tools_->hasBrush());
+    create->setEnabled(tools_->hasBrushPreset());
     menu.addSeparator();
     menu.addAction(tr("Effacer les commandes de forme"), this, [this] {
         edit([](img::BrushSettings& b) { b = img::clearBrushControls(b); });

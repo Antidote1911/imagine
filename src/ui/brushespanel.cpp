@@ -309,7 +309,7 @@ void BrushesPanel::enableButtons()
     remove_->setEnabled(!selected.isEmpty());
     // Une forme déjà choisie par l'outil suffit ; un groupe choisi, lui, existe déjà
     group_->setEnabled(std::any_of(selected.begin(), selected.end(), [](const QTreeWidgetItem* i) { return i->data(0, Qt::UserRole).isValid(); }));
-    create_->setEnabled(tools_->hasBrush());
+    create_->setEnabled(tools_->hasBrushPreset());
 }
 
 void BrushesPanel::createGroup()
@@ -339,7 +339,7 @@ void BrushesPanel::fillLibraryMenu(QMenu& menu, QTreeWidget* list, ToolState* to
 {
     auto* create = menu.addAction(tr("Nouvelle forme prédéfinie…"), parent, [tools, parent] { NewBrushDialog::ask(*tools, parent); });
     create->setObjectName(QStringLiteral("brushesNew"));
-    create->setEnabled(tools->hasBrush());
+    create->setEnabled(tools->hasBrushPreset());
     auto* remove = menu.addAction(tr("Supprimer la sélection"), parent, [list, parent] { removeSelected(list, parent); });
     remove->setObjectName(QStringLiteral("brushesDelete"));
     remove->setEnabled(!list->selectedItems().isEmpty());
