@@ -621,8 +621,18 @@ std::string sliceFileName(const std::string& name)
     return out;
 }
 
-std::string htmlTable(const std::string& title, int w, int h, const std::vector<HtmlCell>& cells, const std::string& spacer)
+std::string pageLines(const std::string& markup, const std::string& eol)
 {
+    std::string out;
+    for (char c : markup)
+        if (c == '\n') out += eol;
+        else out += c;
+    return out;
+}
+
+std::string htmlTable(const std::string& title, int w, int h, const std::vector<HtmlCell>& cells, const std::string& spacer, const std::string& eol)
+{
+    const auto lines = [&](const std::string& markup) { return pageLines(markup, eol); };
     std::vector<int> xs, ys;
     for (const HtmlCell& c : cells) {
         xs.push_back(c.rect.x), xs.push_back(c.rect.right());
@@ -648,31 +658,31 @@ std::string htmlTable(const std::string& title, int w, int h, const std::vector<
         std::string td = "\t\t<td";
         if (c1 - c0 > 1) td += " colspan=\"" + std::to_string(c1 - c0) + "\"";
         if (r1 - r0 > 1) td += " rowspan=\"" + std::to_string(r1 - r0) + "\"";
-        td += cell.attributes + ">" + cell.body + "</td>\n";
+        td += cell.attributes + ">" + cell.body + "</td>" + eol;
         if (r0 < nr) byRow[r0].push_back({c0, td});
     }
     const std::string t = htmlEscape(title);
-    std::string s = "<html>\n<head>\n<title>" + t +
+    std::string s = lines("<html>\n<head>\n<title>" + t +
                     "</title>\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n</head>\n<body bgcolor=\"#FFFFFF\" leftmargin=\"0\" "
                     "topmargin=\"0\" marginwidth=\"0\" marginheight=\"0\">\n<!-- Save for Web Slices (" +
                     t + ") -->\n<table id=\"Table_01\" width=\"" + std::to_string(w) + "\" height=\"" + std::to_string(h) +
-                    "\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\">\n";
+                    "\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\">\n");
     for (size_t j = 0; j < nr; ++j) {
         auto& tds = byRow[j];
         std::stable_sort(tds.begin(), tds.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        s += "\t<tr>\n";
+        s += lines("\t<tr>\n");
         for (const auto& [c, td] : tds) s += td;
         if (!spacer.empty())
-            s += "\t\t<td>\n\t\t\t<img src=\"" + htmlEscape(spacer) + "\" width=\"1\" height=\"" + std::to_string(ys[j + 1] - ys[j]) + "\" alt=\"\"></td>\n";
-        s += "\t</tr>\n";
+            s += lines("\t\t<td>\n\t\t\t<img src=\"" + htmlEscape(spacer) + "\" width=\"1\" height=\"" + std::to_string(ys[j + 1] - ys[j]) + "\" alt=\"\"></td>\n");
+        s += lines("\t</tr>\n");
     }
     if (!spacer.empty()) {
-        s += "\t<tr>\n";
+        s += lines("\t<tr>\n");
         for (size_t i = 0; i < nc; ++i)
-            s += "\t\t<td>\n\t\t\t<img src=\"" + htmlEscape(spacer) + "\" width=\"" + std::to_string(xs[i + 1] - xs[i]) + "\" height=\"1\" alt=\"\"></td>\n";
-        s += "\t\t<td></td>\n\t</tr>\n";
+            s += lines("\t\t<td>\n\t\t\t<img src=\"" + htmlEscape(spacer) + "\" width=\"" + std::to_string(xs[i + 1] - xs[i]) + "\" height=\"1\" alt=\"\"></td>\n");
+        s += lines("\t\t<td></td>\n\t</tr>\n");
     }
-    s += "</table>\n<!-- End Save for Web Slices -->\n</body>\n</html>\n";
+    s += lines("</table>\n<!-- End Save for Web Slices -->\n</body>\n</html>\n");
     return s;
 }
 

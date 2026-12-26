@@ -1306,7 +1306,7 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
             const std::string target = stored->target.empty() ? std::string() : " target=\"" + img::web::htmlEscape(stored->target) + "\"";
             body = "\n\t\t\t<a href=\"" + img::web::htmlEscape(stored->url) + "\"" + target + ">" + body + "</a>";
         }
-        cells.push_back({piece, {}, body});
+        cells.push_back({piece, {}, img::web::pageLines(body)});
     }
     if (html_) {
         const bool grid = cells.size() > 1;

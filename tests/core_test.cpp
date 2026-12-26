@@ -20380,6 +20380,15 @@ static void testSaveForWeb()
     const std::string html = htmlTable("doc", 30, 10, {{{0, 0, 10, 10}, "", "a"}, {{10, 0, 20, 10}, " bgcolor=\"#FF0000\"", "b"}}, "images/spacer.gif");
     CHECK(html.find("<td>a</td>") != std::string::npos && html.find("<td bgcolor=\"#FF0000\">b</td>") != std::string::npos);
     CHECK(html.find("width=\"20\" height=\"1\"") != std::string::npos && html.find("<!-- Save for Web Slices (doc) -->") != std::string::npos);
+    // Fins de ligne de Windows : la même page, sauf le texte d'une tranche, gardé tel quel (PhotoCraft #28226)
+    {
+        const auto page = [](const std::string& eol, const std::string& text) {
+            return htmlTable("web", 20, 10, {{{0, 0, 10, 10}, "", text}, {{10, 0, 10, 10}, "", pageLines("\n\t\t\t<img src=\"a.gif\">", eol)}}, "images/spacer.gif", eol);
+        };
+        const std::string unixPage = page("\n", ""), windows = page("\r\n", "");
+        CHECK(unixPage.find('\r') == std::string::npos && std::ranges::count(unixPage, '\n') > 20 && windows == pageLines(unixPage, "\r\n"));
+        CHECK(page("\r\n", "un\ndeux\r\ntrois").find("<td>un\ndeux\r\ntrois</td>\r\n") != std::string::npos);
+    }
     CHECK(safeSliceUrl("https://exemple.fr") && safeSliceUrl("page.html") && safeSliceUrl("mailto:a@b") && !safeSliceUrl("javascript:alert(1)"));
     CHECK(sliceFileName("mon image!") == "mon_image_" && sliceFileName("") == "slice" && sliceFileName("con") == "con_");
 }

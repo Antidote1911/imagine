@@ -88,7 +88,15 @@ struct HtmlCell {
     std::string attributes; // « bgcolor=… » d'une tranche Aucune image
     std::string body;
 };
-std::string htmlTable(const std::string& title, int w, int h, const std::vector<HtmlCell>& cells, const std::string& spacer);
+// Fin des lignes de la page, celle du système où elle est écrite (PhotoCraft #28226)
+#ifdef _WIN32
+inline constexpr const char* kPageEol = "\r\n";
+#else
+inline constexpr const char* kPageEol = "\n";
+#endif
+// Du balisage écrit avec « \n », en lignes de la page. Pas pour le texte d'une tranche, qui reste tel quel
+std::string pageLines(const std::string& markup, const std::string& eol = kPageEol);
+std::string htmlTable(const std::string& title, int w, int h, const std::vector<HtmlCell>& cells, const std::string& spacer, const std::string& eol = kPageEol);
 std::string htmlEscape(const std::string& s);
 // Lien d'une tranche accepté dans la page : relatif, http(s), ftp(s), mailto, tel
 bool safeSliceUrl(const std::string& url);
