@@ -52850,6 +52850,60 @@ private slots:
 
     // Une fenêtre flottante tient plusieurs documents : rangée d'onglets dès le deuxième (PhotoCraft #19797, #20664), dépôt
     // d'un onglet ou d'une fenêtre sur sa barre de titre ou sa rangée, fermeture, zoom
+    // Un panneau ancré à côté des documents ou dessous commence petit, et ce sont les documents qui font la place (PhotoCraft #28298)
+    void newDockSize()
+    {
+        QSettings().remove(QStringLiteral("window"));
+        MainWindow w;
+        w.resize(1600, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(400, 300, true);
+        auto* dm = w.findChild<ads::CDockManager*>();
+        const auto dock = [&](const char* id) { return dm->findDockWidget(QLatin1String(id)); };
+        const auto size = [&](const char* id) { return dock(id)->dockAreaWidget()->size(); };
+        const auto near = [](int a, int b) { return std::abs(a - b) <= 2; };
+        const auto press = [&] { // un appui note les tailles, comme au début d'un glisser
+            QMouseEvent e(QEvent::MouseButtonPress, {5, 5}, w.statusBar()->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, {});
+            QApplication::sendEvent(w.statusBar(), &e);
+        };
+        QTest::qWait(50);
+        press();
+        const int column = size("layers").width();
+        // À côté : 238 points ; la colonne de droite garde sa largeur
+        dm->addDockWidget(ads::LeftDockWidgetArea, dock("paths"));
+        QTRY_VERIFY2(near(size("paths").width(), std::max(238, dock("paths")->dockAreaWidget()->minimumSizeHint().width())), qPrintable(QString::number(size("paths").width())));
+        QVERIFY2(near(size("layers").width(), column), qPrintable(QStringLiteral("%1 %2").arg(size("layers").width()).arg(column)));
+        // Dessous : 140 points pour Tracés ; un autre panneau prend la part qu'ADS lui donne
+        press();
+        dm->addDockWidget(ads::BottomDockWidgetArea, dock("paths"), dm->centralWidget()->dockAreaWidget());
+        QTRY_VERIFY2(near(size("paths").height(), std::max(140, dock("paths")->dockAreaWidget()->minimumSizeHint().height())), qPrintable(QString::number(size("paths").height())));
+        QVERIFY(near(size("layers").width(), column));
+        press();
+        dm->addDockWidget(ads::BottomDockWidgetArea, dock("channels"));
+        QTRY_VERIFY2(near(size("channels").height(), std::max(140, dock("channels")->dockAreaWidget()->minimumSizeHint().height())), qPrintable(QString::number(size("channels").height())));
+        // Une fenêtre qui flottait déjà garde sa largeur
+        dock("swatches")->setFloating();
+        auto* window = dock("swatches")->dockContainer()->floatingWidget();
+        QTRY_VERIFY(window->isVisible());
+        window->resize(330, 400);
+        QTest::qWait(30);
+        press();
+        dm->addDockWidget(ads::LeftDockWidgetArea, dock("swatches"));
+        QTRY_VERIFY2(near(size("swatches").width(), 330), qPrintable(QString::number(size("swatches").width())));
+        QVERIFY(near(size("layers").width(), column));
+        // Contre un autre panneau, la taille reste celle d'ADS
+        press();
+        const int half = size("layers").height();
+        dm->addDockWidget(ads::BottomDockWidgetArea, dock("gradients"), dock("layers")->dockAreaWidget());
+        QTest::qWait(50);
+        QVERIFY(size("gradients").height() > half / 4);
+        // Montage : bas
+        w.command(QStringLiteral("window.panel.timeline"))->trigger();
+        QTRY_VERIFY(!dock("timeline")->isClosed() && size("timeline").height() > 0);
+        QVERIFY2(size("timeline").height() <= std::max(170, dock("timeline")->dockAreaWidget()->minimumSizeHint().height()), qPrintable(QString::number(size("timeline").height())));
+        QSettings().remove(QStringLiteral("window"));
+    }
 
     // Une barre d'onglets trop étroite a au bout la liste de ses documents (PhotoCraft #27808)
     void tabOverflowList()

@@ -443,6 +443,7 @@ add_library(imagine_ui STATIC
     src/ui/aligndialogs.h src/ui/aligndialogs.cpp
     src/ui/toolbardialog.h src/ui/toolbardialog.cpp
     src/ui/colormenu.h src/ui/colormenu.cpp
+    src/ui/docksizes.h src/ui/docksizes.cpp
     src/ui/documentarea.h src/ui/documentarea.cpp
     src/ui/homescreen.h   src/ui/homescreen.cpp
     src/ui/aboutdialog.h  src/ui/aboutdialog.cpp

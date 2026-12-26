@@ -14,6 +14,7 @@
 #include "measurementlogpanel.h"
 #include "propertiespanel.h"
 #include "propertylinkdialog.h"
+#include "docksizes.h"
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
@@ -638,6 +639,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         workspace_ = QStringLiteral("essentials");
     setWorkspaceLocked(settings.value(QStringLiteral("workspace/locked"), false).toBool());
     refreshWorkspaceMenu();
+    new DockSizes(dm_);
     fitIconColumn();
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
     createHome();
@@ -1911,7 +1913,7 @@ void MainWindow::createDocks()
     connect(timeline, &ads::CDockWidget::viewToggled, this, [this](bool open) {
         if (!open) timelinePanel_->stop();
     });
-    if (auto* split = qobject_cast<QSplitter*>(timelineArea->parentWidget())) split->setSizes({10'000, timelinePanel_->sizeHint().height()});
+    if (auto* split = qobject_cast<QSplitter*>(timelineArea->parentWidget())) split->setSizes({10'000, std::max(154, timelinePanel_->minimumSizeHint().height())}); // PhotoCraft #28298
     timeline->toggleView(false);
     // Formes : panneau flottant, fermé par défaut ; un clic choisit la forme de l'outil Forme personnalisée
     auto* shapes = new ShapePicker;
