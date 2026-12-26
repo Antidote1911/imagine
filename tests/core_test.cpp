@@ -17058,76 +17058,82 @@ static void testSharedHealing()
         img::solveMembrane(bw, bh, gap, fast);
         CHECK(fast == plain);
     }
-    using namespace img;
-    for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
-        Document doc(800, 640);
-        if (depth != SampleType::U8) doc.color.format.sample = depth;
-        const auto color = depth == SampleType::U8 ? nullptr : std::make_shared<const DocumentColor>(doc.color);
-        Plane before;
-        before.pixels.setColor(color);
-        std::vector<uint8_t> px(800 * 640 * 4);
-        for (int y = 0; y < 640; ++y)
-            for (int x = 0; x < 800; ++x) {
-                uint8_t* p = &px[static_cast<size_t>(y * 800 + x) * 4];
-                p[3] = x > 700 ? 128 : 255;
-                p[0] = static_cast<uint8_t>((x * 7 + y * 3) % 251 * p[3] / 255);
-                p[1] = static_cast<uint8_t>((x + y * 5) % 241 * p[3] / 255);
-                p[2] = static_cast<uint8_t>((x / 9 + y / 7) * p[3] / 255);
-            }
-        before.pixels.writeRect({0, 0, 800, 640}, px.data(), 800 * 4);
-        Plane moved = before;
-        moved.x = 37;
-        moved.y = -21;
-        const PixelSource source = PixelSource::of(moved);
-        CHECK(source.concurrent());
-        Plane cover;
-        for (int y = 40; y < 600; ++y)
-            for (int x = 60; x < 780; ++x)
-                if (const double d = std::hypot(x - std::clamp(x, 300, 520), y - 320.0); d < 260)
-                    cover.pixels.fillRect({x, y, 1, 1}, {0, 0, 0, static_cast<uint8_t>(std::min(255.0, (260 - d) * 4))});
-        for (const int cells : {0, 4096})
-            for (const bool keep : {false, true})
-                for (const bool replace : {false, true}) {
-                    Plane shared = before, alone = before;
-                    const auto run = [&](Plane& to) {
-                        return healStroke(to, before, cover, source, keep ? BlendMode::Multiply : BlendMode::Normal, replace, keep, {0, 0, 800, 640}, cells);
-                    };
-                    const Rect a = run(shared);
-                    Rect b;
-                    {
-                        const SerialScope serial;
-                        b = run(alone);
-                    }
-                    CHECK(a == b && !a.empty());
-                    // La source figée se lit d'un bloc, la même vue par une fonction pixel par pixel ; décalée ou non
-                    const PixelSource fixed = PixelSource::of(before).shifted(37, -21);
-                    const PixelSource single([&](int x, int y) { return source(x, y); },
-                                             [&](const DocumentColor& c, int x, int y, float* v) { source.read(c, x, y, v); });
-                    CHECK(fixed.image(color.get()) && !single.image(color.get()));
-                    for (const PixelSource& other : {fixed, single}) {
-                        Plane same = before;
-                        const Rect r = healStroke(same, before, cover, other, keep ? BlendMode::Multiply : BlendMode::Normal, replace, keep, {0, 0, 800, 640}, cells);
-                        CHECK(r == a && samePlanePixels(same, shared, color.get(), {0, 0, 800, 640}));
-                    }
-                    std::vector<uint8_t> pa(px.size()), pb(px.size());
-                    shared.pixels.readRect({0, 0, 800, 640}, pa.data(), 800 * 4);
-                    alone.pixels.readRect({0, 0, 800, 640}, pb.data(), 800 * 4);
-                    CHECK(pa == pb && pa != px);
-                    if (!color) continue;
-                    std::vector<float> na(800 * 640 * 4), nb(na.size());
-                    readNative(shared.pixels, *color, {0, 0, 800, 640}, na.data());
-                    readNative(alone.pixels, *color, {0, 0, 800, 640}, nb.data());
-                    CHECK(na == nb);
-                }
-        // Lue d'un bloc seulement si cela donne ce que donne chaque pixel : ni dans un autre format, ni avec un fond hors des tuiles
-        DocumentColor other = doc.color;
-        other.format.sample = depth == SampleType::F32 ? SampleType::U16 : SampleType::F32;
-        CHECK(!source.image(&other) && source.image(color.get()).has_value());
-        Plane filled = moved;
-        filled.pixels.setFillValue({9, 8, 7, 255});
-        CHECK(!PixelSource::of(filled).image(color.get()));
-    }
 }
+
+// Le trait partagé entre les fils, à une profondeur ; un essai chacune, pour qu'ils tournent en même temps
+static void sharedHealingAt(img::SampleType depth)
+{
+    using namespace img;
+    Document doc(800, 640);
+    if (depth != SampleType::U8) doc.color.format.sample = depth;
+    const auto color = depth == SampleType::U8 ? nullptr : std::make_shared<const DocumentColor>(doc.color);
+    Plane before;
+    before.pixels.setColor(color);
+    std::vector<uint8_t> px(800 * 640 * 4);
+    for (int y = 0; y < 640; ++y)
+        for (int x = 0; x < 800; ++x) {
+            uint8_t* p = &px[static_cast<size_t>(y * 800 + x) * 4];
+            p[3] = x > 700 ? 128 : 255;
+            p[0] = static_cast<uint8_t>((x * 7 + y * 3) % 251 * p[3] / 255);
+            p[1] = static_cast<uint8_t>((x + y * 5) % 241 * p[3] / 255);
+            p[2] = static_cast<uint8_t>((x / 9 + y / 7) * p[3] / 255);
+        }
+    before.pixels.writeRect({0, 0, 800, 640}, px.data(), 800 * 4);
+    Plane moved = before;
+    moved.x = 37;
+    moved.y = -21;
+    const PixelSource source = PixelSource::of(moved);
+    CHECK(source.concurrent());
+    Plane cover;
+    for (int y = 40; y < 600; ++y)
+        for (int x = 60; x < 780; ++x)
+            if (const double d = std::hypot(x - std::clamp(x, 300, 520), y - 320.0); d < 260)
+                cover.pixels.fillRect({x, y, 1, 1}, {0, 0, 0, static_cast<uint8_t>(std::min(255.0, (260 - d) * 4))});
+    for (const int cells : {0, 4096})
+        for (const bool keep : {false, true})
+            for (const bool replace : {false, true}) {
+                Plane shared = before, alone = before;
+                const auto run = [&](Plane& to) {
+                    return healStroke(to, before, cover, source, keep ? BlendMode::Multiply : BlendMode::Normal, replace, keep, {0, 0, 800, 640}, cells);
+                };
+                const Rect a = run(shared);
+                Rect b;
+                {
+                    const SerialScope serial;
+                    b = run(alone);
+                }
+                CHECK(a == b && !a.empty());
+                // La source figée se lit d'un bloc, la même vue par une fonction pixel par pixel ; décalée ou non
+                const PixelSource fixed = PixelSource::of(before).shifted(37, -21);
+                const PixelSource single([&](int x, int y) { return source(x, y); },
+                                         [&](const DocumentColor& c, int x, int y, float* v) { source.read(c, x, y, v); });
+                CHECK(fixed.image(color.get()) && !single.image(color.get()));
+                for (const PixelSource& other : {fixed, single}) {
+                    Plane same = before;
+                    const Rect r = healStroke(same, before, cover, other, keep ? BlendMode::Multiply : BlendMode::Normal, replace, keep, {0, 0, 800, 640}, cells);
+                    CHECK(r == a && samePlanePixels(same, shared, color.get(), {0, 0, 800, 640}));
+                }
+                std::vector<uint8_t> pa(px.size()), pb(px.size());
+                shared.pixels.readRect({0, 0, 800, 640}, pa.data(), 800 * 4);
+                alone.pixels.readRect({0, 0, 800, 640}, pb.data(), 800 * 4);
+                CHECK(pa == pb && pa != px);
+                if (!color) continue;
+                std::vector<float> na(800 * 640 * 4), nb(na.size());
+                readNative(shared.pixels, *color, {0, 0, 800, 640}, na.data());
+                readNative(alone.pixels, *color, {0, 0, 800, 640}, nb.data());
+                CHECK(na == nb);
+            }
+    // Lue d'un bloc seulement si cela donne ce que donne chaque pixel : ni dans un autre format, ni avec un fond hors des tuiles
+    DocumentColor other = doc.color;
+    other.format.sample = depth == SampleType::F32 ? SampleType::U16 : SampleType::F32;
+    CHECK(!source.image(&other) && source.image(color.get()).has_value());
+    Plane filled = moved;
+    filled.pixels.setFillValue({9, 8, 7, 255});
+    CHECK(!PixelSource::of(filled).image(color.get()));
+}
+static void testSharedHealing8() { sharedHealingAt(img::SampleType::U8); }
+static void testSharedHealing16() { sharedHealingAt(img::SampleType::U16); }
+static void testSharedHealing32() { sharedHealingAt(img::SampleType::F32); }
 
 static void testHeal()
 {
@@ -51161,6 +51167,9 @@ static void testFrequencySeparation()
     X(testLocks) \
     X(testRepeatingPatch) \
     X(testSharedHealing) \
+    X(testSharedHealing8) \
+    X(testSharedHealing16) \
+    X(testSharedHealing32) \
     X(testHealingPasses) \
     X(testStyleWhilePainting) \
     X(testSharedEffectMaps) \
