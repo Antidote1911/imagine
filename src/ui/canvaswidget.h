@@ -687,6 +687,11 @@ private:
     QPointF snapMovedType(QPointF delta) const;
     mutable std::vector<QLineF> typeLines_; // les repères commentés du texte déplacé
     std::vector<QRectF> alignedBoards_;     // plans de travail alignés sur celui qui se déplace, et lui (PhotoCraft #25459)
+    // Les places de départ des calques d'un groupe, ou de plusieurs calques, qu'on glisse à 100 % (PhotoCraft #28346)
+    void captureStartFrames();
+    void appendStartLines(const QRectF& start, const QRectF& moved, size_t others, bool notBottomOnTop);
+    std::vector<QRectF> startFrames_;
+    bool startPulls_ = false;               // elles attirent : seulement des groupes
     std::vector<QRectF> movedBoards_;       // ceux que le glisser emporte, à l'appui
     void alignBoards(QPointF delta);
     // Pinceau de réglage : le calque à peindre (celui de réglage actif du même réglage, ou un nouveau), ses couleurs ;
@@ -1921,6 +1926,8 @@ private:
     void pickMarqueeLayers();           // ceux que le cadre touche à présent (PhotoCraft #28543)
     void endLayerMarquee();
     QPointF layerMarqueePress_;         // le vrai point d'appui : la barre d'espace déplace le cadre, pas lui
+    double layerMarqueeZoom_ = 0;       // celui de l'appui
+    QRectF layerMarqueeRect() const;
     bool layerMarqueeLeft_ = false;     // le pointeur a quitté ce point : ce n'est plus un clic
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence

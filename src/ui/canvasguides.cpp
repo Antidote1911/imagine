@@ -549,6 +549,35 @@ std::vector<QPointF> CanvasWidget::boardPoints() const
     return out;
 }
 
+// À l'appui : les cadres qu'ont les calques d'un groupe, ou plusieurs calques, qu'on va glisser à 100 %. Un groupe s'aligne sur
+// eux, non sur leur réunion, et eux seuls l'attirent (PhotoCraft #28346). Rien pour un plan de travail, des groupes mêlés à des
+// calques ou un calque qui ne suit que par sa liaison, ni pour un texte, un réglage, l'Arrière-plan, un masque ou un effet.
+void CanvasWidget::captureStartFrames()
+{
+    startFrames_.clear();
+    startPulls_ = false;
+    const img::Document& doc = session_->doc();
+    const std::vector<int> blocks = session_->movedBlocks();
+    if (tools_->tool != Tool::Move || zoom_ != 1 || blocks.empty() || isTransforming()) return;
+    const auto groups = std::ranges::count_if(blocks, [&](int b) { return doc.layer(b).group; });
+    if ((groups == 0 && blocks.size() == 1) || (groups != 0 && size_t(groups) != blocks.size())) return;
+    if (std::ranges::any_of(blocks, [&](int b) { return doc.layer(b).artboard || !doc.isSelected(b); })) return;
+    for (const int b : blocks)
+        for (int i = doc.subtreeStart(b); i <= b; ++i) {
+            const img::Layer& l = doc.layer(i);
+            if (l.group || l.text || l.adjustment || l.background || !doc.shown(i)) continue;
+            bool plain = true;
+            for (int k = i; k >= 0 && plain; k = k == b ? -1 : doc.parentOf(k)) {
+                const img::Layer& at = doc.layer(k);
+                plain = !at.mask && !at.vmask && (!at.style || at.style->items.empty());
+                if (k == i && at.shape) plain = !at.mask && (!at.style || at.style->items.empty()); // le tracé d'une forme n'est pas un masque
+            }
+            if (!plain) continue;
+            if (const img::Rect r = snapBounds(l, i != b); !r.empty()) startFrames_.emplace_back(r.x, r.y, r.w, r.h);
+        }
+    startPulls_ = groups != 0;
+}
+
 // Les repères commentés du calque glissé sur la place d'où il part, quand un bord ou le centre y tombe juste ; elle n'attire
 // pas (PhotoCraft #27204, #28344). Un seul calque, pas un groupe, glissé avec l'outil Déplacement lui-même. Sans magnétisme, et
 // pour un plan de travail, à 100 % seulement, sans masque ni effet, ni texte ni Arrière-plan (#28343, #28348). Un trait déjà
@@ -558,6 +587,22 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
     if (drag_ != Drag::MoveLayer || tools_->tool != Tool::Move || !extras_.smartGuides || !extras_.snapLayers || (mods_ & Qt::ControlModifier) ||
         moveBounds_.empty() || isTransforming()) return;
     const std::vector<int> blocks = session_->movedBlocks();
+    if (!startFrames_.empty() && zoom_ == 1) {
+        const QRectF box = QRectF(moveBounds_.x, moveBounds_.y, moveBounds_.w, moveBounds_.h).translated(std::round(delta.x()), std::round(delta.y()));
+        const size_t first = smartGuides_.size();
+        for (const QRectF& start : startFrames_) appendStartLines(start, box, others, false);
+        // Un seul trait par place, aussi long que tous ceux qui y passent
+        for (size_t i = first; i < smartGuides_.size(); ++i)
+            for (size_t k = smartGuides_.size(); --k > i;) {
+                QLineF& a = smartGuides_[i];
+                const QLineF& b = smartGuides_[k];
+                const bool vertical = a.x1() == a.x2() && b.x1() == b.x2() && a.x1() == b.x1();
+                if (!vertical && !(a.y1() == a.y2() && b.y1() == b.y2() && a.y1() == b.y1())) continue;
+                a = vertical ? QLineF(a.x1(), std::min(a.y1(), b.y1()), a.x1(), std::max(a.y2(), b.y2())) : QLineF(std::min(a.x1(), b.x1()), a.y1(), std::max(a.x2(), b.x2()), a.y1());
+                smartGuides_.erase(smartGuides_.begin() + std::ptrdiff_t(k));
+            }
+        return;
+    }
     if (blocks.size() != 1) return;
     const img::Layer& l = session_->doc().layer(blocks.front());
     if (l.group && !l.artboard) return;
@@ -569,7 +614,12 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
         if (movedBoards_.empty()) return;
         start = movedBoards_.front();
     }
-    const QRectF moved = start.translated(shift);
+    appendStartLines(start, start.translated(shift), others, extras_.snap); // avec le magnétisme, pas de trait du bas sur le haut du départ (#25408)
+}
+
+// Les traits de moved sur les bords et le centre de start, là où ils tombent juste
+void CanvasWidget::appendStartLines(const QRectF& start, const QRectF& moved, size_t others, bool notBottomOnTop)
+{
     constexpr double kExact = 1e-6;
     const std::vector<QPointF> points = boardPoints();
     for (const bool vertical : {true, false}) {
@@ -584,8 +634,8 @@ void CanvasWidget::appendStartGuides(QPointF delta, size_t others)
         for (int j = 0; j < 3; ++j) {
             const double at = stops(start)[size_t(j)];
             bool meets = false;
-            for (int i = 0; i < 3; ++i) // avec le magnétisme, pas de trait du bas sur le haut du départ (#25408)
-                meets = meets || (std::abs(stops(moved)[size_t(i)] - at) < kExact && !(extras_.snap && !vertical && i == 2 && j == 0));
+            for (int i = 0; i < 3; ++i)
+                meets = meets || (std::abs(stops(moved)[size_t(i)] - at) < kExact && !(notBottomOnTop && !vertical && i == 2 && j == 0));
             if (!meets) continue;
             const bool drawn = std::any_of(smartGuides_.begin(), smartGuides_.begin() + std::ptrdiff_t(std::min(others, smartGuides_.size())), [&](const QLineF& g) {
                 return vertical ? g.x1() == g.x2() && std::abs(g.x1() - at) < 0.25 : g.y1() == g.y2() && std::abs(g.y1() - at) < 0.25;
@@ -736,6 +786,12 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         for (const double edge : {base, base + len, base + len / 2})
             for (const QPointF p : points)
                 if (const double by = (vertical ? p.x() : p.y()) - edge; std::abs(by) <= kSnapPx / zoom_ && (!best || std::abs(by) < std::abs(*best))) best = by;
+        // Un groupe est attiré par les places d'où partent ses calques (PhotoCraft #28346)
+        if (drag_ == Drag::MoveLayer && startPulls_ && extras_.snapLayers && zoom_ == 1)
+            for (const double edge : {base, base + len, base + len / 2})
+                for (const QRectF& r : startFrames_)
+                    for (const double at : vertical ? std::array{r.left(), r.right(), r.center().x()} : std::array{r.top(), r.bottom(), r.center().y()})
+                        if (const double by = at - edge; std::abs(by) <= kSnapPx && (!best || std::abs(by) < std::abs(*best))) best = by;
         if (neighbours.size() >= 2) {
             const QRectF m(moveBounds_.x + delta.x() + (vertical ? 0 : corrected), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
             const auto gaps = equalGaps(m, neighbours, vertical, kGapPx / zoom_);

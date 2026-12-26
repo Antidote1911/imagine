@@ -3597,8 +3597,9 @@ void CanvasWidget::pickMarqueeLayers()
         if (layerMarqueeActive_ >= 0) session_->setLayerSelection(layerMarqueeFrom_, layerMarqueeActive_);
         else session_->deselectLayers();
     }
-    if (pressDoc_.x() == currentDoc_.x() || pressDoc_.y() == currentDoc_.y()) return;
-    if (!session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
+    const QRectF frame = layerMarqueeRect();
+    if (frame.isEmpty()) return;
+    if (!session_->selectLayersIn(frame, tools_->move.autoGroup, layerMarqueeAdd_,
                                   layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable) &&
         layerMarqueeClears_ && !layerMarqueeAdd_)
         session_->deselectLayers();
@@ -3621,7 +3622,14 @@ void CanvasWidget::endLayerMarquee()
 std::optional<QSizeF> CanvasWidget::layerMarqueeSize() const
 {
     if (drag_ != Drag::LayerMarquee) return std::nullopt;
-    return QSizeF(std::abs(currentDoc_.x() - pressDoc_.x()), std::abs(currentDoc_.y() - pressDoc_.y()));
+    return layerMarqueeRect().size();
+}
+
+// Ce que le cadre prend : commencé à 100 ou 200 %, un pixel de plus de chaque côté (PhotoCraft #28544)
+QRectF CanvasWidget::layerMarqueeRect() const
+{
+    const QRectF r = QRectF(pressDoc_, currentDoc_).normalized();
+    return !r.isEmpty() && (layerMarqueeZoom_ == 1 || layerMarqueeZoom_ == 2) ? r.adjusted(-1, -1, 1, 1) : r;
 }
 
 std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
@@ -3722,6 +3730,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         layerMarqueeFrom_ = session_->doc().selectedLayers();
         layerMarqueeActive_ = session_->doc().activeOrNone();
         layerMarqueePress_ = pressDoc_;
+        layerMarqueeZoom_ = zoom_;
         layerMarqueeLeft_ = false;
         drag_ = Drag::LayerMarquee;
         update();
@@ -3746,7 +3755,10 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
                 session_->deselectLayers();
                 recorder::selection(doc, before);
             }
-            return marquee(locked);
+            // Parti d'à côté des plans de travail, un cadre qui ne touche aucun calque les désélectionne (PhotoCraft #28547)
+            const bool beside = !standIn && img::artboardAt(doc, d.x(), d.y()) < 0 &&
+                                std::ranges::any_of(doc.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+            return marquee(locked || beside);
         }
         if (hit >= 0) {
             const bool locked = standIn && session_->moveLocked(hit);
@@ -3821,6 +3833,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     movedBoards_.clear();
     for (const int b : session_->movedBlocks())
         if (const auto& board = session_->doc().layer(b).artboard) movedBoards_.emplace_back(board->rect.x, board->rect.y, board->rect.w, board->rect.h);
+    captureStartFrames();
     moveType_.reset();
     if (const std::vector<int> blocks = session_->movedBlocks(); blocks.size() == 1)
         if (const TypeGuides* type = typeGuidesOf(session_->doc().layer(blocks.front()))) moveType_ = *type;

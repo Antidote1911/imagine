@@ -16534,6 +16534,17 @@ private slots:
             QTest::keyRelease(canvas, Qt::Key_Space);
             QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(-20, 100));
             QCOMPARE(s->doc().selectedLayers(), std::vector<int>{c});
+            // À 100 et 200 %, le cadre prend un pixel de plus de chaque côté ; pas à un autre zoom (PhotoCraft #28544)
+            const double zoom = canvas->zoom();
+            for (const double z : {1.0, 2.0, 3.0}) {
+                canvas->zoomTo(z, QPointF(canvas->rect().center()));
+                s->setActiveLayer(c);
+                QTest::mousePress(canvas, Qt::LeftButton, {}, at(60, 5));
+                QCOMPARE(send({79.5, 30}), z == 3 ? std::vector<int>{} : std::vector<int>{b}); // le calque commence à 80
+                QCOMPARE(send({79.5, 5}), std::vector<int>{}); // sans hauteur, rien
+                QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(79.5, 5));
+            }
+            canvas->zoomTo(zoom, QPointF(canvas->rect().center()));
         }
         s->setActiveLayer(a);
         s->setActiveLayer(c);
@@ -19946,6 +19957,73 @@ private slots:
 
     // La place de départ d'un calque glissé montre un repère commenté quand le même bord ou le centre y tombe juste, sans
     // attirer ; pas de trait du bas sur le haut (PhotoCraft #25408, #27204, #28344)
+    // Des groupes, ou plusieurs calques, s'alignent sur les places d'où partent leurs calques (PhotoCraft #28346) ; un cadre parti d'à
+    // côté des plans de travail, sans rien toucher, désélectionne (#28547)
+    void moveLot108()
+    {
+        MainWindow w;
+        w.resize(1500, 1100);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(1000, 800, true);
+        QTRY_VERIFY(c->width() > 500);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        const auto box = [&](int x, int y, int width, int height) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({x, y, width, height}, {255, 0, 0, 255});
+            s->commit(QStringLiteral("essai"));
+            return s->doc().active();
+        };
+        const auto send = [&](QEvent::Type type, QPointF docPos) {
+            const QPointF p = c->fromDoc(docPos);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+            QApplication::sendEvent(c, &e);
+        };
+        const int a = box(300, 300, 50, 30), b = box(420, 400, 90, 40);
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        // Le bord gauche de l'ensemble (300) glissé près du bord droit du premier calque (350)
+        const auto dragged = [&](double by, bool& line) {
+            send(QEvent::MouseButtonPress, {310, 310});
+            send(QEvent::MouseMove, {310 + by / 2, 310 + 73});
+            send(QEvent::MouseMove, {310 + by, 310 + 147});
+            const int left = img::contentBounds(s->doc().layer(a)).x;
+            line = std::ranges::any_of(c->smartGuides(), [](const QLineF& l) { return std::abs(l.x1() - 350) < 0.01 && std::abs(l.x2() - 350) < 0.01; });
+            send(QEvent::MouseButtonRelease, {310 + by, 310 + 147});
+            s->undo();
+            return left;
+        };
+        bool line = false;
+        s->setLayerSelection({a, b}, b);
+        QCOMPARE(dragged(46, line), 346); // plusieurs calques : un trait, aucune attraction
+        QVERIFY(!line);
+        QCOMPARE(dragged(50, line), 350);
+        QVERIFY(line);
+        s->setLayerSelection({a, b}, b);
+        QVERIFY(s->groupSelected(QStringLiteral("G")));
+        QCOMPARE(dragged(46, line), 350); // un groupe est attiré
+        QVERIFY(line);
+        QCOMPARE(dragged(40, line), 340); // de 7 pixels au plus
+        QVERIFY(!line);
+
+        // Plans de travail
+        s->makeArtboard(QRect(200, 200, 400, 400), QStringLiteral("P"));
+        const int board = s->doc().active();
+        QVERIFY(s->doc().layer(board).artboard);
+        w.tools().move.autoSelect = true;
+        const auto frame = [&](QPointF from, QPointF to) {
+            s->setActiveLayer(board);
+            send(QEvent::MouseButtonPress, from);
+            send(QEvent::MouseMove, (from + to) / 2);
+            send(QEvent::MouseMove, to);
+            send(QEvent::MouseButtonRelease, to);
+            return s->doc().hasActive();
+        };
+        QVERIFY(!frame({700, 100}, {760, 160}));
+    }
+
     // Saisie de texte : touches d'effacement (PhotoCraft #28593, #28596), Coller les attributs (#28244), Extras (#28589) ;
     // Transformation grisée sous une sélection (#29669) ; aperçu d'un objet dynamique (#28340)
     void textLot108()
