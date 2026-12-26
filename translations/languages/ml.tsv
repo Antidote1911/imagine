@@ -1,4 +1,5 @@
 @name	മലയാളം
+  Copy 	പകർത്തുക
  %	%
  Vector Mask	വെക്ടർ മാസ്ക്
  copy	പകർത്തുക
@@ -2738,6 +2739,7 @@ Show Font Names in English	അക്ഷരരൂപങ്ങളുടെ പേ�
 Show Grid	ഗ്രിഡ് കാണിക്കുക
 Show Group	ഗ്രൂപ്പ് കാണിക്കുക
 Show Guides	ഗൈഡുകൾ കാണിക്കുക
+Show Inactive Artboard Guides	നിഷ്ക്രിയ ആർട്ട്ബോർഡുകളുടെ ഗൈഡുകൾ കാണിക്കുക
 Show Layer Bounds on Hover	പോയിന്റർ മുകളിലെത്തുമ്പോൾ ലെയർ അതിരുകൾ കാണിക്കുക
 Show Layer Mask Badges	ലെയർ മാസ്ക് ബാഡ്ജുകൾ കാണിക്കുക
 Show Layers	ലെയറുകൾ കാണിക്കുക

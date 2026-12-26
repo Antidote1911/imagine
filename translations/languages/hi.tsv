@@ -1,4 +1,5 @@
 @name	हिन्दी
+  Copy 	कॉपी करें
  %	%
  Vector Mask	वेक्टर मास्क
  copy	कॉपी करें
@@ -2749,6 +2750,7 @@ Show Font Names in English	फ़ॉन्ट के नाम अंग्र�
 Show Grid	ग्रिड दिखाएँ
 Show Group	समूह दिखाएँ
 Show Guides	गाइड्स दिखाएँ
+Show Inactive Artboard Guides	निष्क्रिय आर्टबोर्ड की गाइड्स दिखाएँ
 Show Layer Bounds on Hover	होवर पर लेयर की सीमाएँ दिखाएँ
 Show Layer Mask Badges	लेयर मास्क बैज दिखाएँ
 Show Layers	लेयर्स दिखाएँ
