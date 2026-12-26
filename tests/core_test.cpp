@@ -16037,6 +16037,12 @@ static void testFilters()
     CHECK(sb[1 * 4] < 0.25f && sb[4 * 4] < 0.3f && sb[5 * 4] > 0.85f);
     img::smartBlur(sbEdge, 10, 1, 2, 25, 2, img::SmartBlurMode::EdgeOnly);
     CHECK(sbEdge[4 * 4] == 1 && sbEdge[2 * 4] == 0);
+    // L'alpha reste tel quel (PhotoCraft #31988)
+    FloatImage faded = flat(10, 1, 0.5f, 0.5f, 0.5f);
+    for (int x = 0; x < 10; ++x) faded[x * 4 + 3] = static_cast<float>(x) / 9;
+    const FloatImage was = faded;
+    img::smartBlur(faded, 10, 1, 3, 100, 2, img::SmartBlurMode::Normal);
+    for (int x = 0; x < 10; ++x) CHECK(faded[x * 4 + 3] == was[x * 4 + 3]);
     // Fibres : entre les deux couleurs ; Netteté optimisée accentue un bord
     FloatImage fi(16 * 16 * 4, 0.0f);
     img::fibers(fi, 16, 16, 16, 4, 1, black, white);

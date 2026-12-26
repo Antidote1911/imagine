@@ -2173,8 +2173,7 @@ void smartBlurOn(FloatImage& px, FloatImage* black, const std::array<float, 4>& 
                 acc[3] += q[3];
                 count += 1;
             }
-            if (count > 0) {
-                o[3] = acc[3] / count;
+            if (count > 0) { // l'alpha pèse les couleurs et reste tel quel (PhotoCraft #31988)
                 for (int c = 0; c < 3; ++c) o[c] = acc[3] > 1e-9f ? acc[c] / acc[3] : 0;
                 if (k) k[0] = k[1] = k[2] = acc[3] > 1e-9f ? accInk / acc[3] : 0;
             }
