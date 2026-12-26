@@ -84,6 +84,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
+- Couleurs de premier plan et d'arrière-plan propres à chaque cible, comme dans PhotoCraft : l'image, les masques et les couches (alpha, tons directs, encres), le mode Masque. Elles reviennent quand la cible revient ; `D` donne blanc et noir sur un masque ou une couche. Celles du mode Masque ne sont pas gardées d'un lancement à l'autre
 - Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom.
   Une nouvelle bibliothèque contient 21 préréglages, dont une sélection carrée, un recadrage qui conserve
   les pixels et un dégradé radial. Chaque préréglage conserve les options qu'il ne précise pas. Par exemple,

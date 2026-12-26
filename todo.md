@@ -96,7 +96,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Gomme et Échap (#33097) ; Retirer sous un masque choisi (#32972) ; Dégradé classique verrouillé (#32954) ;
       - Densité sur tons directs et encres (#33245) ; Remplacement de couleur (#26054) ; Maximum en script (#30774) ;
       - fichiers d'image et calque vide (#29972) ; Options d'aperçu 32 bits dans les actions (#27409).
-- [ ] Paires de couleurs par cible (#28469, avec #2166 et #17490) : Imagine n'a qu'une paire pour toute l'application ; à décider.
+- [x] Paires de couleurs par cible (#2166, #17490, #28469), demandées le 26 décembre 2026, série 297 : une pour l'image et ses
+      couches de couleur, une pour un masque, une couche alpha, un ton direct ou une encre, une pour le mode Masque. X, D, la
+      Pipette et les panneaux agissent sur celle qui se voit ; la Courbe de transfert et Arrière-plan d'après un calque gardent
+      celle de l'image.
+- [ ] Toutes les encres d'un Multicouche ciblées ensemble (#28469) : Imagine n'en cible qu'une, donc sans leur paire à part.
 - [ ] Lire Sélectionner et masquer dans un `.atn` (#31892). Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte.
 - [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, tracés, texte et interface, série 294 :
       - Sélection de tracé : Aligner les bords, engrenage, Contraindre (#13279) ; forme personnalisée en plusieurs parties (#13469) ;

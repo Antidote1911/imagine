@@ -78,6 +78,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
+- Each kind of target keeps its own foreground and background colors, as in PhotoCraft: the image; masks and
+  channels (alpha, spot, inks); and Quick Mask. They come back with the target. `D` gives white and black on a
+  mask or a channel. Quick Mask colors last until you quit.
 - Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name.
   A new library starts with 21 presets, including Square Selection, Crop Keeping Pixels and Radial Gradient.
   Each preset changes only the options it stores. For example, Fill All Matching Pixels turns off Contiguous
