@@ -212,8 +212,10 @@ void TextStylesPanel::redefine()
 void TextStylesPanel::createStyle()
 {
     if (!session_) return;
-    // D'après le texte visé ; sans texte, un style qui ne fixe encore rien. Ses options s'ouvrent (PhotoCraft)
-    const std::vector<img::TextContent> targets = texts();
+    // D'après le texte visé ; sans texte, un style qui ne fixe encore rien. Ses options s'ouvrent (PhotoCraft). Un style
+    // de caractères naît vide aussi quand un calque de texte est choisi sans que son texte soit en saisie (#27572)
+    const bool edited = editing_.text && editing_.text();
+    const std::vector<img::TextContent> targets = paragraph_ || edited ? texts() : std::vector<img::TextContent>{};
     const std::optional<img::TextContent> from = targets.empty() ? std::nullopt : std::optional(targets.front());
     const std::string name =
         img::nextTextStyleName(session_->doc().textStyles, paragraph_, (paragraph_ ? tr("Style de paragraphe") : tr("Style de caractère")).toStdString());

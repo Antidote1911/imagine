@@ -46530,6 +46530,82 @@ void testPsdStylesWithoutText()
     CHECK(told(d) == Told(0, 0));
 }
 
+// Un style de caractères retrouve après un PSD ce qu'il fixe, et rien d'autre (PhotoCraft #27571)
+void testPsdStyleSetAttributes()
+{
+    using P = CharPatch;
+    using S = CharStyle;
+    TextContent t;
+    t.text = "Texte bleu";
+    t.family = "Arial";
+    t.style = "Bold";
+    t.size = 48;
+    t.color = {0, 0, 1};
+    t.styles = S::Underline;
+    t.openType = S::Liga | S::Swsh;
+    Document d(200, 80);
+    d.layer(d.addLayer("Texte")).text = std::make_shared<const TextContent>(t);
+    const auto add = [&](const char* name, uint32_t fields, int styles, uint32_t openType, const std::function<void(CharStyle&)>& set) {
+        TextStyle s{name, {}, {}};
+        CharPatch p;
+        p.fields = fields;
+        p.styles = static_cast<uint8_t>(styles);
+        p.openType = openType;
+        set(p.value);
+        s.chars.add(p);
+        d.textStyles.character.push_back(std::move(s));
+    };
+    add("Vide", 0, 0, 0, [](S&) {});
+    // La taille, la couleur et le soulignement du texte même
+    add("Comme le texte", P::Size | P::Color, S::Underline, 0, [](S& s) { s.size = 48, s.color = {0, 0, 1}, s.styles = S::Underline; });
+    // Les réglages par défaut : 12 pt, interlignage automatique, sans soulignement
+    add("Par défaut", P::Size | P::Leading, S::Underline, S::Liga, [](S&) {});
+    add("Autres", P::Size | P::Leading | P::Tracking | P::HScale | P::VScale | P::Shift, S::AllCaps | S::SmallCaps | S::FauxBold, S::Salt,
+        [](S& s) { s.size = 30, s.leading = 36, s.tracking = 50, s.hscale = 75, s.vscale = 125, s.baselineShift = 3, s.styles = S::AllCaps | S::FauxBold, s.openType |= S::Salt; });
+    add("Famille", P::Family, 0, 0, [](S& s) { s.family = "Georgia"; });
+    add("Graisse", P::FontStyle, 0, 0, [](S& s) { s.style = "Bold"; });
+    add("Normale", P::FontStyle, 0, 0, [](S& s) { s.style = "Regular"; });
+    add("Sans crénage", P::Kern, 0, 0, [](S& s) { s.kerning = S::Kerning::Zero; });
+    add("Optique", P::Kern | P::Size, 0, 0, [](S& s) { s.kerning = S::Kerning::Optical, s.size = 30; });
+    const auto reopened = [](const Document& doc, bool named = true) {
+        std::string error;
+        std::vector<uint8_t> bytes = writePsd(doc, error);
+        CHECK(!bytes.empty() && error.empty());
+        if (!named) { // sans nos noms : une feuille d'une autre application ou d'une version antérieure
+            const std::string key = "PhotoCraftSetAttributes";
+            for (auto it = bytes.begin(); (it = std::search(it, bytes.end(), key.begin(), key.end())) != bytes.end(); ++it) *it = 'X';
+        }
+        Document back(1, 1);
+        CHECK(readPsd(bytes, back, error));
+        return back;
+    };
+    Document back = reopened(d);
+    for (int again = 0; again < 2; ++again) {
+        CHECK(back.textStyles.character.size() == d.textStyles.character.size());
+        for (const TextStyle& s : d.textStyles.character) {
+            const TextStyle* r = findTextStyle(back.textStyles, false, s.name);
+            CHECK(r);
+            if (!r) continue;
+            CharPatch want = s.chars;
+            if (s.name == "Optique") want.fields = P::Size; // une feuille ne tient pas ce crénage : il n'en devient pas un autre
+            CharStyle a, b;
+            want.apply(a), r->chars.apply(b);
+            if (s.name == "Optique") a.kerning = b.kerning;
+            if (r->chars.fields != want.fields || r->chars.styles != want.styles || r->chars.openType != want.openType || !(a == b))
+                std::printf("  %s : champs %x au lieu de %x, boutons %x / %x, OpenType %x / %x\n", s.name.c_str(), r->chars.fields, want.fields, r->chars.styles, want.styles, r->chars.openType,
+                            want.openType);
+            CHECK(r->chars.fields == want.fields && r->chars.styles == want.styles && r->chars.openType == want.openType && a == b);
+        }
+        back = reopened(back);
+    }
+    // Sans ces noms, un style fixe ce qui diffère de la feuille de base, comme avant
+    const Document other = reopened(d, false);
+    const TextStyle* size = findTextStyle(other.textStyles, false, "Autres");
+    CHECK(size && (size->chars.fields & P::Size) && (size->chars.fields & P::Leading) && (size->chars.styles & S::AllCaps));
+    const TextStyle* same = findTextStyle(other.textStyles, false, "Comme le texte");
+    CHECK(same && !(same->chars.fields & (P::Size | P::Color)) && !(same->chars.styles & S::Underline));
+}
+
 void testTextStyles()
 {
     Document d(100, 50);
@@ -49485,6 +49561,7 @@ static void testFrequencySeparation()
     X(testTextAlternates) \
     X(testPsdTextAlternates) \
     X(testPsdStylesWithoutText) \
+    X(testPsdStyleSetAttributes) \
     X(testFillInks) \
     X(testDynamicText) \
     X(testTextNamesAndScale) \

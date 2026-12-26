@@ -311,6 +311,46 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     return out;
 }
 
+// Entrée des feuilles de caractères nommées : les réglages que fixe le style, sous les noms de PhotoCraft, qui la lit et
+// l'écrit aussi. Les données ne le disent pas : un nom de police tient la famille, la graisse et la pente (PhotoCraft #27571)
+constexpr const char* kSetAttrs = "PhotoCraftSetAttributes";
+
+// Ce que fixe une feuille qui le nomme ; rien pour celle d'une autre application ou d'une version antérieure
+std::optional<CharPatch> namedAttrs(const E* sheet, const std::vector<std::string>& fonts, const CmykSpace* cmyk)
+{
+    const E* named = sheet ? sheet->get(kSetAttrs) : nullptr;
+    const E* data = sheet ? sheet->get("StyleSheetData") : nullptr;
+    if (!named || !named->list() || !data) return std::nullopt;
+    const Sheet read = charSheet(data, {nullptr, nullptr, nullptr}, fonts, cmyk);
+    CharPatch p;
+    p.value = read.style;
+    p.value.kerning = read.autoKern ? CharStyle::Kerning::Metrics : CharStyle::Kerning::Zero;
+    p.value.kern = read.kern;
+    static constexpr std::pair<std::string_view, uint32_t> kFields[] = {
+        {"font_family", CharPatch::Family}, {"weight", CharPatch::FontStyle}, {"italic", CharPatch::FontStyle}, {"size_pt", CharPatch::Size}, {"color", CharPatch::Color},
+        {"leading_pt", CharPatch::Leading}, {"tracking", CharPatch::Tracking}, {"kerning", CharPatch::Kern}, {"kern", CharPatch::Kern}, {"horizontal_scale", CharPatch::HScale},
+        {"vertical_scale", CharPatch::VScale}, {"baseline_shift_pt", CharPatch::Shift}};
+    static constexpr std::pair<std::string_view, int> kButtons[] = {
+        {"faux_bold", CharStyle::FauxBold}, {"faux_italic", CharStyle::FauxItalic}, {"underline", CharStyle::Underline}, {"strikethrough", CharStyle::Strikethrough},
+        {"caps", CharStyle::AllCaps | CharStyle::SmallCaps}, {"baseline", CharStyle::Superscript | CharStyle::Subscript}};
+    static constexpr std::pair<std::string_view, uint32_t> kOpenType[] = {
+        {"ligatures", CharStyle::Liga}, {"discretionary_ligatures", CharStyle::Dlig}, {"rotate_roman", CharStyle::RotateRoman}};
+    for (const E& e : *named->list()) {
+        if (!e.str()) continue;
+        const std::string& a = *e.str();
+        for (const auto& [name, field] : kFields)
+            if (a == name) p.fields |= field;
+        for (const auto& [name, bits] : kButtons)
+            if (a == name) p.styles = static_cast<uint8_t>(p.styles | bits);
+        for (const auto& [name, bit] : kOpenType)
+            if (a == name) p.openType |= bit;
+        if (a == "features")
+            for (const auto& [key, bit] : kEngineFeatures)
+                if (data->get(key)) p.openType |= bit;
+    }
+    return p;
+}
+
 // Interlignage automatique d'une feuille de paragraphe : un multiple du corps (1,2 sans valeur lisible)
 float autoLeadingOf(const E* v)
 {
@@ -831,7 +871,8 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                     style.paras.add(ParaPatch::between(base, own));
                     const E* under = s.get("DefaultStyleSheet");
                     if (const E* sheet = under ? at(*sheets.chars, under->whole()) : nullptr; sheet && sheet != sheets.normalChar) chars(sheet);
-                } else chars(&s);
+                } else if (const auto set = namedAttrs(&s, sheets.fonts, cmyk)) style.chars.add(*set);
+                else chars(&s);
                 to.push_back(std::move(style));
             }
         };
@@ -908,6 +949,55 @@ E styleData(const CharStyle& s, int64_t font)
     for (const auto& [key, bit] : kEngineFeatures)
         if (s.openType & bit) d.set(key, E::of(true));
     return d;
+}
+
+// La feuille du style de caractères s, dont les réglages complets sont c : seulement ce qu'il fixe, et les noms de ces
+// réglages. Une valeur remplie d'après les réglages par défaut se relirait comme fixée par le style (PhotoCraft #27571)
+template <typename FontIndex>
+E namedCharSheet(const TextStyle& s, const CharStyle& c, const FontIndex& fontIndex)
+{
+    const CharPatch& p = s.chars;
+    E data = E::dict();
+    std::vector<E> names;
+    const auto name = [&](const char* n) { names.push_back(E::string(n)); };
+    const bool font = p.fields & (CharPatch::Family | CharPatch::FontStyle);
+    const E all = styleData(c, font ? fontIndex(c) : 0);
+    const auto take = [&](bool set, std::initializer_list<const char*> keys, std::initializer_list<const char*> attrs) {
+        if (!set) return;
+        for (const char* key : keys)
+            if (const E* v = all.get(key)) data.set(key, *v);
+        for (const char* a : attrs) name(a);
+    };
+    take(font, {"Font"}, {});
+    take(p.fields & CharPatch::Family, {}, {"font_family"});
+    take(p.fields & CharPatch::FontStyle, {}, {"weight", "italic"});
+    take(p.fields & CharPatch::Size, {"FontSize"}, {"size_pt"});
+    take(p.styles & CharStyle::FauxBold, {"FauxBold"}, {"faux_bold"});
+    take(p.styles & CharStyle::FauxItalic, {"FauxItalic"}, {"faux_italic"});
+    take(p.fields & CharPatch::Leading, {"AutoLeading", "Leading"}, {"leading_pt"});
+    take(p.fields & CharPatch::HScale, {"HorizontalScale"}, {"horizontal_scale"});
+    take(p.fields & CharPatch::VScale, {"VerticalScale"}, {"vertical_scale"});
+    take(p.fields & CharPatch::Tracking, {"Tracking"}, {"tracking"});
+    // Le crénage optique n'a pas de valeur dans une feuille : le nommer fixerait Métrique
+    const bool optical = c.kerning == CharStyle::Kerning::Optical;
+    take((p.fields & CharPatch::Kern) && !optical, {"AutoKerning", "Kerning"}, {"kerning", "kern"});
+    take(p.fields & CharPatch::Shift, {"BaselineShift"}, {"baseline_shift_pt"});
+    take(p.styles & (CharStyle::AllCaps | CharStyle::SmallCaps), {"FontCaps"}, {"caps"});
+    take(p.styles & (CharStyle::Superscript | CharStyle::Subscript), {"FontBaseline"}, {"baseline"});
+    take(p.openType & CharStyle::RotateRoman, {"BaselineDirection"}, {"rotate_roman"});
+    take(p.styles & CharStyle::Underline, {"Underline"}, {"underline"});
+    take(p.styles & CharStyle::Strikethrough, {"Strikethrough"}, {"strikethrough"});
+    take(p.openType & CharStyle::Liga, {"Ligatures"}, {"ligatures"});
+    take(p.openType & CharStyle::Dlig, {"DLigatures"}, {"discretionary_ligatures"});
+    take(p.fields & CharPatch::Color, {"FillFlag", "FillColor"}, {"color"});
+    bool features = false;
+    for (const auto& [key, bit] : kEngineFeatures)
+        if (p.openType & bit) {
+            data.set(key, E::of((c.openType & bit) != 0));
+            features = true;
+        }
+    if (features) name("features");
+    return E::dict({{"Name", E::string(s.name)}, {"Parent", E::of(0)}, {"StyleSheetData", std::move(data)}, {kSetAttrs, E::list(std::move(names))}});
 }
 
 E paragraphData(const ParaStyle& t)
@@ -1138,10 +1228,7 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
     const auto normalChar = normalOf("StyleSheetSet", "TheNormalStyleSheet"), normalParagraph = normalOf("ParagraphSheetSet", "TheNormalParagraphSheet");
     if (named || !normalChar || !normalParagraph || listOf(res.get("StyleSheetSet")).size() > 1 || listOf(res.get("ParagraphSheetSet")).size() > 1) {
         std::vector<E> set{normalChar ? *normalChar : E::dict({{"Name", E::string("Normal RGB")}, {"StyleSheetData", styleData(runs.front().style, 0)}})};
-        for (const TextStyle& s : styles.character) {
-            const CharStyle c = resolvedCharacter(styles, {}, s.name);
-            set.push_back(E::dict({{"Name", E::string(s.name)}, {"Parent", E::of(0)}, {"StyleSheetData", styleData(c, fontIndex(c))}}));
-        }
+        for (const TextStyle& s : styles.character) set.push_back(namedCharSheet(s, resolvedCharacter(styles, {}, s.name), fontIndex));
         res.set("StyleSheetSet", E::list(std::move(set)));
         std::vector<E> pset{normalParagraph ? *normalParagraph : E::dict({{"Name", E::string("Normal RGB")}, {"DefaultStyleSheet", E::of(0)}, {"Properties", paragraphData(ParaStyle{})}})};
         for (const TextStyle& s : styles.paragraph)

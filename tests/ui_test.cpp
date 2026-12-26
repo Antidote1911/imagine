@@ -55714,8 +55714,22 @@ private slots:
         QCOMPARE(chars->list()->count(), 1); // Aucun
         // Créer un style d'après le titre
         s->setActiveLayer(a);
+        s->commit(QStringLiteral("Textes")); // la saisie de plus bas revient à cet état
         const int listed = s->history().index();
+        // Le calque choisi sans que son texte soit en saisie : un style vide, que le calque ne prend pas (PhotoCraft #27572)
         chars->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+        QVERIFY(s->doc().textStyles.character[0].chars.empty());
+        QVERIFY(s->doc().layer(a).text->charStyle.empty());
+        chars->closeOptions();
+        s->editTextStyleList([](img::Document& d) { return img::deleteTextStyle(d, false, "Style de caractère 1"); });
+        QVERIFY(s->doc().textStyles.character.empty());
+        // En saisie : les réglages du texte
+        QVERIFY(w.currentCanvas()->editTextLayer(a));
+        chars->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        QVERIFY(w.currentCanvas()->isEditingText());
+        w.currentCanvas()->cancelText();
+        chars->closeOptions();
         QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
         QCOMPARE(s->history().index(), listed); // la liste change sans étape (PhotoCraft #27593)
         QCOMPARE(chars->list()->count(), 2);
