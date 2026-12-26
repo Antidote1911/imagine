@@ -342,7 +342,8 @@ void ChannelsPanel::reveal()
     const Shown before = std::exchange(shown_, now);
     if (row < 0 || before.session != now.session || before.active == now.active) return;
     const auto holds = [](const Shown& s, const std::string& n) { return std::count(s.channels.begin(), s.channels.end(), n); };
-    const bool deleted = now.channels.size() < before.channels.size() && now.active == -1;
+    // C'est la couche active qui doit avoir disparu, pas une autre avant elle
+    const bool deleted = now.active == -1 && !before.name.empty() && holds(now, before.name) < holds(before, before.name);
     const bool renumbered = k >= 0 && now.channels != before.channels && now.name == before.name && holds(before, now.name) == 1 && holds(now, now.name) == 1 &&
                             std::all_of(now.channels.begin(), now.channels.end(), [&](const std::string& n) { return holds(before, n) > 0; });
     if (!deleted && !renumbered) list_->scrollToItem(list_->item(row));
