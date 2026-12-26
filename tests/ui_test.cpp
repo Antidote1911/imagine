@@ -20643,6 +20643,65 @@ private slots:
         QVERIFY2(inside > 20 && kept > 100, qPrintable(QStringLiteral("%1 %2").arg(inside).arg(kept)));
     }
 
+    // De droite à gauche, un mot latin se coupe aussi (PhotoCraft) : le trait d'union suit sa dernière lettre et le texte
+    // hébreu lui laisse la place ; les espaces de fin sortent du cadre, justifié ou non
+    void hyphenatedRightToLeft()
+    {
+        img::TextContent t;
+        t.family = QFontInfo(QFont()).family().toStdString();
+        t.text = "שלום international communication שלום עולם considerations information";
+        t.language = "en-US";
+        t.size = 20;
+        t.box = t.hyphenate = true;
+        t.boxH = 1000;
+        t.direction = img::TextContent::Direction::Rtl;
+        t.align = img::TextContent::Align::Right;
+        using J = img::TextContent::Justify;
+        int mixed = 0, alone = 0;
+        for (const bool fractional : {true, false})
+            for (const J justify : {J::None, J::All})
+                for (double w = 120; w <= 330; w += 7) {
+                    t.fractionalWidths = fractional;
+                    t.justify = justify;
+                    t.boxW = w;
+                    const auto info = layoutText(t);
+                    const auto name = [&](size_t i) { return qPrintable(QStringLiteral("largeur %1, ligne %2, justifié %3, %4").arg(w).arg(i).arg(int(justify)).arg(fractional)); };
+                    int at = 0;
+                    for (size_t i = 0; i < info->lines.size(); ++i) {
+                        const auto& l = info->lines[i];
+                        QCOMPARE(l.start, at);
+                        at = l.end;
+                        const QString text = info->text.mid(l.start, l.end - l.start);
+                        // L'encre, prise aux dessins de la ligne
+                        std::map<int, double> pens; // caractère → bord gauche
+                        double right = -1e300;
+                        const QTextLine qt = l.layout->lineAt(l.qtLine);
+                        for (int k = l.start; k < l.end; ++k)
+                            for (const QGlyphRun& run : qt.glyphRuns(k, 1)) {
+                                if (info->text[k].isSpace()) continue;
+                                const double x = run.positions()[0].x() + (info->glyphOffsets.empty() ? 0 : info->glyphOffsets[size_t(k)]);
+                                pens.try_emplace(k, x);
+                                right = std::max(right, x + run.rawFont().advancesForGlyphIndexes({run.glyphIndexes()[0]}).first().x());
+                            }
+                        const double hyphen = l.hyphen ? l.hyphen->lines.front().carets.back() : 0;
+                        if (l.hyphen) right = std::max(right, l.hyphenAt.x() + hyphen);
+                        const double left = std::min_element(pens.begin(), pens.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->second;
+                        QVERIFY2(std::abs(right - w) < 1.6, name(i)); // la ligne part de la droite
+                        QVERIFY2(left > -1.6, name(i));
+                        if (justify == J::All && text.trimmed().contains(u' ')) QVERIFY2(std::abs(left) < 1.6, name(i));
+                        if (!l.hyphen) continue;
+                        // Le trait d'union entre la dernière lettre et le mot hébreu à sa droite
+                        const double last = pens.at(l.end - 1);
+                        QVERIFY2(l.hyphenAt.x() > last && l.hyphenAt.x() - last < 20, name(i));
+                        const bool hebrew = info->text[l.start].unicode() > 0x500;
+                        (hebrew ? mixed : alone)++;
+                        if (hebrew) QVERIFY2(pens.at(l.start) > l.hyphenAt.x() + hyphen, name(i));
+                    }
+                    QCOMPARE(at, int(info->text.size()));
+                }
+        QVERIFY2(mixed > 10 && alone > 10, qPrintable(QStringLiteral("%1 %2").arg(mixed).arg(alone)));
+    }
+
     // La case Césure du panneau Paragraphe (PhotoCraft hyphenate_checkbox_tests)
     void hyphenateCheckbox()
     {
