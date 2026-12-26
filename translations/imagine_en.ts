@@ -13872,6 +13872,10 @@ Do you want to continue?</translation>
         <translation>Plug-ins</translation>
     </message>
     <message>
+        <source>Sans réponse, chargé dès que possible : %1</source>
+        <translation>No answer yet, will load as soon as possible: %1</translation>
+    </message>
+    <message>
         <source>Modules externes non chargés : %1</source>
         <translation>Plug-ins not loaded: %1</translation>
     </message>

@@ -251,6 +251,7 @@ add_library(imagine_core STATIC
     src/core/warp.h src/core/warp.cpp
     src/core/cropframe.h src/core/cropframe.cpp
     src/core/scancrop.h src/core/scancrop.cpp
+    src/core/silentpath.h src/core/silentpath.cpp
     src/core/panorama.h src/core/panorama.cpp
     src/core/direct.h src/core/direct.cpp
     src/core/focusstack.h src/core/focusstack.cpp

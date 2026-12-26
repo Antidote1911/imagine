@@ -5,6 +5,7 @@
 #include "adjustdialogs.h"
 #include "core/geometry.h"
 #include "core/parallel.h"
+#include "core/silentpath.h"
 #include "patternpicker.h"
 #include "session.h"
 
@@ -13,6 +14,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDirIterator>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -325,6 +327,43 @@ std::vector<std::string> builtinsOf(IccSpace space)
     return out;
 }
 
+namespace {
+// Les profils de travail et de l'écran dont le fichier ne répond pas (un partage réseau éteint) : le profil de départ sert en
+// attendant, et le réglage enregistré reste celui de l'utilisateur (PhotoCraft #33076)
+struct Awaited {
+    const char* key;
+    std::string img::ColorSettings::*field;
+    std::string spec{};
+};
+std::vector<Awaited>& awaited()
+{
+    static std::vector<Awaited> list;
+    return list;
+}
+
+bool standsIn(const Awaited& a) { return img::colorSettings().*a.field == img::ColorSettings().*a.field; }
+}
+
+bool settleSettings()
+{
+    bool changed = false;
+    std::erase_if(awaited(), [&](const Awaited& a) {
+        if (!standsIn(a)) return true; // choisi autrement entre-temps
+        if (!img::silentpath::answers(a.spec)) return false;
+        img::colorSettings().*a.field = a.spec;
+        return changed = true;
+    });
+    return changed;
+}
+
+QStringList awaitedProfiles()
+{
+    QStringList out;
+    for (const Awaited& a : awaited()) out << QString::fromStdString(a.spec);
+    out.removeDuplicates();
+    return out;
+}
+
 void loadSettings()
 {
     const QSettings st;
@@ -346,6 +385,14 @@ void loadSettings()
     const float gamma = st.value(QStringLiteral("color/textGamma"), d.textGamma).toFloat();
     s.textGamma = gamma >= 1 && gamma <= img::kMaxTextGamma ? gamma : d.textGamma; // hors de la plage : la valeur de départ
     s.textGammaOn = st.value(QStringLiteral("color/textGammaOn"), d.textGammaOn).toBool();
+    awaited().clear();
+    for (Awaited a : {Awaited{"color/workingRgb", &img::ColorSettings::rgb}, {"color/workingCmyk", &img::ColorSettings::cmyk},
+                      {"color/workingGray", &img::ColorSettings::gray}, {"color/monitor", &img::ColorSettings::monitor}}) {
+        a.spec = s.*a.field;
+        if (!QDir::isAbsolutePath(QString::fromStdString(a.spec)) || img::silentpath::answers(a.spec)) continue;
+        s.*a.field = d.*a.field;
+        awaited().push_back(std::move(a));
+    }
 }
 
 void saveSettings()
@@ -368,6 +415,8 @@ void saveSettings()
     st.setValue(QStringLiteral("color/dither"), s.dither);
     st.setValue(QStringLiteral("color/textGamma"), s.textGamma);
     st.setValue(QStringLiteral("color/textGammaOn"), s.textGammaOn);
+    for (const Awaited& a : awaited())
+        if (standsIn(a)) st.setValue(QLatin1String(a.key), QString::fromStdString(a.spec));
 }
 
 void toScreen(const img::DocumentColor& c, QImage& image)

@@ -154,6 +154,7 @@
 #include "searchpanel.h"
 #include "imageprocessor.h"
 #include "core/scancrop.h"
+#include "core/silentpath.h"
 #include "core/layercss.h"
 #include "core/layersvg.h"
 #include "toolbox.h"
@@ -518,6 +519,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
     ValueScrub::install();
     colorui::loadSettings();
+    img::silentpath::onLateAnswer(this, [this] { // d'un autre fil
+        QMetaObject::invokeMethod(this, [this] {
+            if (colorui::settleSettings()) colorSettingsChanged();
+            if (pluginsAwaited_) loadPlugins(true);
+        }, Qt::QueuedConnection);
+    });
     setWindowTitle(QStringLiteral("Imagine"));
     resize(1500, 920);
     // Sans cadre du système : la barre de titre d'Imagine porte les menus, le titre et les boutons (PhotoCraft)
@@ -655,6 +662,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
 MainWindow::~MainWindow()
 {
+    img::silentpath::onLateAnswer(this, {});
     for (int i = 0; i < area_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->session()->dropLate(); // plus personne pour en recevoir le résultat
     hide(); // cachées plus tard, par ~QWidget, les vues préviendraient une fenêtre déjà détruite
@@ -12303,8 +12311,16 @@ void MainWindow::loadPlugins(bool force)
     disabledPlugins_.clear();
     // Un module retiré ou remplacé ne sert plus aux fichiers ouverts ensuite
     smartFilterCache_.removeIf([](const auto& it) { return it.key().startsWith(QLatin1String(kPluginFilter)); });
-    QStringList failures;
+    QStringList failures, silent = colorui::awaitedProfiles();
+    pluginsAwaited_ = false;
     for (const QString& dir : folders) {
+        // Un dossier supplémentaire sur un partage réseau éteint ne retient pas la fenêtre : ses modules viennent quand il répond
+        // (PhotoCraft #33076)
+        if (dir != folders.front() && !img::silentpath::answers(dir.toStdString())) {
+            pluginsAwaited_ = true;
+            silent << dir;
+            continue;
+        }
         if (!QFileInfo(dir).isDir()) continue;
         const img::plugin::registry::FolderReport r = img::plugin::registry::loadFolder(dir.toStdString());
         for (const auto& [file, error] : r.failed) failures << QStringLiteral("%1 : %2").arg(QFileInfo(QString::fromStdString(file)).fileName(), QString::fromStdString(error));
@@ -12316,6 +12332,7 @@ void MainWindow::loadPlugins(bool force)
             img::plugin::registry::remove(id.toStdString());
         }
     if (!failures.isEmpty()) statusBar()->showMessage(tr("Modules externes non chargés : %1").arg(failures.join(QStringLiteral(" ; "))), 15000);
+    else if (!silent.isEmpty()) statusBar()->showMessage(tr("Sans réponse, chargé dès que possible : %1").arg(silent.join(QStringLiteral(" ; "))), 15000);
     fillPluginMenu();
     // Les filtres dynamiques qui attendaient leur module
     if (area_)

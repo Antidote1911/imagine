@@ -50,6 +50,8 @@
 #include "core/filtergallery.h"
 #include "core/parallel.h"
 #include "core/plugin.h"
+#include "core/silentpath.h"
+#include <semaphore>
 #include "recovery.h"
 #include "diskwatch.h"
 #include "scratchdisk.h"
@@ -74135,6 +74137,59 @@ private slots:
             dlg->accept();
         });
         QCOMPARE(s->render(), plain);
+    }
+
+    // Un dossier de modules et un profil de travail sur un partage réseau éteint ne retiennent pas la fenêtre ; ils servent dès
+    // que le partage répond (PhotoCraft #33076)
+    void silentShare()
+    {
+        QTemporaryDir dir;
+        {
+            QFile f(dir.filePath(QStringLiteral("rouge.8bf")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            ffbuild::Spec red;
+            red.category = "Bruit";
+            red.title = "Rouge plein";
+            red.popDialog = false;
+            red.formula = {"255", "g", "b", "a"};
+            const auto bytes = ffbuild::plugin(red);
+            f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+        }
+        const QString icc = dir.filePath(QStringLiteral("travail.icc"));
+        {
+            QFile f(icc);
+            const auto& bytes = img::IccProfile::builtin("display-p3")->bytes();
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) == qint64(bytes.size()));
+        }
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsOn"), true);
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsFolder"), dir.path());
+        QSettings().setValue(QStringLiteral("color/workingRgb"), icc);
+        const img::ColorSettings colors = img::colorSettings();
+        auto server = std::make_shared<std::counting_semaphore<100>>(0);
+        const std::string share = dir.path().toStdString();
+        img::silentpath::setProbe([server, share](const std::string& path) {
+            if (!path.starts_with(share)) return true;
+            server->acquire();
+            server->release();
+            return true;
+        });
+        const auto restore = qScopeGuard([&] {
+            server->release();
+            img::silentpath::setProbe({});
+            for (const char* key : {"prefs/extraPluginsOn", "prefs/extraPluginsFolder", "color/workingRgb"}) QSettings().remove(QLatin1String(key));
+            img::plugin::registry::clear();
+            img::colorSettings() = colors;
+        });
+        MainWindow w;
+        const auto listed = [] { return img::plugin::registry::list().size(); };
+        const size_t others = listed();
+        QCOMPARE(img::colorSettings().rgb, img::ColorSettings().rgb);
+        // Enregistrer les réglages pendant l'attente garde le profil choisi
+        colorui::saveSettings();
+        QCOMPARE(QSettings().value(QStringLiteral("color/workingRgb")).toString(), icc);
+        server->release();
+        QTRY_COMPARE(listed(), others + 1);
+        QTRY_COMPARE(QString::fromStdString(img::colorSettings().rgb), icc);
     }
 
     void smartSharpenRemove()

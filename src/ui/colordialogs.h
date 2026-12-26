@@ -39,6 +39,10 @@ std::vector<std::string> builtinsOf(img::IccSpace space);
 // Réglages de Couleurs… gardés par l'application ; load les pose dans img::colorSettings()
 void loadSettings();
 void saveSettings();
+// Un profil de travail sur un partage réseau éteint attend sa réponse : ceux qui attendent encore, et la prise en compte de
+// ceux qui répondent enfin (vrai si un réglage a changé)
+QStringList awaitedProfiles();
+bool settleSettings();
 
 // Couleurs du document vers celles de l'écran, pour une vignette
 void toScreen(const img::DocumentColor& c, QImage& image);

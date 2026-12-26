@@ -950,6 +950,7 @@ private:
     QList<QObject*> ffMenuItems_;   // filtres Filter Factory : sous-menus de catégorie et séparateurs ajoutés au menu Filtre
     uint64_t pluginRevision_ = UINT64_MAX;
     QString pluginFolders_; // dossiers chargés (pour ne relire qu'au changement)
+    bool pluginsAwaited_ = false; // un dossier de modules ne répond pas encore
     std::vector<std::shared_ptr<img::plugin::Plugin>> disabledPlugins_; // lus mais retirés du registre
     void repeatFilter();
     void renderClouds(bool difference);
