@@ -1169,8 +1169,18 @@ std::string styleIn(const QStringList& styles, const std::string& style)
 
 } // namespace
 
+// Une police ou un style choisis ont leur largeur et leur inclinaison : celles des axes d'avant ne suivent pas (PhotoCraft #27104)
+void ToolState::dropShapeAxes()
+{
+    for (const char* tag : {"wdth", "slnt"}) {
+        text.setAxis(tag, std::nullopt);
+        textChosenAxes.emplace_back(tag);
+    }
+}
+
 void ToolState::setTextFamily(const QString& family)
 {
+    if (mixedText(img::CharPatch::Family) || family.toStdString() != text.family) dropShapeAxes();
     text.family = family.toStdString();
     text.style = styleIn(QFontDatabase::styles(family), text.style);
     chooseText(img::CharPatch::Family);
@@ -1182,6 +1192,7 @@ void ToolState::setTextStyle(const QString& style)
     chooseText(img::CharPatch::FontStyle);
     text.setAxis("wght", std::nullopt);
     textChosenAxes.emplace_back("wght");
+    dropShapeAxes();
 }
 
 void ToolState::setTextAxis(const std::string& tag, double value)

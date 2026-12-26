@@ -274,6 +274,7 @@ void replaceTextFamily(img::CharStyle& style, const std::string& family)
     // Le style Regular de la nouvelle police (PhotoCraft), sinon celui que Qt lui donne.
     style.family = family;
     style.style = QFontDatabase::styles(QString::fromStdString(family)).contains(QStringLiteral("Regular")) ? "Regular" : "";
+    for (const char* tag : {"wdth", "slnt"}) style.setAxis(tag, std::nullopt); // la largeur et l'inclinaison de l'ancienne
 }
 
 QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, bool vertical)

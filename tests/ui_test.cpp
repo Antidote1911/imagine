@@ -25462,6 +25462,20 @@ private slots:
         QVERIFY(!text().shape && !text().box);
     }
 
+    // La largeur et l'inclinaison choisies avant ne suivent ni un style, ni une autre police (PhotoCraft #27104)
+    void chosenFontDropsAxes()
+    {
+        for (const bool family : {false, true}) {
+            ToolState t;
+            for (const char* tag : {"wdth", "slnt"}) t.setTextAxis(tag, 80);
+            t.setTextFamily(QString::fromStdString(t.text.family)); // la même : ses axes restent
+            QVERIFY(t.text.axis("wdth") && t.text.axis("slnt"));
+            if (family) t.setTextFamily(QStringLiteral("Autre police"));
+            else t.setTextStyle(QStringLiteral("Bold"));
+            QVERIFY(!t.text.axis("wdth") && !t.text.axis("slnt"));
+        }
+    }
+
     // Axes d'une police variable : curseurs du panneau Caractère, texte redessiné, style de caractère
     void variableFontAxes()
     {
