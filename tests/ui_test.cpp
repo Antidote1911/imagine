@@ -89849,6 +89849,50 @@ private slots:
             QCOMPARE(warps(), 1);
         }
 
+        // Un fichier de PhotoCraft garde la grille sur le cadre, dans l'objet, de la boîte où elle a été faite : cette boîte se
+        // retrouve, même quand ce n'est pas celle des pixels (#27072)
+        {
+            const img::Homography tilted = *img::Homography::rectToQuad({100, 80, 180, 120}, {{{120, 90}, {230, 110}, {220, 190}, {110, 160}}});
+            for (const auto& [pose, made] : {std::pair{poses[1], img::Box{100, 60, 260, 190}}, {poses[1], img::Box{90.5, 70.25, 250, 180}}, {tilted, img::Box{100, 80, 250, 210}}}) {
+                img::Warp grid;
+                grid.bounds = made;
+                grid.mesh = img::BezierMesh::identity(made, 2, 2);
+                for (const size_t p : {17u, 23u, 24u, 25u, 31u}) grid.mesh->points[p][0] += 12, grid.mesh->points[p][1] -= 9; // le milieu et ses poignées
+                // Ce que PhotoCraft enregistre (placed_warp) : 8 × 8 carreaux sur le cadre de la boîte vue de l'objet
+                const img::Homography in = *pose.inverted();
+                const auto at = [](const img::Homography& h, img::P2 p) { const auto [x, y] = h.apply(p[0], p[1]); return img::P2{x, y}; };
+                img::Box b{1e9, 1e9, -1e9, -1e9};
+                for (const img::P2 corner : {img::P2{made[0], made[1]}, img::P2{made[2], made[1]}, img::P2{made[2], made[3]}, img::P2{made[0], made[3]}}) {
+                    const auto p = at(in, corner);
+                    b = {std::min(b[0], p[0]), std::min(b[1], p[1]), std::max(b[2], p[0]), std::max(b[3], p[1])};
+                }
+                std::vector<double> knots;
+                for (int k = 0; k <= 8; ++k) knots.push_back(k / 8.0);
+                img::Warp stored;
+                stored.bounds = b;
+                stored.mesh = img::BezierMesh::fit([&](double u, double v) {
+                    const auto p = at(pose, {b[0] + u * (b[2] - b[0]), b[1] + v * (b[3] - b[1])});
+                    const auto q = grid.map(p[0], p[1]);
+                    return at(in, {q.first, q.second});
+                }, knots, knots);
+                layer() = start;
+                QVERIFY(img::warpSmartObject(layer(), stored));
+                QVERIFY(img::transformSmartObject(layer(), pose));
+                const auto back = img::storedWarp(layer());
+                QVERIFY(back && !back->overSource);
+                for (size_t i = 0; i < 4; ++i) QVERIFY2(std::abs(back->box[i] - made[i]) < 1e-3 && back->warp.bounds == back->box, qPrintable(QStringLiteral("%1 : %2 au lieu de %3").arg(i).arg(back->box[i]).arg(made[i])));
+                QVERIFY2(back->warp.mesh->us.size() == 3 && back->warp.mesh->vs.size() == 3, qPrintable(QStringLiteral("%1 × %2").arg(back->warp.mesh->us.size()).arg(back->warp.mesh->vs.size())));
+                // Sur l'objet, elle déforme comme avant à un pixel près
+                for (const double x : {105.0, 140.0, 175.0})
+                    for (const double y : {84.0, 100.0, 116.0}) {
+                        const auto p = at(pose, {x, y});
+                        const auto [wx, wy] = grid.map(p[0], p[1]);
+                        const auto [gx, gy] = back->warp.map(p[0], p[1]);
+                        QVERIFY(std::hypot(wx - gx, wy - gy) < 1);
+                    }
+            }
+        }
+
         // Transformation manuelle puis Déformation par le bouton : la même grille ; boîte déjà déplacée, une nouvelle
         layer() = start;
         QVERIFY(img::warpSmartObject(layer(), img::Warp{.style = img::WarpStyle::Flag, .bend = 30, .bounds = {100, 80, 180, 120}}));

@@ -859,16 +859,95 @@ P2 through(const Homography& h, P2 p)
     const auto [x, y] = h.apply(p[0], p[1]);
     return {x, y};
 }
-// Un réajustement, pas la grille de quelqu'un : plus fine que le menu n'en propose, ou les 4 × 4 carreaux réguliers sur tout
-// le contenu dont part l'enregistrement en PSD
-bool fittedGrid(const Warp& w, const Box& contents)
+
+std::array<P2, 4> cornersOf(const Box& b) { return {{{b[0], b[1]}, {b[2], b[1]}, {b[2], b[3]}, {b[0], b[3]}}}; }
+Box hullOf(const Homography& h, const Box& b)
+{
+    Box out{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
+    for (const P2& corner : cornersOf(b)) {
+        const P2 p = through(h, corner);
+        out = {std::min(out[0], p[0]), std::min(out[1], p[1]), std::max(out[2], p[0]), std::max(out[3], p[1])};
+    }
+    return out;
+}
+bool nearSide(double a, double b) { return std::abs(a - b) < 1e-6 * (1 + std::abs(b)); }
+// L'arrondi d'un côté de boîte à v ; plafonné, pour qu'une fraction de pixel en reste une loin de l'origine
+double boxNoise(double v) { return std::min(1e-6 * (1 + std::abs(v)), 1e-3); }
+
+// La boîte droite du document dont l'image par inv a stored pour cadre, si les côtés haut, droit, bas et gauche de stored
+// passent par ces coins de l'image. Dans le document, chacun de ces coins est sur un côté de stored placé par place :
+// quatre droites pour quatre côtés
+std::optional<Box> boxThrough(const std::array<int, 4>& corners, const Box& stored, const Homography& place, const Homography& inv)
+{
+    std::array<P2, 4> sides = cornersOf(stored);
+    for (P2& p : sides) p = through(place, p);
+    std::array<std::array<double, 5>, 4> rows{};
+    for (size_t k = 0; k < 4; ++k) {
+        const P2 p = sides[k], q = sides[(k + 1) % 4];
+        const double length = std::hypot(q[0] - p[0], q[1] - p[1]), nx = (q[1] - p[1]) / length, ny = (p[0] - q[0]) / length;
+        const int corner = corners[k]; // le coin 0 est (x0, y0), puis dans le sens horaire
+        rows[k][corner == 1 || corner == 2 ? 2 : 0] = nx;
+        rows[k][corner >= 2 ? 3 : 1] = ny;
+        rows[k][4] = nx * p[0] + ny * p[1];
+    }
+    for (size_t c = 0; c < 4; ++c) {
+        size_t pivot = c;
+        for (size_t r = c + 1; r < 4; ++r)
+            if (std::abs(rows[r][c]) > std::abs(rows[pivot][c])) pivot = r;
+        std::swap(rows[c], rows[pivot]);
+        if (!(std::abs(rows[c][c]) >= 1e-6)) return std::nullopt; // à 45° juste, plusieurs boîtes ont le même cadre
+        for (size_t r = 0; r < 4; ++r) {
+            if (r == c) continue;
+            const double k = rows[r][c] / rows[c][c];
+            for (size_t i = 0; i < 5; ++i) rows[r][i] -= k * rows[c][i];
+        }
+    }
+    Box b;
+    for (size_t i = 0; i < 4; ++i) {
+        b[i] = rows[i][4] / rows[i][i];
+        if (std::abs(b[i] - std::round(b[i])) <= boxNoise(b[i])) b[i] = std::round(b[i]);
+    }
+    if (!(b[2] > b[0] && b[3] > b[1])) return std::nullopt;
+    const Box back = hullOf(inv, b);
+    double most = 0;
+    for (const double v : stored) most = std::max(most, std::abs(v));
+    for (size_t i = 0; i < 4; ++i)
+        if (!(std::abs(back[i] - stored[i]) <= boxNoise(most))) return std::nullopt;
+    return b;
+}
+
+// La boîte du document sur laquelle une déformation a été faite, quand le fichier n'en garde que le cadre stored dans l'objet
+// (PhotoCraft warped_box). Les coins sont ceux de la boîte placée ; en perspective, une plus petite peut en avoir d'autres
+std::optional<Box> warpedBox(const Box& stored, const Homography& place)
+{
+    const auto inv = place.inverted();
+    if (!inv) return std::nullopt;
+    std::array<P2, 4> image = cornersOf(hullOf(place, stored));
+    for (P2& p : image) p = through(*inv, p);
+    std::array<int, 4> corners{};
+    for (size_t k = 0; k < 4; ++k) { // haut, droite, bas, gauche
+        const size_t axis = k % 2 == 0 ? 1 : 0;
+        const double sign = k == 1 || k == 2 ? -1 : 1;
+        for (int i = 1; i < 4; ++i)
+            if (sign * image[static_cast<size_t>(i)][axis] < sign * image[static_cast<size_t>(corners[k])][axis]) corners[k] = i;
+    }
+    if (const auto b = boxThrough(corners, stored, place, *inv)) return b;
+    if (place.m[6] == 0 && place.m[7] == 0) return std::nullopt;
+    for (int n = 0; n < 256; ++n)
+        if (const auto b = boxThrough({n >> 6, (n >> 4) & 3, (n >> 2) & 3, n & 3}, stored, place, *inv)) return b;
+    return std::nullopt;
+}
+
+// Un réajustement, pas la grille de quelqu'un : plus fine que le menu n'en propose, ou les 4 × 4 carreaux réguliers dont part
+// l'enregistrement en PSD, sur tout le contenu ou sur le cadre d'une boîte de pixels entiers (made)
+bool fittedGrid(const Warp& w, const Box& contents, const std::optional<Box>& made)
 {
     if (w.style != WarpStyle::Custom || !w.mesh || !w.mesh->valid() || !w.corners.empty()) return false; // un fichier ne garde pas les points d'angle
     const auto& [us, vs, points] = *w.mesh;
     if (us.size() > 6 || vs.size() > 6) return true;
     const std::vector<double> quarters{0, 0.25, 0.5, 0.75, 1};
-    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6 * (1 + std::abs(b)); };
-    return std::ranges::equal(us, quarters, near) && std::ranges::equal(vs, quarters, near) && std::ranges::equal(w.bounds, contents, near);
+    return std::ranges::equal(us, quarters, nearSide) && std::ranges::equal(vs, quarters, nearSide) &&
+           (std::ranges::equal(w.bounds, contents, nearSide) || (made && std::ranges::all_of(*made, [](double v) { return v == std::round(v); })));
 }
 
 // La grille régulière la plus grossière, jusqu'à 5 × 5 carreaux, qui sur la boîte b du document pose le contenu (c, avant
@@ -982,7 +1061,7 @@ std::optional<StoredWarp> storedWarp(const Layer& l)
         return flat;
     };
     if (out.overSource) {
-        // La grille fine d'un fichier : celle dont elle vient, sur la boîte droite des pixels qu'elle déforme
+        // La grille fine d'un fichier : celle dont elle vient, sur la boîte où elle a été faite, ou à défaut celle des pixels
         Homography before;
         bool alone = true;
         for (size_t k = 0; k < last->first; ++k) {
@@ -992,10 +1071,12 @@ std::optional<StoredWarp> storedWarp(const Layer& l)
         }
         const P2 c0 = through(before, {0, 0}), c1 = through(before, {double(sm.contents->width()), double(sm.contents->height())});
         const Box c{std::min(c0[0], c1[0]), std::min(c0[1], c1[1]), std::max(c0[0], c1[0]), std::max(c0[1], c1[1])};
-        if (alone && fittedGrid(w, c)) {
+        // Le cadre du contenu entier ne dit rien : c'est celui qu'Imagine et Photoshop écrivent, quelle que soit la boîte
+        const auto made = alone && !std::ranges::equal(b, c, nearSide) ? warpedBox(b, t) : std::nullopt;
+        if (alone && fittedGrid(w, c, made)) {
             Layer flat = flatten(sm, last->first, &t);
             const Rect r = contentBounds(flat);
-            const Box box{double(r.x), double(r.y), double(r.x + r.w), double(r.y + r.h)};
+            const Box box = made.value_or(Box{double(r.x), double(r.y), double(r.x + r.w), double(r.y + r.h)});
             if (auto grid = r.empty() ? std::nullopt : evenGrid(w, t, c, box)) {
                 out.warp = std::move(*grid);
                 out.box = box;

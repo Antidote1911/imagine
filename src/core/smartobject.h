@@ -148,7 +148,8 @@ bool warpSmartObject(Layer& l, const Warp& w);
 // leurs réglages, et warp.bounds est la boîte placée. Sous un autre (overSource), la grille est une grille libre et
 // warp.bounds reste la boîte d'avant le placement ; box est alors le cadre droit de la boîte placée. Mais la grille fine
 // qu'un PSD garde d'une déformation faite sur l'objet tourné redevient la grille régulière d'origine, jusqu'à 5 × 5, sur
-// la boîte droite de ses pixels (PhotoCraft even_grid, #10325, #27072).
+// la boîte droite où elle a été faite, retrouvée par le cadre que le fichier en garde, ou à défaut celle de ses pixels
+// (PhotoCraft even_grid et warped_box, #10325, #27072).
 struct StoredWarp {
     Warp warp;
     Box box{};
