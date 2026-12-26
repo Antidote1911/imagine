@@ -77318,6 +77318,8 @@ private slots:
         };
 
         // Une ligne prise à la souris rend le clavier au canevas, une ligne prise au clavier le laisse à la barre (PhotoCraft #27078)
+        // Le canevas prend aussi le clavier quand la souris y entre : la garder sur la barre
+        QCursor::setPos(preset->mapToGlobal(preset->rect().center()));
         w.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&w));
         for (const bool mouse : {false, true}) {
