@@ -95417,6 +95417,62 @@ private slots:
         QVERIFY(!field("artboardX"));
     }
 
+    // Couleurs indexées et Bitmap : le texte validé se peint dans l'image, ses lettres sont choisies, et l'outil passe à
+    // Aucun lissage (PhotoCraft #12041, #17918, #28617)
+    void typeInFlatModes()
+    {
+        for (const img::ColorMode mode : {img::ColorMode::Indexed, img::ColorMode::Bitmap}) {
+            MainWindow w;
+            w.resize(1350, 820);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* c = w.newDocument(300, 200, false);
+            auto* s = c->session();
+            img::Document& d = s->doc();
+            d.activeLayer()->pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+            if (mode == img::ColorMode::Indexed) {
+                d.activeLayer()->pixels.fillRect({0, 0, 20, 20}, {200, 10, 10, 255});
+                QVERIFY(img::convertToIndexed(d, img::IndexedOptions{}, "Index", "Fond"));
+            } else {
+                QVERIFY(img::convertMode(d, img::ColorMode::Grayscale, false, "Fond"));
+                img::convertToBitmap(d, img::BitmapScreen{}, "Fond");
+            }
+            s->commit(QStringLiteral("Mode"));
+            emit s->layersChanged();
+            QCOMPARE(d.layerCount(), 1);
+            w.tools().foreground = QColor(190, 0, 0);
+            w.tools().textDefault.antialias = img::TextContent::AntiAlias::Sharp;
+            w.tools().textDefault.size = 60;
+            w.setTool(Tool::Type);
+            const int steps = s->history().index();
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({60, 120}).toPoint());
+            QTest::keyClicks(c, QStringLiteral("HH"));
+            QCOMPARE(w.tools().textDefault.antialias, img::TextContent::AntiAlias::Sharp);
+            QTest::keyClick(c, Qt::Key_Return, Qt::ControlModifier);
+            QVERIFY(!c->isEditingText());
+            QCOMPARE(d.layerCount(), 1);
+            QVERIFY(!d.layer(0).text && d.hasSelection());
+            QCOMPARE(s->history().index(), steps + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(steps + 1)), QStringLiteral("Calque de texte"));
+            QCOMPARE(w.tools().textDefault.antialias, img::TextContent::AntiAlias::None);
+            int painted = 0;
+            const QImage shown = s->render();
+            const img::Rgba8 ink = mode == img::ColorMode::Indexed ? img::Rgba8{200, 10, 10, 255} : img::Rgba8{0, 0, 0, 255};
+            for (int y = 60; y < 130; ++y)
+                for (int x = 50; x < 200; ++x) {
+                    const int covered = d.selection().at(x, y);
+                    QVERIFY(covered == 0 || covered == 255);
+                    const QColor p = shown.pixelColor(x, y);
+                    if (covered) ++painted;
+                    QCOMPARE(p.red(), covered ? ink.r : 255);
+                    QCOMPARE(p.green(), covered ? ink.g : 255);
+                }
+            QVERIFY(painted > 200);
+            s->undo();
+            QVERIFY(!d.hasSelection() && d.layerCount() == 1);
+        }
+    }
+
     // Une forme dont le premier contour est joint prend quand même l'opération de l'appui (PhotoCraft #13469)
     void joinedCustomShapeKeepsOp()
     {

@@ -1015,6 +1015,12 @@ void CanvasWidget::commitText()
     } else if (e.s.isEmpty() && e.t.lists.empty()) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque
         else session_->commitText(tr("Modifier le calque de texte"));
+    } else if (e.isNew && session_->textBecomesPixels(e.t)) {
+        img::TextContent t = *session_->doc().layer(e.layer).text;
+        session_->cancelText(); // le calque de travail s'en va
+        session_->paintGlyphs(std::move(t), tr("Calque de texte"));
+        tools_->textDefault.antialias = img::TextContent::AntiAlias::None; // celui du texte suivant (PhotoCraft #28617)
+        if (tools_->textIsDefault) tools_->text.antialias = tools_->textShown.antialias = tools_->textDefault.antialias;
     } else {
         if (e.isNew) session_->nameText(e.layer, e.firstName);
         session_->commitText(e.isNew ? tr("Calque de texte") : tr("Modifier le calque de texte"));

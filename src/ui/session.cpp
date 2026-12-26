@@ -54,6 +54,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <map>
 #include <tuple>
 
 #include "actionrecorder.h"
@@ -10275,6 +10276,63 @@ int Session::newTextLayer(const img::TextContent& t, bool provisionalName)
     emit layersChanged();
     emit pixelsChanged(docRect());
     return at;
+}
+
+bool Session::textBecomesPixels(const img::TextContent& t) const
+{
+    const img::ColorMode mode = doc_.color.format.mode;
+    return (mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap) && !t.box && !t.vertical && !t.shape;
+}
+
+void Session::paintGlyphs(img::TextContent t, const QString& label)
+{
+    // La seule image du document, visible et déverrouillée ; sinon les lettres sont seulement sélectionnées
+    int image = -1, images = 0;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        const img::Layer& l = doc_.layer(i);
+        if (!l.hasPixels() || l.group || l.smart || l.text || l.shape) continue;
+        image = i;
+        ++images;
+    }
+    if (images != 1 || !doc_.shown(image) || doc_.layer(image).pixelsLocked()) return makeSelection(textMask(t, doc_.width(), doc_.height()), label);
+    t.antialias = img::TextContent::AntiAlias::None;
+    img::Layer glyphs;
+    glyphs.text = std::make_shared<const img::TextContent>(std::move(t));
+    renderTextLayer(glyphs);
+    const auto w = static_cast<size_t>(doc_.width()), h = static_cast<size_t>(doc_.height());
+    std::vector<uint8_t> px(w * h * 4), all(w * h);
+    glyphs.pixels.readRect(doc_.bounds(), px.data(), static_cast<std::ptrdiff_t>(w * 4));
+    // Un masque pour chaque couleur du texte
+    std::map<std::array<uint8_t, 3>, std::vector<uint8_t>> inks;
+    const bool bitmap = doc_.color.format.mode == img::ColorMode::Bitmap;
+    for (size_t i = 0; i < w * h; ++i) {
+        const uint8_t* p = &px[i * 4];
+        if (p[3] < 128) continue;
+        all[i] = 255;
+        std::array<uint8_t, 3> c{};
+        for (size_t k = 0; k < 3; ++k) c[k] = static_cast<uint8_t>(std::min(255, (p[k] * 255 + p[3] / 2) / p[3]));
+        if (bitmap) c.fill(img::rgbToGray({c[0] / 255.f, c[1] / 255.f, c[2] / 255.f}) >= 0.5f ? 255 : 0);
+        auto& mask = inks[c];
+        if (mask.empty()) mask.resize(w * h);
+        mask[i] = 255;
+    }
+    img::Layer& target = doc_.layer(image);
+    img::FillOptions options;
+    options.preserveTransparency = target.transparencyLocked();
+    img::Rect changed;
+    for (const auto& [color, mask] : inks) {
+        std::optional<std::array<uint8_t, 3>> c = color;
+        if (!bitmap && doc_.color.table && !doc_.color.table->colors.empty()) c = img::opaqueEntry(*doc_.color.table, color);
+        if (!c) continue;
+        img::Mask area = img::Mask::fromBytes(doc_.width(), doc_.height(), mask.data(), static_cast<int>(w));
+        if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
+        changed = changed.united(img::fillColor(target, doc_.bounds(), img::Rgba8{(*c)[0], (*c)[1], (*c)[2], 255}, area, options));
+    }
+    if (!changed.empty()) emit pixelsChanged(toQRect(changed));
+    emit layersChanged();
+    img::Mask shape = img::Mask::fromBytes(doc_.width(), doc_.height(), all.data(), static_cast<int>(w));
+    if (shape.empty() && !doc_.hasSelection()) return commit(label);
+    makeSelection(std::move(shape), label);
 }
 
 void Session::setPixelAspect(double ratio, const QString& name, const QString& label)

@@ -723,6 +723,18 @@ uint8_t nearestEntry(const ColorTable& t, const Rgb8& c)
     return static_cast<uint8_t>(entry);
 }
 
+} // namespace
+
+std::optional<Rgb8> opaqueEntry(const ColorTable& table, const Rgb8& c)
+{
+    ColorTable opaque = table;
+    if (opaque.transparent >= 0 && static_cast<size_t>(opaque.transparent) < opaque.colors.size()) opaque.colors.erase(opaque.colors.begin() + opaque.transparent);
+    if (opaque.colors.empty()) return std::nullopt;
+    return opaque.colors[nearestEntry(opaque, c)];
+}
+
+namespace {
+
 Rgb8 straightRgb(const Rgba8& p)
 {
     const auto v = [&](uint8_t c) { return static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)); };

@@ -931,6 +931,10 @@ public:
     // par setLayerText (pixels redessinés, nom qui suit le texte tant qu'il n'a pas été changé, « Calque N » pour un texte vide), puis commitText
     // ou cancelText (retour à l'état validé)
     int newTextLayer(const img::TextContent& t, bool provisionalName = false);
+    // Couleurs indexées et Bitmap n'ont pas de calque de texte : un texte de point horizontal y devient, à la validation, une
+    // sélection à la forme de ses lettres, peintes à bords nets dans l'image (PhotoCraft #12041, #17918)
+    bool textBecomesPixels(const img::TextContent& t) const;
+    void paintGlyphs(img::TextContent t, const QString& label);
     // Image › Analyse › Définir l'échelle de mesure (un état d'historique)
     void setPixelAspect(double ratio, const QString& name, const QString& label);
     void setMeasurementScale(const img::MeasurementScale& scale, const QString& label);
