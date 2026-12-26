@@ -178,6 +178,11 @@ static SourcePlanes sourceRows(const Document& doc, int layer, int channel, bool
             }
             return;
         }
+        // Un calque de réglage ou de remplissage couvre toute l'image (PhotoCraft)
+        if (l && !l->hasPixels() && !l->group && channel == kSourceTransparency) {
+            std::fill_n(out.planes[0].begin() + static_cast<std::ptrdiff_t>(at), static_cast<size_t>(w) * static_cast<size_t>(r.h), 1.f);
+            return;
+        }
         std::vector<float> px(static_cast<size_t>(w) * static_cast<size_t>(r.h) * n, 0.f);
         if (l) {
             if (l->hasPixels()) readStraight(l->pixels, doc.color, r.translated(-l->x, -l->y), px.data());

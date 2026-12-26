@@ -289,8 +289,10 @@ void fillSourceChannels(QComboBox* box, const img::Document& doc, int layer, Sou
     box->clear();
     if (mode != img::ColorMode::Multichannel) { // ses seules couches sont ses encres
         const QStringList names = colorChannelNames(mode);
-        box->addItem(list == SourceList::Image ? compositeChannelName(mode) : QObject::tr("Gris"), 0);
-        for (int k = 0; names.size() > 1 && k < names.size(); ++k) box->addItem(names[k], k + 1);
+        // Un calque sans pixels n'a pas de couleurs à lire : son masque et sa transparence restent (PhotoCraft #14520)
+        const bool colorless = list == SourceList::Gray && layer >= 0 && layer < doc.layerCount() && !doc.layer(layer).hasPixels();
+        if (!colorless) box->addItem(list == SourceList::Image ? compositeChannelName(mode) : QObject::tr("Gris"), 0);
+        for (int k = 0; !colorless && names.size() > 1 && k < names.size(); ++k) box->addItem(names[k], k + 1);
         // Une source en gris n'offre que Gris à Appliquer une image (PhotoCraft)
         // En RVB et en gris, une source Fusionné avec arrière-plan n’a pas de transparence propre (#14521).
         const bool mergedOpaque = list == SourceList::Gray && layer < 0 && doc.hasBackground() &&
@@ -302,7 +304,8 @@ void fillSourceChannels(QComboBox* box, const img::Document& doc, int layer, Sou
         if (list == SourceList::Image && names.size() == 1) return;
     }
     for (size_t k = 0; k < doc.channels.size(); ++k) box->addItem(QString::fromStdString(doc.channels[k].name), img::kSourceAlpha + static_cast<int>(k));
-    const int initial = list == SourceList::Gray && mode == img::ColorMode::Rgb && (layer >= 0 || doc.hasBackground()) ? 1 : 0;
+    const bool own = list != SourceList::Gray || layer < 0 || layer >= doc.layerCount() || doc.layer(layer).hasPixels();
+    const int initial = own && list == SourceList::Gray && mode == img::ColorMode::Rgb && (layer >= 0 || doc.hasBackground()) ? 1 : 0;
     const int index = box->findData(chosen);
     box->setCurrentIndex(index >= 0 ? index : initial);
 }

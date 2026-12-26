@@ -86202,7 +86202,7 @@ private slots:
             auto* opacity = dlg->findChild<QSpinBox*>(QStringLiteral("calcOpacity"));
             QVERIFY(preview && preview->isChecked());
             QCOMPARE(top->currentText(), QStringLiteral("Rouge"));
-            QCOMPARE(top->findText(QStringLiteral("Transparence")), -1);
+            QCOMPARE(top->findText(QStringLiteral("Transparence")), 4); // la source est le calque, seul du document
             QTRY_COMPARE(at(24), qRgb(255, 255, 255));
             base->setCurrentIndex(2); // Produit du rouge sur le vert
             QTRY_COMPARE(at(112), qRgb(0, 0, 0));
@@ -86350,6 +86350,66 @@ private slots:
         open(3);
         doc.channels.erase(doc.channels.begin()); // « Autre » prend la place de « Réserve »
         open(4);
+    }
+
+    // Opérations : un calque sans pixels a son masque et sa transparence, sans couleurs ; Source 2 part du calque actif ; le
+    // calque supprimé, la source entière repart de ses valeurs par défaut (PhotoCraft #14520)
+    void calculationsLayers()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::Document& doc = s->doc();
+        const auto open = [&](const std::function<void(QDialog*)>& check) {
+            bool seen = false;
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                check(dlg);
+                seen = true;
+            });
+            w.command(QStringLiteral("image.calculations"))->trigger();
+            QVERIFY(seen);
+        };
+        const auto box = [](QDialog* dlg, const char* name) { return dlg->findChild<QComboBox*>(QLatin1String(name)); };
+        const auto texts = [](const QComboBox* b) {
+            QStringList out;
+            for (int i = 0; i < b->count(); ++i) out << b->itemText(i);
+            return out;
+        };
+        open([&](QDialog* dlg) { QCOMPARE(texts(box(dlg, "calcLayer1")), QStringList{QStringLiteral("Arrière-plan")}); });
+        doc.addLayer("Uni");
+        img::FillContent solid;
+        solid.kind = img::FillContent::Kind::Solid;
+        solid.color = {0, 1, 0};
+        doc.layer(1).fill = std::make_shared<const img::FillContent>(solid);
+        s->commit(QStringLiteral("Uni"));
+        s->setActiveLayer(1);
+        open([&](QDialog* dlg) {
+            QCOMPARE(texts(box(dlg, "calcLayer1")), (QStringList{QStringLiteral("Fusionné"), QStringLiteral("Uni"), QStringLiteral("Arrière-plan")}));
+            QCOMPARE(box(dlg, "calcLayer1")->currentText(), QStringLiteral("Fusionné"));
+            QCOMPARE(texts(box(dlg, "calcChannel1")).indexOf(QStringLiteral("Transparence")), -1); // Fusionné, avec un arrière-plan
+            QCOMPARE(box(dlg, "calcLayer2")->currentText(), QStringLiteral("Uni"));
+            QCOMPARE(texts(box(dlg, "calcChannel2")), QStringList{QStringLiteral("Transparence")});
+            box(dlg, "calcLayer1")->setCurrentIndex(1);
+            dlg->findChild<QCheckBox*>(QStringLiteral("calcInvert2"))->setChecked(true);
+            dlg->accept();
+        });
+        QCOMPARE(doc.channels.size(), size_t(1));
+        QCOMPARE(doc.channels[0].plane.pixelAt(20, 20).r, uint8_t(0)); // 1 × (1 − 1) : la transparence couvre l'image
+        doc.layer(1).mask = img::LayerMask();
+        open([&](QDialog* dlg) {
+            QCOMPARE(box(dlg, "calcLayer1")->currentText(), QStringLiteral("Uni"));
+            box(dlg, "calcLayer2")->setCurrentIndex(2);
+            box(dlg, "calcLayer2")->setCurrentIndex(1);
+            QCOMPARE(texts(box(dlg, "calcChannel2")).first(), QStringLiteral("Masque de fusion"));
+        });
+        doc.removeLayer(1);
+        open([&](QDialog* dlg) {
+            QCOMPARE(box(dlg, "calcLayer2")->currentText(), QStringLiteral("Arrière-plan"));
+            QCOMPARE(box(dlg, "calcChannel2")->currentText(), QStringLiteral("Rouge"));
+            QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("calcInvert2"))->isChecked());
+        });
     }
 
     // Opérations : le Produit du rouge sur le vert, dosé par le bleu, dans les trois destinations.

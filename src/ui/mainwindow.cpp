@@ -8545,16 +8545,23 @@ struct ChannelChoice {
         name = channels->currentText();
     }
 
-    void restoreLayer(QComboBox* layers) const
+    // Faux si le document ou le calque retenu n'est plus là
+    bool restoreLayer(QComboBox* layers) const
     {
-        if (!document || !layer) return;
+        if (!document || channel < 0) return false; // rien de retenu
+        if (!layer) {
+            const int merged = layers->findData(-1);
+            if (merged >= 0) layers->setCurrentIndex(merged);
+            return merged >= 0;
+        }
         for (int i = 0; i < layers->count(); ++i) {
             const int index = layers->itemData(i).toInt();
             if (index >= 0 && document->doc().layer(index).uid == layer) {
                 layers->setCurrentIndex(i);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     void restoreChannel(QComboBox* channels) const
@@ -8949,15 +8956,22 @@ void MainWindow::calculationsDialog()
         r.channel->setObjectName(QStringLiteral("calcChannel%1").arg(k + 1));
         r.invert = new QCheckBox(tr("Inverser"));
         r.invert->setObjectName(QStringLiteral("calcInvert%1").arg(k + 1));
-        const auto refill = [&r, &sources] {
+        // Tous les calques sauf les groupes : un calque sans pixels a son masque et sa transparence. Fusionné ne double pas un
+        // calque unique ; Source 2 part du calque actif (PhotoCraft #14520).
+        const auto refill = [&r, &sources, k] {
             Session* src = sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))];
+            const img::Document& d = src->doc();
             const QSignalBlocker block(r.layer);
             r.layer->clear();
-            r.layer->addItem(tr("Fusionné"), -1);
-            for (int i = src->doc().layerCount() - 1; i >= 0; --i)
-                if (src->doc().layer(i).hasPixels()) r.layer->addItem(QString::fromStdString(src->doc().layer(i).name), i);
+            if (d.layerCount() != 1 || !d.layer(0).hasPixels()) r.layer->addItem(tr("Fusionné"), -1);
+            if (d.color.format.mode != img::ColorMode::Multichannel) // son image est dans ses encres
+                for (int i = d.layerCount() - 1; i >= 0; --i)
+                    if (!d.isGroup(i)) r.layer->addItem(QString::fromStdString(d.layer(i).name), i);
+            if (r.layer->count() == 0) r.layer->addItem(tr("Fusionné"), -1);
+            const int active = k == 1 ? r.layer->findData(d.activeOrNone()) : -1;
+            r.layer->setCurrentIndex(std::max(0, active));
             r.channel->clear();
-            fillSourceChannels(r.channel, src->doc(), -1, SourceList::Gray);
+            fillSourceChannels(r.channel, d, r.layer->currentData().toInt(), SourceList::Gray);
         };
         refill();
         connect(r.document, &QComboBox::currentIndexChanged, &dlg, refill);
@@ -8965,11 +8979,16 @@ void MainWindow::calculationsDialog()
             fillSourceChannels(r.channel, sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))]->doc(), r.layer->currentIndex() < 0 ? -1 : r.layer->currentData().toInt(), SourceList::Gray);
         });
         const auto& saved = kept.sources[static_cast<size_t>(k)];
-        r.invert->setChecked(kept.invert[static_cast<size_t>(k)]);
+        // Document fermé ou calque supprimé : la source entière repart de ses valeurs par défaut (PhotoCraft #14520)
         if (const auto it = std::find(sources.begin(), sources.end(), saved.document.data()); it != sources.end()) {
             r.document->setCurrentIndex(static_cast<int>(it - sources.begin()));
-            saved.restoreLayer(r.layer);
-            saved.restoreChannel(r.channel);
+            if (saved.restoreLayer(r.layer)) {
+                saved.restoreChannel(r.channel);
+                r.invert->setChecked(kept.invert[static_cast<size_t>(k)]);
+            } else {
+                r.document->setCurrentIndex(static_cast<int>(std::find(sources.begin(), sources.end(), s) - sources.begin()));
+                refill();
+            }
         }
         form->addRow(tr("Source :"), r.document);
         form->addRow(tr("Calque :"), r.layer);
