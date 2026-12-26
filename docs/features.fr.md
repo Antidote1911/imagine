@@ -922,7 +922,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les autres outils montrent leur propre pointeur, ou une croix ouverte en Précis.
 - Aperçu du pinceau : le résultat du prochain clic se voit sous la pointe avant de cliquer (Pinceau, Crayon, Gomme, tampons,
   Correcteurs, Pinceau mélangeur, Gomme d'arrière-plan, Pinceau de réglage, Densité, Goutte d'eau, Netteté, Formes d'historique…), sur un calque, un
-masque, un masque filtrant ou une couche alpha. Avec Maj, toute la ligne se montre. L'outil Suppression n'a pas d'aperçu. Une grande
+  masque, un masque filtrant ou une couche alpha. Avec Maj, toute la ligne se montre. L'outil Suppression n'a pas d'aperçu. Une grande
   pointe attend que le pointeur s'arrête. Préférences › Curseurs permet de le couper.
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.

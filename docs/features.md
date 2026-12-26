@@ -851,7 +851,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Other tools show their own pointer, or an open crosshair when set to Precise.
 - Brush preview: the result of the next click shows under the tip before you click (Brush, Pencil, Eraser, stamps,
   healing brushes, Mixer Brush, Background Eraser, Adjustment Brush, Dodge, Blur, Sharpen, history brushes…), on a layer, a
-mask, a filter mask or an alpha channel. With Shift, the whole line shows. The Remove tool has no preview. A large tip waits for the
+  mask, a filter mask or an alpha channel. With Shift, the whole line shows. The Remove tool has no preview. A large tip waits for the
   pointer to pause. Preferences › Cursors turns it off.
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
