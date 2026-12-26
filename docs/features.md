@@ -931,6 +931,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - After **Undo**, Shift + click with the Pencil, Eraser or Clone Stamp paints a single dab.
 - Art History Brush: the digit keys set the opacity.
 - **Bevel** › Contour: Range sets how much of the bevel the curve covers.
+- Long Image commands run in the background with a progress box. Cancel or Esc leaves the document untouched.
+- A Lens Blur layer follows its depth map while you paint it.
+- The Layers, Channels and Paths column narrows to 208 pixels. Its header wraps onto more lines when space runs out.
 - Edit › Fill › Pattern › Script arranges the pattern with a script, with its settings and a preview.
 - Preferences › History Log writes one line per state to a text file.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool

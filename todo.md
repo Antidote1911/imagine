@@ -71,6 +71,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - dossier de départ sur un partage réseau éteint ; action « Calque par Copier » avec un nom, une opacité ou un mode.
 - [ ] Police variable : graisses et chasses absentes de la famille fixe (#27104, série 289) ; il faut une police pour le vérifier.
 - [ ] À vérifier sur un écran : Pipette hors de l'image, avec OpenGL (série 289).
+- [x] Restes, série 290 : commandes Image lentes en tâche de fond (#30071) ; colonne Calques à 208 pixels, en-tête empilé, 30 pixels de documents au moins (#28299) ;
+      défonce, « Transparence crée la forme » désactivée et filtres masqués limités à leur zone, au bit près. Essais `wholeDocumentApart`, `applyImageApart`,
+      `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
+- [ ] Encore calculés en entier : masques vectoriels progressifs et filtres à somme glissante (le dernier bit dépend du rectangle), filtres avec « Fusionner si », Lumière.
+- [ ] Les couches alpha ne suivent pas Taille de l'image ni la symétrie (rotation et recadrage à vérifier), à la différence de PhotoCraft.
+- [ ] En 8 bits, la forme d'un groupe en défonce ignore les masques du groupe, à la différence du 16 et du 32 bits.
+- [ ] À voir sur un écran : en-tête des Calques empilé, boîte de progression des commandes Image (série 290).
 
 ### Version 0.45.0
 
@@ -153,7 +160,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Options de fusion, une courbe selon ce calque et une selon le calque sous-jacent, pour l'ensemble et chaque couche, en plus de
       Fusionner si. Elles agissent en RVB, gris, CMJN et Lab, en 8, 16 et 32 bits. Fichier Imagine version 6 ; PSD : curseurs si la courbe s'y
       ramène, sinon masque, avec un avertissement.
-- [ ] En RVB 8 bits, les curseurs Fusionner si d'un calque écrêté « un à un » n'agissent pas, à la différence du 16 et du 32 bits.
+- [x] En RVB 8 bits, les curseurs Fusionner si d'un calque écrêté « un à un » n'agissent pas, à la différence du 16 et du 32 bits.
 - [x] Calques liés par propriété (chantier 6 d'[`affinity.md`](affinity.md), absent de PhotoCraft), série 269 : pixels, transformation, opacité et
   fond, mode, réglages, filtres dynamiques, style et masques, au choix (`src/core/propertylink.h`). La copie se fait à l'enregistrement de l'état :
   une étape pour l'ensemble, tuiles partagées. Verrous respectés et signalés ; le lien suit les calques copiés ensemble. 24 Mpx : rien de mesurable
@@ -257,7 +264,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - clic sur le nom d'un plan de travail masqué (#28376), barre du masque d'un groupe (#28518) ;
       - Faire correspondre la rotation garde la place de chaque image (#28288) ;
       - En savoir plus dans la question de pixellisation (#28508).
-- [ ] Déformation d'un fichier de PhotoCraft faite sur une autre boîte que celle des pixels : boîte non retrouvée.
+- [x] Déformation d'un fichier de PhotoCraft faite sur une autre boîte que celle des pixels : boîte non retrouvée.
 - [x] Restes des séries 276 à 278, série 282 :
       - Exporter sous : plans de travail à cocher, un fichier pour chacun (#18695) ;
       - Compositions de calques vers fichiers : options de chaque type (#13949, #13948, #13953) ;
@@ -284,9 +291,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - déformation d'un fichier de PhotoCraft faite sur une autre boîte ;
       - `.abr` d'une forme pâle, annotations gardées dans un PDF, pages web en CRLF sous Windows (#28226) ;
       - menu des colonnes de panneaux (#27840), PSD trop grand pour être rouvert (#11697).
-- [ ] Commandes Image lentes en tâche de fond (#30071). Colonne Calques à 208 pixels, en-tête empilé (#28299).
-- [ ] Encore calculés en entier : défonce, « Transparence crée la forme » désactivée, masques vectoriels progressifs, calques filtres, Lumière.
-- [ ] À vérifier : PDF 2.0 et annotations dans Acrobat, page web sous Windows, `.abr` pâle dans Photoshop, déformation d'un vrai fichier de PhotoCraft (série 286).
+- [ ] À vérifier : PDF 2.0 et annotations dans Acrobat, page web sous Windows, `.abr` pâle dans Photoshop, déformation d'un fichier d'un PhotoCraft récent (0.24.6 essayé, série 290).
 - [ ] À voir sur un écran : table des disques (série 284). Volet du Mode d'affichage, onglets raccourcis et clavier du volet essayés dans un
   compositeur sans écran, sous Wayland et X11 ; pas sous Windows.
 - [ ] À vérifier : table des disques sous Windows ; un PSD de styles de caractères dans Photoshop (série 284).
@@ -304,7 +309,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Sept calques de filtre de plus, série 281 (`affinity.md`, 7) : Flou optimisé, Personnalisé, Demi-teintes couleur, Pointillisme, Réduction du bruit,
   Peinture à l'huile, Flou de l'objectif. Version 10 du fichier pour un document qui s'en sert. Essais `testFilterLayers`, `testReducedPile`,
   `filterLayerMenu`.
-- [ ] Flou de l'objectif en calque : carte de profondeur prise dans un masque ou une couche alpha.
+- [x] Flou de l'objectif en calque : carte de profondeur prise dans un masque ou une couche alpha.
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

@@ -98,7 +98,7 @@ Les calques liés se déplacent ensemble, sans rien partager d'autre.
   l'objectif. Recalcul de 24 Mpx : 0,2 à 4,8 s selon le filtre et le rayon. Un document qui s'en sert s'écrit en version 10.
 - [x] Flou de l'objectif : carte de profondeur prise dans une couche alpha ou un masque du document, suivie à chaque étape (série 285, fichier
   `.imagine` version 12).
-- [ ] Montrer cette carte pendant le trait qui la peint, et non au relâchement ; tourner avec l'image une carte dont la source a disparu.
+- [x] Carte montrée pendant le trait qui la peint ; une carte dont la source a disparu tourne avec l'image (série 290).
 
 ## 8. Historique dans le fichier
 
