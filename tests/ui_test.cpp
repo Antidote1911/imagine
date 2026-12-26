@@ -54273,7 +54273,7 @@ private slots:
         commitButton()->click();
         QCOMPARE(d.activeLayer()->text->text, std::string("Un\nDeux"));
         QCOMPARE(label(), QStringLiteral("Modifier le calque de texte"));
-        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("UnDeux"));
+        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Un Deux"));
         QVERIFY(img::contentBounds(*d.activeLayer()).h > 50); // deux lignes
         // Taille dans la barre d'options : appliquée au calque de texte actif
         QComboBox* size = nullptr;

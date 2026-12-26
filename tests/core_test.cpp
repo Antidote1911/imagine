@@ -22653,8 +22653,8 @@ static void testTextLayers()
         const auto old = decodeText(v1.data(), v1.size());
         CHECK(old && *old == plain);
     }
-    // Nom : toutes les lignes bout à bout, 63 caractères au plus (PhotoCraft 634163dd5d)
-    CHECK(t.layerName() == "Bonjour le monde, voici un très long texte qui dépasseDeuxième ");
+    // Nom : toutes les lignes, une espace entre elles, 63 caractères au plus (PhotoCraft 634163dd5d, #32910)
+    CHECK(t.layerName() == "Bonjour le monde, voici un très long texte qui dépasse Deuxième");
     const std::vector<uint8_t> bytes = encodeText(t);
     const auto back = decodeText(bytes.data(), bytes.size());
     CHECK(back && *back == t);
@@ -22864,15 +22864,15 @@ static void testTextNamesAndScale()
         for (int i = 0; i < n; ++i) r += s;
         return r;
     };
-    CHECK(name("Hello\nB CA") == "HelloB CA");
-    CHECK(name("  Hello  \n\n B CA  ") == "HelloB CA");
-    CHECK(name("Hello\u2028world") == "Helloworld");
+    CHECK(name("Hello\nB CA") == "Hello B CA");
+    CHECK(name("  Hello  \n\n B CA  ") == "Hello B CA");
+    CHECK(name("Hello\u2028world") == "Hello world");
     CHECK(name("\n\n") == "Calque de texte" && name("") == "Calque de texte");
-    CHECK(name(repeat("é", 40) + "\n" + repeat("ü", 40)) == repeat("é", 40) + repeat("ü", 23));
+    CHECK(name(repeat("é", 40) + "\n" + repeat("ü", 40)) == repeat("é", 40) + " " + repeat("ü", 22));
     CHECK(name(repeat("a", 200)) == repeat("a", 63));
     // Le nom suit encore le texte : la règle actuelle et celle d'avant (première ligne) ; « Calque 3 » non
     t.text = "Hello\nB CA";
-    CHECK(t.namedByText("HelloB CA") && t.namedByText("Hello") && !t.namedByText("Calque 3"));
+    CHECK(t.namedByText("Hello B CA") && t.namedByText("HelloB CA") && t.namedByText("Hello") && !t.namedByText("Calque 3") && !t.namedByText(""));
     // Corps et interlignage montrés à l'échelle de la matrice (PhotoCraft f86871389f) : 24 pt agrandis deux fois, 48 pt
     t.size = 24;
     t.leading = 30;

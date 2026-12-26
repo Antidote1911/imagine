@@ -433,7 +433,8 @@ void ParaPatch::remove(uint32_t gone)
 
 ParaPatch ParaPatch::all(const ParaStyle& value) { return {kSettings, value}; }
 
-std::string TextContent::layerName() const
+// Les lignes du texte sans leurs blancs, les vides sautées, réunies par separator ; 63 caractères au plus
+static std::string joinedLines(const std::string& text, const char* separator)
 {
     std::string all;
     const std::string forced = "\u2028"; // retour forcé
@@ -445,15 +446,26 @@ std::string TextContent::layerName() const
         }
         const char* blanks = " \t\r";
         const size_t a = text.find_first_not_of(blanks, at);
-        if (a < end) all += text.substr(a, text.find_last_not_of(blanks, end - 1) + 1 - a);
+        if (a < end) {
+            if (!all.empty()) all += separator;
+            all += text.substr(a, text.find_last_not_of(blanks, end - 1) + 1 - a);
+        }
         at = end + skip;
     }
-    return all.empty() ? "Calque de texte" : firstChars(all, 63);
+    return firstChars(all, 63);
+}
+
+// Une espace à la place de chaque fin de ligne (PhotoCraft #32910)
+std::string TextContent::layerName() const
+{
+    const std::string name = joinedLines(text, " ");
+    return name.empty() ? "Calque de texte" : name;
 }
 
 bool TextContent::namedByText(const std::string& name) const
 {
-    return name == layerName() || name == firstChars(text.substr(0, text.find('\n')), 30);
+    // Et les règles d'avant : les lignes collées, la première seule. Un nom tiré d'elles suit encore le texte
+    return name == layerName() || (!name.empty() && name == joinedLines(text, "")) || name == firstChars(text.substr(0, text.find('\n')), 30);
 }
 
 double TextContent::shownScale() const
