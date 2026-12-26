@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QTimer>
 
+class QKeyEvent;
 class QMenu;
 class QToolButton;
 
@@ -28,6 +29,9 @@ protected:
     void hideEvent(QHideEvent* event) override;
 
 private:
+    void step(int by);
+    bool takesKey(const QKeyEvent* event) const;
+    int row_ = -1; // entrée prise au clavier
     QPointer<QToolButton> button_, closed_;
     QTimer away_;
 };

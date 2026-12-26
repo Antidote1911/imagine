@@ -68,6 +68,7 @@ void ToolFlyout::enter(QToolButton* button, QMenu* menu)
         ++row;
     }
     button_ = button;
+    row_ = -1;
     adjustSize();
     // À droite du bouton, ou à gauche quand l'écran manque
     const QRect of(button->mapToGlobal(QPoint()), button->size());
@@ -109,6 +110,36 @@ bool ToolFlyout::event(QEvent* event)
     return QFrame::event(event);
 }
 
+// Une entrée prise au clavier, à partir du volet ouvert par le pointeur : la suivante ou la précédente qui peut servir
+void ToolFlyout::step(int by)
+{
+    const auto entries = findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly);
+    const int n = static_cast<int>(entries.size());
+    int to = row_ < 0 && by < 0 ? 0 : row_;
+    for (int k = 0; k < n; ++k) {
+        to = (to + by + n) % n;
+        if (entries[to]->isEnabled()) break;
+    }
+    for (int k = 0; k < n; ++k) entries[k]->setDown(k == to);
+    row_ = to;
+    away_.stop(); // le clavier est dans le volet : le pointeur ne le ferme plus tant qu'il ne revient pas
+}
+
+// La flèche Bas entre dans les entrées (PhotoCraft #28430) ; ensuite les flèches, Entrée et Espace leur appartiennent
+bool ToolFlyout::takesKey(const QKeyEvent* event) const
+{
+    if (event->modifiers() & ~Qt::KeypadModifier) return false;
+    switch (event->key()) {
+    case Qt::Key_Escape:
+    case Qt::Key_Down: return true;
+    case Qt::Key_Up:
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space: return row_ >= 0;
+    default: return false;
+    }
+}
+
 bool ToolFlyout::eventFilter(QObject* watched, QEvent* event)
 {
     switch (event->type()) {
@@ -117,14 +148,17 @@ bool ToolFlyout::eventFilter(QObject* watched, QEvent* event)
         if (auto* w = qobject_cast<QWidget*>(watched); w && w->window() != this) close(w == button_);
         break;
     case QEvent::ShortcutOverride:
-        if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        if (takesKey(static_cast<QKeyEvent*>(event))) {
             event->accept();
             return true;
         }
         break;
     case QEvent::KeyPress:
-        if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
-            close(true);
+        if (const auto* key = static_cast<QKeyEvent*>(event); takesKey(key)) {
+            if (key->key() == Qt::Key_Escape) close(true);
+            else if (key->key() == Qt::Key_Down) step(1);
+            else if (key->key() == Qt::Key_Up) step(-1);
+            else findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly).at(row_)->click();
             return true;
         }
         break;

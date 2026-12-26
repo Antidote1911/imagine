@@ -29338,6 +29338,27 @@ private slots:
         QVERIFY(!flyout->isVisible());
         QCOMPARE(picked.count(), 2);
         QCOMPARE(toolName(picked.last().first().value<Tool>()), name);
+        // La flèche Bas entre dans les entrées, qu'Entrée prend ; ouvrir le volet laisse le clavier où il est
+        leave(groups[1]);
+        enter(groups[1]);
+        const auto held = [&] {
+            for (int i = 0; i < rows().size(); ++i)
+                if (rows()[i]->isDown()) return i;
+            return -1;
+        };
+        QCOMPARE(held(), -1);
+        QTest::keyClick(&w, Qt::Key_Down);
+        const int top = held();
+        QVERIFY(top >= 0 && w.isActiveWindow());
+        QTest::keyClick(&w, Qt::Key_Down);
+        QVERIFY(held() >= 0 && held() != top);
+        QTest::keyClick(&w, Qt::Key_Up);
+        QCOMPARE(held(), top);
+        const QString row = rows()[top]->text();
+        QTest::keyClick(&w, Qt::Key_Return);
+        QVERIFY(!flyout->isVisible());
+        QCOMPARE(picked.count(), 3);
+        QCOMPARE(toolName(picked.last().first().value<Tool>()), row);
         // Sans la préférence, rien ne s'ouvre
         leave(groups[1]);
         bar->setGroupsOnHover(false);
