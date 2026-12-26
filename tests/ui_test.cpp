@@ -19129,6 +19129,93 @@ private slots:
         QCOMPARE(w.tools().foreground.rgb(), QColor(0, 255, 255).rgb());
     }
 
+    // Un geste qui ne laisse rien le dit : ellipse (PhotoCraft #18106), rectangle croisé (#18125), rangée ou colonne soustraite ou
+    // croisée (#33061)
+    void marqueeFoundNothing()
+    {
+        for (const char* key : {"lineMarquee/skipNoPixels", "rectMarquee/skipNoPixels", "ellipseMarquee/skipNoPixels"}) QSettings().remove(QLatin1String(key));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        QTRY_VERIFY(c->width() > 300);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        Session* s = c->session();
+        ViewExtras extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        const auto drag = [&](QPointF from, QPointF to) {
+            for (const auto& [type, at] : {std::pair{QEvent::MouseButtonPress, from}, {QEvent::MouseMove, to}, {QEvent::MouseButtonRelease, to}}) {
+                const QPointF p = c->fromDoc(at);
+                QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+                QApplication::sendEvent(c, &e);
+            }
+        };
+        const auto select = [&](img::Rect r) { s->combineSelection(img::Mask::rect(300, 200, r), img::Mask::Op::Replace, QStringLiteral("essai")); };
+        const auto alert = [&](const char* name) { return w.findChild<QMessageBox*>(QLatin1String(name)); };
+        const auto closed = [&](const char* name) {
+            QMessageBox* box = alert(name);
+            if (!box || box->text() != QStringLiteral("Aucun pixel n'est sélectionné.")) return false;
+            box->accept();
+            QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return alert(name) == nullptr;
+        };
+        for (const auto tool : {Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
+            const bool row = tool == Tool::SingleRowMarquee;
+            w.setTool(tool);
+            const img::Rect line = row ? img::Rect{0, 70, 300, 1} : img::Rect{70, 0, 1, 200};
+            const QPointF on = row ? QPointF(150.5, 70.5) : QPointF(70.5, 100.5), off = row ? QPointF(150.5, 90.5) : QPointF(90.5, 100.5);
+            for (const auto op : {img::Mask::Op::Subtract, img::Mask::Op::Intersect}) {
+                select(line);
+                const int before = s->history().index();
+                w.tools().selectionOp = op;
+                drag(op == img::Mask::Op::Subtract ? on : off, op == img::Mask::Op::Subtract ? on : off);
+                QVERIFY(!s->doc().hasSelection());
+                QCOMPARE(s->history().index(), before + 1);
+                QVERIFY(closed("lineMarqueeNoPixels"));
+                // Il reste des pixels, ou il n'y avait rien : pas d'alerte
+                select({60, 60, 60, 60});
+                drag(on, on);
+                QVERIFY(s->doc().hasSelection() && !alert("lineMarqueeNoPixels"));
+                s->deselect();
+                drag(on, on);
+                QVERIFY(s->doc().hasSelection() && !alert("lineMarqueeNoPixels"));
+            }
+        }
+        // Rectangle : la seule intersection
+        w.setTool(Tool::RectMarquee);
+        select({20, 20, 40, 40});
+        w.tools().selectionOp = img::Mask::Op::Intersect;
+        drag({100.0, 100.0}, {150.0, 150.0});
+        QVERIFY(!s->doc().hasSelection() && closed("rectMarqueeNoPixels"));
+        select({20, 20, 40, 40});
+        w.tools().selectionOp = img::Mask::Op::Subtract;
+        drag({10.0, 10.0}, {150.0, 150.0});
+        QVERIFY(!s->doc().hasSelection() && !alert("rectMarqueeNoPixels"));
+        // Ellipse : toutes les opérations
+        w.setTool(Tool::EllipseMarquee);
+        select({80, 80, 10, 10});
+        w.tools().selectionOp = img::Mask::Op::Subtract;
+        drag({10.0, 10.0}, {190.0, 190.0});
+        QVERIFY(!s->doc().hasSelection() && closed("ellipseMarqueeNoPixels"));
+        // « Ne plus afficher », pour ces outils seulement
+        select({0, 70, 300, 1});
+        w.setTool(Tool::SingleRowMarquee);
+        w.tools().selectionOp = img::Mask::Op::Subtract;
+        drag({150.5, 70.5}, {150.5, 70.5});
+        QVERIFY(alert("lineMarqueeNoPixels"));
+        alert("lineMarqueeNoPixels")->checkBox()->setChecked(true);
+        QVERIFY(closed("lineMarqueeNoPixels"));
+        QVERIFY(QSettings().value(QStringLiteral("lineMarquee/skipNoPixels")).toBool() && !QSettings().contains(QStringLiteral("rectMarquee/skipNoPixels")));
+        select({0, 70, 300, 1});
+        drag({150.5, 70.5}, {150.5, 70.5});
+        QVERIFY(!s->doc().hasSelection() && !alert("lineMarqueeNoPixels"));
+        QSettings().remove(QStringLiteral("lineMarquee/skipNoPixels"));
+        w.tools().selectionOp = img::Mask::Op::Replace;
+    }
+
     void smartGuideDistances()
     {
         MainWindow w;
@@ -95941,6 +96028,11 @@ private slots:
         QCOMPARE(white(), 200);
         QVERIFY(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":0,\"height\":4,\"ellipse\":true}")}).out.contains(QStringLiteral("{\"noPixels\":true}")));
         QVERIFY(steps({first, QStringLiteral("{\"x\":12,\"y\":1,\"width\":3,\"height\":4,\"mode\":\"intersect\"}")}).out.contains(QStringLiteral("{\"noPixels\":true}")));
+        for (const char* mode : {"subtract", "intersect"}) { // une ligne qui ne laisse rien aussi (PhotoCraft #33061)
+            const bool minus = QLatin1String(mode) == QLatin1String("subtract");
+            const QString line = QStringLiteral("{\"x\":0,\"y\":%1,\"width\":20,\"height\":1,\"line\":\"row\",\"mode\":\"%2\"}");
+            QVERIFY(steps({line.arg(3).arg(QStringLiteral("replace")), line.arg(minus ? 3 : 5).arg(QLatin1String(mode))}).out.contains(QStringLiteral("{\"noPixels\":true}")));
+        }
         QVERIFY(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":4,\"height\":4,\"ellipse\":true,\"feather\":6}")}).out.contains(QStringLiteral("{\"noPixelsAbove50Percent\":true}")));
         QVERIFY(steps({QStringLiteral("{\"x\":2,\"y\":1,\"width\":4}")}).err.contains(QStringLiteral("le réglage « height » manque")));
         // La liste des commandes est celle de commands --json

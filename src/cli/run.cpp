@@ -177,7 +177,7 @@ Value answered(const Outcome& o, Context& c)
     return o.result;
 }
 
-// Ce que répond select.rect (PhotoCraft) : rien de choisi par une ellipse ou une intersection, ou aucun contour à montrer
+// Ce que répond select.rect (PhotoCraft) : rien de choisi par une ellipse, une ligne (#33061) ou une intersection, ou aucun contour à montrer
 Value selected(const img::Mask& mask, const Value& params)
 {
     const Value *ellipse = params.find("ellipse"), *mode = params.find("mode");
@@ -187,7 +187,7 @@ Value selected(const img::Mask& mask, const Value& params)
     for (int y = r.y; y < r.bottom() && most < 128; ++y)
         for (int x = r.x; x < r.right(); ++x) most = std::max<int>(most, mask.at(x, y));
     Value out = Value::object();
-    if (most == 0 && (round || (mode && mode->toString() == "intersect"))) out.set("noPixels", true);
+    if (most == 0 && (round || params.find("line") || (mode && mode->toString() == "intersect"))) out.set("noPixels", true);
     else if (most > 0 && most < 128 && round) out.set("noPixelsAbove50Percent", true);
     else return {};
     return out;

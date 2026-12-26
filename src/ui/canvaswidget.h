@@ -556,6 +556,7 @@ signals:
     void sliceOptionsRequested(); // double-clic sur une tranche : Options de tranche
     void convertBackgroundRequested(); // l'arrière-plan a été tiré avec l'outil Déplacement
     void wandFoundNothing();       // la baguette magique n'a rien laissé de sélectionné
+    void marqueeFoundNothing();    // un geste de sélection par un rectangle, une ellipse ou une ligne ne laisse rien
     void lineFoundNothing();       // le Lasso polygonal s'est fini sur une ligne
     void pathSelectionChanged();   // points ou composants de tracé choisis
     void standardScreenRequested(); // Échap sans rien en cours, en plein écran

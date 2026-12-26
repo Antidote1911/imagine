@@ -6856,11 +6856,19 @@ void CanvasWidget::finishMarquee()
                                 ? img::Mask::ellipse(doc.width(), doc.height(), static_cast<float>(r.x()), static_cast<float>(r.y()),
                                                      static_cast<float>(r.x() + r.width()), static_cast<float>(r.y() + r.height()), tools_->selectionSettings().antialias)
                                 : img::Mask::rect(doc.width(), doc.height(), toRect(r));
+    const bool had = doc.hasSelection();
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
     const int kind = tools_->tool != Tool::EllipseMarquee ? 0 : tools_->selectionSettings().antialias ? 1 : 2, feather = tools_->selectionSettings().feather;
     recorder::add({.kind = recorder::Kind::Select, .v = {double(kind + 10 * int(dragOp_)), double(r.y()), double(r.x()), double(r.y() + r.height()), double(r.x() + r.width()), recorder::Op::Pixels},
                    .text = feather > 0 ? std::to_string(feather) : std::string()});
-    if (feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
+    // Un geste qui ne laisse rien le dit : une ellipse (PhotoCraft #18106), et, quand une sélection existait, un rectangle croisé
+    // (#18125), une rangée ou une colonne soustraite ou croisée (#33061)
+    if (!doc.hasSelection()) {
+        if (tools_->tool == Tool::EllipseMarquee || (had && (dragOp_ == img::Mask::Op::Intersect || (dragOp_ == img::Mask::Op::Subtract && lineMarquee()))))
+            emit marqueeFoundNothing();
+    } else if (feather > 0) {
+        warnIfOutlineHidden(this, session_->doc().selection());
+    }
 }
 
 // Un clic qui désélectionne
