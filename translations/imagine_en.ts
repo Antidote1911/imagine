@@ -6255,6 +6255,10 @@ ou déposez un fichier dans la fenêtre.</source>
         <translation>Create a document (Ctrl+N), open an image (Ctrl+O)
 or drop a file in the window.</translation>
     </message>
+    <message>
+        <source>Liste des documents</source>
+        <translation>Document List</translation>
+    </message>
 </context>
 <context>
     <name>ExportAsDialog</name>

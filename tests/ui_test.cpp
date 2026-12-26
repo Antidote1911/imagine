@@ -52850,6 +52850,61 @@ private slots:
 
     // Une fenêtre flottante tient plusieurs documents : rangée d'onglets dès le deuxième (PhotoCraft #19797, #20664), dépôt
     // d'un onglet ou d'une fenêtre sur sa barre de titre ou sa rangée, fermeture, zoom
+
+    // Une barre d'onglets trop étroite a au bout la liste de ses documents (PhotoCraft #27808)
+    void tabOverflowList()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        QTabWidget* tabs = area->tabs();
+        auto* button = tabs->findChild<QToolButton*>(QStringLiteral("documentOverflow"));
+        QVERIFY(button);
+        std::vector<CanvasWidget*> views;
+        for (int i = 0; i < 2; ++i) views.push_back(w.newDocument(40, 30, true));
+        QTest::qWait(50);
+        QVERIFY(!button->isVisible()); // les deux onglets tiennent
+        while (views.size() < 16) views.push_back(w.newDocument(40, 30, true));
+        QTRY_VERIFY(button->isVisible());
+        QTRY_VERIFY(tabs->tabBar()->geometry().right() < button->x() + 1);
+        views[0]->session()->setUntitledName(QStringLiteral("A & B"));
+        const auto entries = [&] {
+            emit button->menu()->aboutToShow();
+            return button->menu()->actions();
+        };
+        QList<QAction*> list = entries();
+        QCOMPARE(list.size(), 16);
+        QCOMPARE(list[0]->text(), QStringLiteral("A && B"));
+        for (int i = 1; i < 16; ++i) QCOMPARE(list[i]->text(), views[size_t(i)]->session()->title()); // sans zoom ni calque
+        for (int i = 0; i < 16; ++i) QCOMPARE(list[i]->isChecked(), i == 15);
+        list[3]->trigger();
+        QCOMPARE(w.currentCanvas(), views[3]);
+        QVERIFY(entries()[3]->isChecked());
+        // Une seconde vue du même document dans la barre : les deux gardent leur titre entier
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        QApplication::processEvents();
+        list = entries();
+        QCOMPARE(list.size(), 17);
+        QCOMPARE(std::ranges::count_if(list, [](QAction* a) { return a->text().contains(QStringLiteral(" @ ")); }), 2);
+        // Chaque cadre d'une mosaïque a la sienne
+        w.command(QStringLiteral("window.arrange.twoUpVertical"))->trigger();
+        const auto frames = area->findChildren<QTabWidget*>(QStringLiteral("documentFrame"));
+        QCOMPARE(frames.size(), 2);
+        int listed = 0;
+        for (auto* frame : frames) {
+            auto* own = frame->findChild<QToolButton*>(QStringLiteral("documentOverflow"));
+            QTRY_COMPARE(own->isVisible(), frame->count() > 5);
+            emit own->menu()->aboutToShow();
+            listed += int(own->menu()->actions().size());
+        }
+        QCOMPARE(listed, 17);
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        while (area->count() > 2) area->removeDocument(area->count() - 1);
+        QTRY_VERIFY(!button->isVisible());
+    }
+
     void floatingWindowTabs()
     {
         MainWindow w;

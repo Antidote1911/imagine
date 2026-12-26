@@ -1291,6 +1291,7 @@ void MainWindow::createDocks()
         return DocumentArea::ViewSize{QSizeF(d.width(), d.height()), canvas->placedZoom(), canvas->chromeSize()};
     };
     area_->documentOf = [](const QWidget* view) -> const void* { return static_cast<const CanvasWidget*>(view)->session(); };
+    area_->nameOf = [](const QWidget* view) { return static_cast<const CanvasWidget*>(view)->session()->title(); };
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
