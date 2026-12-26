@@ -22,6 +22,7 @@ struct SizeEntry {
 struct Units {
     int kind = 0; // 0 points, 1 pixels, 2 millimètres
     double dpi = 72;
+    double points = 72; // points par pouce : 72, ou 72,27 (Préférences › Unités et règles › Taille Point/Pica)
     double scale() const;
     QString suffix() const;
     QString format(double points) const;
@@ -29,6 +30,7 @@ struct Units {
     std::optional<double> readLength(const QComboBox* box) const;
     // cents : au centième de point avant le contrôle des bornes, comme le montre la barre d'options (PhotoCraft #28398)
     SizeEntry readSize(const QComboBox* box, bool cents = false) const;
+    double atEnd(double length, double low, double high) const;
     SizeEntry outOfRange(double points = 0, double low = 0.01, double high = 1296) const; // la borne la plus proche et son alerte
     bool operator==(const Units&) const = default;
 };

@@ -52354,6 +52354,18 @@ private slots:
             QCOMPARE(read(12.345, 0).points.value(), 12.35);
             QVERIFY(read(0.006, 0).points == 0.01 && read(0.006, 0).warning.isEmpty() && !read(0, 0).warning.isEmpty());
             QCOMPARE(read(12.345, 1).points.value(), 12.345);
+            // Points traditionnels, 72,27 par pouce : tapés, listés ronds et bornés dans leur propre taille (PhotoCraft #26009)
+            const TypeFields::Units traditional{0, 72, 72.27};
+            box.setEditText(QStringLiteral("12"));
+            QVERIFY(std::abs(traditional.readSize(&box).points.value() - 12 * 72 / 72.27) < 1e-9);
+            box.setEditText(QStringLiteral("1 in"));
+            QVERIFY(std::abs(traditional.readSize(&box).points.value() - 72) < 1e-9);
+            box.setEditText(QStringLiteral("12"));
+            QCOMPARE(traditional.format(traditional.readSize(&box, true).points.value()), TypeFields::Units{}.format(12));
+            QVERIFY(std::abs(traditional.readSize(&box, true).points.value() - 12 * 72 / 72.27) < 1e-9);
+            box.setEditText(TypeFields::Units{}.format(1300.86));
+            QVERIFY(traditional.readSize(&box).points == 1296 && traditional.readSize(&box).warning.isEmpty());
+            QCOMPARE(traditional.format(12 * 72 / 72.27), TypeFields::Units{}.format(12));
         }
         canvas->setFocus();
         bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->click();

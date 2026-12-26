@@ -6122,7 +6122,7 @@ void MainWindow::syncTextOptions()
     // Barre d'options des outils Texte : les réglages du calque de texte actif, sinon la couleur de premier plan
     CanvasWidget* c = currentCanvas();
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
-    const TypeFields::Units units{prefs_.typeUnit, c ? c->session()->doc().resolution : 72.};
+    const TypeFields::Units units{prefs_.typeUnit, c ? c->session()->doc().resolution : 72., Preferences::pointsPerInch()};
     const bool unitsChanged = tools_.textUnits != units;
     tools_.textUnits = units;
     const img::TextContent before = tools_.textShown;
@@ -19329,7 +19329,7 @@ void MainWindow::openPreferences(int page)
     prefs_ = p;
     prefs_.save();
     applyPreferences();
-    if (tools_.textUnits.kind != prefs_.typeUnit) {
+    if (tools_.textUnits.kind != prefs_.typeUnit || tools_.textUnits.points != Preferences::pointsPerInch()) {
         syncTextOptions();
         updateTaskBar();
     }

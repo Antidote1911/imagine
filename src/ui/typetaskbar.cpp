@@ -69,7 +69,7 @@ protected:
     {
         const auto v = typed(text);
         if (!v) return takesWords ? minimum() : QDoubleSpinBox::valueFromText(text);
-        const double scale = units_ ? units_->scale() : 1, value = *v / scale, kept = std::clamp(value, low_, high_);
+        const double scale = units_ ? units_->scale() : 1, value = units_ ? units_->atEnd(*v / scale, low_, high_) : *v, kept = std::clamp(value, low_, high_);
         outside_ = kept != value;
         return kept * scale;
     }
@@ -221,7 +221,7 @@ void TypeTaskBar::addTextOptions()
     form->addRow(tr("Approche :"), tracking_);
     connect(leading_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_) return;
-        tools_->text.leading = static_cast<float>(v / tools_->textUnits.scale()); // 0 : (Auto)
+        tools_->text.leading = static_cast<float>(std::min(v / tools_->textUnits.scale(), 5000.0)); // 0 : (Auto)
         tools_->chooseText(img::CharPatch::Leading);
         emit changed();
     });

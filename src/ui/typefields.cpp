@@ -21,7 +21,7 @@ double Units::scale() const
 {
     if (kind == 1) return std::max(1., dpi) / 72.;
     if (kind == 2) return 25.4 / 72.;
-    return 1.;
+    return points / 72.; // le calque garde des points PostScript (PhotoCraft #26009)
 }
 
 QString Units::suffix() const
@@ -50,9 +50,14 @@ void Units::choices(QComboBox* box, int first, double maximum) const
     box->setProperty("typeUnit", kind);
     ValueScrub::makeScrubbable(box, 0.01 * factor, maximum * factor);
     int index = first;
+    // Des points ronds dans la taille choisie, comme on les taperait ; dans une autre unité, ceux du calque
+    const double whole = kind == 0 ? factor : 1;
     for (int points : {6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72}) {
-        if (index >= box->count()) box->addItem(format(points), points);
-        else box->setItemText(index, format(points));
+        if (index >= box->count()) box->addItem(format(points / whole), points / whole);
+        else {
+            box->setItemText(index, format(points / whole));
+            box->setItemData(index, points / whole);
+        }
         ++index;
     }
 }
@@ -64,8 +69,8 @@ std::optional<double> Units::readLength(const QComboBox* box) const
     if (index >= 0 && box->currentText() == box->itemText(index) && box->currentData().isValid()) return box->currentData().toDouble();
     QString text = box->currentText().trimmed().toLower();
     double factor = 1. / scale();
-    for (const auto& [unit, multiple] : {std::pair{"pt", 1.0}, {"px", 72.0 / std::max(1.0, dpi)}, {"in", 72.0}, {"po", 72.0},
-                                         {"cm", 72.0 / 2.54}, {"mm", 72.0 / 25.4}, {"pc", 12.0}}) {
+    for (const auto& [unit, multiple] : {std::pair{"pt", 72.0 / points}, {"px", 72.0 / std::max(1.0, dpi)}, {"in", 72.0}, {"po", 72.0},
+                                         {"cm", 72.0 / 2.54}, {"mm", 72.0 / 25.4}, {"pc", 12 * 72.0 / points}}) {
         if (!text.endsWith(QLatin1String(unit))) continue;
         text.chop(2);
         factor = multiple;
@@ -74,15 +79,25 @@ std::optional<double> Units::readLength(const QComboBox* box) const
     QLocale locale;
     locale.setNumberOptions(QLocale::RejectGroupSeparator | QLocale::OmitGroupSeparator);
     bool ok = false;
-    const double points = locale.toDouble(text.trimmed(), &ok) * factor;
-    if (!ok || !std::isfinite(points)) return std::nullopt;
-    return points;
+    const double length = locale.toDouble(text.trimmed(), &ok) * factor;
+    if (!ok || !std::isfinite(length)) return std::nullopt;
+    return length;
+}
+
+// Une borne affichée au centième rend la borne exacte : 0,01 et 1 300,86 pt traditionnels sont permis
+double Units::atEnd(double length, double low, double high) const
+{
+    if (kind != 0 || points == 72) return length;
+    for (const double end : {low, high})
+        if (std::round(length * scale() * 100) == std::round(end * scale() * 100)) return end;
+    return length;
 }
 
 SizeEntry Units::readSize(const QComboBox* box, bool cents) const
 {
     auto points = readLength(box);
-    if (points && cents && kind == 0) points = std::round(*points * 100) / 100;
+    if (points && cents && kind == 0) points = std::round(*points * scale() * 100) / 100 / scale();
+    if (points) points = atEnd(*points, 0.01, 1296);
     if (points && *points >= 0.01 && *points <= 1296) return {points, {}};
 
     const QString minimum = format(0.01);
