@@ -845,7 +845,7 @@ void CanvasWidget::askLive(LiveViews& views)
     const auto carried = t.carriedWarp();
     const auto& grid = t.held ? carried : t.warp;
     const auto landed = h && !grid ? session_->landing(*h) : std::nullopt;
-    if (h && (!t.held || grid)) views.transform = {landed ? img::homographyOf(*landed) : *h, transformMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
+    if (h && (!t.held || grid)) views.transform = {landed ? img::homographyOf(*landed) : *h, previewMethod(), grid, tools_->imageInterpolation == img::Resample::Nearest};
 }
 
 void CanvasWidget::showLiveLinks(const std::vector<img::Rect>& areas, const LiveViews& views)
@@ -994,7 +994,7 @@ const img::Document& CanvasWidget::displayDocument()
         return session_->doc();
     }
     auto& p = maskedPreview_;
-    const img::Resample method = transformMethod();
+    const img::Resample method = previewMethod();
     if (!p.shown || p.matrix.m != h->m || p.method != method || p.warp != grid) {
         p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, method, grid ? &*grid : nullptr, tools_->imageInterpolation == img::Resample::Nearest));
         p.matrix = *h;
@@ -7909,6 +7909,13 @@ img::Resample CanvasWidget::transformMethod() const
     return img::offeredTransformMethod(session_->doc(), tools_->transform.method);
 }
 
+// L'aperçu d'un objet dynamique, redessiné depuis son contenu, ignore l'interpolation que sa barre ne montre pas
+// (PhotoCraft #28340) ; les calques de pixels et une boîte de plusieurs calques la suivent
+img::Resample CanvasWidget::previewMethod() const
+{
+    return session_->transformingSmartObject() ? img::Resample::BicubicAutomatic : transformMethod();
+}
+
 bool CanvasWidget::commitTransform()
 {
     if (liveShapeQuestionOpen()) return false;
@@ -8931,7 +8938,7 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         const auto draw = [&](QImage& to, const QTransform& m, QPointF at, const QImage& image, QPainter::CompositionMode mode) {
             QPainter q(&to);
             q.setCompositionMode(mode);
-            q.setRenderHint(QPainter::SmoothPixmapTransform, t.method != img::Resample::Nearest);
+            q.setRenderHint(QPainter::SmoothPixmapTransform, previewMethod() != img::Resample::Nearest);
             q.setTransform(m);
             q.drawImage(at, image);
         };
@@ -8951,7 +8958,7 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         p.save();
         p.setTransform(world * view, true);
         p.setOpacity(layer.opacity / 255.0);
-        p.setRenderHint(QPainter::SmoothPixmapTransform, t.method != img::Resample::Nearest);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, previewMethod() != img::Resample::Nearest);
         p.drawImage(QPointF(session_->floatingRect().topLeft()), displayed(session_->floatingImage()));
         p.restore();
     }

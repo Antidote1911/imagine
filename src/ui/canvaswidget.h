@@ -355,6 +355,7 @@ public:
     // L'interpolation que la transformation en cours montre et applique : le choix de la barre d'options, ou Bilinéaire
     // quand le document le grise (RVB 32 bits)
     img::Resample transformMethod() const;
+    img::Resample previewMethod() const;
     // Navigation garde les deux parties fixes de la pile entre les mouvements de la boîte.
     QImage navigatorThumbnail(int maxSide, QImage& below, QImage& above);
     // Traits de l'outil Retirer en attente : les appliquer, les abandonner, ou reprendre le dernier (Annuler)

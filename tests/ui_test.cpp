@@ -20019,6 +20019,21 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(free->isEnabled());
 
+        const auto preview = [&] {
+            free->trigger();
+            w.tools().transform.method = img::Resample::Nearest;
+            const auto method = canvas->isTransforming() ? canvas->previewMethod() : img::Resample::Bilinear;
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            return method;
+        };
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({20, 20, 60, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("essai"));
+        QCoreApplication::processEvents();
+        QCOMPARE(preview(), img::Resample::Nearest);
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        QCOMPARE(preview(), img::Resample::BicubicAutomatic);
     }
 
     // Trait : L, H et Épaisseur prennent une longueur avec son unité (PhotoCraft #28400)
