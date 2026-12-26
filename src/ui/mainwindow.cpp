@@ -12680,6 +12680,7 @@ static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment
     case K::ColorBalance: refused = in({Grayscale, Indexed, Bitmap, Multichannel}); break;       // #25598
     case K::Vibrance: refused = rgb32 || in({Grayscale, Cmyk, Lab, Indexed, Bitmap, Multichannel}); break; // #26728
     case K::ChannelMixer: refused = in({Grayscale, Lab}); break;                                 // #25590
+    case K::BlackWhite: refused = in({Cmyk, Grayscale, Lab, Indexed, Bitmap, Multichannel}); break; // #25553
     case K::Exposure: refused = in({Cmyk, Lab, Bitmap, Indexed}); break;                         // #25639
     case K::Threshold:                                                                           // #26656
     case K::Invert: refused = rgb32 || in({Bitmap, Indexed, Multichannel}); break;
@@ -15327,7 +15328,7 @@ void MainWindow::updateActions()
         for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"levels", img::Adjustment::Kind::Levels},
                                           {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
-                                          {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
+                                          {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
