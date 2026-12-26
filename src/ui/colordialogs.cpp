@@ -342,11 +342,31 @@ std::vector<Awaited>& awaited()
 }
 
 bool standsIn(const Awaited& a) { return img::colorSettings().*a.field == img::ColorSettings().*a.field; }
+bool settledEarly = false; // par awaitWorking : la fenêtre reste à prévenir
+}
+
+void awaitWorking(img::ColorMode mode)
+{
+    const IccSpace space = img::spaceOf(mode);
+    if (space == IccSpace::Lab) return;
+    const auto field = space == IccSpace::Cmyk ? &img::ColorSettings::cmyk : space == IccSpace::Gray ? &img::ColorSettings::gray : &img::ColorSettings::rgb;
+    const auto a = std::ranges::find(awaited(), field, &Awaited::field);
+    if (a == awaited().end() || !standsIn(*a)) return;
+    img::silentpath::waitFor(a->spec);
+    if (!img::silentpath::answers(a->spec)) return;
+    img::colorSettings().*field = a->spec;
+    awaited().erase(a);
+    settledEarly = true;
+}
+
+void awaitUntagged(const img::DocumentColor& c)
+{
+    if ((c.format.mode == ColorMode::Rgb || c.format.mode == ColorMode::Grayscale) && !img::embeddedProfile(c)) awaitWorking(c.format.mode);
 }
 
 bool settleSettings()
 {
-    bool changed = false;
+    bool changed = std::exchange(settledEarly, false);
     std::erase_if(awaited(), [&](const Awaited& a) {
         if (!standsIn(a)) return true; // choisi autrement entre-temps
         if (!img::silentpath::answers(a.spec)) return false;
@@ -925,7 +945,7 @@ bool runAssignProfile(QWidget* parent, Session* s)
     auto* none = new QRadioButton(Couleur::tr("Ne pas gérer les couleurs de ce document"));
     none->setObjectName(QStringLiteral("none"));
     none->setEnabled(!deep); // sur 32 bits, les valeurs n'ont de sens que dans un profil
-    const img::IccProfilePtr working = img::workingProfile(c.format.mode);
+    img::IccProfilePtr working = img::workingProfile(c.format.mode);
     auto* workspace = new QRadioButton(Couleur::tr("Espace de travail : %1").arg(QString::fromStdString(working->description())));
     workspace->setObjectName(QStringLiteral("working"));
     auto* named = new QRadioButton(Couleur::tr("Profil :"));
@@ -953,7 +973,13 @@ bool runAssignProfile(QWidget* parent, Session* s)
         const img::IccProfilePtr p = workspace->isChecked() ? working : spec.empty() ? own : img::resolveProfile(spec);
         return p && p != doc.color.profile && img::assignProfile(doc, p);
     };
-    return d.run(Couleur::tr("Attribuer un profil"), make, make);
+    return d.run(Couleur::tr("Attribuer un profil"), make, [&](img::Document& doc) {
+        if (workspace->isChecked()) {
+            awaitWorking(doc.color.format.mode);
+            working = img::workingProfile(doc.color.format.mode);
+        }
+        return make(doc);
+    });
 }
 
 bool runConvertProfile(QWidget* parent, Session* s)
@@ -999,6 +1025,13 @@ bool runConvertProfile(QWidget* parent, Session* s)
     const auto apply = [&]() -> Session::WholeWork {
         const img::Document& doc = start;
         bool flat = flatten->isChecked(), discard = false;
+        awaitUntagged(doc.color);
+        // Les trois premières lignes sont les profils de travail, lus maintenant
+        if (const int row = profile->currentIndex(); row >= 0 && row < 3) {
+            constexpr ColorMode modes[] = {ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Grayscale};
+            awaitWorking(modes[row]);
+            profile->setItemData(row, QString::fromStdString(*working[row].second));
+        }
         const img::IccProfilePtr p = img::resolveProfile(specOf(profile));
         // Un profil CMJN demande une couche de plus qu'un RVB (PhotoCraft #29077)
         if (p && p->space() == IccSpace::Cmyk && doc.color.format.mode != ColorMode::Cmyk && !s->admitMode(ColorMode::Cmyk)) return {};
@@ -1284,6 +1317,12 @@ std::optional<ConditionalMode> askConditionalMode(QWidget* parent)
 
 bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc)
 {
+    // Une conversion sans question part du profil de travail lui-même, jamais de celui qui le remplace
+    const img::ColorSettings& set = img::colorSettings();
+    const IccSpace space = img::spaceOf(doc.color.format.mode);
+    if (const auto policy = space == IccSpace::Cmyk ? set.policyCmyk : space == IccSpace::Gray ? set.policyGray : set.policyRgb;
+        policy == img::ColorPolicy::Convert && img::embeddedProfile(doc.color))
+        awaitWorking(doc.color.format.mode);
     const auto q = img::openQuestion(doc.color);
     if (!q) {
         img::applyOpenPolicy(doc);
@@ -1320,7 +1359,10 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc)
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     if (d.exec() != QDialog::Accepted) return false;
     for (const auto& [b, a] : choices)
-        if (b->isChecked()) img::resolveOpen(doc, a);
+        if (b->isChecked()) {
+            if (a == img::OpenAction::Convert || a == img::OpenAction::AssignWorking) awaitWorking(doc.color.format.mode);
+            img::resolveOpen(doc, a);
+        }
     return true;
 }
 

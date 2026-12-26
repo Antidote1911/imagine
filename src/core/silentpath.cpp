@@ -6,6 +6,7 @@
 #include <mutex>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 namespace img::silentpath {
 
@@ -48,6 +49,7 @@ void ask(const std::string& path, const std::function<bool(const std::string&)>&
             s.told.notify_all();
             return;
         }
+        if (state == Path::Answered) return; // waitFor l'a vu avant
         if (!found) continue;
         state = Path::Answered;
         for (const auto& [owner, tell] : s.late) tell();
@@ -75,6 +77,22 @@ bool answers(const std::string& path, std::chrono::milliseconds wait)
     if (!s.told.wait_for(guard, wait, known)) s.paths[path] = Path::Silent;
     const auto it = s.paths.find(path);
     return it == s.paths.end() || it->second == Path::Answered;
+}
+
+void waitFor(const std::string& path)
+{
+    Shared& s = shared();
+    std::function<bool(const std::string&)> probe;
+    {
+        const std::lock_guard guard(s.lock);
+        if (const auto it = s.paths.find(path); it != s.paths.end() && it->second == Path::Answered) return;
+        probe = s.probe;
+    }
+    if (!(probe ? probe(path) : exists(path))) return;
+    const std::lock_guard guard(s.lock);
+    if (std::exchange(s.paths[path], Path::Answered) == Path::Answered) return;
+    s.told.notify_all();
+    for (const auto& [owner, tell] : s.late) tell();
 }
 
 void onLateAnswer(const void* owner, std::function<void()> tell)

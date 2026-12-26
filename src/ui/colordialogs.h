@@ -43,6 +43,10 @@ void saveSettings();
 // ceux qui répondent enfin (vrai si un réglage a changé)
 QStringList awaitedProfiles();
 bool settleSettings();
+// Ce qui écrit des pixels ou un profil d'après un profil de travail muet attend son fichier : le profil de départ qui le remplace
+// ne finit pas dans le résultat (PhotoCraft await_working, await_untagged). awaitUntagged : pour un document sans profil
+void awaitWorking(img::ColorMode mode);
+void awaitUntagged(const img::DocumentColor& c);
 
 // Couleurs du document vers celles de l'écran, pour une vignette
 void toScreen(const img::DocumentColor& c, QImage& image);

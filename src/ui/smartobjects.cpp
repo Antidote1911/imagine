@@ -15,6 +15,7 @@
 #include "core/psd/psddata.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
+#include "colordialogs.h"
 #include "colorpicker.h"
 #include "imageio.h"
 #include "rawopen.h"
@@ -453,6 +454,7 @@ void MainWindow::convertSmartToLayers()
             if (box.exec() != QMessageBox::Ok) return;
         }
     }
+    colorui::awaitUntagged(s->doc().color);
     int lost = 0;
     if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost, retain, dropWarp); }, tr("Convertir l'objet dynamique en calques"))) {
         if (keep && lost > 0) statusBar()->showMessage(tr("Converti en calques. Filtres dynamiques impossibles à conserver, supprimés : %1").arg(lost), 8000);

@@ -4253,6 +4253,9 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
         }
     }
     QStringList errors;
+    constexpr img::ColorMode sheet[] = {img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
+    colorui::awaitWorking(img::ColorMode::Rgb); // la page naît en RVB, sans profil
+    colorui::awaitWorking(sheet[std::clamp(st.mode, 0, 3)]);
     std::vector<img::Document> pages = makeContactSheets(sources, st, &errors);
     int n = 0;
     for (img::Document& page : pages) {
@@ -14352,6 +14355,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::ConvertProfile: {
         const img::IccProfilePtr profile = img::resolveProfile(op.text);
         if (!profile) return false;
+        colorui::awaitUntagged(d.color);
         img::Document doc = d;
         const bool flatten = op.v[3] != 0 && d.layerCount() > 1;
         if (flatten) img::flattenNative(doc, tr("Arrière-plan").toStdString());

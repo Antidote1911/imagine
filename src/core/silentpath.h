@@ -12,6 +12,10 @@ namespace img::silentpath {
 // brièvement ; un chemin resté muet est faux aussitôt aux appels suivants, et redemandé toutes les 30 s.
 bool answers(const std::string& path, std::chrono::milliseconds wait = std::chrono::seconds(2));
 
+// Attend le chemin aussi longtemps que le système, sauf s'il a déjà répondu : ce qui écrit un résultat d'après lui ne doit pas y
+// mettre le réglage de départ qui le remplace
+void waitFor(const std::string& path);
+
 // Prévenu, depuis un autre fil, quand un chemin resté muet répond enfin ; une fonction vide retire celle du propriétaire
 void onLateAnswer(const void* owner, std::function<void()> tell);
 

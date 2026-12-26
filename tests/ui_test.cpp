@@ -74877,7 +74877,26 @@ private slots:
         // Enregistrer les réglages pendant l'attente garde le profil choisi
         colorui::saveSettings();
         QCOMPARE(QSettings().value(QStringLiteral("color/workingRgb")).toString(), icc);
-        server->release();
+        // Une conversion attend le profil au lieu de prendre le sRVB qui le remplace à l'écran (PhotoCraft await_untagged)
+        Session* s = w.newDocument(8, 8, false)->session();
+        s->addLayer();
+        QVERIFY(s->fill({200, 40, 30, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(!img::embeddedProfile(s->doc().color));
+        img::Document expected = s->doc();
+        {
+            const std::string standIn = std::exchange(img::colorSettings().rgb, icc.toStdString());
+            QVERIFY(img::convertMode(expected, img::ColorMode::Lab, false, "Fond"));
+            img::colorSettings().rgb = standIn;
+        }
+        std::thread late([server] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            server->release();
+        });
+        w.command(QStringLiteral("image.mode.lab"))->trigger();
+        late.join();
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Lab);
+        QCOMPARE(img::colorSettings().rgb, icc.toStdString());
+        QCOMPARE(s->render(), Session(expected, QStringLiteral("P3")).render());
         QTRY_COMPARE(listed(), others + 1);
         QTRY_COMPARE(QString::fromStdString(img::colorSettings().rgb), icc);
     }

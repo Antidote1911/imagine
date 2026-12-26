@@ -86,6 +86,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
             if (!agreed(tr("Garder seulement la couche active et supprimer toutes les autres couches ?"), tr("OK"), "color/skipDiscardChannels")) return;
         }
         const WaitCursor wait;
+        colorui::awaitWorking(ColorMode::Grayscale);
         img::Document doc = s->doc();
         if (img::extractChannel(doc, only->first, only->second, tr("Arrière-plan").toStdString())) s->extractChannel(std::move(doc), tr("Extraire la couche"));
         return;
@@ -126,6 +127,8 @@ void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten, bool askChan
     }
     if (flatten) actionsPanel_->recordSettings({img::atn::kModeFlatten});
     const WaitCursor wait;
+    colorui::awaitUntagged(s->doc().color);
+    colorui::awaitWorking(mode);
     const QString label = modeStepLabel(mode);
     s->changeWhole(label, [mode, flatten, name = tr("Arrière-plan").toStdString()](img::Document& doc) { return img::convertMode(doc, mode, flatten, name); },
                    [s, label](img::Document doc) { s->replaceColors(std::move(doc), label); });
@@ -149,6 +152,7 @@ void MainWindow::changeDepth(SampleType depth, std::optional<bool> flatten)
     Session* s = idleSession();
     if (!s || s->doc().color.format.sample == depth) return;
     const WaitCursor wait;
+    if (s->doc().color.format.sample == SampleType::F32) colorui::awaitWorking(s->doc().color.format.mode); // un profil linéaire y revient
     const QString label = tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32);
     s->changeWhole(label, [depth, flatten, back = tr("Arrière-plan").toStdString(), merged = tr("Calque 1").toStdString()](img::Document& doc) {
         return img::convertDepth(doc, depth, flatten.value_or(false), back, merged, flatten.has_value() && !*flatten);
@@ -168,17 +172,25 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
     const std::pair<const char*, SampleType> depths[] = {{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}};
     for (const auto& [id, depth] : depths) h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, depth] { changeDepth(depth); }});
     h.insert(QStringLiteral("image.mode.bitmap"), {[this] {
-                 if (Session* s = idleSession()) colorui::runBitmap(this, s, tools_.pattern);
+                 if (Session* s = idleSession()) {
+                     colorui::awaitUntagged(s->doc().color);
+                     colorui::runBitmap(this, s, tools_.pattern);
+                 }
              }});
     h.insert(QStringLiteral("image.mode.duotone"), onSession(colorui::runDuotone));
     h.insert(QStringLiteral("image.mode.colorTable"), onSession(colorui::runColorTable));
     h.insert(QStringLiteral("image.mode.indexedColor"), {[this] {
-                 if (Session* s = idleSession(); s && s->admitMode(ColorMode::Indexed)) colorui::runIndexed(this, s, {rgba(tools_.foreground), rgba(tools_.background)});
+                 Session* s = idleSession();
+                 if (!s || !s->admitMode(ColorMode::Indexed)) return;
+                 colorui::awaitUntagged(s->doc().color);
+                 colorui::awaitWorking(ColorMode::Rgb);
+                 colorui::runIndexed(this, s, {rgba(tools_.foreground), rgba(tools_.background)});
              }});
     h.insert(QStringLiteral("image.mode.multichannel"), {[this] {
                  Session* s = idleSession();
                  if (!s || !s->admitMode(ColorMode::Multichannel)) return;
                  const WaitCursor wait;
+                 colorui::awaitUntagged(s->doc().color);
                  const QString label = tr("Multicouche");
                  const img::InkNames names{tr("Cyan").toStdString(), tr("Magenta").toStdString(), tr("Jaune").toStdString(), tr("Noir").toStdString(), tr("Alpha").toStdString()};
                  s->changeWhole(label, [names, back = tr("Arrière-plan").toStdString()](img::Document& doc) {

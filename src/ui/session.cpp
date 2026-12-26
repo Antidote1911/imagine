@@ -2360,6 +2360,8 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     }
     if (copies.empty()) return false;
     // Dans les couleurs de ce document : profil, mode et profondeur
+    colorui::awaitUntagged(from.color);
+    colorui::awaitUntagged(doc_.color);
     if (!img::convertLayers(copies, {from.width(), from.height()}, from.color, doc_.color)) {
         if (error) *error = tr("Les calques ne peuvent pas être copiés entre les modes de couleur de ces deux documents.");
         return false;
