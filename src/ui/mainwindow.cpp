@@ -6713,9 +6713,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::hoverChanged, this, [this, canvas](std::optional<QPointF> at) {
         if (canvas == currentCanvas()) updateInfoPointer(at);
     });
-    connect(canvas, &CanvasWidget::cropMoved, this, [this, canvas] {
-        if (canvas == currentCanvas()) updateInfoSize();
-    });
+    for (auto signal : {&CanvasWidget::cropMoved, &CanvasWidget::layerMarqueeChanged})
+        connect(canvas, signal, this, [this, canvas] {
+            if (canvas == currentCanvas()) updateInfoSize();
+        });
     // La boîte de transformation a sa propre aide : elle suit aussi son ouverture et sa fermeture au clavier
     for (auto signal : {&CanvasWidget::infoHintChanged, &CanvasWidget::transformChanged})
         connect(canvas, signal, this, [this, canvas] {
@@ -14899,6 +14900,8 @@ void MainWindow::updateInfoSize()
     } else if (s && s->doc().hasSelection()) {
         const img::Rect b = s->doc().selection().bounds();
         size = QSizeF(b.w, b.h);
+    } else if (c && c->session() == s) {
+        size = c->layerMarqueeSize(); // le cadre de l'outil Déplacement qui choisit des calques (PhotoCraft #28548)
     }
     infoPanel_->setAreaSize(size);
 }

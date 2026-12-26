@@ -467,6 +467,7 @@ public:
     };
     std::optional<QRectF> videoControlsFrame() const;
     std::optional<LayerDrag> layerDrag() const;
+    std::optional<QSizeF> layerMarqueeSize() const; // le cadre qui choisit des calques, le temps de son tracé
     void abandonLayerDrag(); // rien n'a bougé, aucune étape
     // Demandé à chaque mouvement et au relâchement d'un tel glisser ; vrai : un autre document l'a pris, et il est abandonné ici
     std::function<bool(QPoint global, bool released, Qt::KeyboardModifiers mods)> layerDragOut;
@@ -590,6 +591,7 @@ signals:
     void gradientPickerRequested(QPoint globalPos);
     void selectionBrushOpacityRequested();
     void showCountsRequested();
+    void layerMarqueeChanged(); // le cadre qui choisit des calques commence, change de taille ou s'en va
     void cropMoved(); // le cadre change pendant un glisser ou un réglage du cadre de départ
     void rulerChanged();
     void removeWaitingChanged(int strokes);
@@ -1842,6 +1844,8 @@ private:
     int layerMarqueeActive_ = -1;
     void pickMarqueeLayers();           // ceux que le cadre touche à présent (PhotoCraft #28543)
     void endLayerMarquee();
+    QPointF layerMarqueePress_;         // le vrai point d'appui : la barre d'espace déplace le cadre, pas lui
+    bool layerMarqueeLeft_ = false;     // le pointeur a quitté ce point : ce n'est plus un clic
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
     int pathMarqueeTarget_ = -1; // le tracé de ces points

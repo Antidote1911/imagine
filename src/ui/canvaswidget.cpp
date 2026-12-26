@@ -3511,12 +3511,19 @@ void CanvasWidget::endLayerMarquee()
 {
     drag_ = Drag::None;
     // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
-    if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
+    if (const QPointF p = layerMarqueePress_; !layerMarqueeLeft_ && !layerMarqueeAdd_ &&
                                       (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
         session_->deselectLayers();
     recorder::selection(session_->doc(), recorder::Picked{layerMarqueeFrom_, layerMarqueeActive_});
     updateCursorShape();
     update();
+    emit layerMarqueeChanged();
+}
+
+std::optional<QSizeF> CanvasWidget::layerMarqueeSize() const
+{
+    if (drag_ != Drag::LayerMarquee) return std::nullopt;
+    return QSizeF(std::abs(currentDoc_.x() - pressDoc_.x()), std::abs(currentDoc_.y() - pressDoc_.y()));
 }
 
 std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
@@ -3525,7 +3532,7 @@ std::optional<CanvasWidget::LayerDrag> CanvasWidget::layerDrag() const
     if (loneBackground_ && (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee)) {
         const img::Document& doc = session_->doc();
         if (doc.layerCount() != 1 || !doc.layer(0).background || doc.layer(0).uid != loneBackground_) return std::nullopt; // il a changé depuis l'appui
-        return LayerDrag{pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
+        return LayerDrag{drag_ == Drag::LayerMarquee ? layerMarqueePress_ : pressDoc_, false, loneBackground_, drag_ == Drag::BackgroundMove && !backgroundAlert_};
     }
     if (drag_ == Drag::MoveLayer && !moveBefore_.empty()) return LayerDrag{pressDoc_};
     if (drag_ == Drag::MoveSelected && !session_->grayTarget()) return LayerDrag{pressDoc_, session_->liftedLayer().has_value()};
@@ -3542,7 +3549,8 @@ void CanvasWidget::abandonLayerDrag()
     moved_ = {};
     duplicatePending_ = false;
     if (drag_ == Drag::BackgroundMove || drag_ == Drag::LayerMarquee) {
-        drag_ = Drag::None;
+        const bool marquee = std::exchange(drag_, Drag::None) == Drag::LayerMarquee;
+        if (marquee) emit layerMarqueeChanged();
         // Le rectangle de la sélection automatique l'a désélectionné : il redevient le calque choisi, comme un calque qu'elle prend
         if (loneBackground_ && session_->doc().selectedLayers() != std::vector<int>{0}) session_->setActiveLayer(0);
     }
@@ -3609,8 +3617,11 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         layerMarqueeClears_ = clears;
         layerMarqueeFrom_ = session_->doc().selectedLayers();
         layerMarqueeActive_ = session_->doc().activeOrNone();
+        layerMarqueePress_ = pressDoc_;
+        layerMarqueeLeft_ = false;
         drag_ = Drag::LayerMarquee;
         update();
+        emit layerMarqueeChanged();
     };
     // Sélection automatique : le calque sous le pointeur devient actif. Ctrl l'inverse le temps du clic dans l'outil
     // Déplacement ; quand c'est Ctrl qui donne l'outil, l'option est prise telle quelle (PhotoCraft)
@@ -5729,7 +5740,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     case Drag::LayerMarquee: {
         const QPointF was = std::exchange(currentDoc_, toDoc(pos));
-        if (currentDoc_ != was) pickMarqueeLayers();
+        // Barre d'espace seule : le cadre se déplace avec le pointeur, à sa taille, et les calques suivent (PhotoCraft #28545)
+        if (spaceDown_ && !(mods & (Qt::ShiftModifier | Qt::AltModifier))) pressDoc_ += currentDoc_ - was;
+        layerMarqueeLeft_ = layerMarqueeLeft_ || currentDoc_ != layerMarqueePress_;
+        if (currentDoc_ != was) {
+            pickMarqueeLayers();
+            emit layerMarqueeChanged();
+        }
         update();
         break;
     }

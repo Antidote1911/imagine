@@ -14816,6 +14816,34 @@ private slots:
             QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(160, 30));
             QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{a, b}));
             QCOMPARE(s->history().index(), steps);
+            // Barre d'espace : le cadre se déplace à sa taille et les calques suivent ; pas avec Maj (PhotoCraft #28545). L et H
+            // du panneau Informations sont les siennes le temps du tracé (#28548)
+            const auto size = [&] { return canvas->layerMarqueeSize().value_or(QSizeF()).toSize(); };
+            const auto area = [&] { return w.findChild<InfoPanel*>()->text(); };
+            const QString idle = area();
+            QVERIFY(idle.contains(QStringLiteral("L : –")) && !canvas->layerMarqueeSize());
+            s->setActiveLayer(c);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(5, 5));
+            QCOMPARE(send({30, 30}), std::vector<int>{a});
+            QVERIFY(area() != idle && !area().contains(QStringLiteral("L : –")));
+            const QSize held = size();
+            QTest::keyPress(canvas, Qt::Key_Space);
+            QCOMPARE(send({90, 30}), std::vector<int>{b}); // le cadre va de 65 à 90
+            QCOMPARE(size(), held);
+            QTest::keyRelease(canvas, Qt::Key_Space);
+            QCOMPARE(send({160, 30}), (std::vector<int>{b, c}));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(160, 30));
+            QCOMPARE(area(), idle);
+            // Revenu au point d'appui avec un cadre déplacé hors de l'image : ce n'est pas un clic, la sélection reste
+            s->setActiveLayer(a);
+            s->setActiveLayer(c);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(-20, 100));
+            send({-15, 105});
+            QTest::keyPress(canvas, Qt::Key_Space);
+            send({-20, 100});
+            QTest::keyRelease(canvas, Qt::Key_Space);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(-20, 100));
+            QCOMPARE(s->doc().selectedLayers(), std::vector<int>{c});
         }
         s->setActiveLayer(a);
         s->setActiveLayer(c);
