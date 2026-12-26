@@ -160,6 +160,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Reste du lot 86 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), calque Lumière (#6543), sources de
       Calculs, Plume avec Maj, avertissements PDF/X, vignettes au rapport des pixels (#27931).
 - [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
+- [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
+      - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme
+        refusent, avec un message (#31937) ; les touches de commande sont ignorées pendant un trait (#31184) ;
+      - Forme d'historique artistique avec la pointe choisie, touches de chiffre pour l'opacité, le flux et le lissage, inclinaison du
+        stylet, flux des formes pâles, Fond du tracé avec l'historique, outils prédéfinis, dossiers du panneau Formes ;
+      - un clic choisit le calque à travers masques de groupe et écrêtage (#27052).
+      Contrôle : 1031 essais ui et `core_test` ; 161 essais liés sous ASan/UBSan et 6 sous TSan, aucun défaut.
+- [ ] Reste de la série 275 : contour des pixels exacts sous le Crayon (#27044) ; Correcteur en arrière-plan ; Extraire une couche
+      (#29064) ; couleur et effet d'un outil prédéfini Texte (#31825, #31404) ; Gestionnaire ouvert sur les outils (#26023) ; messages
+      des jeux d'outils abîmés (#28406) et des champs vidés (#28397) ; texte justifié avec tabulations ; Ctrl + chiffre redéfini ;
+      Suppr en mode Masque sans calque choisi ; unités dans Source de duplication ; date des notes d'un PDF.
+- [ ] À voir avec un vrai stylet : inclinaison et pression (série 275).
 - [ ] Même liste, second lot : Dernier filtre et Camera Raw (#27219), bruit hors bornes (#27299), dégradé en CMJN (#28529, #28532), fondus d'opacité
   lus d'un PSD (#27126), Taille de l'image avec réduction du bruit (#14792), Nouveau document (#25926, #26007), Enregistrer sous (#26060, #29163),
   rechargement d'un fichier modifié ailleurs (#21594, #25927), fermeture (#27768, #27772), GIF avec perte (#26483), Camera Raw (#29129, #31103,

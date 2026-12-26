@@ -504,6 +504,7 @@ Close All Other Groups	മറ്റെല്ലാ ഗ്രൂപ്പുക�
 Close Others	മറ്റുള്ളവ അടയ്ക്കുക
 Close Tab Group	ടാബ് ഗ്രൂപ്പ് അടയ്ക്കുക
 Close This Group	ഈ ഗ്രൂപ്പ് അടയ്ക്കുക
+Closed document	ഡോക്യുമെന്റ് അടച്ചു
 Cloud	മേഘം
 Clouds	മേഘങ്ങൾ
 Clumped	കൂട്ടമായത്
@@ -2407,6 +2408,7 @@ Rename Layer	ലെയറിന്റെ പേര് മാറ്റുക
 Rename Layers	ലെയറുകളുടെ പേര് മാറ്റുക
 Rename Layer…	ലെയറിന്റെ പേര് മാറ്റുക…
 Rename Pattern…	പാറ്റേണിന്റെ പേര് മാറ്റുക…
+Rename Tool Preset…	ടൂൾ പ്രീസെറ്റിന്റെ പേര് മാറ്റുക…
 Rename...	പേര് മാറ്റുക…
 Rename…	പേര് മാറ്റുക…
 Render	റെൻഡർ ചെയ്യുക
@@ -3052,6 +3054,7 @@ Toggle the Brush Settings panel	ബ്രഷ് സജ്ജീകരണങ്�
 Toggle the Clone Source panel	ക്ലോൺ ഉറവിടം പാനൽ കാണിക്കുക/മറയ്ക്കുക
 Tolerance:	സഹനപരിധി:
 Tool Panel Command	ടൂൾ പാനൽ കമാൻഡ്
+Tool Preset Name	ടൂൾ പ്രീസെറ്റിന്റെ പേര്
 Tool Preset Picker	ടൂൾ പ്രീസെറ്റ് പിക്കർ
 Tool Presets	ടൂൾ പ്രീസെറ്റുകൾ
 Tool:	ഉപകരണം:
