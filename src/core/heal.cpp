@@ -1764,7 +1764,7 @@ Rect replacePixels(Plane& layer, Rect win, const std::vector<float>& data, const
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
         const auto ch = static_cast<size_t>(c->format.channels());
         return writePixels(layer, *c, win, layer, [&](size_t i, float* p) {
-            if (!mask[i] || (keepAlpha && p[ch - 1] <= 0)) return false;
+            if (!mask[i] || (keepAlpha && (p[ch - 1] <= 0 || data[i * ch + ch - 1] <= 0))) return false;
             float to[5];
             std::copy_n(&data[i * ch], ch, to);
             clampPixel(c->format, to);
@@ -1781,7 +1781,8 @@ Rect replacePixels(Plane& layer, Rect win, const std::vector<float>& data, const
             if (!mask[i]) continue;
             const int X = win.x + x, Y = win.y + y;
             const Rgba8 b = layer.pixelAt(X, Y);
-            if (keepAlpha && b.a == 0) continue;
+            // Sous le verrou, un résultat vide n'a pas de couleur à donner : le pixel reste (PhotoCraft #33323)
+            if (keepAlpha && (b.a == 0 || data[i * 4 + 3] <= 0)) continue;
             const float a = keepAlpha ? b.a / 255.0f : std::clamp(data[i * 4 + 3], 0.0f, 1.0f);
             const auto at = [&](int c) { return static_cast<uint8_t>(std::lround(std::clamp(data[i * 4 + c], 0.0f, 1.0f) * a * 255)); };
             Rgba8 p{at(0), at(1), at(2), static_cast<uint8_t>(std::lround(a * 255))};
@@ -2087,6 +2088,21 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     };
     const std::shared_ptr<const DocumentColor> exact = layer.pixels.color();
     const float top = exact && exact->format.sample == SampleType::F32 ? std::numeric_limits<float>::max() : 1.0f;
+    // Transparence verrouillée : seules les couleurs servent. Là où l'on puise dans du vide, elles se mêlent selon leur
+    // alpha, sans quoi celle que cache le vide assombrirait l'objet (PhotoCraft #33323)
+    const auto fill = [&](int w, int h, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, const std::vector<uint8_t>& allowed, bool skips) {
+        bool mixes = false;
+        for (size_t i = 0; keepAlpha && !mixes && i < hole.size(); ++i) mixes = allowed[i] && !hole[i] && img[i * ch + alpha] <= 0;
+        if (!mixes) return fillFromContent(w, h, static_cast<int>(ch), img, hole, fit, kMoveSeed, &allowed, cancel, skips ? static_cast<int>(alpha) : -1);
+        std::vector<float> weighted = img;
+        for (size_t i = 0; i < hole.size(); ++i)
+            for (size_t c = 0; c < alpha; ++c) weighted[i * ch + c] *= img[i * ch + alpha];
+        std::vector<float> out = fillFromContent(w, h, static_cast<int>(ch), weighted, hole, ColorFit{}, kMoveSeed, &allowed, cancel);
+        for (size_t i = 0; i * ch < out.size(); ++i)
+            if (const float a = out[i * ch + alpha]; a > 0)
+                for (size_t c = 0; c < alpha; ++c) out[i * ch + c] /= a;
+        return out;
+    };
     Rect changed;
     // L'ancienne place, jugée avant que le contenu y retombe en partie
     const Rect leaving = Rect{area.x - 1, area.y - 1, area.w + 2, area.h + 2}.intersected(canvas);
@@ -2125,7 +2141,7 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
                 for (int x = 0; x < src.w; ++x) read(src.x + x, src.y + y, &source[(static_cast<size_t>(y) * src.w + x) * ch]);
             }
             if (stopped()) return {};
-            content = resampleContent(source, src, ch, *plan.inv, win);
+            content = resampleContent(source, src, ch, *plan.inv, win, keepAlpha ? static_cast<int>(alpha) : -1);
             // La couleur de la bande du bord est mélangée selon l'alpha : les voisins transparents n'y mettent rien
             if (move.structure >= 3) bandColour = resampleContent(source, src, ch, *plan.inv, win, static_cast<int>(alpha));
         }
@@ -2169,8 +2185,7 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         }
         if (any) {
             const bool skips = opaqueBand && skipTransparent(img, ch, band, allowed);
-            const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(ch), img, band, ColorFit::amount(move.color), kMoveSeed, &allowed, cancel,
-                                                              skips ? static_cast<int>(alpha) : -1);
+            const std::vector<float> filled = fill(w, h, img, band, ColorFit::amount(move.color), allowed, skips);
             if (filled.empty() || stopped()) return {};
             // Structure 3 et plus : la bande garde une part du contenu, 8 % par pixel de profondeur
             std::vector<int> depth(n, 0);
@@ -2217,7 +2232,7 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     }
     if (!any) return finish(changed);
     const bool skips = opaqueHole && skipTransparent(img, ch, hole, allowed);
-    const auto filled = fillFromContent(win.w, win.h, int(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed, cancel, skips ? static_cast<int>(alpha) : -1);
+    const auto filled = fill(win.w, win.h, img, hole, ColorFit::standard(), allowed, skips);
     if (filled.empty() || stopped()) return {};
     return finish(changed.united(replacePixels(work, win, filled, hole, keepAlpha)));
 }

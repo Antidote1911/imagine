@@ -18013,6 +18013,20 @@ static void testContentMoveTransform()
         if (inside) CHECK(blue);
         else CHECK(clear); // le trou touche le bord du calque : il ne se remplit pas en entier
     }
+    // Transparence verrouillée : un objet seul garde sa couleur, et le vide reste vide (PhotoCraft #33323)
+    for (const auto& [dx, dy] : {std::pair{24, 20}, {12, 6}}) {
+        img::Document d(56, 48);
+        d.addLayer("calque");
+        d.layer(0).pixels.fillRect({14, 14, 16, 16}, {255, 0, 0, 255});
+        img::contentAwareMove(d.layer(0), img::Mask::rect(56, 48, {9, 9, 26, 26}), d.bounds(), {.dx = dx, .dy = dy}, true);
+        bool same = true;
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 56; ++x) {
+                const bool object = x >= 14 && x < 30 && y >= 14 && y < 30;
+                same = same && d.layer(0).pixels.pixel(x, y) == (object ? img::Rgba8{255, 0, 0, 255} : img::Rgba8{});
+            }
+        CHECK(same);
+    }
     // Tourné de 90° autour de son centre, puis déplacé ; Étendre garde l'original (…coarse_preview_handles_transform…)
     const auto withObject = [&](int x, int y) -> std::array<float, 4> {
         if (x >= 20 && x < 32 && y >= 26 && y < 38) return {0.05f, 0.1f, 0.9f, 1.0f};
