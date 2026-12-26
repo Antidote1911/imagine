@@ -39116,6 +39116,27 @@ private slots:
         QVERIFY(!other->patternPreview());
     }
 
+    // Masquer les calques : grisé sur un Arrière-plan seul et visible (PhotoCraft #30569)
+    void hideLoneBackground()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        QAction* hide = w.command(QStringLiteral("layer.hideLayers"));
+        QTRY_VERIFY(!hide->isEnabled());
+        s->setLayerVisible(0, false);
+        QTRY_VERIFY(hide->isEnabled());
+        QCOMPARE(hide->text(), QStringLiteral("Afficher les calques"));
+        s->setLayerVisible(0, true);
+        QTRY_VERIFY(!hide->isEnabled());
+        s->addLayer();
+        QTRY_VERIFY(hide->isEnabled());
+        s->undo();
+        s->layerFromBackground(QStringLiteral("Calque 0"));
+        QTRY_VERIFY(hide->isEnabled()); // un calque ordinaire seul se masque
+    }
+
     // Pages de Paramètres de forme utiles à l'outil, cadres polygonaux pleins, Seuil rétabli
     void toolSpecificPages()
     {

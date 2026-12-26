@@ -16369,6 +16369,8 @@ void MainWindow::updateActions()
             for (const char* id : {"layer.new.layer", "layer.new.backgroundFromLayer", "layer.new.groupFromLayers", "layer.groupLayers"})
                 commands_[QLatin1String(id)]->setEnabled(false);
     }
+    // Un seul Arrière-plan visible ne se masque pas ; masqué par son œil, il se montre encore (PhotoCraft #30569)
+    if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background && s->doc().layer(0).visible) commands_[QStringLiteral("layer.hideLayers")]->setEnabled(false);
     // Dupliquer le calque : grisé en Bitmap, Couleurs indexées et Multicouche, des modes sans calques (PhotoCraft #27888)
     if (s && !s->duplicateRefusal().isEmpty()) commands_[QStringLiteral("layer.duplicate")]->setEnabled(false);
     // La Galerie de filtres ne prend que le RVB et le gris en 8 bits, sauf sur un masque ou une couche ; grisée avant de
