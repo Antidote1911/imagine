@@ -916,6 +916,8 @@ private:
     void updateGalleryMenus();
     QList<QAction*> galleryMenuItems_;
     int initialGalleryFilter_ = -1;
+    bool galleryEffects_ = false; // les effets de la galerie ouverts par leur nom sont possibles
+    static bool galleryRefused(const Session* s);
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
     bool pluginFailed(Session* s, int indexBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error);
     QMenu* filterMenu_ = nullptr;

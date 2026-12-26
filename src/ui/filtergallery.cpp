@@ -1040,6 +1040,7 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     // Tous les effets masqués : OK n'a rien à appliquer
     if (std::none_of(state->stack.begin(), state->stack.end(), [](const g::Effect& e) { return e.visible; })) return std::nullopt;
     LastFilter done{single ? galleryFilterName(state->stack.front().filter) : name, galleryRender(state->stack, docBounds)};
+    done.gallery = !direct;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makeFilter(session, done.fn), done.name);
     QApplication::restoreOverrideCursor();

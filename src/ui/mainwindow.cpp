@@ -12168,13 +12168,17 @@ void MainWindow::updateGalleryMenus()
                 auto* item = menu->addAction(galleryFilterName(index) + QStringLiteral("…"));
                 item->setObjectName(QStringLiteral("filter.gallery.") + QString::fromStdString(filters[i].key));
                 galleryMenuItems_ << item;
-                item->setEnabled(gallery->isEnabled());
-                connect(gallery, &QAction::enabledChanged, item, &QAction::setEnabled);
+                item->setProperty("galleryEffect", true);
+                item->setEnabled(galleryEffects_);
                 connect(item, &QAction::triggered, this, [this, gallery, index] {
                     // Même commande pour le contrôle du calque, les actions,
                     // les objets dynamiques et la répétition du dernier filtre.
                     const QScopedValueRollback<int> restore(initialGalleryFilter_, index);
+                    // Un effet seul reste possible là où la galerie est refusée
+                    const bool refused = !gallery->isEnabled();
+                    if (refused) gallery->setEnabled(true);
                     gallery->trigger();
+                    if (refused) updateActions();
                 });
             }
         }
@@ -15906,7 +15910,33 @@ void MainWindow::updateActions()
     }
     // Dupliquer le calque : grisé en Bitmap, Couleurs indexées et Multicouche, des modes sans calques (PhotoCraft #27888)
     if (s && !s->duplicateRefusal().isEmpty()) commands_[QStringLiteral("layer.duplicate")]->setEnabled(false);
+    // La Galerie de filtres ne prend que le RVB et le gris en 8 bits, sauf sur un masque ou une couche ; grisée avant de
+    // proposer de pixelliser un texte. Ses effets ouverts par leur nom gardent leur propre calcul (PhotoCraft #30204)
+    {
+        QAction* gallery = commands_[QStringLiteral("filter.filterGallery")];
+        galleryEffects_ = gallery->isEnabled();
+        for (QAction* a : std::as_const(galleryMenuItems_))
+            if (a->property("galleryEffect").toBool()) a->setEnabled(galleryEffects_);
+        if (galleryRefused(s)) {
+            gallery->setEnabled(false);
+            if (lastFilter_ && lastFilter_->gallery) commands_[QStringLiteral("filter.lastFilter")]->setEnabled(false);
+        }
+    }
     updateTaskBar(); // la barre dépend de la sélection, du calque et de l'outil
+}
+
+bool MainWindow::galleryRefused(const Session* s)
+{
+    if (!s || s->grayTarget() || !s->allColorsTargeted()) return false;
+    const img::PixelFormat& f = s->doc().color.format;
+    switch (f.mode) {
+    case img::ColorMode::Cmyk:
+    case img::ColorMode::Lab:
+    case img::ColorMode::Multichannel: return true;
+    case img::ColorMode::Rgb:
+    case img::ColorMode::Grayscale: return f.sample != img::SampleType::U8;
+    default: return false;
+    }
 }
 
 // Onglet comme dans Photoshop : « photo.jpg @ 33,3 % (Calque 1, RVB/8) * »

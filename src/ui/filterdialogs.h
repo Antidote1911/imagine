@@ -82,6 +82,7 @@ struct LastFilter {
     int overlap = -1; // module externe : contexte utile autour de la sélection (-1 : toute l'image)
     std::shared_ptr<const LastDisplacement> displacement{}; // carte originale pour Alt + clic, même après fermeture de la source
     bool rgbOrGray = false; // Filtre de développement RAW : refusé dans les autres modes de document, même sur un masque (PhotoCraft #27219)
+    bool gallery = false;   // la Galerie de filtres, et non un seul de ses effets ouvert par son nom : refusée dans les mêmes documents
     std::function<FilterFn(Session*)> renew{}; // un calcul qui lit le document : refait d'après celui où on le reprend
 };
 

@@ -41686,6 +41686,86 @@ private slots:
         }
     }
 
+    // La Galerie de filtres ne prend que le RVB et le gris en 8 bits, sauf sur un masque ; grisée avant de proposer de
+    // pixelliser un texte, comme Dernier filtre quand il la reprend ; ses effets seuls restent (PhotoCraft #30204)
+    void galleryRefusedByMode()
+    {
+        const auto initial = Preferences::load();
+        const auto restore = qScopeGuard([&] {
+            initial.save();
+            QSettings().remove(QStringLiteral("filter/gallery"));
+            QSettings().remove(QStringLiteral("filter/galleryPreset/chrome"));
+        });
+        QSettings().remove(QStringLiteral("filter/gallery"));
+        QSettings().remove(QStringLiteral("filter/galleryPreset/chrome"));
+        auto prefs = initial;
+        prefs.galleryMenus = true;
+        prefs.save();
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QAction* gallery = w.command(QStringLiteral("filter.filterGallery"));
+        QAction* last = w.command(QStringLiteral("filter.lastFilter"));
+        auto* chrome = w.findChild<QAction*>(QStringLiteral("filter.gallery.chrome"));
+        QVERIFY(gallery && last && chrome);
+        QVERIFY(!gallery->isEnabled() && !chrome->isEnabled()); // aucun document
+        const auto accept = [&](QAction* a) {
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                shown = d && d->objectName() == QLatin1String("filterGallery");
+                if (d) d->accept();
+            });
+            a->trigger();
+            return shown;
+        };
+        // Les questions des conversions de mode ; jamais celle d'une galerie refusée, qui n'en pose pas
+        QTimer yes;
+        connect(&yes, &QTimer::timeout, &w, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                for (QAbstractButton* b : box->buttons())
+                    if (box->buttonRole(b) == QMessageBox::AcceptRole || box->buttonRole(b) == QMessageBox::YesRole || box->standardButton(b) == QMessageBox::Ok) return b->click();
+        });
+        yes.start(20);
+        for (const char* mode : {"rgb", "grayscale"}) {
+            Session* s = w.newDocument(60, 40, false)->session();
+            if (QLatin1String(mode) == QLatin1String("grayscale")) w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+            QVERIFY(gallery->isEnabled());
+            QVERIFY(accept(gallery));
+            QVERIFY(last->isEnabled());
+            w.command(QStringLiteral("image.mode.bits16"))->trigger();
+            QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+            QVERIFY(!gallery->isEnabled());
+            QVERIFY(!last->isEnabled()); // il reprendrait la galerie
+            QVERIFY(chrome->isEnabled());
+            QVERIFY(accept(chrome));
+            QVERIFY(!gallery->isEnabled());
+            QVERIFY(last->isEnabled()); // un effet seul
+            // Un masque est du gris : la galerie y reste
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            QVERIFY(s->editingMask());
+            QVERIFY(gallery->isEnabled());
+            s->setEditingMask(false);
+            QVERIFY(!gallery->isEnabled());
+        }
+        // Un texte en 16 bits : aucune question
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::TextContent text;
+        text.text = "A";
+        s->newTextLayer(text);
+        QVERIFY(gallery->isEnabled());
+        s->doc().color.format.sample = img::SampleType::U16;
+        emit s->layersChanged();
+        QVERIFY(!gallery->isEnabled());
+        for (const auto mode : {img::ColorMode::Cmyk, img::ColorMode::Lab, img::ColorMode::Multichannel}) {
+            Session* other = w.newDocument(60, 40, true)->session();
+            QVERIFY(gallery->isEnabled());
+            other->doc().color.format.mode = mode;
+            emit other->layersChanged();
+            QVERIFY(!gallery->isEnabled());
+        }
+    }
+
     // Dégradé sur un masque de fusion : niveaux de gris de la méthode (PhotoCraft #17547, #17548) ; dégradé du panneau
     // Dégradés déposé sur l'image (PhotoCraft 1a67d02b95)
     void gradientDropAndMaskLevels()
@@ -82374,6 +82454,12 @@ private slots:
             ColorMode mode;
             SampleType sample;
         };
+        // Les effets de la galerie par leur nom, au menu Filtre
+        const auto initial = Preferences::load();
+        const auto restore = qScopeGuard([&] { initial.save(); });
+        auto prefs = initial;
+        prefs.galleryMenus = true;
+        prefs.save();
         constexpr int W = 48, H = 32;
         for (const Mode& m : {Mode{nullptr, "image.mode.bits16", ColorMode::Rgb, SampleType::U16}, Mode{nullptr, "image.mode.bits32", ColorMode::Rgb, SampleType::F32},
                               Mode{"image.mode.cmyk", "image.mode.bits16", ColorMode::Cmyk, SampleType::U16}, Mode{"image.mode.lab", "image.mode.bits16", ColorMode::Lab, SampleType::U16},
@@ -82419,6 +82505,10 @@ private slots:
                         }
                     });
                 QAction* action = w.command(QLatin1String(f.id));
+                if (QLatin1String(f.id) == QLatin1String("filter.filterGallery")) { // refusée ici (PhotoCraft #30204), mais pas un seul de ses effets
+                    QVERIFY(action && !action->isEnabled());
+                    action = w.findChild<QAction*>(QStringLiteral("filter.gallery.coloredPencil"));
+                }
                 QVERIFY2(action && action->isEnabled(), f.id);
                 action->trigger();
                 QVERIFY2(closed, f.id);
