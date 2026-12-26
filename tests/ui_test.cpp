@@ -74566,7 +74566,8 @@ private slots:
             QFile file(path);
             QVERIFY(file.open(QIODevice::ReadOnly));
             const auto data = QJsonDocument::fromJson(file.readAll()).object();
-            QCOMPARE(data.size(), 4);
+            QCOMPARE(data.size(), 6); // avec les deux mesures de l’espace opposé (PhotoCraft #25763)
+            QVERIFY(data.value("opponentMean").toArray().size() == 3 && data.value("opponentStddev").toArray().size() == 3);
             for (int c = 0; c < 3; ++c) {
                 QCOMPARE(float(data.value("mean").toArray()[c].toDouble()), stats->mean[c]);
                 QCOMPARE(data.value("stddev").toArray()[c].toDouble(), 0.);

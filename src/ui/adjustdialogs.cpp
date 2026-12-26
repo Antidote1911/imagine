@@ -3707,31 +3707,44 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
 
 namespace {
 
-// Le fichier ne conserve que les six mesures Lab D50 utilisées par le transfert.
+// Les mesures du transfert : moyennes et écarts Lab D50, puis, mesurées en 8 bits, celles des axes opposés. Un fichier
+// d'avant, sans elles, garde le transfert Lab ; une version d'avant les ignore.
 QByteArray matchStatistics(const img::LabStats& stats)
 {
     const auto triplet = [](const std::array<float, 3>& a) { return QJsonArray{a[0], a[1], a[2]}; };
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("imagine.matchColor")},
-                                     {QStringLiteral("version"), 1},
-                                     {QStringLiteral("mean"), triplet(stats.mean)},
-                                     {QStringLiteral("stddev"), triplet(stats.std)}}).toJson();
+    QJsonObject data{{QStringLiteral("format"), QStringLiteral("imagine.matchColor")},
+                     {QStringLiteral("version"), 1},
+                     {QStringLiteral("mean"), triplet(stats.mean)},
+                     {QStringLiteral("stddev"), triplet(stats.std)}};
+    if (stats.exact8) {
+        data.insert(QStringLiteral("opponentMean"), triplet(stats.opponentMean));
+        data.insert(QStringLiteral("opponentStddev"), triplet(stats.opponentStd));
+    }
+    return QJsonDocument(data).toJson();
 }
 
 std::optional<img::LabStats> readMatchStatistics(const QByteArray& bytes)
 {
     const auto data = QJsonDocument::fromJson(bytes).object();
     if (data.value(QStringLiteral("format")) != QStringLiteral("imagine.matchColor") || data.value(QStringLiteral("version")) != 1) return {};
-    const auto mean = data.value(QStringLiteral("mean")).toArray();
-    const auto deviation = data.value(QStringLiteral("stddev")).toArray();
-    if (mean.size() != 3 || deviation.size() != 3) return {};
+    const auto read = [&data](const QString& meanKey, const QString& deviationKey, std::array<float, 3>& means, std::array<float, 3>& deviations) {
+        const auto mean = data.value(meanKey).toArray(), deviation = data.value(deviationKey).toArray();
+        if (mean.size() != 3 || deviation.size() != 3) return false;
+        for (int c = 0; c < 3; ++c) {
+            if (!mean[c].isDouble() || !deviation[c].isDouble()) return false;
+            const double m = mean[c].toDouble(), s = deviation[c].toDouble();
+            // Laisser de la marge pour les sources flottantes hors de l'intervalle d'affichage.
+            if (!std::isfinite(m) || !std::isfinite(s) || s < 0 || std::abs(m) > 1e6 || s > 1e6) return false;
+            means[static_cast<size_t>(c)] = static_cast<float>(m);
+            deviations[static_cast<size_t>(c)] = static_cast<float>(s);
+        }
+        return true;
+    };
     img::LabStats stats;
-    for (int c = 0; c < 3; ++c) {
-        if (!mean[c].isDouble() || !deviation[c].isDouble()) return {};
-        const double m = mean[c].toDouble(), s = deviation[c].toDouble();
-        // Laisser de la marge pour les sources flottantes hors de l'intervalle d'affichage.
-        if (!std::isfinite(m) || !std::isfinite(s) || s < 0 || std::abs(m) > 1e6 || s > 1e6) return {};
-        stats.mean[c] = static_cast<float>(m);
-        stats.std[c] = static_cast<float>(s);
+    if (!read(QStringLiteral("mean"), QStringLiteral("stddev"), stats.mean, stats.std)) return {};
+    if (const QString opponent = QStringLiteral("opponentMean"); data.contains(opponent)) {
+        if (!read(opponent, QStringLiteral("opponentStddev"), stats.opponentMean, stats.opponentStd)) return {};
+        stats.exact8 = true;
     }
     return stats;
 }
@@ -3868,6 +3881,7 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
             doc.composite(b, buf.data(), stride);
             merged.pixels.writeRect(b, buf.data(), stride);
             cache.stats = img::labStats(merged, b, sel);
+            if (cache.stats) cache.stats->exact8 = doc.color.format.sample == img::SampleType::U8; // la fusion, elle, est toujours en 8 bits
         }
         return cache.stats;
     };

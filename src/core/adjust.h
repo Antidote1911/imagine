@@ -178,11 +178,16 @@ void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool te
 // Correspondance de la couleur : moyennes et écarts types Lab (D50) des pixels, pondérés par l'alpha et la sélection
 struct LabStats {
     std::array<float, 3> mean{}, std{};
+    // Les mêmes sur les axes de matchColor() avec une source : achromatique, jaune-bleu, rouge-vert. exact8 : pixels 8 bits,
+    // les seuls où Photoshop a été mesuré (PhotoCraft #25763) ; sans lui, ces deux tableaux ne servent pas
+    std::array<float, 3> opponentMean{}, opponentStd{};
+    bool exact8 = false;
 };
 struct MatchColor {
     float luminance = 100, intensity = 100, fade = 0; // 1..200, 1..200, 0..100
     bool neutralize = false;
 };
+// Avec une source, à Intensité 100 et sans Neutraliser, en 8 bits des deux côtés : transfert sur les axes opposés ; sinon en Lab
 std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, const Mask* selection);
 Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, const std::optional<LabStats>& source, const MatchColor& o,
                 const Mask& selection);

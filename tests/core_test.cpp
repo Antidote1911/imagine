@@ -12101,6 +12101,110 @@ static void testHdrMethods()
     CHECK(flat == before);
 }
 
+// Correspondance de la couleur avec une source, en 8 bits (PhotoCraft #25763) : 17 gris et 17 couleurs vers des sources mesurées
+// dans Photoshop, à 3 niveaux près
+static void testMatchColorSource()
+{
+    using C = std::array<int, 3>;
+    struct Strip {
+        C from;
+        std::array<C, 4> want; // réglages de départ, Luminance 50, Luminance 150, Fondu 50
+    };
+    static const Strip strips[] = {
+        {{0, 0, 0}, {{{8, 19, 49}, {5, 14, 39}, {10, 22, 55}, {1, 1, 2}}}}, {{16, 16, 16}, {{{34, 57, 122}, {27, 46, 101}, {39, 64, 136}, {23, 34, 50}}}},
+        {{32, 32, 32}, {{{41, 67, 141}, {32, 54, 117}, {46, 75, 156}, {35, 49, 71}}}},
+        {{48, 48, 48}, {{{46, 74, 155}, {36, 61, 129}, {52, 83, 172}, {45, 62, 89}}}},
+        {{64, 64, 64}, {{{50, 80, 167}, {40, 66, 139}, {56, 90, 186}, {55, 75, 106}}}},
+        {{80, 80, 80}, {{{54, 86, 178}, {43, 70, 148}, {61, 96, 197}, {64, 86, 121}}}},
+        {{96, 96, 96}, {{{57, 91, 187}, {46, 75, 156}, {64, 101, 207}, {72, 97, 136}}}},
+        {{112, 112, 112}, {{{60, 95, 195}, {48, 78, 163}, {67, 106, 217}, {80, 107, 150}}}},
+        {{128, 128, 128}, {{{63, 99, 203}, {51, 82, 170}, {70, 111, 225}, {88, 117, 163}}}},
+        {{144, 144, 144}, {{{65, 103, 210}, {53, 85, 176}, {73, 115, 233}, {95, 126, 176}}}},
+        {{160, 160, 160}, {{{67, 106, 217}, {55, 88, 181}, {76, 118, 240}, {102, 135, 188}}}},
+        {{176, 176, 176}, {{{70, 109, 223}, {57, 90, 186}, {78, 122, 247}, {109, 144, 200}}}},
+        {{192, 192, 192}, {{{72, 112, 229}, {58, 93, 191}, {80, 125, 253}, {116, 153, 211}}}},
+        {{208, 208, 208}, {{{74, 115, 234}, {60, 95, 196}, {82, 129, 255}, {122, 161, 222}}}},
+        {{224, 224, 224}, {{{75, 118, 239}, {62, 98, 200}, {85, 132, 255}, {129, 169, 233}}}},
+        {{240, 240, 240}, {{{77, 121, 244}, {63, 100, 205}, {90, 134, 255}, {135, 177, 244}}}},
+        {{255, 255, 255}, {{{79, 123, 249}, {64, 102, 208}, {99, 137, 255}, {141, 184, 254}}}},
+        {{255, 0, 0}, {{{89, 106, 135}, {74, 87, 112}, {100, 118, 151}, {175, 91, 63}}}},
+        {{255, 255, 0}, {{{17, 140, 182}, {12, 116, 152}, {20, 156, 202}, {120, 196, 124}}}},
+        {{0, 255, 0}, {{{0, 138, 179}, {0, 115, 150}, {0, 154, 199}, {0, 194, 119}}}},
+        {{0, 255, 255}, {{{53, 120, 249}, {43, 99, 209}, {76, 133, 255}, {0, 182, 254}}}},
+        {{0, 0, 255}, {{{67, 40, 255}, {54, 31, 214}, {94, 43, 255}, {36, 28, 255}}}},
+        {{255, 0, 255}, {{{116, 73, 250}, {96, 60, 209}, {136, 81, 255}, {181, 66, 252}}}},
+        {{200, 50, 50}, {{{85, 96, 158}, {69, 79, 132}, {95, 107, 176}, {145, 85, 94}}}},
+        {{220, 200, 40}, {{{35, 129, 175}, {28, 107, 146}, {40, 144, 195}, {116, 167, 115}}}},
+        {{50, 200, 50}, {{{0, 126, 176}, {0, 104, 147}, {0, 140, 196}, {0, 164, 117}}}},
+        {{40, 190, 210}, {{{55, 107, 235}, {45, 89, 197}, {62, 120, 255}, {33, 148, 223}}}},
+        {{50, 50, 200}, {{{73, 54, 235}, {60, 44, 197}, {82, 61, 255}, {61, 52, 217}}}},
+        {{200, 60, 190}, {{{102, 77, 228}, {84, 63, 191}, {114, 86, 253}, {149, 75, 208}}}},
+        {{255, 128, 0}, {{{68, 119, 155}, {55, 99, 129}, {76, 133, 172}, {157, 133, 86}}}},
+        {{30, 60, 90}, {{{51, 72, 184}, {41, 58, 154}, {57, 80, 205}, {35, 68, 130}}}},
+        {{128, 128, 128}, {{{63, 99, 203}, {51, 82, 170}, {70, 111, 225}, {88, 117, 163}}}},
+        {{240, 230, 220}, {{{76, 120, 238}, {62, 100, 199}, {85, 134, 255}, {135, 173, 231}}}},
+        {{40, 30, 20}, {{{39, 70, 128}, {31, 57, 106}, {45, 78, 142}, {42, 49, 57}}}}};
+    // Les 17 couleurs : statistiques de la sélection de la cible, puis des deux sélections
+    static const C selected[17][2] = {
+        {{65, 86, 127}, {0, 85, 44}}, {{43, 142, 210}, {0, 161, 135}}, {{0, 134, 199}, {0, 139, 129}}, {{100, 136, 255}, {200, 0, 255}},
+        {{51, 54, 211}, {199, 0, 255}}, {{112, 88, 255}, {195, 0, 255}}, {{64, 79, 143}, {0, 66, 81}}, {{46, 123, 189}, {0, 127, 119}},
+        {{0, 116, 182}, {0, 106, 120}}, {{65, 114, 248}, {131, 0, 255}}, {{59, 58, 197}, {118, 0, 255}}, {{92, 82, 220}, {104, 0, 255}},
+        {{58, 106, 157}, {0, 108, 76}}, {{38, 56, 142}, {47, 0, 125}}, {{60, 93, 195}, {58, 44, 181}}, {{97, 136, 255}, {143, 92, 255}},
+        {{21, 40, 82}, {1, 12, 35}}};
+    static const C grey[17] = { // d'une source grise : le résultat est gris
+        {96, 96, 96}, {147, 147, 147}, {138, 138, 138}, {168, 168, 168}, {104, 104, 104}, {142, 142, 142}, {97, 97, 97}, {132, 132, 132}, {124, 124, 124},
+        {145, 145, 145}, {102, 102, 102}, {125, 125, 125}, {114, 114, 114}, {82, 82, 82}, {119, 119, 119}, {166, 166, 166}, {53, 53, 53}};
+    static const C four[17] = { // d'une source de quatre couleurs
+        {255, 103, 0}, {240, 236, 0}, {0, 255, 0}, {0, 198, 187}, {212, 0, 255}, {244, 0, 245}, {255, 0, 55}, {237, 204, 0}, {0, 228, 0}, {0, 171, 184},
+        {107, 0, 255}, {217, 0, 203}, {255, 122, 0}, {0, 98, 152}, {132, 138, 132}, {179, 174, 157}, {115, 84, 54}};
+    const auto painted = [](const std::vector<C>& colours) {
+        img::Plane p;
+        for (size_t i = 0; i < colours.size(); ++i)
+            p.pixels.fillRect({static_cast<int>(i), 0, 1, 1}, {static_cast<uint8_t>(colours[i][0]), static_cast<uint8_t>(colours[i][1]), static_cast<uint8_t>(colours[i][2]), 255});
+        return p;
+    };
+    std::vector<C> inputs;
+    for (const Strip& s : strips) inputs.push_back(s.from);
+    const img::Plane target = painted(inputs);
+    const img::Rect all{0, 0, 34, 1};
+    const auto matched = [&](const std::vector<C>& source, const img::Mask* targetPart, const img::Mask* sourcePart, const img::MatchColor& o) {
+        img::Plane out = target;
+        const auto from = img::labStats(out, all, targetPart), to = img::labStats(painted(source), all, sourcePart);
+        CHECK(from && to);
+        if (from && to) img::matchColor(out, all, *from, to, o, {});
+        return out;
+    };
+    const auto near = [](const img::Plane& p, size_t x, const C& want) {
+        const Rgba8 q = p.pixels.pixel(static_cast<int>(x), 0);
+        return std::abs(q.r - want[0]) <= 3 && std::abs(q.g - want[1]) <= 3 && std::abs(q.b - want[2]) <= 3;
+    };
+    const std::vector<C> halves{{40, 60, 160}, {90, 140, 220}};
+    const img::MatchColor settings[4] = {{}, {.luminance = 50}, {.luminance = 150}, {.fade = 50}};
+    for (size_t k = 0; k < 4; ++k) {
+        const img::Plane got = matched(halves, nullptr, nullptr, settings[k]);
+        for (size_t i = 0; i < 34; ++i) CHECK(near(got, i, strips[i].want[k]));
+    }
+    const img::Mask colours = img::Mask::rect(34, 1, {17, 0, 17, 1}), first = img::Mask::rect(34, 1, {0, 0, 1, 1});
+    const img::Plane one = matched(halves, &colours, nullptr, {}), both = matched(halves, &colours, &first, {});
+    const img::Plane greyed = matched({{60, 60, 60}, {180, 180, 180}}, nullptr, nullptr, {});
+    const img::Plane mixed = matched({{200, 40, 40}, {40, 180, 60}, {30, 60, 200}, {240, 230, 200}}, nullptr, nullptr, {});
+    for (size_t i = 0; i < 17; ++i) CHECK(near(one, 17 + i, selected[i][0]) && near(both, 17 + i, selected[i][1]) && near(greyed, 17 + i, grey[i]) && near(mixed, 17 + i, four[i]));
+    // Le calque pour sa propre source, ou Fondu 100 : rien ne change
+    for (const img::Plane& same : {matched(inputs, nullptr, nullptr, {}), matched(halves, nullptr, nullptr, {.fade = 100})})
+        for (size_t i = 0; i < 34; ++i) CHECK(same.pixels.pixel(static_cast<int>(i), 0) == target.pixels.pixel(static_cast<int>(i), 0));
+    // Non mesurés, une autre Intensité, Neutraliser et une source d'une autre profondeur gardent le transfert Lab
+    const auto lab = [&](const img::MatchColor& o, bool exact) {
+        img::Plane out = target;
+        const auto from = img::labStats(out, all, nullptr);
+        auto to = img::labStats(painted(halves), all, nullptr);
+        to->exact8 = exact;
+        img::matchColor(out, all, *from, to, o, {});
+        return out.pixels.pixel(17, 0);
+    };
+    CHECK(lab({.intensity = 150}, true) == lab({.intensity = 150}, false) && lab({.neutralize = true}, true) == lab({.neutralize = true}, false));
+    CHECK(!(lab({}, true) == lab({}, false)));
+}
+
 // Tons foncés/Tons clairs : résultats de Photoshop 25.4 (niveaux 16 bits sur 32768) repris des tests de PhotoCraft
 static void testShadowsHighlights()
 {
@@ -50844,6 +50948,7 @@ static void testFrequencySeparation()
     X(testPencilRim) \
     X(testPencilAndBlock) \
     X(testAdjustments) \
+    X(testMatchColorSource) \
     X(testShadowsHighlights) \
     X(testAdjustmentLayers) \
     X(testFillTransparency) \
