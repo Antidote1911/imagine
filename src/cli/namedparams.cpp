@@ -1415,7 +1415,10 @@ std::optional<img::ActionStep> namedStep(const QString& id, const Value& params,
     const QString schema = namedSchema(id);
     if (schema.isEmpty()) return std::nullopt;
     const bool layer = id.startsWith(kLayer);
-    const Given g(schema, params, layer, id.startsWith(kGallery));
+    const bool maximum = id == QLatin1String("filter.other.maximum"); // son rayon hors plage est ramené à son bord (PhotoCraft #30774)
+    const Given g(schema, params, layer || maximum, id.startsWith(kGallery));
+    // Équerrage compte en pixels entiers : un rayon de moins de 1 ne ferait rien
+    if (maximum && g.number("radius") < 1 && g.string("preserve") == QLatin1String("squareness")) return stepOf(id, {"-", "s:1", "-", "c:0"});
     if (id.startsWith(kGallery)) return galleryStep({galleryEffect(galleryFilter(id), params, {}, place)});
     if (std::ranges::any_of(kFilters, [&](const auto& f) { return id == QLatin1String(f.first); }))
         return g.empty() && id == QLatin1String("filter.cameraRaw") ? std::nullopt : filterStep(id, g, params, place);

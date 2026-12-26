@@ -98490,6 +98490,10 @@ private slots:
         for (const auto& [id, far, near] : {std::tuple{"filter.noise.dustAndScratches", R"({"radius":0,"threshold":-4})", R"({"radius":1,"threshold":0})"},
                                             {"filter.noise.dustAndScratches", R"({"radius":2,"threshold":900})", R"({"radius":2,"threshold":255})"},
                                             {"filter.noise.dustAndScratches", R"({"radius":9000,"threshold":0})", R"({"radius":500,"threshold":0})"},
+                                            {"filter.other.maximum", R"({"radius":0.4})", R"({"radius":1})"}, // PhotoCraft #30774
+                                            {"filter.other.maximum", R"({"radius":-3})", R"({"radius":1})"},
+                                            {"filter.other.maximum", R"({"radius":600,"preserve":"roundness"})", R"({"radius":500,"preserve":"roundness"})"},
+                                            {"filter.other.maximum", R"({"radius":0,"preserve":"roundness"})", R"({"radius":0.2,"preserve":"roundness"})"},
                                             {"filter.stylize.extrude", R"({"size":1,"depth":-3})", R"({"size":2,"depth":1})"},
                                             {"filter.stylize.extrude", R"({"size":20,"depth":999})", R"({"size":20,"depth":255})"}}) {
             const QImage held = played(id, far);
@@ -98514,6 +98518,7 @@ private slots:
             {"filter.blur.gaussianBlur", R"({"radius":0})", "« radius » demande un nombre de 0.1 à 1000"},
             {"filter.blur.gaussianBlur", R"({"radius":"2"})", "« radius » demande un nombre"},
             {"filter.noise.dustAndScratches", R"({"radius":"2"})", "« radius » demande un nombre"},
+            {"filter.other.maximum", R"({"radius":"grand"})", "« radius » demande un nombre"},
             {"filter.stylize.extrude", R"({"depth":"fort"})", "« depth » demande un nombre"},
             {"filter.blur.radialBlur", R"({"method":"tour"})", "« method » demande spin|zoom"},
             {"image.adjustments.hueSaturation", R"({"hue":200})", "« hue » demande un nombre de -180 à 180"},
