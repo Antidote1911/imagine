@@ -186,6 +186,7 @@
 #include <DockWidget.h>
 #include "titlebar.h"
 #include "panelicons.h"
+#include "launchkeys.h"
 #include "preferences.h"
 #include "saveformats.h"
 #include "saveoptions.h"
@@ -36106,6 +36107,30 @@ private slots:
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Duotone);
         QCOMPARE(s->doc().color.duotone->inks.size(), size_t(2));
         w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        {
+            // Motif personnalisé : toujours là, grisé ailleurs, et il part du motif courant (PhotoCraft #29013)
+            const img::Pattern first = w.tools().pattern;
+            const auto& groups = PatternLibrary::instance().groups();
+            const img::Pattern other = groups.back().items.back();
+            QVERIFY(!(other.rgba == first.rgba && other.name == first.name));
+            w.tools().pattern = other;
+            const int before = s->history().count();
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto closed = qScopeGuard([d] { d->reject(); });
+                auto* list = d->findChild<PatternPicker*>(QStringLiteral("bitmapPatterns"));
+                QVERIFY(list && list->isVisible() && !list->isEnabled());
+                QVERIFY(list->currentItem());
+                QCOMPARE(list->currentItem()->text(0), QString::fromStdString(other.name));
+                d->findChild<QComboBox*>(QStringLiteral("method"))->setCurrentIndex(4);
+                QVERIFY(list->isEnabled());
+                if (!captures.isEmpty()) d->grab().save(captures + QStringLiteral("/bitmap-motif.png"));
+            });
+            w.command(QStringLiteral("image.mode.bitmap"))->trigger();
+            QCOMPARE(s->history().count(), before);
+            w.tools().pattern = first;
+        }
         run(QStringLiteral("image.mode.bitmap"), {});
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Bitmap);
         QVERIFY(!w.command(QStringLiteral("layer.newAdjustmentLayer.brightnessContrast"))->isEnabled()); // PhotoCraft #25580
@@ -81630,6 +81655,27 @@ private slots:
         const Preferences q = Preferences::load();
         QVERIFY(q.scratchFolders == (QList<Preferences::ScratchFolder>{{QStringLiteral("/data/échange"), true}, {Preferences::kSystemTemp, false}}));
         QCOMPARE(ScratchDisk::foldersOf(q), QStringList{QStringLiteral("/data/échange")});
+        // La même liste seule, qu'ouvre Ctrl+Alt au lancement (PhotoCraft #25984) : OK la garde, Annuler non
+        const auto alone = [&](bool ok) {
+            QTimer::singleShot(0, &again, [&, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto closed = qScopeGuard([dlg, ok] { ok ? dlg->accept() : dlg->reject(); });
+                QCOMPARE(dlg->objectName(), QStringLiteral("scratchDiskPreferences"));
+                auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
+                QCOMPARE(disks->count(), 2);
+                disks->item(1)->setCheckState(Qt::Checked);
+                if (const QString to = qEnvironmentVariable("IMAGINE_CAPTURES"); !to.isEmpty()) dlg->grab().save(to + QStringLiteral("/disques-lancement.png"));
+            });
+            again.askScratchDisks();
+        };
+        alone(false);
+        QCOMPARE(Preferences::load().scratchFolders, q.scratchFolders);
+        alone(true);
+        QCOMPARE(Preferences::load().scratchFolders, (QList<Preferences::ScratchFolder>{{QStringLiteral("/data/échange"), true}, {Preferences::kSystemTemp, true}}));
+        QVERIFY(launchkeys::supported(QStringLiteral("xcb"), false) && launchkeys::supported(QStringLiteral("windows"), false));
+        QVERIFY(!launchkeys::supported(QStringLiteral("xcb"), true) && !launchkeys::supported(QStringLiteral("wayland"), true));
+        QVERIFY(!launchkeys::ctrlAltHeld()); // la plateforme des essais n'en sait rien
     }
 
     // Copies de secours (src/ui/recovery.h) : le dossier, ses verrous, ce qui se relit et ce qui reste

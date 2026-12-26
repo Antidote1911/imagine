@@ -252,6 +252,7 @@ public:
     void startRecovery(const QString& dir);
     class Recovery* recovery() const { return recovery_; }
     // Le fichier d'échange des anciens états d'historique (scratchdisk.h). De même : seul le programme lancé normalement en a un
+    void askScratchDisks(); // Ctrl+Alt au lancement, avant la récupération et les fichiers donnés
     void startScratch();
     class ScratchDisk* scratch() const { return scratch_; }
     CanvasWidget* currentCanvas() const;

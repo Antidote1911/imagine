@@ -74,6 +74,21 @@ void PatternPicker::choose(int group, int index)
     emit chosen(items[static_cast<size_t>(index)]);
 }
 
+void PatternPicker::showPattern(const img::Pattern& pattern)
+{
+    const auto& groups = PatternLibrary::instance().groups();
+    for (size_t g = 0; g < groups.size(); ++g)
+        for (size_t i = 0; i < groups[g].items.size(); ++i) {
+            const img::Pattern& p = groups[g].items[i];
+            if (p.id != pattern.id || p.name != pattern.name || p.width != pattern.width || p.height != pattern.height || p.rgba != pattern.rgba) continue;
+            QTreeWidgetItem* group = topLevelItem(static_cast<int>(g));
+            group->setExpanded(true);
+            setCurrentItem(group->child(static_cast<int>(i)));
+            scrollToItem(currentItem());
+            return;
+        }
+}
+
 QList<int> PatternPicker::selectedPatterns() const
 {
     QList<int> indices;

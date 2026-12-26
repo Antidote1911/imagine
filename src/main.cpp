@@ -1,6 +1,7 @@
 #include "i18n.h"
 #include "diagnostics.h"
 #include "kys.h"
+#include "launchkeys.h"
 #include "mainwindow.h"
 #include "recovery.h"
 #include "remote/appcontrol.h"
@@ -184,6 +185,7 @@ int main(int argc, char** argv)
     const auto recovered = interactive && diagnostic ? diagnostics::recover() : QStringList{};
     MainWindow window;
     window.show();
+    const bool scratchKeys = launchkeys::ctrlAltHeld(); // lu ici : plus tôt, ce serait le raccourci du bureau qui lance le programme
     diagnostics::graphicsReady();
     if (parser.isSet(control)) {
         auto* pilot = new remote::AppControl(window);
@@ -198,6 +200,7 @@ int main(int argc, char** argv)
         QMessageBox::warning(&window, QCoreApplication::translate("main", "Diagnostic"), QCoreApplication::translate("main", "Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
     if (interactive && !recovered.isEmpty())
         QTimer::singleShot(0, &window, [&window, file = recovered.last()] { diagnostics::showReports(&window, file); });
+    if (interactive && scratchKeys) window.askScratchDisks();
     if (interactive) window.startScratch();
     if (interactive) window.startRecovery(RecoveryStore::folder());
     window.fireScriptEvent(QStringLiteral("startApplication"));

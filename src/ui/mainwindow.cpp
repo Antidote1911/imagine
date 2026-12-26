@@ -18094,6 +18094,15 @@ void MainWindow::startRecovery(const QString& dir)
     if (prefs_.recoverOnLaunch) recovery_->reopen();
 }
 
+void MainWindow::askScratchDisks()
+{
+    Preferences p = prefs_;
+    if (!::askScratchDisks(this, p)) return;
+    prefs_.scratchFolders = p.scratchFolders;
+    prefs_.save();
+    if (scratch_) scratch_->configure(prefs_);
+}
+
 void MainWindow::startScratch()
 {
     if (!scratch_) scratch_ = new ScratchDisk(this);
