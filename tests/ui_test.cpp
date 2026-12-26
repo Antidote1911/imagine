@@ -50334,6 +50334,30 @@ private slots:
         QCOMPARE(w.tools().gradient.opacity, 80);
     }
 
+    // Annuler rend les calques choisis juste avant l'étape, non ceux de l'étape d'avant (PhotoCraft #1356)
+    void undoKeepsChosenLayers()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(80, 60, false)->session();
+        s->editLayers([](img::Document& d) {
+            for (const char* name : {"un", "deux"}) d.layer(d.addLayer(name)).pixels.fillRect({0, 0, 80, 60}, {200, 60, 20, 255});
+            return true;
+        }, QStringLiteral("Scène"));
+        s->setLayerSelection({1, 2}, 2);
+        s->toggleLinkLayers();
+        s->setActiveLayer(1);
+        QVERIFY(s->fill(img::Rgba8{0, 0, 255, 255}, {}, QStringLiteral("Remplir")));
+        s->undo();
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{1});
+        s->setActiveLayer(2);
+        s->redo();
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{1}); // rétablir : les calques de l'étape
+        s->undo();
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{2});
+        s->undo(); // Lier les calques : les deux
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{1, 2}));
+    }
+
     // Où part un trait droit (Maj + clic), et ce que refusent le Pinceau et la Gomme (PhotoCraft #31941, #28494, #31937, #31702)
     void brushLineAndRefusals()
     {

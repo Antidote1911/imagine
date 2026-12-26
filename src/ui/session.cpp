@@ -1724,6 +1724,7 @@ void Session::setActiveLayer(int i, bool reveal)
         emit pixelsChanged(docRect()); // l'incrustation du Pinceau de réglage suit le calque actif
     }
     syncLayerPath();
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1806,6 +1807,7 @@ void Session::selectLinkedLayers()
     doc_.setActive(active);
     for (int i = 0; i < doc_.layerCount(); ++i)
         if (doc_.layer(i).link == link) doc_.setLayerSelected(i, i != active);
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1857,6 +1859,7 @@ void Session::selectAllLayers(const std::vector<int>* listed)
     doc_.setActive(active);
     for (int i : picked) doc_.setLayerSelected(i, i != active);
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1874,6 +1877,7 @@ void Session::deselectLayers()
         emit pixelsChanged(docRect());
     }
     syncLayerPath();
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1884,6 +1888,7 @@ void Session::setLayerSelection(const std::vector<int>& layers, int active)
     doc_.setActive(active); // repart d'une sélection vide
     for (const int i : layers)
         if (i >= 0 && i < doc_.layerCount()) doc_.setLayerSelected(i, i != active);
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1910,6 +1915,7 @@ void Session::toggleLayerSelected(int i)
         doc_.setActive(next, true);
     }
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -1923,6 +1929,7 @@ void Session::selectLayerRange(int i, const std::vector<int>& rows)
     doc_.setActive(active); // repart d'une sélection vide
     for (auto k = std::min(a, b); k <= std::max(a, b); ++k) doc_.setLayerSelected(*k, *k != active);
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
 }
 
@@ -4054,6 +4061,7 @@ bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
     doc_.setActive(hits.front());
     for (int i : all) doc_.setLayerSelected(i, i != hits.front());
     editingMask_ = false;
+    history_.updateTarget(doc_);
     emit layersChanged();
     return true;
 }

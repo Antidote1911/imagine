@@ -42,6 +42,8 @@ public:
     void updateLayers(const Document& before, const Document& made);
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
     void updateGroupView(const Document& doc);
+    // Choisir des calques ne fait pas d'étape : l'état courant prend ce choix, qu'annuler l'étape suivante rend (PhotoCraft #1356)
+    void updateTarget(const Document& doc);
     // Montage : la tête de lecture et les réglages ne font pas d'étape (PhotoCraft) ; l'état courant prend le document,
     // les états rétablissables restent.
     void updateTimeline(const Document& doc);
@@ -225,6 +227,7 @@ public:
     bool takeUnreadable() { return std::exchange(unreadable_, false); }
 
 private:
+    void updateView(const Document& doc, bool groups);
     // Change dès qu'un état naît, disparaît, est copié ou remplacé : un compte fait avant ne vaut plus. Rien d'autre ne change les
     // tuiles d'un état
     struct Stamp {
