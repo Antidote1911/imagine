@@ -14,6 +14,7 @@
 #include "theme.h"
 #include "paintcursors.h"
 #include "colordialogs.h"
+#include "channeldialogs.h"
 #include "colorrangedialog.h"
 #include "core/camerasettings.h"
 #include "core/dynamicmask.h"
@@ -16054,6 +16055,36 @@ private slots:
         QCOMPARE(next(list({"Alpha 99999999999999999999999", "Alpha 2"})), QStringLiteral("Alpha 3"));
         QCOMPARE(next(list({"Alpha 18446744073709551614"})), QStringLiteral("Alpha 18446744073709551615"));
         QCOMPARE(next(list({"Alpha 18446744073709551615", "Alpha 1"})), QStringLiteral("Alpha 2")); // au bout des nombres : le plus petit libre
+    }
+
+    // Le sélecteur de l'encre d'un ton direct porte son nom (PhotoCraft #32133)
+    void spotColorPickerTitle()
+    {
+        const auto title = [](auto ask, bool spot, bool choose) {
+            QString out;
+            QTimer::singleShot(0, qApp, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                if (choose) dlg->findChild<QRadioButton*>(QStringLiteral("spotColor"))->click();
+                QTimer::singleShot(0, qApp, [&] {
+                    if (auto* picker = qobject_cast<QDialog*>(QApplication::activeModalWidget()); picker != dlg) {
+                        out = picker->windowTitle();
+                        picker->reject();
+                    }
+                });
+                dlg->findChild<QToolButton*>(QStringLiteral("channelColor"))->click();
+                dlg->reject();
+            });
+            img::AlphaChannel c;
+            c.spot = spot;
+            ask(nullptr, c);
+            return out;
+        };
+        const QString ink = QStringLiteral("Sélecteur de couleurs (ton direct)"), plain = QStringLiteral("Sélecteur de couleurs");
+        QCOMPARE(title(askNewSpotChannel, false, false), ink);
+        QCOMPARE(title(askChannelOptions, true, false), ink);
+        QCOMPARE(title(askNewChannel, false, false), plain);
+        QCOMPARE(title(askChannelOptions, false, true), plain); // Ton direct choisi, pas encore validé
     }
 
     // Un « Alpha N » tapé, ou un nom effacé, donne le nom automatique ; un autre nom reste (PhotoCraft #31187)

@@ -177,6 +177,7 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     auto* colorBox = new QGroupBox(newSpot ? QObject::tr("Caractéristiques de l'encre") : QObject::tr("Couleur"));
     auto* ch = new QHBoxLayout(colorBox);
     auto* swatch = new QToolButton;
+    swatch->setObjectName(QStringLiteral("channelColor"));
     swatch->setIconSize({36, 18});
     const auto paint = [swatch, &out] {
         QPixmap pm(36, 18);
@@ -188,7 +189,9 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     };
     paint();
     QObject::connect(swatch, &QToolButton::clicked, &dlg, [&] {
-        const QColor c = ColorPickerDialog::getColor(QColor::fromRgbF(out.color[0], out.color[1], out.color[2]), &dlg, QObject::tr("Sélecteur de couleurs"));
+        const QColor c = ColorPickerDialog::getColor(QColor::fromRgbF(out.color[0], out.color[1], out.color[2]), &dlg,
+                                                    // Une couche alpha garde ce titre, même avec Ton direct choisi (PhotoCraft #32133)
+                                                    newSpot || start.spot ? QObject::tr("Sélecteur de couleurs (ton direct)") : QObject::tr("Sélecteur de couleurs"));
         if (!c.isValid()) return;
         out.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
         paint();

@@ -27088,6 +27088,10 @@ Do you want to continue?</translation>
         <source>Dernière carte lue</source>
         <translation>Last depth map read</translation>
     </message>
+    <message>
+        <source>Sélecteur de couleurs (ton direct)</source>
+        <translation>Color Picker (Spot Color)</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
