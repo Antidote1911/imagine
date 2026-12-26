@@ -202,13 +202,36 @@ void CanvasWidget::shapeBoxDrag(QPointF pos, Qt::KeyboardModifiers mods)
         update();
         return;
     }
+    if (d.box.line) { // une extrémité ne change que la longueur du trait ; Alt garde son milieu (PhotoCraft #33235)
+        const img::LiveShape& line = *d.box.line;
+        const bool end = d.part == lineEndPart(line.to, line.from);
+        const auto& held = end ? line.to : line.from;
+        const QPointF from(line.from[0], line.from[1]), axis = QPointF(line.to[0], line.to[1]) - from;
+        const QPointF to = QPointF(held[0], held[1]) + (at - d.press);
+        QPointF on = from + axis * (QPointF::dotProduct(to - from, axis) / QPointF::dotProduct(axis, axis));
+        if (extras_.snap && !(mods & Qt::ControlModifier)) { // là où le trait croise un repère proche
+            std::optional<QPointF> best;
+            for (const bool vertical : {true, false}) {
+                const double step = vertical ? axis.x() : axis.y(), here = vertical ? on.x() : on.y();
+                const auto t = std::abs(step) > 1e-9 ? snapValue(here, vertical, SnapAll) : std::nullopt;
+                if (!t) continue;
+                const QPointF crossing = on + axis * ((*t - here) / step);
+                const double away = QLineF(on, crossing).length();
+                if (away * zoom_ <= kReach && (!best || away < QLineF(on, *best).length())) best = crossing;
+            }
+            on = best.value_or(on);
+        }
+        d.line = img::lineEndDragged(line, end, {on.x(), on.y()}, alt);
+        update();
+        return;
+    }
     // Un côté étire son axe ; Alt : autour du centre. Le coin d'un seul calque de forme suit le pointeur, Maj garde les
-    // proportions (PhotoCraft #33299) ; celui de plusieurs calques ou d'un trait les garde toujours, le long de sa diagonale
+    // proportions (PhotoCraft #33299) ; celui de plusieurs calques les garde toujours, le long de sa diagonale
     const QRectF& b = d.box.bounds;
     const QPointF h = boxHandle(b, d.part), a = alt ? b.center() : boxHandle(b, (d.part + 4) % 8), v = h - a;
     const bool snaps = extras_.snap && !(mods & Qt::ControlModifier);
     double sx = 1, sy = 1;
-    if (d.part % 2 == 0 && d.box.layers.size() == 1 && !d.box.line && !(mods & Qt::ShiftModifier)) {
+    if (d.part % 2 == 0 && d.box.layers.size() == 1 && !(mods & Qt::ShiftModifier)) {
         const QPointF to = h + (at - d.press);
         const auto stretch = [&](double from, double span, double value, bool vertical) {
             if (std::abs(span) < 1e-9) return 1.0;
@@ -253,6 +276,8 @@ void CanvasWidget::shapeBoxRelease()
         for (const auto& s : d.shapes)
             if (!(s.now == s.was)) edits.emplace_back(s.layer, s.now);
         if (!session_->editShapeCorners(edits)) emit message(tr("Impossible de modifier la forme : un calque est verrouillé."));
+    } else if (d.box.line) {
+        if (d.line && !session_->dragLineEnd(d.box.layers.front(), *d.line)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     } else if (std::abs(d.map.a - 1) > 1e-9 || std::abs(d.map.d - 1) > 1e-9) {
         if (!session_->scaleShapes(d.box.layers, d.map)) emit message(tr("Impossible de transformer le tracé : un calque est verrouillé."));
     }
@@ -355,6 +380,8 @@ void CanvasWidget::paintShapeBox(QPainter& p)
         if (shapeDrag_.part >= kCorners) {
             for (const auto& s : shapeDrag_.shapes)
                 if (!(s.now == s.was)) outline(img::livePath(s.now));
+        } else if (shapeDrag_.box.line) {
+            if (shapeDrag_.line) outline(img::livePath(*shapeDrag_.line));
         } else {
             const img::Affine m = shapeDrag_.map;
             for (int i : shapeDrag_.box.layers) {

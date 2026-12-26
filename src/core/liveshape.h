@@ -69,6 +69,10 @@ std::optional<std::array<double, 6>> lineFrameScale(const LiveShape& s, double l
 // Plus petites L et H qui gardent le trait dynamique (PhotoCraft line_frame_min_size, #23414) : avec une pointe, 1 px de
 // long et des pointes de 0,1 px ; zéro sans pointe
 std::optional<std::pair<double, double>> lineFrameMinSize(const LiveShape& s);
+// Le trait dont une extrémité (to, sinon from) est tirée vers at : il s'allonge ou se raccourcit seulement, le long de son
+// axe, l'autre extrémité en place (centred : le milieu en place). L'épaisseur et la largeur des pointes restent, leur longueur
+// suit celle du trait. Rien si l'extrémité ne bouge pas (PhotoCraft #33235)
+std::optional<LiveShape> lineEndDragged(const LiveShape& s, bool end, std::array<double, 2> at, bool centred);
 // Angle du trait en degrés, de son départ à son arrivée, positif dans le sens des aiguilles d'une montre à l'écran
 // (comme l'angle de la transformation manuelle)
 double lineAngle(const LiveShape& s);

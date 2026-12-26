@@ -22582,6 +22582,25 @@ static void testLiveShapes()
         CHECK(t && img::lineFrameSize(*t) && std::abs(img::lineFrameSize(*t)->first - 100) < 1e-9 && std::abs(t->weight - 6) < 1e-9);
         CHECK(std::abs(img::lineAngle(diag) - std::atan2(40.0, 30.0) * 180 / std::numbers::pi) < 1e-9);
         CHECK(!img::lineFrameScale(line, 0, 4) && !img::lineFrameScale(tri, 10, 10));
+        // Une extrémité tirée n'allonge que le trait, le long de son axe (PhotoCraft #33235, valeurs mesurées)
+        using P = std::array<double, 2>;
+        const P from{400, 300}, to{600, 400};
+        const double ux = 2 / std::sqrt(5.0), uy = 1 / std::sqrt(5.0);
+        const auto arrow = [&](P end, bool on, double length) { return img::liveLine(from, end, 20, false, on, 60, length, 0); };
+        const std::tuple<LiveShape, bool, P, bool, LiveShape> drags[] = {
+            {img::liveLine(from, to, 20), true, {698, 454}, false, img::liveLine(from, {700, 450}, 20)},
+            {img::liveLine(from, to, 20), false, {300, 300}, false, img::liveLine({320, 260}, to, 20)},
+            {img::liveLine(from, to, 20), true, {650, 250}, true, img::liveLine({420, 310}, {580, 390}, 20)},
+            {arrow(to, true, 40), true, {691, 461}, false, arrow({697.2, 448.6}, true, 59.44)},
+            {arrow(to, false, 10), true, {698, 454}, false, arrow({700, 450}, false, 10)},
+            {img::liveLine(from, to, 20), true, {0, 0}, false, img::liveLine(from, {400 + ux, 300 + uy}, 20)}, // au-delà de l'autre bout : 1 px
+        };
+        for (const auto& [was, end, at, alt, want] : drags) {
+            const auto got = img::lineEndDragged(was, end, at, alt);
+            CHECK(got && std::hypot(got->from[0] - want.from[0], got->from[1] - want.from[1]) < 0.05 && std::hypot(got->to[0] - want.to[0], got->to[1] - want.to[1]) < 0.05);
+            CHECK(got && got->weight == 20 && got->arrowWidth == want.arrowWidth && std::abs(got->arrowLength - want.arrowLength) < 0.05);
+            CHECK(!img::lineEndDragged(was, true, to, false) && !img::lineEndDragged(was, true, {std::nan(""), 400}, false));
+        }
     }
     const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
     {

@@ -269,6 +269,27 @@ std::optional<std::pair<double, double>> lineFrameMinSize(const LiveShape& s)
     return std::pair{f->length * std::max(1 / f->length, 0.1 / s.arrowLength), f->thickness * (0.1 / s.arrowWidth)};
 }
 
+std::optional<LiveShape> lineEndDragged(const LiveShape& s, bool end, std::array<double, 2> at, bool centred)
+{
+    const auto f = lineFrame(s);
+    if (!f) return std::nullopt;
+    const double along = (at[0] - f->from[0]) * f->u[0] + (at[1] - f->from[1]) * f->u[1];
+    const double reach = end ? along : f->length - along; // distance à l'extrémité qui reste
+    const double wanted = centred ? 2 * reach - f->length : reach;
+    if (!std::isfinite(wanted)) return std::nullopt;
+    // 1 pixel ou le minimum des pointes ; un trait déjà plus court ne raccourcit plus
+    const double shortest = std::min(std::max(lineFrameMinSize(s)->first, 1.0), f->length);
+    const double length = std::max(wanted, shortest), scale = length / f->length;
+    if (std::abs(scale - 1) < 1e-9) return std::nullopt;
+    const double first = centred ? (f->length - length) / 2 : end ? 0 : f->length - length;
+    const auto point = [&](double d) { return std::array<double, 2>{f->from[0] + f->u[0] * d, f->from[1] + f->u[1] * d}; };
+    LiveShape line = s;
+    line.from = point(first);
+    line.to = point(first + length);
+    if (s.arrows()) line.arrowLength = std::clamp(s.arrowLength * scale, 0.1, 50000.0);
+    return line;
+}
+
 namespace {
 
 struct CornerAngle {

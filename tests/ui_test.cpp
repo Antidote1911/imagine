@@ -98592,6 +98592,30 @@ private slots:
         const auto along = [&](double r) { return QPointF(corner[0].vertex.x + step.x * r, corner[0].vertex.y + step.y * r); };
         drag(along(from), along(from + 400));
         QVERIFY(live() && std::abs(live()->cornerRadius - corner[0].maxRadius()) < 1e-6);
+        // Trait dynamique avec l'outil Trait : une extrémité tirée le long de son axe, en un état ; Alt garde le milieu (#33235)
+        put(img::liveLine({100, 100}, {300, 200}, 20, false, true, 60, 40, 0));
+        w.setTool(Tool::Line);
+        for (const bool alt : {false, true}) {
+            const img::LiveShape was = *live();
+            const int state = s->history().index();
+            const QPointF end = alt ? QPointF(100, 100) : QPointF(300, 200);
+            drag(end, end + (alt ? QPointF(60, 30) : QPointF(90, 60)), alt ? Qt::AltModifier : Qt::NoModifier);
+            QVERIFY(live());
+            const auto& is = *live();
+            QVERIFY(is.weight == 20 && is.arrowWidth == 60 && s->history().index() == state + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(state + 1)), QStringLiteral("Transformer le tracé"));
+            QVERIFY(std::abs((is.to[0] - is.from[0]) - 2 * (is.to[1] - is.from[1])) < 1e-6);
+            QVERIFY(std::abs(is.arrowLength / was.arrowLength - (is.to[0] - is.from[0]) / (was.to[0] - was.from[0])) < 1e-6);
+            if (alt) QVERIFY(std::abs(is.from[0] - 160) < 1e-6 && std::abs(is.from[0] + is.to[0] - was.from[0] - was.to[0]) < 1e-6);
+            else QVERIFY(is.from == was.from && std::abs(is.to[0] - 396) < 1e-6);
+        }
+        s->setLayerLocks(0, img::LockPosition);
+        {
+            const img::LiveShape was = *live();
+            drag(QPointF(was.to[0], was.to[1]), QPointF(was.to[0] + 40, was.to[1] + 20));
+            QVERIFY(*live() == was);
+        }
+        w.setTool(Tool::PathSelection);
         // Trait à pointes : une taille sous le minimum est refusée avec sa raison (#23414)
         put(img::liveLine({100, 100}, {200, 100}, 4, false, true, 20, 30, 10));
         const int line = s->history().index();

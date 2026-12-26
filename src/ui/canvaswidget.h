@@ -755,6 +755,7 @@ private:
         QPointF press, screen;
         ShapeBox box;
         img::Affine map;
+        std::optional<img::LiveShape> line; // le trait dont une extrémité est tirée ; vide : inchangé
         CornerWidget grabbed;
         std::vector<Shape> shapes;
         double radius = 0;

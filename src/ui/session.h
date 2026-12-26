@@ -985,6 +985,7 @@ public:
     QString lineSizeRefusal(int layer, double length, double thickness) const;
     // Cadre et pastilles de rayon sur l'image : un état pour toutes les formes. Faux si un calque est verrouillé
     bool scaleShapes(const std::vector<int>& layers, const img::Affine& m);
+    bool dragLineEnd(int layer, const img::LiveShape& line); // outil Trait : une extrémité tirée le long du trait
     bool editShapeCorners(const std::vector<std::pair<int, img::LiveShape>>& edits);
     bool canFlipLine() const;
     void flipLine(img::Turn turn);

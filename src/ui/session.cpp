@@ -11148,6 +11148,18 @@ bool Session::scaleShapes(const std::vector<int>& layers, const img::Affine& m)
     return true;
 }
 
+bool Session::dragLineEnd(int i, const img::LiveShape& line)
+{
+    img::Layer& l = doc_.layer(i);
+    if (!l.shape || !l.vmask || positionLockedByUser(l) || l.pixelsLocked()) return false;
+    img::setLiveShape(*l.vmask, line);
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit layersChanged();
+    commit(tr("Transformer le tracé"));
+    return true;
+}
+
 bool Session::editShapeCorners(const std::vector<std::pair<int, img::LiveShape>>& edits)
 {
     if (edits.empty()) return true;
