@@ -155,6 +155,23 @@ QString cacheKey(const img::SmartFilter& f)
 
 } // namespace
 
+// Un calque masqué ne se modifie pas sans être vu : Couper, Effacer, Remplir, Contour et les filtres sont grisés, quel que
+// soit le calque ; Copier reste, et Convertir pour les filtres dynamiques, qui ne fait que l'envelopper (PhotoCraft
+// #10476, #27088). Flamme, Cadre et Arbre dessinent sur leur propre calque
+void MainWindow::greyHiddenLayer()
+{
+    const Session* s = currentSession();
+    if (!s || !s->hiddenForEdits()) return;
+    for (const char* id : {"edit.cut", "edit.fill", "edit.stroke"}) commands_[QLatin1String(id)]->setEnabled(false);
+    // Suppr vise aussi une note ou un tracé
+    if (!(tools_.tool == Tool::Note && s->selectedNote() >= 0) && !currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(false);
+    for (const auto& [id, action] : commands_.asKeyValueRange())
+        if (id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.convertForSmartFilters") && !drawsArt(id)) action->setEnabled(false);
+    for (QAction* a : std::as_const(pluginActions_)) a->setEnabled(false);
+    for (QAction* a : std::as_const(galleryMenuItems_))
+        if (a->property("galleryEffect").toBool()) a->setEnabled(false);
+}
+
 bool MainWindow::filterTakesText(const QString& id) const
 {
     if (!id.startsWith(QLatin1String("filter.")) || id == QLatin1String("filter.convertForSmartFilters")) return false;

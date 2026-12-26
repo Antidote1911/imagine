@@ -409,6 +409,7 @@ private:
     void watchTextKeys(CanvasWidget* canvas);
     void greyLayerMenu();
     void greyByMode();
+    void greyHiddenLayer();
     void updateTabTitle(CanvasWidget* canvas);
     void updateStatus();
     void placeStatusBars(); // une barre d'état dans chaque cadre d'une mosaïque (PhotoCraft #28304)
@@ -649,7 +650,7 @@ private:
     bool settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
     void transformStateChanged();
     void fillWith(const QColor& color);
-    bool canPaint(Session* s);
+    bool canPaint(Session* s, bool edits = false); // edits : Couper, Effacer, Remplir et Contour, que seul l'œil du calque retient
     bool askRasterize(const QString& question);
     QString strokePathRefusal(const Session* s) const;
     bool canTransform(Session* s, bool again = false, int mode = 0); // sinon, dit pourquoi ; again : Transformer à nouveau

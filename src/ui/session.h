@@ -1562,6 +1562,10 @@ public:
     // déformation, de ses masques non plus ; une couche alpha ou le masque rapide se transforme à sa place (PhotoCraft
     // #25418, #28115). Texte, forme, remplissage, groupe et calque que seul son groupe masque ne sont pas concernés
     bool hiddenForTransform() const;
+    // Le calque visé a son propre œil fermé : Couper, Effacer, Remplir, Contour et les filtres le refusent, son masque
+    // compris ; un calque que seul son groupe masque les prend (PhotoCraft #10476, #27088). Une couche alpha ou le mode
+    // Masque est modifié à sa place. Copier lit ses pixels
+    bool hiddenForEdits() const { return alphaTarget() < 0 && doc_.hasActive() && !doc_.activeLayer()->visible; }
     // Édition › Transformation est grisé par un verrou plutôt que refusé par une alerte : un objet dynamique seul, ou un
     // calque de pixels limité par la sélection, même parmi d'autres ; ownMask : le masque visé suit sa propre règle
     bool transformGreyed(bool ownMask = true) const;

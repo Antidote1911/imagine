@@ -1263,7 +1263,7 @@ void MainWindow::createBars()
     // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
     key("Ctrl+Alt+Backspace", [this] {
         Session* s = currentSession();
-        if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
+        if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
         if (const QString why = s->fillHistory({}, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
     });
     // « \ » : le masque de fusion du calque actif en surimpression, ou l'image (Photoshop)
@@ -2834,7 +2834,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  else s->deletePath(s->chosenPath(), tr("Supprimer la sélection"));
                  return;
              }
-             if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toToolColor(tools_.background)));
+             if (s && !currentCanvas()->isStroking() && canPaint(s, true)) s->clearSelected(tr("Effacer"), s->docColor(toToolColor(tools_.background)));
          }}},
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
         {QStringLiteral("edit.contentAwareFill"), {[this] {
@@ -8129,9 +8129,13 @@ bool MainWindow::askRasterize(const QString& question)
     return box.clickedButton() == box.button(QMessageBox::Ok);
 }
 
-bool MainWindow::canPaint(Session* s)
+bool MainWindow::canPaint(Session* s, bool edits)
 {
     if (s->alphaTarget() >= 0) return true; // une couche alpha ou le mode Masque : le calque actif n'est pas touché (PhotoCraft edits_channel)
+    if (edits && s->hiddenForEdits()) { // dit avant de proposer de pixelliser
+        statusBar()->showMessage(tr("Le calque actif est masqué : impossible de le modifier."), 5000);
+        return false;
+    }
     const img::Layer* layer = s->doc().activeLayer();
     if (layer && layer->text && !s->editingMask()) {
         // Comme dans Photoshop : le texte doit devenir des pixels avant d'être peint
@@ -8153,7 +8157,7 @@ bool MainWindow::canPaint(Session* s)
                                      .arg(QString::fromStdString(layer->name)));
         return false;
     }
-    if (!layer || !s->doc().shown(s->doc().active())) {
+    if (!layer || (!edits && !s->doc().shown(s->doc().active()))) {
         statusBar()->showMessage(tr("Le calque actif est masqué : impossible de le modifier."), 5000);
         return false;
     }
@@ -8365,7 +8369,7 @@ bool MainWindow::pasteAsDocument()
 void MainWindow::cut()
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
+    if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
     if (!copy(false) && s->colorsTargeted()) return;
     s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)), true);
 }
@@ -8480,7 +8484,7 @@ void MainWindow::layerVia(bool cut)
 void MainWindow::fillWith(const QColor& color)
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
+    if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
     s->fill(s->docColor(toToolColor(color)), {}, tr("Remplir"));
 }
 
@@ -9755,7 +9759,7 @@ private:
 void MainWindow::strokeDialog()
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s) || !s->canStroke()) return;
+    if (!s || currentCanvas()->isStroking() || !canPaint(s, true) || !s->canStroke()) return;
     // La boîte de Photoshop : Contour (Épaisseur, Couleur), Position, Fusion
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Contour"));
@@ -9875,7 +9879,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         statusBar()->showMessage(tr("Plusieurs calques sont sélectionnés : sélectionnez-en un seul pour le remplir."), 5000);
         return;
     }
-    if (!canPaint(s)) return;
+    if (!canPaint(s, true)) return;
     using enum fillwith::FillContents;
     const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_)] {
         if (start == FillStart::AtOnce) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;
@@ -14027,7 +14031,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->setSelectedLocks(static_cast<uint8_t>(op.v[0]), static_cast<uint8_t>(op.v[1]));
         return true;
     case Kind::Stroke: {
-        if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s) || !s->canStroke()) return false;
+        if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s, true) || !s->canStroke()) return false;
         const auto color = opColor(op.text);
         img::FillOptions options;
         options.opacity = static_cast<float>(op.v[2]) / 100.0f;
@@ -14383,7 +14387,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         return true;
     }
     case Kind::Fill: {
-        if (!currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s)) return false;
+        if (!currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s, true)) return false;
         const char content = static_cast<char>(op.v[0]);
         const QColor color = fillColor(content);
         // Un motif sans nom : le motif courant, le dernier défini
@@ -14404,7 +14408,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::ScriptFill: {
         const auto fill = img::atn::scriptFill(op);
         const img::Pattern* pattern = PatternLibrary::instance().find(img::atn::parted(op.text).first);
-        if (!fill || !pattern || !currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s)) return false;
+        if (!fill || !pattern || !currentCanvas() || currentCanvas()->isStroking() || s->severalToFill() || !canPaint(s, true)) return false;
         const auto asked = static_cast<img::BlendMode>(static_cast<int>(op.v[2]));
         if (s->grayTarget() && (op.v[3] != 0 || usableMode(asked, false, false) != asked)) return false;
         img::FillOptions options;
@@ -15226,6 +15230,7 @@ void MainWindow::updateActions()
 {
     const auto last = qScopeGuard([this] {
         greyByMode();
+        greyHiddenLayer();
         greyLayerMenu();
     });
     rulerChanged();

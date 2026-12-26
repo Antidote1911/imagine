@@ -31615,6 +31615,61 @@ private slots:
         QVERIFY(!s->hiddenForTransform() && on("edit.freeTransform"));
     }
 
+    // Calque masqué : Couper, Effacer, Remplir, Contour et les filtres sont grisés et refusés, son masque visé compris ; Copier
+    // reste (PhotoCraft #10476, #27088). Un calque que seul son groupe masque se modifie
+    void hiddenLayerEdits()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(60, 60, false);
+        Session* s = c->session();
+        s->addLayer();
+        img::Document& d = s->doc();
+        const int layer = d.active();
+        d.layer(layer).pixels.fillRect({10, 10, 40, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        s->combineSelection(img::Mask::rect(60, 60, {20, 20, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        constexpr const char* ids[] = {"edit.cut", "edit.clear", "edit.fill", "edit.stroke", "filter.blur.gaussianBlur", "filter.liquify", "filter.noise.addNoise"};
+        const auto all = [&](bool want) {
+            return std::ranges::all_of(ids, [&](const char* id) {
+                if (on(id) != want) qWarning() << id << "attendu" << want;
+                return on(id) == want;
+            });
+        };
+        QVERIFY(all(true) && on("edit.copy"));
+        s->setLayerVisible(layer, false);
+        QVERIFY(all(false) && on("edit.copy") && on("filter.convertForSmartFilters"));
+        const int steps = s->history().index();
+        w.tools().foreground = Qt::blue;
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier); // Remplir avec le premier plan, sans menu
+        w.command(QStringLiteral("edit.cut"))->trigger();
+        QCOMPARE(s->history().index(), steps);
+        QCOMPARE(d.layer(layer).pixels.pixel(25, 25), (img::Rgba8{255, 0, 0, 255}));
+        // Son masque visé est refusé avec lui ; une couche alpha se modifie à la place du calque
+        s->addMask(Session::MaskKind::RevealAll);
+        s->setEditingMask(true);
+        emit s->layersChanged();
+        QVERIFY(!on("edit.fill") && !on("filter.blur.gaussianBlur"));
+        s->setEditingMask(false);
+        QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+        QVERIFY(on("edit.fill") && on("filter.blur.gaussianBlur"));
+        s->selectChannel(-1, false);
+        QVERIFY(!on("edit.fill"));
+        // Masqué par son groupe seul
+        d.layer(layer).visible = true;
+        const int group = d.groupLayers(layer, layer, "Groupe");
+        d.layer(group).visible = false;
+        s->setActiveLayer(layer);
+        s->combineSelection(img::Mask::rect(60, 60, {20, 20, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        emit s->layersChanged();
+        QVERIFY(on("edit.cut") && on("edit.fill") && on("filter.blur.gaussianBlur"));
+        QTest::keyClick(&w, Qt::Key_Backspace, Qt::AltModifier);
+        QCOMPARE(d.layer(layer).pixels.pixel(25 - d.layer(layer).x, 25 - d.layer(layer).y), (img::Rgba8{0, 0, 255, 255}));
+        s->setUnsaved(false);
+    }
+
     // La boîte entoure tout le calque, un masque qui n'en montre qu'une partie compris (PhotoCraft #28490)
     void transformBoxIgnoresMask()
     {
@@ -70058,10 +70113,15 @@ private slots:
         });
         // Un calque de pixels lit sa carte une fois : rien à refuser, lui-même compris
         s->setActiveLayer(scene.indexOf(scene.map));
+        const bool shown = s->doc().activeLayer()->visible;
+        s->doc().activeLayer()->visible = true; // masqué, il n'ouvrirait aucun filtre (PhotoCraft #27088)
+        emit s->layersChanged();
         dialog([&](QComboBox* source) {
             for (int i = 0; i < source->count(); ++i) QVERIFY2(choiceEnabled(source, i), qPrintable(source->itemText(i)));
             QVERIFY(choiceAt(source, QStringLiteral("Calque « Carte »")) > 0);
         });
+        s->doc().activeLayer()->visible = shown;
+        emit s->layersChanged();
         // Le groupe comme carte d'un troisième objet : là où le rouge de « Objet » est posé (de 60 à 90), il lit 51 pixels à gauche.
         // L'œil d'un calque du groupe compte
         s->setActiveLayer(s->doc().layerCount() - 1);
