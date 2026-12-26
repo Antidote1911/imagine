@@ -12127,6 +12127,28 @@ private slots:
         QVERIFY(d.layer(0).pixels.pixel(145, 55).r > 200);
         QVERIFY(d.selection().at(145, 55) > 0 && d.selection().at(45, 55) == 0);
         s->undo();
+        // Flèches : le contour d'un pixel, de dix avec Maj, sans les pixels ; pas quand la boîte de dépôt est posée (#33336)
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QTest::keyClick(canvas, Qt::Key_Down, Qt::ShiftModifier);
+        QVERIFY(d.selection().at(36, 60) == 0 && d.selection().at(37, 56) > 0 && d.selection().at(37, 55) == 0 && d.selection().at(54, 73) > 0);
+        QCOMPARE(d.layer(0).pixels.pixel(45, 55).r, 250);
+        s->undo();
+        w.tools().patch.transformOnDrop = true;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(45, 55));
+        QTest::mouseMove(canvas, at(80, 55));
+        // Maj pendant le glisser : l'axe le plus long seul (#33331)
+        QTest::mouseMove(canvas, at(145, 75), 0);
+        QTest::keyPress(canvas, Qt::Key_Shift, Qt::ShiftModifier);
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::ShiftModifier, at(145, 75));
+        QTest::keyRelease(canvas, Qt::Key_Shift);
+        QVERIFY(canvas->contentMoveBoxUp());
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QVERIFY(canvas->contentMoveBoxUp());
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(d.layer(0).pixels.pixel(145, 55).r > 200 && d.layer(0).pixels.pixel(145, 75).r < 200);
+        QVERIFY(d.selection().at(145, 55) > 0 && d.selection().at(145, 75) == 0);
+        s->undo();
+        w.tools().patch.transformOnDrop = false;
         // Etendre : la tache reste aussi à sa place
         w.tools().patch.extend = true;
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(45, 55));
@@ -12179,6 +12201,7 @@ private slots:
         img::Document& d = s->doc();
         d.layer(0).pixels.fillRect({0, 0, 160, 100}, {90, 140, 90, 255});
         d.layer(0).pixels.fillRect({30, 40, 8, 8}, {250, 20, 20, 255});
+        d.layer(0).pixels.fillRect({90, 57, 8, 7}, {20, 20, 250, 255}); // la réparation l'y prendrait sans Maj
         s->notifyPixels(QRect(0, 0, 160, 100));
         s->commit(QStringLiteral("Pinceau"));
         w.setTool(Tool::Patch);
@@ -12201,8 +12224,10 @@ private slots:
         // Revenu au départ, l'aperçu rend les pixels
         QTest::mouseMove(canvas, at(34, 44));
         QTRY_VERIFY(d.layer(0).pixels.pixel(34, 44).r == 250);
-        QTest::mouseMove(canvas, at(94, 44));
-        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(94, 44));
+        QTest::mouseMove(canvas, at(94, 60));
+        QTest::keyPress(canvas, Qt::Key_Shift, Qt::ShiftModifier); // Maj : horizontal ou vertical (#12129)
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::ShiftModifier, at(94, 60));
+        QTest::keyRelease(canvas, Qt::Key_Shift);
         QCOMPARE(s->history().count(), states + 1);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Sélection de la pièce"));
         QVERIFY(std::abs(d.layer(0).pixels.pixel(34, 44).r - 90) <= 6);

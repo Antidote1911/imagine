@@ -6042,7 +6042,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         update();
         break;
     case Drag::Patch: {
-        const QPointF d = toDoc(pos) - pressDoc_;
+        QPointF d = toDoc(pos) - pressDoc_;
+        if (mods & Qt::ShiftModifier) (std::abs(d.x()) >= std::abs(d.y()) ? d.ry() : d.rx()) = 0; // horizontal ou vertical (PhotoCraft #12129, #33331)
         patchOffset_ = QPoint(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
         // Pièce : la réparation suit le pointeur (PhotoCraft patch_preview), un calcul par tour de boucle au plus
         if (tools_->tool == Tool::Patch && !tools_->patch.contentAware && !patchPreviewPending_ &&
@@ -10326,13 +10327,15 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         default: break;
         }
     }
-    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
+    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard || (drag_ == Drag::Patch && e->key() == Qt::Key_Shift)) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
         // La contrainte change sans attendre le prochain mouvement de la souris
         pointerMove(lastPos_, 1.0, e->modifiers() | (e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier));
         return;
     }
     const QPoint d = arrowDelta(e);
-    if (!d.isNull() && outlineTool() && !(e->modifiers() & Qt::ControlModifier) && session_->doc().hasSelection() && drag_ == Drag::None && !polygon_) {
+    // Déplacement basé sur le contenu aussi, sauf quand sa boîte est posée : bouger la sélection derrière elle l'abandonnerait (#33336)
+    const bool nudgesOutline = outlineTool() || (tools_->tool == Tool::ContentAwareMove && !camBox_);
+    if (!d.isNull() && nudgesOutline && !(e->modifiers() & Qt::ControlModifier) && session_->doc().hasSelection() && drag_ == Drag::None && !polygon_) {
         session_->nudge(QStringLiteral("selection"), nudgePause(), [&] {
             session_->moveOutlineTo(session_->doc().selection(), d.x(), d.y());
             session_->endMoveOutline();
@@ -10431,7 +10434,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         holdSpace(nullptr);
         return;
     }
-    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
+    if ((drag_ == Drag::Marquee || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::Gradient || drag_ == Drag::Artboard || (drag_ == Drag::Patch && e->key() == Qt::Key_Shift)) && (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt)) {
         pointerMove(lastPos_, 1.0, e->modifiers() & ~(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier));
         return;
     }
