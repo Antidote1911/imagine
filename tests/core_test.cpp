@@ -2605,7 +2605,8 @@ static void testPathExtras()
             Document named = d;
             named.paths[0].name = "D\xc3\xa9tour\xe5\xb1\xb1";
             named.paths[1].name = twice ? "D\xc3\xa8tour\xe5\xb7\x9d" : "Autre";
-            psd::File other = psd::parseFile(strictPsd(named, error));
+            const auto bytes = strictPsd(named, error); // other y lit encore
+            psd::File other = psd::parseFile(bytes);
             for (psd::Resource& r : other.resources)
                 if (r.id == 2999) r.data = std::make_shared<psd::Bytes>(psd::Bytes{7, 'D', '?', 't', 'o', 'u', 'r', '?', 0, 1, 0, 0});
             Document read;
