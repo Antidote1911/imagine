@@ -165,7 +165,10 @@ void MainWindow::greyHiddenLayer()
 {
     const Session* s = currentSession();
     if (!s || !s->hiddenForEdits()) return;
-    for (const char* id : {"edit.cut", "edit.fill", "edit.stroke"}) commands_[QLatin1String(id)]->setEnabled(false);
+    for (const char* id : {"edit.fill", "edit.stroke"}) commands_[QLatin1String(id)]->setEnabled(false);
+    // Couper vise aussi des points ou des composants de tracé
+    if ((tools_.tool != Tool::PathSelection && tools_.tool != Tool::DirectSelection) || currentCanvas()->selectedComponents().empty())
+        commands_[QStringLiteral("edit.cut")]->setEnabled(false);
     // Suppr vise aussi une note ou un tracé
     if (!(tools_.tool == Tool::Note && s->selectedNote() >= 0) && !currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(false);
     for (const auto& [id, action] : commands_.asKeyValueRange())

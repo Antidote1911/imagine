@@ -8390,6 +8390,13 @@ static std::vector<img::Subpath> readComponents(const QByteArray& bytes)
     return subs;
 }
 
+static void copyComponents(Session* s, const std::vector<int>& subs)
+{
+    auto* data = new QMimeData;
+    data->setData(QLatin1String(kPathMime), writeComponents(*s->pathAt(s->editedPath()), subs));
+    QApplication::clipboard()->setMimeData(data);
+}
+
 // Les composants choisis, quand un outil de sélection de tracé les montre
 static std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool)
 {
@@ -8449,9 +8456,7 @@ bool MainWindow::copy(bool merged)
     Session* s = currentSession();
     if (!s) return false;
     if (const std::vector<int> subs = chosenComponents(currentCanvas(), tools_.tool); !merged && !subs.empty()) {
-        auto* data = new QMimeData; // des composants de tracé choisis : eux, pas les pixels (PhotoCraft)
-        data->setData(QLatin1String(kPathMime), writeComponents(*s->pathAt(s->editedPath()), subs));
-        QApplication::clipboard()->setMimeData(data);
+        copyComponents(s, subs); // des composants de tracé choisis : eux, pas les pixels (PhotoCraft)
         return true;
     }
     QPoint origin;
@@ -8507,7 +8512,13 @@ bool MainWindow::pasteAsDocument()
 void MainWindow::cut()
 {
     Session* s = currentSession();
-    if (!s || currentCanvas()->isStroking() || !canPaint(s, true)) return;
+    if (!s || currentCanvas()->isStroking()) return;
+    // Des points ou des composants de tracé choisis : eux, pas les pixels du calque (PhotoCraft #33233)
+    if (const std::vector<int> subs = chosenComponents(currentCanvas(), tools_.tool); !subs.empty()) {
+        if (!currentCanvas()->isTransforming()) currentCanvas()->cutPathParts([&] { copyComponents(s, subs); });
+        return;
+    }
+    if (!canPaint(s, true)) return;
     if (!copy(false) && s->colorsTargeted()) return;
     s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)), true);
 }
@@ -15756,7 +15767,8 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
     // Comme dans Photoshop : couper, copier et effacer demandent une sélection
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
-    if (!chosenComponents(currentCanvas(), tools_.tool).empty()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
+    if (!chosenComponents(currentCanvas(), tools_.tool).empty())
+        for (const char* id : {"edit.cut", "edit.copy"}) commands_[QLatin1String(id)]->setEnabled(true);
     // La boîte de transformation ouverte grise Couper, Copier et Copier avec fusion (PhotoCraft #12876, #27059)
     if (s && currentCanvas()->isTransforming())
         for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged"}) commands_[QLatin1String(id)]->setEnabled(false);

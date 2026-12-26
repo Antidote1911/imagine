@@ -11267,6 +11267,45 @@ bool CanvasWidget::deleteSelectedPathParts()
     return true;
 }
 
+bool CanvasWidget::cutPathParts(const std::function<void()>& copy)
+{
+    if (!currentPath() || pathSel_.empty()) return false;
+    if (!selectedSegment().empty()) {
+        emit message(tr("La coupe d'un segment de tracé n'est pas encore possible. Sélectionnez plutôt ses points d'ancrage."));
+        return false;
+    }
+    const int target = session_->editedPath();
+    const bool layerPath = target == Session::kLayerPath;
+    if (layerPath && session_->doc().activeLayer()->pixelsLocked()) {
+        emit message(tr("Impossible de couper le tracé : le calque est verrouillé."));
+        return false;
+    }
+    img::Path after = *currentPath();
+    const std::vector<int> left = img::deleteKnotsAndSegments(after, pathSel_);
+    if (after.empty() && layerPath) {
+        emit message(tr("Impossible de couper le dernier composant d'une forme ou d'un masque vectoriel."));
+        return false;
+    }
+    if (!liveShapeEditAllowed(tr("Couper le tracé"))) return false;
+    copy();
+    dropLiveShape();
+    pathSel_.clear();
+    pathSegment_.reset();
+    penEnd(!after.empty());
+    const QString label = tr("Couper le tracé");
+    if (after.empty() && target >= 0 && session_->paths()[static_cast<size_t>(target)].work) {
+        session_->deletePath(target, label); // un tracé enregistré reste dans la liste, vide
+    } else {
+        *currentPath() = std::move(after);
+        for (const int si : left)
+            for (int ki = 0; ki < static_cast<int>(currentPath()->subpaths[static_cast<size_t>(si)].knots.size()); ++ki) pathSel_.insert({si, ki});
+        session_->pathEdited(label);
+    }
+    emit pathSelectionChanged();
+    update();
+    return true;
+}
+
 // Plume de courbure (PhotoCraft, vector/edit.rs). Conserver les tangentes des sommets déjà édités.
 // Chaque point lisse prend la direction de la corde voisine, avec une longueur propre à chaque côté.
 static void curveThrough(img::Subpath& s)

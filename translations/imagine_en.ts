@@ -4023,6 +4023,22 @@
         <source>La Gomme ne s&apos;accumule pas dans un document Multicouche : désactivez l&apos;effet d&apos;aérographe ou ciblez une seule couche.</source>
         <translation>The Eraser cannot build up in a Multichannel document: turn off the airbrush effect or target a single channel.</translation>
     </message>
+    <message>
+        <source>Couper le tracé</source>
+        <translation>Cut Path</translation>
+    </message>
+    <message>
+        <source>La coupe d&apos;un segment de tracé n&apos;est pas encore possible. Sélectionnez plutôt ses points d&apos;ancrage.</source>
+        <translation>Cutting a path segment is not available yet. Select its anchor points instead.</translation>
+    </message>
+    <message>
+        <source>Impossible de couper le tracé : le calque est verrouillé.</source>
+        <translation>Could not cut the path because the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de couper le dernier composant d&apos;une forme ou d&apos;un masque vectoriel.</source>
+        <translation>Could not cut the last component of a shape or vector mask.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>

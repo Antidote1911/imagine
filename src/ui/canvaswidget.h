@@ -210,6 +210,9 @@ public:
     // Outil Rectangle : le clic droit ouvre le menu des formes à cet endroit (PhotoCraft #27746)
     bool rectangleMenuAt(QPointF docPos) const;
     std::vector<int> selectedComponents() const;      // composants du tracé dont un point est choisi
+    // Édition › Couper : les points choisis quittent leur tracé avec leurs segments, après `copy` ; ceux qui restent des
+    // sous-tracés coupés sont choisis. Faux, avec un message, si la coupe est refusée
+    bool cutPathParts(const std::function<void()>& copy);
     void selectComponents(int first, int count);      // count composants à partir de first (collage)
     // Alignement et Disposition des tracés sur les composants choisis (voir OptionsBar::pathAlignRequested)
     bool alignSelectedSubpaths(int group, int index);

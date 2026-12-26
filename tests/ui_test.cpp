@@ -52085,6 +52085,112 @@ private slots:
         QCOMPARE(anchor(3), QPointF(260, 180));
     }
 
+    // Édition › Couper avec des points ou des composants de tracé choisis : eux, pas les pixels du calque (PhotoCraft #33233)
+    void cutPathAnchors()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({100, 60, 100, 80}, {220, 30, 30, 255});
+        s->commit(QStringLiteral("Rouge"));
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, y}).toPoint()); };
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        const auto square = [](double x, double y, double size) {
+            return img::Subpath{.closed = true, .knots = {img::Knot::corner(x, y), img::Knot::corner(x + size, y), img::Knot::corner(x + size, y + size), img::Knot::corner(x, y + size)}};
+        };
+        const auto subs = [&]() -> const std::vector<img::Subpath>& { return s->paths()[0].path.subpaths; };
+        auto* cut = w.command(QStringLiteral("edit.cut"));
+        s->newPath(QStringLiteral("T"));
+        s->pathAt(0)->subpaths = {square(50, 150, 100), {.closed = false, .knots = {img::Knot::corner(200, 150), img::Knot::corner(350, 150)}}};
+        s->pathEdited(QStringLiteral("essai"));
+        w.setTool(Tool::DirectSelection);
+        const img::Path before = s->paths()[0].path;
+        const auto image = s->render();
+        const int step = s->history().index();
+        click(150, 150);
+        QVERIFY(cut->isEnabled());
+        cut->trigger();
+        QCOMPARE(label(), QStringLiteral("Couper le tracé"));
+        QCOMPARE(s->history().index(), step + 1);
+        QVERIFY(subs().size() == 2 && !subs()[0].closed && subs()[0].knots.size() == 3 && subs()[0].knots[0].anchor.y == 250 && subs()[1] == before.subpaths[1]);
+        QCOMPARE(s->render(), image);
+        // Ce qui reste du sous-tracé coupé est choisi : une seconde coupe l'enlève
+        QCOMPARE(canvas->pathSelection().size(), size_t(3));
+        cut->trigger();
+        QVERIFY(subs().size() == 1 && subs()[0] == before.subpaths[1]);
+        s->undo();
+        s->undo();
+        QVERIFY(s->paths()[0].path == before);
+        // Le composant touché est dans le presse-papiers, en entier
+        click(150, 150);
+        cut->trigger();
+        click(20, 280);
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        QVERIFY(subs().size() == 3 && subs().back().closed && subs().back().knots.size() == 4);
+        s->undo();
+        s->undo();
+        // Un segment : refusé, avec la raison
+        QSignalSpy told(canvas, &CanvasWidget::message);
+        click(100, 150);
+        const int still = s->history().index();
+        cut->trigger();
+        QVERIFY(s->paths()[0].path == before && s->history().index() == still && told.count() == 1);
+        // Un tracé enregistré reste dans la liste, vide ; celui de travail s'en va
+        w.setTool(Tool::PathSelection);
+        canvas->selectComponents(0, 2);
+        cut->trigger();
+        QVERIFY(s->paths().size() == 1 && subs().empty());
+        s->undo();
+        s->doc().paths[0].work = true;
+        s->setActivePath(0);
+        canvas->selectComponents(0, 2);
+        cut->trigger();
+        QVERIFY(s->paths().empty());
+        QCOMPARE(label(), QStringLiteral("Couper le tracé"));
+        s->undo();
+        // Aucun point choisi : les pixels, comme avant
+        canvas->selectComponents(0, 0);
+        s->setActivePath(-1);
+        s->selectMask(img::Mask::rect(400, 300, {100, 60, 50, 80}), QStringLiteral("Rectangle"));
+        cut->trigger();
+        QCOMPARE(label(), QStringLiteral("Couper"));
+        s->undo();
+        s->deselect();
+        // Une forme dynamique demande d'abord, et garde son dernier composant ; verrouillée, elle ne change pas
+        QSettings().remove(QStringLiteral("dialogs/liveShapeToPathSkip"));
+        img::VectorMask live;
+        img::setLiveShape(live, img::liveRect(50, 150, 100, 100, {}));
+        s->newShapeLayer(live.path, {0, 0, 255, 255}, QStringLiteral("Forme"));
+        img::setLiveShape(*s->doc().activeLayer()->vmask, img::liveRect(50, 150, 100, 100, {}));
+        const auto shape = [&]() -> const img::VectorMask& { return *s->doc().activeLayer()->vmask; };
+        w.setTool(Tool::DirectSelection);
+        int asked = 0;
+        const auto cutAnswering = [&](QMessageBox::StandardButton answer) {
+            QTimer::singleShot(0, &w, [&asked, answer] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) ++asked, box->button(answer)->click();
+            });
+            cut->trigger();
+            QApplication::processEvents();
+        };
+        click(150, 150);
+        cutAnswering(QMessageBox::No);
+        QVERIFY(asked == 1 && shape().live && shape().path.subpaths[0].knots.size() == 4);
+        cutAnswering(QMessageBox::Yes);
+        QVERIFY(asked == 2 && !shape().live && shape().path.subpaths[0].knots.size() == 3 && !shape().path.subpaths[0].closed);
+        cutAnswering(QMessageBox::Yes);
+        QVERIFY(asked == 2 && shape().path.subpaths[0].knots.size() == 3);
+        s->undo();
+        s->setLayerLocks(s->doc().active(), img::LockAll);
+        canvas->selectComponents(0, 1);
+        cutAnswering(QMessageBox::Yes);
+        QVERIFY(asked == 2 && shape().path.subpaths[0].knots.size() == 4);
+        s->setUnsaved(false);
+    }
+
     // Plume de courbure : un clic choisit le bout d'un tracé ouvert, le suivant le continue ; les points repris gardent leurs
     // tangentes (PhotoCraft #10726, the_curvature_pen_carries_on_an_open_path)
     void curvaturePenResumesOpenPath()
