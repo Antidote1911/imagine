@@ -5,6 +5,7 @@
 #include "core/vibrancetables.h"
 #include "core/copyfile.h"
 #include "core/memory.h"
+#include "core/drives.h"
 #include "core/tilescratch.h"
 #include "core/xmp.h"
 #include "core/frequency.h"
@@ -36953,6 +36954,37 @@ static long memoryKb(const char* field)
 }
 
 // Fichier d'échange (tilescratch.h) : le bloc LZ4, les places du fichier, son effacement, les limites du disque
+// Les disques de l'ordinateur (PhotoCraft #25980)
+static void testDrives()
+{
+    using namespace img;
+    namespace fs = std::filesystem;
+    const auto mounts = blockMounts("22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw\n"
+                                    "23 22 0:5 / /dev rw shared:2 - devtmpfs udev rw\n"
+                                    "24 22 0:30 / /tmp rw shared:3 - tmpfs tmpfs rw\n"
+                                    "25 22 7:1 / /snap/core/1 ro shared:4 - squashfs /dev/loop1 ro\n"
+                                    "26 22 11:0 / /media/disc ro shared:5 - iso9660 /dev/sr0 ro\n"
+                                    "27 22 0:40 / /mnt/share rw shared:6 - nfs4 server:/export rw\n"
+                                    "28 22 8:17 / /mnt/big\\040disk rw shared:7 - ext4 /dev/sdb1 rw\n"
+                                    "29 22 8:17 / /mnt/again rw shared:7 - ext4 /dev/sdb1 rw\n"
+                                    "30 22 8:33 /home/u /home/u rw shared:8 - xfs /dev/sdc1 rw\n"
+                                    "une ligne sans montage\n");
+    CHECK(mounts.size() == 2 && mounts[0].first == "/" && mounts[1].first == "/mnt/big disk" && mounts[1].second == "/dev/sdb1");
+
+    const fs::path temp = fs::temp_directory_path();
+    std::vector<fs::path> stored{temp, temp / "absent", temp / "absent" / kScratchFolder};
+#ifndef _WIN32
+    stored.push_back(fs::path("/mnt/imagine-essai-absent") / kScratchFolder); // seul un disque peut manquer
+#endif
+    const DriveSurvey found = surveyDrives(temp, stored);
+    CHECK(std::count_if(found.drives.begin(), found.drives.end(), [](const Drive& d) { return d.startup; }) == 1);
+    CHECK(std::all_of(found.drives.begin(), found.drives.end(), [](const Drive& d) { return d.free > 0 && fs::is_directory(d.root) && (d.startup || !d.usesTemp); }));
+    CHECK(found.missing.size() == stored.size() && !found.missing[0] && !found.missing[1] && !found.missing[2]);
+#ifndef _WIN32
+    CHECK(found.missing[3]);
+#endif
+}
+
 static void testScratchFile()
 {
     using namespace img;
@@ -49916,6 +49948,7 @@ static void testFrequencySeparation()
     X(testPsdStreamed) \
     X(testFilesByBands) \
     X(testCopyFile) \
+    X(testDrives) \
     X(testScratchFile) \
     X(testHistoryScratch) \
     X(testStoredHistory) \

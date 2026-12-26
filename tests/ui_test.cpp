@@ -52,6 +52,7 @@
 #include "recovery.h"
 #include "diskwatch.h"
 #include "scratchdisk.h"
+#include "scratchtable.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
 #include <QColorSpace>
@@ -86000,6 +86001,9 @@ private slots:
         const auto forget = qScopeGuard([] {
             for (const char* k : {"prefs/scratchDisks", "prefs/scratchLimitMb", "prefs/memoryPercent"}) QSettings().remove(QLatin1String(k));
         });
+        // Un ordinateur dont on ne sait rien : la table montre les dossiers seuls
+        const auto survey = std::exchange(ScratchTable::survey, [](const auto&, const auto&) { return img::DriveSurvey{}; });
+        const auto restore = qScopeGuard([&] { ScratchTable::survey = survey; });
         MainWindow w;
         const auto with = [&](const char* page, const std::function<void(QDialog*)>& work) {
             QTimer::singleShot(0, &w, [&] {
@@ -86013,11 +86017,11 @@ private slots:
         QVERIFY(!ScratchDisk::systemFolder().isEmpty());
         QCOMPARE(ScratchDisk::foldersOf(Preferences::load()), QStringList{ScratchDisk::systemFolder()});
         with("edit.preferences.scratchDisks", [](QDialog* dlg) {
-            auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
+            auto* disks = dlg->findChild<ScratchTable*>();
             QVERIFY(disks && disks->isVisible());
-            QCOMPARE(disks->count(), 1);
-            disks->item(0)->setCheckState(Qt::Unchecked);
-            QCOMPARE(disks->item(0)->checkState(), Qt::Checked); // il en faut un
+            QCOMPARE(disks->topLevelItemCount(), 1);
+            disks->topLevelItem(0)->setCheckState(ScratchTable::Active, Qt::Unchecked);
+            QCOMPARE(disks->topLevelItem(0)->checkState(ScratchTable::Active), Qt::Checked); // il en faut un
             auto* limit = dlg->findChild<QSpinBox*>(QStringLiteral("scratchLimit"));
             QCOMPARE(limit->value(), 0);
             limit->setValue(4096);
@@ -86034,12 +86038,12 @@ private slots:
         QTimer::singleShot(0, &again, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
-            auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
-            QCOMPARE(disks->count(), 2);
-            disks->setCurrentRow(1);
+            auto* disks = dlg->findChild<ScratchTable*>();
+            QCOMPARE(disks->topLevelItemCount(), 2);
+            disks->setCurrentItem(disks->topLevelItem(1));
             dlg->findChild<QToolButton*>(QStringLiteral("scratchUp"))->click();
-            QVERIFY(disks->currentRow() == 0 && disks->item(0)->text() == QStringLiteral("/data/échange"));
-            disks->item(1)->setCheckState(Qt::Unchecked);
+            QVERIFY(disks->currentItem() == disks->topLevelItem(0) && disks->topLevelItem(0)->text(ScratchTable::Disk) == QStringLiteral("/data/échange"));
+            disks->topLevelItem(1)->setCheckState(ScratchTable::Active, Qt::Unchecked);
             dlg->accept();
         });
         again.command(QStringLiteral("edit.preferences.scratchDisks"))->trigger();
@@ -86053,9 +86057,9 @@ private slots:
                 QVERIFY(dlg);
                 const auto closed = qScopeGuard([dlg, ok] { ok ? dlg->accept() : dlg->reject(); });
                 QCOMPARE(dlg->objectName(), QStringLiteral("scratchDiskPreferences"));
-                auto* disks = dlg->findChild<QListWidget*>(QStringLiteral("scratchDisks"));
-                QCOMPARE(disks->count(), 2);
-                disks->item(1)->setCheckState(Qt::Checked);
+                auto* disks = dlg->findChild<ScratchTable*>();
+                QCOMPARE(disks->topLevelItemCount(), 2);
+                disks->topLevelItem(1)->setCheckState(ScratchTable::Active, Qt::Checked);
                 if (const QString to = qEnvironmentVariable("IMAGINE_CAPTURES"); !to.isEmpty()) dlg->grab().save(to + QStringLiteral("/disques-lancement.png"));
             });
             again.askScratchDisks();
@@ -86067,6 +86071,125 @@ private slots:
         QVERIFY(launchkeys::supported(QStringLiteral("xcb"), false) && launchkeys::supported(QStringLiteral("windows"), false));
         QVERIFY(!launchkeys::supported(QStringLiteral("xcb"), true) && !launchkeys::supported(QStringLiteral("wayland"), true));
         QVERIFY(!launchkeys::ctrlAltHeld()); // la plateforme des essais n'en sait rien
+    }
+
+    // La table des disques de l'ordinateur (PhotoCraft #25980)
+    void scratchDrives()
+    {
+        using Folders = QList<Preferences::ScratchFolder>;
+        const QString temp = Preferences::kSystemTemp, c = QStringLiteral("/c"), d = QStringLiteral("/d"), e = QStringLiteral("/e");
+        const auto own = [](const QString& root) { return root + QStringLiteral("/Imagine Scratch"); };
+        QStringList gone;
+        bool tempOnStartup = true;
+        const auto survey = std::exchange(ScratchTable::survey, [&](const auto&, const std::vector<std::filesystem::path>& stored) {
+            constexpr uint64_t gb = 1u << 30;
+            img::DriveSurvey out{{{"/c", 10 * gb + gb / 2, true, tempOnStartup}, {"/d", 875 * gb, false, false}, {"/e", 3 * gb, false, false}}, {}};
+            for (const auto& p : stored) out.missing.push_back(gone.contains(QString::fromStdU16String(p.generic_u16string())));
+            return out;
+        });
+        const auto restore = qScopeGuard([&] { ScratchTable::survey = survey; });
+        const auto row = [](const ScratchTable& t, const QString& name) {
+            for (int i = 0; i < t.topLevelItemCount(); ++i)
+                if (QDir::fromNativeSeparators(t.topLevelItem(i)->text(ScratchTable::Disk)) == name) return t.topLevelItem(i);
+            return static_cast<QTreeWidgetItem*>(nullptr);
+        };
+        const auto order = [](const ScratchTable& t) {
+            QStringList out;
+            for (int i = 0; i < t.topLevelItemCount(); ++i) out << QDir::fromNativeSeparators(t.topLevelItem(i)->text(ScratchTable::Disk));
+            return out;
+        };
+        const auto on = [&](const ScratchTable& t, const QString& name) { return row(t, name)->checkState(ScratchTable::Active) == Qt::Checked; };
+        const auto tick = [&](ScratchTable& t, const QString& name) {
+            t.resize(600, 260);
+            t.show();
+            const QRect cell = t.visualRect(t.model()->index(t.indexOfTopLevelItem(row(t, name)), ScratchTable::Active));
+            QStyleOptionViewItem o;
+            o.initFrom(&t);
+            o.rect = cell;
+            o.features = QStyleOptionViewItem::HasCheckIndicator;
+            QTest::mouseClick(t.viewport(), Qt::LeftButton, {}, t.style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &o, &t).center());
+        };
+        const auto active = [](const ScratchTable& t) {
+            QStringList out;
+            for (const auto& f : t.folders())
+                if (f.on) out << f.path;
+            return out;
+        };
+
+        { // les réglages de départ : tous les disques, celui du système coché
+            ScratchTable t(Preferences().scratchFolders);
+            QCOMPARE(order(t), (QStringList{c, d, e}));
+            QVERIFY(on(t, c) && !on(t, d) && !on(t, e));
+            QCOMPARE(t.headerItem()->text(ScratchTable::Free), QStringLiteral("Espace disponible"));
+            QCOMPARE(row(t, c)->text(ScratchTable::Free), QLocale().toString(10.5, 'f', 2) + QStringLiteral(" Go"));
+            QCOMPARE(row(t, c)->text(ScratchTable::Information), QStringLiteral("Démarrage"));
+            QVERIFY(row(t, d)->text(ScratchTable::Information).isEmpty() && row(t, e)->text(ScratchTable::Rank) == QStringLiteral("3"));
+            QCOMPARE(t.folders(), Preferences().scratchFolders); // rien n'a changé : rien ne s'ajoute
+            tick(t, c);
+            QVERIFY(on(t, c)); // il en faut un
+            tick(t, d);
+            QCOMPARE(active(t), (QStringList{temp, own(d)}));
+            if (const QString to = qEnvironmentVariable("IMAGINE_CAPTURES"); !to.isEmpty()) t.grab().save(to + QStringLiteral("/disques.png"));
+            // La case d'un disque décoché se voit
+            const QImage cell = t.viewport()->grab(t.visualRect(t.model()->index(2, ScratchTable::Active))).toImage();
+            const QColor back = t.palette().color(QPalette::Base);
+            int marks = 0;
+            for (int y = 0; y < cell.height(); ++y)
+                for (int x = 0; x < cell.width(); ++x) marks += std::abs(cell.pixelColor(x, y).lightness() - back.lightness()) > 60;
+            QVERIFY2(marks > 20, qPrintable(QString::number(marks)));
+            // Le disque choisi monte ; décoché, il garde sa ligne, puis la perd à la prochaine ouverture
+            t.setCurrentItem(row(t, e));
+            tick(t, e);
+            t.move(-1);
+            t.move(-1);
+            t.move(-1);
+            QCOMPARE(order(t), (QStringList{e, c, d}));
+            QCOMPARE(active(t), (QStringList{own(e), temp, own(d)}));
+            QCOMPARE(ScratchTable(t.folders()).folders(), t.folders());
+            tick(t, e);
+            QCOMPARE(order(t), (QStringList{e, c, d}));
+            QCOMPARE(order(ScratchTable(t.folders())), (QStringList{c, d, e}));
+        }
+        { // les disques cochés d'abord, dans leur ordre ; « Démarrage » dit ce qui servait à l'ouverture
+            ScratchTable t(Folders{{temp, false}, {own(e), true}, {own(d), true}});
+            QCOMPARE(order(t), (QStringList{e, d, c}));
+            tick(t, c);
+            QVERIFY(on(t, c) && row(t, c)->text(ScratchTable::Information).isEmpty());
+        }
+        { // un disque absent est gardé sans être montré, et sert après les autres
+            gone = {own(QStringLiteral("/gone"))};
+            ScratchTable t(Folders{{gone[0], true}, {temp, true}});
+            QCOMPARE(order(t), (QStringList{c, d, e}));
+            tick(t, c);
+            QVERIFY(on(t, c)); // le disque absent ne compte pas
+            tick(t, d);
+            QCOMPARE(active(t), (QStringList{temp, own(d), gone[0]}));
+            gone.clear();
+        }
+        { // un dossier de l'utilisateur garde sa place dans l'ordre
+            ScratchTable t(Folders{{QStringLiteral("/mine"), true}, {temp, true}});
+            QCOMPARE(order(t), (QStringList{QStringLiteral("/mine"), c, d, e}));
+            t.setCurrentItem(t.topLevelItem(0));
+            t.move(1);
+            QCOMPARE(active(t), (QStringList{temp, QStringLiteral("/mine")}));
+            t.add(QStringLiteral("/autre"));
+            QCOMPARE(active(t), (QStringList{temp, QStringLiteral("/mine"), QStringLiteral("/autre")}));
+        }
+        { // deux entrées pour un disque : décoché, il l'est des deux
+            ScratchTable t(Folders{{d, true}, {temp, true}, {own(d), true}});
+            QCOMPARE(order(t), (QStringList{d, c, own(d), e}));
+            tick(t, d);
+            QCOMPARE(active(t), QStringList{temp});
+            ScratchTable only(Folders{{d, true}, {own(d), true}});
+            tick(only, d);
+            QCOMPARE(active(only), (QStringList{d, own(d)}));
+        }
+        { // le dossier temporaire est ailleurs : le disque du système a le sien
+            tempOnStartup = false;
+            ScratchTable t(Folders{{own(d), true}});
+            tick(t, c);
+            QCOMPARE(active(t), (QStringList{own(d), own(c)}));
+        }
     }
 
     // Copies de secours (src/ui/recovery.h) : le dossier, ses verrous, ce qui se relit et ce qui reste

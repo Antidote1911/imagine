@@ -21089,6 +21089,30 @@ Do you want to continue?</translation>
         <source>aucun, l’image est dessinée par le processeur</source>
         <translation>none, the image is drawn by the processor</translation>
     </message>
+    <message>
+        <source>Actif ?</source>
+        <translation>Active?</translation>
+    </message>
+    <message>
+        <source>Lecteur</source>
+        <translation>Drive</translation>
+    </message>
+    <message>
+        <source>Espace disponible</source>
+        <translation>Free Space</translation>
+    </message>
+    <message>
+        <source>Informations</source>
+        <translation>Information</translation>
+    </message>
+    <message>
+        <source>%1 Go</source>
+        <translation>%1GB</translation>
+    </message>
+    <message>
+        <source>Démarrage</source>
+        <translation>Startup</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

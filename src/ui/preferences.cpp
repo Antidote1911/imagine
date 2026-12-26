@@ -15,6 +15,7 @@
 #include "optionsbar.h"
 #include "paintcursors.h"
 #include "scaledslider.h"
+#include "scratchtable.h"
 
 #include <QButtonGroup>
 #include <QAbstractItemView>
@@ -705,35 +706,19 @@ QStringList preferencePageIds()
 }
 
 namespace {
-// La liste des disques de travail, ses flèches et « Ajouter un disque… » : page des Préférences et boîte du lancement
-QVBoxLayout* scratchDiskList(QDialog& dlg, const QList<Preferences::ScratchFolder>& folders, QListWidget*& disks)
+// La table des disques de travail, ses flèches et « Ajouter un disque… » : page des Préférences et boîte du lancement
+QVBoxLayout* scratchDiskList(QDialog& dlg, const QList<Preferences::ScratchFolder>& folders, ScratchTable*& disks)
 {
-    disks = new QListWidget;
-    disks->setObjectName(QStringLiteral("scratchDisks"));
-    disks->setMaximumHeight(130);
-    const auto addDisk = [disks = disks](const Preferences::ScratchFolder& f) {
-        auto* item = new QListWidgetItem(f.path == Preferences::kSystemTemp ? QCoreApplication::translate("Preferences", "Dossier temporaire du système") : QDir::toNativeSeparators(f.path), disks);
-        item->setData(Qt::UserRole, f.path);
-        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-        item->setCheckState(f.on ? Qt::Checked : Qt::Unchecked);
-        return item;
-    };
-    for (const auto& f : folders) addDisk(f);
-    QObject::connect(disks, &QListWidget::itemChanged, &dlg, [disks = disks](QListWidgetItem* item) {
-        for (int i = 0; i < disks->count(); ++i)
-            if (disks->item(i)->checkState() == Qt::Checked) return;
-        item->setCheckState(Qt::Checked);
-    });
+    disks = new ScratchTable(folders);
+    disks->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     const auto pickDisk = [&dlg](const QString& from) {
         return QFileDialog::getExistingDirectory(&dlg, QCoreApplication::translate("Preferences", "Dossier du disque de travail"), from);
     };
-    QObject::connect(disks, &QListWidget::itemDoubleClicked, &dlg, [pickDisk](QListWidgetItem* item) {
-        const QString was = item->data(Qt::UserRole).toString();
+    QObject::connect(disks, &QTreeWidget::itemDoubleClicked, &dlg, [pickDisk, disks = disks](QTreeWidgetItem* item, int column) {
+        if (column == ScratchTable::Active || item->data(ScratchTable::Disk, ScratchTable::kDrive).toInt() >= 0) return; // la case ; un disque ne se choisit pas
+        const QString was = item->data(ScratchTable::Disk, ScratchTable::kPath).toString();
         if (was == Preferences::kSystemTemp) return; // il se nomme, il ne se choisit pas
-        if (const QString dir = pickDisk(was); !dir.isEmpty()) {
-            item->setData(Qt::UserRole, dir);
-            item->setText(QDir::toNativeSeparators(dir));
-        }
+        if (const QString dir = pickDisk(was); !dir.isEmpty()) disks->setFolder(item, dir);
     });
     auto* diskButtons = new QVBoxLayout;
     const auto mover = [&](const char* icon, const QString& tip, const char* name, int step) {
@@ -742,13 +727,8 @@ QVBoxLayout* scratchDiskList(QDialog& dlg, const QList<Preferences::ScratchFolde
         b->setToolTip(tip);
         b->setObjectName(QLatin1String(name));
         b->setEnabled(false);
-        QObject::connect(disks, &QListWidget::currentRowChanged, b, [b](int row) { b->setEnabled(row >= 0); });
-        QObject::connect(b, &QToolButton::clicked, disks, [disks = disks, step] {
-            const int row = disks->currentRow(), to = row + step;
-            if (row < 0 || to < 0 || to >= disks->count()) return;
-            disks->insertItem(to, disks->takeItem(row));
-            disks->setCurrentRow(to);
-        });
+        QObject::connect(disks, &QTreeWidget::currentItemChanged, b, [b](QTreeWidgetItem* item) { b->setEnabled(item); });
+        QObject::connect(b, &QToolButton::clicked, disks, [disks = disks, step] { disks->move(step); });
         diskButtons->addWidget(b);
     };
     mover("chevron-up", QCoreApplication::translate("Preferences", "Monter le disque de travail choisi"), "scratchUp", -1);
@@ -759,8 +739,8 @@ QVBoxLayout* scratchDiskList(QDialog& dlg, const QList<Preferences::ScratchFolde
     diskRow->addLayout(diskButtons);
     auto* addButton = new QPushButton(QCoreApplication::translate("Preferences", "Ajouter un disque…"));
     addButton->setObjectName(QStringLiteral("scratchAdd"));
-    QObject::connect(addButton, &QPushButton::clicked, &dlg, [pickDisk, addDisk, disks = disks] {
-        if (const QString dir = pickDisk({}); !dir.isEmpty()) disks->setCurrentItem(addDisk({dir, true}));
+    QObject::connect(addButton, &QPushButton::clicked, &dlg, [pickDisk, disks = disks] {
+        if (const QString dir = pickDisk({}); !dir.isEmpty()) disks->add(dir);
     });
     auto* addRow = new QHBoxLayout;
     addRow->addWidget(addButton);
@@ -770,13 +750,6 @@ QVBoxLayout* scratchDiskList(QDialog& dlg, const QList<Preferences::ScratchFolde
     box->addLayout(addRow);
     return box;
 }
-
-QList<Preferences::ScratchFolder> chosenScratchDisks(const QListWidget* disks)
-{
-    QList<Preferences::ScratchFolder> out;
-    for (int i = 0; i < disks->count(); ++i) out.append({disks->item(i)->data(Qt::UserRole).toString(), disks->item(i)->checkState() == Qt::Checked});
-    return out;
-}
 }
 
 bool askScratchDisks(QWidget* parent, Preferences& prefs)
@@ -784,7 +757,7 @@ bool askScratchDisks(QWidget* parent, Preferences& prefs)
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("scratchDiskPreferences"));
     dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences des disques de travail"));
-    QListWidget* disks = nullptr;
+    ScratchTable* disks = nullptr;
     auto* box = new QGroupBox(QCoreApplication::translate("Preferences", "Disques de travail"));
     box->setLayout(scratchDiskList(dlg, prefs.scratchFolders, disks));
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -793,9 +766,9 @@ bool askScratchDisks(QWidget* parent, Preferences& prefs)
     auto* v = new QVBoxLayout(&dlg);
     v->addWidget(box);
     v->addWidget(buttons);
-    dlg.resize(460, dlg.sizeHint().height());
+    dlg.resize(560, dlg.sizeHint().height());
     if (dlg.exec() != QDialog::Accepted) return false;
-    const auto chosen = chosenScratchDisks(disks);
+    const auto chosen = disks->folders();
     if (chosen == prefs.scratchFolders) return false;
     prefs.scratchFolders = chosen;
     return true;
@@ -1412,7 +1385,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
                            group(QCoreApplication::translate("Preferences", "Diagnostic"), diagnosticBox)}));
 
     // Disques de travail (PhotoCraft scratch_disks_row) : une liste dans l'ordre de priorité, au moins un disque coché
-    QListWidget* disks = nullptr;
+    ScratchTable* disks = nullptr;
     auto* diskBox = scratchDiskList(dlg, prefs.scratchFolders, disks);
     auto* scratchLimit = new WholeField(0, 1 << 30, prefs.scratchLimitMb);
     scratchLimit->setObjectName(QStringLiteral("scratchLimit"));
@@ -2328,7 +2301,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.pdfDpi = pdfDpi->value();
     prefs.pdfFirstPage = pdfFirst->value();
     prefs.pdfLastPage = pdfLast->value();
-    prefs.scratchFolders = chosenScratchDisks(disks);
+    prefs.scratchFolders = disks->folders();
     prefs.scratchLimitMb = scratchLimit->value();
     prefs.memoryPercent = memoryPercent->value();
     prefs.historyStates = history->value();
