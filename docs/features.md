@@ -238,6 +238,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Automatically Update Open Documents** (Preferences) reads a file again when another application changes it; a modified document asks
   first.
 - A preference brings back the older, single-column **New Document** dialog.
+- Window › Arrange › Match Rotation turns each image about its center.
 
 ## Color modes, bit depth and profiles
 
@@ -436,6 +437,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Move tool copies layers, selected pixels or a lone Background to another document: release over its image, or
   go through its tab. Shift places them at the same position or in the center, Escape cancels. Their colors are
   converted to the destination document.
+- Move tool: while you drag the box that selects layers, hold **Space** to move it. The Info panel shows its size.
+- Show Transform Controls: on a blank video layer, the box is the canvas and the pixels follow the handles.
 
 ## Masks, blending and layer styles
 
@@ -505,6 +508,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the canvas. Where other pixels in the group extend past the canvas after cropping, the stroke
   follows the edge of those pixels.
 - File › Scripts › Flatten All Layer Effects
+- Click the name of a masked artboard to target its mask. The mask task bar also works for groups.
 
 ## Filter layers
 
@@ -648,6 +652,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to the base image as you drag the artwork. They also update as you move or edit the base image. The mockup stays
   editable in the `.imagine` format. When saving a PSD or PSB, Imagine writes a copy and warns you that
   the artwork becomes a pixel layer. The folds and shading stay visible and the base image stays separate.
+- A warp made on a rotated smart object reopens with its grid, even after saving to PSD.
+- Painting on a text layer or smart object offers **Learn More**, which opens the documentation.
 
 ## Artboards, frames and slices
 
@@ -693,6 +699,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Layer › Lock Layers** applies to the whole selection. Leaving a checkbox in its mixed state preserves
   the setting for each layer.
 - **Lock All** prevents adding or changing the layer's effects. You can still copy, paste, clear or hide its style.
+- Layer › New Layer Based Slice creates one slice for each selected layer.
+- The Elliptical Marquee, Ellipse and Line tools also snap to slices.
 
 ## Selections
 
@@ -1098,6 +1106,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Content-Aware Scale (seam carving, with Amount, an alpha channel or skin tones to protect)
 - Edit › Transform › Convert Warp Anchor Point turns a grid point into a corner or a smooth point.
 - Warp corner points stay in the Imagine file; a PSD makes them smooth.
+- Edit › Toggle Last State switches between two states. It is unavailable after Undo or Redo until the next change.
 
 ## Adjustments
 
@@ -1643,6 +1652,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Preview the joins on straight and curved segments. Smooth anchors and the ends of open paths stay in place.
   Live shapes keep their own radius settings.
 - With Path Selection, Stroke Path strokes only the selected components.
+- **Delete** removes a selected anchor point with its two segments. The Delete Anchor Point tool joins its neighbors.
 
 ## Automation
 

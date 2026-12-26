@@ -220,6 +220,20 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         d'échantillonnage de la Pipette, et histogramme de la luminosité lue sous la courbe (au plus un million de pixels) ;
       - bande de fréquences environ deux fois plus rapide sur 24 Mpx : transposition du flou répartie sur les cœurs.
       Essais `testDynamicMasks`, `dynamicMaskPanels`, `channelRowPerMask`, `cliInfo`.
+- [x] Changements de PhotoCraft de `286535521e` à `a32853ca32`, calques, série 280 :
+      - grille de Déformation d'un objet dynamique tourné, relue d'un PSD : droite et régulière, jusqu'à 5 × 5 (#10325, #27072) ;
+      - Options de transf. : le canevas encadre un calque vidéo vide, ses pixels suivent sans conversion (#27189) ;
+      - rectangle des calques : la barre d'espace le déplace (#28545), L et H au panneau Informations (#28548) ;
+      - Suppr sur un point de tracé : il part avec ses deux segments (#12703, #33039) ;
+      - une tranche par calque sélectionné, en une étape (#30563) ;
+      - une forme ignore la sélection (#32891) ; ellipse de sélection, Ellipse et Trait s'aimantent aux tranches (#32890) ;
+      - Basculer vers le dernier état grisé après Annuler et Rétablir (#29663) ;
+      - clic sur le nom d'un plan de travail masqué (#28376), barre du masque d'un groupe (#28518) ;
+      - Faire correspondre la rotation garde la place de chaque image (#28288) ;
+      - En savoir plus dans la question de pixellisation (#28508).
+- [ ] Déformation d'un fichier de PhotoCraft faite sur une autre boîte que celle des pixels : boîte non retrouvée.
+- [ ] Formes : elles s'aimantent encore aux autres calques et aux bords du document (PhotoCraft #16864, #19816 : non).
+- [ ] À vérifier : un PSD de Photoshop avec une déformation sur un objet dynamique tourné (série 280).
 - [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 

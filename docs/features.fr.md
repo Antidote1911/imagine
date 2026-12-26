@@ -262,6 +262,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Mettre à jour automatiquement les documents ouverts** (Préférences) relit un fichier changé par une autre application ; un
   document modifié pose d'abord la question.
 - Une préférence rend l'ancienne boîte **Nouveau document**, sur une seule colonne.
+- Fenêtre › Disposition › Faire correspondre la rotation tourne chaque image autour de son centre.
 
 ## Modes de couleur, profondeur et profils
 
@@ -482,6 +483,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - L'outil Déplacement copie des calques, les pixels sélectionnés ou un arrière-plan seul dans un autre document :
   relâchez sur son image, ou passez par son onglet. Maj les met à la même place ou au centre, Échap annule. Leurs
   couleurs suivent le document d'arrivée.
+- Outil Déplacement : pendant le tracé du rectangle qui choisit des calques, la **barre d'espace** le déplace. Le panneau Informations montre sa taille.
+- Options de transformation : sur un calque vidéo vide, le cadre est le canevas et les pixels suivent les poignées.
 
 ## Masques, fusion et styles de calque
 
@@ -553,6 +556,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   un calque de remplissage qui couvre toute l’image. Là où d’autres pixels du groupe dépassent
   après un recadrage, le contour suit le bord de ces pixels.
 - Fichier › Scripts › Aplatir tous les effets de calque
+- Un clic sur le nom d'un plan de travail masqué vise son masque. La barre des tâches du masque sert aussi aux groupes.
 
 ## Calques de filtre
 
@@ -708,6 +712,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ancrés sur le fond. Ils s'actualisent aussi quand on déplace ou retouche le fond. La maquette reste modifiable
   dans le format `.imagine`. Pour un PSD ou un PSB, Imagine écrit une copie et signale que le calque de
   l'illustration devient un calque de pixels. Les plis et l'ombrage restent visibles, le fond reste séparé.
+- Une déformation faite sur un objet dynamique tourné se rouvre avec sa grille, même après un enregistrement en PSD.
+- Peindre sur un texte ou un objet dynamique propose **En savoir plus**, qui ouvre la documentation.
 
 ## Plans de travail, cadres et tranches
 
@@ -755,6 +761,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le réglage de chaque calque.
 - **Tout verrouiller** empêche d’ajouter ou de modifier les effets du calque. Copier, coller, effacer ou masquer son style
   reste possible.
+- Calque › Nouvelle tranche d'après un calque crée une tranche par calque sélectionné.
+- L'Ellipse de sélection, l'Ellipse et le Trait s'aimantent aussi aux tranches.
 
 ## Sélections
 
@@ -1197,6 +1205,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Édition › Transformation › Convertir le point d'ancrage de la déformation change un point de la grille en angle ou
   en point lisse.
 - Les points d'angle d'une déformation restent dans le fichier Imagine ; un PSD les rend lisses.
+- Edition › Basculer vers le dernier état passe d'un état à l'autre. Elle est grisée après Annuler ou Rétablir, jusqu'à la prochaine modification.
 
 ## Réglages
 
@@ -1786,6 +1795,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L'aperçu montre les raccords sur les droites et les courbes. Les points lisses et les extrémités des tracés ouverts
   restent en place. Les formes dynamiques gardent leurs propres réglages de rayon.
 - Avec Sélection de tracé, Contour du tracé ne contourne que les composants choisis.
+- Un point de tracé choisi part avec ses deux segments par **Suppr**. L'outil Suppression de point d'ancrage joint ses voisins.
 
 ## Automatisation
 
