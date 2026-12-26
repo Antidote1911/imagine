@@ -46884,14 +46884,14 @@ private slots:
         if (!show->isChecked()) show->trigger();
         const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
         const auto snapped = [&](double x) { return c->snapPoint({x, 40}).x(); };
-        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move}) {
+        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move, Tool::EllipseMarquee, Tool::EllipseShape, Tool::Line}) {
             w.setTool(t);
             QCOMPARE(snapped(104), 100.0); // tranche utilisateur
             QCOMPARE(snapped(256), 260.0); // d'après un calque
             QCOMPARE(snapped(396), 400.0); // bord du canevas
             QCOMPARE(snapped(330), 330.0);
         }
-        for (const Tool t : {Tool::EllipseMarquee, Tool::EllipseShape, Tool::Brush}) {
+        for (const Tool t : {Tool::Triangle, Tool::Polygon, Tool::Brush}) {
             w.setTool(t);
             QCOMPARE(snapped(104), 104.0);
         }

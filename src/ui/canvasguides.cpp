@@ -398,13 +398,15 @@ img::Rect CanvasWidget::movedBounds(bool shown) const
 }
 
 // Les bords et le centre de la sélection attirent, quel que soit Affichage › Magnétisme sur, sauf ce qui la déplace, elle ou ses
-// pixels (PhotoCraft #6290), et une ellipse, un rectangle, une rangée ou une colonne de sélection en cours de tracé (#28094, #18173)
+// pixels (PhotoCraft #6290), une ellipse, un rectangle, une rangée ou une colonne de sélection en cours de tracé (#28094, #18173),
+// et une forme que l'on dessine (#32891)
 std::optional<QRectF> CanvasWidget::selectionTarget() const
 {
     const img::Document& doc = session_->doc();
     if (!doc.hasSelection() || drag_ == Drag::MoveSelected || drag_ == Drag::MoveOutline || isTransforming()) return std::nullopt;
     const bool line = tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee;
     if (drag_ != Drag::MoveLayer && (line || (tools_->marquee() && drag_ != Drag::Guide))) return std::nullopt;
+    if (ToolState::shapeTool(tools_->tool) && (drag_ == Drag::None || drag_ == Drag::Shape)) return std::nullopt;
     const img::Rect b = doc.selection().bounds();
     return b.empty() ? std::nullopt : std::optional(QRectF(b.x, b.y, b.w, b.h));
 }
@@ -478,7 +480,9 @@ std::vector<img::Rect> CanvasWidget::sliceTargets() const
     // de tranche (PhotoCraft #27954)
     if (!showSlices_ || sliceToolActive() || drag_ == Drag::Guide || isTransforming()) return out;
     const bool moves = tools_->tool == Tool::Move || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BoardMove;
-    if (!moves && tools_->tool != Tool::RectMarquee && tools_->tool != Tool::Rectangle && tools_->tool != Tool::Crop) return out;
+    // Ceux dont le tracé s'aimante aux tranches, tel que mesuré par PhotoCraft (#27954, #32890) ; les autres non
+    constexpr Tool drawn[] = {Tool::RectMarquee, Tool::EllipseMarquee, Tool::Rectangle, Tool::EllipseShape, Tool::Line, Tool::Crop};
+    if (!moves && std::ranges::find(drawn, tools_->tool) == std::end(drawn)) return out;
     const std::vector<int> moved = movedLayers();
     // Une tranche qui suit un calque en mouvement, ou un groupe qui en contient un, n'est pas une cible
     const auto follows = [&](uint64_t uid) {
