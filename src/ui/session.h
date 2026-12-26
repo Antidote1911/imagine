@@ -1551,6 +1551,7 @@ public:
     bool contentAwareMove(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform = {}, QString* why = nullptr);
     static img::ContentMove contentMoveOf(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform);
     static QString contentMoveRefusal(img::ContentMoveCheck check);
+    QString contentMoveProblem(QPoint offset, const PatchSettings& settings) const; // ce qui empêche ce déplacement, vide sinon
     // Aperçu de la boîte de Transformer en cas de dépôt (PhotoCraft content_aware_move_preview) : ce qu'il faut pour le
     // calculer hors du fil de l'interface (marge d'échantillonnage réduite), puis le montrer sur la cible sans état
     // d'historique ; endContentMovePreview rend les pixels d'avant

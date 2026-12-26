@@ -973,6 +973,8 @@ private:
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
     enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic, Several };
     void refuse(Tool tool, Refusal why);
+    bool awaitsPixels() const;
+    bool pixelsForDrop(QPoint offset);
     bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ
     QPointF objStart_, objEnd_;

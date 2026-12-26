@@ -6868,6 +6868,11 @@ QString Session::contentMoveRefusal(img::ContentMoveCheck check)
     return {};
 }
 
+QString Session::contentMoveProblem(QPoint offset, const PatchSettings& settings) const
+{
+    return contentMoveRefusal(img::checkContentMove(doc_.selection(), doc_.bounds(), contentMoveOf(offset, settings, {})));
+}
+
 bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform, QString* why)
 {
     if (allInks() && !inkPass_)

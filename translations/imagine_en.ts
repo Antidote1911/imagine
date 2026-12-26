@@ -4028,6 +4028,10 @@
         <translation>Cut Path</translation>
     </message>
     <message>
+        <source>Impossible d&apos;utiliser l&apos;%1 : la zone sélectionnée est vide.</source>
+        <translation>Could not use the %1 because the selected area is empty.</translation>
+    </message>
+    <message>
         <source>La coupe d&apos;un segment de tracé n&apos;est pas encore possible. Sélectionnez plutôt ses points d&apos;ancrage.</source>
         <translation>Cutting a path segment is not available yet. Select its anchor points instead.</translation>
     </message>

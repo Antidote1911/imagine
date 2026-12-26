@@ -3394,6 +3394,33 @@ bool art16BeforeLayer(const img::Document& doc, const img::Layer& layer)
 }
 } // namespace
 
+// La cible est le contenu d'un calque de texte ou d'un objet dynamique, à pixelliser avant d'être modifié
+bool CanvasWidget::awaitsPixels() const
+{
+    const img::Layer* layer = session_->grayTarget() ? nullptr : session_->doc().activeLayer();
+    return layer && (layer->text || layer->smart);
+}
+
+// Pièce et Déplacement basé sur le contenu, lâchés sur un tel calque : la question de la pixellisation, sauf si le dépôt
+// serait refusé ensuite, ce qui coûterait son contenu au calque pour rien (PhotoCraft #33348). Vrai : il a ses pixels
+bool CanvasWidget::pixelsForDrop(QPoint offset)
+{
+    const bool moves = tools_->tool == Tool::ContentAwareMove;
+    if (moves && !tools_->patch.transformOnDrop)
+        if (const QString why = session_->contentMoveProblem(offset, tools_->patch); !why.isEmpty()) {
+            emit message(why);
+            return false;
+        }
+    if (session_->patchAreaEmpty(!moves && tools_->patch.destination ? offset : QPoint())) {
+        QString name = toolName(tools_->tool);
+        name[0] = name[0].toLower();
+        emit refused(tr("Impossible d'utiliser l'%1 : la zone sélectionnée est vide.").arg(name));
+        return false;
+    }
+    emit brushRasterizationRequested();
+    return !awaitsPixels();
+}
+
 void CanvasWidget::refuse(Tool tool, Refusal why)
 {
     if (diagnostics::enabled()) diagnostics::record("tool.refused", session_, tools_, {{"reason", int(why)}});
@@ -4257,6 +4284,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                 refuse(tools_->tool, Refusal::Hidden);
                 return;
             }
+            // Avec Échantillonner tous les calques, le contenu d'un texte ou d'un objet dynamique n'est pas à écrire
+            if (tools_->tool == Tool::ContentAwareMove && tools_->patch.moveAllLayers && awaitsPixels()) return refuse(tools_->tool, Refusal::Content);
             patchOffset_ = {};
             if (tools_->tool == Tool::ContentAwareMove) {
                 const bool merged = tools_->patch.moveAllLayers && !session_->grayTarget();
@@ -6568,6 +6597,7 @@ void CanvasWidget::pointerRelease()
             const QString why = session_->grayTarget() ? QString() : formatRefusal(tools_->tool, session_->doc().color.format);
             if (!why.isEmpty()) {
                 emit refused(why);
+            } else if (awaitsPixels() && !pixelsForDrop(off)) { // un texte ou un objet dynamique, resté tel quel
             } else if (tools_->tool == Tool::ContentAwareMove) {
                 // Transformer en cas de dépôt : une boîte sur la pièce d'abord ; sinon le déplacement tout de suite
                 if (!tools_->patch.transformOnDrop || !beginContentMoveBox(off)) {

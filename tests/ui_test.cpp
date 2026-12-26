@@ -12251,6 +12251,85 @@ private slots:
         QVERIFY(d.layer(0).pixels.pixel(45, 55).r > 200 && d.layer(0).pixels.pixel(145, 55).r > 200);
     }
 
+    // Déplacement basé sur le contenu lâché sur un objet dynamique ou un texte : la question avant la boîte ; un groupe ou un
+    // calque masqué : l'alerte ; un déplacement qui serait refusé ne pixellise rien (PhotoCraft #33348)
+    void contentMoveAsksToRasterize()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({40, 50, 10, 10}, {250, 20, 20, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(d.activeLayer()->smart);
+        const int layer = d.active();
+        const auto select = [&](img::Rect r) { s->combineSelection(img::Mask::rect(200, 120, r), img::Mask::Op::Replace, QStringLiteral("Lasso")); };
+        select({36, 46, 18, 18});
+        w.setTool(Tool::ContentAwareMove);
+        w.tools().patch.moveAllLayers = false;
+        QString asked;
+        const auto drop = [&](QPointF from, QPointF to, bool yes) {
+            asked.clear();
+            QTimer::singleShot(0, &w, [&asked, yes] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked = box->text();
+                box->button(yes ? QMessageBox::Ok : QMessageBox::Cancel) ? box->button(yes ? QMessageBox::Ok : QMessageBox::Cancel)->click() : box->accept();
+            });
+            QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc(from).toPoint());
+            if (!QApplication::activeModalWidget()) QTest::mouseMove(canvas, canvas->fromDoc(to).toPoint());
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc(to).toPoint());
+            QApplication::processEvents();
+        };
+        const auto before = s->render();
+        for (const bool box : {true, false}) {
+            w.tools().patch.transformOnDrop = box;
+            const int step = s->history().index();
+            drop({45, 55}, {95, 55}, false);
+            QVERIFY2(asked.contains(QStringLiteral("pixellis")), qPrintable(asked));
+            QVERIFY(d.layer(layer).smart && !canvas->contentMoveBoxUp() && s->history().index() == step && s->render() == before);
+            drop({45, 55}, {95, 55}, true);
+            QVERIFY(!d.layer(layer).smart);
+            QCOMPARE(canvas->contentMoveBoxUp(), box);
+            QCOMPARE(s->history().index(), step + (box ? 1 : 2));
+            if (box) QTest::keyClick(canvas, Qt::Key_Escape);
+            else QCOMPARE(d.layer(layer).pixelAt(95, 55).r, uint8_t(250));
+            while (s->history().index() > step) s->undo();
+            QVERIFY(d.layer(layer).smart);
+        }
+        // Rien à déplacer dans la sélection : dit sans question, l'objet reste
+        select({120, 80, 20, 20});
+        const int step = s->history().index();
+        drop({130, 90}, {110, 80}, true);
+        QVERIFY2(asked.contains(QStringLiteral("vide")), qPrintable(asked));
+        QVERIFY(d.layer(layer).smart && s->history().index() == step);
+        select({36, 46, 18, 18});
+        const auto refused = [&](const QString& why) {
+            const int state = s->history().index();
+            drop({45, 55}, {95, 55}, true);
+            return asked.contains(why) && s->history().index() == state && !canvas->contentMoveBoxUp();
+        };
+        s->setLayerVisible(layer, false);
+        QVERIFY2(refused(QStringLiteral("masqué")) && d.layer(layer).smart, qPrintable(asked));
+        s->setLayerVisible(layer, true);
+        s->setLayerLocks(layer, img::LockAll);
+        QVERIFY2(refused(QStringLiteral("verrouillé")) && d.layer(layer).smart, qPrintable(asked));
+        s->setLayerLocks(layer, 0);
+        w.tools().patch.moveAllLayers = true;
+        QVERIFY2(refused(QStringLiteral("modifiable")) && d.layer(layer).smart, qPrintable(asked));
+        w.tools().patch.moveAllLayers = false;
+        s->groupSelected(QStringLiteral("Groupe"));
+        QVERIFY2(refused(QStringLiteral("groupe")), qPrintable(asked));
+        s->setUnsaved(false);
+    }
+
     void contentMoveAndPatchOptions()
     {
         // Champs, plages et valeurs de départ de PhotoCraft (retouch_ui/bar/heal.rs)
