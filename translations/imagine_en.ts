@@ -16200,6 +16200,10 @@ Do you want to continue?</translation>
         <source>%1 @ %2 % (%3)%4</source>
         <translation>%1 @ %2% (%3)%4</translation>
     </message>
+    <message>
+        <source>Ajouter un calque vidéo</source>
+        <translation>Add Video Layer</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

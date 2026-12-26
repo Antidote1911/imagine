@@ -79204,6 +79204,7 @@ private slots:
         QAction* panel = w.command(QStringLiteral("window.panel.timeline"));
         QVERIFY(panel && !panel->isChecked()); // fermé par défaut
         QVERIFY(w.newVideoLayerFromFile(gif));
+        QCOMPARE(w.currentSession()->history().label(w.currentSession()->history().index()), QStringLiteral("Ajouter un calque vidéo")); // PhotoCraft #31250
         QVERIFY(panel->isChecked()); // le panneau Montage s'ouvre
         const auto layer = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
         QCOMPARE(QString::fromStdString(layer().name), QStringLiteral("anim 1"));

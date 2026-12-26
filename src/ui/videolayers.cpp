@@ -98,7 +98,7 @@ bool MainWindow::newVideoLayerFromFile(const QString& given)
     const QString absolute = QFileInfo(path).absoluteFilePath(), stem = QFileInfo(absolute).completeBaseName();
     img::Footage footage;
     if (!loadFootage(s, absolute, title, footage)) return false;
-    if (!editVideo(title, [&](img::Document& d) { return img::addVideoLayer(d, footage, absolute.toStdString(), (stem.isEmpty() ? tr("Vidéo") : stem).toStdString()); }))
+    if (!editVideo(tr("Ajouter un calque vidéo"), [&](img::Document& d) { return img::addVideoLayer(d, footage, absolute.toStdString(), (stem.isEmpty() ? tr("Vidéo") : stem).toStdString()); }))
         return false;
     showPanel(QStringLiteral("timeline"));
     footageWarnings(footage, title);
