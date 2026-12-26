@@ -16117,6 +16117,10 @@ Do you want to continue?</translation>
         <source>En savoir plus</source>
         <translation>Learn More</translation>
     </message>
+    <message>
+        <source>Aucun document n’est ouvert.</source>
+        <translation>No document is open.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

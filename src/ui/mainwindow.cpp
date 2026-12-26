@@ -12678,6 +12678,7 @@ QWidget* MainWindow::adjustmentsPanel()
             button->setIconSize(QSize(18, 18));
             button->setAutoRaise(true);
             button->setToolTip(tr("Créer un calque de réglage %1").arg(tr(b.tip)));
+            button->setProperty("adjustmentTip", button->toolTip());
             button->setObjectName(QStringLiteral("adjust-%1").arg(static_cast<int>(b.kind)));
             const K kind = b.kind;
             button->setProperty("adjustmentKind", int(kind));
@@ -15366,7 +15367,11 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         for (QToolButton* b : adjustmentButtons_) {
             const auto kind = static_cast<img::Adjustment::Kind>(b->property("adjustmentKind").toInt());
-            b->setEnabled(!s || adjustmentLayerRefusal(f, kind).isEmpty());
+            // Grisé avec sa raison, sans document aussi (PhotoCraft #27419) ; l'info-bulle d'origine revient ensuite
+            const QString why = s ? adjustmentLayerRefusal(f, kind) : tr("Aucun document n’est ouvert.");
+            b->setEnabled(why.isEmpty());
+            const QString tip = b->property("adjustmentTip").toString();
+            b->setToolTip(why.isEmpty() ? tip : tip + QLatin1Char('\n') + why);
         }
         // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
         refuse("file.export.saveForWebLegacy", {Multichannel});

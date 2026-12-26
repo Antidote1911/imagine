@@ -28841,6 +28841,33 @@ private slots:
         const QString card = GlView::description();
         QVERIFY(shown.contains(card.isEmpty() ? QCoreApplication::translate("Preferences", "aucun, l’image est dessinée par le processeur") : card));
     }
+
+    // Chaque bouton du panneau Réglages est grisé avec sa raison, sans document comme dans un mode qui refuse (PhotoCraft #27419)
+    void adjustmentButtonsReason()
+    {
+        MainWindow w;
+        const auto button = [&](img::Adjustment::Kind kind) {
+            return w.panel(QStringLiteral("adjustments"))->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(static_cast<int>(kind)));
+        };
+        QToolButton* balance = button(img::Adjustment::Kind::ColorBalance);
+        QToolButton* levels = button(img::Adjustment::Kind::Levels);
+        QVERIFY(balance && levels);
+        QTRY_VERIFY(!balance->isEnabled() && !levels->isEnabled());
+        QVERIFY(levels->toolTip().contains(MainWindow::tr("Aucun document n’est ouvert.")));
+        Session* s = w.newDocument(20, 20, true)->session();
+        QTRY_VERIFY(balance->isEnabled() && levels->isEnabled());
+        const QString plain = levels->toolTip();
+        QVERIFY(!plain.contains(QLatin1Char('\n')));
+        QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
+        w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        QSettings().remove(QStringLiteral("color/skipDiscard"));
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
+        QTRY_VERIFY(!balance->isEnabled());
+        QVERIFY(balance->toolTip().contains(MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.")));
+        QVERIFY(levels->isEnabled());
+        QCOMPARE(levels->toolTip(), plain);
+    }
+
     // La carte d'un outil attend 1,2 s que le pointeur s'arrête ; un appui l'annule (PhotoCraft #28434)
     void toolCardDelay()
     {
