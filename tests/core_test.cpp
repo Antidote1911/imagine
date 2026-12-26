@@ -6272,6 +6272,41 @@ static void testSymmetry()
         CHECK(off == 0);
         CHECK(*std::ranges::max_element(right) > 0);
     }
+    {
+        // Le Crayon en Forme double : un pixel peint ou non, même avec une seconde pointe douce (PhotoCraft #33045)
+        const auto painted = [&](MaskMode mode, float opacity) {
+            BrushSettings p;
+            p.size = 40;
+            p.hardness = 1;
+            p.aliased = true;
+            p.spacing = 0.25f;
+            p.opacity = opacity;
+            p.dualBrush.enabled = true;
+            p.dualBrush.size = 25;
+            p.dualBrush.hardness = 0;
+            p.dualBrush.spacing = 0.25f;
+            p.dualBrush.mode = mode;
+            Plane plane;
+            BrushStroke s(plane, p, {0, 0, 0, 255}, false, {0, 0, 260, 60});
+            s.begin(30.5f, 30.5f, 1);
+            s.lineTo(230.5f, 30.5f, 1);
+            int count = 0, level = -1;
+            for (int y = 0; y < 60; ++y)
+                for (int x = 0; x < 260; ++x) {
+                    const int a = plane.pixels.pixel(x, y).a;
+                    if (!a) continue;
+                    if (level < 0) level = a;
+                    CHECK(a == level);
+                    ++count;
+                }
+            CHECK(std::abs(level - opacity * 255) <= 1);
+            return count;
+        };
+        const int multiply = painted(MaskMode::Multiply, 1);
+        CHECK(std::abs(multiply / 4304.0 - 1) < 0.1); // 4304 pixels dans Photoshop
+        CHECK(multiply < painted(MaskMode::ColorBurn, 1));
+        CHECK(painted(MaskMode::Multiply, 0.3f) == multiply);
+    }
     // D'après un tracé en coude : les points reflétés, et le trait droit entre eux ; de même par mirrorTo
     Path elbow;
     Subpath corner;

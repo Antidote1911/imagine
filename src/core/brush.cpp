@@ -1335,7 +1335,11 @@ Rect BrushStroke::flushDual()
                 float k = static_cast<float>(c) / 65535.0f;
                 if (s_.wetEdges) k = wetCoverage(k, 1 - static_cast<float>(deepest) / 65535.0f, wetMeasured_);
                 const float t = static_cast<float>(two) / 65535.0f;
-                k = dualMeasured_ ? dualCombine(s_.dualBrush.mode, k, t) : maskCombine(s_.dualBrush.mode, k, t, 1);
+                const auto combine = [&](float v) { return dualMeasured_ ? dualCombine(s_.dualBrush.mode, v, t) : maskCombine(s_.dualBrush.mode, v, t, 1); };
+                // Le Crayon peint un pixel ou le laisse : les deux formes sont coupées ensemble à la moitié, et le pixel peint
+                // garde la force du trait (PhotoCraft #33045)
+                if (!s_.aliased) k = combine(k);
+                else if (combine(1) < 0.5f) k = 0;
                 const unsigned sel = selection_.empty() ? 255u : selection_.at(x + layer_.x, y + layer_.y);
                 const std::vector<float>* colors = other ? other->mix : mix == mix_.end() ? nullptr : &*mix->second;
                 compose(paint, x, y, k, sel, color, colors ? &(*colors)[i * channels] : nullptr);
