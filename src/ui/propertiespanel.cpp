@@ -958,8 +958,10 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         img::Adjustment def{.kind = now.kind};
         if (now.kind == img::Adjustment::Kind::GradientMap) {
             // En RVB 8 bits, les couleurs de premier plan et d'arrière-plan du moment ; ailleurs, le dégradé reste
-            if (session_->doc().color.format == img::PixelFormat{}) img::setGradientMapColors(def, rgbFloats(tools_->foreground), rgbFloats(tools_->background));
-            else def.gradientStops = now.gradientStops;
+            if (session_->doc().color.format == img::PixelFormat{}) {
+                const auto colors = tools_->pairColors(ToolState::ColorPair::Pixels); // celles de l'image, même avec le masque pour cible
+                img::setGradientMapColors(def, rgbFloats(colors[0]), rgbFloats(colors[1]));
+            } else def.gradientStops = now.gradientStops;
         }
         if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
         if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;

@@ -129,15 +129,16 @@ std::optional<uint32_t> storedSeed(const std::vector<std::string>& values)
 // Les couleurs des outils et le motif font partie du filtre, même quand sa boîte vient d'un autre document.
 auto useFilterInputs(ToolState& tools, const std::vector<std::string>& values)
 {
-    const QColor fg = tools.foreground, bg = tools.background;
+    // Rendues à leur cible : la boîte a pu en changer
+    const auto pair = tools.colorPair;
+    const auto before = tools.pairColors(pair);
     if (const auto c = extra(values, kForeground)) tools.foreground = QColor(fromStd(*c));
     if (const auto c = extra(values, kBackground)) tools.background = QColor(fromStd(*c));
     const auto seed = storedSeed(values);
     const auto previous = seed ? setFilterSeedOverride(seed) : std::nullopt;
-    return qScopeGuard([&tools, fg, bg, replaced = seed.has_value(), previous] {
+    return qScopeGuard([&tools, pair, before, replaced = seed.has_value(), previous] {
         if (replaced) setFilterSeedOverride(previous); // une graine déjà imposée le reste
-        tools.foreground = fg;
-        tools.background = bg;
+        tools.setPairColors(pair, before);
     });
 }
 

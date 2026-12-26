@@ -419,6 +419,7 @@ private:
     void placeStatusBars(); // une barre d'état dans chaque cadre d'une mosaïque (PhotoCraft #28304)
     void setZoomText(CanvasWidget* canvas, const QString& typed);
     void colorsChanged();
+    void syncColorPair();
     void setTextAntialias(img::TextContent::AntiAlias aa);
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };

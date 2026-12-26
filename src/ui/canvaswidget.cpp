@@ -5196,13 +5196,7 @@ bool CanvasWidget::adjustmentBrushPrepare()
         return false;
     }
     if (!adjustmentBrushPaints(e, active)) ab.ownColor = false;
-    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop) ; une autre couleur
-    // choisie sur le masque du calque peint son gris et reste (PhotoCraft #31172)
-    if (!ab.ownColor) {
-        tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
-        tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
-        emit toolColorsChanged();
-    }
+    const bool subtract = ab.subtract, ownColor = ab.ownColor;
     ab.brush.mode = img::BlendMode::Normal;
     // Un masque dynamique ne se peint pas : le trait fait son propre calque
     if (adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic) {
@@ -5216,6 +5210,16 @@ bool CanvasWidget::adjustmentBrushPrepare()
         adjustmentLabel_ = tr("Nouveau calque de réglage");
     }
     ab.followed = session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;
+    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop) ; une autre couleur
+    // choisie sur le masque du calque peint son gris et reste (PhotoCraft #31172). Le masque est la cible à présent : ce sont
+    // ses couleurs qui changent, pas celles de l'image
+    ab.subtract = subtract;
+    ab.ownColor = ownColor;
+    if (!ownColor) {
+        tools_->foreground = subtract ? QColor(Qt::black) : QColor(Qt::white);
+        tools_->background = subtract ? QColor(Qt::white) : QColor(Qt::black);
+        emit toolColorsChanged();
+    }
     return true;
 }
 
@@ -5239,13 +5243,15 @@ void CanvasWidget::finishAdjustObject()
     }
     const bool into = adjustmentBrushPaints(e, active) && !session_->chosenMask()->dynamic;
     const QString base = QCoreApplication::translate("Tools", e.label);
+    const bool subtract = ab.subtract;
     const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, adjustmentBrushLayer(e, session_->doc().color.format),
                                                        numberedLayerName(session_->doc(), base), into, ab.subtract, rect ? nullptr : cachedObject(objEnd_).get());
     if (found) {
         // Un objet appliqué : le bouton revient (il ne sert qu'une fois), le masque est ciblé avec les couleurs du trait
         ab.chooseObject = false;
-        tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
-        tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
+        ab.subtract = subtract;
+        tools_->foreground = subtract ? QColor(Qt::black) : QColor(Qt::white);
+        tools_->background = subtract ? QColor(Qt::white) : QColor(Qt::black);
         ab.followed = session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;
         emit toolColorsChanged();
         emit toolOptionsChanged();

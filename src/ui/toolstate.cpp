@@ -226,6 +226,33 @@ void ToolState::takeStampPattern(const std::string& key)
     if (found) patternStampPattern = *found;
 }
 
+void ToolState::setPairColors(ColorPair pair, const Colors& colors)
+{
+    if (pair != colorPair) {
+        asideColors[static_cast<size_t>(pair)] = colors;
+        return;
+    }
+    foreground = colors[0];
+    background = colors[1];
+}
+
+bool ToolState::showColorPair(ColorPair pair)
+{
+    if (pair == colorPair) return false;
+    asideColors[static_cast<size_t>(colorPair)] = {foreground, background};
+    colorPair = pair;
+    foreground = asideColors[static_cast<size_t>(pair)][0];
+    background = asideColors[static_cast<size_t>(pair)][1];
+    return true;
+}
+
+void ToolState::resetColors()
+{
+    const bool mask = colorPair == ColorPair::Mask;
+    foreground = mask ? Qt::white : Qt::black;
+    background = mask ? Qt::black : Qt::white;
+}
+
 void adjustmentBrushColor(ToolState& tools, const img::Layer* active)
 {
     auto& ab = tools.adjustmentBrush;

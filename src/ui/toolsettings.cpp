@@ -628,16 +628,22 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.beginGroup(QStringLiteral("tools"));
     settings.setValue(QStringLiteral("version"), 3); // 3 : couleur de tracé par défaut distincte du bleu personnalisé
     settings.setValue(QStringLiteral("tool"), static_cast<int>(t.penTool.value_or(t.tool))); // le stylet retourné ne choisit la Gomme qu'un moment
-    settings.setValue(QStringLiteral("foreground"), colorName(t.foreground));
-    settings.setValue(QStringLiteral("background"), colorName(t.background));
+    // Les couleurs de l'image et celles des masques ; celles du mode Masque ne durent que la session (PhotoCraft)
+    const auto pixelColors = t.pairColors(ToolState::ColorPair::Pixels), maskColors = t.pairColors(ToolState::ColorPair::Mask);
+    settings.setValue(QStringLiteral("foreground"), colorName(pixelColors[0]));
+    settings.setValue(QStringLiteral("background"), colorName(pixelColors[1]));
+    settings.setValue(QStringLiteral("maskForeground"), colorName(maskColors[0]));
+    settings.setValue(QStringLiteral("maskBackground"), colorName(maskColors[1]));
     // Au-delà du blanc : ses valeurs aussi (PhotoCraft les garde d'un lancement à l'autre)
     const auto light = [&](const QString& key, const QColor& c) {
         if (!beyondWhite(c)) return settings.remove(key);
         const auto v = lightOf(c);
         settings.setValue(key, QVariantList{double(v[0]), double(v[1]), double(v[2])});
     };
-    light(QStringLiteral("foregroundLight"), t.foreground);
-    light(QStringLiteral("backgroundLight"), t.background);
+    light(QStringLiteral("foregroundLight"), pixelColors[0]);
+    light(QStringLiteral("backgroundLight"), pixelColors[1]);
+    light(QStringLiteral("maskForegroundLight"), maskColors[0]);
+    light(QStringLiteral("maskBackgroundLight"), maskColors[1]);
     settings.setValue(QStringLiteral("brush"), brushToMap(t.brush));
     settings.setValue(QStringLiteral("pencil"), brushToMap(t.pencil));
     settings.setValue(QStringLiteral("eraser"), brushToMap(t.eraser));
@@ -699,16 +705,26 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     };
     const int tool = value("tool").toInt();
     if (tool >= 0 && tool <= static_cast<int>(Tool::OutlineFill)) t.tool = static_cast<Tool>(tool);
-    if (const QColor c(value("foreground").toString()); c.isValid()) t.foreground = c;
-    if (const QColor c(value("background").toString()); c.isValid()) t.background = c;
+    auto pixelColors = t.pairColors(ToolState::ColorPair::Pixels), maskColors = t.pairColors(ToolState::ColorPair::Mask);
+    const auto named = [&](const char* key, QColor& to) {
+        if (const QColor c(value(key).toString()); c.isValid()) to = c;
+    };
+    named("foreground", pixelColors[0]);
+    named("background", pixelColors[1]);
+    named("maskForeground", maskColors[0]);
+    named("maskBackground", maskColors[1]);
     const auto light = [&](const char* key, QColor& c) {
         const QVariantList v = value(key).toList();
         if (v.size() != 3) return;
         const std::array<float, 3> rgb{v[0].toFloat(), v[1].toFloat(), v[2].toFloat()};
         if (std::all_of(rgb.begin(), rgb.end(), [](float x) { return std::isfinite(x); })) c = lightColor(rgb);
     };
-    light("foregroundLight", t.foreground);
-    light("backgroundLight", t.background);
+    light("foregroundLight", pixelColors[0]);
+    light("backgroundLight", pixelColors[1]);
+    light("maskForegroundLight", maskColors[0]);
+    light("maskBackgroundLight", maskColors[1]);
+    t.setPairColors(ToolState::ColorPair::Pixels, pixelColors);
+    t.setPairColors(ToolState::ColorPair::Mask, maskColors);
     brush("brush", t.brush, {});
     brush("pencil", t.pencil, {.size = 1, .hardness = 1, .aliased = true});
     brush("eraser", t.eraser, {.smoothing = {.amount = 0}});

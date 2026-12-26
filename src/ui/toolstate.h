@@ -646,8 +646,19 @@ struct ToolState {
     // Compte ce qui fait oublier la fin du dernier trait (Maj + clic) : un autre mode de Gomme, « Effacer de l'historique »
     // changé en mode Carré, un autre document montré avec la Gomme (PhotoCraft #28494, #28525)
     quint64 lineBreaks = 0;
+    // Les deux couleurs montrées, celles de la cible du moment. Chaque sorte de cible a les siennes, communes à tous les
+    // documents (PhotoCraft #2166, #17490, #28469) : l'image et ses couches de couleur ; un masque, une couche alpha, un ton
+    // direct ou une encre ; le mode Masque. Les autres attendent dans asideColors
     QColor foreground = Qt::black;
     QColor background = Qt::white;
+    enum class ColorPair { Pixels, Mask, QuickMask };
+    using Colors = std::array<QColor, 2>; // premier plan, arrière-plan
+    ColorPair colorPair = ColorPair::Pixels;
+    std::array<Colors, 3> asideColors{Colors{Qt::black, Qt::white}, Colors{Qt::white, Qt::black}, Colors{Qt::white, Qt::black}};
+    Colors pairColors(ColorPair pair) const { return pair == colorPair ? Colors{foreground, background} : asideColors[static_cast<size_t>(pair)]; }
+    void setPairColors(ColorPair pair, const Colors& colors);
+    bool showColorPair(ColorPair pair); // faux : elle y était déjà
+    void resetColors();                 // touche D : noir et blanc ; blanc et noir pour un masque ou une couche
     bool zoomOut = false; // outil Zoom : mode zoom arrière
     bool zoomScrubby = true;      // outil Zoom : « Zoom dynamique » (glisser à gauche ou à droite zoome)
     bool zoomAllWindows = false;  // outil Zoom : « Zoom toutes fenêtres »

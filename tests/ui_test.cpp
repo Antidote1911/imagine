@@ -56173,6 +56173,144 @@ private slots:
 
     // Pinceau de réglage : un calque de réglage sans masque refuse, et la couleur choisie par l'utilisateur peint son gris
     // (PhotoCraft #31669, #31172)
+    // PhotoCraft #2166, #17490, #28469 : l'image, un masque ou une couche, et le mode Masque ont chacun leurs deux couleurs
+    void colorPairsByTarget()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const QColor red(255, 0, 0), blue(0, 0, 255), green(0, 255, 0), gray(128, 128, 128), white(Qt::white), black(Qt::black);
+        const auto pair = [&] { return std::pair{w.tools().foreground, w.tools().background}; };
+        const auto choose = [&](const QColor& front, const QColor& back) {
+            w.tools().foreground = front;
+            w.tools().background = back;
+            emit w.toolBox()->colorWell()->changed();
+        };
+        const auto key = [&](Qt::Key k) { QTest::keyClick(&w, k); };
+        choose(red, blue);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QVERIFY(s->editingMask());
+        QCOMPARE(pair(), std::pair(white, black));
+        key(Qt::Key_X);
+        QCOMPARE(pair(), std::pair(black, white));
+        key(Qt::Key_D); // blanc et noir pour un masque
+        QCOMPARE(pair(), std::pair(white, black));
+        choose(gray, black);
+        s->setEditingMask(false);
+        QCOMPARE(pair(), std::pair(red, blue));
+        choose(green, blue);
+        s->setEditingMask(true);
+        QCOMPARE(pair(), std::pair(gray, black));
+        // Un autre document montre les couleurs de sa cible, son onglet refermé celles de celui-ci
+        CanvasWidget* second = w.newDocument(30, 30, true);
+        QCOMPARE(pair(), std::pair(green, blue));
+        QVERIFY(w.closeDocumentView(second));
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(pair(), std::pair(gray, black));
+        // Annuler l'ajout du masque, puis Rétablir
+        s->undo();
+        QVERIFY(!d.layer(0).mask);
+        QCOMPARE(pair(), std::pair(green, blue));
+        s->redo();
+        QCOMPARE(pair(), s->editingMask() ? std::pair(gray, black) : std::pair(green, blue));
+        s->setEditingMask(false);
+
+        // Une couche de couleur garde la paire de l'image ; une couche alpha ou un ton direct prend celle des masques
+        img::AlphaChannel alpha;
+        alpha.name = "Alpha 1";
+        alpha.plane = img::LayerMask(0);
+        d.channels.push_back(alpha);
+        s->selectChannel(0, false);
+        QCOMPARE(pair(), std::pair(green, blue));
+        s->selectChannel(3, false);
+        QCOMPARE(pair(), std::pair(gray, black));
+        d.channels[0].spot = true;
+        emit s->layersChanged();
+        QCOMPARE(pair(), std::pair(gray, black));
+
+        // Mode Masque : ses couleurs à lui, D y donne noir et blanc, et elles reviennent la fois suivante
+        s->toggleQuickMask();
+        QVERIFY(s->inQuickMask());
+        QCOMPARE(pair(), std::pair(white, black));
+        key(Qt::Key_D);
+        QCOMPARE(pair(), std::pair(black, white));
+        choose(blue, red);
+        s->toggleQuickMask();
+        s->selectChannel(-1, false);
+        QCOMPARE(pair(), std::pair(green, blue));
+        s->toggleQuickMask();
+        QCOMPARE(pair(), std::pair(blue, red));
+
+        // Réglages : l'image et les masques, même pendant le mode Masque dont les couleurs ne durent que la session
+        QTemporaryDir dir;
+        QSettings prefs(dir.filePath(QStringLiteral("tools.ini")), QSettings::IniFormat);
+        saveToolSettings(prefs, w.tools());
+        ToolState back;
+        loadToolSettings(prefs, back);
+        QCOMPARE(back.foreground, green);
+        QCOMPARE(back.background, blue);
+        QVERIFY(back.showColorPair(ToolState::ColorPair::Mask));
+        QCOMPARE(back.foreground, gray);
+        QVERIFY(back.showColorPair(ToolState::ColorPair::QuickMask));
+        QCOMPARE(back.foreground, white);
+        s->toggleQuickMask();
+
+        // Multicouche : chaque encre est une couche
+        s->selectChannel(-1, false);
+        img::convertToMultichannel(d, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Arrière-plan");
+        s->commit(QStringLiteral("Multicouche"));
+        QCOMPARE(pair(), std::pair(gray, black));
+    }
+
+    // Ce qui passe par le masque sans y peindre garde les couleurs de l'image
+    void colorPairsKeepPixels()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const QColor green(0, 160, 0), yellow(255, 255, 0), white(Qt::white), black(Qt::black);
+        w.tools().foreground = green;
+        w.tools().background = yellow;
+        emit w.toolBox()->colorWell()->changed();
+        // Pinceau de réglage : le masque du nouveau calque prend les couleurs du trait, pas l'image
+        w.setTool(Tool::AdjustmentBrush);
+        w.tools().adjustmentBrush.brush = {.size = 10, .hardness = 1};
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20.5, 20.5}).toPoint());
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.layer(1).mask->value(20, 20), uint8_t(255));
+        QCOMPARE(w.tools().foreground, white);
+        QCOMPARE(w.tools().pairColors(ToolState::ColorPair::Pixels)[0], green);
+        QCOMPARE(w.tools().pairColors(ToolState::ColorPair::Pixels)[1], yellow);
+        // X vaut Soustraire sur ce masque (PhotoCraft #31172)
+        QTest::keyClick(&w, Qt::Key_X);
+        QCOMPARE(w.tools().foreground, black);
+        QVERIFY(w.tools().adjustmentBrush.subtract);
+        // Un autre calque fait par Soustraire commence bien en noir, et le mode reste
+        s->setActiveLayer(0);
+        QCOMPARE(w.tools().foreground, green);
+        w.setTool(Tool::Brush);
+        QCOMPARE(w.tools().foreground, green);
+        // Arrière-plan d'après un calque dont le masque est la cible (PhotoCraft #20647)
+        s->addMask(Session::MaskKind::RevealAll);
+        QVERIFY(s->editingMask());
+        QCOMPARE(w.tools().background, white);
+        d.layer(0).pixels.fillRect({0, 0, 60, 40}, {0, 0, 0, 0});
+        s->notifyPixels(QRect(0, 0, 60, 40));
+        w.command(QStringLiteral("layer.new.backgroundFromLayer"))->trigger();
+        QVERIFY(d.layer(0).background);
+        QCOMPARE(d.layer(0).pixels.pixel(30, 20), (img::Rgba8{255, 255, 0, 255}));
+    }
+
     void adjustmentBrushColors()
     {
         MainWindow w;

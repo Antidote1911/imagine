@@ -69,8 +69,7 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
     if (swapRect().contains(pos)) {
         std::swap(tools_->foreground, tools_->background);
     } else if (defaultRect().contains(pos)) {
-        tools_->foreground = Qt::black;
-        tools_->background = Qt::white;
+        tools_->resetColors();
     } else if (foregroundRect().contains(pos) || backgroundRect().contains(pos)) {
         const bool fg = foregroundRect().contains(pos);
         if (sampling()) { // prélevée : l'arrière-plan passe au premier plan, et le premier plan à l'arrière-plan

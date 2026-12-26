@@ -1250,8 +1250,7 @@ void MainWindow::createBars()
         colorsChanged();
     });
     key("D", [this] {
-        tools_.foreground = Qt::black;
-        tools_.background = Qt::white;
+        tools_.resetColors();
         colorsChanged();
     });
     key("Alt+Backspace", [this] {
@@ -2280,7 +2279,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("image.adjustments.gradientMap"), {[this] {
              Session* s = idleSession();
-             if (s && s->canAdjust()) runGradientMap(this, s, tools_.foreground, tools_.background);
+             const auto colors = tools_.pairColors(ToolState::ColorPair::Pixels);
+             if (s && s->canAdjust()) runGradientMap(this, s, colors[0], colors[1]);
          }}},
         {QStringLiteral("layer.createClippingMask"), {[this] { if (Session* s = idleSession()) s->toggleClipping(); }}},
         {QStringLiteral("layer.rasterize.fillContent"), {[this] {
@@ -3339,7 +3339,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
          }}},
         {QStringLiteral("layer.new.backgroundFromLayer"), {[this] {
-             if (Session* s = idleSession()) s->backgroundFromLayer(s->docColor(toRgba8(tools_.background)));
+             Session* s = idleSession();
+             if (!s) return;
+             // Le masque du calque pour cible : ses pixels prennent quand même la couleur de l'image (PhotoCraft #20647, #27149)
+             const img::Layer* l = s->doc().activeLayer();
+             const bool pixels = tools_.colorPair == ToolState::ColorPair::Mask && s->editingMask() && l && l->mask && l->mask->enabled &&
+                                 !l->group && !l->text && !l->smart && !l->adjustment;
+             s->backgroundFromLayer(s->docColor(toRgba8(pixels ? tools_.pairColors(ToolState::ColorPair::Pixels)[1] : tools_.background)));
          }}},
         {QStringLiteral("layer.groupLayers"), {[this] {
              if (Session* s = idleSession()) s->groupSelected(s->nextGroupName());
@@ -5413,7 +5419,6 @@ void MainWindow::setTool(Tool tool)
     case Tool::QuickSelection: case Tool::SelectionBrush: lastPaintTool_ = Tool::Brush; break; // non mesurés
     default: break;
     }
-    if (tool == Tool::AdjustmentBrush) tools_.adjustmentBrush.seen = tools_.foreground;
     if (!toolKeyDown_) dropOtherToolPreset();
     if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);
     toolBox_->setCurrent(tool);
@@ -5421,6 +5426,12 @@ void MainWindow::setTool(Tool tool)
     if (statusInfo_ == StatusInfo::CurrentTool) updateStatus();
     if (infoRow(StatusInfo::CurrentTool)) updateInfoStatus();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
+    if (tool == Tool::AdjustmentBrush) {
+        // Les couleurs du masque disent si l'on ajoute ou soustrait ; celles de l'image n'y changent rien
+        const bool mask = tools_.colorPair == ToolState::ColorPair::Mask;
+        tools_.adjustmentBrush.seen = mask ? QColor() : tools_.foreground;
+        if (const Session* s = currentSession(); s && mask) adjustmentBrushColor(tools_, s->doc().activeLayer());
+    }
     if (pathToolChanged) updateProperties();
     updateDefineShape();
     rulerChanged();
@@ -6114,6 +6125,17 @@ void MainWindow::syncTextOptions()
         const img::CharStyle& shown = glyph.isEmpty() ? *l->text : glyphStyle;
         glyphsPanel_->setFontFamily(QString::fromStdString(shown.family), QString::fromStdString(shown.style));
     }
+}
+
+// Les couleurs montrées suivent la cible du document actif : cible, calque, onglet, Annuler, mode Masque
+void MainWindow::syncColorPair()
+{
+    using Pair = ToolState::ColorPair;
+    const Session* s = currentSession();
+    if (!tools_.showColorPair(!s ? Pair::Pixels : s->inQuickMask() ? Pair::QuickMask : s->grayTarget() ? Pair::Mask : Pair::Pixels)) return;
+    textForeground_ = tools_.foreground; // personne n'a choisi de couleur : le texte garde les siennes
+    tools_.adjustmentBrush.seen = {};    // Ajouter ou Soustraire suit la couleur du masque (PhotoCraft #31172)
+    colorsChanged();
 }
 
 void MainWindow::colorsChanged()
@@ -12949,7 +12971,7 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
     }
     // En RVB 8 bits, du premier plan vers l'arrière-plan avec le lissage de Photoshop ; ailleurs, du noir au blanc
     if (kind == img::Adjustment::Kind::GradientMap && s->doc().color.format == img::PixelFormat{} && !s->grayTarget())
-        img::setGradientMapColors(adj, rgbFloats(tools_.foreground), rgbFloats(tools_.background));
+        img::setGradientMapColors(adj, rgbFloats(tools_.pairColors(ToolState::ColorPair::Pixels)[0]), rgbFloats(tools_.pairColors(ToolState::ColorPair::Pixels)[1]));
     const int created = s->newAdjustmentLayer(adj, name, tr(k->name), mode, opacity, true, true);
     s->amendLayerColor(color);
     if (clip) s->amendClipping(created);
@@ -13215,7 +13237,8 @@ void MainWindow::buildAdjustmentEditor(QWidget* host, int index)
     const AdjustmentLayerKind* k = adjustmentLayerKind(current.kind);
     if (!k) return;
     const AdjustDialog::Embed embed(host, index, current);
-    if (current.kind == img::Adjustment::Kind::GradientMap) runGradientMap(host, s, tools_.foreground, tools_.background);
+    const auto colors = tools_.pairColors(ToolState::ColorPair::Pixels); // le masque du réglage est la cible, avec d'autres couleurs
+    if (current.kind == img::Adjustment::Kind::GradientMap) runGradientMap(host, s, colors[0], colors[1]);
     else if (k->run) k->run(host, s);
 }
 
@@ -13421,8 +13444,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     switch (op.kind) { // sans document
     case Kind::Color: (op.v[0] == 0 ? tools_.foreground : tools_.background) = rgb(op.v[1], op.v[2], op.v[3]); colorsChanged(); return true;
     case Kind::DefaultColors:
-        tools_.foreground = Qt::black;
-        tools_.background = Qt::white;
+        tools_.resetColors();
         colorsChanged();
         return true;
     case Kind::SwapColors: std::swap(tools_.foreground, tools_.background); colorsChanged(); return true;
@@ -15349,6 +15371,7 @@ void MainWindow::updateActions()
         greyHiddenLayer();
         greyLayerMenu();
     });
+    syncColorPair();
     rulerChanged();
     updateInfo();
     applyPasteboards(); // un plan de travail créé ou supprimé
