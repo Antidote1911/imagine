@@ -10188,6 +10188,10 @@ or drop a file in the window.</translation>
 <context>
     <name>LayersPanel</name>
     <message>
+        <source>Index</source>
+        <translation>Index</translation>
+    </message>
+    <message>
         <source>Lié par propriété (%1) à : %2</source>
         <translation>Linked by property (%1) to: %2</translation>
     </message>
@@ -11331,6 +11335,10 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Cadence du montage</source>
+        <translation>Timeline Frame Rate</translation>
+    </message>
     <message>
         <source>Impossible : le calque « %1 » est verrouillé.</source>
         <translation>Could not complete your request because the layer &quot;%1&quot; is locked.</translation>
@@ -40447,6 +40455,10 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>TimelinePanel</name>
+    <message>
+        <source>Changer la cadence</source>
+        <translation>Change Frame Rate</translation>
+    </message>
     <message>
         <source>Ouvrez un document pour utiliser le montage.</source>
         <translation>Open a document to use the timeline.</translation>

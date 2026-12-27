@@ -947,6 +947,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Turn it off to find similar colors throughout the image. **All Layers** samples the composite.
   A selection limits where the paint goes. Imagine reads tiles without keeping a full copy of the
   image in memory.
+- With the Exact palette and transparency, the Index layer cannot be hidden, renamed or moved. It becomes a normal layer again
+  outside Indexed Color.
 - In Indexed Color and Bitmap, committed horizontal point type is painted into the image with hard edges, and its letters stay selected.
 - In Indexed Color, the Paint Bucket offers **Threshold** and **Dissolve**. In Threshold mode,
   foreground color fills the region at 50% opacity and above. Below 50%, the click creates a history
@@ -960,7 +962,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Transfer adds wetness and mix jitter.
   With smoothing, the end of the stroke shows during the gesture.
   Above 1024 px, the stroke appears when you release the button.
-- With **Brush Projection**, a round tip gets longer in the direction the pen leans.
+- With **Brush Projection**, a round tip gets longer in the direction the pen leans, and so does the pointer ring.
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip (up to 1,024 px). The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
@@ -1846,6 +1848,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
 - Window › Timeline: creates a timeline (30 frames @ 30 fps), plays it in a loop, moves the playhead and shows one track per layer.
 - An Indexed Color or Bitmap document cannot have a video timeline.
+- Click the frame rate in the Timeline panel, such as **30 fps**, to change it. Without a video layer, the length in seconds stays the same.
 - Layer › Video Layers: a layer whose frames can each be painted, blank or from an image, an animated GIF or WebP, or a multi-page TIFF; insert, duplicate, delete, restore and reload a frame, replace and interpret the footage. Video files (mp4, mov…) are not read. Every frame is kept in an .imagine file; a PSD keeps the timeline and the current frame.
 - A video layer made from a file goes above the active group.
 - File › Export › Render Video: a numbered sequence of PNG images over black.

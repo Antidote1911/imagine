@@ -66,7 +66,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
       - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
 - [ ] Baguette magique : tolérance mesurée sur les couches Lab et CMJN 8 bits (#11785). Pot hors RVB : alpha dans la tolérance.
-- [ ] Calque d'index transparent : traits d'arrière-plan (#20026) et ligne « Index » en italique (#16763).
+- [x] Calque d'index transparent : verrous d'un arrière-plan, jamais masqué (#20026) ; ligne « Index » en italique (#16763), série 305.
 - [ ] À vérifier avec un vrai stylet : Échap pendant un trait (série 291).
 - [ ] À vérifier sur un écran : ligne Maj + clic avec un vrai stylet (série 288).
 - [x] Nouveautés de PhotoCraft jusqu'à eea83cb681, série 289 :
@@ -150,7 +150,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         actions (#29647), limite de pixels des PNG.
 - [x] Touches de mode de fusion (Maj + « + », Maj + Alt + lettre) pour tous les outils à mode et les calques, série 305.
 - [ ] Touches de mode de fusion pendant une transformation : sans effet, PhotoCraft les laisse passer.
-- [ ] L'anneau du pointeur ne montre pas l'allongement de la Projection du pinceau.
+- [x] L'anneau du pointeur suit la Projection du pinceau et l'angle piloté par le stylet, dès le survol, série 305. À voir avec un vrai stylet.
 - [x] Nouveautés de PhotoCraft jusqu'à 86d9f84f55, série 303 :
       - montage : cadence et durée en secondes (#32231), calque vidéo au-dessus d'un groupe actif (#31253) ;
       - Remplacement de couleur, aperçu du document entier (#6281) ; Échantillonnage de couleur, mode et échelle par point (#11735) ;
@@ -159,7 +159,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Importer grisé en Bitmap et Couleurs indexées (#30968), double-clic sur une règle (#26002), Afficher › Aucun, Pinceau mélangeur dans Informations ;
       - Historique : « Mise à jour à partir du fichier » (#29390) ; fichiers d'image de même nom (#29971).
 - [ ] Ouvrir dans Photoshop un PSD d'Imagine avec un texte neuf qui interdit la césure des mots à majuscule (bloc Txt2, #29151).
-- [ ] Une commande pour changer la cadence d'un montage, et une boîte pour les limites de césure.
+- [x] Cadence d'un montage : un clic sur « 30 i/s » dans le panneau Montage, annulable, série 305.
+- [ ] Une boîte pour les limites de césure.
 - [ ] Césure : « INTERNATIONAL » coupé « INTER- » dans Imagine et « IN- » dans PhotoCraft, dans une police Inter différente ; cause à trouver.
 - [x] Nouveautés de PhotoCraft jusqu'à 9b152c3e2a, série 302 :
       - tracés : Couper des points et composants (#33233), Échap avec Ajout de point d'ancrage (#33102), poignées de l'outil Trait

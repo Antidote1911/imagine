@@ -13755,6 +13755,53 @@ private slots:
         QVERIFY(std::ranges::none_of(rows, [](const auto& r) { return r.id == QLatin1String("window.arrange.floatInWindow"); }));
     }
 
+    // L'anneau s'allonge du côté où penche le stylet, dès le survol ; une souris le rend rond (PhotoCraft #28480)
+    void brushRingFollowsThePenLean()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        const QPointF mid = canvas->fromDoc({200, 100}).toPoint();
+        static const QPointingDevice stylus(QStringLiteral("stylet"), 4242, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                                            QInputDevice::Capability::Position | QInputDevice::Capability::XTilt | QInputDevice::Capability::YTilt, 1, 3);
+        const auto mouse = [&](const QPointingDevice* device) {
+            QMouseEvent e(QEvent::MouseMove, mid, canvas->mapToGlobal(mid), Qt::NoButton, Qt::NoButton, Qt::NoModifier, device);
+            QCoreApplication::sendEvent(canvas, &e);
+        };
+        const auto hover = [&](float tiltX, float tiltY) { // Qt fait suivre le survol refusé par la souris équivalente
+            QTabletEvent e(QEvent::TabletMove, &stylus, mid, canvas->mapToGlobal(mid), 0, tiltX, tiltY, 0, 0, 0, Qt::NoModifier, Qt::NoButton, Qt::NoButton);
+            QCoreApplication::sendEvent(canvas, &e);
+            mouse(&stylus);
+        };
+        const auto drawn = [&] { // largeur et hauteur de ce que montre le pointeur
+            const QImage image = canvas->brushPointer().toImage().convertToFormat(QImage::Format_ARGB32);
+            QRect box;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (qAlpha(image.pixel(x, y)) > 60) box |= QRect(x, y, 1, 1);
+            return QSizeF(box.size()) / image.devicePixelRatio();
+        };
+        QEnterEvent enter(mid, mid, canvas->mapToGlobal(mid));
+        QCoreApplication::sendEvent(canvas, &enter);
+        for (const Tool tool : {Tool::Brush, Tool::Pencil}) {
+            w.setTool(tool);
+            img::BrushSettings& b = w.tools().activeBrush();
+            b.size = static_cast<float>(80 / canvas->zoom());
+            b.hardness = 1;
+            b.shapeDynamics.enabled = b.shapeDynamics.brushProjection = true;
+            hover(45, 0);
+            QVERIFY2(std::abs(drawn().width() / drawn().height() - 1.25) < 0.06, qPrintable(QStringLiteral("%1 x %2").arg(drawn().width()).arg(drawn().height())));
+            hover(0, 45);
+            QVERIFY(std::abs(drawn().height() / drawn().width() - 1.25) < 0.06);
+            const QSizeF leaning = drawn();
+            mouse(QPointingDevice::primaryPointingDevice());
+            QVERIFY(drawn() != leaning && std::abs(drawn().width() - drawn().height()) <= 1);
+        }
+    }
+
     void brushPointerFollowsTheMouse()
     {
         MainWindow w;
@@ -19876,13 +19923,24 @@ private slots:
         };
         const auto row = [&] { return ids(w.layerContextItems(0, int(LayersPanel::MenuPart::Layer))); };
         const auto indexed = [](img::Document& d) { QVERIFY(img::convertToIndexed(d, img::IndexedOptions{}, "Index", "Fond")); };
-        Session* s = open(true, indexed);
+        const auto exact = [](img::Document& d) {
+            img::IndexedOptions o;
+            o.palette = img::PaletteKind::Exact; // la seule palette dont le calque « Index » est verrouillé
+            QVERIFY(img::convertToIndexed(d, o, "Index", "Fond"));
+        };
+        Session* s = open(true, exact);
         QVERIFY(s->doc().color.table->transparent >= 0 && !s->doc().layer(0).background);
+        // Le calque d'index ne se masque pas ; en RVB, il redevient ordinaire (PhotoCraft #20026)
+        s->setLayerVisible(0, false);
+        QVERIFY(s->doc().layer(0).visible && img::isIndexLayer(s->doc(), 0));
         QCOMPARE(row(), exports + QStringList({QString(), QStringLiteral("layer.copyCSS"), QStringLiteral("layer.copySvg")}));
         QCOMPARE(ids(w.layersPanelItems()), exports);
         // Couleurs indexées sans transparence : l'arrière-plan garde le menu ordinaire
         s = open(false, indexed);
         QVERIFY(s->doc().layer(0).background);
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QCOMPARE(list->item(0)->text(), QStringLiteral("Index")); // la ligne seulement, pas le nom (PhotoCraft #16763)
+        QCOMPARE(s->doc().layer(0).name, std::string("Fond"));
         QCOMPARE(row().first(), QStringLiteral("layer.new.layerFromBackground"));
         QCOMPARE(ids(w.layersPanelItems()).first(), QStringLiteral("layer.new.layerFromBackground"));
         for (const img::ColorMode mode : {img::ColorMode::Bitmap, img::ColorMode::Multichannel}) {
@@ -82746,7 +82804,28 @@ private slots:
         s->changeTimeline([](img::Document& d) { return d.timeline->duration = 30, true; }); // une seule, pour la suite
         QVERIFY(button("timelinePlay")->isVisible());
         QCOMPARE(text("timelineFrame"), QStringLiteral("Image 1 / 30"));
-        QCOMPARE(text("timelineFps"), QStringLiteral("30 i/s"));
+        QCOMPARE(button("timelineFps")->text(), QStringLiteral("30 i/s"));
+        // Un clic change la cadence, d'un pas annulable : la seconde reste une seconde
+        const auto rate = [&](double fps, bool accept) {
+            bool shownOnce = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog && dialog->objectName() == QLatin1String("timelineRate"));
+                shownOnce = true;
+                dialog->findChild<QDoubleSpinBox*>(QStringLiteral("footageFps"))->setValue(fps);
+                accept ? dialog->accept() : dialog->reject();
+            });
+            button("timelineFps")->click();
+            return shownOnce;
+        };
+        const int beforeRate = s->history().index();
+        QVERIFY(rate(24, false) && s->doc().timeline->fps == 30 && s->history().index() == beforeRate);
+        QVERIFY(rate(12.5, true));
+        QVERIFY(s->doc().timeline->fps == 12.5f && s->doc().timeline->duration == 13 && s->history().index() == beforeRate + 1);
+        QCOMPARE(button("timelineFps")->text(), QStringLiteral("12.50 i/s"));
+        s->undo();
+        QVERIFY(s->doc().timeline->fps == 30 && s->doc().timeline->duration == 30);
+        QCOMPARE(button("timelineFps")->text(), QStringLiteral("30 i/s"));
         // Pistes : l'arrière-plan n'en a pas ; la piste audio est toujours là
         QCOMPARE(panel->tracks()->count(), 1);
         QCOMPARE(panel->tracks()->describe(0), QStringLiteral("Piste audio : aucun plan"));

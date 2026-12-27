@@ -1025,6 +1025,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Décochez cette option pour chercher les couleurs proches dans toute l’image. **Tous les calques**
   échantillonne l’image fusionnée. La sélection limite la peinture. Imagine lit les pixels par tuiles
   sans garder une copie complète de l’image en mémoire.
+- Avec la palette Exacte et de la transparence, le calque « Index » ne se masque pas, ne se renomme pas et ne se déplace pas. Il redevient
+  un calque ordinaire hors des Couleurs indexées.
 - En Couleurs indexées et en Bitmap, un texte de point horizontal validé est peint dans l'image, à bords nets, et ses lettres restent sélectionnées.
 - En couleurs indexées, le Pot de peinture propose **Seuil** et **Fondu**. En mode Seuil, une couleur
   de premier plan remplit la région dès 50 % d’opacité. En dessous, le clic reste dans l’historique
@@ -1039,7 +1041,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pose de Paramètres de forme. Transfert ajoute les variations de l’humidité et du mélange.
   Avec le lissage, la fin du trait se voit pendant le geste.
   Au-delà de 1 024 px, le trait apparaît au relâchement.
-- Avec **Projection du pinceau**, une pointe ronde s'allonge dans le sens où penche le stylet.
+- Avec **Projection du pinceau**, une pointe ronde s'allonge dans le sens où penche le stylet, et l'anneau du pointeur aussi.
 - Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
   la forme (jusqu'à 1 024 px). Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
@@ -2009,6 +2011,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
 - Fenêtre › Montage : crée un montage (30 images à 30 i/s), le lit en boucle, déplace la tête de lecture et montre une piste par calque.
 - Un document en Couleurs indexées ou Bitmap ne peut pas recevoir de montage.
+- Cliquez sur la cadence du panneau Montage, comme **30 i/s**, pour la changer. Sans calque vidéo, la durée en secondes reste la même.
 - Calque › Calques vidéo : un calque dont chaque image se retouche, vide ou d'après une image, un GIF ou un WebP animé, ou un TIFF de plusieurs pages ; insérer, dupliquer, supprimer, restaurer et recharger une image, remplacer et interpréter le métrage. Les fichiers vidéo (mp4, mov…) ne sont pas lus. Toutes les images sont gardées dans un fichier .imagine ; un PSD garde le montage et l'image actuelle.
 - Un calque vidéo créé d'après un fichier se place au-dessus du groupe actif.
 - Fichier › Exportation › Rendu vidéo : une suite d'images PNG numérotées, posées sur du noir.

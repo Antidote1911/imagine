@@ -29308,6 +29308,22 @@ static void testBrushProjectionLean()
             const auto [w, h] = box(tap(projected(control), c.x, c.y), 127);
             CHECK(std::abs(w - c.wide) <= 4 && std::abs(h - c.tall) <= 4);
         }
+    // L'anneau du pointeur reçoit le même allongement ; une souris ou un stylet droit n'en ont pas
+    {
+        BrushSettings b = projected(BrushControl::PenPressure);
+        const TipLean lean = penTipLean(b, pen(45, 0));
+        CHECK(std::abs(lean.projection.scale - 1.25f) < 1e-3f && std::abs(lean.projection.angle) < 1e-3f && lean.angle == 0);
+        PenPose mouse = pen(45, 0);
+        mouse.pen = false;
+        CHECK(!penTipLean(b, mouse).projection.active() && !penTipLean(b, pen(0, 0)).projection.active());
+        b.roundness = 0.5f; // plate : raccourcie
+        CHECK(std::abs(penTipLean(b, pen(60, 0)).projection.scale - 0.5f) < 1e-3f);
+        b.shapeDynamics.brushProjection = false;
+        b.shapeDynamics.angle.control = BrushControl::PenTilt;
+        CHECK(!penTipLean(b, pen(60, 0)).projection.active() && std::abs(penTipLean(b, pen(60, 0)).angle - 90) < 1e-3f);
+        b.shapeDynamics.enabled = false;
+        CHECK(penTipLean(b, pen(60, 0)).angle == 0);
+    }
     const BrushSettings hard = projected(BrushControl::PenPressure);
     CHECK(box(tap(hard, std::numeric_limits<float>::quiet_NaN(), 45), 127) == (std::pair{41, 41}));
     const Plane diagonal = tap(hard, 45, 45);
@@ -50050,6 +50066,22 @@ static bool sameTable(const Document& d, const std::string& name)
 
 static void testColorModes()
 {
+    // Calque d'index : verrous d'un arrière-plan avec la palette Exacte seulement, libérés en quittant le mode (PhotoCraft #20026)
+    for (const bool profile : {false, true}) {
+        Document d(4, 4);
+        d.addLayer("Photo");
+        d.layer(0).pixels.fillRect({1, 1, 2, 2}, {255, 0, 0, 255});
+        Document plain = d;
+        IndexedOptions o;
+        o.palette = PaletteKind::Exact;
+        o.transparency = true;
+        CHECK(convertToIndexed(d, o, "Index", "Fond") && isIndexLayer(d, 0) && d.layer(0).locks == (LockTransparency | LockPosition | LockAutoNest));
+        CHECK(profile ? convertToProfile(d, IccProfile::builtin("srgb"), {}) : convertMode(d, ColorMode::Rgb, false, "Fond"));
+        CHECK(!isIndexLayer(d, 0) && d.layer(0).locks == 0 && d.layer(0).pixels.pixel(0, 0).a == 0);
+        o.palette = PaletteKind::Uniform;
+        o.colors = 8;
+        CHECK(convertToIndexed(plain, o, "Index", "Fond") && plain.layer(0).locks == 0);
+    }
     CHECK(modeCases().size() > 200);
     const float step = 1.001f / 255;
     const auto depth = [](int bits) { return bits == 8 ? SampleType::U8 : bits == 16 ? SampleType::U16 : SampleType::F32; };
