@@ -32475,8 +32475,30 @@ static void testTimeline()
     CHECK(setTimelineProps(d, {.duration = 10}) && d.timeline->workEnd == 10 && d.timeline->current == 9);
     const Timeline before = *d.timeline;
     CHECK(!setTimelineProps(d, {.fps = 0.0, .duration = 50}) && !setTimelineProps(d, {.duration = 0}) && !setTimelineProps(d, {.fps = 1001.0}) && *d.timeline == before);
+    CHECK(!setTimelineProps(d, {.fps = 1e-60}) && *d.timeline == before); // nulle une fois gardée
     CHECK(deleteTimeline(d) && !d.timeline && !deleteTimeline(d));
     CHECK(!fpsFromDelays({}) && *fpsFromDelays({40, 50, 40}) == 25.f && *fpsFromDelays({50, 40}) == 20.f && *fpsFromDelays({0, 10}) == 10.f);
+
+    // Une nouvelle cadence garde la durée en secondes : les images suivent, une zone de travail resserrée reste (PhotoCraft #32231)
+    {
+        const auto at = [](int frames, float fps, int from, int to) {
+            Document t(20, 20);
+            t.addLayer("Fond");
+            createTimeline(t, frames, fps);
+            setTimelineProps(t, {.workStart = from, .workEnd = to});
+            return t;
+        };
+        Document t = at(150, 30, 0, 150);
+        CHECK(setTimelineProps(t, {.fps = 24.0}) && t.timeline->duration == 120 && t.timeline->workStart == 0 && t.timeline->workEnd == 120);
+        const Timeline same = *t.timeline;
+        CHECK(setTimelineProps(t, {.fps = 24.0}) && *t.timeline == same);
+        CHECK(setTimelineProps(t, {.fps = 12.0, .duration = 90}) && t.timeline->duration == 90);
+        t = at(90, 24, 0, 45);
+        CHECK(setTimelineProps(t, {.fps = 48.0}) && t.timeline->duration == 180 && t.timeline->workStart == 0 && t.timeline->workEnd == 45);
+        t = at(150, 30, 0, 150);
+        addBlankVideoLayer(t, "Vidéo"); // les images d'une vidéo restent
+        CHECK(setTimelineProps(t, {.fps = 24.0}) && t.timeline->fps == 24.f && t.timeline->duration == 150);
+    }
 
     // Pistes : du haut vers le bas, sans l'arrière-plan ni les groupes, dont les calques comptent
     Document t(20, 20);

@@ -22,7 +22,7 @@ struct DocumentColor;
 
 inline constexpr int kMaxTimelineFrames = 1'000'000;
 inline constexpr float kMaxTimelineFps = 1000.f;
-inline bool validFps(double fps) { return fps > 0 && fps <= kMaxTimelineFps; } // faux pour NaN
+inline bool validFps(double fps) { return static_cast<float>(fps) > 0 && fps <= kMaxTimelineFps; } // faux pour NaN, et pour ce qu'un float rend nul
 
 struct Timeline {
     float fps = 30.f;

@@ -280,8 +280,20 @@ bool stepTimeline(Document& doc, int delta)
 bool setTimelineProps(Document& doc, const TimelineProps& p)
 {
     if ((p.fps && !validFps(*p.fps)) || (p.duration && (*p.duration < 1 || *p.duration > kMaxTimelineFrames))) return false;
+    if (!doc.timeline) return false;
+    const float fps = p.fps ? static_cast<float>(*p.fps) : doc.timeline->fps;
+    if (p.fps && !p.duration && !p.workStart && !p.workEnd && fps == doc.timeline->fps) return true; // la même cadence ne touche à rien
+    // Sans calque vidéo, une nouvelle cadence garde la durée en secondes et change le nombre d'images ; les images d'une
+    // vidéo, elles, restent (PhotoCraft #32231)
+    std::optional<int> duration = p.duration;
+    if (!duration && fps != doc.timeline->fps && validFps(doc.timeline->fps) && std::none_of(doc.layers().begin(), doc.layers().end(), isVideo))
+        duration = static_cast<int>(std::clamp(std::round(double{fps} * doc.timeline->duration / doc.timeline->fps), 1.0, double{kMaxTimelineFrames}));
     return withTimeline(doc, [&](Timeline& t) {
-        if (p.fps) t.fps = static_cast<float>(*p.fps);
+        t.fps = fps;
+        if (duration && !p.duration) { // une zone de travail resserrée reste où elle est
+            if (t.workStart == 0 && t.workEnd >= t.duration) t.workEnd = *duration;
+            t.duration = *duration;
+        }
         if (p.duration) {
             const int old = t.duration;
             t.duration = *p.duration;
