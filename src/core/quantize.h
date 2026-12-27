@@ -47,6 +47,7 @@ struct BitmapScreen {
     // Diffusion : un bruit ajouté aux gris, comme Image › Mode › Bitmap, pour un aplat grenu plutôt que des damiers et des
     // chenilles ; le noir et le blanc n'en prennent pas (#28984)
     bool grain = false;
+    uint32_t seed = 11; // du bruit ; un tirage neuf à chaque conversion faite au menu (PhotoCraft #31666)
 };
 // Gris (0 à 1) vers 0 ou 1
 void toBitmap(std::vector<float>& gray, int w, const BitmapScreen& s);

@@ -808,6 +808,7 @@ bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
     QObject::connect(method, &QComboBox::currentIndexChanged, &d, enable);
     for (QComboBox* b : {method, shape}) watch(d, b, &QComboBox::currentIndexChanged);
     for (QDoubleSpinBox* b : {output, frequency, angle}) watch(d, b, &QDoubleSpinBox::valueChanged);
+    const uint32_t seed = filterSeed(); // le même pour l'aperçu et OK, neuf à la conversion suivante (PhotoCraft #31666)
     // L'aperçu garde la taille du document : seul OK rééchantillonne
     const auto make = [&](img::Document& doc, bool resample) {
         const double out = std::abs(output->value() * scale() - ppi) < 1e-3 ? ppi : output->value() * scale();
@@ -819,6 +820,7 @@ bool runBitmap(QWidget* parent, Session* s, const img::Pattern& current)
         img::BitmapScreen b;
         b.method = static_cast<img::BitmapMethod>(method->currentIndex());
         b.grain = true;
+        b.seed = seed;
         b.cell = static_cast<float>(std::max((resample ? out : ppi) / (frequency->value() * (frequencyUnit->currentIndex() ? 2.54 : 1)), 2.0));
         b.angle = static_cast<float>(angle->value());
         b.shape = static_cast<img::HalftoneShape>(shape->currentIndex());
@@ -1231,6 +1233,17 @@ std::optional<img::ProofSetup> askProofSetup(QWidget* parent, const img::ProofSe
     QComboBox* intent = intentBox(now.intent);
     QCheckBox* bpc = check(Couleur::tr("Compensation du point noir"), "blackPoint", now.blackPoint);
     QCheckBox* paper = check(Couleur::tr("Simuler la couleur du papier"), "paper", now.paper);
+    // Sans objet en colorimétrie absolue : grisée et décochée, son choix revient avec un autre mode de rendu (PhotoCraft #27942)
+    auto follow = [intent, bpc, wanted = now.blackPoint]() mutable {
+        const bool absolute = intentOf(intent) == RenderingIntent::AbsoluteColorimetric;
+        if (absolute && bpc->isEnabled()) wanted = bpc->isChecked();
+        if (absolute == bpc->isEnabled()) {
+            bpc->setEnabled(!absolute);
+            bpc->setChecked(!absolute && wanted);
+        }
+    };
+    follow();
+    QObject::connect(intent, &QComboBox::currentIndexChanged, &d, follow);
     f->addRow(Couleur::tr("Périphérique à simuler :"), profile);
     f->addRow(Couleur::tr("Mode de rendu :"), intent);
     f->addRow(QString(), bpc);

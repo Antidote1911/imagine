@@ -104,6 +104,24 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       calque du dessus (#30025) ; Pixelliser › Forme grisée avec un texte (#30596) ; « Alpha N » tapé (#31819) ; noms de
       forme limités à 240 caractères (#31963). Essais `layerAndChannelRules`, `commandsRefusedByTheMode`,
       `filtersKeepDepth` et `testScripts`.
+- [x] Peinture et sélection, série 317. Échap garde la sélection avec le Lasso et la Densité (#34073, #33502) et le trait de
+      souris du Correcteur (#33996) ; touches de commande pendant un contour de Lasso (#34063) ; chiffres et exposition de
+      la Densité (#33525) ; Différence en 16 bits (#34331) ; Egaliser retient son dernier choix et montre « … » avec une
+      sélection (#30381, #30382). Essais `escapeDropsStroke`, `commandKeysDuringStroke` et `testBrushSpecialModes`.
+- [x] Masques et presse-papiers, série 318. Sous-menu Masque de fusion grisé sans calque, avec plusieurs ou tout verrouillé
+      (#30512), libellés courts (#30526) ; alerte de Copier et Couper sur une zone vide (#29664) ; un calque de réglage prend
+      la cible à une couche alpha (#28270) ; grain neuf à chaque conversion en Bitmap (#31666). Le menu Calque grise
+      Isohélie en Niveaux de gris 32 bits (#28271, oubli de la série 316). Essais `maskMenuAndClipboardRules`, `adjustmentLayerModes`.
+- [x] Menus, boîtes et outils, série 319. Baguette magique refusée en Bitmap (#27202) ; Disposition et Masque de fusion sans
+      un séparateur (#30469, #30531) ; Aplatir l'image garde les tranches des calques affichés (#30833) ; Contour du
+      sous-tracé (#29331) ; Fusionner les couches dans l'ordre d'ouverture (#32095) ; point noir de l'épreuve sans objet en
+      colorimétrie absolue (#27942) ; Entrée avec la Plume de courbure (#33412) ; clic glissé du Cadre (#33942) ; le panneau
+      Motifs règle toujours le Tampon de motif (#31574). Essais `menuSliceAndWandRules`, `curvatureEnterAndFrameSlip`.
+- [x] Formes et points, série 320. Une forme tracée avec le mode Masque ou une couche alpha pour cible la peint, sans calque
+      (#33437) ; Transformation manuelle des points avec Suppression de point (#33464) ; clic droit de l'Ellipse sur un
+      groupe, un objet dynamique ou un texte (#34022) ; Renommer le calque montre le panneau Calques (#28438). Essai
+      `shapeIntoChannelAndRename`.
+- [ ] Avec une couche alpha pour cible, la barre d'options des formes montre encore Forme au lieu de Pixels (#33437).
 
 ### Version 0.46.0
 
@@ -7393,10 +7411,12 @@ Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les
 
 La série 315 reprend les calculs de filtres de `ddaf9d7ebd` à `d91b3ffe44` (983 commits hors fusions).
 La série 316 reprend des refus selon le document et des règles de calques et de couches.
-Déjà conformes : boîtes d’Ajout de bruit (#27292), de Demi-teintes couleur (#27321) et de Lisser (#32008).
+Les séries 317 à 320 reprennent des règles de peinture, de sélection, de masques, de presse-papiers et de menus.
+Déjà conformes : boîtes d’Ajout de bruit (#27292), de Demi-teintes couleur (#27321), de Lisser (#32008) et de Coordonnées
+polaires (#31640), filtres dynamiques d’un calque tout verrouillé (#30610).
 - [ ] Le reste de cet intervalle est à comparer : autres refus selon le mode et la profondeur, boîtes de dialogue, calques et masques,
       presse-papiers, Lasso, formes, Cadre, peinture, texte et plans de travail. Pour les calculs, restent Moyenne, Fluidité,
-      Pixellisation, Marionnette et le grain de la conversion en Bitmap (#31666).
+      Pixellisation et Marionnette.
 
 Les séries 312 et 313 reprennent les changements visibles de `b729d1577c` à `ddaf9d7ebd`.
 **Migrer les paramètres prédéfinis** garde l’import depuis un fichier de réglages d’Imagine

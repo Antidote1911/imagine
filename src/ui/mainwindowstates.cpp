@@ -74,8 +74,14 @@ void MainWindow::greyLayerMenu()
     const std::function<bool(const QMenu*)> live = [&](const QMenu* menu) {
         return std::ranges::any_of(menu->actions(), [&](const QAction* a) { return a->menu() ? live(a->menu()) : !a->isSeparator() && a->isEnabled(); });
     };
+    // Masque de fusion : grisé en entier sans calque choisi, avec plusieurs, ou sur un calque tout verrouillé par lui-même. Les
+    // raccourcis, les actions et le panneau Calques gardent leurs commandes (PhotoCraft #30512)
+    const Session* s = currentSession();
+    const std::vector<int> chosen = s ? s->doc().selectedLayers() : std::vector<int>{};
+    const bool masks = !s || (chosen.size() == 1 && !(s->doc().layer(chosen[0]).locks & img::LockAll));
+    const QAction* firstMask = commands_.value(QStringLiteral("layer.layerMask.revealAll"));
     for (QAction* a : layerMenu_->actions())
-        if (a->menu()) a->setEnabled(!typing || live(a->menu()));
+        if (a->menu()) a->setEnabled((!typing || live(a->menu())) && (masks || !a->menu()->actions().contains(firstMask)));
 }
 
 // Ce qui marche encore pendant que des traits de l'outil Retirer attendent (PhotoCraft #33029, retouch_ui/wait.rs) : ni un
@@ -485,6 +491,13 @@ void MainWindow::updateActions()
                            "image.adjustments.shadowsHighlights", "image.adjustments.colorLookup",
                            "image.adjustments.replaceColor", "image.adjustments.matchColor"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
+    {
+        // Trois points quand la commande ouvre sa boîte : avec une sélection, hors objet dynamique (PhotoCraft #30382)
+        QAction* equalize = commands_[QStringLiteral("image.adjustments.equalize")];
+        const img::Layer* target = s ? s->doc().activeLayer() : nullptr;
+        const bool asks = equalize->isEnabled() && s->doc().hasSelection() && !s->smartFilterPending() && !(target && target->smart);
+        equalize->setText(asks ? tr("Egaliser…") : tr("Egaliser"));
+    }
     commands_[QStringLiteral("image.autoTone")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Tone));
     commands_[QStringLiteral("image.autoContrast")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Contrast));
     commands_[QStringLiteral("image.autoColor")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Color));
@@ -536,7 +549,7 @@ void MainWindow::updateActions()
                                           {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
                                           {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
-                                          {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
+                                          {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"posterize", img::Adjustment::Kind::Posterize}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
                                           {"grain", img::Adjustment::Kind::Grain}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
         for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient", "layer.newFillLayer.pattern"})
@@ -930,10 +943,8 @@ void MainWindow::updateActions()
         commands_[QLatin1String(id)]->setEnabled(s && s->canAddDynamicMask(kind));
     commands_[QStringLiteral("layer.layerMask.paintDynamic")]->setEnabled(mask && s->chosenMask()->dynamic && !s->maskLocked());
     for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
-    commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && s->chosenMask()->enabled ? tr("Désactiver le masque de fusion")
-                                                                                                 : tr("Activer le masque de fusion"));
-    commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && s->chosenMask()->linked ? tr("Délier le masque de fusion")
-                                                                                               : tr("Lier le masque de fusion"));
+    commands_[QStringLiteral("layer.layerMask.enabled")]->setText(!mask || !s->chosenMask()->enabled ? tr("Activer") : tr("Désactiver")); // un mot, comme au menu Calque (PhotoCraft #30526)
+    commands_[QStringLiteral("layer.layerMask.linked")]->setText(!mask || s->chosenMask()->linked ? tr("Délier") : tr("Lier"));
     // Masque vectoriel : un calque de forme a déjà le sien (sa forme) ; un groupe en prend un comme un calque
     const bool vmask = layer && layer->vmask, shape = layer && layer->shape;
     // Sur l'Arrière-plan, ces deux commandes le changent d'abord en Calque 0 (PhotoCraft #30651).

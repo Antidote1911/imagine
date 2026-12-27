@@ -1043,9 +1043,10 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const PaintColor&
     } else if (channelMultiply_ && s_.mode == BlendMode::Multiply) {
         paintPixelMultiply(*exact_, px, color, k, preserve_);
     } else {
-        // Sous la pleine force, les huit modes à règle de Fond dosent la couleur avant la fusion ; un document 32 bits estompe la
-        // fusion finie (PhotoCraft #31888)
-        if (k < 1 && fillIsSpecial(s_.mode) && exact_->format.sample != SampleType::F32) paintPixelFill(*exact_, px, color, k, s_.mode, preserve_, PaintMix::Brush);
+        // Sous la pleine force, les huit modes à règle de Fond dosent la couleur avant la fusion ; un document 32 bits, et
+        // Différence en 16 bits, estompent la fusion finie (PhotoCraft #31888, #34331)
+        const bool fades = exact_->format.sample == SampleType::F32 || (exact_->format.sample == SampleType::U16 && s_.mode == BlendMode::Difference);
+        if (k < 1 && fillIsSpecial(s_.mode) && !fades) paintPixelFill(*exact_, px, color, k, s_.mode, preserve_, PaintMix::Brush);
         else paintPixel(*exact_, px, color, k, s_.mode, preserve_, PaintMix::Brush);
     }
     // Même bruit d'un demi-niveau que le trait RVB, en 8 bits par couche seulement

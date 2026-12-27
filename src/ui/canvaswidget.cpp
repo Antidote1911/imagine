@@ -2292,7 +2292,7 @@ QPixmap CanvasWidget::brushPointer(QPoint* topLeft) const
 
 // Un trait en cours prend les touches des commandes et n'en fait rien : Suppr, Annuler ou une lettre d'outil changeraient ce
 // qui est sous lui. Restent Échap, la barre d'espace, les touches de modification et les pas de taille et de dureté de la
-// forme (PhotoCraft #31184)
+// forme (PhotoCraft #31184). Un contour de Lasso en cours les prend de même (#34063)
 static bool heldByStroke(const QKeyEvent& e)
 {
     switch (e.key()) {
@@ -3522,6 +3522,7 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
     case Tool::PatternStamp: why = indexed ? fromIndexed : QString(); break; // un motif ne garde pas de table des couleurs
     case Tool::SelectionBrush:
     case Tool::ArtHistoryBrush: why = bitmap ? fromBitmap : QString(); break; // le reste dépend de l'état source (pointerPress)
+    case Tool::MagicWand: // (#27202)
     case Tool::PaintBucket: why = bitmap ? fromBitmap : QString(); break;
     case Tool::BackgroundEraser:
         why = indexed ? fromIndexed : bitmap ? fromBitmap : real && (gray || f.mode == Rgb || f.mode == Cmyk || f.mode == Lab) ? fromReal : QString();
@@ -4279,7 +4280,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             const bool skips = rounded && shift && !alt && l && (!l->visible || (l->locks & img::LockAll));
             if (tools_->shape.mode == ToolState::ShapeMode::Path && (rounded || tools_->tool == Tool::CustomShape) && shift != alt && !(mods & Qt::ControlModifier))
                 shapePressOp_ = shift ? img::PathOp::Combine : img::PathOp::Subtract; // en mode Tracé, ces outils seulement (PhotoCraft #33961, #33423)
-            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && !inverted && !skips && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
+            if (tools_->shape.mode == ToolState::ShapeMode::Shape && session_->alphaTarget() < 0 && l && l->shape && !inverted && !skips && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
                 shapePressOp_ = shift && alt ? img::PathOp::Intersect : shift ? img::PathOp::Combine : img::PathOp::Subtract;
         }
         drag_ = Drag::Shape;
@@ -4412,6 +4413,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::MagicWand) {
+        // En Bitmap, tout clic est refusé, même hors de l'image ou dans la sélection, qui restent (PhotoCraft #27202)
+        if (const auto why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty()) {
+            emit refused(why);
+            return;
+        }
         const WandSettings& w = tools_->wand;
         const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
         img::Mask::Op op = opFor(mods);
@@ -5324,6 +5330,12 @@ QString numberedLayerName(const img::Document& doc, const QString& base);
 void CanvasWidget::commitFrame(const img::Path& outline)
 {
     if (outline.empty()) return;
+    // Un clic qui glisse de 3 pixels d'écran au plus ne fait pas de cadre (PhotoCraft #33942)
+    if (const auto drawn = outline.controlBounds()) {
+        const double screen = zoom_ * devicePixelRatioF();
+        const auto side = [screen](double from, double to) { return std::round((std::round(to) - std::round(from)) * screen); };
+        if (std::max(side((*drawn)[0], (*drawn)[2]), side((*drawn)[1], (*drawn)[3])) < 4) return;
+    }
     const img::Document& d = session_->doc();
     // Le calque actif devient l'image du cadre s'il a des pixels sous sa forme (calque de pixels, de texte, de forme ou de
     // remplissage, hors Arrière-plan et calque déjà pris dans un cadre) ; sinon le cadre est vide (PhotoCraft)
@@ -6665,8 +6677,7 @@ void CanvasWidget::pointerRelease()
         return;
     }
     if (was == Drag::Shape && tools_->tool == Tool::Frame) {
-        // Un glisser trop court ne fait rien (PhotoCraft)
-        if (QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() >= 3) commitFrame(draggedShape());
+        commitFrame(draggedShape());
         update();
         return;
     }
@@ -6849,6 +6860,11 @@ void CanvasWidget::pointerRelease()
             dragOp_ = img::Mask::Op::Replace;
             if (lineSelected(marqueeRect())) dropSelection();
             else finishMarquee();
+        } else if (tools_->tool == Tool::MagicWand && !outlineDragged_) { // en Bitmap, un clic dans la sélection est refusé aussi (PhotoCraft #27202)
+            if (const auto why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty()) {
+                outlineStart_ = {};
+                emit refused(why);
+            }
         }
         outlineStart_ = {};
         break;
@@ -7937,8 +7953,8 @@ double safeScale(double v)
 
 std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools_->ignoreSymmetry ? std::nullopt : session_->symmetry(); }
 
-// Les outils dont la Transformation manuelle des points prend les points choisis (PhotoCraft #16902, #33087)
-static bool transformsPoints(Tool t) { return t == Tool::DirectSelection || t == Tool::AddAnchorPoint; }
+// Les outils dont la Transformation manuelle des points prend les points choisis (PhotoCraft #16902, #33087, #33464)
+static bool transformsPoints(Tool t) { return t == Tool::DirectSelection || t == Tool::AddAnchorPoint || t == Tool::DeleteAnchorPoint; }
 
 bool CanvasWidget::pathTransformTarget() const
 {
@@ -7946,7 +7962,7 @@ bool CanvasWidget::pathTransformTarget() const
     const int active = session_->toolPath();
     // Le tracé du calque actif se transforme avec le calque, sauf quand des points y sont choisis (#16902)
     const bool points = transformsPoints(tools_->tool) && active == session_->editedPath() && !pathSegment_ && !pathSel_.empty();
-    if (tools_->tool == Tool::AddAnchorPoint && !points) return false; // sans point choisi, son Ctrl+T vise le calque (PhotoCraft #33087)
+    if ((tools_->tool == Tool::AddAnchorPoint || tools_->tool == Tool::DeleteAnchorPoint) && !points) return false; // sans point choisi, leur Ctrl+T vise le calque (PhotoCraft #33087)
     const img::Path* p = active >= 0 || (active == Session::kLayerPath && points) ? session_->pathAt(active) : nullptr;
     return p && showTargetPath_ && p->controlBounds().has_value();
 }
@@ -9335,7 +9351,7 @@ bool CanvasWidget::event(QEvent* e)
         }
     }
     if (e->type() == QEvent::Show || e->type() == QEvent::Hide) syncObjectFinder();
-    if (e->type() == QEvent::ShortcutOverride && drag_ == Drag::Paint && heldByStroke(*static_cast<QKeyEvent*>(e))) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::Paint || (drag_ == Drag::Lasso && tools_->tool == Tool::Lasso)) && heldByStroke(*static_cast<QKeyEvent*>(e))) {
         e->accept(); // la touche vient ici, où elle ne fait rien
         return true;
     }
@@ -10249,7 +10265,7 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
-    if (drag_ == Drag::Paint && heldByStroke(*e)) return e->accept();
+    if ((drag_ == Drag::Paint || (drag_ == Drag::Lasso && tools_->tool == Tool::Lasso)) && heldByStroke(*e)) return e->accept();
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
         return;
@@ -10324,11 +10340,13 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     // Le trait s'arrête au pointeur et reste : Forme d'historique artistique, et à la souris le Pinceau et la Gomme sans accumulation
     // et le Crayon, la Goutte d'eau, le Tampon de duplication et le Remplacement de couleur, qui n'a pas d'aérographe (PhotoCraft
-    // #31976, #17608, #33021, #33097, #33408, #33270, #33310) ; de même la Forme d'historique et la Gomme d'arrière-plan (#33987, #33096)
+    // #31976, #17608, #33021, #33097, #33408, #33270, #33310) ; de même la Forme d'historique, la Gomme d'arrière-plan et le
+    // Correcteur (#33987, #33096, #33996)
     const auto keeps = [this] {
         if (retouch_ && (tools_->tool == Tool::ColorReplacement || tools_->tool == Tool::BackgroundEraser)) return true;
         if (retouch_) return tools_->tool == Tool::Blur && !(pressMods_ & Qt::AltModifier); // Alt en fait la Netteté, non mesurée
-        if (!stroke_ || heal_) return false;
+        if (heal_) return tools_->tool == Tool::Healing;
+        if (!stroke_) return false;
         if (tools_->tool == Tool::CloneStamp) return true; // l'aérographe n'y fait rien
         const bool airless = !stroke_->settings().buildUp;
         if (tools_->tool == Tool::Eraser) return !strokeFromHistory_ && (airless || tools_->eraserMode != EraserMode::Brush); // Crayon et Pavé n'ont pas d'aérographe
@@ -11000,7 +11018,7 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
     if (penSub_ >= 0) {
         endPath();
         const int drawn = session_->activePath();
-        if (enter && tool == Tool::Pen && drawn >= 0 && session_->paths()[static_cast<size_t>(drawn)].work) forget();
+        if (enter && (tool == Tool::Pen || tool == Tool::CurvaturePen) && drawn >= 0 && session_->paths()[static_cast<size_t>(drawn)].work) forget();
         return true;
     }
     if (enter && work && (tool == Tool::Pen || (tool == Tool::FreeformPen && freeformAt_ == session_->history().index()))) {
@@ -11096,7 +11114,7 @@ bool CanvasWidget::idleEscape()
         emit standardScreenRequested();
         return true;
     }
-    static constexpr Tool kKeep[] = {Tool::Brush, Tool::Pencil, Tool::SelectionBrush, Tool::Move, Tool::ContentAwareMove,
+    static constexpr Tool kKeep[] = {Tool::Brush, Tool::Pencil, Tool::SelectionBrush, Tool::Move, Tool::ContentAwareMove, Tool::Lasso, Tool::Dodge, // PhotoCraft #34073, #33502
                                      Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee};
     if (!session_->doc().hasSelection() || std::ranges::find(kKeep, tools_->tool) != std::end(kKeep)) return false;
     session_->deselect();
@@ -12696,6 +12714,11 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
     const QString base = ToolState::shapeBaseName(tools_->tool);
     switch (s.mode) {
     case ToolState::ShapeMode::Shape: {
+        // Le mode Masque ou une couche alpha ciblée prend la forme en gris, sans calque (PhotoCraft #33437)
+        if (session_->alphaTarget() >= 0) {
+            session_->fillShapePixels(shape, session_->docColor(toToolColor(tools_->foreground)), {}, true, toolName(tools_->tool));
+            break;
+        }
         const img::Layer* l = session_->doc().activeLayer();
         const QColor fill = s.fill.isValid() ? s.fill : tools_->foreground;
         const std::optional<img::PathOp> joins = !l || !l->shape ? std::nullopt : shapePressOp_ ? shapePressOp_ : s.newLayer ? std::nullopt : std::optional(tools_->pathOp);

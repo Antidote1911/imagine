@@ -635,6 +635,7 @@ private:
 
     // Presse-papiers et remplissages (menu Edition)
     bool copy(bool merged);
+    bool emptyAreaRefused(const QString& why);
     void cut();
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();

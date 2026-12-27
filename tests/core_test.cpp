@@ -30009,9 +30009,15 @@ static void testBrushSpecialModes()
     const Rgba8 paint{60, 140, 220, 255}, base{200, 120, 60, 255}, gray{100, 100, 100, 255}, dark{60, 140, 20, 255};
     using enum BlendMode;
     for (const auto& [mode, want] : std::vector<std::pair<BlendMode, std::array<int, 3>>>{{ColorBurn, {153, 70, 42}}, {ColorDodge, {233, 179, 124}}, {Add, {236, 204, 192}},
-                                                                                         {VividLight, {174, 127, 106}}, {HardMix, {208, 126, 97}}, {Difference, {164, 36, 72}}})
+                                                                                         {VividLight, {174, 127, 106}}, {HardMix, {208, 126, 97}}})
         for (const SampleType sample : {SampleType::U8, SampleType::U16})
             for (const bool lock : {false, true}) CHECK(near(dab(sample, mode, 0.6f, 1, 1, paint, base, lock), 100, want));
+    // Différence estompe la fusion finie en 16 bits (PhotoCraft #34331)
+    for (const bool lock : {false, true}) {
+        CHECK(near(dab(SampleType::U8, Difference, 0.6f, 1, 1, paint, base, lock), 100, {164, 36, 72}));
+        CHECK(near(dab(SampleType::U16, Difference, 0.6f, 1, 1, paint, base, lock), 100, {164, 60, 120}));
+    }
+    CHECK(near(dab(SampleType::U16, Difference, 1, 0.5f, 1, paint, base, false), 100, {170, 70, 110}));
     CHECK(near(dab(SampleType::U8, LinearBurn, 0.6f, 1, 1, dark, gray, false), 100, {0, 31, 0}));
     CHECK(near(dab(SampleType::U8, LinearLight, 0.6f, 1, 1, dark, gray, false), 100, {18, 114, 0}));
     CHECK(near(dab(SampleType::U8, ColorDodge, 1, 0.5f, 1, paint, base, false), 100, {227, 165, 106}));

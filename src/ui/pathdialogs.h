@@ -64,7 +64,7 @@ struct PathStrokeChoice {
     Tool tool = Tool::Brush;
     bool simulatePressure = false;
 };
-std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last);
+std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last, bool oneSubpath = false);
 
 // « Créer un tracé de travail » : Tolérance (0,5 à 10 pixels, 2 par défaut)
 std::optional<double> askWorkPathTolerance(QWidget* parent, double last);

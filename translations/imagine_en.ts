@@ -11407,6 +11407,34 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Impossible de couper : la zone sélectionnée est vide.</source>
+        <translation>Could not cut: the selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Désactiver</source>
+        <translation>Disable</translation>
+    </message>
+    <message>
+        <source>Activer</source>
+        <translation>Enable</translation>
+    </message>
+    <message>
+        <source>Délier</source>
+        <translation>Unlink</translation>
+    </message>
+    <message>
+        <source>Lier</source>
+        <translation>Link</translation>
+    </message>
+    <message>
+        <source>Egaliser…</source>
+        <translation>Equalize…</translation>
+    </message>
+    <message>
+        <source>Egaliser</source>
+        <translation>Equalize</translation>
+    </message>
+    <message>
         <source>Cadence du montage</source>
         <translation>Timeline Frame Rate</translation>
     </message>
@@ -25810,6 +25838,10 @@ Do you want to continue?</translation>
     <message>
         <source>Conserver les zones transparentes</source>
         <translation>Preserve Transparency</translation>
+    </message>
+    <message>
+        <source>Contour du sous-tracé</source>
+        <translation>Stroke Subpath</translation>
     </message>
     <message>
         <source>Contour du tracé</source>

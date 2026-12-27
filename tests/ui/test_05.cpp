@@ -255,7 +255,7 @@ private slots:
         if (!bar->isVisible()) toggle->trigger();
         s->addLayer();
         s->combineSelection(img::Mask::rect(100, 80, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
-        w.setTool(Tool::Lasso); // les rectangles de sélection gardent la sélection (PhotoCraft #33060)
+        w.setTool(Tool::Eyedropper); // le Lasso et les rectangles de sélection gardent la sélection (PhotoCraft #33060, #34073)
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         const auto press = [&] {
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
@@ -6669,7 +6669,7 @@ private slots:
         QTest::keyClick(second, Qt::Key_Period, Qt::ControlModifier); // annule
         QCOMPARE(first->grab().toImage().pixelColor(at(first, 180, 10)), plain);
         // Échap au repos : redresse la vue de sa fenêtre seulement, puis désélectionne
-        w.setTool(Tool::Lasso); // les rectangles de sélection gardent la sélection (PhotoCraft #33060)
+        w.setTool(Tool::Eyedropper); // le Lasso et les rectangles de sélection gardent la sélection (PhotoCraft #33060, #34073)
         s->selectMask(img::Mask::rect(200, 150, {10, 10, 50, 50}), QStringLiteral("Sélection"));
         first->setViewAngle(20);
         second->setViewAngle(30);

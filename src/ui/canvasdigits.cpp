@@ -31,7 +31,7 @@ DigitTarget digitTarget(const ToolState& t)
     case Tool::Gradient: case Tool::PaintBucket: case Tool::MagicEraser: return DigitTarget::Opacity;
     case Tool::BackgroundEraser: case Tool::ColorReplacement: return DigitTarget::Tolerance;
     case Tool::MixerBrush: return DigitTarget::Mixer;
-    case Tool::Burn: return DigitTarget::Exposure; // Densité − n'a pas de touches (PhotoCraft #33261)
+    case Tool::Burn: case Tool::Dodge: return DigitTarget::Exposure; // PhotoCraft #33261, #33525
     case Tool::Blur: return DigitTarget::Strength; // Netteté et Doigt n'ont pas de touches
     default: return t.painting() ? DigitTarget::None : DigitTarget::Layer; // leur nombre est une intensité, une exposition ou une tolérance
     }

@@ -255,10 +255,10 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
                           feather->value(),                limits.hardEdges ? last.antialias : antialias->isChecked()};
 }
 
-std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last)
+std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last, bool oneSubpath)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Contour du tracé"));
+    dlg.setWindowTitle(oneSubpath ? QObject::tr("Contour du sous-tracé") : QObject::tr("Contour du tracé"));
     auto* form = new QFormLayout(&dlg);
     auto* tool = new QComboBox;
     tool->setObjectName(QStringLiteral("pathStrokeTool"));

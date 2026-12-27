@@ -8849,15 +8849,22 @@ private slots:
         click({340, 200});
         QTest::keyClick(canvas, Qt::Key_Escape);
         QVERIFY(work().knots.size() == 2 && chosen());
-        // La Plume de courbure continue le bout choisi, qui n'est choisi dans le panneau qu'à la fin
+        // La Plume de courbure continue le bout choisi, qui n'est choisi dans le panneau qu'à la fin, par Échap
         reset(false);
         w.setTool(Tool::CurvaturePen);
         click({100, 150});
         QVERIFY(work().knots.size() == 4 && unchosen());
         click({60, 200});
         QVERIFY(work().knots.size() == 5 && canvas->penSubpath() == 0 && unchosen());
-        QTest::keyClick(canvas, Qt::Key_Return);
+        QTest::keyClick(canvas, Qt::Key_Escape);
         QVERIFY(chosen());
+        // … et qu'Entrée oublie, comme avec la Plume (PhotoCraft #33412)
+        reset(false);
+        w.setTool(Tool::CurvaturePen);
+        click({100, 150});
+        click({60, 200});
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(work().knots.size() == 5 && canvas->penSubpath() == -1 && s->activePath() < 0 && s->shownWorkPath() < 0);
         // Modifié puis quitté pour le vide : la Plume le remplace, comme tout tracé de travail non choisi
         reset();
         w.setTool(Tool::PathSelection);

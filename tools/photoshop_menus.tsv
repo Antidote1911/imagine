@@ -376,7 +376,6 @@ Layer	Layer Content Options…		layer.layerContentOptions
 Layer	---		---
 Layer/Layer Mask	Reveal All		layer.layerMask.revealAll
 Layer/Layer Mask	Hide All		layer.layerMask.hideAll
-Layer/Layer Mask	---		---
 Layer/Layer Mask	Reveal Selection		layer.layerMask.revealSelection
 Layer/Layer Mask	Hide Selection		layer.layerMask.hideSelection
 Layer/Layer Mask	From Transparency		layer.layerMask.fromTransparency
@@ -475,7 +474,6 @@ Layer/Arrange	Bring to Front	Ctrl+Shift+]	layer.arrange.bringToFront
 Layer/Arrange	Bring Forward	Ctrl+]	layer.arrange.bringForward
 Layer/Arrange	Send Backward	Ctrl+[	layer.arrange.sendBackward
 Layer/Arrange	Send to Back	Ctrl+Shift+[	layer.arrange.sendToBack
-Layer/Arrange	---		---
 Layer/Arrange	Reverse		layer.arrange.reverse
 Layer/Combine Shapes	Unite Shapes		layer.combineShapes.unite
 Layer/Combine Shapes	Subtract Front Shape		layer.combineShapes.subtractFrontShape

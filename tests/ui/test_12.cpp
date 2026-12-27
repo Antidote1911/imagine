@@ -3410,14 +3410,14 @@ private slots:
         QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ShiftModifier, maskThumb);
         QTRY_VERIFY(!mask()->enabled);
         QCOMPARE(pixel(200, 200), red);
-        QCOMPARE(w.command(QStringLiteral("layer.layerMask.enabled"))->text(), QStringLiteral("Activer le masque de fusion"));
+        QCOMPARE(w.command(QStringLiteral("layer.layerMask.enabled"))->text(), QStringLiteral("Activer"));
         run("layer.layerMask.enabled");
         QVERIFY(mask()->enabled);
         QCOMPARE(pixel(200, 200), white);
         // Clic entre les vignettes : masque délié ; l'outil Déplacement bouge alors la cible seule
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, link);
         QTRY_VERIFY(!mask()->linked);
-        QCOMPARE(w.command(QStringLiteral("layer.layerMask.linked"))->text(), QStringLiteral("Lier le masque de fusion"));
+        QCOMPARE(w.command(QStringLiteral("layer.layerMask.linked"))->text(), QStringLiteral("Lier"));
         w.setTool(Tool::Move);
         canvas->setFocus();
         QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
@@ -9292,6 +9292,333 @@ private slots:
         s->addMask(Session::MaskKind::RevealAll);
         s->setEditingMask(true);
         QTRY_VERIFY(offered(true, false));
+        s->setUnsaved(false);
+    }
+
+    // Série 318 : sous-menu Masque de fusion (PhotoCraft #30512), alerte de Copier et Couper (#29664), cible après un calque de
+    // réglage (#28270), grain neuf de Bitmap (#31666)
+    void maskMenuAndClipboardRules()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        w.show();
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto submenu = [&]() -> QAction* {
+            for (const QAction* top : w.menuBar()->actions())
+                if (top->text() == QStringLiteral("Calque"))
+                    for (QAction* a : top->menu()->actions())
+                        if (a->menu() && a->text() == QStringLiteral("Masque de fusion")) return a;
+            return nullptr;
+        };
+        s->addLayer();
+        s->addLayer();
+        QVERIFY(submenu());
+        QTRY_VERIFY(submenu()->isEnabled());
+        s->setLayerSelection({1, 2}, 2);
+        QTRY_VERIFY(!submenu()->isEnabled() && w.command(QStringLiteral("layer.layerMask.revealAll"))->isEnabled());
+        s->setLayerSelection({2}, 2);
+        QTRY_VERIFY(submenu()->isEnabled());
+        s->setLayerLocks(2, img::LockAll);
+        QTRY_VERIFY(!submenu()->isEnabled());
+        s->setLayerLocks(2, 0);
+        QTRY_VERIFY(submenu()->isEnabled());
+
+        // Copier et Couper le vide : une alerte, le presse-papiers et le calque restent
+        QApplication::clipboard()->setText(QStringLiteral("avant"));
+        s->combineSelection(img::Mask::rect(60, 40, {5, 5, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        const int step = s->history().index();
+        for (const auto& [id, why] : {std::pair{"edit.copy", "Impossible de copier : la zone sélectionnée est vide."}, {"edit.cut", "Impossible de couper : la zone sélectionnée est vide."}}) {
+            QTRY_VERIFY(w.command(QLatin1String(id))->isEnabled());
+            w.command(QLatin1String(id))->trigger();
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY2(box, id);
+            QCOMPARE(box->text(), QString::fromUtf8(why));
+            box->accept();
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+        }
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("avant"));
+        QVERIFY(s->history().index() == step && d.hasSelection());
+        d.layer(2).pixels.fillRect({10, 10, 1, 1}, {255, 0, 0, 255});
+        w.command(QStringLiteral("edit.copy"))->trigger();
+        QVERIFY(!QApplication::activeModalWidget() && QApplication::clipboard()->mimeData()->hasImage());
+
+        // Un calque de réglage prend la cible à la couche alpha ; annuler la lui rend
+        s->deselect();
+        QVERIFY(s->newChannel(QStringLiteral("Ciel")));
+        QVERIFY(s->alphaTarget() == 0 && !d.colorShown[0]);
+        const int at = s->newAdjustmentLayer({.kind = img::Adjustment::Kind::Levels}, QStringLiteral("Niveaux 1"), QStringLiteral("Niveaux"));
+        QVERIFY(at >= 0 && s->alphaTarget() < 0 && s->editingMask() && d.colorShown[0] && d.colorShown[2] && !d.channels[0].visible);
+        s->undo();
+        QVERIFY(s->alphaTarget() == 0 && !d.colorShown[0] && d.channels[0].visible);
+        s->redo();
+        QVERIFY(s->alphaTarget() < 0 && d.colorShown[0]);
+
+        // Bitmap : l'aplat gris prend un autre grain à chaque conversion, le même pour une même graine
+        const auto convert = [&](uint32_t seed) {
+            setFilterSeedOverride(seed);
+            Session* t = w.newDocument(40, 40, true, QColor(128, 128, 128))->session();
+            QTimer::singleShot(0, &w, [] { // supprimer les informations de couleur ?
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->defaultButton() ? box->defaultButton()->click() : box->accept();
+            });
+            w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+            QTimer::singleShot(0, &w, [] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    dlg->findChild<QComboBox*>(QStringLiteral("method"))->setCurrentIndex(int(img::BitmapMethod::Diffusion));
+                    dlg->accept();
+                }
+            });
+            w.command(QStringLiteral("image.mode.bitmap"))->trigger();
+            QImage out = t->render();
+            t->setUnsaved(false);
+            return out;
+        };
+        const auto random = qScopeGuard([] { setFilterSeedOverride(std::nullopt); });
+        const QImage one = convert(1), two = convert(2), again = convert(1);
+        QVERIFY(one != two && one == again);
+        s->setUnsaved(false);
+    }
+
+    // Série 319 : Baguette magique en Bitmap (PhotoCraft #27202), menus sans séparateur (#30469, #30531), tranches gardées par
+    // Aplatir l'image (#30833), titre du Contour d'un sous-tracé (#29331), ordre de Fusionner les couches (#32095)
+    void menuSliceAndWandRules()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        for (const auto& [menu, count] : {std::pair{"Calque/Disposition", 0}, {"Calque/Masque de fusion", 2}}) {
+            const QStringList path = QString::fromUtf8(menu).split('/');
+            QMenu* found = nullptr;
+            for (const QAction* top : w.menuBar()->actions())
+                if (top->text() == path[0])
+                    for (QAction* a : top->menu()->actions())
+                        if (a->menu() && a->text() == path[1]) found = a->menu();
+            QVERIFY2(found, menu);
+            const QList<QAction*> rows = found->actions();
+            QCOMPARE(int(std::ranges::count_if(rows, [](const QAction* a) { return a->isSeparator(); })), count);
+        }
+        {
+            // Aplatir : la tranche du calque affiché devient libre, celle du calque d'un groupe masqué part
+            CanvasWidget* canvas = w.newDocument(60, 40, true);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            for (const int x : {5, 30}) {
+                s->addLayer();
+                d.activeLayer()->pixels.fillRect({x, 10, 8, 8}, {255, 0, 0, 255});
+                s->commit(QStringLiteral("Peinture"));
+                QVERIFY(s->layerBasedSlice() != 0);
+            }
+            QCOMPARE(d.slices.size(), size_t(2));
+            s->setLayerVisible(d.active(), false);
+            s->flatten();
+            QCOMPARE(d.slices.size(), size_t(1));
+            QVERIFY(d.slices[0].origin == img::Slice::Origin::User && d.slices[0].rect == (img::Rect{5, 10, 8, 8}) && d.slices[0].layerUid == 0);
+            s->undo();
+            QVERIFY(d.slices.size() == 2 && d.slices[0].origin == img::Slice::Origin::Layer);
+            s->setUnsaved(false);
+        }
+        {
+            // Baguette en Bitmap : dans la sélection comme hors de l'image, l'alerte seule
+            img::Document doc(60, 40);
+            doc.color.format = {img::ColorMode::Bitmap, img::SampleType::U8};
+            doc.addLayer("Fond");
+            CanvasWidget* canvas = w.addDocument(std::move(doc), {});
+            QTRY_VERIFY(canvas->width() > 100);
+            Session* s = canvas->session();
+            s->combineSelection(img::Mask::rect(60, 40, {5, 5, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+            const int step = s->history().index();
+            w.setTool(Tool::MagicWand);
+            int alerts = 0;
+            connect(canvas, &CanvasWidget::refused, canvas, [&] { ++alerts; });
+            for (const QPointF at : {QPointF(10, 10), QPointF(40, 30), QPointF(-4, 10)}) {
+                QTimer::singleShot(0, &w, [] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+                });
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc(at).toPoint());
+                QTRY_VERIFY(!QApplication::activeModalWidget());
+            }
+            QCOMPARE(alerts, 3);
+            QVERIFY(s->doc().hasSelection() && s->history().index() == step);
+            s->setUnsaved(false);
+        }
+        {
+            // Fusionner les couches : l'ordre d'ouverture, quel que soit le document actif
+            CanvasWidget* first = nullptr;
+            CanvasWidget* last = nullptr;
+            for (const char* name : {"a", "b", "c"}) {
+                img::Document doc(33, 21);
+                doc.color.format = {img::ColorMode::Grayscale, img::SampleType::U8};
+                doc.addLayer("Fond");
+                last = w.addDocument(std::move(doc), {});
+                last->session()->setUntitledName(QString::fromUtf8(name));
+                if (!first) first = last;
+            }
+            QCOMPARE(w.currentSession(), last->session());
+            QStringList offered;
+            QList<int> picked;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto closed = qScopeGuard([dlg] { dlg->reject(); });
+                for (int k = 1; k <= 3; ++k) {
+                    auto* box = dlg->findChild<QComboBox*>(QStringLiteral("mergeChannel%1").arg(k));
+                    QVERIFY(box);
+                    picked << box->currentIndex();
+                    if (k == 1)
+                        for (int i = 0; i < box->count(); ++i) offered << box->itemText(i);
+                }
+            });
+            auto* panel = qobject_cast<ChannelsPanel*>(w.panel(QStringLiteral("channels")));
+            QVERIFY(panel);
+            emit panel->mergeRequested();
+            QCOMPARE(offered, (QStringList{"a", "b", "c"}));
+            QCOMPARE(picked, (QList<int>{0, 1, 2}));
+        }
+        for (const bool one : {false, true}) {
+            QString title;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                title = dlg->windowTitle();
+                dlg->reject();
+            });
+            QVERIFY(!askPathStroke(&w, {}, one));
+            QCOMPARE(title, one ? QStringLiteral("Contour du sous-tracé") : QStringLiteral("Contour du tracé"));
+        }
+        {
+            // Format d'épreuve : le point noir grisé et décoché en colorimétrie absolue, son choix rendu ensuite (PhotoCraft #27942)
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto closed = qScopeGuard([dlg] { dlg->reject(); });
+                auto* intent = dlg->findChild<QComboBox*>(QStringLiteral("intent"));
+                auto* bpc = dlg->findChild<QCheckBox*>(QStringLiteral("blackPoint"));
+                QVERIFY(intent && bpc && !bpc->isEnabled() && !bpc->isChecked());
+                intent->setCurrentIndex(0);
+                QVERIFY(bpc->isEnabled() && bpc->isChecked());
+                intent->setCurrentIndex(3);
+                QVERIFY(!bpc->isEnabled() && !bpc->isChecked());
+            });
+            img::ProofSetup setup;
+            setup.intent = img::RenderingIntent::AbsoluteColorimetric;
+            setup.blackPoint = true;
+            QVERIFY(!colorui::askProofSetup(&w, setup));
+        }
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->setUnsaved(false);
+    }
+
+    // Série 319 : Entrée avec la Plume de courbure (PhotoCraft #33412), clic glissé de l'outil Cadre (#33942)
+    void curvatureEnterAndFrameSlip()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomActual();
+        canvas->centerOn({150, 100});
+        canvas->setFocus();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        w.setTool(Tool::CurvaturePen);
+        w.tools().penShape = false;
+        for (const QPointF p : {QPointF(30, 120), QPointF(90, 40), QPointF(150, 120)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(p.x(), p.y()));
+        QCOMPARE(s->paths().size(), size_t(1));
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(s->activePath() < 0 && s->paths().size() == 1);
+        for (const QPointF p : {QPointF(200, 30), QPointF(260, 60)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(p.x(), p.y())); // il remplace l'ancien
+        QCOMPARE(s->paths().size(), size_t(1));
+        QCOMPARE(s->paths()[0].path.subpaths.size(), size_t(1));
+        QCOMPARE(s->paths()[0].path.subpaths[0].knots.size(), size_t(2));
+        canvas->endPath();
+        w.setTool(Tool::Frame);
+        const int layers = s->doc().layerCount(), step = s->history().index();
+        const auto drag = [&](int by) {
+            const QPoint from = at(60, 60);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            for (const int d : {by / 2, by}) {
+                const QPoint to = from + QPoint(d, d);
+                QMouseEvent move(QEvent::MouseMove, QPointF(to), canvas->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, from + QPoint(by, by));
+        };
+        drag(3);
+        QVERIFY(s->doc().layerCount() == layers && s->history().index() == step);
+        drag(12);
+        QVERIFY(s->doc().layerCount() > layers);
+        s->setUnsaved(false);
+    }
+
+    // Série 320 : une forme dans la couche alpha ou le mode Masque (PhotoCraft #33437), les points choisis avec Suppression de
+    // point (#33464), Renommer le calque montre son panneau (#28438)
+    void shapeIntoChannelAndRename()
+    {
+        MainWindow w;
+        w.resize(1100, 760);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QTRY_VERIFY(canvas->width() > 100);
+        canvas->zoomActual();
+        canvas->centerOn({100, 60});
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(a.x(), a.y()));
+            for (const QPointF q : {(a + b) / 2, b}) {
+                const QPointF to = at(q.x(), q.y());
+                QMouseEvent move(QEvent::MouseMove, to, canvas->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(b.x(), b.y()));
+        };
+        w.setTool(Tool::EllipseShape);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        w.tools().foreground = Qt::white;
+        QVERIFY(s->newChannel(QStringLiteral("Ciel")));
+        QCOMPARE(s->alphaTarget(), 0);
+        const int layers = d.layerCount(), step = s->history().index(), before = d.channels[0].plane.value(60, 60);
+        QCOMPARE(before, 0);
+        drag({20, 20}, {100, 100});
+        QCOMPARE(d.layerCount(), layers);
+        QCOMPARE(s->history().index(), step + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(step + 1)), toolName(Tool::EllipseShape));
+        QVERIFY(d.channels[0].plane.value(60, 60) == 255 && d.channels[0].plane.value(22, 22) == 0);
+        s->undo();
+        QCOMPARE(int(d.channels[0].plane.value(60, 60)), 0);
+        // De retour sur l'image, la forme refait un calque
+        s->selectChannel(-1, false);
+        drag({20, 20}, {100, 100});
+        QCOMPARE(d.layerCount(), layers + 1);
+
+        // Clic droit de l'Ellipse, sans tracé : aussi sur un groupe (PhotoCraft #34022)
+        s->addLayer();
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe 1")));
+        QVERIFY(d.activeLayer()->group);
+        QVERIFY(!w.canvasContextItems({60, 60}).empty());
+
+        // Suppression de point : Ctrl+T vise les points choisis seuls
+        const int path = s->newPath(QStringLiteral("Tracé 1"));
+        *s->pathAt(path) = img::rectShape(20, 20, 60, 40);
+        s->setActivePath(path);
+        w.setTool(Tool::DeleteAnchorPoint);
+        QVERIFY(!canvas->pathTransformTarget());
+        w.setTool(Tool::DirectSelection);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 20));
+        QCOMPARE(canvas->pathTransformKnots().size(), size_t(1));
+        w.setTool(Tool::DeleteAnchorPoint);
+        QVERIFY(canvas->pathTransformTarget());
+        QCOMPARE(canvas->pathTransformKnots().size(), size_t(1));
+
+        // Renommer : le panneau Calques passe devant l'onglet qui le cachait
+        w.showPanel(QStringLiteral("layers"));
+        const QPointer dock = w.findChild<ads::CDockWidget*>(QStringLiteral("layers"));
+        QVERIFY(dock && dock->isCurrentTab());
+        w.showPanel(QStringLiteral("channels"));
+        QTRY_VERIFY(!dock->isCurrentTab());
+        w.command(QStringLiteral("layer.renameLayer"))->trigger();
+        QTRY_VERIFY(dock->isCurrentTab());
         s->setUnsaved(false);
     }
 };

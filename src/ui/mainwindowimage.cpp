@@ -188,7 +188,8 @@ void MainWindow::mergeChannels()
 {
     Session* active = idleSession();
     if (!active) return;
-    // Les documents ouverts en niveaux de gris de la taille de celui-ci, lui d'abord
+    // Les documents ouverts en niveaux de gris de la taille de celui-ci, dans leur ordre d'ouverture : après Diviser les couches,
+    // celui des couches (PhotoCraft #32095)
     QList<QPointer<CanvasWidget>> canvases;
     QStringList names;
     const auto offer = [&](CanvasWidget* c) {
@@ -199,9 +200,11 @@ void MainWindow::mergeChannels()
         canvases << c;
         names << c->session()->title();
     };
-    offer(currentCanvas());
+    std::vector<CanvasWidget*> opened;
     for (int i = 0; i < area_->count(); ++i)
-        if (CanvasWidget* c = canvasAt(i)) offer(c);
+        if (CanvasWidget* c = canvasAt(i)) opened.push_back(c);
+    std::ranges::sort(opened, {}, &CanvasWidget::serial);
+    for (CanvasWidget* c : opened) offer(c);
     const std::optional<MergeChannels> pick = askMergeChannels(this, names);
     if (!pick) return;
     std::vector<const img::Document*> sources;

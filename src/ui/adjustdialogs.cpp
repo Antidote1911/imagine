@@ -4709,7 +4709,9 @@ std::optional<bool> askEqualize(QWidget* parent)
     auto* layout = new QVBoxLayout(&dlg);
     auto* only = new QRadioButton(QObject::tr("Egaliser la zone sélectionnée uniquement"));
     auto* whole = new QRadioButton(QObject::tr("Egaliser toute l'image en fonction de la zone sélectionnée"));
-    only->setChecked(true);
+    // Toute l'image d'abord, puis le choix du dernier OK jusqu'à la fin du programme (PhotoCraft #30381)
+    static bool entire = true;
+    (entire ? whole : only)->setChecked(true);
     layout->addWidget(only);
     layout->addWidget(whole);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -4719,5 +4721,5 @@ std::optional<bool> askEqualize(QWidget* parent)
     QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     layout->addWidget(box);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return whole->isChecked();
+    return entire = whole->isChecked();
 }

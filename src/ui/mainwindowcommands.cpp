@@ -1015,7 +1015,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!s) return;
              if (s->doc().selectedLayers().size() > 1) return renameLayersDialog(*s); // un seul : sur place, dans le panneau
-             if (QDockWidget* dock = qobject_cast<QDockWidget*>(layersPanel_->parentWidget())) dock->raise();
+             showPanel(QStringLiteral("layers")); // derrière un onglet, réduit ou masqué par Tab, il se montre (PhotoCraft #28438)
              layersPanel_->editActiveName();
          }}},
         {QStringLiteral("layer.matting.removeBlackMatte"), {[this] { if (Session* s = idleSession()) s->removeMatte(false); }}},

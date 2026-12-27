@@ -7895,7 +7895,7 @@ private slots:
         // (PhotoCraft #31565, #31531)
         auto* scroll = canvas->findChild<QScrollBar*>(QStringLiteral("canvasHScroll"));
         QVERIFY(!w.statusBar()->isVisible() && !scroll->isVisible());
-        w.setTool(Tool::Lasso); // Déplacement et les rectangles de sélection la gardent (PhotoCraft #28387, #33060)
+        w.setTool(Tool::Eyedropper); // Déplacement, le Lasso et les rectangles de sélection la gardent (PhotoCraft #28387, #33060, #34073)
         canvas->session()->selectAll();
         QTest::keyClick(canvas, Qt::Key_Escape);
         QCOMPARE(w.screenMode(), 1);

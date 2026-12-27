@@ -443,7 +443,7 @@ void toBitmap(std::vector<float>& gray, int width, const BitmapScreen& s)
             parallelFor(h, [&](size_t y) {
                 for (size_t x = 0; x < w; ++x)
                     if (float& v = gray[y * w + x]; v > 1e-4f && v < 1.f - 1e-4f) // la marge garde un blanc arrondi juste sous 1
-                        v += (hash01(static_cast<uint32_t>(x), static_cast<uint32_t>(y), 11) - 0.5f) * kDiffusionGrain;
+                        v += (hash01(static_cast<uint32_t>(x), static_cast<uint32_t>(y), s.seed) - 0.5f) * kDiffusionGrain;
             });
         std::vector<float> err(w);
         for (size_t y = 0; y < h; ++y) {

@@ -346,6 +346,29 @@ static QImage clipboardImage(const QMimeData* data)
 }
 static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
 
+// Copier et Couper sur une sélection où le calque de pixels n'a que du vide : une alerte, et le presse-papiers reste. Une action
+// le dit dans la barre d'état (PhotoCraft #29664)
+bool MainWindow::emptyAreaRefused(const QString& why)
+{
+    const Session* s = currentSession();
+    const img::Layer* l = s->doc().activeLayer();
+    if (!l || s->grayTarget() || s->colorsTargeted() || !s->doc().hasSelection() || !l->hasPixels() || l->text || l->smart || l->shape || l->video ||
+        s->doc().color.format.mode == img::ColorMode::Multichannel) return false;
+    const QImage image = s->copyImage(false, nullptr);
+    for (int y = 0; y < image.height(); ++y) {
+        const uchar* line = image.constScanLine(y);
+        for (int x = 0; x < image.width(); ++x)
+            if (line[x * 4 + 3]) return false;
+    }
+    if (actionsPanel_ && actionsPanel_->playing()) statusBar()->showMessage(why, 5000);
+    else {
+        auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), why, QMessageBox::Ok, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+    }
+    return true;
+}
+
 bool MainWindow::copy(bool merged)
 {
     Session* s = currentSession();
@@ -354,6 +377,7 @@ bool MainWindow::copy(bool merged)
         copyComponents(s, subs); // des composants de tracé choisis : eux, pas les pixels (PhotoCraft)
         return true;
     }
+    if (!merged && emptyAreaRefused(tr("Impossible de copier : la zone sélectionnée est vide."))) return false;
     QPoint origin;
     QImage image;
     img::PixelClip exact;
@@ -416,6 +440,7 @@ void MainWindow::cut()
         return;
     }
     if (!canPaint(s, true)) return;
+    if (emptyAreaRefused(tr("Impossible de couper : la zone sélectionnée est vide."))) return;
     if (!copy(false) && s->colorsTargeted()) return;
     s->clearSelected(tr("Couper"), s->docColor(toToolColor(tools_.background)), true);
 }
@@ -736,7 +761,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (!canPaint(s)) return;
         PathStrokeChoice c; // le bouton du panneau utilise toujours le Pinceau, Alt + clic ouvre le choix de l’outil
         if (dialog) {
-            const auto chosen = askPathStroke(this, pathStroke_);
+            // Un seul composant, choisi avec Sélection de tracé, est nommé ; Sélection directe garde « tracé » (PhotoCraft #29331)
+            const auto chosen = askPathStroke(this, pathStroke_, tools_.tool == Tool::PathSelection && subs.size() == 1);
             if (!chosen) return;
             c = pathStroke_ = *chosen;
         }

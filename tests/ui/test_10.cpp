@@ -1417,9 +1417,23 @@ private slots:
 
         // Egaliser avec une sélection : la boîte demande la zone
         d.layer(0).pixels.fillRect({0, 0, 20, 30}, {50, 50, 50, 255});
+        s->deselect();
+        auto* equalize = w.command(QStringLiteral("image.adjustments.equalize"));
+        QTRY_COMPARE(equalize->text(), QStringLiteral("Egaliser"));
         s->selectAll();
-        inDialog([](QDialog* dlg) { dlg->accept(); });
-        w.command(QStringLiteral("image.adjustments.equalize"))->trigger();
+        QTRY_COMPARE(equalize->text(), QStringLiteral("Egaliser…")); // PhotoCraft #30382
+        // Toute l'image d'abord, puis le choix du dernier OK ; Annuler ne change rien (PhotoCraft #30381)
+        for (const auto& [opens, choice, ok] : {std::tuple{1, 0, false}, {1, 0, true}, {0, 1, true}, {1, 1, true}}) {
+            int shown = -1;
+            inDialog([&shown, choice, ok](QDialog* dlg) {
+                const auto radios = dlg->findChildren<QRadioButton*>();
+                shown = radios[1]->isChecked();
+                radios[choice]->setChecked(true);
+                ok ? dlg->accept() : dlg->reject();
+            });
+            equalize->trigger();
+            QCOMPARE(shown, opens);
+        }
         QCOMPARE(label(), QStringLiteral("Egaliser"));
 
         // Un groupe n'a pas de pixels : les réglages sont grisés
@@ -2854,9 +2868,10 @@ private slots:
         w.setTool(Tool::PatternStamp);
         emit patterns->chosen(img::builtinPatterns()[0].items[1]);
         QCOMPARE(w.tools().stampPattern().name, img::builtinPatterns()[0].items[1].name);
+        // … quel que soit l'outil (PhotoCraft #31574)
         w.setTool(Tool::PaintBucket);
         emit patterns->chosen(first);
-        QCOMPARE(w.tools().stampPattern().name, img::builtinPatterns()[0].items[1].name);
+        QCOMPARE(w.tools().stampPattern().name, first.name);
     }
 
     // Le bord droit d'un sélecteur l'élargit, sans bouger son bord gauche ; la taille est retenue (PhotoCraft #26408)

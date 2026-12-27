@@ -1352,7 +1352,7 @@ void MainWindow::createDocks()
     connect(&PatternLibrary::instance(), &PatternLibrary::storageError, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(patterns, &PatternPicker::chosen, this, [this](const img::Pattern& pattern) {
         tools_.pattern = pattern;
-        if (tools_.tool == Tool::PatternStamp) tools_.patternStampPattern = pattern;
+        tools_.patternStampPattern = pattern; // celui du Tampon de motif aussi, quel que soit l'outil (PhotoCraft #31574)
         optionsBar_->refresh();
     });
     dm_->addDockWidgetTabToArea(dock("patterns", tr("Motifs"), patternsView), top);

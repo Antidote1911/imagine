@@ -80,7 +80,7 @@ private slots:
         row("Densité +", Tool::Burn);
         row("Goutte d'eau au stylet", Tool::Blur, "stylet");
         row("Doigt", Tool::Smudge);
-        row("Correcteur", Tool::Healing);
+        row("Correcteur au stylet", Tool::Healing, "stylet"); // à la souris, le trait reste (PhotoCraft #33996)
         row("Correcteur localisé", Tool::SpotHealing);
         row("Retirer", Tool::Remove);
         row("Pinceau de réglage", Tool::AdjustmentBrush);
@@ -5978,7 +5978,7 @@ private slots:
         w.setTool(Tool::Gradient);
         type(8);
         QCOMPARE(w.tools().gradient.opacity, 80);
-        // Densité + : les chiffres règlent l'exposition ; Densité − n'a pas de touches (PhotoCraft #33261)
+        // Densité + et Densité − : les chiffres règlent l'exposition (PhotoCraft #33261, #33525)
         w.setTool(Tool::Burn);
         float& exposure = w.tools().retouchSettings(Tool::Burn).retouch.exposure;
         type(3);
@@ -5993,7 +5993,8 @@ private slots:
         w.setTool(Tool::Dodge);
         w.tools().retouchSettings(Tool::Dodge).retouch.exposure = 0.5f;
         type(3);
-        QCOMPARE(w.tools().retouchSettings(Tool::Dodge).retouch.exposure, 0.5f);
+        QCOMPARE(w.tools().retouchSettings(Tool::Dodge).retouch.exposure, 0.3f);
+        QCOMPARE(exposure, 0.45f);
     }
 
     // Goutte d'eau : les chiffres règlent l'intensité, Maj aussi (PhotoCraft #33384) ; Maj + « + » et « − » et Maj + Alt + lettre son
@@ -6574,17 +6575,17 @@ private slots:
             s->undo();
         }
 
-        // Échap sans rien en cours : Déplacement, Déplacement basé sur le contenu, le Crayon et les rectangles de sélection
-        // gardent la sélection, sans état d'historique ; le Lasso la retire (#28387, #33338, #33022, #33060)
+        // Échap sans rien en cours : Déplacement, Déplacement basé sur le contenu, le Crayon, le Lasso, Densité − et les rectangles de
+        // sélection gardent la sélection, sans état d'historique ; la Pipette la retire (#28387, #33338, #33022, #33060, #34073, #33502)
         s->selectAll();
         const int idle = s->history().index();
-        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove, Tool::Pencil, Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
+        for (const Tool tool : {Tool::Move, Tool::ContentAwareMove, Tool::Pencil, Tool::Lasso, Tool::Dodge, Tool::RectMarquee, Tool::EllipseMarquee, Tool::SingleRowMarquee, Tool::SingleColumnMarquee}) {
             w.setTool(tool);
             QTest::keyClick(canvas, Qt::Key_Escape);
             QVERIFY2(d.hasSelection(), qPrintable(QString::number(int(tool))));
             QCOMPARE(s->history().index(), idle);
         }
-        w.setTool(Tool::Lasso);
+        w.setTool(Tool::Eyedropper);
         QTest::keyClick(canvas, Qt::Key_Escape);
         QVERIFY(!d.hasSelection());
 
@@ -6689,12 +6690,12 @@ private slots:
         w.tools().eraserMode = EraserMode::Brush;
         w.tools().eraser.buildUp = false;
         while (s->history().index() > plain) s->undo();
-        // Le Tampon de duplication et la Goutte d'eau aussi (#33270, #33408)
+        // Le Tampon de duplication, la Goutte d'eau et le Correcteur aussi (#33270, #33408, #33996)
         s->addLayer();
         d.activeLayer()->pixels.fillRect({0, 0, 100, 30}, {0, 0, 255, 255});
         for (int x = 0; x < 100; x += 2) d.activeLayer()->pixels.fillRect({x, 45, 1, 10}, {255, 0, 0, 255});
         s->commit(QStringLiteral("Image"));
-        for (const Tool tool : {Tool::CloneStamp, Tool::Blur}) {
+        for (const Tool tool : {Tool::CloneStamp, Tool::Blur, Tool::Healing}) {
             w.setTool(tool);
             img::BrushSettings& b = w.tools().activeBrush();
             b.size = 5, b.hardness = 1;
@@ -6722,6 +6723,17 @@ private slots:
             s->undo();
         }
         while (s->history().index() > plain) s->undo();
+        // Un contour de Lasso tenu prend les touches de même (#34063)
+        w.setTool(Tool::Lasso);
+        const int kept = d.layerCount();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 10));
+        QTest::mouseMove(canvas, at(60, 10));
+        for (const int key : {Qt::Key_X, Qt::Key_V, Qt::Key_Delete}) QTest::keyClick(canvas, static_cast<Qt::Key>(key));
+        QTest::mouseMove(canvas, at(60, 40));
+        QTest::mouseMove(canvas, at(20, 40));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(20, 40));
+        QVERIFY(w.tools().tool == Tool::Lasso && d.layerCount() == kept && d.selection().at(50, 20) == 255);
+        s->deselect();
         w.setTool(Tool::Brush);
 
         // Une couleur unie ne se prend que là où son masque la montre ; un calque de pixels, aussi où il est caché (#28546)

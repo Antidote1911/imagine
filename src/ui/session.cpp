@@ -3172,6 +3172,20 @@ bool Session::mergeVisible()
 void Session::flatten()
 {
     if (doc_.layerCount() <= 1) return;
+    // La tranche d'un calque affiché reste, sans calque à suivre ; celle d'un calque masqué part avec lui (PhotoCraft #30833)
+    const auto shown = [this](int i) {
+        for (; i >= 0; i = doc_.parentOf(i))
+            if (!doc_.layer(i).visible) return false;
+        return true;
+    };
+    std::erase_if(doc_.slices, [&](img::Slice& s) {
+        if (s.origin != img::Slice::Origin::Layer) return false;
+        const auto at = std::ranges::find(doc_.layers(), s.layerUid, &img::Layer::uid);
+        if (at == doc_.layers().end() || s.rect.empty() || !shown(static_cast<int>(at - doc_.layers().begin()))) return true;
+        s.origin = img::Slice::Origin::User;
+        s.layerUid = 0;
+        return false;
+    });
     doc_.flatten(tr("Arrière-plan").toStdString());
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -10062,8 +10076,21 @@ int Session::newAdjustmentLayer(const img::Adjustment& adj, const QString& name,
 {
     img::Adjustment made = adj;
     img::assignGrainSeed(made);
-    return newContentLayer([&made](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(made); }, name, kindName, mode,
-                           opacityPercent, commitNow, byPath);
+    // Une couche alpha ciblée laisse la place au masque du nouveau calque, et l'image revient ; annuler la rend. Le mode Masque
+    // et un ton direct restent la cible (PhotoCraft #28270)
+    const uint64_t from = history_.stateId(history_.index());
+    const ChannelView before = channelView();
+    const int alpha = alphaTarget();
+    const bool leaves = alpha >= 0 && !inQuickMask() && !doc_.channels[static_cast<size_t>(alpha)].spot;
+    if (leaves) {
+        if (std::ranges::none_of(doc_.colorShown, std::identity{})) doc_.channels[static_cast<size_t>(alpha)].visible = false;
+        doc_.colorShown.fill(true);
+        targetColors();
+    }
+    const int at = newContentLayer([&made](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(made); }, name, kindName, mode,
+                                   opacityPercent, commitNow, byPath);
+    if (leaves && commitNow) keepStepView({.from = from, .before = before, .after = channelView()});
+    return at;
 }
 
 int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName, bool commitNow)

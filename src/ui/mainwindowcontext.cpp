@@ -185,7 +185,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     }
     case P::Mask: {
         if (!l.mask) return {};
-        cmd("layer.layerMask.enabled");
+        cmd("layer.layerMask.enabled", l.mask->enabled ? tr("Désactiver le masque de fusion") : tr("Activer le masque de fusion"));
         sep();
         cmd("layer.layerMask.delete", tr("Supprimer le masque de fusion"));
         v.push_back({QStringLiteral("layer.layerMask.apply"), tr("Appliquer le masque de fusion"), {}, img::canApplyLayerMask(l)});
@@ -323,7 +323,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.smartObjects.updateAllModifiedContent");
         sep();
         if (!multi && l.mask) {
-            cmd("layer.layerMask.enabled");
+            cmd("layer.layerMask.enabled", l.mask->enabled ? tr("Désactiver le masque de fusion") : tr("Activer le masque de fusion"));
             sep();
         }
         if (!multi && l.style && !l.style->items.empty()) {
@@ -411,7 +411,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     }
     sep();
     if (l.mask && !multi) {
-        cmd("layer.layerMask.enabled");
+        cmd("layer.layerMask.enabled", l.mask->enabled ? tr("Désactiver le masque de fusion") : tr("Activer le masque de fusion"));
         cmd("layer.layerMask.apply", tr("Appliquer le masque de fusion"));
         cmd("layer.layerMask.delete", tr("Supprimer le masque de fusion"));
     } else {
@@ -720,7 +720,7 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                               (tool == Tool::Pen && canvas->penSubpath() < 0 && std::ranges::none_of(s->paths(), &img::NamedPath::work)))});
     v.push_back({});
     // Le calque de forme se transforme avec son tracé ; le tracé de travail ou enregistré choisi, seul
-    const bool points = pointed >= 0 || (tool == Tool::AddAnchorPoint && !canvas->pathTransformKnots().empty()); // (PhotoCraft #33087)
+    const bool points = pointed >= 0 || ((tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint) && !canvas->pathTransformKnots().empty()); // (PhotoCraft #33087, #33464)
     v.push_back({QString(), points ? tr("Transformation manuelle des points") : path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
                  [this, canvas, s, points, current] {
                      if (points) { // les points choisis seuls, comme Ctrl+T
@@ -755,7 +755,9 @@ std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPo
     const int active = s->targetPath();
     const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
     if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
-        if (!pixels && !l->shape) return {};
+        // L'Ellipse, sans tracé : aussi sur un groupe, un objet dynamique ou un texte (PhotoCraft #34022)
+        const bool more = tool == Tool::EllipseShape && ((l->group && !l->artboard) || l->smart || l->text) && !s->pathAt(active) && canvas->penSubpath() < 0;
+        if (!pixels && !l->shape && !more) return {};
         if (tool == Tool::Rectangle && !canvas->rectangleMenuAt(docPos)) return {};
         // L'Ellipse : pas de menu sur un calque de pixels quand un tracé est actif ou en cours (PhotoCraft)
         if (tool == Tool::EllipseShape && pixels && (s->pathAt(active) || canvas->penSubpath() >= 0)) return {};
