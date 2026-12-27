@@ -839,6 +839,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le Lasso magnétique (`L`) suit les bords de l'image. Augmentez la fréquence pour rapprocher les points
   d'ancrage ou cliquez pour en poser un. Alt + glisser trace à main levée, Alt + clic pose un segment droit.
   Activez la pression du stylet dans la barre d'options pour réduire la largeur de recherche en appuyant plus fort.
+- Le Lasso magnétique suit aussi les bords pâles ; augmentez le **Contraste** s'il accroche le bruit.
 - Avec Sélection rapide (`W`), peignez sur une zone pour étendre la sélection jusqu'aux contours. Cochez
   « Améliorer le contour » pour ajuster le bord aux détails de l'image et l'adoucir légèrement vers l'intérieur.
   En mode Nouvelle sélection, un clic dans la sélection la désélectionne et un glissement à l'intérieur déplace
@@ -912,6 +913,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et la Forme d'historique artistique gardent le leur.
 - Un jeu d'outils prédéfinis qui contient un outil inconnu d'Imagine se charge sans cet outil, et un message le nomme.
 - **Pinceau mélangeur** : une sélection à bord flou dose le trait entier, et un flux faible reste précis en 8 bits.
+- **Pinceau mélangeur** : sa charge s'épuise avec le chemin parcouru, même en revenant sur place.
+- Dans un document Lab ou CMJN, **Remplir** écrit exactement les valeurs Lab ou CMJN choisies pour la couleur de premier plan ou
+  d'arrière-plan.
 - Dans le nom d'un calque, Tab passe au calque suivant et Maj+Tab au précédent.
 - Le menu du panneau Propriétés d'un calque Filtre photo rétablit ses réglages de départ.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
@@ -1060,6 +1064,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   En 16 bits, le trait est refusé sans modifier le document. Vérifiez le calque et la source d’historique,
   puis utilisez une copie en 8 bits pour peindre.
 - **Baguette magique** : sur un calque, elle prend tous les pixels visibles de la couleur, même à demi transparents.
+- **Baguette magique**, calque Lab ou CMJN 8 bits : la **Tolérance** se mesure sur les couches du document ; 0 et 1 ne prennent que
+  la même couleur. En RVB, elle laisse de côté les couleurs d'une autre teinte.
 - **Échap** pendant un trait de Pinceau ou de Crayon à la souris l'arrête là et le garde.
 - Après **Annuler**, Maj + clic avec le Crayon, la Gomme ou le Tampon de duplication pose une seule touche.
 - Forme d'historique artistique : les chiffres règlent l'opacité.
@@ -1709,6 +1715,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Filtre › Point de fuite (`Ctrl+Alt+V`) : plans en perspective tracés sur l'image (grille bleue, jaune ou rouge),
   plans perpendiculaires détachés de leurs bords, l'image du presse-papiers collée sur un plan dans ses proportions
   réelles, duplication en perspective avec l'outil Tampon, résultat sur le calque ou sur un nouveau calque
+- Point de fuite : avec une sélection, seuls ses pixels changent, dans l'aperçu aussi.
 - Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft).
   Les données EXIF indiquent l’appareil et l’objectif. La focale équivalente 24 × 36, ou la focale réelle
   si elle manque, sélectionne le profil générique. « Choisir un profil d’objectif » charge un profil

@@ -65,7 +65,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - jeux d'outils prédéfinis de PhotoCraft : un outil inconnu est sauté et nommé. Essai `toolPresetFiles` ;
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
       - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
-- [ ] Baguette magique : tolérance mesurée sur les couches Lab et CMJN 8 bits (#11785). Pot hors RVB : alpha dans la tolérance.
+- [ ] Pot hors RVB : alpha dans la tolérance.
+- [ ] Remplir, « Couleur… » : garder les valeurs Lab ou CMJN choisies dans la boîte (#25356) ; les garder d'une session à l'autre.
+- [ ] Point de fuite, Nouveau calque : montrer l'aperçu dans l'ordre des calques.
 - [x] Calque d'index transparent : verrous d'un arrière-plan, jamais masqué (#20026) ; ligne « Index » en italique (#16763), série 305.
 - [ ] À vérifier avec un vrai stylet : Échap pendant un trait (série 291).
 - [ ] À vérifier sur un écran : ligne Maj + clic avec un vrai stylet (série 288).
@@ -131,6 +133,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Enregistrer Sélectionner et masquer dans une action au format de Photoshop.
 - [ ] Appliquer le style dans un `.atn` : vérifier l'évènement `ASty` avec un fichier de Photoshop, et trouver la clé de « ajouter aux effets ».
 - [ ] Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte. (reste de la ligne #31892)
+- [x] Nouveautés de PhotoCraft jusqu'à a12052bcfc, pixels, peinture, filtres et styles, série 306 :
+      - Exposition, Vibrance et Filtre photo en niveaux de gris, profil Gray Gamma 2.2 (#14633) ; Remplir en Lab ou CMJN, couleur choisie exacte (#25356) ;
+      - Pinceau mélangeur, la charge suit le chemin parcouru (#13158) ;
+      - Lueur externe, contour gaussien par pixel (#15302), Précis et Étendue élevée (#26288) ;
+      - Style de calque : Copier, Créer des calques et Éclairage global grisés avec plusieurs calques (#30520) ;
+      - Baguette magique, tolérance et teinte (#33313), tolérance mesurée sur les couches Lab et CMJN 8 bits (#11785) ;
+      - Lasso magnétique, bords pâles (#33367) ; Diffusion, Obscurcir et Éclaircir par couche (#29464) ; Point de fuite et sélection (#32370) ;
+      - rayon arrondi dans Flou gaussien et Accentuation (#30276, #32361) ; angle du Flou directionnel (#31150).
 - [x] Nouveautés de PhotoCraft jusqu'à 751970f764, pixels et peinture, série 304 :
       - Peinture à l'huile, bords et traits fins nets (#31303) ; Flou de tracé sans tracé (#31526) ;
       - Pinceau mélangeur, neuf mélanges mesurés (#33481) ; Projection du pinceau (#28480) ; Gomme d'arrière-plan, Détecter les contours (#33559) ;

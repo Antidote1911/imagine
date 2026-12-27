@@ -772,6 +772,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Magnetic Lasso (`L`) follows image edges. Increase Frequency to place more fastening points, or click
   to add one. Hold Alt and drag to draw freehand. Alt-click to add a straight segment. Enable tablet pressure
   in the options bar to narrow the edge search as you press harder.
+- The Magnetic Lasso also follows faint edges; raise **Contrast** if it catches noise.
 - With Quick Selection (`W`), brush over an area to extend the selection to nearby edges. Enable Enhance Edge to
   fit the boundary to image details and soften it slightly on the inside. In New Selection mode, click inside the
   selection to deselect or drag within it to move the outline. A + or − in the brush ring shows whether the stroke will
@@ -844,6 +845,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and the Art History Brush keep theirs.
 - A tool preset set with a tool unknown to Imagine loads without that tool, and a message names it.
 - **Mixer Brush**: a soft-edged selection weighs the whole stroke, and a low flow stays accurate in 8 bits.
+- **Mixer Brush**: its load runs out along the path you walk, even when you go back and forth in place.
+- In a Lab or CMYK document, **Fill** writes the exact Lab or CMYK values picked for the foreground or background color.
 - In a layer's name, Tab moves to the next layer and Shift+Tab to the previous one.
 - The Properties panel menu of a Photo Filter layer restores its starting settings.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
@@ -979,6 +982,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In 16-bit documents the stroke is refused without changing the image. Check the target layer and
   history source, then use an 8-bit copy to paint.
 - **Magic Wand**: on a layer, it takes every visible pixel of the color, even semi-transparent ones.
+- **Magic Wand**, 8-bit Lab or CMYK layer: **Tolerance** is measured in the document's own channels; 0 and 1 take only the same
+  color. In RGB, it leaves out colors of another hue.
 - **Esc** during a mouse stroke of the Brush or Pencil stops it there and keeps it.
 - After **Undo**, Shift + click with the Pencil, Eraser or Clone Stamp paints a single dab.
 - Art History Brush: the digit keys set the opacity.
@@ -1569,6 +1574,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter › Vanishing Point (`Ctrl+Alt+V`): draw perspective planes (blue, yellow or red grid), tear perpendicular
   planes off their edges, paste the clipboard image onto a plane in its true proportions, clone in perspective with the
   Stamp tool, result on the layer or on a new layer
+- Vanishing Point: with a selection, only its pixels change, in the preview too.
 - Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model).
   EXIF metadata supplies the camera and lens names. Imagine selects a generic profile by 35 mm equivalent
   focal length, falling back to the actual focal length. Choose Lens Profile loads rectilinear or fisheye
