@@ -138,7 +138,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Flamme, ordre des types (#30287) ; Réinitialiser dans quinze boîtes de filtre (#30274) ;
       - Goutte d'eau : touches de chiffres (#33384) et de mode de fusion (#33380) ;
       - Rogner et redresser les photos, la première devant (#29950) ; réglages RAW signalés (#28641, #28623).
-- [ ] Touches de mode de fusion (Maj + « + », Maj + Alt + lettre) pour les autres outils et les calques.
+- [x] Nouveautés de PhotoCraft jusqu'à 751970f764, couches, texte, tracés et interface, série 305 :
+      - Mode Masque : œil et couche alpha ciblée (#28367) ; Etendre avec un groupe actif (#31857) ;
+      - Plan de travail : un appui dans un plan passe à l'outil Déplacement (#33046) ;
+      - clic droit sans sélection : menu du calque (#10835, #12935, #12866) ; pas de menu sous les motifs (#31575) ;
+      - Pipette : Alt lu à l'appui (#32940) ; Conversion de point avec Alt (#12740) ; Entrée avec Suppression de point (#33466) ;
+        Croissant de lune d'un seul contour (#33431) ;
+      - Texte › Lissage sur les calques choisis (#32316, #32318) ; format des pixels tenu par facteur (#27908) ; règle de gauche (#26874) ;
+      - Accueil : vignettes gardées (#33476) ; montage refusé en Couleurs indexées et Bitmap (#32230) ; noms contenant %1 ou %2 (#30093) ;
+      - sans objet dans Imagine : menu des calques (384c477533), bords du texte (#32319), notifications, Convertir en image dans les
+        actions (#29647), limite de pixels des PNG.
+- [x] Touches de mode de fusion (Maj + « + », Maj + Alt + lettre) pour tous les outils à mode et les calques, série 305.
+- [ ] Touches de mode de fusion pendant une transformation : sans effet, PhotoCraft les laisse passer.
 - [ ] L'anneau du pointeur ne montre pas l'allongement de la Projection du pinceau.
 - [x] Nouveautés de PhotoCraft jusqu'à 86d9f84f55, série 303 :
       - montage : cadence et durée en secondes (#32231), calque vidéo au-dessus d'un groupe actif (#31253) ;

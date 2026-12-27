@@ -15,6 +15,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   fit within 64 MiB. To save files without thumbnails, set Image previews to Never in Preferences › File Handling.
   Choose Ask to decide each time you save. For PSD and PSB, you can choose separately whether to include
   the merged image. Cancel leaves the previous file intact. Batch jobs include previews when set to Ask.
+- Home keeps small pictures of recent files on disk so that it opens faster. They are deleted when a file leaves the list.
 - Use the house button in the options bar or Window › Home to return to Home without closing your documents.
   Press Esc to return to the editor. In Edit › Preferences, General controls whether Home appears automatically
   and Interface lets you hide recent files on Home.
@@ -80,6 +81,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
+- Without a selection, a right-click with a marquee, a lasso, Quick Selection or Patch opens the menu of the active pixel layer.
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
 - Each kind of target keeps its own foreground and background colors, as in PhotoCraft: the image; masks and any single channel (alpha, spot, ink); all the inks of a Multichannel document; Quick Mask. They come back with the target. `D` gives white and black on a mask or a channel, black and white on the image or on all inks. The Quick Mask and all-inks colors are not kept between sessions.
 - In a Multichannel document, the composite targets every ink: painting, retouching, fills and eight filters (Box, Gaussian, Motion, Radial, Shape and Surface Blur, Displace, Pinch) work on each of them in one step. Adjustments, transforms and the other filters need a single channel. Pasting adds a layer; with a single ink targeted, the paste goes into that ink.
@@ -246,6 +248,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to display square pixels without changing the saved ratio or resampling the image.
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - A custom pixel aspect ratio can be saved without a name.
+- Saving a pixel aspect ratio whose factor is already listed renames that entry. Two ratios can share a name.
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - A single ink plate is shown in neutral gray.
@@ -367,6 +370,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   in the notes of a PSD or Imagine document. The options bar button stays pressed while the panel is visible.
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
 - Dragging the **Eyedropper** onto another document window picks its color.
+- With the **Eyedropper**, holding Alt when you press sends the color to the background for the whole drag.
+- The left ruler spaces its labels so that every number is written in full.
 
 ## Layers and groups
 
@@ -440,6 +445,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   copied, without its locks.
 - **Paste Into** and **Paste Outside** keep the pasted layer inside the canvas.
 - Artboard tool: right-click inside a board to list the layers under the pointer, with their groups.
+- With the Artboard tool, drag the name of an artboard to move it. Inside the artboard, a click selects a layer and a drag moves it,
+  with the Move tool.
 - **Clear Layer Style** also resets the blend mode, opacity and fill.
 - In a Multichannel document, the Move tool moves the background with all its inks.
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
@@ -704,7 +711,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Artboards, frames and slices
 
 - Artboard tool (`V`): draw artboards (or place them with a click, in preset sizes) that clip their layers and paint
-  their background; the canvas grows to hold them; dragging an artboard moves it with its contents; Layer › New ›
+  their background; the canvas grows to hold them; dragging its name moves an artboard with its contents; Layer › New ›
   Artboard…, Artboard from Group and Artboard from Layers…
 - Frame tool (`K`): draw a frame (rectangle, ellipse, triangle, polygon, custom shape, with a stroke); drawn over a
   layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
@@ -786,6 +793,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   To recover the selection, press `Q` or drag the Quick Mask row to the Channels panel trash. A warning
   appears if you erased the entire original selection. Drag the row to Create New Channel to keep a copy
   of the mask as an alpha channel.
+- In Quick Mask mode, selecting an alpha channel shows it alone. The mask comes back when you select another channel.
+- **Select › Grow** with a group active selects the whole canvas.
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
   Sampled colours are compared in Lab using the document profile, or the working space for an untagged
   document. Sampling and selection keep the precision of 16-bit and 32-bit images.
@@ -994,6 +1003,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Patterns panel imports `.pat` files and exports the selected patterns. You can also open a file, drop it
   into Imagine or load it from Preset Manager. Press F2 in the panel to rename a pattern or Delete to remove
   selected patterns after confirmation. The library is saved between sessions.
+- A right-click below the patterns opens no menu.
 - In the Gradients panel, double-click a name or press F2 to rename a gradient, group or subgroup. Delete asks
   for confirmation. Use the panel menu to import `.grd` files or export a gradient or an entire group with its folders.
 - Drag a gradient onto the image to apply it to the layer under the pointer. Imagine adds a clipped Gradient
@@ -1034,6 +1044,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Blur tool, type a digit to set **Strength** (3: 30%, 45: 45%, 0: 100%). `Shift` + `+` or `−` steps to the next or
   previous mode; `Shift` + `Alt` + a letter picks one (N Normal, K Darken, G Lighten, U Hue, T Saturation, C Color,
   Y Luminosity). The letter of another mode, such as M for Multiply, sets the active layer's.
+- `Shift` + `+` or `−` and `Shift` + `Alt` + a letter set the tool's mode: Brush, Pencil, History Brush, Stamps, Healing Brush,
+  Paint Bucket and Gradient. Q picks Behind and R picks Clear. With a tool that has no mode, such as Move, these keys set the
+  mode of the selected layers.
 - With the Remove tool, paint over an object or around it to replace it with its surroundings.
   Type a size from 1 to 5,000 px or click the arrow to open the slider.
   The pen pressure toggle controls size independently of other tools.
@@ -1591,6 +1604,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type conversions apply to every selected type layer; from the right-click menu, only to the clicked one. **Convert to
   Shape** and **Create Work Path** keep underline and strikethrough.
   A locked layer is not converted. **Create Work Path** drops the selection.
+- **Type › Anti-Alias** changes all selected type layers and checks the method of the topmost one.
 - With **Horizontal Type Mask** or **Vertical Type Mask**, the letters reveal the image and its
   transparency grid. The overlay around them uses the Quick Mask color and opacity. Commit the
   text to create a selection without adding a layer.
@@ -1758,6 +1772,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With Path Selection or Direct Selection, **Edit › Cut** cuts the selected anchors or components. You can then paste them
   into another path.
 - **Delete** removes a selected anchor point with its two segments. The Delete Anchor Point tool joins its neighbors.
+- With Convert Point, Alt-drag a corner to pull a single handle. With Delete Anchor Point, **Enter** hides the selected saved path.
 - With Add Anchor Point, drag to curve the path; the space bar moves the new point.
 - With Add Anchor Point on a shape, Esc deselects the anchors; a second Esc hides the path.
 
@@ -1830,6 +1845,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and adapts it to each file’s EXIF data, even offline. Include All Subfolders preserves the folder structure at the destination.
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
 - Window › Timeline: creates a timeline (30 frames @ 30 fps), plays it in a loop, moves the playhead and shows one track per layer.
+- An Indexed Color or Bitmap document cannot have a video timeline.
 - Layer › Video Layers: a layer whose frames can each be painted, blank or from an image, an animated GIF or WebP, or a multi-page TIFF; insert, duplicate, delete, restore and reload a frame, replace and interpret the footage. Video files (mp4, mov…) are not read. Every frame is kept in an .imagine file; a PSD keeps the timeline and the current frame.
 - A video layer made from a file goes above the active group.
 - File › Export › Render Video: a numbered sequence of PNG images over black.

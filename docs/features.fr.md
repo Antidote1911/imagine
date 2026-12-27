@@ -17,6 +17,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à chaque enregistrement. En PSD et PSB, vous pouvez décider séparément si le fichier doit aussi
   contenir l’image fusionnée. L’annulation conserve le fichier précédent. Les traitements par lot
   incluent les aperçus quand la préférence est sur « Demander ».
+- L'accueil garde sur le disque de petites images des fichiers récents pour s'ouvrir plus vite. Elles s'effacent quand un fichier
+  quitte la liste.
 - Le bouton en forme de maison de la barre d'options et Fenêtre › Accueil ramènent à l'accueil sans fermer
   les documents. Échap revient à l'éditeur. Dans Edition › Préférences, la page Général règle l'affichage
   automatique de l'accueil et la page Interface permet d'y masquer les fichiers récents.
@@ -86,6 +88,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
+- Sans sélection, un clic droit avec un rectangle de sélection, un lasso, Sélection rapide ou Pièce ouvre le menu du calque de
+  pixels actif.
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
 - Couleurs de premier plan et d'arrière-plan propres à chaque cible, comme dans PhotoCraft : l'image, les masques et une couche seule (alpha, ton direct, encre), toutes les encres d'un document Multicouche, le mode Masque. Elles reviennent quand la cible revient ; `D` donne blanc et noir sur un masque ou une couche, noir et blanc sur l'image ou toutes les encres. Celles du mode Masque et de toutes les encres ne sont pas gardées d'un lancement à l'autre.
 - Dans un document Multicouche, la composite cible toutes les encres : peinture, retouches, remplissages et huit filtres (flous par moyenne, gaussien, directionnel, radial, de forme et de surface, Dispersion, Pincement) agissent sur chacune, en une seule étape. Les réglages, les transformations et les autres filtres demandent une seule couche. Coller y ajoute un calque ; avec une seule encre ciblée, le collage va dans cette encre.
@@ -270,6 +274,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   carrés sans modifier le rapport enregistré ni rééchantillonner l’image.
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Un format de pixels personnalisé peut être enregistré sans nom.
+- Enregistrer un format des pixels dont le facteur est déjà dans la liste renomme cette entrée. Deux formats peuvent porter le même nom.
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - La plaque d'une seule encre s'affiche en gris neutre.
@@ -407,6 +412,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   reste enfoncé tant que le panneau est visible.
 - Règles en sept unités (pixels, pouces, centimètres, millimètres, points, picas, pour cent)
 - La **Pipette** glissée sur une autre fenêtre de document en prend la couleur.
+- Avec la **Pipette**, Alt enfoncé à l'appui envoie la couleur à l'arrière-plan pour tout le glisser.
+- La règle de gauche espace ses graduations pour que chaque nombre soit écrit en entier.
 
 ## Calques et groupes
 
@@ -484,6 +491,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   calque entier est copié, sans ses verrous.
 - **Coller dedans** et **Coller dehors** gardent le calque collé dans l'image.
 - Outil Plan de travail : un clic droit dans un plan liste les calques sous le pointeur, avec leurs groupes.
+- Avec l'outil Plan de travail, tirez le nom d'un plan pour le déplacer. Dans le plan, un clic choisit un calque et un glisser le
+  déplace, avec l'outil Déplacement.
 - **Effacer le style de calque** remet aussi le mode de fusion, l'opacité et le fond.
 - Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
@@ -850,6 +859,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pour récupérer la sélection, appuyez sur `Q` ou glissez la ligne Masque sur la corbeille du panneau Couches.
   Si vous avez effacé toute la sélection de départ, un avertissement le signale. Glissez la ligne sur
   « Créer une couche » pour garder une copie du masque dans une couche alpha.
+- En mode Masque, choisir une couche alpha la montre seule. Le masque revient quand vous choisissez une autre couche.
+- **Sélection › Etendre** avec un groupe actif sélectionne tout le canevas.
 - Sélection › Plage de couleurs (couleurs échantillonnées en Lab, familles de teintes, tons, tons chair ; groupes de couleurs localisés)
   Les couleurs prélevées sont comparées en Lab selon le profil du document ou, à défaut, l’espace de travail.
   Le prélèvement et la sélection conservent la précision des images 16 et 32 bits.
@@ -1075,6 +1086,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le panneau Motifs importe les fichiers `.pat` et exporte les motifs sélectionnés. Ouvrez ou déposez un fichier
   dans Imagine pour ajouter ses motifs. Le gestionnaire des paramètres prédéfinis peut aussi les charger.
   F2 renomme le motif dans le panneau. Suppr demande confirmation. La bibliothèque est conservée au redémarrage.
+- Un clic droit sous les motifs n'ouvre pas de menu.
 - Dans le panneau Dégradés, double-cliquez sur un nom ou appuyez sur F2 pour renommer un dégradé,
   un groupe ou un sous-groupe. Suppr demande confirmation. Le menu du panneau permet d’importer des fichiers
   `.grd` et d’exporter un dégradé ou un groupe entier avec ses dossiers.
@@ -1118,6 +1130,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec la Goutte d'eau, tapez un chiffre pour régler l'**Intensité** (3 : 30 %, 45 : 45 %, 0 : 100 %). `Maj` + `+` ou `−` passe au
   mode suivant ou précédent ; `Maj` + `Alt` + lettre en choisit un (N Normal, K Obscurcir, G Éclaircir, U Teinte, T Saturation,
   C Couleur, Y Luminosité). La lettre d'un autre mode, comme M pour Produit, règle le calque actif.
+- `Maj` + `+` ou `−` et `Maj` + `Alt` + lettre règlent le mode de l'outil : Pinceau, Crayon, Forme d'historique, Tampons,
+  Correcteur, Pot de peinture et Dégradé. Q choisit Derrière et R Effacer. Avec un outil sans mode, comme Déplacement, ces
+  touches règlent le mode des calques choisis.
 - Avec l’outil Retirer, peignez sur un objet ou entourez-le pour le remplacer par son entourage.
   Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
   Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
@@ -1734,6 +1749,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les conversions de texte agissent sur tous les calques de texte choisis ; par clic droit, sur le seul calque cliqué.
   **Convertir en forme** et **Créer un tracé de travail** gardent le soulignement et le texte barré.
   Un calque verrouillé ne se convertit pas. **Créer un tracé de travail** retire la sélection.
+- **Texte › Lissage** change tous les calques de texte sélectionnés et coche le lissage du plus haut.
 - Avec **Masque de texte horizontal** ou **Masque de texte vertical**, les lettres laissent voir
   l’image et son damier de transparence. Le voile autour des lettres reprend la couleur et l’opacité
   du mode Masque. Validez le texte pour créer une sélection sans ajouter de calque.
@@ -1909,6 +1925,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec Sélection de tracé ou Sélection directe, **Édition › Couper** coupe les points ou les composants choisis. Collez-les
   ensuite dans un autre tracé.
 - Un point de tracé choisi part avec ses deux segments par **Suppr**. L'outil Suppression de point d'ancrage joint ses voisins.
+- Avec Conversion de point, Alt + glisser sur un sommet ne tire qu'une tangente. Avec Suppression de point d'ancrage, **Entrée**
+  cache le tracé enregistré choisi.
 - Avec Ajout de point d'ancrage, glissez pour courber le tracé ; la barre d'espace déplace le nouveau point.
 - Avec Ajout de point d'ancrage sur une forme, Échap retire les points choisis ; un second Échap cache le tracé.
 
@@ -1990,6 +2008,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   du lot et l’adapte aux EXIF de chaque fichier, même sans connexion. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
 - Fenêtre › Montage : crée un montage (30 images à 30 i/s), le lit en boucle, déplace la tête de lecture et montre une piste par calque.
+- Un document en Couleurs indexées ou Bitmap ne peut pas recevoir de montage.
 - Calque › Calques vidéo : un calque dont chaque image se retouche, vide ou d'après une image, un GIF ou un WebP animé, ou un TIFF de plusieurs pages ; insérer, dupliquer, supprimer, restaurer et recharger une image, remplacer et interpréter le métrage. Les fichiers vidéo (mp4, mov…) ne sont pas lus. Toutes les images sont gardées dans un fichier .imagine ; un PSD garde le montage et l'image actuelle.
 - Un calque vidéo créé d'après un fichier se place au-dessus du groupe actif.
 - Fichier › Exportation › Rendu vidéo : une suite d'images PNG numérotées, posées sur du noir.
