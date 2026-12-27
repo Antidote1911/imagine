@@ -2988,8 +2988,8 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                     if (ink) outInk[static_cast<size_t>(px - out.data())] = (*ink)[static_cast<size_t>(s - src.data())];
                 }
             } else {
-                // Lumière du haut à gauche : les côtés gauche et haut sont éclairés
-                static constexpr float sides[5] = {1, 0.85f, 0.55f, 0.95f, 0.45f};
+                // Lumière du haut à gauche : seul le côté du haut est plus clair que la face avant (relevé par PhotoCraft)
+                static constexpr float sides[5] = {1, 0.9375f, 0.875f, 1.125f, 0.8125f};
                 shade(px, c, sides[bface]);
             }
         }

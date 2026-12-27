@@ -45800,6 +45800,25 @@ void testNtscColorsMeasured()
     CHECK(std::ranges::all_of(beyond, [](float v) { return std::isfinite(v); }));
 }
 
+// Extrusion : droite 112, bas 104, gauche 120 et haut 144 sur un gris de 128 (PhotoCraft #29794)
+void testExtrudeSideShades()
+{
+    constexpr int side = 64;
+    img::FloatImage px = greyLevels(side, side, [](int, int) { return 128; });
+    img::ExtrudeSpec spec;
+    spec.size = 16;
+    spec.levelBased = true;
+    img::extrude(px, side, side, spec);
+    const auto shades = [&](int left, int top) {
+        std::set<long> found;
+        for (int y = top; y < top + 32; ++y)
+            for (int x = left; x < left + 32; ++x) found.insert(std::lround(px[(static_cast<size_t>(y) * side + x) * 4] * 255));
+        return found;
+    };
+    CHECK((shades(0, 0) == std::set<long>{104, 112, 128}) && (shades(32, 0) == std::set<long>{104, 120, 128}));
+    CHECK((shades(0, 32) == std::set<long>{112, 128, 144}) && (shades(32, 32) == std::set<long>{120, 128, 144}));
+}
+
 // Flou optimisé sous le pixel : les fines rayures s'adoucissent peu à peu, les contrastes au-delà du seuil restent (PhotoCraft #31992)
 void testSmartBlurSmallRadius()
 {
@@ -53818,6 +53837,7 @@ static void testFrequencySeparation()
     X(testFilterGallery) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
+    X(testExtrudeSideShades) \
     X(testSmartBlurSmallRadius) \
     X(testGalleryAverages) \
     X(testReducedPile) \
