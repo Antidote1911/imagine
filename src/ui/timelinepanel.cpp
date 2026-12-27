@@ -136,13 +136,16 @@ TimelinePanel::TimelinePanel(QWidget* parent) : QWidget(parent)
 
     auto* empty = new QWidget;
     auto* centre = new QVBoxLayout(empty);
-    auto* create = new QPushButton(tr("Créer un montage vidéo"));
+    auto* create = create_ = new QPushButton(tr("Créer un montage vidéo"));
     create->setObjectName(QStringLiteral("timelineCreate"));
-    auto* defaults = new QLabel(tr("150 images à 30 i/s"));
+    auto* defaults = defaults_ = new QLabel(tr("150 images à 30 i/s"));
+    defaults->setObjectName(QStringLiteral("timelineDefaults"));
+    defaults->setAlignment(Qt::AlignCenter);
+    defaults->setWordWrap(true);
     defaults->setEnabled(false);
     centre->addStretch();
     centre->addWidget(create, 0, Qt::AlignHCenter);
-    centre->addWidget(defaults, 0, Qt::AlignHCenter);
+    centre->addWidget(defaults);
     centre->addStretch();
     pages_->addWidget(empty);
     connect(create, &QPushButton::clicked, this, [this] { change([](img::Document& d) { return img::createTimeline(d); }); });
@@ -240,7 +243,14 @@ void TimelinePanel::refresh()
 {
     const img::Timeline* t = session_ && session_->doc().timeline ? &*session_->doc().timeline : nullptr;
     pages_->setCurrentIndex(t ? 2 : session_ ? 1 : 0);
-    if (!t) return setPlaying(false);
+    if (!t) {
+        // Les Couleurs indexées et le Bitmap n'ont pas de calques, donc pas de pistes (PhotoCraft #32230)
+        const auto mode = session_ ? session_->doc().color.format.mode : img::ColorMode::Rgb;
+        const bool refused = mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap;
+        create_->setEnabled(!refused);
+        defaults_->setText(refused ? session_->layerModeRefusal() : tr("150 images à 30 i/s"));
+        return setPlaying(false);
+    }
     fps_->setText(tr("%1 i/s").arg(static_cast<double>(t->fps), 0, 'f', 0));
     {
         const QSignalBlocker block(playhead_);

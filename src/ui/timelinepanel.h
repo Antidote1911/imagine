@@ -79,7 +79,8 @@ private:
     QPointer<Session> session_;
     QStackedWidget* pages_;
     QToolButton *play_, *stop_, *back_, *forward_, *delete_;
-    QLabel *frame_, *time_, *fps_;
+    QLabel *frame_, *time_, *fps_, *defaults_;
+    class QPushButton* create_;
     QSlider* playhead_;
     TimelineTracks* tracks_;
     QTimer* timer_;

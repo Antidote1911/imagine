@@ -252,6 +252,8 @@ bool withTimeline(Document& doc, const std::function<void(Timeline&)>& change)
 
 bool createTimeline(Document& doc, int duration, float fps)
 {
+    // Une piste par calque : rien à monter dans les modes sans calques (PhotoCraft #32230)
+    if (doc.color.format.mode == ColorMode::Indexed || doc.color.format.mode == ColorMode::Bitmap) return false;
     if (doc.timeline || duration < 1 || duration > kMaxTimelineFrames || !validFps(fps)) return false;
     storeVideo(doc);
     doc.timeline = Timeline::make(duration, fps);

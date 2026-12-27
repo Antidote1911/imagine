@@ -82589,6 +82589,30 @@ private slots:
     }
 
     // Fenêtre › Montage : créer, lire en boucle, arrêter, reculer, avancer, déplacer, supprimer, sans état d'historique
+    // Pas de montage dans les modes sans calques : le bouton est grisé, et le texte dit pourquoi (PhotoCraft #32230)
+    void timelineModesWithoutLayers()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, true)->session();
+        auto* panel = w.findChild<TimelinePanel*>();
+        QVERIFY(panel);
+        auto* create = panel->findChild<QPushButton*>(QStringLiteral("timelineCreate"));
+        const auto says = [&](const QString& text) {
+            return std::ranges::any_of(panel->findChildren<QLabel*>(), [&](QLabel* l) { return l->text().contains(text); });
+        };
+        const auto rgb = s->doc().color.format.mode;
+        for (const auto& [mode, why] : {std::pair{img::ColorMode::Indexed, "Couleurs indexées"}, std::pair{img::ColorMode::Bitmap, "Bitmap"}}) {
+            s->doc().color.format.mode = mode;
+            emit s->historyChanged();
+            QVERIFY(!create->isEnabled() && says(QString::fromUtf8(why)));
+            QVERIFY(!s->changeTimeline([](img::Document& d) { return img::createTimeline(d); }) && !s->doc().timeline);
+        }
+        s->doc().color.format.mode = rgb;
+        emit s->historyChanged();
+        QVERIFY(create->isEnabled() && says(QStringLiteral("30 i/s")));
+    }
+
     void timelinePanel()
     {
         MainWindow w;
