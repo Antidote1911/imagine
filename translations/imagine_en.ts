@@ -4051,6 +4051,14 @@
         <source>Effacer les remplacements de paragraphe</source>
         <translation>Clear Paragraph Overrides</translation>
     </message>
+    <message>
+        <source>Créer une forme à partir du tracé</source>
+        <translation>Make Shape from Path</translation>
+    </message>
+    <message>
+        <source>Impossible de supprimer le seul point d&apos;ancrage d&apos;un masque vectoriel.</source>
+        <translation>The only anchor point of a vector mask cannot be deleted.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -4140,6 +4148,10 @@
     <message>
         <source>%1 : %2</source>
         <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Options de couche de ton direct</source>
+        <translation>Spot Channel Options</translation>
     </message>
 </context>
 <context>
@@ -16348,6 +16360,38 @@ Do you want to continue?</translation>
         <source>Lissage : Système (niveaux de gris)</source>
         <translation>Anti Alias System Gray</translation>
     </message>
+    <message>
+        <source>Options de couche de ton direct</source>
+        <translation>Spot Channel Options</translation>
+    </message>
+    <message>
+        <source>Plusieurs calques sont sélectionnés. Sélectionnez un seul calque pour rogner ses photos.</source>
+        <translation>Several layers are selected. Select a single layer to crop its photos.</translation>
+    </message>
+    <message>
+        <source>Dupliquer l&apos;état</source>
+        <translation>Duplicate State</translation>
+    </message>
+    <message>
+        <source>Calque</source>
+        <translation>Layer</translation>
+    </message>
+    <message>
+        <source>Ce filtre dynamique ne peut pas être modifié : le calque « %1 » est verrouillé.</source>
+        <translation>This smart filter cannot be edited: the layer “%1” is locked.</translation>
+    </message>
+    <message>
+        <source>L&apos;importation n&apos;est pas possible dans un document en mode Bitmap.</source>
+        <translation>Placing is not available for Bitmap documents.</translation>
+    </message>
+    <message>
+        <source>L&apos;importation n&apos;est pas possible dans un document en couleurs indexées.</source>
+        <translation>Placing is not available for Indexed Color documents.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être lu comme métrage.</source>
+        <translation>Could not read “%1” as footage.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -16940,6 +16984,14 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer l&apos;annotation</source>
         <translation>Delete Note</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;annotation précédente</source>
+        <translation>Select previous note</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;annotation suivante</source>
+        <translation>Select next note</translation>
     </message>
 </context>
 <context>
@@ -21431,6 +21483,34 @@ Do you want to continue?</translation>
     <message>
         <source>Utilisation de la mémoire</source>
         <translation>Memory Usage</translation>
+    </message>
+    <message>
+        <source>Bordure</source>
+        <translation>Border</translation>
+    </message>
+    <message>
+        <source>Mode d&apos;affichage standard</source>
+        <translation>Standard Screen Mode</translation>
+    </message>
+    <message>
+        <source>Mode plein écran avec barre de menus</source>
+        <translation>Full Screen Mode With Menu Bar</translation>
+    </message>
+    <message>
+        <source>Mode plein écran</source>
+        <translation>Full Screen Mode</translation>
+    </message>
+    <message>
+        <source>Plans de travail</source>
+        <translation>Artboards</translation>
+    </message>
+    <message>
+        <source>Couleur autour du document.</source>
+        <translation>Color around the document.</translation>
+    </message>
+    <message>
+        <source>Zone de travail :</source>
+        <translation>Canvas:</translation>
     </message>
 </context>
 <context>
@@ -27267,6 +27347,22 @@ Do you want to continue?</translation>
     <message>
         <source>Sélecteur de couleurs (ton direct)</source>
         <translation>Color Picker (Spot Color)</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur des repères)</source>
+        <translation>Color Picker (Guides Color)</translation>
+    </message>
+    <message>
+        <source>5 colonnes, 3 lignes</source>
+        <translation>5 Columns, 3 Rows</translation>
+    </message>
+    <message>
+        <source>8 colonnes</source>
+        <translation>8 Columns</translation>
+    </message>
+    <message>
+        <source>12 colonnes</source>
+        <translation>12 Columns</translation>
     </message>
 </context>
 <context>
