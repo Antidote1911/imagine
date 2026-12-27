@@ -46,6 +46,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Alt + click (shape tools, Shape mode) | pick the foreground color and the fill, with no shape layer active |
 | Alt + click (Mixer Brush) | load the image under the brush tip or the color at the pointer, depending on the load setting |
 | X, D | swap colors, black and white |
+| Digits (Blur tool); Shift + plus or minus; Shift+Alt+letter | Strength; next or previous mode; pick a mode |
 | F5 | Brush Settings panel |
 | Shift+F5; Alt or Ctrl + Backspace; Ctrl+Alt+Backspace | fill; fill with the foreground or background color; fill from history |
 
