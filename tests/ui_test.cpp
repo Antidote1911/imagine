@@ -49784,6 +49784,47 @@ private slots:
         QCOMPARE(s->doc().activeLayer()->pixelAt(1900, 1200).r, 255);
     }
 
+    // Flamme : les six types dans l'ordre de Photoshop, chacun avec la valeur qu'il a toujours eue (PhotoCraft #30287)
+    void flameTypeOrder()
+    {
+        QSettings().setValue(QStringLiteral("render/flameType"), 5); // gardé par une version précédente : dans une direction
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("render")); });
+        MainWindow w;
+        w.newDocument(80, 60, false);
+        const auto run = [&](std::function<void(QDialog*, QComboBox*)> edit) {
+            bool ran = false;
+            QTimer::singleShot(100, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* type = dlg->findChild<QComboBox*>(QStringLiteral("flameType"));
+                QVERIFY(type);
+                edit(dlg, type);
+                ran = true;
+            });
+            w.command(QStringLiteral("filter.render.flame"))->trigger();
+            QVERIFY(ran);
+        };
+        run([&](QDialog* dlg, QComboBox* type) {
+            QStringList names;
+            for (int i = 0; i < type->count(); ++i) names << type->itemText(i);
+            QCOMPARE(names, (QStringList{QStringLiteral("1. Une flamme le long du tracé"), QStringLiteral("2. Plusieurs flammes le long du tracé"),
+                                         QStringLiteral("3. Plusieurs flammes dans une direction"), QStringLiteral("4. Plusieurs flammes dans la direction du tracé"),
+                                         QStringLiteral("5. Plusieurs flammes avec différentes longueurs"), QStringLiteral("6. Flamme de bougie")}));
+            QCOMPARE(type->currentIndex(), 2);
+            auto* angle = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("flameAngle"));
+            auto* interval = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("flameInterval"));
+            QVERIFY(angle && interval && angle->isEnabled() && interval->isEnabled());
+            type->setCurrentIndex(5);
+            QVERIFY(!angle->isEnabled() && !interval->isEnabled());
+            type->setCurrentIndex(3);
+            QVERIFY(!angle->isEnabled() && interval->isEnabled());
+            dlg->accept();
+        });
+        QCOMPARE(QSettings().value(QStringLiteral("render/flameType")).toInt(), 2);
+        run([&](QDialog*, QComboBox* type) { QCOMPARE(type->currentIndex(), 3); });
+    }
+
     void renderArt()
     {
         MainWindow w;

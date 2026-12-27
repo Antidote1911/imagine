@@ -123,16 +123,18 @@ public:
         fields_.push_back({key, [spin] { return QJsonValue(spin->value()); }, [spin](const QJsonValue& v) { spin->setValue(v.toDouble(spin->value())); }});
         return spin;
     }
-    QComboBox* choice(QFormLayout* f, const QString& label, const QString& key, const QStringList& items, int value)
+    // codes : la valeur de chaque ligne, gardée dans les réglages, les actions et les filtres dynamiques ; sans eux, son rang
+    QComboBox* choice(QFormLayout* f, const QString& label, const QString& key, const QStringList& items, int value, const std::vector<int>& codes = {})
     {
         auto* c = new QComboBox;
         c->setObjectName(key);
-        c->addItems(items);
-        c->setCurrentIndex(std::clamp(stored(key, value).toInt(), 0, static_cast<int>(items.size()) - 1));
+        for (int i = 0; i < items.size(); ++i) c->addItem(items[i], codes.empty() ? i : codes[static_cast<size_t>(i)]);
+        const auto show = [c](int code) { c->setCurrentIndex(c->findData(std::clamp(code, 0, c->count() - 1))); };
+        show(stored(key, value).toInt());
         connect(c, &QComboBox::currentIndexChanged, this, [this] { changed(); });
         f->addRow(label, c);
-        saves_.push_back([c, key] { store(key, c->currentIndex()); });
-        fields_.push_back({key, [c] { return QJsonValue(c->currentIndex()); }, [c](const QJsonValue& v) { c->setCurrentIndex(std::clamp(v.toInt(c->currentIndex()), 0, c->count() - 1)); }});
+        saves_.push_back([c, key] { store(key, c->currentData()); });
+        fields_.push_back({key, [c] { return QJsonValue(c->currentData().toInt()); }, [c, show](const QJsonValue& v) { show(v.toInt(c->currentData().toInt())); }});
         return c;
     }
     QCheckBox* check(QFormLayout* f, const QString& label, const QString& key, bool value)
@@ -301,7 +303,7 @@ bool runFlame(QWidget* parent, Session* session)
     ColorSwatch* color;
     RenderDialog* box = nullptr;
     const auto make = [&]() -> RenderDialog::Draw {
-        spec.type = static_cast<img::art::FlameType>(type->currentIndex());
+        spec.type = static_cast<img::art::FlameType>(type->currentData().toInt());
         spec.length = static_cast<float>(length->value());
         spec.randomizeLength = randomLength->isChecked();
         spec.width = static_cast<float>(width->value());
@@ -335,11 +337,13 @@ bool runFlame(QWidget* parent, Session* session)
     box = &dlg;
     dlg.setPaths(flamePaths(session));
     QFormLayout* basic = dlg.page(QObject::tr("De base"));
+    // L'ordre de Photoshop, où « dans une direction » est le troisième (PhotoCraft #30287) ; les valeurs gardées n'ont pas changé
+    using enum img::art::FlameType;
     type = dlg.choice(basic, QObject::tr("Type de flamme :"), QStringLiteral("flameType"),
                       {QObject::tr("1. Une flamme le long du tracé"), QObject::tr("2. Plusieurs flammes le long du tracé"),
-                       QObject::tr("3. Plusieurs flammes dans la direction du tracé"), QObject::tr("4. Plusieurs flammes avec différentes longueurs"),
-                       QObject::tr("5. Flamme de bougie"), QObject::tr("6. Plusieurs flammes dans une direction")},
-                      0);
+                       QObject::tr("3. Plusieurs flammes dans une direction"), QObject::tr("4. Plusieurs flammes dans la direction du tracé"),
+                       QObject::tr("5. Plusieurs flammes avec différentes longueurs"), QObject::tr("6. Flamme de bougie")},
+                      0, {int(OneAlongPath), int(MultipleAlongPath), int(MultipleOneDirection), int(MultiplePathDirections), int(MultipleVariousLength), int(CandleLight)});
     length = dlg.slider(basic, QObject::tr("Longueur :"), QStringLiteral("flameLength"), 1, 1000, 150);
     randomLength = dlg.check(basic, QObject::tr("Rendre la longueur aléatoire"), QStringLiteral("flameRandomLength"), false);
     width = dlg.slider(basic, QObject::tr("Largeur :"), QStringLiteral("flameWidth"), 1, 1000, 40);
@@ -361,12 +365,13 @@ bool runFlame(QWidget* parent, Session* session)
                        {QObject::tr("1. Parallèle"), QObject::tr("2. Vers le centre"), QObject::tr("3. Etaler"), QObject::tr("4. Ovale"), QObject::tr("5. Pointu")}, 0);
     randomShapes = dlg.check(adv, QObject::tr("Rendre les formes de flamme aléatoires"), QStringLiteral("flameRandomShapes"), false);
     arrangement = dlg.slider(adv, QObject::tr("Disposition :"), QStringLiteral("flameArrangement"), 0, 100, 0);
-    // L'angle ne sert qu'au type 6, l'intervalle aux types à plusieurs flammes (comme Photoshop, grisés sinon)
+    // L'angle ne sert qu'aux flammes dans une direction, l'intervalle aux types à plusieurs flammes (comme Photoshop, grisés sinon)
     const auto enable = [&] {
-        const int t = type->currentIndex();
-        angle->parentWidget()->setEnabled(t == 5);
-        interval->parentWidget()->setEnabled(t != 0 && t != 4);
-        adjust->setEnabled(t != 0 && t != 4);
+        const auto t = static_cast<img::art::FlameType>(type->currentData().toInt());
+        const bool several = t != OneAlongPath && t != CandleLight;
+        angle->parentWidget()->setEnabled(t == MultipleOneDirection);
+        interval->parentWidget()->setEnabled(several);
+        adjust->setEnabled(several);
         color->setEnabled(custom->isChecked());
     };
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, enable);

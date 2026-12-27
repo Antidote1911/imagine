@@ -25661,20 +25661,20 @@ Do you want to continue?</translation>
         <translation>2. Multiple Flames Along Path</translation>
     </message>
     <message>
-        <source>3. Plusieurs flammes dans la direction du tracé</source>
-        <translation>3. Multiple Flames Along Path in Path Direction</translation>
+        <source>4. Plusieurs flammes dans la direction du tracé</source>
+        <translation>4. Multiple Flames Along Path in Path Direction</translation>
     </message>
     <message>
-        <source>4. Plusieurs flammes avec différentes longueurs</source>
-        <translation>4. Multiple Flames of Different Lengths Along Path</translation>
+        <source>5. Plusieurs flammes avec différentes longueurs</source>
+        <translation>5. Multiple Flames of Different Lengths Along Path</translation>
     </message>
     <message>
-        <source>5. Flamme de bougie</source>
-        <translation>5. Candle Flame</translation>
+        <source>6. Flamme de bougie</source>
+        <translation>6. Candle Flame</translation>
     </message>
     <message>
-        <source>6. Plusieurs flammes dans une direction</source>
-        <translation>6. Multiple Flames in One Direction</translation>
+        <source>3. Plusieurs flammes dans une direction</source>
+        <translation>3. Multiple Flames in One Direction</translation>
     </message>
     <message>
         <source>Rendre la longueur aléatoire</source>
