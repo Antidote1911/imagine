@@ -78008,7 +78008,17 @@ private slots:
         s->doc().layer(0).pixels.fillRect({10, 5, 30, 20}, {200, 90, 30, 255});
         s->commit(QStringLiteral("Motif"));
         // Un moment après l'ouverture : la boîte relève ses valeurs une fois affichée
-        const auto whenOpen = [&](std::function<void()> act) { QTimer::singleShot(0, &w, [&w, act] { QTimer::singleShot(100, &w, act); }); };
+        const auto whenOpen = [&](std::function<void()> act) {
+            auto* wait = new QTimer(&w);
+            QObject::connect(wait, &QTimer::timeout, &w, [wait, act] {
+                QWidget* dlg = QApplication::activeModalWidget();
+                if (!dlg || !dlg->property("openingRead").toBool()) return;
+                wait->stop();
+                wait->deleteLater();
+                act();
+            });
+            wait->start(20);
+        };
         const auto run = [&](std::function<void(QDialog*)> edit) {
             bool ran = false;
             whenOpen([&] {
@@ -91034,7 +91044,7 @@ private slots:
         QVERIFY(w.command(QStringLiteral("image.crop"))->isEnabled());
         run("image.crop");
         QCOMPARE(size(), QSize(200, 100));
-        QVERIFY(!s->doc().hasSelection()); // le recadrage la retire (PhotoCraft, image_cmds.rs)
+        QVERIFY(s->doc().hasSelection()); // Image › Recadrer la garde, à la nouvelle origine (PhotoCraft #30424)
         QCOMPARE(s->render().pixelColor(5, 5), red);
         QCOMPARE(s->render().pixelColor(25, 25), white);
         s->undo();

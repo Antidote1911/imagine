@@ -352,6 +352,7 @@ void resetsToOpening(AdjustDialog& dlg)
         QTimer::singleShot(0, &dlg, [&dlg, opening] {
             std::vector<std::string> details;
             ActionsPanel::captureDialog(&dlg, *opening, details);
+            dlg.setProperty("openingRead", true); // attendu par les essais
         });
     });
     dlg.setReset([&dlg, opening] {
