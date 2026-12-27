@@ -81175,13 +81175,15 @@ private slots:
         // « 200% grand.jpg » a sa propre taille : les variantes ne la changent pas (PhotoCraft #29966)
         QCOMPARE(QImage(dir2.filePath(QStringLiteral("bas/grand.jpg"))).size(), QSize(20, 12));
         QCOMPARE(QImage(dir2.filePath(QStringLiteral("grand@2x.jpg"))).size(), QSize(20, 12));
-        // Deux calques qui écrivent le même fichier : le plus haut le garde
+        // Deux calques qui écrivent le même fichier : le plus bas le garde (PhotoCraft #29971)
         s->renameLayer(s->doc().active(), QStringLiteral("Calque"));
         s->doc().layer(s->doc().active() - 1).pixels.fillRect({0, 0, 4, 4}, {0, 0, 255, 255});
         s->notifyPixels(QRect(0, 0, 40, 20));
         s->renameLayer(s->doc().active() - 1, QStringLiteral("Rouge.PNG"));
         files = w.generateImageAssets(s, dir2.path(), &errors);
         QVERIFY(errors.size() == 1 && errors[0].contains(QStringLiteral("un autre calque")));
+        QCOMPARE(QImage(dir2.filePath(QStringLiteral("rouge.png"))).size(), QSize(10, 6));
+        QCOMPARE(QImage(dir2.filePath(QStringLiteral("rouge.png"))).pixelColor(3, 3), QColor(255, 0, 0));
         // Un nom qui sort du dossier : refusé
         s->renameLayer(s->doc().active() - 1, QStringLiteral("../dehors.png"));
         files = w.generateImageAssets(s, dir2.path(), &errors);

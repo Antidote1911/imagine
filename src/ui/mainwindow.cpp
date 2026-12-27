@@ -10570,7 +10570,8 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
     if (dir.isEmpty()) return files;
     const img::Document& doc = s->doc();
     const double dpi = std::max(1.0, doc.resolution);
-    // Du bas vers le haut : le dernier calque « default » donne les variantes ; les fichiers des calques du haut d'abord
+    // Du bas vers le haut : le dernier calque « default » donne les variantes, et de deux calques qui écrivent le même fichier
+    // celui du bas le garde (PhotoCraft #29971)
     std::vector<img::web::AssetDefault> variants;
     std::vector<std::vector<std::pair<int, img::web::AssetSpec>>> byLayer;
     for (int i = 0; i < doc.layerCount(); ++i) {
@@ -10587,8 +10588,8 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
     if (variants.empty()) variants.emplace_back();
     QSet<QString> written;
     const QDir root(dir);
-    for (auto layer = byLayer.rbegin(); layer != byLayer.rend(); ++layer)
-        for (const auto& [index, spec] : *layer)
+    for (const auto& layer : byLayer)
+        for (const auto& [index, spec] : layer)
             for (const img::web::AssetDefault& v : variants) {
                 const QString file = QString::fromStdString(spec.file);
                 const auto fail = [&](const QString& why) { errors << tr("%1 : %2").arg(file, why); };
