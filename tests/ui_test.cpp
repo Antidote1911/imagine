@@ -16648,6 +16648,12 @@ private slots:
         w.setTool(Tool::PerspectiveCrop);
         const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
         QVERIFY(!c->infoHint().isEmpty());
+        // Le Pinceau mélangeur a sa propre aide (PhotoCraft)
+        w.setTool(Tool::Brush);
+        const QString brush = c->infoHint();
+        w.setTool(Tool::MixerBrush);
+        QVERIFY(c->infoHint().contains(QStringLiteral("couleurs chargées")) && c->infoHint() != brush);
+        w.setTool(Tool::PerspectiveCrop);
         QTest::mousePress(c, Qt::LeftButton, {}, at(50, 60));
         QTest::mouseMove(c, at(150, 120));
         QTest::mouseMove(c, at(250, 160));

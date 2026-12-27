@@ -2542,6 +2542,9 @@ QString CanvasWidget::infoHint() const
         if (!hintMods_) return tr("Faites glisser pour peindre avec la couleur de premier plan. Maj, Alt et Ctrl modifient les options du pinceau.");
         if (alt && !ctrl && !shift) return tr("Cliquez pour choisir une nouvelle couleur de premier plan.");
         break;
+    case Tool::MixerBrush:
+        if (!hintMods_) return tr("Faites glisser pour peindre avec les couleurs chargées. Maj, Alt et Ctrl modifient les options du pinceau.");
+        break;
     case Tool::Gradient:
         if (ctrl) return move();
         if (!hintMods_) return tr("Faites glisser pour appliquer un dégradé.");

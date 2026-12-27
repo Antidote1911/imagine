@@ -4043,6 +4043,10 @@
         <source>Impossible de couper le dernier composant d&apos;une forme ou d&apos;un masque vectoriel.</source>
         <translation>Could not cut the last component of a shape or vector mask.</translation>
     </message>
+    <message>
+        <source>Faites glisser pour peindre avec les couleurs chargées. Maj, Alt et Ctrl modifient les options du pinceau.</source>
+        <translation>Drag to paint with the loaded colors. Shift, Alt and Ctrl change the brush options.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
