@@ -45877,6 +45877,35 @@ void testWaveMeasured()
     CHECK(std::abs(wrapped[4] - (85 + 0.25f * 85) / 255) < 1e-4f && wrapped[12] == 1 && shifted(true, -0.32f)[0] == 1);
     CHECK(shifted(true, -1e-9f)[0] == 0);
 }
+
+// Nuages : chaque côté multiple de 128 pixels se raccorde, les autres gardent leur couture (PhotoCraft #30230)
+void testCloudsTiling()
+{
+    const float black[3] = {0, 0, 0}, white[3] = {1, 1, 1};
+    // Le saut moyen du dernier rang au premier dépasse-t-il de beaucoup celui de deux rangs voisins ?
+    const auto seams = [&](int w, int h) {
+        img::FloatImage px(static_cast<size_t>(w) * h * 4, 1);
+        img::clouds(px, w, h, 7, false, black, white);
+        const auto jump = [&](bool across, int a, int b) {
+            double sum = 0;
+            const int n = across ? h : w;
+            for (int i = 0; i < n; ++i) {
+                const auto at = [&](int k) { return px[(across ? static_cast<size_t>(i) * w + k : static_cast<size_t>(k) * w + i) * 4]; };
+                sum += std::abs(at(a) - at(b));
+            }
+            return sum / n;
+        };
+        const auto seam = [&](bool across) {
+            const int n = across ? w : h;
+            return jump(across, n - 1, 0) > jump(across, n / 2, n / 2 + 1) * 3 + 0.005;
+        };
+        return std::pair{seam(true), seam(false)};
+    };
+    using Both = std::pair<bool, bool>;
+    for (const int side : {256, 384, 640, 896}) CHECK((seams(side, side) == Both{false, false}));
+    CHECK((seams(640, 480) == Both{false, true}) && (seams(384, 256) == Both{false, false}) && !seams(64, 896).second && !seams(32, 256).second);
+    CHECK((seams(300, 200) == Both{true, true}) && seams(257, 256).first);
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53882,6 +53911,7 @@ static void testFrequencySeparation()
     X(testExtrudeSideShades) \
     X(testSmartBlurSmallRadius) \
     X(testWaveMeasured) \
+    X(testCloudsTiling) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \

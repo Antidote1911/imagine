@@ -1215,19 +1215,35 @@ float cloudHash(int x, int y, uint32_t seed)
     return static_cast<float>(hv & 0x00ffffffu) / static_cast<float>(0x00ffffffu);
 }
 
-// Bruit de valeur lissé sur 8 octaves, entre 0 et 1, étiré autour du gris moyen (PhotoCraft, clouds_value) ; un
-// côté puissance de deux boucle (comme Photoshop à 256 × 256)
-float cloudsValue(float x, float y, uint32_t scale, uint32_t seed, uint32_t periodX, uint32_t periodY)
+// La trame des Nuages le long d'un axe : ses cases par pixel, et où chaque octave boucle (0 : nulle part). Un côté multiple
+// de 128 pixels ou puissance de deux boucle, chaque côté pour lui-même (PhotoCraft #8999, #30230) ; quand les cases d'un
+// multiple de 128 ne tombent pas juste, elles s'ajustent à lui, deux au moins
+struct CloudAxis {
+    float freq;
+    std::array<int, 8> wraps{};
+
+    CloudAxis(int length, uint32_t scale) : freq(4.0f / static_cast<float>(scale))
+    {
+        const bool blocks = length >= 128 && length % 128 == 0;
+        if (length < 2 || (!blocks && (length & (length - 1)))) return;
+        const uint64_t size = static_cast<uint64_t>(length);
+        if (blocks && size * 4 % scale) {
+            const uint64_t cells = std::max<uint64_t>((size * 8 + scale) / (uint64_t{scale} * 2), 2);
+            freq = static_cast<float>(cells) / static_cast<float>(length);
+            for (size_t o = 0; o < wraps.size(); ++o) wraps[o] = static_cast<int>(cells << o);
+            return;
+        }
+        for (size_t o = 0; o < wraps.size(); ++o)
+            if (const uint64_t span = (size * 4) << o; span % scale == 0) wraps[o] = static_cast<int>(span / scale);
+    }
+};
+
+// Bruit de valeur lissé sur 8 octaves, entre 0 et 1, étiré autour du gris moyen (PhotoCraft, clouds_at)
+float cloudsValue(float x, float y, uint32_t seed, const CloudAxis& across, const CloudAxis& down)
 {
-    const auto wrapCells = [scale](uint32_t period, uint32_t octave) -> int {
-        if (!period) return 0;
-        const uint64_t span = (static_cast<uint64_t>(period) * 4) << octave;
-        if (!scale || span % scale) return 0;
-        return static_cast<int>(span / scale);
-    };
-    float sum = 0, amp = 1, freq = 4.0f / static_cast<float>(scale), norm = 0;
+    float sum = 0, amp = 1, freqX = across.freq, freqY = down.freq, norm = 0;
     for (uint32_t o = 0; o < 8; ++o) {
-        const float fx = x * freq, fy = y * freq;
+        const float fx = x * freqX, fy = y * freqY;
         const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
         const float tx = fx - ix, ty = fy - iy;
         const float sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
@@ -1237,14 +1253,15 @@ float cloudsValue(float x, float y, uint32_t scale, uint32_t seed, uint32_t peri
             const int a = ((i % n) + n) % n;
             return {a, a + 1 == n ? 0 : a + 1};
         };
-        const auto [x0, x1] = lines(ix, wrapCells(periodX, o));
-        const auto [y0, y1] = lines(iy, wrapCells(periodY, o));
+        const auto [x0, x1] = lines(ix, across.wraps[o]);
+        const auto [y0, y1] = lines(iy, down.wraps[o]);
         const float top = cloudHash(x0, y0, s) + (cloudHash(x1, y0, s) - cloudHash(x0, y0, s)) * sx;
         const float bot = cloudHash(x0, y1, s) + (cloudHash(x1, y1, s) - cloudHash(x0, y1, s)) * sx;
         sum += (top + (bot - top) * sy) * amp;
         norm += amp;
         amp *= 0.5f;
-        freq *= 2;
+        freqX *= 2;
+        freqY *= 2;
     }
     constexpr float contrast = 2.2f;
     const float hh = std::sqrt(contrast * contrast - 1);
@@ -1264,12 +1281,11 @@ void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const 
     if (w <= 0 || h <= 0) return;
     if (frame.empty()) frame = {0, 0, w, h};
     const uint32_t scale = std::clamp(static_cast<uint32_t>(std::max(frame.w, frame.h)), 64u, 2048u);
-    const auto period = [](int v) -> uint32_t { return v >= 2 && (v & (v - 1)) == 0 ? static_cast<uint32_t>(v) : 0; };
-    const uint32_t px0 = period(frame.w), py0 = period(frame.h);
+    const CloudAxis across(frame.w, scale), down(frame.h, scale);
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
-            const float t = cloudsValue(static_cast<float>(x - frame.x), static_cast<float>(y - frame.y), scale, seed, px0, py0);
+            const float t = cloudsValue(static_cast<float>(x - frame.x), static_cast<float>(y - frame.y), seed, across, down);
             float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
             for (int c = 0; c < 3; ++c) {
                 const float v = fg[c] + (bg[c] - fg[c]) * t;
