@@ -19018,6 +19018,60 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Plume de courbure, Suppr : la courbe se referme sur les points retirés ; tous choisis, le tracé de travail s'en va, un
+    // tracé enregistré reste vide (PhotoCraft #33124)
+    void curvatureDeleteKey()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            QTest::mouseClick(c, Qt::LeftButton, mods, c->fromDoc({x, y}).toPoint());
+        };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        s->newPath(QStringLiteral("Tracé 1"));
+        const auto fill = [&] {
+            img::Subpath q;
+            q.closed = false;
+            for (const auto& [x, y] : {std::pair{40, 180}, {100, 40}, {160, 180}, {220, 40}, {280, 180}}) q.knots.push_back({{double(x), double(y)}, {double(x), double(y)}, {double(x), double(y)}, true});
+            s->pathAt(0)->subpaths = {q};
+            s->pathEdited(QStringLiteral("Tracé"));
+        };
+        fill();
+        w.setTool(Tool::DirectSelection);
+        click(160, 180);
+        QCOMPARE(c->pathSelection(), (std::set<std::pair<int, int>>{{0, 2}}));
+        w.setTool(Tool::CurvaturePen);
+        QTest::keyClick(c, Qt::Key_Delete);
+        const auto& subs = s->pathAt(0)->subpaths;
+        QVERIFY(subs.size() == 1 && subs[0].knots.size() == 4 && !subs[0].closed);
+        QVERIFY(subs[0].knots[1].out != subs[0].knots[1].anchor); // la courbe est recalculée
+        QCOMPARE(label(), std::string("Supprimer le point d'ancrage"));
+        QVERIFY(c->pathSelection().empty());
+        const auto all = [&] {
+            w.setTool(Tool::DirectSelection);
+            QTest::keyClick(c, Qt::Key_Escape);
+            for (const img::Knot& k : std::vector(s->pathAt(0)->subpaths[0].knots))
+                click(k.anchor.x, k.anchor.y, c->pathSelection().empty() ? Qt::NoModifier : Qt::ShiftModifier);
+            QCOMPARE(c->pathSelection().size(), s->pathAt(0)->subpaths[0].knots.size());
+            w.setTool(Tool::CurvaturePen);
+            QTest::keyClick(c, Qt::Key_Delete);
+        };
+        all();
+        QVERIFY(s->paths().size() == 1 && s->paths()[0].path.empty());
+        fill();
+        s->doc().paths[0].work = true;
+        all();
+        QVERIFY(s->paths().empty());
+        QCOMPARE(label(), std::string("Supprimer le tracé"));
+        s->setUnsaved(false);
+    }
+
     // Un point retiré par le menu choisit le segment qui prend sa place ; le dernier point d'une forme la vide sans la montrer
     // partout ; celui d'un masque vectoriel reste (PhotoCraft #33386, #33463)
     void removedAnchorLeavesSegment()

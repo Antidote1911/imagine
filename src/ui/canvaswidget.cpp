@@ -11385,6 +11385,40 @@ bool CanvasWidget::deleteSelectedPathParts()
         }
     }
     pathSegment_.reset();
+    // Plume de courbure : la courbe se referme sur les points retirés. Tous choisis, le tracé de travail, la forme ou le
+    // masque vectoriel s'en va d'un bloc ; un tracé enregistré reste, vide (PhotoCraft #33124)
+    if (tools_->tool == Tool::CurvaturePen && penSub_ < 0) {
+        size_t knots = 0;
+        for (const img::Subpath& s : p->subpaths) knots += s.knots.size();
+        const int target = session_->editedPath();
+        if (knots <= pathSel_.size() && (target == Session::kLayerPath || session_->paths()[static_cast<size_t>(target)].work)) {
+            pathSel_.clear();
+            if (target != Session::kLayerPath) session_->deletePath(target, tr("Supprimer le tracé"));
+            else if (session_->doc().activeLayer()->shape) session_->withLayerAlone(session_->doc().active(), [this] { session_->removeLayer(); });
+            else session_->deletePath(target);
+            emit pathSelectionChanged();
+            update();
+            return true;
+        }
+        if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return true;
+        p = currentPath();
+        if (!p) return true;
+        dropLiveShape();
+        std::set<int> touched;
+        for (auto it = pathSel_.rbegin(); it != pathSel_.rend(); ++it) {
+            const auto [si, ki] = *it;
+            if (si < 0 || si >= static_cast<int>(p->subpaths.size())) continue;
+            img::deleteKnot(p->subpaths[static_cast<size_t>(si)], static_cast<size_t>(ki));
+            touched.insert(si);
+        }
+        for (const int si : touched) updateCurvature(p->subpaths[static_cast<size_t>(si)]);
+        img::dropEmptySubpaths(*p);
+        pathSel_.clear();
+        emit pathSelectionChanged();
+        session_->pathEdited(tr("Supprimer le point d'ancrage"));
+        update();
+        return true;
+    }
     std::vector<int> left;
     bool gone = false; // un sous-tracé entier s'en va : « Supprimer la sélection », comme dans Photoshop
     // Sélection de tracé : les sous-tracés entiers ; Sélection directe : les points choisis
