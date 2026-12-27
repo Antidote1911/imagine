@@ -290,6 +290,7 @@ std::optional<PaintPlan> CanvasWidget::previewPlan(const img::Document& doc, QPo
         plan.brush.size = tools_->artHistoryBrush.size;
         plan.keepAlpha = !gray && layer->transparencyLocked();
         plan.art = artSettings();
+        plan.art.seed = static_cast<uint32_t>(previewSeed(false)); // ceux que posera le clic
         plan.artSource = std::make_shared<const img::Plane>(std::move(ink->snap));
         plan.sourceKey = QStringLiteral("%1/%2/%3").arg(h.sourceStateIndex()).arg(h.sourceSnapshotIndex()).arg(session_->changes());
         return plan;

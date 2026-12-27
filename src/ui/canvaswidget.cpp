@@ -5088,7 +5088,6 @@ img::ArtHistorySettings CanvasWidget::artSettings() const
     a.spacing = b.spacing;
     a.across = b.spacingEnabled ? a.roundness : 1;
     a.white = pixels && session_->allColorsTargeted();
-    a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(session_->history().index(), 0));
     return a;
 }
 
@@ -5258,7 +5257,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const img::Plane& snap = ink->snap;
         if (art) {
             img::ArtHistorySettings a = artSettings();
-            a.seed = static_cast<uint32_t>(strokeSeed_ = playedSeed_.value_or(a.seed));
+            a.seed = static_cast<uint32_t>(strokeSeed_ = static_cast<uint32_t>(newStrokeSeed())); // chaque appui a ses traits (PhotoCraft #31194)
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             drag_ = Drag::Paint;
             session_->beginLiveFilterMask();

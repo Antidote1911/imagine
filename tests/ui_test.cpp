@@ -5464,6 +5464,34 @@ private slots:
         w.tools() = ToolState();
     }
 
+    // Forme d'historique artistique : chaque appui a ses propres traits, au hasard (PhotoCraft #31194)
+    void artHistoryRandomStrokes()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 200, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 400, 200}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Noir"));
+        w.setTool(Tool::ArtHistoryBrush);
+        w.tools().artHistoryBrush = {.size = 10, .hardness = 1};
+        // Les pixels peints autour du clic
+        const auto figure = [&](int cx) {
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({double(cx), 100}).toPoint());
+            std::vector<bool> out;
+            for (int y = 0; y < 200; ++y)
+                for (int x = cx - 100; x < cx + 100; ++x) out.push_back(s->doc().layer(0).pixelAt(x, y).r > 0);
+            s->undo();
+            return out;
+        };
+        const auto left = figure(100), right = figure(300), again = figure(100);
+        QVERIFY(std::ranges::count(left, true) > 0 && std::ranges::count(right, true) > 0);
+        QVERIFY(left != right && left != again);
+    }
+
     // Pipette hors de l'image : la couleur que la fenêtre montre ; un outil de peinture, avec Alt, ne sort pas de la vue
     // (PhotoCraft #28261, #32951)
     void eyedropperOutside()
