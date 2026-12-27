@@ -1949,7 +1949,9 @@ private:
     bool penLeftSel_ = false; // le point choisi est resté d'un tracé que la plume vient de finir
     img::Knot penFirst_;      // premier point, avant l'appui qui ferme le tracé
     int freeformAt_ = -1;    // état d'historique du dernier trait de Plume libre dans le tracé de travail
-    int anchorsHidden_ = -1; // tracé enregistré dont Échap a caché les points
+    int anchorsHidden_ = -1; // tracé dont Échap a caché les points
+    int anchorsHiddenAt_ = -1; // l'état d'historique où ils le sont (tracé de travail) ; -1 : tous
+    bool anchorsAway() const;
     // Calque de forme dont Échap, avec Ajout de point d'ancrage, a caché le tracé : ni montré ni modifié jusqu'à un autre outil,
     // calque ou tracé, ou un de ses points pris avec Ctrl (PhotoCraft #33102) ; 0 : aucun
     uint64_t shapeAway_ = 0;

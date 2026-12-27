@@ -10910,7 +10910,7 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
     const auto forget = [&] {
         pathSel_.clear();
         anchorsHidden_ = -1;
-        if (enter) session_->forgetPath();
+        if (enter || work) session_->forgetPath();
         else session_->setActivePath(-1);
         session_->syncLayerPath(); // la forme du calque actif se montre toujours
         update();
@@ -10939,10 +10939,24 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
         if (!pathSel_.empty() || anchorsHidden_ != active) {
             pathSel_.clear();
             anchorsHidden_ = active;
+            anchorsHiddenAt_ = -1;
             anchorsHiddenTool_ = tool;
             update();
         } else {
             forget();
+        }
+        return true;
+    }
+    // Plume libre, sur le tracé de travail : un premier Échap cache ses points jusqu'au prochain changement, un second l'oublie
+    // comme Entrée (PhotoCraft #33955)
+    if (escape && work && tool == Tool::FreeformPen && drag_ == Drag::None && showTargetPath_) {
+        if (anchorsAway()) {
+            forget();
+        } else {
+            anchorsHidden_ = active;
+            anchorsHiddenAt_ = session_->history().index();
+            anchorsHiddenTool_ = tool;
+            update();
         }
         return true;
     }
@@ -10969,6 +10983,11 @@ void CanvasWidget::putShapeAway(uint64_t layer)
     if (!shapeAway_) return;
     updateCursorShape();
     update();
+}
+
+bool CanvasWidget::anchorsAway() const
+{
+    return anchorsHidden_ >= 0 && anchorsHidden_ == session_->editedPath() && (anchorsHiddenAt_ < 0 || anchorsHiddenAt_ == session_->history().index());
 }
 
 bool CanvasWidget::shapePutAway() const
@@ -12767,7 +12786,7 @@ void CanvasWidget::paintPaths(QPainter& p)
             p.restore();
         }
     }
-    if (path && tool && (anchorsHidden_ < 0 || anchorsHidden_ != session_->editedPath())) {
+    if (path && tool && !anchorsAway()) {
         p.setRenderHint(QPainter::Antialiasing, false);
         for (const PathGrab& g : penHandles()) { // la tangente du point précédent ; celles du dernier viennent avec les points choisis
             if (pathSel_.count({g.sub, g.knot})) continue;

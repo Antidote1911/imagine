@@ -9621,6 +9621,28 @@ private slots:
         QCOMPARE(path().subpaths.size(), size_t(2));
         s->undo();
         QVERIFY(path() == original);
+        // Échap cache les points, un nouveau tracé les remontre ; deux Échap de suite quittent le tracé, sans étape (PhotoCraft #33955)
+        {
+            const auto shown = [&] { return c->grab(QRect(at(180, 100) - QPoint(6, 6), QSize(13, 13))).toImage(); };
+            const int step = s->history().index();
+            const QImage points = shown();
+            QTest::keyClick(c, Qt::Key_Escape);
+            QCOMPARE(s->activePath(), 0);
+            const QImage bare = shown();
+            QVERIFY(bare != points);
+            QCOMPARE(s->history().index(), step);
+            drag(at(40, 160), at(100, 190));
+            QCOMPARE(s->history().index(), step + 1);
+            QVERIFY(shown() != bare);
+            QTest::keyClick(c, Qt::Key_Escape);
+            QCOMPARE(s->activePath(), 0);
+            QTest::keyClick(c, Qt::Key_Escape);
+            QCOMPARE(s->activePath(), -1);
+            QCOMPARE(s->history().index(), step + 1);
+            s->undo();
+            s->setActivePath(0);
+            QVERIFY(path() == original);
+        }
         QTest::mouseClick(c, Qt::LeftButton, Qt::ControlModifier, at(100, 100));
         QVERIFY(c->pathSelection().count({0, 1}));
         const QPoint end = at(180, 100);
