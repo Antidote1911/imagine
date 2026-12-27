@@ -9603,13 +9603,14 @@ std::optional<QColor> CanvasWidget::pickShown()
 void CanvasWidget::pick(QPointF pos)
 {
     // Les calques de « Échantillon », moyennés sur la « Taille » ; le masque visé se lit dans tous ces modes, avec tous les outils
-    // (PhotoCraft #32942)
+    // (PhotoCraft #32942). Un calque de réglage ou de remplissage vise toujours le sien : il ne se lit que dans les modes « calque actif » (#32923)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
     const img::SampleLayers from = tools_->eyedropperLayers;
     bool aimed = false;
     std::optional<QColor> c = session_->pickChannel(d, tools_->eyedropperSize, from, aimed);
     if (!aimed) {
-        c = session_->pickMask(d, tools_->eyedropperSize);
+        if (!session_->activeIsAdjustment() || (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)))
+            c = session_->pickMask(d, tools_->eyedropperSize);
         if (!c) c = session_->pickColor(d, tools_->eyedropperSize, from);
     }
     if (!c && !session_->docRect().contains(d)) c = pickShown();
