@@ -60528,6 +60528,39 @@ private slots:
         QCOMPARE(stroke({{94.5, 20.5}}), QRect(94, 20, 1, 1));
     }
 
+    // Échap : le trait à la souris de la Forme d'historique et de la Gomme d'arrière-plan reste (PhotoCraft #33987, #33096)
+    void escapeKeepsHistoryStroke()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        d.layer(0).pixels.fillRect({0, 0, 100, 60}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Bleu"));
+        for (const auto& [tool, airbrush, kept] : {std::tuple{Tool::HistoryBrush, false, true}, {Tool::HistoryBrush, true, false}, {Tool::BackgroundEraser, false, true}}) {
+            w.setTool(tool);
+            w.tools().activeBrush() = {.size = 6, .hardness = 1};
+            w.tools().activeBrush().smoothing.amount = 0;
+            w.tools().activeBrush().buildUp = airbrush;
+            const auto changed = [&](int x) { return !(d.layer(0).pixelAt(x, 30) == img::Rgba8{0, 0, 255, 255}); };
+            const int step = s->history().index();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 30));
+            QTest::mouseMove(canvas, at(30, 30));
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QVERIFY(!canvas->isStroking());
+            QTest::mouseMove(canvas, at(80, 30));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 30));
+            QCOMPARE(s->history().index(), step + (kept ? 1 : 0));
+            QVERIFY(changed(12) == kept && changed(26) == kept && !changed(60) && !changed(80));
+            if (kept) s->undo();
+        }
+    }
+
     // Crayon en Produit sur plusieurs couches d'un document CMJN ou Lab : leurs valeurs mêmes se mélangent (PhotoCraft #28564)
     void pencilChannelMultiply()
     {
