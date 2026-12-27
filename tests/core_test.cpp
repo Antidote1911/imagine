@@ -45830,6 +45830,39 @@ void testHueRangeEdges()
     };
     CHECK(spread(img::SampleType::U8) > spread(img::SampleType::U16) + 2);
 }
+
+// Couleurs indexées depuis un document en gris par défaut : la clarté affichée reste, le noir et le blanc aussi (PhotoCraft #30433)
+void testGrayToIndexedBrightness()
+{
+    using namespace img;
+    for (const bool tagged : {false, true}) {
+        Document doc(6, 1);
+        doc.addLayer("Gris");
+        CHECK(convertMode(doc, ColorMode::Grayscale, true, "Fond"));
+        doc.color.setProfile(tagged ? IccProfile::builtin("dot-gain-20-compat") : nullptr);
+        const std::array<int, 6> grays{0, 51, 105, 107, 221, 255};
+        for (int x = 0; x < 6; ++x) {
+            const auto g = static_cast<uint8_t>(grays[static_cast<size_t>(x)]);
+            doc.layer(0).pixels.fillRect({x, 0, 1, 1}, {g, g, g, 255});
+        }
+        const auto shown = [&doc](int x) { // dans l'espace RVB de travail
+            const Rgba8 q = doc.layer(0).pixels.pixel(x, 0);
+            const std::array<float, 3> in{static_cast<float>(q.r) / 255, static_cast<float>(q.g) / 255, static_cast<float>(q.b) / 255};
+            std::array<float, 4> out{in[0], in[1], in[2], 0};
+            if (doc.color.format.mode == ColorMode::Grayscale)
+                ColorTransform::make(documentProfile(doc.color), workingProfile(ColorMode::Rgb), colorSettings().intent, colorSettings().blackPoint)->exact(in.data(), out.data());
+            return out[1] * 255;
+        };
+        std::array<float, 6> before{};
+        for (int x = 0; x < 6; ++x) before[static_cast<size_t>(x)] = shown(x);
+        IndexedOptions o;
+        o.palette = PaletteKind::Exact, o.dither = DitherKind::None;
+        CHECK(convertToIndexed(doc, o, "Index", "Fond") && std::abs(before[2] - 105) > 5);
+        for (int x = 0; x < 6; ++x) CHECK(std::abs(shown(x) - before[static_cast<size_t>(x)]) <= 1);
+        CHECK(shown(0) == 0 && shown(5) == 255 && (tagged ? embeddedProfile(doc.color) == workingProfile(ColorMode::Rgb) : !doc.color.profile));
+    }
+}
+
 // Passe-haut aux petits rayons : un bord et un point donnent les niveaux relevés (PhotoCraft #30321)
 void testHighPassSmallRadius()
 {
@@ -54136,6 +54169,7 @@ static void testFrequencySeparation()
     X(testConvertToLayersDropsTransform) \
     X(testFilterGallery) \
     X(testHueRangeEdges) \
+    X(testGrayToIndexedBrightness) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
     X(testExtrudeSideShades) \

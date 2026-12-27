@@ -686,6 +686,21 @@ static void whiteFirst(std::span<Rgb8> colors, std::vector<uint8_t>& entries)
 bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string& index, const std::string& background, std::string* error)
 {
     std::vector<RgbaF> px = flattenedPixels(doc);
+    // En gris par défaut, la valeur du pixel passe dans l'espace RVB de travail, sinon l'image s'éclaircit (PhotoCraft #30433)
+    IccProfilePtr rgb;
+    if (doc.color.format.mode == ColorMode::Grayscale) {
+        const IccProfilePtr usual = IccProfile::builtin("dot-gain-20-compat"), own = documentProfile(doc.color), working = workingProfile(ColorMode::Grayscale);
+        const bool measured = own && working && sameColors(working, usual) && sameColors(own, usual);
+        if (const ColorTransformPtr t = measured ? ColorTransform::make(own, workingProfile(ColorMode::Rgb), colorSettings().intent, colorSettings().blackPoint) : nullptr) {
+            for (RgbaF& p : px) {
+                const std::array<float, 3> gray{p[0], p[0], p[0]};
+                std::array<float, 4> to{};
+                t->exact(gray.data(), to.data());
+                for (size_t k = 0; k < 3; ++k) p[k] = unit(to[k]);
+            }
+            if (embeddedProfile(doc.color)) rgb = workingProfile(ColorMode::Rgb);
+        }
+    }
     bool clear = false;
     for (RgbaF& p : px) {
         const float a = p[3];
@@ -721,6 +736,7 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     if (o.palette == PaletteKind::Web || (o.palette == PaletteKind::Uniform && o.colors >= 8 && !clear))
         whiteFirst(std::span(pal).first(transparent >= 0 ? static_cast<size_t>(transparent) : pal.size()), entries);
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
+    if (rgb) doc.color.setProfile(rgb);
     if (transparent >= 0 && o.palette == PaletteKind::Exact) doc.layer(0).locks = kIndexLocks;
     doc.color.table = std::make_shared<const ColorTable>(ColorTable{std::move(pal), transparent});
     doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(doc.width(), doc.height(), entries.data(), doc.width()));
