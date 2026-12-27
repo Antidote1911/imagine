@@ -779,6 +779,8 @@ double gridOffset(float diameter) { return std::max(1L, std::lround(diameter)) %
 } // namespace
 
 float pencilCenter(double v, float diameter) { return gridCell(v, gridOffset(diameter)); }
+// Juste sous un demi : un pointeur sur le bord d'un pixel, ou un millième avant, compte dans ce pixel
+double pencilPointer(double v, float diameter) { return gridOffset(diameter) == 0 ? v - (0.5 - 1e-3) : v; }
 
 // Une petite pointe nette dont les tampons se suivent à un pixel au plus avance pixel par pixel
 bool BrushStroke::pixelGrid() const { return s_.aliased && !s_.square && s_.size * std::max(s_.spacing, 0.01f) <= 1; }
@@ -847,6 +849,7 @@ static PaintColor dabPaint(const DocumentColor& c, const ToolColor& t)
 
 Rect BrushStroke::begin(float x, float y, float pressure, PenPose pen)
 {
+    onPointerGrid(x, y);
     applyPose(s_, pressure, pen);
     prepare();
     copies_.assign(mirrors_.size() + (localMirror_ ? 1 : 0), {});
@@ -859,8 +862,16 @@ Rect BrushStroke::begin(float x, float y, float pressure, PenPose pen)
     return dirty;
 }
 
+void BrushStroke::onPointerGrid(float& x, float& y) const
+{
+    if (!s_.pointerGrid || !s_.aliased || s_.square) return;
+    x = static_cast<float>(pencilPointer(x, s_.size));
+    y = static_cast<float>(pencilPointer(y, s_.size));
+}
+
 Rect BrushStroke::lineTo(float x, float y, float pressure, PenPose pen)
 {
+    onPointerGrid(x, y);
     applyPose(s_, pressure, pen);
     return eachPass([&](size_t pass) {
         const auto [px, py] = placed(pass, x, y);
@@ -871,6 +882,15 @@ Rect BrushStroke::lineTo(float x, float y, float pressure, PenPose pen)
 Rect BrushStroke::mirrorTo(float x, float y, float pressure, PenPose pen)
 {
     if (!localMirror_ || copies_.empty()) return {};
+    if (s_.pointerGrid) // le décalage est celui du pointeur, avant la symétrie
+        if (const std::optional<Mirror> back = localMirror_(x, y)) {
+            const auto from = back->map(x, y);
+            auto fx = static_cast<float>(from[0]), fy = static_cast<float>(from[1]);
+            onPointerGrid(fx, fy);
+            const auto to = back->map(fx, fy);
+            x = static_cast<float>(to[0]);
+            y = static_cast<float>(to[1]);
+        }
     applyPose(s_, pressure, pen);
     pass_ = copies_.size();
     std::swap(static_cast<BrushPass&>(*this), copies_.back());

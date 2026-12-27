@@ -60414,6 +60414,120 @@ private slots:
         }
     }
 
+    // L'Effacement automatique sur une ou deux couches : elles seules se comparent, et la couleur d'arrière-plan y prend son
+    // niveau (PhotoCraft #28558)
+    void pencilAutoEraseComponents()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        using Levels = std::array<int, 3>;
+        const auto clicks = [&](QColor fill, QColor fore, QColor back, std::initializer_list<int> targets, img::ColorMode mode = img::ColorMode::Rgb) {
+            CanvasWidget* canvas = w.newDocument(40, 40, false);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            d.layer(0).pixels.fillRect({0, 0, 40, 40}, {uint8_t(fill.red()), uint8_t(fill.green()), uint8_t(fill.blue()), 255});
+            if (mode != img::ColorMode::Rgb) img::convertMode(d, mode, false, "Fond");
+            s->commit(QStringLiteral("Remplir"));
+            w.setTool(Tool::Pencil);
+            w.tools().pencil = {.size = 9, .hardness = 1};
+            w.tools().pencil.smoothing.amount = 0;
+            w.tools().autoErase = true;
+            w.tools().foreground = fore;
+            w.tools().background = back;
+            for (const int c : targets) s->selectChannel(c, c != *targets.begin());
+            std::array<Levels, 3> out{};
+            for (Levels& level : out) {
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20.5, 20.5}).toPoint());
+                if (const auto c = d.layer(0).pixels.color()) {
+                    std::array<float, 5> v{};
+                    img::readNative(d.layer(0).pixels, *c, {20, 20, 1, 1}, v.data());
+                    for (size_t i = 0; i < 3; ++i) level[i] = int(std::lround(v[i] * 255));
+                } else {
+                    const img::Rgba8 p = d.layer(0).pixels.pixel(20, 20);
+                    level = {p.r, p.g, p.b};
+                }
+            }
+            return out;
+        };
+        const auto off = qScopeGuard([&] { w.tools().autoErase = false; });
+        const QColor red(220, 30, 30), white(Qt::white);
+        using Three = std::array<Levels, 3>;
+        QCOMPARE(clicks(white, red, white, {0}), (Three{{{87, 255, 255}, {255, 255, 255}, {87, 255, 255}}}));
+        QCOMPARE(clicks(white, red, QColor(0x1e, 0x78, 0xc8), {0}), (Three{{{87, 255, 255}, {102, 255, 255}, {87, 255, 255}}}));
+        QCOMPARE(clicks(white, red, white, {0, 1}), (Three{{{220, 30, 255}, {255, 255, 255}, {220, 30, 255}}}));
+        QCOMPARE(clicks(QColor(220, 31, 0), red, white, {0, 1}), (Three{{{220, 30, 0}, {255, 255, 0}, {220, 30, 0}}})); // les deux doivent convenir
+        QCOMPARE(clicks(white, red, white, {}), (Three{{{220, 30, 30}, {255, 255, 255}, {220, 30, 30}}}));
+        const Three ab = clicks(white, red, white, {1, 2}, img::ColorMode::Lab);
+        QVERIFY(ab[0] == (Levels{ab[1][0], 197, 180}) && ab[1] == (Levels{ab[1][0], 128, 128}) && ab[2] == ab[0]);
+        const Three lab = clicks(white, red, QColor(0x1e, 0x78, 0xc8), {0}, img::ColorMode::Lab);
+        QVERIFY(lab[0][0] == 87 && lab[1][0] == 102 && lab[2][0] == 87);
+        const Three cyan = clicks(white, QColor(0x50, 0x3c, 0x28), white, {0}, img::ColorMode::Cmyk);
+        QVERIFY(cyan[0] != cyan[1] && cyan[2] == cyan[0]);
+    }
+
+    // Le Crayon et les repères (PhotoCraft #33047) ; une taille paire part du pixel sous le pointeur (#33053)
+    void pencilGrid()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 60, false);
+        QTRY_VERIFY(c->width() > 50);
+        c->zoomTo(1, QPointF());
+        Session* s = c->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Pencil);
+        w.tools().foreground = Qt::black;
+        const auto set = [&](float size) {
+            w.tools().pencil = {.size = size, .hardness = 1};
+            w.tools().pencil.smoothing.enabled = false;
+        };
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = c->fromDoc(at);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &e);
+        };
+        // Le trait, puis les colonnes et les rangées qu'il a peintes
+        const auto stroke = [&](std::initializer_list<QPointF> points, Qt::KeyboardModifiers mods = {}) {
+            send(QEvent::MouseButtonPress, *points.begin());
+            for (const QPointF& p : points) send(QEvent::MouseMove, p, mods);
+            send(QEvent::MouseButtonRelease, *(points.end() - 1), mods);
+            const img::Rect r = img::contentBounds(d.layer(0));
+            s->undo();
+            return QRect(r.x, r.y, r.w, r.h);
+        };
+        ViewExtras e = c->extras();
+        e.snap = e.snapGuides = e.guides = true;
+        e.snapBounds = e.snapGrid = e.snapLayers = e.snapSlices = false;
+        c->setExtras(e);
+        // Une taille paire : où que soit le pointeur dans son pixel, les mêmes pixels
+        for (const float size : {2.f, 4.f, 1.f, 3.f}) {
+            set(size);
+            const int n = int(size);
+            for (const double in : {0.0, 0.3, 0.7, 0.95}) QCOMPARE(stroke({{30 + in, 20 + in}}), QRect(30 - n / 2, 20 - n / 2, n, n));
+        }
+        s->addGuide({true, 100}, QStringLiteral("Repère"));
+        s->addGuide({true, 200}, QStringLiteral("Repère"));
+        set(1);
+        QCOMPARE(stroke({{94.5, 20.5}}), QRect(100, 20, 1, 1));
+        QCOMPARE(stroke({{106.5, 20.5}}), QRect(100, 20, 1, 1));
+        QCOMPARE(stroke({{80.5, 20.5}}), QRect(80, 20, 1, 1));
+        QCOMPARE(stroke({{197.5, 20.5}}), QRect(199, 20, 1, 1)); // un repère au bord : la dernière colonne
+        QCOMPARE(stroke({{98.5, 10.5}, {103.5, 20.5}, {97.5, 30.5}}), QRect(100, 10, 1, 21));
+        // Maj : la direction suit le pointeur, le repère ne la tourne pas
+        QCOMPARE(stroke({{98.5, 10.5}, {99.5, 20.5}, {106.5, 40.5}}, Qt::ShiftModifier), QRect(100, 10, 1, 31));
+        QCOMPARE(stroke({{80.5, 20.5}, {90.5, 21.5}, {98.5, 22.5}}, Qt::ShiftModifier).height(), 1);
+        set(2);
+        QCOMPARE(stroke({{94.5, 20.5}}), QRect(99, 19, 2, 2));
+        set(1);
+        e.snap = false;
+        c->setExtras(e);
+        QCOMPARE(stroke({{94.5, 20.5}}), QRect(94, 20, 1, 1));
+    }
+
     // Crayon en Produit sur plusieurs couches d'un document CMJN ou Lab : leurs valeurs mêmes se mélangent (PhotoCraft #28564)
     void pencilChannelMultiply()
     {

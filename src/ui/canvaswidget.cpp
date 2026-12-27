@@ -2179,7 +2179,7 @@ QPainterPath CanvasWidget::pencilFootprint(QPointF pos)
         pencilShape_ = std::move(made);
     }
     const QPointF at = toDoc(pos);
-    const auto step = [&](double v) { return double(img::pencilCenter(v, b.size)) - double(img::pencilCenter(0, b.size)); };
+    const auto step = [&](double v) { return double(img::pencilCenter(img::pencilPointer(v, b.size), b.size)) - double(img::pencilCenter(0, b.size)); };
     return pencilShape_->outline.translated(step(at.x()), step(at.y()));
 }
 
@@ -4616,7 +4616,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (strokeUndo_) strokeUndo_->end = from;
         lineStroke_ = true;
         strokeLast_ = docPos;
-        paintSegment(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_);
+        strokePlaced_ = pencilGuides(docPos);
+        paintSegment(static_cast<float>(strokePlaced_.x()), static_cast<float>(strokePlaced_.y()), static_cast<float>(pressure), pose_);
         return;
     }
     if (tools_->tool == Tool::Brush && !eraserTip && !session_->grayTarget() && (layer->text || layer->smart)) {
@@ -4630,18 +4631,22 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         layer = session_->doc().activeLayer();
         if (!layer) return;
     }
-    startTape(docPos, pressure, mods, eraserTip);
+    // La fin du trait précédent, d'où part une ligne, est déjà sur son repère
+    const QPointF place = strokePlaced_ = connecting_ || eraserTip ? docPos : pencilGuides(docPos);
+    smoothStart_.x = place.x();
+    smoothStart_.y = place.y();
+    startTape(place, pressure, mods, eraserTip);
     std::optional<PenTap> tap;
     // Un trait qui s'accumule sur place a déjà plusieurs points ; Maj + clic en a deux
     if (const img::Plane* target = session_->paintTarget(); target && pose_.pen && !connecting_ && tools_->tool != Tool::ArtHistoryBrush &&
                                                             !(eraserTip ? tools_->eraser : tools_->activeBrush()).buildUp)
-        tap = PenTap{docPos, pressure, pressure, mods, eraserTip, pose_, target->pixels,
+        tap = PenTap{place, pressure, pressure, mods, eraserTip, pose_, target->pixels,
                      tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, {}};
     if (tap) session_->onJointAlpha([&] { tap->joint.emplace(session_->alphaTarget(), session_->paintTarget()->pixels); });
     inkReplay_ = session_->allInks();
     if (inkReplay_ && tap) session_->otherInks([&] { tap->joint.emplace(session_->alphaTarget(), session_->paintTarget()->pixels); });
     inkLoad_ = inkReplay_ && tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt;
-    beginPaint(layer, docPos, pressure, mods, eraserTip);
+    beginPaint(layer, place, pressure, mods, eraserTip);
     if (drag_ == Drag::Paint) penTap_ = std::move(tap);
     else tape_.reset();
 }
@@ -4901,8 +4906,8 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // Le Crayon écrit sur un masque le gris exact de la couleur ; la Dynamique de la couleur tire d'abord la sienne des
     // couleurs choisies, puis chaque résultat prend ce gris (PhotoCraft #28555, #28556)
     const bool pencil = tools_->tool == Tool::Pencil && !erases, pencilMask = pencil && session_->pencilMaskTarget();
-    // Une seule couche de couleur : le Crayon y met aussi un niveau de gris, sauf avec l'effacement automatique (#28557)
-    const int component = pencil && !tools_->autoErase ? session_->singleComponent() : -1;
+    // Une seule couche de couleur : le Crayon y met aussi un niveau de gris (#28557, #28558)
+    const int component = pencil ? session_->singleComponent() : -1;
     const bool componentGray = component >= 0 && session_->doc().color.format.mode == img::ColorMode::Rgb;
     const bool dynamicGray = (pencilMask || componentGray) && tools_->strokeBrush().colorDynamics.enabled;
     const bool rawColors = (pencilMask || component >= 0) && tools_->strokeBrush().colorDynamics.enabled;
@@ -4936,7 +4941,17 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         const bool levels = exact && !mask && exact->format.mode == img::ColorMode::Lab &&
                             (exact->format.sample == img::SampleType::U8 || (exact->format.sample == img::SampleType::U16 && plainMode &&
                              !session_->doc().hasSelection() && !(pose_.pen && pressure < 1)));
-        if (levels) {
+        // Une ou deux couches de couleur ciblées : elles seules se comparent, telles que le document les garde (#28558)
+        const unsigned targeted = mask || session_->allColorsTargeted() ? 0 : session_->colorTarget();
+        if (targeted && std::popcount(targeted) <= 2) {
+            const img::DocumentColor& format = session_->doc().color;
+            std::array<float, 5> px{static_cast<float>(unpremultiply(p.r)) / 255.f, static_cast<float>(unpremultiply(p.g)) / 255.f, static_cast<float>(unpremultiply(p.b)) / 255.f};
+            if (exact) img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
+            img::PaintColor wanted = img::PaintColor::fromTool(exact ? *exact : format, color);
+            if (component >= 0 && !componentGray)
+                if (const auto level = img::pencilComponentLevel(format, toToolColor(tools_->foreground), component)) wanted.native.fill(*level);
+            now.background = p.a > 0 && img::componentsMatch(exact ? *exact : format, px.data(), wanted, targeted);
+        } else if (levels) {
             std::array<float, 4> px;
             img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
             const auto level = img::lab8Nearest(img::PaintColor::fromTool(*exact, color));
@@ -4961,8 +4976,10 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     brush.mode = erases ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
     if (erases && tools_->eraserMode == EraserMode::Pencil) {
         brush.aliased = true;
+        brush.pointerGrid = !tools_->ignoreSymmetry; // un Contour du tracé suit son tracé
         if (history) brush.hardness = 1; // la gomme d’historique garde le contour dur
     }
+    if (pencil) brush.pointerGrid = !tools_->ignoreSymmetry;
     if (erases && tools_->eraserMode == EraserMode::Block) {
         // Pavé : 16 pixels d'écran, quel que soit le zoom ; taille, opacité, flux et pression ne comptent pas
         brush.square = true;
@@ -5020,10 +5037,11 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
                            dc.format.sample != img::SampleType::F32;
     if (dynamicGray) plan.target = componentGray ? session_->pencilComponentColors() : session_->pencilMaskColors();
     if (component >= 0 && !componentGray) {
-        plan.level = [color = dc, component, raw = toToolColor(tools_->foreground), one = !brush.colorDynamics.enabled](const img::ToolColor& c) {
+        const QColor chosen = toBackground ? tools_->background : tools_->foreground;
+        plan.level = [color = dc, component, raw = toToolColor(chosen), one = !brush.colorDynamics.enabled](const img::ToolColor& c) {
             return img::pencilComponentLevel(color, one ? raw : c, component);
         };
-        plan.sourceKey = QStringLiteral("couche %1 %2").arg(component).arg(tools_->foreground.name());
+        plan.sourceKey = QStringLiteral("couche %1 %2").arg(component).arg(chosen.name());
     }
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
     if (tools_->symmetryTool()) plan.symmetry = activeSymmetry();
@@ -5555,13 +5573,26 @@ bool CanvasWidget::strokeTimed() const
            ((t == Tool::Dodge || t == Tool::Burn || t == Tool::HistoryBrush) && tools_->activeBrush().buildUp);
 }
 
+// Crayon : un point à portée d'un repère s'y pose, sur le pixel d'après, ou le dernier du canevas quand le repère est à son
+// bord. Les repères seuls, et le Crayon seul (PhotoCraft #33047).
+QPointF CanvasWidget::pencilGuides(QPointF d) const
+{
+    if (tools_->tool != Tool::Pencil) return d;
+    const float size = tools_->pencil.size;
+    const auto placed = [&](double v, bool vertical, double across, double far) {
+        const auto guide = snapValue(v, vertical, SnapGuides, {{across, across}});
+        return guide ? double(img::pencilCenter(*guide == far ? *guide - 0.5 : *guide, size)) : v;
+    };
+    return {placed(d.x(), true, d.y(), session_->doc().width()), placed(d.y(), false, d.x(), session_->doc().height())};
+}
+
 QPointF CanvasWidget::constrainStroke(QPointF p, bool shift)
 {
     if (!shift) {
         strokeAxis_.reset();
         return p;
     }
-    if (!strokeAxis_) strokeAxis_ = StrokeAxis{strokeLast_, std::nullopt};
+    if (!strokeAxis_) strokeAxis_ = StrokeAxis{strokeLast_, std::nullopt, strokePlaced_};
     const QPointF o = strokeAxis_->origin, d = p - o;
     if (!strokeAxis_->dir) {
         if (std::hypot(d.x(), d.y()) < 3 / zoom_) return o;
@@ -6068,7 +6099,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         return;
     }
     case Drag::Paint: {
-        const QPointF d = constrainStroke(toDoc(pos), mods & Qt::ShiftModifier);
+        const QPointF raw = toDoc(pos), d = constrainStroke(raw, mods & Qt::ShiftModifier);
+        QPointF place = d;
+        if (tools_->tool == Tool::Pencil) {
+            // Le repère place la peinture ; la direction que tient Maj suit le pointeur
+            place = pencilGuides(raw);
+            if (strokeAxis_) place = strokeAxis_->painted + (strokeAxis_->dir ? *strokeAxis_->dir * QPointF::dotProduct(place - strokeAxis_->painted, *strokeAxis_->dir) : QPointF());
+        }
         if (penTap_) {
             // Un stylet tremble toujours un peu : le trait part au quart de pixel, comme dans PhotoCraft
             penTap_->peak = std::max(penTap_->peak, pressure);
@@ -6076,8 +6113,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             penTap_.reset();
         }
         strokeLast_ = d;
+        strokePlaced_ = place;
         moveNs_ = moveTime();
-        paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pose_.pen, pose_});
+        paintThrough({place.x(), place.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pose_.pen, pose_});
         updateBrushOutline(pos);
         showLateStroke();
         break;

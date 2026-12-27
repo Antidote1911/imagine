@@ -179,6 +179,17 @@ bool lab8Matches(SampleType sample, const float* px, const std::array<uint8_t, 3
     return true;
 }
 
+bool componentsMatch(const DocumentColor& c, const float* px, const PaintColor& color, unsigned components)
+{
+    for (int i = 0; i < c.format.colors(); ++i) {
+        if (!(components >> i & 1)) continue;
+        alignas(4) uint8_t kept[4] = {};
+        writeSample(kept, c.format.sample, 0, color.native[static_cast<size_t>(i)]);
+        if (std::abs(px[i] - readSample(kept, c.format.sample, 0)) >= 1e-5f) return false;
+    }
+    return true;
+}
+
 void mixPixel(const DocumentColor& c, float* px, const float* to, float k)
 {
     const auto a = static_cast<size_t>(c.format.colors());

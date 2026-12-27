@@ -144,6 +144,8 @@ struct BrushSettings {
     // Crayon (et gomme en mode Crayon) : chaque pixel est peint en entier ou pas du tout, tampons centrés sur la
     // grille des pixels, flux ignoré. En RVB 8 bits, la dureté modifie quelques pixels du bord.
     bool aliased = false;
+    // Avec aliased, les points du trait sont ceux du pointeur (pencilPointer) ; faux pour un tracé. Ni gardé ni enregistré.
+    bool pointerGrid = false;
     // Gomme en mode Pavé : carré net de size pixels du document (16 pixels d'écran), du 7/16e avant le point aux
     // 9/16e après, bords arrondis au pixel ; taille, opacité, flux et pression ignorés (PhotoCraft, block_square) ;
     // côté : blockEdge
@@ -202,6 +204,9 @@ constexpr float kBlockEdgeAtOneThird = 47.0f + 1.0f / 1024.0f;
 float blockEdge(double zoom, double displayScale);
 // Le centre sur la grille d'un tampon du Crayon posé en v : le milieu du pixel pour un diamètre impair, un coin pour un pair
 float pencilCenter(double v, float diameter);
+// Le point du trait pour un pointeur en v : une pointe de taille paire se pose toujours au coin d'avant du pixel sous le
+// pointeur, et le trait entier se décale d'autant (PhotoCraft #33053, pointer_on_grid)
+double pencilPointer(double v, float diameter);
 
 // La forme suit la mesure des Bords humides de PhotoCraft (#17316, #17439) : pointe ronde simple, sans dynamique ni réglage
 // qui change sa couverture
@@ -372,6 +377,7 @@ public:
     // le lissage, qui n'arrondit pas de la même façon des deux côtés d'un tracé courbe
     void setMirrorApart(bool on) { mirrorApart_ = on; }
     Rect mirrorTo(float x, float y, float pressure, PenPose pen = {});
+    void onPointerGrid(float& x, float& y) const; // BrushSettings::pointerGrid
     // « Verrouiller les pixels transparents » : le trait change les couleurs, jamais l'alpha. Une gomme
     // peint alors la couleur donnée au constructeur, comme dans Photoshop.
     void setPreserveTransparency(bool on) { preserve_ = on; }

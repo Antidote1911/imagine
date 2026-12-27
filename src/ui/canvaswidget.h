@@ -1728,8 +1728,11 @@ private:
     struct StrokeAxis {
         QPointF origin;
         std::optional<QPointF> dir;
+        QPointF painted{}; // Crayon : le point peint où Maj a commencé, sur son repère
     };
     std::optional<StrokeAxis> strokeAxis_;
+    QPointF strokePlaced_; // dernier point peint, sur le repère qui l'a attiré
+    QPointF pencilGuides(QPointF d) const;
     QPointF strokeLast_; // dernier point du pointeur, contraint
     QPointF constrainStroke(QPointF p, bool shift);
     void paintMirror(const std::vector<img::SmoothPoint>& points);

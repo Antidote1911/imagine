@@ -40,6 +40,8 @@ void lab8Levels(const DocumentColor& c, PaintColor& color);
 std::array<uint8_t, 3> lab8Nearest(const PaintColor& color);
 // Un pixel Lab 8 ou 16 bits a-t-il ces niveaux ? En 16 bits, environ 128 pas en partagent un (#32220)
 bool lab8Matches(SampleType sample, const float* px, const std::array<uint8_t, 3>& levels);
+// Les couches ciblées (un bit chacune) du pixel px portent-elles la couleur, telle que le document la garde ? (PhotoCraft #28558)
+bool componentsMatch(const DocumentColor& c, const float* px, const PaintColor& color, unsigned components);
 // src peint sur px (valeurs du document, alpha droit) à la couverture k ; Fondu se décide avant
 void paintPixel(const DocumentColor& c, float* px, const PaintColor& src, float k, BlendMode mode, bool keepAlpha, PaintMix mix);
 // Remplir et Contour dans un des huit modes à règle de Fond : fill (opacité × couverture, sous 1) entre dans le mélange ;
