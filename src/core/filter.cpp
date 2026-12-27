@@ -14,6 +14,9 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <ranges>
+#include <utility>
 
 namespace img {
 
@@ -762,14 +765,26 @@ void runningExtreme(const std::vector<float>& v, int k, bool maximum, std::vecto
 
 void minMax(FloatImage& px, int w, int h, float radius, bool maximum, bool round)
 {
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0 || (round ? std::floor(radius) : std::round(radius)) < 1) return;
+    // Sur un calque avec de la transparence, l'opacité va à l'envers des couleurs : Minimum agrandit l'opaque, Maximum le
+    // réduit, et un pixel vide ne compte pas dans la couleur (PhotoCraft #30886, #30771)
+    const size_t pixels = px.size() / 4;
+    const bool transparent = std::ranges::any_of(std::views::iota(size_t{0}, pixels), [&](size_t i) { return px[i * 4 + 3] < 1; });
+    FloatImage before;
+    if (transparent) {
+        before = px;
+        const float never = maximum ? std::numeric_limits<float>::lowest() : std::numeric_limits<float>::max(); // perd contre tout autre
+        eachPixel(pixels, [&](size_t i) {
+            if (px[i * 4 + 3] <= 0) std::fill_n(&px[i * 4], 3, never);
+            px[i * 4 + 3] = -px[i * 4 + 3];
+        });
+    }
     const auto pick = [maximum](float a, float b) { return maximum ? std::max(a, b) : std::min(a, b); };
     const auto at = [&](int x, int y, int c) { return px[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4 + c]; };
     FloatImage res(px.size());
     if (!round) {
         // Carré : extrême des lignes, puis des colonnes
-        const int r = static_cast<int>(std::lround(std::max(0.0f, radius)));
-        if (r == 0) return;
+        const int r = static_cast<int>(std::lround(radius));
         const int k = 2 * r + 1;
         FloatImage tmp(px.size());
         parallelFor(static_cast<size_t>(h), [&](size_t yy) {
@@ -795,8 +810,7 @@ void minMax(FloatImage& px, int w, int h, float radius, bool maximum, bool round
     } else {
         // Disque de rayon r + 0,5, comme Photoshop (PhotoCraft #15156) : chaque ligne du disque est une fenêtre horizontale
         // des dx avec dx² + dy² <= r² + r (rayon 5 : demi-largeurs 5, 5, 5, 4, 3, 2)
-        const int ri = static_cast<int>(std::floor(std::max(0.0f, radius)));
-        if (ri == 0) return;
+        const int ri = static_cast<int>(std::floor(radius));
         std::fill(res.begin(), res.end(), maximum ? -1e30f : 1e30f);
         parallelFor(static_cast<size_t>(h), [&](size_t yy) {
             std::vector<float> line, ext;
@@ -819,6 +833,12 @@ void minMax(FloatImage& px, int w, int h, float radius, bool maximum, bool round
         });
     }
     px = std::move(res);
+    if (!transparent) return;
+    eachPixel(pixels, [&](size_t i) {
+        px[i * 4 + 3] = -px[i * 4 + 3];
+        // Vide avant et après : il garde sa couleur, peut-être qu'aucun voisin ne comptait
+        if (px[i * 4 + 3] <= 0 && before[i * 4 + 3] <= 0) std::copy_n(&before[i * 4], 4, &px[i * 4]);
+    });
 }
 
 void offset(FloatImage& px, int w, int h, int dx, int dy, Undefined undefined, const float fill[4])

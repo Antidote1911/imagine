@@ -45906,6 +45906,49 @@ void testCloudsTiling()
     CHECK((seams(640, 480) == Both{false, true}) && (seams(384, 256) == Both{false, false}) && !seams(64, 896).second && !seams(32, 256).second);
     CHECK((seams(300, 200) == Both{true, true}) && seams(257, 256).first);
 }
+
+// Maximum et Minimum avec de la transparence : Minimum agrandit l'opaque dans sa couleur, Maximum le réduit, et un pixel vide ne
+// compte pas dans la couleur (PhotoCraft #30886, #30771)
+void testMinMaxTransparency()
+{
+    constexpr int w = 90, h = 60;
+    using Level = std::array<long, 4>;
+    img::FloatImage src(w * h * 4, 0.0f);
+    const auto fill = [&](img::Rect r, std::array<float, 4> color) {
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x) std::ranges::copy(color, &src[static_cast<size_t>(y * w + x) * 4]);
+    };
+    fill({5, 5, 30, 30}, {1, 0, 0, 1});
+    fill({45, 10, 1, 1}, {0, 1, 0, 1});
+    fill({50, 20, 30, 30}, {0, 0, 1, 128.0f / 255});
+    fill({65, 35, 1, 1}, {1, 1, 0, 1});
+    const auto run = [&](bool maximum, bool round) {
+        img::FloatImage px = src;
+        img::minMax(px, w, h, 1, maximum, round);
+        return px;
+    };
+    const auto at = [&](const img::FloatImage& px, int x, int y) {
+        Level v{};
+        for (size_t c = 0; c < 4; ++c) v[c] = std::lround(px[static_cast<size_t>(y * w + x) * 4 + c] * 255);
+        return v[3] ? v : Level{};
+    };
+    const auto count = [&](const img::FloatImage& px, img::Rect r, const Level& wanted) {
+        int n = 0;
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x) n += at(px, x, y) == wanted;
+        return n;
+    };
+    const Level red{255, 0, 0, 255}, green{0, 255, 0, 255};
+    for (const bool round : {false, true}) {
+        const img::FloatImage grown = run(false, round), shrunk = run(true, round);
+        CHECK((at(grown, 4, 20) == red) && (at(grown, 3, 20) == Level{}) && (at(grown, 46, 10) == green) && (at(grown, 65, 35) == Level{0, 0, 0, 255}));
+        CHECK(count(shrunk, {0, 0, 40, 40}, red) == 28 * 28 && (at(shrunk, 45, 10) == Level{}));
+        CHECK((at(shrunk, 65, 35) == Level{255, 255, 255, 128}) && (at(shrunk, 49, 30) == Level{}));
+    }
+    const img::FloatImage grown = run(false, false);
+    CHECK(count(grown, {0, 0, 40, 40}, red) == 32 * 32 && count(grown, {41, 5, 8, 10}, green) == 9);
+    CHECK(count(grown, {0, 0, w, h}, {0, 0, 0, 255}) == 9 && count(grown, {0, 0, w, h}, {0, 0, 255, 128}) == 32 * 32 - 9);
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53912,6 +53955,7 @@ static void testFrequencySeparation()
     X(testSmartBlurSmallRadius) \
     X(testWaveMeasured) \
     X(testCloudsTiling) \
+    X(testMinMaxTransparency) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \
