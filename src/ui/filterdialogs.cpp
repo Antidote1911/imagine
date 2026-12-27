@@ -426,6 +426,7 @@ static std::optional<LastFilter> configureGaussianBlur(QWidget* parent, Session*
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou gaussien"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("gaussianRadius"), 1), 1, QObject::tr("pixels"));
+    radius->setProperty("roundsTyped", true);
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("Flou gaussien"), [radius] {
         const float v = static_cast<float>(radius->value());
@@ -495,6 +496,7 @@ static std::optional<LastFilter> configureUnsharpMask(QWidget* parent, Session* 
     AdjustDialog dlg(parent, session, QObject::tr("Accentuation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("unsharpAmount"), 50), 0, QStringLiteral("%"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("unsharpRadius"), 1), 1, QObject::tr("pixels"));
+    radius->setProperty("roundsTyped", true);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("unsharpThreshold"), 0), 0, QObject::tr("niveaux"));
     const auto r = runFilter(dlg, session, QObject::tr("Accentuation"), [amount, radius, threshold] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
@@ -937,13 +939,25 @@ private:
 
 } // namespace
 
+// L'angle de la même droite, entre −90 et 90 degrés : un demi-tour ne change pas un flou. Les deux bouts restent (PhotoCraft #31150)
+static double lineAngle(double degrees)
+{
+    const double turns = std::abs(degrees) > 90 ? std::copysign(std::ceil((std::abs(degrees) - 90) / 180), degrees) : 0;
+    return degrees - turns * 180;
+}
+
 static std::optional<LastFilter> configureMotionBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou directionnel"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("motionAngle"), 0), 0, QStringLiteral("°"));
     QDoubleSpinBox* distance = field(dlg, QObject::tr("Distance :"), 1, 2000, remembered(QStringLiteral("motionDistance"), 10), 0, QObject::tr("pixels"));
+    // OK garde l'angle replié, pour la prochaine ouverture, l'action et le filtre dynamique
+    QObject::connect(&dlg, &QDialog::accepted, angle, [angle] {
+        const QSignalBlocker block(angle); // l'aperçu montre déjà ce flou
+        angle->setValue(lineAngle(angle->value()));
+    });
     const auto r = runFilter(dlg, session, QObject::tr("Flou directionnel"), [angle, distance] {
-        const float a = static_cast<float>(angle->value()), d = static_cast<float>(distance->value());
+        const float a = static_cast<float>(lineAngle(angle->value())), d = static_cast<float>(distance->value());
         return scalable([a, d](double scale) {
             return Fn([a, l = d * static_cast<float>(scale)](img::FloatImage& px, int w, int h, int, int) { img::motionBlur(px, w, h, a, l); }, kLayer, kChannels);
         }, static_cast<int>(std::ceil(d)) + 2);

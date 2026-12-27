@@ -436,14 +436,34 @@ protected:
         return text;
     }
 
+    // « roundsTyped » : 2,55 tapé dans un champ au dixième donne 2,6 au lieu de refuser le second 5 (PhotoCraft #30276, #32361)
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        const auto state = QDoubleSpinBox::validate(text, pos);
+        return state == QValidator::Invalid && finer(text) ? QValidator::Acceptable : state;
+    }
+
     double valueFromText(const QString& text) const override
     {
+        if (const auto typed = finer(text)) return *typed;
         if (truncated() && !lineEdit()->isModified() && text == prefix() + textFromValue(value()) + suffix())
             return value();
         return QDoubleSpinBox::valueFromText(text);
     }
 
 private:
+    // Un nombre de la plage tapé avec plus de décimales que le champ n'en montre, arrondi aux siennes
+    std::optional<double> finer(QString text) const
+    {
+        if (!property("roundsTyped").toBool()) return std::nullopt;
+        if (!suffix().isEmpty() && text.endsWith(suffix())) text.chop(suffix().size());
+        text = text.trimmed();
+        const auto point = text.indexOf(locale().decimalPoint());
+        if (point < 0 || text.size() - point - 1 <= decimals()) return std::nullopt;
+        bool ok = false;
+        const double scale = std::pow(10.0, decimals()), v = std::floor(locale().toDouble(text, &ok) * scale + 0.5 + 1e-9) / scale;
+        return ok && v >= minimum() && v <= maximum() ? std::optional(v) : std::nullopt;
+    }
     bool truncated() const { return format_ == Readout::Integer || format_ == Readout::Hundredths; }
     Readout format_;
 };

@@ -33351,6 +33351,42 @@ private slots:
         QTest::mouseRelease(tool, Qt::LeftButton);
     }
 
+    // Un rayon tapé au centième s'arrondit au dixième (PhotoCraft #30276, #32361) ; l'angle d'un flou directionnel se replie entre
+    // −90° et 90° (#31150)
+    void typedFilterFields()
+    {
+        const QStringList keys{QStringLiteral("filter/gaussianRadius"), QStringLiteral("filter/unsharpRadius"), QStringLiteral("filter/motionAngle")};
+        const auto forget = [&] { for (const QString& key : keys) QSettings().remove(key); };
+        forget();
+        const auto clean = qScopeGuard(forget);
+        MainWindow w;
+        Session* s = w.newDocument(40, 30, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 8, 8}, {200, 30, 30, 255});
+        // Le champ de rang index reçoit text, touche par touche ; OK le retient sous key
+        const auto typed = [&](const char* command, int index, const QString& text, const QString& key) {
+            QTimer::singleShot(0, [&, index, text] {
+                auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* field = dlg->findChildren<QDoubleSpinBox*>().at(index);
+                auto* edit = field->findChild<QLineEdit*>();
+                edit->selectAll();
+                QTest::keyClicks(edit, text);
+                field->interpretText();
+                dlg->accept();
+            });
+            w.command(QLatin1String(command))->trigger();
+            return QSettings().value(key).toDouble();
+        };
+        const QString point(QLocale().decimalPoint());
+        for (const auto& [text, want] : {std::pair{"2.55", 2.6}, {"3.15", 3.2}, {"4.05", 4.1}, {"2.54", 2.5}, {"3.67", 3.7}, {"5.2", 5.2}, {"7", 7.}}) {
+            const QString t = QString::fromLatin1(text).replace(QLatin1Char('.'), point);
+            QCOMPARE(typed("filter.blur.gaussianBlur", 0, t, keys[0]), want);
+            QCOMPARE(typed("filter.sharpen.unsharpMask", 1, t, keys[1]), want);
+        }
+        for (const auto& [angle, want] : {std::pair{91, -89}, {135, -45}, {180, 0}, {200, 20}, {270, 90}, {360, 0}, {-91, 89}, {-270, -90}, {90, 90}, {-90, -90}, {30, 30}})
+            QCOMPARE(typed("filter.blur.motionBlur", 0, QString::number(angle), keys[2]), double(want));
+    }
+
     // Diffusion s'ouvre avec la case Aperçu du dernier OK ; Annuler ne la retient pas (PhotoCraft #29475)
     void diffusePreview()
     {
