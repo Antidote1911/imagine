@@ -5322,6 +5322,21 @@ private slots:
         w.command(QStringLiteral("layer.new.layerViaCopy"))->trigger(); // sans sélection : le calque est dupliqué
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Calque par Copier"));
         QCOMPARE(s->doc().active(), base + 2);
+        // Calque par Couper : grisé avec plusieurs calques, même s'il y a des pixels sélectionnés (PhotoCraft #30560)
+        {
+            QAction* cut = w.command(QStringLiteral("layer.new.layerViaCut"));
+            s->combineSelection(img::Mask::rect(40, 30, {0, 0, 8, 8}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+            QVERIFY(cut->isEnabled());
+            s->toggleLayerSelected(base + 1);
+            QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+            QVERIFY(!cut->isEnabled() && w.command(QStringLiteral("layer.new.layerViaCopy"))->isEnabled());
+            const int count = s->doc().layerCount(), index = s->history().index();
+            QVERIFY(!s->layerVia(true, {}));
+            QVERIFY(s->doc().layerCount() == count && s->history().index() == index && s->doc().hasSelection());
+            s->setActiveLayer(base + 2);
+            QVERIFY(cut->isEnabled());
+            s->deselect();
+        }
         // Image › Analyse › Outil Règle
         w.command(QStringLiteral("image.analysis.rulerTool"))->trigger();
         QCOMPARE(w.tools().tool, Tool::Ruler);

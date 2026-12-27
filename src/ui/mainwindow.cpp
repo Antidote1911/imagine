@@ -16688,6 +16688,8 @@ void MainWindow::updateActions()
             for (const char* id : {"layer.new.layer", "layer.new.backgroundFromLayer", "layer.new.groupFromLayers", "layer.groupLayers"})
                 commands_[QLatin1String(id)]->setEnabled(false);
     }
+    // Calque par Couper ne prend qu'un calque ; Par Copier duplique tous ceux choisis (PhotoCraft #30560)
+    if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.new.layerViaCut")]->setEnabled(false);
     // L'arrière-plan seul n'a rien hors du document : Tout faire apparaître est grisé ; une étape d'action le lance quand même
     // (PhotoCraft #30442)
     if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background) commands_[QStringLiteral("image.revealAll")]->setEnabled(false);

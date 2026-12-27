@@ -9480,7 +9480,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background, bool pixels, const ViaLo
         if (look.color >= 0) l.color = static_cast<uint8_t>(look.color);
     };
     img::Layer* layer = doc_.activeLayer();
-    if (!layer) return false;
+    if (!layer || (cut && doc_.selectedLayers().size() > 1)) return false; // Couper ne prend qu'un calque (PhotoCraft #30560)
     const bool wholeShape = doc_.hasSelection() && !cut && !pixels && layer->shape && doc_.selectedLayers().size() == 1;
     // Plusieurs calques, ou un groupe, se dupliquent : l'état porte ce nom (PhotoCraft #30551)
     const bool several = doc_.selectedLayers().size() > 1, group = layer->group && !layer->artboard && !layer->frame;
