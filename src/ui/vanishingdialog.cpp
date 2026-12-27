@@ -1017,6 +1017,9 @@ void VanishingDialog::refresh()
 {
     // Le résultat : le calque (ou un calque vide sur l'image visible avec Nouveau calque)
     const bool fresh = newLayer_->isChecked();
+    // L'image collée seule s'y voit comme OK la compose, sous les calques du dessus ; les tracés, eux, prélèvent dans l'image
+    // visible (PhotoCraft, Preview::in_layer_order)
+    const bool layered = fresh && state_.strokes.empty();
     std::vector<float> px = fresh ? std::vector<float>(layer_.size(), 0.0f) : layer_;
     filter()(px, bounds_.w, bounds_.h, 0, 0);
     QImage im(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
@@ -1028,10 +1031,16 @@ void VanishingDialog::refresh()
             const float a = px[i + 3];
             for (int c = 0; c < 3; ++c) o[c] = px[i + c] * a;
             o[3] = a;
-            if (fresh)
+            if (fresh && !layered)
                 for (int c = 0; c < 4; ++c) o[c] += visible_[i + c] * (1 - a);
             for (int c = 0; c < 4; ++c) line[x * 4 + c] = static_cast<uchar>(std::lround(std::clamp(o[c], 0.0f, 1.0f) * 255));
         }
+    }
+    if (layered) {
+        img::Document d = session_->doc();
+        img::Layer& made = d.layer(d.addLayer("Point de fuite"));
+        made.pixels.writeRect(bounds_.translated(-made.x, -made.y), im.constBits(), im.bytesPerLine());
+        d.composite(bounds_, im.bits(), im.bytesPerLine());
     }
     shown_ = im;
     updateTitle();

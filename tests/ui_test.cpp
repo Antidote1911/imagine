@@ -44430,6 +44430,33 @@ private slots:
         QVERIFY(checked);
         const img::TileBuffer& result = s->doc().activeLayer()->pixels;
         QVERIFY(result.pixel(120, 75).r < 60 && result.pixel(85, 75).r == 255);
+        // Collée seule sur un nouveau calque, l'image se voit comme OK la compose : sous le calque du dessus
+        s->doc().clearSelection();
+        const int base = s->doc().active();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({110, 65, 20, 20}, {0, 0, 220, 255});
+        s->doc().setActive(base);
+        s->commit(QStringLiteral("Essai"));
+        checked = false;
+        QImage before;
+        QTimer::singleShot(0, [&] {
+            auto* d = qobject_cast<VanishingDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            QVERIFY(d->addPlane({{{20, 20}, {220, 20}, {220, 140}, {20, 140}}}));
+            QImage red(20, 10, QImage::Format_RGBA8888);
+            red.fill(QColor(200, 0, 0));
+            d->setPasteImage(red);
+            d->setPaste(true);
+            d->setNewLayer(true);
+            before = d->image();
+            checked = before.pixelColor(120, 75).blue() > 200 && before.pixelColor(90, 75).red() > 180 && before.pixelColor(90, 75).green() < 40;
+            d->accept();
+        });
+        cmd->trigger();
+        QVERIFY(checked);
+        QImage after(before.size(), before.format());
+        s->doc().composite(s->doc().bounds(), after.bits(), after.bytesPerLine());
+        for (const QPoint p : {QPoint(120, 75), QPoint(90, 75), QPoint(150, 75), QPoint(5, 5)}) QCOMPARE(before.pixel(p), after.pixel(p));
         QSettings().remove(QStringLiteral("vanishingPoint"));
     }
 
