@@ -2022,6 +2022,7 @@ void MainWindow::createDocks()
     notes->toggleView(false);
     // Montage : sous les documents, fermé par défaut (PhotoCraft)
     timelinePanel_ = new TimelinePanel;
+    connect(timelinePanel_, &TimelinePanel::rateRequested, this, &MainWindow::timelineRateDialog);
     timelinePanel_->ready = [this] { return idleSession() && !currentCanvas()->isTransforming(); };
     ads::CDockWidget* timeline = dock("timeline", tr("Montage"), timelinePanel_);
     ads::CDockAreaWidget* timelineArea = dm_->addDockWidget(ads::BottomDockWidgetArea, timeline, central->dockAreaWidget());

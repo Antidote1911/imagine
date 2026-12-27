@@ -143,30 +143,53 @@ bool MainWindow::reloadVideoFrame()
     return true;
 }
 
-void MainWindow::interpretFootageDialog()
+// La boîte de la cadence ; rien si elle est annulée
+static std::optional<double> askRate(QWidget* parent, const QString& name, const QString& title, float now)
 {
-    Session* s = idleSession();
-    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-    if (!l || !img::isVideo(*l)) return;
-    QDialog dlg(this);
-    dlg.setObjectName(QStringLiteral("interpretFootage"));
-    dlg.setWindowTitle(tr("Interpréter le métrage"));
+    QDialog dlg(parent);
+    dlg.setObjectName(name);
+    dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
     auto* fps = new QDoubleSpinBox;
     fps->setObjectName(QStringLiteral("footageFps"));
     fps->setDecimals(2);
     fps->setRange(0.01, 1000);
-    fps->setValue(static_cast<double>(l->video->fps));
-    form->addRow(tr("Cadence (images par seconde) :"), fps);
+    fps->setValue(static_cast<double>(now));
+    form->addRow(MainWindow::tr("Cadence (images par seconde) :"), fps);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    buttons->button(QDialogButtonBox::Cancel)->setText(MainWindow::tr("Annuler"));
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
     fps->selectAll();
-    if (dlg.exec() != QDialog::Accepted) return;
-    const double rate = fps->value();
-    editVideo(tr("Interpréter le métrage"), [rate](img::Document& d) { return img::interpretFootage(d, rate); });
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return fps->value();
+}
+
+void MainWindow::interpretFootageDialog()
+{
+    Session* s = idleSession();
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    if (!l || !img::isVideo(*l)) return;
+    const QString title = tr("Interpréter le métrage");
+    if (const auto rate = askRate(this, QStringLiteral("interpretFootage"), title, l->video->fps))
+        editVideo(title, [rate = *rate](img::Document& d) { return img::interpretFootage(d, rate); });
+}
+
+// Cadence du montage, annulable : la durée en secondes reste, sauf avec un calque vidéo (PhotoCraft, timeline.setProps, qui
+// n'a pas de boîte)
+void MainWindow::timelineRateDialog()
+{
+    Session* s = idleSession();
+    if (!s || !s->doc().timeline) return;
+    const float now = s->doc().timeline->fps;
+    const QString title = tr("Cadence du montage");
+    const auto rate = askRate(this, QStringLiteral("timelineRate"), title, now);
+    if (!rate || std::abs(*rate - static_cast<double>(now)) < 0.005) return;
+    editVideo(title, [rate = *rate](img::Document& d) {
+        img::setTimelineProps(d, {.fps = rate});
+        return std::string();
+    });
 }
 
 // Rendu vidéo… : le menu de PhotoCraft ne demande qu'un dossier, puis y écrit une suite PNG, une image du montage par

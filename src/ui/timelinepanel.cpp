@@ -185,7 +185,15 @@ TimelinePanel::TimelinePanel(QWidget* parent) : QWidget(parent)
     time_ = text("timelineTime", true, true);
     row->addStretch();
     delete_ = button("timelineDelete", "trash-2", tr("Supprimer le montage"));
-    fps_ = text("timelineFps", true, false);
+    fps_ = new QToolButton;
+    fps_->setObjectName(QStringLiteral("timelineFps"));
+    fps_->setAutoRaise(true);
+    fps_->setToolTip(tr("Changer la cadence"));
+    row->addWidget(fps_);
+    connect(fps_, &QToolButton::clicked, this, [this] {
+        setPlaying(false);
+        emit rateRequested();
+    });
     playhead_ = new QSlider(Qt::Horizontal);
     playhead_->setObjectName(QStringLiteral("timelinePlayhead"));
     playhead_->setAccessibleName(tr("Tête de lecture"));
@@ -251,7 +259,7 @@ void TimelinePanel::refresh()
         defaults_->setText(refused ? session_->layerModeRefusal() : tr("150 images à 30 i/s"));
         return setPlaying(false);
     }
-    fps_->setText(tr("%1 i/s").arg(static_cast<double>(t->fps), 0, 'f', 0));
+    fps_->setText(tr("%1 i/s").arg(static_cast<double>(t->fps), 0, 'f', t->fps == std::floor(t->fps) ? 0 : 2));
     {
         const QSignalBlocker block(playhead_);
         playhead_->setRange(0, t->duration - 1);

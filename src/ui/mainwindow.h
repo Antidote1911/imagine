@@ -767,6 +767,7 @@ private:
     bool editVideo(const QString& label, const std::function<std::string(img::Document&)>& change);
     void videoCommand(const QString& label, img::VideoCommand command);
     void interpretFootageDialog();
+    void timelineRateDialog();
     bool convertVideoForTransform();
     bool barTransformHeld(const Session* s) const;
     int barTransformPath(const Session* s) const; // le tracé que la barre d'image transforme à la place du calque, ou -1

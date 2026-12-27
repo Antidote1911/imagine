@@ -57,6 +57,9 @@ public:
     std::function<qint64()> clock; // en nanosecondes ; les essais donnent la leur
     std::function<bool()> ready;   // faux pendant un tracé : la lecture attend, les boutons ne font rien
 
+signals:
+    void rateRequested(); // clic sur la cadence
+
 public slots:
     void advance(); // l'image que montre l'horloge
 
@@ -79,7 +82,8 @@ private:
     QPointer<Session> session_;
     QStackedWidget* pages_;
     QToolButton *play_, *stop_, *back_, *forward_, *delete_;
-    QLabel *frame_, *time_, *fps_, *defaults_;
+    QLabel *frame_, *time_, *defaults_;
+    QToolButton* fps_;
     class QPushButton* create_;
     QSlider* playhead_;
     TimelineTracks* tracks_;
