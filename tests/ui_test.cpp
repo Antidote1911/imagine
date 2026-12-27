@@ -83890,6 +83890,13 @@ private slots:
         Session* s = w.newDocument(4, 4, true)->session();
         QAction* panel = w.command(QStringLiteral("window.panel.timeline"));
         QVERIFY(panel && !panel->isChecked()); // fermé par défaut
+        {
+            QString said; // un dossier n'est pas lu comme une suite (PhotoCraft bb6f324cc8)
+            expectBox(w, &said);
+            QVERIFY(!w.newVideoLayerFromFile(dir.path()));
+            QVERIFY(said.contains(QStringLiteral("n'a pas pu être lu comme métrage")));
+            QCOMPARE(s->doc().layerCount(), 1);
+        }
         QVERIFY(w.newVideoLayerFromFile(gif));
         QCOMPARE(w.currentSession()->history().label(w.currentSession()->history().index()), QStringLiteral("Ajouter un calque vidéo")); // PhotoCraft #31250
         QVERIFY(panel->isChecked()); // le panneau Montage s'ouvre

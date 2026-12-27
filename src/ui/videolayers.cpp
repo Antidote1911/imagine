@@ -96,6 +96,10 @@ bool MainWindow::newVideoLayerFromFile(const QString& given)
     keepDir(path);
     const QString title = tr("Nouveau calque vidéo d'après un fichier");
     const QString absolute = QFileInfo(path).absoluteFilePath(), stem = QFileInfo(absolute).completeBaseName();
+    if (!QFileInfo(absolute).isFile()) { // un dossier serait lu comme une suite, un tube attendrait (PhotoCraft bb6f324cc8)
+        QMessageBox::warning(this, title, tr("« %1 » n'a pas pu être lu comme métrage.").arg(QFileInfo(absolute).fileName()));
+        return false;
+    }
     img::Footage footage;
     if (!loadFootage(s, absolute, title, footage)) return false;
     if (!editVideo(tr("Ajouter un calque vidéo"), [&](img::Document& d) { return img::addVideoLayer(d, footage, absolute.toStdString(), (stem.isEmpty() ? tr("Vidéo") : stem).toStdString()); }))
