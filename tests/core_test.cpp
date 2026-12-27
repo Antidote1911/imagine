@@ -20070,6 +20070,25 @@ static void testMixer()
         }
     }
     CHECK(std::isinf(mixerSupplyLength(1)) && mixerSupplyLength(0.5f) > 390);
+    // La charge compte le chemin parcouru, non la distance entre tampons (PhotoCraft #13158) : un va-et-vient de 17,5 px, dont tous
+    // les tampons tombent au même endroit, la vide autant que 800 px en ligne droite, et la Diffusion ne l'use pas plus vite
+    {
+        const auto left = [&](bool back, float scatter) {
+            Plane p;
+            MixerState st;
+            st.load({0, 0, 0, 1});
+            BrushSettings tip{.size = 35, .hardness = 0, .spacing = 1};
+            tip.scattering = {.enabled = scatter > 0, .scatter = {.jitter = scatter}};
+            MixerStroke stroke(p, nullptr, tip, {.wet = 0, .load = 0.01f, .mix = 0, .flow = 1}, st, {0, 0, 1000, 200}, none, false);
+            stroke.begin(100, 100);
+            if (back)
+                for (int i = 1; i <= 45; ++i) stroke.lineTo(i % 2 ? 117.5f : 100, 100);
+            else stroke.lineTo(900, 100);
+            return st.amount;
+        };
+        const float straight = left(false, 0);
+        CHECK(straight < 0.5f && std::abs(left(true, 0) - straight) < 0.05f && std::abs(left(false, 3) - straight) < 0.001f);
+    }
     // Un grand tampon, calculé sur plusieurs cœurs, donne la même chose à chaque fois, et les mêmes pixels à un niveau près
     // en 8 bits et en 16 bits
     {

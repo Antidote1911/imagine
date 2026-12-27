@@ -126,8 +126,8 @@ public:
 
 private:
     using Dab = BrushStroke::Dab;
-    Rect step(float x, float y, float pressure); // les tampons d'un pas
-    Rect dab(const Dab& d);
+    Rect step(float x, float y, float pressure, float along); // les tampons d'un pas, along px après le dernier point
+    Rect dab(const Dab& d, float path); // path : longueur du trait jusqu'à lui
     // Charge prise sur l'image : la case de la forme qui tombe sur le pixel
     std::array<float, 4> loadAt(const Dab& d, const TipFrame& frame, int x, int y) const;
     // Document 16 ou 32 bits, CMJN, Lab ou gris : la touche sur ses couches exactes ; amount : ce qui reste de la charge ;
@@ -168,7 +168,7 @@ private:
     std::unordered_map<uint64_t, std::shared_ptr<WorkTile>> work_;
     bool exact_ = false; // 16 ou 32 bits sans sélection : le calque tient lui-même les valeurs du trait
     bool hasLast_ = false;
-    float dabX_ = 0, dabY_ = 0;
+    double walked_ = 0; // longueur du trait jusqu'à (lastX_, lastY_)
 };
 
 } // namespace img

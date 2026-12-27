@@ -326,9 +326,10 @@ Rect MixerStroke::begin(float x, float y, float pressure, PenPose pen)
     lastY_ = y;
     lastP_ = pressure;
     carry_ = 0;
+    walked_ = 0;
     travelled_ = 0;
     hasLast_ = false;
-    return step(x, y, pressure);
+    return step(x, y, pressure, 0);
 }
 
 Rect MixerStroke::lineTo(float x, float y, float pressure, PenPose pen)
@@ -345,10 +346,11 @@ Rect MixerStroke::lineTo(float x, float y, float pressure, PenPose pen)
             if (consumed > len) break;
             const float t = consumed / len;
             dabs_.setPen(pen_.toward(pen, t));
-            changed = changed.united(step(lastX_ + dx * consumed / len, lastY_ + dy * consumed / len, lastP_ + (pressure - lastP_) * t));
+            changed = changed.united(step(lastX_ + dx * consumed / len, lastY_ + dy * consumed / len, lastP_ + (pressure - lastP_) * t, consumed));
             carry_ = 0;
         }
         carry_ += len - consumed;
+        walked_ += len;
         lastX_ = x;
         lastY_ = y;
     }
@@ -367,18 +369,19 @@ Rect MixerStroke::advanceTime(double ms)
     if (dt > iv * 512) {
         // Une longue attente ne rejoue pas tout son retard
         timeAcc_ = 0;
-        return step(lastX_, lastY_, lastP_);
+        return step(lastX_, lastY_, lastP_, 0);
     }
     Rect changed{};
-    for (timeAcc_ += dt; timeAcc_ >= iv; timeAcc_ -= iv) changed = changed.united(step(lastX_, lastY_, lastP_));
+    for (timeAcc_ += dt; timeAcc_ >= iv; timeAcc_ -= iv) changed = changed.united(step(lastX_, lastY_, lastP_, 0));
     return changed;
 }
 
-Rect MixerStroke::step(float x, float y, float pressure)
+Rect MixerStroke::step(float x, float y, float pressure, float along)
 {
+    const auto path = static_cast<float>(walked_ + along);
     spacing_ = dabs_.stepFor(pressure);
     Rect changed{};
-    for (const Dab& d : dabs_.nextDabs(x, y, pressure)) changed = changed.united(dab(d));
+    for (const Dab& d : dabs_.nextDabs(x, y, pressure)) changed = changed.united(dab(d, path));
     return changed;
 }
 
@@ -392,25 +395,21 @@ std::array<float, 4> MixerStroke::loadAt(const Dab& d, const TipFrame& frame, in
     return state_.tip[static_cast<size_t>((v + 1) * 32) * 64 + static_cast<size_t>((u + 1) * 32)];
 }
 
-Rect MixerStroke::dab(const Dab& d)
+Rect MixerStroke::dab(const Dab& d, float path)
 {
-    const float x = d.x, y = d.y;
     const Footprint tip(brush_, d, texture_.get());
     const Rect area = tip.box().intersected(bounds_);
 
-    // Réserve : elle s'épuise avec la distance parcourue (Charge)
+    // Réserve : elle s'épuise le long du chemin parcouru (Charge), et non d'un centre de tampon à l'autre : un pointeur qui
+    // revient sur ses pas la vide aussi, et la Diffusion ne compte pas (PhotoCraft #13158)
     const bool first = !hasLast_;
-    const float before = hasLast_ ? travelled_ : 0.0f;
-    const float step = hasLast_ ? std::hypot(x - dabX_, y - dabY_) : 0.0f;
-    const float after = before + (std::isfinite(step) ? step : 0.0f);
+    const float before = travelled_, after = std::isfinite(path) ? std::max(path, before) : before;
     const float wet = std::clamp(m_.wet, 0.0f, 1.0f) * d.wet, mix = std::clamp(m_.mix, 0.0f, 1.0f) * d.mix, flow = std::clamp(m_.flow, 0.0f, 1.0f);
     const float load = std::clamp(m_.load, 0.0f, 1.0f);
     float amount = state_.reservoir ? std::clamp(state_.amount, 0.0f, 1.0f) : 0.0f;
     const float left = mixerSupplyLeft(load, before);
     amount = left > 0 ? amount * mixerSupplyLeft(load, after) / left : 0.0f;
     travelled_ = after;
-    dabX_ = x;
-    dabY_ = y;
     hasLast_ = true;
     state_.amount = amount;
     if (area.empty()) return {};
