@@ -18949,6 +18949,42 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Échelle basée sur le contenu, Quantité : au-delà de 100, 100 et une alerte ; une fraction s'arrondit sans rien dire
+    // (PhotoCraft #30926)
+    void casAmountAlerts()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(120, 80, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 60, 40}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Essai"));
+        w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        auto* field = w.findChild<QSpinBox*>("casAmount");
+        QVERIFY(field && field->isVisible());
+        const auto type = [&](const QString& text) {
+            field->setFocus();
+            field->selectAll();
+            QTest::keyClicks(field, text);
+            QTest::keyClick(field, Qt::Key_Return);
+            QTest::qWait(20);
+            auto* alert = w.findChild<QMessageBox*>("emptiedFieldAlert");
+            const bool shown = alert && alert->isVisible();
+            if (shown) delete alert;
+            return shown;
+        };
+        QVERIFY(!type(QStringLiteral("33") + field->locale().decimalPoint() + QStringLiteral("4")));
+        QCOMPARE(field->value(), 33);
+        QVERIFY(type(QStringLiteral("150")));
+        QCOMPARE(field->value(), 100);
+        QVERIFY(!type(QStringLiteral("5")));
+        QCOMPARE(field->value(), 5);
+        w.currentCanvas()->cancelTransform();
+        s->setUnsaved(false);
+    }
+
     // Supprimer les calques masqués : le calque actif et la sélection restent, sinon un calque choisi qui reste (PhotoCraft #30500)
     void deleteHiddenKeepsChoice()
     {

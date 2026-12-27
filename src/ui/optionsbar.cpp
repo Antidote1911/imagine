@@ -330,6 +330,35 @@ private:
     }
 };
 
+// Échelle basée sur le contenu, Quantité : une valeur au-delà de la plage se tape, prend la plus proche et une alerte le dit
+// (PhotoCraft #30926)
+class AlertingPercent final : public PercentSpin {
+public:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        return PercentSpin::validate(text, pos) == QValidator::Invalid && digits(text) ? QValidator::Intermediate : PercentSpin::validate(text, pos);
+    }
+    void fixup(QString& text) const override
+    {
+        const auto typed = digits(text);
+        if (!typed) return PercentSpin::fixup(text);
+        text = textFromValue(static_cast<int>(std::clamp(*typed, double(minimum()), double(maximum())))) + suffix();
+        showFieldAlert(const_cast<AlertingPercent*>(this),
+                       QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.").arg(minimum()).arg(maximum()));
+    }
+
+private:
+    std::optional<double> digits(QString text) const
+    {
+        const QString unit = suffix().trimmed();
+        text = text.trimmed();
+        if (text.endsWith(unit)) text = text.chopped(unit.size()).trimmed();
+        bool ok = false;
+        const double v = text.replace(locale().decimalPoint(), QLatin1String(".")).toDouble(&ok);
+        return ok && std::isfinite(v) ? std::optional(v) : std::nullopt;
+    }
+};
+
 // Un champ vidé puis validé garde sa valeur, et une alerte le dit (PhotoCraft #28397). Qt rétablit la valeur sans rien dire :
 // le vide se voit avant lui, à Entrée ou à la perte du clavier
 class EmptiedAlert : public QObject {
@@ -3257,7 +3286,7 @@ QWidget* OptionsBar::transformPage()
         if (QWidget* item = l->itemAt(i)->widget()) freeOnly_ << item;
     // Echelle basée sur le contenu : Quantité, Protéger, Protéger les tons chair (Photoshop)
     auto* amountLabel = new QLabel(tr("Quantité :"));
-    casAmount_ = new QSpinBox;
+    casAmount_ = new AlertingPercent;
     casAmount_->setObjectName(QStringLiteral("casAmount"));
     casAmount_->setRange(0, 100);
     casAmount_->setSuffix(QStringLiteral(" %"));
