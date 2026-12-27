@@ -1211,6 +1211,52 @@ static bool compSavesHigherOpacity(const LayerComps& comps, uint64_t uid, uint8_
     return std::ranges::any_of(comps.list, higher) || (comps.lastState && higher(*comps.lastState));
 }
 
+namespace {
+
+bool shown(const Document& doc, int i)
+{
+    for (int k = i; k >= 0; k = doc.parentOf(k))
+        if (!doc.layer(k).visible) return false;
+    return true;
+}
+
+// Le cadre où se règlent, dans ce canevas, chaque dégradé et chaque motif visibles : le même cadre, le même dessin
+std::vector<Rect> paintFrames(const Document& doc, Rect canvas)
+{
+    std::vector<Rect> out;
+    const auto laid = [](const FillContent& f) { return f.kind != FillContent::Kind::Solid; };
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const Layer& l = doc.layer(i);
+        if (l.group || !shown(doc, i)) continue;
+        if (l.fill && laid(*l.fill)) out.push_back(fillFrame(l, canvas));
+        if (l.shape && l.stroke && l.stroke->paint && laid(*l.stroke->paint)) {
+            Layer s;
+            s.fill = l.stroke->paint;
+            s.vmask = l.vmask;
+            out.push_back(fillFrame(s, canvas));
+        }
+    }
+    return out;
+}
+
+// Ce que montre un calque de remplissage : son tracé et son contour, même hors du canevas (PhotoCraft #22093)
+Rect paintedBounds(const Layer& l, Rect canvas)
+{
+    if (!l.vmask || !l.vmask->enabled || l.vmask->inverted || l.vmask->density < 1.f) return canvas;
+    auto box = l.vmask->path.controlBounds();
+    if (!box) return canvas;
+    if (l.shape && l.stroke)
+        if (const auto s = strokeBounds(l.vmask->path, *l.stroke, false, false))
+            box = {std::min((*box)[0], (*s)[0]), std::min((*box)[1], (*s)[1]), std::max((*box)[2], (*s)[2]), std::max((*box)[3], (*s)[3])};
+    const double soft = 3.0 * l.vmask->feather + 1;
+    static constexpr double kLimit = 1 << 24;
+    const auto at = [](double v) { return static_cast<int>(std::clamp(v, -kLimit, kLimit)); };
+    const int x0 = at(std::floor((*box)[0] - soft)), y0 = at(std::floor((*box)[1] - soft));
+    return {x0, y0, at(std::ceil((*box)[2] + soft)) - x0, at(std::ceil((*box)[3] + soft)) - y0};
+}
+
+} // namespace
+
 bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool foldPresentation)
 {
     if (doc.layerCount() == 0) return false;
@@ -1264,14 +1310,26 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     settlePropertyLinks(inner);
     sub.restore(std::move(inner), count - 1);
     // Tout ce que les calques montrent, même hors de la zone de travail, et la portée de leurs styles
-    Rect region = doc.bounds();
-    for (const Layer& l : sub.layers()) {
+    Rect region = doc.bounds(), painted = region;
+    bool filters = false;
+    for (int i = 0; i < sub.layerCount(); ++i) {
+        const Layer& l = sub.layer(i);
         if (l.group) continue;
+        const bool visible = shown(sub, i);
+        filters = filters || (l.filterLayer && visible);
+        if (l.fill && visible) painted = painted.united(paintedBounds(l, doc.bounds()));
         const Rect b = (l.adjustment || l.filterLayer || l.fill) ? doc.bounds() : contentBounds(l);
         if (!b.empty()) region = region.united(b);
     }
+    // Une forme trop loin ou trop grande s'arrête au canevas, comme avant
+    constexpr int64_t kMaxPixels = int64_t{64} << 20;
+    if (const Rect all = region.united(painted); static_cast<int64_t>(all.w) * all.h <= kMaxPixels) region = all;
     const int margin = sub.styleMargin();
     region = {region.x - margin, region.y - margin, region.w + 2 * margin, region.h + 2 * margin};
+    // Un dégradé ou un motif réglé sur le canevas s'étirerait ou glisserait dans un contenu plus grand, et un calque de
+    // filtre changerait de grille et de bords : ils gardent le canevas (PhotoCraft 7b0cb97390, #22116)
+    const std::vector<Rect> frames = paintFrames(sub, doc.bounds());
+    if (filters || paintFrames(sub, region) != frames) region = doc.bounds();
     shiftDocument(sub, -region.x, -region.y);
     sub.setSize(region.w, region.h);
     Layer image = compositeLayer(sub);
@@ -1283,6 +1341,9 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         b = contentBounds(compositeLayer(probe));
     }
     if (b.empty()) return false;
+    // De même, pas de recadrage sur ce qui se voit
+    const Rect whole = sub.bounds();
+    if (filters || paintFrames(sub, b) != paintFrames(sub, whole)) b = whole;
     shiftDocument(sub, -b.x, -b.y);
     sub.setSize(b.w, b.h);
     const int x = region.x + b.x, y = region.y + b.y;

@@ -42761,6 +42761,122 @@ static void testPsdNestedSmartObjects()
     CHECK(!psdFlattensNested(linked));
 }
 
+// Convertir en objet dynamique : une forme qui dépasse du canevas reste entière (PhotoCraft #22093) ; un dégradé, un
+// motif ou un calque de filtre réglé sur le canevas garde sa place (7b0cb97390)
+static void testSmartConvertBeyondCanvas()
+{
+    const auto image = [](const Document& d) {
+        std::vector<uint8_t> px(static_cast<size_t>(d.width()) * static_cast<size_t>(d.height()) * 4);
+        d.composite(d.bounds(), px.data(), static_cast<std::ptrdiff_t>(d.width()) * 4);
+        return px;
+    };
+    const auto close = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int gap) {
+        return a.size() == b.size() && std::ranges::equal(a, b, [gap](int x, int y) { return std::abs(x - y) <= gap; });
+    };
+    // Le contenu, rendu de nouveau, donne les pixels gardés par l'objet
+    const auto faithful = [&](const Document& d) {
+        const Layer& l = d.layer(d.active());
+        if (!l.smart || !l.smart->contents) return false;
+        const Document& in = *l.smart->contents;
+        std::vector<uint8_t> kept(static_cast<size_t>(in.width()) * static_cast<size_t>(in.height()) * 4);
+        l.pixels.readRect(Rect{l.smart->originX, l.smart->originY, in.width(), in.height()}.translated(-l.x, -l.y), kept.data(), static_cast<std::ptrdiff_t>(in.width()) * 4);
+        return close(image(in), kept, 1);
+    };
+    const auto fill = [](FillContent::Kind kind) {
+        FillContent f;
+        f.kind = kind;
+        f.color = {0.9f, 0.2f, 0.2f};
+        if (kind == FillContent::Kind::Gradient) f.stops = {{0.f, {0, 0, 0}}, {1.f, {1, 1, 1}}};
+        if (kind == FillContent::Kind::Pattern) {
+            f.patternWidth = 5;
+            f.patternHeight = 3;
+            for (int i = 0; i < 15; ++i) f.patternPixels.insert(f.patternPixels.end(), {uint8_t(i * 17), uint8_t(255 - i * 17), uint8_t(i % 2 * 255), 255});
+        }
+        return std::make_shared<const FillContent>(std::move(f));
+    };
+    const auto addShape = [&](Document& d, Rect r, FillContent::Kind kind, bool stroke) {
+        const int i = d.addLayer("Forme");
+        Layer& l = d.layer(i);
+        l.fill = fill(kind);
+        l.shape = true;
+        l.vmask.emplace();
+        l.vmask->path = rectShape(r.x, r.y, r.w, r.h);
+        if (stroke) {
+            l.stroke.emplace();
+            l.stroke->width = 4;
+            l.stroke->align = StrokeAlign::Outside;
+            l.stroke->color = {0, 0, 1};
+        }
+        return i;
+    };
+    const auto shift = [](Document& d, int dx, int dy) { return transformSmartObject(d.layer(d.active()), homographyOf(Affine::translation(dx, dy))); };
+    for (const bool stroke : {false, true})
+        for (const bool grouped : {false, true})
+            for (const auto& [dx, dy] : {std::pair{30, 0}, {-30, 0}, {0, 30}, {70, 0}}) {
+                Document inside(64, 48);
+                addShape(inside, {12, 10, 36, 24}, FillContent::Kind::Solid, stroke);
+                const std::vector<uint8_t> expected = image(inside);
+                Document d(64, 48);
+                addShape(d, {12 + dx, 10 + dy, 36, 24}, FillContent::Kind::Solid, stroke);
+                if (grouped) d.groupLayers(0, 0, "Groupe");
+                const std::vector<uint8_t> before = image(d);
+                const bool converted = convertToSmartObject(d);
+                CHECK(converted);
+                if (!converted) continue;
+                CHECK(image(d) == before && faithful(d));
+                const Document& in = *d.layer(d.active()).smart->contents;
+                CHECK(in.width() == (stroke ? 44 : 36) && in.height() == (stroke ? 32 : 24));
+                CHECK(shift(d, -dx, -dy) && image(d) == expected);
+            }
+    {
+        // Trop loin pour être rendue d'un seul tenant : arrêtée au canevas, sans refus
+        Document d(64, 48);
+        addShape(d, {10, 10, 4000000, 4000}, FillContent::Kind::Solid, false);
+        const std::vector<uint8_t> before = image(d);
+        CHECK(convertToSmartObject(d) && image(d) == before);
+        CHECK(d.layer(0).smart->contents->width() == 54 && d.layer(0).smart->contents->height() == 38);
+    }
+    // Un dégradé ou un motif du canevas, avec une forme qui dépasse
+    for (const auto kind : {FillContent::Kind::Gradient, FillContent::Kind::Pattern})
+        for (const bool grouped : {false, true})
+            for (const bool hidden : {false, true}) {
+                Document d(64, 48);
+                d.addLayer("Remplissage");
+                d.layer(0).fill = fill(kind);
+                if (grouped) d.groupLayers(0, 0, "Groupe");
+                const int below = d.active();
+                const int shape = addShape(d, kind == FillContent::Kind::Pattern ? Rect{-13, -7, 40, 24} : Rect{44, 8, 40, 24}, FillContent::Kind::Solid, false);
+                d.layer(shape).visible = !hidden;
+                for (int i = 0; i < d.layerCount(); ++i) d.layer(i).selected = i >= below;
+                const std::vector<uint8_t> before = image(d);
+                CHECK(convertToSmartObject(d) && d.layerCount() == 1);
+                CHECK(image(d) == before && faithful(d));
+                CHECK(d.layer(0).smart->contents->width() == 64 && d.layer(0).smart->contents->height() == 48);
+            }
+    {
+        // Un motif du canevas que son tracé laisse voir en partie
+        Document d(64, 48);
+        d.addLayer("Remplissage");
+        FillContent f = *fill(FillContent::Kind::Pattern);
+        f.align = false;
+        d.layer(0).fill = std::make_shared<const FillContent>(f);
+        d.layer(0).vmask.emplace();
+        d.layer(0).vmask->path = rectShape(17, 11, 20, 20);
+        const std::vector<uint8_t> before = image(d);
+        CHECK(convertToSmartObject(d) && image(d) == before && faithful(d));
+    }
+    {
+        // Une mosaïque sur une forme qui dépasse à gauche
+        Document d(64, 48);
+        addShape(d, {-13, 5, 40, 24}, FillContent::Kind::Solid, false);
+        const int at = d.addLayer("Mosaïque");
+        d.layer(at).filterLayer = std::make_shared<const FilterLayer>(FilterLayer{.kind = FilterLayer::Kind::Mosaic, .params = {8, 0, 0}});
+        for (int i = 0; i < d.layerCount(); ++i) d.layer(i).selected = true;
+        const std::vector<uint8_t> before = image(d);
+        CHECK(convertToSmartObject(d) && d.layerCount() == 1 && image(d) == before && faithful(d));
+    }
+}
+
 // Réglages d'Image › Réglages en filtres dynamiques dans un PSD (tests de PhotoCraft : smart_map/tests.rs,
 // hue_sat_filter_map.rs)
 static void testPsdAdjustmentSmartFilters()
@@ -53504,6 +53620,7 @@ static void testFrequencySeparation()
     X(testPsdEngineAndDescriptors) \
     X(testPsdSmartFilters) \
     X(testPsdNestedSmartObjects) \
+    X(testSmartConvertBeyondCanvas) \
     X(testPsdAdjustmentSmartFilters) \
     X(testBeautyRetouch) \
     X(testPanorama) \
