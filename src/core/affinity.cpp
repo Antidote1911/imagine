@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace img {
 
@@ -184,6 +185,8 @@ private:
         case K::Text: return tr("Texte");
         case K::Image: return tr("Image");
         case K::Table: return tr("Tableau");
+        case K::Adjustment: return tr("Réglage");
+        case K::Filter: return n.filter.kind == af::Filter::Kind::Noise ? tr("Ajout de bruit") : tr("Flou gaussien");
         case K::Master: return tr("Page maîtresse");
         default: return tr("Groupe");
         }
@@ -212,11 +215,20 @@ private:
         if (n.kind == K::Shape) draws = shape(n, own);
         else if (n.kind == K::Text) draws = text(n.text, own);
         else if (n.kind == K::Image) draws = picture(n.picture, own);
+        else if (n.kind == K::Adjustment) {
+            own.adjustment = n.adjustment;
+            draws = true;
+        } else if (n.kind == K::Filter) {
+            if (!filter(n.filter, own)) return;
+            draws = true;
+        }
 
         // Une forme rogne ses enfants : un groupe masqué par son contour, la forme en bas. Le masque vectoriel d'une forme seule
         // demande aussi un groupe : celui de son calque est sa forme
         const size_t start = layers_.size();
         const bool wraps = draws && (!n.children.empty() || (n.kind == K::Shape && n.mask));
+        // Un réglage ou un filtre posé sur la forme ne la rogne pas
+        const bool clips = std::any_of(n.children.begin(), n.children.end(), [](const af::Node& c) { return c.kind != K::Adjustment && c.kind != K::Filter; });
         if (wraps) {
             own.name = n.name.empty() ? defaultName(n) : n.name;
             own.depth = depth + 1;
@@ -231,7 +243,7 @@ private:
         } else {
             if (!filled && !draws && (n.kind == K::Unsupported || n.kind == K::Shape || n.kind == K::Text || n.kind == K::Image)) return;
             l.group = true;
-            if (n.kind == K::Shape && draws && filled) {
+            if (n.kind == K::Shape && draws && filled && clips) {
                 l.vmask.emplace();
                 l.vmask->path = path(n.outline);
                 if (n.stroke) warn("contours des formes qui rognent d'autres calques (rognés eux aussi)");
@@ -254,6 +266,8 @@ private:
             l.vmask->path = mask;
         }
         for (const af::Picture& p : n.pixelMasks) pixelMask(p, l);
+        if (n.transparency) transparency(n, l);
+        style(n, l);
         if (l.mask && !l.group && l.fill && l.fill->kind == FillContent::Kind::Gradient) {
             // Aligné sur le calque, son cadre deviendrait celui du masque : il se règle sur la zone de travail
             auto f = std::make_shared<FillContent>(*l.fill);
@@ -263,6 +277,184 @@ private:
             l.fill = std::move(f);
         }
         layers_.push_back(std::move(l));
+    }
+
+    // ------------------------------------------------------------ effets et filtres
+
+    // Un dégradé de transparence devient un masque, sur la zone que l'élément peut couvrir
+    void transparency(const af::Node& n, Layer& l)
+    {
+        const af::Gradient& g = *n.transparency;
+        if (std::all_of(g.stops.begin(), g.stops.end(), [](const auto& s) { return s.color.alpha >= 1; })) return;
+        const auto inverse = g.transform.then(toDoc_).inverted();
+        if (!inverse || g.stops.empty()) return warn("dégradés de transparence sans étendue (importés sans eux)");
+        const Rect r = canvas_;
+        if (r.empty() || !charge(uint64_t(r.w) * uint64_t(r.h))) return;
+        // L'alpha à chaque place du dégradé, en 1024 pas
+        std::array<uint8_t, 1025> at{};
+        for (size_t i = 0; i < at.size(); ++i) {
+            const double t = static_cast<double>(i) / 1024;
+            double a = g.stops.back().color.alpha;
+            if (t <= g.stops.front().offset) a = g.stops.front().color.alpha;
+            else
+                for (size_t k = 0; k + 1 < g.stops.size(); ++k) {
+                    const auto &p = g.stops[k], &q = g.stops[k + 1];
+                    if (t > q.offset || t < p.offset) continue;
+                    const double f = q.offset > p.offset ? (t - p.offset) / (q.offset - p.offset) : 1, m = std::clamp(p.middle(), 0.01, 0.99);
+                    a = std::lerp(p.color.alpha, q.color.alpha, f < m ? f / m / 2 : 0.5 + (f - m) / (1 - m) / 2);
+                    break;
+                }
+            at[i] = static_cast<uint8_t>(std::lround(std::clamp(a, 0.0, 1.0) * 255));
+        }
+        LayerMask m(0);
+        m.pixels.setFillValue({0, 0, 0, 255});
+        std::vector<uint8_t> band;
+        for (int top = r.y; top < r.bottom();) {
+            cancellationPoint();
+            const int bottom = std::min(r.bottom(), (top / kTile + 1) * kTile);
+            band.assign(size_t(r.w) * size_t(bottom - top) * 4, 255);
+            parallelRows(bottom - top, size_t(r.w) * size_t(bottom - top), [&](int row) {
+                uint8_t* o = band.data() + size_t(row) * size_t(r.w) * 4;
+                for (int x = 0; x < r.w; ++x, o += 4) {
+                    const af::Point p = inverse->apply({r.x + x + 0.5, top + row + 0.5});
+                    double t = p.x;
+                    if (g.kind == af::Gradient::Kind::Radial) t = std::hypot(p.x, p.y);
+                    else if (g.kind == af::Gradient::Kind::Conical) t = std::atan2(p.y, p.x) / (2 * std::numbers::pi), t -= std::floor(t);
+                    o[0] = o[1] = o[2] = at[std::isfinite(t) ? static_cast<size_t>(std::lround(std::clamp(t, 0.0, 1.0) * 1024)) : 0];
+                }
+            });
+            m.pixels.writeRect({r.x, top, r.w, bottom - top}, band.data(), std::ptrdiff_t(r.w) * 4);
+            top = bottom;
+        }
+        m.pixels.packGray();
+        if (l.mask) l.mask->more.push_back(std::move(m));
+        else l.mask = std::move(m);
+    }
+
+    static constexpr double kSigma = 1 / 3.2;   // l'écart type d'un flou d'Affinity pour un rayon de 1, relevé sur ses rendus
+    static constexpr double kTent = 2.4494897;  // la taille d'un effet de Photoshop pour un écart type de 1
+
+    bool filter(const af::Filter& f, Layer& l)
+    {
+        FilterLayer out;
+        if (f.kind == af::Filter::Kind::GaussianBlur) {
+            const double sigma = f.amount * toDoc_.scale() * kSigma;
+            if (!(sigma >= 0.1)) return false;
+            out.kind = FilterLayer::Kind::GaussianBlur;
+            out.params = {static_cast<float>(std::min(sigma, 1000.0)), 0, 0};
+        } else {
+            if (!(f.amount > 0)) return false;
+            out.kind = FilterLayer::Kind::AddNoise;
+            // Relevé sur un rendu : l'écart type d'un bruit gaussien d'intensité 1 est de 17 % de l'étendue
+            out.params = {static_cast<float>(std::clamp(f.amount * (f.gaussian ? 17 : 50), 0.1, 400.0)), f.gaussian ? 1.f : 0.f, f.monochrome ? 1.f : 0.f};
+            out.seed = 1;
+        }
+        l.filterLayer = std::make_shared<const FilterLayer>(std::move(out));
+        return true;
+    }
+
+    void style(const af::Node& n, Layer& l)
+    {
+        if (n.effects.empty()) return;
+        if (l.artboard) return warn("effets d'un plan de travail (laissés de côté)");
+        using A = af::Effect::Kind;
+        const double k = toDoc_.scale();
+        const auto size = [](double v, double most) { return static_cast<float>(std::clamp(v, 0.0, most)); };
+        const auto degrees = [](double radians) { return static_cast<float>(std::remainder(radians * 180 / std::numbers::pi, 360.0)); };
+        LayerStyle out;
+        for (const af::Effect& e : n.effects) {
+            Effect x;
+            const auto ink = [&](const af::Color& c) {
+                x.color = color(c);
+                x.opacity = static_cast<float>(e.opacity * std::clamp(c.alpha, 0.0, 1.0));
+            };
+            const auto soft = [&] {
+                x.size = size(e.radius * k * kSigma * kTent, 250);
+                x.contour = {};
+            };
+            switch (e.kind) {
+            case A::Shadow: x = defaultEffect(FxKind::DropShadow); break;
+            case A::InnerShadow: x = defaultEffect(FxKind::InnerShadow); break;
+            case A::OuterGlow: x = defaultEffect(FxKind::OuterGlow); break;
+            case A::InnerGlow: x = defaultEffect(FxKind::InnerGlow); break;
+            case A::Outline: x = defaultEffect(FxKind::Stroke); break;
+            case A::ColorOverlay: x = defaultEffect(FxKind::ColorOverlay); break;
+            case A::GradientOverlay: x = defaultEffect(FxKind::GradientOverlay); break;
+            case A::Bevel:
+            case A::Relief: x = defaultEffect(FxKind::BevelEmboss); break;
+            }
+            x.enabled = true;
+            x.blend = blend(e.blend);
+            if (x.blend == BlendMode::PassThrough) x.blend = BlendMode::Normal;
+            x.opacity = static_cast<float>(e.opacity);
+            x.globalLight = false;
+            x.noise = 0;
+            if (const auto* c = std::get_if<af::Color>(&e.paint)) ink(*c);
+            const auto* g = std::get_if<af::Gradient>(&e.paint);
+            if (g && (e.kind == A::Outline || e.kind == A::GradientOverlay)) {
+                // Sans place à lui, un dégradé va d'un bord à l'autre du calque
+                FillContent f;
+                f.kind = FillContent::Kind::Gradient;
+                f.style = g->kind == af::Gradient::Kind::Linear ? GradientType::Linear : g->kind == af::Gradient::Kind::Radial ? GradientType::Radial : GradientType::Angle;
+                f.angle = degrees(-std::atan2(g->transform.b, g->transform.a));
+                gradientStops(*g, f);
+                x.fill = FxFill::Gradient;
+                x.gradient = std::move(f);
+            }
+            switch (e.kind) {
+            case A::Shadow:
+            case A::InnerShadow: {
+                soft();
+                x.distance = size(std::abs(e.offset) * k, 30000);
+                // Une ombre tombe à l'opposé de sa lumière, et l'axe vertical est retourné
+                x.angle = degrees(std::numbers::pi - e.angle + (e.offset < 0 ? std::numbers::pi : 0));
+                x.spread = static_cast<float>(1 - e.intensity);
+                x.knocksOut = e.knockout;
+                break;
+            }
+            case A::OuterGlow:
+            case A::InnerGlow:
+                soft();
+                x.spread = 0;
+                x.range = static_cast<float>(std::clamp(e.intensity, 0.01, 1.0));
+                x.center = e.center;
+                break;
+            case A::Outline:
+                x.size = size(e.radius * k, 250);
+                x.position = e.style == 1 ? StrokePosition::Center : e.style == 2 ? StrokePosition::Inside : StrokePosition::Outside;
+                break;
+            case A::Bevel:
+            case A::Relief: {
+                static constexpr BevelStyle kStyles[] = {BevelStyle::OuterBevel, BevelStyle::InnerBevel, BevelStyle::Emboss, BevelStyle::PillowEmboss};
+                x.style = kStyles[std::clamp(e.style, 0, 3)];
+                // Des deux côtés du bord, Photoshop partage la taille, Affinity non
+                x.size = size(e.radius * k * (e.style >= 2 ? 2 : 1), 250);
+                x.soften = size(e.soften * k, 16);
+                // Les facteurs sont relevés sur un rendu d'Affinity
+                x.depth = static_cast<float>(std::clamp(std::abs(e.depth) / std::max(e.radius, 1e-6) * (e.kind == A::Relief ? 3 : 2), 0.01, 10.0));
+                x.up = (e.depth >= 0) != e.invert;
+                x.angle = degrees(e.angle);
+                x.altitude = static_cast<float>(std::clamp(e.elevation * 180 / std::numbers::pi, 0.0, 90.0));
+                if (!std::holds_alternative<af::Color>(e.paint)) x.color = {1, 1, 1};
+                if (e.kind == A::Relief) {
+                    x.blend = BlendMode::Screen;
+                    x.shadowBlend = BlendMode::Multiply;
+                    x.shadowOpacity = static_cast<float>(e.opacity * 0.75);
+                } else {
+                    x.shadowBlend = blend(e.shadowBlend);
+                    if (x.shadowBlend == BlendMode::PassThrough) x.shadowBlend = BlendMode::Normal;
+                    x.shadowOpacity = static_cast<float>(e.shadowOpacity * (e.shadowColor ? std::clamp(e.shadowColor->alpha, 0.0, 1.0) : 1));
+                }
+                x.shadowColor = e.shadowColor ? color(*e.shadowColor) : std::array<float, 3>{};
+                break;
+            }
+            default: break;
+            }
+            out.items.push_back(std::move(x));
+        }
+        // L'ordre du panneau : les effets d'une même sorte gardent le leur
+        std::stable_sort(out.items.begin(), out.items.end(), [](const Effect& a, const Effect& b) { return a.kind < b.kind; });
+        l.style = std::make_shared<const LayerStyle>(std::move(out));
     }
 
     void board(const af::Node& n, Layer& l, int depth)
@@ -373,6 +565,15 @@ private:
         if (g.kind == K::Radial && u > 0 && std::abs(w / u - 1) > 0.01) warn("dégradés elliptiques (importés circulaires)");
         f.angle = 0;
         placeGradientExactly(f, frame, {o.x, o.y}, {e.x, e.y});
+        gradientStops(g, f);
+        return std::make_shared<const FillContent>(std::move(f));
+    }
+
+    static void gradientStops(const af::Gradient& g, FillContent& f)
+    {
+        f.stops.clear();
+        f.opacity.clear();
+        f.midpoints.clear();
         bool opaque = true;
         for (size_t i = 0; i < g.stops.size(); ++i) {
             const auto& s = g.stops[i];
@@ -383,7 +584,6 @@ private:
         }
         if (opaque) f.opacity.clear();
         else f.opacityMidpoints = f.midpoints;
-        return std::make_shared<const FillContent>(std::move(f));
     }
 
     bool shape(const af::Node& n, Layer& l)
@@ -406,6 +606,7 @@ private:
             }
         }
         if (!l.fill) l.fill = std::make_shared<const FillContent>();
+        l.fillOpacity = static_cast<uint8_t>(std::lround(l.fillOpacity * n.fillOpacity));
         if (!n.stroke) return true;
         const af::Stroke& s = *n.stroke;
         ShapeStroke out;

@@ -3,6 +3,7 @@
 // composées jusqu'aux pixels du document. Ce qui n'est pas lu, ou seulement approché, est dit dans warnings.
 #pragma once
 
+#include "adjust.h"
 #include "affinityfile.h"
 
 #include <map>
@@ -113,8 +114,32 @@ enum class Blend : uint8_t {
     Glow, Erase
 };
 
+// Un effet de calque actif ; longueurs en pixels du document
+struct Effect {
+    enum class Kind : uint8_t { Shadow, InnerShadow, OuterGlow, InnerGlow, Outline, Bevel, Relief, ColorOverlay, GradientOverlay } kind = Kind::Shadow;
+    Blend blend = Blend::Normal;
+    double opacity = 1;
+    Paint paint;          // sa couleur ou son dégradé ; biseau : les tons clairs (rien : blanc)
+    double radius = 0, offset = 0, depth = 0, soften = 0;
+    double angle = 0;     // ombres : vers où elles tombent, y vers le bas ; biseau : d'où vient la lumière, y vers le haut (radians)
+    double elevation = 0; // radians
+    double intensity = 1; // ce par quoi la couverture floue est divisée
+    bool knockout = true, center = false, invert = false;
+    int style = 0;        // contour : 0 dehors, 1 centré, 2 dedans ; biseau : 0 externe, 1 interne, 2 estampage, 3 oreiller
+    Blend shadowBlend = Blend::Multiply;
+    double shadowOpacity = 1;
+    std::optional<Color> shadowColor;
+};
+
+// Un flou ou un bruit posé sur un calque
+struct Filter {
+    enum class Kind : uint8_t { GaussianBlur, Noise } kind = Kind::GaussianBlur;
+    double amount = 0; // rayon en pixels du document, ou intensité de 0 à 1
+    bool gaussian = false, monochrome = false;
+};
+
 struct Node {
-    enum class Kind : uint8_t { Layer, Group, Artboard, Shape, Text, Table, Image, Master, Unsupported } kind = Kind::Unsupported;
+    enum class Kind : uint8_t { Layer, Group, Artboard, Shape, Text, Table, Image, Master, Adjustment, Filter, Unsupported } kind = Kind::Unsupported;
     Tag type = 0;
     std::string name;
     bool visible = true, locked = false;
@@ -129,6 +154,11 @@ struct Node {
     Picture picture;
     std::optional<Outline> mask;
     std::vector<Picture> pixelMasks; // des gris : le blanc montre, le noir et le dehors cachent ; ils se croisent
+    std::optional<Gradient> transparency; // l'alpha de ses arrêts rend l'élément transparent
+    double fillOpacity = 1;           // celle du fond, sans les contours ni les effets
+    std::vector<Effect> effects;
+    std::shared_ptr<const Adjustment> adjustment;
+    Filter filter;
     std::vector<Node> children;       // du bas vers le haut
 };
 

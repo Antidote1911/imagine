@@ -35818,8 +35818,52 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>an artboard with an invalid size (its content is kept unclipped)</translation>
     </message>
     <message>
-        <source>effets de calque : ombres, lueurs, contours, biseaux, incrustations et flous (laissés de côté)</source>
-        <translation>layer effects: shadows, glows, outlines, bevels, overlays and blurs (left out)</translation>
+        <source>effets de calque d&apos;une sorte inconnue (laissés de côté)</source>
+        <translation>layer effects of an unknown kind (left out)</translation>
+    </message>
+    <message>
+        <source>flous gaussiens qui préservent l&apos;alpha (importés comme des flous ordinaires)</source>
+        <translation>Gaussian blurs that preserve alpha (imported as ordinary blurs)</translation>
+    </message>
+    <message>
+        <source>profils de biseau (importés comme un profil droit)</source>
+        <translation>bevel profiles (imported as a straight profile)</translation>
+    </message>
+    <message>
+        <source>effets 3D (importés en biseaux)</source>
+        <translation>3D effects (imported as bevels)</translation>
+    </message>
+    <message>
+        <source>effets d&apos;un plan de travail (laissés de côté)</source>
+        <translation>effects of an artboard (left out)</translation>
+    </message>
+    <message>
+        <source>courbes d&apos;un réglage qui ne se lisent pas (laissées droites)</source>
+        <translation>adjustment curves that cannot be read (left straight)</translation>
+    </message>
+    <message>
+        <source>réglages TSL en mode TSV (importés en TSL)</source>
+        <translation>HSL adjustments in HSV mode (imported as HSL)</translation>
+    </message>
+    <message>
+        <source>réglages Luminosité et contraste (importés en Courbes, à très peu près)</source>
+        <translation>Brightness and Contrast adjustments (imported as Curves, very close)</translation>
+    </message>
+    <message>
+        <source>réglages calculés dans un autre espace que le RVB (importés en RVB)</source>
+        <translation>adjustments computed in a space other than RGB (imported in RGB)</translation>
+    </message>
+    <message>
+        <source>filtres dynamiques autres que le flou gaussien et le bruit (laissés de côté)</source>
+        <translation>live filters other than Gaussian Blur and Add Noise (left out)</translation>
+    </message>
+    <message>
+        <source>dégradés de transparence sans étendue (importés sans eux)</source>
+        <translation>transparency gradients with no extent (imported without them)</translation>
+    </message>
+    <message>
+        <source>filtre dynamique</source>
+        <translation>live filter</translation>
     </message>
     <message>
         <source>calques attachés à d&apos;autres calques (importés sans eux) : %1</source>
@@ -35848,14 +35892,6 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>plusieurs fonds ou contours sur un objet (seul celui en vigueur est importé)</source>
         <translation>several fills or strokes on one object (only the active one is imported)</translation>
-    </message>
-    <message>
-        <source>opacité du fond (importé tout à fait opaque)</source>
-        <translation>fill opacity (imported as fully opaque)</translation>
-    </message>
-    <message>
-        <source>dégradés de transparence (importés sans eux)</source>
-        <translation>transparency gradients (imported without them)</translation>
     </message>
     <message>
         <source>tirets de plus de 64 longueurs (importés comme des traits pleins)</source>

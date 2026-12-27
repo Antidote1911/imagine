@@ -28,6 +28,7 @@ constexpr uint32_t kTile = 256;
 constexpr size_t kTileBytes = size_t(kTile) * kTile;
 
 Box boxOf(const std::array<double, 4>& v) { return {v[0], v[1], v[2], v[3]}; }
+bool isAdjustmentLayer(Tag t) { return (t & 0xFFFF) == (tag("..RA") & 0xFFFF); }
 bool isContainerLayer(Tag t) { return t == tag("Scop") || t == tag("Grup"); }
 
 // Le nom d'une sorte de calque dans les avertissements
@@ -50,7 +51,8 @@ const char* describe(Tag t)
     case tag("SlcP"): return "tranche";
     case tag("3DLA"): return "3D";
     case tag("CPTx"): return "texte sur un tracé";
-    default: return (t & 0xFFFF) == (tag("..RA") & 0xFFFF) ? "réglage" : "sorte inconnue";
+    case tag("FlRN"): return "filtre dynamique";
+    default: return isAdjustmentLayer(t) ? "réglage" : "sorte inconnue";
     }
 }
 
@@ -322,10 +324,13 @@ private:
         if (inner) std::move(inner->begin(), inner->end(), std::back_inserter(n.children));
         // Un masque peut couvrir toute une page à la résolution d'impression : il n'est lu que sur ce qu'il masque
         Bounds over;
-        if (!addMasked(n, over)) over.box.reset();
-        attachedMasks(n, id, world, over.box);
+        if (!addMasked(n, over) || n.kind == Node::Kind::Adjustment || n.kind == Node::Kind::Filter) over.box.reset();
+        attached(n, id, world, over.box, depth);
         for (const MaskRef& m : own) addPixelMask(n, m.id, m.at, over.box);
-        reportEffects(id);
+        effects(n, id, world);
+        // Un réglage ou un filtre s'arrête à son groupe, même quand les modes de fusion de celui-ci le traversent
+        if (n.blend == Blend::PassThrough && std::any_of(n.children.begin(), n.children.end(), [](const Node& c) { return c.kind == Node::Kind::Adjustment || c.kind == Node::Kind::Filter; }))
+            n.blend = Blend::Normal;
         active_.erase(id);
         return n;
     }
@@ -440,8 +445,32 @@ private:
             n.kind = K::Shape;
             return;
         }
-        default: warn(arg(tr("calques d'une sorte qui n'est pas importée : %1"), what));
+        case tag("FlRN"):
+            if (const auto f = liveFilter(id)) {
+                n.filter = *f;
+                n.kind = K::Filter;
+            } else {
+                warn("filtres dynamiques autres que le flou gaussien et le bruit (laissés de côté)");
+            }
+            return;
+        default:
+            if (isAdjustmentLayer(n.type) && (n.adjustment = adjustment(id, n.type))) {
+                const auto space = s.choice(id, tag("Spac"));
+                if (space && space->id != 2) warn("réglages calculés dans un autre espace que le RVB (importés en RVB)");
+                n.kind = K::Adjustment;
+                if (auto m = maskPixels(id, world, std::nullopt); m && !allWhite(*m)) n.pixelMasks.push_back(std::move(*m));
+                return;
+            }
+            warn(arg(tr("calques d'une sorte qui n'est pas importée : %1"), what));
         }
+    }
+
+    static bool allWhite(const Picture& p)
+    {
+        if (p.encoded) return false;
+        for (size_t i = 0; i + 3 < p.bytes.size(); i += 4)
+            if (p.bytes[i] != 255 || p.bytes[i + 3] != 255) return false;
+        return true;
     }
 
     void artboard(Node& n, ObjId id, const Matrix& world)
@@ -473,16 +502,324 @@ private:
         n.kind = Node::Kind::Artboard;
     }
 
-    // Les effets de calque ne sont pas importés (comme PhotoCraft) : au moins le dire
-    void reportEffects(ObjId id)
+    // ------------------------------------------------------------ effets de calque
+
+    double fraction(ObjId id, Tag t, double fallback) const
     {
-        for (const ObjId e : list(source(id, tag("FiEf"), tag("FiEM")), tag("FiEf"))) {
+        const double v = s.number(id, t).value_or(fallback);
+        return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : fallback;
+    }
+    double value(ObjId id, Tag t, double fallback, double most) const
+    {
+        const double v = s.number(id, t).value_or(fallback);
+        return std::isfinite(v) ? std::clamp(v, -most, most) : fallback;
+    }
+    Blend mode(ObjId id, Tag t, Blend fallback)
+    {
+        const auto e = s.choice(id, t);
+        if (!e) return fallback;
+        const auto b = blendOf(*e);
+        if (!b) warn("un mode de fusion inconnu (importé en mode Normal)");
+        return b.value_or(Blend::Normal);
+    }
+
+    void effects(Node& n, ObjId id, const Matrix& world)
+    {
+        using K = Effect::Kind;
+        const std::vector<ObjId> all = list(source(id, tag("FiEf"), tag("FiEM")), tag("FiEf"));
+        if (all.empty() || !world.finite()) return;
+        // Un réglage n'a pas de forme à cerner
+        if (n.kind == Node::Kind::Adjustment || n.kind == Node::Kind::Filter || n.kind == Node::Kind::Unsupported) return;
+        double blur = 0;
+        for (const ObjId e : all) {
             if (s.boolean(e, tag("Enab")) == false) continue;
             const Tag t = s.type(e);
-            if ((t == tag("BevE") || t == tag("EmbE")) && !(s.number(e, tag("Radi")).value_or(0) > 0)) continue;
-            warn("effets de calque : ombres, lueurs, contours, biseaux, incrustations et flous (laissés de côté)");
-            return;
+            Effect x;
+            x.radius = std::max(value(e, tag("Radi"), 0, 1e6), 0.0);
+            if (t == tag("Gaus")) {
+                if (x.radius > 0 && s.boolean(e, tag("PrAl")) == true) warn("flous gaussiens qui préservent l'alpha (importés comme des flous ordinaires)");
+                blur = std::max(blur, x.radius);
+                continue;
+            }
+            x.blend = mode(e, tag("BlnM"), Blend::Normal);
+            x.opacity = fraction(e, tag("Opac"), 1);
+            x.offset = value(e, tag("Offs"), 0, 1e6);
+            x.angle = value(e, tag("Angl"), 0, 1e6);
+            x.intensity = fraction(e, tag("Comp"), 1);
+            x.depth = value(e, tag("Dept"), 0, 1e6);
+            x.soften = std::max(value(e, tag("Sftn"), 0, 1e6), 0.0);
+            const auto ink = [&](Tag field) {
+                const auto o = s.object(e, field);
+                return o ? color(*o) : std::nullopt;
+            };
+            if (const auto c = ink(tag("Colr"))) x.paint = *c;
+            switch (t) {
+            case tag("Shad"):
+                x.kind = K::Shadow;
+                x.knockout = s.boolean(e, tag("Knck")).value_or(true);
+                break;
+            case tag("InnS"): x.kind = K::InnerShadow; break;
+            case tag("OutG"): x.kind = K::OuterGlow; break;
+            case tag("InnG"):
+                x.kind = K::InnerGlow;
+                x.center = s.boolean(e, tag("Cntr")).value_or(false);
+                break;
+            case tag("Strk"): {
+                x.kind = K::Outline;
+                const auto side = s.choice(e, tag("Alig")), fill = s.choice(e, tag("Ftyp"));
+                x.style = side ? static_cast<int>(side->id) : 0;
+                if (fill && fill->id != 0)
+                    if (const auto g = s.object(e, tag("GrFl"))) x.paint = paint(*g, {});
+                if (!(x.radius > 0)) continue;
+                break;
+            }
+            case tag("ColO"): x.kind = K::ColorOverlay; break;
+            case tag("GrdO"):
+                x.kind = K::GradientOverlay;
+                if (const auto g = s.object(e, tag("GrFl"))) x.paint = paint(*g, {});
+                break;
+            case tag("BevE"):
+            case tag("EmbE"): {
+                if (!(x.radius > 0)) continue;
+                x.kind = K::Bevel;
+                const auto style = s.choice(e, tag("Beve"));
+                x.style = style ? static_cast<int>(style->id) : t == tag("EmbE") ? 2 : 1;
+                x.angle = value(e, tag("Azim"), 0, 1e6);
+                x.elevation = value(e, tag("Elev"), 0, 1e6);
+                x.invert = s.boolean(e, tag("Invt")).value_or(false);
+                x.shadowBlend = mode(e, tag("ShBM"), Blend::Multiply);
+                x.shadowOpacity = fraction(e, tag("ShOp"), 1);
+                x.shadowColor = ink(tag("ShCl"));
+                if (const auto c = ink(tag("HiCl"))) x.paint = *c;
+                if (s.object(e, tag("Prof"))) warn("profils de biseau (importés comme un profil droit)");
+                break;
+            }
+            case tag("PhgB"): {
+                if (!(x.radius > 0)) continue;
+                x.kind = K::Relief;
+                x.style = 1;
+                const auto lights = s.object(e, tag("Lits"));
+                const std::vector<ObjId> each = lights ? list(*lights, tag("PLis")) : std::vector<ObjId>{};
+                if (each.empty()) continue;
+                x.angle = value(each.front(), tag("Alph"), 0, 1e6);
+                x.elevation = value(each.front(), tag("Beta"), 0, 1e6);
+                warn("effets 3D (importés en biseaux)");
+                break;
+            }
+            default: warn("effets de calque d'une sorte inconnue (laissés de côté)"); continue;
+            }
+            if (std::holds_alternative<std::monostate>(x.paint) && x.kind != K::Bevel && x.kind != K::Relief) continue;
+            n.effects.push_back(std::move(x));
         }
+        // Le flou s'applique au calque et à ses enfants
+        if (blur > 0) n.children.push_back(filterNode({Filter::Kind::GaussianBlur, blur}));
+    }
+
+    static Node filterNode(Filter f)
+    {
+        Node n;
+        n.kind = Node::Kind::Filter;
+        n.type = tag("FlRN");
+        n.filter = f;
+        return n;
+    }
+
+    // ------------------------------------------------------------ réglages et filtres
+
+    std::array<double, 5> five(ObjId id, Tag t, double fallback) const
+    {
+        std::array<double, 5> out;
+        out.fill(fallback);
+        const Value* v = s.field(id, t);
+        for (size_t i = 0; i < out.size(); ++i) out[i] = slotNumber(v, i).value_or(fallback);
+        return out;
+    }
+
+    // Une fonction de 0..1 en table de 256 niveaux, comme une courbe dessinée au crayon
+    template <class F> static CurvePoints table(const F& f)
+    {
+        CurvePoints out;
+        for (int i = 0; i < 256; ++i) {
+            const double y = f(i / 255.0);
+            out.emplace_back(static_cast<float>(i / 255.0), static_cast<float>(std::isfinite(y) ? std::clamp(y, 0.0, 1.0) : 0));
+        }
+        return out;
+    }
+
+    std::optional<CurvePoints> spline(ObjId holder, Tag t)
+    {
+        const auto o = s.object(holder, t);
+        if (!o) return std::nullopt;
+        const int64_t n = s.integer(*o, tag("Cnt ")).value_or(0);
+        const Value* v = s.field(*o, tag("Vals"));
+        if (n < 2 || n > 64) return std::nullopt;
+        CurvePoints out;
+        for (size_t i = 0; i < static_cast<size_t>(n); ++i) {
+            const auto x = slotNumber(v, i), y = slotNumber(v, static_cast<size_t>(n) + i);
+            if (!x || !y || !std::isfinite(*x) || !std::isfinite(*y)) return std::nullopt;
+            const auto in = [](double d) { return static_cast<float>(std::clamp(d, 0.0, 1.0)); };
+            if (!out.empty() && in(*x) <= out.back().first) return std::nullopt;
+            out.emplace_back(in(*x), in(*y));
+        }
+        if (out == CurvePoints{{0.f, 0.f}, {1.f, 1.f}}) out.clear();
+        return out;
+    }
+
+    std::shared_ptr<const Adjustment> adjustment(ObjId id, Tag type)
+    {
+        Adjustment a;
+        using K = Adjustment::Kind;
+        if (type == tag("InRA")) {
+            a.kind = K::Invert;
+            return std::make_shared<const Adjustment>(a);
+        }
+        const auto p = s.object(id, tag("AdjP"));
+        if (!p) return nullptr;
+        const auto exact = [&](Tag t, double fallback, double most) { return value(*p, t, fallback, most); };
+        const auto f = [&](Tag t, double fallback, double most) { return static_cast<float>(exact(t, fallback, most)); };
+        switch (type) {
+        case tag("LeRA"): {
+            struct Line {
+                double black, white, gamma, low, high;
+                bool plain() const { return black == 0 && white == 1 && gamma == 1 && low == 0 && high == 1; }
+                // Hors de l'entrée, Affinity va au noir ou au blanc sans tenir compte des niveaux de sortie
+                bool jumps() const { return (black > 0 && low != 0) || (white < 1 && high != 1); }
+                double operator()(double x) const
+                {
+                    if (x < black - 1e-6) return 0;
+                    if (x > white + 1e-6) return 1;
+                    const double t = white > black ? (x - black) / (white - black) : 1;
+                    return low + (high - low) * std::pow(std::clamp(t, 0.0, 1.0), gamma);
+                }
+            };
+            const auto line = [](double b, double w, double g, double lo, double hi) {
+                const auto in = [](double v, double other) { return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : other; };
+                return Line{in(b, 0), in(w, 1), std::isfinite(g) ? std::clamp(g, 0.01, 100.0) : 1, in(lo, 0), in(hi, 1)};
+            };
+            const Line master = line(exact(tag("Blac"), 0, 1), exact(tag("Whit"), 1, 1), exact(tag("Gamm"), 1, 100), exact(tag("OutB"), 0, 1), exact(tag("OutW"), 1, 1));
+            const auto b = five(*p, tag("BlkC"), 0), w = five(*p, tag("WhtC"), 1), g = five(*p, tag("GamC"), 1), lo = five(*p, tag("OBlC"), 0), hi = five(*p, tag("OWhC"), 1);
+            std::array<Line, 3> each{};
+            bool jumps = master.jumps();
+            for (size_t c = 0; c < 3; ++c) {
+                each[c] = line(b[c], w[c], g[c], lo[c], hi[c]);
+                jumps |= each[c].jumps();
+            }
+            if (jumps) {
+                a.kind = K::Curves;
+                a.curvePencil = true;
+                if (!master.plain()) a.curveMaster = table(master);
+                for (size_t c = 0; c < 3; ++c)
+                    if (!each[c].plain()) a.curveChannels[c] = table(each[c]);
+                break;
+            }
+            a.kind = K::Levels;
+            const auto put = [](const Line& l) {
+                return LevelsChannel{static_cast<float>(l.black), static_cast<float>(l.white), static_cast<float>(std::clamp(1 / l.gamma, 0.01, 9.99)), static_cast<float>(l.low), static_cast<float>(l.high)};
+            };
+            a.levelsMaster = put(master);
+            for (size_t c = 0; c < 3; ++c) a.levelsChannels[c] = put(each[c]);
+            break;
+        }
+        case tag("CrRA"): {
+            a.kind = K::Curves;
+            const auto master = spline(*p, tag("Mast"));
+            bool read = master.has_value();
+            if (master) a.curveMaster = *master;
+            const std::array<Tag, 3> names{tag("C1Sp"), tag("C2Sp"), tag("C3Sp")};
+            for (size_t c = 0; c < 3; ++c) {
+                const auto line = spline(*p, names[c]);
+                read &= line.has_value();
+                if (line) a.curveChannels[c] = *line;
+            }
+            if (!read) warn("courbes d'un réglage qui ne se lisent pas (laissées droites)");
+            break;
+        }
+        case tag("HsRA"): {
+            a.kind = K::HueSaturation;
+            if (s.boolean(*p, tag("HSV ")) == true) warn("réglages TSL en mode TSV (importés en TSL)");
+            // La teinte compte en tours, dans l'autre sens de ce qu'écrit le panneau d'Affinity ; monter la luminosité ternit
+            // autant la couleur, ce que Photoshop ne fait pas
+            const auto shift = [](double h) { return static_cast<float>(std::remainder(h, 1.0) * 360); };
+            const auto dull = [](double sat, double lum) { return static_cast<float>(std::clamp(((1 + sat) * (1 - std::max(lum, 0.0)) - 1) * 100, -100.0, 100.0)); };
+            const double lum = f(tag("LumA"), 0, 1);
+            a.hue = shift(f(tag("HueA"), 0, 10));
+            a.saturation = dull(f(tag("SatA"), 0, 1), lum);
+            a.lightness = static_cast<float>(lum * 100);
+            const Value *h = s.field(*p, tag("HueC")), *sat = s.field(*p, tag("SatC")), *l = s.field(*p, tag("LumC")), *r = s.field(*p, tag("RngC"));
+            const auto one = [](const Value* v, size_t i, double most) {
+                const double d = slotNumber(v, i).value_or(0);
+                return std::isfinite(d) ? std::clamp(d, -most, most) : 0;
+            };
+            for (size_t i = 0; i < 6; ++i) {
+                HueRange& range = a.ranges[i];
+                range.hue = shift(one(h, i, 10));
+                range.saturation = static_cast<float>(one(sat, i, 1) * 100);
+                range.lightness = static_cast<float>(one(l, i, 1) * 100);
+                std::array<float, 4> bounds{};
+                bool ok = true;
+                for (size_t k = 0; k < 4; ++k) {
+                    const auto d = slotNumber(r, 4 * i + k);
+                    ok &= d && std::isfinite(*d) && std::abs(*d) <= 1080;
+                    if (ok) bounds[k] = static_cast<float>(*d);
+                }
+                if (ok) range.bounds = canonicalHueBounds(bounds);
+            }
+            break;
+        }
+        case tag("BCRA"): {
+            // Relevé sur un rendu d'Affinity, à quatre niveaux près : le contraste, puis la luminosité
+            a.kind = K::Curves;
+            const double b = f(tag("Brig"), 0, 1), c = std::max(f(tag("Ctrs"), 1, 10), 0.01f);
+            const auto shown = [&](double x) {
+                const double up = std::pow(x, c), down = std::pow(1 - x, c), u = up / (up + down);
+                return std::clamp(u + 2 * b * u * (1 - u), 0.0, 1.0);
+            };
+            if (b == 0 && c == 1) break;
+            for (int i = 0; i <= 8; ++i) a.curveMaster.emplace_back(static_cast<float>(i / 8.0), static_cast<float>(shown(i / 8.0)));
+            warn("réglages Luminosité et contraste (importés en Courbes, à très peu près)");
+            break;
+        }
+        case tag("BWRA"): {
+            a.kind = K::BlackWhite;
+            const std::array<Tag, 6> names{tag("RedC"), tag("Yell"), tag("Gree"), tag("Cyan"), tag("Blue"), tag("Mage")};
+            for (size_t i = 0; i < names.size(); ++i) a.bwWeights[i] = f(names[i], 1, 3) * 100;
+            break;
+        }
+        case tag("RcRA"): {
+            a.kind = K::HueSaturation;
+            a.colorize = true;
+            const double h = std::fmod(f(tag("RecH"), 0, 10), 1.0);
+            a.hue = static_cast<float>((h < 0 ? h + 1 : h) * 360);
+            a.saturation = std::max(f(tag("RecS"), 0.5, 1), 0.f) * 100;
+            a.lightness = f(tag("RecL"), 0, 1) * 100;
+            a.hueHidden = std::array<float, 3>{0, 0, 0};
+            break;
+        }
+        case tag("SCRA"): {
+            a.kind = K::SelectiveColor;
+            const Value* w = s.field(*p, tag("Weig"));
+            for (size_t i = 0; i < 9; ++i)
+                for (size_t k = 0; k < 4; ++k) {
+                    const double d = slotNumber(w, 4 * i + k).value_or(0);
+                    a.selective[i][k] = static_cast<float>(std::isfinite(d) ? std::clamp(d, -1.0, 1.0) * 100 : 0);
+                }
+            a.relative = s.boolean(*p, tag("Rela")).value_or(true);
+            break;
+        }
+        default: return nullptr;
+        }
+        return std::make_shared<const Adjustment>(std::move(a));
+    }
+
+    // Un filtre dynamique : seuls le flou gaussien et le bruit
+    std::optional<Filter> liveFilter(ObjId id)
+    {
+        const auto f = s.object(id, tag("Filt"));
+        if (!f) return std::nullopt;
+        if (s.is(*f, tag("RGBC"))) return Filter{Filter::Kind::GaussianBlur, std::max(value(*f, tag("Radi"), 0, 1e6), 0.0)};
+        if (s.is(*f, tag("RANC")))
+            return Filter{Filter::Kind::Noise, fraction(*f, tag("Inte"), 0), s.boolean(*f, tag("Gaus")).value_or(false), s.boolean(*f, tag("Mono")).value_or(false)};
+        return std::nullopt;
     }
 
     void addPixelMask(Node& n, ObjId id, const Matrix& at, const std::optional<Box>& over)
@@ -491,7 +828,8 @@ private:
         if (auto m = maskPixels(id, at, over)) n.pixelMasks.push_back(std::move(*m));
     }
 
-    void attachedMasks(Node& n, ObjId id, const Matrix& world, const std::optional<Box>& over)
+    // Ce qui est posé sur un calque : ses masques, et les réglages et filtres qui n'agissent que sur lui
+    void attached(Node& n, ObjId id, const Matrix& world, const std::optional<Box>& over, int depth)
     {
         spend(s.arraySize(id, tag("AdCh")));
         for (const ObjId a : s.list(id, tag("AdCh"))) {
@@ -507,6 +845,9 @@ private:
                 }
             } else if (type == tag("MRst")) {
                 addPixelMask(n, a, at, over);
+            } else if (type == tag("FlRN") || isAdjustmentLayer(type)) {
+                if (auto on = node(a, world, depth + 1); on && (on->kind == Node::Kind::Adjustment || on->kind == Node::Kind::Filter))
+                    n.children.push_back(std::move(*on));
             } else {
                 warn(arg(tr("calques attachés à d'autres calques (importés sans eux) : %1"), tr(describe(type))));
             }
@@ -636,8 +977,12 @@ private:
             style = s.object(id, tag("LSty"));
         }
         if (fills > 1 || pens > 1) warn("plusieurs fonds ou contours sur un objet (seul celui en vigueur est importé)");
-        if (s.number(source(id, tag("FOpc"), tag("BlMM")), tag("FOpc")).value_or(1) < 0.999) warn("opacité du fond (importé tout à fait opaque)");
-        if (s.object(source(id, tag("Trns"), tag("VTrM")), tag("Trns"))) warn("dégradés de transparence (importés sans eux)");
+        n.fillOpacity = fraction(source(id, tag("FOpc"), tag("BlMM")), tag("FOpc"), 1);
+        if (const auto t = s.object(source(id, tag("Trns"), tag("VTrM")), tag("Trns"))) {
+            const Paint p = paint(*t, local);
+            if (const auto* g = std::get_if<Gradient>(&p)) n.transparency = *g;
+            else if (const auto* c = std::get_if<Color>(&p)) n.opacity *= c->alpha;
+        }
         if (!pen || !style) return;
         n.stroke = stroke(*pen, *style, local);
         const Value* order = s.field(id, tag("DrwO"));

@@ -2109,8 +2109,10 @@ assistant.
   couleurs d'étiquette, couches alpha, sélection, repères, résolution et profil ; images RVB, niveaux de gris et indexées,
   8, 16 et 32 bits
 - Les fichiers Affinity (`.af`, `.afphoto`, `.afdesign`, `.afpub`) s'ouvrent avec leurs pages et plans de travail, groupes, formes, textes,
-  calques de pixels, masques et images placées, en RVB 8 bits. Les réglages, les effets de calque et le texte sur un tracé ne sont pas
-  repris ; Imagine dit ce qui manque. Si le document ne se lit pas, son petit aperçu s'ouvre. Imagine n'écrit pas ce format :
+  calques de pixels, masques et images placées, en RVB 8 bits. Les effets de calque deviennent des styles de calque ; Niveaux, Courbes, TSL,
+  Luminosité et contraste (en Courbes), Noir et blanc, Inverser, Recolorer et Correction sélective, des calques de réglage modifiables ; les
+  flous gaussiens et l'Ajout de bruit, des calques de filtre ; les dégradés de transparence, des masques. Les autres réglages et filtres
+  dynamiques, les fonds d'image et le texte sur un tracé ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Si le document ne se lit pas, son petit aperçu s'ouvre. Imagine n'écrit pas ce format :
   Enregistrer demande un nouveau fichier.
 - Les fichiers Paint.NET (`.pdn`) s'ouvrent avec leurs calques, noms, visibilité, opacité et 14 modes de fusion.
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.

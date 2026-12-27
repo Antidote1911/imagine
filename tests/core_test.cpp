@@ -5015,6 +5015,106 @@ static void testAffinityContainer()
     }
 }
 
+static void testAffinityEffects()
+{
+    using namespace afx;
+    const auto square = [&](Fields more, const std::vector<double>& box = {4, 4, 28, 28}) {
+        more.push_back(fill(solid(rgb(0, 0, 1))));
+        return node("ShpN", shape("ShNR", {}, box, more));
+    };
+    const auto effects = [&](const std::vector<Value>& v) { return std::pair<const char*, Value>{"FiEf", nodes(v)}; };
+    const auto pair = [](float a, float b) {
+        afx::Bytes out;
+        put(out, a);
+        put(out, b);
+        return out;
+    };
+    const Value ends = records(8, {pair(0, 0.5f), pair(1, 0.5f)});
+    const afx::Page page{32, 32};
+    // Chaque effet devient celui du style de calque ; un effet éteint n'est pas repris
+    {
+        const Value ramp = object("FDsc", {{"FDeF", object("FilG", {{"Type", choice(0)}, {"Grad", object("Grad", {{"Posn", ends}, {"Cols", nodes({node("RGBA", {{"_col", floats({0, 0, 0, 1})}}), node("RGBA", {{"_col", floats({1, 1, 1, 1})}})})}})}})}});
+        const AffinityResult r = openAffinity(afx::file({square({effects({
+                                                            node("Gaus", {{"Enab", flag(false)}, {"Radi", f64(9)}}),
+                                                            node("Shad", {{"Enab", flag(true)}, {"BlnM", choice(2)}, {"Opac", f64(0.5)}, {"Radi", f64(16)}, {"Offs", f64(6)}, {"Angl", f64(std::numbers::pi / 4)}, {"Comp", f64(0.75)}, {"Knck", flag(false)}, {"Colr", rgb(1, 0, 0)}}),
+                                                            node("OutG", {{"Enab", flag(true)}, {"BlnM", choice(5)}, {"Radi", f64(16)}, {"Comp", f64(0.5)}, {"Colr", rgb(0, 1, 0)}}),
+                                                            node("Strk", {{"Enab", flag(true)}, {"Radi", f64(3)}, {"Colr", rgb(0, 1, 0, 0.5)}}),
+                                                            node("GrdO", {{"Enab", flag(true)}, {"GrFl", ramp}}),
+                                                            node("BevE", {{"Enab", flag(true)}, {"Radi", f64(4)}, {"Dept", f64(4)}, {"Beve", choice(1)}, {"Azim", f64(std::numbers::pi / 2)}, {"Elev", f64(std::numbers::pi / 6)}, {"ShBM", choice(2)}, {"ShOp", f64(0.25)}}),
+                                                        })})}, page));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1);
+        const auto style = r.ok && r.doc.layerCount() == 1 ? r.doc.layer(0).style : nullptr;
+        CHECK(style && style->items.size() == 5);
+        if (style && style->items.size() == 5) {
+            const auto near = [](float a, float b) { return std::abs(a - b) < 0.01f; };
+            const Effect& shadow = style->items[0];
+            CHECK(shadow.kind == FxKind::DropShadow && shadow.blend == BlendMode::Multiply && shadow.opacity == 0.5f && !shadow.knocksOut && !shadow.globalLight);
+            CHECK(shadow.distance == 6 && near(shadow.angle, 135) && near(shadow.spread, 0.25f) && shadow.size > 10 && shadow.size < 14);
+            CHECK((shadow.color == std::array<float, 3>{1, 0, 0}));
+            const Effect& glow = style->items[1];
+            CHECK(glow.kind == FxKind::OuterGlow && glow.blend == BlendMode::Screen && near(glow.range, 0.5f));
+            const Effect& line = style->items[2];
+            CHECK(line.kind == FxKind::Stroke && line.size == 3 && line.position == StrokePosition::Outside && line.opacity == 0.5f);
+            const Effect& over = style->items[3];
+            CHECK(over.kind == FxKind::GradientOverlay && over.gradient.stops.size() == 2 && near(over.gradient.angle, 0));
+            const Effect& bevel = style->items[4];
+            CHECK(bevel.kind == FxKind::BevelEmboss && bevel.style == BevelStyle::InnerBevel && bevel.size == 4 && near(bevel.angle, 90) && near(bevel.altitude, 30));
+            CHECK(bevel.shadowOpacity == 0.25f && (bevel.color == std::array<float, 3>{1, 1, 1}));
+        }
+    }
+    // Un flou, en effet ou en filtre posé sur la forme : un calque de filtre dans son groupe, qui ne la rogne pas
+    for (const bool live : {false, true}) {
+        const AffinityResult r = openAffinity(afx::file({square({live ? std::pair<const char*, Value>{"AdCh", nodes({node("FlRN", {{"Filt", object("RGBC", {{"Radi", f64(16)}})}})})}
+                                                                      : effects({node("Gaus", {{"Enab", flag(true)}, {"Radi", f64(16)}})})})}, page));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 3);
+        if (!r.ok || r.doc.layerCount() != 3) continue;
+        CHECK(r.doc.layer(1).filterLayer && r.doc.layer(1).filterLayer->kind == FilterLayer::Kind::GaussianBlur && r.doc.layer(1).filterLayer->params[0] == 5);
+        CHECK(r.doc.layer(2).group && r.doc.layer(2).blend == BlendMode::Normal && !r.doc.layer(2).vmask);
+        const Rgba8 out = affinityPixel(r.doc, 1, 16);
+        CHECK(out.a > 20 && out.a < 128); // il déborde de la forme
+    }
+    // Les calques de réglage, chacun avec ses valeurs, et leur portée : leur groupe seulement
+    {
+        const auto adjust = [&](const char* type, const char* params, const Fields& f) { return node(type, {{"AdjP", object(params, f)}}); };
+        const auto spline = [&](const std::vector<double>& v) { return object("Spln", {{"Cnt ", u32(uint32_t(v.size() / 3))}, {"Vals", doubles(v)}}); };
+        std::vector<double> weights(36, 0.0);
+        weights[31] = 0.2;
+        const Value line = spline({0, 1, 0, 1, 0, 0});
+        const AffinityResult r = openAffinity(afx::file({square({}, {0, 0, 8, 8}),
+                                                         node("Grup", {{"Chld", nodes({square({}, {16, 0, 24, 8}), node("InRA", {})})}}),
+                                                         node("Grup", {{"Visi", flag(false)},
+                                                                       {"Chld", nodes({adjust("LeRA", "LevP", {{"Blac", f64(0.2)}, {"Gamm", f64(2)}}),
+                                                                                       adjust("LeRA", "LevP", {{"Blac", f64(0.2)}, {"OutB", f64(0.1)}}),
+                                                                                       adjust("CrRA", "CrvP", {{"Mast", spline({0, 0.25, 1, 0, 0.5, 1, 0, 0, 0})}, {"C1Sp", line}, {"C2Sp", line}, {"C3Sp", line}}),
+                                                                                       adjust("HsRA", "HSSP", {{"HueA", f64(-0.25)}, {"SatA", f64(-0.3)}, {"LumA", f64(0.1)}}),
+                                                                                       adjust("BWRA", "B&WP", {{"RedC", f64(0.8)}, {"Blue", f64(-0.4)}}),
+                                                                                       adjust("RcRA", "RecP", {{"RecH", f64(0.5)}, {"RecS", f64(0.7)}}),
+                                                                                       adjust("SCRA", "SCoP", {{"Weig", doubles(weights)}, {"Rela", flag(false)}})})}})}, page));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 12);
+        if (r.ok && r.doc.layerCount() == 12) {
+            CHECK((affinityPixel(r.doc, 4, 4) == Rgba8{0, 0, 255, 255}) && (affinityPixel(r.doc, 20, 4) == Rgba8{255, 255, 0, 255}));
+            const auto at = [&](int i) { return r.doc.layer(4 + i).adjustment ? *r.doc.layer(4 + i).adjustment : Adjustment{}; };
+            const auto near = [](float a, float b) { return std::abs(a - b) < 0.01f; };
+            using K = Adjustment::Kind;
+            CHECK(at(0).kind == K::Levels && near(at(0).levelsMaster.inBlack, 0.2f) && near(at(0).levelsMaster.gamma, 0.5f));
+            // Sous le noir d'entrée, Affinity rend du noir et non le niveau de sortie
+            CHECK(at(1).kind == K::Curves && at(1).curvePencil && adjustColor(at(1), {20, 20, 20, 255}).r == 0 && adjustColor(at(1), {51, 51, 51, 255}).r == 26);
+            CHECK(at(2).kind == K::Curves && (at(2).curveMaster == CurvePoints{{0.f, 0.f}, {0.25f, 0.5f}, {1.f, 1.f}}) && at(2).curveChannels[0].empty());
+            CHECK(at(3).kind == K::HueSaturation && near(at(3).hue, -90) && near(at(3).saturation, -37) && near(at(3).lightness, 10));
+            CHECK(at(4).kind == K::BlackWhite && near(at(4).bwWeights[0], 80) && near(at(4).bwWeights[4], -40) && near(at(4).bwWeights[1], 100));
+            CHECK(at(5).colorize && near(at(5).hue, 180) && near(at(5).saturation, 70));
+            CHECK(at(6).kind == K::SelectiveColor && near(at(6).selective[7][3], 20) && !at(6).relative);
+        }
+    }
+    // Opacité du fond, et dégradé de transparence en masque
+    {
+        const Value fade = object("FDsc", {{"FDeX", numbers({24, 0, 4, 0, 24, 4})}, {"FDeF", object("FilG", {{"Type", choice(0)}, {"Grad", object("Grad", {{"Posn", ends}, {"Cols", nodes({node("RGBA", {{"_col", floats({1, 1, 1, 1})}}), node("RGBA", {{"_col", floats({1, 1, 1, 0})}})})}})}})}});
+        const AffinityResult r = openAffinity(afx::file({square({{"FOpc", f64(0.5)}, {"Trns", fade}})}, page));
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1 && r.doc.layer(0).fillOpacity == 128 && r.doc.layer(0).mask);
+        CHECK(r.ok && std::abs(affinityPixel(r.doc, 4, 16).a - 125) <= 2 && std::abs(affinityPixel(r.doc, 16, 16).a - 62) <= 2 && affinityPixel(r.doc, 27, 16).a <= 4);
+    }
+}
+
 static void testAffinityLayers()
 {
     using namespace afx;
@@ -5213,9 +5313,9 @@ static void testAffinityLayers()
 
     // Ce qui n'est pas repris est dit
     {
-        const AffinityResult r = openAffinity(afx::file({node("LeRA", {{"Desc", text("Niveaux")}}), node("CPTx", {}), node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0))), {"FiEf", nodes({node("Shad", {{"Enab", flag(true)}})})}, {"Trns", object("FDsc", {})}}))}));
+        const AffinityResult r = openAffinity(afx::file({node("LeRA", {{"Desc", text("Niveaux")}}), node("CPTx", {}), node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0))), {"FiEf", nodes({node("Quoi", {{"Enab", flag(true)}})})}}))}));
         CHECK(r.ok && r.doc.layerCount() == 1);
-        CHECK(anyWarning(r.warnings, {"réglage"}) && anyWarning(r.warnings, {"texte sur un tracé"}) && anyWarning(r.warnings, {"effets de calque"}) && anyWarning(r.warnings, {"transparence"}));
+        CHECK(anyWarning(r.warnings, {"réglage"}) && anyWarning(r.warnings, {"texte sur un tracé"}) && anyWarning(r.warnings, {"effets de calque"}));
     }
 
     // Deux pages : deux plans de travail côte à côte
@@ -52777,6 +52877,7 @@ static void testFrequencySeparation()
     X(testZstd) \
     X(testAffinityContainer) \
     X(testAffinityLayers) \
+    X(testAffinityEffects) \
     X(testAffinityPixels) \
     X(testAffinityDamaged) \
     X(testPdn) \
