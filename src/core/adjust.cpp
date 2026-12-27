@@ -582,7 +582,7 @@ struct Prepared {
         }
         case K::HueSaturation:
             if (!a.colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); }))
-                ranges = hueRangeTables(a.ranges, false);
+                ranges = hueRangeTables(a.ranges, SampleType::U8);
             break;
         default: break;
         }
@@ -863,9 +863,56 @@ float HueRange::weight(float deg) const
     return 0.0f;
 }
 
-std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& ranges, bool hdr)
+// En 8 bits, le fondu d'entrée commence 0,85° et celui de sortie 0,08° après les curseurs (mesuré, PhotoCraft #14744)
+constexpr float kFadeInLag = 0.85f, kFadeOutLag = 0.08f;
+
+float HueRange::weight8(float deg) const
 {
-    constexpr size_t n = 4096;
+    const float a = bounds[0];
+    const auto rel = [a](float x) { return std::isfinite(x) ? wrap(x - a, 360.0f) : 0.0f; };
+    const float b = rel(bounds[1]), c = std::max(rel(bounds[2]), b), d = std::max(rel(bounds[3]), c);
+    if (d < kFadeInLag - kFadeOutLag) return weight(deg); // plus étroite que l'écart, elle ne prendrait plus rien
+    const float up = rel(deg - kFadeInLag), down = rel(deg - kFadeOutLag);
+    const float rise = up > d ? 0.0f : up >= b ? 1.0f : up / b;
+    const float fall = down <= c ? 1.0f : down <= d ? (d - down) / (d - c) : 0.0f;
+    return std::min(rise, fall);
+}
+
+namespace {
+
+constexpr size_t kHueSteps = 4096;
+
+// La prise d'une plage pour une ligne de la table 8 bits. Un bord net prend la ligne juste dehors au poids juste dedans, pour
+// que l'interpolation n'adoucisse pas les teintes du dedans
+float hueRowWeight(const HueRange& r, float deg)
+{
+    constexpr float step = 360.0f / static_cast<float>(kHueSteps - 1);
+    const auto& [a, b, c, d] = r.bounds;
+    const auto across = [&](float toward) {
+        float outside = deg, inside = deg + toward;
+        for (int i = 0; i < 24; ++i) {
+            const float mid = (outside + inside) / 2;
+            (r.weight8(mid) > 0 ? inside : outside) = mid;
+        }
+        return r.weight8(inside);
+    };
+    const float w = r.weight8(deg);
+    if (w == 0) {
+        if (a == b && r.weight8(deg + step) > 0) return across(step);
+        if (c == d && r.weight8(deg - step) > 0) return across(-step);
+    }
+    // Entre deux bords nets plus proches qu'une ligne, les deux lignes voisines prennent la plage
+    const float width = wrap(d - a, 360.0f);
+    if (a != b || c != d || width == 0) return w;
+    const float middle = a + width / 2 + (width < kFadeInLag - kFadeOutLag ? 0.0f : (kFadeInLag + kFadeOutLag) / 2);
+    return std::abs(wrap(middle - deg + 180, 360.0f) - 180) < step ? 1.0f : w;
+}
+
+} // namespace
+
+std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& ranges, std::optional<SampleType> depth)
+{
+    constexpr size_t n = kHueSteps;
     // Ce qu'une plage ajoute au facteur de saturation là où elle couvre une teinte pour w. +100 compte 128 fois dans le
     // fondu, et la limite rejoint 512 (celle du global) entre 90 et 100 % de prise.
     const auto change = [](double s, double w) {
@@ -881,7 +928,7 @@ std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& 
         float alone = 0, sum = 0;
         int saturating = 0;
         for (const HueRange& r : ranges) {
-            const float w = r.isNeutral() ? 0.f : r.weight(deg);
+            const float w = r.isNeutral() ? 0.f : depth == SampleType::U8 ? hueRowWeight(r, deg) : r.weight(deg);
             if (!(w > 0)) continue;
             t[0][k] += w * r.hue;
             t[2][k] += w * r.lightness / 100.f;
@@ -892,7 +939,7 @@ std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& 
             alone = w >= 1 && !saturating ? s : 0;
             ++saturating;
         }
-        if (hdr) t[1][k] = sum;
+        if (depth == SampleType::F32) t[1][k] = sum;
         else if (saturating == 1 && alone != 0) t[1][k] = alone; // seule et entière : exactement la valeur du global
         else t[1][k] = static_cast<float>(factor > 1 ? 1 - 1 / factor : factor - 1);
     }

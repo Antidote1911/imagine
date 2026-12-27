@@ -12330,22 +12330,22 @@ static void testAdjustments()
         std::array<HueRange, 6> ranges;
         for (int i = 0; i < 6; ++i) ranges[i] = HueRange::neutral(i);
         ranges[0].saturation = 100;
-        const auto alone = hueRangeTables(ranges, false)[1];
+        const auto alone = hueRangeTables(ranges, img::SampleType::U8)[1];
         bool smooth = true;
         for (size_t k = 0; k + 1 < alone.size(); ++k) smooth &= std::abs(factor(alone[k]) - factor(alone[k + 1])) < 32;
         CHECK(smooth && alone[0] == 1);
         // Une teinte ou une luminosité ailleurs n'y change rien ; une seconde saturation ne l'abaisse jamais
         ranges[1].hue = 1;
         ranges[2].lightness = 10;
-        CHECK(hueRangeTables(ranges, false)[1] == alone);
+        CHECK(hueRangeTables(ranges, img::SampleType::U8)[1] == alone);
         ranges[5].saturation = 10;
-        const auto both = hueRangeTables(ranges, false)[1];
+        const auto both = hueRangeTables(ranges, img::SampleType::U8)[1];
         bool raised = true;
         for (size_t k = 0; k < both.size(); ++k) raised &= factor(both[k]) >= factor(alone[k]) * (1 - 1e-6f);
         CHECK(raised);
         // En 32 bits, les valeurs s'ajoutent
         for (int i : {3, 4}) ranges[i] = {0, 99, 0, {188, 195, 286, 294}};
-        CHECK(std::abs(hueRangeTables(ranges, true)[1][2730] - 1.98f) < 1e-5f && std::abs(factor(hueRangeTables(ranges, false)[1][2730]) - 199) < .5f);
+        CHECK(std::abs(hueRangeTables(ranges, img::SampleType::F32)[1][2730] - 1.98f) < 1e-5f && std::abs(factor(hueRangeTables(ranges, img::SampleType::U8)[1][2730]) - 199) < .5f);
     }
     // Quatre bornes sur un cercle : les rouges passent à travers la coupure de la rampe.
     auto band = HueRange::neutral(0);
@@ -45760,6 +45760,76 @@ template <class Level> static img::FloatImage greyLevels(int w, int h, Level lev
     return px;
 }
 
+// Teinte/Saturation : en 8 bits les plages entrent 0,85° et sortent 0,08° après leurs curseurs, et un bord net le reste à
+// travers la table (mesuré par PhotoCraft, #14744)
+void testHueRangeEdges()
+{
+    using img::Adjustment;
+    using img::HueRange;
+    using Rgb = std::array<int, 3>;
+    const auto reds = [](std::array<float, 4> bounds, float hue, float saturation, float lightness) {
+        Adjustment a;
+        a.kind = Adjustment::Kind::HueSaturation;
+        a.ranges[0] = {hue, saturation, lightness, bounds};
+        return a;
+    };
+    const auto run = [](const Adjustment& a, const Rgb& c, img::SampleType sample = img::SampleType::U8) {
+        std::array<float, 4> v{0, 0, 0, 1};
+        for (size_t i = 0; i < 3; ++i) v[i] = static_cast<float>(c[i]) / 255;
+        img::NativeAdjustment(a, img::DocumentColor{img::ColorMode::Rgb, sample}, img::NativeAdjustment::Use::Layer).rgba(v.data(), 1, 0, 0);
+        return std::array<double, 3>{v[0] * 255.0, v[1] * 255.0, v[2] * 255.0};
+    };
+    const auto near = [&](const Adjustment& a, const Rgb& c, const Rgb& want) {
+        const auto got = run(a, c);
+        return std::abs(got[0] - want[0]) <= 2.5 && std::abs(got[1] - want[1]) <= 2.5 && std::abs(got[2] - want[2]) <= 2.5;
+    };
+    const std::array<float, 4> usual{315, 345, 15, 45}, hard{345, 345, 15, 15}, narrow{350, 355, 5, 10}, wide{270, 330, 30, 90};
+    // La couleur, puis Saturation -100, Teinte +60, Luminosité +100, Luminosité -100
+    const std::vector<std::array<Rgb, 5>> table{
+        {{{255, 85, 0}, {148, 120, 106}, {211, 255, 0}, {255, 227, 213}, {42, 14, 0}}},   {{{255, 106, 0}, {169, 120, 85}, {232, 255, 0}, {255, 206, 171}, {84, 35, 0}}},
+        {{{255, 127, 0}, {191, 127, 64}, {254, 255, 0}, {255, 191, 128}, {128, 64, 0}}},  {{{255, 148, 0}, {212, 141, 43}, {255, 234, 0}, {255, 184, 86}, {169, 98, 0}}},
+        {{{255, 169, 0}, {233, 162, 22}, {255, 213, 0}, {255, 184, 44}, {211, 140, 0}}},  {{{255, 190, 0}, {254, 190, 1}, {255, 192, 0}, {255, 191, 2}, {253, 189, 0}}},
+        {{{255, 0, 169}, {237, 18, 163}, {255, 0, 133}, {255, 36, 181}, {219, 0, 145}}},  {{{255, 0, 148}, {215, 39, 141}, {255, 0, 71}, {255, 78, 181}, {177, 0, 103}}},
+        {{{255, 0, 127}, {194, 60, 127}, {255, 0, 8}, {255, 120, 187}, {135, 0, 67}}},    {{{255, 0, 106}, {173, 82, 120}, {255, 59, 0}, {255, 165, 202}, {90, 0, 37}}},
+        {{{255, 0, 85}, {151, 103, 119}, {255, 122, 0}, {255, 207, 223}, {48, 0, 16}}},   {{{255, 0, 64}, {130, 124, 125}, {255, 184, 0}, {255, 249, 250}, {6, 0, 1}}}};
+    const std::array<Adjustment, 4> edits{reds(usual, 0, -100, 0), reds(usual, 60, 0, 0), reds(usual, 0, 0, 100), reds(usual, 0, 0, -100)};
+    for (const auto& row : table)
+        for (size_t k = 0; k < edits.size(); ++k) CHECK(near(edits[k], row[0], row[k + 1]));
+    const Adjustment thin = reds(narrow, 0, -100, 0), sharp = reds(hard, 0, -100, 0);
+    CHECK(near(thin, {255, 0, 21}, {146, 109, 112}) && near(thin, {255, 42, 0}, {249, 46, 6}) && near(thin, {255, 21, 0}, {128, 128, 128}) && near(thin, {255, 64, 0}, {255, 64, 0}));
+    CHECK(near(thin, {191, 64, 74}, {133, 121, 122}) && near(reds(wide, 0, -100, 0), {191, 191, 64}, {159, 159, 96}) && near(reds(wide, 0, -100, 0), {191, 64, 191}, {160, 95, 160}));
+    for (const Rgb& c : {Rgb{255, 0, 42}, Rgb{255, 0, 0}, Rgb{255, 42, 0}, Rgb{255, 64, 0}}) CHECK(near(sharp, c, {128, 128, 128}));
+    CHECK(near(sharp, {255, 0, 64}, {255, 0, 64}) && near(sharp, {255, 85, 0}, {255, 85, 0}));
+    // Entre deux lignes de la table, une plage aux bords nets agit encore ; un fondu raide reste un fondu
+    const auto at = [](const std::array<float, 4>& bounds, float degrees) {
+        std::array<HueRange, 6> ranges;
+        for (int i = 0; i < 6; ++i) ranges[static_cast<size_t>(i)] = HueRange::neutral(i);
+        ranges[0] = {0, -100, 0, bounds};
+        const auto t = img::hueRangeTables(ranges, img::SampleType::U8)[1];
+        const float x = degrees / 360 * static_cast<float>(t.size() - 1);
+        const auto i = std::min(static_cast<size_t>(x), t.size() - 2);
+        return t[i] + (t[i + 1] - t[i]) * (x - static_cast<float>(i));
+    };
+    for (const float start : {0.08f, 100.03f})
+        for (const float width : {0.05f, 0.78f, 0.9f}) {
+            const std::array<float, 4> bounds{start, start, start + width, start + width};
+            const HueRange r{0, -100, 0, bounds};
+            int taken = 0;
+            for (int i = 0; i < 2000; ++i)
+                if (const float h = start + static_cast<float>(i) * 0.001f; r.weight8(h) == 1) {
+                    ++taken;
+                    CHECK(at(bounds, h) < -0.999f);
+                }
+            CHECK(taken > 0);
+        }
+    CHECK(at({0, 0.01f, 30, 40}, 0.8f) > -0.5f && std::abs(at({345, 345, 345, 15}, 345.86f) + HueRange{0, 0, 0, {345, 345, 345, 15}}.weight8(345.86f)) < 0.01f);
+    // Les autres profondeurs, non mesurées, gardent la rampe des curseurs
+    const auto spread = [&](img::SampleType sample) {
+        const auto v = run(edits[0], {255, 0, 127}, sample);
+        return v[0] - v[1];
+    };
+    CHECK(spread(img::SampleType::U8) > spread(img::SampleType::U16) + 2);
+}
 // Passe-haut aux petits rayons : un bord et un point donnent les niveaux relevés (PhotoCraft #30321)
 void testHighPassSmallRadius()
 {
@@ -54065,6 +54135,7 @@ static void testFrequencySeparation()
     X(testConvertKeepsOpacity) \
     X(testConvertToLayersDropsTransform) \
     X(testFilterGallery) \
+    X(testHueRangeEdges) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
     X(testExtrudeSideShades) \

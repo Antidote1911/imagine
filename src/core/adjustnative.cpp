@@ -259,7 +259,7 @@ struct HueSat {
     HueSat(const Adjustment& a, Depth depth, bool lab = false) : hue(a.hue), sat(a.saturation / 100.f), light(a.lightness / 100.f), colorize(a.colorize), hdr(depth == SampleType::F32)
     {
         if (a.kind == Adjustment::Kind::Desaturate) hue = light = 0, sat = -1, colorize = false;
-        else if (!colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); })) ranges = hueRangeTables(a.ranges, hdr && !lab);
+        else if (!colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); })) ranges = hueRangeTables(a.ranges, lab ? std::nullopt : depth);
     }
 
     Rgb operator()(const Rgb& c) const

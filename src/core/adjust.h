@@ -31,7 +31,8 @@ struct HueRange {
     std::array<float, 4> bounds{};
     static HueRange neutral(int i); // 0 = rouges … 5 = magentas, étendue par défaut de Photoshop
     bool isNeutral() const { return hue == 0 && saturation == 0 && lightness == 0; }
-    float weight(float degrees) const; // 0..1
+    float weight(float degrees) const; // 0..1, sur la rampe des bornes
+    float weight8(float degrees) const; // dans un document 8 bits, où l'application de référence entre et sort un peu plus loin
     enum class Pick { Center, Add, Subtract };
     void sample(float degrees, Pick mode);
     void slide(int handle, float delta); // 0..3, ou -1 pour déplacer toute la plage
@@ -52,8 +53,8 @@ using CurvePoints = std::vector<std::pair<float, float>>;
 
 // Réglages des six plages selon la teinte (4096 valeurs, 0 à 1 tour) : teinte en degrés, saturation et luminosité en
 // fractions. Là où des plages se recouvrent, leurs saturations ajoutent ce qu'elles changent au facteur, pas leurs
-// valeurs ; en 32 bits (hdr) les valeurs s'ajoutent (PhotoCraft, hue_range_tables).
-std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& ranges, bool hdr);
+// valeurs ; en 32 bits les valeurs s'ajoutent, et en 8 bits les bords sont ceux de weight8 (PhotoCraft, hue_range_tables).
+std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& ranges, std::optional<SampleType> depth);
 
 struct Adjustment {
     enum class Kind { Invert, Desaturate, Posterize, Threshold, BrightnessContrast, Exposure, HueSaturation, Levels, Curves, Vibrance, ColorBalance, BlackWhite, PhotoFilter, ChannelMixer,
