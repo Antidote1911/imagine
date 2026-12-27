@@ -2185,10 +2185,17 @@ void smartBlurOn(FloatImage& px, FloatImage* black, const std::array<float, 4>& 
     const int ri = static_cast<int>(std::ceil(r));
     const int target = quality == 0 ? 4 : quality == 1 ? 7 : 12;
     const int stride = std::max(1, (ri + target - 1) / target);
-    std::vector<std::pair<int, int>> offs;
+    // Sous le pixel, les huit voisins pèsent peu à peu : 3 niveaux à 0,5 px et 7 à 1 px sur de fines rayures (PhotoCraft #31992)
+    const float mix = std::min((r - 0.1f) / 0.9f, 1.0f), beside = mix / (9 - 8 * mix);
+    struct Near {
+        int dx, dy;
+        float weight;
+    };
+    std::vector<Near> offs;
     for (int dy = -ri; dy <= ri; dy += stride)
         for (int dx = -ri; dx <= ri; dx += stride)
-            if (static_cast<float>(dx * dx + dy * dy) <= r * r + 0.5f) offs.emplace_back(dx, dy);
+            if (const float weight = dx == 0 && dy == 0 ? 1 : beside; weight > 0 && static_cast<float>(dx * dx + dy * dy) <= std::max(r * r + 0.5f, 2.0f))
+                offs.push_back({dx, dy, weight});
     const FloatImage src = px, ink = black ? *black : FloatImage();
     // Bords de l'image répétés, comme pour les autres filtres de voisinage (sinon le bord du document serait un contour)
     const auto at = [&](int x, int y) { return (static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4; };
@@ -2219,14 +2226,15 @@ void smartBlurOn(FloatImage& px, FloatImage* black, const std::array<float, 4>& 
             }
             float acc[4] = {}, accInk = 0;
             float count = 0;
-            for (const auto [dx, dy] : offs) {
+            for (const auto& [dx, dy, weight] : offs) {
                 const size_t i = at(x + dx, y + dy);
                 if (differs(i)) continue;
                 const float* q = &src[i];
-                if (k) accInk += ink[i] * q[3];
-                for (int c = 0; c < 3; ++c) acc[c] += q[c] * q[3];
-                acc[3] += q[3];
-                count += 1;
+                const float a = q[3] * weight;
+                if (k) accInk += ink[i] * a;
+                for (int c = 0; c < 3; ++c) acc[c] += q[c] * a;
+                acc[3] += a;
+                count += weight;
             }
             if (count > 0) { // l'alpha pèse les couleurs et reste tel quel (PhotoCraft #31988)
                 for (int c = 0; c < 3; ++c) o[c] = acc[3] > 1e-9f ? acc[c] / acc[3] : 0;

@@ -45799,6 +45799,23 @@ void testNtscColorsMeasured()
     img::ntscColors(beyond, 3, 1);
     CHECK(std::ranges::all_of(beyond, [](float v) { return std::isfinite(v); }));
 }
+
+// Flou optimisé sous le pixel : les fines rayures s'adoucissent peu à peu, les contrastes au-delà du seuil restent (PhotoCraft #31992)
+void testSmartBlurSmallRadius()
+{
+    constexpr int w = 96, h = 16;
+    const img::FloatImage src = greyLevels(w, h, [](int x, int) { return x < 32 ? (x % 4 < 2 ? 100 : 120) : x < 64 ? (x % 4 < 2 ? 100 : 160) : x < 80 ? 0 : 255; });
+    double previous = 100;
+    for (const auto& [radius, expected] : std::vector<std::pair<float, int>>{{0.1f, 100}, {0.25f, -1}, {0.5f, 103}, {0.75f, -1}, {1.0f, 107}, {3.0f, 110}}) {
+        img::FloatImage px = src;
+        img::smartBlur(px, w, h, radius, 25, 0, img::SmartBlurMode::Normal);
+        const auto at = [&](const img::FloatImage& from, int x) { return static_cast<double>(from[static_cast<size_t>(8 * w + x) * 4]) * 255; };
+        CHECK(at(px, 4) >= previous);
+        previous = at(px, 4);
+        for (int x = 4; x < 28 && expected > 0; ++x) CHECK(std::abs(std::lround(at(px, x)) - (x % 4 < 2 ? expected : 220 - expected)) <= 1);
+        for (int x = 36; x < 92; ++x) CHECK(std::lround(at(px, x)) == std::lround(at(src, x)));
+    }
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53801,6 +53818,7 @@ static void testFrequencySeparation()
     X(testFilterGallery) \
     X(testHighPassSmallRadius) \
     X(testNtscColorsMeasured) \
+    X(testSmartBlurSmallRadius) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \
