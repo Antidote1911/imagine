@@ -800,10 +800,11 @@ void MainWindow::setHomeVisible(bool visible)
 
 void MainWindow::refreshHome()
 {
-    if (!home_ || !home_->isVisible()) return;
     const QSettings settings;
     QStringList paths;
     if (prefs_.showHomeRecentFiles) paths = settings.value(QStringLiteral("files/recent")).toStringList().mid(0, prefs_.recentFiles);
+    HomeScreen::keepStored(paths);
+    if (!home_ || !home_->isVisible()) return;
     QHash<QString, QImage> previews;
     // Pour un document ouvert, montrer aussi les modifications qui ne sont pas encore enregistrées.
     for (int i = 0; i < tabs_->count() && !paths.isEmpty(); ++i) {

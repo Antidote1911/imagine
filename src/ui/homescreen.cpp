@@ -25,10 +25,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPromise>
+#include <QSaveFile>
 #include <QScrollArea>
+#include <QSet>
 #include <QSettings>
 #include <QShortcut>
 #include <QStandardItemModel>
+#include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QThreadPool>
 #include <QToolButton>
@@ -225,6 +228,62 @@ QImage diskPreview(const QFileInfo& info)
     QString error;
     if (!Session::readNative(info.filePath(), doc, error)) return {};
     return imageio::filePreview(doc);
+}
+
+// Vignettes gardées d'un démarrage à l'autre, pour ne pas décoder toutes les photos à chaque fois : un petit fichier par
+// chemin, avec la date et la taille du fichier dont elle vient (PhotoCraft #33476)
+constexpr quint32 kStoredMark = 0x494d4756;
+
+QString storedFolder() { return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/recents"); }
+
+QString storedName(const QString& path)
+{
+    quint64 hash = 0xcbf29ce484222325; // FNV-1a
+    for (const char c : path.toUtf8()) hash = (hash ^ static_cast<uchar>(c)) * 0x100000001b3;
+    return QString::number(hash, 16).rightJustified(16, QLatin1Char('0'));
+}
+
+QImage storedPreview(const QFileInfo& info)
+{
+    QFile file(storedFolder() + QLatin1Char('/') + storedName(info.filePath()));
+    if (!file.open(QIODevice::ReadOnly) || file.size() > (1 << 20)) return {};
+    QDataStream in(&file);
+    quint32 mark = 0;
+    QString path;
+    qint64 time = 0, size = 0;
+    QByteArray png;
+    in >> mark;
+    if (mark != kStoredMark) return {};
+    in >> path >> time >> size >> png;
+    if (in.status() != QDataStream::Ok || path != info.filePath() || time != info.lastModified().toMSecsSinceEpoch() || size != info.size()) return {};
+    QBuffer data(&png);
+    data.open(QIODevice::ReadOnly);
+    QImageReader reader(&data, "PNG");
+    const QSize side = reader.size();
+    return side.isEmpty() || side.width() > kSide || side.height() > kSide ? QImage() : reader.read();
+}
+
+// Sans image, celle d'avant part aussi. Ce qui ne peut pas être écrit sera décodé de nouveau.
+void storePreview(const QFileInfo& info, const QImage& image)
+{
+    constexpr QFile::Permissions mine = QFile::ReadOwner | QFile::WriteOwner;
+    const QString folder = storedFolder(), name = folder + QLatin1Char('/') + storedName(info.filePath());
+    if (image.isNull()) {
+        QFile::remove(name);
+        return;
+    }
+    if (!QDir().mkpath(folder)) return;
+    QFile::setPermissions(folder, mine | QFile::ExeOwner);
+    QByteArray png;
+    QBuffer data(&png);
+    data.open(QIODevice::WriteOnly);
+    if (!image.save(&data, "PNG")) return;
+    QSaveFile file(name);
+    if (!file.open(QIODevice::WriteOnly)) return;
+    file.setPermissions(mine);
+    QDataStream out(&file);
+    out << kStoredMark << info.filePath() << info.lastModified().toMSecsSinceEpoch() << info.size() << png;
+    if (out.status() == QDataStream::Ok) file.commit();
 }
 
 struct Preview {
@@ -477,6 +536,16 @@ void HomeScreen::sortRecent()
     files_->sort(0, sort == 2 ? Qt::DescendingOrder : Qt::AscendingOrder);
 }
 
+void HomeScreen::keepStored(const QStringList& paths)
+{
+    QDir folder(storedFolder());
+    if (!folder.exists()) return;
+    QSet<QString> names;
+    for (const QString& path : paths) names.insert(storedName(path));
+    for (const QString& name : folder.entryList(QDir::Files | QDir::Hidden))
+        if (!names.contains(name)) folder.remove(name);
+}
+
 void HomeScreen::setRecent(const QStringList& paths, const QVariantMap& opened, const QHash<QString, QImage>& previews)
 {
     stopPreviews();
@@ -534,7 +603,10 @@ void HomeScreen::setRecent(const QStringList& paths, const QVariantMap& opened, 
             if (file.isFile()) {
                 result.size = file.size();
                 result.created = file.birthTime();
-                if (!previews.contains(path)) result.image = diskPreview(file);
+                if (!previews.contains(path) && (result.image = storedPreview(file)).isNull()) {
+                    result.image = diskPreview(file);
+                    storePreview(file, result.image);
+                }
             }
             job->addResult(std::move(result));
         }

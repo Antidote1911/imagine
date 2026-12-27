@@ -17,6 +17,7 @@ class HomeScreen : public QWidget {
     Q_OBJECT
 public:
     explicit HomeScreen(QWidget* parent = nullptr);
+    static void keepStored(const QStringList& paths); // efface les vignettes gardées des fichiers qui ne sont plus dans la liste
     void setRecent(const QStringList& paths, const QVariantMap& opened, const QHash<QString, QImage>& previews);
     void setHasDocument(bool hasDocument);
 

@@ -101674,6 +101674,50 @@ private slots:
     }
 
     // Sans document ouvert, Ctrl+V fait un document de l'image du presse-papiers
+    // La vignette d'un fichier récent est gardée d'un démarrage à l'autre, tant que le fichier ne change pas, et s'en va avec
+    // lui de la liste (PhotoCraft #33476)
+    void homeStoredPreviews()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("photo.png")), folder = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/recents");
+        QDir(folder).removeRecursively();
+        const auto clean = qScopeGuard([&] { QDir(folder).removeRecursively(); });
+        QImage image(64, 32, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(path));
+        const auto shown = [&] {
+            HomeScreen home;
+            auto* model = home.findChild<QListView*>(QStringLiteral("homeGrid"))->model();
+            home.setRecent({path}, {}, {});
+            if (!QTest::qWaitFor([&] { return model->index(0, 3).data().toString() != QStringLiteral("—"); })) return QColor();
+            return model->index(0, 0).data(Qt::DecorationRole).value<QPixmap>().toImage().pixelColor(5, 5);
+        };
+        QCOMPARE(shown(), QColor(Qt::red));
+        const auto files = QDir(folder).entryInfoList(QDir::Files);
+        QCOMPARE(files.size(), 1);
+        QVERIFY(!(files[0].permissions() & (QFile::ReadGroup | QFile::ReadOther)));
+        QVERIFY(!(QFileInfo(folder).permissions() & (QFile::ReadGroup | QFile::ReadOther)));
+        // Même date et même taille : la photo n'est pas décodée de nouveau
+        const QDateTime time = QFileInfo(path).lastModified();
+        const qint64 size = QFileInfo(path).size();
+        const auto rewrite = [&](const QDateTime& when) {
+            QFile file(path);
+            return file.open(QIODevice::ReadWrite) && file.write(QByteArray(size, 'x')) == size && file.flush() && file.setFileTime(when, QFileDevice::FileModificationTime);
+        };
+        QVERIFY(rewrite(time));
+        QCOMPARE(shown(), QColor(Qt::red));
+        QVERIFY(rewrite(time.addSecs(60))); // changée, et illisible : l'ancienne vignette part
+        shown();
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 0);
+        QVERIFY(image.save(path));
+        shown();
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 1);
+        QSettings().setValue(QStringLiteral("files/recent"), QStringList{path});
+        MainWindow w;
+        w.command(QStringLiteral("file.openRecent.clear"))->trigger();
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 0);
+    }
+
     void homePaste()
     {
         MainWindow w;
