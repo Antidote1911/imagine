@@ -1498,6 +1498,7 @@ public:
     // et résolution finales. La sélection disparaît ; sans « Supprimer les pixels rognés », l'arrière-plan devient un calque
     struct CropOptions {
         bool deletePixels = true, contentAware = false;
+        bool keepSelection = false; // Image › Recadrer : elle suit la nouvelle origine ; l'outil l'enlève (PhotoCraft #30424)
         bool fitArtboard = true; // l'outil adapte le plan de travail unique, Image › Recadrer garde sa taille
         QSize target;          // vide : pas de rééchantillonnage
         double resolution = 0; // 0 : inchangée

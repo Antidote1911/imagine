@@ -6485,6 +6485,13 @@ QString Session::contentAwareCropRefusal() const
 void Session::cropFrame(const img::CropFrame& frame, const CropOptions& o)
 {
     const QSize before = docRect().size();
+    img::Mask kept;
+    if (o.keepSelection && doc_.hasSelection()) {
+        const img::Rect r = frame.rounded();
+        std::vector<uint8_t> bytes(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+        for (int y = 0; y < r.h; ++y) doc_.selection().readRow(r.y + y, r.x, r.w, bytes.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w));
+        kept = img::Mask::fromBytes(r.w, r.h, bytes.data(), r.w);
+    }
     // Seul un plan unique couvrant le canevas entier suit le cadre, même incliné (PhotoCraft #8111).
     // Les autres gardent la géométrie calculée par la rotation et le déplacement de l'origine.
     int board = -1;
@@ -6508,6 +6515,7 @@ void Session::cropFrame(const img::CropFrame& frame, const CropOptions& o)
     const QSize cut = docRect().size(), size = o.target.isEmpty() ? cut : o.target;
     if (size != cut) img::resizeDocument(doc_, size.width(), size.height(), doc_.color.format.mode == img::ColorMode::Indexed ? img::Resample::Nearest : o.resample);
     if (o.resolution > 0) doc_.resolution = o.resolution;
+    if (!kept.empty()) doc_.setSelection(std::move(kept));
     mapSamplers([&](QPoint p) {
         const img::PointF q = done.map.map(p.x() + 0.5, p.y() + 0.5);
         return QPoint(static_cast<int>(std::floor(q.x * size.width() / cut.width())), static_cast<int>(std::floor(q.y * size.height() / cut.height())));

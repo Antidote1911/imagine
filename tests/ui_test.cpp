@@ -18933,6 +18933,22 @@ private slots:
         QCOMPARE(s->history().index(), painted + 2);
     }
 
+    // Image › Recadrer garde la sélection, à la nouvelle origine (PhotoCraft #30424)
+    void cropKeepsSelection()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(200, 100, true)->session();
+        s->combineSelection(img::Mask::ellipse(200, 100, 10, 10, 110, 70, true), img::Mask::Op::Replace, QStringLiteral("Essai"));
+        w.command(QStringLiteral("image.crop"))->trigger();
+        QCOMPARE(s->docRect().size(), QSize(100, 60));
+        QVERIFY(s->doc().hasSelection());
+        QVERIFY(s->doc().selection().at(50, 30) == 255 && s->doc().selection().at(0, 0) == 0);
+        s->undo();
+        QVERIFY(s->doc().hasSelection() && s->doc().selection().at(60, 40) == 255);
+        s->setUnsaved(false);
+    }
+
     // Supprimer les calques masqués : le calque actif et la sélection restent, sinon un calque choisi qui reste (PhotoCraft #30500)
     void deleteHiddenKeepsChoice()
     {

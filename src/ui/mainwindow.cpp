@@ -15470,6 +15470,7 @@ void MainWindow::cropToSelection()
     const img::Rect b = s->doc().selection().bounds();
     Session::CropOptions o;
     o.fitArtboard = false;
+    o.keepSelection = true;
     o.fill = s->docColor(toRgba8(tools_.background));
     s->cropFrame({double(b.x), double(b.y), double(b.right()), double(b.bottom())}, o);
 }
