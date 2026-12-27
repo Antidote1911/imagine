@@ -16544,7 +16544,10 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("file.export.artboardsToFiles")]->setEnabled(boards);
         commands_[QStringLiteral("file.export.layerCompsToFiles")]->setEnabled(d && !d->comps.list.empty());
         commands_[QStringLiteral("file.export.artboardsToPdf")]->setEnabled(boards);
-        commands_[QStringLiteral("view.fitArtboardOnScreen")]->setEnabled(d && img::artboardOf(*d, d->active()) >= 0);
+        // Ajuster à l'écran : grisé sans cible, un calque choisi ou un plan qui en tient un (PhotoCraft #32389)
+        const std::vector<int> chosen = d ? d->selectedLayers() : std::vector<int>();
+        commands_[QStringLiteral("view.fitArtboardOnScreen")]->setEnabled(std::ranges::any_of(chosen, [&](int i) { return img::artboardOf(*d, i) >= 0; }));
+        commands_[QStringLiteral("view.fitLayersOnScreen")]->setEnabled(!chosen.empty());
         commands_[QStringLiteral("view.clearSelectedArtboardGuides")]->setEnabled(
             d && img::withoutArtboardGuides(*d, img::artboardOf(*d, d->active())).size() != d->guides.size());
     }

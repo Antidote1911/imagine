@@ -41346,6 +41346,14 @@ private slots:
         s->deselect();
         w.command(QStringLiteral("view.fitLayersOnScreen"))->trigger();
         QVERIFY(canvas->zoom() > 10);
+        // Grisé sans calque choisi (PhotoCraft #32389)
+        {
+            const int layer = s->doc().active();
+            s->deselectLayers();
+            QTRY_VERIFY(!w.command(QStringLiteral("view.fitLayersOnScreen"))->isEnabled());
+            s->setActiveLayer(layer);
+            QTRY_VERIFY(w.command(QStringLiteral("view.fitLayersOnScreen"))->isEnabled());
+        }
         // Afficher › Grille de pixels, Contours de la sélection, Contours du calque : des cases à cocher
         for (const char* id : {"view.show.pixelGrid", "view.show.selectionEdges", "view.show.layerEdges"}) {
             QAction* a = w.command(QLatin1String(id));
