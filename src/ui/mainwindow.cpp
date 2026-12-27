@@ -16266,6 +16266,19 @@ void MainWindow::updateActions()
             commands_[QLatin1String(id)]->setEnabled(false);
             lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
         }
+    // Solarisation : pas en couleurs Lab, où elle plierait a et b, sauf sur un masque ou une couche alpha (PhotoCraft #30264)
+    if (s && s->doc().color.format.mode == img::ColorMode::Lab && !s->grayTarget()) {
+        const QString id = QStringLiteral("filter.stylize.solarize");
+        commands_[id]->setEnabled(false);
+        lastRefused |= lastFilter_ && lastFilterCommand_ == id && lastFilter_->name == lastFilterName_;
+    }
+    // Point de fuite : ni RVB 32 bits, ni CMJN ou Lab 8 bits, ni Couleurs indexées (PhotoCraft #32371)
+    if (s) {
+        const img::PixelFormat f = s->doc().color.format;
+        if (f.mode == img::ColorMode::Indexed || (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32) ||
+            ((f.mode == img::ColorMode::Cmyk || f.mode == img::ColorMode::Lab) && f.sample == img::SampleType::U8))
+            commands_[QStringLiteral("filter.vanishingPoint")]->setEnabled(false);
+    }
     // Le développement RAW ne prend que le RVB et le gris ; dit avant de proposer de pixelliser un texte (PhotoCraft #27219)
     const bool rawMode = s && (s->doc().color.format.mode == img::ColorMode::Rgb || s->doc().color.format.mode == img::ColorMode::Grayscale);
     commands_[QStringLiteral("filter.cameraRaw")]->setEnabled(rawMode);

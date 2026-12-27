@@ -33909,6 +33909,18 @@ private slots:
             QTRY_VERIFY2(on("select.modify.border"), at);
             for (const char* id : {"select.subject", "select.sky"}) QVERIFY2(on(id) == (mode != M::Indexed && mode != M::Bitmap), at);
             for (const char* id : {"select.grow", "select.similar"}) QVERIFY2(on(id) == (mode != M::Bitmap), at);
+            // Point de fuite (PhotoCraft #32371) ; Solarisation en Lab, sauf sur un masque (#30264)
+            if (mode != M::Grayscale && mode != M::Bitmap) QVERIFY2(on("filter.vanishingPoint") == (mode == M::Rgb && depth == D::U8), at);
+            if (mode == M::Rgb && depth == D::U8) {
+                w.command(QStringLiteral("filter.stylize.solarize"))->trigger();
+                QTRY_VERIFY(on("filter.lastFilter"));
+            }
+            if (mode == M::Lab) {
+                QVERIFY(!on("filter.stylize.solarize") && !on("filter.lastFilter"));
+                w.command(QStringLiteral("select.deselect"))->trigger();
+                w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+                QTRY_VERIFY(on("filter.stylize.solarize") && on("filter.lastFilter"));
+            }
         }
     }
 
@@ -92411,6 +92423,10 @@ private slots:
                 }
                 if (m.mode == ColorMode::Rgb && m.sample == SampleType::F32 && (QLatin1String(f.id) == QLatin1String("filter.sharpen.sharpenEdges") || QLatin1String(f.id) == QLatin1String("filter.noise.despeckle"))) {
                     QVERIFY(action && !action->isEnabled()); // PhotoCraft #30251, #30194
+                    continue;
+                }
+                if (m.mode == ColorMode::Lab && QLatin1String(f.id) == QLatin1String("filter.stylize.solarize")) {
+                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30264
                     continue;
                 }
                 QVERIFY2(action && action->isEnabled(), f.id);
