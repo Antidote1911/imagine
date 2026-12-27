@@ -692,6 +692,8 @@ struct ToolState {
     std::array<Colors, 4> asideColors{Colors{Qt::black, Qt::white}, Colors{Qt::white, Qt::black}, Colors{Qt::white, Qt::black}, Colors{Qt::black, Qt::white}};
     Colors pairColors(ColorPair pair) const { return pair == colorPair ? Colors{foreground, background} : asideColors[static_cast<size_t>(pair)]; }
     void setPairColors(ColorPair pair, const Colors& colors);
+    const Picks& pairPicks(ColorPair pair) const { return pair == colorPair ? picks : asidePicks[static_cast<size_t>(pair)]; }
+    Picks& pairPicks(ColorPair pair) { return pair == colorPair ? picks : asidePicks[static_cast<size_t>(pair)]; }
     bool showColorPair(ColorPair pair); // faux : elle y était déjà
     void resetColors();                 // touche D : noir et blanc ; blanc et noir pour un masque ou une couche
     bool zoomOut = false; // outil Zoom : mode zoom arrière

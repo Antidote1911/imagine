@@ -924,7 +924,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Pinceau mélangeur** : une sélection à bord flou dose le trait entier, et un flux faible reste précis en 8 bits.
 - **Pinceau mélangeur** : sa charge s'épuise avec le chemin parcouru, même en revenant sur place.
 - Dans un document Lab ou CMJN, **Remplir** écrit exactement les valeurs Lab ou CMJN choisies pour la couleur de premier plan ou
-  d'arrière-plan.
+  d'arrière-plan. Ces valeurs reviennent à la session suivante.
 - Dans le nom d'un calque, Tab passe au calque suivant et Maj+Tab au précédent.
 - Le menu du panneau Propriétés d'un calque Filtre photo rétablit ses réglages de départ.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas

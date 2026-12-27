@@ -854,7 +854,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A tool preset set with a tool unknown to Imagine loads without that tool, and a message names it.
 - **Mixer Brush**: a soft-edged selection weighs the whole stroke, and a low flow stays accurate in 8 bits.
 - **Mixer Brush**: its load runs out along the path you walk, even when you go back and forth in place.
-- In a Lab or CMYK document, **Fill** writes the exact Lab or CMYK values picked for the foreground or background color.
+- In a Lab or CMYK document, **Fill** writes the exact Lab or CMYK values picked for the foreground or background color. These values come back in the next session.
 - In a layer's name, Tab moves to the next layer and Shift+Tab to the previous one.
 - The Properties panel menu of a Photo Filter layer restores its starting settings.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button

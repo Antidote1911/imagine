@@ -4654,6 +4654,38 @@ private slots:
         QCOMPARE(back.retouchStrength, .12);
     }
 
+    // Les encres et les valeurs Lab choisies reviennent à la session suivante, chacune à sa couleur
+    void pickedInksComeBack()
+    {
+        using Pair = ToolState::ColorPair;
+        QTemporaryDir directory;
+        QSettings prefs(directory.filePath(QStringLiteral("tools.ini")), QSettings::IniFormat);
+        ToolState t;
+        t.foreground = QColor::fromRgbF(0.2003f, 0.4001f, 0.6004f); // plus fin que ce que garde son nom
+        t.background = QColor(90, 80, 70);
+        t.picks[0] = ToolState::PickedValues{t.foreground, img::ColorMode::Cmyk, {0.8f, 0.3f, 0.1f, 0.2f}};
+        t.picks[1] = ToolState::PickedValues{QColor(1, 2, 3), img::ColorMode::Lab, {0.5f, 0.5f, 0.5f}}; // la couleur a changé depuis
+        t.setPairColors(Pair::Mask, {QColor(10, 10, 10), QColor(200, 200, 200)});
+        t.pairPicks(Pair::Mask)[1] = ToolState::PickedValues{QColor(200, 200, 200), img::ColorMode::Lab, {0.75f, 0.5f, 0.25f}};
+        saveToolSettings(prefs, t);
+        ToolState back;
+        loadToolSettings(prefs, back);
+        const auto inks = back.pickedValues(false, img::ColorMode::Cmyk);
+        QVERIFY(inks);
+        QCOMPARE(*inks, (std::array<float, 4>{0.8f, 0.3f, 0.1f, 0.2f}));
+        QVERIFY(!back.pickedValues(false, img::ColorMode::Lab) && !back.picks[1]);
+        QVERIFY(back.showColorPair(Pair::Mask));
+        QVERIFY(!back.pickedValues(false, img::ColorMode::Lab));
+        QCOMPARE(back.pickedValues(true, img::ColorMode::Lab).value_or(std::array<float, 4>{}), (std::array<float, 4>{0.75f, 0.5f, 0.25f, 0}));
+        // Une valeur abîmée ne compte pas ; une couleur sans valeurs efface celles d'avant
+        prefs.setValue(QStringLiteral("tools/foregroundPick"), QVariantList{QStringLiteral("cmyk"), 0.1, 7.0, 0.1, 0.1});
+        loadToolSettings(prefs, back);
+        QVERIFY(!back.pairPicks(Pair::Pixels)[0]);
+        t.picks = {};
+        saveToolSettings(prefs, t);
+        QVERIFY(!prefs.contains(QStringLiteral("tools/foregroundPick")));
+    }
+
     void brushNewLayer()
     {
         MainWindow w;

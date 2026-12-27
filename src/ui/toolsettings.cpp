@@ -644,6 +644,16 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     light(QStringLiteral("backgroundLight"), pixelColors[1]);
     light(QStringLiteral("maskForegroundLight"), maskColors[0]);
     light(QStringLiteral("maskBackgroundLight"), maskColors[1]);
+    // Et ses encres ou ses valeurs Lab, tant que la couleur est encore celle qu'elles ont donnée
+    const auto pick = [&](const QString& key, const QColor& c, const std::optional<ToolState::PickedValues>& p) {
+        if (!p || p->shown != c) return settings.remove(key);
+        settings.setValue(key, QVariantList{p->mode == img::ColorMode::Cmyk ? QStringLiteral("cmyk") : QStringLiteral("lab"), double(p->v[0]), double(p->v[1]), double(p->v[2]), double(p->v[3])});
+    };
+    const auto pixelPicks = t.pairPicks(ToolState::ColorPair::Pixels), maskPicks = t.pairPicks(ToolState::ColorPair::Mask);
+    pick(QStringLiteral("foregroundPick"), pixelColors[0], pixelPicks[0]);
+    pick(QStringLiteral("backgroundPick"), pixelColors[1], pixelPicks[1]);
+    pick(QStringLiteral("maskForegroundPick"), maskColors[0], maskPicks[0]);
+    pick(QStringLiteral("maskBackgroundPick"), maskColors[1], maskPicks[1]);
     settings.setValue(QStringLiteral("brush"), brushToMap(t.brush));
     settings.setValue(QStringLiteral("pencil"), brushToMap(t.pencil));
     settings.setValue(QStringLiteral("eraser"), brushToMap(t.eraser));
@@ -723,8 +733,23 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     light("backgroundLight", pixelColors[1]);
     light("maskForegroundLight", maskColors[0]);
     light("maskBackgroundLight", maskColors[1]);
+    // La couleur relue, arrondie en l'écrivant, est celle que ces valeurs montrent
+    const auto pick = [&](const char* key, const QColor& c) -> std::optional<ToolState::PickedValues> {
+        const QVariantList v = value(key).toList();
+        if (v.size() != 5) return std::nullopt;
+        const QString mode = v[0].toString();
+        if (mode != QLatin1String("cmyk") && mode != QLatin1String("lab")) return std::nullopt;
+        ToolState::PickedValues out{c, mode == QLatin1String("cmyk") ? img::ColorMode::Cmyk : img::ColorMode::Lab};
+        for (size_t i = 0; i < 4; ++i) {
+            out.v[i] = v[static_cast<qsizetype>(i + 1)].toFloat();
+            if (!(out.v[i] >= 0 && out.v[i] <= 1)) return std::nullopt;
+        }
+        return out;
+    };
     t.setPairColors(ToolState::ColorPair::Pixels, pixelColors);
     t.setPairColors(ToolState::ColorPair::Mask, maskColors);
+    t.pairPicks(ToolState::ColorPair::Pixels) = {pick("foregroundPick", pixelColors[0]), pick("backgroundPick", pixelColors[1])};
+    t.pairPicks(ToolState::ColorPair::Mask) = {pick("maskForegroundPick", maskColors[0]), pick("maskBackgroundPick", maskColors[1])};
     brush("brush", t.brush, {});
     brush("pencil", t.pencil, {.size = 1, .hardness = 1, .aliased = true});
     brush("eraser", t.eraser, {.smoothing = {.amount = 0}});
