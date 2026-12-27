@@ -10503,13 +10503,18 @@ static void testGeometry()
         d.layer(1).style = std::make_shared<const LayerStyle>(style);
         d.layer(1).shape = true;
         d.layer(1).stroke.emplace().width = 4;
+        // Le contour progressif d'un masque suit l'échelle, avec ou sans les styles (PhotoCraft #33667)
+        d.layer(1).mask.emplace().feather = 6;
+        d.layer(1).vmask.emplace().feather = 400;
         resizeDocument(d, 200, 150, Resample::Nearest, scale);
+        CHECK(d.layer(1).mask->feather == 3 && d.layer(1).vmask->feather == 200);
         const auto& fx = d.layer(1).style->items;
         CHECK(d.layer(1).stroke->width == 2);
         CHECK(fx[0].size == (scale ? 10 : 20) && fx[0].patternScale == (scale ? 2.5f : 5.f));
         CHECK(fx[1].distance == (scale ? 3.5f : 7.f) && fx[1].size == (scale ? 1.5f : 3.f));
         resizeDocument(d, 2000, 1500, Resample::Nearest, scale);
         CHECK(d.layer(1).style->items[0].patternScale == (scale ? 10.f : 5.f)); // de 1 à 1000 %
+        CHECK(d.layer(1).mask->feather == 30 && d.layer(1).vmask->feather == 1000);
     }
     {
         // Mise à l'échelle des effets… : arrondi au pixel, plages des champs, 100 % sans effet (#14989)

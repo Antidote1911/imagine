@@ -902,6 +902,10 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
         if (l.shape && l.stroke) l.stroke->width *= k;
         if (scaleStyles && l.style) l.style = std::make_shared<const LayerStyle>(scaleStyle(*l.style, k));
         resize(l, method, true);
+        // Le contour progressif se dessine en pixels du document : il suit l'échelle, dans la plage du panneau (PhotoCraft #33667)
+        const auto soften = [k](float& feather) { feather = std::clamp(feather * k, 0.f, 1000.f); };
+        if (l.mask) l.mask->each([&](LayerMask& m) { soften(m.feather); });
+        if (l.vmask) soften(l.vmask->feather);
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
         throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire
     }
@@ -968,10 +972,11 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
         // Les réglages spatiaux, effets et contours progressifs lisent aussi les voisins.
         int margin = doc.styleMargin();
         if (scaleStyles) margin = static_cast<int>(std::ceil(margin * std::max(1.0, (double(width) / doc.width() + double(height) / doc.height()) / 2)));
+        const float k = static_cast<float>((double(width) / doc.width() + double(height) / doc.height()) / 2);
         for (const Layer& l : doc.layers())
             if (l.mask)
                 l.mask->each([&](const LayerMask& m) {
-                    if (m.enabled && m.feather > 0) margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(m.feather)))));
+                    if (m.enabled && m.feather > 0) margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(std::min(m.feather * k, 1000.f))))));
                 });
         const int reach = doc.filterMargin(-1, true);
         margin += reach >= std::max(doc.width(), doc.height()) ? std::max(width, height) : std::max(0, reach);
