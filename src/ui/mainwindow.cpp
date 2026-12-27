@@ -10964,6 +10964,7 @@ void MainWindow::chooseToolPreset(int index)
     const QString missing = applyToolOptions(tools_, p.tool, p.options);
     if (newText) canvas->holdTextPreset();
     tools_.toolPreset = p.name;
+    tools_.toolPresetId = p.id;
     if (p.color) {
         tools_.foreground = *p.color;
         colorsChanged();
@@ -11283,9 +11284,8 @@ void MainWindow::dropOtherToolPreset()
 {
     if (tools_.toolPreset.isEmpty()) return;
     const Tool chosen = heldTool_ ? heldTool_->previous : tools_.penTool.value_or(tools_.tool);
-    const auto& presets = ToolPresetLibrary::instance().presets();
-    const auto at = std::ranges::find(presets, tools_.toolPreset, &ToolPreset::name);
-    if (at == presets.end() || at->tool == chosen) return;
+    const ToolPreset* preset = ToolPresetLibrary::instance().find(tools_.toolPresetId);
+    if (!preset || preset->tool == chosen) return;
     tools_.toolPreset.clear();
     if (toolPresetsPanel_) toolPresetsPanel_->mark();
 }

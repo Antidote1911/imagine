@@ -1078,6 +1078,7 @@ struct ToolState {
     }
     // Outil prédéfini choisi en dernier, que ses listes surlignent ; une autre forme de pinceau l'efface (PhotoCraft #25428)
     QString toolPreset;
+    quint64 toolPresetId = 0; // son numéro dans la bibliothèque (ToolPreset::id) ; ne sert que si toolPreset n'est pas vide
     void takeStampPattern(const std::string& key); // le motif de la bibliothèque de cet identifiant ou de ce nom, s'il y est encore
     void pickBrushPreset(const img::BrushPreset& preset, int rank = 0)
     {

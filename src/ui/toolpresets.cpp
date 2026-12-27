@@ -652,17 +652,34 @@ ToolPresetLibrary::ToolPresetLibrary()
     sorted_ = settings.value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
     // Une liste enregistrée vide est le choix de l'utilisateur. Seule l'absence de liste donne le jeu de départ.
     presets_ = settings.contains(QStringLiteral("toolPresets/list")) ? readToolPresets(settings) : defaults();
+    for (ToolPreset& p : presets_) p.id = ++lastId_;
     sort();
+}
+
+const ToolPreset* ToolPresetLibrary::find(quint64 id) const
+{
+    const auto at = std::ranges::find(presets_, id, &ToolPreset::id);
+    return id && at != presets_.end() ? &*at : nullptr;
 }
 
 int ToolPresetLibrary::migrateFrom(QSettings& other)
 {
-    // Liste à plat : un outil prédéfini dont le nom manque (règle de PhotoCraft)
+    // Chacun d'ici tient lieu d'un seul de l'autre liste, de même nom et de même outil : d'abord aux mêmes options, puis
+    // aux autres. Le reste s'ajoute, même deux du même nom (PhotoCraft #28405)
+    std::vector<ToolPreset> next = readToolPresets(other);
+    std::vector<bool> taken(presets_.size()), held(next.size());
+    for (const bool sameOptions : {true, false})
+        for (size_t i = 0; i < next.size(); ++i)
+            for (size_t k = 0; !held[i] && k < taken.size(); ++k) {
+                const ToolPreset& e = presets_[k];
+                if (taken[k] || e.name != next[i].name || e.tool != next[i].tool || (sameOptions && e.options != next[i].options)) continue;
+                taken[k] = held[i] = true;
+            }
     int added = 0;
-    for (ToolPreset& p : readToolPresets(other)) {
-        if (presets_.size() >= MaxPresets) break;
-        if (std::any_of(presets_.begin(), presets_.end(), [&](const ToolPreset& e) { return e.name == p.name; })) continue;
-        presets_.push_back(std::move(p));
+    for (size_t i = 0; i < next.size() && presets_.size() < MaxPresets; ++i) {
+        if (held[i]) continue;
+        next[i].id = ++lastId_;
+        presets_.push_back(std::move(next[i]));
         ++added;
     }
     if (added) {
@@ -689,6 +706,7 @@ void ToolPresetLibrary::save() const
 void ToolPresetLibrary::add(ToolPreset preset)
 {
     if (presets_.size() >= MaxPresets) return;
+    preset.id = ++lastId_;
     presets_.push_back(std::move(preset));
     sort();
     save();
@@ -874,7 +892,7 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         const int index = item->data(Qt::UserRole).toInt();
         const auto& presets = ToolPresetLibrary::instance().presets();
         if (index < 0 || index >= static_cast<int>(presets.size()) || presets[static_cast<size_t>(index)].name == item->text()) return;
-        if (tools_->toolPreset == presets[static_cast<size_t>(index)].name) tools_->toolPreset = item->text();
+        if (!tools_->toolPreset.isEmpty() && tools_->toolPresetId == presets[static_cast<size_t>(index)].id) tools_->toolPreset = item->text();
         ToolPresetLibrary::instance().rename(index, item->text());
     });
     if (!compact) {
@@ -1036,7 +1054,7 @@ void ToolPresetList::fillMenu(QMenu& menu)
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Nom de l'outil prédéfini"), tr("Nom :"), QLineEdit::Normal, item->text(), &ok).trimmed();
         if (!ok || name.isEmpty() || name == item->text()) return;
-        if (tools_->toolPreset == item->text()) tools_->toolPreset = name;
+        if (!tools_->toolPreset.isEmpty() && tools_->toolPresetId == ToolPresetLibrary::instance().presets()[static_cast<size_t>(index)].id) tools_->toolPreset = name;
         ToolPresetLibrary::instance().rename(index, name);
     });
     menu.addSeparator();
@@ -1107,16 +1125,18 @@ void ToolPresetList::refresh()
         item->setFlags(item->flags() | Qt::ItemIsEditable);
     }
     delete_->setEnabled(list_->count() > 0);
-    marked_.clear();
+    marked_ = 0;
     mark();
 }
 
 void ToolPresetList::mark()
 {
-    if (marked_ == tools_->toolPreset) return;
-    marked_ = tools_->toolPreset;
-    const QListWidgetItem* now = list_->currentItem();
-    if (now && now->text() == marked_) return; // deux outils prédéfinis peuvent porter le même nom
-    const auto found = marked_.isEmpty() ? QList<QListWidgetItem*>() : list_->findItems(marked_, Qt::MatchExactly | Qt::MatchCaseSensitive);
-    list_->setCurrentItem(found.isEmpty() ? nullptr : found.first());
+    // Par son numéro, pas par son nom : deux outils prédéfinis peuvent porter le même (PhotoCraft #28405)
+    const quint64 id = tools_->toolPreset.isEmpty() ? 0 : tools_->toolPresetId;
+    if (marked_ == id) return;
+    marked_ = id;
+    const auto& presets = ToolPresetLibrary::instance().presets();
+    for (int i = 0; id && i < list_->count(); ++i)
+        if (presets[static_cast<size_t>(list_->item(i)->data(Qt::UserRole).toInt())].id == id) return list_->setCurrentRow(i);
+    list_->setCurrentItem(nullptr);
 }

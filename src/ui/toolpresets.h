@@ -24,6 +24,8 @@ struct ToolPreset {
     QVariantMap options;           // d'après captureToolOptions()
     std::optional<QColor> color;   // « Inclure la couleur »
     QByteArray sourceOptions{};    // options du fichier PhotoCraft, y compris celles qu'Imagine ne règle pas
+    quint64 id = 0;                // donné par la bibliothèque pour la séance : deux outils prédéfinis peuvent porter le même nom
+    bool same(const ToolPreset& o) const { return name == o.name && tool == o.tool && options == o.options && color == o.color && sourceOptions == o.sourceOptions; }
 };
 
 // Options d'un outil (forme et réglages de sa barre d'options que garde Imagine)
@@ -44,6 +46,7 @@ class ToolPresetLibrary : public QObject {
 public:
     static ToolPresetLibrary& instance();
     const std::vector<ToolPreset>& presets() const { return presets_; }
+    const ToolPreset* find(quint64 id) const;
     void add(ToolPreset preset);
     void remove(int index);
     void rename(int index, const QString& name);
@@ -76,6 +79,7 @@ private:
     bool installSet(std::vector<ToolPreset> next, Mode mode, QString& error);
     void sort();
     bool sorted_ = false;
+    quint64 lastId_ = 0;
     void save() const;
     std::vector<ToolPreset> presets_;
 };
@@ -112,5 +116,5 @@ private:
     QListWidget* list_ = nullptr;
     QCheckBox* currentOnly_ = nullptr;
     QToolButton* delete_ = nullptr;
-    QString marked_;
+    quint64 marked_ = 0;
 };

@@ -10869,10 +10869,58 @@ private slots:
                  QStringLiteral("fixedRatio"));
         QVERIFY2(lib.loadSet(base, Mode::Append, error), qPrintable(error));
         QCOMPARE(lib.presets().size(), size_t(42));
-        QCOMPARE(lib.presets()[21].name, lib.presets()[0].name + QStringLiteral(" 2"));
         for (size_t i = 0; i < 21; ++i) {
+            QCOMPARE(lib.presets()[i].name, lib.presets()[i + 21].name); // un jeu ajouté garde ses noms (PhotoCraft #28405)
             QCOMPARE(lib.presets()[i].tool, lib.presets()[i + 21].tool);
             QCOMPARE(lib.presets()[i].options, lib.presets()[i + 21].options);
+        }
+        {
+            // Le nom d'origine d'un outil que PhotoCraft enregistre sous un autre, pour ses anciennes versions
+            const auto marked = dir.filePath(QStringLiteral("Marque.pcpresets"));
+            QFile f(marked);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"format":"photocraft-presets","version":1,"toolPresets":[{"name":"Encre","tool":"brush","options":{}},)"
+                    R"({"name":"Encre 2","tool":"brush","options":{"sameNamePreset":{"name":"Encre","as":"Encre 2"}}},)"
+                    R"({"name":"Autre","tool":"brush","options":{"sameNamePreset":{"name":"Encre","as":"Encre 3"}}}]})");
+            f.close();
+            QVERIFY2(lib.loadSet(marked, Mode::Replace, error), qPrintable(error));
+            QCOMPARE(lib.presets().size(), size_t(3));
+            QCOMPARE(lib.presets()[1].name, QStringLiteral("Encre"));
+            QVERIFY(!lib.presets()[1].sourceOptions.contains("sameNamePreset"));
+            QCOMPARE(lib.presets()[2].name, QStringLiteral("Autre")); // renommé depuis : il garde son nouveau nom
+        }
+        {
+            // Deux outils prédéfinis du même nom : le choisi, et lui seul, est surligné, renommé, puis supprimé
+            clear();
+            ToolState t;
+            t.tool = Tool::Brush;
+            ToolPresetList panel(&t, false);
+            for (int size : {10, 80, 30}) lib.add({QStringLiteral("Encre"), Tool::Brush, {{"brush", QVariantMap{{"size", size}}}}, {}});
+            const auto sizes = [&] {
+                QList<int> all;
+                for (const auto& p : lib.presets()) all << p.options.value("brush").toMap().value("size").toInt();
+                return all;
+            };
+            t.toolPreset = QStringLiteral("Encre");
+            t.toolPresetId = lib.presets()[1].id;
+            panel.mark();
+            QCOMPARE(panel.list()->currentRow(), 1);
+            lib.add({QStringLiteral("Autre"), Tool::Eraser, {}, {}}); // la liste est refaite
+            QCOMPARE(panel.list()->currentRow(), 1);
+            lib.remove(0);
+            QCOMPARE(panel.list()->currentRow(), 0);
+            const auto saved = lib.savedSets();
+            const auto twin = dir.filePath(QStringLiteral("Jumeaux.pcpresets"));
+            QVERIFY2(lib.saveSet(twin, error), qPrintable(error));
+            QVERIFY2(lib.loadSet(twin, Mode::Append, error), qPrintable(error));
+            QSettings().setValue(QStringLiteral("toolPresets/sets"), saved); // la liste des jeux enregistrés est contrôlée plus bas
+            QCOMPARE(panel.list()->count(), 6);
+            QCOMPARE(panel.list()->currentRow(), 0);
+            QCOMPARE(lib.presets()[3].name, QStringLiteral("Encre"));
+            for (int i = 0; i < 3; ++i) lib.remove(3);
+            panel.findChild<QToolButton*>(QStringLiteral("toolPresetDelete"))->click();
+            QCOMPARE(sizes(), QList<int>({30, 0}));
+            QCOMPARE(panel.list()->currentRow(), -1); // l'autre « Encre » n'a pas été choisi
         }
         clear();
         ToolState t;
@@ -84501,7 +84549,13 @@ private slots:
             styles << QVariantMap{{QStringLiteral("name"), QStringLiteral("Styles migrés")}, {QStringLiteral("items"), QStringList{}}};
             other.setValue(QStringLiteral("styles/groups"), styles);
             toolName = QStringLiteral("Outil migré %1").arg(QDateTime::currentMSecsSinceEpoch());
-            other.setValue(QStringLiteral("toolPresets/list"), QVariantList{QVariantMap{{QStringLiteral("name"), toolName}, {QStringLiteral("tool"), static_cast<int>(Tool::Brush)}}});
+            // Deux du même nom : un seul est déjà ici, avec ses options (PhotoCraft #28405)
+            const auto row = [&](int size) {
+                return QVariantMap{{QStringLiteral("name"), toolName}, {QStringLiteral("tool"), static_cast<int>(Tool::Brush)},
+                                   {QStringLiteral("options"), QVariantMap{{QStringLiteral("essai"), size}}}};
+            };
+            other.setValue(QStringLiteral("toolPresets/list"), QVariantList{row(80), row(20)});
+            ToolPresetLibrary::instance().add({toolName, Tool::Brush, {{QStringLiteral("essai"), 20}}, {}});
         }
         MainWindow w;
         w.migratePresetsPath_ = path;
@@ -84523,8 +84577,13 @@ private slots:
         run();
         QCOMPARE(w.lastMigration_, (std::array<int, 4>{0, 0, 0, 0}));
         const auto& tools = ToolPresetLibrary::instance().presets();
-        for (size_t i = 0; i < tools.size(); ++i)
-            if (tools[i].name == toolName) ToolPresetLibrary::instance().remove(static_cast<int>(i));
+        QList<int> migrated;
+        for (size_t i = tools.size(); i-- > 0;)
+            if (tools[i].name == toolName) {
+                migrated.prepend(tools[i].options.value(QStringLiteral("essai")).toInt());
+                ToolPresetLibrary::instance().remove(static_cast<int>(i));
+            }
+        QCOMPARE(migrated, QList<int>({20, 80}));
         ShapeLibrary::instance().reset();
         StyleLibrary::instance().resetForTests();
         QFile::remove(path);

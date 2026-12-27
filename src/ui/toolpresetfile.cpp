@@ -2,7 +2,6 @@
 #include "toolpresets.h"
 #include "toolcatalog.h"
 #include "toolsettings.h"
-#include "presetnames.h"
 #include "preferences.h"
 
 #include <QFile>
@@ -11,7 +10,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
-#include <QSet>
 #include <QSettings>
 #include <QtEndian>
 
@@ -570,6 +568,9 @@ bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error, 
         const auto id = row.value("tool").toString();
         const auto it = std::ranges::find_if(catalogTools, [key = toolKey(id)](const CatalogTool& tool) { return key == toolKey(QString::fromLatin1(tool.id)); });
         auto options = row.value("options").toObject();
+        // Un PhotoCraft récent garde ses préférences ainsi pour les anciens, qui refusaient deux fois le même nom (#28405)
+        if (const auto mark = options.take("sameNamePreset").toObject(); mark.value("as").toString() == row.value("name").toString() && mark.value("name").isString())
+            p.name = mark.value("name").toString().trimmed();
         if (p.name.isEmpty() || p.name.toUcs4().size() > 255 || id.trimmed().isEmpty() || !row.value("options").isObject()) {
             error = tr("L'outil prédéfini n° %1 est invalide ou inconnu.").arg(number);
             return false;
@@ -645,11 +646,17 @@ bool ToolPresetLibrary::installSet(std::vector<ToolPreset> next, Mode mode, QStr
         return false;
     }
     // Ne toucher à la liste courante qu'après la lecture et la validation de toutes les entrées.
-    QSet<QString> taken;
-    if (mode == Mode::Append)
-        for (const auto& p : presets_) taken.insert(p.name.toCaseFolded());
-    for (auto& p : next) p.name = uniquePresetName(taken, p.name);
-    if (mode == Mode::Replace) presets_.clear();
+    // Chacun garde son nom, même déjà pris (PhotoCraft #28405).
+    for (auto& p : next) p.id = ++lastId_;
+    if (mode == Mode::Replace) {
+        // L'outil prédéfini choisi reste surligné si le nouveau jeu l'a aussi, seul de son espèce
+        const auto count = [](const std::vector<ToolPreset>& all, const ToolPreset& p) { return std::ranges::count_if(all, [&](const ToolPreset& o) { return o.same(p); }); };
+        for (auto& p : next) {
+            const auto old = std::ranges::find_if(presets_, [&](const ToolPreset& o) { return o.same(p); });
+            if (old != presets_.end() && count(presets_, p) == 1 && count(next, p) == 1) p.id = old->id;
+        }
+        presets_.clear();
+    }
     std::ranges::move(next, std::back_inserter(presets_));
     sort();
     save();
