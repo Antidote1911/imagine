@@ -228,6 +228,9 @@ public:
     bool deletableTargetPath() const; // Suppr retire le tracé visé
     // Édition › Effacer supprime le tracé de travail choisi dans le panneau Tracés, sans sélection (PhotoCraft #29600)
     bool clearsWorkPath() const;
+    // Suppr avec un outil de forme en mode Tracé : la forme qu'il vient de dessiner s'en va, puis le reste du tracé de travail
+    // (PhotoCraft #33236). Faux si la touche garde son effet sur le calque.
+    bool deleteDrawnPath();
     // Opération des sous-tracés choisis (barre d'options des outils de tracé)
     void setSelectedSubpathsOp(img::PathOp op);
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
@@ -1096,6 +1099,7 @@ private:
     // Outils de forme : départ et fin du glisser (document), touches pendant le glisser
     QPointF shapeStart_, shapeEnd_;
     Qt::KeyboardModifiers shapeMods_;
+    std::optional<std::pair<img::Path, size_t>> drawnWork_; // tracé de travail laissé par un outil de forme, et le premier sous-tracé ajouté
     std::optional<img::PathOp> shapePressOp_; // Maj, Alt, Maj + Alt au début du glisser : Combiner, Soustraire, Intersection
     img::Path draggedShape(std::optional<img::LiveShape>* live = nullptr) const; // la forme du glisser en cours (Maj : carré, cercle, 45° ; Alt : depuis le centre)
     std::unique_ptr<img::SelectionBrushStroke> selectBrushStroke_;

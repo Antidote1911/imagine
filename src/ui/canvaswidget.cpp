@@ -4268,7 +4268,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
             // Pas pour le Trait sur une forme inversée : l'inversion porterait aussi sur lui (PhotoCraft)
             const bool inverted = tools_->tool == Tool::Line && l && l->vmask && l->vmask->inverted;
-            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && !inverted && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
+            const bool rounded = tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Line;
+            // Maj seule, Ellipse et Trait : un calque masqué ou entièrement verrouillé ne prend rien (PhotoCraft #33970)
+            const bool skips = rounded && shift && !alt && l && (!l->visible || (l->locks & img::LockAll));
+            if (tools_->shape.mode == ToolState::ShapeMode::Path && rounded && shift != alt && !(mods & Qt::ControlModifier))
+                shapePressOp_ = shift ? img::PathOp::Combine : img::PathOp::Subtract; // en mode Tracé, ces deux outils seulement (PhotoCraft #33961)
+            if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && !inverted && !skips && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
                 shapePressOp_ = shift && alt ? img::PathOp::Intersect : shift ? img::PathOp::Combine : img::PathOp::Subtract;
         }
         drag_ = Drag::Shape;
@@ -11330,6 +11335,30 @@ bool CanvasWidget::clearsWorkPath() const
            session_->allColorsTargeted() && penSub_ < 0 && pathSel_.empty() && !session_->editingMask() && !session_->editingVectorMask();
 }
 
+bool CanvasWidget::deleteDrawnPath()
+{
+    const int chosen = session_->chosenPath();
+    if (!ToolState::shapeTool(tools_->tool) || tools_->shape.mode != ToolState::ShapeMode::Path || drag_ != Drag::None || chosen < 0 ||
+        !session_->paths()[static_cast<size_t>(chosen)].work || !showTargetPath_ || penSub_ >= 0 || isTransforming() || session_->doc().hasSelection() ||
+        session_->inQuickMask() || session_->alphaTarget() >= 0 || !session_->allColorsTargeted() || session_->editingMask() || session_->editingVectorMask())
+        return false;
+    img::Path* p = session_->pathAt(chosen);
+    // Toute autre retouche du tracé, Annuler compris, n'y laisse plus de forme juste dessinée
+    const bool drawn = drawnWork_ && drawnWork_->first == *p;
+    const size_t first = drawn ? drawnWork_->second : 0;
+    drawnWork_.reset();
+    pathSel_.clear();
+    if (first > 0) {
+        p->subpaths.resize(first);
+        session_->pathEdited(tr("Supprimer la sélection"));
+    } else {
+        session_->deletePath(chosen, drawn ? tr("Supprimer la sélection") : tr("Supprimer le tracé"));
+    }
+    emit pathSelectionChanged();
+    update();
+    return true;
+}
+
 bool CanvasWidget::deletableTargetPath() const
 {
     const int active = session_->toolPath();
@@ -12576,9 +12605,11 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
         // La forme s'ajoute en un seul composant ; à défaut son premier contour prend l'opération, les autres gardent la leur
         // (PhotoCraft)
         img::Path added = img::asOneComponent(shape, p->rule).value_or(shape);
-        added.subpaths.front().op = tools_->pathOp;
+        added.subpaths.front().op = shapePressOp_.value_or(tools_->pathOp);
+        const size_t first = p->subpaths.size();
         p->subpaths.insert(p->subpaths.end(), std::make_move_iterator(added.subpaths.begin()), std::make_move_iterator(added.subpaths.end()));
         session_->pathEdited(fresh ? tr("Nouveau tracé de travail") : base);
+        if (const img::Path* left = session_->pathAt(session_->chosenPath())) drawnWork_.emplace(*left, first);
         break;
     }
     case ToolState::ShapeMode::Pixels: {

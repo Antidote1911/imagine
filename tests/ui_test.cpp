@@ -19153,6 +19153,78 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Ellipse et Trait, mode Tracé : Maj ajoute, Alt soustrait ; Suppr retire la forme juste dessinée, puis le tracé de
+    // travail, jamais le calque (PhotoCraft #33961, #33236)
+    void ellipsePathModifiersAndDelete()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        s->addLayer();
+        const int layers = s->doc().layerCount();
+        const auto mode = w.tools().shape.mode;
+        w.tools().shape.mode = ToolState::ShapeMode::Path;
+        const auto draw = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(c, Qt::LeftButton, mods, c->fromDoc(a).toPoint());
+            for (const QPointF& p : {(a + b) / 2, b}) {
+                const QPointF q = c->fromDoc(p);
+                QMouseEvent move(QEvent::MouseMove, q, c->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(c, &move);
+            }
+            QTest::mouseRelease(c, Qt::LeftButton, mods, c->fromDoc(b).toPoint());
+        };
+        const auto subs = [&]() -> const std::vector<img::Subpath>& { return s->paths().at(0).path.subpaths; };
+        w.setTool(Tool::EllipseShape);
+        draw({20, 20}, {80, 80});
+        draw({100, 20}, {160, 80}, Qt::ShiftModifier);
+        draw({30, 30}, {60, 60}, Qt::AltModifier);
+        QCOMPARE(subs().size(), size_t(3));
+        QVERIFY(subs()[1].op == img::PathOp::Combine && subs()[2].op == img::PathOp::Subtract);
+        QTest::keyClick(c, Qt::Key_Delete);
+        QVERIFY(s->paths().size() == 1 && subs().size() == 2 && s->doc().layerCount() == layers);
+        QTest::keyClick(c, Qt::Key_Delete);
+        QVERIFY(s->paths().empty() && s->doc().layerCount() == layers);
+        QCOMPARE(s->history().label(s->history().index()), std::string("Supprimer le tracé"));
+        w.tools().shape.mode = mode;
+        s->setUnsaved(false);
+    }
+
+    // Maj avec l'Ellipse, en mode Forme : un calque masqué ou verrouillé ne prend pas la forme (PhotoCraft #33970)
+    void ellipseSkipsHiddenShape()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        const auto mode = w.tools().shape.mode;
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        const int shape = s->newShapeLayer(img::rectShape(10, 10, 40, 40), {255, 0, 0, 255}, QStringLiteral("F"));
+        s->doc().layer(shape).visible = false;
+        const int layers = s->doc().layerCount();
+        w.setTool(Tool::EllipseShape);
+        const auto at = [&](QPointF p) { return c->fromDoc(p).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, Qt::ShiftModifier, at({100, 100}));
+        for (const QPointF& p : {QPointF(130, 130), QPointF(160, 160)}) {
+            const QPointF q = c->fromDoc(p);
+            QMouseEvent move(QEvent::MouseMove, q, c->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(c, &move);
+        }
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::ShiftModifier, at({160, 160}));
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        QCOMPARE(s->doc().layer(shape).vmask->path.subpaths.size(), size_t(1));
+        w.tools().shape.mode = mode;
+        s->setUnsaved(false);
+    }
+
     // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
     // et l'image vide
     void directSelectionPointRows()

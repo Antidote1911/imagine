@@ -2956,7 +2956,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
              if (s && currentCanvas()->clearsWorkPath()) { // le tracé, pas les pixels du calque (PhotoCraft #29600)
                  if (currentCanvas()->isTransforming()) statusBar()->showMessage(tr("Terminez d'abord la transformation en cours."), 5000);
-                 else s->deletePath(s->chosenPath(), tr("Supprimer la sélection"));
+                 else if (!currentCanvas()->deleteDrawnPath()) s->deletePath(s->chosenPath(), tr("Supprimer la sélection"));
                  return;
              }
              if (s && !currentCanvas()->isStroking() && canPaint(s, true)) s->clearSelected(tr("Effacer"), s->docColor(toToolColor(tools_.background)));
@@ -8356,6 +8356,7 @@ void MainWindow::deleteKey()
     const char* id = !quick && s->editingMask() && !s->editingFilterMask() && s->doc().selectedLayers().size() < 2 ? "layer.layerMask.delete" : "layer.delete";
     QAction* command = commands_.value(QLatin1String(id));
     if (!command || !command->isEnabled()) return;
+    if (!quick && currentCanvas()->deleteDrawnPath()) return;
     const QScopedValueRollback toColors(deleteToColors_, quick);
     command->trigger();
 }
