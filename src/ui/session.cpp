@@ -10081,13 +10081,44 @@ bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString
     return true;
 }
 
-void Session::stagePlacement(img::Layer layer, bool deselect, const QString& label)
+void Session::stagePlacement(img::Layer layer, bool deselect, const QString& label, uint64_t artboard)
 {
     placement_.emplace(Placement{doc_, label, editingMask_});
-    const int i = doc_.addLayer(layer.name);
-    layer.depth = doc_.layer(i).depth;
-    doc_.layer(i) = std::move(layer);
-    doc_.setActive(i);
+    int board = -1;
+    for (int i = 0; artboard && i < doc_.layerCount(); ++i)
+        if (doc_.layer(i).uid == artboard && doc_.layer(i).artboard) board = i;
+    if (board >= 0 && (doc_.activeOrNone() == board || img::artboardOf(doc_, doc_.activeOrNone()) != board)) {
+        constexpr int kLocks = img::LockTransparency | img::LockPixels | img::LockPosition | img::LockAll;
+        int into = doc_.layer(board).locks & kLocks ? -1 : board;
+        int above = board;
+        if (into < 0) {
+            // Un plan verrouillé ne prend rien : le calque va au-dessus, ou dans le plan plus haut qui couvre sa place
+            // et le cacherait (PhotoCraft #22485)
+            const img::Rect r = img::contentBounds(layer);
+            const int x = static_cast<int>(std::floor((r.x + r.right()) / 2.0)), y = static_cast<int>(std::floor((r.y + r.bottom()) / 2.0));
+            for (int i = doc_.layerCount() - 1; i > board && above == board; --i)
+                if (const img::Layer& l = doc_.layer(i); l.artboard && l.visible && l.artboard->rect.contains(x, y)) {
+                    above = i;
+                    if (!(l.locks & (kLocks | img::LockAutoNest))) into = i;
+                }
+        }
+        layer.depth = 0;
+        layer.clipped = false;
+        if (into < 0) {
+            for (int k = above + 1; k < doc_.layerCount(); ++k)
+                if (doc_.depth(k) == 0) {
+                    if (!doc_.layer(k).clipped) break;
+                    above = k; // au-dessus de ce qui est écrêté au plan
+                }
+            doc_.setActive(above);
+        }
+        doc_.insertLayers({std::move(layer)}, into);
+    } else {
+        const int i = doc_.addLayer(layer.name);
+        layer.depth = doc_.layer(i).depth;
+        doc_.layer(i) = std::move(layer);
+        doc_.setActive(i);
+    }
     if (deselect) doc_.clearSelection();
     editingMask_ = false;
     emit layersChanged();

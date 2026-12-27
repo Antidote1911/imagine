@@ -68,6 +68,7 @@ struct PendingPlace {
     bool splitPdf = false;
     int page = 0;
     QByteArray pdf = {};
+    uint64_t artboard = 0; // le plan de travail qui le reçoit, centré ; 0 : la page
 };
 
 struct PatchSettings;
@@ -753,15 +754,16 @@ public:
     void setArtboardBackground(const img::Artboard& board, int only = -1); // toute la sélection, ou le plan indiqué
     // Le placement et sa transformation manuelle forment un seul état. Échap abandonne
     // le calque provisoire sans perdre les états rétablissables du document.
-    void queuePlaces(const QStringList& paths, std::optional<uint64_t> dropTarget = {})
+    void queuePlaces(const QStringList& paths, std::optional<uint64_t> dropTarget = {}, uint64_t artboard = 0)
     {
         const bool onCanvas = dropTarget && *dropTarget == 0;
-        for (const QString& path : paths) pendingPlaces_.append(PendingPlace{path, dropTarget.value_or(0), onCanvas});
+        for (const QString& path : paths) pendingPlaces_.append(PendingPlace{path, dropTarget.value_or(0), onCanvas, 0, {}, artboard});
     }
     void prependPlace(PendingPlace place) { pendingPlaces_.prepend(std::move(place)); }
     bool hasPendingPlaces() const { return !pendingPlaces_.isEmpty(); }
     PendingPlace takeNextPlace() { return pendingPlaces_.takeFirst(); }
-    void stagePlacement(img::Layer layer, bool deselect, const QString& label);
+    // artboard : le plan qui reçoit le calque, au-dessus du calque actif s'il y est déjà ; 0, la place d'un nouveau calque
+    void stagePlacement(img::Layer layer, bool deselect, const QString& label, uint64_t artboard = 0);
     void finishPlacement(bool keep);
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label

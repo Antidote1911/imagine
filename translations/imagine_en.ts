@@ -15358,6 +15358,10 @@ Do you want to continue?</translation>
         <translation>Linked Smart Objects updated after a file changed on disk: %1</translation>
     </message>
     <message>
+        <source>Le plan de travail de destination n&apos;est plus disponible.</source>
+        <translation>The destination artboard is no longer available.</translation>
+    </message>
+    <message>
         <source>Le cadre de destination n&apos;est plus disponible.</source>
         <translation>The destination frame is no longer available.</translation>
     </message>

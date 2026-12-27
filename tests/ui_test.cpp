@@ -65396,6 +65396,90 @@ private slots:
         view->cancelTransform();
     }
 
+    // Des fichiers déposés vont sur le plan de travail actif, en son centre, où que soit le pointeur (PhotoCraft #22485)
+    void dropOnArtboard()
+    {
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QStringList files;
+        for (const char* name : {"un", "deux"}) {
+            files << dir.filePath(QLatin1String(name) + QStringLiteral(".png"));
+            QImage source(24, 16, QImage::Format_RGB32);
+            source.setDotsPerMeterX(2835); // 72 ppp
+            source.setDotsPerMeterY(2835);
+            source.fill(Qt::red);
+            QVERIFY(source.save(files.back()));
+        }
+        auto* view = w.newDocument(400, 200, false);
+        Session* s = view->session();
+        s->doc().resolution = 72;
+        s->makeArtboard(QRect(10, 10, 150, 150), QStringLiteral("A"));
+        const uint64_t a = s->doc().activeLayer()->uid;
+        s->makeArtboard(QRect(200, 10, 150, 150), QStringLiteral("B"));
+        const uint64_t b = s->doc().activeLayer()->uid;
+        const auto index = [&](uint64_t uid) {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).uid == uid) return i;
+            return -1;
+        };
+        const auto boardOf = [&] {
+            const int at = img::artboardOf(s->doc(), s->doc().active());
+            return at < 0 ? uint64_t(0) : s->doc().layer(at).uid;
+        };
+        const auto at = [&](double x, double y) { return view->mapTo(&w, view->fromDoc({x, y}).toPoint()); };
+        const auto center = [&] { return shownBox(w.tools().transform).center(); };
+        // Le pointeur est sur B, mais A est actif, même replié dans le panneau Calques
+        s->doc().setActive(index(a));
+        s->doc().layer(index(a)).expanded = false;
+        dropFiles(w, at(275, 60), files);
+        QVERIFY(view->isTransforming() && s->doc().activeLayer()->name == "un");
+        QCOMPARE(boardOf(), a);
+        QCOMPARE(center(), QPointF(85, 85));
+        const uint64_t first = s->doc().activeLayer()->uid;
+        view->commitTransform();
+        QTRY_VERIFY(view->isTransforming() && s->doc().activeLayer()->name == "deux");
+        QCOMPARE(boardOf(), a);
+        QCOMPARE(center(), QPointF(85, 85));
+        QCOMPARE(s->doc().active(), index(first) + 1);
+        view->commitTransform();
+        QTRY_VERIFY(!view->isTransforming());
+        s->undo();
+        s->undo();
+        QCOMPARE(index(first), -1);
+        // Le calque actif d'un plan : le fichier va juste au-dessus de lui
+        s->doc().setActive(index(b));
+        s->doc().layer(index(b)).expanded = true;
+        s->addLayer();
+        const uint64_t low = s->doc().activeLayer()->uid;
+        s->addLayer();
+        s->doc().setActive(index(low));
+        QCOMPARE(boardOf(), b);
+        dropFiles(w, at(60, 60), {files[0]});
+        QCOMPARE(boardOf(), b);
+        QCOMPARE(s->doc().active(), index(low) + 1);
+        QCOMPARE(center(), QPointF(275, 85));
+        view->cancelTransform();
+        // Plan verrouillé, couvert par un autre : le fichier va dans celui-là, visible
+        s->makeArtboard(QRect(60, 10, 150, 150), QStringLiteral("C"));
+        const uint64_t c = s->doc().activeLayer()->uid;
+        s->doc().setActive(index(a));
+        s->doc().layer(index(a)).locks = img::LockAll;
+        dropFiles(w, at(275, 60), {files[0]});
+        QCOMPARE(boardOf(), c);
+        QCOMPARE(center(), QPointF(85, 85));
+        view->cancelTransform();
+        s->doc().setActive(index(a));
+        s->doc().layer(index(c)).visible = false;
+        dropFiles(w, at(275, 60), {files[0]});
+        QCOMPARE(boardOf(), uint64_t(0));
+        QCOMPARE(s->doc().active(), index(a) + 1);
+        view->cancelTransform();
+    }
+
     // Un EPS, ou un .ai enregistré sans PDF : un plan de travail de la taille de sa boîte, transparent où rien n'est peint
     // (PhotoCraft crates/engine/tests/it/eps_smart_object.rs et crates/io/src/lib.rs)
     void epsFiles()

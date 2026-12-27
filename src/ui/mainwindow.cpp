@@ -17232,6 +17232,10 @@ void MainWindow::dropEvent(QDropEvent* e)
         const auto& doc = target->session()->doc();
         const int frame = img::frameAt(doc, point.x(), point.y());
         const uint64_t uid = frame >= 0 ? doc.layer(frame).uid : 0;
+        // Hors d'un cadre, le plan de travail du calque actif reçoit le fichier en son centre : ni le plan sous le pointeur
+        // ni le point du dépôt ne comptent (PhotoCraft #22485)
+        const int board = frame >= 0 ? -1 : img::artboardOf(doc, doc.activeOrNone());
+        const uint64_t boardUid = board >= 0 && doc.layer(board).visible ? doc.layer(board).uid : 0;
         QStringList images;
         for (const QString& file : files) {
             if (presetPanels.contains(QFileInfo(file).suffix().toLower())) openFile(file);
@@ -17244,7 +17248,7 @@ void MainWindow::dropEvent(QDropEvent* e)
             if (target->isTransforming()) return;
             target->commitText();
             target->setFocus(Qt::OtherFocusReason);
-            target->session()->queuePlaces(images, uid);
+            target->session()->queuePlaces(images, uid, boardUid);
             placeNextFile();
         }
     } else {

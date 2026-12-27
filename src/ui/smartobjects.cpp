@@ -577,7 +577,7 @@ void MainWindow::placeNextFile()
             return;
         }
         const auto next = s->takeNextPlace();
-        if (next.splitPdf && queuePdfPages(s, next.path)) continue;
+        if (next.splitPdf && queuePdfPages(s, next.path, next.artboard)) continue;
         QString error;
         placeOne(canvas, next, false, &error);
         if (!error.isEmpty()) statusBar()->showMessage(error, 10000);
@@ -586,7 +586,7 @@ void MainWindow::placeNextFile()
 
 // Le dépôt sur le canevas sépare les pages avant de passer au fichier suivant (#13136).
 // Dans un cadre, ou depuis la boîte Importer, le PDF reste une seule image.
-bool MainWindow::queuePdfPages(Session* s, const QString& path)
+bool MainWindow::queuePdfPages(Session* s, const QString& path, uint64_t artboard)
 {
     if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) return false;
     QFile file(path);
@@ -598,7 +598,7 @@ bool MainWindow::queuePdfPages(Session* s, const QString& path)
     if (requested > count)
         statusBar()->showMessage(tr("La plage contient %1 pages. Seules les pages %2 à %3 seront placées (limite de %4 pages).")
                                      .arg(requested).arg(first).arg(first + count - 1).arg(count), 10000);
-    for (int i = count - 1; i >= 0; --i) s->prependPlace({path, 0, false, first + i, bytes});
+    for (int i = count - 1; i >= 0; --i) s->prependPlace({path, 0, false, first + i, bytes, artboard});
     return true;
 }
 
@@ -689,11 +689,20 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
         const auto visible = canvas->visibleDocArea().boundingRect().intersected(page);
         if (!visible.isEmpty() && visible.width() < dw && visible.height() < dh) center = visible.center();
     }
+    if (source.artboard) {
+        int board = 0;
+        while (board < doc.layerCount() && (doc.layer(board).uid != source.artboard || !doc.layer(board).artboard)) ++board;
+        if (board == doc.layerCount()) {
+            if (failure) *failure = tr("Le plan de travail de destination n'est plus disponible.");
+            return;
+        }
+        center = QRectF(toQRect(doc.layer(board).artboard->rect)).center();
+    }
     const auto offset = [smart](double v) { return smart && v >= 0 ? v : std::round(v); };
     const double tx = offset(center.x() - cw * k / 2), ty = offset(center.y() - ch * k / 2);
     img::Layer placed = place({k, 0, 0, k, tx, ty});
     if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
-    s->stagePlacement(std::move(placed), onSelection, smart ? label : tr("Importer une image"));
+    s->stagePlacement(std::move(placed), onSelection, smart ? label : tr("Importer une image"), source.artboard);
     const QRectF box(tx, ty, cw * k, ch * k);
     if (prefs_.skipTransformWhenPlacing || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box))
         s->finishPlacement(true);

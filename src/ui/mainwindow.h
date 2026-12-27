@@ -294,7 +294,7 @@ public:
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
     // Un fichier choisi seul suit la sélection. Une série ou un dépôt cible le cadre donné ou la page (0).
     void placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure = nullptr);
-    bool queuePdfPages(Session* s, const QString& path);
+    bool queuePdfPages(Session* s, const QString& path, uint64_t artboard);
     void placeNextFile();
     bool placingFile_ = false;
     // Fichier › Exportation rapide : format et destination des préférences. Calque : un PNG par calque choisi.
