@@ -3,6 +3,7 @@
 #include "adjust.h"
 #include "affinitymodel.h"
 #include "color.h"
+#include "colormode.h"
 #include "livegradient.h"
 #include "parallel.h"
 #include "psd/psd.h"
@@ -950,6 +951,33 @@ std::optional<AffinityPreview> affinityPreview(const uint8_t* data, size_t size,
     }
 }
 
+namespace {
+
+// Le document, construit en RVB 8 bits, passe dans le mode et la profondeur de l'original. Faux s'il y perdrait des calques de
+// réglage (il reste alors en RVB 8 bits) ou si son format est inconnu.
+bool toOwnFormat(Document& doc, unsigned format)
+{
+    ColorMode mode = ColorMode::Rgb;
+    SampleType depth = SampleType::U8;
+    std::optional<LossyMode> lossy;
+    switch (format) {
+    case 0: return true;
+    case 1: depth = SampleType::U16; break;
+    case 2: mode = ColorMode::Grayscale, lossy = LossyMode::Grayscale; break;
+    case 3: mode = ColorMode::Grayscale, depth = SampleType::U16, lossy = LossyMode::Grayscale; break;
+    case 4: mode = ColorMode::Cmyk, lossy = LossyMode::Cmyk; break;
+    case 5: mode = ColorMode::Lab, depth = SampleType::U16, lossy = LossyMode::Lab; break;
+    case 9: depth = SampleType::F32, lossy = LossyMode::Bits32; break;
+    default: return false;
+    }
+    if (lossy && losesAdjustments(doc, *lossy)) return false;
+    // La profondeur d'abord : la conversion de mode ne s'arrondit pas à 8 bits
+    if (depth != SampleType::U8) convertDepth(doc, depth, false, {}, {});
+    return mode == ColorMode::Rgb || convertMode(doc, mode, false, {});
+}
+
+} // namespace
+
 AffinityResult readAffinity(const uint8_t* data, size_t size, const AffinityOptions& options)
 {
     AffinityResult out;
@@ -965,6 +993,7 @@ AffinityResult readAffinity(const uint8_t* data, size_t size, const AffinityOpti
             Builder b(*model, options);
             b.document(*model);
             out.doc = std::move(b.doc);
+            if (!toOwnFormat(out.doc, model->format)) b.warnings.push_back(tr("mode ou profondeur du document (ouvert en RVB 8 bits)"));
             const std::string line = tr("Affinity : non importé ou approché : %1.");
             for (auto* list : {&model->warnings, &b.warnings})
                 for (const std::string& w : *list) out.warnings.push_back(arg(line, w));

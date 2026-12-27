@@ -5332,6 +5332,33 @@ static void testAffinityLayers()
         CHECK(std::abs(shown(rgb(0.2140411f, 0, 0), 9).r - 128) <= 1 && shown(rgb(0.2140411f, 0, 0)).r == 55); // lumière linéaire en 32 bits
     }
 
+    // Le document s'ouvre dans son mode et sa profondeur, sauf s'il devait y perdre un calque de réglage
+    {
+        const auto opened = [&](uint16_t format) {
+            Page page;
+            page.more = {{"DDRF", choice(format)}};
+            std::vector<Value> nodes{node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0)))}))};
+            AffinityResult r = openAffinity(afx::file(nodes, page));
+            CHECK(r.ok && r.doc.layerCount() >= 1);
+            return r;
+        };
+        const std::pair<uint16_t, PixelFormat> formats[] = {{0, {ColorMode::Rgb, SampleType::U8}}, {1, {ColorMode::Rgb, SampleType::U16}}, {2, {ColorMode::Grayscale, SampleType::U8}},
+                                                            {3, {ColorMode::Grayscale, SampleType::U16}}, {4, {ColorMode::Cmyk, SampleType::U8}}, {5, {ColorMode::Lab, SampleType::U16}}, {9, {ColorMode::Rgb, SampleType::F32}}};
+        for (const auto& [id, format] : formats) {
+            const AffinityResult r = opened(id);
+            CHECK(r.doc.color.format == format && r.warnings.empty());
+            const Rgba8 c = affinityPixel(r.doc, 4, 4);
+            if (format.mode == ColorMode::Grayscale) CHECK(c.r == c.g && c.g == c.b && c.r > 60 && c.r < 160);
+            else CHECK(c.r > 200 && c.g < 60 && c.b < 60);
+        }
+        const AffinityResult odd = opened(77);
+        CHECK(odd.doc.color.format.plainRgb8() && odd.warnings.size() == 1);
+        Page page;
+        page.more = {{"DDRF", choice(2)}};
+        const AffinityResult kept = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0)))})), node("BWRA", {{"AdjP", object("B&WP", {{"RedC", f64(0.8)}})}})}, page));
+        CHECK(kept.ok && kept.doc.color.format.plainRgb8() && kept.doc.layerCount() == 2 && kept.warnings.size() == 1);
+    }
+
     // Texte : plages, styles, repères de paragraphe, cadre étiré
     {
         Page page;

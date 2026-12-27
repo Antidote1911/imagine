@@ -36030,6 +36030,10 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>pixel layers over what a document can hold (left out)</translation>
     </message>
     <message>
+        <source>mode ou profondeur du document (ouvert en RVB 8 bits)</source>
+        <translation>document color mode or depth (opened in 8-bit RGB)</translation>
+    </message>
+    <message>
         <source>calques de pixels en gris, en Lab ou en 32 bits</source>
         <translation>pixel layers in grayscale, Lab or 32-bit</translation>
     </message>

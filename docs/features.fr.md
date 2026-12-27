@@ -2117,7 +2117,8 @@ assistant.
   couleurs d'étiquette, couches alpha, sélection, repères, résolution et profil ; images RVB, niveaux de gris et indexées,
   8, 16 et 32 bits
 - Les fichiers Affinity (`.af`, `.afphoto`, `.afdesign`, `.afpub`) s'ouvrent avec leurs pages et plans de travail, groupes, formes, textes,
-  calques de pixels, masques et images placées, en RVB 8 bits. Les effets de calque deviennent des styles de calque ; Niveaux, Courbes, TSL,
+  calques de pixels, masques et images placées, dans leur mode et leur profondeur : RVB, Niveaux de gris, CMJN ou Lab, en 8, 16 ou 32 bits. Si
+  ce mode devait faire perdre un calque de réglage, le document reste en RVB 8 bits et Imagine le dit. Les effets de calque deviennent des styles de calque ; Niveaux, Courbes, TSL,
   Luminosité et contraste (en Courbes), Noir et blanc, Inverser, Recolorer et Correction sélective, des calques de réglage modifiables ; les
   flous gaussiens et l'Ajout de bruit, des calques de filtre ; les dégradés de transparence, des masques. Les autres réglages et filtres
   dynamiques et le texte sur un tracé ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Un objet à plusieurs fonds ou

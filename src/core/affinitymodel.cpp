@@ -170,7 +170,8 @@ public:
             if (const auto dpi = s.number(*units, tag("UPPI")); dpi && *dpi > 0 && *dpi < 100'000) out.dpi = *dpi;
         dpi_ = out.dpi;
         const auto format = s.choice(root, tag("DDRF"));
-        linear_ = format && format->id == 9;
+        if (format) out.format = static_cast<uint16_t>(format->id);
+        linear_ = out.format == 9;
         const auto doc = s.object(root, tag("DocR"));
         if (!doc) malformed("le document n'a pas de racine");
         for (const ObjId m : s.list(*doc, tag("MpCh")))

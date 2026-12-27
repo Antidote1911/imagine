@@ -172,6 +172,7 @@ struct Spread {
 
 struct Document {
     double dpi = 72;
+    uint16_t format = 0; // 0 et 1 : RVB 8 et 16 bits ; 2 et 3 : gris ; 4 : CMJN 8 ; 5 : Lab 16 ; 9 : RVB 32 bits linéaire
     std::vector<Spread> spreads;
     std::vector<std::string> warnings; // une ligne par sorte, avec leur nombre
 };

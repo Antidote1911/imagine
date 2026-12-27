@@ -480,11 +480,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Affinity : modes Négation, Réflexion et Lueur (les mêmes que ceux de Paint.NET), Moyenne (en Normal à moitié d'opacité), Effacer (en masquage faible
       sans opacité de fond), série 305. Écart moyen de moins de 0,8 niveau sur l'exemple `13-blend-modes`. Essai `testAffinityLayers`. Effacer sur un
       groupe ou un effet reste en Normal.
+- [x] Affinity : document ouvert dans son mode et sa profondeur (RVB 8, 16, 32 bits, gris, CMJN, Lab), et non plus toujours en RVB 8 bits, série 305 ; il
+      reste en RVB 8 bits, avec un avertissement, si ce mode devait lui faire perdre un calque de réglage. Sur les exemples `12-*`, écart moyen d'environ
+      1 niveau en RVB, 32 bits et gris, 4 à 10 en CMJN et Lab. Essai `testAffinityLayers`. Gris 16 bits supposé sans exemple.
+- [ ] Affinity, dégradés d'un document CMJN ou Lab : Affinity les mélange dans l'espace du document, Imagine en RVB.
 - [ ] Affinity, reste des effets : côté d'un contour centré ou intérieur, dégradé placé d'une incrustation, bruit uniforme et réglages dans un autre espace que
       le RVB supposés sans exemple ; effet 3D importé en biseau ; autres réglages (Vibrance, Exposition, Dégradé…) sans fichier d'exemple.
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement :
       texte sur un tracé, tableaux, pages maîtresses, calques de pixels
-      gris, Lab ou 32 bits. CMJN, Lab et gris montrés sans leur profil. Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
+      gris, Lab ou 32 bits. Profil du document non lu (celui de l'espace de travail le remplace). Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.
 - [x] Même gain pour les calques à styles non alignés, réglages spatiaux et « Fusionner si » : série 286.
@@ -2888,7 +2892,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Krita `.kra`, `.krz` | lecture | lecture : calques de peinture RVBA et gris 8 et 16 bits, groupes, masques de transparence, modes, profil ; autres espaces : l'image fusionnée seule, sans calques (comme PhotoCraft) |
 | GIMP `.xcf`, `.xcf.gz`, `.xcfgz` | lecture | lecture (`core/xcf.h`, craft-xcf de PhotoCraft) : versions 0 à 26, tuiles brutes, RLE et zlib ; RVB, gris et indexé (ouvert en RVB) ; entiers 8 et 16 bits (32 bits ouverts en 16), flottants 16, 32 et 64 bits (ouverts en 32) ; calques, groupes (chemins d'éléments, passe-transmission, repliés), masques, modes, opacité, visibilité, verrous, étiquettes, masques d'écrêtage, couches alpha, sélection, repères, résolution, profil, commentaire ; texte, vectoriel et liés en pixels ; sélection flottante, effets non destructifs et tracés signalés et laissés de côté (comme PhotoCraft) |
 | Paint.NET `.pdn` | lecture | lecture (`core/pdn.h`, craft-pdn de PhotoCraft, avec son lecteur NRBF) : PDN3, calques de pixels BVRA 8 bits, noms, visibilité, opacité, modes (champ `blendMode` ou anciennes `UserBlendOps`) ; métadonnées signalées |
-| Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | lecture (`core/affinity.h`, craft-affinity de PhotoCraft) : pages, plans de travail, groupes, formes, textes, pixels, masques, images ; effets, huit réglages, flou et bruit ; ouvert en RVB 8 bits ; le reste signalé et laissé de côté ; aperçu PNG si le document ne se lit pas |
+| Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | lecture (`core/affinity.h`, craft-affinity de PhotoCraft) : pages, plans de travail, groupes, formes, textes, pixels, masques, images ; effets, huit réglages, flou et bruit ; ouvert dans son mode et sa profondeur ; le reste signalé et laissé de côté ; aperçu PNG si le document ne se lit pas |
 | Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits), lecture BC6H (flottants), BC7 (RVBA), textures cubiques et tableaux DX10 ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
 | QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM sans compression ou RLE (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers), JPEG de base sur 8 bits, JPEG 2000 sur 8 et 16 bits |
 | HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |

@@ -1947,7 +1947,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
 - GIMP files (`.xcf`, `.xcf.gz`): opened with their layers, groups, layer masks, blend modes, locks, color labels, alpha
   channels, selection, guides, resolution and profile; RGB, grayscale and indexed images, 8, 16 and 32 bits
 - Affinity files (`.af`, `.afphoto`, `.afdesign`, `.afpub`) open with their pages and artboards, groups, shapes, text, pixel layers,
-  masks and placed images, in 8-bit RGB. Layer effects become layer styles, and Levels, Curves, HSL, Brightness and Contrast (as
+  masks and placed images, in their own colour mode and depth: RGB, Grayscale, CMYK or Lab, 8, 16 or 32 bits. If that mode would drop an
+  adjustment layer, the document stays in 8-bit RGB and Imagine says so. Layer effects become layer styles, and Levels, Curves, HSL, Brightness and Contrast (as
   Curves), Black and White, Invert, Recolor and Selective Color become adjustment layers you can edit. Gaussian blurs and Add Noise become
   filter layers, transparency gradients become masks. Other adjustments and live filters and text on a path are not
   imported; Imagine tells you what is missing or only close. An object with several fills or strokes opens as a group, one shape

@@ -1,6 +1,7 @@
 // Documents Affinity (.af, .afphoto, .afdesign, .afpub), en lecture seule (PhotoCraft crates/io/src/affinity.rs et
 // craft-libs crates/affinity, portage de la lecture afread, MIT). Pages et plans de travail, calques et groupes, courbes, formes,
-// textes, images et masques deviennent des calques d'Imagine, en RVB 8 bits ; ce qui n'est pas repris est dit dans warnings.
+// textes, images et masques deviennent des calques d'Imagine, dans le mode et la
+// profondeur du document (en RVB 8 bits s'il devait y perdre un calque de réglage) ; ce qui n'est pas repris est dit dans warnings.
 // Un document natif illisible s'ouvre par son aperçu incorporé, un petit PNG à plat.
 #pragma once
 
