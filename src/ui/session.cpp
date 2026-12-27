@@ -1065,7 +1065,7 @@ void Session::commitNewChannel(img::AlphaChannel channel, const QString& label)
 
 Session::ChannelView Session::channelView() const
 {
-    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0};
+    ChannelView v{alphaTarget_, colorTarget_, doc_.colorShown, {}, img::colorsShown(doc_) == 0, quickHiddenByAlpha_};
     for (const img::AlphaChannel& a : doc_.channels) v.alphas.push_back(a.visible);
     return v;
 }
@@ -1777,7 +1777,7 @@ std::optional<bool> Session::workChosen() const
     return doc_.activePath == -1 && shownWorkPath(true) >= 0 ? std::optional(false) : std::nullopt;
 }
 
-void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::optional<QRect> area)
+void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::optional<QRect> area, bool quickPlaced)
 {
     // Le tracé de travail reste choisi, ou non choisi (PhotoCraft : selected_path n'est pas dans l'historique) : la Plume ne
     // le choisit qu'après ses points
@@ -1798,7 +1798,7 @@ void Session::afterRestore(QSize before, std::optional<bool> workChosen, std::op
     }
     if (alphaTarget_ >= static_cast<int>(doc_.channels.size())) selectChannel(-1, false);
     // Mode Masque rétabli : sa couche redevient la cible des outils
-    for (int k = 0; k < static_cast<int>(doc_.channels.size()); ++k)
+    for (int k = 0; !quickPlaced && k < static_cast<int>(doc_.channels.size()); ++k)
         if (doc_.channels[static_cast<size_t>(k)].quickMask && alphaTarget_ != k) {
             alphaTarget_ = k;
             colorTarget_ = 0;
@@ -1835,6 +1835,8 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     const img::Document was = doc_;
     const ChannelView view = channelView();
     const uint64_t left = history_.stateId(history_.index());
+    const int quickBefore = quickRow();
+    const bool onQuick = quickMaskTargeted(), quickEye = quickBefore >= 0 && doc_.channels[static_cast<size_t>(quickBefore)].visible;
     if (!step()) { // rien n'a bougé : Basculer vers le dernier état garde ce qu'il avait
         reportUnreadable();
         return;
@@ -1842,7 +1844,10 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
     undoOrRedoLast_ = command;
     // Un changement de mode annulé rend les couches ciblées et montrées avant lui ; rétabli, il revient à la composite
     const uint64_t now = history_.stateId(history_.index());
-    const auto show = [this](const ChannelView& v) {
+    bool shown = false;
+    const auto show = [this, &shown](const ChannelView& v) {
+        shown = true;
+        quickHiddenByAlpha_ = v.quickByAlpha;
         alphaTarget_ = v.alpha;
         colorTarget_ = v.color;
         doc_.colorShown = v.shown;
@@ -1858,8 +1863,20 @@ void Session::stepHistory(const std::function<bool()>& step, bool keepWorkChosen
         editingMask_ = true;
     } else if (doc_.color.format.mode != was.color.format.mode) changeChannelMode(view, was.color.format.mode);
     else if (std::ranges::any_of(modeViews_, [&](const ModeView& v) { return v.deletion && v.from == left && v.to == now; })) targetColors();
-    const std::optional<img::Rect> area = whole ? std::nullopt : img::paintedArea(was, doc_);
-    afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt);
+    if (const int quick = quickRow(); quick < 0) quickHiddenByAlpha_ = false;
+    else if (!shown) {
+        // Les yeux suivent les rangs, que l'étape a pu décaler ; le mode Masque rétabli se montre
+        doc_.channels[static_cast<size_t>(quick)].visible = quickBefore < 0 || quickEye;
+        if (quickBefore < 0 || onQuick || alphaTarget_ == quick || alphaTarget_ >= static_cast<int>(doc_.channels.size())) {
+            // Sa couche est la cible des outils, aussi quand la couche alpha ciblée est partie
+            if (quickHiddenByAlpha_) doc_.colorShown.fill(true);
+            leaveAlphaTarget();
+            alphaTarget_ = quick;
+            colorTarget_ = 0;
+        } else if (alphaTarget_ < 0 || doc_.channels[static_cast<size_t>(alphaTarget_)].spot) leaveAlphaTarget();
+    }
+    const std::optional<img::Rect> area = whole || quickBefore >= 0 ? std::nullopt : img::paintedArea(was, doc_);
+    afterRestore(before, work, area ? std::optional(toQRect(*area)) : std::nullopt, true);
 }
 
 void Session::reportUnreadable()
@@ -8646,6 +8663,18 @@ bool Session::inQuickMask() const
     return std::any_of(doc_.channels.begin(), doc_.channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
 }
 
+int Session::quickRow() const
+{
+    const auto it = std::ranges::find_if(doc_.channels, &img::AlphaChannel::quickMask);
+    return it == doc_.channels.end() ? -1 : static_cast<int>(it - doc_.channels.begin());
+}
+
+void Session::leaveAlphaTarget()
+{
+    if (!std::exchange(quickHiddenByAlpha_, false)) return;
+    if (const int quick = quickRow(); quick >= 0) doc_.channels[static_cast<size_t>(quick)].visible = true;
+}
+
 bool Session::admitChannel()
 {
     if (img::usedChannels(doc_) < img::kMaxDocumentChannels) return true;
@@ -8667,6 +8696,9 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     beforeTargetChange();
     auto& channels = doc_.channels;
     doc_.alphaPicture = false;
+    const ChannelView view = channelView();
+    const bool onQuick = quickMaskTargeted();
+    quickHiddenByAlpha_ = false;
     const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
     if (it == channels.end()) {
         // La seule couche d'un document Multicouche se voyait sans son œil : elle reste sous le voile (PhotoCraft #28416)
@@ -8712,14 +8744,20 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     if (back.empty()) doc_.clearSelection();
     else doc_.setSelection(std::move(back));
     channels.erase(it);
-    // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft)
-    alphaTarget_ = std::exchange(quickMaskInk_, -1);
-    if (alphaTarget_ >= static_cast<int>(channels.size()) || doc_.color.format.mode != img::ColorMode::Multichannel) alphaTarget_ = -1;
-    colorTarget_ = alphaTarget_ < 0 ? kAllColors : 0;
+    // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft). Ailleurs, une couche ciblée à la place du
+    // masque le reste, et annuler la remontre (PhotoCraft #28367)
+    const int ink = std::exchange(quickMaskInk_, -1);
+    const bool inks = doc_.color.format.mode == img::ColorMode::Multichannel;
+    if (inks || onQuick) {
+        alphaTarget_ = inks && ink < static_cast<int>(channels.size()) ? ink : -1;
+        colorTarget_ = alphaTarget_ < 0 ? kAllColors : 0;
+    }
+    const uint64_t from = history_.stateId(history_.index());
     emit selectionChanged();
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Quitter le mode Masque"));
+    if (!onQuick) keepView(from, view, false);
     if (lostSelection) emit quickMaskEmptied();
 }
 
@@ -8781,7 +8819,8 @@ void Session::extendTarget(int c)
     jointAlpha_ = colors ? alpha : -1;
     colorTarget_ = colors == all ? kAllColors : colors;
     for (int k = 0; k < base; ++k) doc_.colorShown[static_cast<size_t>(k)] = colors & 1 << k;
-    for (size_t k = 0; k < doc_.channels.size(); ++k) doc_.channels[k].visible = static_cast<int>(k) == alpha;
+    for (size_t k = 0; k < doc_.channels.size(); ++k)
+        if (!doc_.channels[k].quickMask) doc_.channels[k].visible = static_cast<int>(k) == alpha;
 }
 
 void Session::selectChannel(int c, bool add)
@@ -8790,6 +8829,10 @@ void Session::selectChannel(int c, bool add)
     if (c < -1 || c >= base + alphas || (c >= img::panelColors(doc_) && c < base)) return;
     beforeTargetChange();
     doc_.alphaPicture = false;
+    leaveAlphaTarget();
+    // Seule une couche alpha masque l'œil du mode Masque : elle se montre seule (PhotoCraft #28367)
+    const int quick = quickRow();
+    const bool quickEye = quick >= 0 && doc_.channels[static_cast<size_t>(quick)].visible;
     if (add && canExtendTarget(c)) {
         extendTarget(c);
         emit pixelsChanged(docRect());
@@ -8809,6 +8852,13 @@ void Session::selectChannel(int c, bool add)
         alphaTarget_ = c - base;
         colorTarget_ = 0;
         doc_.alphaPicture = alphaTarget_ == lone;
+    } else if (quick >= 0 && c == base + quick) { // le masque sur l'image ; dans un document Multicouche, les yeux restent
+        alphaTarget_ = quick;
+        colorTarget_ = 0;
+        if (img::hasComposite(doc_)) {
+            doc_.colorShown.fill(true);
+            for (img::AlphaChannel& a : doc_.channels) a.visible = false;
+        }
     } else if (c == -1) { // composite : toutes les couches de couleur, les couches alpha cachées
         colorTarget_ = kAllColors;
         alphaTarget_ = -1;
@@ -8829,6 +8879,11 @@ void Session::selectChannel(int c, bool add)
         doc_.channels[static_cast<size_t>(k)].visible = true;
     }
     if (alphaTarget_ < 0 && colorTarget_ == 0) colorTarget_ = kAllColors;
+    if (quick >= 0) {
+        const int k = c - base;
+        quickHiddenByAlpha_ = quickEye && k >= 0 && k != quick && img::hasComposite(doc_) && !doc_.channels[static_cast<size_t>(k)].spot;
+        doc_.channels[static_cast<size_t>(quick)].visible = quickEye && !quickHiddenByAlpha_;
+    }
     emit pixelsChanged(docRect());
     emit layersChanged(); // le panneau Couches et le titre suivent
 }
@@ -8858,6 +8913,7 @@ void Session::setChannelVisible(int c, bool visible)
     else if (c >= 0 && c < img::panelColors(doc_)) doc_.colorShown[static_cast<size_t>(c)] = visible;
     else if (c >= base && c - base < static_cast<int>(doc_.channels.size())) doc_.channels[static_cast<size_t>(c - base)].visible = visible;
     else return;
+    if (c >= base && c - base == quickRow()) quickHiddenByAlpha_ = false; // à la main : la cible n'y touche plus
     fixChannelView();
     emit pixelsChanged(docRect());
     emit layersChanged();
@@ -9124,6 +9180,8 @@ bool Session::deleteChannel(int k)
     }
     beforeTargetChange();
     const bool shown = doc_.channels[static_cast<size_t>(k)].visible;
+    const uint64_t from = history_.stateId(history_.index());
+    const ChannelView view = channelView();
     doc_.channels.erase(doc_.channels.begin() + k);
     // Un document Multicouche n'a pas de composite : l'encre qui prend la place de la couche ciblée, sinon la dernière, ou à
     // défaut d'encre une autre couche, devient la cible, montrée si la couche supprimée l'était (PhotoCraft #28413)
@@ -9144,11 +9202,12 @@ bool Session::deleteChannel(int k)
     if (quickMaskInk_ == k) quickMaskInk_ = next;
     else if (quickMaskInk_ > k) --quickMaskInk_;
     if (alphaTarget_ == k && next >= 0) alphaTarget_ = next;
-    else if (alphaTarget_ == k) selectChannel(-1, false);
+    else if (alphaTarget_ == k) selectChannel(quickRow() >= 0 ? img::alphaBase(doc_) + quickRow() : -1, false); // en mode Masque, sa couche
     else if (alphaTarget_ > k) --alphaTarget_;
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Supprimer la couche"));
+    if (inQuickMask()) keepStepView({.from = from, .before = view, .after = channelView()});
     return true;
 }
 
@@ -9166,6 +9225,7 @@ bool Session::setChannelOptions(int k, const img::AlphaChannel& options, const Q
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
     c.spot = options.spot && !c.quickMask;
+    if (c.spot && alphaTarget_ == k) leaveAlphaTarget();
     emit pixelsChanged(docRect());
     emit layersChanged();
     if (!label.isEmpty()) commit(label);

@@ -39459,6 +39459,96 @@ private slots:
         QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("quickMask"))->isChecked());
     }
 
+    // En mode Masque, une couche alpha ciblée se montre seule, et l'œil du masque revient quand elle n'est plus la cible
+    // (PhotoCraft #28367)
+    void quickMaskEyeAndAlphaTarget()
+    {
+        Session s(img::Document(20, 10), QStringLiteral("Nouveau"));
+        QVERIFY(s.newChannel(QStringLiteral("Alpha 1")) && s.newChannel(QStringLiteral("Alpha 2")));
+        img::AlphaChannel ink;
+        ink.name = "Encre";
+        QVERIFY(s.newSpotChannel(ink));
+        s.selectChannel(-1, false);
+        s.toggleQuickMask();
+        const auto row = [&](const char* name) {
+            for (size_t k = 0; k < s.doc().channels.size(); ++k)
+                if (s.doc().channels[k].name == name) return 3 + static_cast<int>(k);
+            return 3 + static_cast<int>(s.doc().channels.size()) - 1; // le masque, en dernier
+        };
+        const auto shown = [&] {
+            QStringList out;
+            for (size_t k = 0; k < 3; ++k)
+                if (s.doc().colorShown[k]) out << QStringLiteral("RVB").mid(static_cast<int>(k), 1);
+            for (const img::AlphaChannel& c : s.doc().channels)
+                if (c.visible) out << (c.quickMask ? QStringLiteral("*") : QString::fromStdString(c.name));
+            return out.join(QLatin1Char(' '));
+        };
+        const QString whole = QStringLiteral("R V B *");
+        s.selectChannel(row("Alpha 1"), false);
+        QCOMPARE(shown(), QStringLiteral("Alpha 1"));
+        s.selectChannel(row("Alpha 2"), false);
+        QCOMPARE(shown(), QStringLiteral("Alpha 2"));
+        s.selectChannel(row("*"), false);
+        QCOMPARE(shown(), whole);
+        QVERIFY(s.quickMaskTargeted());
+        // Une couleur, un ton direct : l'œil du masque reste
+        s.selectChannel(row("Alpha 1"), false);
+        s.selectChannel(0, false);
+        QCOMPARE(shown(), QStringLiteral("R *"));
+        s.selectChannel(row("Encre"), false);
+        QCOMPARE(shown(), QStringLiteral("Encre *"));
+        // Masqué à la main, avant ou pendant, il le reste
+        s.setChannelVisible(row("*"), false);
+        s.selectChannel(row("Alpha 1"), false);
+        s.selectChannel(0, false);
+        QCOMPARE(shown(), QStringLiteral("R"));
+        s.setChannelVisible(row("*"), true);
+        s.selectChannel(row("Alpha 1"), false);
+        s.setChannelVisible(row("*"), true);
+        s.setChannelVisible(row("*"), false);
+        s.selectChannel(0, false);
+        QCOMPARE(shown(), QStringLiteral("R"));
+        s.setChannelVisible(row("*"), true);
+        // Supprimer la couche montrée ; annuler la remontre seule, rétablir aussi l'inverse
+        s.selectChannel(row("Alpha 1"), false);
+        QVERIFY(s.deleteChannel(row("Alpha 2") - 3));
+        QCOMPARE(shown(), QStringLiteral("Alpha 1"));
+        QVERIFY(s.deleteChannel(row("Alpha 1") - 3));
+        QCOMPARE(shown(), whole);
+        QVERIFY(s.quickMaskTargeted());
+        s.undo();
+        QCOMPARE(shown(), QStringLiteral("Alpha 1"));
+        s.redo();
+        QCOMPARE(shown(), whole);
+        s.undo();
+        // Quitter le mode Masque puis l'annuler
+        s.toggleQuickMask();
+        QCOMPARE(s.alphaTarget(), row("Alpha 1") - 3);
+        s.undo();
+        QCOMPARE(s.alphaTarget(), row("Alpha 1") - 3);
+        QCOMPARE(shown(), QStringLiteral("Alpha 1"));
+        s.selectChannel(row("*"), false);
+        QCOMPARE(shown(), whole);
+        // Annuler l'étape qui a fait la couche ciblée
+        QVERIFY(s.duplicateChannel(row("Alpha 1"), QStringLiteral("copie")));
+        s.selectChannel(row("copie"), false);
+        QCOMPARE(shown(), QStringLiteral("copie"));
+        s.undo();
+        QCOMPARE(shown(), whole);
+        QVERIFY(s.quickMaskTargeted());
+        QVERIFY(s.newChannel(QStringLiteral("Alpha 3")));
+        QCOMPARE(shown(), QStringLiteral("Alpha 3"));
+        s.undo();
+        QCOMPARE(shown(), whole);
+        s.redo();
+        QCOMPARE(shown(), QStringLiteral("Alpha 3"));
+        // Devenue un ton direct, elle ne masque plus l'œil
+        img::AlphaChannel spot = s.doc().channels[static_cast<size_t>(s.alphaTarget())];
+        spot.spot = true;
+        QVERIFY(s.setChannelOptions(s.alphaTarget(), spot, QStringLiteral("Options de couche")));
+        QCOMPARE(shown(), QStringLiteral("Alpha 3 *"));
+    }
+
     void fadeMasksAndChannels()
     {
         for (const auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {

@@ -1942,7 +1942,7 @@ private:
     std::function<img::Layer()> smartRender(img::Layer l, const Filter& filter, const std::optional<img::Displacement>& displacement) const;
     bool endSmartPreview(bool keep, const QString& label);
     // workChosen : ce que workChosen() disait avant. area : où l'image a changé ; sans elle, partout
-    void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {});
+    void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {}, bool quickPlaced = false);
     void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true, bool command = false); // un pas dans l'historique, puis afterRestore ; command : Annuler ou Rétablir du menu Édition
     std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est
     bool legacyUndo_ = false;
@@ -2027,6 +2027,11 @@ private:
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
     int insertChannel(img::AlphaChannel channel); // avant la couche temporaire du mode Masque
     int quickMaskInk_ = -1;    // encre ciblée avant le mode Masque
+    // Cibler une couche alpha a masqué l'œil du mode Masque : il revient quand elle n'est plus la cible. Masqué à la main, il
+    // le reste (PhotoCraft #28367)
+    bool quickHiddenByAlpha_ = false;
+    int quickRow() const; // le rang de la couche du mode Masque, -1 sans elle
+    void leaveAlphaTarget();
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     bool inkPass_ = false;     // eachInk en cours : ses états attendent la dernière encre
     std::optional<std::pair<QString, img::History::Change>> inkStep_;
@@ -2047,6 +2052,7 @@ private:
         std::array<bool, 4> shown{};
         std::vector<bool> alphas;
         bool hidden = false; // aucune couche de couleur montrée
+        bool quickByAlpha = false; // quickHiddenByAlpha_
     };
     struct ModeView {
         uint64_t from = 0, to = 0; // états de l'historique, avant et après
