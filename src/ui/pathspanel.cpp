@@ -13,6 +13,7 @@
 #include <QGroupBox>
 #include <QListWidget>
 #include <QMenu>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -100,6 +101,7 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     list_->setStyleSheet(QStringLiteral("QListWidget { background: #323232; border: none; }"));
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     list_->viewport()->installEventFilter(this);
+    list_->installEventFilter(this);
     root->addWidget(list_, 1);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
         if (rebuilding_ || !session_) return;
@@ -261,6 +263,10 @@ void PathsPanel::updateButtons()
 
 bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == list_ && event->type() == QEvent::KeyPress) {
+        const auto* e = static_cast<QKeyEvent*>(event);
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !(e->modifiers() & ~Qt::KeypadModifier) && !e->isAutoRepeat()) emit enterPressed();
+    }
     if (watched == list_->viewport() && event->type() == QEvent::MouseButtonPress && session_) {
         auto* e = static_cast<QMouseEvent*>(event);
         QListWidgetItem* item = list_->itemAt(e->position().toPoint());

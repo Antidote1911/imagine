@@ -1725,6 +1725,9 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
     pathsPanel_ = new PathsPanel;
+    connect(pathsPanel_, &PathsPanel::enterPressed, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->putPathAway();
+    });
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog, int operation) {
         // Contour du tracé : les composants choisis avec Sélection de tracé, s'il y en a, sinon tout le tracé (PhotoCraft e2005ee944)
         const Session* s = currentSession();

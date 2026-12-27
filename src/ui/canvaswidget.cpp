@@ -10835,6 +10835,21 @@ void CanvasWidget::penEnd(bool chosen)
     if (std::exchange(penSub_, -1) >= 0 && chosen && currentPath()) session_->setActivePath(session_->editedPath());
 }
 
+// Entrée de l'outil Suppression de point : oublie le tracé enregistré visé, sans état d'historique. Le panneau Tracés, dont la
+// liste garde le clavier après un clic, l'appelle aussi (PhotoCraft #33466)
+bool CanvasWidget::putPathAway()
+{
+    const int active = session_->activePath();
+    if (tools_->tool != Tool::DeleteAnchorPoint || drag_ != Drag::None || isTransforming() || penSub_ >= 0 || active < 0 ||
+        session_->paths()[static_cast<size_t>(active)].work) return false;
+    pathSel_.clear();
+    anchorsHidden_ = -1;
+    session_->forgetPath();
+    emit pathSelectionChanged();
+    update();
+    return true;
+}
+
 // Entrée et Échap des outils de tracé (PhotoCraft). Échap finit le sous-tracé en cours, qui reste ouvert et choisi ; Entrée
 // le finit aussi, puis oublie le tracé de travail : il reste dans le panneau, sans être montré, et le prochain tracé le
 // remplace. Faux si la touche n'est pas pour eux.
@@ -10871,6 +10886,8 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
         update();
         return true;
     }
+    // Suppression de point, sur un tracé enregistré : Entrée l'oublie d'un coup, avec ses points choisis (PhotoCraft #33466)
+    if (enter && putPathAway()) return true;
     // Ajout, Suppression, Conversion de point, sur un tracé enregistré : un premier Échap cache ses points, un second l'oublie
     if (escape && saved && (tool == Tool::AddAnchorPoint || tool == Tool::DeleteAnchorPoint || tool == Tool::ConvertPoint)) {
         if (!pathSel_.empty() || anchorsHidden_ != active) {
@@ -11459,7 +11476,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     img::PathPoint at{docPos.x(), docPos.y()};
     const bool leftSel = std::exchange(penLeftSel_, false); // le point choisi l'est d'un tracé fini, pas d'un clic
     pathMoved_ = false;
-    pathNewKnot_ = pathAdded_ = pathRetract_ = pathClosing_ = pathPulled_ = pathConverted_ = false;
+    pathNewKnot_ = pathOutOnly_ = pathAdded_ = pathRetract_ = pathClosing_ = pathPulled_ = pathConverted_ = false;
     pathDuplicate_ = pathCopied_ = pathStill_ = false;
     pathGrab_ = {};
     pathLabel_.clear();
@@ -11668,6 +11685,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             // Clic : le point devient un sommet, un état d'historique s'il ne l'était pas ; glisser en tire des tangentes lisses
             pathMoved_ = k.smooth || !(k.in == k.anchor) || !(k.out == k.anchor);
             pathConverted_ = true;
+            // Alt sur un sommet, avec l'outil : seule la tangente de sortie est tirée, celle d'entrée reste (PhotoCraft #12740)
+            pathOutOnly_ = tool == Tool::ConvertPoint && (mods & Qt::AltModifier) && !k.smooth;
+            pathIn_ = k.in;
             k.in = k.out = k.anchor;
             k.smooth = false;
             pathNewKnot_ = true;
@@ -11972,6 +11992,10 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     } else if (pathRetract_) {
         pathLabel_ = tr("Faire glisser la tangente");
         k.out = constrain(k.anchor, at);
+    } else if (pathOutOnly_) {
+        k.out = constrain(k.anchor, at);
+        k.in = pathIn_;
+        k.smooth = false;
     } else if (pathNewKnot_) {
         // Le point posé : on en tire la tangente de sortie, l'entrée suit à l'opposé (Alt : elle reste)
         k.out = !pathAdded_ ? constrain(k.anchor, at) : mods & Qt::ShiftModifier ? penShifted(k.anchor, at) : at;
@@ -12282,7 +12306,7 @@ void CanvasWidget::pathRelease()
         return;
     }
     drag_ = Drag::None;
-    pathNewKnot_ = pathAdded_ = false;
+    pathNewKnot_ = pathOutOnly_ = pathAdded_ = false;
     if (pathMoved_ && !pathLabel_.isEmpty() && pathLiveAsk_) {
         // Sélection directe sur une forme dynamique : Non remet le tracé d'avant le glisser
         pathLiveAsk_ = false;

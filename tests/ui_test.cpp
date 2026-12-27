@@ -18442,6 +18442,58 @@ private slots:
         QCOMPARE(history(), before + 9);
     }
 
+    // Conversion de point avec Alt sur un sommet : seule la tangente de sortie est tirée. Entrée de la Suppression de point :
+    // le tracé enregistré n'est plus visé, même si la liste du panneau a le clavier (PhotoCraft #12740, #33466)
+    void anchorToolsAltAndEnter()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        auto extras = canvas->extras();
+        extras.snap = false;
+        canvas->setExtras(extras);
+        s->newPath(QStringLiteral("Tracé 1"));
+        img::Subpath line;
+        line.knots = {img::Knot::corner(40, 40), img::Knot::corner(100, 100), img::Knot::corner(160, 40)};
+        line.knots[1].in = {80, 90};
+        s->pathAt(0)->subpaths = {line};
+        s->pathEdited(QStringLiteral("Tracé"));
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const int before = s->history().index();
+        w.setTool(Tool::ConvertPoint);
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::AltModifier, at(100, 100));
+        for (const QPoint to : {at(110, 105), at(130, 120)}) {
+            QMouseEvent move(QEvent::MouseMove, QPointF(to), canvas->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+            QApplication::sendEvent(canvas, &move);
+        }
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::AltModifier, at(130, 120));
+        QTest::keyRelease(canvas, Qt::Key_Alt);
+        const img::Knot k = s->paths()[0].path.subpaths[0].knots[1];
+        QVERIFY(std::hypot(k.out.x - 130, k.out.y - 120) < 1);
+        QVERIFY(!k.smooth && k.in == (img::PathPoint{80, 90}) && k.anchor == (img::PathPoint{100, 100}));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->history().label(before + 1), QStringLiteral("Convertir le point d'ancrage"));
+        // Entrée, du canevas puis de la liste
+        w.setTool(Tool::DeleteAnchorPoint);
+        s->setActivePath(0);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->activePath(), -1);
+        s->setActivePath(0);
+        auto* panel = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(panel);
+        QListWidget* list = panel->list();
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(s->activePath(), -1);
+        QCOMPARE(s->history().index(), before + 1);
+        w.setTool(Tool::AddAnchorPoint); // les autres outils la laissent
+        s->setActivePath(0);
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(s->activePath(), 0);
+    }
+
     void pathsPanelOptions()
     {
         const auto key = QStringLiteral("paths/thumbnailSize");

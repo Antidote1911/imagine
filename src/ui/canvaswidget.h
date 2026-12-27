@@ -231,6 +231,7 @@ public:
     std::optional<QSizeF> perspectiveInfoSize() const; // pendant un glisser, celle d'avant ; rien pour un quadrilatère inapplicable
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
+    bool putPathAway();
     // « Ajouter un nouveau réglage » de la barre du Pinceau de réglage : le calque de cette entrée, encore sans rien de peint ; faux s'il est refusé
     bool addAdjustmentBrushLayer(int entry);
     bool isTypingMask() const { return text_ && text_->mask; } // sans calque dans le document
@@ -1988,6 +1989,8 @@ private:
     void dropLiveShape();
     QString pathLabel_;
     bool pathOnSelected_ = false; // Sélection de tracé : l'appui est tombé sur un composant déjà choisi
+    img::PathPoint pathIn_;    // sa tangente d'entrée avant l'appui
+    bool pathOutOnly_ = false; // Conversion de point, Alt à l'appui sur un sommet : la tangente d'entrée reste
     bool pathAdded_ = false; // Ajout de point d'ancrage : le point vient d'être posé
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false, pathCopied_ = false, pathStill_ = false;
     bool pathConverted_ = false; // Conversion de point : le point vient d'être rendu à son sommet

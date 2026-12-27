@@ -31,6 +31,7 @@ signals:
     // Commande demandée par un bouton ou par le menu du panneau ; dialog : avec sa boîte de dialogue (Alt)
     // operation : celle que propose d'abord « Définir une sélection » (img::Mask::Op) ; -1 : la dernière
     void actionRequested(PathsPanel::Action action, bool dialog, int operation = -1);
+    void enterPressed(); // Entrée dans la liste
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
