@@ -9752,6 +9752,13 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
 
 bool CanvasWidget::doubleClick(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods)
 {
+    // Une règle : ses préférences ; ce qui tient la vue garde le clic, qui pose un repère (PhotoCraft #26002)
+    if (const int r = rulerAt(pos); button == Qt::LeftButton && !spaceDown_ && (r == 1 || r == 2) && !text_ && !isTransforming() && !isPuppetWarping() && !isPerspectiveWarping() &&
+                                    !camBox_ && !editBox_ && !cropPending() && !pquad_ && pclicks_.empty() && removeWaiting_.empty()) {
+        drag_ = Drag::None;
+        emit rulerPreferencesRequested();
+        return true;
+    }
     if (button == Qt::LeftButton && text_) {
         selectTextWord(pos); // double-clic : le mot
         return true;

@@ -51721,6 +51721,28 @@ private slots:
         QCOMPARE(d.guides.size(), size_t(2));
         QVERIFY(d.guides[1].vertical);
         QCOMPARE(d.guides[1].position, 120.0);
+        // Un double-clic sur une règle ouvre ses préférences, sans repère de plus ; le coin n'en ouvre pas (PhotoCraft #26002)
+        {
+            QSignalSpy asked(canvas, &CanvasWidget::rulerPreferencesRequested);
+            for (const QPoint& p : {QPoint(at(60, 0).x(), 8), QPoint(8, at(0, 60).y())}) {
+                bool units = false;
+                QTimer::singleShot(100, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!dlg) return;
+                    auto* unit = dlg->findChild<QComboBox*>(QStringLiteral("typeUnit"));
+                    units = unit && unit->isVisible();
+                    dlg->reject();
+                });
+                const auto before = asked.size();
+                QTest::mouseDClick(canvas, Qt::LeftButton, {}, p);
+                QCOMPARE(asked.size(), before + 1);
+                QTRY_VERIFY(units);
+                QVERIFY(!QApplication::activeModalWidget());
+                QCOMPARE(d.guides.size(), size_t(2));
+            }
+            QTest::mouseDClick(canvas, Qt::LeftButton, {}, QPoint(6, 6));
+            QCOMPARE(asked.size(), qsizetype(2));
+        }
         // Outil Déplacement : glisser un repère le déplace ; le ramener sur la règle le supprime
         w.setTool(Tool::Move);
         drag(at(50, 80), at(70, 80));

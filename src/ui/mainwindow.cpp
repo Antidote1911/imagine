@@ -6738,6 +6738,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     ViewExtras extras = shownExtras();
     extras.selectionEdges = selectionEdgesShown(session);
     canvas->setExtras(extras);
+    connect(canvas, &CanvasWidget::rulerPreferencesRequested, this,
+            [this] { openPreferences(int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.unitsAndRulers")))); }, Qt::QueuedConnection);
     connect(canvas, &CanvasWidget::guidePlaced, this, [this, canvas](const img::Guide& g, bool fromRuler) {
         if (canvas != currentCanvas()) return;
         if (fromRuler) command(QStringLiteral("view.extras"))->setChecked(true);

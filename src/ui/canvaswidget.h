@@ -578,6 +578,7 @@ signals:
     void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
     void guideSelectionChanged();
+    void rulerPreferencesRequested(); // double-clic sur une règle
     void guidePlaced(const img::Guide& guide, bool fromRuler); // posé depuis une règle, ou déplacé
     void zoomChanged(double zoom);
     void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom de cette seule vue : « Redimensionner les fenêtres »
