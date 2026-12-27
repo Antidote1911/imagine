@@ -1909,6 +1909,8 @@ void MainWindow::createDocks()
         Session* s = idleSession();
         // L'étape garde le nom du style, comme style.presets.apply de PhotoCraft (#32111)
         if (s && s->applyStylePreset(preset, add)) recorder::add({.kind = recorder::Kind::StylePreset, .v = {double(add)}, .text = preset.name});
+        else if (s && s->doc().hasActive() && s->effectsLocked(s->doc().active()))
+            statusBar()->showMessage(tr("Impossible de modifier le style : le calque « %1 » est verrouillé.").arg(QString::fromStdString(s->doc().activeLayer()->name)), 5000);
     });
     connect(stylesPanel_, &StylePicker::clearRequested, this, [this] { command(QStringLiteral("layer.layerStyle.clear"))->trigger(); });
     connect(stylesPanel_, &StylePicker::newRequested, this, &MainWindow::newStylePreset);

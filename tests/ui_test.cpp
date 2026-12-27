@@ -18953,6 +18953,22 @@ private slots:
         QCOMPARE(run(1, {4}, {1}), std::string("E:E")); // aucun dessous, celui du dessus
     }
 
+    // Tout verrouiller : un style n'atteint pas un calque verrouillé seul (PhotoCraft #32107)
+    void lockedLayerRefusesStyle()
+    {
+        Session s(img::Document(40, 40), QStringLiteral("Nouveau"));
+        s.doc().addLayer("A");
+        s.doc().addLayer("B");
+        s.doc().layer(1).locks = img::LockAll;
+        s.doc().setActive(1);
+        img::StylePreset preset;
+        preset.name = "Ombre";
+        preset.style.items.push_back(img::Effect{});
+        QVERIFY(!s.applyStylePreset(preset, false) && !s.doc().layer(1).style);
+        s.doc().setLayerSelected(0, true); // un calque libre parmi les choisis : tous le prennent
+        QVERIFY(s.applyStylePreset(preset, false) && s.doc().layer(0).style && s.doc().layer(1).style);
+    }
+
     // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
     // et l'image vide
     void directSelectionPointRows()
