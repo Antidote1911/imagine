@@ -28018,6 +28018,18 @@ static void testExtrude()
     b.solidFront = true;
     img::extrude(blk, w, h, b);
     CHECK(std::abs(at(blk, 30, 30) - 0.5f) < 0.3f && blk[static_cast<size_t>(30 * w + 30) * 4 + 3] == 1);
+    // Un rouge, un vert et un bleu purs montent de la même hauteur : leurs images sont les mêmes, à la couche près (PhotoCraft)
+    img::FloatImage pure[3];
+    b.levelBased = true;
+    for (size_t c = 0; c < 3; ++c) {
+        pure[c].assign(px.size(), 0);
+        for (size_t i = 0; i < px.size(); i += 4) pure[c][i + c] = pure[c][i + 3] = 1;
+        img::extrude(pure[c], w, h, b);
+    }
+    float worst = 0;
+    for (size_t i = 0; i < px.size(); i += 4)
+        for (size_t c = 1; c < 3; ++c) worst = std::max(worst, std::abs(pure[c][i + c] - pure[0][i]));
+    CHECK(worst < 1e-3f);
 }
 
 static void testReduceNoise()

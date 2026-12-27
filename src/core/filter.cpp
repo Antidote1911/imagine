@@ -2825,7 +2825,8 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
                 const float k[5] = {cell.col[0], cell.col[1], cell.col[2], cell.ink, 1};
                 return lumaOf(pixelToRgba(color->format, k, color->cmyk.get()).data());
             }
-            return color && color->format.mode != ColorMode::Rgb ? cell.col[0] : lumaOf(cell.col);
+            // En RVB, la moyenne des trois couches : un rouge, un vert ou un bleu purs montent pareil (PhotoCraft)
+            return color && color->format.mode != ColorMode::Rgb ? cell.col[0] : (cell.col[0] + cell.col[1] + cell.col[2]) / 3;
         };
         cell.height = spec.levelBased ? std::clamp(light(), 0.0f, 1.0f)
                                       : hash01(gx, gy, 21, spec.seed);
