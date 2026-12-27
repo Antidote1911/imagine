@@ -165,10 +165,12 @@ void ParagraphPanel::refresh()
     syncing_ = false;
 }
 
-void ParagraphPanel::fillMenu(QMenu& menu)
+void ParagraphPanel::fillMenu(QMenu& menu, bool text)
 {
     menu.addAction(tr("Justification…"), this, &ParagraphPanel::editJustification)->setObjectName(QStringLiteral("paragraphJustification"));
     menu.addAction(tr("Césure…"), this, &ParagraphPanel::editHyphenation)->setObjectName(QStringLiteral("paragraphHyphenation"));
+    menu.addSeparator();
+    menu.addAction(tr("Réinitialiser le paragraphe"), this, &ParagraphPanel::resetRequested)->setEnabled(text);
 }
 
 // L'interlignage automatique des paragraphes, en pourcentage du corps, de 0 à 500 % (PhotoCraft #29165). Les espacements des

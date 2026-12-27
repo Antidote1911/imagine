@@ -285,6 +285,9 @@ struct TextContent : CharStyle, ParaStyle {
     void takeCharacter(const TextContent& o);
     // Réglages du panneau Paragraphe (alignement compris) repris du premier paragraphe de o, pour tous ; chacun garde le nom de son style
     void takeParagraph(const TextContent& o);
+    // Réinitialiser le paragraphe : les réglages de départ aux paragraphes touchés, listes comprises. L'interlignage
+    // automatique et le nom du style restent (PhotoCraft #31471)
+    void resetParagraphs(size_t from, size_t to);
 
     bool operator==(const TextContent&) const = default;
     // Nom du calque d'après le texte (PhotoCraft) : toutes ses lignes bout à bout, sans leurs espaces de début et de

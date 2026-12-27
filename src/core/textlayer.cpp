@@ -339,6 +339,14 @@ void TextContent::takeParagraph(const TextContent& o)
     restyleParagraphs([p = ParaPatch::all(o.firstPara())](ParaStyle& s) { p.apply(s); });
 }
 
+void TextContent::resetParagraphs(size_t from, size_t to)
+{
+    restyleParagraphs(from, to, [p = ParaPatch{ParaPatch::kSettings & ~uint32_t{ParaPatch::AutoLeading}, {}}](ParaStyle& s) { p.apply(s); });
+    const auto [a, b] = paragraphsIn(from, to);
+    for (size_t i = a; i <= b && i < lists.size(); ++i) lists[i] = List::None;
+    while (!lists.empty() && lists.back() == List::None) lists.pop_back();
+}
+
 std::vector<ParaStyle> TextContent::paraStyles() const
 {
     const size_t count = paragraphAt(text.size()) + 1;

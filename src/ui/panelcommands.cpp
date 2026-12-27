@@ -130,6 +130,9 @@ const std::vector<PanelCommand>& panelCommands()
 
         {"panel.navigator.options", "navigator", "NavigatorPanel", "Options de panneau…"},
 
+        {"panel.paragraph.justification", "paragraph", "ParagraphPanel", "Justification…"},
+        {"panel.paragraph.reset", "paragraph", "ParagraphPanel", "Réinitialiser le paragraphe"},
+
         {"panel.paragraphStyles.clearOverride", "paragraphStyles", "TextStylesPanel", "Effacer le remplacement"},
         {"panel.paragraphStyles.redefine", "paragraphStyles", "TextStylesPanel", "Redéfinir le style"},
         {"panel.paragraphStyles.new", "paragraphStyles", "TextStylesPanel", "Nouveau style"},

@@ -18,7 +18,7 @@ public:
     explicit ParagraphPanel(ToolState* tools, QWidget* parent = nullptr, bool properties = false);
     void setTarget(bool point, bool vertical);
     void refresh();
-    void fillMenu(QMenu& menu); // lignes de Photoshop
+    void fillMenu(QMenu& menu, bool text = false); // lignes de Photoshop ; text : il y a un texte à réinitialiser
     void editJustification();   // boîte Justification
     void editHyphenation();     // boîte Césure : ce que la césure a le droit de couper
     QToolButton* alignButton(int k) const { return align_[k]; } // ordre de Photoshop
@@ -27,6 +27,7 @@ public:
 
 signals:
     void changed();
+    void resetRequested(); // Réinitialiser le paragraphe
 
 private:
     void readAlign(int k);

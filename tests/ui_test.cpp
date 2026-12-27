@@ -27233,6 +27233,74 @@ private slots:
         QVERIFY(s->doc().layer(layer).text->paraAt(0).indentLeft == 10);
     }
 
+    // Réinitialiser le paragraphe : celui du point d'insertion, ceux de la sélection, ou les calques de texte choisis en un état ;
+    // les caractères, l'interlignage automatique et le style restent (PhotoCraft #31471)
+    void paragraphReset()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        QVERIFY(c);
+        Session* s = w.currentSession();
+        using P = img::ParaStyle;
+        using L = img::TextContent::List;
+        img::TextContent t;
+        t.text = "Un\nDeux\nTrois";
+        t.size = 24;
+        t.tracking = 120;
+        t.align = P::Align::Center;
+        t.indentLeft = 6, t.indentRight = 7, t.indentFirst = 5, t.spaceBefore = 8, t.spaceAfter = 9;
+        t.autoLeading = 150;
+        t.direction = P::Direction::Rtl;
+        t.hyphenate = true;
+        t.hyphenation.wordSize = 9;
+        t.paraStyle = "Titre";
+        t.lists = {L::Star, L::Star, L::Star};
+        t.m = {1, 0, 0, 1, 50, 50};
+        P reset;
+        reset.autoLeading = 150;
+        reset.paraStyle = "Titre";
+        const auto run = [&](bool possible) {
+            QMenu menu;
+            w.panelMenuRows(QStringLiteral("paragraph"), menu);
+            const auto rows = menu.actions();
+            const auto row = std::ranges::find_if(rows, [](const QAction* a) { return a->text() == QStringLiteral("Réinitialiser le paragraphe"); });
+            if (row == rows.end() || (*row)->isEnabled() != possible) return false;
+            if (possible) (*row)->trigger();
+            return true;
+        };
+        const int first = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const int second = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const img::CharStyle characters = s->doc().layer(second).text->firstStyle();
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(second));
+        c->setTextCaret(5); // dans « Deux »
+        QVERIFY(run(true));
+        const P styled = t.firstPara();
+        QVERIFY(c->editedContent()->paraAt(0) == styled && c->editedContent()->paraAt(1) == reset && c->editedContent()->paraAt(2) == styled);
+        QVERIFY(c->editedContent()->listAt(0) == L::Star && c->editedContent()->listAt(1) == L::None && c->editedContent()->listAt(2) == L::Star);
+        c->setTextSelection(1, 5);
+        QVERIFY(run(true));
+        QVERIFY(c->editedContent()->paraAt(0) == reset && c->editedContent()->paraAt(2) == styled && c->editedContent()->listAt(0) == L::None);
+        c->commitText();
+        s->setActiveLayer(first);
+        s->toggleLayerSelected(second);
+        const int before = s->history().index();
+        QVERIFY(run(true));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(before + 1)), QStringLiteral("Effacer les remplacements de paragraphe"));
+        for (const int i : {first, second}) {
+            const img::TextContent& now = *s->doc().layer(i).text;
+            for (size_t k = 0; k < 3; ++k) QVERIFY(now.paraAt(k) == reset && now.listAt(k) == L::None);
+            QVERIFY(now.firstStyle() == characters);
+        }
+        // Sans calque de texte : grisé
+        s->setActiveLayer(0);
+        QVERIFY(run(false));
+    }
+
     // Outil Déplacement : un calque, des pixels sélectionnés ou l'arrière-plan seul, tirés d'un document à l'autre (PhotoCraft
     // #589, #27054)
     void moveToolDragsToAnotherDocument()
@@ -32504,7 +32572,7 @@ private slots:
                     QStringList sorted = panels;
                     std::ranges::sort(sorted, [](const QString& a, const QString& b) { return QString::localeAwareCompare(a, b) < 0; });
                     QCOMPARE(panels, sorted);
-                    QCOMPARE(panels.size(), 19);
+                    QCOMPARE(panels.size(), 20);
                     for (const char* title : {"Calques", "Caractère", "Couches", "Historique", "Histogramme", "Propriétés"})
                         QVERIFY2(panels.contains(QString::fromUtf8(title)), title);
                 }

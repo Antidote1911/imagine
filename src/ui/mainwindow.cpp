@@ -1840,7 +1840,10 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("brushes"), [this](QMenu& m) { brushesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("brushSettings"), [this](QMenu& m) { brushSettingsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("character"), [this](QMenu& m) { characterPanel_->fillMenu(m); });
-    panelRows_.insert(QStringLiteral("paragraph"), [this](QMenu& m) { paragraphPanel_->fillMenu(m); });
+    panelRows_.insert(QStringLiteral("paragraph"), [this](QMenu& m) {
+        const CanvasWidget* c = currentCanvas();
+        paragraphPanel_->fillMenu(m, c && (c->isEditingText() || !c->session()->selectedTextLayers().empty()));
+    });
     panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
     // Tracés : pas de lignes dans PhotoCraft (son menu du clic droit reste dans le panneau)
@@ -1921,6 +1924,16 @@ void MainWindow::createDocks()
     connect(characterPanel_, &CharacterPanel::changed, this, [this] { applyTextOptions(); });
     connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });
+    connect(paragraphPanel_, &ParagraphPanel::resetRequested, this, [this] {
+        CanvasWidget* c = currentCanvas();
+        if (!c || c->isStroking()) return;
+        if (!c->isEditingText() && textsLocked(c->session()->selectedTextLayers())) {
+            statusBar()->showMessage(tr("Impossible de modifier le texte : le calque est verrouillé."), 5000);
+            return;
+        }
+        c->resetParagraphs();
+        syncTextOptions();
+    });
     // Caractère et Paragraphe : un groupe flottant, fermé par défaut, comme dans Photoshop
     ads::CDockWidget* characterDock = dock("character", tr("Caractère"), characterPanel_);
     ads::CDockWidget* paragraphDock = dock("paragraph", tr("Paragraphe"), paragraphPanel_);

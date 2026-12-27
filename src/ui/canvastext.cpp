@@ -1296,6 +1296,18 @@ void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, 
     textEdited();
 }
 
+// Les caractères gardent leurs réglages, et une police choisie au point d'insertion l'attend toujours (PhotoCraft #31471)
+void CanvasWidget::resetParagraphs()
+{
+    if (text_) return editText([](img::TextContent& t, size_t from, size_t to) { t.resetParagraphs(from, to); });
+    session_->changeTexts(session_->selectedTextLayers(), [](const img::TextContent& was) {
+        img::TextContent t = was;
+        t.resetParagraphs(0, t.text.size());
+        return t;
+    }, tr("Effacer les remplacements de paragraphe"));
+    showTextOptions();
+}
+
 void CanvasWidget::applyTextStyle(bool paragraph, const std::string& name, bool clear)
 {
     editText([&](img::TextContent& t, size_t from, size_t to) { t = img::withTextStyle(session_->doc().textStyles, t, paragraph, name, from, to, clear); });

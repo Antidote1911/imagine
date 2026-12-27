@@ -4047,6 +4047,10 @@
         <source>Faites glisser pour peindre avec les couleurs chargées. Maj, Alt et Ctrl modifient les options du pinceau.</source>
         <translation>Drag to paint with the loaded colors. Shift, Alt and Ctrl change the brush options.</translation>
     </message>
+    <message>
+        <source>Effacer les remplacements de paragraphe</source>
+        <translation>Clear Paragraph Overrides</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -19582,6 +19586,10 @@ Do you want to continue?</translation>
     <message>
         <source>Les paragraphes sélectionnés ont des réglages différents. Une modification leur donne à tous ceux-ci.</source>
         <translation>The selected paragraphs have different settings. A change gives them all these.</translation>
+    </message>
+    <message>
+        <source>Réinitialiser le paragraphe</source>
+        <translation>Reset Paragraph</translation>
     </message>
 </context>
 <context>
