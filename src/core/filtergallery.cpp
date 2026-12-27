@@ -779,12 +779,12 @@ const Texture& glassSource(const Effect& e)
 float oceanAmplitude(const Effect& e)
 {
     const float m = e.get("rippleMagnitude") / e.scale;
-    return (0.9f * m + m * m * m * m / 3200) * e.scale;
+    return (1.8f * m / (1 + 0.1f * m) + m * m * m * m / 2400) * e.scale; // (#31706)
 }
 float oceanDrift(const Effect& e)
 {
     const float m = e.get("rippleMagnitude") / e.scale;
-    return m * m / 32 * e.scale;
+    return m * m * m / 400 * e.scale;
 }
 
 // Le gris donne l’épaisseur traversée. La pente
@@ -3278,9 +3278,15 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     case OceanRipple: {
         const float s = 2 * e.scale + g("rippleSize") * 1.2f, mag = oceanAmplitude(e), drift = oceanDrift(e);
         const Win src{win.x0, win.y0, w, h, win.c};
+        // Aux fortes amplitudes, les pointes grandissent plus vite que la moyenne (#31706)
+        const float strong = g("rippleMagnitude") / e.scale / 20, damp = 0.3f * strong * strong * strong;
+        const auto shift = [&](float noise) {
+            const float v = (noise - 0.5f) * 2;
+            return v * (1 - damp * (1 - std::abs(v))) * mag + drift;
+        };
         each(win, [&](size_t i, int x, int y) {
             const float fx = static_cast<float>(x) / s, fy = static_cast<float>(y) / s;
-            const float dx = (vnoise(fx, fy, 111) - 0.5f) * 2 * mag + drift, dy = (vnoise(fx, fy, 112) - 0.5f) * 2 * mag + drift;
+            const float dx = shift(vnoise(fx, fy, 111)), dy = shift(vnoise(fx, fy, 112));
             win.c[i] = src.sample(static_cast<float>(x) + 0.5f + dx, static_cast<float>(y) + 0.5f + dy);
         });
         break;

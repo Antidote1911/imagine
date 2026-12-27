@@ -46234,7 +46234,7 @@ void testFilterGallery()
         const auto moved = [&](float magnitude) { // déplacement moyen, puis dérive en x et y
             auto e = g::makeEffect(g::find("oceanRipple"));
             e.set("rippleMagnitude", magnitude);
-            CHECK(g::reach({e}) >= static_cast<int>(0.9f * magnitude) + 2 && (magnitude < 20 || g::reach({e}) == 83));
+            CHECK(g::reach({e}) >= static_cast<int>(0.9f * magnitude) + 2 && (magnitude < 20 || g::reach({e}) == 101));
             img::FloatImage px = where;
             g::apply({e}, px, side, side, 0, 0, {0, 0, side, side});
             std::array<double, 3> sum{};
@@ -46247,7 +46247,23 @@ void testFilterGallery()
             for (double& v : sum) v /= 128 * 128;
             return sum;
         };
+        const auto peak = [](float magnitude) { // le plus grand déplacement d'un pixel, loin des bords
+            constexpr int wide = 640;
+            img::FloatImage from(wide * wide * 4, 1);
+            for (int i = 0; i < wide * wide; ++i) from[static_cast<size_t>(i) * 4] = static_cast<float>(i % wide), from[static_cast<size_t>(i) * 4 + 1] = static_cast<float>(i / wide);
+            for (float& v : from) v /= wide;
+            for (size_t i = 3; i < from.size(); i += 4) from[i] = 1;
+            auto e = g::makeEffect(g::find("oceanRipple"));
+            e.set("rippleMagnitude", magnitude);
+            img::FloatImage px = from;
+            g::apply({e}, px, wide, wide, 0, 0, {0, 0, wide, wide});
+            float most = 0;
+            for (int y = 101; y < wide - 101; ++y)
+                for (int x = 101; x < wide - 101; ++x) most = std::max(most, std::abs(px[static_cast<size_t>(y * wide + x) * 4] - from[static_cast<size_t>(y * wide + x) * 4]) * wide);
+            return most;
+        };
         const auto usual = moved(9), high = moved(20);
+        CHECK(peak(9) > 12.5 && peak(9) < 17.5 && peak(20) > 84 && peak(20) < 114); // (#31706)
         CHECK(usual[0] > 3 && usual[0] < 5.5 && high[0] > 22 && high[0] < 31 && high[1] > 1 && high[2] > 1);
         CHECK(moved(0)[0] < 1e-3);
     }
