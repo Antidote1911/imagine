@@ -1134,6 +1134,7 @@ img::ActionStep blurGallery(const QString& id, const Given& g)
     };
     const double x = g.knows("centerX") ? g.number("centerX") : 0.5, y = g.knows("centerY") ? g.number("centerY") : 0.5;
     Value::Array pins, paths;
+    bool none = false;
     if (kind == Line) {
         paths = entries(g, "paths", 64, [](const Value& v) -> std::optional<Value> {
             Entry n{v};
@@ -1150,6 +1151,8 @@ img::ActionStep blurGallery(const QString& id, const Given& g)
             }
             return n.ok ? std::optional(Value::object({{"points", points}, {"speed", speed}, {"taper", taper}})) : std::nullopt;
         });
+        const Value* given = g.get(QStringLiteral("paths"));
+        none = given && given->isArray() && given->items().empty(); // une liste vide : aucun tracé, l'image reste comme elle est (PhotoCraft #31526)
         if (paths.empty())
             paths = {Value::object({{"points", Value::array({list({g.number("startX"), g.number("startY")}), list({g.number("endX"), g.number("endY")})})},
                                     {"speed", g.number("speed")}, {"taper", g.number("taper")}})};
@@ -1178,6 +1181,7 @@ img::ActionStep blurGallery(const QString& id, const Given& g)
         effects.items().push_back(Value::object({{"enabled", i == kind}, {"selected", 0}, {"pins", Value::array(i == kind && kind != Line ? pins : still)}}));
     }
     if (paths.empty()) paths = {Value::object({{"points", Value::array({list({0.2, 0.5}), list({0.8, 0.5})})}, {"speed", 50}, {"taper", 0}})};
+    if (none) paths.clear();
     Value state = paths.size() == 1 ? paths.front() : Value::object({{"paths", Value::array(paths)}, {"selectedPath", 0}});
     state.set("version", paths.size() == 1 ? 1 : 2);
     state.set("current", kind);

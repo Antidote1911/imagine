@@ -73737,6 +73737,78 @@ private slots:
         }
     }
 
+    // Une liste de tracés vide (PhotoCraft #31526) : aucun pixel ne change, une étape d'historique, la liste gardée par le filtre
+    // dynamique et le fichier ; la boîte n'en montre aucun, et un glissé en pose un
+    void blurGalleryWithoutPaths()
+    {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        QSettings().remove(QStringLiteral("view/editPins"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
+        MainWindow w;
+        w.resize(1500, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            for (int x = 0; x < 240; x += 8) d.layer(0).pixels.fillRect({x, 0, 4, 160}, {0, 0, 0, 255});
+            return true;
+        }, QStringLiteral("Bandes"));
+        const QImage striped = s->render();
+        const QString empty = QStringLiteral(R"({"version":2,"current":3,"selectedPath":0,"paths":[],"effects":[%1,%1,%1,%2,%1]})")
+                                  .arg(QStringLiteral(R"({"enabled":false,"selected":0,"pins":[[0.5,0.5,15,0.3,0.3,0,0,0.5,0.1,0.15]]})"),
+                                       QStringLiteral(R"({"enabled":true,"selected":0,"pins":[[0.5,0.5,15,0.3,0.3,0,0,0.5,0.1,0.15]]})"));
+        const auto recorded = recordedBlurGallery({"l:" + empty.toStdString()});
+        QVERIFY(recorded);
+        int states = s->history().count();
+        QVERIFY(s->applyFilterNow(makeFilter(s, *recorded), QStringLiteral("Flou")));
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(s->render(), striped);
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const auto open = [&](const std::function<void(QDialog*)>& edit, const std::function<void()>& run) {
+            bool seen = false;
+            QTimer::singleShot(40, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                edit(d);
+                seen = true;
+                d->accept();
+            });
+            run();
+            return seen;
+        };
+        const auto paths = [](QDialog* d) -> QJsonValue {
+            return QJsonDocument::fromJson(d->findChild<QLineEdit*>(QStringLiteral("blurGalleryState"))->text().toUtf8()).object()["paths"];
+        };
+        QVERIFY(open([&](QDialog* d) {
+            d->findChild<QLineEdit*>(QStringLiteral("blurGalleryState"))->setText(empty);
+            QVERIFY(paths(d).isArray() && paths(d).toArray().isEmpty());
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("galleryPin"))->count(), 0);
+            QTest::keyClick(d, Qt::Key_Right); // rien à déplacer
+            QTest::keyClick(d, Qt::Key_Delete);
+            QVERIFY(paths(d).toArray().isEmpty());
+        }, [&] { w.command(QStringLiteral("filter.blurGallery.pathBlur"))->trigger(); }));
+        const auto filters = [](const img::Document& d) -> const auto& { return d.activeLayer()->smart->filters; };
+        QCOMPARE(filters(s->doc()).size(), size_t(1));
+        QCOMPARE(s->render(), striped);
+        img::Document back;
+        std::string error;
+        const auto bytes = img::encodeDocument(s->doc());
+        QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, error));
+        QVERIFY(filters(back)[0].values == filters(s->doc())[0].values);
+        QVERIFY(std::ranges::any_of(filters(back)[0].values, [](const std::string& v) { return v.find("\"paths\":[]") != std::string::npos; }));
+        // Rouvert, il n'a toujours aucun tracé ; un glissé pose le premier
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->fromDoc(p).toPoint()); };
+        QVERIFY(open([&](QDialog* d) {
+            auto* choice = d->findChild<QComboBox*>(QStringLiteral("galleryPin"));
+            QCOMPARE(choice->count(), 0);
+            imagepick::dragAt(d, at({40, 80}), at({200, 80}));
+            QCOMPARE(choice->count(), 1);
+        }, [&] { w.editSmartFilter(s->doc().active(), 0); }));
+        QVERIFY(s->render() != striped);
+    }
+
     // Flou centré, formes de flou, point de rotation, stroboscope et types de bruit : réglés sur l'image ou au clavier,
     // gardés par l'état et le filtre dynamique ; sans eux, l'état et les pixels d'avant
     void blurGalleryMotion()
@@ -102359,6 +102431,18 @@ private slots:
             const QImage done = played(id, params);
             QVERIFY2(!done.isNull() && done != image, id);
         }
+        // Une liste vide n'a aucun tracé, l'image ne change pas ; sans liste, ou sans un tracé valable, le tracé de départ (PhotoCraft
+        // #31526)
+        for (const char* none : {R"({"paths":[]})", R"({"paths":[],"speed":80,"startX":0.1,"endX":0.9})"}) {
+            QImage same = played("filter.blurGallery.pathBlur", none);
+            same.setColorSpace(image.colorSpace()); // le fichier écrit a un profil
+            QCOMPARE(same, image);
+        }
+        const QImage first = played("filter.blurGallery.pathBlur", "{}");
+        QImage drawn = first;
+        drawn.setColorSpace(image.colorSpace());
+        QVERIFY(drawn != image);
+        QCOMPARE(played("filter.blurGallery.pathBlur", R"({"paths":["no path"]})"), first);
         QCOMPARE(played("filter.cameraRaw", R"({"grainAmount":80,"seed":0})"), played("filter.cameraRaw", R"({"grainAmount":80})"));
         QVERIFY(played("filter.cameraRaw", R"({"grainAmount":80,"seed":5})") != played("filter.cameraRaw", R"({"grainAmount":80})"));
         const QJsonObject catalogue = play("filter.filterGallery", QStringLiteral("{\"list\":true}"), QStringLiteral("filtre.png")).json().value(QLatin1String("result")).toObject();

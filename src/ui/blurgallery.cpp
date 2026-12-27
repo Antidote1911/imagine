@@ -62,6 +62,9 @@ struct Gallery {
     std::array<Effect, Count> effects;
     std::vector<img::BlurPath> paths{img::BlurPath{}};
     size_t selectedPath = 0;
+    // Une liste vide, que peut donner un filtre enregistré : le flou de tracé ne change rien (PhotoCraft #31526). « paths » garde
+    // alors les réglages du prochain tracé
+    bool noPath = false;
     img::GalleryEffects extra; // bokeh et bruit
     img::Strobe strobe;        // effets de mouvement
     img::BlurPath& path() { return paths[selectedPath]; }
@@ -88,7 +91,7 @@ struct Gallery {
             for (const Pin& p : effects[Spin].pins)
                 spin.push_back({float(p.pos.x()), float(p.pos.y()), float(p.rx), float(p.ry), float(p.angle), float(p.amount), float(p.turn.x()), float(p.turn.y())});
         const auto tilt = effects[Tilt].enabled ? std::optional{effects[Tilt].pins.front()} : std::nullopt;
-        const auto lines = effects[Path].enabled ? paths : std::vector<img::BlurPath>{};
+        const auto lines = effects[Path].enabled && !noPath ? paths : std::vector<img::BlurPath>{};
         auto render = [=, fx = extra, flashes = strobe, scale = float(reduced)](img::Rect area, img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int x0, int y0) {
             area = area.translated(-x0, -y0);
             const auto focus = [&](img::FloatImage& p, img::GalleryTrace* trace) {
@@ -241,12 +244,12 @@ bool hasMotion(const Gallery& g)
 }
 
 // Version 1 : un seul tracé, au premier niveau. Version 2 : la liste « paths » et le tracé choisi ; elle ne sert qu'à
-// partir de deux tracés, pour qu'une version d'Imagine qui n'en lit qu'un refuse l'état au lieu d'en perdre. Version 3, de même :
+// partir de deux tracés, ou sans aucun, pour qu'une version d'Imagine qui n'en lit qu'un refuse l'état au lieu d'en perdre. Version 3, de même :
 // la version 2 et les réglages « extra » du bokeh et du bruit, dès qu'ils ne sont plus ceux du départ.
 // Version 4, encore de même : la version 3, le type de bruit, le stroboscope, les formes de flou et les points de rotation
 QString encode(const Gallery& gallery, int kind)
 {
-    const int version = hasMotion(gallery) ? 4 : gallery.extra != img::GalleryEffects{} ? 3 : gallery.paths.size() == 1 ? 1 : 2;
+    const int version = hasMotion(gallery) ? 4 : gallery.extra != img::GalleryEffects{} ? 3 : gallery.paths.size() == 1 && !gallery.noPath ? 1 : 2;
     QJsonArray effects;
     for (const auto& e : gallery.effects) {
         QJsonArray pins;
@@ -261,7 +264,8 @@ QString encode(const Gallery& gallery, int kind)
     if (version == 4) state["motion"] = motionValues(gallery);
     if (version > 1) {
         QJsonArray paths;
-        for (const auto& p : gallery.paths) paths.append(pathValues(p, version == 4));
+        if (!gallery.noPath)
+            for (const auto& p : gallery.paths) paths.append(pathValues(p, version == 4));
         state["paths"] = paths;
         state["selectedPath"] = int(gallery.selectedPath);
     }
@@ -295,8 +299,9 @@ std::optional<Gallery> decode(const QString& text, int& kind)
     } else {
         const auto paths = state["paths"].toArray();
         const int selected = state["selectedPath"].toInt(-1);
-        if (paths.isEmpty() || paths.size() > maxPins || selected < 0 || selected >= paths.size()) return {};
-        gallery.paths.resize(size_t(paths.size()));
+        gallery.noPath = state["paths"].isArray() && paths.isEmpty();
+        if (paths.size() > maxPins || selected < 0 || (selected >= paths.size() && !(gallery.noPath && selected == 0))) return {};
+        gallery.paths.resize(std::max<size_t>(size_t(paths.size()), 1));
         gallery.selectedPath = size_t(selected);
         for (qsizetype j = 0; j < paths.size(); ++j)
             if (!readPath(paths[j].toObject(), gallery.paths[size_t(j)], version == 4)) return {};
@@ -398,7 +403,7 @@ private:
     Effect& effect() { return gallery_.effects[size_t(kind_)]; }
     Pin& pin() { return effect().current(); }
     // Les épingles de l'effet choisi, ou ses tracés
-    size_t count() { return kind_ == Path ? gallery_.paths.size() : effect().pins.size(); }
+    size_t count() { return kind_ == Path ? (gallery_.noPath ? 0 : gallery_.paths.size()) : effect().pins.size(); }
     size_t& selected() { return kind_ == Path ? gallery_.selectedPath : effect().selected; }
     int maximum() const { return kind_ == Spin ? 360 : 500; }
     double side() const { return std::min(bounds_.w, bounds_.h); }
@@ -457,6 +462,7 @@ private:
         if (view_ && !arrow.isNull() && !before_ && pinsVisible_ && effect().enabled) {
             const QPointF step = view_->viewRotation().inverted().map(arrow) - view_->viewRotation().inverted().map(QPointF());
             const QPointF by = step * (k->modifiers() & Qt::ShiftModifier ? 10 : 1);
+            if (kind_ == Path && gallery_.noPath) return true;
             if (kind_ == Path) shift(gallery_.path(), {by.x() / bounds_.w, by.y() / bounds_.h});
             else pin().pos = fraction(doc(pin().pos) + by);
             sync(true);
@@ -753,7 +759,7 @@ void GalleryEditor::release()
 {
     // Un clic sans glisser ne laisse pas de tracé sans longueur
     const auto& points = gallery_.path().points;
-    if (before_ && kind_ == Path && gallery_.paths.size() > before_->paths.size() && std::ranges::all_of(points, [&](const auto& p) { return p == points[0]; })) {
+    if (before_ && kind_ == Path && (gallery_.paths.size() > before_->paths.size() || before_->noPath) && std::ranges::all_of(points, [&](const auto& p) { return p == points[0]; })) {
         gallery_ = std::move(*before_);
         before_.reset();
         sync(true);
@@ -864,7 +870,7 @@ std::vector<Handle> GalleryEditor::handles()
     } else if (kind_ == Tilt) {
         for (int sign : {-1, 1})
             result.push_back({Turn, sign, bandPoint(p, sign * p.focus * side(), (ring + 2 * hit) / view_->zoom())});
-    } else if (kind_ == Path) {
+    } else if (kind_ == Path && !gallery_.noPath) {
         // Les points du tracé choisi d'abord : ils l'emportent là où deux tracés se croisent
         if (editShapes_->isChecked())
             for (const int end : {0, 1}) result.push_back({Shape, end, arrow(end).second, gallery_.selectedPath});
@@ -894,7 +900,7 @@ Handle GalleryEditor::target(QPointF at)
     if (kind_ == Path) {
         Handle best;
         double reach = 5;
-        for (size_t i = 0; i < gallery_.paths.size(); ++i) {
+        for (size_t i = 0; i < count(); ++i) {
             const auto& points = gallery_.paths[i].points;
             for (size_t j = 1; j < points.size(); ++j) {
                 const QPointF a = screen(doc({points[j - 1][0], points[j - 1][1]})), u = screen(doc({points[j][0], points[j][1]})) - a;
@@ -960,7 +966,10 @@ void GalleryEditor::press(QPointF at)
         const QPointF f = fraction(at);
         if (kind_ == Path) {
             const std::array<float, 2> q{float(f.x()), float(f.y())};
-            if (adding) {
+            if (gallery_.noPath) {
+                gallery_.noPath = false;
+                gallery_.path().points = {q, q};
+            } else if (adding) {
                 if (gallery_.path().points.size() >= maxPoints) return;
                 gallery_.path().points.push_back(q);
             } else {
@@ -1073,7 +1082,7 @@ void GalleryEditor::paint(QPainter& painter)
     };
     const Pin& p = pin();
     const auto& e = effect();
-    if (kind_ == Path) {
+    if (kind_ == Path && !gallery_.noPath) {
         for (const auto& path : gallery_.paths) {
             QPolygonF line;
             for (const auto& pt : path.points) line << screen(doc({pt[0], pt[1]}));
