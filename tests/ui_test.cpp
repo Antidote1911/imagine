@@ -62047,14 +62047,14 @@ private slots:
         // Plus haut que le canevas : le canevas s'agrandit
         QCOMPARE(d.height(), 110);
 
-        // Glisser dans un plan le déplace avec son contenu ; au-delà du bord, le canevas suit
+        // Glisser un plan par son nom le déplace avec son contenu ; au-delà du bord, le canevas suit
         const int x0 = d.layer(0).x;
-        drag({50, 50}, {150, 50});
+        drag({26, 3}, {126, 3});
         QCOMPARE(d.layer(b).artboard->rect.x, 120);
         QCOMPARE(d.layer(0).x, x0 + 100);
         QCOMPARE(d.width(), 200);
         QCOMPARE(label(), QStringLiteral("Déplacement"));
-        drag({150, 50}, {190, 50});
+        drag({126, 3}, {166, 3});
         QCOMPARE(d.width(), 240);
 
         // « Ajouter un nouveau plan de travail » : un clic pose un plan de la taille de la barre (sans plan choisi)
