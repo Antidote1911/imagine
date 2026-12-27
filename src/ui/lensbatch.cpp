@@ -47,12 +47,14 @@ QImage loadFlat(const QString& path, QString& error)
     if (QFileInfo(path).suffix().toLower() == QLatin1String("imagine")) {
         img::Document doc;
         if (!Session::readNative(path, doc, error)) return {};
+        if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return {};
         QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
         doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
         return image;
     }
     img::Document doc;
     if (!(psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error))) return {};
+    if (error = lensModeRefusal(doc.color.format); !error.isEmpty()) return {};
     QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
     doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
     imageio::tag(image, imageio::shownProfile(doc)); // le profil suit l'image jusqu'au fichier écrit
@@ -60,6 +62,17 @@ QImage loadFlat(const QString& path, QString& error)
 }
 
 } // namespace
+
+QString lensModeRefusal(const img::PixelFormat& f)
+{
+    switch (f.mode) {
+    case img::ColorMode::Rgb: return f.sample == img::SampleType::F32 ? QObject::tr("la Correction de l'objectif ne prend pas les images en 32 bits par couche") : QString();
+    case img::ColorMode::Cmyk: return QObject::tr("la Correction de l'objectif ne prend pas les images en couleurs CMJN");
+    case img::ColorMode::Lab: return QObject::tr("la Correction de l'objectif ne prend pas les images en couleurs Lab");
+    case img::ColorMode::Multichannel: return QObject::tr("la Correction de l'objectif ne prend pas les images Multicouche");
+    default: return {};
+    }
+}
 
 static LensBatchSettings& keptSettings()
 {

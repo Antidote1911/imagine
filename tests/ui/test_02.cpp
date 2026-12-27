@@ -5155,6 +5155,47 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Lasso : une sélection dont aucun pixel ne passe 50 % le dit, même sans contour progressif (PhotoCraft #34064)
+    void lassoWarnsOfHiddenOutline()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(100, 100, true);
+        QTRY_VERIFY(c->width() > 50);
+        c->zoomTo(16, {c->width() / 2., c->height() / 2.});
+        c->centerOn({50, 50});
+        w.setTool(Tool::Lasso);
+        w.tools().selectionSettings() = {};
+        Session* s = c->session();
+        for (const double high : {0.25, 4.}) {
+            QString said;
+            QTimer probe;
+            QObject::connect(&probe, &QTimer::timeout, &w, [&said] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    said = box->text();
+                    box->accept();
+                }
+            });
+            probe.start(20);
+            const std::vector<QPointF> points{{46, 50}, {52, 50}, {52, 50 + high}, {46, 50 + high}};
+            const auto send = [&](QEvent::Type type, QPointF doc) {
+                const QPointF p = c->fromDoc(doc);
+                QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(c, &e);
+            };
+            send(QEvent::MouseButtonPress, points[0]);
+            for (const QPointF& p : points) send(QEvent::MouseMove, p);
+            send(QEvent::MouseButtonRelease, points.back());
+            QVERIFY(s->doc().hasSelection());
+            QCOMPARE(said.contains(QStringLiteral("50 %")), high < 1);
+            s->deselect();
+        }
+        s->setUnsaved(false);
+    }
+
     // Ctrl avec un outil qui cède l'appui au Déplacement : ciseaux sur la sélection, copie avec Alt, flèche et croix ailleurs ;
     // et la flèche simple du Déplacement en mode Masque sans sélection (PhotoCraft #19882, #20372, #18121, #19629)
     void moveStandInCursors()
@@ -7356,6 +7397,22 @@ private slots:
         w.setTool(Tool::PerspectiveCrop);
         const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
         QVERIFY(!c->infoHint().isEmpty());
+        // La Main annonce le zoom sous Ctrl ou Alt et garde son indication pendant le déplacement (#28541)
+        w.setTool(Tool::Hand);
+        QTest::mouseMove(c, at(90, 90));
+        const QString hand = c->infoHint();
+        QVERIFY(hand.contains(QStringLiteral("déplacer la vue")));
+        QTest::keyPress(c, Qt::Key_Control);
+        QVERIFY(c->infoHint().contains(QStringLiteral("agrandir")));
+        QTest::keyRelease(c, Qt::Key_Control);
+        QTest::keyPress(c, Qt::Key_Alt);
+        QCOMPARE(c->infoHint(), QStringLiteral("Zoom arrière"));
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QTest::mousePress(c, Qt::LeftButton, {}, at(90, 90));
+        QTest::keyPress(c, Qt::Key_Alt);
+        QCOMPARE(c->infoHint(), hand);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(90, 90));
         // Le Pinceau mélangeur a sa propre aide (PhotoCraft)
         w.setTool(Tool::Brush);
         const QString brush = c->infoHint();

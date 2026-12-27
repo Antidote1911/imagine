@@ -2,14 +2,18 @@
 
 #include "icons.h"
 
+#include <QAccessible>
 #include <QCheckBox>
+#include <QDockWidget>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMainWindow>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -84,7 +88,7 @@ SearchPanel::SearchPanel(std::function<std::vector<SearchEntry>()> source, QWidg
 {
     setObjectName(QStringLiteral("searchPanel"));
     setAccessibleName(tr("Rechercher"));
-    setFixedWidth(kWidth);
+    setMaximumWidth(kWidth);
     const auto button = [this](const char* name, const char* icon, const QString& tip) {
         auto* b = new QToolButton;
         b->setObjectName(QLatin1String(name));
@@ -121,17 +125,20 @@ SearchPanel::SearchPanel(std::function<std::vector<SearchEntry>()> source, QWidg
     heading_ = strong(new QLabel, 1);
     heading_->setObjectName(QStringLiteral("searchHeading"));
     heading_->setTextFormat(Qt::PlainText);
+    heading_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     heading_->setWordWrap(true);
     top->addWidget(heading_, 1);
     body->addLayout(top);
     field_ = new QLineEdit;
     field_->setObjectName(QStringLiteral("searchField"));
+    field_->setAccessibleName(tr("Rechercher des commandes"));
     field_->setPlaceholderText(tr("Rechercher dans Imagine"));
     field_->setClearButtonEnabled(true);
     field_->installEventFilter(this);
     body->addWidget(field_);
     list_ = new QListWidget;
     list_->setObjectName(QStringLiteral("searchResults"));
+    list_->setAccessibleName(tr("Résultats de la recherche"));
     list_->setFocusPolicy(Qt::NoFocus); // le clavier reste au champ
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setFrameShape(QFrame::NoFrame);
@@ -172,7 +179,12 @@ SearchPanel::SearchPanel(std::function<std::vector<SearchEntry>()> source, QWidg
     doneRow->addWidget(done);
     page->addLayout(doneRow);
     page->addStretch();
-    pages_->addWidget(preferences);
+    // Dans une fenêtre étroite les explications occupent davantage de lignes.
+    auto* scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(preferences);
+    pages_->addWidget(scroll);
 
     auto* foot = new QHBoxLayout;
     foot->addStretch();
@@ -197,6 +209,59 @@ void SearchPanel::setQuery(const QString& text) { field_->setText(text); }
 QString SearchPanel::query() const { return field_->text(); }
 int SearchPanel::resultCount() const { return list_->isHidden() ? 0 : int(std::ranges::count_if(shown_, [](int i) { return i >= 0; })); }
 
+// Comme dans PhotoCraft, au plus la moitié de la fenêtre. Une largeur fixe empêcherait de rétrécir le document.
+void SearchPanel::fitDock()
+{
+    auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+    auto* host = qobject_cast<QMainWindow*>(window());
+    if (!dock || !host || host->dockWidgetArea(dock) == Qt::NoDockWidgetArea) return;
+    const int wanted = std::min(kWidth, host->width() / 2);
+    setMaximumWidth(wanted);
+    if (dock->width() != wanted) host->resizeDocks({dock}, {wanted}, Qt::Horizontal);
+}
+
+void SearchPanel::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (window() != this) {
+        window()->installEventFilter(this);
+        fitDock();
+    }
+}
+
+void SearchPanel::hideEvent(QHideEvent* event)
+{
+    if (window() != this) window()->removeEventFilter(this);
+    QWidget::hideEvent(event);
+}
+
+// Le clavier reste au champ même quand les flèches changent la commande choisie.
+void SearchPanel::describeResults(bool moved)
+{
+    QString count, current;
+    if (!list_->isHidden()) {
+        const int n = resultCount();
+        count = n == 0 ? tr("Aucun résultat") : n == 1 ? tr("1 résultat") : tr("%1 résultats").arg(n);
+        if (const auto* item = list_->currentItem()) {
+            current = item->data(Qt::AccessibleTextRole).toString();
+            if (current.isEmpty()) current = item->text();
+            const QString detail = item->data(Qt::AccessibleDescriptionRole).toString();
+            if (!detail.isEmpty()) current += QStringLiteral(", ") + detail;
+        }
+    }
+    const QString message = moved ? current : count != list_->accessibleDescription() ? count : QString();
+    list_->setAccessibleDescription(count);
+    field_->setAccessibleDescription(current.isEmpty() ? count : count + QLatin1Char('\n') + current);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && QT_CONFIG(accessibility)
+    if (!message.isEmpty() && field_->hasFocus() && QAccessible::isActive()) {
+        QAccessibleAnnouncementEvent notice(field_, message);
+        QAccessible::updateAccessibility(&notice);
+    }
+#else
+    Q_UNUSED(message)
+#endif
+}
+
 void SearchPanel::setPreferences(bool shown)
 {
     pages_->setCurrentIndex(shown ? 1 : 0);
@@ -212,6 +277,7 @@ void SearchPanel::setAll(bool all)
 
 bool SearchPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::Resize && watched == window()) fitDock();
     if (watched != field_ || event->type() != QEvent::KeyPress) return QWidget::eventFilter(watched, event);
     switch (static_cast<QKeyEvent*>(event)->key()) {
     case Qt::Key_Escape: // cache les résultats, puis vide le champ, et ne ferme jamais le volet (PhotoCraft #26539)
@@ -219,6 +285,7 @@ bool SearchPanel::eventFilter(QObject* watched, QEvent* event)
         else {
             hidden_ = true;
             list_->hide();
+            describeResults();
         }
         return true;
     case Qt::Key_Down: case Qt::Key_Up: {
@@ -226,8 +293,13 @@ bool SearchPanel::eventFilter(QObject* watched, QEvent* event)
             refresh();
             return true;
         }
-        const bool down = static_cast<QKeyEvent*>(event)->key() == Qt::Key_Down;
-        list_->setCurrentRow(std::clamp(list_->currentRow() + (down ? 1 : -1), 0, std::max(0, list_->count() - 1)));
+        const int step = static_cast<QKeyEvent*>(event)->key() == Qt::Key_Down ? 1 : -1;
+        for (int r = list_->currentRow() + step; r >= 0 && r < list_->count(); r += step)
+            if (list_->item(r)->flags() & Qt::ItemIsEnabled) {
+                list_->setCurrentRow(r);
+                describeResults(true);
+                break;
+            }
         return true;
     }
     case Qt::Key_Return: case Qt::Key_Enter:
@@ -263,6 +335,8 @@ void SearchPanel::refresh()
         text.remove(QChar(0x2026));
         const QString line = e.shortcut.isEmpty() ? QStringLiteral("%1    —  %2").arg(text, e.where) : QStringLiteral("%1    —  %2    %3").arg(text, e.where, e.shortcut);
         auto* item = e.thumbnail ? new PresetRow(line, e.thumbnail) : new QListWidgetItem(e.icon, line);
+        item->setData(Qt::AccessibleTextRole, text);
+        item->setData(Qt::AccessibleDescriptionRole, e.shortcut.isEmpty() ? e.where : QStringLiteral("%1, %2").arg(e.where, e.shortcut));
         if (!locationMarks() || e.preset) item->setToolTip(line); // sinon le repère d'emplacement dit la même chose
         if (!e.enabled) item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
         list_->addItem(item);
@@ -273,6 +347,7 @@ void SearchPanel::refresh()
             break;
         }
     list_->setVisible(!empty && !hidden_);
+    describeResults();
 }
 
 bool SearchPanel::runCurrent()

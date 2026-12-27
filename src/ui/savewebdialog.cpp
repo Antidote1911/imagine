@@ -471,7 +471,9 @@ void SaveForWebDialog::buildSettings(QWidget* column)
     auto* formatForm = new QFormLayout;
     format_ = new QComboBox;
     format_->setObjectName(QStringLiteral("webFormat"));
-    for (Format f : {Format::Gif, Format::Png8, Format::Png24, Format::Jpeg, Format::Webp, Format::Wbmp}) format_->addItem(formatName(f));
+    // L'ordre du menu est indépendant des valeurs enregistrées avec les réglages (PhotoCraft #26480).
+    for (Format f : {Format::Gif, Format::Jpeg, Format::Png8, Format::Png24, Format::Wbmp, Format::Webp})
+        format_->addItem(formatName(f), static_cast<int>(f));
     formatForm->addRow(tr("Format :"), format_);
     v->addLayout(formatForm);
 
@@ -714,7 +716,7 @@ void SaveForWebDialog::syncControls()
 {
     syncing_ = true;
     const Settings& s = settings_;
-    format_->setCurrentIndex(static_cast<int>(s.format));
+    format_->setCurrentIndex(format_->findData(static_cast<int>(s.format)));
     const bool idx = img::web::indexed(s.format);
     formatPages_->setCurrentIndex(idx ? 0 : s.format == Format::Png24 ? 1 : s.format == Format::Jpeg ? 2 : s.format == Format::Webp ? 3 : 4);
     table_->setCurrentIndex(static_cast<int>(s.table));
@@ -779,7 +781,7 @@ void SaveForWebDialog::readControls()
     if (syncing_) return;
     const Settings before = settings_;
     Settings& s = settings_;
-    s.format = static_cast<Format>(format_->currentIndex());
+    s.format = static_cast<Format>(format_->currentData().toInt());
     // Les cases d'une page ne valent que pour leur format ; la transparence et l'entrelacement sont communs
     QObject* from = sender();
     s.table = static_cast<img::web::Table>(table_->currentIndex());

@@ -1262,6 +1262,7 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     text.size = static_cast<float>(text.size * s);
     text.leading = static_cast<float>(text.leading * s);
     text.antialias = t.antialias;
+    text.vertical = t.vertical; // le bouton d'orientation, masque de texte compris (PhotoCraft #34015)
     text.fractionalWidths = t.fractionalWidths;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
     const img::ParaStyle& para = t.paraAt(t.paragraphsIn(pFrom, pTo).first);

@@ -47,7 +47,7 @@ parcourt alors dans l’ordre de la barre d’outils. Le délai se règle dans *
 | Alt + clic (Pinceau mélangeur) | charger l’image sous la forme ou la couleur du point selon le réglage de la charge |
 | X, D | permuter les couleurs, noir et blanc |
 | Chiffres (Goutte d'eau) | Intensité |
-| Maj + « + » ou « − » ; Maj+Alt+lettre | mode de fusion suivant ou précédent ; choisir un mode (outil ou calques choisis) |
+| Maj + « + » ou « − », Maj+Alt+lettre | parcourir les modes de fusion ou en choisir un pour l’outil ou les calques sélectionnés, même pendant une transformation manuelle |
 | F5 | panneau Paramètres de forme |
 | Maj+F5 ; Alt ou Ctrl + Retour arrière ; Ctrl+Alt+Retour arrière | remplir ; remplir avec la couleur de premier plan ou d'arrière-plan ; remplir avec l'historique |
 
@@ -152,6 +152,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 |---|---|
 | Ctrl + Entrée ou Échap, Ctrl + . (saisie d'un texte) | valider, annuler |
 | Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
+| Alt + glisser vers le bas à droite (Texte ou Masque de texte) | préciser les dimensions du cadre de paragraphe avant la saisie |
 | Ctrl + Retour arrière, Ctrl+H, Ctrl+Alt+V (saisie d'un texte) | supprimer le caractère suivant (plusieurs de suite s'annulent en une fois), cacher ou montrer la surbrillance, coller les attributs de texte |
 | Échap (outil Compteur, bouton enfoncé) | annuler le repère en cours de pose ou de déplacement |
 | À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
@@ -160,6 +161,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Clic sur un bout d’un tracé ouvert (Plume) | reprendre ce tracé |
 | Échap, puis Échap (Plume libre) | cacher les points du tracé, puis le quitter |
 | Suppr (Plume de courbure) | supprimer le point choisi |
+| Suppr, puis Suppr (Sélection directe) | supprimer les points choisis, puis ce qui reste du sous-tracé |
+| Maj ou Alt pendant le dessin d’une forme personnalisée en mode Tracé | ajouter la forme au tracé ou la soustraire |
 | Alt + clic sur un repère (Déplacement) | changer son sens à la même position ; avec Ctrl, sans le garder choisi |
 | Alt + glisser une tangente (Plume) | la déplacer seule |
 | Alt + clic (Ajout de point) | choisir le sous-tracé entier ; glisser le copie |
@@ -203,6 +206,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | fermer les autres documents, enregistrer une copie, version précédente |
 | Ctrl+K, Ctrl+Maj+K, Ctrl+Alt+Maj+K | préférences, couleurs, raccourcis clavier |
+| Ctrl+Alt au lancement (Windows et X11) | choisir les disques de travail |
+| Ctrl+Alt+Maj au lancement (Windows et X11) | demander la réinitialisation des préférences avec confirmation |
 
 ## Filtre de développement RAW
 

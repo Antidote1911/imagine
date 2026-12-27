@@ -39,6 +39,16 @@
 
 namespace {
 constexpr int kNameRole = Qt::UserRole + 1;
+
+// Des caractères aux mêmes réglages, quel que soit leur style de caractère, dans des paragraphes de même style
+bool oneLook(const img::TextContent& t)
+{
+    const std::vector<img::ParaStyle> paras = t.paraStyles();
+    std::vector<img::CharRun> runs = t.charRuns();
+    for (img::CharRun& r : runs) r.style.charStyle.clear();
+    return std::ranges::all_of(runs, [&](const img::CharRun& r) { return r.style == runs.front().style; }) &&
+           std::ranges::all_of(paras, [&](const img::ParaStyle& p) { return p.paraStyle == paras.front().paraStyle; });
+}
 }
 
 TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* parent) : QWidget(parent), tools_(tools), paragraph_(paragraph)
@@ -113,6 +123,12 @@ std::vector<img::TextContent> TextStylesPanel::texts() const
     return out;
 }
 
+// Une saisie sans caractère sélectionné
+bool TextStylesPanel::atCaret() const
+{
+    return editing_.text && editing_.text() && editing_.selected && !editing_.selected();
+}
+
 std::string TextStylesPanel::selectedName() const
 {
     const QListWidgetItem* item = list_->currentItem();
@@ -130,7 +146,11 @@ void TextStylesPanel::refresh()
     std::optional<std::string> used = img::textStyleOf(targets.empty() ? tools_->text : targets.front(), paragraph_);
     for (const img::TextContent& t : targets)
         if (img::textStyleOf(t, paragraph_) != used) used.reset();
-    const bool overridden = std::ranges::any_of(targets, [&](const img::TextContent& t) { return img::textStyleOverridden(styles, t, paragraph_); });
+    const bool overridden = std::ranges::any_of(targets, [&](const img::TextContent& t) {
+        // Les réglages propres aux caractères s'écartent aussi du style de paragraphe, sauf à un simple point d'insertion, où
+        // il n'y a rien à effacer (PhotoCraft #31484)
+        return img::textStyleOverridden(styles, t, paragraph_) || (paragraph_ && !atCaret() && img::textStyleOverridden(styles, t, false));
+    });
     const auto add = [&](const std::string& name, const QString& shown) {
         auto* item = new QListWidgetItem(shown + (used == name && overridden ? QStringLiteral("+") : QString()), list_);
         item->setData(kNameRole, QString::fromStdString(name));
@@ -153,7 +173,7 @@ void TextStylesPanel::refresh()
 void TextStylesPanel::applyStyle(const std::string& name, bool clear)
 {
     // À un simple point d'insertion, un style de caractère n'a rien à changer
-    if (!paragraph_ && editing_.text && editing_.text() && editing_.selected && !editing_.selected()) {
+    if (!paragraph_ && atCaret()) {
         emit message(tr("Sélectionnez du texte pour appliquer un style de caractère"));
         return refresh();
     }
@@ -167,11 +187,12 @@ void TextStylesPanel::applyStyle(const std::string& name, bool clear)
         refresh();
         return;
     }
-    // Aucun, ou plusieurs calques à la fois, gardent l'ancien nom de l'étape (PhotoCraft #27592)
+    // Aucun, le style de base ou plusieurs calques à la fois gardent l'ancien nom de l'étape (PhotoCraft #27592, #31558)
+    const bool named = !name.empty() && layers.size() == 1;
     session_->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, paragraph_, name, layers, clear); },
-                             paragraph_                                   ? tr("Appliquer le style de paragraphe")
-                             : !name.empty() && layers.size() == 1 ? tr("Appliquer le style de caractère nommé")
-                                                                   : tr("Appliquer le style de caractère"));
+                             paragraph_ ? (named ? tr("Appliquer le style de paragraphe nommé") : tr("Appliquer le style de paragraphe"))
+                             : named    ? tr("Appliquer le style de caractère nommé")
+                                        : tr("Appliquer le style de caractère"));
     refresh();
 }
 
@@ -181,7 +202,17 @@ void TextStylesPanel::clearOverride()
     const std::vector<int> layers = textLayers();
     if (!session_ || layers.empty()) return;
     session_->editTextStyles([&](img::Document& d) { return img::clearTextOverrides(d, paragraph_, layers); },
-                             paragraph_ ? tr("Effacer le remplacement") : tr("Effacer les remplacements de caractères"));
+                             !paragraph_                       ? tr("Effacer les remplacements de caractères")
+                             : inNamedParagraphStyles(layers) ? tr("Effacer les remplacements de paragraphe")
+                                                              : tr("Effacer le remplacement"));
+}
+
+// Un seul calque, dont chaque paragraphe a un style nommé
+bool TextStylesPanel::inNamedParagraphStyles(const std::vector<int>& layers) const
+{
+    if (layers.size() != 1) return false;
+    const std::vector<img::ParaStyle> all = session_->doc().layer(layers.front()).text->paraStyles();
+    return std::ranges::none_of(all, [](const img::ParaStyle& p) { return p.paraStyle.empty(); });
 }
 
 void TextStylesPanel::redefine()
@@ -190,18 +221,24 @@ void TextStylesPanel::redefine()
     if (!session_ || targets.empty()) return;
     const img::TextContent& t = targets.front();
     const std::string name = paragraph_ ? t.paraStyle : t.charStyle;
-    // Hors d'une saisie, deux étapes : le texte lâche ses remplacements, puis le style les prend (PhotoCraft #27592)
-    if (!paragraph_ && !t.text.empty() && !(editing_.text && editing_.text())) {
-        const int layer = textLayers().front();
+    // Hors d'une saisie, deux étapes : le texte lâche ses remplacements, puis le style les prend (PhotoCraft #27592). En
+    // paragraphe, seulement pour le calque actif, aux styles tous nommés (#31558)
+    const std::vector<int> layers = textLayers();
+    if (!layers.empty() && !t.text.empty() && !(editing_.text && editing_.text()) &&
+        (!paragraph_ || (layers.front() == session_->doc().activeOrNone() && inNamedParagraphStyles(layers)))) {
+        const int layer = layers.front();
         const img::TextStyles& styles = session_->doc().textStyles;
         const std::vector<img::CharRun> runs = t.charRuns();
-        const img::TextContent bare = img::withoutTextOverrides(styles, t, false, 0, runs.size() > 1 ? runs[1].start : t.text.size());
+        const img::TextContent bare = paragraph_ ? img::withoutTextOverrides(styles, t, true)
+                                                 : img::withoutTextOverrides(styles, t, false, 0, runs.size() > 1 ? runs[1].start : t.text.size());
         const auto put = [layer](img::Document& d, const img::TextContent& text) { d.layer(layer).text = std::make_shared<const img::TextContent>(text); };
         img::Document probe = session_->doc();
-        if (bare != t && img::redefineTextStyle(probe, false, name, t)) {
-            session_->editTextStyles([&](img::Document& d) { return put(d, bare), true; }, tr("Effacer les remplacements de caractères"));
+        if (bare != t && img::redefineTextStyle(probe, paragraph_, name, t)) {
+            session_->editTextStyles([&](img::Document& d) { return put(d, bare), true; },
+                                     paragraph_ ? tr("Effacer les remplacements de paragraphe") : tr("Effacer les remplacements de caractères"));
             // Le texte d'avant : ce que le style ne prend pas reste sur lui
-            session_->editTextStyles([&](img::Document& d) { return put(d, t), img::redefineTextStyle(d, false, name, t); }, tr("Modifier le style de caractère nommé"));
+            session_->editTextStyles([&](img::Document& d) { return put(d, t), img::redefineTextStyle(d, paragraph_, name, t); },
+                                     paragraph_ ? tr("Modifier le style de paragraphe nommé") : tr("Modifier le style de caractère nommé"));
             return;
         }
     }
@@ -217,11 +254,14 @@ void TextStylesPanel::createStyle()
     const bool edited = editing_.text && editing_.text();
     const std::vector<img::TextContent> targets = paragraph_ || edited ? texts() : std::vector<img::TextContent>{};
     const std::optional<img::TextContent> from = targets.empty() ? std::nullopt : std::optional(targets.front());
+    // Des caractères sélectionnés d'un même aspect prennent le nouveau style, sans changer (PhotoCraft #27573)
+    const bool apply = !paragraph_ && from && !atCaret() && editing_.apply && oneLook(*from);
     const std::string name =
         img::nextTextStyleName(session_->doc().textStyles, paragraph_, (paragraph_ ? tr("Style de paragraphe") : tr("Style de caractère")).toStdString());
     const auto create = [&](img::Document& d) { return img::createTextStyle(d, paragraph_, name, from); };
     if (paragraph_) session_->editTextStyles(create, tr("Nouveau style de paragraphe"));
     else session_->editTextStyleList(create);
+    if (apply) editing_.apply(name, false), refresh();
     for (int k = 0; k < list_->count(); ++k)
         if (list_->item(k)->data(kNameRole).toString().toStdString() == name) list_->setCurrentRow(k);
     delete_->setEnabled(true);
@@ -306,9 +346,12 @@ void TextStylesPanel::loadStylesFrom(const QString& path)
     emit message(tr("%n style(s) de caractères chargé(s).", nullptr, static_cast<int>(fresh.character.size() + (replace ? known.size() : 0))));
 }
 
-bool TextStylesPanel::characterStyleUsed(const std::string& name, bool active) const
+bool TextStylesPanel::styleUsed(const std::string& name, bool active) const
 {
-    const auto uses = [&](const img::TextContent& t) { return std::ranges::any_of(t.charRuns(), [&](const img::CharRun& r) { return r.style.charStyle == name; }); };
+    const auto uses = [&](const img::TextContent& t) {
+        if (paragraph_) return std::ranges::any_of(t.paraStyles(), [&](const img::ParaStyle& p) { return p.paraStyle == name; });
+        return std::ranges::any_of(t.charRuns(), [&](const img::CharRun& r) { return r.style.charStyle == name; });
+    };
     if (const auto edited = editing_.text ? editing_.text() : std::nullopt; edited && uses(*edited)) return true;
     const img::Document& d = session_->doc();
     if (active) return d.activeLayer() && d.activeLayer()->text && uses(*d.activeLayer()->text);
@@ -343,9 +386,11 @@ void TextStylesPanel::changeOptions(const std::function<void(img::TextStyle&)>& 
     // Un style de caractère qu'aucun texte n'utilise, ou seulement renommé, ne fait pas d'étape (PhotoCraft #27593)
     img::TextStyle renamed = *found;
     renamed.name = style.name;
-    const bool listOnly = !paragraph_ && (renamed == style || !characterStyleUsed(was, false));
+    const bool listOnly = !paragraph_ && (renamed == style || !styleUsed(was, false));
     const bool done = listOnly ? session_->editTextStyleList(set)
-                               : session_->editTextStyles(set, !paragraph_ && characterStyleUsed(was, true) ? tr("Modifier le style de caractère nommé") : tr("Options de style"));
+                               : session_->editTextStyles(set, !was.empty() && styleUsed(was, true)
+                                                                    ? paragraph_ ? tr("Modifier le style de paragraphe nommé") : tr("Modifier le style de caractère nommé")
+                                                                    : tr("Options de style"));
     if (!done) *open_ = was;
     showOptions();
 }
@@ -644,26 +689,16 @@ void TextStylesPanel::duplicateSelected()
 void TextStylesPanel::fillMenu(QMenu& menu)
 {
     const bool picked = session_ && list_->currentItem() && (!selectedName().empty() || paragraph_);
-    if (paragraph_) {
-        menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
-        menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefine_->isEnabled());
-        menu.addSeparator();
-        menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
-        menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
-        menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
-        menu.addAction(tr("Options de style…"), this, [this] { editOptions(selectedName()); })->setEnabled(picked);
-        return;
-    }
-    // Styles de caractères : l'ordre et les groupes de Photoshop (PhotoCraft #27590)
+    // L'ordre et les groupes de Photoshop (PhotoCraft #27590, #31500)
     const bool typing = editing_.text && editing_.text();
     menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
     menu.addAction(tr("Options de style…"), this, [this] { editOptions(selectedName()); })->setEnabled(picked);
     menu.addSeparator();
     menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
     menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
-    // Au menu, même sans remplacement ; jamais pendant une saisie (PhotoCraft #27586)
-    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefinable_ && !typing);
-    menu.addAction(tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_);
+    // Un style de caractère : au menu, même sans remplacement ; jamais pendant une saisie (PhotoCraft #27586)
+    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefinable_ && (paragraph_ || !typing));
+    if (!paragraph_) menu.addAction(tr("Charger les styles de caractères…"), this, &TextStylesPanel::loadStyles)->setEnabled(session_);
     menu.addSeparator();
     menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
     if (menuTail) menuTail(menu);

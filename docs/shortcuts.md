@@ -47,7 +47,7 @@ cycles through them in toolbar order. Set the delay in **Preferences › Tools**
 | Alt + click (Mixer Brush) | load the image under the brush tip or the color at the pointer, depending on the load setting |
 | X, D | swap colors, black and white |
 | Digits (Blur tool) | Strength |
-| Shift + plus or minus; Shift+Alt+letter | next or previous blend mode; pick a mode (tool or selected layers) |
+| Shift + plus or minus, Shift+Alt+letter | cycle through blend modes or choose one for the tool or selected layers, even during Free Transform |
 | F5 | Brush Settings panel |
 | Shift+F5; Alt or Ctrl + Backspace; Ctrl+Alt+Backspace | fill; fill with the foreground or background color; fill from history |
 
@@ -151,6 +151,7 @@ and the state you reached.
 |---|---|
 | Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
 | Ctrl (typing) | move or transform the box |
+| Alt + drag down and to the right (Type or Type Mask) | specify the paragraph box dimensions before typing |
 | Ctrl+Backspace, Ctrl+H, Ctrl+Alt+V (typing) | delete the next character (several in a row are undone in one step), hide or show the highlight, paste type attributes |
 | Esc (Count tool, button held) | cancel the marker being placed or moved |
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
@@ -159,6 +160,8 @@ and the state you reached.
 | Click an end of an open path (Pen) | continue that path |
 | Esc, then Esc (Freeform Pen) | hide the anchor points of the path, then leave it |
 | Delete (Curvature Pen) | delete the selected anchor point |
+| Delete, then Delete (Direct Selection) | remove the selected points, then the rest of the subpath |
+| Shift or Alt while drawing a custom shape in Path mode | add the shape to the path or subtract it |
 | Alt + click a guide (Move) | turn it at the same position; with Ctrl, without keeping it selected |
 | Alt + drag a handle (Pen) | move it on its own |
 | Alt + click (Add Anchor Point) | select the whole subpath; drag to copy it |
@@ -202,6 +205,8 @@ and the state you reached.
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | close the other documents, save a copy, revert to the saved file |
 | Ctrl+K, Ctrl+Shift+K, Ctrl+Alt+Shift+K | preferences, color settings, keyboard shortcuts |
+| Ctrl+Alt at launch (Windows and X11) | choose scratch disks |
+| Ctrl+Alt+Shift at launch (Windows and X11) | ask to reset preferences, with confirmation |
 
 ## RAW Develop Filter
 

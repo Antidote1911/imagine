@@ -649,7 +649,7 @@ private slots:
             Session::historyRoom = 900000;
             for (const bool disk : {false, true}) {
                 MainWindow w;
-                if (disk) w.startScratch();
+                if (disk) startTestScratch(w);
                 QVERIFY(w.openFile(file));
                 Session* s = w.currentSession();
                 QTRY_VERIFY(!s->loadingHistory());
@@ -5812,6 +5812,77 @@ private slots:
         }
     }
 
+    void recordSelectAndMask()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(100, 64, true)->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 50, 64}, {255, 0, 0, 255});
+        s->selectMask(img::Mask::rect(100, 64, {0, 0, 50, 64}), QStringLiteral("Sélection"));
+        const int start = s->history().index();
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto saved = panel->sets();
+        const auto restore = qScopeGuard([&] { panel->stop(); panel->setSets(saved); });
+        for (const int which : {0, 1, 2}) {
+            const bool all = which != 0, paint = which == 2;
+            panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Contour"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            const auto open = [&](bool cancel) {
+                QTimer::singleShot(0, &w, [=] {
+                    SelectMaskDialog* d = currentSelectMaskDialog();
+                    QVERIFY(d);
+                    if (cancel) return d->reject();
+                    d->reset();
+                    d->findChild<QDoubleSpinBox*>(QStringLiteral("selectMaskFeather"))->setValue(2.5);
+                    d->findChild<QDoubleSpinBox*>(QStringLiteral("selectMaskShiftEdge"))->setValue(-12);
+                    d->findChild<QCheckBox*>(QStringLiteral("selectMaskSampleAll"))->setChecked(all);
+                    if (paint) {
+                        d->setTool(SelectMaskDialog::Tool::Brush);
+                        d->setBrushSize(12);
+                        d->press({80, 10}, false, false, 1, 1);
+                        d->move({80, 30}, false, 1);
+                        d->release({80, 40}, 1);
+                    }
+                    d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"))->setCurrentIndex(1);
+                    d->accept();
+                });
+                w.command(QStringLiteral("select.selectAndMask"))->trigger();
+            };
+            QTRY_VERIFY(w.command(QStringLiteral("select.selectAndMask"))->isEnabled());
+            open(true);
+            QVERIFY(panel->sets()[0].actions[0].steps.empty());
+            open(false);
+            panel->stop();
+            QVERIFY(s->doc().activeLayer()->mask);
+            const auto mask = img::selectionFromMask(*s->doc().activeLayer()->mask, 100, 64);
+            QCOMPARE(mask.at(80, 25) > 128, paint);
+            // Aller-retour par le fichier : deux évènements de Photoshop, et une étape d'Imagine si on a peint.
+            img::atn::Report out, in;
+            const auto bytes = img::atn::write(panel->sets(), out);
+            QVERIFY(out.error.empty());
+            QCOMPARE(out.own.size(), size_t(paint));
+            if (!paint) QVERIFY(QByteArrayView(reinterpret_cast<const char*>(bytes.data()), bytes.size()).contains(all ? "smartBrushWorkspace" : "refineSelectionEdge"));
+            const auto read = img::atn::read(bytes, in);
+            QVERIFY(in.error.empty() && in.kept.empty() && read.size() == 1 && read[0].actions.size() == 1);
+            const auto& steps = read[0].actions[0].steps;
+            QCOMPARE(steps.size(), size_t(1));
+            const auto op = img::atn::op(steps[0].values);
+            const auto settings = op ? img::atn::selectAndMask(*op) : std::nullopt;
+            QVERIFY(settings && settings->params.feather == 2.5f && settings->params.shiftEdge == -12 && settings->output == 1);
+            QCOMPARE(settings->allLayers, all);
+            QCOMPARE(settings->edits.size(), size_t(paint));
+            s->jumpTo(start);
+            QVERIFY(!s->doc().activeLayer()->mask);
+            QVERIFY(panel->playSteps(steps));
+            QVERIFY(s->doc().activeLayer()->mask);
+            QVERIFY(img::selectionFromMask(*s->doc().activeLayer()->mask, 100, 64) == mask);
+            s->jumpTo(start);
+        }
+    }
+
     void selectAndMask()
     {
         MainWindow w;
@@ -6826,6 +6897,46 @@ private slots:
         QCOMPARE(s->paths().size(), paths);
     }
 
+    // Couleurs indexées : la Plume et la Plume de courbure gardent le mode Tracé, et Créer : Forme refuse (PhotoCraft #33443)
+    void penShapeRefusedWhenIndexed()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(100, 100, true)->session();
+        const auto restore = qScopeGuard([&w, was = w.tools().penShape] { w.tools().penShape = was; });
+        w.tools().penShape = false;
+        img::IndexedOptions o;
+        img::Document doc = s->doc();
+        QVERIFY(img::convertToIndexed(doc, o, "Index", "Arrière-plan"));
+        s->replaceColors(std::move(doc), QStringLiteral("Couleurs indexées"));
+        for (const Tool t : {Tool::Pen, Tool::CurvaturePen}) {
+            w.setTool(t);
+            QWidget* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+            auto* mode = page->findChild<QComboBox*>(QStringLiteral("penMode"));
+            QVERIFY(mode && mode->currentIndex() == 1);
+            mode->setCurrentIndex(0);
+            QVERIFY(!w.tools().penShape && mode->currentIndex() == 1);
+            const int work = s->drawingPath();
+            s->pathAt(work)->subpaths = {{true, {img::Knot::corner(10, 10), img::Knot::corner(60, 10), img::Knot::corner(60, 60)}}};
+            s->pathEdited(QStringLiteral("essai"));
+            s->setActivePath(work);
+            const int states = s->history().index(), layers = s->doc().layerCount();
+            QString said;
+            QTimer::singleShot(0, &w, [&said] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    said = box->text();
+                    box->accept();
+                }
+            });
+            page->findChild<QPushButton*>(QStringLiteral("pathMakeShape"))->click();
+            QVERIFY2(said.contains(QStringLiteral("indexées")), qPrintable(said));
+            QVERIFY(s->history().index() == states && s->doc().layerCount() == layers && s->paths().size() == 1);
+        }
+        s->setUnsaved(false);
+    }
+
     // Options de tracé de l'engrenage : épaisseur et couleur d'affichage des tracés, partagées par les plumes et les formes
     void pathDisplayOptions()
     {
@@ -7564,6 +7675,10 @@ private slots:
         QVERIFY(!w.titleBar()->isVisible() && !layers->isVisible());
         w.togglePanels(false);
         QVERIFY(!w.titleBar()->isVisible() && layers->isVisible());
+        // Les outils seuls à gauche peuvent toujours reparaître au bord.
+        w.trackEdges(at(2, 400), 21000);
+        w.trackEdges(at(2, 400), 21650);
+        QVERIFY(w.edgeShown(0) && w.toolBox()->isVisible());
         w.setScreenMode(0);
         QTRY_VERIFY(seen(layers) && w.titleBar()->isVisible());
 
@@ -7586,6 +7701,45 @@ private slots:
         }
         p.autoShowHiddenPanels = true;
         p.save();
+    }
+
+    // Maj + Tab en plein écran : toutes les colonnes, même à gauche, sans la barre d'outils (PhotoCraft #28305).
+    void fullScreenShiftTabDocks()
+    {
+        QSettings().remove(QStringLiteral("window/docks"));
+        QSettings().remove(QStringLiteral("prefs/autoShowHiddenPanels"));
+        MainWindow w;
+        w.resize(1400, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        auto* dm = w.findChild<ads::CDockManager*>();
+        auto* left = dm->findDockWidget(QStringLiteral("paths"));
+        auto* bottom = dm->findDockWidget(QStringLiteral("channels"));
+        auto* right = dm->findDockWidget(QStringLiteral("layers"));
+        dm->addDockWidget(ads::LeftDockWidgetArea, left);
+        dm->addDockWidget(ads::BottomDockWidgetArea, bottom, dm->centralWidget()->dockAreaWidget());
+        right->setAsCurrentTab();
+        QTRY_VERIFY(left->isVisible() && bottom->isVisible() && right->isVisible());
+        w.setScreenMode(2);
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        canvas->setFocus();
+        auto* page = w.findChild<QWidget*>(QStringLiteral("documentsPage"));
+        QTRY_COMPARE(page->geometry(), w.rect());
+        QVERIFY(!left->isVisible() && !bottom->isVisible() && !right->isVisible());
+        QTest::keyClick(canvas, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_VERIFY(left->isVisible() && bottom->isVisible() && right->isVisible());
+        QCOMPARE(page->geometry(), w.rect());
+        QVERIFY(!w.toolBox()->isVisible());
+        const QPoint edge = w.mapToGlobal(QPoint(2, w.height() / 2));
+        w.trackEdges(edge, 1000);
+        w.trackEdges(edge, 1650);
+        QVERIFY(!w.edgeShown(0) && !w.toolBox()->isVisible());
+        QTest::keyClick(canvas, Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(!left->isVisible() && !bottom->isVisible() && !right->isVisible());
+        QVERIFY(!w.toolBox()->isVisible());
+        w.setScreenMode(0);
     }
 
     // Affichage › Plein écran et le bouton de la barre d'outils annoncent comment en sortir ; la touche F non
@@ -8561,17 +8715,24 @@ private slots:
             w.command(QStringLiteral("view.snap"))->trigger();
             if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) dash.save(out + QStringLiteral("/tiret.png")), check.save(out + QStringLiteral("/coche.png"));
             QVERIFY2(inkRows(dash) >= 1 && inkRows(dash) <= 3 && inkRows(check) > 4, qPrintable(QStringLiteral("%1 %2").arg(inkRows(dash)).arg(inkRows(check))));
-        }
-        // Extras décoché : ce qu'il cache dans Affichage › Afficher a aussi un tiret (PhotoCraft #31972)
-        {
-            QMenu* menu = nullptr;
-            for (QObject* o : w.command(QStringLiteral("view.show.guides"))->associatedObjects())
-                if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
-            QVERIFY(menu && menu->styleSheet().isEmpty());
-            w.command(QStringLiteral("view.extras"))->trigger();
-            QTRY_VERIFY(menu->styleSheet().contains(QStringLiteral("minus.svg")));
-            w.command(QStringLiteral("view.extras"))->trigger();
-            QTRY_VERIFY(menu->styleSheet().isEmpty());
+            // Extras décoché : vérifier les marques sur deux lignes du même menu pendant l'Aperçu du motif.
+            QAction* extras = w.command(QStringLiteral("view.extras"));
+            QAction* pattern = w.command(QStringLiteral("view.patternPreview"));
+            QVERIFY(extras->isChecked() && pattern->isEnabled());
+            pattern->trigger();
+            QVERIFY(pattern->isChecked());
+            extras->trigger();
+            QTRY_VERIFY(inkRows(mark("view.show.guides")) >= 1 && inkRows(mark("view.show.guides")) <= 3);
+            QVERIFY(inkRows(mark("view.show.patternPreviewTileBounds")) > 4);
+            QVERIFY(w.command(QStringLiteral("view.show.guides"))->isChecked());
+            QVERIFY(w.command(QStringLiteral("view.show.patternPreviewTileBounds"))->isChecked());
+            QVERIFY(inkRows(mark("view.show.selectionEdges")) <= 3);
+            s->combineSelection(img::Mask::rect(200, 100, {10, 10, 25, 30}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+            QTRY_VERIFY(inkRows(mark("view.show.selectionEdges")) > 4);
+            pattern->trigger();
+            QTRY_VERIFY(inkRows(mark("view.show.guides")) >= 1 && inkRows(mark("view.show.guides")) <= 3);
+            extras->trigger();
+            QTRY_VERIFY(inkRows(mark("view.show.guides")) > 4);
         }
         s->deselect(); // un appui dans la sélection déplacerait son contour
         drag(at(20, 20), at(68, 60));
@@ -8704,6 +8865,23 @@ private slots:
         }
     }
 
+    void backgroundVectorMask()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(24, 18, true)->session();
+        const auto hide = w.command(QStringLiteral("layer.vectorMask.hideAll"));
+        QVERIFY(s->doc().activeLayer()->background && hide->isEnabled());
+        hide->trigger();
+        const auto* masked = s->doc().activeLayer();
+        QVERIFY(!masked->background && masked->vmask && masked->vmask->inverted);
+        s->undo();
+        QVERIFY(s->doc().activeLayer()->background && !s->doc().activeLayer()->vmask);
+        s->addLayer();
+        s->setActiveLayer(0);
+        s->selectLayerRange(1, {0, 1});
+        QVERIFY(!hide->isEnabled());
+    }
+
     void moveAlign()
     {
         MainWindow w;
@@ -8724,6 +8902,20 @@ private slots:
             return d.active();
         };
         const int a = square(0, 0), b = square(40, 30), c = square(100, 60);
+        for (const char* edge : {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges", "horizontally", "vertically"})
+            QVERIFY(!w.command(QStringLiteral("layer.distribute.") + QLatin1String(edge))->icon().isNull());
+        QCOMPARE(w.command(QStringLiteral("layer.delete"))->text(), QStringLiteral("Calque"));
+        // Un troisième calque lié suffit, sauf si sa position est verrouillée (#30479).
+        d.layer(a).link = d.layer(c).link = 1;
+        s->setActiveLayer(a);
+        s->selectLayerRange(b, {a, b});
+        QCOMPARE(w.command(QStringLiteral("layer.delete"))->text(), QStringLiteral("Calques"));
+        QVERIFY(w.command(QStringLiteral("layer.distribute.leftEdges"))->isEnabled());
+        d.layer(c).locks = img::LockPosition;
+        QVERIFY(!s->canDistribute());
+        d.layer(c).locks = 0;
+        d.layer(a).link = d.layer(c).link = 0;
+        s->setActiveLayer(c);
         // Un seul calque : aligné sur la zone de travail ; la répartition demande trois calques
         QVERIFY(w.command(QStringLiteral("layer.align.rightEdges"))->isEnabled());
         QVERIFY(!w.command(QStringLiteral("layer.distribute.leftEdges"))->isEnabled());

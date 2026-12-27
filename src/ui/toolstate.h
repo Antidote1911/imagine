@@ -802,6 +802,7 @@ struct ToolState {
     struct FrameSettings {
         int shape = 0;
         double radius = 0;
+        QColor keptStroke = Qt::black; // celle du contour, gardée pendant « Aucune couleur » (PhotoCraft #33951)
         ShapeSettings s = [] {
             ShapeSettings t;
             t.stroke = QColor(); // aucun contour

@@ -64,9 +64,10 @@ namespace {
 img::Rect layerBox(const img::Layer& l)
 {
     if (l.shape && l.vmask)
-        if (const auto cb = l.vmask->path.controlBounds()) {
-            const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
-            const int x1 = static_cast<int>(std::ceil((*cb)[2])), y1 = static_cast<int>(std::ceil((*cb)[3]));
+        if (const auto cb = l.vmask->path.curveBounds()) { // la courbe, sans ses tangentes (PhotoCraft #33438)
+            constexpr double slack = 1e-6; // l'arrondi du calcul d'un sommet ne prend pas un pixel de plus
+            const int x0 = static_cast<int>(std::floor((*cb)[0] + slack)), y0 = static_cast<int>(std::floor((*cb)[1] + slack));
+            const int x1 = static_cast<int>(std::ceil((*cb)[2] - slack)), y1 = static_cast<int>(std::ceil((*cb)[3] - slack));
             return {x0, y0, std::max(1, x1 - x0), std::max(1, y1 - y0)};
         }
     return img::contentBounds(l);
@@ -85,7 +86,7 @@ img::Rect transformBox(const Session& s)
     return box;
 }
 
-// Le cadre inclut les poignées des courbes, comme celui du tracé entier.
+// Le cadre des courbes, sans leurs tangentes, comme celui du tracé entier (PhotoCraft #33438) ; un côté plat vaut 0.
 std::optional<QRectF> componentBounds(const img::Path* path, const std::vector<int>& ids)
 {
     if (!path) return std::nullopt;
@@ -94,9 +95,10 @@ std::optional<QRectF> componentBounds(const img::Path* path, const std::vector<i
         if (id < 0 || id >= int(path->subpaths.size())) return std::nullopt;
         selected.subpaths.push_back(path->subpaths[id]);
     }
-    const auto b = selected.controlBounds();
+    const auto b = selected.curveBounds();
     if (!b) return std::nullopt;
-    return QRectF((*b)[0], (*b)[1], (*b)[2] - (*b)[0], (*b)[3] - (*b)[1]);
+    const auto side = [](double from, double to) { return to - from > 1e-6 ? to - from : 0; };
+    return QRectF((*b)[0], (*b)[1], side((*b)[0], (*b)[2]), side((*b)[1], (*b)[3]));
 }
 
 // Ces calques partagent les mêmes commandes. Seuls le cadre et la liste des actions disponibles varient.
@@ -950,28 +952,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         held_.reset();
     });
     resetButton_ = button("adjustReset", "rotate-ccw", tr("Rétablir les valeurs par défaut du réglage"));
-    connect(resetButton_, &QToolButton::clicked, this, [this] {
-        const int i = session_ ? session_->doc().active() : -1;
-        if (i < 0 || !session_->doc().layer(i).adjustment) return;
-        if (editor_) editor_->flush();
-        const img::Adjustment& now = *session_->doc().layer(i).adjustment;
-        img::Adjustment def{.kind = now.kind};
-        if (now.kind == img::Adjustment::Kind::GradientMap) {
-            // En RVB 8 bits, les couleurs de premier plan et d'arrière-plan du moment ; ailleurs, le dégradé reste
-            if (session_->doc().color.format == img::PixelFormat{}) {
-                const auto colors = tools_->pairColors(ToolState::ColorPair::Pixels); // celles de l'image, même avec le masque pour cible
-                img::setGradientMapColors(def, rgbFloats(colors[0]), rgbFloats(colors[1]));
-            } else def.gradientStops = now.gradientStops;
-        }
-        if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
-        if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
-        // Seuil et Isohélie se comparent ensuite à ces valeurs : les deux boutons se grisent (PhotoCraft #25889)
-        if (now.kind == img::Adjustment::Kind::Threshold || now.kind == img::Adjustment::Kind::Posterize) resetTo_ = def;
-        const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
-        session_->setLayerAdjustment(i, def);
-        session_->commit(tr("Modifier le calque %1").arg(title)); // l'historique refait les commandes
-        AdjustDialog::recordAdjustment(session_->doc(), i);
-    });
+    connect(resetButton_, &QToolButton::clicked, this, &PropertiesPanel::resetAdjustment);
     eyeButton_ = button("adjustVisible", "eye", tr("Activer/Désactiver la visibilité du calque"));
     connect(eyeButton_, &QToolButton::clicked, this, [this] {
         const int i = session_ ? session_->doc().active() : -1;
@@ -987,6 +968,42 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
 }
 
 bool PropertiesPanel::adjustmentShown() const { return session_ && !maskPage_ && !session_->vectorMaskShown(); }
+
+// Seuls ces deux réglages ont un menu mesuré. La page du masque garde ses propres commandes (PhotoCraft #25851, #25890).
+bool PropertiesPanel::hasAdjustmentMenu() const
+{
+    const img::Layer* layer = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!layer || !layer->adjustment || !adjustmentShown()) return false;
+    if (layer->adjustment->kind == img::Adjustment::Kind::PhotoFilter) return true;
+    const auto mode = session_->doc().color.format.mode;
+    return layer->adjustment->kind == img::Adjustment::Kind::Posterize &&
+           mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab && mode != img::ColorMode::Indexed;
+}
+
+// Le bouton du bas et la commande Réinitialiser l'isohélie rendent les mêmes valeurs, en un état d'historique.
+void PropertiesPanel::resetAdjustment()
+{
+    const int i = session_ ? session_->doc().active() : -1;
+    if (i < 0 || !session_->doc().layer(i).adjustment) return;
+    if (editor_) editor_->flush();
+    const img::Adjustment& now = *session_->doc().layer(i).adjustment;
+    img::Adjustment def{.kind = now.kind};
+    if (now.kind == img::Adjustment::Kind::GradientMap) {
+        // En RVB 8 bits, les couleurs de premier plan et d'arrière-plan du moment ; ailleurs, le dégradé reste
+        if (session_->doc().color.format == img::PixelFormat{}) {
+            const auto colors = tools_->pairColors(ToolState::ColorPair::Pixels); // celles de l'image, même avec le masque pour cible
+            img::setGradientMapColors(def, rgbFloats(colors[0]), rgbFloats(colors[1]));
+        } else def.gradientStops = now.gradientStops;
+    }
+    if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
+    if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
+    // Seuil et Isohélie se comparent ensuite à ces valeurs : les deux boutons se grisent (PhotoCraft #25889)
+    if (now.kind == img::Adjustment::Kind::Threshold || now.kind == img::Adjustment::Kind::Posterize) resetTo_ = def;
+    const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
+    session_->setLayerAdjustment(i, def);
+    session_->commit(tr("Modifier le calque %1").arg(title)); // l'historique refait les commandes
+    AdjustDialog::recordAdjustment(session_->doc(), i);
+}
 
 void PropertiesPanel::restoreAdjustment()
 {
@@ -1502,6 +1519,10 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
     auto* grid = new QGridLayout;
     QDoubleSpinBox* f[4] = {lengthField(QStringLiteral("frameWidth"), (*cb)[2] - (*cb)[0], !locked), lengthField(QStringLiteral("frameHeight"), (*cb)[3] - (*cb)[1], !locked),
                             lengthField(QStringLiteral("frameX"), (*cb)[0], !locked), lengthField(QStringLiteral("frameY"), (*cb)[1], !locked)};
+    f[0]->setToolTip(tr("Définir la largeur du cadre"));
+    f[1]->setToolTip(tr("Définir la hauteur du cadre"));
+    f[2]->setToolTip(tr("Définir la position horizontale du cadre"));
+    f[3]->setToolTip(tr("Définir la position verticale du cadre"));
     const QString names[4] = {tr("L"), tr("H"), tr("X"), tr("Y")};
     f[0]->setMinimum(1);
     f[1]->setMinimum(1);

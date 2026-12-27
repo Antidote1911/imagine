@@ -2043,6 +2043,7 @@ void LayersPanel::deleteTarget()
     const auto* layer = owner->doc().activeLayer();
     if (!layer) return;
     const auto uid = layer->uid;
+    if (owner->deletionLocked()) return;
     const auto selection = owner->doc().selectedLayers();
     bool withContent = true;
     if (layer->group && selection.size() == 1) {
@@ -2132,6 +2133,7 @@ void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
         session_->groupSelected(session_->nextGroupName(), img::BlendMode::PassThrough, 100, false, true);
         recorder::command("layer.groupLayers");
     } else if (button == QLatin1String("deleteLayerButton")) {
+        if (session_->deletionLocked()) return;
         const bool group = session_->activeIsGroup() && session_->doc().selectedLayers().size() == 1;
         session_->removeLayer(true);
         recorder::command("layer.delete", group ? std::vector<std::string>{img::atn::kGroupAndContents} : std::vector<std::string>{});
@@ -2599,7 +2601,7 @@ void LayersPanel::rebuild()
     // Sans calque sélectionné, ni masque à ajouter ni calque à supprimer
     addMask_->setEnabled(single && !(doc.activeLayer()->allLocks() & img::LockAll));
     if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) {
-        remove->setEnabled(doc.hasActive());
+        remove->setEnabled(doc.hasActive() && (session_->editingMask() || session_->editingVectorMask() || !session_->deletionLocked()));
         const QString label = session_->editingFilterMask() ? tr("Supprimer le masque filtrant")
                               : session_->editingVectorMask() ? tr("Supprimer le masque vectoriel")
                               : session_->editingMask() ? tr("Supprimer le masque de fusion")
@@ -2778,7 +2780,10 @@ void LayersPanel::clicked(int row, Click what, Qt::KeyboardModifiers mods)
                                                 op == img::Mask::Op::Replace)
             emit blankVideoEmpty();
         const bool own = i == doc.activeOrNone();
-        recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), double(what == Click::SelectMask ? recorder::Op::LayerMask : what == Click::SelectVectorMask ? recorder::Op::VectorMask : recorder::Op::Transparency), own ? 0 : double(recorder::ordinal(doc, i))},
+        const auto source = what == Click::SelectMask ? recorder::Op::LayerMask : what == Click::SelectVectorMask ? recorder::Op::VectorMask : recorder::Op::Transparency;
+        const auto& masks = doc.layer(i).mask;
+        const int rank = what == Click::SelectMask && masks && masks->count() > 1 ? k + 1 : 0;
+        recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), double(source), own ? 0 : double(recorder::ordinal(doc, i)), double(rank)},
                        .text = own ? std::string() : doc.layer(i).name});
         return;
     }

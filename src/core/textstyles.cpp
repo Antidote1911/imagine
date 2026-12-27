@@ -227,7 +227,15 @@ bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool pa
 {
     const std::vector<ParaStyle> paras = t.paraStyles();
     if (paragraph) return std::ranges::any_of(paras, [&](const ParaStyle& p) { return paragraphOverrides(styles, p).fields != 0; });
-    return std::ranges::any_of(t.charRuns(), [&](const CharRun& r) { return !characterOverrides(styles, r.style, paras[t.paragraphAt(r.start)].paraStyle).empty(); });
+    // Une suite de caractères peut couvrir des paragraphes de styles différents : chacun compare la sienne (PhotoCraft #31484)
+    const std::vector<CharRun> runs = t.charRuns();
+    for (size_t i = 0; i < runs.size(); ++i) {
+        const size_t end = i + 1 < runs.size() ? runs[i + 1].start : t.text.size();
+        const size_t last = t.paragraphAt(end > runs[i].start ? end - 1 : runs[i].start);
+        for (size_t p = t.paragraphAt(runs[i].start); p <= last; ++p)
+            if (!characterOverrides(styles, runs[i].style, paras[p].paraStyle).empty()) return true;
+    }
+    return false;
 }
 
 std::optional<std::string> textStyleOf(const TextContent& t, bool paragraph)

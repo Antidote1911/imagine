@@ -307,6 +307,7 @@ public:
     // échangent leurs places, le plus haut prenant celle du plus bas ; chacun prend la profondeur de sa place.
     // Faux s'il y a moins de deux blocs.
     bool reverseSelected();
+    bool selectedShareParent() const; // Inverser ne mêle pas des calques de groupes différents (PhotoCraft #30466)
     // Rassemble les blocs sélectionnés sous le plus haut, à sa profondeur, et les met dans un nouveau groupe
     // (Calque › Associer les calques). Renvoie l'index du groupe, -1 en cas d'échec (pile inchangée).
     // Les calques écrêtés suivent leur base dans le groupe ; un calque écrêté qui y entre sans sa base est libéré. keepLocks

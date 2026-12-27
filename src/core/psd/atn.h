@@ -86,7 +86,8 @@ struct Op {
         Select,      // v[0] : 1 pour une ellipse, 2 sans lissage, + 10 × Combine ; v[1..4] : haut, gauche, bas, droite ; v[5] : Unit ; text : contour progressif en pixels
         Snapshot,    // text : nom ; v[0] : History::SnapshotFrom
         Play,        // text : l'action, puis son ensemble (joined) ; jouée par le panneau Actions
-        LoadChannel, // v[0] : Combine ; v[1] : Source ; text : nom de la couche ou du calque (vide : la cible) ; v[2] : son rang, comme SelectLayer ; v[3] : 1 + rang de la couleur (Composite)
+        LoadChannel, // v[0] : Combine ; v[1] : Source ; text : nom de la couche ou du calque (vide : la cible) ; v[2] : son rang, comme SelectLayer
+                     // v[3] : 1 + rang de la couleur (Composite) ou du masque composé (LayerMask, 0 : masque choisi)
         SaveSelection,    // nouvelle couche ; text : nom
         DuplicateChannel, // la couche ciblée ; text : nom, vide : proposé
         DeleteChannel,    // text : nom, vide : la couche ou le masque ciblé
@@ -299,6 +300,10 @@ struct SelectAndMask {
     bool decontaminate = false, allLayers = false;
     float amount = 100;
     int output = -1;
+    // Étape propre à Imagine si le masque est explicitement ciblé ou si l'espace de travail a servi à peindre.
+    bool targetMask = false;
+    std::vector<EdgeStroke> strokes;
+    std::vector<SelectionEdit> edits;
 };
 Op selectAndMaskOp(const SelectAndMask& s);
 std::optional<SelectAndMask> selectAndMask(const Op& o); // rien : illisible

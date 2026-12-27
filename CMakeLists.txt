@@ -558,7 +558,11 @@ add_library(imagine_ui STATIC
     src/ui/channelspanel.h src/ui/channelspanel.cpp
     src/ui/channeldialogs.h src/ui/channeldialogs.cpp
     src/ui/calculationspreview.h src/ui/calculationspreview.cpp
-    src/ui/mainwindow.h   src/ui/mainwindow.cpp
+    src/ui/mainwindow.h src/ui/mainwindow_p.h src/ui/mainwindowmenus_p.h src/ui/mainwindowaspects_p.h
+    src/ui/mainwindow.cpp src/ui/mainwindowcommands.cpp src/ui/mainwindowmenus.cpp
+    src/ui/mainwindowtools.cpp src/ui/mainwindowdocuments.cpp src/ui/mainwindowfiles.cpp
+    src/ui/mainwindowedit.cpp src/ui/mainwindowimage.cpp src/ui/mainwindowbatch.cpp
+    src/ui/mainwindowfilters.cpp src/ui/mainwindowactions.cpp src/ui/mainwindowstates.cpp src/ui/mainwindowcontext.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

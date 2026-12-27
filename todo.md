@@ -15,13 +15,13 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
-### Point de reprise du 23 décembre 2026
+### Point de reprise du 27 décembre 2026
 
-La [version stable 0.39.0](https://github.com/Antidote1911/imagine/releases/tag/v0.39.0)
-correspond à `d11762f` et inclut les travaux jusqu’à la série 209.
-La [version 0.40.0](https://github.com/Antidote1911/imagine/releases/tag/v0.40.0) correspond à `59b4fc1` et inclut les séries 210 à 215.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51352187534)
-a construit, testé et publié les paquets Linux et Windows de cette version.
+La [version stable 0.46.0](https://github.com/Antidote1911/imagine/releases/tag/v0.46.0)
+correspond à `120e1a9b` et inclut les travaux jusqu’à la série 311.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/52101371945)
+a construit, testé et publié les paquets Linux et Windows. Sous Wayland, les aperçus d’Éclairage
+et de Flamme restent visibles après déplacement des boîtes dans l’AppImage publiée.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -42,7 +42,68 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 - [x] Compilation plus rapide : essais d'interface répartis en douze fichiers (`tests/ui`, base commune `common.h`, lancement dans `main.cpp`), essais du cœur sans
       optimisation. `ui_test` nomme et joue les essais comme avant. Un nouvel essai va dans le fichier du sujet le plus proche.
-- [ ] Compilation : découper `src/ui/mainwindow.cpp`, le fichier le plus long de l'application (87 s).
+- [x] Les méthodes de `MainWindow` sont réparties par sujet dans treize fichiers `src/ui/mainwindow*.cpp`.
+      Le plus long à compiler a pris 18 s, contre 116 s pour le fichier unique lors de la reprise du 27 décembre.
+      Ces durées concernent les fichiers pris séparément, sur la même machine.
+- [x] Peinture et filtres, série 312. Densité − et + en tons moyens sur une couche, en mode Masque et en gris 16 bits
+      (#33247, #33508), refus à plusieurs calques comme la Forme d’historique (#33526, #33975), pression de la Gomme
+      avec Maj (#28526), modes du Crayon (#28572). Onde par script (#32483), amplitude d’Ondulation océanique (#31706),
+      réinitialisation du Flou de forme, Correction de l’objectif selon le mode et la profondeur, y compris par lots.
+      Masque de réglage et Galerie d’effets de flou (#30210), Supprimer les franges à 1 px et Marionnette avec sélection (#31167).
+- [x] Sélections, tracés et objets, série 312. Lasso sans pixel sélectionné à plus de 50 % (#34064), contours progressifs
+      qui débordent du document (#29268), Plume en couleurs indexées (#33443), Sélection directe (#33483, #33499),
+      taille des courbes (#33438), Plume libre (#33952), Maj et Alt des formes en mode Tracé (#33423).
+      Conversion des réglages et groupes écrêtés (#30215), Coller en place entre documents (#29679), Cadre (#33938, #33951),
+      objets dynamiques incorporés vides (#30024), Couleurs NTSC sans descripteur dans un PSD.
+- [x] Texte, série 313. Nouveau style de caractère (#27573), marques, menu et historique des styles de paragraphe
+      (#31484, #31500, #31558). Collage d’attributs et libellé d’Annuler (#28245, #28249), OpenType à plusieurs calques
+      (#32340, #32344), lissage, taille du texte de paragraphe par Alt + glisser, glyphes sans caractère (#30302),
+      texte déformé (#32426, #32433) et orientation du masque de texte (#34015).
+- [x] Calques et interface, série 313. Intervalles égaux sans magnétisme à 100 % (#28342), répartition de calques liés
+      (#30479), masque vectoriel de l’arrière-plan, nom de la commande Supprimer, création des calques vidéo et ordre du menu.
+      Confirmation avant suppression d’un motif, menu d’Isohélie, Échap pendant l’échelle basée sur le contenu.
+      Préférences au lancement (#29434), grands onglets, format des pixels dans le titre, pastilles Lab, aide de la Main,
+      grilles des pointes, ordre des formats d’Enregistrer pour le Web et Maj + Tab en plein écran.
+- [x] Contrôles du 27 décembre 2026 sous Linux, après découpage et séries 312 et 313. Les 507 essais du cœur et les
+      1 265 essais d’interface (1 421 cas avec les variantes) passent, sans échec ni cas ignoré. Les essais hors écran
+      isolent le thème de bureau. Les essais du disque de travail utilisent des fichiers temporaires et une mesure
+      d’espace libre fixe. Les essais du cœur vérifient séparément la réserve et le manque de place.
+- [x] Sélections et filtres, série 314. Le filtre dynamique Arbre garde la sélection de départ. Récupérer la sélection
+      traite les couches et les vignettes de la même façon, y compris au rejeu d’une action. Ctrl + clic distingue
+      un réglage ou un remplissage de son masque et une forme de son cadre (`loadSelectionAdjustmentAndFill`).
+      Le rang du masque cliqué dans un masque composé est conservé dans une étape propre à Imagine (`loadSelectionComposedMaskAction`).
+      Les huit filtres Multicouche préparent l’aperçu en arrière-plan et affichent les encres ensemble.
+- [x] Actions et texte, série 314. Les actions enregistrent et rejouent « Sélectionner et masquer » et le texte peint
+      en Bitmap ou en Couleurs indexées. Seuls les pixels sélectionnés à 50 % ou plus sont peints. Les espaces seuls
+      ne créent pas de calque vide. Polices fixes et variables d’une même famille (graisse, chasse et inclinaison),
+      césure en colonnes et noms Noto CJK dans les PSD.
+- [x] Affichage et raccourcis, série 314. Marques individuelles du menu Afficher, ombres des plans de travail et choix
+      du mode de fusion en transformation manuelle, y compris sur les calques liés par cette propriété.
+      Sous Wayland, avec un compositeur virtuel et un canevas OpenGL actif, les contrôles de la Pipette, du texte,
+      des plans de travail, du damier, des bordures, des onglets et du plein écran passent. Douze contrôles complémentaires
+      passent sous X11 avec Xvfb, Openbox et OpenGL logiciel, dont les panneaux, la recherche et le retour du clavier au texte.
+- [x] Contrôles de la série 314 sous Linux, le 27 décembre 2026. Les 507 essais du cœur et les 1 282 essais
+      d’interface (1 441 cas avec les variantes) passent, sans échec ni cas ignoré. La reconstruction des deux
+      polices d’essai donne des fichiers identiques. Les traductions et les dix pages de documentation se compilent.
+- [x] Calculs des filtres, série 315, d’après les mesures de PhotoCraft (`ddaf9d7ebd` à `d91b3ffe44`) :
+      - Sphérisation centrée sur le pixel du milieu (#32042), motif fixe d’Ondulation (#31797), Onde sinusoïdale (#32438) ;
+      - Passe-haut en Lab 16 bits, milieu à 128/255 en a et b (#30324) ; Nuages en CMJN, encres mêlées (#30231) ;
+      - Courbes de niveau selon le mode et la profondeur (#32261, #32262, #32264, #32266) ;
+      - Soufflerie : traînées de Vent et Bourrasque (#32455), Décalage par lignes de la sélection (#32458) ;
+      - Réduction du bruit : artefacts JPEG et netteté (#31741), couleur atténuée (#31786) ;
+      - Halo : débordement entre 200 et 300 % (#30723) ; Flou de tracé : traînée égale et Atténuation (#31518, #31519) ;
+      - Correction de l’objectif : sens de la perspective horizontale (#30698) ; Plage de couleurs : groupes localisés (#26955).
+      Essais `testDistortionsMeasured`, `testWindMeasured`, `testTraceContourMeasured`, `testPathStreakMeasured`,
+      `testLensFlareFlood`, `testReduceNoiseMeasured`, `testLensHorizontalPerspective` et `measuredFilterBoxes`.
+- [x] Refus selon le document, série 316. Nuages par différence en Lab, sauf sur un masque ou une couche alpha (#30233) ;
+      calques Négatif, Isohélie, Seuil et Courbe de transfert de dégradé en gris 32 bits (#28271) ; Goutte d’eau avec
+      plusieurs calques choisis (#33407) ; Réduction du bruit en RVB 32 bits (#31762) ; Couleurs NTSC et TSL/TSI sur une
+      seule couche, la première sur une couche alpha, la seconde sur un masque (#30256, #30244).
+- [x] Calques et couches, série 316. Suppr supprime un groupe sans question (#30498) ; un calque tout verrouillé ne se
+      supprime pas (#30489) ; Inverser reste dans un même groupe (#30466) ; Supprimer tous les calques vides garde le
+      calque du dessus (#30025) ; Pixelliser › Forme grisée avec un texte (#30596) ; « Alpha N » tapé (#31819) ; noms de
+      forme limités à 240 caractères (#31963). Essais `layerAndChannelRules`, `commandsRefusedByTheMode`,
+      `filtersKeepDepth` et `testScripts`.
 
 ### Version 0.46.0
 
@@ -55,7 +116,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - rangée, colonne et rectangle qui ne laissent rien (#33061) ; Bitmap au plus proche (#28980) ;
       - Effacer le style de calque et ses options de fusion (#30517) ; étoiles de Rechercher une police (#29862) ;
       - documents faits par une commande non enregistrés (#29212) ; noms d'historique (#30570, #31859, #26923, #29021).
-- [ ] À vérifier sur un écran : clavier rendu au texte après un clic ou une boîte, sous Wayland et Windows (série 287).
+- [ ] Clavier rendu au texte après un clic ou une boîte sous Windows. Vérifié sous Wayland et X11 avec `typingTakesKeysBack` (séries 287 et 314).
 - [x] Nouveautés de PhotoCraft jusqu'à eea83cb681, pixels et peinture, série 288 :
       - Maj + clic après Annuler : une seule touche (#33044, #33103, #33271) ; inclinaison du stylet (#28524) ; Échap garde le trait (#33021) ;
       - Baguette magique : la couleur sans l'opacité (#33312) ; Correcteur près du bord (#33232) ; Retirer sous la seule pointe (#9987) ;
@@ -81,8 +142,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         Intensité par outil (#33405) ; Forme d'historique artistique (#31194) ; Pipette (#32942, #28261) ;
       - Lisser (#32005) ; Mémoriser et Récupérer la sélection (#31815, #31820) ; Arbre (#32287) ; Flamme (#33463) ; contour progressif et Taille de l'image (#33667) ;
         réglages automatiques refusés (#30439) ; Rogner et redresser à plusieurs calques (#29953).
-- [ ] Arbre sur un objet dynamique : le placer dans la sélection du moment (#32287).
-- [ ] Récupérer la sélection, Soustraire ou Intersection sans sélection de départ : prendre la couche entière.
+- [x] Arbre sur un objet dynamique garde le cadre de la sélection à la création (#32287, série 314). Essai `smartTreeSelection`.
+- [x] Sans sélection de départ, Soustraire et Intersection chargent toute la couche (#19599, série 314). Essais `loadSelectionWithoutSelection` et `loadSelectionThumbnails`.
 - [x] Nouveautés de PhotoCraft de `a12052bcfc` à `b729d1577c`, interface, série 310 :
       - calques masqués supprimés sans perdre le choix (#30500), style refusé sur un calque verrouillé (#32107), nouvelle forme au-dessus
         des calques choisis (#33468), états du menu Calque (#30597, #30546, #31773, #30550, #31333), ombres tournées avec l'image (#30409) ;
@@ -92,8 +153,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         Couleurs indexées (#30967), Couleurs NTSC mesurées et lues des PSD (#30258), espaceurs Web (#28224) ;
       - couleur et bordure par mode d'affichage (#25948), paramètres prédéfinis de Nouvelle disposition de repères, Alt + clic sur un
         repère (#29718), mesures et Ajuster grisés sans cible (#30790, #32389).
-- [ ] Affichage › Afficher, Extras décoché pendant l'Aperçu du motif : le tiret par case, sauf pour les Limites des carreaux (le menu n'a qu'une marque).
-- [ ] Bordure « Ombre portée » des plans de travail : encore dessinée comme un filet.
+- [x] Extras décoché dans Affichage › Afficher. Chaque marque suit son élément, y compris pendant l’Aperçu du motif (#18536, #31972, série 314). Essai `guidesAndSnap`.
+- [x] Bordure « Ombre portée » des plans de travail, y compris en vue tournée. Essai `artboardDropShadow` avec Qt et OpenGL (série 314).
 - [x] Pot hors du RVB 8 et 16 bits : l'alpha compte dans la tolérance, et l'écart de couleur est celui d'une seule couche (#17733, #17739), série 311. Essai `testWandFringe`.
 - [x] Remplir, « Couleur… » : les valeurs Lab ou CMJN choisies dans la boîte s'écrivent telles quelles (#25356), série 306. Essai `fillWritesThePickedValues`.
 - [x] Zoom de 0,1 % à 12 800 %, avec les paliers de Photoshop (craft-libs, `canvas/zoom.rs`) : le petit côté du document garde deux pixels à l'écran, série 306.
@@ -111,8 +172,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - coin libre d'une forme (#33299) ; barre d'options du Dégradé (#32948) ; axes d'une police quittée (#27104, en partie) ;
       - contour d'une sélection sans les extras (#21684) ; Tout sélectionner (#31841, #10258) ; nuancier en bichromie (#28507) ;
       - dossier de départ sur un partage réseau éteint ; action « Calque par Copier » avec un nom, une opacité ou un mode.
-- [ ] Police variable : graisses et chasses absentes de la famille fixe (#27104, série 289) ; il faut une police pour le vérifier.
-- [ ] À vérifier sur un écran : Pipette hors de l'image, avec OpenGL (série 289).
+- [x] Graisse, chasse, inclinaison et italique des familles mêlant polices fixes et variables (#27104, série 314).
+      Essai `mixedFontAxes` dans les deux ordres d’installation, avec deux polices minimales fournies.
+- [x] Pipette hors de l’image, avec OpenGL sous Wayland. Essai `eyedropperOutside` (séries 289 et 314).
 - [x] Restes, série 290 : commandes Image lentes en tâche de fond (#30071) ; colonne Calques à 208 pixels, en-tête empilé, 30 pixels de documents au moins (#28299) ;
       défonce, « Transparence crée la forme » désactivée et filtres masqués limités à leur zone, au bit près. Essais `wholeDocumentApart`, `applyImageApart`,
       `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
@@ -159,11 +221,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         comme l'évènement de Photoshop dans un `.atn` ; coller avec toutes les encres d'un Multicouche ciblées fait un calque ;
       - Informations en mode Masque (#17797) ; préréglage gardé d'un plan de travail (#31352) ; Utilisation de la mémoire (#25957) ;
       - Sélectionner et masquer lu dans un `.atn` (#31892) ; conversions en attente d'un profil de travail muet.
-- [ ] Multicouche : aperçu des huit filtres hors du fil de la fenêtre ; calques posés sur les encres, comme PhotoCraft, au lieu des encres imprimées sur
+- [x] Multicouche, aperçu des huit filtres en arrière-plan. Essais `liveInkPreview` et `liveInkFilterDialogs` (série 314).
+- [ ] Multicouche, calques posés sur les encres, comme PhotoCraft, au lieu des encres imprimées sur
       les calques (le rendu des `.imagine` existants est en jeu) ; Remplir, Gomme et filtres sur un calque choisi.
-- [ ] Enregistrer Sélectionner et masquer dans une action au format de Photoshop.
+- [x] Enregistrement de Sélectionner et masquer dans les actions au format de Photoshop. Les gestes de l’espace de travail
+      et le ciblage explicite d’un masque restent des étapes propres à Imagine. Essais `testActionsAtn` et `recordSelectAndMask` (série 314).
 - [ ] Appliquer le style dans un `.atn` : vérifier l'évènement `ASty` avec un fichier de Photoshop, et trouver la clé de « ajouter aux effets ».
-- [ ] Maximum en Équerrage : un rayon de moins de 0,5 reste sans effet dans la boîte. (reste de la ligne #31892)
+      Les onze jeux livrés avec Photoshop 28.1.0 ont été lus en série 314. Aucune des 1 673 étapes ne permet de vérifier cet évènement.
+- [x] Maximum et Minimum en Équerrage agissent déjà sur un pixel à 0,2 px. Contrôlé avec la boîte et Dernier filtre dans `filters` (#30889, série 314).
 - [x] Nouveautés de PhotoCraft jusqu'à a12052bcfc, objets dynamiques, outils prédéfinis et interface, série 307 :
       - Convertir en objet dynamique : formes hors du canevas entières (#22093), dégradés, motifs et calques de filtre en place
         (`7b0cb97390`), essai `testSmartConvertBeyondCanvas`
@@ -203,7 +268,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - sans objet dans Imagine : menu des calques (384c477533), bords du texte (#32319), notifications, Convertir en image dans les
         actions (#29647), limite de pixels des PNG.
 - [x] Touches de mode de fusion (Maj + « + », Maj + Alt + lettre) pour tous les outils à mode et les calques, série 305.
-- [ ] Touches de mode de fusion pendant une transformation : sans effet, PhotoCraft les laisse passer.
+- [x] Les touches de mode de fusion restent actives pendant une transformation manuelle. Essai `blendModeKeysDuringTransform` (série 314).
 - [x] L'anneau du pointeur suit la Projection du pinceau et l'angle piloté par le stylet, dès le survol, série 305. À voir avec un vrai stylet.
 - [x] Nouveautés de PhotoCraft jusqu'à 86d9f84f55, série 303 :
       - montage : cadence et durée en secondes (#32231), calque vidéo au-dessus d'un groupe actif (#31253) ;
@@ -212,10 +277,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - texte : limites de césure par paragraphe et PSD (#29151), bascules OpenType (#32340) ;
       - Importer grisé en Bitmap et Couleurs indexées (#30968), double-clic sur une règle (#26002), Afficher › Aucun, Pinceau mélangeur dans Informations ;
       - Historique : « Mise à jour à partir du fichier » (#29390) ; fichiers d'image de même nom (#29971).
-- [ ] Ouvrir dans Photoshop un PSD d'Imagine avec un texte neuf qui interdit la césure des mots à majuscule (bloc Txt2, #29151).
+- [x] Photoshop 28.1.0 ouvre comme texte modifiable un PSD neuf d’Imagine qui interdit la césure des mots à majuscule
+      (bloc Txt2, #29151, série 314). Les trois PSD réenregistrés gardent le texte et les réglages des trois paragraphes
+      (interdite, permise, interdite). Sous Wine, l’export PNG échoue à la première ouverture. Après réouverture du premier
+      PSD réenregistré, Photoshop produit le PNG attendu, identique au rendu initial. Comparaison des images fusionnées
+      de 500 × 340 pixels sur les trois retours. Les deux sur fond transparent sont identiques. Sur fond blanc, 5 194 pixels
+      de bord diffèrent de 40 niveaux au plus. Le gamma de texte d’Imagine à 1,45 et la fusion sans correction de gamma
+      du retour Photoshop reproduisent exactement les deux images à partir des mêmes lettres.
 - [x] Cadence d'un montage : un clic sur « 30 i/s » dans le panneau Montage, annulable, série 305.
 - [x] Limites de césure : menu du panneau Paragraphe › Césure…, série 305. PhotoCraft n'a pas cette boîte. Essai `hyphenationDialog`.
-- [ ] Césure : « INTERNATIONAL » coupé « INTER- » dans Imagine et « IN- » dans PhotoCraft, dans une police Inter différente ; cause à trouver.
+- [x] Césure de « INTERNATIONAL » expliquée avec les deux polices Inter. À 14 px, « Extraordinary INTER- » mesure
+      139,984 px avec les avances arrondies de Qt et 140,075 px avec les métriques natives. Le cadre de 140 px
+      admet donc « INTER- » dans Imagine et « IN- » dans PhotoCraft. Mesure du rendu Qt conservée. Essai `capitalHyphenThreshold` (série 314).
 - [x] Nouveautés de PhotoCraft jusqu'à 9b152c3e2a, série 302 :
       - tracés : Couper des points et composants (#33233), Échap avec Ajout de point d'ancrage (#33102), poignées de l'outil Trait
         (#33235), Contour du tracé sans source (#29338) ; Déplacement basé sur le contenu et Pièce sur un texte (#33348) ;
@@ -225,7 +298,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Histogramme (#30367), Journal des mesures (#30802), profil à l'ouverture et document modifié (#30907) ;
       - déjà là, essais ajoutés : Plume de courbure et enregistrement (#33131), Correcteur au bord (#33229).
 - [x] Ajout de point d'ancrage : un autre outil pris un instant, touche maintenue, rend caché le tracé caché par Échap (#33102), série 311. Essai `addAnchorEscapeShape`.
-- [ ] À vérifier : césure en colonnes d'un texte japonais mêlé de latin, et dans un PSD (série 302).
+- [x] Césure en colonnes d’un texte japonais mêlé de latin, avant et après relecture du PSD. Essai `japaneseColumnHyphenPsd` (séries 302 et 314).
 - [x] Nouveautés de PhotoCraft jusqu'à 3689aef5ae, série 300 :
       - Niveaux de gris : dégradés (#32934), passage depuis une bichromie (#29017) ;
       - Flou optimisé : contours d'un pixel (#31986, #31987) ; Densité + et Protéger les tons (#12663) ;
@@ -247,14 +320,17 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - commandes selon le mode (#31849, #30194) ; Moyenne (#30048) ; Peinture à l'huile (#31305) ; Flou de champ (#29872) ;
       - Galerie (#30060) ; Demi-teintes couleur (#27322) ; Fibres (#29844) ; Flou radial d'un PSD (#30154) ;
       - Rogner et désincliner (#29947) ; Informations (#28223) ; partage réseau mort (#33076).
-- [ ] Volet de recherche : lecteur d'écran, largeur dans une fenêtre étroite, repère d'un outil supplémentaire ; à voir sur un écran.
+- [x] Volet de recherche, série 314. Vérification hors écran, sous Wayland et sous X11 du contenu accessible, de la navigation
+      au clavier, de la largeur dans une fenêtre étroite et du repère sur « … » pour un outil supplémentaire.
+      Essais `searchAccessibility`, `searchNarrowWindow` et `searchExtraToolPlace`.
+- [ ] Vérifier à l’écoute les annonces de la recherche avec un lecteur d’écran réel.
 - [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, tracés, texte et interface, série 294 :
       - Sélection de tracé : Aligner les bords, engrenage, Contraindre (#13279) ; forme personnalisée en plusieurs parties (#13469) ;
       - texte : lissage du dernier calque actif (#28616), peint en Couleurs indexées et Bitmap (#12041, #17918, #28617), nom (#32910) ;
       - Recadrage selon la Résolution (#27137) ; Comptage (#11762, #33353, #33357) ; Source de duplication (#27601) ;
       - repères commentés entre plans de travail (#28347) ; titre de l'onglet (#28512) ; chemin recopié dans la recherche des menus
         (#27030) ; Rattacher au fichier (#31763).
-- [ ] Texte peint en Couleurs indexées ou Bitmap : pas enregistré dans les actions.
+- [x] Texte peint en Couleurs indexées et Bitmap enregistré et rejoué dans les actions. Essai `recordPaintedType` (série 314).
 - [ ] À voir sur un écran : traits de la place de départ dans les autres plans de travail (série 294).
 
 - Contrôle avant publication de la 0.46.0 : 1244 essais ui et `core_test` ; 1869 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut,
@@ -413,7 +489,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - Calculs : calques sans pixels, Source 2 (#14520) ;
       - Préférences : recherche, groupes, interpolation (#25898, #26014, #25919) ; carte d'outil après 1,2 s (#28434) ;
       - Gestionnaire de paramètres prédéfinis : Outils (#26023) ; Rechercher (#26536).
-- [ ] À voir sur un écran : anneau de la Pipette, Pipette vers une autre fenêtre, plein écran avec barre de menus (série 277).
+- [x] Anneau de la Pipette et prélèvement dans une fenêtre flottante, vérifiés sous Wayland avec OpenGL. Essai `eyedropperRing` (séries 277 et 314).
+- [x] Plein écran avec barre de menus vérifié sous Wayland dans `screenModes` (séries 277 et 314).
 - [x] Même liste, second lot, série 278 :
       - fermeture (#27768, #27772), bruit hors bornes (#27299), Dernier filtre et Camera Raw (#27219), dégradé en CMJN (#28529, #28532) ;
       - Taille de l'image avec réduction du bruit (#14792), rechargement d'un fichier modifié ailleurs (#21594, #25927) ;
@@ -473,11 +550,24 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - `.abr` d'une forme pâle, annotations gardées dans un PDF, pages web en CRLF sous Windows (#28226) ;
       - menu des colonnes de panneaux (#27840), PSD trop grand pour être rouvert (#11697).
 - [ ] À vérifier : PDF 2.0 et annotations dans Acrobat, page web sous Windows, `.abr` pâle dans Photoshop, déformation d'un fichier d'un PhotoCraft récent (0.24.6 essayé, série 290).
-- [ ] À voir sur un écran : table des disques (série 284). Volet du Mode d'affichage, onglets raccourcis et clavier du volet essayés dans un
-  compositeur sans écran, sous Wayland et X11 ; pas sous Windows.
-- [ ] À vérifier : table des disques sous Windows ; un PSD de styles de caractères dans Photoshop (série 284).
-- [ ] À voir sur un écran : volet des outils au survol (Wayland, X11, Windows), liste des onglets, panneaux ancrés (série 282).
-- [ ] À vérifier : un `.shc` de Photoshop (série 282).
+- [x] Table des disques avec trois volumes simulés sous X11 (`scratchDrives`, série 314). Volet du Mode d’affichage,
+      onglets raccourcis et navigation au clavier vérifiés sous Wayland et X11 dans des bureaux virtuels.
+- [ ] Vérifier la table des disques sous Windows (série 284).
+- [x] Styles de caractères, contrôle du PSD dans Photoshop 28.1.0 sous Wine (séries 284 et 314). Sans bloc `Txt2`,
+      les trois styles « Bleu souligné », « Titre » et « Graisse », leurs attributs et la plage de texte qui porte le
+      premier style reviennent intacts. Le PNG de Photoshop est identique à l’image fusionnée du PSD.
+- [ ] Préserver les styles de caractères nommés dans Photoshop quand Imagine génère un bloc `Txt2`. Sur la même
+      mire avec la césure des majuscules interdite dans deux paragraphes, deux retours perdent les trois noms et
+      l’association à la plage malgré des images fusionnées identiques. Les styles sont dans `TySh`, mais
+      `finishText` ne crée pas leur liste dans les ressources `/0 /5` du nouveau `Txt2`. Vérifier aussi l’export
+      PNG dans Photoshop après l’ouverture de ce document (erreur d’E/S sous Wine).
+- [x] Sous X11, ouverture des groupes d’outils au survol, liste des onglets et ancrage des panneaux (séries 282 et 314).
+      Essais `toolGroupsOnHover`, `tabOverflowList`, `panelTabsSettle` et `newDockSize`. Survol aussi vérifié sous Wayland.
+- [ ] Vérifier sous Windows le survol des groupes d’outils, le volet du Mode d’affichage, ses touches et les onglets raccourcis.
+- [x] Import des deux bibliothèques `.shc` de Photoshop 28.1.0 (séries 282 et 314). Les 30 et 12 contours, soit 249 points,
+      se relisent après enregistrement. La version propre à la courbe suit le nom. Les anciennes bibliothèques d’Imagine
+      restent lisibles. Essai `testShc` avec plusieurs entrées, des noms localisés et des fichiers tronqués.
+- [ ] Garder le lissage par point d’un contour `.shc` mixte. Imagine applique pour l’instant le même réglage à toute la courbe.
 - [x] Idées d'Affinity, série 283 (`affinity.md`, 1, 2 et 6) : aperçu du clic pour six outils ou cibles de plus et pour la ligne avec Maj ; calques liés, cartes
   et masques dynamiques suivent aussi dégradé classique, Marionnette, Perspective, échelle basée sur le contenu et glisser dans la pile ; filtres placés et masque
   filtrant partagés entre objets liés. Essais `brushResultPreviewMore`, `brushResultPreviewFilterMask`, `liveUnseenGestures`, `liveUnseenFollowers`,
@@ -491,7 +581,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   Peinture à l'huile, Flou de l'objectif. Version 10 du fichier pour un document qui s'en sert. Essais `testFilterLayers`, `testReducedPile`,
   `filterLayerMenu`.
 - [x] Flou de l'objectif en calque : carte de profondeur prise dans un masque ou une couche alpha.
-- [ ] À voir sur un écran : damier et bordure du canevas avec OpenGL, calques glissés d'un onglet à l'autre (séries 256 et 257).
+- [x] Damier, bordure du canevas et calques glissés d’un onglet à l’autre sous Wayland avec OpenGL. Essais
+      `checkerboardPreference`, `checkerLinearLight`, `canvasBorderLine` et `moveToolDragsToAnotherDocument` (séries 256, 257 et 314).
 - Idées d'Affinity à intégrer : voir [`affinity.md`](affinity.md).
 
 - Contrôle avant publication de la 0.45.0 : 1101 essais ui et `core_test` ; 1568 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut,
@@ -510,7 +601,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
   `infill`, `ustrokepath` et masques entrelacés non lus. Pas essayé : un vrai EPS à en-tête DOS, un EPS de Photoshop.
 - [x] EPS : une police du système remplace celle que le fichier nomme sans la contenir, avec un avertissement (PhotoCraft n'en dessine
       pas le texte), série 254. Essais `testPostScriptReplacement`, `epsFiles` ; comparé à Ghostscript pour les polices courantes et Symbol.
-- [ ] EPS : ZapfDingbats dépend d'une police Dingbats installée ; sans elle, des lettres la remplacent.
+- [x] EPS, les 201 signes de ZapfDingbats sont recherchés par caractère Unicode si la police manque.
+      Essai `testPostScriptReplacement`, noms et codes comparés à Ghostscript et groff (série 314).
 - [x] Fichiers Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` en lecture (craft-libs `49a8278`, PhotoCraft `8514f6e448`), série 252. Essais
       `testZstd`, `testAffinityContainer`, `testAffinityLayers`, `testAffinityPixels`, `testAffinityDamaged`, `affinityFiles`. 43 vrais
       fichiers publics (18 d'Affinity 3.1, 25 plus anciens) s'ouvrent, comparés à l'œil aux exports ou aperçus d'Affinity.
@@ -2426,8 +2518,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Calques vidéo**
 
-- [x] Nouveau calque vidéo vide
 - [x] Nouveau calque vidéo d'après un fichier… (image, GIF ou WebP animé, TIFF de plusieurs pages ; pas de fichier vidéo, comme PhotoCraft)
+- [x] Nouveau calque vidéo vide
 - [x] Insérer une image vide
 - [x] Dupliquer l'image
 - [x] Supprimer l'image
@@ -7294,8 +7386,22 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 23 décembre 2026, PhotoCraft 0.24.6 (`658952fd38`).
+Dernière référence examinée le 27 décembre 2026, PhotoCraft 0.24.6 (`ddaf9d7ebd`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
+
+### Comparaison du 27 décembre 2026
+
+La série 315 reprend les calculs de filtres de `ddaf9d7ebd` à `d91b3ffe44` (983 commits hors fusions).
+La série 316 reprend des refus selon le document et des règles de calques et de couches.
+Déjà conformes : boîtes d’Ajout de bruit (#27292), de Demi-teintes couleur (#27321) et de Lisser (#32008).
+- [ ] Le reste de cet intervalle est à comparer : autres refus selon le mode et la profondeur, boîtes de dialogue, calques et masques,
+      presse-papiers, Lasso, formes, Cadre, peinture, texte et plans de travail. Pour les calculs, restent Moyenne, Fluidité,
+      Pixellisation, Marionnette et le grain de la conversion en Bitmap (#31666).
+
+Les séries 312 et 313 reprennent les changements visibles de `b729d1577c` à `ddaf9d7ebd`.
+**Migrer les paramètres prédéfinis** garde l’import depuis un fichier de réglages d’Imagine
+(essai `migratePresets`). La référence affiche un avis quand elle ne trouve rien à migrer (#30854).
+Les étapes de Flou de forme d’Imagine enregistrent une seule forme, sans ambiguïté entre deux sources.
 
 ### Comparaison du 20 décembre 2026
 

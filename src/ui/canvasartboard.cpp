@@ -223,7 +223,7 @@ bool CanvasWidget::hasArtboardPasteboard() const
     return !patternPreview_ && std::ranges::any_of(session_->doc().layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
 }
 
-void CanvasWidget::paintArtboardPasteboard(QPainter& painter)
+void CanvasWidget::paintArtboardPasteboard(QPainter& painter, const QRect& exposed)
 {
     if (!hasArtboardPasteboard()) return;
     // Le plan de montage recouvre seulement l'affichage. Les plans et les calques
@@ -247,12 +247,27 @@ void CanvasWidget::paintArtboardPasteboard(QPainter& painter)
     }
     // Un fond global ne découvre pas l'espace entre les plans (#17309). Un ancien
     // arrière-plan ne découvre que la partie qu'il couvrait avant agrandissement (#9549).
-    if (wide.pixels && !wide.fill) return;
+    if (wide.pixels && !wide.fill) cover = {};
     if (!wide.layer && d.hasBackground() && d.layer(0).visible) cover -= pixels(looseBounds(d, 0));
-    if (cover.isEmpty()) return;
     QPainterPath path;
     for (const QRect& r : cover) path.addRect(onScreen(*this, r));
-    painter.fillPath(path, pasteboard_);
+    if (!cover.isEmpty()) painter.fillPath(path, pasteboard_);
+    if (border_ != Border::Shadow) return;
+
+    // Les ombres passent sous tous les plans et les calques libres, même si deux plans se touchent (#25948).
+    // Au fond entre les plans, la règle pair-impair ajoute la partie de la vue hors du document.
+    path.addRect(QRectF(exposed));
+    path.addRect(onScreen(*this, pixels(canvas)));
+    painter.save();
+    painter.setClipPath(path, Qt::IntersectClip);
+    for (const auto& layer : d.layers()) {
+        if (!layer.artboard || !layer.visible) continue;
+        const QRectF page = onScreen(*this, pixels(layer.artboard->rect));
+        // Ne pas allouer l'image de toute la page pour en dessiner seulement les bords.
+        const QRegion sides = QRegion(exposed) - page.toAlignedRect().adjusted(1, 1, -1, -1);
+        for (const QRect& side : sides) paintShadow(painter, page, side);
+    }
+    painter.restore();
 }
 
 void CanvasWidget::paintArtboards(QPainter& p)
@@ -271,7 +286,7 @@ void CanvasWidget::paintArtboards(QPainter& p)
         const QRectF r = onScreen(*this, preview ? boardDrag_.preview : pixels(l.artboard->rect));
         if (i == chosen) selected = r;
         p.setBrush(Qt::NoBrush);
-        if (i == chosen || border_ != Border::None) { // Préférences › Interface › Plans de travail : la bordure (PhotoCraft #25948)
+        if (i == chosen || border_ == Border::Line) { // la bordure de sélection reste visible dans les trois modes
             p.setPen(QPen(i == chosen ? accent : QColor(110, 110, 110), 1));
             p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
         }

@@ -45,6 +45,49 @@ constexpr const char* kLatin1High[] = {
     "eth", "ntilde", "ograve", "oacute", "ocircumflex", "otilde", "odieresis", "divide", "oslash", "ugrave", "uacute", "ucircumflex", "udieresis",
     "yacute", "thorn", "ydieresis",
 };
+// ZapfDingbats : code PostScript, nom du glyphe et caractère Unicode. Pour les ornements 128 à 141,
+// prendre U+2768 à U+2775 au lieu des anciens codes privés. Correspondances vérifiées avec Ghostscript et groff.
+struct Dingbat {
+    uint8_t code;
+    std::string_view name;
+    char32_t character;
+};
+constexpr Dingbat kDingbats[] = {
+    {33, "a1", 0x2701}, {34, "a2", 0x2702}, {35, "a202", 0x2703}, {36, "a3", 0x2704}, {37, "a4", 0x260E}, {38, "a5", 0x2706},
+    {39, "a119", 0x2707}, {40, "a118", 0x2708}, {41, "a117", 0x2709}, {42, "a11", 0x261B}, {43, "a12", 0x261E}, {44, "a13", 0x270C},
+    {45, "a14", 0x270D}, {46, "a15", 0x270E}, {47, "a16", 0x270F}, {48, "a105", 0x2710}, {49, "a17", 0x2711}, {50, "a18", 0x2712},
+    {51, "a19", 0x2713}, {52, "a20", 0x2714}, {53, "a21", 0x2715}, {54, "a22", 0x2716}, {55, "a23", 0x2717}, {56, "a24", 0x2718},
+    {57, "a25", 0x2719}, {58, "a26", 0x271A}, {59, "a27", 0x271B}, {60, "a28", 0x271C}, {61, "a6", 0x271D}, {62, "a7", 0x271E},
+    {63, "a8", 0x271F}, {64, "a9", 0x2720}, {65, "a10", 0x2721}, {66, "a29", 0x2722}, {67, "a30", 0x2723}, {68, "a31", 0x2724},
+    {69, "a32", 0x2725}, {70, "a33", 0x2726}, {71, "a34", 0x2727}, {72, "a35", 0x2605}, {73, "a36", 0x2729}, {74, "a37", 0x272A},
+    {75, "a38", 0x272B}, {76, "a39", 0x272C}, {77, "a40", 0x272D}, {78, "a41", 0x272E}, {79, "a42", 0x272F}, {80, "a43", 0x2730},
+    {81, "a44", 0x2731}, {82, "a45", 0x2732}, {83, "a46", 0x2733}, {84, "a47", 0x2734}, {85, "a48", 0x2735}, {86, "a49", 0x2736},
+    {87, "a50", 0x2737}, {88, "a51", 0x2738}, {89, "a52", 0x2739}, {90, "a53", 0x273A}, {91, "a54", 0x273B}, {92, "a55", 0x273C},
+    {93, "a56", 0x273D}, {94, "a57", 0x273E}, {95, "a58", 0x273F}, {96, "a59", 0x2740}, {97, "a60", 0x2741}, {98, "a61", 0x2742},
+    {99, "a62", 0x2743}, {100, "a63", 0x2744}, {101, "a64", 0x2745}, {102, "a65", 0x2746}, {103, "a66", 0x2747}, {104, "a67", 0x2748},
+    {105, "a68", 0x2749}, {106, "a69", 0x274A}, {107, "a70", 0x274B}, {108, "a71", 0x25CF}, {109, "a72", 0x274D}, {110, "a73", 0x25A0},
+    {111, "a74", 0x274F}, {112, "a203", 0x2750}, {113, "a75", 0x2751}, {114, "a204", 0x2752}, {115, "a76", 0x25B2}, {116, "a77", 0x25BC},
+    {117, "a78", 0x25C6}, {118, "a79", 0x2756}, {119, "a81", 0x25D7}, {120, "a82", 0x2758}, {121, "a83", 0x2759}, {122, "a84", 0x275A},
+    {123, "a97", 0x275B}, {124, "a98", 0x275C}, {125, "a99", 0x275D}, {126, "a100", 0x275E}, {128, "a89", 0x2768}, {129, "a90", 0x2769},
+    {130, "a93", 0x276A}, {131, "a94", 0x276B}, {132, "a91", 0x276C}, {133, "a92", 0x276D}, {134, "a205", 0x276E}, {135, "a85", 0x276F},
+    {136, "a206", 0x2770}, {137, "a86", 0x2771}, {138, "a87", 0x2772}, {139, "a88", 0x2773}, {140, "a95", 0x2774}, {141, "a96", 0x2775},
+    {161, "a101", 0x2761}, {162, "a102", 0x2762}, {163, "a103", 0x2763}, {164, "a104", 0x2764}, {165, "a106", 0x2765}, {166, "a107", 0x2766},
+    {167, "a108", 0x2767}, {168, "a112", 0x2663}, {169, "a111", 0x2666}, {170, "a110", 0x2665}, {171, "a109", 0x2660}, {172, "a120", 0x2460},
+    {173, "a121", 0x2461}, {174, "a122", 0x2462}, {175, "a123", 0x2463}, {176, "a124", 0x2464}, {177, "a125", 0x2465}, {178, "a126", 0x2466},
+    {179, "a127", 0x2467}, {180, "a128", 0x2468}, {181, "a129", 0x2469}, {182, "a130", 0x2776}, {183, "a131", 0x2777}, {184, "a132", 0x2778},
+    {185, "a133", 0x2779}, {186, "a134", 0x277A}, {187, "a135", 0x277B}, {188, "a136", 0x277C}, {189, "a137", 0x277D}, {190, "a138", 0x277E},
+    {191, "a139", 0x277F}, {192, "a140", 0x2780}, {193, "a141", 0x2781}, {194, "a142", 0x2782}, {195, "a143", 0x2783}, {196, "a144", 0x2784},
+    {197, "a145", 0x2785}, {198, "a146", 0x2786}, {199, "a147", 0x2787}, {200, "a148", 0x2788}, {201, "a149", 0x2789}, {202, "a150", 0x278A},
+    {203, "a151", 0x278B}, {204, "a152", 0x278C}, {205, "a153", 0x278D}, {206, "a154", 0x278E}, {207, "a155", 0x278F}, {208, "a156", 0x2790},
+    {209, "a157", 0x2791}, {210, "a158", 0x2792}, {211, "a159", 0x2793}, {212, "a160", 0x2794}, {213, "a161", 0x2192}, {214, "a163", 0x2194},
+    {215, "a164", 0x2195}, {216, "a196", 0x2798}, {217, "a165", 0x2799}, {218, "a192", 0x279A}, {219, "a166", 0x279B}, {220, "a167", 0x279C},
+    {221, "a168", 0x279D}, {222, "a169", 0x279E}, {223, "a170", 0x279F}, {224, "a171", 0x27A0}, {225, "a172", 0x27A1}, {226, "a173", 0x27A2},
+    {227, "a162", 0x27A3}, {228, "a174", 0x27A4}, {229, "a175", 0x27A5}, {230, "a176", 0x27A6}, {231, "a177", 0x27A7}, {232, "a178", 0x27A8},
+    {233, "a179", 0x27A9}, {234, "a193", 0x27AA}, {235, "a180", 0x27AB}, {236, "a199", 0x27AC}, {237, "a181", 0x27AD}, {238, "a200", 0x27AE},
+    {239, "a182", 0x27AF}, {241, "a201", 0x27B1}, {242, "a183", 0x27B2}, {243, "a184", 0x27B3}, {244, "a197", 0x27B4}, {245, "a185", 0x27B5},
+    {246, "a194", 0x27B6}, {247, "a198", 0x27B7}, {248, "a186", 0x27B8}, {249, "a195", 0x27B9}, {250, "a187", 0x27BA}, {251, "a188", 0x27BB},
+    {252, "a189", 0x27BC}, {253, "a190", 0x27BD}, {254, "a191", 0x27BE},
+};
 // La police Symbol : codes 32 à 126, puis 160 à 229
 constexpr const char* kSymbolLow[] = {
     "space", "exclam", "universal", "numbersign", "existential", "percent", "ampersand", "suchthat", "parenleft", "parenright", "asteriskmath",
@@ -221,9 +264,31 @@ const std::array<std::string_view, 256>& symbolEncoding()
     return table;
 }
 
-char32_t glyphUnicode(std::string_view name)
+const std::array<std::string_view, 256>& dingbatsEncoding()
+{
+    static const auto table = [] {
+        std::array<std::string_view, 256> v;
+        v.fill(".notdef");
+        v[32] = "space";
+        for (const Dingbat& d : kDingbats) v[d.code] = d.name;
+        return v;
+    }();
+    return table;
+}
+
+uint8_t dingbatsCode(char32_t character)
+{
+    const auto it = std::ranges::find(kDingbats, character, &Dingbat::character);
+    return it == std::end(kDingbats) ? 0 : it->code;
+}
+
+char32_t glyphUnicode(std::string_view name, bool dingbats)
 {
     if (const size_t dot = name.find('.'); dot != std::string_view::npos) name = name.substr(0, dot); // « a.sc » : une variante de a
+    if (dingbats && name.starts_with('a')) {
+        const auto mark = std::ranges::find(kDingbats, name, &Dingbat::name);
+        if (mark != std::end(kDingbats)) return mark->character;
+    }
     if (name.size() == 1 && static_cast<uint8_t>(name[0]) < 128) return static_cast<char32_t>(name[0]);
     const auto it = std::ranges::lower_bound(kUnicode, name, {}, &Named::name);
     if (it != std::end(kUnicode) && it->name == name) return it->c;

@@ -29,6 +29,7 @@
 #include <QVBoxLayout>
 
 #include <functional>
+#include <optional>
 
 namespace {
 
@@ -39,11 +40,11 @@ void store(const QString& key, const QVariant& v) { QSettings().setValue(QString
 
 img::art::Rgba toRgba(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF()), 1}; }
 
-// Sur un objet dynamique, le rendu est un filtre : il se redessine à la taille de la zone de travail
-Session::Filter artFilter(std::function<std::vector<Prim>(img::Rect canvas)> draw)
+// Sur un objet dynamique, le rendu se redessine dans la zone de travail ou dans le cadre retenu par Arbre.
+Session::Filter artFilter(std::function<std::vector<Prim>(img::Rect)> draw, std::optional<img::Rect> frame)
 {
-    return [draw = std::move(draw)](img::Plane& plane, const img::FilterArea& area, const img::Mask& sel) {
-        const auto prims = draw(area.canvas);
+    return [draw = std::move(draw), frame](img::Plane& plane, const img::FilterArea& area, const img::Mask& sel) {
+        const auto prims = draw(frame.value_or(area.canvas));
         FilterFn fn([&](img::FloatImage& px, int w, int h, int x0, int y0) { img::art::compositeStraight(px, w, h, x0, y0, prims, area.canvas); });
         return makeFilter(false, std::move(fn))(plane, area, sel);
     };
@@ -175,6 +176,7 @@ public:
         QJsonObject state{{"render", layerName_.isEmpty() ? windowTitle() : layerName_}};
         for (const Field& f : fields_) state[f.key] = f.get();
         if (smart_) {
+            if (treeArea_) state["treeArea"] = QJsonArray{treeArea_->x, treeArea_->y, treeArea_->w, treeArea_->h};
             if (move_ != std::array<int, 2>{}) state["moved"] = QJsonArray{move_[0], move_[1]};
             QJsonArray lines;
             for (const auto& line : paths_) {
@@ -193,8 +195,12 @@ public:
         if (!state.contains("render")) return false;
         for (const Field& f : fields_)
             if (state.contains(f.key)) f.set(state[f.key]);
-        if (smart_ && state.contains("path")) { // sinon une action enregistrée sur un calque ordinaire : le tracé du document
+        if (smart_ && !newTree_ && state.contains("path")) { // sinon une action enregistrée sur un calque ordinaire : le tracé du document
             const auto place = [](const QJsonValue& v) { return static_cast<int>(std::clamp(v.toDouble(), -double(1 << 28), double(1 << 28))); };
+            if (const auto a = state["treeArea"].toArray(); a.size() == 4) {
+                const img::Rect frame{place(a.at(0)), place(a.at(1)), place(a.at(2)), place(a.at(3))};
+                if (!frame.empty()) treeArea_ = frame; // un ancien filtre sans cadre occupe toujours la zone de travail
+            }
             const auto moved = state["moved"].toArray();
             move_ = {place(moved.at(0)), place(moved.at(1))};
             // Reconstruit, le filtre se calcule à sa place d'origine ; modifié, il reste où l'objet l'a emmené
@@ -220,7 +226,14 @@ public:
     // Le tracé que suit Flamme, gardé avec le filtre dynamique
     void setPaths(img::art::Polylines paths) { paths_ = std::move(paths); }
     const img::art::Polylines& paths() const { return paths_; }
-    void drawInSelection() { inSelection_ = true; } // sur un calque ordinaire, le rendu se place dans le cadre de la sélection
+    // Un nouvel arbre, même issu d'une action, se place dans la sélection du moment (PhotoCraft #32287).
+    // Un filtre dynamique relu ou modifié garde son cadre, indépendamment de la sélection et du masque filtrant.
+    void drawInSelection()
+    {
+        newTree_ = !session_->capturingFilter() && !session_->editedFilterValues();
+        const img::Document& doc = session_->doc();
+        if (newTree_ && doc.hasSelection()) treeArea_ = doc.selection().bounds().intersected(doc.bounds());
+    }
 
     bool exec(const QString& layerName, const QString& label)
     {
@@ -242,15 +255,14 @@ public:
 private:
     std::vector<Prim> drawn() const
     {
-        const img::Document& doc = session_->doc();
-        const img::Rect all = doc.bounds();
-        return make_()(inSelection_ && doc.hasSelection() ? doc.selection().bounds().intersected(all) : all);
+        return make_()(treeArea_.value_or(session_->doc().bounds()));
     }
     Session::Filter filter() const
     {
         const auto [dx, dy] = move_;
-        if (!dx && !dy) return artFilter(make_());
-        return [fn = artFilter(make_()), dx, dy](img::Plane& p, const img::FilterArea& area, const img::Mask& sel) {
+        auto fn = artFilter(make_(), treeArea_);
+        if (!dx && !dy) return fn;
+        return [fn = std::move(fn), dx, dy](img::Plane& p, const img::FilterArea& area, const img::Mask& sel) {
             p.x -= dx, p.y -= dy;
             const img::Rect made = fn(p, img::FilterArea(area.translated(-dx, -dy), area.content.translated(-dx, -dy), area.canvas), sel);
             p.x += dx, p.y += dy;
@@ -265,7 +277,8 @@ private:
     };
     Session* session_;
     std::function<Draw()> make_;
-    bool inSelection_ = false;
+    std::optional<img::Rect> treeArea_;
+    bool newTree_ = false;
     const bool smart_; // un objet dynamique : le rendu devient un filtre dynamique
     std::vector<Field> fields_;
     std::array<int, 2> move_{};

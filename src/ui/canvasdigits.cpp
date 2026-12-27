@@ -163,7 +163,8 @@ BlendTarget blendTarget(Tool tool)
 
 bool CanvasWidget::takesBlendKey(const QKeyEvent& e) const
 {
-    if (drag_ != Drag::None || isTransforming() || isEditingText()) return false;
+    // La transformation manuelle laisse ces touches à l'outil. Les déformations de la marionnette et de la perspective les gardent.
+    if ((drag_ != Drag::None && drag_ != Drag::Transform) || isPuppetWarping() || isPerspectiveWarping() || isEditingText()) return false;
     const Qt::KeyboardModifiers mods = e.modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
     if (mods == Qt::ShiftModifier) return blendStepOf(e.key()) != 0;
     return mods == (Qt::ShiftModifier | Qt::AltModifier) && blendOfLetter(e.key());

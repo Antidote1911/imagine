@@ -5,13 +5,17 @@
 #include <QComboBox>
 #include <QFontComboBox>
 #include <QFontDatabase>
+#include <QGlyphRun>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListView>
 #include <QListWidget>
+#include <QPainter>
 #include <QRawFont>
 #include <QSettings>
+#include <QShortcut>
 #include <QSlider>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -19,6 +23,30 @@
 namespace {
 
 constexpr int kForSelection = 1; // « Variantes pour la sélection »
+
+// Un identifiant ne vaut que pour la face qui l'a fourni. Qt la dessine directement, sans caractère de remplacement.
+class GlyphDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::paint(painter, option, index);
+        const quint32 id = index.data(GlyphsModel::GlyphIdRole).toUInt();
+        if (!id) return;
+        const QRawFont face = QRawFont::fromFont(index.data(Qt::FontRole).value<QFont>());
+        if (!face.isValid()) return;
+        QGlyphRun run;
+        run.setRawFont(face);
+        run.setGlyphIndexes({id});
+        run.setPositions({QPointF()});
+        const QRectF box = option.rect;
+        painter->save();
+        painter->setClipRect(box, Qt::IntersectClip);
+        painter->setPen(option.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+        painter->drawGlyphRun({box.center().x() - face.boundingRect(id).center().x(), box.top() + box.height() * 0.8}, run);
+        painter->restore();
+    }
+};
 
 // Catégories de la liste Afficher (celles de PhotoCraft, après « Police entière » et « Variantes pour la sélection »)
 bool inCategory(char32_t u, int category)
@@ -111,9 +139,18 @@ QVariant GlyphsModel::data(const QModelIndex& index, int role) const
 {
     if (!index.isValid() || index.row() >= rowCount()) return {};
     const FontGlyph& g = glyphs_[static_cast<size_t>(index.row())];
+    if (g.unencoded) {
+        switch (role) {
+        case GlyphIdRole: return g.unencoded;
+        case Qt::FontRole: return font_;
+        case Qt::AccessibleTextRole:
+        case Qt::ToolTipRole: return tr("Glyphe n° %1 (sans caractère)").arg(g.unencoded);
+        default: return {};
+        }
+    }
     switch (role) {
     case Qt::DisplayRole:
-    case Qt::UserRole: return QString::fromUcs4(&g.ch, 1);
+    case Qt::UserRole: return QString(QChar::fromUcs4(g.ch)); // un caractère isolé : U+FEFF n'est pas une marque d'ordre des octets
     case AlternateRole: return written(g.alternate());
     case Qt::FontRole: return withAlternate(font_, g.alternate());
     case Qt::TextAlignmentRole: return int(Qt::AlignCenter);
@@ -176,6 +213,7 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     model_ = new GlyphsModel(this);
     grid_->setModel(model_);
+    grid_->setItemDelegate(new GlyphDelegate(grid_));
     root->addWidget(grid_, 1);
     // Bas du panneau, comme Photoshop : police, style et taille des cases
     auto* bottom = new QHBoxLayout;
@@ -211,10 +249,19 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     });
     connect(style_, &QComboBox::activated, this, [this] { fill(); });
     connect(category_, &QComboBox::currentIndexChanged, this, [this] { fill(); });
-    connect(grid_, &QListView::doubleClicked, this, [this](const QModelIndex& at) {
+    const auto choose = [this](const QModelIndex& at) {
         if (!at.isValid()) return;
+        if (at.data(GlyphsModel::GlyphIdRole).isValid()) {
+            emit refused(tr("Ce glyphe n'a pas de caractère à insérer dans le texte."));
+            return;
+        }
         emit glyphChosen(at.data(Qt::UserRole).toString(), {readAlternate(at.data(GlyphsModel::AlternateRole).toString()), family_->currentFont().family(), style_->currentText()});
-    });
+    };
+    connect(grid_, &QListView::doubleClicked, this, choose);
+    auto* enter = new QShortcut(grid_);
+    enter->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+    enter->setContext(Qt::WidgetShortcut);
+    connect(enter, &QShortcut::activated, this, [this, choose] { choose(grid_->currentIndex()); });
     connect(recent_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (!item) return;
         const QStringList parts = item->data(Qt::UserRole).toString().split(QLatin1Char('\t'));
@@ -328,7 +375,7 @@ void GlyphsPanel::fill()
     const QRawFont raw = QRawFont::fromFont(font);
     const int category = category_->currentIndex();
     std::vector<FontGlyph> glyphs;
-    if (category != kForSelection) glyphs = fontGlyphs(raw, [category](char32_t u) { return inCategory(u, category); });
+    if (category != kForSelection) glyphs = fontGlyphs(raw, [category](char32_t u) { return inCategory(u, category); }, category == 0);
     else if (const QList<uint> u = selected_.toUcs4(); u.size() == 1 && raw.supportsCharacter(u.front())) {
         glyphs = characterAlternates(raw, u.front());
         glyphs.insert(glyphs.begin(), FontGlyph{u.front()});

@@ -143,6 +143,12 @@ std::optional<std::array<double, 4>> rectOf(const Descriptor& d, const char* key
 
 bool endsWith(std::string_view s, std::string_view end) { return s.size() > end.size() && s.ends_with(end); }
 
+// NotoSansCJKjp-Regular : les deux dernières lettres sont la région, « JP » dans le nom de famille.
+bool notoCjkRegion(std::string_view name)
+{
+    return name.starts_with("Noto") && name.size() > 5 && name.substr(name.size() - 5, 3) == "CJK";
+}
+
 // « MyriadPro-BoldIt » : Myriad Pro, Bold Italic. Le fichier ne donne que le nom PostScript.
 std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
 {
@@ -175,6 +181,11 @@ std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
     for (const std::string_view s : {"MT", "PS", "Std", "Pro"})
         while (endsWith(f, s)) f.remove_suffix(s.size());
     const std::string suffix = family.ends_with("Pro") ? " Pro" : family.ends_with("Std") ? " Std" : "";
+    std::string_view region;
+    if (notoCjkRegion(f)) {
+        region = f.substr(f.size() - 2);
+        f.remove_suffix(2);
+    }
     // « TimesNewRoman » : des mots séparés
     std::string spaced;
     const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
@@ -182,6 +193,10 @@ std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
     for (size_t i = 0; i < f.size(); ++i) {
         if (i && upper(f[i]) && (lower(f[i - 1]) || (i + 1 < f.size() && lower(f[i + 1]) && upper(f[i - 1])))) spaced.push_back(' ');
         spaced.push_back(f[i]);
+    }
+    if (!region.empty()) {
+        spaced.push_back(' ');
+        for (char c : region) spaced.push_back(lower(c) ? static_cast<char>(c - 32) : c);
     }
     spaced += suffix;
     std::string s = style;
@@ -209,6 +224,9 @@ std::string postScriptName(const CharStyle& s, const std::vector<std::string>& k
     std::string out;
     for (const char c : s.family.empty() ? std::string("Inter") : s.family)
         if (c != ' ') out.push_back(c);
+    if (notoCjkRegion(out))
+        for (size_t i = out.size() - 2; i < out.size(); ++i)
+            if (out[i] >= 'A' && out[i] <= 'Z') out[i] = static_cast<char>(out[i] + 32);
     out.push_back('-');
     for (const char c : style)
         if (c != ' ') out.push_back(c);

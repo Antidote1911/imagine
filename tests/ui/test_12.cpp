@@ -3623,6 +3623,60 @@ private slots:
         QCOMPARE(s->doc().activeLayer()->text->antialias, AA::Crisp);
     }
 
+    // Un nouveau texte annulé laisse à l'outil son lissage : le calque de texte d'avant n'a pas été choisi (PhotoCraft #28616)
+    void cancelledTextKeepsAntialias()
+    {
+        using AA = img::TextContent::AntiAlias;
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(640, 360, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        const auto text = [&](const char* letters, double y) {
+            img::TextContent t;
+            t.text = letters;
+            t.size = 30;
+            t.m = {1, 0, 0, 1, 40, y};
+            const int k = s->newTextLayer(t);
+            s->commitText(QStringLiteral("Texte"));
+            return k;
+        };
+        const int first = text("Un", 60);
+        w.setTool(Tool::Type);
+        s->setActiveLayer(first);
+        QApplication::processEvents();
+        const AA own = s->doc().layer(first).text->antialias;
+        QCOMPARE(w.tools().textDefault.antialias, own);
+        const AA picked = own == AA::Strong ? AA::Crisp : AA::Strong;
+        for (const bool empty : {false, true}) {
+            w.tools().textDefault.antialias = picked;
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({300, 300}).toPoint());
+            QVERIFY(c->isEditingText());
+            QCOMPARE(s->doc().activeLayer()->text->antialias, picked);
+            if (empty) {
+                QTest::keyClick(c, Qt::Key_Backspace);
+                c->commitText();
+            } else c->cancelText();
+            QApplication::processEvents();
+            QVERIFY(!c->isEditingText() && s->doc().activeLayer()->text);
+            QCOMPARE(w.tools().textDefault.antialias, picked);
+        }
+        // Un calque choisi pendant la frappe donne le sien
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({300, 300}).toPoint());
+        QTest::keyClicks(c, QStringLiteral("a"));
+        c->commitText();
+        s->setActiveLayer(0);
+        QApplication::processEvents();
+        for (int k = 0; k < s->doc().layerCount(); ++k)
+            if (s->doc().layer(k).text && s->doc().layer(k).text->text == "Un") s->setActiveLayer(k);
+        QApplication::processEvents();
+        QCOMPARE(w.tools().textDefault.antialias, own);
+        s->setUnsaved(false);
+        s->markSaved(QStringLiteral("/tmp/lissage.imagine"));
+    }
+
     // Couleurs indexées et Bitmap : le texte validé se peint dans l'image, ses lettres sont choisies, et l'outil passe à
     // Aucun lissage (PhotoCraft #12041, #17918, #28617)
     void typeInFlatModes()
@@ -3677,6 +3731,142 @@ private slots:
             s->undo();
             QVERIFY(!d.hasSelection() && d.layerCount() == 1);
         }
+    }
+
+    void recordPaintedType_data()
+    {
+        QTest::addColumn<bool>("bitmap");
+        QTest::addColumn<bool>("mixed");
+        QTest::newRow("indexees") << false << false;
+        QTest::newRow("indexees-deux-corps") << false << true;
+        QTest::newRow("bitmap") << true << false;
+        QTest::newRow("bitmap-deux-corps") << true << true;
+    }
+
+    // L'action garde le texte de point avant que l'outil le peigne. L'étape .atn se rejoue selon le mode de la cible.
+    void recordPaintedType()
+    {
+        QFETCH(bool, bitmap);
+        QFETCH(bool, mixed);
+        MainWindow w;
+        w.resize(1350, 820);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(240, 120, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        d.activeLayer()->pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        d.activeLayer()->pixels.fillRect({0, 0, 5, 5}, {0, 0, 0, 255});
+        if (bitmap) {
+            QVERIFY(img::convertMode(d, img::ColorMode::Grayscale, false, "Fond"));
+            img::convertToBitmap(d, img::BitmapScreen{}, "Fond");
+        } else QVERIFY(img::convertToIndexed(d, img::IndexedOptions{}, "Index", "Fond"));
+        s->commit(QStringLiteral("Mode"));
+        emit s->layersChanged();
+        w.setTool(Tool::Type);
+        auto* panel = w.actionsPanel();
+        const auto saved = panel->sets();
+        const auto restore = qScopeGuard([&] { panel->stop(); panel->setSets(saved); });
+        panel->setSets({img::ActionSet{"Test", {img::Action{.name = "Texte peint"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QVERIFY(panel->recording());
+        const int before = s->history().index();
+        // Valider seulement des espaces ne crée ni peinture, ni sélection, ni étape.
+        w.tools().textDefault.antialias = img::TextContent::AntiAlias::Sharp;
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({40, 80}).toPoint());
+        QTest::keyClicks(c, QStringLiteral("   "));
+        QVERIFY(c->isEditingText());
+        c->commitText();
+        QVERIFY(!d.hasSelection() && d.layerCount() == 1 && !d.layer(0).text);
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(panel->sets()[0].actions[0].steps.empty());
+        QCOMPARE(w.tools().textDefault.antialias, img::TextContent::AntiAlias::Sharp);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({40, 80}).toPoint());
+        QTest::keyClicks(c, QStringLiteral("HH"));
+        QVERIFY(c->isEditingText());
+        c->editText([mixed](img::TextContent& t, size_t, size_t) {
+            img::TextContent text;
+            text.text = t.text;
+            text.m = t.m;
+            text.size = 40;
+            if (mixed) text.restyle(1, 2, [](img::CharStyle& style) { style.size = 25; });
+            t = std::move(text);
+        });
+        const auto at = d.activeLayer()->text->m;
+        c->commitText();
+        panel->stop();
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(d.hasSelection() && d.layerCount() == 1 && !d.layer(0).text);
+        const img::Mask letters = d.selection();
+        const QImage painted = s->render();
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(1));
+        const auto op = img::atn::op(steps.front().values);
+        QVERIFY(op);
+        QCOMPARE(op->kind, mixed ? img::atn::Op::Kind::AddText : img::atn::Op::Kind::NewText);
+
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("texte.atn"));
+        QVERIFY(panel->saveActions(path, 0));
+        QVERIFY(panel->loadActions(path, true));
+        panel->askContinue = [](const QString&) { return false; };
+        s->undo();
+        QVERIFY(!d.hasSelection() && painted != s->render());
+        w.tools().textDefault.antialias = img::TextContent::AntiAlias::Sharp;
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(d.layerCount() == 1 && !d.layer(0).text && d.hasSelection() && d.selection() == letters);
+        QCOMPARE(s->render(), painted);
+        QCOMPARE(w.tools().textDefault.antialias, img::TextContent::AntiAlias::None);
+        s->undo();
+        QVERIFY(!d.hasSelection());
+
+        // Hors de la sélection initiale, les lettres sont sélectionnées sans peindre un seul pixel.
+        const img::Mask corner = img::Mask::rect(d.width(), d.height(), {0, 0, 5, 5});
+        s->selectMask(corner, QStringLiteral("Coin"));
+        const QImage original = s->render();
+        const int selected = s->history().index();
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(s->history().index(), selected + 1);
+        QVERIFY(d.selection() == letters);
+        QCOMPARE(s->render(), original);
+        s->undo();
+        QCOMPARE(s->history().index(), selected);
+        QVERIFY(d.selection() == corner);
+        QCOMPARE(s->render(), original);
+
+        // Une sélection partielle ne peut pas produire de gris intermédiaire.
+        for (const int coverage : {127, 128}) {
+            std::vector<uint8_t> bytes(size_t(d.width() * d.height()), static_cast<uint8_t>(coverage));
+            const auto mask = img::Mask::fromBytes(d.width(), d.height(), bytes.data(), d.width());
+            s->selectMask(mask, QStringLiteral("Seuil"));
+            QVERIFY(panel->playAction(0, 0));
+            QVERIFY(d.selection() == letters);
+            QCOMPARE(s->render(), coverage == 127 ? original : painted);
+            s->undo();
+            QVERIFY(d.selection() == mask);
+            QCOMPARE(s->render(), original);
+        }
+
+        // Même au rejeu, la barre d'état explique pourquoi seule la sélection a été créée.
+        d.layer(0).visible = false;
+        QSignalSpy told(s, &Session::refused);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(told.size(), 1);
+        QVERIFY(told.front().front().toString().contains(QStringLiteral("sélectionné")));
+        QVERIFY(d.hasSelection() && !d.layer(0).visible);
+        d.layer(0).visible = true;
+        QCOMPARE(s->render(), original);
+
+        // En RVB, la même étape reste éditable et suit les dimensions du document.
+        auto* rgb = w.newDocument(480, 240, false)->session();
+        QVERIFY(panel->playAction(0, 0));
+        const auto& text = rgb->doc().activeLayer()->text;
+        QVERIFY(text && text->text == "HH");
+        QCOMPARE(text->m[4], at[4] * 2);
+        QCOMPARE(text->m[5], at[5] * 2);
+        QCOMPARE(text->styleAt(1).size, mixed ? 25.f : 40.f);
     }
 
     // Une forme dont le premier contour est joint prend quand même l'opération de l'appui (PhotoCraft #13469)
@@ -4052,6 +4242,68 @@ private slots:
         emit s->pixelsChanged(s->docRect());
         view = canvasView(c);
         QVERIFY(color(view, 185, 87) != grey);
+    }
+
+    // L'ombre de chaque plan ne touche que la table de montage, y compris au-delà du document (PhotoCraft #25948).
+    void artboardDropShadow()
+    {
+        MainWindow w;
+        w.resize(1350, 820);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Hand);
+        img::Layer a, b, hidden, loose;
+        a.group = b.group = hidden.group = true;
+        a.artboard = img::Artboard{{0, 40, 100, 110}, img::Artboard::Background::Transparent};
+        b.artboard = img::Artboard{{105, 40, 100, 110}, img::Artboard::Background::White};
+        hidden.artboard = img::Artboard{{245, 40, 55, 110}};
+        hidden.visible = false;
+        loose.pixels.fillRect({30, 152, 20, 10}, {175, 29, 21, 255});
+        d.restore({a, b, hidden, loose}, 0, {});
+        s->commit(QStringLiteral("Plans et calque libre"));
+        emit s->layersChanged();
+        emit s->pixelsChanged(s->docRect());
+        c->zoomTo(1, c->rect().center());
+        c->centerOn({160, 110});
+        const QColor grey(185, 185, 185);
+        c->setPasteboard(grey);
+        const auto view = [&](CanvasWidget::Border border) {
+            c->setBorder(border);
+            QApplication::processEvents();
+            return canvasView(c);
+        };
+        const auto color = [&](const QImage& image, int x, int y) {
+            return image.pixelColor((c->viewRotation().map(c->fromDoc(QPointF(x, y))) * image.devicePixelRatio()).toPoint());
+        };
+        for (const int angle : {0, 30}) {
+            c->setViewAngle(angle);
+            const QImage plain = view(CanvasWidget::Border::None);
+            const QImage line = view(CanvasWidget::Border::Line);
+            const QImage shadow = view(CanvasWidget::Border::Shadow);
+            QCOMPARE(color(plain, 75, 153), grey);
+            QCOMPARE(color(line, 75, 153), grey);
+            // Le bas est plus sombre que le haut et l'ombre s'atténue avec la distance.
+            QVERIFY(color(shadow, 75, 153).red() < color(shadow, 75, 37).red());
+            QVERIFY(color(shadow, 75, 153).red() < color(shadow, 75, 171).red());
+            QVERIFY(color(shadow, 75, 171).red() < grey.red());
+            QCOMPARE(color(shadow, 75, 195), grey);
+            QVERIFY(color(shadow, -6, 100).red() < grey.red());
+            QVERIFY(color(shadow, 211, 100).red() < grey.red());
+            QCOMPARE(color(shadow, 241, 100), grey); // le plan masqué ne porte pas d'ombre
+            QCOMPARE(color(shadow, 325, 100), grey); // aucune ombre autour du document entier
+            for (const QPoint at : {QPoint(97, 100), QPoint(108, 100), QPoint(40, 157)})
+                QCOMPARE(color(shadow, at.x(), at.y()), color(plain, at.x(), at.y()));
+        }
+        // Même sans intervalle entre les plans, l'ombre se voit à l'extérieur.
+        c->setViewAngle(0);
+        a.artboard->rect = d.bounds();
+        d.restore({a}, 0, {});
+        emit s->layersChanged();
+        emit s->pixelsChanged(s->docRect());
+        QVERIFY(color(view(CanvasWidget::Border::Shadow), 325, 100).red() < grey.red());
     }
 
     void artboardHandles()
@@ -5229,6 +5481,7 @@ private slots:
         QTRY_COMPARE(names(), QStringLiteral("Arrière-plan -rouge -bleu Groupe 1/"));
         // Masque vectoriel d'un groupe : Calque › Masque vectoriel › Tout masquer découpe tout son contenu
         clickRow(QStringLiteral("Groupe 1"));
+        QCOMPARE(w.command(QStringLiteral("layer.delete"))->text(), QStringLiteral("Groupe"));
         QVERIFY(w.command(QStringLiteral("layer.vectorMask.hideAll"))->isEnabled());
         w.command(QStringLiteral("layer.vectorMask.hideAll"))->trigger();
         QVERIFY(d.activeLayer()->group && d.activeLayer()->vmask && d.activeLayer()->vmask->inverted);
@@ -7107,6 +7360,13 @@ private slots:
         QImage still = played("filter.blur.surfaceBlur", R"({"radius":0,"threshold":90})");
         still.setColorSpace({}); // celui du fichier compte dans la comparaison
         QCOMPARE(still, image);
+        // Onde, de même (PhotoCraft #32483)
+        for (const auto& [key, far, near] : {std::tuple{"generators", "0", "1"}, {"wavelengthMin", "0", "1"}, {"wavelengthMin", "0.5", "1"}, {"wavelengthMin", "999", "998"}, {"wavelengthMax", "1", "2"},
+                                             {"wavelengthMax", "1000", "999"}, {"amplitudeMin", "0", "1"}, {"amplitudeMin", "999", "998"}, {"amplitudeMax", "1000", "999"}}) {
+            const auto wave = [&](const char* value) { return played("filter.distort.wave", qPrintable(QStringLiteral(R"({"%1":%2,"seed":7})").arg(QLatin1String(key), QLatin1String(value)))); };
+            const QImage held = wave(far);
+            QVERIFY2(!held.isNull() && held == wave(near), key);
+        }
         // Cristallisation, à germe donné (PhotoCraft #27718)
         for (const auto& [far, near] : {std::pair{R"({"cellSize":1,"seed":4})", R"({"cellSize":3,"seed":4})"}, {R"({"cellSize":10.6,"seed":4})", R"({"cellSize":11,"seed":4})"},
                                         {R"({"cellSize":1000,"seed":4})", R"({"cellSize":300,"seed":4})"}}) {
@@ -7302,7 +7562,8 @@ private slots:
         QTemporaryDir dir;
         img::Document doc(640, 480);
         doc.resolution = 72;
-        doc.addLayer("fond");
+        // Tout sélectionner doit prendre les deux textes seuls. Un calque de pixels ordinaire griserait OpenType (#32344).
+        doc.layer(doc.addLayer("fond")).background = true;
         for (const char* name : {"Head", "Foot"}) {
             auto t = std::make_shared<img::TextContent>();
             t->family = QFontInfo(QFont()).family().toStdString();
@@ -7342,6 +7603,7 @@ private slots:
         QVERIFY(!steps[2].value(QLatin1String("result")).toObject().contains(QLatin1String("textCut"))); // pas une commande de texte
         // Deux calques choisis : un avertissement chacun ; info --detail donne la même mesure
         r = imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("t.imagine"), QStringLiteral("--cmd=select.allLayers"), step}, "fr");
+        QVERIFY2(r.code == 0, qPrintable(r.err));
         QCOMPARE(lines(r).value(1).value(QLatin1String("warnings")).toArray().size(), 2);
         QVERIFY(r.err.contains(QStringLiteral("calque de texte « Head »")) && r.err.contains(QStringLiteral("calque de texte « Foot »")) && r.err.contains(QStringLiteral("une hauteur de %1 px et il en a 80").arg(cut->needed)));
         r = imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("--detail"), QStringLiteral("t.imagine")});
@@ -8827,6 +9089,210 @@ private slots:
         QVERIFY(a.ask("app.quit").value(QLatin1String("ok")).toBool());
         QTRY_VERIFY_WITH_TIMEOUT(on.p.state() == QProcess::NotRunning, 20000);
         QCOMPARE(on.p.exitCode(), 0);
+    }
+
+    // Règles mesurées des filtres (série 315) à travers leurs boîtes : le cadre de la sélection pour Décalage, les encres
+    // des Nuages, le milieu de Passe-haut en Lab 16 bits
+    void measuredFilterBoxes()
+    {
+        setFilterSeedOverride(5);
+        const auto random = qScopeGuard([] { setFilterSeedOverride(std::nullopt); });
+        const auto accept = [](const QString& title, std::function<void(QDialog*)> act) {
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, [timer, title, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->windowTitle() != title) return;
+                timer->stop();
+                timer->deleteLater();
+                act(dlg);
+                dlg->accept();
+            });
+            timer->start(10);
+        };
+        const auto read = [](Session* s) {
+            const img::DocumentColor c = s->doc().color;
+            std::vector<float> v(static_cast<size_t>(s->doc().width() * s->doc().height() * c.format.channels()));
+            img::readNative(s->doc().layer(0).pixels, c, s->doc().bounds(), v.data());
+            return v;
+        };
+
+        // Soufflerie, Décalage (#32458) : les pixels d'une ligne changent de place sans sortir de la sélection
+        for (const char* depth : {"", "image.mode.bits16"}) {
+            constexpr int W = 64, H = 24;
+            MainWindow w;
+            Session* s = w.newDocument(W, H, true)->session();
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) s->doc().layer(0).pixels.fillRect({x, y, 1, 1}, {uint8_t((x * 37 + y * 11) % 251), uint8_t((x * 5) % 256), uint8_t(y * 9), 255});
+            s->pixelsChanged(QRect(0, 0, W, H));
+            s->commit(QStringLiteral("Image"));
+            if (*depth) w.command(QLatin1String(depth))->trigger();
+            const std::vector<float> before = read(s);
+            const size_t n = static_cast<size_t>(s->doc().color.format.channels());
+            s->doc().setSelection(img::Mask::rect(W, H, {16, 4, 32, 12}));
+            accept(QObject::tr("Soufflerie"), [](QDialog* dlg) {
+                for (auto* b : dlg->findChildren<QRadioButton*>())
+                    if (b->text() == QObject::tr("Décalage")) b->setChecked(true);
+            });
+            w.command(QStringLiteral("filter.stylize.wind"))->trigger();
+            const std::vector<float> after = read(s);
+            QVERIFY(after != before);
+            for (int y = 0; y < H; ++y) {
+                std::vector<std::vector<float>> was, now;
+                for (int x = 0; x < W; ++x) {
+                    const auto at = static_cast<std::ptrdiff_t>(static_cast<size_t>(y * W + x) * n), end = at + static_cast<std::ptrdiff_t>(n);
+                    const std::vector<float> a(before.begin() + at, before.begin() + end), b(after.begin() + at, after.begin() + end);
+                    if (x >= 16 && x < 48 && y >= 4 && y < 16) was.push_back(a), now.push_back(b);
+                    else QVERIFY2(a == b, qPrintable(QStringLiteral("%1, %2").arg(x).arg(y)));
+                }
+                std::ranges::sort(was);
+                std::ranges::sort(now);
+                QVERIFY2(was == now, qPrintable(QStringLiteral("ligne %1").arg(y)));
+            }
+        }
+
+        // Nuages en CMJN (#30231) : les quatre encres se mêlent d'une même part, entre leurs deux valeurs
+        {
+            MainWindow w;
+            Session* s = w.newDocument(48, 32, true)->session();
+            w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+            const img::DocumentColor c = s->doc().color;
+            QVERIFY(c.format.mode == img::ColorMode::Cmyk);
+            w.tools().foreground = QColor(200, 30, 40);
+            w.tools().background = QColor(20, 60, 150);
+            const auto front = img::filterColor(c, {200 / 255.f, 30 / 255.f, 40 / 255.f}), back = img::filterColor(c, {20 / 255.f, 60 / 255.f, 150 / 255.f});
+            w.command(QStringLiteral("filter.render.clouds"))->trigger();
+            const std::vector<float> px = read(s);
+            size_t wide = 0;
+            for (size_t i = 1; i < 4; ++i)
+                if (std::abs(back[i] - front[i]) > std::abs(back[wide] - front[wide])) wide = i;
+            QVERIFY(std::abs(back[wide] - front[wide]) > .2f);
+            for (size_t i = 0; i < px.size(); i += 5) {
+                const float t = (px[i + wide] - front[wide]) / (back[wide] - front[wide]);
+                for (size_t k = 0; k < 4; ++k) {
+                    const float want = front[k] + (back[k] - front[k]) * t;
+                    QVERIFY2(std::abs(px[i + k] - want) < .012f, qPrintable(QStringLiteral("encre %1 : %2, attendu %3").arg(k).arg(px[i + k]).arg(want)));
+                }
+            }
+        }
+
+        // Passe-haut en Lab 16 bits (#30324) : un aplat donne 128/255 en a et b, une demie dans une couche filtrée seule
+        for (const bool alone : {false, true}) {
+            MainWindow w;
+            Session* s = w.newDocument(24, 16, true, QColor(180, 90, 60))->session();
+            w.command(QStringLiteral("image.mode.lab"))->trigger();
+            w.command(QStringLiteral("image.mode.bits16"))->trigger();
+            const std::vector<float> before = read(s);
+            if (alone) s->selectChannel(1, false);
+            QCOMPARE(s->colorsTargeted(), alone);
+            accept(QObject::tr("Passe-haut"), [](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(3); });
+            w.command(QStringLiteral("filter.other.highPass"))->trigger();
+            const std::vector<float> px = read(s);
+            const size_t middle = (8 * 24 + 12) * 4;
+            const float want[3] = {alone ? before[middle] : .5f, alone ? .5f : 128 / 255.f, alone ? before[middle + 2] : 128 / 255.f};
+            for (size_t k = 0; k < 3; ++k)
+                QVERIFY2(std::abs(px[middle + k] - want[k]) < 2e-4f, qPrintable(QStringLiteral("couche %1 : %2, attendu %3").arg(k).arg(px[middle + k], 0, 'f', 5).arg(want[k], 0, 'f', 5)));
+        }
+    }
+
+    // Série 316 : Suppr sur un groupe (PhotoCraft #30498), calque tout verrouillé (#30489), Inverser entre groupes (#30466),
+    // texte et forme à pixelliser (#30596), « Alpha N » tapé (#31819), couleurs que veulent deux filtres (#30256, #30244)
+    void layerAndChannelRules()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(40, 30, true);
+        w.show();
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        const auto rowOf = [&](const char* name) {
+            for (int i = 0; i < d.layerCount(); ++i)
+                if (d.layer(i).name == name) return i;
+            return -1;
+        };
+        const auto named = [](const char* name, bool group, int depth) {
+            img::Layer l;
+            l.name = name;
+            l.group = group;
+            l.depth = depth;
+            if (!group) l.pixels.fillRect({0, 0, 10, 10}, {200, 30, 40, 255});
+            return l;
+        };
+        d.restore({d.layer(0), named("A", false, 1), named("B", false, 1), named("G", true, 0), named("C", false, 1), named("H", true, 0), named("D", false, 0)}, 0);
+        emit s->layersChanged();
+        s->commit(QStringLiteral("Calques"));
+
+        // Inverser : même parent seulement
+        s->setLayerSelection({rowOf("A"), rowOf("B")}, rowOf("B"));
+        QTRY_VERIFY(on("layer.arrange.reverse"));
+        s->setLayerSelection({rowOf("A"), rowOf("C")}, rowOf("C"));
+        QTRY_VERIFY(!on("layer.arrange.reverse"));
+        QVERIFY(!d.reverseSelected() && rowOf("A") == 1 && rowOf("C") == 4);
+
+        // Tout verrouiller, le sien ou celui de son groupe ; le verrou des pixels n'empêche rien
+        const int layers = d.layerCount();
+        d.layer(rowOf("G")).locks = img::LockAll;
+        d.refreshGroupLocks();
+        for (const char* name : {"A", "G"}) {
+            s->setActiveLayer(rowOf(name));
+            QTRY_VERIFY2(!on("layer.delete"), name);
+            canvas->setFocus();
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QCOMPARE(d.layerCount(), layers);
+        }
+        s->setLayerSelection({rowOf("A"), rowOf("D")}, rowOf("D")); // un seul verrouillé garde les autres
+        QTRY_VERIFY(!on("layer.delete"));
+        d.layer(rowOf("G")).locks = 0;
+        d.layer(rowOf("A")).locks = img::LockPixels;
+        d.refreshGroupLocks();
+        s->setActiveLayer(rowOf("A"));
+        QTRY_VERIFY(on("layer.delete"));
+
+        // Suppr : le groupe part avec son contenu, sans question
+        s->setActiveLayer(rowOf("G"));
+        QTRY_VERIFY(on("layer.delete"));
+        bool asked = false;
+        QTimer::singleShot(300, &w, [&asked] {
+            if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) asked = true, box->reject();
+        });
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QVERIFY(!asked && d.layerCount() == layers - 3 && rowOf("A") < 0 && rowOf("G") < 0);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Supprimer le calque"));
+        s->undo();
+        QCOMPARE(d.layerCount(), layers);
+
+        // Pixelliser › Forme : pas avec un texte choisi aussi
+        d.layer(rowOf("C")).shape = true;
+        s->setActiveLayer(rowOf("C"));
+        QTRY_VERIFY(on("layer.rasterize.shape"));
+        s->setLayerSelection({rowOf("C"), rowOf("D")}, rowOf("C"));
+        QTRY_VERIFY(on("layer.rasterize.shape"));
+        d.layer(rowOf("D")).text = std::make_shared<const img::TextContent>();
+        s->setLayerSelection({rowOf("C"), rowOf("D")}, rowOf("C"));
+        QTRY_VERIFY(!on("layer.rasterize.shape"));
+
+        // Mémoriser la sélection : « Alpha 7 » prend le nom automatique, « Alpha 07 » et le reste sont gardés
+        s->selectAll();
+        for (const auto& [typed, kept] : {std::pair{"Alpha 7", "Alpha 1"}, {"Alpha 07", "Alpha 07"}, {"Ciel", "Ciel"}}) {
+            QVERIFY(s->saveSelection(-1, QString::fromUtf8(typed), img::Mask::Op::Replace));
+            QCOMPARE(QString::fromStdString(d.channels.back().name), QString::fromUtf8(kept));
+        }
+
+        // Couleurs NTSC et TSL/TSI
+        s->setActiveLayer(0);
+        const auto offered = [&](bool ntsc, bool hsb) { return on("filter.video.ntscColors") == ntsc && on("filter.other.hsbHsl") == hsb; };
+        QTRY_VERIFY(offered(true, true));
+        s->selectChannel(1, false);
+        QTRY_VERIFY(offered(false, false));
+        s->selectChannel(2, true);
+        QTRY_VERIFY(offered(true, true));
+        s->selectChannel(3, false);
+        QTRY_VERIFY(offered(false, true));
+        s->selectChannel(-1, false);
+        s->setActiveLayer(rowOf("B"));
+        s->addMask(Session::MaskKind::RevealAll);
+        s->setEditingMask(true);
+        QTRY_VERIFY(offered(true, false));
+        s->setUnsaved(false);
     }
 };
 

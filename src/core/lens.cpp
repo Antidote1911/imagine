@@ -171,7 +171,7 @@ LensMap::LensMap(const LensCorrection& lc, Rect frame)
     if (!lc.correctVignette) models_[VignetteModel].reset();
     // Trapèze x' = x / (1 + h x + g y), y' = y / (1 + h x + g y), en coordonnées normalisées par r
     g_ = -lc.vertical / 100 * 0.5;
-    h_ = -lc.horizontal / 100 * 0.5;
+    h_ = lc.horizontal / 100 * 0.5; // une valeur positive agrandit le côté gauche (PhotoCraft #30698)
     const double a = lc.angle * std::numbers::pi / 180;
     sin_ = std::sin(a);
     cos_ = std::cos(a);

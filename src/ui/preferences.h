@@ -20,7 +20,7 @@ class QWidget;
 struct Preferences {
     // Général
     bool dockFloatingWindows = true; // une fenêtre flottante glissée sur la barre d'onglets s'y ancre
-    bool largeTabs = false; // « Grands onglets » des documents
+    bool largeTabs = true; // « Grands onglets » des documents
     bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture » : pour ce lancement, jamais enregistré
     bool legacyNewDocument = false; // l'ancienne boîte Nouveau (PhotoCraft #25926)
@@ -245,6 +245,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int page, const std::fu
 bool askScratchDisks(QWidget* parent, Preferences& prefs);
 // Général › Réinitialiser toutes les boîtes d'avertissement : les « Ne plus afficher » cochés sont oubliés
 void resetWarningDialogs();
-// Réinitialiser les préférences à la fermeture : efface les réglages enregistrés, garde les fichiers récents, les
-// bibliothèques et ce que l'utilisateur a créé (PhotoCraft #25928)
-void resetSavedSettings();
+// Au lancement ou à la fermeture, réinitialise les préférences en gardant les fichiers récents, les bibliothèques
+// et ce que l'utilisateur a créé. Faux si l'enregistrement a échoué (PhotoCraft #25928, #29434).
+bool resetSavedSettings();

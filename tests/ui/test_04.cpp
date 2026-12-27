@@ -273,6 +273,17 @@ private slots:
                 for (QAction* row : menu.actions())
                     if (row->text() == QStringLiteral("OpenType")) row->menu()->actions()[9]->trigger();
                 QVERIFY(!s->doc().layer(layer).text->hasFeature(img::TextContent::Hkna));
+                // Parmi des pixels, le menu Texte et son raccourci se grisent, le panneau reste utilisable (#32344).
+                s->addLayer();
+                const int pixels = s->doc().active();
+                s->setLayerSelection({layer, pixels}, layer);
+                QTRY_VERIFY(!kana->isEnabled() && panel->openTypeButton(9)->isEnabled());
+                panel->openTypeButton(9)->click();
+                QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Hkna));
+                s->setLayerSelection({pixels}, pixels);
+                s->removeLayer();
+                s->setActiveLayer(layer);
+                QTRY_VERIFY(kana->isEnabled() && kana->isChecked());
             }
         }
         // Une autre langue : Kana grisé
@@ -284,6 +295,55 @@ private slots:
         s->setActiveLayer(0);
         QApplication::processEvents();
         QVERIFY(!liga->isEnabled());
+    }
+
+    // Un calque de pixels choisi avec le texte grise Texte › OpenType ; l'Arrière-plan, non (PhotoCraft #32344)
+    void openTypeGreyedByPixelLayer()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(640, 360, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        const auto text = [&](const char* letters, double y) {
+            img::TextContent t;
+            t.text = letters;
+            t.size = 30;
+            t.m = {1, 0, 0, 1, 40, y};
+            const int k = s->newTextLayer(t);
+            s->commitText(QStringLiteral("Texte"));
+            return k;
+        };
+        const int layer = text("fifl", 100);
+        s->addLayer();
+        const int pixels = s->doc().active();
+        const uint64_t uid = s->doc().layer(layer < pixels ? layer : layer + 1).uid;
+        const auto at = [&](uint64_t u) {
+            for (int k = 0; k < s->doc().layerCount(); ++k)
+                if (s->doc().layer(k).uid == u) return k;
+            return -1;
+        };
+        QAction* liga = w.command(QStringLiteral("type.openType.standardLigatures"));
+        s->setActiveLayer(at(uid));
+        QApplication::processEvents();
+        QVERIFY(liga->isEnabled());
+        s->toggleLayerSelected(0);
+        s->toggleLayerSelected(0);
+        s->setActiveLayer(pixels);
+        s->toggleLayerSelected(at(uid));
+        QApplication::processEvents();
+        QVERIFY(s->doc().activeLayer()->text && s->doc().selectedLayers().size() == 2);
+        QVERIFY(!liga->isEnabled() && !liga->isChecked());
+        QVERIFY(!w.command(QStringLiteral("type.openType.numerals.default"))->isEnabled());
+        s->setActiveLayer(0);
+        QVERIFY(s->doc().layer(0).background);
+        s->toggleLayerSelected(at(uid));
+        QApplication::processEvents();
+        QVERIFY(s->doc().selectedLayers().size() == 2 && liga->isEnabled());
+        s->setUnsaved(false);
+        s->markSaved(QStringLiteral("/tmp/opentype.imagine"));
     }
 
     void paragraphPanel()
@@ -1240,6 +1300,82 @@ private slots:
             if (family) t.setTextFamily(QStringLiteral("Autre police"));
             else t.setTextStyle(QStringLiteral("Bold"));
             QVERIFY(!t.text.axis("wdth") && !t.text.axis("slnt"));
+        }
+    }
+
+    // Quand la face fixe n'a pas la graisse ou la chasse, sa voisine variable prend le relais (PhotoCraft #27104).
+    void mixedFontAxes()
+    {
+        const QString family = QStringLiteral("Imagine Axes Test");
+        const QString regular = QStringLiteral(IMAGINE_TEST_FIXTURES "/axes-regular.ttf");
+        const QString variable = QStringLiteral(IMAGINE_TEST_FIXTURES "/axes-variable.ttf");
+        for (const bool fixedFirst : {true, false}) {
+            const int first = QFontDatabase::addApplicationFont(fixedFirst ? regular : variable);
+            QVERIFY(first >= 0);
+            const auto removeFirst = qScopeGuard([&] { QFontDatabase::removeApplicationFont(first); });
+            ToolState tools;
+            tools.setTextFamily(family);
+            tools.setTextStyle(QStringLiteral("Regular"));
+            const auto advance = [&] {
+                QFont f = textFont(tools.text, img::TextContent::AntiAlias::Smooth, false);
+                f.setPixelSize(100);
+                return QFontMetricsF(f).horizontalAdvance(QStringLiteral("A"));
+            };
+            const auto near = [&](double wanted) { return std::abs(advance() - wanted) < 0.1; };
+            if (fixedFirst) {
+                tools.setTextAxis("wght", 800);
+                QVERIFY(near(57)); // la seule face disponible
+            }
+            const int second = QFontDatabase::addApplicationFont(fixedFirst ? variable : regular);
+            QVERIFY(second >= 0);
+            const auto removeSecond = qScopeGuard([&] { QFontDatabase::removeApplicationFont(second); });
+            tools.setTextStyle(QStringLiteral("Regular"));
+            QVERIFY(near(57));
+            tools.setTextAxis("wght", 400);
+            QVERIFY(near(57)); // à graisse égale, la fixe l'emporte
+            tools.setTextAxis("wght", 800);
+            QVERIFY(near(70));
+            tools.setTextAxis("wdth", 75);
+            QVERIFY(near(52.5));
+            tools.setTextAxis("wght", 400);
+            QVERIFY(near(32.5)); // la fixe a cette graisse, mais pas cette chasse
+            tools.setTextStyle(QStringLiteral("Light Condensed"));
+            QVERIFY(near(27.5));
+            tools.setTextAxis("wght", 800);
+            QVERIFY(near(52.5)); // la chasse de l'instance nommée est restée
+            tools.setTextStyle(QStringLiteral("ExtraBold"));
+            QVERIFY(missingTextFont(tools.text).isEmpty());
+            QVERIFY(near(70));
+            tools.setTextStyle(QStringLiteral("Regular"));
+            tools.setTextAxis("slnt", -10);
+            QVERIFY(near(60)); // l'inclinaison seule quitte la face fixe
+            tools.setTextAxis("slnt", 0);
+            QVERIFY(near(57));
+            tools.setTextStyle(QStringLiteral("Light Oblique"));
+            tools.setTextAxis("wght", 800);
+            QVERIFY(near(75)); // l'instance garde son inclinaison de −5°
+            tools.setTextStyle(QStringLiteral("ExtraBold Italic"));
+            QVERIFY(missingTextFont(tools.text).isEmpty());
+            QVERIFY(near(75)); // la face droite sait dessiner l'italique par son axe
+            tools.setTextStyle(QStringLiteral("Regular"));
+            tools.setTextAxis("ital", 1);
+            QVERIFY(near(55));
+            tools.setTextAxis("ital", 0);
+            QVERIFY(near(57));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+            tools.setTextStyle(QStringLiteral("Regular"));
+            CharacterPanel panel(&tools);
+            panel.refresh();
+            auto* weight = panel.findChild<QDoubleSpinBox*>(QStringLiteral("axisValue_wght"));
+            auto* width = panel.findChild<QDoubleSpinBox*>(QStringLiteral("axisValue_wdth"));
+            QVERIFY(weight && width);
+            QCOMPARE(weight->value(), 400.0);
+            QCOMPARE(width->value(), 100.0);
+            width->setValue(75);
+            QVERIFY(near(32.5));
+            weight->setValue(800);
+            QVERIFY(near(52.5));
+#endif
         }
     }
 
@@ -5822,8 +5958,10 @@ private slots:
         s->commit(QStringLiteral("Masque"));
         s->setEditingMask(true);
         visit();
-        // Un Filtre photo : la sienne
+        // Filtre photo et Isohélie ont chacun leur ligne de réinitialisation.
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::PhotoFilter}, QStringLiteral("Filtre"), QStringLiteral("Filtre photo"));
+        visit();
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Posterize}, QStringLiteral("Isohélie"), QStringLiteral("Isohélie"));
         visit();
         QStringList missing;
         for (const PanelCommand& c : panelCommands())
@@ -6538,7 +6676,7 @@ private slots:
             QTRY_VERIFY2(on("layer.newAdjustmentLayer.gradientMap") == map, at);
             QVERIFY2(on("layer.newAdjustmentLayer.colorLookup") == lookup, at);
             if (mode == M::Rgb)
-                for (const char* id : {"filter.sharpen.sharpenEdges", "filter.noise.despeckle"}) QVERIFY2(on(id) == edges, at); // #30251, #30194
+                for (const char* id : {"filter.sharpen.sharpenEdges", "filter.noise.despeckle", "filter.noise.reduceNoise"}) QVERIFY2(on(id) == edges, at); // #30251, #30194, #31762
             QVERIFY2(on("layer.videoLayers.newBlankVideoLayer") == video, at);
             for (const char* id : {"file.placeEmbedded", "file.placeLinked"}) QVERIFY2(on(id) == video, at); // sans calque où importer (#30968)
             // Sujet, Ciel, Étendre et Généraliser (#31849)
@@ -6546,17 +6684,20 @@ private slots:
             QTRY_VERIFY2(on("select.modify.border"), at);
             for (const char* id : {"select.subject", "select.sky"}) QVERIFY2(on(id) == (mode != M::Indexed && mode != M::Bitmap), at);
             for (const char* id : {"select.grow", "select.similar"}) QVERIFY2(on(id) == (mode != M::Bitmap), at);
-            // Point de fuite (PhotoCraft #32371) ; Solarisation en Lab, sauf sur un masque (#30264)
+            // Point de fuite (PhotoCraft #32371) ; Solarisation et Nuages par différence en Lab, sauf sur un masque (#30264, #30233)
             if (mode != M::Grayscale && mode != M::Bitmap) QVERIFY2(on("filter.vanishingPoint") == (mode == M::Rgb && depth == D::U8), at);
+            // Correction de l'objectif (PhotoCraft #30206) ; 32 bits en gris et Bichromie non mesurés
+            if (mode != M::Bitmap && mode != M::Indexed)
+                QVERIFY2(on("filter.lensCorrection") == ((mode == M::Rgb && depth != D::F32) || mode == M::Grayscale || mode == M::Duotone), at);
             if (mode == M::Rgb && depth == D::U8) {
                 w.command(QStringLiteral("filter.stylize.solarize"))->trigger();
                 QTRY_VERIFY(on("filter.lastFilter"));
             }
             if (mode == M::Lab) {
-                QVERIFY(!on("filter.stylize.solarize") && !on("filter.lastFilter"));
+                QVERIFY(!on("filter.stylize.solarize") && !on("filter.lastFilter") && !on("filter.render.differenceClouds") && on("filter.render.clouds"));
                 w.command(QStringLiteral("select.deselect"))->trigger();
                 w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
-                QTRY_VERIFY(on("filter.stylize.solarize") && on("filter.lastFilter"));
+                QTRY_VERIFY(on("filter.stylize.solarize") && on("filter.lastFilter") && on("filter.render.differenceClouds"));
             }
         }
     }
@@ -7257,6 +7398,25 @@ private slots:
         s->doc().color.format.sample = img::SampleType::U16;
         QVERIFY(plain());
         s->doc().color.format.sample = img::SampleType::U8;
+        // Lab 8 bits : une couche porte le gris du Bitmap, comme un masque de fusion. Le mode Masque garde son niveau (#28562).
+        s->doc().color.format.mode = img::ColorMode::Lab;
+        QVERIFY(plain());
+        s->selectChannel(0, false);
+        QVERIFY(shows(Qt::red, Qt::blue, 130, 69));
+        QCOMPARE(w.tools().foreground, QColor(Qt::red));
+        s->doc().color.format.sample = img::SampleType::U16;
+        QVERIFY(plain());
+        s->doc().color.format.sample = img::SampleType::U8;
+        s->selectChannel(1, true);
+        QVERIFY(plain());
+        s->selectChannel(-1, false);
+        s->toggleQuickMask();
+        QVERIFY(shows(QColor(220, 30, 30), Qt::black, 87, 0));
+        s->toggleQuickMask();
+        s->addLayer();
+        w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+        QVERIFY(s->editingMask() && shows(Qt::red, Qt::blue, 130, 69));
+        s->setActiveLayer(0);
         // Bichromie : la couleur que les encres impriment pour son niveau (PhotoCraft #28507 : le vert y est à 171)
         s->doc().color.format.mode = img::ColorMode::Duotone;
         img::DuotoneInk ink{.name = "Orange"};

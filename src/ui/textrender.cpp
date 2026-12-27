@@ -1,5 +1,6 @@
 #include "textrender.h"
 #include "hyphenation.h"
+#include "opentype.h"
 #include "toolcolor.h"
 
 #include "core/nativepixels.h"
@@ -15,7 +16,6 @@
 #include <QGlyphRun>
 #include <QHash>
 #include <QGuiApplication>
-#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRawFont>
@@ -24,6 +24,7 @@
 #include <QTransform>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -216,6 +217,114 @@ std::pair<int, bool> styleFace(const QString& style)
     return {weight, s.contains(QLatin1String("italic")) || s.contains(QLatin1String("oblique"))};
 }
 
+// Chasse de la face fixe, en pourcentage de la normale (usWidthClass de la table OS/2).
+float faceWidth(const QRawFont& font)
+{
+    const QByteArray os2 = font.fontTable("OS/2");
+    const int width = os2.size() >= 8 ? qFromBigEndian<quint16>(os2.constData() + 6) : 0;
+    constexpr float widths[] = {50, 62.5f, 75, 87.5f, 100, 112.5f, 125, 150, 200};
+    return width >= 1 && width <= 9 ? widths[width - 1] : 100;
+}
+
+struct VariableFace {
+    QFont font;
+    float width;
+    std::vector<FontAxisRange> axes;
+
+    const FontAxisRange* axis(std::string_view tag) const
+    {
+        const auto it = std::ranges::find(axes, tag, &FontAxisRange::tag);
+        return it == axes.end() ? nullptr : &*it;
+    }
+
+    bool reaches(std::string_view tag, float value) const
+    {
+        const auto* a = axis(tag);
+        return a && a->minimum <= value && value <= a->maximum;
+    }
+};
+
+// Les aperçus de police se composent aussi sur un fil de travail. Ne relire les tables que si les polices changent.
+const std::vector<VariableFace>& variableFaces(const QString& family, const QString& style)
+{
+    static std::atomic_uint generation = 0;
+    static const auto watch = QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, [] { ++generation; });
+    thread_local unsigned seen = 0;
+    thread_local QHash<std::pair<QString, QString>, std::vector<VariableFace>> known;
+    const unsigned now = generation.load();
+    if (now != seen || known.size() >= 128) known.clear();
+    seen = now;
+    const auto key = std::pair(family, style);
+    if (auto it = known.constFind(key); it != known.constEnd()) return it.value();
+    auto& out = known[key];
+    for (const QString& name : QFontDatabase::styles(family)) {
+        const QFont font = QFontDatabase::font(family, name, 12);
+        const QRawFont raw = QRawFont::fromFont(font);
+        auto axes = fontAxisRanges(raw, style);
+        if (!axes.empty()) out.push_back({font, faceWidth(raw), std::move(axes)});
+    }
+    // Partir de la graisse normale quand c'est possible : sur une face grasse Qt peut encore épaissir les caractères.
+    std::ranges::stable_sort(out, {}, [](const VariableFace& f) {
+        return std::pair(!f.axes.front().instance, std::abs(int(f.font.weight()) - int(QFont::Normal)));
+    });
+    return out;
+}
+
+// Une face fixe ne répond pas à setVariableAxis. Chercher une face variable qui respecte la graisse,
+// la chasse et l'inclinaison du style, avec les axes choisis (PhotoCraft #27104).
+QFont textFace(const QString& family, const QString& style, const img::CharStyle* text)
+{
+    QFont font = style.isEmpty() ? QFont(family) : QFontDatabase::font(family, style, 12);
+    if (font.family().isEmpty()) font = QFont(family);
+    const bool exact = style.isEmpty() || style.compare(font.styleName(), Qt::CaseInsensitive) == 0;
+    const auto weight = text ? text->axis("wght") : std::nullopt;
+    const auto width = text ? text->axis("wdth") : std::nullopt;
+    const auto slant = text ? text->axis("slnt") : std::nullopt;
+    const auto ital = text ? text->axis("ital") : std::nullopt;
+    if (text && exact && !weight && !width && !slant && !ital) return font;
+    const auto& faces = variableFaces(family, style);
+    if (faces.empty()) return font;
+    const auto [styleWeight, italic] = exact ? std::pair(int(font.weight()), font.italic()) : styleFace(style);
+    const QRawFont original = QRawFont::fromFont(font);
+    const float normalWidth = faceWidth(original);
+    const bool fixed = exact && original.fontTable("fvar").isEmpty();
+    if (text && fixed && weight.value_or(float(styleWeight)) == float(styleWeight) && width.value_or(normalWidth) == normalWidth &&
+        slant.value_or(0) == 0 && ital.value_or(float(italic)) == float(italic)) return font;
+    std::optional<QFont> slanted;
+    for (const auto& face : faces) {
+        const auto* wght = face.axis("wght");
+        const auto* wdth = face.axis("wdth");
+        const float w = weight.value_or(!fixed && wght && wght->instance ? *wght->instance : float(styleWeight));
+        const float d = width.value_or(!fixed && wdth && wdth->instance ? *wdth->instance : normalWidth);
+        if ((wght ? !face.reaches("wght", w) : float(face.font.weight()) != w) ||
+            (wdth ? !face.reaches("wdth", d) : face.width != d)) continue;
+        if (slant && *slant != 0 && !face.reaches("slnt", *slant)) continue;
+        if (ital && *ital != float(face.font.italic()) && !face.reaches("ital", *ital)) continue;
+        const bool wantItalic = ital ? *ital >= 0.5f : italic;
+        if (!wantItalic && face.font.italic()) continue;
+        QFont selected = face.font;
+        for (const auto& a : face.axes)
+            if (a.instance)
+                if (const auto tag = QFont::Tag::fromString(QLatin1String(a.tag))) selected.setVariableAxis(*tag, *a.instance);
+        if (wght) selected.setVariableAxis("wght", w);
+        if (wdth) selected.setVariableAxis("wdth", d);
+        // À défaut d'une face italique, une face droite peut la dessiner par son axe. Une instance
+        // nommée ou une valeur explicite garde son angle. Une inclinaison vers la droite est négative.
+        if (wantItalic && !face.font.italic()) {
+            if (slanted) continue;
+            if (!ital && !slant && selected.variableAxisValue("ital") == 0 && selected.variableAxisValue("slnt") == 0) {
+                if (face.reaches("ital", 1)) selected.setVariableAxis("ital", 1);
+                else if (const auto* a = face.axis("slnt"); a && a->minimum < 0) selected.setVariableAxis("slnt", std::max(-14.f, a->minimum));
+                else continue;
+            }
+            slanted = selected;
+            continue;
+        }
+        return selected;
+    }
+    return slanted.value_or(font);
+}
+
 bool drawsStyle(const QString& family, const QString& style)
 {
     const QStringList styles = QFontDatabase::styles(family);
@@ -224,7 +333,7 @@ bool drawsStyle(const QString& family, const QString& style)
     const auto [weight, italic] = styleFace(style);
     return std::ranges::any_of(styles, [&](const QString& s) {
         return key(s) == key(style) || (QFontDatabase::weight(family, s) == weight && QFontDatabase::italic(family, s) == italic);
-    });
+    }) || textFace(family, style, nullptr).isVariableAxisSet("wght");
 }
 
 } // namespace
@@ -277,17 +386,12 @@ void replaceTextFamily(img::CharStyle& style, const std::string& family)
     for (const char* tag : {"wdth", "slnt"}) style.setAxis(tag, std::nullopt); // la largeur et l'inclinaison de l'ancienne
 }
 
+QFont textAxisFont(const QString& family, const QString& style) { return textFace(family, style, nullptr); }
+
 QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, bool vertical)
 {
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
-    QFont f = t.style.empty() ? QFont(family) : QFontDatabase::font(family, QString::fromStdString(t.style), 12);
-    if (f.family().isEmpty()) f = QFont(family);
-    // Axes choisis d'une police variable ; les autres gardent la valeur du style. Une graisse choisie part du style normal :
-    // depuis un style gras, Qt épaissirait en plus les caractères
-    if (t.axis("wght") && f.weight() > QFont::Normal) {
-        f.setStyleName(QString());
-        f.setWeight(QFont::Normal);
-    }
+    QFont f = textFace(family, QString::fromStdString(t.style), &t);
     for (const img::FontVariation& v : t.variations)
         if (const auto tag = QFont::Tag::fromString(QLatin1String(v.axis))) f.setVariableAxis(*tag, v.value);
     // Corps : échelle verticale, exposant ou indice ; l'échelle horizontale par l'étirement de la police

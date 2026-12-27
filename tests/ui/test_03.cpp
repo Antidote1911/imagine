@@ -835,7 +835,7 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // Ellipse et Trait, mode Tracé : Maj ajoute, Alt soustrait ; Suppr retire la forme juste dessinée, puis le tracé de
+    // Ellipse, Trait et Forme personnalisée (#33423), mode Tracé : Maj ajoute, Alt soustrait ; Suppr retire la forme juste dessinée, puis le tracé de
     // travail, jamais le calque (PhotoCraft #33961, #33236)
     void ellipsePathModifiersAndDelete()
     {
@@ -872,6 +872,14 @@ private slots:
         QTest::keyClick(c, Qt::Key_Delete);
         QVERIFY(s->paths().empty() && s->doc().layerCount() == layers);
         QCOMPARE(s->history().label(s->history().index()), std::string("Supprimer le tracé"));
+        w.setTool(Tool::CustomShape);
+        draw({20, 20}, {80, 80});
+        const size_t first = subs().size();
+        draw({100, 20}, {160, 80}, Qt::ShiftModifier);
+        const size_t second = subs().size();
+        draw({30, 30}, {60, 60}, Qt::AltModifier);
+        QVERIFY(first > 0 && second > first && subs().size() > second);
+        QVERIFY(subs()[first].op == img::PathOp::Combine && subs()[second].op == img::PathOp::Subtract);
         w.tools().shape.mode = mode;
         s->setUnsaved(false);
     }
@@ -1338,6 +1346,16 @@ private slots:
         find({140, 40}, QStringLiteral("Coller le contour complet"))->run();
         QVERIFY(s->doc().layer(f1 + 1).fill->color == s->doc().layer(f1).fill->color);
         QCOMPARE(s->doc().layer(f1 + 1).stroke->width, 3.f);
+        {   // La Plume libre, en mode Forme seulement (PhotoCraft #33952)
+            const auto line = s->doc().layer(f1 + 1).stroke;
+            s->doc().layer(f1 + 1).stroke.reset();
+            w.setTool(Tool::FreeformPen);
+            for (const bool shapes : {true, false}) {
+                w.tools().penShape = shapes;
+                QCOMPARE(find({140, 40}, QStringLiteral("Copier le contour complet"))->enabled, shapes);
+            }
+            s->doc().layer(f1 + 1).stroke = line;
+        }
         // Le tracé d'une forme d'un seul composant est un masque vectoriel (PhotoCraft #27724) ; F1 en a deux
         for (const Tool t : {Tool::PathSelection, Tool::Pen}) {
             w.setTool(t);
@@ -1444,11 +1462,12 @@ private slots:
     }
 
     // Conversion de point : Suppr et clic dans le vide (PhotoCraft #33113), chaque forme choisie (#33381) ; forme verrouillée (#33485) ;
-    // Suppr de nouveau (#33084) ; menu et pointeur de la Plume (#27734, #27211)
+    // Suppr de nouveau (#33084, #33483) ; Entrée de la Sélection directe (#33499) ; menu et pointeur de la Plume (#27734,
+    // #27211) ; taille d'une forme courbe (#33438)
     void pathToolsLot108_data()
     {
         QTest::addColumn<QString>("part");
-        for (const char* part : {"convert", "tremor", "delete", "menu", "cursor", "shapes", "locked"}) QTest::newRow(part) << QString::fromLatin1(part);
+        for (const char* part : {"convert", "tremor", "delete", "menu", "cursor", "shapes", "locked", "segment", "enter", "curve"}) QTest::newRow(part) << QString::fromLatin1(part);
     }
 
     void pathToolsLot108()
@@ -1537,6 +1556,50 @@ private slots:
             QVERIFY(subs().size() == 4 && canvas->pathSelection().size() == 6);
             QTest::keyClick(canvas, Qt::Key_Delete);
             QVERIFY(subs().size() == 1 && subs()[0].knots[0].anchor.y == 450);
+        } else if (part == "segment") { // Suppr sur un segment : ce qui reste du sous-tracé est choisi, le Suppr suivant l'enlève
+            target(three);
+            w.setTool(Tool::DirectSelection);
+            click(200, 300);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(subs().size() == 3 && !subs()[0].closed);
+            QCOMPARE(canvas->pathSelection(), (Chosen{{0, 0}, {0, 1}, {0, 2}, {0, 3}}));
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(subs().size() == 2 && subs()[0].knots.size() == 4 && s->doc().layerCount() == layers);
+            // Un tracé ouvert coupé en deux : ses deux moitiés
+            target({three[1], three[2]});
+            click(550, 300);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(subs().size() == 3);
+            QCOMPARE(canvas->pathSelection(), (Chosen{{0, 0}, {0, 1}, {1, 0}, {1, 1}}));
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(subs().size() == 1 && subs()[0].knots[0].anchor.y == 450);
+        } else if (part == "enter") { // Entrée, des points choisis : le tracé de travail et un tracé enregistré ne sont plus montrés
+            for (const bool work : {false, true}) {
+                target(three);
+                s->doc().paths[0].work = work;
+                w.setTool(Tool::DirectSelection);
+                click(100, 300);
+                QCOMPARE(canvas->pathSelection().size(), size_t(1));
+                const int states = s->history().index();
+                QTest::keyClick(canvas, Qt::Key_Return);
+                QVERIFY(canvas->pathSelection().empty() && s->activePath() == -1 && s->shownWorkPath() == -1);
+                QVERIFY(s->paths().size() == 1 && subs().size() == 3 && s->history().index() == states);
+            }
+        } else if (part == "curve") { // Une courbe se mesure sans ses tangentes : Propriétés, barre d'options, taille tapée
+            img::Subpath arch = path({{100, 200}, {200, 200}}, true);
+            arch.knots[0].out.y = arch.knots[1].in.y = 100; // le sommet de l'arc : 75 px plus haut
+            s->newShapeLayer({{arch}}, {255, 0, 0, 255}, QStringLiteral("Arc"));
+            auto* p = qobject_cast<PropertiesPanel*>(w.panel(QStringLiteral("properties")));
+            QVERIFY(p);
+            w.tools().penShape = true;
+            w.setTool(Tool::Pen);
+            QTRY_VERIFY(p->field(QStringLiteral("height")));
+            QTRY_COMPARE(p->field(QStringLiteral("height"))->value(), 75.);
+            QCOMPARE(p->field(QStringLiteral("y"))->value(), 125.);
+            s->resizeShape(s->doc().active(), 100, 150);
+            const auto b = s->doc().activeLayer()->vmask->path.curveBounds();
+            QVERIFY(std::abs((*b)[1] - 125) < 1e-6 && std::abs((*b)[3] - 275) < 1e-6);
+            w.tools().penShape = false;
         } else if (part == "menu") { // Plume, tracé ouvert : un bout se retire, un autre point en ajoute un juste avant lui
             target({path({{100, 100}, {400, 100}, {400, 300}}, false)});
             const auto find = [&](double x, double y, const char* row) -> std::optional<MainWindow::ContextItem> {
@@ -2703,6 +2766,14 @@ private slots:
             QTest::mouseMove(c, at(438, 115));
             QCOMPARE(bounds().x, 408);
             QVERIFY(c->smartGaps().empty());
+            if (QByteArray(command) != "view.show.smartGuides") {
+                QTest::mouseMove(c, at(431, 115));
+                QCOMPARE(bounds().x, 401);
+                QVERIFY(c->smartGaps().empty());
+                QTest::mouseMove(c, at(430, 115));
+                QCOMPARE(bounds().x, 400);
+                QCOMPARE(c->smartGaps().size(), size_t(2));
+            }
             QTest::mouseRelease(c, Qt::LeftButton, {}, at(438, 115));
             s->undo();
             action->trigger();
@@ -2814,7 +2885,7 @@ private slots:
             return names;
         };
         QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustReset")));
-        QCOMPARE(rows(), QStringList{QStringLiteral("Réinitialiser les filtres photo")});
+        QCOMPARE(rows(), (QStringList{QStringLiteral("Sélection automatique du paramètre"), QString(), QStringLiteral("Réinitialiser les filtres photo")}));
         QAction* reset = w.command(QStringLiteral("panel.properties.resetPhotoFilters"));
         QVERIFY(reset);
         const int before = s->history().count();
@@ -2830,6 +2901,72 @@ private slots:
         QCOMPARE(s->history().count(), before + 2);
         s->setActiveLayer(0);
         QVERIFY(rows().isEmpty());
+    }
+
+    // Propriétés d'Isohélie : menu court, réglage par défaut et sa propre étape d'historique (PhotoCraft #25890).
+    void posterizeMenu()
+    {
+        const auto key = QStringLiteral("properties/autoSelectParameter");
+        QSettings().remove(key);
+        const auto clean = qScopeGuard([&] { QSettings().remove(key); });
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        auto* automatic = w.command(QStringLiteral("panel.properties.autoSelectParameter"));
+        auto* reset = w.command(QStringLiteral("panel.properties.resetPosterize"));
+        QVERIFY(automatic && reset);
+        img::Adjustment a{.kind = img::Adjustment::Kind::Posterize};
+        s->newAdjustmentLayer(a, QStringLiteral("Isohélie 1"), QStringLiteral("Isohélie"));
+        const int layer = s->doc().active();
+        QTRY_VERIFY(w.propertiesPanel()->adjustmentEditor());
+        auto* dock = w.findChild<ads::CDockWidget*>(QStringLiteral("properties"));
+        QVERIFY(dock && dock->dockAreaWidget());
+        auto* button = dock->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QVERIFY(button && button->menu());
+        QMenu* menu = button->menu();
+        emit menu->aboutToShow();
+        QStringList names;
+        for (auto* action : menu->actions()) names << action->text();
+        QCOMPARE(names.mid(2), (QStringList{QStringLiteral("Sélection automatique du paramètre"), QString(), QStringLiteral("Réinitialiser l'isohélie"),
+                                           QString(), QStringLiteral("Fermer"), QStringLiteral("Fermer le groupe d'onglets")}));
+        QVERIFY(menu->actions().at(2)->isCheckable() && !menu->actions().at(2)->isChecked());
+        QVERIFY(!menu->actions().at(4)->isEnabled());
+        const int before = s->history().count();
+        reset->trigger();
+        automatic->trigger();
+        QCOMPARE(s->history().count(), before);
+        a.levels += 6;
+        s->setLayerAdjustment(layer, a);
+        s->commit(QStringLiteral("Niveaux"));
+        emit menu->aboutToShow();
+        QVERIFY(menu->actions().at(2)->isChecked() && menu->actions().at(4)->isEnabled());
+        reset->trigger();
+        QCOMPARE(s->doc().layer(layer).adjustment->levels, img::Adjustment{}.levels);
+        QCOMPARE(s->history().count(), before + 2);
+        QCOMPARE(s->history().label(s->history().index()), std::string("Modifier le calque Isohélie"));
+        s->undo();
+        QCOMPARE(s->doc().layer(layer).adjustment->levels, a.levels);
+        w.propertiesPanel()->showLayerMask(layer, true);
+        QMenu mask;
+        w.panelMenuRows(QStringLiteral("properties"), mask);
+        QVERIFY(!mask.isEmpty());
+        QCOMPARE(mask.actions().first()->text(), QStringLiteral("Options du masque de fusion…"));
+        reset->trigger();
+        QCOMPARE(s->doc().layer(layer).adjustment->levels, a.levels);
+        w.propertiesPanel()->showLayerMask(layer, false);
+        for (const auto mode : {img::ColorMode::Cmyk, img::ColorMode::Lab, img::ColorMode::Indexed}) {
+            s->doc().color.format.mode = mode;
+            QMenu rows;
+            w.panelMenuRows(QStringLiteral("properties"), rows);
+            s->doc().color.format.mode = img::ColorMode::Rgb;
+            QVERIFY(rows.isEmpty());
+        }
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::PhotoFilter}, QStringLiteral("Filtre photo 1"), QStringLiteral("Filtre photo"));
+        QMenu photo;
+        w.panelMenuRows(QStringLiteral("properties"), photo);
+        QVERIFY(!photo.isEmpty() && photo.actions().first()->isChecked());
     }
 
     // Tab dans le champ du nom d'un calque (PhotoCraft #28444)
@@ -4105,7 +4242,12 @@ private slots:
         auto* second = w.currentCanvas();
         QVERIFY(second != first && second->session() == s);
         QCOMPARE(second->viewStretch(), 1.25);
+        const auto scaled = [&](CanvasWidget* c) {
+            return w.documentArea()->tabs()->tabText(w.documentArea()->indexOf(c)).contains(QStringLiteral("[mis à l'échelle]"));
+        };
+        QVERIFY(scaled(first) && scaled(second));
         s->undo();
+        QVERIFY(!scaled(first) && !scaled(second));
         QCOMPARE(first->pixelAspect(), 1.);
         QCOMPARE(second->viewStretch(), 1.);
         s->redo();
@@ -4114,6 +4256,7 @@ private slots:
         w.command(QStringLiteral("view.pixelAspectRatioCorrection"))->trigger();
         QCOMPARE(first->viewStretch(), 1.);
         QCOMPARE(second->viewStretch(), 1.);
+        QVERIFY(!scaled(first) && !scaled(second));
         QCOMPARE(s->history().index(), before + 1);
         QCOMPARE(s->render(), original);
         QTemporaryDir dir;
@@ -5152,6 +5295,112 @@ private slots:
             ++drawn;
         }
         QVERIFY(drawn > 0);
+    }
+
+    // Dans le même cadre, les kana restent debout et le mot anglais se coupe. Recomposer depuis le texte du PSD
+    // doit donner les mêmes lettres et le même trait d'union, sans se servir des pixels enregistrés (#29154).
+    void japaneseColumnHyphenPsd()
+    {
+        const auto family = QStringLiteral("Noto Sans CJK JP");
+        if (!QFontDatabase::hasFamily(family)) QSKIP("Noto Sans CJK JP absente");
+        for (const bool turned : {false, true}) {
+            img::TextContent t;
+            t.family = family.toStdString();
+            t.style = "Regular";
+            t.size = 32;
+            t.language = "ja";
+            t.text = "カナ語 international 日本語";
+            const auto word = t.text.find("international");
+            if (turned) t.openType |= img::CharStyle::RotateRoman;
+            else t.openType &= ~uint32_t(img::CharStyle::RotateRoman);
+            t.restyle(word, word + 13, [](img::CharStyle& style) { style.language = "en-US"; });
+            t.vertical = t.box = true;
+            t.boxW = 320;
+            t.boxH = 1800;
+            const auto full = layoutText(t);
+            const int cut = int(QStringLiteral("カナ語 inter").size());
+            QVERIFY(full->lines.size() == 1 && full->lines.front().carets.size() > size_t(cut));
+            t.boxH = std::ceil(full->lines.front().carets[size_t(cut)] + t.size * 0.6);
+            const auto off = layoutText(t);
+            QVERIFY(!off->lines.front().hyphen && off->lines.front().end < cut);
+            t.hyphenate = true;
+            const auto on = layoutText(t);
+            const auto& line = on->lines.front();
+            QCOMPARE(line.end, cut);
+            QVERIFY(line.hyphen && line.hyphen->glyphs.size() == 1 && line.hyphen->glyphs.front().turned);
+            QVERIFY(on->glyphs.size() > size_t(cut) && !on->glyphs.front().turned);
+            QCOMPARE(on->glyphs[size_t(cut - 1)].turned, turned);
+            QCOMPARE(on->lines[1].start, cut);
+            QVERIFY(on->lines[1].base < line.base);
+
+            img::Document doc(340, 650);
+            doc.resolution = 72;
+            auto& layer = doc.layer(doc.addLayer("Colonnes"));
+            layer.text = std::make_shared<const img::TextContent>(t);
+            QVERIFY(renderTextLayer(layer));
+            const auto image = [&](const img::Layer& l) {
+                QImage out(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+                l.pixels.readRect(doc.bounds(), out.bits(), out.bytesPerLine());
+                return out;
+            };
+            const QImage original = image(layer);
+            const auto ink = [&](int top, int bottom) {
+                QRect rect;
+                for (int y = top; y < bottom; ++y)
+                    for (int x = int(line.base) - 18; x < int(line.base) + 18; ++x)
+                        if (qAlpha(original.pixel(x, y)) > 80) rect |= QRect(x, y, 1, 1);
+                return rect;
+            };
+            QVERIFY(!ink(0, int(on->glyphs.front().cell.bottom())).isEmpty());
+            const QRect dash = ink(int(std::ceil(line.hyphenAt.y())), int(t.boxH));
+            QVERIFY(!dash.isEmpty() && dash.height() > dash.width());
+
+            std::string error;
+            const auto psd = img::writePsd(doc, error);
+            QVERIFY2(!psd.empty(), error.c_str());
+            img::Document read;
+            QVERIFY2(img::readPsd(psd, read, error), error.c_str());
+            QVERIFY(read.layerCount() == 1 && read.layer(0).text);
+            const auto& back = *read.layer(0).text;
+            QVERIFY(back.vertical && back.box && back.hyphenate);
+            QCOMPARE(back.text, t.text);
+            QCOMPARE(back.family, t.family);
+            const auto again = layoutText(back);
+            QVERIFY(again->lines.front().hyphen);
+            QCOMPARE(again->lines.front().end, cut);
+            QVERIFY(renderTextLayer(read.layer(0)));
+            QCOMPARE(image(read.layer(0)), original);
+        }
+    }
+
+    // La largeur qui décide entre IN- et INTER- inclut le trait d'union, avec les avances du moteur qui dessine le texte.
+    void capitalHyphenThreshold()
+    {
+        img::TextContent t;
+        t.family = (QFontDatabase::hasFamily(QStringLiteral("Inter")) ? QStringLiteral("Inter") : QStringLiteral("DejaVu Sans")).toStdString();
+        t.language = "en-US";
+        t.size = 14;
+        t.text = "-";
+        const auto dash = layoutText(t);
+        const auto& advances = dash->lines.front().carets;
+        t.text = "Extraordinary INTERNATIONAL";
+        const auto full = layoutText(t);
+        const int cut = int(QStringLiteral("Extraordinary INTER").size());
+        const auto& carets = full->lines.front().carets;
+        QVERIFY(carets.size() > size_t(cut) && advances.size() == 2);
+        const double edge = carets[size_t(cut)] - carets.front() + advances.back() - advances.front();
+        t.box = t.hyphenate = true;
+        t.boxH = 200;
+        t.hyphenation.zone = 0;
+        for (const double width : {edge - 0.25, edge + 0.25, 140.0}) {
+            t.boxW = width;
+            const auto info = layoutText(t);
+            const auto& first = info->lines.front();
+            QVERIFY(first.hyphen);
+            QCOMPARE(info->text.left(first.end), edge <= width + 0.01 ? QStringLiteral("Extraordinary INTER") : QStringLiteral("Extraordinary IN"));
+            const auto& hyphen = first.hyphen->lines.front().carets;
+            QVERIFY(first.hyphenAt.x() + hyphen.back() - hyphen.front() <= width + 0.01);
+        }
     }
 
     // Les limites de la césure, ligne par ligne (dispositions de PhotoCraft #29151)
@@ -8818,6 +9067,106 @@ private slots:
         });
         warp->trigger();
         QVERIFY(warned);
+    }
+
+    void warpTextStates_data()
+    {
+        QTest::addColumn<int>("part");
+        QTest::newRow("aucun") << 0;
+        QTest::newRow("coche") << 1;
+        QTest::newRow("verrou") << 2;
+    }
+
+    // Texte déformé : Aucun remet les valeurs (PhotoCraft #32426), la coche du menu (66dbe8f097), le verrou complet (#32433)
+    void warpTextStates()
+    {
+        QFETCH(int, part);
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(640, 360, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        const auto text = [&](const char* letters, double y) {
+            img::TextContent t;
+            t.text = letters;
+            t.size = 30;
+            t.m = {1, 0, 0, 1, 40, y};
+            const int k = s->newTextLayer(t);
+            s->commitText(QStringLiteral("Texte"));
+            return k;
+        };
+        const int first = text("Un", 80), second = text("Deux", 200);
+        s->setActiveLayer(first);
+        QApplication::processEvents();
+        QAction* warp = w.command(QStringLiteral("type.warpText"));
+        QVERIFY(warp->isEnabled());
+        bool seen = false;
+        const auto dialog = [&](const std::function<void(QDialog*)>& act) {
+            seen = false;
+            QTimer::singleShot(0, &w, [&seen, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                seen = true;
+                act(dlg);
+            });
+            warp->trigger();
+        };
+        const auto style = [](QDialog* d) { return d->findChild<QComboBox*>(QStringLiteral("warpTextStyle")); };
+        const auto number = [](QDialog* d, const char* name) { return d->findChild<QSpinBox*>(QLatin1String(name)); };
+        if (part == 0) {
+            QList<int> kept, reset;
+            bool horizontal = false, vertical = false;
+            dialog([&](QDialog* d) {
+                style(d)->setCurrentIndex(1);
+                number(d, "warpTextBend")->setValue(-20);
+                number(d, "warpTextHDistort")->setValue(30);
+                number(d, "warpTextVDistort")->setValue(-40);
+                d->findChild<QRadioButton*>(QStringLiteral("warpTextVertical"))->setChecked(true);
+                const auto read = [&] { return QList<int>{number(d, "warpTextBend")->value(), number(d, "warpTextHDistort")->value(), number(d, "warpTextVDistort")->value()}; };
+                style(d)->setCurrentIndex(4);
+                kept = read();
+                vertical = d->findChild<QRadioButton*>(QStringLiteral("warpTextVertical"))->isChecked();
+                style(d)->setCurrentIndex(0);
+                reset = read();
+                horizontal = d->findChild<QRadioButton*>(QStringLiteral("warpTextHorizontal"))->isChecked();
+                d->reject();
+            });
+            QVERIFY(seen && vertical && horizontal);
+            QCOMPARE(kept, (QList<int>{-20, 30, -40}));
+            QCOMPARE(reset, (QList<int>{50, 0, 0}));
+        } else if (part == 1) {
+            QVERIFY(!warp->isChecked());
+            dialog([&](QDialog* d) { d->reject(); });
+            QVERIFY(seen && !warp->isChecked());
+            dialog([&](QDialog* d) {
+                style(d)->setCurrentIndex(1);
+                d->accept();
+            });
+            QVERIFY(seen && s->doc().layer(first).text->warped());
+            QApplication::processEvents();
+            QVERIFY(warp->isChecked());
+            s->toggleLayerSelected(second);
+            QApplication::processEvents();
+            QVERIFY(!warp->isChecked());
+        } else {
+            s->toggleLayerSelected(second);
+            QApplication::processEvents();
+            QVERIFY(warp->isEnabled());
+            s->doc().layer(first).locks = img::LockAll;
+            emit s->layersChanged();
+            s->commit(QStringLiteral("Verrou"));
+            QApplication::processEvents();
+            QVERIFY(!warp->isEnabled());
+            s->doc().layer(first).locks = 0;
+            emit s->layersChanged();
+            s->commit(QStringLiteral("Verrou"));
+            QApplication::processEvents();
+            QVERIFY(warp->isEnabled());
+        }
+        s->setUnsaved(false);
+        s->markSaved(QStringLiteral("/tmp/deforme.imagine"));
     }
 };
 

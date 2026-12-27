@@ -39,7 +39,9 @@ ne les ouvre plus.
 ./build/imagine photo.jpg
 ```
 
-Les tests d'interface utilisent le thème sombre d'Imagine et s'exécutent hors écran. Pour enregistrer des
+Les tests d'interface utilisent le thème sombre d'Imagine et s'exécutent hors écran. Le programme de test
+ignore `QT_QPA_PLATFORMTHEME` pour que les dimensions des champs et l’ordre des boutons restent
+indépendants du bureau. Pour enregistrer des
 captures de la fenêtre, des menus et de la boîte À propos, lancez la commande suivante. Le dossier de
 destination est créé au besoin.
 
@@ -139,6 +141,10 @@ graphique » des préférences (Performances), décochée, fait la même chose q
 | `src/core` | cœur sans Qt : tuiles de pixels, calques, modes de fusion, sélection, pinceau, remplissages, géométrie et transformations, historique, pyramide d'affichage, format `.imagine` |
 | `src/ui` | interface Qt : fenêtre, vue du document (OpenGL ou logiciel), panneaux |
 | `tests` | `core_test` (cœur) et `ui_test` (interface, hors écran, dans `tests/ui`) |
+
+Les fichiers `src/ui/mainwindow*.cpp` regroupent les méthodes de `MainWindow` par sujet.
+Par exemple, `mainwindowcommands.cpp` associe les commandes à leurs fonctions et
+`mainwindowstates.cpp` règle leur disponibilité. Les en-têtes `mainwindow*_p.h` sont internes.
 
 L'avancement et les écarts avec Photoshop sont suivis dans [todo.md](../todo.md).
 

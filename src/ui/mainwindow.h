@@ -692,6 +692,7 @@ private:
         QElapsedTimer since;
         bool used = false;
         uint64_t shapeAway = 0; // calque de forme au tracé caché par Échap (CanvasWidget::awayShape)
+        bool pencilNormal = false; // le Crayon quitté là où Derrière et Effacer sont refusés
     };
     std::optional<ToolHold> heldTool_;
     bool penFlipping_ = false; // le stylet retourné change d'outil, pas l'utilisateur
@@ -700,6 +701,12 @@ private:
     void activateToolKey(char key, bool shift);
     void finishToolHold();
     void dropOtherToolPreset();
+    // Derrière et Effacer, que le Crayon montre Normal en Couleurs indexées, en Bitmap, en mode Masque et sur une couche alpha, le
+    // deviennent quand on le quitte là ou que le document indexé actif se ferme (PhotoCraft #28572)
+    bool pencilModeRefused(Tool leaving) const;
+    bool pencilClosesWith(const CanvasWidget* canvas) const;
+    void setPencilNormal();
+    bool toolReturns_ = false; // la touche relâchée rend l'outil d'avant
     bool toolKeyDown_ = false; // touche d'outil en cours : tenue ou brève, on ne le sait pas encore
     std::vector<class QShortcut*> toolShortcuts_;
     int menusKind_ = 0; // onglet Menus : « Menu pour », de même
@@ -715,11 +722,13 @@ private:
     void updateZoomVariants();
     QAction* zoomVariants_[2] = {nullptr, nullptr};
     void deleteKey(); // Suppr ou Retour arrière sans sélection dans la vue
+    bool deleteByKey_ = false;    // la touche Suppr supprime un groupe sans rien demander
     bool deleteToColors_ = false; // la touche Suppr en mode Masque appelle Supprimer le calque
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
 
     ToolState tools_;
     std::optional<std::tuple<const Session*, uint64_t, img::TextContent::AntiAlias>> textAntialiasFollowed_;
+    std::pair<const Session*, uint64_t> newTextFollowed_{nullptr, 0}; // le nouveau texte en cours de saisie
     int symmetryShown_ = -1; // le mode de symétrie que montre la barre d'options, ou -1
     Tool lastPaintTool_ = Tool::Brush;
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
@@ -1062,6 +1071,7 @@ private:
     QMenu* transformMenu_ = nullptr; // Édition › Transformation, « Transformation des points » quand des points sont choisis
     QString transformMenuTitle_;
     QMenu *openTypeMenu_ = nullptr, *numeralsMenu_ = nullptr, *stylisticSetsMenu_ = nullptr;
+    std::array<QAction*, 2> panelJapanese_{}; // Kana et Italiques romains du panneau Caractère
     QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
     QObject* textKeys_ = nullptr;         // rend le clavier au texte saisi après un clic sur un contrôle
     QObject* enterHold_ = nullptr;        // Entrée gardée par Propriétés pendant une transformation ouverte
@@ -1084,5 +1094,4 @@ private:
     int strokeWidth_ = 1, strokeLocation_ = 1, strokeOpacity_ = 100;
     img::BlendMode strokeMode_ = img::BlendMode::Normal;
     bool strokePreserve_ = false;
-    int defringeWidth_ = 1; // Supprimer la frange : dernière largeur
 };

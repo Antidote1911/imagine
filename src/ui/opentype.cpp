@@ -205,7 +205,7 @@ std::optional<img::GlyphAlternate> FontGlyph::alternate() const
     return img::GlyphAlternate{std::string(name, 4), value};
 }
 
-std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool(char32_t)>& wanted)
+std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool(char32_t)>& wanted, bool entire)
 {
     std::vector<FontGlyph> out;
     if (!font.isValid()) return out;
@@ -214,18 +214,34 @@ std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool
     const std::unique_ptr<hb_set_t, decltype(&hb_set_destroy)> codes(hb_set_create(), hb_set_destroy);
     const std::unique_ptr<hb_map_t, decltype(&hb_map_destroy)> glyphs(hb_map_create(), hb_map_destroy);
     hb_face_collect_nominal_glyph_mapping(face.get(), glyphs.get(), codes.get());
-    const auto shown = [&](char32_t u) { return u >= 0x20 && u != 0x7F && !(u >= 0x80 && u < 0xA0) && !QChar::isSurrogate(u) && wanted(u); };
+    const auto shown = [&](char32_t u) {
+        return u >= 0x20 && u != 0x7F && !(u >= 0x80 && u < 0xA0) && !QChar::isSurrogate(u) && !(u >= 0xFE00 && u <= 0xFE0F) && wanted(u);
+    };
     if (hb_set_is_empty(codes.get())) { // une police sans table de caractères (points) : Qt seul la connaît
         for (char32_t u = 0x20; u <= 0x1FAFF; ++u)
             if (shown(u) && raw.supportsCharacter(u)) out.push_back({u});
         return out;
     }
+    // Un espace insécable, par exemple, n'est ajouté que s'il ne reprend pas un glyphe déjà montré (PhotoCraft #30302).
+    // Une coupure de ligne ou un caractère de contrôle ne sert jamais à insérer un glyphe.
+    std::vector<char32_t> listed(entire ? hb_face_get_glyph_count(face.get()) : 0);
+    if (entire)
+        for (hb_codepoint_t u = HB_SET_VALUE_INVALID; hb_set_next(codes.get(), &u);) {
+            const auto id = hb_map_get(glyphs.get(), u);
+            if (!id || id >= listed.size() || !shown(u) || u == 0x2028 || u == 0x2029) continue;
+            if (u == ' ' || !QChar::isSpace(u)) listed[id] = u;
+            else if (!listed[id]) listed[id] = u;
+        }
     AlternateReader alternates(face.get());
     for (hb_codepoint_t u = HB_SET_VALUE_INVALID; hb_set_next(codes.get(), &u);) {
         if (!shown(u)) continue;
+        const auto id = hb_map_get(glyphs.get(), u);
+        if (!id || (u != ' ' && QChar::isSpace(u) && (id >= listed.size() || listed[id] != u))) continue;
         out.push_back({u});
-        alternates.read(u, hb_map_get(glyphs.get(), u), out);
+        alternates.read(u, id, out);
     }
+    for (uint32_t id = 1; id < listed.size(); ++id)
+        if (!listed[id]) out.push_back({.unencoded = id});
     return out;
 }
 
@@ -238,6 +254,40 @@ std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch)
     QRawFont raw = font;
     const Face face(hb_face_create_for_tables(tableFor, &raw, nullptr), hb_face_destroy);
     AlternateReader(face.get()).read(ch, glyph.front(), out);
+    return out;
+}
+
+// Qt n'énumère pas toujours les instances nommées d'une police chargée par l'application.
+std::vector<FontAxisRange> fontAxisRanges(const QRawFont& font, const QString& style)
+{
+    QRawFont raw = font;
+    const Face face(hb_face_create_for_tables(tableFor, &raw, nullptr), hb_face_destroy);
+    unsigned n = hb_ot_var_get_axis_count(face.get());
+    if (!n) return {};
+    std::vector<hb_ot_var_axis_info_t> axes(n);
+    hb_ot_var_get_axis_infos(face.get(), 0, &n, axes.data());
+    std::vector<float> coords;
+    const unsigned count = hb_ot_var_get_named_instance_count(face.get());
+    for (unsigned i = 0; i < count && !style.isEmpty(); ++i) {
+        const auto id = hb_ot_var_named_instance_get_subfamily_name_id(face.get(), i);
+        const auto lang = hb_language_from_string("en", -1);
+        unsigned size = hb_ot_name_get_utf8(face.get(), id, lang, nullptr, nullptr) + 1;
+        QByteArray name(static_cast<qsizetype>(size), Qt::Uninitialized);
+        hb_ot_name_get_utf8(face.get(), id, lang, &size, name.data());
+        if (style.compare(QString::fromUtf8(name.constData(), size), Qt::CaseInsensitive) != 0) continue;
+        coords.resize(n);
+        unsigned length = n;
+        hb_ot_var_named_instance_get_design_coords(face.get(), i, &length, coords.data());
+        coords.resize(length);
+        break;
+    }
+    std::vector<FontAxisRange> out;
+    for (unsigned i = 0; i < n; ++i) {
+        const auto& a = axes[i];
+        char tag[4];
+        hb_tag_to_string(a.tag, tag);
+        out.push_back({std::string(tag, 4), a.min_value, a.default_value, a.max_value, i < coords.size() ? std::optional(coords[i]) : std::nullopt});
+    }
     return out;
 }
 

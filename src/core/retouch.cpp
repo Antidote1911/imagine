@@ -541,6 +541,18 @@ float singleChannelMidtones(float v, bool burn)
     return burn ? v - 0.236f * v * std::pow(1 - v, 1.15f) : v + 0.094f * std::pow(v, 0.2f) * (1 - v);
 }
 
+float singleChannelTone(float v, float e, bool burn) { return v + (singleChannelMidtones(v, burn) - v) * (e / 0.5f); }
+
+GreyTone greyTone(const RetouchSettings& s, bool grey, SampleType sample)
+{
+    if (s.range != ToneRange::Midtones || !s.protectTones) return GreyTone::None;
+    const bool u8 = sample == SampleType::U8;
+    if (grey && u8 && (s.toneTarget == ToneTarget::Pixels || s.toneTarget == ToneTarget::LayerMask))
+        return std::abs(s.exposure - 0.5f) < 1e-4f ? GreyTone::Half : GreyTone::None;
+    const bool any = s.toneTarget == ToneTarget::Alpha ? grey && u8 : s.toneTarget == ToneTarget::OneChannel ? !grey && u8 : s.toneTarget == ToneTarget::Pixels && grey && sample == SampleType::U16;
+    return any ? GreyTone::Any : GreyTone::None;
+}
+
 float spongeSingleChannel(float v, float coverage, bool saturate)
 {
     constexpr float kMid = 128.0f / 255.0f;
@@ -862,7 +874,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         // Alt depuis l'autre outil : ses propres courbes, là où elles sont mesurées
         const auto swaps = [&](float e) { return !ownCurve && e > 0 && altSwapToneCurve(0.5f, e, s_.range, burn); };
         const bool swapped = swaps(s_.exposure), swappedLimit = swapped && swaps(1);
-        const bool grey = s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
+        const GreyTone grey = greyTone(s_, s_.singleChannel, SampleType::U8);
         const bool byLuma = s_.singleChannel || (s_.someChannels && !burn);
         const auto curve = [&](float* t, float e, bool swap) {
             if (swap)
@@ -870,12 +882,15 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             else dodgeBurn(t, e, s_.range, burn, s_.protectTones, byLuma);
         };
         const auto toned = [&](float* t) {
-            if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);
-            else curve(t, s_.exposure, swapped);
+            if (grey == GreyTone::None) return curve(t, s_.exposure, swapped);
+            for (int c = 0; c < 3; ++c) t[c] = singleChannelTone(t[c], s_.exposure, burn);
         };
-        const auto limit = [&](float* t) { curve(t, 1, swappedLimit); };
+        const auto limit = [&](float* t) {
+            if (grey != GreyTone::Any) return curve(t, 1, swappedLimit);
+            for (int c = 0; c < 3; ++c) t[c] = singleChannelTone(t[c], 1, burn);
+        };
         const bool bounded = !burn && s_.range == ToneRange::Highlights && s_.protectTones && !byLuma;
-        const retouch::ToneDab how{.repeat = repeat, .pastLimit = timed && !burn, .least = s_.protectTones && !burn && !grey ? s_.exposure : 0};
+        const retouch::ToneDab how{.repeat = repeat, .pastLimit = timed && !burn, .least = s_.protectTones && !burn && grey == GreyTone::None ? s_.exposure : 0};
         const retouch::StrokeCells cells(tones_, box.translated(-ox, -oy));
         rows([&](int y) {
             for (int x = 0; x < bw; ++x) {

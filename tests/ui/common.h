@@ -59,6 +59,7 @@
 #include "diskwatch.h"
 #include "scratchdisk.h"
 #include "scratchtable.h"
+#include "core/tilescratch.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
 #include <QColorSpace>
@@ -817,6 +818,16 @@ public slots:
 class UiTests : public QObject {
     Q_OBJECT
 protected:
+    // Ces essais exercent les écritures, les refus et les relectures dans un dossier temporaire.
+    // Une mesure fixe évite de dépendre de la réserve de 5 % du volume hôte, vérifiée dans core_test.
+    static void startTestScratch(MainWindow& w)
+    {
+        w.startScratch();
+        const auto scratch = w.scratch()->shared();
+        const std::lock_guard held(scratch->lock);
+        scratch->store.space = [](const std::filesystem::path&) { return img::ScratchStore::Space{4ull << 30, 4ull << 30}; };
+    }
+
     // 1000 × 800 à 100 %, outil Déplacement sans Sélection auto, et de quoi glisser dans le document
     struct MoveBench {
         MainWindow w;

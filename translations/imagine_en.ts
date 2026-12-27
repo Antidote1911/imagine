@@ -2675,6 +2675,14 @@
         <source>Verrouiller %1 : ses réglages resteront quand une autre forme est choisie</source>
         <translation>Lock %1: its settings will stay when another brush is chosen</translation>
     </message>
+    <message>
+        <source>Pointes de forme</source>
+        <translation>Brush tips</translation>
+    </message>
+    <message>
+        <source>%1, %2 px</source>
+        <translation>%1, %2 px</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>
@@ -4058,6 +4066,22 @@
     <message>
         <source>Impossible de supprimer le seul point d&apos;ancrage d&apos;un masque vectoriel.</source>
         <translation>The only anchor point of a vector mask cannot be deleted.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déplacer la vue dans toutes les directions. Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Drag to scroll the image in any direction. Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Annuler le collage de texte</source>
+        <translation>Undo Paste Text</translation>
+    </message>
+    <message>
+        <source>Annuler le collage de texte sans mise en forme</source>
+        <translation>Undo Paste Text with no Formatting</translation>
+    </message>
+    <message>
+        <source>Annuler le collage de la mise en forme</source>
+        <translation>Undo Paste Formatting</translation>
     </message>
 </context>
 <context>
@@ -7837,6 +7861,13 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>GlyphsModel</name>
+    <message>
+        <source>Glyphe n° %1 (sans caractère)</source>
+        <translation>Glyph %1 (no character)</translation>
+    </message>
+</context>
+<context>
     <name>GlyphsPanel</name>
     <message>
         <source>Glyphes récemment utilisés</source>
@@ -7913,6 +7944,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Augmenter la taille d&apos;affichage</source>
         <translation>Zoom In Glyphs</translation>
+    </message>
+    <message>
+        <source>Ce glyphe n&apos;a pas de caractère à insérer dans le texte.</source>
+        <translation>This glyph has no character that can be inserted into text.</translation>
     </message>
 </context>
 <context>
@@ -10199,6 +10234,26 @@ or drop a file in the window.</translation>
     <message>
         <source>Selon :</source>
         <translation>Based On:</translation>
+    </message>
+    <message>
+        <source>Options du motif</source>
+        <translation>Pattern Options</translation>
+    </message>
+    <message>
+        <source>Supprimer le motif…</source>
+        <translation>Delete Pattern…</translation>
+    </message>
+    <message>
+        <source>Supprimer le motif</source>
+        <translation>Delete Pattern</translation>
+    </message>
+    <message>
+        <source>Supprimer le motif « %1 » ?</source>
+        <translation>Delete the pattern “%1”?</translation>
+    </message>
+    <message>
+        <source>Le motif a changé. Sélectionnez-le à nouveau pour le supprimer.</source>
+        <translation>The pattern has changed. Select it again to delete it.</translation>
     </message>
 </context>
 <context>
@@ -16321,6 +16376,10 @@ Do you want to continue?</translation>
         <translation>%1 (click and hold to reveal)</translation>
     </message>
     <message>
+        <source>%1 (Outils supplémentaires, bouton « … »)</source>
+        <translation>%1 (Extra Tools, “…” button)</translation>
+    </message>
+    <message>
         <source>Réinitialiser les filtres photo</source>
         <translation>Reset Photo Filters</translation>
     </message>
@@ -16391,6 +16450,18 @@ Do you want to continue?</translation>
     <message>
         <source>« %1 » n&apos;a pas pu être lu comme métrage.</source>
         <translation>Could not read “%1” as footage.</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Impossible de créer une forme, car l&apos;image est en couleurs indexées. Convertissez-la en couleurs RVB.</source>
+        <translation>Cannot create a shape in Indexed Color mode. Convert the image to RGB Color first.</translation>
+    </message>
+    <message>
+        <source>[mis à l&apos;échelle]</source>
+        <translation>[scaled]</translation>
     </message>
 </context>
 <context>
@@ -22713,6 +22784,30 @@ Do you want to continue?</translation>
         <source>Pas de teinte à cet endroit : l&apos;image y est grise ou transparente.</source>
         <translation>No hue at this point: the image is gray or transparent there.</translation>
     </message>
+    <message>
+        <source>Définir la hauteur du cadre</source>
+        <translation>Set the height of the frame</translation>
+    </message>
+    <message>
+        <source>Définir la largeur du cadre</source>
+        <translation>Set the width of the frame</translation>
+    </message>
+    <message>
+        <source>Définir la position horizontale du cadre</source>
+        <translation>Set the horizontal position of the frame</translation>
+    </message>
+    <message>
+        <source>Définir la position verticale du cadre</source>
+        <translation>Set the vertical position of the frame</translation>
+    </message>
+    <message>
+        <source>Sélection automatique du paramètre</source>
+        <translation>Auto-Select Parameter</translation>
+    </message>
+    <message>
+        <source>Réinitialiser l&apos;isohélie</source>
+        <translation>Reset Posterize</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>
@@ -27364,6 +27459,22 @@ Do you want to continue?</translation>
         <source>12 colonnes</source>
         <translation>12 Columns</translation>
     </message>
+    <message>
+        <source>la Correction de l&apos;objectif ne prend pas les images Multicouche</source>
+        <translation>Lens Correction does not support Multichannel images</translation>
+    </message>
+    <message>
+        <source>la Correction de l&apos;objectif ne prend pas les images en 32 bits par couche</source>
+        <translation>Lens Correction does not support 32-bits-per-channel images</translation>
+    </message>
+    <message>
+        <source>la Correction de l&apos;objectif ne prend pas les images en couleurs CMJN</source>
+        <translation>Lens Correction does not support CMYK Color images</translation>
+    </message>
+    <message>
+        <source>la Correction de l&apos;objectif ne prend pas les images en couleurs Lab</source>
+        <translation>Lens Correction does not support Lab Color images</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -27865,6 +27976,26 @@ Do you want to continue?</translation>
 <context>
     <name>SearchPanel</name>
     <message>
+        <source>Rechercher des commandes</source>
+        <translation>Search commands</translation>
+    </message>
+    <message>
+        <source>Résultats de la recherche</source>
+        <translation>Search results</translation>
+    </message>
+    <message>
+        <source>Aucun résultat</source>
+        <translation>No results</translation>
+    </message>
+    <message>
+        <source>1 résultat</source>
+        <translation>1 result</translation>
+    </message>
+    <message>
+        <source>%1 résultats</source>
+        <translation>%1 results</translation>
+    </message>
+    <message>
         <source>Rechercher</source>
         <translation>Search</translation>
     </message>
@@ -28202,6 +28333,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Le texte a seulement été sélectionné. Pour le peindre, il faut un seul calque d’image, visible et déverrouillé.</source>
+        <translation>The text was selected only. Painting it requires a single visible, unlocked image layer.</translation>
+    </message>
     <message>
         <source>Lier par propriété</source>
         <translation>Link by Property</translation>
@@ -30791,6 +30926,18 @@ Do you want to continue?</translation>
     <message>
         <source> %</source>
         <translation> %</translation>
+    </message>
+    <message>
+        <source>Appliquer le style de paragraphe nommé</source>
+        <translation>Apply Named Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Effacer les remplacements de paragraphe</source>
+        <translation>Clear Paragraph Overrides</translation>
+    </message>
+    <message>
+        <source>Modifier le style de paragraphe nommé</source>
+        <translation>Modify Named Paragraph Style</translation>
     </message>
 </context>
 <context>
@@ -37539,6 +37686,30 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Les options du pilotage demandent --control.</source>
         <translation>The external control options need --control.</translation>
     </message>
+    <message>
+        <source>Propose de réinitialiser les préférences avant d’ouvrir la fenêtre.</source>
+        <translation>Asks whether to reset preferences before opening the window.</translation>
+    </message>
+    <message>
+        <source>--reset-preferences est incompatible avec --control, --capture et --droplet.</source>
+        <translation>--reset-preferences cannot be used with --control, --capture or --droplet.</translation>
+    </message>
+    <message>
+        <source>Réinitialiser toutes les préférences d’Imagine ? Les fichiers récents, les paramètres prédéfinis et les jeux de raccourcis enregistrés seront conservés.</source>
+        <translation>Reset all Imagine preferences to their defaults? Recent files, presets and saved shortcut sets are kept.</translation>
+    </message>
+    <message>
+        <source>Impossible de réinitialiser les préférences. Vérifiez les droits d’écriture et l’espace disponible.</source>
+        <translation>Could not reset preferences. Check write permissions and free space.</translation>
+    </message>
+    <message>
+        <source>Imagine est déjà ouvert. Les préférences sont inchangées. Quittez Imagine et réessayez.</source>
+        <translation>Imagine is already running, so its preferences were not reset. Quit Imagine, then try again.</translation>
+    </message>
+    <message>
+        <source>Une réinitialisation des préférences est en cours. Réessayez après la confirmation.</source>
+        <translation>Imagine is asking whether to reset preferences. Try again after answering the question.</translation>
+    </message>
 </context>
 <context>
     <name>orafile</name>
@@ -40652,10 +40823,6 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>l&apos;opacité du fond est appliquée aux pixels enregistrés</source>
         <translation>fill opacity is applied to the saved pixels</translation>
-    </message>
-    <message>
-        <source>groupes trop imbriqués</source>
-        <translation>groups nested too deeply</translation>
     </message>
     <message>
         <source>les masques des groupes ne sont pas enregistrés en OpenRaster</source>

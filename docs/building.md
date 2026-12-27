@@ -38,7 +38,9 @@ Windows x86-64. `-DIMAGINE_PDF=OFF` builds without it: Imagine still writes PDF 
 ./build/imagine photo.jpg
 ```
 
-The interface tests run off-screen with Imagine's dark theme. Use the following command to capture the
+The interface tests run off-screen with Imagine's dark theme. The test runner ignores
+`QT_QPA_PLATFORMTHEME` so field sizes and button order stay independent of the desktop theme.
+Use the following command to capture the
 main window, menus and About dialog. The test runner creates the destination directory if needed.
 
 ```sh
@@ -134,6 +136,10 @@ the preferences (Performance) does the same as `IMAGINE_SOFTWARE=1` when it is u
 | `src/core` | core without Qt: pixel tiles, layers, blend modes, selection, brush, fills, geometry and transforms, history, display pyramid, `.imagine` format |
 | `src/ui` | Qt interface: window, document view (OpenGL or software), panels |
 | `tests` | `core_test` (core) and `ui_test` (interface, off-screen, in `tests/ui`) |
+
+The files under `src/ui/mainwindow*.cpp` group `MainWindow` methods by topic.
+For example, `mainwindowcommands.cpp` maps commands to their handlers and
+`mainwindowstates.cpp` controls when they are available. The `mainwindow*_p.h` headers are private.
 
 Progress and the differences with Photoshop are tracked in [todo.md](../todo.md) (in French).
 

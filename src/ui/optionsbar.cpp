@@ -1784,9 +1784,10 @@ QWidget* OptionsBar::penPage(Tool tool)
     mode->setObjectName(QStringLiteral("penMode"));
     if (auto* model = qobject_cast<QStandardItemModel*>(mode->model())) model->item(2)->setEnabled(false); // grisé aussi dans Photoshop
     mode->setCurrentIndex(tools_->penShape ? 0 : 1);
-    connect(mode, &QComboBox::currentIndexChanged, this, [this](int i) {
+    connect(mode, &QComboBox::currentIndexChanged, this, [this, tool](int i) {
         if (syncing_) return;
-        tools_->penShape = i == 0;
+        // En couleurs indexées, Forme se propose mais la Plume et la Plume de courbure restent en mode Tracé (PhotoCraft #33443)
+        if (!(i == 0 && outline_.indexed && (tool == Tool::Pen || tool == Tool::CurvaturePen))) tools_->penShape = i == 0;
         refresh();
     });
     l->addWidget(mode);
@@ -4887,12 +4888,12 @@ QWidget* OptionsBar::framePage()
     {
         auto* menu = new QMenu(frameStroke_);
         menu->addAction(tr("Aucune couleur"), this, [this] {
-            tools_->frame.s.stroke = QColor();
+            if (const QColor own = std::exchange(tools_->frame.s.stroke, QColor()); own.isValid()) tools_->frame.keptStroke = own;
             refreshFramePage();
             emit changed();
         });
         menu->addAction(tr("Couleur…"), this, [this] {
-            const QColor start = tools_->frame.s.stroke.isValid() ? tools_->frame.s.stroke : QColor(Qt::black);
+            const QColor start = tools_->frame.s.stroke.isValid() ? tools_->frame.s.stroke : tools_->frame.keptStroke;
             const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
             if (!c.isValid()) return;
             tools_->frame.s.stroke = c;

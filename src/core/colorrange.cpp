@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace img {
 
@@ -164,12 +165,15 @@ float sampledCoverage(const std::array<float, 3>& rgb, float x, float y, const C
     // Les pipettes quantifient avant les ajouts et retraits. Remplacement de couleur fournit encore
     // directement les bornes en Lab et les arrondit ici.
     const LabRange range = o.grid8 && !o.toLab ? LabRange{quantizeLab8(o.range.lo), quantizeLab8(o.range.hi)} : o.range;
-    float k = labCoverage(rangeLab(rgb, o), range, o.fuzziness, o.grid8);
-    if (o.localized && k > 0 && !o.at.empty()) {
-        float near = 0;
-        for (const auto& s : o.at)
-            near = std::max(near, std::clamp(1 - std::hypot(x - s[0], y - s[1]) / std::max(*o.localized, 1.0f), 0.0f, 1.0f));
-        k *= near;
+    // Groupes de couleurs localisés : (1 − (distance / rayon)²)², plat près du clic, et une tolérance d'un dixième plus large
+    // (mesures de PhotoCraft, #26955)
+    const bool localized = o.localized && !o.at.empty();
+    float k = labCoverage(rangeLab(rgb, o), range, localized ? o.fuzziness * 1.1f : o.fuzziness, o.grid8);
+    if (localized && k > 0) {
+        float near = std::numeric_limits<float>::infinity();
+        for (const auto& s : o.at) near = std::min(near, (x - s[0]) * (x - s[0]) + (y - s[1]) * (y - s[1]));
+        const float radius = std::max(*o.localized, 1.0f), fade = std::max(1 - near / (radius * radius), 0.0f);
+        k *= fade * fade;
     }
     return k;
 }

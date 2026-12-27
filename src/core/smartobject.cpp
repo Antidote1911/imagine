@@ -1283,6 +1283,21 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         }
     }
     const bool fromBackground = single && original.background;
+    // Plusieurs calques écrêtés sur une même base, qui reste dehors : l'objet prend leur place sur elle (PhotoCraft #30215)
+    const auto sharesBase = [&] {
+        const int depth = doc.depth(top), parent = doc.parentOf(top);
+        for (int b : blocks)
+            if (doc.depth(b) != depth || doc.parentOf(b) != parent) return false;
+        for (int k = top; k >= blocks.front(); --k) {
+            if (doc.depth(k) != depth) continue;
+            if (!doc.layer(k).clipped) return false;
+        }
+        return true;
+    };
+    const bool clipped = foldPresentation && !single && sharesBase();
+    if (clipped)
+        for (Layer& c : inner)
+            if (c.depth == 0) c.clipped = false;
     if (single) {
         Layer& c = inner.back();
         c.visible = true;
@@ -1340,6 +1355,9 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         for (int k = 0; k < probe.layerCount(); ++k) probe.layer(k).opacity = 255;
         b = contentBounds(compositeLayer(probe));
     }
+    // Un réglage, seul ou dans un groupe, ne montre rien par lui-même : la commande le prend, à la taille du canevas (#30215)
+    if (b.empty() && foldPresentation && std::ranges::any_of(sub.layers(), [](const Layer& l) { return bool(l.adjustment); }))
+        b = doc.bounds().translated(-region.x, -region.y);
     if (b.empty()) return false;
     // De même, pas de recadrage sur ce qui se voit
     const Rect whole = sub.bounds();
@@ -1361,6 +1379,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         out.shared = original.shared;
         if (!fromBackground) out.locks = original.locks;
     }
+    out.clipped = out.clipped || clipped;
     SmartObject sm;
     sm.contents = std::make_shared<const Document>(std::move(sub));
     sm.fileName = out.name + ".imagine";

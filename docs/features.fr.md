@@ -75,10 +75,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   enregistré ou récent rétablit les pixels carrés et décoche Plans de travail.
 - Edition › Rechercher (Ctrl+F) ouvre un volet à droite de la fenêtre : commandes de menu, outils, panneaux, pinceaux, formes,
   dégradés, motifs, styles, couleurs du nuancier et outils prédéfinis, accents et casse ignorés. Survolez un résultat pour voir où il
-  se trouve. Entrée montre tous les résultats, ou lance le premier si vous activez la sélection rapide dans les préférences du volet.
+  se trouve. Pour un outil supplémentaire, le repère indique le bouton « … » de la barre d’outils.
+  Le volet occupe au plus la moitié de la fenêtre. Les flèches parcourent les résultats disponibles sans quitter le champ.
+  Avec Qt 6.8 ou une version ultérieure, Imagine annonce aussi le nombre de résultats et la ligne choisie au lecteur d’écran.
+  Entrée montre tous les résultats, ou lance le premier si vous activez la sélection rapide dans les préférences du volet.
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
   **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
+- Les grands onglets sont activés par défaut. La mention **[mis à l'échelle]** apparaît dans le titre
+  quand la correction du format des pixels étire la vue du document.
 - Quand les onglets ne tiennent pas, un bouton au bout de la barre donne la liste des documents.
 - Quand la place manque, les onglets de derrière raccourcissent leur titre.
 - Les groupes d'outils s'ouvrent au survol. Pour l'éviter : Préférences › Outils › « Afficher les groupes d’outils au survol dans la barre d’outils ».
@@ -93,11 +98,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
 - Couleurs de premier plan et d'arrière-plan propres à chaque cible, comme dans PhotoCraft : l'image, les masques et une couche seule (alpha, ton direct, encre), toutes les encres d'un document Multicouche, le mode Masque. Elles reviennent quand la cible revient ; `D` donne blanc et noir sur un masque ou une couche, noir et blanc sur l'image ou toutes les encres. Celles du mode Masque et de toutes les encres ne sont pas gardées d'un lancement à l'autre.
 - Dans un document Multicouche, la composite cible toutes les encres : peinture, retouches, remplissages et huit filtres (flous par moyenne, gaussien, directionnel, radial, de forme et de surface, Dispersion, Pincement) agissent sur chacune, en une seule étape. Les réglages, les transformations et les autres filtres demandent une seule couche. Coller y ajoute un calque ; avec une seule encre ciblée, le collage va dans cette encre.
+  Ces huit filtres calculent leur aperçu en arrière-plan et affichent ensemble toutes les encres mises à jour.
 - Avec Tout fermer, Fermer les autres et Quitter, Annuler dans Enregistrer sous ramène la question du document au lieu d'arrêter la fermeture.
 - Une action qui applique un style garde son nom et le prend dans le panneau Styles à la lecture. L'étape échoue si le style n'y est plus. Dans un `.atn`, elle est écrite comme l'évènement de Photoshop, sauf pour un style ajouté aux effets.
 - Un plan de travail redimensionné garde le nom de sa taille prédéfinie, dans les fichiers PSD et `.imagine` aussi.
 - En mode Masque, la première lecture du panneau Informations donne la valeur du masque, sur une seule ligne N.
-- Les étapes Sélectionner et masquer d'un fichier `.atn` se jouent sans ouvrir l'espace de travail.
+- Une action enregistre les réglages de **Sélectionner et masquer**, y compris la sortie et **Échantillonner tous les calques**.
+  Le fichier `.atn` les conserve au format de Photoshop. Si vous ciblez explicitement le masque de fusion ou utilisez les outils
+  de retouche de cet espace, Imagine le signale à l’export et garde une étape propre à Imagine pour reproduire le résultat.
+  L’action se joue sans rouvrir l’espace de travail.
+- Si un calque a plusieurs masques de fusion, une action qui charge une sélection depuis une vignette garde le rang du masque
+  dans une étape propre à Imagine. L’action s’arrête si ce rang n’existe plus.
 - Si un profil de travail est sur un partage qui ne répond pas, une conversion attend le fichier au lieu d'utiliser un autre profil.
 - Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom.
   Une nouvelle bibliothèque contient 21 préréglages, dont une sélection carrée, un recadrage qui conserve
@@ -206,9 +217,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Préférences › Interface › Bordure : ombre portée, ligne noire d'un pixel ou rien autour de l'image.
 - La recherche des **Préférences** peut montrer tous les réglages trouvés et entoure celui que vous choisissez.
 - Le **Gestionnaire de paramètres prédéfinis** range aussi les outils prédéfinis.
+- Pour réinitialiser les préférences, fermez les autres fenêtres d’Imagine et maintenez **Ctrl+Alt+Maj**
+  au lancement sous Windows ou X11. Sur toutes les plateformes, y compris Wayland, vous pouvez aussi lancer
+  `imagine --reset-preferences`. Imagine demande confirmation et conserve les fichiers récents, les paramètres
+  prédéfinis et les jeux de raccourcis enregistrés.
 - Maintenez Ctrl+Alt au lancement (X11 et Windows) pour choisir les disques de travail avant l'ouverture.
 - **Préférences › Disques de travail** montre les disques de l'ordinateur et leur place libre. Cochez ceux à employer et
-  ordonnez-les avec les flèches ; **Ajouter un disque…** prend un dossier de votre choix.
+  ordonnez-les avec les flèches. **Ajouter un disque…** permet de choisir un dossier.
+  Imagine garde en réserve 5 % de la capacité de chaque disque, avec un minimum de 1 Gio.
+  Quand un disque atteint cette limite, Imagine essaie le suivant ou garde les états en mémoire.
 
 ## Documents, affichage et navigation
 
@@ -281,6 +298,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un format de pixels personnalisé peut être enregistré sans nom.
 - Enregistrer un format des pixels dont le facteur est déjà dans la liste renomme cette entrée. Deux formats peuvent porter le même nom.
 - Affichage › Aperçu du motif (indisponible avec des plans de travail ; le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
+- Quand **Extras** est désactivé, le menu **Affichage › Afficher** indique les éléments masqués par un tiret.
+  Les limites des carreaux gardent leur coche, même pendant l’aperçu du motif.
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - La plaque d'une seule encre s'affiche en gris neutre.
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
@@ -334,6 +353,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou pour le centrer entre eux. Tous les intervalles égaux de la rangée s’affichent dans l’unité des règles.
   Activez **Repères commentés**, **Magnétisme** et **Magnétisme › Calques**. Maintenez **Ctrl**
   pendant le glisser pour suspendre le magnétisme.
+  À 100 %, si vous déplacez un seul calque, les repères commentés signalent aussi les intervalles
+  exactement égaux quand le magnétisme est désactivé.
 - Avec le magnétisme, un calque déplacé s’aligne aussi sur sa position de départ. Les tranches affichées, y compris d’après
   un calque, attirent l’outil Déplacement, le Rectangle de sélection, le Rectangle et le Recadrage.
   Les bords et le centre de la zone de travail attirent avec **Magnétisme › Limites du document**.
@@ -490,6 +511,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le trait indique le retrait choisi. Un dépôt dans le vide en bas de la liste place le calque à la racine,
   au-dessus de l’éventuel Arrière-plan.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
+- **Calque › Répartition** compte aussi les calques liés aux calques choisis. Si vous avez sélectionné
+  des pixels ou si des calques liés se trouvent dans un groupe, les partenaires se déplacent ensemble.
 - Pour déplacer une forme, appuyez sur **V** et faites-la glisser. Son fond et son contour
   suivent le tracé bleu. Les flèches déplacent la forme d’un pixel, **Maj + flèche** de dix pixels.
 - Outil Déplacement avec une sélection : tiré depuis l’intérieur, il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) et
@@ -788,6 +811,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Plans de travail, cadres et tranches
 
+- La bordure **Ombre portée** suit chaque plan de travail lorsque vous faites pivoter la vue.
 - Plan de travail (`V`) : tracer des plans de travail (ou les poser d'un clic, aux tailles prédéfinies) qui
   découpent leurs calques et peignent leur fond ; le canevas s'agrandit pour les contenir ; glisser un plan le déplace
   avec son contenu ; Calque › Nouveau › Plan de travail…, d'après un groupe ou d'après des calques
@@ -923,6 +947,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Sélection › Récupérer la sélection…** peut utiliser la luminosité de l’image composite ou une composante
   de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
   enregistrée ou le mode Masque.
+  Si vous choisissez **Soustraire** ou **Intersection** sans sélection de départ, toute la couche devient la sélection.
+- Un **Ctrl + clic** sur la vignette d’un calque de réglage ou de remplissage sélectionne toute l’image.
+  Cliquez avec la même touche sur la vignette de son masque pour récupérer le masque seul.
+  Sur une forme, le geste sélectionne les pixels du dessin et de son contour.
 - **Échap** pendant un trait l'abandonne, sans étape d'historique. Le Pinceau et la Gomme sans accumulation et le Crayon, à la souris,
   et la Forme d'historique artistique gardent le leur.
 - Un jeu d'outils prédéfinis qui contient un outil inconnu d'Imagine se charge sans cet outil, et un message le nomme.
@@ -931,7 +959,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans un document Lab ou CMJN, **Remplir** écrit exactement les valeurs Lab ou CMJN choisies pour la couleur de premier plan ou
   d'arrière-plan. Ces valeurs reviennent à la session suivante.
 - Dans le nom d'un calque, Tab passe au calque suivant et Maj+Tab au précédent.
-- Le menu du panneau Propriétés d'un calque Filtre photo rétablit ses réglages de départ.
+- Dans le menu du panneau **Propriétés**, vous pouvez rétablir les réglages de départ d’un **Filtre photo**
+  ou les valeurs par défaut d’**Isohélie**. Les deux réglages partagent l’option **Sélection automatique du paramètre**.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Une nouvelle couche alpha prend le numéro qui suit le plus haut.
 - Premier plan et Arrière-plan font sortir le calque de son groupe, un niveau à la fois.
@@ -1032,7 +1061,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les courbes de réponse ne sont pas gardées dans ce format.
 - Le panneau Formes propose aussi les groupes Formes sèches, Formes humides et Formes à effets spéciaux.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
-  Il gère aussi les contours et importe les fichiers `.shc` de Photoshop.
+  Il gère aussi les contours et importe les fichiers `.shc` de Photoshop. Si un contour associe des angles et des points
+  lissés, Imagine relie tous ses points par des segments droits.
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Texture, Forme double, Dynamique de la couleur, Transfert et Pose du pinceau, avec un aperçu du trait.
   Le cadenas d'une section garde ses réglages quand vous changez de forme. Protéger la texture garde le même motif d'une forme à l'autre.
   Le bouton de courbe à côté de **Contrôle** règle la réponse à la pression, à l'inclinaison ou au fondu.
@@ -1046,6 +1076,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec la palette Exacte et de la transparence, le calque « Index » ne se masque pas, ne se renomme pas et ne se déplace pas. Il redevient
   un calque ordinaire hors des Couleurs indexées.
 - En Couleurs indexées et en Bitmap, un texte de point horizontal validé est peint dans l'image, à bords nets, et ses lettres restent sélectionnées.
+  Une sélection existante limite la peinture aux pixels sélectionnés à 50 % ou plus. Si l’image comporte plusieurs calques
+  de pixels ou si son unique calque de pixels est masqué ou verrouillé, la barre d’état signale que seules les lettres ont été sélectionnées.
+  Une action conserve le texte et sa mise en forme. Rejouée sur une image RVB, elle crée un calque de texte modifiable.
 - En couleurs indexées, le Pot de peinture propose **Seuil** et **Fondu**. En mode Seuil, une couleur
   de premier plan remplit la région dès 50 % d’opacité. En dessous, le clic reste dans l’historique
   sans modifier les pixels. Pour effacer des pixels, convertissez d’abord l’image en RVB.
@@ -1138,6 +1171,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Retouche
 
+- Pour utiliser **Densité −**, **Densité +** ou la **Forme d’historique**, sélectionnez un seul calque.
+  En tons moyens avec **Protéger les tons**, les deux outils de densité tiennent compte de l’exposition
+  sur une couche RVB isolée, une couche alpha et en mode Masque en 8 bits, ainsi qu’en gris 16 bits.
 - Avec **Densité +**, activez l’aérographe et maintenez le pointeur en place pour assombrir la zone
   progressivement, jusqu’au résultat d’un passage à 100 % d’exposition.
 
@@ -1219,6 +1255,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le rectangle copié comporte une marge transparente. Sans sélection, la copie garde sa position
   si elle est encore visible et tient dans le document. Utilisez **Coller en place** pour retrouver
   sa position d’origine même après avoir fait défiler la vue.
+  Entre deux documents de même résolution mais de tailles différentes, **Coller en place** conserve
+  la taille des pixels copiés et la position relative de leur centre dans l’image.
 - Dans un autre document, Imagine garde la marge transparente sur chaque axe où elle tient.
   Si les pixels peints dépassent eux-mêmes la largeur ou la hauteur disponible, le collage s’aligne
   sur le bord gauche ou supérieur.
@@ -1483,6 +1521,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Filtre › Divers › Personnalisé**, chargez ou enregistrez une grille de 5 × 5 coefficients,
   son échelle et son décalage au format Photoshop `.acf`. Charger actualise l’aperçu. Enregistrer écrit
   le fichier sans appliquer le filtre. Annuler rend à l’image son état initial.
+- Dans Soufflerie, **Décalage** déplace des portions de lignes. Avec une sélection, les pixels restent dans ses limites.
+- En CMJN, **Nuages** mélange directement les encres des couleurs de premier plan et d’arrière-plan.
 - Dans Halo, cliquez sur la vignette pour déplacer le centre du reflet. Sur un objet dynamique, il suit
   les limites du contenu quand vous déplacez ou redimensionnez l’objet.
   Dans les fichiers PSD et PSB, le centre, la luminosité et le type d’objectif restent modifiables.
@@ -1730,6 +1770,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   plans perpendiculaires détachés de leurs bords, l'image du presse-papiers collée sur un plan dans ses proportions
   réelles, duplication en perspective avec l'outil Tampon, résultat sur le calque ou sur un nouveau calque
 - Point de fuite : avec une sélection, seuls ses pixels changent, dans l'aperçu aussi.
+- **Correction de l’objectif** est indisponible en RVB 32 bits, CMJN, Lab et Multicouche.
+  Un filtre dynamique déjà appliqué continue de produire son effet. Le traitement par lots ignore
+  les fichiers incompatibles et les signale dans son compte rendu.
 - Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft).
   Les données EXIF indiquent l’appareil et l’objectif. La focale équivalente 24 × 36, ou la focale réelle
   si elle manque, sélectionne le profil générique. « Choisir un profil d’objectif » charge un profil
@@ -1779,6 +1822,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement, pour le modifier ; barres de défilement du document
 - Panneau Caractère : interlignage, approche, crénage, échelles, décalage de la ligne de base, faux gras et italique, capitales, exposant, indice, souligné, barré
 - Avec une police variable, les panneaux Caractère et Propriétés montrent un curseur par axe (graisse, largeur, inclinaison…).
+  Si les versions fixe et variable d’une même famille sont installées, les graisses et chasses supplémentaires restent accessibles.
   Les valeurs sont gardées dans les styles de caractères et le fichier Imagine. Il faut une version compilée avec Qt 6.9 ou plus.
 - Survolez une famille de polices dans la barre des tâches contextuelle, la barre d’options ou le panneau Caractère pour l’essayer sur les caractères sélectionnés. Hors saisie, l’aperçu porte sur le calque de texte actif. Quittez la liste pour retrouver la police initiale ou cliquez pour valider.
 - Le panneau Caractère laisse vides les valeurs qui diffèrent entre les calques sélectionnés. Les valeurs numériques de crénage sont disponibles pendant la saisie. Échap dans la liste des familles rétablit la police choisie et rend le clavier à la vue.
@@ -1804,6 +1848,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   gauche) : les sept alignements (justifications comprises), retraits, espace avant et après
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
   remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
+- Dans **Glyphes**, les glyphes sans caractère associé restent visibles dans la police entière.
+  Leur infobulle indique leur numéro. Les activer laisse le texte intact.
+- **Coller les attributs de texte** applique le style du premier caractère copié dans Imagine à la
+  sélection. Si le presse-papiers contient seulement du texte brut, le style de la sélection reste inchangé.
 - Panneau Glyphes : les caractères de la police par catégorie, chacun suivi de ses variantes OpenType, les variantes du
   caractère sélectionné, glyphes récents, double-clic pour insérer. Les variantes posées par Photoshop dans un PSD sont lues et gardées
 - Texte › OpenType propose les ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres et jeux stylistiques disponibles pour la police, la langue et l’écriture du texte. Une seule plage compatible suffit dans une sélection de caractères ou de calques. Sans langue définie ou en cas de police de repli, le menu garde ses choix habituels.
@@ -1830,6 +1878,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la sélection » pose la variante), boîte « Taille du texte de paragraphe »
 - Le menu du panneau Styles de caractères charge ceux d'un fichier PSD ou PSB. Remplacer met à jour les styles de
   même nom, Ignorer les garde.
+  Gardez une copie `.imagine` si vous utilisez des styles nommés et interdisez la césure des mots à majuscule.
+  Dans ce cas, un réenregistrement du PSD dans Photoshop peut supprimer les noms des styles et leur association au texte.
 - Menu du panneau Paragraphe › Justification… : l'interlignage automatique va de 0 à 500 % du corps, paragraphe par
   paragraphe (120 % au départ). Un PSD le garde.
 - Menu du panneau Paragraphe › **Réinitialiser le paragraphe** : retraits, espaces, alignement et listes reviennent aux réglages de
@@ -1898,6 +1948,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Lisser** garde l'adouci d'une sélection : les coins s'arrondissent, les poussières et les petits trous disparaissent.
 - **Mémoriser** et **Récupérer la sélection** mêlent les pixels à demi sélectionnés comme des couches : récupérer deux fois une luminosité en Intersection la resserre sur les tons clairs.
 - **Arbre** se dresse en entier dans la sélection, ou dans l'image s'il n'y en a pas.
+  Sur un objet dynamique, le filtre garde le cadre de la sélection d’origine, même si vous le modifiez avec une autre sélection active.
 - **Taille de l'image** met aussi à l'échelle le contour progressif des masques.
 - **Ton**, **Contraste** et **Couleur automatiques** demandent un seul calque, visible et aux pixels non verrouillés.
 - **Goutte d'eau**, **Netteté** et **Doigt** gardent chacun leur **Intensité**.
@@ -2265,7 +2316,8 @@ assistant.
   à lire dans Préférences › Gestion des fichiers
 - EPS et fichiers Illustrator `.ai` enregistrés sans PDF : le dessin s'ouvre en pixels dans un plan de travail à la taille de sa
   boîte englobante, sur fond transparent, à la résolution choisie pour les PDF. Une police du système remplace
-  celle qui n'est pas dans le fichier ; Imagine le signale
+  celle qui n’est pas dans le fichier. Imagine le signale et recherche les symboles de ZapfDingbats parmi les caractères
+  Unicode disponibles sur le système.
 - Dans un PSD, un calque de dégradé de bruit s’affiche avec les pixels de Photoshop tant que vous ne modifiez pas son dégradé.
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
   une page par plan de travail. Le PDF garde le mode du document (RVB, niveaux de gris ou CMJN) et son profil ICC.

@@ -16,6 +16,7 @@
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QGuiApplication>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
 #include <QFontVariableAxis>
 #endif
@@ -521,7 +522,7 @@ std::vector<FontAxis> fontAxes(const QString& family, const QString& style)
 {
     std::vector<FontAxis> out;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-    const QFont font = style.isEmpty() ? QFont(family) : QFontDatabase::font(family, style, 12);
+    const QFont font = textAxisFont(family, style);
     const QList<QFontVariableAxis> axes = QFontInfo(font).variableAxes();
     for (const QFontVariableAxis& a : axes) {
         if (!(a.minimumValue() < a.maximumValue())) continue;
@@ -533,7 +534,7 @@ std::vector<FontAxis> fontAxes(const QString& family, const QString& style)
                              : tag == "ital" ? CharacterPanel::tr("Italique")
                              : a.name().isEmpty() ? QString::fromLatin1(tag)
                                                   : a.name();
-        const double start = tag == "wght" ? double(font.weight()) : a.defaultValue();
+        const double start = font.isVariableAxisSet(a.tag()) ? font.variableAxisValue(a.tag()) : tag == "wght" ? double(font.weight()) : a.defaultValue();
         out.push_back({tag.toStdString(), name, a.minimumValue(), std::clamp(start, double(a.minimumValue()), double(a.maximumValue())), a.maximumValue()});
     }
     std::ranges::sort(out, [](const FontAxis& a, const FontAxis& b) {
@@ -557,9 +558,10 @@ void CharacterPanel::refreshAxes()
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     const QString key = tools_->mixedText(img::CharPatch::Family) ? QString() : family + QLatin1Char('\n') + QString::fromStdString(t.style);
     static QHash<QString, std::vector<FontAxis>> known;
+    static const auto watch = QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, [] { known.clear(); });
     if (!key.isEmpty() && !known.contains(key)) known.insert(key, fontAxes(family, QString::fromStdString(t.style)));
     const std::vector<FontAxis> shown = known.value(key);
-    if (key != axesKey_) {
+    if (key != axesKey_ || shown.size() != axes_.size()) {
         axesKey_ = key;
         const bool same = std::ranges::equal(axes_, shown, [](const Axis& a, const FontAxis& b) { return a.tag == b.tag && a.min == b.min && a.max == b.max; });
         if (!same) {

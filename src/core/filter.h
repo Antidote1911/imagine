@@ -49,6 +49,7 @@ struct FilterExact {
     // Réglée, elle remplace fn : les couches du document (RVB et alpha avec Rgb) entrelacées, alpha en dernier, format le leur
     std::function<void(std::vector<float>& px, PixelFormat format, int w, int h, int x0, int y0)> native{};
     bool wholeCover = false; // un pixel sélectionné, même à peine, prend le résultat entier (Antipoussière)
+    bool fadesColor = false; // en RVB, le long d'une sélection progressive, la couleur change moins que la luminosité (Réduction du bruit)
 };
 // Un filtre qui traite chaque couche seule : fn(px, w, h, x0, y0, first), first le numéro de la première des trois couches de
 // px (0, ou 3 pour l'encre noire). light : en CMJN, il reçoit la clarté (1 − encre), comme en RVB
@@ -100,8 +101,9 @@ void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool
 // exact : sans ranger les valeurs en 256 niveaux (couches 16 et 32 bits)
 void surfaceBlur(FloatImage& px, int w, int h, int radius, float threshold, bool exact = false);
 
-// Passe-haut : 0,5 + (pixel - flou gaussien de rayon radius)
-void highPass(FloatImage& px, int w, int h, float radius);
+// Passe-haut : 0,5 + (pixel - flou gaussien de rayon radius). middle remplace ce 0,5 pour la deuxième et la troisième couche : les
+// couches a et b d'un document Lab 16 bits sont neutres à 128/255 (PhotoCraft #30324)
+void highPass(FloatImage& px, int w, int h, float radius, float middle = 0.5f);
 // Minimum ou Maximum sur un carré (Conserver : Équerrage) ou un disque (Arrondi), couches à part
 void minMax(FloatImage& px, int w, int h, float radius, bool maximum, bool round);
 // Translation de dx, dy pixels dans l'image ; zones indéfinies : remplies de fill (transparent, ou la couleur
@@ -131,6 +133,7 @@ void spherize(FloatImage& px, int w, int h, Rect frame, float amount, SpherizeMo
 enum class RippleSize { Small, Medium, Large };
 // scale : ici et plus bas, px est l'image réduite d'autant (l'aperçu pendant un geste) et les longueurs du motif suivent
 void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size, float scale = 1); // Ondulation
+float rippleReach(float amount, RippleSize size); // le plus grand déplacement, en pixels
 enum class WaveType { Sine, Triangle, Square };
 struct WaveSpec {
     int generators = 5;
@@ -156,14 +159,16 @@ enum class DiffuseMode { Normal, DarkenOnly, LightenOnly, Anisotropic };
 // gris, PhotoCraft #29464) ; ailleurs, le voisin entier s'il est plus sombre ou plus clair
 void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed, bool byChannel);
 inline void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed) { diffuse(px, filterLuma(px), w, h, x0, y0, mode, seed, true); }
-// Courbes de niveau : lignes noires sur blanc là où chaque couche franchit le niveau (côté Inférieur ou Supérieur)
-void traceContour(FloatImage& px, int w, int h, float level, bool upper);
+// Courbes de niveau : lignes noires sur blanc là où chaque couche franchit le niveau. Inférieur les pose sur les pixels au niveau ou
+// au-dessus qui en touchent un plus bas, Supérieur sur ceux au niveau ou en dessous qui en touchent un plus haut ; en 8 bits, aussi
+// sur le blanc pur à côté d'un pixel plus sombre (PhotoCraft #32261, #32262). channels : couches tracées ; ink : clarté d'une encre
+void traceContour(FloatImage& px, int w, int h, float level, bool upper, SampleType sample = SampleType::U8, int channels = 3, bool ink = false);
+void traceContour(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, float level, bool upper); // sur les couches d'un document
 enum class WindMethod { Wind, Blast, Stagger };
-void wind(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed); // Soufflerie
-inline void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed)
-{
-    wind(px, filterLuma(px), w, h, x0, y0, method, fromRight, seed);
-}
+// Soufflerie : d'une image RVB, ou sur les couches d'un document. frame : le cadre de Décalage (la sélection), qui tourne des lignes
+// entières ; vide, px entier
+void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed, Rect frame = {});
+void wind(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed, Rect frame = {});
 
 // Filtre › Esthétiques › Peinture à l'huile (PhotoCraft, crates/algo/src/oil.rs) : lissage le long du champ de
 // directions du tenseur de structure (convolution intégrale de ligne), stries de poils, relief éclairé
@@ -291,7 +296,7 @@ struct SpinPin {
 };
 void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas = {}, GalleryTrace* trace = nullptr, const Strobe& strobe = {});
 // Flou de tracé : flou directionnel qui suit les tracés (tangentes pondérées par l'inverse de la distance), de
-// longueur Vitesse, diminuée vers la fin du tracé par Effilé (%)
+// longueur Vitesse ; Effilé (%) fait baisser la lumière de chaque traînée vers ses deux bouts
 struct BlurPath {
     std::vector<std::array<float, 2>> points{{0.2f, 0.5f}, {0.8f, 0.5f}};
     float speed = 50;

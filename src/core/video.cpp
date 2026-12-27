@@ -129,13 +129,12 @@ std::string nextName(const Document& doc, const std::string& base)
         if (std::string name = base + " " + std::to_string(n); !names.contains(name)) return name;
 }
 
-// Au-dessus du calque actif, ou en haut du groupe actif s'il est ouvert et sans verrou (PhotoCraft Place::AutoEditable).
-// beside : toujours au-dessus d'un groupe actif, à son niveau ; un plan de travail reçoit le calque (PhotoCraft #31253)
-void place(Document& doc, const std::string& name, VideoData v, bool beside)
+// Au-dessus du groupe actif, à son niveau. Un plan de travail reçoit le calque (PhotoCraft #31253, #30671).
+void place(Document& doc, const std::string& name, VideoData v)
 {
     const Layer* active = doc.activeLayer();
     int at;
-    if (active && active->group && (active->locks || (beside && !active->artboard))) {
+    if (active && active->group && (active->locks || !active->artboard)) {
         Layer l;
         l.name = name;
         doc.insertLayers({std::move(l)});
@@ -362,11 +361,11 @@ std::string addBlankVideoLayer(Document& doc, const std::string& baseName)
     const int n = doc.timeline ? std::max(1, doc.timeline->duration) : 1;
     if (n > kMaxTimelineFrames) return frameLimit();
     storeVideo(doc);
-    if (!doc.timeline) doc.timeline = Timeline::make(1, 30.f);
+    if (!doc.timeline) doc.timeline = Timeline::make(1, doc.width() == 1920 && doc.height() == 1080 ? 29.97f : 30.f); // PhotoCraft #30668
     VideoData v;
     v.frames.assign(static_cast<size_t>(n), blankFrame());
     v.fps = doc.timeline->fps;
-    place(doc, nextName(doc, baseName), std::move(v), false);
+    place(doc, nextName(doc, baseName), std::move(v));
     return {};
 }
 
@@ -390,7 +389,7 @@ std::string addVideoLayer(Document& doc, const Footage& footage, const std::stri
     v.path = path;
     if (doc.timeline) growDuration(*doc.timeline, n);
     else doc.timeline = Timeline::make(n, v.fps);
-    place(doc, nextName(doc, baseName), std::move(v), true);
+    place(doc, nextName(doc, baseName), std::move(v));
     return {};
 }
 

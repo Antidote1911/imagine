@@ -230,7 +230,8 @@ QRect MainWindow::dockHole()
 bool MainWindow::revealsEdge(int side) const
 {
     if (documents_->parentWidget() != this) return false;
-    if (side == 0 && !barsShown() && toolsWanted_) return true;
+    // En plein écran après Maj + Tab, le bord gauche ne rappelle les outils que s'ils y sont seuls (PhotoCraft #28305).
+    if (side == 0 && !barsShown() && toolsWanted_) return screenMode_ != 2 || !docksShown() || !hasColumns(true);
     return !docksShown() && hasColumns(side == 0);
 }
 

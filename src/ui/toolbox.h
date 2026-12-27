@@ -55,7 +55,7 @@ public:
     void refreshTips();
     static constexpr int kCardDelay = 1200; // ms d'immobilité avant la carte, plus long que pour un libellé (PhotoCraft #28434)
     QToolButton* extrasButton() const { return extras_; }
-    // Le bouton du groupe de cet outil, nul s'il n'est pas dans la barre ; front : il est l'outil montré du groupe
+    // Bouton du groupe ou « … » pour un outil supplémentaire. front indique si l'outil est visible sur le bouton.
     QToolButton* buttonOf(Tool tool, bool& front) const;
 
 signals:

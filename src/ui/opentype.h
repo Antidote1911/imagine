@@ -21,13 +21,24 @@ struct FontGlyph {
     char32_t ch = 0;
     uint8_t feature = 0; // 0 : le caractère lui-même ; sinon le rang de la fonction, de aalt à ss20
     uint16_t value = 0;  // rang de la variante parmi celles de la fonction, depuis 1
+    uint32_t unencoded = 0; // sans caractère : identifiant du glyphe dans cette face
     std::optional<img::GlyphAlternate> alternate() const;
 };
 
 class QRawFont;
+class QString;
+// Bornes des axes d'une face variable et coordonnées du style nommé, si la face le propose.
+struct FontAxisRange {
+    std::string tag;
+    float minimum, normal, maximum;
+    std::optional<float> instance;
+};
+std::vector<FontAxisRange> fontAxisRanges(const QRawFont& font, const QString& style);
+
 // Les caractères que wanted retient, dans l'ordre d'Unicode, chacun suivi de ses variantes (aalt, salt puis ss01 à ss20), chaque forme une
 // seule fois ; lu dans les tables de la police, sans rien mettre en forme
-std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool(char32_t)>& wanted);
+// « Police entière » ajoute les espaces ayant leur propre glyphe, puis les glyphes sans caractère, par identifiant.
+std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool(char32_t)>& wanted, bool entire = false);
 // Les variantes d'un seul caractère
 std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch);
 

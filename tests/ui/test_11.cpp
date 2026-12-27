@@ -1,5 +1,9 @@
 #include "common.h"
 
+#include <QAccessible>
+#include <QDockWidget>
+#include <QMainWindow>
+
 class UiTest11 : public UiTests {
     Q_OBJECT
 private slots:
@@ -2686,6 +2690,67 @@ private slots:
         QCOMPARE(tabs->count(), 4);
     }
 
+    // Échelle basée sur le contenu : Échap referme le menu, puis le volet éventuel, puis la boîte (PhotoCraft #30941).
+    void contentAwareScaleEscape()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->fill({192, 48, 32, 255}, img::FillOptions{}, QStringLiteral("Remplir"));
+        const int steps = s->history().count();
+        auto* layers = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QVERIFY(layers);
+        layers->setFocus();
+        QTRY_VERIFY(layers->hasFocus());
+        QAction* scale = w.command(QStringLiteral("edit.contentAwareScale"));
+        scale->trigger();
+        QVERIFY(canvas->isTransforming() && w.tools().transform.contentAware);
+        QTRY_VERIFY(canvas->hasFocus());
+        TransformState& t = w.tools().transform;
+        t.scaleX = 0.75;
+        auto* amount = w.findChild<QSpinBox*>(QStringLiteral("casAmount"));
+        QVERIFY(amount);
+        amount->setValue(60);
+        for (bool history : {false, true}) {
+            if (history) w.command(QStringLiteral("window.panel.history"))->trigger();
+            bool grey = false, closed = false;
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                    grey = std::ranges::none_of(menu->actions(), [](QAction* a) { return !a->isSeparator() && a->isEnabled(); });
+                    QTest::keyClick(menu, Qt::Key_Escape);
+                    closed = !menu->isVisible();
+                    if (!closed) menu->close(); // ne pas bloquer l'essai si Échap n'a pas fermé le menu
+                }
+            });
+            const QPoint at = canvas->fromDoc({50, 40}).toPoint();
+            QContextMenuEvent rightClick(QContextMenuEvent::Mouse, at, canvas->mapToGlobal(at));
+            QApplication::sendEvent(canvas, &rightClick);
+            QVERIFY(grey && closed);
+            QVERIFY(w.lastContextLabels_.contains(QStringLiteral("Inclinaison")));
+            QVERIFY(canvas->isTransforming() && t.contentAware);
+            QCOMPARE(t.scaleX, 0.75);
+            QCOMPARE(t.casAmount, 60.0);
+            QCOMPARE(bool(w.panelIcons()->flyout()), history);
+        }
+        QTRY_COMPARE(w.focusWidget(), canvas);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!w.panelIcons()->flyout() && canvas->isTransforming());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().count(), steps);
+        scale->trigger();
+        QVERIFY(canvas->isTransforming());
+        QTRY_COMPARE(w.focusWidget(), canvas);
+        QTest::keyClick(canvas, Qt::Key_Escape); // sans menu ni volet, la première touche suffit
+        QVERIFY(!canvas->isTransforming());
+        QCOMPARE(s->history().count(), steps);
+    }
+
     void contentAwareScale()
     {
         MainWindow w;
@@ -2907,6 +2972,21 @@ private slots:
         run("edit.pasteSpecial.pasteInPlace");
         QCOMPARE(bounds(s), ink);
         s->undo();
+        // Dans un document d'une autre taille : le milieu des pixels garde sa fraction ; à une autre résolution, sa place
+        // (PhotoCraft #29679)
+        {
+            CanvasWidget* home = w.currentCanvas();
+            const QSize from = s->docRect().size();
+            for (const double dpi : {72., 72.009, 300.}) {
+                Session* other = w.newDocument(from.width() * 2, from.height() / 2, false)->session();
+                other->doc().resolution = dpi;
+                run("edit.pasteSpecial.pasteInPlace");
+                const QPoint at(int((ink.x() + ink.width() / 2.) * 2 - ink.width() / 2.), int((ink.y() + ink.height() / 2.) / 2 - ink.height() / 2.));
+                QCOMPARE(bounds(other), dpi > 100 ? ink : QRect(at, ink.size()));
+                other->setUnsaved(false);
+            }
+            w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(home));
+        }
         select({0, 0, 10, 10});
         for (const char* command : {"edit.pasteSpecial.pasteInto", "edit.pasteSpecial.pasteOutside"}) {
             run(command);
@@ -3441,12 +3521,12 @@ private slots:
                     QVERIFY(action && !action->isEnabled());
                     action = w.findChild<QAction*>(QStringLiteral("filter.gallery.coloredPencil"));
                 }
-                if (m.mode == ColorMode::Rgb && m.sample == SampleType::F32 && (QLatin1String(f.id) == QLatin1String("filter.sharpen.sharpenEdges") || QLatin1String(f.id) == QLatin1String("filter.noise.despeckle"))) {
-                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30251, #30194
+                if (m.mode == ColorMode::Rgb && m.sample == SampleType::F32 && (QLatin1String(f.id) == QLatin1String("filter.sharpen.sharpenEdges") || QLatin1String(f.id) == QLatin1String("filter.noise.despeckle") || QLatin1String(f.id) == QLatin1String("filter.noise.reduceNoise"))) {
+                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30251, #30194, #31762
                     continue;
                 }
-                if (m.mode == ColorMode::Lab && QLatin1String(f.id) == QLatin1String("filter.stylize.solarize")) {
-                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30264
+                if (m.mode == ColorMode::Lab && (QLatin1String(f.id) == QLatin1String("filter.stylize.solarize") || QLatin1String(f.id) == QLatin1String("filter.render.differenceClouds"))) {
+                    QVERIFY(action && !action->isEnabled()); // PhotoCraft #30264, #30233
                     continue;
                 }
                 QVERIFY2(action && action->isEnabled(), f.id);
@@ -4403,6 +4483,139 @@ private slots:
         QVERIFY(panel->isVisible());
         QTest::mouseClick(panel->findChild<QToolButton*>(QStringLiteral("searchClose")), Qt::LeftButton);
         QVERIFY(!panel->isVisible());
+    }
+
+    void searchAccessibility()
+    {
+#if QT_CONFIG(accessibility)
+        QSettings().remove(QStringLiteral("prefs/searchQuickSelect"));
+        SearchPanel panel([] {
+            std::vector<SearchEntry> entries(3);
+            entries[0].title = QStringLiteral("Flou…");
+            entries[0].where = QStringLiteral("Filtre");
+            entries[0].shortcut = QStringLiteral("Ctrl+F");
+            entries[1].title = QStringLiteral("Flou radial");
+            entries[2].title = QStringLiteral("Flou de surface");
+            entries[2].enabled = false;
+            return entries;
+        });
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        panel.activateWindow();
+        auto* field = panel.findChild<QLineEdit*>(QStringLiteral("searchField"));
+        auto* list = panel.findChild<QListWidget*>(QStringLiteral("searchResults"));
+        field->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), field);
+        auto* input = QAccessible::queryAccessibleInterface(field);
+        auto* results = QAccessible::queryAccessibleInterface(list);
+        QVERIFY(input && results);
+        QCOMPARE(input->role(), QAccessible::EditableText);
+        QCOMPARE(input->text(QAccessible::Name), QStringLiteral("Rechercher des commandes"));
+        QCOMPARE(results->role(), QAccessible::List);
+        QCOMPARE(results->text(QAccessible::Name), QStringLiteral("Résultats de la recherche"));
+        // Qt peut utiliser le texte indicatif comme description quand il n'y a pas de résultats affichés.
+        const QString hint = input->text(QAccessible::Description);
+        panel.setQuery(QStringLiteral("flou"));
+        QCOMPARE(results->text(QAccessible::Description), QStringLiteral("3 résultats")); // sans la ligne « voir tous »
+        QCOMPARE(results->childCount(), 4);
+        auto* first = results->child(1);
+        QVERIFY(first);
+        QCOMPARE(first->text(QAccessible::Name), QStringLiteral("Flou"));
+        QCOMPARE(first->text(QAccessible::Description), QStringLiteral("Filtre, Ctrl+F"));
+        QTest::keyClick(field, Qt::Key_Down);
+        QCOMPARE(input->text(QAccessible::Description), QStringLiteral("3 résultats\nFlou, Filtre, Ctrl+F"));
+        QTest::keyClick(field, Qt::Key_Down);
+        QTest::keyClick(field, Qt::Key_Down); // le dernier résultat est grisé
+        QCOMPARE(input->text(QAccessible::Description), QStringLiteral("3 résultats\nFlou radial"));
+        QCOMPARE(QApplication::focusWidget(), field);
+        QTest::keyClick(field, Qt::Key_Escape);
+        QCOMPARE(input->text(QAccessible::Description), hint);
+        QCOMPARE(results->text(QAccessible::Description), QString());
+        panel.setQuery(QStringLiteral("radial"));
+        QCOMPARE(results->text(QAccessible::Description), QStringLiteral("1 résultat"));
+        panel.setQuery(QStringLiteral("introuvable"));
+        QCOMPARE(results->text(QAccessible::Description), QStringLiteral("Aucun résultat"));
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(input->text(QAccessible::Description), QStringLiteral("Aucun résultat"));
+#else
+        QSKIP("Qt sans accessibilité");
+#endif
+    }
+
+    void searchNarrowWindow()
+    {
+        // Même ancrage que dans l'éditeur, sans la largeur minimale de ses autres panneaux.
+        QMainWindow w;
+        w.setCentralWidget(new QWidget);
+        auto* dock = new QDockWidget(&w);
+        dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
+        dock->setTitleBarWidget(new QWidget);
+        auto* panel = new SearchPanel([] {
+            std::vector<SearchEntry> entries(1);
+            entries[0].title = QStringLiteral("Outil ") + QString(100, QLatin1Char('a'));
+            return entries;
+        });
+        dock->setWidget(panel);
+        w.addDockWidget(Qt::RightDockWidgetArea, dock);
+        w.resize(480, 360);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        panel->setQuery(QStringLiteral("outil"));
+        auto* field = panel->findChild<QLineEdit*>(QStringLiteral("searchField"));
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("searchResults"));
+        for (int width : {480, 920, 420, 800}) {
+            w.resize(width, 360);
+            QTRY_COMPARE(w.width(), width);
+            QTRY_COMPARE(panel->width(), std::min(width / 2, SearchPanel::kWidth));
+            QTRY_VERIFY(w.centralWidget()->width() >= width / 2 - 12);
+            for (QWidget* child : {static_cast<QWidget*>(field), static_cast<QWidget*>(list)}) {
+                QVERIFY(child->isVisible());
+                QVERIFY(panel->rect().contains(QRect(child->mapTo(panel, QPoint()), child->size())));
+            }
+        }
+        dock->hide();
+        w.resize(460, 360);
+        dock->show();
+        QTRY_COMPARE(panel->width(), 230);
+    }
+
+    void searchExtraToolPlace()
+    {
+        QSettings().remove(QStringLiteral("prefs/searchQuickSelect"));
+        QSettings().remove(QStringLiteral("prefs/searchLocationMarks"));
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(100, 80, true);
+        w.setTool(Tool::Move);
+        auto* bar = w.toolBox();
+        auto layout = ToolbarLayout::defaults();
+        for (auto& group : layout.groups) std::erase(group, Tool::Brush);
+        std::erase_if(layout.groups, [](const auto& group) { return group.empty(); });
+        layout.extras.push_back(Tool::Brush);
+        bar->setToolbarLayout(layout);
+        auto* more = bar->extrasButton();
+        bool front = true;
+        QCOMPARE(bar->buttonOf(Tool::Brush, front), more);
+        QVERIFY(!front);
+        w.command(QStringLiteral("edit.search"))->trigger();
+        auto* panel = w.findChild<SearchPanel*>();
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("searchResults"));
+        panel->setQuery(QStringLiteral("outil pinceau"));
+        QTRY_VERIFY(more->isVisible() && list->isVisible());
+        auto* brush = list->item(1);
+        QVERIFY(brush && brush->text().startsWith(toolName(Tool::Brush)));
+        emit list->itemEntered(brush);
+        auto* place = w.findChild<QLabel*>(QStringLiteral("searchPlace"));
+        QVERIFY(place && place->isVisible());
+        QCOMPARE(place->text(), QStringLiteral("%1 (Outils supplémentaires, bouton « … »)").arg(toolName(Tool::Brush)));
+        const QRect button(more->mapTo(&w, QPoint()), more->size());
+        QVERIFY(place->x() > button.right() && std::abs(place->geometry().center().y() - button.center().y()) <= 1);
+        QVERIFY(place->geometry().right() < panel->mapTo(&w, QPoint()).x());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualItemRect(brush).center());
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QVERIFY(!place->isVisible() && !panel->isVisible());
     }
 
     // Rechercher : panneaux et paramètres prédéfinis, choisis d'un clic comme dans leur panneau
@@ -6447,7 +6660,7 @@ private slots:
             for (const auto& [k, t] : of->history().layersAt(i)->front().pixels.tiles()) n += t->away != nullptr;
             return n;
         };
-        w.startScratch();
+        startTestScratch(w);
         ScratchDisk& disk = *w.scratch();
         const auto settle = [&] { QTRY_VERIFY_WITH_TIMEOUT(!disk.working(), 20000); };
         // Sous le plafond, rien ne change
@@ -6606,7 +6819,7 @@ private slots:
                 small.rlim_cur = 600000;
                 setrlimit(RLIMIT_FSIZE, &small);
             }
-            w.startScratch();
+            startTestScratch(w);
             ScratchDisk& disk = *w.scratch();
             disk.measure = [] { return img::MemorySample{1u << 30, 1u << 29, 1u << 30}; };
             disk.setCeiling(1u << 20);
@@ -6647,7 +6860,7 @@ private slots:
         s->doc().layer(0).smart.reset();
         s->doc().layer(0).pixels.clear();
         step(QStringLiteral("Vider"));
-        w.startScratch();
+        startTestScratch(w);
         ScratchDisk& disk = *w.scratch();
         disk.measure = [] { return img::MemorySample{1u << 30, 1u << 29, 1u << 30}; };
         disk.setCeiling(1u << 20);
@@ -6741,6 +6954,79 @@ private slots:
         QVERIFY(launchkeys::supported(QStringLiteral("xcb"), false) && launchkeys::supported(QStringLiteral("windows"), false));
         QVERIFY(!launchkeys::supported(QStringLiteral("xcb"), true) && !launchkeys::supported(QStringLiteral("wayland"), true));
         QVERIFY(!launchkeys::ctrlAltHeld()); // la plateforme des essais n'en sait rien
+        QVERIFY(!launchkeys::resetHeld());
+    }
+
+    // Au démarrage, seule une réponse Oui, sans autre instance, autorise la remise à zéro (PhotoCraft #29434).
+    void resetPreferencesAtStartup()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        using Session = launchkeys::PreferencesSession;
+        using Result = Session::Result;
+        // Comme au lancement d'Imagine, QSettings a besoin d'une organisation pour écrire sans erreur.
+        const QString organization = QCoreApplication::organizationName();
+        QCoreApplication::setOrganizationName(QStringLiteral("ImagineTests"));
+        const auto restore = qScopeGuard([&] { QCoreApplication::setOrganizationName(organization); });
+        QSettings settings;
+        const auto clean = qScopeGuard([&] { settings.clear(); });
+        settings.clear();
+        settings.setValue(QStringLiteral("prefs/historyStates"), 12);
+        settings.setValue(QStringLiteral("prefs/largeTabs"), false);
+        settings.setValue(QStringLiteral("files/recent"), QStringList{QStringLiteral("photo.png")});
+        settings.setValue(QStringLiteral("curves/presets"), QStringLiteral("Portrait"));
+        settings.sync();
+        QCOMPARE(settings.status(), QSettings::NoError);
+        {
+            Session first(dir.path()), second(dir.path());
+            QCOMPARE(first.start(false), Result::Ready);
+            QCOMPARE(second.start(false), Result::Ready);
+            Session refused(dir.path());
+            QCOMPARE(refused.start(true), Result::Busy);
+        }
+        for (bool yes : {false, true}) {
+            Session launch(dir.path());
+            bool asked = false;
+            QObject question;
+            QTimer::singleShot(0, &question, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                auto close = qScopeGuard([&] { box->reject(); });
+                QCOMPARE(box->objectName(), QStringLiteral("resetOnStartupConfirm"));
+                QCOMPARE(box->defaultButton(), box->button(QMessageBox::No));
+                QCOMPARE(settings.value(QStringLiteral("prefs/historyStates")).toInt(), 12);
+                asked = true;
+                box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+                close.dismiss();
+            });
+            QCOMPARE(launch.start(true), yes ? Result::Reset : Result::Ready);
+            QVERIFY(asked);
+            settings.sync();
+            QCOMPARE(settings.contains(QStringLiteral("prefs/historyStates")), !yes);
+            QCOMPARE(Preferences::load().largeTabs, yes);
+            QCOMPARE(settings.value(QStringLiteral("files/recent")).toStringList(), QStringList{QStringLiteral("photo.png")});
+            QCOMPARE(settings.value(QStringLiteral("curves/presets")).toString(), QStringLiteral("Portrait"));
+            Session refused(dir.path());
+            QCOMPARE(refused.start(true), Result::Busy);
+        }
+    }
+
+    void resetPreferencesArguments()
+    {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        auto env = QProcessEnvironment::systemEnvironment();
+        for (const char* key : {"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}) env.insert(QLatin1String(key), home.path());
+        for (const QString& option : {QStringLiteral("--control"), QStringLiteral("--capture"), QStringLiteral("--droplet")}) {
+            QProcess p;
+            p.setProcessEnvironment(env);
+            p.setWorkingDirectory(home.path());
+            p.start(QStringLiteral(IMAGINE_PROGRAM), {QStringLiteral("--reset-preferences"), option, QStringLiteral("0")});
+            QVERIFY(p.waitForFinished(15000));
+            QCOMPARE(p.exitCode(), 2);
+            const auto error = p.readAllStandardError();
+            QVERIFY2(error.contains("--reset-preferences") && error.contains(option.toUtf8()), error.constData());
+        }
     }
 
     // La table des disques de l'ordinateur (PhotoCraft #25980)

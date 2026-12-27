@@ -2222,12 +2222,21 @@ static std::vector<uint64_t> deletionNeighbours(const img::Document& doc, int ta
     return out;
 }
 
-void Session::removeLayer(bool withContent, bool toColors)
+bool Session::deletionLocked() const
+{
+    if (inQuickMask()) return false;
+    for (int i : doc_.selectedLayers())
+        for (int at = i; at >= 0; at = doc_.parentOf(at))
+            if (const img::Layer& l = doc_.layer(at); (l.locks & img::LockAll) && !l.artboard) return true;
+    return false;
+}
+
+void Session::removeLayer(bool withContent, bool toColors, bool byKey)
 {
     if (toColors) {
         const uint64_t from = history_.stateId(history_.index());
         const ChannelView view = channelView();
-        removeLayer(withContent);
+        removeLayer(withContent, false, byKey);
         if (history_.stateId(history_.index()) == from) return;
         keepView(from, view, true);
         targetColors();
@@ -2271,7 +2280,7 @@ void Session::removeLayer(bool withContent, bool toColors)
     img::dropUnbound(doc_, bound); // leurs variables partent avec eux, dans le même état
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(!groups ? tr("Supprimer le calque") : blocks.size() > 1 ? tr("Supprimer les calques")
+    commit(!groups || byKey ? tr("Supprimer le calque") : blocks.size() > 1 ? tr("Supprimer les calques")
            : board ? tr("Supprimer le plan de travail") : tr("Supprimer le groupe")); // PhotoCraft #30866
 }
 
@@ -4663,8 +4672,7 @@ bool Session::canAlign() const
 
 bool Session::canDistribute() const
 {
-    const std::vector<int> chosen = doc_.selectedLayers();
-    return chosen.size() >= 3 && std::ranges::none_of(chosen, [this](int i) { return doc_.layer(i).background; }); // PhotoCraft #30483
+    return img::canDistributeLayers(doc_, doc_.selectedLayers());
 }
 
 bool Session::alignLayers(int edge, QString* message)
@@ -5219,7 +5227,14 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
     const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
     // Dedans et dehors, le calque reste dans la zone de travail, comme avec Coller (PhotoCraft #29682)
     const bool boards = std::ranges::any_of(doc_.layers(), [](const img::Layer& l) { return bool(l.artboard); });
-    const QPoint topLeft = pastePosition(placement, layer, rgba.size(), docRect(), selection, into != 0, into != 0 && boards);
+    QPoint topLeft = pastePosition(placement, layer, rgba.size(), docRect(), selection, into != 0, into != 0 && boards);
+    // En place dans un document d'une autre taille : le milieu des pixels garde sa fraction de la largeur et de la hauteur,
+    // tronqué vers zéro comme dans l'application de référence (PhotoCraft #29679)
+    if (placement.inPlace && placement.origin && !placement.sameDocument && !boards && !placement.canvas.isEmpty() && placement.canvas != docRect().size())
+        if (const img::Rect ink = img::contentBounds(layer).translated(topLeft.x(), topLeft.y()); !ink.empty()) {
+            const auto shift = [](int at, int span, int from, int to) { return static_cast<int>((at + span / 2.0) * to / from - span / 2.0) - at; };
+            topLeft += QPoint(shift(ink.x, ink.w, placement.canvas.width(), doc_.width()), shift(ink.y, ink.h, placement.canvas.height(), doc_.height()));
+        }
     layer.x = topLeft.x();
     layer.y = topLeft.y();
     if (into != 0 && doc_.hasSelection()) {
@@ -5797,9 +5812,8 @@ bool Session::selectionFromPath(int index, double feather, bool antialias, img::
 {
     const img::Path* p = pathAt(index);
     if (!p || p->empty()) return false;
-    img::Mask shape = img::pathMask(pathPart(*p, subs), doc_.width(), doc_.height(), antialias);
     feather = std::clamp(feather, 0.0, 250.0); // un script ou une action peut en donner un autre (PhotoCraft #29296)
-    if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
+    img::Mask shape = img::featheredPathMask(pathPart(*p, subs), doc_.width(), doc_.height(), static_cast<float>(feather), antialias);
     // Sans sélection, rien à combiner : chaque opération sélectionne le tracé (#29296)
     const QString step = label.isEmpty() ? tr("Définir une sélection") : label;
     if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
@@ -6266,7 +6280,7 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
 // ---------------------------------------------------------------- dégradé déposé sur l'image
 
 namespace {
-// Premier nom libre « base n » parmi les calques du document (comme nextLayerName de mainwindow.cpp)
+// Premier nom libre « base n » parmi les calques du document (comme nextLayerName de mainwindowfilters.cpp)
 QString freeLayerName(const img::Document& doc, const QString& base)
 {
     int n = 1;
@@ -8539,7 +8553,7 @@ void Session::endSmartWarp(Floating f, std::string value)
     endSmartFilter();
 }
 
-std::optional<img::Rect> Session::bendPuppet(img::Layer& layer, const Floating& f, const img::PuppetWarp& w, img::Resample method)
+std::optional<img::Rect> Session::bendPuppet(img::Layer& layer, const Floating& f, const img::PuppetWarp& w, img::Resample method, std::optional<img::Mask>* follow)
 {
     layer = f.original;
     const img::PuppetSolution bent = w.isIdentity() ? img::PuppetSolution() : img::solvePuppet(f.source, w);
@@ -8551,9 +8565,10 @@ std::optional<img::Rect> Session::bendPuppet(img::Layer& layer, const Floating& 
         layer.y = moved.y;
         if (layer.vmask && layer.vmask->linked) img::bendPath(layer.vmask->path, img::puppetPointMap(bent.mesh, bent.deformed));
     } else {
-        // Les pixels sélectionnés seuls ; la sélection reste où elle est (PhotoCraft)
+        // Les pixels sélectionnés seuls
         img::clearPixels(layer, f.selection.bounds(), f.selection, true);
         img::compositeOver(layer, moved);
+        if (follow) *follow = img::selectionFromLayer(moved, f.selection.width(), f.selection.height());
     }
     // Le masque de fusion lié suit sous le maillage, posé sur la partie choisie s'il y en a une (PhotoCraft)
     if (layer.mask) layer.mask->eachLinked([&](img::LayerMask& one) { img::puppetWarpLayerMask(one, bent.mesh, bent.deformed, bent.order, method); });
@@ -8604,7 +8619,15 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
         endSmartWarp(std::move(f), std::move(value));
         return;
     }
-    endBent(f, [&](img::Layer& layer) { return bendPuppet(layer, f, w, method); }, tr("Déformation de la marionnette"));
+    // La sélection devient ce que couvrent les pixels déplacés, comme après un déplacement : sa part sur des pixels transparents s'en
+    // va. Elle reste quand une partie seule des couches change (PhotoCraft #31167)
+    std::optional<img::Mask> follow;
+    endBent(f, [&](img::Layer& layer) {
+        const auto moved = bendPuppet(layer, f, w, method, allColorsTargeted() ? &follow : nullptr);
+        if (follow && follow->empty()) doc_.clearSelection();
+        else if (follow) doc_.setSelection(std::move(*follow));
+        return moved;
+    }, tr("Déformation de la marionnette"));
 }
 
 void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& planes, img::Resample method)
@@ -9127,7 +9150,9 @@ bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
     if (into < 0) {
         img::AlphaChannel c;
         // Tel que tapé, espaces compris, jusqu'à 255 caractères (PhotoCraft #31820)
-        c.name = (name.trimmed().isEmpty() ? nextChannelName() : QString::fromStdU32String(name.toStdU32String().substr(0, 255))).toStdString();
+        // Un nom automatique tapé, « Alpha N », est remplacé par le suivant (PhotoCraft #31819)
+        const auto number = alphaNumber(name);
+        c.name = (name.trimmed().isEmpty() || (number && name == tr("Alpha %1").arg(*number)) ? nextChannelName() : QString::fromStdU32String(name.toStdU32String().substr(0, 255))).toStdString();
         c.plane = img::channelFromSelection(doc_.selection());
         insertChannel(std::move(c));
     } else {
@@ -9145,6 +9170,20 @@ bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
     return true;
 }
 
+// La vignette du calque charge sa transparence avant les masques de fusion. Un réglage ou un
+// remplissage couvre tout le document. Pour une forme, le tracé et le contour font partie du dessin.
+static img::Mask layerTransparency(const img::Document& doc, const img::Layer& layer)
+{
+    if (layer.shape) {
+        img::Layer drawn = layer;
+        img::rasterizeFill(drawn, doc.bounds());
+        img::rasterizeShapeStroke(drawn, doc.bounds());
+        return img::selectionFromLayer(drawn, doc.width(), doc.height());
+    }
+    if (!layer.hasPixels()) return img::Mask::all(doc.width(), doc.height());
+    return img::selectionFromLayer(layer, doc.width(), doc.height());
+}
+
 bool Session::loadSelection(SelectionSource source, int channel, bool invert, img::Mask::Op op)
 {
     img::Mask m;
@@ -9159,8 +9198,9 @@ bool Session::loadSelection(SelectionSource source, int channel, bool invert, im
         m = img::selectionFromColorChannel(doc_, channel);
         break;
     case SelectionSource::Transparency:
-        if (!l || !l->hasPixels()) return false;
-        m = img::selectionFromLayer(*l, doc_.width(), doc_.height());
+        if (!l) return false;
+        if (l->group && !l->artboard) return true; // rien à charger, sans interrompre une action (#17050)
+        m = layerTransparency(doc_, *l);
         break;
     case SelectionSource::LayerMask:
         if (!l || !l->mask) return false;
@@ -9168,11 +9208,21 @@ bool Session::loadSelection(SelectionSource source, int channel, bool invert, im
         break;
     }
     if (invert) m.invert();
-    // La même arithmétique qu'à l'enregistrement : recharger une luminosité sur elle-même la resserre
-    img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
-    result.combineScaled(m, op);
-    makeSelection(std::move(result), tr("Récupérer la sélection"));
+    applyLoadedSelection(std::move(m), op, tr("Récupérer la sélection"));
     return true;
+}
+
+// Sans sélection, même Soustraire et Intersection prennent toute la couche (PhotoCraft #19599).
+// Avec une sélection, les vignettes emploient la même arithmétique que la boîte Récupérer la sélection.
+void Session::applyLoadedSelection(img::Mask source, img::Mask::Op op, const QString& label)
+{
+    if (doc_.hasSelection() && op != img::Mask::Op::Replace) {
+        img::Mask result = doc_.selection();
+        result.combineScaled(source, op);
+        source = std::move(result);
+    }
+    if (source.empty() && !doc_.hasSelection()) noteStep(label); // même une couche noire laisse une étape (#18436)
+    else makeSelection(std::move(source), label);
 }
 
 bool Session::selectionFromColorChannel(int c, img::Mask::Op op)
@@ -9953,21 +10003,14 @@ void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op, int mask)
 {
     if (i < 0 || i >= doc_.layerCount()) return;
     const img::Layer& l = doc_.layer(i);
+    if (!fromMask && l.group && !l.artboard) return; // un dossier n'a pas de transparence à charger (#17050)
     const bool result = fromMask && mask == kAllMasks && l.mask;
     const img::LayerMask* from = !fromMask || result ? nullptr : maskAt(&doc_.layer(i), mask);
     if (fromMask && !from && !result) return;
     img::Mask m = result ? img::selectionFromMask(img::mergedMask(*l.mask, doc_.bounds()), doc_.width(), doc_.height())
                   : from ? img::selectionFromMask(*from, doc_.width(), doc_.height())
-                         : img::selectionFromLayer(l, doc_.width(), doc_.height());
-    if (op != img::Mask::Op::Replace) { // ajouter, soustraire, intersection avec la sélection en cours
-        combineSelection(m, op, tr("Récupérer la sélection"));
-        return;
-    }
-    if (m.empty()) {
-        deselect();
-        return;
-    }
-    makeSelection(std::move(m), tr("Récupérer la sélection"));
+                         : layerTransparency(doc_, l);
+    applyLoadedSelection(std::move(m), op, tr("Récupérer la sélection"));
 }
 
 void Session::selectFromVectorMask(int i, img::Mask::Op op)
@@ -9981,13 +10024,9 @@ void Session::selectFromVectorMask(int i, img::Mask::Op op)
     img::Mask m = img::Mask::fromBytes(doc_.width(), doc_.height(), v.data(), doc_.width());
     // Un masque sans tracé, même « Tout masquer », sélectionne toute la zone de travail ; combiné à une sélection, il garde
     // ses valeurs (PhotoCraft #31394)
-    if (shape.path.empty() && (op == img::Mask::Op::Replace || !doc_.hasSelection())) {
+    if (shape.path.empty() && (op == img::Mask::Op::Replace || !doc_.hasSelection()))
         m = img::Mask::rect(doc_.width(), doc_.height(), doc_.bounds());
-        op = img::Mask::Op::Replace;
-    }
-    if (op != img::Mask::Op::Replace) combineSelection(m, op, tr("Modification de la sélection"));
-    else if (m.empty()) deselect();
-    else setSelection(std::move(m), tr("Modification de la sélection"));
+    applyLoadedSelection(std::move(m), op, tr("Modification de la sélection"));
 }
 
 // ---------------------------------------------------------------- verrous
@@ -10725,7 +10764,11 @@ void Session::paintGlyphs(img::TextContent t, const QString& label)
         image = i;
         ++images;
     }
-    if (images != 1 || !doc_.shown(image) || doc_.layer(image).pixelsLocked()) return makeSelection(textMask(t, doc_.width(), doc_.height()), label);
+    if (images != 1 || !doc_.shown(image) || doc_.layer(image).pixelsLocked()) {
+        makeSelection(textMask(t, doc_.width(), doc_.height()), label);
+        emit refused(tr("Le texte a seulement été sélectionné. Pour le peindre, il faut un seul calque d’image, visible et déverrouillé."));
+        return;
+    }
     t.antialias = img::TextContent::AntiAlias::None;
     img::Layer glyphs;
     glyphs.text = std::make_shared<const img::TextContent>(std::move(t));
@@ -10736,10 +10779,14 @@ void Session::paintGlyphs(img::TextContent t, const QString& label)
     // Un masque pour chaque couleur du texte
     std::map<std::array<uint8_t, 3>, std::vector<uint8_t>> inks;
     const bool bitmap = doc_.color.format.mode == img::ColorMode::Bitmap;
+    const img::Mask* selection = doc_.hasSelection() ? &doc_.selection() : nullptr;
     for (size_t i = 0; i < w * h; ++i) {
         const uint8_t* p = &px[i * 4];
         if (p[3] < 128) continue;
         all[i] = 255;
+        // La sélection finale garde les lettres entières. Pour la peinture, le seuil évite
+        // de mélanger deux couleurs de la palette ou d'introduire du gris en Bitmap.
+        if (selection && selection->at(static_cast<int>(i % w), static_cast<int>(i / w)) < 128) continue;
         std::array<uint8_t, 3> c{};
         for (size_t k = 0; k < 3; ++k) c[k] = static_cast<uint8_t>(std::min(255, (p[k] * 255 + p[3] / 2) / p[3]));
         if (bitmap) c.fill(img::rgbToGray({c[0] / 255.f, c[1] / 255.f, c[2] / 255.f}) >= 0.5f ? 255 : 0);
@@ -10755,8 +10802,8 @@ void Session::paintGlyphs(img::TextContent t, const QString& label)
         std::optional<std::array<uint8_t, 3>> c = color;
         if (!bitmap && doc_.color.table && !doc_.color.table->colors.empty()) c = img::opaqueEntry(*doc_.color.table, color);
         if (!c) continue;
-        img::Mask area = img::Mask::fromBytes(doc_.width(), doc_.height(), mask.data(), static_cast<int>(w));
-        if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
+        const img::Mask area = img::Mask::fromBytes(doc_.width(), doc_.height(), mask.data(), static_cast<int>(w));
+        if (area.empty()) continue; // fillColor prendrait un masque vide pour toute l'image
         changed = changed.united(img::fillColor(target, doc_.bounds(), img::Rgba8{(*c)[0], (*c)[1], (*c)[2], 255}, area, options));
     }
     if (!changed.empty()) emit pixelsChanged(toQRect(changed));
@@ -11249,10 +11296,10 @@ void Session::resizeShape(int i, double width, double height)
         if (n.rect[2] >= 1 && n.rect[3] >= 1) editLiveShape(i, n);
         return;
     }
-    const auto cb = l.vmask->path.controlBounds();
+    const auto cb = l.vmask->path.curveBounds(); // la courbe, sans ses tangentes (PhotoCraft #33438)
     if (!cb || width < 1 || height < 1) return;
     const double w0 = (*cb)[2] - (*cb)[0], h0 = (*cb)[3] - (*cb)[1];
-    if (w0 <= 0 || h0 <= 0 || (std::abs(w0 - width) < 0.01 && std::abs(h0 - height) < 0.01)) return;
+    if (w0 <= 1e-6 || h0 <= 1e-6 || (std::abs(w0 - width) < 0.01 && std::abs(h0 - height) < 0.01)) return;
     const double sx = width / w0, sy = height / h0;
     const img::Affine m{sx, 0, 0, sy, (*cb)[0] - sx * (*cb)[0], (*cb)[1] - sy * (*cb)[1]};
     img::transformVectorMask(l, m);
@@ -11558,6 +11605,13 @@ void Session::previewAdjustment(const img::Adjustment& adj)
 
 void Session::previewFilter(const Filter& filter)
 {
+    if (allInks() && !capturing_ && !smartFilterPending()) {
+        auto inks = beginInkPreview();
+        img::Rect changed;
+        for (auto& ink : inks) changed = changed.united(filter(ink, doc_.bounds(), doc_.selection()));
+        showInkPreview(std::move(inks), changed);
+        return;
+    }
     if (!previewing()) diagnostics::record("filter.preview", this);
     if (capturing_) {
         captured_ = filter;
@@ -11565,27 +11619,39 @@ void Session::previewFilter(const Filter& filter)
     }
     if (smartFilterPreview(filter)) return;
     if (!canAdjust()) return;
-    if (allInks()) {
-        // Un aperçu de toutes les encres : chacune repart de ses pixels d'avant
-        const img::Rect shown = preview_ ? preview_->shown : img::Rect{};
-        if (preview_) restoreInks();
-        else {
-            preview_ = Preview{paintTarget()->pixels, {}};
-            for (const img::AlphaChannel& c : doc_.channels) inksBefore_.push_back(c.plane.pixels);
-        }
-        img::Rect changed;
-        eachInk([&] {
-            changed = changed.united(filter(*paintTarget(), doc_.bounds(), doc_.selection()));
-            return true;
-        });
-        emit pixelsChanged(toQRect(shown.united(changed)));
-        preview_->shown = changed;
-        return;
-    }
     img::Plane& target = *paintTarget();
     if (!preview_) preview_ = Preview{target.pixels, {}};
     else target.pixels = preview_->pixels; // repart des pixels d'avant (tuiles partagées : sans copie)
     const img::Rect changed = filter(target, doc_.bounds(), doc_.selection());
+    emit pixelsChanged(toQRect(preview_->shown.united(changed)));
+    preview_->shown = changed;
+}
+
+std::vector<img::Plane> Session::beginInkPreview()
+{
+    if (capturing_ || smartFilterPending() || !allInks() || !canAdjust()) return {};
+    if (!preview_) {
+        diagnostics::record("filter.preview", this);
+        preview_ = Preview{paintTarget()->pixels, {}};
+        for (const auto& c : doc_.channels) inksBefore_.push_back(c.plane.pixels);
+    }
+    if (inksBefore_.size() != doc_.channels.size()) return {};
+    std::vector<img::Plane> inks;
+    for (size_t k = 0; k < doc_.channels.size(); ++k) {
+        const auto& c = doc_.channels[k];
+        if (!c.spot) continue;
+        inks.push_back({c.plane.x, c.plane.y, inksBefore_[k]});
+        inks.back().pixels.setColor(img::coverageColor(doc_.color.format.sample));
+    }
+    return inks;
+}
+
+void Session::showInkPreview(std::vector<img::Plane> inks, const img::Rect& changed)
+{
+    if (!preview_ || !allInks() || inksBefore_.size() != doc_.channels.size() || int(inks.size()) != inkCount()) return;
+    size_t i = 0;
+    for (auto& c : doc_.channels)
+        if (c.spot) c.plane.pixels = std::move(inks[i++].pixels);
     emit pixelsChanged(toQRect(preview_->shown.united(changed)));
     preview_->shown = changed;
 }
@@ -11736,9 +11802,36 @@ void Session::setSelectedBlend(img::BlendMode mode)
         changed = true;
     }
     if (!changed) return;
+    const QString label = tr("Mode de fusion");
+    if (floating_ && !floating_->outline && !floating_->ofPath()) {
+        // Pendant une transformation, les pixels déplacés sont retirés de la pile, ou les calques masqués.
+        // Garder le mode sur les originaux et enregistrer ceux-ci, sans déplacer ni fermer la boîte.
+        Floating& f = *floating_;
+        f.inPlace = true; // l'aperçu doit maintenant se fondre dans les calques de dessous
+        // Remettre ensuite uniquement les pixels retirés ou les calques masqués. Les autres calques gardent
+        // les modifications propagées par « Lier par propriété » pendant la validation.
+        if (f.members.empty()) {
+            img::Layer& l = doc_.layer(f.layer);
+            f.original.blend = l.blend;
+            if (!l.background) unlockBackground(f.original);
+            if (!placement_) { // le placement d'une image attend toujours sa validation
+                img::Layer rest = std::exchange(l, f.original);
+                commit(label);
+                f.original = std::exchange(doc_.layer(f.layer), std::move(rest));
+            }
+        } else {
+            for (size_t k = 0; k < f.members.size(); ++k) doc_.layer(f.members[k]).visible = f.originals[k].visible;
+            if (!placement_) commit(label);
+            f.original = doc_.layer(f.layer);
+            for (size_t k = 0; k < f.members.size(); ++k) {
+                img::Layer& l = doc_.layer(f.members[k]);
+                f.originals[k] = l;
+                l.visible = false;
+            }
+        }
+    } else commit(label);
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(tr("Mode de fusion"));
 }
 
 void Session::setSelectedOpacity(int percent)

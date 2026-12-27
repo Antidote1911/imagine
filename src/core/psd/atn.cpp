@@ -2495,7 +2495,8 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         return Event{"ASty", "applyStyle", "Apply Style", std::move(Descriptor().with("null", nameRef("Styl", o.text)).with("T   ", targetRef("Lyr ")))};
     case K::SelectAndMask: {
         const auto s = selectAndMask(o);
-        if (!s) return std::nullopt;
+        // Aucun des deux évènements de Photoshop ne garde la cible explicite ni les gestes de l'espace de travail.
+        if (!s || s->targetMask || !s->strokes.empty() || !s->edits.empty()) return std::nullopt;
         // L'ancien évènement n'a pas Échantillonner tous les calques
         const auto& keys = kRefineKeys[s->allLayers];
         const auto px = [](double v) { return Value::unit("#Pxl", v); };
@@ -3292,13 +3293,28 @@ static std::optional<std::vector<double>> numbersOf(const std::string& text)
 Op selectAndMaskOp(const SelectAndMask& s)
 {
     const RefineParams& p = s.params;
-    return {.kind = Op::Kind::SelectAndMask, .text = numbersText({p.radius, p.smooth, p.feather, p.contrast, p.shiftEdge, s.amount, double(p.smartRadius), double(s.decontaminate), double(s.allLayers), double(s.output)})};
+    std::vector<double> n{p.radius, p.smooth, p.feather, p.contrast, p.shiftEdge, s.amount, double(p.smartRadius), double(s.decontaminate), double(s.allLayers), double(s.output)};
+    // Après les dix réglages habituels, chaque geste porte son outil (−1 pour le pinceau de contour) et ses points.
+    const auto points = [&](const std::vector<PointF>& line) {
+        n.push_back(double(line.size()));
+        for (const PointF& pt : line) n.insert(n.end(), {pt.x, pt.y});
+    };
+    for (const EdgeStroke& stroke : s.strokes) {
+        n.insert(n.end(), {-1, stroke.size, double(stroke.add)});
+        points(stroke.points);
+    }
+    for (const SelectionEdit& e : s.edits) {
+        n.insert(n.end(), {double(e.tool), e.size, double(e.add), e.hardness, double(e.sampleAllLayers), double(e.objectRect),
+                           double(e.rect.x), double(e.rect.y), double(e.rect.w), double(e.rect.h), double(e.subjectMode)});
+        points(e.points);
+    }
+    return {.kind = Op::Kind::SelectAndMask, .v = {double(s.targetMask)}, .text = numbersText(n)};
 }
 
 std::optional<SelectAndMask> selectAndMask(const Op& o)
 {
     const auto n = numbersOf(o.text);
-    if (o.kind != Op::Kind::SelectAndMask || !n || n->size() != 10) return std::nullopt;
+    if (o.kind != Op::Kind::SelectAndMask || !n || n->size() < 10) return std::nullopt;
     const auto at = [&](size_t k, double lo, double hi) { return static_cast<float>(std::clamp((*n)[k], lo, hi)); };
     SelectAndMask s;
     s.params = {.radius = at(0, 0, 250), .smartRadius = (*n)[6] != 0, .smooth = at(1, 0, 100), .feather = at(2, 0, 1000), .contrast = at(3, 0, 100), .shiftEdge = at(4, -100, 100)};
@@ -3306,6 +3322,35 @@ std::optional<SelectAndMask> selectAndMask(const Op& o)
     s.decontaminate = (*n)[7] != 0;
     s.allLayers = (*n)[8] != 0;
     s.output = static_cast<int>(at(9, -1, 5));
+    s.targetMask = o.v[0] != 0;
+    for (size_t i = 10; i < n->size();) {
+        const double tool = (*n)[i];
+        const bool stroke = tool == -1;
+        const size_t count = i + (stroke ? 3 : 11);
+        if (count >= n->size() || tool < -1 || tool > double(SelectionEdit::Tool::Invert) || tool != std::floor(tool)) return std::nullopt;
+        const double len = (*n)[count];
+        if (len < 0 || len != std::floor(len) || len > double((n->size() - count - 1) / 2)) return std::nullopt;
+        std::vector<PointF> points(static_cast<size_t>(len));
+        size_t k = count + 1;
+        for (PointF& pt : points) {
+            if (std::abs((*n)[k]) > (1 << 20) || std::abs((*n)[k + 1]) > (1 << 20)) return std::nullopt;
+            pt = {float((*n)[k]), float((*n)[k + 1])};
+            k += 2;
+        }
+        const float size = at(i + 1, 1, 5000);
+        const bool add = (*n)[i + 2] != 0;
+        if (stroke) {
+            s.strokes.push_back({std::move(points), size, add});
+        } else {
+            const double mode = (*n)[i + 10];
+            if (mode < 0 || mode > double(SelectionEdit::SubjectMode::Subtract) || mode != std::floor(mode)) return std::nullopt;
+            const auto coord = [&](size_t j) { return static_cast<int>(at(i + j, -(1 << 20), 1 << 20)); };
+            s.edits.push_back({.tool = static_cast<SelectionEdit::Tool>(tool), .points = std::move(points), .size = size, .hardness = at(i + 3, 0, 100),
+                               .add = add, .sampleAllLayers = (*n)[i + 4] != 0, .objectRect = (*n)[i + 5] != 0, .rect = {coord(6), coord(7), coord(8), coord(9)},
+                               .subjectMode = static_cast<SelectionEdit::SubjectMode>(mode)});
+        }
+        i = k;
+    }
     return s;
 }
 

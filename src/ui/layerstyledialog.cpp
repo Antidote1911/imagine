@@ -9,6 +9,7 @@
 #include "gradienteditor.h"
 #include "gradientpicker.h"
 #include "imagepick.h"
+#include "icons.h"
 #include "patternpicker.h"
 #include "stylepicker.h"
 
@@ -30,6 +31,7 @@
 #include <QSignalBlocker>
 #include <QWheelEvent>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -92,8 +94,7 @@ QIcon swatchIcon(const QColor& c)
     return QIcon(pm);
 }
 
-// Dégradés prédéfinis aplatis (le premier plan noir, l'arrière-plan blanc)
-
+// Même ordre que dans la bibliothèque de motifs.
 std::vector<const img::Pattern*> flatPatterns()
 {
     std::vector<const img::Pattern*> v;
@@ -1098,24 +1099,84 @@ void LayerStyleDialog::buildPages()
         });
         return b;
     };
-    const auto patternRow = [this, edited](QGridLayout* g) {
+    const auto patternRow = [this, edited](QGridLayout* g, bool overlay = false) {
         const int row = g->rowCount();
         auto* c = new QComboBox;
         c->setIconSize({24, 24});
         c->setObjectName(QStringLiteral("effectPattern"));
-        for (const img::Pattern* p : flatPatterns()) c->addItem(patternIcon(*p, {24, 24}), QString::fromStdString(p->name));
         g->addWidget(new QLabel(tr("Motif :")), row, 0);
         g->addWidget(c, row, 1);
         connect(c, &QComboBox::currentIndexChanged, this, [edited](int i) {
             const auto all = flatPatterns();
             if (i >= 0 && i < static_cast<int>(all.size())) edited([&](Effect& e) { e.pattern = *all[static_cast<size_t>(i)]; });
         });
-        loaders_.push_back([this, c] {
-            Effect* e = current();
+        // Un même nom peut désigner deux motifs. Celui du calque peut aussi avoir changé de nom dans la bibliothèque.
+        const auto select = [this, c] {
+            const Effect* e = current();
             if (!e) return;
-            const int i = c->findText(QString::fromStdString(e->pattern.name));
+            const QSignalBlocker block(c);
+            if (c->count() && !c->itemData(c->count() - 1).isValid()) c->removeItem(c->count() - 1);
+            int i = e->pattern.id.empty() ? c->findText(QString::fromStdString(e->pattern.name)) : c->findData(QString::fromStdString(e->pattern.id));
+            if (i < 0 && e->pattern.valid()) {
+                // Le calque conserve sa propre copie quand le motif disparaît de la bibliothèque.
+                i = c->count();
+                c->addItem(patternIcon(e->pattern, c->iconSize()), QString::fromStdString(e->pattern.name));
+            }
             c->setCurrentIndex(i);
+        };
+        const auto refill = [c, select] {
+            const QSignalBlocker block(c);
+            c->clear();
+            for (const img::Pattern* p : flatPatterns()) c->addItem(patternIcon(*p, c->iconSize()), QString::fromStdString(p->name), QString::fromStdString(p->id));
+            select();
+        };
+        refill();
+        connect(&PatternLibrary::instance(), &PatternLibrary::changed, c, refill);
+        loaders_.push_back(select);
+        if (!overlay) return;
+
+        auto* gear = new QToolButton;
+        gear->setIcon(icons::get(QStringLiteral("settings")));
+        gear->setToolTip(tr("Options du motif"));
+        gear->setPopupMode(QToolButton::InstantPopup);
+        g->addWidget(gear, row, 2);
+        auto* menu = new QMenu(gear);
+        gear->setMenu(menu);
+        auto* remove = menu->addAction(tr("Supprimer le motif…"), this, [this, c] {
+            const auto all = flatPatterns();
+            const int index = c->currentIndex();
+            if (!showsPattern() || index < 0 || index >= static_cast<int>(all.size())) return;
+            const img::Pattern chosen = *all[static_cast<size_t>(index)];
+            QMessageBox ask(QMessageBox::Warning, tr("Supprimer le motif"), tr("Supprimer le motif « %1 » ?").arg(QString::fromStdString(chosen.name)),
+                            QMessageBox::Ok | QMessageBox::Cancel, this);
+            ask.setTextFormat(Qt::PlainText);
+            ask.setDefaultButton(QMessageBox::Ok);
+            connect(this, &QDialog::finished, &ask, &QDialog::reject);
+            if (ask.exec() != QMessageBox::Ok) return;
+            // Une autre fenêtre a pu modifier la bibliothèque pendant la question. Ne jamais effacer le remplaçant.
+            const auto now = flatPatterns();
+            const auto it = std::ranges::find_if(now, [&](const img::Pattern* p) {
+                return p->id == chosen.id && p->name == chosen.name && p->width == chosen.width && p->height == chosen.height &&
+                       p->rgba == chosen.rgba && p->exact == chosen.exact && p->table == chosen.table;
+            });
+            if (it == now.end()) {
+                QMessageBox::warning(this, tr("Supprimer le motif"), tr("Le motif a changé. Sélectionnez-le à nouveau pour le supprimer."));
+                return;
+            }
+            const bool embedded = std::ranges::any_of(start_.style.items, [&](const Effect& original) {
+                return original.kind == FxKind::PatternOverlay && original.pattern.id == chosen.id;
+            });
+            const bool replace = !embedded && showsPattern() && c->currentData().toString().toStdString() == chosen.id;
+            PatternLibrary::instance().remove(static_cast<int>(it - now.begin()));
+            if (replace) {
+                const auto left = flatPatterns();
+                current()->pattern = left.empty() ? img::Pattern{} : *left.front();
+                loadPage();
+                changed();
+            }
         });
+        remove->setObjectName(QStringLiteral("overlayPatternDelete"));
+        connect(menu, &QMenu::aboutToShow, menu, [c, remove] { remove->setEnabled(c->currentData().isValid()); });
     };
     const auto gradientMethod = [&](QGridLayout* g, const char* name) {
         // Méthode, dans l'ordre de la liste de Photoshop
@@ -1622,7 +1683,7 @@ void LayerStyleDialog::buildPages()
         QGridLayout* g = group(v, tr("Motif"));
         modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
         slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
-        patternRow(g);
+        patternRow(g, true);
         slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.patternAngle; }, 1, "overlayAngle");
         slider(g, tr("Échelle :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.patternScale; }, 0.01);
         auto* link = new QCheckBox(tr("Lier au calque"));

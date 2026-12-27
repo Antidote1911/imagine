@@ -1115,8 +1115,8 @@ double CanvasWidget::shadowAlpha(const QRectF& document, double x, double y)
     return kShadowStrength * g(x, box.left(), box.right()) * g(y, box.top(), box.bottom());
 }
 
-// Ombre du repli logiciel : une colonne et une ligne de profils, multipliées sur la bande autour de l'image
-static void paintShadow(QPainter& p, const QRectF& document, const QRect& exposed)
+// Ombre du document ou d'un plan de travail : une colonne et une ligne de profils, multipliées autour de l'image
+void CanvasWidget::paintShadow(QPainter& p, const QRectF& document, const QRect& exposed)
 {
     const double reach = CanvasWidget::kShadowReach;
     const QRect band = document.translated(0, CanvasWidget::kShadowOffset).adjusted(-reach, -reach, reach, reach).toAlignedRect().intersected(exposed);
@@ -1553,7 +1553,7 @@ void CanvasWidget::setSelectionPreview(const QImage& overlay)
 
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture)
 {
-    paintArtboardPasteboard(p);
+    paintArtboardPasteboard(p, exposed);
     if (border_ == Border::Line && !picture.document.isEmpty() && !hasArtboardPasteboard()) paintBorderLine(p, picture.document);
     if (isTransforming()) {
         paintTransform(p);
@@ -2590,6 +2590,12 @@ QString CanvasWidget::infoHint() const
         if (ctrl && !magnetic_) return move();
         if (shift && !alt && !ctrl) return tr("Maj ajoute à la sélection. Une fois le bouton relâché, Maj contraint le segment droit.");
         return tr("Cliquez pour poser le premier point d’ancrage. Maj, Alt et Ctrl donnent accès à d’autres options.");
+    case Tool::Hand: // Comme pour le Zoom, l'indication de l'appui reste le temps du geste (PhotoCraft #28541)
+        if (drag_ == Drag::Zoom || drag_ == Drag::Pan) return zoomPressHint_;
+        if (!overImage) return {};
+        if (alt) return zoom_ > minZoom() ? tr("Zoom arrière") : QString();
+        if (ctrl) return zoom_ < kMaxZoom ? tr("Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.") : QString();
+        return tr("Faites glisser pour déplacer la vue dans toutes les directions. Alt et Ctrl donnent accès à d’autres options.");
     case Tool::Zoom: {
         if (drag_ == Drag::Zoom || drag_ == Drag::Pan) return zoomPressHint_;
         if (ctrl && (!spaceDown_ || alt)) return {};
@@ -3986,7 +3992,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (drag_ != Drag::None) return;
     emit canvasPressed();
     lastPos_ = pos;
-    if (tools_->tool == Tool::Zoom) zoomPressHint_ = infoHint();
+    if (tools_->tool == Tool::Zoom || tools_->tool == Tool::Hand) zoomPressHint_ = infoHint();
     const auto finder = qScopeGuard([this] {
         syncObjectFinder();
         // Le geste commencé a son propre curseur : pointe de flèche de Déplacement, signe gardé d'une sélection
@@ -4271,8 +4277,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             const bool rounded = tools_->tool == Tool::EllipseShape || tools_->tool == Tool::Line;
             // Maj seule, Ellipse et Trait : un calque masqué ou entièrement verrouillé ne prend rien (PhotoCraft #33970)
             const bool skips = rounded && shift && !alt && l && (!l->visible || (l->locks & img::LockAll));
-            if (tools_->shape.mode == ToolState::ShapeMode::Path && rounded && shift != alt && !(mods & Qt::ControlModifier))
-                shapePressOp_ = shift ? img::PathOp::Combine : img::PathOp::Subtract; // en mode Tracé, ces deux outils seulement (PhotoCraft #33961)
+            if (tools_->shape.mode == ToolState::ShapeMode::Path && (rounded || tools_->tool == Tool::CustomShape) && shift != alt && !(mods & Qt::ControlModifier))
+                shapePressOp_ = shift ? img::PathOp::Combine : img::PathOp::Subtract; // en mode Tracé, ces outils seulement (PhotoCraft #33961, #33423)
             if (tools_->shape.mode == ToolState::ShapeMode::Shape && l && l->shape && !inverted && !skips && selected == 1 && !(mods & Qt::ControlModifier) && (shift || alt))
                 shapePressOp_ = shift && alt ? img::PathOp::Intersect : shift ? img::PathOp::Combine : img::PathOp::Subtract;
         }
@@ -4486,11 +4492,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit refused(why);
         return;
     }
-    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication un
-    // calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517,
-    // #33251, #33264)
-    if ((eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp) && session_->alphaTarget() < 0 && !session_->editingFilterMask() &&
-        session_->doc().selectedLayers().size() > 1) {
+    // Plusieurs calques choisis ne donnent ni au Pinceau, ni à la Gomme, ni à la Gomme d'arrière-plan, ni au Tampon de duplication, ni à
+    // Densité − ni à la Goutte d'eau un calque à peindre ; une couche alpha, le mode Masque et un masque filtrant se peignent quand même (PhotoCraft #31937, #28517, #33251, #33264, #33526, #33407)
+    const bool several = session_->alphaTarget() < 0 && !session_->editingFilterMask() && session_->doc().selectedLayers().size() > 1;
+    if (several && (eraserTip || tools_->tool == Tool::Brush || tools_->tool == Tool::Eraser || tools_->tool == Tool::BackgroundEraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge || tools_->tool == Tool::Blur)) {
         refuse(eraserTip ? Tool::Eraser : tools_->tool, Refusal::Several);
         return;
     }
@@ -4537,6 +4542,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if ((tools_->painting() || fills) && !removes && session_->editingDynamicMask()) return emit brushRasterizationRequested(); // le convertir en masque peint ?
     if ((tools_->painting() || fills) && (removes ? layer->pixelsLocked() : session_->targetLocked()) && (eraserTip || !brushesNewLayer())) {
         refuse(tools_->tool, Refusal::Locked);
+        return;
+    }
+    // La Forme d'historique dit d'abord ce qui vaut pour le calque actif (PhotoCraft #33975)
+    if (several && tools_->tool == Tool::HistoryBrush) {
+        refuse(tools_->tool, Refusal::Several);
         return;
     }
     if (tools_->tool == Tool::RedEye) {
@@ -4606,7 +4616,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             const QScopedValueRollback<img::PenPose> pose(pose_);
             pose_.tiltX = from.tiltX;
             pose_.tiltY = from.tiltY;
-            pointerPress(fromDoc(from.at), from.pressure, button, mods & ~Qt::ShiftModifier, eraserTip);
+            const bool erases = (eraserTip || tools_->tool == Tool::Eraser) && !takesHistory(mods, eraserTip);
+            pointerPress(fromDoc(from.at), erases ? from.tapEnd.value_or(from.pressure) : from.pressure, button, mods & ~Qt::ShiftModifier, eraserTip);
         }
         lastPos_ = pos;
         if (drag_ != Drag::Paint) {
@@ -4641,7 +4652,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (const img::Plane* target = session_->paintTarget(); target && pose_.pen && !connecting_ && tools_->tool != Tool::ArtHistoryBrush &&
                                                             !(eraserTip ? tools_->eraser : tools_->activeBrush()).buildUp)
         tap = PenTap{place, pressure, pressure, mods, eraserTip, pose_, target->pixels,
-                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, {}};
+                     tools_->tool == Tool::MixerBrush ? std::optional(tools_->mixerState) : std::nullopt, {}, {}, {}};
+    if (tap) tap->clock.start(), tap->read(pressure);
     if (tap) session_->onJointAlpha([&] { tap->joint.emplace(session_->alphaTarget(), session_->paintTarget()->pixels); });
     inkReplay_ = session_->allInks();
     if (inkReplay_ && tap) session_->otherInks([&] { tap->joint.emplace(session_->alphaTarget(), session_->paintTarget()->pixels); });
@@ -4686,6 +4698,11 @@ PaintPlan CanvasWidget::retouchPlan(const img::Layer& layer, Qt::KeyboardModifie
         rs.singleChannel = true;
         rs.ink = session_->spotTarget() && (rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Burn);
     }
+    rs.toneTarget = session_->alphaTarget() >= 0 ? (session_->spotTarget() ? img::ToneTarget::Other : img::ToneTarget::Alpha)
+                    : session_->editingFilterMask() ? img::ToneTarget::Other
+                    : session_->editingMask()       ? img::ToneTarget::LayerMask
+                    : session_->doc().color.format.mode == img::ColorMode::Rgb && std::popcount(unsigned(session_->colorTarget())) == 1 ? img::ToneTarget::OneChannel
+                                                                                                                              : img::ToneTarget::Pixels;
     rs.someChannels = rs.kind == img::RetouchKind::Dodge && !session_->grayTarget() && !session_->allColorsTargeted();
     plan.brush = own.brush;
     plan.keepAlpha = tool != Tool::BackgroundEraser && !session_->grayTarget() && layer.transparencyLocked();
@@ -5312,7 +5329,11 @@ void CanvasWidget::commitFrame(const img::Path& outline)
     // remplissage, hors Arrière-plan et calque déjà pris dans un cadre) ; sinon le cadre est vide (PhotoCraft)
     int content = -1;
     const int a = d.active();
-    if (const img::Layer* l = d.activeLayer(); l && !l->group && !l->adjustment && !l->filterLayer && !l->background && img::frameOf(d, a) < 0 && !l->pixelsLocked()) {
+    // Pixels et objets dynamiques : seuls Tout verrouiller et un groupe à la position verrouillée les laissent dehors (#33938)
+    const auto kept = [](const img::Layer& l) {
+        return l.hasPixels() || l.smart ? (l.allLocks() & img::LockAll) || (l.groupLocks & img::LockPosition) : l.pixelsLocked();
+    };
+    if (const img::Layer* l = d.activeLayer(); l && !l->group && !l->adjustment && !l->filterLayer && !l->background && img::frameOf(d, a) < 0 && !kept(*l)) {
         const auto cb = outline.controlBounds();
         if (cb) {
             const img::Rect box{static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),
@@ -6107,6 +6128,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (penTap_) {
             // Un stylet tremble toujours un peu : le trait part au quart de pixel, comme dans PhotoCraft
             penTap_->peak = std::max(penTap_->peak, pressure);
+            penTap_->read(pressure);
             if ((d - strokeLast_).manhattanLength() <= 0.25) break;
             penTap_.reset();
         }
@@ -7190,7 +7212,8 @@ void CanvasWidget::finishLasso()
     }
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
     recordPolygon(outline);
-    if (tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
+    // Le Lasso le dit avec ou sans contour progressif (PhotoCraft #34064)
+    if (tools_->tool == Tool::Lasso || tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
 }
 
 img::DraftKeys CanvasWidget::draftKeysOf(Qt::KeyboardModifiers mods) { return {bool(mods & Qt::ShiftModifier), bool(mods & Qt::AltModifier)}; }
@@ -10101,11 +10124,31 @@ void CanvasWidget::cancelStroke()
 void CanvasWidget::penStrokeEnd(QPointF pos, Qt::KeyboardModifiers mods)
 {
     double pressure = pressure_;
-    if (const auto tap = std::exchange(penTap_, std::nullopt)) {
+    const auto tap = std::exchange(penTap_, std::nullopt);
+    if (tap) {
         pressure = tap->peak;
         if (tap->peak > tap->pressure) repaintTap(*tap);
     }
+    const bool still = tap && (toDoc(pos) - strokeLast_).manhattanLength() <= 0.25;
     if (drag_ == Drag::Paint && toDoc(pos) != strokeLast_) pointerMove(pos, pressure, mods);
+    if (still && strokeEnd_) strokeEnd_->tapEnd = tap->settled();
+}
+
+void CanvasWidget::PenTap::read(double p)
+{
+    const qint64 now = clock.elapsed();
+    recent.emplace_back(now, p);
+    const auto kept = std::ranges::find_if(recent, [now](const auto& r) { return r.first > now - 100; });
+    if (kept - recent.begin() > 1) recent.erase(recent.begin(), kept - 1);
+}
+
+double CanvasWidget::PenTap::settled() const
+{
+    const qint64 since = clock.elapsed() - 100;
+    double best = 0;
+    for (size_t i = 0; i < recent.size(); ++i)
+        if (i + 1 == recent.size() || recent[i + 1].first > since) best = std::max(best, recent[i].second);
+    return best;
 }
 
 void CanvasWidget::tabletEvent(QTabletEvent* e)
@@ -10971,6 +11014,11 @@ bool CanvasWidget::pathEndKey(QKeyEvent* e)
         update();
         return true;
     }
+    // Sélection directe, des points choisis sur le tracé enregistré ou de travail : Entrée l'oublie (PhotoCraft #33499)
+    if (enter && tool == Tool::DirectSelection && !pathSel_.empty() && session_->editedPath() >= 0) {
+        forget();
+        return true;
+    }
     // Suppression de point, sur un tracé enregistré : Entrée l'oublie d'un coup, avec ses points choisis (PhotoCraft #33466)
     if (enter && putPathAway()) return true;
     // Ajout, Suppression, Conversion de point, sur un tracé enregistré : un premier Échap cache ses points, un second l'oublie
@@ -11474,10 +11522,19 @@ bool CanvasWidget::deleteSelectedPathParts()
             }
             dropLiveShape();
             p = currentPath();
+            const size_t before = p->subpaths.size();
             *p = std::move(edited);
             pathSel_.clear();
             pathSegment_.reset();
             penSub_ = -1;
+            // Sélection directe : ce qui reste du sous-tracé, ses deux moitiés s'il s'est coupé, est choisi, et le Suppr suivant
+            // l'enlève. Rien si c'est tout un tracé qui ne peut pas rester vide : ce Suppr-là enlève le tracé (PhotoCraft #33483)
+            const size_t now = p->subpaths.size(), rest = now > before ? 2 : now == before ? 1 : 0;
+            const int target = session_->editedPath();
+            const bool keeps = target >= 0 && !session_->paths()[static_cast<size_t>(target)].work;
+            if (tools_->tool == Tool::DirectSelection && (keeps || rest < now))
+                for (size_t sub = static_cast<size_t>(si); sub < std::min(now, static_cast<size_t>(si) + rest); ++sub)
+                    for (int k = 0; k < static_cast<int>(p->subpaths[sub].knots.size()); ++k) pathSel_.insert({static_cast<int>(sub), k});
             emit pathSelectionChanged();
             session_->pathEdited(tr("Supprimer le point d'ancrage"));
             update();

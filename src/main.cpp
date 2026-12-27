@@ -15,6 +15,7 @@
 #include <QImageReader>
 #include <QSurfaceFormat>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QScopeGuard>
 #include <QMessageBox>
 #include <QTimer>
@@ -96,6 +97,7 @@ int main(int argc, char** argv)
     if (unpaced) format.setSwapInterval(0);
     QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc, argv);
+    const bool resetKeys = launchkeys::resetHeld();
     if (unpaced && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) app.installEventFilter(new FrameCap(&app));
     // Dans les distributions portables, les modules libheif accompagnent le programme.
     if (!qEnvironmentVariableIsSet("LIBHEIF_PLUGIN_PATH")) {
@@ -117,6 +119,7 @@ int main(int argc, char** argv)
     QApplication::setWindowIcon(icon);
     QImageReader::setAllocationLimit(4096); // Mo : les grandes photos dépassent la limite par défaut de Qt
 
+    const auto systemTranslators = app.findChildren<QTranslator*>(QString(), Qt::FindDirectChildrenOnly);
     i18n::install(app); // langue choisie dans Préférences › Interface (sinon celle du système)
     theme::apply(app);
 
@@ -130,6 +133,8 @@ int main(int argc, char** argv)
     const QCommandLineOption screenshot(QStringLiteral("capture"), QCoreApplication::translate("main", "Enregistre une capture de la fenêtre puis quitte."),
                                         QCoreApplication::translate("main", "fichier.png"));
     parser.addOption(screenshot);
+    const QCommandLineOption reset(QStringLiteral("reset-preferences"), QCoreApplication::translate("main", "Propose de réinitialiser les préférences avant d’ouvrir la fenêtre."));
+    parser.addOption(reset);
     // Fichier › Automatisation › Créer un droplet… : le lanceur d'un droplet passe son fichier et les fichiers déposés
     const QCommandLineOption droplet(QStringLiteral("droplet"), QCoreApplication::translate("main", "Exécute un droplet sur les fichiers donnés."),
                                      QCoreApplication::translate("main", "droplet"));
@@ -146,6 +151,12 @@ int main(int argc, char** argv)
     const auto readRoot = option("automation-read-root", QCoreApplication::translate("main", "Un dossier où le pilotage peut lire des fichiers (répétable)."), "DIR");
     const auto writeRoot = option("automation-write-root", QCoreApplication::translate("main", "Le dossier où le pilotage peut écrire des fichiers."), "DIR");
     parser.process(app);
+    const bool interactive = !parser.isSet(screenshot) && !parser.isSet(droplet);
+    const bool manual = interactive && !parser.isSet(control);
+    if (parser.isSet(reset) && !manual) {
+        std::fprintf(stderr, "error: %s\n", QCoreApplication::translate("main", "--reset-preferences est incompatible avec --control, --capture et --droplet.").toUtf8().constData());
+        return 2;
+    }
     remote::Access access;
     quint16 controlPort = 0;
     if (parser.isSet(control)) {
@@ -178,14 +189,34 @@ int main(int argc, char** argv)
         return 2;
     }
 
+    // Avant le diagnostic, le chargement des outils et la création de la fenêtre. Un lancement automatique
+    // ne pose jamais la question, même si les touches sont tenues (PhotoCraft #29434).
+    const bool askReset = manual && (parser.isSet(reset) || resetKeys || launchkeys::resetHeld());
+    launchkeys::PreferencesSession session(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+    using Start = launchkeys::PreferencesSession::Result;
+    const Start startup = session.start(askReset);
+    if (startup == Start::Busy || (askReset && startup == Start::Error)) {
+        const QString message = startup == Start::Error ? QCoreApplication::translate("main", "Impossible de réinitialiser les préférences. Vérifiez les droits d’écriture et l’espace disponible.")
+                              : askReset ? QCoreApplication::translate("main", "Imagine est déjà ouvert. Les préférences sont inchangées. Quittez Imagine et réessayez.")
+                                         : QCoreApplication::translate("main", "Une réinitialisation des préférences est en cours. Réessayez après la confirmation.");
+        std::fprintf(stderr, "%s\n", message.toUtf8().constData());
+        if (manual) QMessageBox::warning(nullptr, QStringLiteral("Imagine"), message);
+        return 1;
+    }
+    if (startup == Start::Reset && i18n::language() != i18n::savedLanguage()) {
+        // Seule la langue avait déjà été lue, pour la question et l'aide en ligne de commande.
+        for (auto* t : app.findChildren<QTranslator*>(QString(), Qt::FindDirectChildrenOnly))
+            if (!systemTranslators.contains(t)) QApplication::removeTranslator(t);
+        i18n::install(app);
+        app.setLayoutDirection(QLocale().textDirection());
+    }
     const bool diagnostic = QSettings().value(QStringLiteral("prefs/crashReports"), false).toBool();
     const bool started = diagnostic && diagnostics::start();
     const auto stop = qScopeGuard([] { diagnostics::stop(); });
-    const bool interactive = !parser.isSet(screenshot) && !parser.isSet(droplet);
     const auto recovered = interactive && diagnostic ? diagnostics::recover() : QStringList{};
     MainWindow window;
     window.show();
-    const bool scratchKeys = launchkeys::ctrlAltHeld(); // lu ici : plus tôt, ce serait le raccourci du bureau qui lance le programme
+    const bool scratchKeys = manual && !askReset && launchkeys::ctrlAltHeld(); // lu ici : plus tôt, ce serait le raccourci du bureau qui lance le programme
     diagnostics::graphicsReady();
     if (parser.isSet(control)) {
         auto* pilot = new remote::AppControl(window);

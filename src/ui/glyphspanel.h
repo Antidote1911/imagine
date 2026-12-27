@@ -27,7 +27,7 @@ struct GlyphSource {
 class GlyphsModel : public QAbstractListModel {
     Q_OBJECT
 public:
-    enum Role { AlternateRole = Qt::UserRole + 1 }; // Qt::UserRole : le caractère ; ici « ss01=1 », vide pour lui-même
+    enum Role { AlternateRole = Qt::UserRole + 1, GlyphIdRole }; // Qt::UserRole : le caractère, absent si GlyphIdRole donne un identifiant
     using QAbstractListModel::QAbstractListModel;
     int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : static_cast<int>(glyphs_.size()); }
     QVariant data(const QModelIndex& index, int role) const override;
@@ -54,6 +54,7 @@ public:
 
 signals:
     void glyphChosen(const QString& ch, const GlyphSource& source);
+    void refused(const QString& message);
 
 protected:
     void showEvent(QShowEvent* e) override;

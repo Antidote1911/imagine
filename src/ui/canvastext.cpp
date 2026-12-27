@@ -520,9 +520,12 @@ void CanvasWidget::textRelease()
     const QRectF box(x, y, w, h);
     if (textMods_ & Qt::AltModifier) {
         // Alt + glisser : la boîte « Taille du texte de paragraphe ». Masque vertical, vers le bas à droite : sans
-        // sélection, le double de la taille, centré sur le départ
-        if (tools_->tool == Tool::Type) return emit paragraphSizeRequested(box, false);
-        if (tools_->tool == Tool::VerticalTypeMask && textEnd_.x() >= textStart_.x() && textEnd_.y() >= textStart_.y()) {
+        // sélection, le double de la taille, centré sur le départ. Hors du texte horizontal, un glisser vers le haut ou la
+        // gauche pose le cadre tel quel (PhotoCraft #29448)
+        const bool rightAndDown = textEnd_.x() >= textStart_.x() && textEnd_.y() >= textStart_.y();
+        const bool sized = tools_->tool == Tool::VerticalType || tools_->tool == Tool::HorizontalTypeMask;
+        if (tools_->tool == Tool::Type || (sized && rightAndDown)) return emit paragraphSizeRequested(box, false);
+        if (tools_->tool == Tool::VerticalTypeMask && rightAndDown) {
             if (session_->doc().hasSelection()) return emit paragraphSizeRequested(QRectF(textStart_, box.size()), false);
             return emit paragraphSizeRequested(QRectF(textStart_ - QPointF(w, h), QSizeF(2 * w, 2 * h)), true);
         }
@@ -812,6 +815,7 @@ void CanvasWidget::setPendingStyle(const img::CharPatch& p)
     if (pendingStyle()) text_->pending->add(p);
     else text_->pending = p;
     text_->pendingAt = text_->caret;
+    nameTextPaste({});
     emit textCaretMoved();
 }
 
@@ -840,37 +844,54 @@ void CanvasWidget::copyText(bool cut)
     if (cut) insertText(QString());
 }
 
+// Le nom du collage dans Édition ne dure que jusqu'au prochain changement de la saisie (#28249).
+void CanvasWidget::nameTextPaste(const QString& label)
+{
+    if (!text_ || text_->pasteUndo == label) return;
+    text_->pasteUndo = label;
+    emit textEditChanged();
+}
+
 void CanvasWidget::pasteStyledText()
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
     if (!text_ || !data) return;
     const QByteArray blob = data->data(kTextMime), sheets = data->data(kTextStylesMime);
     const auto part = img::decodeText(reinterpret_cast<const uint8_t*>(blob.constData()), static_cast<size_t>(blob.size()));
-    if (!part) return insertText(data->text());
-    if (const auto used = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(sheets.constData()), static_cast<size_t>(sheets.size())))
-        session_->addTextStyles(*used);
-    insertText(*part);
+    if (part) {
+        if (const auto used = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(sheets.constData()), static_cast<size_t>(sheets.size())))
+            session_->addTextStyles(*used);
+        insertText(*part);
+    } else {
+        const QString plain = data->text();
+        if (plain.isEmpty()) return;
+        insertText(plain);
+    }
+    nameTextPaste(tr("Annuler le collage de texte"));
 }
 
 // Coller sans mise en forme : le texte brut du presse-papiers, au style de la frappe (PhotoCraft)
 void CanvasWidget::pastePlainText()
 {
     const QString plain = QApplication::clipboard()->text();
-    if (text_ && !plain.isEmpty()) insertText(plain);
+    if (!text_ || plain.isEmpty()) return;
+    insertText(plain);
+    nameTextPaste(tr("Annuler le collage de texte sans mise en forme"));
 }
 
 // Coller les attributs de texte : le style du premier caractère copié va aux caractères sélectionnés, le texte ne change
-// pas (PhotoCraft #19578)
+// pas (PhotoCraft #19578). Proposé dès que le presse-papiers porte du texte ; sans sélection, ou d'une autre application, rien
+// ne change (#28245)
 bool CanvasWidget::canPasteTextAttributes() const
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    return text_ && text_->caret != text_->anchor && data && data->hasFormat(kTextMime);
+    return text_ && data && (data->hasFormat(kTextMime) || !data->text().isEmpty());
 }
 
 void CanvasWidget::pasteTextAttributes()
 {
-    if (!canPasteTextAttributes()) return;
     const QMimeData* data = QApplication::clipboard()->mimeData();
+    if (!text_ || text_->caret == text_->anchor || !data || !data->hasFormat(kTextMime)) return;
     const QByteArray blob = data->data(kTextMime), sheets = data->data(kTextStylesMime);
     const auto part = img::decodeText(reinterpret_cast<const uint8_t*>(blob.constData()), static_cast<size_t>(blob.size()));
     if (!part) return;
@@ -878,9 +899,11 @@ void CanvasWidget::pasteTextAttributes()
         session_->addTextStyles(*used);
     img::CharStyle source = part->styleAt(0);
     source.alternate.reset(); // celle de son seul caractère
+    const size_t steps = text_->undo.size();
     editText([&source](img::TextContent& t, size_t from, size_t to) {
         if (from < to) t.restyle(from, to, [&source](img::CharStyle& st) { st = source; });
     });
+    if (text_ && text_->undo.size() != steps) nameTextPaste(tr("Annuler le collage de la mise en forme"));
 }
 
 // Afficher les variantes pour la sélection : le volet des variantes sous la sélection (PhotoCraft #19579)
@@ -904,7 +927,8 @@ void CanvasWidget::selectAllText()
 
 void CanvasWidget::pushTextUndo()
 {
-    const bool first = text_->undo.empty() || !text_->redo.empty();
+    const bool first = text_->undo.empty() || !text_->redo.empty() || !text_->pasteUndo.isEmpty();
+    text_->pasteUndo.clear();
     text_->undo.push_back({text_->t, text_->caret, text_->anchor});
     text_->redo.clear();
     text_->deleting.invalidate();
@@ -915,6 +939,7 @@ void CanvasWidget::textUndo()
 {
     if (!text_) return;
     if (text_->undo.empty()) return cancelText();
+    text_->pasteUndo.clear();
     text_->deleting.invalidate();
     const QString before = text_->s;
     TextEdit::State last = std::move(text_->undo.back());
@@ -934,6 +959,7 @@ void CanvasWidget::textUndo()
 void CanvasWidget::textRedo()
 {
     if (!canRedoText()) return;
+    text_->pasteUndo.clear();
     text_->deleting.invalidate();
     TextEdit::State next = std::move(text_->redo.back());
     text_->redo.pop_back();
@@ -1003,6 +1029,13 @@ void CanvasWidget::takeTextEdit()
     update();
 }
 
+void paintFlatText(ToolState& tools, Session& session, img::TextContent text)
+{
+    session.paintGlyphs(std::move(text), CanvasWidget::tr("Calque de texte"));
+    tools.textDefault.antialias = img::TextContent::AntiAlias::None; // celui du texte suivant (PhotoCraft #28617)
+    if (tools.textIsDefault) tools.text.antialias = tools.textShown.antialias = tools.textDefault.antialias;
+}
+
 void CanvasWidget::commitText()
 {
     if (!text_) return;
@@ -1016,15 +1049,14 @@ void CanvasWidget::commitText()
         // Masque de texte : la sélection prend la forme du texte
         if (!e.s.isEmpty() || !e.t.lists.empty())
             session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), e.op, tr("Masque de texte"));
-    } else if (e.s.isEmpty() && e.t.lists.empty()) {
+    } else if (e.t.lists.empty() && (e.isNew ? e.s.trimmed().isEmpty() : e.s.isEmpty())) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque
         else session_->commitText(tr("Modifier le calque de texte"));
     } else if (e.isNew && session_->textBecomesPixels(e.t)) {
         img::TextContent t = *session_->doc().layer(e.layer).text;
+        recordText(e.layer, true); // l'action garde le texte et sa place, avant que les lettres deviennent des pixels
         session_->cancelText(); // le calque de travail s'en va
-        session_->paintGlyphs(std::move(t), tr("Calque de texte"));
-        tools_->textDefault.antialias = img::TextContent::AntiAlias::None; // celui du texte suivant (PhotoCraft #28617)
-        if (tools_->textIsDefault) tools_->text.antialias = tools_->textShown.antialias = tools_->textDefault.antialias;
+        paintFlatText(*tools_, *session_, std::move(t));
     } else {
         if (e.isNew) session_->nameText(e.layer, e.firstName);
         session_->commitText(e.isNew ? tr("Calque de texte") : tr("Modifier le calque de texte"));
@@ -1294,6 +1326,12 @@ void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, 
     pushTextUndo();
     text_->t = std::move(t);
     textEdited();
+}
+
+// L'orientation du texte en cours, masque de texte compris (PhotoCraft #34015)
+void CanvasWidget::turnText(bool vertical)
+{
+    editText([vertical](img::TextContent& t, size_t, size_t) { t.vertical = vertical; });
 }
 
 // Les caractères gardent leurs réglages, et une police choisie au point d'insertion l'attend toujours (PhotoCraft #31471)

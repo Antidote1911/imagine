@@ -436,12 +436,19 @@ std::shared_ptr<const std::string> sfntsOf(Interp& ip, const Dict* font)
     return cached = std::make_shared<std::string>(std::move(out));
 }
 
+bool dingbats(std::string_view name)
+{
+    return name == "ZapfDingbats" || name == "ITCZapfDingbats" || name == "ZapfDingbatsITC" || name == "D050000L";
+}
+
 // Le glyphe du même caractère dans la police de remplacement, en millièmes de cadratin comme missingFont
 GlyphPtr replacementOutline(Interp& ip, const Obj& font, const std::string& name)
 {
-    const char32_t c = glyphUnicode(name);
-    if (!c || !ip.replacement) return nullptr;
-    const auto found = ip.replacement(textOf(font), c);
+    if (!ip.replacement) return nullptr;
+    const std::string family = textOf(font);
+    const char32_t c = glyphUnicode(name, dingbats(family));
+    if (!c) return nullptr;
+    const auto found = ip.replacement(family, c);
     if (!found) return nullptr;
     Glyph g;
     g.width = {found->width * 1000, 0};
@@ -896,9 +903,9 @@ Dict* missingFont(Interp& ip, const std::string& name)
     ip.put(d, "FontMatrix", ip.matrix(scaled(0.001)));
     ip.put(d, "FontBBox", ip.arr({Obj::integer(0), Obj::integer(-200), Obj::integer(1000), Obj::integer(900)}));
     ip.put(d, "PaintType", Obj::integer(0));
-    if (name == "Symbol") {
+    if (name == "Symbol" || dingbats(name)) {
         std::vector<Obj> v;
-        for (const std::string_view n : symbolEncoding()) v.push_back(ip.lit(n));
+        for (const std::string_view n : name == "Symbol" ? symbolEncoding() : dingbatsEncoding()) v.push_back(ip.lit(n));
         ip.put(d, "Encoding", ip.arr(std::move(v)));
     } else ip.put(d, "Encoding", ip.get(ip.systemdict, "StandardEncoding"));
     ip.put(d, "CharStrings", Obj::dict(ip.dict(1)));

@@ -60,9 +60,13 @@ signals:
     void pointed(const SearchEntry& entry); // le pointeur vient sur un résultat
 
 protected:
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void fitDock();
+    void describeResults(bool moved = false);
     void refresh();
     void setAll(bool all);
     void setPreferences(bool shown);

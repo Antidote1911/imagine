@@ -3,6 +3,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QStyleOptionMenuItem>
 #include <QTimer>
 
 #include <iterator>
@@ -98,6 +99,16 @@ void ColorMenu::revealAll()
     QTimer::singleShot(0, top, [top, at = top->pos()] {
         if (top->revealed_ && !top->isVisible()) top->popup(at);
     });
+}
+
+void ColorMenu::initStyleOption(QStyleOptionMenuItem* option, const QAction* action) const
+{
+    QMenu::initStyleOption(option, action);
+    if (!option->checked || !action->property(kDash).toBool()) return;
+    // Changer seulement le dessin de la case, sans décocher la commande ni toucher à son raccourci.
+    static const QIcon dash(QStringLiteral(":/theme/minus.svg"));
+    option->checked = false;
+    option->icon = dash;
 }
 
 void ColorMenu::paintEvent(QPaintEvent* e)

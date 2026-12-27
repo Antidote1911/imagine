@@ -52,7 +52,7 @@ public:
     QWidget* options() const { return options_; }
     void duplicateSelected();
     void fillMenu(QMenu& menu);
-    std::function<void(QMenu&)> menuTail; // Styles de caractères : les commandes de la fenêtre ajoutées à la fin du menu // lignes du menu du panneau (PhotoCraft, TextStylesPanel::panel_rows)
+    std::function<void(QMenu&)> menuTail; // les commandes de la fenêtre, à la fin du menu du panneau
 
 signals:
     void toolTextChanged(); // les réglages de l'outil Texte ont pris un style
@@ -65,7 +65,9 @@ private:
     std::vector<img::TextContent> texts() const; // le texte visé : les caractères en cours de saisie, sinon les calques
     void buildOptions();
     void showOptions();
-    bool characterStyleUsed(const std::string& name, bool active) const; // par un texte du document, ou du seul calque actif
+    bool styleUsed(const std::string& name, bool active) const; // par un texte du document, ou du seul calque actif
+    bool atCaret() const;
+    bool inNamedParagraphStyles(const std::vector<int>& layers) const;
     void changeOptions(const std::function<void(img::TextStyle&)>& change);
 
     ToolState* tools_;

@@ -6,7 +6,10 @@ class Session;
 struct ToolState;
 namespace img {
 class Document;
+struct TextContent;
 }
 
 void showLayerTextOptions(ToolState& tools, const img::Document& doc);
 void applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label);
+// Validation et rejeu d'un texte de point en Couleurs indexées ou Bitmap, une fois le calque de travail retiré.
+void paintFlatText(ToolState& tools, Session& session, img::TextContent text);

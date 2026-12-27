@@ -16762,7 +16762,7 @@ static void testFilters()
     FloatImage tc = flat(6, 1, 0, 0, 0);
     for (int x = 3; x < 6; ++x) tc[x * 4] = 1;
     img::traceContour(tc, 6, 1, 128, false);
-    CHECK(tc[2 * 4] == 0 && tc[0] == 1 && tc[3 * 4] == 1); // ligne du côté inférieur du bord
+    CHECK(tc[3 * 4] == 0 && tc[0] == 1 && tc[2 * 4] == 1); // sur le premier pixel au niveau ou au-dessus (PhotoCraft #32261)
     // Soufflerie : un trait clair laisse une traînée sous le vent (vent venant de la gauche : vers la droite)
     FloatImage wd = flat(40, 4, 0, 0, 0);
     for (int y = 0; y < 4; ++y) wd[(y * 40 + 10) * 4] = 1;
@@ -17117,7 +17117,7 @@ static void testRetouch()
         float plain[3] = {0.5f, 0.5f, 0.5f};
         img::dodgeBurn(plain, 1, ToneRange::Midtones, true, true, true);
         CHECK(std::abs(stamp({img::ColorMode::Rgb, img::SampleType::F32}, {0.5f, 0.5f, 0.5f, 1}, false)[0] - plain[0]) < 1e-3f);
-        CHECK(std::abs(stamp({img::ColorMode::Grayscale, img::SampleType::U16}, {0.5f, 1}, false)[0] - plain[0]) < 1e-3f);
+        CHECK(std::abs(stamp({img::ColorMode::Grayscale, img::SampleType::U8}, {0.5f, 1}, false)[0] - plain[0]) <= 1.0f / 255);
     }
     // Densité + sans Protéger les tons, un tampon (PhotoCraft #12659, relevé dans Photoshop) ; Alt depuis l'autre outil (#12676)
     {
@@ -19207,6 +19207,13 @@ static void testScripts()
     img::Document e(10, 10);
     e.addLayer("seul");
     CHECK(img::deleteEmptyLayers(e) == 0 && e.layerCount() == 1);
+    // Tout est vide : celui du dessus reste, un groupe sans ce qu'il contenait (PhotoCraft #30025)
+    e.addLayer("dessus");
+    CHECK(img::deleteEmptyLayers(e) == 1 && e.layerCount() == 1 && e.layer(0).name == "dessus");
+    e.addGroup("groupe");
+    e.addLayer("dedans");
+    CHECK(img::deleteEmptyLayers(e) == 2 && e.layerCount() == 1 && e.layer(0).group);
+    CHECK(img::deleteEmptyLayers(e) == 0 && e.layerCount() == 1);
     // Tout verrouiller garde un calque vide, et tout ce que contient un groupe ; un groupe sans calque part quand même
     // (PhotoCraft #30018)
     img::Document k(10, 10);
@@ -19223,6 +19230,24 @@ static void testScripts()
     k.refreshGroupLocks();
     CHECK(k.layerCount() == 5 && img::deleteEmptyLayers(k) == 1 && k.layerCount() == 4);
     for (int i = 0; i < k.layerCount(); ++i) CHECK(k.layer(i).name != "groupe sans calque");
+    // Un objet dynamique incorporé sans aucun pixel part aussi (PhotoCraft #30024) ; lié, filtré ou verrouillé, il reste
+    for (const int kept : {0, 1, 2, 3, 4, 5}) {
+        img::Document o(10, 10);
+        o.addLayer("fond");
+        o.layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+        o.addLayer("objet");
+        auto inside = std::make_shared<img::Document>(10, 10);
+        inside->addLayer("vide");
+        img::SmartObject sm;
+        sm.contents = inside;
+        if (kept == 1) sm.linkedPath = "/absent.png";
+        if (kept == 2) sm.filters.emplace_back().command = "filter.blur.blur";
+        if (kept == 4) sm.contents.reset();
+        if (kept == 5) o.layer(1).pixels.fillRect({0, 0, 1, 1}, {255, 0, 0, 255});
+        o.layer(1).smart = std::make_shared<const img::SmartObject>(std::move(sm));
+        if (kept == 3) o.layer(1).locks = img::LockAll;
+        CHECK(img::deleteEmptyLayers(o) == (kept ? 0 : 1) && o.layerCount() == (kept ? 2 : 1));
+    }
     // Aplatir tous les masques : le masque activé est appliqué, le désactivé reste
     img::Document m(10, 10);
     m.addLayer("a");
@@ -23014,6 +23039,35 @@ static void testPaths()
             for (int x = 0; x < 64; ++x) binary = binary && (hard.at(x, y) == 0 || hard.at(x, y) == 255);
         CHECK(binary);
     }
+    // Contour progressif d'un tracé qui sort du document : ce qui dépasse compte (PhotoCraft #29268), et finit où il finit
+    {
+        Path p;
+        p.subpaths.push_back(rectPath(-3, 20, 40, 44));
+        Path whole = p;
+        mapPath(whole, [](double x, double y) { return std::pair{x + 100, y + 100}; });
+        const Mask got = featheredPathMask(p, 64, 64, 6), want = featherSelection(pathMask(whole, 264, 264), 6, false);
+        bool same = true;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) same = same && got.at(x, y) == want.at(x + 100, y + 100);
+        CHECK(same && got.at(0, 32) < 200);
+        Path out;
+        out.subpaths.push_back(rectPath(-20, 20, -2, 44));
+        CHECK(featheredPathMask(out, 64, 64, 6).empty());
+        CHECK(featheredPathMask(p, 64, 64, 0) == pathMask(p, 64, 64));
+    }
+    // Rectangle des courbes, sans les tangentes qui dépassent (PhotoCraft #33438)
+    {
+        Path p;
+        Subpath s;
+        s.closed = true;
+        s.knots = {Knot::corner(0, 0), Knot::corner(30, 0)};
+        s.knots[0].out = {0, 40};
+        s.knots[1].in = {30, 40};
+        p.subpaths.push_back(s);
+        const auto b = p.curveBounds();
+        CHECK(b && std::abs((*b)[3] - 30) < 1e-9 && (*b)[0] == 0 && (*b)[1] == 0 && (*b)[2] == 30 && (*p.controlBounds())[3] == 40);
+        CHECK(!Path{}.curveBounds());
+    }
     // Pair-impair : un carré dans un carré fait un trou
     {
         Path p;
@@ -25143,6 +25197,28 @@ static void testAlign()
         return d.layerCount() - 1;
     };
     const int a = square(0, 0), b = square(30, 20), c = square(80, 50);
+    // Répartir compte le calque lié comme s'il était choisi, sans changer le choix (#30479).
+    {
+        Document linked = d;
+        linked.layer(a).link = linked.layer(c).link = 1;
+        CHECK(canDistributeLayers(linked, {a, b}));
+        linked.layer(c).locks = LockPosition;
+        CHECK(!canDistributeLayers(linked, {a, b}) && !distributeLayers(linked, {a, b}, 3).ok);
+        linked.layer(c).locks = LockAll;
+        CHECK(canDistributeLayers(linked, {a, b}) && !distributeLayers(linked, {a, b}, 3).ok);
+        linked.layer(c).locks = 0;
+        CHECK(distributeLayers(linked, {a, b}, 3).moved == 1 && contentBounds(linked.layer(b)).x == 40);
+        linked.setSelection(Mask::rect(200, 100, linked.bounds()));
+        CHECK(!canDistributeLayers(linked, {a, b}));
+        const int follower = linked.addLayer("Lié");
+        linked.layer(a).link = linked.layer(c).link = 0;
+        linked.layer(b).link = linked.layer(follower).link = 2;
+        linked.layer(follower).pixels.fillRect({120, 0, 10, 10}, {255, 0, 0, 255});
+        linked.moveLayerBy(b, -10, 0);
+        CHECK(distributeLayers(linked, {a, b, c}, 3).moved == 2 && contentBounds(linked.layer(follower)).x == 130);
+        linked.clearSelection();
+        CHECK(distributeLayers(linked, {a, b, c}, 3).ok && contentBounds(linked.layer(b)).x == 43 && contentBounds(linked.layer(c)).x == 87);
+    }
     // Bords supérieurs : sur le plus haut ; bords droits : sur le plus à droite
     CHECK(alignLayers(d, {a, b, c}, AlignEdge::Top).moved == 2);
     CHECK(contentBounds(d.layer(c)).y == 0);
@@ -26287,6 +26363,30 @@ static void testActionsAtn()
                 CHECK(!std::ranges::search(bytes, key, [](auto c, char k) { return static_cast<char>(c) == k; }).empty());
             }
         CHECK(one(item("smartBrushWorkspace", object().with("refineEdgeOutput", pick("refineEdgeOutput", "refineEdgeOutputToMars")))).values.empty());
+        // Les gestes de l'espace de travail n'ont pas de champ dans les deux évènements de Photoshop.
+        // Ils doivent survivre à l'aller-retour dans une étape propre à Imagine, même avec Échantillonner tous les calques.
+        for (const bool all : {false, true}) {
+            atn::SelectAndMask settings;
+            settings.allLayers = all;
+            settings.strokes.push_back({{{3.5f, 4}, {8, 15}}, 6, false});
+            settings.edits.push_back({.tool = SelectionEdit::Tool::Object, .sampleAllLayers = true, .objectRect = true, .rect = {4, 8, 24, 10}});
+            settings.edits.push_back({.tool = SelectionEdit::Tool::Subject, .subjectMode = SelectionEdit::SubjectMode::Subtract});
+            settings.edits.push_back({.tool = SelectionEdit::Tool::Brush, .points = {{3, 5}}, .hardness = 75});
+            const auto operation = atn::selectAndMaskOp(settings);
+            ActionStep step{.command = std::string(kActionPhotoshopStep), .values = {atn::value(operation)}};
+            const auto bytes = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {step}}}}}, report);
+            CHECK(report.own.size() == 1);
+            const auto sets = atn::read(bytes, report);
+            CHECK(sets.size() == 1 && sets[0].actions.size() == 1 && sets[0].actions[0].steps.size() == 1);
+            const auto op = atn::op(sets[0].actions[0].steps[0].values);
+            const auto decoded = op ? atn::selectAndMask(*op) : std::nullopt;
+            CHECK(decoded && decoded->allLayers == all && decoded->strokes == settings.strokes && decoded->edits == settings.edits);
+            for (const char* bad : {"-1;", "-1;1;1;99999999;", "-1;1;1;0.5;2;3;", "42;0;0;0;"}) {
+                auto broken = operation;
+                broken.text += bad;
+                CHECK(!atn::selectAndMask(broken));
+            }
+        }
         // Un réglage absent, en trop ou inconnu : l'étape de Photoshop est gardée telle quelle
         Descriptor partial = caf, more = caf, strange = caf;
         partial.items.pop_back();
@@ -31248,6 +31348,34 @@ static void testExactRetouch()
         Document g = halves(gray8, {.4f, 1}, {.4f, 1});
         retouch(g, {.kind = RetouchKind::Dodge}, false);
         CHECK(near(at(g, 20)[0], singleChannelMidtones(.4f, false), .5f / 255 + 1e-4f));
+        // Gris 16 bits, couche alpha, mode Masque et une couche RVB 8 bits : la même, à toute exposition (PhotoCraft #33247, #33508) ; un
+        // masque de fusion et le gris 8 bits à 50 % seulement, un masque filtrant et une encre jamais
+        for (const RetouchKind kind : {RetouchKind::Dodge, RetouchKind::Burn}) {
+            const bool burn = kind == RetouchKind::Burn;
+            for (const float exposure : {.25f, .5f, 1.f}) {
+                RetouchSettings r{.kind = kind};
+                r.exposure = exposure;
+                const float want = singleChannelTone(.4f, exposure, burn);
+                Document deep = halves(gray, {.4f, 1}, {.4f, 1});
+                retouch(deep, r, false);
+                CHECK(near(at(deep, 20)[0], want, 1e-3f));
+                r.toneTarget = ToneTarget::OneChannel;
+                Document one = halves({ColorMode::Rgb, SampleType::U8}, {.4f, .4f, .4f, 1}, {.4f, .4f, .4f, 1});
+                retouch(one, r, false);
+                CHECK(near(at(one, 20)[0], want, 1.f / 255));
+                r.singleChannel = true;
+                for (const ToneTarget target : {ToneTarget::Alpha, ToneTarget::LayerMask, ToneTarget::Other}) {
+                    r.toneTarget = target;
+                    float plain[3] = {102 / 255.f, 102 / 255.f, 102 / 255.f};
+                    dodgeBurn(plain, exposure, ToneRange::Midtones, burn, true, true);
+                    const bool same = target == ToneTarget::Alpha || (target == ToneTarget::LayerMask && exposure == .5f);
+                    Layer l;
+                    l.pixels.fillRect(canvas, {102, 102, 102, 255});
+                    RetouchStroke(l, brush, r, canvas).begin(20, 24, 1);
+                    CHECK(near(l.pixels.pixel(20, 24).r / 255.f, same ? want : plain[0], 1.f / 255));
+                }
+            }
+        }
         Document l = halves(lab, {.6f, .8f, .3f, 1}, {.6f, .8f, .3f, 1});
         brush.flow = .5f;
         retouch(l, {.kind = RetouchKind::Sponge});
@@ -31642,6 +31770,42 @@ static void testShc()
     w.u32(255);
     const ShcRead old = readShc(w.out);
     CHECK(old.contours.size() == 1 && old.contours[0].name == "OK" && !old.contours[0].corners && old.contours[0].points.size() == 2);
+    // Deux entrées construites sans writeShc. Photoshop donne aussi la version de la courbe
+    // après le nom, et le libellé utilisable suit parfois une clé de traduction.
+    Writer library;
+    library.tag("8BFS");
+    library.u16(1);
+    library.u32(2);
+    for (const std::u16string_view name : {u"$$$/Exemple/Courbe=Éclair", u"x=y"}) {
+        library.u32(2);
+        library.u32(static_cast<uint32_t>(name.size() + 1));
+        for (const char16_t letter : name) library.u16(letter);
+        library.u16(0);
+        library.u16(2);
+        library.u16(3);
+        for (const auto v : {0, 0, 205, 79, 10, 255}) library.u16(static_cast<uint16_t>(v));
+        library.u8(1);
+        library.u8(0);
+        library.u8(1);
+        library.u32(0);
+        library.u32(0);
+    }
+    const ShcRead adobe = readShc(library.out);
+    CHECK(adobe.error.empty() && adobe.contours.size() == 2);
+    CHECK(adobe.contours[0].name == "Éclair" && adobe.contours[1].name == "x=y");
+    CHECK(adobe.contours[0].corners && adobe.contours[1].points == img::CurvePoints({{0, 0}, {79 / 255.f, 205 / 255.f}, {1, 10 / 255.f}}));
+    for (size_t cut = 0; cut < library.out.size(); ++cut) CHECK(!readShc(View(library.out).first(cut)).error.empty());
+    // L'ancienne bibliothèque d'Imagine ne donnait la version qu'avant le nom.
+    Reader r(bytes);
+    r.skip(14);
+    r.skip(2 * r.u32());
+    const auto offset = static_cast<std::ptrdiff_t>(r.pos());
+    CHECK(r.u16() == 2 && r.u16() == 3);
+    Bytes legacy = bytes;
+    legacy.erase(legacy.begin() + offset, legacy.begin() + offset + 2);
+    legacy.back() = 255;
+    const ShcRead previous = readShc(legacy);
+    CHECK(previous.contours.size() == 1 && previous.contours[0].points == cone.points && previous.contours[0].corners);
     for (size_t cut = 0; cut < bytes.size(); ++cut) {
         const ShcRead part = readShc(View(bytes).first(cut));
         CHECK(!part.error.empty() && part.contours.empty());
@@ -32171,7 +32335,7 @@ static void testColorRange()
         q.at = {{258, 0}};
         q.localized = 2;
         const auto local = colorRangeMask(d, q);
-        CHECK(local.at(256, 0) == 0 && local.at(257, 0) == 128 && local.at(258, 0) == 255);
+        CHECK(local.at(256, 0) == 0 && local.at(257, 0) == 143 && local.at(258, 0) == 255); // (1 − ¼)² (PhotoCraft #26955)
         const auto small = rangeImage(d, 130);
         CHECK(small.step == 2 && small.docX(129) == 258 && small.docY(0) == 0);
         const auto reduced = small.coverage(q);
@@ -32179,7 +32343,7 @@ static void testColorRange()
         d.setSelection(Mask::rect(259, 1, {257, 0, 2, 1}));
         q.invert = true;
         const auto cut = colorRangeMask(d, q);
-        CHECK(cut.at(0, 0) == 0 && cut.at(256, 0) == 0 && cut.at(257, 0) == 128 && cut.at(258, 0) == 0);
+        CHECK(cut.at(0, 0) == 0 && cut.at(256, 0) == 0 && cut.at(257, 0) == 112 && cut.at(258, 0) == 0);
         CHECK(rangeImage(d, 1024).coverage(q)[257] == cut.at(257, 0));
     }
     // Une même triplette RVB n'a pas les mêmes coordonnées Lab dans les primaires P3 et sRVB.
@@ -33638,6 +33802,15 @@ static void testTimeline()
 // Calques vidéo : images, retouches et métrage (PhotoCraft video_cmds.rs)
 static void testVideoLayers()
 {
+    // Nouveau calque vidéo vide au-dessus du groupe actif, cadence du document HD seulement à la création (#30671, #30668)
+    Document hd(1920, 1080);
+    hd.addLayer("Fond");
+    const int group = hd.groupSelected("Groupe");
+    CHECK(group == 1 && addBlankVideoLayer(hd, "Vidéo").empty());
+    CHECK(hd.active() == group + 1 && hd.parentOf(hd.active()) < 0 && hd.layer(group).group);
+    CHECK(hd.timeline->fps == 29.97f && hd.activeLayer()->video->fps == 29.97f);
+    hd.timeline->fps = 24.f;
+    CHECK(addBlankVideoLayer(hd, "Vidéo").empty() && hd.activeLayer()->video->fps == 24.f);
     const auto frame = [](uint8_t red) {
         auto p = std::make_shared<Plane>();
         p->pixels.fillRect({0, 0, 16, 16}, {red, 0, 0, 255});
@@ -43423,6 +43596,20 @@ static void testPsdAdjustmentSmartFilters()
     const auto invBack = psd::filterToItem(inv2);
     CHECK(invBack && !invBack->get("Fltr") && !invBack->flag("hasoptions", true) && invBack->number("filterID") == 0x496e7672 && invBack->text("Nm  ") == "Invert");
 
+    // Couleurs NTSC sans Fltr : le filtre sans réglage, sauf si l'élément annonce des réglages (PhotoCraft bace75eb2c)
+    for (const bool options : {false, true}) {
+        Descriptor ntsc("filterFX");
+        ntsc.with("Nm  ", Value::str("NTSC Colors"))
+            .with("blendOptions", Value::obj(Descriptor("blendOptions").with("Opct", Value::unit("#Prc", 100)).with("Md  ", Value::enumeration("BlnM", "normal"))))
+            .with("enab", Value::boolean(true))
+            .with("hasoptions", Value::boolean(options))
+            .with("filterID", Value::integer(0x4e545343));
+        const SmartFilter read = psd::filterFromItem(ntsc);
+        CHECK(read.command == (options ? "psd.unsupportedFilter" : "filter.video.ntscColors"));
+        const auto again = psd::filterToItem(read);
+        CHECK(again && again->flag("hasoptions", false) == options && !again->get("Fltr") && again->number("filterID") == 0x4e545343);
+    }
+
     // Tons foncés/Tons clairs : aux valeurs par défaut, sans Fltr (filterID 781)
     SmartFilter shadows;
     shadows.command = "image.adjustments.shadowsHighlights";
@@ -46331,6 +46518,288 @@ void testWaveMeasured()
     CHECK(shifted(true, -1e-9f)[0] == 0);
 }
 
+namespace {
+// Une image qui dit d'où vient chaque pixel : x en rouge, y en vert, à unit près
+img::FloatImage placesImage(int w, int h, float unit)
+{
+    img::FloatImage px(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 1);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            float* p = &px[static_cast<size_t>(y * w + x) * 4];
+            p[0] = static_cast<float>(x) * unit, p[1] = static_cast<float>(y) * unit, p[2] = 0;
+        }
+    return px;
+}
+} // namespace
+
+// Sinusoïde : deux longueurs d'onde par période, 25/32 de l'amplitude (PhotoCraft #32438). Sphérisation et Ondulation : les places
+// relevées dans Photoshop par PhotoCraft (#32042, #31797)
+void testDistortionsMeasured()
+{
+    constexpr int side = 256;
+    const img::FloatImage src = placesImage(side, side, 1.0f / 512);
+    const auto from = [](const img::FloatImage& px, int x, int y) {
+        const float* p = &px[static_cast<size_t>(y * side + x) * 4];
+        return std::array{p[0] * 512, p[1] * 512};
+    };
+    for (const auto& [length, amplitude] : {std::pair{100, 10.0f}, std::pair{50, 20.0f}}) {
+        img::FloatImage px = src;
+        img::wave(px, side, side, {0, 0, side, side}, {1, float(length), float(length), amplitude, amplitude, img::WaveType::Sine, false, 1});
+        for (const size_t axis : {size_t{0}, size_t{1}}) {
+            const auto shift = [&](int t) { return (axis ? from(px, t, 128) : from(px, 128, t))[axis] - 128; };
+            float peak = 0;
+            for (int t = 0; t < 2 * length; ++t) peak = std::max(peak, std::abs(shift(t)));
+            CHECK(std::abs(peak - amplitude * 25 / 32) < 0.05f);
+            for (int t = 0; t < length; ++t) CHECK(std::abs(shift(t) + shift(t + length)) < 0.05f);
+        }
+    }
+    const std::array places{0, 4, 8, 16, 32, 48, 64, 80, 96, 112, 120, 128};
+    for (const auto& [amount, row] : {std::pair{50.0f, std::array{0.0f, 11.31f, 17.98f, 28.34f, 45.35f, 60.45f, 74.65f, 88.33f, 101.70f, 114.89f, 121.45f, 128.0f}},
+                                      std::pair{100.0f, std::array{0.0f, 18.61f, 27.97f, 40.69f, 58.71f, 72.90f, 85.30f, 96.66f, 107.41f, 117.78f, 122.90f, 128.0f}},
+                                      std::pair{-100.0f, std::array{0.0f, 1.09f, 1.47f, 3.18f, 10.22f, 21.86f, 37.64f, 56.96f, 79.04f, 103.03f, 115.46f, 128.0f}}}) {
+        img::FloatImage normal = src, across = src, down = src;
+        img::spherize(normal, side, side, {0, 0, side, side}, amount, img::SpherizeMode::Normal);
+        img::spherize(across, side, side, {0, 0, side, side}, amount, img::SpherizeMode::Horizontal);
+        img::spherize(down, side, side, {0, 0, side, side}, amount, img::SpherizeMode::Vertical);
+        for (size_t i = 0; i < places.size(); ++i) {
+            const int at = places[i];
+            const auto near = [&](float v) { return std::abs(v - row[i]) < 0.03f; };
+            CHECK(near(from(normal, at, 128)[0]) && near(from(normal, 128, at)[1]));
+            CHECK(near(from(across, at, 30)[0]) && std::abs(from(across, at, 30)[1] - 30) < 0.03f && near(from(down, 30, at)[1]));
+        }
+    }
+    img::FloatImage still = src;
+    img::spherize(still, side, side, {0, 0, side, side}, 0, img::SpherizeMode::Normal);
+    CHECK(still == src);
+    struct Shift {
+        int x, y;
+        std::array<std::array<float, 2>, 3> bySize;
+    };
+    for (size_t size = 0; size < 3; ++size)
+        for (const float amount : {100.0f, -50.0f}) {
+            img::FloatImage px = src, part = src;
+            img::ripple(px, side, side, {0, 0, side, side}, amount, static_cast<img::RippleSize>(size));
+            for (const Shift& s : {Shift{64, 64, {{{-0.26f, -0.19f}, {-0.36f, -0.6f}, {-1.16f, 0.64f}}}}, Shift{100, 100, {{{-0.85f, -1.4f}, {-0.47f, -1.06f}, {3.31f, 1.42f}}}},
+                                   Shift{128, 64, {{{0.19f, 0.89f}, {-0.05f, -0.4f}, {4.18f, 3.72f}}}}, Shift{40, 200, {{{0.23f, 0.67f}, {0.2f, -0.38f}, {-2.65f, -4.61f}}}}}) {
+                const auto got = from(px, s.x, s.y);
+                CHECK(std::abs(got[0] - float(s.x) - s.bySize[size][0] * amount / 100) < 0.03f && std::abs(got[1] - float(s.y) - s.bySize[size][1] * amount / 100) < 0.03f);
+            }
+            img::ripple(part, side, side, {40, 30, 160, 150}, amount, static_cast<img::RippleSize>(size)); // le motif part du coin du cadre
+            CHECK(std::abs(from(px, 64, 64)[0] - from(part, 104, 94)[0] + 40) < 0.01f);
+        }
+    CHECK(img::rippleReach(999, img::RippleSize::Large) > img::rippleReach(100, img::RippleSize::Large) * 9);
+}
+
+// Soufflerie : une traînée part du côté clair et n'assombrit rien (PhotoCraft #32455) ; Décalage tourne la ligne selon les plages
+// sombres (#32458)
+void testWindMeasured()
+{
+    constexpr int w = 60, h = 32, edge = 30;
+    using img::WindMethod;
+    const auto rows = [](std::array<int, 3> levels) {
+        return greyLevels(w, h, [levels](int x, int) { return levels[x < edge ? 0 : x == edge ? 1 : 2]; });
+    };
+    const auto mirrored = [](const img::FloatImage& in) {
+        img::FloatImage out(in.size());
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) std::copy_n(&in[size_t(y * w + x) * 4], 4, &out[size_t(y * w + w - 1 - x) * 4]);
+        return out;
+    };
+    for (const bool fromRight : {false, true})
+        for (const auto& [method, levels, streaks] :
+             {std::tuple{WindMethod::Wind, std::array{255, 0, 0}, true}, std::tuple{WindMethod::Blast, std::array{255, 0, 0}, true}, std::tuple{WindMethod::Wind, std::array{0, 255, 255}, false},
+              std::tuple{WindMethod::Blast, std::array{0, 255, 255}, false}, std::tuple{WindMethod::Wind, std::array{128, 126, 126}, true},
+              std::tuple{WindMethod::Wind, std::array{128, 127, 127}, false}, std::tuple{WindMethod::Blast, std::array{128, 127, 127}, true}}) {
+            const img::FloatImage src = fromRight ? mirrored(rows(levels)) : rows(levels);
+            img::FloatImage out = src;
+            img::wind(out, w, h, 0, 0, method, fromRight, 1);
+            CHECK((out != src) == streaks);
+            const img::FloatImage a = fromRight ? mirrored(src) : src, b = fromRight ? mirrored(out) : out;
+            bool good = true;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const float before = a[size_t(y * w + x) * 4], after = b[size_t(y * w + x) * 4];
+                    good = good && after >= before && (x >= edge || after == before) && after <= float(levels[0]) / 255 + 1e-6f + before;
+                }
+            CHECK(good);
+        }
+    // Un pixel blanc sur du noir : la plage sombre qui le suit fait tourner la ligne de 0,55 à 0,72 fois sa longueur
+    for (const bool fromRight : {false, true})
+        for (const auto& [width, spot] : {std::pair{100, 50}, std::pair{1000, 500}, std::pair{300, 20}}) {
+            const int white = fromRight ? width - 1 - spot : spot, dark = width - 1 - spot;
+            img::FloatImage px = greyLevels(width, h, [white](int x, int) { return x == white ? 255 : 0; });
+            img::wind(px, width, h, -7, 3, WindMethod::Stagger, fromRight, 1);
+            float sum = 0;
+            for (int y = 0; y < h; ++y) {
+                int count = 0, at = 0;
+                for (int x = 0; x < width; ++x)
+                    if (px[size_t(y * width + x) * 4] == 1) ++count, at = x;
+                const float moved = float((fromRight ? width - 1 - at : at) - spot);
+                CHECK(count == 1 && moved >= 0.55f * float(dark) - 1 && moved <= 0.72f * float(dark) + 1);
+                sum += moved;
+            }
+            CHECK(sum / h / float(dark) > 0.6f && sum / h / float(dark) < 0.68f);
+        }
+    img::FloatImage rising = greyLevels(100, h, [](int x, int) { return x < 50 ? 0 : 255; }), framed = greyLevels(100, h, [](int x, int) { return x == 50 ? 255 : 0; });
+    const img::FloatImage kept = rising, whole = framed;
+    img::wind(rising, 100, h, 0, 0, WindMethod::Stagger, false, 1);
+    CHECK(rising == kept); // plus clair sous le vent : rien ne tourne
+    img::wind(framed, 100, h, 0, 0, WindMethod::Stagger, false, 1, {40, 0, 30, h});
+    bool outside = true;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < 100; ++x)
+            if (x < 40 || x >= 70) outside = outside && framed[size_t(y * 100 + x) * 4] == whole[size_t(y * 100 + x) * 4];
+    CHECK(outside && framed != whole);
+}
+
+// Courbes de niveau (PhotoCraft #32261, #32262, #32264, #32266)
+void testTraceContourMeasured()
+{
+    const auto line = [](std::vector<int> levels, float level, bool upper, img::SampleType sample = img::SampleType::U8, int clear = -1, int channels = 3) {
+        const int n = static_cast<int>(levels.size());
+        img::FloatImage px = greyLevels(n, 1, [&](int x, int) { return levels[size_t(x)]; });
+        if (clear >= 0) px[size_t(clear) * 4 + 3] = 0;
+        img::traceContour(px, n, 1, level, upper, sample, channels);
+        std::string drawn;
+        for (int x = 0; x < n; ++x) drawn += px[size_t(x) * 4] == 0 ? '#' : '.';
+        return drawn;
+    };
+    CHECK(line({100, 100, 150, 150}, 128, false) == "..#." && line({100, 100, 150, 150}, 128, true) == ".#..");
+    CHECK(line({100, 128, 150}, 128, false) == ".#." && line({100, 128, 150}, 128, true) == ".#."); // au niveau même, des deux côtés
+    CHECK(line({200, 220, 255, 255}, 128, true) == "..#." && line({200, 220, 255, 255}, 128, true, img::SampleType::U16) == "....");
+    CHECK(line({100, 100, 150, 150}, 128, false, img::SampleType::U8, 1) == "....");
+    img::FloatImage lab(3 * 4, 1);
+    for (size_t x = 0; x < 3; ++x) lab[x * 4] = x ? 0.9f : 0.1f, lab[x * 4 + 1] = 0.3f, lab[x * 4 + 2] = 0.7f;
+    img::traceContour(lab, 3, 1, 128, false, img::SampleType::U16, 1);
+    CHECK(lab[4] == 0 && lab[8] == 1 && lab[5] == 0.3f && lab[6] == 0.7f);
+}
+
+// Flou de tracé : une traînée égale, que l'Effilé fait baisser de la même façon partout (PhotoCraft #31519, #31518)
+void testPathStreakMeasured()
+{
+    constexpr int side = 80;
+    const auto blurred = [](int x, int y, std::vector<std::array<float, 2>> points, float speed, float taper) {
+        img::FloatImage px = greyLevels(side, side, [x, y](int i, int j) { return i == x && j == y ? 255 : 0; });
+        img::pathBlur(px, side, side, {{std::move(points), speed, taper}});
+        return px;
+    };
+    const auto level = [](const img::FloatImage& px, int x, int y) { return px[size_t(y * side + x) * 4] * 255; };
+    const std::vector<std::array<float, 2>> across{{0.2f, 0.5f}, {0.8f, 0.5f}}, down{{0.5f, 0.2f}, {0.5f, 0.8f}};
+    for (const bool vertical : {false, true})
+        for (const auto& [length, end, inside] : {std::tuple{8, 23.0f, 31.0f}, std::tuple{16, 12.0f, 15.5f}, std::tuple{32, 6.0f, 8.0f}}) {
+            const auto px = blurred(40, 40, vertical ? down : across, float(length), 0);
+            const auto at = [&](int d) { return vertical ? level(px, 40, 40 + d) : level(px, 40 + d, 40); };
+            const int half = length / 2;
+            float sum = 0;
+            for (int d = -half; d <= half; ++d) sum += at(d);
+            CHECK(at(-half - 1) == 0 && at(half + 1) == 0 && std::abs(sum - 255) < 0.1f);
+            CHECK(std::abs(at(-half) - end) <= 1 && std::abs(at(half) - end) <= 1);
+            for (int d = 1 - half; d < half; ++d) CHECK(std::abs(at(d) - inside) <= 1.5f && std::abs(at(d) - at(0)) < 0.01f);
+        }
+    const std::array measured{4.0f, 11.0f, 23.0f, 48.0f, 80.0f, 48.0f, 23.0f, 8.0f, 4.0f};
+    for (const auto& [x, y] : {std::pair{18, 40}, std::pair{62, 40}, std::pair{40, 6}}) { // au début du tracé, à sa fin, loin de lui
+        const auto px = blurred(x, y, across, 8, 50);
+        for (int i = 0; i < 9; ++i) CHECK(std::abs(level(px, x - 4 + i, y) - measured[size_t(i)]) <= 5);
+    }
+    const auto small = blurred(40, 40, across, 0.5f, 0);
+    CHECK(level(small, 40, 40) == 255 && level(small, 41, 40) == 0);
+    // Décentré, tout va d'un côté du pixel
+    img::BlurPath behind{across, 16, 0};
+    behind.centered = false;
+    img::FloatImage px = greyLevels(side, side, [](int i, int j) { return i == 40 && j == 40 ? 255 : 0; });
+    img::pathBlur(px, side, side, {behind});
+    CHECK(level(px, 30, 40) > 10 && level(px, 45, 40) == 0);
+}
+
+// Halo de 200 à 300 % (PhotoCraft #30723) : la clarté moyenne relevée dans Photoshop, 300 × 200 pixels noirs, halo en (90, 60)
+void testLensFlareFlood()
+{
+    const auto mean = [](img::FlareLens lens, float brightness) {
+        img::FloatImage px = greyLevels(300, 200, [](int, int) { return 0; });
+        img::lensFlare(px, 300, 200, brightness, 0.3f, 0.3f, lens);
+        double sum = 0;
+        for (size_t i = 0; i < px.size(); ++i)
+            if (i % 4 != 3) sum += std::round(std::clamp(px[i], 0.0f, 1.0f) * 255);
+        return sum / (300 * 200 * 3);
+    };
+    using enum img::FlareLens;
+    for (const auto& [lens, brightness, want, tolerance] :
+         {std::tuple{Zoom, 100.f, 16.81, 1.5}, std::tuple{Zoom, 200.f, 184.85, 1.5}, std::tuple{Zoom, 230.f, 232.62, 5.0}, std::tuple{Zoom, 300.f, 255.0, 1.5},
+          std::tuple{Prime35, 215.f, 213.32, 2.5}, std::tuple{Prime35, 250.f, 248.83, 2.5}, std::tuple{Prime105, 215.f, 250.26, 2.5}, std::tuple{Movie, 215.f, 77.89, 2.5},
+          std::tuple{Movie, 250.f, 119.27, 2.5}}) {
+        const double got = mean(lens, brightness);
+        if (std::abs(got - want) >= tolerance) std::printf("  halo %d à %g %% : %.2f au lieu de %.2f\n", int(lens), double(brightness), got, want);
+        CHECK(std::abs(got - want) < tolerance);
+    }
+}
+
+// Réduction du bruit : bords des blocs JPEG, Accentuer les détails, sélection progressive (PhotoCraft #31741, #31786)
+void testReduceNoiseMeasured()
+{
+    constexpr int w = 48, h = 24;
+    img::DenoiseSpec spec;
+    spec.strength = spec.color = spec.sharpen = 0;
+    spec.jpeg = true;
+    const auto cleaned = [&](int left, int right, int border) {
+        img::FloatImage px = greyLevels(w, h, [=](int x, int) { return x < border ? left : right; });
+        img::reduceNoise(px, w, h, 0, 0, spec);
+        return px;
+    };
+    const auto step = [&](const img::FloatImage& px, int x) { return std::abs(px[size_t(12 * w + x) * 4] - px[size_t(12 * w + x - 1) * 4]) * 255; };
+    CHECK(step(cleaned(100, 110, 16), 16) < 3);           // un petit pas au bord d'un bloc s'efface
+    CHECK(step(cleaned(100, 130, 16), 16) > 29.9f);       // un contour reste
+    CHECK(step(cleaned(100, 110, 20), 20) > 9.9f);        // au milieu d'un bloc, c'est l'image
+    spec.jpeg = false;
+    const auto sharpened = [&](float amount) {
+        spec.sharpen = amount;
+        img::FloatImage px = greyLevels(w, h, [](int x, int) { return x == 20 ? 140 : x == 30 ? 160 : 120; });
+        for (int y = 0; y < h; ++y) px[size_t(y * w + 40) * 4 + 3] = 0, px[size_t(y * w + 40) * 4] = px[size_t(y * w + 40) * 4 + 1] = px[size_t(y * w + 40) * 4 + 2] = 0;
+        img::reduceNoise(px, w, h, 0, 0, spec);
+        return px;
+    };
+    const auto at = [&](const img::FloatImage& px, int x) { return px[size_t(12 * w + x) * 4] * 255; };
+    const auto half = sharpened(50), full = sharpened(100);
+    CHECK(at(half, 20) > 140 && at(full, 20) > at(half, 20) && at(full, 30) - 160 > 1.9f * (at(full, 20) - 140)); // selon le contraste
+    CHECK(std::abs(at(full, 39) - 120) < 0.01f && std::abs(at(full, 41) - 120) < 0.01f);                          // sans liseré près du vide
+    // Le long d'une sélection progressive, la luminosité suit la force et la couleur son carré
+    for (const img::SampleType sample : {img::SampleType::U8, img::SampleType::U16}) {
+        img::Document doc(4, 1);
+        doc.color.format = {img::ColorMode::Rgb, sample};
+        doc.addLayer("Calque");
+        std::vector<float> flat;
+        for (int x = 0; x < 4; ++x) flat.insert(flat.end(), {100 / 255.f, 120 / 255.f, 140 / 255.f, 1});
+        img::writeNative(doc.layer(0).pixels, doc.color, doc.bounds(), flat.data());
+        const std::array<uint8_t, 4> cover{128, 128, 128, 128};
+        const img::Mask half = img::Mask::fromBytes(4, 1, cover.data(), 4);
+        const std::array<float, 3> before{100 / 255.f, 120 / 255.f, 140 / 255.f}, after{0.6f, 0.4f, 0.5f};
+        const auto paint = [after](img::FloatImage& px, int, int, int, int) {
+            for (size_t i = 0; i < px.size(); ++i)
+                if (i % 4 != 3) px[i] = after[i % 4];
+        };
+        img::FilterExact exact{img::FilterSamples::Channels, {}, {}};
+        exact.fadesColor = true;
+        img::applyFilter(doc.layer(0), doc.bounds(), half, false, paint, false, img::FilterReach::Layer, exact);
+        std::array<float, 4> got{};
+        doc.compositeNative({1, 0, 1, 1}, got.data());
+        const float k = 128 / 255.f, luma = 0.299f * (after[0] - before[0]) + 0.587f * (after[1] - before[1]) + 0.114f * (after[2] - before[2]);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(got[c] - (before[c] + k * luma + k * k * (after[c] - before[c] - luma))) < 1.6f / 255);
+    }
+    // Passe-haut : un aplat Lab 16 bits donne des couches a et b neutres
+    img::FloatImage flat = greyLevels(9, 9, [](int, int) { return 200; });
+    img::highPass(flat, 9, 9, 2, 128 / 255.f);
+    CHECK(std::abs(flat[160] - 0.5f) < 1e-5f && std::abs(flat[161] - 128 / 255.f) < 1e-5f && std::abs(flat[162] - 128 / 255.f) < 1e-5f);
+}
+
+// Correction de l'objectif : une Perspective horizontale positive agrandit le côté gauche (PhotoCraft #30698)
+void testLensHorizontalPerspective()
+{
+    img::LensCorrection lc;
+    lc.horizontal = 50;
+    const img::LensMap map(lc, {0, 0, 400, 300});
+    const auto read = [&](double x) { return std::abs(map.sample(x, 100)->p[1] - 150); }; // plus près du milieu : plus agrandi
+    CHECK(read(100) < read(300) - 5);
+}
+
 // Nuages : chaque côté multiple de 128 pixels se raccorde, les autres gardent leur couture (PhotoCraft #30230)
 void testCloudsTiling()
 {
@@ -46687,17 +47156,17 @@ void testFilterGallery()
         const auto moved = [&](float magnitude) { // déplacement moyen, puis dérive en x et y
             auto e = g::makeEffect(g::find("oceanRipple"));
             e.set("rippleMagnitude", magnitude);
-            CHECK(g::reach({e}) >= static_cast<int>(0.9f * magnitude) + 2 && (magnitude < 20 || g::reach({e}) == 101));
+            CHECK(g::reach({e}) >= static_cast<int>(0.9f * magnitude) + 2 && (magnitude < 20 || g::reach({e}) == 102));
             img::FloatImage px = where;
             g::apply({e}, px, side, side, 0, 0, {0, 0, side, side});
             std::array<double, 3> sum{};
-            for (int y = 96; y < 224; ++y)
-                for (int x = 96; x < 224; ++x) {
+            for (int y = 104; y < 216; ++y)
+                for (int x = 104; x < 216; ++x) {
                     const size_t i = static_cast<size_t>(y * side + x) * 4;
                     const double dx = (px[i] - where[i]) * side, dy = (px[i + 1] - where[i + 1]) * side;
                     sum[0] += (std::abs(dx) + std::abs(dy)) / 2, sum[1] += dx, sum[2] += dy;
                 }
-            for (double& v : sum) v /= 128 * 128;
+            for (double& v : sum) v /= 112 * 112;
             return sum;
         };
         const auto peak = [](float magnitude) { // le plus grand déplacement d'un pixel, loin des bords
@@ -46717,6 +47186,33 @@ void testFilterGallery()
         };
         const auto usual = moved(9), high = moved(20);
         CHECK(peak(9) > 12.5 && peak(9) < 17.5 && peak(20) > 84 && peak(20) < 114); // (#31706)
+        // Relevé sur les 256 px de la rampe, bords compris : plus grand déplacement, moyenne et dérive (#31706)
+        {
+            constexpr int ramp = 256;
+            img::FloatImage from(ramp * ramp * 4, 1);
+            for (int i = 0; i < ramp * ramp; ++i)
+                from[static_cast<size_t>(i) * 4] = static_cast<float>(i % ramp) / ramp, from[static_cast<size_t>(i) * 4 + 1] = static_cast<float>(i / ramp) / ramp;
+            for (const auto& [magnitude, most, mean] : {std::tuple{1.f, 2.f, .5f}, {9.f, 15.f, 4.f}, {20.f, 99.f, 26.5f}}) {
+                auto e = g::makeEffect(g::find("oceanRipple"));
+                e.set("rippleMagnitude", magnitude);
+                img::FloatImage px = from;
+                g::apply({e}, px, ramp, ramp, 0, 0, {0, 0, ramp, ramp});
+                std::array<float, 2> top{};
+                std::array<double, 2> drift{};
+                double sum = 0;
+                for (size_t i = 0; i < px.size(); i += 4)
+                    for (size_t axis = 0; axis < 2; ++axis) {
+                        const float delta = (px[i + axis] - from[i + axis]) * ramp;
+                        top[axis] = std::max(top[axis], std::abs(delta));
+                        drift[axis] += delta;
+                        sum += std::abs(delta);
+                    }
+                for (const float t : top) CHECK(std::abs(t - most) <= .05f * most + .3f);
+                CHECK(std::abs(sum / (2 * ramp * ramp) - mean) <= .1 * mean + .1);
+                if (magnitude == 20)
+                    for (const double offset : drift) CHECK(std::abs(offset / (ramp * ramp) - 16) < 2);
+            }
+        }
         CHECK(usual[0] > 3 && usual[0] < 5.5 && high[0] > 22 && high[0] < 31 && high[1] > 1 && high[2] > 1);
         CHECK(moved(0)[0] < 1e-3);
     }
@@ -49070,6 +49566,46 @@ void testConvertKeepsOpacity()
     for (int c = 0; c < 4; ++c) CHECK(std::abs(after[c] - before[c]) <= 2);
     // Convertir en calques : le même mode se replie en un calque
     CHECK(convertSmartToLayers(d, 1, false) == 1 && !d.layer(1).group && d.layer(1).opacity == 128 && d.layer(1).blend == BlendMode::Multiply);
+    // Un réglage se convertit aussi, à la taille du canevas, seul ou dans un groupe ; le dessous n'est plus réglé (PhotoCraft
+    // #30215). Un calque vide reste refusé
+    for (const bool grouped : {false, true}) {
+        Document doc(24, 18);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect({0, 0, 24, 18}, {200, 100, 50, 255});
+        const auto plain = at(doc, 12, 10);
+        doc.addLayer("Négatif");
+        Adjustment negative;
+        negative.kind = Adjustment::Kind::Invert;
+        doc.layer(1).adjustment = std::make_shared<const Adjustment>(negative);
+        if (grouped) CHECK(doc.groupSelected("Groupe") == 2);
+        CHECK(at(doc, 12, 10) != plain);
+        CHECK(convertToSmartObject(doc, "Calque 0", true) && doc.layerCount() == 2 && doc.layer(1).smart);
+        const Document& in = *doc.layer(1).smart->contents;
+        CHECK(in.width() == 24 && in.height() == 18 && in.layer(0).adjustment && at(doc, 12, 10) == plain);
+        Document empty(24, 18);
+        empty.addLayer("Vide");
+        CHECK(!convertToSmartObject(empty, "Calque 0", true));
+    }
+    // Des calques écrêtés sur une même base : l'objet l'est à leur place, son contenu ne l'est plus
+    for (const bool withBase : {false, true}) {
+        Document doc(24, 18);
+        doc.addLayer("Base");
+        doc.layer(0).pixels.fillRect({0, 0, 12, 18}, {200, 100, 50, 255});
+        for (int i = 1; i < 4; ++i) {
+            doc.addLayer("Écrêté");
+            doc.layer(i).pixels.fillRect({0, 0, 24, 18}, {0, static_cast<uint8_t>(60 * i), 0, 255});
+            doc.layer(i).clipped = true;
+        }
+        doc.setActive(2);
+        doc.setLayerSelected(1, true);
+        if (withBase) doc.setLayerSelected(0, true);
+        CHECK(convertToSmartObject(doc, "Calque 0", true));
+        const int object = withBase ? 0 : 1;
+        CHECK(doc.layer(object).smart && doc.layer(object).clipped == !withBase && doc.layer(object + 1).clipped);
+        const Document& in = *doc.layer(object).smart->contents;
+        CHECK(in.width() == (withBase ? 12 : 24) && !in.layer(0).clipped && in.layer(1).clipped == withBase);
+        CHECK(at(doc, 18, 9)[3] == 0 && at(doc, 6, 9)[1] == 180);
+    }
     // Un calque à 0 % se convertit et garde ses 0 % dans le contenu
     Document zero = make(0);
     CHECK(convertToSmartObject(zero, "Calque 0", true) && zero.layer(1).opacity == 255 && zero.layer(1).smart->contents->layer(0).opacity == 0);
@@ -50688,6 +51224,23 @@ void testPostScriptReplacement()
     asked.clear();
     const std::string greek = eps("/Symbol findfont 20 scalefont setfont 20 30 moveto (a\\345) show");
     CHECK(epsToPdf(reinterpret_cast<const uint8_t*>(greek.data()), greek.size(), {}, {}, fonts).error.empty() && asked == "Symbol 945;Symbol 8721;");
+    // Sans police Dingbats, le remplaçant reçoit les signes eux-mêmes, y compris après un changement de codage.
+    asked.clear();
+    const std::string marks = eps("/ZapfDingbats findfont dup length dict begin {1 index /FID ne {def} {pop pop} ifelse} forall "
+                                   "/Encoding Encoding 256 array copy def Encoding 65 /a19 put currentdict end "
+                                   "/Signes exch definefont 20 scalefont setfont 20 30 moveto (A\\042\\200\\325\\376\\377) show");
+    CHECK(epsToPdf(reinterpret_cast<const uint8_t*>(marks.data()), marks.size(), {}, {}, fonts).error.empty());
+    CHECK(asked == "ZapfDingbats 10003;ZapfDingbats 9986;ZapfDingbats 10088;ZapfDingbats 8594;ZapfDingbats 10174;");
+    CHECK(!ps::glyphUnicode("a19") && ps::glyphUnicode("a19", true) == U'✓');
+    int signs = 0;
+    for (size_t code = 33; code < 256; ++code) {
+        const auto name = ps::dingbatsEncoding()[code];
+        if (name == ".notdef") continue;
+        const auto c = ps::glyphUnicode(name, true);
+        CHECK(c && ps::dingbatsCode(c) == code);
+        ++signs;
+    }
+    CHECK(signs == 201);
 }
 
 void testPostScriptRender()
@@ -54532,6 +55085,13 @@ static void testFrequencySeparation()
     X(testExtrudeSideShades) \
     X(testSmartBlurSmallRadius) \
     X(testWaveMeasured) \
+    X(testDistortionsMeasured) \
+    X(testWindMeasured) \
+    X(testTraceContourMeasured) \
+    X(testPathStreakMeasured) \
+    X(testLensFlareFlood) \
+    X(testReduceNoiseMeasured) \
+    X(testLensHorizontalPerspective) \
     X(testCloudsTiling) \
     X(testMinMaxTransparency) \
     X(testSpinBlurEvenArc) \

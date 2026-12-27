@@ -60,6 +60,7 @@ public:
     void endCommand();
     // Un geste d'un panneau ou d'un outil devient une étape (actionrecorder.h) ; listening : c'est le moment d'en relever
     bool listening() const { return recording_ && !playing_ && depth_ == 0 && !insertDialog_; }
+    bool recordingStep() const { return pendingRecord_ || listening(); }
     void addStep(const img::ActionStep& step, recorder::Merge merge = recorder::Merge::None);
     void replaceCommand(const img::ActionStep& step); // la commande en cours s'enregistre comme cette étape
     void dropCommand() { pendingCancelled_ = true; }  // elle n'a rien fait : pas d'étape

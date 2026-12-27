@@ -557,6 +557,15 @@ bool CanvasWidget::useEqualGaps() const
     return drag_ == Drag::MoveLayer && extras_.snap && extras_.snapLayers && extras_.smartGuides && !(mods_ & Qt::ControlModifier);
 }
 
+// À 100 %, même sans magnétisme, deux intervalles égaux au pixel près se marquent pour un calque seul (#28342).
+bool CanvasWidget::showEqualGaps() const
+{
+    if (useEqualGaps()) return true;
+    if (drag_ != Drag::MoveLayer || !extras_.smartGuides || zoom_ != 1. || session_->movesMaskAlone() || session_->movesVectorMask()) return false;
+    const auto moved = session_->movedBlocks();
+    return moved.size() == 1 && !session_->doc().layer(moved.front()).group;
+}
+
 // Où les autres plans de travail affichés redisent la place d'où part le calque ou le groupe glissé seul : son coin supérieur
 // gauche mesuré depuis celui du plan, et son coin inférieur droit depuis le coin inférieur droit du plan. Ces points attirent, à
 // 100 % seulement ; ni un texte, ni un plan glissé, ni un calque hors d'un plan n'en ont (PhotoCraft #28347)
@@ -846,7 +855,7 @@ void CanvasWidget::updateSmartGuides(QPointF delta)
         appendStartGuides(delta, smartGuides_.size());
         smartGaps_.clear();
         std::vector<QRectF> neighbours;
-        if (useEqualGaps()) appendLayerTargets(neighbours, true);
+        if (showEqualGaps()) appendLayerTargets(neighbours, true);
         const QRectF glyphs = moveType_->glyphs.translated(std::round(delta.x()), std::round(delta.y()));
         for (const bool horizontal : {true, false})
             if (const auto gaps = neighbours.size() >= 2 ? equalGaps(glyphs, neighbours, horizontal, 0) : std::nullopt)
@@ -951,7 +960,7 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
     if (!extras_.smartGuides || (m.isNull() && drag_ != Drag::PathEdit)) return;
     const img::Document& doc = session_->doc();
     appendLayerTargets(targets, movingLayer);
-    if (useEqualGaps()) {
+    if (showEqualGaps()) {
         for (const bool horizontal : {true, false})
             if (const auto gaps = equalGaps(m, targets, horizontal, 0)) smartGaps_.insert(smartGaps_.end(), gaps->marks.begin(), gaps->marks.end());
     }

@@ -4573,7 +4573,7 @@ private slots:
         QCOMPARE(w.tools().foreground, QColor(200, 0, 0));
         auto ring = red->samplingRing();
         QVERIFY(ring && ring->color == QColor(200, 0, 0) && ring->before == QColor(1, 2, 3));
-        const QImage shown = red->grab().toImage();
+        const QImage shown = canvasView(red); // lire aussi la trame OpenGL qui vient de recevoir l'anneau
         const auto at = [&](double dx, double dy) { return shown.pixelColor(((QPointF(c) + QPointF(dx, dy)) * shown.devicePixelRatio()).toPoint()); };
         QCOMPARE(at(0, -80), QColor(200, 0, 0));
         QCOMPARE(at(0, 80), QColor(1, 2, 3));
@@ -7996,6 +7996,66 @@ private slots:
         QCOMPARE(w.documentArea()->count(), 1);
     }
 
+    // Incrustation de motif : la confirmation nomme et retire l'entrée de la bibliothèque, jamais la copie du calque.
+    void overlayPatternDelete()
+    {
+        auto& lib = PatternLibrary::instance();
+        lib.reset();
+        const auto restore = qScopeGuard([&] { lib.reset(); });
+        const int base = static_cast<int>(lib.names().size());
+        lib.add({"Même nom", 1, 1, {12, 45, 99, 255}});
+        lib.add({"Même nom", 1, 1, {43, 61, 93, 255}});
+        const auto copy = lib.groups().back().items.front();
+        const auto next = lib.groups().back().items.back();
+        LayerStyleDialog::State state;
+        auto& effect = state.style.items.emplace_back(img::defaultEffect(img::FxKind::PatternOverlay));
+        effect.pattern = copy;
+        effect.pattern.name = "Copie du calque";
+        LayerStyleDialog dialog(nullptr, state, img::FxKind::PatternOverlay, {});
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        auto* remove = dialog.findChild<QAction*>(QStringLiteral("overlayPatternDelete"));
+        QComboBox* field = nullptr;
+        for (auto* c : dialog.findChildren<QComboBox*>(QStringLiteral("effectPattern")))
+            if (c->isVisible()) field = c;
+        QVERIFY(remove && field);
+        QCOMPARE(field->currentIndex(), base);
+        int asked = 0;
+        const auto answer = [&](QMessageBox::StandardButton button) {
+            QTimer::singleShot(0, &dialog, [&, button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                QTimer::singleShot(3000, box, &QDialog::reject);
+                ++asked;
+                QCOMPARE(box->parentWidget(), &dialog);
+                QVERIFY(box->text().contains(QStringLiteral("Même nom")));
+                QVERIFY(box->button(QMessageBox::Ok) && box->button(QMessageBox::Cancel));
+                box->button(button)->click();
+            });
+            remove->trigger();
+        };
+        answer(QMessageBox::Cancel);
+        QCOMPARE(asked, 1);
+        QCOMPARE(lib.names().size(), base + 2);
+        QCOMPARE(field->currentIndex(), base);
+        answer(QMessageBox::Ok);
+        QCOMPARE(asked, 2);
+        QCOMPARE(lib.names().size(), base + 1);
+        QCOMPARE(lib.groups().back().items.front().id, next.id);
+        QCOMPARE(dialog.current()->pattern.id, copy.id);
+        QCOMPARE(field->currentText(), QStringLiteral("Copie du calque"));
+        // Un choix encore absent du calque est remplacé par le premier motif disponible.
+        field->setCurrentIndex(base);
+        QCOMPARE(dialog.current()->pattern.id, next.id);
+        answer(QMessageBox::Ok);
+        QCOMPARE(asked, 3);
+        QCOMPARE(lib.names().size(), base);
+        QCOMPARE(dialog.current()->pattern.id, lib.groups().front().items.front().id);
+        QCOMPARE(field->currentIndex(), 0);
+        dialog.reject();
+        QCOMPARE(lib.names().size(), base);
+    }
+
     void patternPanelFiles()
     {
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
@@ -8310,6 +8370,50 @@ private slots:
         QCOMPARE(tone(), 1);
         s->undo();
         QCOMPARE(tone(), 0);
+    }
+
+    // Les deux grilles de pointes suivent la hauteur du panneau et laissent les autres réglages en place (#28353).
+    void brushTipGrids()
+    {
+        ToolState tools;
+        tools.tool = Tool::Brush;
+        tools.brush.opacity = 0.41f;
+        tools.brush.flow = 0.73f;
+        BrushSettingsPanel panel(&tools);
+        panel.resize(620, 740);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* main = panel.findChild<QListWidget*>(QStringLiteral("brushTips"));
+        auto* dual = panel.findChild<QListWidget*>(QStringLiteral("dualTips"));
+        QVERIFY(main && dual && main->isVisible() && main->count() > 5);
+        const auto checkGrid = [&](QListWidget* grid) {
+            QCOMPARE(grid->iconSize(), QSize(32, 32));
+            QVERIFY(grid->viewport()->height() >= 2 * grid->gridSize().height());
+            const int height = grid->height();
+            panel.resize(620, 940);
+            QTRY_COMPARE(grid->height(), height + 200);
+            panel.resize(620, 260);
+            QTRY_VERIFY(grid->viewport()->height() >= 2 * grid->gridSize().height());
+            panel.resize(620, 740);
+            QTRY_COMPARE(grid->height(), height);
+        };
+        checkGrid(main);
+        auto* item = main->item(5);
+        const auto& preset = *BrushLibrary::instance().at(item->data(Qt::UserRole).toInt());
+        QCOMPARE(item->text(), QString::number(std::lround(preset.brush.size)));
+        QCOMPARE(item->toolTip(), QString::fromStdString(preset.name));
+        QVERIFY(item->data(Qt::AccessibleTextRole).toString().contains(item->toolTip()));
+        emit main->itemClicked(item);
+        QCOMPARE(tools.brush.size, preset.brush.size);
+        QCOMPARE(tools.brush.spacing, preset.brush.spacing);
+        QCOMPARE(tools.brush.opacity, 0.41f);
+        QCOMPARE(tools.brush.flow, 0.73f);
+        QCOMPARE(main->currentItem(), item);
+        panel.showSection(4);
+        QTRY_VERIFY(dual->isVisible());
+        QCOMPARE(dual->count(), main->count());
+        checkGrid(dual);
+        QCOMPARE(dual->item(5)->text(), item->text());
     }
 
     void brushCursorTip()

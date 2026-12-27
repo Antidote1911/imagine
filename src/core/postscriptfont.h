@@ -16,9 +16,10 @@ using GlyphPtr = std::shared_ptr<const Glyph>;
 const std::array<std::string_view, 256>& standardEncoding();
 const std::array<std::string_view, 256>& isoLatin1Encoding();
 const std::array<std::string_view, 256>& symbolEncoding();
+const std::array<std::string_view, 256>& dingbatsEncoding();
 inline constexpr size_t kCffStandardStrings = 391;
 std::string cffStandardString(size_t sid); // sid < kCffStandardStrings
-char32_t glyphUnicode(std::string_view name); // 0 : inconnu
+char32_t glyphUnicode(std::string_view name, bool dingbats = false); // 0 : inconnu
 
 // ---------- CFF ----------
 

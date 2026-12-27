@@ -254,6 +254,8 @@ public:
     void pastePlainText();             // Coller sans mise en forme
     bool canPasteTextAttributes() const;
     void pasteTextAttributes();        // Coller les attributs de texte
+    void turnText(bool vertical);      // le texte en cours de saisie
+    bool isTypingNewLayer() const { return text_ && text_->isNew && !text_->mask; }
     void toggleTextMarks();            // Extras pendant la saisie : la surbrillance et la ligne sous le texte
     void showAlternatesForSelection(); // Afficher les variantes pour la sélection
     bool selectionInOneLine() const;
@@ -289,6 +291,7 @@ public:
     void textUndo();
     void textRedo();
     bool canRedoText() const { return text_ && !text_->redo.empty(); }
+    QString textPasteUndo() const { return text_ ? text_->pasteUndo : QString(); }
     int textCaret() const { return text_ ? text_->caret : -1; }
     void setTextCaret(int index) { textCaretTo(index, false); }
     void cancelText();  // Échap, bouton d'annulation
@@ -723,7 +726,8 @@ private:
     // Outil Image : le cadre tracé, autour du calque actif s'il a une image sous la forme ; cadres vides en pointillés
     void commitFrame(const img::Path& outline);
     void paintFramePlaceholders(QPainter& p);
-    void paintArtboardPasteboard(QPainter& painter);
+    static void paintShadow(QPainter& p, const QRectF& document, const QRect& exposed);
+    void paintArtboardPasteboard(QPainter& painter, const QRect& exposed);
     void paintArtboards(QPainter& p);
     struct BoardDrag {
         uint64_t uid = 0;
@@ -866,6 +870,7 @@ private:
     std::optional<double> snapValue(double v, bool vertical, int kinds, const std::vector<Reach>& along = {}) const;
     QPointF snapMove(QPointF delta) const;
     bool useEqualGaps() const;
+    bool showEqualGaps() const;
     void appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const;
     // Repères commentés : alignement des bords et du centre avec les calques visibles et le document
     void updateSmartGuides(QPointF delta);
@@ -1019,6 +1024,7 @@ private:
             int caret, anchor;
         };
         std::vector<State> undo, redo;
+        QString pasteUndo; // nom temporaire dans Édition, sans renommer le calque dans l'historique
         QElapsedTimer deleting; // dernier Ctrl + Retour arrière d'une suite, qu'Annuler rend d'un coup
         // Police, corps… choisis au point d'insertion, sans sélection : pour les seuls caractères tapés là
         std::optional<img::CharPatch> pending;
@@ -1079,6 +1085,7 @@ private:
     CanvasWidget* textView() const; // la vue de ce document où l'on tape, s'il y en a une
     void textEdited(); // après une modification du texte : mise en page et calque
     void pushTextUndo(); // avant une modification
+    void nameTextPaste(const QString& label);
     void insertText(const QString& s, bool typed = false, const std::function<img::CharPatch(const img::CharStyle&)>& change = {});
     std::pair<int, int> selectedGlyphRange() const;
     void insertText(const img::TextContent& styled);
@@ -1640,6 +1647,10 @@ private:
         img::TileBuffer before;
         std::optional<img::MixerState> load; // Pinceau mélangeur : sa charge d'avant l'appui
         std::map<int, img::TileBuffer> joint; // les autres couches que le trait peint
+        QElapsedTimer clock; // depuis l'appui
+        std::vector<std::pair<qint64, double>> recent; // dernières pressions, avec leur heure en ms
+        void read(double p); // garde les 100 dernières ms et la pression en cours quand elles commencent
+        double settled() const; // sans la chute de la pointe qui se lève : la plus forte des 100 dernières ms
     };
     std::optional<PenTap> penTap_;
     void repaintTap(const PenTap& tap);
@@ -1666,6 +1677,7 @@ private:
         QPointF at;
         double pressure = 1;
         float tiltX = 0, tiltY = 0; // l'inclinaison du stylet, 0 pour une souris
+        std::optional<double> tapEnd = std::nullopt; // la pression où un appui sur place a fini : la Gomme en repart (PhotoCraft #28526)
     };
     // « Effacement automatique » du Crayon : une suite de Maj + clics garde la couleur du premier trait, tant que la cible,
     // les couleurs et les échantillons ne changent pas (PhotoCraft, PencilAutoEraseChain)

@@ -2354,7 +2354,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     return true;
 }
 
-void resetSavedSettings()
+bool resetSavedSettings()
 {
     // Ce que l'utilisateur a créé, et les fichiers récents ; les motifs et les jeux de raccourcis et de menus sont des
     // fichiers à part, que rien n'efface ici
@@ -2379,6 +2379,8 @@ void resetSavedSettings()
     const bool keepLimit = std::min<qsizetype>(recent, limit) > Preferences().recentFiles;
     for (const QString& key : settings.allKeys())
         if (!kept.contains(key) && !(keepLimit && key == limitKey) && !key.startsWith(QLatin1String("swatches/"))) settings.remove(key);
+    settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
 void resetWarningDialogs()

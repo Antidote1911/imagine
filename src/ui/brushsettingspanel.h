@@ -46,6 +46,7 @@ signals:
 
 private:
     struct Slider; // curseur et champ liés
+    QListWidget* tipGrid(bool secondary);
     QWidget* tipPage();
     QWidget* shapeDynamicsPage();
     QWidget* scatteringPage();

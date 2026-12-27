@@ -820,6 +820,9 @@ private slots:
         }
         QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "blackWhite"}));
         QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "blackWhite"}));
+        // Gris 32 bits (PhotoCraft #28271)
+        QCOMPARE(refused(open(Grayscale, D::F32)),
+                 (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer", "invert", "blackWhite", "posterize", "threshold", "gradientMap", "colorLookup"}));
 
         auto* tones = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
         auto* solid = w.command(QStringLiteral("layer.newFillLayer.solidColor"));
@@ -1593,7 +1596,7 @@ private slots:
             QCoreApplication::processEvents();
             c->zoomTo(1, QPointF(c->rect().center()));
             QCoreApplication::processEvents();
-            const QImage shot = c->grab().toImage();
+            const QImage shot = canvasView(c);
             const double ratio = shot.devicePixelRatio();
             const auto pixel = [&](QPointF doc, int dx, int dy) {
                 const QPointF v = c->fromDoc(doc) * ratio;
@@ -4560,6 +4563,17 @@ private slots:
         SaveForWebDialog d(&w, s);
         QCOMPARE(d.view(), SaveForWebDialog::TwoUp);
         QCOMPARE(d.outputSize(), QSize(120, 80));
+        auto* formats = d.findChild<QComboBox*>(QStringLiteral("webFormat"));
+        QVERIFY(formats && formats->count() == 6);
+        QCOMPARE(formats->currentText(), QStringLiteral("PNG-24"));
+        int row = 0;
+        using F = img::web::Format;
+        for (const auto& [label, format] : {std::pair{"GIF", F::Gif}, {"JPEG", F::Jpeg}, {"PNG-8", F::Png8}, {"PNG-24", F::Png24}, {"WBMP", F::Wbmp}, {"WebP", F::Webp}}) {
+            formats->setCurrentIndex(row++);
+            QCOMPARE(formats->currentText(), QLatin1String(label));
+            QCOMPARE(d.settings().format, format);
+        }
+        formats->setCurrentIndex(3);
         // PNG-24 par défaut : un PNG
         SaveForWebDialog::Encoded e = d.encode(d.settings());
         QVERIFY(e.bytes.startsWith("\x89PNG"));

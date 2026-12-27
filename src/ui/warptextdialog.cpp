@@ -9,9 +9,11 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <array>
 
 bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(const img::TextContent&)>& preview)
 {
@@ -99,7 +101,18 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
         work.warpVDistort = static_cast<float>(fields[2]->value());
         if (preview) preview(work);
     };
-    QObject::connect(style, &QComboBox::currentIndexChanged, &dlg, update);
+    // « Aucun » remet les autres valeurs au départ : le style suivant en repart ; d'un style à l'autre, elles restent (PhotoCraft #32426)
+    QObject::connect(style, &QComboBox::currentIndexChanged, &dlg, [&] {
+        if (style->currentData().toInt() == 0) {
+            const std::array<QSignalBlocker, 5> quiet{QSignalBlocker(horizontal), QSignalBlocker(vertical), QSignalBlocker(fields[0]), QSignalBlocker(fields[1]), QSignalBlocker(fields[2])};
+            horizontal->setChecked(true);
+            for (int k = 0; k < 3; ++k) {
+                fields[k]->setValue(k == 0 ? 50 : 0);
+                sliders[k]->setValue(fields[k]->value());
+            }
+        }
+        update();
+    });
     QObject::connect(vertical, &QRadioButton::toggled, &dlg, update);
     for (QSpinBox* f : fields) QObject::connect(f, &QSpinBox::valueChanged, &dlg, update);
     update();

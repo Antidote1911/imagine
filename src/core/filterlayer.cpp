@@ -133,7 +133,7 @@ int FilterLayer::reach() const
     case Sharpen:
     case SharpenMore: return 2;
     case Fragment: return 4;
-    case Wind: return a == 1 ? 41 : a == 0 ? 17 : 12; // la plus longue traînée, et le pixel qui en dit le contour
+    case Wind: return a == 2 ? 1 << 20 : a == 1 ? 41 : 17; // la plus longue traînée, et le pixel qui en dit le contour ; Décalage tourne des lignes entières
     // Une cellule du bord prend la moyenne de ses pixels : il les faut tous, à 1,28 cellule au plus de son point
     case Crystallize: return static_cast<int>(std::ceil(2.6f * a)) + 2;
     case SharpenEdges:
@@ -165,12 +165,13 @@ int FilterLayer::reach() const
     case ReduceNoise: {
         // Chaque lissage guidé lit deux fois son rayon ; les rayons sont ceux de reduceNoise
         const DenoiseSpec d = denoiseOf(*this);
+        constexpr int kBlockReach = 8; // l'artefact JPEG se répartit sur quatre pixels de part et d'autre d'un bloc, puis s'adoucit
         const auto guided = [](float strength) { return strength <= 0 ? 0 : 2 * std::min(static_cast<int>(std::lround(1 + strength * 0.4f)), 5); };
         int channels = 0;
         if (d.advanced)
             for (const auto& one : d.rgb) channels = std::max(channels, guided(one.strength));
         const int color = d.color > 0 ? 2 * std::min(static_cast<int>(std::lround(1 + d.color * 0.08f)), 9) : 0;
-        return channels + (d.jpeg ? 1 : 0) + guided(d.strength) + std::max(color, d.sharpen > 0 ? 3 : 0);
+        return channels + (d.jpeg ? kBlockReach : 0) + guided(d.strength) + std::max(color, d.sharpen > 0 ? 3 : 0);
     }
     case OilPaint: // couleur nettoyée ou contour et directions lissées, touche, relief
         return std::max(gaussianReach(b * 0.4f), 1 + gaussianReach(0.8f + c * 0.6f + b * 0.25f)) + static_cast<int>(std::ceil(1.5f + a * 2)) + 3 + (more[1] != 0 ? 1 : 0);
@@ -187,6 +188,7 @@ bool FilterLayer::local() const
     switch (kind) {
     case GaussianBlur: return params[0] <= 4;
     case HighPass: return params[0] < 64;
+    case Wind: return params[0] != 2; // Décalage lit des lignes entières
     case SurfaceBlur: return params[0] < 10;
     case SmartSharpen: return remove != SharpenBlur::Lens && !tones[0].fade && !tones[1].fade;
     case BoxBlur:
@@ -313,7 +315,7 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     case Crystallize: crystallize(px, w, h, area.x, area.y, a, seed); break;
     case Mezzotint: mezzotint(px, w, h, area.x, area.y, static_cast<MezzotintType>(static_cast<int>(a)), seed); break;
     case Diffuse: diffuse(px, w, h, area.x, area.y, static_cast<DiffuseMode>(static_cast<int>(a)), seed); break;
-    case TraceContour: traceContour(px, w, h, a, b != 0); break;
+    case TraceContour: traceContour(px, w, h, a, b != 0, sample); break;
     case Wind: wind(px, w, h, area.x, area.y, static_cast<WindMethod>(static_cast<int>(a)), b == 0, seed); break;
     case HsbHsl: hsbHsl(px, w, h, static_cast<HsbModel>(static_cast<int>(a)), static_cast<HsbModel>(static_cast<int>(b))); break;
     case NtscColors: ntscColors(px, w, h); break;

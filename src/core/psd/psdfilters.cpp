@@ -1734,6 +1734,8 @@ SmartFilter filterFromItem(const Descriptor& item)
         for (const Known& k : table()) {
             if (d ? d->classId != k.classId : idOf(k) != id) continue;
             if (!d && !k.fields.empty()) break;
+            // Couleurs NTSC qui annonce des réglages sans les donner : pas la forme sans réglage, gardé tel quel (PhotoCraft)
+            if (!d && std::string_view(k.classId) == "NTSC" && item.flag("hasoptions", false)) break;
             const Descriptor none(k.classId);
             auto values = fieldsOf(k, d ? *d : none);
             if (!values) break;

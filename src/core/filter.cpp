@@ -11,6 +11,7 @@
 #include <bit>
 #include <climits>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <numbers>
@@ -724,7 +725,7 @@ void surfaceBlur(FloatImage& px, int w, int h, int radius, float threshold, bool
     px = std::move(out);
 }
 
-void highPass(FloatImage& px, int w, int h, float radius)
+void highPass(FloatImage& px, int w, int h, float radius, float middle)
 {
     if (w <= 0 || h <= 0) return;
     FloatImage blurred = px;
@@ -736,7 +737,7 @@ void highPass(FloatImage& px, int w, int h, float radius)
         const size_t i = pixel * 4;
         if (px[i + 3] <= 0) return;
         const float a = blurred[i + 3];
-        for (int c = 0; c < 3; ++c) px[i + c] += 0.5f - (a > 1e-7f ? blurred[i + c] / a : 0);
+        for (int c = 0; c < 3; ++c) px[i + c] += (c ? middle : 0.5f) - (a > 1e-7f ? blurred[i + c] / a : 0);
     });
 }
 
@@ -1113,36 +1114,112 @@ void pinch(FloatImage& px, int w, int h, Rect frame, float amount)
 
 void spherize(FloatImage& px, int w, int h, Rect frame, float amount, SpherizeMode mode)
 {
-    const Ellipse e = ellipseOf(frame);
     const float a = std::clamp(amount / 100, -1.0f, 1.0f);
+    if (a == 0 || frame.empty()) return;
+    // Le centre est le milieu du pixel central (celui de droite et du bas d'un côté pair), l'ellipse perd un pixel sur son grand
+    // axe, et le premier et le dernier pixel de chaque ligne et colonne restent (mesures de PhotoCraft, #32042)
+    Ellipse e = ellipseOf(frame);
+    const float k = 1 - 1 / std::max({e.hx, e.hy, 1.0f});
+    e = {static_cast<float>(frame.x + frame.w / 2) + 0.5f, static_cast<float>(frame.y + frame.h / 2) + 0.5f, e.hx * k, e.hy * k};
+    const auto atEnd = [](float at, int start, int end) { return at <= static_cast<float>(start) + 0.5f || at >= static_cast<float>(end) - 0.5f; };
     remap(px, w, h, frame, false, [&](float x, float y) -> std::pair<float, float> {
         const float dx = x - e.cx, dy = y - e.cy;
+        const bool endX = atEnd(x, frame.x, frame.right()), endY = atEnd(y, frame.y, frame.bottom());
         switch (mode) {
         case SpherizeMode::Normal: {
-            if (e.hx <= 0 || e.hy <= 0) return {x, y};
+            if (endX || endY) return {x, y};
             const float u = dx / e.hx, v = dy / e.hy, r = std::sqrt(u * u + v * v);
             if (r >= 1 || r <= 0) return {x, y};
-            const float k = sphere1d(r, a) / r;
-            return {e.cx + u * k * e.hx, e.cy + v * k * e.hy};
+            const float bend = sphere1d(r, a) / r;
+            return {e.cx + u * bend * e.hx, e.cy + v * bend * e.hy};
         }
         case SpherizeMode::Horizontal:
-            if (std::abs(dx) >= e.hx) return {x, y};
+            if (endX || std::abs(dx) >= e.hx) return {x, y};
             return {e.cx + (dx < 0 ? -1.0f : 1.0f) * e.hx * sphere1d(std::abs(dx) / e.hx, a), y};
         case SpherizeMode::Vertical:
-            if (std::abs(dy) >= e.hy) return {x, y};
+            if (endY || std::abs(dy) >= e.hy) return {x, y};
             return {x, e.cy + (dy < 0 ? -1.0f : 1.0f) * e.hy * sphere1d(std::abs(dy) / e.hy, a)};
         }
         return {x, y};
     });
 }
 
+namespace {
+
+// Ondulation : un motif fixe, somme d'ondes ajustée aux déplacements mesurés de chaque pixel (PhotoCraft #31797). Chaque onde
+// a sa hauteur en pixels à 100 %, puis, pour le déplacement en largeur et celui en hauteur, le nombre de périodes en largeur et
+// en hauteur dans kRipplePeriod pixels, et la phase
+constexpr int kRipplePeriod = 99;
+struct RippleTerm {
+    int across, down;
+    float phase;
+};
+struct RippleWave {
+    float height;
+    RippleTerm x, y;
+};
+constexpr RippleWave kRippleSmall[] = {
+    {0.496f, {4, -4, 4.209f}, {4, -4, 5.152f}},   {0.461f, {20, -4, 3.65f}, {4, -20, 5.584f}}, {0.311f, {0, -6, 1.859f}, {6, 0, 2.805f}},
+    {0.21f, {28, -4, 3.2f}, {4, -28, 5.971f}},    {0.205f, {4, -6, 3.334f}, {6, -4, 4.441f}},  {0.093f, {28, -2, 3.974f}, {2, -28, 0.5f}},
+    {0.086f, {24, -8, 0.903f}, {8, -24, 1.984f}}, {0.059f, {12, -4, 4.271f}, {4, -12, 5.027f}},
+};
+constexpr RippleWave kRippleMedium[] = {
+    {0.517f, {7, -2, 5.053f}, {2, -7, 0.374f}}, {0.496f, {1, -4, 3.449f}, {4, -1, 5.152f}}, {0.468f, {4, -6, 4.099f}, {6, -4, 3.676f}},
+    {0.461f, {5, -4, 6.127f}, {4, -5, 5.583f}}, {0.347f, {2, -8, 4.966f}, {8, -2, 2.809f}}, {0.344f, {3, -2, 0.79f}, {2, -3, 1.526f}},
+    {0.311f, {0, 6, 1.282f}, {6, 0, 2.806f}},   {0.21f, {7, -4, 4.153f}, {4, -7, 5.969f}},  {0.205f, {1, -6, 2.573f}, {6, -1, 4.44f}},
+    {0.105f, {3, -6, 1.195f}, {6, -3, 4.232f}}, {0.086f, {6, -8, 2.62f}, {8, -6, 1.981f}},  {0.059f, {3, -4, 1.988f}, {4, -3, 5.027f}},
+};
+constexpr RippleWave kRippleLarge[] = {
+    {2.046f, {1, -2, 2.703f}, {2, -1, 1.201f}}, {1.888f, {3, -6, 2.078f}, {6, -3, 3.349f}}, {1.806f, {2, -2, 5.977f}, {2, -2, 0.275f}},
+    {0.886f, {3, -2, 2.668f}, {2, -3, 5.932f}}, {0.735f, {0, 2, 1.567f}, {2, 0, 6.263f}},
+};
+
+// Le déplacement de chaque place du motif à 100 %, ligne par ligne
+template <size_t N> std::vector<std::pair<float, float>> rippleShifts(const RippleWave (&waves)[N])
+{
+    const auto term = [](const RippleTerm& t, int x, int y) {
+        const int turn = ((t.across * x + t.down * y) % kRipplePeriod + kRipplePeriod) % kRipplePeriod;
+        return std::sin(static_cast<float>(turn) / kRipplePeriod * 6.2831853f + t.phase);
+    };
+    std::vector<std::pair<float, float>> out;
+    out.reserve(static_cast<size_t>(kRipplePeriod) * kRipplePeriod);
+    for (int y = 0; y < kRipplePeriod; ++y)
+        for (int x = 0; x < kRipplePeriod; ++x) {
+            auto& [dx, dy] = out.emplace_back(0.0f, 0.0f);
+            for (const RippleWave& wave : waves) {
+                dx += wave.height * term(wave.x, x, y);
+                dy += wave.height * term(wave.y, x, y);
+            }
+        }
+    return out;
+}
+
+const std::vector<std::pair<float, float>>& ripplePattern(RippleSize size)
+{
+    static const auto small = rippleShifts(kRippleSmall), medium = rippleShifts(kRippleMedium), large = rippleShifts(kRippleLarge);
+    return size == RippleSize::Small ? small : size == RippleSize::Medium ? medium : large;
+}
+
+} // namespace
+
+float rippleReach(float amount, RippleSize size)
+{
+    float most = 0;
+    for (const auto& [dx, dy] : ripplePattern(size)) most = std::max({most, std::abs(dx), std::abs(dy)});
+    return std::abs(amount) / 100 * most;
+}
+
 void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size, float scale)
 {
-    const float len = (size == RippleSize::Small ? 8.0f : size == RippleSize::Medium ? 16.0f : 32.0f) * scale;
-    const float amp = amount / 100 * len / 8;
+    const auto& pattern = ripplePattern(size);
+    const float k = amount / 100 * scale;
+    const auto place = [scale](float at, int start) {
+        const int i = static_cast<int>(std::floor((at - static_cast<float>(start)) / scale)) % kRipplePeriod;
+        return static_cast<size_t>(i < 0 ? i + kRipplePeriod : i);
+    };
     remap(px, w, h, frame, false, [&](float x, float y) -> std::pair<float, float> {
-        const float lx = x - frame.x, ly = y - frame.y;
-        return {x + amp * std::sin(6.2831853f * ly / len), y + amp * std::sin(6.2831853f * lx / len)};
+        const auto [dx, dy] = pattern[place(y, frame.y) * kRipplePeriod + place(x, frame.x)];
+        return {x + k * dx, y + k * dy};
     });
 }
 
@@ -1154,9 +1231,12 @@ void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec)
         float len, amp, p1, p2;
     };
     std::vector<Gen> gens;
+    // Une Sinusoïde s'étend sur deux longueurs d'onde et culmine à 25/32 de l'amplitude (PhotoCraft #32438)
+    const bool sine = spec.type == WaveType::Sine;
+    const float period = sine ? 2.0f : 1.0f, height = sine ? 25.0f / 32 : 1.0f;
     for (int i = 0; i < n; ++i) {
         const auto r = [&](int k) { return hash01(i, k, 7, spec.seed); };
-        gens.push_back({std::max(1.0f, lerp(spec.wavelengthMin, spec.wavelengthMax, r(1))), lerp(spec.amplitudeMin, spec.amplitudeMax, r(2)),
+        gens.push_back({std::max(1.0f, lerp(spec.wavelengthMin, spec.wavelengthMax, r(1))) * period, lerp(spec.amplitudeMin, spec.amplitudeMax, r(2)) * height,
                         r(3) * 6.2831853f, r(4) * 6.2831853f});
     }
     // Triangle et Carré partent du coin du premier pixel, sans hasard, et vont moins loin que la Sinusoïde (PhotoCraft #32439)
@@ -1439,71 +1519,171 @@ void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x
     px = std::move(res);
 }
 
-void traceContour(FloatImage& px, int w, int h, float level, bool upper)
+void traceContour(FloatImage& px, int w, int h, float level, bool upper, SampleType sample, int channels, bool ink)
 {
     if (w <= 0 || h <= 0) return;
+    // Une valeur peut manquer le niveau d'un arrondi : un peu plus d'un pas de 16 bits. Les valeurs flottantes sont exactes, sauf
+    // la clarté d'une encre, tirée d'une soustraction
+    const float rounding = sample != SampleType::F32 ? 2e-5f : ink ? 1e-6f : 0.0f;
     const float t = std::clamp(level, 0.0f, 255.0f) / 255;
-    const auto bright = [&](int x, int y, int c) { return px[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4 + c] > t; };
-    FloatImage res = px;
-    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        const int y = static_cast<int>(yy);
-        for (int x = 0; x < w; ++x)
-            for (int c = 0; c < 3; ++c) {
-                const bool me = bright(x, y, c);
-                const bool line = me == upper && (bright(x + 1, y, c) != me || bright(x - 1, y, c) != me || bright(x, y + 1, c) != me || bright(x, y - 1, c) != me);
-                res[(static_cast<size_t>(y) * w + x) * 4 + c] = line ? 0.0f : 1.0f;
-            }
-    });
-    px = std::move(res);
-}
-
-void wind(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed)
-{
-    if (w <= 0 || h <= 0) return;
-    const int lmax = method == WindMethod::Wind ? 16 : method == WindMethod::Blast ? 40 : 12;
-    const int d = fromRight ? -1 : 1; // les traînées vont dans le sens du vent
-    const auto light = [&](int x, int y) { return luma[static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
     const auto at = [&](int x, int y) { return &px[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4]; };
     FloatImage res = px;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        const int y = static_cast<int>(yy), docY = y0 + y;
+        const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
-            float* o = &res[(static_cast<size_t>(y) * w + x) * 4];
-            const int docX = x0 + x;
-            if (method == WindMethod::Stagger) {
-                // Lignes coupées en segments de 8 à 40 pixels, chacun décalé de 0 à lmax pixels
-                const int segLen = 8 + static_cast<int>(hash01(0, docY, 41, seed) * 32);
-                const int phase = static_cast<int>(hash01(1, docY, 42, seed) * segLen);
-                const int v = docX * d + phase;
-                const int seg = v >= 0 ? v / segLen : -((-v + segLen - 1) / segLen);
-                const float hv = hash01(seg, docY, 43, seed);
-                const int shift = static_cast<int>(hv * hv * lmax);
-                const float* s = at(x - d * shift, y);
-                std::copy(s, s + 4, o);
-                continue;
-            }
-            const float strength = method == WindMethod::Blast ? 8.0f : 4.0f;
-            float best = 0;
-            int bestX = x;
-            for (int k = 1; k <= lmax; ++k) {
-                const int sx = x - d * k;
-                const float hv = hash01(x0 + sx, docY, 44, seed);
-                const float len = std::max(1.0f, hv * hv * lmax);
-                if (static_cast<float>(k) > len) continue;
-                const float edge = std::min(1.0f, std::abs(light(sx, y) - light(sx - d, y)) * strength);
-                const float wgt = edge * (1 - static_cast<float>(k) / (len + 1));
-                if (wgt > best) {
-                    best = wgt;
-                    bestX = sx;
+            const float* const own = at(x, y);
+            const std::array<const float*, 4> near{at(x + 1, y), at(x - 1, y), at(x, y + 1), at(x, y - 1)};
+            for (int c = 0; c < channels; ++c) {
+                // Un voisin transparent ne compte pas (#32266)
+                const auto beside = [&](auto test) { return std::ranges::any_of(near, [&](const float* p) { return p[3] > 0 && test(p[c]); }); };
+                const auto touchesLower = [&](float limit) { return own[c] >= limit && beside([limit](float v) { return v < limit; }); };
+                bool line;
+                if (upper) {
+                    const float limit = t + rounding;
+                    line = (own[c] <= limit && beside([limit](float v) { return v > limit; })) || (sample == SampleType::U8 && touchesLower(1 - rounding));
+                } else {
+                    line = touchesLower(t - rounding);
                 }
-            }
-            if (best > 0) {
-                const float* s = at(bestX, y);
-                for (int c = 0; c < 4; ++c) o[c] += (s[c] - o[c]) * best;
+                res[(static_cast<size_t>(y) * w + x) * 4 + c] = line ? 0.0f : 1.0f;
             }
         }
     });
     px = std::move(res);
+}
+
+void traceContour(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, float level, bool upper)
+{
+    const bool ink = !black.empty();
+    const auto flip = [](FloatImage& p) {
+        for (size_t i = 0; i < p.size(); i += 4)
+            for (size_t k = 0; k < 3; ++k) p[i + k] = 1 - p[i + k];
+    };
+    if (ink) flip(px), flip(black);
+    traceContour(px, w, h, level, upper, c.format.sample, c.format.mode == ColorMode::Lab ? 1 : 3, ink); // en Lab, la clarté seule (#32264)
+    if (!ink) return;
+    traceContour(black, w, h, level, upper, c.format.sample, 3, true);
+    flip(px), flip(black);
+}
+
+namespace {
+
+void windStreaks(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, bool blast, bool fromRight, uint32_t seed, bool rgb)
+{
+    if (w <= 0 || h <= 0) return;
+    const int lmax = blast ? 40 : 16, d = fromRight ? -1 : 1; // les traînées vont dans le sens du vent
+    const auto light = [&](int x, int y) { return luma[static_cast<size_t>(y) * w + std::clamp(x, 0, w - 1)]; };
+    const auto at = [&](int x, int y) { return &px[(static_cast<size_t>(y) * w + std::clamp(x, 0, w - 1)) * 4]; };
+    // Une traînée ne part que là où l'image s'assombrit sous le vent (#32455). En RVB, une baisse de deux niveaux de luminance
+    // (un pour Bourrasque) donne une traînée entière, à un demi-niveau d'arrondi près ; ailleurs, elle croît avec le contraste
+    const auto edgeAt = [&](float bright, float next) {
+        const float drop = bright - next;
+        if (rgb) return drop * 255 >= (blast ? 0.5f : 1.5f) ? 1.0f : 0.0f;
+        return drop > 0 ? std::min(1.0f, drop * (blast ? 8.0f : 4.0f)) : 0.0f;
+    };
+    FloatImage res = px;
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        const int y = static_cast<int>(yy), docY = y0 + y;
+        for (int x = 0; x < w; ++x) {
+            const float target = light(x, y);
+            float most = 0, weight = 0; // la traînée qui éclaircit le plus ce pixel ; aucune ne l'assombrit
+            int from = x;
+            for (int k = 1; k <= lmax; ++k) {
+                const int sx = x - d * k;
+                const float bright = light(sx, y), edge = edgeAt(bright, light(sx + d, y));
+                if (edge <= 0 || bright <= target) continue;
+                const float hv = hash01(x0 + sx, docY, 44, seed), len = std::max(1.0f, hv * hv * static_cast<float>(lmax));
+                if (static_cast<float>(k) > len) continue;
+                const float wgt = edge * (1 - static_cast<float>(k) / (len + 1)), gain = wgt * (bright - target);
+                if (gain > most) {
+                    most = gain;
+                    weight = wgt;
+                    from = sx;
+                }
+            }
+            if (most <= 0) continue;
+            float* o = &res[(static_cast<size_t>(y) * w + x) * 4];
+            const float* s = at(from, y);
+            for (int c = 0; c < 4; ++c) o[c] += (s[c] - o[c]) * weight;
+        }
+    });
+    px = std::move(res);
+}
+
+// Décalage (PhotoCraft #32458) : la ligne se lit sous le vent. Quand une plage de même clarté est plus sombre que le pixel
+// d'avant, la ligne, de son début à la fin de cette plage, tourne de 0,55 à 0,72 fois la longueur de la plage : ce qui sort au
+// bout rentre au début. Les plages suivantes font tourner encore ce qui l'a déjà été ; une plage plus claire ne fait rien.
+// sum : la somme des couches de chaque pixel, en RVB. Seul le cadre change
+void stagger(FloatImage& px, FloatImage* black, const std::vector<float>& sum, int w, int h, int y0, Rect frame, bool fromRight, uint32_t seed)
+{
+    const Rect b = (frame.empty() ? Rect{0, 0, w, h} : frame).intersected({0, 0, w, h});
+    if (b.empty()) return;
+    const FloatImage src = px, srcBlack = black ? *black : FloatImage();
+    parallelFor(static_cast<size_t>(b.h), [&](size_t row) {
+        const int y = b.y + static_cast<int>(row), docY = y0 + y;
+        const size_t line = static_cast<size_t>(y) * static_cast<size_t>(w), width = static_cast<size_t>(b.w);
+        const auto column = [&](size_t i) { return line + static_cast<size_t>(fromRight ? b.right() - 1 - static_cast<int>(i) : b.x + static_cast<int>(i)); };
+        // La transparence mêle la couleur au blanc et compte aussi : un pixel vide est plus sombre que le blanc opaque, et plus
+        // clair qu'un gris moyen. En pas entiers de 16 bits : la même somme reste égale quel que soit l'ordre des couches
+        const auto brightness = [&](size_t i) {
+            const double alpha = std::clamp(src[i * 4 + 3], 0.0f, 1.0f), color = std::round(static_cast<double>(sum[i]) * 65535);
+            return static_cast<int64_t>(std::round(color * alpha + 65535 * (3 * (1 - alpha) + alpha)));
+        };
+        std::vector<int64_t> light(width);
+        for (size_t i = 0; i < width; ++i) light[i] = brightness(column(i));
+        // order : la colonne d'où vient chaque place. Tourner le début revient à reculer la tête d'un anneau de la même longueur
+        std::deque<size_t> order;
+        for (size_t start = 0, end = 0; start < width; start = end) {
+            for (end = start; end < width && light[end] == light[start]; ++end) order.push_back(end);
+            if (start == 0 || light[start] >= light[start - 1]) continue;
+            const int at = static_cast<int>(start);
+            const float share = 0.55f + 0.085f * (hash01(at, docY, 41, seed) + hash01(at, docY, 42, seed));
+            // Le reste se tire au sort : une plage d'un pixel tourne de 0 ou 1
+            const size_t turn = std::min(end - start, static_cast<size_t>(share * static_cast<float>(end - start) + hash01(at, docY, 43, seed)));
+            for (size_t i = 0; i < turn; ++i) {
+                order.push_front(order.back());
+                order.pop_back();
+            }
+        }
+        for (size_t i = 0; i < width; ++i) {
+            const size_t to = column(i) * 4, from = column(order[i]) * 4;
+            std::copy_n(&src[from], 4, &px[to]);
+            if (black) std::copy_n(&srcBlack[from], 4, &(*black)[to]);
+        }
+    });
+}
+
+} // namespace
+
+void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed, Rect frame)
+{
+    if (method != WindMethod::Stagger) return windStreaks(px, filterLuma(px), w, h, x0, y0, method == WindMethod::Blast, fromRight, seed, true);
+    std::vector<float> sum(px.size() / 4);
+    for (size_t i = 0; i < sum.size(); ++i) sum[i] = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2];
+    stagger(px, nullptr, sum, w, h, y0, frame, fromRight, seed);
+}
+
+void wind(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed, Rect frame)
+{
+    if (method != WindMethod::Stagger) {
+        const std::vector<float> luma = filterLuma(px, black, c);
+        const bool blast = method == WindMethod::Blast, rgb = c.format.mode == ColorMode::Rgb;
+        windStreaks(px, luma, w, h, x0, y0, blast, fromRight, seed, rgb);
+        if (!black.empty()) windStreaks(black, luma, w, h, x0, y0, blast, fromRight, seed, rgb);
+        return;
+    }
+    std::vector<float> sum(px.size() / 4);
+    const bool lab = c.format.mode == ColorMode::Lab;
+    eachPixel(sum.size(), [&](size_t i) {
+        const float* p = &px[i * 4];
+        if (black.empty()) {
+            sum[i] = lab ? 3 * p[0] : p[0] + p[1] + p[2];
+            return;
+        }
+        const float ink[5] = {p[0], p[1], p[2], black[i * 4], 1};
+        const auto v = pixelToRgba(c.format, ink, c.cmyk.get());
+        sum[i] = v[0] + v[1] + v[2];
+    });
+    stagger(px, black.empty() ? nullptr : &black, sum, w, h, y0, frame, fromRight, seed);
 }
 
 // Interpolation en 8 et 16 bits (#27976) : une ligne supprimée vient des quatre lignes gardées les plus proches et la dernière
@@ -2471,6 +2651,16 @@ void tiles(FloatImage& px, int w, int h, int count, float maxOffset, TileFill fi
 
 namespace {
 
+// Affaiblit la part de couleur d'un changement par la force k de la sélection. Le mélange qui suit affaiblit le tout d'autant :
+// le long d'un bord progressif, la luminosité suit la force et la couleur son carré (PhotoCraft #31786)
+void fadeColorChange(float* after, const std::array<float, 3>& before, float k)
+{
+    const float change[3] = {after[0] - before[0], after[1] - before[1], after[2] - before[2]};
+    const float brightness = 0.299f * change[0] + 0.587f * change[1] + 0.114f * change[2];
+    for (size_t c = 0; c < 3; ++c)
+        if (const float v = after[c] - (change[c] - brightness) * (1 - k); std::isfinite(v)) after[c] = v;
+}
+
 // applyFilter sur les valeurs exactes du calque (PhotoCraft, algo::apply_tiled_with) : les valeurs d'un document 32 bits
 // ne sont pas bornées, et un pixel non sélectionné garde les siennes
 // Faux si skipUnchanged et que rien ne change
@@ -2508,6 +2698,7 @@ bool applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
         if (!black.empty()) fn(black, area.w, area.h, read.x, read.y);
     }
     std::vector<uint8_t> cover(static_cast<size_t>(area.w), 255);
+    const bool fades = exact.fadesColor && c.format.mode == ColorMode::Rgb && !px.empty();
     for (int y = written.y - read.y; y < written.bottom() - read.y; ++y) {
         if (!selection.empty()) selection.readRow(read.y + y, read.x, area.w, cover.data());
         for (int x = written.x - read.x; x < written.right() - read.x; ++x) {
@@ -2517,6 +2708,7 @@ bool applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
             float* o = &native[i * channels];
             const float k = cover[static_cast<size_t>(x)] / 255.f, oa = o[colors], fa = keepAlpha ? oa : std::clamp(all.empty() ? px[i * 4 + 3] : all[i * channels + colors], 0.f, 1.f);
             const float alpha = oa + (fa - oa) * k;
+            if (fades && k < 1) fadeColorChange(&px[i * 4], {o[0], o[1], o[2]}, k);
             for (size_t ch = 0; ch < colors; ++ch) {
                 const float v = !all.empty() ? all[i * channels + ch] : ch < 3 ? px[i * 4 + ch] : black[i * 4];
                 if (oa == fa) o[ch] += (v - o[ch]) * k;
@@ -2648,6 +2840,10 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
         for (int x = firstX; x < endX; ++x) {
             const size_t i = static_cast<size_t>(y) * area.w + x;
             uint8_t* o = &raw[i * 4];
+            if (const unsigned k = cover[static_cast<size_t>(x)]; exact.fadesColor && k && k < 255 && o[3]) {
+                const auto straight = [&](size_t c) { return std::min(1.0f, static_cast<float>(o[c]) / static_cast<float>(o[3])); };
+                fadeColorChange(&px[i * 4], {straight(0), straight(1), straight(2)}, static_cast<float>(k) / 255);
+            }
             const float a = keepAlpha ? o[3] / 255.0f : std::clamp(px[i * 4 + 3], 0.0f, 1.0f);
             const auto color = [&](size_t c) { return toByte(std::clamp(px[i * 4 + c], 0.0f, 1.0f) * a); }; // les filtres ne bornent pas leurs valeurs
             uint8_t res[4] = {color(0), color(1), color(2), toByte(a)};
@@ -3126,6 +3322,100 @@ void denoisePlane(std::vector<float>& plane, int w, int h, float strength, float
     });
 }
 
+// Supprimer l'artefact JPEG (PhotoCraft, denoise.rs) : le pas de luminance au bord d'un bloc de 8 pixels se répartit en entier
+// jusqu'à kBlockStep, et plus du tout à partir du double, où il appartient à l'image
+constexpr int kBlock = 8;
+constexpr float kBlockStep = 12.0f / 255;
+constexpr std::array<float, 4> kBlockSpread{0.5f, 0.375f, 0.25f, 0.125f}; // la part de chaque pixel, à partir du bord
+constexpr float kSameArea = 45.0f / 255; // au-delà, un voisin est de l'autre côté d'un contour
+
+// La marge, bien en dessous d'un niveau de 16 bits, garde un pas de cette taille exacte malgré l'arrondi
+bool edgeStep(float a, float b) { return std::abs(a - b) >= 2 * kBlockStep - 1e-6f; }
+
+// Répartit le pas entre les pixels d'avant behind et ceux qui commencent là, écartés de stride ; before et after en existent.
+// Seul compte ce que le pas a de plus que les pentes voisines, et chaque côté s'arrête au premier contour
+void spreadStep(float* behind, std::ptrdiff_t stride, int before, int after)
+{
+    if (before < 2 || after < 2) return;
+    const auto ahead = [&](int i) -> float& { return *(behind - (i + 1) * stride); };
+    const auto from = [&](int i) -> float& { return *(behind + i * stride); };
+    const float p0 = ahead(0), p1 = ahead(1), q0 = from(0), q1 = from(1), whole = q0 - p0;
+    const float extra = std::clamp(whole - ((p0 - p1) + (q1 - q0)) / 2, std::min(whole, 0.0f), std::max(whole, 0.0f));
+    const float step = std::copysign(std::min(std::abs(extra), std::max(2 * kBlockStep - std::abs(whole), 0.0f)), extra);
+    const auto upToEdge = [](int count, const auto& at) {
+        for (int i = 1; i < std::min(count, static_cast<int>(kBlockSpread.size())); ++i)
+            if (edgeStep(at(i), at(i - 1))) return i;
+        return count;
+    };
+    before = upToEdge(before, ahead);
+    after = upToEdge(after, from);
+    for (int i = 0; i < static_cast<int>(kBlockSpread.size()); ++i) {
+        if (i < before) ahead(i) += step * kBlockSpread[static_cast<size_t>(i)];
+        if (i < after) from(i) -= step * kBlockSpread[static_cast<size_t>(i)];
+    }
+}
+
+// Adoucit les bords des blocs, comptés depuis le coin du document, sans toucher aux contours
+void removeBlocks(std::vector<float>& luma, int w, int h, int x0, int y0)
+{
+    const auto inBlock = [](int at) { return (at % kBlock + kBlock) % kBlock; };
+    const auto firstBorder = [&](int start) { return (kBlock - inBlock(start)) % kBlock; };
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = firstBorder(x0); x < w; x += kBlock) spreadStep(&luma[y * static_cast<size_t>(w) + static_cast<size_t>(x)], 1, x, w - x);
+    });
+    parallelFor(static_cast<size_t>(w), [&](size_t x) {
+        for (int y = firstBorder(y0); y < h; y += kBlock) spreadStep(&luma[static_cast<size_t>(y) * static_cast<size_t>(w) + x], w, y, h - y);
+    });
+    // Puis chaque pixel d'un bord va à mi-chemin de la moyenne de ses voisins de même luminance. beyond : la rangée des trois qui
+    // est de l'autre côté du bord, où un voisin ne compte pas si le pas est un contour
+    const std::vector<float> spread = luma;
+    const auto beyond = [&](int at) { return inBlock(at) == 0 ? -1 : inBlock(at) == kBlock - 1 ? 1 : 0; };
+    parallelFor(static_cast<size_t>(std::max(h - 2, 0)), [&](size_t row) {
+        const int y = static_cast<int>(row) + 1, acrossRow = beyond(y0 + y);
+        for (int x = 1; x < w - 1; ++x) {
+            const int acrossColumn = beyond(x0 + x);
+            if (!acrossRow && !acrossColumn) continue;
+            const float* const own = &spread[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+            float sum = 0, weights = 0;
+            for (int j = -1; j <= 1; ++j)
+                for (int i = -1; i <= 1; ++i) {
+                    const float v = own[static_cast<std::ptrdiff_t>(j) * w + i];
+                    if ((acrossColumn && acrossColumn == i && edgeStep(v, own[static_cast<std::ptrdiff_t>(j) * w])) || (acrossRow && acrossRow == j && edgeStep(v, own[i]))) continue;
+                    const float away = (v - *own) / kSameArea, k = std::max(1 - away * away, 0.0f);
+                    sum += k * v;
+                    weights += k;
+                }
+            luma[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = (*own + sum / weights) / 2;
+        }
+    });
+}
+
+// Accentuer les détails, amount de 0 à 1 : trois passes ajoutent chacune une part de l'écart à la moyenne des quatre voisins
+// (mesures de PhotoCraft, #31741). Un voisin compte selon son alpha : la couleur cachée d'un pixel vide ne dessine pas de liseré
+void sharpenLuma(std::vector<float>& luma, const FloatImage& px, int w, int h, float amount)
+{
+    const float share = 0.95f * std::pow(amount, 2.2f);
+    std::vector<float> before;
+    for (int pass = 0; pass < 3; ++pass) {
+        before = luma;
+        parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+            const int y = static_cast<int>(yy);
+            for (int x = 0; x < w; ++x) {
+                const auto at = [&](int i, int j) { return static_cast<size_t>(std::clamp(j, 0, h - 1)) * static_cast<size_t>(w) + static_cast<size_t>(std::clamp(i, 0, w - 1)); };
+                const size_t own = at(x, y);
+                if (px[own * 4 + 3] <= 0) continue;
+                float sum = 0, weights = 0;
+                for (const size_t i : {at(x, y - 1), at(x, y + 1), at(x - 1, y), at(x + 1, y)})
+                    if (const float k = px[i * 4 + 3]; k > 0) {
+                        sum += k * (before[own] - before[i]);
+                        weights += k;
+                    }
+                if (weights > 0) luma[own] += share * sum / weights;
+            }
+        });
+    }
+}
+
 } // namespace
 
 void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec, bool lab)
@@ -3159,20 +3449,7 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
         c1[i] = b - l;
         c2[i] = r - l;
     });
-    // Artefact JPEG : adoucit la luminance de part et d'autre de la grille 8 × 8 (calée sur le document)
-    if (spec.jpeg) {
-        const std::vector<float> orig = yv;
-        for (int y = 1; y < h - 1; ++y)
-            for (int x = 1; x < w - 1; ++x) {
-                const int dx = ((x0 + x) % 8 + 8) % 8, dy = ((y0 + y) % 8 + 8) % 8;
-                if (dx != 0 && dx != 7 && dy != 0 && dy != 7) continue;
-                float a = 0;
-                for (int j = -1; j <= 1; ++j)
-                    for (int k = -1; k <= 1; ++k) a += orig[static_cast<size_t>(y + j) * static_cast<size_t>(w) + static_cast<size_t>(x + k)];
-                const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-                yv[i] = 0.5f * orig[i] + 0.5f * a / 9;
-            }
-    }
+    if (spec.jpeg) removeBlocks(yv, w, h, x0, y0);
     denoisePlane(yv, w, h, spec.strength, spec.preserve);
     // Chrominance : guidée par la luminance nettoyée, les bords de couleur restent en place
     if (col > 0) {
@@ -3200,13 +3477,7 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
             });
         }
     }
-    // Accentuer les détails : masque flou sur la luminance (sigma 1)
-    if (sh > 0) {
-        std::vector<float> bl(len * 4);
-        eachPixel(len, [&](size_t i) { bl[i * 4] = bl[i * 4 + 1] = bl[i * 4 + 2] = yv[i], bl[i * 4 + 3] = 1; });
-        blurRaw(bl, w, h, 1);
-        eachPixel(len, [&](size_t i) { yv[i] += (yv[i] - bl[i * 4]) * sh * 1.2f; });
-    }
+    if (sh > 0) sharpenLuma(yv, px, w, h, sh);
     eachPixel(len, [&](size_t i) {
         if (lab) {
             px[i * 4] = yv[i], px[i * 4 + 1] = c1[i], px[i * 4 + 2] = c2[i];
@@ -3372,7 +3643,24 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
     const int first = kFlareLens[static_cast<int>(lens)][0], count = kFlareLens[static_cast<int>(lens)][1];
     const FlareLevel* levels = kFlareLevels + first;
     const float b = std::clamp(brightness, 10.0f, 300.0f);
-    if (b <= levels[0].brightness) {
+    if (lens != FlareLens::Movie && count >= 3 && b >= levels[count - 2].brightness && b < levels[count - 1].brightness) {
+        // De 200 à 300 %, la lumière continue de croître comme avant 200 %, et de plus en plus vite : la moitié de l'image est
+        // blanche bien avant 300 % (PhotoCraft #30723). Jamais moins que le mélange des deux niveaux, ni plus que le dernier ; où
+        // celui-ci éclaire moins, elle baisse d'un pas égal. Le niveau d'avant ne sert qu'à mesurer la croissance : sans ses
+        // rayons, qui laisseraient des traits sombres. L'objectif Film (105 mm) croît d'un pas égal.
+        FlareLevel before = levels[count - 3];
+        before.rays = 0;
+        std::vector<float> low(light.size()), last(light.size());
+        addFlareLevel(before, 1, g, low, scale);
+        addFlareLevel(levels[count - 2], 1, g, light, scale);
+        addFlareLevel(levels[count - 1], 1, g, last, scale);
+        const float t = (b - levels[count - 2].brightness) / (levels[count - 1].brightness - levels[count - 2].brightness), steps = 2 * t + 8.2f * t * t;
+        eachPixel(light.size(), [&](size_t i) {
+            const float second = light[i], even = second + t * (last[i] - second);
+            if (!std::isfinite(low[i]) || !std::isfinite(second) || !std::isfinite(last[i])) light[i] = 0;
+            else light[i] = last[i] <= second ? even : std::min(std::max(second + steps * (second - low[i]), even), last[i]);
+        });
+    } else if (b <= levels[0].brightness) {
         addFlareLevel(levels[0], 1, g, light, scale);
     } else {
         int i = 0;
@@ -4084,6 +4372,48 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
     });
 }
 
+namespace {
+
+// La traînée d'un pixel (PhotoCraft #31519, #31518), comptée en pixels entiers le long de l'axe qu'elle suit le plus : un
+// échantillon par pixel de cet axe, lu entre les deux pixels les plus proches en travers, donne à chacun la même lumière.
+// Effilé la fait baisser vers les deux bouts. shift : où est son milieu, en part de sa longueur (Flou centré décoché).
+// Faux si elle ne quitte pas son pixel
+bool addStreak(const FloatImage& src, int w, int h, int x, int y, float dx, float dy, float len, float taper, float shift, float acc[4])
+{
+    const float length = std::hypot(dx, dy);
+    const bool steep = std::abs(dy) > std::abs(dx);
+    const float along = steep ? dy : dx, slope = (steep ? dx : dy) / along;
+    len *= std::abs(along) / length;
+    // Une demi-place de plus : les deux bouts reçoivent les trois quarts de la lumière des autres, comme mesuré
+    const float half = (len + 0.5f) / 2, middle = shift * len * (along < 0 ? -1.0f : 1.0f);
+    if (half <= 0.5f && middle == 0) return false;
+    const float fade = 12 * taper / len;
+    const auto light = [&](float from, float to) { // la lumière entre deux places, comptées depuis le milieu
+        const auto up = [&](float d) { return fade > 0 ? std::copysign(-std::expm1(-fade * std::abs(d)) / fade, d) : d; };
+        return up(to) - up(from);
+    };
+    float total = 0;
+    const int first = static_cast<int>(std::ceil(middle - half - 0.5f)), last = static_cast<int>(std::floor(middle + half + 0.5f));
+    for (int d = first; d <= last; ++d) {
+        const float at = static_cast<float>(d) - middle, weight = light(std::max(at - 0.5f, -half), std::min(at + 0.5f, half));
+        if (weight <= 0) continue;
+        total += weight;
+        const float aside = slope * static_cast<float>(d), near = std::floor(aside), between = aside - near;
+        for (const auto& [step, part] : {std::pair{static_cast<int>(near), weight * (1 - between)}, std::pair{static_cast<int>(near) + 1, weight * between}}) {
+            if (part <= 0) continue;
+            const int sx = std::clamp(steep ? x + step : x + d, 0, w - 1), sy = std::clamp(steep ? y + d : y + step, 0, h - 1);
+            const float* s = &src[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4];
+            const float k = s[3] * part;
+            for (int c = 0; c < 3; ++c) acc[c] += s[c] * k;
+            acc[3] += k;
+        }
+    }
+    for (int c = 0; c < 4; ++c) acc[c] /= total;
+    return true;
+}
+
+} // namespace
+
 void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, Rect canvas, GalleryTrace* trace, const Strobe& strobe)
 {
     if (w <= 0 || h <= 0) return;
@@ -4113,7 +4443,7 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         for (int x = 0; x < w; ++x) {
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(yy) + 0.5f;
-            float dx = 0, dy = 0, len = 0, ws = 0, ahead = 0;
+            float dx = 0, dy = 0, len = 0, ws = 0, ahead = 0, taper = 0;
             for (const Seg& s : segs) {
                 const float sx = s.bx - s.ax, sy = s.by - s.ay;
                 const float l2 = std::max(sx * sx + sy * sy, 1e-6f);
@@ -4132,21 +4462,30 @@ void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths, 
                 }
                 dx += wt * ux / l;
                 dy += wt * uy / l;
-                len += wt * speed * (1 - std::clamp(p.taper, 0.0f, 100.0f) / 100 * along);
+                len += wt * speed;
+                taper += wt * std::clamp(p.taper, 0.0f, 100.0f) / 100;
                 if (!p.centered) ahead += wt * 0.5f;
                 ws += wt;
             }
             const float m = std::sqrt(dx * dx + dy * dy);
             len /= ws;
             ahead /= ws;
-            if (m < 1e-6f || len < 0.5f) continue;
-            const float ux = dx / m, uy = dy / m;
-            const int steps = std::clamp(static_cast<int>(std::ceil(len / 1.5f)) + 1, 2, 64);
+            taper /= ws;
+            if (m < 1e-6f || !std::isfinite(m) || !std::isfinite(len) || len <= 0) continue;
+            const float ux = dx / m, uy = dy / m, strength = std::clamp(strobe.strength, 0.0f, 100.0f) / 100;
             float acc[4] = {};
-            exposure(acc, steps, strobe, [&](float t, float* sum) {
-                const float o = len * (t + ahead);
-                addSamplePremul(src, w, h, fx + ux * o, fy + uy * o, sum);
-            });
+            if (strength < 1 && !addStreak(src, w, h, x, static_cast<int>(yy), dx, dy, len, taper, ahead, acc)) {
+                if (strength <= 0) continue;
+                addSamplePremul(src, w, h, fx, fy, acc);
+            }
+            if (strength > 0) { // les flashs, à part de la traînée continue
+                float lit[4] = {};
+                exposure(lit, 0, {100, strobe.flashes, strobe.duration}, [&](float t, float* sum) {
+                    const float o = len * (t + ahead);
+                    addSamplePremul(src, w, h, fx + ux * o, fy + uy * o, sum);
+                });
+                for (int c = 0; c < 4; ++c) acc[c] = acc[c] * (1 - strength) + lit[c] * strength;
+            }
             unpremulPx(acc);
             std::copy(acc, acc + 4, &px[(yy * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4]);
             if (trace) trace->add(yy * static_cast<size_t>(w) + static_cast<size_t>(x), 0, len / 4);

@@ -19,6 +19,11 @@
 
 namespace img {
 
+namespace ps {
+// Les anciennes polices de remplacement, telle D050000L, indexent encore leurs symboles par cet octet.
+uint8_t dingbatsCode(char32_t character); // 0 si le caractère ne fait pas partie de ZapfDingbats
+}
+
 struct PsLimits {
     uint64_t steps = 50'000'000;      // quelques secondes au plus ; un vrai fichier Illustrator en demande moins d'un million
     size_t memory = size_t{1} << 30;  // tout ce que le programme crée, gardé ou non

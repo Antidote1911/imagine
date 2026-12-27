@@ -373,7 +373,8 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
             const int k = maskOfRow(row);
             if (k != session_->doc().chosenMaskIndex() && !aimMask(k)) return;
             session_->selectFromLayer(session_->doc().active(), true, op);
-            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
+            const int rank = session_->hasMask() && session_->doc().activeLayer()->mask->count() > 1 ? k + 1 : 0;
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask, 0, double(rank)}});
             warnIfOutlineHidden(this, session_->doc().selection(), true);
             return;
         }

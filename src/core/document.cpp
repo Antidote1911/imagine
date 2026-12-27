@@ -15,6 +15,7 @@
 #include "layermask.h"
 #include "parallel.h"
 #include "pathsymmetry.h"
+#include "smartobject.h"
 #include "transform.h"
 #include "translate.h"
 
@@ -948,12 +949,18 @@ bool Document::moveLayerToEdge(int i, bool top)
     return (lowest != s || d != depth(i)) && moveSubtree(i, holder < 0 && layers_.front().background ? 1 : lowest, d) >= 0;
 }
 
+bool Document::selectedShareParent() const
+{
+    const std::vector<int> all = selectedLayers();
+    return std::ranges::all_of(all, [&](int i) { return parentOf(i) == parentOf(all.front()); });
+}
+
 bool Document::reverseSelected()
 {
     std::vector<int> tops;
     for (int i : selectedBlocks())
         if (!layers_[static_cast<size_t>(i)].background) tops.push_back(i);
-    if (tops.size() < 2) return false;
+    if (tops.size() < 2 || !selectedShareParent()) return false;
     const uint64_t activeUid = layers_[static_cast<size_t>(active_.index)].uid;
     const bool none = active_.none;
     struct Slot {
@@ -3622,7 +3629,10 @@ int deleteEmptyLayers(Document& doc)
     for (int i = 0; i < n; ++i) {
         const Layer& l = doc.layer(i);
         if (l.group) continue;
-        empty[static_cast<size_t>(i)] = l.hasPixels() && !l.mask && !l.style && !(l.allLocks() & LockAll) && emptyPixels(l);
+        // Un objet dynamique incorporé et sans filtre dont le rendu n'a aucun pixel part aussi (PhotoCraft #30024)
+        const bool candidate = l.smart ? l.smart->contents && !l.smart->linked() && l.smart->filters.empty()
+                                       : l.hasPixels() && !l.text && !l.shape && !l.video && !l.mask && !l.style;
+        empty[static_cast<size_t>(i)] = candidate && !(l.allLocks() & LockAll) && emptyPixels(l);
     }
     // Groupes : leurs enfants sont plus bas dans la pile ; du bas vers le haut, un groupe vient après eux
     for (int i = 0; i < n; ++i) {
@@ -3634,6 +3644,10 @@ int deleteEmptyLayers(Document& doc)
     }
     const uint64_t activeUid = doc.activeLayer() ? doc.activeLayer()->uid : 0;
     int removed = 0;
+    // Tout est vide : le calque du dessus reste, vidé de ce qu'un groupe contenait (PhotoCraft #30025)
+    bool everything = n > 0;
+    for (int i = 0; i < n; ++i) everything = everything && (doc.parentOf(i) >= 0 || empty[static_cast<size_t>(i)]);
+    if (everything) empty[static_cast<size_t>(n - 1)] = 0;
     // Du haut vers le bas : un groupe vide part avec son contenu ; sinon on descend dans ses enfants
     for (int i = n - 1; i >= 0;) {
         const int start = doc.subtreeStart(i);

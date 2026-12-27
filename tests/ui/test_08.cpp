@@ -1,5 +1,7 @@
 #include "common.h"
 
+#include <QStyledItemDelegate>
+
 class UiTest08 : public UiTests {
     Q_OBJECT
 private slots:
@@ -337,6 +339,8 @@ private slots:
         QVERIFY(props);
         props->refresh();
         QCOMPARE(props->kind(), QStringLiteral("Cadre"));
+        for (const char* id : {"frameWidth", "frameHeight", "frameX", "frameY"})
+            QVERIFY(props->field(QLatin1String(id))->toolTip().contains(QStringLiteral("cadre")));
         props->field(QStringLiteral("frameWidth"))->setValue(60);
         QCOMPARE((*s->doc().layer(f).vmask->path.controlBounds())[2], 140.0);
         QTemporaryDir dir;
@@ -376,6 +380,59 @@ private slots:
         QVERIFY(!s->isTransforming());
         QCOMPARE(img::contentBounds(s->doc().layer(c)).x, was.x + 17);
         QCOMPARE(s->history().index(), step + 1);
+    }
+
+    // Outil Cadre : un calque à la position verrouillée entre dans le cadre ; des pixels y perdent leurs verrous, un objet
+    // dynamique les garde (PhotoCraft #33938). Le contour revient dans sa couleur (#33951)
+    void frameToolLocksAndStroke()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto frame = [&] {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(40, 40));
+            for (const double p : {90., 140.}) {
+                const QPointF to(at(p, p));
+                QMouseEvent move(QEvent::MouseMove, to, canvas->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(140, 140));
+        };
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({50, 50, 60, 60}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("essai"));
+        const int layer = s->doc().active(), layers = s->doc().layerCount();
+        w.setTool(Tool::Frame);
+        for (const bool object : {false, true}) {
+            if (object) QVERIFY(s->editLayers([](img::Document& d) { return img::convertToSmartObject(d); }, QStringLiteral("objet")));
+            for (const auto& [locks, taken] : {std::pair{int(img::LockPosition), true}, {int(img::LockPixels), true}, {int(img::LockAll), false}}) {
+                s->doc().layer(layer).locks = static_cast<uint8_t>(locks);
+                frame();
+                QCOMPARE(s->doc().layerCount(), layers + 1);
+                const int inside = img::frameContent(s->doc(), s->doc().active());
+                QCOMPARE(inside >= 0, taken);
+                if (taken) QCOMPARE(int(s->doc().layer(inside).locks), object ? locks : 0);
+                s->undo();
+                s->setActiveLayer(layer);
+            }
+            s->doc().layer(layer).locks = 0;
+        }
+        const auto menu = w.findChild<QToolButton*>(QStringLiteral("frameStroke"))->menu();
+        w.tools().frame.s.stroke = QColor(10, 200, 30);
+        menu->actions().at(0)->trigger();
+        QVERIFY(!w.tools().frame.s.stroke.isValid());
+        QTimer::singleShot(0, &w, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+        });
+        menu->actions().at(1)->trigger();
+        QCOMPARE(w.tools().frame.s.stroke, QColor(10, 200, 30));
+        w.tools().frame.s.stroke = QColor();
+        s->setUnsaved(false);
     }
 
     // Un calque lâché sur la ligne d'un cadre en devient l'image ; le cadre n'en a jamais deux
@@ -952,6 +1009,66 @@ private slots:
         }
     }
 
+    // Police entière : les identifiants sans caractère restent visibles, sans pouvoir insérer un caractère nul (#30302).
+    void unencodedGlyphs()
+    {
+        GlyphsPanel panel;
+        panel.resize(500, 400);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        panel.setFontFamily(QStringLiteral("DejaVu Sans"), QStringLiteral("Book"));
+        auto* model = panel.grid()->model();
+        quint32 previous = 0;
+        QModelIndex bare, em;
+        for (int i = 0; i < model->rowCount(); ++i) {
+            const auto cell = model->index(i, 0);
+            const auto id = cell.data(GlyphsModel::GlyphIdRole).toUInt();
+            if (!id) {
+                QCOMPARE(previous, 0u);
+                QVERIFY(!cell.data(Qt::UserRole).toString().isEmpty());
+                if (cell.data(Qt::UserRole).toString() == QStringLiteral("\u2003")) em = cell;
+                continue;
+            }
+            QVERIFY(id > previous);
+            previous = id;
+            QVERIFY(!cell.data(Qt::UserRole).isValid());
+            QVERIFY(cell.data(Qt::ToolTipRole).toString().contains(QString::number(id)));
+            if (!bare.isValid() && !QRawFont::fromFont(cell.data(Qt::FontRole).value<QFont>()).boundingRect(id).isEmpty()) bare = cell;
+        }
+        QVERIFY(bare.isValid() && em.isValid());
+        // La case porte bien le dessin du glyphe, en plus du fond fourni par Qt.
+        const auto paint = [&](QAbstractItemDelegate* delegate) {
+            QImage image(panel.grid()->gridSize(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QStyleOptionViewItem option;
+            option.initFrom(panel.grid());
+            option.rect = image.rect();
+            QPainter painter(&image);
+            delegate->paint(&painter, option, bare);
+            painter.end();
+            return image;
+        };
+        QStyledItemDelegate empty;
+        QVERIFY(paint(panel.grid()->itemDelegate()) != paint(&empty));
+        QSignalSpy refusal(&panel, &GlyphsPanel::refused);
+        int chosen = 0;
+        connect(&panel, &GlyphsPanel::glyphChosen, &panel, [&] { ++chosen; });
+        emit panel.grid()->doubleClicked(bare);
+        QCOMPARE(chosen, 0);
+        QCOMPARE(refusal.count(), 1);
+        QVERIFY(refusal.front().front().toString().contains(QStringLiteral("caractère")));
+        panel.grid()->setCurrentIndex(bare);
+        panel.grid()->setFocus();
+        QTest::keyClick(panel.grid(), Qt::Key_Return);
+        QCOMPARE(refusal.count(), 2);
+        QCOMPARE(chosen, 0);
+        emit panel.grid()->doubleClicked(em);
+        QCOMPARE(chosen, 1);
+        panel.category()->setCurrentIndex(2);
+        QVERIFY(model->rowCount() > 0);
+        for (int i = 0; i < model->rowCount(); ++i) QVERIFY(!model->index(i, 0).data(GlyphsModel::GlyphIdRole).isValid());
+    }
+
     void textStylesPanels()
     {
         MainWindow w;
@@ -1328,6 +1445,132 @@ private slots:
         QMenu other;
         paragraphs.fillMenu(other);
         QVERIFY(!has(other, "Charger les styles de caractères…"));
+    }
+
+    // Styles : Nouveau pendant une saisie (PhotoCraft #27573), marque des paragraphes (#31484), menu (#31500), étapes (#31558)
+    void paragraphStyleStates_data()
+    {
+        QTest::addColumn<int>("part");
+        QTest::newRow("nouveau") << 0;
+        QTest::newRow("marque") << 1;
+        QTest::newRow("étapes") << 2;
+        QTest::newRow("menu") << 3;
+    }
+
+    void paragraphStyleStates()
+    {
+        QFETCH(int, part);
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.newDocument(400, 300, true));
+        Session* s = w.currentSession();
+        CanvasWidget* c = w.currentCanvas();
+        img::TextContent t;
+        t.text = "Un\nDeux";
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 20, 60};
+        const int a = s->newTextLayer(t);
+        s->setActiveLayer(a);
+        s->commit(QStringLiteral("Texte"));
+        TextStylesPanel *chars = nullptr, *paras = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->window()->isAncestorOf(p))
+                (p->list()->objectName() == QStringLiteral("paragraphStylesList") ? paras : chars) = p;
+        QVERIFY(chars && paras);
+        chars->setSession(s);
+        paras->setSession(s);
+        const auto text = [&]() -> const img::TextContent& { return *s->doc().layer(a).text; };
+        const auto label = [&](int back = 0) { return QString::fromStdString(s->history().label(s->history().index() - back)); };
+        const auto restyle = [&](const std::function<void(img::TextContent&)>& f) {
+            s->changeActiveText([&](img::TextContent x) { return f(x), x; }, QStringLiteral("Réglage"));
+            QApplication::processEvents();
+        };
+
+        if (part == 0) {
+            // Les caractères sélectionnés, d'un seul aspect, prennent le style créé ; pas ceux d'aspects mêlés
+            restyle([](img::TextContent& x) { x.restyle(0, 1, [](img::CharStyle& r) { r.tracking = 90; }); });
+            QVERIFY(c->editTextLayer(a));
+            c->selectAllText();
+            chars->createStyle();
+            QVERIFY(c->selectedText().charStyle.empty());
+            c->setTextCaret(1);
+            chars->createStyle();
+            QCOMPARE(s->doc().textStyles.character.size(), size_t(2));
+            QVERIFY(c->selectedText().charStyle.empty());
+            QTest::keyClick(c, Qt::Key_Home);
+            QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+            QTest::keyRelease(c, Qt::Key_Shift);
+            chars->createStyle();
+            QCOMPARE(c->selectedText().charStyle, std::string("Style de caractère 3"));
+            QCOMPARE(c->selectedText().styleAt(0).tracking, 90);
+            QCOMPARE(chars->list()->currentItem()->text(), QStringLiteral("Style de caractère 3"));
+            chars->closeOptions();
+            c->cancelText();
+        }
+
+        // Un réglage propre aux caractères marque aussi le style de paragraphe, sauf à un point d'insertion
+        restyle([](img::TextContent& x) { x.restyle([](img::CharStyle& r) { r = {}; }); });
+        paras->createStyle();
+        paras->closeOptions();
+        paras->applyStyle("Style de paragraphe 1", true);
+        if (part == 2) QCOMPARE(label(), QStringLiteral("Appliquer le style de paragraphe nommé"));
+        QCOMPARE(paras->list()->currentItem()->text(), QStringLiteral("Style de paragraphe 1"));
+        restyle([](img::TextContent& x) { x.restyle([](img::CharStyle& r) { r.tracking = 40; }); });
+        if (part == 1) {
+            QCOMPARE(paras->list()->currentItem()->text(), QStringLiteral("Style de paragraphe 1+"));
+            QVERIFY(c->editTextLayer(a));
+            c->setTextCaret(1);
+            paras->refresh();
+            QCOMPARE(paras->list()->currentItem()->text(), QStringLiteral("Style de paragraphe 1"));
+            c->cancelText();
+        }
+
+        if (part == 2) {
+            // Effacer, puis Redéfinir en deux étapes
+            const img::TextContent written = text();
+            paras->clearOverride();
+            QCOMPARE(label(), QStringLiteral("Effacer les remplacements de paragraphe"));
+            QVERIFY(text().tracking == 0);
+            s->undo();
+            const int before = s->history().index();
+            const img::TextStyle was = s->doc().textStyles.paragraph[0];
+            paras->redefine();
+            QCOMPARE(s->history().index(), before + 2);
+            QCOMPARE(label(1), QStringLiteral("Effacer les remplacements de paragraphe"));
+            QCOMPARE(label(), QStringLiteral("Modifier le style de paragraphe nommé"));
+            QVERIFY(text() == written && s->doc().textStyles.paragraph[0].chars.value.tracking == 40);
+            s->undo();
+            QVERIFY(text().tracking == 0 && text().paraStyle == "Style de paragraphe 1" && s->doc().textStyles.paragraph[0] == was);
+            s->redo();
+            // Rien à prendre : une seule étape au plus ; le style de base garde les anciens noms
+            const int same = s->history().index();
+            paras->redefine();
+            QVERIFY(s->history().index() <= same + 1);
+            paras->editOptions("Style de paragraphe 1");
+            qobject_cast<QCheckBox*>(paras->options()->findChild<QWidget*>(QStringLiteral("includeAlign")))->click();
+            QCOMPARE(label(), QStringLiteral("Modifier le style de paragraphe nommé"));
+            paras->closeOptions();
+            paras->applyStyle("");
+            QCOMPARE(label(), QStringLiteral("Appliquer le style de paragraphe"));
+            restyle([](img::TextContent& x) { x.restyle([](img::CharStyle& r) { r.tracking = 70; }); });
+            paras->clearOverride();
+            QCOMPARE(label(), QStringLiteral("Effacer le remplacement"));
+
+        }
+
+        if (part == 3) {
+            QMenu menu;
+            paras->fillMenu(menu);
+            QStringList rows;
+            for (const QAction* x : menu.actions()) rows << (x->isSeparator() ? QStringLiteral("-") : x->text());
+            QCOMPARE(rows, (QStringList{QStringLiteral("Nouveau style"), QStringLiteral("Options de style…"), QStringLiteral("-"), QStringLiteral("Dupliquer le style"),
+                                        QStringLiteral("Supprimer le style"), QStringLiteral("Redéfinir le style"), QStringLiteral("-"), QStringLiteral("Effacer le remplacement"),
+                                        QStringLiteral("-"), w.command(QStringLiteral("type.loadDefaultTypeStyles"))->text(), w.command(QStringLiteral("type.saveDefaultTypeStyles"))->text()}));
+        }
+        s->setUnsaved(false);
+        s->markSaved(QStringLiteral("/tmp/paragraphes.imagine"));
     }
 
     void actionsPanel()
@@ -3763,6 +4006,18 @@ private slots:
             for (int y = 0; y < 40; ++y)
                 for (int x = 0; x < 60; ++x) (x < 26 ? left : right) += r.doc.layer(0).pixelAt(x, y).a > 128;
             QVERIFY2(left > 60 && right > 60 && r.warnings.size() == 1, qPrintable(QStringLiteral("%1 %2 %3").arg(left).arg(right).arg(r.warnings.size())));
+            // Le code 51 de ZapfDingbats et le nom Unicode de la coche doivent donner le même dessin, même sans la police.
+            const auto mark = [&](const QByteArray& encoding) {
+                return documentio::readPages("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 50 50\n%%EndComments\n"
+                                             "/ZapfDingbats findfont dup length dict begin {1 index /FID ne {def} {pop pop} ifelse} forall "
+                                             "/Encoding Encoding 256 array copy def " + encoding +
+                                             " currentdict end /Signes exch definefont 36 scalefont setfont 4 8 moveto (3) show", options);
+            };
+            const auto original = mark({}), unicode = mark("Encoding 51 /uni2713 put");
+            QVERIFY(original.error.empty() && unicode.error.empty());
+            QVERIFY(!img::contentBounds(original.doc.layer(0)).empty());
+            for (int y = 0; y < 50; ++y)
+                for (int x = 0; x < 50; ++x) QCOMPARE(original.doc.layer(0).pixelAt(x, y), unicode.doc.layer(0).pixelAt(x, y));
         }
         MainWindow w;
         w.resize(1350, 800);
@@ -4359,6 +4614,8 @@ private slots:
                 boardColor->setCurrentIndex(2);
                 emit boardColor->activated(2);
                 auto* large = dlg->findChild<QCheckBox*>(QStringLiteral("prefsLargeTabs"));
+                QVERIFY(large && large->isChecked());
+                large->setChecked(false);
                 large->setChecked(true);
                 auto* copy = dlg->findChild<QCheckBox*>(QStringLiteral("prefsDoNotAppendCopy"));
                 for (int k = 0; k < 2; ++k) {
@@ -4377,7 +4634,7 @@ private slots:
                 dlg->accept();
             });
             QVERIFY(askPreferences(nullptr, look, 0, [&live](bool on) { live.push_back(on); }));
-            QCOMPARE(live, std::vector<bool>{true});
+            QCOMPARE(live, (std::vector<bool>{false, true}));
             QCOMPARE(warnings, 1);
             QVERIFY(look.largeTabs && look.doNotAppendCopy);
             QCOMPARE(look.pasteboard[0], 1);
@@ -8187,6 +8444,96 @@ private slots:
         PrintDialog box(&w, s);
         auto* note = box.findChild<QLabel*>(QStringLiteral("printInkNote"));
         QVERIFY(note && note->text().contains(QStringLiteral("Encre dorée")) && !note->isHidden());
+    }
+
+    // Arbre sur un objet dynamique : chaque filtre garde le cadre de sa propre sélection (PhotoCraft #32287).
+    void smartTreeSelection()
+    {
+        MainWindow w;
+        w.resize(1300, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(240, 180, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        s->fill({220, 220, 220, 255}, img::FillOptions{}, QStringLiteral("Remplir"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const QImage plain = s->render();
+        const auto tree = [&](int replace, int height) {
+            QImage preview;
+            QTimer timer;
+            QObject::connect(&timer, &QTimer::timeout, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                timer.stop();
+                const auto close = qScopeGuard([&] { d->accept(); });
+                auto* branches = d->findChild<QDoubleSpinBox*>(QStringLiteral("treeHeight"));
+                auto* show = d->findChild<QCheckBox*>(QStringLiteral("preview"));
+                QVERIFY(branches && show);
+                branches->setValue(height);
+                show->setChecked(false);
+                show->setChecked(true);
+                preview = s->render();
+            });
+            timer.start(10);
+            if (replace < 0) cmd("filter.render.tree")->trigger();
+            else w.editSmartFilter(layer, replace);
+            return !preview.isNull() && preview == s->render();
+        };
+        const auto drawn = [](const QImage& before, const QImage& after) {
+            QRect box;
+            for (int y = 0; y < before.height(); ++y)
+                for (int x = 0; x < before.width(); ++x)
+                    if (before.pixel(x, y) != after.pixel(x, y)) box |= QRect(x, y, 1, 1);
+            return box;
+        };
+        const img::Mask left = img::Mask::rect(240, 180, {8, 12, 72, 80});
+        s->selectMask(left, QStringLiteral("Gauche"));
+        QVERIFY(tree(-1, 60));
+        QVERIFY(s->doc().selection() == left);
+        const QImage first = s->render();
+        const QRect a = drawn(plain, first);
+        QVERIFY(QRect(9, 13, 70, 78).contains(a) && std::max(a.width(), a.height()) > 58);
+        // Démasquer le filtre ne révèle pas un arbre dessiné à la taille du document.
+        cmd("layer.smartFilter.disableFilterMask")->trigger();
+        QVERIFY(!s->doc().layer(layer).smart->filterMask->enabled);
+        QCOMPARE(s->render(), first);
+        s->selectMask(img::Mask::rect(240, 180, {152, 72, 80, 96}), QStringLiteral("Droite"));
+        QVERIFY(tree(0, 95));
+        QVERIFY(s->render() != first);
+        QVERIFY(tree(0, 60));
+        QCOMPARE(s->render(), first);
+        // Les réglages sont les mêmes, mais le second arbre prend la nouvelle sélection.
+        QVERIFY(tree(-1, 60));
+        QCOMPARE(s->doc().layer(layer).smart->filters.size(), size_t(2));
+        const QImage both = s->render();
+        const QRect b = drawn(first, both);
+        QVERIFY(QRect(153, 73, 78, 94).contains(b) && std::max(b.width(), b.height()) > 65);
+        s->deselect();
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("arbres.imagine"));
+        QVERIFY(w.writeFile(canvas, file));
+        QVERIFY(w.openFile(file));
+        s = w.currentSession();
+        s->setActiveLayer(layer);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), plain);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), both);
+        // Le déplacement de l'objet ne se cumule pas à chaque réouverture du filtre.
+        s->editLayers([&](img::Document& d) {
+            d.layer(layer).x += 5;
+            d.layer(layer).y += 4;
+            return true;
+        }, QStringLiteral("Déplacement"));
+        const QImage moved = s->render();
+        QCOMPARE(moved.copy(5, 4, 235, 176), both.copy(0, 0, 235, 176));
+        QVERIFY(tree(0, 60));
+        QCOMPARE(s->render(), moved);
+        QVERIFY(tree(0, 60));
+        QCOMPARE(s->render(), moved);
     }
 
     // Fluidité, Grand-angle adaptatif, Flamme, Cadre et Arbre sur un objet dynamique : des filtres dynamiques, relus,

@@ -3318,6 +3318,51 @@ private slots:
         QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
     }
 
+    // Le masque d'un calque de réglage : la Galerie de filtres s'y ouvre, la Galerie d'effets de flou est grisée, et le Dernier filtre
+    // suit celui qu'il répète (PhotoCraft #30210)
+    void adjustmentMaskFilters()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(80, 60, true)->session();
+        const auto on = [&](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        const auto accept = [&](const char* id) {
+            auto* wait = new QTimer(&w);
+            QObject::connect(wait, &QTimer::timeout, &w, [wait] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                wait->stop();
+                wait->deleteLater();
+                dlg->accept();
+            });
+            wait->start(50);
+            w.command(QLatin1String(id))->trigger();
+        };
+        QTRY_VERIFY(on("filter.blurGallery.fieldBlur"));
+        const int layer = s->newAdjustmentLayer({}, QStringLiteral("Réglage"), QStringLiteral("Réglage"));
+        img::Layer& l = s->doc().layer(layer);
+        l.mask = img::LayerMask(255);
+        l.mask->pixels.fillRect({20, 10, 30, 30}, {0, 0, 0, 255});
+        s->setEditingMask(true);
+        s->commit(QStringLiteral("Masque"));
+        QTRY_VERIFY(on("filter.filterGallery"));
+        for (const char* id : {"fieldBlur", "irisBlur", "tiltShift", "pathBlur", "spinBlur"}) QVERIFY2(!on(qPrintable(QStringLiteral("filter.blurGallery.%1").arg(QLatin1String(id)))), id);
+        QVERIFY(on("filter.blur.blur"));
+        const int step = s->history().index();
+        accept("filter.filterGallery");
+        QCOMPARE(s->history().index(), step + 1);
+        QVERIFY(l.mask && !l.hasPixels());
+        QTRY_VERIFY(on("filter.lastFilter"));
+        // Un flou de la galerie passé sur les pixels du fond ne se répète pas sur ce masque
+        s->setActiveLayer(0);
+        QTRY_VERIFY(on("filter.blurGallery.fieldBlur"));
+        accept("filter.blurGallery.fieldBlur");
+        s->setActiveLayer(layer);
+        s->setEditingMask(true);
+        QTRY_VERIFY(!on("filter.lastFilter") && !on("filter.blurGallery.fieldBlur"));
+    }
+
     void smartFlareAndShape()
     {
         MainWindow w;
@@ -6386,7 +6431,7 @@ private slots:
     {
         QTest::addColumn<QString>("id");
         for (const char* id : {"filter.blur.gaussianBlur", "filter.distort.polarCoordinates", "filter.distort.ripple", "filter.distort.shear", "filter.distort.spherize",
-                               "filter.distort.twirl", "filter.noise.median", "filter.noise.reduceNoise", "filter.other.highPass", "filter.other.hsbHsl",
+                               "filter.distort.twirl", "filter.blur.shapeBlur", "filter.noise.median", "filter.noise.reduceNoise", "filter.other.highPass", "filter.other.hsbHsl",
                                "filter.other.maximum", "filter.other.minimum", "filter.other.offset", "filter.pixelate.mezzotint", "filter.stylize.traceContour"})
             QTest::newRow(id) << QString::fromLatin1(id);
     }
@@ -7270,6 +7315,113 @@ private slots:
         QCOMPARE(w.tools().background, QColor(Qt::blue));
     }
 
+    // L'aperçu Multicouche ne montre jamais un mélange de deux réglages, même en cas d'abandon entre les encres.
+    void liveInkPreview()
+    {
+        img::Document doc(64, 40);
+        doc.color.format.mode = img::ColorMode::Multichannel;
+        doc.addLayer("Dessin");
+        for (int k = 0; k < 3; ++k) {
+            img::AlphaChannel channel;
+            channel.spot = k != 1; // une couche alpha entre les encres
+            const auto v = static_cast<uint8_t>(30 + k * 50);
+            channel.plane.pixels.fillRect({0, 0, 8, 8}, {v, v, v, 255});
+            doc.channels.push_back(std::move(channel));
+        }
+        doc.setSelection(img::Mask::rect(64, 40, {2, 2, 2, 2}));
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        s.setInkFilter(true);
+        QVERIFY(s.allInks());
+        const int step = s.history().index();
+        const auto levels = [&] {
+            const auto& c = s.doc().channels;
+            return QList<int>{c[0].plane.value(2, 2), c[1].plane.value(2, 2), c[2].plane.value(2, 2)};
+        };
+        const auto before = levels();
+        const auto gui = std::this_thread::get_id();
+        std::atomic<bool> worker{true}, waiting{false};
+        std::atomic<int> calls{0};
+        LivePreview live(nullptr, &s, nullptr);
+        QSignalSpy shown(&live, &LivePreview::shown);
+        const auto request = [&](int add, bool pause = false) {
+            const Session::Filter filter = [&, add, pause](img::Plane& ink, const img::FilterArea&, const img::Mask& selection) {
+                if (std::this_thread::get_id() == gui) {
+                    worker = false;
+                    return img::Rect{};
+                }
+                const auto v = static_cast<uint8_t>(ink.pixelAt(2, 2).r + add);
+                ink.pixels.fillRect(selection.bounds(), {v, v, v, 255});
+                if (++calls == 2 && pause) {
+                    waiting = true;
+                    for (int i = 0; i < 5000; ++i) {
+                        img::cancellationPoint();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    }
+                }
+                return selection.bounds();
+            };
+            return live.request({filter, {}});
+        };
+        QVERIFY(request(5, true));
+        QTRY_VERIFY(waiting.load() || !worker.load());
+        QVERIFY(worker.load());
+        QCOMPARE(levels(), before);
+        live.stop();
+        s.hidePreview();
+        QCoreApplication::processEvents();
+        QCOMPARE(shown.count(), 0);
+        QCOMPARE(levels(), before);
+        QVERIFY(request(10));
+        QTRY_VERIFY(live.complete());
+        QCOMPARE(levels(), (QList<int>{40, 80, 140}));
+        QVERIFY(request(30));
+        QTRY_VERIFY(live.complete());
+        QCOMPARE(levels(), (QList<int>{60, 80, 160})); // repart des valeurs d'origine
+        QCOMPARE(shown.count(), 2);
+        QCOMPARE(calls.load(), 6);
+        QCOMPARE(s.doc().channels[2].plane.value(1, 1), 130);
+        QCOMPARE(s.documentBeforePreview().channels[0].plane.value(2, 2), 30);
+        QCOMPARE(s.history().index(), step);
+        live.stop();
+        QVERIFY(s.endPreview(true, QStringLiteral("Filtre")));
+        QCOMPARE(s.history().index(), step + 1);
+        s.undo();
+        QCOMPARE(levels(), before);
+    }
+
+    void liveInkFilterDialogs()
+    {
+        MainWindow w;
+        w.newDocument(8, 8, true); // carte de déplacement
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 30, 40}, {0, 0, 0, 255});
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QVERIFY(s->allInks());
+        const QImage before = s->render();
+        const int step = s->history().index();
+        for (const char* id : {"filter.blur.boxBlur", "filter.blur.gaussianBlur", "filter.blur.motionBlur", "filter.blur.radialBlur", "filter.blur.shapeBlur",
+                               "filter.blur.surfaceBlur", "filter.distort.displace", "filter.distort.pinch"}) {
+            auto* command = w.command(QLatin1String(id));
+            QVERIFY2(command && command->isEnabled(), id);
+            bool checked = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->reject(); });
+                if (auto* source = dlg->findChild<QComboBox*>("displaceSource")) source->setCurrentIndex(1);
+                LivePreview* live = nullptr;
+                QTRY_VERIFY((live = dlg->findChild<LivePreview*>()) && live->started());
+                QTRY_VERIFY(live->complete());
+                checked = s->previewing();
+            });
+            command->trigger();
+            QVERIFY2(checked, id);
+            QVERIFY(!s->previewing());
+            QCOMPARE(s->render(), before);
+            QCOMPARE(s->history().index(), step);
+        }
+    }
+
     void filters()
     {
         MainWindow w;
@@ -7352,6 +7504,22 @@ private slots:
         w.command(QStringLiteral("filter.stylize.findEdges"))->trigger();
         QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{255, 255, 255, 255}));
         s->undo();
+        // Équerrage : même sous un demi-pixel, Maximum et Minimum agissent sur un pixel (#30889).
+        for (const bool maximum : {true, false}) {
+            whenDialog(maximum ? QStringLiteral("Maximum") : QStringLiteral("Minimum"), [](QDialog* box) {
+                box->findChild<QDoubleSpinBox*>()->setValue(0.2);
+                box->findChild<QComboBox*>()->setCurrentIndex(0);
+                box->accept();
+            });
+            w.command(maximum ? QStringLiteral("filter.other.maximum") : QStringLiteral("filter.other.minimum"))->trigger();
+            const int edge = maximum ? 19 : 21;
+            QCOMPARE(d.layer(0).pixels.pixel(edge - 1, 5).r, uint8_t(0));
+            QCOMPARE(d.layer(0).pixels.pixel(edge, 5).r, uint8_t(255));
+            w.command(QStringLiteral("filter.lastFilter"))->trigger();
+            QCOMPARE(d.layer(0).pixels.pixel(maximum ? 18 : 21, 5).r, uint8_t(maximum ? 255 : 0));
+            s->undo();
+            s->undo();
+        }
         // Maximum (rayon 2, Équerrage) : le blanc gagne 2 pixels sur le noir
         whenDialog(QStringLiteral("Maximum"), [&](QDialog* box) {
             box->findChild<QDoubleSpinBox*>()->setValue(2);
@@ -7448,7 +7616,13 @@ private slots:
             mapImage.fill(QColor(255, 128, 128));
             const QString mapPath = dir.filePath(QStringLiteral("carte.png"));
             QVERIFY(mapImage.save(mapPath));
-            whenDialog(QStringLiteral("Dispersion"), [](QDialog* box) { box->accept(); });
+            whenDialog(QStringLiteral("Dispersion"), [](QDialog* box) {
+                // L'échelle du dernier essai de filtre dynamique peut encore être mémorisée.
+                const auto scales = box->findChildren<QDoubleSpinBox*>();
+                scales.at(0)->setValue(10);
+                scales.at(1)->setValue(0);
+                box->accept();
+            });
             const img::Rgba8 source = d.layer(0).pixels.pixel(32, 15);
             QVERIFY(w.displaceWith(mapPath));
             QCOMPARE(label(), QStringLiteral("Dispersion"));

@@ -631,10 +631,16 @@ static std::optional<LastFilter> configureHighPass(QWidget* parent, Session* ses
     AdjustDialog dlg(parent, session, QObject::tr("Passe-haut"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("highPassRadius"), 10), 1, QObject::tr("pixels"), TrackScale::MeasuredRadius);
     resetsToOpening(dlg);
-    const auto r = runFilter(dlg, session, QObject::tr("Passe-haut"), [radius] {
+    const bool oneChannel = session->colorsTargeted(); // une couche de couleur filtrée seule garde 0,5 (PhotoCraft #30324)
+    const auto r = runFilter(dlg, session, QObject::tr("Passe-haut"), [radius, oneChannel] {
         const float v = static_cast<float>(radius->value());
-        return scalable([v](double scale) {
-            return Fn([r = v * static_cast<float>(scale)](img::FloatImage& px, int w, int h, int, int) { img::highPass(px, w, h, r); }, kLayer, kChannels);
+        return scalable([v, oneChannel](double scale) {
+            return Fn([r = v * static_cast<float>(scale)](img::FloatImage& px, int w, int h, int, int) { img::highPass(px, w, h, r); }, kLayer,
+                      {img::FilterSamples::Together, [oneChannel, r = v * static_cast<float>(scale)](Px& px, Px& black, const DocColor& c, int w, int h, int, int) {
+                           const bool lab16 = !oneChannel && c.format.mode == img::ColorMode::Lab && c.format.sample == img::SampleType::U16;
+                           img::highPass(px, w, h, r, lab16 ? 128 / 255.f : 0.5f);
+                           if (!black.empty()) img::highPass(black, w, h, r);
+                       }, {}});
         }, gaussianReach(v));
     }, layer, {radius});
     if (r) remember(QStringLiteral("highPassRadius"), radius->value());
@@ -1109,12 +1115,12 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Ondulation"), [amount, size, frame] {
         const float a = static_cast<float>(amount->value());
         const auto sz = static_cast<img::RippleSize>(size->currentIndex());
-        const double length = 8 << size->currentIndex(); // d'une ondulation ; il en faut quelques pixels
+        const double smallest = std::array{1.0, 0.5, 0.25}[static_cast<size_t>(size->currentIndex())]; // la plus courte onde, de 3,5, 12 ou 16 pixels
         return scalable([a, sz, frame](double scale) {
             return Fn([a, sz, frame = scaledRect(frame, scale), k = static_cast<float>(scale)](img::FloatImage& px, int w, int h, int x0, int y0) {
                 img::ripple(px, w, h, frame.translated(-x0, -y0), a, sz, k);
             }, img::FilterReach::Canvas, kChannels);
-        }, static_cast<int>(std::ceil(std::abs(a) / 100 * length / 8)) + 2, 4 / length);
+        }, static_cast<int>(std::ceil(img::rippleReach(a, sz))) + 2, smallest);
     });
     if (r) {
         remember(QStringLiteral("rippleAmount"), amount->value());
@@ -1268,7 +1274,9 @@ static std::optional<LastFilter> configureTraceContour(QWidget* parent, Session*
         const bool upper = edge.index() == 1;
         return scalable([l, upper](double) {
             return Fn([l, upper](img::FloatImage& px, int w, int h, int, int) { img::traceContour(px, w, h, l, upper); }, kLayer,
-                      img::perChannel([l, upper](Px& px, int w, int h, int, int, int) { img::traceContour(px, w, h, l, upper); }, true));
+                      {img::FilterSamples::Together, [l, upper](Px& px, Px& black, const DocColor& c, int w, int h, int, int) {
+                           img::traceContour(px, black, c, w, h, l, upper);
+                       }, {}});
         }, 2, kFullSizeOnly);
     }, layer, {level, edge.group});
     if (r) {
@@ -1294,10 +1302,21 @@ static std::optional<LastFilter> configureWind(QWidget* parent, Session* session
     const auto r = runFilter(dlg, session, QObject::tr("Soufflerie"), [method, direction, seed] {
         const auto m = static_cast<img::WindMethod>(method.index());
         const bool fromRight = direction.index() == 0;
-        return scalable([m, fromRight, seed](double) {
-            return Fn([m, fromRight, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::wind(px, w, h, x0, y0, m, fromRight, seed); }, kLayer,
-                      img::byLuma([m, fromRight, seed](Px& px, const std::vector<float>& luma, int w, int h, int x0, int y0) { img::wind(px, luma, w, h, x0, y0, m, fromRight, seed); }));
-        }, 41, kFullSizeOnly);
+        const auto plain = [m, fromRight, seed](img::Rect frame) {
+            return [=](Px& px, int w, int h, int x0, int y0) { img::wind(px, w, h, x0, y0, m, fromRight, seed, frame.translated(-x0, -y0)); };
+        };
+        const auto exact = [m, fromRight, seed](img::Rect frame) {
+            return img::FilterExact{img::FilterSamples::Together, [=](Px& px, Px& black, const DocColor& c, int w, int h, int x0, int y0) {
+                                        img::wind(px, black, c, w, h, x0, y0, m, fromRight, seed, frame.translated(-x0, -y0));
+                                    }, {}};
+        };
+        if (m == img::WindMethod::Stagger) { // des lignes entières, de la sélection s'il y en a une
+            Fn fn(plain({}), kLayer, exact({}));
+            fn.atBounds = [plain](const img::FilterArea&, const img::Mask& sel) { return plain(sel.empty() ? img::Rect{} : sel.bounds()); };
+            fn.exactAtBounds = [exact](const img::FilterArea&, const img::Mask& sel) { return exact(sel.empty() ? img::Rect{} : sel.bounds()); };
+            return fn;
+        }
+        return scalable([plain, exact](double) { return Fn(plain({}), kLayer, exact({})); }, 41, kFullSizeOnly);
     }, layer, {method.group, direction.group});
     if (r) {
         remember(QStringLiteral("windMethod"), method.index());
@@ -1576,8 +1595,8 @@ static std::optional<LastFilter> configureReduceNoise(QWidget* parent, Session* 
             return Fn([s](img::FloatImage& px, int w, int h, int x0, int y0) { img::reduceNoise(px, w, h, x0, y0, s); }, kLayer,
                       {img::FilterSamples::Together, [s](Px& px, Px&, const DocColor& c, int w, int h, int x0, int y0) {
                            img::reduceNoise(px, w, h, x0, y0, s, c.format.mode == img::ColorMode::Lab);
-                       }, img::ColorMode::Cmyk});
-        }, 40);
+                       }, img::ColorMode::Cmyk, {}, false, true});
+        }, 50);
     }, layer, {strength, preserve, color, sharpen, jpeg, advanced, amount[0], keep[0], amount[1], keep[1], amount[2], keep[2]});
     if (r) {
         remember("denoiseStrength", strength->value());
@@ -1797,6 +1816,7 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
         dlg.layout()->activate();
         dlg.changed();
     };
+    resetsToOpening(dlg); // la forme aussi (PhotoCraft #31918)
     QObject::connect(picker, &ShapePicker::chosen, &dlg, choose);
     QObject::connect(state, &QLineEdit::textChanged, &dlg, [choose, sync, preset, custom](const QString& text) {
         const auto v = QJsonDocument::fromJson(text.toUtf8()).array();

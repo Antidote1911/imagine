@@ -53,6 +53,8 @@ struct Path {
     std::pair<size_t, size_t> componentOf(size_t sub) const;
     // Rectangle des ancrages et des tangentes (x0, y0, x1, y1), qui contient la courbe
     std::optional<std::array<double, 4>> controlBounds() const;
+    // Rectangle exact des courbes, sans les tangentes qui en dépassent
+    std::optional<std::array<double, 4>> curveBounds() const;
     bool operator==(const Path&) const = default;
 };
 
@@ -126,6 +128,9 @@ std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias = true);
 std::vector<float> maskPathCoverage8(const Path& p, Rect r);
 // La même chose en masque de width × height (sélection d'après un tracé)
 Mask pathMask(const Path& p, int width, int height, bool antialias = true);
+// Avec un contour progressif : le flou voit aussi la partie du tracé hors du document. Un tracé qui ne couvre aucun pixel du
+// document ne sélectionne rien (PhotoCraft #29268)
+Mask featheredPathMask(const Path& p, int width, int height, float feather, bool antialias = true);
 // Édition des points (Plume, Ajout et Suppression de point d'ancrage)
 // Point de la courbe du segment seg (de knots[seg] à knots[seg + 1]) au paramètre t
 PathPoint segmentPoint(const Subpath& s, size_t seg, double t);

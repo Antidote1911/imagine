@@ -24,6 +24,8 @@ struct AlignResult {
 // Aligne les calques choisis : sur la sélection s'il y en a une (quel que soit le nombre de calques), sinon sur la
 // zone de travail pour un seul calque, sinon sur le rectangle qui contient tous les calques
 AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge edge);
+// Les calques liés qui participent à la répartition comptent aussi pour le menu.
+bool canDistributeLayers(const Document& doc, const std::vector<int>& layers);
 // Répartit trois calques ou plus : kind 0 à 5 comme AlignEdge, 6 Horizontalement, 7 Verticalement (espaces égaux)
 AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int kind);
 

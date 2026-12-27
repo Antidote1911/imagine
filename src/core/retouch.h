@@ -33,6 +33,9 @@ enum class ReplaceLimits { Discontiguous, Contiguous, FindEdges };
 // Poids d'un tampon de la Gomme d'arrière-plan pour un écart d de la couleur échantillonnée (pour les tests)
 float gradedWeightForTest(float d, float tol);
 enum class ToneRange { Shadows, Midtones, Highlights };
+// Ce que Densité − ou + éclaircit, tant que les courbes mesurées en dépendent : les pixels du calque, son masque, une couche alpha
+// ou le mode Masque, une seule couche d'un document RVB, et le reste (masque filtrant, encre), non mesuré
+enum class ToneTarget { Pixels, LayerMask, Alpha, OneChannel, Other };
 
 struct RetouchSettings {
     RetouchKind kind = RetouchKind::Blur;
@@ -50,6 +53,7 @@ struct RetouchSettings {
     // Vibrance y ont la réponse mesurée de Photoshop sur un gris (PhotoCraft)
     bool altSwap = false; // Densité prise à l'autre outil par Alt : ses courbes sont plus fortes sans « Protéger les tons »
     bool singleChannel = false;
+    ToneTarget toneTarget = ToneTarget::Pixels;
     bool someChannels = false; // une partie des couches de couleur seulement : Densité − y suit la luminance (PhotoCraft #12680)
     bool ink = false; // Densité − et + sur un ton direct ou une encre Multicouche, qui gardent l'encre : elles agissent sur son ton (PhotoCraft #33245)
     // Remplacement de couleur : mode (Teinte, Saturation, Couleur, Luminosité) dans mode, couleur de premier
@@ -77,6 +81,12 @@ void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTone
 std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn);
 void spongeRgb(float c[3], float coverage, float spacing, bool saturate, bool vibrance);
 float singleChannelMidtones(float v, bool burn);
+// La même à toute exposition : mesurée à 50 %, elle croît en proportion (PhotoCraft #33247, #33508)
+float singleChannelTone(float v, float e, bool burn);
+// La réponse d'une seule couche s'applique-t-elle aux tons moyens avec Protéger les tons ? En gris 8 bits et sur un masque de fusion, à
+// 50 % seulement ; sur les autres cibles à une couche, à toute exposition
+enum class GreyTone { None, Half, Any };
+GreyTone greyTone(const RetouchSettings& s, bool grey, SampleType sample);
 float spongeSingleChannel(float v, float coverage, bool saturate);
 
 class RetouchStroke {

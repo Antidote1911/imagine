@@ -419,6 +419,10 @@ QToolButton* ToolBox::buttonOf(Tool tool, bool& front) const
             front = g.current == tool;
             return g.button;
         }
+    if (std::ranges::find(layout_.extras, tool) != layout_.extras.end()) {
+        front = false;
+        return extras_;
+    }
     return nullptr;
 }
 

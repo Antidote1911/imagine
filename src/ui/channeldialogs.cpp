@@ -100,7 +100,7 @@ std::optional<SaveSelection> askSaveSelection(QWidget* parent, const QStringList
     return SaveSelection{channel->currentIndex() - 1, name->text(), kOps[group->checkedId()]};
 }
 
-std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources, bool hasSelection)
+std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QObject::tr("Récupérer la sélection"));
@@ -129,7 +129,6 @@ std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList
                              QObject::tr("Intersection avec la sélection")};
     for (int i = 0; i < 4; ++i) {
         auto* b = new QRadioButton(labels[i]);
-        b->setEnabled(i == 0 || hasSelection);
         group->addButton(b, i);
         ov->addWidget(b);
     }

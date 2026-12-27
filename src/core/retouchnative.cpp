@@ -445,25 +445,30 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
         const bool byLuma = !rgbMode || (s_.someChannels && !burn);
         const bool bounded = !burn && s_.range == ToneRange::Highlights && s_.protectTones && !byLuma && !real;
         const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
-        const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
+        const GreyTone grey = a == 1 || rgbMode ? greyTone(s_, a == 1, f.sample) : GreyTone::None;
+        const bool linear = measured && real && rgbMode;
         const auto curve = [&](float* t, float e) {
             if (real) dodgeBurnFloat(t, e, s_.range, burn, s_.protectTones);
             else dodgeBurn(t, e, s_.range, burn, s_.protectTones, byLuma);
         };
         const auto toned = [&](float* t) {
-            if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);
+            if (grey != GreyTone::None)
+                for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], s_.exposure, burn);
             else if (linear)
                 for (int q = 0; q < 3; ++q) t[q] = linearMidtones(t[q], s_.exposure, burn);
             else curve(t, s_.exposure);
         };
-        const auto limit = [&](float* t) { curve(t, 1); };
+        const auto limit = [&](float* t) {
+            if (grey != GreyTone::Any) return curve(t, 1);
+            for (int q = 0; q < 3; ++q) t[q] = singleChannelTone(t[q], 1, burn);
+        };
         // La courbe mesurée en 32 bits laisse une couche à 0, à 1 ou plus claire que le blanc, que la limite change : les tampons
         // suivants prennent la part de la courbe ordinaire, et le trait arrive à sa limite
         const auto later = [&](float* t) {
             if (linear) curve(t, s_.exposure);
             return linear;
         };
-        const ToneDab how{.repeat = at.repeat, .pastLimit = at.timed && !burn, .real = real, .least = s_.protectTones && !burn && !grey ? s_.exposure : 0};
+        const ToneDab how{.repeat = at.repeat, .pastLimit = at.timed && !burn, .real = real, .least = s_.protectTones && !burn && grey == GreyTone::None ? s_.exposure : 0};
         const StrokeCells cells(tones_, box.translated(-layer_.x, -layer_.y));
         each([&](size_t i, int x, int y, float* px) {
             const PxF v = rgba(px);

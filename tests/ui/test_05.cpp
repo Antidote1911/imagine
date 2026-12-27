@@ -2639,6 +2639,236 @@ private slots:
                  (QList<QKeySequence>{QKeySequence(QStringLiteral("F20")), QKeySequence(QStringLiteral("Ctrl+3"))}));
     }
 
+    // Sans sélection, Soustraire et Intersection chargent les valeurs de la couche, inversion comprise (#19599).
+    void loadSelectionWithoutSelection()
+    {
+        using Op = img::Mask::Op;
+        using Source = Session::SelectionSource;
+        MainWindow w;
+        Session* s = w.newDocument(8, 4, true)->session();
+        auto& d = s->doc();
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({2, 0, 4, 4}, {0, 0, 0, 128});
+        const auto half = img::Mask::rect(8, 4, {0, 0, 4, 4});
+        d.activeLayer()->mask = img::maskFromSelection(half, true);
+        s->selectMask(half, QStringLiteral("Rectangle"));
+        QVERIFY(s->saveSelection(-1, QStringLiteral("Moitié"), Op::Replace));
+        s->deselect();
+        auto* load = w.command(QStringLiteral("select.loadSelection"));
+        QTRY_VERIFY(load->isEnabled());
+        for (const int op : {2, 3}) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* group = dlg->findChild<QButtonGroup*>();
+                QVERIFY(group && group->checkedId() == 0 && group->button(op)->isEnabled());
+                group->button(op)->click();
+                dlg->findChild<QCheckBox*>(QStringLiteral("invert"))->setChecked(op == 3);
+                dlg->accept();
+            });
+            load->trigger();
+            QCOMPARE(d.selection().bounds(), (img::Rect{op == 3 ? 4 : 0, 0, 4, 4}));
+            s->undo();
+            QVERIFY(!d.hasSelection());
+        }
+        for (const auto& [source, index] : {std::pair{Source::Channel, 0}, std::pair{Source::Color, -1}, std::pair{Source::Color, 0},
+                                           std::pair{Source::LayerMask, -1}, std::pair{Source::Transparency, -1}}) {
+            QVERIFY(s->loadSelection(source, index, false, Op::Replace));
+            const auto expected = d.selection();
+            QVERIFY(!expected.empty());
+            s->undo();
+            for (const Op op : {Op::Subtract, Op::Intersect}) {
+                QVERIFY(!d.hasSelection());
+                QVERIFY(s->loadSelection(source, index, false, op));
+                QVERIFY(d.selection() == expected);
+                s->undo();
+            }
+        }
+        using Step = img::atn::Op;
+        const Step step{.kind = Step::Kind::LoadChannel, .v = {Step::Subtract, Step::Channel}, .text = "Moitié"};
+        auto* actions = w.findChild<ActionsPanel*>();
+        actions->askContinue = [](const QString&) { return false; };
+        QVERIFY(actions->playSteps({img::ActionStep{.command = img::kActionPhotoshopStep, .values = {img::atn::value(step)}}}));
+        QVERIFY(d.selection() == half);
+    }
+
+    void loadSelectionThumbnails()
+    {
+        using Op = img::Mask::Op;
+        for (const auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            img::Document doc(8, 4);
+            doc.color.format.sample = depth;
+            const int layer = doc.addLayer("Source");
+            doc.layer(layer).pixels.fillRect({2, 0, 4, 4}, {0, 0, 0, 128});
+            doc.layer(layer).mask = img::LayerMask(0);
+            doc.layer(layer).mask->pixels.fillRect({2, 0, 4, 4}, {128, 128, 128, 255});
+            doc.layer(layer).vmask = img::VectorMask{.path = img::rectShape(2, 0, 4, 4)};
+            const int active = doc.addLayer("Cible");
+            Session s(std::move(doc), QStringLiteral("Ouvrir"));
+            const auto& d = s.doc();
+            const int before = s.history().index();
+            for (const Op op : {Op::Subtract, Op::Intersect}) {
+                for (const bool mask : {false, true}) {
+                    s.selectFromLayer(layer, mask, op);
+                    QCOMPARE(d.active(), active);
+                    QCOMPARE(d.selection().bounds(), (img::Rect{2, 0, 4, 4}));
+                    QCOMPARE(d.selection().at(3, 1), 128);
+                    QCOMPARE(s.history().index(), before + 1);
+                    QCOMPARE(s.history().label(before + 1), QStringLiteral("Récupérer la sélection"));
+                    s.undo();
+                    QVERIFY(!d.hasSelection());
+                    s.redo();
+                    QCOMPARE(d.selection().at(3, 1), 128);
+                    s.undo();
+                }
+                s.selectFromVectorMask(layer, op);
+                QCOMPARE(d.selection().bounds(), (img::Rect{2, 0, 4, 4}));
+                s.undo();
+                s.selectFromLayer(active, false, op); // vignette vide : une étape, aucune sélection
+                QVERIFY(!d.hasSelection());
+                QCOMPARE(s.history().index(), before + 1);
+                s.undo();
+            }
+            // Une sélection déjà présente garde l'arithmétique des couches, y compris après Tout sélectionner.
+            const uint8_t row[]{160, 160, 160, 160, 0, 0, 0, 0};
+            s.selectMask(img::Mask::fromBytes(8, 4, row, 0), QStringLiteral("Sélection"));
+            for (const bool mask : {false, true}) {
+                for (const Op op : {Op::Add, Op::Subtract, Op::Intersect}) {
+                    s.selectFromLayer(layer, mask, op);
+                    QCOMPARE(d.selection().at(1, 1), op == Op::Intersect ? 0 : 160);
+                    QCOMPARE(d.selection().at(3, 1), op == Op::Add ? 208 : 80);
+                    QCOMPARE(d.selection().at(5, 1), op == Op::Add ? 128 : 0);
+                    s.undo();
+                }
+            }
+            s.selectMask(img::Mask::all(8, 4), QStringLiteral("Tout sélectionner"));
+            s.selectFromLayer(layer, false, Op::Subtract);
+            QCOMPARE(d.selection().at(1, 1), 255);
+            QCOMPARE(d.selection().at(3, 1), 127);
+        }
+    }
+
+    // Une vignette de masque composé désigne son propre masque, y compris au rejeu sur un calque non actif.
+    void loadSelectionComposedMaskAction()
+    {
+        QSettings().remove(QStringLiteral("layers/thumbnailSize"));
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(80, 40, false)->session();
+        const auto& d = s->doc();
+        const auto left = img::Mask::rect(80, 40, {0, 0, 20, 40}), right = img::Mask::rect(80, 40, {40, 0, 40, 40});
+        s->selectMask(left, QStringLiteral("Gauche"));
+        QVERIFY(s->addMask(Session::MaskKind::RevealSelection));
+        s->selectMask(right, QStringLiteral("Droite"));
+        QVERIFY(s->addExtraMask());
+        QCOMPARE(d.chosenMaskIndex(), 1);
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        auto* actions = w.actionsPanel();
+        const auto saved = actions->sets();
+        const auto restore = qScopeGuard([&] { actions->stop(); actions->setSets(saved); });
+        actions->askContinue = [](const QString&) { return false; };
+        for (const bool other : {false, true}) {
+            // Le premier du calque actif alors que le deuxième est choisi, puis le deuxième d'un autre calque.
+            if (other) s->addLayer();
+            const int active = d.active(), before = s->history().index();
+            const auto& expected = other ? right : left;
+            QTRY_COMPARE(list->count(), other ? 3 : 2);
+            actions->setSets({img::ActionSet{"Essai", {img::Action{.name = "Masque"}}}});
+            actions->select({0, 0, -1});
+            actions->startRecording();
+            const QRect row = list->visualItemRect(list->item(other ? 2 : 0));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier | Qt::AltModifier, QPoint(row.left() + (other ? 65 : 114), row.center().y()));
+            QTRY_COMPARE(s->history().index(), before + 1);
+            actions->stop();
+            QVERIFY(d.selection() == expected);
+            QCOMPARE(d.active(), active);
+            img::atn::Report out, in;
+            const auto back = img::atn::read(img::atn::write(actions->sets(), out), in);
+            QCOMPARE(out.own.size(), size_t(1)); // le rang d'un masque composé est propre à Imagine
+            QVERIFY(back.size() == 1 && back[0].actions.size() == 1);
+            const auto& steps = back[0].actions[0].steps;
+            QCOMPARE(steps.size(), size_t(1));
+            s->undo();
+            QVERIFY(!d.hasSelection());
+            QVERIFY(actions->playSteps(steps));
+            QVERIFY(d.selection() == expected);
+            QCOMPARE(d.active(), active);
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+            if (other) {
+                s->doc().layer(0).mask->more.clear();
+                QVERIFY(!actions->playSteps(steps)); // le deuxième a disparu, ne pas charger le premier
+                QVERIFY(!d.hasSelection());
+                QCOMPARE(s->history().index(), before);
+            }
+        }
+    }
+
+    // Ctrl + clic sur le contenu ou sur le masque, puis la même action relue depuis un .atn.
+    void loadSelectionAdjustmentAndFill()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(80, 40, true)->session();
+        const auto& d = s->doc();
+        const img::Mask all = img::Mask::all(80, 40), left = img::Mask::rect(80, 40, {0, 0, 20, 40}), right = img::Mask::rect(80, 40, {40, 0, 40, 40});
+        s->selectMask(left, QStringLiteral("Gauche"));
+        s->newAdjustmentLayer({.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        s->selectMask(right, QStringLiteral("Droite"));
+        const int fill = s->newFillLayer({}, QStringLiteral("Uni"), QStringLiteral("Couleur"));
+        QVERIFY(!d.hasSelection());
+        auto* layers = w.findChild<LayersPanel*>();
+        auto* list = layers->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 3);
+        QSignalSpy warning(layers, &LayersPanel::blankVideoEmpty);
+        auto* actions = w.actionsPanel();
+        const auto saved = actions->sets();
+        const auto restore = qScopeGuard([&] { actions->stop(); actions->setSets(saved); });
+        actions->setSets({img::ActionSet{"Essai", {img::Action{.name = "Vignettes"}}}});
+        actions->select({0, 0, -1});
+        actions->startRecording();
+        const int before = s->history().index();
+        const img::Mask expected[]{all, left, all, right};
+        for (int k = 0; k < 4; ++k) {
+            const QRect row = list->visualItemRect(list->item(k < 2 ? 1 : 0));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, QPoint(row.left() + (k % 2 ? 114 : 58), row.center().y()));
+            QTRY_COMPARE(s->history().index(), before + k + 1);
+            QVERIFY(d.selection() == expected[k]);
+            QCOMPARE(d.active(), fill); // le réglage est nommé dans l'action, le remplissage est la cible
+        }
+        actions->stop();
+        img::atn::Report out, in;
+        const auto back = img::atn::read(img::atn::write(actions->sets(), out), in);
+        QVERIFY(back.size() == 1 && back[0].actions.size() == 1);
+        const auto& steps = back[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(4));
+        for (int k = 0; k < 4; ++k) s->undo();
+        QVERIFY(!d.hasSelection());
+        actions->askContinue = [](const QString&) { return false; };
+        for (size_t k = 0; k < steps.size(); ++k) {
+            QVERIFY(actions->playSteps({steps[k]}));
+            QVERIFY(d.selection() == expected[k]);
+            QCOMPARE(d.active(), fill);
+        }
+        QCOMPARE(s->history().index(), before + 4);
+        // Une forme se distingue d'un remplissage ordinaire. Le groupe, lui, laisse la sélection intacte.
+        const int shape = s->newShapeLayer(img::rectShape(10, 5, 30, 20), {255, 0, 0, 255}, QStringLiteral("Rectangle"));
+        QVERIFY(actions->playSteps({steps[2]}));
+        QCOMPARE(d.selection().bounds(), (img::Rect{10, 5, 30, 20}));
+        QVERIFY(d.layer(shape).shape && d.layer(shape).fill && d.layer(shape).vmask);
+        s->newGroup(QStringLiteral("Groupe"));
+        const int grouped = s->history().index();
+        QVERIFY(actions->playSteps({steps[2]}));
+        QCOMPARE(s->history().index(), grouped);
+        QCOMPARE(d.selection().bounds(), (img::Rect{10, 5, 30, 20}));
+        QCOMPARE(warning.count(), 0);
+    }
+
     void channels()
     {
         MainWindow w;
@@ -4968,8 +5198,14 @@ private slots:
         QTRY_VERIFY(w.command(QStringLiteral("layer.matting.removeBlackMatte"))->isEnabled());
         w.command(QStringLiteral("layer.matting.removeBlackMatte"))->trigger();
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Retirer le cache noir"));
-        whenDialog(QStringLiteral("Supprimer la frange"), [](QDialog* dlg) { dlg->accept(); });
-        w.command(QStringLiteral("layer.matting.defringe"))->trigger();
+        for (int i = 0; i < 2; ++i) { // toujours à 1 (PhotoCraft #30573)
+            whenDialog(QStringLiteral("Supprimer la frange"), [](QDialog* dlg) {
+                const auto close = qScopeGuard([dlg] { dlg->accept(); });
+                QCOMPARE(qobject_cast<QInputDialog*>(dlg)->intValue(), 1);
+                qobject_cast<QInputDialog*>(dlg)->setIntValue(3);
+            });
+            w.command(QStringLiteral("layer.matting.defringe"))->trigger();
+        }
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Supprimer la frange"));
         s->setActiveLayer(0);
         QTRY_VERIFY(!w.command(QStringLiteral("layer.matting.removeWhiteMatte"))->isEnabled());
@@ -8363,12 +8599,31 @@ private slots:
                 if (!d || d->objectName() != QLatin1String("extrasOptionsDialog")) return;
                 timer->stop();
                 timer->deleteLater();
+                const auto close = qScopeGuard([d] { if (d->isVisible()) d->reject(); });
                 auto* grid = d->findChild<QCheckBox*>(QStringLiteral("extras_pixelGrid"));
                 auto* edges = d->findChild<QCheckBox*>(QStringLiteral("extras_layerEdges"));
                 QVERIFY(grid && edges);
                 QCOMPARE(grid->isChecked(), gridBefore);
                 QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("extras_mesh"))->isEnabled()); // Filet : fait
                 QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("extras_brushPreview"))->isEnabled()); // pas encore fait
+                if (!accept) {
+                    // Un clic déplace le focus : Espace agit sur la case cliquée, Tab passe à la suivante (#31973).
+                    auto* selection = d->findChild<QCheckBox*>(QStringLiteral("extras_selectionEdges"));
+                    auto* path = d->findChild<QCheckBox*>(QStringLiteral("extras_targetPath"));
+                    auto* notes = d->findChild<QCheckBox*>(QStringLiteral("extras_notes"));
+                    QVERIFY(selection && path && notes);
+                    const bool selectionBefore = selection->isChecked(), pathBefore = path->isChecked();
+                    selection->setFocus();
+                    QCOMPARE(d->focusWidget(), selection);
+                    QTest::mouseClick(path, Qt::LeftButton, {}, QPoint(8, path->height() / 2));
+                    QCOMPARE(d->focusWidget(), path);
+                    QCOMPARE(path->isChecked(), !pathBefore);
+                    QTest::keyClick(d->focusWidget(), Qt::Key_Space);
+                    QCOMPARE(path->isChecked(), pathBefore);
+                    QCOMPARE(selection->isChecked(), selectionBefore);
+                    QTest::keyClick(d->focusWidget(), Qt::Key_Tab);
+                    QCOMPARE(d->focusWidget(), notes);
+                }
                 grid->setChecked(!gridBefore);
                 edges->setChecked(!edgesBefore);
                 seen = true;
@@ -8510,6 +8765,16 @@ private slots:
         const auto converted = QImage(out.filePath("plain.png")).convertToFormat(QImage::Format_RGB32);
         QVERIFY(!converted.isNull() && converted != grid);
         QCOMPARE(QImage(out.filePath("wide.png")).convertToFormat(QImage::Format_RGB32), source);
+        // Un fichier dans un mode refusé est signalé, les autres sont corrigés (PhotoCraft #30206)
+        img::Document inks(16, 16);
+        inks.color.format = {img::ColorMode::Cmyk, img::SampleType::U8};
+        inks.addLayer("Calque");
+        QString why;
+        QVERIFY(Session(std::move(inks), QStringLiteral("encres")).writeNative(in.filePath(QStringLiteral("encres.imagine")), why));
+        written.clear();
+        runLensBatch(custom, written, errors);
+        QCOMPARE(written.size(), 2);
+        QVERIFY(errors.size() == 1 && errors[0].startsWith(QStringLiteral("encres.imagine")) && errors[0].contains(QStringLiteral("CMJN")));
     }
 
     // Filtre › Grand-angle adaptatif… (PhotoCraft) : un tracé ajoute une contrainte, Maj la rend horizontale ;

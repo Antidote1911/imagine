@@ -370,7 +370,7 @@ void ShapePicker::renameRow(QTreeWidgetItem* item)
     const int group = indexOfTopLevelItem(item->parent() ? item->parent() : item);
     const int row = item->parent() ? item->parent()->indexOfChild(item) : -1;
     if (row < 0) library.renameGroup(group, text);
-    else library.rename(flatIndex(item), text);
+    else library.rename(flatIndex(item), QString::fromStdU32String(text.toStdU32String().substr(0, 240))); // PhotoCraft #31963
     if (index.isValid()) rebuild(); // nom vide, inchangé ou déjà pris
     if (auto* folder = topLevelItem(group)) setCurrentItem(row < 0 ? folder : folder->child(row));
 }

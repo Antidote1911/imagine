@@ -56,7 +56,7 @@ struct LiveTarget {
 class LivePreview : public QObject {
     Q_OBJECT
 public:
-    // En dessous, un filtre se calcule tout de suite, sans fil à part
+    // En dessous, un filtre sur une seule cible se calcule tout de suite, sans fil à part
     static constexpr int kSmallArea = 1 << 18;
 
     LivePreview(QObject* parent, Session* session, CanvasWidget* canvas);
@@ -131,6 +131,7 @@ private:
     QPointer<FilterPane> pane_;
     std::optional<LiveTarget> target_;
     bool smart_ = false; // la cible est un objet dynamique
+    std::vector<img::Plane> inks_; // les encres d'avant, immuables pendant les calculs
     std::mutex baseMutex_;
     std::optional<img::Plane> base_; // la cible sans l'aperçu
     img::Rect bounds_;

@@ -32,8 +32,11 @@ int makeFrame(Document& doc, Path outline, std::optional<ShapeStroke> stroke, st
         // Le calque encadré devient un objet dynamique (règle de PhotoCraft) ; un calque vide reste tel quel
         const int active = doc.active();
         doc.setActive(content);
-        if (convertToSmartObject(doc)) content = doc.active();
-        else doc.setActive(active);
+        const bool pixels = doc.layer(content).hasPixels();
+        if (convertToSmartObject(doc)) {
+            content = doc.active();
+            if (pixels) doc.layer(content).locks = 0; // un calque de pixels perd ses verrous, un objet dynamique les garde (PhotoCraft #33938)
+        } else doc.setActive(active);
     }
     std::vector<Layer> layers = doc.layers();
     int at = 0;

@@ -169,10 +169,11 @@ QWidget* scrolled(QWidget* page)
 }
 
 // La pointe seule d'une forme, réduite au carré côté × côté
-QIcon tipIcon(const img::BrushSettings& preset, int side)
+QIcon tipIcon(const img::BrushSettings& preset, int side, bool pencil)
 {
     img::BrushSettings b{.size = std::min(preset.size, static_cast<float>(side - 2)), .hardness = preset.hardness, .pressureSize = false};
     b.tip = preset.tip;
+    b.aliased = pencil;
     b.angle = preset.angle;
     b.roundness = preset.roundness;
     img::Plane plane;
@@ -527,6 +528,7 @@ QWidget* BrushSettingsPanel::tipPage()
 {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
+    v->addWidget(tipGrid(false), 1);
     v->addWidget(slider(QStringLiteral("tipSize"), tr("Taille"), 1, 5000, tr(" px"), [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.size)); },
                         [](img::BrushSettings& b, int x) { b.resizeWithDual(static_cast<float>(x)); }));
     auto* flips = new QHBoxLayout;
@@ -549,8 +551,7 @@ QWidget* BrushSettingsPanel::tipPage()
     v->addWidget(slider(QStringLiteral("tipSpacing"), QString(), 1, 1000, QStringLiteral(" %"),
                         [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.spacing * 100)); },
                         [](img::BrushSettings& b, int x) { b.spacing = static_cast<float>(x) / 100.0f; }));
-    v->addStretch(1);
-    return w;
+    return scrolled(w);
 }
 
 // Dynamique de forme : variation de la taille, diamètre minimal, variation de l'angle, de l'arrondi, arrondi minimal,
@@ -850,27 +851,49 @@ bool sameTip(const img::BrushTip* a, const img::BrushTip* b)
 {
     return a == b || (a && b && a->width == b->width && a->height == b->height && a->data == b->data);
 }
+// Les vignettes attendent que la page devienne visible, y compris si une bibliothèque est chargée au démarrage.
+class TipGrid : public QListWidget {
+public:
+    std::function<void()> sync;
+    bool pencil = false;
+
+    void showEvent(QShowEvent* e) override
+    {
+        sync();
+        QListWidget::showEvent(e);
+    }
+};
+
+bool sameEntry(const img::BrushSettings& a, const img::BrushSettings& b, bool compareSize = true)
+{
+    return (!compareSize || a.size == b.size) && (a.tip || a.hardness == b.hardness) && a.angle == b.angle && a.roundness == b.roundness &&
+           a.spacing == b.spacing && sameTip(a.tip.get(), b.tip.get());
+}
+
+img::BrushSettings listedTip(const QListWidgetItem* item)
+{
+    const auto* preset = BrushLibrary::instance().at(item->data(Qt::UserRole).toInt());
+    if (!preset) return {};
+    return item->data(Qt::UserRole + 1).toBool() ? dualTip(preset->brush.dualBrush) : preset->brush;
+}
 } // namespace
 
-// Forme double : le mode, la seconde pointe (prise parmi les formes), sa taille, son pas, sa diffusion et son nombre
-QWidget* BrushSettingsPanel::dualBrushPage()
+// Forme de la pointe et Forme double : vignettes de 32 px avec le diamètre en dessous. La grille prend la hauteur
+// disponible, la page défile quand il n'y a plus de place pour deux rangées (PhotoCraft #28353).
+QListWidget* BrushSettingsPanel::tipGrid(bool secondary)
 {
-    auto* w = new QWidget;
-    auto* v = new QVBoxLayout(w);
-    v->addWidget(maskMode(QStringLiteral("dualMode"), [](img::BrushSettings& b) -> img::MaskMode& { return b.dualBrush.mode; }, true));
-    v->addWidget(check(QStringLiteral("dualFlip"), tr("Symétrie"), [](const img::BrushSettings& b) { return b.dualBrush.flip; },
-                       [](img::BrushSettings& b, bool on) { b.dualBrush.flip = on; }));
-    auto* tips = new QListWidget;
-    tips->setObjectName(QStringLiteral("dualTips"));
+    auto* tips = new TipGrid;
+    tips->setObjectName(secondary ? QStringLiteral("dualTips") : QStringLiteral("brushTips"));
+    tips->setAccessibleName(tr("Pointes de forme"));
     tips->setViewMode(QListView::IconMode);
     tips->setMovement(QListView::Static);
     tips->setResizeMode(QListView::Adjust);
     tips->setUniformItemSizes(true);
+    tips->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     tips->setIconSize({32, 32});
-    tips->setGridSize({38, 38});
-    tips->setFixedHeight(118);
-    v->addWidget(tips);
-    // Les vignettes attendent que la page soit montrée une première fois
+    const int height = 38 + tips->fontMetrics().height();
+    tips->setGridSize({std::max(40, tips->fontMetrics().horizontalAdvance(QStringLiteral("5000")) + 6), height});
+    tips->setMinimumHeight(2 * height + 2 * tips->frameWidth());
     const auto fill = [tips] {
         tips->clear();
         // Chaque pointe une seule fois : celles des formes, puis celles de leurs formes doubles (PhotoCraft #28352)
@@ -881,37 +904,97 @@ QWidget* BrushSettingsPanel::dualBrushPage()
                 const img::BrushSettings& b = lib.at(i)->brush;
                 if (dual && !b.dualBrush.enabled) continue;
                 const img::BrushSettings tip = dual ? dualTip(b.dualBrush) : b;
-                auto& same = listed[{tip.size, tip.tip ? 0 : tip.hardness, tip.angle, tip.roundness, tip.spacing}]; // la dureté ne sert qu'à la pointe ronde
+                auto& same = listed[{tip.size, tip.tip ? 0 : tip.hardness, tip.angle, tip.roundness, tip.spacing}];
                 if (std::ranges::any_of(same, [&](const img::BrushTip* t) { return sameTip(t, tip.tip.get()); })) continue;
                 same.push_back(tip.tip.get());
-                auto* item = new QListWidgetItem(tipIcon(tip, 32), QString(), tips);
-                item->setToolTip(QString::fromStdString(lib.at(i)->name));
+                const QString size = QString::number(std::lround(tip.size));
+                const QString name = QString::fromStdString(lib.at(i)->name);
+                auto* item = new QListWidgetItem(tipIcon(tip, 32, tips->pencil), size, tips);
+                item->setToolTip(name);
+                item->setData(Qt::AccessibleTextRole, tr("%1, %2 px").arg(name, size));
                 item->setData(Qt::UserRole, i);
                 item->setData(Qt::UserRole + 1, dual);
             }
     };
-    connect(pages_, &QStackedWidget::currentChanged, tips, [tips, fill](int page) {
-        if (page == 4 && tips->count() == 0) fill();
+    tips->sync = [this, tips, secondary, fill] {
+        const bool pencil = !secondary && tools_->tool == Tool::Pencil;
+        if (!tips->count() || tips->pencil != pencil) {
+            tips->pencil = pencil;
+            fill();
+        }
+        if (secondary) return;
+        // La pointe choisie, même après avoir changé la taille d'une pointe échantillonnée (PhotoCraft #28354).
+        const auto& b = tools_->activeBrush();
+        const auto* picked = BrushLibrary::instance().at(currentPreset());
+        int row = -1;
+        for (int i = 0; i < tips->count(); ++i) {
+            const auto tip = listedTip(tips->item(i));
+            if (sameEntry(tip, b)) {
+                row = i;
+                break;
+            }
+            if (b.tip && picked && sameEntry(tip, picked->brush) && sameEntry(tip, b, false)) row = i;
+        }
+        if (tips->currentRow() != row) tips->setCurrentRow(row);
+    };
+    readers_.push_back([tips] { if (tips->isVisible()) tips->sync(); });
+    connect(&BrushLibrary::instance(), &BrushLibrary::changed, tips, [tips] {
+        tips->clear();
+        if (tips->isVisible()) tips->sync();
     });
-    connect(&BrushLibrary::instance(), &BrushLibrary::changed, tips, [this, tips, fill] {
-        if (pages_->currentIndex() == 4) fill();
-        else tips->clear();
-    });
-    connect(tips, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        const img::BrushPreset* p = BrushLibrary::instance().at(item->data(Qt::UserRole).toInt());
-        if (!p) return;
-        const img::BrushSettings tip = item->data(Qt::UserRole + 1).toBool() ? dualTip(p->brush.dualBrush) : p->brush;
-        edit([&tip](img::BrushSettings& b) {
-            img::DualBrush& d = b.dualBrush;
-            d.tip = tip.tip;
-            d.size = tip.size;
-            d.hardness = tip.hardness;
-            d.angle = tip.angle;
-            d.roundness = tip.roundness;
-            d.spacing = tip.spacing;
+    const auto pick = [this, secondary](QListWidgetItem* item) {
+        const int index = item->data(Qt::UserRole).toInt();
+        const auto& lib = BrushLibrary::instance();
+        const img::BrushPreset* preset = lib.at(index);
+        if (!preset) return;
+        const img::BrushSettings tip = listedTip(item);
+        // Une pointe seule : les dynamiques, la couleur et les autres réglages de l'outil ne changent pas.
+        edit([&](img::BrushSettings& b) {
+            if (secondary) {
+                img::DualBrush& d = b.dualBrush;
+                d.tip = tip.tip;
+                d.size = tip.size;
+                d.hardness = tip.hardness;
+                d.angle = tip.angle;
+                d.roundness = tip.roundness;
+                d.spacing = tip.spacing;
+                return;
+            }
+            const auto* picked = lib.at(currentPreset());
+            if (!item->data(Qt::UserRole + 1).toBool() && (!picked || !sameEntry(tip, picked->brush))) {
+                tools_->brushPresets[tools_->tool] = preset->name;
+                tools_->brushRanks[tools_->tool] = lib.rankOf(index);
+                tools_->toolPreset.clear();
+            }
+            b.tip = tip.tip;
+            b.tipName = tip.tipName;
+            b.size = std::max(1.f, tip.size);
+            b.hardness = tip.hardness;
+            b.angle = tip.angle;
+            b.roundness = tip.roundness;
+            b.spacing = tip.spacing;
         });
         refresh();
-    });
+    };
+    connect(tips, &QListWidget::itemClicked, this, pick);
+    if (!secondary) {
+        tips->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(tips, &QListWidget::customContextMenuRequested, this, [tips, pick](QPoint at) {
+            if (auto* item = tips->itemAt(at)) pick(item);
+        });
+    }
+    return tips;
+}
+
+// Forme double : le mode, la seconde pointe (prise parmi les formes), sa taille, son pas, sa diffusion et son nombre
+QWidget* BrushSettingsPanel::dualBrushPage()
+{
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->addWidget(maskMode(QStringLiteral("dualMode"), [](img::BrushSettings& b) -> img::MaskMode& { return b.dualBrush.mode; }, true));
+    v->addWidget(check(QStringLiteral("dualFlip"), tr("Symétrie"), [](const img::BrushSettings& b) { return b.dualBrush.flip; },
+                       [](img::BrushSettings& b, bool on) { b.dualBrush.flip = on; }));
+    v->addWidget(tipGrid(true), 1);
     v->addWidget(slider(QStringLiteral("dualSize"), tr("Taille"), 1, 5000, tr(" px"), [](const img::BrushSettings& b) { return static_cast<int>(std::lround(b.dualBrush.size)); },
                         [](img::BrushSettings& b, int x) { b.dualBrush.size = static_cast<float>(x); }));
     v->addWidget(slider(QStringLiteral("dualSpacing"), tr("Pas"), 1, 1000, QStringLiteral(" %"), [](const img::BrushSettings& b) { return percent(b.dualBrush.spacing); },
@@ -922,7 +1005,6 @@ QWidget* BrushSettingsPanel::dualBrushPage()
                        [](img::BrushSettings& b, bool on) { b.dualBrush.bothAxes = on; }));
     v->addWidget(slider(QStringLiteral("dualCount"), tr("Nombre"), 1, 16, QString(), [](const img::BrushSettings& b) { return b.dualBrush.count; },
                         [](img::BrushSettings& b, int x) { b.dualBrush.count = x; }));
-    v->addStretch(1);
     return scrolled(w);
 }
 

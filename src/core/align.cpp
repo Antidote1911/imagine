@@ -8,6 +8,8 @@
 #include <cmath>
 #include <optional>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace img {
 
@@ -86,6 +88,66 @@ AlignResult applyMoves(Document& doc, const std::vector<std::tuple<int, int, int
     return r;
 }
 
+// Un calque lié participe comme un calque choisi, sauf avec une sélection de pixels, un lien dans un groupe ou un
+// groupe lié autour d'un calque choisi. Dans ces cas le premier déplacement du lien entraîne les autres (#30479).
+struct Distribution {
+    std::vector<int> layers;
+    std::unordered_map<uint32_t, std::vector<int>> links;
+    bool join = false;
+};
+
+Distribution distribution(const Document& doc, const std::vector<int>& chosen)
+{
+    Distribution d{chosen, {}, !doc.hasSelection()};
+    for (int i : chosen)
+        if (const auto link = doc.layer(i).link) d.links.try_emplace(link);
+    if (d.links.empty()) return d;
+    const std::unordered_set<int> picked(chosen.begin(), chosen.end());
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const auto group = d.links.find(doc.layer(i).link);
+        if (group == d.links.end()) continue;
+        group->second.push_back(i);
+        if (doc.depth(i) != 0) d.join = false;
+        if (doc.layer(i).group)
+            for (int j = doc.subtreeStart(i); j < i; ++j)
+                if (picked.contains(j)) d.join = false;
+    }
+    if (d.join) {
+        for (const auto& [link, members] : d.links)
+            for (int i : members)
+                if (!picked.contains(i)) d.layers.push_back(i);
+        std::ranges::sort(d.layers); // à égalité, l'ordre de la pile
+    }
+    return d;
+}
+
+using Move = std::tuple<int, int, int>;
+
+std::vector<Move> withLinkedMoves(const Document& doc, const Distribution& d, const std::vector<Move>& moves)
+{
+    if (d.links.empty()) return moves;
+    // Un partenaire sans contenu n'a pas sa place dans la rangée mais son masque le suit.
+    std::unordered_set<int> own, moved;
+    std::unordered_set<uint32_t> carried;
+    if (d.join)
+        for (const auto& [i, dx, dy] : moves) own.insert(i);
+    std::vector<Move> out;
+    for (const auto& [i, dx, dy] : moves) {
+        if (moved.insert(i).second) out.emplace_back(i, dx, dy);
+        const auto group = d.links.find(doc.layer(i).link);
+        if (group == d.links.end() || !carried.insert(group->first).second) continue;
+        for (int j : group->second)
+            if (!own.contains(j) && moved.insert(j).second) out.emplace_back(j, dx, dy);
+    }
+    // Un descendant du groupe déplacé se déplace déjà avec lui.
+    std::erase_if(out, [&](const Move& move) {
+        for (int g = doc.parentOf(std::get<0>(move)); g >= 0; g = doc.parentOf(g))
+            if (moved.contains(g)) return true;
+        return false;
+    });
+    return out;
+}
+
 // La sélection occupe-t-elle entièrement son rectangle ?
 bool plainRectangle(const Mask& m, const Rect& b)
 {
@@ -127,10 +189,24 @@ AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge
     return applyMoves(doc, moves);
 }
 
+bool canDistributeLayers(const Document& doc, const std::vector<int>& layers)
+{
+    const Distribution d = distribution(doc, layers);
+    if (d.layers.size() < 3) return false;
+    for (int i : d.layers) {
+        const Layer& l = doc.layer(i);
+        if (l.background) return false;
+        // « Tout verrouiller » laisse le menu actif, la commande signale le refus.
+        if (d.join && l.link && d.links.at(l.link).size() > 1 && (l.allLocks() & LockPosition)) return false;
+    }
+    return true;
+}
+
 AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int kind)
 {
-    if (const auto refusal = positionLocked(doc, layers)) return {false, *refusal, 0};
-    auto list = items(doc, layers);
+    const Distribution d = distribution(doc, layers);
+    if (const auto refusal = positionLocked(doc, d.layers)) return {false, *refusal, 0};
+    auto list = items(doc, d.layers);
     if (list.size() < 3) return {false, img::translate("core", "La répartition demande au moins trois calques avec un contenu."), 0};
     const size_t n = list.size();
     std::vector<std::tuple<int, int, int>> moves;
@@ -161,7 +237,7 @@ AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int 
             moves.emplace_back(list[k].first, vertical(edge) ? 0 : d, vertical(edge) ? d : 0);
         }
     }
-    return applyMoves(doc, moves);
+    return applyMoves(doc, withLinkedMoves(doc, d, moves));
 }
 
 } // namespace img

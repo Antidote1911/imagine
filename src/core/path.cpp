@@ -2,6 +2,8 @@
 #include "pathoutline.h"
 
 #include "parallel.h"
+#include "selectioncoverage.h"
+#include "selectmodify.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -123,6 +125,39 @@ std::optional<std::array<double, 4>> Path::controlBounds() const
                 if (!b) b = std::array<double, 4>{p.x, p.y, p.x, p.y};
                 else *b = {std::min((*b)[0], p.x), std::min((*b)[1], p.y), std::max((*b)[2], p.x), std::max((*b)[3], p.y)};
             }
+    return b;
+}
+
+std::optional<std::array<double, 4>> Path::curveBounds() const
+{
+    std::optional<std::array<double, 4>> b;
+    const auto add = [&](double x, double y) {
+        if (!b) b = std::array<double, 4>{x, y, x, y};
+        else *b = {std::min((*b)[0], x), std::min((*b)[1], y), std::max((*b)[2], x), std::max((*b)[3], y)};
+    };
+    for (const Subpath& s : subpaths) {
+        const size_t n = s.knots.size();
+        for (const Knot& k : s.knots) add(k.anchor.x, k.anchor.y);
+        for (size_t i = 0; n > 0 && i < (s.closed ? n : n - 1); ++i) {
+            const Knot &from = s.knots[i], &to = s.knots[(i + 1) % n];
+            // Là où la dérivée s'annule sur chaque axe : a t² + b t + c, à un facteur 3 près
+            for (const auto axis : {&PathPoint::x, &PathPoint::y}) {
+                const double p0 = from.anchor.*axis, p1 = from.out.*axis, p2 = to.in.*axis, p3 = to.anchor.*axis;
+                const double qa = p3 - 3 * p2 + 3 * p1 - p0, qb = 2 * (p2 - 2 * p1 + p0), qc = p1 - p0;
+                const auto at = [&](double t) {
+                    if (!(t > 0 && t < 1)) return;
+                    const PathPoint q = segmentPoint(s, i, t);
+                    add(q.x, q.y);
+                };
+                if (std::abs(qa) < 1e-12) {
+                    if (qb != 0) at(-qc / qb);
+                } else if (const double d = qb * qb - 4 * qa * qc; d >= 0) {
+                    at((-qb + std::sqrt(d)) / (2 * qa));
+                    at((-qb - std::sqrt(d)) / (2 * qa));
+                }
+            }
+        }
+    }
     return b;
 }
 
@@ -632,6 +667,21 @@ Mask pathMask(const Path& p, int width, int height, bool antialias)
     const std::vector<float> cov = pathCoverage(p, {0, 0, width, height}, antialias);
     std::vector<uint8_t> bytes(cov.size());
     for (size_t i = 0; i < cov.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255));
+    return Mask::fromBytes(width, height, bytes.data(), width);
+}
+
+Mask featheredPathMask(const Path& p, int width, int height, float feather, bool antialias)
+{
+    const Mask inside = pathMask(p, width, height, antialias);
+    if (inside.empty() || feather <= 0) return inside;
+    const auto box = p.controlBounds();
+    if (!box || ((*box)[0] >= 0 && (*box)[1] >= 0 && (*box)[2] <= width && (*box)[3] <= height)) return featherSelection(inside, feather, false);
+    const int pad = featherSelectionReach(feather), w = width + 2 * pad, h = height + 2 * pad;
+    Path moved = p;
+    mapPath(moved, [&](double x, double y) { return std::pair{x + pad, y + pad}; });
+    const Mask wide = featherSelection(pathMask(moved, w, h, antialias), feather, false);
+    std::vector<uint8_t> bytes(static_cast<size_t>(width) * static_cast<size_t>(height));
+    for (int y = 0; y < height; ++y) wide.readRow(y + pad, pad, width, bytes.data() + static_cast<size_t>(y) * static_cast<size_t>(width));
     return Mask::fromBytes(width, height, bytes.data(), width);
 }
 

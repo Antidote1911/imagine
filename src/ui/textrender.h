@@ -39,6 +39,8 @@ std::string toggledFontStyle(const QStringList& styles, const std::string& style
 double firstLineWithoutD(double size, double cap);
 QStringList missingTextFonts(const img::TextContent& text); // sans doublons, dans l'ordre du texte
 void replaceTextFamily(img::CharStyle& style, const std::string& family);
+// Face variable de même chasse et inclinaison pour les curseurs du panneau Caractère.
+QFont textAxisFont(const QString& family, const QString& style);
 QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);
 // La police du style a-t-elle la fonction OpenType tag (« hkna », « jp78 »…) dans ses tables GSUB ou GPOS ?
 bool fontHasFeature(const img::CharStyle& s, const char* tag);

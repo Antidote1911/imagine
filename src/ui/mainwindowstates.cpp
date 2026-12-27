@@ -1,0 +1,1208 @@
+// Disponibilité, noms et coches des commandes.
+#include "mainwindow.h"
+#include "mainwindow_p.h"
+#include "mainwindowmenus_p.h"
+#include "mainwindowaspects_p.h"
+
+#include "canvaswidget.h"
+#include "characterpanel.h"
+#include "colorwell.h"
+#include "core/artboard.h"
+#include "core/blendnative.h"
+#include "core/filtergallery.h"
+#include "core/frame.h"
+#include "core/frequency.h"
+#include "core/history.h"
+#include "core/layercss.h"
+#include "core/mockup.h"
+#include "core/psd/psddata.h"
+#include "core/scancrop.h"
+#include "core/smartobject.h"
+#include "documentarea.h"
+#include "infopanel.h"
+#include "layerspanel.h"
+#include "lensbatch.h"
+#include "optionsbar.h"
+#include "session.h"
+#include "stylepicker.h"
+#include "toolbox.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QMenu>
+#include <QMimeData>
+#include <QObject>
+#include <QScopeGuard>
+#include <QStatusBar>
+#include <QString>
+#include <QStringView>
+#include <QToolButton>
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+using namespace mainwindow;
+
+// Boîte de transformation ouverte : tout le menu Calque est grisé, ses commandes porteraient sur les calques d'avant la boîte
+// (PhotoCraft #27896)
+void MainWindow::greyLayerMenu()
+{
+    const CanvasWidget* c = currentCanvas();
+    const bool transforming = c && c->isTransforming() && !c->isPuppetWarping() && !c->isPerspectiveWarping(), typing = c && c->isEditingText();
+    if (transforming)
+        for (const MenuEntry& e : menusForRun()) {
+            const std::string_view path(e.hidden() ? e.pathEn + 1 : e.pathEn);
+            if (path != "Layer" && !path.starts_with("Layer/")) continue;
+            if (QAction* a = commands_.value(QLatin1String(e.id))) a->setEnabled(false);
+        }
+    // Pendant la saisie d'un texte, les commandes sur le calque entier, et les sous-menus qui n'ont plus rien d'autre
+    // (PhotoCraft #32918)
+    if (typing)
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (greyedWhileTyping(id)) action->setEnabled(false);
+    if (!layerMenu_) return;
+    const std::function<bool(const QMenu*)> live = [&](const QMenu* menu) {
+        return std::ranges::any_of(menu->actions(), [&](const QAction* a) { return a->menu() ? live(a->menu()) : !a->isSeparator() && a->isEnabled(); });
+    };
+    for (QAction* a : layerMenu_->actions())
+        if (a->menu()) a->setEnabled(!typing || live(a->menu()));
+}
+
+// Ce qui marche encore pendant que des traits de l'outil Retirer attendent (PhotoCraft #33029, retouch_ui/wait.rs) : ni un
+// menu ni un raccourci ne doit changer l'image sous les traits, ou les abandonner
+bool MainWindow::heldByRemove(const QString& id) const
+{
+    const qsizetype dot = id.indexOf(QLatin1Char('.'));
+    const QStringView menu = QStringView(id).first(std::max<qsizetype>(dot, 0)), item = QStringView(id).sliced(dot + 1);
+    const auto is = [item](std::initializer_list<const char*> names) {
+        return std::ranges::any_of(names, [item](const char* n) { return item == QLatin1String(n); });
+    };
+    const auto starts = [item](std::initializer_list<const char*> names) {
+        return std::ranges::any_of(names, [item](const char* n) { return item.startsWith(QLatin1String(n)); });
+    };
+    for (const char* whole : {"image", "layer", "type", "select", "filter", "workspace", "plugins"})
+        if (menu == QLatin1String(whole)) return true;
+    if (menu == QLatin1String("file")) return !is({"close", "save", "saveAs", "saveACopy", "exit"}) && !starts({"openRecent."});
+    // Annuler reprend le dernier trait ; en mode d'annulation ancien, c'est la bascule qui porte Ctrl+Z
+    if (menu == QLatin1String("edit")) return !is({"undo", "search"}) && !(legacyUndo_ && is({"toggleLastState"}));
+    if (menu == QLatin1String("view"))
+        return starts({"proofSetup", "pixelAspectRatio", "thirtyTwoBitPreviewOptions", "patternPreview", "screenMode.", "newGuide", "clear"}) ||
+               is({"editSelectedGuides", "show.showExtrasOptions"});
+    if (menu == QLatin1String("window")) return starts({"arrange.", "workspace."}) || is({"nextDocument", "previousDocument", "panel.adjustments", "panel.contextualTaskBar"});
+    if (menu == QLatin1String("help")) return is({"about", "systemInfo"});
+    if (menu == QLatin1String("history")) return is({"stepForward", "stepBackward", "newDocument"});
+    return false;
+}
+
+QString MainWindow::waitingRefusal(const QString& id) const
+{
+    const CanvasWidget* c = currentCanvas();
+    return c && c->removeWaiting() > 0 && heldByRemove(id) ? tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer.") : QString();
+}
+
+// Vrai, avec la raison dans la barre d'état, tant que des traits de l'outil Retirer attendent
+bool MainWindow::removeHolds()
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || !c->removeLive()) return false;
+    statusBar()->showMessage(tr("Appliquez ou réinitialisez d'abord les traits de l'outil Retirer."), 5000);
+    return true;
+}
+
+void MainWindow::releaseRemoveHold()
+{
+    for (QAction* a : std::exchange(heldByRemove_, {})) a->setEnabled(true); // updateActions ne règle pas toutes les commandes
+    if (CanvasWidget* c = currentCanvas()) c->removeLive(); // un autre calque ou une autre cible a pu les abandonner
+}
+
+void MainWindow::holdForRemove()
+{
+    const CanvasWidget* c = currentCanvas();
+    if (!c || c->removeWaiting() == 0) return;
+    for (const auto& [id, action] : commands_.asKeyValueRange())
+        if (action->isEnabled() && heldByRemove(id)) {
+            action->setEnabled(false);
+            heldByRemove_ << action;
+        }
+}
+
+// Les grisages qui passent après tous les autres : le mode Masque, Multicouche et Bitmap, l'arrière-plan seul
+void MainWindow::greyByMode()
+{
+    const Session* s = currentSession();
+    if (!s) return;
+    // Les couleurs, les calques et l'image entière n'ont pas de sens sur un masque : grisés en mode Masque (PhotoCraft #31697)
+    if (s->inQuickMask()) {
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (id.startsWith(QLatin1String("image.mode.")) || id.startsWith(QLatin1String("layer.matting."))) action->setEnabled(false);
+        for (const char* id : {"select.colorRange", "select.focusArea", "select.subject", "select.sky", "image.autoColor", "image.applyImage", "image.calculations",
+                               "image.adjustments.exposure", "image.adjustments.vibrance", "image.adjustments.hueSaturation", "image.adjustments.colorBalance",
+                               "image.adjustments.blackWhite", "image.adjustments.photoFilter", "image.adjustments.channelMixer", "image.adjustments.colorLookup",
+                               "image.adjustments.gradientMap", "image.adjustments.selectiveColor", "image.adjustments.desaturate", "image.adjustments.matchColor",
+                               "edit.copyMerged", "edit.stroke", "edit.contentAwareScale", "edit.puppetWarp", "edit.perspectiveWarp", "layer.createClippingMask",
+                               "layer.mergeLayers"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    }
+    // Multicouche n'a pas d'image composite à lire ; Plage de couleurs reste (PhotoCraft #28417), sauf en Bitmap (#26952)
+    if (s->doc().color.format.mode == img::ColorMode::Multichannel)
+        for (const char* id : {"select.focusArea", "select.subject", "select.sky", "select.selectAndMask"}) commands_[QLatin1String(id)]->setEnabled(false);
+    // Toutes les encres ciblées : ces commandes demandent une seule couche (PhotoCraft #19850)
+    if (s->allInks()) {
+        for (const auto& [id, action] : commands_.asKeyValueRange())
+            if (id.startsWith(QLatin1String("edit.transform."))) action->setEnabled(false);
+        for (const char* id : {"edit.cut", "edit.copy", "edit.stroke", "edit.freeTransform", "edit.contentAwareScale", "edit.puppetWarp",
+                               "edit.perspectiveWarp", "image.applyImage", "image.autoTone", "image.autoContrast", "image.autoColor"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    }
+    // Sujet et Ciel ne lisent ni les couleurs indexées ni le Bitmap ; Étendre et Généraliser, pas le Bitmap (PhotoCraft #31849)
+    if (const img::ColorMode mode = s->doc().color.format.mode; mode == img::ColorMode::Indexed || mode == img::ColorMode::Bitmap) {
+        for (const char* id : {"select.subject", "select.sky"}) commands_[QLatin1String(id)]->setEnabled(false);
+        if (mode == img::ColorMode::Bitmap)
+            for (const char* id : {"select.colorRange", "select.grow", "select.similar"}) commands_[QLatin1String(id)]->setEnabled(false);
+    }
+    if (!s->canGroupLayers()) commands_[QStringLiteral("layer.groupLayers")]->setEnabled(false);
+}
+
+void MainWindow::updateActions()
+{
+    releaseRemoveHold();
+    const auto last = qScopeGuard([this] {
+        greyByMode();
+        greyHiddenLayer();
+        greyLayerMenu();
+        holdForRemove();
+    });
+    syncColorPair();
+    rulerChanged();
+    updateInfo();
+    applyPasteboards(); // un plan de travail créé ou supprimé
+    if (CanvasWidget* c = currentCanvas()) optionsBar_->setViewAngle(c->viewAngle());
+    Session* s = currentSession();
+    optionsBar_->setHasSelection(s && s->doc().hasSelection());
+    optionsBar_->setDocumentTarget(s);
+    optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(),
+                                s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>(),
+                                s && s->doc().color.format.mode == img::ColorMode::Indexed);
+    if (CanvasWidget* c = currentCanvas()) {
+        const img::Layer* chosen = c->session()->doc().activeLayer();
+        optionsBar_->setGradientTarget(c->liveGradientForced(), c->gradientMaskControls(),
+                                       chosen && !chosen->shape && chosen->fill && chosen->fill->kind == img::FillContent::Kind::Gradient);
+    }
+    else optionsBar_->setGradientTarget(false, false, false);
+    optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
+    for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
+    updateChannelShortcuts(s);
+    commands_[QStringLiteral("channel.target.layerMask")]->setEnabled(s && s->hasMask());
+    for (int slot = 2; slot <= 11; ++slot) {
+        const auto at = s ? img::channelAtSlot(s->doc(), slot) : std::nullopt;
+        commands_[channelCommand(slot, false)]->setEnabled(at.has_value());
+        commands_[channelCommand(slot, true)]->setEnabled(at && (*at >= 0 || img::hasComposite(s->doc()))); // plusieurs encres : aucune à charger
+    }
+    updateShowAllNone();
+    const QString pasteUndo = currentCanvas() ? currentCanvas()->textPasteUndo() : QString();
+    commands_[QStringLiteral("edit.undo")]->setText(pasteUndo.isEmpty() ? labels_.value(QStringLiteral("edit.undo")) : pasteUndo);
+    commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
+    if (CanvasWidget* c = currentCanvas(); c && c->removeWaiting() > 0) commands_[QStringLiteral("edit.undo")]->setEnabled(true);
+    commands_[QStringLiteral("edit.redo")]->setEnabled(s && s->history().canRedo());
+    if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) { // ... ou sur les pas de la saisie
+        commands_[QStringLiteral("edit.undo")]->setEnabled(true);
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canRedoText());
+    }
+    if (CanvasWidget* c = currentCanvas(); c && (c->canStepCrop(-1) || c->canStepCrop(1))) { // ... ou sur le cadre de recadrage
+        commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepCrop(-1) || s->history().canUndo());
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepCrop(1) || s->history().canRedo());
+    }
+    const auto* canvas = currentCanvas();
+    const bool selectionFrame = canvas && canvas->session() == s && s->doc().hasSelection() && !canvas->cropPending();
+    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame);
+    // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
+    if (CanvasWidget* c = currentCanvas(); c && (c->canStepWarp(-1) || c->canStepWarp(1))) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(true);
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepWarp(1));
+    }
+    if (CanvasWidget* c = currentCanvas(); c && c->isPuppetWarping() && tools_.transform.puppet) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.puppet->undo.empty());
+        commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.puppet->redo.empty());
+    }
+    if (CanvasWidget* c = currentCanvas(); c && c->isPerspectiveWarping() && tools_.transform.perspective) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.perspective->undo.empty());
+        commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.perspective->redo.empty());
+    }
+    auto* toggle = commands_[QStringLiteral("edit.toggleLastState")];
+    if (legacyUndo_) {
+        using Toggle = img::History::LegacyToggle;
+        const auto action = s ? s->history().legacyToggle() : Toggle::Nothing;
+        const bool undo = commands_[QStringLiteral("edit.undo")]->isEnabled();
+        commands_[QStringLiteral("history.stepBackward")]->setEnabled(undo);
+        commands_[QStringLiteral("history.stepForward")]->setEnabled(commands_[QStringLiteral("edit.redo")]->isEnabled());
+        toggle->setEnabled(undo || action != Toggle::Nothing);
+        QString label;
+        switch (action) {
+        case Toggle::Nothing: label = labels_.value(QStringLiteral("edit.undo")); break;
+        case Toggle::UndoClear: label = tr("Annuler l’effacement de l’historique"); break;
+        case Toggle::Revert: label = tr("Annuler le changement d’état"); break;
+        case Toggle::Resume: label = tr("Rétablir le changement d’état"); break;
+        case Toggle::Hold: label = tr("Annuler %1").arg(QString::fromStdString(s->history().label(s->history().index()))); break;
+        case Toggle::Restore: label = tr("Rétablir %1").arg(QString::fromStdString(s->history().heldLabel())); break;
+        case Toggle::Redo: label = tr("Rétablir %1").arg(QString::fromStdString(s->history().label(s->history().index() + 1))); break;
+        }
+        toggle->setText(label.replace(u'&', QStringLiteral("&&")));
+    } else toggle->setEnabled(s && !s->undoOrRedoLast() && (s->history().canUndo() || s->history().canRedo()));
+    commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
+    updateSaveAll();
+    commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
+    commands_[QStringLiteral("type.pasteLoremIpsum")]->setEnabled(currentCanvas() && currentCanvas()->isEditingText());
+    commands_[QStringLiteral("select.isolateLayers")]->setCheckable(true);
+    commands_[QStringLiteral("select.isolateLayers")]->setChecked(s && layersPanel_->isolating());
+    // Une disposition à N vignettes demande N documents ; la disposition en cours est cochée
+    for (const auto& [id, layout] : arrangeLayouts()) {
+        QAction* a = commands_[QLatin1String(id)];
+        const int frames = DocumentArea::frames(layout);
+        if (frames > 0) {
+            a->setCheckable(true);
+            a->setChecked(area_->layout() == layout && area_->frameCount() > 0 && !area_->customized());
+            a->setEnabled(tabs_->count() >= frames);
+        }
+    }
+    // Cascade demande une fenêtre flottante, Fenêtre flottante une vue ancrée ; les autres, un document (PhotoCraft #16890)
+    commands_[QStringLiteral("window.arrange.cascade")]->setEnabled(area_->floatingCount() > 0);
+    commands_[QStringLiteral("window.arrange.floatInWindow")]->setEnabled(tabs_->count() > area_->floatingCount());
+    const bool selected = s && s->doc().hasSelection();
+    commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
+    // Comme dans Photoshop : couper, copier et effacer demandent une sélection
+    for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
+    if (!chosenComponents(currentCanvas(), tools_.tool).empty())
+        for (const char* id : {"edit.cut", "edit.copy"}) commands_[QLatin1String(id)]->setEnabled(true);
+    // La boîte de transformation ouverte grise Couper, Copier et Copier avec fusion (PhotoCraft #12876, #27059)
+    if (s && currentCanvas()->isTransforming())
+        for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged"}) commands_[QLatin1String(id)]->setEnabled(false);
+    if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
+    if (s && currentCanvas()->clearsWorkPath()) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
+    const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());
+    const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
+    commands_[QStringLiteral("view.show.guides")]->setChecked((canvasGuides_ && !onlyGuideKind().second) || (artboardGuides_ && !onlyGuideKind().first)); // selon ce qui se voit
+    // Pendant la saisie d'un texte, Coller suit le texte du presse-papiers, même copié après des pixels ; les autres
+    // collages attendent la fin de la saisie (PhotoCraft #18253, #18977)
+    const bool typing = currentCanvas() && currentCanvas()->isEditingText();
+    const bool typed = typing && !QApplication::clipboard()->text().isEmpty();
+    commands_[QStringLiteral("edit.paste")]->setEnabled(typing ? typed : clip || parts);
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(!typing && (clip || parts));
+    // Coller sans mise en forme : pendant la saisie d'un texte, avec du texte dans le presse-papiers (PhotoCraft)
+    commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(typed);
+    // Coller dedans et dehors demandent une sélection
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(!typing && clip && s && s->canPasteInto());
+    commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(!typing && clip && s && s->canPasteInto());
+    commands_[QStringLiteral("image.crop")]->setEnabled(selected);
+    commands_[QStringLiteral("image.trim")]->setEnabled(s && s->doc().color.format.mode != img::ColorMode::Bitmap); // PhotoCraft #26693
+    // Alignement : un calque avec un contenu ; répartition : trois calques
+    {
+        const bool align = s && s->canAlign(), distribute = s && s->canDistribute();
+        for (const char* k : {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"}) {
+            commands_[QStringLiteral("layer.align.") + QLatin1String(k)]->setEnabled(align);
+            commands_[QStringLiteral("layer.distribute.") + QLatin1String(k)]->setEnabled(distribute);
+        }
+        commands_[QStringLiteral("layer.distribute.horizontally")]->setEnabled(distribute);
+        commands_[QStringLiteral("layer.distribute.vertically")]->setEnabled(distribute);
+        const bool autoAlign = s && img::alignableLayers(s->doc()).size() >= 2;
+        commands_[QStringLiteral("edit.autoAlignLayers")]->setEnabled(autoAlign);
+        commands_[QStringLiteral("edit.autoBlendLayers")]->setEnabled(s && img::canAutoBlend(s->doc()));
+        optionsBar_->setAlignState(align, distribute, autoAlign);
+    }
+    // Styles de calque
+    {
+        const int active = s ? s->doc().active() : -1;
+        const bool styleable = s && s->canStyle(active);
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        const bool styled = styleable && l && l->style && !l->style->items.empty();
+        commands_[QStringLiteral("layer.layerStyle.blendingOptions")]->setEnabled(styleable);
+        for (const char* id : {"layer.layerStyle.bevelEmboss", "layer.layerStyle.stroke", "layer.layerStyle.innerShadow", "layer.layerStyle.innerGlow", "layer.layerStyle.satin", "layer.layerStyle.colorOverlay", "layer.layerStyle.gradientOverlay",
+                               "layer.layerStyle.patternOverlay", "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow"})
+            commands_[QLatin1String(id)]->setEnabled(styleable && !s->effectsLocked(active)); // Tout verrouiller (PhotoCraft #25704)
+        // Les effets que le calque a (même éteints) sont cochés dans le menu et sous le bouton fx (PhotoCraft)
+        for (const auto& [id, kind] : kStyleCommands) {
+            QAction* a = commands_[QLatin1String(id)];
+            a->setCheckable(true);
+            a->setChecked(styled && std::any_of(l->style->items.begin(), l->style->items.end(), [k = kind](const img::Effect& e) { return e.kind == k; }));
+        }
+        // Copier, Créer des calques et Éclairage global ne valent que pour un calque (PhotoCraft #30520)
+        const bool several = s && s->doc().selectedLayers().size() > 1;
+        commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable && !several);
+        commands_[QStringLiteral("layer.blendIntoScene")]->setEnabled(blendIntoSceneAllowed());
+        commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
+        // Un des calques sélectionnés a un effet (PhotoCraft Targets::Any)
+        commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
+            return s->canStyle(i) && s->doc().layer(i).style && !s->doc().layer(i).style->items.empty();
+        }));
+        commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
+        commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(s && std::ranges::any_of(s->doc().selectedLayers(), [s](int i) {
+            return s->canBakeStyle(i);
+        }));
+        commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group && !several);
+        commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && !several && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));
+        stylesPanel_->setStyleable(styleable);
+        commands_[QStringLiteral("select.saveSelection")]->setEnabled(s && s->doc().hasSelection());
+        commands_[QStringLiteral("layer.copyCSS")]->setEnabled(s && img::canCopyCss(s->doc()));
+        commands_[QStringLiteral("layer.copySvg")]->setEnabled(s && img::canCopyCss(s->doc()));
+        {
+            // Rechercher et remplacer du texte : grisé quand tout le texte du document est verrouillé (PhotoCraft)
+            bool anyText = false, editable = false;
+            for (int i = 0; s && i < s->doc().layerCount(); ++i)
+                if (const img::Layer& l = s->doc().layer(i); l.text) {
+                    anyText = true;
+                    editable = editable || !(l.allLocks() & img::LockAll);
+                }
+            commands_[QStringLiteral("edit.checkSpelling")]->setEnabled(s); // tout document, même sans calque de texte (PhotoCraft)
+            commands_[QStringLiteral("edit.findAndReplaceText")]->setEnabled(s && (!anyText || editable));
+        }
+        // Seul un arrière-plan sans sélection enregistrée attend une couche alpha ou le mode Masque (#13293).
+        const bool backgroundOnly = s && s->doc().layerCount() == 1 && s->doc().layer(0).background;
+        const auto* activeSource = s ? s->doc().activeLayer() : nullptr;
+        const bool layerSource = activeSource && ((!activeSource->background && activeSource->hasPixels()) || activeSource->mask);
+        const bool sources = s && (!s->doc().channels.empty() || (!backgroundOnly && (layerSource || img::hasComposite(s->doc()))));
+        commands_[QStringLiteral("select.loadSelection")]->setEnabled(sources);
+        commands_[QStringLiteral("layer.linkLayers")]->setEnabled(s && s->canLinkLayers());
+        commands_[QStringLiteral("layer.linkLayers")]->setText(s && s->selectedLayersLinked() ? tr("Délier les calques") : tr("Lier les calques"));
+        commands_[QStringLiteral("layer.selectLinkedLayers")]->setEnabled(s && s->doc().activeLayer() && s->doc().activeLayer()->link);
+        commands_[QStringLiteral("layer.linkByProperty")]->setEnabled(s && s->canLinkByProperty());
+        commands_[QStringLiteral("layer.hideLayers")]->setText(s && s->selectedLayersHidden() ? tr("Afficher les calques") : tr("Masquer les calques"));
+        commands_[QStringLiteral("edit.stroke")]->setEnabled(s && s->canStroke());
+        // Grisés quand un masque de fusion est la cible (PhotoCraft #18232)
+        for (const char* id : {"edit.defineBrushPreset", "edit.definePattern"}) commands_[QLatin1String(id)]->setEnabled(s && !s->editingMask());
+    // Définir un motif : sans sélection ou avec un seul rectangle net (PhotoCraft)
+    if (s && s->doc().hasSelection() && !s->doc().selection().sharpRect()) commands_[QStringLiteral("edit.definePattern")]->setEnabled(false);
+        commands_[QStringLiteral("select.transformSelection")]->setEnabled(s && s->doc().hasSelection() && !s->isTransforming());
+        for (const char* id : {"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"})
+            commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming());
+        for (const char* id : {"layer.combineShapes.unite", "layer.combineShapes.subtractFrontShape", "layer.combineShapes.intersectShapeAreas",
+                               "layer.combineShapes.excludeOverlappingShapes"})
+            commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->canCombineShapes());
+        commands_[QStringLiteral("shape.roundCorners")]->setEnabled(canRoundCorners(s));
+        {
+            bool histories = false;
+            for (int i = 0; i < tabs_->count(); ++i)
+                if (auto* c = canvasAt(i); c && c->session()->history().hasStoredStates()) histories = true;
+            commands_[QStringLiteral("edit.purge.undo")]->setEnabled(s && s->history().canUndo());
+            commands_[QStringLiteral("edit.purge.clipboard")]->setEnabled(canPurgeClipboard());
+            commands_[QStringLiteral("edit.purge.histories")]->setEnabled(histories);
+            commands_[QStringLiteral("edit.purge.all")]->setEnabled(histories || canPurgeClipboard());
+        }
+        commands_[QStringLiteral("layer.delete.hiddenLayers")]->setEnabled(s && s->hasHiddenLayers());
+        commands_[QStringLiteral("image.applyImage")]->setEnabled(s && s->doc().activeLayer() && (s->grayTarget() || s->doc().activeLayer()->hasPixels()));
+        {
+            int blocks = 0;
+            if (s)
+                for (int i : s->doc().selectedBlocks()) blocks += !s->doc().layer(i).background;
+            commands_[QStringLiteral("layer.arrange.reverse")]->setEnabled(blocks >= 2 && s->doc().selectedShareParent());
+        }
+        for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte", "layer.matting.defringe",
+                               "layer.matting.colorDecontaminate"})
+            commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
+        commands_[QStringLiteral("image.trap")]->setEnabled(s && s->canTrap());
+        commands_[QStringLiteral("layer.renameLayer")]->setEnabled(s && s->doc().activeLayer());
+        // Atténuer : le nom de la dernière opération, comme dans Photoshop (« Atténuer Flou gaussien… »)
+        const std::optional<QString> fade = s ? s->fadeable() : std::nullopt;
+        commands_[QStringLiteral("edit.fade")]->setEnabled(fade.has_value());
+        commands_[QStringLiteral("file.export.quickExportAsPng")]->setText(
+            tr("Exportation rapide au format %1").arg(prefs_.quickFormat == 0 && prefs_.quickSmaller ? QStringLiteral("PNG-8")
+                                                     : prefs_.quickFormat == 4 ? QStringLiteral("WebP")
+                                                     : prefs_.quickFormat == 5 ? QStringLiteral("OpenEXR") : prefs_.quickSuffix().toUpper()) +
+            (prefs_.quickAskLocation ? QStringLiteral("…") : QString())); // des points quand une boîte s'ouvre
+        commands_[QStringLiteral("edit.fade")]->setText(fade ? tr("Atténuer %1…").arg(*fade) : tr("Atténuer…"));
+        // Mode Masque : la commande est cochée, le bouton de la barre d'outils aussi
+        QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
+        quick->setCheckable(true);
+        quick->setChecked(s && s->inQuickMask());
+        toolBox_->quickMaskButton()->setChecked(s && s->inQuickMask());
+        infoPanel_->setQuickMask(s && s->inQuickMask());
+        toolBox_->colorWell()->update(); // ses gris suivent le mode et la couche visée
+        toolBox_->quickMaskButton()->setEnabled(s != nullptr);
+        bool anyStyle = false, anyShown = false;
+        for (int k = 0; s && k < s->doc().layerCount(); ++k)
+            if (const auto& st = s->doc().layer(k).style) {
+                anyStyle = true;
+                anyShown = anyShown || st->enabled;
+            }
+        QAction* hide = commands_[QStringLiteral("layer.layerStyle.hideAllEffects")];
+        hide->setEnabled(anyStyle);
+        hide->setText(anyStyle && !anyShown ? tr("Afficher tous les effets") : tr("Masquer tous les effets"));
+    }
+    // Repères
+    {
+        const bool guides = s && !s->doc().guides.empty();
+        commands_[QStringLiteral("view.clearGuides")]->setEnabled(guides);
+        commands_[QStringLiteral("view.clearCanvasGuides")]->setEnabled(guides);
+        const CanvasWidget* c = currentCanvas();
+        const bool chosen = c && !c->selectedGuides().empty();
+        commands_[QStringLiteral("view.clearSelectedGuides")]->setEnabled(chosen);
+        commands_[QStringLiteral("view.editSelectedGuides")]->setEnabled(chosen);
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(l && l->visible && l->shape && l->vmask && l->vmask->path.controlBounds().has_value()); // PhotoCraft #30853
+        // Les cibles du magnétisme suivent la case Magnétisme, comme dans Photoshop
+        for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds",
+                               "view.snapTo.all", "view.snapTo.none"})
+            commands_[QLatin1String(id)]->setEnabled(viewExtras_.snap);
+        // Magnétisme décoché : les cibles choisies gardent un tiret à la place de la coche (PhotoCraft #19608, #23447)
+        for (QObject* o : commands_[QStringLiteral("view.snapTo.guides")]->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(o)) {
+                const QString dash = viewExtras_.snap ? QString() : QStringLiteral("QMenu::indicator:non-exclusive:checked { image: url(:/theme/minus.svg); width: 13px; height: 13px; }");
+                if (m->styleSheet() != dash) m->setStyleSheet(dash);
+            }
+    }
+    // Tranches
+    commands_[QStringLiteral("view.clearSlices")]->setEnabled(s && !s->doc().slices.empty() && !s->slicesLocked());
+    commands_[QStringLiteral("view.lockSlices")]->setChecked(s && s->slicesLocked());
+    // Générer › Fichiers d'image : avec Préférences › Modules externes › Activer le générateur (PhotoCraft)
+    commands_[QStringLiteral("file.generate.imageAssets")]->setEnabled(s && prefs_.generatorEnabled);
+    commands_[QStringLiteral("file.generate.imageAssets")]->setChecked(s && s->imageAssets());
+    {
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        commands_[QStringLiteral("layer.newLayerBasedSlice")]->setEnabled(l && l->hasPixels() && s->canSliceLayer(*l) && !img::contentBounds(*l).intersected(s->doc().bounds()).empty());
+    }
+    if (s) {
+        int user = 0;
+        for (const uint32_t id : s->selectedSlices()) user += s->slice(id) != nullptr;
+        optionsBar_->setSliceState(user, s->selectedAutoSlice().has_value() && !s->slicesLocked(), !s->doc().guides.empty() && !s->slicesLocked());
+    } else {
+        optionsBar_->setSliceState(0, false, false);
+    }
+    // Réglages : sur des pixels modifiables (pas un groupe, pas un calque aux pixels verrouillés)
+    for (const char* id : {"image.adjustments.invert", "image.adjustments.desaturate", "image.adjustments.equalize",
+                           "image.adjustments.brightnessContrast", "image.adjustments.posterize", "image.adjustments.threshold",
+                           "image.adjustments.exposure", "image.adjustments.hueSaturation", "image.adjustments.levels",
+                           "image.adjustments.curves", "image.adjustments.vibrance", "image.adjustments.colorBalance",
+                           "image.adjustments.blackWhite", "image.adjustments.photoFilter", "image.adjustments.channelMixer",
+                           "image.adjustments.selectiveColor", "image.adjustments.gradientMap",
+                           "image.adjustments.shadowsHighlights", "image.adjustments.colorLookup",
+                           "image.adjustments.replaceColor", "image.adjustments.matchColor"})
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
+    commands_[QStringLiteral("image.autoTone")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Tone));
+    commands_[QStringLiteral("image.autoContrast")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Contrast));
+    commands_[QStringLiteral("image.autoColor")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Color));
+    for (const char* id : {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer", "image.adjustments.brightnessContrast"})
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjustHidden(QLatin1String(id) == QLatin1String("image.adjustments.brightnessContrast")) ||
+                                                       (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
+    {
+        // Refus de PhotoCraft selon le mode (une couche alpha se règle dans tous)
+        using enum img::ColorMode;
+        const img::PixelFormat f = s ? s->doc().color.format : img::PixelFormat{};
+        const auto refuse = [&](const char* id, std::initializer_list<img::ColorMode> modes) {
+            if (std::find(modes.begin(), modes.end(), f.mode) != modes.end()) commands_[QLatin1String(id)]->setEnabled(false);
+        };
+        if (s && s->alphaTarget() < 0) {
+            if (f.sample != img::SampleType::F32) refuse("image.adjustments.hueSaturation", {Grayscale});
+            refuse("image.adjustments.hueSaturation", {Multichannel});
+            if (!s->grayTarget()) {
+                refuse("image.adjustments.blackWhite", {Grayscale, Cmyk, Lab, Indexed});
+                if (f.mode == Rgb && s->doc().hasActive() && !s->doc().shown(s->doc().active()))
+                    commands_[QStringLiteral("image.adjustments.blackWhite")]->setEnabled(false);
+            }
+        }
+        refuse("image.adjustments.channelMixer", {Grayscale, Lab, Indexed, Multichannel});
+        // Correction sélective : en RVB et en CMJN seulement, ni sur un masque, ni sur une seule couche de couleur, ni sur un
+        // calque de pixels masqué (PhotoCraft #26545) ; une couche alpha et le mode Masque suivent la règle commune
+        if (s && s->alphaTarget() < 0 && !s->editingFilterMask()) {
+            const img::Layer* l = s->doc().activeLayer();
+            refuse("image.adjustments.selectiveColor", {Lab, Grayscale, Indexed, Bitmap, Multichannel});
+            if (s->editingMask() || std::popcount(s->colorTarget()) == 1 || (l && l->hasPixels() && !l->smart && !l->visible))
+                commands_[QStringLiteral("image.adjustments.selectiveColor")]->setEnabled(false);
+        }
+        refuse("image.adjustments.colorLookup", {Grayscale, Indexed, Multichannel, Cmyk, Lab});
+        commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
+        refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});
+        refuse("image.adjustments.exposure", {Cmyk, Lab, Indexed, Multichannel}); // PhotoCraft #14630
+        // Tons foncés/Tons clairs : ni en RVB 32 bits, ni sur un calque de pixels masqué, ni avec plusieurs calques
+        // choisis (PhotoCraft #26564) ; un masque ou une couche alpha suit la règle commune
+        if (s && !s->grayTarget()) {
+            const img::Layer* l = s->doc().activeLayer();
+            refuse("image.adjustments.shadowsHighlights", {Indexed, Multichannel});
+            if ((f.mode == Rgb && f.sample == img::SampleType::F32) || s->doc().selectedLayers().size() > 1 || (l && !l->smart && !l->visible))
+                commands_[QStringLiteral("image.adjustments.shadowsHighlights")]->setEnabled(false);
+            // Remplacement de couleur : les mêmes refus (PhotoCraft #26054) ; une seule couche de couleur garde la règle commune
+            if (std::popcount(s->colorTarget()) != 1 &&
+                ((f.mode == Rgb && f.sample == img::SampleType::F32) || s->doc().selectedLayers().size() > 1 || (l && l->hasPixels() && !l->smart && !l->visible)))
+                commands_[QStringLiteral("image.adjustments.replaceColor")]->setEnabled(false);
+        }
+        for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"levels", img::Adjustment::Kind::Levels},
+                                          {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
+                                          {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
+                                          {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
+                                          {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
+                                          {"grain", img::Adjustment::Kind::Grain}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
+            commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
+        for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient", "layer.newFillLayer.pattern"})
+            commands_[QLatin1String(id)]->setEnabled(fillLayerAllowed(s));
+        for (const auto& entry : filterLayers)
+            commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
+        // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
+        refuse("file.export.saveForWebLegacy", {Multichannel});
+        if (f.sample == img::SampleType::F32) commands_[QStringLiteral("file.export.saveForWebLegacy")]->setEnabled(false);
+    }
+    // Filtres : sur des pixels modifiables, comme les réglages
+    const bool smartTarget = s && s->smartFilterTarget(); // objet dynamique : les filtres deviennent des filtres dynamiques
+    for (const char* id : {"filter.blur.average", "filter.blur.blur", "filter.blur.blurMore", "filter.blur.boxBlur", "filter.stylize.oilPaint", "filter.stylize.extrude", "filter.noise.reduceNoise", "filter.render.lensFlare", "filter.blur.shapeBlur", "filter.render.lightingEffects", "filter.blur.lensBlur", "filter.distort.displace", "filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur", "filter.blurGallery.tiltShift", "filter.blurGallery.pathBlur", "filter.blurGallery.spinBlur",
+                           "filter.blur.gaussianBlur", "filter.blur.surfaceBlur", "filter.noise.addNoise", "filter.noise.despeckle",
+                           "filter.noise.dustAndScratches", "filter.noise.median", "filter.sharpen.sharpen",
+                           "filter.sharpen.sharpenMore", "filter.sharpen.sharpenEdges", "filter.sharpen.unsharpMask",
+                           "filter.other.highPass", "filter.other.minimum", "filter.other.maximum", "filter.other.offset",
+                           "filter.pixelate.mosaic", "filter.stylize.emboss", "filter.stylize.findEdges", "filter.stylize.solarize",
+                           "filter.blur.motionBlur", "filter.blur.radialBlur", "filter.distort.twirl", "filter.distort.pinch",
+                           "filter.distort.spherize", "filter.distort.ripple", "filter.distort.wave", "filter.distort.polarCoordinates",
+                           "filter.stylize.diffuse", "filter.stylize.traceContour", "filter.stylize.wind", "filter.pixelate.facet",
+                           "filter.pixelate.fragment", "filter.render.clouds", "filter.render.differenceClouds",
+                           "filter.video.deInterlace", "filter.video.ntscColors", "filter.other.custom", "filter.other.hsbHsl",
+                           "filter.pixelate.crystallize", "filter.pixelate.pointillize", "filter.pixelate.mezzotint",
+                           "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
+                           "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+    if (s && s->allInks())
+        for (const char* id : kInkFilters) commands_[QLatin1String(id)]->setEnabled(true);
+    // Contours plus nets, Flou intérieur (Despeckle) et Réduction du bruit : pas sur les pixels d'un document RVB 32 bits (PhotoCraft #30251, #30194, #31762)
+    const bool noEdges = s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample == img::SampleType::F32 && !s->grayTarget();
+    bool lastRefused = false;
+    if (noEdges)
+        for (const char* id : {"filter.sharpen.sharpenEdges", "filter.noise.despeckle", "filter.noise.reduceNoise"}) {
+            commands_[QLatin1String(id)]->setEnabled(false);
+            lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
+        }
+    // Solarisation et Nuages par différence : pas en couleurs Lab, sauf sur un masque ou une couche alpha (PhotoCraft #30264, #30233)
+    if (s && s->doc().color.format.mode == img::ColorMode::Lab && !s->grayTarget())
+        for (const char* id : {"filter.stylize.solarize", "filter.render.differenceClouds"}) {
+            commands_[QLatin1String(id)]->setEnabled(false);
+            lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
+        }
+    // Couleurs NTSC et TSL/TSI veulent les trois couleurs : ni une seule couche, ni une couche alpha pour la première, ni un masque
+    // de fusion pour la seconde ; deux couches, le mode Masque et le masque filtrant restent admis (PhotoCraft #30256, #30244)
+    if (s) {
+        const bool one = !s->grayTarget() && std::has_single_bit(static_cast<unsigned>(s->colorTarget())) && s->doc().color.format.colors() > 1;
+        const auto refuse = [&](const char* id, bool refused) {
+            if (!refused) return;
+            commands_[QLatin1String(id)]->setEnabled(false);
+            lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
+        };
+        refuse("filter.video.ntscColors", one || (s->alphaTarget() >= 0 && !s->quickMaskTargeted()));
+        refuse("filter.other.hsbHsl", one || (s->editingMask() && !s->editingFilterMask()));
+    }
+    // Correction de l'objectif : dit avant de proposer de pixelliser un texte
+    if (s && !lensModeRefusal(s->doc().color.format).isEmpty()) {
+        const QString id = QStringLiteral("filter.lensCorrection");
+        commands_[id]->setEnabled(false);
+        lastRefused |= lastFilter_ && lastFilterCommand_ == id && lastFilter_->name == lastFilterName_;
+    }
+    // Galerie d'effets de flou : pas sur le masque d'un calque de réglage (PhotoCraft #30210)
+    if (s && s->editingMask() && !s->editingFilterMask() && s->doc().activeLayer() && s->doc().activeLayer()->adjustment)
+        for (const char* id : {"filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur", "filter.blurGallery.tiltShift", "filter.blurGallery.pathBlur", "filter.blurGallery.spinBlur"}) {
+            commands_[QLatin1String(id)]->setEnabled(false);
+            lastRefused |= lastFilter_ && lastFilterCommand_ == QLatin1String(id) && lastFilter_->name == lastFilterName_;
+        }
+    // Point de fuite : ni RVB 32 bits, ni CMJN ou Lab 8 bits, ni Couleurs indexées (PhotoCraft #32371)
+    if (s) {
+        const img::PixelFormat f = s->doc().color.format;
+        if (f.mode == img::ColorMode::Indexed || (f.mode == img::ColorMode::Rgb && f.sample == img::SampleType::F32) ||
+            ((f.mode == img::ColorMode::Cmyk || f.mode == img::ColorMode::Lab) && f.sample == img::SampleType::U8))
+            commands_[QStringLiteral("filter.vanishingPoint")]->setEnabled(false);
+    }
+    // Le développement RAW ne prend que le RVB et le gris ; dit avant de proposer de pixelliser un texte (PhotoCraft #27219)
+    const bool rawMode = s && (s->doc().color.format.mode == img::ColorMode::Rgb || s->doc().color.format.mode == img::ColorMode::Grayscale);
+    commands_[QStringLiteral("filter.cameraRaw")]->setEnabled(rawMode);
+    // Grand-angle adaptatif : pas en RVB 32 bits, non plus (PhotoCraft #27519)
+    if (s && s->doc().color.format.mode == img::ColorMode::Rgb && s->doc().color.format.sample == img::SampleType::F32)
+        commands_[QStringLiteral("filter.adaptiveWideAngle")]->setEnabled(false);
+    commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
+        s && lastFilter_ && (rawMode || !lastFilter_->rgbOrGray) &&
+        !lastRefused &&
+        (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy) || (s->allInks() && !lastFilter_->layerCopy && filtersInks(QStringLiteral("filter.lastFilter")))));
+    for (QAction* a : pluginActions_) {
+        const bool copy = a->property("layerCopy").toBool();
+        a->setEnabled(s && (s->canAdjust(copy) || (!copy && smartTarget)));
+    }
+    {
+        const img::Layer* active = s ? s->doc().activeLayer() : nullptr;
+        bool anyFill = false;
+        if (s)
+            for (const img::Layer& l : s->doc().layers()) anyFill = anyFill || l.fill;
+        commands_[QStringLiteral("layer.rasterize.fillContent")]->setEnabled(active && active->fill);
+        // Calques vidéo : créer demande un document, le reste un calque vidéo actif ; Rendu vidéo, autre chose que l'arrière-plan
+        const bool layered = s && s->doc().color.format.mode != img::ColorMode::Indexed && s->doc().color.format.mode != img::ColorMode::Bitmap;
+        commands_[QStringLiteral("layer.videoLayers.newBlankVideoLayer")]->setEnabled(layered); // PhotoCraft #30672
+        if (!layered) // ces documents n'ont pas de calque où importer (PhotoCraft #30968)
+            for (const char* id : {"file.placeEmbedded", "file.placeLinked"}) commands_[QLatin1String(id)]->setEnabled(false);
+        for (const char* id : {"insertBlankFrame", "duplicateFrame", "deleteFrame", "replaceFootage", "interpretFootage", "showAlteredVideo", "restoreFrame",
+                               "restoreAllFrames", "reloadFrame", "rasterize"})
+            commands_[QStringLiteral("layer.videoLayers.") + QLatin1String(id)]->setEnabled(active && img::isVideo(*active));
+        if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.videoLayers.replaceFootage")]->setEnabled(false); // PhotoCraft #31792
+        commands_[QStringLiteral("layer.rasterize.video")]->setEnabled(active && img::isVideo(*active));
+        commands_[QStringLiteral("file.export.renderVideo")]->setEnabled(
+            s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return !l.background; }));
+        commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text || active->smart));
+        commands_[QStringLiteral("layer.rasterize.layer")]->setText(s && s->doc().selectedLayers().size() > 1 ? tr("Calques") : tr("Calque")); // PhotoCraft #30597
+        // Objets dynamiques : la plupart des commandes demandent un objet actif ; les objets liés, un objet lié
+        const img::SmartObject* sm = active ? active->smart.get() : nullptr;
+        const bool linked = sm && !sm->linkedPath.empty();
+        bool anyLinked = false;
+        if (s)
+            for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && l.smart->linked());
+        commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
+        // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
+        commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
+        commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
+        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && s->doc().selectedLayers().size() < 2 && ( // PhotoCraft #27155
+            active->adjustment || (active->fill && !(active->locks & img::LockAll)) || // PhotoCraft #27154
+            (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
+        commands_[QStringLiteral("layer.frequencySeparation")]->setEnabled(s && s->canSeparateFrequencies());
+        commands_[QStringLiteral("layer.switchFrequency")]->setEnabled(s && img::otherFrequency(s->doc()) >= 0);
+        commands_[QStringLiteral("layer.removeBackground")]->setEnabled(s && s->canRemoveBackground());
+        commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
+        {
+            // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop
+            const bool filtered = sm && !sm->filters.empty() && !(active->allLocks() & img::LockAll);
+            const bool mask = filtered && sm->filterMask;
+            QAction* all = commands_[QStringLiteral("layer.smartFilter.disableSmartFilters")];
+            all->setEnabled(filtered);
+            all->setText(filtered && !sm->filtersEnabled ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"));
+            QAction* maskOn = commands_[QStringLiteral("layer.smartFilter.disableFilterMask")];
+            maskOn->setEnabled(mask);
+            maskOn->setText(mask && !sm->filterMask->enabled ? tr("Activer le masque filtrant") : tr("Désactiver le masque filtrant"));
+            commands_[QStringLiteral("layer.smartFilter.deleteFilterMask")]->setEnabled(mask);
+            commands_[QStringLiteral("layer.smartFilter.blendingOptions")]->setEnabled(filtered);
+            commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
+        }
+        for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
+                               "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
+            commands_[QLatin1String(id)]->setEnabled(sm);
+        commands_[QStringLiteral("layer.smartObjects.replaceContents")]->setEnabled(sm && s->doc().selectedLayers().size() == 1); // PhotoCraft #31773
+        // Un calque de réglage ou de filtre, seul, n'a rien à exporter (PhotoCraft #30550)
+        commands_[QStringLiteral("layer.quickExportAsPng")]->setEnabled(
+            s && !(active && (active->adjustment || active->filterLayer) && s->doc().selectedLayers().size() == 1));
+        commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(s && s->doc().selectedLayers().size() <= 1 && // un seul à rattacher (PhotoCraft #31763)
+            (sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked)));
+        for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
+            commands_[QLatin1String(id)]->setEnabled(linked);
+        commands_[QStringLiteral("layer.smartObjects.exportContents")]->setEnabled(sm && !sm->linked() && s->doc().selectedLayers().size() == 1);
+        commands_[QStringLiteral("layer.smartObjects.convertToEmbedded")]->setEnabled(sm && sm->linked());
+        commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm && !sm->linked());
+        commands_[QStringLiteral("layer.smartObjects.embedAllLinked")]->setEnabled(anyLinked);
+        commands_[QStringLiteral("layer.smartObjects.updateAllModifiedContent")]->setEnabled(anyLinked);
+        {
+            int mode = -1;
+            for (const char* id : {"layer.smartObjects.stackMode.none", "layer.smartObjects.stackMode.entropy", "layer.smartObjects.stackMode.kurtosis",
+                                   "layer.smartObjects.stackMode.maximum", "layer.smartObjects.stackMode.mean", "layer.smartObjects.stackMode.median",
+                                   "layer.smartObjects.stackMode.minimum", "layer.smartObjects.stackMode.range", "layer.smartObjects.stackMode.skewness",
+                                   "layer.smartObjects.stackMode.standardDeviation", "layer.smartObjects.stackMode.summation",
+                                   "layer.smartObjects.stackMode.variance"}) {
+                QAction* a = commands_[QLatin1String(id)];
+                a->setEnabled(sm && s->doc().selectedLayers().size() == 1); // un seul calque (PhotoCraft)
+                a->setChecked(sm && (mode < 0 ? !sm->stackMode : sm->stackMode && static_cast<int>(*sm->stackMode) == mode));
+                ++mode;
+            }
+        }
+        // Menu Texte : sur le calque de texte actif
+        const img::TextContent* text = active ? active->text.get() : nullptr;
+        commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(text);
+        // Conversions : sur tous les calques de texte choisis, même si un calque de pixels est actif ; un tracé de travail
+        // ne vient que d'un seul (PhotoCraft #27881)
+        // Un seul calque entièrement verrouillé les refuse tous. Pixelliser ne regarde que le verrou du calque, pas celui de
+        // son groupe ; le tracé de travail, qui ne fait que lire, reste permis (PhotoCraft #27912)
+        const std::vector<int> texts = textCommandLayers();
+        const auto free = [this](const std::vector<int>& layers, bool ownOnly = false) { return !layers.empty() && !textsLocked(layers, ownOnly); };
+        commands_[QStringLiteral("type.rasterizeTypeLayer")]->setEnabled(free(texts, true));
+        commands_[QStringLiteral("type.convertToShape")]->setEnabled(free(texts));
+        commands_[QStringLiteral("type.createWorkPath")]->setEnabled(texts.size() == 1 || (currentCanvas() && currentCanvas()->isTypingMask()));
+        // Sur un tracé ou dans une forme, il faut d'abord libérer le texte (PhotoCraft)
+        commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(free(textsToConvert(TextConversion::Paragraph)));
+        commands_[QStringLiteral("type.convertToPointText")]->setEnabled(free(textsToConvert(TextConversion::Point)));
+        bool toParagraph = false;
+        const std::vector<int> toggled = textsToConvert(TextConversion::Toggle, &toParagraph);
+        const bool toggles = free(toggled);
+        commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(toggles);
+        commands_[QStringLiteral("type.detachFromPath")]->setEnabled(text && text->shape);
+        {
+            // Sans texte à convertir, l'entrée est grisée et garde son dernier libellé
+            if (!toggled.empty()) convertToParagraph_ = toParagraph;
+            QAction* slot = commands_[QStringLiteral("type.convertTextShape")];
+            slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
+            slot->setEnabled(toggles);
+        }
+        // Texte dynamique : un seul calque de texte, celui qui est actif ; la disposition qu'il a est cochée (PhotoCraft #16203)
+        const int dynamicLayer = dynamicTextLayer();
+        commands_[QStringLiteral("type.dynamicText.block")]->setEnabled(dynamicLayer >= 0 && !text->onPath());
+        commands_[QStringLiteral("type.dynamicText.off")]->setEnabled(dynamicLayer >= 0 && text->dynamic);
+        for (const auto& [id, layout] : {std::pair("block", img::DynamicText::Layout::Block), std::pair("circle", img::DynamicText::Layout::Circle),
+                                         std::pair("arch", img::DynamicText::Layout::Arch), std::pair("bow", img::DynamicText::Layout::Bow)}) {
+            QAction* a = commands_[QStringLiteral("type.dynamicText.%1").arg(QLatin1String(id))];
+            a->setCheckable(true);
+            a->setChecked(text && text->dynamic && text->dynamic->layout == layout);
+        }
+        syncDynamicText();
+        {
+            // Grisé dès qu'un des textes choisis a son propre verrou complet (PhotoCraft #32433) ; coché sur un seul calque déformé
+            QAction* warp = commands_[QStringLiteral("type.warpText")];
+            warp->setEnabled(text && !textsLocked(textCommandLayers(), true));
+            warp->setCheckable(true);
+            warp->setChecked(text && text->warped() && s->doc().selectedLayers().size() == 1 && !currentCanvas()->isEditingText());
+        }
+        // Polices manquantes : sans effet s'il n'y en a pas, mais jamais grisé (PhotoCraft)
+        commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(s);
+        commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(s);
+        commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(s);
+        commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s);
+        if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText(), text && text->vertical);
+        // Texte déformé et orientation : sur un calque de texte ou le texte en cours
+        for (const char* name : {"textWarp", "textOrientation"})
+            for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QLatin1String(name)))
+                b->setEnabled((currentCanvas() && currentCanvas()->isEditingText()) ||
+                              (QLatin1String(name) == QLatin1String("textWarp") ? commands_[QStringLiteral("type.warpText")]->isEnabled() : text != nullptr));
+        // Affichage › Format des pixels : le préréglage du document actif ; Correction grisée pour des pixels carrés
+        {
+            CanvasWidget* c = currentCanvas();
+            bool found = !c; // une seule coche, celle de la première entrée du facteur : Pixels carrés pour 1
+            const auto mark = [&](QAction* a, double ratio) {
+                a->setEnabled(c);
+                a->setChecked(!found && sameAspect(c->pixelAspect(), ratio));
+                found = found || a->isChecked();
+            };
+            for (const auto& [id, ratio] : kPixelAspects) {
+                QAction* a = commands_[QLatin1String(id)];
+                a->setCheckable(true);
+                if (a->isVisible()) mark(a, ratio);
+                else a->setChecked(false);
+            }
+            for (QAction* a : pixelAspectActions_) mark(a, a->data().toDouble());
+            commands_[QStringLiteral("view.pixelAspectRatio.custom")]->setEnabled(c);
+            // Supprimer… : tant qu'un autre format que Pixels carrés est dans la liste
+            bool other = !pixelAspectActions_.isEmpty();
+            for (const auto& [id, ratio] : kPixelAspects) other = other || (QLatin1String(id) != QLatin1String("view.pixelAspectRatio.square") && commands_[QLatin1String(id)]->isVisible());
+            commands_[QStringLiteral("view.pixelAspectRatio.delete")]->setEnabled(c && other);
+            static const char* proofIds[] = {"view.proofSetup.workingCmyk", "view.proofSetup.workingCyanPlate", "view.proofSetup.workingMagentaPlate",
+                                             "view.proofSetup.workingYellowPlate", "view.proofSetup.workingBlackPlate", "view.proofSetup.workingCmyPlate",
+                                             "view.proofSetup.legacyMacintoshRgb", "view.proofSetup.internetStandardRgb", "view.proofSetup.monitorRgb",
+                                             "view.proofSetup.colorBlindnessProtanopia", "view.proofSetup.colorBlindnessDeuteranopia"};
+            for (size_t k = 0; k < std::size(proofIds); ++k) {
+                QAction* a = commands_[QLatin1String(proofIds[k])];
+                a->setCheckable(true);
+                a->setEnabled(c);
+                a->setChecked(c && static_cast<size_t>(c->proofKind()) == k);
+            }
+            updateColorActions();
+            // Un document Bitmap ne prend ni filtre ni réglage, sauf Négatif (PhotoCraft)
+            if (c && c->session()->doc().color.format.mode == img::ColorMode::Bitmap) {
+                for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+                    if ((it.key().startsWith(QLatin1String("filter.")) || it.key().startsWith(QLatin1String("image.adjustments."))) && it.key() != QLatin1String("image.adjustments.invert"))
+                        it.value()->setEnabled(false);
+                for (QAction* a : pluginActions_) a->setEnabled(false);
+            }
+            // L'image d'un document en Couleurs indexées ne prend aucun filtre ; une couche alpha et le mode Masque, si (PhotoCraft #27244)
+            if (c && c->session()->doc().color.format.mode == img::ColorMode::Indexed && c->session()->alphaTarget() < 0) {
+                for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+                    if (it.key().startsWith(QLatin1String("filter."))) it.value()->setEnabled(false);
+                for (QAction* a : pluginActions_) a->setEnabled(false);
+            }
+            QAction* proofOn = commands_[QStringLiteral("view.proofColors")];
+            proofOn->setCheckable(true);
+            proofOn->setEnabled(c);
+            proofOn->setChecked(c && c->proofColors());
+            QAction* pattern = commands_[QStringLiteral("view.patternPreview")];
+            pattern->setCheckable(true);
+            pattern->setChecked(patternPreview_);
+            pattern->setEnabled(c && (patternPreview_ || !patternPreviewRefused()));
+            // Limites des carreaux : rien à montrer sans l'Aperçu du motif ; cochée par document (PhotoCraft)
+            QAction* tiles = commands_[QStringLiteral("view.show.patternPreviewTileBounds")];
+            tiles->setCheckable(true);
+            tiles->setEnabled(s && patternPreview_);
+            tiles->setChecked(s && !s->property("tileBoundsHidden").toBool());
+            QAction* pixelArt = commands_[QStringLiteral("view.pixelArtPreview")];
+            pixelArt->setCheckable(true);
+            pixelArt->setChecked(pixelArtPreview_);
+            QAction* flip = commands_[QStringLiteral("view.flipHorizontal")];
+            flip->setCheckable(true);
+            flip->setEnabled(c);
+            flip->setChecked(c && c->viewFlipped());
+            QAction* correction = commands_[QStringLiteral("view.pixelAspectRatioCorrection")];
+            correction->setCheckable(true);
+            correction->setEnabled(c && std::abs(c->pixelAspect() - 1) > 1e-4);
+            correction->setChecked(aspectCorrection_);
+        }
+        updateOpenTypeActions();
+        static const char* const aaIds[7] = {"type.antiAlias.none",   "type.antiAlias.sharp",      "type.antiAlias.crisp",  "type.antiAlias.strong",
+                                             "type.antiAlias.smooth", "type.antiAlias.windowsLcd", "type.antiAlias.windows"};
+        // La coche suit le plus haut des calques de texte choisis, quel que soit le calque actif (PhotoCraft #32316)
+        const std::vector<int> aaTexts = s ? textCommandLayers() : std::vector<int>{};
+        const bool typing = s && currentCanvas() && currentCanvas()->isEditingText();
+        const int aaShown = typing ? static_cast<int>(tools_.text.antialias) : aaTexts.empty() ? -1 : static_cast<int>(s->doc().layer(aaTexts.back()).text->antialias);
+        for (int i = 0; i < 7; ++i) {
+            QAction* a = commands_[QLatin1String(aaIds[i])];
+            a->setCheckable(true);
+            a->setEnabled(aaShown >= 0);
+            a->setChecked(aaShown == i);
+        }
+        for (const bool v : {false, true}) {
+            QAction* a = commands_[v ? QStringLiteral("type.orientation.vertical") : QStringLiteral("type.orientation.horizontal")];
+            a->setCheckable(true);
+            const img::TextContent* turned = typing ? currentCanvas()->editedContent() : text;
+            a->setEnabled(turned);
+            a->setChecked(turned && turned->vertical == v);
+        }
+        // Un texte et une forme choisis ensemble : ni l'un ni l'autre actif ne la propose (PhotoCraft #30596)
+        const std::vector<int> two = s ? s->doc().selectedLayers() : std::vector<int>{};
+        const bool mixed = two.size() == 2 && ((s->doc().layer(two[0]).text && s->doc().layer(two[1]).shape) || (s->doc().layer(two[0]).shape && s->doc().layer(two[1]).text));
+        commands_[QStringLiteral("layer.rasterize.shape")]->setEnabled(active && active->shape && !mixed);
+        commands_[QStringLiteral("layer.rasterize.vectorMask")]->setEnabled(active && active->vmask);
+        bool anyText = false;
+        if (s)
+            for (const img::Layer& l : s->doc().layers()) anyText = anyText || l.text || l.vmask;
+        commands_[QStringLiteral("layer.rasterize.allLayers")]->setEnabled(anyFill || anyText);
+        // Même commande, libellé selon le calque actif, comme dans Photoshop
+        const bool clipped = active && active->clipped;
+        QAction* clip = commands_[QStringLiteral("layer.createClippingMask")];
+        clip->setText(clipped ? tr("Annuler le masque d'écrêtage") : tr("Créer un masque d'écrêtage"));
+        clip->setEnabled(s && (clipped || s->doc().canClip(s->doc().active())));
+    }
+    // Masque de fusion : on en ajoute un au calque qui n'en a pas ; les autres commandes demandent un masque.
+    // Comme dans Photoshop, les libellés disent ce que la commande va faire.
+    const img::Layer* layer = s ? s->doc().activeLayer() : nullptr;
+    const bool mask = layer && layer->mask;
+    // L'arrière-plan peut recevoir un masque : il devient d'abord « Calque 0 », comme dans Photoshop
+    const bool background = layer && layer->background;
+    const bool takes = s && !s->maskTargets().empty();
+    commands_[QStringLiteral("layer.layerMask.fromTransparency")]->setEnabled(
+        layer && !mask && !layer->pixelsLocked() && (background || !layer->transparencyLocked())); // PhotoCraft #30514
+    for (const char* id : {"layer.layerMask.revealAll", "layer.layerMask.hideAll"}) commands_[QLatin1String(id)]->setEnabled(takes);
+    for (const char* id : {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"})
+        commands_[QLatin1String(id)]->setEnabled(takes && selected);
+    commands_[QStringLiteral("layer.new.layerFromBackground")]->setEnabled(background);
+    // Plans de travail et cadres (conditions de PhotoCraft)
+    {
+        const img::Document* d = s ? &s->doc() : nullptr;
+        bool unframed = d != nullptr, boards = false;
+        if (d) {
+            const std::vector<int> blocks = d->selectedBlocks();
+            unframed = !blocks.empty();
+            for (int k : blocks) unframed = unframed && img::frameOf(*d, k) < 0 && !d->layer(k).artboard;
+            // Un seul calque : un texte et une forme prennent Convertir en cadre, un groupe ne s'encadre pas (PhotoCraft #17327)
+            if (blocks.size() == 1) unframed = unframed && !d->layer(blocks[0]).text && !d->layer(blocks[0]).shape && !d->layer(blocks[0]).group;
+            for (const img::Layer& l : d->layers()) boards = boards || l.artboard;
+        }
+        commands_[QStringLiteral("layer.new.artboard")]->setEnabled(d);
+        commands_[QStringLiteral("layer.new.artboardFromGroup")]->setEnabled(d && img::canMakeArtboardFromGroup(*d));
+        commands_[QStringLiteral("layer.new.artboardFromLayers")]->setEnabled(d && img::canMakeArtboardFromLayers(*d));
+        commands_[QStringLiteral("layer.new.frameFromLayers")]->setEnabled(unframed);
+        commands_[QStringLiteral("layer.frame.convert")]->setEnabled(layer && (layer->shape || layer->text) && d && img::frameOf(*d, d->active()) < 0);
+        commands_[QStringLiteral("view.show.artboardNames")]->setEnabled(boards);
+        commands_[QStringLiteral("file.export.artboardsToFiles")]->setEnabled(boards);
+        commands_[QStringLiteral("file.export.layerCompsToFiles")]->setEnabled(d && !d->comps.list.empty());
+        commands_[QStringLiteral("file.export.artboardsToPdf")]->setEnabled(boards);
+        // Ajuster à l'écran : grisé sans cible, un calque choisi ou un plan qui en tient un (PhotoCraft #32389)
+        const std::vector<int> chosen = d ? d->selectedLayers() : std::vector<int>();
+        commands_[QStringLiteral("view.fitArtboardOnScreen")]->setEnabled(std::ranges::any_of(chosen, [&](int i) { return img::artboardOf(*d, i) >= 0; }));
+        commands_[QStringLiteral("view.fitLayersOnScreen")]->setEnabled(!chosen.empty());
+        commands_[QStringLiteral("view.clearSelectedArtboardGuides")]->setEnabled(
+            d && img::withoutArtboardGuides(*d, img::artboardOf(*d, d->active())).size() != d->guides.size());
+    }
+    const std::vector<int> picked = s ? s->doc().selectedLayers() : std::vector<int>{};
+    // Calque › Supprimer nomme la cible, y compris si aucun calque n'est choisi (PhotoCraft #30493).
+    const bool plainGroup = layer && layer->group && !layer->artboard && !layer->frame;
+    if (s && s->deletionLocked()) commands_[QStringLiteral("layer.delete")]->setEnabled(false);
+    commands_[QStringLiteral("layer.delete")]->setText(s && picked.size() != 1 ? tr("Calques") : plainGroup ? tr("Groupe") : tr("Calque"));
+    // Arrière-plan d'après un calque : un seul calque choisi (PhotoCraft #17306), ni groupe ni réglage
+    commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && picked.size() < 2 && !layer->group &&
+                                                                           !layer->adjustment && !layer->filterLayer);
+    // Groupe d'après des calques : ni l'arrière-plan (PhotoCraft #14709) ni un plan de travail (#18190) n'entre dans un
+    // groupe ; Associer les calques, lui, ne change pas
+    commands_[QStringLiteral("layer.new.groupFromLayers")]->setEnabled(layer && std::none_of(picked.begin(), picked.end(), [&](int k) {
+        return s->doc().layer(k).background || s->doc().layer(k).artboard;
+    }));
+    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && s->canApplyMask());
+    commands_[QStringLiteral("layer.layerMask.delete")]->setEnabled(mask && !s->maskLocked());
+    commands_[QStringLiteral("layer.layerMask.addAnother")]->setEnabled(s && s->canAddExtraMask());
+    // Masques dynamiques (Imagine) : premier masque du calque, ou un de plus
+    using Dynamic = img::DynamicMask::Kind;
+    for (const auto& [id, kind] : {std::pair("layer.layerMask.dynamicLuminosity", Dynamic::Luminosity), std::pair("layer.layerMask.dynamicHue", Dynamic::Hue),
+                                   std::pair("layer.layerMask.dynamicBand", Dynamic::Band)})
+        commands_[QLatin1String(id)]->setEnabled(s && s->canAddDynamicMask(kind));
+    commands_[QStringLiteral("layer.layerMask.paintDynamic")]->setEnabled(mask && s->chosenMask()->dynamic && !s->maskLocked());
+    for (const char* id : {"layer.layerMask.enabled", "layer.layerMask.linked"}) commands_[QLatin1String(id)]->setEnabled(mask);
+    commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && s->chosenMask()->enabled ? tr("Désactiver le masque de fusion")
+                                                                                                 : tr("Activer le masque de fusion"));
+    commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && s->chosenMask()->linked ? tr("Délier le masque de fusion")
+                                                                                               : tr("Lier le masque de fusion"));
+    // Masque vectoriel : un calque de forme a déjà le sien (sa forme) ; un groupe en prend un comme un calque
+    const bool vmask = layer && layer->vmask, shape = layer && layer->shape;
+    // Sur l'Arrière-plan, ces deux commandes le changent d'abord en Calque 0 (PhotoCraft #30651).
+    const bool vectorBackground = background && picked.size() == 1 && !(layer->allLocks() & img::LockAll) && !s->inQuickMask() &&
+                                  s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed &&
+                                  s->doc().color.format.mode != img::ColorMode::Multichannel;
+    for (const char* id : {"layer.vectorMask.revealAll", "layer.vectorMask.hideAll"})
+        commands_[QLatin1String(id)]->setEnabled(layer && !vmask && (!background || vectorBackground));
+    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && s->targetPath() >= 0);
+    commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vmask && !shape);
+    updateDefineShape();
+    commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vmask && !shape);
+    commands_[QStringLiteral("layer.vectorMask.linked")]->setEnabled(vmask);
+    commands_[QStringLiteral("layer.vectorMask.enabled")]->setText(vmask && layer->vmask->enabled ? tr("Désactiver le masque vectoriel")
+                                                                                                    : tr("Activer le masque vectoriel"));
+    commands_[QStringLiteral("layer.vectorMask.linked")]->setText(vmask && layer->vmask->linked ? tr("Délier le masque vectoriel")
+                                                                                                  : tr("Lier le masque vectoriel"));
+    // Groupes et ordre de la pile
+    const bool group = layer && layer->group, inGroup = layer && layer->depth > 0;
+    commands_[QStringLiteral("layer.ungroupLayers")]->setEnabled(group || inGroup);
+    const bool several = s && s->doc().selectedBlocks().size() > 1;
+    commands_[QStringLiteral("layer.mergeLayers")]->setEnabled(s && (several || s->doc().canMergeClipping(s->doc().active()) || !s->doc().mergeDownRefused(s->doc().active())));
+    commands_[QStringLiteral("layer.mergeLayers")]->setText(several ? tr("Fusionner les calques") : group ? tr("Fusionner le groupe")
+                                                            : s && s->doc().canMergeClipping(s->doc().active()) ? tr("Fusionner le masque d'écrêtage")
+                                                                                                         : tr("Fusionner avec le calque inférieur"));
+    // Un groupe, ou plusieurs calques : les transformations emportent tous leurs calques, comme Photoshop ; Remplir et
+    // l'échelle basée sur le contenu restent pour un calque seul
+    const std::vector<int> members = s ? s->transformMembers() : std::vector<int>{};
+    const bool many = !members.empty();
+    bool manyText = false; // un calque de texte parmi eux : ni torsion, ni perspective, ni déformation
+    for (int k : members) manyText = manyText || s->doc().layer(k).text;
+    for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.again",
+                           "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+                           "edit.transform.flipVertical", "edit.fill", "edit.transform.distort", "edit.transform.perspective", "edit.transform.warp",
+                           "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise",
+                           "edit.transform.removeWarpSplit", "edit.contentAwareScale"})
+        if (QAction* a = commands_.value(QLatin1String(id))) {
+            const std::string_view sid(id);
+            if (sid == "edit.fill" && s && (s->severalToFill() || s->alphaTarget() >= 0)) {
+                a->setEnabled(!s->severalToFill()); // une couche se remplit quel que soit le calque, un groupe compris
+                continue;
+            }
+            if (many && sid != "edit.fill") { // les calques liés se transforment ensemble mais ne se remplissent pas
+                a->setEnabled(sid != "edit.contentAwareScale");
+                continue;
+            }
+            if (s && s->maskTransformTarget()) {
+                a->setEnabled(sid != "edit.contentAwareScale");
+                continue;
+            }
+            if (sid == "edit.contentAwareScale" && layer && !layer->visible) { // un calque masqué n'a rien à montrer (PhotoCraft)
+                a->setEnabled(false);
+                continue;
+            }
+            a->setEnabled(s && !(group && !s->editingMask()) &&
+                          !(layer && (((layer->adjustment || layer->filterLayer) && !(layer->mask && std::string_view(id) != "edit.contentAwareScale")) || (layer->fill && !layer->shape)) &&
+                            std::string_view(id) != "edit.fill") &&
+                          !(layer && layer->shape && std::string_view(id) == "edit.fill")); // un calque de forme se transforme par son tracé
+        }
+    // Transformation libre du tracé : le tracé seul se transforme, sur tout calque, l'arrière-plan compris (PhotoCraft) ;
+    // le menu Édition le dit
+    const bool pathTarget = currentCanvas() && !currentCanvas()->isTransforming() && currentCanvas()->pathTransformTarget();
+    if (pathTarget)
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.rotate180", "edit.transform.rotate90Cw",
+                               "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal", "edit.transform.flipVertical"})
+            if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(true);
+    // Le tracé de travail choisi dans le panneau tourne et se reflète seul avec tout outil (PhotoCraft #29734)
+    const bool workTurns = s && currentCanvas() && !currentCanvas()->isTransforming() && s->turnsWorkPath();
+    if (workTurns)
+        for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal", "edit.transform.flipVertical"})
+            commands_[QLatin1String(id)]->setEnabled(true);
+    if (QAction* a = commands_.value(QStringLiteral("edit.freeTransform"))) {
+        if (!a->property("plainText").isValid()) a->setProperty("plainText", a->text());
+        const CanvasWidget* c = currentCanvas();
+        // Des points choisis avec la Sélection directe : eux seuls (PhotoCraft #13209, #16902)
+        const bool points = pathTarget && !c->pathTransformKnots().empty();
+        if (transformMenu_) transformMenu_->setTitle(points ? tr("Transformation des points") : transformMenuTitle_);
+        a->setText(points ? tr("Transformation manuelle des points") : pathTarget ? tr("Transformation libre du tracé") : a->property("plainText").toString());
+    }
+    // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective)
+    if ((layer && layer->text && !many && !pathTarget) || manyText)
+        for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
+                               "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    // Un calque de texte seul avec une sélection : ni Transformation manuelle ni sous-menu, À nouveau compris. Un masque ou un
+    // tracé visé et des calques liés gardent leurs règles, une boîte ouverte aussi (PhotoCraft #29669)
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && selected && layer && layer->text && !many && !pathTarget && !s->maskTransformTarget() &&
+                                           s->alphaTarget() < 0 && !s->inQuickMask() && !s->editingVectorMask())
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.again",
+                               "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+                               "edit.transform.flipVertical"})
+            if (!workTurns || !(std::string_view(id).starts_with("edit.transform.rotate") || std::string_view(id).starts_with("edit.transform.flip")) ||
+                std::string_view(id) == "edit.transform.rotate")
+                commands_[QLatin1String(id)]->setEnabled(false);
+    // Déformation : un calque à la fois, ni plusieurs calques ni un groupe, un plan de travail compris (PhotoCraft
+    // #18500, #25371) ; le tracé choisi et le masque ciblé suivent leur propre règle
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && !s->transformMembers().empty())
+        for (const char* id : {"edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
+                               "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    // Calque de pixels ou objet dynamique seul et masqué (PhotoCraft #25418, #28115), ou verrous qui retiennent l'objet ou les pixels sélectionnés
+    // (#25417, #28136) : la Transformation manuelle et Édition › Transformation sont grisées. Une couche alpha, le masque
+    // rapide et le masque délié se transforment à leur place ; À nouveau reprend sur le calque même
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && layer && s->alphaTarget() < 0 && !s->inQuickMask()) {
+        const bool hidden = s->hiddenForTransform(), locked = s->transformGreyed(), again = s->transformGreyed(false);
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
+                               "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit",
+                               "edit.transform.again", "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw",
+                               "edit.transform.flipHorizontal", "edit.transform.flipVertical"}) {
+            const std::string_view sid(id);
+            const bool repeats = sid == "edit.transform.again";
+            const bool turns = sid != "edit.transform.rotate" && (sid.starts_with("edit.transform.rotate") || sid.starts_with("edit.transform.flip"));
+            // Le tracé visé se transforme seul, malgré les verrous ; masqué, l'objet garde ses rotations et symétries grisées
+            if (repeats ? hidden || again : pathTarget || (turns && workTurns) ? hidden && turns : hidden || locked) commands_[QLatin1String(id)]->setEnabled(false);
+        }
+        if (!pathTarget && s->lockedArtboardTarget()) commands_[QStringLiteral("edit.freeTransform")]->setEnabled(false);
+        // Transformer à nouveau : l'arrière-plan seul demande une sélection (PhotoCraft #29741)
+        if (!pathTarget && layer->background && !selected && s->doc().selectedLayers().size() < 2 && !s->againTakesBackground())
+            commands_[QStringLiteral("edit.transform.again")]->setEnabled(false);
+    }
+    // Le masque vectoriel visé tourne ou se reflète seul : « Tout verrouiller » seul le retient (PhotoCraft #28136)
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && s->editingVectorMask())
+        for (const char* id : {"edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+                               "edit.transform.flipVertical"})
+            commands_[QLatin1String(id)]->setEnabled(!s->hiddenForTransform() && !(layer->allLocks() & img::LockAll));
+    // Déformation de la marionnette : un calque de pixels ou un objet dynamique seul, ni arrière-plan ni verrouillé (PhotoCraft)
+    if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
+    if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp(true));
+    // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
+    if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
+    // Afficher/masquer les repères : la grille de déformation ouverte, pas le cylindre, qui a ses propres lignes
+    if (QAction* a = commands_.value(QStringLiteral("edit.transform.toggleWarpGuides"))) {
+        const auto& w = tools_.transform.warp;
+        a->setEnabled(currentCanvas() && currentCanvas()->isTransforming() && w && w->style != img::WarpStyle::Cylinder);
+    }
+    // Supprimer le fractionnement : seulement pendant une déformation fractionnée
+    if (CanvasWidget* c = currentCanvas(); QAction* a = commands_.value(QStringLiteral("edit.transform.removeWarpSplit"))) {
+        const auto& w = tools_.transform.warp;
+        a->setEnabled(a->isEnabled() && c && c->isTransforming() && w && w->mesh && (w->mesh->us.size() > 2 || w->mesh->vs.size() > 2));
+    }
+    // Convertir le point d'ancrage : un seul point de fractionnement choisi, bord compris (PhotoCraft #28381)
+    if (QAction* a = commands_.value(QStringLiteral("edit.transform.convertWarpAnchorPoint")))
+        a->setEnabled(currentCanvas() && currentCanvas()->pickedSplitPoint().has_value());
+    commands_[QStringLiteral("select.deselect")]->setEnabled(selected);
+    commands_[QStringLiteral("select.inverse")]->setEnabled(selected);
+    commands_[QStringLiteral("select.convertToShape")]->setEnabled(selected);
+    for (const char* id : {"select.modify.border", "select.modify.smooth", "select.modify.expand", "select.modify.contract", "select.modify.feather",
+                           "select.grow", "select.similar"})
+        commands_[QLatin1String(id)]->setEnabled(selected);
+    // Sélectionner et masquer : une sélection, ou un masque de fusion sur le calque actif (has_selection_or_mask)
+    commands_[QStringLiteral("select.selectAndMask")]->setEnabled(s && s->canSelectAndMask());
+    // Variables : un document ouvert ; Appliquer et Exporter demandent des ensembles de données, Importer des variables
+    {
+        Session* vs = idleSession();
+        commands_[QStringLiteral("image.variables.define")]->setEnabled(vs);
+        commands_[QStringLiteral("image.variables.dataSets")]->setEnabled(vs);
+        const bool sets = vs && !vs->doc().variables.dataSets.empty();
+        commands_[QStringLiteral("image.applyDataSet")]->setEnabled(sets);
+        commands_[QStringLiteral("file.export.dataSetsAsFiles")]->setEnabled(sets);
+        commands_[QStringLiteral("file.import.variableDataSets")]->setEnabled(vs && !vs->doc().variables.defs.empty());
+    }
+    // Correspondance de police : un document ouvert, sans saisie de texte en cours
+    commands_[QStringLiteral("type.matchFont")]->setEnabled(currentCanvas() && !currentCanvas()->isEditingText());
+    commands_[QStringLiteral("file.automate.cropAndStraightenPhotos")]->setEnabled(s && img::canCropAndStraighten(s->doc()));
+    // Remplissage d'après le contenu : une sélection sur un calque de pixels visible ; Supprimer et remplir, qui écrit
+    // dans le calque, le demande aussi déverrouillé (PhotoCraft #23469)
+    {
+        const bool fill = s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty();
+        commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(fill);
+        commands_[QStringLiteral("edit.deleteAndFillSelection")]->setEnabled(fill && !s->doc().activeLayer()->pixelsLocked());
+    }
+    commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
+    // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
+    // sélectionnés sont grisées, comme dans PhotoCraft (relevé de ses commandes sans calque actif). Calque par Copier
+    // et Faire apparaître la sélection y restent actifs mais refusent « no active layer » : grisés ici.
+    if (s && !s->doc().hasActive() && s->doc().layerCount() > 0) {
+        static constexpr const char* kNeedLayer[] = {
+            "edit.cut", "edit.copy", "edit.clear", "edit.fill", "edit.stroke", "edit.contentAwareScale", "edit.puppetWarp",
+            "edit.perspectiveWarp", "edit.freeTransform", "edit.transform.again", "edit.transform.scale", "edit.transform.rotate",
+            "edit.transform.skew", "edit.transform.distort", "edit.transform.perspective", "edit.transform.warp",
+            "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+            "edit.transform.flipVertical", "edit.transform.splitWarpCrosswise", "edit.transform.splitWarpHorizontally",
+            "edit.transform.splitWarpVertically", "edit.transform.removeWarpSplit",
+            "filter.filterGallery", "filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint", "filter.cameraRaw", "filter.liquify",
+            "layer.arrange.bringForward", "layer.arrange.bringToFront", "layer.arrange.sendBackward", "layer.arrange.sendToBack",
+            "layer.createClippingMask", "layer.delete", "layer.duplicate", "layer.exportAs", "layer.quickExportAsPng", "layer.groupLayers",
+            "layer.hideLayers", "layer.lockLayers", "layer.mergeLayers", "layer.new.groupFromLayers", "layer.new.layerViaCopy",
+            "layer.new.layerViaCut", "layer.layerMask.revealSelection", "layer.layerStyle.blendingOptions", "layer.layerStyle.bevelEmboss",
+            "layer.layerStyle.stroke", "layer.layerStyle.innerShadow", "layer.layerStyle.innerGlow", "layer.layerStyle.satin",
+            "layer.layerStyle.colorOverlay", "layer.layerStyle.gradientOverlay", "layer.layerStyle.patternOverlay",
+            "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow", "layer.layerStyle.copyLayerStyle", "select.isolateLayers"};
+        for (const char* id : kNeedLayer)
+            if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(false);
+        // Suppr ne vise pas toujours le calque : une couche alpha ou le masque temporaire, une note, un tracé
+        const bool note = tools_.tool == Tool::Note && s->selectedNote() >= 0;
+        commands_[QStringLiteral("edit.clear")]->setEnabled((selected && s->alphaRow() >= 0) || note || currentCanvas()->clearsWorkPath());
+    }
+    // Calque › Nouveau dans les modes sans calques, ligne par ligne comme PhotoCraft (#16762, #17370, #18163, #20028).
+    // Nouveau calque reste actif en Bitmap et Multicouche, où il dit pourquoi il refuse ; les plans de travail d'après
+    // un groupe ou des calques ne dépendent pas du mode.
+    if (s && !s->layerModeRefusal().isEmpty()) {
+        for (const char* id : {"layer.new.layerFromBackground", "layer.new.group", "layer.new.artboard", "layer.new.frameFromLayers",
+                               "layer.new.layerViaCopy", "layer.new.layerViaCut"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+        if (s->doc().color.format.mode == img::ColorMode::Indexed)
+            for (const char* id : {"layer.new.layer", "layer.new.backgroundFromLayer", "layer.new.groupFromLayers", "layer.groupLayers"})
+                commands_[QLatin1String(id)]->setEnabled(false);
+    }
+    // Calque par Couper ne prend qu'un calque ; Par Copier duplique tous ceux choisis (PhotoCraft #30560)
+    if (s && s->doc().selectedLayers().size() > 1) commands_[QStringLiteral("layer.new.layerViaCut")]->setEnabled(false);
+    // Zoom avant : grisé au plus grand zoom ; le menu du clic droit le propose encore (PhotoCraft #32393)
+    zoomFull_ = s && currentCanvas()->zoomFull();
+    if (zoomFull_) commands_[QStringLiteral("view.zoomIn")]->setEnabled(false);
+    // L'arrière-plan seul n'a rien hors du document : Tout faire apparaître est grisé ; une étape d'action le lance quand même
+    // (PhotoCraft #30442)
+    if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background) commands_[QStringLiteral("image.revealAll")]->setEnabled(false);
+    // Un seul Arrière-plan visible ne se masque pas ; masqué par son œil, il se montre encore (PhotoCraft #30569)
+    if (s && s->doc().layerCount() == 1 && s->doc().layer(0).background && s->doc().layer(0).visible) commands_[QStringLiteral("layer.hideLayers")]->setEnabled(false);
+    // Dupliquer le calque : grisé en Bitmap, Couleurs indexées et Multicouche, des modes sans calques (PhotoCraft #27888)
+    if (s && !s->duplicateRefusal().isEmpty()) commands_[QStringLiteral("layer.duplicate")]->setEnabled(false);
+    // La Galerie de filtres ne prend que le RVB et le gris en 8 bits, sauf sur un masque ou une couche ; grisée avant de
+    // proposer de pixelliser un texte. Ses effets ouverts par leur nom gardent leur propre calcul (PhotoCraft #30204)
+    {
+        QAction* gallery = commands_[QStringLiteral("filter.filterGallery")];
+        galleryEffects_ = gallery->isEnabled();
+        for (QAction* a : std::as_const(galleryMenuItems_))
+            if (a->property("galleryEffect").toBool()) a->setEnabled(galleryEffects_);
+        if (galleryRefused(s)) {
+            gallery->setEnabled(false);
+            if (lastFilter_ && lastFilter_->gallery) commands_[QStringLiteral("filter.lastFilter")]->setEnabled(false);
+        }
+    }
+    updateTaskBar(); // la barre dépend de la sélection, du calque et de l'outil
+}
+
+// Nouveau, Style de calque, Créer un masque d'écrêtage et Pixelliser restent actifs ; ce qui suit Répartir n'a pas été mesuré
+bool MainWindow::greyedWhileTyping(const QString& id)
+{
+    static constexpr const char* kRows[] = {
+        "copyCSS", "copySvg", "duplicate", "delete", "quickExportAsPng", "exportAs", "renameLayer", "smartFilter", "newFillLayer", "newAdjustmentLayer",
+        "newFilterLayer", "blendIntoScene", "layerContentOptions", "layerMask", "maskAllObjects", "vectorMask", "smartObjects", "videoLayers",
+        "groupLayers", "ungroupLayers", "hideLayers", "arrange", "combineShapes", "align", "distribute"};
+    if (!id.startsWith(QLatin1String("layer."))) return false;
+    const QStringView row = QStringView(id).mid(6);
+    return std::ranges::any_of(kRows, [row](const char* name) {
+        const QLatin1String n(name);
+        return row.startsWith(n) && (row.size() == n.size() || row[n.size()] == QLatin1Char('.'));
+    });
+}
+
+// Aperçu du motif : impossible à mettre en marche devant des plans de travail (PhotoCraft #32399)
+bool MainWindow::patternPreviewRefused() const
+{
+    const Session* s = currentSession();
+    return s && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+}
+
+bool MainWindow::galleryRefused(const Session* s)
+{
+    if (!s || s->grayTarget() || !s->allColorsTargeted()) return false;
+    const img::PixelFormat& f = s->doc().color.format;
+    switch (f.mode) {
+    case img::ColorMode::Cmyk:
+    case img::ColorMode::Lab:
+    case img::ColorMode::Multichannel: return true;
+    case img::ColorMode::Rgb:
+    case img::ColorMode::Grayscale: return f.sample != img::SampleType::U8;
+    default: return false;
+    }
+}

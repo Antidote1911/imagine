@@ -342,7 +342,11 @@ public:
     void beginBrushLayer(); // le premier trait valide la création dans le même état d’historique
     // Supprime les calques sélectionnés ; withContent faux : un groupe actif est seulement dissocié.
     // toColors : touche Suppr en mode Masque, les couches de couleur deviennent actives ; Annuler rend le Masque actif
-    void removeLayer(bool withContent = true, bool toColors = false);
+    // byKey : la touche Suppr nomme l'état « Supprimer le calque », même pour un groupe (PhotoCraft #30498)
+    void removeLayer(bool withContent = true, bool toColors = false, bool byKey = false);
+    // Un des calques choisis est tout verrouillé, par lui-même ou par un groupe : il ne se supprime pas. Le verrou d'un plan de
+    // travail et le mode Masque ne l'empêchent pas (PhotoCraft #30489)
+    bool deletionLocked() const;
     // Le voile du mode Masque est la cible
     bool quickMaskTargeted() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].quickMask; }
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu
@@ -473,6 +477,7 @@ public:
     // (PhotoCraft)
     void commitMove(const QString& label, bool nest = false); // nest : les calques rejoignent le plan de travail sous eux
     std::vector<int> movedBlocks() const;
+    bool movesMaskAlone() const; // le masque de fusion délié, sans son calque
     // Affichage › Aperçu du motif : les déplacements font revenir les pixels par le bord opposé
     void setWrapMoves(bool on) { wrapMoves_ = on; }
     bool wrapMoves() const { return wrapMoves_; }
@@ -927,6 +932,7 @@ public:
         std::optional<QPoint> origin;
         bool sameDocument = false;
         bool inPlace = false;
+        QSize canvas = {}; // taille du document copié, à la même résolution ; vide : inconnue
     };
     // Colle l'image sur un nouveau calque, puis retire la sélection. Dans le masque ou la couche alpha ciblés, s'il y en a un.
     // into : Coller dedans (1) ou dehors (−1) : le nouveau calque reçoit un masque de fusion, non lié, qui fait
@@ -1232,6 +1238,9 @@ public:
     // puis chaque résultat, avec la zone qu'il change
     std::optional<img::Plane> beginLivePreview();
     void showLivePreview(const img::TileBuffer& pixels, const img::Rect& changed);
+    // Multicouche : les encres seules, dans l'ordre des couches, à montrer toutes ensemble.
+    std::vector<img::Plane> beginInkPreview();
+    void showInkPreview(std::vector<img::Plane> inks, const img::Rect& changed);
     // Un filtre qui se calcule aussi sur une partie de l'image, ou sur l'image réduite de scale (voir LiveFilter)
     struct PartialFilter {
         std::function<Filter(double scale)> make;
@@ -1963,6 +1972,7 @@ private:
     void selectPasted(const std::vector<uint8_t>& pasted);
     void setSelection(img::Mask mask, const QString& label);
     void makeSelection(img::Mask mask, const QString& label); // setSelection, d'un outil, d'une couche ou d'un tracé
+    void applyLoadedSelection(img::Mask source, img::Mask::Op op, const QString& label);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
     struct FadeSource {
         int step;
@@ -2019,7 +2029,6 @@ private:
     bool editingMask_ = false;
     uint64_t contentsShown_ = 0;    // le calque de vectorMaskShown()
     img::LayerMask* maskAt(img::Layer* layer, int k); // k = -1 : le masque choisi du calque actif, le premier d'un autre
-    bool movesMaskAlone() const;
     bool changeMasks(const std::function<void(img::LayerMask& list, int chosen)>& change, const QString& label);
     uint64_t vectorMaskTarget_ = 0; // le calque dont le masque vectoriel est visé ; 0 : aucun
     // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
@@ -2157,7 +2166,8 @@ private:
     std::optional<Floating> floating_;
     static img::Document contentAwareDocument(const img::Document& doc, const Floating& f, QRect dst, const QImage& scaled, img::Rgba8 background);
     // Le calque d'avant, passé par le maillage ou les plans, et la place de ce qui a bougé ; vide : rien ne bouge
-    static std::optional<img::Rect> bendPuppet(img::Layer& layer, const Floating& f, const img::PuppetWarp& w, img::Resample method);
+    // follow : la sélection que couvrent les pixels déformés, quand une partie seule l'est
+    static std::optional<img::Rect> bendPuppet(img::Layer& layer, const Floating& f, const img::PuppetWarp& w, img::Resample method, std::optional<img::Mask>* follow = nullptr);
     static std::optional<img::Rect> bendPerspective(img::Layer& layer, const Floating& f, const std::vector<img::PerspectivePlane>& planes, img::Resample method);
     static img::SmartFilter warpFilter(const Floating& f, std::string value);
     LiveGesture smartWarpGesture(std::string value) const;

@@ -66,12 +66,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   artboard and pixel aspect choices. Selecting a saved or recent preset restores square pixels and clears
   the Artboards checkbox.
 - Edit › Search (Ctrl+F) opens a panel on the right of the window: menu commands, tools, panels, brushes, shapes, gradients,
-  patterns, styles, swatches and tool presets, accents and case ignored. Point at a result to see where it is. Enter shows all
-  results, or runs the first one if you turn on quick select in the panel's preferences.
+  patterns, styles, swatches and tool presets, accents and case ignored. Point at a result to see where it is.
+  For an extra tool, the label points to the “…” button in the toolbar. The panel takes up at most half the window.
+  Use the arrow keys to move through available results while keeping focus in the search field. With Qt 6.8 or later,
+  Imagine also announces the result count and selected row to screen readers. Enter shows all results, or runs the first one
+  if you turn on quick select in the panel's preferences.
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
   **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
   **Panel Menus** lets you assign keys to the commands in the panel menus.
+- Large document tabs are on by default. The title shows **[scaled]** when pixel aspect ratio
+  correction stretches the document view.
 - When the tabs do not fit, a button at the end of the bar lists the documents.
 - When space runs out, background tabs shorten their title.
 - Tool groups open on hover. To turn this off: Preferences › Tools › "Show Tool Groups on Hover in the Toolbar".
@@ -85,11 +90,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
 - Each kind of target keeps its own foreground and background colors, as in PhotoCraft: the image; masks and any single channel (alpha, spot, ink); all the inks of a Multichannel document; Quick Mask. They come back with the target. `D` gives white and black on a mask or a channel, black and white on the image or on all inks. The Quick Mask and all-inks colors are not kept between sessions.
 - In a Multichannel document, the composite targets every ink: painting, retouching, fills and eight filters (Box, Gaussian, Motion, Radial, Shape and Surface Blur, Displace, Pinch) work on each of them in one step. Adjustments, transforms and the other filters need a single channel. Pasting adds a layer; with a single ink targeted, the paste goes into that ink.
+  These eight filters calculate previews in the background and display all updated inks together.
 - With Close All, Close Others and Exit, Cancel in Save As brings the document's question back instead of stopping the whole close.
 - An action that applies a style keeps its name and takes it from the Styles panel when it plays. The step fails if the style is gone. In an `.atn` file it is written as Photoshop's own event, except for a style added to the existing effects.
 - A resized artboard keeps the name of its preset size, in PSD and `.imagine` files too.
 - In Quick Mask mode, the first readout of the Info panel gives the value of the mask on a single K line.
-- Select and Mask steps from an `.atn` file play without opening the workspace.
+- Actions record **Select and Mask** settings, including the output and **Sample All Layers**.
+  Imagine saves these settings in Photoshop’s `.atn` format. If you explicitly target a layer mask or use the workspace’s
+  retouching tools, Imagine flags the step on export and saves it in its own format to preserve your edits.
+  Playback runs without reopening the workspace.
+- When a layer has multiple masks, an action that loads a selection from a thumbnail stores the mask’s position
+  in an Imagine-specific step. Playback stops if that position no longer exists.
 - If a working profile is on a share that does not respond, a conversion waits for the file instead of using another profile.
 - Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name.
   A new library starts with 21 presets, including Square Selection, Crop Keeping Pixels and Radial Gradient.
@@ -187,9 +198,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences › Interface › Border: a drop shadow, a one-pixel black line or nothing around the image.
 - The **Preferences** search can show every setting it finds and outlines the one you choose.
 - The **Preset Manager** also organizes tool presets and contours, and imports Photoshop `.shc` files.
+  If a contour mixes corner points and smooth points, Imagine joins all its points with straight lines.
+- To reset preferences, close other instances of Imagine and hold **Ctrl+Alt+Shift** at launch on
+  Windows or X11. On all platforms, including Wayland, you can also run `imagine --reset-preferences`.
+  Imagine asks for confirmation and keeps recent files, presets and saved shortcut sets.
 - Hold Ctrl+Alt at launch (X11 and Windows) to choose the scratch disks before Imagine opens.
 - **Preferences › Scratch Disks** shows the computer's drives and their free space. Tick the ones to use and order them
-  with the arrows; **Add disk…** takes a folder of your choice.
+  with the arrows. Choose **Add disk…** to select a folder.
+  Imagine sets aside 5% of each drive’s capacity, with a minimum of 1 GiB. When a drive reaches
+  that limit, Imagine tries the next one or keeps the history states in memory.
 
 ## Documents, view and navigation
 
@@ -254,6 +271,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - A custom pixel aspect ratio can be saved without a name.
 - Saving a pixel aspect ratio whose factor is already listed renames that entry. Two ratios can share a name.
 - View › Pattern Preview (not available with artboards; the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
+- With **Extras** off, **View › Show** marks hidden items with a dash. Pattern Preview Tile Bounds keeps its checkmark
+  even during Pattern Preview.
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - A single ink plate is shown in neutral gray.
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
@@ -303,6 +322,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the **Move** tool, drag a layer near two others to match their spacing or centre it
   between them. Every equal gap of the row appears in the ruler unit. Turn on **Smart Guides**, **Snap**
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
+  At 100% zoom, Smart Guides also show exactly matching gaps when you move a single layer
+  with snapping off.
 - With snapping on, a dragged layer also lines up with its start position. Visible slices, layer-based ones included,
   attract the Move tool, the Rectangular Marquee, the Rectangle and the Crop.
   The canvas edges and center attract with **Snap To › Document Bounds**.
@@ -443,6 +464,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Below the last child, drag left to move up one or more levels. The insertion line shows the new indent.
   Dropping in the empty space below the list moves the layer to the root, above any locked Background.
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
+- **Layer › Distribute** includes layers linked to the selected layers. If you have a pixel selection
+  or linked layers inside a group, linked partners move together.
 - Press **V** and drag a shape to move it. Its fill and stroke follow the blue path.
   The arrow keys move the shape by one pixel. Hold **Shift** to move it by ten pixels.
 - Move tool with a selection: dragged from inside it, moves the selected pixels (Alt duplicates them, arrow keys nudge them) and keeps them whole,
@@ -723,6 +746,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Artboards, frames and slices
 
+- The **Drop Shadow** border follows each artboard as you rotate the view.
 - Artboard tool (`V`): draw artboards (or place them with a click, in preset sizes) that clip their layers and paint
   their background; the canvas grows to hold them; dragging its name moves an artboard with its contents; Layer › New ›
   Artboard…, Artboard from Group and Artboard from Layers…
@@ -854,6 +878,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the other channels and transparency, just like the finished stroke.
 - **Select › Load Selection…** can use the composite image’s brightness or an individual colour channel
   even with no layer selected. On a lone Background layer, save a channel or enter Quick Mask first.
+  If you choose **Subtract** or **Intersect** with no existing selection, the entire channel becomes the selection.
+- **Ctrl-click** an adjustment or fill layer thumbnail to select the entire image. Ctrl-click its mask thumbnail
+  to load just the mask. On a shape layer, the same gesture selects the pixels of the shape and its stroke.
 - **Esc** during a stroke drops it, with no history step. The Brush and Eraser without build-up and the Pencil, with the mouse,
   and the Art History Brush keep theirs.
 - A tool preset set with a tool unknown to Imagine loads without that tool, and a message names it.
@@ -861,7 +888,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Mixer Brush**: its load runs out along the path you walk, even when you go back and forth in place.
 - In a Lab or CMYK document, **Fill** writes the exact Lab or CMYK values picked for the foreground or background color. These values come back in the next session.
 - In a layer's name, Tab moves to the next layer and Shift+Tab to the previous one.
-- The Properties panel menu of a Photo Filter layer restores its starting settings.
+- Use the **Properties** panel menu to restore the initial settings of a **Photo Filter** layer or the
+  default **Posterize** levels. Both adjustments share the **Auto-Select Parameter** setting.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
 - A new alpha channel takes the number after the highest one.
 - Bring to Front and Send to Back move the layer out of its group, one level at a time.
@@ -966,6 +994,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the Exact palette and transparency, the Index layer cannot be hidden, renamed or moved. It becomes a normal layer again
   outside Indexed Color.
 - In Indexed Color and Bitmap, committed horizontal point type is painted into the image with hard edges, and its letters stay selected.
+  An existing selection limits painting to pixels with at least 50% coverage. If there are multiple pixel layers or the only
+  pixel layer is hidden or locked, the status bar reports that the letters were only selected.
+  Actions retain the text and its formatting. Playing the action on an RGB image creates an editable type layer.
 - In Indexed Color, the Paint Bucket offers **Threshold** and **Dissolve**. In Threshold mode,
   foreground color fills the region at 50% opacity and above. Below 50%, the click creates a history
   step without changing the pixels. Convert the image to RGB before clearing pixels.
@@ -1051,6 +1082,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Retouching
 
+- Select a single layer to use **Dodge**, **Burn** or the **History Brush**. With **Midtones** and
+  **Protect Tones** selected, Dodge and Burn follow the exposure setting on individual RGB channels,
+  alpha channels and Quick Masks at 8 bits, and on 16-bit grayscale images.
 - With **Burn**, turn on Airbrush and hold the pointer still to darken an area gradually,
   up to the effect of one pass at 100% exposure.
 
@@ -1125,6 +1159,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   copied rectangle has transparent margins. Without a selection, the copy keeps its position if it
   is still in view and fits on the canvas. Use **Paste in Place** to restore its original position
   even after scrolling away.
+  Between differently sized documents at the same resolution, **Paste in Place** keeps the copied
+  pixels at their original size and their center at the same relative position in the image.
 - In another document, Imagine keeps the transparent margins on each axis where they fit. If the
   painted pixels themselves exceed the available width or height, the paste aligns with the left
   or top edge.
@@ -1356,6 +1392,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In **Filter › Other › Custom**, load or save a 5 × 5 grid of weights, its scale and offset as a
   Photoshop `.acf` file. Load updates the preview. Save writes the file without applying the filter.
   Cancel restores the original image.
+- In Wind, **Stagger** shifts parts of rows. With a selection, pixels stay within its bounds.
+- In CMYK, **Clouds** blends the inks of the foreground and background colors directly.
 - In Lens Flare, click the thumbnail to position the flare. On a Smart Object, the center follows the
   bounds of the content when you move or resize it.
   In PSD and PSB files, the center, brightness and lens type remain editable.
@@ -1588,6 +1626,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   planes off their edges, paste the clipboard image onto a plane in its true proportions, clone in perspective with the
   Stamp tool, result on the layer or on a new layer
 - Vanishing Point: with a selection, only its pixels change, in the preview too.
+- **Lens Correction** is unavailable in 32-bit RGB, CMYK, Lab and Multichannel documents.
+  Existing Lens Correction Smart Filters still render. Batch processing skips incompatible files
+  and lists them in its report.
 - Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model).
   EXIF metadata supplies the camera and lens names. Imagine selects a generic profile by 35 mm equivalent
   focal length, falling back to the actual focal length. Choose Lens Profile loads rectilinear or fisheye
@@ -1632,6 +1673,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Double-click a type layer's thumbnail, or a text with the Move tool, to edit it; scroll bars on the document
 - Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
 - With a variable font, the Character and Properties panels show one slider per axis (weight, width, slant…).
+  When both static and variable versions of a family are installed, you can still choose the additional weights and widths.
   The values are kept in character styles and Imagine files. This requires a build with Qt 6.9 or later.
 - Hover over a font family in the Contextual Task Bar, options bar or Character panel to preview it on the selected characters. Outside a text edit, the preview applies to the active type layer. Leave the list to restore the previous font or click to apply it.
 - The Character panel leaves fields blank when the selected layers have different values. Numeric kerning presets are available while editing text. Press Escape in the font family list to restore the current font and return keyboard control to the canvas.
@@ -1655,6 +1697,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Paragraph panel, set paragraph by paragraph, with the text direction (automatic, left to right or right to left): the seven alignments (justify included), indents, space before and after
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
+- In the **Glyphs** panel, the entire font includes glyphs without an assigned character. Hover over
+  one to see its glyph ID. Activating it leaves the text unchanged.
+- **Paste Text Attributes** applies the style of the first character copied in Imagine to your selection.
+  If the clipboard contains only plain text, the selection keeps its formatting.
 - Glyphs panel: the font's characters by category, each followed by its OpenType alternates, alternates for the selected
   character, recently used glyphs, double-click to insert. Alternates set by Photoshop in a PSD are read and kept
 - Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.
@@ -1680,6 +1726,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Paragraph Type Size dialog
 - The Character Styles panel menu loads the styles of a PSD or PSB file. Replace updates styles with the same name,
   Skip keeps them.
+  Keep an `.imagine` copy if you use named styles and disable hyphenation of capitalized words.
+  In that case, saving the PSD again in Photoshop can remove the style names and their links to the text.
 - Paragraph panel menu › Justification…: auto leading goes from 0 to 500 % of the type size, for each paragraph (120
   % by default). A PSD keeps it.
 - Paragraph panel menu › **Reset Paragraph**: indents, spacing, alignment and lists return to their starting values. Characters do not
@@ -1746,6 +1794,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Smooth** keeps the soft edge of a selection: corners get rounder, and specks and small holes disappear.
 - **Save Selection** and **Load Selection** combine partly selected pixels like channels: loading a luminosity twice with Intersect narrows it to the lighter tones.
 - **Tree** stands whole inside the selection, or inside the image without one.
+  On a Smart Object, the filter keeps the original selection bounds even if you edit it with a different selection active.
 - **Image Size** also scales the feather of masks.
 - **Auto Tone**, **Auto Contrast** and **Auto Color** need a single layer that is visible and whose pixels are not locked.
 - **Blur**, **Sharpen** and **Smudge** each keep their own **Strength**.
@@ -2083,7 +2132,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   Preferences › File Handling
 - EPS and Illustrator `.ai` files saved without a PDF: the artwork opens as pixels in one artboard the size of its bounding
   box, on a transparent background, at the resolution chosen for PDF files. A system font replaces one that is not
-  in the file, and Imagine says so
+  in the file. Imagine reports the substitution and looks for ZapfDingbats symbols among the Unicode characters
+  available on the system.
 - Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
   artboard. The PDF keeps the document mode (RGB, grayscale or CMYK) and its ICC profile.
   Spot channels are written as overprinting inks, and a Multichannel document as its inks alone. A viewer that does not simulate

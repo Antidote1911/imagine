@@ -3,6 +3,8 @@
 // fichier enregistré sous le même nom dans le dossier de destination).
 #pragma once
 
+#include "core/nativepixels.h"
+
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
@@ -25,5 +27,8 @@ struct LensBatchSettings {
 };
 
 std::optional<LensBatchSettings> askLensBatch(QWidget* parent);
+// Pourquoi la Correction de l'objectif ne prend pas ce mode ; vide : elle le prend. Un filtre dynamique déjà posé s'y calcule encore
+// (PhotoCraft #30206)
+QString lensModeRefusal(const img::PixelFormat& format);
 // Corrige et enregistre ; written reçoit les fichiers écrits, errors les échecs (« nom : raison »)
 void runLensBatch(const LensBatchSettings& settings, QStringList& written, QStringList& errors);

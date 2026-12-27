@@ -139,6 +139,10 @@ static img::ReplacementFont replacementFonts()
         if (it == known->end()) it = known->emplace(name, nearestFont(name)).first;
         QRawFont raw = it->second;
         if (!raw.isValid()) return std::nullopt;
+        // D050000L range les symboles aux positions PostScript. Sans elle, rechercher le caractère Unicode
+        // dans une police du système, jamais la lettre latine qui porte le même numéro dans StandardEncoding.
+        if (raw.familyName() == QLatin1String("D050000L") && !raw.supportsCharacter(c))
+            if (const auto code = img::ps::dingbatsCode(c); code && raw.supportsCharacter(code)) c = code;
         if (!raw.supportsCharacter(c)) {
             // Une police du système qui a ce caractère (grec et signes de Symbol)
             const std::string other = name + '\n' + std::to_string(uint32_t{c});

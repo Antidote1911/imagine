@@ -61,6 +61,11 @@ bool LivePreview::begin()
         target = {std::move(live->input), std::move(live->mask), false, live->content, live->partial, [session](const img::Plane& made, const img::Rect&) {
                       if (session) session->showSmartLive(made);
                   }, std::move(live->through), std::move(live->under)};
+    } else if (session_->allInks()) {
+        inks_ = session_->beginInkPreview();
+        if (inks_.empty()) return false;
+        target.mask = session_->doc().selection();
+        target.partial = false;
     } else {
         const auto plane = session_->beginLivePreview();
         if (!plane) return false;
@@ -74,12 +79,25 @@ bool LivePreview::begin()
 
 bool LivePreview::request(LiveFilter filter)
 {
-    if (!session_ || static_cast<int64_t>(bounds_.w) * bounds_.h <= kSmallArea) return false;
+    if (!session_ || (static_cast<int64_t>(bounds_.w) * bounds_.h <= kSmallArea && !session_->allInks())) return false;
     if (!target_ && !begin()) return false;
     if (smart_) {
         filter.whole = [session = session_, render = session_->smartLiveRender(filter.full)](const std::vector<img::Rect>&) {
             return [session, made = render()] {
                 if (session) session->showSmartLive(made, made.smart);
+            };
+        };
+    } else if (!inks_.empty()) {
+        // Même sur une petite image, il peut y avoir des dizaines d'encres. Aucune ne paraît avant les autres.
+        filter.whole = [this, session = session_, apply = std::move(filter.full)](const std::vector<img::Rect>&) {
+            auto made = inks_;
+            img::Rect changed;
+            for (auto& ink : made) {
+                img::cancellationPoint();
+                changed = changed.united(apply(ink, bounds_, target_->mask));
+            }
+            return [session, made = std::move(made), changed]() mutable {
+                if (session) session->showInkPreview(std::move(made), changed);
             };
         };
     }
