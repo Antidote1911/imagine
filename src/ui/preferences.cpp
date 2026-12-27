@@ -2345,7 +2345,7 @@ void resetSavedSettings()
     // fichiers à part, que rien n'efface ici
     static const QSet<QString> kept{
         QStringLiteral("files/recent"), QStringLiteral("files/recentOpened"), QStringLiteral("prefs/userDictionary"),
-        QStringLiteral("view/pixelAspects"), QStringLiteral("view/pixelAspectsDeleted"),
+        QStringLiteral("view/pixelAspects"), QStringLiteral("view/pixelAspectList"), QStringLiteral("view/pixelAspectsDeleted"), QStringLiteral("view/pixelAspectsRenamed"),
         // Les espaces de travail créés ; sans la version de la disposition, le prochain lancement les ignorerait
         QStringLiteral("workspace/custom"), QStringLiteral("workspace/saved"), QStringLiteral("window/layoutVersion"),
         QStringLiteral("brushes/library"), QStringLiteral("brushes/custom"), QStringLiteral("brushes/builtinSet"),

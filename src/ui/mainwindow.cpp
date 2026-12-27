@@ -307,6 +307,76 @@ constexpr std::pair<const char*, double> kPixelAspects[] = {
     {"view.pixelAspectRatio.anamorphic2To1", 2.0},
     {"view.pixelAspectRatio.dvcproHd1080", 1.5},
 };
+constexpr const char* kSquareAspect = "view.pixelAspectRatio.square";
+
+bool sameAspect(double a, double b) { return std::abs(a - b) < 0.0005; }
+
+// La liste des formats de pixels, d'après les réglages : les préréglages supprimés, ceux que l'utilisateur a renommés, et les
+// formats enregistrés dans l'ordre où ils sont arrivés. Elle est tenue par facteur : deux entrées peuvent porter le même
+// nom (PhotoCraft #27908). « view/pixelAspects », l'ancienne table par nom, est écrite aussi : une version précédente la lit,
+// et ce qu'elle y change l'emporte.
+struct AspectList {
+    QStringList deleted;
+    QVariantMap renamed;
+    QList<std::pair<QString, double>> saved;
+
+    static AspectList load()
+    {
+        const QSettings st;
+        AspectList l;
+        l.deleted = st.value(QStringLiteral("view/pixelAspectsDeleted")).toStringList();
+        l.renamed = st.value(QStringLiteral("view/pixelAspectsRenamed")).toMap();
+        for (const QVariant& v : st.value(QStringLiteral("view/pixelAspectList")).toList())
+            if (const QVariantList e = v.toList(); e.size() == 2) l.saved.append({e[0].toString(), e[1].toDouble()});
+        const QVariantMap byName = st.value(QStringLiteral("view/pixelAspects")).toMap();
+        if (l.byName() != byName) {
+            l.saved.clear();
+            for (auto it = byName.begin(); it != byName.end(); ++it) l.saved.append({it.key(), it.value().toDouble()});
+        }
+        return l;
+    }
+    QVariantMap byName() const
+    {
+        QVariantMap m;
+        for (const auto& [name, ratio] : saved) m.insert(name, ratio);
+        return m;
+    }
+    void store() const
+    {
+        QSettings st;
+        QVariantList list;
+        for (const auto& [name, ratio] : saved) list.append(QVariant(QVariantList{name, ratio}));
+        const auto put = [&st](const char* key, const QVariant& v, bool empty) {
+            if (empty) st.remove(QLatin1String(key));
+            else st.setValue(QLatin1String(key), v);
+        };
+        put("view/pixelAspectList", list, saved.isEmpty());
+        put("view/pixelAspects", byName(), saved.isEmpty());
+        put("view/pixelAspectsDeleted", deleted, deleted.isEmpty());
+        put("view/pixelAspectsRenamed", renamed, renamed.isEmpty());
+    }
+    bool shows(const char* id) const { return QLatin1String(id) == QLatin1String(kSquareAspect) || !deleted.contains(QLatin1String(id)); }
+    // Un facteur déjà listé donne ce nom à son entrée, préréglages compris, sans la déplacer ; un nouveau va à la fin. Les
+    // pixels carrés gardent leur nom : le facteur 1 a son entrée à part
+    void keep(const QString& name, double ratio)
+    {
+        if (std::ranges::any_of(saved, [&](const auto& e) { return e.first == name && sameAspect(e.second, ratio); })) return;
+        if (!sameAspect(ratio, 1)) {
+            for (const auto& [id, factor] : kPixelAspects)
+                if (sameAspect(factor, ratio) && shows(id)) {
+                    renamed.insert(QLatin1String(id), name);
+                    return;
+                }
+            for (auto& e : saved)
+                if (sameAspect(e.second, ratio)) {
+                    e.first = name;
+                    return;
+                }
+        }
+        saved.append({name, ratio});
+    }
+    static QString label(const QString& name, double ratio) { return QStringLiteral("%1 (%2)").arg(name, QLocale().toString(ratio, 'g', 6)); }
+};
 
 // Formats d'enregistrement : le format d'Imagine garde les calques, les autres enregistrent l'image aplatie.
 const char* kNativeSuffix = "imagine";
@@ -3703,8 +3773,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }});
     // Affichage › Format des pixels : la largeur des pixels du document actif ; Correction : étirés à l'écran
     for (const auto& [id, ratio] : kPixelAspects)
-        h.insert(QLatin1String(id), {[this, r = ratio] {
-                     if (CanvasWidget* c = currentCanvas()) c->session()->setPixelAspect(r, {}, tr("Format des pixels"));
+        h.insert(QLatin1String(id), {[this, r = ratio, id = QString::fromLatin1(id)] {
+                     if (CanvasWidget* c = currentCanvas()) c->session()->setPixelAspect(r, AspectList::load().renamed.value(id).toString(), tr("Format des pixels"));
                      updateActions();
                  }});
     h.insert(QStringLiteral("view.pixelAspectRatio.custom"), {[this] {
@@ -3737,19 +3807,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (dlg.exec() != QDialog::Accepted) return;
                  const QString n = name->text().trimmed();
                  c->session()->setPixelAspect(factor->value(), n, tr("Format des pixels"));
-                 QSettings st; // rejoint le sous-menu (PhotoCraft)
-                 QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
-                 saved.insert(n, factor->value());
-                 st.setValue(QStringLiteral("view/pixelAspects"), saved);
+                 AspectList aspects = AspectList::load(); // rejoint le sous-menu (PhotoCraft)
+                 aspects.keep(n, factor->value());
+                 aspects.store();
                  fillPixelAspectMenu();
                  updateActions();
              }});
     // Supprimer le format des pixels… (PhotoCraft) : un préréglage ou un format enregistré quitte le sous-menu, Pixels
     // carrés jamais ; les documents ne changent pas. Rien n'est retenu d'une ouverture à l'autre.
     h.insert(QStringLiteral("view.pixelAspectRatio.delete"), {[this] {
-                 QSettings st;
-                 const QStringList deleted = st.value(QStringLiteral("view/pixelAspectsDeleted")).toStringList();
-                 QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
+                 AspectList aspects = AspectList::load();
                  QDialog dlg(this);
                  dlg.setObjectName(QStringLiteral("deletePixelAspectDialog"));
                  dlg.setWindowTitle(tr("Supprimer le format des pixels"));
@@ -3760,10 +3827,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* preset = new QComboBox;
                  preset->setObjectName(QStringLiteral("pixelAspectPreset"));
                  for (const auto& [id, ratio] : kPixelAspects)
-                     if (QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square") || !deleted.contains(QLatin1String(id)))
-                         preset->addItem(QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square") ? tr("Pixels carrés") : commands_[QLatin1String(id)]->text().remove(QLatin1Char('&')), QLatin1String(id));
-                 for (auto it = saved.begin(); it != saved.end(); ++it)
-                     preset->addItem(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(it.value().toDouble(), 'g', 6)), QStringLiteral("saved.") + it.key());
+                     if (aspects.shows(id))
+                         preset->addItem(QLatin1String(id) == QLatin1String(kSquareAspect)       ? tr("Pixels carrés")
+                                         : aspects.renamed.contains(QLatin1String(id)) ? AspectList::label(aspects.renamed.value(QLatin1String(id)).toString(), ratio)
+                                                                                       : commands_[QLatin1String(id)]->text().remove(QLatin1Char('&')),
+                                         QLatin1String(id));
+                 for (qsizetype i = 0; i < aspects.saved.size(); ++i)
+                     preset->addItem(AspectList::label(aspects.saved[i].first, aspects.saved[i].second), QStringLiteral("saved.") + QString::number(i));
                  if (auto* model = qobject_cast<QStandardItemModel*>(preset->model())) model->item(0)->setEnabled(false); // Pixels carrés
                  if (preset->count() < 2) return;
                  preset->setCurrentIndex(1);
@@ -3778,11 +3848,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (dlg.exec() != QDialog::Accepted) return;
                  const QString key = preset->currentData().toString();
                  if (key.startsWith(QLatin1String("saved."))) {
-                     saved.remove(key.mid(6));
-                     st.setValue(QStringLiteral("view/pixelAspects"), saved);
-                 } else if (key != QLatin1String("view.pixelAspectRatio.square")) {
-                     st.setValue(QStringLiteral("view/pixelAspectsDeleted"), QStringList(deleted) << key);
+                     aspects.saved.removeAt(key.mid(6).toLongLong());
+                 } else if (key != QLatin1String(kSquareAspect)) {
+                     aspects.deleted << key;
+                     aspects.renamed.remove(key);
                  }
+                 aspects.store();
                  fillPixelAspectMenu();
                  updateActions();
              }});
@@ -3797,16 +3868,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  box.setDefaultButton(ok);
                  box.exec();
                  if (box.clickedButton() != ok && box.clickedButton() != append) return;
-                 QSettings st;
-                 st.remove(QStringLiteral("view/pixelAspectsDeleted"));
-                 QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
-                 if (box.clickedButton() == ok) saved.clear();
+                 AspectList aspects = AspectList::load();
+                 aspects.deleted.clear();
+                 aspects.renamed.clear();
+                 if (box.clickedButton() == ok) aspects.saved.clear();
                  else
-                     for (auto it = saved.begin(); it != saved.end();)
-                         if (std::any_of(std::begin(kPixelAspects), std::end(kPixelAspects), [&it](const auto& f) { return std::abs(f.second - it.value().toDouble()) < 0.0005; })) it = saved.erase(it);
-                         else ++it;
-                 if (saved.isEmpty()) st.remove(QStringLiteral("view/pixelAspects"));
-                 else st.setValue(QStringLiteral("view/pixelAspects"), saved);
+                     aspects.saved.removeIf([](const auto& e) {
+                         return std::any_of(std::begin(kPixelAspects), std::end(kPixelAspects), [&e](const auto& f) { return sameAspect(f.second, e.second); });
+                     });
+                 aspects.store();
                  fillPixelAspectMenu();
                  updateActions();
              }, false});
@@ -7606,17 +7676,21 @@ void MainWindow::newDialog()
     // Mêmes formats et coefficients que le menu Affichage. Le dialogue propose déjà les pixels carrés.
     NewDocumentDefaults defaults{prefs_.printPpi(), prefs_.screenPpi(), {}, prefs_.printResolutionPerCm, prefs_.screenResolutionPerCm, prefs_.legacyNewDocument,
                                  prefs_.rulerUnit == 1 || prefs_.rulerUnit == 4 || prefs_.rulerUnit == 5};
+    const AspectList aspects = AspectList::load();
     for (const auto& [id, ratio] : kPixelAspects) {
         const auto* action = commands_.value(QLatin1String(id));
-        if (ratio != 1 && action && action->isVisible())
-            defaults.aspects.push_back({QLatin1String(id), action->text().remove(QLatin1Char('&')), ratio});
+        if (ratio == 1 || !action || !action->isVisible()) continue;
+        const QString name = aspects.renamed.value(QLatin1String(id)).toString();
+        const bool own = aspects.renamed.contains(QLatin1String(id));
+        defaults.aspects.push_back({QLatin1String(id), own ? name : action->text().remove(QLatin1Char('&')), ratio, name});
     }
-    const auto custom = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
-    for (auto it = custom.begin(); it != custom.end(); ++it) {
-        const double ratio = it.value().toDouble();
+    for (const auto& [name, ratio] : aspects.saved)
         if (ratio >= 0.1 && ratio <= 10)
-            defaults.aspects.push_back({QStringLiteral("custom:%1:%2").arg(ratio, 0, 'g', 16).arg(it.key()), it.key(), ratio});
-    }
+            defaults.aspects.push_back({QStringLiteral("custom:%1:%2").arg(QString::number(ratio, 'g', 16), name), name, ratio, name});
+    // Le facteur en plus quand plusieurs portent le même nom (PhotoCraft #27908)
+    const auto listed = defaults.aspects;
+    for (auto& entry : defaults.aspects)
+        if (std::ranges::count(listed, entry.label, &DocumentPixelAspect::label) > 1) entry.label = AspectList::label(entry.label, entry.ratio);
     const auto spec = askNewDocument(this, tr("Sans titre %1").arg(untitledCounter_ + 1), tools_.background, clip, defaults);
     if (!spec) return;
     auto* session = new Session(documentFor(*spec), tr("Nouveau"));
@@ -16232,16 +16306,19 @@ void MainWindow::updateActions()
         // Affichage › Format des pixels : le préréglage du document actif ; Correction grisée pour des pixels carrés
         {
             CanvasWidget* c = currentCanvas();
+            bool found = !c; // une seule coche, celle de la première entrée du facteur : Pixels carrés pour 1
+            const auto mark = [&](QAction* a, double ratio) {
+                a->setEnabled(c);
+                a->setChecked(!found && sameAspect(c->pixelAspect(), ratio));
+                found = found || a->isChecked();
+            };
             for (const auto& [id, ratio] : kPixelAspects) {
                 QAction* a = commands_[QLatin1String(id)];
                 a->setCheckable(true);
-                a->setEnabled(c);
-                a->setChecked(c && std::abs(c->pixelAspect() - ratio) < 1e-4);
+                if (a->isVisible()) mark(a, ratio);
+                else a->setChecked(false);
             }
-            for (QAction* a : pixelAspectActions_) {
-                a->setEnabled(c);
-                a->setChecked(c && std::abs(c->pixelAspect() - a->data().toDouble()) < 1e-4);
-            }
+            for (QAction* a : pixelAspectActions_) mark(a, a->data().toDouble());
             commands_[QStringLiteral("view.pixelAspectRatio.custom")]->setEnabled(c);
             // Supprimer… : tant qu'un autre format que Pixels carrés est dans la liste
             bool other = !pixelAspectActions_.isEmpty();
@@ -17208,12 +17285,17 @@ void MainWindow::fillPixelAspectMenu()
     qDeleteAll(pixelAspectActions_);
     pixelAspectActions_.clear();
     // Les préréglages supprimés quittent le sous-menu (Pixels carrés reste)
-    const QStringList deleted = QSettings().value(QStringLiteral("view/pixelAspectsDeleted")).toStringList();
-    for (const auto& [id, ratio] : kPixelAspects) commands_[QLatin1String(id)]->setVisible(!deleted.contains(QLatin1String(id)) || QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square"));
-    const QVariantMap saved = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
-    for (auto it = saved.begin(); it != saved.end(); ++it) {
-        const double ratio = it.value().toDouble();
-        QAction* a = menu->addAction(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(ratio, 'g', 6)), this, [this, ratio, name = it.key()] {
+    const AspectList aspects = AspectList::load();
+    for (const auto& [id, ratio] : kPixelAspects) {
+        QAction* a = commands_[QLatin1String(id)];
+        a->setVisible(aspects.shows(id));
+        // Renommé par l'utilisateur : « Nom (facteur) », et son libellé d'origine quand il le perd
+        if (!a->property("factoryText").isValid()) a->setProperty("factoryText", a->text());
+        const auto own = aspects.renamed.find(QLatin1String(id));
+        a->setText(own != aspects.renamed.end() ? AspectList::label(own->toString(), ratio).replace(QLatin1Char('&'), QLatin1String("&&")) : a->property("factoryText").toString());
+    }
+    for (const auto& [name, ratio] : aspects.saved) {
+        QAction* a = menu->addAction(AspectList::label(name, ratio), this, [this, ratio, name] {
             if (CanvasWidget* c = currentCanvas()) c->session()->setPixelAspect(ratio, name, tr("Format des pixels"));
             updateActions();
         });

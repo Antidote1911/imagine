@@ -301,7 +301,7 @@ NewDocumentSpec specOf(const Answer& a, const QString& untitled, const QString& 
     if (a.aspect > 0) {
         const auto& choice = defaults.aspects[static_cast<size_t>(a.aspect - 1)];
         spec.pixelAspect = choice.ratio;
-        if (choice.key.startsWith(QLatin1String("custom:"))) spec.pixelAspectName = choice.label;
+        spec.pixelAspectName = choice.name;
     }
     switch (o.value("content").toInt()) {
     case 0: spec.background = QColor(Qt::white); break;
@@ -850,7 +850,15 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
     QSettings settings;
     artboards->setChecked(settings.value(QStringLiteral("new/artboard")).toBool());
-    aspect->setCurrentIndex(std::max(0, aspect->findData(settings.value(QStringLiteral("new/pixelAspect")))));
+    // Le dernier format utilisé ; un format enregistré, renommé depuis, se retrouve par son facteur (PhotoCraft #27908)
+    const QString lastAspect = settings.value(QStringLiteral("new/pixelAspect")).toString();
+    int last = aspect->findData(lastAspect);
+    if (last < 0 && lastAspect.startsWith(QLatin1String("custom:"))) {
+        const double ratio = lastAspect.section(QLatin1Char(':'), 1, 1).toDouble();
+        const auto same = std::ranges::find_if(aspects, [ratio](const DocumentPixelAspect& e) { return std::abs(e.ratio - ratio) < 0.0005; });
+        if (same != aspects.end()) last = static_cast<int>(same - aspects.begin()) + 1;
+    }
+    aspect->setCurrentIndex(std::max(0, last));
     int pxW = settings.value(QStringLiteral("new/width"), 1920).toInt(), pxH = settings.value(QStringLiteral("new/height"), 1080).toInt();
     double ppi = settings.value(QStringLiteral("new/resolution"), 72.0).toDouble();
     pxW = std::clamp(pxW, 1, 300000);

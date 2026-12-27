@@ -22022,6 +22022,89 @@ private slots:
         w.command(QStringLiteral("view.pixelAspectRatio.custom"))->trigger();
     }
 
+    // Affichage › Format des pixels, une liste par facteur : un facteur déjà là renomme son entrée sur place, préréglages
+    // compris ; un nouveau va à la fin ; Pixels carrés garde son nom et sa coche (PhotoCraft #27908)
+    void pixelAspectListByFactor()
+    {
+        const auto clear = [] {
+            for (const char* key : {"view/pixelAspects", "view/pixelAspectList", "view/pixelAspectsDeleted", "view/pixelAspectsRenamed"}) QSettings().remove(QLatin1String(key));
+        };
+        clear();
+        const auto clean = qScopeGuard(clear);
+        // L'ancienne table par nom reste lue
+        QSettings().setValue(QStringLiteral("view/pixelAspects"), QVariantMap{{QStringLiteral("B"), 1.7}, {QStringLiteral("A"), 1.8}});
+        const auto labels = [](MainWindow& w) {
+            QMenu* menu = nullptr;
+            for (QObject* o : w.command(QStringLiteral("view.pixelAspectRatio.custom"))->associatedObjects())
+                if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+            QStringList out;
+            const auto entries = menu ? menu->actions() : QList<QAction*>();
+            for (qsizetype i = std::max<qsizetype>(0, entries.indexOf(w.command(QStringLiteral("view.pixelAspectRatio.square")))); i < entries.size(); ++i)
+                if (entries[i]->isVisible()) out << entries[i]->text().remove(QLatin1Char('&')).replace(QLatin1Char(','), QLatin1Char('.')) + (entries[i]->isChecked() ? QStringLiteral(" x") : QString());
+            return out;
+        };
+        const auto save = [](MainWindow& w, const QString& name, double factor) {
+            QTimer::singleShot(0, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QLineEdit*>(QStringLiteral("pixelAspectName"))->setText(name);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("pixelAspectFactor"))->setValue(factor);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("view.pixelAspectRatio.custom"))->trigger();
+        };
+        QStringList kept;
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(w.newDocument(80, 60, true));
+            const QStringList factory = labels(w);
+            QCOMPARE(factory.size(), 10);
+            QCOMPARE(factory.mid(8), (QStringList{QStringLiteral("A (1.8)"), QStringLiteral("B (1.7)")}));
+            save(w, QStringLiteral("Salle"), 2);
+            save(w, QStringLiteral("Neuf"), 1.1);
+            save(w, QStringLiteral("Salle"), 1.8);
+            kept = labels(w);
+            QCOMPARE(kept.size(), 11);
+            QCOMPARE(kept[6], QStringLiteral("Salle (2)"));
+            QCOMPARE(kept.mid(8), (QStringList{QStringLiteral("Salle (1.8) x"), QStringLiteral("B (1.7)"), QStringLiteral("Neuf (1.1)")}));
+            w.command(QStringLiteral("view.pixelAspectRatio.anamorphic2To1"))->trigger();
+            QCOMPARE(w.currentSession()->doc().pixelAspect.name, std::string("Salle"));
+            save(w, QStringLiteral("Un"), 1);
+            QCOMPARE(labels(w).size(), 12);
+            QCOMPARE(labels(w).front(), factory.front()); // coché, sous son nom
+            QCOMPARE(labels(w).back(), QStringLiteral("Un (1)"));
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(80, 60, true));
+        QCOMPARE(labels(w).size(), 12);
+        QCOMPARE(labels(w)[6], QStringLiteral("Salle (2)"));
+        QCOMPARE(labels(w)[8], QStringLiteral("Salle (1.8)"));
+        // Nouveau document : le facteur départage deux entrées du même nom
+        QTimer::singleShot(40, &w, [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            const auto close = qScopeGuard([&] { d->reject(); });
+            auto* aspect = d->findChild<QComboBox*>("newDocAspect");
+            QVERIFY(aspect);
+            QStringList names;
+            for (int i = 0; i < aspect->count(); ++i) names << aspect->itemText(i).replace(QLatin1Char(','), QLatin1Char('.'));
+            QVERIFY(names.contains(QStringLiteral("Salle (2)")) && names.contains(QStringLiteral("Salle (1.8)")) && names.contains(QStringLiteral("Neuf")));
+        });
+        w.command(QStringLiteral("file.new"))->trigger();
+        // Supprimé, puis la liste d'usine : le préréglage retrouve son nom
+        QTimer::singleShot(0, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            for (QAbstractButton* b : box->buttons())
+                if (b->text() == QStringLiteral("OK")) b->click();
+        });
+        w.command(QStringLiteral("view.pixelAspectRatio.reset"))->trigger();
+        QCOMPARE(labels(w).size(), 8);
+        QVERIFY(!labels(w)[6].contains(QStringLiteral("Salle")));
+    }
+
     void pixelAspectRatio()
     {
         MainWindow w;

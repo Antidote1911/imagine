@@ -18,6 +18,7 @@ class QWidget;
 struct DocumentPixelAspect {
     QString key, label;
     double ratio;
+    QString name; // celui que l'utilisateur a donné
 };
 
 struct NewDocumentDefaults {
