@@ -386,7 +386,9 @@ public:
     void cancelContentMoveBox();
     // Le décalage, l'échelle et la rotation que donne la boîte (ceux que la validation envoie) ; rien sans boîte
     std::optional<std::pair<QPoint, ContentMoveTransform>> contentMovePlacement() const;
-    TransformState* contentMoveBox() { return camBox_ ? &camBox_->t : nullptr; } // pour les tests
+    TransformState* contentMoveBox() { return camBox_ ? &camBox_->t : nullptr; }
+    void turnContentMoveBox(img::Turn turn); // les boutons de la barre des tâches
+    int contentMoveBoxSerial() const { return camBoxes_; } // une autre à chaque dépôt
     bool contentMovePreviewShown() const { return camShown_; }
     void contentMoveBoxEdited(); // la boîte a changé : l'aperçu attend qu'elle se repose
     int removeWaiting() const { return static_cast<int>(removeWaiting_.size()); }
@@ -1816,6 +1818,7 @@ private:
         TransformState t;
     };
     std::optional<CamBox> camBox_;
+    int camBoxes_ = 0;
     TransformState camStart_;
     int camPart_ = 8;
     struct CamWorker;

@@ -11631,6 +11631,30 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             if (CanvasWidget* v = currentCanvas()) v->applyTransform();
         });
         bar = b;
+    } else if (kind == QLatin1String("patch")) {
+        // Déplacement basé sur le contenu, Transformer en cas de dépôt : la même barre, dont les boutons tournent et reflètent
+        // la boîte de la pièce, pas le calque (PhotoCraft #33101)
+        auto* b = new CommandTaskBar(QStringLiteral("patchTaskBar"), c);
+        for (const auto& [name, icon, tip, turn] :
+             {std::tuple{"patchTaskBarCcw", "rotate-ccw", tr("Rotation de 90° antihoraire"), img::Turn::Rotate90Ccw},
+              std::tuple{"patchTaskBarCw", "rotate-cw", tr("Rotation de 90° horaire"), img::Turn::Rotate90Cw},
+              std::tuple{"patchTaskBarFlipH", "flip-horizontal-2", tr("Symétrie axe horizontal"), img::Turn::FlipHorizontal},
+              std::tuple{"patchTaskBarFlipV", "flip-vertical-2", tr("Symétrie axe vertical"), img::Turn::FlipVertical}}) {
+            QToolButton* button = b->addText({}, QLatin1String(name), icon);
+            button->setToolTip(tip);
+            button->setAccessibleName(tip);
+            connect(button, &QToolButton::clicked, this, [this, turn = turn] {
+                if (CanvasWidget* v = currentCanvas()) v->turnContentMoveBox(turn);
+                updateTaskBar();
+            });
+        }
+        connect(b->addText(tr("Annuler"), QStringLiteral("patchTaskBarCancel")), &QToolButton::clicked, this, [this] {
+            if (CanvasWidget* v = currentCanvas()) v->cancelContentMoveBox();
+        });
+        connect(b->addText(tr("Terminé"), QStringLiteral("patchTaskBarDone")), &QToolButton::clicked, this, [this] {
+            if (CanvasWidget* v = currentCanvas()) v->commitContentMoveBox();
+        });
+        bar = b;
     } else if (kind == QLatin1String("selection")) {
         // Sélection (PhotoCraft #16752) : Modifier la sélection, Inverser, Créer un masque, Remplir, Créer un calque de
         // réglage, ⋯, Désélectionner
@@ -12121,6 +12145,13 @@ void MainWindow::updateTaskBar()
                 kind = QStringLiteral("transform");
                 context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
             }
+        } else if (const TransformState* patch = c->contentMoveBox()) {
+            // La boîte d'une pièce déposée prend la place de la barre de la sélection (PhotoCraft #33101)
+            QPolygonF quad;
+            for (const QPointF& p : {patch->box.topLeft(), patch->box.topRight(), patch->box.bottomRight(), patch->box.bottomLeft()}) quad << patch->map(p);
+            anchor = view.map(quad).boundingRect();
+            kind = QStringLiteral("patch");
+            context = QStringLiteral("patch %1 %2").arg(quintptr(s)).arg(c->contentMoveBoxSerial());
         } else if (tools_.tool == Tool::AdjustmentBrush) {
             kind = QStringLiteral("adjustmentBrush");
             context = QStringLiteral("adjustmentBrush %1").arg(quintptr(s));

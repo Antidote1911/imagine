@@ -96,6 +96,7 @@ bool CanvasWidget::beginContentMoveBox(QPoint offset)
     t.start(QRectF(area.x + offset.x(), area.y + offset.y(), area.w, area.h));
     t.link = tools_->transform.link;
     camBox_ = CamBox{offset, t};
+    ++camBoxes_;
     emit message(tr("Mettez à l'échelle ou faites pivoter la zone déplacée, puis appuyez sur Entrée"));
     emit contentMoveBoxChanged(true);
     contentMoveBoxEdited();
@@ -107,6 +108,14 @@ std::optional<std::pair<QPoint, ContentMoveTransform>> CanvasWidget::contentMove
 {
     if (!camBox_) return std::nullopt;
     return placementOf(camBox_->offset, camBox_->t);
+}
+
+void CanvasWidget::turnContentMoveBox(img::Turn turn)
+{
+    if (!camBox_ || drag_ != Drag::None) return;
+    camBox_->t.preset(turn);
+    contentMoveBoxEdited();
+    updateCursorShape();
 }
 
 void CanvasWidget::cancelContentMoveBox()

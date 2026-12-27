@@ -18949,6 +18949,39 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Déplacement basé sur le contenu : un clic au dehors désélectionne (PhotoCraft #33335) ; la boîte d'une pièce déposée a sa
+    // propre barre des tâches (#33101)
+    void contentMoveClickAndBar()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::ContentAwareMove);
+        const auto select = [&] { s->combineSelection(img::Mask::rect(320, 220, {40, 40, 40, 20}), img::Mask::Op::Replace, QStringLiteral("Essai")); };
+        select();
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({250, 180}).toPoint());
+        QVERIFY(!s->doc().hasSelection());
+        select();
+        QAction* toggle = w.command(QStringLiteral("window.panel.contextualTaskBar"));
+        if (!toggle->isChecked()) toggle->trigger();
+        QVERIFY(c->beginContentMoveBox({60, 30}));
+        QTRY_VERIFY(w.taskBar() && w.taskBar()->isVisible() && w.taskBar()->findChild<QToolButton*>("patchTaskBarCw"));
+        const auto button = [&](const char* name) { return w.taskBar()->findChild<QToolButton*>(QLatin1String(name)); };
+        const double angle = c->contentMoveBox()->angle;
+        button("patchTaskBarCw")->click();
+        QCOMPARE(c->contentMoveBox()->angle, angle + 90);
+        button("patchTaskBarFlipH")->click();
+        QCOMPARE(c->contentMoveBox()->scaleY, -1.);
+        button("patchTaskBarCancel")->click();
+        QVERIFY(!c->contentMoveBoxUp() && s->doc().hasSelection());
+        s->setUnsaved(false);
+    }
+
     // Échelle basée sur le contenu, Quantité : au-delà de 100, 100 et une alerte ; une fraction s'arrondit sans rien dire
     // (PhotoCraft #30926)
     void casAmountAlerts()
