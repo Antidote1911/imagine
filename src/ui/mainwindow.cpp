@@ -2699,7 +2699,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("layer.newLayerBasedSlice"), {[this] {
              if (Session* s = idleSession())
-                 if (const uint32_t id = s->layerBasedSlice()) s->selectSlices({id});
+                 if (const uint32_t id = s->layerBasedSlice()) {
+                     s->selectSlices({id});
+                     // Une seule des deux cases les cache : les deux se cochent (PhotoCraft #30830)
+                     if (extrasOn_ != showSlices_)
+                         for (const char* box : {"view.show.slices", "view.extras"}) commands_[QLatin1String(box)]->setChecked(true);
+                 }
          }}},
         {QStringLiteral("type.convertToShape"), {[this] { if (Session* s = idleSession(); s && !textsLocked(textCommandLayers())) s->convertTextsToShapes(textCommandLayers()); }}},
         {QStringLiteral("type.updateAllTextLayers"), {[this] {

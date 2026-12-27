@@ -54714,7 +54714,10 @@ private slots:
             s->commit(QStringLiteral("Peinture"));
         }
         QVERIFY(w.command(QStringLiteral("layer.newLayerBasedSlice"))->isEnabled());
+        // Affichage › Afficher › Tranches décoché seul : la nouvelle tranche les remontre (PhotoCraft #30830)
+        w.command(QStringLiteral("view.show.slices"))->setChecked(false);
         w.command(QStringLiteral("layer.newLayerBasedSlice"))->trigger();
+        QVERIFY(w.command(QStringLiteral("view.show.slices"))->isChecked() && w.command(QStringLiteral("view.extras"))->isChecked());
         QCOMPARE(d.slices.back().origin, img::Slice::Origin::Layer);
         QCOMPARE(d.slices.back().rect, (img::Rect{30, 40, 10, 10}));
         d.moveLayerBy(d.active(), 5, 0);
