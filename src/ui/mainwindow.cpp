@@ -10021,7 +10021,7 @@ void MainWindow::newHistoryDocument(int index, bool snapshot)
         return;
     }
     const QString label = QString::fromStdString(snapshot ? h.snapshotName(index) : h.label(index));
-    auto* session = new Session(std::move(*copy), tr("Nouveau document"));
+    auto* session = new Session(std::move(*copy), tr("Dupliquer l'état")); // PhotoCraft #30371
     session->setUntitledName(label.trimmed().isEmpty() ? tr("%1 copie").arg(s->title()) : label);
     session->setUnsaved(true);
     addCanvas(session);
