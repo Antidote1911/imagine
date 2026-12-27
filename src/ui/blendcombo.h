@@ -22,4 +22,7 @@ img::BlendMode usableMode(img::BlendMode mode, bool transparency, bool colour);
 // Groupe : « Passe-transmission » en tête de liste ; sinon retiré. Pour une liste déjà remplie.
 void setPassThroughOffered(QComboBox* combo, bool offered);
 img::BlendMode blendModeOf(const QComboBox* combo);
+// La ligne d'une touche de mode : `step` 1 ou -1, la ligne active suivante ou précédente, en boucle ; 0, celle de `mode`. Les
+// séparateurs, les modes grisés et les lignes qui n'en sont pas un (Remplacer) sont passés. -1 : aucune
+int blendRow(const QComboBox* combo, int step, img::BlendMode mode = {});
 void selectBlendMode(QComboBox* combo, img::BlendMode mode);

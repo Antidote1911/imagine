@@ -1,20 +1,24 @@
 // Touches de chiffre (PhotoCraft, opacity_keys.rs) : 1 à 9 donnent 10 à 90 %, 0 donne 100 % ; deux chiffres tapés à la suite, la
 // valeur exacte. L'outil décide de ce qu'elles règlent : l'opacité (Maj : le flux) de sa forme, celle du dégradé ou du pot de
 // peinture, une tolérance, ou l'opacité des calques choisis (Maj : leur fond) quand il n'a pas d'opacité à lui. Alt + chiffre règle
-// le lissage. Puis les touches de mode de fusion de la Goutte d'eau.
+// le lissage. Puis les touches de mode de fusion (PhotoCraft, blend_keys.rs).
 #include "canvaswidget.h"
 
 #include "actionrecorder.h"
+#include "blendcombo.h"
 #include "session.h"
 #include "toolstate.h"
 
 #include "core/blendnative.h"
 
+#include <QComboBox>
 #include <QGuiApplication>
 #include <QKeyEvent>
 
 #include <algorithm>
 #include <array>
+#include <optional>
+#include <vector>
 
 namespace {
 enum class DigitTarget { Brush, Pencil, Opacity, Tolerance, Mixer, Layer, Exposure, Strength, None };
@@ -129,7 +133,8 @@ std::optional<img::BlendMode> blendOfLetter(int key)
         {Qt::Key_N, Normal}, {Qt::Key_I, Dissolve}, {Qt::Key_P, PassThrough}, {Qt::Key_K, Darken}, {Qt::Key_M, Multiply}, {Qt::Key_B, ColorBurn},
         {Qt::Key_A, LinearBurn}, {Qt::Key_G, Lighten}, {Qt::Key_S, Screen}, {Qt::Key_D, ColorDodge}, {Qt::Key_W, Add}, {Qt::Key_O, Overlay},
         {Qt::Key_F, SoftLight}, {Qt::Key_H, HardLight}, {Qt::Key_V, VividLight}, {Qt::Key_J, LinearLight}, {Qt::Key_Z, PinLight}, {Qt::Key_L, HardMix},
-        {Qt::Key_E, Difference}, {Qt::Key_X, Exclusion}, {Qt::Key_U, Hue}, {Qt::Key_T, Saturation}, {Qt::Key_C, Color}, {Qt::Key_Y, Luminosity}};
+        {Qt::Key_E, Difference}, {Qt::Key_X, Exclusion}, {Qt::Key_U, Hue}, {Qt::Key_T, Saturation}, {Qt::Key_C, Color}, {Qt::Key_Y, Luminosity},
+        {Qt::Key_Q, Behind}, {Qt::Key_R, Clear}};
     for (const auto& [letter, mode] : kLetters)
         if (letter == key) return mode;
     return std::nullopt;
@@ -137,45 +142,85 @@ std::optional<img::BlendMode> blendOfLetter(int key)
 
 // Maj + « + » ou « − » : le mode suivant ou précédent. Selon le clavier, Maj donne « = », « + » ou « _ »
 int blendStepOf(int key) { return key == Qt::Key_Plus || key == Qt::Key_Equal ? 1 : key == Qt::Key_Minus || key == Qt::Key_Underscore ? -1 : 0; }
+
+// Où vont ces touches selon l'outil : son propre menu Mode, rien (son mode n'a pas de touches, elles ne vont pas au calque),
+// les calques choisis, quelques lettres pour le calque actif (Remplacement de couleur), ou le court menu de la Goutte d'eau
+enum class BlendTarget { Tool, Nothing, Layers, LayerLetters, Blur };
+
+BlendTarget blendTarget(Tool tool)
+{
+    switch (tool) {
+    case Tool::Brush: case Tool::Pencil: case Tool::PaintBucket: case Tool::Gradient: case Tool::CloneStamp: case Tool::PatternStamp:
+    case Tool::HistoryBrush: case Tool::Healing: return BlendTarget::Tool;
+    case Tool::SpotHealing: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
+    case Tool::ArtHistoryBrush: case Tool::OutlineFill: return BlendTarget::Nothing; // le Remplissage de contour, propre à Imagine, a son Mode
+    case Tool::ColorReplacement: return BlendTarget::LayerLetters; // PhotoCraft #11928
+    case Tool::Blur: return BlendTarget::Blur;
+    default: return BlendTarget::Layers;
+    }
+}
 } // namespace
 
-// Goutte d'eau : ces touches choisissent dans le court menu Mode de l'outil, sans étape d'historique ; la lettre d'un mode qu'il
-// n'a pas règle le calque actif, s'il est le seul choisi (PhotoCraft #33380)
 bool CanvasWidget::takesBlendKey(const QKeyEvent& e) const
 {
-    if (tools_->tool != Tool::Blur || drag_ != Drag::None || isTransforming()) return false;
+    if (drag_ != Drag::None || isTransforming() || isEditingText()) return false;
     const Qt::KeyboardModifiers mods = e.modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
     if (mods == Qt::ShiftModifier) return blendStepOf(e.key()) != 0;
     return mods == (Qt::ShiftModifier | Qt::AltModifier) && blendOfLetter(e.key());
 }
 
+// Un pas ou une lettre pour les calques choisis, en une étape. Le pas part du mode du calque actif et passe les modes grisés ;
+// l'Arrière-plan reste Normal, Transfert ne va qu'aux groupes. single : seulement quand un seul calque est choisi
+void CanvasWidget::layerBlendKey(int step, std::optional<img::BlendMode> letter, bool single)
+{
+    const img::Document& d = session_->doc();
+    const img::Layer* active = d.activeLayer();
+    const std::vector<int> chosen = d.selectedLayers();
+    if (!active || chosen.empty() || (single && chosen.size() != 1)) return;
+    if ((step || chosen.size() == 1) && active->background) return;
+    QComboBox list; // la liste du panneau Calques
+    fillBlendModes(&list);
+    setPassThroughOffered(&list, active->group);
+    greyBlendModes(&list, img::greyedModes(d.color.format));
+    selectBlendMode(&list, active->blend);
+    const int row = blendRow(&list, step, letter.value_or(img::BlendMode::Normal));
+    if (row < 0) return;
+    const auto picked = static_cast<img::BlendMode>(list.itemData(row).toInt());
+    session_->setSelectedBlend(picked);
+    recorder::add({.kind = recorder::Kind::SetLayer, .v = {-1, double(picked)}});
+}
+
+// Vraie dès que la touche en est une, même sans effet : sa lettre ne choisit alors pas d'outil
 bool CanvasWidget::blendKey(const QKeyEvent* e)
 {
     if (!takesBlendKey(*e)) return false;
     if (e->isAutoRepeat()) return true;
     using enum img::BlendMode;
-    static constexpr std::array kModes = {Normal, Darken, Lighten, Hue, Saturation, Color, Luminosity}; // l'ordre du menu
-    img::BlendMode& own = tools_->retouchSettings(Tool::Blur).retouch.mode;
-    const auto at = std::ranges::find(kModes, own);
-    if (!(e->modifiers() & Qt::AltModifier)) {
-        const int n = static_cast<int>(kModes.size()), i = at == kModes.end() ? 0 : static_cast<int>(at - kModes.begin());
-        own = kModes[static_cast<size_t>((i + blendStepOf(e->key()) + n) % n)];
-    } else {
-        const img::BlendMode picked = *blendOfLetter(e->key());
-        if (std::ranges::find(kModes, picked) == kModes.end()) {
-            const img::Document& d = session_->doc();
-            const std::vector<int> chosen = d.selectedLayers();
-            if (chosen.size() != 1) return true;
-            const img::Layer& l = d.layer(chosen[0]);
-            const auto greyed = img::greyedModes(d.color.format);
-            if (!l.background && (picked != PassThrough || l.group) && std::ranges::find(greyed, picked) == greyed.end()) {
-                session_->setSelectedBlend(picked);
-                recorder::add({.kind = recorder::Kind::SetLayer, .v = {-1, double(picked)}}); // comme la liste du panneau Calques
-            }
-            return true;
+    const std::optional<img::BlendMode> letter = e->modifiers() & Qt::AltModifier ? blendOfLetter(e->key()) : std::nullopt;
+    const int step = letter ? 0 : blendStepOf(e->key());
+    switch (blendTarget(tools_->tool)) {
+    case BlendTarget::Nothing: break;
+    case BlendTarget::Tool: emit toolModeKey(step, letter.value_or(Normal)); break;
+    case BlendTarget::Layers: layerBlendKey(step, letter, false); break;
+    case BlendTarget::LayerLetters:
+        if (letter == Normal || letter == Multiply || letter == Hue || letter == Luminosity) layerBlendKey(0, letter, true);
+        break;
+    case BlendTarget::Blur: { // sans étape d'historique ; la lettre d'un mode que son menu n'a pas va au calque (PhotoCraft #33380)
+        static constexpr std::array kModes = {Normal, Darken, Lighten, Hue, Saturation, Color, Luminosity}; // l'ordre du menu
+        img::BlendMode& own = tools_->retouchSettings(Tool::Blur).retouch.mode;
+        if (step) {
+            const auto at = std::ranges::find(kModes, own);
+            const int n = static_cast<int>(kModes.size()), i = at == kModes.end() ? 0 : static_cast<int>(at - kModes.begin());
+            own = kModes[static_cast<size_t>((i + step + n) % n)];
+        } else if (std::ranges::find(kModes, *letter) != kModes.end()) {
+            own = *letter;
+        } else {
+            layerBlendKey(0, letter, true);
+            break;
         }
-        own = picked;
+        emit toolOptionsChanged();
+        break;
     }
-    emit toolOptionsChanged();
+    }
     return true;
 }

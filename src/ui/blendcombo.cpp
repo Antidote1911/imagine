@@ -87,6 +87,25 @@ img::BlendMode blendModeOf(const QComboBox* combo)
     return static_cast<img::BlendMode>(combo->currentData().toInt());
 }
 
+int blendRow(const QComboBox* combo, int step, img::BlendMode mode)
+{
+    const auto* model = qobject_cast<const QStandardItemModel*>(combo->model());
+    const auto usable = [&](int i) {
+        const QVariant v = combo->itemData(i);
+        const QStandardItem* item = model ? model->item(i) : nullptr;
+        return v.isValid() && v.toInt() >= 0 && (!item || item->isEnabled());
+    };
+    const int n = combo->count();
+    if (!step) {
+        const int at = combo->findData(static_cast<int>(mode));
+        return at >= 0 && usable(at) ? at : -1;
+    }
+    const int from = std::max(combo->currentIndex(), 0);
+    for (int k = 1; k < n; ++k)
+        if (const int at = ((from + step * k) % n + n) % n; usable(at)) return at;
+    return -1;
+}
+
 void selectBlendMode(QComboBox* combo, img::BlendMode mode)
 {
     // Un mode importé figure dans la liste tant que le calque ou l'effet l'utilise (PhotoCraft).

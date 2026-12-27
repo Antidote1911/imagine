@@ -11597,7 +11597,7 @@ void Session::setSelectedBlend(img::BlendMode mode)
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);
         if (l.background && several) continue; // avec d'autres, le Fond reste comme il est (PhotoCraft #31406)
-        if ((l.allLocks() & img::LockAll) || l.blend == mode) continue;
+        if ((l.allLocks() & img::LockAll) || l.blend == mode || (mode == img::BlendMode::PassThrough && !l.group)) continue;
         unlockBackground(l);
         l.blend = mode;
         changed = true;

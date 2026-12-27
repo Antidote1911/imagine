@@ -617,6 +617,7 @@ signals:
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
+    void toolModeKey(int step, img::BlendMode mode); // touche de mode d'un outil de peinture (OptionsBar::pickBlendMode)
     void layerOpacityTyped(int percent, bool fill); // un chiffre tapé avec un outil sans opacité
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
@@ -837,8 +838,9 @@ private:
     };
     std::optional<FirstDigit> firstDigit_;
     bool digitKey(const QKeyEvent* e);
-    bool takesBlendKey(const QKeyEvent& e) const; // les touches de mode de la Goutte d'eau
+    bool takesBlendKey(const QKeyEvent& e) const; // une touche de mode de fusion
     bool blendKey(const QKeyEvent* e);
+    void layerBlendKey(int step, std::optional<img::BlendMode> letter, bool single);
     QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
     RulerTicks shownTicks(bool top) const;
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin

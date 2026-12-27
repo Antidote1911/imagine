@@ -6815,6 +6815,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas == currentCanvas()) setTool(Tool::Artboard);
     });
     connect(canvas, &CanvasWidget::toolOptionsChanged, optionsBar_, &OptionsBar::refresh);
+    connect(canvas, &CanvasWidget::toolModeKey, optionsBar_, &OptionsBar::pickBlendMode);
     connect(canvas, &CanvasWidget::contentMoveBoxChanged, this, &MainWindow::transformStateChanged);
     connect(canvas, &CanvasWidget::removeWaitingChanged, this, [this](int strokes) {
         optionsBar_->setRemoveWaiting(strokes > 0);

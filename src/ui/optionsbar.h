@@ -51,6 +51,8 @@ public:
     void setRuler(const QStringList& values);
     bool rulerUsesScale() const;
     void refresh();
+    // Touche de mode de fusion de l'outil actif, dans son propre menu : un pas (1 ou -1), ou 0 et ce mode
+    void pickBlendMode(int step, img::BlendMode mode);
     void loadMixer(bool clean); // Charger ou Nettoyer la forme du Pinceau mélangeur
     void askResetTools();      // tous, après confirmation
     void resetTools(bool all); // réglages de départ de l'outil actif, ou de tous les outils

@@ -5607,6 +5607,24 @@ bool OptionsBar::pencilShowsNormal() const
     return !pencilTransparency_ && (m == img::BlendMode::Behind || m == img::BlendMode::Clear);
 }
 
+void OptionsBar::pickBlendMode(int step, img::BlendMode mode)
+{
+    QComboBox* combo = nullptr;
+    switch (tools_->tool) {
+    case Tool::Brush: combo = brush_.mode; break;
+    case Tool::Pencil: combo = pencil_.mode; break;
+    case Tool::HistoryBrush: combo = history_.mode; break;
+    case Tool::PatternStamp: combo = patternStamp_.mode; break;
+    case Tool::CloneStamp: combo = cloneMode_; break;
+    case Tool::Healing: combo = healMode_; break;
+    case Tool::PaintBucket: combo = bucketMode_; break;
+    case Tool::Gradient: combo = gradientMode_; break;
+    default: return;
+    }
+    // Le menu fait le reste. Un mode gardé mais montré Normal le reste avec la touche de Normal (PhotoCraft #28571)
+    if (const int row = combo ? blendRow(combo, step, mode) : -1; row >= 0) combo->setCurrentIndex(row);
+}
+
 void OptionsBar::showPencilMode()
 {
     if (!pencil_.mode) return;

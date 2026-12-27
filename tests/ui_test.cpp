@@ -58434,7 +58434,8 @@ private slots:
         QCOMPARE(s->history().count(), states + 1);
         key(Qt::Key_P, letter); // Transfert : les groupes seulement
         QVERIFY(layerMode() == img::BlendMode::ColorDodge);
-        QVERIFY(!key(Qt::Key_Q, letter));
+        key(Qt::Key_Q, letter); // Derrière : ni l'outil ni le calque
+        QVERIFY(mode == img::BlendMode::Saturation && layerMode() == img::BlendMode::ColorDodge);
         s->addLayer();
         s->setLayerSelection({0, 1}, 1);
         key(Qt::Key_M, letter); // plusieurs calques : rien
@@ -58451,8 +58452,108 @@ private slots:
         img::RetouchSettings& sharpen = w.tools().retouchSettings(Tool::Sharpen).retouch;
         const img::RetouchSettings was = sharpen;
         QCOMPARE(type({3}), 0.5);
-        QVERIFY(!key(Qt::Key_T, letter));
+        const int kept = s->history().count();
+        QVERIFY(key(Qt::Key_T, letter)); // la touche est prise, sans effet
         QVERIFY(sharpen == was);
+        QCOMPARE(s->history().count(), kept);
+    }
+
+    // Maj + « + » ou « − » et Maj + Alt + lettre : le Mode de l'outil dans son menu, sinon celui des calques choisis (PhotoCraft #3102,
+    // #11896, #11928)
+    void blendModeKeys()
+    {
+        using enum img::BlendMode;
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        canvas->setFocus();
+        Session* s = canvas->session();
+        ToolState& t = w.tools();
+        const auto key = [&](int k, bool alt = true) {
+            const Qt::KeyboardModifiers mods = alt ? Qt::ShiftModifier | Qt::AltModifier : Qt::KeyboardModifiers(Qt::ShiftModifier);
+            QKeyEvent over(QEvent::ShortcutOverride, k, mods);
+            over.ignore();
+            QApplication::sendEvent(canvas, &over);
+            QKeyEvent press(QEvent::KeyPress, k, mods);
+            QApplication::sendEvent(canvas, &press);
+            return over.isAccepted();
+        };
+        const auto blend = [&](int i) { return s->doc().layer(i).blend; };
+        const int states = s->history().count();
+        w.setTool(Tool::Brush);
+        t.brush.mode = Normal;
+        QVERIFY(key(Qt::Key_M));
+        QVERIFY(t.brush.mode == Multiply);
+        key(Qt::Key_P); // pas de Transfert pour un pinceau
+        QVERIFY(t.brush.mode == Multiply);
+        key(Qt::Key_I);
+        for (const img::BlendMode next : {Behind, Clear, Darken}) { // le menu, dans l'ordre
+            key(Qt::Key_Plus, false);
+            QVERIFY(t.brush.mode == next);
+        }
+        key(Qt::Key_N);
+        key(Qt::Key_Minus, false);
+        QVERIFY(t.brush.mode == Luminosity); // la liste boucle
+        key(Qt::Key_R);
+        QVERIFY(t.brush.mode == Clear);
+        w.setTool(Tool::CloneStamp);
+        t.clone.brush.mode = Normal;
+        key(Qt::Key_S);
+        QVERIFY(t.clone.brush.mode == Screen);
+        key(Qt::Key_R); // pas d'Effacer dans ce menu
+        QVERIFY(t.clone.brush.mode == Screen && t.brush.mode == Clear);
+        w.setTool(Tool::Healing);
+        key(Qt::Key_N);
+        key(Qt::Key_O); // pas d'Incrustation non plus
+        QVERIFY(t.heal.brush.mode == Normal);
+        key(Qt::Key_Plus, false); // Remplacer n'est pas un mode
+        QVERIFY(t.heal.brush.mode == Multiply && !t.heal.replace);
+        w.setTool(Tool::PaintBucket);
+        key(Qt::Key_R);
+        QVERIFY(t.bucket.mode == Clear);
+        w.setTool(Tool::Gradient);
+        key(Qt::Key_O);
+        QVERIFY(t.gradient.mode == Overlay);
+        for (const Tool none : {Tool::SpotHealing, Tool::Dodge, Tool::ArtHistoryBrush}) {
+            w.setTool(none);
+            QVERIFY(key(Qt::Key_M));
+        }
+        QVERIFY(blend(0) == Normal);
+        QCOMPARE(s->history().count(), states); // des réglages d'outil
+        w.setTool(Tool::ColorReplacement);
+        key(Qt::Key_S);
+        key(Qt::Key_Plus, false);
+        QVERIFY(blend(0) == Normal);
+        key(Qt::Key_U);
+        QVERIFY(blend(0) == Hue);
+
+        w.setTool(Tool::Move);
+        key(Qt::Key_N);
+        s->addLayer();
+        s->setLayerSelection({0, 1}, 1);
+        const int before = s->history().count();
+        key(Qt::Key_S);
+        QVERIFY(blend(0) == Screen && blend(1) == Screen);
+        QVERIFY(t.tool == Tool::Move); // la lettre ne choisit pas d'outil
+        QCOMPARE(s->history().count(), before + 1); // une étape pour les deux
+        key(Qt::Key_Plus, false);
+        QVERIFY(blend(0) == ColorDodge && blend(1) == ColorDodge);
+        key(Qt::Key_P);
+        key(Qt::Key_Q);
+        key(Qt::Key_R);
+        QVERIFY(blend(1) == ColorDodge);
+        QCOMPARE(s->history().count(), before + 2);
+        // L'Arrière-plan n'a pas de mode, et reste l'Arrière-plan
+        Session* back = w.newDocument(20, 20, true)->session();
+        canvas = w.findChildren<CanvasWidget*>().last();
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>())
+            if (c->session() == back) canvas = c;
+        key(Qt::Key_M);
+        key(Qt::Key_Plus, false);
+        QVERIFY(back->doc().layer(0).background && back->doc().layer(0).blend == Normal);
     }
 
     // Annuler rend les calques choisis juste avant l'étape, non ceux de l'étape d'avant (PhotoCraft #1356)
