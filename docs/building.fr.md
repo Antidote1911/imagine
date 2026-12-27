@@ -61,12 +61,11 @@ Préparez sur `master` un commit intitulé `Release Imagine X.Y.Z`. Mettez à jo
 version dans CMake, le PKGBUILD, le fichier NSIS, les métadonnées AppStream et les notes bilingues
 de `packaging/release-notes.md`. Reportez les travaux livrés dans `todo.md`.
 
-Toutes les deux heures, à la minute 32 des heures impaires UTC, le workflow
-[Publication périodique](https://github.com/Antidote1911/imagine/actions/workflows/release-clock.yml)
-vérifie la dernière version préparée. Il crée l’étiquette `vX.Y.Z` sur ce commit et lance
-[Release](https://github.com/Antidote1911/imagine/actions/workflows/release.yml) pour Linux et
-Windows. Les commits suivants attendent la prochaine version. Une étiquette existante est laissée
-intacte. Si la construction échoue, relancez **Release** sur cette étiquette.
+Poussez-le, puis lancez `tools/tag_release.sh`. Le script vérifie que la version est la même partout,
+pose l’étiquette `vX.Y.Z` sur ce commit et la pousse. L’étiquette démarre
+[Release](https://github.com/Antidote1911/imagine/actions/workflows/release.yml), qui construit et publie
+les paquets Linux et Windows. Les commits suivants attendent la prochaine version. Une étiquette existante
+est laissée intacte. Si la construction échoue, relancez **Release** sur cette étiquette.
 
 ## Comparer la Galerie de filtres
 

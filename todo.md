@@ -948,9 +948,8 @@ est terminée. Les écarts qui restent sont en section 7.
       mémorisation. Comparaison des passes de 195 JPEG avec Photoshop en série 56.
 - [x] JPEG 2000. Lecture des JP2 et des flux J2K, J2C et JPC. Enregistrement JP2 avec
       qualité réglable et profil ICC facultatif en 8 et 16 bits. Contrôles en série 55.
-- [x] Publications dans GitHub Actions. Toutes les deux heures, le workflow vérifie la
-      dernière version préparée sur `master`, contrôle ses numéros de version et lance
-      la construction Linux et Windows si l’étiquette est nouvelle. Voir le
+- [x] Publications dans GitHub Actions. `tools/tag_release.sh` contrôle les numéros de la dernière version préparée sur `master`
+      et pousse son étiquette, qui lance la construction Linux et Windows. Voir le
       [guide de publication](docs/building.fr.md#publier-une-version).
 - [x] JPEG XL. Lecture et écriture des images fixes en 8, 16 et 32 bits flottants, en gris
       ou en RVB, avec transparence et profil ICC. À 100 %, l’image fusionnée est enregistrée

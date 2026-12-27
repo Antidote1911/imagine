@@ -59,12 +59,11 @@ Prepare a commit titled `Release Imagine X.Y.Z` on `master`. Update the version 
 CMake, the PKGBUILD, the NSIS file, the AppStream metadata and the bilingual notes in
 `packaging/release-notes.md`. Record the changes in `todo.md`.
 
-Every two hours, at 32 minutes past odd UTC hours, the
-[release scheduler](https://github.com/Antidote1911/imagine/actions/workflows/release-clock.yml)
-checks the latest prepared version. It tags that commit as `vX.Y.Z` and starts
-[Release](https://github.com/Antidote1911/imagine/actions/workflows/release.yml) for Linux and
-Windows. Later commits wait for the next version. Existing tags are left untouched.
-If the build fails, rerun **Release** on that tag.
+Push it, then run `tools/tag_release.sh`. The script checks that the version matches everywhere, tags
+that commit as `vX.Y.Z` and pushes the tag. The tag starts
+[Release](https://github.com/Antidote1911/imagine/actions/workflows/release.yml), which builds and
+publishes the Linux and Windows packages. Later commits wait for the next version. Existing tags are
+left untouched. If the build fails, rerun **Release** on that tag.
 
 ## Comparing Filter Gallery output
 
