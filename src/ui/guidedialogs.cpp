@@ -12,8 +12,12 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QRadioButton>
+#include <QSettings>
 #include <QSpinBox>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <array>
 
 namespace {
 
@@ -73,7 +77,7 @@ void wireCustom(QDialog* dialog, QComboBox* combo, std::optional<img::Rgba8>& cu
     QObject::connect(combo, &QComboBox::activated, dialog, [=, &custom](int i) {
         if (i != combo->count() - 1) return;
         const QColor start = custom ? QColor(custom->r, custom->g, custom->b) : fallback;
-        const QColor q = ColorPickerDialog::getColor(start, dialog, QObject::tr("Couleur du repère"));
+        const QColor q = ColorPickerDialog::getColor(start, dialog, QObject::tr("Sélecteur de couleurs (couleur des repères)"));
         if (q.isValid()) custom = img::Rgba8{static_cast<uint8_t>(q.red()), static_cast<uint8_t>(q.green()), static_cast<uint8_t>(q.blue()), 255};
     });
 }
@@ -125,8 +129,8 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     auto* root = new QVBoxLayout(&dialog);
     auto* presetRow = new QFormLayout;
     auto* preset = new QComboBox;
-    preset->addItem(QObject::tr("Personnalisé"));
-    preset->setEnabled(false); // les paramètres prédéfinis ne sont pas encore faits
+    preset->setObjectName(QStringLiteral("guidePreset"));
+    preset->addItems({QObject::tr("Personnalisé"), QObject::tr("5 colonnes, 3 lignes"), QObject::tr("8 colonnes"), QObject::tr("12 colonnes")});
     presetRow->addRow(QObject::tr("Paramètre prédéfini :"), preset);
     auto* target = new QComboBox;
     target->addItems({QObject::tr("Zone de travail"), QObject::tr("Plans de travail sélectionnés")});
@@ -178,6 +182,7 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     }
     root->addWidget(marginBox);
     auto* center = new QCheckBox(QObject::tr("Centrer les colonnes"));
+    center->setObjectName(QStringLiteral("centerColumns"));
     auto* clear = new QCheckBox(QObject::tr("Effacer les repères existants"));
     clear->setObjectName(QStringLiteral("clearExisting"));
     auto* showPreview = new QCheckBox(QObject::tr("Aperçu"));
@@ -209,7 +214,45 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
         l.clear = clear->isChecked();
         return l;
     };
-    const auto update = [&] { preview(showPreview->isChecked() ? std::optional(read()) : std::nullopt); };
+    // La disposition validée en dernier revient à l'ouverture, avec son paramètre prédéfini (PhotoCraft 4fd852cdde)
+    const QString key = QStringLiteral("dialogs/guideLayout");
+    const std::array<QDoubleSpinBox*, 8> lengths{colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]};
+    const std::array<QGroupBox*, 3> groups{colBox, rowBox, marginBox};
+    if (const QStringList v = QSettings().value(key).toStringList(); v.size() == 16) {
+        colCount->setValue(v[0].toInt());
+        rowCount->setValue(v[1].toInt());
+        for (size_t i = 0; i < 8; ++i) lengths[i]->setValue(v[qsizetype(i) + 2].toDouble());
+        for (size_t i = 0; i < 3; ++i) groups[i]->setChecked(v[qsizetype(i) + 10].toInt() != 0);
+        center->setChecked(v[13].toInt() != 0);
+        clear->setChecked(v[14].toInt() != 0);
+        preset->setCurrentIndex(std::clamp(v[15].toInt(), 0, 3));
+    }
+    bool applying = false;
+    const auto update = [&] {
+        if (!applying) preview(showPreview->isChecked() ? std::optional(read()) : std::nullopt);
+    };
+    // Un paramètre prédéfini remplit colonnes, lignes et gouttières, sans marge ; tout autre réglage ramène « Personnalisé »
+    QObject::connect(preset, &QComboBox::currentIndexChanged, &dialog, [&](int i) {
+        if (i < 1 || applying) return;
+        applying = true;
+        colBox->setChecked(true);
+        colCount->setValue(i == 1 ? 5 : i == 2 ? 8 : 12);
+        rowBox->setChecked(i == 1);
+        rowCount->setValue(i == 1 ? 3 : 1);
+        for (QDoubleSpinBox* s : lengths) s->setValue(0);
+        colGutter->setValue(i == 1 ? 0 : i == 2 ? 20 : 24);
+        marginBox->setChecked(true);
+        center->setChecked(false);
+        applying = false;
+        update();
+    });
+    const auto custom = [&] {
+        if (!applying) preset->setCurrentIndex(0);
+    };
+    for (QGroupBox* b : groups) QObject::connect(b, &QGroupBox::toggled, &dialog, custom);
+    for (QSpinBox* s : {colCount, rowCount}) QObject::connect(s, &QSpinBox::valueChanged, &dialog, custom);
+    for (QDoubleSpinBox* s : lengths) QObject::connect(s, &QDoubleSpinBox::valueChanged, &dialog, custom);
+    QObject::connect(center, &QCheckBox::toggled, &dialog, custom);
     for (QGroupBox* b : {colBox, rowBox, marginBox}) QObject::connect(b, &QGroupBox::toggled, &dialog, update);
     for (QSpinBox* s : {colCount, rowCount}) QObject::connect(s, &QSpinBox::valueChanged, &dialog, update);
     for (QDoubleSpinBox* s : {colWidth, colGutter, rowHeight, rowGutter, margins[0], margins[1], margins[2], margins[3]})
@@ -219,6 +262,11 @@ std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::funct
     const bool ok = dialog.exec() == QDialog::Accepted;
     preview(std::nullopt);
     if (!ok) return std::nullopt;
+    QStringList kept{QString::number(colCount->value()), QString::number(rowCount->value())};
+    for (const QDoubleSpinBox* s : lengths) kept << QString::number(s->value());
+    for (const QGroupBox* b : groups) kept << QString::number(int(b->isChecked()));
+    kept << QString::number(int(center->isChecked())) << QString::number(int(clear->isChecked())) << QString::number(preset->currentIndex());
+    QSettings().setValue(key, kept);
     return read();
 }
 

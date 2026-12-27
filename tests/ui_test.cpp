@@ -87953,6 +87953,46 @@ private slots:
             }
     }
 
+    // Nouvelle disposition de repères : les paramètres prédéfinis (craft-libs), et le dernier validé qui revient (PhotoCraft 4fd852cdde)
+    void guideLayoutPreset()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("dialogs/guideLayout")); });
+        QSettings().remove(QStringLiteral("dialogs/guideLayout"));
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        Session* s = w.newDocument(400, 300, true)->session();
+        const auto open = [&](const std::function<void(QDialog*, QComboBox*)>& act) {
+            QTimer::singleShot(0, &w, [act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->accept(); });
+                auto* preset = dlg->findChild<QComboBox*>(QStringLiteral("guidePreset"));
+                QVERIFY(preset && preset->isEnabled());
+                act(dlg, preset);
+            });
+            w.command(QStringLiteral("view.newGuideLayout"))->trigger();
+        };
+        open([](QDialog* dlg, QComboBox* preset) {
+            QCOMPARE(preset->currentIndex(), 0);
+            preset->setCurrentIndex(1);
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("rowsCount"))->value(), 3);
+        });
+        QCOMPARE(s->doc().guides.size(), size_t(10)); // 5 colonnes : 6 repères ; 3 lignes : 4
+        open([](QDialog* dlg, QComboBox* preset) {
+            QCOMPARE(preset->currentIndex(), 1);
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("columnsCount"))->value(), 5);
+            preset->setCurrentIndex(3);
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("columnsGutter"))->value(), 24.0);
+            dlg->findChild<QSpinBox*>(QStringLiteral("columnsCount"))->setValue(6);
+            QCOMPARE(preset->currentIndex(), 0); // un réglage à la main
+        });
+        open([](QDialog* dlg, QComboBox* preset) {
+            QCOMPARE(preset->currentIndex(), 0);
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("columnsCount"))->value(), 6);
+        });
+    }
+
     void multichannelTargets()
     {
         // Multicouche : la couche suivante devient la cible, et la seule qui reste ne se cache pas (PhotoCraft #28413, #28414)
