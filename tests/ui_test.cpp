@@ -26960,6 +26960,19 @@ private slots:
         QVERIFY(liga->isEnabled() && liga->isChecked());
         // Métrique proportionnelle cochée et grisée ; Kana et les formes japonaises grisées sans texte japonais (PhotoCraft)
         QAction* proportional = w.command(QStringLiteral("type.openType.proportionalMetrics"));
+        {
+            // Les formes japonaises suivent le séparateur, avant Métrique proportionnelle, Kana et Italiques romains
+            QMenu* menu = nullptr;
+            for (QObject* o : proportional->associatedObjects())
+                if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+            QVERIFY(menu);
+            const QList<QAction*> rows = menu->actions();
+            const qsizetype first = rows.indexOf(w.command(QStringLiteral("type.openType.japanese78")));
+            QVERIFY(first > 0 && rows[first - 1]->isSeparator());
+            QCOMPARE(rows.indexOf(w.command(QStringLiteral("type.openType.japaneseTraditional"))), first + 2);
+            QCOMPARE(rows.indexOf(proportional), first + 3);
+            QCOMPARE(rows.indexOf(w.command(QStringLiteral("type.openType.romanItalics"))), first + 5);
+        }
         QVERIFY(proportional->isChecked() && !proportional->isEnabled());
         for (const char* id : {"type.openType.kana", "type.openType.romanItalics", "type.openType.japanese78"})
             QVERIFY2(!w.command(QLatin1String(id))->isEnabled() && !w.command(QLatin1String(id))->isChecked(), id);

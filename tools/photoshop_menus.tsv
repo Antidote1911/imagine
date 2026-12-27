@@ -542,13 +542,13 @@ Type/OpenType	Ornaments		type.openType.ornaments
 Type/OpenType	Ordinals		type.openType.ordinals
 Type/OpenType	Fractions		type.openType.fractions
 Type/OpenType	Justification Alternates		type.openType.justificationAlternates
-Type/OpenType	Proportional Metrics		type.openType.proportionalMetrics
-Type/OpenType	Kana		type.openType.kana
-Type/OpenType	Roman Italics		type.openType.romanItalics
 Type/OpenType	---		---
 Type/OpenType	Japanese 78		type.openType.japanese78
 Type/OpenType	Japanese Expert		type.openType.japaneseExpert
 Type/OpenType	Japanese Traditional		type.openType.japaneseTraditional
+Type/OpenType	Proportional Metrics		type.openType.proportionalMetrics
+Type/OpenType	Kana		type.openType.kana
+Type/OpenType	Roman Italics		type.openType.romanItalics
 Type/OpenType/Numerals	Default		type.openType.numerals.default
 Type/OpenType/Numerals	Lining		type.openType.numerals.lining
 Type/OpenType/Numerals	Oldstyle		type.openType.numerals.oldstyle
