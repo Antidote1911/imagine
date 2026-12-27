@@ -1093,7 +1093,7 @@ private:
     void paintSelectionTint(QPainter& p, const QRect& exposed);
     bool shapeAltPicks(QPointF pos, Qt::KeyboardModifiers mods) const;
     bool pickFill_ = false;        // Alt avec un outil de forme : la couleur prélevée va aussi au Fond de l'outil
-    void pickStart(QPointF pos, Qt::KeyboardModifiers mods);
+    void pickStart(QPointF pos);
     CanvasWidget* viewUnder(QPointF at) const; // une autre vue, au-dessus de celle-ci au point at de la vue
     void paintSamplingRing(QPainter& p) const;
     bool pickOther_ = false;       // la Pipette, glissée, est au-dessus d'une autre vue

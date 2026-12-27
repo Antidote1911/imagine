@@ -5317,7 +5317,7 @@ private slots:
         QDir(dir).removeRecursively();
     }
 
-    // L'anneau d'échantillonnage, Alt suivi pendant le glisser, et la couleur d'une autre vue (PhotoCraft #27098, #28260,
+    // L'anneau d'échantillonnage, Alt pris à l'appui, et la couleur d'une autre vue (PhotoCraft #27098, #28260,
     // #27171, #27174)
     void eyedropperRing()
     {
@@ -5352,12 +5352,22 @@ private slots:
         QCOMPARE(at(0, -80), QColor(200, 0, 0));
         QCOMPARE(at(0, 80), QColor(1, 2, 3));
         QCOMPARE(at(97, 0), QColor(127, 127, 127));
-        // Alt pendant le glisser : l'arrière-plan
+        // Alt compte à l'appui, pour tout le glisser : pris ou lâché ensuite, il ne change rien (PhotoCraft #32940)
         move(red, red->mapToGlobal(c + QPoint(5, 0)), Qt::AltModifier);
-        QCOMPARE(w.tools().background, QColor(200, 0, 0));
-        QCOMPARE(red->samplingRing()->before, QColor(4, 5, 6));
+        QCOMPARE(w.tools().background, QColor(4, 5, 6));
+        QCOMPARE(red->samplingRing()->before, QColor(1, 2, 3));
         QTest::mouseRelease(red, Qt::LeftButton, Qt::AltModifier, c + QPoint(5, 0));
         QVERIFY(!red->samplingRing());
+        w.tools().foreground = QColor(1, 2, 3);
+        QTest::mousePress(red, Qt::LeftButton, Qt::AltModifier, c);
+        QCOMPARE(w.tools().background, QColor(200, 0, 0));
+        w.tools().background = QColor(4, 5, 6);
+        move(red, red->mapToGlobal(c + QPoint(5, 0)), {});
+        QCOMPARE(w.tools().background, QColor(200, 0, 0));
+        QCOMPARE(w.tools().foreground, QColor(1, 2, 3));
+        QCOMPARE(red->samplingRing()->before, QColor(4, 5, 6));
+        QTest::mouseRelease(red, Qt::LeftButton, {}, c + QPoint(5, 0));
+        QTest::keyRelease(red, Qt::Key_Alt);
         // Sans la case : plus d'anneau
         box->setChecked(false);
         QTest::mousePress(red, Qt::LeftButton, {}, c);

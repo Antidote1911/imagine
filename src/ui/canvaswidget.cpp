@@ -4107,7 +4107,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         pickBefore_ = {tools_->foreground, tools_->background};
         picked_ = {};
         drag_ = Drag::Pick;
-        pickStart(pos, mods);
+        pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // jugé à l'appui, pour tout le geste (PhotoCraft #32940)
+        pickStart(pos);
         if (eyedropperHeld()) emit hoverChanged(toDoc(pos)); // les couleurs du panneau Infos se vident dès l'appui
         return;
     }
@@ -6054,13 +6055,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         // Pipette : au-delà du bord, chaque mouvement fait défiler d'un pas, sans minuterie (PhotoCraft) ; au-dessus d'une
         // autre vue, elle en prend la couleur, et celle-ci ne défile pas (#27171)
         const QPointF at = viewRotation().map(pos);
-        if (tools_->tool == Tool::Eyedropper && !(mods & Qt::AltModifier) && viewUnder(at)) {
-            pickStart(pos, mods);
+        if (tools_->tool == Tool::Eyedropper && !pickBackground_ && viewUnder(at)) {
+            pickStart(pos);
             break;
         }
         const auto axis = [](double v, double hi) { return v < 0 ? -std::clamp(-v / 2, 1.0, 32.0) : v > hi ? std::clamp((v - hi) / 2, 1.0, 32.0) : 0.0; };
         if (scrollInside(QPointF(axis(at.x(), width()), axis(at.y(), height())))) pos = unrotate(at);
-        pickStart(pos, mods);
+        pickStart(pos);
         break;
     }
     case Drag::Marquee: {
@@ -9442,10 +9443,9 @@ CanvasWidget* CanvasWidget::viewUnder(QPointF at) const
     return nullptr;
 }
 
-// Un prélèvement du geste en cours. Alt compte à chaque fois : il envoie la couleur à l'arrière-plan (PhotoCraft #27098)
-void CanvasWidget::pickStart(QPointF pos, Qt::KeyboardModifiers mods)
+// Un prélèvement du geste en cours, vers le premier plan ou, Alt enfoncé à l'appui, l'arrière-plan
+void CanvasWidget::pickStart(QPointF pos)
 {
-    pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier);
     pickAt_ = viewRotation().map(pos);
     CanvasWidget* other = tools_->tool == Tool::Eyedropper && !pickBackground_ ? viewUnder(pickAt_) : nullptr;
     pickOther_ = other != nullptr;
