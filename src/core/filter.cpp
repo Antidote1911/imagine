@@ -3827,6 +3827,110 @@ void exposure(float acc[4], int steps, const Strobe& strobe, const Sample& at)
     for (int c = 0; c < 4; ++c) acc[c] = acc[c] * (1 - strength) + lit[c] / static_cast<float>(count) * strength;
 }
 
+// Les longs arcs d'une rotation : les pixels à la même distance du centre tournent sur le même anneau, et une somme courante
+// le long de cet anneau donne à chacun la moyenne de son arc, si long soit-il (PhotoCraft #32081)
+struct SpinEllipse {
+    float cx, cy, rx, ry, sa, ca, turnX, turnY; // rayons en pixels ; point de rotation en parts des rayons
+    float longRadius() const { return std::max(rx, ry); }
+    float rings() const { return 2 * longRadius(); } // deux par pixel, du centre au bord
+    std::array<float, 2> place(float u, float v) const
+    {
+        const float lu = (u + turnX) * rx, lv = (v + turnY) * ry;
+        return {cx + lu * ca - lv * sa, cy + lu * sa + lv * ca};
+    }
+};
+
+struct SpinFar {
+    size_t pixel;
+    float direction; // depuis le point de rotation, de -pi à pi
+    uint32_t ring;   // l'anneau juste en deçà
+    float between;   // et la part du chemin vers le suivant
+    auto part() const { return std::pair(direction < 0, ring); } // dans une moitié d'ellipse, les directions ne sautent pas
+};
+
+class SpinRing {
+public:
+    void walk(const FloatImage& src, int w, int h, uint32_t number, const SpinEllipse& ellipse, double turn, std::array<float, 2> range)
+    {
+        static constexpr double kTau = 6.283185307179586, kMost = 4096; // jamais plus d'échantillons par arc
+        const double distance = number / static_cast<double>(ellipse.rings());
+        // Un nombre entier sur le tour, pour que chaque carreau lise les mêmes points
+        const double around = std::min(kTau * distance * ellipse.longRadius(), kMost * kTau / turn);
+        density_ = std::max(std::ceil(around), 8.0) / kTau;
+        arc_ = turn * density_;
+        start_ = std::floor(range[0] * density_ - arc_ / 2);
+        const auto count = static_cast<size_t>(std::max(std::ceil(range[1] * density_ + arc_ / 2 - start_), 1.0));
+        const double stepSin = std::sin(1 / density_), stepCos = std::cos(1 / density_), first = (start_ + 0.5) / density_;
+        double s = std::sin(first), c = std::cos(first);
+        std::array<double, 4> sum{};
+        sums_.assign(1, sum);
+        sums_.reserve(count + 1);
+        for (size_t i = 0; i < count; ++i) {
+            const auto at = ellipse.place(static_cast<float>(distance * c), static_cast<float>(distance * s));
+            float sample[4] = {};
+            addSamplePremul(src, w, h, at[0], at[1], sample);
+            for (size_t k = 0; k < 4; ++k) sum[k] += sample[k];
+            sums_.push_back(sum);
+            const double next = s * stepCos + c * stepSin;
+            c = c * stepCos - s * stepSin;
+            s = next;
+        }
+    }
+
+    std::array<double, 4> average(float direction) const
+    {
+        const double from = direction * density_ - arc_ / 2 - start_;
+        std::array<double, 4> before = upTo(from), all = upTo(from + arc_);
+        for (size_t k = 0; k < 4; ++k) all[k] = (all[k] - before[k]) / arc_;
+        return all;
+    }
+
+private:
+    std::array<double, 4> upTo(double count) const // la somme des count premiers échantillons, le dernier en partie
+    {
+        const size_t whole = std::min(static_cast<size_t>(std::max(count, 0.0)), sums_.size() - 2);
+        const double part = count - static_cast<double>(whole);
+        std::array<double, 4> sum = sums_[whole];
+        for (size_t k = 0; k < 4; ++k) sum[k] += (sums_[whole + 1][k] - sum[k]) * part;
+        return sum;
+    }
+
+    double density_ = 0, start_ = 0, arc_ = 0; // échantillons par radian ; où commence le premier ; l'arc d'un pixel, en échantillons
+    std::vector<std::array<double, 4>> sums_;
+};
+
+// La moyenne prémultipliée de chaque pixel de far le long d'un arc de turn radians, dans out[pixel]
+void spinAverages(const FloatImage& src, int w, int h, std::vector<SpinFar>& far, const SpinEllipse& ellipse, float turn, std::vector<std::array<float, 4>>& out)
+{
+    std::ranges::sort(far, [](const SpinFar& a, const SpinFar& b) { return a.part() < b.part(); });
+    const auto endOf = [&](size_t from) {
+        size_t to = from;
+        while (to < far.size() && far[to].part() == far[from].part()) ++to;
+        return to;
+    };
+    const auto widen = [&](std::array<float, 2> range, size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) range = {std::min(range[0], far[i].direction), std::max(range[1], far[i].direction)};
+        return range;
+    };
+    static constexpr std::array<float, 2> kNone{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+    SpinRing inner, outer;
+    std::optional<std::pair<bool, uint32_t>> ready;
+    for (size_t from = 0, to = 0; from < far.size(); from = to) {
+        to = endOf(from);
+        const auto part = far[from].part();
+        std::array<float, 2> range = widen(kNone, from, to);
+        if (ready == part) std::swap(inner, outer);
+        else inner.walk(src, w, h, part.second, ellipse, turn, range);
+        ready = std::pair(part.first, part.second + 1);
+        if (to < far.size() && far[to].part() == *ready) range = widen(range, to, endOf(to)); // les suivants lisent aussi cet anneau
+        outer.walk(src, w, h, part.second + 1, ellipse, turn, range);
+        for (size_t i = from; i < to; ++i) {
+            const std::array<double, 4> in = inner.average(far[i].direction), beyond = outer.average(far[i].direction);
+            for (size_t k = 0; k < 4; ++k) out[far[i].pixel][k] = static_cast<float>(in[k] + (beyond[k] - in[k]) * far[i].between);
+        }
+    }
+}
+
 } // namespace
 
 void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas, GalleryTrace* trace, const Strobe& strobe)
@@ -3842,6 +3946,10 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
         float cx, cy, sa, ca, theta, flash;
         std::vector<Turns> steady, lit;
     };
+    struct Located {
+        size_t pin;
+        float tu, tv, rpx, e; // depuis le point de rotation, en parts des rayons ; ce rayon en pixels ; place dans l'ellipse
+    };
     static constexpr int kMostSteps = 64;
     std::vector<Prepared> prep;
     for (const SpinPin& p : pins) {
@@ -3855,7 +3963,7 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
         q.steady.resize(kMostSteps + 1);
         if (strength < 1)
             for (int m = 2; m <= kMostSteps; ++m)
-                for (int j = 0; j < m; ++j) turn(q.steady[static_cast<size_t>(m)], static_cast<float>(j) / static_cast<float>(m - 1) - 0.5f);
+                for (int j = 0; j < m; ++j) turn(q.steady[static_cast<size_t>(m)], (static_cast<float>(j) + 0.5f) / static_cast<float>(m) - 0.5f);
         q.lit.resize(static_cast<size_t>(mostPer) + 1);
         const float part = theta > 0 ? q.flash / theta : 0; // la part du mouvement que dure chaque flash
         if (strength > 0)
@@ -3868,6 +3976,10 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
         prep.push_back(std::move(q));
     }
     const FloatImage src = px;
+    std::vector<SpinEllipse> ellipses;
+    for (size_t n = 0; n < pins.size(); ++n)
+        ellipses.push_back({prep[n].cx, prep[n].cy, std::max(pins[n].radiusX, 1e-3f) * ss, std::max(pins[n].radiusY, 1e-3f) * ss, prep[n].sa, prep[n].ca, pins[n].turnX, pins[n].turnY});
+    static constexpr float kLongArc = 32; // pixels, au-delà desquels 64 échantillons laisseraient des trous
     // Un pixel lit des points éloignés les uns des autres, ses voisins presque les mêmes : un carré de pixels avance d'un
     // échantillon à la fois, et les lectures se suivent en mémoire
     struct Moving {
@@ -3876,31 +3988,43 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
         size_t steps, per;
         float acc[4], lit[4];
     };
-    static constexpr int kTile = 32, kTiles = 8;
-    const auto square = [&](int left, int top, std::vector<Moving>& moving) {
+    const auto locate = [&](int x, int y) -> std::optional<Located> {
+        const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
+        for (size_t n = 0; n < pins.size(); ++n) {
+            const SpinPin& p = pins[n];
+            const Prepared& q = prep[n];
+            const float dx = fx - q.cx, dy = fy - q.cy;
+            const float u = (dx * q.ca + dy * q.sa) / ellipses[n].rx, v = (-dx * q.sa + dy * q.ca) / ellipses[n].ry;
+            const float e = std::sqrt(u * u + v * v);
+            if (!std::isfinite(e) || e >= 1) continue;
+            const float tu = u - p.turnX, tv = v - p.turnY;
+            return Located{n, tu, tv, std::max(std::sqrt(tu * tu + tv * tv) * std::max(p.radiusX, p.radiusY) * ss, 0.0f), e};
+        }
+        return std::nullopt;
+    };
+    const auto isLong = [&](const Located& at) {
+        return strength < 1 && prep[at.pin].theta * at.rpx > kLongArc && ellipses[at.pin].longRadius() < 2 * static_cast<float>(w + h);
+    };
+    static constexpr int kTile = 32, kBlock = 256;
+    using Arcs = std::vector<std::array<float, 4>>; // la moyenne des longs arcs d'un bloc
+    const auto inBlock = [](int x, int y) { return static_cast<size_t>(y % kBlock) * kBlock + static_cast<size_t>(x % kBlock); };
+    const auto square = [&](int left, int top, std::vector<Moving>& moving, const Arcs& arcs) {
         moving.clear();
         size_t steps = 0, lights = 0;
         for (int y = top; y < std::min(top + kTile, h); ++y)
             for (int x = left; x < std::min(left + kTile, w); ++x) {
-                const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
-                for (size_t n = 0; n < pins.size(); ++n) {
-                    const SpinPin& p = pins[n];
-                    const Prepared& q = prep[n];
-                    const float dx = fx - q.cx, dy = fy - q.cy;
-                    const float u = (dx * q.ca + dy * q.sa) / (std::max(p.radiusX, 1e-3f) * ss), v = (-dx * q.sa + dy * q.ca) / (std::max(p.radiusY, 1e-3f) * ss);
-                    const float e = std::sqrt(u * u + v * v);
-                    if (!std::isfinite(e) || e >= 1) continue;
-                    const float tu = u - p.turnX, tv = v - p.turnY; // depuis le point de rotation
-                    const float rpx = std::max(std::sqrt(tu * tu + tv * tv) * std::max(p.radiusX, p.radiusY) * ss, 0.0f);
-                    // Environ 2 px entre échantillons le long de l'arc
-                    const int m = std::clamp(static_cast<int>(std::ceil(q.theta * rpx / 2)), 2, kMostSteps);
-                    const int per = std::clamp(static_cast<int>(std::ceil(q.flash * rpx / 2)) + 1, 1, mostPer);
-                    moving.push_back({static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x), n, tu, tv, rpx, 1 - smoothstep(0.85f, 1, e),
-                                      static_cast<size_t>(m), static_cast<size_t>(per), {}, {}});
-                    if (strength < 1) steps = std::max(steps, static_cast<size_t>(m));
-                    if (strength > 0) lights = std::max(lights, static_cast<size_t>(per) * static_cast<size_t>(count));
-                    break;
-                }
+                const auto at = locate(x, y);
+                if (!at) continue;
+                const Prepared& q = prep[at->pin];
+                // Au plus un demi-pixel entre échantillons le long de l'arc ; un long arc a déjà sa moyenne
+                const bool isFar = isLong(*at);
+                const int m = isFar ? 0 : std::clamp(static_cast<int>(std::ceil(std::min(q.theta * at->rpx, kLongArc) * 2)), 2, kMostSteps);
+                const int per = std::clamp(static_cast<int>(std::ceil(q.flash * at->rpx / 2)) + 1, 1, mostPer);
+                moving.push_back({static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x), at->pin, at->tu, at->tv, at->rpx, 1 - smoothstep(0.85f, 1, at->e),
+                                  static_cast<size_t>(m), static_cast<size_t>(per), {}, {}});
+                if (isFar) std::ranges::copy(arcs[inBlock(x, y)], moving.back().acc);
+                if (strength < 1) steps = std::max(steps, static_cast<size_t>(m));
+                if (strength > 0) lights = std::max(lights, static_cast<size_t>(per) * static_cast<size_t>(count));
             }
         // Rangés par longueur d'arc, les pixels d'un même nombre d'échantillons se suivent et tournent ensemble
         std::ranges::sort(moving, [](const Moving& a, const Moving& b) { return a.pin != b.pin ? a.pin < b.pin : a.rpx != b.rpx ? a.rpx < b.rpx : a.pixel < b.pixel; });
@@ -3927,7 +4051,7 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
         advance(steps, [&](const Moving& o) -> const Turns& { return prep[o.pin].steady[o.steps]; }, &Moving::acc);
         advance(lights, [&](const Moving& o) -> const Turns& { return prep[o.pin].lit[o.per]; }, &Moving::lit);
         for (Moving& o : moving) {
-            if (strength < 1)
+            if (strength < 1 && o.steps > 0)
                 for (float& c : o.acc) c /= static_cast<float>(o.steps);
             if (strength > 0)
                 for (int c = 0; c < 4; ++c) o.acc[c] = o.acc[c] * (1 - strength) + o.lit[c] / static_cast<float>(prep[o.pin].lit[o.per].size()) * strength;
@@ -3937,11 +4061,26 @@ void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Re
             if (trace) trace->add(o.pixel, 1 - o.keep, o.keep * prep[o.pin].theta * o.rpx / 4);
         }
     };
-    const int across = (w + kTile * kTiles - 1) / (kTile * kTiles), down = (h + kTile - 1) / kTile;
+    const int across = (w + kBlock - 1) / kBlock, down = (h + kBlock - 1) / kBlock;
     parallelFor(static_cast<size_t>(across) * static_cast<size_t>(down), [&](size_t i) {
+        const int left = static_cast<int>(i % static_cast<size_t>(across)) * kBlock, top = static_cast<int>(i / static_cast<size_t>(across)) * kBlock;
+        const int right = std::min(left + kBlock, w), bottom = std::min(top + kBlock, h);
+        std::vector<std::vector<SpinFar>> far(pins.size());
+        Arcs arcs;
+        for (int y = top; y < bottom; ++y)
+            for (int x = left; x < right; ++x)
+                if (const auto at = locate(x, y); at && isLong(*at)) {
+                    const float ring = std::sqrt(at->tu * at->tu + at->tv * at->tv) * ellipses[at->pin].rings(), whole = std::floor(ring);
+                    far[at->pin].push_back({inBlock(x, y), std::atan2(at->tv, at->tu), static_cast<uint32_t>(whole), ring - whole});
+                }
+        for (size_t n = 0; n < far.size(); ++n) {
+            if (far[n].empty()) continue;
+            arcs.resize(static_cast<size_t>(kBlock) * kBlock);
+            spinAverages(src, w, h, far[n], ellipses[n], prep[n].theta, arcs);
+        }
         std::vector<Moving> moving;
-        const int left = static_cast<int>(i % static_cast<size_t>(across)) * kTile * kTiles, top = static_cast<int>(i / static_cast<size_t>(across)) * kTile;
-        for (int x = left; x < std::min(left + kTile * kTiles, w); x += kTile) square(x, top, moving);
+        for (int y = top; y < bottom; y += kTile)
+            for (int x = left; x < right; x += kTile) square(x, y, moving, arcs);
     });
 }
 

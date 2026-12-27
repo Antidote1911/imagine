@@ -45949,6 +45949,79 @@ void testMinMaxTransparency()
     CHECK(count(grown, {0, 0, 40, 40}, red) == 32 * 32 && count(grown, {41, 5, 8, 10}, green) == 9);
     CHECK(count(grown, {0, 0, w, h}, {0, 0, 0, 255}) == 9 && count(grown, {0, 0, w, h}, {0, 0, 255, 128}) == 32 * 32 - 9);
 }
+
+// Flou de rotation : chaque pixel prend la moyenne égale de tout son arc, si long soit-il (PhotoCraft #32081)
+void testSpinBlurEvenArc()
+{
+    // Un seul point clair, loin du centre : son arc n'a pas de trous et reste aussi large que lui
+    {
+        constexpr int w = 1000, h = 750;
+        img::FloatImage px = greyLevels(w, h, [](int x, int y) { return x >= 748 && x < 753 && y >= 373 && y < 378 ? 255 : 0; });
+        img::SpinPin pin;
+        pin.radiusX = pin.radiusY = 0.5f;
+        pin.blurAngle = 90;
+        img::spinBlur(px, w, h, {pin});
+        float low = 1, high = 0, beside = 0;
+        int seen = 0;
+        for (int y = 470; y < 520; ++y)
+            for (int x = 690; x < 740; ++x) {
+                const float away = std::abs(std::hypot(static_cast<float>(x) + 0.5f - 500, static_cast<float>(y) + 0.5f - 375) - 250.5f), v = px[static_cast<size_t>(y * w + x) * 4];
+                if (away < 1) low = std::min(low, v), high = std::max(high, v), ++seen;
+                else if (away > 5) beside = std::max(beside, v);
+            }
+        CHECK(seen > 50 && low > 0.8f * high && beside == 0);
+    }
+    // Une ellipse tournée, à cheval sur le bord d'un calque en partie transparent, contre la moyenne de mille places
+    constexpr int w = 240, h = 180;
+    img::FloatImage src(w * h * 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+            const std::array<float, 4> v{std::sin(fx / 9), std::sin(fy / 7), std::sin((fx + fy) / 11), std::cos((fx - fy) / 13)};
+            for (size_t c = 0; c < 4; ++c) src[static_cast<size_t>(y * w + x) * 4 + c] = 0.6f + 0.35f * v[c];
+        }
+    img::SpinPin pin{0.35f, 0.4f, 0.8f, 0.3f, 25, 70, 0, 0};
+    for (const float turn : {0.0f, 0.4f}) {
+        pin.turnX = turn;
+        img::FloatImage px = src;
+        img::spinBlur(px, w, h, {pin});
+        const float a = pin.angle * std::numbers::pi_v<float> / 180, sa = std::sin(a), ca = std::cos(a), cx = 0.35f * w, cy = 0.4f * h, rx = 0.8f * h, ry = 0.3f * h;
+        int checked = 0;
+        for (int y = 0; y < h; y += 5)
+            for (int x = 0; x < w; x += 5) {
+                const float dx = static_cast<float>(x) + 0.5f - cx, dy = static_cast<float>(y) + 0.5f - cy, u = (dx * ca + dy * sa) / rx, v = (dy * ca - dx * sa) / ry;
+                if (std::hypot(u, v) > 0.85f) continue; // le flou s'estompe au-delà
+                std::array<double, 4> sum{};
+                for (int i = 0; i < 1000; ++i) {
+                    const float t = ((static_cast<float>(i) + 0.5f) / 1000 - 0.5f) * pin.blurAngle * std::numbers::pi_v<float> / 180, s = std::sin(t), c = std::cos(t);
+                    const float lu = (turn + (u - turn) * c - v * s) * rx, lv = ((u - turn) * s + v * c) * ry;
+                    const float sx = std::clamp(cx + lu * ca - lv * sa - 0.5f, 0.0f, w - 1.0f), sy = std::clamp(cy + lu * sa + lv * ca - 0.5f, 0.0f, h - 1.0f);
+                    const int x0 = std::min(static_cast<int>(sx), w - 2), y0 = std::min(static_cast<int>(sy), h - 2);
+                    const float ax = sx - static_cast<float>(x0), ay = sy - static_cast<float>(y0);
+                    for (const auto& [ox, oy, k] : {std::tuple{0, 0, (1 - ax) * (1 - ay)}, std::tuple{1, 0, ax * (1 - ay)}, std::tuple{0, 1, (1 - ax) * ay}, std::tuple{1, 1, ax * ay}}) {
+                        const float* p = &src[static_cast<size_t>((y0 + oy) * w + x0 + ox) * 4];
+                        for (size_t n = 0; n < 3; ++n) sum[n] += p[n] * p[3] * k;
+                        sum[3] += p[3] * k;
+                    }
+                }
+                const float* got = &px[static_cast<size_t>(y * w + x) * 4];
+                for (size_t n = 0; n < 3; ++n) CHECK(std::abs(got[n] - sum[n] / sum[3]) < 2.0 / 255);
+                CHECK(std::abs(got[3] - sum[3] / 1000) < 2.0 / 255);
+                ++checked;
+            }
+        CHECK(checked > 400);
+    }
+    // Un aplat ne change dans aucune rotation
+    for (const auto& [rx, ry, angle] : {std::tuple{1.0f, 1.0f, 360.0f}, std::tuple{1.0f, 0.01f, 360.0f}, std::tuple{0.3f, 1e6f, 90.0f}, std::tuple{1e30f, 1e30f, 15.0f}, std::tuple{0.4f, 0.4f, 0.01f}}) {
+        img::FloatImage px(90 * 70 * 4);
+        for (size_t i = 0; i < px.size(); ++i) px[i] = std::array{0.25f, 0.5f, 0.75f, 0.6f}[i % 4];
+        const img::FloatImage before = px;
+        img::SpinPin flat;
+        flat.radiusX = rx, flat.radiusY = ry, flat.blurAngle = angle;
+        img::spinBlur(px, 90, 70, {flat});
+        for (size_t i = 0; i < px.size(); ++i) CHECK(std::abs(px[i] - before[i]) < 1e-4f);
+    }
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53956,6 +54029,7 @@ static void testFrequencySeparation()
     X(testWaveMeasured) \
     X(testCloudsTiling) \
     X(testMinMaxTransparency) \
+    X(testSpinBlurEvenArc) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \
