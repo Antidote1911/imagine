@@ -7732,6 +7732,26 @@ private slots:
         QCOMPARE(size->value(), 40);
         QCOMPARE(size->singleStep(), 6);
         QCOMPARE(grid->selectionModel(), patterns->selectionModel());
+        // Sous les motifs, un clic droit n'ouvre aucun menu (PhotoCraft #31575)
+        {
+            const auto opens = [&](QAbstractItemView* view, QPoint p) {
+                bool menu = false;
+                QTimer::singleShot(0, &panel, [&] {
+                    if (QWidget* m = QApplication::activePopupWidget()) menu = true, m->close();
+                });
+                emit view->customContextMenuRequested(p);
+                QApplication::processEvents();
+                return menu;
+            };
+            patterns->collapseAll();
+            QApplication::processEvents();
+            QVERIFY(!grid->indexAt({5, grid->viewport()->height() - 2}).isValid());
+            QVERIFY(!opens(grid, {5, grid->viewport()->height() - 2}));
+            QVERIFY(!opens(patterns, {5, patterns->viewport()->height() - 2}));
+            QVERIFY(opens(grid, grid->visualRect(grid->model()->index(0, 0)).center()));
+            patterns->expandAll();
+            QApplication::processEvents();
+        }
         const auto group = grid->model()->index(0, 0);
         const auto first = grid->model()->index(0, 0, group);
         const auto second = grid->model()->index(1, 0, group);

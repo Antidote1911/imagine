@@ -272,6 +272,7 @@ PresetPanel::PresetPanel(QTreeWidget* list, bool gradients) : list_(list)
     grid->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(grid, &QWidget::customContextMenuRequested, this, [=, this](QPoint at) {
         const auto idx = grid->indexAt(at);
+        if (!idx.isValid() && !qobject_cast<GradientPicker*>(list_)) return; // sous les motifs : aucun menu (PhotoCraft #31575)
         if (idx.isValid() && !grid->selectionModel()->isSelected(idx)) grid->setCurrentIndex(idx);
         QMenu menu(this);
         fillMenu(menu);

@@ -116,7 +116,9 @@ void PatternPicker::enableLibraryActions()
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
-        if (auto* item = itemAt(at); item && item->parent() && !item->isSelected()) setCurrentItem(item);
+        auto* item = itemAt(at);
+        if (!item) return; // sous les motifs : aucun menu (PhotoCraft #31575)
+        if (item->parent() && !item->isSelected()) setCurrentItem(item);
         QMenu menu(this);
         fillMenu(menu);
         menu.exec(viewport()->mapToGlobal(at));
