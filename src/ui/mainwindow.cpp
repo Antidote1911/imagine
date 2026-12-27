@@ -18892,14 +18892,19 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
                      if (pointed < 0 || current()) pathAction(PathsPanel::Action::Selection, true, subs);
                  }, has});
     v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
-    const bool one = pointed >= 0 || subs.size() == 1;
-    v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
-                 [this, subs, pointed, current] {
-                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Fill, true, subs);
+    // Ajout de point d'ancrage : Remplir et Contourner prennent les sous-tracés dont un point est choisi (PhotoCraft #33081)
+    std::vector<int> painted = subs;
+    if (tool == Tool::AddAnchorPoint && canvas->penSubpath() < 0 && s->editedPath() == target)
+        for (const auto& [si, ki] : canvas->pathSelection())
+            if (painted.empty() || painted.back() != si) painted.push_back(si);
+    const bool one = pointed >= 0 || painted.size() == 1;
+    v.push_back({QString(), painted.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
+                 [this, painted, pointed, current] {
+                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Fill, true, painted);
                  }, has && pixels});
-    v.push_back({QString(), subs.empty() ? tr("Contourner le tracé…") : one ? tr("Contourner le sous-tracé…") : tr("Contourner les sous-tracés…"),
-                 [this, subs, pointed, current] {
-                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Stroke, true, subs);
+    v.push_back({QString(), painted.empty() ? tr("Contourner le tracé…") : one ? tr("Contourner le sous-tracé…") : tr("Contourner les sous-tracés…"),
+                 [this, painted, pointed, current] {
+                     if (pointed < 0 || current()) pathAction(PathsPanel::Action::Stroke, true, painted);
                  }, has && pixels});
     v.push_back({});
     // Tracé de détourage… : sur un tracé enregistré, ou avec la Sélection de tracé (PhotoCraft)

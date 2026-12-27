@@ -19018,6 +19018,33 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Ajout de point d'ancrage : Remplir et Contourner prennent le sous-tracé du point choisi (PhotoCraft #33081)
+    void addAnchorPaintsSubpath()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(320, 220, true);
+        Session* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = img::rectShape(20, 40, 60, 60).subpaths;
+        s->pathAt(0)->subpaths.push_back(img::rectShape(160, 40, 60, 60).subpaths[0]);
+        s->pathEdited(QStringLiteral("Tracé"));
+        const auto has = [&](const QString& label) {
+            return std::ranges::any_of(w.canvasContextItems({280, 180}), [&](const auto& it) { return it.label == label; });
+        };
+        w.setTool(Tool::AddAnchorPoint);
+        QVERIFY(has(QStringLiteral("Remplir le tracé…")));
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({50, 40}).toPoint());
+        QCOMPARE(s->pathAt(0)->subpaths[0].knots.size(), size_t(5));
+        QVERIFY(!c->pathSelection().empty());
+        QVERIFY(has(QStringLiteral("Remplir le sous-tracé…")) && has(QStringLiteral("Contourner le sous-tracé…")));
+        s->setUnsaved(false);
+    }
+
     // Menu du clic droit de la Sélection directe (PhotoCraft #13210, #25563) : un segment, un point montré, un point caché
     // et l'image vide
     void directSelectionPointRows()
