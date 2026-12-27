@@ -9,7 +9,8 @@ struct RulerTicks {
     double step = 1;
     int parts = 10;
 };
-RulerTicks rulerTicks(int unit, double screenPerUnit);
+// `digits` : règle de gauche, qui empile les chiffres d'un nombre ; ceux de la partie entière du plus long (0 : en haut)
+RulerTicks rulerTicks(int unit, double screenPerUnit, int digits = 0);
 
 struct ViewExtras {
     bool rulers = false, guides = true, grid = false, lockGuides = false;

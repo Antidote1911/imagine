@@ -41419,6 +41419,33 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Règle de gauche : ses nombres, écrits de haut en bas, tiennent entre deux graduations (PhotoCraft #26874)
+    void leftRulerRoom()
+    {
+        MainWindow w;
+        w.resize(1200, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(64, 30000, true);
+        ViewExtras extras = canvas->extras();
+        extras.rulers = true;
+        extras.prefs.rulerUnit = 0;
+        canvas->setExtras(extras);
+        for (const double zoom : {0.1, 0.45, 0.9, 1.0, 4.5}) {
+            canvas->zoomTo(zoom, QPointF(canvas->rect().center()));
+            QApplication::processEvents();
+            const QImage shot = canvas->grab().toImage();
+            const double ratio = shot.devicePixelRatio();
+            // Une graduation chiffrée va jusqu'au bord de la vue : sa ligne en éclaire la première colonne, moins que le trait du
+            // pointeur
+            std::vector<int> at;
+            for (int y = 17; y < canvas->height() - 17; ++y)
+                if (const int light = shot.pixelColor(0, qRound(y * ratio)).lightness(); light > 110 && light < 200) at.push_back(y);
+            QVERIFY(at.size() > 2);
+            for (size_t i = 1; i < at.size(); ++i) QVERIFY2(at[i] - at[i - 1] >= 48, qPrintable(QStringLiteral("%1 : %2").arg(zoom).arg(at[i] - at[i - 1])));
+        }
+    }
+
     void pixelArtPreview()
     {
         MainWindow w;

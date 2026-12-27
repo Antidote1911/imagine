@@ -840,6 +840,7 @@ private:
     bool takesBlendKey(const QKeyEvent& e) const; // les touches de mode de la Goutte d'eau
     bool blendKey(const QKeyEvent* e);
     QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
+    RulerTicks shownTicks(bool top) const;
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin
     int guideAt(QPointF pos) const;
     bool guidePress(QPointF pos, Qt::KeyboardModifiers mods);
