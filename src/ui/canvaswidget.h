@@ -2037,7 +2037,7 @@ private:
     void commitFreeform(img::Subpath path);
     void finishMagneticPen(bool closed, bool straight);
     void paintPaths(QPainter& p);
-    void updateCurvature(img::Subpath& s, size_t kept = 0);
+    static void updateCurvature(img::Subpath& s, size_t kept = 0);
     std::optional<img::Quad> pquad_;
     std::vector<QPointF> pclicks_;
     img::Quad pquadStart_{};

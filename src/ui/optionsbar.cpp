@@ -1829,6 +1829,7 @@ QWidget* OptionsBar::penPage(Tool tool)
         rubber->setObjectName(QStringLiteral("rubberBand"));
         rubber->setChecked(tools_->rubberBand);
         connect(rubber, &QCheckBox::toggled, this, [this](bool on) { tools_->rubberBand = on; });
+        styleSyncs_.push_back([this, rubber] { rubber->setChecked(tools_->rubberBand); }); // un réglage pour les deux plumes (PhotoCraft #33411)
         form->addRow(QString(), rubber);
     }
     l->addWidget(gear);

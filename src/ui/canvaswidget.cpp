@@ -6306,7 +6306,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
                                              img::MagneticOutline::spacing(tools_->magneticSettings().frequency, zoom_));
             update();
         }
-        if (tools_->tool == Tool::Pen && tools_->rubberBand && penSub_ >= 0) {
+        if ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0) {
             currentDoc_ = toDoc(pos); // Élastique : le segment suivant suit le pointeur
             update();
         }
@@ -6361,7 +6361,7 @@ bool CanvasWidget::scrollsAtEdge() const
     case Drag::Count:
     case Drag::Note:
     case Drag::Guide: return false;
-    case Drag::None: return hover_ && (polygon_ || (tools_->tool == Tool::Pen && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
+    case Drag::None: return hover_ && (polygon_ || ((tools_->tool == Tool::Pen || tools_->tool == Tool::CurvaturePen) && tools_->rubberBand && penSub_ >= 0)); // le segment élastique
     default: return true;
     }
 }
@@ -12632,6 +12632,28 @@ void CanvasWidget::paintPaths(QPainter& p)
             QPolygonF poly;
             for (const img::PathPoint& q : img::flatten(seg, 0.25 / std::max(zoom_, 0.01))) poly << pt(q);
             p.drawPolyline(poly);
+        }
+    }
+    // Plume de courbure › Élastique : la courbe que tracerait le clic suivant, sur tous les segments qu'il change. Rien sur un
+    // point que l'appui prendrait seulement (craft-libs, curvature_mode.rs)
+    if (path && tools_->tool == Tool::CurvaturePen && tools_->rubberBand && hover_ && drag_ == Drag::None && penSub_ >= 0 && penSub_ < static_cast<int>(path->subpaths.size())) {
+        const PathGrab under = pathHit(lastPos_, false);
+        const bool grabs = under.part == 0 && under.sub == penSub_ && under.knot >= static_cast<int>(penKept_) && !penClosesAt(lastPos_);
+        img::Subpath next = path->subpaths[static_cast<size_t>(penSub_)];
+        if (!next.closed && !next.knots.empty() && !grabs) {
+            const size_t from = penKept_ > 0 ? std::min(penKept_, next.knots.size()) - 1 : 0;
+            next.knots.push_back(img::Knot::corner(currentDoc_.x(), currentDoc_.y()));
+            next.knots.back().smooth = true;
+            updateCurvature(next, penKept_);
+            next.knots.erase(next.knots.begin(), next.knots.begin() + static_cast<std::ptrdiff_t>(from));
+            QPolygonF poly;
+            for (const img::PathPoint& q : img::flatten(next, 0.25 / std::max(zoom_, 0.01))) poly << pt(q);
+            QPen dashed = p.pen();
+            dashed.setStyle(Qt::DashLine);
+            p.save();
+            p.setPen(dashed);
+            p.drawPolyline(poly);
+            p.restore();
         }
     }
     if (path && tool && (anchorsHidden_ < 0 || anchorsHidden_ != session_->editedPath())) {

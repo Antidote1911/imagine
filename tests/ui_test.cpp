@@ -51104,6 +51104,37 @@ private slots:
             QTest::mouseMove(canvas, b);
             QVERIFY(redAt({100, 40}));
             canvas->endPath();
+            // Plume de courbure : le même engrenage et le même réglage ; sur deux points, le pointeur montre la courbe du clic
+            // suivant, et Réinitialiser l'outil coupe Élastique (PhotoCraft #33411)
+            w.setTool(Tool::CurvaturePen);
+            penPage = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+            auto* both = penPage->findChild<QCheckBox*>(QStringLiteral("rubberBand"));
+            QVERIFY(both && both != rubber && both->isChecked());
+            s->setActivePath(-1);
+            const auto place = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, place(30, 120));
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, place(100, 120));
+            const auto nearby = [&] { // points rouges au-dessus de la corde, loin des points d'ancrage
+                const QImage shot = canvasView(canvas);
+                const QRect zone(place(45, 90), place(85, 117));
+                int n = 0;
+                for (int y = zone.top(); y <= zone.bottom(); ++y)
+                    for (int x = zone.left(); x <= zone.right(); ++x)
+                        if (const QColor q = shot.pixelColor(QPoint(x, y) * shot.devicePixelRatio()); q.red() > 200 && q.green() < 110) ++n;
+                return n;
+            };
+            QTest::mouseMove(canvas, place(150, 169));
+            QTest::mouseMove(canvas, place(150, 170));
+            QVERIFY(nearby() > 10); // le premier segment se courberait
+            both->setChecked(false);
+            QTest::mouseMove(canvas, place(150, 169));
+            QCOMPARE(nearby(), 0);
+            both->setChecked(true);
+            canvas->endPath();
+            resetTool(w.tools(), Tool::CurvaturePen);
+            QVERIFY(!w.tools().rubberBand && !w.tools().pathColor.isValid());
+            w.tools().pathColor = QColor(0xff, 0x4a, 0x4a);
+            w.tools().pathThickness = 3;
         }
         auto* shapeColor = page->findChild<QToolButton*>(QStringLiteral("pathColor"));
         QVERIFY(shapeColor);
