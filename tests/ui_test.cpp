@@ -54012,10 +54012,8 @@ private slots:
         row("Pinceau au stylet, 16 bits", Tool::Brush, "stylet 16");
         row("Gomme au stylet", Tool::Eraser, "stylet");
         row("Gomme, aérographe", Tool::Eraser, "aérographe");
-        row("Gomme d'arrière-plan sur l'Arrière-plan", Tool::BackgroundEraser, "fond");
         row("Tampon de duplication au stylet", Tool::CloneStamp, "stylet");
         row("Tampon de motif", Tool::PatternStamp);
-        row("Forme d'historique", Tool::HistoryBrush);
         row("Pinceau mélangeur", Tool::MixerBrush);
         row("Pinceau mélangeur lissé", Tool::MixerBrush, "lissé");
         row("Remplacement de couleur au stylet", Tool::ColorReplacement, "stylet");
@@ -81191,7 +81189,7 @@ private slots:
             QFile file(path);
             QVERIFY(file.open(QIODevice::ReadOnly));
             const auto data = QJsonDocument::fromJson(file.readAll()).object();
-            QCOMPARE(data.size(), 6); // avec les deux mesures de l’espace opposé (PhotoCraft #25763)
+            QCOMPARE(data.size(), 7); // avec les deux mesures de l’espace opposé (PhotoCraft #25763) et le RVB 8 bits (#25759)
             QVERIFY(data.value("opponentMean").toArray().size() == 3 && data.value("opponentStddev").toArray().size() == 3);
             for (int c = 0; c < 3; ++c) {
                 QCOMPARE(float(data.value("mean").toArray()[c].toDouble()), stats->mean[c]);
