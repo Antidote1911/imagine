@@ -16141,6 +16141,14 @@ void MainWindow::updateActions()
                 const QString dash = viewExtras_.snap ? QString() : QStringLiteral("QMenu::indicator:non-exclusive:checked { image: url(:/theme/minus.svg); width: 13px; height: 13px; }");
                 if (m->styleSheet() != dash) m->setStyleSheet(dash);
             }
+        // … et ce qu'Extras décoché cache, dans Affichage › Afficher (PhotoCraft #18536, #31972). Le cadre des carreaux garde sa coche :
+        // le menu n'ayant qu'une marque, pas de tiret pendant l'Aperçu du motif.
+        const bool dashed = !extrasOn_ && !patternPreview_;
+        for (QObject* o : commands_[QStringLiteral("view.show.guides")]->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(o)) {
+                const QString dash = dashed ? QStringLiteral("QMenu::indicator:non-exclusive:checked { image: url(:/theme/minus.svg); width: 13px; height: 13px; }") : QString();
+                if (m->styleSheet() != dash) m->setStyleSheet(dash);
+            }
     }
     // Tranches
     commands_[QStringLiteral("view.clearSlices")]->setEnabled(s && !s->doc().slices.empty() && !s->slicesLocked());

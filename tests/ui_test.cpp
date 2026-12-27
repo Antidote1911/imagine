@@ -53400,6 +53400,17 @@ private slots:
             if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) dash.save(out + QStringLiteral("/tiret.png")), check.save(out + QStringLiteral("/coche.png"));
             QVERIFY2(inkRows(dash) >= 1 && inkRows(dash) <= 3 && inkRows(check) > 4, qPrintable(QStringLiteral("%1 %2").arg(inkRows(dash)).arg(inkRows(check))));
         }
+        // Extras décoché : ce qu'il cache dans Affichage › Afficher a aussi un tiret (PhotoCraft #31972)
+        {
+            QMenu* menu = nullptr;
+            for (QObject* o : w.command(QStringLiteral("view.show.guides"))->associatedObjects())
+                if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+            QVERIFY(menu && menu->styleSheet().isEmpty());
+            w.command(QStringLiteral("view.extras"))->trigger();
+            QTRY_VERIFY(menu->styleSheet().contains(QStringLiteral("minus.svg")));
+            w.command(QStringLiteral("view.extras"))->trigger();
+            QTRY_VERIFY(menu->styleSheet().isEmpty());
+        }
         s->deselect(); // un appui dans la sélection déplacerait son contour
         drag(at(20, 20), at(68, 60));
         QCOMPARE(d.selection().bounds().x + d.selection().bounds().w, 68);
