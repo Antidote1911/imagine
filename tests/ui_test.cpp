@@ -91417,6 +91417,21 @@ private slots:
         QTRY_VERIFY(!crop->isEnabled());
         s->setActiveLayer(1);
         QTRY_VERIFY(crop->isEnabled());
+        // Plusieurs calques choisis : refusé, rien ne change (PhotoCraft 6494914b68)
+        {
+            s->setActiveLayer(0);
+            s->toggleLayerSelected(1);
+            QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+            const int at = s->history().index();
+            QTRY_VERIFY(crop->isEnabled());
+            QString said;
+            expectBox(w, &said);
+            crop->trigger();
+            QVERIFY2(said.startsWith(QStringLiteral("Plusieurs calques sont sélectionnés")), qPrintable(said));
+            QCOMPARE(s->history().index(), at);
+            s->setActiveLayer(0);
+            s->setActiveLayer(1);
+        }
         // La sélection du scan disparaît, une étape de son historique (PhotoCraft #29955)
         s->combineSelection(img::Mask::rect(600, 440, {0, 0, 600, 440}), img::Mask::Op::Replace, QStringLiteral("Tout sélectionner"));
         const int before = s->history().index();

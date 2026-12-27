@@ -9796,6 +9796,11 @@ void MainWindow::cropAndStraightenPhotos()
 {
     Session* s = idleSession();
     if (!s || !img::canCropAndStraighten(s->doc())) return;
+    // Plusieurs calques choisis, sans groupe parmi eux : refusé avant tout changement (PhotoCraft 6494914b68)
+    if (const auto chosen = s->doc().selectedLayers(); chosen.size() > 1 && std::ranges::none_of(chosen, [&](int i) { return s->doc().layer(i).group; })) {
+        QMessageBox::warning(this, tr("Imagine"), tr("Plusieurs calques sont sélectionnés. Sélectionnez un seul calque pour rogner ses photos."));
+        return;
+    }
     bool none = false;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     auto photos = img::cropAndStraighten(s->doc(), tr("Arrière-plan").toStdString(), &none);
