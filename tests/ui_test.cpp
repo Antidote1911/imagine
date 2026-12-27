@@ -5461,6 +5461,48 @@ private slots:
         QCOMPARE(w.currentCanvas(), red);
         QTest::mouseRelease(red, Qt::LeftButton, {}, red->mapFromGlobal(over));
         QVERIFY(!red->hoverOutside());
+        // Alt à l'appui : la couleur de l'autre fenêtre va à l'arrière-plan (PhotoCraft #28261)
+        w.tools().foreground = QColor(1, 2, 3);
+        QTest::mousePress(red, Qt::LeftButton, Qt::AltModifier, c);
+        move(red, from + QPoint(3, 0), Qt::AltModifier);
+        move(red, over, Qt::AltModifier);
+        QCOMPARE(w.tools().background, QColor(0, 200, 0));
+        QCOMPARE(w.tools().foreground, QColor(1, 2, 3));
+        QTest::mouseRelease(red, Qt::LeftButton, Qt::AltModifier, red->mapFromGlobal(over));
+        QTest::keyRelease(red, Qt::Key_Alt);
+        w.tools() = ToolState();
+    }
+
+    // Le masque visé se prélève dans tous les modes d'Échantillon, avec Alt aussi pour un outil de peinture (PhotoCraft #32942)
+    void eyedropperReadsMask()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(60, 40, false);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        img::Layer& l = s->doc().layer(0);
+        l.pixels.fillRect({0, 0, 60, 40}, {200, 20, 20, 255});
+        l.mask = img::LayerMask(255);
+        l.mask->pixels.fillRect({20, 0, 20, 40}, {128, 128, 128, 255});
+        l.mask->pixels.fillRect({40, 0, 20, 40}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Masque"));
+        for (const bool aimed : {true, false}) {
+            s->setEditingMask(aimed);
+            for (const auto& [tool, mods] : {std::pair{Tool::Eyedropper, Qt::KeyboardModifiers()}, {Tool::Brush, Qt::KeyboardModifiers(Qt::AltModifier)}})
+                for (const auto from : {img::SampleLayers::All, img::SampleLayers::Current, img::SampleLayers::CurrentAndBelow}) {
+                    w.setTool(tool);
+                    w.tools().eyedropperLayers = from;
+                    for (const auto& [x, level] : {std::pair{10, 255}, {30, 128}, {50, 0}}) {
+                        w.tools().foreground = QColor(1, 2, 3);
+                        QTest::mouseClick(c, Qt::LeftButton, mods, c->fromDoc({x + .5, 20.5}).toPoint());
+                        QTest::keyRelease(c, Qt::Key_Alt);
+                        QCOMPARE(w.tools().foreground == QColor(level, level, level), aimed);
+                    }
+                }
+        }
         w.tools() = ToolState();
     }
 

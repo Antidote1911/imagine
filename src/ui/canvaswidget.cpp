@@ -6122,7 +6122,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         // Pipette : au-delà du bord, chaque mouvement fait défiler d'un pas, sans minuterie (PhotoCraft) ; au-dessus d'une
         // autre vue, elle en prend la couleur, et celle-ci ne défile pas (#27171)
         const QPointF at = viewRotation().map(pos);
-        if (tools_->tool == Tool::Eyedropper && !pickBackground_ && viewUnder(at)) {
+        if (tools_->tool == Tool::Eyedropper && viewUnder(at)) {
             pickStart(pos);
             break;
         }
@@ -9527,7 +9527,7 @@ CanvasWidget* CanvasWidget::viewUnder(QPointF at) const
 void CanvasWidget::pickStart(QPointF pos)
 {
     pickAt_ = viewRotation().map(pos);
-    CanvasWidget* other = tools_->tool == Tool::Eyedropper && !pickBackground_ ? viewUnder(pickAt_) : nullptr;
+    CanvasWidget* other = tools_->tool == Tool::Eyedropper ? viewUnder(pickAt_) : nullptr; // Alt compris (PhotoCraft #28261)
     pickOther_ = other != nullptr;
     if (other) {
         const QPointF d = other->toDoc(other->unrotate(QPointF(other->mapFromGlobal(mapToGlobal(pickAt_.toPoint())))));
@@ -9538,7 +9538,7 @@ void CanvasWidget::pickStart(QPointF pos)
         if (!c && !other->session_->docRect().contains(p)) c = pickShown();
         if (c) {
             picked_ = *c;
-            emit colorPicked(*c, false);
+            emit colorPicked(*c, pickBackground_);
         }
     } else {
         pick(pos);
@@ -9602,13 +9602,14 @@ std::optional<QColor> CanvasWidget::pickShown()
 
 void CanvasWidget::pick(QPointF pos)
 {
-    // Les calques de « Échantillon », moyennés sur la « Taille » ; la Pipette y lit le masque visé (PhotoCraft)
+    // Les calques de « Échantillon », moyennés sur la « Taille » ; le masque visé se lit dans tous ces modes, avec tous les outils
+    // (PhotoCraft #32942)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
     const img::SampleLayers from = tools_->eyedropperLayers;
     bool aimed = false;
     std::optional<QColor> c = session_->pickChannel(d, tools_->eyedropperSize, from, aimed);
     if (!aimed) {
-        if (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)) c = session_->pickMask(d, tools_->eyedropperSize);
+        c = session_->pickMask(d, tools_->eyedropperSize);
         if (!c) c = session_->pickColor(d, tools_->eyedropperSize, from);
     }
     if (!c && !session_->docRect().contains(d)) c = pickShown();

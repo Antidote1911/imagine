@@ -10207,7 +10207,9 @@ void MainWindow::strokeDialog()
     });
     imagepick::attachPick(&dlg, [this, s, &sampled](QPoint p, Qt::KeyboardModifiers mods) {
         if (mods & Qt::AltModifier) return;
-        if (const auto c = s->pickColor(p, imagepick::sampleSize())) {
+        auto c = s->pickMask(p, imagepick::sampleSize()); // le masque visé, comme la Pipette (PhotoCraft #32942)
+        if (!c) c = s->pickColor(p, imagepick::sampleSize());
+        if (c) {
             sampled = tools_.foreground = *c;
             colorsChanged();
         }
@@ -10398,7 +10400,9 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     imagepick::attachPick(&dlg, [this, s](QPoint p, Qt::KeyboardModifiers) {
-        if (const auto color = s->pickColor(p, imagepick::sampleSize())) {
+        auto color = s->pickMask(p, imagepick::sampleSize()); // le masque visé, comme la Pipette (PhotoCraft #32942)
+        if (!color) color = s->pickColor(p, imagepick::sampleSize());
+        if (color) {
             tools_.foreground = *color;
             colorsChanged();
         }
