@@ -63266,6 +63266,7 @@ private slots:
         // Texte › Panneaux › Panneau Styles de caractères : ouvert
         w.command(QStringLiteral("type.panels.characterStyles"))->trigger();
         QTRY_VERIFY(w.command(QStringLiteral("window.panel.characterStyles"))->isChecked());
+        QTRY_VERIFY(w.command(QStringLiteral("type.panels.characterStyles"))->isChecked() && !w.command(QStringLiteral("type.panels.glyphs"))->isChecked()); // PhotoCraft #30296
         TextStylesPanel* chars = nullptr;
         for (QWidget* x : QApplication::allWidgets())
             if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QStringLiteral("characterStylesList")) chars = p;

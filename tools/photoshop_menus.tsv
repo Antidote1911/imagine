@@ -516,7 +516,9 @@ Layer/Matting	Remove Black Matte		layer.matting.removeBlackMatte
 Layer/Matting	Remove White Matte		layer.matting.removeWhiteMatte
 Type/Panels	Character Panel		type.panels.character
 Type/Panels	Paragraph Panel		type.panels.paragraph
+Type/Panels	---		---
 Type/Panels	Glyphs Panel		type.panels.glyphs
+Type/Panels	---		---
 Type/Panels	Character Styles Panel		type.panels.characterStyles
 Type/Panels	Paragraph Styles Panel		type.panels.paragraphStyles
 Type	---		---
