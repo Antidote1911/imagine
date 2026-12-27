@@ -39996,6 +39996,13 @@ private slots:
         w.command(QStringLiteral("view.show.none"))->trigger();
         QApplication::processEvents();
         QVERIFY(!tiles->isChecked());
+        // Aucun reste offert tant que le cadre des carreaux est montré, même seul (PhotoCraft)
+        QVERIFY(!w.command(QStringLiteral("view.show.none"))->isEnabled());
+        tiles->trigger();
+        QVERIFY(tiles->isChecked());
+        QTRY_VERIFY(w.command(QStringLiteral("view.show.none"))->isEnabled());
+        w.command(QStringLiteral("view.show.none"))->trigger();
+        QVERIFY(!tiles->isChecked());
         for (const auto& [a, on] : shown)
             if (a->isChecked() != on) a->trigger();
         tiles->trigger();

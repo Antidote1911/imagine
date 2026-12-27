@@ -5640,8 +5640,12 @@ void MainWindow::updateShowAllNone()
         allOn = allOn && a->isChecked() == (a != slices);
         allOff = allOff && !a->isChecked();
     }
-    // Le cadre des carreaux compte pour Tout pendant l'Aperçu du motif
-    if (const Session* s = currentSession(); patternPreview_ && s && s->property("tileBoundsHidden").toBool()) allOn = false;
+    // Le cadre des carreaux compte pour Tout et pour Aucun pendant l'Aperçu du motif
+    if (const Session* s = currentSession(); patternPreview_ && s) {
+        const bool hidden = s->property("tileBoundsHidden").toBool();
+        allOn = allOn && !hidden;
+        allOff = allOff && hidden;
+    }
     const bool doc = !documentActions_.contains(all) || currentSession();
     all->setEnabled(doc && !allOn);
     none->setEnabled(doc && !allOff);
