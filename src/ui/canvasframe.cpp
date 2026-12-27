@@ -143,7 +143,9 @@ void CanvasWidget::framePress(QPointF pos, Qt::KeyboardModifiers mods)
             moveBounds_ = {r.x(), r.y(), r.width(), r.height()};
         }
     } else {
-        g.kind = target == Target::Content ? FrameDrag::Transform : FrameDrag::Image;
+        // L'image choisie se glisse comme l'image et son cadre ; ses poignées et un appui à côté d'elle ouvrent la boîte de
+        // transformation (PhotoCraft #33936)
+        g.kind = target == Target::Content && (part >= 0 || !frameBox(f).contains(at)) ? FrameDrag::Transform : FrameDrag::Image;
     }
     drag_ = Drag::FrameEdit;
     update();

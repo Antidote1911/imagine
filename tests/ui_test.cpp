@@ -62503,6 +62503,17 @@ private slots:
         const auto b = *s->doc().layer(f + 1).vmask->path.controlBounds();
         QCOMPARE(b[3] - b[1], 60.0);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Adapter le cadre au contenu"));
+        // L'image choisie se glisse sans boîte de transformation ; un clic ne change rien (PhotoCraft #33936)
+        s->selectFrame(f + 1, Session::FrameTarget::Content);
+        const img::Rect was = img::contentBounds(s->doc().layer(c));
+        const QPointF mid(was.x + was.w / 2, was.y + was.h / 2);
+        const int step = s->history().index();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(mid.x(), mid.y()));
+        QCOMPARE(s->history().index(), step);
+        drag(mid, mid + QPointF(17, 0));
+        QVERIFY(!s->isTransforming());
+        QCOMPARE(img::contentBounds(s->doc().layer(c)).x, was.x + 17);
+        QCOMPARE(s->history().index(), step + 1);
     }
 
     // Un calque lâché sur la ligne d'un cadre en devient l'image ; le cadre n'en a jamais deux
