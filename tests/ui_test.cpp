@@ -49450,20 +49450,20 @@ private slots:
             QTest::mouseRelease(view, Qt::LeftButton, {}, at(180, 60));
             const double want = -std::atan2((at(180, 60).y() - at(20, 50).y()) / scale, (at(180, 60).x() - at(20, 50).x()) / scale) * 180 / std::numbers::pi;
             QVERIFY(std::abs(d->findChild<QDoubleSpinBox*>(QStringLiteral("lensAngle"))->value() - want) < 0.05);
-            // Par défaut remet tout à zéro ; puis un barillet sans mise à l'échelle auto laisse les coins transparents
+            // Par défaut remet tout à zéro ; puis une correction de barillet sans mise à l'échelle auto vide le milieu des côtés
             auto* settings = d->findChild<QComboBox*>(QStringLiteral("lensSettings"));
             settings->setCurrentIndex(0);
             emit settings->activated(0);
             QVERIFY(currentLensSettings().identity());
             d->findChild<QCheckBox*>(QStringLiteral("lensAutoScale"))->setChecked(false);
-            d->findChild<QDoubleSpinBox*>(QStringLiteral("lensDistortion"))->setValue(-60);
+            d->findChild<QDoubleSpinBox*>(QStringLiteral("lensDistortion"))->setValue(60);
             QCOMPARE(currentLensSettings().scale, 100.0);
             if (const char* dir = std::getenv("IMAGINE_CAPTURES")) {
                 d->findChild<QCheckBox*>(QStringLiteral("lensShowGrid"))->setChecked(true);
                 d->grab().save(QStringLiteral("%1/correction-objectif.png").arg(QLatin1String(dir)));
                 d->findChild<QCheckBox*>(QStringLiteral("lensShowGrid"))->setChecked(false);
             }
-            // Avec la mise à l'échelle auto, l'image s'agrandit pour cacher les coins
+            // Avec la mise à l'échelle auto, l'image s'agrandit pour cacher les vides
             d->findChild<QCheckBox*>(QStringLiteral("lensAutoScale"))->setChecked(true);
             QVERIFY(currentLensSettings().scale > 100);
             d->findChild<QCheckBox*>(QStringLiteral("lensAutoScale"))->setChecked(false);
@@ -49478,9 +49478,46 @@ private slots:
         cmd->trigger();
         QVERIFY(checked);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Correction de l'objectif"));
-        QVERIFY(s->doc().activeLayer()->pixelAt(0, 0).a < 10);
+        QVERIFY(s->doc().activeLayer()->pixelAt(100, 0).a < 10); // les coins restent en place, le milieu des côtés rentre
         QCOMPARE(s->doc().activeLayer()->pixelAt(100, 60).a, 255);
         QVERIFY(w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+    }
+
+    // Correction de l'objectif change l'arrière-plan en calque, quel que soit le contour, et le Dernier filtre aussi (PhotoCraft
+    // #30704, #30705)
+    void lensCorrectionBackground()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto correct = [&](int edge) {
+            QTimer::singleShot(0, &w, [edge] {
+                QDialog* d = currentLensDialog();
+                if (!d) return;
+                const auto close = qScopeGuard([d] { d->accept(); });
+                d->findChild<QCheckBox*>(QStringLiteral("lensAutoScale"))->setChecked(false);
+                d->findChild<QDoubleSpinBox*>(QStringLiteral("lensDistortion"))->setValue(60);
+                d->findChild<QComboBox*>(QStringLiteral("lensEdge"))->setCurrentIndex(edge);
+            });
+            w.command(QStringLiteral("filter.lensCorrection"))->trigger();
+        };
+        const auto floating = [](Session* s) {
+            const img::Layer& l = s->doc().layer(0);
+            return !l.background && l.locks == 0 && QString::fromStdString(l.name) == QStringLiteral("Calque 0");
+        };
+        for (int edge = 0; edge < 4; ++edge) {
+            Session* s = w.newDocument(60, 40, true)->session();
+            QVERIFY(s->doc().layer(0).background);
+            const int step = s->history().index();
+            correct(edge);
+            QVERIFY(floating(s) && s->history().index() == step + 1);
+            QCOMPARE(s->doc().layer(0).pixelAt(30, 0).a < 10, edge == 1); // Transparence : le milieu des côtés se vide
+            s->undo();
+            QVERIFY(s->doc().layer(0).background);
+        }
+        Session* s = w.newDocument(60, 40, true)->session();
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QVERIFY(floating(s));
     }
 
     // Edition › Remplissage d'après le contenu… : l'espace de travail de PhotoCraft

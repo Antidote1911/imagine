@@ -627,9 +627,9 @@ static void testLensCorrection()
     const auto centre = m.sample(100, 50);
     CHECK(centre && std::abs(centre->p[0] - 100) < 1e-9 && std::abs(centre->p[1] - 50) < 1e-9);
     const auto corner = m.sample(0, 0);
-    CHECK(corner && corner->p[0] > 5 && corner->p[1] > 2); // coussinet corrigé : les coins lisent plus près du centre
+    CHECK(corner && std::abs(corner->p[0]) < 1e-9 && std::abs(corner->p[1]) < 1e-9 && m.sample(90, 50)->p[0] < 86); // les coins restent en place, le milieu rétrécit
 
-    // Grille sur 200 × 100 : sans réglage, l'image ne change pas ; le barillet laisse les coins vides en transparence,
+    // Grille sur 200 × 100 : sans réglage, l'image ne change pas ; un milieu rétréci laisse les côtés vides en transparence,
     // remplis en extension de contour et en couleur
     std::vector<uint8_t> src(200 * 100 * 4), out(src.size());
     for (int y = 0; y < 100; ++y)
@@ -647,15 +647,15 @@ static void testLensCorrection()
     for (size_t i = 0; i < src.size(); ++i) worst = std::max(worst, std::abs(int(src[i]) - int(out[i])));
     CHECK(worst <= 2);
     LensCorrection neg;
-    neg.distortion = -60;
+    neg.distortion = 60;
     lensCorrect(src.data(), 200, 100, neg, out.data());
-    CHECK(out[3] < 3 && out[(50 * 200 + 100) * 4 + 3] == 255);
+    CHECK(out[100 * 4 + 3] < 3 && out[(50 * 200 + 100) * 4 + 3] == 255);
     neg.edge = LensEdge::Extension;
     lensCorrect(src.data(), 200, 100, neg, out.data());
     CHECK(out[3] == 255);
     neg.edge = LensEdge::White;
     lensCorrect(src.data(), 200, 100, neg, out.data());
-    CHECK(out[0] > 250 && out[1] > 250 && out[3] == 255);
+    CHECK(out[100 * 4] > 250 && out[100 * 4 + 1] > 250 && out[100 * 4 + 3] == 255);
 
     // Vignetage, aberration chromatique, perspective, redressement, mise à l'échelle auto
     const Rect f2{0, 0, 300, 200};
@@ -687,6 +687,44 @@ static void testLensCorrection()
     const LensProfile wide = genericLensProfile(16), tele = genericLensProfile(135), mid = genericLensProfile(30);
     CHECK(wide.k1 < -0.05 && tele.k1 > 0 && wide.vignette[0] < tele.vignette[0]);
     CHECK(mid.k1 < -0.025 && mid.k1 > -0.06);
+}
+
+
+// Correction de l'objectif : Supprimer la déformation change l'échelle du milieu comme mesuré et laisse les coins en place ; la mise à
+// l'échelle auto couvre aussi l'intérieur (PhotoCraft #30697)
+static void testLensDistortionStrength()
+{
+    using namespace img;
+    constexpr int w = 800, h = 600;
+    const Rect frame{0, 0, w, h};
+    const auto slider = [](double distortion) {
+        LensCorrection lc;
+        lc.distortion = distortion;
+        return lc;
+    };
+    std::vector<uint8_t> src(static_cast<size_t>(w) * h * 4, 255), out(src.size());
+    for (int y = 200; y < 400; ++y)
+        for (int x = 300; x < 500; ++x) src[(static_cast<size_t>(y) * w + x) * 4 + 1] = 0;
+    for (const auto& [distortion, want] : {std::pair{50.0, 134}, std::pair{100.0, 101}, std::pair{-50.0, 354}, std::pair{-100.0, 584}}) {
+        lensCorrect(src.data(), w, h, slider(distortion), out.data());
+        int height = 0;
+        for (int y = 0; y < h; ++y) {
+            const uint8_t* p = &out[(static_cast<size_t>(y) * w + 400) * 4];
+            height += p[0] > 127 && p[1] < 128;
+        }
+        CHECK(std::abs(height - want) <= 2);
+        const LensMap map(slider(distortion), frame);
+        for (const double x : {0.0, 800.0})
+            for (const double y : {0.0, 600.0}) CHECK(std::hypot(map.sample(x, y)->p[0] - x, map.sample(x, y)->p[1] - y) < 1e-6);
+    }
+    // À 50 %, le bord de cette image lit de nouveau dans le cadre, un anneau à l'intérieur non
+    const Rect small{0, 0, 200, 200};
+    LensCorrection lc = slider(46);
+    lc.scale = 50, lc.angle = 30;
+    lc.scale = lensAutoScale(lc, small);
+    std::vector<uint8_t> gray(200 * 200 * 4, 255), covered(gray.size());
+    lensCorrect(gray.data(), 200, 200, lc, covered.data());
+    CHECK(*std::ranges::min_element(covered) >= 254);
 }
 
 static void testWrapMove()

@@ -175,7 +175,8 @@ LensMap::LensMap(const LensCorrection& lc, Rect frame)
     const double a = lc.angle * std::numbers::pi / 180;
     sin_ = std::sin(a);
     cos_ = std::cos(a);
-    k1_ = (d ? prof.k1 : 0) - lc.distortion / 100 * 0.25;
+    slider_ = lc.distortion / 100;
+    k1_ = d ? prof.k1 : 0;
     k2_ = d ? prof.k2 : 0;
     p1_ = d ? prof.p1 : 0;
     p2_ = d ? prof.p2 : 0;
@@ -200,7 +201,7 @@ std::optional<LensSample> LensMap::sample(double x, double y) const
     const double ux = nx / w, uy = ny / w;
     // Déformation de l'objectif (Brown–Conrady)
     const double r2 = ux * ux + uy * uy;
-    const double radial = 1 + k1_ * r2 + k2_ * r2 * r2;
+    const double radial = 1 + slider_ * (1 - r2) + k1_ * r2 + k2_ * r2 * r2;
     const double sx = ux * radial + 2 * p1_ * ux * uy + p2_ * (r2 + 2 * ux * ux);
     const double sy = uy * radial + p1_ * (r2 + 2 * uy * uy) + 2 * p2_ * ux * uy;
     const auto toPx = [&](double k) { return std::array<double, 2>{c_[0] + sx * k * r_, c_[1] + sy * k * r_}; };
@@ -250,6 +251,11 @@ double lensAutoScale(const LensCorrection& lc, Rect frame)
             if (!inside(x0 + i, y0) || !inside(x0 + i, y1)) return false;
         for (int j = 0; j < frame.h; ++j)
             if (!inside(x0, y0 + j) || !inside(x1, y0 + j)) return false;
+        // Très loin, une forte déformation revient vers le centre : le bord peut lire dans le cadre, et un anneau à l'intérieur non
+        static constexpr int kGrid = 64;
+        for (int j = 1; j < kGrid; ++j)
+            for (int i = 1; i < kGrid; ++i)
+                if (!inside(x0 + (x1 - x0) * i / kGrid, y0 + (y1 - y0) * j / kGrid)) return false;
         return true;
     };
     if (covers(lc.scale)) return lc.scale; // la mise à l'échelle auto ne fait qu'agrandir

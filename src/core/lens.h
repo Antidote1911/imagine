@@ -3,7 +3,8 @@
 //
 //  - Déformation : termes radiaux de Brown–Conrady (Brown 1966, Conrady 1919) ; un point de sortie au rayon
 //    normalisé r (1 = demi-diagonale du cadre) lit la source en r·(1 + k1·r² + k2·r⁴), plus les termes tangentiels
-//    p1, p2. « Supprimer la déformation » s'ajoute à k1 (positif : corrige le barillet).
+//    p1, p2. « Supprimer la déformation » ajoute d·(1 − r²) au facteur (positif : corrige le barillet) : le milieu change
+//    d'échelle et les coins restent en place (PhotoCraft #30697).
 //  - Aberration chromatique latérale : le rouge et le bleu sont mis à l'échelle autour du centre par rapport au vert.
 //  - Vignetage : la chute 1 + v1·r² + v2·r⁴ + v3·r⁶ du profil est divisée, puis Quantité et Milieu changent
 //    l'exposition en rampe depuis le milieu.
@@ -95,7 +96,7 @@ private:
     std::array<double, 2> c_;
     Rect frame_;
     std::array<std::optional<LensModel>, LensModelCount> models_{};
-    double r_, k1_, k2_, p1_, p2_, caR_, caB_, vigAmount_, vigMid_, h_, g_, sin_, cos_, scale_;
+    double r_, slider_, k1_, k2_, p1_, p2_, caR_, caB_, vigAmount_, vigMid_, h_, g_, sin_, cos_, scale_;
     std::array<double, 3> vig_;
 };
 
