@@ -46022,6 +46022,33 @@ void testSpinBlurEvenArc()
         for (size_t i = 0; i < px.size(); ++i) CHECK(std::abs(px[i] - before[i]) < 1e-4f);
     }
 }
+
+// Étalement (Bâtonnet) : tous les tons foncent d'autant, Zone de lumière et Intensité aux niveaux relevés (PhotoCraft #28520)
+void testSmudgeStickHighlights()
+{
+    namespace g = img::gallery;
+    const auto average = [](std::array<int, 3> color, float area, float intensity) {
+        constexpr int side = 32;
+        img::FloatImage px(side * side * 4, 1);
+        for (size_t i = 0; i < px.size(); i += 4)
+            for (size_t c = 0; c < 3; ++c) px[i + c] = static_cast<float>(color[c]) / 255;
+        auto e = g::makeEffect(g::find("smudgeStick"));
+        e.set("highlightArea", area);
+        e.set("intensity", intensity);
+        g::apply({e}, px, side, side, 0, 0, {0, 0, side, side});
+        std::array<double, 3> sum{};
+        for (size_t i = 0; i < px.size(); i += 4)
+            for (size_t c = 0; c < 3; ++c) sum[c] += px[i + c] * 255 / (side * side);
+        return sum;
+    };
+    for (const auto& [tone, wanted] : std::vector<std::pair<int, std::array<double, 3>>>{{32, {34, 30, 87}}, {64, {59, 58, 171}}, {128, {107, 109, 255}}, {192, {162, 160, 255}},
+                                                                                          {208, {207, 172, 255}}, {224, {255, 185, 255}}, {255, {255, 211, 255}}})
+        for (const auto& [i, area, intensity] : {std::tuple{size_t{0}, 0.0f, 10.0f}, std::tuple{size_t{1}, 0.0f, 0.0f}, std::tuple{size_t{2}, 20.0f, 10.0f}})
+            CHECK(std::abs(average({tone, tone, tone}, area, intensity)[0] - wanted[i]) <= 9);
+    const auto red = average({200, 50, 50}, 20, 10), orange = average({255, 128, 0}, 0, 10);
+    CHECK(std::abs(red[0] - 255) < 1 && std::abs(red[1] - 64) < 2 && std::abs(orange[0] - 255) < 1 && std::abs(orange[1] - 128) < 2 && orange[2] < 1);
+}
+
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -54030,6 +54057,7 @@ static void testFrequencySeparation()
     X(testCloudsTiling) \
     X(testMinMaxTransparency) \
     X(testSpinBlurEvenArc) \
+    X(testSmudgeStickHighlights) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \

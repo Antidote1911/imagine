@@ -572,12 +572,16 @@ std::tuple<float, float, std::pair<float, float>> voronoi(float x, float y, floa
     return {d1, d2, p1};
 }
 
-// Éclaircit les hautes lumières (« Zone de lumière » et « Intensité » d'Étalement)
-Px highlights(const Px& p, float l, float area, float intensity)
+// Éclaircit les hautes lumières (« Zone de lumière » et « Intensité » d'Étalement). before : la couche la plus claire avant
+// l'assombrissement. La zone, de 0 à 20, descend le début de 201 à 0 et le ton rendu blanc de 255 à 145, l'intensité est la part
+// ajoutée, et les couches gardent leurs proportions (PhotoCraft #28520)
+Px highlights(const Px& p, float before, float area, float intensity)
 {
-    if (area <= 0) return p;
-    const float m = smoothstep(1 - area / 20 * 0.75f, 1.02f, l) * (1 - intensity / 10 * 0.6f);
-    return map(p, [m](float v) { return v + (1 - v) * m; });
+    const float start = 0.787f * (1 - area / 20), full = 1 - 0.432f * area / 20;
+    const float lift = std::clamp((before - start) / (full - start), 0.0f, 1.0f) * intensity / 10;
+    const float own = std::ranges::max(p), to = std::max(own, std::clamp(own + lift, 0.0f, 1.0f)); // plus clair que le blanc : tel quel
+    if (own <= 0) return {to, to, to};
+    return map(p, [own, to](float v) { return v / own * to; });
 }
 
 // Une passe sur un plan de gris, bords prolongés. Les deux directions parcourent
@@ -3213,10 +3217,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     case SmudgeStick: {
         lineBlur3(win.c, w, h, {1, 1}, toSize(g("strokeLength") * 1.5f));
         const float area = g("highlightArea"), inten = g("intensity");
-        for (Px& p : win.c) {
-            const float l = lum(p);
-            p = highlights(map(p, [l](float v) { return v * (0.7f + 0.3f * l); }), l, area, inten);
-        }
+        for (Px& p : win.c) p = highlights(map(p, [](float v) { return v * 0.8275f; }), std::ranges::max(p), area, inten); // le blanc fonce aussi
         break;
     }
     case Sponge: {
