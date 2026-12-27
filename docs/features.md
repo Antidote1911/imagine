@@ -1951,7 +1951,8 @@ The `methods` method lists them all. With `--port`, the program listens on a por
   Curves), Black and White, Invert, Recolor and Selective Color become adjustment layers you can edit. Gaussian blurs and Add Noise become
   filter layers, transparency gradients become masks. Other adjustments and live filters and text on a path are not
   imported; Imagine tells you what is missing or only close. An object with several fills or strokes opens as a group, one shape
-  layer per fill, and an image fill becomes a Pattern.
+  layer per fill, and an image fill becomes a Pattern. The Average mode becomes
+  Normal at half opacity, and Erase becomes a Shallow **Knockout**.
   If the document cannot be read, its small preview opens instead. Imagine does not write this format: Save asks for a new file.
 - Paint.NET files (`.pdn`) open with their layers, names, visibility, opacity and all 14 blend modes.
   The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`

@@ -477,6 +477,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       motif écrit et tirets équilibrés sur les coins, série 305. Écart moyen de moins de 1,1 niveau sur l'exemple `10-multiple-fills`. Essais
       `testAffinityLayers`, `testAffinityPixels`. Supposés sans exemple : contour masqué (`DrwO` 3), fond d'image non répété (importé répété) ; les tirets
       équilibrés ne tombent sur tous les coins que si les côtés sont égaux.
+- [x] Affinity : modes Négation, Réflexion et Lueur (les mêmes que ceux de Paint.NET), Moyenne (en Normal à moitié d'opacité), Effacer (en masquage faible
+      sans opacité de fond), série 305. Écart moyen de moins de 0,8 niveau sur l'exemple `13-blend-modes`. Essai `testAffinityLayers`. Effacer sur un
+      groupe ou un effet reste en Normal.
 - [ ] Affinity, reste des effets : côté d'un contour centré ou intérieur, dégradé placé d'une incrustation, bruit uniforme et réglages dans un autre espace que
       le RVB supposés sans exemple ; effet 3D importé en biseau ; autres réglages (Vibrance, Exposition, Dégradé…) sans fichier d'exemple.
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement :

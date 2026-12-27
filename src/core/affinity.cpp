@@ -139,6 +139,9 @@ private:
         return {x, y, std::max(0, in(std::ceil(x1), canvas_.w) - x), std::max(0, in(std::ceil(y1), canvas_.h) - y)};
     }
 
+    // Moyenne : la moitié du calque et la moitié de ce qui est dessous
+    static double halved(af::Blend b) { return b == af::Blend::Average ? 0.5 : 1; }
+
     BlendMode blend(af::Blend b)
     {
         using A = af::Blend;
@@ -169,9 +172,13 @@ private:
         case A::Saturation: return B::Saturation;
         case A::Luminosity: return B::Luminosity;
         case A::Color: return B::Color;
+        case A::Negation: return B::Negation;
+        case A::Reflect: return B::Reflect;
+        case A::Glow: return B::Glow;
+        case A::Average: return B::Normal; // à moitié d'opacité : voir halved
         default: break;
         }
-        warn("modes de fusion Moyenne, Négation, Réflexion, Lueur et Effacer (importés en mode Normal)");
+        warn("mode de fusion Effacer d'un groupe ou d'un effet (importé en mode Normal)");
         return B::Normal;
     }
 
@@ -198,8 +205,15 @@ private:
         l.name = n.name.empty() ? defaultName(n) : n.name;
         l.depth = depth;
         l.visible = n.visible;
-        l.opacity = static_cast<uint8_t>(std::lround(n.opacity * 255));
-        l.blend = blend(n.blend);
+        l.opacity = static_cast<uint8_t>(std::lround(n.opacity * halved(n.blend) * 255));
+        if (n.blend == af::Blend::Erase && !l.group && !l.adjustment && !l.filterLayer) {
+            // Effacer : un masquage faible, qui perce jusque sous son groupe
+            l.blend = BlendMode::Normal;
+            l.advanced.knockout = 1;
+            l.fillOpacity = 0;
+        } else {
+            l.blend = blend(n.blend);
+        }
         if (!l.group && l.blend == BlendMode::PassThrough) l.blend = BlendMode::Normal;
         if (n.locked) l.locks = LockAll;
         if (l.group) l.expanded = false;
@@ -386,7 +400,7 @@ private:
             x.enabled = true;
             x.blend = blend(e.blend);
             if (x.blend == BlendMode::PassThrough) x.blend = BlendMode::Normal;
-            x.opacity = static_cast<float>(e.opacity);
+            x.opacity = static_cast<float>(e.opacity * halved(e.blend));
             x.globalLight = false;
             x.noise = 0;
             if (const auto* c = std::get_if<af::Color>(&e.paint)) ink(*c);
@@ -443,7 +457,7 @@ private:
                 } else {
                     x.shadowBlend = blend(e.shadowBlend);
                     if (x.shadowBlend == BlendMode::PassThrough) x.shadowBlend = BlendMode::Normal;
-                    x.shadowOpacity = static_cast<float>(e.shadowOpacity * (e.shadowColor ? std::clamp(e.shadowColor->alpha, 0.0, 1.0) : 1));
+                    x.shadowOpacity = static_cast<float>(e.shadowOpacity * halved(e.shadowBlend) * (e.shadowColor ? std::clamp(e.shadowColor->alpha, 0.0, 1.0) : 1));
                 }
                 x.shadowColor = e.shadowColor ? color(*e.shadowColor) : std::array<float, 3>{};
                 break;

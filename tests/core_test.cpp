@@ -5160,7 +5160,25 @@ static void testAffinityLayers()
             CHECK(!d.layer(top).visible && (d.layer(top).locks & LockAll));
             CHECK(d.layer(g).group && d.layer(g).opacity == 128 && d.layer(g).blend == BlendMode::PassThrough);
         }
-        CHECK(anyWarning(r.warnings, {"Effacer"}));
+        CHECK(r.warnings.empty());
+    }
+    // Sur un fond rouge, dans un groupe posé sur du vert : Moyenne, Négation, Réflexion, Lueur et Effacer
+    {
+        const auto box = [&](Value color, Fields more = {}) {
+            more.push_back(fill(solid(std::move(color))));
+            return node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, more));
+        };
+        std::vector<Rgba8> seen;
+        for (const uint16_t code : {21, 22, 23, 24, 25}) {
+            const AffinityResult r = openAffinity(afx::file({box(rgb(0, 1, 0)), node("Grup", {{"Chld", nodes({box(rgb(1, 0, 0)), box(rgb(0.2f, 0.4f, 0.6f), {{"Blnd", choice(code)}})})}})}));
+            CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 4);
+            seen.push_back(affinityPixel(r.doc, 4, 4));
+        }
+        const auto close = [](Rgba8 a, Rgba8 b) { return std::abs(a.r - b.r) <= 1 && std::abs(a.g - b.g) <= 1 && std::abs(a.b - b.b) <= 1 && a.a == b.a; };
+        CHECK(seen.size() == 5 && close(seen[0], {153, 51, 77, 255}) && close(seen[1], {204, 102, 153, 255}) && close(seen[2], {255, 0, 0, 255}));
+        CHECK(seen.size() == 5 && close(seen[3], {255, 41, 92, 255}) && close(seen[4], {0, 255, 0, 255}));
+        const AffinityResult whole = openAffinity(afx::file({node("Grup", {{"Blnd", choice(25)}, {"Chld", nodes({box(rgb(1, 0, 0))})}})}));
+        CHECK(whole.ok && anyWarning(whole.warnings, {"Effacer d'un groupe"}));
     }
 
     // Une copie de symbole prend le fond, la visibilité et le nom de son modèle ; sa place est la sienne

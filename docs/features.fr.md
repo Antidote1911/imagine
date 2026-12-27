@@ -2121,7 +2121,8 @@ assistant.
   Luminosité et contraste (en Courbes), Noir et blanc, Inverser, Recolorer et Correction sélective, des calques de réglage modifiables ; les
   flous gaussiens et l'Ajout de bruit, des calques de filtre ; les dégradés de transparence, des masques. Les autres réglages et filtres
   dynamiques et le texte sur un tracé ne sont pas repris ; Imagine dit ce qui manque ou n'est qu'approché. Un objet à plusieurs fonds ou
-  contours s'ouvre en groupe, un calque de forme par fond ; un fond d'image devient un Motif. Si le document ne se lit pas, son petit
+  contours s'ouvre en groupe, un calque de forme par fond ; un fond d'image devient un Motif. Le mode
+  Moyenne devient Normal à moitié d'opacité, et Effacer un **Masquage** faible. Si le document ne se lit pas, son petit
   aperçu s'ouvre. Imagine n'écrit pas ce format : Enregistrer demande un nouveau fichier.
 - Les fichiers Paint.NET (`.pdn`) s'ouvrent avec leurs calques, noms, visibilité, opacité et 14 modes de fusion.
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.

@@ -35334,8 +35334,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>images over the memory allowed for a document (left out)</translation>
     </message>
     <message>
-        <source>modes de fusion Moyenne, Négation, Réflexion, Lueur et Effacer (importés en mode Normal)</source>
-        <translation>the Average, Negation, Reflect, Glow and Erase blend modes (imported as Normal)</translation>
+        <source>mode de fusion Effacer d&apos;un groupe ou d&apos;un effet (importé en mode Normal)</source>
+        <translation>the Erase blend mode of a group or an effect (imported as Normal)</translation>
     </message>
     <message>
         <source>Plan de travail</source>
