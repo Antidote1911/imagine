@@ -707,6 +707,8 @@ std::vector<float> softerEdgeLut(float size, float range)
     return l;
 }
 
+bool sampledGlow(const Effect& g, bool inner);
+
 Lut glowLut(const Effect& g, bool inner)
 {
     const bool softerEdge = g.contour.linear() && !g.precise && !g.center && g.spread == 0;
@@ -717,7 +719,8 @@ Lut glowLut(const Effect& g, bool inner)
         for (int k = 0; k < kLutLen; ++k) l[static_cast<size_t>(k)] = std::clamp((static_cast<float>(k) / (kLutLen - 1) - end) / full, 0.f, 1.f);
         return l;
     }
-    return rangedLut(g.contour, g.range);
+    // Comme la rampe de « Plus flou » à contour linéaire, le contour lissé prend l'Étendue en niveaux de 8 bits entiers
+    return rangedLut(g.contour, sampledGlow(g, inner) ? std::round(g.range * 255) / 255 : g.range);
 }
 
 std::pair<float, float> spreadSplit(float size, float spread) { return {std::round(size * spread), size * (1 - spread)}; }
@@ -846,6 +849,43 @@ float aaShift(bool on, const FxContour& c, float size, float spread)
     return on && isPreset(c, kGaussianContour) && antiAliasedGeometry(size, spread) ? -1.f / 3 : 0.f;
 }
 
+// Lueur externe « Plus flou » lissée au contour Gaussienne : son contour se lit en quatre points par pixel
+bool sampledGlow(const Effect& g, bool inner)
+{
+    return !inner && !g.precise && g.antiAlias && isPreset(g.contour, kGaussianContour) && antiAliasedGeometry(g.size, g.spread);
+}
+
+// La moyenne du contour au centre des quatre quarts du pixel, eux-mêmes décalés d'un tiers de pixel vers le bas et la droite. Le
+// contour n'est pas droit : il s'applique avant la moyenne, non après comme quand la forme était décalée (PhotoCraft #15302)
+Map sampleGlow(const Map& m, const std::vector<float>& lut)
+{
+    constexpr std::array<float, 2> kTaps{1.f / 3 - 0.25f, 1.f / 3 + 0.25f};
+    Map out(m.w, m.h, 0);
+    out.ox = m.ox;
+    out.oy = m.oy;
+    const auto width = static_cast<size_t>(std::max(m.w, 0));
+    const std::vector<float> none(width, 0.f); // sous la dernière ligne, rien
+    parallelRows(m.h, m.v.size(), [&](int y) {
+        const float* here = m.v.data() + static_cast<size_t>(y) * width;
+        const float* below = y + 1 < m.h ? here + width : none.data();
+        float* to = out.v.data() + static_cast<size_t>(y) * width;
+        for (size_t x = 0; x < width; ++x) {
+            const float a = here[x], b = x + 1 < width ? here[x + 1] : 0.f, c = below[x], d = x + 1 < width ? below[x + 1] : 0.f;
+            if (a == b && a == c && a == d) {
+                to[x] = lutAt(lut, a);
+                continue;
+            }
+            float sum = 0;
+            for (const float t : kTaps) {
+                const float left = a + (c - a) * t, right = b + (d - b) * t;
+                for (const float u : kTaps) sum += lutAt(lut, left + (right - left) * u);
+            }
+            to[x] = sum / 4;
+        }
+    });
+    return out;
+}
+
 float satinAaShift(bool on, const FxContour& c, float size)
 {
     return on && (isPreset(c, kGaussianContour) || isPreset(c, kRingContour)) && antiAliasedGeometry(size, 0) ? -1.f / 3 : 0.f;
@@ -953,8 +993,7 @@ Map integratePixels(const Map& m)
 Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
 {
     if (inner && preciseInnerAlpha(g)) return preciseInnerGlowMap(shape, g);
-    Map src = inner ? shape.mapped([](float a) { return 1 - a; }) : shape;
-    if (const float aa = inner || g.precise ? 0.f : aaShift(g.antiAlias, g.contour, g.size, g.spread); aa < 0) src = src.shifted(aa, aa, 0);
+    const Map src = inner ? shape.mapped([](float a) { return 1 - a; }) : shape;
     Map m;
     if (!g.precise && inner && !g.center && g.size == 1 && g.spread == 0) {
         m = src;
@@ -964,13 +1003,16 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
         // La partie pleine est comptée en pixels entiers, comme dans spreadSplit.
         const float solid = std::round(g.size * g.spread);
         const float soft = std::max(g.size + 1 - solid, 1e-3f), alphaScale = preciseAlphaScale(g, inner);
+        // Au-delà de 50 % d'Étendue, une lueur externe à contour linéaire garde sa rampe jusque dans son Grossissement au lieu d'y
+        // rester pleine (PhotoCraft #26288) ; en dessous, la table la sature déjà
+        const float most = !inner && g.contour.linear() && solid > 0 && g.range > 0.5f ? 1.f : 0.5f;
         m = Map(shape.w, shape.h, 0);
         eachRow(m.w, m.h, [&](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i) {
                 float di = d[i] + 0.5f;
                 if (const float a = shape.v[i]; alphaScale > 0 && di == 0 && a > 0 && a < 1)
                     di = (1 - a) * alphaScale * glowAlphaWeight(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), a);
-                m.v[i] = di <= solid ? 1.f : 0.5f * std::clamp(1 - (di - solid) / soft, 0.f, 1.f);
+                m.v[i] = di <= solid && most < 1 ? 1.f : std::clamp(0.5f * (1 - (di - solid) / soft), 0.f, most);
             }
         });
     } else {
@@ -980,7 +1022,8 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
         if (!inner && g.size - r == 1) sizeOneBlur(m);
         else blur(m, bw);
     }
-    m = applyLut(std::move(m), glowPaintLut(g, inner));
+    const Lut lut = glowPaintLut(g, inner);
+    m = lut && sampledGlow(g, inner) ? sampleGlow(m, *lut) : applyLut(std::move(m), lut);
     if (inner && g.antiAlias && !g.precise && isPreset(g.contour, kGaussianContour)) m = integratePixels(m);
     if (inner && g.center) m = m.mapped([](float v) { return 1 - v; });
     const auto noise = !inner ? NoiseKind::OuterGlow : !g.precise && !g.center ? NoiseKind::InnerEdge : NoiseKind::Standard;

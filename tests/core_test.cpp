@@ -27278,16 +27278,31 @@ static void testGlowDetails()
         CHECK(ignores(other));
     }
     // Lissé, contour Gaussienne : un pixel de plus en haut et à gauche, un de moins en bas et à droite
-    // (PhotoCraft lui-même est à 5 niveaux au plus de Photoshop)
+    // (à 3 niveaux au plus de Photoshop, PhotoCraft #15302)
     {
         Effect g = glow(FxKind::OuterGlow);
         g.contour = builtinContours()[5];
         g.antiAlias = true;
         const auto px = renderAll(orangeDocument(g));
         const int near[] = {2, 17, 51, 108, 175, 223, 245, 252, 254, 255}, far[] = {11, 37, 86, 153, 210, 240, 251, 254, 255};
-        for (int k = 0; k < 10; ++k) CHECK(std::abs(at(px, 200, 74 - k).r - near[k]) <= 5 && std::abs(at(px, 99 - k, 150).r - near[k]) <= 5);
-        for (int k = 0; k < 9; ++k) CHECK(std::abs(at(px, 200, 225 + k).r - far[k]) <= 5 && std::abs(at(px, 300 + k, 150).r - far[k]) <= 5);
+        for (int k = 0; k < 10; ++k) CHECK(std::abs(at(px, 200, 74 - k).r - near[k]) <= 3 && std::abs(at(px, 99 - k, 150).r - near[k]) <= 3);
+        for (int k = 0; k < 9; ++k) CHECK(std::abs(at(px, 200, 225 + k).r - far[k]) <= 3 && std::abs(at(px, 300 + k, 150).r - far[k]) <= 3);
     }
+    // Précise à contour linéaire : la rampe continue à travers le Grossissement, à toute Étendue (PhotoCraft #26288)
+    for (const auto& [size, spread] : {std::pair{16.f, 0.4f}, {8.f, 0.75f}})
+        for (const float range : {0.25f, 0.5f, 0.75f, 1.f}) {
+            Effect g = glow(FxKind::OuterGlow);
+            g.precise = true;
+            g.size = size;
+            g.spread = spread;
+            g.range = range;
+            const auto px = renderAll(orangeDocument(g));
+            const float solid = std::round(size * spread), soft = size + 1 - solid;
+            for (int out = 1; out <= static_cast<int>(size) + 1; ++out) {
+                const float want = std::clamp(0.5f * (1 - (static_cast<float>(out) - solid) / soft) / range, 0.f, 1.f);
+                CHECK(std::abs(255 - at(px, 100 - out, 150).r - want * 255) <= 2.5f);
+            }
+        }
     // Précise, taille 5 : sous des carrés à 50 % et 25 %, la lueur s'affaiblit avec l'alpha manquant
     {
         Document d(240, 120);
@@ -28180,8 +28195,8 @@ static void testLayerStyleMeasures()
     };
     CHECK(near(ramp(74, -1), {6, 24, 65, 128, 195, 233, 248, 252}, 3));
     out.antiAlias = true;
-    CHECK(near(ramp(74, -1), {2, 17, 51, 108, 175, 223, 245, 252}, 5));
-    CHECK(near(ramp(225, 1), {11, 37, 86, 153, 210, 240, 251, 254}, 5));
+    CHECK(near(ramp(74, -1), {2, 17, 51, 108, 175, 223, 245, 252}, 3));
+    CHECK(near(ramp(225, 1), {11, 37, 86, 153, 210, 240, 251, 254}, 3));
     // Variation : elle disperse le dégradé, pas la couverture ni une couleur unie
     Effect jit = defaultEffect(FxKind::OuterGlow);
     jit.blend = BlendMode::Normal;
