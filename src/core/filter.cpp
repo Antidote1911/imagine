@@ -2593,15 +2593,14 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
 {
     if (w <= 0 || h <= 0) return;
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-    // 1. Couleur prémultipliée, nettoyée (pré-lissée) selon la propreté
+    const float cleanliness = std::clamp(spec.cleanliness, 0.0f, 10.0f);
+    // 1. Couleur prémultipliée
     FloatImage p = src;
     premultiply(p);
-    blurRaw(p, w, h, std::clamp(spec.cleanliness, 0.0f, 10.0f) * 0.25f);
     FloatImage pk;
     if (ink) {
         pk = *ink;
         premultiply(pk);
-        blurRaw(pk, w, h, std::clamp(spec.cleanliness, 0.0f, 10.0f) * 0.25f);
     }
     // 2. Intensité (moyenne des couches) pour le tenseur de structure
     std::vector<float> lum(n);
@@ -2618,13 +2617,31 @@ void oilPaintOn(FloatImage& src, FloatImage* ink, ColorMode mode, int w, int h, 
             efg[o + 1] = gx * gy;
             efg[o + 2] = gy * gy;
         }
-    blurRaw(efg, w, h, 0.8f + std::clamp(spec.scale, 0.1f, 10.0f) * 0.6f);
+    blurRaw(efg, w, h, 0.8f + std::clamp(spec.scale, 0.1f, 10.0f) * 0.6f + cleanliness * 0.25f);
+    const auto larger = [](float e, float f, float g) { return 0.5f * (e + g + std::sqrt((e - g) * (e - g) + 4 * f * f)); }; // la plus grande valeur propre
+    // La Propreté ne lisse la couleur que là où des bords de directions différentes se rencontrent, dans une texture ou à un
+    // coin : un bord droit et un trait fin restent nets (PhotoCraft #31303). Une place sans bord compte aussi, ce peut être une
+    // texture de couleurs de même intensité
+    if (cleanliness > 0) {
+        const auto clean = [&](FloatImage& image) {
+            FloatImage smooth = image;
+            blurRaw(smooth, w, h, cleanliness * 0.4f);
+            for (size_t i = 0; i < n; ++i) {
+                constexpr float kFaint = 1e-4f; // bien moins que ce que donne un bord de quelques niveaux
+                const float e = efg[i * 4], g = efg[i * 4 + 2], l1 = larger(e, efg[i * 4 + 1], g);
+                const float k = std::clamp((e + g - l1 + kFaint) / (l1 + kFaint), 0.0f, 1.0f);
+                for (size_t c = i * 4; c < i * 4 + 4; ++c) image[c] += (smooth[c] - image[c]) * k;
+            }
+        };
+        clean(p);
+        if (ink) clean(pk);
+    }
     // 4. Direction des touches : le petit vecteur propre (le long des contours)
     std::vector<std::pair<float, float>> tangent(n);
     for (size_t i = 0; i < n; ++i) {
-        const float e = efg[i * 4], f = efg[i * 4 + 1], g = efg[i * 4 + 2];
-        const float l1 = 0.5f * (e + g + std::sqrt((e - g) * (e - g) + 4 * f * f));
-        const float tx = l1 - e, ty = -f;
+        const float e = efg[i * 4], f = efg[i * 4 + 1], g = efg[i * 4 + 2], l1 = larger(e, f, g);
+        // Chaque forme du vecteur s'annule pour une direction des bords : la plus grande diagonale choisit l'autre
+        const float tx = e >= g ? -f : l1 - e, ty = e >= g ? l1 - g : -f;
         const float m = std::sqrt(tx * tx + ty * ty);
         if (m < 1e-6f || (l1 - (e + g - l1)) < 1e-6f) tangent[i] = {0.70710678f, 0.70710678f}; // zones plates : touches en diagonale
         else tangent[i] = {tx / m, ty / m};

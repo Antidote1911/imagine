@@ -27998,6 +27998,87 @@ static void testOilPaint()
     CHECK(lit > 1000);
 }
 
+// Propreté de la Peinture à l'huile (PhotoCraft #31303) : bords droits et traits fins restent nets, l'étalement se fait là où
+// des bords de directions différentes se rencontrent
+static void testOilPaintEdges()
+{
+    constexpr int w = 240, h = 200;
+    const auto inside = [](int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; };
+    const auto checker = [&](int x, int y) { return inside(x, y, 16, 112, 136, 176); };
+    const auto picture = [&](int x, int y) -> std::array<int, 3> {
+        if (y < 40) return {x / 60 * 60, x / 60 * 60, x / 60 * 60};
+        if (inside(x, y, 16, 56, 80, 96)) return {200, 50, 50};
+        if (checker(x, y)) return (x / 8 + y / 8) % 2 ? std::array{220, 220, 220} : std::array{40, 40, 40};
+        if (inside(x, y, 20, 186, 150, 188) || inside(x, y, 200, 52, 202, 190)) return {0, 0, 0};
+        return {255, 255, 255};
+    };
+    const auto spec = [](float stylization, float cleanliness) {
+        img::OilSpec s;
+        s.stylization = stylization, s.cleanliness = cleanliness, s.scale = 0.8f, s.bristleDetail = 10, s.shine = 1.3f, s.lighting = false;
+        return s;
+    };
+    img::FloatImage source(w * h * 4, 1);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            for (size_t c = 0; c < 3; ++c) source[static_cast<size_t>(y * w + x) * 4 + c] = static_cast<float>(picture(x, y)[c]) / 255;
+    const auto painted = [&](float stylization, float cleanliness) {
+        img::FloatImage px = source;
+        img::oilPaint(px, w, h, 0, 0, spec(stylization, cleanliness));
+        return px;
+    };
+    const auto level = [](const img::FloatImage& px, int x, int y, size_t c) { return static_cast<int>(std::lround(px[static_cast<size_t>(y * w + x) * 4 + c] * 255)); };
+    const img::FloatImage usual = painted(4, 2.3f);
+    const auto same = [&](int x, int y) {
+        for (size_t c = 0; c < 3; ++c)
+            if (level(usual, x, y, c) != picture(x, y)[c]) return false;
+        return true;
+    };
+    bool lines = true, borders = true;
+    for (int along = 100; along < 130; ++along)
+        for (int across = -4; across < 6; ++across) lines = lines && same(200 + across, along) && same(along - 20, 186 + across);
+    for (int across = -5; across < 5; ++across)
+        for (int along = -3; along < 4; ++along) borders = borders && same(60 + across, 20 + along) && same(16 + across, 76 + along) && same(48 + along, 56 + across);
+    CHECK(lines && borders);
+    const auto smear = [&](float stylization, float cleanliness) {
+        const img::FloatImage px = painted(stylization, cleanliness);
+        double sum = 0;
+        for (int y = 112; y < 176; ++y)
+            for (int x = 16; x < 136; ++x) sum += std::abs(level(px, x, y, 0) - picture(x, y)[0]);
+        return sum / (120 * 64);
+    };
+    const auto grows = [](const std::array<double, 4>& v) { return v[1] - v[0] > 2 && v[2] - v[1] > 2 && v[3] - v[2] > 2; };
+    const std::array<double, 4> byStyle{smear(0.1f, 2.3f), smear(2, 2.3f), smear(4, 2.3f), smear(10, 2.3f)};
+    CHECK(byStyle[0] > 0 && grows(byStyle));
+    CHECK(grows({smear(4, 0), smear(4, 2.3f), smear(4, 5), smear(4, 10)}));
+    // Un damier de deux couleurs d'intensité égale n'a aucun bord : la Propreté l'étale aussi
+    img::FloatImage even(w * h * 4, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) even[static_cast<size_t>(y * w + x) * 4 + ((x / 8 + y / 8) % 2 ? 1 : 0)] = even[static_cast<size_t>(y * w + x) * 4 + 3] = 1;
+    float before = 2;
+    for (const float cleanliness : {0.f, 5.f, 10.f}) {
+        img::FloatImage px = even;
+        img::oilPaint(px, w, h, 0, 0, spec(0.1f, cleanliness));
+        const float red = px[(100 * w + 100) * 4];
+        CHECK(before - red > 0.02f);
+        before = red;
+    }
+    // Une zone lue avec la portée du calque de filtre donne la même chose que l'image entière, aux plus grandes valeurs
+    img::FilterLayer layer{img::FilterLayer::Kind::OilPaint, {10, 10, 0.8f}};
+    layer.more = {10, 0, -60, 1.3f};
+    const int reach = layer.reach();
+    const img::FloatImage whole = painted(10, 10);
+    const img::Rect part = img::Rect{100 - reach, 90 - reach, 32 + 2 * reach, 32 + 2 * reach}.intersected({0, 0, w, h});
+    img::FloatImage cut(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * 4);
+    for (int y = 0; y < part.h; ++y) std::copy_n(&source[static_cast<size_t>((part.y + y) * w + part.x) * 4], part.w * 4, &cut[static_cast<size_t>(y * part.w) * 4]);
+    img::oilPaint(cut, part.w, part.h, part.x, part.y, spec(10, 10));
+    float seam = 0;
+    for (int y = 90; y < 122; ++y)
+        for (int x = 100; x < 132; ++x)
+            for (size_t c = 0; c < 3; ++c)
+                seam = std::max(seam, std::abs(cut[static_cast<size_t>((y - part.y) * part.w + x - part.x) * 4 + c] - whole[static_cast<size_t>(y * w + x) * 4 + c]));
+    CHECK(reach > 0 && reach < 90 && seam < 1.f / 255);
+}
+
 static void testExtrude()
 {
     // Pyramides basées sur le niveau sur une image grise : la face du haut (éclairée) est plus claire que celle
@@ -52303,6 +52384,7 @@ static void testFrequencySeparation()
     X(testApplyImage) \
     X(testColorRange) \
     X(testOilPaint) \
+    X(testOilPaintEdges) \
     X(testExtrude) \
     X(testReduceNoise) \
     X(testLensFlare) \

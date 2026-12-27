@@ -172,8 +172,8 @@ int FilterLayer::reach() const
         const int color = d.color > 0 ? 2 * std::min(static_cast<int>(std::lround(1 + d.color * 0.08f)), 9) : 0;
         return channels + (d.jpeg ? 1 : 0) + guided(d.strength) + std::max(color, d.sharpen > 0 ? 3 : 0);
     }
-    case OilPaint: // couleur nettoyée, contour, directions lissées, touche, relief
-        return gaussianReach(b * 0.25f) + 1 + gaussianReach(0.8f + c * 0.6f) + static_cast<int>(std::ceil(1.5f + a * 2)) + 3 + (more[1] != 0 ? 1 : 0);
+    case OilPaint: // couleur nettoyée ou contour et directions lissées, touche, relief
+        return std::max(gaussianReach(b * 0.4f), 1 + gaussianReach(0.8f + c * 0.6f + b * 0.25f)) + static_cast<int>(std::ceil(1.5f + a * 2)) + 3 + (more[1] != 0 ? 1 : 0);
     case LensBlur: return static_cast<int>(std::ceil(a));
     case Displace: return static_cast<int>(std::ceil(std::max(std::abs(a), std::abs(b)) * 1.28f)) + 2;
     default: return static_cast<int>(std::ceil(a));
