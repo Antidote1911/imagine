@@ -62691,6 +62691,16 @@ private slots:
         const int step = s->history().index();
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(mid.x(), mid.y()));
         QCOMPARE(s->history().index(), step);
+        {
+            const QPoint half = at(mid.x() + 8, mid.y());
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(mid.x(), mid.y()));
+            QMouseEvent move(QEvent::MouseMove, QPointF(half), canvas->mapToGlobal(QPointF(half)), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &move);
+            QVERIFY(!s->isTransforming());
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, half);
+            QCOMPARE(s->history().index(), step);
+        }
         drag(mid, mid + QPointF(17, 0));
         QVERIFY(!s->isTransforming());
         QCOMPARE(img::contentBounds(s->doc().layer(c)).x, was.x + 17);
