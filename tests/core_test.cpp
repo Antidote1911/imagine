@@ -45780,6 +45780,25 @@ void testHighPassSmallRadius()
         for (size_t i = 0; i < dot.size(); ++i) CHECK(near(b, 20 * side + 18 + i, dot[i]) && near(b, (18 + i) * side + 20, dot[i]));
     }
 }
+
+// Couleurs NTSC : seules les couleurs très saturées changent, assombries vers le noir (PhotoCraft #30254)
+void testNtscColorsMeasured()
+{
+    const std::vector<std::array<std::array<int, 3>, 2>> measured{
+        {{{255, 0, 0}, {181, 0, 0}}}, {{{0, 255, 0}, {0, 210, 0}}}, {{{0, 255, 255}, {0, 181, 181}}}, {{{255, 0, 255}, {210, 0, 210}}}, {{{182, 0, 0}, {181, 0, 0}}},
+        {{{255, 0, 3}, {197, 0, 2}}}, {{{255, 0, 5}, {201, 0, 4}}}, {{{0, 0, 255}, {0, 0, 255}}}, {{{255, 255, 0}, {255, 255, 0}}}, {{{255, 128, 0}, {255, 128, 0}}},
+        {{{255, 255, 255}, {255, 255, 255}}}, {{{0, 0, 0}, {0, 0, 0}}}, {{{128, 128, 128}, {128, 128, 128}}}, {{{181, 0, 0}, {181, 0, 0}}}};
+    for (const auto& pair : measured) {
+        img::FloatImage px{0, 0, 0, 0.6f};
+        for (size_t c = 0; c < 3; ++c) px[c] = static_cast<float>(pair[0][c]) / 255;
+        img::ntscColors(px, 1, 1);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::lround(px[c] * 255) == pair[1][c]);
+        CHECK(px[3] == 0.6f);
+    }
+    img::FloatImage beyond{1e6f, -1e6f, 0.5f, 1, 4, 0, 4, 1, -3, -3, -3, 1};
+    img::ntscColors(beyond, 3, 1);
+    CHECK(std::ranges::all_of(beyond, [](float v) { return std::isfinite(v); }));
+}
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -53781,6 +53800,7 @@ static void testFrequencySeparation()
     X(testConvertToLayersDropsTransform) \
     X(testFilterGallery) \
     X(testHighPassSmallRadius) \
+    X(testNtscColorsMeasured) \
     X(testGalleryAverages) \
     X(testReducedPile) \
     X(testReducedFilters) \

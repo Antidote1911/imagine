@@ -1571,17 +1571,19 @@ void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpol
 
 void ntscColors(FloatImage& px, int, int)
 {
-    // Mesuré sur Photoshop (PhotoCraft 44ced95a68) : chrominance des valeurs codées en 1/2,2 ; au-delà du seuil, la couleur
-    // baisse tout entière, en lumière
-    const auto encoded = [](float x) { return std::copysign(std::pow(std::abs(x), 1 / 2.2f), x); };
-    for (size_t i = 0; i < px.size(); i += 4) {
-        float* p = &px[i];
-        const float r = encoded(p[0]), g = encoded(p[1]), b = encoded(p[2]);
-        const float chroma = std::hypot(0.5959f * r - 0.2746f * g - 0.3213f * b, 0.2115f * r - 0.5227f * g + 0.3112f * b);
-        if (!(chroma > 0.54136f) || !std::isfinite(chroma)) continue;
-        const float k = std::pow(0.54104f / chroma, 2.2123f);
+    // Relevé par PhotoCraft dans l'application de référence (#30254) : une couleur dont la chrominance, mesurée sur le signal
+    // codé en gamma 2,2, passe la limite est assombrie vers le noir ; ses trois couches gardent leurs proportions
+    constexpr float limit = 0.54136f, target = 0.54104f, power = 2.2123f;
+    const auto encode = [](float v) { return std::copysign(std::pow(std::abs(v), 1 / 2.2f), v); };
+    eachPixel(px.size() / 4, [&](size_t i) {
+        float* p = &px[i * 4];
+        const float r = encode(p[0]), g = encode(p[1]), b = encode(p[2]);
+        const float ii = 0.5959f * r - 0.2746f * g - 0.3213f * b, qq = 0.2115f * r - 0.5227f * g + 0.3112f * b;
+        const float chroma = std::hypot(ii, qq);
+        if (!(chroma > limit && std::isfinite(chroma))) return;
+        const float k = std::pow(target / chroma, power);
         for (int c = 0; c < 3; ++c) p[c] *= k;
-    }
+    });
 }
 
 namespace {
