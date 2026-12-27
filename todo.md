@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.46.0
 
+- [x] Compilation plus rapide : essais d'interface répartis en douze fichiers (`tests/ui`, base commune `common.h`, lancement dans `main.cpp`), essais du cœur sans
+      optimisation. `ui_test` nomme et joue les essais comme avant. Un nouvel essai va dans le fichier du sujet le plus proche.
+- [ ] Compilation : découper `src/ui/mainwindow.cpp`, le fichier le plus long de l'application (87 s).
+
 ### Version 0.46.0
 
 - [x] Nouveautés de PhotoCraft jusqu'à be38fb56c6, série 287 :

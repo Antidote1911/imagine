@@ -76,7 +76,7 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 
 - Sources, commentaires et textes de l'interface en français.
 - `src/core` ne dépend pas de Qt ; `src/ui` contient l'interface.
-- Chaque fonction ajoutée vient avec son test (`tests/core_test.cpp`, `tests/ui_test.cpp`).
+- Chaque fonction ajoutée vient avec son test (`tests/core_test.cpp`, `tests/ui/test_NN.cpp`).
 - Construction et tests : `./build.sh --test` ; vérification mémoire : `./build.sh --sanitize --test`.
 - Contrôle de l'aspect sans écran : `./build/imagine --capture fenetre.png image.png` (thème sombre), ou
   `IMAGINE_CAPTURES=dossier ./build/ui_test` (fenêtre et tous les menus).

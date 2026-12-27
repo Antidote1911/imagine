@@ -133,7 +133,7 @@ the preferences (Performance) does the same as `IMAGINE_SOFTWARE=1` when it is u
 |---|---|
 | `src/core` | core without Qt: pixel tiles, layers, blend modes, selection, brush, fills, geometry and transforms, history, display pyramid, `.imagine` format |
 | `src/ui` | Qt interface: window, document view (OpenGL or software), panels |
-| `tests` | `core_test` (core) and `ui_test` (interface, off-screen) |
+| `tests` | `core_test` (core) and `ui_test` (interface, off-screen, in `tests/ui`) |
 
 Progress and the differences with Photoshop are tracked in [todo.md](../todo.md) (in French).
 

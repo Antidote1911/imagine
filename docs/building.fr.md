@@ -138,7 +138,7 @@ graphique » des préférences (Performances), décochée, fait la même chose q
 |---|---|
 | `src/core` | cœur sans Qt : tuiles de pixels, calques, modes de fusion, sélection, pinceau, remplissages, géométrie et transformations, historique, pyramide d'affichage, format `.imagine` |
 | `src/ui` | interface Qt : fenêtre, vue du document (OpenGL ou logiciel), panneaux |
-| `tests` | `core_test` (cœur) et `ui_test` (interface, hors écran) |
+| `tests` | `core_test` (cœur) et `ui_test` (interface, hors écran, dans `tests/ui`) |
 
 L'avancement et les écarts avec Photoshop sont suivis dans [todo.md](../todo.md).
 
