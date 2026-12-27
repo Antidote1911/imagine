@@ -1000,9 +1000,17 @@ FilterFn VanishingDialog::filter() const
     std::vector<img::VpClone> clones = state_.strokes;
     std::shared_ptr<const std::vector<float>> visible;
     if (newLayer_->isChecked()) visible = std::make_shared<const std::vector<float>>(visible_);
-    return FilterFn{[sc, pastes, clones, visible](img::FloatImage& px, int w, int h, int, int) {
-        if (sc) img::vpApply(px, w, h, *sc, pastes, clones, visible.get());
-    }};
+    const auto cut = [sc, pastes, clones, visible](const img::Mask& selection) {
+        return [sc, pastes, clones, visible, selection](img::FloatImage& px, int w, int h, int, int) {
+            if (sc) img::vpApply(px, w, h, *sc, pastes, clones, visible.get(), &selection);
+        };
+    };
+    // L'aperçu et OK coupent chaque geste à la sélection, qui n'est donc plus à doser à la fin
+    img::FilterExact exact;
+    exact.wholeCover = true;
+    FilterFn fn{cut(session_->doc().selection()), img::FilterReach::Canvas, exact};
+    fn.atBounds = [cut](const img::FilterArea&, const img::Mask& selection) { return cut(selection); };
+    return fn;
 }
 
 void VanishingDialog::refresh()

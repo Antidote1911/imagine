@@ -44158,6 +44158,26 @@ private slots:
         s->undo();
         QCOMPARE(s->doc().layerCount(), 1);
         QSettings().remove(QStringLiteral("vanishingPoint"));
+        // Avec une sélection, l'aperçu et OK ne changent que ses pixels (PhotoCraft #32370)
+        s->doc().setSelection(img::Mask::rect(240, 160, {100, 0, 140, 160}));
+        checked = false;
+        QTimer::singleShot(0, [&] {
+            auto* d = qobject_cast<VanishingDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            QVERIFY(d->addPlane({{{20, 20}, {220, 20}, {220, 140}, {20, 140}}}));
+            QImage green(20, 10, QImage::Format_RGBA8888);
+            green.fill(QColor(0, 200, 0));
+            d->setPasteImage(green);
+            d->setPaste(true);
+            d->setNewLayer(false);
+            checked = d->image().pixelColor(120, 75).red() < 60 && d->image().pixelColor(85, 75).red() == 255;
+            d->accept();
+        });
+        cmd->trigger();
+        QVERIFY(checked);
+        const img::TileBuffer& result = s->doc().activeLayer()->pixels;
+        QVERIFY(result.pixel(120, 75).r < 60 && result.pixel(85, 75).r == 255);
+        QSettings().remove(QStringLiteral("vanishingPoint"));
     }
 
     void blendIntoScene()

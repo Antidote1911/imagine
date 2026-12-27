@@ -5711,6 +5711,34 @@ static void testVanishingPoint()
     CHECK(px[(static_cast<size_t>(dy) * 800 + static_cast<size_t>(dx)) * 4] > 0.8f);
     const auto back = vpCloneSource(one, {sx, sy}, {dx, dy}, {dx, dy});
     CHECK(back && std::abs((*back)[0] - sx) < 1e-6 && std::abs((*back)[1] - sy) < 1e-6);
+    // La sélection coupe chaque geste (PhotoCraft #32370) : un second tracé ne copie pas ce que le premier a peint hors d'elle, un
+    // bord doux ne dose qu'une fois, collage et tampon, sur le calque comme sur un nouveau
+    {
+        const VpScene face = VpScene::make(square, {60, 60}, std::nullopt, 800);
+        std::vector<uint8_t> chosen(120 * 120, 0);
+        for (int y = 0; y < 120; ++y)
+            for (int x = 60; x < 120; ++x) chosen[static_cast<size_t>(y * 120 + x)] = x < 80 ? 128 : 255;
+        const Mask selection = Mask::fromBytes(120, 120, chosen.data(), 120);
+        std::vector<float> gray(120 * 120 * 4, 0.2f);
+        for (size_t i = 3; i < gray.size(); i += 4) gray[i] = 1;
+        for (int y = 45; y < 75; ++y)
+            for (int x = 14; x < 30; ++x) gray[static_cast<size_t>(y * 120 + x) * 4] = 1; // une bande rouge, hors sélection
+        const std::vector<VpClone> strokes{{{20, 60}, {{45, 60}}, 12, 1, 1}, {{45, 60}, {{95, 60}}, 12, 1, 1}, {{20, 60}, {{70, 60}}, 12, 1, 1}};
+        const auto seen = [&](const std::vector<float>& v, int x) { return v[static_cast<size_t>(60 * 120 + x) * 4]; };
+        for (const bool fresh : {false, true}) {
+            std::vector<float> out = fresh ? std::vector<float>(gray.size(), 0) : gray;
+            vpApply(out, 120, 120, face, {}, strokes, fresh ? &gray : nullptr, &selection);
+            CHECK(std::abs(seen(out, 45) - (fresh ? 0 : 0.2f)) < 1e-4f);                       // hors sélection : rien
+            CHECK(std::abs(seen(out, 95) - (fresh ? 0 : 0.2f)) < 1e-4f);                       // la source du deuxième tracé est restée grise
+            CHECK(std::abs(seen(out, 70) - (0.2f + 0.8f * 128 / 255)) < 0.02f);                // bord doux
+        }
+        auto stamp = std::make_shared<Layer>();
+        stamp->pixels.fillRect({0, 0, 100, 100}, {0, 255, 0, 255});
+        std::vector<float> out = gray;
+        vpApply(out, 120, 120, face, {{0, stamp, {0, 0, 100, 100}, {0, 0}, 1}}, {}, nullptr, &selection);
+        const auto green = [&](int x) { return out[static_cast<size_t>(90 * 120 + x) * 4 + 1]; };
+        CHECK(std::abs(green(40) - 0.2f) < 1e-4f && std::abs(green(70) - (0.2f + 0.8f * 128 / 255)) < 0.02f && std::abs(green(95) - 1) < 0.02f);
+    }
     // Une zone permise coupe chaque touche
     const VpScene flat = VpScene::make(square, {60, 60}, std::nullopt, 800);
     std::vector<float> small(static_cast<size_t>(200) * 200 * 4, 0.5f);

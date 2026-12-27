@@ -21,6 +21,7 @@
 namespace img {
 
 struct Layer;
+class Mask;
 
 enum class VpEdge : uint8_t { Top, Right, Bottom, Left };
 // Comme Photoshop colore la grille : bleu (valide), jaune (douteux), rouge (invalide)
@@ -103,8 +104,10 @@ struct VpPasteSpec {
 };
 // Ce que fait OK, sur px (RVBA droit, w × h flottants, la zone de travail) : les collages, puis les tracés du tampon.
 // visible (RVBA prémultiplié 0 à 1, même forme ; Nouveau calque) : les tracés copient depuis l'image visible (avec les
-// collages par-dessus) et seuls les pixels qu'ils changent vont sur px ; sinon ils copient depuis px
+// collages par-dessus) et seuls les pixels qu'ils changent vont sur px ; sinon ils copient depuis px.
+// selection (si elle n'est pas vide) coupe chaque collage et chaque tracé : le suivant ne copie que ce qu'elle a laissé
+// (PhotoCraft #32370). Le résultat est donc déjà dosé
 void vpApply(std::vector<float>& px, int w, int h, const VpScene& scene, const std::vector<VpPasteSpec>& pastes,
-             const std::vector<VpClone>& clones, const std::vector<float>* visible);
+             const std::vector<VpClone>& clones, const std::vector<float>* visible, const Mask* selection = nullptr);
 
 } // namespace img

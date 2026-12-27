@@ -1,6 +1,7 @@
 #include "vanishing.h"
 
 #include "layer.h"
+#include "mask.h"
 
 
 #include <algorithm>
@@ -396,8 +397,10 @@ Rect vpCloneDabs(const VpScene& scene, std::vector<float>& px, const std::vector
 }
 
 void vpApply(std::vector<float>& px, int w, int h, const VpScene& scene, const std::vector<VpPasteSpec>& pastes,
-             const std::vector<VpClone>& clones, const std::vector<float>* visible)
+             const std::vector<VpClone>& clones, const std::vector<float>* visible, const Mask* selection)
 {
+    if (selection && selection->empty()) selection = nullptr;
+    std::vector<uint8_t> chosen;
     const Rect canvas{0, 0, w, h};
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
     if (n == 0 || px.size() < n * 4) return;
@@ -414,11 +417,15 @@ void vpApply(std::vector<float>& px, int w, int h, const VpScene& scene, const s
         row.resize(static_cast<size_t>(r.w) * 4);
         for (int y = r.y; y < r.bottom(); ++y) {
             out->pixels.readRect({r.x - out->x, y - out->y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+            if (selection) {
+                chosen.resize(static_cast<size_t>(r.w));
+                selection->readRow(y, r.x, r.w, chosen.data());
+            }
             for (int x = 0; x < r.w; ++x) {
-                const float a = row[static_cast<size_t>(x) * 4 + 3] / 255.0f;
-                if (a <= 0) continue;
+                const float a = row[static_cast<size_t>(x) * 4 + 3] / 255.0f, k = selection ? chosen[static_cast<size_t>(x)] / 255.0f : 1.0f;
+                if (a <= 0 || k <= 0) continue;
                 float* o = &px[(static_cast<size_t>(y) * w + (r.x + x)) * 4];
-                for (int c = 0; c < 4; ++c) o[c] = row[static_cast<size_t>(x) * 4 + c] / 255.0f + o[c] * (1 - a);
+                for (int c = 0; c < 4; ++c) o[c] = row[static_cast<size_t>(x) * 4 + c] / 255.0f * k + o[c] * (1 - a * k);
             }
         }
     }
@@ -436,7 +443,20 @@ void vpApply(std::vector<float>& px, int w, int h, const VpScene& scene, const s
         std::vector<float>& on = work.empty() ? px : work;
         const std::vector<float> before = on; // la source d'un tracé : l'image avant lui
         const Rect r = vpCloneDabs(scene, on, before, canvas, stroke, stroke.points.front(), canvas);
-        if (r.empty() || work.empty()) continue;
+        if (r.empty()) continue;
+        if (selection) {
+            chosen.resize(static_cast<size_t>(r.w));
+            for (int y = r.y; y < r.bottom(); ++y) {
+                selection->readRow(y, r.x, r.w, chosen.data());
+                for (int x = 0; x < r.w; ++x) {
+                    if (chosen[static_cast<size_t>(x)] == 255) continue;
+                    const size_t i = (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(r.x + x)) * 4;
+                    const float k = chosen[static_cast<size_t>(x)] / 255.0f;
+                    for (size_t c = i; c < i + 4; ++c) on[c] = before[c] + (on[c] - before[c]) * k;
+                }
+            }
+        }
+        if (work.empty()) continue;
         // Seuls les pixels changés vont sur le calque
         for (int y = r.y; y < r.bottom(); ++y)
             for (int x = r.x; x < r.right(); ++x) {
