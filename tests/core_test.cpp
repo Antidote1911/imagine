@@ -12882,7 +12882,7 @@ static void testMatchColorSource()
     // Le calque pour sa propre source, ou Fondu 100 : rien ne change
     for (const img::Plane& same : {matched(inputs, nullptr, nullptr, {}), matched(halves, nullptr, nullptr, {.fade = 100})})
         for (size_t i = 0; i < 34; ++i) CHECK(same.pixels.pixel(static_cast<int>(i), 0) == target.pixels.pixel(static_cast<int>(i), 0));
-    // Non mesurés, une autre Intensité, Neutraliser et une source d'une autre profondeur gardent le transfert Lab
+    // Une source d'une autre profondeur garde le transfert Lab
     const auto lab = [&](const img::MatchColor& o, bool exact) {
         img::Plane out = target;
         const auto from = img::labStats(out, all, nullptr);
@@ -12891,8 +12891,89 @@ static void testMatchColorSource()
         img::matchColor(out, all, *from, to, o, {});
         return out.pixels.pixel(17, 0);
     };
-    CHECK(lab({.intensity = 150}, true) == lab({.intensity = 150}, false) && lab({.neutralize = true}, true) == lab({.neutralize = true}, false));
     CHECK(!(lab({}, true) == lab({}, false)));
+}
+
+// Correspondance de la couleur : l'Intensité seule (PhotoCraft #25759) et Neutraliser (#25762) sur 34 bandes RVB 8 bits, à deux
+// niveaux des résultats mesurés
+static void testMatchColorIntensityAndNeutralize()
+{
+    using C = std::array<int, 3>;
+    // La couleur, puis Intensité 1, 50, 150 et 200
+    static constexpr std::array<std::array<C, 5>, 34> intensities{{
+        {{{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}}}, {{{16, 16, 16}, {17, 17, 14}, {17, 17, 15}, {16, 16, 17}, {15, 16, 17}}},
+        {{{32, 32, 32}, {34, 33, 29}, {33, 33, 30}, {31, 31, 33}, {31, 31, 34}}}, {{{48, 48, 48}, {50, 49, 45}, {49, 49, 46}, {47, 47, 49}, {47, 47, 50}}},
+        {{{64, 64, 64}, {66, 66, 60}, {66, 65, 61}, {63, 63, 66}, {62, 63, 67}}}, {{{80, 80, 80}, {83, 82, 75}, {82, 82, 76}, {79, 79, 82}, {78, 78, 84}}},
+        {{{96, 96, 96}, {99, 99, 90}, {98, 98, 92}, {95, 95, 98}, {94, 94, 100}}}, {{{112, 112, 112}, {116, 115, 105}, {115, 114, 107}, {110, 111, 115}, {109, 110, 117}}},
+        {{{128, 128, 128}, {132, 131, 120}, {131, 130, 123}, {126, 127, 131}, {125, 125, 133}}}, {{{144, 144, 144}, {149, 148, 135}, {147, 147, 138}, {142, 142, 148}, {141, 141, 150}}},
+        {{{160, 160, 160}, {165, 164, 151}, {164, 163, 153}, {158, 158, 164}, {157, 157, 167}}}, {{{176, 176, 176}, {182, 181, 166}, {180, 179, 169}, {174, 174, 180}, {172, 173, 183}}},
+        {{{192, 192, 192}, {198, 197, 181}, {196, 196, 184}, {190, 190, 197}, {188, 188, 200}}}, {{{208, 208, 208}, {215, 213, 196}, {213, 212, 200}, {205, 206, 213}, {204, 204, 216}}},
+        {{{224, 224, 224}, {231, 230, 211}, {229, 228, 215}, {221, 222, 229}, {219, 220, 233}}}, {{{240, 240, 240}, {248, 246, 226}, {245, 244, 230}, {237, 237, 246}, {235, 235, 250}}},
+        {{{255, 255, 255}, {255, 255, 242}, {255, 255, 246}, {254, 252, 255}, {253, 250, 255}}}, {{{255, 0, 0}, {91, 90, 82}, {139, 86, 58}, {255, 0, 0}, {255, 0, 0}}},
+        {{{255, 255, 0}, {193, 191, 176}, {207, 211, 138}, {255, 252, 0}, {255, 252, 0}}}, {{{0, 255, 0}, {173, 171, 157}, {155, 196, 125}, {0, 255, 0}, {0, 255, 0}}},
+        {{{0, 255, 255}, {242, 240, 220}, {201, 246, 231}, {0, 255, 255}, {0, 255, 255}}}, {{{0, 0, 255}, {104, 103, 94}, {0, 100, 132}, {204, 0, 255}, {255, 0, 255}}},
+        {{{255, 0, 255}, {180, 179, 164}, {213, 146, 190}, {255, 0, 255}, {255, 0, 255}}}, {{{200, 50, 50}, {93, 92, 84}, {128, 86, 72}, {243, 0, 39}, {255, 0, 33}}},
+        {{{220, 200, 40}, {159, 158, 144}, {174, 171, 116}, {253, 217, 0}, {255, 229, 0}}}, {{{50, 200, 50}, {143, 142, 130}, {129, 159, 108}, {0, 225, 0}, {0, 244, 0}}},
+        {{{40, 190, 210}, {187, 186, 170}, {155, 188, 182}, {0, 189, 228}, {0, 188, 241}}}, {{{50, 50, 200}, {102, 101, 92}, {69, 94, 120}, {90, 0, 255}, {166, 0, 255}}},
+        {{{200, 60, 190}, {145, 144, 132}, {168, 123, 149}, {212, 0, 216}, {220, 0, 237}}}, {{{255, 128, 0}, {124, 123, 112}, {160, 128, 85}, {255, 116, 0}, {255, 128, 0}}},
+        {{{30, 60, 90}, {68, 67, 61}, {56, 66, 69}, {17, 55, 104}, {12, 50, 114}}}, {{{128, 128, 128}, {132, 131, 120}, {131, 130, 123}, {126, 127, 131}, {125, 125, 133}}},
+        {{{240, 230, 220}, {236, 234, 215}, {237, 233, 217}, {242, 228, 222}, {243, 227, 223}}}, {{{40, 30, 20}, {30, 29, 26}, {33, 30, 24}, {44, 30, 17}, {47, 30, 16}}}}};
+    // La couleur, puis Neutraliser sans source et avec les deux bleus
+    static constexpr std::array<std::array<C, 3>, 34> neutral{{
+        {{{0, 0, 0}, {0, 0, 0}, {26, 26, 27}}}, {{{16, 16, 16}, {15, 15, 18}, {73, 73, 75}}}, {{{32, 32, 32}, {31, 31, 35}, {85, 85, 88}}},
+        {{{48, 48, 48}, {46, 46, 51}, {94, 94, 97}}}, {{{64, 64, 64}, {62, 62, 68}, {102, 102, 105}}}, {{{80, 80, 80}, {77, 78, 85}, {108, 108, 113}}},
+        {{{96, 96, 96}, {93, 93, 102}, {113, 114, 120}}}, {{{112, 112, 112}, {109, 109, 119}, {117, 119, 126}}}, {{{128, 128, 128}, {124, 125, 135}, {119, 124, 133}}},
+        {{{144, 144, 144}, {140, 140, 152}, {120, 128, 141}}}, {{{160, 160, 160}, {156, 156, 168}, {120, 131, 149}}}, {{{176, 176, 176}, {172, 172, 184}, {117, 133, 159}}},
+        {{{192, 192, 192}, {188, 189, 200}, {113, 135, 170}}}, {{{208, 208, 208}, {204, 205, 215}, {106, 135, 184}}}, {{{224, 224, 224}, {221, 222, 229}, {97, 134, 202}}},
+        {{{240, 240, 240}, {238, 239, 243}, {86, 130, 223}}}, {{{255, 255, 255}, {255, 255, 255}, {79, 123, 249}}}, {{{255, 0, 0}, {248, 10, 9}, {163, 116, 79}}},
+        {{{255, 255, 0}, {247, 252, 35}, {119, 155, 129}}}, {{{0, 255, 0}, {0, 251, 35}, {102, 156, 120}}}, {{{0, 255, 255}, {11, 253, 255}, {66, 133, 221}}},
+        {{{0, 0, 255}, {44, 0, 255}, {52, 103, 170}}}, {{{255, 0, 255}, {252, 0, 255}, {145, 108, 180}}}, {{{200, 50, 50}, {194, 50, 55}, {148, 110, 98}}},
+        {{{220, 200, 40}, {213, 197, 53}, {131, 146, 114}}}, {{{50, 200, 50}, {32, 197, 61}, {109, 145, 112}}}, {{{40, 190, 210}, {40, 186, 219}, {97, 134, 171}}},
+        {{{50, 50, 200}, {59, 37, 210}, {88, 102, 156}}}, {{{200, 60, 190}, {197, 53, 199}, {140, 109, 154}}}, {{{255, 128, 0}, {247, 126, 20}, {151, 133, 94}}},
+        {{{30, 60, 90}, {31, 57, 95}, {90, 99, 118}}}, {{{128, 128, 128}, {124, 125, 135}, {119, 124, 133}}}, {{{240, 230, 220}, {237, 228, 225}, {95, 134, 205}}},
+        {{{40, 30, 20}, {38, 29, 22}, {89, 85, 78}}}}};
+    const auto painted = [](const std::vector<C>& colors) {
+        img::Plane p;
+        for (size_t i = 0; i < colors.size(); ++i)
+            p.pixels.fillRect({static_cast<int>(i), 0, 1, 1}, {static_cast<uint8_t>(colors[i][0]), static_cast<uint8_t>(colors[i][1]), static_cast<uint8_t>(colors[i][2]), 255});
+        return p;
+    };
+    const img::Rect all{0, 0, 40, 1};
+    const std::vector<C> blues{{40, 60, 160}, {90, 140, 220}};
+    const auto run = [&](std::vector<C> colors, bool source, const img::MatchColor& o, bool rgb8 = true) {
+        img::Plane p = painted(colors);
+        auto own = img::labStats(p, all, nullptr);
+        own->rgb8 = rgb8;
+        img::matchColor(p, all, *own, source ? img::labStats(painted(blues), all, nullptr) : std::nullopt, o, {});
+        for (size_t i = 0; i < colors.size(); ++i) {
+            const Rgba8 q = p.pixels.pixel(static_cast<int>(i), 0);
+            colors[i] = {q.r, q.g, q.b};
+        }
+        return colors;
+    };
+    const auto near = [](const C& a, const C& b) { return std::abs(a[0] - b[0]) <= 2 && std::abs(a[1] - b[1]) <= 2 && std::abs(a[2] - b[2]) <= 2; };
+    std::vector<C> strips;
+    for (const auto& row : intensities) strips.push_back(row[0]);
+    const std::array<float, 4> settings{1, 50, 150, 200};
+    for (size_t k = 0; k < settings.size(); ++k) {
+        const auto got = run(strips, false, {.intensity = settings[k]});
+        for (size_t i = 0; i < strips.size(); ++i) CHECK(near(got[i], intensities[i][k + 1]));
+    }
+    CHECK(run(strips, false, {}) == strips);
+    // Avec la source : 1 et 50 donnent la même teinte bleue, 200 écarte plus les couleurs que 100
+    const auto low = run(strips, true, {.intensity = 1});
+    CHECK(low == run(strips, true, {.intensity = 50}) && std::ranges::all_of(low, [](const C& c) { return c[2] > c[0]; }));
+    const auto apart = [&](float intensity) {
+        const auto got = run(strips, true, {.intensity = intensity});
+        return std::abs(got[17][0] - got[19][0]) + std::abs(got[17][1] - got[19][1]) + std::abs(got[17][2] - got[19][2]);
+    };
+    CHECK(apart(200) > apart(120) && apart(120) > apart(50));
+    // Une sélection, ou d'autres pixels que du RVB 8 bits : a et b multipliés, comme avant ; Luminance ou Fondu aussi
+    CHECK(run(strips, false, {.intensity = 50, .partial = true}) == run(strips, false, {.intensity = 50}, false) && run(strips, false, {.intensity = 50, .partial = true}) != run(strips, false, {.intensity = 50}));
+    CHECK(run(strips, true, {.intensity = 50, .fade = 30}) == run(strips, true, {.intensity = 50, .fade = 30}, false));
+    const auto alone = run(strips, false, {.neutralize = true}), both = run(strips, true, {.neutralize = true});
+    for (size_t i = 0; i < strips.size(); ++i) CHECK(neutral[i][0] == strips[i] && near(alone[i], neutral[i][1]) && near(both[i], neutral[i][2]));
+    CHECK((alone[0] == C{0, 0, 0}) && (alone[16] == C{255, 255, 255}) && run(strips, false, {.neutralize = true}, false) != alone);
 }
 
 // Tons foncés/Tons clairs : résultats de Photoshop 25.4 (niveaux 16 bits sur 32768) repris des tests de PhotoCraft
@@ -53988,6 +54069,7 @@ static void testFrequencySeparation()
     X(testPencilAndBlock) \
     X(testAdjustments) \
     X(testMatchColorSource) \
+    X(testMatchColorIntensityAndNeutralize) \
     X(testShadowsHighlights) \
     X(testAdjustmentLayers) \
     X(testFillTransparency) \

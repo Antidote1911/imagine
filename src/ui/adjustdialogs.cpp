@@ -3758,6 +3758,7 @@ QByteArray matchStatistics(const img::LabStats& stats)
     if (stats.exact8) {
         data.insert(QStringLiteral("opponentMean"), triplet(stats.opponentMean));
         data.insert(QStringLiteral("opponentStddev"), triplet(stats.opponentStd));
+        if (stats.rgb8) data.insert(QStringLiteral("rgb"), true); // sans elle, Intensité et Neutraliser gardent leur règle Lab
     }
     return QJsonDocument(data).toJson();
 }
@@ -3784,6 +3785,7 @@ std::optional<img::LabStats> readMatchStatistics(const QByteArray& bytes)
     if (const QString opponent = QStringLiteral("opponentMean"); data.contains(opponent)) {
         if (!read(opponent, QStringLiteral("opponentStddev"), stats.opponentMean, stats.opponentStd)) return {};
         stats.exact8 = true;
+        stats.rgb8 = data.value(QStringLiteral("rgb")).toBool();
     }
     return stats;
 }
@@ -3920,7 +3922,10 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
             doc.composite(b, buf.data(), stride);
             merged.pixels.writeRect(b, buf.data(), stride);
             cache.stats = img::labStats(merged, b, sel);
-            if (cache.stats) cache.stats->exact8 = doc.color.format.sample == img::SampleType::U8; // la fusion, elle, est toujours en 8 bits
+            if (cache.stats) {
+                cache.stats->exact8 = doc.color.format.sample == img::SampleType::U8; // la fusion, elle, est toujours en 8 bits
+                cache.stats->rgb8 = cache.stats->exact8 && doc.color.format.mode == img::ColorMode::Rgb;
+            }
         }
         return cache.stats;
     };
@@ -3971,9 +3976,12 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
         const auto src = sourceStats();
         const bool targetSel = useTargetSelection->isEnabled() && useTargetSelection->isChecked() && hasSelection;
         const bool ignore = ignoreSelection->isChecked();
+        const bool composite = (session->colorTarget() & 7) == 7;
+        o.partial = (hasSelection && (!ignore || targetSel)) || (src && sourceSession() && useSourceSelection->isChecked() && sourceSession()->doc().hasSelection());
         return [=](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) -> img::Rect {
-            const auto target = img::labStats(plane, doc, targetSel ? &sel : nullptr);
+            auto target = img::labStats(plane, doc, targetSel ? &sel : nullptr);
             if (!target) return {};
+            target->rgb8 &= composite;
             return img::matchColor(plane, doc, *target, src, o, ignore ? img::Mask() : sel);
         };
     });

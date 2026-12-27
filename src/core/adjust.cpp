@@ -2324,6 +2324,10 @@ namespace {
 // ajusté sur les résultats de Photoshop (#25763)
 constexpr float kConeFloor = 1.1e-5f;
 constexpr float kOpponentD50[3] = {0.96422f, 1.0f, 0.82521f};
+constexpr float kSrgbToXyzD50[3][3] = {{0.436074f, 0.385064f, 0.143080f}, {0.222504f, 0.716878f, 0.060618f}, {0.013932f, 0.097104f, 0.714173f}};
+constexpr float kXyzToCone[3][3] = {{0.38971f, 0.68898f, -0.07868f}, {-0.22981f, 1.18340f, 0.04641f}, {0, 0, 1}};
+constexpr float kConeToXyz[3][3] = {{1.9101968f, -1.1121239f, 0.201908f}, {0.3709501f, 0.6290543f, -0.0000081f}, {0, 0, 1}};
+constexpr float kXyzD50ToSrgb[3][3] = {{3.133856f, -1.616867f, -0.490615f}, {-0.978768f, 1.916142f, 0.033454f}, {0.071945f, -0.228991f, 1.405243f}};
 
 std::array<float, 3> times(const float (&m)[3][3], const std::array<float, 3>& v)
 {
@@ -2332,32 +2336,53 @@ std::array<float, 3> times(const float (&m)[3][3], const std::array<float, 3>& v
     return out;
 }
 
-std::array<float, 3> toOpponent(const std::array<float, 3>& rgb)
+std::array<float, 3> toCones(const std::array<float, 3>& rgb)
 {
-    static constexpr float kXyz[3][3] = {{0.436074f, 0.385064f, 0.143080f}, {0.222504f, 0.716878f, 0.060618f}, {0.013932f, 0.097104f, 0.714173f}};
-    static constexpr float kCone[3][3] = {{0.38971f, 0.68898f, -0.07868f}, {-0.22981f, 1.18340f, 0.04641f}, {0, 0, 1}};
-    std::array<float, 3> v = times(kXyz, {srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])});
+    std::array<float, 3> v = times(kSrgbToXyzD50, {srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])});
     for (size_t i = 0; i < 3; ++i) v[i] /= kOpponentD50[i];
-    v = times(kCone, v);
+    return times(kXyzToCone, v);
+}
+
+// L'inverse. Une couleur hors gamme est coupée au point blanc en XYZ, puis aux bornes du sRVB, comme dans Photoshop
+std::array<float, 3> fromCones(const std::array<float, 3>& cones)
+{
+    std::array<float, 3> c = times(kConeToXyz, cones);
+    for (size_t i = 0; i < 3; ++i) c[i] = std::clamp(c[i] * kOpponentD50[i], 0.0f, kOpponentD50[i]);
+    c = times(kXyzD50ToSrgb, c);
+    for (float& x : c) x = linearToSrgb(std::clamp(x, 0.0f, 1.0f));
+    return c;
+}
+
+std::array<float, 3> toOpponent(const std::array<float, 3>& cones)
+{
+    std::array<float, 3> v = cones;
     for (float& c : v) c = std::log(std::max(c, 0.0f) + kConeFloor);
     return {(v[0] + v[1] + v[2]) / std::sqrt(3.0f), (v[0] + v[1] - 2 * v[2]) / std::sqrt(6.0f), (v[0] - v[1]) / std::sqrt(2.0f)};
 }
 
-// L'inverse. Une couleur hors gamme est coupée au point blanc en XYZ, puis aux bornes du sRVB, comme dans Photoshop
 std::array<float, 3> fromOpponent(const std::array<float, 3>& v)
 {
-    static constexpr float kXyz[3][3] = {{1.9101968f, -1.1121239f, 0.201908f}, {0.3709501f, 0.6290543f, -0.0000081f}, {0, 0, 1}};
-    static constexpr float kRgb[3][3] = {{3.133856f, -1.616867f, -0.490615f}, {-0.978768f, 1.916142f, 0.033454f}, {0.071945f, -0.228991f, 1.405243f}};
     constexpr float kMaxLog = 16; // au-delà de toute couleur : les exponentielles restent finies
     const float l = v[0] / std::sqrt(3.0f), a = v[1] / std::sqrt(6.0f), b = v[2] / std::sqrt(2.0f);
     std::array<float, 3> c{l + a + b, l + a - b, l - 2 * a};
     for (float& x : c) x = std::exp(std::min(x, kMaxLog)) - kConeFloor;
-    c = times(kXyz, c);
-    for (size_t i = 0; i < 3; ++i) c[i] = std::clamp(c[i] * kOpponentD50[i], 0.0f, kOpponentD50[i]);
-    c = times(kRgb, c);
-    for (float& x : c) x = linearToSrgb(std::clamp(x, 0.0f, 1.0f));
-    return c;
+    return fromCones(c);
 }
+
+// La teinte d'une couleur pour l'Intensité (PhotoCraft #25759) : le logarithme de ses trois cônes moins leur moyenne, light
+std::array<float, 3> coneTint(const std::array<float, 3>& cones, float* light = nullptr)
+{
+    constexpr float floor = 1e-6f; // un logarithme pour le noir, ajusté à part de kConeFloor
+    std::array<float, 3> v{};
+    for (size_t i = 0; i < 3; ++i) v[i] = std::log(std::max(cones[i], floor));
+    const float mean = (v[0] + v[1] + v[2]) / 3;
+    for (float& c : v) c -= mean;
+    if (light) *light = mean;
+    return v;
+}
+
+// Le contraste des couleurs que laisse l'Intensité, d'après celui à 100 : son logarithme s'ajoute, et à 0 tout prend la même teinte
+float intensityGain(float at100, float intensity) { return std::max(at100 + std::log(std::max(intensity / 100, std::numeric_limits<float>::min())), 0.0f); }
 
 } // namespace
 
@@ -2365,13 +2390,13 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
 {
     const Rect area = layer.bounds().intersected(docBounds);
     if (area.empty()) return std::nullopt;
-    double origin[6]{}, sum[6]{}, sq[6]{}, wsum = 0;
+    double origin[9]{}, sum[9]{}, sq[9]{}, wsum = 0;
     const auto& color = layer.pixels.color();
     std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4), cover(area.w, 255);
     std::vector<float> line(color ? row.size() : 0);
     const bool exact8 = !color || color->format.sample == SampleType::U8;
-    const int values = exact8 ? 6 : 3;
-    std::array<float, 6> v{};
+    const int values = exact8 ? 9 : 3;
+    std::array<float, 9> v{};
     Rgba8 last{};
     bool known = false; // v est celle de last
     for (int y = area.y; y < area.bottom(); ++y) {
@@ -2389,8 +2414,9 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
                 const std::array<float, 3> lab = toLab(c);
                 std::copy(lab.begin(), lab.end(), v.begin());
                 if (exact8) {
-                    const std::array<float, 3> o = toOpponent({c[0], c[1], c[2]});
+                    const std::array<float, 3> cones = toCones({c[0], c[1], c[2]}), o = toOpponent(cones), tint = coneTint(cones);
                     std::copy(o.begin(), o.end(), v.begin() + 3);
+                    std::copy(tint.begin(), tint.end(), v.begin() + 6);
                     last = key;
                     known = true;
                 }
@@ -2408,10 +2434,11 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
     if (wsum <= 0) return std::nullopt;
     LabStats st;
     st.exact8 = exact8;
+    st.rgb8 = !color || (exact8 && color->format.mode == ColorMode::Rgb);
     for (int k = 0; k < values; ++k) {
         const size_t i = static_cast<size_t>(k % 3);
-        (k < 3 ? st.mean : st.opponentMean)[i] = static_cast<float>(origin[k] + sum[k] / wsum);
-        (k < 3 ? st.std : st.opponentStd)[i] = static_cast<float>(std::sqrt(std::max(sq[k] / wsum - (sum[k] / wsum) * (sum[k] / wsum), 0.0)));
+        (k < 3 ? st.mean : k < 6 ? st.opponentMean : st.tint)[i] = static_cast<float>(origin[k] + sum[k] / wsum);
+        if (k < 6) (k < 3 ? st.std : st.opponentStd)[i] = static_cast<float>(std::sqrt(std::max(sq[k] / wsum - (sum[k] / wsum) * (sum[k] / wsum), 0.0)));
     }
     return st;
 }
@@ -2450,7 +2477,7 @@ Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, con
         for (size_t k = 0; k < 3; ++k)
             ratio[k] = target.opponentStd[k] <= kLowSpread ? 1 : oneColour ? kOneColour[k] : src.opponentStd[k] / target.opponentStd[k];
         return map([=](const float c[3]) -> std::array<float, 3> {
-            const std::array<float, 3> from = toOpponent({c[0], c[1], c[2]});
+            const std::array<float, 3> from = toOpponent(toCones({c[0], c[1], c[2]}));
             std::array<float, 3> to{};
             for (size_t k = 0; k < 3; ++k) {
                 to[k] = (from[k] - target.opponentMean[k]) * ratio[k] + src.opponentMean[k] + (k == 0 ? lift : 0);
@@ -2459,20 +2486,52 @@ Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, con
             return fromOpponent(to);
         });
     }
-    float scale[3], dst[3] = {src.mean[0], src.mean[1], src.mean[2]};
     // Une source uniforme déplace la moyenne sans écraser les écarts de la cible (#25755).
-    constexpr float lowSpread = 1e-4f;
-    for (int k = 0; k < 3; ++k) {
-        scale[k] = 1;
-        if (target.std[k] <= lowSpread) continue;
-        const float ratio = src.std[k] / target.std[k];
-        scale[k] = src.std[k] >= lowSpread ? ratio : std::lerp(1.f, ratio, std::clamp(src.std[k] / lowSpread, 0.f, 1.f));
+    const auto spread = [](float own, float wanted) {
+        constexpr float lowSpread = 1e-4f;
+        if (own <= lowSpread) return 1.0f;
+        const float ratio = wanted / own;
+        return wanted >= lowSpread ? ratio : std::lerp(1.f, ratio, std::clamp(wanted / lowSpread, 0.f, 1.f));
+    };
+    const bool rgb8 = target.rgb8 && src.rgb8 && o.luminance == 100 && fade == 0;
+    if (rgb8 && o.neutralize && o.intensity == 100) {
+        // Le même transfert sur les axes opposés, moins la dominante moyenne du résultat : en entier au noir, plus du tout au
+        // blanc, qui garde sa couleur (PhotoCraft #25762)
+        std::array<float, 3> ratio{};
+        for (size_t k = 0; k < 3; ++k) ratio[k] = spread(target.opponentStd[k], src.opponentStd[k]);
+        const float white = toOpponent(toCones({1, 1, 1}))[0];
+        return map([=](const float c[3]) -> std::array<float, 3> {
+            const std::array<float, 3> from = toOpponent(toCones({c[0], c[1], c[2]}));
+            const float cast = 1 - std::min(std::exp(from[0] - white), 1.0f);
+            std::array<float, 3> to{};
+            for (size_t k = 0; k < 3; ++k) to[k] = (from[k] - target.opponentMean[k]) * ratio[k] + src.opponentMean[k] * (k == 0 ? 1 : 1 - cast);
+            return fromOpponent(to);
+        });
+    }
+    // L'Intensité seule (PhotoCraft #25759) : sans source, chaque couleur s'approche ou s'éloigne de la teinte moyenne du calque,
+    // sa clarté gardée ; avec une source, elle s'ajoute au contraste pris à la source
+    const bool measured = rgb8 && !o.neutralize && !o.partial;
+    if (measured && !source) {
+        if (o.intensity == 100) return {};
+        const float gain = intensityGain(1, o.intensity);
+        return map([gain, centre = target.tint](const float c[3]) -> std::array<float, 3> {
+            float light = 0;
+            std::array<float, 3> v = coneTint(toCones({c[0], c[1], c[2]}), &light);
+            for (size_t k = 0; k < 3; ++k) v[k] = std::exp(light + centre[k] + (v[k] - centre[k]) * gain);
+            return fromCones(v);
+        });
+    }
+    float scale[3], dst[3] = {src.mean[0], src.mean[1], src.mean[2]};
+    for (size_t k = 0; k < 3; ++k) {
+        scale[k] = spread(target.std[k], src.std[k]);
+        if (k > 0) scale[k] = measured ? intensityGain(scale[k], o.intensity) : scale[k];
     }
     if (o.neutralize) dst[1] = dst[2] = 0;
+    const float colours = measured ? 1 : inten;
     return map([=](const float c[3]) -> std::array<float, 3> {
         const std::array<float, 3> lab = toLab(c);
         const float out[3] = {std::clamp(((lab[0] - target.mean[0]) * scale[0] + dst[0]) * lum, 0.0f, 100.0f),
-                              ((lab[1] - target.mean[1]) * scale[1] + dst[1]) * inten, ((lab[2] - target.mean[2]) * scale[2] + dst[2]) * inten};
+                              ((lab[1] - target.mean[1]) * scale[1] + dst[1]) * colours, ((lab[2] - target.mean[2]) * scale[2] + dst[2]) * colours};
         const std::array<float, 3> rgb = fromLab(out);
         return {rgb[0] + (c[0] - rgb[0]) * fade, rgb[1] + (c[1] - rgb[1]) * fade, rgb[2] + (c[2] - rgb[2]) * fade};
     });

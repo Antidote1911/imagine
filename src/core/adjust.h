@@ -183,12 +183,16 @@ struct LabStats {
     // les seuls où Photoshop a été mesuré (PhotoCraft #25763) ; sans lui, ces deux tableaux ne servent pas
     std::array<float, 3> opponentMean{}, opponentStd{};
     bool exact8 = false;
+    std::array<float, 3> tint{}; // teinte moyenne pour l'Intensité : log des cônes, moins leur moyenne ; avec exact8
+    bool rgb8 = false;           // pixels RVB 8 bits, les seuls où l'Intensité et Neutraliser ont été mesurés (#25759, #25762)
 };
 struct MatchColor {
     float luminance = 100, intensity = 100, fade = 0; // 1..200, 1..200, 0..100
     bool neutralize = false;
+    bool partial = false; // une sélection compte, ou une seule couche change : l'Intensité, non mesurée là, multiplie a et b
 };
-// Avec une source, à Intensité 100 et sans Neutraliser, en 8 bits des deux côtés : transfert sur les axes opposés ; sinon en Lab
+// Avec une source, à Intensité 100 et sans Neutraliser, en 8 bits des deux côtés : transfert sur les axes opposés ; sinon en Lab.
+// En RVB 8 bits, Neutraliser et l'Intensité seuls suivent aussi l'application de référence
 std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, const Mask* selection);
 Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, const std::optional<LabStats>& source, const MatchColor& o,
                 const Mask& selection);
