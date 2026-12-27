@@ -3857,9 +3857,12 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
     uint8_t reference[4];
     img::averageSample(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), sampleSize, reference);
     const bool within = doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect);
+    // RVB 8 et 16 bits et Couleurs indexées, toutes les couches ciblées : des écarts opposés entre couches comptent aussi
+    const bool paired = (doc_.color.format.mode == img::ColorMode::Rgb || doc_.color.format.mode == img::ColorMode::Indexed) &&
+                        doc_.color.format.sample != img::SampleType::F32 && (alphaTarget() >= 0 || allColorsTargeted());
     const img::Mask region = img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
                                              contiguous, antialias, sampleSize > 1 ? reference : nullptr, within ? &doc_.selection() : nullptr,
-                                             img::WandDistance::LargestChannel, !merged);
+                                             paired ? img::WandDistance::HalvedPairsVisible : img::WandDistance::LargestChannel, !merged);
     if (region.empty() && op != img::Mask::Op::Intersect && op != img::Mask::Op::Replace) return false;
     combineSelection(region, op, tr("Baguette magique"));
     return true;

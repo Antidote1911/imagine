@@ -2066,6 +2066,21 @@ private slots:
         // Alt : retire le rouge
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(30, 50));
         QCOMPARE(d.selection().bounds(), (img::Rect{140, 30, 20, 20}));
+        // La Tolérance compte aussi l'écart des demi-paires en RVB (PhotoCraft #33313) ; une seule couche visée, elle seule
+        {
+            img::Layer& l = d.layer(1);
+            const img::TileBuffer before = l.pixels;
+            l.pixels.fillRect({0, 0, 100, 100}, {100, 100, 100, 255});
+            l.pixels.fillRect({50, 0, 50, 100}, {120, 80, 100, 255});
+            const auto takes = [&](int tolerance) {
+                s->magicWand({10, 50}, 1, tolerance, true, false, false, img::Mask::Op::Replace);
+                return d.selection().at(70, 50) == 255;
+            };
+            QVERIFY(!takes(30) && takes(40));
+            l.pixels = before;
+            s->undo();
+            s->undo();
+        }
         // Sans « Pixels contigus » : le transparent des deux côtés du carré
         w.tools().wand.contiguous = false;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(120, 10));

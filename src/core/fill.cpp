@@ -550,18 +550,22 @@ namespace {
 // Ecart de couleur de PhotoCraft (ColorDistance::HalvedPairs, mesuré sur Photoshop) : la plus grande
 // différence d'une couche, ou deux fois le plus grand changement d'un demi-écart entre couches
 // ⌊(R − G) / 2⌋, ⌊(G − B) / 2⌋, ⌊(B − R) / 2⌋ ; seulement entre couleurs opaques
-int bucketColour(const int p[4], const int s[4])
+int halvedPairs(const int p[4], const int s[4])
 {
-    int largest = 0;
-    for (int c = 0; c < 3; ++c) largest = std::max(largest, std::abs(p[c] - s[c]));
-    if (p[3] != 255 || s[3] != 255) return largest;
     const auto half = [](const int c[4], int i, int j) {
         const int d = c[i] - c[j];
         return d >= 0 ? d / 2 : -((-d + 1) / 2); // arrondi vers moins l'infini
     };
     int pairs = 0;
     for (const auto& [i, j] : {std::pair{0, 1}, std::pair{1, 2}, std::pair{2, 0}}) pairs = std::max(pairs, std::abs(half(p, i, j) - half(s, i, j)));
-    return std::max(largest, 2 * pairs);
+    return 2 * pairs;
+}
+
+int bucketColour(const int p[4], const int s[4])
+{
+    int largest = 0;
+    for (int c = 0; c < 3; ++c) largest = std::max(largest, std::abs(p[c] - s[c]));
+    return p[3] != 255 || s[3] != 255 ? largest : std::max(largest, halvedPairs(p, s));
 }
 
 int bucketDistance(const uint8_t* rgba, const int t[4], int tolerance, BucketRule rule)
@@ -792,8 +796,14 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
         if (anyOpacity) {
             // Une couleur gardée prémultipliée n'est sue qu'à 127,5 / alpha près, plus l'arrondi : cet écart-là ne compte pas
             const auto unsure = [](int a) { return a > 0 && a < 255 ? 127.5f / static_cast<float>(a) + 0.5f : 0.0f; };
-            return std::max(0, static_cast<int>(std::ceil(static_cast<float>(d) - unsure(p[3]) - unsure(target[3]) - 1e-3f)));
+            const float slack = unsure(p[3]) + unsure(target[3]);
+            const auto past = [](float v) { return std::max(0, static_cast<int>(std::ceil(v - 1e-3f))); };
+            const int one = past(static_cast<float>(d) - slack);
+            // Un écart entre deux couches porte l'erreur des deux
+            const bool pairs = distance == WandDistance::HalvedPairsVisible && p[3] > 0 && target[3] > 0;
+            return pairs ? std::max(one, past(static_cast<float>(halvedPairs(p, target)) - 2 * slack)) : one;
         }
+        if (distance == WandDistance::HalvedPairsVisible && p[3] > 0 && target[3] > 0) return std::max(d, halvedPairs(p, target));
         if (p[3] != 255 || target[3] != 255) return d;
         if (distance == WandDistance::Spread) {
             int hi = 0, lo = 0;

@@ -91,10 +91,11 @@ Mask bucketRegion(int w, int h, int seedX, int seedY, int tolerance, bool contig
 // distance (Gomme magique, mesurée par PhotoCraft), entre deux couleurs opaques : Spread, l'étendue de {0, dR, dG, dB}
 // (des écarts de même sens comptent une fois, des écarts opposés s'ajoutent ; RVB 32 bits, CMJN 8 bits) ; HalvedPairs,
 // chaque composante dans la tolérance et chaque demi-écart (R − G) / 2, (G − B) / 2, (B − R) / 2 (division entière vers
-// le bas) à moins de sa moitié (RVB 8 et 16 bits, #18064).
+// le bas) à moins de sa moitié (RVB 8 et 16 bits, #18064) ; HalvedPairsVisible, la même règle entre couleurs à demi transparentes
+// aussi (Baguette magique en RVB 8 et 16 bits et en Couleurs indexées, #33313).
 // anyOpacity (Baguette sur les pixels d'un calque, PhotoCraft #33312) : un pixel visible prend tout pixel visible de sa couleur,
 // quelle que soit l'opacité, et un pixel transparent seulement des pixels transparents.
-enum class WandDistance : uint8_t { LargestChannel, Spread, HalvedPairs };
+enum class WandDistance : uint8_t { LargestChannel, Spread, HalvedPairs, HalvedPairsVisible };
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
                 const uint8_t* reference = nullptr, const Mask* within = nullptr, WandDistance distance = WandDistance::LargestChannel,
                 bool anyOpacity = false);

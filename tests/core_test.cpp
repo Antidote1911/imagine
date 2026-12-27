@@ -11761,6 +11761,30 @@ static void testWandRegion()
         CHECK(bucketRegion(two, 2, 1, 8, 0, 0, 20, true, false).at(1, 0) == 255);
         CHECK(wandRegion(two, 2, 1, 8, 0, 0, 10, true, false).at(1, 0) == 255); // la baguette : plus grande couche
     }
+    // Baguette magique en RVB 8 et 16 bits : les demi-paires, mesurées sur Photoshop (PhotoCraft #33313)
+    {
+        const auto takes = [](std::array<int, 3> from, std::array<int, 3> to, int tolerance, int alpha = 255) {
+            uint8_t two[8];
+            for (size_t k = 0; k < 3; ++k) {
+                two[k] = static_cast<uint8_t>((from[k] * alpha + 127) / 255);
+                two[4 + k] = static_cast<uint8_t>((to[k] * alpha + 127) / 255);
+            }
+            two[3] = two[7] = static_cast<uint8_t>(alpha);
+            return wandRegion(two, 2, 1, 8, 0, 0, tolerance, true, false, nullptr, nullptr, WandDistance::HalvedPairsVisible, true).at(1, 0) == 255;
+        };
+        const std::array<std::array<int, 3>, 8> hues{{{120, 80, 100}, {70, 130, 100}, {140, 60, 100}, {130, 100, 100}, {100, 130, 100}, {100, 100, 130}, {130, 130, 130}, {120, 120, 120}}};
+        const auto taken = [&](int tolerance, int alpha) {
+            std::string out;
+            for (const auto& hue : hues) out += takes({100, 100, 100}, hue, tolerance, alpha) ? '1' : '0';
+            return out;
+        };
+        CHECK(taken(20, 255) == "00000001" && taken(30, 255) == "00011111" && taken(40, 255) == "10011111");
+        CHECK(taken(30, 180) == "00011111"); // de même à demi transparents
+        const std::array<std::array<int, 3>, 5> edge{{{132, 100, 99}, {116, 100, 83}, {116, 83, 100}, {132, 99, 100}, {131, 100, 100}}};
+        std::string at31, at32;
+        for (const auto& c : edge) at31 += takes({100, 100, 100}, c, 31) ? '1' : '0', at32 += takes({100, 100, 100}, c, 32) ? '1' : '0';
+        CHECK(at32 == "00111" && at31.substr(0, 4) == "0000");
+    }
     // Deux pixels transparents se valent, quelle que soit leur couleur cachée
     img[(5 * 40 + 35) * 4 + 1] = 200; // vert caché, alpha 0 (impossible en prémultiplié, mais toléré)
     const Mask clear = wandRegion(img.data(), 40, 10, 40 * 4, 30, 5, 0, true, false);
