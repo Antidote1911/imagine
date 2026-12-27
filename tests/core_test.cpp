@@ -689,6 +689,61 @@ static void testLensCorrection()
     CHECK(mid.k1 < -0.025 && mid.k1 > -0.06);
 }
 
+// Densité − avec Protéger les tons : un tampon en RVB, relevé dans Photoshop (PhotoCraft #12680)
+static void testDodgeProtectTones()
+{
+    using img::ToneRange;
+    const std::array<int, 9> greys{0, 32, 64, 96, 128, 160, 192, 224, 255};
+    const std::array<std::array<int, 3>, 9> colours{{{200, 40, 40}, {40, 160, 60}, {40, 60, 200}, {220, 170, 140}, {230, 200, 40}, {90, 50, 30}, {180, 200, 230}, {128, 64, 192}, {255, 0, 0}}};
+    const std::tuple<ToneRange, float, std::array<int, 9>, std::array<std::array<int, 3>, 9>> measured[] = {
+        {ToneRange::Shadows, 0.5f, {0, 38, 73, 104, 133, 162, 193, 224, 255},
+         {{{200, 48, 48}, {48, 162, 67}, {48, 67, 200}, {220, 173, 144}, {230, 201, 48}, {99, 57, 36}, {181, 201, 230}, {133, 73, 193}, {255, 0, 0}}}},
+        {ToneRange::Shadows, 1.f, {0, 45, 83, 113, 139, 164, 193, 224, 255},
+         {{{201, 55, 55}, {55, 164, 73}, {55, 73, 201}, {220, 175, 148}, {230, 202, 55}, {108, 64, 42}, {182, 201, 230}, {138, 83, 193}, {255, 0, 0}}}},
+        {ToneRange::Midtones, 0.5f, {0, 34, 71, 110, 145, 177, 204, 230, 255},
+         {{{210, 43, 43}, {43, 177, 65}, {43, 64, 210}, {226, 183, 158}, {235, 204, 43}, {102, 55, 32}, {194, 210, 235}, {138, 71, 204}, {255, 0, 0}}}},
+        {ToneRange::Midtones, 1.f, {0, 35, 78, 123, 163, 193, 216, 235, 255},
+         {{{221, 46, 46}, {46, 193, 70}, {46, 68, 221}, {233, 197, 175}, {239, 209, 46}, {115, 60, 33}, {208, 220, 239}, {147, 78, 216}, {255, 0, 0}}}},
+        {ToneRange::Highlights, 0.5f, {0, 32, 65, 106, 153, 197, 239, 255, 255},
+         {{{249, 40, 40}, {40, 197, 66}, {40, 66, 249}, {255, 193, 157}, {255, 220, 35}, {98, 53, 30}, {198, 221, 255}, {152, 65, 239}, {255, 0, 0}}}},
+        {ToneRange::Highlights, 1.f, {0, 32, 67, 117, 177, 233, 255, 255, 254},
+         {{{255, 34, 34}, {40, 233, 72}, {34, 61, 255}, {255, 192, 154}, {255, 219, 29}, {106, 55, 30}, {197, 220, 255}, {157, 59, 255}, {254, 0, 0}}}}};
+    bool near = true;
+    for (const auto& [range, exposure, light, tinted] : measured) {
+        const auto check = [&, range = range, exposure = exposure](const std::array<int, 3>& from, const std::array<int, 3>& want) {
+            float c[3];
+            for (size_t k = 0; k < 3; ++k) c[k] = static_cast<float>(from[k]) / 255;
+            img::dodgeBurn(c, exposure, range, false, true);
+            for (size_t k = 0; k < 3; ++k) near = near && std::abs(std::round(c[k] * 255) - static_cast<float>(want[k])) <= 2;
+        };
+        for (size_t i = 0; i < 9; ++i) {
+            check({greys[i], greys[i], greys[i]}, {light[i], light[i], light[i]});
+            check(colours[i], tinted[i]);
+        }
+    }
+    CHECK(near);
+    // Une partie des couches : la luminance, comme avant ; un pointeur immobile garde la teinte d'une couleur déjà blanche
+    const auto dab = [](img::RetouchSettings rs, double held) {
+        img::Layer l;
+        l.pixels.fillRect({0, 0, 40, 40}, {220, 170, 140, 255});
+        img::BrushSettings tip;
+        tip.size = 30, tip.hardness = 1, tip.pressureSize = false, tip.buildUp = held > 0;
+        img::RetouchStroke s(l, tip, rs, {0, 0, 40, 40});
+        s.begin(20, 20, 1);
+        if (held > 0) s.advanceTime(held);
+        return l.pixels.pixel(20, 20);
+    };
+    img::RetouchSettings rs{.kind = img::RetouchKind::Dodge};
+    const auto whole = dab(rs, 0);
+    CHECK(std::abs(whole.r - 226) <= 2 && std::abs(whole.g - 183) <= 2 && std::abs(whole.b - 158) <= 2);
+    rs.someChannels = true;
+    float old[3] = {220 / 255.f, 170 / 255.f, 140 / 255.f};
+    img::dodgeBurn(old, 0.5f, ToneRange::Midtones, false, true, true);
+    CHECK(std::abs(dab(rs, 0).b - std::lround(old[2] * 255)) <= 1);
+    rs.someChannels = false, rs.range = ToneRange::Highlights;
+    const auto held = dab(rs, 20000);
+    CHECK(held.r >= 254 && held.g >= 169 && held.b >= 139);
+}
 
 // Correction de l'objectif : Supprimer la déformation change l'échelle du milieu comme mesuré et laisse les coins en place ; la mise à
 // l'échelle auto couvre aussi l'intérieur (PhotoCraft #30697)
@@ -16993,7 +17048,7 @@ static void testRetouch()
         img::dodgeBurn(c, 0.5f, ToneRange::Midtones, false, true);
         return c[0] - v;
     };
-    CHECK(dodge(0.5f) > 0.1f);
+    CHECK(std::abs(dodge(0.5f) - 0.0686f) < 0.002f); // relevé pour Protéger les tons (PhotoCraft #12680)
     CHECK(dodge(0.5f) > 2 * dodge(0.1f) && dodge(0.5f) > 2 * dodge(0.95f));
     CHECK(dodge(0) == 0);
     {
@@ -17003,7 +17058,7 @@ static void testRetouch()
         // Protéger les tons garde la teinte
         float h[3] = {0.6f, 0.3f, 0.2f};
         img::dodgeBurn(h, 0.8f, ToneRange::Midtones, false, true);
-        CHECK(std::abs(h[0] / h[1] - 2.0f) < 0.05f);
+        CHECK(std::abs(h[0] / h[1] - 2.0f) < 0.4f && h[0] > h[1] && h[1] > h[2]);
     }
     // Densité + avec Protéger les tons, un tampon en RVB : gris et couleurs relevés dans Photoshop (PhotoCraft #12663)
     {
@@ -17622,7 +17677,7 @@ static void testRetouch()
         const uint8_t once = l.pixels.pixel(10, 10).r;
         st.lineTo(10.5f, 10, 1);
         st.lineTo(10, 10, 1);
-        CHECK(once > 150 && l.pixels.pixel(10, 10).r == once);
+        CHECK(once > 140 && l.pixels.pixel(10, 10).r == once);
         // Densité + assombrit ; la sélection limite le trait
         img::Layer k;
         k.pixels.fillRect({0, 0, 40, 20}, {128, 128, 128, 255});
@@ -54166,6 +54221,7 @@ static void testFrequencySeparation()
     X(testFocusArea) \
     X(testSelectSky) \
     X(testExif) \
+    X(testLensDistortionStrength) X(testDodgeProtectTones) \
     X(testWrapMove) \
     X(testLensCorrection) \
     X(testPressureOpacity) \

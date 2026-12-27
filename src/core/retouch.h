@@ -50,6 +50,7 @@ struct RetouchSettings {
     // Vibrance y ont la réponse mesurée de Photoshop sur un gris (PhotoCraft)
     bool altSwap = false; // Densité prise à l'autre outil par Alt : ses courbes sont plus fortes sans « Protéger les tons »
     bool singleChannel = false;
+    bool someChannels = false; // une partie des couches de couleur seulement : Densité − y suit la luminance (PhotoCraft #12680)
     bool ink = false; // Densité − et + sur un ton direct ou une encre Multicouche, qui gardent l'encre : elles agissent sur son ton (PhotoCraft #33245)
     // Remplacement de couleur : mode (Teinte, Saturation, Couleur, Luminosité) dans mode, couleur de premier
     // plan dans finger ; les pixels proches de l'échantillon (d'avant le trait) prennent la couleur
@@ -68,8 +69,8 @@ struct RetouchSettings {
 // Fonctions par couleur (RVB droit, 0 à 1), exposées pour les tests
 float toneCurve(float v, float e, ToneRange range, bool burn);
 // Sans « Protéger les tons », Densité + suit ses propres courbes, couche par couche (PhotoCraft #12659)
-// Avec, elle suit les siennes en RVB 8 et 16 bits, et la teinte reste (PhotoCraft #12663) ; byLuma : ailleurs, où ce n'est pas
-// mesuré, la luminance bouge comme pour Densité −
+// Avec, l'une et l'autre suivent les leurs en RVB 8 et 16 bits, et la teinte reste (PhotoCraft #12663, #12680) ; byLuma :
+// ailleurs, où ce n'est pas mesuré, la luminance bouge
 void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones, bool byLuma = false);
 // Densité − ou + obtenue par Alt depuis l'autre outil, sans « Protéger les tons », en RVB 8 bits (PhotoCraft #12676) : rien pour
 // une gamme ou une exposition non mesurée, qui garde la courbe de l'outil

@@ -406,6 +406,13 @@ static float burnCurve(float v, float e, ToneRange range)
     return v;
 }
 
+void retouch::boundHeldDodge(float now[3], const float start[3])
+{
+    float full[3] = {start[0], start[1], start[2]};
+    dodgeBurn(full, 1, ToneRange::Highlights, false, true);
+    for (int c = 0; c < 3; ++c) now[c] = std::clamp(now[c], std::min(start[c], full[c]), std::max(start[c], full[c] < start[c] ? full[c] : 1.0f));
+}
+
 std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn)
 {
     const auto at = [e](float measured) { return std::abs(e - measured) < 1e-4f; };
@@ -437,14 +444,40 @@ static float burnProtectedCurve(float v, float e, ToneRange range)
     return v - std::clamp(e, 0.0f, 1.0f) * v * share;
 }
 
+// Densité − de même (PhotoCraft #12680) ; les tons clairs peuvent dépasser le blanc
+static float dodgeProtectedCurve(float v, float e, ToneRange range)
+{
+    if (v <= 0) return v;
+    const float u = std::min(v, 1.0f);
+    float share = 0;
+    switch (range) {
+    case ToneRange::Shadows: share = 0.459f * std::pow(1 - std::pow(u, 1.747f), 4.8f); break;
+    case ToneRange::Midtones: {
+        const float t = std::clamp((u + 0.065f) / 0.684f, 0.0f, 1.0f);
+        share = 0.709f * std::pow(1 - u, 1.249f) * t * t * (3 - 2 * t);
+        break;
+    }
+    case ToneRange::Highlights: {
+        static const float half = std::pow(0.402f, 4.916f);
+        const float k = std::pow(u, 4.916f);
+        share = 0.511f * k / (k + half);
+        break;
+    }
+    }
+    return v + std::clamp(e, 0.0f, 1.0f) * v * share;
+}
+
 void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones, bool byLuma)
 {
     if (e <= 0) return;
-    if (protectTones && burn && !byLuma) {
-        // La plus grande et la plus petite des couches suivent la courbe ; celle du milieu garde sa place entre elles
+    if (protectTones && !byLuma) {
+        // La plus grande et la plus petite des couches suivent la courbe ; celle du milieu garde sa place entre elles. Une
+        // couleur poussée au-delà du blanc est ramenée en entier, ce qui assombrit les deux autres
+        const auto curve = burn ? burnProtectedCurve : dodgeProtectedCurve;
         const auto [lo, hi] = std::minmax({c[0], c[1], c[2]});
-        const float newLo = burnProtectedCurve(lo, e, range), scale = hi > lo ? (burnProtectedCurve(hi, e, range) - newLo) / (hi - lo) : 0;
-        for (int k = 0; k < 3; ++k) c[k] = newLo + (c[k] - lo) * scale;
+        const float newLo = curve(lo, e, range), newHi = curve(hi, e, range), scale = hi > lo ? (newHi - newLo) / (hi - lo) : 0;
+        const float white = burn ? 1 : std::max(newHi, 1.0f);
+        for (int k = 0; k < 3; ++k) c[k] = (newLo + (c[k] - lo) * scale) / white;
         return;
     }
     if (!protectTones) {
@@ -830,16 +863,18 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         const auto swaps = [&](float e) { return !ownCurve && e > 0 && altSwapToneCurve(0.5f, e, s_.range, burn); };
         const bool swapped = swaps(s_.exposure), swappedLimit = swapped && swaps(1);
         const bool grey = s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
+        const bool byLuma = s_.singleChannel || (s_.someChannels && !burn);
         const auto curve = [&](float* t, float e, bool swap) {
             if (swap)
                 for (int c = 0; c < 3; ++c) t[c] = altSwapToneCurve(t[c], e, s_.range, burn).value_or(t[c]);
-            else dodgeBurn(t, e, s_.range, burn, s_.protectTones, s_.singleChannel);
+            else dodgeBurn(t, e, s_.range, burn, s_.protectTones, byLuma);
         };
         const auto toned = [&](float* t) {
             if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);
             else curve(t, s_.exposure, swapped);
         };
         const auto limit = [&](float* t) { curve(t, 1, swappedLimit); };
+        const bool bounded = !burn && s_.range == ToneRange::Highlights && s_.protectTones && !byLuma;
         const retouch::ToneDab how{.repeat = repeat, .pastLimit = timed && !burn, .least = s_.protectTones && !burn && !grey ? s_.exposure : 0};
         const retouch::StrokeCells cells(tones_, box.translated(-ox, -oy));
         rows([&](int y) {
@@ -851,7 +886,13 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                 if (s_.ink)
                     for (float& v : o) v = 1 - v;
                 retouch::TonePixel& p = cells.at(box.x + x - ox, box.y + y - oy);
-                if (!retouch::buildUpTone(p, o, k, how, toned, limit, [](float*) { return false; })) continue;
+                const auto held = [&](float* now) {
+                    if (!bounded) return;
+                    float was[4];
+                    backdrop(box.x + x, box.y + y, was);
+                    retouch::boundHeldDodge(now, was);
+                };
+                if (!retouch::buildUpTone(p, o, k, how, toned, limit, [](float*) { return false; }, held)) continue;
                 for (int c = 0; c < 3; ++c) px[c] = s_.ink ? 1 - p.now[c] : p.now[c];
                 if (const uint8_t sel = selection_.empty() ? 255 : selection_.at(box.x + x, box.y + y); sel < 255) {
                     float was[4];

@@ -4682,6 +4682,7 @@ PaintPlan CanvasWidget::retouchPlan(const img::Layer& layer, Qt::KeyboardModifie
         rs.singleChannel = true;
         rs.ink = session_->spotTarget() && (rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Burn);
     }
+    rs.someChannels = rs.kind == img::RetouchKind::Dodge && !session_->grayTarget() && !session_->allColorsTargeted();
     plan.brush = own.brush;
     plan.keepAlpha = tool != Tool::BackgroundEraser && !session_->grayTarget() && layer.transparencyLocked();
     plan.seesAll = own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge);

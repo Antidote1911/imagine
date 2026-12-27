@@ -389,7 +389,9 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     std::vector<float> orig;
     parallelRows(bh, count, [&](int y) { std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]); });
     // Hors RVB 8 bits, Netteté et Doigt travaillent toujours en mode Normal.
-    const bool tone = (s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn) && !selection_.empty(); // qui la dose à la fin
+    // La sélection dose Densité à la fin ; un pointeur immobile s'arrête d'après la couleur du début
+    const bool held = at.timed && s_.kind == RetouchKind::Dodge && s_.range == ToneRange::Highlights;
+    const bool tone = (s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn) && (!selection_.empty() || held);
     if (tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
         orig.resize(count * n);
         readBase(box, orig.data());
@@ -440,11 +442,13 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
     case RetouchKind::Burn: {
         const bool burn = s_.kind == RetouchKind::Burn;
         // Réponses mesurées à 50 % sur les tons moyens : un gris 8 bits, et le RVB 32 bits
+        const bool byLuma = !rgbMode || (s_.someChannels && !burn);
+        const bool bounded = !burn && s_.range == ToneRange::Highlights && s_.protectTones && !byLuma && !real;
         const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
         const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
         const auto curve = [&](float* t, float e) {
             if (real) dodgeBurnFloat(t, e, s_.range, burn, s_.protectTones);
-            else dodgeBurn(t, e, s_.range, burn, s_.protectTones, !rgbMode);
+            else dodgeBurn(t, e, s_.range, burn, s_.protectTones, byLuma);
         };
         const auto toned = [&](float* t) {
             if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(t[0], burn);
@@ -467,7 +471,12 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std:
             if (s_.ink)
                 for (float& q : o) q = 1 - q;
             TonePixel& p = cells.at(box.x + x - layer_.x, box.y + y - layer_.y);
-            if (!buildUpTone(p, o, cov[i], how, toned, limit, later)) return; // un pixel que rien ne change garde sa valeur exacte
+            const auto held = [&](float* now) {
+                if (!bounded) return;
+                const PxF was = rgba(&orig[i * n]);
+                boundHeldDodge(now, was.data());
+            };
+            if (!buildUpTone(p, o, cov[i], how, toned, limit, later, held)) return; // un pixel que rien ne change garde sa valeur exacte
             float t[3] = {p.now[0], p.now[1], p.now[2]};
             if (s_.ink)
                 for (float& q : t) q = 1 - q;

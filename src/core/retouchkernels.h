@@ -80,10 +80,14 @@ inline float buildUpStep(float o, float toned, float& limit)
     if (d * full > 0 && std::abs(d) < std::abs(full)) return d / full;
     return limit = toned, 1.0f;
 }
+// Densité −, tons clairs avec Protéger les tons, pointeur immobile : chaque couche reste entre la couleur du début du trait et le
+// blanc, ou ce qu'un tampon à 100 % en laisse là où il l'assombrit (PhotoCraft #12680)
+void boundHeldDodge(float now[3], const float start[3]);
 // Un tampon de couverture add sur le pixel p, de couleur o ; toned, limit et later changent une couleur sur place (later : la courbe
 // qui règle la part des tampons suivants là où elle est plus forte). Vrai si p.now a changé
-template <class Toned, class Limit, class Later>
-bool buildUpTone(TonePixel& p, const float o[3], float add, const ToneDab& dab, Toned toned, Limit limit, Later later)
+// held borne la couleur d'un pointeur immobile, aérographe activé
+template <class Toned, class Limit, class Later, class Held>
+bool buildUpTone(TonePixel& p, const float o[3], float add, const ToneDab& dab, Toned toned, Limit limit, Later later, Held bound)
 {
     add = std::min(add, 1.0f);
     float step[3];
@@ -111,11 +115,15 @@ bool buildUpTone(TonePixel& p, const float o[3], float add, const ToneDab& dab, 
     float t[3] = {from[0], from[1], from[2]};
     if (held) toned(t);
     bool changed = false;
+    if (held) {
+        for (int c = 0; c < 3; ++c) t[c] = from[c] + (t[c] - from[c]) * add;
+        bound(t);
+    }
     for (int c = 0; c < 3; ++c) {
         if (held) {
-            const float d = (t[c] - from[c]) * add, left = p.limit[c] - from[c];
+            const float d = t[c] - from[c], left = p.limit[c] - from[c];
             if (!std::isfinite(d) || d == 0) continue;
-            p.now[c] = from[c] + d;
+            p.now[c] = t[c];
             if (d * left <= 0 || std::abs(d) > std::abs(left)) p.limit[c] = p.now[c]; // la suite du trait n'y revient pas
         } else {
             if (from[c] == p.limit[c]) continue; // une couche infinie aussi
