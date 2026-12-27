@@ -20,6 +20,8 @@ constexpr double kMaxGuide = 262144; // trajet plus long : rendu tel quel
 // Poids des coûts : 0,43 centre / 0,43 force / 0,14 direction (Mortensen et Barrett), un coût par pixel de
 // longueur et l'attraction du trajet du pointeur
 constexpr float kCentre = 0.43f, kStrength = 0.43f, kDirection = 0.14f, kLength = 0.02f, kGuide = 0.4f;
+constexpr float kMinStep = 0.01f;          // une marche plus faible n'est jamais un bord, quel que soit le contraste
+constexpr float kFloorPerContrast = 0.14f; // ce qu'il faut au moins à une marche nette, en part du contraste
 constexpr float kNeutralDirection = 2.0f / 3.0f;
 constexpr int kDirs[8][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
 constexpr float kInf = std::numeric_limits<float>::infinity();
@@ -65,6 +67,33 @@ std::vector<std::vector<Point2>> split(const std::vector<Point2>& g, double piec
     return out;
 }
 
+// Force à partir de laquelle une marche a une influence
+float floorStep(const MagneticSettings& s) { return std::max(s.contrast * kFloorPerContrast, kMinStep); }
+
+// La plus grande valeur à r rangées et colonnes au plus de chaque case de v, aux rangées longues de w
+void windowMax(std::vector<float>& v, size_t w, size_t r)
+{
+    const size_t h = w ? v.size() / w : 0;
+    std::vector<float> line;
+    std::vector<size_t> top; // rangs de line aux valeurs décroissantes : le premier gardé est le plus grand de la fenêtre
+    const auto run = [&](size_t first, size_t step, size_t n) {
+        line.resize(n);
+        top.resize(n);
+        for (size_t k = 0; k < n; ++k) line[k] = v[first + k * step];
+        size_t head = 0, tail = 0, next = 0;
+        for (size_t k = 0; k < n; ++k) {
+            for (; next < n && next <= k + r; ++next) {
+                while (tail > head && line[top[tail - 1]] <= line[next]) --tail;
+                top[tail++] = next;
+            }
+            while (top[head] + r < k) ++head;
+            v[first + k * step] = line[top[head]];
+        }
+    };
+    for (size_t y = 0; y < h; ++y) run(y * w, 1, w);
+    for (size_t x = 0; x < w; ++x) run(x, w, h);
+}
+
 // Terme de direction d'un lien (f_D de Mortensen et Barrett) : 0 en suivant un bord, jusqu'à 1 en le coupant
 float directionCost(const float tp[2], const float tq[2], int dx, int dy, float len)
 {
@@ -94,16 +123,18 @@ struct EdgeTracer::Field {
     std::vector<float> strength;            // force : gradient de Sobel de la couche la plus raide (marche de h → h)
     std::vector<std::array<float, 2>> grad; // gradient unitaire de cette couche
     std::vector<uint8_t> ridge;             // le plus fort à travers son bord
+    std::vector<uint8_t> sharp;             // une marche ou un trait fin, pas un morceau de dégradé
+    std::vector<float> limit;               // force à partir de laquelle le pixel est sur un bord
     std::vector<std::array<float, 2>> offset; // du centre du pixel au centre sous-pixel du bord
 
     int index(int x, int y) const { return area.contains(x, y) ? (y - area.y) * w + (x - area.x) : -1; }
-    Point2 point(int i, int x, int y, float contrast) const
+    bool onEdge(size_t i) const { return ridge[i] && strength[i] >= limit[i]; }
+    Point2 point(int i, int x, int y) const
     {
-        const bool onEdge = ridge[static_cast<size_t>(i)] && strength[static_cast<size_t>(i)] >= contrast;
-        const auto o = onEdge ? offset[static_cast<size_t>(i)] : std::array<float, 2>{0, 0};
+        const auto o = onEdge(static_cast<size_t>(i)) ? offset[static_cast<size_t>(i)] : std::array<float, 2>{0, 0};
         return {x + 0.5 + o[0], y + 0.5 + o[1]};
     }
-    Point2 pointAt(int i, float contrast) const { return point(i, i % w + area.x, i / w + area.y, contrast); }
+    Point2 pointAt(int i) const { return point(i, i % w + area.x, i / w + area.y); }
 };
 
 size_t EdgeTracer::cachedPixels() const
@@ -153,10 +184,12 @@ std::vector<Rgba8> EdgeTracer::pixels(Rect r)
     return out;
 }
 
-EdgeTracer::Field EdgeTracer::field(Rect area)
+EdgeTracer::Field EdgeTracer::field(Rect area, const MagneticSettings& s)
 {
-    // Sobel lit un anneau au-delà du gradient, la suppression des non-maxima un au-delà de la zone
-    const Rect ext = inflate(area, 2).intersected(bounds_);
+    using Gradients = std::array<std::array<float, 2>, 4>; // celui de chaque couche
+    // Les limites dépendent des bords à la largeur de détection : elles se calculent sur la zone et cette marge, pour ne pas
+    // changer selon la zone demandée. Sobel lit un anneau au-delà du gradient, qui en dépasse deux
+    const Rect wide = inflate(area, static_cast<int>(std::ceil(s.width))).intersected(bounds_), ext = inflate(wide, 3).intersected(bounds_);
     const std::vector<Rgba8> px = pixels(ext);
     const int ew = ext.w, eh = ext.h;
     // Couches prémultipliées : une forme opaque sur la transparence a un bord, deux transparents n'en ont pas
@@ -166,19 +199,25 @@ EdgeTracer::Field EdgeTracer::field(Rect area)
         const int cx = std::clamp(x - ext.x, 0, std::max(ew - 1, 0)), cy = std::clamp(y - ext.y, 0, std::max(eh - 1, 0));
         return ch[static_cast<size_t>(cy) * static_cast<size_t>(ew) + static_cast<size_t>(cx)];
     };
-    const Rect g1 = inflate(area, 1).intersected(ext);
-    const int gw = g1.w;
-    std::vector<float> st(static_cast<size_t>(gw) * static_cast<size_t>(std::max(g1.h, 0)), 0.0f);
-    std::vector<std::array<float, 2>> gd(st.size(), {0, 0});
-    for (int y = g1.y; y < g1.bottom(); ++y) {
-        for (int x = g1.x; x < g1.right(); ++x) {
+    const auto scaled = [](float mag) { return std::min(mag / 4.0f, 1.0f); };
+    const Rect g2 = inflate(wide, 2);
+    const auto cell = [&](int x, int y) { return static_cast<size_t>(y - g2.y) * static_cast<size_t>(g2.w) + static_cast<size_t>(x - g2.x); };
+    const size_t cells = static_cast<size_t>(std::max(g2.w, 0)) * static_cast<size_t>(std::max(g2.h, 0));
+    std::vector<Gradients> grads(cells);
+    std::vector<float> st(cells, 0.0f);
+    std::vector<std::array<float, 2>> gd(cells, {0, 0});
+    const Rect g1 = inflate(wide, 1).intersected(ext);
+    for (int y = g2.y; y < g2.bottom(); ++y) {
+        for (int x = g2.x; x < g2.right(); ++x) {
             const auto &nw = at(x - 1, y - 1), &n = at(x, y - 1), &ne = at(x + 1, y - 1);
             const auto &wv = at(x - 1, y), &e = at(x + 1, y);
-            const auto &sw = at(x - 1, y + 1), &s = at(x, y + 1), &se = at(x + 1, y + 1);
+            const auto &sw = at(x - 1, y + 1), &so = at(x, y + 1), &se = at(x + 1, y + 1);
+            const size_t i = cell(x, y);
             float best = 0, bx = 0, by = 0;
-            for (int c = 0; c < 4; ++c) {
+            for (size_t c = 0; c < 4; ++c) {
                 const float gx = (ne[c] + 2 * e[c] + se[c]) - (nw[c] + 2 * wv[c] + sw[c]);
-                const float gy = (sw[c] + 2 * s[c] + se[c]) - (nw[c] + 2 * n[c] + ne[c]);
+                const float gy = (sw[c] + 2 * so[c] + se[c]) - (nw[c] + 2 * n[c] + ne[c]);
+                grads[i][c] = {gx, gy};
                 const float m2 = gx * gx + gy * gy;
                 if (m2 > best) {
                     best = m2;
@@ -186,13 +225,15 @@ EdgeTracer::Field EdgeTracer::field(Rect area)
                     by = gy;
                 }
             }
+            if (!g1.contains(x, y)) continue;
             const float mag = std::sqrt(best);
-            const size_t i = static_cast<size_t>(y - g1.y) * static_cast<size_t>(gw) + static_cast<size_t>(x - g1.x);
-            st[i] = std::min(mag / 4.0f, 1.0f);
-            gd[i] = mag > 1e-6f ? std::array<float, 2>{bx / mag, by / mag} : std::array<float, 2>{0, 0};
+            st[i] = scaled(mag);
+            if (mag > 1e-6f) gd[i] = {bx / mag, by / mag};
         }
     }
-    const auto sAt = [&](int x, int y) { return g1.contains(x, y) ? st[static_cast<size_t>(y - g1.y) * static_cast<size_t>(gw) + static_cast<size_t>(x - g1.x)] : 0.0f; };
+    const size_t ww = static_cast<size_t>(std::max(wide.w, 0)), all = ww * static_cast<size_t>(std::max(wide.h, 0));
+    std::vector<uint8_t> sharp(all, 0), ridge(all, 0);
+    std::vector<float> edges(all, 0.0f);
     Field f;
     f.area = area;
     f.w = area.w;
@@ -200,28 +241,63 @@ EdgeTracer::Field EdgeTracer::field(Rect area)
     f.strength.assign(n, 0.0f);
     f.grad.assign(n, {0, 0});
     f.ridge.assign(n, 0);
+    f.sharp.assign(n, 0);
+    f.limit.assign(n, 1.0f);
     f.offset.assign(n, {0, 0});
-    for (int y = area.y; y < area.bottom(); ++y) {
-        for (int x = area.x; x < area.right(); ++x) {
-            const float s0 = sAt(x, y);
-            const std::array<float, 2> g = g1.contains(x, y) ? gd[static_cast<size_t>(y - g1.y) * static_cast<size_t>(gw) + static_cast<size_t>(x - g1.x)] : std::array<float, 2>{0, 0};
-            const size_t i = static_cast<size_t>(y - area.y) * static_cast<size_t>(f.w) + static_cast<size_t>(x - area.x);
-            f.strength[i] = s0;
-            f.grad[i] = g;
+    for (int y = wide.y; y < wide.bottom(); ++y) {
+        for (int x = wide.x; x < wide.right(); ++x) {
+            const size_t here = cell(x, y), i = static_cast<size_t>(y - wide.y) * ww + static_cast<size_t>(x - wide.x);
+            const int k = f.index(x, y); // négatif hors de la zone demandée
+            const float s0 = st[here];
+            const std::array<float, 2> g = gd[here];
+            if (k >= 0) {
+                f.strength[static_cast<size_t>(k)] = s0;
+                f.grad[static_cast<size_t>(k)] = g;
+            }
             if (g[0] == 0 && g[1] == 0) continue;
             // Voisins à travers le bord : le gradient arrondi à l'une des 8 directions
             const auto q = [](float v, float o) { return std::abs(v) >= 0.4142f * std::abs(o) ? (v > 0 ? 1 : v < 0 ? -1 : 0) : 0; };
             const int dx = q(g[0], g[1]), dy = q(g[1], g[0]);
-            const float sm = sAt(x - dx, y - dy), sp = sAt(x + dx, y + dy);
-            if (s0 > 0 && s0 >= sm && s0 >= sp) {
-                f.ridge[i] = 1;
+            const float sm = st[cell(x - dx, y - dy)], sp = st[cell(x + dx, y + dy)];
+            ridge[i] = s0 > 0 && s0 >= sm && s0 >= sp;
+            if (!ridge[i] && k < 0) continue;
+            // Net : à deux pixels de là, chaque couche raide ici retombe au tiers de la force, des deux côtés (une marche), ou d'un
+            // seul si une couche repart en arrière de l'autre (un trait fin). Un dégradé ne retombe pas
+            const auto steep = [&](const std::array<float, 2>& v) { return scaled(std::hypot(v[0], v[1])) > s0 / 3; };
+            const auto side = [&](int sign) {
+                const Gradients& a = grads[here];
+                const Gradients& b = grads[cell(x + 2 * sign * dx, y + 2 * sign * dy)];
+                bool falls = true, back = false;
+                for (size_t c = 0; c < 4; ++c) {
+                    if (!steep(a[c]) || !steep(b[c])) continue;
+                    falls = false;
+                    back |= a[c][0] * b[c][0] + a[c][1] * b[c][1] < 0;
+                }
+                return std::pair{falls, back};
+            };
+            const auto [fallM, backM] = side(-1);
+            const auto [fallP, backP] = side(1);
+            sharp[i] = (fallM && (fallP || backP)) || (fallP && backM);
+            if (ridge[i] && (sharp[i] || s0 >= s.contrast)) edges[i] = s0;
+            if (k < 0) continue;
+            f.ridge[static_cast<size_t>(k)] = ridge[i];
+            f.sharp[static_cast<size_t>(k)] = sharp[i];
+            if (ridge[i]) {
                 // Sommet de la parabole par les trois forces
                 const float denom = sm - 2 * s0 + sp;
                 const float t = denom < -1e-6f ? std::clamp(0.5f * (sm - sp) / denom, -0.5f, 0.5f) : 0.0f;
-                f.offset[i] = {t * static_cast<float>(dx), t * static_cast<float>(dy)};
+                f.offset[static_cast<size_t>(k)] = {t * static_cast<float>(dx), t * static_cast<float>(dy)};
             }
         }
     }
+    windowMax(edges, ww, static_cast<size_t>(std::ceil(s.width)));
+    const float least = floorStep(s);
+    for (int y = area.y; y < area.bottom(); ++y)
+        for (int x = area.x; x < area.right(); ++x) {
+            const auto k = static_cast<size_t>(f.index(x, y));
+            const float strongest = edges[static_cast<size_t>(y - wide.y) * ww + static_cast<size_t>(x - wide.x)];
+            f.limit[k] = f.sharp[k] ? std::max(s.contrast * strongest, least) : s.contrast;
+        }
     return f;
 }
 
@@ -234,7 +310,7 @@ Point2 EdgeTracer::snap(Point2 p, MagneticSettings s)
     const auto [px, py] = pixel(p);
     const int ri = static_cast<int>(std::ceil(r)) + 1;
     const Rect area = Rect{px - ri, py - ri, 2 * ri + 1, 2 * ri + 1}.intersected(bounds_);
-    const Field f = field(area);
+    const Field f = field(area, s);
     bool found = false;
     float bestScore = 0;
     Point2 best = p;
@@ -242,7 +318,7 @@ Point2 EdgeTracer::snap(Point2 p, MagneticSettings s)
         for (int x = area.x; x < area.right(); ++x) {
             const int i = f.index(x, y);
             const float strength = f.strength[static_cast<size_t>(i)];
-            if (strength < s.contrast || !f.ridge[static_cast<size_t>(i)]) continue;
+            if (!f.onEdge(static_cast<size_t>(i))) continue;
             const double d = dist({x + 0.5, y + 0.5}, p);
             if (d > r) continue;
             // Le bord le plus fort, un peu en faveur du plus proche
@@ -250,7 +326,7 @@ Point2 EdgeTracer::snap(Point2 p, MagneticSettings s)
             if (!found || score > bestScore) {
                 found = true;
                 bestScore = score;
-                best = f.point(i, x, y, s.contrast);
+                best = f.point(i, x, y);
             }
         }
     }
@@ -293,7 +369,7 @@ std::vector<Point2> EdgeTracer::tracePiece(Point2 a, Point2 b, const std::vector
         box = box.united({x, y, 1, 1});
     }
     const Rect area = inflate(box, static_cast<int>(std::ceil(rad)) + 1).intersected(bounds_);
-    const Field f = field(area);
+    const Field f = field(area, s);
     const int w = f.w, h = area.h;
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
     // Couloir : distance au carré de chaque centre de pixel au trajet, infinie au-delà de rad
@@ -320,18 +396,18 @@ std::vector<Point2> EdgeTracer::tracePiece(Point2 a, Point2 b, const std::vector
     near[static_cast<size_t>(goal)] = 0;
 
     // Coût d'entrée de chaque pixel, par pixel de longueur, et tangente de son bord
-    const float rad2 = static_cast<float>(r2);
+    const float rad2 = static_cast<float>(r2), least = floorStep(s);
     std::vector<float> node(n, kInf);
     std::vector<std::array<float, 2>> tangent(n, {0, 0});
     for (size_t i = 0; i < n; ++i) {
         if (!std::isfinite(near[i])) continue;
-        const float st = f.strength[i];
-        const bool onEdge = st >= s.contrast && f.ridge[i];
-        // Pas d'attrait sous le contraste, plein attrait à deux fois le contraste, un peu plus pour les bords plus forts
-        const float good = std::clamp((st - s.contrast) / std::max(s.contrast, 0.02f), 0.0f, 1.0f) * (0.6f + 0.4f * std::min(st, 1.0f));
+        const float st = f.strength[i], limit = f.limit[i];
+        const bool onEdge = f.onEdge(i);
+        // Pas d'attrait sous la limite, plein attrait à deux fois la limite, un peu plus pour les bords plus forts
+        const float good = std::clamp((st - limit) / std::max(limit, 0.02f), 0.0f, 1.0f) * (0.6f + 0.4f * std::min(st, 1.0f));
         const float pull = std::min(std::sqrt(near[i] / std::max(rad2, 1.0f)), 1.0f);
         node[i] = kCentre * (onEdge ? 0.0f : 1.0f) + kStrength * (1.0f - good) + kLength + kGuide * pull;
-        if (st >= 0.5f * s.contrast) tangent[i] = {f.grad[i][1], -f.grad[i][0]};
+        if (st >= std::max(0.5f * limit, least)) tangent[i] = {f.grad[i][1], -f.grad[i][0]};
     }
     std::vector<float> distance(n, kInf);
     std::vector<uint8_t> from(n, 255);
@@ -375,7 +451,7 @@ std::vector<Point2> EdgeTracer::tracePiece(Point2 a, Point2 b, const std::vector
     std::reverse(cells.begin(), cells.end());
     std::vector<Point2> pts;
     pts.reserve(cells.size());
-    for (int i : cells) pts.push_back(f.pointAt(i, s.contrast));
+    for (int i : cells) pts.push_back(f.pointAt(i));
     if (pts.size() < 2) return {a, b};
     pts.front() = a;
     pts.back() = b;

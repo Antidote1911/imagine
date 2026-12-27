@@ -19458,6 +19458,46 @@ static void testMagnetic()
     const std::vector<Point2> path = t.trace(a, b, {{94, 140}, {95, 125}, {94, 112}}, s);
     CHECK(path.size() >= 2);
     for (const Point2& p : path) CHECK(std::abs(p.first - 100) <= 1.0);
+    // Le Contraste se mesure à la plus forte marche alentour (PhotoCraft #33367)
+    {
+        const auto tracer = [](int w, int h, std::function<int(int, int)> level) {
+            return EdgeTracer({0, 0, w, h}, [level = std::move(level)](Rect r, std::vector<Rgba8>& out) {
+                out.clear();
+                for (int y = r.y; y < r.bottom(); ++y)
+                    for (int x = r.x; x < r.right(); ++x) {
+                        const auto v = static_cast<uint8_t>(level(x, y));
+                        out.push_back({v, v, v, 255});
+                    }
+            });
+        };
+        // Un disque pâle sur du blanc, le pointeur 4 px au dehors : le contour le suit
+        const auto off = [](Point2 p) { return std::hypot(p.first - 50, p.second - 50) - 30; };
+        for (const auto& [level, contrast] : {std::pair{250, 0.1f}, {235, 0.1f}, {235, 0.5f}}) {
+            EdgeTracer disc = tracer(100, 100, [&, v = level](int x, int y) { return off({x + 0.5, y + 0.5}) < 0 ? v : 255; });
+            const MagneticSettings set{.width = 10, .contrast = contrast};
+            std::vector<Point2> guide;
+            for (int i = 0; i <= 9; ++i) guide.push_back({50 + 34 * std::sin(i * std::numbers::pi / 18), 50 - 34 * std::cos(i * std::numbers::pi / 18)});
+            const Point2 from = disc.snap(guide.front(), set), to = disc.snap(guide.back(), set);
+            for (const Point2& p : disc.trace(from, to, guide, set)) CHECK(std::abs(off(p)) < 1);
+        }
+        for (int width = 1; width <= 3; ++width) { // traits fins
+            const Point2 p = tracer(40, 40, [width](int x, int) { return x >= 20 && x < 20 + width ? 235 : 255; }).snap({16, 20}, s);
+            CHECK(p.first >= 19 && p.first <= 21 + width);
+        }
+        // Une marche faible à côté d'une forte : gardée à 10 %, perdue à 90 % là où la forte la longe
+        EdgeTracer both = tracer(60, 200, [](int x, int y) { return x < 20 ? 0 : x < 27 || y < 100 ? 60 : 255; });
+        const auto line = [&](float contrast) { return both.trace({20, 5}, {20, 195}, {{18, 10}, {18, 190}}, {.width = 10, .contrast = contrast}); };
+        const auto onWeak = [](const Point2& p) { return std::abs(p.first - 20) < 0.01; };
+        const auto low = line(0.1f), high = line(0.9f);
+        CHECK(std::all_of(low.begin(), low.end(), onWeak));
+        CHECK(std::any_of(high.begin(), high.end(), [](const Point2& p) { return std::abs(p.first - 27) < 0.01; }));
+        // Ni le bruit de deux niveaux, ni un dégradé doux ne sont des bords
+        const Point2 at{32.3, 10.5};
+        CHECK(tracer(64, 256, [](int x, int) { return x < 30 ? 255 : 253; }).snap(at, s) == at);
+        CHECK(tracer(64, 256, [](int x, int) { return static_cast<int>(x * 1.7); }).snap(at, s) == at);
+        for (const double x : {17., 20.3, 30.3, 39.7, 43.})
+            CHECK((tracer(64, 32, [](int px, int) { return static_cast<int>(std::lround(std::clamp(px - 20, 0, 20) * 3.0)); }).snap({x, 10.5}, s) == Point2{x, 10.5}));
+    }
     // Seuls les pixels autour du contour sont lus
     CHECK(t.cachedPixels() <= static_cast<size_t>(n) * n);
     CHECK(fetches > 0);

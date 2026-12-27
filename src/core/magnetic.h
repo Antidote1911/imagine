@@ -19,7 +19,10 @@ namespace img {
 
 struct MagneticSettings {
     double width = 10;    // largeur de détection (1 à 256 px)
-    float contrast = 0.1f; // contraste (0,01 à 1)
+    // Contraste (0,01 à 1) : une marche nette est un bord à partir de cette part de la plus forte dans la largeur de détection,
+    // si bien qu'un bord pâle et seul compte (PhotoCraft #33367) ; il lui faut aussi 14 % de cette part de l'échelle entière,
+    // contre le bruit. Une marche douce doit atteindre cette part de l'échelle entière.
+    float contrast = 0.1f;
     MagneticSettings clamped() const;
     MagneticSettings withPressure(double pressure) const;
 };
@@ -42,7 +45,7 @@ public:
 
 private:
     struct Field;
-    Field field(Rect area);
+    Field field(Rect area, const MagneticSettings& s);
     std::vector<Rgba8> pixels(Rect r);
     std::vector<Point2> tracePiece(Point2 a, Point2 b, const std::vector<Point2>& guide, MagneticSettings s);
     Point2 clampPoint(Point2 p) const;
