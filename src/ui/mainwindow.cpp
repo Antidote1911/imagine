@@ -3169,7 +3169,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.again"), {[this] {
              CanvasWidget* c = currentCanvas();
              if (refusesHiddenTransform()) return;
-             if (c && tools_.lastTransform && idleSession() && (c->pathTransformTarget() || canTransform(c->session(), true)) && !c->repeatTransform(*tools_.lastTransform))
+             const bool turned = c && tools_.turnFor(c->session(), c->session()->docRect().size());
+             if (c && (turned || tools_.lastTransform) && idleSession() && (c->pathTransformTarget() || canTransform(c->session(), true)) && !(turned ? c->repeatTurn() : c->repeatTransform(*tools_.lastTransform)))
                  statusBar()->showMessage(tr("Rien à transformer : le calque ou la sélection est vide."), 5000);
          }}},
         {QStringLiteral("image.canvasSize"), {[this] { canvasSizeDialog(); }}},
@@ -13667,7 +13668,7 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
                                                                              : tr("Symétrie impossible : des calques liés sont verrouillés."));
         return;
     }
-    s->turnLayer(turn);
+    if (const auto about = s->turnLayer(turn)) tools_.rememberTurn(turn, about->first, about->second, s, s->docRect().size());
 }
 
 Session* MainWindow::idleSession() const

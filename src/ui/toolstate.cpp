@@ -678,6 +678,29 @@ void TransformState::linear(double m[4], bool withScale) const
     m[0] = k[0] * sx, m[1] = k[1] * sy, m[2] = k[2] * sx, m[3] = k[3] * sy;
 }
 
+void ToolState::rememberTurn(img::Turn turn, QPointF center, QPointF to, QObject* session, QSize canvas)
+{
+    TransformState t;
+    t.ref = center;
+    t.x = to.x(), t.y = to.y();
+    switch (turn) {
+    case img::Turn::Rotate180: t.angle = 180; break;
+    case img::Turn::Rotate90Cw: t.angle = 90; break;
+    case img::Turn::Rotate90Ccw: t.angle = -90; break;
+    case img::Turn::FlipHorizontal: t.scaleX = -1; break;
+    case img::Turn::FlipVertical: t.scaleY = -1; break;
+    }
+    t.method = img::Resample::Nearest; // des pixels déplacés, jamais mélangés
+    lastTurns.push_back({std::move(t), session, canvas});
+}
+
+std::optional<ToolState::Turn> ToolState::turnFor(const QObject* session, QSize canvas) const
+{
+    for (auto it = lastTurns.rbegin(); it != lastTurns.rend(); ++it)
+        if (it->session == session || it->canvas == canvas) return *it;
+    return std::nullopt;
+}
+
 void TransformState::preset(img::Turn turn)
 {
     using T = img::Turn;

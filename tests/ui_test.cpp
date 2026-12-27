@@ -18933,6 +18933,52 @@ private slots:
         QCOMPARE(s->history().index(), painted + 2);
     }
 
+    // Transformer à nouveau reprend une rotation ou une symétrie autour du même point, dans son document ou un autre de la
+    // même taille ; une boîte plus récente passe devant (PhotoCraft #29730)
+    void againAfterTurns()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(300, 200, true)->session();
+        const auto layer = [&](img::Rect r) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect(r, {255, 0, 0, 255});
+            s->doc().activeLayer()->pixels.fillRect({r.x, r.y, 4, 4}, {0, 0, 255, 255});
+            s->commit(QStringLiteral("Essai"));
+            return s->doc().active();
+        };
+        const int a = layer({60, 40, 101, 60}), b = layer({200, 100, 20, 10});
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        const auto box = [&](int i) { return img::contentBounds(s->doc().layer(i)); };
+        s->setActiveLayer(a);
+        const QImage before = s->render();
+        for (const char* id : {"edit.transform.rotate180", "edit.transform.flipHorizontal", "edit.transform.flipVertical"}) {
+            run(id);
+            QVERIFY(s->render() != before);
+            run("edit.transform.again");
+            QCOMPARE(s->render(), before);
+        }
+        run("edit.transform.rotate90Cw"); // (110, 70) → 60 × 101 en (80, 19)
+        const img::Rect turned = box(a);
+        QCOMPARE(turned.w, 60);
+        s->setActiveLayer(b);
+        run("edit.transform.again"); // autour du centre de A, pas du sien
+        QCOMPARE(box(b).w, 10);
+        QCOMPARE(box(b).x, turned.x + 60 - (100 - 40) - 10);
+        QCOMPARE(box(b).y, turned.y + 200 - 60);
+        // Un document d'une autre taille ne la reprend pas
+        Session* other = w.newDocument(400, 200, true)->session();
+        other->addLayer();
+        other->doc().activeLayer()->pixels.fillRect({10, 10, 40, 20}, {255, 0, 0, 255});
+        other->commit(QStringLiteral("Essai"));
+        run("edit.transform.again");
+        QCOMPARE(img::contentBounds(*other->doc().activeLayer()).w, 40);
+        other->setUnsaved(false);
+        s->setUnsaved(false);
+    }
+
     // Image › Recadrer garde la sélection, à la nouvelle origine (PhotoCraft #30424)
     void cropKeepsSelection()
     {

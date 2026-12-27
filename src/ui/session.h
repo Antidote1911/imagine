@@ -1519,7 +1519,9 @@ public:
     void turnVectorMask(img::Turn turn);
     img::Layer* layerOrActive(int i); // i < 0 : le calque actif
     bool movesVectorMask() const { return editingVectorMask() && !doc_.activeLayer()->vmask->linked; } // délié et visé, il se déplace seul
-    void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
+    // Le calque actif, autour du centre de son contenu. Rend ce centre et l'endroit où il va, pour Transformer à nouveau ; rien
+    // pour un masque, une couche ou un refus
+    std::optional<std::pair<QPointF, QPointF>> turnLayer(img::Turn turn);
     // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels
     std::optional<QRectF> loneTextFrame() const;
     // Pixels du calque (ou de l'objet dynamique) qui se transforme seul et en entier, d'avant la transformation : ce que

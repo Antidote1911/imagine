@@ -8154,7 +8154,7 @@ bool CanvasWidget::commitTransform()
             again.stored.reset();
             if (recorder::on()) recorder::add(img::atn::warpOp(t.warp->settled(), recordedMethod));
             session_->endTransformStoredWarp(t.warp->settled(), t.stored->overSource);
-            if (!again.isIdentity()) tools_->lastTransform = std::move(again);
+            if (!again.isIdentity()) tools_->remember(std::move(again));
         } else {
             session_->endTransform(nullptr, method);
         }
@@ -8164,7 +8164,7 @@ bool CanvasWidget::commitTransform()
             else if (recorder::on())
                 recorder::add(img::atn::warpOp(t.warp->settled(), recordedMethod + (session_->transformingOutline() ? recorder::Op::Outline : 0)));
             session_->endTransformWarp(t.warp->settled(), method, {}, tools_->imageInterpolation == img::Resample::Nearest);
-            if (remembered) tools_->lastTransform = t.overDocument();
+            if (remembered) tools_->remember(t.overDocument());
         } else {
             session_->endTransform(nullptr, method);
         }
@@ -8175,11 +8175,11 @@ bool CanvasWidget::commitTransform()
             const img::Affine m{n[0], n[3], n[1], n[4], n[2], n[5]};
             recordTransform(*h, method);
             session_->endTransform(&m, method);
-            if (remembered) tools_->lastTransform = t.overDocument();
+            if (remembered) tools_->remember(t.overDocument());
         } else if (h && !t.isIdentity()) {
             recordTransform(*h, method);
             session_->endTransformProjective(*h, method);
-            if (remembered) tools_->lastTransform = t.overDocument();
+            if (remembered) tools_->remember(t.overDocument());
         } else {
             session_->endTransform(nullptr, method);
         }
@@ -8187,7 +8187,7 @@ bool CanvasWidget::commitTransform()
         const img::Affine m = t.matrix();
         if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, method);
         session_->endTransform(&m, method);
-        if (remembered && !m.isIdentity()) tools_->lastTransform = t;
+        if (remembered && !m.isIdentity()) tools_->remember(t);
     }
     session_->finishPlacement(true);
     if (smartStep) session_->commit(tr("Transformation manuelle"));
@@ -8272,7 +8272,20 @@ bool CanvasWidget::beginContentAwareScale()
     return true;
 }
 
-bool CanvasWidget::repeatTransform(const TransformState& last)
+bool CanvasWidget::repeatTurn()
+{
+    const auto turn = tools_->turnFor(session_, session_->docRect().size());
+    if (!turn) return false;
+    const auto boxed = tools_->lastTransform;
+    auto turns = tools_->lastTurns;
+    const bool done = repeatTransform(turn->state, true);
+    tools_->lastTransform = boxed; // rejouée, la rotation reste la dernière, pour les mêmes documents
+    turns.push_back({turn->state, session_, turn->canvas});
+    tools_->lastTurns = std::move(turns);
+    return done;
+}
+
+bool CanvasWidget::repeatTransform(const TransformState& last, bool samePoint)
 {
     if (isTransforming()) return false;
     // Avec l'arrière-plan, choisi ou lié, tous les calques bougent entiers et la sélection disparaît (PhotoCraft #28318)
@@ -8292,7 +8305,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
     const auto barMethod = std::pair{t.method, t.methodPicked}; // le choix de la barre reste celui de la prochaine boîte
     // Mêmes échelles, angle et inclinaisons, autour du même point de la grille dans la nouvelle boîte ; posé ailleurs, le
     // point garde sa place dans l'image, pour répéter une rotation autour de lui (Photoshop)
-    if (const int at = last.ref ? last.anchor() : 4; at >= 0) t.ref = t.anchorPoint(at);
+    if (const int at = samePoint ? -1 : last.ref ? last.anchor() : 4; at >= 0) t.ref = t.anchorPoint(at);
     else t.ref = last.ref;
     const QPointF shift = t.reference() - last.reference();
     t.x = last.x + shift.x();

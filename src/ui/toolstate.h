@@ -961,6 +961,17 @@ struct ToolState {
     bool gradientOpacityStops = false; // la ligne édite les opacités, même après un changement d'outil
     TransformState transform;
     std::optional<TransformState> lastTransform; // pour Edition › Transformation › Répéter
+    // Les rotations et symétries de calques faites depuis lastTransform : À nouveau les reprend autour du même point, dans
+    // leur document ou dans un autre de la même taille (PhotoCraft #29730)
+    struct Turn {
+        TransformState state;
+        QPointer<QObject> session;
+        QSize canvas;
+    };
+    std::vector<Turn> lastTurns;
+    void remember(TransformState state) { lastTransform = std::move(state), lastTurns.clear(); }
+    void rememberTurn(img::Turn turn, QPointF center, QPointF to, QObject* session, QSize canvas);
+    std::optional<Turn> turnFor(const QObject* session, QSize canvas) const;
     // Préférences › Général › Interpolation de l'image, et la même pour ce qui ne connaît pas Conserver les détails :
     // le Bicubique (PhotoCraft Interp::parse_all)
     img::Resample imageInterpolation = img::Resample::BicubicAutomatic;

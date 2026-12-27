@@ -6667,21 +6667,30 @@ void Session::turnVectorMask(img::Turn turn)
     commit(tr("Transformer le tracé"));
 }
 
-void Session::turnLayer(img::Turn turn)
+std::optional<std::pair<QPointF, QPointF>> Session::turnLayer(img::Turn turn)
 {
-    if (editingVectorMask()) return turnVectorMask(turn);
+    if (editingVectorMask()) {
+        turnVectorMask(turn);
+        return std::nullopt;
+    }
+    const auto moved = [turn](const img::Rect& r) { // un quart de tour garde les pixels sur la grille
+        const bool quarter = turn == img::Turn::Rotate90Cw || turn == img::Turn::Rotate90Ccw;
+        const double shift = quarter && ((r.w - r.h) & 1) ? 0.5 : 0; // la demi-largeur arrondie vers le bas
+        const QPointF c = QRectF(toQRect(r)).center();
+        return std::pair{c, QPointF(c.x() - shift, c.y() - shift)};
+    };
     const std::vector<int> many = transformMembers();
     const bool limited = std::ranges::any_of(many, [this](int i) { return limitedBySelection(i); });
     if (!many.empty() && !limited) {
         // Groupe ou plusieurs calques : ils tournent ensemble, autour du centre de leur cadre commun
         img::Rect frame;
-        if (backgroundAmong()) return;
+        if (backgroundAmong()) return std::nullopt;
         for (int i : many) {
             const img::Layer& l = doc_.layer(i);
-            if (transformLocked(i)) return;
+            if (transformLocked(i)) return std::nullopt;
             frame = frame.united(img::layerFrame(l));
         }
-        if (frame.empty()) return;
+        if (frame.empty()) return std::nullopt;
         for (int i : many) {
             img::Layer& l = doc_.layer(i);
             if (img::layerFrame(l).empty() && !l.mask && !l.vmask) continue;
@@ -6691,16 +6700,17 @@ void Session::turnLayer(img::Turn turn)
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
         geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
-        return;
+        return moved(frame);
     }
     img::Layer* layer = doc_.activeLayer();
     const bool mask = maskTransformTarget();
-    if (!layer || (!limited && (mask ? maskTransformLocked() : layer->group || transformLocked(doc_.active())))) return;
+    if (!layer || (!limited && (mask ? maskTransformLocked() : layer->group || transformLocked(doc_.active())))) return std::nullopt;
     if (mask || limited || (doc_.hasSelection() && !editingMask() && layer->hasPixels() && !layer->text && !layer->shape && !layer->adjustment)) {
         // Avec une sélection, seuls les pixels sélectionnés tournent, autour du centre de leur cadre (Photoshop) ;
         // la sélection les suit ; de plusieurs calques aussi (PhotoCraft)
-        if (!beginTransform()) return;
+        if (!beginTransform()) return std::nullopt;
         const img::Rect b = toRect(floating_->rect);
+        const bool whole = !floating_->maskOnly && allColorsTargeted() && alphaTarget() < 0 && !inQuickMask();
         const bool quarter = turn == img::Turn::Rotate90Cw || turn == img::Turn::Rotate90Ccw;
         const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
         const auto floorDiv = [](int a, int n) { return a >= 0 ? a / n : -((-a + n - 1) / n); };
@@ -6715,9 +6725,10 @@ void Session::turnLayer(img::Turn turn)
         }
         const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
         endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"));
-        return;
+        return whole ? std::optional(moved(b)) : std::nullopt;
     }
-    if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !((layer->adjustment || layer->filterLayer) && layer->mask)) return;
+    if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !((layer->adjustment || layer->filterLayer) && layer->mask)) return std::nullopt;
+    std::optional<std::pair<QPointF, QPointF>> about;
     unlockBackground(*layer);
     const std::optional<QRectF> frame = loneTextFrame();
     if (frame && !layer->text->box) {
@@ -6732,12 +6743,16 @@ void Session::turnLayer(img::Turn turn)
         case img::Turn::FlipVertical: t.transform({1, 0, 0, -1, 0, sy}); break;
         }
         layer->text = std::make_shared<const img::TextContent>(std::move(t));
+        about = {frame->center(), frame->center()};
     } else {
-        const img::Rect about = frame ? toRect(frame->toAlignedRect()) : img::Rect{};
-        img::turnLayer(*layer, turn, frame ? &about : nullptr, drawnMethod());
+        const img::Rect box = frame ? toRect(frame->toAlignedRect()) : img::Rect{};
+        const img::Rect content = frame ? box : img::layerFrame(*layer);
+        if (!content.empty() && allColorsTargeted()) about = moved(content);
+        img::turnLayer(*layer, turn, frame ? &box : nullptr, drawnMethod());
     }
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
     geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
+    return about;
 }
 
 bool Session::trim(img::TrimBasis basis, img::TrimSides sides)

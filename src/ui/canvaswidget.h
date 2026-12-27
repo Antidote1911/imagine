@@ -405,7 +405,9 @@ public:
     bool applyTransform();
     void cancelTransform();
     // Edition › Transformation › Répéter : la dernière transformation validée, sur les pixels actuels.
-    bool repeatTransform(const TransformState& last);
+    // samePoint : autour du même point de l'image, sans chercher celui de la nouvelle boîte
+    bool repeatTransform(const TransformState& last, bool samePoint = false);
+    bool repeatTurn(); // la dernière rotation ou symétrie de calques qui vaut pour ce document, plus récente qu'une boîte
     bool beginContentAwareScale(); // Edition › Echelle basée sur le contenu
     // Déformation : passer d'un mode à l'autre (bouton de la barre d'options), changer la grille ou le style
     void toggleWarp();
