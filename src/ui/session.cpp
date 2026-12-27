@@ -2631,8 +2631,10 @@ bool Session::canAutoAdjust(img::AutoLevels kind) const
 {
     if (!canAdjust() || editingFilterMask()) return false;
     if (kind == img::AutoLevels::Color && (grayTarget() || !allColorsTargeted())) return false;
-    if (alphaTarget() >= 0 || !editingMask()) return true;
+    if (alphaTarget() >= 0) return true;
     const img::Layer* l = doc_.activeLayer();
+    // Sur les pixels : un seul calque, visible, et jamais en Bitmap (PhotoCraft #30439)
+    if (!editingMask()) return l && l->visible && doc_.selectedLayers().size() <= 1 && doc_.color.format.mode != img::ColorMode::Bitmap;
     return l && !l->group && l->hasPixels() && !l->text && !l->smart;
 }
 

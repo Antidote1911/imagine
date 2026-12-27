@@ -44015,6 +44015,24 @@ private slots:
             s.selectChannel(0, false);
             QVERIFY(s.canAutoAdjust(A::Tone) && s.canAutoAdjust(A::Contrast) && !s.canAutoAdjust(A::Color));
             QVERIFY(s.autoAdjust(A::Tone));
+            // Calque masqué, aux pixels verrouillés ou à plusieurs : refusés tous les trois (PhotoCraft #30439)
+            Session t(make(), QStringLiteral("Ouvrir"));
+            const auto offered = [&t] { return int(t.canAutoAdjust(A::Tone)) + int(t.canAutoAdjust(A::Contrast)) + int(t.canAutoAdjust(A::Color)); };
+            QCOMPARE(offered(), 3);
+            t.setLayerVisible(0, false);
+            QCOMPARE(offered(), 0);
+            QVERIFY(!t.autoAdjust(A::Tone));
+            t.setLayerVisible(0, true);
+            t.setLayerLocks(0, img::LockPixels);
+            QCOMPARE(offered(), 0);
+            t.setLayerLocks(0, img::LockTransparency);
+            QCOMPARE(offered(), 3);
+            t.doc().addLayer("autre");
+            t.setActiveLayer(0);
+            QCOMPARE(offered(), 3);
+            t.toggleLayerSelected(1);
+            QCOMPARE(int(t.doc().selectedLayers().size()), 2);
+            QCOMPARE(offered(), 0);
             QCOMPARE(shown(s, 0), (QList<int>{0, 50, 40}));
             QCOMPARE(shown(s, 1), (QList<int>{85, 85, 70}));
             QCOMPARE(shown(s, 2), (QList<int>{170, 120, 100}));
