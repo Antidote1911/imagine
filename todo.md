@@ -498,11 +498,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       1 niveau en RVB, 32 bits et gris, 4 à 10 en CMJN et Lab. Essai `testAffinityLayers`. Gris 16 bits supposé sans exemple.
 - [x] Affinity, texte : mise en forme de chaque paragraphe (alignement, retraits, espaces, interlignage), retours forcés, souligné, barré, capitales, échelle
       horizontale, fonctions OpenType, texte sur un tracé et dans une forme, série 308. Exemple `11-text` comparé à l'œil. Essai `testAffinityLayers`.
+- [x] Affinity : contenu des pages maîtresses (un groupe par page, avec ce qui y est modifié), numéros de page, texte centré ou en bas de son cadre, série 308.
+      Exemple `04-master-page` identique à l'œil à l'export d'Affinity. Essai `testAffinityLayers`. Supposés sans exemple : copie sans contenu, texte en bas du cadre,
+      planche de plusieurs pages ; numérotation par sections ignorée.
 - [ ] Affinity, dégradés d'un document CMJN ou Lab : Affinity les mélange dans l'espace du document, Imagine en RVB.
 - [ ] Affinity, reste des effets : côté d'un contour centré ou intérieur, dégradé placé d'une incrustation, bruit uniforme et réglages dans un autre espace que
       le RVB supposés sans exemple ; effet 3D importé en biseau ; autres réglages (Vibrance, Exposition, Dégradé…) sans fichier d'exemple.
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement :
-      tableaux, colonnes de texte, champs (numéro de page), contours du texte, pages maîtresses, calques de pixels
+      tableaux, colonnes de texte, champs (nom du fichier), contours du texte, calques de pixels
       gris, Lab ou 32 bits. Profil du document non lu (celui de l'espace de travail le remplace). Comparer avec craft-libs `1e872cb47a` (épinglée par PhotoCraft, non lisible ici).
 - [x] Composition lente des documents à centaines de calques de forme, série 255 : chaque calque n'est dessiné que là où il peut changer l'image.
       0,14 s au lieu de 20,6 pour exporter un dessin Affinity de 4961 × 3508. Essai `testSmallLayersCostTheirArea`.

@@ -51,6 +51,8 @@ double lineHeight(const std::string& family, const std::string& style)
     return dpi > 0 ? (fm.ascent() + fm.descent() + std::max(fm.leading(), 0.0)) / (1000 * dpi / 72) : 0;
 }
 
+double textHeight(const img::TextContent& t) { return layoutText(t)->needed; }
+
 std::optional<img::Document> openImage(const std::vector<uint8_t>& bytes)
 {
     if (img::isTiff(bytes)) {
@@ -125,7 +127,7 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     const std::unique_ptr<QThread> worker(QThread::create([&] {
         const img::CancelScope scope(&cancel);
         try {
-            result = img::readAffinity(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), {openImage, imagePixels, lineHeight});
+            result = img::readAffinity(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), {openImage, imagePixels, lineHeight, textHeight});
         } catch (const img::Cancelled&) {
         } catch (const std::bad_alloc&) {
             memory = true;

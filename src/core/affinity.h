@@ -22,6 +22,8 @@ struct AffinityOptions {
     std::function<std::vector<uint8_t>(const std::vector<uint8_t>& file, uint32_t width, uint32_t height)> imagePixels;
     // Hauteur de ligne d'une police pour un corps de 1 (interlignage automatique d'Affinity) ; 0 si elle n'est pas connue
     std::function<double(const std::string& family, const std::string& style)> lineHeight;
+    // Hauteur que prend un texte de paragraphe, pour ceux qui sont centrés ou en bas de leur cadre
+    std::function<double(const TextContent& text)> textHeight;
 };
 
 struct AffinityResult {

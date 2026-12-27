@@ -35790,8 +35790,12 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>text whose content cannot be read (text from a master page, or an unknown layout)</translation>
     </message>
     <message>
-        <source>contenu des pages maîtresses (laissé de côté)</source>
-        <translation>content of master pages (left out)</translation>
+        <source>texte réparti sur la hauteur de son cadre (importé en haut)</source>
+        <translation>text spread over the height of its frame (imported at the top)</translation>
+    </message>
+    <message>
+        <source>texte centré ou en bas dans une forme (importé en haut)</source>
+        <translation>text centered or at the bottom of a shape (imported at the top)</translation>
     </message>
     <message>
         <source>copies d&apos;une page maîtresse sans leur modèle</source>
@@ -35962,8 +35966,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>invalid range of text attributes (limited to the text)</translation>
     </message>
     <message>
-        <source>champs de texte, comme les numéros de page (retirés du texte)</source>
-        <translation>text fields, such as page numbers (removed from the text)</translation>
+        <source>champs de texte, comme le nom du fichier (retirés du texte)</source>
+        <translation>text fields, such as the file name (removed from the text)</translation>
     </message>
     <message>
         <source>texte sans attributs de caractère (importé avec ceux par défaut)</source>

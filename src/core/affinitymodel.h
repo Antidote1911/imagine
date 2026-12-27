@@ -122,6 +122,7 @@ struct Text {
     std::vector<Paragraph> paragraphs; // un par paragraphe du texte ; le dernier peut manquer s'il est vide
     Point anchor;             // texte artistique : le point d'ancrage de la première ligne de base
     std::optional<Box> frame; // texte en cadre
+    double fromTop = 0;       // la part de la hauteur libre du cadre laissée au-dessus du texte : 0 en haut, 0,5 centré, 1 en bas
     // Le texte suit ce tracé (onPath, du départ à la fin, en fractions de sa longueur ; flip : à rebours) ou remplit cette forme
     std::optional<Outline> shape;
     bool onPath = false, flip = false;

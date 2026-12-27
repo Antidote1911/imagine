@@ -157,6 +157,8 @@ std::vector<double> components(const Value* v, size_t n)
     return out;
 }
 
+constexpr char32_t kPageNumber = 0x110000; // au-delà d'Unicode : la place d'un numéro de page
+
 class ModelReader : public Reader {
 public:
     ModelReader(const Stream& stream, Archive& archive, Budget& left, const SourceDecoder& decode, const Matrix& base, int depth)
@@ -202,6 +204,9 @@ private:
     Matrix base_; // où vont les pages : l'identité, ou la place d'un document incorporé
     int depth_;
     double dpi_ = 72;
+    size_t firstPage_ = 0;    // le numéro de la première page de la planche lue, à partir de 1
+    std::vector<Box> pages_;  // les siennes
+    size_t pageNumber_ = 0;   // celui de la page où se trouve le texte lu
     bool linear_ = false; // document en 32 bits : ses couleurs RVB sont en lumière linéaire
     std::set<ObjId> masters_, active_;
     std::optional<std::vector<Node>> embedded_; // le contenu d'un document incorporé, en attente de son calque
@@ -259,6 +264,8 @@ private:
         Spread out;
         out.pages = pagesOf(sp);
         spend(out.pages.size() + 1);
+        firstPage_ += std::max<size_t>(1, pages_.size());
+        pages_ = out.pages;
         if (const auto b = s.numbers<4>(sp, tag("SprB"))) {
             out.bounds = boxOf(*b);
         } else if (!out.pages.empty()) {
@@ -419,14 +426,31 @@ private:
             }
             return;
         case tag("MPIN"): {
+            n.kind = K::Master;
+            if (s.arraySize(id, tag("Chld"))) return; // une copie par page, dont chaque élément renvoie à son modèle
             const auto link = s.object(id, tag("SLnk"));
             const std::vector<ObjId> linked = link ? list(*link, tag("ILOb")) : std::vector<ObjId>{};
-            if (std::any_of(linked.begin(), linked.end(), [&](ObjId o) { return masters_.contains(o); }) && depth_ == 0) {
-                n.kind = K::Master;
-                warn("contenu des pages maîtresses (laissé de côté)");
-            } else {
+            const auto master = std::find_if(linked.begin(), linked.end(), [&](ObjId o) { return masters_.contains(o); });
+            if (master == linked.end()) {
+                n.kind = K::Unsupported;
                 warn("copies d'une page maîtresse sans leur modèle");
+                return;
             }
+            // Sans copie : le contenu du modèle, d'une de ses pages à celle où il est montré
+            if (!active_.insert(*master).second) {
+                warn("un calque qui se contient lui-même");
+                return;
+            }
+            const std::vector<Box> from = pagesOf(*master);
+            const auto corner = [&](const std::vector<Box>& pages, Tag field) {
+                const auto i = s.integer(id, field).value_or(0);
+                return i >= 0 && static_cast<uint64_t>(i) < pages.size() ? Point{pages[static_cast<size_t>(i)].x0, pages[static_cast<size_t>(i)].y0} : Point{};
+            };
+            const Point a = corner(from, tag("MPOf")), b = corner(pages_, tag("PgOf"));
+            Children c = children(*master, Matrix{1, 0, 0, 1, b.x - a.x, b.y - a.y}.then(world), 1);
+            if (!c.masks.empty()) warn("calques de masque posés directement sur une page (importés sans eux)");
+            embedded_ = std::move(c.nodes);
+            active_.erase(*master);
             return;
         }
         case tag("EmbN"):
@@ -1170,12 +1194,17 @@ private:
 
     std::optional<Text> text(ObjId id, const Matrix& world)
     {
-        const auto story = s.object(id, tag("StSt")), frame = s.object(id, tag("TxtH"));
+        // Un texte de page maîtresse ou de symbole garde le sien chez son modèle
+        const auto story = s.object(source(id, tag("StSt"), tag("StMa")), tag("StSt")), frame = s.object(source(id, tag("TxtH"), tag("StMa")), tag("TxtH"));
         const auto b = frame ? s.numbers<4>(*frame, tag("FrmB")) : std::nullopt;
         if (!story || !b) return std::nullopt;
         const bool artistic = s.is(*frame, tag("ArFr"));
         const Box bounds = boxOf(*b);
         Text t;
+        const Point middle = base_.inverted().value_or(Matrix{}).apply(world.apply({(bounds.x0 + bounds.x1) / 2, (bounds.y0 + bounds.y1) / 2}));
+        pageNumber_ = firstPage_;
+        for (size_t i = 1; i < pages_.size(); ++i)
+            if (middle.x >= pages_[i].x0 && middle.x < pages_[i].x1) pageNumber_ = firstPage_ + i;
         readStory(*story, t);
         t.anchor = {t.align == Text::Align::Center ? (bounds.x0 + bounds.x1) / 2 : t.align == Text::Align::Right ? bounds.x1 : bounds.x0,
                     bounds.y0 + s.number(*frame, tag("ArtV")).value_or(0)};
@@ -1184,8 +1213,12 @@ private:
         if (!artistic) {
             if (s.arraySize(*frame, tag("ColW")) > 1) warn("cadres de texte à plusieurs colonnes (importés en une colonne)");
             t.frame = bounds;
+            if (const auto v = s.choice(*frame, tag("Algn"))) {
+                if (v->id == 1 || v->id == 2) t.fromTop = v->id / 2.0;
+                else if (v->id != 0) warn("texte réparti sur la hauteur de son cadre (importé en haut)");
+            }
             // Ni la transformation du cadre ni celle de ses groupes ne grossit les caractères : seulement « FTxS »
-            const auto x = s.numbers<6>(id, tag("FTxS"));
+            const auto x = s.numbers<6>(source(id, tag("FTxS"), tag("TxFM")), tag("FTxS"));
             const Matrix type = x ? matrixOf(*x) : Matrix{};
             const bool valid = type.finite() && type.scale() > 1e-9;
             if (!valid) warn("cadres de texte dont l'échelle du texte n'est pas valide (importés sans elle)");
@@ -1294,9 +1327,13 @@ private:
         for (const ObjId seg : segments) {
             for (const ObjId inline_ : list(seg, tag("Glys"))) {
                 if (out.size() > room) break;
+                if (s.is(inline_, tag("PgNG")) && s.integer(inline_, tag("Type")).value_or(0) == 0 && s.integer(inline_, tag("PgNm")).value_or(0) == 0) {
+                    out.push_back(kPageNumber);
+                    continue;
+                }
                 out.push_back(0xFFFC);
                 const auto kind = s.is(inline_, tag("BrGl")) ? s.choice(inline_, tag("HdBk")) : std::nullopt;
-                if (!kind || kind->id != 4) warn("champs de texte, comme les numéros de page (retirés du texte)");
+                if (!kind || kind->id != 4) warn("champs de texte, comme le nom du fichier (retirés du texte)");
             }
             if (const std::string* t = s.text(seg, tag("Utf8"))) add(*t);
             if (out.size() > room) break;
@@ -1310,6 +1347,10 @@ private:
         for (size_t i = from; i < to; ++i) {
             const char32_t c = chars[i];
             if (c == 0 || c == 0xFFFC) continue;
+            if (c == kPageNumber) {
+                text += std::to_string(pageNumber_);
+                continue;
+            }
             if (c < 0x80) text += static_cast<char>(c);
             else if (c < 0x800) text += {static_cast<char>(0xC0 | c >> 6), static_cast<char>(0x80 | (c & 0x3F))};
             else if (c < 0x10000) text += {static_cast<char>(0xE0 | c >> 12), static_cast<char>(0x80 | (c >> 6 & 0x3F)), static_cast<char>(0x80 | (c & 0x3F))};

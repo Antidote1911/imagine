@@ -886,7 +886,17 @@ private:
             std::erase_if(c.runs, [&](const CharRun& r) { return r.start >= c.text.size(); });
             c.setParaStyles(c.paraStyles());
         }
-        if (t.shape) flow(t, c);
+        if (t.shape) {
+            if (t.fromTop > 0) warn("texte centré ou en bas dans une forme (importé en haut)");
+            flow(t, c);
+        } else if (t.fromTop > 0 && c.box && options_.textHeight) {
+            // Le cadre commence là où commence le texte
+            const double above = (c.boxH - options_.textHeight(c)) * t.fromTop;
+            if (above > 0) {
+                c.m[4] += c.m[2] * above, c.m[5] += c.m[3] * above;
+                c.boxH -= above;
+            }
+        }
         l.text = std::make_shared<const TextContent>(std::move(c));
         return true;
     }

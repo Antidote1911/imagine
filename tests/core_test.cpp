@@ -5427,6 +5427,31 @@ static void testAffinityLayers()
             CHECK(std::abs(t.boxW - 120) < 1e-3 && std::abs(t.boxH - 60) < 1e-3 && std::abs(t.m[4] - 40) < 1e-3 && std::abs(t.m[5] - 40) < 1e-3);
         }
         CHECK(anyWarning(openAffinity(afx::file({node("TxtA", {})}, page)).warnings, {"textes"}));
+
+        // Centré en hauteur : le cadre commence avec le texte
+        AffinityOptions tall;
+        tall.textHeight = [](const TextContent&) { return 20.0; };
+        r = openAffinity(afx::file({node("TxtF", story("Centre", {{6, 12}}, 0, true, {}, {}, {{"Algn", choice(1)}}))}, page), tall);
+        CHECK(r.ok && r.warnings.empty() && r.doc.layerCount() == 1 && r.doc.layer(0).text);
+        if (r.ok && r.doc.layerCount() == 1 && r.doc.layer(0).text) CHECK(r.doc.layer(0).text->m[5] == 35 && r.doc.layer(0).text->boxH == 35);
+
+        // Pages maîtresses : une copie par page renvoie à son modèle et porte le numéro de la page ; sans copie, le contenu du modèle
+        const auto field = object("GStr", {{"Mixd", nodes({node("GSSP", {{"Glys", nodes({node("PgNG", {{"Type", i32(0)}, {"PgNm", i32(0)}})})}, {"Utf8", text("e")}})})}});
+        const auto words2 = object("Stry", {{"Blok", nodes({node("StBl", {{"Glyp", field}, {"GAtt", object("GlAS", {{"Runs", objects("GlAR", {{{"Indx", i32(2)}, {"Item", object("GAtt", {{"Doub", doubles({12})}, {"Objs", nodes({node("FilS", {{"Colr", rgb(0, 0, 0)}})})}})}}})}})}})})}});
+        const auto number = define(901, "TxtA", {{"StSt", words2}, {"TxtH", object("ArFr", {{"FrmB", numbers({0, 0, 20, 10})}, {"ArtV", f64(8)}})}, {"Desc", text("Numéro")}});
+        const auto sheet = [&](const std::vector<Value>& layers) { return node("Sprd", {{"SprB", numbers({0, 0, 40, 16})}, {"SprT", flag(true)}, {"Chld", nodes(layers)}}); };
+        const auto master = define(900, "Sprd", {{"SprB", numbers({0, 0, 40, 16})}, {"Chld", nodes({number, node("ShpN", shape("ShNR", {}, {0, 0, 8, 8}, {fill(solid(rgb(1, 0, 0)))}))})}});
+        const auto copy = node("MPIN", {{"SLnk", object("ILSN", {{"ILOb", nodes({link(900)})}})}, {"Chld", nodes({node("TxtA", {{"StMa", link(901)}, {"DsMa", link(901)}})})}});
+        const auto bare = node("MPIN", {{"SLnk", object("ILSN", {{"ILOb", nodes({link(900)})}})}});
+        r = openAffinity(container({Entry{"doc.dat", stream({{"DocR", object("DocN", {{"MpCh", nodes({master})}, {"Chld", nodes({sheet({}), sheet({copy}), sheet({bare})})}})}})}}));
+        CHECK(r.ok && r.warnings.empty());
+        std::vector<std::string> shown;
+        int shapes = 0;
+        for (int i = 0; r.ok && i < r.doc.layerCount(); ++i) {
+            if (r.doc.layer(i).text) shown.push_back(r.doc.layer(i).name + r.doc.layer(i).text->text);
+            shapes += r.doc.layer(i).shape;
+        }
+        CHECK((shown == std::vector<std::string>{"Numéro2e", "Numéro3e"}) && shapes == 1);
     }
 
     // Ce qui n'est pas repris est dit
