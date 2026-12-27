@@ -65,7 +65,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - jeux d'outils prédéfinis de PhotoCraft : un outil inconnu est sauté et nommé. Essai `toolPresetFiles` ;
       - Pinceau mélangeur calculé en flottants, sélection appliquée une fois au trait. Essai `testMixerSelectionOnce` ;
       - menus courts du calque d'index transparent et des arrière-plans Bitmap et Multicouche (#20029, #18165). Essai `bareLayerMenus`.
-- [ ] Pot hors RVB : alpha dans la tolérance.
+- [x] Pot hors du RVB 8 et 16 bits : l'alpha compte dans la tolérance, et l'écart de couleur est celui d'une seule couche (#17733, #17739), série 311. Essai `testWandFringe`.
 - [x] Remplir, « Couleur… » : les valeurs Lab ou CMJN choisies dans la boîte s'écrivent telles quelles (#25356), série 306. Essai `fillWritesThePickedValues`.
 - [x] Zoom de 0,1 % à 12 800 %, avec les paliers de Photoshop (craft-libs, `canvas/zoom.rs`) : le petit côté du document garde deux pixels à l'écran, série 306.
 - [x] Couleurs Lab ou CMJN choisies : leurs valeurs exactes reviennent à la session suivante, série 311. Essai `pickedInksComeBack`.
@@ -349,7 +349,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - panneau Infos, tailles du document et titre d'onglet (#18003, #27842, #28561) ; Vibrance dans un PSD (#28978).
 - [x] Reste du lot 86, série 285 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), Plume avec Ctrl+Maj, vignettes
       au rapport des pixels (#27931). Sources de Calculs : déjà là.
-- [ ] Calque Lumière (#6543) : la formule est dans craft-libs.
+- [x] Calque Lumière (#6543) : déjà là, `Adjustment::Kind::Light`, avec les courbes mesurées de craft-libs. Ligne périmée retirée des restes, série 311.
 - [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
       - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme

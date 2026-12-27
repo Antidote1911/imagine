@@ -88266,6 +88266,17 @@ private slots:
         QCOMPARE(filled(false, false), (std::pair{255, 255}));
         QCOMPARE(filled(true, false), (std::pair{0, 255}));
         QCOMPARE(filled(false, true), (std::pair{0, 0}));
+        // Sur le calque lui-même : l'alpha ne compte pas en RVB 8 bits, et compte hors de lui
+        for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Grayscale, img::ColorMode::Cmyk, img::ColorMode::Lab}) {
+            img::Document doc(2, 1);
+            doc.addLayer("Image");
+            const uint8_t px[8] = {90, 90, 90, 255, 60, 60, 60, 170}; // la même couleur, prémultipliée
+            doc.layer(doc.active()).pixels.writeRect({0, 0, 2, 1}, px, 8);
+            if (mode != img::ColorMode::Rgb) QVERIFY(img::convertMode(doc, mode, false, "Fond"));
+            Session s(std::move(doc), QStringLiteral("Nouveau"));
+            QVERIFY(s.bucketFill(QPoint(0, 0), {0, 0, 0, 255}, 32, true, false, false, {}));
+            QCOMPARE(s.doc().activeLayer()->pixels.pixel(1, 0).a == 255, mode == img::ColorMode::Rgb);
+        }
     }
 
     // Les niveaux que le Crayon écrit : sur un masque, une couche alpha ou en mode Masque (#28555, #28556), et en Lab 8 bits, où

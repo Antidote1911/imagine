@@ -6046,7 +6046,10 @@ bool Session::bucketFill(QPoint at, const img::ToolColor& color, int tolerance, 
     if (threshold) antialias = false;
     // La région se cherche sur le calque actif ou sur la fusion, avant toute écriture.
     const bool locked = !grayTarget() && doc_.activeLayer()->transparencyLocked();
-    const auto rule = allLayers && (antialias || locked || indexed) ? img::BucketRule::Wand
+    const img::PixelFormat& f = doc_.color.format;
+    const bool measured = f.mode == img::ColorMode::Rgb && f.sample != img::SampleType::F32; // par PhotoCraft (#17733, #17739)
+    const auto rule = allLayers && (antialias || locked || !measured) ? img::BucketRule::Wand
+                    : !measured ? options.mode == img::BlendMode::Clear ? img::BucketRule::BandClear : img::BucketRule::Band
                     : locked ? img::BucketRule::Locked
                     : options.mode == img::BlendMode::Clear ? img::BucketRule::Clear : img::BucketRule::Color;
     const auto read = [&](img::Rect area, uint8_t* out, std::ptrdiff_t stride) {

@@ -11936,6 +11936,21 @@ static void testWandFringe()
     for (int x = 4; x < 8; ++x) layer.pixels.fillRect({x, 0, 1, 1}, {255, 255, 255, static_cast<uint8_t>(x == 4 ? 187 : 255)});
     fillColor(layer, {0, 0, 8, 1}, {255, 255, 255, 255}, bucketRegion(8, 1, 1, 0, 32, true, true, BucketRule::Color, row), {});
     CHECK(layer.pixelAt(3, 0).a == 255 && layer.pixelAt(4, 0).a == 205); // 204 mesuré sur Photoshop
+    // Hors du RVB 8 et 16 bits : l'alpha compte dans la tolérance, sauf à couleur égale depuis un pixel à demi transparent, et
+    // l'écart de couleur est celui d'une seule couche (PhotoCraft, BucketAlpha::Band)
+    for (const bool contiguous : {true, false}) {
+        const auto pair = [&](std::array<uint8_t, 8> px, BucketRule rule) {
+            const auto two = [&](Rect r, uint8_t* out, std::ptrdiff_t) { std::memcpy(out, px.data() + r.x * 4, static_cast<size_t>(r.w) * 4); };
+            return bucketRegion(2, 1, 0, 0, 32, contiguous, false, rule, two).at(1, 0) == 255;
+        };
+        using enum BucketRule;
+        CHECK(pair({100, 100, 100, 255, 78, 78, 78, 200}, Color) && !pair({100, 100, 100, 255, 78, 78, 78, 200}, Band)); // 55 niveaux d'alpha
+        CHECK(pair({100, 100, 100, 255, 92, 92, 92, 235}, Band));
+        CHECK(pair({128, 128, 128, 128, 255, 255, 255, 255}, Band) && !pair({128, 128, 128, 128, 0, 0, 0, 0}, Band));
+        CHECK(!pair({255, 255, 255, 255, 128, 128, 128, 128}, Band) && !pair({255, 255, 255, 255, 128, 128, 128, 128}, BandClear));
+        CHECK(!pair({100, 100, 100, 255, 124, 76, 100, 255}, Color) && pair({100, 100, 100, 255, 124, 76, 100, 255}, Band));
+    }
+    CHECK(bucketRegion(8, 1, 1, 0, 32, true, true, BucketRule::Band, row).at(4, 0) == 68 && bucketRegion(8, 1, 1, 0, 32, true, true, BucketRule::BandClear, row).at(4, 0) == 0);
 }
 
 // Edition › Remplir : les valeurs mêmes de la couleur choisie en Lab ou en CMJN (PhotoCraft #25356)

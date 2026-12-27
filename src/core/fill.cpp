@@ -565,11 +565,11 @@ int halvedPairs(const int p[4], const int s[4])
     return 2 * pairs;
 }
 
-int bucketColour(const int p[4], const int s[4])
+int bucketColour(const int p[4], const int s[4], bool band = false) // band : la seule plus grande différence
 {
     int largest = 0;
     for (int c = 0; c < 3; ++c) largest = std::max(largest, std::abs(p[c] - s[c]));
-    return p[3] != 255 || s[3] != 255 ? largest : std::max(largest, halvedPairs(p, s));
+    return band || p[3] != 255 || s[3] != 255 ? largest : std::max(largest, halvedPairs(p, s));
 }
 
 int bucketDistance(const uint8_t* rgba, const int t[4], int tolerance, BucketRule rule)
@@ -587,10 +587,11 @@ int bucketDistance(const uint8_t* rgba, const int t[4], int tolerance, BucketRul
     // Règle du pot de PhotoCraft (#12529, #17733) : un point de départ transparent ne prend que les pixels
     // transparents (leur couleur cachée ne compte pas)
     if (t[3] == 0) return visible ? kNo : 0;
-    if (rule != BucketRule::Locked) return visible ? bucketColour(p, t) : kNo;
-    // Pixels transparents verrouillés : l'alpha compte aussi, dans une bande de la tolérance
+    const bool band = rule == BucketRule::Band || rule == BucketRule::BandClear;
+    if (!band && rule != BucketRule::Locked) return visible ? bucketColour(p, t) : kNo;
+    // Pixels transparents verrouillés, ou document que PhotoCraft n'a pas mesuré : l'alpha compte aussi, dans une bande de la tolérance
     if (!visible && t[3] != 255) return kNo;
-    const int d = bucketColour(p, t);
+    const int d = bucketColour(p, t, band);
     const bool sameColour = p[0] == t[0] && p[1] == t[1] && p[2] == t[2];
     if (std::abs(p[3] - t[3]) <= tolerance || (t[3] != 255 && sameColour)) return d;
     return kNo;
@@ -603,11 +604,11 @@ uint8_t bucketFringe(const uint8_t* rgba, const int t[4], int tolerance, BucketR
     straight(rgba, p);
     // Clic sur le transparent : le voisin prend la couleur dans sa propre transparence, le bord doux laissé par un effacement
     // remonte donc en partie (PhotoCraft #11354)
-    if (rule == BucketRule::Color && t[3] == 0) return static_cast<uint8_t>(255 - p[3]);
+    if ((rule == BucketRule::Color || rule == BucketRule::Band) && t[3] == 0) return static_cast<uint8_t>(255 - p[3]);
     int d = 0;
     if (rule == BucketRule::Wand)
         for (int c = 0; c < 3; ++c) d = std::max(d, std::abs(p[c] - t[c]));
-    else d = bucketColour(p, t);
+    else d = bucketColour(p, t, rule == BucketRule::Band || rule == BucketRule::BandClear);
     return fringeCoverage(d - tolerance, std::min(p[3], t[3]));
 }
 

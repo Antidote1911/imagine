@@ -84,8 +84,9 @@ Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int 
 
 // Pot de peinture par tuiles. La source fournit un rectangle du document en RVBA prémultiplié.
 // Clear : comme Color, sans toucher au bord doux d'une région transparente (mode Effacer).
+// Band, BandClear : Color et Clear hors du RVB 8 et 16 bits, l'alpha dans la tolérance et l'écart d'une seule couche.
 // antialias (PhotoCraft #11776, #11354) : la région reste entière et ses 8 voisins sont pris en partie.
-enum class BucketRule { Color, Locked, Wand, Clear };
+enum class BucketRule { Color, Locked, Wand, Clear, Band, BandClear };
 using BucketSource = std::function<void(Rect, uint8_t*, std::ptrdiff_t)>;
 Mask bucketRegion(int w, int h, int seedX, int seedY, int tolerance, bool contiguous, bool antialias, BucketRule rule, const BucketSource& read);
 
