@@ -1153,9 +1153,9 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
     for (QComboBox* c : {page.mode, page.spongeMode, page.range, page.limits, page.toleranceControl})
         if (c) connect(c, &QComboBox::currentIndexChanged, this, apply);
     if (page.strength)
-        connect(page.strength, &QSpinBox::valueChanged, this, [this](int value) {
+        connect(page.strength, &QSpinBox::valueChanged, this, [this, tool = page.tool](int value) {
             if (syncing_) return;
-            tools_->retouchStrength = value / 100.0;
+            tools_->retouchSettings(tool).retouch.strength = static_cast<float>(value) / 100.f;
             emit changed();
         });
     for (QSpinBox* s : {page.flow, page.exposure, page.tolerance})
@@ -1173,7 +1173,7 @@ void OptionsBar::syncRetouch(RetouchPage& page)
     page.pressureSize->setChecked(r.brush.pressureSize);
     page.preset->setText(QString::number(page.size->value()));
     if (page.mode) page.mode->setCurrentIndex(std::max(0, page.mode->findData(static_cast<int>(r.retouch.mode))));
-    if (page.strength) page.strength->setValue(static_cast<int>(std::lround(tools_->retouchStrength * 100)));
+    if (page.strength) page.strength->setValue(static_cast<int>(std::lround(r.retouch.strength * 100)));
     if (page.protect) page.protect->setChecked(r.retouch.protectDetail);
     if (page.finger) page.finger->setChecked(r.retouch.fingerPainting);
     if (page.allLayers) page.allLayers->setChecked(r.allLayers);

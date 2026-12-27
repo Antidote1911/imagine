@@ -244,7 +244,7 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         }
         break;
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge:
-        m.insert(QStringLiteral("strength"), tools.retouchStrength * 100);
+        m.insert(QStringLiteral("strength"), std::round(s.retouchSettings(tool).retouch.strength * 10000.) / 100);
         break;
     case Tool::Gradient:
         m.insert(QStringLiteral("gradientType"), static_cast<int>(tools.gradient.type));
@@ -395,9 +395,10 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         }
         break;
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: {
-        double percent = tools.retouchStrength * 100;
+        float& strength = tools.retouchSettings(tool).retouch.strength;
+        double percent = strength * 100.;
         real(m.value(QStringLiteral("strength")), percent, 1, 100);
-        tools.retouchStrength = percent / 100;
+        strength = static_cast<float>(percent / 100);
         break;
     }
     case Tool::Gradient:
@@ -518,9 +519,6 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::PaintBucket: t.bucket = d.bucket; break;
     case Tool::OutlineFill: t.outlineFill = d.outlineFill; break;
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge:
-        t.retouchStrength = d.retouchStrength;
-        t.retouchTools.erase(tool);
-        break;
     case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
     case Tool::ColorReplacement: case Tool::BackgroundEraser: t.retouchTools.erase(tool); break;
     case Tool::Pen: path(), t.autoAddDelete = d.autoAddDelete, t.rubberBand = d.rubberBand, t.pathThickness = d.pathThickness, t.pathColor = d.pathColor; break;

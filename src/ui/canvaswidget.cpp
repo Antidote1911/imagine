@@ -4677,7 +4677,6 @@ PaintPlan CanvasWidget::retouchPlan(const img::Layer& layer, Qt::KeyboardModifie
     img::RetouchSettings& rs = plan.retouch = own.retouch;
     rs.kind = defaultRetouch(tool).retouch.kind;
     rs.altSwap = tool != tools_->tool && (tool == Tool::Dodge || tool == Tool::Burn);
-    rs.strength = static_cast<float>(tools_->retouchStrength);
     if (tool == Tool::Sharpen) rs.protectDetail = tools_->retouchSettings(tool).retouch.protectDetail;
     if (tools_->tool == Tool::Smudge && alt) rs.fingerPainting = !rs.fingerPainting;
     rs.finger = session_->docColor(toToolColor(tools_->foreground));

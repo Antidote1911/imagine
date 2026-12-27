@@ -984,7 +984,6 @@ struct ToolState {
         if (!transform.methodPicked) transform.method = transformInterpolation();
     }
 
-    double retouchStrength = 0.5; // Intensité commune à Goutte d’eau, Netteté et Doigt
     std::map<Tool, RetouchToolSettings> retouchTools;
     RetouchToolSettings& retouchSettings(Tool t)
     {

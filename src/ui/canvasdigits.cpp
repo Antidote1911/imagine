@@ -110,7 +110,7 @@ bool CanvasWidget::digitKey(const QKeyEvent* e)
     case DigitTarget::Exposure:
         if (!second && percent) t.retouchSettings(t.tool).retouch.exposure = v;
         break;
-    case DigitTarget::Strength: t.retouchStrength = percent ? percent / 100.0 : 1; break; // Maj aussi ; 00 : 100 % (PhotoCraft #33384)
+    case DigitTarget::Strength: t.retouchSettings(t.tool).retouch.strength = percent ? v : 1; break; // Maj aussi ; 00 : 100 % (PhotoCraft #33384)
     case DigitTarget::Mixer: (second ? t.mixer.flow : t.mixer.wet) = v; break;
     case DigitTarget::Layer: {
         const std::vector<int> chosen = session_->doc().selectedLayers();

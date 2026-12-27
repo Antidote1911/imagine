@@ -37,7 +37,7 @@ enum class ToneRange { Shadows, Midtones, Highlights };
 struct RetouchSettings {
     RetouchKind kind = RetouchKind::Blur;
     BlendMode mode = BlendMode::Normal; // Goutte d'eau, Netteté, Doigt
-    float strength = 0.5f;              // « Intensité » : Goutte d'eau, Netteté, Doigt
+    float strength = 0.5f;              // « Intensité » : Goutte d'eau, Netteté et Doigt, chacun la sienne (PhotoCraft #33405)
     bool protectDetail = true;          // Netteté : « Protéger les détails »
     bool fingerPainting = false;        // Doigt : « Peinture au doigt » (part de la couleur de premier plan)
     ToolColor finger{0, 0, 0, 255};     // couleur de premier plan, alpha droit ; au-delà du blanc en 32 bits pour le Doigt

@@ -4626,32 +4626,35 @@ private slots:
         tools.retouchSettings(Tool::Blur).brush.size = 43;
         w.setTool(Tool::Sharpen);
         QVERIFY(field());
-        QCOMPARE(field()->value(), 73);
+        QCOMPARE(field()->value(), 50); // chacun la sienne (PhotoCraft #33405)
         QVERIFY(tools.retouchSettings(Tool::Sharpen).brush.size != 43);
+        field()->setValue(62);
         const auto options = captureToolOptions(tools, Tool::Sharpen);
         field()->setValue(31);
         w.setTool(Tool::Smudge);
         QVERIFY(field());
-        QCOMPARE(field()->value(), 31);
+        QCOMPARE(field()->value(), 50);
+        field()->setValue(81);
+        w.setTool(Tool::Blur);
+        QCOMPARE(field()->value(), 73);
+        const auto all = [](ToolState& t) { return std::array{t.retouchSettings(Tool::Blur).retouch.strength, t.retouchSettings(Tool::Sharpen).retouch.strength, t.retouchSettings(Tool::Smudge).retouch.strength}; };
+        QCOMPARE(all(tools), (std::array{.73f, .31f, .81f}));
         resetTool(tools, Tool::Smudge);
-        QCOMPARE(tools.retouchStrength, .5);
         applyToolOptions(tools, Tool::Sharpen, options);
-        QCOMPARE(tools.retouchStrength, .73);
+        QCOMPARE(all(tools), (std::array{.73f, .62f, .5f}));
         QCOMPARE(tools.retouchSettings(Tool::Blur).brush.size, 43.f);
         QTemporaryDir directory;
         QSettings prefs(directory.filePath(QStringLiteral("tools.ini")), QSettings::IniFormat);
         saveToolSettings(prefs, tools);
         ToolState back;
         loadToolSettings(prefs, back);
-        QCOMPARE(back.retouchStrength, .73);
-        prefs.remove(QStringLiteral("tools/retouchStrength"));
-        prefs.setValue(QStringLiteral("tools/blurStrength"), .12);
-        prefs.setValue(QStringLiteral("tools/smudgeStrength"), .48);
+        QCOMPARE(all(back), (std::array{.73f, .62f, .5f}));
+        // L'Intensité commune d'une version antérieure : chacun la reprend, puis elle s'en va
+        prefs.setValue(QStringLiteral("tools/retouchStrength"), .12);
         loadToolSettings(prefs, back);
-        QCOMPARE(back.retouchStrength, .48);
-        prefs.setValue(QStringLiteral("tools/tool"), int(Tool::Brush));
-        loadToolSettings(prefs, back);
-        QCOMPARE(back.retouchStrength, .12);
+        QCOMPARE(all(back), (std::array{.12f, .12f, .12f}));
+        saveToolSettings(prefs, back);
+        QVERIFY(!prefs.contains(QStringLiteral("tools/retouchStrength")));
     }
 
     // Les encres et les valeurs Lab choisies reviennent à la session suivante, chacune à sa couleur
@@ -10990,7 +10993,7 @@ private slots:
         t.brush.dualBrush = {.enabled = true, .mode = img::MaskMode::ColorDodge, .tip = t.brush.tip, .size = 12, .count = 3, .flip = true};
         t.brush.pose = {.enabled = true, .tiltX = 45, .rotation = 90, .overrideTiltX = true};
         t.pencil.texture.pattern = {.tile = t.brush.tip, .id = "motif"};
-        t.retouchStrength = .37;
+        t.retouchSettings(Tool::Smudge).retouch.strength = .37f;
         t.brush.mode = img::BlendMode::Multiply;
         t.shape.radii = {2, 6, 8, 10};
         t.gradient.type = img::GradientType::Reflected;
@@ -37014,7 +37017,7 @@ private slots:
         for (const Tool tool : {Tool::MixerBrush, Tool::Smudge}) {
             QVERIFY(s->fill(img::ToolColor(0, 0, 0, 255), {}, QStringLiteral("Remplir")));
             w.setTool(tool);
-            w.tools().retouchStrength = 1;
+            w.tools().retouchSettings(Tool::Smudge).retouch.strength = 1;
             QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
             float most = 0;
             for (int y = 0; y < 30; ++y)
@@ -59656,10 +59659,10 @@ private slots:
         canvas->setFocus();
         Session* s = canvas->session();
         w.setTool(Tool::Blur);
-        double& strength = w.tools().retouchStrength; // commune à Netteté et Doigt
+        float& strength = w.tools().retouchSettings(Tool::Blur).retouch.strength;
         quint64 time = 10000;
         const auto type = [&](std::initializer_list<int> digits, Qt::KeyboardModifiers mods = {}) {
-            strength = 0.5;
+            strength = 0.5f;
             time += 2000;
             for (const int digit : digits) {
                 QKeyEvent press(QEvent::KeyPress, Qt::Key_0 + digit, mods);
@@ -59668,12 +59671,12 @@ private slots:
             }
             return strength;
         };
-        QCOMPARE(type({3}), 0.3);
-        QCOMPARE(type({4, 5}), 0.45);
-        QCOMPARE(type({0}), 1.0);
-        QCOMPARE(type({0, 7}), 0.07);
-        QCOMPARE(type({0, 0}), 1.0);
-        QCOMPARE(type({3}, Qt::ShiftModifier), 0.3);
+        QCOMPARE(type({3}), 0.3f);
+        QCOMPARE(type({4, 5}), 0.45f);
+        QCOMPARE(type({0}), 1.0f);
+        QCOMPARE(type({0, 7}), 0.07f);
+        QCOMPARE(type({0, 0}), 1.0f);
+        QCOMPARE(type({3}, Qt::ShiftModifier), 0.3f);
         const auto fields = w.findChildren<QSpinBox*>(QStringLiteral("retouchStrength"));
         QVERIFY(std::ranges::any_of(fields, [](QSpinBox* f) { return f->isVisible() && f->value() == 30; })); // la barre d'options suit
 
@@ -69959,7 +69962,7 @@ private slots:
                                 Tool::MixerBrush, Tool::PatternStamp, Tool::HistoryBrush, Tool::ArtHistoryBrush}) {
             const QByteArray name = QByteArray::number(int(tool));
             w->setTool(tool);
-            w->tools().retouchStrength = 1;
+            for (const Tool own : {Tool::Blur, Tool::Sharpen, Tool::Smudge}) w->tools().retouchSettings(own).retouch.strength = 1;
             w->tools().clone.slot().source = middle + QPointF(0, -150);
             w->tools().clone.slot().owner = s;
             w->tools().clone.slot().offset.reset();

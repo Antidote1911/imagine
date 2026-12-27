@@ -97,7 +97,6 @@ template<typename F> void eachOption(ToolState& t, F&& f)
 #define OPTION(key, ...) f(QStringLiteral(key), __VA_ARGS__)
     const auto mode = [&](const QString& key, img::BlendMode& m) { f(key, m, img::BlendMode::Normal, img::BlendMode::Clear); };
     OPTION("eraseToHistory", t.eraseToHistory);
-    OPTION("retouchStrength", t.retouchStrength, 0.01, 1.0);
     // Outils de retouche, Remplacement de couleur et Gomme d'arrière-plan
     const std::pair<Tool, const char*> retouch[] = {
         {Tool::Blur, "blur"}, {Tool::Sharpen, "sharpen"}, {Tool::Smudge, "smudge"}, {Tool::Dodge, "dodge"}, {Tool::Burn, "burn"},
@@ -111,6 +110,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         mode(p + QLatin1String("Mode"), r.mode);
         f(p + QLatin1String("ProtectDetail"), r.protectDetail);
         f(p + QLatin1String("FingerPainting"), r.fingerPainting);
+        if (tool == Tool::Blur || tool == Tool::Sharpen || tool == Tool::Smudge) f(p + QLatin1String("Strength"), r.strength, 0.01f, 1.0f);
         f(p + QLatin1String("Range"), r.range, img::ToneRange::Shadows, img::ToneRange::Highlights);
         f(p + QLatin1String("Exposure"), r.exposure, 0.01f, 1.0f);
         f(p + QLatin1String("ProtectTones"), r.protectTones);
@@ -626,6 +626,7 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
 void saveToolSettings(QSettings& settings, const ToolState& t)
 {
     settings.beginGroup(QStringLiteral("tools"));
+    settings.remove(QStringLiteral("retouchStrength")); // l'Intensité commune d'une version antérieure
     settings.setValue(QStringLiteral("version"), 3); // 3 : couleur de tracé par défaut distincte du bleu personnalisé
     settings.setValue(QStringLiteral("tool"), static_cast<int>(t.penTool.value_or(t.tool))); // le stylet retourné ne choisit la Gomme qu'un moment
     // Les couleurs de l'image et celles des masques ; celles du mode Masque ne durent que la session (PhotoCraft)
@@ -787,13 +788,9 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     for (auto it = ranks.begin(); it != ranks.end(); ++it)
         if (const int n = it.key().toInt(); t.brushPresets.contains(static_cast<Tool>(n))) t.brushRanks[static_cast<Tool>(n)] = std::max(0, it.value().toInt());
     eachOption(t, OptionReader{settings});
-    // Avant l’intensité commune, reprendre celle du dernier outil utilisé dans ce groupe, sinon celle du flou.
-    if (!value("retouchStrength").isValid()) {
-        OptionReader read{settings};
-        read(QStringLiteral("blurStrength"), t.retouchStrength, 0.01, 1.0);
-        if (t.tool == Tool::Sharpen) read(QStringLiteral("sharpenStrength"), t.retouchStrength, 0.01, 1.0);
-        if (t.tool == Tool::Smudge) read(QStringLiteral("smudgeStrength"), t.retouchStrength, 0.01, 1.0);
-    }
+    // Une version antérieure gardait une seule Intensité pour ces trois outils : chacun la reprend (PhotoCraft #33405)
+    if (value("retouchStrength").isValid())
+        for (const Tool tool : {Tool::Blur, Tool::Sharpen, Tool::Smudge}) OptionReader{settings}(QStringLiteral("retouchStrength"), t.retouchSettings(tool).retouch.strength, 0.01f, 1.0f);
     // L'ancienne liste enregistrait ce bleu même pour « Par défaut ».
     if (value("version").toInt() < 3 && t.pathColor == QColor(0, 120, 215)) t.pathColor = QColor();
     // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.
