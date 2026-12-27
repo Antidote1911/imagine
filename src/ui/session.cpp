@@ -4915,7 +4915,11 @@ void Session::deselect()
 
 void Session::reselect()
 {
-    if (canReselect()) setSelection(lastSelection_, tr("Resélectionner"));
+    if (!canReselect()) return;
+    img::Mask mask = lastSelection_;
+    if (mask.width() != doc_.width() || mask.height() != doc_.height()) // prise avant un changement de taille : ce qui tient dans l'image
+        mask = img::transformedMask(mask, {}, img::Resample::Nearest, doc_.width(), doc_.height());
+    if (!mask.empty()) setSelection(std::move(mask), tr("Resélectionner"));
 }
 
 void Session::invertSelection()
@@ -6539,10 +6543,12 @@ void Session::turn(img::Turn turn)
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
     const QString label = flip ? tr("Symétrie de la zone de travail") : tr("Rotation de l'image");
     changeWhole(label, [turn](img::Document& doc) {
+        doc.clearSelection(); // elle part avec la rotation, dans le même état (PhotoCraft #30408)
         img::turnDocument(doc, turn);
         return true;
     }, [=, this](img::Document made) {
         const QSize before = docRect().size();
+        if (doc_.hasSelection()) lastSelection_ = doc_.selection();
         doc_ = std::move(made);
         const int w = before.width(), h = before.height();
         mapSamplers([&](QPoint p) {
@@ -6716,11 +6722,13 @@ void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
 {
     if (std::fmod(degrees, 360.0) == 0) return;
     changeWhole(tr("Rotation de l'image"), [=](img::Document& doc) {
+        doc.clearSelection(); // PhotoCraft #30408
         img::rotateDocument(doc, degrees, img::withoutVariants(method));
         if (doc.hasBackground()) img::fillBehind(doc.layer(0), doc.bounds(), fill);
         return true;
     }, [this](img::Document made) {
         const QSize before = docRect().size();
+        if (doc_.hasSelection()) lastSelection_ = doc_.selection();
         doc_ = std::move(made);
         geometryChanged(before, tr("Rotation de l'image"), true);
     });

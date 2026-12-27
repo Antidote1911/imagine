@@ -6304,6 +6304,25 @@ private slots:
         QCOMPARE(s->samplers()[0], QPoint(5, 15));
         s->turn(img::Turn::Rotate90Cw);
         QCOMPARE(s->samplers()[0], QPoint(60 - 1 - 15, 5));
+        // La rotation et la symétrie de l'image retirent la sélection, dans le même état d'historique (PhotoCraft #30408)
+        for (int k = 0; k < 6; ++k) {
+            const img::Mask chosen = img::Mask::rect(60, 60, {10, 12, 20, 15});
+            s->selectMask(chosen, QStringLiteral("Sélection"));
+            const int before = s->history().index();
+            if (k == 5) s->rotateImage(30, {}, img::Resample::Bicubic);
+            else s->turn(std::array{img::Turn::Rotate180, img::Turn::Rotate90Cw, img::Turn::Rotate90Ccw, img::Turn::FlipHorizontal, img::Turn::FlipVertical}[size_t(k)]);
+            QVERIFY2(!s->doc().hasSelection(), qPrintable(QString::number(k)));
+            QCOMPARE(s->history().index(), before + 1);
+            QVERIFY(s->canReselect());
+            if (k == 5) { // la sélection revient dans la zone de travail agrandie
+                s->reselect();
+                QCOMPARE(s->doc().selection().bounds(), chosen.bounds());
+                s->undo();
+            }
+            s->undo();
+            QCOMPARE(s->doc().selection().bounds(), chosen.bounds());
+            s->undo();
+        }
         // Clic droit sur « #1 » du panneau Informations : son mode (Couleurs Web : hexadécimal), gardé dans le fichier
         QApplication::processEvents();
         auto* head = info->findChild<QLabel*>(QStringLiteral("sampler1"));
